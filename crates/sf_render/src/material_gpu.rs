@@ -40,13 +40,15 @@ pub(crate) struct Materials {
     /// Content key -> the images with that key and their material index.
     cache: BTreeMap<u64, Vec<(Arc<BaseTexture>, usize)>>,
     stats: TextureStats,
+    /// The stats with only the white texel (what [`Materials::reset`] goes back to).
+    white_stats: TextureStats,
     /// (0, 0) for every vertex of a mesh without UVs; grown as meshes need.
     pub zero_uvs: wgpu::Buffer,
     zero_uv_vertices: usize,
 }
 
 impl Materials {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, anisotropic: bool) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("material layout"),
             entries: &[
@@ -68,31 +70,34 @@ impl Materials {
                 },
             ],
         });
-        // glTF's default wrap is repeat; trilinear, and anisotropic where the
-        // device has it (it costs a sampler setting, no memory).
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("base colour sampler"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            address_mode_w: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: if anisotropic { 16 } else { 1 },
-            ..Default::default()
-        });
+        let sampler = device.create_sampler(&base_color_sampler());
         let mut materials = Self {
             layout,
             sampler,
             groups: Vec::new(),
             cache: BTreeMap::new(),
             stats: TextureStats::default(),
+            white_stats: TextureStats::default(),
             zero_uvs: zero_buffer(device, 1),
             zero_uv_vertices: 1,
         };
         let white = materials.material_for(device, queue, Some(&BaseTexture::white()));
         debug_assert_eq!(white, 0);
+        materials.white_stats = materials.stats;
         materials
+    }
+
+    /// Drop every texture but the white texel (a new model set replaces the
+    /// old one, so its textures, bind groups and CPU copies go): the stats
+    /// then describe the set loaded after this.
+    pub fn reset(&mut self) {
+        self.groups.truncate(1);
+        let white = BaseTexture::white();
+        self.cache.retain(|key, _| *key == white.key());
+        for list in self.cache.values_mut() {
+            list.retain(|(_, at)| *at == 0);
+        }
+        self.stats = self.white_stats;
     }
 
     /// The material index of `texture` (`None` = white), uploading it the
@@ -107,18 +112,19 @@ impl Materials {
             return 0;
         };
         let same = self.cache.entry(texture.key()).or_default();
+        // The texels are compared too: equal keys with other content are a new upload.
         if let Some((_, at)) = same.iter().find(|(t, _)| **t == **texture) {
             self.stats.cache_hits += 1;
             return *at;
         }
-        let group = upload(device, queue, &self.layout, &self.sampler, texture);
+        let (group, levels) = upload(device, queue, &self.layout, &self.sampler, texture);
         let at = self.groups.len();
         self.groups.push(group);
         same.push((texture.clone(), at));
         self.stats.textures += 1;
         self.stats.uploads += 1;
         self.stats.bytes += texture.gpu_bytes();
-        self.stats.last_mip_levels = texture.mip_count();
+        self.stats.last_mip_levels = levels;
         at
     }
 
@@ -132,6 +138,28 @@ impl Materials {
 
     pub fn stats(&self) -> TextureStats {
         self.stats
+    }
+}
+
+/// Anisotropy of the base-colour sampler. wgpu-core itself sets it to 1 on a
+/// device without `DownlevelFlags::ANISOTROPIC_FILTERING`, so no check here
+/// (the terrain sampler, `terrain_gpu.rs`, relies on the same and keeps its 8:
+/// it was tuned for the terrain in its own WP; models are seen as steeply).
+pub const BASE_COLOR_ANISOTROPY: u16 = 16;
+
+/// The base-colour sampler: glTF's default repeat wrap, trilinear, anisotropic.
+/// The glTF file's own sampler (wrap, filter) is not read (docs/conventions.md §12).
+pub fn base_color_sampler() -> wgpu::SamplerDescriptor<'static> {
+    wgpu::SamplerDescriptor {
+        label: Some("base colour sampler"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        address_mode_w: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: BASE_COLOR_ANISOTROPY,
+        ..Default::default()
     }
 }
 
@@ -151,7 +179,7 @@ fn upload(
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
     texture: &BaseTexture,
-) -> wgpu::BindGroup {
+) -> (wgpu::BindGroup, u32) {
     let chain = texture.mip_chain();
     let gpu = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("base colour"),
@@ -189,7 +217,7 @@ fn upload(
         );
     }
     let view = gpu.create_view(&wgpu::TextureViewDescriptor::default());
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("material bind group"),
         layout,
         entries: &[
@@ -202,5 +230,29 @@ fn upload(
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
         ],
-    })
+    });
+    (group, chain.len() as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sampler_repeats_filters_trilinearly_and_anisotropically() {
+        let d = base_color_sampler();
+        assert_eq!(d.anisotropy_clamp, 16);
+        assert_eq!(
+            (d.address_mode_u, d.address_mode_v),
+            (wgpu::AddressMode::Repeat, wgpu::AddressMode::Repeat)
+        );
+        assert_eq!(
+            (d.mag_filter, d.min_filter, d.mipmap_filter),
+            (
+                wgpu::FilterMode::Linear,
+                wgpu::FilterMode::Linear,
+                wgpu::MipmapFilterMode::Linear
+            )
+        );
+    }
 }

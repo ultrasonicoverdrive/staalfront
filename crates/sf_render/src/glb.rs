@@ -472,16 +472,26 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     })
 }
 
-/// Every image of the file decoded once (WP11.7b): only images in the GLB
-/// `BIN` chunk (a buffer view), only PNG, at most
-/// [`MAX_TEXTURE_SIDE`](crate::texture::MAX_TEXTURE_SIDE) a side.
+/// The images a material uses as `baseColorTexture`, each decoded once
+/// (WP11.7b): only images in the GLB `BIN` chunk (a buffer view), only PNG, at
+/// most [`MAX_TEXTURE_SIDE`](crate::texture::MAX_TEXTURE_SIDE) a side. Images
+/// only other slots use (a normal map, a JPEG) are not read at all: `None`.
 fn decode_images(
     doc: &gltf::Document,
     blob: Option<&[u8]>,
-) -> Result<Vec<Arc<BaseTexture>>, GlbError> {
+) -> Result<Vec<Option<Arc<BaseTexture>>>, GlbError> {
+    let used: std::collections::BTreeSet<usize> = doc
+        .materials()
+        .filter_map(|m| m.pbr_metallic_roughness().base_color_texture())
+        .map(|info| info.texture().source().index())
+        .collect();
     let mut out = Vec::new();
     for image in doc.images() {
         let i = image.index();
+        if !used.contains(&i) {
+            out.push(None);
+            continue;
+        }
         let (view, mime) = match image.source() {
             gltf::image::Source::View { view, mime_type } => (view, mime_type),
             gltf::image::Source::Uri { uri, .. } => {
@@ -500,7 +510,7 @@ fn decode_images(
             })?;
         let texture = BaseTexture::decode(bytes, Some(mime))
             .map_err(|e| GlbError::Unsupported(format!("image {i}: {e}")))?;
-        out.push(Arc::new(texture));
+        out.push(Some(Arc::new(texture)));
     }
     Ok(out)
 }
@@ -531,7 +541,7 @@ struct Level {
     /// cycle or a node used twice is refused instead of recursing forever.
     seen: std::collections::BTreeSet<usize>,
     /// The decoded images of the file, by glTF image index.
-    images: Vec<Arc<BaseTexture>>,
+    images: Vec<Option<Arc<BaseTexture>>>,
 }
 
 /// Deepest node hierarchy below a level root (the test pack needs 4).
@@ -762,7 +772,7 @@ impl Level {
                 }
                 Some(info) => {
                     let image = info.texture().source().index();
-                    Some(self.images.get(image).cloned().ok_or_else(|| {
+                    Some(self.images.get(image).cloned().flatten().ok_or_else(|| {
                         GlbError::Invalid(format!(
                             "a texture names image {image}, which is missing"
                         ))

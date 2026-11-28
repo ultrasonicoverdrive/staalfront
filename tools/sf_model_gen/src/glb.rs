@@ -3,7 +3,8 @@
 //! part with one primitive per material, unindexed triangles (three corners each) with `POSITION`,
 //! `NORMAL` (flat, or smooth on turned surfaces: [`crate::shade::corner_normals`]) and `COLOR_0`
 //! (the baked shade, [`crate::shade`]), `u16` or `u32` indices, and
-//! base-colour-only materials. No textures, no images, no samplers (the loader refuses them).
+//! base-colour-only materials. No textures, no images, no samplers (the loader takes embedded PNG
+//! base-colour textures since WP11.7b; this generator does not write any).
 
 use std::fmt::Write as _;
 

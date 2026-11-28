@@ -434,12 +434,7 @@ impl Renderer {
                 count: None,
             }],
         });
-        let anisotropic = gpu
-            .adapter
-            .get_downlevel_capabilities()
-            .flags
-            .contains(wgpu::DownlevelFlags::ANISOTROPIC_FILTERING);
-        let mut materials = crate::material_gpu::Materials::new(device, &gpu.queue, anisotropic);
+        let mut materials = crate::material_gpu::Materials::new(device, &gpu.queue);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
             bind_group_layouts: &[Some(&bind_group_layout), Some(&materials.layout)],
@@ -1024,6 +1019,8 @@ impl Renderer {
     /// needed.
     pub fn set_model_meshes(&mut self, meshes: &[MeshData]) {
         self.meshes.truncate(BUILTIN_MESHES);
+        // The built-in meshes use only the white texel; the old set's textures go.
+        self.materials.reset();
         for m in meshes {
             let gpu = upload_mesh(&self.gpu.device, &self.gpu.queue, &mut self.materials, m);
             self.meshes.push(gpu);
@@ -1756,6 +1753,14 @@ fn upload_mesh(
     materials: &mut crate::material_gpu::Materials,
     data: &MeshData,
 ) -> GpuMesh {
+    // The loader keeps one UV per vertex for every textured mesh; anything else would draw the
+    // texel at (0, 0) everywhere, so it is a bug, not a fallback.
+    assert!(
+        data.texture.is_none() || data.uvs.len() == data.vertices.len(),
+        "a textured mesh with {} UVs for {} vertices",
+        data.uvs.len(),
+        data.vertices.len()
+    );
     let uvs = if data.uvs.len() == data.vertices.len() && !data.uvs.is_empty() {
         Some(
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

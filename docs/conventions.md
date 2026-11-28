@@ -275,8 +275,13 @@ A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::g
   or a texture and another untextured material in one part, are refused (split it into parts). A
   `team` primitive may share a textured part (its UVs are zero and the shader never textures team
   colour); a texture on the `team` material itself is refused (team masks in a texture: WP11.7c).
-- Other texture slots (normal, occlusion, metallic-roughness, emissive) are not read yet;
-  `sf_asset_check` warns when a file has images the engine does not use.
+- Other texture slots (normal, occlusion, metallic-roughness, emissive) are not read yet, and
+  their images are not decoded (so they may be any format or size); `sf_asset_check` warns when a
+  file has images that no material uses as base colour.
+- The file's glTF **sampler** (wrap and filter modes) is not read: every base-colour texture is
+  drawn with the engine's sampler (repeat, trilinear, anisotropic 16).
+- A file whose name gives no budget class gets a `textures` warning instead of the budget check
+  (it already fails `class`).
 - **Budget per file** (`sf_asset_check::class::texture_budget`, start values, not final): largest
   side infantry 1024, vehicles, decor and wrecks 1024, buildings 2048; distinct textures (all LODs
   together) at most 2 for infantry, 4 for the rest. A 1024 texture with its mips is 5.6 MB on the

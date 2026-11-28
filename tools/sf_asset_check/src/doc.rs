@@ -112,6 +112,8 @@ pub struct DocInfo {
     pub unmaterialed_primitive: bool,
     pub textures: usize,
     pub images: usize,
+    /// Images some material uses as `baseColorTexture` (distinct image indices).
+    pub base_color_images: usize,
 }
 
 impl DocInfo {
@@ -165,6 +167,12 @@ pub fn inspect(bytes: &[u8]) -> Result<DocInfo, String> {
         unmaterialed_primitive,
         textures: doc.textures().count(),
         images: doc.images().count(),
+        base_color_images: doc
+            .materials()
+            .filter_map(|m| m.pbr_metallic_roughness().base_color_texture())
+            .map(|t| t.texture().source().index())
+            .collect::<BTreeSet<_>>()
+            .len(),
     })
 }
 

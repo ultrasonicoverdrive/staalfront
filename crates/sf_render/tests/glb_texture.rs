@@ -284,13 +284,188 @@ fn equal_images_upload_once_and_different_ones_twice() {
     assert_eq!(s.uploads, 2, "white + one image: {s:?}");
     assert!(s.cache_hits >= 1, "{s:?}");
     assert_eq!(s.bytes, 4 + one);
-    // Loading the same set again hits the cache for both meshes.
+    // The stats describe the loaded set: loading it again gives the same numbers, not twice them.
     r.set_model_meshes(&meshes(&same));
-    assert_eq!(r.texture_stats().uploads, 2);
+    assert_eq!(r.texture_stats(), s);
     r.set_model_meshes(&meshes(&differ));
     let d = r.texture_stats();
     assert_eq!(d.uploads, 3, "a different image is a new upload: {d:?}");
-    assert_eq!(d.textures, 3);
+    assert_eq!((d.textures, d.bytes), (3, 4 + 2 * one));
+    // A set without textures releases them all: only the white texel stays.
+    r.set_model_meshes(&[]);
+    assert_eq!(r.texture_stats(), white);
+}
+
+/// Two different images forced onto one content key still upload twice: the
+/// cache compares the texels on a key hit.
+#[test]
+fn a_key_collision_is_two_uploads_not_one_picture() {
+    let model = |image: Image| {
+        let m = load(&textured(image)).unwrap();
+        let mut mesh = m.levels[0].parts[0].mesh.clone();
+        let t = (**mesh.texture.as_ref().unwrap()).clone().with_key(7);
+        mesh.texture = Some(std::sync::Arc::new(t));
+        mesh
+    };
+    let (a, b) = (model(quadrant_image()), model(checker_image()));
+    assert_eq!(
+        a.texture.as_ref().unwrap().key(),
+        b.texture.as_ref().unwrap().key()
+    );
+    let mut r = renderer();
+    r.set_model_meshes(&[a, b]);
+    let s = r.texture_stats();
+    assert_eq!((s.uploads, s.textures, s.cache_hits), (3, 3, 0), "{s:?}");
+}
+
+/// A textured mesh whose UVs do not match its vertices is a bug, not a quiet
+/// draw of texel (0, 0).
+#[test]
+#[should_panic(expected = "a textured mesh with 0 UVs for 4 vertices")]
+fn a_textured_mesh_without_its_uvs_is_refused_at_upload() {
+    let m = load(&textured(quadrant_image())).unwrap();
+    let mut mesh = m.levels[0].parts[0].mesh.clone();
+    mesh.uvs.clear();
+    let mut r = renderer();
+    r.set_model_meshes(&[mesh]);
+}
+
+/// UVs outside 0..1 repeat (glTF's default wrap): with `u, v` in 0..2 the
+/// top-left quadrant shows up at both a quarter and five quarters.
+#[test]
+fn uvs_outside_the_unit_square_repeat() {
+    let mut s = textured(quadrant_image());
+    if let Some(p) = &mut s.nodes[2].prim {
+        p.uvs = Some(
+            p.positions
+                .iter()
+                .map(|q| [(q[0] + 0.5) * 2.0, (q[2] + 0.5) * 2.0])
+                .collect(),
+        );
+    }
+    let model = load(&s).unwrap();
+    let mut r = renderer();
+    let img = draw(&mut r, &model, Vec3::ZERO, 1.0, 0.5);
+    // Pixel 8 is u = 0.25, pixel 40 is u = 1.25: both in the top-left quadrant.
+    let (a, b) = (px(&img, 8, 8), px(&img, 40, 40));
+    assert!(close(a, b, 2), "{a:?} vs {b:?}");
+    assert!(
+        a[0] > 150 && a[2] < 60,
+        "the top-left (red) quadrant: {a:?}"
+    );
+}
+
+/// Images that no material uses as base colour are not decoded: a JPEG normal
+/// map or a 4096 image beside a PNG base colour does not stop the load.
+#[test]
+fn images_of_other_slots_are_not_decoded() {
+    for unused in [
+        Image::Embedded {
+            bytes: vec![0xff, 0xd8, 0xff, 0xe0, 0, 0],
+            mime: "image/jpeg".into(),
+        },
+        png(4096, 1, |_, _| [1; 3]),
+    ] {
+        let mut s = textured(quadrant_image());
+        s.images.push(unused);
+        let m = load(&s).unwrap();
+        assert!(m.levels[0].parts[0].mesh.texture.is_some());
+    }
+}
+
+/// Rewrite the JSON chunk of a GLB (tests: members the writer cannot write).
+fn patch(glb: &[u8], f: impl FnOnce(String) -> String) -> Vec<u8> {
+    let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let json = String::from_utf8(glb[20..20 + json_len].to_vec()).unwrap();
+    let mut json = f(json.trim_end().to_owned()).into_bytes();
+    while !json.len().is_multiple_of(4) {
+        json.push(b' ');
+    }
+    let rest = &glb[20 + json_len..];
+    let mut out = Vec::new();
+    out.extend_from_slice(b"glTF");
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&((20 + json.len() + rest.len()) as u32).to_le_bytes());
+    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(&json);
+    out.extend_from_slice(rest);
+    out
+}
+
+/// The branches of the one-texture-per-part rule, each with its message.
+#[test]
+fn the_part_rules_for_textures() {
+    let message = |s: &Scene| load(s).unwrap_err().to_string();
+    // Two leaf primitives in part `body`: materials and UVs per leaf.
+    let part = |first: Prim, second: Prim, materials: Vec<(String, [f32; 3])>| {
+        let mut s = scene(materials, vec![("body", first)]);
+        s.nodes.push(Node {
+            name: "second_LOD0".into(),
+            prim: Some(second),
+            ..Node::default()
+        });
+        s.nodes[1].children.push(3);
+        s
+    };
+    let cloth_team = || vec![("cloth".into(), [1.0; 3]), ("team".into(), [1.0; 3])];
+
+    // Team first, then textured: the team vertices get zero UVs backfilled.
+    let mut s = part(quad(1, false), quad(0, true), cloth_team());
+    s.images = vec![quadrant_image()];
+    s.base_textures = vec![(0, 0)];
+    let m = load(&s).unwrap();
+    let mesh = &m.levels[0].parts[0].mesh;
+    assert_eq!((mesh.vertices.len(), mesh.uvs.len()), (8, 8));
+    assert!(mesh.uvs[..4].iter().all(|uv| *uv == [0.0, 0.0]));
+    assert_eq!(
+        mesh.uvs[4..],
+        [[0.0, 0.0], [0.0, 1.0], [1.0, 1.0], [1.0, 0.0]]
+    );
+
+    // Untextured (not team) first, then textured: refused.
+    let mut s = part(
+        quad(1, false),
+        quad(0, true),
+        vec![("cloth".into(), [1.0; 3]), ("steel".into(), [0.3; 3])],
+    );
+    s.images = vec![quadrant_image()];
+    s.base_textures = vec![(0, 0)];
+    assert!(message(&s).contains("part body: textured and untextured materials in one part"));
+
+    // Two different textures in one part.
+    let mut s = part(
+        quad(0, true),
+        quad(1, true),
+        vec![("a".into(), [1.0; 3]), ("b".into(), [1.0; 3])],
+    );
+    s.images = vec![quadrant_image(), checker_image()];
+    s.base_textures = vec![(0, 0), (1, 1)];
+    assert!(message(&s).contains("part body: two different base-colour textures"));
+
+    // A texture on the team material.
+    let mut s = textured(quadrant_image());
+    s.materials[0].0 = "team".into();
+    assert!(message(&s).contains("a base-colour texture on the team material"));
+
+    // TEXCOORD_1.
+    let bytes = patch(&writer::write(&textured(quadrant_image())), |j| {
+        j.replace(
+            "\"baseColorTexture\":{\"index\":0}",
+            "\"baseColorTexture\":{\"index\":0,\"texCoord\":1}",
+        )
+    });
+    let e = load_glb(&bytes, &AxisConvention::ENGINE)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("TEXCOORD_1 (only TEXCOORD_0)"), "{e}");
+
+    // A texture coordinate that is not finite.
+    let mut s = textured(quadrant_image());
+    if let Some(p) = &mut s.nodes[2].prim {
+        p.uvs.as_mut().unwrap()[1] = [f32::NAN, 0.0];
+    }
+    assert!(message(&s).contains("a texture coordinate is not finite"));
 }
 
 #[test]
@@ -378,13 +553,14 @@ fn a_team_part_next_to_a_textured_one_keeps_its_uvs_at_zero() {
     assert!(mesh.uvs[4..].iter().all(|uv| *uv == [0.0, 0.0]));
 }
 
-/// The vertex-colour path is unchanged bit for bit: the built-in test scene
-/// plus a glTF model with team colour and plain materials, drawn with the
-/// shipped shader, equals the same frame drawn with the shader as it was
-/// before textures (no texture factor). Every untextured mesh samples the
-/// white texel, which is exactly 1.0.
+/// The white texel multiplies by exactly 1.0: the built-in test scene plus a
+/// glTF model with team colour and plain materials, drawn with the shipped
+/// shader, equals byte for byte the same frame on the same pipeline with the
+/// texture factor taken out of the shader. This is not main's shader or
+/// pipeline; the comparison with main rests on the goldens (with their
+/// tolerance), which all pass unchanged.
 #[test]
-fn untextured_meshes_draw_bit_identically_to_the_shader_without_textures() {
+fn the_white_texel_multiplies_by_exactly_one() {
     let mut r = renderer();
     r.set_background([90, 140, 200]);
     r.set_scene(&sf_render::scene::test_scene());

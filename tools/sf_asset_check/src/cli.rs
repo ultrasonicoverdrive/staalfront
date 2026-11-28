@@ -30,7 +30,8 @@ Per file: the LOD roots <id>_LOD0..2 and their identical node structure and
 origin; triangles per LOD against the budget of the file's class (infantry
 1500/250/60, two-figure 2x that, vehicle, decor and wreck 1500/500/150,
 building 5000/1500/300; the class comes from the role in unit_defs.ron);
-at most 6 materials, base colour only; `team` present for factions and
+at most 6 materials; base-colour textures within the class budget (largest side
+1024, buildings 2048; at most 2 per infantry file, 4 otherwise); `team` present for factions and
 absent for neutral objects, 20-40 % of the top-down view of LOD0; the lowest
 point at Y = 0 (a vessel: the waterline); the node names of the class; the
 orientation (vehicles longer along X than Z, infantry upright).

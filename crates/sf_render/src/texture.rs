@@ -219,6 +219,15 @@ impl BaseTexture {
         &self.rgba
     }
 
+    /// The same texture with another content key: a test hook to force two
+    /// different images onto one key (the renderer's cache must still tell
+    /// them apart by their texels). Not for game code.
+    #[doc(hidden)]
+    pub fn with_key(mut self, key: u64) -> Self {
+        self.key = key;
+        self
+    }
+
     /// The content key (size and texels); equal images have equal keys.
     pub fn key(&self) -> u64 {
         self.key

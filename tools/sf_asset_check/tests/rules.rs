@@ -747,3 +747,29 @@ fn the_texture_budgets_are_pinned() {
     assert_eq!(texture_budget(Class::Building), b(2048, 4));
     assert_eq!(sf_render::texture::MAX_TEXTURE_SIDE, 2048);
 }
+
+#[test]
+fn an_image_no_material_uses_warns_and_an_unclassified_file_skips_the_budget_with_a_warning() {
+    let bytes = decor("neutral_tree_pine").textured_bytes(&[0], 64);
+    // A second image entry on the same bytes that no texture uses (a normal map, say).
+    let extra = patch_json(&bytes, |j| {
+        let at = j.find("\"images\":[").unwrap() + "\"images\":[".len();
+        let end = at + j[at..].find('}').unwrap() + 1;
+        let image = j[at..end].to_owned();
+        format!("{}{image},{}", &j[..at], &j[at..])
+    });
+    let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &extra);
+    assert!(
+        messages(&r, "textures").contains("2 images, 1 used as base colour"),
+        "{:#?}",
+        r.findings
+    );
+    assert_eq!(r.status(), Status::Warn, "{:#?}", r.findings);
+
+    let r = Checker::embedded().check_bytes("neutral_no_such_role.glb", &bytes);
+    assert!(
+        messages(&r, "textures").contains("the texture budget is not checked"),
+        "{:#?}",
+        r.findings
+    );
+}

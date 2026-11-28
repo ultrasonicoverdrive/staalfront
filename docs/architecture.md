@@ -693,8 +693,8 @@ features off; `names` and `utils` only: no image decoding, no file or base64 URI
   margins, the level selection (diameter) and the click box (`ray_obb` around the
   box's footprint centre).
 - **Errors, not panics.** Missing file, wrong version (GLB container or
-  `asset.version`), required extensions, skins, animation clips, textures,
-  non-triangle primitives, external buffers, missing normals, bad indices: each a
+  `asset.version`), required extensions, skins, animation clips, base-colour
+  images that are external, not PNG or above 2048 a side (WP11.7b), non-triangle primitives, external buffers, missing normals, bad indices: each a
   `GlbError` with a message. `sf_game --models <pack>` exits with that message.
 
 ### Checking a model delivery (`tools/sf_asset_check`)

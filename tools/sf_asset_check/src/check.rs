@@ -399,17 +399,24 @@ impl Run {
         let side = seen.iter().map(|t| t.width().max(t.height())).max();
         self.report.facts.textures = seen.len();
         self.report.facts.texture_side = side.unwrap_or(0);
-        if doc.images > seen.len() {
+        // Counted on the file's image indices, not on the decoded content: two identical images
+        // that are both base colour are not "unused".
+        if doc.images > doc.base_color_images {
             self.report.warn(
                 "textures",
                 format!(
                     "{} images, {} used as base colour; the engine reads no other texture slot yet",
-                    doc.images,
-                    seen.len()
+                    doc.images, doc.base_color_images
                 ),
             );
         }
         let Some(class) = self.classified.as_ref().map(|c| c.class) else {
+            if !seen.is_empty() {
+                self.report.warn(
+                    "textures",
+                    "no budget class (see `class`), so the texture budget is not checked".into(),
+                );
+            }
             return;
         };
         let budget = texture_budget(class);
