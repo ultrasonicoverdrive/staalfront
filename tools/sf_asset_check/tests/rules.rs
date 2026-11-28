@@ -389,6 +389,10 @@ fn an_external_or_oversized_image_fails_the_engine_load() {
             "\"buffers\"",
             "\"images\":[{\"uri\":\"a.png\"}],\"textures\":[{\"source\":0}],\"buffers\"",
         )
+        .replace(
+            "\"pbrMetallicRoughness\":{",
+            "\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},",
+        )
     });
     let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &external);
     assert!(r.failed("engine-load"), "{:#?}", r.findings);
