@@ -521,3 +521,65 @@ fn a_class_without_a_shadow_has_none_and_shadows_are_not_model_draw_calls() {
     let s = inst.stats();
     assert_eq!(s.draw_calls(), s.model_draw_calls + s.icon_draw_calls);
 }
+
+#[test]
+fn the_clamp_after_the_raise_is_what_keeps_a_corner_inside_the_reach() {
+    // Three corners deep in a pit and one on a wall (centre 2): after the first clamp they are
+    // -r, -r, -r, +r, the mean is -r/2, the raise is r/2. Without a second clamp the wall corner would
+    // end 1.5 r above the centre; with it, it stays at r.
+    let l = look();
+    let spec = ShadowSpec {
+        class: ShadowClass::Vehicle,
+        centre: [10.0, 2.0, 20.0],
+        steps: 0.0,
+        footprint: [4.0, 2.0],
+        corners: [-98.0, -98.0, -98.0, 102.0],
+        weight: 1.0,
+    };
+    let r = 3.8_f32.hypot(1.9) * MAX_SLOPE;
+    let s = make(&l, &spec).unwrap();
+    near(&s.ground, &[-r / 2.0, -r / 2.0, -r / 2.0, r]);
+}
+
+/// The set v4 heavy tank as shape 0: a real model whose bounds are not centred on its origin.
+fn tank_frame(motion: Motion, scale: f32) -> (Instancer, [f32; 2]) {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/set_v4/veyran_heavy_tank.glb");
+    let model = crate::glb::load_glb_file(&path, &crate::glb::AxisConvention::ENGINE).unwrap();
+    let set = crate::glb::model_set(std::slice::from_ref(&model), &crate::glb::DEFAULT_SWITCH_PX)
+        .unwrap();
+    let chain = set.model(0).clone();
+    let b = chain.bounds().expect("the tank has bounds");
+    let offset = [0.5 * (b.min.x + b.max.x), 0.5 * (b.min.z + b.max.z)];
+    let models = crate::model::ModelSet::new(set.extra_meshes().to_vec(), vec![chain]).unwrap();
+    let mut inst = Instancer::new(Style::embedded(), (256.0, 256.0));
+    inst.set_models(models);
+    inst.set_height_range(0.0, 30.0);
+    inst.update_tick([motion]);
+    let frustum = Frustum::from_view_proj(camera().view_proj());
+    let view = FrameView::models_only(&frustum, 0.0).with_model_scale(scale);
+    inst.build_frame(&view, flat(0.0));
+    (inst, offset)
+}
+
+#[test]
+fn the_shadow_is_centred_on_the_middle_of_an_off_centre_box_turned_and_scaled() {
+    for facing in [0_u8, 64, 100] {
+        for scale in [1.0_f32, 2.0] {
+            let (inst, offset) = tank_frame(unit(0, 0, (128.0, 128.0), facing), scale);
+            assert!(
+                offset[0].abs() + offset[1].abs() > 0.05,
+                "the test model must be off centre: {offset:?}"
+            );
+            let (sn, cs) = (f32::from(facing) * FRAC_TURN).sin_cos();
+            let (o0, o1) = (offset[0] * scale, offset[1] * scale);
+            let want = [128.0 + o0 * cs - o1 * sn, 128.0 + o0 * sn + o1 * cs];
+            let c = one(&inst).centre;
+            assert!(
+                (c[0] - want[0]).abs() < 1e-3 && (c[2] - want[1]).abs() < 1e-3,
+                "facing {facing} scale {scale}: {:?} want {want:?}",
+                [c[0], c[2]]
+            );
+        }
+    }
+}
