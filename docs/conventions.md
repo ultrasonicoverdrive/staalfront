@@ -258,6 +258,30 @@ An optional `COLOR_0` (float, or normalised u8/u16, `VEC3` or `VEC4`; alpha igno
 base colour factor per vertex (baked shading, WP11.6a); it must have the `POSITION` count, and the
 `team` material ignores it.
 
+### Base-colour textures (WP11.7b)
+
+A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::glb`) and
+`sf_asset_check` read it the same way:
+
+- **Embedded PNG only**: the image sits in the GLB `BIN` chunk (a buffer view). An external image
+  URI is refused ("embed the images in the GLB"), so is a JPEG (the workspace has no decoder) and
+  any side above 2048 (`sf_render::texture::MAX_TEXTURE_SIDE`, an engine limit).
+- **UVs** are `TEXCOORD_0` (a texture on `TEXCOORD_1` is refused), glTF's convention: `v = 0` is the
+  top row of the image. Nothing is flipped, in the loader or the shader.
+- **Colour**: the image is sRGB (uploaded as `Rgba8UnormSrgb`, a full mip chain averaged in linear
+  light, trilinear and anisotropic where the device has it, repeat wrap). The colour drawn is
+  texture x base colour factor x `COLOR_0`; texture alpha is ignored (opaque).
+- **One texture per part.** A part is one mesh and one material bind group: two different textures,
+  or a texture and another untextured material in one part, are refused (split it into parts). A
+  `team` primitive may share a textured part (its UVs are zero and the shader never textures team
+  colour); a texture on the `team` material itself is refused (team masks in a texture: WP11.7c).
+- Other texture slots (normal, occlusion, metallic-roughness, emissive) are not read yet;
+  `sf_asset_check` warns when a file has images the engine does not use.
+- **Budget per file** (`sf_asset_check::class::texture_budget`, start values, not final): largest
+  side infantry 1024, vehicles, decor and wrecks 1024, buildings 2048; distinct textures (all LODs
+  together) at most 2 for infantry, 4 for the rest. A 1024 texture with its mips is 5.6 MB on the
+  GPU; equal images (same size and texels) upload once.
+
 **Why a loader change and not an import step.** The change is one function and its tests
 (`glb::tests`, `sf_asset_check/tests/rules.rs`); the checker calls the loader's function, so the two
 cannot disagree; and the delivered files stay **byte for byte** what the producer made (their

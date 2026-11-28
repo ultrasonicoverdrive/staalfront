@@ -4076,3 +4076,32 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
 * **Measured (1,600 mirror games per row, `m1_duel`, release, seed 458,758; `ai.md` has all tables).** Each switch alone swings the site balance on the symmetric map by 5 to 55 points (NE share of normal 30.7 % -> 25.4 % placement, 75.2 % gather, 85.0 % scout); **all three give normal NE 50.5 % [48.0, 53.0] on the symmetric map** (SW 787 : NE 803, undecided 10 against 87). On the real `m1` they do **not** fix it (normal NE 52.8 % -> 63.3 %, hard 59.4 % -> 95.9 %, easy 62.4 % -> 91.9 %), and on the symmetric map hard stays unfair (NE 75.2 %, seat 0 62.8 %). A scratch copy of `unit_defs.ron` with west exits moves hard (all off) from NE 45.7 % to 0.1 % and normal (all off) from 30.7 % to 50.3 %: `exit_side` is the largest direction rule left. **No switch is turned on; nothing shipped moved.** **Decision (Tijmen 27-11-2026, "accepteren de scheefheid"):** the bias on `m1` is accepted, `exit_side` and the seat order stay, 9.6b is cancelled, the switches stay off as a measuring instrument; the level tuning and 9.4b resume (measured in pairs, seats swapped). `exit_side` and the seat order are the largest direction rules left (measured).
 * **Not done / gaps.** The mirror tests place the power plant only (other kinds cannot be placed in that world); more than two players untested; the symmetric map and the west-exit definitions are scratch copies (not committed); pairs on hard and easy, other seeds and other maps not measured. Details in `ai.md`.
 * **Pins.** None moved: `crates/sf_sim/tests/golden.rs`, every `assets/scenarios/*.expected` (release `--expect` on the 48 CI scenarios of the headless job) and every `sf_ai` digest pin pass with the switches off.
+
+## WP11.7b notes: base-colour textures in the renderer (28-11-2026)
+
+First engine step of the photoreal route (Tijmen 28-11-2026). No existing model changes; no model uses a texture yet.
+
+* **UVs** are a second vertex buffer (slot 2, location 8), not a field of `Vertex`: the 40-byte vertex of every
+  untextured mesh and every other user of it stays as it was. `MeshData` has `uvs` (empty = none; the renderer
+  binds one shared zero buffer) and `texture` (`Option<Arc<BaseTexture>>`).
+* **Loader** (`sf_render::glb`, `sf_render::texture`): `baseColorTexture`, embedded PNG only (png 0.18, already a
+  dependency; no JPEG decoder in the workspace, so JPEG is refused). Refused with a message: external image URI,
+  side above 2048 (`MAX_TEXTURE_SIDE`), `TEXCOORD_1`, a texture on `team`, two textures or a textured and another
+  untextured material in one part, a textured primitive without `TEXCOORD_0`. Skins and clips stay refused.
+* **GPU** (`material_gpu.rs`): `Rgba8UnormSrgb`, full mip chain built on the CPU in linear light, trilinear,
+  anisotropic 16 where the device has it, repeat wrap. Material bind group (group 1) per distinct texture; cache
+  by content key (FNV-1a over size and texels, texels compared on a hit). Material 0 = 1x1 white. The draw loop
+  rebinds group 1 only when the material changes and sets the UV buffer per mesh. Shader: texture x vertex
+  colour; team vertices are never textured.
+* **Memory**: `texture::texture_bytes(meshes)` (distinct images, full chains) and `Renderer::texture_stats()`.
+  64x64 = 21,844 B; 1024x1024 = 5.59 MB; the white texel 4 B. Untextured meshes add nothing but the shared zero
+  UV buffer (8 B x the largest untextured vertex count).
+* **Cost** (`tests/texture_cost.rs`, ignored, release, lavapipe 64x64, one draw per mesh of set v5, mean of 200
+  frames, load 2.5-6 from other agents' builds; alternating after/before/after, last two rounds each):
+  200 draws 14.8-15.2 / 12.1-14.3 / 12.9-13.8 ms, 500 draws 37.2-38.7 / 35.3-35.7 / 32.7-34.3 ms. The difference is
+  inside the noise of a busy container; not an fps statement (PLAN §13).
+* **Unchanged**: every golden passes untouched; `untextured_meshes_draw_bit_identically_to_the_shader_without_textures`
+  compares the shipped shader against the pre-WP shader byte for byte. `sf_asset_check`: the "no textures" rule
+  is replaced by a budget per class (`class::texture_budget`).
+* **Gaps**: no other texture slots (normal, PBR: later WP), no team mask (WP11.7c), no skinning (WP11.7e); texture
+  alpha ignored.

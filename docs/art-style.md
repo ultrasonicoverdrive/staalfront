@@ -258,6 +258,13 @@ Style F ("realistic, bright") is the later target once the engine gets textures 
 engine WP, not WP11.6). The kit keeps a material slot per surface type for that: a texture step can
 add UVs and generated maps per slot without rewriting the recipes.
 
+Since WP11.7b the engine draws **base-colour textures**: a slot's material may carry an embedded
+PNG on `TEXCOORD_0`, multiplied with the slot's base colour and baked `COLOR_0`
+(`docs/conventions.md` §12, *Base-colour textures*). Rules that touch the slots: one texture per
+part, so a textured slot and a plain slot (other than `team`) in one part must become two parts;
+the `team` slot stays untextured (masks: WP11.7c); budgets per class are in §12. No existing model
+uses a texture yet; normal maps and PBR are a later WP.
+
 ## 11. Structures and their states (WP11.6c)
 
 Every structure role of both factions, the ore silo, the mission objects and the rubble heaps are
