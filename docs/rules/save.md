@@ -1321,6 +1321,13 @@ the game that ended, and the loaded game's record replays in `sf_headless` to th
 AI, which `matchplay::check` refuses), so the AI-only run is `m1_ai` with nobody at the keyboard; `m1_duel` is
 saved and loaded on the sim thread (`save_sim_thread.rs`) and in `sf_headless`.
 
+**In the real game** (Xvfb + lavapipe, 28-11-2026): `sf_game --match m1_ai --save-at 100 g.sfsave --exit-after 20
+--hitch-log hitch.json` saved at tick 100 with the realtime clock (53,405 bytes, sim thread 0.6 ms, file 4.1 ms in a
+debug build; the hitch log's `saves` holds the same line), and `sf_game --load g.sfsave --shots …` started from tick
+100 and drew the loaded game (`docs/screenshots/wp13.1e-3/loaded_tick*.png`, ticks 133, 180 and 202; `--shots`
+sets its own camera, so the shots show the loaded world, fog and minimap, not the restored camera, which
+`ghosts_and_camera_come_back_and_the_selection_is_empty` checks).
+
 **Not yet** (13.1h and the UI WP): the generation check of the AI's remembered ids, hardening against hand-made
 files (the hash is integrity, not security), a save from a menu or a key, file places and names, autosaves.
 
