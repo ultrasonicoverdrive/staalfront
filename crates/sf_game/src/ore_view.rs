@@ -71,6 +71,11 @@ impl OreView {
     }
 
     /// Draw everything again at the next [`OreView::changes`] (a new renderer, a new map).
+    /// The ore version last handed over, `None` before the first or after [`OreView::forget`].
+    pub fn version(&self) -> Option<u64> {
+        self.version
+    }
+
     pub fn forget(&mut self) {
         self.version = None;
         self.drawn.clear();

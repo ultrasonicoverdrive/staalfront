@@ -1265,7 +1265,15 @@ writing the file), slow frame or not.
 | camera | `u64` focus x, `u64` focus y, `u64` zoom: the bits of each `f64` |
 
 The ghosts are the whole `GhostBook` at the moment the file is built (structures of the other side the player
-saw, also those under fog now); the camera is its focus on the ground in metres and its zoom. Presentation state
+saw, also those under fog now). That is not exactly the save tick: the book lives on the main thread and is
+updated from the snapshots it pulls, which can be a few ticks behind or, once the sim has gone on, ahead of
+`SaveParts.tick`; the sim thread cannot copy it at its save point because it never sees the book. It cannot make
+the loaded picture show a wrong world: a ghost is only ever drawn where the player does not see (its footprint
+under fog), the first snapshot of the loaded game rewrites every record of a structure it sees and removes every
+record whose footprint is visible without the structure, and a ghost is never a unit, an order or anything the
+world reads. At worst a structure that was seen in the ticks between the save tick and the moment the file is built
+is remembered one view newer, or one destroyed in those ticks under fog is remembered as standing, exactly as if
+the player had looked a moment later or earlier; the camera is its focus on the ground in metres and its zoom. Presentation state
 only: nothing of it enters the world or its checksum. Refused without a panic: any cut, ghosts out of order or
 twice, an unknown stage, a focus that is not finite, a zoom outside 0..=1, bytes after the camera (each with its
 message, `the_layout_and_the_stage_codes_are_pinned`, `cuts_and_changed_bytes_are_refused_without_a_panic`,
@@ -1297,7 +1305,7 @@ and at the start `runner::prepare_load` from `sf_game::run`):
 | ghosts under fog, camera focus and zoom | the save's (section `H`) |
 | selection, hover, build and repair modes, sidebar tab | blank: nothing selected |
 | `OreView`, `FogApplied` (the runner's ore and fog caches) | blank: the new scene's, so the first frame hands the renderer every ore cell and uploads the fog, even at the version the old game showed (`a_load_over_a_game_at_the_same_versions_shows_the_loaded_ore_and_fog`) |
-| `Announcer` | reset: the first snapshot of the loaded game is its baseline, and nothing is raised in the first `settle_ticks` (100), so a structure that stood or a match that was won at the save is not announced again (`a_load_announces_nothing_that_was_already_so`) |
+| `Announcer` | `reset_loaded`: the first snapshot of the loaded game is its baseline, so a structure that stood or a match that was won at the save is not announced again; there is **no** `settle_ticks` window after a load (decision 28-11-2026, fix round 0 of #173): from the next snapshot on, a change is announced at once, and `raise_live` (base under attack, a refused placement) works at once (`a_load_announces_nothing_that_was_already_so`: nothing on the baseline, then a structure placed after the load is announced within 5 ticks). A new game and a restart keep the 100-tick settle window |
 | refused builds seen, effects, sounds, unit voices | blank (the sim thread's are new; the effects of the last tick before the save are not played) |
 | the reports of the last tick | lost until the first step: the named list of WP13.1e-2 (`LOST_UNTIL_THE_FIRST_STEP`: checksum, stalled, deaths, repairs waiting for money, rejected builds, effects events) |
 | the start menu's reuse of an unplayed scene | never: a loaded scene is not pristine |

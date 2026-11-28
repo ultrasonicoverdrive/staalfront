@@ -342,14 +342,50 @@ fn rehash(mut body: Vec<u8>) -> Vec<u8> {
 }
 
 /// What a running game looks like from outside, to see that a refused load left it alone.
-fn state(r: &Runner) -> (Tick, Option<u64>, usize, Option<String>, u64) {
-    (
+fn state(r: &Runner) -> String {
+    format!(
+        "tick {:?} checksum {:?} snapshot {:p} load {:?} restarts {} announcer {:?} new tick {} ore {:?} \
+         fog {:?} camera {:?} {} selection {:?} pack {} ghosts {} save identity {:?} pending save {}",
         r.sim.latest().tick(),
         r.sim.latest().checksum(),
-        Arc::as_ptr(&r.snap) as usize,
-        r.options.load.as_ref().map(|p| p.display().to_string()),
-        r.record_restarts.into(),
+        Arc::as_ptr(&r.snap),
+        r.options.load,
+        r.record_restarts,
+        r.announcer.stats(),
+        r.announcer.is_new_tick(r.snap.tick().0),
+        r.ore_view.version(),
+        r.fog_applied,
+        r.camera.focus(),
+        r.camera.zoom(),
+        r.selection.ids(),
+        r.pack.is_some(),
+        r.ghosts.len(),
+        r.save_identity,
+        r.pending_save.is_some(),
     )
+}
+
+/// Gives a running game something in every cache a load replaces: the announcer's baseline, the ore and fog shown,
+/// a camera, a selection and a ghost.
+fn dirty(r: &mut Runner) {
+    observe_base(&mut r.announcer, &r.snap, r.catalog.as_ref(), 1_000);
+    let _ = r.ore_view.changes(&r.snap);
+    r.fog_applied = FogApplied {
+        terrain: r.snap.fog_version(),
+        minimap: r.snap.fog_version(),
+    };
+    r.camera.set_focus(DVec2::new(123.5, 234.25));
+    r.camera.set_zoom(0.625);
+    let own = r
+        .snap
+        .views()
+        .iter()
+        .find(|v| v.owner == commands::LOCAL_PLAYER)
+        .map(|v| v.id);
+    let snap = r.snap.clone();
+    r.selection.click(&snap, own, false);
+    r.ghosts = GhostBook::restored(vec![ghost_in_fog(&r.snap)]);
+    assert!(r.ore_view.version().is_some() && !r.selection.is_empty());
 }
 
 /// An unknown host version, a cut or a changed byte in section `H` is refused with its reason, never a panic,
@@ -569,8 +605,40 @@ fn a_load_announces_nothing_that_was_already_so() {
         step_to(&mut r, t);
         observe_base(&mut r.announcer, &r.snap, r.catalog.as_ref(), 10_000 + t);
     }
-    assert_eq!(r.announcer.stats().raised, 0, "nothing while it settles");
+    assert_eq!(r.announcer.stats().raised, 0, "nothing new happened");
+    // Something new a few ticks after the load is said at once: no settling window after a load.
+    assert!(
+        r.announcer
+            .raise_live(announce::Announcement::BaseUnderAttack, 20_000),
+        "raise_live is not swallowed"
+    );
+    let mut second = build_command();
+    if let Command::BuildStructure { cell, .. } = &mut second {
+        *cell = Cell::new(cell.x + 4, cell.y);
+    }
+    let now = r.sim.latest().tick().0;
+    r.sim.send_at(Tick(now + 1), PlayerId(0), second);
+    for t in now + 1..now + 6 {
+        step_to(&mut r, t);
+        observe_base(&mut r.announcer, &r.snap, r.catalog.as_ref(), 20_000 + t);
+    }
+    assert!(
+        r.announcer
+            .pending()
+            .contains(&announce::Announcement::Building),
+        "a structure placed after the load is announced: {:?}",
+        r.announcer.pending()
+    );
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The human's first structure of the pinned `match` scenario.
+fn build_command() -> Command {
+    human_script()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::BuildStructure { .. }))
+        .expect("the script builds")
+        .1
 }
 
 // --- Refusals ------------------------------------------------------------------------------------------------
@@ -585,6 +653,7 @@ fn a_refused_load_or_save_leaves_the_running_game_untouched() {
     step_to(&mut r, 30);
     wait_save(&mut r).unwrap();
     step_to(&mut r, 44);
+    dirty(&mut r);
     let before = state(&r);
     let bytes = std::fs::read(&file).unwrap();
 
@@ -618,6 +687,21 @@ fn a_refused_load_or_save_leaves_the_running_game_untouched() {
     replay.replay = Some(dir.join("record.ron"));
     replay.load = Some(file.clone());
     assert_eq!(r.load_with(replay).unwrap_err(), save::LOAD_WITH_REPLAY);
+    // The save of a scenario (kind 0 in section `I`, hashed again: what `sf_headless` writes).
+    let mut scenario = bytes[..bytes.len() - 8].to_vec();
+    assert_eq!(scenario[8], b'I');
+    assert_eq!(scenario[13], 1, "kind: a match");
+    scenario[13] = 0;
+    std::fs::write(dir.join("scenario.sfsave"), rehash(scenario)).unwrap();
+    let e = r.load(&dir.join("scenario.sfsave")).unwrap_err();
+    assert!(e.contains("the save of a scenario"), "{e}");
+    // A file that reads, and a scene that cannot be built from it (an AI level without a profile).
+    let mut level = r.options.clone();
+    level.match_file = None;
+    level.ai_level = Some("no_such_level".to_owned());
+    level.load = Some(file.clone());
+    let e = r.load_with(level).unwrap_err();
+    println!("a scene that cannot be built: {e}");
     assert_eq!(state(&r), before, "the running game is untouched");
     step_to(&mut r, 45);
 
@@ -735,5 +819,148 @@ fn the_record_of_a_loaded_game_replays_in_sf_headless() {
         wrong.len(),
         wrong.first()
     );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A refused load in a game that records (`--record`): the game is not stopped and no `FILE.restartN` is written,
+/// because the record of the game that ends is written only once the loaded scene is built.
+#[test]
+fn a_refused_load_does_not_end_the_record_of_the_running_game() {
+    let dir = scratch("refused_record");
+    let file = dir.join("ai.sfsave");
+    let mut saved = runner(&format!("--match m1_ai --save-at 20 {}", file.display()));
+    step_to(&mut saved, 20);
+    wait_save(&mut saved).unwrap();
+    drop(saved);
+    let rec = dir.join("play.ron");
+    let mut r = runner(&format!("--match m1_ai --record {}", rec.display()));
+    step_to(&mut r, 30);
+    dirty(&mut r);
+    let before = state(&r);
+    let mut level = r.options.clone();
+    level.match_file = None;
+    level.ai_level = Some("no_such_level".to_owned());
+    level.load = Some(file.clone());
+    assert!(r.load_with(level).is_err());
+    let mut damaged = std::fs::read(&file).unwrap();
+    let n = damaged.len();
+    damaged[n / 2] ^= 4;
+    std::fs::write(dir.join("damaged.sfsave"), damaged).unwrap();
+    assert!(r.load(&dir.join("damaged.sfsave")).is_err());
+    assert_eq!(state(&r), before);
+    assert!(r.sim.is_running(), "the running game was not stopped");
+    assert!(
+        !crate::record::restart_path(&rec, 1).exists(),
+        "no record of an ended game"
+    );
+    step_to(&mut r, 31);
+    // A load that works ends it, with its record.
+    r.load(&file).unwrap();
+    assert!(crate::record::restart_path(&rec, 1).exists());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A refused load keeps the model pack of `--models` (the new scene takes it only once it is made), and a load
+/// that works hands it on to the loaded scene.
+#[test]
+fn a_refused_load_keeps_the_model_pack() {
+    let dir = scratch("pack");
+    let file = dir.join("ai.sfsave");
+    let mut saved = runner(&format!("--match m1_ai --save-at 10 {}", file.display()));
+    step_to(&mut saved, 10);
+    wait_save(&mut saved).unwrap();
+    drop(saved);
+    let o = options("--match m1_ai");
+    let map = make_map(&o).unwrap();
+    let pack = load_pack(crate::args::DEMO_PACK).expect("the test pack loads");
+    let mut r = Runner::with_sim(
+        o,
+        map,
+        sf_render::TerrainConfig::embedded().lod,
+        Some(pack),
+        Arc::new(AtomicBool::new(false)),
+        SimConfig::manual(),
+    )
+    .unwrap();
+    step_to(&mut r, 12);
+    assert!(r.pack.is_some());
+    let e = r.load(&dir.join("missing.sfsave")).unwrap_err();
+    assert!(e.contains("cannot read"), "{e}");
+    let mut level = r.options.clone();
+    level.match_file = None;
+    level.ai_level = Some("no_such_level".to_owned());
+    level.load = Some(file.clone());
+    assert!(r.load_with(level).is_err());
+    assert!(r.pack.is_some(), "a refused load keeps the pack");
+    r.load(&file).unwrap();
+    assert!(r.pack.is_some(), "the loaded scene has it");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// After `--load`, the menu's Restart plays the match from its start (not the save again), and the menu's "match
+/// against the computer" at the save's level does not reuse the loaded game as an unplayed one.
+#[test]
+fn a_restart_after_a_load_plays_the_match_from_its_start() {
+    let dir = scratch("restart");
+    let file = dir.join("normal.sfsave");
+    let at = 60;
+    let mut saved = runner(&format!(
+        "--match m1_ai --ai normal --save-at {at} {}",
+        file.display()
+    ));
+    step_to(&mut saved, at);
+    wait_save(&mut saved).unwrap();
+    drop(saved);
+    let start = runner("--match m1_ai --ai normal").sim.latest().tick();
+    assert!(start.0 < at);
+    let line = format!("--load {} --match m1_ai --ai normal", file.display());
+    let mut r = runner(&line);
+    assert!(!r.pristine, "a loaded game is not an unplayed scene");
+    assert_eq!(r.sim.latest().tick(), Tick(at));
+    assert!(r.apply_to_game(vec![Outcome::Restart]).is_empty());
+    assert_eq!(r.sim.latest().tick(), start, "the match from its start");
+    assert_eq!(r.options.load, None);
+    let mut r = runner(&line);
+    assert!(
+        r.apply_to_game(vec![Outcome::StartAiMatch { level: "normal" }])
+            .is_empty()
+    );
+    assert_eq!(
+        r.sim.latest().tick(),
+        start,
+        "a new match, not the loaded one"
+    );
+    assert_eq!(r.options.load, None);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A rename that fails (a directory stands at the target) leaves no temporary file and the directory as it was;
+/// a write that works replaces the directory entry and does not write into the old file (a hard link to the old
+/// file keeps the old bytes: a copy over the target would change them). That the bytes reached the disk
+/// (`sync_all`) is not observable in a test: it is checked by reading the code.
+#[test]
+fn a_failed_rename_leaves_no_temporary_file_and_a_write_replaces_the_file() {
+    let dir = scratch("rename");
+    let path = dir.join("game.sfsave");
+    std::fs::create_dir(&path).unwrap();
+    std::fs::write(path.join("inside"), b"x").unwrap();
+    assert!(write_atomic(&path, b"new").is_err());
+    assert!(
+        !save::temp_path(&path).exists(),
+        "the temporary file is removed"
+    );
+    assert_eq!(std::fs::read(path.join("inside")).unwrap(), b"x");
+    std::fs::remove_dir_all(&path).unwrap();
+    write_atomic(&path, b"old save").unwrap();
+    let link = dir.join("old.link");
+    std::fs::hard_link(&path, &link).unwrap();
+    write_atomic(&path, b"new save").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"new save");
+    assert_eq!(
+        std::fs::read(&link).unwrap(),
+        b"old save",
+        "the old file was replaced, not overwritten"
+    );
+    assert!(!save::temp_path(&path).exists());
     std::fs::remove_dir_all(&dir).ok();
 }

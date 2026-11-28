@@ -814,7 +814,24 @@ fn a_save_at_a_tick_is_exact_with_the_realtime_clock() {
         ..SimConfig::realtime()
     };
     let mut realtime = SimHandle::spawn_with_ais(world, config, ais).unwrap();
-    let parts = realtime.request_save_at(Tick(at)).wait(WAIT).unwrap();
+    let request = realtime.request_save_at(Tick(at));
+    // Every snapshot published while the clock runs past the save tick: a snapshot is published once per pass,
+    // so a tick that never was the tick of a snapshot was run inside a pass of several ticks. Polling can miss a
+    // snapshot, never see one that was not published.
+    let mut published = std::collections::BTreeSet::new();
+    let until = std::time::Instant::now() + WAIT;
+    while realtime.latest().tick().0 <= at + 4 {
+        published.insert(realtime.latest().tick().0);
+        assert!(std::time::Instant::now() < until, "the clock runs");
+    }
+    published.insert(realtime.latest().tick().0);
+    println!("snapshots published around the save tick: {published:?}");
+    assert!(
+        !published.contains(&at),
+        "tick {at} ran inside a pass of several ticks, not at its end"
+    );
+    assert!(published.range(..at).next().is_some() && published.range(at + 1..).next().is_some());
+    let parts = request.wait(WAIT).unwrap();
     assert_eq!(parts.tick, Tick(at));
     assert_eq!(parts, want, "the save of tick {at}");
     realtime.wait_for_tick(Tick(at + 20), WAIT).unwrap();

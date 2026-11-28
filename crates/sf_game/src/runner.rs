@@ -1029,7 +1029,8 @@ impl Runner {
         self.refusal = refusal;
         self.camera = camera;
         self.camera.set_viewport(self.viewport.0, self.viewport.1);
-        // A save asked for in the game that ends is dropped with its thread (its wait says so).
+        // A save asked for in the game that ends is dropped with its thread: said, not silent.
+        self.warn_pending_save("the game it was asked for ended");
         self.pending_save = pending_save;
         self.save_identity = save_identity;
         self.options = options;
@@ -1040,7 +1041,12 @@ impl Runner {
         self.ticks = 0;
         self.fx_sound.reset();
         self.unit_voices.reset();
-        self.announcer.reset();
+        // A loaded game is settled: only its first snapshot is the baseline (WP13.1e-3).
+        if self.options.load.is_some() {
+            self.announcer.reset_loaded();
+        } else {
+            self.announcer.reset();
+        }
     }
 
     /// `--replay`: sends the commands of the record that are due, as the player's own are sent (the tick
@@ -3385,6 +3391,7 @@ impl App for Runner {
     }
 
     fn on_exit(&mut self, ctx: &mut Context) {
+        self.warn_pending_save("the game ended before that tick");
         if self.os_cursor_hidden {
             ctx.window().set_cursor_visible(true);
             self.os_cursor_hidden = false;

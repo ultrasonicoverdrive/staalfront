@@ -182,6 +182,16 @@ impl Runner {
         Some(done)
     }
 
+    /// Says that the `--save-at` still waiting will not be written (the game ends or is replaced first).
+    pub(super) fn warn_pending_save(&mut self, why: &str) {
+        if let Some((_, path)) = self.pending_save.take() {
+            eprintln!(
+                "sf_game: --save-at: {} was not written: {why}",
+                path.display()
+            );
+        }
+    }
+
     /// The save file of `parts` with this game's identity and host state, written to `path`.
     fn write_save(&self, parts: &SaveParts, path: &Path) -> Result<SaveDone, String> {
         let identity = self
