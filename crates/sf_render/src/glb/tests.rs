@@ -663,7 +663,7 @@ fn bad_files_give_clear_errors_not_panics() {
         ),
         (
             ",\"images\":[{\"uri\":\"a.png\"}],\"textures\":[{\"source\":0}]",
-            "texture",
+            "external image uri",
         ),
     ] {
         let e = load_err(&minimal("2.0", extra));
