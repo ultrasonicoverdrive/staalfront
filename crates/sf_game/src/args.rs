@@ -847,6 +847,44 @@ mod tests {
         assert_eq!(bad.warnings.len(), 1);
     }
 
+    /// WP13.1e-3: `--save-at TICK FILE` needs a match (or `--load`), `--load FILE` is a match whose file and level
+    /// come from the save, and `--load` with `--replay` does not start.
+    #[test]
+    fn save_at_takes_a_tick_and_a_file_and_load_is_a_match() {
+        let o = parse(Preset::Game, "--match m1_ai --save-at 1500 a.sfsave");
+        assert_eq!(o.save_at, Some((1_500, PathBuf::from("a.sfsave"))));
+        let o = parse(Preset::Game, "--load a.sfsave");
+        assert_eq!(o.load, Some(PathBuf::from("a.sfsave")));
+        assert_eq!((o.scene, o.match_file.clone()), (Scene::Match, None));
+        assert!(!o.menu, "a load names what to play");
+        assert_eq!(o.load_refused, None);
+        let o = parse(
+            Preset::Game,
+            "--load a.sfsave --save-at 2000 b.sfsave --ai normal",
+        );
+        assert_eq!(o.save_at, Some((2_000, PathBuf::from("b.sfsave"))));
+        assert_eq!(o.ai_level.as_deref(), Some("normal"));
+        for line in ["--save-at 10 x.sfsave", "--sandbox --save-at 10 x.sfsave"] {
+            let o = parse(Preset::Game, line);
+            assert_eq!(o.save_at, None, "{line}");
+            assert!(o.warnings.iter().any(|w| w.starts_with("--save-at needs")));
+        }
+        for line in ["--match --save-at 0 x", "--match --save-at many x"] {
+            let o = parse(Preset::Game, line);
+            assert_eq!(o.save_at, None, "{line}");
+            assert!(o.warnings.iter().any(|w| w.contains("expected a tick")));
+        }
+        let o = parse(Preset::Game, "--match --replay r.ron --save-at 10 x");
+        assert_eq!(o.save_at, None);
+        let o = parse(Preset::Game, "--load a.sfsave --replay r.ron");
+        assert!(
+            o.load_refused
+                .as_deref()
+                .unwrap()
+                .starts_with("--load cannot be used with --replay")
+        );
+    }
+
     #[test]
     fn record_and_hitch_log_take_a_file_and_the_record_needs_a_match() {
         let o = parse(

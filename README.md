@@ -140,6 +140,9 @@ leaves the surface as it is.
 25 ms) and the commands of the play as an `sf_headless` scenario (`sf_headless play.ron`); `--replay play.ron` feeds a record back into the running
 game.
 
+**Save and load** (WP13.1e-3, [`docs/rules/save.md`](docs/rules/save.md) "Saving and loading in the game"): `sf_game --match --save-at 1500 game.sfsave`
+saves the match to `game.sfsave` when the world has run 1500 ticks and plays on; `sf_game --load game.sfsave` plays the saved match on from there.
+
 **`--fight`** (WP5.6b) adds an armed skirmish to the crowd: `--bench --fight` is the combat benchmark of M0c (the same
 camera path and the same 5,000 units, plus shots, hits, deaths, wrecks and smoke where the path looks), and `--fight --shots <dir>
 --shots-tick 330` takes the screenshots of it. How to run M0c and what to read in its JSON: [`docs/bench/README.md`](docs/bench/README.md).

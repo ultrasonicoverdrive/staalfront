@@ -3945,6 +3945,29 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
   factory finishing with `comes_with` and production with vision round trip at every tick in every
   build, and the footprint checks have edge cases that a check on the anchor alone fails.
 
+### WP13.1e-3 notes: the game saves to a file and loads it (28-11-2026)
+
+* **Built**: `sf_game --save-at TICK FILE` and `--load FILE` (no UI). `SimHandle::request_save_at` saves at the
+  save point of that tick, also with the realtime clock; `Runner::poll_save` writes the file off the sim thread
+  with `savefile::write_bytes` and `runner::write_atomic` (temporary file, `sync_all`, rename) and puts the cost in
+  the hitch log (`saves`). `Runner::load`/`load_with` and `runner::prepare_load`: the match scene split in
+  `match_fresh` + `match_start`/`match_restored`, `savefile::load`, `spawn_restored`, `replace_scene` only after
+  all of it passed. Section `H` host version 2 (`crates/sf_game/src/save_host.rs`): the ghost book and the camera.
+  The view caches (`OreView`, `FogApplied`) and the announcer start blank with the loaded scene.
+* **Tests** (`crates/sf_game/src/runner/save_tests.rs`, through the real runner; `save_host/tests.rs`;
+  `save_sim_thread.rs`): save at 1500 and load equal at every tick to 3000 (`m1_ai`), the same with a human's
+  commands around tick 970, ghosts and camera back and nothing selected, the host section's version, cuts and bad
+  bytes refused, the ore and fog of the loaded game shown at equal versions, no announcement repeated, every
+  refusal leaving the running game as it was, the atomic write, the record of a loaded game replaying in
+  `sf_headless`, the save of an exact tick with the realtime clock. The mutations and the numbers are in the PR.
+* Re-pinned: the save file of `ai_raid` at tick 970 (`0xfac0_fae0_a97b_7248` to `0xb055_9a31_a09b_10d1`, same
+  length), because the host version byte went from 1 to 2; with the version set back the old hash returns. No
+  sim checksum moved; `sf_sim` and `sf_ai` are untouched.
+* `m1_duel` cannot be played in the game (its local player 0 is an AI), so the AI-only run through the runner
+  is `m1_ai` with nobody at the keyboard.
+* **Left for 13.1h and the UI WP**: the generation check of remembered AI ids, hardening against hand-made files,
+  saving from a menu, file places and names.
+
 ### WP13.1e-2 notes: the sim thread saves and restores (27-11-2026)
 
 * **Built** (`crates/sf_game/src/sim_thread.rs`): `Msg::Save`, answered in `Sim::handle` between two steps;

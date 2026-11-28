@@ -539,16 +539,16 @@ every 97th byte of `E`; each restored world steps four ticks). A sample, not a p
 | unpowered defences | derived inside the step from the totals |
 | occupancy | derived: rebuilt from the structures as since WP13.1a (a structure under construction occupies its cells, so the same rebuild covers it) |
 
-**Host side, lost for one tick after a load (for WP13.1e-2/3):** the reports above start empty in a
+**Host side, lost for one tick after a load:** the reports above start empty in a
 restored world. A host that shows "structure completed", "unit ready", "build stalled: no money" or a
 refusal of the last tick before the load does not show it again after the load. Nothing in the
 simulation reads them across a tick.
 
-**Host side, the ore caches (for WP13.1e-2/3):** the ore `version` says "equal versions mean equal
+**Host side, the ore caches:** the ore `version` says "equal versions mean equal
 amounts" only within one run. After a load in a running host the restored version can equal the one
 the host cached (`SimSnapshot.ore_version` in `crates/sf_game/src/sim_snapshot.rs`, `OreView.version`
-in `ore_view.rs`) while the amounts differ. On a load the host must reset both: `OreView::forget`,
-and the snapshot's cached ore version.
+in `ore_view.rs`) while the amounts differ. Both start blank on a load: the snapshot's on the new sim thread
+(WP13.1e-2), the runner's `OreView` with the new scene (WP13.1e-3, "Saving and loading in the game").
 
 **Restore checks** (each the value the writer can leave, with the writer; each with a case in
 `every_economy_bound_restores_and_one_past_it_is_refused`, the value at the bound restoring and
@@ -711,7 +711,7 @@ capacity that went with the sale (the store is above the capacity from tick 300 
 refund): a refinery or silo of player 0 went in that step and the store rose above the capacity
 (a delivery stops at the capacity, production only spends).
 
-**Host side, lost for one tick after a load (for WP13.1e-2/3):** `repair_status` reads `waiting`, so a
+**Host side, lost for one tick after a load:** `repair_status` reads `waiting`, so a
 structure that waited for money in the tick before the load shows `Repairing` instead of
 `WaitingForMoney` until the next step; `sales()` is empty until the next step; the repair refusals
 start empty.
@@ -854,11 +854,12 @@ round trips at each tick); `a_stamp_the_cap_refused_round_trips` (65,536 units o
 last is refused, the round trip keeps it refused, and after a unit goes it gets its disc in the
 restored world exactly as in the original).
 
-**Host side, for WP13.1e-2/3 (reset on load, not fixed here):** the game's fog caches compare a
+**Host side (reset on load):** the game's fog caches compare a
 version. `SimSnapshot` copies the fog bitsets only when `World::fog_version` changes
 (`sf_game/src/sim_snapshot.rs`, `fog_version`), and `FogApplied` (`sf_game/src/fog_view.rs`) keeps what
 the fog view last applied. A loaded world can have the same version number as the cached one with
-other bits, so both must be reset when the host loads a save.
+other bits, so both start blank on a load: the snapshot's on the new sim thread (WP13.1e-2), `FogApplied` with
+the runner's new scene (WP13.1e-3).
 
 ## The CI scenarios through saves
 
@@ -1069,7 +1070,7 @@ savefile::load(bytes: &[u8], expected: &Identity, fresh: World, fresh_ais: Vec<A
 | section `W` | the bytes of `World::save`, whole |
 | section `A` | count `u8`, then per AI ascending by player: player `u8`, the bytes of `Ai::save` (a `u32` length in front) |
 | section `L` | count `u32`, then per command: `arrived` `u64`, `effective` `u64`, player `u8`, the command (`save::write_command`, tags pinned above) |
-| section `H` | host version `u32` (**1**), then a byte run: host state, **empty in version 1** (reserved for 13.1e-3: ghosts, camera) |
+| section `H` | host version `u32` (**2**), then a byte run: the host state, the ghosts and the camera of a game (`sf_game::save_host`, "Saving and loading in the game" below), empty for a scenario. Version 1 (13.1e-1, always empty) is refused like any other version |
 | trailer | `u64` FNV-1a 64 over every byte before it |
 
 Text is a `u32` length and UTF-8 bytes. The kind, the section tags and the versions are pinned by
@@ -1093,7 +1094,8 @@ Text is a `u32` length and UTF-8 bytes. The kind, the section tags and the versi
    (`OtherMatch("AI players")`), each `Ai::restore` against the **restored** world (`Ai(player, SaveError)`).
 6. Section `L`: every command readable, `arrived <= effective`, `arrived <=` the save tick, ascending by
    `arrived` (each its own `Log` message).
-7. Section `H`: host version 1 (`Version { what: "host" }`); its bytes are handed back.
+7. Section `H`: host version 2 (`Version { what: "host" }`: "host format 1, this build reads 2"); its bytes are
+   handed back, and the game reads them (`save_host::decode`).
 8. Nothing between the last section and the trailer (`TrailingBytes`); a section with bytes left over or the
    wrong tag is `Malformed` (only a hand-made file with a matching hash gets there).
 
@@ -1123,7 +1125,8 @@ diagnostic and not stored.
 | the arrivals cursor of a recorded game | `Arrivals::skip_to(T)` passes over every recorded command that arrived by T: they are in the world already (without it they run twice; `run::resume` does it) |
 | the AIs' think phase | none to keep: `due` is a function of tick, player, interval and stagger |
 | a fresh world for a recorded game | `Scenario::build_fresh_world` (since WP13.1e-1: the game's world before its starting objects and its first tick) |
-| the reports of the last tick, the game's view caches (ore, fog, ghosts), selection, camera, announcer | not in the file: the sim thread's part since 13.1e-2 ("A loaded game on the sim thread" below), the runner's view caches 13.1e-3 |
+| the ghosts and the camera of the game | section `H` (13.1e-3) |
+| the reports of the last tick, the game's view caches (ore, fog), selection, announcer | not in the file: blank on a load, the sim thread's part since 13.1e-2 ("A loaded game on the sim thread" below), the runner's since 13.1e-3 ("Saving and loading in the game") |
 
 **The save point in the game (WP13.1e-2).** The game's sim thread (`crates/sf_game/src/sim_thread.rs`)
 saves on a message, `Msg::Save`, sent by `SimHandle::request_save` (answer read with `SaveRequest::wait`) or
@@ -1173,13 +1176,12 @@ the last tick that the WP13.1c-3a paragraph above says starts empty. The split i
 field of `SimSnapshot` (its fields are private and a test cannot list them); a new report must be added to one
 of the two lists by hand.
 
-**For 13.1e-3, two things the main thread must know.** With the realtime clock a save can be ahead of
+**Two things the main thread must know** (followed by 13.1e-3). With the realtime clock a save can be ahead of
 `SimHandle::latest()`: the thread publishes a snapshot after a whole pass of ticks, and a save handled in the
 drain between two ticks of that pass sees a world the published snapshot does not show yet. So
-`SaveParts.tick` must not be paired with the snapshot the main thread holds (for the camera, the ghosts or a
-message); take what the host section needs from the parts or from a snapshot of that tick. And a restored
-thread starts `SimHandle::checkpoints()` (and the tick times, slow ticks, moved commands and counters) empty:
-they are diagnostics of this thread, not of the game.
+`SaveParts.tick` must not be paired with the snapshot the main thread holds; the runner names the save by
+`SaveParts.tick` only. And a restored thread starts `SimHandle::checkpoints()` (and the tick times, slow ticks,
+moved commands and counters) empty: they are diagnostics of this thread, not of the game.
 
 **Resuming a game record.** `skip_to` by tick is right for the headless runner, where every arrival of tick T is
 scheduled before the save point. In the game, commands keep arriving at tick T after a save is handled (between
@@ -1188,10 +1190,12 @@ log: `record::commands_after_save(recorded, record_ticks, log)` checks that the 
 for one, and returns the rest. A record leaves out the commands that arrived when its play had run its length or
 more (`record::render`: they change no checksum of it), so a record of a game that ended at the save tick lacks
 the commands of that tick that are in the save; only the part of the log that arrived before the record's end is
-looked for, and the answer is then empty
-(`a_record_that_ends_at_the_save_tick_resumes_with_nothing_left`) (`the_record_of_a_loaded_game_replays_and_resumes_by_count`: a command that arrived at the save
-tick after the save is in the rest; by tick it would be lost). The record of a game that was saved, loaded and
-played on replays in `sf_headless` to the game's checksum at every tick.
+looked for, and the answer is then empty (`a_record_that_ends_at_the_save_tick_resumes_with_nothing_left`).
+Why by count and not by tick: in `the_record_of_a_loaded_game_replays_and_resumes_by_count` a command arrives at
+the save tick before the save and another at the same tick after it. The first is the last entry of the save's
+log and the second is in the rest; a resume by tick (skip what arrived by the save tick) or by the last arrival
+in the log would lose the second. The record of a game that was saved, loaded and played on replays in
+`sf_headless` to the game's checksum at every tick.
 
 **Tests** (`tools/sf_headless/tests/save_game.rs`):
 
@@ -1211,11 +1215,114 @@ played on replays in `sf_headless` to the game's checksum at every tick.
   the save points) through save files every 97 ticks, its log replayed, and resumed from tick 970 with
   `run::resume` to the recording's checksum.
 * `ai_raid_resumed_from_a_save_file_ends_on_its_pin`; the pinned file (`ai_raid` at tick 970: 55,296
-  bytes, FNV-1a 64 of the whole file `0xfac0_fae0_a97b_7248`; it moves with every world or AI format
-  change and every new AI state field, and re-pinning is part of that WP).
+  bytes, FNV-1a 64 of the whole file `0xb055_9a31_a09b_10d1`; it moves with every world or AI format
+  change, every new AI state field and every host version, and re-pinning is part of that WP). Re-pinned in
+  WP13.1e-3 from `0xfac0_fae0_a97b_7248`: the only byte that changed is the host version (1 to 2) at the start of
+  section `H`, which is empty for a scenario; with `HOST_VERSION` set back to 1 the old hash comes back.
 * Every cut length and every single-bit flip of a two-AI save refused without a panic (`Truncated` or
   `Damaged`); flips in `I`, `A`, `L` and `H` of a re-hashed (hand-made) file load or are refused, never panic;
   each refusal above with its message.
+
+## Saving and loading in the game (WP13.1e-3)
+
+A match of `sf_game` can be saved to a file and played on from it. There is no menu for it yet (the place and
+the names of save files belong to the UI WP); two command-line flags do it:
+
+* `--save-at TICK FILE`: save the match to `FILE` when the world has run `TICK` ticks, then play on. Only with a
+  match (`--match` or `--load`); elsewhere the flag is dropped with the warning "--save-at needs --match or
+  --load: nothing is saved", and with `--replay` too (a replayed game is not saved).
+* `--load FILE`: play the match saved in `FILE` from its save instead of from the start. The match and the AI
+  level are the file's; a `--match` or `--ai` given with it must be the file's, else the load is refused
+  ("other match", "other AI level"). `--load` with `--replay` does not start: "--load cannot be used with
+  --replay: a replay plays a record from the match's start".
+
+**The save is exact.** `SimHandle::request_save_at(tick)` (`Msg::SaveAt`) asks the sim thread to save right after
+the step that makes the world have run `TICK` ticks, before it handles another message or thinks for the next
+tick: the save point of the game, at that tick, also with the realtime clock, which runs several ticks in one
+pass when it catches up (`a_save_at_a_tick_is_exact_with_the_realtime_clock`: a hitch makes catch-up passes run
+over the save tick, and the parts equal the save of that tick stepped by hand). A world that has passed the tick
+answers `SimSaveError::Passed` ("a save at tick 20 was asked for, but the game is at tick 40 already"; a loaded
+game asked to save at an earlier tick, `a_save_at_a_tick_that_has_passed_is_refused`).
+
+**Writing the file** (`crates/sf_game/src/runner/save.rs`). The runner takes the answer once per frame
+(`Runner::poll_save`, `SaveRequest::try_take`, so the frame never waits), adds section `I` (the identity the
+match scene made: `Identity::of` the fresh world, the match path relative to the assets, the `--ai` level, local
+player 0) and section `H`, builds the container with `savefile::write_bytes` and writes it with
+`write_atomic`: a temporary file beside the target (`.NAME.PID.tmp`), the bytes, `sync_all`, then a rename over
+the target (and on Unix a flush of the directory). A write that fails leaves the old file as it was and removes
+the temporary file (`a_failed_write_leaves_the_old_file_intact`: a directory stands where the temporary file goes,
+the write fails, the old bytes are there; through the runner the save is reported as "cannot write …"). None of
+this runs on the sim thread, and the save is named by `SaveParts.tick` only, never by the snapshot the main thread
+holds. Each save is printed ("save: tick T to FILE (N bytes): sim thread X ms, file Y ms") and kept in the hitch
+log's `saves` (`HitchLog::saved`: frame, tick, bytes, `sim_ms` = `SaveParts::took`, `file_ms` = building and
+writing the file), slow frame or not.
+
+**Section `H`, host version 2** (`crates/sf_game/src/save_host.rs`, little-endian):
+
+| Part | Content |
+|---|---|
+| ghosts | `u32` count, then per ghost ascending by id: `u32` index, `u32` generation, `u16` kind, `u8` owner, `u32` anchor x, `u32` anchor y, `u8` width, `u8` height, `i64` x and `i64` y (raw fixed point), `u8` facing, `u8` stage (0 intact, 1 damaged, 2 heavy), `u8` shape |
+| camera | `u64` focus x, `u64` focus y, `u64` zoom: the bits of each `f64` |
+
+The ghosts are the whole `GhostBook` at the moment the file is built (structures of the other side the player
+saw, also those under fog now); the camera is its focus on the ground in metres and its zoom. Presentation state
+only: nothing of it enters the world or its checksum. Refused without a panic: any cut, ghosts out of order or
+twice, an unknown stage, a focus that is not finite, a zoom outside 0..=1, bytes after the camera (each with its
+message, `the_layout_and_the_stage_codes_are_pinned`, `cuts_and_changed_bytes_are_refused_without_a_panic`,
+`what_cannot_be_a_host_state_is_refused`); another host version is refused by the container before that ("host
+format 1, this build reads 2", `a_damaged_or_unknown_host_section_is_refused`).
+
+**Loading** is the restart path, not a message to the running thread (`Runner::load(path)`, `Runner::load_with`,
+and at the start `runner::prepare_load` from `sf_game::run`):
+
+1. `prepare_load` reads section `I` (`read_header`): refused when the file cannot be read, is damaged, is of
+   another format or is the save of a scenario; the match and the level the command line did not give are
+   taken from it.
+2. The match scene is built in two parts: `match_fresh` (the map, `matchplay::configure`, the roster, the AIs,
+   the identity), then for a new game `match_start` (`matchplay::schedule` and the first tick) or for a load
+   `match_restored`: `savefile::load` onto that fresh world and those fresh AIs (it refuses another match, AI
+   level, seed, map size, rules or assets and every damaged section), then `save_host::decode` of `H`.
+3. `SimHandle::spawn_restored` with the loaded world, AIs and log; the camera takes the saved focus and zoom
+   (`--focus` and `--zoom` still win, for screenshots), the ghost book the saved ghosts
+   (`GhostBook::restored`).
+4. Only when all of that passed does the new scene replace the running one (`replace_scene`, then
+   `attach_scene`); a game that ends at a load keeps its record with `--record` as at a restart
+   (`FILE.restartN`) and the loaded game records on, with the full log since tick 0.
+
+**What a load restores, starts blank, and loses.**
+
+| | After a load |
+|---|---|
+| world, AIs, command log | the save's (sections `W`, `A`, `L`) |
+| ghosts under fog, camera focus and zoom | the save's (section `H`) |
+| selection, hover, build and repair modes, sidebar tab | blank: nothing selected |
+| `OreView`, `FogApplied` (the runner's ore and fog caches) | blank: the new scene's, so the first frame hands the renderer every ore cell and uploads the fog, even at the version the old game showed (`a_load_over_a_game_at_the_same_versions_shows_the_loaded_ore_and_fog`) |
+| `Announcer` | reset: the first snapshot of the loaded game is its baseline, and nothing is raised in the first `settle_ticks` (100), so a structure that stood or a match that was won at the save is not announced again (`a_load_announces_nothing_that_was_already_so`) |
+| refused builds seen, effects, sounds, unit voices | blank (the sim thread's are new; the effects of the last tick before the save are not played) |
+| the reports of the last tick | lost until the first step: the named list of WP13.1e-2 (`LOST_UNTIL_THE_FIRST_STEP`: checksum, stalled, deaths, repairs waiting for money, rejected builds, effects events) |
+| the start menu's reuse of an unplayed scene | never: a loaded scene is not pristine |
+| a restart after a load | the match from its start (the restart drops `--load` and `--save-at`) |
+
+**Refusals leave the running game as it was** (`a_refused_load_or_save_leaves_the_running_game_untouched`): a
+damaged file, a missing file, another match, another AI level and `--load` with `--replay` are each refused with
+their message, and the running game has the same tick, checksum, snapshot and record count after them and plays
+on; a save in the sandbox (or the crowd, or a replayed match) is refused by the sim thread ("only a match can be
+saved") and writes nothing. The pack of `--models` is taken from the running scene only when the new one is
+made (`Runner::build`), so a refused load keeps it too.
+
+**Tests through the runner** (`crates/sf_game/src/runner/save_tests.rs`, runners built as `sf_game` builds them,
+stepped by hand): `a_match_saved_at_a_tick_and_loaded_plays_on_tick_for_tick` (`--match m1_ai --save-at 1500`,
+played to 3000; `--load` played to 3000: the save is of tick 1500, the checksums after every tick from 1500 to
+3000 and the logs are equal); `a_match_with_a_human_saved_and_loaded_plays_on_tick_for_tick` (the same with the
+human opening of the pinned `match` scenario before, at and after tick 970); the ones named above; and
+`the_record_of_a_loaded_game_replays_in_sf_headless` (`--record` over which a save is loaded: `FILE.restart1` for
+the game that ended, and the loaded game's record replays in `sf_headless` to the game's checksum at every tick).
+`m1_duel` (the computer against the computer) cannot be played in the game (its player 0, the local player, is an
+AI, which `matchplay::check` refuses), so the AI-only run is `m1_ai` with nobody at the keyboard; `m1_duel` is
+saved and loaded on the sim thread (`save_sim_thread.rs`) and in `sf_headless`.
+
+**Not yet** (13.1h and the UI WP): the generation check of the AI's remembered ids, hardening against hand-made
+files (the hash is integrity, not security), a save from a menu or a key, file places and names, autosaves.
 
 ## The test world
 

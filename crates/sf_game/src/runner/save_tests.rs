@@ -517,23 +517,46 @@ fn a_load_over_a_game_at_the_same_versions_shows_the_loaded_ore_and_fog() {
 }
 
 /// After a load the announcer starts again: the loaded game's first snapshot is its baseline, so nothing that was
-/// already so at the save (structures standing, units built, the match won) is announced again, and nothing is
-/// raised while the loaded game settles.
+/// already so at the save (the structures the human built, the units their factories made) is announced again,
+/// and nothing is raised while the loaded game settles. The game it is loaded over is settled and had a base of
+/// one structure: compared with that, the loaded base would be news.
 #[test]
 fn a_load_announces_nothing_that_was_already_so() {
     let dir = scratch("announce");
-    let file = dir.join("late.sfsave");
-    let mut late = runner(&format!("--match m1_ai --save-at 1500 {}", file.display()));
-    step_to(&mut late, 1_500);
-    wait_save(&mut late).unwrap();
-    drop(late);
-    // A running game, settled and with its own baseline.
-    let mut r = runner("--match m1_ai");
+    let file = dir.join("built.sfsave");
+    let at = 1_500;
+    let mut built = runner(&format!("--match m1 --save-at {at} {}", file.display()));
+    // The human's first structure, placed at once.
+    let build = human_script()
+        .into_iter()
+        .find(|(_, c)| matches!(c, Command::BuildStructure { .. }))
+        .expect("the script builds")
+        .1;
+    built.sim.send_at(Tick(2), PlayerId(0), build);
+    step_to(&mut built, at);
+    wait_save(&mut built).unwrap();
+    assert!(file.exists());
+    let own = |r: &Runner| {
+        r.snap
+            .views()
+            .iter()
+            .filter(|v| v.owner == commands::LOCAL_PLAYER)
+            .count()
+    };
+    let saved_own = own(&built);
+    drop(built);
+    // A running game, settled, with its own baseline.
+    let mut r = runner("--match m1");
     for t in [50, 160, 170] {
         step_to(&mut r, t);
         observe_base(&mut r.announcer, &r.snap, r.catalog.as_ref(), t * 50);
     }
-    let before = r.announcer.stats();
+    println!("own entities: running {}, saved {saved_own}", own(&r));
+    assert_ne!(
+        own(&r),
+        saved_own,
+        "the loaded base is another than the running one"
+    );
     r.load(&file).unwrap();
     assert_eq!(r.announcer.stats(), Default::default(), "a new announcer");
     observe_base(&mut r.announcer, &r.snap, r.catalog.as_ref(), 10_000);
@@ -542,16 +565,11 @@ fn a_load_announces_nothing_that_was_already_so() {
         0,
         "the first snapshot is the baseline"
     );
-    for t in 1_501..1_510 {
+    for t in at + 1..at + 10 {
         step_to(&mut r, t);
         observe_base(&mut r.announcer, &r.snap, r.catalog.as_ref(), 10_000 + t);
     }
-    assert!(
-        r.announcer.pending().is_empty(),
-        "{:?}",
-        r.announcer.pending()
-    );
-    println!("announcer before the load: {before:?}");
+    assert_eq!(r.announcer.stats().raised, 0, "nothing while it settles");
     std::fs::remove_dir_all(&dir).ok();
 }
 
