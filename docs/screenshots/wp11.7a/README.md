@@ -16,4 +16,4 @@ shadow look, `after` with the shipped `shadow_look.ron`. Pixels that differ, non
 What they show: the six riflemen at the rally point and the harvester stand on a soft dark patch instead of floating; the structure
 next to the harvester (left of `lone_unit_close`) has none. At the farthest zoom a unit is a few pixels, so its shadow is too
 (99 pixels in the whole picture): the farthest picture is there to show that nothing breaks and the draw is still one call, not
-that it is a big effect. No picture shows a vessel (the `match` scenario has none).
+that it is a big effect. No picture shows a vessel: the `match` scenario has none and a vessel needs a shore map. The vessel is covered by `a_vessel_on_water_gets_the_vessel_shadow_at_the_water_height` (the instance on a water cell of M1: class opacity and size, height of the game's own ground plus the lift).

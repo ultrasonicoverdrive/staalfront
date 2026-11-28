@@ -376,3 +376,148 @@ fn one_shadow_per_model_drawn() {
     assert_eq!(inst.shadow_instances().len(), 50);
     assert_eq!(inst.stats().shadows, inst.stats().models);
 }
+
+#[test]
+fn a_corner_is_never_more_than_the_reach_from_the_centre_either_way() {
+    let l = look();
+    let spec = ShadowSpec {
+        class: ShadowClass::Vehicle,
+        centre: [10.0, 2.0, 20.0],
+        steps: 0.0,
+        footprint: [4.0, 2.0],
+        corners: [2.0; 4],
+        weight: 1.0,
+    };
+    let reach = 3.8_f32.hypot(1.9) * MAX_SLOPE;
+    // The lower side: a pit under one corner is clamped to -reach (the other corners are level, so the
+    // mean is negative and the raise lifts them all by a quarter of it).
+    let pit = make(
+        &l,
+        &ShadowSpec {
+            corners: [-100.0, 2.0, 2.0, 2.0],
+            ..spec
+        },
+    )
+    .unwrap();
+    let raise = reach / 4.0;
+    near(&pit.ground, &[-reach + raise, raise, raise, raise]);
+    // After the raise no corner is more than the reach above the centre either: a cliff on three
+    // corners and a pit on the fourth would otherwise end up at 1.5 times the reach.
+    let wall = make(
+        &l,
+        &ShadowSpec {
+            corners: [102.0, 102.0, 102.0, -98.0],
+            ..spec
+        },
+    )
+    .unwrap();
+    assert!(
+        wall.ground.iter().all(|o| o.abs() <= reach + 1e-5),
+        "{:?}",
+        wall.ground
+    );
+    // Every mix stays inside, whatever the raise.
+    for a in [-50.0_f32, -3.0, 0.0, 3.0, 50.0] {
+        for b in [-50.0_f32, -3.0, 0.0, 3.0, 50.0] {
+            let corners = [2.0 + a, 2.0 + b, 2.0 + a, 2.0 + b];
+            let m = make(&l, &ShadowSpec { corners, ..spec }).unwrap();
+            assert!(
+                m.ground.iter().all(|o| o.abs() <= reach + 1e-5),
+                "{a} {b}: {:?}",
+                m.ground
+            );
+        }
+    }
+}
+
+#[test]
+fn the_shader_reads_the_corners_in_the_order_the_instancer_samples_them() {
+    // The shader's `corners` array and `ShadowInstance::ground` use `CORNERS`: read the shipped shader
+    // and compare, and check that it indexes the ground by the vertex index as it is (not reversed).
+    let src = SHADOW_SHADER;
+    let start = src
+        .find("var corners = array<vec2<f32>, 4>(")
+        .expect("the corner array");
+    let end = start + src[start..].find(");").unwrap();
+    // Each entry is `vec2<f32>(a, b)`; the first split piece is before the first entry.
+    let numbers: Vec<f32> = src[start..end]
+        .split("vec2<f32>(")
+        .skip(1)
+        .flat_map(|piece| piece.split(')').next().unwrap().split(','))
+        .map(|t| t.trim().parse().unwrap())
+        .collect();
+    let want: Vec<f32> = CORNERS.iter().flatten().copied().collect();
+    assert_eq!(numbers, want);
+    assert!(src.contains("in.ground[in.vertex]"));
+    assert!(!src.contains("3u - in.vertex") && !src.contains("3 - in.vertex"));
+    // And the pinned order itself: (along, across) = (-,-), (+,-), (+,+), (-,+).
+    assert_eq!(
+        CORNERS,
+        [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
+    );
+}
+
+#[test]
+fn a_moving_units_shadow_follows_its_interpolated_ground_point_without_a_jump() {
+    // The blob is placed from the same interpolated position as the model, so over the frames between two
+    // ticks it moves in even steps along the path and never jumps (it has no sway of its own).
+    let mut inst = Instancer::new(style(), (256.0, 256.0));
+    inst.set_height_range(0.0, 30.0);
+    let from = cells(100.0, 130.0);
+    let to = cells(104.0, 131.0);
+    let m = Motion::from_fixed(1, 0, from, to, Facing::new(0), Facing::new(0))
+        .with_id(UnitId::from_parts(0, 0))
+        .with_shadow_class(ShadowClass::Infantry);
+    inst.update_tick([m]);
+    let frustum = Frustum::from_view_proj(camera().view_proj());
+    let mut previous: Option<[f32; 2]> = None;
+    for step in 0..=10 {
+        let alpha = step as f32 / 10.0;
+        inst.build_frame(&FrameView::models_only(&frustum, alpha), flat(0.0));
+        let c = one(&inst).centre;
+        assert!(
+            (c[0] - (100.0 + 4.0 * alpha)).abs() < 1e-3,
+            "x at {alpha}: {}",
+            c[0]
+        );
+        assert!(
+            (c[2] - (130.0 + alpha)).abs() < 1e-3,
+            "z at {alpha}: {}",
+            c[2]
+        );
+        if let Some(p) = previous {
+            let (dx, dz) = (c[0] - p[0], c[2] - p[1]);
+            assert!(
+                (dx - 0.4).abs() < 1e-3 && (dz - 0.1).abs() < 1e-3,
+                "{dx} {dz}"
+            );
+        }
+        previous = Some([c[0], c[2]]);
+    }
+}
+
+#[test]
+fn a_class_without_a_shadow_has_none_and_shadows_are_not_model_draw_calls() {
+    let l = look();
+    assert!(!ShadowClass::None.casts());
+    assert!(ShadowClass::None.look(&l).is_none());
+    assert_eq!(half_extents(&l, ShadowClass::None, [4.0, 2.0]), [0.0, 0.0]);
+    let ore = unit(0, 0, (120.0, 130.0), 0).with_shadow_class(ShadowClass::None);
+    let stuff = unit(0, 1, (126.0, 130.0), 0);
+    let inst = frame(&[ore, stuff], 1.0, Blend::MODELS, flat(0.0), |_| {});
+    assert_eq!(inst.stats().models, 2);
+    assert_eq!(one(&inst).centre[0], 126.0);
+    // `InstanceStats::draw_calls` is the model lists and the icons; the shadows are one more call that
+    // only `DrawStats::total_draw_calls` counts. The same frame without them has the same `draw_calls`.
+    let off = frame(&[ore, stuff], 1.0, Blend::MODELS, flat(0.0), |i| {
+        i.set_shadow_look(ShadowLook {
+            enabled: false,
+            ..look()
+        });
+    });
+    assert_eq!(inst.stats().shadows, 1);
+    assert_eq!(off.stats().shadows, 0);
+    assert_eq!(inst.stats().draw_calls(), off.stats().draw_calls());
+    let s = inst.stats();
+    assert_eq!(s.draw_calls(), s.model_draw_calls + s.icon_draw_calls);
+}

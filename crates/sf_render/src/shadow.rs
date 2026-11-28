@@ -32,16 +32,25 @@ pub enum ShadowClass {
     Vehicle,
     /// A vessel on water.
     Vessel,
+    /// No shadow at all: a terrain resource such as an ore field, which lies in the ground and is not
+    /// a thing standing on it.
+    None,
 }
 
 impl ShadowClass {
-    /// The look of this class.
-    pub fn look(self, look: &ShadowLook) -> ClassShadow {
+    /// The look of this class; `None` for [`ShadowClass::None`].
+    pub fn look(self, look: &ShadowLook) -> Option<ClassShadow> {
         match self {
-            Self::Infantry => look.infantry,
-            Self::Vehicle => look.vehicle,
-            Self::Vessel => look.vessel,
+            Self::Infantry => Some(look.infantry),
+            Self::Vehicle => Some(look.vehicle),
+            Self::Vessel => Some(look.vessel),
+            Self::None => None,
         }
+    }
+
+    /// Whether a unit of this class has a shadow at all.
+    pub fn casts(self) -> bool {
+        self != Self::None
     }
 }
 
@@ -79,10 +88,18 @@ pub struct ShadowSpec {
     pub weight: f32,
 }
 
+/// The corners of the shadow quad in the order the shader's `corners` array and `ShadowInstance::ground`
+/// use: `(along, across)` signs. The instancer samples the terrain in this order, and a test reads
+/// `shadow.wgsl` and compares its array with this one.
+pub const CORNERS: [[f32; 2]; 4] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+
 /// The half extents of the ellipse for a footprint: half the footprint times the class's `size`, at
-/// least `min_radius`. `[along, across]`.
+/// least `min_radius`. `[along, across]`; `[0, 0]` for a class without a shadow.
 pub fn half_extents(look: &ShadowLook, class: ShadowClass, footprint: [f32; 2]) -> [f32; 2] {
-    let k = 0.5 * class.look(look).size;
+    let Some(class) = class.look(look) else {
+        return [0.0, 0.0];
+    };
+    let k = 0.5 * class.size;
     [
         (footprint[0] * k).max(look.min_radius),
         (footprint[1] * k).max(look.min_radius),
@@ -96,7 +113,7 @@ pub fn make(look: &ShadowLook, spec: &ShadowSpec) -> Option<ShadowInstance> {
     if !look.enabled || weight <= 0.0 {
         return None;
     }
-    let class = spec.class.look(look);
+    let class = spec.class.look(look)?;
     let [along, across] = half_extents(look, spec.class, spec.footprint);
     let [r, g, b] = rgb_to_linear(look.colour);
     // A corner can be at most `MAX_SLOPE` of its distance from the centre above or below it; a NaN is flat.
@@ -110,10 +127,13 @@ pub fn make(look: &ShadowLook, spec: &ShadowSpec) -> Option<ShadowInstance> {
         }
     });
     // A hill under the unit: when the corners' mean lies below the ground at the centre, the whole decal
-    // goes up by the difference, so the middle is not buried (the corners then float a little).
+    // goes up by the difference, so the middle is not buried (the corners then float a little). The
+    // clamp is applied again after the raise, so no corner is ever more than `reach` from the centre.
     let mean = ground.iter().sum::<f32>() / 4.0;
     let raise = (-mean).max(0.0);
-    ground.iter_mut().for_each(|o| *o += raise);
+    ground
+        .iter_mut()
+        .for_each(|o| *o = (*o + raise).clamp(-reach, reach));
     Some(ShadowInstance {
         centre: [
             spec.centre[0],

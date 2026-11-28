@@ -255,8 +255,41 @@ fn the_army_at_the_rally_point_stands_on_its_shadows_at_three_zooms() {
         assert!(stats.shadow_instances > 0, "{name}: no unit in view");
         assert_eq!(stats.shadow_draw_calls, 1, "{name}");
         assert_eq!(stats.total_draw_calls(), off_calls + 1, "{name}");
-        // At most one per unit drawn as a model; structures have none.
-        assert!(stats.shadow_instances <= stats.dynamic_instances, "{name}");
+        // The exact number of shadows of this deterministic scene (units in view, no structure), measured
+        // and pinned: too few shadows would not pass.
+        let want = match name {
+            "farthest_1.00" => 15,
+            _ => 9,
+        };
+        assert_eq!(stats.shadow_instances, want, "{name}");
+        if name == "farthest_1.00" {
+            // Everything is in view: one shadow per unit that is not a structure, and of its class.
+            let snap = sf_game::sim_snapshot::SimSnapshot::capture(&scene.world);
+            let (mut infantry, mut vehicle) = (0, 0);
+            for i in 0..snap.views().len() {
+                if snap.is_structure_at(i) {
+                    continue;
+                }
+                match sf_game::runner::view_motion(&scene.looks, &snap, i).shadow_class() {
+                    sf_render::ShadowClass::Infantry => infantry += 1,
+                    sf_render::ShadowClass::Vehicle => vehicle += 1,
+                    other => panic!("a class the scenario should not have: {other:?}"),
+                }
+            }
+            let look = ShadowLook::embedded();
+            let count = |opacity: f32| {
+                scene
+                    .instancer
+                    .shadow_instances()
+                    .iter()
+                    .filter(|s| s.centre[3] == opacity * scene.settings.zoom.blend(1.0).model())
+                    .count()
+            };
+            assert!(infantry > 0 && vehicle > 0, "{infantry} {vehicle}");
+            assert_eq!(count(look.infantry.opacity), infantry, "infantry shadows");
+            assert_eq!(count(look.vehicle.opacity), vehicle, "vehicle shadows");
+            assert_eq!(infantry + vehicle, 15);
+        }
         // At the farthest zoom a unit is a few pixels, so its shadow is too (measured: tens of pixels).
         let least = if zoom < 0.5 { 200 } else { 10 };
         assert!(
@@ -266,17 +299,5 @@ fn the_army_at_the_rally_point_stands_on_its_shadows_at_three_zooms() {
         assert_eq!(lighter, 0, "{name}: a shadow lightened a pixel");
         shadows_at.push(stats.shadow_instances);
     }
-    // The classes are in the picture: infantry, vehicles (and vessels where the scenario has any)
-    // get their own opacities from the shipped look.
-    let opacities: std::collections::BTreeSet<u32> = scene
-        .instancer
-        .shadow_instances()
-        .iter()
-        .map(|s| s.centre[3].to_bits())
-        .collect();
-    println!(
-        "{} distinct opacities, {shadows_at:?} shadows",
-        opacities.len()
-    );
-    assert!(!opacities.is_empty());
+    println!("{shadows_at:?} shadows per picture");
 }

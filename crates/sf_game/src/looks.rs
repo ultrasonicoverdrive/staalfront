@@ -165,6 +165,9 @@ impl Looks {
         Some(
             Motion::from_fixed(shape, WRECK_COLOUR, w.pos, w.pos, w.facing, w.facing)
                 .with_id(UnitId::from_parts(slot, WRECK_GENERATION))
+                // A wreck lies with the shadow class of the unit it was (WP11.7a); rubble is a structure
+                // and gets none anyway.
+                .with_shadow_class(roster.shadow_class(w.unit).unwrap_or_default())
                 // The rubble of a structure is drawn at the structure scale.
                 .with_structure(w.footprint.is_some()),
         )

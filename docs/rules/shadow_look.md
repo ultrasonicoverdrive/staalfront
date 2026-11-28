@@ -16,7 +16,7 @@ as a model, in `build_frame`), `renderer.rs` (one buffer, one draw), `assets/sha
 | **One shadow per unit drawn as a model**: the instancer makes it in the same loop that makes the model instance, so a unit that is not drawn has none. | `Instancer::build_frame` |
 | **Not under fog or out of view.** A unit the local player does not see is not given to the instancer at all (`runner::motions_of` leaves it out), a unit in a tile outside the frustum is culled with its tile, a unit drawn only as an icon has no model: none of them gets a shadow. | `a_unit_the_player_does_not_see_has_no_shadow` (sf_game), `a_unit_drawn_only_as_an_icon_or_outside_the_view_has_none` |
 | **Structures get none** (they stand on foundations). A motion marked `with_structure(true)`, which covers ghosts and the rubble of a structure, is skipped. | `a_structure_gets_no_shadow` (pixels, `shadow_screenshot.rs`), `a_structure_has_no_shadow_and_a_unit_next_to_it_has` |
-| **Classes**: infantry, vehicle, vessel, each with its own opacity, softness and size in `shadow_look.ron`. The class comes from the role's `Category` (`Infantry`, `Vessel`, everything else is a vehicle, so a wreck of a vehicle is shadowed like one); the crowd's placeholders are vehicles. | `shadow_class_of` |
+| **Classes**: infantry, vehicle, vessel, each with its own opacity, softness and size in `shadow_look.ron`. The class comes from the role's `Category` (`shadow_class_of`): `Infantry`, `Vessel`, and everything else is a vehicle, with two decisions (28-11-2026): **an object without hit points (`hp: 0`, a terrain resource: the ore field) has no shadow** (class `None`: it lies in the ground, it does not stand on it), and **an object with hit points (the evidence crate) is a vehicle**. **A wreck keeps the class of the unit it was** (`wreck_motion` takes it from `WreckView::unit`; today only vehicles leave wrecks, so it is a vehicle's); rubble is a structure and has none. The crowd's placeholders are vehicles. Pinned by `every_role_has_the_shadow_class_of_its_category` and `a_wreck_keeps_the_shadow_class_of_its_unit`. | `shadow_class_of` |
 | **Vessels do get one**, on the water surface, at a lower opacity (0.45): the water is a dark grey-teal, so a dark ellipse reads as a hull's shade and not as a hole. | `shadow_look.ron` |
 | **Size from the bounds**: the model's drawn box (finest-level bounds along the facing and across it, times the frame's model scale), times the class `size`, halved for the radii, at least `min_radius` (0.3 m). Drawn larger at far zoom together with the model. | `shadow::half_extents` |
 | **Centre** on the middle of the model's box on the ground (the bounds can be off-centre), **orientation** the unit's interpolated facing. | `Instancer::build_frame`, `shadow::make` |
@@ -30,7 +30,10 @@ the four corners of the ellipse's bounding rectangle (in the unit's frame, so it
 puts each corner at that height. A hillside is followed exactly; the quad's two triangles bend with the ground at the corners. When the
 corners' mean lies below the ground at the centre (a hill under the unit) the whole decal goes up by the difference, so the middle is
 not buried. A corner is at most 45 degrees above or below the centre per metre of its distance (a cliff edge would otherwise stand the
-decal up like a wall). Between the corners the quad is flat, so on ground that bumps inside one ellipse the decal can sink a little
+decal up like a wall): the clamp is applied to each corner and again after the raise, so the bound holds for the final
+heights (`a_corner_is_never_more_than_the_reach_from_the_centre_either_way`; before this fix a raise after the clamp could put a
+corner 1.5 times the reach above the centre). The corner order of the shader and of the instancer is `shadow::CORNERS`, pinned
+against the text of `shadow.wgsl` by `the_shader_reads_the_corners_in_the_order_the_instancer_samples_them`. Between the corners the quad is flat, so on ground that bumps inside one ellipse the decal can sink a little
 into a rise (that part is hidden by the depth test) or float over a dip by a few centimetres; `lift` (0.04 m) keeps it out of the
 terrain's own depth values. Measured on the test map: an earlier version that tilted the decal on one plane through the centre
 (sampled to the right and back only) lost half of its ellipse under a rise (`shadow_screenshot.rs` caught it as darkened pixels
@@ -40,8 +43,14 @@ not follow the terrain triangles inside the ellipse and it does not care where t
 ## Infantry
 
 The engine moves a unit as one rigid model (`Instancer` has no per-bone or sway data; a search of `sf_render` for sway, bob or gait
-finds nothing), so the blob stays under the unit's interpolated ground point and cannot flicker. A hip-following offset was left out on purpose: with nothing to
-follow it would only be a number to tune. When skinned walk cycles arrive (WP11.7e) the centre can follow the root bone.
+finds nothing), and the shadow is placed from the same interpolated position as the model, so between two ticks it moves in even
+steps along the path and never jumps (`a_moving_units_shadow_follows_its_interpolated_ground_point_without_a_jump`); it has no
+motion of its own that could flicker. A hip-following offset was left out on purpose: with nothing to follow it would only be a number
+to tune. When skinned walk cycles arrive (WP11.7e) the centre can follow the root bone.
+
+**Overlapping blobs stack.** Each shadow is blended on its own, so two units close together darken the ground twice (0.60 over 0.60
+is 0.84 where the middles meet): a crowd gets a darker patch, not a single blob. That is intended for a contact shadow, and the
+opacity is capped by each class's `opacity`, not by the sum.
 
 ## Drawing
 

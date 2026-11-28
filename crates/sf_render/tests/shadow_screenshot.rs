@@ -349,3 +349,63 @@ fn what_the_shadows_cost() {
         }
     }
 }
+
+/// A vessel on water goes through the instancer like any unit: its shadow is the vessel class's (opacity
+/// and size of `shadow_look.ron`) and lies at the height the game's own ground gives on a water cell of
+/// M1, plus the lift. No picture: the scripted `match` scenario has no vessel and a vessel scenario needs
+/// a shore map; this checks the instance the renderer would draw.
+#[test]
+fn a_vessel_on_water_gets_the_vessel_shadow_at_the_water_height() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/m1");
+    let map = Map::load(&dir).expect("M1 loads");
+    let water = sf_data::terrain::TerrainTypes::embedded()
+        .id_of("water")
+        .unwrap();
+    let layer = map.terrain().expect("M1 has a terrain layer");
+    let (cw, ch) = (layer.width(), layer.height());
+    // A water cell whose four neighbours are water too, so the whole ellipse lies on the water.
+    let cell = (2..ch - 2)
+        .flat_map(|y| (2..cw - 2).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            (x - 1..=x + 1).all(|i| (y - 1..=y + 1).all(|j| layer.get(i, j) == Some(water)))
+        })
+        .expect("M1 has a lake");
+    let at = (cell.0 as f32 * 4.0 + 2.0, cell.1 as f32 * 4.0 + 2.0);
+    let ground = sf_render::TerrainGround::new(&map);
+    let height =
+        |x: f32, z: f32| sf_render::Ground::height(&ground, f64::from(x), f64::from(z)) as f32;
+
+    let mut inst = instancer(&map, true);
+    let boat = unit(0, 1, at, 64).with_shadow_class(sf_render::ShadowClass::Vessel);
+    inst.update_tick([boat]);
+    let cfg = CameraConfig {
+        map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+        ..CameraConfig::default()
+    };
+    let mut cam = Camera::new(cfg, W, H);
+    cam.set_zoom(0.2);
+    cam.set_focus(DVec2::new(f64::from(at.0), f64::from(at.1)));
+    let stats = inst.build(&Frustum::from_view_proj(cam.view_proj()), 0.0, height);
+    assert_eq!(stats.models, 1);
+    assert_eq!(stats.shadows, 1);
+    let s = inst.shadow_instances()[0];
+    let look = ShadowLook::embedded();
+    // Opacity of the vessel class, centre on the unit, height = the game's ground there plus the lift.
+    assert_eq!(s.centre[3], look.vessel.opacity);
+    assert_eq!(s.shape[3], look.vessel.softness);
+    assert_eq!((s.centre[0], s.centre[2]), at);
+    assert!(
+        (s.centre[1] - (height(at.0, at.1) + look.lift)).abs() < 1e-5,
+        "{:?}",
+        s.centre
+    );
+    // The ellipse is the vessel's: 6 x 3 m footprint times 1.7 / 2.
+    assert!((s.shape[0] - 3.0 * look.vessel.size).abs() < 1e-5);
+    assert!((s.shape[1] - 1.5 * look.vessel.size).abs() < 1e-5);
+    assert!(
+        (s.shape[2] - std::f32::consts::FRAC_PI_2).abs() < 1e-5,
+        "facing 64 steps"
+    );
+    // Not the infantry's or the vehicle's numbers.
+    assert_ne!(look.vessel.opacity, look.vehicle.opacity);
+}

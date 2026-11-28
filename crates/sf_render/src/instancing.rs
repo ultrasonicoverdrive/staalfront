@@ -281,6 +281,10 @@ pub struct InstanceStats {
 impl InstanceStats {
     /// Draw calls needed for the visible instances: one per non-empty
     /// instance list (a mesh kind at a level of detail) plus one for the icons.
+    ///
+    /// **The contact shadows (WP11.7a) are not in it**: they are one more call, made by the renderer
+    /// (`DrawStats::shadow_draw_calls`), which `DrawStats::total_draw_calls` counts and this does not.
+    /// `shadows` says how many instances that call draws.
     pub fn draw_calls(&self) -> u32 {
         self.model_draw_calls + self.icon_draw_calls
     }
@@ -1060,7 +1064,7 @@ impl Instancer {
                     // The contact shadow (WP11.7a): under every unit drawn as a model, none under a
                     // structure. The ellipse is the model's drawn box (bounds times the model scale),
                     // centred on the box's middle, on the ground there, its corners on the terrain under them.
-                    if !m.structure && self.shadow_look.enabled {
+                    if !m.structure && self.shadow_look.enabled && m.shadow_class.casts() {
                         let k = view.scale_for(false);
                         let footprint = [geom.size[0] * k, geom.size[2] * k];
                         let mid = offset_point(
@@ -1081,12 +1085,7 @@ impl Instancer {
                             let (la, lc) = (a * along, c * across);
                             ground(mid.x + cs * la - sn * lc, mid.z + sn * la + cs * lc)
                         };
-                        let corners = [
-                            corner(-1.0, -1.0),
-                            corner(1.0, -1.0),
-                            corner(1.0, 1.0),
-                            corner(-1.0, 1.0),
-                        ];
+                        let corners = crate::shadow::CORNERS.map(|[a, c]| corner(a, c));
                         if let Some(s) = crate::shadow::make(
                             &self.shadow_look,
                             &ShadowSpec {

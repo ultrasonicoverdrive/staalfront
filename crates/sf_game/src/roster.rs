@@ -362,13 +362,15 @@ pub(crate) fn state_file(assets: &Path, file: &str) -> Option<String> {
     assets.join(file).is_file().then(|| file.to_owned())
 }
 
-/// The contact shadow a role of this category gets (WP11.7a): infantry and vessels have their own
-/// look, everything else is drawn as a vehicle (a structure gets none whatever the class: the
-/// instancer skips it).
-pub fn shadow_class_of(category: Category) -> sf_render::ShadowClass {
+/// The contact shadow a role gets (WP11.7a): infantry and vessels have their own look, an object with
+/// hit points (the evidence crate) and everything else is drawn as a vehicle, and an object without any
+/// (`hp: 0`, a terrain resource: the ore field) gets none, because it lies in the ground. A structure
+/// gets none whatever the class: the instancer skips it.
+pub fn shadow_class_of(category: Category, hp: u32) -> sf_render::ShadowClass {
     match category {
         Category::Infantry => sf_render::ShadowClass::Infantry,
         Category::Vessel => sf_render::ShadowClass::Vessel,
+        Category::Object if hp == 0 => sf_render::ShadowClass::None,
         _ => sf_render::ShadowClass::Vehicle,
     }
 }
@@ -721,7 +723,7 @@ impl Roster {
         let shadow_classes = defs
             .units()
             .iter()
-            .map(|d| (d.kind, shadow_class_of(d.category)))
+            .map(|d| (d.kind, shadow_class_of(d.category, d.hp)))
             .collect();
         Ok(Roster {
             looks,
@@ -1580,8 +1582,12 @@ mod tests {
         assert_eq!(class("harvester"), Some(C::Vehicle));
         assert_eq!(class("gunboat"), Some(C::Vessel));
         assert_eq!(roster.shadow_class(Kind(999)), None);
-        assert_eq!(shadow_class_of(Category::Structure), C::Vehicle);
-        assert_eq!(shadow_class_of(Category::Object), C::Vehicle);
+        assert_eq!(shadow_class_of(Category::Structure, 800), C::Vehicle);
+        // An object with hit points (the crate) is a vehicle; one without (the ore field) casts none.
+        assert_eq!(shadow_class_of(Category::Object, 100), C::Vehicle);
+        assert_eq!(shadow_class_of(Category::Object, 0), C::None);
+        assert_eq!(class("evidence_crate"), Some(C::Vehicle));
+        assert_eq!(class("ore_field"), Some(C::None));
         // The sandbox world: every entity's motion, as `motion_of` makes it, has its role's class.
         use sf_data::map::generate::generate_cells;
         let map = generate_cells(256, 256, 1);
@@ -1603,6 +1609,7 @@ mod tests {
             let want = match def.category {
                 Category::Infantry => C::Infantry,
                 Category::Vessel => C::Vessel,
+                Category::Object if def.hp == 0 => C::None,
                 _ => C::Vehicle,
             };
             let got = crate::runner::view_motion(&looks, &snap, i).shadow_class();
@@ -1982,6 +1989,34 @@ mod tests {
             born: sf_sim::Tick(0),
             ticks_left: 100,
             lifetime: 100,
+        }
+    }
+
+    /// A wreck lies with the shadow class of the unit it was (WP11.7a): the wreck of a tank is a vehicle's,
+    /// and a unit of another class leaves the class it had; rubble is a structure and has none.
+    #[test]
+    fn a_wreck_keeps_the_shadow_class_of_its_unit() {
+        use sf_render::ShadowClass as C;
+        let (defs, roster) = built(false);
+        let looks = crate::looks::Looks::Roster {
+            roster: Box::new(roster),
+            crowd: crate::population::Population::new(None),
+        };
+        let tank = looks
+            .wreck_motion(&wreck_view(&defs, "light_tank", false), 1000)
+            .expect("a tank leaves a wreck");
+        assert_eq!(tank.shadow_class(), C::Vehicle);
+        // Whatever role leaves a wreck keeps its own class (the map is the one the living unit uses).
+        for (role, want) in [("rifleman", C::Infantry), ("gunboat", C::Vessel)] {
+            if let Some(m) = looks.wreck_motion(&wreck_view(&defs, role, false), 1000) {
+                assert_eq!(m.shadow_class(), want, "{role}");
+            }
+        }
+        if let Some(m) = looks.wreck_motion(&wreck_view(&defs, "light_tank", true), 1001) {
+            assert!(
+                m.is_structure(),
+                "rubble is a structure: the instancer gives it no shadow"
+            );
         }
     }
 
