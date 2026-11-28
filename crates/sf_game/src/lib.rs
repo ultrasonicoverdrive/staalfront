@@ -144,6 +144,7 @@ pub mod repair_view;
 pub mod roster;
 pub mod runner;
 pub mod sandbox;
+pub mod save_host;
 pub mod selection;
 pub mod selection_view;
 pub mod settings;
@@ -237,6 +238,15 @@ pub fn run(preset: Preset) -> i32 {
         },
         None => None,
     };
+    // `--load FILE` (WP13.1e-3): the match and the AI level come from the file; refused before any window.
+    if let Some(refused) = &options.load_refused {
+        eprintln!("{name}: {refused}");
+        return 1;
+    }
+    if let Err(e) = runner::prepare_load(&mut options) {
+        eprintln!("{name}: {e}");
+        return 1;
+    }
     let map = match runner::make_map(&options) {
         Ok(map) => map,
         Err(e) => {

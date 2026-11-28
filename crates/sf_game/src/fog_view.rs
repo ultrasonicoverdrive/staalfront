@@ -134,6 +134,20 @@ impl GhostBook {
         self.ghosts.get(&id)
     }
 
+    /// Every record, ascending by id (what a save file keeps of the book, WP13.1e-3, `crate::save_host`).
+    pub fn records(&self) -> impl Iterator<Item = &Ghost> {
+        self.ghosts.values()
+    }
+
+    /// A book holding `ghosts` (a loaded game, WP13.1e-3): as if they had been seen in an earlier snapshot, so
+    /// the first snapshot of the loaded game, whatever its tick, keeps them.
+    pub fn restored(ghosts: Vec<Ghost>) -> GhostBook {
+        GhostBook {
+            ghosts: ghosts.into_iter().map(|g| (g.id, g)).collect(),
+            last_tick: 0,
+        }
+    }
+
     /// Reads a new snapshot. `look` says which shape a view is drawn with and how damaged it is.
     pub fn update_with(&mut self, snap: &SimSnapshot, look: &dyn Fn(&EntityView) -> (u8, Stage)) {
         if snap.fog_version().is_none() {

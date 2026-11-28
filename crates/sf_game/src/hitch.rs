@@ -173,6 +173,24 @@ pub struct BufferGrowth {
 /// The most buffer growths kept.
 const MAX_GROWTHS: usize = 500;
 
+/// A save to a file (WP13.1e-3, `--save-at`): what it cost. Every save is kept, slow frame or not.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct SaveCost {
+    /// The frame that wrote the file.
+    pub frame: u64,
+    /// The tick of the save.
+    pub tick: u64,
+    /// The size of the file.
+    pub bytes: u64,
+    /// How long the sim thread stood still between two ticks for the world and AI saves (`SaveParts::took`).
+    pub sim_ms: f64,
+    /// How long the main thread took to build the file and write it (temporary file, flush, rename).
+    pub file_ms: f64,
+}
+
+/// The most saves kept.
+const MAX_SAVES: usize = 100;
+
 /// The file `--hitch-log` writes.
 #[derive(Serialize)]
 struct HitchFile<'a> {
@@ -188,6 +206,7 @@ struct HitchFile<'a> {
     totals: Totals,
     sim: &'a SimTotals,
     buffer_growth: &'a [BufferGrowth],
+    saves: &'a [SaveCost],
     hitches: &'a [HitchLine],
 }
 
@@ -213,6 +232,7 @@ pub struct HitchLog {
     /// The renderer's buffer count at the last frame; `None` before the first.
     buffers_seen: Option<u64>,
     growth: Vec<BufferGrowth>,
+    saves: Vec<SaveCost>,
 }
 
 impl HitchLog {
@@ -235,6 +255,7 @@ impl HitchLog {
             frame_no: 0,
             buffers_seen: None,
             growth: Vec::new(),
+            saves: Vec::new(),
         }
     }
 
@@ -439,6 +460,24 @@ impl HitchLog {
         &self.growth
     }
 
+    /// A save was written in this frame (WP13.1e-3): its tick, size and cost go to the log's `saves`.
+    pub fn saved(&mut self, tick: u64, bytes: u64, sim: Duration, file: Duration) {
+        if self.saves.len() < MAX_SAVES {
+            self.saves.push(SaveCost {
+                frame: self.frame_no + 1,
+                tick,
+                bytes,
+                sim_ms: sim.as_secs_f64() * 1e3,
+                file_ms: file.as_secs_f64() * 1e3,
+            });
+        }
+    }
+
+    /// The saves written so far.
+    pub fn saves(&self) -> &[SaveCost] {
+        &self.saves
+    }
+
     pub fn totals(&self) -> Totals {
         Totals {
             frames_after_warmup: self.totals.frames.saturating_sub(u64::from(WARMUP_FRAMES)),
@@ -503,6 +542,7 @@ impl HitchLog {
             totals: self.totals(),
             sim,
             buffer_growth: &self.growth,
+            saves: &self.saves,
             hitches: &self.lines,
         })
     }

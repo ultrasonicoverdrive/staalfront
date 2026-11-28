@@ -166,6 +166,15 @@ pub struct Options {
     /// anyone at the keyboard. The commands are sent as the player's are (a tick ahead of the snapshot),
     /// so the play follows the record but is not tick-exact (`docs/rules/hitch_log.md`).
     pub replay: Option<PathBuf>,
+    /// `--save-at TICK FILE` (WP13.1e-3, only with a match): save the match to `FILE` at the save point of tick
+    /// `TICK` (after that many ticks have run), exactly, and play on (`docs/rules/save.md`).
+    pub save_at: Option<(u64, PathBuf)>,
+    /// `--load FILE` (WP13.1e-3): play the match saved in `FILE` from its save instead of from the start. The
+    /// match and the AI level are the file's; a `--match` or `--ai` given with it must be the file's.
+    pub load: Option<PathBuf>,
+    /// Why the options cannot start a game that `--load` asks for (`--load` with `--replay`): the start is
+    /// refused with this, it is not a warning.
+    pub load_refused: Option<String>,
     /// Flags that were given but could not be used.
     pub warnings: Vec<String>,
 }
@@ -219,6 +228,9 @@ impl Options {
             record: None,
             hitch_log: None,
             replay: None,
+            save_at: None,
+            load: None,
+            load_refused: None,
             warnings: Vec::new(),
         };
         let mut units_given = false;
@@ -454,6 +466,27 @@ impl Options {
                 "--record" => o.record = value(&mut o.warnings).map(PathBuf::from),
                 "--hitch-log" => o.hitch_log = value(&mut o.warnings).map(PathBuf::from),
                 "--replay" => o.replay = value(&mut o.warnings).map(PathBuf::from),
+                "--save-at" => {
+                    let tick = value(&mut o.warnings);
+                    let file = value(&mut o.warnings);
+                    match (tick.as_deref().map(str::parse::<u64>), file) {
+                        (Some(Ok(t)), Some(f)) if t >= 1 => {
+                            o.save_at = Some((t, PathBuf::from(f)));
+                        }
+                        (Some(_), Some(_)) => o.warnings.push(format!(
+                            "--save-at {}: expected a tick of 1 or more and a file",
+                            tick.unwrap_or_default()
+                        )),
+                        _ => {}
+                    }
+                }
+                "--load" => {
+                    if let Some(file) = value(&mut o.warnings) {
+                        o.load = Some(PathBuf::from(file));
+                        o.scene = Scene::Match;
+                        scene_flag = true;
+                    }
+                }
                 "--sim-delay-ms" => {
                     if let Some(v) = value(&mut o.warnings) {
                         match v.parse::<u32>() {
@@ -507,6 +540,23 @@ impl Options {
             o.warnings
                 .push("--replay needs --match: nothing is replayed".to_owned());
             o.replay = None;
+        }
+        // Only a match can be saved (WP13.1e-3); a replay is not a game of its own to load into.
+        if o.save_at.is_some() && o.scene != Scene::Match {
+            o.warnings
+                .push("--save-at needs --match or --load: nothing is saved".to_owned());
+            o.save_at = None;
+        }
+        if o.save_at.is_some() && o.replay.is_some() {
+            o.warnings
+                .push("--save-at with --replay: a replayed game cannot be saved".to_owned());
+            o.save_at = None;
+        }
+        if o.load.is_some() && o.replay.is_some() {
+            o.load_refused = Some(
+                "--load cannot be used with --replay: a replay plays a record from the match's start"
+                    .to_owned(),
+            );
         }
         // The viewer's crowd is the old 2,000 placeholder units.
         if !demo && o.scene == Scene::Crowd && !units_given {

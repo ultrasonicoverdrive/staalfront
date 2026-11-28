@@ -17,6 +17,12 @@
 //! ([`interpolation_alpha`]), not from the engine's accumulator.
 
 use std::path::PathBuf;
+
+mod save;
+#[cfg(test)]
+mod save_tests;
+
+pub use save::{SaveDone, prepare_load, write_atomic};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -391,6 +397,11 @@ pub struct Runner {
     menus: bool,
     /// `--menu NAME`: open it once the sim has reached `--shots-tick` (for screenshots).
     pending_menu: Option<Preset>,
+    /// The save `--save-at TICK FILE` asked the sim thread for, and the file it goes to (WP13.1e-3); the
+    /// answer is taken in [`Runner::poll_save`].
+    pending_save: Option<(crate::sim_thread::SaveRequest, PathBuf)>,
+    /// Who this game is in a save file (WP13.1e-3, section `I`); `None` for a scene that cannot be saved.
+    save_identity: Option<sf_headless::savefile::Identity>,
     /// Set when the renderer could not start or a frame failed; `main` then
     /// exits with a non-zero code.
     failed: Arc<AtomicBool>,
@@ -448,6 +459,21 @@ impl Runner {
         failed: Arc<AtomicBool>,
         sim_config: SimConfig,
     ) -> Result<Self, String> {
+        let mut pack = pack;
+        Self::build(options, map, lod, &mut pack, failed, sim_config)
+    }
+
+    /// [`Runner::with_sim`], taking the pack out of `pack` only once the runner is made: a scene that cannot be
+    /// built (a refused load, WP13.1e-3) leaves it where it was.
+    fn build(
+        options: Options,
+        map: Map,
+        lod: LodConfig,
+        pack_slot: &mut Option<LoadedPack>,
+        failed: Arc<AtomicBool>,
+        sim_config: SimConfig,
+    ) -> Result<Self, String> {
+        let pack = pack_slot.as_ref();
         let now = Instant::now();
         // B12: the sim counts cells, the map and everything drawn metres.
         let cells = map.size_in_cells();
@@ -461,9 +487,9 @@ impl Runner {
         let start = match options.scene {
             // The crowd with an armed skirmish (`--fight`, the combat benchmark of M0c) or the plain crowd.
             Scene::Crowd if options.fight => {
-                fight_scene(world, &options, pack.as_ref(), &style, &icons, cells)
+                fight_scene(world, &options, pack, &style, &icons, cells)
             }
-            Scene::Crowd => crowd_scene(world, &options, pack.as_ref(), cells),
+            Scene::Crowd => crowd_scene(world, &options, pack, cells),
             Scene::Sandbox => sandbox_scene(world, &options, &style, &icons, cells),
             Scene::Match => match_scene(world, &options, &style, &icons, cells)?,
         };
@@ -477,6 +503,8 @@ impl Runner {
             focus,
             catalog,
             ais,
+            identity: save_identity,
+            restored,
         } = start;
         if let Some(role) = &options.build
             && !build.choose(role)
@@ -492,14 +520,27 @@ impl Runner {
         // From here on the world belongs to the sim thread. Its clock stays
         // held until the window and the renderer exist (`on_start`), so the
         // units do not wander off while the GPU starts.
-        let sim = SimHandle::spawn_with_ais(world, scene_sim_config(&sim_config, &options), ais)
-            .map_err(|e| format!("cannot start the simulation thread: {e}"))?;
+        // A loaded game (WP13.1e-3) goes on from its save: the thread's log starts with the save's.
+        let scene_config = scene_sim_config(&sim_config, &options);
+        let (sim, host) = match restored {
+            Some(r) => (
+                SimHandle::spawn_restored(world, scene_config, ais, r.log),
+                Some(r.host),
+            ),
+            None => (SimHandle::spawn_with_ais(world, scene_config, ais), None),
+        };
+        let sim = sim.map_err(|e| format!("cannot start the simulation thread: {e}"))?;
         let snap = sim.latest();
+        // `--save-at TICK FILE`: asked before the first tick runs, answered at the save point of that tick.
+        let pending_save = options
+            .save_at
+            .as_ref()
+            .map(|(tick, path)| (sim.request_save_at(sf_sim::Tick(*tick)), path.clone()));
 
         let map_metres = (map.width() as f32, map.height() as f32);
         crate::palette::remember_standard(&style);
         let mut instancer = Instancer::new(style.clone(), map_metres);
-        apply_looks(&mut instancer, &looks, pack.as_ref(), style);
+        apply_looks(&mut instancer, &looks, pack, style);
         if pack.is_some() || looks.roster().is_some_and(|r| r.pack().is_some()) {
             instancer.set_aim(Some([0.5 * map_metres.0, 0.5 * map_metres.1]));
         }
@@ -544,13 +585,21 @@ impl Runner {
         debug.state.fog = options.fog;
         debug.state.lod_tint = options.lod_tint;
         debug.state.unit_display = options.unit_display;
-        if let Some(zoom) = options.zoom {
+        // A loaded game looks where the player looked when it was saved (WP13.1e-3); `--zoom` and `--focus`
+        // still win, for screenshots.
+        let saved_camera = host.as_ref().map(|h| h.camera);
+        if let Some(zoom) = options.zoom.or(saved_camera.map(|c| c.zoom)) {
             camera.set_zoom(zoom);
         }
         // A match opens on the local player's base unless told where to look (WP7.6).
-        if let Some((x, z)) = options.focus.or(focus) {
+        if let Some((x, z)) = options.focus.or(saved_camera.map(|c| c.focus)).or(focus) {
             camera.set_focus(DVec2::new(x, z));
         }
+        // A loaded game remembers the ghosts it had; a new one none.
+        let loaded = host.is_some();
+        let ghosts = host.map_or_else(crate::fog_view::GhostBook::new, |h| {
+            crate::fog_view::GhostBook::restored(h.ghosts)
+        });
         let assets_root = sf_engine::AssetRoot::resolve().root().to_path_buf();
         let mut hud = Hud::new(&assets_root);
         // The game cursor belongs to the sandbox, the scene with selection and
@@ -600,7 +649,7 @@ impl Runner {
             ore_view: crate::ore_view::OreView::new(
                 &sf_render::terrain_look::TerrainLooks::embedded(),
             ),
-            ghosts: crate::fog_view::GhostBook::new(),
+            ghosts,
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
@@ -609,7 +658,7 @@ impl Runner {
             unit_voices: UnitVoices::new(AudioConfig::embedded().voices),
             announcer: Announcer::new(AudioConfig::embedded().announce),
             music_load_logged: None,
-            pack,
+            pack: pack_slot.take(),
             looks,
             buildings,
             cells,
@@ -657,9 +706,12 @@ impl Runner {
             menu,
             store: Store::new(None),
             sim_config,
-            pristine: true,
+            // A loaded game is not the scene's start: the start menu never reuses it for a new game.
+            pristine: !loaded,
             menus,
             pending_menu,
+            pending_save,
+            save_identity,
             failed,
         })
     }
@@ -810,6 +862,9 @@ impl Runner {
         }
         options.menu = false;
         options.open_menu = None;
+        // A restart plays the match from its start, also after a load; `--save-at` was for the first game.
+        options.load = None;
+        options.save_at = None;
         let made = make_map(&options).and_then(|map| {
             // The pack goes into the new runner; if that fails it is gone (only `--models` gives
             // one, and only a scene that cannot be built fails).
@@ -884,6 +939,8 @@ impl Runner {
             rejected_seen,
             refusal,
             camera,
+            pending_save,
+            save_identity,
             zoom_bands: _,
             icons_on: _,
             // The shell.
@@ -972,6 +1029,9 @@ impl Runner {
         self.refusal = refusal;
         self.camera = camera;
         self.camera.set_viewport(self.viewport.0, self.viewport.1);
+        // A save asked for in the game that ends is dropped with its thread (its wait says so).
+        self.pending_save = pending_save;
+        self.save_identity = save_identity;
         self.options = options;
         // The sidebar is the HUD's, which stays; a new scene starts on its default tab at the top.
         self.hud.reset_sidebar();
@@ -2969,6 +3029,8 @@ impl App for Runner {
         // clock, not from the engine's accumulator.
         self.pull_snapshot(now);
         self.feed_replay();
+        // `--save-at`: the save is written once the sim thread has handed it over.
+        self.poll_save();
         self.hitch.set_tick(self.snap.tick().0);
         self.hitch.lap(Lap::Snapshot, Instant::now());
         let alpha = interpolation_alpha(now, self.snap.pace(), self.sim.period());
@@ -3506,6 +3568,18 @@ struct SceneStart {
     catalog: Option<Catalog>,
     /// The computer opponents the sim thread thinks for (WP9.1d); only the match has any.
     ais: Vec<sf_ai::Ai>,
+    /// Who the game is in a save file (WP13.1e-3); only a match has one.
+    identity: Option<sf_headless::savefile::Identity>,
+    /// The rest of a loaded game (`--load`, WP13.1e-3): `world` and `ais` are then the restored ones.
+    restored: Option<Restored>,
+}
+
+/// What a load gives the scene besides the world and the AIs.
+struct Restored {
+    /// The command log of the save (section `L`): the sim thread's log starts with it.
+    log: Vec<sf_headless::savefile::LoggedCommand>,
+    /// The ghosts and the camera (section `H`).
+    host: crate::save_host::HostState,
 }
 
 /// The engine demo's scene: a crowd of placeholder wanderers and, with a model
@@ -3531,6 +3605,8 @@ fn crowd_scene(
         focus: None,
         catalog: None,
         ais: Vec::new(),
+        identity: None,
+        restored: None,
     }
 }
 
@@ -3612,6 +3688,8 @@ fn fight_scene(
         focus: None,
         catalog: None,
         ais: Vec::new(),
+        identity: None,
+        restored: None,
     }
 }
 
@@ -3702,6 +3780,8 @@ fn sandbox_scene(
         )),
         focus: None,
         ais: Vec::new(),
+        identity: None,
+        restored: None,
     }
 }
 
@@ -3709,17 +3789,48 @@ fn sandbox_scene(
 /// match file, the sandbox's controls, a static opponent and a victory or a defeat. The world has the
 /// rules of the economy and of production the sandbox has with `--harvest`, and the match rules last.
 /// A match file the game cannot play (a role that is not there, a player missing) stops the start.
+///
+/// Two parts (WP13.1e-3): [`match_fresh`] makes the world with the match's rules and its AIs, nothing placed and
+/// no tick run; then [`match_start`] places the starting objects and runs the first tick, or, with `--load`,
+/// [`match_restored`] restores the save onto that fresh world, which is what `World::restore` wants.
 fn match_scene(
-    mut world: World,
+    world: World,
     options: &Options,
     style: &Style,
     icons: &IconAtlas,
     cells: (u32, u32),
 ) -> Result<SceneStart, String> {
+    let fresh = match_fresh(world, options, style, icons, cells)?;
+    match &options.load {
+        Some(path) => match_restored(fresh, path, options),
+        None => match_start(fresh),
+    }
+}
+
+/// A match before its start: what [`match_fresh`] makes.
+struct MatchFresh {
+    world: World,
+    def: sf_data::match_def::MatchDef,
+    defs: UnitDefs,
+    roster: Roster,
+    ais: Vec<sf_ai::Ai>,
+    identity: sf_headless::savefile::Identity,
+}
+
+/// The match's world with its rules (`matchplay::configure`), nothing on it and no tick run, its roster, its AIs
+/// and who it is in a save file.
+fn match_fresh(
+    mut world: World,
+    options: &Options,
+    style: &Style,
+    icons: &IconAtlas,
+    cells: (u32, u32),
+) -> Result<MatchFresh, String> {
     let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
     let defs = load_defs(&assets);
     let named = options.match_file.as_ref().and_then(Option::as_deref);
-    let def = crate::matchplay::load(&crate::matchplay::file_path(named, &assets))?;
+    let file = crate::matchplay::file_path(named, &assets);
+    let def = crate::matchplay::load(&file)?;
     crate::matchplay::check(&def, &defs, cells, commands::LOCAL_PLAYER)?;
     world = crate::matchplay::configure(world, &def, &defs)?;
     let roster = load_roster(options, &defs, style, icons, &assets);
@@ -3741,8 +3852,28 @@ fn match_scene(
         );
         ais.clear();
     }
+    let identity = save::match_identity(&file, &assets, options.ai_level.clone(), &world);
+    Ok(MatchFresh {
+        world,
+        def,
+        defs,
+        roster,
+        ais,
+        identity,
+    })
+}
+
+/// The scene of a fresh match: the starting objects placed and the first tick run.
+fn match_start(fresh: MatchFresh) -> Result<SceneStart, String> {
+    let MatchFresh {
+        mut world,
+        def,
+        defs,
+        roster,
+        ais,
+        identity,
+    } = fresh;
     let start = crate::matchplay::schedule(&mut world, &def, &defs)?;
-    let mut views = Vec::new();
     let report = world.step();
     if report.commands_ignored > 0 {
         return Err(format!(
@@ -3750,7 +3881,6 @@ fn match_scene(
             def.name, report.commands_ignored, start.objects
         ));
     }
-    world.snapshot().collect_into(&mut views);
     println!(
         "match {}: {} players, {} starting objects, map {}",
         def.name,
@@ -3758,8 +3888,67 @@ fn match_scene(
         start.objects,
         def.map
     );
+    Ok(match_scene_start(
+        world, &def, &defs, roster, ais, identity, None,
+    ))
+}
+
+/// The scene of a loaded match (`--load FILE`, WP13.1e-3): the save restored onto the fresh world and AIs, all or
+/// nothing (`sf_headless::savefile::load` refuses another match, AI level, map, rules or format).
+fn match_restored(
+    fresh: MatchFresh,
+    path: &std::path::Path,
+    options: &Options,
+) -> Result<SceneStart, String> {
+    let MatchFresh {
+        world,
+        def,
+        defs,
+        roster,
+        ais,
+        identity,
+    } = fresh;
+    if options.replay.is_some() {
+        return Err(save::LOAD_WITH_REPLAY.to_owned());
+    }
+    let (loaded, host) = save::read_save(path, &identity, world, ais)?;
+    println!(
+        "match {}: loaded {} at tick {} ({} commands in its log, {} ghosts)",
+        def.name,
+        path.display(),
+        loaded.world.tick().0,
+        loaded.log.len(),
+        host.ghosts.len()
+    );
+    let restored = Restored {
+        log: loaded.log,
+        host,
+    };
+    Ok(match_scene_start(
+        loaded.world,
+        &def,
+        &defs,
+        roster,
+        loaded.ais,
+        identity,
+        Some(restored),
+    ))
+}
+
+/// The scene of a match whose world is ready for the sim thread.
+fn match_scene_start(
+    world: World,
+    def: &sf_data::match_def::MatchDef,
+    defs: &UnitDefs,
+    roster: Roster,
+    ais: Vec<sf_ai::Ai>,
+    identity: sf_headless::savefile::Identity,
+    restored: Option<Restored>,
+) -> SceneStart {
+    let mut views = Vec::new();
+    world.snapshot().collect_into(&mut views);
     let units = views.len() as u32;
-    Ok(SceneStart {
+    SceneStart {
         world,
         looks: Looks::Roster {
             roster: Box::new(roster),
@@ -3776,16 +3965,18 @@ fn match_scene(
             })
             .count() as u32,
         skirmish_units: 0,
-        build: BuildMode::for_faction(&defs, local_faction()),
+        build: BuildMode::for_faction(defs, local_faction()),
         catalog: Some(Catalog::build(
-            &defs,
+            defs,
             local_faction(),
             crate::sidebar_view::shipped_look(),
             crate::playfield::shipped_build_speed(),
         )),
-        focus: crate::matchplay::focus_metres(&def, commands::LOCAL_PLAYER),
+        focus: crate::matchplay::focus_metres(def, commands::LOCAL_PLAYER),
         ais,
-    })
+        identity: Some(identity),
+        restored,
+    }
 }
 
 /// The faction of the player at this keyboard.

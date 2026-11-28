@@ -92,6 +92,7 @@ fn file_of(file: &Path, parts: &SaveParts) -> Vec<u8> {
         &parts.world,
         &parts.ais,
         &parts.log,
+        &[],
     )
     .unwrap()
 }

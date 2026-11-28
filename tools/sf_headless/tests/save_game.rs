@@ -316,7 +316,7 @@ fn the_save_file_of_ai_raid_at_tick_970_is_pinned() {
 
 /// The length and the FNV-1a 64 hash of the whole file of
 /// [`the_save_file_of_ai_raid_at_tick_970_is_pinned`].
-const PINNED: (usize, u64) = (55_296, 0xfac0_fae0_a97b_7248);
+const PINNED: (usize, u64) = (55_296, 0xb055_9a31_a09b_10d1);
 
 /// Resuming from a save file (`run::resume`) ends where the run without a save ends, and the loaded game goes on
 /// with the same AI digests.
@@ -635,9 +635,9 @@ fn the_layout_is_magic_version_five_sections_and_a_hash() {
     let s = sections(&bytes);
     // The world section is `World::save`, whole.
     assert_eq!(&s[1].1[..4], b"SFSV");
-    // Two AIs (ascending), host section version 1 and empty.
+    // Two AIs (ascending), host section version 2 and empty (a scenario has no host state).
     assert_eq!(s[2].1[0], 2);
-    assert_eq!(s[4].1, [1, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(s[4].1, [2, 0, 0, 0, 0, 0, 0, 0]);
 }
 
 /// Every cut of the file is refused, without a panic.
@@ -857,7 +857,11 @@ fn magic_and_versions_are_refused_with_their_messages() {
     );
     let b = edited(&bytes, b'H', |h| h[0] = 9);
     let e = refused(&scenario, &b);
-    assert_eq!(e.to_string(), "host format 9, this build reads 1");
+    assert_eq!(e.to_string(), "host format 9, this build reads 2");
+    // A file of WP13.1e-1 (host version 1) is refused as such, not read as version 2 (WP13.1e-3).
+    let b = edited(&bytes, b'H', |h| h[0] = 1);
+    let e = refused(&scenario, &b);
+    assert_eq!(e.to_string(), "host format 1, this build reads 2");
 }
 
 #[test]
