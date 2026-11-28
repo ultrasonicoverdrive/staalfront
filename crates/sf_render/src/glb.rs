@@ -38,14 +38,25 @@
 //! names. A part named `turret` turns about its local `+Y`, one named
 //! `barrel` tilts about its local `+Z` ([`Joint`]).
 //!
+//! # Base-colour textures (WP11.7b)
+//! A material's `baseColorTexture` (PNG in the `BIN` chunk) becomes the part's
+//! [`MeshData::texture`], its `TEXCOORD_0` the part's [`MeshData::uvs`]. The
+//! final colour is texture x vertex colour (base colour factor x `COLOR_0`).
+//! Other texture slots (normal, occlusion, metallic-roughness, emissive) are
+//! not read yet.
+//!
 //! # Not supported (a clear [`GlbError`], never a panic)
-//! External or embedded-URI buffers (only the GLB `BIN` chunk), textures (the
-//! materials are colours only), skins, morph targets, animation clips,
+//! External or embedded-URI buffers and images (only the GLB `BIN` chunk),
+//! images other than PNG or above [`crate::texture::MAX_TEXTURE_SIDE`], a
+//! texture on the `team` material or on `TEXCOORD_1`, two textures (or a
+//! texture and another untextured material than `team`) in one part, skins,
+//! morph targets, animation clips,
 //! required extensions, and primitives other than triangle lists. Missing
 //! normals are an error too (the test pack has them everywhere).
 
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use glam::{Mat3, Mat4, Vec3};
 use serde::Deserialize;
@@ -55,6 +66,7 @@ use crate::model::{
     BUILTIN_MESHES, Joint, MAX_LODS, MAX_PARTS, MeshId, ModelBounds, ModelError, ModelLods,
     ModelSet, PartAngles, RigAnchor, RigPart, pose_parts,
 };
+use crate::texture::BaseTexture;
 
 /// A signed coordinate axis.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -372,11 +384,6 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     if doc.animations().next().is_some() {
         return Err(GlbError::Unsupported("animation clips".into()));
     }
-    if doc.textures().next().is_some() || doc.images().next().is_some() {
-        return Err(GlbError::Unsupported(
-            "textures (materials are colours only)".into(),
-        ));
-    }
     for buffer in doc.buffers() {
         if let gltf::buffer::Source::Uri(_) = buffer.source() {
             return Err(GlbError::Unsupported(
@@ -385,6 +392,7 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
         }
     }
     let blob = gltf.blob.as_deref();
+    let images = decode_images(doc, blob)?;
 
     let (_, scene_roots) = lod_roots(doc)?;
     let mut roots: Vec<(u32, gltf::Node<'_>)> = Vec::new();
@@ -425,7 +433,10 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
 
     let mut levels = Vec::new();
     for (_, root) in &roots {
-        let mut level = Level::default();
+        let mut level = Level {
+            images: images.clone(),
+            ..Level::default()
+        };
         level.enter(root, 0)?;
         let root_matrix = node_matrix(root);
         if root.mesh().is_some() {
@@ -461,6 +472,39 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     })
 }
 
+/// Every image of the file decoded once (WP11.7b): only images in the GLB
+/// `BIN` chunk (a buffer view), only PNG, at most
+/// [`MAX_TEXTURE_SIDE`](crate::texture::MAX_TEXTURE_SIDE) a side.
+fn decode_images(
+    doc: &gltf::Document,
+    blob: Option<&[u8]>,
+) -> Result<Vec<Arc<BaseTexture>>, GlbError> {
+    let mut out = Vec::new();
+    for image in doc.images() {
+        let i = image.index();
+        let (view, mime) = match image.source() {
+            gltf::image::Source::View { view, mime_type } => (view, mime_type),
+            gltf::image::Source::Uri { uri, .. } => {
+                let shown: String = uri.chars().take(40).collect();
+                return Err(GlbError::Unsupported(format!(
+                    "image {i}: an external image URI ({shown}); embed the images in the GLB"
+                )));
+            }
+        };
+        let bytes = blob
+            .and_then(|b| b.get(view.offset()..view.offset().checked_add(view.length())?))
+            .ok_or_else(|| {
+                GlbError::Invalid(format!(
+                    "image {i}: its buffer view runs past the BIN chunk"
+                ))
+            })?;
+        let texture = BaseTexture::decode(bytes, Some(mime))
+            .map_err(|e| GlbError::Unsupported(format!("image {i}: {e}")))?;
+        out.push(Arc::new(texture));
+    }
+    Ok(out)
+}
+
 /// Why an attribute could not be read: absent, or its accessor runs past
 /// the data it points into (the reader returns nothing in both cases).
 fn missing(prim: &gltf::Primitive<'_>, semantic: gltf::Semantic, name: &str) -> GlbError {
@@ -486,6 +530,8 @@ struct Level {
     /// Nodes already met in this level: a node that is its own child, a
     /// cycle or a node used twice is refused instead of recursing forever.
     seen: std::collections::BTreeSet<usize>,
+    /// The decoded images of the file, by glTF image index.
+    images: Vec<Arc<BaseTexture>>,
 }
 
 /// Deepest node hierarchy below a level root (the test pack needs 4).
@@ -685,7 +731,7 @@ impl Level {
         }
         let normal_m = Mat3::from_mat4(m).inverse().transpose();
         let flip = m.determinant() < 0.0;
-        let out = &mut self.parts[at].mesh;
+        let part_name = self.parts[at].name.clone();
         for prim in mesh.primitives() {
             if prim.mode() != gltf::mesh::Mode::Triangles {
                 return Err(GlbError::Unsupported(format!(
@@ -701,6 +747,28 @@ impl Level {
             let [r, g, b, _] = pbr.base_color_factor();
             let team = material.name() == Some("team");
             let color = if team { Vertex::TEAM } else { [r, g, b, 0.0] };
+            let texture = match pbr.base_color_texture() {
+                None => None,
+                Some(_) if team => {
+                    return Err(GlbError::Unsupported(
+                        "a base-colour texture on the team material (team masks come later)".into(),
+                    ));
+                }
+                Some(info) if info.tex_coord() != 0 => {
+                    return Err(GlbError::Unsupported(format!(
+                        "a base-colour texture on TEXCOORD_{} (only TEXCOORD_0)",
+                        info.tex_coord()
+                    )));
+                }
+                Some(info) => {
+                    let image = info.texture().source().index();
+                    Some(self.images.get(image).cloned().ok_or_else(|| {
+                        GlbError::Invalid(format!(
+                            "a texture names image {image}, which is missing"
+                        ))
+                    })?)
+                }
+            };
             let reader = prim.reader(|buffer| match buffer.source() {
                 gltf::buffer::Source::Bin => blob,
                 gltf::buffer::Source::Uri(_) => None,
@@ -741,6 +809,60 @@ impl Level {
                     "COLOR_0 and POSITION counts differ".into(),
                 ));
             }
+            let uvs: Option<Vec<[f32; 2]>> = match &texture {
+                None => None,
+                Some(_) => Some(
+                    reader
+                        .read_tex_coords(0)
+                        .ok_or_else(|| missing(&prim, gltf::Semantic::TexCoords(0), "TEXCOORD_0"))?
+                        .into_f32()
+                        .collect(),
+                ),
+            };
+            if uvs.as_ref().is_some_and(|u| u.len() != positions.len()) {
+                return Err(GlbError::Invalid(
+                    "TEXCOORD_0 and POSITION counts differ".into(),
+                ));
+            }
+            if uvs
+                .iter()
+                .flatten()
+                .any(|uv| !uv[0].is_finite() || !uv[1].is_finite())
+            {
+                return Err(GlbError::Invalid(
+                    "a texture coordinate is not finite".into(),
+                ));
+            }
+            let out = &mut self.parts[at].mesh;
+            // One base-colour texture per part (it is one mesh, one bind group). A part that has
+            // one may also hold `team` primitives (the shader never textures team colour), but no
+            // other untextured material: that would sample the texture at whatever UV it got.
+            match (&texture, &out.texture) {
+                (Some(t), Some(have)) if t != have => {
+                    return Err(GlbError::Unsupported(format!(
+                        "part {part_name}: two different base-colour textures (one per part; \
+                         split it into parts)"
+                    )));
+                }
+                (Some(t), None) => {
+                    if out.vertices.iter().any(|v| v.color[3] == 0.0) {
+                        return Err(GlbError::Unsupported(format!(
+                            "part {part_name}: textured and untextured materials in one part \
+                             (split it into parts)"
+                        )));
+                    }
+                    out.uvs = vec![[0.0; 2]; out.vertices.len()];
+                    out.texture = Some(t.clone());
+                }
+                (None, Some(_)) if !team => {
+                    return Err(GlbError::Unsupported(format!(
+                        "part {part_name}: textured and untextured materials in one part \
+                         (split it into parts)"
+                    )));
+                }
+                _ => {}
+            }
+            let textured_part = out.texture.is_some();
             let base = out.vertices.len() as u32;
             for (i, (p, n)) in positions.iter().zip(&normals).enumerate() {
                 let color = match &shades {
@@ -762,6 +884,9 @@ impl Level {
                     normal: n.to_array(),
                     color,
                 });
+                if textured_part {
+                    out.uvs.push(uvs.as_ref().map_or([0.0; 2], |u| u[i]));
+                }
             }
             for tri in indices.chunks_exact(3) {
                 let (a, b, c) = (tri[0] + base, tri[1] + base, tri[2] + base);
@@ -924,6 +1049,16 @@ pub mod writer {
         pub mode: Option<u32>,
         /// Written as `COLOR_0` when set (tests: baked shading).
         pub colors: Option<Colors>,
+        /// Written as `TEXCOORD_0` when set (tests: textures, WP11.7b).
+        pub uvs: Option<Vec<[f32; 2]>>,
+    }
+
+    /// An image of [`Scene::images`]: PNG (or other) bytes in the `BIN`
+    /// chunk with a mime type, or an external URI (tests: refused).
+    #[derive(Clone, Debug)]
+    pub enum Image {
+        Embedded { bytes: Vec<u8>, mime: String },
+        Uri(String),
     }
 
     /// A `COLOR_0` accessor: float `VEC3` or normalised unsigned byte `VEC4`.
@@ -957,6 +1092,10 @@ pub mod writer {
         pub version: String,
         /// Extra top-level JSON members, e.g. `"skins":[...]` (tests).
         pub extra_json: String,
+        /// Images; texture `i` is image `i` with one shared sampler.
+        pub images: Vec<Image>,
+        /// `(material, texture)`: the material's `baseColorTexture`.
+        pub base_textures: Vec<(usize, usize)>,
     }
 
     fn list<T: std::fmt::Display>(v: impl IntoIterator<Item = T>) -> String {
@@ -1061,6 +1200,24 @@ pub mod writer {
                     ));
                     attr.push(format!("\"COLOR_0\":{}", accessors.len() - 1));
                 }
+                if let Some(uvs) = &p.uvs {
+                    let offset = bin.len();
+                    for v in uvs {
+                        for x in v {
+                            bin.extend_from_slice(&x.to_le_bytes());
+                        }
+                    }
+                    views.push(format!(
+                        "{{\"buffer\":0,\"byteOffset\":{offset},\"byteLength\":{}}}",
+                        uvs.len() * 8
+                    ));
+                    accessors.push(format!(
+                        "{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC2\"}}",
+                        views.len() - 1,
+                        uvs.len()
+                    ));
+                    attr.push(format!("\"TEXCOORD_0\":{}", accessors.len() - 1));
+                }
                 let offset = bin.len();
                 for i in &p.indices {
                     bin.extend_from_slice(&i.to_le_bytes());
@@ -1085,23 +1242,64 @@ pub mod writer {
             }
             nodes_json.push(format!("{{{}}}", members.join(",")));
         }
+        let mut images_json = Vec::new();
+        for image in &scene.images {
+            match image {
+                Image::Embedded { bytes, mime } => {
+                    while !bin.len().is_multiple_of(4) {
+                        bin.push(0);
+                    }
+                    let offset = bin.len();
+                    bin.extend_from_slice(bytes);
+                    views.push(format!(
+                        "{{\"buffer\":0,\"byteOffset\":{offset},\"byteLength\":{}}}",
+                        bytes.len()
+                    ));
+                    images_json.push(format!(
+                        "{{\"bufferView\":{},\"mimeType\":\"{mime}\"}}",
+                        views.len() - 1
+                    ));
+                }
+                Image::Uri(uri) => images_json.push(format!("{{\"uri\":\"{uri}\"}}")),
+            }
+        }
         while !bin.len().is_multiple_of(4) {
             bin.push(0);
         }
         let materials = scene
             .materials
             .iter()
-            .map(|(name, c)| {
+            .enumerate()
+            .map(|(m, (name, c))| {
+                let tex = scene
+                    .base_textures
+                    .iter()
+                    .find(|(mat, _)| *mat == m)
+                    .map_or(String::new(), |(_, t)| {
+                        format!(",\"baseColorTexture\":{{\"index\":{t}}}")
+                    });
                 format!(
-                    "{{\"name\":\"{name}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]}}}}",
+                    "{{\"name\":\"{name}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]{tex}}}}}",
                     f(c[0]),
                     f(c[1]),
                     f(c[2])
                 )
             })
             .collect::<Vec<_>>();
+        let textures_json = if scene.images.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ",\"samplers\":[{{}}],\"images\":[{}],\"textures\":[{}]",
+                images_json.join(","),
+                (0..scene.images.len())
+                    .map(|i| format!("{{\"sampler\":0,\"source\":{i}}}"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        };
         let mut json = format!(
-            "{{\"asset\":{{\"version\":\"{}\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]{}}}",
+            "{{\"asset\":{{\"version\":\"{}\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]{}{}}}",
             scene.version,
             list(&scene.roots),
             nodes_json.join(","),
@@ -1110,6 +1308,7 @@ pub mod writer {
             accessors.join(","),
             views.join(","),
             bin.len(),
+            textures_json,
             scene.extra_json
         )
         .into_bytes();
@@ -1238,6 +1437,7 @@ pub mod writer {
             roots: vec![0],
             version: "2.0".into(),
             extra_json: String::new(),
+            ..Scene::default()
         }
     }
 
@@ -1317,6 +1517,7 @@ pub mod writer {
                 material,
                 mode: None,
                 colors: None,
+                uvs: None,
             })
             .collect()
     }

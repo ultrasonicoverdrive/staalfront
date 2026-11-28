@@ -57,6 +57,7 @@ fn scene(prims: Vec<(&str, Prim)>) -> Scene {
         roots: vec![0],
         version: "2.0".into(),
         extra_json: String::new(),
+        ..Scene::default()
     }
 }
 

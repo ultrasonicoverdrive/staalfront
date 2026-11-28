@@ -116,6 +116,7 @@ impl Model {
             roots,
             version: "2.0".into(),
             extra_json: self.extra_json.clone(),
+            ..Scene::default()
         })
     }
 

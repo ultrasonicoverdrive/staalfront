@@ -402,6 +402,7 @@ fn mesh_turret_scene(turret_has_barrel: bool) -> Scene {
         roots: vec![0],
         version: "2.0".into(),
         extra_json: String::new(),
+        ..Scene::default()
     }
 }
 
@@ -943,6 +944,7 @@ fn three_level_scene() -> Scene {
         roots: vec![0, 2, 4],
         version: "2.0".into(),
         extra_json: String::new(),
+        ..Scene::default()
     }
 }
 

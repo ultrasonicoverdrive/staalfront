@@ -1,4 +1,6 @@
 // Forward shader for lit meshes: one directional light + ambient, Lambert.
+// Colour = base-colour texture x vertex colour (material base factor x
+// COLOR_0, or the instance colour for team parts), WP11.7b.
 // Instance transforms: rotation + translation + uniform scale (non-uniform
 // scale is only correct along axes aligned with the mesh normals).
 //
@@ -31,7 +33,16 @@ struct VertexIn {
     // the instance (player) colour, 0 = the material's own colour. The
     // placeholder meshes are all team colour.
     @location(7) material: vec4<f32>,
+    // Texture coordinates (WP11.7b, vertex buffer 2): glTF TEXCOORD_0, v = 0
+    // at the top row of the image; (0, 0) for a mesh without them.
+    @location(8) uv: vec2<f32>,
 };
+
+// The mesh's base-colour texture (WP11.7b), sRGB so the sample is linear
+// light. A mesh without one has the 1x1 white texel, which samples to exactly
+// 1.0: the colour is then the vertex colour, bit for bit.
+@group(1) @binding(0) var base_color: texture_2d<f32>;
+@group(1) @binding(1) var base_sampler: sampler;
 
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
@@ -42,6 +53,10 @@ struct VertexOut {
     // shaders compare the exact value against the threshold; an interpolated
     // value could round across a threshold and draw a pixel twice or never.
     @location(2) @interpolate(flat) weight: f32,
+    @location(3) uv: vec2<f32>,
+    // The team weight of the vertex: team colour is never textured (team
+    // masks in a texture come later), so the fragment skips the texture there.
+    @location(4) team: f32,
 };
 
 // Threshold of the pixel in the 8x8 Bayer ordering, in (0, 1). The same
@@ -63,11 +78,17 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
     out.color = mix(in.material.rgb, in.color.rgb, in.material.a);
     out.weight = in.color.a;
+    out.uv = in.uv;
+    out.team = in.material.a;
     return out;
 }
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    // Sampled before the discard below, in uniform control flow (implicit
+    // derivatives for the mip level).
+    let texel = textureSample(base_color, base_sampler, in.uv).rgb;
+    let base = select(texel, vec3<f32>(1.0), in.team > 0.5);
     // Weight 1 keeps every pixel (the thresholds are all below 1): skip the test.
     if (in.weight < 1.0 && dither_threshold(in.clip.xy) >= in.weight) {
         discard;
@@ -75,5 +96,5 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
     let lit = globals.ambient.rgb + globals.light_color.rgb * diffuse;
-    return vec4<f32>(in.color * lit, 1.0);
+    return vec4<f32>(in.color * base * lit, 1.0);
 }
