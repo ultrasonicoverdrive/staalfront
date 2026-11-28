@@ -4110,7 +4110,7 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
   glTF sampler is not read.
 * **Unchanged**: every golden passes untouched (they compare with a tolerance; that is the comparison with
   main). `the_white_texel_multiplies_by_exactly_one` shows, on the new pipeline, that the shipped shader and the
-  same shader without the texture factor give the same bytes; it is not main's shader or pipeline. `sf_asset_check`: the "no textures" rule
+  same shader without the texture factor give the same bytes; it is not main's shader or pipeline, and it is shown on software adapters only (Mesa lavapipe here and on Linux CI, WARP on Windows CI); a hardware driver is not covered. `sf_asset_check`: the "no textures" rule
   is replaced by a budget per class (`class::texture_budget`).
 * **Gaps**: no other texture slots (normal, PBR: later WP), no team mask (WP11.7c), no skinning (WP11.7e); texture
   alpha ignored.

@@ -144,6 +144,18 @@ fn load(s: &Scene) -> Result<LoadedModel, GlbError> {
 /// down: screen right is `+X`, screen up is `-Z`, so `v` grows downwards.
 /// `half` is half the width of the view in metres.
 fn draw(r: &mut Renderer, model: &LoadedModel, at: Vec3, scale: f32, half: f32) -> [[u8; 4]; 4096] {
+    draw_tinted(r, model, at, scale, half, [1.0; 4])
+}
+
+/// [`draw`] with the instance (player) colour `color`.
+fn draw_tinted(
+    r: &mut Renderer,
+    model: &LoadedModel,
+    at: Vec3,
+    scale: f32,
+    half: f32,
+    color: [f32; 4],
+) -> [[u8; 4]; 4096] {
     let set = glb::model_set(std::slice::from_ref(model), &glb::DEFAULT_SWITCH_PX).unwrap();
     r.set_model_meshes(set.extra_meshes());
     let view =
@@ -155,7 +167,7 @@ fn draw(r: &mut Renderer, model: &LoadedModel, at: Vec3, scale: f32, half: f32) 
         MeshId(BUILTIN_MESHES as u16),
         &[Instance {
             model: model_m.to_cols_array_2d(),
-            color: [1.0; 4],
+            color,
         }],
     );
     let img = r.render_to_image().unwrap();
@@ -558,7 +570,8 @@ fn a_team_part_next_to_a_textured_one_keeps_its_uvs_at_zero() {
 /// shader, equals byte for byte the same frame on the same pipeline with the
 /// texture factor taken out of the shader. This is not main's shader or
 /// pipeline; the comparison with main rests on the goldens (with their
-/// tolerance), which all pass unchanged.
+/// tolerance), which all pass unchanged. Shown on software adapters only (lavapipe here
+/// and on Linux CI, WARP on Windows CI); a hardware driver is not covered.
 #[test]
 fn the_white_texel_multiplies_by_exactly_one() {
     let mut r = renderer();
@@ -589,4 +602,37 @@ fn the_white_texel_multiplies_by_exactly_one() {
         "the untextured frame changed with the texture factor"
     );
     assert_eq!(r.texture_stats().uploads, 1, "only the white texel");
+}
+
+/// Team colour is never textured: a `team` quad in a textured part (its UVs
+/// are zero, so it would sample the red top-left texel) draws exactly like an
+/// untextured team quad with the same player colour.
+#[test]
+fn team_vertices_are_never_textured() {
+    let blue = [0.2, 0.4, 0.9, 1.0];
+    let materials = || vec![("cloth".into(), [1.0; 3]), ("team".into(), [1.0; 3])];
+    // Part `body`: the team quad at the origin, the textured quad out of view at x = 5.
+    let mut s = scene(materials(), vec![("body", quad(1, false))]);
+    s.nodes.push(Node {
+        name: "cloth_LOD0".into(),
+        translation: [5.0, 0.0, 0.0],
+        prim: Some(quad(0, true)),
+        ..Node::default()
+    });
+    s.nodes[1].children.push(3);
+    s.images = vec![quadrant_image()];
+    s.base_textures = vec![(0, 0)];
+    let textured = load(&s).unwrap();
+    assert!(textured.levels[0].parts[0].mesh.texture.is_some());
+    let plain = load(&scene(materials(), vec![("body", quad(1, false))])).unwrap();
+    assert!(plain.levels[0].parts[0].mesh.texture.is_none());
+
+    let mut r = renderer();
+    let a = draw_tinted(&mut r, &textured, Vec3::ZERO, 1.0, 0.5, blue);
+    let b = draw_tinted(&mut r, &plain, Vec3::ZERO, 1.0, 0.5, blue);
+    for (x, y) in [(8, 8), (32, 32), (56, 56)] {
+        let (got, want) = (px(&a, x, y), px(&b, x, y));
+        assert_eq!(got, want, "team pixel ({x}, {y}) in a textured part");
+        assert!(want[2] > want[0], "the player blue: {want:?}");
+    }
 }
