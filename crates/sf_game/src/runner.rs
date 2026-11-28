@@ -3166,11 +3166,12 @@ impl App for Runner {
             // events; only in a match, where the local player has a base.
             if self.options.scene == Scene::Match {
                 let tick = self.snap.tick().0;
-                if self.announcer.is_new_tick(tick) {
-                    let facts =
-                        Facts::read(&self.snap, commands::LOCAL_PLAYER, self.catalog.as_ref());
-                    self.announcer.observe(facts, announce_ms);
-                }
+                observe_base(
+                    &mut self.announcer,
+                    &self.snap,
+                    self.catalog.as_ref(),
+                    announce_ms,
+                );
                 for a in announce::deaths(self.fx.shown(), commands::LOCAL_PLAYER) {
                     self.announcer.raise_live(a, announce_ms);
                 }
@@ -3976,6 +3977,19 @@ fn match_scene_start(
         ais,
         identity: Some(identity),
         restored,
+    }
+}
+
+/// The announcer reads the facts of the base in `snap` once per tick (WP11.2c): the first snapshot of a game
+/// (a new one, a restart, a load) is its baseline.
+fn observe_base(
+    announcer: &mut Announcer,
+    snap: &SimSnapshot,
+    catalog: Option<&Catalog>,
+    now_ms: u64,
+) {
+    if announcer.is_new_tick(snap.tick().0) {
+        announcer.observe(Facts::read(snap, commands::LOCAL_PLAYER, catalog), now_ms);
     }
 }
 
