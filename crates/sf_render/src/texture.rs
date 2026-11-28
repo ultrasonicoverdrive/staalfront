@@ -308,7 +308,7 @@ fn downsample(src: &MipLevel) -> MipLevel {
 pub fn texture_bytes<'a>(meshes: impl IntoIterator<Item = &'a crate::mesh::MeshData>) -> u64 {
     let mut seen: Vec<&BaseTexture> = Vec::new();
     for t in meshes.into_iter().filter_map(|m| m.texture.as_deref()) {
-        if !seen.iter().any(|s| *s == t) {
+        if !seen.contains(&t) {
             seen.push(t);
         }
     }
