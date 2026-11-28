@@ -9,10 +9,12 @@ use std::path::Path;
 
 use glam::Vec3;
 use sf_data::units::UnitDefs;
-use sf_render::glb::{AxisConvention, load_glb};
+use sf_render::glb::{AxisConvention, LoadedModel, load_glb};
+use sf_render::texture::BaseTexture;
 
 use crate::class::{
     Class, Classified, Faction, ModelName, TWO_FIGURE_ROLES, budget, classify, parse_file_name,
+    texture_budget,
 };
 use crate::doc::{DocInfo, LodRoot, NodeInfo, inspect};
 use crate::geom::LevelGeom;
@@ -83,6 +85,9 @@ pub struct Facts {
     pub triangles: Vec<u32>,
     pub budget: Option<[u32; 3]>,
     pub materials: usize,
+    /// Distinct base-colour textures over all LODs and the largest side of any (0 without).
+    pub textures: usize,
+    pub texture_side: u32,
     /// Team share of the top-down view per LOD (only for models with a team material).
     pub team_share: Vec<Option<f64>>,
     /// Bounding box of LOD0 in engine axes.
@@ -214,6 +219,9 @@ impl Run {
                 None
             }
         };
+        if let Some(m) = &model {
+            self.textures(&doc, m);
+        }
         let geoms: Vec<LevelGeom> = model
             .iter()
             .flat_map(|m| m.levels.iter().map(LevelGeom::from_level))
@@ -362,21 +370,72 @@ impl Run {
                 "a primitive has no material; the default material counts as one".into(),
             );
         }
-        if doc.textures > 0 || doc.images > 0 {
-            self.report.fail(
-                "textures",
-                format!(
-                    "{} textures and {} images; materials are base colour only",
-                    doc.textures, doc.images
-                ),
-            );
-        }
         for m in doc.materials.iter().filter(|m| m.emissive) {
             self.report.warn(
                 "materials",
                 format!(
                     "material {:?} has an emissive factor; the engine takes base colour only",
                     m.name.as_deref().unwrap_or("?")
+                ),
+            );
+        }
+    }
+
+    /// Base-colour textures (WP11.7b) as the engine loaded them: the distinct
+    /// images over all LODs against the class budget. The loader itself
+    /// already refused external URIs, non-PNG images and sides above its
+    /// limit (that is an `engine-load` failure).
+    fn textures(&mut self, doc: &DocInfo, model: &LoadedModel) {
+        let mut seen: Vec<&BaseTexture> = Vec::new();
+        for level in &model.levels {
+            for part in &level.parts {
+                if let Some(t) = part.mesh.texture.as_deref()
+                    && !seen.contains(&t)
+                {
+                    seen.push(t);
+                }
+            }
+        }
+        let side = seen.iter().map(|t| t.width().max(t.height())).max();
+        self.report.facts.textures = seen.len();
+        self.report.facts.texture_side = side.unwrap_or(0);
+        if doc.images > seen.len() {
+            self.report.warn(
+                "textures",
+                format!(
+                    "{} images, {} used as base colour; the engine reads no other texture slot yet",
+                    doc.images,
+                    seen.len()
+                ),
+            );
+        }
+        let Some(class) = self.classified.as_ref().map(|c| c.class) else {
+            return;
+        };
+        let budget = texture_budget(class);
+        for t in &seen {
+            if t.width().max(t.height()) > budget.max_side {
+                self.report.fail(
+                    "textures",
+                    format!(
+                        "a {}x{} texture; the {} budget is {}x{}",
+                        t.width(),
+                        t.height(),
+                        class.name(),
+                        budget.max_side,
+                        budget.max_side
+                    ),
+                );
+            }
+        }
+        if seen.len() > budget.max_count {
+            self.report.fail(
+                "textures",
+                format!(
+                    "{} textures; the {} budget is {}",
+                    seen.len(),
+                    class.name(),
+                    budget.max_count
                 ),
             );
         }

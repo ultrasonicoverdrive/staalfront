@@ -117,6 +117,7 @@ mod tests {
             material,
             mode: None,
             colors: None,
+            uvs: None,
         }
     }
 
@@ -147,6 +148,7 @@ mod tests {
             roots: vec![0],
             version: "2.0".into(),
             extra_json: String::new(),
+            ..Scene::default()
         };
         let model = load_glb(&writer::write(&scene), &AxisConvention::ENGINE).unwrap();
         let g = LevelGeom::from_level(&model.levels[0]);

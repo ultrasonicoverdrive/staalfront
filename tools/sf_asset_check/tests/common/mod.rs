@@ -95,6 +95,36 @@ pub struct Model {
 impl Model {
     /// The `.glb` bytes.
     pub fn bytes(&self) -> Vec<u8> {
+        writer::write(&self.scene())
+    }
+
+    /// The `.glb` bytes with a `side` x `side` PNG base-colour texture on
+    /// each material of `materials` (one image per material, each with its
+    /// own colour), UVs from the vertex `x` and `z` (WP11.7b).
+    pub fn textured_bytes(&self, materials: &[usize], side: u32) -> Vec<u8> {
+        let mut scene = self.scene();
+        for (t, &m) in materials.iter().enumerate() {
+            let shade = 40 + 50 * t as u8;
+            let rgba: Vec<u8> = (0..side * side)
+                .flat_map(|_| [shade, 100, 160, 255])
+                .collect();
+            scene.images.push(writer::Image::Embedded {
+                bytes: sf_render::texture::encode_png(side, side, &rgba),
+                mime: "image/png".into(),
+            });
+            scene.base_textures.push((m, t));
+        }
+        for node in &mut scene.nodes {
+            if let Some(p) = &mut node.prim
+                && materials.contains(&p.material)
+            {
+                p.uvs = Some(p.positions.iter().map(|q| [q[0], q[2]]).collect());
+            }
+        }
+        writer::write(&scene)
+    }
+
+    fn scene(&self) -> Scene {
         let mut nodes = Vec::new();
         let mut roots = Vec::new();
         for (n, lod) in self.lods.iter().enumerate() {
@@ -110,14 +140,14 @@ impl Model {
             }
             roots.push(at);
         }
-        writer::write(&Scene {
+        Scene {
             materials: self.materials.clone(),
             nodes,
             roots,
             version: "2.0".into(),
             extra_json: self.extra_json.clone(),
             ..Scene::default()
-        })
+        }
     }
 
     pub fn part_mut(&mut self, lod: usize, name: &str) -> &mut Part {

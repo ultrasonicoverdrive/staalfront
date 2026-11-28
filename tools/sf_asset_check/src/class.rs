@@ -134,6 +134,35 @@ pub const fn budget(class: Class, pair: bool) -> [u32; 3] {
     }
 }
 
+/// Base-colour texture budget of a class (WP11.7b): the largest side of any
+/// texture in texels and the number of distinct textures per file (all LODs
+/// together). Start values, not final (`docs/conventions.md` §12): infantry
+/// and vehicles 1024, buildings 2048 (they are large on screen), decor and
+/// wrecks as vehicles. Every side stays within the engine limit
+/// `sf_render::texture::MAX_TEXTURE_SIDE`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct TextureBudget {
+    pub max_side: u32,
+    pub max_count: usize,
+}
+
+pub const fn texture_budget(class: Class) -> TextureBudget {
+    match class {
+        Class::Infantry => TextureBudget {
+            max_side: 1024,
+            max_count: 2,
+        },
+        Class::Vehicle | Class::Decor | Class::Wreck => TextureBudget {
+            max_side: 1024,
+            max_count: 4,
+        },
+        Class::Building => TextureBudget {
+            max_side: 2048,
+            max_count: 4,
+        },
+    }
+}
+
 /// Roles that are not in `unit_defs.ron` but are decor: the role is this
 /// name or starts with it and an underscore (`tree_pine`, `rubble_2x3`).
 ///

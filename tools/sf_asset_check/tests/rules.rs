@@ -320,7 +320,7 @@ fn the_demolition_team_must_have_its_second_figure() {
 // ---------------------------------------------------------------- materials and team
 
 #[test]
-fn more_than_six_materials_or_any_texture_fails() {
+fn more_than_six_materials_fails() {
     let mut m = decor("neutral_tree_pine");
     for i in 1..6 {
         m.materials.push((format!("extra{i}"), [0.5; 3]));
@@ -330,20 +330,73 @@ fn more_than_six_materials_or_any_texture_fails() {
     let r = check("neutral_tree_pine.glb", &m);
     assert!(r.failed("materials"));
     assert!(messages(&r, "materials").contains("7 materials"));
+}
 
+// ---------------------------------------------------------------- textures (WP11.7b)
+
+#[test]
+fn a_textured_model_within_its_budget_passes() {
+    let bytes = decor("neutral_tree_pine").textured_bytes(&[0], 1024);
+    let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &bytes);
+    assert_clean(&r);
+    assert_eq!((r.facts.textures, r.facts.texture_side), (1, 1024));
+    // Infantry at 512.
+    let bytes = infantry("meridian_rifleman", 0.3).textured_bytes(&[0], 512);
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &bytes);
+    assert_clean(&r);
+}
+
+#[test]
+fn a_texture_over_the_class_budget_fails() {
+    let bytes = decor("neutral_tree_pine").textured_bytes(&[0], 2048);
+    let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &bytes);
+    assert!(r.failed("textures"), "{:#?}", r.findings);
+    assert!(
+        messages(&r, "textures").contains("a 2048x2048 texture; the decor budget is 1024x1024"),
+        "{}",
+        messages(&r, "textures")
+    );
+    assert!(!r.failed("engine-load"), "the engine takes 2048");
+
+    // Three textures on infantry (budget 2).
+    let mut m = infantry("meridian_rifleman", 0.3);
+    m.materials.push(("boots".into(), [0.2; 3]));
+    m.materials.push(("skin".into(), [0.7; 3]));
+    let torso = m.lods[0].parts[0].clone();
+    // Each its own part (a node with a child is a part): one texture per part.
+    for lod in &mut m.lods {
+        let mut a = torso.clone().mat(2).child(Part::new("boots_end"));
+        a.name = "boots".into();
+        let mut b = torso.clone().mat(3).child(Part::new("skin_end"));
+        b.name = "skin".into();
+        lod.parts.push(a);
+        lod.parts.push(b);
+    }
+    let r =
+        Checker::embedded().check_bytes("meridian_rifleman.glb", &m.textured_bytes(&[0, 2, 3], 64));
+    assert!(
+        messages(&r, "textures").contains("3 textures; the infantry budget is 2"),
+        "{:#?}",
+        r.findings
+    );
+}
+
+#[test]
+fn an_external_or_oversized_image_fails_the_engine_load() {
     let bytes = decor("neutral_tree_pine").bytes();
-    let textured = patch_json(&bytes, |j| {
+    let external = patch_json(&bytes, |j| {
         j.replace(
             "\"buffers\"",
             "\"images\":[{\"uri\":\"a.png\"}],\"textures\":[{\"source\":0}],\"buffers\"",
         )
     });
-    let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &textured);
-    assert!(r.failed("textures"), "{:#?}", r.findings);
-    assert!(
-        r.failed("engine-load"),
-        "the engine loader refuses textures too"
-    );
+    let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &external);
+    assert!(r.failed("engine-load"), "{:#?}", r.findings);
+    assert!(messages(&r, "engine-load").contains("external image URI"));
+
+    let big = decor("neutral_tree_pine").textured_bytes(&[0], 4096);
+    let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &big);
+    assert!(messages(&r, "engine-load").contains("larger than 2048x2048"));
 }
 
 #[test]
@@ -678,4 +731,19 @@ fn files_that_are_not_models_fail_without_panicking() {
     let r =
         Checker::embedded().check_path(std::path::Path::new("/nonexistent/meridian_rifleman.glb"));
     assert!(r.failed("io"));
+}
+
+#[test]
+fn the_texture_budgets_are_pinned() {
+    use sf_asset_check::class::{TextureBudget, texture_budget};
+    let b = |max_side, max_count| TextureBudget {
+        max_side,
+        max_count,
+    };
+    assert_eq!(texture_budget(Class::Infantry), b(1024, 2));
+    assert_eq!(texture_budget(Class::Vehicle), b(1024, 4));
+    assert_eq!(texture_budget(Class::Decor), b(1024, 4));
+    assert_eq!(texture_budget(Class::Wreck), b(1024, 4));
+    assert_eq!(texture_budget(Class::Building), b(2048, 4));
+    assert_eq!(sf_render::texture::MAX_TEXTURE_SIDE, 2048);
 }
