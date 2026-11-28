@@ -4099,9 +4099,18 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
 * **Cost** (`tests/texture_cost.rs`, ignored, release, lavapipe 64x64, one draw per mesh of set v5, mean of 200
   frames, load 2.5-6 from other agents' builds; alternating after/before/after, last two rounds each):
   200 draws 14.8-15.2 / 12.1-14.3 / 12.9-13.8 ms, 500 draws 37.2-38.7 / 35.3-35.7 / 32.7-34.3 ms. The difference is
-  inside the noise of a busy container; not an fps statement (PLAN §13).
-* **Unchanged**: every golden passes untouched; `untextured_meshes_draw_bit_identically_to_the_shader_without_textures`
-  compares the shipped shader against the pre-WP shader byte for byte. `sf_asset_check`: the "no textures" rule
+  inside the noise of a busy container; not an fps statement (PLAN §13). The same file has a textured case
+  (every mesh one of eight 64x64 textures in turn, so a bind-group switch per draw; this part cannot run on
+  main): load 7.6-8.1, rounds 1-4, untextured 200 draws 11.8-13.6 / 500 draws 37.1-40.5 ms against textured
+  14.3-18.8 / 44.7-49.2 ms. That difference includes the texture sampling of the software rasteriser, not only
+  the switch.
+* **Per set**: `set_model_meshes` releases the previous set's textures (cache, bind groups, CPU copies), so
+  `texture_stats()` describes the loaded set; pinned in `equal_images_upload_once_and_different_ones_twice`.
+  Only images a material uses as base colour are decoded (an unused JPEG or 4096 normal map loads). The file's
+  glTF sampler is not read.
+* **Unchanged**: every golden passes untouched (they compare with a tolerance; that is the comparison with
+  main). `the_white_texel_multiplies_by_exactly_one` shows, on the new pipeline, that the shipped shader and the
+  same shader without the texture factor give the same bytes; it is not main's shader or pipeline. `sf_asset_check`: the "no textures" rule
   is replaced by a budget per class (`class::texture_budget`).
 * **Gaps**: no other texture slots (normal, PBR: later WP), no team mask (WP11.7c), no skinning (WP11.7e); texture
   alpha ignored.
