@@ -94,9 +94,9 @@ mod tests {
             softness,
             size,
         };
-        assert_eq!(look.infantry, c(0.55, 0.75, 1.5));
-        assert_eq!(look.vehicle, c(0.60, 0.60, 1.2));
-        assert_eq!(look.vessel, c(0.40, 0.70, 1.15));
+        assert_eq!(look.infantry, c(0.60, 0.70, 2.2));
+        assert_eq!(look.vehicle, c(0.70, 0.50, 1.9));
+        assert_eq!(look.vessel, c(0.45, 0.60, 1.7));
     }
 
     #[test]
@@ -104,9 +104,9 @@ mod tests {
         let good = EMBEDDED_SHADOW_LOOK;
         let bad = |from: &str, to: &str| ShadowLook::parse(&good.replacen(from, to, 1));
         let err = |r: Result<ShadowLook, String>| r.unwrap_err();
-        assert!(err(bad("opacity: 0.55", "opacity: 1.5")).contains("infantry.opacity"));
-        assert!(err(bad("softness: 0.60", "softness: 0.0")).contains("vehicle.softness"));
-        assert!(err(bad("size: 1.15", "size: 9.0")).contains("vessel.size"));
+        assert!(err(bad("opacity: 0.60", "opacity: 1.5")).contains("infantry.opacity"));
+        assert!(err(bad("softness: 0.50", "softness: 0.0")).contains("vehicle.softness"));
+        assert!(err(bad("size: 1.7", "size: 9.0")).contains("vessel.size"));
         assert!(err(bad("lift: 0.04", "lift: 2.0")).contains("lift"));
         assert!(bad("min_radius: 0.3", "min_radius: -1.0").is_err());
         assert!(bad("enabled:", "enable:").is_err());

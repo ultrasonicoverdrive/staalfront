@@ -242,6 +242,49 @@ fn the_icon_list_and_the_model_lists_leave_out_what_is_not_seen() {
     assert_eq!(inst.icon_instances().len(), 3);
 }
 
+/// The contact shadow (WP11.7a) belongs to a unit that is drawn: the enemy in the fog has none, and the
+/// ones that are seen have one right under them, from the same motions the game draws.
+#[test]
+fn a_unit_the_player_does_not_see_has_no_shadow() {
+    let (_w, snap) = field();
+    let (_vp, frustum) = overhead();
+    let mut inst = instancer();
+    inst.update_tick(motions_of(&looks(), &snap));
+    let stats = inst.build_frame(&FrameView::models_only(&frustum, 0.0), |_, _| 0.0);
+    assert_eq!(stats.models, 3, "scout, the enemy in sight, the own tank");
+    assert_eq!(stats.shadows, 3);
+    let mut at: Vec<[f32; 2]> = inst
+        .shadow_instances()
+        .iter()
+        .map(|s| [s.centre[0], s.centre[2]])
+        .collect();
+    // Where the motions of the seen units stand, in metres; the hidden one's cell is not among them.
+    let mut want: Vec<[f32; 2]> = snap
+        .views()
+        .iter()
+        .enumerate()
+        .filter(|&(i, _)| snap.view_shown(i))
+        .map(|(_, v)| {
+            let m = crate::runner::motion_of(&looks(), &snap, v);
+            m.at(0.0).0
+        })
+        .collect();
+    let key = |p: &[f32; 2]| (p[0].to_bits(), p[1].to_bits());
+    at.sort_by_key(key);
+    want.sort_by_key(key);
+    assert_eq!(at.len(), want.len());
+    for (a, w) in at.iter().zip(&want) {
+        // The ellipse is centred on the middle of the model's box, which for a model with an
+        // off-centre box is not exactly the unit's point; the placeholders here are centred.
+        assert!(
+            (a[0] - w[0]).abs() < 1e-3 && (a[1] - w[1]).abs() < 1e-3,
+            "{a:?} vs {w:?}"
+        );
+    }
+    // With the shadows' own on/off: no more are made than there are models.
+    assert_eq!(inst.shadow_instances().len(), stats.models as usize);
+}
+
 #[test]
 fn picking_finds_a_seen_enemy_and_nothing_where_the_hidden_one_stands() {
     let (_w, snap) = field();

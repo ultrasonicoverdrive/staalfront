@@ -41,7 +41,7 @@ fn unit(shape: u8, id: u32, at: (f32, f32), facing: u8) -> Motion {
 fn style() -> Style {
     Style::from_ron(
         "(palette: [(name: \"a\", srgb: (200, 30, 30))],
-          shapes: [(mesh: Cube, size: (4.0, 1.0, 2.0)), (mesh: Cube, size: (0.5, 1.8, 0.5))])",
+          shapes: [(mesh: Cube, size: (4.0, 1.0, 2.0)), (mesh: Cube, size: (0.25, 1.8, 0.25))])",
     )
     .unwrap()
 }
@@ -76,6 +76,14 @@ fn frame(
     inst
 }
 
+/// Two lists of numbers are the same to a millionth (the factors are not exact in f32).
+fn near(got: &[f32], want: &[f32]) {
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(want) {
+        assert!((g - w).abs() < 1e-5, "{got:?} vs {want:?}");
+    }
+}
+
 fn flat(height: f32) -> impl Fn(f32, f32) -> f32 {
     move |_, _| height
 }
@@ -94,28 +102,26 @@ fn a_shadow_instance_is_four_vec4() {
 
 #[test]
 fn the_class_numbers_come_from_the_look_and_the_footprint() {
-    // Footprint 4 x 2 m, vehicle size 1.2: radii 2.4 and 1.2.
+    // Footprint 4 x 2 m, vehicle size 1.9: radii 3.8 and 1.9.
     let l = look();
-    assert_eq!(
-        half_extents(&l, ShadowClass::Vehicle, [4.0, 2.0]),
-        [2.4, 1.2]
+    near(
+        &half_extents(&l, ShadowClass::Vehicle, [4.0, 2.0]),
+        &[3.8, 1.9],
     );
-    // Infantry 0.8 x 0.5, size 1.5: 0.6 along, 0.375 across.
-    let h = half_extents(&l, ShadowClass::Infantry, [0.8, 0.5]);
-    assert!(
-        (h[0] - 0.6).abs() < 1e-6 && (h[1] - 0.375).abs() < 1e-6,
-        "{h:?}"
+    // Infantry 0.8 x 0.5, size 2.2: 0.88 along, 0.55 across.
+    near(
+        &half_extents(&l, ShadowClass::Infantry, [0.8, 0.5]),
+        &[0.88, 0.55],
     );
     // A footprint smaller than the least radius gets the least radius.
     assert_eq!(
         half_extents(&l, ShadowClass::Infantry, [0.1, 0.1]),
         [0.3, 0.3]
     );
-    // A vessel 10 x 3, size 1.15.
-    let v = half_extents(&l, ShadowClass::Vessel, [10.0, 3.0]);
-    assert!(
-        (v[0] - 5.75).abs() < 1e-5 && (v[1] - 1.725).abs() < 1e-5,
-        "{v:?}"
+    // A vessel 10 x 3, size 1.7.
+    near(
+        &half_extents(&l, ShadowClass::Vessel, [10.0, 3.0]),
+        &[8.5, 2.55],
     );
 }
 
@@ -127,15 +133,16 @@ fn the_instance_carries_the_looks_numbers() {
         centre: [10.0, 2.0, 20.0],
         steps: 64.0,
         footprint: [4.0, 2.0],
-        slope: [0.25, -0.5],
+        corners: [2.0, 2.5, 2.0, 1.5],
         weight: 1.0,
     };
     let s = make(&l, &spec).unwrap();
-    assert_eq!(s.centre, [10.0, 2.04, 20.0, 0.60]);
-    assert_eq!(s.shape[..2], [2.4, 1.2]);
+    near(&s.centre, &[10.0, 2.04, 20.0, 0.70]);
+    near(&s.shape[..2], &[3.8, 1.9]);
     assert!((s.shape[2] - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
-    assert_eq!(s.shape[3], 0.60);
-    assert_eq!(s.slope[..2], [0.25, -0.5]);
+    assert_eq!(s.shape[3], 0.50);
+    // The corners are the terrain height there relative to the ground at the centre (mean 0: not raised).
+    assert_eq!(s.ground, [0.0, 0.5, 0.0, -0.5]);
     // The colour is the linear light of (12, 12, 6).
     let lin = rgb_to_linear((12, 12, 6));
     assert_eq!(s.colour[..3], lin);
@@ -148,7 +155,7 @@ fn the_instance_carries_the_looks_numbers() {
         },
     )
     .unwrap();
-    assert!((half.centre[3] - 0.30).abs() < 1e-6);
+    assert!((half.centre[3] - 0.35).abs() < 1e-6);
     assert_eq!(half.shape, s.shape);
     // A faded-out model and the switch both give none.
     assert!(
@@ -166,16 +173,39 @@ fn the_instance_carries_the_looks_numbers() {
         ..l
     };
     assert!(make(&off, &spec).is_none());
-    // A cliff does not stand the decal up like a wall; a NaN is flat.
+    // A cliff does not stand the decal up like a wall (at most 45 degrees at the corner's distance
+    // from the centre, here 4.25 m); a NaN is flat.
     let steep = make(
         &l,
         &ShadowSpec {
-            slope: [9.0, f32::NAN],
+            corners: [100.0, f32::NAN, 2.0, 2.0],
             ..spec
         },
     )
     .unwrap();
-    assert_eq!(steep.slope[..2], [MAX_SLOPE, 0.0]);
+    let reach = 3.8_f32.hypot(1.9) * MAX_SLOPE;
+    assert_eq!(steep.ground, [reach, 0.0, 0.0, 0.0]);
+    // A hill under the unit (the corners lie below the ground at the centre) lifts the whole decal by
+    // the difference of their mean, so the middle is not buried.
+    let hill = make(
+        &l,
+        &ShadowSpec {
+            corners: [1.0, 1.0, 1.0, 1.0],
+            ..spec
+        },
+    )
+    .unwrap();
+    assert_eq!(hill.ground, [0.0; 4]);
+    let dip = make(
+        &l,
+        &ShadowSpec {
+            corners: [1.0, 1.0, 3.0, 3.0],
+            ..spec
+        },
+    )
+    .unwrap();
+    // Offsets -1, -1, +1, +1 have mean 0: kept as they are.
+    assert_eq!(dip.ground, [-1.0, -1.0, 1.0, 1.0]);
 }
 
 #[test]
@@ -200,7 +230,7 @@ fn the_shadow_is_centred_under_the_unit_on_the_ground_there() {
 
 #[test]
 fn the_size_follows_the_bounds_the_class_and_the_model_scale() {
-    // Shape 0 is 4 x 2 m: vehicle radii 2.4 x 1.2.
+    // Shape 0 is 4 x 2 m: vehicle radii 3.8 x 1.9.
     let inst = frame(
         &[unit(0, 0, (120.0, 130.0), 0)],
         1.0,
@@ -208,11 +238,11 @@ fn the_size_follows_the_bounds_the_class_and_the_model_scale() {
         flat(0.0),
         |_| {},
     );
-    assert_eq!(one(&inst).shape[..2], [2.4, 1.2]);
-    // The same footprint as infantry: size 1.5 instead of 1.2.
+    near(&one(&inst).shape[..2], &[3.8, 1.9]);
+    // The same footprint as infantry: size 2.2 instead of 1.9.
     let man = unit(0, 0, (120.0, 130.0), 0).with_shadow_class(ShadowClass::Infantry);
     let inst = frame(&[man], 1.0, Blend::MODELS, flat(0.0), |_| {});
-    assert_eq!(one(&inst).shape[..2], [3.0, 1.5]);
+    near(&one(&inst).shape[..2], &[4.4, 2.2]);
     // A model drawn twice as large (far-zoom readability scale) has a shadow twice as large.
     let inst = frame(
         &[unit(0, 0, (120.0, 130.0), 0)],
@@ -221,8 +251,8 @@ fn the_size_follows_the_bounds_the_class_and_the_model_scale() {
         flat(0.0),
         |_| {},
     );
-    assert_eq!(one(&inst).shape[..2], [4.8, 2.4]);
-    // A small shape (0.5 x 0.5) gets at least the least radius.
+    near(&one(&inst).shape[..2], &[7.6, 3.8]);
+    // A small shape (0.25 x 0.25) gets at least the least radius.
     let inst = frame(
         &[unit(1, 0, (120.0, 130.0), 0)],
         1.0,
@@ -230,7 +260,7 @@ fn the_size_follows_the_bounds_the_class_and_the_model_scale() {
         flat(0.0),
         |_| {},
     );
-    assert_eq!(one(&inst).shape[..2], [0.3, 0.3]);
+    near(&one(&inst).shape[..2], &[0.3, 0.3]);
 }
 
 #[test]
@@ -280,8 +310,9 @@ fn off_in_the_look_builds_none() {
 }
 
 #[test]
-fn the_decal_is_tilted_onto_the_slope() {
-    // A hillside rising half a metre per metre towards +x, none towards +z.
+fn the_corners_of_the_decal_are_on_the_terrain_under_them() {
+    // A hillside rising half a metre per metre towards +x, none towards +z. The vehicle's ellipse has radii
+    // 3.8 along x and 1.9 across: its corners are at x = 116.2 (the first and last) and 123.8 (the others).
     let inst = frame(
         &[unit(0, 0, (120.0, 130.0), 0)],
         1.0,
@@ -290,11 +321,10 @@ fn the_decal_is_tilted_onto_the_slope() {
         |_| {},
     );
     let s = one(&inst);
-    assert!(
-        (s.slope[0] - 0.5).abs() < 1e-3 && s.slope[1].abs() < 1e-3,
-        "{:?}",
-        s.slope
-    );
+    let want = [-1.9, 1.9, 1.9, -1.9];
+    for (g, w) in s.ground.iter().zip(want) {
+        assert!((g - w).abs() < 1e-3, "{:?}", s.ground);
+    }
     // It is centred on the ground at the centre, not at some other height.
     assert!(
         (s.centre[1] - (60.0 + look().lift)).abs() < 1e-3,

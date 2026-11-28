@@ -410,6 +410,12 @@ fn the_icon_overlay_blends_over_the_model_and_never_takes_a_model_pixel() {
     .unwrap();
     let mut r = renderer(&map);
     let mut inst = instancer(&map, style);
+    // This test is about which pixels the model and the icon own; the contact shadow round the model
+    // (WP11.7a) darkens pixels the dither leaves out and has its own tests (`shadow_screenshot.rs`).
+    inst.set_shadow_look(sf_data::shadow_look::ShadowLook {
+        enabled: false,
+        ..*inst.shadow_look()
+    });
     let cam = camera(&map, 0.3, (32.0, 32.0));
     inst.update_tick([]);
     let base = draw(

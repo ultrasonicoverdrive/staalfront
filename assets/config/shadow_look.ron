@@ -19,7 +19,7 @@
     // Per class: `opacity` in the middle (0 to 1), `softness` the share of the radius over which
     // the shadow falls off to nothing at the edge (0.05 = nearly a hard edge, 1 = from the middle),
     // `size` the factor on the footprint (the ellipse's radii are half the footprint times this).
-    infantry: (opacity: 0.55, softness: 0.75, size: 1.5),
-    vehicle: (opacity: 0.60, softness: 0.60, size: 1.2),
-    vessel: (opacity: 0.40, softness: 0.70, size: 1.15),
+    infantry: (opacity: 0.60, softness: 0.70, size: 2.2),
+    vehicle: (opacity: 0.70, softness: 0.50, size: 1.9),
+    vessel: (opacity: 0.45, softness: 0.60, size: 1.7),
 )

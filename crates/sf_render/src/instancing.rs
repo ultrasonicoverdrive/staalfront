@@ -1059,7 +1059,7 @@ impl Instancer {
                     stats.models += 1;
                     // The contact shadow (WP11.7a): under every unit drawn as a model, none under a
                     // structure. The ellipse is the model's drawn box (bounds times the model scale),
-                    // centred on the box's middle, on the ground there, tilted onto its slope.
+                    // centred on the box's middle, on the ground there, its corners on the terrain under them.
                     if !m.structure && self.shadow_look.enabled {
                         let k = view.scale_for(false);
                         let footprint = [geom.size[0] * k, geom.size[2] * k];
@@ -1069,15 +1069,23 @@ impl Instancer {
                             [geom.offset[0] * k, geom.offset[1] * k],
                         );
                         let gy = ground(mid.x, mid.z);
-                        let reach = crate::shadow::half_extents(
+                        // The terrain under the four corners of the ellipse's bounding rectangle, in the
+                        // shader's corner order: the decal is laid on it, slope and bumps alike.
+                        let [along, across] = crate::shadow::half_extents(
                             &self.shadow_look,
                             m.shadow_class,
                             footprint,
                         );
-                        let d = reach[0].max(reach[1]).max(0.25);
-                        let slope = [
-                            (ground(mid.x + d, mid.z) - gy) / d,
-                            (ground(mid.x, mid.z + d) - gy) / d,
+                        let (sn, cs) = (steps * (TAU / 256.0)).sin_cos();
+                        let corner = |a: f32, c: f32| {
+                            let (la, lc) = (a * along, c * across);
+                            ground(mid.x + cs * la - sn * lc, mid.z + sn * la + cs * lc)
+                        };
+                        let corners = [
+                            corner(-1.0, -1.0),
+                            corner(1.0, -1.0),
+                            corner(1.0, 1.0),
+                            corner(-1.0, 1.0),
                         ];
                         if let Some(s) = crate::shadow::make(
                             &self.shadow_look,
@@ -1086,7 +1094,7 @@ impl Instancer {
                                 centre: [mid.x, gy, mid.z],
                                 steps,
                                 footprint,
-                                slope,
+                                corners,
                                 weight,
                             },
                         ) {

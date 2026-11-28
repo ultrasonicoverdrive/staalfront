@@ -1,7 +1,7 @@
 //! The contact shadow under every unit (WP11.7a, `docs/rules/shadow_look.md`).
 //!
 //! A soft dark ellipse on the ground, sized from the model's bounds, turned with the unit's facing and
-//! tilted onto the slope under it. The [`Instancer`](crate::Instancer) makes one [`ShadowInstance`] per
+//! laid on the ground under it (the terrain height at its four corners). The [`Instancer`](crate::Instancer) makes one [`ShadowInstance`] per
 //! unit it draws as a model (so a unit the game leaves out because the local player does not see it, a
 //! unit in a tile outside the view, and a unit drawn only as an icon have none), the renderer draws all
 //! of them in **one** instanced call (`assets/shaders/shadow.wgsl`) after the terrain and before the
@@ -17,8 +17,8 @@ use crate::fog::rgb_to_linear;
 /// The shadow shader (WP11.7a).
 pub const SHADOW_SHADER: &str = include_str!("../../../assets/shaders/shadow.wgsl");
 
-/// The steepest ground the decal is tilted onto, as rise per metre (45 degrees). A steeper step in the
-/// terrain is a cliff or a sampling artefact, and a decal on it would stand up like a wall.
+/// The steepest ground the decal follows, as rise per metre of distance from its centre (45 degrees). A
+/// steeper step in the terrain is a cliff or a sampling artefact, and a decal on it would stand up like a wall.
 pub const MAX_SLOPE: f32 = 1.0;
 
 /// What kind of shadow a unit gets: the factors of `shadow_look.ron` per class. The game sets it from
@@ -54,8 +54,10 @@ pub struct ShadowInstance {
     pub centre: [f32; 4],
     /// Half length along the facing, half width across it (metres), the facing in radians, softness.
     pub shape: [f32; 4],
-    /// Ground rise per metre along world x and z; the rest is padding.
-    pub slope: [f32; 4],
+    /// The ground's height at the four corners of the quad (along, across: `(-,-)`, `(+,-)`, `(+,+)`,
+    /// `(-,+)`, the order of the shader's corners) relative to `centre.y - lift`, raised so that their mean
+    /// is not below the ground at the centre.
+    pub ground: [f32; 4],
     /// Colour in linear light; the rest is padding.
     pub colour: [f32; 4],
 }
@@ -70,8 +72,9 @@ pub struct ShadowSpec {
     pub steps: f32,
     /// The model's box as drawn: along the facing, across it (metres).
     pub footprint: [f32; 2],
-    /// Ground rise per metre along world x and z under the unit.
-    pub slope: [f32; 2],
+    /// The terrain height at the four corners of the ellipse's bounding rectangle, in the shader's
+    /// corner order `(-,-)`, `(+,-)`, `(+,+)`, `(-,+)` (along, across), in metres (absolute).
+    pub corners: [f32; 4],
     /// The model's weight in the model/icon cross-fade, `0.0..=1.0`: the shadow fades with it.
     pub weight: f32,
 }
@@ -96,13 +99,21 @@ pub fn make(look: &ShadowLook, spec: &ShadowSpec) -> Option<ShadowInstance> {
     let class = spec.class.look(look);
     let [along, across] = half_extents(look, spec.class, spec.footprint);
     let [r, g, b] = rgb_to_linear(look.colour);
-    let clamp = |s: f32| {
-        if s.is_finite() {
-            s.clamp(-MAX_SLOPE, MAX_SLOPE)
+    // A corner can be at most `MAX_SLOPE` of its distance from the centre above or below it; a NaN is flat.
+    let reach = along.hypot(across) * MAX_SLOPE;
+    let mut ground = spec.corners.map(|h| {
+        let o = h - spec.centre[1];
+        if o.is_finite() {
+            o.clamp(-reach, reach)
         } else {
             0.0
         }
-    };
+    });
+    // A hill under the unit: when the corners' mean lies below the ground at the centre, the whole decal
+    // goes up by the difference, so the middle is not buried (the corners then float a little).
+    let mean = ground.iter().sum::<f32>() / 4.0;
+    let raise = (-mean).max(0.0);
+    ground.iter_mut().for_each(|o| *o += raise);
     Some(ShadowInstance {
         centre: [
             spec.centre[0],
@@ -116,7 +127,7 @@ pub fn make(look: &ShadowLook, spec: &ShadowSpec) -> Option<ShadowInstance> {
             spec.steps * (std::f32::consts::TAU / 256.0),
             class.softness,
         ],
-        slope: [clamp(spec.slope[0]), clamp(spec.slope[1]), 0.0, 0.0],
+        ground,
         colour: [r, g, b, 0.0],
     })
 }

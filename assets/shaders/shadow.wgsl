@@ -9,10 +9,10 @@
 //   shape.y     half width across the facing, metres,
 //   shape.z     the facing in radians (0 = along +x, turning towards +z, as `model_matrix`),
 //   shape.w     softness: the share of the radius over which the shadow falls off to nothing,
-//   slope.xy    the ground's rise per metre along world x and z (a flat decal tilted onto the slope),
+//   ground      the ground's height at the four corners of the quad, relative to centre.y,
 //   colour.rgb  the shadow colour in linear light.
 //
-// The quad lies on the plane through the centre with that slope, so on a hillside the decal follows the
+// Each corner of the quad is lifted to the terrain height under it, so on a hillside the decal follows the
 // ground instead of sinking into it or hanging over it. Blending is straight alpha (SrcAlpha,
 // OneMinusSrcAlpha). Depth is tested against the terrain and not written, so the units drawn after it
 // cover it where they stand in front.
@@ -30,7 +30,7 @@ struct VertexIn {
     @builtin(vertex_index) vertex: u32,
     @location(0) centre: vec4<f32>,
     @location(1) shape: vec4<f32>,
-    @location(2) slope: vec4<f32>,
+    @location(2) ground: vec4<f32>,
     @location(3) colour: vec4<f32>,
 };
 
@@ -59,7 +59,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     // Along the facing is (c, s) in (x, z); across it is (-s, c): the columns of `model_matrix`.
     let dx = c * along - s * across;
     let dz = s * along + c * across;
-    let y = in.centre.y + in.slope.x * dx + in.slope.y * dz;
+    let y = in.centre.y + in.ground[in.vertex];
     var out: VertexOut;
     out.clip = globals.view_proj * vec4<f32>(in.centre.x + dx, y, in.centre.z + dz, 1.0);
     out.local = corner;
