@@ -75,4 +75,4 @@ Every value is pinned by `the_shipped_look_is_pinned`; a value out of range is r
 
 No shadow maps, no light direction (a cast shadow is a later WP), no ambient occlusion on the models, no structure shadows, no
 shadow under a unit inside a transport or a hangar (there is none yet). The class of a unit is by category, not by size, so a very
-large vehicle gets the same factors as a small one (its size does the rest).
+large vehicle gets the same factors as a small one (its size does the rest). The frustum test grows a tile by the model's footprint only, and a shadow reaches about 2.2 times further than the footprint (class `size` over 2), so a shadow at the very edge of the screen can pop in a moment after its model's tile. A centre height that is not a finite number gives no shadow.

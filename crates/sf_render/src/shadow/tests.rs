@@ -449,6 +449,16 @@ fn the_shader_reads_the_corners_in_the_order_the_instancer_samples_them() {
     let want: Vec<f32> = CORNERS.iter().flatten().copied().collect();
     assert_eq!(numbers, want);
     assert!(src.contains("in.ground[in.vertex]"));
+    // The shader's own copy of `Globals` must start with `view_proj`, as scene.wgsl's does.
+    let globals = |s: &str| {
+        s.split("struct Globals {")
+            .nth(1)
+            .unwrap()
+            .trim_start()
+            .to_owned()
+    };
+    assert!(globals(src).starts_with("view_proj"));
+    assert!(globals(crate::renderer::EMBEDDED_SHADER).starts_with("view_proj"));
     assert!(!src.contains("3u - in.vertex") && !src.contains("3 - in.vertex"));
     // And the pinned order itself: (along, across) = (-,-), (+,-), (+,+), (-,+).
     assert_eq!(
@@ -581,5 +591,22 @@ fn the_shadow_is_centred_on_the_middle_of_an_off_centre_box_turned_and_scaled() 
                 [c[0], c[2]]
             );
         }
+    }
+}
+
+#[test]
+fn a_centre_that_is_not_a_number_gives_no_shadow() {
+    let spec = ShadowSpec {
+        class: ShadowClass::Vehicle,
+        centre: [10.0, 2.0, 20.0],
+        steps: 0.0,
+        footprint: [4.0, 2.0],
+        corners: [2.0; 4],
+        weight: 1.0,
+    };
+    assert!(make(&look(), &spec).is_some());
+    for bad in [f32::NAN, f32::INFINITY] {
+        let centre = [10.0, bad, 20.0];
+        assert!(make(&look(), &ShadowSpec { centre, ..spec }).is_none());
     }
 }

@@ -117,6 +117,13 @@ impl Scene {
             .unwrap();
         let mut instancer = Instancer::new(placeholders, (map.width() as f32, map.height() as f32));
         instancer.set_style_and_models(style.clone(), set);
+        // This scene's checks are about the pixels of the models (WP11.7a): the contact shadow round a
+        // model would count as drawn pixels on its own, so it is off here; the shadows have their own
+        // tests (`shadow_screenshot.rs`).
+        instancer.set_shadow_look(sf_data::shadow_look::ShadowLook {
+            enabled: false,
+            ..sf_data::shadow_look::ShadowLook::embedded()
+        });
         instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
         Scene {
             map,

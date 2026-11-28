@@ -7,7 +7,7 @@
 //! `SimSnapshot::capture`, `runner::view_motion` (which gives every motion its shadow class from the
 //! role's category), `Instancer::build_frame` with the blend and scales of `camera.ron`'s zoom bands,
 //! and `Renderer::upload_units`. The checks look at pixels: the shadows only darken ground (no pixel
-//! gets lighter), the model pixels are the same with and without them, and their number is one per
+//! gets lighter), and their number is one per
 //! drawn unit, in the three classes. Set `SF_SAVE_SHOTS=<dir>` to write the images with their tick in
 //! the name (`docs/screenshots/wp11.7a/`).
 //!

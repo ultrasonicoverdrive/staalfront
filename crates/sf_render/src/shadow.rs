@@ -110,7 +110,9 @@ pub fn half_extents(look: &ShadowLook, class: ShadowClass, footprint: [f32; 2]) 
 /// place a [`ShadowInstance`] is made, so the instancer and the tests go through the same rule.
 pub fn make(look: &ShadowLook, spec: &ShadowSpec) -> Option<ShadowInstance> {
     let weight = spec.weight.clamp(0.0, 1.0);
-    if !look.enabled || weight <= 0.0 {
+    // A NaN or infinite ground height at the centre (a broken terrain sample) gives no shadow rather than
+    // a NaN in the shader.
+    if !look.enabled || weight <= 0.0 || !spec.centre.iter().all(|v| v.is_finite()) {
         return None;
     }
     let class = spec.class.look(look)?;

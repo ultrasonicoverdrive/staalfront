@@ -17,6 +17,8 @@
 // OneMinusSrcAlpha). Depth is tested against the terrain and not written, so the units drawn after it
 // cover it where they stand in front.
 
+// A copy of the scene's `Globals` (scene.wgsl): the bind group is shared, and this shader reads only
+// `view_proj`, which must stay the FIRST member there (a test checks this copy starts with it).
 struct Globals {
     view_proj: mat4x4<f32>,
     light_dir: vec4<f32>,
@@ -73,6 +75,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // 1 inside the soft ring, 0 at the edge, smooth in between.
     let d = length(in.local);
+    // `max` only guards a divide by zero: the RON range of `softness` starts at 0.05.
     let t = clamp((1.0 - d) / max(in.softness, 0.01), 0.0, 1.0);
     let shape = t * t * (3.0 - 2.0 * t);
     return vec4<f32>(in.colour, in.opacity * shape);
