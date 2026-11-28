@@ -237,10 +237,17 @@ fn a_far_checker_samples_the_mips() {
         .flat_map(|y| (29..35).map(move |x| (x, y)))
         .map(|(x, y)| px(&img, x, y)[1])
         .collect();
-    let (lo, hi) = (*inside.iter().min().unwrap(), *inside.iter().max().unwrap());
+    // Averaged in linear light, half white and half black is linear 0.5: what an untextured quad
+    // with base colour factor 0.5 draws. Without mips every pixel hits one texel (all white here).
+    let reference = load(&scene(
+        vec![("grey".into(), [0.5; 3])],
+        vec![("body", quad(0, false))],
+    ))
+    .unwrap();
+    let want = px(&draw(&mut r, &reference, Vec3::ZERO, 1.0, 0.5), 32, 32)[1];
     assert!(
-        lo > 40 && hi - lo < 16,
-        "a minified checker must be an even grey (mips), got {lo}..{hi}: {inside:?}"
+        inside.iter().all(|&g| g.abs_diff(want) <= 4),
+        "a minified checker must be the grey of linear 0.5 ({want}) through the mips, got {inside:?}"
     );
 }
 
@@ -369,4 +376,41 @@ fn a_team_part_next_to_a_textured_one_keeps_its_uvs_at_zero() {
     assert_eq!(mesh.vertices.len(), 8);
     assert_eq!(mesh.uvs.len(), 8);
     assert!(mesh.uvs[4..].iter().all(|uv| *uv == [0.0, 0.0]));
+}
+
+/// The vertex-colour path is unchanged bit for bit: the built-in test scene
+/// plus a glTF model with team colour and plain materials, drawn with the
+/// shipped shader, equals the same frame drawn with the shader as it was
+/// before textures (no texture factor). Every untextured mesh samples the
+/// white texel, which is exactly 1.0.
+#[test]
+fn untextured_meshes_draw_bit_identically_to_the_shader_without_textures() {
+    let mut r = renderer();
+    r.set_background([90, 140, 200]);
+    r.set_scene(&sf_render::scene::test_scene());
+    let axes = AxisConvention::ENGINE;
+    let model = load_glb(&writer::write(&writer::orientation(&axes)), &axes).unwrap();
+    let set = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    for i in 0..set.extra_meshes().len() {
+        r.set_mesh_instances(
+            MeshId((BUILTIN_MESHES + i) as u16),
+            &[Instance {
+                model: (Mat4::from_translation(Vec3::new(0.0, 0.0, 1.5))
+                    * Mat4::from_scale(Vec3::splat(0.8)))
+                .to_cols_array_2d(),
+                color: [0.2, 0.4, 0.9, 1.0],
+            }],
+        );
+    }
+    let now = r.render_to_image().unwrap();
+    let before = sf_render::EMBEDDED_SHADER.replace("in.color * base * lit", "in.color * lit");
+    assert_ne!(before, sf_render::EMBEDDED_SHADER);
+    r.reload_shader(&before).unwrap();
+    let old = r.render_to_image().unwrap();
+    assert!(
+        old == now,
+        "the untextured frame changed with the texture factor"
+    );
+    assert_eq!(r.texture_stats().uploads, 1, "only the white texel");
 }
