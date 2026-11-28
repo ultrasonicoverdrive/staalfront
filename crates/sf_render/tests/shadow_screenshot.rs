@@ -211,11 +211,14 @@ fn the_shadow_darkens_the_ground_under_the_unit_and_only_there() {
         w > 0.6 * (bx1 - bx0 - 4.0) && h > 0.4 * (by1 - by0 - 4.0),
         "{w} x {h}"
     );
-    // Centred on the unit: the middle of what is darkened is within a few pixels of the projected
-    // centre of the ellipse.
+    // Centred on the unit: the middle of what is darkened is within a quarter of the ellipse's screen box
+    // of its projected centre (the terrain hides part of the decal at a rise, so not exactly on it).
     let (cx, cy) = (0.5 * (bx0 + bx1), 0.5 * (by0 + by1));
     let (dx, dy) = (0.5 * (x0 + x1) as f32 - cx, 0.5 * (y0 + y1) as f32 - cy);
-    assert!(dx.abs() < 8.0 && dy.abs() < 8.0, "off centre by {dx},{dy}");
+    assert!(
+        dx.abs() < 0.25 * (bx1 - bx0) && dy.abs() < 0.25 * (by1 - by0),
+        "off centre by {dx},{dy}"
+    );
 }
 
 #[test]
@@ -283,4 +286,66 @@ fn all_the_shadows_are_one_draw_call() {
     // Everything else is the same; the shadows add exactly one call.
     assert_eq!(with.total_draw_calls(), without.total_draw_calls() + 1);
     assert_eq!(with.dynamic_draw_calls, without.dynamic_draw_calls);
+}
+
+/// What the shadows cost, by hand and alternating: the frame build (`Instancer::build`, which makes the
+/// instances and samples the terrain five times per unit), the upload, and the whole offscreen frame on
+/// the software adapter (a relative figure: the rasteriser is the CPU, so it counts the fill of the decals
+/// in a way a real GPU does not).
+/// `cargo test --release -p sf_render --test shadow_screenshot what_the_shadows_cost -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement, run by hand in release"]
+fn what_the_shadows_cost() {
+    use std::time::Instant;
+    let map = test_map();
+    let mut r = renderer(&map);
+    for count in [200_u32, 500] {
+        let motions: Vec<_> = (0..count)
+            .map(|i| {
+                let (gx, gz) = ((i % 25) as f32, (i / 25) as f32);
+                unit(
+                    1,
+                    i,
+                    (14.0 + gx * 1.5, 18.0 + gz * 1.5),
+                    (i * 7 % 256) as u8,
+                )
+            })
+            .collect();
+        let mut inst = instancer(&map, true);
+        inst.update_tick(motions.iter().copied());
+        let cam = camera(&map, 0.5);
+        let frustum = Frustum::from_view_proj(cam.view_proj());
+        r.set_view_proj(cam.view_proj());
+        println!("--- {count} units");
+        for round in 0..5 {
+            let mut line = format!("round {round}:");
+            for on in [false, true] {
+                inst.set_shadow_look(ShadowLook {
+                    enabled: on,
+                    ..ShadowLook::embedded()
+                });
+                let began = Instant::now();
+                for _ in 0..200 {
+                    inst.build(&frustum, 0.0, |x, z| map.height_at(x, z));
+                }
+                let build = began.elapsed().as_secs_f64() * 1e6 / 200.0;
+                let began = Instant::now();
+                for _ in 0..200 {
+                    r.upload_units(&inst);
+                }
+                let upload = began.elapsed().as_secs_f64() * 1e6 / 200.0;
+                let began = Instant::now();
+                for _ in 0..10 {
+                    r.render_to_image().expect("render");
+                }
+                let frame = began.elapsed().as_secs_f64() * 1e3 / 10.0;
+                line += &format!(
+                    " shadows {}: build {build:.1} us, upload {upload:.1} us, frame {frame:.2} ms ({} shadows);",
+                    if on { "on " } else { "off" },
+                    inst.shadow_instances().len()
+                );
+            }
+            println!("{line}");
+        }
+    }
 }

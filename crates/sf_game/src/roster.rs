@@ -1566,6 +1566,55 @@ mod tests {
         assert_eq!(faction_of_owner(255), None);
     }
 
+    /// The contact shadow's class (WP11.7a) comes from the role's category, as the motion the game
+    /// draws carries it: infantry, vessel, and every other category as a vehicle. The literals pin the
+    /// mapping; the check through `runner::motion_of` is the wiring the picture uses.
+    #[test]
+    fn every_role_has_the_shadow_class_of_its_category() {
+        use sf_render::ShadowClass as C;
+        let (defs, roster) = built(false);
+        let class = |role: &str| roster.shadow_class(Kind(defs.kind_of(role).unwrap()));
+        assert_eq!(class("rifleman"), Some(C::Infantry));
+        assert_eq!(class("scout"), Some(C::Infantry));
+        assert_eq!(class("light_tank"), Some(C::Vehicle));
+        assert_eq!(class("harvester"), Some(C::Vehicle));
+        assert_eq!(class("gunboat"), Some(C::Vessel));
+        assert_eq!(roster.shadow_class(Kind(999)), None);
+        assert_eq!(shadow_class_of(Category::Structure), C::Vehicle);
+        assert_eq!(shadow_class_of(Category::Object), C::Vehicle);
+        // The sandbox world: every entity's motion, as `motion_of` makes it, has its role's class.
+        use sf_data::map::generate::generate_cells;
+        let map = generate_cells(256, 256, 1);
+        let config = sf_sim::WorldConfig::new(1).with_map_size(256, 256);
+        let mut world = crate::playfield::make_world(config, &map)
+            .unwrap()
+            .with_units(sf_bridge::unit_table(&defs).unwrap())
+            .unwrap();
+        crate::sandbox::schedule(&mut world, &defs);
+        world.step();
+        let snap = crate::sim_snapshot::SimSnapshot::capture(&world);
+        let looks = crate::looks::Looks::Roster {
+            roster: Box::new(roster),
+            crowd: crate::population::Population::new(None),
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for (i, v) in snap.views().iter().enumerate() {
+            let def = defs.unit_by_kind(v.kind.0).unwrap();
+            let want = match def.category {
+                Category::Infantry => C::Infantry,
+                Category::Vessel => C::Vessel,
+                _ => C::Vehicle,
+            };
+            let got = crate::runner::view_motion(&looks, &snap, i).shadow_class();
+            assert_eq!(got, want, "{}", def.id);
+            seen.insert(format!("{got:?}"));
+        }
+        assert!(
+            seen.contains("Infantry") && seen.contains("Vehicle"),
+            "{seen:?}"
+        );
+    }
+
     /// Every structure a player can build has a foundation and a scaffolding model for each of
     /// its looks, from the files of the art set (no stand-in box), and the three stages are three
     /// different shapes (WP6.3).
