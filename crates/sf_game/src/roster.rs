@@ -116,6 +116,8 @@ pub struct RoleLook {
 pub struct Roster {
     /// The generic look of every role: its `model`.
     looks: BTreeMap<u16, RoleLook>,
+    /// The class of contact shadow of every role (WP11.7a), from its category.
+    shadow_classes: BTreeMap<u16, sf_render::ShadowClass>,
     /// The looks that a faction's `models` entry gives a role, where it has one
     /// that could be used.
     faction_looks: BTreeMap<(u16, Faction), RoleLook>,
@@ -358,6 +360,17 @@ impl Loader<'_> {
 /// made every set v5 structure its own state files and removed that fallback.)
 pub(crate) fn state_file(assets: &Path, file: &str) -> Option<String> {
     assets.join(file).is_file().then(|| file.to_owned())
+}
+
+/// The contact shadow a role of this category gets (WP11.7a): infantry and vessels have their own
+/// look, everything else is drawn as a vehicle (a structure gets none whatever the class: the
+/// instancer skips it).
+pub fn shadow_class_of(category: Category) -> sf_render::ShadowClass {
+    match category {
+        Category::Infantry => sf_render::ShadowClass::Infantry,
+        Category::Vessel => sf_render::ShadowClass::Vessel,
+        _ => sf_render::ShadowClass::Vehicle,
+    }
 }
 
 impl Roster {
@@ -705,8 +718,14 @@ impl Roster {
                 all.icons = entries.iter().map(|e| e.1).collect();
                 all
             });
+        let shadow_classes = defs
+            .units()
+            .iter()
+            .map(|d| (d.kind, shadow_class_of(d.category)))
+            .collect();
         Ok(Roster {
             looks,
+            shadow_classes,
             wreck_looks,
             faction_looks,
             variants,
@@ -717,6 +736,11 @@ impl Roster {
             damage: damage.clone(),
             warnings,
         })
+    }
+
+    /// The class of contact shadow of the role `kind` (WP11.7a); `None` for a kind that is not a role.
+    pub fn shadow_class(&self, kind: Kind) -> Option<sf_render::ShadowClass> {
+        self.shadow_classes.get(&kind.0).copied()
     }
 
     /// The stages the construction looks follow.

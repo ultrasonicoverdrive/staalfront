@@ -130,6 +130,17 @@ impl Looks {
         self.shape_at(v, building)
     }
 
+    /// The class of contact shadow of an entity (WP11.7a): from the role's category; a vehicle for
+    /// anything that is not a role (the crowd's placeholders).
+    pub fn shadow_class(&self, v: &EntityView) -> sf_render::ShadowClass {
+        match self {
+            Looks::Roster { roster, .. } if v.has_stats => {
+                roster.shadow_class(v.kind).unwrap_or_default()
+            }
+            _ => sf_render::ShadowClass::default(),
+        }
+    }
+
     /// What an entity is called: the role id (`light_tank`), or
     /// `placeholder <kind>` for an entity that is not a role.
     pub fn name_of(&self, v: &EntityView) -> String {

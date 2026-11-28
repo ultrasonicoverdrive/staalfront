@@ -128,6 +128,10 @@ pub struct DrawStats {
     pub effect_instances: u32,
     /// Draw calls for them: 1 when there are any, else 0. One call for every effect.
     pub effect_draw_calls: u32,
+    /// Contact shadows drawn (WP11.7a): one per unit drawn as a model.
+    pub shadow_instances: u32,
+    /// Draw calls for them: 1 when there are any, else 0. One call for every shadow.
+    pub shadow_draw_calls: u32,
 }
 
 impl DrawStats {
@@ -138,6 +142,7 @@ impl DrawStats {
             + self.icon_draw_calls
             + self.cell_overlay_draw_calls
             + self.effect_draw_calls
+            + self.shadow_draw_calls
     }
 }
 
@@ -182,6 +187,10 @@ pub struct Renderer {
     effect_bind_group: wgpu::BindGroup,
     effect_buffer: wgpu::Buffer,
     effect_count: u32,
+    /// The contact shadows (WP11.7a): one pipeline, one instance buffer, one draw call, drawn after the
+    /// terrain and before the models.
+    shadow_pipeline: wgpu::RenderPipeline,
+    shadows: DynamicInstances,
     camera: PlaceholderCamera,
     /// When set, replaces the placeholder camera (see [`Renderer::set_view_proj`]).
     view_proj: Option<Mat4>,
@@ -553,6 +562,20 @@ impl Renderer {
             mapped_at_creation: false,
         });
 
+        let shadow_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow pipeline layout"),
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
+        });
+        let shadow_pipeline = crate::shadow::build_pipeline(
+            device,
+            &shadow_layout,
+            crate::shadow::SHADOW_SHADER,
+            format,
+            DEPTH_FORMAT,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader shadow.wgsl is invalid: {e}"));
+
         let meshes = MeshKind::ALL
             .iter()
             .map(|kind| {
@@ -603,6 +626,8 @@ impl Renderer {
             effect_bind_group,
             effect_buffer,
             effect_count: 0,
+            shadow_pipeline,
+            shadows: DynamicInstances::default(),
             camera,
             view_proj: None,
             lighting,
@@ -1094,6 +1119,19 @@ impl Renderer {
             self.set_mesh_instances(id, units.mesh_instances(id));
         }
         self.set_icons(units.icon_instances(), units.icon_params());
+        self.set_shadows(units.shadow_instances());
+    }
+
+    /// Replace the frame's contact shadows (WP11.7a): drawn in one call after the terrain and before the
+    /// models. [`Renderer::upload_units`] sets them from the instancer.
+    pub fn set_shadows(&mut self, shadows: &[crate::shadow::ShadowInstance]) {
+        fill_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.shadows,
+            "shadow instances",
+            shadows,
+        );
     }
 
     /// Upload the model set's extra meshes if the set changed.
@@ -1121,6 +1159,15 @@ impl Renderer {
                 reserve_instances(&self.gpu, &mut self.allocs, slot, "unit instances", bytes);
             }
         }
+        let shadow_bytes =
+            units.len() as u64 * std::mem::size_of::<crate::shadow::ShadowInstance>() as u64;
+        reserve_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.shadows,
+            "shadow instances",
+            shadow_bytes,
+        );
         let bytes = units.len() as u64 * std::mem::size_of::<IconInstance>() as u64;
         reserve_instances(
             &self.gpu,
@@ -1426,6 +1473,15 @@ impl Renderer {
                 }
             }
         }
+        // Contact shadows (WP11.7a): one instanced quad each, straight alpha, depth tested against the
+        // terrain. Before the models, which cover a shadow where they stand in front of it.
+        if let (Some(buffer), true) = (&self.shadows.buffer, self.shadows.count > 0) {
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_bind_group(0, &self.bind_group);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw(DrawGroup::Shadows, 0..6, 0..self.shadows.count);
+        }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group);
         // An empty instance buffer cannot be bound, so skip when there is nothing.
@@ -1502,6 +1558,7 @@ enum DrawGroup {
     Icons,
     CellOverlay,
     Effects,
+    Shadows,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -1564,6 +1621,10 @@ impl<'a> CountedPass<'a> {
             DrawGroup::Effects => {
                 s.effect_draw_calls += 1;
                 s.effect_instances += n;
+            }
+            DrawGroup::Shadows => {
+                s.shadow_draw_calls += 1;
+                s.shadow_instances += n;
             }
         }
     }
