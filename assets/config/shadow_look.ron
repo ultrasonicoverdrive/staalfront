@@ -1,0 +1,25 @@
+// The contact shadow under every unit (WP11.7a, docs/rules/shadow_look.md): a soft dark ellipse on
+// the ground, one instanced draw for all of them. Read by sf_data::shadow_look, compiled into the
+// game, checked when it is parsed. Presentation only: no checksum depends on this file.
+//
+// The ellipse is the model's footprint (its bounds, along the facing and across it, times the
+// frame's model scale) times `size` of its class, never smaller than `min_radius` metres. Structures
+// get none: they stand on their foundations.
+(
+    // Off: no shadows are built, drawn or counted (the picture is the one of before WP11.7a).
+    enabled: true,
+    // The colour of the shadow, sRGB bytes. A dark olive-brown, not black: black on olive grass
+    // reads as a hole (docs/art-style.md section 5).
+    colour: (12, 12, 6),
+    // Metres the ground decal floats above the terrain under it. Keeps it out of the terrain's
+    // depth values (no z-fighting); about a finger's width, invisible at the camera distances.
+    lift: 0.04,
+    // The least radius of the ellipse in metres, so a very small footprint still grounds the unit.
+    min_radius: 0.3,
+    // Per class: `opacity` in the middle (0 to 1), `softness` the share of the radius over which
+    // the shadow falls off to nothing at the edge (0.05 = nearly a hard edge, 1 = from the middle),
+    // `size` the factor on the footprint (the ellipse's radii are half the footprint times this).
+    infantry: (opacity: 0.60, softness: 0.70, size: 2.2),
+    vehicle: (opacity: 0.70, softness: 0.50, size: 1.9),
+    vessel: (opacity: 0.45, softness: 0.60, size: 1.7),
+)

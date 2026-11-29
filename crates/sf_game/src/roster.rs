@@ -116,6 +116,8 @@ pub struct RoleLook {
 pub struct Roster {
     /// The generic look of every role: its `model`.
     looks: BTreeMap<u16, RoleLook>,
+    /// The class of contact shadow of every role (WP11.7a), from its category.
+    shadow_classes: BTreeMap<u16, sf_render::ShadowClass>,
     /// The looks that a faction's `models` entry gives a role, where it has one
     /// that could be used.
     faction_looks: BTreeMap<(u16, Faction), RoleLook>,
@@ -358,6 +360,19 @@ impl Loader<'_> {
 /// made every set v5 structure its own state files and removed that fallback.)
 pub(crate) fn state_file(assets: &Path, file: &str) -> Option<String> {
     assets.join(file).is_file().then(|| file.to_owned())
+}
+
+/// The contact shadow a role gets (WP11.7a): infantry and vessels have their own look, an object with
+/// hit points (the evidence crate) and everything else is drawn as a vehicle, and an object without any
+/// (`hp: 0`, a terrain resource: the ore field) gets none, because it lies in the ground. A structure
+/// gets none whatever the class: the instancer skips it.
+pub fn shadow_class_of(category: Category, hp: u32) -> sf_render::ShadowClass {
+    match category {
+        Category::Infantry => sf_render::ShadowClass::Infantry,
+        Category::Vessel => sf_render::ShadowClass::Vessel,
+        Category::Object if hp == 0 => sf_render::ShadowClass::None,
+        _ => sf_render::ShadowClass::Vehicle,
+    }
 }
 
 impl Roster {
@@ -705,8 +720,14 @@ impl Roster {
                 all.icons = entries.iter().map(|e| e.1).collect();
                 all
             });
+        let shadow_classes = defs
+            .units()
+            .iter()
+            .map(|d| (d.kind, shadow_class_of(d.category, d.hp)))
+            .collect();
         Ok(Roster {
             looks,
+            shadow_classes,
             wreck_looks,
             faction_looks,
             variants,
@@ -717,6 +738,11 @@ impl Roster {
             damage: damage.clone(),
             warnings,
         })
+    }
+
+    /// The class of contact shadow of the role `kind` (WP11.7a); `None` for a kind that is not a role.
+    pub fn shadow_class(&self, kind: Kind) -> Option<sf_render::ShadowClass> {
+        self.shadow_classes.get(&kind.0).copied()
     }
 
     /// The stages the construction looks follow.
@@ -1542,6 +1568,60 @@ mod tests {
         assert_eq!(faction_of_owner(255), None);
     }
 
+    /// The contact shadow's class (WP11.7a) comes from the role's category, as the motion the game
+    /// draws carries it: infantry, vessel, and every other category as a vehicle. The literals pin the
+    /// mapping; the check through `runner::motion_of` is the wiring the picture uses.
+    #[test]
+    fn every_role_has_the_shadow_class_of_its_category() {
+        use sf_render::ShadowClass as C;
+        let (defs, roster) = built(false);
+        let class = |role: &str| roster.shadow_class(Kind(defs.kind_of(role).unwrap()));
+        assert_eq!(class("rifleman"), Some(C::Infantry));
+        assert_eq!(class("scout"), Some(C::Infantry));
+        assert_eq!(class("light_tank"), Some(C::Vehicle));
+        assert_eq!(class("harvester"), Some(C::Vehicle));
+        assert_eq!(class("gunboat"), Some(C::Vessel));
+        assert_eq!(roster.shadow_class(Kind(999)), None);
+        assert_eq!(shadow_class_of(Category::Structure, 800), C::Vehicle);
+        // An object with hit points (the crate) is a vehicle; one without (the ore field) casts none.
+        assert_eq!(shadow_class_of(Category::Object, 100), C::Vehicle);
+        assert_eq!(shadow_class_of(Category::Object, 0), C::None);
+        assert_eq!(class("evidence_crate"), Some(C::Vehicle));
+        assert_eq!(class("ore_field"), Some(C::None));
+        // The sandbox world: every entity's motion, as `motion_of` makes it, has its role's class.
+        use sf_data::map::generate::generate_cells;
+        let map = generate_cells(256, 256, 1);
+        let config = sf_sim::WorldConfig::new(1).with_map_size(256, 256);
+        let mut world = crate::playfield::make_world(config, &map)
+            .unwrap()
+            .with_units(sf_bridge::unit_table(&defs).unwrap())
+            .unwrap();
+        crate::sandbox::schedule(&mut world, &defs);
+        world.step();
+        let snap = crate::sim_snapshot::SimSnapshot::capture(&world);
+        let looks = crate::looks::Looks::Roster {
+            roster: Box::new(roster),
+            crowd: crate::population::Population::new(None),
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for (i, v) in snap.views().iter().enumerate() {
+            let def = defs.unit_by_kind(v.kind.0).unwrap();
+            let want = match def.category {
+                Category::Infantry => C::Infantry,
+                Category::Vessel => C::Vessel,
+                Category::Object if def.hp == 0 => C::None,
+                _ => C::Vehicle,
+            };
+            let got = crate::runner::view_motion(&looks, &snap, i).shadow_class();
+            assert_eq!(got, want, "{}", def.id);
+            seen.insert(format!("{got:?}"));
+        }
+        assert!(
+            seen.contains("Infantry") && seen.contains("Vehicle"),
+            "{seen:?}"
+        );
+    }
+
     /// Every structure a player can build has a foundation and a scaffolding model for each of
     /// its looks, from the files of the art set (no stand-in box), and the three stages are three
     /// different shapes (WP6.3).
@@ -1909,6 +1989,34 @@ mod tests {
             born: sf_sim::Tick(0),
             ticks_left: 100,
             lifetime: 100,
+        }
+    }
+
+    /// A wreck lies with the shadow class of the unit it was (WP11.7a): the wreck of a tank is a vehicle's,
+    /// and a unit of another class leaves the class it had; rubble is a structure and has none.
+    #[test]
+    fn a_wreck_keeps_the_shadow_class_of_its_unit() {
+        use sf_render::ShadowClass as C;
+        let (defs, roster) = built(false);
+        let looks = crate::looks::Looks::Roster {
+            roster: Box::new(roster),
+            crowd: crate::population::Population::new(None),
+        };
+        let tank = looks
+            .wreck_motion(&wreck_view(&defs, "light_tank", false), 1000)
+            .expect("a tank leaves a wreck");
+        assert_eq!(tank.shadow_class(), C::Vehicle);
+        // Whatever role leaves a wreck keeps its own class (the map is the one the living unit uses).
+        for (role, want) in [("rifleman", C::Infantry), ("gunboat", C::Vessel)] {
+            if let Some(m) = looks.wreck_motion(&wreck_view(&defs, role, false), 1000) {
+                assert_eq!(m.shadow_class(), want, "{role}");
+            }
+        }
+        if let Some(m) = looks.wreck_motion(&wreck_view(&defs, "light_tank", true), 1001) {
+            assert!(
+                m.is_structure(),
+                "rubble is a structure: the instancer gives it no shadow"
+            );
         }
     }
 
