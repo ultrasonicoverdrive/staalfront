@@ -4152,3 +4152,22 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
   is replaced by a budget per class (`class::texture_budget`).
 * **Gaps**: no other texture slots (normal, PBR: later WP), no team mask (WP11.7c), no skinning (WP11.7e); texture
   alpha ignored.
+
+## WP13.1h: save input hardened against hand-made files (29-11-2026)
+
+* **Inventory**: every open 13.1h point in one table, `docs/rules/save.md` "WP13.1h: hand-made files" (15 rows):
+  3 fixed, 1 tested, 11 kept as documented looser bounds or already refused. Nothing left for a 13.1h-2.
+* **Fixed**: `Route::restore` refuses ticket 0 for a `Wanted` route and an `Active` route that is not complete
+  (`a_route_that_waits_for_a_search_needs_a_ticket`); a remembered AI id of a later generation than its slot is
+  refused (`SaveBounds::generations`, new read-only `World::slot_generation`; in
+  `every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound`); `--load` without `--match`
+  follows only a relative match path of plain names from section `I` (`saved_match_path`,
+  `a_saved_match_path_outside_the_assets_is_not_followed`).
+* **Sweep** (`tools/sf_headless/tests/save_fuzz.rs`, seeded, no clock): every cut point, 64 seeded bit flips and a
+  swap per section of the world, each AI and the file sections `I`/`A`/`L`/`H`, on six CI scenarios at ticks 61,
+  197 and 401; each mutated save refused or loaded and run 12 ticks with its AIs. Full (release, ignored): refused
+  1,388,193, loaded 5,698, panicked 0, 1,255 s on a shared 4-core container. Sample in every build: three
+  scenarios at tick 61. No panic was found, so no restore check had to be added for one.
+* No save format, pin or checksum moved: the new checks refuse only values no save the game writes holds.
+* Gaps: no hang guard in the sweep (a hang shows as a test that does not end); the looser bounds of the table stay.
+

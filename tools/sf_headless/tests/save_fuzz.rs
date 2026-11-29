@@ -329,7 +329,10 @@ fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Coun
         );
         // The container sections other than the world, the trailer written again.
         let not_world: Vec<usize> = (0..file_sections.len()).filter(|&i| i != 1).collect();
-        let subset: Vec<Section> = not_world.iter().map(|&i| file_sections[i].clone()).collect();
+        let subset: Vec<Section> = not_world
+            .iter()
+            .map(|&i| file_sections[i].clone())
+            .collect();
         mutations(
             &subset,
             0xf1_1e00 + n as u64,

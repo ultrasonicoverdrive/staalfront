@@ -1100,7 +1100,7 @@ Text is a `u32` length and UTF-8 bytes. The kind, the section tags and the versi
    wrong tag is `Malformed` (only a hand-made file with a matching hash gets there).
 
 The hash is integrity, not security: a hand-made file with a right hash reaches the checks of the world and
-the AI, which never panic but are not all tight (13.1h).
+the AI, which never panic but are not all tight (see "WP13.1h: hand-made files").
 
 **The save point.** One for all three: at tick T, after the commands that arrived at T are scheduled and
 before any AI thinks at T (`run.rs`: `Arrivals::schedule_due_logged`, then the hook, then the thinks, then
@@ -1338,6 +1338,43 @@ sets its own camera, so the shots show the loaded world, fog and minimap, not th
 
 **Not yet** (13.1h and the UI WP): the generation check of the AI's remembered ids, hardening against hand-made
 files (the hash is integrity, not security), a save from a menu or a key, file places and names, autosaves.
+
+## WP13.1h: hand-made files
+
+The save file's hash is integrity, not security: a hand-made file with a right hash (and right copies of the tick
+and checksum in section `I`) reaches the restore checks of the world, the AIs and the host. WP13.1h collected
+every open point into the table below and decided each. "Looser bound" means the check accepts a value no save
+the game writes holds, and nothing in the sim thread or the AI can panic, hang, allocate without bound or
+desync on it (a loaded file is replayed by the same build from its own bytes, so a looser bound restores a
+state the next steps treat like any other).
+
+| # | Where | What a hand-made file can do | Consequence | Decision |
+|---|---|---|---|---|
+| 1 | `path/route.rs` `Route::restore` | a `Wanted` route, or an `Active` one that is not complete, with ticket 0 (the service never gives 0; only a command's route has it) | a job could be made for it and not be told apart from a command's route | **fixed**: Corrupt "a route that waits for a search has no ticket" (`a_route_that_waits_for_a_search_needs_a_ticket`) |
+| 2 | `sf_ai` `save.rs` `Reader::id` | a remembered id of a later generation than its slot (an entity that never was) | looser bound: every lookup treats it as dead, as for a dead entity | **fixed** anyway (listed since 13.1d): `SaveBounds::generations` from the new `World::slot_generation`, Corrupt "an entity id from a later generation than its slot" (`every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound`) |
+| 3 | `sf_game` `runner/save.rs` `prepare_load` | section `I` names the match by an absolute path or one with `..`; `--load` without `--match` read that file | reads any file on the disk as a match | **fixed**: only a relative path of plain names is followed (`saved_match_path`), else "the save names its match by a path outside the assets; give --match" (`a_saved_match_path_outside_the_assets_is_not_followed`). A match outside the assets is still written with its absolute path; its load needs `--match` |
+| 4 | `sf_game` `save_host.rs`, section `H` | a camera focus that is finite but far off the map | none: `Camera::set_focus` clamps the focus to the map (`clamp_focus`) | kept, documented |
+| 5 | `savefile::write_bytes` | tick, checksum and rules digest of section `I` that are not the world's | refused on load: `Inconsistent("the tick")`, `Inconsistent("the checksum")`, `OtherMatch("rules or assets")` | kept: the load ties them; `write_bytes` is only called with the parts of one save point |
+| 6 | `destruction.rs` rubble, `World::restore` lag | forged or removed rubble born in the last tick shifts the epoch lag the job check allows | a job of another epoch is replanned or dropped by the service like any stale job; no panic (sweep) | kept as looser bound |
+| 7 | `destruction.rs` wreck check | a rubble wreck's `pos` not tied to its anchor | presentation and wreck order only; `clear_under` uses the anchor for rubble | kept as looser bound |
+| 8 | `projectiles.rs`, `destruction.rs` | a projectile's or wreck's owner, a projectile's heading, not checked | a dangling owner is normal (the shooter died); the heading is drawn, not simulated | kept as looser bound |
+| 9 | `save.rs` `check_kills` | a tally at `u32::MAX` lets any kills column pass | the counters saturate; nothing indexes by them | kept as looser bound |
+| 10 | `harvest`, `production`, `power` (WP13.1c-2 list) | the harvester/dock/queue/power relations listed under "Not checked, on purpose" there | looser bound: each stage reads them with bounds checks (sweep) | kept |
+| 11 | `outcome` (WP13.1c-3a list) | `begun`, owners of repairs and sales, defeat ticks | looser bound (sweep) | kept |
+| 12 | `vision` (WP13.1c-3b list) | the stamp of a live slot against its entity, stamps of free slots, pictures of unknown players | the next pass stamps again; looser bound (sweep over `V`) | kept |
+| 13 | `production` | a free queue item over the limit at any place, not only the last | looser bound | kept |
+| 14 | `sf_ai` (WP13.1d list) | `thinks`, `last_think`, `sales`, `merge_into` | looser bound; the AI never panics on them (sweep over each AI) | kept |
+| 15 | sections `O`, `H`, `C`, `U`, `I`, `V` | bit flips and truncation on a world with economy rules and vision (asked by the review of #163 and #173) | none found | **tested**: the sweep below runs on `repair_sell`, `silo` and `vision` |
+
+Nothing went to a 13.1h-2.
+
+**The sweep** (`tools/sf_headless/tests/save_fuzz.rs`): real save files of CI scenarios mutated per section (the
+world's own sections, each AI's bytes, and the file's sections `I`, `A`, `L`, `H` with the trailer written again):
+every cut point of a section's body (its length written to match), seeded bit flips (splitmix64, no clock), and
+two neighbouring sections' bodies swapped. Each mutated save is refused, or loads and runs 12 ticks with its AIs
+through `run::resume`; a panic fails the test. In every build: `destruction`, `silo`, `ai_raid` at tick 61. Full,
+ignored (release): `orders`, `destruction`, `repair_sell`, `silo`, `vision`, `ai_raid` at ticks 61, 197 and 401.
+No hang guard: a hang would show as a test that does not end.
 
 ## The test world
 

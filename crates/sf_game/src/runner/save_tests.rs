@@ -1028,10 +1028,13 @@ fn a_game_started_with_load_announces_at_once() {
 fn a_saved_match_path_outside_the_assets_is_not_followed() {
     let root = Path::new("assets_root");
     assert_eq!(
-        saved_match_path("matches/m1_ai.ron", root),
+        save::saved_match_path("matches/m1_ai.ron", root),
         Some(root.join("matches/m1_ai.ron"))
     );
-    assert_eq!(saved_match_path("./m.ron", root), Some(root.join("./m.ron")));
+    assert_eq!(
+        save::saved_match_path("./m.ron", root),
+        Some(root.join("./m.ron"))
+    );
     for bad in [
         "",
         "/etc/passwd",
@@ -1040,6 +1043,6 @@ fn a_saved_match_path_outside_the_assets_is_not_followed() {
         "C:\\x.ron",
         "matches\\..\\x.ron",
     ] {
-        assert_eq!(saved_match_path(bad, root), None, "{bad:?}");
+        assert_eq!(save::saved_match_path(bad, root), None, "{bad:?}");
     }
 }

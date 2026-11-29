@@ -42,7 +42,7 @@ pub struct SaveBounds {
     pub map: (u32, u32),
     /// The world's entity slots (live plus free); a remembered id names one of them.
     pub slots: u32,
-    /// The generation each slot is at (`World::slot_generation`), as long as `slots`: a remembered id has at
+    /// The generation each slot is at (read by `observe.rs`), as long as `slots`: a remembered id has at
     /// most its slot's generation (an older one names a dead entity, a higher one an entity that never was).
     pub generations: Vec<u32>,
     /// The kinds of the world's unit table, ascending.

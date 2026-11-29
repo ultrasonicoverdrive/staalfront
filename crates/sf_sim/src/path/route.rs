@@ -453,7 +453,7 @@ impl Route {
         out.final_leg = r.bool()?;
         // WP13.1h: a route waiting for a search, or one a job is still refining, was given a
         // ticket by the service (`next_ticket_after` never gives 0); only routes a command wrote
-        // (idle, or a complete flowfield member) have ticket 0. A ticket-0 route of the other two
+        // (idle, or a complete flowfield member) have ticket 0; a ticket-0 route of the other two
         // kinds could be taken by a job and never be told apart from a command's route.
         ensure(
             out.ticket != 0

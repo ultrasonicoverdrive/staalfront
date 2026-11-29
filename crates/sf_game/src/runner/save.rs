@@ -117,7 +117,8 @@ pub fn prepare_load(options: &mut Options) -> Result<(), String> {
 }
 
 /// Why a match path in section `I` is not followed on `--load` without `--match` (WP13.1h).
-pub(super) const SAVED_PATH_OUTSIDE_ASSETS: &str = "the save names its match by a path outside the assets; give --match";
+pub(super) const SAVED_PATH_OUTSIDE_ASSETS: &str =
+    "the save names its match by a path outside the assets; give --match";
 
 /// The match file a save's section `I` names, under `assets` (WP13.1h): only a relative path of plain names. An
 /// absolute path, a drive or root, or a `..` would let a hand-made file make `--load` read any file on the disk;
