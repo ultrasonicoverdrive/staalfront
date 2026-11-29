@@ -71,6 +71,9 @@ struct GpuMesh {
     uvs: Option<wgpu::Buffer>,
     /// Index into the material bind groups (0 = the white texel).
     material: usize,
+    /// A skinned mesh (WP11.7e-1): its joint/weight buffer (vertex buffer 3) and the index of its
+    /// baked animation bind group. `None` = rigid, drawn by the rigid pipeline as before.
+    skin: Option<(wgpu::Buffer, usize)>,
 }
 
 /// What an extra pass drawn on top of the scene needs: the device and queue,
@@ -136,6 +139,11 @@ pub struct DrawStats {
     pub shadow_instances: u32,
     /// Draw calls for them: 1 when there are any, else 0. One call for every shadow.
     pub shadow_draw_calls: u32,
+    /// Of the per-frame draw calls (`dynamic_draw_calls`), those of the skinned pipeline
+    /// (WP11.7e-1): one per skinned mesh with instances, 0 for a scene of rigid models.
+    pub skinned_draw_calls: u32,
+    /// Instances drawn by those calls (also in `dynamic_instances`).
+    pub skinned_instances: u32,
 }
 
 impl DrawStats {
@@ -158,6 +166,15 @@ pub struct Renderer {
     depth_view: wgpu::TextureView,
     pipeline_layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
+    /// The skinned meshes' pipeline (WP11.7e-1): the same shader file, entry `vs_skinned`, with the
+    /// baked animation as group 2 and two more vertex buffers.
+    skinned_layout: wgpu::PipelineLayout,
+    skinned_pipeline: wgpu::RenderPipeline,
+    animations: crate::skin_gpu::Animations,
+    /// Per-instance animation of each mesh (parallel to `dynamic`; used by skinned meshes only).
+    dynamic_anim: Vec<DynamicInstances>,
+    /// Scratch for the animation of one mesh's instances (reused, so no allocation per frame).
+    anim_scratch: Vec<crate::skin::AnimInstance>,
     globals: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     globals_layout: wgpu::BindGroupLayout,
@@ -449,8 +466,21 @@ impl Renderer {
             bind_group_layouts: &[Some(&bind_group_layout), Some(&materials.layout)],
             immediate_size: 0,
         });
-        let pipeline = build_pipeline(device, &pipeline_layout, EMBEDDED_SHADER, format)
+        let pipeline = build_pipeline(device, &pipeline_layout, EMBEDDED_SHADER, format, false)
             .unwrap_or_else(|e| panic!("embedded shader scene.wgsl is invalid: {e}"));
+        let animations = crate::skin_gpu::Animations::new(device);
+        let skinned_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("skinned pipeline layout"),
+            bind_group_layouts: &[
+                Some(&bind_group_layout),
+                Some(&materials.layout),
+                Some(&animations.layout),
+            ],
+            immediate_size: 0,
+        });
+        let skinned_pipeline =
+            build_pipeline(device, &skinned_layout, EMBEDDED_SHADER, format, true)
+                .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
 
         let camera = PlaceholderCamera::default();
         let lighting = Lighting::default();
@@ -607,6 +637,14 @@ impl Renderer {
             depth_view,
             pipeline_layout,
             pipeline,
+            skinned_layout,
+            skinned_pipeline,
+            animations,
+            dynamic_anim: MeshKind::ALL
+                .iter()
+                .map(|_| DynamicInstances::default())
+                .collect(),
+            anim_scratch: Vec::new(),
             globals,
             bind_group,
             globals_layout: bind_group_layout,
@@ -791,8 +829,22 @@ impl Renderer {
     /// Replace the scene's shader. On a compile or pipeline error the old
     /// pipeline stays and the message is returned.
     pub fn reload_shader(&mut self, wgsl: &str) -> Result<(), String> {
-        let pipeline = build_pipeline(&self.gpu.device, &self.pipeline_layout, wgsl, self.format)?;
+        let pipeline = build_pipeline(
+            &self.gpu.device,
+            &self.pipeline_layout,
+            wgsl,
+            self.format,
+            false,
+        )?;
+        let skinned = build_pipeline(
+            &self.gpu.device,
+            &self.skinned_layout,
+            wgsl,
+            self.format,
+            true,
+        )?;
         self.pipeline = pipeline;
+        self.skinned_pipeline = skinned;
         Ok(())
     }
 
@@ -1035,6 +1087,47 @@ impl Renderer {
                 instances,
             );
         }
+        // A skinned mesh's instances start in the rest pose until
+        // [`Renderer::set_mesh_animation`] gives them their clips.
+        if self
+            .meshes
+            .get(mesh.index())
+            .is_some_and(|m| m.skin.is_some())
+        {
+            self.set_mesh_animation(mesh, &[]);
+        }
+    }
+
+    /// The clip and time of every instance of a skinned mesh (WP11.7e-1), in the order of the
+    /// instances given to [`Renderer::set_mesh_instances`] (call it after that, every frame the
+    /// instances change). Missing entries draw the rest pose, extra ones are ignored. Ignored for
+    /// a rigid mesh. [`crate::skin::Animator::pose`] makes the entries.
+    pub fn set_mesh_animation(&mut self, mesh: MeshId, anims: &[crate::skin::AnimInstance]) {
+        let index = mesh.index();
+        let (Some(count), Some(true)) = (
+            self.dynamic.get(index).map(|d| d.count as usize),
+            self.meshes.get(index).map(|m| m.skin.is_some()),
+        ) else {
+            return;
+        };
+        self.anim_scratch.clear();
+        self.anim_scratch.extend(anims.iter().copied().take(count));
+        self.anim_scratch
+            .resize(count, crate::skin::AnimInstance::REST);
+        if let Some(slot) = self.dynamic_anim.get_mut(index) {
+            fill_instances(
+                &self.gpu,
+                &mut self.allocs,
+                slot,
+                "animation instances",
+                &self.anim_scratch,
+            );
+        }
+    }
+
+    /// The baked animation textures on the GPU (WP11.7e-1): how many and their bytes.
+    pub fn animation_stats(&self) -> crate::skin_gpu::AnimationStats {
+        self.animations.stats()
     }
 
     /// Replace the meshes after the built-in kinds (ids `BUILTIN_MESHES..`):
@@ -1046,12 +1139,25 @@ impl Renderer {
         self.meshes.truncate(BUILTIN_MESHES);
         // The built-in meshes use only the white texel; the old set's textures go.
         self.materials.reset();
+        self.animations.reset();
         for m in meshes {
-            let gpu = upload_mesh(&self.gpu.device, &self.gpu.queue, &mut self.materials, m);
+            let mut gpu = upload_mesh(&self.gpu.device, &self.gpu.queue, &mut self.materials, m);
+            if let (true, Some(anim)) = (m.is_skinned(), &m.animation) {
+                let group = self
+                    .animations
+                    .group_for(&self.gpu.device, &self.gpu.queue, anim);
+                gpu.skin = Some((
+                    crate::skin_gpu::skin_buffer(&self.gpu.device, &m.skin),
+                    group,
+                ));
+            }
             self.meshes.push(gpu);
         }
         self.dynamic.truncate(BUILTIN_MESHES);
         self.dynamic
+            .resize_with(self.meshes.len(), DynamicInstances::default);
+        self.dynamic_anim.truncate(BUILTIN_MESHES);
+        self.dynamic_anim
             .resize_with(self.meshes.len(), DynamicInstances::default);
     }
 
@@ -1175,6 +1281,21 @@ impl Renderer {
             {
                 let bytes = u64::from(count) * std::mem::size_of::<Instance>() as u64;
                 reserve_instances(&self.gpu, &mut self.allocs, slot, "unit instances", bytes);
+            }
+            // A skinned mesh's per-instance animation grows with it (WP11.7e-1).
+            if count > 0
+                && self.meshes.get(index).is_some_and(|m| m.skin.is_some())
+                && let Some(slot) = self.dynamic_anim.get_mut(index)
+            {
+                let bytes =
+                    u64::from(count) * std::mem::size_of::<crate::skin::AnimInstance>() as u64;
+                reserve_instances(
+                    &self.gpu,
+                    &mut self.allocs,
+                    slot,
+                    "animation instances",
+                    bytes,
+                );
             }
         }
         let shadow_bytes =
@@ -1533,8 +1654,9 @@ impl Renderer {
                 continue;
             };
             let mesh = &self.meshes[index];
-            // An empty mesh (a glTF part that is only a frame) cannot be bound.
-            if mesh.index_count == 0 {
+            // An empty mesh (a glTF part that is only a frame) cannot be bound. Skinned meshes
+            // come after, in their own pipeline.
+            if mesh.index_count == 0 || mesh.skin.is_some() {
                 continue;
             }
             if mesh.material != bound_material {
@@ -1552,6 +1674,45 @@ impl Renderer {
             );
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::Units, 0..mesh.index_count, 0..slot.count);
+        }
+        // Skinned units (WP11.7e-1): their own pipeline, still one draw call per mesh.
+        let mut skinned_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let (Some((skin, group)), Some(anim)) = (&mesh.skin, &self.dynamic_anim[index].buffer)
+            else {
+                continue;
+            };
+            if mesh.index_count == 0 || self.dynamic_anim[index].count < slot.count {
+                continue;
+            }
+            if !skinned_bound {
+                pass.set_pipeline(&self.skinned_pipeline);
+                pass.set_bind_group(0, &self.bind_group);
+                pass.set_bind_group(1, &self.materials.groups[bound_material]);
+                skinned_bound = true;
+            }
+            if mesh.material != bound_material {
+                pass.set_bind_group(1, &self.materials.groups[mesh.material]);
+                bound_material = mesh.material;
+            }
+            pass.set_bind_group(2, self.animations.group(*group));
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(
+                2,
+                mesh.uvs
+                    .as_ref()
+                    .unwrap_or(&self.materials.zero_uvs)
+                    .slice(..),
+            );
+            pass.set_vertex_buffer(3, skin.slice(..));
+            pass.set_vertex_buffer(4, anim.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::Skinned, 0..mesh.index_count, 0..slot.count);
         }
         // Strategic icons last, over everything, one instanced quad each.
         if let (Some(buffer), true) = (&self.icons.buffer, self.icons.count > 0) {
@@ -1603,6 +1764,8 @@ enum DrawGroup {
     CellOverlay,
     Effects,
     Shadows,
+    /// Units drawn by the skinned pipeline: counted as units too.
+    Skinned,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -1656,6 +1819,13 @@ impl<'a> CountedPass<'a> {
                 s.dynamic_draw_calls += 1;
                 s.dynamic_instances += n;
                 s.dynamic_triangles += triangles;
+            }
+            DrawGroup::Skinned => {
+                s.dynamic_draw_calls += 1;
+                s.dynamic_instances += n;
+                s.dynamic_triangles += triangles;
+                s.skinned_draw_calls += 1;
+                s.skinned_instances += n;
             }
             DrawGroup::Icons => {
                 s.icon_draw_calls += 1;
@@ -1838,6 +2008,7 @@ fn upload_mesh(
     GpuMesh {
         uvs,
         material,
+        skin: None,
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
             contents: bytemuck::cast_slice(&data.vertices),
@@ -1972,28 +2143,42 @@ fn build_pipeline(
     layout: &wgpu::PipelineLayout,
     wgsl: &str,
     format: wgpu::TextureFormat,
+    skinned: bool,
 ) -> Result<wgpu::RenderPipeline, String> {
+    let mesh_layout = wgpu::VertexBufferLayout {
+        array_stride: std::mem::size_of::<Vertex>() as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &VERTEX_ATTRS,
+    };
+    let rigid = [
+        Some(mesh_layout.clone()),
+        Some(INSTANCE_LAYOUT),
+        Some(UV_LAYOUT),
+    ];
+    let with_skin = [
+        Some(mesh_layout),
+        Some(INSTANCE_LAYOUT),
+        Some(UV_LAYOUT),
+        Some(crate::skin_gpu::SKIN_LAYOUT),
+        Some(crate::skin_gpu::ANIM_LAYOUT),
+    ];
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("scene.wgsl"),
         source: wgpu::ShaderSource::Wgsl(wgsl.into()),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("scene pipeline"),
+        label: Some(if skinned {
+            "skinned pipeline"
+        } else {
+            "scene pipeline"
+        }),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &module,
-            entry_point: Some("vs_main"),
+            entry_point: Some(if skinned { "vs_skinned" } else { "vs_main" }),
             compilation_options: Default::default(),
-            buffers: &[
-                Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &VERTEX_ATTRS,
-                }),
-                Some(INSTANCE_LAYOUT),
-                Some(UV_LAYOUT),
-            ],
+            buffers: if skinned { &with_skin[..] } else { &rigid[..] },
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,

@@ -122,3 +122,85 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let lit = globals.ambient.rgb + globals.light_color.rgb * diffuse;
     return vec4<f32>(albedo * lit, 1.0);
 }
+
+// ---------------------------------------------------------------------------
+// Skinned meshes (WP11.7e-1): entry point `vs_skinned` of the skinned pipeline.
+// The rigid pipeline (vs_main) reads none of this. The baked animation texture
+// (sf_render::skin) has one row per frame, row 0 the rest pose; a row holds
+// three texels per joint, the rows of the joint's 3x4 affine matrix. The CPU
+// copy of this math is sf_render::skin::skin_point: keep the two in step.
+
+@group(2) @binding(0) var anim_tex: texture_2d<f32>;
+
+struct SkinIn {
+    // Four joints of the skin and their weights (unorm8, sum 1).
+    @location(9) joints: vec4<u32>,
+    @location(10) weights: vec4<f32>,
+    // Per instance: first row of the clip and its frame count (0 = rest pose),
+    // and the position in frames (0..=frames; the clip has frames + 1 rows, the
+    // last one its last key).
+    @location(11) clip: vec2<u32>,
+    @location(12) pos: f32,
+};
+
+struct Rows {
+    r0: vec4<f32>,
+    r1: vec4<f32>,
+    r2: vec4<f32>,
+};
+
+// The four joints of the vertex in one row, weighted and summed.
+fn blend_rows(row: u32, joints: vec4<u32>, weights: vec4<f32>) -> Rows {
+    var out = Rows(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let x = i32(joints[i] * 3u);
+        let y = i32(row);
+        let w = weights[i];
+        out.r0 = out.r0 + w * textureLoad(anim_tex, vec2<i32>(x, y), 0);
+        out.r1 = out.r1 + w * textureLoad(anim_tex, vec2<i32>(x + 1, y), 0);
+        out.r2 = out.r2 + w * textureLoad(anim_tex, vec2<i32>(x + 2, y), 0);
+    }
+    return out;
+}
+
+@vertex
+fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
+    // The two rows of the instance's frame and the blend between them.
+    var row_a = 0u;
+    var row_b = 0u;
+    var f = 0.0;
+    if (skin.clip.y > 0u) {
+        let p = max(skin.pos, 0.0);
+        let fl = floor(p);
+        let i0 = min(u32(fl), skin.clip.y);
+        let i1 = min(i0 + 1u, skin.clip.y);
+        row_a = skin.clip.x + i0;
+        row_b = skin.clip.x + i1;
+        f = p - fl;
+    }
+    let a = blend_rows(row_a, skin.joints, skin.weights);
+    let b = blend_rows(row_b, skin.joints, skin.weights);
+    let m = Rows(
+        a.r0 * (1.0 - f) + b.r0 * f,
+        a.r1 * (1.0 - f) + b.r1 * f,
+        a.r2 * (1.0 - f) + b.r2 * f,
+    );
+    let p4 = vec4<f32>(in.position, 1.0);
+    let n4 = vec4<f32>(in.normal, 0.0);
+    let position = vec3<f32>(dot(m.r0, p4), dot(m.r1, p4), dot(m.r2, p4));
+    let normal = vec3<f32>(dot(m.r0, n4), dot(m.r1, n4), dot(m.r2, n4));
+    // From here as in vs_main (keep in step: every varying vs_main writes is
+    // written here too). `out` is zero-initialised, so a varying left out is 0:
+    // without `out.player` the team-masked texels of a skinned mesh go black
+    // (pinned by skinning.rs `a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour`).
+    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    var out: VertexOut;
+    out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
+    out.normal = (model * vec4<f32>(normal, 0.0)).xyz;
+    out.color = mix(in.material.rgb, in.color.rgb, in.material.a);
+    out.weight = in.color.a;
+    out.uv = in.uv;
+    out.team = in.material.a;
+    out.player = in.color.rgb;
+    return out;
+}

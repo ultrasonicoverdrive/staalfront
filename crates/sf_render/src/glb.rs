@@ -75,6 +75,7 @@ use crate::model::{
     BUILTIN_MESHES, Joint, MAX_LODS, MAX_PARTS, MeshId, ModelBounds, ModelError, ModelLods,
     ModelSet, PartAngles, RigAnchor, RigPart, pose_parts,
 };
+use crate::skin::{BakedAnimation, SkinVertex};
 use crate::texture::BaseTexture;
 
 /// A signed coordinate axis.
@@ -239,12 +240,22 @@ impl LoadedModel {
     /// pitch exactly as they were.
     pub fn scaled(&self, factor: f32) -> LoadedModel {
         let mut model = self.clone();
+        // The baked clips of a skinned model scale once, shared by all its meshes again.
+        let scaled_anim = self
+            .levels
+            .iter()
+            .flat_map(|l| &l.parts)
+            .find_map(|p| p.mesh.animation.as_ref())
+            .map(|a| Arc::new(a.scaled(factor)));
         for level in &mut model.levels {
             for part in &mut level.parts {
                 part.rest.w_axis =
                     (part.rest.w_axis.truncate() * factor).extend(part.rest.w_axis.w);
                 for v in &mut part.mesh.vertices {
                     v.position = v.position.map(|c| c * factor);
+                }
+                if part.mesh.animation.is_some() {
+                    part.mesh.animation = scaled_anim.clone();
                 }
             }
             for anchor in &mut level.anchors {
@@ -387,11 +398,26 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     if let Some(ext) = doc.extensions_required().next() {
         return Err(GlbError::Unsupported(format!("required extension {ext}")));
     }
-    if doc.skins().next().is_some() {
-        return Err(GlbError::Unsupported("skins (skinned animation)".into()));
+    // Skins and clips (WP11.7e-1): one skin per model, used by its skinned mesh nodes; clips only
+    // on a skinned model (a rigid part is moved by the game's joints, not by a clip).
+    if doc.skins().count() > 1 {
+        return Err(GlbError::Unsupported(
+            "more than one skin in a model (one skeleton per model)".into(),
+        ));
     }
-    if doc.animations().next().is_some() {
-        return Err(GlbError::Unsupported("animation clips".into()));
+    if doc.skins().next().is_some()
+        && !doc
+            .nodes()
+            .any(|n| n.skin().is_some() && n.mesh().is_some())
+    {
+        return Err(GlbError::Unsupported(
+            "skins: a skin that no mesh node uses".into(),
+        ));
+    }
+    if doc.animations().next().is_some() && doc.skins().next().is_none() {
+        return Err(GlbError::Unsupported(
+            "animation clips without a skin (only skinned models are animated)".into(),
+        ));
     }
     for buffer in doc.buffers() {
         if let gltf::buffer::Source::Uri(_) = buffer.source() {
@@ -402,6 +428,10 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     }
     let blob = gltf.blob.as_deref();
     let images = decode_images(doc, blob)?;
+    let baked = match doc.skins().next() {
+        Some(skin) => Some(Arc::new(read_skeleton(doc, &skin, blob, convert)?)),
+        None => None,
+    };
 
     let (_, scene_roots) = lod_roots(doc)?;
     let mut roots: Vec<(u32, gltf::Node<'_>)> = Vec::new();
@@ -447,6 +477,11 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
             ..Level::default()
         };
         level.enter(root, 0)?;
+        if root.skin().is_some() {
+            return Err(GlbError::Unsupported(
+                "a skinned mesh as the level root (put it under the root)".into(),
+            ));
+        }
         let root_matrix = node_matrix(root);
         if root.mesh().is_some() {
             // The root itself has geometry: it is the first part.
@@ -473,7 +508,13 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
                 level.parts.len()
             )));
         }
-        levels.push(level.convert(convert));
+        let mut level = level.convert(convert);
+        for part in &mut level.parts {
+            if !part.mesh.skin.is_empty() {
+                part.mesh.animation = baked.clone();
+            }
+        }
+        levels.push(level);
     }
     Ok(LoadedModel {
         name: model_name.unwrap_or_default(),
@@ -524,6 +565,174 @@ fn decode_images(
     Ok(out)
 }
 
+/// The joints and weights of a skinned primitive (WP11.7e-1): `JOINTS_0` and `WEIGHTS_0`, four
+/// influences at most, weights scaled to a sum of 1 and stored as unorm8
+/// ([`crate::skin::quantise_weights`]).
+fn read_vertex_skin<'a, 's, F>(
+    prim: &gltf::Primitive<'_>,
+    reader: &gltf::mesh::Reader<'a, 's, F>,
+    skin: &gltf::Skin<'_>,
+    count: usize,
+) -> Result<Vec<SkinVertex>, GlbError>
+where
+    F: Clone + Fn(gltf::Buffer<'a>) -> Option<&'s [u8]>,
+{
+    if prim.get(&gltf::Semantic::Joints(1)).is_some()
+        || prim.get(&gltf::Semantic::Weights(1)).is_some()
+    {
+        return Err(GlbError::Unsupported(
+            "more than four joint influences per vertex (JOINTS_1 / WEIGHTS_1)".into(),
+        ));
+    }
+    let joints: Vec<[u16; 4]> = reader
+        .read_joints(0)
+        .ok_or_else(|| missing(prim, gltf::Semantic::Joints(0), "JOINTS_0"))?
+        .into_u16()
+        .collect();
+    let weights: Vec<[f32; 4]> = reader
+        .read_weights(0)
+        .ok_or_else(|| missing(prim, gltf::Semantic::Weights(0), "WEIGHTS_0"))?
+        .into_f32()
+        .collect();
+    if joints.len() != count || weights.len() != count {
+        return Err(GlbError::Invalid(
+            "JOINTS_0, WEIGHTS_0 and POSITION counts differ".into(),
+        ));
+    }
+    let n = skin.joints().count();
+    let mut out = Vec::with_capacity(count);
+    for (j, w) in joints.iter().zip(&weights) {
+        let q = crate::skin::quantise_weights(*w).ok_or_else(|| {
+            GlbError::Invalid("a skinned vertex whose weights are all zero (or negative)".into())
+        })?;
+        let mut idx = [0u8; 4];
+        for k in 0..4 {
+            // A joint with weight 0 may name anything; it is drawn as joint 0.
+            if q[k] == 0 {
+                continue;
+            }
+            if usize::from(j[k]) >= n {
+                return Err(GlbError::Invalid(format!(
+                    "a vertex names joint {} of a skin with {n} joints",
+                    j[k]
+                )));
+            }
+            idx[k] = j[k] as u8;
+        }
+        out.push(SkinVertex {
+            joints: idx,
+            weights: q,
+        });
+    }
+    Ok(out)
+}
+
+/// The skeleton and clips of the file, baked (WP11.7e-1). Inverse bind matrices are required (an
+/// exporter always writes them; the glTF default of identity matrices means a skin bound at the
+/// origin, which is almost always a broken export). CUBICSPLINE and morph-target channels are
+/// refused.
+fn read_skeleton(
+    doc: &gltf::Document,
+    skin: &gltf::Skin<'_>,
+    blob: Option<&[u8]>,
+    convert: Mat4,
+) -> Result<BakedAnimation, GlbError> {
+    use crate::skin::{Channel, ClipSource, Interp, SkeletonSource, Trs, Values};
+    let get = |buffer: gltf::Buffer<'_>| match buffer.source() {
+        gltf::buffer::Source::Bin => blob,
+        gltf::buffer::Source::Uri(_) => None,
+    };
+    let joints: Vec<usize> = skin.joints().map(|n| n.index()).collect();
+    if joints.len() > crate::skin::MAX_JOINTS {
+        return Err(GlbError::Unsupported(format!(
+            "a skin with {} joints (at most {})",
+            joints.len(),
+            crate::skin::MAX_JOINTS
+        )));
+    }
+    if skin.inverse_bind_matrices().is_none() {
+        return Err(GlbError::Unsupported(
+            "a skin without inverse bind matrices (export them with the skin)".into(),
+        ));
+    }
+    let inverse_bind: Vec<Mat4> = skin
+        .reader(get)
+        .read_inverse_bind_matrices()
+        .ok_or_else(|| GlbError::Invalid("inverse bind matrices out of range".into()))?
+        .map(|m| Mat4::from_cols_array_2d(&m))
+        .collect();
+    let mut parents = vec![None; doc.nodes().len()];
+    let mut rest = Vec::with_capacity(parents.len());
+    for node in doc.nodes() {
+        for child in node.children() {
+            parents[child.index()] = Some(node.index());
+        }
+        let (t, r, s) = node.transform().decomposed();
+        rest.push(Trs {
+            t: Vec3::from(t),
+            r: glam::Quat::from_array(r),
+            s: Vec3::from(s),
+        });
+    }
+    let mut clips = Vec::new();
+    for anim in doc.animations() {
+        let name = anim
+            .name()
+            .map_or_else(|| format!("clip{}", anim.index()), str::to_owned);
+        let mut channels = Vec::new();
+        for ch in anim.channels() {
+            let interp = match ch.sampler().interpolation() {
+                gltf::animation::Interpolation::Linear => Interp::Linear,
+                gltf::animation::Interpolation::Step => Interp::Step,
+                gltf::animation::Interpolation::CubicSpline => {
+                    return Err(GlbError::Unsupported(format!(
+                        "clip {name}: CUBICSPLINE interpolation (bake the clip to LINEAR or STEP)"
+                    )));
+                }
+            };
+            let reader = ch.reader(get);
+            let times: Vec<f32> = reader
+                .read_inputs()
+                .ok_or_else(|| GlbError::Invalid(format!("clip {name}: key times out of range")))?
+                .collect();
+            let outputs = reader.read_outputs().ok_or_else(|| {
+                GlbError::Invalid(format!("clip {name}: key values out of range"))
+            })?;
+            let values = match outputs {
+                gltf::animation::util::ReadOutputs::Translations(v) => {
+                    Values::Translation(v.map(Vec3::from).collect())
+                }
+                gltf::animation::util::ReadOutputs::Rotations(v) => {
+                    Values::Rotation(v.into_f32().map(glam::Quat::from_array).collect())
+                }
+                gltf::animation::util::ReadOutputs::Scales(v) => {
+                    Values::Scale(v.map(Vec3::from).collect())
+                }
+                gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => {
+                    return Err(GlbError::Unsupported(format!(
+                        "clip {name}: morph target weights"
+                    )));
+                }
+            };
+            channels.push(Channel {
+                node: ch.target().node().index(),
+                interp,
+                times,
+                values,
+            });
+        }
+        clips.push(ClipSource { name, channels });
+    }
+    let source = SkeletonSource {
+        parents,
+        rest,
+        joints,
+        inverse_bind,
+        clips,
+    };
+    crate::skin::bake(&source, convert).map_err(GlbError::Unsupported)
+}
+
 /// Why an attribute could not be read: absent, or its accessor runs past
 /// the data it points into (the reader returns nothing in both cases).
 fn missing(prim: &gltf::Primitive<'_>, semantic: gltf::Semantic, name: &str) -> GlbError {
@@ -551,6 +760,8 @@ struct Level {
     seen: std::collections::BTreeSet<usize>,
     /// The decoded images of the file, by glTF image index.
     images: Vec<Option<Arc<BaseTexture>>>,
+    /// The part that holds the skinned meshes of the level (WP11.7e-1), once one is met.
+    skin_part: Option<usize>,
 }
 
 /// Deepest node hierarchy below a level root (the test pack needs 4).
@@ -696,6 +907,36 @@ impl Level {
             if node.children().next().is_none() {
                 return Ok(());
             }
+        }
+        // A skinned mesh node (WP11.7e-1): glTF ignores its own transform, its vertices are moved
+        // by the joints, whose matrices are in the scene's frame, the unit's. So it goes into one
+        // `skin` part at the unit's origin, wherever it hangs in the hierarchy.
+        if node.skin().is_some() && node.mesh().is_some() {
+            let at = match self.skin_part {
+                Some(at) => at,
+                None => {
+                    self.parts.push(LoadedPart {
+                        name: "skin".into(),
+                        parent: None,
+                        rest: Mat4::IDENTITY,
+                        joint: Joint::Fixed,
+                        mesh: MeshData::default(),
+                    });
+                    self.skin_part = Some(self.parts.len() - 1);
+                    self.parts.len() - 1
+                }
+            };
+            self.merge_node(node, at, Mat4::IDENTITY, blob)?;
+            for child in node.children() {
+                self.visit(
+                    &child,
+                    parent,
+                    to_parent * node_matrix(&child),
+                    blob,
+                    depth + 1,
+                )?;
+            }
+            return Ok(());
         }
         // A node without a mesh or with children is a part (a frame). So is
         // a turret or barrel, even a childless mesh node: it has to turn or
@@ -869,6 +1110,10 @@ impl Level {
                     "a texture coordinate is not finite".into(),
                 ));
             }
+            let skin = match node.skin() {
+                None => None,
+                Some(skin) => Some(read_vertex_skin(&prim, &reader, &skin, positions.len())?),
+            };
             let out = &mut self.parts[at].mesh;
             // One base-colour texture per part (it is one mesh, one bind group). A part that has
             // one may also hold `team` primitives (the shader never textures team colour), but no
@@ -922,6 +1167,9 @@ impl Level {
                 });
                 if textured_part {
                     out.uvs.push(uvs.as_ref().map_or([0.0; 2], |u| u[i]));
+                }
+                if let Some(skin) = &skin {
+                    out.skin.push(skin[i]);
                 }
             }
             for tri in indices.chunks_exact(3) {
@@ -1051,8 +1299,30 @@ pub fn bounds_of(model: &LoadedModel) -> ModelBounds {
                 .length()
                 .max(linear.col(1).length())
                 .max(linear.col(2).length());
-            for v in &part.mesh.vertices {
-                let p = Vec3::from(v.position);
+            // A skinned part (WP11.7e-1) is bounded over every baked frame of every clip, not by
+            // its rest pose: the corners of that box stand in for its vertices.
+            let posed: Vec<Vec3>;
+            let points: Box<dyn Iterator<Item = Vec3>> = match &part.mesh.animation {
+                Some(anim) if part.mesh.is_skinned() => {
+                    let positions: Vec<[f32; 3]> =
+                        part.mesh.vertices.iter().map(|v| v.position).collect();
+                    posed = match anim.pose_bounds(&positions, &part.mesh.skin) {
+                        Some((lo, hi)) => (0..8)
+                            .map(|c| {
+                                Vec3::new(
+                                    if c & 1 == 0 { lo.x } else { hi.x },
+                                    if c & 2 == 0 { lo.y } else { hi.y },
+                                    if c & 4 == 0 { lo.z } else { hi.z },
+                                )
+                            })
+                            .collect(),
+                        None => Vec::new(),
+                    };
+                    Box::new(posed.iter().copied())
+                }
+                _ => Box::new(part.mesh.vertices.iter().map(|v| Vec3::from(v.position))),
+            };
+            for p in points {
                 reach = reach.max(origin_reach[i] + stretch * p.length());
                 if li == 0 {
                     let w = world[i].transform_point3(p);
@@ -1741,3 +2011,448 @@ pub fn load_pack_model(
 mod anchor_tests;
 #[cfg(test)]
 mod tests;
+
+/// A minimal writer of skinned test models (WP11.7e-1): one skinned mesh of one primitive under
+/// the level root, a chain or tree of joint nodes, the skin and its clips. For fixtures only (the
+/// engine's tests and `sf_asset_check`'s); not a general exporter.
+pub mod skinned_writer {
+    /// A joint node: name, parent joint (`None` = under the level root), translation and an
+    /// optional rotation quaternion `[x, y, z, w]`.
+    #[derive(Clone, Debug, Default)]
+    pub struct JointNode {
+        pub name: String,
+        pub parent: Option<usize>,
+        pub translation: [f32; 3],
+        pub rotation: Option<[f32; 4]>,
+        /// Written as `scale` when set (refusal tests).
+        pub scale: Option<[f32; 3]>,
+    }
+
+    /// One channel: the joint it moves, `"translation"`, `"rotation"`, `"scale"` or `"weights"`,
+    /// the interpolation (`"LINEAR"`, `"STEP"`, `"CUBICSPLINE"`), the key times and the values
+    /// flat (3 or 4 per key).
+    #[derive(Clone, Debug, Default)]
+    pub struct ChannelSpec {
+        pub joint: usize,
+        pub path: String,
+        pub interpolation: String,
+        pub times: Vec<f32>,
+        pub values: Vec<f32>,
+    }
+
+    #[derive(Clone, Debug, Default)]
+    pub struct ClipSpec {
+        pub name: String,
+        pub channels: Vec<ChannelSpec>,
+    }
+
+    /// The whole model, written as `<name>_LOD0` with a skinned `body` mesh node.
+    #[derive(Clone, Debug, Default)]
+    pub struct SkinnedSpec {
+        pub name: String,
+        pub color: [f32; 3],
+        pub positions: Vec<[f32; 3]>,
+        pub normals: Vec<[f32; 3]>,
+        pub indices: Vec<u32>,
+        pub joints_attr: Vec<[u16; 4]>,
+        pub weights: Vec<[f32; 4]>,
+        pub joints: Vec<JointNode>,
+        /// Column-major, one per joint; `None` writes the skin without them.
+        pub inverse_bind: Option<Vec<[f32; 16]>>,
+        pub clips: Vec<ClipSpec>,
+        /// Also write a morph target on the primitive (a refusal test).
+        pub morph_target: bool,
+        /// Also write `JOINTS_1`/`WEIGHTS_1` (a refusal test).
+        pub second_influences: bool,
+        /// Levels of detail: every level is a root `<name>_LOD<n>` with its own skinned `body`
+        /// mesh node on the one skin; the joints hang under `_LOD0` only. 0 is read as 1.
+        pub lods: usize,
+        /// The triangles from this index on (a multiple of 3) are a second primitive with a
+        /// second material named `team` (`None` = one primitive, one material).
+        pub team_from: Option<usize>,
+        /// Translation of every level root (`[0; 3]` = none).
+        pub root_translation: [f32; 3],
+        /// Translation of the skinned mesh nodes, which glTF ignores (`[0; 3]` = none).
+        pub body_translation: [f32; 3],
+        /// The skin's joint list as indices into `joints` (`None` = `joints` in order). Joint
+        /// attributes and inverse bind matrices follow this list, as in glTF.
+        pub skin_order: Option<Vec<usize>>,
+        /// Also write a second skin (a refusal test).
+        pub second_skin: bool,
+        /// Put the mesh and the skin on the level root itself (a refusal test).
+        pub skin_on_root: bool,
+    }
+
+    struct Bin {
+        bin: Vec<u8>,
+        views: Vec<String>,
+        accessors: Vec<String>,
+    }
+
+    impl Bin {
+        /// An accessor of `component` (glTF component type) and `kind` over `bytes`.
+        fn push(
+            &mut self,
+            bytes: &[u8],
+            component: u32,
+            count: usize,
+            kind: &str,
+            extra: &str,
+        ) -> usize {
+            while !self.bin.len().is_multiple_of(4) {
+                self.bin.push(0);
+            }
+            let offset = self.bin.len();
+            self.bin.extend_from_slice(bytes);
+            self.views.push(format!(
+                "{{\"buffer\":0,\"byteOffset\":{offset},\"byteLength\":{}}}",
+                bytes.len()
+            ));
+            self.accessors.push(format!(
+                "{{\"bufferView\":{},\"componentType\":{component},\"count\":{count},\"type\":\"{kind}\"{extra}}}",
+                self.views.len() - 1
+            ));
+            self.accessors.len() - 1
+        }
+
+        fn floats(&mut self, v: &[f32], per: usize, kind: &str, extra: &str) -> usize {
+            let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+            self.push(&bytes, 5126, v.len() / per, kind, extra)
+        }
+    }
+
+    fn f(v: f32) -> String {
+        format!("{v:?}")
+    }
+
+    /// The `.glb` bytes of `spec`.
+    pub fn write(spec: &SkinnedSpec) -> Vec<u8> {
+        let mut b = Bin {
+            bin: Vec::new(),
+            views: Vec::new(),
+            accessors: Vec::new(),
+        };
+        let flat3 = |v: &[[f32; 3]]| v.iter().flatten().copied().collect::<Vec<f32>>();
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for p in &spec.positions {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let bounds = format!(
+            ",\"min\":[{}],\"max\":[{}]",
+            lo.map(f).join(","),
+            hi.map(f).join(",")
+        );
+        let pos = b.floats(&flat3(&spec.positions), 3, "VEC3", &bounds);
+        let nor = b.floats(&flat3(&spec.normals), 3, "VEC3", "");
+        let joint_bytes: Vec<u8> = spec
+            .joints_attr
+            .iter()
+            .flatten()
+            .flat_map(|j| j.to_le_bytes())
+            .collect();
+        let jnt = b.push(&joint_bytes, 5123, spec.joints_attr.len(), "VEC4", "");
+        let wflat: Vec<f32> = spec.weights.iter().flatten().copied().collect();
+        let wgt = b.floats(&wflat, 4, "VEC4", "");
+        let split = spec.team_from.unwrap_or(spec.indices.len());
+        let mut index_accessors = Vec::new();
+        for part in [&spec.indices[..split], &spec.indices[split..]] {
+            if part.is_empty() {
+                continue;
+            }
+            let bytes: Vec<u8> = part.iter().flat_map(|i| i.to_le_bytes()).collect();
+            index_accessors.push(b.push(&bytes, 5125, part.len(), "SCALAR", ""));
+        }
+        let mut attributes =
+            format!("\"POSITION\":{pos},\"NORMAL\":{nor},\"JOINTS_0\":{jnt},\"WEIGHTS_0\":{wgt}");
+        if spec.second_influences {
+            attributes.push_str(&format!(",\"JOINTS_1\":{jnt},\"WEIGHTS_1\":{wgt}"));
+        }
+        let targets = if spec.morph_target {
+            format!(",\"targets\":[{{\"POSITION\":{pos}}}]")
+        } else {
+            String::new()
+        };
+        // Nodes: per level its root (2n) and its skinned mesh (2n + 1), then the joints.
+        let lods = spec.lods.max(1);
+        let first = 2 * lods;
+        let mut nodes = Vec::new();
+        for n in 0..lods {
+            let mut root_children = vec![2 * n + 1];
+            if n == 0 {
+                for (i, j) in spec.joints.iter().enumerate() {
+                    if j.parent.is_none() {
+                        root_children.push(i + first);
+                    }
+                }
+            }
+            let on_root = if spec.skin_on_root {
+                ",\"mesh\":0,\"skin\":0"
+            } else {
+                ""
+            };
+            nodes.push(format!(
+                "{{\"name\":\"{}_LOD{n}\",\"translation\":[{}],\"children\":[{}]{on_root}}}",
+                spec.name,
+                spec.root_translation.map(f).join(","),
+                root_children
+                    .iter()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ));
+            nodes.push(format!(
+                "{{\"name\":\"body_LOD{n}\",\"translation\":[{}],\"mesh\":0,\"skin\":0}}",
+                spec.body_translation.map(f).join(",")
+            ));
+        }
+        for (i, j) in spec.joints.iter().enumerate() {
+            let children: Vec<String> = spec
+                .joints
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.parent == Some(i))
+                .map(|(k, _)| (k + first).to_string())
+                .collect();
+            let mut members = vec![
+                format!("\"name\":\"{}\"", j.name),
+                format!("\"translation\":[{}]", j.translation.map(f).join(",")),
+            ];
+            if let Some(r) = j.rotation {
+                members.push(format!("\"rotation\":[{}]", r.map(f).join(",")));
+            }
+            if let Some(s) = j.scale {
+                members.push(format!("\"scale\":[{}]", s.map(f).join(",")));
+            }
+            if !children.is_empty() {
+                members.push(format!("\"children\":[{}]", children.join(",")));
+            }
+            nodes.push(format!("{{{}}}", members.join(",")));
+        }
+        let order: Vec<usize> = spec
+            .skin_order
+            .clone()
+            .unwrap_or_else(|| (0..spec.joints.len()).collect());
+        let joint_list: Vec<String> = order.iter().map(|i| (i + first).to_string()).collect();
+        let second_skin = if spec.second_skin {
+            format!(",{{\"joints\":[{first}]}}")
+        } else {
+            String::new()
+        };
+        let ibm = match &spec.inverse_bind {
+            Some(m) => {
+                let flat: Vec<f32> = m.iter().flatten().copied().collect();
+                let at = b.floats(&flat, 16, "MAT4", "");
+                format!(",\"inverseBindMatrices\":{at}")
+            }
+            None => String::new(),
+        };
+        let mut animations = Vec::new();
+        for clip in &spec.clips {
+            let (mut channels, mut samplers) = (Vec::new(), Vec::new());
+            for (k, ch) in clip.channels.iter().enumerate() {
+                let t_max = ch.times.iter().copied().fold(0.0, f32::max);
+                let t_min = ch.times.iter().copied().fold(f32::MAX, f32::min);
+                let input = b.floats(
+                    &ch.times,
+                    1,
+                    "SCALAR",
+                    &format!(",\"min\":[{}],\"max\":[{}]", f(t_min), f(t_max)),
+                );
+                let (per, kind) = match ch.path.as_str() {
+                    "rotation" => (4, "VEC4"),
+                    "weights" => (1, "SCALAR"),
+                    _ => (3, "VEC3"),
+                };
+                let output = b.floats(&ch.values, per, kind, "");
+                samplers.push(format!(
+                    "{{\"input\":{input},\"output\":{output},\"interpolation\":\"{}\"}}",
+                    ch.interpolation
+                ));
+                channels.push(format!(
+                    "{{\"sampler\":{k},\"target\":{{\"node\":{},\"path\":\"{}\"}}}}",
+                    ch.joint + first,
+                    ch.path
+                ));
+            }
+            animations.push(format!(
+                "{{\"name\":\"{}\",\"channels\":[{}],\"samplers\":[{}]}}",
+                clip.name,
+                channels.join(","),
+                samplers.join(",")
+            ));
+        }
+        let animations = if animations.is_empty() {
+            String::new()
+        } else {
+            format!(",\"animations\":[{}]", animations.join(","))
+        };
+        while !b.bin.len().is_multiple_of(4) {
+            b.bin.push(0);
+        }
+        let [r, g, bl] = spec.color;
+        let primitives: Vec<String> = index_accessors
+            .iter()
+            .enumerate()
+            .map(|(m, idx)| {
+                format!(
+                    "{{\"attributes\":{{{attributes}}},\"indices\":{idx},\"material\":{m}{targets}}}"
+                )
+            })
+            .collect();
+        let scene_nodes: Vec<String> = (0..lods).map(|n| (2 * n).to_string()).collect();
+        let mut json = format!(
+            "{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\
+             \"nodes\":[{}],\"meshes\":[{{\"primitives\":[{}]}}],\
+             \"materials\":[{{\"name\":\"paint\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]}}}},\
+             {{\"name\":\"team\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[1.0,1.0,1.0,1.0]}}}}],\
+             \"skins\":[{{\"joints\":[{}]{ibm}}}{second_skin}]{animations},\
+             \"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
+            scene_nodes.join(","),
+            nodes.join(","),
+            primitives.join(","),
+            f(r),
+            f(g),
+            f(bl),
+            joint_list.join(","),
+            b.accessors.join(","),
+            b.views.join(","),
+            b.bin.len()
+        )
+        .into_bytes();
+        while !json.len().is_multiple_of(4) {
+            json.push(b' ');
+        }
+        let total = 12 + 8 + json.len() + 8 + b.bin.len();
+        let mut out = Vec::with_capacity(total);
+        out.extend_from_slice(b"glTF");
+        out.extend_from_slice(&2u32.to_le_bytes());
+        out.extend_from_slice(&(total as u32).to_le_bytes());
+        out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"JSON");
+        out.extend_from_slice(&json);
+        out.extend_from_slice(&(b.bin.len() as u32).to_le_bytes());
+        out.extend_from_slice(b"BIN\0");
+        out.extend_from_slice(&b.bin);
+        out
+    }
+
+    /// A box `x, z in [-w, w]`, `y in [y0, y1]`, all its vertices on `joint` with weight 1:
+    /// 24 vertices (flat faces), 36 indices, appended to `spec`.
+    pub fn push_box(spec: &mut SkinnedSpec, w: f32, y0: f32, y1: f32, joint: u16) {
+        push_cuboid(spec, [-w, y0, -w], [w, y1, w], joint);
+    }
+
+    /// The box `lo..hi` on `joint` with weight 1 (24 vertices, 36 indices).
+    pub fn push_cuboid(spec: &mut SkinnedSpec, lo: [f32; 3], hi: [f32; 3], joint: u16) {
+        let ([x0, y0, z0], [x1, y1, z1]) = (lo, hi);
+        let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
+            (
+                [0.0, 1.0, 0.0],
+                [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
+            ),
+            (
+                [0.0, -1.0, 0.0],
+                [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+            ),
+            (
+                [1.0, 0.0, 0.0],
+                [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
+            ),
+            (
+                [-1.0, 0.0, 0.0],
+                [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
+            ),
+            (
+                [0.0, 0.0, 1.0],
+                [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+            ),
+            (
+                [0.0, 0.0, -1.0],
+                [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]],
+            ),
+        ];
+        for (n, corners) in faces {
+            let base = spec.positions.len() as u32;
+            for c in corners {
+                spec.positions.push(c);
+                spec.normals.push(n);
+                spec.joints_attr.push([joint, 0, 0, 0]);
+                spec.weights.push([1.0, 0.0, 0.0, 0.0]);
+            }
+            spec.indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+
+    /// The column-major translation matrix by `t`.
+    pub fn translation(t: [f32; 3]) -> [f32; 16] {
+        [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, t[0], t[1], t[2], 1.0,
+        ]
+    }
+
+    /// The test bar (WP11.7e-1): two joints, `root` at the origin and `tip` at `(0, 1, 0)` under
+    /// it; a box `y 0..1` on `root` and a box `y 1..2` on `tip`, both 0.2 wide, in `color`. Clips:
+    /// - `bend` (1 s, LINEAR): `tip` turns from 0 to 90 degrees about `+Z`;
+    /// - `jump` (2/30 s, LINEAR): `root` moves `x` 0 -> 1 -> 0 over its keys, two frames;
+    /// - `lift` (0.5 s, STEP): `root` at `y` 0 until 0.25 s, then 0.5.
+    pub fn bar(color: [f32; 3]) -> SkinnedSpec {
+        let mut spec = SkinnedSpec {
+            name: "bar".into(),
+            color,
+            joints: vec![
+                JointNode {
+                    name: "root".into(),
+                    ..JointNode::default()
+                },
+                JointNode {
+                    name: "tip".into(),
+                    parent: Some(0),
+                    translation: [0.0, 1.0, 0.0],
+                    ..JointNode::default()
+                },
+            ],
+            inverse_bind: Some(vec![translation([0.0; 3]), translation([0.0, -1.0, 0.0])]),
+            ..SkinnedSpec::default()
+        };
+        push_box(&mut spec, 0.1, 0.0, 1.0, 0);
+        push_box(&mut spec, 0.1, 1.0, 2.0, 1);
+        let half = std::f32::consts::FRAC_PI_4;
+        spec.clips = vec![
+            ClipSpec {
+                name: "bend".into(),
+                channels: vec![ChannelSpec {
+                    joint: 1,
+                    path: "rotation".into(),
+                    interpolation: "LINEAR".into(),
+                    times: vec![0.0, 1.0],
+                    values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, half.sin(), half.cos()],
+                }],
+            },
+            ClipSpec {
+                name: "jump".into(),
+                channels: vec![ChannelSpec {
+                    joint: 0,
+                    path: "translation".into(),
+                    interpolation: "LINEAR".into(),
+                    times: vec![0.0, 1.0 / 30.0, 2.0 / 30.0],
+                    values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                }],
+            },
+            ClipSpec {
+                name: "lift".into(),
+                channels: vec![ChannelSpec {
+                    joint: 0,
+                    path: "translation".into(),
+                    interpolation: "STEP".into(),
+                    times: vec![0.0, 0.25, 0.5],
+                    values: vec![0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.5, 0.0],
+                }],
+            },
+        ];
+        spec
+    }
+}

@@ -11,7 +11,8 @@
 //! - the cache: the same image in two parts uploads once, two different
 //!   images twice;
 //! - the loader refuses an external image URI, an oversized texture, a skin
-//!   and an animation clip, each with its own message.
+//!   no mesh uses and an animation clip without a skin (WP11.7e-1), each with
+//!   its own message.
 
 use glam::{Mat4, Vec3};
 use sf_render::glb::writer::{self, Image, Node, Prim, Scene};
@@ -495,12 +496,17 @@ fn the_loader_refuses_what_it_cannot_draw_with_a_message() {
 
     let mut skin = textured(quadrant_image());
     skin.extra_json = ",\"skins\":[{\"joints\":[0]}]".into();
-    assert!(message(&skin).contains("skins"), "{}", message(&skin));
+    assert!(
+        message(&skin).contains("skins: a skin that no mesh node uses"),
+        "{}",
+        message(&skin)
+    );
 
     let mut clip = textured(quadrant_image());
     clip.extra_json = ",\"animations\":[{\"channels\":[],\"samplers\":[]}]".into();
     assert!(
-        message(&clip).contains("animation clips"),
+        message(&clip)
+            .contains("animation clips without a skin (only skinned models are animated)"),
         "{}",
         message(&clip)
     );
