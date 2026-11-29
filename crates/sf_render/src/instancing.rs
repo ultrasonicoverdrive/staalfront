@@ -64,6 +64,7 @@ use crate::pick::{
     ray_hits_aabb, ray_obb, rect_hits_icon, rect_hits_model,
 };
 use crate::scene::{Instance, MeshKind};
+use crate::shadow::{ShadowClass, ShadowInstance, ShadowSpec};
 use crate::style::Style;
 
 /// Tile edge in metres; equals the terrain chunk size (32 terrain cells of
@@ -105,6 +106,8 @@ pub struct Motion {
     /// A structure (or its wreck or ghost): drawn at [`FrameView::structure_scale`]
     /// instead of [`FrameView::model_scale`] (zoom fix round 3).
     structure: bool,
+    /// Which class of contact shadow the unit gets (WP11.7a); a vehicle unless the caller says.
+    shadow_class: ShadowClass,
 }
 
 impl Motion {
@@ -131,7 +134,20 @@ impl Motion {
             turret: None,
             barrel_pitch: 0.0,
             structure: false,
+            shadow_class: ShadowClass::default(),
         }
+    }
+
+    /// The same motion with the class of its contact shadow (WP11.7a): the factors of
+    /// `shadow_look.ron` for infantry, vehicles or vessels. Structures get no shadow whatever this says.
+    pub fn with_shadow_class(mut self, class: ShadowClass) -> Self {
+        self.shadow_class = class;
+        self
+    }
+
+    /// The class of the unit's contact shadow ([`Motion::with_shadow_class`]).
+    pub fn shadow_class(&self) -> ShadowClass {
+        self.shadow_class
     }
 
     /// The same motion for a unit whose turret turns apart from the hull (WP4.5):
@@ -257,11 +273,18 @@ pub struct InstanceStats {
     /// Model instances submitted (one per part of a unit drawn as a model;
     /// equal to `models` for single-mesh models).
     pub part_instances: u32,
+    /// Contact shadows submitted (WP11.7a): one per unit drawn as a model, none for structures. They
+    /// are drawn in one call.
+    pub shadows: u32,
 }
 
 impl InstanceStats {
     /// Draw calls needed for the visible instances: one per non-empty
     /// instance list (a mesh kind at a level of detail) plus one for the icons.
+    ///
+    /// **The contact shadows (WP11.7a) are not in it**: they are one more call, made by the renderer
+    /// (`DrawStats::shadow_draw_calls`), which `DrawStats::total_draw_calls` counts and this does not.
+    /// `shadows` says how many instances that call draws.
     pub fn draw_calls(&self) -> u32 {
         self.model_draw_calls + self.icon_draw_calls
     }
@@ -455,6 +478,9 @@ pub struct Instancer {
     /// The slots of `motions` rise strictly from first to last (true for the game's entities followed by
     /// its wrecks), so [`Instancer::anchor_world`] can search them by halving.
     slots_ascending: bool,
+    /// The look of the contact shadows (WP11.7a) and the ones of the last build.
+    shadow_look: sf_data::shadow_look::ShadowLook,
+    shadows: Vec<ShadowInstance>,
 }
 
 /// `(footprint, tallest)` of a style and its models: half the diagonal of
@@ -560,7 +586,25 @@ impl Instancer {
             visible_tiles: Vec::new(),
             aim: None,
             slots_ascending: true,
+            shadow_look: sf_data::shadow_look::ShadowLook::embedded(),
+            shadows: Vec::new(),
         }
+    }
+
+    /// Swap the look of the contact shadows (WP11.7a), e.g. to switch them off or to try a table of
+    /// one's own; the next build uses it. The shipped one is `assets/config/shadow_look.ron`.
+    pub fn set_shadow_look(&mut self, look: sf_data::shadow_look::ShadowLook) {
+        self.shadow_look = look;
+    }
+
+    /// The look of the contact shadows in use.
+    pub fn shadow_look(&self) -> &sf_data::shadow_look::ShadowLook {
+        &self.shadow_look
+    }
+
+    /// The contact shadows of the last build: one per unit drawn as a model, one draw call.
+    pub fn shadow_instances(&self) -> &[ShadowInstance] {
+        &self.shadows
     }
 
     /// The WP1.10 demo of the part hierarchy: every turret turns towards
@@ -897,6 +941,7 @@ impl Instancer {
             list.clear();
         }
         self.icons.clear();
+        self.shadows.clear();
         self.records.clear();
         self.visible_tiles.clear();
         let blend = view.blend;
@@ -1016,6 +1061,46 @@ impl Instancer {
                     }
                     stats.per_lod[usize::from(level).min(MAX_LODS - 1)] += 1;
                     stats.models += 1;
+                    // The contact shadow (WP11.7a): under every unit drawn as a model, none under a
+                    // structure. The ellipse is the model's drawn box (bounds times the model scale),
+                    // centred on the box's middle, on the ground there, its corners on the terrain under them.
+                    if !m.structure && self.shadow_look.enabled && m.shadow_class.casts() {
+                        let k = view.scale_for(false);
+                        let footprint = [geom.size[0] * k, geom.size[2] * k];
+                        let mid = offset_point(
+                            Vec3::new(x, y, z),
+                            steps,
+                            [geom.offset[0] * k, geom.offset[1] * k],
+                        );
+                        let gy = ground(mid.x, mid.z);
+                        // The terrain under the four corners of the ellipse's bounding rectangle, in the
+                        // shader's corner order: the decal is laid on it, slope and bumps alike.
+                        let [along, across] = crate::shadow::half_extents(
+                            &self.shadow_look,
+                            m.shadow_class,
+                            footprint,
+                        );
+                        let (sn, cs) = (steps * (TAU / 256.0)).sin_cos();
+                        let corner = |a: f32, c: f32| {
+                            let (la, lc) = (a * along, c * across);
+                            ground(mid.x + cs * la - sn * lc, mid.z + sn * la + cs * lc)
+                        };
+                        let corners = crate::shadow::CORNERS.map(|[a, c]| corner(a, c));
+                        if let Some(s) = crate::shadow::make(
+                            &self.shadow_look,
+                            &ShadowSpec {
+                                class: m.shadow_class,
+                                centre: [mid.x, gy, mid.z],
+                                steps,
+                                footprint,
+                                corners,
+                                weight,
+                            },
+                        ) {
+                            self.shadows.push(s);
+                            stats.shadows += 1;
+                        }
+                    }
                 }
                 if icons_on {
                     drawn.icon_index = self.icons.len() as u32;

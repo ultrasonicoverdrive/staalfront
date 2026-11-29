@@ -1250,7 +1250,8 @@ pub fn motion_of(looks: &Looks, snap: &SimSnapshot, v: &EntityView) -> Motion {
         v.prev_facing,
         v.facing,
     )
-    .with_id(UnitId::from_parts(v.id.index(), v.id.generation()));
+    .with_id(UnitId::from_parts(v.id.index(), v.id.generation()))
+    .with_shadow_class(looks.shadow_class(v));
     // A turret the simulation turns (WP4.5) drives the model's turret part.
     match v.turret {
         Some(t) => motion.with_turret(t.prev_facing, t.facing),

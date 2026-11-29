@@ -68,6 +68,7 @@ pub mod renderer;
 pub mod scene;
 #[cfg(debug_assertions)]
 mod shader_watch;
+pub mod shadow;
 pub mod style;
 pub mod terrain;
 mod terrain_gpu;
@@ -94,6 +95,7 @@ pub use renderer::{
     AcquireOutcome, AllocStats, DebugView, DrawStats, EMBEDDED_SHADER, FrameTarget, PresentInfo,
     Renderer,
 };
+pub use shadow::{ShadowClass, ShadowInstance};
 pub use style::Style;
 /// Re-exported so callers can name wgpu types (e.g. `SurfaceTarget`) without a second dependency.
 pub use wgpu;
