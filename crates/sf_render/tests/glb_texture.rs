@@ -867,3 +867,49 @@ fn the_loader_refuses_a_mask_that_says_two_things() {
         "{m}"
     );
 }
+
+/// The picture of `docs/screenshots/wp11.7c/team_mask.png` (written when
+/// `SF_SAVE_SHOTS=<dir>` is set; the checks run always): three panels at 4x,
+/// left the texture colour channels as painted (alpha dropped), then the
+/// model with a blue and with an orange player colour.
+#[test]
+fn the_team_mask_picture() {
+    let model = load(&textured(mask_image())).unwrap();
+    let mut r = renderer();
+    let blue = draw_tinted(&mut r, &model, Vec3::ZERO, 1.0, 0.5, rgba(BLUE));
+    let orange = draw_tinted(&mut r, &model, Vec3::ZERO, 1.0, 0.5, rgba(ORANGE));
+    let tex = model.levels[0].parts[0].mesh.texture.clone().unwrap();
+    let side = SIZE as usize;
+    let scale = 4usize;
+    let (w, h) = (3 * side * scale, side * scale);
+    let mut out = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let (panel, px_x) = (x / (side * scale), (x / scale) % side);
+            let px_y = y / scale;
+            let p: [u8; 4] = match panel {
+                0 => {
+                    let at = (px_y * side + px_x) * 4;
+                    let t = tex.rgba();
+                    [t[at], t[at + 1], t[at + 2], 255]
+                }
+                1 => blue[px_y * side + px_x],
+                _ => orange[px_y * side + px_x],
+            };
+            out[(y * w + x) * 4..][..4].copy_from_slice(&[p[0], p[1], p[2], 255]);
+        }
+    }
+    // Panels differ only where the mask is: the unmasked quadrants are equal.
+    for (x, y) in [(16, 16), (48, 48)] {
+        assert_eq!(blue[y * side + x], orange[y * side + x]);
+    }
+    if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("team_mask.png"),
+            texture::encode_png(w as u32, h as u32, &out),
+        )
+        .unwrap();
+    }
+}
