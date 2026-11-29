@@ -1208,3 +1208,34 @@ fn crowd_counters_at_their_maximum_restore_and_step() {
         );
     }
 }
+
+/// WP13.1h: a world save with a route that waits for a search but has ticket 0 is refused by
+/// `World::restore` (the route check reached through the whole restore, not only `Route::restore`).
+#[test]
+fn a_waiting_route_without_a_ticket_is_refused_by_the_world_restore() {
+    let w = busy(fresh(), 40);
+    let slot = (0..w.entities.len())
+        .find(|&i| w.entities.alive[i] && i < w.entities.route.len())
+        .expect("a slot with a route");
+    for (state, complete) in [
+        (crate::path::RouteState::Wanted, false),
+        (crate::path::RouteState::Active, false),
+    ] {
+        let mut bad = w.clone();
+        bad.entities.route[slot].state = state;
+        bad.entities.route[slot].complete = complete;
+        bad.entities.route[slot].ticket = 0;
+        assert_eq!(
+            World::restore(fresh(), &bad.save().unwrap()).err(),
+            Some(SaveError::Corrupt(
+                "a route that waits for a search has no ticket"
+            )),
+            "{state:?}"
+        );
+        bad.entities.route[slot].ticket = 1;
+        assert!(
+            World::restore(fresh(), &bad.save().unwrap()).is_ok(),
+            "{state:?} with a ticket"
+        );
+    }
+}

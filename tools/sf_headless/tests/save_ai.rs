@@ -461,7 +461,14 @@ fn every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound()
         },
         |s, b| s.scout = Some(EntityId::new(b.slots, 0)),
     );
-    // WP13.1h: a dead entity (an older generation) is kept, a future one refused.
+    // WP13.1h: a dead entity (an older generation than its slot) is kept as it is.
+    let reused = (0..b.slots as usize)
+        .find(|&i| b.generations[i] > 0)
+        .expect("ai_raid_guard reuses a slot");
+    let mut old = s.clone();
+    old.scout = Some(EntityId::new(reused as u32, b.generations[reused] - 1));
+    assert_eq!(outcome(&old, b).as_ref(), Ok(&old), "an older generation");
+    // WP13.1h: a future one is refused.
     refuses(
         &base,
         "an entity id from a later generation than its slot",

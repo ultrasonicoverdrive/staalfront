@@ -1046,3 +1046,36 @@ fn a_saved_match_path_outside_the_assets_is_not_followed() {
         assert_eq!(save::saved_match_path(bad, root), None, "{bad:?}");
     }
 }
+
+/// WP13.1h: `prepare_load` itself refuses a save whose section `I` names its match outside the assets, and
+/// takes a plain relative name under the assets.
+#[test]
+fn prepare_load_does_not_follow_a_match_path_outside_the_assets() {
+    let dir = scratch("outside_path");
+    let write = |file: &str, name: &str| {
+        let identity = savefile::Identity {
+            kind: savefile::SaveKind::Match,
+            name: name.to_owned(),
+            ai_level: None,
+            seed: 1,
+            cells: (8, 8),
+            speed_raw: 1,
+            local_player: 0,
+        };
+        let bytes = savefile::write_bytes(&identity, 0, Tick(1), 0, &[], &[], &[], &[]).unwrap();
+        let path = dir.join(file);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    for (file, name) in [("abs.sav", "/etc/passwd"), ("up.sav", "../x.ron")] {
+        let path = write(file, name);
+        let mut o = options(&format!("--load {}", path.display()));
+        let refused = prepare_load(&mut o).unwrap_err();
+        assert!(refused.contains("give --match"), "{name}: {refused}");
+        assert_eq!(o.match_file, None, "{name}: no match taken from the file");
+    }
+    let path = write("rel.sav", "matches/m1_ai.ron");
+    let mut o = options(&format!("--load {}", path.display()));
+    prepare_load(&mut o).unwrap();
+    assert_eq!(o.match_file, Some(Some(assets().join("matches/m1_ai.ron"))));
+}

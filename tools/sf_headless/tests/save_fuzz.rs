@@ -1,42 +1,56 @@
 //! WP13.1h: a deterministic fuzz-style sweep over hand-made save files (`docs/rules/save.md`, "WP13.1h:
 //! hand-made files").
 //!
-//! Real save files of several CI scenarios at several ticks are mutated in three places:
+//! Real save files of CI scenarios are mutated in three places:
 //!
 //! * **world**: inside each section of the world's own save (section `W` of the file), handed straight to
 //!   `World::restore` (a hand-made file also fixes the tick and checksum copies in section `I`, so the copy
 //!   check of `savefile::load` is no defence here);
 //! * **AI**: inside each AI's bytes, restored with `Ai::restore` next to the unmutated world;
 //! * **file**: inside the container sections `I`, `A`, `L` and `H`, the trailer hash written again, through
-//!   `savefile::load`.
+//!   `savefile::load`. A scenario's section `H` is empty; the game's host state is swept on its own in
+//!   `sf_game` (`every_cut_and_flip_of_the_host_state_is_refused_or_reads_back`).
 //!
-//! The mutations: the body of a section cut at a byte (the section length written to match), a fixed number of
-//! seeded bit flips per section (a splitmix64 stream, no clock, no OS randomness), and two sections' bodies
-//! swapped. Every mutated save must be refused with an error, or load and go on for [`STEPS`] ticks with its AIs
-//! (`run::resume`, the production path) without a panic. The counts are printed; `panicked` must be 0.
+//! The mutations: the body of a section cut at a byte (the section length written to match), seeded bit flips per
+//! section (a splitmix64 stream, no clock, no OS randomness), and two neighbouring sections' bodies swapped.
 //!
-//! In every build a sample runs ([`sweep_in_every_build`]: three scenarios at tick 61, six cut points and six flips
-//! per section); the full sweep (six scenarios at ticks 61, 197 and 401, every cut point, 64 flips per section) is
-//! `full_sweep_release` (ignored: `cargo test --release -p sf_headless --test save_fuzz -- --ignored`).
+//! Each mutant is judged on a thread of its own with a time limit ([`LIMIT`], the hang guard):
+//!
+//! * **refused**: the restore or load gave an error;
+//! * **stopped**: it loaded, and `run::resume` refused to go on (an error, not a panic);
+//! * **ran**: it loaded and went on [`STEPS`] ticks with its AIs. It was then saved again, that file loaded,
+//!   and the reloaded game also went on [`STEPS`] ticks: the two runs must end on the same checksum and AI
+//!   digests (a restored state round-trips like any other);
+//! * a panic, a divergence, a state that cannot be saved or loaded again, or a mutant past [`LIMIT`] fails.
+//!
+//! In every build a small sample runs ([`sweep_in_every_build`]); the full sweep is `full_sweep_release`
+//! (ignored: `cargo test --release -p sf_headless --test save_fuzz -- --ignored`).
 
 mod common;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
 
 use common::scenario_path;
 use sf_headless::run::{RunOptions, resume, run_saving};
-use sf_headless::savefile::{self, Header, Identity, Loaded, read_header};
+use sf_headless::savefile::{self, Header, Identity, Loaded, LoggedCommand, read_header};
 use sf_headless::scenario::Scenario;
 use sf_math::hash::Fnv1a64;
 use sf_sim::World;
 
 /// Ticks a loaded mutated save goes on for.
 const STEPS: u64 = 12;
+/// The hang guard: the most one mutant may take, restore, both runs and the second load together.
+const LIMIT: Duration = Duration::from_secs(120);
 
 /// The bytes before the first section of a world save: magic, version, rules digest, tick, section count.
 const WORLD_HEAD: usize = 4 + 4 + 8 + 8 + 4;
 /// The bytes before the first section of a save file: magic and version.
 const FILE_HEAD: usize = 4 + 4;
+
+/// The panic hook is global: one sweep at a time swaps it.
+static SWEEP: Mutex<()> = Mutex::new(());
 
 /// splitmix64: a seeded stream, the same on every machine.
 struct Stream(u64);
@@ -104,6 +118,14 @@ fn seal(head: &[u8], sections: &[Section]) -> Vec<u8> {
     out
 }
 
+/// The kinds of mutation, for the counts.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    Cut,
+    Flip,
+    Swap,
+}
+
 /// Every mutation of `sections` (all bodies), each handed to `try_one`. `cut_points` bounds the cut points per
 /// section (`usize::MAX`: every one).
 fn mutations(
@@ -111,7 +133,7 @@ fn mutations(
     seed: u64,
     flips: usize,
     cut_points: usize,
-    mut try_one: impl FnMut(&str, Vec<Section>),
+    mut try_one: impl FnMut(Kind, Vec<Section>),
 ) {
     let mut rng = Stream(seed);
     for (i, s) in sections.iter().enumerate() {
@@ -125,7 +147,7 @@ fn mutations(
         while k < n {
             let mut m = sections.to_vec();
             m[i].body.truncate(k);
-            try_one("cut", m);
+            try_one(Kind::Cut, m);
             k += step;
         }
         if n > 0 {
@@ -133,35 +155,53 @@ fn mutations(
                 let mut m = sections.to_vec();
                 let at = rng.below(n);
                 m[i].body[at] ^= 1 << rng.below(8);
-                try_one("flip", m);
+                try_one(Kind::Flip, m);
             }
         }
         if i + 1 < sections.len() {
             let mut m = sections.to_vec();
             let b = m[i + 1].body.clone();
             m[i + 1].body = std::mem::replace(&mut m[i].body, b);
-            try_one("swap", m);
+            try_one(Kind::Swap, m);
         }
     }
 }
 
-#[derive(Default, Debug)]
-struct Counts {
-    refused: u64,
-    loaded: u64,
-    panicked: Vec<String>,
+/// What became of one mutant.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    Refused,
+    Stopped,
+    Ran,
+    /// A defect: a panic, a divergence, a state that cannot be saved or loaded again.
+    Failed(String),
 }
 
-/// One saved game to mutate.
+#[derive(Default, Debug)]
+struct Counts {
+    saves: u64,
+    refused: u64,
+    stopped: u64,
+    ran: u64,
+    /// Mutants per kind (cut, flip, swap).
+    per_kind: [u64; 3],
+    failed: Vec<String>,
+}
+
+/// One saved game to mutate, with what it loads to.
 struct Saved {
     name: String,
     scenario: Scenario,
     fresh: World,
     identity: Identity,
     file: Vec<u8>,
+    header: Header,
+    world: World,
+    ais: Vec<sf_ai::Ai>,
+    log: Vec<LoggedCommand>,
 }
 
-fn saves(names: &[&str], ticks: &[u64]) -> Vec<Saved> {
+fn saves(names: &[&str], ticks: &[u64]) -> Vec<Arc<Saved>> {
     let mut out = Vec::new();
     for &name in names {
         let scenario =
@@ -186,60 +226,136 @@ fn saves(names: &[&str], ticks: &[u64]) -> Vec<Saved> {
         )
         .unwrap();
         for file in files {
-            out.push(Saved {
+            let loaded =
+                savefile::load(&file, &identity, fresh.clone(), scenario.ais.clone()).unwrap();
+            out.push(Arc::new(Saved {
                 name: name.to_string(),
                 scenario: scenario.clone(),
                 fresh: fresh.clone(),
                 identity: identity.clone(),
+                header: loaded.header,
+                world: loaded.world,
+                ais: loaded.ais,
+                log: loaded.log,
                 file,
-            });
+            }));
         }
     }
     out
 }
 
-/// Goes on from `loaded` for [`STEPS`] ticks.
-fn go_on(saved: &Saved, loaded: Loaded) {
-    let options = RunOptions {
-        ticks: loaded.world.tick().0 + STEPS,
-        every: 1,
-    };
-    let _ = resume(&saved.scenario, &options, loaded, |_| {}, |_, _| {});
+/// A mutant: what was mutated, as the bytes the loader reads.
+enum Mutant {
+    World(Vec<u8>),
+    Ai(usize, Vec<u8>),
+    File(Vec<u8>),
 }
 
-fn record(counts: &mut Counts, what: String, run: impl FnOnce() -> bool) {
-    match catch_unwind(AssertUnwindSafe(run)) {
-        Ok(true) => counts.loaded += 1,
-        Ok(false) => counts.refused += 1,
-        Err(e) => {
+/// The mutant restored as the loader would, or `None` when refused.
+fn restore(s: &Saved, m: &Mutant) -> Option<Loaded> {
+    let loaded = |world: World, ais: Vec<sf_ai::Ai>| Loaded {
+        header: s.header.clone(),
+        world,
+        ais,
+        log: s.log.clone(),
+        host: Vec::new(),
+    };
+    match m {
+        Mutant::World(bytes) => {
+            let world = World::restore(s.fresh.clone(), bytes).ok()?;
+            let mut ais = Vec::new();
+            for (i, ai) in s.ais.iter().enumerate() {
+                let fresh = s.scenario.ais[i].clone();
+                ais.push(sf_ai::Ai::restore(fresh, &ai.save().ok()?, &world).ok()?);
+            }
+            Some(loaded(world, ais))
+        }
+        Mutant::Ai(i, bytes) => {
+            let world = s.world.clone();
+            let mut ais = s.ais.clone();
+            ais[*i] = sf_ai::Ai::restore(s.scenario.ais[*i].clone(), bytes, &world).ok()?;
+            Some(loaded(world, ais))
+        }
+        Mutant::File(bytes) => {
+            savefile::load(bytes, &s.identity, s.fresh.clone(), s.scenario.ais.clone()).ok()
+        }
+    }
+}
+
+/// Goes on [`STEPS`] ticks: the final checksum and AI digests, or `None` when `resume` refuses.
+fn go_on(s: &Saved, l: Loaded) -> Option<(u64, Vec<(u8, u64)>)> {
+    let options = RunOptions {
+        ticks: l.world.tick().0 + STEPS,
+        every: STEPS,
+    };
+    let f = resume(&s.scenario, &options, l, |_| {}, |_, _| {}).ok()?;
+    Some((f.outcome.final_checksum, f.outcome.ai_digests))
+}
+
+fn judge(s: &Saved, m: &Mutant) -> Verdict {
+    let Some(l) = restore(s, m) else {
+        return Verdict::Refused;
+    };
+    let again = match savefile::write(&s.identity, &l.world, &l.ais, &l.log) {
+        Ok(b) => b,
+        Err(e) => return Verdict::Failed(format!("cannot be saved again: {e}")),
+    };
+    let Some(first) = go_on(s, l) else {
+        return Verdict::Stopped;
+    };
+    let reloaded =
+        match savefile::load(&again, &s.identity, s.fresh.clone(), s.scenario.ais.clone()) {
+            Ok(r) => r,
+            Err(e) => return Verdict::Failed(format!("its own save is refused: {e}")),
+        };
+    match go_on(s, reloaded) {
+        Some(second) if second == first => Verdict::Ran,
+        other => Verdict::Failed(format!("diverged after a reload: {first:?} {other:?}")),
+    }
+}
+
+/// Judges `m` on a thread of its own: a panic is caught, a mutant past [`LIMIT`] is a hang.
+fn judged(s: &Arc<Saved>, m: Mutant) -> Verdict {
+    let (tx, rx) = mpsc::channel();
+    let s = Arc::clone(s);
+    std::thread::spawn(move || {
+        let v = catch_unwind(AssertUnwindSafe(|| judge(&s, &m))).unwrap_or_else(|e| {
             let msg = e
                 .downcast_ref::<String>()
                 .cloned()
                 .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
                 .unwrap_or_default();
-            eprintln!("PANIC {what}: {msg}");
-            counts.panicked.push(format!("{what}: {msg}"));
+            Verdict::Failed(format!("panic: {msg}"))
+        });
+        let _ = tx.send(v);
+    });
+    rx.recv_timeout(LIMIT)
+        .unwrap_or_else(|_| Verdict::Failed(format!("no verdict within {LIMIT:?}")))
+}
+
+fn count(counts: &mut Counts, what: String, kind: Kind, v: Verdict) {
+    counts.per_kind[kind as usize] += 1;
+    match v {
+        Verdict::Refused => counts.refused += 1,
+        Verdict::Stopped => counts.stopped += 1,
+        Verdict::Ran => counts.ran += 1,
+        Verdict::Failed(why) => {
+            eprintln!("FAILED {what}: {why}");
+            counts.failed.push(format!("{what}: {why}"));
         }
     }
 }
 
 fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Counts {
+    let _one = SWEEP.lock().unwrap_or_else(|e| e.into_inner());
     let mut counts = Counts::default();
     let quiet = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     for (n, saved) in saves(names, ticks).iter().enumerate() {
-        let header: Header = read_header(&saved.file).unwrap();
-        let body_end = saved.file.len() - 8;
-        let file_sections = split(&saved.file, FILE_HEAD, body_end);
+        counts.saves += 1;
+        let file_sections = split(&saved.file, FILE_HEAD, saved.file.len() - 8);
         let head = &saved.file[..FILE_HEAD];
-        let loaded = savefile::load(
-            &saved.file,
-            &saved.identity,
-            saved.fresh.clone(),
-            saved.scenario.ais.clone(),
-        )
-        .unwrap();
-        let tag = format!("{}@{}", saved.name, header.tick.0);
+        let tag = format!("{}@{}", saved.name, saved.header.tick.0);
 
         // The world.
         let world_bytes = &file_sections[1].body;
@@ -251,46 +367,16 @@ fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Coun
             flips,
             cut_points,
             |kind, m| {
-                let bytes = join(world_head, &m);
-                let what = format!("{tag} world {kind}");
-                record(&mut counts, what, || {
-                    let Ok(world) = World::restore(saved.fresh.clone(), &bytes) else {
-                        return false;
-                    };
-                    let mut ais = Vec::new();
-                    for ai in &loaded.ais {
-                        let Ok(bytes) = ai.save() else { return false };
-                        let fresh = saved
-                            .scenario
-                            .ais
-                            .iter()
-                            .find(|f| f.player() == ai.player())
-                            .unwrap()
-                            .clone();
-                        match sf_ai::Ai::restore(fresh, &bytes, &world) {
-                            Ok(a) => ais.push(a),
-                            Err(_) => return false,
-                        }
-                    }
-                    let l = Loaded {
-                        header: header.clone(),
-                        world,
-                        ais,
-                        log: loaded.log.clone(),
-                        host: Vec::new(),
-                    };
-                    go_on(saved, l);
-                    true
-                });
+                let v = judged(saved, Mutant::World(join(world_head, &m)));
+                count(&mut counts, format!("{tag} world {kind:?}"), kind, v);
             },
         );
 
         // Each AI's bytes, next to the unmutated world.
-        for (i, ai) in loaded.ais.iter().enumerate() {
-            let bytes = ai.save().unwrap();
+        for (i, ai) in saved.ais.iter().enumerate() {
             let one = [Section {
                 tag: 0,
-                body: bytes,
+                body: ai.save().unwrap(),
             }];
             mutations(
                 &one,
@@ -298,35 +384,12 @@ fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Coun
                 flips * 4,
                 cut_points,
                 |kind, m| {
-                    let what = format!("{tag} ai {} {kind}", ai.player().0);
-                    record(&mut counts, what, || {
-                        let world = loaded.world.clone();
-                        let fresh = saved.scenario.ais[i].clone();
-                        let Ok(a) = sf_ai::Ai::restore(fresh, &m[0].body, &world) else {
-                            return false;
-                        };
-                        let mut ais = loaded.ais.clone();
-                        ais[i] = a;
-                        let l = Loaded {
-                            header: header.clone(),
-                            world,
-                            ais,
-                            log: loaded.log.clone(),
-                            host: Vec::new(),
-                        };
-                        go_on(saved, l);
-                        true
-                    });
+                    let v = judged(saved, Mutant::Ai(i, m[0].body.clone()));
+                    count(&mut counts, format!("{tag} ai {i} {kind:?}"), kind, v);
                 },
             );
         }
 
-        eprintln!(
-            "{tag}: refused {} loaded {} panicked {}",
-            counts.refused,
-            counts.loaded,
-            counts.panicked.len()
-        );
         // The container sections other than the world, the trailer written again.
         let not_world: Vec<usize> = (0..file_sections.len()).filter(|&i| i != 1).collect();
         let subset: Vec<Section> = not_world
@@ -343,30 +406,23 @@ fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Coun
                 for (j, &i) in not_world.iter().enumerate() {
                     all[i] = m[j].clone();
                 }
-                let bytes = seal(head, &all);
-                let what = format!("{tag} file {kind}");
-                record(&mut counts, what, || {
-                    match savefile::load(
-                        &bytes,
-                        &saved.identity,
-                        saved.fresh.clone(),
-                        saved.scenario.ais.clone(),
-                    ) {
-                        Ok(l) => {
-                            go_on(saved, l);
-                            true
-                        }
-                        Err(_) => false,
-                    }
-                });
+                let v = judged(saved, Mutant::File(seal(head, &all)));
+                count(&mut counts, format!("{tag} file {kind:?}"), kind, v);
             },
+        );
+        eprintln!(
+            "{tag}: refused {} stopped {} ran {} failed {}",
+            counts.refused,
+            counts.stopped,
+            counts.ran,
+            counts.failed.len()
         );
     }
     std::panic::set_hook(quiet);
     counts
 }
 
-/// The scenarios of the sweep: no rules, combat, economy and vision, and AIs.
+/// The scenarios of the full sweep: no rules, combat, economy and vision, and AIs.
 const SCENARIOS: [&str; 6] = [
     "orders",
     "destruction",
@@ -376,28 +432,54 @@ const SCENARIOS: [&str; 6] = [
     "ai_raid",
 ];
 
+fn print(what: &str, c: &Counts) {
+    println!(
+        "save fuzz ({what}): saves {} mutants cut/flip/swap {:?} refused {} stopped {} ran {} failed {}",
+        c.saves,
+        c.per_kind,
+        c.refused,
+        c.stopped,
+        c.ran,
+        c.failed.len()
+    );
+}
+
+/// The sample of every build: `ai_raid` (world, two AIs) at tick 61, four cut points and four flips per
+/// section. The counts are pinned: a section, an AI or a mutation class that drops out fails it.
 #[test]
 fn sweep_in_every_build() {
-    let counts = sweep(&["destruction", "silo", "ai_raid"], &[61], 6, 6);
-    println!(
-        "save fuzz (sample): refused {} loaded {} panicked {}",
-        counts.refused,
-        counts.loaded,
-        counts.panicked.len()
-    );
-    assert!(counts.panicked.is_empty(), "panics: {:#?}", counts.panicked);
-    assert!(counts.refused > 0 && counts.loaded > 0);
+    let c = sweep(&["ai_raid"], &[61], 4, 4);
+    print("sample", &c);
+    assert!(c.failed.is_empty(), "failures: {:#?}", c.failed);
+    assert_eq!(c.saves, 1);
+    assert_eq!(c.per_kind, [SAMPLE_CUTS, SAMPLE_FLIPS, SAMPLE_SWAPS]);
+    assert!(c.refused > 0 && c.ran > 0, "{c:?}");
+}
+
+/// The mutant counts of the sample, measured and pinned: up to four cut points of every non-empty section (the
+/// 15 of the world, the two AIs, the file's `I`, `A`, `L`, `H`), four flips of each non-empty world and file section
+/// and sixteen of each AI, one swap per neighbouring pair (14 world, 3 file).
+const SAMPLE_CUTS: u64 = 79;
+const SAMPLE_FLIPS: u64 = 92;
+const SAMPLE_SWAPS: u64 = 14 + 3;
+
+/// A restore check of the world is reached by the sample's own path: a world save whose tick cannot advance
+/// is refused (removing `World::restore`'s tick check fails this), and the unmutated save runs.
+#[test]
+fn a_known_bad_world_mutant_is_refused() {
+    let _one = SWEEP.lock().unwrap_or_else(|e| e.into_inner());
+    let s = &saves(&["ai_raid"], &[61])[0];
+    let world_bytes = split(&s.file, FILE_HEAD, s.file.len() - 8)[1].body.clone();
+    assert_eq!(judged(s, Mutant::World(world_bytes.clone())), Verdict::Ran);
+    let mut bad = world_bytes;
+    bad[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert_eq!(judged(s, Mutant::World(bad)), Verdict::Refused);
 }
 
 #[test]
 #[ignore = "the full sweep, every cut point: run in release"]
 fn full_sweep_release() {
-    let counts = sweep(&SCENARIOS, &[61, 197, 401], 64, usize::MAX);
-    println!(
-        "save fuzz (full): refused {} loaded {} panicked {}",
-        counts.refused,
-        counts.loaded,
-        counts.panicked.len()
-    );
-    assert!(counts.panicked.is_empty(), "panics: {:#?}", counts.panicked);
+    let c = sweep(&SCENARIOS, &[61, 197, 401], 64, usize::MAX);
+    print("full", &c);
+    assert!(c.failed.is_empty(), "failures: {:#?}", c.failed);
 }
