@@ -150,6 +150,67 @@ impl Model {
         }
     }
 
+    /// The `.glb` bytes with one `side` x `side` RGBA texture on `material` whose alpha channel
+    /// is a team mask (WP11.7c): the texels of the columns `x % period < masked` have alpha 0,
+    /// the rest 255. UVs `u = x + 0.5`, `v = z + 0.5` of the vertex position, so a box of 0.6 m
+    /// uses the middle 60 % of the width.
+    pub fn masked_bytes(&self, material: usize, side: u32, period: u32, masked: u32) -> Vec<u8> {
+        self.mask_bytes_with(material, side, period, masked, [90, 100, 160], 0.0)
+    }
+
+    /// [`Model::masked_bytes`] with the colour `under` of the masked texels and a shift of the
+    /// `u` coordinate (whole numbers = other tiles of the repeating texture).
+    pub fn mask_bytes_with(
+        &self,
+        material: usize,
+        side: u32,
+        period: u32,
+        masked: u32,
+        under: [u8; 3],
+        u_shift: f32,
+    ) -> Vec<u8> {
+        let rgba: Vec<u8> = (0..side * side)
+            .flat_map(|i| {
+                if i % side % period < masked {
+                    [under[0], under[1], under[2], 0]
+                } else {
+                    [90, 100, 160, 255]
+                }
+            })
+            .collect();
+        self.with_texture(material, side, rgba, u_shift)
+    }
+
+    /// One texture with the same `alpha` in every texel (no texel below 128: no team region).
+    pub fn alpha_bytes(&self, material: usize, side: u32, alpha: u8) -> Vec<u8> {
+        let rgba: Vec<u8> = (0..side * side)
+            .flat_map(|_| [90, 100, 160, alpha])
+            .collect();
+        self.with_texture(material, side, rgba, 0.0)
+    }
+
+    fn with_texture(&self, material: usize, side: u32, rgba: Vec<u8>, u_shift: f32) -> Vec<u8> {
+        let mut scene = self.scene();
+        scene.images.push(writer::Image::Embedded {
+            bytes: sf_render::texture::encode_png(side, side, &rgba),
+            mime: "image/png".into(),
+        });
+        scene.base_textures.push((material, 0));
+        for node in &mut scene.nodes {
+            if let Some(p) = &mut node.prim
+                && p.material == material
+            {
+                p.uvs = Some(
+                    p.positions
+                        .iter()
+                        .map(|q| [q[0] + 0.5 + u_shift, q[2] + 0.5])
+                        .collect(),
+                );
+            }
+        }
+        writer::write(&scene)
+    }
+
     pub fn part_mut(&mut self, lod: usize, name: &str) -> &mut Part {
         self.lods[lod]
             .parts

@@ -250,7 +250,7 @@ fn shader_reload_keeps_old_pipeline_on_error() {
 
     // A valid edit (solid magenta) is applied.
     let magenta = sf_render::EMBEDDED_SHADER.replace(
-        "return vec4<f32>(in.color * base * lit, 1.0);",
+        "return vec4<f32>(albedo * lit, 1.0);",
         "return vec4<f32>(1.0, 0.0, 1.0, 1.0);",
     );
     assert_ne!(magenta, sf_render::EMBEDDED_SHADER);
@@ -289,7 +289,7 @@ fn shader_file_watcher_hot_reload() {
     assert_eq!(r.render_to_image().unwrap(), original);
 
     let magenta = sf_render::EMBEDDED_SHADER.replace(
-        "return vec4<f32>(in.color * base * lit, 1.0);",
+        "return vec4<f32>(albedo * lit, 1.0);",
         "return vec4<f32>(1.0, 0.0, 1.0, 1.0);",
     );
     write(&magenta);

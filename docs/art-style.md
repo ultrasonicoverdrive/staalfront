@@ -80,6 +80,28 @@ The team colour is the engine's dynamic region (the material named `team`):
 - the team vertices carry no baked shade (the loader ignores `COLOR_0` on them), so every player
   colour shows at full strength.
 
+### Team colour in a texture (WP11.7c)
+
+A textured part (WP11.7b) may take the player colour from **the alpha channel of its base-colour
+PNG** instead of from `team` vertices:
+
+- erase (make transparent, alpha 0) the texels that should become the player colour: a shoulder
+  patch, a helmet band, a vehicle stripe; leave every other texel opaque. Save an RGBA PNG; the
+  material stays `alphaMode` `OPAQUE`;
+- **keep the colour under the erased region**: many PNG savers throw away the RGB of fully
+  transparent texels (they become black, and the player colour would draw black). In GIMP tick
+  "Save color values from transparent pixels" on export; in Blender save the image as RGBA PNG
+  from an image whose colour is kept under the alpha. `sf_asset_check` warns when the team texels
+  average below 16 of 255;
+- **paint the erased region in grey**: its RGB brightness is kept (white = the full player
+  colour, darker = a darker player colour), so folds, seams and dirt painted there show through
+  the colour. Its hue is ignored. Soft edges (alpha between 0 and 255) blend texture and colour;
+- **aim at 3-25 % of the visible texels** (the texels the part's UVs use; `sf_asset_check` warns
+  outside the band, rule `team-mask`). It is a start value like the 20-25 % of the top-down view
+  above, not final; keep the same rule of thumb, narrow markings and no whole surfaces;
+- do not also texture a `team` material: that is refused. `team` vertices and a texture mask
+  can coexist in one model (different parts).
+
 ## 4. The fixed accent
 
 Veyran's crimson is a fixed faction mark, not a team colour: **small** (a trim at the hull rear, a
