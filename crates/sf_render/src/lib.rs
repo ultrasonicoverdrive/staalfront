@@ -46,6 +46,7 @@
 //! This crate does not depend on `sf_sim` or on a windowing library; the
 //! window is passed in as a `wgpu::SurfaceTarget` (e.g. `Arc<winit::Window>`).
 
+pub mod anim;
 pub mod camera;
 pub mod cell_overlay;
 pub mod effects;
@@ -82,6 +83,7 @@ pub mod zoom;
 pub use terrain_gpu::FogShading;
 pub mod terrain_look;
 
+pub use anim::{AnimPose, AnimSource, AnimState, ClipTable, SkinClips};
 pub use camera::{Camera, CameraConfig, CameraInput};
 pub use effects::{EffectInstance, EmitView, ParticlePool, ZoomBand, effects_weight};
 pub use frustum::{Aabb, Frustum, Visibility};
