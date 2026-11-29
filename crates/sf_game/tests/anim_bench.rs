@@ -3,9 +3,14 @@
 //!
 //! * `skinned`: the trial rig, mixed states (a third walking, 10 firing every 20 ticks, about 8
 //!   units lying dying at any time), `AnimBook::feed` and the animation clock;
-//! * `rigid old`: a rigid infantry model on the path of before this WP (`update_tick`, no clock);
+//! * `rigid, update_tick only`: a rigid infantry model whose per-tick hand-over is the one of before
+//!   this WP (`update_tick`, no `on_fire`, no clock);
 //! * `rigid default`: the same rigid model on the path the game takes now with no skinned model
 //!   (`AnimBook::feed_deaths`, `on_fire`, no clock): what every default game pays.
+//!
+//! Only the tick row compares old and new code. Both rigid scenes run this WP's `build_frame` and
+//! `upload_units` per frame (the pre-WP per-frame code is not measured here), so the gap between
+//! their frame rows is the noise of the shared container, not a cost of this WP.
 //!
 //! `xvfb-run -a cargo test --release -p sf_game --test anim_bench -- --ignored --nocapture`
 //!
@@ -108,7 +113,7 @@ impl Scene {
     fn label(self) -> &'static str {
         match self {
             Scene::Skinned => "skinned      ",
-            Scene::RigidOld => "rigid old    ",
+            Scene::RigidOld => "rigid, tick  ",
             Scene::RigidDefault => "rigid default",
         }
     }
@@ -175,7 +180,7 @@ fn run(scene: Scene) -> Times {
         let began = Instant::now();
         match scene {
             Scene::Skinned => book.feed(&mut inst, list, &deaths(tick), clock),
-            // The path of before this WP.
+            // The per-tick hand-over of before this WP (the frame code below is this WP's).
             Scene::RigidOld => inst.update_tick(list),
             // The path the game takes now with no skinned model (no deaths are read).
             Scene::RigidDefault => book.feed_deaths(&mut inst, list, &[], clock),

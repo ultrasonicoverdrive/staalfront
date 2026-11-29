@@ -413,7 +413,8 @@ skinned trial rig for every faction, as a dev look entry.
   once (the death flash and sound are unchanged). A unit that leaves a wreck (vehicles) is replaced by
   its wreck at once as before; a unit that merely disappears (fog, a transport) does not die on screen.
   The dying unit is drawn as a motion of its own (slot one past the highest slot of the tick's motions
-  plus `n`, generation `u32::MAX - 2`, so the instancer's per-slot tables do not grow) and is not an
+  plus `n`, generation `u32::MAX - 2`, so the instancer's per-slot tables do not grow; that id moves when another corpse goes or the highest
+  slot changes, so its LOD hysteresis slot can jump, which is cosmetic) and is not an
   entity. It is **inert** (`Motion::with_inert`): never picked, never highlighted, left out of a drag
   rectangle, and given no icon (so at the icon zoom a corpse is not drawn at all, it has no model there
   and no icon). It keeps its contact shadow: it is still a body on the ground. The sim knows nothing of

@@ -563,6 +563,9 @@ pub struct Instancer {
     skin_clips: Vec<Option<SkinClips>>,
     /// Per mesh: the clip and time of each instance of `lists`, filled for a skinned mesh only.
     anim_lists: Vec<Vec<AnimInstance>>,
+    /// Whether any mesh of the model set is skinned: false in the default game, and then
+    /// [`Instancer::build_frame`] skips the clip bookkeeping per instance and part.
+    any_skinned: bool,
 }
 
 /// The clips of every skinned mesh of `models`, by mesh index.
@@ -660,11 +663,13 @@ impl Instancer {
         let tiles_z = (map_size.1 / tile_size).ceil().max(1.0) as usize;
         let models = ModelSet::from_style(&style);
         let (footprint, tallest) = style_extent(&style, &models);
+        let skin_clips = skin_clips_of(&models);
         Self {
             lod_hysteresis: style.lod_settings().hysteresis,
             icon_config: *style.icons(),
             lists: vec![Vec::new(); models.mesh_count()],
-            skin_clips: skin_clips_of(&models),
+            any_skinned: skin_clips.iter().any(Option::is_some),
+            skin_clips,
             anim_lists: vec![Vec::new(); models.mesh_count()],
             models,
             style,
@@ -862,6 +867,7 @@ impl Instancer {
         self.lists = vec![Vec::new(); models.mesh_count()];
         self.anim_lists = vec![Vec::new(); models.mesh_count()];
         self.skin_clips = skin_clips_of(&models);
+        self.any_skinned = self.skin_clips.iter().any(Option::is_some);
         self.icons.clear();
         self.lod_state.fill(NO_LEVEL);
         self.records.clear();
@@ -1043,8 +1049,10 @@ impl Instancer {
         for list in &mut self.lists {
             list.clear();
         }
-        for list in &mut self.anim_lists {
-            list.clear();
+        if self.any_skinned {
+            for list in &mut self.anim_lists {
+                list.clear();
+            }
         }
         self.icons.clear();
         self.shadows.clear();
@@ -1139,13 +1147,15 @@ impl Instancer {
                         drawn.model_index = list.len() as u32;
                         list.push(Instance { model: unit, color });
                         stats.part_instances += 1;
-                        stats.animated += u32::from(push_anim(
-                            &self.skin_clips,
-                            &mut self.anim_lists,
-                            mesh.index(),
-                            anim_pose,
-                            view.anim_clock,
-                        ));
+                        if self.any_skinned {
+                            stats.animated += u32::from(push_anim(
+                                &self.skin_clips,
+                                &mut self.anim_lists,
+                                mesh.index(),
+                                anim_pose,
+                                view.anim_clock,
+                            ));
+                        }
                     } else {
                         // Hull, turret, barrel: one instance in each part's list.
                         let mut world = [Mat4::IDENTITY; MAX_PARTS];
@@ -1165,13 +1175,15 @@ impl Instancer {
                                 model: world[i].to_cols_array_2d(),
                                 color,
                             });
-                            stats.animated += u32::from(push_anim(
-                                &self.skin_clips,
-                                &mut self.anim_lists,
-                                part.mesh.index(),
-                                anim_pose,
-                                view.anim_clock,
-                            ));
+                            if self.any_skinned {
+                                stats.animated += u32::from(push_anim(
+                                    &self.skin_clips,
+                                    &mut self.anim_lists,
+                                    part.mesh.index(),
+                                    anim_pose,
+                                    view.anim_clock,
+                                ));
+                            }
                             if i == 0 {
                                 (drawn.model_mesh, drawn.model_index) = at;
                             } else {
@@ -1279,6 +1291,12 @@ impl Instancer {
     /// as many entries as instances for a skinned mesh, none for a rigid one.
     pub fn mesh_anims(&self, mesh: MeshId) -> &[AnimInstance] {
         self.anim_lists.get(mesh.index()).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether any mesh of the model set is skinned (WP11.7e-2): false for a rigid set, and then no
+    /// clip list is touched per frame.
+    pub fn any_skinned(&self) -> bool {
+        self.any_skinned
     }
 
     /// The clips of the skinned model drawn for `shape` (the first skinned mesh of its finest level),

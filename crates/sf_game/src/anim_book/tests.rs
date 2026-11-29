@@ -372,6 +372,8 @@ fn with_no_skinned_model_the_book_reads_nothing() {
     let anims = drawn(&mut inst, &b, 5.0);
     assert!(anims.is_empty());
     assert_eq!(inst.stats().animated, 0);
+    // The instancer knows the set is rigid and skips the clip bookkeeping per instance and part.
+    assert!(!inst.any_skinned());
 }
 
 #[test]
@@ -555,6 +557,7 @@ fn what_the_instancer_draws_follows_the_state() {
         &[],
         clock(1),
     );
+    assert!(inst.any_skinned());
     let anims = drawn(&mut inst, &b, clock(1));
     assert_eq!(anims.len(), 2);
     assert_eq!(

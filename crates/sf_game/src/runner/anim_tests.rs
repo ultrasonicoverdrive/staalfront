@@ -90,9 +90,44 @@ fn a_loaded_game_starts_with_no_unit_dying() {
     let file = dir.join("anim.sfsave");
     let mut r = runner("--match --anim-trial");
     step_to(&mut r, 20);
+    // A unit lies dying in the picture when the game is saved. The match has no infantry this early,
+    // so a unit drawn with the trial rig is added to its picture for two ticks, the second with its
+    // death.
+    let rig = (0..=u8::MAX)
+        .find(|&s| r.instancer.skin_clips_of_shape(s).is_some())
+        .expect("the trial look has a skinned shape");
+    let mut all: Vec<_> = scene_motions(&r.looks, &r.snap, &r.ghosts).collect();
+    let free = all.iter().map(|x| x.id.index()).max().unwrap_or(0) + 1;
+    let at = sf_math::Vec2::new(
+        sf_math::render_bridge::metres_to_cells(20.0),
+        sf_math::render_bridge::metres_to_cells(20.0),
+    );
+    let face = sf_math::Facing::new(0);
+    let m = sf_render::Motion::from_fixed(rig, 0, at, at, face, face)
+        .with_id(sf_render::UnitId::from_parts(free, 0));
+    all.push(m);
+    let tick = r.snap.tick().0;
+    let clock = r.anims.clock_at(tick + 1, 0.0);
+    r.anims.feed(&mut r.instancer, all.clone(), &[], clock);
+    assert!(
+        sf_render::AnimSource::pose(&r.anims, m.id).is_some(),
+        "the book tracks the rig unit"
+    );
+    let note = crate::anim_book::DeathNote {
+        index: m.id.index(),
+        generation: m.id.generation(),
+        wreck: false,
+        structure: false,
+    };
+    let rest: Vec<_> = all.into_iter().filter(|x| x.id != m.id).collect();
+    let clock = r.anims.clock_at(tick + 2, 0.0);
+    r.anims.feed(&mut r.instancer, rest, &[note], clock);
+    assert_eq!(r.anims.dying_count(), 1);
     save_now(&mut r, &file).expect("the match saves");
+    // ...and the loaded game has no corpse.
     let mut loaded = runner(&format!("--load {} --anim-trial", file.display()));
-    step_to(&mut loaded, 20);
+    step_to(&mut loaded, 22);
+    assert!(loaded.anims.active());
     assert_eq!(loaded.anims.dying_count(), 0);
     assert!(loaded.anims.ticks_read() <= 1);
     let _ = std::fs::remove_dir_all(&dir);
