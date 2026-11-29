@@ -63,28 +63,28 @@ fn a_skinned_figure_passes_and_reports_its_skin() {
     let bytes = skinned_writer::write(&figure(1.0));
     let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &bytes);
     assert_eq!(r.status(), Status::Pass, "{:#?}", r.findings);
-    // 6 joints x 3 texels; the rest pose + 30 frames of a 1 s clip at 30 fps.
+    // 6 joints x 3 texels; the rest pose + 31 rows of a 1 s clip at 30 fps (30 frames + the end).
     assert_eq!(
         r.facts.skin,
         Some(SkinFacts {
             joints: 6,
             clips: 1,
             width: 18,
-            height: 31,
-            bytes: 18 * 31 * 16,
+            height: 32,
+            bytes: 18 * 32 * 16,
         })
     );
-    assert_eq!((r.facts.textures, r.facts.texture_side), (1, 31));
+    assert_eq!((r.facts.textures, r.facts.texture_side), (1, 32));
     let text = sf_asset_check::report::text(std::slice::from_ref(&r), false);
     assert!(
-        text.contains("joints 6 clips 1 baked 18x31 (8928 B)"),
+        text.contains("joints 6 clips 1 baked 18x32 (9216 B)"),
         "{text}"
     );
 }
 
 #[test]
 fn the_baked_texture_counts_in_the_texture_budget() {
-    // 40 s of clip: 1201 rows, above the infantry side budget of 1024.
+    // 40 s of clip: 1202 rows, above the infantry side budget of 1024.
     let r = Checker::embedded().check_bytes(
         "meridian_rifleman.glb",
         &skinned_writer::write(&figure(40.0)),
@@ -93,7 +93,7 @@ fn the_baked_texture_counts_in_the_texture_budget() {
     let m: Vec<&str> = r.findings.iter().map(|f| f.message.as_str()).collect();
     assert!(
         m.iter().any(|m| m
-            .contains("the baked animation is 18x1201 texels; the infantry budget is 1024x1024")),
+            .contains("the baked animation is 18x1202 texels; the infantry budget is 1024x1024")),
         "{m:?}"
     );
 }

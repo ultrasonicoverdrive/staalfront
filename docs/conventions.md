@@ -307,16 +307,31 @@ A model may carry **one glTF skin** and its animation clips. The engine loader (
 - **Clips**: translation, rotation and scale channels, `LINEAR` (rotation: slerp) or `STEP`.
   `CUBICSPLINE` is refused (bake it to LINEAR in the exporter); morph targets and morph-weight
   channels are refused. Clips without a skin are refused.
+- **Uniform scales only**: every baked joint matrix must be a rotation with a uniform scale (and a
+  translation): a mirror, a non-uniform scale or a shear in a bone's rest transform or a clip's
+  scale channel is refused ("joint k (a non-uniform scale; ...)"). Normals are turned by the joint
+  matrix itself (no inverse transpose), which is right only then. A bone node whose own transform
+  scales non-uniformly is also refused as a part transform ("part <bone>: a non-uniform scale in
+  the node transform", the loader's rule for every node frame), even if its inverse bind matrix
+  undoes it.
 - **Frame rate**: every clip is sampled at **30 fps** (`BAKE_FPS`) at load into a baked texture
   (`Rgba32Float`, one row per frame, three texels per joint: the rows of its 3x4 matrix; row 0 the
-  rest pose). A clip of `d` seconds has `max(1, round(30 d))` frames, frame `i` at `i / 30` s, and
-  **loops**: the frame after the last is frame 0, so author a looping clip with the last key equal
-  to the first. The shader blends two neighbouring frames linearly; no cross-fade between clips yet.
+  rest pose). A clip of `d` seconds has `N = max(1, round(30 d))` frames and `N + 1` rows: row `i`
+  at `i / 30` s, the last row at `d`, the clip's last key. The shader blends two neighbouring rows
+  linearly; no cross-fade between clips yet.
+- **Looping and one-shot** (`Animator::pose(.., looping)`): a looping clip runs row 0 to row `N`
+  and starts again at row 0, so author a loop with its last key equal to its first. A one-shot clip
+  (a death) ends on row `N` and holds its last key exactly.
 - **Budget**: the baked texture counts as one texture of the file in `sf_asset_check`, its longer
-  side against the class's side budget (infantry 1024: 34 s of clips); the checker reports joints,
-  clips and the baked size.
-- **Bounds**: picking, culling and the contact shadow use a box that holds every baked frame
-  (per joint the sphere of its vertices, carried through each frame), not the rest pose.
+  side against the class's side budget (infantry 1024: about 34 s of clips); the checker reports
+  joints, clips and the baked size. The checker's geometry rules (ground, orientation, team share,
+  size) stay on the rest pose.
+- **Bounds**: picking, culling and the contact shadow use one box per model that holds every row of
+  every clip (per joint the sphere of its vertices, carried through each row; with uniform scales
+  the largest column length is the exact stretch). It is the union over all clips, so a model
+  with a lying death pose gets a wider click box and contact shadow in every pose.
+- **Not yet**: an anchor (`muzzle*`, `fx_*`) under a joint stays at its rest place, and a rigid
+  mesh hung under a joint does not follow the clip.
 
 **Why a loader change and not an import step.** The change is one function and its tests
 (`glb::tests`, `sf_asset_check/tests/rules.rs`); the checker calls the loader's function, so the two

@@ -83,11 +83,11 @@ fn the_loader_reads_the_skin_and_the_clips() {
     // bend 1 s = 30 frames, jump 2/30 s = 2, lift 0.5 s = 15; row 0 is the rest pose.
     assert_eq!(
         clips,
-        vec![("bend", 1, 30), ("jump", 31, 2), ("lift", 33, 15)]
+        vec![("bend", 1, 30), ("jump", 32, 2), ("lift", 35, 15)]
     );
     assert_eq!(BAKE_FPS, 30);
-    assert_eq!((b.width(), b.height()), (6, 48));
-    assert_eq!(b.gpu_bytes(), 6 * 48 * 16);
+    assert_eq!((b.width(), b.height()), (6, 51));
+    assert_eq!(b.gpu_bytes(), 6 * 51 * 16);
     // Every vertex of the lower box is on joint 0, of the upper one on joint 1, weight 255.
     for (i, s) in mesh.skin.iter().enumerate() {
         assert_eq!(s.joints[0], u8::from(i >= 24), "vertex {i}");
@@ -130,9 +130,11 @@ fn the_bend_matches_the_pose_worked_out_by_hand() {
     // Half way between frames 10 and 11: the mean of their poses.
     let mid = (bent(tip, 30.0) + bent(tip, 33.0)) * 0.5;
     assert!(close(pose(10.5), mid), "{:?} vs {mid:?}", pose(10.5));
-    // The loop: frame 29 (87 degrees) blends into frame 0, not into a frame 30.
-    let wrap = (bent(tip, 87.0) + tip) * 0.5;
-    assert!(close(pose(29.5), wrap), "{:?} vs {wrap:?}", pose(29.5));
+    // Frame 29 (87 degrees) blends into the end row, the last key (90 degrees), which a
+    // one-shot clip holds.
+    let end = (bent(tip, 87.0) + bent(tip, 90.0)) * 0.5;
+    assert!(close(pose(29.5), end), "{:?} vs {end:?}", pose(29.5));
+    assert!(close(pose(30.0), bent(tip, 90.0)), "{:?}", pose(30.0));
     // The lower box does not move.
     assert!(close(
         skin_point(b, &mesh.skin[0], mesh.vertices[0].position, at(bend, 17.0)),
@@ -161,7 +163,7 @@ fn the_animator_maps_seconds_to_frames() {
     assert_eq!((a.start, a.frames), (1, 30));
     assert!((a.pos - 10.0).abs() < 1e-3, "{}", a.pos);
     let held = Animator::pose(b, bend, 5.0, false);
-    assert!((held.pos - 29.0).abs() < 1e-6, "{}", held.pos);
+    assert_eq!(held.pos, 30.0, "a one-shot clip ends on its last key");
     assert_eq!(Animator::pose(b, 99, 1.0, true), AnimInstance::REST);
     // Exactly one clip length wraps to frame 0, never to `frames`.
     assert!(Animator::pose(b, bend, 1.0, true).pos < 30.0);
@@ -193,11 +195,22 @@ fn weights_are_scaled_to_a_whole_vertex() {
 #[test]
 fn the_bounds_hold_every_baked_pose() {
     let model = bar();
-    let bounds = glb::bounds_of(&model);
-    let b = baked(&model);
-    let mesh = skin_mesh(&model);
+    let bounds = assert_bounds_hold(&model);
+    // The rest pose alone is x -0.1..0.1; the bend (90 degrees at its end) reaches past
+    // x = -1.0 and the jump to x = 1.1.
+    assert!(
+        bounds.min.x <= -1.0 && bounds.max.x >= 1.1 - 1e-4,
+        "{bounds:?}"
+    );
+}
+
+/// Every vertex of the skin part at every half frame of every clip lies in `bounds_of`.
+fn assert_bounds_hold(model: &LoadedModel) -> sf_render::model::ModelBounds {
+    let bounds = glb::bounds_of(model);
+    let b = baked(model);
+    let mesh = skin_mesh(model);
     for clip in &b.clips {
-        for f in 0..clip.frames * 2 {
+        for f in 0..=clip.frames * 2 {
             let pos = f as f32 * 0.5;
             for (v, s) in mesh.vertices.iter().zip(&mesh.skin) {
                 let q = skin_point(b, s, v.position, at(clip, pos));
@@ -212,12 +225,7 @@ fn the_bounds_hold_every_baked_pose() {
             }
         }
     }
-    // The rest pose alone is x -0.1..0.1; the bend (87 degrees in its last frame) reaches past
-    // x = -1.0 and the jump to x = 1.1.
-    assert!(
-        bounds.min.x <= -1.0 && bounds.max.x >= 1.1 - 1e-4,
-        "{bounds:?}"
-    );
+    bounds
 }
 
 #[test]
@@ -463,10 +471,10 @@ fn rigid_models_never_use_the_skinned_pipeline() {
     assert_eq!((stats.skinned_draw_calls, stats.skinned_instances), (0, 0));
     assert_eq!(r.animation_stats().textures, 0);
 
-    // The bar: one baked texture of 6 x 48 texels of 16 bytes.
+    // The bar: one baked texture of 6 x 51 texels of 16 bytes.
     draw(&mut r, &bar(), &[instance(Vec3::ZERO)], None);
     let a = r.animation_stats();
-    assert_eq!((a.textures, a.bytes), (1, 4608));
+    assert_eq!((a.textures, a.bytes), (1, 4896));
 }
 
 /// What a skinned draw costs (a measurement, not a test that can fail): 500 bars in one draw call,
@@ -554,4 +562,199 @@ fn every_level_shares_the_one_skeleton_and_its_baked_clips() {
     let mut r = renderer();
     r.set_model_meshes(set.extra_meshes());
     assert_eq!(r.animation_stats().textures, 1);
+}
+
+// --- Fix round 1: rules the first tests did not pin -------------------------------------------
+
+/// The bar with its upper box on both joints, half and half (unorm8: 128 and 127 of 255).
+fn shared_bar() -> SkinnedSpec {
+    let mut spec = skinned_writer::bar(COLOR);
+    for k in 24..48 {
+        spec.joints_attr[k] = [0, 1, 0, 0];
+        spec.weights[k] = [0.5, 0.5, 0.0, 0.0];
+    }
+    spec
+}
+
+#[test]
+fn two_joints_blend_a_vertex_by_their_weights() {
+    let model = load(&shared_bar()).unwrap();
+    let (b, mesh) = (baked(&model), skin_mesh(&model));
+    assert_eq!(mesh.skin[TIP].weights, [128, 127, 0, 0]);
+    let bend = &b.clips[b.clip("bend").unwrap()];
+    let tip = Vec3::from(mesh.vertices[TIP].position);
+    let p = skin_point(b, &mesh.skin[TIP], tip.to_array(), at(bend, 30.0));
+    let expect = (tip * 128.0 + bent(tip, 90.0) * 127.0) / 255.0;
+    assert!(close(p, expect), "{p:?} vs {expect:?}");
+
+    // On the GPU: the upper box leans half way, so it covers neither the upright place nor the
+    // fully bent one.
+    let mut r = renderer();
+    let one = [instance(Vec3::ZERO)];
+    let img = draw(&mut r, &model, &one, Some(&[at(bend, 30.0)]));
+    let c = upper_centre(&model, at(bend, 30.0), Vec3::ZERO);
+    assert!(drawn(&img, c), "{c:?}");
+    assert!(!drawn(&img, Vec3::new(0.0, 1.8, 0.0)));
+    assert!(!drawn(&img, bent(Vec3::new(0.0, 1.8, 0.0), 90.0)));
+}
+
+#[test]
+fn skinned_normals_turn_with_the_joint() {
+    // A clip that turns the whole bar a quarter turn about +Y: the face that looks at the camera
+    // (+Z) is then the old -X face. Lit right, it shades like the +Z face at rest.
+    let mut spec = skinned_writer::bar(COLOR);
+    let h = std::f32::consts::FRAC_PI_4;
+    spec.clips.push(ClipSpec {
+        name: "turn".into(),
+        channels: vec![ChannelSpec {
+            joint: 0,
+            path: "rotation".into(),
+            interpolation: "STEP".into(),
+            times: vec![0.0],
+            values: vec![0.0, h.sin(), 0.0, h.cos()],
+        }],
+    });
+    let model = load(&spec).unwrap();
+    let b = baked(&model).clone();
+    let turn = b.clips[b.clip("turn").unwrap()].clone();
+    let mut r = renderer();
+    let one = [instance(Vec3::ZERO)];
+    let p = Vec3::new(0.0, 0.5, 0.1);
+    let rest = draw(&mut r, &model, &one, None);
+    let turned = draw(&mut r, &model, &one, Some(&[at(&turn, 0.0)]));
+    let (x, y) = pixel_of(p);
+    let (a, c) = (rest.pixel(x, y), turned.pixel(x, y));
+    assert!(a[..3].iter().any(|&v| v > 20), "{a:?}");
+    assert!(
+        (0..3).all(|i| a[i].abs_diff(c[i]) <= 2),
+        "rest {a:?}, turned {c:?}"
+    );
+}
+
+#[test]
+fn the_skinned_mesh_node_transform_is_ignored_and_the_root_is_not() {
+    let mut spec = skinned_writer::bar(COLOR);
+    spec.body_translation = [5.0, 0.0, 0.0];
+    spec.root_translation = [0.0, 0.5, 0.0];
+    let model = load(&spec).unwrap();
+    let (b, mesh) = (baked(&model), skin_mesh(&model));
+    // The vertices are as written (glTF ignores the skinned node's transform) ...
+    assert_eq!(mesh.vertices[TIP].position, [-0.1, 2.0, -0.1]);
+    // ... and the joints, below the translated root, carry them up by 0.5.
+    let p = skin_point(
+        b,
+        &mesh.skin[TIP],
+        mesh.vertices[TIP].position,
+        AnimInstance::REST,
+    );
+    assert!(close(p, Vec3::new(-0.1, 2.5, -0.1)), "{p:?}");
+}
+
+#[test]
+fn joint_indices_follow_the_skin_list_not_the_node_order() {
+    // The skin lists `tip` first: index 0 is now the tip, 1 the root.
+    let mut spec = skinned_writer::bar(COLOR);
+    spec.skin_order = Some(vec![1, 0]);
+    spec.inverse_bind = Some(vec![
+        skinned_writer::translation([0.0, -1.0, 0.0]),
+        skinned_writer::translation([0.0; 3]),
+    ]);
+    for (k, j) in spec.joints_attr.iter_mut().enumerate() {
+        *j = [u16::from(k < 24), 0, 0, 0];
+    }
+    let model = load(&spec).unwrap();
+    let (b, mesh) = (baked(&model), skin_mesh(&model));
+    let bend = &b.clips[b.clip("bend").unwrap()];
+    let tip = Vec3::from(mesh.vertices[TIP].position);
+    let p = skin_point(b, &mesh.skin[TIP], tip.to_array(), at(bend, 10.0));
+    assert!(close(p, bent(tip, 30.0)), "{p:?}");
+    let low = mesh.vertices[0].position;
+    assert!(close(
+        skin_point(b, &mesh.skin[0], low, at(bend, 10.0)),
+        Vec3::from(low)
+    ));
+}
+
+#[test]
+fn an_axis_convention_turns_the_baked_poses_with_the_vertices() {
+    // Source axes with front +Z (the glTF default) and 1 unit = 2 m: loaded, the bend about the
+    // source +Z axis is a bend about the engine axis that source +Z became, at twice the size.
+    let axes = AxisConvention {
+        metres_per_unit: 2.0,
+        ..AxisConvention::GLTF
+    };
+    let m = load_glb(&skinned_writer::write(&skinned_writer::bar(COLOR)), &axes).unwrap();
+    let s = axes.matrix().unwrap();
+    let (b, mesh) = (baked(&m), skin_mesh(&m));
+    let bend = &b.clips[b.clip("bend").unwrap()];
+    let src_tip = Vec3::new(-0.1, 2.0, -0.1);
+    let tip = Vec3::from(mesh.vertices[TIP].position);
+    assert!(close(tip, s.transform_point3(src_tip)));
+    let p = skin_point(b, &mesh.skin[TIP], tip.to_array(), at(bend, 10.0));
+    let expect = s.transform_point3(bent(src_tip, 30.0));
+    assert!(close(p, expect), "{p:?} vs {expect:?}");
+}
+
+#[test]
+fn the_bounds_hold_a_scaled_joint_below_a_turned_one() {
+    // Uniform scale 2 on the tip while it bends: the upper box grows to twice its length.
+    let mut spec = skinned_writer::bar(COLOR);
+    spec.clips[0].channels.push(ChannelSpec {
+        joint: 1,
+        path: "scale".into(),
+        interpolation: "LINEAR".into(),
+        times: vec![0.0, 1.0],
+        values: vec![1.0, 1.0, 1.0, 2.0, 2.0, 2.0],
+    });
+    let model = load(&spec).unwrap();
+    let bounds = assert_bounds_hold(&model);
+    assert!(bounds.min.x <= -2.0, "{bounds:?}");
+}
+
+#[test]
+fn the_loader_refuses_what_its_normals_and_bounds_cannot_carry() {
+    let message = |s: &SkinnedSpec| load(s).unwrap_err().to_string();
+    // A bone whose rest transform scales one axis: its joint matrix is refused by the bake.
+    let mut squashed = skinned_writer::bar(COLOR);
+    squashed.joints[1].scale = Some([1.0, 2.0, 1.0]);
+    let m = message(&squashed);
+    assert!(m.contains("joint 1 (a non-uniform scale"), "{m}");
+    // The same scale undone by its inverse bind matrix keeps the joint matrix clean, and the
+    // bone node is still refused as a part transform (the loader's rule for every node frame).
+    let mut undone = squashed.clone();
+    let ibm = glam::Mat4::from_scale_rotation_translation(
+        Vec3::new(1.0, 2.0, 1.0),
+        Quat::IDENTITY,
+        Vec3::new(0.0, 1.0, 0.0),
+    )
+    .inverse()
+    .to_cols_array();
+    undone.inverse_bind.as_mut().unwrap()[1] = ibm;
+    undone.clips.clear();
+    let m = message(&undone);
+    assert!(m.contains("part tip: a non-uniform scale"), "{m}");
+    // A clip that scales one axis, or mirrors.
+    for (values, why) in [
+        ([1.0, 2.0, 1.0], "a non-uniform scale"),
+        ([-1.0, 1.0, 1.0], "a mirrored or degenerate matrix"),
+    ] {
+        let mut spec = skinned_writer::bar(COLOR);
+        spec.clips[0].channels.push(ChannelSpec {
+            joint: 1,
+            path: "scale".into(),
+            interpolation: "STEP".into(),
+            times: vec![0.0],
+            values: values.to_vec(),
+        });
+        let m = message(&spec);
+        assert!(m.contains(&format!("joint 1 ({why}")), "{m}");
+    }
+    let mut two = skinned_writer::bar(COLOR);
+    two.second_skin = true;
+    let m = message(&two);
+    assert!(m.contains("more than one skin"), "{m}");
+    let mut on_root = skinned_writer::bar(COLOR);
+    on_root.skin_on_root = true;
+    let m = message(&on_root);
+    assert!(m.contains("a skinned mesh as the level root"), "{m}");
 }

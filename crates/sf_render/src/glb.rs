@@ -1998,6 +1998,8 @@ pub mod skinned_writer {
         pub parent: Option<usize>,
         pub translation: [f32; 3],
         pub rotation: Option<[f32; 4]>,
+        /// Written as `scale` when set (refusal tests).
+        pub scale: Option<[f32; 3]>,
     }
 
     /// One channel: the joint it moves, `"translation"`, `"rotation"`, `"scale"` or `"weights"`,
@@ -2042,6 +2044,17 @@ pub mod skinned_writer {
         /// The triangles from this index on (a multiple of 3) are a second primitive with a
         /// second material named `team` (`None` = one primitive, one material).
         pub team_from: Option<usize>,
+        /// Translation of every level root (`[0; 3]` = none).
+        pub root_translation: [f32; 3],
+        /// Translation of the skinned mesh nodes, which glTF ignores (`[0; 3]` = none).
+        pub body_translation: [f32; 3],
+        /// The skin's joint list as indices into `joints` (`None` = `joints` in order). Joint
+        /// attributes and inverse bind matrices follow this list, as in glTF.
+        pub skin_order: Option<Vec<usize>>,
+        /// Also write a second skin (a refusal test).
+        pub second_skin: bool,
+        /// Put the mesh and the skin on the level root itself (a refusal test).
+        pub skin_on_root: bool,
     }
 
     struct Bin {
@@ -2149,9 +2162,15 @@ pub mod skinned_writer {
                     }
                 }
             }
+            let on_root = if spec.skin_on_root {
+                ",\"mesh\":0,\"skin\":0"
+            } else {
+                ""
+            };
             nodes.push(format!(
-                "{{\"name\":\"{}_LOD{n}\",\"children\":[{}]}}",
+                "{{\"name\":\"{}_LOD{n}\",\"translation\":[{}],\"children\":[{}]{on_root}}}",
                 spec.name,
+                spec.root_translation.map(f).join(","),
                 root_children
                     .iter()
                     .map(|c| c.to_string())
@@ -2159,7 +2178,8 @@ pub mod skinned_writer {
                     .join(",")
             ));
             nodes.push(format!(
-                "{{\"name\":\"body_LOD{n}\",\"mesh\":0,\"skin\":0}}"
+                "{{\"name\":\"body_LOD{n}\",\"translation\":[{}],\"mesh\":0,\"skin\":0}}",
+                spec.body_translation.map(f).join(",")
             ));
         }
         for (i, j) in spec.joints.iter().enumerate() {
@@ -2177,14 +2197,24 @@ pub mod skinned_writer {
             if let Some(r) = j.rotation {
                 members.push(format!("\"rotation\":[{}]", r.map(f).join(",")));
             }
+            if let Some(s) = j.scale {
+                members.push(format!("\"scale\":[{}]", s.map(f).join(",")));
+            }
             if !children.is_empty() {
                 members.push(format!("\"children\":[{}]", children.join(",")));
             }
             nodes.push(format!("{{{}}}", members.join(",")));
         }
-        let joint_list: Vec<String> = (0..spec.joints.len())
-            .map(|i| (i + first).to_string())
-            .collect();
+        let order: Vec<usize> = spec
+            .skin_order
+            .clone()
+            .unwrap_or_else(|| (0..spec.joints.len()).collect());
+        let joint_list: Vec<String> = order.iter().map(|i| (i + first).to_string()).collect();
+        let second_skin = if spec.second_skin {
+            format!(",{{\"joints\":[{first}]}}")
+        } else {
+            String::new()
+        };
         let ibm = match &spec.inverse_bind {
             Some(m) => {
                 let flat: Vec<f32> = m.iter().flatten().copied().collect();
@@ -2252,7 +2282,7 @@ pub mod skinned_writer {
              \"nodes\":[{}],\"meshes\":[{{\"primitives\":[{}]}}],\
              \"materials\":[{{\"name\":\"paint\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]}}}},\
              {{\"name\":\"team\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[1.0,1.0,1.0,1.0]}}}}],\
-             \"skins\":[{{\"joints\":[{}]{ibm}}}]{animations},\
+             \"skins\":[{{\"joints\":[{}]{ibm}}}{second_skin}]{animations},\
              \"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
             scene_nodes.join(","),
             nodes.join(","),

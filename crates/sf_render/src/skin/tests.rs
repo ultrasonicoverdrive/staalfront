@@ -45,7 +45,10 @@ fn rows_of_wraps_inside_the_clip() {
     };
     assert_eq!(BakedAnimation::rows_of(a(0.0)), (5, 6, 0.0));
     assert_eq!(BakedAnimation::rows_of(a(1.25)), (6, 7, 0.25));
-    assert_eq!(BakedAnimation::rows_of(a(2.5)), (7, 5, 0.5));
+    assert_eq!(BakedAnimation::rows_of(a(2.5)), (7, 8, 0.5));
+    // The last row (the last key) is held: a one-shot clip at its end.
+    assert_eq!(BakedAnimation::rows_of(a(3.0)), (8, 8, 0.0));
+    assert_eq!(BakedAnimation::rows_of(a(7.0)), (8, 8, 0.0));
     assert_eq!(BakedAnimation::rows_of(AnimInstance::REST), (0, 0, 0.0));
 }
 
@@ -93,10 +96,10 @@ fn slide(seconds: f32) -> ClipSource {
 
 #[test]
 fn the_bake_refuses_more_rows_than_the_texture_holds() {
-    // 2047 frames plus the rest pose fit; one more does not.
-    let fits = bake(&one_joint(vec![slide(2047.0 / 30.0)]), Mat4::IDENTITY).unwrap();
+    // 2046 frames (2047 rows with the end row) plus the rest pose fit; one more does not.
+    let fits = bake(&one_joint(vec![slide(2046.0 / 30.0)]), Mat4::IDENTITY).unwrap();
     assert_eq!(fits.height() as usize, MAX_BAKED_ROWS);
-    let e = bake(&one_joint(vec![slide(2048.0 / 30.0)]), Mat4::IDENTITY).unwrap_err();
+    let e = bake(&one_joint(vec![slide(2047.0 / 30.0)]), Mat4::IDENTITY).unwrap_err();
     assert!(e.contains("more than 2048 baked frames"), "{e}");
     let e = bake(&one_joint(vec![slide(0.1); 33]), Mat4::IDENTITY).unwrap_err();
     assert!(e.contains("33 animation clips (at most 32)"), "{e}");
@@ -120,5 +123,10 @@ fn the_axis_conversion_conjugates_the_joint_matrices() {
     };
     let p = skin_point(&baked, &skin, [0.0; 3], at_end);
     let expect = s.transform_vector3(Vec3::X) * (29.0 / 30.0);
+    assert!((p - expect).length() < 1e-5, "{p:?} vs {expect:?}");
+    // A vertex off the origin and off the turning axis: `S T S^-1 p = p + S t`. Without the
+    // `S^-1` it would be `S (p + t)`.
+    let p = skin_point(&baked, &skin, [1.0, 0.0, 0.0], at_end);
+    let expect = Vec3::X + s.transform_vector3(Vec3::X) * (29.0 / 30.0);
     assert!((p - expect).length() < 1e-5, "{p:?} vs {expect:?}");
 }

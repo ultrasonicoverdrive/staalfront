@@ -47,9 +47,11 @@ pub struct SkinVertex {
 
 /// Per-instance animation state, a vertex buffer of its own (slot 4, one step per instance):
 /// `start` is the first row of the clip, `frames` its frame count and `pos` the position in
-/// frames, `0 <= pos < frames`. The shader blends rows `start + floor(pos)` and the next one
-/// (wrapping to the first frame of the clip) by the fraction. All zero (`frames == 0`) is the rest
-/// pose, row 0: what an instance without an animation draws.
+/// frames, `0 <= pos <= frames`. A clip has `frames + 1` rows, the last one the pose at the clip's
+/// last key. The shader blends rows `start + floor(pos)` and the next one (both held at the last
+/// row) by the fraction: a looping clip keeps `pos` below `frames` and wraps, a one-shot clip
+/// holds `pos = frames`, its last key exactly. All zero (`frames == 0`) is the rest pose, row 0:
+/// what an instance without an animation draws.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
 pub struct AnimInstance {
@@ -75,8 +77,10 @@ pub struct BakedClip {
     pub name: String,
     /// First row (row 0 is the rest pose, so at least 1).
     pub start: u32,
-    /// Rows of the clip: `max(1, round(duration * BAKE_FPS))`. Frame `i` is the pose at
-    /// `i / BAKE_FPS` seconds; the frame after the last is frame 0 again (a loop).
+    /// Frames of the clip: `max(1, round(duration * BAKE_FPS))`. The clip has `frames + 1` rows:
+    /// row `i` is the pose at `i / BAKE_FPS` seconds, the last row the pose at `duration` (the last
+    /// key). A looping clip goes from that row back to row 0 of the clip, so author a loop with its
+    /// last key equal to its first.
     pub frames: u32,
     /// Seconds from the first to the last key of the clip.
     pub duration: f32,
@@ -139,8 +143,8 @@ impl BakedAnimation {
             return (0, 0, 0.0);
         }
         let floor = anim.pos.max(0.0).floor();
-        let i0 = (floor as u32) % anim.frames;
-        let i1 = (i0 + 1) % anim.frames;
+        let i0 = (floor as u32).min(anim.frames);
+        let i1 = (i0 + 1).min(anim.frames);
         (anim.start + i0, anim.start + i1, anim.pos.max(0.0) - floor)
     }
 
@@ -399,7 +403,7 @@ pub fn bake(source: &SkeletonSource, convert: Mat4) -> Result<BakedAnimation, St
             frames: frames as u32,
             duration,
         });
-        rows += frames;
+        rows += frames + 1;
         if rows > MAX_BAKED_ROWS {
             return Err(format!(
                 "the clips need more than {MAX_BAKED_ROWS} baked frames at {BAKE_FPS} fps \
@@ -420,6 +424,14 @@ pub fn bake(source: &SkeletonSource, convert: Mat4) -> Result<BakedAnimation, St
             if !m.is_finite() {
                 return Err("a joint matrix is not finite".into());
             }
+            // Normals are turned by the joint matrix itself (no inverse transpose) and back faces
+            // are culled: a joint matrix must be a rotation with a uniform scale. Which also makes
+            // its largest column length the bound `pose_bounds` needs.
+            if let Some(why) = not_similarity(m) {
+                return Err(format!(
+                    "joint {k} ({why}; give the bones and their clips uniform scales only)"
+                ));
+            }
             for r in 0..3 {
                 texels.push([m.x_axis[r], m.y_axis[r], m.z_axis[r], m.w_axis[r]]);
             }
@@ -428,8 +440,12 @@ pub fn bake(source: &SkeletonSource, convert: Mat4) -> Result<BakedAnimation, St
     };
     push_row(&local, &mut texels)?;
     for (clip, baked) in source.clips.iter().zip(&clips) {
-        for i in 0..baked.frames {
-            let t = (i as f32 / BAKE_FPS as f32).min(baked.duration);
+        for i in 0..=baked.frames {
+            let t = if i == baked.frames {
+                baked.duration
+            } else {
+                (i as f32 / BAKE_FPS as f32).min(baked.duration)
+            };
             local.copy_from_slice(&source.rest);
             for ch in &clip.channels {
                 ch.apply(t, &mut local[ch.node]);
@@ -442,6 +458,29 @@ pub fn bake(source: &SkeletonSource, convert: Mat4) -> Result<BakedAnimation, St
         clips,
         texels,
     })
+}
+
+/// Why `m` is not a rotation with a uniform scale (and a translation), if it is not: a mirror, a
+/// non-uniform scale or a shear, with the same 1e-3 tolerance as the loader's part transforms.
+fn not_similarity(m: Mat4) -> Option<&'static str> {
+    let l = glam::Mat3::from_mat4(m);
+    let len = [l.x_axis.length(), l.y_axis.length(), l.z_axis.length()];
+    let (lo, hi) = (
+        len[0].min(len[1]).min(len[2]),
+        len[0].max(len[1]).max(len[2]),
+    );
+    if l.determinant() <= 0.0 {
+        return Some("a mirrored or degenerate matrix");
+    }
+    if hi - lo > 1e-3 * hi {
+        return Some("a non-uniform scale");
+    }
+    for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+        if (l.col(a).dot(l.col(b)) / (len[a] * len[b])).abs() > 1e-3 {
+            return Some("a shear");
+        }
+    }
+    None
 }
 
 /// The transform of `node` to the scene, memoised in `global`; a cycle is an error.
@@ -478,7 +517,8 @@ pub struct Animator;
 
 impl Animator {
     /// The instance data for `clip` of `baked` at `seconds` since the clip started: looping wraps
-    /// around the clip, otherwise it holds on the last frame. An unknown clip is the rest pose.
+    /// around the clip, otherwise it ends and holds on the clip's last key. An unknown clip is the
+    /// rest pose.
     pub fn pose(baked: &BakedAnimation, clip: usize, seconds: f64, looping: bool) -> AnimInstance {
         let Some(c) = baked.clips.get(clip) else {
             return AnimInstance::REST;
@@ -488,10 +528,11 @@ impl Animator {
         let pos = if looping {
             at.rem_euclid(frames)
         } else {
-            at.min(frames - 1.0)
+            at.min(frames)
         };
-        // Rounding up to `frames` in f32 would read past the clip: keep it below.
-        let pos = (pos as f32).min(c.frames as f32 - f32::EPSILON * c.frames as f32);
+        // A looping position that rounds up to `frames` in f32 shows the last row, which is the
+        // first one again for a loop: never past the clip.
+        let pos = (pos as f32).min(c.frames as f32);
         AnimInstance {
             start: c.start,
             frames: c.frames,

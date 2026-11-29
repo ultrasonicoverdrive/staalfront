@@ -1282,6 +1282,21 @@ impl Renderer {
                 let bytes = u64::from(count) * std::mem::size_of::<Instance>() as u64;
                 reserve_instances(&self.gpu, &mut self.allocs, slot, "unit instances", bytes);
             }
+            // A skinned mesh's per-instance animation grows with it (WP11.7e-1).
+            if count > 0
+                && self.meshes.get(index).is_some_and(|m| m.skin.is_some())
+                && let Some(slot) = self.dynamic_anim.get_mut(index)
+            {
+                let bytes =
+                    u64::from(count) * std::mem::size_of::<crate::skin::AnimInstance>() as u64;
+                reserve_instances(
+                    &self.gpu,
+                    &mut self.allocs,
+                    slot,
+                    "animation instances",
+                    bytes,
+                );
+            }
         }
         let shadow_bytes =
             units.len() as u64 * std::mem::size_of::<crate::shadow::ShadowInstance>() as u64;

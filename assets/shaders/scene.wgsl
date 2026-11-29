@@ -113,7 +113,8 @@ struct SkinIn {
     @location(9) joints: vec4<u32>,
     @location(10) weights: vec4<f32>,
     // Per instance: first row of the clip and its frame count (0 = rest pose),
-    // and the position in frames.
+    // and the position in frames (0..=frames; the clip has frames + 1 rows, the
+    // last one its last key).
     @location(11) clip: vec2<u32>,
     @location(12) pos: f32,
 };
@@ -147,8 +148,8 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     if (skin.clip.y > 0u) {
         let p = max(skin.pos, 0.0);
         let fl = floor(p);
-        let i0 = u32(fl) % skin.clip.y;
-        let i1 = (i0 + 1u) % skin.clip.y;
+        let i0 = min(u32(fl), skin.clip.y);
+        let i1 = min(i0 + 1u, skin.clip.y);
         row_a = skin.clip.x + i0;
         row_b = skin.clip.x + i1;
         f = p - fl;
@@ -164,7 +165,11 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     let n4 = vec4<f32>(in.normal, 0.0);
     let position = vec3<f32>(dot(m.r0, p4), dot(m.r1, p4), dot(m.r2, p4));
     let normal = vec3<f32>(dot(m.r0, n4), dot(m.r1, n4), dot(m.r2, n4));
-    // From here as in vs_main (keep in step).
+    // From here as in vs_main (keep in step). `out` is zero-initialised: a varying
+    // vs_main sets and this does not is 0 here. Merge note for WP11.7c (#174, the
+    // team mask): it adds a `player` varying, so whoever merges second sets
+    // `out.player` here too and adds a skinned + mask test, or masked texels on
+    // skinned meshes go black.
     let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
     var out: VertexOut;
     out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
