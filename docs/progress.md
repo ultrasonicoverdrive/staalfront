@@ -4151,3 +4151,12 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
   is replaced by a budget per class (`class::texture_budget`).
 * **Gaps**: no other texture slots (normal, PBR: later WP), no team mask (WP11.7c), no skinning (WP11.7e); texture
   alpha ignored.
+
+### WP11.7e-1 notes: skinned meshes and baked clips in the renderer (29-11-2026)
+
+Engine part of the walking figures (Tijmen 28-11-2026, "Makehuman"); 11.7e-2 puts clips on unit states. Render side only: nothing in `crates/sf_sim/`, `sf_ai` or any unit number changed; no shipped model is skinned yet, so the game looks the same.
+
+* **Built.** `sf_render::skin` (limits, `SkinVertex`, `AnimInstance`, `BakedAnimation`, `bake`, `skin_point` = the CPU copy of the shader, `Animator::pose`), `skin_gpu.rs` (the baked texture per model as group 2, vertex buffers 3 and 4), loader support in `glb.rs` (one skin, LINEAR/STEP clips baked at 30 fps into an `Rgba32Float` texture, row 0 the rest pose, three texels a joint), `vs_skinned` in `scene.wgsl` (linear blend skinning with matrices, blend of two neighbouring frames, loop to frame 0) and a skinned pipeline beside the rigid one (`Renderer::set_mesh_animation`, `animation_stats`, `DrawStats::skinned_*`). Bounds hold every baked frame. Rules: `docs/conventions.md` §12.
+* **Tests.** `crates/sf_render/tests/skinning.rs` (13 + one ignored measurement), `src/skin/tests.rs` (6), `tools/sf_asset_check/tests/skinned.rs` (2). Every existing golden and screenshot test unchanged; 48 CI scenarios pass `--expect` in release; determinism lint ok.
+* **Cost.** 500 skinned bars in one draw on lavapipe 128x128: 3.9-5.4 ms per frame against 2.3-3.0 ms for the same mesh rigid (five alternating rounds, load 8-9). GPU timer: timestamps enabled but no results offscreen, so no GPU figure. Baked texture of the test bar 4,608 B; a 64-joint model with 60 s of clips about 5.5 MB. Frame build (`what_the_shadows_cost`, 200/500 units) branch/main/branch: build and upload ranges overlap (noise on a shared container).
+* **Gaps.** No cross-fade between clips; no dual quaternions; a rigid mesh hung under a joint does not follow the clip; joints only under `_LOD0`; morph targets and CUBICSPLINE refused.
