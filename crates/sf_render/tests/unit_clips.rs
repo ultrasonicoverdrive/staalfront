@@ -171,3 +171,43 @@ fn the_loops_close_and_the_one_shots_end_where_they_should() {
     let end = pos(AnimState::Die, c(AnimState::Die));
     assert!(end.x < -0.7 && end.y < 0.5, "{end:?}");
 }
+
+fn only(names: &[&str]) -> LoadedModel {
+    let mut spec = skinned_writer::trial_figure();
+    spec.clips.retain(|c| names.contains(&c.name.as_str()));
+    load_glb(&skinned_writer::write(&spec), &AxisConvention::ENGINE).expect("loads")
+}
+
+#[test]
+fn a_missing_clip_falls_back_to_idle_and_a_model_without_idle_to_the_bind_pose() {
+    // idle + walk only: fire and die play the idle clip, looping.
+    let m = only(&["idle", "walk"]);
+    let b = baked(&m);
+    let t = ClipTable::of(b);
+    assert!(t.has(AnimState::Walk) && !t.has(AnimState::Fire) && !t.has(AnimState::Die));
+    assert_eq!(t.seconds(AnimState::Fire), 0.0);
+    let idle = b.clip("idle").unwrap();
+    assert_eq!(t.clip_for(AnimState::Fire), Some((idle, true)));
+    assert_eq!(t.clip_for(AnimState::Die), Some((idle, true)));
+    let walk = b.clip("walk").unwrap();
+    assert_eq!(t.clip_for(AnimState::Walk), Some((walk, true)));
+    let held = t.pose(b, AnimState::Die, 99.0);
+    assert_eq!(held.start, b.clips[idle].start, "the idle clip, looping");
+    assert!(held.pos < b.clips[idle].frames as f32);
+    // walk + fire + die but no idle: the missing state is the bind pose (row 0).
+    let m = only(&["walk", "fire", "die"]);
+    let b = baked(&m);
+    let t = ClipTable::of(b);
+    assert_eq!(t.clip_for(AnimState::Idle), None);
+    assert_eq!(t.pose(b, AnimState::Idle, 1.0), AnimInstance::REST);
+    // The clips it has still play, one-shots hold.
+    let die = t.pose(b, AnimState::Die, 50.0);
+    assert_eq!((die.frames, die.pos), (36, 36.0));
+    // Clip names are exact: "Idle" and "walk_loop" are not the idle and walk clips.
+    let mut spec = skinned_writer::trial_figure();
+    spec.clips[0].name = "Idle".into();
+    spec.clips[1].name = "walk_loop".into();
+    let m = load_glb(&skinned_writer::write(&spec), &AxisConvention::ENGINE).unwrap();
+    let t = ClipTable::of(baked(&m));
+    assert!(!t.has(AnimState::Idle) && !t.has(AnimState::Walk));
+}
