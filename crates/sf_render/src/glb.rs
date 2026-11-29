@@ -2036,6 +2036,12 @@ pub mod skinned_writer {
         pub morph_target: bool,
         /// Also write `JOINTS_1`/`WEIGHTS_1` (a refusal test).
         pub second_influences: bool,
+        /// Levels of detail: every level is a root `<name>_LOD<n>` with its own skinned `body`
+        /// mesh node on the one skin; the joints hang under `_LOD0` only. 0 is read as 1.
+        pub lods: usize,
+        /// The triangles from this index on (a multiple of 3) are a second primitive with a
+        /// second material named `team` (`None` = one primitive, one material).
+        pub team_from: Option<usize>,
     }
 
     struct Bin {
@@ -2111,8 +2117,15 @@ pub mod skinned_writer {
         let jnt = b.push(&joint_bytes, 5123, spec.joints_attr.len(), "VEC4", "");
         let wflat: Vec<f32> = spec.weights.iter().flatten().copied().collect();
         let wgt = b.floats(&wflat, 4, "VEC4", "");
-        let idx_bytes: Vec<u8> = spec.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
-        let idx = b.push(&idx_bytes, 5125, spec.indices.len(), "SCALAR", "");
+        let split = spec.team_from.unwrap_or(spec.indices.len());
+        let mut index_accessors = Vec::new();
+        for part in [&spec.indices[..split], &spec.indices[split..]] {
+            if part.is_empty() {
+                continue;
+            }
+            let bytes: Vec<u8> = part.iter().flat_map(|i| i.to_le_bytes()).collect();
+            index_accessors.push(b.push(&bytes, 5125, part.len(), "SCALAR", ""));
+        }
         let mut attributes =
             format!("\"POSITION\":{pos},\"NORMAL\":{nor},\"JOINTS_0\":{jnt},\"WEIGHTS_0\":{wgt}");
         if spec.second_influences {
@@ -2123,31 +2136,39 @@ pub mod skinned_writer {
         } else {
             String::new()
         };
-        // Nodes: 0 the level root, 1 the skinned mesh, 2.. the joints.
+        // Nodes: per level its root (2n) and its skinned mesh (2n + 1), then the joints.
+        let lods = spec.lods.max(1);
+        let first = 2 * lods;
         let mut nodes = Vec::new();
-        let mut root_children = vec![1];
-        for (i, j) in spec.joints.iter().enumerate() {
-            if j.parent.is_none() {
-                root_children.push(i + 2);
+        for n in 0..lods {
+            let mut root_children = vec![2 * n + 1];
+            if n == 0 {
+                for (i, j) in spec.joints.iter().enumerate() {
+                    if j.parent.is_none() {
+                        root_children.push(i + first);
+                    }
+                }
             }
+            nodes.push(format!(
+                "{{\"name\":\"{}_LOD{n}\",\"children\":[{}]}}",
+                spec.name,
+                root_children
+                    .iter()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ));
+            nodes.push(format!(
+                "{{\"name\":\"body_LOD{n}\",\"mesh\":0,\"skin\":0}}"
+            ));
         }
-        nodes.push(format!(
-            "{{\"name\":\"{}_LOD0\",\"children\":[{}]}}",
-            spec.name,
-            root_children
-                .iter()
-                .map(|c| c.to_string())
-                .collect::<Vec<_>>()
-                .join(",")
-        ));
-        nodes.push("{\"name\":\"body_LOD0\",\"mesh\":0,\"skin\":0}".into());
         for (i, j) in spec.joints.iter().enumerate() {
             let children: Vec<String> = spec
                 .joints
                 .iter()
                 .enumerate()
                 .filter(|(_, c)| c.parent == Some(i))
-                .map(|(k, _)| (k + 2).to_string())
+                .map(|(k, _)| (k + first).to_string())
                 .collect();
             let mut members = vec![
                 format!("\"name\":\"{}\"", j.name),
@@ -2162,7 +2183,7 @@ pub mod skinned_writer {
             nodes.push(format!("{{{}}}", members.join(",")));
         }
         let joint_list: Vec<String> = (0..spec.joints.len())
-            .map(|i| (i + 2).to_string())
+            .map(|i| (i + first).to_string())
             .collect();
         let ibm = match &spec.inverse_bind {
             Some(m) => {
@@ -2196,7 +2217,7 @@ pub mod skinned_writer {
                 ));
                 channels.push(format!(
                     "{{\"sampler\":{k},\"target\":{{\"node\":{},\"path\":\"{}\"}}}}",
-                    ch.joint + 2,
+                    ch.joint + first,
                     ch.path
                 ));
             }
@@ -2216,14 +2237,26 @@ pub mod skinned_writer {
             b.bin.push(0);
         }
         let [r, g, bl] = spec.color;
+        let primitives: Vec<String> = index_accessors
+            .iter()
+            .enumerate()
+            .map(|(m, idx)| {
+                format!(
+                    "{{\"attributes\":{{{attributes}}},\"indices\":{idx},\"material\":{m}{targets}}}"
+                )
+            })
+            .collect();
+        let scene_nodes: Vec<String> = (0..lods).map(|n| (2 * n).to_string()).collect();
         let mut json = format!(
-            "{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\
-             \"nodes\":[{}],\"meshes\":[{{\"primitives\":[{{\"attributes\":{{{attributes}}},\
-             \"indices\":{idx},\"material\":0{targets}}}]}}],\
-             \"materials\":[{{\"name\":\"paint\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]}}}}],\
+            "{{\"asset\":{{\"version\":\"2.0\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\
+             \"nodes\":[{}],\"meshes\":[{{\"primitives\":[{}]}}],\
+             \"materials\":[{{\"name\":\"paint\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]}}}},\
+             {{\"name\":\"team\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[1.0,1.0,1.0,1.0]}}}}],\
              \"skins\":[{{\"joints\":[{}]{ibm}}}]{animations},\
              \"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
+            scene_nodes.join(","),
             nodes.join(","),
+            primitives.join(","),
             f(r),
             f(g),
             f(bl),
@@ -2253,30 +2286,36 @@ pub mod skinned_writer {
     /// A box `x, z in [-w, w]`, `y in [y0, y1]`, all its vertices on `joint` with weight 1:
     /// 24 vertices (flat faces), 36 indices, appended to `spec`.
     pub fn push_box(spec: &mut SkinnedSpec, w: f32, y0: f32, y1: f32, joint: u16) {
+        push_cuboid(spec, [-w, y0, -w], [w, y1, w], joint);
+    }
+
+    /// The box `lo..hi` on `joint` with weight 1 (24 vertices, 36 indices).
+    pub fn push_cuboid(spec: &mut SkinnedSpec, lo: [f32; 3], hi: [f32; 3], joint: u16) {
+        let ([x0, y0, z0], [x1, y1, z1]) = (lo, hi);
         let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
             (
                 [0.0, 1.0, 0.0],
-                [[-w, y1, -w], [-w, y1, w], [w, y1, w], [w, y1, -w]],
+                [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]],
             ),
             (
                 [0.0, -1.0, 0.0],
-                [[-w, y0, -w], [w, y0, -w], [w, y0, w], [-w, y0, w]],
+                [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
             ),
             (
                 [1.0, 0.0, 0.0],
-                [[w, y0, -w], [w, y1, -w], [w, y1, w], [w, y0, w]],
+                [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
             ),
             (
                 [-1.0, 0.0, 0.0],
-                [[-w, y0, -w], [-w, y0, w], [-w, y1, w], [-w, y1, -w]],
+                [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
             ),
             (
                 [0.0, 0.0, 1.0],
-                [[-w, y0, w], [w, y0, w], [w, y1, w], [-w, y1, w]],
+                [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
             ),
             (
                 [0.0, 0.0, -1.0],
-                [[-w, y0, -w], [-w, y1, -w], [w, y1, -w], [w, y0, -w]],
+                [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]],
             ),
         ];
         for (n, corners) in faces {

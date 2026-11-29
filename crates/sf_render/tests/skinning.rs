@@ -468,3 +468,24 @@ fn rigid_models_never_use_the_skinned_pipeline() {
     let a = r.animation_stats();
     assert_eq!((a.textures, a.bytes), (1, 4608));
 }
+
+#[test]
+fn every_level_shares_the_one_skeleton_and_its_baked_clips() {
+    let mut spec = skinned_writer::bar(COLOR);
+    spec.lods = 3;
+    let model = load(&spec).unwrap();
+    assert_eq!(model.levels.len(), 3);
+    let first = skin_mesh(&model).animation.clone().unwrap();
+    for level in &model.levels {
+        // The joints hang under LOD0 only and are pruned as parts: one `skin` part a level.
+        let names: Vec<&str> = level.parts.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["skin"]);
+        let a = level.parts[0].mesh.animation.as_ref().unwrap();
+        assert!(std::sync::Arc::ptr_eq(a, &first));
+    }
+    // So the renderer uploads one baked texture for the three meshes.
+    let set = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    let mut r = renderer();
+    r.set_model_meshes(set.extra_meshes());
+    assert_eq!(r.animation_stats().textures, 1);
+}

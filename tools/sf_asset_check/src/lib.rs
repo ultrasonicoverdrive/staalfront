@@ -40,4 +40,4 @@ pub mod geom;
 pub mod raster;
 pub mod report;
 
-pub use check::{Checker, FileReport, Finding, Severity, Status};
+pub use check::{Checker, FileReport, Finding, Severity, SkinFacts, Status};

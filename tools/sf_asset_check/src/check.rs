@@ -88,10 +88,23 @@ pub struct Facts {
     /// Distinct base-colour textures over all LODs and the largest side of any (0 without).
     pub textures: usize,
     pub texture_side: u32,
+    /// A skinned model (WP11.7e-1): its joints and the baked animation texture (width, height in
+    /// texels, bytes); `None` for a rigid model. The baked texture counts in the texture budget.
+    pub skin: Option<SkinFacts>,
     /// Team share of the top-down view per LOD (only for models with a team material).
     pub team_share: Vec<Option<f64>>,
     /// Bounding box of LOD0 in engine axes.
     pub bounds: Option<(Vec3, Vec3)>,
+}
+
+/// What a skinned model brings (WP11.7e-1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkinFacts {
+    pub joints: u32,
+    pub clips: usize,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -396,8 +409,28 @@ impl Run {
                 }
             }
         }
-        let side = seen.iter().map(|t| t.width().max(t.height())).max();
-        self.report.facts.textures = seen.len();
+        // The baked animation of a skinned model is a texture too (one per model, shared by its
+        // levels): it counts in the number and its longer side in the side budget.
+        let baked = model
+            .levels
+            .iter()
+            .flat_map(|l| &l.parts)
+            .find_map(|p| p.mesh.animation.as_deref());
+        self.report.facts.skin = baked.map(|b| SkinFacts {
+            joints: b.joints,
+            clips: b.clips.len(),
+            width: b.width(),
+            height: b.height(),
+            bytes: b.gpu_bytes(),
+        });
+        let baked_side = baked.map(|b| b.width().max(b.height()));
+        let side = seen
+            .iter()
+            .map(|t| t.width().max(t.height()))
+            .chain(baked_side)
+            .max();
+        let count = seen.len() + usize::from(baked.is_some());
+        self.report.facts.textures = count;
         self.report.facts.texture_side = side.unwrap_or(0);
         // Counted on the file's image indices, not on the decoded content: two identical images
         // that are both base colour are not "unused".
@@ -411,7 +444,7 @@ impl Run {
             );
         }
         let Some(class) = self.classified.as_ref().map(|c| c.class) else {
-            if !seen.is_empty() {
+            if count > 0 {
                 self.report.warn(
                     "textures",
                     "no budget class (see `class`), so the texture budget is not checked".into(),
@@ -435,12 +468,32 @@ impl Run {
                 );
             }
         }
-        if seen.len() > budget.max_count {
+        if let Some(b) = baked
+            && b.width().max(b.height()) > budget.max_side
+        {
             self.report.fail(
                 "textures",
                 format!(
-                    "{} textures; the {} budget is {}",
-                    seen.len(),
+                    "the baked animation is {}x{} texels; the {} budget is {}x{}",
+                    b.width(),
+                    b.height(),
+                    class.name(),
+                    budget.max_side,
+                    budget.max_side
+                ),
+            );
+        }
+        if count > budget.max_count {
+            self.report.fail(
+                "textures",
+                format!(
+                    "{} textures{}; the {} budget is {}",
+                    count,
+                    if baked.is_some() {
+                        " (the baked animation included)"
+                    } else {
+                        ""
+                    },
                     class.name(),
                     budget.max_count
                 ),

@@ -88,6 +88,16 @@ fn class(r: &FileReport) -> String {
     }
 }
 
+/// `  joints 2 baked 6x48 (4608 B)` for a skinned model, empty for a rigid one.
+fn skin(r: &FileReport) -> String {
+    r.facts.skin.map_or(String::new(), |s| {
+        format!(
+            "  joints {} clips {} baked {}x{} ({} B)",
+            s.joints, s.clips, s.width, s.height, s.bytes
+        )
+    })
+}
+
 fn tag(s: Severity) -> &'static str {
     match s {
         Severity::Warn => "warn",
@@ -104,7 +114,7 @@ pub fn text(reports: &[FileReport], quiet: bool) -> String {
         }
         let _ = writeln!(
             out,
-            "{}  {}  [{}]  tris {} (budget {})  materials {}  team% {}  size {} m",
+            "{}  {}  [{}]  tris {} (budget {})  materials {}  team% {}  size {} m{}",
             r.status().label(),
             r.file,
             class(r),
@@ -113,6 +123,7 @@ pub fn text(reports: &[FileReport], quiet: bool) -> String {
             r.facts.materials,
             team(r),
             size(r),
+            skin(r),
         );
         for f in &r.findings {
             let _ = writeln!(out, "      {}  {}: {}", tag(f.severity), f.rule, f.message);

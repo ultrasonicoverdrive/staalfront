@@ -16,13 +16,17 @@ const MAX_DEPTH: usize = 32;
 pub struct NodeInfo {
     pub name: String,
     pub has_mesh: bool,
+    /// A joint of the file's skin (WP11.7e-1).
+    pub joint: bool,
     pub children: Vec<NodeInfo>,
 }
 
 impl NodeInfo {
-    /// All paths below this node (`hull`, `hull/turret`, ...), depth first.
+    /// All paths below this node (`hull`, `hull/turret`, ...), depth first. The skeleton of a
+    /// skinned model (its joints and what hangs below them) is not part of the structure: it lives
+    /// under `_LOD0` only and every level's skinned mesh uses it (`docs/conventions.md` §12).
     fn paths(&self, prefix: &str, out: &mut Vec<String>) {
-        for child in &self.children {
+        for child in self.children.iter().filter(|c| !c.joint) {
             let path = if prefix.is_empty() {
                 child.name.clone()
             } else {
@@ -132,13 +136,17 @@ pub fn inspect(bytes: &[u8]) -> Result<DocInfo, String> {
     // The same reading as the engine loader: the default scene, or one scene
     // per LOD named LOD0, LOD1, ... (see `docs/conventions.md` section 12).
     let (layout, scene_roots) = lod_roots(doc).map_err(|e| e.to_string())?;
+    let joints: BTreeSet<usize> = doc
+        .skins()
+        .flat_map(|s| s.joints().map(|n| n.index()).collect::<Vec<_>>())
+        .collect();
     let mut roots = Vec::new();
     for node in scene_roots {
         let raw_name = node.name().unwrap_or("").to_owned();
         let (base, lod) = split_lod_suffix(&raw_name);
         let (base, lod) = (base.to_owned(), lod);
         let mut seen = BTreeSet::new();
-        let tree = node_info(&node, 0, &mut seen)?;
+        let tree = node_info(&node, 0, &mut seen, &joints)?;
         roots.push(LodRoot {
             raw_name,
             base,
@@ -180,6 +188,7 @@ fn node_info(
     node: &gltf::Node<'_>,
     depth: usize,
     seen: &mut BTreeSet<usize>,
+    joints: &BTreeSet<usize>,
 ) -> Result<NodeInfo, String> {
     if depth > MAX_DEPTH {
         return Err(format!("node tree deeper than {MAX_DEPTH} levels"));
@@ -193,11 +202,12 @@ fn node_info(
     let raw = node.name().unwrap_or("");
     let mut children = Vec::new();
     for child in node.children() {
-        children.push(node_info(&child, depth + 1, seen)?);
+        children.push(node_info(&child, depth + 1, seen, joints)?);
     }
     Ok(NodeInfo {
         name: split_lod_suffix(raw).0.to_owned(),
         has_mesh: node.mesh().is_some(),
+        joint: joints.contains(&node.index()),
         children,
     })
 }
@@ -210,6 +220,7 @@ mod tests {
         NodeInfo {
             name: name.into(),
             has_mesh,
+            joint: false,
             children,
         }
     }

@@ -11,7 +11,8 @@
 //! - the cache: the same image in two parts uploads once, two different
 //!   images twice;
 //! - the loader refuses an external image URI, an oversized texture, a skin
-//!   and an animation clip, each with its own message.
+//!   no mesh uses and an animation clip without a skin (WP11.7e-1), each with
+//!   its own message.
 
 use glam::{Mat4, Vec3};
 use sf_render::glb::writer::{self, Image, Node, Prim, Scene};
