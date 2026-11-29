@@ -1,21 +1,25 @@
-//! What unit animation costs (WP11.7e-2): 200 units of the skinned trial rig in mixed states (a third
-//! walking, a few firing, the rest standing) against the same 200 units drawn with a rigid infantry
-//! model, through the functions the game calls every tick and every frame. A measurement, not a
-//! test that can fail:
+//! What unit animation costs (WP11.7e-2): 200 units in three scenes, through the functions the game
+//! calls every tick and every frame. A measurement, not a test that can fail:
+//!
+//! * `skinned`: the trial rig, mixed states (a third walking, 10 firing every 20 ticks, about 8
+//!   units lying dying at any time), `AnimBook::feed` and the animation clock;
+//! * `rigid old`: a rigid infantry model on the path of before this WP (`update_tick`, no clock);
+//! * `rigid default`: the same rigid model on the path the game takes now with no skinned model
+//!   (`AnimBook::feed_deaths`, `on_fire`, no clock): what every default game pays.
 //!
 //! `xvfb-run -a cargo test --release -p sf_game --test anim_bench -- --ignored --nocapture`
 //!
-//! Per tick: `AnimBook::feed` (the state mapping and the hand-over to the instancer) against
-//! `Instancer::update_tick` alone. Per frame: `AnimBook::on_fire`, `Instancer::build_frame` (the
-//! clip and time of every instance included) and `Renderer::upload_units` (the animation buffer
-//! included), then the draw counts of the renderer. The two scenes alternate in five rounds.
+//! Per tick: the hand-over of the motions. Per frame: `on_fire`, `Instancer::build_frame` (the clip
+//! and time of every instance included) and `Renderer::upload_units` (the animation buffer
+//! included), then the draw counts. The scenes alternate in five rounds; the table prints the mean
+//! and the min..max of the rounds per row.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use sf_data::anim_look::AnimLook;
 use sf_data::shadow_look::ShadowLook;
-use sf_game::anim_book::AnimBook;
+use sf_game::anim_book::{AnimBook, DeathNote};
 use sf_game::fx_events::{FxEvent, FxKind};
 use sf_math::render_bridge::metres_to_cells;
 use sf_math::{Facing, Vec2};
@@ -41,9 +45,17 @@ fn pack(name: &str) -> LoadedPack {
     glb::load_pack(&config, name, &assets()).expect("the pack loads")
 }
 
-/// 200 units on a 20 x 10 grid, 2 m apart; unit `n` moves along x by `step` over a tick when `walks`.
+/// The units that are destroyed at `tick` (absent for that tick): two every 25 ticks, so about 8 lie
+/// dying at a time in the skinned scene (a death clip is 1.2 s and a corpse holds 4 s).
+fn killed(n: u32, tick: u32) -> bool {
+    tick % 25 == 0 && n % 100 == (tick / 25) % 100
+}
+
+/// 200 units on a 20 x 10 grid, 2 m apart; a third walk along x by 0.1 m a tick; the killed ones are
+/// absent for the tick.
 fn motions(shape: u8, tick: u32) -> Vec<Motion> {
     (0..N)
+        .filter(|&n| !killed(n, tick))
         .map(|n| {
             let (col, row) = ((n % 20) as f32, (n / 20) as f32);
             let walks = n % 3 == 0;
@@ -52,6 +64,18 @@ fn motions(shape: u8, tick: u32) -> Vec<Motion> {
             let prev = if walks { x - 0.1 } else { x };
             Motion::from_fixed(shape, 0, at(prev), at(x), Facing::new(0), Facing::new(0))
                 .with_id(UnitId::from_parts(n, 0))
+        })
+        .collect()
+}
+
+fn deaths(tick: u32) -> Vec<DeathNote> {
+    (0..N)
+        .filter(|&n| killed(n, tick))
+        .map(|n| DeathNote {
+            index: n,
+            generation: 0,
+            wreck: false,
+            structure: false,
         })
         .collect()
 }
@@ -73,7 +97,24 @@ fn renderer() -> Renderer {
     r
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq)]
+enum Scene {
+    Skinned,
+    RigidOld,
+    RigidDefault,
+}
+
+impl Scene {
+    fn label(self) -> &'static str {
+        match self {
+            Scene::Skinned => "skinned      ",
+            Scene::RigidOld => "rigid old    ",
+            Scene::RigidDefault => "rigid default",
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy)]
 struct Times {
     tick: Duration,
     fire: Duration,
@@ -81,9 +122,11 @@ struct Times {
     upload: Duration,
     frames: u32,
     stats: Option<sf_render::renderer::DrawStats>,
+    dying_peak: usize,
 }
 
-fn run(skinned: bool) -> Times {
+fn run(scene: Scene) -> Times {
+    let skinned = scene == Scene::Skinned;
     let (pack, shape) = if skinned {
         (pack("anim_trial"), 0)
     } else {
@@ -108,35 +151,54 @@ fn run(skinned: bool) -> Times {
     cam.set_focus(sf_render::glam::DVec2::new(60.0, 50.0));
     r.set_view_proj(cam.view_proj());
     let frustum = Frustum::from_view_proj(cam.view_proj());
-    let shots: Vec<FxEvent> = (0..10)
-        .map(|n| FxEvent {
-            kind: FxKind::Fire { slot: 0 },
-            shooter: n * 7 + 1,
-            ..FxEvent::default()
-        })
-        .collect();
+    // Ten shooters, each at the place its unit stands (the book matches the shot to the unit).
+    let shots = |tick: u32| -> Vec<FxEvent> {
+        (0..10)
+            .map(|k| {
+                let n = k * 7 + 1;
+                let (col, row) = ((n % 20) as f32, (n / 20) as f32);
+                let walks = n % 3 == 0;
+                let x = 40.0 + col * 2.0 + if walks { tick as f32 * 0.1 } else { 0.0 };
+                FxEvent {
+                    kind: FxKind::Fire { slot: 0 },
+                    shooter: n,
+                    pos: [x, 40.0 + row * 2.0],
+                    ..FxEvent::default()
+                }
+            })
+            .collect()
+    };
     let mut t = Times::default();
     for tick in 1..=TICKS {
         let list = motions(shape, tick);
         let clock = book.clock_at(u64::from(tick), 0.0);
         let began = Instant::now();
-        if skinned {
-            book.feed(&mut inst, list, &[], clock);
-        } else {
-            inst.update_tick(list);
+        match scene {
+            Scene::Skinned => book.feed(&mut inst, list, &deaths(tick), clock),
+            // The path of before this WP.
+            Scene::RigidOld => inst.update_tick(list),
+            // The path the game takes now with no skinned model (no deaths are read).
+            Scene::RigidDefault => book.feed_deaths(&mut inst, list, &[], clock),
         }
         t.tick += began.elapsed();
+        t.dying_peak = t.dying_peak.max(book.dying_count());
         for f in 0..FRAMES_PER_TICK {
             let alpha = f as f32 / FRAMES_PER_TICK as f32;
             let now = book.clock_at(u64::from(tick), alpha);
+            let fired = if scene != Scene::RigidOld && tick % 20 == 0 && f == 0 {
+                shots(tick)
+            } else {
+                Vec::new()
+            };
             let began = Instant::now();
-            if skinned && tick % 20 == 0 && f == 0 {
-                book.on_fire(&shots, now);
+            if scene != Scene::RigidOld {
+                book.on_fire(&fired, now);
             }
             t.fire += began.elapsed();
             let began = Instant::now();
             let view = FrameView::models_only(&frustum, alpha);
-            let view = if skinned {
+            // As the runner builds its view: the clock only with a skinned model in the game.
+            let view = if book.active() {
                 view.with_anim_clock(&book, now)
             } else {
                 view
@@ -164,45 +226,54 @@ fn run(skinned: bool) -> Times {
 #[ignore = "a measurement, run by hand in release"]
 fn what_unit_animation_costs() {
     let us = |d: Duration, n: u32| d.as_secs_f64() * 1e6 / f64::from(n);
-    run(true);
-    run(false);
-    let (mut a_sum, mut b_sum) = (Times::default(), Times::default());
+    let scenes = [Scene::Skinned, Scene::RigidOld, Scene::RigidDefault];
+    for s in scenes {
+        run(s);
+    }
+    // Per scene: the rounds' values of tick, on_fire, build_frame, upload (microseconds).
+    let mut rows: Vec<Vec<[f64; 4]>> = vec![Vec::new(); scenes.len()];
     for round in 0..5 {
-        for skinned in [true, false] {
-            let t = run(skinned);
-            let label = if skinned { "skinned" } else { "rigid  " };
+        for (k, &scene) in scenes.iter().enumerate() {
+            let t = run(scene);
             let s = t.stats.unwrap();
-            println!(
-                "round {round} {label}: tick {:.1} us, on_fire {:.2} us, build_frame {:.1} us, upload {:.1} us \
-                 | draws {} instances {} skinned {}",
+            let row = [
                 us(t.tick, TICKS),
                 us(t.fire, t.frames),
                 us(t.build, t.frames),
                 us(t.upload, t.frames),
+            ];
+            println!(
+                "round {round} {}: tick {:.1} us, on_fire {:.2} us, build_frame {:.1} us, upload {:.1} us \
+                 | draws {} instances {} skinned {} dying peak {}",
+                scene.label(),
+                row[0],
+                row[1],
+                row[2],
+                row[3],
                 s.dynamic_draw_calls,
                 s.dynamic_instances,
-                s.skinned_instances
+                s.skinned_instances,
+                t.dying_peak
             );
-            let sum = if skinned { &mut a_sum } else { &mut b_sum };
-            sum.tick += t.tick;
-            sum.fire += t.fire;
-            sum.build += t.build;
-            sum.upload += t.upload;
-            sum.frames += t.frames;
+            rows[k].push(row);
         }
     }
-    let per = |t: &Times| {
-        (
-            us(t.tick, 5 * TICKS),
-            us(t.fire, t.frames),
-            us(t.build, t.frames),
-            us(t.upload, t.frames),
-        )
-    };
-    let (a, b) = (per(&a_sum), per(&b_sum));
-    println!(
-        "mean of 5 rounds, N = {N}: skinned tick {:.1} / on_fire {:.2} / build_frame {:.1} / upload {:.1} us; \
-         rigid tick {:.1} / build_frame {:.1} / upload {:.1} us",
-        a.0, a.1, a.2, a.3, b.0, b.2, b.3
-    );
+    println!("N = {N}, five alternating rounds, mean (min..max) in us:");
+    for (k, &scene) in scenes.iter().enumerate() {
+        let cell = |c: usize| {
+            let v: Vec<f64> = rows[k].iter().map(|r| r[c]).collect();
+            let mean = v.iter().sum::<f64>() / v.len() as f64;
+            let lo = v.iter().copied().fold(f64::MAX, f64::min);
+            let hi = v.iter().copied().fold(f64::MIN, f64::max);
+            format!("{mean:.2} ({lo:.2}..{hi:.2})")
+        };
+        println!(
+            "{}: tick {} | on_fire {} | build_frame {} | upload {}",
+            scene.label(),
+            cell(0),
+            cell(1),
+            cell(2),
+            cell(3)
+        );
+    }
 }
