@@ -757,22 +757,101 @@ fn the_mask_texels_take_the_player_colour_and_the_rest_keeps_the_texture() {
     assert!(t[0] > t[1] && t[1] > t[2], "{t:?}");
 }
 
-/// A mask is `1 - alpha`: a half-transparent texel is half way between the
-/// texture and the player colour (the blend is by the exact value).
-#[test]
-fn a_half_mask_blends_texture_and_player_colour() {
-    let half = Image::Embedded {
-        bytes: texture::encode_png(1, 1, &[255, 255, 255, 128]),
+/// Rec. 709 luminance of a linear colour: the weights of the shader, written out here as
+/// literals so that a change of the shader's weights fails the tests below.
+fn luma(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+fn linear_to_srgb(l: f32) -> u8 {
+    let c = if l <= 0.003_130_8 {
+        l * 12.92
+    } else {
+        1.055 * l.powf(1.0 / 2.4) - 0.055
+    };
+    (c.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// A 1x1 texture of the texel `rgba` on a quad whose material factor is `factor`, drawn at
+/// the player colour `player`: the middle pixel.
+fn one_texel(r: &mut Renderer, factor: [f32; 3], rgba: [u8; 4], player: [f32; 3]) -> [u8; 4] {
+    let image = Image::Embedded {
+        bytes: texture::encode_png(1, 1, &rgba),
         mime: "image/png".into(),
     };
-    let model = load(&textured(half)).unwrap();
+    let mut s = scene(
+        vec![("cloth".into(), factor)],
+        vec![("body", quad(0, true))],
+    );
+    s.images = vec![image];
+    s.base_textures = vec![(0, 0)];
+    let model = load(&s).unwrap();
+    px(
+        &draw_tinted(r, &model, Vec3::ZERO, 1.0, 0.5, rgba_of(player)),
+        32,
+        32,
+    )
+}
+
+fn rgba_of(c: [f32; 3]) -> [f32; 4] {
+    [c[0], c[1], c[2], 1.0]
+}
+
+/// The brightness of the masked texel sets the brightness of the player colour, and its hue
+/// does not: a red texel and the grey of the same luminance draw the same, with the Rec. 709
+/// weights (any other weights summing to 1 give another colour).
+#[test]
+fn the_masked_texel_gives_its_luminance_and_not_its_hue() {
     let mut r = renderer();
-    let img = draw_tinted(&mut r, &model, Vec3::ZERO, 1.0, 0.5, rgba(BLUE));
+    let texel = [200u8, 60, 60];
+    let lin = texel.map(srgb_to_linear);
+    let y = luma(lin);
+    for player in [BLUE, ORANGE] {
+        let want = flat(&mut r, player.map(|c| c * y));
+        let got = one_texel(&mut r, [1.0; 3], [texel[0], texel[1], texel[2], 0], player);
+        assert!(
+            close(got, want, 2),
+            "red texel: {got:?}, player x luminance {want:?}"
+        );
+        let g = linear_to_srgb(y);
+        let grey = one_texel(&mut r, [1.0; 3], [g, g, g, 0], player);
+        assert!(
+            close(got, grey, 2),
+            "red {got:?} vs grey {grey:?} of equal luminance"
+        );
+    }
+}
+
+/// Baked shading in the vertex colour (a coloured factor stands for COLOR_0 x factor) darkens
+/// the team region by its luminance, hue not carried: the player colour is not drawn at full
+/// strength where the vertices are shaded.
+#[test]
+fn the_vertex_colour_shades_the_team_region() {
+    let mut r = renderer();
+    let factor = [0.8, 0.4, 0.2];
+    let y = luma(factor);
+    for player in [BLUE, ORANGE] {
+        let got = one_texel(&mut r, factor, [255, 255, 255, 0], player);
+        let want = flat(&mut r, player.map(|c| c * y));
+        assert!(close(got, want, 2), "{got:?} vs {want:?}");
+        let full = flat(&mut r, player);
+        assert_ne!(got, full, "the shading must show");
+    }
+}
+
+/// A mask is `1 - alpha`: a half-transparent coloured texel is half way between the texture
+/// (times the vertex colour) and the player colour times the texel's luminance, in each
+/// channel, by the exact value of the alpha.
+#[test]
+fn a_half_mask_blends_texture_and_player_colour() {
+    let mut r = renderer();
+    let texel = [200u8, 60, 60];
+    let lin = texel.map(srgb_to_linear);
     let m = 1.0 - 128.0 / 255.0;
-    // Texel white, shade 1: mix(white, player, m).
-    let factor = BLUE.map(|c| (1.0 - m) + c * m);
+    let y = luma(lin);
+    let factor = [0, 1, 2].map(|i| (1.0 - m) * lin[i] + m * BLUE[i] * y);
     let want = flat(&mut r, factor);
-    let got = px(&img, 32, 32);
+    let got = one_texel(&mut r, [1.0; 3], [texel[0], texel[1], texel[2], 128], BLUE);
     assert!(close(got, want, 2), "{got:?} vs {want:?}");
 }
 

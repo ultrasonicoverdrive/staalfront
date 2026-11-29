@@ -31,6 +31,10 @@ pub const TEAM_SHARE: (f64, f64) = (0.20, 0.40);
 /// player colour is a speck at game distance, above 25 % the texture is mostly flat player
 /// colour and the uniform loses its own look.
 pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.25);
+/// The team texels (alpha < 128) of a mask should keep their colour: a mean of the three sRGB
+/// channels below this (of 255) means the PNG saver dropped the colour under alpha 0 (the
+/// player colour would then be drawn black). A warning, not a failure.
+pub const TEAM_MASK_MIN_BRIGHTNESS: f64 = 16.0;
 /// The lowest point may be this far (metres) from `Y = 0` without a remark.
 pub const GROUND_OK: f32 = 0.05;
 /// Beyond [`GROUND_OK`] up to here is a warning, past it a failure.
@@ -458,9 +462,9 @@ impl Run {
     }
 
     /// The team mask (WP11.7c): the share of the visible texels it marks, against
-    /// [`TEAM_MASK_SHARE`]. "Visible" = covered by the UVs of a LOD0 triangle that is not team
-    /// vertices (those never read the texture); a masked texture no LOD0 part uses counts all
-    /// its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
+    /// [`TEAM_MASK_SHARE`]. "Visible" = the texels covered by the UVs of a LOD0 triangle (a
+    /// texel under several triangles counts once; team vertices carry zero UVs and cover
+    /// nothing); a masked texture no LOD0 part uses counts all its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
     /// to the texture budget: `textures` already counts those bytes.
     fn team_mask(&mut self, model: &LoadedModel) {
         let Some(level0) = model.levels.first() else {
@@ -480,7 +484,7 @@ impl Run {
         if masked.is_empty() {
             return;
         }
-        let (mut team, mut visible) = (0u64, 0u64);
+        let (mut team, mut visible, mut colour_sum) = (0u64, 0u64, 0u64);
         for t in masked {
             let (w, h) = (t.width() as usize, t.height() as usize);
             let mut covered = vec![false; w * h];
@@ -496,7 +500,14 @@ impl Run {
                 for x in 0..t.width() {
                     if covered[y as usize * w + x as usize] {
                         visible += 1;
-                        team += u64::from(t.is_team_texel(x, y));
+                        if t.is_team_texel(x, y) {
+                            team += 1;
+                            let at = (y as usize * w + x as usize) * 4;
+                            colour_sum += t.rgba()[at..at + 3]
+                                .iter()
+                                .map(|&c| u64::from(c))
+                                .sum::<u64>();
+                        }
                     }
                 }
             }
@@ -504,6 +515,15 @@ impl Run {
         let share = team as f64 / visible.max(1) as f64;
         self.report.facts.mask_share = Some(share);
         let (lo, hi) = TEAM_MASK_SHARE;
+        let brightness = colour_sum as f64 / (3 * team.max(1)) as f64;
+        if team > 0 && brightness < TEAM_MASK_MIN_BRIGHTNESS {
+            self.report.warn(
+                "team-mask",
+                format!(
+                    "the team texels are near black (mean {brightness:.0} of 255): the colour under alpha 0 was probably dropped when saving, so the player colour would draw black; keep it (GIMP: save colour values from transparent pixels)"
+                ),
+            );
+        }
         if share < lo || share > hi {
             self.report.warn(
                 "team-mask",
@@ -603,7 +623,8 @@ impl Run {
     fn team(&mut self, doc: &DocInfo, geoms: &[LevelGeom]) {
         let Some(name) = &self.name else { return };
         let has_team = doc.has_team_material();
-        let has_mask = self.report.facts.mask_share.is_some();
+        // A mask counts as team colour only if some visible texel is a team texel.
+        let has_mask = self.report.facts.mask_share.is_some_and(|s| s > 0.0);
         let needs = name.faction.needs_team();
         if !needs {
             if has_team {
@@ -882,9 +903,8 @@ fn cover_uv_triangles(mesh: &sf_render::mesh::MeshData, w: usize, h: usize, cove
     }
     for tri in mesh.indices.chunks_exact(3) {
         let v = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
-        if v.iter().any(|&i| mesh.vertices[i].color[3] > 0.5) {
-            continue;
-        }
+        // No test for team vertices: the loader gives them zero UVs, a degenerate
+        // triangle that the area test below skips.
         let p = v.map(|i| (f64::from(mesh.uvs[i][0]), f64::from(mesh.uvs[i][1])));
         let shift = (
             ((p[0].0 + p[1].0 + p[2].0) / 3.0).floor(),

@@ -61,8 +61,10 @@ struct VertexOut {
     // The team weight of the vertex: team vertices are never textured and
     // ignore the team mask, so the fragment skips the texture there.
     @location(4) team: f32,
-    // The instance (player) colour, for the texels the team mask marks.
-    @location(5) player: vec3<f32>,
+    // The instance (player) colour, for the texels the team mask marks. Flat like
+    // `weight`: it is the same for every vertex of an instance, so the exact value
+    // reaches the fragment, never an interpolation of equal values.
+    @location(5) @interpolate(flat) player: vec3<f32>,
 };
 
 // Threshold of the pixel in the 8x8 Bayer ordering, in (0, 1). The same

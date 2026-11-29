@@ -155,17 +155,42 @@ impl Model {
     /// the rest 255. UVs `u = x + 0.5`, `v = z + 0.5` of the vertex position, so a box of 0.6 m
     /// uses the middle 60 % of the width.
     pub fn masked_bytes(&self, material: usize, side: u32, period: u32, masked: u32) -> Vec<u8> {
-        let mut scene = self.scene();
+        self.mask_bytes_with(material, side, period, masked, [90, 100, 160], 0.0)
+    }
+
+    /// [`Model::masked_bytes`] with the colour `under` of the masked texels and a shift of the
+    /// `u` coordinate (whole numbers = other tiles of the repeating texture).
+    pub fn mask_bytes_with(
+        &self,
+        material: usize,
+        side: u32,
+        period: u32,
+        masked: u32,
+        under: [u8; 3],
+        u_shift: f32,
+    ) -> Vec<u8> {
         let rgba: Vec<u8> = (0..side * side)
             .flat_map(|i| {
-                [
-                    90,
-                    100,
-                    160,
-                    if i % side % period < masked { 0 } else { 255 },
-                ]
+                if i % side % period < masked {
+                    [under[0], under[1], under[2], 0]
+                } else {
+                    [90, 100, 160, 255]
+                }
             })
             .collect();
+        self.with_texture(material, side, rgba, u_shift)
+    }
+
+    /// One texture with the same `alpha` in every texel (no texel below 128: no team region).
+    pub fn alpha_bytes(&self, material: usize, side: u32, alpha: u8) -> Vec<u8> {
+        let rgba: Vec<u8> = (0..side * side)
+            .flat_map(|_| [90, 100, 160, alpha])
+            .collect();
+        self.with_texture(material, side, rgba, 0.0)
+    }
+
+    fn with_texture(&self, material: usize, side: u32, rgba: Vec<u8>, u_shift: f32) -> Vec<u8> {
+        let mut scene = self.scene();
         scene.images.push(writer::Image::Embedded {
             bytes: sf_render::texture::encode_png(side, side, &rgba),
             mime: "image/png".into(),
@@ -178,7 +203,7 @@ impl Model {
                 p.uvs = Some(
                     p.positions
                         .iter()
-                        .map(|q| [q[0] + 0.5, q[2] + 0.5])
+                        .map(|q| [q[0] + 0.5 + u_shift, q[2] + 0.5])
                         .collect(),
                 );
             }

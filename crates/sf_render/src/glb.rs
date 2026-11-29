@@ -788,7 +788,7 @@ impl Level {
                             "a texture names image {image}, which is missing"
                         ))
                     })?;
-                    if texture.has_mask()
+                    if texture.has_alpha()
                         && material.alpha_mode() != gltf::material::AlphaMode::Opaque
                     {
                         return Err(GlbError::Unsupported(format!(
