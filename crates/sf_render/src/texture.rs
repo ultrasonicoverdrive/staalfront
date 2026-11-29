@@ -11,6 +11,17 @@
 //! sRGB curve undone, four texels averaged, the curve applied again), which
 //! keeps a black-and-white checker grey at the right brightness.
 //!
+//! # The team mask (WP11.7c)
+//! The alpha channel of the base-colour image is the team mask: mask =
+//! `1 - alpha`, so an opaque texel (alpha 255, every image without an alpha
+//! channel, the white texel) is never team colour, and a fully transparent
+//! texel is fully team colour (the shader takes the player colour times the
+//! texel's brightness there, `assets/shaders/scene.wgsl`). The mask costs no
+//! extra memory: it is the fourth byte the texture already has, and it has the
+//! size of the image by construction. The alpha is stored linear (the sRGB
+//! format applies the curve to the colour channels only) and the mips average
+//! it as stored, so a soft edge stays soft.
+//!
 //! # The white texture
 //! Every mesh without a texture is drawn with [`BaseTexture::white`], one
 //! texel of sRGB 255, which samples to exactly 1.0: texture times vertex colour
@@ -26,6 +37,11 @@ use std::sync::Arc;
 /// 2048 for a 2D texture, and the budgets per model class in
 /// `sf_asset_check` stay below it (`docs/conventions.md` §12).
 pub const MAX_TEXTURE_SIDE: u32 = 2048;
+
+/// A texel with an alpha below this value counts as team colour when texels
+/// are counted (mask above one half). The shader itself blends by the exact
+/// mask value, not by this threshold.
+pub const TEAM_ALPHA_BELOW: u8 = 128;
 
 /// A decoded base-colour image: RGBA8, sRGB-encoded, rows top to bottom
 /// (the first row at `v = 0`), with its content key.
@@ -166,6 +182,15 @@ impl BaseTexture {
         let mut reader = decoder
             .read_info()
             .map_err(|e| TextureError::Decode(e.to_string()))?;
+        // A colour-key or palette transparency (tRNS) would become alpha after EXPAND and
+        // silently turn into a team mask; the mask is an RGBA channel, written on purpose.
+        if reader.info().trns.is_some() {
+            return Err(TextureError::Format(
+                "a PNG with tRNS transparency (colour key or palette alpha); \
+                 save it as RGBA so the alpha channel is the team mask, or without alpha"
+                    .to_owned(),
+            ));
+        }
         let (width, height) = {
             let info = reader.info();
             (info.width, info.height)
@@ -217,6 +242,28 @@ impl BaseTexture {
     /// The texels of the top level, RGBA8 sRGB, rows top to bottom.
     pub fn rgba(&self) -> &[u8] {
         &self.rgba
+    }
+
+    /// Whether any texel is not fully opaque (alpha below 255). The shader
+    /// blends by the exact value, so such an image already shifts colours
+    /// towards the player colour; the loader refuses it on a blending material.
+    pub fn has_alpha(&self) -> bool {
+        self.rgba.chunks_exact(4).any(|p| p[3] != 255)
+    }
+
+    /// Whether the image carries a team mask that counts: at least one texel is
+    /// a team texel (alpha below [`TEAM_ALPHA_BELOW`], the same threshold the
+    /// share count of `sf_asset_check` uses). An image whose alpha stays at or
+    /// above it (say 200 everywhere) has faint blending but no team region.
+    pub fn has_mask(&self) -> bool {
+        self.rgba.chunks_exact(4).any(|p| p[3] < TEAM_ALPHA_BELOW)
+    }
+
+    /// Whether the texel at `(x, y)` counts as team colour: its mask value
+    /// `1 - alpha` is above one half (alpha below [`TEAM_ALPHA_BELOW`]). The
+    /// count `sf_asset_check` reports uses this.
+    pub fn is_team_texel(&self, x: u32, y: u32) -> bool {
+        self.rgba[(y as usize * self.width as usize + x as usize) * 4 + 3] < TEAM_ALPHA_BELOW
     }
 
     /// The same texture with another content key: a test hook to force two
@@ -386,6 +433,77 @@ mod tests {
         let big = MAX_TEXTURE_SIDE + 1;
         let e = BaseTexture::from_rgba(big, 1, vec![0; big as usize * 4]).unwrap_err();
         assert_eq!(e.to_string(), "texture 2049x1 is larger than 2048x2048");
+    }
+
+    #[test]
+    fn the_alpha_channel_is_the_team_mask() {
+        let opaque = BaseTexture::from_rgba(2, 1, vec![9, 9, 9, 255, 1, 1, 1, 255]).unwrap();
+        assert!(!opaque.has_mask() && !opaque.has_alpha());
+        assert!(!BaseTexture::white().has_mask() && !BaseTexture::white().has_alpha());
+        // Alpha 128 is not team (mask 0.498), alpha 127 is.
+        let t = BaseTexture::from_rgba(3, 1, vec![9, 9, 9, 0, 9, 9, 9, 127, 9, 9, 9, 128]).unwrap();
+        assert!(t.has_mask() && t.has_alpha());
+        // Faint alpha (200) is alpha but no team region.
+        let faint = BaseTexture::from_rgba(1, 1, vec![9, 9, 9, 200]).unwrap();
+        assert!(faint.has_alpha() && !faint.has_mask());
+        let team: Vec<bool> = (0..3).map(|x| t.is_team_texel(x, 0)).collect();
+        assert_eq!(team, [true, true, false]);
+        // An RGB PNG decodes opaque, a grey-alpha PNG keeps its alpha.
+        let ga = {
+            let mut out = Vec::new();
+            let mut enc = png::Encoder::new(&mut out, 2, 1);
+            enc.set_color(png::ColorType::GrayscaleAlpha);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&[200, 0, 100, 255])
+                .unwrap();
+            out
+        };
+        let t = BaseTexture::decode(&ga, Some("image/png")).unwrap();
+        assert_eq!(t.rgba(), &[200, 200, 200, 0, 100, 100, 100, 255]);
+    }
+
+    #[test]
+    fn the_mips_keep_the_mask() {
+        // 4x4: the left 2x2 block is masked (alpha 0), the rest opaque. Mip 1 is
+        // 2x2: its left column is wholly masked, its right column opaque; mip 2 is
+        // the average, (0 + 255) / 2 rounded = 128.
+        let mut rgba = Vec::new();
+        for _y in 0..4 {
+            for x in 0..4 {
+                rgba.extend_from_slice(&[200, 200, 200, if x < 2 { 0 } else { 255 }]);
+            }
+        }
+        let chain = BaseTexture::from_rgba(4, 4, rgba).unwrap().mip_chain();
+        let alpha = |l: usize| -> Vec<u8> { chain[l].rgba.chunks(4).map(|p| p[3]).collect() };
+        assert_eq!(alpha(1), [0, 255, 0, 255]);
+        assert_eq!(alpha(2), [128]);
+        // A soft edge: one masked texel in four averages to 191 (255 * 3 / 4, rounded).
+        let soft = BaseTexture::from_rgba(
+            2,
+            2,
+            vec![1, 1, 1, 0, 1, 1, 1, 255, 1, 1, 1, 255, 1, 1, 1, 255],
+        )
+        .unwrap();
+        assert_eq!(soft.mip_chain()[1].rgba[3], 191);
+    }
+
+    #[test]
+    fn a_trns_png_is_refused() {
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, 1, 1);
+            enc.set_color(png::ColorType::Rgb);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_trns(vec![0, 0, 0, 0, 0, 0]);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&[0, 0, 0])
+                .unwrap();
+        }
+        let e = BaseTexture::decode(&out, Some("image/png")).unwrap_err();
+        assert!(e.to_string().contains("tRNS"), "{e}");
     }
 
     #[test]

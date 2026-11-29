@@ -346,11 +346,31 @@ fn count(counts: &mut Counts, what: String, kind: Kind, v: Verdict) {
     }
 }
 
+/// The silent panic hook of a sweep, the old hook put back when it is dropped: also when a panic outside a
+/// mutant (in `saves` or `split`) ends the sweep early.
+type Hook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send + 'static>;
+struct Quiet(Option<Hook>);
+
+impl Quiet {
+    fn new() -> Quiet {
+        let old = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        Quiet(Some(old))
+    }
+}
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        if let Some(old) = self.0.take() {
+            std::panic::set_hook(old);
+        }
+    }
+}
+
 fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Counts {
     let _one = SWEEP.lock().unwrap_or_else(|e| e.into_inner());
     let mut counts = Counts::default();
-    let quiet = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
+    let _quiet = Quiet::new();
     for (n, saved) in saves(names, ticks).iter().enumerate() {
         counts.saves += 1;
         let file_sections = split(&saved.file, FILE_HEAD, saved.file.len() - 8);
@@ -418,7 +438,6 @@ fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Coun
             counts.failed.len()
         );
     }
-    std::panic::set_hook(quiet);
     counts
 }
 

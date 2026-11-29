@@ -4153,6 +4153,70 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
 * **Gaps**: no other texture slots (normal, PBR: later WP), no team mask (WP11.7c), no skinning (WP11.7e); texture
   alpha ignored.
 
+### WP11.7c notes: the team colour from a mask in the texture (29-11-2026)
+
+Second engine step of the photoreal route (Tijmen 28-11-2026). No existing model has a mask, so nothing visible changes.
+
+* **Where the mask lives: the alpha channel of the base-colour PNG** (mask = `1 - alpha`). Chosen over a second
+  single-channel texture: no extra memory (the byte is already in the texture and in every mip; the old code stored
+  it and ignored it), no size to validate (same image), no glTF extension, no second slot in the material bind
+  group, and Blender exports it as an RGBA PNG without an add-on. An opaque or alpha-less image (and the white
+  texel) has mask 0, so every untextured and every WP11.7b model renders as before.
+* **Shader** (`scene.wgsl`): `albedo = select(vertex x base, mix(vertex x texel, player x shade, mask), mask > 0)`,
+  `shade` = Rec. 709 luminance of the texel times that of the vertex colour (baked AO). Team vertices get mask 0
+  (`select`, not a mix by 0), so their path is `in.color * 1.0`, unchanged. The picture
+  `docs/screenshots/wp11.7c/team_mask.png` (written by `the_team_mask_picture`, `SF_SAVE_SHOTS=<dir>`): left the
+  painted texture colours (red cloth top-left, white team patch top-right, a bright and a dark grey team patch
+  bottom-left, green cloth bottom-right), then the model drawn with a blue and with an orange player colour: the
+  cloth quadrants are equal in both, the team patches follow the player colour, and the dark grey patch stays darker
+  than the bright one. Orthographic software render, 64 px, 4x nearest; there is no game tick in it.
+* **Loader**: `BaseTexture::has_mask()` and `is_team_texel` (alpha < 128, used by the count). A masked image on a
+  material with `alphaMode` `BLEND` or `MASK` is refused with "set alphaMode to OPAQUE"; an opaque image on a blending
+  material still loads. The message for a texture on the `team` material now points at the alpha channel.
+* **`sf_asset_check`**: the mask is not a separate entry in the texture budget because it is the same image
+  (`textures` counts it). New rule `team-mask` (warn): share of visible texels outside 3-25 % (visible = centres
+  inside a LOD0 UV triangle, team vertices skipped, tiled UVs folded back; `TEAM_MASK_SHARE`, documented start
+  value). A faction model with a mask and no `team` material passes the `team` rule and is not measured by the
+  top-down `team-share` rule; a neutral model with a mask fails `team`. `Facts::mask_share` carries the number.
+* **Tests**: `glb_texture.rs`: `the_mask_texels_take_the_player_colour_and_the_rest_keeps_the_texture` (two player
+  colours, compared with the vertex-colour path of an untextured quad: masked texels = player x texel brightness
+  within 2/255, cloth equal to the texture and equal in both colours, bright half brighter than dark half),
+  `a_half_mask_blends_texture_and_player_colour`, `team_vertices_ignore_the_mask`, `an_opaque_texture_has_no_mask`,
+  `the_loader_refuses_a_mask_that_says_two_things`, `the_team_mask_picture`; `texture.rs` unit test of the alpha
+  helpers; `sf_asset_check/tests/rules.rs` four `team-mask` tests. The shader-string tests in `screenshot.rs` and
+  `the_white_texel_multiplies_by_exactly_one` follow the renamed return line (`albedo * lit`); the latter still
+  compares the shipped shader with the same shader without the texture/mask term (now `in.color * lit`) byte for
+  byte on the untextured frame (software adapters only, as before).
+* **Mutations** (shader or code changed in place, each test run, each reverted): mask ignored (`mask = 0`) fails
+  `the_mask_texels_...` and `a_half_mask_...`; mask inverted (`select(sample.a, ...)`) fails those two plus
+  `the_team_mask_picture`, `the_white_texel_multiplies_by_exactly_one` and `uvs_outside_the_unit_square_repeat`;
+  team colour without the texel shading (`shade = 1.0`) fails `the_mask_texels_...` (the dark half no longer
+  darker); mask applied to team vertices fails `team_vertices_ignore_the_mask`; team vertices textured
+  (`base = texel`) fails `team_vertices_are_never_textured` and `team_vertices_ignore_the_mask`; the `alphaMode`
+  check removed fails `the_loader_refuses_a_mask_that_says_two_things`; the asset-check band widened to 0-100 %
+  fails `a_team_mask_outside_the_band_warns` and `the_mask_share_counts_only_the_texels_the_uvs_use`.
+* **Fix round (29-11-2026, pre-review sweep)**: (1) `has_mask()` now means "at least one texel with alpha
+  < 128", the threshold the share uses; `has_alpha()` (any alpha < 255) drives the `BLEND`/`MASK` refusal; the
+  `team` rule is satisfied only by a mask share above 0 (`a_faint_alpha_is_no_team_region`: alpha 200 everywhere
+  fails `team`, alpha 127 everywhere passes it with share 1.0). (2) Shader terms pinned by renders:
+  `the_vertex_colour_shades_the_team_region` (coloured vertex factor), `the_masked_texel_gives_its_luminance_and_not_its_hue`
+  (red texel = grey of equal Rec. 709 luminance = player x luminance, weights as literals in the test),
+  `a_half_mask_blends_texture_and_player_colour` (coloured texel). (3) Asset-check branches pinned: the all-texels
+  fallback, tiled UVs (shift +3 and -2 tiles give the same share), a model with both a `team` material and a mask,
+  the band and the brightness limit as constants. The skip of team-vertex triangles in the coverage was removed: the
+  loader gives team vertices zero UVs (a degenerate triangle the area test already skips), so no test could tell it
+  apart. "Visible" = UV-covered texels, overlaps counted once. (4) `the_mips_keep_the_mask`. (5) tRNS PNGs are
+  refused (`a_trns_png_is_refused`). (6) New `team-mask` warning for team texels near black (`TEAM_MASK_MIN_BRIGHTNESS`
+  16, `a_mask_whose_colour_was_dropped_to_black_warns`) and a line in `docs/art-style.md`. (7) The `player` varying
+  is `@interpolate(flat)`. (8) The 3-25 % band was pinned only through the message text of the warning; it is now also
+  pinned as the constant `TEAM_MASK_SHARE` (`the_band_and_the_brightness_limit_are_pinned`), while the edge cases of
+  the share (exactly 3 % or 25 %) are still untested.
+* **Gaps**: the 3-25 % band is a start value, not tuned on a real uniform (there is none yet); the brightness
+  rule ignores the hue painted in the masked region; no mask on the team material itself (refused); the mask is
+  seen at the sampler's linear filtering and mips (alpha averaged as stored), so a very small team patch fades in
+  the far mips, which is wanted but not measured here; no cost measurement of the extra shader work (a select and a
+  dot per fragment): not claimed.
+
 ## WP13.1h: save input hardened against hand-made files (29-11-2026)
 
 * **Inventory**: every open 13.1h point in one table, `docs/rules/save.md` "WP13.1h: hand-made files" (19 rows):
@@ -4168,7 +4232,9 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
 * **Sweep** (`tools/sf_headless/tests/save_fuzz.rs`, seeded, no clock in the simulation; a wall-clock limit per
   mutant is the hang guard): cut points, seeded bit flips and swaps per section of the world, each AI and the file
   sections `I`/`A`/`L`/`H`. Each mutant is refused, stopped by `resume`, or runs 12 ticks and round-trips (saved,
-  loaded and run again to the same checksum and AI digests). Counts: see the PR and `docs/rules/save.md`. Section
+  loaded and run again to the same checksum and AI digests). Full sweep (release): 18 saves, mutants
+  cut 1,375,921 / flip 17,664 / swap 306, refused 1,388,193, stopped 0, ran 5,698, failed 0 (3,619 s). Sample in
+  every build: `ai_raid` at tick 61, 79/92/17 mutants, about 30 s in a debug build. Section
   `H` of the game is swept apart in `sf_game` (`every_cut_and_flip_of_the_host_state_is_refused_or_reads_back`).
 * No save format, pin or checksum moved: the new checks refuse only values no save the game writes holds.
 * Gaps: memory use of a mutant is not measured; nothing past 12 ticks after a load is checked; the looser bounds of
