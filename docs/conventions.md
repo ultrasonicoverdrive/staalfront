@@ -384,3 +384,59 @@ cannot disagree; and the delivered files stay **byte for byte** what the produce
 sha256 in the delivery's `asset_register.csv` still matches), so no repack script has to be kept,
 trusted or re-run for the next delivery. The art brief will be clarified to say that one scene
 is preferred; the other layout is not an error and not a warning.
+
+### Unit animation: clips on unit states (WP11.7e-2)
+
+A skinned unit model plays the clip that fits what the unit is doing. This is render side only
+(`sf_render::anim`, `sf_game::anim_book`, `assets/config/anim_look.ron`): the simulation is read, never
+written, and no checksum depends on it. A rigid model is never touched, so the default look of every role
+is what it was; `sf_game --anim-trial` draws the role `trial.role` of `anim_look.ron` (`rifleman`) with the
+skinned trial rig for every faction, as a dev look entry.
+
+- **Clip names** (exact, lower case): `idle`, `walk`, `fire`, `die` (`sf_render::anim::CLIP_NAMES`). `idle`
+  and `walk` loop (author the last key equal to the first); `fire` and `die` play once and hold their last
+  key. Any other clip name is baked but not played by a unit state.
+- **Missing clips**: a state whose clip is missing plays `idle` (looping); a model without `idle` is
+  drawn in its bind pose (row 0). A model with a `walk` clip but none of the others is fine; a model with
+  no `fire` clip never shows the fire state at all (the shot is ignored), and one with no `die` clip goes
+  at once when it is destroyed, as every unit did before.
+- **State rules** (`AnimBook`, `docs` of `anim_book.rs`): *walk* when the unit moved in this tick or in
+  one of the last `walk_hold_ticks` (3) before it, else *idle*; *fire* for the length of the model's
+  `fire` clip after a shot of the unit (the effects queue's `Fire` event, started on the frame that shows
+  its muzzle flash); a shot **wins over walking** (one clip drives the whole body, there are no layers
+  yet, and the shot is what the player reads at a distance); *die* beats everything.
+- **Death**: a unit destroyed **without a wreck** (the sim's `Death` has `wreck: None`, not a structure;
+  today only infantry, whose size is under `wreck_min_size`) stays in the picture, plays `die` once and
+  holds its last frame for `die_hold_seconds` (4 s), then goes. Before this WP such a unit vanished at
+  once (the death flash and sound are unchanged). A unit that leaves a wreck (vehicles) is replaced by
+  its wreck at once as before; a unit that merely disappears (fog, a transport) does not die on screen.
+  The dying unit is drawn as a motion of its own (slot `1 << 24 + n`, generation `u32::MAX - 2`) and is
+  not an entity: it cannot be selected, and the sim knows nothing of it. `SimSnapshot::deaths` is lossy
+  when the sim thread publishes several steps at once: a death missed there is a unit that vanishes as
+  before. Gap: a dying unit is not hidden by fog if the player stopped seeing its cell in that tick.
+- **Walk speed**: the `walk` clip plays at `ground speed / stride_speed` (`anim_look.ron`, 1.9 m/s for
+  the trial rig: two 0.95 m steps in its 1.0 s clip), the ground speed being the metres the unit moved
+  over the last tick divided by the tick period, clamped to `walk_rate_min..=walk_rate_max` (0.5 to 2.0). A
+  held pause keeps the last rate; the clip time is rebased when the rate changes so it does not jump. One
+  stride speed for the infantry-class models of this WP; a per-model value is a later item (11.7f).
+- **Phase**: every unit starts its looping clip at `hash(entity id) * clip length` (a fixed integer hash,
+  `anim_book::phase_fraction`; no random state, no clock), each time its base state changes, so a squad
+  that sets off together does not step in lockstep.
+- **Time**: the animation clock is `(tick - 1 + alpha) * tick period` seconds, the interpolation clock the
+  picture already uses (`Runner::render`: `interpolation_alpha` of the newest snapshot). A paused game
+  has no new tick and alpha holds at 1, so every clip holds; the tick period scales clip time with the
+  game speed; a test passes the clock itself (`FrameView::with_anim_clock`), so a screenshot is a fixed
+  picture. The instancer asks an `AnimSource` (the `AnimBook`) for each unit's `AnimPose` by id and
+  resolves the state at the frame's clock (`AnimPose::resolve`), so the end of a shot needs no tick.
+- **No cross-fade** yet: a state change is a cut. A later item, with layered upper/lower body clips.
+- **Trial rig**: `assets/dev_anim_v1/trial_rig.glb` is written by
+  `sf_render::glb::skinned_writer::trial_figure` (seven joints, 8 boxes, 96 triangles, the four clips;
+  `cargo test -p sf_render --test unit_clips` with `SF_WRITE_TRIAL=1` rewrites it and the test compares
+  the file with the generator). It has a `team` chest plate. It is in the pack `anim_trial` of
+  `models.ron` and in no role of `unit_defs.ron`.
+- **Quaternius Universal Animation Library**: not used. UAL 1 and 2 (Standard, CC0, quaternius.itch.io
+  and quaternius.com, UAL 1 v3.0 of 16-06-2026, both read on 29-11-2026; the same rig and meshes in both) share one mannequin of **65 joints** (the
+  engine takes 64) and **13,744 triangles** in two meshes (the infantry budget is 1,500), and neither
+  library has rifle clips (UAL 1 has pistol idle, shoot, reload and `Death01`; UAL 2 has none for guns).
+  Dropping a joint and decimating the mesh would need a mesh tool (Blender is out of scope), and the
+  pistol clips would not be the rifle poses the infantry needs.
