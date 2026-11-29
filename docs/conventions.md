@@ -287,6 +287,37 @@ A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::g
   together) at most 2 for infantry, 4 for the rest. A 1024 texture with its mips is 5.6 MB on the
   GPU; equal images (same size and texels) upload once.
 
+### Skinned models and animation clips (WP11.7e-1)
+
+A model may carry **one glTF skin** and its animation clips. The engine loader (`sf_render::glb`,
+`sf_render::skin`) and `sf_asset_check` read them the same way:
+
+- **One skin per file**, used by every skinned mesh node of every level. The joint nodes hang under
+  `<id>_LOD0` only; the skinned `body` mesh of LOD1 and LOD2 uses the same skin. The skeleton is not
+  part of the LOD node structure the checker compares. A skinned mesh node's own transform is
+  ignored (glTF); its vertices go into one `skin` part at the unit's origin. A skinned mesh as the
+  level root is refused.
+- **Limits** (engine constants, `sf_render::skin`): at most **64 joints** (`MAX_JOINTS`), **4
+  influences per vertex** (`JOINTS_0`/`WEIGHTS_0`; `JOINTS_1` is refused), **32 clips**
+  (`MAX_CLIPS`), and at most **2048 baked rows** (`MAX_BAKED_ROWS`, the rest pose included: 68 s of
+  clips), the smallest texture side wgpu guarantees.
+- **Inverse bind matrices are required** (a skin without them is refused). Weights are scaled to
+  a sum of 1 and stored as unorm8 summing to exactly 255; a vertex with no positive weight is
+  refused, so is a joint index past the skin.
+- **Clips**: translation, rotation and scale channels, `LINEAR` (rotation: slerp) or `STEP`.
+  `CUBICSPLINE` is refused (bake it to LINEAR in the exporter); morph targets and morph-weight
+  channels are refused. Clips without a skin are refused.
+- **Frame rate**: every clip is sampled at **30 fps** (`BAKE_FPS`) at load into a baked texture
+  (`Rgba32Float`, one row per frame, three texels per joint: the rows of its 3x4 matrix; row 0 the
+  rest pose). A clip of `d` seconds has `max(1, round(30 d))` frames, frame `i` at `i / 30` s, and
+  **loops**: the frame after the last is frame 0, so author a looping clip with the last key equal
+  to the first. The shader blends two neighbouring frames linearly; no cross-fade between clips yet.
+- **Budget**: the baked texture counts as one texture of the file in `sf_asset_check`, its longer
+  side against the class's side budget (infantry 1024: 34 s of clips); the checker reports joints,
+  clips and the baked size.
+- **Bounds**: picking, culling and the contact shadow use a box that holds every baked frame
+  (per joint the sphere of its vertices, carried through each frame), not the rest pose.
+
 **Why a loader change and not an import step.** The change is one function and its tests
 (`glb::tests`, `sf_asset_check/tests/rules.rs`); the checker calls the loader's function, so the two
 cannot disagree; and the delivered files stay **byte for byte** what the producer made (their

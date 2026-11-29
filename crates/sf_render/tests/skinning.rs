@@ -469,6 +469,72 @@ fn rigid_models_never_use_the_skinned_pipeline() {
     assert_eq!((a.textures, a.bytes), (1, 4608));
 }
 
+/// What a skinned draw costs (a measurement, not a test that can fail): 500 bars in one draw call,
+/// once rigid (the same mesh with its skin taken off) and once skinned with every instance at
+/// another time of `bend`, alternating, five rounds; the mean of `render_to_image` over 50 frames
+/// and, where the adapter has timestamp queries, the GPU time of the frame.
+/// `cargo test --release -p sf_render --test skinning what_a_skinned_draw_costs -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement, run by hand in release"]
+fn what_a_skinned_draw_costs() {
+    use std::time::Instant;
+    let model = bar();
+    let skinned = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    let mut rigid = skinned.extra_meshes().to_vec();
+    for m in &mut rigid {
+        m.skin.clear();
+        m.animation = None;
+    }
+    let b = baked(&model).clone();
+    let instances: Vec<Instance> = (0..500)
+        .map(|i| {
+            instance(Vec3::new(
+                -1.9 + (i % 25) as f32 * 0.2,
+                (i / 25) as f32 * 0.1,
+                0.0,
+            ))
+        })
+        .collect();
+    let anims: Vec<AnimInstance> = (0..500)
+        .map(|i| Animator::pose(&b, 0, f64::from(i) * 0.013, true))
+        .collect();
+    let mut r = renderer();
+    let timed = r.enable_gpu_timing();
+    r.set_view_proj(view_proj());
+    let id = MeshId(BUILTIN_MESHES as u16);
+    for round in 0..5 {
+        let mut line = format!("round {round}:");
+        for (label, meshes) in [("rigid", &rigid[..]), ("skinned", skinned.extra_meshes())] {
+            r.set_model_meshes(meshes);
+            r.set_mesh_instances(id, &instances);
+            r.set_mesh_animation(id, &anims);
+            r.render_to_image().unwrap();
+            r.take_gpu_frame_times();
+            let began = Instant::now();
+            for _ in 0..50 {
+                r.render_to_image().unwrap();
+            }
+            let ms = began.elapsed().as_secs_f64() * 1e3 / 50.0;
+            let gpu: Vec<f64> = r.take_gpu_frame_times().iter().map(|t| t.1).collect();
+            let gpu = if gpu.is_empty() {
+                "n/a".to_string()
+            } else {
+                format!("{:.3} ms", gpu.iter().sum::<f64>() / gpu.len() as f64)
+            };
+            let s = r.draw_stats();
+            line += &format!(
+                " {label}: frame {ms:.3} ms, gpu {gpu} ({} draws, {} skinned);",
+                s.dynamic_draw_calls, s.skinned_instances
+            );
+        }
+        println!("{line}");
+    }
+    println!(
+        "timestamps: {timed}; baked texture {} B",
+        r.animation_stats().bytes
+    );
+}
+
 #[test]
 fn every_level_shares_the_one_skeleton_and_its_baked_clips() {
     let mut spec = skinned_writer::bar(COLOR);
