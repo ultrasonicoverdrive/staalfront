@@ -215,6 +215,10 @@ pub struct SimConfig {
     pub think_hitch: Option<(u64, Duration)>,
     /// Keep every command with the tick it really ran at ([`SimExit::commands`]).
     pub record_commands: bool,
+    /// Realtime only, a test hook (WP13.1e-3): `(n, k)` makes the first pass that would run the step of tick `n`
+    /// run from its start through tick `n` and `k - 1` more ticks in one pass, whatever the clock owes, so that a
+    /// test knows a pass of several ticks crosses that tick.
+    pub forced_pass: Option<(u64, u32)>,
     /// The thread holds a match that can be saved (WP13.1e-2, [`SimHandle::save`]): it keeps the full command log
     /// as `record_commands` does, because a save needs it. Off, a save is refused with
     /// [`SimSaveError::NotAMatch`]. The runner sets it for a match that no `--replay` feeds
@@ -236,6 +240,7 @@ impl SimConfig {
             panic_at: None,
             think_hitch: None,
             record_commands: false,
+            forced_pass: None,
             saves: false,
         }
     }
@@ -984,7 +989,14 @@ impl Sim {
             let pass_start = Instant::now();
             let behind = pass_start.saturating_duration_since(due);
             let owed = 1 + (behind.as_nanos() / period.as_nanos().max(1)) as u64;
-            let steps = owed.min(1 + u64::from(self.config.max_catch_up));
+            let mut steps = owed.min(1 + u64::from(self.config.max_catch_up));
+            if let Some((n, k)) = self.config.forced_pass {
+                let start = self.world.tick().0;
+                if start <= n && n < start + steps.max(u64::from(k)) {
+                    steps = n - start + u64::from(k);
+                    self.config.forced_pass = None;
+                }
+            }
             let mut last_due = due;
             let mut ran = 0u64;
             for k in 0..steps {

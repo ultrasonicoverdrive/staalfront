@@ -795,8 +795,8 @@ fn the_reports_of_the_last_tick_are_the_named_list_lost_on_a_load() {
 
 // --- A save at a tick -----------------------------------------------------------------------------------------
 
-/// `SimHandle::request_save_at` (`sf_game --save-at`) with the realtime clock: a hitch makes the thread run the
-/// ticks around the save tick in catch-up passes of several ticks, and the save is still of exactly the tick asked
+/// `SimHandle::request_save_at` (`sf_game --save-at`) with the realtime clock: the test hook `forced_pass` makes
+/// the thread run the ticks around the save tick in one pass of three ticks, and the save is still of exactly the tick asked
 /// for: the same parts as a save at that tick stepped by hand. A save at a tick the world has passed is refused.
 #[test]
 fn a_save_at_a_tick_is_exact_with_the_realtime_clock() {
@@ -810,7 +810,8 @@ fn a_save_at_a_tick_is_exact_with_the_realtime_clock() {
     let config = SimConfig {
         saves: true,
         period: Duration::from_millis(2),
-        hitch: Some((at - 3, Duration::from_millis(40))),
+        // One pass runs the steps of ticks at - 1, at and at + 1: the world has run `at` ticks inside it.
+        forced_pass: Some((at - 1, 3)),
         ..SimConfig::realtime()
     };
     let mut realtime = SimHandle::spawn_with_ais(world, config, ais).unwrap();

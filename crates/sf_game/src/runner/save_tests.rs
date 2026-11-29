@@ -19,12 +19,34 @@ fn assets() -> PathBuf {
     sf_engine::AssetRoot::resolve().root().to_path_buf()
 }
 
+/// A scratch directory of its own for a test, removed when the test ends, also when it fails.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for Scratch {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A scratch directory of its own for the test `name`.
-fn scratch(name: &str) -> PathBuf {
+fn scratch(name: &str) -> Scratch {
     let dir = std::env::temp_dir().join(format!("sf_game_save_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    Scratch(dir)
 }
 
 fn options(line: &str) -> Options {
@@ -701,7 +723,10 @@ fn a_refused_load_or_save_leaves_the_running_game_untouched() {
     level.ai_level = Some("no_such_level".to_owned());
     level.load = Some(file.clone());
     let e = r.load_with(level).unwrap_err();
-    println!("a scene that cannot be built: {e}");
+    assert!(
+        e.contains("no_such_level"),
+        "a scene that cannot be built: {e}"
+    );
     assert_eq!(state(&r), before, "the running game is untouched");
     step_to(&mut r, 45);
 
@@ -963,4 +988,37 @@ fn a_failed_rename_leaves_no_temporary_file_and_a_write_replaces_the_file() {
     );
     assert!(!save::temp_path(&path).exists());
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `sf_game --load FILE` at the start of the program: the window's `on_start` makes the announcer again
+/// (`Runner::new_announcer`, with the audio system's config), and it is the loaded game's, without a settle
+/// window: after the first snapshot (the baseline) an event is announced at once. A new match keeps its window.
+#[test]
+fn a_game_started_with_load_announces_at_once() {
+    let dir = scratch("start_load");
+    let file = dir.join("ai.sfsave");
+    let mut saved = runner(&format!("--match m1_ai --save-at 300 {}", file.display()));
+    step_to(&mut saved, 300);
+    wait_save(&mut saved).unwrap();
+    drop(saved);
+    for line in [
+        format!("--load {}", file.display()),
+        "--match m1_ai".to_owned(),
+    ] {
+        let mut r = runner(&line);
+        // What `on_start` does once the audio system exists.
+        r.new_announcer(AudioConfig::embedded().announce);
+        observe_base(&mut r.announcer, &r.snap, r.catalog.as_ref(), 1_000);
+        let tick = r.sim.latest().tick().0;
+        step_to(&mut r, tick + 1);
+        observe_base(&mut r.announcer, &r.snap, r.catalog.as_ref(), 1_050);
+        let said = r
+            .announcer
+            .raise_live(announce::Announcement::BaseUnderAttack, 1_100);
+        assert_eq!(
+            said,
+            r.options.load.is_some(),
+            "{line}: settled at once only after a load"
+        );
+    }
 }

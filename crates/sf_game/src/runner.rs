@@ -624,7 +624,7 @@ impl Runner {
         }
         let pending_menu = options.open_menu.filter(|p| menus && *p != Preset::Start);
         let replay = options.replay.as_deref().map(Replay::load).transpose()?;
-        Ok(Self {
+        let mut runner = Self {
             started: None,
             report_at: now + Duration::from_secs(1),
             ticks: 0,
@@ -713,7 +713,10 @@ impl Runner {
             pending_save,
             save_identity,
             failed,
-        })
+        };
+        // A loaded game's announcer has no settle window (WP13.1e-3); `on_start` makes it again the same way.
+        runner.reset_announcer();
+        Ok(runner)
     }
 
     /// The player's settings and where they are kept (WP11.5a). `Runner::new` starts with the
@@ -1041,12 +1044,24 @@ impl Runner {
         self.ticks = 0;
         self.fx_sound.reset();
         self.unit_voices.reset();
-        // A loaded game is settled: only its first snapshot is the baseline (WP13.1e-3).
+        self.reset_announcer();
+    }
+
+    /// Starts the announcer again for the scene the runner holds: a loaded game (`options.load`, WP13.1e-3) is
+    /// settled, only its first snapshot is the baseline; any other starts with the settle window. The one place
+    /// that decides it, for `replace_scene` and for the announcer `on_start` makes ([`Runner::new_announcer`]).
+    fn reset_announcer(&mut self) {
         if self.options.load.is_some() {
             self.announcer.reset_loaded();
         } else {
             self.announcer.reset();
         }
+    }
+
+    /// A new announcer with `config` (the audio system's, `on_start`), in the state the scene asks for.
+    fn new_announcer(&mut self, config: sf_audio::AnnounceConfig) {
+        self.announcer = Announcer::new(config);
+        self.reset_announcer();
     }
 
     /// `--replay`: sends the commands of the record that are due, as the player's own are sent (the tick
@@ -2914,7 +2929,7 @@ impl App for Runner {
             eprintln!("sf_audio: {w}");
         }
         self.unit_voices = UnitVoices::new(fx_sound.voice_config());
-        self.announcer = Announcer::new(fx_sound.announce_config());
+        self.new_announcer(fx_sound.announce_config());
         self.fx_sound = fx_sound;
         audio.set_music_trace(true);
         println!(

@@ -3963,6 +3963,10 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
 * Re-pinned: the save file of `ai_raid` at tick 970 (`0xfac0_fae0_a97b_7248` to `0xb055_9a31_a09b_10d1`, same
   length), because the host version byte went from 1 to 2; with the version set back the old hash returns. No
   sim checksum moved; `sf_sim` and `sf_ai` are untouched.
+* Screenshots `docs/screenshots/wp13.1e-3/loaded_tick*.png` (Xvfb + lavapipe, debug build):
+  `sf_game --match m1_ai --save-at 100 g.sfsave --exit-after 20 --hitch-log hitch.json`, then
+  `sf_game --load g.sfsave --shots docs/screenshots/wp13.1e-3 --shots-tick 120` (files renamed with their tick). They
+  show that a loaded game draws (its fog and minimap); `--shots` sets its own camera, so not the restored camera.
 * `m1_duel` cannot be played in the game (its local player 0 is an AI), so the AI-only run through the runner
   is `m1_ai` with nobody at the keyboard.
 * **Left for 13.1h and the UI WP**: the generation check of remembered AI ids, hardening against hand-made files,
