@@ -131,3 +131,26 @@ fn what_cannot_be_a_host_state_is_refused() {
         assert_eq!(decode(&encode(&s)), Err(SaveFileError::Malformed(what)));
     }
 }
+
+/// WP13.1h: section `H` as the game writes it, cut at every byte and with every single bit flipped, is
+/// refused or read back, never a panic; a read-back camera is finite with a zoom in 0..=1.
+#[test]
+fn every_cut_and_flip_of_the_host_state_is_refused_or_reads_back() {
+    let bytes = encode(&state());
+    let check = |b: &[u8]| {
+        if let Ok(s) = decode(b) {
+            assert!(s.camera.focus.0.is_finite() && s.camera.focus.1.is_finite());
+            assert!((0.0..=1.0).contains(&s.camera.zoom));
+        }
+    };
+    for n in 0..bytes.len() {
+        assert!(decode(&bytes[..n]).is_err(), "cut at {n}");
+    }
+    for i in 0..bytes.len() {
+        for bit in 0..8 {
+            let mut b = bytes.clone();
+            b[i] ^= 1 << bit;
+            check(&b);
+        }
+    }
+}

@@ -1377,6 +1377,13 @@ impl World {
         self.entities.len()
     }
 
+    /// The generation slot `index` is at now (of its live entity, or the one its next entity will
+    /// get), `None` past the slots. An id the world gave out never has a higher generation than its
+    /// slot: a restored AI may remember a dead entity, never a future one (WP13.1h).
+    pub fn slot_generation(&self, index: u32) -> Option<u32> {
+        self.entities.generation.get(index as usize).copied()
+    }
+
     /// True if `id` names a live entity (right slot, right generation).
     pub fn is_alive(&self, id: EntityId) -> bool {
         self.live_index(id).is_some()
