@@ -92,6 +92,7 @@ fn file_of(file: &Path, parts: &SaveParts) -> Vec<u8> {
         &parts.world,
         &parts.ais,
         &parts.log,
+        &[],
     )
     .unwrap()
 }
@@ -415,7 +416,12 @@ fn the_record_of_a_loaded_game_replays_and_resumes_by_count() {
     assert!(script.iter().any(|(t, _)| *t < at) && script.iter().any(|(t, _)| *t > at));
     let mut sim = spawn(&file);
     play_script(&sim, &script, at);
+    // Before the save, at the save tick: the save's log ends with a command that arrived at `at`, so a resume
+    // that skips by the last arrival tick of the log would skip the late command below as well.
+    let early = Command::Stop { ids: Vec::new() };
+    sim.send_at(Tick(at + 1), PlayerId(0), early);
     let parts = sim.save(WAIT).unwrap();
+    assert_eq!(parts.log.last().map(|c| c.arrived), Some(Tick(at)));
     // After the save, at the save tick: in the record of the game that went on, not in the save.
     let late = Command::Stop { ids: Vec::new() };
     sim.send_at(Tick(at + 1), PlayerId(0), late.clone());
@@ -614,6 +620,16 @@ fn kept(snap: &SimSnapshot) -> Vec<(&'static str, String)> {
         ("stores", format!("{:?}", snap.stores())),
         // The sales in progress are saved state (`sale_of`), not a report of the last tick: kept.
         ("sales", format!("{:?}", snap.sales())),
+        ("projectiles", format!("{:?}", snap.projectiles())),
+        // The structures on repair are saved state; whether one waits for money is the report of the last
+        // tick ("repairs waiting for money" in the lost list): here the repaired ids, the whole list.
+        (
+            "repairs",
+            format!(
+                "{:?}",
+                snap.repairs().iter().map(|(id, _)| *id).collect::<Vec<_>>()
+            ),
+        ),
     ]
 }
 
@@ -729,8 +745,9 @@ fn busy(sell_at: Option<u64>, to: u64) -> (SimHandle, Option<u64>) {
 
 /// The first snapshot of a loaded game against the last one of the game that was saved: everything is the
 /// same except the named list of reports of the last tick, each of which had something at the save and is empty
-/// until the first step; after it they are back. The split is exhaustive: every name of the snapshot's report
-/// accessors is in exactly one of the two lists (`kept` and [`LOST_UNTIL_THE_FIRST_STEP`]).
+/// until the first step; after it they are back. The two lists (`kept` and [`LOST_UNTIL_THE_FIRST_STEP`]) name
+/// what this test compares, each name once; they are written by hand from the snapshot's accessors, so a new
+/// accessor is not caught here until it is added to one of them.
 #[test]
 fn the_reports_of_the_last_tick_are_the_named_list_lost_on_a_load() {
     let file = match_file("m1");
@@ -774,6 +791,64 @@ fn the_reports_of_the_last_tick_are_the_named_list_lost_on_a_load() {
     assert_eq!(back.latest().stalled(), sim.latest().stalled());
     assert_eq!(back.latest().sales(), sim.latest().sales());
     assert!(!back.latest().stalled().is_empty() && !back.latest().sales().is_empty());
+}
+
+// --- A save at a tick -----------------------------------------------------------------------------------------
+
+/// `SimHandle::request_save_at` (`sf_game --save-at`) with the realtime clock: the test hook `forced_pass` makes
+/// the thread run the ticks around the save tick in one pass of three ticks, and the save is still of exactly the tick asked
+/// for: the same parts as a save at that tick stepped by hand. A save at a tick the world has passed is refused.
+#[test]
+fn a_save_at_a_tick_is_exact_with_the_realtime_clock() {
+    let file = match_file("m1_duel");
+    let at = 60;
+    let mut manual = spawn(&file);
+    step_to(&manual, at);
+    let want = manual.save(WAIT).unwrap();
+    manual.stop();
+    let (world, ais, _) = game(&file);
+    let config = SimConfig {
+        saves: true,
+        period: Duration::from_millis(2),
+        // One pass runs the steps of ticks at - 1, at and at + 1: the world has run `at` ticks inside it.
+        forced_pass: Some((at - 1, 3)),
+        ..SimConfig::realtime()
+    };
+    let mut realtime = SimHandle::spawn_with_ais(world, config, ais).unwrap();
+    let request = realtime.request_save_at(Tick(at));
+    // Every snapshot published while the clock runs past the save tick: a snapshot is published once per pass,
+    // so a tick that never was the tick of a snapshot was run inside a pass of several ticks. Polling can miss a
+    // snapshot, never see one that was not published.
+    let mut published = std::collections::BTreeSet::new();
+    let until = std::time::Instant::now() + WAIT;
+    while realtime.latest().tick().0 <= at + 4 {
+        published.insert(realtime.latest().tick().0);
+        assert!(std::time::Instant::now() < until, "the clock runs");
+    }
+    published.insert(realtime.latest().tick().0);
+    println!("snapshots published around the save tick: {published:?}");
+    assert!(
+        !published.contains(&at),
+        "tick {at} ran inside a pass of several ticks, not at its end"
+    );
+    assert!(published.range(..at).next().is_some() && published.range(at + 1..).next().is_some());
+    let parts = request.wait(WAIT).unwrap();
+    assert_eq!(parts.tick, Tick(at));
+    assert_eq!(parts, want, "the save of tick {at}");
+    realtime.wait_for_tick(Tick(at + 20), WAIT).unwrap();
+    assert!(
+        realtime.counters().max_pass_ticks > 1,
+        "the clock ran catch-up passes"
+    );
+    let now = realtime.latest().tick();
+    match realtime.request_save_at(Tick(at)).wait(WAIT) {
+        Err(SimSaveError::Passed { asked, now: then }) => {
+            assert_eq!(asked, Tick(at));
+            assert!(then >= now);
+        }
+        other => panic!("a passed tick: {other:?}"),
+    }
+    realtime.stop();
 }
 
 // --- What a save costs --------------------------------------------------------------------------------------

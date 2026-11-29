@@ -17,7 +17,7 @@
 //! | section `W` | the bytes of `World::save`, whole |
 //! | section `A` | `u8` count, then per AI ascending by player: `u8` player, the bytes of `Ai::save` |
 //! | section `L` | `u32` count, then per command: `u64` arrived, `u64` effective, `u8` player, `sf_sim::save::write_command` |
-//! | section `H` | `u32` host version ([`HOST_VERSION`]), then a byte run: host state, empty in version 1 |
+//! | section `H` | `u32` host version ([`HOST_VERSION`]), then a byte run: the host's own state (version 2: the game's remembered ghosts and camera, `sf_game::save_host`; empty for a scenario) |
 //! | trailer | `u64` FNV-1a 64 over every byte before it |
 //!
 //! Reading ([`read_header`], then [`load`]) is all-or-nothing: nothing is handed back unless every part passed.
@@ -36,8 +36,10 @@ use crate::scenario::Scenario;
 pub const MAGIC: [u8; 4] = *b"SFSG";
 /// The version of the container layout this build writes and reads.
 pub const CONTAINER_VERSION: u32 = 1;
-/// The version of the host section this build writes and reads.
-pub const HOST_VERSION: u32 = 1;
+/// The version of the host section this build writes and reads. Version 1 (WP13.1e-1) held no host state;
+/// version 2 (WP13.1e-3) holds the game's host state (`sf_game::save_host`: the ghosts of structures under fog
+/// and the camera), or nothing for a scenario. Any other version is refused, never guessed at.
+pub const HOST_VERSION: u32 = 2;
 
 /// Section tags.
 const IDENTITY: u8 = b'I';
@@ -158,7 +160,7 @@ pub struct Loaded {
     pub ais: Vec<Ai>,
     /// The commands handed to the world up to the save, in the order they were handed.
     pub log: Vec<LoggedCommand>,
-    /// The host section's bytes (empty in version 1).
+    /// The host section's bytes, after its version (empty for a scenario).
     pub host: Vec<u8>,
 }
 
@@ -276,14 +278,16 @@ pub fn write(
         &world_bytes,
         &ai_bytes,
         log,
+        &[],
     )
 }
 
 /// The save file from parts that were saved already (WP13.1e-2: the game's sim thread saves the world and the
 /// AIs at its save point and hands the bytes over, `sf_game::sim_thread::SaveParts`): `rules_digest`, `tick` and
 /// `checksum` are the saved world's, `world_bytes` its `World::save` bytes, `ai_bytes` each AI's `Ai::save` bytes
-/// ascending by player. The same bytes as [`write`] for the same game: [`write`] is this function on the live
-/// world and AIs.
+/// ascending by player, `host` the host's own state for section `H` (empty for a scenario). The same bytes as
+/// [`write`] for the same game and an empty `host`: [`write`] is this function on the live world and AIs.
+#[allow(clippy::too_many_arguments)]
 pub fn write_bytes(
     identity: &Identity,
     rules_digest: u64,
@@ -292,6 +296,7 @@ pub fn write_bytes(
     world_bytes: &[u8],
     ai_bytes: &[(PlayerId, Vec<u8>)],
     log: &[LoggedCommand],
+    host: &[u8],
 ) -> Result<Vec<u8>, SaveFileError> {
     if ai_bytes.windows(2).any(|p| p[0].0 >= p[1].0) {
         return Err(SaveFileError::Malformed(
@@ -346,7 +351,7 @@ pub fn write_bytes(
     })?;
     w.section(HOST, |s| -> Result<(), SaveFileError> {
         s.u32(HOST_VERSION);
-        s.bytes(&[])?;
+        s.bytes(host)?;
         Ok(())
     })?;
     let mut out = w.finish();
@@ -564,7 +569,7 @@ mod tests {
     fn the_numbers_of_the_layout_are_pinned() {
         assert_eq!(MAGIC, [0x53, 0x46, 0x53, 0x47]);
         assert_eq!(CONTAINER_VERSION, 1);
-        assert_eq!(HOST_VERSION, 1);
+        assert_eq!(HOST_VERSION, 2);
         assert_eq!(
             [IDENTITY, WORLD, AIS, LOG, HOST],
             [0x49, 0x57, 0x41, 0x4c, 0x48]

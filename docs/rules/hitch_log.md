@@ -44,7 +44,7 @@ frame that ran long:
 
 The parts are laps of one callback in the order it runs, so they add up to `callback_ms` (the draw lap is split by what the renderer
 measured; `record_ms` is the rest). The file also has the totals, the sim thread's numbers (late snapshots, behind passes, clock
-restarts, slow ticks as `(tick, ms, think_ms)`, and since WP9.1d `thinks`, `think_ms_mean` and `think_ms_max`: the number of thinks of the computer opponents, their mean and their longest, in ms, 0 without an AI; the think is part of the tick's time, it runs on the sim thread immediately before `World::step`, `docs/rules/ai.md` "In the game"), `buffer_growth` (every frame in which instance buffers were created or grown, with the upload time) and
+restarts, slow ticks as `(tick, ms, think_ms)`, and since WP9.1d `thinks`, `think_ms_mean` and `think_ms_max`: the number of thinks of the computer opponents, their mean and their longest, in ms, 0 without an AI; the think is part of the tick's time, it runs on the sim thread immediately before `World::step`, `docs/rules/ai.md` "In the game"), `buffer_growth` (every frame in which instance buffers were created or grown, with the upload time), `saves` (since WP13.1e-3: every save `--save-at` wrote, with its frame, tick, bytes, `sim_ms` the time the sim thread stood still for it and `file_ms` the time the main thread took to build and write the file; `docs/rules/save.md` "Saving and loading in the game") and
 the cost of the CPU clock.
 
 **Reading it.** `acquire_ms` near 1000 with a `timeout` event: the display did not give an image (wgpu caps the DX12 wait at 1,000 ms).

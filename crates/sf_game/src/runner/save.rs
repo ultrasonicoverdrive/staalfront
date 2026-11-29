@@ -1,0 +1,269 @@
+//! Saving a match to a file and loading it back (WP13.1e-3, `docs/rules/save.md` "Saving and loading in the
+//! game"): the runner's side of `--save-at TICK FILE` and `--load FILE`.
+//!
+//! * **Save.** The sim thread saves at the save point of the tick asked for (`SimHandle::request_save_at`) and
+//!   hands over its [`SaveParts`]; [`Runner::poll_save`] takes them once per frame, adds the identity (section
+//!   `I`) and the host state (section `H`: ghosts and camera, [`crate::save_host`]), builds the file with
+//!   `savefile::write_bytes` and writes it with [`write_atomic`]. Nothing of this runs on the sim thread, and the
+//!   parts are never paired with the main thread's snapshot (`SaveParts::tick` is the save's tick).
+//! * **Load.** A load is the restart path, not a message to the running thread: a new runner is built for the
+//!   save ([`Runner::load`]: `match_fresh`, `savefile::load`, `SimHandle::spawn_restored`) and only when every
+//!   part of it passed does it replace the running scene (`replace_scene`). A refused load leaves the game that
+//!   runs as it was: the same thread, the same tick, the same caches.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use sf_headless::savefile::{self, Identity, Loaded, SaveKind};
+use sf_sim::World;
+
+use super::{Runner, make_map};
+use crate::args::{Options, Scene};
+use crate::save_host::{self, HostState};
+use crate::sim_thread::SaveParts;
+
+/// Why `--load` with `--replay` is refused.
+pub(super) const LOAD_WITH_REPLAY: &str =
+    "--load cannot be used with --replay: a replay plays a record from the match's start";
+
+/// A save that was written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveDone {
+    /// The file.
+    pub path: PathBuf,
+    /// The tick of the save.
+    pub tick: sf_sim::Tick,
+    /// The size of the file.
+    pub bytes: usize,
+    /// How long the sim thread stood still for the world and AI saves (`SaveParts::took`).
+    pub sim: Duration,
+    /// How long the main thread took to build the file and write it.
+    pub file: Duration,
+}
+
+/// Who a match of the match file `file` is in a save file: the match path relative to the assets (as the record
+/// names it), the AI level of `--ai`, the local player, and the seed, map size and speed of `world`.
+pub(super) fn match_identity(
+    file: &Path,
+    assets: &Path,
+    ai_level: Option<String>,
+    world: &World,
+) -> Identity {
+    let name = crate::record::match_path_text(file, assets);
+    Identity::of(
+        SaveKind::Match,
+        &name,
+        ai_level,
+        crate::commands::LOCAL_PLAYER.0,
+        world,
+    )
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("cannot read save file {}: {e}", path.display()))
+}
+
+/// Reads the save file at `path` onto the fresh world and AIs of the match `identity` says: all or nothing.
+pub(super) fn read_save(
+    path: &Path,
+    identity: &Identity,
+    world: World,
+    ais: Vec<sf_ai::Ai>,
+) -> Result<(Loaded, HostState), String> {
+    let bytes = read_file(path)?;
+    let loaded = savefile::load(&bytes, identity, world, ais)
+        .map_err(|e| format!("cannot load {}: {e}", path.display()))?;
+    let host = save_host::decode(&loaded.host)
+        .map_err(|e| format!("cannot load {}: the host state: {e}", path.display()))?;
+    Ok((loaded, host))
+}
+
+/// Before anything is built for `--load FILE`: reads the file's section `I` and takes from it the match and the
+/// AI level that were not given on the command line (`--match`, `--ai`); given ones stay and are checked against
+/// the file by the load. Refuses a file that cannot be read, is damaged, is of another format or is not a match.
+pub fn prepare_load(options: &mut Options) -> Result<(), String> {
+    let Some(path) = options.load.clone() else {
+        return Ok(());
+    };
+    if options.replay.is_some() {
+        return Err(LOAD_WITH_REPLAY.to_owned());
+    }
+    let bytes = read_file(&path)?;
+    let header = savefile::read_header(&bytes)
+        .map_err(|e| format!("cannot load {}: {e}", path.display()))?;
+    if header.identity.kind != SaveKind::Match {
+        return Err(format!(
+            "cannot load {}: it is the save of a scenario, not of a match",
+            path.display()
+        ));
+    }
+    options.scene = Scene::Match;
+    if options.match_file.is_none() {
+        let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        let name = Path::new(&header.identity.name);
+        let file = if name.is_absolute() {
+            name.to_path_buf()
+        } else {
+            assets.join(name)
+        };
+        options.match_file = Some(Some(file));
+    }
+    if options.ai_level.is_none() {
+        options.ai_level = header.identity.ai_level;
+    }
+    Ok(())
+}
+
+/// Where [`write_atomic`] puts the bytes before they take the file's name: beside it, in the same directory.
+pub fn temp_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    path.with_file_name(format!(".{name}.{}.tmp", std::process::id()))
+}
+
+/// Writes `bytes` to `path` so that `path` holds either its old content or all of the new: the bytes go to a
+/// temporary file in the same directory ([`temp_path`]), are flushed to the disk, and the file is then renamed
+/// over `path`. A write that fails leaves `path` as it was and removes the temporary file.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = temp_path(path);
+    let written = (|| {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written?;
+    // The rename itself on the disk (a directory can be opened and flushed on Unix only).
+    #[cfg(unix)]
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+        && let Ok(dir) = std::fs::File::open(dir)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+impl Runner {
+    /// The save asked for with `--save-at`, once the sim thread has handed it over: written to its file, said on
+    /// the console and noted in the hitch log with its cost. `None` while there is nothing to do (no save asked,
+    /// or not answered yet). Called once per frame; the tests call it by hand.
+    pub(super) fn poll_save(&mut self) -> Option<Result<SaveDone, String>> {
+        let answer = self.pending_save.as_ref()?.0.try_take()?;
+        let (_, path) = self.pending_save.take()?;
+        let done = answer
+            .map_err(|e| e.to_string())
+            .and_then(|parts| self.write_save(&parts, &path));
+        match &done {
+            Ok(d) => {
+                let line = format!(
+                    "save: tick {} to {} ({} bytes): sim thread {:.1} ms, file {:.1} ms",
+                    d.tick.0,
+                    d.path.display(),
+                    d.bytes,
+                    d.sim.as_secs_f64() * 1e3,
+                    d.file.as_secs_f64() * 1e3
+                );
+                println!("{line}");
+                self.hitch.saved(d.tick.0, d.bytes as u64, d.sim, d.file);
+                self.hitch.note(|| line);
+            }
+            Err(e) => {
+                eprintln!("sf_game: save to {}: {e}", path.display());
+                let line = format!("save to {} refused: {e}", path.display());
+                self.hitch.note(|| line);
+            }
+        }
+        Some(done)
+    }
+
+    /// Says that the `--save-at` still waiting will not be written (the game ends or is replaced first).
+    pub(super) fn warn_pending_save(&mut self, why: &str) {
+        if let Some((_, path)) = self.pending_save.take() {
+            eprintln!(
+                "sf_game: --save-at: {} was not written: {why}",
+                path.display()
+            );
+        }
+    }
+
+    /// The save file of `parts` with this game's identity and host state, written to `path`.
+    fn write_save(&self, parts: &SaveParts, path: &Path) -> Result<SaveDone, String> {
+        let identity = self
+            .save_identity
+            .as_ref()
+            .ok_or_else(|| "only a match can be saved".to_owned())?;
+        let began = Instant::now();
+        let focus = self.camera.focus();
+        let host = HostState::of(&self.ghosts, (focus.x, focus.y), self.camera.zoom());
+        let bytes = savefile::write_bytes(
+            identity,
+            parts.rules_digest,
+            parts.tick,
+            parts.checksum,
+            &parts.world,
+            &parts.ais,
+            &parts.log,
+            &save_host::encode(&host),
+        )
+        .map_err(|e| e.to_string())?;
+        write_atomic(path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+        Ok(SaveDone {
+            path: path.to_path_buf(),
+            tick: parts.tick,
+            bytes: bytes.len(),
+            sim: parts.took,
+            file: began.elapsed(),
+        })
+    }
+
+    /// Loads the save file at `path` over the running game: the match and the AI level are the file's. See
+    /// [`Runner::load_with`].
+    pub fn load(&mut self, path: &Path) -> Result<(), String> {
+        let mut options = self.options.clone();
+        options.match_file = None;
+        options.ai_level = None;
+        options.load = Some(path.to_path_buf());
+        self.load_with(options)
+    }
+
+    /// Plays the game of `options.load` from its save instead of the running one, with the match and level of
+    /// `options` (as `--load` with `--match`/`--ai` does: given ones must be the file's). All or nothing: the new
+    /// scene is built first, and only then does it replace the running one, so a refused load leaves the running
+    /// game as it was (same thread, same tick, same caches) and says why. Like a restart, the game that ends
+    /// keeps its own record (`--record` writes it as `FILE.restartN`), and the loaded one records on.
+    pub(super) fn load_with(&mut self, mut options: Options) -> Result<(), String> {
+        if self.replay.is_some() || options.replay.is_some() {
+            return Err(LOAD_WITH_REPLAY.to_owned());
+        }
+        options.menu = false;
+        options.open_menu = None;
+        options.save_at = None;
+        prepare_load(&mut options)?;
+        let map = make_map(&options)?;
+        let fresh = Runner::build(
+            options.clone(),
+            map,
+            self.lod,
+            &mut self.pack,
+            self.failed.clone(),
+            self.sim_config.clone(),
+        )?;
+        if self.options.record.is_some() {
+            self.record_restarts += 1;
+            let exit = self.sim.stop().clone();
+            self.write_record(&exit, Some(self.record_restarts));
+        }
+        self.replace_scene(fresh, options);
+        self.attach_scene();
+        self.apply_look_settings();
+        self.sim.start();
+        self.pristine = false;
+        Ok(())
+    }
+}

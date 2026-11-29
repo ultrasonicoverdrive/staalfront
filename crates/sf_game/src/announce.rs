@@ -479,6 +479,9 @@ pub struct Announcer {
     first_tick: Option<u64>,
     /// The settling time is over (set by [`Announcer::observe`]).
     settled: bool,
+    /// A loaded game (WP13.1e-3, [`Announcer::reset_loaded`]): the first snapshot is the baseline and the game
+    /// counts as settled from the next one on, without the `settle_ticks` window.
+    loaded: bool,
     prev: Option<Facts>,
     /// Every option the sidebar has offered in this game.
     seen_options: BTreeSet<Kind>,
@@ -494,6 +497,7 @@ impl Announcer {
             last_by_event: [None; 19],
             first_tick: None,
             settled: false,
+            loaded: false,
             prev: None,
             seen_options: BTreeSet::new(),
             stats: AnnounceStats::default(),
@@ -510,6 +514,14 @@ impl Announcer {
         *self = Announcer::new(self.config.clone());
     }
 
+    /// Forget everything for a game loaded from a save (WP13.1e-3): its first snapshot is the baseline, so what was
+    /// already so at the save is not news, but the game has settled long ago: what happens from the next snapshot
+    /// on is announced at once, with no `settle_ticks` of silence.
+    pub fn reset_loaded(&mut self) {
+        self.reset();
+        self.loaded = true;
+    }
+
     pub fn stats(&self) -> AnnounceStats {
         self.stats
     }
@@ -524,7 +536,11 @@ impl Announcer {
     /// that each is compared with the one before ([`changes`]) and the sidebar's new options are looked for.
     pub fn observe(&mut self, facts: Facts, now_ms: u64) {
         let first = *self.first_tick.get_or_insert(facts.tick);
-        let settled = facts.tick >= first + u64::from(self.config.settle_ticks);
+        let settled = if self.loaded {
+            facts.tick > first
+        } else {
+            facts.tick >= first + u64::from(self.config.settle_ticks)
+        };
         self.settled = settled;
         let new_options = facts
             .options

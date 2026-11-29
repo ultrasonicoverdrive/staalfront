@@ -215,6 +215,10 @@ pub struct SimConfig {
     pub think_hitch: Option<(u64, Duration)>,
     /// Keep every command with the tick it really ran at ([`SimExit::commands`]).
     pub record_commands: bool,
+    /// Realtime only, a test hook (WP13.1e-3): `(n, k)` makes the first pass that would run the step of tick `n`
+    /// run from its start through tick `n` and `k - 1` more ticks in one pass, whatever the clock owes, so that a
+    /// test knows a pass of several ticks crosses that tick.
+    pub forced_pass: Option<(u64, u32)>,
     /// The thread holds a match that can be saved (WP13.1e-2, [`SimHandle::save`]): it keeps the full command log
     /// as `record_commands` does, because a save needs it. Off, a save is refused with
     /// [`SimSaveError::NotAMatch`]. The runner sets it for a match that no `--replay` feeds
@@ -236,6 +240,7 @@ impl SimConfig {
             panic_at: None,
             think_hitch: None,
             record_commands: false,
+            forced_pass: None,
             saves: false,
         }
     }
@@ -360,6 +365,9 @@ pub enum SimSaveError {
     Stopped,
     /// No answer within the time given.
     Timeout,
+    /// A save at a tick ([`SimHandle::request_save_at`]) that the world had already passed when it was asked:
+    /// the tick asked for and the ticks the world had run.
+    Passed { asked: Tick, now: Tick },
 }
 
 impl fmt::Display for SimSaveError {
@@ -372,6 +380,11 @@ impl fmt::Display for SimSaveError {
             }
             SimSaveError::Stopped => write!(f, "the simulation has stopped"),
             SimSaveError::Timeout => write!(f, "the simulation did not answer in time"),
+            SimSaveError::Passed { asked, now } => write!(
+                f,
+                "a save at tick {} was asked for, but the game is at tick {} already",
+                asked.0, now.0
+            ),
         }
     }
 }
@@ -391,6 +404,16 @@ impl SaveRequest {
             Ok(answer) => answer,
             Err(RecvTimeoutError::Timeout) => Err(SimSaveError::Timeout),
             Err(RecvTimeoutError::Disconnected) => Err(SimSaveError::Stopped),
+        }
+    }
+
+    /// The answer if it has come, without waiting (the runner asks once per frame, WP13.1e-3). A thread that has
+    /// ended without answering gives `Some(Err(Stopped))`.
+    pub fn try_take(&self) -> Option<Result<SaveParts, SimSaveError>> {
+        match self.rx.try_recv() {
+            Ok(answer) => Some(answer),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Err(SimSaveError::Stopped)),
         }
     }
 }
@@ -475,6 +498,9 @@ enum Msg {
     Ghost(Option<GhostQuery>),
     /// Save the world and the AIs now, between two ticks (WP13.1e-2, [`SimHandle::request_save`]).
     Save(Sender<Result<SaveParts, SimSaveError>>),
+    /// Save the world and the AIs at the save point of this tick: right after the step that makes the world have
+    /// run that many ticks, before anything else (WP13.1e-3, [`SimHandle::request_save_at`]).
+    SaveAt(Tick, Sender<Result<SaveParts, SimSaveError>>),
     Shutdown,
 }
 
@@ -615,6 +641,7 @@ impl SimHandle {
             fx_scratch: Vec::with_capacity(256),
             ais,
             wanted: Vec::new(),
+            save_at: None,
         };
         let join = thread::Builder::new()
             .name("sf-sim".into())
@@ -686,6 +713,18 @@ impl SimHandle {
         let (reply, rx) = mpsc::channel();
         // A dead thread drops the message, and with it `reply`: the wait then says `Stopped`.
         let _ = self.tx.send(Msg::Save(reply));
+        SaveRequest { rx }
+    }
+
+    /// Asks for a save at the save point of `tick` (WP13.1e-3, `sf_game --save-at TICK FILE`): the thread saves
+    /// right after the step that makes the world have run `tick` ticks, before it handles any message or thinks
+    /// for the next tick, however it is paced: with its own clock too, where a pass can run several ticks, the
+    /// save is of exactly that tick. A world that stands at `tick` when the message is handled is saved at once;
+    /// one that is past it answers [`SimSaveError::Passed`]. One such save waits at a time: a second request
+    /// replaces the first, whose wait then says [`SimSaveError::Stopped`].
+    pub fn request_save_at(&self, tick: Tick) -> SaveRequest {
+        let (reply, rx) = mpsc::channel();
+        let _ = self.tx.send(Msg::SaveAt(tick, reply));
         SaveRequest { rx }
     }
 
@@ -893,6 +932,8 @@ struct Sim {
     ais: Vec<sf_ai::Ai>,
     /// Where an AI's commands are collected in a think (reused).
     wanted: Vec<Command>,
+    /// The save asked for at a tick that has not run yet ([`SimHandle::request_save_at`]).
+    save_at: Option<(Tick, Sender<Result<SaveParts, SimSaveError>>)>,
 }
 
 impl Sim {
@@ -948,7 +989,14 @@ impl Sim {
             let pass_start = Instant::now();
             let behind = pass_start.saturating_duration_since(due);
             let owed = 1 + (behind.as_nanos() / period.as_nanos().max(1)) as u64;
-            let steps = owed.min(1 + u64::from(self.config.max_catch_up));
+            let mut steps = owed.min(1 + u64::from(self.config.max_catch_up));
+            if let Some((n, k)) = self.config.forced_pass {
+                let start = self.world.tick().0;
+                if start <= n && n < start + steps.max(u64::from(k)) {
+                    steps = n - start + u64::from(k);
+                    self.config.forced_pass = None;
+                }
+            }
             let mut last_due = due;
             let mut ran = 0u64;
             for k in 0..steps {
@@ -1059,6 +1107,16 @@ impl Sim {
             Msg::Save(reply) => {
                 // Asked for nothing more than an answer: a caller that stopped waiting is no error here.
                 let _ = reply.send(self.save_parts());
+            }
+            Msg::SaveAt(tick, reply) => {
+                let now = self.world.tick();
+                if now == tick {
+                    let _ = reply.send(self.save_parts());
+                } else if now > tick {
+                    let _ = reply.send(Err(SimSaveError::Passed { asked: tick, now }));
+                } else {
+                    self.save_at = Some((tick, reply));
+                }
             }
             Msg::Shutdown => return Flow::Stop,
         }
@@ -1222,6 +1280,15 @@ impl Sim {
         let ran = self.world.tick().0;
         if ran.is_multiple_of(CHECKPOINT_EVERY) {
             lock(&shared.checkpoints).push((ran, report.checksum));
+        }
+        // The save point of this tick (`--save-at`): after its step, before any message or think of the next.
+        if self
+            .save_at
+            .as_ref()
+            .is_some_and(|(at, _)| *at == self.world.tick())
+            && let Some((_, reply)) = self.save_at.take()
+        {
+            let _ = reply.send(self.save_parts());
         }
     }
 
