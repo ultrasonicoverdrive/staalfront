@@ -402,6 +402,7 @@ fn mesh_turret_scene(turret_has_barrel: bool) -> Scene {
         roots: vec![0],
         version: "2.0".into(),
         extra_json: String::new(),
+        ..Scene::default()
     }
 }
 
@@ -659,10 +660,6 @@ fn bad_files_give_clear_errors_not_panics() {
         (
             ",\"animations\":[{\"channels\":[],\"samplers\":[]}]",
             "animation",
-        ),
-        (
-            ",\"images\":[{\"uri\":\"a.png\"}],\"textures\":[{\"source\":0}]",
-            "texture",
         ),
     ] {
         let e = load_err(&minimal("2.0", extra));
@@ -943,6 +940,7 @@ fn three_level_scene() -> Scene {
         roots: vec![0, 2, 4],
         version: "2.0".into(),
         extra_json: String::new(),
+        ..Scene::default()
     }
 }
 

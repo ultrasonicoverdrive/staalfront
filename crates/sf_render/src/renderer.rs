@@ -67,6 +67,10 @@ struct GpuMesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    /// The mesh's own UV buffer (vertex buffer 2), `None` = the shared zeros.
+    uvs: Option<wgpu::Buffer>,
+    /// Index into the material bind groups (0 = the white texel).
+    material: usize,
 }
 
 /// What an extra pass drawn on top of the scene needs: the device and queue,
@@ -159,6 +163,8 @@ pub struct Renderer {
     globals_layout: wgpu::BindGroupLayout,
     terrain: Option<crate::terrain_gpu::TerrainGpu>,
     meshes: Vec<GpuMesh>,
+    /// Base-colour textures and their bind groups (WP11.7b), group 1 of the scene pipeline.
+    materials: crate::material_gpu::Materials,
     instances: wgpu::Buffer,
     /// `(mesh index, instance range)` per draw call.
     draws: Vec<(usize, Range<u32>)>,
@@ -437,9 +443,10 @@ impl Renderer {
                 count: None,
             }],
         });
+        let mut materials = crate::material_gpu::Materials::new(device, &gpu.queue);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
-            bind_group_layouts: &[Some(&bind_group_layout)],
+            bind_group_layouts: &[Some(&bind_group_layout), Some(&materials.layout)],
             immediate_size: 0,
         });
         let pipeline = build_pipeline(device, &pipeline_layout, EMBEDDED_SHADER, format)
@@ -586,7 +593,7 @@ impl Renderer {
                     MeshKind::Cylinder => MeshData::cylinder(),
                     MeshKind::Cone => MeshData::cone(),
                 };
-                upload_mesh(device, &data)
+                upload_mesh(device, &gpu.queue, &mut materials, &data)
             })
             .collect();
         let (instances, draws) = upload_scene(device, &test_scene());
@@ -605,6 +612,7 @@ impl Renderer {
             globals_layout: bind_group_layout,
             terrain: None,
             meshes,
+            materials,
             instances,
             draws,
             dynamic: MeshKind::ALL
@@ -1036,11 +1044,21 @@ impl Renderer {
     /// needed.
     pub fn set_model_meshes(&mut self, meshes: &[MeshData]) {
         self.meshes.truncate(BUILTIN_MESHES);
-        self.meshes
-            .extend(meshes.iter().map(|m| upload_mesh(&self.gpu.device, m)));
+        // The built-in meshes use only the white texel; the old set's textures go.
+        self.materials.reset();
+        for m in meshes {
+            let gpu = upload_mesh(&self.gpu.device, &self.gpu.queue, &mut self.materials, m);
+            self.meshes.push(gpu);
+        }
         self.dynamic.truncate(BUILTIN_MESHES);
         self.dynamic
             .resize_with(self.meshes.len(), DynamicInstances::default);
+    }
+
+    /// The base-colour textures on the GPU (WP11.7b): how many, how many were
+    /// uploaded and found in the cache, and their bytes with full mip chains.
+    pub fn texture_stats(&self) -> crate::material_gpu::TextureStats {
+        self.materials.stats()
     }
 
     /// Upload the pictures of the strategic icons (WP3.6): one texture array,
@@ -1484,12 +1502,27 @@ impl Renderer {
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group);
+        // Group 1 is the material (WP11.7b): rebound only when the next mesh has another one, so a
+        // scene without textures binds the white texel once per frame.
+        pass.set_bind_group(1, &self.materials.groups[0]);
+        let mut bound_material = 0;
         // An empty instance buffer cannot be bound, so skip when there is nothing.
         if !self.draws.is_empty() {
             pass.set_vertex_buffer(1, self.instances.slice(..));
             for (mesh, range) in &self.draws {
                 let mesh = &self.meshes[*mesh];
+                if mesh.material != bound_material {
+                    pass.set_bind_group(1, &self.materials.groups[mesh.material]);
+                    bound_material = mesh.material;
+                }
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_vertex_buffer(
+                    2,
+                    mesh.uvs
+                        .as_ref()
+                        .unwrap_or(&self.materials.zero_uvs)
+                        .slice(..),
+                );
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw(DrawGroup::Scene, 0..mesh.index_count, range.clone());
             }
@@ -1504,8 +1537,19 @@ impl Renderer {
             if mesh.index_count == 0 {
                 continue;
             }
+            if mesh.material != bound_material {
+                pass.set_bind_group(1, &self.materials.groups[mesh.material]);
+                bound_material = mesh.material;
+            }
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(
+                2,
+                mesh.uvs
+                    .as_ref()
+                    .unwrap_or(&self.materials.zero_uvs)
+                    .slice(..),
+            );
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::Units, 0..mesh.index_count, 0..slot.count);
         }
@@ -1762,8 +1806,38 @@ fn depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textur
         .create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
+/// Upload a mesh: its vertices and indices, its UVs (or room in the shared
+/// zero buffer when it has none) and its texture through the cache.
+fn upload_mesh(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    materials: &mut crate::material_gpu::Materials,
+    data: &MeshData,
+) -> GpuMesh {
+    // The loader keeps one UV per vertex for every textured mesh; anything else would draw the
+    // texel at (0, 0) everywhere, so it is a bug, not a fallback.
+    assert!(
+        data.texture.is_none() || data.uvs.len() == data.vertices.len(),
+        "a textured mesh with {} UVs for {} vertices",
+        data.uvs.len(),
+        data.vertices.len()
+    );
+    let uvs = if data.uvs.len() == data.vertices.len() && !data.uvs.is_empty() {
+        Some(
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("mesh uvs"),
+                contents: bytemuck::cast_slice(&data.uvs),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+        )
+    } else {
+        materials.reserve_zero_uvs(device, data.vertices.len());
+        None
+    };
+    let material = materials.material_for(device, queue, data.texture.as_ref());
     GpuMesh {
+        uvs,
+        material,
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
             contents: bytemuck::cast_slice(&data.vertices),
@@ -1881,6 +1955,15 @@ const INSTANCE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLay
     attributes: &INSTANCE_ATTRS,
 };
 
+/// Texture coordinates (WP11.7b): a vertex buffer of their own (slot 2,
+/// location 8), so [`Vertex`] stays 40 bytes for every other user of it.
+const UV_ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![8 => Float32x2];
+const UV_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 8,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &UV_ATTRS,
+};
+
 /// Compile `wgsl` and build the scene pipeline. Validation errors (WGSL
 /// syntax, types, binding mismatches) come back as `Err` instead of
 /// aborting, so a hot-reload typo cannot crash the game.
@@ -1909,6 +1992,7 @@ fn build_pipeline(
                     attributes: &VERTEX_ATTRS,
                 }),
                 Some(INSTANCE_LAYOUT),
+                Some(UV_LAYOUT),
             ],
         },
         primitive: wgpu::PrimitiveState {

@@ -4113,3 +4113,41 @@ First step of the photoreal route (Tijmen, 28-11-2026; `PLAN.md` Phase 11, WP11.
 * **Cost (release, test map, alternating five rounds, container shared with two other builds, so noisy; ranges are min-max over the five rounds).** `Instancer::build` (five terrain samples per unit), shadows off -> on: 200 units 12.0-15.0 us -> 47.7-51.3 us (per round 3.4 to 4.0 times, +36 us); 500 units 30.1-70.7 us -> 137.1-261.8 us (per round 2.9 to 8.7 times, +0.1 to +0.2 ms, a small share of a 16 ms frame). `upload_units`: 200 units 2.8-10.3 us -> 5.2-6.7 us; 500 units 5.3-11.6 us -> 9.6-43.5 us. Whole offscreen frame on the software adapter: 200 units 25.7-40.0 ms -> 27.9-32.6 ms; 500 units 33.2-41.5 ms -> 40.3-48.9 ms. **The frame figures are noise, not a cost**: lavapipe rasterises on the CPU, the ranges overlap, and at 200 units the 'on' range even lies below the 'off' one at the top. Only the `build` figures are a clean signal. The bench samples `map.height_at` (the heightmap), not the game's `TerrainGround::height` (f64), so the real per-sample cost may differ. The real GPU cost and the fps requirement (PLAN §13) are not measured here; the laptop benchmarks M0b/M0c check them. Reproduce: `cargo test --release -p sf_render --test shadow_screenshot what_the_shadows_cost -- --ignored --nocapture`.
 * **Pins.** One golden moved: `crates/sf_render/tests/golden/glb_testpack_close_320.png` (shadows now under the test pack's units: ratio 0.0861 of the pixels differ, largest channel step 76); with `enabled: false` in the look the old golden matches with ratio 0.0000 and step 0, so the shadow is the whole cause. Re-pinned. `icons_screenshot::the_icon_overlay_blends_over_the_model_and_never_takes_a_model_pixel` counts model pixels against the empty ground, so it switches the shadows off for its instancer (comment in the test). No other test in `sf_data`, `sf_render` or `sf_game` moved; `sf_sim/tests/golden.rs`, every `assets/scenarios/*.expected` (release `--expect`, all 48 CI scenarios) and `scripts/check-sim-determinism.sh` are unchanged and pass.
 * **Not done / gaps.** No shadow maps or light direction (a later WP), no structure shadows, no ambient occlusion on the models. No picture of a vessel (the `match` scenario has none; the class and the numbers are tested, the look on water is not seen). Infantry have no sway in the engine, so the blob stays under the unit's ground point; a hip-following offset waits for skinned walks (WP11.7e). The decal is flat between its four corners, so it can sink a little into a rise or float over a dip inside one ellipse. At the farthest zoom the effect is tens of pixels.
+
+### WP11.7b notes: base-colour textures in the renderer (28-11-2026)
+
+First engine step of the photoreal route (Tijmen 28-11-2026). No existing model changes; no model uses a texture yet.
+
+* **UVs** are a second vertex buffer (slot 2, location 8), not a field of `Vertex`: the 40-byte vertex of every
+  untextured mesh and every other user of it stays as it was. `MeshData` has `uvs` (empty = none; the renderer
+  binds one shared zero buffer) and `texture` (`Option<Arc<BaseTexture>>`).
+* **Loader** (`sf_render::glb`, `sf_render::texture`): `baseColorTexture`, embedded PNG only (png 0.18, already a
+  dependency; no JPEG decoder in the workspace, so JPEG is refused). Refused with a message: external image URI,
+  side above 2048 (`MAX_TEXTURE_SIDE`), `TEXCOORD_1`, a texture on `team`, two textures or a textured and another
+  untextured material in one part, a textured primitive without `TEXCOORD_0`. Skins and clips stay refused.
+* **GPU** (`material_gpu.rs`): `Rgba8UnormSrgb`, full mip chain built on the CPU in linear light, trilinear,
+  anisotropic 16 where the device has it, repeat wrap. Material bind group (group 1) per distinct texture; cache
+  by content key (FNV-1a over size and texels, texels compared on a hit). Material 0 = 1x1 white. The draw loop
+  rebinds group 1 only when the material changes and sets the UV buffer per mesh. Shader: texture x vertex
+  colour; team vertices are never textured.
+* **Memory**: `texture::texture_bytes(meshes)` (distinct images, full chains) and `Renderer::texture_stats()`.
+  64x64 = 21,844 B; 1024x1024 = 5.59 MB; the white texel 4 B. Untextured meshes add nothing but the shared zero
+  UV buffer (8 B x the largest untextured vertex count).
+* **Cost** (`tests/texture_cost.rs`, ignored, release, lavapipe 64x64, one draw per mesh of set v5, mean of 200
+  frames, load 2.5-6 from other agents' builds; alternating after/before/after, last two rounds each):
+  200 draws 14.8-15.2 / 12.1-14.3 / 12.9-13.8 ms, 500 draws 37.2-38.7 / 35.3-35.7 / 32.7-34.3 ms. The difference is
+  inside the noise of a busy container; not an fps statement (PLAN §13). The same file has a textured case
+  (every mesh one of eight 64x64 textures in turn, so a bind-group switch per draw; this part cannot run on
+  main): load 7.6-8.1, rounds 1-4, untextured 200 draws 11.8-13.6 / 500 draws 37.1-40.5 ms against textured
+  14.3-18.8 / 44.7-49.2 ms. That difference includes the texture sampling of the software rasteriser, not only
+  the switch.
+* **Per set**: `set_model_meshes` releases the previous set's textures (cache, bind groups, CPU copies), so
+  `texture_stats()` describes the loaded set; pinned in `equal_images_upload_once_and_different_ones_twice`.
+  Only images a material uses as base colour are decoded (an unused JPEG or 4096 normal map loads). The file's
+  glTF sampler is not read.
+* **Unchanged**: every golden passes untouched (they compare with a tolerance; that is the comparison with
+  main). `the_white_texel_multiplies_by_exactly_one` shows, on the new pipeline, that the shipped shader and the
+  same shader without the texture factor give the same bytes; it is not main's shader or pipeline, and it is shown on software adapters only (Mesa lavapipe here and on Linux CI, WARP on Windows CI); a hardware driver is not covered. `sf_asset_check`: the "no textures" rule
+  is replaced by a budget per class (`class::texture_budget`).
+* **Gaps**: no other texture slots (normal, PBR: later WP), no team mask (WP11.7c), no skinning (WP11.7e); texture
+  alpha ignored.

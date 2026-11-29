@@ -1,0 +1,258 @@
+//! The GPU side of base-colour textures (WP11.7b): one material bind group
+//! (texture and sampler, group 1 of the scene pipeline) per distinct texture,
+//! a cache by content so identical images upload once, and the shared
+//! zero-UV buffer of the meshes without texture coordinates.
+//!
+//! Material 0 is the 1x1 white texel ([`BaseTexture::white`]) that every
+//! untextured mesh draws with: it samples to exactly 1.0, so the vertex
+//! colour path renders bit for bit as before textures existed.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use wgpu::util::DeviceExt;
+
+use crate::texture::BaseTexture;
+
+/// Format of every base-colour texture: sRGB, so sampling returns linear light.
+pub const BASE_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// What the renderer holds in base-colour textures.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TextureStats {
+    /// Distinct textures on the GPU, the white texel included.
+    pub textures: u32,
+    /// Textures created and filled (each distinct image once).
+    pub uploads: u32,
+    /// Times a mesh asked for an image that was already on the GPU.
+    pub cache_hits: u32,
+    /// Bytes of all textures with their full mip chains, the white texel included.
+    pub bytes: u64,
+    /// Mip levels of the most recently uploaded texture (1 for the white texel).
+    pub last_mip_levels: u32,
+}
+
+pub(crate) struct Materials {
+    pub layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// Bind group per material; index 0 is white.
+    pub groups: Vec<wgpu::BindGroup>,
+    /// Content key -> the images with that key and their material index.
+    cache: BTreeMap<u64, Vec<(Arc<BaseTexture>, usize)>>,
+    stats: TextureStats,
+    /// The stats with only the white texel (what [`Materials::reset`] goes back to).
+    white_stats: TextureStats,
+    /// (0, 0) for every vertex of a mesh without UVs; grown as meshes need.
+    pub zero_uvs: wgpu::Buffer,
+    zero_uv_vertices: usize,
+}
+
+impl Materials {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("material layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let sampler = device.create_sampler(&base_color_sampler());
+        let mut materials = Self {
+            layout,
+            sampler,
+            groups: Vec::new(),
+            cache: BTreeMap::new(),
+            stats: TextureStats::default(),
+            white_stats: TextureStats::default(),
+            zero_uvs: zero_buffer(device, 1),
+            zero_uv_vertices: 1,
+        };
+        let white = materials.material_for(device, queue, Some(&BaseTexture::white()));
+        debug_assert_eq!(white, 0);
+        materials.white_stats = materials.stats;
+        materials
+    }
+
+    /// Drop every texture but the white texel (a new model set replaces the
+    /// old one, so its textures, bind groups and CPU copies go): the stats
+    /// then describe the set loaded after this.
+    pub fn reset(&mut self) {
+        self.groups.truncate(1);
+        let white = BaseTexture::white();
+        self.cache.retain(|key, _| *key == white.key());
+        for list in self.cache.values_mut() {
+            list.retain(|(_, at)| *at == 0);
+        }
+        self.stats = self.white_stats;
+    }
+
+    /// The material index of `texture` (`None` = white), uploading it the
+    /// first time its content is seen.
+    pub fn material_for(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: Option<&Arc<BaseTexture>>,
+    ) -> usize {
+        let Some(texture) = texture else {
+            return 0;
+        };
+        let same = self.cache.entry(texture.key()).or_default();
+        // The texels are compared too: equal keys with other content are a new upload.
+        if let Some((_, at)) = same.iter().find(|(t, _)| **t == **texture) {
+            self.stats.cache_hits += 1;
+            return *at;
+        }
+        let (group, levels) = upload(device, queue, &self.layout, &self.sampler, texture);
+        let at = self.groups.len();
+        self.groups.push(group);
+        same.push((texture.clone(), at));
+        self.stats.textures += 1;
+        self.stats.uploads += 1;
+        self.stats.bytes += texture.gpu_bytes();
+        self.stats.last_mip_levels = levels;
+        at
+    }
+
+    /// Make the zero-UV buffer long enough for `vertices`.
+    pub fn reserve_zero_uvs(&mut self, device: &wgpu::Device, vertices: usize) {
+        if vertices > self.zero_uv_vertices {
+            self.zero_uvs = zero_buffer(device, vertices);
+            self.zero_uv_vertices = vertices;
+        }
+    }
+
+    pub fn stats(&self) -> TextureStats {
+        self.stats
+    }
+}
+
+/// Anisotropy of the base-colour sampler. wgpu-core itself sets it to 1 on a
+/// device without `DownlevelFlags::ANISOTROPIC_FILTERING`, so no check here
+/// (the terrain sampler, `terrain_gpu.rs`, relies on the same and keeps its 8:
+/// it was tuned for the terrain in its own WP; models are seen as steeply).
+pub const BASE_COLOR_ANISOTROPY: u16 = 16;
+
+/// The base-colour sampler: glTF's default repeat wrap, trilinear, anisotropic.
+/// The glTF file's own sampler (wrap, filter) is not read (docs/conventions.md §12).
+pub fn base_color_sampler() -> wgpu::SamplerDescriptor<'static> {
+    wgpu::SamplerDescriptor {
+        label: Some("base colour sampler"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        address_mode_w: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: BASE_COLOR_ANISOTROPY,
+        ..Default::default()
+    }
+}
+
+fn zero_buffer(device: &wgpu::Device, vertices: usize) -> wgpu::Buffer {
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("zero uvs"),
+        contents: &vec![0u8; vertices.max(1) * 8],
+        usage: wgpu::BufferUsages::VERTEX,
+    })
+}
+
+/// Create the texture with its full mip chain (built on the CPU in linear
+/// light, [`BaseTexture::mip_chain`]) and its bind group.
+fn upload(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+    texture: &BaseTexture,
+) -> (wgpu::BindGroup, u32) {
+    let chain = texture.mip_chain();
+    let gpu = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("base colour"),
+        size: wgpu::Extent3d {
+            width: texture.width(),
+            height: texture.height(),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: chain.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: BASE_COLOR_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (level, mip) in chain.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &gpu,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &mip.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(mip.width * 4),
+                rows_per_image: Some(mip.height),
+            },
+            wgpu::Extent3d {
+                width: mip.width,
+                height: mip.height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    let view = gpu.create_view(&wgpu::TextureViewDescriptor::default());
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("material bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    });
+    (group, chain.len() as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sampler_repeats_filters_trilinearly_and_anisotropically() {
+        let d = base_color_sampler();
+        assert_eq!(d.anisotropy_clamp, 16);
+        assert_eq!(
+            (d.address_mode_u, d.address_mode_v),
+            (wgpu::AddressMode::Repeat, wgpu::AddressMode::Repeat)
+        );
+        assert_eq!(
+            (d.mag_filter, d.min_filter, d.mipmap_filter),
+            (
+                wgpu::FilterMode::Linear,
+                wgpu::FilterMode::Linear,
+                wgpu::MipmapFilterMode::Linear
+            )
+        );
+    }
+}

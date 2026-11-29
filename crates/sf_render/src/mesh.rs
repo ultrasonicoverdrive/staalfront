@@ -36,10 +36,20 @@ impl Vertex {
 }
 
 /// CPU-side indexed triangle mesh (counter-clockwise front faces).
+///
+/// Textures (WP11.7b): `uvs` are the texture coordinates per vertex (glTF
+/// `TEXCOORD_0`), empty for a mesh without them (the renderer then reads
+/// (0, 0) everywhere from a shared buffer); `texture` is the base-colour
+/// image, `None` for the shared white texel. The UVs are a second vertex
+/// buffer, not a field of [`Vertex`], so the 40-byte vertex of every
+/// untextured mesh and every other pipeline that reads it stay as they were.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeshData {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    /// Empty, or one `[u, v]` per vertex (`v = 0` is the top row of the image).
+    pub uvs: Vec<[f32; 2]>,
+    pub texture: Option<std::sync::Arc<crate::texture::BaseTexture>>,
 }
 
 impl MeshData {

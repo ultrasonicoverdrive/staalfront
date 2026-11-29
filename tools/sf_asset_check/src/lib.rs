@@ -16,7 +16,7 @@
 //! | `lod-structure`, `lod-origin` | the same node tree and the same root transform in every LOD | fail |
 //! | `lod-size` | LOD1/LOD2 bounds against LOD0: more than 10 % of the longest side apart | warn |
 //! | `budget`, `lod-triangles` | triangles per LOD within the class budget; fewer per level | fail, warn |
-//! | `materials`, `textures` | at most 6 materials; base colour only (no textures; emissive warns) | fail |
+//! | `materials`, `textures` | at most 6 materials (emissive warns); base-colour textures within the class budget: largest side infantry/vehicle/decor/wreck 1024, building 2048; at most 2 (infantry) or 4 distinct textures per file; images the engine does not read warn | fail |
 //! | `team`, `team-share` | `team` present for faction models, absent for neutral ones; 20 to 40 % of the top-down view of LOD0 (LOD1/2: warn) | fail |
 //! | `ground` | lowest point `Y = 0` within 5 cm, warn to 30 cm, then fail; a vessel: the waterline is inside the hull | warn / fail |
 //! | `orientation` | vehicles and wrecks longer along X than Z; infantry higher than wide | fail |
