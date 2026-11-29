@@ -593,7 +593,7 @@ fn the_white_texel_multiplies_by_exactly_one() {
         );
     }
     let now = r.render_to_image().unwrap();
-    let before = sf_render::EMBEDDED_SHADER.replace("in.color * base * lit", "in.color * lit");
+    let before = sf_render::EMBEDDED_SHADER.replace("albedo * lit", "in.color * lit");
     assert_ne!(before, sf_render::EMBEDDED_SHADER);
     r.reload_shader(&before).unwrap();
     let old = r.render_to_image().unwrap();
@@ -635,4 +635,235 @@ fn team_vertices_are_never_textured() {
         assert_eq!(got, want, "team pixel ({x}, {y}) in a textured part");
         assert!(want[2] > want[0], "the player blue: {want:?}");
     }
+}
+
+// ---------------------------------------------------------------- team mask (WP11.7c)
+
+/// Player colours (linear RGB, instance colour) the mask tests draw with.
+const BLUE: [f32; 3] = [0.2, 0.4, 0.9];
+const ORANGE: [f32; 3] = [0.95, 0.45, 0.05];
+/// sRGB grey of the bright and the dark half of the masked bottom-left quadrant.
+const BRIGHT: u8 = 255;
+const DARK: u8 = 120;
+
+/// 64x64 RGBA image of the mask test model, one quadrant each:
+/// top-left opaque red cloth, top-right masked (alpha 0) in white,
+/// bottom-left masked in a bright left half and a dark right half (folds
+/// painted into the team region), bottom-right opaque green cloth.
+fn mask_image() -> Image {
+    let mut rgba = Vec::new();
+    for y in 0..64u32 {
+        for x in 0..64u32 {
+            let px: [u8; 4] = match (x >= 32, y >= 32) {
+                (false, false) => [QUADRANTS[0][0], QUADRANTS[0][1], QUADRANTS[0][2], 255],
+                (true, false) => [255, 255, 255, 0],
+                (false, true) => {
+                    let g = if x < 16 { BRIGHT } else { DARK };
+                    [g, g, g, 0]
+                }
+                (true, true) => [QUADRANTS[1][0], QUADRANTS[1][1], QUADRANTS[1][2], 255],
+            };
+            rgba.extend_from_slice(&px);
+        }
+    }
+    Image::Embedded {
+        bytes: texture::encode_png(64, 64, &rgba),
+        mime: "image/png".into(),
+    }
+}
+
+fn rgba(c: [f32; 3]) -> [f32; 4] {
+    [c[0], c[1], c[2], 1.0]
+}
+
+/// What the vertex-colour path draws for a quad whose base colour factor is
+/// `factor` (linear): the reference for "texture x vertex colour" and for the
+/// masked texels, both without any texture.
+fn flat(r: &mut Renderer, factor: [f32; 3]) -> [u8; 4] {
+    let m = load(&scene(
+        vec![("flat".into(), factor)],
+        vec![("body", quad(0, false))],
+    ))
+    .unwrap();
+    px(&draw(r, &m, Vec3::ZERO, 1.0, 0.5), 32, 32)
+}
+
+/// The masked texels take the player colour, the unmasked keep the texture,
+/// with two player colours; the brightness painted into the masked region
+/// survives.
+#[test]
+fn the_mask_texels_take_the_player_colour_and_the_rest_keeps_the_texture() {
+    let model = load(&textured(mask_image())).unwrap();
+    assert!(
+        model.levels[0].parts[0]
+            .mesh
+            .texture
+            .as_ref()
+            .unwrap()
+            .has_mask()
+    );
+    let mut r = renderer();
+    let blue = draw_tinted(&mut r, &model, Vec3::ZERO, 1.0, 0.5, rgba(BLUE));
+    let orange = draw_tinted(&mut r, &model, Vec3::ZERO, 1.0, 0.5, rgba(ORANGE));
+
+    let white = [1.0f32; 3];
+    let grey = |g: u8| [srgb_to_linear(g); 3];
+    let times = |c: [f32; 3], s: [f32; 3]| [c[0] * s[0], c[1] * s[1], c[2] * s[2]];
+    let top_right = (48, 16);
+    let bright = (8, 48);
+    let dark = (24, 48);
+    let cloth_red = (16, 16);
+    let cloth_green = (48, 48);
+
+    for (img, player, name) in [(&blue, BLUE, "blue"), (&orange, ORANGE, "orange")] {
+        for ((x, y), shade) in [
+            (top_right, white),
+            (bright, grey(BRIGHT)),
+            (dark, grey(DARK)),
+        ] {
+            let want = flat(&mut r, times(player, shade));
+            let got = px(img, x, y);
+            assert!(
+                close(got, want, 2),
+                "{name} team texel ({x}, {y}): drawn {got:?}, player colour x texel {want:?}"
+            );
+        }
+        for ((x, y), q) in [(cloth_red, QUADRANTS[0]), (cloth_green, QUADRANTS[1])] {
+            let want = flat(&mut r, q.map(srgb_to_linear));
+            let got = px(img, x, y);
+            assert!(
+                close(got, want, 2),
+                "{name} cloth texel ({x}, {y}): drawn {got:?}, texture {want:?}"
+            );
+        }
+    }
+    // The unmasked texels do not depend on the player colour, the masked ones do.
+    for (x, y) in [cloth_red, cloth_green] {
+        assert_eq!(px(&blue, x, y), px(&orange, x, y), "cloth ({x}, {y})");
+    }
+    for (x, y) in [top_right, bright, dark] {
+        assert_ne!(px(&blue, x, y), px(&orange, x, y), "team ({x}, {y})");
+    }
+    // The painted brightness survives on the team region: the dark half is
+    // darker than the bright half in every channel, for both colours.
+    for img in [&blue, &orange] {
+        let (b, d) = (px(img, bright.0, bright.1), px(img, dark.0, dark.1));
+        assert!((0..3).all(|i| d[i] < b[i]), "dark {d:?} vs bright {b:?}");
+    }
+    // The player colour dominates the masked texels (blue stays blue).
+    let t = px(&blue, top_right.0, top_right.1);
+    assert!(t[2] > t[0] && t[2] > t[1], "{t:?}");
+    let t = px(&orange, top_right.0, top_right.1);
+    assert!(t[0] > t[1] && t[1] > t[2], "{t:?}");
+}
+
+/// A mask is `1 - alpha`: a half-transparent texel is half way between the
+/// texture and the player colour (the blend is by the exact value).
+#[test]
+fn a_half_mask_blends_texture_and_player_colour() {
+    let half = Image::Embedded {
+        bytes: texture::encode_png(1, 1, &[255, 255, 255, 128]),
+        mime: "image/png".into(),
+    };
+    let model = load(&textured(half)).unwrap();
+    let mut r = renderer();
+    let img = draw_tinted(&mut r, &model, Vec3::ZERO, 1.0, 0.5, rgba(BLUE));
+    let m = 1.0 - 128.0 / 255.0;
+    // Texel white, shade 1: mix(white, player, m).
+    let factor = BLUE.map(|c| (1.0 - m) + c * m);
+    let want = flat(&mut r, factor);
+    let got = px(&img, 32, 32);
+    assert!(close(got, want, 2), "{got:?} vs {want:?}");
+}
+
+/// Team vertices never read the mask: a `team` quad in a part whose texture
+/// is fully masked (its UVs are zero, so it would sample the masked top-left
+/// texel) draws exactly like an untextured team quad.
+#[test]
+fn team_vertices_ignore_the_mask() {
+    let materials = || vec![("cloth".into(), [1.0; 3]), ("team".into(), [1.0; 3])];
+    // 1x1 mid-grey texel, fully masked.
+    let masked = Image::Embedded {
+        bytes: texture::encode_png(1, 1, &[128, 128, 128, 0]),
+        mime: "image/png".into(),
+    };
+    let mut s = scene(materials(), vec![("body", quad(1, false))]);
+    s.nodes.push(Node {
+        name: "cloth_LOD0".into(),
+        translation: [5.0, 0.0, 0.0],
+        prim: Some(quad(0, true)),
+        ..Node::default()
+    });
+    s.nodes[1].children.push(3);
+    s.images = vec![masked];
+    s.base_textures = vec![(0, 0)];
+    let with_mask = load(&s).unwrap();
+    let plain = load(&scene(materials(), vec![("body", quad(1, false))])).unwrap();
+    let mut r = renderer();
+    let a = draw_tinted(&mut r, &with_mask, Vec3::ZERO, 1.0, 0.5, rgba(BLUE));
+    let b = draw_tinted(&mut r, &plain, Vec3::ZERO, 1.0, 0.5, rgba(BLUE));
+    for (x, y) in [(8, 8), (32, 32), (56, 56)] {
+        assert_eq!(px(&a, x, y), px(&b, x, y), "team pixel ({x}, {y})");
+    }
+}
+
+/// An image without an alpha channel, or an opaque one, has no mask: the
+/// model draws as in WP11.7b.
+#[test]
+fn an_opaque_texture_has_no_mask() {
+    let model = load(&textured(quadrant_image())).unwrap();
+    assert!(
+        !model.levels[0].parts[0]
+            .mesh
+            .texture
+            .as_ref()
+            .unwrap()
+            .has_mask()
+    );
+}
+
+/// The loader's refusals around the mask, each with its message.
+#[test]
+fn the_loader_refuses_a_mask_that_says_two_things() {
+    let masked = writer::write(&textured(mask_image()));
+    // alphaMode OPAQUE (the default) loads; BLEND and MASK are refused.
+    assert!(load_glb(&masked, &AxisConvention::ENGINE).is_ok());
+    for mode in ["BLEND", "MASK"] {
+        let bytes = patch(&masked, |j| {
+            assert!(j.contains("\"name\":\"cloth\","));
+            j.replace(
+                "\"name\":\"cloth\",",
+                &format!("\"name\":\"cloth\",\"alphaMode\":\"{mode}\","),
+            )
+        });
+        let m = load_glb(&bytes, &AxisConvention::ENGINE)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            m.contains("team mask") && m.contains(mode) && m.contains("set alphaMode to OPAQUE"),
+            "{m}"
+        );
+    }
+    // An opaque image on a BLEND material has no mask to contradict: accepted.
+    let opaque = writer::write(&textured(quadrant_image()));
+    let bytes = patch(&opaque, |j| {
+        j.replace(
+            "\"name\":\"cloth\",",
+            "\"name\":\"cloth\",\"alphaMode\":\"BLEND\",",
+        )
+    });
+    assert!(load_glb(&bytes, &AxisConvention::ENGINE).is_ok());
+
+    // A texture on the team material is still refused, now pointing at the mask.
+    let mut s = scene(
+        vec![("team".into(), [1.0; 3])],
+        vec![("body", quad(0, true))],
+    );
+    s.images = vec![mask_image()];
+    s.base_textures = vec![(0, 0)];
+    let m = load(&s).unwrap_err().to_string();
+    assert!(
+        m.contains("team material") && m.contains("alpha channel"),
+        "{m}"
+    );
 }

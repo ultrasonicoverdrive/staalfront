@@ -150,6 +150,42 @@ impl Model {
         }
     }
 
+    /// The `.glb` bytes with one `side` x `side` RGBA texture on `material` whose alpha channel
+    /// is a team mask (WP11.7c): the texels of the columns `x % period < masked` have alpha 0,
+    /// the rest 255. UVs `u = x + 0.5`, `v = z + 0.5` of the vertex position, so a box of 0.6 m
+    /// uses the middle 60 % of the width.
+    pub fn masked_bytes(&self, material: usize, side: u32, period: u32, masked: u32) -> Vec<u8> {
+        let mut scene = self.scene();
+        let rgba: Vec<u8> = (0..side * side)
+            .flat_map(|i| {
+                [
+                    90,
+                    100,
+                    160,
+                    if i % side % period < masked { 0 } else { 255 },
+                ]
+            })
+            .collect();
+        scene.images.push(writer::Image::Embedded {
+            bytes: sf_render::texture::encode_png(side, side, &rgba),
+            mime: "image/png".into(),
+        });
+        scene.base_textures.push((material, 0));
+        for node in &mut scene.nodes {
+            if let Some(p) = &mut node.prim
+                && p.material == material
+            {
+                p.uvs = Some(
+                    p.positions
+                        .iter()
+                        .map(|q| [q[0] + 0.5, q[2] + 0.5])
+                        .collect(),
+                );
+            }
+        }
+        writer::write(&scene)
+    }
+
     pub fn part_mut(&mut self, lod: usize, name: &str) -> &mut Part {
         self.lods[lod]
             .parts

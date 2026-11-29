@@ -11,6 +11,17 @@
 //! sRGB curve undone, four texels averaged, the curve applied again), which
 //! keeps a black-and-white checker grey at the right brightness.
 //!
+//! # The team mask (WP11.7c)
+//! The alpha channel of the base-colour image is the team mask: mask =
+//! `1 - alpha`, so an opaque texel (alpha 255, every image without an alpha
+//! channel, the white texel) is never team colour, and a fully transparent
+//! texel is fully team colour (the shader takes the player colour times the
+//! texel's brightness there, `assets/shaders/scene.wgsl`). The mask costs no
+//! extra memory: it is the fourth byte the texture already has, and it has the
+//! size of the image by construction. The alpha is stored linear (the sRGB
+//! format applies the curve to the colour channels only) and the mips average
+//! it as stored, so a soft edge stays soft.
+//!
 //! # The white texture
 //! Every mesh without a texture is drawn with [`BaseTexture::white`], one
 //! texel of sRGB 255, which samples to exactly 1.0: texture times vertex colour
@@ -26,6 +37,11 @@ use std::sync::Arc;
 /// 2048 for a 2D texture, and the budgets per model class in
 /// `sf_asset_check` stay below it (`docs/conventions.md` §12).
 pub const MAX_TEXTURE_SIDE: u32 = 2048;
+
+/// A texel with an alpha below this value counts as team colour when texels
+/// are counted (mask above one half). The shader itself blends by the exact
+/// mask value, not by this threshold.
+pub const TEAM_ALPHA_BELOW: u8 = 128;
 
 /// A decoded base-colour image: RGBA8, sRGB-encoded, rows top to bottom
 /// (the first row at `v = 0`), with its content key.
@@ -219,6 +235,19 @@ impl BaseTexture {
         &self.rgba
     }
 
+    /// Whether any texel is not fully opaque: the image carries a team mask
+    /// (see the module docs).
+    pub fn has_mask(&self) -> bool {
+        self.rgba.chunks_exact(4).any(|p| p[3] != 255)
+    }
+
+    /// Whether the texel at `(x, y)` counts as team colour: its mask value
+    /// `1 - alpha` is above one half (alpha below [`TEAM_ALPHA_BELOW`]). The
+    /// count `sf_asset_check` reports uses this.
+    pub fn is_team_texel(&self, x: u32, y: u32) -> bool {
+        self.rgba[(y as usize * self.width as usize + x as usize) * 4 + 3] < TEAM_ALPHA_BELOW
+    }
+
     /// The same texture with another content key: a test hook to force two
     /// different images onto one key (the renderer's cache must still tell
     /// them apart by their texels). Not for game code.
@@ -386,6 +415,32 @@ mod tests {
         let big = MAX_TEXTURE_SIDE + 1;
         let e = BaseTexture::from_rgba(big, 1, vec![0; big as usize * 4]).unwrap_err();
         assert_eq!(e.to_string(), "texture 2049x1 is larger than 2048x2048");
+    }
+
+    #[test]
+    fn the_alpha_channel_is_the_team_mask() {
+        let opaque = BaseTexture::from_rgba(2, 1, vec![9, 9, 9, 255, 1, 1, 1, 255]).unwrap();
+        assert!(!opaque.has_mask());
+        assert!(!BaseTexture::white().has_mask());
+        // Alpha 128 is not team (mask 0.498), alpha 127 is.
+        let t = BaseTexture::from_rgba(3, 1, vec![9, 9, 9, 0, 9, 9, 9, 127, 9, 9, 9, 128]).unwrap();
+        assert!(t.has_mask());
+        let team: Vec<bool> = (0..3).map(|x| t.is_team_texel(x, 0)).collect();
+        assert_eq!(team, [true, true, false]);
+        // An RGB PNG decodes opaque, a grey-alpha PNG keeps its alpha.
+        let ga = {
+            let mut out = Vec::new();
+            let mut enc = png::Encoder::new(&mut out, 2, 1);
+            enc.set_color(png::ColorType::GrayscaleAlpha);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&[200, 0, 100, 255])
+                .unwrap();
+            out
+        };
+        let t = BaseTexture::decode(&ga, Some("image/png")).unwrap();
+        assert_eq!(t.rgba(), &[200, 200, 200, 0, 100, 100, 100, 255]);
     }
 
     #[test]
