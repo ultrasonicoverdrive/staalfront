@@ -99,6 +99,11 @@ PNG** instead of from `team` vertices:
 - **aim at 3-25 % of the visible texels** (the texels the part's UVs use; `sf_asset_check` warns
   outside the band, rule `team-mask`). It is a start value like the 20-25 % of the top-down view
   above, not final; keep the same rule of thumb, narrow markings and no whole surfaces;
+- **no faint alpha**: an image with alpha below 255 somewhere but never below 128 marks no team
+  region (it is not a mask), yet the shader blends its colour towards the player colour by the
+  exact alpha. `sf_asset_check` warns (rule `team-mask`); keep the image opaque or paint a real
+  mask. Gap: an image with a real mask plus faint texels elsewhere (alpha 128 to 254) gets no
+  warning, though the shader blends there too;
 - do not also texture a `team` material: that is refused. `team` vertices and a texture mask
   can coexist in one model (different parts).
 
@@ -372,12 +377,12 @@ band is a pale grey-green foam (linear (0.34, 0.42, 0.40) at 0.30; it was (0.80,
 
 * **Why these colours.** Grass is the reference olive. Water is a dark grey-teal rather than blue because
   the Veyran hulls are cool grey-blue: on a first, greyer blue-green water a Veyran transport truck sat at dE 8
-  from the water and 90 % of the gunboat's body lay within 12 of it; on the shipped teal the smallest margin is 14.2. The rock is lighter than the first muted
+  from the water and 90 % of the gunboat's body lay within 12 of it; on the shipped teal the smallest margin is 15.2. The rock is lighter than the first muted
   attempt so that the Meridian sand and olive (mean body colours 65-106) stand apart from it, and the bridge
   is a dark timber because every mid-brown was either a Meridian colour or too close to the minimap
   colours of ore and grass (the 50-apart rule). The ore ground equals the decor nuggets of 11.6d and the
-  fill levels rise from a dusty rose-brown (102, 60, 68) empty cell (fix round 0: the old dark red-brown
-  (56, 36, 28) was 17 from the bridge on the minimap) through (110, 52, 52) and (112, 58, 46) to the full ore,
+  fill levels rise from a dusty rose-brown (102, 60, 68) empty cell (fix round 0: the first muted empty level, a dark red-brown
+  (56, 36, 28) with minimap colour (53, 34, 26), was 17 from the bridge (70, 34, 26) on the minimap; main had (84, 64, 44)) through (110, 52, 52) and (112, 58, 46) to the full ore,
   each at least 50 from every other type on the minimap. A grey-brown bridge was tried and dropped: every
   candidate collided (see the PR body), so the bridge stays the dark timber (70, 34, 26).
 * **Readability** (`crates/sf_render/tests/terrain_readability.rs`): every Meridian and Veyran unit model of

@@ -830,6 +830,66 @@ fn a_faint_alpha_is_no_team_region() {
 }
 
 #[test]
+fn a_faint_alpha_warns_because_the_shader_blends_it() {
+    // Alpha 200 everywhere: no team texel (alpha < 128), so no mask share, but the shader
+    // blends the colour by 200 / 255 towards the player colour. Own message.
+    let m = mask_only("meridian_rifleman");
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &m.alpha_bytes(0, 64, 200));
+    assert!(r.facts.mask_share.is_none());
+    assert!(
+        messages(&r, "team-mask").contains("never below 128"),
+        "{:#?}",
+        r.findings
+    );
+    // Also when only LOD1 and LOD2 use the textured material (LOD0 untextured).
+    let mut far = mask_only("meridian_rifleman");
+    far.materials = vec![("cloth".into(), [0.3; 3]), ("trim".into(), [0.5; 3])];
+    for lod in 0..3 {
+        for name in ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"] {
+            far.part_mut(lod, name).mat = usize::from(lod == 0);
+        }
+    }
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &far.alpha_bytes(0, 64, 200));
+    assert!(
+        messages(&r, "team-mask").contains("never below 128"),
+        "{:#?}",
+        r.findings
+    );
+    // A real mask and a fully opaque texture do not get it.
+    let r =
+        Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 128, 10, 2));
+    assert!(!r.has("team-mask"), "{:#?}", r.findings);
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &m.alpha_bytes(0, 64, 255));
+    assert!(!messages(&r, "team-mask").contains("never below 128"));
+}
+
+/// The band edges: the share is `team / visible` in f64, the band is inclusive (a share of
+/// exactly 3 % or exactly 25 % is inside, no warning), anything below 3 % or above 25 % warns.
+/// A 100 x 100 mask on a texture no LOD0 part uses counts all its texels, so `k` masked columns
+/// are exactly `k` %.
+#[test]
+fn the_band_edges_are_inside_and_just_outside_warns() {
+    let mut m = infantry("meridian_rifleman", 0.30);
+    m.materials = vec![("cloth".into(), [0.3; 3]), ("trim".into(), [0.5; 3])];
+    for lod in 0..3 {
+        for name in ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"] {
+            m.part_mut(lod, name).mat = usize::from(lod == 0);
+        }
+    }
+    let share_and_warns = |columns: u32| {
+        let r = Checker::embedded().check_bytes(
+            "meridian_rifleman.glb",
+            &m.masked_bytes(0, 100, 100, columns),
+        );
+        (r.facts.mask_share.unwrap(), r.has("team-mask"))
+    };
+    assert_eq!(share_and_warns(2), (0.02, true), "just under 3 %");
+    assert_eq!(share_and_warns(3), (0.03, false), "exactly 3 % is inside");
+    assert_eq!(share_and_warns(25), (0.25, false), "exactly 25 % is inside");
+    assert_eq!(share_and_warns(26), (0.26, true), "just over 25 %");
+}
+
+#[test]
 fn the_band_and_the_brightness_limit_are_pinned() {
     assert_eq!(sf_asset_check::check::TEAM_MASK_SHARE, (0.03, 0.25));
     assert_eq!(sf_asset_check::check::TEAM_MASK_MIN_BRIGHTNESS, 16.0);

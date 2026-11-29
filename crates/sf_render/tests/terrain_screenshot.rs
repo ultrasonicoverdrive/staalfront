@@ -244,7 +244,7 @@ fn check_cell_colours(map: &Map, img: &Rgba8, c: &Camera, seen: &mut [usize; 6])
                 "water" => b > r + 20 && (b - g).abs() <= 10,
                 "rock" => (r - b).abs() < 30 && r >= 90,
                 "ore" => r > g && g > b && r - b > 30,
-                // Dark weathered timber: warm, its green well below its red (it was a light
+                // Dark red-brown timber: warm, its green well below its red (it was a light
                 // wood with `r > 120`).
                 "bridge" => r > g && g > b && r - b > 20 && r >= 40 && g * 10 < r * 8,
                 _ => unreachable!(),

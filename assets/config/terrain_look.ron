@@ -13,7 +13,7 @@
 // crimson, content/world.md). Dark olive grass (the stored colour is about 1.06 times what reaches the screen,
 // a flat top face renders at about 0.94 of it), a road of packed dry earth, dark grey-teal water, warm light
 // grey rock, a copper-brown ore (its ground matches the ore field nuggets of the decor, (98, 59, 38)) with
-// muted copper flecks, and a dark weathered timber bridge. Nothing here is bright: the readability of both
+// muted copper flecks, and a dark red-brown timber bridge. Nothing here is bright: the readability of both
 // factions on every type is measured by crates/sf_render/tests/terrain_readability.rs, and the shipped values
 // are pinned by `the_shipped_terrain_colours_are_pinned` (sf_render::terrain_look) and tests/ore_look.rs.
 //

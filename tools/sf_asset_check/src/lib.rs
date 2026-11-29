@@ -18,7 +18,7 @@
 //! | `budget`, `lod-triangles` | triangles per LOD within the class budget; fewer per level | fail, warn |
 //! | `materials`, `textures` | at most 6 materials (emissive warns); base-colour textures within the class budget: largest side infantry/vehicle/decor/wreck 1024, building 2048; at most 2 (infantry) or 4 distinct textures per file; images the engine does not read warn | fail |
 //! | `team`, `team-share` | `team` present for faction models (a team mask in the texture counts, WP11.7c), absent for neutral ones; 20 to 40 % of the top-down view of LOD0 (LOD1/2: warn) | fail |
-//! | `team-mask` | the team mask (alpha channel of the base-colour texture) marks 3 to 25 % of the visible texels (those the LOD0 UVs cover); counted in the texture budget already, it is the same image | warn |
+//! | `team-mask` | the team mask (alpha channel of the base-colour texture) marks 3 to 25 % of the visible texels (those the LOD0 UVs cover); counted in the texture budget already, it is the same image; also a warning for an alpha below 255 that never goes below 128 (no mask, but the shader blends it) | warn |
 //! | `ground` | lowest point `Y = 0` within 5 cm, warn to 30 cm, then fail; a vessel: the waterline is inside the hull | warn / fail |
 //! | `orientation` | vehicles and wrecks longer along X than Z; infantry higher than wide | fail |
 //! | `nodes`, `fx-nodes` | infantry `torso head arm_l arm_r leg_l leg_r` (`_2` for two figures); vehicles and wrecks `hull` -> `turret` -> `barrel` (a wreck may lack its turret or have it lying off the hull, directly under the root); wrecks empty `fx_smoke_*` and `fx_fire_*` | fail |
