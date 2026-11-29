@@ -873,37 +873,6 @@ fn same_transform(a: &([f32; 3], [f32; 4], [f32; 3]), b: &([f32; 3], [f32; 4], [
     close(&a.0, &b.0) && close(&a.2, &b.2) && dot.abs() >= 1.0 - EPS
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn identical_transforms_match_and_others_do_not() {
-        let t = ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0]);
-        assert!(same_transform(&t, &t));
-        let flipped = (t.0, [0.0, 0.0, 0.0, -1.0], t.2);
-        assert!(same_transform(&t, &flipped), "q and -q are one rotation");
-        let moved = ([0.0, 0.1, 0.0], t.1, t.2);
-        assert!(!same_transform(&t, &moved));
-        let scaled = (t.0, t.1, [2.0, 1.0, 1.0]);
-        assert!(!same_transform(&t, &scaled));
-        let h = std::f32::consts::FRAC_1_SQRT_2;
-        let turned = (t.0, [0.0, h, 0.0, h], t.2);
-        assert!(!same_transform(&t, &turned));
-    }
-
-    #[test]
-    fn status_is_the_worst_finding() {
-        let mut r = FileReport::new("x.glb");
-        assert_eq!(r.status(), Status::Pass);
-        r.warn("origin", "w".into());
-        assert_eq!(r.status(), Status::Warn);
-        r.fail("budget", "f".into());
-        assert_eq!(r.status(), Status::Fail);
-        assert!(r.has("origin") && r.failed("budget") && !r.failed("origin"));
-    }
-}
-
 /// Mark the texels of a `w` x `h` image whose centre lies inside a UV triangle of `mesh`
 /// (triangles of team vertices skipped: they never read the texture). A triangle outside the
 /// unit square is moved back by whole tiles (the sampler repeats), so tiled UVs count too.
@@ -963,5 +932,36 @@ fn cover_uv_triangles(mesh: &sf_render::mesh::MeshData, w: usize, h: usize, cove
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identical_transforms_match_and_others_do_not() {
+        let t = ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0]);
+        assert!(same_transform(&t, &t));
+        let flipped = (t.0, [0.0, 0.0, 0.0, -1.0], t.2);
+        assert!(same_transform(&t, &flipped), "q and -q are one rotation");
+        let moved = ([0.0, 0.1, 0.0], t.1, t.2);
+        assert!(!same_transform(&t, &moved));
+        let scaled = (t.0, t.1, [2.0, 1.0, 1.0]);
+        assert!(!same_transform(&t, &scaled));
+        let h = std::f32::consts::FRAC_1_SQRT_2;
+        let turned = (t.0, [0.0, h, 0.0, h], t.2);
+        assert!(!same_transform(&t, &turned));
+    }
+
+    #[test]
+    fn status_is_the_worst_finding() {
+        let mut r = FileReport::new("x.glb");
+        assert_eq!(r.status(), Status::Pass);
+        r.warn("origin", "w".into());
+        assert_eq!(r.status(), Status::Warn);
+        r.fail("budget", "f".into());
+        assert_eq!(r.status(), Status::Fail);
+        assert!(r.has("origin") && r.failed("budget") && !r.failed("origin"));
     }
 }
