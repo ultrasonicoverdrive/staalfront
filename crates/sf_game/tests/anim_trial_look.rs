@@ -57,7 +57,10 @@ fn with_the_flag_the_named_role_is_skinned_for_every_faction_and_no_other() {
     let defs = UnitDefs::embedded();
     let trial = with_trial(&defs);
     let (roster, instancer) = scene(&trial);
-    let kind = Kind(defs.kind_of(&look.trial.role).expect("the trial role exists"));
+    let kind = Kind(
+        defs.kind_of(&look.trial.role)
+            .expect("the trial role exists"),
+    );
     for faction in [None, Some(Faction::Meridian), Some(Faction::Veyran)] {
         let shape = roster.shape_for(kind, faction).unwrap();
         let clips = instancer

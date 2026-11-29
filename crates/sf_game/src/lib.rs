@@ -107,6 +107,7 @@
 //! CI runs on the software adapters. See the README, "Benchmark (M0)".
 
 pub mod ai_level;
+pub mod anim_book;
 pub mod announce;
 pub mod args;
 pub mod bench;
@@ -159,7 +160,6 @@ pub mod storage_view;
 pub mod unit_voice;
 pub mod vision_view;
 pub mod wreck_looks;
-pub mod anim_book;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

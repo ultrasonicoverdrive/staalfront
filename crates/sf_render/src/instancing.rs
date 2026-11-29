@@ -65,8 +65,8 @@ use crate::pick::{
     ray_hits_aabb, ray_obb, rect_hits_icon, rect_hits_model,
 };
 use crate::scene::{Instance, MeshKind};
-use crate::skin::AnimInstance;
 use crate::shadow::{ShadowClass, ShadowInstance, ShadowSpec};
+use crate::skin::AnimInstance;
 use crate::style::Style;
 
 /// Tile edge in metres; equals the terrain chunk size (32 terrain cells of
@@ -552,7 +552,9 @@ fn skin_clips_of(models: &ModelSet) -> Vec<Option<SkinClips>> {
     let builtin = crate::model::BUILTIN_MESHES;
     (0..models.mesh_count())
         .map(|i| {
-            let mesh = i.checked_sub(builtin).and_then(|k| models.extra_meshes().get(k))?;
+            let mesh = i
+                .checked_sub(builtin)
+                .and_then(|k| models.extra_meshes().get(k))?;
             if mesh.is_skinned() {
                 mesh.animation.clone().map(SkinClips::new)
             } else {

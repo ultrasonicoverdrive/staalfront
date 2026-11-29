@@ -75,7 +75,12 @@ fn the_four_clips_have_the_names_lengths_and_rows_of_the_convention() {
     // idle 2.0 s = 60 frames, walk 1.0 s = 30, fire 0.5 s = 15, die 1.2 s = 36; row 0 is the rest pose.
     assert_eq!(
         clips,
-        vec![("idle", 1, 60), ("walk", 62, 30), ("fire", 93, 15), ("die", 109, 36)]
+        vec![
+            ("idle", 1, 60),
+            ("walk", 62, 30),
+            ("fire", 93, 15),
+            ("die", 109, 36)
+        ]
     );
     assert_eq!((b.width(), b.height()), (21, 146));
     let table = ClipTable::of(b);
@@ -90,7 +95,11 @@ fn the_four_clips_have_the_names_lengths_and_rows_of_the_convention() {
     }
     // The model stays inside the engine's limits and an infantry budget.
 
-    assert!(mesh(&m).indices.len() / 3 <= 100, "{}", mesh(&m).indices.len() / 3);
+    assert!(
+        mesh(&m).indices.len() / 3 <= 100,
+        "{}",
+        mesh(&m).indices.len() / 3
+    );
 }
 
 /// The lowest vertex of the front of the right leg (joint 5) in the bind pose.
@@ -120,7 +129,11 @@ fn the_walk_clip_plants_the_foot_at_the_stride_speed_of_the_config() {
     assert!((step - expected).abs() < 1e-3, "{step} vs {expected}");
     // One step per half second is the config's stride speed.
     let stride = sf_data::anim_look::AnimLook::embedded().stride_speed;
-    assert!((step / 0.5 - stride).abs() < 1e-2, "{} vs {stride}", step / 0.5);
+    assert!(
+        (step / 0.5 - stride).abs() < 1e-2,
+        "{} vs {stride}",
+        step / 0.5
+    );
     // The planted foot (the lowest point in each of the two extremes) touches the ground.
     for frame in [0.0, 15.0] {
         let lowest = (0..mesh.vertices.len())

@@ -12,16 +12,18 @@
 
 use std::path::PathBuf;
 
-use sf_render::glam::{self, Mat4, Vec3};
 use sf_data::anim_look::AnimLook;
 use sf_data::shadow_look::ShadowLook;
 use sf_game::anim_book::{AnimBook, DeathNote};
 use sf_game::fx_events::{FxEvent, FxKind};
 use sf_math::render_bridge::metres_to_cells;
 use sf_math::{Facing, Vec2};
+use sf_render::glam::{self, Mat4, Vec3};
 use sf_render::glb::{self, LoadedPack};
 use sf_render::image::{self, Rgba8};
-use sf_render::{Blend, FrameView, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId};
+use sf_render::{
+    Blend, FrameView, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
+};
 
 const W: u32 = 768;
 const H: u32 = 160;
@@ -212,7 +214,10 @@ fn the_units_show_the_pose_of_their_state() {
     // The death that began at 2.0 s is half way down at 2.6 s (0.6 s of 1.2 s): lower than standing,
     // higher than lying. The one that began at 1.5 s holds the last frame: lying on its back, its
     // head towards -x, nothing taller than the torso's depth.
-    assert!(die_mid.2 < idle.2 - 0.2 && die_mid.2 > die_held.2, "{die_mid:?}");
+    assert!(
+        die_mid.2 < idle.2 - 0.2 && die_mid.2 > die_held.2,
+        "{die_mid:?}"
+    );
     assert!(die_held.2 < 0.6, "{die_held:?}");
     assert!(die_held.0 < -0.5, "head towards -x: {die_held:?}");
 }

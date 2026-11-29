@@ -1248,7 +1248,11 @@ impl Renderer {
             self.fill_mesh_instances(id, units.mesh_instances(id));
             // A skinned mesh has a clip and a time per instance (WP11.7e-2), set in one fill with
             // its instances; a rigid one has none.
-            if self.meshes.get(id.index()).is_some_and(|m| m.skin.is_some()) {
+            if self
+                .meshes
+                .get(id.index())
+                .is_some_and(|m| m.skin.is_some())
+            {
                 self.set_mesh_animation(id, units.mesh_anims(id));
             }
         }

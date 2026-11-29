@@ -171,8 +171,8 @@ impl AnimPose {
                 return (AnimState::Fire, age);
             }
         }
-        let t = f64::from(self.base_offset)
-            + (clock - self.base_since).max(0.0) * f64::from(self.rate);
+        let t =
+            f64::from(self.base_offset) + (clock - self.base_since).max(0.0) * f64::from(self.rate);
         (self.base, t)
     }
 }

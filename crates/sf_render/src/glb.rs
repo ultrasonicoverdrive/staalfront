@@ -2507,7 +2507,12 @@ pub mod skinned_writer {
                     ..JointNode::default()
                 })
                 .collect(),
-            inverse_bind: Some(world.iter().map(|w| translation([-w[0], -w[1], -w[2]])).collect()),
+            inverse_bind: Some(
+                world
+                    .iter()
+                    .map(|w| translation([-w[0], -w[1], -w[2]]))
+                    .collect(),
+            ),
             ..SkinnedSpec::default()
         };
         // Paint first, then the team plate (the second primitive starts at `team_from`).
