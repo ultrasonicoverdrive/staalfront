@@ -50,6 +50,18 @@ pub struct MeshData {
     /// Empty, or one `[u, v]` per vertex (`v = 0` is the top row of the image).
     pub uvs: Vec<[f32; 2]>,
     pub texture: Option<std::sync::Arc<crate::texture::BaseTexture>>,
+    /// Skinned meshes (WP11.7e-1): empty for a rigid mesh, or one [`crate::skin::SkinVertex`]
+    /// per vertex. A vertex buffer of its own, like `uvs`, so rigid meshes keep their path.
+    pub skin: Vec<crate::skin::SkinVertex>,
+    /// The baked clips of a skinned mesh (shared by every mesh of the model).
+    pub animation: Option<std::sync::Arc<crate::skin::BakedAnimation>>,
+}
+
+impl MeshData {
+    /// Whether the mesh is skinned (drawn by the skinned pipeline).
+    pub fn is_skinned(&self) -> bool {
+        self.animation.is_some() && self.skin.len() == self.vertices.len() && !self.skin.is_empty()
+    }
 }
 
 impl MeshData {

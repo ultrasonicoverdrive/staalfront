@@ -71,6 +71,9 @@ pub mod scene;
 #[cfg(debug_assertions)]
 mod shader_watch;
 pub mod shadow;
+pub mod skin;
+mod skin_gpu;
+pub use skin_gpu::AnimationStats;
 pub mod style;
 pub mod terrain;
 mod terrain_gpu;
