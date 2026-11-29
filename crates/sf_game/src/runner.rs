@@ -18,6 +18,8 @@
 
 use std::path::PathBuf;
 
+#[cfg(test)]
+mod anim_tests;
 mod save;
 #[cfg(test)]
 mod save_tests;
@@ -2213,11 +2215,10 @@ impl Runner {
         let looks = &self.looks;
         // The skinned units' animation state (WP11.7e-2) reads the same motions on their way in.
         let clock = self.anims.clock_at(self.snap.tick().0, 0.0);
-        let deaths = crate::anim_book::death_notes(self.snap.deaths());
-        self.anims.feed(
+        self.anims.feed_deaths(
             &mut self.instancer,
             scene_motions(looks, &self.snap, &self.ghosts),
-            &deaths,
+            self.snap.deaths(),
             clock,
         );
         self.tick_ms.push(started.elapsed());
@@ -2423,10 +2424,17 @@ impl Runner {
         let started = Instant::now();
         let ground = &self.ground;
         self.stats = self.instancer.build_frame(
-            &FrameView::new(&frustum, alpha, eye, blend, scale)
-                .with_model_scale(model_scale)
-                .with_structure_scale(structure_scale)
-                .with_anim_clock(&self.anims, clock),
+            &{
+                let view = FrameView::new(&frustum, alpha, eye, blend, scale)
+                    .with_model_scale(model_scale)
+                    .with_structure_scale(structure_scale);
+                // Without a skinned model in the game the instancer is not asked about animation.
+                if self.anims.active() {
+                    view.with_anim_clock(&self.anims, clock)
+                } else {
+                    view
+                }
+            },
             |x, z| ground.height(f64::from(x), f64::from(z)) as f32,
         );
         self.build_ms.push(started.elapsed());

@@ -38,9 +38,11 @@ use crate::fx_events::{FxEvent, FxKind, NO_SHOOTER};
 /// `fog_view::GHOST_GENERATION`).
 const DYING_GENERATION: u32 = u32::MAX - 2;
 
-/// The first slot of a dying unit's id: far above every entity, wreck and ghost slot, so the
-/// instancer's slots still rise from first to last. Engine constant.
-const DYING_SLOT_BASE: u32 = 1 << 24;
+/// A shot is matched to the unit in its slot only when that unit is of the shooter's player and
+/// within this many metres of where the shot left (the event carries the slot but not the
+/// generation, so this is what tells a unit from a newer one that took the slot). Engine constant:
+/// a unit moves about 0.1 m a tick and an event is at most a few ticks old.
+const FIRE_MATCH_METRES: f32 = 4.0;
 
 /// `defs` with the role of the dev look entry (`trial` of `anim_look.ron`) drawn with the trial rig.
 /// A role the file names that does not exist leaves the definitions as they are.
@@ -131,8 +133,15 @@ pub struct AnimBook {
     /// By entity slot.
     slots: Vec<Option<Entry>>,
     dying: Vec<Dying>,
+    /// The first slot of the dying units' ids: one past the highest slot of the motions of the tick,
+    /// so the instancer's slots still rise from first to last and its per-slot tables do not grow.
+    dying_base: u32,
     /// The motions of the last tick, with the dying units after them (reused).
     scratch: Vec<Motion>,
+    /// The death notes of the last snapshot (reused).
+    notes: Vec<DeathNote>,
+    /// Ticks the book has read (zero for a game without skinned models).
+    ticks_read: u64,
 }
 
 impl AnimBook {
@@ -146,7 +155,10 @@ impl AnimBook {
             active: false,
             slots: Vec::new(),
             dying: Vec::new(),
+            dying_base: 0,
             scratch: Vec::new(),
+            notes: Vec::new(),
+            ticks_read: 0,
         }
     }
 
@@ -156,7 +168,11 @@ impl AnimBook {
         self.active
     }
 
-    /// The animation clock at tick `tick` (ticks run) and interpolation factor `alpha`.
+    /// The animation clock at tick `tick` (ticks run) and interpolation factor `alpha`: the
+    /// picture's own clock, `(tick - 1 + alpha) * period`. It steps back by one period when the first
+    /// tick arrives after `start_paused` (tick 0 at alpha 1 is one period, tick 1 at alpha 0 is
+    /// zero); [`AnimPose::resolve`] holds a base clip at its start while the clock is before it, so
+    /// nothing runs backwards.
     pub fn clock_at(&self, tick: u64, alpha: f32) -> f64 {
         (tick.saturating_sub(1) as f64 + f64::from(alpha.clamp(0.0, 1.0))) * self.tick_seconds
     }
@@ -267,12 +283,16 @@ impl AnimBook {
         for e in self.slots.iter_mut().flatten() {
             e.seen = false;
         }
+        self.ticks_read += 1;
         let mut list = std::mem::take(&mut self.scratch);
         list.clear();
+        let mut highest = 0;
         for m in motions {
             self.observe(m, clock);
+            highest = highest.max(m.id.index());
             list.push(m);
         }
+        self.dying_base = if list.is_empty() { 0 } else { highest + 1 };
         // The dead: a unit seen last tick and gone now, named by a death that left no wreck.
         for d in deaths {
             if d.wreck || d.structure {
@@ -309,10 +329,14 @@ impl AnimBook {
         }
         self.dying.retain(|d| d.until > clock);
         for (n, d) in self.dying.iter().enumerate() {
-            list.push(d.motion.with_id(UnitId::from_parts(
-                DYING_SLOT_BASE + n as u32,
-                DYING_GENERATION,
-            )));
+            list.push(
+                d.motion
+                    .with_id(UnitId::from_parts(
+                        self.dying_base + n as u32,
+                        DYING_GENERATION,
+                    ))
+                    .with_inert(true),
+            );
         }
         self.scratch = list;
         &self.scratch
@@ -337,8 +361,36 @@ impl AnimBook {
         }
     }
 
+    /// [`AnimBook::feed`] for a snapshot's deaths: with no skinned model in the game it only hands
+    /// the instancer the motions (no allocation, no death read); with one it converts the deaths
+    /// into notes in a buffer it keeps.
+    pub fn feed_deaths(
+        &mut self,
+        instancer: &mut Instancer,
+        motions: impl IntoIterator<Item = Motion>,
+        deaths: &[sf_sim::Death],
+        clock: f64,
+    ) {
+        self.sync_models(instancer);
+        if !self.active {
+            instancer.update_tick(motions);
+            return;
+        }
+        let mut notes = std::mem::take(&mut self.notes);
+        notes.clear();
+        notes.extend(death_notes(deaths));
+        self.feed(instancer, motions, &notes, clock);
+        self.notes = notes;
+    }
+
     /// The shots of a frame (`FxPlayer::shown`): a shooter with a `fire` clip starts it at `clock`.
+    /// A shot of a unit that is not in the book (hidden by fog, or of a rigid model) starts nothing,
+    /// and a shot is matched to the unit in its slot only if that unit is of the shooter's player
+    /// and stands where the shot left ([`FIRE_MATCH_METRES`]).
     pub fn on_fire(&mut self, shown: &[FxEvent], clock: f64) {
+        if !self.active {
+            return;
+        }
         for ev in shown {
             if !matches!(ev.kind, FxKind::Fire { .. }) || ev.shooter == NO_SHOOTER {
                 continue;
@@ -346,6 +398,12 @@ impl AnimBook {
             let Some(Some(e)) = self.slots.get_mut(ev.shooter as usize) else {
                 continue;
             };
+            let ([x, z], _) = e.motion.at(1.0);
+            if e.motion.player != ev.player
+                || (x - ev.pos[0]).hypot(z - ev.pos[1]) > FIRE_MATCH_METRES
+            {
+                continue;
+            }
             if self
                 .caps
                 .get(usize::from(e.motion.shape))
@@ -357,16 +415,26 @@ impl AnimBook {
         }
     }
 
-    /// Units lying dying now (a test and the F1 line read it).
+    /// Units lying dying now (the tests read it).
     pub fn dying_count(&self) -> usize {
         self.dying.len()
+    }
+
+    /// Units with a skinned model the book holds a pose for (the tests read it).
+    pub fn tracked_count(&self) -> usize {
+        self.slots.iter().flatten().count()
+    }
+
+    /// Ticks the book has read: zero while no skinned model is loaded (the tests read it).
+    pub fn ticks_read(&self) -> u64 {
+        self.ticks_read
     }
 }
 
 impl AnimSource for AnimBook {
     fn pose(&self, id: UnitId) -> Option<AnimPose> {
         if id.generation() == DYING_GENERATION {
-            let n = id.index().checked_sub(DYING_SLOT_BASE)? as usize;
+            let n = id.index().checked_sub(self.dying_base)? as usize;
             return self.dying.get(n).map(|d| d.pose);
         }
         match self.slots.get(id.index() as usize) {

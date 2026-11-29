@@ -965,4 +965,18 @@ mod tests {
         let o = parse(Preset::Game, "--match --ai");
         assert!(o.ai_refused.is_some());
     }
+
+    #[test]
+    fn the_anim_trial_flag_is_off_by_default_and_is_not_a_scene_flag() {
+        assert!(!parse(Preset::Game, "--match").anim_trial);
+        assert!(!parse(Preset::Game, "").anim_trial);
+        let o = parse(Preset::Game, "--match --anim-trial");
+        assert!(o.anim_trial);
+        // It changes the look of a scene, it does not pick one: alone it leaves the menu as it was.
+        assert_eq!(
+            parse(Preset::Game, "--anim-trial").menu,
+            parse(Preset::Game, "").menu
+        );
+        assert!(parse(Preset::Game, "--anim-trial").anim_trial);
+    }
 }

@@ -1,0 +1,99 @@
+//! The animation state at the level of the runner (WP11.7e-2): the default game does none of it, the
+//! trial look does, a new scene (a restart) starts with a book of its own, and a loaded game starts
+//! with no unit dying. Built as `sf_game LINE` builds the runner, stepped by hand.
+
+use super::save_tests::{runner, save_now, step_to};
+use super::*;
+
+/// A unit of the picture that the book tracks (a skinned unit), as a motion.
+fn tracked_motion(r: &Runner) -> Option<sf_render::Motion> {
+    use sf_render::AnimSource;
+    scene_motions(&r.looks, &r.snap, &r.ghosts).find(|m| r.anims.pose(m.id).is_some())
+}
+
+#[test]
+fn the_default_game_does_no_animation_work() {
+    let mut r = runner("--sandbox");
+    step_to(&mut r, 3);
+    step_to(&mut r, 6);
+    // No skinned model is loaded: the book stayed inactive and read no tick, and the instancer holds
+    // exactly the motions of the picture, as it did before this WP.
+    assert!(!r.anims.active());
+    assert_eq!((r.anims.ticks_read(), r.anims.tracked_count()), (0, 0));
+    assert_eq!(
+        r.instancer.len(),
+        scene_motions(&r.looks, &r.snap, &r.ghosts).count()
+    );
+    // And no role of the shipped look is skinned.
+    for def in sf_data::units::UnitDefs::embedded().units() {
+        let shape = r
+            .looks
+            .roster()
+            .unwrap()
+            .shape_of(sf_sim::Kind(def.kind))
+            .unwrap();
+        assert!(
+            r.instancer.skin_clips_of_shape(shape).is_none(),
+            "{}",
+            def.id
+        );
+    }
+}
+
+#[test]
+fn the_trial_look_makes_the_book_track_its_units() {
+    let mut r = runner("--sandbox --anim-trial");
+    step_to(&mut r, 3);
+    assert!(r.anims.active());
+    assert!(r.anims.ticks_read() >= 1);
+    assert!(
+        r.anims.tracked_count() > 0,
+        "the sandbox's riflemen are tracked"
+    );
+    assert!(tracked_motion(&r).is_some());
+}
+
+#[test]
+fn a_new_scene_starts_with_a_book_of_its_own() {
+    let line = "--sandbox --anim-trial";
+    let mut r = runner(line);
+    step_to(&mut r, 3);
+    // A unit dies on screen in the old scene...
+    let m = tracked_motion(&r).expect("a tracked unit");
+    let note = crate::anim_book::DeathNote {
+        index: m.id.index(),
+        generation: m.id.generation(),
+        wreck: false,
+        structure: false,
+    };
+    let rest: Vec<_> = scene_motions(&r.looks, &r.snap, &r.ghosts)
+        .filter(|x| x.id != m.id)
+        .collect();
+    let clock = r.anims.clock_at(r.snap.tick().0 + 1, 0.0);
+    r.anims.feed(&mut r.instancer, rest, &[note], clock);
+    assert_eq!(r.anims.dying_count(), 1);
+    assert!(r.anims.tracked_count() > 0);
+    // ...and a restart replaces the scene: the old book, its poses and its dying unit are gone.
+    let fresh = runner(line);
+    let options = r.options.clone();
+    r.replace_scene(fresh, options);
+    assert_eq!(r.anims.dying_count(), 0);
+    assert_eq!(r.anims.tracked_count(), 0);
+}
+
+#[test]
+fn a_loaded_game_starts_with_no_unit_dying() {
+    // The save holds the world, not the picture: no pose and no corpse is saved, so a loaded game
+    // starts with every unit idle and nothing lying dying.
+    let dir = std::env::temp_dir().join(format!("sf_game_anim_load_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("anim.sfsave");
+    let mut r = runner("--match --anim-trial");
+    step_to(&mut r, 20);
+    save_now(&mut r, &file).expect("the match saves");
+    let mut loaded = runner(&format!("--load {} --anim-trial", file.display()));
+    step_to(&mut loaded, 20);
+    assert_eq!(loaded.anims.dying_count(), 0);
+    assert!(loaded.anims.ticks_read() <= 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}

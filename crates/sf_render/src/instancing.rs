@@ -110,6 +110,9 @@ pub struct Motion {
     structure: bool,
     /// Which class of contact shadow the unit gets (WP11.7a); a vehicle unless the caller says.
     shadow_class: ShadowClass,
+    /// A unit that lies dying (WP11.7e-2): drawn and shadowed, but never picked, highlighted or
+    /// drawn as an icon.
+    inert: bool,
 }
 
 impl Motion {
@@ -137,7 +140,20 @@ impl Motion {
             barrel_pitch: 0.0,
             structure: false,
             shadow_class: ShadowClass::default(),
+            inert: false,
         }
+    }
+
+    /// The same motion marked inert (or not): a model only, which the picking, the hover highlight
+    /// and the icon band leave out. The corpse of a unit that died (WP11.7e-2).
+    pub fn with_inert(mut self, inert: bool) -> Self {
+        self.inert = inert;
+        self
+    }
+
+    /// Whether this motion is inert ([`Motion::with_inert`]).
+    pub fn is_inert(&self) -> bool {
+        self.inert
     }
 
     /// The same motion with the class of its contact shadow (WP11.7a): the factors of
@@ -467,6 +483,8 @@ struct Drawn {
     shape: u8,
     /// Drawn at the structure scale ([`Motion::with_structure`]).
     structure: bool,
+    /// Left out of the picking ([`Motion::with_inert`]).
+    inert: bool,
     /// The mesh list and the index in it of the unit's model instance (its
     /// first part).
     model_mesh: u16,
@@ -1075,6 +1093,7 @@ impl Instancer {
                     steps,
                     shape: m.shape,
                     structure: m.structure,
+                    inert: m.inert,
                     model_mesh: 0,
                     model_index: NO_INSTANCE,
                     extra: [(0, NO_INSTANCE); MAX_PARTS - 1],
@@ -1205,7 +1224,7 @@ impl Instancer {
                         }
                     }
                 }
-                if icons_on {
+                if icons_on && !m.inert {
                     drawn.icon_index = self.icons.len() as u32;
                     self.icons.push(IconInstance::new(
                         [x, y + lift, z],
@@ -1343,6 +1362,9 @@ impl Instancer {
             for (r, rec) in
                 (vt.start..vt.end).zip(&self.records[vt.start as usize..vt.end as usize])
             {
+                if rec.inert {
+                    continue;
+                }
                 // The box as drawn (scaled with the model); its footprint centre
                 // (a model's real bounds need not be centred on the unit's origin).
                 let (size, offset) = self.drawn_box(rec.shape, rec.structure);
@@ -1413,6 +1435,9 @@ impl Instancer {
             for (r, rec) in
                 (vt.start..vt.end).zip(&self.records[vt.start as usize..vt.end as usize])
             {
+                if rec.inert {
+                    continue;
+                }
                 let anchor = Vec3::new(rec.pos[0], rec.pos[1] + lift, rec.pos[2]);
                 let Some((px, _)) = project_px(&query.view_proj, anchor, query.viewport) else {
                     continue;
@@ -1457,7 +1482,7 @@ impl Instancer {
         let size = self.icon_config.icon_px(frame.ui_scale);
         let lift = self.icon_config.lift;
         let models = frame.blend.dominant() == Dominant::Model;
-        for rec in &self.records {
+        for rec in self.records.iter().filter(|r| !r.inert) {
             let hit = if models {
                 let (size, offset) = self.drawn_box(rec.shape, rec.structure);
                 let pos = offset_point(Vec3::from(rec.pos), rec.steps, offset);

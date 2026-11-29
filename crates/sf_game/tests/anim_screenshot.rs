@@ -136,6 +136,7 @@ fn picture(at: f64) -> Rgba8 {
         tick: 0,
         kind: FxKind::Fire { slot: 0 },
         shooter: 4,
+        pos: [x_of(4), 20.0],
         ..FxEvent::default()
     };
     book.on_fire(&[shot], SHOT);
