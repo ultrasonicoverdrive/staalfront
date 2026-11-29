@@ -841,6 +841,20 @@ fn a_faint_alpha_warns_because_the_shader_blends_it() {
         "{:#?}",
         r.findings
     );
+    // Also when only LOD1 and LOD2 use the textured material (LOD0 untextured).
+    let mut far = mask_only("meridian_rifleman");
+    far.materials = vec![("cloth".into(), [0.3; 3]), ("trim".into(), [0.5; 3])];
+    for lod in 0..3 {
+        for name in ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"] {
+            far.part_mut(lod, name).mat = usize::from(lod == 0);
+        }
+    }
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &far.alpha_bytes(0, 64, 200));
+    assert!(
+        messages(&r, "team-mask").contains("never below 128"),
+        "{:#?}",
+        r.findings
+    );
     // A real mask and a fully opaque texture do not get it.
     let r =
         Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 128, 10, 2));
