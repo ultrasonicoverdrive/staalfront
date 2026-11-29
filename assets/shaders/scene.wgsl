@@ -1,6 +1,10 @@
 // Forward shader for lit meshes: one directional light + ambient, Lambert.
 // Colour = base-colour texture x vertex colour (material base factor x
 // COLOR_0, or the instance colour for team parts), WP11.7b.
+// Team mask (WP11.7c): the texture's alpha channel marks the team region,
+// mask m = 1 - alpha. There the colour is the player colour times the
+// brightness of the texel, so folds and dirt painted into the texture stay;
+// elsewhere the texture is untouched. Team vertices ignore the mask.
 // Instance transforms: rotation + translation + uniform scale (non-uniform
 // scale is only correct along axes aligned with the mesh normals).
 //
@@ -54,9 +58,13 @@ struct VertexOut {
     // value could round across a threshold and draw a pixel twice or never.
     @location(2) @interpolate(flat) weight: f32,
     @location(3) uv: vec2<f32>,
-    // The team weight of the vertex: team colour is never textured (team
-    // masks in a texture come later), so the fragment skips the texture there.
+    // The team weight of the vertex: team vertices are never textured and
+    // ignore the team mask, so the fragment skips the texture there.
     @location(4) team: f32,
+    // The instance (player) colour, for the texels the team mask marks. Flat like
+    // `weight`: it is the same for every vertex of an instance, so the exact value
+    // reaches the fragment, never an interpolation of equal values.
+    @location(5) @interpolate(flat) player: vec3<f32>,
 };
 
 // Threshold of the pixel in the 8x8 Bayer ordering, in (0, 1). The same
@@ -80,6 +88,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
+    out.player = in.color.rgb;
     return out;
 }
 
@@ -87,8 +96,23 @@ fn vs_main(in: VertexIn) -> VertexOut {
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Sampled before the discard below, in uniform control flow (implicit
     // derivatives for the mip level).
-    let texel = textureSample(base_color, base_sampler, in.uv).rgb;
+    let sample = textureSample(base_color, base_sampler, in.uv);
+    let texel = sample.rgb;
     let base = select(texel, vec3<f32>(1.0), in.team > 0.5);
+    // The team mask: 0 for a team vertex and for an opaque texel (the white
+    // texel of an untextured mesh included, alpha 1), so those keep
+    // `in.color * base` exactly (select, not a mix by 0).
+    let mask = select(1.0 - sample.a, 0.0, in.team > 0.5);
+    // Brightness of the texel and of the vertex colour (baked shading such as
+    // ambient occlusion) in linear light, Rec. 709 weights: a white texel
+    // keeps the full player colour, a darker texel a darker one.
+    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let shade = dot(texel, luma) * dot(in.color, luma);
+    let albedo = select(
+        in.color * base,
+        mix(in.color * texel, in.player * shade, mask),
+        mask > 0.0,
+    );
     // Weight 1 keeps every pixel (the thresholds are all below 1): skip the test.
     if (in.weight < 1.0 && dither_threshold(in.clip.xy) >= in.weight) {
         discard;
@@ -96,7 +120,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
     let lit = globals.ambient.rgb + globals.light_color.rgb * diffuse;
-    return vec4<f32>(in.color * base * lit, 1.0);
+    return vec4<f32>(albedo * lit, 1.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -165,11 +189,10 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     let n4 = vec4<f32>(in.normal, 0.0);
     let position = vec3<f32>(dot(m.r0, p4), dot(m.r1, p4), dot(m.r2, p4));
     let normal = vec3<f32>(dot(m.r0, n4), dot(m.r1, n4), dot(m.r2, n4));
-    // From here as in vs_main (keep in step). `out` is zero-initialised: a varying
-    // vs_main sets and this does not is 0 here. Merge note for WP11.7c (#174, the
-    // team mask): it adds a `player` varying, so whoever merges second sets
-    // `out.player` here too and adds a skinned + mask test, or masked texels on
-    // skinned meshes go black.
+    // From here as in vs_main (keep in step: every varying vs_main writes is
+    // written here too). `out` is zero-initialised, so a varying left out is 0:
+    // without `out.player` the team-masked texels of a skinned mesh go black
+    // (pinned by skinning.rs `a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour`).
     let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
     var out: VertexOut;
     out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
@@ -178,5 +201,6 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
+    out.player = in.color.rgb;
     return out;
 }

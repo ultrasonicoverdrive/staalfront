@@ -45,6 +45,15 @@
 //! Other texture slots (normal, occlusion, metallic-roughness, emissive) are
 //! not read yet.
 //!
+//! # The team mask (WP11.7c)
+//! The alpha channel of the base-colour PNG marks the part of the texture
+//! that takes the player colour (mask = `1 - alpha`, see [`crate::texture`]).
+//! The glTF way to say "alpha is not transparency" is `alphaMode` `OPAQUE`
+//! (the default, and what Blender writes unless the material blends); a
+//! texture with a non-opaque texel on a material with `alphaMode` `BLEND` or
+//! `MASK` is refused, because the file would then say two things at once.
+//! Team vertices (the `team` material) never read the mask.
+//!
 //! # Not supported (a clear [`GlbError`], never a panic)
 //! External or embedded-URI buffers and images (only the GLB `BIN` chunk),
 //! images other than PNG or above [`crate::texture::MAX_TEXTURE_SIDE`], a
@@ -1002,7 +1011,9 @@ impl Level {
                 None => None,
                 Some(_) if team => {
                     return Err(GlbError::Unsupported(
-                        "a base-colour texture on the team material (team masks come later)".into(),
+                        "a base-colour texture on the team material (paint the team region \
+                         into the texture's alpha channel instead)"
+                            .into(),
                     ));
                 }
                 Some(info) if info.tex_coord() != 0 => {
@@ -1013,11 +1024,26 @@ impl Level {
                 }
                 Some(info) => {
                     let image = info.texture().source().index();
-                    Some(self.images.get(image).cloned().flatten().ok_or_else(|| {
+                    let texture = self.images.get(image).cloned().flatten().ok_or_else(|| {
                         GlbError::Invalid(format!(
                             "a texture names image {image}, which is missing"
                         ))
-                    })?)
+                    })?;
+                    if texture.has_alpha()
+                        && material.alpha_mode() != gltf::material::AlphaMode::Opaque
+                    {
+                        return Err(GlbError::Unsupported(format!(
+                            "image {image} has transparent texels (its alpha channel is the team \
+                             mask) but material {:?} has alphaMode {}; set alphaMode to OPAQUE",
+                            material.name().unwrap_or("?"),
+                            match material.alpha_mode() {
+                                gltf::material::AlphaMode::Opaque => "OPAQUE",
+                                gltf::material::AlphaMode::Mask => "MASK",
+                                gltf::material::AlphaMode::Blend => "BLEND",
+                            }
+                        )));
+                    }
+                    Some(texture)
                 }
             };
             let reader = prim.reader(|buffer| match buffer.source() {

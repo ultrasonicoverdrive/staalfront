@@ -758,3 +758,35 @@ fn the_loader_refuses_what_its_normals_and_bounds_cannot_carry() {
     let m = message(&on_root);
     assert!(m.contains("a skinned mesh as the level root"), "{m}");
 }
+
+#[test]
+fn a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour() {
+    // The bar with a 1x1 white texture whose alpha is 0: every texel is team colour (WP11.7c).
+    let set = glb::model_set(std::slice::from_ref(&bar()), &glb::DEFAULT_SWITCH_PX).unwrap();
+    let mut meshes = set.extra_meshes().to_vec();
+    let white_masked =
+        sf_render::texture::BaseTexture::from_rgba(1, 1, vec![255, 255, 255, 0]).unwrap();
+    for m in &mut meshes {
+        m.uvs = vec![[0.5, 0.5]; m.vertices.len()];
+        m.texture = Some(std::sync::Arc::new(white_masked.clone()));
+    }
+    assert!(meshes[0].is_skinned());
+    let mut r = renderer();
+    r.set_model_meshes(&meshes);
+    r.set_view_proj(view_proj());
+    let id = MeshId(BUILTIN_MESHES as u16);
+    let blue = Instance {
+        model: Mat4::IDENTITY.to_cols_array_2d(),
+        color: [0.05, 0.1, 0.9, 1.0],
+    };
+    r.set_mesh_instances(id, &[blue]);
+    let img = r.render_to_image().unwrap();
+    assert_eq!(r.draw_stats().skinned_draw_calls, 1);
+    let (x, y) = pixel_of(Vec3::new(0.0, 0.5, 0.1));
+    let [red, green, b, _] = img.pixel(x, y);
+    assert!(
+        b > 60 && b > 2 * red && b > 2 * green,
+        "{:?}",
+        img.pixel(x, y)
+    );
+}

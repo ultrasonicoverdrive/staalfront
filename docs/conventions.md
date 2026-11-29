@@ -270,11 +270,12 @@ A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::g
   top row of the image. Nothing is flipped, in the loader or the shader.
 - **Colour**: the image is sRGB (uploaded as `Rgba8UnormSrgb`, a full mip chain averaged in linear
   light, trilinear and anisotropic where the device has it, repeat wrap). The colour drawn is
-  texture x base colour factor x `COLOR_0`; texture alpha is ignored (opaque).
+  texture x base colour factor x `COLOR_0`; the texture's alpha channel is the **team mask**
+  (below), never transparency.
 - **One texture per part.** A part is one mesh and one material bind group: two different textures,
   or a texture and another untextured material in one part, are refused (split it into parts). A
   `team` primitive may share a textured part (its UVs are zero and the shader never textures team
-  colour); a texture on the `team` material itself is refused (team masks in a texture: WP11.7c).
+  colour); a texture on the `team` material itself is refused (use the mask below).
 - Other texture slots (normal, occlusion, metallic-roughness, emissive) are not read yet, and
   their images are not decoded (so they may be any format or size); `sf_asset_check` warns when a
   file has images that no material uses as base colour.
@@ -286,6 +287,48 @@ A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::g
   side infantry 1024, vehicles, decor and wrecks 1024, buildings 2048; distinct textures (all LODs
   together) at most 2 for infantry, 4 for the rest. A 1024 texture with its mips is 5.6 MB on the
   GPU; equal images (same size and texels) upload once.
+
+#### Team mask in the texture (WP11.7c)
+
+A textured uniform needs the player colour inside the texture (a shoulder patch, a helmet band, a
+vehicle stripe) while the rest keeps its painting.
+
+- **Where the mask lives: the alpha channel of the base-colour PNG** (mask = `1 - alpha`: opaque
+  texels keep the texture, transparent texels take the player colour, in between blends). Chosen
+  over a second single-channel texture because it costs no memory (the fourth byte is already
+  there and in the mips), has the size of the image by construction (so there is no size to
+  validate), needs no glTF extension, no second bind-group slot and no add-on: Blender saves an
+  RGBA PNG when the artist erases the team region of the image. An image without an alpha channel,
+  or an opaque one, has no mask and renders exactly as in WP11.7b (the white texel of an untextured
+  mesh included).
+- **Shader** (`assets/shaders/scene.wgsl`): where the mask is `m > 0`, albedo = `mix(vertex colour x
+  texel, player colour x brightness, m)`, brightness = the Rec. 709 luminance of the texel (linear
+  light) times that of the vertex colour (baked AO). So the artist paints the team region as a
+  **grey scale in the RGB channels**: white = the full player colour, mid grey 188 (sRGB) = half
+  the brightness, folds and dirt painted dark stay visible; the hue of the paint is ignored. Team
+  vertices (the `team` material) never read the mask and stay bit-identical.
+- **Loader**: an image with any alpha below 255 on a material whose `alphaMode` is `BLEND` or
+  `MASK` is refused ("set alphaMode to OPAQUE": the file would say transparency and team mask at
+  once; Blender writes `OPAQUE` unless the material blends). An opaque image on a blending
+  material loads as before. A PNG with **tRNS** transparency (colour key or palette alpha) is
+  refused with a message: it would silently become a mask after decoding, so save an RGBA PNG on
+  purpose. The shader blends by the exact alpha; a *team texel* is one with alpha below 128
+  (`texture::TEAM_ALPHA_BELOW`), and only an image with at least one team texel counts as having a
+  mask (`has_mask`), so a faint alpha (200 everywhere) is no team region.
+  A texture on the `team` material is still refused, with a message that points at the alpha
+  channel.
+- **`sf_asset_check`**: the mask counts in the texture budget because it is the same image (no
+  separate entry). The `team-mask` rule warns when the mask marks less than 3 % or more than 25 %
+  of the **visible texels** (a texel is team when alpha < 128; visible = its centre lies inside the
+  UV triangle of a LOD0 part, a texel under several triangles counting once; team vertices carry
+  zero UVs and cover nothing; UVs outside 0..1 fold back into the image by whole tiles; a masked
+  texture that no LOD0 part uses counts all its texels). The same rule warns when the team texels
+  are near black (mean of the sRGB channels below 16 of 255): many PNG savers drop the colour under
+  alpha 0 and the player colour would draw black. A mask counts as the model's team colour for the
+  `team` rule only if some visible texel is a team texel. A
+  faction model with a mask and no `team` material satisfies the `team` rule and is not measured
+  by the top-down `team-share` rule (it has no team triangles); a neutral model with a mask fails
+  `team`. The band is a documented start value, not final.
 
 ### Skinned models and animation clips (WP11.7e-1)
 
@@ -318,7 +361,9 @@ A model may carry **one glTF skin** and its animation clips. The engine loader (
   (`Rgba32Float`, one row per frame, three texels per joint: the rows of its 3x4 matrix; row 0 the
   rest pose). A clip of `d` seconds has `N = max(1, round(30 d))` frames and `N + 1` rows: row `i`
   at `i / 30` s, the last row at `d`, the clip's last key. The shader blends two neighbouring rows
-  linearly; no cross-fade between clips yet.
+  linearly; no cross-fade between clips yet. So a `STEP` key shows as a ramp over one frame
+  (1/30 s), not a jump; and when `30 d` is not whole, the last step (row `N - 1` to row `N`) covers
+  `d - (N - 1) / 30` seconds of the clip in 1/30 s of play, slightly faster or slower than the rest.
 - **Looping and one-shot** (`Animator::pose(.., looping)`): a looping clip runs row 0 to row `N`
   and starts again at row 0, so author a loop with its last key equal to its first. A one-shot clip
   (a death) ends on row `N` and holds its last key exactly.
