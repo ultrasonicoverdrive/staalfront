@@ -3640,7 +3640,7 @@ What it does not settle:
   700-tick battle with every projectile kind and a job behind the service at two ticks.
 * Not saved yet (WP13.1c-2): buildings, economy, production, power, repair, vision, outcome; so
   `defences` (power), `vision_targeting` (vision) and `repair_sell` (economy) still refuse.
-* Known gap (for 13.1h): a projectile's or wreck's owner and a projectile's heading are not checked
+* Known gap (decided in WP13.1h, rows 8 and 10 of `docs/rules/save.md` "WP13.1h: hand-made files"): a projectile's or wreck's owner and a projectile's heading are not checked
   (any value is reachable or harmless); the slack of a straight or arcing shell past the map edge
   (`STEP_SLACK`) is a reasoned bound, not a measured one.
 
@@ -3933,8 +3933,9 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
   the 13.1e and 13.1h lists: `docs/rules/save.md`.
 * The gate `vision` is gone and no gate is left: every world saves. `match`, `vision` and
   `vision_targeting` save every 97 ticks and continue to their pins (`save_vision.rs`); the world of
-  every CI scenario saves at tick 97, the 15 `ai_*` scenarios stepped without their AI
-  (`every_ci_scenario_world_saves`). World and AI together is WP13.1e.
+  every CI scenario saves at tick 97, the 15 `ai_*` scenarios stepped there
+  without their AI, which shows only that their world saves (`every_ci_scenario_world_saves`; with their AI:
+  `ai_scenario_worlds_save_with_their_ai`). World and AI together is WP13.1e.
 * No pin moved; no change in the simulation's behaviour.
 * Gaps: a player index without a picture, a structure in sale stamping nothing and a stamp refused at
   the cap are reached by no CI scenario at a save tick (round trips through `World::step` in
@@ -4001,7 +4002,7 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
   the one save point (after the arrivals of the tick, before the thinks); `Finished::log`; `resume` from a
   loaded save; `replay_log`; `Arrivals::schedule_due_logged` and `skip_to`; `build_fresh_world` for a recorded
   game (the game's world before its starting objects and first tick).
-* **Tests** (`tests/save_game.rs`): all 49 CI scenarios through save files every 97 ticks, world and AIs
+* **Tests** (`tests/save_game.rs`): all 48 CI scenarios through save files every 97 ticks, world and AIs
   continuing to the pin (the 15 `ai_*` with their AI in every save, AI digests, commands and log equal to the
   run without saves); a two-AI variant of `ai_raid`; `ai_raid` at every tick in release (5599 saves, 243 s on
   the container, load 6-7) and its first 200 ticks in every build; a recorded `m1_duel` game through saves,
@@ -4215,3 +4216,26 @@ Second engine step of the photoreal route (Tijmen 28-11-2026). No existing model
   seen at the sampler's linear filtering and mips (alpha averaged as stored), so a very small team patch fades in
   the far mips, which is wanted but not measured here; no cost measurement of the extra shader work (a select and a
   dot per fragment): not claimed.
+
+## WP13.1h: save input hardened against hand-made files (29-11-2026)
+
+* **Inventory**: every open 13.1h point in one table, `docs/rules/save.md` "WP13.1h: hand-made files" (19 rows):
+  3 fixed, 2 tested, 14 kept, each kept row with the line of code that makes the looser value harmless. Nothing
+  left for a 13.1h-2.
+* **Fixed**: `Route::restore` refuses ticket 0 for a `Wanted` route and an `Active` route that is not complete
+  (`a_route_that_waits_for_a_search_needs_a_ticket`, and through `World::restore`
+  `a_waiting_route_without_a_ticket_is_refused_by_the_world_restore`); a remembered AI id of a later generation
+  than its slot is refused, an older one kept (`SaveBounds::generations`, new read-only `World::slot_generation`;
+  in `every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound`); `--load` without `--match`
+  follows only a relative match path of plain names from section `I` (`saved_match_path`,
+  `a_saved_match_path_outside_the_assets_is_not_followed`, `prepare_load_does_not_follow_a_match_path_outside_the_assets`).
+* **Sweep** (`tools/sf_headless/tests/save_fuzz.rs`, seeded, no clock in the simulation; a wall-clock limit per
+  mutant is the hang guard): cut points, seeded bit flips and swaps per section of the world, each AI and the file
+  sections `I`/`A`/`L`/`H`. Each mutant is refused, stopped by `resume`, or runs 12 ticks and round-trips (saved,
+  loaded and run again to the same checksum and AI digests). Full sweep (release): 18 saves, mutants
+  cut 1,375,921 / flip 17,664 / swap 306, refused 1,388,193, stopped 0, ran 5,698, failed 0 (3,619 s). Sample in
+  every build: `ai_raid` at tick 61, 79/92/17 mutants, about 30 s in a debug build. Section
+  `H` of the game is swept apart in `sf_game` (`every_cut_and_flip_of_the_host_state_is_refused_or_reads_back`).
+* No save format, pin or checksum moved: the new checks refuse only values no save the game writes holds.
+* Gaps: memory use of a mutant is not measured; nothing past 12 ticks after a load is checked; the looser bounds of
+  the table stay.

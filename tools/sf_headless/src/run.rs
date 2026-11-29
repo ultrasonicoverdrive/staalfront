@@ -185,8 +185,10 @@ pub fn run_saving(
 
 /// Goes on from a loaded save file: the world, the AIs and the log of `loaded` (WP13.1e-1), with the arrivals of
 /// the scenario's record that the save already holds passed over ([`Arrivals::skip_to`]), up to `options.ticks`.
-/// The run from the save tick on is the one the saved run would have gone on with. `initial_checksum` is the loaded
-/// world's checksum and `samples` start after the save tick.
+/// The run from the save tick on is the one the saved run would have gone on with. In the outcome,
+/// `initial_checksum` is the loaded world's checksum, `samples` hold only the ticks after the save tick (at multiples
+/// of `every` and the last), and `commands_scheduled` counts the commands pending in the loaded world plus the
+/// arrivals still to come, not the ones the log already holds.
 pub fn resume(
     scenario: &Scenario,
     options: &RunOptions,
