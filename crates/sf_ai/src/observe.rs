@@ -437,6 +437,9 @@ impl SaveBounds {
             tick: world.tick(),
             map: world.map_size(),
             slots: u32::try_from(world.slot_count()).unwrap_or(u32::MAX),
+            generations: (0..u32::try_from(world.slot_count()).unwrap_or(u32::MAX))
+                .map(|i| world.slot_generation(i).unwrap_or(0))
+                .collect(),
             kinds,
         }
     }

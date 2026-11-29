@@ -1022,3 +1022,24 @@ fn a_game_started_with_load_announces_at_once() {
         );
     }
 }
+
+/// WP13.1h: `--load` without `--match` follows only a relative path of plain names from section `I`.
+#[test]
+fn a_saved_match_path_outside_the_assets_is_not_followed() {
+    let root = Path::new("assets_root");
+    assert_eq!(
+        saved_match_path("matches/m1_ai.ron", root),
+        Some(root.join("matches/m1_ai.ron"))
+    );
+    assert_eq!(saved_match_path("./m.ron", root), Some(root.join("./m.ron")));
+    for bad in [
+        "",
+        "/etc/passwd",
+        "../secret.ron",
+        "matches/../../x.ron",
+        "C:\\x.ron",
+        "matches\\..\\x.ron",
+    ] {
+        assert_eq!(saved_match_path(bad, root), None, "{bad:?}");
+    }
+}

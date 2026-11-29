@@ -451,6 +451,16 @@ impl Route {
         out.field_serial = r.u32()?;
         out.field_rank = r.u16()?;
         out.final_leg = r.bool()?;
+        // WP13.1h: a route waiting for a search, or one a job is still refining, was given a
+        // ticket by the service (`next_ticket_after` never gives 0); only routes a command wrote
+        // (idle, or a complete flowfield member) have ticket 0. A ticket-0 route of the other two
+        // kinds could be taken by a job and never be told apart from a command's route.
+        ensure(
+            out.ticket != 0
+                || !(out.state == RouteState::Wanted
+                    || (out.state == RouteState::Active && !out.complete)),
+            "a route that waits for a search has no ticket",
+        )?;
         let cell = |c: u32| u64::from(c) < cells;
         ensure(
             cell(out.want) && cell(out.goal) && cell(out.frontier),
@@ -532,6 +542,37 @@ mod tests {
             Err(SaveError::Corrupt("more routes than slots")),
             "one route more than slots"
         );
+    }
+
+    #[test]
+    fn a_route_that_waits_for_a_search_needs_a_ticket() {
+        let bytes = |state: RouteState, complete: bool, ticket: u32| {
+            let mut r = Route::IDLE;
+            r.state = state;
+            r.complete = complete;
+            r.ticket = ticket;
+            let mut w = ByteWriter::new();
+            r.save(&mut w);
+            w.finish()
+        };
+        let refused = Err(SaveError::Corrupt(
+            "a route that waits for a search has no ticket",
+        ));
+        for (state, complete) in [(RouteState::Wanted, false), (RouteState::Active, false)] {
+            let b = bytes(state, complete, 0);
+            assert_eq!(Route::restore(&mut ByteReader::new(&b), 16, 16), refused);
+            let b = bytes(state, complete, 1);
+            assert!(Route::restore(&mut ByteReader::new(&b), 16, 16).is_ok());
+        }
+        // What a command writes keeps ticket 0: an idle route and a complete flowfield member.
+        for (state, complete) in [
+            (RouteState::Idle, false),
+            (RouteState::Active, true),
+            (RouteState::Stranded, false),
+        ] {
+            let b = bytes(state, complete, 0);
+            assert!(Route::restore(&mut ByteReader::new(&b), 16, 16).is_ok());
+        }
     }
 
     #[test]

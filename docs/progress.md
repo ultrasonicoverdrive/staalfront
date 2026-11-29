@@ -3933,8 +3933,9 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
   the 13.1e and 13.1h lists: `docs/rules/save.md`.
 * The gate `vision` is gone and no gate is left: every world saves. `match`, `vision` and
   `vision_targeting` save every 97 ticks and continue to their pins (`save_vision.rs`); the world of
-  every CI scenario saves at tick 97, the 15 `ai_*` scenarios stepped without their AI
-  (`every_ci_scenario_world_saves`). World and AI together is WP13.1e.
+  every CI scenario saves at tick 97, the 15 `ai_*` scenarios stepped there
+  without their AI, which shows only that their world saves (`every_ci_scenario_world_saves`; with their AI:
+  `ai_scenario_worlds_save_with_their_ai`). World and AI together is WP13.1e.
 * No pin moved; no change in the simulation's behaviour.
 * Gaps: a player index without a picture, a structure in sale stamping nothing and a stamp refused at
   the cap are reached by no CI scenario at a save tick (round trips through `World::step` in
@@ -4001,7 +4002,7 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
   the one save point (after the arrivals of the tick, before the thinks); `Finished::log`; `resume` from a
   loaded save; `replay_log`; `Arrivals::schedule_due_logged` and `skip_to`; `build_fresh_world` for a recorded
   game (the game's world before its starting objects and first tick).
-* **Tests** (`tests/save_game.rs`): all 49 CI scenarios through save files every 97 ticks, world and AIs
+* **Tests** (`tests/save_game.rs`): all 48 CI scenarios through save files every 97 ticks, world and AIs
   continuing to the pin (the 15 `ai_*` with their AI in every save, AI digests, commands and log equal to the
   run without saves); a two-AI variant of `ai_raid`; `ai_raid` at every tick in release (5599 saves, 243 s on
   the container, load 6-7) and its first 200 ticks in every build; a recorded `m1_duel` game through saves,

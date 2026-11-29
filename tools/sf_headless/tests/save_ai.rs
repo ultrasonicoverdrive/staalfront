@@ -453,8 +453,15 @@ fn every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound()
     refuses(
         &base,
         "an entity id names a slot the world does not have",
-        |s, b| s.scout = Some(EntityId::new(b.slots - 1, 7)),
+        |s, b| s.scout = Some(EntityId::new(b.slots - 1, b.generations[b.slots as usize - 1])),
         |s, b| s.scout = Some(EntityId::new(b.slots, 0)),
+    );
+    // WP13.1h: a dead entity (an older generation) is kept, a future one refused.
+    refuses(
+        &base,
+        "an entity id from a later generation than its slot",
+        |s, _| s.scout = Some(EntityId::new(0, 0)),
+        |s, b| s.scout = Some(EntityId::new(0, b.generations[0] + 1)),
     );
     refuses(
         &base,
