@@ -88,6 +88,11 @@ PNG** instead of from `team` vertices:
 - erase (make transparent, alpha 0) the texels that should become the player colour: a shoulder
   patch, a helmet band, a vehicle stripe; leave every other texel opaque. Save an RGBA PNG; the
   material stays `alphaMode` `OPAQUE`;
+- **keep the colour under the erased region**: many PNG savers throw away the RGB of fully
+  transparent texels (they become black, and the player colour would draw black). In GIMP tick
+  "Save color values from transparent pixels" on export; in Blender save the image as RGBA PNG
+  from an image whose colour is kept under the alpha. `sf_asset_check` warns when the team texels
+  average below 16 of 255;
 - **paint the erased region in grey**: its RGB brightness is kept (white = the full player
   colour, darker = a darker player colour), so folds, seams and dirt painted there show through
   the colour. Its hue is ignored. Soft edges (alpha between 0 and 255) blend texture and colour;

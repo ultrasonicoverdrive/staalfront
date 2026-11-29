@@ -4194,6 +4194,22 @@ Second engine step of the photoreal route (Tijmen 28-11-2026). No existing model
   (`base = texel`) fails `team_vertices_are_never_textured` and `team_vertices_ignore_the_mask`; the `alphaMode`
   check removed fails `the_loader_refuses_a_mask_that_says_two_things`; the asset-check band widened to 0-100 %
   fails `a_team_mask_outside_the_band_warns` and `the_mask_share_counts_only_the_texels_the_uvs_use`.
+* **Fix round (29-11-2026, pre-review sweep)**: (1) `has_mask()` now means "at least one texel with alpha
+  < 128", the threshold the share uses; `has_alpha()` (any alpha < 255) drives the `BLEND`/`MASK` refusal; the
+  `team` rule is satisfied only by a mask share above 0 (`a_faint_alpha_is_no_team_region`: alpha 200 everywhere
+  fails `team`, alpha 127 everywhere passes it with share 1.0). (2) Shader terms pinned by renders:
+  `the_vertex_colour_shades_the_team_region` (coloured vertex factor), `the_masked_texel_gives_its_luminance_and_not_its_hue`
+  (red texel = grey of equal Rec. 709 luminance = player x luminance, weights as literals in the test),
+  `a_half_mask_blends_texture_and_player_colour` (coloured texel). (3) Asset-check branches pinned: the all-texels
+  fallback, tiled UVs (shift +3 and -2 tiles give the same share), a model with both a `team` material and a mask,
+  the band and the brightness limit as constants. The skip of team-vertex triangles in the coverage was removed: the
+  loader gives team vertices zero UVs (a degenerate triangle the area test already skips), so no test could tell it
+  apart. "Visible" = UV-covered texels, overlaps counted once. (4) `the_mips_keep_the_mask`. (5) tRNS PNGs are
+  refused (`a_trns_png_is_refused`). (6) New `team-mask` warning for team texels near black (`TEAM_MASK_MIN_BRIGHTNESS`
+  16, `a_mask_whose_colour_was_dropped_to_black_warns`) and a line in `docs/art-style.md`. (7) The `player` varying
+  is `@interpolate(flat)`. (8) The 3-25 % band was pinned only through the message text of the warning; it is now also
+  pinned as the constant `TEAM_MASK_SHARE` (`the_band_and_the_brightness_limit_are_pinned`), while the edge cases of
+  the share (exactly 3 % or 25 %) are still untested.
 * **Gaps**: the 3-25 % band is a start value, not tuned on a real uniform (there is none yet); the brightness
   rule ignores the hue painted in the masked region; no mask on the team material itself (refused); the mask is
   seen at the sampler's linear filtering and mips (alpha averaged as stored), so a very small team patch fades in

@@ -307,15 +307,25 @@ vehicle stripe) while the rest keeps its painting.
   **grey scale in the RGB channels**: white = the full player colour, mid grey 188 (sRGB) = half
   the brightness, folds and dirt painted dark stay visible; the hue of the paint is ignored. Team
   vertices (the `team` material) never read the mask and stay bit-identical.
-- **Loader**: a masked image on a material whose `alphaMode` is `BLEND` or `MASK` is refused ("set
-  alphaMode to OPAQUE": the file would say transparency and team mask at once; Blender writes
-  `OPAQUE` unless the material blends). An opaque image on a blending material loads as before.
+- **Loader**: an image with any alpha below 255 on a material whose `alphaMode` is `BLEND` or
+  `MASK` is refused ("set alphaMode to OPAQUE": the file would say transparency and team mask at
+  once; Blender writes `OPAQUE` unless the material blends). An opaque image on a blending
+  material loads as before. A PNG with **tRNS** transparency (colour key or palette alpha) is
+  refused with a message: it would silently become a mask after decoding, so save an RGBA PNG on
+  purpose. The shader blends by the exact alpha; a *team texel* is one with alpha below 128
+  (`texture::TEAM_ALPHA_BELOW`), and only an image with at least one team texel counts as having a
+  mask (`has_mask`), so a faint alpha (200 everywhere) is no team region.
   A texture on the `team` material is still refused, with a message that points at the alpha
   channel.
 - **`sf_asset_check`**: the mask counts in the texture budget because it is the same image (no
   separate entry). The `team-mask` rule warns when the mask marks less than 3 % or more than 25 %
   of the **visible texels** (a texel is team when alpha < 128; visible = its centre lies inside the
-  UV triangle of a LOD0 part, team vertices skipped; tiled UVs fold back into the image). A
+  UV triangle of a LOD0 part, a texel under several triangles counting once; team vertices carry
+  zero UVs and cover nothing; UVs outside 0..1 fold back into the image by whole tiles; a masked
+  texture that no LOD0 part uses counts all its texels). The same rule warns when the team texels
+  are near black (mean of the sRGB channels below 16 of 255): many PNG savers drop the colour under
+  alpha 0 and the player colour would draw black. A mask counts as the model's team colour for the
+  `team` rule only if some visible texel is a team texel. A
   faction model with a mask and no `team` material satisfies the `team` rule and is not measured
   by the top-down `team-share` rule (it has no team triangles); a neutral model with a mask fails
   `team`. The band is a documented start value, not final.
