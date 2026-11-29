@@ -504,3 +504,10 @@ These are not files in `assets/`, but they ship inside `sf_game` and need a noti
 | `egui`, `egui-wgpu`, `egui-winit` 0.36.2 and their transitive crates (`epaint`, `vello_cpu`, `skrifa`, `harfrust`, `accesskit`, ...) | crates.io | MIT OR Apache-2.0 (the typography crates are Apache-2.0 / MIT) |
 
 The font licence texts ship in the `epaint_default_fonts` crate (`fonts/OFL.txt`, `fonts/UFL.txt`, ...); a release build must include them in its third-party notice.
+
+## Source assets (WP11.7d-0, referenced by no game config)
+
+| Path | Origin | License |
+|---|---|---|
+| `source/makehuman/soldier_spike.glb` | "MakeHuman soldier spike": built 29-11-2026 by `tools/makehuman/build_soldier.py` from MPFB2 2.0.18 (https://github.com/makehumancommunity/mpfb2, commit d9648f3257a0b9712281d466245f30d656250154; author Joel Palmius / MakeHuman Community) bundled data (base mesh, targets, the `game_engine` rig and its weights), plus from the `makehuman_system_assets` pack (https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html; makehuman_system, copyright holders named in the files: Data Collection AB, Joel Palmius, Jonas Hauquier) the body proxy `male1591` and the skin `young_caucasian_male` (texture `young_lightskinned_male_diffuse.png`). Changes: proxy fitted to the generated body and decimated to 2,970 triangles, weights limited to 4 and normalised, skin texture scaled from 2048 to 512 px, a flat olive material split added, objects renamed. Blender 4.2.23 and the MPFB2 add-on are tools, not shipped | CC0 1.0 (MPFB2 `LICENSE.md` section C for its bundled data and section D for its output; the pack files state "explicitly released as CC0 in september 2020") |
+| `docs/screenshots/wp11.7d-0/soldier_front.png`, `soldier_game_zoom.png` (outside `assets/`) | Rendered by `tools/makehuman/render_soldier.py` in Blender from the file above, own scene and lighting, no third-party backdrop | CC0 1.0 (same as the model) |
