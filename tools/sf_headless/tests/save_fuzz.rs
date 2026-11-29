@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use common::scenario_path;
 use sf_headless::run::{RunOptions, resume, run_saving};
-use sf_headless::savefile::{self, Header, Identity, Loaded, LoggedCommand, read_header};
+use sf_headless::savefile::{self, Header, Identity, Loaded, LoggedCommand};
 use sf_headless::scenario::Scenario;
 use sf_math::hash::Fnv1a64;
 use sf_sim::World;
@@ -473,6 +473,11 @@ fn a_known_bad_world_mutant_is_refused() {
     assert_eq!(judged(s, Mutant::World(world_bytes.clone())), Verdict::Ran);
     let mut bad = world_bytes;
     bad[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert_eq!(
+        World::restore(s.fresh.clone(), &bad).err(),
+        Some(sf_sim::save::SaveError::Corrupt("the tick cannot advance")),
+        "refused by the tick check itself"
+    );
     assert_eq!(judged(s, Mutant::World(bad)), Verdict::Refused);
 }
 
