@@ -276,6 +276,8 @@ pub struct Runner {
     ore_view: crate::ore_view::OreView,
     /// The structures of the other side last seen, drawn while their cells are fog (WP8.3).
     ghosts: crate::fog_view::GhostBook,
+    /// Which clip each skinned unit plays (WP11.7e-2); does nothing while no model is skinned.
+    anims: crate::anim_book::AnimBook,
     /// The fog version the terrain and the minimap show (WP8.3, WP8.4): uploaded only when it changes.
     fog_applied: crate::fog_view::FogApplied,
     /// When the last snapshot that showed the sim behind its clock arrived:
@@ -531,6 +533,10 @@ impl Runner {
         };
         let sim = sim.map_err(|e| format!("cannot start the simulation thread: {e}"))?;
         let snap = sim.latest();
+        let anims = crate::anim_book::AnimBook::new(
+            sf_data::anim_look::AnimLook::embedded(),
+            sim.period().as_secs_f64(),
+        );
         // `--save-at TICK FILE`: asked before the first tick runs, answered at the save point of that tick.
         let pending_save = options
             .save_at
@@ -650,6 +656,7 @@ impl Runner {
                 &sf_render::terrain_look::TerrainLooks::embedded(),
             ),
             ghosts,
+            anims,
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
@@ -915,6 +922,7 @@ impl Runner {
             cells_tick,
             ore_view,
             ghosts,
+            anims,
             fog_applied,
             behind_seen,
             instancer,
@@ -1003,6 +1011,7 @@ impl Runner {
         self.ore_view = ore_view;
         // A new game remembers no ghosts and has shown no fog yet (WP8.3).
         self.ghosts = ghosts;
+        self.anims = anims;
         self.fog_applied = fog_applied;
         self.behind_seen = behind_seen;
         self.instancer = instancer;
@@ -2202,8 +2211,15 @@ impl Runner {
         let started = Instant::now();
         self.ghosts.update(&self.snap, &self.looks);
         let looks = &self.looks;
-        self.instancer
-            .update_tick(scene_motions(looks, &self.snap, &self.ghosts));
+        // The skinned units' animation state (WP11.7e-2) reads the same motions on their way in.
+        let clock = self.anims.clock_at(self.snap.tick().0, 0.0);
+        let deaths = crate::anim_book::death_notes(self.snap.deaths());
+        self.anims.feed(
+            &mut self.instancer,
+            scene_motions(looks, &self.snap, &self.ghosts),
+            &deaths,
+            clock,
+        );
         self.tick_ms.push(started.elapsed());
         self.sync_fog();
         self.show_ore();
@@ -2377,7 +2393,7 @@ impl Runner {
     /// Build this frame's models and icons (level of detail per unit, the
     /// icon band and the far-zoom scales by zoom), pick the unit under the cursor in what was built
     /// and highlight it. A click on it selects it ([`Runner::handle_selection`]).
-    fn build_units(&mut self, alpha: f32, cursor: Option<(f32, f32)>) {
+    fn build_units(&mut self, alpha: f32, clock: f64, cursor: Option<(f32, f32)>) {
         let view_proj = self.camera.view_proj();
         let (width, height) = self.viewport;
         let frustum = Frustum::from_view_proj(view_proj);
@@ -2409,7 +2425,8 @@ impl Runner {
         self.stats = self.instancer.build_frame(
             &FrameView::new(&frustum, alpha, eye, blend, scale)
                 .with_model_scale(model_scale)
-                .with_structure_scale(structure_scale),
+                .with_structure_scale(structure_scale)
+                .with_anim_clock(&self.anims, clock),
             |x, z| ground.height(f64::from(x), f64::from(z)) as f32,
         );
         self.build_ms.push(started.elapsed());
@@ -3135,8 +3152,11 @@ impl App for Runner {
                     .map(|(x, y)| (x as f32, y as f32))
             });
             let cursor = cursor.filter(|_| !menu_open);
-            self.build_units(alpha, cursor);
+            let clock = self.anims.clock_at(self.snap.tick().0, alpha);
+            self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
+            // The shots this frame showed start their shooters' `fire` clips (WP11.7e-2).
+            self.anims.on_fire(self.fx.shown(), clock);
             self.mark_selection();
             self.draw_cargo();
             self.draw_ghost();
@@ -3660,6 +3680,15 @@ fn load_roster(
             String::new()
         });
     let use_models = options.role_models && !models_ron.is_empty();
+    // `--anim-trial` (WP11.7e-2): one role is drawn with the skinned trial rig. Only the picture's copy of
+    // the definitions changes; the world was built from the original.
+    let trial_defs;
+    let defs = if options.anim_trial {
+        trial_defs = crate::anim_book::with_trial(defs);
+        &trial_defs
+    } else {
+        defs
+    };
     let roster =
         Roster::build(defs, style, icons, assets, &models_ron, use_models).unwrap_or_else(|e| {
             eprintln!("sf_game: {e}; roles are drawn as shapes");

@@ -220,6 +220,23 @@ impl Motion {
         (pos, steps)
     }
 
+    /// How far the unit moved over the last tick, in metres (zero when its position did not change).
+    /// What the animation's walk state reads (WP11.7e-2).
+    pub fn moved_metres(&self) -> f32 {
+        (self.pos[0] - self.prev[0]).hypot(self.pos[1] - self.prev[1])
+    }
+
+    /// The same motion with the unit standing where it ended the tick: no movement and no turn over
+    /// it, no turret. Where a unit that was destroyed lies down (WP11.7e-2).
+    pub fn standing(&self) -> Motion {
+        Motion {
+            prev: self.pos,
+            prev_facing: self.facing,
+            turret: None,
+            ..*self
+        }
+    }
+
     /// The tile-box corner points: previous and current position.
     fn extent(&self) -> ([f32; 2], [f32; 2]) {
         (self.prev, self.pos)
