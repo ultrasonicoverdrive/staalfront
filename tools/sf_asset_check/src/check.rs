@@ -516,23 +516,32 @@ impl Run {
 
     /// The team mask (WP11.7c): the share of the visible texels it marks, against
     /// [`TEAM_MASK_SHARE`]. "Visible" = the texels covered by the UVs of a LOD0 triangle (a
-    /// texel under several triangles counts once; team vertices carry zero UVs and cover
-    /// nothing); a masked texture no LOD0 part uses counts all its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
+    /// texel under several triangles counts once; team vertices carry zero UVs, so their
+    /// triangles are degenerate and add no coverage); a masked texture no LOD0 part uses counts all its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
     /// to the texture budget: `textures` already counts those bytes.
     fn team_mask(&mut self, model: &LoadedModel) {
         let Some(level0) = model.levels.first() else {
             return;
         };
         let mut masked: Vec<&BaseTexture> = Vec::new();
+        let mut faint = false;
         for level in &model.levels {
             for part in &level.parts {
-                if let Some(t) = part.mesh.texture.as_deref()
-                    && t.has_mask()
-                    && !masked.contains(&t)
-                {
-                    masked.push(t);
+                if let Some(t) = part.mesh.texture.as_deref() {
+                    faint |= t.has_alpha() && !t.has_mask();
+                    if t.has_mask() && !masked.contains(&t) {
+                        masked.push(t);
+                    }
                 }
             }
+        }
+        if faint {
+            // The shader blends by the exact alpha, so such an image shifts the colours towards
+            // the player colour although it marks no team region.
+            self.report.warn(
+                "team-mask",
+                "a texture has alpha below 255 but never below 128: it marks no team region, yet the shader blends its colour towards the player colour by that alpha; make it fully opaque or paint a real mask".into(),
+            );
         }
         if masked.is_empty() {
             return;
@@ -948,7 +957,7 @@ fn same_transform(a: &([f32; 3], [f32; 4], [f32; 3]), b: &([f32; 3], [f32; 4], [
 }
 
 /// Mark the texels of a `w` x `h` image whose centre lies inside a UV triangle of `mesh`
-/// (triangles of team vertices skipped: they never read the texture). A triangle outside the
+/// (a triangle of team vertices has zero UVs, so it is degenerate and adds no coverage). A triangle outside the
 /// unit square is moved back by whole tiles (the sampler repeats), so tiled UVs count too.
 fn cover_uv_triangles(mesh: &sf_render::mesh::MeshData, w: usize, h: usize, covered: &mut [bool]) {
     if mesh.uvs.len() != mesh.vertices.len() {

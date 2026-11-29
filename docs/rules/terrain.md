@@ -127,8 +127,9 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   under; was green 30 over both), water a blue-green (blue 25 over red and level with the green;
   was blue 60 over red and 30 over green), rock a mid grey of low saturation (unchanged), ore
   warm and darker than the road (unchanged), the road a warm tan lighter than the rock by
-  luminance (was 100 more in the channel sum), the bridge a dark timber darker than the ore
-  (was a light wood with red over 160). The 50-apart rule did hold with the muted colours:
+  luminance (was 100 more in the channel sum), the bridge a warm timber (red over blue by more than 20) whose channel spread is
+  under the ore's and over the rock's, and the road paler than it (channel sum more than 80 over the bridge's, and lighter by luminance)
+  (was a light wood with red over 160 and over blue by 80; test `the_minimap_colours_say_what_the_types_are`) The 50-apart rule did hold with the muted colours:
   the closest pairs are grass and ore, and grass and bridge, at 51 to 53 (grass 81, 84, 27 against
   ore 130, 76, 44 and against bridge 70, 34, 26). Since fix round 0 of WP11.6e it holds for the
   four ore fill levels too, each against every other type, on the minimap (at least 50) and as
