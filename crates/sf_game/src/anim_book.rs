@@ -25,8 +25,8 @@
 //! * **Phase**: a fixed integer hash of the entity id gives every unit its own start phase in the
 //!   looping clips, so a squad does not step in lockstep.
 //! * **Time**: the animation clock is `(tick - 1 + alpha) * tick period`, the interpolation clock of
-//!   the picture: a paused game (no new tick, alpha held at 1) holds every clip, a longer or shorter
-//!   tick period scales clip time with the game speed, and a test sets the clock itself.
+//!   the picture, wall time while the sim keeps up: a paused game (no new tick, alpha capped at 1)
+//!   holds every clip, there is no game-speed setting, and a test sets the clock itself.
 
 use sf_data::anim_look::AnimLook;
 use sf_data::units::{Model, UnitDefs};

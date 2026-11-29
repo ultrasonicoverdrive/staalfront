@@ -48,7 +48,7 @@ fn pack(name: &str) -> LoadedPack {
 /// The units that are destroyed at `tick` (absent for that tick): two every 25 ticks, so about 8 lie
 /// dying at a time in the skinned scene (a death clip is 1.2 s and a corpse holds 4 s).
 fn killed(n: u32, tick: u32) -> bool {
-    tick % 25 == 0 && n % 100 == (tick / 25) % 100
+    tick.is_multiple_of(25) && n % 100 == (tick / 25) % 100
 }
 
 /// 200 units on a 20 x 10 grid, 2 m apart; a third walk along x by 0.1 m a tick; the killed ones are
