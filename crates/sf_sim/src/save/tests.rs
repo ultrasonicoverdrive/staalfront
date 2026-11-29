@@ -1215,8 +1215,8 @@ fn crowd_counters_at_their_maximum_restore_and_step() {
 fn a_waiting_route_without_a_ticket_is_refused_by_the_world_restore() {
     let w = busy(fresh(), 40);
     let slot = (0..w.entities.len())
-        .find(|&i| w.entities.alive[i] && i < w.entities.route.len())
-        .expect("a slot with a route");
+        .find(|&i| w.entities.alive[i] && w.entities.kind[i] == MOBILE)
+        .expect("a live mobile unit");
     for (state, complete) in [
         (crate::path::RouteState::Wanted, false),
         (crate::path::RouteState::Active, false),

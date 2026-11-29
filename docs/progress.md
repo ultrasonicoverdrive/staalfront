@@ -3640,7 +3640,7 @@ What it does not settle:
   700-tick battle with every projectile kind and a job behind the service at two ticks.
 * Not saved yet (WP13.1c-2): buildings, economy, production, power, repair, vision, outcome; so
   `defences` (power), `vision_targeting` (vision) and `repair_sell` (economy) still refuse.
-* Known gap (for 13.1h): a projectile's or wreck's owner and a projectile's heading are not checked
+* Known gap (decided in WP13.1h, rows 8 and 10 of `docs/rules/save.md` "WP13.1h: hand-made files"): a projectile's or wreck's owner and a projectile's heading are not checked
   (any value is reachable or harmless); the slack of a straight or arcing shell past the map edge
   (`STEP_SLACK`) is a reasoned bound, not a measured one.
 
@@ -4155,19 +4155,21 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
 
 ## WP13.1h: save input hardened against hand-made files (29-11-2026)
 
-* **Inventory**: every open 13.1h point in one table, `docs/rules/save.md` "WP13.1h: hand-made files" (15 rows):
-  3 fixed, 1 tested, 11 kept as documented looser bounds or already refused. Nothing left for a 13.1h-2.
+* **Inventory**: every open 13.1h point in one table, `docs/rules/save.md` "WP13.1h: hand-made files" (19 rows):
+  3 fixed, 2 tested, 14 kept, each kept row with the line of code that makes the looser value harmless. Nothing
+  left for a 13.1h-2.
 * **Fixed**: `Route::restore` refuses ticket 0 for a `Wanted` route and an `Active` route that is not complete
-  (`a_route_that_waits_for_a_search_needs_a_ticket`); a remembered AI id of a later generation than its slot is
-  refused (`SaveBounds::generations`, new read-only `World::slot_generation`; in
-  `every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound`); `--load` without `--match`
+  (`a_route_that_waits_for_a_search_needs_a_ticket`, and through `World::restore`
+  `a_waiting_route_without_a_ticket_is_refused_by_the_world_restore`); a remembered AI id of a later generation
+  than its slot is refused, an older one kept (`SaveBounds::generations`, new read-only `World::slot_generation`;
+  in `every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound`); `--load` without `--match`
   follows only a relative match path of plain names from section `I` (`saved_match_path`,
-  `a_saved_match_path_outside_the_assets_is_not_followed`).
-* **Sweep** (`tools/sf_headless/tests/save_fuzz.rs`, seeded, no clock): every cut point, 64 seeded bit flips and a
-  swap per section of the world, each AI and the file sections `I`/`A`/`L`/`H`, on six CI scenarios at ticks 61,
-  197 and 401; each mutated save refused or loaded and run 12 ticks with its AIs. Full (release, ignored): refused
-  1,388,193, loaded 5,698, panicked 0, 1,255 s on a shared 4-core container. Sample in every build: three
-  scenarios at tick 61. No panic was found, so no restore check had to be added for one.
+  `a_saved_match_path_outside_the_assets_is_not_followed`, `prepare_load_does_not_follow_a_match_path_outside_the_assets`).
+* **Sweep** (`tools/sf_headless/tests/save_fuzz.rs`, seeded, no clock in the simulation; a wall-clock limit per
+  mutant is the hang guard): cut points, seeded bit flips and swaps per section of the world, each AI and the file
+  sections `I`/`A`/`L`/`H`. Each mutant is refused, stopped by `resume`, or runs 12 ticks and round-trips (saved,
+  loaded and run again to the same checksum and AI digests). Counts: see the PR and `docs/rules/save.md`. Section
+  `H` of the game is swept apart in `sf_game` (`every_cut_and_flip_of_the_host_state_is_refused_or_reads_back`).
 * No save format, pin or checksum moved: the new checks refuse only values no save the game writes holds.
-* Gaps: no hang guard in the sweep (a hang shows as a test that does not end); the looser bounds of the table stay.
-
+* Gaps: memory use of a mutant is not measured; nothing past 12 ticks after a load is checked; the looser bounds of
+  the table stay.

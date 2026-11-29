@@ -457,7 +457,7 @@ fn sweep_in_every_build() {
 }
 
 /// The mutant counts of the sample, measured and pinned: up to four cut points of every non-empty section (the
-/// 15 of the world, the two AIs, the file's `I`, `A`, `L`, `H`), four flips of each non-empty world and file section
+/// non-empty sections of the world, the two AIs, the file's `I`, `A`, `L`, `H`), four flips of each non-empty world and file section
 /// and sixteen of each AI, one swap per neighbouring pair (14 world, 3 file).
 const SAMPLE_CUTS: u64 = 79;
 const SAMPLE_FLIPS: u64 = 92;

@@ -462,12 +462,19 @@ fn every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound()
         |s, b| s.scout = Some(EntityId::new(b.slots, 0)),
     );
     // WP13.1h: a dead entity (an older generation than its slot) is kept as it is.
-    let reused = (0..b.slots as usize)
-        .find(|&i| b.generations[i] > 0)
-        .expect("ai_raid_guard reuses a slot");
-    let mut old = s.clone();
-    old.scout = Some(EntityId::new(reused as u32, b.generations[reused] - 1));
-    assert_eq!(outcome(&old, b).as_ref(), Ok(&old), "an older generation");
+    // The world of `rich` reuses no slot, so the slot's generation is raised in the bounds: a slot at
+    // generation 5 with a remembered id of generation 3 (two lives ago) and of 5 (the live one).
+    let mut reused = b.clone();
+    reused.generations[0] = 5;
+    for g in [3, 5] {
+        let mut old = s.clone();
+        old.scout = Some(EntityId::new(0, g));
+        assert_eq!(
+            outcome(&old, &reused).as_ref(),
+            Ok(&old),
+            "generation {g} of 5"
+        );
+    }
     // WP13.1h: a future one is refused.
     refuses(
         &base,
