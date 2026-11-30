@@ -71,12 +71,12 @@ fn try_runner(line: &str) -> Result<Runner, String> {
     )
 }
 
-fn runner(line: &str) -> Runner {
+pub(super) fn runner(line: &str) -> Runner {
     try_runner(line).unwrap_or_else(|e| panic!("{line}: {e}"))
 }
 
 /// Steps the runner's sim to `tick` (ticks run) and takes the snapshot as a frame does.
-fn step_to(r: &mut Runner, tick: u64) {
+pub(super) fn step_to(r: &mut Runner, tick: u64) {
     let now = r.sim.latest().tick().0;
     assert!(now <= tick, "at {now}, asked for {tick}");
     if now < tick {
@@ -102,7 +102,7 @@ fn wait_save(r: &mut Runner) -> Result<SaveDone, String> {
 }
 
 /// Asks the runner's sim for a save at the tick it stands at and writes it to `path`, as `--save-at` does.
-fn save_now(r: &mut Runner, path: &Path) -> Result<SaveDone, String> {
+pub(super) fn save_now(r: &mut Runner, path: &Path) -> Result<SaveDone, String> {
     let tick = r.sim.latest().tick();
     r.pending_save = Some((r.sim.request_save_at(tick), path.to_path_buf()));
     wait_save(r)

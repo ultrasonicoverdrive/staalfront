@@ -1,0 +1,23 @@
+// How skinned unit models are animated (WP11.7e-2, docs/conventions.md section 12 "Unit animation").
+// Read by sf_data::anim_look, compiled into the game, checked when it is parsed. Presentation only:
+// the simulation never sees any of it, no checksum depends on it.
+(
+    // Ground speed in metres per second at which a model's `walk` clip plays at rate 1.0 (the speed its
+    // feet are planted at). One value for the infantry-class models of this WP: the trial rig walks
+    // 0.95 m per step, a 1.0 s clip with two steps, so 1.9 m/s. The playback rate of a walking unit is
+    // its ground speed divided by this, clamped to `walk_rate_min..=walk_rate_max`, so a unit that
+    // crawls does not freeze and a very fast one does not blur.
+    stride_speed: 1.9,
+    walk_rate_min: 0.5,
+    walk_rate_max: 2.0,
+    // A unit that moved in one of the last this-many ticks still counts as walking, so a unit that
+    // stops for a tick behind a neighbour does not flicker to `idle` and back (ticks are 50 ms).
+    walk_hold_ticks: 3,
+    // Seconds a destroyed unit holds the last frame of its `die` clip before it is taken away (a unit
+    // that leaves a wreck has none of this: the wreck takes over at once).
+    die_hold_seconds: 4.0,
+    // Dev look entry: `sf_game --anim-trial` draws the role `trial.role` with the skinned trial rig
+    // `trial.model` (a file under assets/, in a pack of models.ron) instead of its set model, for every
+    // faction. Off unless the flag is given; the shipped look of every role is not touched.
+    trial: (role: "rifleman", model: "dev_anim_v1/trial_rig.glb"),
+)

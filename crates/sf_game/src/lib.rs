@@ -107,6 +107,7 @@
 //! CI runs on the software adapters. See the README, "Benchmark (M0)".
 
 pub mod ai_level;
+pub mod anim_book;
 pub mod announce;
 pub mod args;
 pub mod bench;

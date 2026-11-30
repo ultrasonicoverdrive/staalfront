@@ -53,6 +53,7 @@ use glam::{Mat4, Vec3};
 use sf_math::render_bridge::vec2_cells_to_metres;
 use sf_math::{Facing, Vec2};
 
+use crate::anim::{AnimPose, AnimSource, AnimState, SkinClips};
 use crate::frustum::{Aabb, Frustum};
 use crate::icons::{
     Blend, Dominant, ICON_HIGHLIGHT, ICON_SELECTED, IconConfig, IconInstance, IconParams,
@@ -65,6 +66,7 @@ use crate::pick::{
 };
 use crate::scene::{Instance, MeshKind};
 use crate::shadow::{ShadowClass, ShadowInstance, ShadowSpec};
+use crate::skin::AnimInstance;
 use crate::style::Style;
 
 /// Tile edge in metres; equals the terrain chunk size (32 terrain cells of
@@ -108,6 +110,9 @@ pub struct Motion {
     structure: bool,
     /// Which class of contact shadow the unit gets (WP11.7a); a vehicle unless the caller says.
     shadow_class: ShadowClass,
+    /// A unit that lies dying (WP11.7e-2): drawn and shadowed, but never picked, highlighted or
+    /// drawn as an icon.
+    inert: bool,
 }
 
 impl Motion {
@@ -135,7 +140,20 @@ impl Motion {
             barrel_pitch: 0.0,
             structure: false,
             shadow_class: ShadowClass::default(),
+            inert: false,
         }
+    }
+
+    /// The same motion marked inert (or not): a model only, which the picking, the hover highlight
+    /// and the icon band leave out. The corpse of a unit that died (WP11.7e-2).
+    pub fn with_inert(mut self, inert: bool) -> Self {
+        self.inert = inert;
+        self
+    }
+
+    /// Whether this motion is inert ([`Motion::with_inert`]).
+    pub fn is_inert(&self) -> bool {
+        self.inert
     }
 
     /// The same motion with the class of its contact shadow (WP11.7a): the factors of
@@ -218,6 +236,23 @@ impl Motion {
         (pos, steps)
     }
 
+    /// How far the unit moved over the last tick, in metres (zero when its position did not change).
+    /// What the animation's walk state reads (WP11.7e-2).
+    pub fn moved_metres(&self) -> f32 {
+        (self.pos[0] - self.prev[0]).hypot(self.pos[1] - self.prev[1])
+    }
+
+    /// The same motion with the unit standing where it ended the tick: no movement and no turn over
+    /// it, no turret. Where a unit that was destroyed lies down (WP11.7e-2).
+    pub fn standing(&self) -> Motion {
+        Motion {
+            prev: self.pos,
+            prev_facing: self.facing,
+            turret: None,
+            ..*self
+        }
+    }
+
     /// The tile-box corner points: previous and current position.
     fn extent(&self) -> ([f32; 2], [f32; 2]) {
         (self.prev, self.pos)
@@ -240,6 +275,26 @@ pub fn model_matrix(x: f32, y: f32, z: f32, steps: f32, size: [f32; 3]) -> [[f32
 /// `size` times the presentation scale `factor`.
 fn scaled(size: [f32; 3], factor: f32) -> [f32; 3] {
     [size[0] * factor, size[1] * factor, size[2] * factor]
+}
+
+/// Puts the clip and time of one instance of mesh `mesh` into `lists` when the mesh is skinned; true
+/// when it did. `pose` is what the game knows of the unit (`None`: its idle clip from time zero).
+fn push_anim(
+    clips: &[Option<SkinClips>],
+    lists: &mut [Vec<AnimInstance>],
+    mesh: usize,
+    pose: Option<AnimPose>,
+    clock: f64,
+) -> bool {
+    let Some(Some(c)) = clips.get(mesh) else {
+        return false;
+    };
+    let (state, seconds) = match pose {
+        Some(p) => p.resolve(clock, c.table.seconds(AnimState::Fire)),
+        None => (AnimState::Idle, 0.0),
+    };
+    lists[mesh].push(c.table.pose(&c.baked, state, seconds));
+    true
 }
 
 /// What one [`Instancer::build`] did.
@@ -276,6 +331,9 @@ pub struct InstanceStats {
     /// Contact shadows submitted (WP11.7a): one per unit drawn as a model, none for structures. They
     /// are drawn in one call.
     pub shadows: u32,
+    /// Instances of skinned meshes submitted (WP11.7e-2): each carries a clip and a time in a second
+    /// instance buffer. Zero when no model is skinned.
+    pub animated: u32,
 }
 
 impl InstanceStats {
@@ -312,6 +370,11 @@ pub struct FrameView<'a> {
     /// The same for the structures (a motion [`Motion::with_structure`]); the units
     /// use [`FrameView::model_scale`].
     pub structure_scale: f32,
+    /// The animation of the units (WP11.7e-2) and the clock it counts on; `None` draws every skinned
+    /// unit in its `idle` clip from time zero.
+    pub anims: Option<&'a dyn AnimSource>,
+    /// The animation clock in seconds ([`FrameView::with_anim_clock`]).
+    pub anim_clock: f64,
 }
 
 impl<'a> FrameView<'a> {
@@ -325,6 +388,8 @@ impl<'a> FrameView<'a> {
             ui_scale: 1.0,
             model_scale: 1.0,
             structure_scale: 1.0,
+            anims: None,
+            anim_clock: 0.0,
         }
     }
 
@@ -344,6 +409,8 @@ impl<'a> FrameView<'a> {
             ui_scale,
             model_scale: 1.0,
             structure_scale: 1.0,
+            anims: None,
+            anim_clock: 0.0,
         }
     }
 
@@ -360,6 +427,15 @@ impl<'a> FrameView<'a> {
     /// [`FrameView::with_model_scale`]); call it after that.
     pub fn with_structure_scale(mut self, scale: f32) -> Self {
         self.structure_scale = clean_scale(scale);
+        self
+    }
+
+    /// The same view with the animation of the units: `source` says what each unit does and `clock` is
+    /// the animation clock in seconds that its times are on (the game's interpolation clock, so a
+    /// paused game holds its clips). Presentation only.
+    pub fn with_anim_clock(mut self, source: &'a dyn AnimSource, clock: f64) -> Self {
+        self.anims = Some(source);
+        self.anim_clock = clock;
         self
     }
 
@@ -407,6 +483,8 @@ struct Drawn {
     shape: u8,
     /// Drawn at the structure scale ([`Motion::with_structure`]).
     structure: bool,
+    /// Left out of the picking ([`Motion::with_inert`]).
+    inert: bool,
     /// The mesh list and the index in it of the unit's model instance (its
     /// first part).
     model_mesh: u16,
@@ -481,6 +559,30 @@ pub struct Instancer {
     /// The look of the contact shadows (WP11.7a) and the ones of the last build.
     shadow_look: sf_data::shadow_look::ShadowLook,
     shadows: Vec<ShadowInstance>,
+    /// Per mesh of the model set: the clips of a skinned mesh (WP11.7e-2), `None` for a rigid one.
+    skin_clips: Vec<Option<SkinClips>>,
+    /// Per mesh: the clip and time of each instance of `lists`, filled for a skinned mesh only.
+    anim_lists: Vec<Vec<AnimInstance>>,
+    /// Whether any mesh of the model set is skinned: false in the default game, and then
+    /// [`Instancer::build_frame`] skips the clip bookkeeping per instance and part.
+    any_skinned: bool,
+}
+
+/// The clips of every skinned mesh of `models`, by mesh index.
+fn skin_clips_of(models: &ModelSet) -> Vec<Option<SkinClips>> {
+    let builtin = crate::model::BUILTIN_MESHES;
+    (0..models.mesh_count())
+        .map(|i| {
+            let mesh = i
+                .checked_sub(builtin)
+                .and_then(|k| models.extra_meshes().get(k))?;
+            if mesh.is_skinned() {
+                mesh.animation.clone().map(SkinClips::new)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// `(footprint, tallest)` of a style and its models: half the diagonal of
@@ -561,10 +663,14 @@ impl Instancer {
         let tiles_z = (map_size.1 / tile_size).ceil().max(1.0) as usize;
         let models = ModelSet::from_style(&style);
         let (footprint, tallest) = style_extent(&style, &models);
+        let skin_clips = skin_clips_of(&models);
         Self {
             lod_hysteresis: style.lod_settings().hysteresis,
             icon_config: *style.icons(),
             lists: vec![Vec::new(); models.mesh_count()],
+            any_skinned: skin_clips.iter().any(Option::is_some),
+            skin_clips,
+            anim_lists: vec![Vec::new(); models.mesh_count()],
             models,
             style,
             tile_size,
@@ -759,6 +865,9 @@ impl Instancer {
     /// of the style that is in use (indices wrap around).
     pub fn set_models(&mut self, models: ModelSet) {
         self.lists = vec![Vec::new(); models.mesh_count()];
+        self.anim_lists = vec![Vec::new(); models.mesh_count()];
+        self.skin_clips = skin_clips_of(&models);
+        self.any_skinned = self.skin_clips.iter().any(Option::is_some);
         self.icons.clear();
         self.lod_state.fill(NO_LEVEL);
         self.records.clear();
@@ -940,6 +1049,11 @@ impl Instancer {
         for list in &mut self.lists {
             list.clear();
         }
+        if self.any_skinned {
+            for list in &mut self.anim_lists {
+                list.clear();
+            }
+        }
         self.icons.clear();
         self.shadows.clear();
         self.records.clear();
@@ -980,12 +1094,14 @@ impl Instancer {
                 let shape = self.style.shape(m.shape);
                 let geom = self.geom(m.shape);
                 let [r, g, b] = self.style.linear(m.player);
+                let anim_pose = view.anims.and_then(|s| s.pose(m.id));
                 let mut drawn = Drawn {
                     id: m.id,
                     pos: [x, y, z],
                     steps,
                     shape: m.shape,
                     structure: m.structure,
+                    inert: m.inert,
                     model_mesh: 0,
                     model_index: NO_INSTANCE,
                     extra: [(0, NO_INSTANCE); MAX_PARTS - 1],
@@ -1031,6 +1147,15 @@ impl Instancer {
                         drawn.model_index = list.len() as u32;
                         list.push(Instance { model: unit, color });
                         stats.part_instances += 1;
+                        if self.any_skinned {
+                            stats.animated += u32::from(push_anim(
+                                &self.skin_clips,
+                                &mut self.anim_lists,
+                                mesh.index(),
+                                anim_pose,
+                                view.anim_clock,
+                            ));
+                        }
                     } else {
                         // Hull, turret, barrel: one instance in each part's list.
                         let mut world = [Mat4::IDENTITY; MAX_PARTS];
@@ -1050,6 +1175,15 @@ impl Instancer {
                                 model: world[i].to_cols_array_2d(),
                                 color,
                             });
+                            if self.any_skinned {
+                                stats.animated += u32::from(push_anim(
+                                    &self.skin_clips,
+                                    &mut self.anim_lists,
+                                    part.mesh.index(),
+                                    anim_pose,
+                                    view.anim_clock,
+                                ));
+                            }
                             if i == 0 {
                                 (drawn.model_mesh, drawn.model_index) = at;
                             } else {
@@ -1102,7 +1236,7 @@ impl Instancer {
                         }
                     }
                 }
-                if icons_on {
+                if icons_on && !m.inert {
                     drawn.icon_index = self.icons.len() as u32;
                     self.icons.push(IconInstance::new(
                         [x, y + lift, z],
@@ -1151,6 +1285,27 @@ impl Instancer {
     /// level of detail): one draw call.
     pub fn mesh_instances(&self, mesh: MeshId) -> &[Instance] {
         self.lists.get(mesh.index()).map_or(&[], Vec::as_slice)
+    }
+
+    /// The clip and time of each instance of [`Instancer::mesh_instances`] for `mesh` (WP11.7e-2):
+    /// as many entries as instances for a skinned mesh, none for a rigid one.
+    pub fn mesh_anims(&self, mesh: MeshId) -> &[AnimInstance] {
+        self.anim_lists.get(mesh.index()).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether any mesh of the model set is skinned (WP11.7e-2): false for a rigid set, and then no
+    /// clip list is touched per frame.
+    pub fn any_skinned(&self) -> bool {
+        self.any_skinned
+    }
+
+    /// The clips of the skinned model drawn for `shape` (the first skinned mesh of its finest level),
+    /// or `None` for a rigid model: what the game asks to know which states the model has.
+    pub fn skin_clips_of_shape(&self, shape: u8) -> Option<&SkinClips> {
+        let chain = self.models.model(shape);
+        chain
+            .meshes()
+            .find_map(|m| self.skin_clips.get(m.index()).and_then(Option::as_ref))
     }
 
     /// The icons of the last build: one draw call.
@@ -1225,6 +1380,9 @@ impl Instancer {
             for (r, rec) in
                 (vt.start..vt.end).zip(&self.records[vt.start as usize..vt.end as usize])
             {
+                if rec.inert {
+                    continue;
+                }
                 // The box as drawn (scaled with the model); its footprint centre
                 // (a model's real bounds need not be centred on the unit's origin).
                 let (size, offset) = self.drawn_box(rec.shape, rec.structure);
@@ -1295,6 +1453,9 @@ impl Instancer {
             for (r, rec) in
                 (vt.start..vt.end).zip(&self.records[vt.start as usize..vt.end as usize])
             {
+                if rec.inert {
+                    continue;
+                }
                 let anchor = Vec3::new(rec.pos[0], rec.pos[1] + lift, rec.pos[2]);
                 let Some((px, _)) = project_px(&query.view_proj, anchor, query.viewport) else {
                     continue;
@@ -1339,7 +1500,7 @@ impl Instancer {
         let size = self.icon_config.icon_px(frame.ui_scale);
         let lift = self.icon_config.lift;
         let models = frame.blend.dominant() == Dominant::Model;
-        for rec in &self.records {
+        for rec in self.records.iter().filter(|r| !r.inert) {
             let hit = if models {
                 let (size, offset) = self.drawn_box(rec.shape, rec.structure);
                 let pos = offset_point(Vec3::from(rec.pos), rec.steps, offset);

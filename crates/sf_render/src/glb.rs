@@ -2455,4 +2455,139 @@ pub mod skinned_writer {
         ];
         spec
     }
+
+    /// The trial rig of WP11.7e-2: a blocky figure of seven joints with the four clips of the unit
+    /// animation convention (`idle`, `walk`, `fire`, `die`; `docs/conventions.md` section 12),
+    /// written by this code and by nothing else (no external mesh, no Blender): the dev look entry
+    /// `sf_game --anim-trial` draws a rifleman with it, `assets/dev_anim_v1/trial_rig.glb` is its
+    /// output byte for byte (a test compares them).
+    ///
+    /// Metres, the front along `+X`, the right side `+Z`, the feet at `y = 0` in the bind pose, about
+    /// 1.74 m tall. The chest plate is the `team` material (the player colour), the rest `paint`.
+    ///
+    /// Joints: `hips` (root, 0.95 m up), `chest` (child of hips), `head` (chest), `arm_r`, `arm_l`
+    /// (chest), `leg_r`, `leg_l` (hips). Every vertex has weight 1 on one joint. A joint turns about
+    /// `+Z` by a positive angle swings what hangs below it forward (`+X`).
+    ///
+    /// - `idle`: 2.0 s loop, a breath (the chest tips 2 degrees, the hips sink 5 mm).
+    /// - `walk`: 1.0 s loop, two steps; the legs swing 30 degrees either way, the arms 20, the hips sit
+    ///   at the height that keeps the planted foot on the ground. One step is `2 * 0.95 * sin(30)` =
+    ///   0.95 m, so the clip is planted at 1.9 m/s (`stride_speed` of `anim_look.ron`).
+    /// - `fire`: 0.5 s once: the arms come up to 80 degrees and the chest recoils, back to the bind
+    ///   pose at the end.
+    /// - `die`: 1.2 s once: the hips turn 90 degrees about `+Z` and drop to 0.2 m, the figure lies
+    ///   on its back (head towards `-X`) and holds.
+    pub fn trial_figure() -> SkinnedSpec {
+        const COLOR: [f32; 3] = [0.30, 0.36, 0.22];
+        // name, parent, local translation.
+        let joints: [(&str, Option<usize>, [f32; 3]); 7] = [
+            ("hips", None, [0.0, 0.95, 0.0]),
+            ("chest", Some(0), [0.0, 0.15, 0.0]),
+            ("head", Some(1), [0.0, 0.45, 0.0]),
+            ("arm_r", Some(1), [0.0, 0.30, 0.25]),
+            ("arm_l", Some(1), [0.0, 0.30, -0.25]),
+            ("leg_r", Some(0), [0.0, 0.0, 0.12]),
+            ("leg_l", Some(0), [0.0, 0.0, -0.12]),
+        ];
+        // World position of every joint in the bind pose (no rotations in the rest pose).
+        let mut world = [[0.0_f32; 3]; 7];
+        for (i, (_, parent, t)) in joints.iter().enumerate() {
+            let base = parent.map_or([0.0; 3], |p| world[p]);
+            world[i] = [base[0] + t[0], base[1] + t[1], base[2] + t[2]];
+        }
+        let mut spec = SkinnedSpec {
+            name: "trial_rig".into(),
+            color: COLOR,
+            joints: joints
+                .iter()
+                .map(|(name, parent, t)| JointNode {
+                    name: (*name).into(),
+                    parent: *parent,
+                    translation: *t,
+                    ..JointNode::default()
+                })
+                .collect(),
+            inverse_bind: Some(
+                world
+                    .iter()
+                    .map(|w| translation([-w[0], -w[1], -w[2]]))
+                    .collect(),
+            ),
+            ..SkinnedSpec::default()
+        };
+        // Paint first, then the team plate (the second primitive starts at `team_from`).
+        push_cuboid(&mut spec, [-0.14, 0.85, -0.20], [0.14, 1.00, 0.20], 0);
+        push_cuboid(&mut spec, [-0.16, 1.00, -0.22], [0.16, 1.50, 0.22], 1);
+        push_cuboid(&mut spec, [-0.11, 1.50, -0.11], [0.11, 1.74, 0.11], 2);
+        push_cuboid(&mut spec, [-0.05, 0.95, 0.20], [0.05, 1.45, 0.30], 3);
+        push_cuboid(&mut spec, [-0.05, 0.95, -0.30], [0.05, 1.45, -0.20], 4);
+        push_cuboid(&mut spec, [-0.07, 0.00, 0.05], [0.07, 0.95, 0.19], 5);
+        push_cuboid(&mut spec, [-0.07, 0.00, -0.19], [0.07, 0.95, -0.05], 6);
+        spec.team_from = Some(spec.indices.len());
+        push_cuboid(&mut spec, [-0.175, 1.18, -0.235], [0.175, 1.48, 0.235], 1);
+
+        let turn = |joint: usize, degrees: &[f32], times: &[f32]| ChannelSpec {
+            joint,
+            path: "rotation".into(),
+            interpolation: "LINEAR".into(),
+            times: times.to_vec(),
+            values: degrees
+                .iter()
+                .flat_map(|d| {
+                    let h = d.to_radians() * 0.5;
+                    [0.0, 0.0, h.sin(), h.cos()]
+                })
+                .collect(),
+        };
+        let lift = |joint: usize, ys: &[f32], times: &[f32]| ChannelSpec {
+            joint,
+            path: "translation".into(),
+            interpolation: "LINEAR".into(),
+            times: times.to_vec(),
+            values: ys.iter().flat_map(|y| [0.0, *y, 0.0]).collect(),
+        };
+        let clip = |name: &str, channels: Vec<ChannelSpec>| ClipSpec {
+            name: name.into(),
+            channels,
+        };
+        // A step lands the planted foot on the ground: the hips sit where the corner of the leg box, 0.07 m
+        // in front of the leg's axis, touches it at 30 degrees.
+        let low = 0.95 * 30.0_f32.to_radians().cos() + 0.07 * 30.0_f32.to_radians().sin();
+        let quarter = [0.0, 0.25, 0.5, 0.75, 1.0];
+        spec.clips = vec![
+            clip(
+                "idle",
+                vec![
+                    turn(1, &[0.0, -2.0, 0.0], &[0.0, 1.0, 2.0]),
+                    lift(0, &[0.95, 0.945, 0.95], &[0.0, 1.0, 2.0]),
+                ],
+            ),
+            clip(
+                "walk",
+                vec![
+                    turn(5, &[30.0, 0.0, -30.0, 0.0, 30.0], &quarter),
+                    turn(6, &[-30.0, 0.0, 30.0, 0.0, -30.0], &quarter),
+                    turn(3, &[-20.0, 0.0, 20.0, 0.0, -20.0], &quarter),
+                    turn(4, &[20.0, 0.0, -20.0, 0.0, 20.0], &quarter),
+                    lift(0, &[low, 0.95, low, 0.95, low], &quarter),
+                ],
+            ),
+            clip(
+                "fire",
+                vec![
+                    turn(3, &[0.0, 80.0, 80.0, 0.0], &[0.0, 0.08, 0.4, 0.5]),
+                    turn(4, &[0.0, 80.0, 80.0, 0.0], &[0.0, 0.08, 0.4, 0.5]),
+                    turn(1, &[0.0, -6.0, -3.0, 0.0], &[0.0, 0.08, 0.4, 0.5]),
+                ],
+            ),
+            clip(
+                "die",
+                vec![
+                    turn(0, &[0.0, 20.0, 90.0, 90.0], &[0.0, 0.3, 0.9, 1.2]),
+                    lift(0, &[0.95, 0.90, 0.20, 0.20], &[0.0, 0.3, 0.9, 1.2]),
+                ],
+            ),
+        ];
+        spec
+    }
 }

@@ -121,6 +121,10 @@ pub struct Options {
     /// middle of the map, so that the loop can be watched: mining, driving back, queueing, unloading.
     /// Without it the sandbox has no harvest rules and its harvesters stand where they are put.
     pub harvest: bool,
+    /// `--anim-trial` (WP11.7e-2, dev look entry): the role named by `trial` in
+    /// `assets/config/anim_look.ron` is drawn with the skinned trial rig, whose clips idle, walk, fire
+    /// and die follow what its units do. Presentation only; off, every role looks as it did.
+    pub anim_trial: bool,
     /// `--match [FILE]` (WP7.6): play the match of `FILE` (`assets/matches/m1.ron` when no file follows):
     /// its map, its players, their credits and starting objects, against a static opponent or, since WP9.1d,
     /// the computer opponent the file gives a player (`FILE` may be a bare name: `m1_ai` is
@@ -214,6 +218,7 @@ impl Options {
             shots_zooms: None,
             fight: false,
             harvest: false,
+            anim_trial: false,
             match_file: None,
             ai_level: None,
             ai_refused: None,
@@ -427,6 +432,7 @@ impl Options {
                     o.harvest = true;
                     scene_flag = true;
                 }
+                "--anim-trial" => o.anim_trial = true,
                 "--windowed" => {
                     o.screen = ScreenMode::Windowed;
                     screen_given = true;
@@ -958,5 +964,19 @@ mod tests {
         assert!(o.harvest);
         let o = parse(Preset::Game, "--match --ai");
         assert!(o.ai_refused.is_some());
+    }
+
+    #[test]
+    fn the_anim_trial_flag_is_off_by_default_and_is_not_a_scene_flag() {
+        assert!(!parse(Preset::Game, "--match").anim_trial);
+        assert!(!parse(Preset::Game, "").anim_trial);
+        let o = parse(Preset::Game, "--match --anim-trial");
+        assert!(o.anim_trial);
+        // It changes the look of a scene, it does not pick one: alone it leaves the menu as it was.
+        assert_eq!(
+            parse(Preset::Game, "--anim-trial").menu,
+            parse(Preset::Game, "").menu
+        );
+        assert!(parse(Preset::Game, "--anim-trial").anim_trial);
     }
 }

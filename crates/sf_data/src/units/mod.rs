@@ -269,6 +269,18 @@ impl UnitDefs {
         &self.units
     }
 
+    /// Makes role `id` draw with `model` for every faction (the dev look entry of WP11.7e-2: the
+    /// faction models of the role are dropped). Presentation only: nothing the simulation reads changes.
+    /// False when there is no such role.
+    pub fn replace_model(&mut self, id: &str, model: Model) -> bool {
+        let Some(unit) = self.units.iter_mut().find(|u| u.id == id) else {
+            return false;
+        };
+        unit.model = model;
+        unit.models.clear();
+        true
+    }
+
     /// The role with this id.
     pub fn unit(&self, id: &str) -> Option<&UnitDef> {
         self.units.iter().find(|u| u.id == id)

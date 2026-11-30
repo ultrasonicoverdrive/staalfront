@@ -1078,15 +1078,7 @@ impl Renderer {
     /// [`Renderer::set_model_meshes`]. An id that is not in the table is
     /// ignored.
     pub fn set_mesh_instances(&mut self, mesh: MeshId, instances: &[Instance]) {
-        if let Some(slot) = self.dynamic.get_mut(mesh.index()) {
-            fill_instances(
-                &self.gpu,
-                &mut self.allocs,
-                slot,
-                "unit instances",
-                instances,
-            );
-        }
+        self.fill_mesh_instances(mesh, instances);
         // A skinned mesh's instances start in the rest pose until
         // [`Renderer::set_mesh_animation`] gives them their clips.
         if self
@@ -1095,6 +1087,19 @@ impl Renderer {
             .is_some_and(|m| m.skin.is_some())
         {
             self.set_mesh_animation(mesh, &[]);
+        }
+    }
+
+    /// The instance buffer of one mesh, without touching its animation buffer.
+    fn fill_mesh_instances(&mut self, mesh: MeshId, instances: &[Instance]) {
+        if let Some(slot) = self.dynamic.get_mut(mesh.index()) {
+            fill_instances(
+                &self.gpu,
+                &mut self.allocs,
+                slot,
+                "unit instances",
+                instances,
+            );
         }
     }
 
@@ -1240,7 +1245,17 @@ impl Renderer {
         self.sync_models(units);
         for id in 0..units.models().mesh_count() {
             let id = MeshId(id as u16);
-            self.set_mesh_instances(id, units.mesh_instances(id));
+            self.fill_mesh_instances(id, units.mesh_instances(id));
+            // A skinned mesh has a clip and a time per instance (WP11.7e-2), set in one fill with
+            // its instances; a rigid one has none.
+            if units.any_skinned()
+                && self
+                    .meshes
+                    .get(id.index())
+                    .is_some_and(|m| m.skin.is_some())
+            {
+                self.set_mesh_animation(id, units.mesh_anims(id));
+            }
         }
         self.set_icons(units.icon_instances(), units.icon_params());
         self.set_shadows(units.shadow_instances());
