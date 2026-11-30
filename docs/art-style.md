@@ -375,16 +375,19 @@ lies between them.
 `terrain_readability.rs` measures; the old column is the same measurement on the file of main). The shore
 band is a pale grey-green foam (linear (0.34, 0.42, 0.40) at 0.30; it was (0.80, 0.93, 0.96) at 0.40).
 
-* **Why these colours.** Grass is the reference olive. Water is a dark grey-teal rather than blue because
-  the Veyran hulls are cool grey-blue: on a first, greyer blue-green water a Veyran transport truck sat at dE 8
-  from the water and 90 % of the gunboat's body lay within 12 of it; on the shipped teal the smallest margin is 15.2. The rock is lighter than the first muted
-  attempt so that the Meridian sand and olive (mean body colours 65-106) stand apart from it, and the bridge
-  is a dark timber because every mid-brown was either a Meridian colour or too close to the minimap
-  colours of ore and grass (the 50-apart rule). The ore ground equals the decor nuggets of 11.6d and the
-  fill levels rise from a dusty rose-brown (102, 60, 68) empty cell (fix round 0: the first muted empty level, a dark red-brown
-  (56, 36, 28) with minimap colour (53, 34, 26), was 17 from the bridge (70, 34, 26) on the minimap; main had (84, 64, 44)) through (110, 52, 52) and (112, 58, 46) to the full ore,
-  each at least 50 from every other type on the minimap. A grey-brown bridge was tried and dropped: every
-  candidate collided (see the PR body), so the bridge stays the dark timber (70, 34, 26).
+* **Why these colours.** Grass is the reference olive. Water is a dark grey-teal rather than blue
+  because the Veyran hulls are cool grey-blue. On a first, greyer blue-green water a Veyran
+  transport truck sat at dE 8 from the water, and 90 % of the gunboat's body lay within 12 of it.
+  On the shipped teal the smallest margin is 15.2. The rock is lighter than the first muted
+  attempt so that the Meridian sand and olive (mean body colours 65-106) stand apart from it. The
+  bridge is a dark timber because every mid-brown was either a Meridian colour or too close to the
+  minimap colours of ore and grass (the 50-apart rule). The ore ground equals the decor nuggets of
+  11.6d. The fill levels rise from a dusty rose-brown (102, 60, 68) empty cell through
+  (110, 52, 52) and (112, 58, 46) to the full ore, each at least 50 from every other type on the
+  minimap. The first muted empty level, in fix round 0, was a dark red-brown (56, 36, 28) with
+  minimap colour (53, 34, 26). It was 17 from the bridge (70, 34, 26) on the minimap. Main had
+  (84, 64, 44). A grey-brown bridge was tried and dropped: every candidate collided (see the PR
+  body), so the bridge stays the dark timber (70, 34, 26).
 * **Readability** (`crates/sf_render/tests/terrain_readability.rs`): every Meridian and Veyran unit model of
   `unit_defs.ron` (27), three levels of detail each, seen at the camera pitch of the views at zoom 0.30 and
   0.12 (`camera.ron`) over eight headings: the faces the camera sees, weighted by their projected area, lit
