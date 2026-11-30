@@ -83,8 +83,10 @@ fn a_new_scene_starts_with_a_book_of_its_own() {
 
 #[test]
 fn a_loaded_game_starts_with_no_unit_dying() {
-    // The save holds the world, not the picture: no pose and no corpse is saved, so a loaded game
-    // starts with every unit idle and nothing lying dying.
+    // Shows the scenario end to end: a unit lies dying, the game is saved and loaded, and the loaded
+    // game has no corpse. It is not a guard: a load always builds a new runner and a new book, so no
+    // realistic change to the code makes it fail. The save holds the world, not the picture (no pose
+    // and no corpse is saved), so a loaded game starts with every unit idle and nothing lying dying.
     let dir = std::env::temp_dir().join(format!("sf_game_anim_load_{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("anim.sfsave");

@@ -883,10 +883,19 @@ fn the_band_edges_are_inside_and_just_outside_warns() {
         );
         (r.facts.mask_share.unwrap(), r.has("team-mask"))
     };
-    assert_eq!(share_and_warns(2), (0.02, true), "just under 3 %");
-    assert_eq!(share_and_warns(3), (0.03, false), "exactly 3 % is inside");
-    assert_eq!(share_and_warns(25), (0.25, false), "exactly 25 % is inside");
-    assert_eq!(share_and_warns(26), (0.26, true), "just over 25 %");
+    // The share is an f64 quotient, so it is compared with a tolerance; the warn flag is exact.
+    let case = |columns: u32, share: f64, warns: bool, what: &str| {
+        let (got, got_warns) = share_and_warns(columns);
+        assert!(
+            (got - share).abs() < 1e-9,
+            "{what}: share {got}, want {share}"
+        );
+        assert_eq!(got_warns, warns, "{what}");
+    };
+    case(2, 0.02, true, "just under 3 %");
+    case(3, 0.03, false, "exactly 3 % is inside");
+    case(25, 0.25, false, "exactly 25 % is inside");
+    case(26, 0.26, true, "just over 25 %");
 }
 
 #[test]
