@@ -259,6 +259,33 @@ pub struct TerrainSource<'a> {
     pub photo: Option<&'a crate::terrain_photo::PhotoSet>,
 }
 
+/// Which photo layer each terrain layer uses (`-1` = the generated look), 1 / the tile size of each, and
+/// whether any layer uses one at all (`photo_on`). Only a map with a terrain layer maps types to tiles
+/// (without one the layers are the map's materials). With no set, an empty set or no such map the result
+/// is all `-1` and off: the shader then takes the path it had before WP11.10-0.
+fn photo_mapping(
+    photo: Option<&crate::terrain_photo::PhotoSet>,
+    has_terrain_layer: bool,
+    types: &sf_data::terrain::TerrainTypes,
+) -> ([[i32; 4]; 4], [[f32; 4]; 4], bool) {
+    let mut layer = [[-1_i32; 4]; 4];
+    let mut inv_tile = [[0.0_f32; 4]; 4];
+    if let (Some(p), true) = (photo, has_terrain_layer) {
+        for (i, t) in types
+            .iter()
+            .enumerate()
+            .take(crate::terrain_photo::MAX_LAYERS)
+        {
+            if let Some(k) = p.tile_of(&t.name) {
+                layer[i / 4][i % 4] = k as i32;
+                inv_tile[i / 4][i % 4] = 1.0 / p.tiles[k].tile_m;
+            }
+        }
+    }
+    let on = layer.iter().flatten().any(|&l| l >= 0);
+    (layer, inv_tile, on)
+}
+
 pub fn build(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -377,8 +404,6 @@ pub fn build(
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
-    let mut photo_layer = [[-1_i32; 4]; 4];
-    let mut photo_inv_tile = [[0.0_f32; 4]; 4];
     if let Some(p) = photo {
         for (layer, tile) in p.tiles.iter().enumerate() {
             for (i, l) in tile.texture.mip_chain().iter().enumerate() {
@@ -407,20 +432,9 @@ pub fn build(
                 );
             }
         }
-        if map.terrain().is_some() {
-            for (i, t) in types
-                .iter()
-                .enumerate()
-                .take(crate::terrain_photo::MAX_LAYERS)
-            {
-                if let Some(k) = p.tile_of(&t.name) {
-                    photo_layer[i / 4][i % 4] = k as i32;
-                    photo_inv_tile[i / 4][i % 4] = 1.0 / p.tiles[k].tile_m;
-                }
-            }
-        }
     }
-    let photo_on = photo_layer.iter().flatten().any(|&l| l >= 0);
+    let (photo_layer, photo_inv_tile, photo_on) =
+        photo_mapping(photo, map.terrain().is_some(), types);
     let photo_view = photo_array.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
@@ -688,5 +702,46 @@ pub fn build(
         fog_size: (fog_extent.width, fog_extent.height),
         fog: None,
         current_flags: crate::renderer::DebugView::default(),
+    }
+}
+
+#[cfg(test)]
+mod photo_tests {
+    use super::*;
+
+    fn shipped_set() -> crate::terrain_photo::PhotoSet {
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        crate::terrain_photo::PhotoSet::load(&root).unwrap()
+    }
+
+    /// The committed guard of "switch off draws what it drew before": no set, or a map without a terrain
+    /// layer, gives `photo_on = 0` and no layer mapped, so the shader's first test fails and it samples
+    /// the generated array exactly as before. (That the picture is then bit-identical was measured once
+    /// on the DX12 adapter against `origin/main`; the committed guard of the picture itself is the existing
+    /// golden screenshot tests, which CI runs on the software adapter with the switch off.)
+    #[test]
+    fn without_a_set_or_a_terrain_layer_nothing_is_mapped_and_photo_is_off() {
+        let types = sf_data::terrain::TerrainTypes::embedded();
+        let none = ([[-1; 4]; 4], [[0.0; 4]; 4], false);
+        assert_eq!(photo_mapping(None, true, &types), none);
+        let set = shipped_set();
+        assert_eq!(photo_mapping(Some(&set), false, &types), none);
+    }
+
+    /// With the set, grass (type 0) and road (type 1) map to tiles 0 and 1 with 1/8 m, the rest stay -1.
+    #[test]
+    fn the_shipped_set_maps_grass_and_road_only() {
+        let types = sf_data::terrain::TerrainTypes::embedded();
+        let set = shipped_set();
+        let (layer, inv, on) = photo_mapping(Some(&set), true, &types);
+        assert!(on);
+        assert_eq!(layer, [[0, 1, -1, -1], [-1; 4], [-1; 4], [-1; 4]]);
+        assert_eq!(inv[0], [0.125, 0.125, 0.0, 0.0]);
+    }
+
+    /// The uniform the shader reads: two vec4 arrays after 128 bytes of scalars (16-aligned).
+    #[test]
+    fn the_params_struct_has_the_layout_of_the_shader() {
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 128 + 64 + 64);
     }
 }

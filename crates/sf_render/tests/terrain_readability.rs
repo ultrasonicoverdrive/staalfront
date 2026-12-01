@@ -251,19 +251,44 @@ fn terrains() -> Vec<(String, Vec<[f64; 3]>)> {
     for name in ["grass", "road", "water", "rock", "ore", "bridge"] {
         out.push((name.to_owned(), ground(&looks.look_for(name).texture())));
     }
-    // WP11.10-0: the photo tiles (dev switch `--terrain-photo`) as the shader shows them before the repeat
-    // fix (which keeps the tile's mean and only moves detail about it). The mip level that is 128 px
-    // (linear-light average, as the sampler makes it), so a 1024 px tile costs what a generated look does:
-    // at full size (a million texels per tile) the test took 97 s instead of 39 s in a release build.
+    // WP11.10-0: the photo tiles (dev switch `--terrain-photo`) as the shader shows them, repeat fix
+    // included: the 256 px mip (32 px per metre of the 8 m tile, the density of the generated looks; the
+    // closest zoom shows the full 128 px per metre, which is finer grain, not a wider spread), every
+    // texel scaled by step 1 (`mix(1, ratio, far_amount)`, the ratio of another texel's luminance to the
+    // mean, so the spread of the tile itself) and by step 2 (plus or minus `vary_amount`, taken as
+    // uniform over the whole range, wider than the value noise the shader uses). Step 3 only moves texels.
     let photo = sf_render::terrain_photo::PhotoSet::load(&assets()).unwrap();
+    let (far, vary) = (
+        f64::from(photo.repeat.far_amount),
+        f64::from(photo.repeat.vary_amount),
+    );
     for t in &photo.tiles {
         let level = t
             .texture
             .mip_chain()
             .into_iter()
-            .find(|l| l.width == 128)
+            .find(|l| l.width == 256)
             .unwrap();
-        out.push((format!("{}_photo", t.terrain), ground(&level.rgba)));
+        let lin: Vec<[f64; 3]> = level
+            .rgba
+            .chunks(4)
+            .map(|p| [p[0], p[1], p[2]].map(|c| srgb_to_lin(f64::from(c) / 255.0)))
+            .collect();
+        let lum = |c: &[f64; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let mean = lin.iter().map(lum).sum::<f64>() / lin.len() as f64;
+        let n = lin.len();
+        let px: Vec<[f64; 3]> = lin
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let other = &lin[(i * 7919 + 13) % n];
+                let ratio = lum(other) / mean;
+                let v = ((i * 2_654_435_761) % 1000) as f64 / 500.0 - 1.0;
+                let k = (1.0 - far + far * ratio) * (1.0 + vary * v);
+                shown([c[0] * k, c[1] * k, c[2] * k], [0.0, 1.0, 0.0])
+            })
+            .collect();
+        out.push((format!("{}_photo", t.terrain), px));
     }
     let ore = looks.look_for("ore");
     for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
@@ -356,6 +381,7 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
 #[test]
 fn no_unit_hides_in_the_texture_noise() {
     let terrains = terrains();
+    let mut lowest: std::collections::BTreeMap<String, f64> = Default::default();
     for file in units() {
         let model = load(&file);
         for (level, pitch) in (0..model.levels.len()).flat_map(|l| pitches().map(|p| (l, p))) {
@@ -364,12 +390,17 @@ fn no_unit_hides_in_the_texture_noise() {
                 let mut d: Vec<f64> = px.iter().map(|p| de(mean, *p)).collect();
                 d.sort_by(|a, b| a.partial_cmp(b).unwrap());
                 let p5 = d[d.len() / 20];
+                let e = lowest.entry(name.clone()).or_insert(f64::MAX);
+                *e = e.min(p5);
                 assert!(
                     p5 >= MIN_TEXEL_DE,
                     "{file} L{level} pitch {pitch:.2} on {name}: 5th percentile texel dE {p5:.1}"
                 );
             }
         }
+    }
+    for (name, p5) in &lowest {
+        println!("{name}: lowest 5th percentile texel dE {p5:.1}");
     }
 }
 

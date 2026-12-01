@@ -177,7 +177,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   128 px look, and the three-step repeat fix. The tiles are made by `tools/terrain/build_tiles.py` from CC0
   sources; each one's mean is graded onto the colour of its type in `terrain_look.ron` (so the minimap colour
   stays, and the within-40 rule holds with distance 0). The tiles are in a second texture array; without the
-  switch the shader takes the old path and the picture is bit-identical. Presentation only; no sim data.
+  switch the shader takes the old path. The picture was measured bit-identical once on a DX12 adapter against origin/main (not a committed test); the committed guards are the existing golden screenshot tests, which CI runs on the software adapter, and a unit test that no set means photo_on = 0 and no layer mapped. Presentation only; no sim data.
 
 ## Occupancy
 

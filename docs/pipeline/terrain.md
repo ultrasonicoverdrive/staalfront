@@ -53,10 +53,9 @@ Full hashes (also of the height maps), URLs and the changes are in `tools/terrai
 3. **`terrain_readability.rs` passes** with the photo tiles added as two more grounds (12 grounds instead
    of 10, the pinned counts changed with them). Smallest mean dE of any unit against grass 15.0 and
    against the photo grass 15.0, road 32.3 and photo road 32.2.
-   The "no unit hides in the texture noise" test (5th percentile texel) passes too. This measures the
-   tiles before the repeat fix; the fix keeps the mean and moves detail around it.
+   **Measured with the repeat fix applied** (a later round of this PR; the first round fed the bare tile at the 128 px mip): the tiles enter the test at the 256 px mip (32 px per metre, the density of the generated looks; the closest zoom shows the full 128 px per metre, finer grain and not a wider spread), every texel scaled by step 1 (the ratio of another texel's luminance to the mean, at amount 0.8) and by step 2 (plus or minus 10 %, taken uniform, wider than the shader's value noise); step 3 only moves texels. Result: all six tests pass. Mean dE as above (photo grass 15.0, photo road 32.3). The lowest 5th-percentile texel dE of any unit (limit 8): grass 13.5, **photo grass 12.7**, road 29.8, **photo road 27.9**. So the fix widens the spread a little and stays far from the limit. Gap: the real shader's value noise and the step 3 blending are not simulated texel for texel.
 4. **No tile grid at default zoom: not visible in the picture, with step 3 of the repeat fix.** See
-   "The repeat fix" and `photo_nofog_zoom_0.3.png`. This is one viewer's reading plus the measure below.
+   "The repeat fix" and `photo_nofog_zoom_0.3.jpg`. This is one viewer's reading plus the measure below.
 5. **Bench flight: see "Bench".** GPU p99 1.93 ms (budget 2.0, met by 0.07 ms); the frame p99 budget of 6 ms is
    **not met**, but it is not met with the switch off either on this run (6.14 and 6.24 ms), see the caveat.
 6. **512 against 1024 at the closest zoom: see "512 against 1024".**
@@ -64,7 +63,7 @@ Full hashes (also of the height maps), URLs and the changes are in `tools/terrai
    types in a mixed pattern with relief, so every border pair is in them) rendered on the GTX 1650 (DX12) by
    an unchanged `origin/main` (b0b3d760) and by this branch without the switch give the same SHA-256 per
    picture: close `d7af807c...d689`, mid `07864d3a...90c3`, far `a2735d10...c804` (a scratch test, not
-   committed; same code in both trees). No golden file or `*.expected` was touched
+   committed; same code in both trees; **a one-off, not a committed guard**). The committed guards are: the existing golden screenshot tests, which CI runs on the software adapter with the switch off (they were not run locally, see the gaps), and the unit test without_a_set_or_a_terrain_layer_nothing_is_mapped_and_photo_is_off (no set gives photo_on = 0 and no layer mapped, so the shader takes the old path; the 1 x 1 dummy array is created in that case). No golden file or `*.expected` was touched
    (`git diff origin/main --stat` lists no `golden`, `assets/scenarios` or `sf_sim` path).
 
 ## The tiles
@@ -111,7 +110,7 @@ autocorrelation is read at one repeat and at shifts that are no repeat (`the_rep
 
 ## Screenshots (`docs/screenshots/wp11.10-0/`)
 
-Real game window (`sf_game --unit-display models`, GTX 1650, DX12) on the generated 256 x 256 cell map, not
+Real game window (`sf_game --unit-display models`, GTX 1650, DX12; JPEG quality 84, each under 250 KB) on the generated 256 x 256 cell map, not
 `m1`: **`m1` has no road cells** (its terrain layer holds grass, water, rock and ore), so a road tile cannot
 be seen on it; grass on `m1` was checked by running the game on it.
 The tick is in the top bar of each picture (the sandbox stands still; ticks 9 to 33 differ because
@@ -119,10 +118,10 @@ of when the shot is taken).
 
 | File | What |
 |---|---|
-| `photo_nofog_zoom_0.12.png`, `_0.3.png`, `_1.png` | photo tiles, close (0.12), default (0.30), far (1.0); Veyran tanks of set v5 on the road |
-| `generated_nofog_zoom_*.png` | the same without the switch |
-| `photo_fog_zoom_*.png`, `generated_fog_zoom_*.png` | with the debug fog (`--debug-fog`), at the Meridian base with three Meridian v5 tanks; at far zoom most of the map is shroud (black) |
-| `tile1024_closest.png`, `tile512_closest.png` | the closest zoom (0), 1024 against 512 px tiles |
+| `photo_nofog_zoom_0.12.jpg`, `_0.3.jpg`, `_1.jpg` | photo tiles, close (0.12), default (0.30), far (1.0); Veyran tanks of set v5 on the road |
+| `generated_nofog_zoom_*.jpg` | the same without the switch |
+| `photo_fog_zoom_*.jpg`, `generated_fog_zoom_*.jpg` | with the debug fog (`--debug-fog`), at the Meridian base with three Meridian v5 tanks; at far zoom most of the map is shroud (black) |
+| `tile1024_closest.jpg`, `tile512_closest.jpg` | the closest zoom (0), 1024 against 512 px tiles |
 
 What they show: the photo grass and road read as the same colours as the generated ones (same mean) with fine
 grain; the road/grass border keeps the existing four-cell ramp (it fades, it does not follow the stones); fogged ground still reads; no grid at the
@@ -130,7 +129,7 @@ default zoom. The 11.8-0 tank was not used (no model of it in the tree at the ba
 
 ## 512 against 1024
 
-At the closest zoom (`tile1024_closest.png` against `tile512_closest.png`, same camera and scene), the mean
+At the closest zoom (`tile1024_closest.jpg` against `tile512_closest.jpg`, same camera and scene), the mean
 absolute difference per pixel is 1.4 of 255 over the whole picture. The 1024 tile has slightly crisper
 gravel edges on the road and fibres in the grass; at the camera's closest zoom the difference is small. Memory
 (GPU bytes with the full mip chain, `BaseTexture::gpu_bytes`): two 1024 tiles are 11.2 MB, two 512 tiles 2.8 MB.
@@ -160,10 +159,10 @@ against `sf_demo --bench --terrain-photo`, alternating off, on, off, on. Files:
 * **The laptop was not quiet.** During all four runs another builder's runaway `screenshot-*.exe` test process
   (about 100 % of one core since 06:38) was running, cargo was alive (idle) and another builder's Blender was started during the runs; the CPU load read 2 to 25 %
   before and after each run (the table's cpu p99 5.9 against 4.2 in 28-10 is on that side). The alternating order
-  keeps the off-and-on comparison fair; the absolute numbers are not the quiet-laptop numbers. **A re-run on a quiet laptop is needed
-  before the budget is called met.** Mains power and the Windows GPU setting were not recorded (the adapter in the JSON is the NVIDIA card).
+  keeps the off-and-on comparison fair; the absolute numbers are not the quiet-laptop numbers. **A re-run on a quiet laptop is still OPEN
+  (it was not quiet again later: PID 22512, a hung test of another builder, still runs) and is needed before the budget is called met.** Mains power and the Windows GPU setting were not recorded (the adapter in the JSON is the NVIDIA card).
 * **VRAM:** the whole-GPU figure rose by 256 MiB (226 to 482) in both on runs. The tiles are 11.2 MB (two 1024
-  tiles with mips); 256 MiB is a round number that looks like an allocator block, so the step may be that and not the tiles, but this was **not tested** (a run with 512 px tiles would show it). The 2 GB budget is
+  tiles with mips); 256 MiB is a round number that looks like an allocator block (the renderer sets no memory_hints; wgpu 30 grows its blocks from 128 to 256 MiB), so the step is probably that and not the tiles. **Unverified**: neither Device::generate_allocator_report() nor a run with MemoryHints::MemoryUsage was done. The 2 GB budget is
   untouched either way.
 
 ## What this spike does not do (gaps)

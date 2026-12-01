@@ -3,8 +3,9 @@
 //! `assets/config/terrain_photo.ron`; the tiles are made by `tools/terrain/build_tiles.py`.
 //!
 //! Every tile has the same side. They go into a second texture array of the terrain pipeline (full
-//! mip chain, averaged in linear light by [`BaseTexture::mip_chain`], so the far zoom falls to the
-//! tile's mean, which the build script grades onto the type's colour of `terrain_look.ron`). A type
+//! mip chain, averaged in linear light by [`BaseTexture::mip_chain`], so the base sample falls to the
+//! tile's mean, which the build script grades onto the type's colour of `terrain_look.ron`; the step 1 sample
+//! has 7 times larger texels on screen, reaches that mean later and so keeps modulating at the far zoom). A type
 //! without a tile keeps its generated look. With no set loaded the shader does exactly what it did
 //! before.
 
@@ -21,7 +22,7 @@ pub const PHOTO_CONFIG_PATH: &str = "config/terrain_photo.ron";
 /// The most terrain layers (types plus ore levels) the shader maps to a tile.
 pub const MAX_LAYERS: usize = 16;
 
-/// How the repeat of a tile is hidden (steps 1 and 2 of the plan; step 3 is not built).
+/// How the repeat of a tile is hidden (steps 1 to 3 of the plan, all built).
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub struct RepeatFix {
     /// Step 1: a second sample of the same tile at `far_scale` times the frequency (below 1 = larger
