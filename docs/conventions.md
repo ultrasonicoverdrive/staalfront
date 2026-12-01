@@ -385,6 +385,16 @@ sha256 in the delivery's `asset_register.csv` still matches), so no repack scrip
 trusted or re-run for the next delivery. The art brief will be clarified to say that one scene
 is preferred; the other layout is not an error and not a warning.
 
+### Dev look entry for a vehicle model (WP11.8-0)
+
+`sf_game --vehicle-trial` draws the role named in `assets/config/vehicle_trial.ron` (`heavy_tank`) with the
+model file named there (`source/vehicles/meridian_heavy_tank.glb`, in the pack `vehicle_trial` of
+`models.ron`) for every faction, like `--anim-trial` does for the infantry rig. Render side only: the
+picture's copy of the definitions changes (`sf_game::vehicle_trial::with_trial`), the world is built from the
+original, no checksum depends on it, and no role of `unit_defs.ron` names the file. Off, every role looks as it
+did. It does not pick a scene (use it with `--crowd --fight`, `--match` or `--sandbox`). See
+`docs/pipeline/vehicles.md`.
+
 ### Unit animation: clips on unit states (WP11.7e-2)
 
 A skinned unit model plays the clip that fits what the unit is doing. This is render side only

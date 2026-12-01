@@ -22,11 +22,11 @@ brakes, side skirts, road wheels, hatches, smoke launchers. Not copied from any 
 |---|---|
 | Triangles LOD0 / LOD1 / LOD2 | **3,080 / 880 / 240** (budget 4,000 / 1,200 / 300) |
 | Nodes | `hull` -> `turret` -> `barrel` -> `muzzle_l`, `muzzle_r`; `fx_smoke_1/2`, `fx_fire_1/2` under the hull; translations only |
-| Material, texture | 1 material (OPAQUE), 1 base-colour PNG 512x512 RGBA shared by the 3 levels, 338,945 bytes |
+| Material, texture | 1 material (OPAQUE), 1 base-colour PNG 512x512 RGBA shared by the 3 levels, 338,800 bytes |
 | Size | 5.93 x 2.85 x 3.80 m (X length, Y height, Z width incl. the skirts); ground at Y = 0; front +X |
 | Team mask | alpha 0 over grey in 5 bands facing up (turret roof ring, a bar on the turret front, rear deck bar, two fender bars); the checker's measure is inside 3-25 % (4.4 % of the covered texels by the script's own count) |
 | Checker | `PASS`, **no finding at all** (no `team-mask` warning). Pinned by `tools/sf_asset_check/tests/vehicle_spike.rs` |
-| File | 573,844 bytes |
+| File | 573,696 bytes |
 
 ## Steps
 
@@ -49,10 +49,9 @@ brakes, side skirts, road wheels, hatches, smoke launchers. Not copied from any 
 
 ## Reproducibility
 
-Five runs on 01-12-2026 (three of the final script, plus earlier identical ones) gave the same
-bytes. The committed file:
+Two runs of the final script on 01-12-2026 (after the fix round) gave the same bytes; five runs of the script before it did too. The committed file:
 
-`SHA-256 5ad525d8e74d85cfc414f5654b5a0277b45930c36b3216c090bdc1e7e5525f0a`
+`SHA-256 d26f21337655bba294713026236a1c05077eb82444ffe397af7c784cd389e516`, 573,696 bytes (pinned by `vehicle_spike.rs`, so the file and this page cannot drift)
 
 No Cycles bake is used, so the open point of the plan does not arise: the image is composed in
 numpy and every input is pinned (Blender 4.2.23, numpy 1.24.3, the three photographs by
@@ -67,10 +66,11 @@ seconds inside the script (Blender start adds about 2 s):
 | | 512 px | 1024 px |
 |---|---|---|
 | Run 1 / run 2 | 12.9 s / 11.9 s | 52.6 s / 53.0 s |
+| Timing note | quiet machine, before the review-round fix | quiet machine, before the fix; after it one 1024 run took 85.7 s while Cycles renders ran in parallel (busy machine, not comparable), 512 after the fix 13.1 s |
 | Of which occlusion rays | 8.6 s | 41.6 s (paint 1.4 s vs 8.7 s) |
 | Texels/m | 36.1 | 77.5 |
-| PNG in the GLB | 338,945 B | 1,006,794 B |
-| GLB | 573,844 B | 1,241,696 B |
+| PNG in the GLB | 338,800 B | 1,005,952 B |
+| GLB | 573,696 B | 1,240,852 B |
 | **GPU memory** (RGBA8 sRGB, full mip chain, one upload for the 3 levels) | **1,398,100 B (1.33 MiB)** | **5,592,404 B (5.33 MiB)** |
 
 The 512 figure is pinned by `vehicle_spike_load.rs` (`texture_bytes`, the engine's own counter);
@@ -122,8 +122,22 @@ shapes read as a different tank.
 
 * **Silhouette from above is boxy**: the track runs, skirts and fenders make a near-rectangle
   (only the fender corners are cut). A look-check point; the sheet can taper it.
-* A small light flap is visible on the right rear of the new tank in `compare_three_quarter.png`
-  (a fender/skirt overlap); not chased.
+* **Fixed in the review round:** (1) the fender polygon crossed itself (`front_cut` 0.55 on a 0.72 m
+  wide fender), which made a black wedge on both fenders in the top view; `front_cut` is 0.35 now and
+  `slab_xz` asserts convexity (a rebuild with 0.55 stops with that assertion). (2) Unused atlas texels were
+  RGBA (0,0,0,0), which the engine reads as full team mask over black and the mips averaged in (mean leak
+  0.7 / 3.8 / 8.3 % at mips 3 / 4 / 5, worst block 53-86 %, found by the sweep, invisible to the checker).
+  Now every texel outside the charts is alpha 255 and the colour is dilated, the rest the mean paint colour;
+  `no_texel_outside_the_charts_is_team_mask_so_the_mips_do_not_leak_it` fails on the old file (61,205 texels
+  with alpha < 255 outside the charts).
+* **Packaging:** `assets/source/` is inside `assets/`, so it would ship with the game unless packaging
+  excludes it (PR #176 raises the same question for `assets/source/makehuman/`). Not changed here.
+* **The "1 fps" in the default-zoom screenshot** is a `--shots` start-up artefact, not a cost of the model:
+  a `--shots` run is about 70 frames, all inside the start-up hitch window (the checker prints 0 frames after
+  the first 90). Four runs on this PC (debug build, alternating without and with `--vehicle-trial`, same
+  scene): frame ms avg 150.2 / 154.8 / 158.3 / 160.0 and build+cull+LOD 0.71 / 0.70 / 0.69 / 0.74 ms, so no
+  difference beyond noise; but these are start-up frames, not a steady-state benchmark. The longer 480-frame
+  run with the flag showed 60 fps in its first screenshot and frame ms avg 31 (p99 24) over 450 samples.
 * Texture density is 36 texels/m at 512 and only 45 % of the image is used (the shelf packer
   and charts leave gaps); a tighter packer would raise it.
 * Hull sides above the tracks are hidden by skirts; wheels and tracks are small at game zoom

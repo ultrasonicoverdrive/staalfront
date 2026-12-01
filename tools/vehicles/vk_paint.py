@@ -412,7 +412,7 @@ def dilate(img, covered, iterations):
         fill = (~cov) & (cnt > 0)
         img[fill] = (acc[fill] / cnt[fill][:, None]).round().astype(img.dtype)
         cov = cov | fill
-    return img
+    return img, cov
 
 
 # ---------------------------------------------------------------- the paint
@@ -563,7 +563,12 @@ def compose(surf, sheet, photos, ao, density, mode):
     rgba = np.concatenate([np.clip(base, 0, 255), (alpha * 255.0)[:, None]], axis=1)
     img[cov] = rgba
     img = np.clip(np.round(img), 0, 255).astype(np.uint8)
-    img = dilate(img, cov, 4)
+    img, reached = dilate(img, cov, 4)
+    # Everything outside the charts is opaque (alpha 255): the engine reads alpha < 255 as team mask, and
+    # the mip levels average these texels in. Texels the dilation did not reach get the mean paint colour.
+    mean = img[cov][:, :3].astype(np.float64).mean(axis=0)
+    img[~reached, :3] = np.round(mean).astype(np.uint8)
+    img[~cov, 3] = 255
     hp = HIDDEN_PATCH
     img[-hp:, -hp:, :3] = np.clip(pal["rubber"] * 0.55, 0, 255).astype(np.uint8)
     img[-hp:, -hp:, 3] = 255

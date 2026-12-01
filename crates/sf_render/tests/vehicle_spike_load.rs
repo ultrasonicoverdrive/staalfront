@@ -127,3 +127,88 @@ fn the_three_levels_count_the_one_texture_once_in_the_budget_arithmetic() {
     let m = load();
     assert_eq!(texture::texture_bytes(&all_meshes(&m)), BYTES_512);
 }
+
+/// Texels that the UVs of some part of some level cover, as the sampler reads them (centre inside the
+/// triangle), grown by one texel so a texel on a chart edge is not asked about.
+fn covered_texels(m: &LoadedModel, side: usize) -> Vec<bool> {
+    let mut cov = vec![false; side * side];
+    let s = side as f64;
+    for mesh in all_meshes(m) {
+        for tri in mesh.indices.chunks_exact(3) {
+            let p = [tri[0], tri[1], tri[2]].map(|i| {
+                let uv = mesh.uvs[i as usize];
+                (f64::from(uv[0]) * s, f64::from(uv[1]) * s)
+            });
+            let area =
+                (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1);
+            if area.abs() < 1e-9 {
+                continue;
+            }
+            let lo = |f: fn(&(f64, f64)) -> f64| p.iter().map(f).fold(f64::MAX, f64::min);
+            let hi = |f: fn(&(f64, f64)) -> f64| p.iter().map(f).fold(f64::MIN, f64::max);
+            let (x0, x1) = (
+                lo(|q| q.0).floor().max(0.0) as usize,
+                (hi(|q| q.0).ceil() as usize).min(side - 1),
+            );
+            let (y0, y1) = (
+                lo(|q| q.1).floor().max(0.0) as usize,
+                (hi(|q| q.1).ceil() as usize).min(side - 1),
+            );
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let (cx, cy) = (x as f64 + 0.5, y as f64 + 0.5);
+                    let e = |a: (f64, f64), b: (f64, f64)| {
+                        (b.0 - a.0) * (cy - a.1) - (b.1 - a.1) * (cx - a.0)
+                    };
+                    let w = [e(p[1], p[2]), e(p[2], p[0]), e(p[0], p[1])];
+                    let sign = area.signum();
+                    if w.iter().all(|v| v * sign >= -1e-3 * area.abs().sqrt()) {
+                        cov[y * side + x] = true;
+                    }
+                }
+            }
+        }
+    }
+    let mut grown = cov.clone();
+    for y in 0..side {
+        for x in 0..side {
+            if cov[y * side + x] {
+                for dy in y.saturating_sub(1)..=(y + 1).min(side - 1) {
+                    for dx in x.saturating_sub(1)..=(x + 1).min(side - 1) {
+                        grown[dy * side + dx] = true;
+                    }
+                }
+            }
+        }
+    }
+    grown
+}
+
+#[test]
+fn no_texel_outside_the_charts_is_team_mask_so_the_mips_do_not_leak_it() {
+    let m = load();
+    let t = m.levels[0].parts[0].mesh.texture.clone().unwrap();
+    let side = t.width() as usize;
+    let cov = covered_texels(&m, side);
+    let rgba = t.rgba();
+    let outside: Vec<usize> = (0..side * side).filter(|&i| !cov[i]).collect();
+    assert!(
+        outside.len() > side * side / 4,
+        "the atlas has unused room: {}",
+        outside.len()
+    );
+    let bad = outside.iter().filter(|&&i| rgba[i * 4 + 3] != 255).count();
+    assert_eq!(bad, 0, "{bad} unused texels have alpha below 255");
+    // And so the coarse levels the 30 px game view samples hold the mask only where the bands are: the
+    // worst texel of mip 3 (64 px) is mostly paint (it was 53 to 86 % mask with transparent black).
+    let chain = t.mip_chain();
+    for (n, level) in chain.iter().enumerate().take(6).skip(3) {
+        let worst = level
+            .rgba
+            .chunks_exact(4)
+            .map(|p| 255 - p[3])
+            .max()
+            .unwrap();
+        assert!(worst < 255, "mip {n}: a texel is all mask");
+    }
+}

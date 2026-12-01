@@ -187,6 +187,9 @@ def cylinder(axis, centre, length, radius, sides, zone, name, ch=0.0, r_end=None
 def slab_xz(poly, y0, y1, zone, name):
     """A flat slab: a convex polygon given in (x, z) between the heights y0 and y1."""
     poly = np.asarray(poly, float)
+    e = np.roll(poly, -1, axis=0) - poly
+    cross = e[:, 0] * np.roll(e[:, 1], -1) - e[:, 1] * np.roll(e[:, 0], -1)
+    assert (cross > 1e-9).all() or (cross < -1e-9).all(), f"slab {name}: the polygon is not convex (cuts too big?)"
     ring0 = np.column_stack([poly[:, 0], np.full(len(poly), y0), poly[:, 1]])
     ring1 = np.column_stack([poly[:, 0], np.full(len(poly), y1), poly[:, 1]])
     return loft([ring0, ring1], zone, name)
