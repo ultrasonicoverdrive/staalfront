@@ -93,8 +93,17 @@ def main():
     a = parse()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     build_scene()
+    before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=a.glb)
-    # glTF import puts the figure facing +Y (Blender), i.e. toward the default front camera at -Y
+    # Only LOD0 is rendered. The file faces +X (docs/conventions.md); a quarter turn back about
+    # Blender Z makes it face -Y, toward the cameras below.
+    for obj in list(bpy.data.objects):
+        if obj.name.startswith(("body_LOD1", "body_LOD2")):
+            bpy.data.objects.remove(obj, do_unlink=True)
+    for obj in bpy.data.objects:
+        if obj not in before and obj.parent is None:
+            obj.rotation_mode = "XYZ"
+            obj.rotation_euler.z -= math.pi / 2
 
     cam_data = bpy.data.cameras.new("front")
     cam_data.lens = 85
