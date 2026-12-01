@@ -53,7 +53,7 @@ Two runs of the final script on 01-12-2026 (after the fix round) gave the same b
 
 `SHA-256 d26f21337655bba294713026236a1c05077eb82444ffe397af7c784cd389e516`, 573,696 bytes (pinned by `vehicle_spike.rs`, so the file and this page cannot drift)
 
-No Cycles bake is used, so the open point of the plan does not arise: the image is composed in
+No Cycles bake is used, so the open question of the spike (is a Cycles texture bake byte-identical from run to run?) does not arise: the image is composed in
 numpy and every input is pinned (Blender 4.2.23, numpy 1.24.3, the three photographs by
 SHA-256, the camouflage seed in the sheet). Not measured: another PC, Linux, another Blender or
 numpy build (float noise could differ there; the pin is these versions).
@@ -104,7 +104,8 @@ drawn with the model; the light tanks beside them are set v5.
 * `compare_three_quarter.png`, `compare_game_zoom.png`: left to right **set v5**, **a2** (set v5
   geometry with the same texture step), **new** shapes.
 * `v5_*`, `a2_*`, `new_*` per model. `*_silhouette.png`: top and side silhouettes with a 1 m grid
-  (red line every 4 m = one cell), the ground line in green, for the B5/B11 look check; **only
+  (red line every 4 m = one cell), the ground line in green, for the B5/B11 look check (`v5_silhouette.png` and
+  `a2_silhouette.png` are byte-identical: a2 is the set v5 geometry with only a new texture); **only
   `onderzoeker` or `reviewer` compare it with other games**, the builder looked at nothing of
   them.
 
@@ -141,7 +142,7 @@ shapes read as a different tank.
 * Texture density is 36 texels/m at 512 and only 45 % of the image is used (the shelf packer
   and charts leave gaps); a tighter packer would raise it.
 * Hull sides above the tracks are hidden by skirts; wheels and tracks are small at game zoom
-  (the plan's question 4 stays open: no moving tracks were tried).
+  (the spike's open question whether tracks should visibly move stays open: no moving tracks were tried).
 * The dev look entry needs a pack entry for the file in `models.ron`, a config file; `unit_defs.ron`
   does not name it.
 * Not measured: the renderer-side GPU memory (see above), Linux/second PC, the `sf_game` frame

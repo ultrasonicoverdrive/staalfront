@@ -4267,4 +4267,4 @@ Skinned unit models play the clip that fits what the unit does; render side only
 
 * **Built.** `tools/vehicles/` (Blender-hosted build script, design sheet, renders), `assets/source/vehicles/meridian_heavy_tank.glb` (3,080 / 880 / 240 triangles, one 512 px texture with a team mask, checker PASS with no finding, byte-identical on repeated runs, SHA-256 in `docs/pipeline/vehicles.md`), dev look entry `sf_game --vehicle-trial` (`assets/config/vehicle_trial.ron`, pack `vehicle_trial` in `models.ron`). No `sf_sim`/`sf_ai` change, no checksum moved.
 * **Measured.** 12 s (512) and 53 s (1024) per export; GPU texture 1.33 MiB and 5.33 MiB; findings, screenshots and the a2 comparison in `docs/pipeline/vehicles.md`.
-* **Gaps.** Boxy top silhouette; a small fender artefact; renderer-side GPU upload not measured; one turret-turning frame sequence not recorded; look check is Tijmen's.
+* **Gaps.** Boxy top silhouette; renderer-side GPU upload not measured; one turret-turning frame sequence not recorded; look check is Tijmen's.

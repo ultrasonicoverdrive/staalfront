@@ -33,6 +33,8 @@ impl VehicleTrial {
         if !trial.model.ends_with(".glb")
             || trial.model.contains("..")
             || trial.model.starts_with('/')
+            // A Windows path (`C:\x.glb`, `C:/x.glb`) is absolute too.
+            || trial.model.contains(['\\', ':'])
         {
             return Err(format!(
                 "model must be a .glb path inside assets/, not {:?}",
@@ -68,5 +70,11 @@ mod tests {
         assert!(bad("meridian_heavy_tank.glb", "meridian_heavy_tank.png").is_err());
         assert!(bad("source/vehicles", "../vehicles").is_err());
         assert!(bad("role:", "roll:").is_err());
+        // Absolute paths, Unix and Windows.
+        let model = |path: &str| bad("source/vehicles/meridian_heavy_tank.glb", path);
+        assert!(model("/x.glb").is_err());
+        assert!(model("C:\\\\x.glb").is_err());
+        assert!(model("C:/x.glb").is_err());
+        assert!(model("vehicles/x.glb").is_ok());
     }
 }

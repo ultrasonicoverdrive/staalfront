@@ -199,16 +199,18 @@ fn no_texel_outside_the_charts_is_team_mask_so_the_mips_do_not_leak_it() {
     );
     let bad = outside.iter().filter(|&&i| rgba[i * 4 + 3] != 255).count();
     assert_eq!(bad, 0, "{bad} unused texels have alpha below 255");
-    // And so the coarse levels the 30 px game view samples hold the mask only where the bands are: the
-    // worst texel of mip 3 (64 px) is mostly paint (it was 53 to 86 % mask with transparent black).
+    // And so the coarse levels the 30 px game view samples hold the mask only where the bands are: at
+    // mips 3 to 5 (64 to 16 px) at most 2.5 % of the texels are more than half mask (measured 78 of 4096,
+    // 2 of 1024 and 0 of 256). With transparent black in the unused room (over a quarter of the atlas)
+    // that share would be far higher. Single texels where a band fills the footprint stay strongly
+    // masked (worst 91 % at mip 3), as they should.
     let chain = t.mip_chain();
     for (n, level) in chain.iter().enumerate().take(6).skip(3) {
-        let worst = level
-            .rgba
-            .chunks_exact(4)
-            .map(|p| 255 - p[3])
-            .max()
-            .unwrap();
-        assert!(worst < 255, "mip {n}: a texel is all mask");
+        let texels = level.rgba.len() / 4;
+        let masked = level.rgba.chunks_exact(4).filter(|p| p[3] < 128).count();
+        assert!(
+            masked * 1000 <= texels * 25,
+            "mip {n}: {masked} of {texels} texels are more than half mask"
+        );
     }
 }

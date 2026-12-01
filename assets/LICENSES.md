@@ -501,7 +501,7 @@ The models below are procedural geometry made by "Copilot" at the user's request
 | (texture source, as above) Ground 103 | ambientCG (creator not named on the asset page or in its API record), https://ambientcg.com/a/Ground103 , file `Ground103_1K-JPG_Color.jpg`. Changes: downscaled and sampled triplanar; the colour of dust and mud on the lower hull and the tracks | CC0 1.0 (https://docs.ambientcg.com/license/) |
 | `config/vehicle_trial.ron` | Written for this project (WP11.8-0: the role and model file of the dev look entry `sf_game --vehicle-trial`) | Project license (see workspace `Cargo.toml`) |
 | `../tools/vehicles/*.py`, `../tools/vehicles/sheets/*.json`, `../tools/vehicles/README.md` | Written for this project (WP11.8-0: the Blender pipeline of the vehicle spike; Blender is a tool and is not shipped) | Project license (see workspace `Cargo.toml`) |
-| `../docs/screenshots/wp11.8-0/*.png` | Renders made by `tools/vehicles/render_vehicle.py` (Cycles, an own scene) of the models in this repository and screenshots of `sf_game --crowd --fight --vehicle-trial` | Project license (see workspace `Cargo.toml`) |
+| `../docs/screenshots/wp11.8-0/*.png`, `../docs/screenshots/wp11.8-0/renders/*.png` | Renders made by `tools/vehicles/render_vehicle.py` (Cycles, an own scene) of the models in this repository (the `v5_*` and `a2_*` renders show the set v5 models, `new_*` the new tank) and screenshots of `sf_game --crowd --fight --vehicle-trial` | Project license (see workspace `Cargo.toml`) |
 
 ## Third-party code and fonts compiled into the binary (WP1.11)
 

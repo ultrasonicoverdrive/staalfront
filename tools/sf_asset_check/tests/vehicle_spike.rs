@@ -26,9 +26,10 @@ fn the_spike_tank_has_the_measured_counts() {
     assert_eq!(f.materials, 1);
     assert_eq!(f.textures, 1);
     assert_eq!(f.texture_side, 512);
-    // No `team` material: the player colour is the mask in the texture, inside its 3 to 25 % band.
+    // No `team` material: the player colour is the mask in the texture, inside its 3 to 25 % band,
+    // pinned near the measured 4.4 %.
     let share = f.mask_share.expect("the texture carries a team mask");
-    assert!((0.03..=0.25).contains(&share), "{share}");
+    assert!((0.03..=0.06).contains(&share), "{share}");
     let (lo, hi) = f.bounds.expect("bounds");
     // Front +X, ground at Y = 0, inside the 6 m footprint of size 1.5 cells (unit_defs.ron kind 20).
     assert!(lo.y.abs() < 0.05, "{lo}");
