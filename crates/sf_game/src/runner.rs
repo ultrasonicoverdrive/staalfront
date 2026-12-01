@@ -4207,6 +4207,25 @@ fn ai_level_line(level: &str, match_name: &str, ais: usize) -> Result<String, St
     }
 }
 
+/// Which photo tiles a scene hands the renderer (`--terrain-photo`, WP11.10-0): `None` without the
+/// flag (the default game draws the generated terrain), the loaded set with it, and `None` with a
+/// report when the set fails to load.
+fn terrain_photo_set(
+    options: &Options,
+    asset_root: &std::path::Path,
+) -> Option<sf_render::terrain_photo::PhotoSet> {
+    if !options.terrain_photo {
+        return None;
+    }
+    match sf_render::terrain_photo::PhotoSet::load(asset_root) {
+        Ok(set) => Some(set),
+        Err(e) => {
+            eprintln!("sf_game: --terrain-photo: {e}; the generated terrain stays");
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -4956,24 +4975,5 @@ mod tests {
             Outcome::Resumed,
         ]);
         assert_eq!(left, [Outcome::Quit, Outcome::Changed(Change::Palette)]);
-    }
-}
-
-/// Which photo tiles a scene hands the renderer (`--terrain-photo`, WP11.10-0): `None` without the
-/// flag (the default game draws the generated terrain), the loaded set with it, and `None` with a
-/// report when the set fails to load.
-fn terrain_photo_set(
-    options: &Options,
-    asset_root: &std::path::Path,
-) -> Option<sf_render::terrain_photo::PhotoSet> {
-    if !options.terrain_photo {
-        return None;
-    }
-    match sf_render::terrain_photo::PhotoSet::load(asset_root) {
-        Ok(set) => Some(set),
-        Err(e) => {
-            eprintln!("sf_game: --terrain-photo: {e}; the generated terrain stays");
-            None
-        }
     }
 }
