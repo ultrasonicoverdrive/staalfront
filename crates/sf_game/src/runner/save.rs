@@ -101,18 +101,37 @@ pub fn prepare_load(options: &mut Options) -> Result<(), String> {
     options.scene = Scene::Match;
     if options.match_file.is_none() {
         let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
-        let name = Path::new(&header.identity.name);
-        let file = if name.is_absolute() {
-            name.to_path_buf()
-        } else {
-            assets.join(name)
-        };
+        let file = saved_match_path(&header.identity.name, &assets).ok_or_else(|| {
+            format!(
+                "cannot load {}: {}",
+                path.display(),
+                SAVED_PATH_OUTSIDE_ASSETS
+            )
+        })?;
         options.match_file = Some(Some(file));
     }
     if options.ai_level.is_none() {
         options.ai_level = header.identity.ai_level;
     }
     Ok(())
+}
+
+/// Why a match path in section `I` is not followed on `--load` without `--match` (WP13.1h).
+pub(super) const SAVED_PATH_OUTSIDE_ASSETS: &str =
+    "the save names its match by a path outside the assets; give --match";
+
+/// The match file a save's section `I` names, under `assets` (WP13.1h): only a relative path of plain names. An
+/// absolute path, a drive or root, or a `..` would let a hand-made file make `--load` read any file on the disk;
+/// it is `None`, and the player gives `--match` (the load then checks the name against the file as before).
+pub(super) fn saved_match_path(name: &str, assets: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let rel = Path::new(name);
+    let plain = !name.is_empty()
+        && !name.contains('\\')
+        && rel
+            .components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+    plain.then(|| assets.join(rel))
 }
 
 /// Where [`write_atomic`] puts the bytes before they take the file's name: beside it, in the same directory.

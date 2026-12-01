@@ -3640,7 +3640,7 @@ What it does not settle:
   700-tick battle with every projectile kind and a job behind the service at two ticks.
 * Not saved yet (WP13.1c-2): buildings, economy, production, power, repair, vision, outcome; so
   `defences` (power), `vision_targeting` (vision) and `repair_sell` (economy) still refuse.
-* Known gap (for 13.1h): a projectile's or wreck's owner and a projectile's heading are not checked
+* Known gap (decided in WP13.1h, rows 8 and 10 of `docs/rules/save.md` "WP13.1h: hand-made files"): a projectile's or wreck's owner and a projectile's heading are not checked
   (any value is reachable or harmless); the slack of a straight or arcing shell past the map edge
   (`STEP_SLACK`) is a reasoned bound, not a measured one.
 
@@ -3933,8 +3933,9 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
   the 13.1e and 13.1h lists: `docs/rules/save.md`.
 * The gate `vision` is gone and no gate is left: every world saves. `match`, `vision` and
   `vision_targeting` save every 97 ticks and continue to their pins (`save_vision.rs`); the world of
-  every CI scenario saves at tick 97, the 15 `ai_*` scenarios stepped without their AI
-  (`every_ci_scenario_world_saves`). World and AI together is WP13.1e.
+  every CI scenario saves at tick 97, the 15 `ai_*` scenarios stepped there
+  without their AI, which shows only that their world saves (`every_ci_scenario_world_saves`; with their AI:
+  `ai_scenario_worlds_save_with_their_ai`). World and AI together is WP13.1e.
 * No pin moved; no change in the simulation's behaviour.
 * Gaps: a player index without a picture, a structure in sale stamping nothing and a stamp refused at
   the cap are reached by no CI scenario at a save tick (round trips through `World::step` in
@@ -4001,7 +4002,7 @@ Branch `wp/11.6d-decor`, built on `wp/11.6p-palette` (the realistic palette and 
   the one save point (after the arrivals of the tick, before the thinks); `Finished::log`; `resume` from a
   loaded save; `replay_log`; `Arrivals::schedule_due_logged` and `skip_to`; `build_fresh_world` for a recorded
   game (the game's world before its starting objects and first tick).
-* **Tests** (`tests/save_game.rs`): all 49 CI scenarios through save files every 97 ticks, world and AIs
+* **Tests** (`tests/save_game.rs`): all 48 CI scenarios through save files every 97 ticks, world and AIs
   continuing to the pin (the 15 `ai_*` with their AI in every save, AI digests, commands and log equal to the
   run without saves); a two-AI variant of `ai_raid`; `ai_raid` at every tick in release (5599 saves, 243 s on
   the container, load 6-7) and its first 200 ticks in every build; a recorded `m1_duel` game through saves,
@@ -4112,7 +4113,7 @@ First step of the photoreal route (Tijmen, 28-11-2026; `PLAN.md` Phase 11, WP11.
 * **Behaviour measured.** Ellipse size = the model's drawn bounds times the class factor (`the_size_follows_the_bounds_the_class_and_the_model_scale`, and in pixels `the_size_follows_the_footprint_and_the_facing_turns_it`); turned with the facing; centred on the middle of the model's box; the four corners on the terrain under them (a first version tilted one plane through the centre and lost half its ellipse under a rise, which the pixel test caught); none for structures; none for a unit the player does not see (`a_unit_the_player_does_not_see_has_no_shadow`); never lightens a pixel and is drawn before the models, which write depth (the test asserts `lighter == 0` and the counts, not model pixel equality) (`the_army_at_the_rally_point_stands_on_its_shadows_at_three_zooms`).
 * **Cost (release, test map, alternating five rounds, container shared with two other builds, so noisy; ranges are min-max over the five rounds).** `Instancer::build` (five terrain samples per unit), shadows off -> on: 200 units 12.0-15.0 us -> 47.7-51.3 us (per round 3.4 to 4.0 times, +36 us); 500 units 30.1-70.7 us -> 137.1-261.8 us (per round 2.9 to 8.7 times, +0.1 to +0.2 ms, a small share of a 16 ms frame). `upload_units`: 200 units 2.8-10.3 us -> 5.2-6.7 us; 500 units 5.3-11.6 us -> 9.6-43.5 us. Whole offscreen frame on the software adapter: 200 units 25.7-40.0 ms -> 27.9-32.6 ms; 500 units 33.2-41.5 ms -> 40.3-48.9 ms. **The frame figures are noise, not a cost**: lavapipe rasterises on the CPU, the ranges overlap, and at 200 units the 'on' range even lies below the 'off' one at the top. Only the `build` figures are a clean signal. The bench samples `map.height_at` (the heightmap), not the game's `TerrainGround::height` (f64), so the real per-sample cost may differ. The real GPU cost and the fps requirement (PLAN §13) are not measured here; the laptop benchmarks M0b/M0c check them. Reproduce: `cargo test --release -p sf_render --test shadow_screenshot what_the_shadows_cost -- --ignored --nocapture`.
 * **Pins.** One golden moved: `crates/sf_render/tests/golden/glb_testpack_close_320.png` (shadows now under the test pack's units: ratio 0.0861 of the pixels differ, largest channel step 76); with `enabled: false` in the look the old golden matches with ratio 0.0000 and step 0, so the shadow is the whole cause. Re-pinned. `icons_screenshot::the_icon_overlay_blends_over_the_model_and_never_takes_a_model_pixel` counts model pixels against the empty ground, so it switches the shadows off for its instancer (comment in the test). No other test in `sf_data`, `sf_render` or `sf_game` moved; `sf_sim/tests/golden.rs`, every `assets/scenarios/*.expected` (release `--expect`, all 48 CI scenarios) and `scripts/check-sim-determinism.sh` are unchanged and pass.
-* **Not done / gaps.** No shadow maps or light direction (a later WP), no structure shadows, no ambient occlusion on the models. No picture of a vessel (the `match` scenario has none; the class and the numbers are tested, the look on water is not seen). Infantry have no sway in the engine, so the blob stays under the unit's ground point; a hip-following offset waits for skinned walks (WP11.7e). The decal is flat between its four corners, so it can sink a little into a rise or float over a dip inside one ellipse. At the farthest zoom the effect is tens of pixels.
+* **Not done / gaps.** No shadow maps or light direction (a later WP), no structure shadows, no ambient occlusion on the models. No picture of a vessel (the `match` scenario has none; the class and the numbers are tested, the look on water is not seen). Infantry have no sway in the engine, so the blob stays under the unit's ground point; a hip-following offset waits for skinned walks (WP11.7e). The decal is flat between its four corners, so it can sink a little into a rise or float over a dip inside one ellipse. Culling grows a tile by the model footprint only; a shadow reaches about 2.2 times further, so a shadow at the frustum edge can pop in a moment after its model (see `docs/rules/shadow_look.md`). At the farthest zoom the effect is tens of pixels.
 
 ### WP11.7b notes: base-colour textures in the renderer (28-11-2026)
 
@@ -4151,3 +4152,113 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
   is replaced by a budget per class (`class::texture_budget`).
 * **Gaps**: no other texture slots (normal, PBR: later WP), no team mask (WP11.7c), no skinning (WP11.7e); texture
   alpha ignored.
+
+### WP11.7c notes: the team colour from a mask in the texture (29-11-2026)
+
+Second engine step of the photoreal route (Tijmen 28-11-2026). No existing model has a mask, so nothing visible changes.
+
+* **Where the mask lives: the alpha channel of the base-colour PNG** (mask = `1 - alpha`). Chosen over a second
+  single-channel texture: no extra memory (the byte is already in the texture and in every mip; the old code stored
+  it and ignored it), no size to validate (same image), no glTF extension, no second slot in the material bind
+  group, and Blender exports it as an RGBA PNG without an add-on. An opaque or alpha-less image (and the white
+  texel) has mask 0, so every untextured and every WP11.7b model renders as before.
+* **Shader** (`scene.wgsl`): `albedo = select(vertex x base, mix(vertex x texel, player x shade, mask), mask > 0)`,
+  `shade` = Rec. 709 luminance of the texel times that of the vertex colour (baked AO). Team vertices get mask 0
+  (`select`, not a mix by 0), so their path is `in.color * 1.0`, unchanged. The picture
+  `docs/screenshots/wp11.7c/team_mask.png` (written by `the_team_mask_picture`, `SF_SAVE_SHOTS=<dir>`): left the
+  painted texture colours (red cloth top-left, white team patch top-right, a bright and a dark grey team patch
+  bottom-left, green cloth bottom-right), then the model drawn with a blue and with an orange player colour: the
+  cloth quadrants are equal in both, the team patches follow the player colour, and the dark grey patch stays darker
+  than the bright one. Orthographic software render, 64 px, 4x nearest; there is no game tick in it.
+* **Loader**: `BaseTexture::has_mask()` and `is_team_texel` (alpha < 128, used by the count). A masked image on a
+  material with `alphaMode` `BLEND` or `MASK` is refused with "set alphaMode to OPAQUE"; an opaque image on a blending
+  material still loads. The message for a texture on the `team` material now points at the alpha channel.
+* **`sf_asset_check`**: the mask is not a separate entry in the texture budget because it is the same image
+  (`textures` counts it). New rule `team-mask` (warn): share of visible texels outside 3-25 % (visible = centres
+  inside a LOD0 UV triangle; team vertices have zero UVs, so their triangles are degenerate and add no coverage; tiled UVs folded back; `TEAM_MASK_SHARE`, documented start
+  value). A faction model with a mask and no `team` material passes the `team` rule and is not measured by the
+  top-down `team-share` rule; a neutral model with a mask fails `team`. `Facts::mask_share` carries the number.
+* **Tests**: `glb_texture.rs`: `the_mask_texels_take_the_player_colour_and_the_rest_keeps_the_texture` (two player
+  colours, compared with the vertex-colour path of an untextured quad: masked texels = player x texel brightness
+  within 2/255, cloth equal to the texture and equal in both colours, bright half brighter than dark half),
+  `a_half_mask_blends_texture_and_player_colour`, `team_vertices_ignore_the_mask`, `an_opaque_texture_has_no_mask`,
+  `the_loader_refuses_a_mask_that_says_two_things`, `the_team_mask_picture`; `texture.rs` unit test of the alpha
+  helpers; `sf_asset_check/tests/rules.rs` four `team-mask` tests. The shader-string tests in `screenshot.rs` and
+  `the_white_texel_multiplies_by_exactly_one` follow the renamed return line (`albedo * lit`); the latter still
+  compares the shipped shader with the same shader without the texture/mask term (now `in.color * lit`) byte for
+  byte on the untextured frame (software adapters only, as before).
+* **Mutations** (shader or code changed in place, each test run, each reverted): mask ignored (`mask = 0`) fails
+  `the_mask_texels_...` and `a_half_mask_...`; mask inverted (`select(sample.a, ...)`) fails those two plus
+  `the_team_mask_picture`, `the_white_texel_multiplies_by_exactly_one` and `uvs_outside_the_unit_square_repeat`;
+  team colour without the texel shading (`shade = 1.0`) fails `the_mask_texels_...` (the dark half no longer
+  darker); mask applied to team vertices fails `team_vertices_ignore_the_mask`; team vertices textured
+  (`base = texel`) fails `team_vertices_are_never_textured` and `team_vertices_ignore_the_mask`; the `alphaMode`
+  check removed fails `the_loader_refuses_a_mask_that_says_two_things`; the asset-check band widened to 0-100 %
+  fails `a_team_mask_outside_the_band_warns` and `the_mask_share_counts_only_the_texels_the_uvs_use`.
+* **Fix round (29-11-2026, pre-review sweep)**: (1) `has_mask()` now means "at least one texel with alpha
+  < 128", the threshold the share uses; `has_alpha()` (any alpha < 255) drives the `BLEND`/`MASK` refusal; the
+  `team` rule is satisfied only by a mask share above 0 (`a_faint_alpha_is_no_team_region`: alpha 200 everywhere
+  fails `team`, alpha 127 everywhere passes it with share 1.0). (2) Shader terms pinned by renders:
+  `the_vertex_colour_shades_the_team_region` (coloured vertex factor), `the_masked_texel_gives_its_luminance_and_not_its_hue`
+  (red texel = grey of equal Rec. 709 luminance = player x luminance, weights as literals in the test),
+  `a_half_mask_blends_texture_and_player_colour` (coloured texel). (3) Asset-check branches pinned: the all-texels
+  fallback, tiled UVs (shift +3 and -2 tiles give the same share), a model with both a `team` material and a mask,
+  the band and the brightness limit as constants. The skip of team-vertex triangles in the coverage was removed: the
+  loader gives team vertices zero UVs (a degenerate triangle the area test already skips), so no test could tell it
+  apart. "Visible" = UV-covered texels, overlaps counted once. (4) `the_mips_keep_the_mask`. (5) tRNS PNGs are
+  refused (`a_trns_png_is_refused`). (6) New `team-mask` warning for team texels near black (`TEAM_MASK_MIN_BRIGHTNESS`
+  16, `a_mask_whose_colour_was_dropped_to_black_warns`) and a line in `docs/art-style.md`. (7) The `player` varying
+  is `@interpolate(flat)`. (8) The 3-25 % band was pinned only through the message text of the warning; it is now also
+  pinned as the constant `TEAM_MASK_SHARE` (`the_band_and_the_brightness_limit_are_pinned`), while the edge cases of
+  the share (exactly 3 % or 25 %) are still untested.
+* **Gaps**: the 3-25 % band is a start value, not tuned on a real uniform (there is none yet); the brightness
+  rule ignores the hue painted in the masked region; no mask on the team material itself (refused); the mask is
+  seen at the sampler's linear filtering and mips (alpha averaged as stored), so a very small team patch fades in
+  the far mips, which is wanted but not measured here; no cost measurement of the extra shader work (a select and a
+  dot per fragment): not claimed.
+
+## WP13.1h: save input hardened against hand-made files (29-11-2026)
+
+* **Inventory**: every open 13.1h point in one table, `docs/rules/save.md` "WP13.1h: hand-made files" (19 rows):
+  3 fixed, 2 tested, 14 kept, each kept row with the line of code that makes the looser value harmless. Nothing
+  left for a 13.1h-2.
+* **Fixed**: `Route::restore` refuses ticket 0 for a `Wanted` route and an `Active` route that is not complete
+  (`a_route_that_waits_for_a_search_needs_a_ticket`, and through `World::restore`
+  `a_waiting_route_without_a_ticket_is_refused_by_the_world_restore`); a remembered AI id of a later generation
+  than its slot is refused, an older one kept (`SaveBounds::generations`, new read-only `World::slot_generation`;
+  in `every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound`); `--load` without `--match`
+  follows only a relative match path of plain names from section `I` (`saved_match_path`,
+  `a_saved_match_path_outside_the_assets_is_not_followed`, `prepare_load_does_not_follow_a_match_path_outside_the_assets`).
+* **Sweep** (`tools/sf_headless/tests/save_fuzz.rs`, seeded, no clock in the simulation; a wall-clock limit per
+  mutant is the hang guard): cut points, seeded bit flips and swaps per section of the world, each AI and the file
+  sections `I`/`A`/`L`/`H`. Each mutant is refused, stopped by `resume`, or runs 12 ticks and round-trips (saved,
+  loaded and run again to the same checksum and AI digests). Full sweep (release): 18 saves, mutants
+  cut 1,375,921 / flip 17,664 / swap 306, refused 1,388,193, stopped 0, ran 5,698, failed 0 (3,619 s). Sample in
+  every build: `ai_raid` at tick 61, 79/92/17 mutants, about 30 s in a debug build. Section
+  `H` of the game is swept apart in `sf_game` (`every_cut_and_flip_of_the_host_state_is_refused_or_reads_back`).
+* No save format, pin or checksum moved: the new checks refuse only values no save the game writes holds.
+* Gaps: memory use of a mutant is not measured; nothing past 12 ticks after a load is checked; the looser bounds of
+  the table stay.
+
+### WP11.7e-1 notes: skinned meshes and baked clips in the renderer (29-11-2026)
+
+Engine part of the walking figures (Tijmen 28-11-2026, "Makehuman"); 11.7e-2 puts clips on unit states. Render side only: nothing in `crates/sf_sim/`, `sf_ai` or any unit number changed; no shipped model is skinned yet, so the game looks the same.
+
+* **Built.** `sf_render::skin` (limits, `SkinVertex`, `AnimInstance`, `BakedAnimation`, `bake`, `skin_point` = the CPU copy of the shader, `Animator::pose`), `skin_gpu.rs` (the baked texture per model as group 2, vertex buffers 3 and 4), loader support in `glb.rs` (one skin, LINEAR/STEP clips baked at 30 fps into an `Rgba32Float` texture, row 0 the rest pose, three texels a joint), `vs_skinned` in `scene.wgsl` (linear blend skinning with matrices, blend of two neighbouring frames, loop to frame 0) and a skinned pipeline beside the rigid one (`Renderer::set_mesh_animation`, `animation_stats`, `DrawStats::skinned_*`). Bounds hold every baked frame. Rules: `docs/conventions.md` §12.
+* **Tests.** `crates/sf_render/tests/skinning.rs` (13 + one ignored measurement), `src/skin/tests.rs` (6), `tools/sf_asset_check/tests/skinned.rs` (2). Every existing golden and screenshot test unchanged; 48 CI scenarios pass `--expect` in release; determinism lint ok.
+* **Cost.** 500 skinned bars in one draw on lavapipe 128x128: 3.9-5.4 ms per frame against 2.3-3.0 ms for the same mesh rigid (five alternating rounds, load 8-9). GPU timer: timestamps enabled but no results offscreen, so no GPU figure. Baked texture of the test bar 4,608 B (4,896 B after fix round 1); a 64-joint model with 60 s of clips about 5.5 MB. Frame build (`what_the_shadows_cost`, 200/500 units) branch/main/branch: build and upload ranges overlap (noise on a shared container).
+* **Fix round 1 (29-11-2026).** A clip has `frames + 1` rows, the last its last key, so a one-shot clip ends on it (`Animator::pose(.., false)` holds `pos = frames`); joint matrices must be rotation x uniform scale (mirror, non-uniform scale and shear refused), which keeps the normals and the bounds exact; `reserve_units` reserves the animation buffers too (not covered by a test). New tests in `skinning.rs`: two-joint blend (CPU and GPU), normals after a turn (GPU), the skinned node's transform ignored and the root's kept, joint order from the skin list, a non-engine axis convention, bounds with a scaled joint, the refusals (non-uniform scale, mirror, a second skin, a skinned level root). The test bar's texture is now 6 x 51 texels, 4,896 B. A skinned mesh cannot be a static scene object: `SceneObject` takes a built-in `MeshKind`, never skinned.
+* **Gaps.** No route yet from an entity to its instance index for `set_mesh_animation` (the `Instancer` culls and orders instances per mesh and level; WP11.7e-2). No cross-fade between clips; no dual quaternions. A rigid mesh or an anchor (`muzzle*`, `fx_*`) under a joint stays at its rest place. Joints only under `_LOD0`. A bone with a non-uniform scale or a mirror is refused (as `joint k (...)` or `part <bone>: ...`). Morph targets and CUBICSPLINE refused. WP11.7c (#174) adds a `player` varying: whoever merges second sets it in `vs_skinned` too (comment there).
+
+### WP11.7e-2 notes: clips on unit states (29/30-11-2026)
+
+Skinned unit models play the clip that fits what the unit does; render side only (`sf_render::anim`, `sf_game::anim_book`, `assets/config/anim_look.ron`), `sf_sim` and `sf_ai` untouched. Rules, clip names, stride speed, phase, time source and fallbacks: `docs/conventions.md` section 12, "Unit animation".
+
+* **Built.** `AnimState` idle/walk/fire/die and `ClipTable` (exact clip names, fallback to `idle`, then the bind pose); `AnimPose::resolve` picks the state at the frame's clock (die > fire > walk > idle); the `Instancer` asks an `AnimSource` per unit and fills a clip-and-time list beside the instance list of each skinned mesh, `Renderer::upload_units` uploads it with the instances (one fill, no double upload). `AnimBook` in `sf_game` reads each tick's `Motion`s (walk), the effects queue's shown `Fire` events and the snapshot's `Death`s (a unit destroyed without a wreck lies dying: plays `die`, holds 4 s). Clock = `(tick - 1 + alpha) * period`, so a pause holds the clips and a test sets the clock. Dev look entry: `sf_game --anim-trial` draws `rifleman` with `assets/dev_anim_v1/trial_rig.glb` (written by `skinned_writer::trial_figure`, a test compares file and generator); the default look has no skinned role (`anim_trial_look.rs`).
+* **Tests.** `sf_data` `anim_look` (pinned file, range checks); `sf_render` `anim` unit tests and `tests/unit_clips.rs` (file = generator, clip rows 1/62/93/109, stride 0.95 m per step = the 1.9 m/s of the config, the planted foot on the ground, loops close, one-shots end, fallbacks, exact names); `sf_game` `anim_book/tests.rs` (walk, rate and clamp, hold, fire length and its win over walking, die once and hold then gone, no die for wreck/structure/vanished, rigid sets untouched, phase hash pinned, clock), `tests/anim_screenshot.rs` (six units at a fixed clock through `feed`, `on_fire`, `build_frame`, `upload_units`, pixels per column; images in `docs/screenshots/wp11.7e-2/`), `tests/anim_trial_look.rs`.
+* **Mutations tried** (each reverted): walk never chosen -> 5 `anim_book` tests fail (`a_unit_that_moved_walks_and_one_that_stood_idles` among them); `Die` made a looping state -> `a_destroyed_unit_dies_once_holds_and_then_goes` and `the_names_and_loops_are_pinned` fail; the instancer ignoring the pose -> `what_the_instancer_draws_follows_the_state`, `a_destroyed_unit_dies_once_holds_and_then_goes` and both screenshot tests fail.
+* **Cost** (`cargo test --release -p sf_game --test anim_bench -- --ignored --nocapture`, 200 units, a third walking, 10 shots every 20 ticks, about 8 corpses at a time in the skinned scene, software adapter, container shared with other builds, five alternating rounds, mean and min..max in us; fix round 1, after the rigid set skips the clip bookkeeping): per tick `skinned` (`AnimBook::feed`) 7.55 (7.40..7.72), `rigid, update_tick only` (the per-tick hand-over of before this WP) 4.41 (3.98..5.39), `rigid default` (`feed_deaths`, the path the game takes now with no skinned model) 4.14 (3.96..4.35); `on_fire` 0.04 / 0.03 / 0.04 (the middle figure is the timer's own cost, it makes no call); `build_frame` 26.49 (25.89..27.13) / 23.33 (20.88..31.34) / 21.70 (21.13..22.25); `upload_units` 23.55 (22.83..23.99) / 24.24 (23.06..27.73) / 23.30 (22.76..23.94). Only the tick row compares old and new code: the skinned tick range lies clear of the old hand-over (about +3 us per tick for the state mapping and corpses), the default path's tick range overlaps it. Both rigid scenes run this WP's `build_frame` and `upload_units`, so their frame rows are the same code twice and their gap is container noise; the pre-WP per-frame code was not measured. Draw calls: 1 dynamic draw, about 200 instances, all skinned in the skinned scene. The rigid scenes use the set v3 rifleman (a different mesh), so these are CPU times of the instancing path, not of the shader; no fps statement.
+* **Quaternius Universal Animation Library**: UAL 1 (Standard, v3.0, 16-06-2026) and UAL 2 (Standard) from quaternius.itch.io (the free "Standard" zip through the page's own download button), licence file "CC0 1.0 Universal", the pages say CC0. Not used: both have one mannequin of 65 joints (limit 64) and 13,744 triangles in two meshes (budget 1,500); no rifle clips (UAL 1 has `Pistol_Idle_Loop`, `Pistol_Shoot`, `Walk_Loop`, `Death01`; UAL 2 has none for guns). Nothing from the download is in the repo.
+* **Gaps.** No cross-fade; one clip drives the whole body, so a shot while walking stops the legs. One stride speed for all skinned models. The dying unit is not hidden by fog and cannot be selected; `SimSnapshot::deaths` is lossy, so a death can still vanish without the animation. Vehicles keep their wreck path and get no die clip. The roster's real infantry (11.7f) and the MakeHuman soldier (PR #176): a rig with the names `idle`, `walk`, `fire`, `die` would work as is; whether the MakeHuman rig can carry such clips was not checked. Not tested on a real window, only offscreen.
+
+**WP11.7e-2 fix round 0 (30-11-2026).** After a read-only sweep: (1) with no skinned model the game does no animation work (`feed_deaths` only hands the motions over, the frame carries no clock, `on_fire` returns at once); (2) the bench has the default-path column and ranges (above); (3) conventions §12 now says there is no game-speed setting and the clock is wall time while the sim keeps up, and the pause test runs through `interpolation_alpha`; (4) a corpse is inert (`Motion::with_inert`: no pick, highlight, rectangle or icon), keeps its shadow, and its id follows the highest slot so no per-slot table grows; (5) a shot is matched to the unit in its slot by player and place; (6) runner-level tests (`runner/anim_tests.rs`): default game does no work, trial look tracks units, a restart gets a new book, a load starts with nothing dying; (7) mutation pins, (8) a stale comment. Mutations tried and caught: no `self.anims = anims` (`a_new_scene_starts_with_a_book_of_its_own`), no `e.seen` check (`a_death_note_for_a_unit_that_is_still_there_is_ignored`), `pose` matching the slot only (`a_slot_taken_by_a_newer_unit_is_not_the_old_one`), `--anim-trial` not parsed (`the_anim_trial_flag_is_off_by_default_and_is_not_a_scene_flag`), unseen units kept in the book (`a_shot_of_a_unit_that_is_not_seen_or_not_there_starts_nothing`), a corpse not inert (two pick/icon tests), the inactive path still reading (`with_no_skinned_model_the_book_reads_nothing`).

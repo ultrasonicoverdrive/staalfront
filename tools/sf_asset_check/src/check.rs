@@ -26,6 +26,15 @@ pub const LODS: usize = 3;
 pub const MAX_MATERIALS: usize = 6;
 /// The `team` material covers this share of the top-down visible area of LOD0.
 pub const TEAM_SHARE: (f64, f64) = (0.20, 0.40);
+/// The team mask in a base-colour texture (WP11.7c) covers this share of the texels the UVs
+/// actually use. A documented start value, not final (`docs/art-style.md`): below 3 % the
+/// player colour is a speck at game distance, above 25 % the texture is mostly flat player
+/// colour and the uniform loses its own look.
+pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.25);
+/// The team texels (alpha < 128) of a mask should keep their colour: a mean of the three sRGB
+/// channels below this (of 255) means the PNG saver dropped the colour under alpha 0 (the
+/// player colour would then be drawn black). A warning, not a failure.
+pub const TEAM_MASK_MIN_BRIGHTNESS: f64 = 16.0;
 /// The lowest point may be this far (metres) from `Y = 0` without a remark.
 pub const GROUND_OK: f32 = 0.05;
 /// Beyond [`GROUND_OK`] up to here is a warning, past it a failure.
@@ -88,10 +97,26 @@ pub struct Facts {
     /// Distinct base-colour textures over all LODs and the largest side of any (0 without).
     pub textures: usize,
     pub texture_side: u32,
+    /// A skinned model (WP11.7e-1): its joints and the baked animation texture (width, height in
+    /// texels, bytes); `None` for a rigid model. The baked texture counts in the texture budget.
+    pub skin: Option<SkinFacts>,
     /// Team share of the top-down view per LOD (only for models with a team material).
     pub team_share: Vec<Option<f64>>,
+    /// Share of the visible texels (those a LOD0 triangle's UVs cover) that the team mask
+    /// marks, over all masked textures; `None` when no texture carries a mask.
+    pub mask_share: Option<f64>,
     /// Bounding box of LOD0 in engine axes.
     pub bounds: Option<(Vec3, Vec3)>,
+}
+
+/// What a skinned model brings (WP11.7e-1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkinFacts {
+    pub joints: u32,
+    pub clips: usize,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -221,6 +246,7 @@ impl Run {
         };
         if let Some(m) = &model {
             self.textures(&doc, m);
+            self.team_mask(m);
         }
         let geoms: Vec<LevelGeom> = model
             .iter()
@@ -396,8 +422,28 @@ impl Run {
                 }
             }
         }
-        let side = seen.iter().map(|t| t.width().max(t.height())).max();
-        self.report.facts.textures = seen.len();
+        // The baked animation of a skinned model is a texture too (one per model, shared by its
+        // levels): it counts in the number and its longer side in the side budget.
+        let baked = model
+            .levels
+            .iter()
+            .flat_map(|l| &l.parts)
+            .find_map(|p| p.mesh.animation.as_deref());
+        self.report.facts.skin = baked.map(|b| SkinFacts {
+            joints: b.joints,
+            clips: b.clips.len(),
+            width: b.width(),
+            height: b.height(),
+            bytes: b.gpu_bytes(),
+        });
+        let baked_side = baked.map(|b| b.width().max(b.height()));
+        let side = seen
+            .iter()
+            .map(|t| t.width().max(t.height()))
+            .chain(baked_side)
+            .max();
+        let count = seen.len() + usize::from(baked.is_some());
+        self.report.facts.textures = count;
         self.report.facts.texture_side = side.unwrap_or(0);
         // Counted on the file's image indices, not on the decoded content: two identical images
         // that are both base colour are not "unused".
@@ -411,7 +457,7 @@ impl Run {
             );
         }
         let Some(class) = self.classified.as_ref().map(|c| c.class) else {
-            if !seen.is_empty() {
+            if count > 0 {
                 self.report.warn(
                     "textures",
                     "no budget class (see `class`), so the texture budget is not checked".into(),
@@ -435,14 +481,119 @@ impl Run {
                 );
             }
         }
-        if seen.len() > budget.max_count {
+        if let Some(b) = baked
+            && b.width().max(b.height()) > budget.max_side
+        {
             self.report.fail(
                 "textures",
                 format!(
-                    "{} textures; the {} budget is {}",
-                    seen.len(),
+                    "the baked animation is {}x{} texels; the {} budget is {}x{}",
+                    b.width(),
+                    b.height(),
+                    class.name(),
+                    budget.max_side,
+                    budget.max_side
+                ),
+            );
+        }
+        if count > budget.max_count {
+            self.report.fail(
+                "textures",
+                format!(
+                    "{} textures{}; the {} budget is {}",
+                    count,
+                    if baked.is_some() {
+                        " (the baked animation included)"
+                    } else {
+                        ""
+                    },
                     class.name(),
                     budget.max_count
+                ),
+            );
+        }
+    }
+
+    /// The team mask (WP11.7c): the share of the visible texels it marks, against
+    /// [`TEAM_MASK_SHARE`]. "Visible" = the texels covered by the UVs of a LOD0 triangle (a
+    /// texel under several triangles counts once; team vertices carry zero UVs, so their
+    /// triangles are degenerate and add no coverage); a masked texture no LOD0 part uses counts all its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
+    /// to the texture budget: `textures` already counts those bytes.
+    fn team_mask(&mut self, model: &LoadedModel) {
+        let Some(level0) = model.levels.first() else {
+            return;
+        };
+        let mut masked: Vec<&BaseTexture> = Vec::new();
+        let mut faint = false;
+        for level in &model.levels {
+            for part in &level.parts {
+                if let Some(t) = part.mesh.texture.as_deref() {
+                    faint |= t.has_alpha() && !t.has_mask();
+                    if t.has_mask() && !masked.contains(&t) {
+                        masked.push(t);
+                    }
+                }
+            }
+        }
+        if faint {
+            // The shader blends by the exact alpha, so such an image shifts the colours towards
+            // the player colour although it marks no team region.
+            self.report.warn(
+                "team-mask",
+                "a texture has alpha below 255 but never below 128: it marks no team region, yet the shader blends its colour towards the player colour by that alpha; make it fully opaque or paint a real mask".into(),
+            );
+        }
+        if masked.is_empty() {
+            return;
+        }
+        let (mut team, mut visible, mut colour_sum) = (0u64, 0u64, 0u64);
+        for t in masked {
+            let (w, h) = (t.width() as usize, t.height() as usize);
+            let mut covered = vec![false; w * h];
+            for part in &level0.parts {
+                if part.mesh.texture.as_deref() == Some(t) {
+                    cover_uv_triangles(&part.mesh, w, h, &mut covered);
+                }
+            }
+            if !covered.contains(&true) {
+                covered.fill(true);
+            }
+            for y in 0..t.height() {
+                for x in 0..t.width() {
+                    if covered[y as usize * w + x as usize] {
+                        visible += 1;
+                        if t.is_team_texel(x, y) {
+                            team += 1;
+                            let at = (y as usize * w + x as usize) * 4;
+                            colour_sum += t.rgba()[at..at + 3]
+                                .iter()
+                                .map(|&c| u64::from(c))
+                                .sum::<u64>();
+                        }
+                    }
+                }
+            }
+        }
+        let share = team as f64 / visible.max(1) as f64;
+        self.report.facts.mask_share = Some(share);
+        let (lo, hi) = TEAM_MASK_SHARE;
+        let brightness = colour_sum as f64 / (3 * team.max(1)) as f64;
+        if team > 0 && brightness < TEAM_MASK_MIN_BRIGHTNESS {
+            self.report.warn(
+                "team-mask",
+                format!(
+                    "the team texels are near black (mean {brightness:.0} of 255): the colour under alpha 0 was probably dropped when saving, so the player colour would draw black; keep it (GIMP: save colour values from transparent pixels)"
+                ),
+            );
+        }
+        if share < lo || share > hi {
+            self.report.warn(
+                "team-mask",
+                format!(
+                    "the team mask marks {:.1} % of the visible texels, the brief asks {:.0} to {:.0} %",
+                    share * 100.0,
+                    lo * 100.0,
+                    hi * 100.0
                 ),
             );
         }
@@ -534,19 +685,32 @@ impl Run {
     fn team(&mut self, doc: &DocInfo, geoms: &[LevelGeom]) {
         let Some(name) = &self.name else { return };
         let has_team = doc.has_team_material();
+        // A mask counts as team colour only if some visible texel is a team texel.
+        let has_mask = self.report.facts.mask_share.is_some_and(|s| s > 0.0);
         let needs = name.faction.needs_team();
         if !needs {
             if has_team {
                 self.report
                     .fail("team", "a neutral object has a material named team".into());
             }
+            if has_mask {
+                self.report.fail(
+                    "team",
+                    "a neutral object has a team mask in its texture".into(),
+                );
+            }
+            return;
+        }
+        if !has_team && has_mask {
+            // The team colour comes from the texture only; its share is the `team-mask` rule.
+            // The top-down view has no team triangles to measure.
             return;
         }
         if !has_team {
             self.report.fail(
                 "team",
                 format!(
-                    "a {} model needs a material named team",
+                    "a {} model needs a material named team (or a team mask in its texture)",
                     name.faction.prefix()
                 ),
             );
@@ -790,6 +954,67 @@ fn same_transform(a: &([f32; 3], [f32; 4], [f32; 3]), b: &([f32; 3], [f32; 4], [
     // q and -q are the same rotation.
     let dot: f32 = a.1.iter().zip(&b.1).map(|(p, q)| p * q).sum();
     close(&a.0, &b.0) && close(&a.2, &b.2) && dot.abs() >= 1.0 - EPS
+}
+
+/// Mark the texels of a `w` x `h` image whose centre lies inside a UV triangle of `mesh`
+/// (a triangle of team vertices has zero UVs, so it is degenerate and adds no coverage). A triangle outside the
+/// unit square is moved back by whole tiles (the sampler repeats), so tiled UVs count too.
+fn cover_uv_triangles(mesh: &sf_render::mesh::MeshData, w: usize, h: usize, covered: &mut [bool]) {
+    if mesh.uvs.len() != mesh.vertices.len() {
+        return;
+    }
+    for tri in mesh.indices.chunks_exact(3) {
+        let v = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+        // No test for team vertices: the loader gives them zero UVs, a degenerate
+        // triangle that the area test below skips.
+        let p = v.map(|i| (f64::from(mesh.uvs[i][0]), f64::from(mesh.uvs[i][1])));
+        let shift = (
+            ((p[0].0 + p[1].0 + p[2].0) / 3.0).floor(),
+            ((p[0].1 + p[1].1 + p[2].1) / 3.0).floor(),
+        );
+        let p = p.map(|(u, t)| ((u - shift.0) * w as f64, (t - shift.1) * h as f64));
+        let area = (p[1].0 - p[0].0) * (p[2].1 - p[0].1) - (p[2].0 - p[0].0) * (p[1].1 - p[0].1);
+        if area.abs() < 1e-12 {
+            continue;
+        }
+        let min_x = p
+            .iter()
+            .map(|q| q.0)
+            .fold(f64::MAX, f64::min)
+            .floor()
+            .max(0.0) as usize;
+        let max_x = (p
+            .iter()
+            .map(|q| q.0)
+            .fold(f64::MIN, f64::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(w);
+        let min_y = p
+            .iter()
+            .map(|q| q.1)
+            .fold(f64::MAX, f64::min)
+            .floor()
+            .max(0.0) as usize;
+        let max_y = (p
+            .iter()
+            .map(|q| q.1)
+            .fold(f64::MIN, f64::max)
+            .ceil()
+            .max(0.0) as usize)
+            .min(h);
+        for y in min_y..max_y {
+            for x in min_x..max_x {
+                let c = (x as f64 + 0.5, y as f64 + 0.5);
+                let edge = |a: (f64, f64), b: (f64, f64)| {
+                    ((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)) * area.signum()
+                };
+                if edge(p[0], p[1]) >= 0.0 && edge(p[1], p[2]) >= 0.0 && edge(p[2], p[0]) >= 0.0 {
+                    covered[y * w + x] = true;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

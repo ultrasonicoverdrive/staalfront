@@ -118,7 +118,7 @@ fn the_looks_say_what_the_types_are() {
     // WP11.6e: the muted look. Grass is dark olive (green leads, red close behind, blue far
     // behind), water a dark grey-teal (it can no longer be "blue" the way the bright water was:
     // that rule was `b > r + 40`; the teal that keeps Veyran grey-blue readable on it has
-    // `b > r + 25` and a green as strong as its blue), ore warm, the bridge a dark weathered timber.
+    // `b > r + 25` and a green as strong as its blue), ore warm, the bridge a dark red-brown timber.
     assert!(
         grass[1] >= grass[0] && grass[1] > grass[2] + 40.0,
         "grass is olive green"
@@ -409,8 +409,8 @@ fn the_minimap_colours_say_what_the_types_are() {
     // went are listed here: grass `g > r + 30` (olive: g is only level with r, b is far under),
     // water `b > r + 60` and `b > g + 30` (a grey-teal), the road `sum > rock + 100` (the rock
     // is a light grey now, the road a warmer, yellower tan: the road stays the lighter by
-    // luminance, no longer by 100 in the sum), the bridge `r > 160` and `r > b + 80` (a weathered
-    // grey-brown timber), and `road[2] > bridge[2] + 30` (the road is still paler: below, by 80
+    // luminance, no longer by 100 in the sum), the bridge `r > 160` and `r > b + 80` (the bridge is now
+    // a dark red-brown timber), and `road[2] > bridge[2] + 30` (the road is still paler: below, by 80
     // in the sum instead of 200).
     assert!(
         grass[1] >= grass[0] && grass[1] > grass[2] + 40,
@@ -435,7 +435,7 @@ fn the_minimap_colours_say_what_the_types_are() {
     );
     assert!(
         bridge[0] > bridge[2] + 20 && spread(bridge) < spread(ore) && spread(bridge) > spread(rock),
-        "the bridge is weathered grey-brown timber: warm, greyer than the ore, browner than the rock: {bridge:?}"
+        "the bridge is a dark red-brown timber: warm, greyer than the ore, browner than the rock: {bridge:?}"
     );
     assert!(
         sum(road) > sum(bridge) + 80 && lum(road) > lum(bridge),

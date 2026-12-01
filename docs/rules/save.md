@@ -440,7 +440,8 @@ Not checked, on purpose: the wrapping counters (`epoch`, sector epochs, tickets,
 `version`, `born`, the generations), which reach every value; the costs in the search arrays (added
 with saturation); flags. **A known gap**: beyond the rectangle above, the memory of a search in
 flight is checked for structure, not for being the search its job describes (for example that its
-costs are the costs of that search). A hand-made save can therefore make a job plan a strange route.
+costs are the costs of that search). A hand-made save can therefore make a job plan a strange route (kept in WP13.1h, row 11 of "WP13.1h:
+hand-made files").
 Single-bit flips of real saves are tried in `no_flip_in_the_path_sections_panics` (every bit
 of the first 48 bytes of `P`, `F`, `M`, then one bit in every 509th byte; each restored world steps
 four ticks) and none panics; that is a sample, not a proof for every byte string.
@@ -515,7 +516,7 @@ its value: a burst at its delay, a reload at its tail, a cooldown at the setting
 `pursuit_reset`, kills at `u16::MAX`, an arc at its peak with its launch fuse, a guided missile as
 far off the map as it could fly, and steps 80 ticks). Not checked, on purpose: the projectile and
 engagement ids (looked up, a stale one finds nothing), a projectile's owner, player and heading, a
-wreck's owner, a turret target (since WP13.1a). Single-bit flips of a real save:
+wreck's owner, a turret target (since WP13.1a; kept in WP13.1h, row 8 of "WP13.1h: hand-made files"). Single-bit flips of a real save:
 `no_flip_in_the_combat_sections_panics` (every bit of the first 64 bytes of `X` and `D`, one bit in
 every 97th byte of `E`; each restored world steps four ticks). A sample, not a proof.
 
@@ -602,7 +603,8 @@ stepping 30 ticks, one past refused with the message):
   `advance_production` clamps at the total, and every change of the front item resets it); an
   unknown status.
 
-Not checked, on purpose (looser than reachable, not needed for safety; for 13.1h): that a harvester
+Not checked, on purpose (looser than reachable, not needed for safety; decided in WP13.1h, rows 12 and 13 of
+"WP13.1h: hand-made files"): that a harvester
 in ToOre or Mine has a cell and one in ToDock a dock; a harvester's `generation` against its slot;
 that a harvester waits in at most one dock queue; the bay holder and queue entries being harvesters;
 `MissingPrerequisite(kind)` naming a building; the free item's kind against the factory's own
@@ -686,7 +688,7 @@ Each check has a case at its bound and one past it in
 match world after tick 100: one defeat of three players, a barn in sale), plus
 `repair_or_sale_without_repair_rules_is_refused`.
 
-Not checked, on purpose (looser than reachable, for 13.1h): that `begun` is false only while some
+Not checked, on purpose (looser than reachable; decided in WP13.1h, row 14 of "WP13.1h: hand-made files"): that `begun` is false only while some
 player lacks a standing construction centre, and that every player not defeated in an undecided
 match owns one (both true at every save: `decide` runs at the end of the step and nothing after it
 changes what stands; but they judge the outcome against the entities); the owner of a repaired or
@@ -716,7 +718,7 @@ structure that waited for money in the tick before the load shows `Repairing` in
 `WaitingForMoney` until the next step; `sales()` is empty until the next step; the repair refusals
 start empty.
 
-**For 13.1h (from the review of #163):** bit flips inside the sections `O`, `H`, `C`, `U` and `I` on a
+**For 13.1h (from the review of #163; decided in WP13.1h, rows 16 and 18 of "WP13.1h: hand-made files"):** bit flips inside the sections `O`, `H`, `C`, `U` and `I` on a
 world with economy rules (the flip test of WP13.1a runs on a world without them); a free queue item
 over the limit is only reachable as the last item of the queue (`advance_production` pushes it
 behind the paid ones), while the check allows it at any place.
@@ -819,7 +821,7 @@ saves, restores and goes on after every tick of 160 while, with vision on, a fac
 comes with a harvester (`comes_with`) and then hands out a unit it built, every checksum the
 uninterrupted run's.
 
-**Not checked, on purpose (looser than reachable, for 13.1h):** the stamp of a live slot against what
+**Not checked, on purpose (looser than reachable; decided in WP13.1h, row 15 of "WP13.1h: hand-made files"):** the stamp of a live slot against what
 its entity gives now. Between steps they agree except where something after the pass changes the
 entity in the same step: `reap` frees the slot of a unit killed by the weapon stage (its stamp stays
 until the next pass, the "dead slot" below), and in a world without destruction a shot can take a
@@ -1017,15 +1019,15 @@ Dead entities: the AI keeps the ids of structures and units it has seen and drop
 a remembered id may name a dead entity or a reused slot. Restore keeps them as they are
 (`a_dead_entity_the_ai_remembers_is_kept_as_the_live_ai_keeps_it` proves the round trip of such a state;
 that the run then goes on as before is shown by the continue-equals runs, whose save points include such
-states). Known gap: the generation of a remembered id is not checked against its slot (the world has no
-public accessor for a slot's generation, and this WP does not change `sf_sim`); a generation higher than
-the slot's would be a future id. A recycled slot (an id with the same index as a live entity and an older
-generation) is restored unchanged and is not tested on its own. The
+states). Since WP13.1h (row 2 of "WP13.1h: hand-made files") the generation of a remembered id is checked
+against its slot (`World::slot_generation`; WP13.1d had no accessor for it): a generation higher than the
+slot's, a future id, is refused. A recycled slot (an id with the same index as a slot of a later generation)
+is restored unchanged, pinned in `every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound`
+(on a slot whose generation the test raises in the bounds: the world there reuses no slot). The
 counters the live AI never bounds (`previews`, `full_turns`, `stalled_turns`, `attacks_launched`,
 `launch_value`, `bounce_value`, the per-unit order counts, the resumption skips) are not bounded either.
 
-Bounds left for WP13.1h (looser than the live AI may keep, but not proven from the AI code, so not checked
-now; a check a real save could fail is worse than a loose one): `thinks` against the number of ticks
+Bounds left for WP13.1h (decided there, row 17 of "WP13.1h: hand-made files"; looser than the live AI may keep, and harmless for the reasons given in that row): `thinks` against the number of ticks
 `think_interval` allows (the host, not the AI, decides when it thinks); `last_think` against
 `schedule::due`; the order, uniqueness and single tick of `sales`; `merge_into` naming a group that still
 exists (the strike may be dissolved before its reinforcements notice).
@@ -1100,7 +1102,7 @@ Text is a `u32` length and UTF-8 bytes. The kind, the section tags and the versi
    wrong tag is `Malformed` (only a hand-made file with a matching hash gets there).
 
 The hash is integrity, not security: a hand-made file with a right hash reaches the checks of the world and
-the AI, which never panic but are not all tight (13.1h).
+the AI, which never panic but are not all tight (see "WP13.1h: hand-made files").
 
 **The save point.** One for all three: at tick T, after the commands that arrived at T are scheduled and
 before any AI thinks at T (`run.rs`: `Arrivals::schedule_due_logged`, then the hook, then the thinks, then
@@ -1336,8 +1338,61 @@ debug build; the hitch log's `saves` holds the same line), and `sf_game --load g
 sets its own camera, so the shots show the loaded world, fog and minimap, not the restored camera, which
 `ghosts_and_camera_come_back_and_the_selection_is_empty` checks).
 
-**Not yet** (13.1h and the UI WP): the generation check of the AI's remembered ids, hardening against hand-made
-files (the hash is integrity, not security), a save from a menu or a key, file places and names, autosaves.
+**Not yet** (the UI WP): a save from a menu or a key, file places and names, autosaves. Hand-made files and the
+generation check of the AI's remembered ids were WP13.1h ("WP13.1h: hand-made files" below).
+
+## WP13.1h: hand-made files
+
+The save file's hash is integrity, not security: a hand-made file with a right hash (and right copies of the tick
+and checksum in section `I`) reaches the restore checks of the world, the AIs and the host. WP13.1h collected
+every open point into the table below and decided each. A row is **kept** only with a reason in the code (file and
+line) why the looser value is harmless: the step that reads it bounds it, resets it, or treats every value alike.
+"No panic in the sweep" alone is not such a reason; the sweep is evidence on top.
+
+Why a save the game writes never holds ticket 0 on a `Wanted` route or an `Active` route that is not complete (row
+1): every move to `Wanted` takes a new ticket (`path.rs` 960-996, 1022-1024, 1092-1095, 846-852; `next_ticket_after`
+skips 0), and an `Active` route that is not complete is a job's (made with the job's ticket). The routes with
+ticket 0 are a command's: `Route::IDLE`, and flowfield members, made `Active` and `complete` (`path.rs` 1395-1400);
+a member that was `Stranded` and becomes `Active` again (`path.rs` 1152-1154, `field.rs` 781, `formation.rs` 1257)
+keeps `complete`, because `clear_plan` (the one place that clears it) runs only for a route of a job or the
+service's own replan (`path.rs` 842, 850, 1022, 1092; `job.rs` 405, 529), never for a member, whose service returns
+early (`path.rs` 1148).
+
+| # | Where | What a hand-made file can do | Consequence | Decision |
+|---|---|---|---|---|
+| 1 | `path/route.rs` `Route::restore` | a `Wanted` route, or an `Active` one that is not complete, with ticket 0 | a job could be made for it and not be told apart from a command's route | **fixed**: Corrupt "a route that waits for a search has no ticket" (`a_route_that_waits_for_a_search_needs_a_ticket`; through `World::restore`: `a_waiting_route_without_a_ticket_is_refused_by_the_world_restore`) |
+| 2 | `sf_ai` `save.rs` `Reader::id` | a remembered id of a later generation than its slot (an entity that never was) | every lookup treats it as dead | **fixed** (listed since 13.1d): `SaveBounds::generations` from the new `World::slot_generation`, Corrupt "an entity id from a later generation than its slot"; an older generation (a dead entity) is kept, pinned on a slot whose generation the test raises in the bounds (both in `every_restore_check_refuses_its_value_with_its_message_and_passes_the_bound`) |
+| 3 | `sf_game` `runner/save.rs` `prepare_load` | section `I` names the match by an absolute path or one with `..`; `--load` without `--match` read that file | reads any file on the disk as a match | **fixed**: only a relative path of plain names is followed (`saved_match_path`), else "the save names its match by a path outside the assets; give --match" (`a_saved_match_path_outside_the_assets_is_not_followed`, `prepare_load_does_not_follow_a_match_path_outside_the_assets`). A match outside the assets is still written with its absolute path; its load needs `--match` |
+| 4 | `sf_game` `save_host.rs`, section `H` | a camera focus that is finite but far off the map | none | kept: `sf_render` `camera.rs` 247-248, `set_focus` clamps the focus to the map |
+| 5 | `savefile::write_bytes` | tick, checksum and rules digest of section `I` that are not the world's | refused on load | kept: `savefile.rs` `load` refuses them (`Inconsistent("the tick")`, `Inconsistent("the checksum")`, `OtherMatch("rules or assets")`) |
+| 6 | `destruction.rs` rubble, `save.rs` lag | forged or removed rubble born in the last tick shifts the epoch lag the job check allows | a job of another epoch than the service | kept: `path.rs` 569-574, such a job is not read: `Job::run` returns `Replan` on another epoch and the next service plans the route again |
+| 7 | `destruction.rs` wreck check | a rubble wreck's `pos` not tied to its anchor | none in the simulation | kept: `destruction.rs` 438-442, `clear_under` uses the anchor for rubble; `pos` is in the checksum and the picture only |
+| 8 | `projectiles.rs`, `destruction.rs` (13.1c-1 list, "Restore checks of WP13.1c-1") | the projectile and engagement ids, a projectile's owner, player and heading, a wreck's owner, a turret target | none | kept: ids are looked up and a stale one finds nothing (the owner may be dead by design, `projectiles.rs` 30-31); the player is only the key of a tally entry (`destruction.rs` 411-419 insert any player); the heading is a `Facing`, every byte value of which `turn_toward` handles (`projectiles.rs` 403-405) |
+| 9 | `save.rs` `check_kills` | a tally at `u32::MAX` lets any kills column pass | none | kept: the counters saturate (`destruction.rs` 653-663) and are only read for the report (`world.rs` 1420-1422) |
+| 10 | `projectiles.rs` `STEP_SLACK` | a straight or arcing shell up to 1/256 cell past the map edge | none | kept: it moves toward its aim point (on the map) from where it is, a reasoned bound (`projectiles.rs` 425-429), not a measured one |
+| 11 | `path.rs` (13.1b list) | the wrapping counters (`epoch`, sector epochs, tickets, field clock, `version`, `born`, generations), and the memory of a search in flight not checked against the search its job describes | a job can plan a strange route | kept: the counters reach every value in a real game; the memory is checked for structure (`check_in_flight`, `path.rs` 568-597), so the search stays in its rectangle and ends; its route is a valid route of cells on the map |
+| 12 | `harvest.rs` | a harvester's `generation` against its slot | none | kept: `harvest.rs` 864-870, the next pass drops a core whose generation is not its slot's and binds it again; the readers before that check it too (643, 690). Unlike row 2 no fix is needed: the world resets it itself |
+| 13 | `harvest`, `production`, `power` (13.1c-2 list) | a harvester without its cell or dock, a harvester in two dock queues, a bay holder or entry not a harvester, `MissingPrerequisite` naming no building, a free item of another kind, the power totals and stores against the structures | the next step judges them as they stand | kept: docks are `Option` ids looked up (`harvest.rs` 761, 1221); the power totals are counted again at the very start of every step from the standing structures (`refresh_power`, `power.rs` 170-199, called first in the step at `world.rs` 1517) |
+| 14 | `outcome` (13.1c-3a list) | `begun` against the standing centres, owners of repairs and sales, defeat ticks | the next check decides from what stands | kept: `outcome.rs` 255, the outcome is checked again while not begun or after any change, from the entities |
+| 15 | `vision` (13.1c-3b list) | a live slot's stamp against its entity, stamps of free slots, pictures of unknown players | the next pass stamps again | kept: `vision.rs` 895-901, every step's vision pass brings every slot's stamp in line with its entity, in slot order |
+| 16 | `production` | a free queue item over the limit at any place, not only the last | looser bound | kept: `production.rs` 906-911, each step advances only the front item of a queue, so a free item at another place only changes the order in which items come out; the length is bounded by the restore check |
+| 17 | `sf_ai` (13.1d list) | `thinks`, `last_think`, `sales`, `merge_into` | none | kept: `thinks` is `u64` and only taken modulo the managers (`schedule.rs` 35-36); `last_think` is checked to be before the world's tick (`sf_ai` `save.rs` 508-510) and is only compared with ticks; `sales` is taken whole at the next think (`economy.rs` 351-352); `merge_into` is compared with group ids, a missing one matches none (`army.rs` 693, 785, 896) |
+| 18 | sections `O`, `H`, `C`, `U`, `I`, `V` | bit flips and truncation on a world with economy rules and vision (asked by the review of #163 and #173) | none found | **tested**: the sweep below runs on `repair_sell`, `silo` and `vision` |
+| 19 | file section `H` | a damaged host state | refused or read back | **tested** apart: a scenario's `H` is empty, so the sweep reaches only its version; the game's host bytes are cut at every byte and flipped at every bit in `every_cut_and_flip_of_the_host_state_is_refused_or_reads_back` (`sf_game`) |
+
+Nothing went to a 13.1h-2.
+
+**The sweep** (`tools/sf_headless/tests/save_fuzz.rs`): real save files of CI scenarios mutated per section (the
+world's own sections, each AI's bytes, and the file's sections `I`, `A`, `L`, `H` with the trailer written again):
+cut points of a section's body (its length written to match), seeded bit flips (splitmix64, no clock), and two
+neighbouring sections' bodies swapped. Each mutant runs on its own thread with a two-minute limit (the hang guard).
+It is refused; or it loads and `run::resume` refuses to go on ("stopped"); or it loads and runs 12 ticks with its
+AIs, is then saved again, that file loaded and run 12 ticks too, and both runs end on the same checksum and AI
+digests ("ran"). A panic, a divergence, a loaded state that cannot be saved or loaded again, or the limit fails the
+test. What it does not show: memory use (not measured), and anything past 12 ticks. In every build: `ai_raid` at
+tick 61, four cut points and four flips per section, the mutant counts per kind pinned, and
+`a_known_bad_world_mutant_is_refused`. Full, ignored (release): `orders`, `destruction`, `repair_sell`, `silo`,
+`vision`, `ai_raid` at ticks 61, 197 and 401, every cut point, 64 flips per section.
 
 ## The test world
 

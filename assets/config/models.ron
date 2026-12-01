@@ -485,5 +485,17 @@
                 (file: "veyran_vehicle_factory_scaffolding.glb", icon: Square),
             ],
         ),
+        // The trial rig of WP11.7e-2 (docs/conventions.md section 12, "Unit animation"): a skinned figure
+        // with the four clips idle, walk, fire and die, written by
+        // `sf_render::glb::skinned_writer::trial_figure`. Only `sf_game --anim-trial` draws a role with
+        // it (assets/config/anim_look.ron); no role of unit_defs.ron names it.
+        "anim_trial": (
+            dir: "dev_anim_v1",
+            axes: (front: PlusX, up: PlusY, metres_per_unit: 1.0),
+            lod_px: [],
+            models: [
+                (file: "trial_rig.glb", icon: Circle),
+            ],
+        ),
     },
 )

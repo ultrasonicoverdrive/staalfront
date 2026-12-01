@@ -14,6 +14,7 @@
 //! node budget of the path service.
 
 pub mod ai_profile;
+pub mod anim_look;
 pub mod build_stages;
 pub mod damage;
 pub mod effects;

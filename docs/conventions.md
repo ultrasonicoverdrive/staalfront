@@ -270,11 +270,12 @@ A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::g
   top row of the image. Nothing is flipped, in the loader or the shader.
 - **Colour**: the image is sRGB (uploaded as `Rgba8UnormSrgb`, a full mip chain averaged in linear
   light, trilinear and anisotropic where the device has it, repeat wrap). The colour drawn is
-  texture x base colour factor x `COLOR_0`; texture alpha is ignored (opaque).
+  texture x base colour factor x `COLOR_0`; the texture's alpha channel is the **team mask**
+  (below), never transparency.
 - **One texture per part.** A part is one mesh and one material bind group: two different textures,
   or a texture and another untextured material in one part, are refused (split it into parts). A
   `team` primitive may share a textured part (its UVs are zero and the shader never textures team
-  colour); a texture on the `team` material itself is refused (team masks in a texture: WP11.7c).
+  colour); a texture on the `team` material itself is refused (use the mask below).
 - Other texture slots (normal, occlusion, metallic-roughness, emissive) are not read yet, and
   their images are not decoded (so they may be any format or size); `sf_asset_check` warns when a
   file has images that no material uses as base colour.
@@ -287,9 +288,171 @@ A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::g
   together) at most 2 for infantry, 4 for the rest. A 1024 texture with its mips is 5.6 MB on the
   GPU; equal images (same size and texels) upload once.
 
+#### Team mask in the texture (WP11.7c)
+
+A textured uniform needs the player colour inside the texture (a shoulder patch, a helmet band, a
+vehicle stripe) while the rest keeps its painting.
+
+- **Where the mask lives: the alpha channel of the base-colour PNG** (mask = `1 - alpha`: opaque
+  texels keep the texture, transparent texels take the player colour, in between blends). Chosen
+  over a second single-channel texture because it costs no memory (the fourth byte is already
+  there and in the mips), has the size of the image by construction (so there is no size to
+  validate), needs no glTF extension, no second bind-group slot and no add-on: Blender saves an
+  RGBA PNG when the artist erases the team region of the image. An image without an alpha channel,
+  or an opaque one, has no mask and renders exactly as in WP11.7b (the white texel of an untextured
+  mesh included).
+- **Shader** (`assets/shaders/scene.wgsl`): where the mask is `m > 0`, albedo = `mix(vertex colour x
+  texel, player colour x brightness, m)`, brightness = the Rec. 709 luminance of the texel (linear
+  light) times that of the vertex colour (baked AO). So the artist paints the team region as a
+  **grey scale in the RGB channels**: white = the full player colour, mid grey 188 (sRGB) = half
+  the brightness, folds and dirt painted dark stay visible; the hue of the paint is ignored. Team
+  vertices (the `team` material) never read the mask and stay bit-identical.
+- **Loader**: an image with any alpha below 255 on a material whose `alphaMode` is `BLEND` or
+  `MASK` is refused ("set alphaMode to OPAQUE": the file would say transparency and team mask at
+  once; Blender writes `OPAQUE` unless the material blends). An opaque image on a blending
+  material loads as before. A PNG with **tRNS** transparency (colour key or palette alpha) is
+  refused with a message: it would silently become a mask after decoding, so save an RGBA PNG on
+  purpose. The shader blends by the exact alpha; a *team texel* is one with alpha below 128
+  (`texture::TEAM_ALPHA_BELOW`), and only an image with at least one team texel counts as having a
+  mask (`has_mask`), so a faint alpha (200 everywhere) is no team region.
+  A texture on the `team` material is still refused, with a message that points at the alpha
+  channel.
+- **`sf_asset_check`**: the mask counts in the texture budget because it is the same image (no
+  separate entry). The `team-mask` rule warns when the mask marks less than 3 % or more than 25 %
+  of the **visible texels** (a texel is team when alpha < 128; visible = its centre lies inside the
+  UV triangle of a LOD0 part, a texel under several triangles counting once; team vertices carry
+  zero UVs and cover nothing; UVs outside 0..1 fold back into the image by whole tiles; a masked
+  texture that no LOD0 part uses counts all its texels). The same rule warns when the team texels
+  are near black (mean of the sRGB channels below 16 of 255): many PNG savers drop the colour under
+  alpha 0 and the player colour would draw black. A mask counts as the model's team colour for the
+  `team` rule only if some visible texel is a team texel. A
+  faction model with a mask and no `team` material satisfies the `team` rule and is not measured
+  by the top-down `team-share` rule (it has no team triangles); a neutral model with a mask fails
+  `team`. The band is a documented start value, not final.
+
+### Skinned models and animation clips (WP11.7e-1)
+
+A model may carry **one glTF skin** and its animation clips. The engine loader (`sf_render::glb`,
+`sf_render::skin`) and `sf_asset_check` read them the same way:
+
+- **One skin per file**, used by every skinned mesh node of every level. The joint nodes hang under
+  `<id>_LOD0` only; the skinned `body` mesh of LOD1 and LOD2 uses the same skin. The skeleton is not
+  part of the LOD node structure the checker compares. A skinned mesh node's own transform is
+  ignored (glTF); its vertices go into one `skin` part at the unit's origin. A skinned mesh as the
+  level root is refused.
+- **Limits** (engine constants, `sf_render::skin`): at most **64 joints** (`MAX_JOINTS`), **4
+  influences per vertex** (`JOINTS_0`/`WEIGHTS_0`; `JOINTS_1` is refused), **32 clips**
+  (`MAX_CLIPS`), and at most **2048 baked rows** (`MAX_BAKED_ROWS`, the rest pose included: 68 s of
+  clips), the smallest texture side wgpu guarantees.
+- **Inverse bind matrices are required** (a skin without them is refused). Weights are scaled to
+  a sum of 1 and stored as unorm8 summing to exactly 255; a vertex with no positive weight is
+  refused, so is a joint index past the skin.
+- **Clips**: translation, rotation and scale channels, `LINEAR` (rotation: slerp) or `STEP`.
+  `CUBICSPLINE` is refused (bake it to LINEAR in the exporter); morph targets and morph-weight
+  channels are refused. Clips without a skin are refused.
+- **Uniform scales only**: every baked joint matrix must be a rotation with a uniform scale (and a
+  translation): a mirror, a non-uniform scale or a shear in a bone's rest transform or a clip's
+  scale channel is refused ("joint k (a non-uniform scale; ...)"). Normals are turned by the joint
+  matrix itself (no inverse transpose), which is right only then. A bone node whose own transform
+  scales non-uniformly is also refused as a part transform ("part <bone>: a non-uniform scale in
+  the node transform", the loader's rule for every node frame), even if its inverse bind matrix
+  undoes it.
+- **Frame rate**: every clip is sampled at **30 fps** (`BAKE_FPS`) at load into a baked texture
+  (`Rgba32Float`, one row per frame, three texels per joint: the rows of its 3x4 matrix; row 0 the
+  rest pose). A clip of `d` seconds has `N = max(1, round(30 d))` frames and `N + 1` rows: row `i`
+  at `i / 30` s, the last row at `d`, the clip's last key. The shader blends two neighbouring rows
+  linearly; no cross-fade between clips yet. So a `STEP` key shows as a ramp over one frame
+  (1/30 s), not a jump; and when `30 d` is not whole, the last step (row `N - 1` to row `N`) covers
+  `d - (N - 1) / 30` seconds of the clip in 1/30 s of play, slightly faster or slower than the rest.
+- **Looping and one-shot** (`Animator::pose(.., looping)`): a looping clip runs row 0 to row `N`
+  and starts again at row 0, so author a loop with its last key equal to its first. A one-shot clip
+  (a death) ends on row `N` and holds its last key exactly.
+- **Budget**: the baked texture counts as one texture of the file in `sf_asset_check`, its longer
+  side against the class's side budget (infantry 1024: about 34 s of clips); the checker reports
+  joints, clips and the baked size. The checker's geometry rules (ground, orientation, team share,
+  size) stay on the rest pose.
+- **Bounds**: picking, culling and the contact shadow use one box per model that holds every row of
+  every clip (per joint the sphere of its vertices, carried through each row; with uniform scales
+  the largest column length is the exact stretch). It is the union over all clips, so a model
+  with a lying death pose gets a wider click box and contact shadow in every pose.
+- **Not yet**: an anchor (`muzzle*`, `fx_*`) under a joint stays at its rest place, and a rigid
+  mesh hung under a joint does not follow the clip.
+
 **Why a loader change and not an import step.** The change is one function and its tests
 (`glb::tests`, `sf_asset_check/tests/rules.rs`); the checker calls the loader's function, so the two
 cannot disagree; and the delivered files stay **byte for byte** what the producer made (their
 sha256 in the delivery's `asset_register.csv` still matches), so no repack script has to be kept,
 trusted or re-run for the next delivery. The art brief will be clarified to say that one scene
 is preferred; the other layout is not an error and not a warning.
+
+### Unit animation: clips on unit states (WP11.7e-2)
+
+A skinned unit model plays the clip that fits what the unit is doing. This is render side only
+(`sf_render::anim`, `sf_game::anim_book`, `assets/config/anim_look.ron`): the simulation is read, never
+written, and no checksum depends on it. A rigid model is never touched, so the default look of every role
+is what it was; `sf_game --anim-trial` draws the role `trial.role` of `anim_look.ron` (`rifleman`) with the
+skinned trial rig for every faction, as a dev look entry.
+
+- **Clip names** (exact, lower case): `idle`, `walk`, `fire`, `die` (`sf_render::anim::CLIP_NAMES`). `idle`
+  and `walk` loop (author the last key equal to the first); `fire` and `die` play once and hold their last
+  key. Any other clip name is baked but not played by a unit state.
+- **Missing clips**: a state whose clip is missing plays `idle` (looping); a model without `idle` is
+  drawn in its bind pose (row 0). A model with a `walk` clip but none of the others is fine; a model with
+  no `fire` clip never shows the fire state at all (the shot is ignored), and one with no `die` clip goes
+  at once when it is destroyed, as every unit did before.
+- **State rules** (`AnimBook`, `docs` of `anim_book.rs`): *walk* when the unit moved in this tick or in
+  one of the last `walk_hold_ticks` (3) before it, else *idle*; *fire* for the length of the model's
+  `fire` clip after a shot of the unit (the effects queue's `Fire` event, started on the frame that shows
+  its muzzle flash; the event carries the slot but not the generation, so the shot counts for the unit in
+  that slot only if it is of the shooter's player and within 4 m of where the shot left; a shooter the
+  player does not see is not in the book, so its shot starts nothing, whatever `shown` holds); a shot **wins over walking** (one clip drives the whole body, there are no layers
+  yet, and the shot is what the player reads at a distance); *die* beats everything.
+- **Death**: a unit destroyed **without a wreck** (the sim's `Death` has `wreck: None`, not a structure;
+  today only infantry, whose size is under `wreck_min_size`) stays in the picture, plays `die` once and
+  holds its last frame for `die_hold_seconds` (4 s), then goes. Before this WP such a unit vanished at
+  once (the death flash and sound are unchanged). A unit that leaves a wreck (vehicles) is replaced by
+  its wreck at once as before; a unit that merely disappears (fog, a transport) does not die on screen.
+  The dying unit is drawn as a motion of its own (slot one past the highest slot of the tick's motions
+  plus `n`, generation `u32::MAX - 2`, so the instancer's per-slot tables do not grow; that id moves when another corpse goes or the highest
+  slot changes, so its LOD hysteresis slot can jump, which is cosmetic) and is not an
+  entity. It is **inert** (`Motion::with_inert`): never picked, never highlighted, left out of a drag
+  rectangle, and given no icon (so at the icon zoom a corpse is not drawn at all, it has no model there
+  and no icon). It keeps its contact shadow: it is still a body on the ground. The sim knows nothing of
+  it. A restart or a load starts with a new book: no pose and no corpse survives (a save holds the world,
+  not the picture), so after a load every unit is idle and nothing lies dying. `SimSnapshot::deaths` is lossy
+  when the sim thread publishes several steps at once: a death missed there is a unit that vanishes as
+  before. Gap: a dying unit is not hidden by fog if the player stopped seeing its cell in that tick.
+- **Walk speed**: the `walk` clip plays at `ground speed / stride_speed` (`anim_look.ron`, 1.9 m/s for
+  the trial rig: two 0.95 m steps in its 1.0 s clip), the ground speed being the metres the unit moved
+  over the last tick divided by the tick period (so metres per second), clamped to `walk_rate_min..=walk_rate_max` (0.5 to 2.0). A
+  held pause keeps the last rate; the clip time is rebased when the rate changes so it does not jump. One
+  stride speed for the infantry-class models of this WP; a per-model value is a later item (11.7f).
+- **Phase**: every unit starts its looping clip at `hash(entity id) * clip length` (a fixed integer hash,
+  `anim_book::phase_fraction`; no random state, no clock), each time its base state changes, so a squad
+  that sets off together does not step in lockstep.
+- **Time**: the animation clock is `(tick - 1 + alpha) * tick period` seconds, the interpolation clock the
+  picture already uses (`Runner::render`: `interpolation_alpha` of the newest snapshot). While the sim
+  keeps up that is wall time. A paused game publishes no new tick and alpha is capped at 1, so the clock
+  holds and every clip with it (`a_paused_game_holds_the_clock_and_so_every_clip`). **There is no
+  game-speed setting** (the tick is a fixed 50 ms), so nothing scales with one; if a unit moves faster
+  per second its `walk` clip plays faster (the walk rate), the other clips run at wall rate, and a sim
+  that falls behind slows or holds them as it does movement. The first tick after `start_paused` steps
+  the clock back by one period (tick 0 at alpha 1, then tick 1 at alpha 0); a base clip is held at its
+  start while the clock is before it, so nothing runs backwards. A test passes the clock itself (`FrameView::with_anim_clock`), so a screenshot is a fixed
+  picture. The instancer asks an `AnimSource` (the `AnimBook`) for each unit's `AnimPose` by id and
+  resolves the state at the frame's clock (`AnimPose::resolve`), so the end of a shot needs no tick.
+- **Default game**: with no skinned model loaded the book is inactive: no death notes, no `AnimSource`
+  in the frame, no `on_fire` work (`with_no_skinned_model_the_book_reads_nothing`,
+  `the_default_game_does_no_animation_work`).
+- **No cross-fade** yet: a state change is a cut. A later item, with layered upper/lower body clips.
+- **Trial rig**: `assets/dev_anim_v1/trial_rig.glb` is written by
+  `sf_render::glb::skinned_writer::trial_figure` (seven joints, 8 boxes, 96 triangles, the four clips;
+  `cargo test -p sf_render --test unit_clips` with `SF_WRITE_TRIAL=1` rewrites it and the test compares
+  the file with the generator). It has a `team` chest plate. It is in the pack `anim_trial` of
+  `models.ron` and in no role of `unit_defs.ron`.
+- **Quaternius Universal Animation Library**: not used. UAL 1 and 2 (Standard, CC0, quaternius.itch.io
+  and quaternius.com, UAL 1 v3.0 of 16-06-2026, both read on 29-11-2026; the same rig and meshes in both) share one mannequin of **65 joints** (the
+  engine takes 64) and **13,744 triangles** in two meshes (the infantry budget is 1,500), and neither
+  library has rifle clips (UAL 1 has pistol idle, shoot, reload and `Death01`; UAL 2 has none for guns).
+  Dropping a joint and decimating the mesh would need a mesh tool (Blender is out of scope), and the
+  pistol clips would not be the rifle poses the infantry needs.

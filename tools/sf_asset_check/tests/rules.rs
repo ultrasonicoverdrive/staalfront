@@ -737,6 +737,248 @@ fn files_that_are_not_models_fail_without_panicking() {
     assert!(r.failed("io"));
 }
 
+// ---------------------------------------------------------------- team mask (WP11.7c)
+
+/// An infantry model whose team colour comes from the texture only: no `team` material,
+/// the head slab is cloth like the rest.
+fn mask_only(stem: &str) -> Model {
+    let mut m = infantry(stem, 0.30);
+    m.materials.truncate(1);
+    for lod in 0..3 {
+        m.part_mut(lod, "head").mat = 0;
+    }
+    m
+}
+
+#[test]
+fn a_team_mask_in_the_band_replaces_the_team_material() {
+    // 2 of every 10 columns masked = 20 % of the texels, over the middle 60 % of the width.
+    let bytes = mask_only("meridian_rifleman").masked_bytes(0, 128, 10, 2);
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &bytes);
+    assert_clean(&r);
+    let share = r.facts.mask_share.expect("a mask share");
+    assert!((share - 0.20).abs() < 0.03, "{share}");
+    // The mask is the same image the texture budget counts: one texture, 128 a side.
+    assert_eq!((r.facts.textures, r.facts.texture_side), (1, 128));
+    // No team triangles to measure from above: the top-down share is not reported.
+    assert!(r.facts.team_share.is_empty());
+}
+
+#[test]
+fn a_team_mask_outside_the_band_warns() {
+    let m = mask_only("meridian_rifleman");
+    // Half the columns: far too much.
+    let r =
+        Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 128, 10, 5));
+    assert_eq!(r.status(), Status::Warn, "{:#?}", r.findings);
+    let share = r.facts.mask_share.unwrap();
+    assert!((share - 0.5).abs() < 0.05, "{share}");
+    let msg = messages(&r, "team-mask");
+    assert!(
+        msg.contains("of the visible texels, the brief asks 3 to 25 %"),
+        "{msg}"
+    );
+    // One column in 128: under a percent.
+    let r =
+        Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 256, 128, 1));
+    assert_eq!(r.status(), Status::Warn, "{:#?}", r.findings);
+    assert!(r.has("team-mask"));
+    assert!(r.facts.mask_share.unwrap() < 0.03);
+}
+
+#[test]
+fn the_mask_share_counts_only_the_texels_the_uvs_use() {
+    // The mask sits in the left 20 % of the image (columns 0..25 of 128 masked in one block
+    // of 25 = period 128, masked 25). The torso UVs run from u = 0.2 to 0.8, so the masked
+    // block is almost outside the part: the share of the visible texels is far below the
+    // 19.5 % of the whole image.
+    let m = mask_only("meridian_rifleman");
+    let r =
+        Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 128, 128, 25));
+    let share = r.facts.mask_share.unwrap();
+    assert!(share < 0.03, "{share}");
+    assert!(r.has("team-mask"), "{:#?}", r.findings);
+}
+
+#[test]
+fn a_faction_model_without_team_or_mask_still_fails_and_a_neutral_one_may_not_have_a_mask() {
+    let mut m = mask_only("meridian_rifleman");
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &m.bytes());
+    assert!(r.failed("team"), "{:#?}", r.findings);
+    assert!(messages(&r, "team").contains("needs a material named team"));
+    // A neutral object with a mask.
+    m = decor("neutral_tree_pine");
+    let r =
+        Checker::embedded().check_bytes("neutral_tree_pine.glb", &m.masked_bytes(0, 128, 10, 2));
+    assert!(r.failed("team"), "{:#?}", r.findings);
+    assert!(messages(&r, "team").contains("team mask"));
+}
+
+#[test]
+fn a_faint_alpha_is_no_team_region() {
+    // Alpha 200 in every texel: not a team texel (alpha < 128), so the faction model has no
+    // team colour at all and still fails `team`.
+    let m = mask_only("meridian_rifleman");
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &m.alpha_bytes(0, 64, 200));
+    assert!(r.failed("team"), "{:#?}", r.findings);
+    assert!(r.facts.mask_share.is_none());
+    // Alpha 127 everywhere is all team: no `team` failure, but far above the band.
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &m.alpha_bytes(0, 64, 127));
+    assert!(!r.failed("team"), "{:#?}", r.findings);
+    assert_eq!(r.facts.mask_share, Some(1.0));
+    assert!(r.has("team-mask"));
+}
+
+#[test]
+fn a_faint_alpha_warns_because_the_shader_blends_it() {
+    // Alpha 200 everywhere: no team texel (alpha < 128), so no mask share, but the shader
+    // blends the colour by 200 / 255 towards the player colour. Own message.
+    let m = mask_only("meridian_rifleman");
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &m.alpha_bytes(0, 64, 200));
+    assert!(r.facts.mask_share.is_none());
+    assert!(
+        messages(&r, "team-mask").contains("never below 128"),
+        "{:#?}",
+        r.findings
+    );
+    // Also when only LOD1 and LOD2 use the textured material (LOD0 untextured).
+    let mut far = mask_only("meridian_rifleman");
+    far.materials = vec![("cloth".into(), [0.3; 3]), ("trim".into(), [0.5; 3])];
+    for lod in 0..3 {
+        for name in ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"] {
+            far.part_mut(lod, name).mat = usize::from(lod == 0);
+        }
+    }
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &far.alpha_bytes(0, 64, 200));
+    assert!(
+        messages(&r, "team-mask").contains("never below 128"),
+        "{:#?}",
+        r.findings
+    );
+    // A real mask and a fully opaque texture do not get it.
+    let r =
+        Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 128, 10, 2));
+    assert!(!r.has("team-mask"), "{:#?}", r.findings);
+    let r = Checker::embedded().check_bytes("meridian_rifleman.glb", &m.alpha_bytes(0, 64, 255));
+    assert!(!messages(&r, "team-mask").contains("never below 128"));
+}
+
+/// The band edges: the share is `team / visible` in f64, the band is inclusive (a share of
+/// exactly 3 % or exactly 25 % is inside, no warning), anything below 3 % or above 25 % warns.
+/// A 100 x 100 mask on a texture no LOD0 part uses counts all its texels, so `k` masked columns
+/// are exactly `k` %.
+#[test]
+fn the_band_edges_are_inside_and_just_outside_warns() {
+    let mut m = infantry("meridian_rifleman", 0.30);
+    m.materials = vec![("cloth".into(), [0.3; 3]), ("trim".into(), [0.5; 3])];
+    for lod in 0..3 {
+        for name in ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"] {
+            m.part_mut(lod, name).mat = usize::from(lod == 0);
+        }
+    }
+    let share_and_warns = |columns: u32| {
+        let r = Checker::embedded().check_bytes(
+            "meridian_rifleman.glb",
+            &m.masked_bytes(0, 100, 100, columns),
+        );
+        (r.facts.mask_share.unwrap(), r.has("team-mask"))
+    };
+    // The share is an f64 quotient, so it is compared with a tolerance; the warn flag is exact.
+    let case = |columns: u32, share: f64, warns: bool, what: &str| {
+        let (got, got_warns) = share_and_warns(columns);
+        assert!(
+            (got - share).abs() < 1e-9,
+            "{what}: share {got}, want {share}"
+        );
+        assert_eq!(got_warns, warns, "{what}");
+    };
+    case(2, 0.02, true, "just under 3 %");
+    case(3, 0.03, false, "exactly 3 % is inside");
+    case(25, 0.25, false, "exactly 25 % is inside");
+    case(26, 0.26, true, "just over 25 %");
+}
+
+#[test]
+fn the_band_and_the_brightness_limit_are_pinned() {
+    assert_eq!(sf_asset_check::check::TEAM_MASK_SHARE, (0.03, 0.25));
+    assert_eq!(sf_asset_check::check::TEAM_MASK_MIN_BRIGHTNESS, 16.0);
+}
+
+#[test]
+fn a_mask_whose_colour_was_dropped_to_black_warns() {
+    let m = mask_only("meridian_rifleman");
+    let r = Checker::embedded().check_bytes(
+        "meridian_rifleman.glb",
+        &m.mask_bytes_with(0, 128, 10, 2, [0, 0, 0], 0.0),
+    );
+    assert_eq!(r.status(), Status::Warn, "{:#?}", r.findings);
+    assert!(
+        messages(&r, "team-mask").contains("near black"),
+        "{}",
+        messages(&r, "team-mask")
+    );
+    // Dark but kept (mean 20 of 255) is fine; the share itself is in the band.
+    let r = Checker::embedded().check_bytes(
+        "meridian_rifleman.glb",
+        &m.mask_bytes_with(0, 128, 10, 2, [20, 20, 20], 0.0),
+    );
+    assert_clean(&r);
+}
+
+#[test]
+fn a_masked_texture_that_no_lod0_part_uses_counts_all_its_texels() {
+    // LOD0 uses material 1 (untextured), LOD1 and LOD2 the textured material 0. The mask is the
+    // left 25 of 128 columns: 19.5 % of all texels. Nothing in LOD0 covers a texel, so the
+    // share is taken over the whole image (no warning); a share over zero covered texels would
+    // read 0 % and warn.
+    let mut m = infantry("meridian_rifleman", 0.30);
+    m.materials = vec![("cloth".into(), [0.3; 3]), ("trim".into(), [0.5; 3])];
+    for lod in 0..3 {
+        for name in ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"] {
+            m.part_mut(lod, name).mat = usize::from(lod == 0);
+        }
+    }
+    let r =
+        Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 128, 128, 25));
+    assert_clean(&r);
+    let share = r.facts.mask_share.unwrap();
+    assert!((share - 25.0 / 128.0).abs() < 1e-9, "{share}");
+}
+
+#[test]
+fn uvs_outside_the_unit_square_fold_back_into_the_image() {
+    // The same mask block (columns 0..25 of 128), the torso UVs at u 0.2-0.8 in the first tile.
+    // Moved by whole tiles the UVs cover the same texels: the same share (under 3 %, see
+    // `the_mask_share_counts_only_the_texels_the_uvs_use`), not the whole-image fallback.
+    let m = mask_only("meridian_rifleman");
+    let share = |shift: f32| {
+        Checker::embedded()
+            .check_bytes(
+                "meridian_rifleman.glb",
+                &m.mask_bytes_with(0, 128, 128, 25, [90, 100, 160], shift),
+            )
+            .facts
+            .mask_share
+            .unwrap()
+    };
+    let base = share(0.0);
+    assert!(base < 0.03, "{base}");
+    assert_eq!(share(3.0), base);
+    assert_eq!(share(-2.0), base);
+}
+
+#[test]
+fn a_model_with_a_team_material_and_a_mask_is_measured_both_ways() {
+    let m = infantry("meridian_rifleman", 0.30);
+    let r =
+        Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 128, 10, 2));
+    assert_clean(&r);
+    let share = r.facts.mask_share.unwrap();
+    assert!((share - 0.20).abs() < 0.03, "{share}");
+    // The team vertices (the head slab) still give the top-down share.
+    assert!(r.facts.team_share[0].is_some_and(|s| s > 0.0));
+}
+
 #[test]
 fn the_texture_budgets_are_pinned() {
     use sf_asset_check::class::{TextureBudget, texture_budget};

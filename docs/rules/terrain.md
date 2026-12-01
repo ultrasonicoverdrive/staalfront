@@ -99,7 +99,7 @@ are not involved.
   section 11) to read from 45 to 80 degrees and to stay apart from the unit colours of the
   factions (sand, olive, weathered blue; slate, charcoal, muted crimson, `content/world.md`):
   dark olive grass, a packed-dry-earth road, a dark grey-teal water, warm light grey rock, a
-  copper-brown ore with muted copper flecks and a dark weathered timber bridge with planks.
+  copper-brown ore with muted copper flecks and a dark red-brown timber bridge with planks.
   The old look (fresh yellow-green grass, light tan road, saturated blue water, dark gold ore,
   light wooden bridge) is gone; the colours are in `terrain_look.ron` and pinned by
   `the_shipped_terrain_colours_are_pinned`.
@@ -111,7 +111,7 @@ are not involved.
 | water | dark grey-teal with thin light wave crests | flat, liquid |
 | rock | warm light grey with dark cracks | |
 | ore | dark copper-brown with muted copper flecks | |
-| bridge | dark weathered timber, 8 planks per 4 m with dark gaps | flat |
+| bridge | dark red-brown timber, 8 planks per 4 m with dark gaps | flat |
 
 Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of the look, `terrain_look.ron` `resource`; `economy.md`): the table above is the full cell.
 
@@ -122,20 +122,23 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   the copper flecks, the minimap colour is near the mean of the texture. Tests in
   `sf_render::terrain_look` hold that every minimap colour lies within 40 (RGB distance)
   of the mean of its look's texture, that every pair is at least 50 apart, and that each
-  says what its type is. **Restated in WP11.6e** because muted colours cannot keep the old
-  margins (the old rules in brackets): grass is olive green (green level with red, blue 40
-  under; was green 30 over both), water a blue-green (blue 25 over red and level with the green;
-  was blue 60 over red and 30 over green), rock a mid grey of low saturation (unchanged), ore
-  warm and darker than the road (unchanged), the road a warm tan lighter than the rock by
-  luminance (was 100 more in the channel sum), the bridge a dark timber darker than the ore
-  (was a light wood with red over 160). The 50-apart rule did hold with the muted colours:
-  the closest pairs are grass and ore, and grass and bridge, at 51 to 53 (grass 81, 84, 27 against
-  ore 130, 76, 44 and against bridge 70, 34, 26). Since fix round 0 of WP11.6e it holds for the
-  four ore fill levels too, each against every other type, on the minimap (at least 50) and as
-  texture mean (more than 25): the closest are every level against the grass, 51.9 to 53.4. For
-  that the empty and the low levels moved off the bridge's dark red-brown: empty (102, 60, 68), a
-  dusty rose-brown, then (116, 56, 56), (124, 66, 50) and the full ore (130, 76, 44). The minimap shades the relief lightly over the
-  colour (at most 18 % either way).
+  says what its type is. **Restated in WP11.6e**, because muted colours cannot keep the old
+  margins. Each new rule is followed by the old one. Grass is olive green: green level with red,
+  blue 40 under. It was green 30 over both. Water is a blue-green: blue 25 over red and level with
+  the green. It was blue 60 over red and 30 over green. Rock is a mid grey of low saturation
+  (unchanged). Ore is warm and darker than the road (unchanged). The road is a warm tan lighter
+  than the rock by luminance. It was 100 more in the channel sum. The bridge is a warm timber, with
+  red over blue by more than 20, and its channel spread is under the ore's and over the rock's.
+  The road is paler than the bridge: its channel sum is more than 80 over the bridge's, and it is
+  lighter by luminance. The old bridge was a light wood with red over 160 and over blue by 80. The
+  test is `the_minimap_colours_say_what_the_types_are`. The 50-apart rule did hold with the muted
+  colours. The closest pairs are grass and ore, and grass and bridge, at 51 to 53. Grass is
+  81, 84, 27, ore is 130, 76, 44 and the bridge is 70, 34, 26. Since fix round 0 of WP11.6e the
+  rule holds for the four ore fill levels too, each against every other type, on the minimap (at
+  least 50) and as texture mean (more than 25). The closest are every level against the grass, 51.9
+  to 53.4. For that the empty and the low levels moved off the bridge's dark red-brown. Empty is
+  (102, 60, 68), a dusty rose-brown, then (116, 56, 56), (124, 66, 50) and the full ore
+  (130, 76, 44). The minimap shades the relief lightly over the colour (at most 18 % either way).
 
 * **Readability against units** (WP11.6e, `crates/sf_render/tests/terrain_readability.rs`):
   every Meridian and Veyran unit model named in `unit_defs.ron` (27, read from the file; neutral
