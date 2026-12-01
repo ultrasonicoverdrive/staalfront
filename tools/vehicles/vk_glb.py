@@ -57,10 +57,12 @@ class _Blob:
 FLOAT, USHORT = 5126, 5123
 
 
-def write_glb(path, model_id, levels, offsets, anchors, png, material_name):
+def write_glb(path, model_id, levels, offsets, anchors, pngs, material_names, level_image):
     """`levels`: three dicts part -> {pos, nrm, uv, tri} (corner arrays, `tri` unused) in node frames;
     `offsets`: node translation of hull, turret, barrel; `anchors`: ordered list of
-    (name, parent part, translation). Returns the bytes written."""
+    (name, parent part, translation); `pngs` the images, `material_names` one name per image and
+    `level_image` the image index of each level (all zeros: one image shared by the three levels).
+    Returns the bytes written."""
     blob = _Blob()
     nodes, meshes = [], []
     roots = []
@@ -77,20 +79,14 @@ def write_glb(path, model_id, levels, offsets, anchors, png, material_name):
             meshes.append({
                 "name": f"{part}_LOD{li}",
                 "primitives": [{"attributes": {"POSITION": a_pos, "NORMAL": a_nrm, "TEXCOORD_0": a_uv},
-                                "indices": a_idx, "material": 0, "mode": 4}],
+                                "indices": a_idx, "material": level_image[li], "mode": 4}],
             })
             mesh_of[part] = len(meshes) - 1
-
-        def add(name, parent_list, **kw):
-            nodes.append({"name": name, **kw})
-            parent_list.append(len(nodes) - 1)
-            return nodes[-1]
 
         root = {"name": f"{model_id}_LOD{li}", "children": []}
         nodes.append(root)
         roots.append(len(nodes) - 1)
         # hull -> turret -> barrel -> muzzle_*, anchors under the part named in `anchors`
-        kids = {}
         part_node = {}
         for part, parent in (("hull", root), ("turret", None), ("barrel", None)):
             n = {"name": part, "mesh": mesh_of[part], "children": []}
@@ -107,17 +103,19 @@ def write_glb(path, model_id, levels, offsets, anchors, png, material_name):
         for n in nodes:
             if n.get("children") == []:
                 del n["children"]
-    img_view = blob.view(png)
+    img_views = [blob.view(png) for png in pngs]
     gltf = {
         "asset": {"version": "2.0", "generator": "staalfront tools/vehicles/build_vehicle.py"},
         "scene": 0,
         "scenes": [{"name": "Scene", "nodes": roots}],
         "nodes": nodes,
         "meshes": meshes,
-        "materials": [{"name": material_name, "alphaMode": "OPAQUE",
-                       "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 1.0}}],
-        "textures": [{"source": 0}],
-        "images": [{"name": f"{model_id}_basecolor", "mimeType": "image/png", "bufferView": img_view}],
+        "materials": [{"name": name, "alphaMode": "OPAQUE",
+                       "pbrMetallicRoughness": {"baseColorTexture": {"index": i}, "metallicFactor": 0.0, "roughnessFactor": 1.0}}
+                      for i, name in enumerate(material_names)],
+        "textures": [{"source": i} for i in range(len(pngs))],
+        "images": [{"name": f"{model_id}_basecolor" + (f"_{i}" if len(pngs) > 1 else ""), "mimeType": "image/png", "bufferView": v}
+                   for i, v in enumerate(img_views)],
         "accessors": blob.accessors,
         "bufferViews": blob.views,
         "buffers": [{"byteLength": len(_pad4(bytes(blob.data)))}],
@@ -156,3 +154,36 @@ def accessor_array(j, blob, index):
     if a.get("normalized"):
         arr = arr.astype(np.float64) / np.iinfo(dt).max
     return arr
+
+
+def level_meshes(path, level=0):
+    """The meshes of one level of a model GLB in the model frame (glTF axes: +Y up, front +X): a list
+    of dicts with `pos`, `nrm`, `uv` (or None), `col` (or None), `tri` (index triples) and `material`.
+    Node transforms must be translations (the pipeline's files have nothing else)."""
+    j, blob = read_glb(path)
+    scene = j["scenes"][j.get("scene", 0)]
+    root = [n for n in scene["nodes"] if j["nodes"][n]["name"].endswith(f"_LOD{level}")][0]
+    out = []
+
+    def walk(i, base):
+        node = j["nodes"][i]
+        assert not any(k in node for k in ("rotation", "scale", "matrix")), "only translations are read"
+        here = base + np.array(node.get("translation", [0, 0, 0]), float)
+        if "mesh" in node:
+            for prim in j["meshes"][node["mesh"]]["primitives"]:
+                at = prim["attributes"]
+                out.append({
+                    "node": node["name"],
+                    "offset": here,
+                    "pos": accessor_array(j, blob, at["POSITION"]).astype(float) + here,
+                    "nrm": accessor_array(j, blob, at["NORMAL"]).astype(float),
+                    "uv": accessor_array(j, blob, at["TEXCOORD_0"]).astype(float) if "TEXCOORD_0" in at else None,
+                    "col": accessor_array(j, blob, at["COLOR_0"]).astype(float) if "COLOR_0" in at else None,
+                    "tri": accessor_array(j, blob, prim["indices"]).reshape(-1, 3).astype(int),
+                    "material": prim.get("material", 0),
+                })
+        for c in node.get("children", []):
+            walk(c, here)
+
+    walk(root, np.zeros(3))
+    return j, blob, out

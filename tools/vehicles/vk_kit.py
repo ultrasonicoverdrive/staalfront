@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-ZONES = ["paint", "paint2", "metal", "rubber", "glass", "rim", "dark"]
+ZONES = ["paint", "paint2", "metal", "rubber", "glass", "rim", "dark", "team"]
 ZONE_ID = {n: i for i, n in enumerate(ZONES)}
 
 # Every primitive is a named piece (`hull.track`, `hull.wheel3`, ...). The name gives the piece a
@@ -94,8 +94,11 @@ def loft(rings, zone, name, cap_start=True, cap_end=True):
 
 def ring_rrect(hw, y0, y1, r, k):
     """Rounded rectangle in the (z, y) plane as 3D points with x = 0: half width `hw`, from `y0` to
-    `y1`, corner radius `r`, `k >= 1` segments per corner (k = 1 is a chamfered rectangle)."""
-    r = max(min(r, hw, (y1 - y0) / 2), 1e-4)
+    `y1`, corner radius `r`, `k >= 1` segments per corner (k = 1 is a chamfered rectangle). With
+    `r` = 0 it is a plain rectangle of four points."""
+    if r < 1e-3:
+        return np.array([(0.0, y1, hw), (0.0, y1, -hw), (0.0, y0, -hw), (0.0, y0, hw)])
+    r = min(r, 0.42 * 2 * hw, 0.42 * (y1 - y0))  # never a full semicircle: that makes zero-length edges
     pts = []
     corners = [(hw - r, y1 - r, 0.0), (-(hw - r), y1 - r, 90.0), (-(hw - r), y0 + r, 180.0), (hw - r, y0 + r, 270.0)]
     for cz, cy, a0 in corners:
@@ -114,9 +117,13 @@ def ring_poly(poly, z):
 def rrect_loft(stations, r_default, k, zone, name):
     """Loft of rounded-rectangle sections along X. A station is (x, hw, y0, y1[, r])."""
     rings = []
-    for st in stations:
+    rs = [st[4] if len(st) > 4 else r_default for st in stations]
+    rmax = max(rs)
+    for st, r in zip(stations, rs):
         x, hw, y0, y1 = st[:4]
-        r = st[4] if len(st) > 4 else r_default
+        # every ring of one loft needs the same number of points: with rounding at all, no ring
+        # may fall to a point-sized radius (that would make zero-area triangles)
+        r = 0.0 if rmax < 1e-3 else max(r, 0.35 * rmax)
         ring = ring_rrect(hw, y0, y1, r, k)
         ring[:, 0] = x
         rings.append(ring)
@@ -126,6 +133,8 @@ def rrect_loft(stations, r_default, k, zone, name):
 def rbox(x0, x1, y0, y1, z0, z1, name, r=0.0, ch=0.0, k=1, zone="paint"):
     """A box with rounded long edges (radius r, k segments) and chamfered ends (ch)."""
     hw = (z1 - z0) / 2
+    ch = min(ch, 0.4 * min(y1 - y0, z1 - z0))  # a chamfer cannot be bigger than the box is thick
+    r = min(r, 0.5 * min(y1 - y0, z1 - z0))
     if ch > 0:
         st = [
             (x0, hw - ch, y0 + ch, y1 - ch, max(r - ch, 0.0)),
