@@ -88,8 +88,8 @@ vehicles: about 22 MB; at 1024 about 90 MB).
 only, the world is built from the unchanged definitions). The heavy tanks of both sides are
 drawn with the model; the light tanks beside them are set v5.
 
-* `docs/screenshots/wp11.8-0/game_default_zoom0.30_tick241.png`: default zoom (0.30), tick 241.
-* `docs/screenshots/wp11.8-0/game_zoom0.15_tick156.png`: closer, tick 156. The turrets point in
+* `docs/screenshots/wp11.8-0/game_default_zoom0.30_tick358.png`: default zoom (0.30), tick 358.
+* `docs/screenshots/wp11.8-0/game_zoom0.15_tick222.png`: closer, tick 222. The turrets point in
   different directions in both shots (the sim turns them at their targets); the loader reads
   `turret` as a yaw joint and `barrel` as a pitch joint (`vehicle_spike_load.rs`). No frame
   sequence of one turret turning was recorded: that is shown by the different headings, not by a
