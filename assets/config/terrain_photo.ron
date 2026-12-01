@@ -1,0 +1,22 @@
+// Photo terrain tiles (WP11.10-0, a spike): read by sf_render::terrain_photo, drawn only with
+// `sf_game --terrain-photo` (a dev switch; without it the terrain is the generated look of
+// terrain_look.ron, bit for bit). The tiles are made by tools/terrain/build_tiles.py from CC0 sources
+// (assets/LICENSES.md) and graded so that each one's mean is the colour of its type in terrain_look.ron
+// (the minimap colour stays as it is, and the test keeps the two within 40). A type without an entry
+// keeps its generated look. Findings: docs/pipeline/terrain.md.
+(
+    // How the repeat of a tile is hidden. Step 1 mixes in a second sample of the same tile at a
+    // far lower frequency; step 2 scales the colour by slow value noise. An amount of 0 turns a step off.
+    repeat: (
+        // One repeat of the second sample is tile_m / far_scale metres.
+        far_scale: 0.137,
+        far_amount: 0.8,
+        // One lattice point of the noise per this many metres.
+        vary_cell_m: 24.0,
+        vary_amount: 0.10,
+    ),
+    tiles: [
+        (terrain: "grass", file: "terrain/grass.png", tile_m: 8.0),
+        (terrain: "road", file: "terrain/road.png", tile_m: 8.0),
+    ],
+)

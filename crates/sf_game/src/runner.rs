@@ -1154,12 +1154,27 @@ impl Runner {
         })
     }
 
+    /// `--terrain-photo` (WP11.10-0, dev switch): hands the renderer the photo tiles of
+    /// `config/terrain_photo.ron` before the terrain is built. Without the flag nothing changes; a set
+    /// that fails to load is reported and the generated look stays.
+    fn apply_terrain_photo(&self, renderer: &mut sf_render::renderer::Renderer) {
+        if !self.options.terrain_photo {
+            return;
+        }
+        let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        match sf_render::terrain_photo::PhotoSet::load(&root) {
+            Ok(set) => renderer.set_terrain_photo(Some(set)),
+            Err(e) => eprintln!("sf_game: --terrain-photo: {e}; the generated terrain stays"),
+        }
+    }
+
     /// Gives the renderer and the minimap the scene that was just swapped in (the same steps as
     /// `on_start` takes for the first one).
     fn attach_scene(&mut self) {
         let Some(mut renderer) = self.renderer.take() else {
             return;
         };
+        self.apply_terrain_photo(&mut renderer);
         renderer.set_terrain(&self.map);
         renderer.set_terrain_lod(self.lod);
         if let Some(layer) = self.cell_layer.take() {
@@ -2997,6 +3012,7 @@ impl App for Runner {
                 );
                 // The icon pictures, once.
                 renderer.set_icon_atlas(&self.icons);
+                self.apply_terrain_photo(&mut renderer);
                 renderer.set_terrain(&self.map);
                 renderer.set_terrain_lod(self.lod);
                 if let Some(layer) = self.cell_layer.take() {

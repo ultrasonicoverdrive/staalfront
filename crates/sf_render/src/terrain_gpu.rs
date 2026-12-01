@@ -16,7 +16,7 @@ pub const EMBEDDED_TERRAIN_SHADER: &str = include_str!("../../../assets/shaders/
 pub(crate) const VERTEX_ATTRS: [wgpu::VertexAttribute; 3] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Uint32];
 
-/// Mirrors `TerrainParams` in `terrain.wgsl` (96 bytes, no vector members, so
+/// Mirrors `TerrainParams` in `terrain.wgsl` (since WP11.10-0 two vec4 arrays at the end, 16-aligned; before that 96 bytes, no vector members, so
 /// the WGSL layout is plain 4-byte packing plus the 8-byte `index_size`).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -49,6 +49,20 @@ struct TerrainParams {
     /// Linear colours of the fog tint and of shroud.
     fog_tint: [f32; 3],
     shroud: [f32; 3],
+    /// Photo tiles (WP11.10-0): 0 = off (the shader then does exactly what it did before), 1 = the
+    /// layers named in `photo_layer` are drawn from the photo array.
+    photo_on: u32,
+    /// The repeat fix of `terrain_photo.ron`: step 1 (frequency factor and amount), step 2 (lattice
+    /// points per metre and amount).
+    far_scale: f32,
+    far_amount: f32,
+    vary_freq: f32,
+    vary_amount: f32,
+    _pad2: [f32; 3],
+    /// Per terrain layer (four to a vector): the layer of the photo array, or -1 for the generated look.
+    photo_layer: [[i32; 4]; 4],
+    /// Per terrain layer: 1 / world size of one repeat of its photo tile in metres.
+    photo_inv_tile: [[f32; 4]; 4],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -239,6 +253,8 @@ pub struct TerrainSource<'a> {
     pub map: &'a sf_data::map::Map,
     pub types: &'a sf_data::terrain::TerrainTypes,
     pub looks: &'a TerrainLooks,
+    /// Photo tiles for some types (WP11.10-0), or none.
+    pub photo: Option<&'a crate::terrain_photo::PhotoSet>,
 }
 
 pub fn build(
@@ -250,7 +266,12 @@ pub fn build(
     source: &TerrainSource<'_>,
     config: &TerrainConfig,
 ) -> TerrainGpu {
-    let TerrainSource { map, types, looks } = *source;
+    let TerrainSource {
+        map,
+        types,
+        looks,
+        photo,
+    } = *source;
     // Chunk meshes of all levels in one vertex and one index buffer.
     let mesh = terrain::build_mesh_with(
         map,
@@ -334,6 +355,76 @@ pub fn build(
         ..Default::default()
     });
 
+    // The photo tile array (WP11.10-0): one layer per tile, full mips; a 1 x 1 dummy when there are none,
+    // so that the bind group has the same shape either way. Only a map with a terrain layer maps types
+    // to tiles (without one the layers are the map's materials).
+    let photo = photo.filter(|p| !p.tiles.is_empty());
+    let photo_side = photo.map_or(1, |p| p.side);
+    let photo_layers = photo.map_or(1, |p| p.tiles.len() as u32);
+    let photo_array = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("terrain photo tiles"),
+        size: wgpu::Extent3d {
+            width: photo_side,
+            height: photo_side,
+            depth_or_array_layers: photo_layers,
+        },
+        mip_level_count: photo_side.ilog2() + 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let mut photo_layer = [[-1_i32; 4]; 4];
+    let mut photo_inv_tile = [[0.0_f32; 4]; 4];
+    if let Some(p) = photo {
+        for (layer, tile) in p.tiles.iter().enumerate() {
+            for (i, l) in tile.texture.mip_chain().iter().enumerate() {
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &photo_array,
+                        mip_level: i as u32,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: layer as u32,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &l.rgba,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(l.width * 4),
+                        rows_per_image: Some(l.height),
+                    },
+                    wgpu::Extent3d {
+                        width: l.width,
+                        height: l.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
+        if map.terrain().is_some() {
+            for (i, t) in types
+                .iter()
+                .enumerate()
+                .take(crate::terrain_photo::MAX_LAYERS)
+            {
+                if let Some(k) = p.tile_of(&t.name) {
+                    photo_layer[i / 4][i % 4] = k as i32;
+                    photo_inv_tile[i / 4][i % 4] = 1.0 / p.tiles[k].tile_m;
+                }
+            }
+        }
+    }
+    let photo_on = photo_layer.iter().flatten().any(|&l| l >= 0);
+    let photo_view = photo_array.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    let repeat = photo.map(|p| p.repeat);
+
     // Layer and style per cell: one texel per gameplay cell (per 1 m sample
     // without a terrain layer).
     let cell_extent = wgpu::Extent3d {
@@ -408,6 +499,14 @@ pub fn build(
         fog_size: [0.0, 0.0],
         fog_tint: [0.0; 3],
         shroud: [0.0; 3],
+        photo_on: u32::from(photo_on),
+        far_scale: repeat.map_or(1.0, |r| r.far_scale),
+        far_amount: repeat.map_or(0.0, |r| r.far_amount),
+        vary_freq: repeat.map_or(0.0, |r| 1.0 / r.vary_cell_m),
+        vary_amount: repeat.map_or(0.0, |r| r.vary_amount),
+        _pad2: [0.0; 3],
+        photo_layer,
+        photo_inv_tile,
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -464,6 +563,14 @@ pub fn build(
                 5,
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             ),
+            entry(
+                6,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
         ],
     });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -493,6 +600,10 @@ pub fn build(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: wgpu::BindingResource::Sampler(&fog_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(&photo_view),
             },
         ],
     });

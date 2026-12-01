@@ -125,6 +125,10 @@ pub struct Options {
     /// `assets/config/anim_look.ron` is drawn with the skinned trial rig, whose clips idle, walk, fire
     /// and die follow what its units do. Presentation only; off, every role looks as it did.
     pub anim_trial: bool,
+    /// `--terrain-photo` (WP11.10-0, dev switch): the terrain types that `assets/config/terrain_photo.ron`
+    /// names (grass, road) are drawn from the photo tiles. Presentation only; off, the terrain is
+    /// drawn as it was.
+    pub terrain_photo: bool,
     /// `--match [FILE]` (WP7.6): play the match of `FILE` (`assets/matches/m1.ron` when no file follows):
     /// its map, its players, their credits and starting objects, against a static opponent or, since WP9.1d,
     /// the computer opponent the file gives a player (`FILE` may be a bare name: `m1_ai` is
@@ -219,6 +223,7 @@ impl Options {
             fight: false,
             harvest: false,
             anim_trial: false,
+            terrain_photo: false,
             match_file: None,
             ai_level: None,
             ai_refused: None,
@@ -433,6 +438,7 @@ impl Options {
                     scene_flag = true;
                 }
                 "--anim-trial" => o.anim_trial = true,
+                "--terrain-photo" => o.terrain_photo = true,
                 "--windowed" => {
                     o.screen = ScreenMode::Windowed;
                     screen_given = true;
@@ -964,6 +970,14 @@ mod tests {
         assert!(o.harvest);
         let o = parse(Preset::Game, "--match --ai");
         assert!(o.ai_refused.is_some());
+    }
+
+    #[test]
+    fn the_terrain_photo_flag_is_off_by_default_and_is_not_a_scene_flag() {
+        assert!(!parse(Preset::Game, "").terrain_photo);
+        assert!(!parse(Preset::Game, "--match").terrain_photo);
+        assert!(parse(Preset::Game, "--match --terrain-photo").terrain_photo);
+        assert!(!parse(Preset::Game, "--terrain-photo").menu);
     }
 
     #[test]

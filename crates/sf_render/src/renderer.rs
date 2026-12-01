@@ -179,6 +179,8 @@ pub struct Renderer {
     bind_group: wgpu::BindGroup,
     globals_layout: wgpu::BindGroupLayout,
     terrain: Option<crate::terrain_gpu::TerrainGpu>,
+    /// Photo tiles for the next `set_terrain` (WP11.10-0, a dev switch); `None` = the generated look.
+    terrain_photo: Option<crate::terrain_photo::PhotoSet>,
     meshes: Vec<GpuMesh>,
     /// Base-colour textures and their bind groups (WP11.7b), group 1 of the scene pipeline.
     materials: crate::material_gpu::Materials,
@@ -649,6 +651,7 @@ impl Renderer {
             bind_group,
             globals_layout: bind_group_layout,
             terrain: None,
+            terrain_photo: None,
             meshes,
             materials,
             instances,
@@ -1468,6 +1471,12 @@ impl Renderer {
         self.terrain.as_ref()?.cell_texel(x, y)
     }
 
+    /// Photo tiles for the terrain that the next [`Renderer::set_terrain`] builds (WP11.10-0, behind a
+    /// dev switch); `None` draws the generated look, as before.
+    pub fn set_terrain_photo(&mut self, photo: Option<crate::terrain_photo::PhotoSet>) {
+        self.terrain_photo = photo;
+    }
+
     /// Like [`Renderer::set_terrain`] with explicit settings.
     pub fn set_terrain_with(&mut self, map: &sf_data::map::Map, config: &TerrainConfig) {
         // The map was checked against the shipped table when it was loaded
@@ -1486,6 +1495,7 @@ impl Renderer {
                 map,
                 types: &types,
                 looks: &looks,
+                photo: self.terrain_photo.as_ref(),
             },
             config,
         ));
