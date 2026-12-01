@@ -1,0 +1,11 @@
+// Dev look entry of the vehicle pipeline spike (WP11.8-0, docs/pipeline/vehicles.md). Read by
+// sf_data::vehicle_trial, compiled into the game, checked when it is parsed. Presentation only: the
+// simulation never sees any of it, no checksum depends on it.
+//
+// `sf_game --vehicle-trial` draws the role `role` with the model `model` (a file under assets/, in the
+// pack `vehicle_trial` of models.ron) instead of its set model, for every faction. Off unless the flag is
+// given; the shipped look of every role is not touched, and no role of unit_defs.ron names this file.
+(
+    role: "heavy_tank",
+    model: "source/vehicles/meridian_heavy_tank.glb",
+)

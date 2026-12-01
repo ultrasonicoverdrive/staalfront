@@ -3697,6 +3697,14 @@ fn load_roster(
     } else {
         defs
     };
+    // `--vehicle-trial` (WP11.8-0): the same for the heavy tank and the Blender-made model.
+    let vehicle_defs;
+    let defs = if options.vehicle_trial {
+        vehicle_defs = crate::vehicle_trial::with_trial(defs);
+        &vehicle_defs
+    } else {
+        defs
+    };
     let roster =
         Roster::build(defs, style, icons, assets, &models_ron, use_models).unwrap_or_else(|e| {
             eprintln!("sf_game: {e}; roles are drawn as shapes");

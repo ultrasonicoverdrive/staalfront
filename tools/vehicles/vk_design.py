@@ -9,7 +9,7 @@ what lets one texture atlas serve all three.
 """
 import numpy as np
 
-from vk_kit import Mesh, cylinder, mirror_z, prism, rbox, rrect_loft, stadium
+from vk_kit import Mesh, cylinder, mirror_z, prism, rbox, rrect_loft, slab_xz, stadium
 
 
 def _wheels(sheet, lod):
@@ -44,8 +44,10 @@ def _side(sheet, lod):
     out.add(_wheels(sheet, lod))
     if lod["fender"]:
         f = h["fender"]
-        out.add(rbox(f["x0"], f["x1"], f["y0"], f["y1"], f["z0"], f["z1"], "hull.fender", r=f["r"],
-                     ch=f["chamfer"] if lod["fender_chamfer"] else 0.0, k=1, zone="paint2"))
+        cf, cr = f["front_cut"], f["rear_cut"]
+        poly = [(f["x0"] + cr, f["z0"]), (f["x1"] - cf, f["z0"]), (f["x1"], f["z0"] + cf), (f["x1"], f["z1"] - cf),
+                (f["x1"] - cf, f["z1"]), (f["x0"] + cr, f["z1"]), (f["x0"], f["z1"] - cr), (f["x0"], f["z0"] + cr)]
+        out.add(slab_xz(poly, f["y0"], f["y1"], "paint2", "hull.fender"))
     if lod["skirts"] != "none":
         s = h["skirt"]
         panels = s["panels"] if lod["skirts"] == "panels" else [[s["panels"][0][0], s["panels"][-1][1]]]

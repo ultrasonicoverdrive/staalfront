@@ -184,6 +184,14 @@ def cylinder(axis, centre, length, radius, sides, zone, name, ch=0.0, r_end=None
     return loft(rings, zone, name)
 
 
+def slab_xz(poly, y0, y1, zone, name):
+    """A flat slab: a convex polygon given in (x, z) between the heights y0 and y1."""
+    poly = np.asarray(poly, float)
+    ring0 = np.column_stack([poly[:, 0], np.full(len(poly), y0), poly[:, 1]])
+    ring1 = np.column_stack([poly[:, 0], np.full(len(poly), y1), poly[:, 1]])
+    return loft([ring0, ring1], zone, name)
+
+
 def stadium(x0, x1, y0, y1, r, k):
     """Outline (x, y) of a long rounded shape (a track run): rounded ends, flat top and bottom."""
     pts = []

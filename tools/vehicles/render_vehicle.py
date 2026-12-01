@@ -186,7 +186,7 @@ def setup_scene(bpy, res, samples, ortho_scale=None):
     sc.collection.objects.link(g)
     # sun from the front left, high
     sun = bpy.data.lights.new("sun", "SUN")
-    sun.energy = 3.4
+    sun.energy = 2.8
     sun.angle = math.radians(4)
     so = bpy.data.objects.new("sun", sun)
     L = np.array([0.35, 0.55, 0.75])
@@ -240,7 +240,7 @@ def shot(bpy, models, colours, view, res, samples, tmpdir):
     for m, c, ox in zip(models, colours, offs):
         add_model(bpy, m, c, (ox, 0.0, 0.0), tmpdir)
     lo, hi = models[0].bounds()
-    centre = gl_to_b((lo + hi) / 2 * np.array([0.0, 0.0, 0.0]) + np.array([0.3, 1.1, 0.0]))
+    centre = gl_to_b(np.array([0.3, 1.1, 0.0]))
     if view == "three_quarter":
         camera(bpy, sc, centre, (0.62, -0.62, 0.50), 12.5, lens=50.0)
     elif view == "top":
@@ -248,7 +248,7 @@ def shot(bpy, models, colours, view, res, samples, tmpdir):
     elif view == "game":
         camera(bpy, sc, gl_to_b(np.array([0.3, 0.9, 0.0])), (0.0, -0.5, 0.866), 30.0, ortho_scale=12.8)
     elif view == "compare":
-        camera(bpy, sc, centre, (0.30, -0.80, 0.52), 15 + 4.5 * n, lens=55.0)
+        camera(bpy, sc, centre, (0.30, -0.80, 0.52), 14 + 8.5 * n, lens=50.0)
     elif view == "compare_game":
         camera(bpy, sc, gl_to_b(np.array([0.3, 0.9, 0.0])), (0.0, -0.5, 0.866), 40.0, ortho_scale=7.6 * n + 1.6)
     return render(bpy, os.path.join(tmpdir, "_shot.png"))
@@ -280,7 +280,7 @@ def silhouette_sheet(model, path):
                 strong = k % 4 == 0
                 img[:, x][img[:, x, 0] > 200] = (200, 120, 120, 255) if strong else (225, 225, 235, 255)
         if view == "side":
-            yg = int(round(hpx / 2 + (0.0 - -1.3) * scale)) if False else int(round(hpx / 2 + 1.3 * scale))
+            yg = int(round(hpx / 2 + 1.3 * scale))  # Y = 0 in the picture
             img[min(yg, hpx - 1), :] = (60, 160, 60, 255)
         sheets.append(img)
     out = np.vstack([sheets[0], np.full((8, wpx, 4), 255, np.uint8), sheets[1]])
@@ -304,6 +304,7 @@ def main():
         elif argv[i] == "--only":
             only = argv[i + 1]
         i += 2
+    out_dir = os.path.abspath(out_dir)
     os.makedirs(out_dir, exist_ok=True)
     tmp = os.path.join(out_dir, "_tmp")
     os.makedirs(tmp, exist_ok=True)
