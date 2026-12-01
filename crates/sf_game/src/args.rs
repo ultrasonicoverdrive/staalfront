@@ -977,7 +977,11 @@ mod tests {
         assert!(!parse(Preset::Game, "").terrain_photo);
         assert!(!parse(Preset::Game, "--match").terrain_photo);
         assert!(parse(Preset::Game, "--match --terrain-photo").terrain_photo);
-        assert!(!parse(Preset::Game, "--terrain-photo").menu);
+        // It changes the look of a scene, it does not pick one: alone it leaves the menu as it was.
+        assert_eq!(
+            parse(Preset::Game, "--terrain-photo").menu,
+            parse(Preset::Game, "").menu
+        );
     }
 
     #[test]

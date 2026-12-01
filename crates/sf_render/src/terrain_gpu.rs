@@ -58,7 +58,9 @@ struct TerrainParams {
     far_amount: f32,
     vary_freq: f32,
     vary_amount: f32,
-    _pad2: [f32; 3],
+    /// Step 3: lattice points per metre of the patch noise; 0 = off.
+    patch_freq: f32,
+    _pad2: [f32; 2],
     /// Per terrain layer (four to a vector): the layer of the photo array, or -1 for the generated look.
     photo_layer: [[i32; 4]; 4],
     /// Per terrain layer: 1 / world size of one repeat of its photo tile in metres.
@@ -504,7 +506,14 @@ pub fn build(
         far_amount: repeat.map_or(0.0, |r| r.far_amount),
         vary_freq: repeat.map_or(0.0, |r| 1.0 / r.vary_cell_m),
         vary_amount: repeat.map_or(0.0, |r| r.vary_amount),
-        _pad2: [0.0; 3],
+        patch_freq: repeat.map_or(0.0, |r| {
+            if r.patch_cell_m > 0.0 {
+                1.0 / r.patch_cell_m
+            } else {
+                0.0
+            }
+        }),
+        _pad2: [0.0; 2],
         photo_layer,
         photo_inv_tile,
     };

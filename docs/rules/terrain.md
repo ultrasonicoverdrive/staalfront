@@ -171,6 +171,14 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   water and the other type weigh the same. The bridge is flat as well, and so lies like
   a deck over water. Water is not animated (later polish).
 
+* **Photo tiles** (WP11.10-0, a spike behind the dev switch `sf_game --terrain-photo`; findings
+  `docs/pipeline/terrain.md`). `assets/config/terrain_photo.ron` names the types (now grass and road) that are
+  drawn from a PNG tile of `assets/terrain/` (1024 px, `tile_m` = 8 m per repeat) instead of the generated
+  128 px look, and the three-step repeat fix. The tiles are made by `tools/terrain/build_tiles.py` from CC0
+  sources; each one's mean is graded onto the colour of its type in `terrain_look.ron` (so the minimap colour
+  stays, and the within-40 rule holds with distance 0). The tiles are in a second texture array; without the
+  switch the shader takes the old path and the picture is bit-identical. Presentation only; no sim data.
+
 ## Occupancy
 
 Every cell has at most one **occupant**, an entity. Only structures occupy cells;

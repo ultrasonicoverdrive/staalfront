@@ -251,6 +251,12 @@ fn terrains() -> Vec<(String, Vec<[f64; 3]>)> {
     for name in ["grass", "road", "water", "rock", "ore", "bridge"] {
         out.push((name.to_owned(), ground(&looks.look_for(name).texture())));
     }
+    // WP11.10-0: the photo tiles (dev switch `--terrain-photo`), every texel as the shader would show it
+    // before the repeat fix (which keeps the tile's mean and only moves detail about it).
+    let photo = sf_render::terrain_photo::PhotoSet::load(&assets()).unwrap();
+    for t in &photo.tiles {
+        out.push((format!("{}_photo", t.terrain), ground(t.texture.rgba())));
+    }
     let ore = looks.look_for("ore");
     for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
         out.push((format!("ore{i}"), ground(&ore.level_texture(level))));
@@ -272,7 +278,18 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
     assert_eq!(
         names_of(&terrains),
         [
-            "grass", "road", "water", "rock", "ore", "bridge", "ore0", "ore1", "ore2", "ore3"
+            "grass",
+            "road",
+            "water",
+            "rock",
+            "ore",
+            "bridge",
+            "grass_photo",
+            "road_photo",
+            "ore0",
+            "ore1",
+            "ore2",
+            "ore3"
         ]
     );
     let units = units();
@@ -321,7 +338,8 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
     for (name, (d, close)) in &worst {
         println!("{name}: smallest mean dE {d:.1}, largest close share {close:.2}");
     }
-    assert_eq!(checked, units.len() * 3 * 2 * 10);
+    // 6 types, the 2 photo tiles of WP11.10-0 and the 4 ore levels: 12 grounds.
+    assert_eq!(checked, units.len() * 3 * 2 * 12);
 }
 
 /// The pixel-level worst case too: no unit's mean body colour lies inside the spread of the

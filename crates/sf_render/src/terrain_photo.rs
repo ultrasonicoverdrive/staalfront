@@ -32,6 +32,9 @@ pub struct RepeatFix {
     /// colour by up to plus or minus `vary_amount`. 0 amount = off.
     pub vary_cell_m: f32,
     pub vary_amount: f32,
+    /// Step 3: the tile is sampled at random offsets that change over one lattice point of slow noise per
+    /// `patch_cell_m` metres, two neighbours blended where they change. 0 = off.
+    pub patch_cell_m: f32,
 }
 
 /// One entry of the file.
@@ -83,7 +86,10 @@ impl PhotoConfig {
                 return Err(format!("{}: tile_m must be positive", t.terrain));
             }
             if t.file.contains("..") || Path::new(&t.file).is_absolute() {
-                return Err(format!("{}: file must stay inside the asset root", t.terrain));
+                return Err(format!(
+                    "{}: file must stay inside the asset root",
+                    t.terrain
+                ));
             }
         }
         let r = c.repeat;
@@ -93,6 +99,9 @@ impl PhotoConfig {
         }
         if !(r.far_scale.is_finite() && r.far_scale > 0.0 && r.far_scale <= 1.0) {
             return Err("far_scale must be in (0, 1]".into());
+        }
+        if !(r.patch_cell_m.is_finite() && r.patch_cell_m >= 0.0) {
+            return Err("patch_cell_m must be 0 (off) or positive".into());
         }
         if !(r.vary_cell_m.is_finite() && r.vary_cell_m > 0.0) {
             return Err("vary_cell_m must be positive".into());
@@ -126,7 +135,10 @@ impl PhotoSet {
             let tex = BaseTexture::decode(&bytes, Some("image/png"))
                 .map_err(|e| format!("{}: {e}", spec.file))?;
             if tex.width() != tex.height() || !tex.width().is_power_of_two() {
-                return Err(format!("{}: tiles must be square, a power of two", spec.file));
+                return Err(format!(
+                    "{}: tiles must be square, a power of two",
+                    spec.file
+                ));
             }
             if side != 0 && side != tex.width() {
                 return Err(format!("{}: all tiles must have the same side", spec.file));

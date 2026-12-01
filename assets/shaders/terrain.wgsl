@@ -64,7 +64,8 @@ struct TerrainParams {
     far_amount: f32,
     vary_freq: f32,
     vary_amount: f32,
-    pad2a: f32,
+    // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
+    patch_freq: f32,
     pad2b: f32,
     pad2c: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
@@ -161,7 +162,21 @@ fn sample_layer(
         if (pl >= 0) {
             let inv = params.photo_inv_tile[k >> 2u][k & 3u];
             let puv = p * inv;
-            var c = textureSampleGrad(photo_tiles, material_sampler, puv, pl, dpx * inv, dpy * inv).rgb;
+            var c: vec3<f32>;
+            if (params.patch_freq > 0.0) {
+                // Step 3: a slow noise picks, with its whole part, one of a set of random offsets of the
+                // tile and, with its fractional part, how much of the next one is blended in. The two
+                // meet with the same offset where the whole part changes, so there is no seam.
+                let k = value_noise(p * params.patch_freq) * 8.0;
+                let i = floor(k);
+                let oa = sin(vec2<f32>(3.0, 7.0) * i);
+                let ob = sin(vec2<f32>(3.0, 7.0) * (i + 1.0));
+                let ca = textureSampleGrad(photo_tiles, material_sampler, puv + oa, pl, dpx * inv, dpy * inv).rgb;
+                let cb = textureSampleGrad(photo_tiles, material_sampler, puv + ob, pl, dpx * inv, dpy * inv).rgb;
+                c = mix(ca, cb, smoothstep(0.2, 0.8, fract(k)));
+            } else {
+                c = textureSampleGrad(photo_tiles, material_sampler, puv, pl, dpx * inv, dpy * inv).rgb;
+            }
             if (params.far_amount > 0.0) {
                 // Step 1: the same tile again, larger and shifted; its difference from the tile mean
                 // (the top mip) modulates the colour, so the grid of the first sample is broken up.
@@ -170,7 +185,11 @@ fn sample_layer(
                     photo_tiles, material_sampler, puv * fs + vec2<f32>(0.37, 0.61), pl,
                     dpx * inv * fs, dpy * inv * fs).rgb;
                 let mean = textureSampleLevel(photo_tiles, material_sampler, vec2<f32>(0.5, 0.5), pl, 20.0).rgb;
-                c = c * mix(vec3<f32>(1.0), f / max(mean, vec3<f32>(0.02)), params.far_amount);
+                // The ratio of the luminances, one number for all three channels, so the hue and the
+                // mean colour of the tile stay as the build script graded them.
+                let w = vec3<f32>(0.2126, 0.7152, 0.0722);
+                let ratio = dot(f, w) / max(dot(mean, w), 0.002);
+                c = c * mix(1.0, ratio, params.far_amount);
             }
             if (params.vary_amount > 0.0) {
                 // Step 2: slow colour variation from the value noise the border wobble uses.
