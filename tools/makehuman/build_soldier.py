@@ -3,7 +3,7 @@
 Run inside Blender 4.2 LTS with the MPFB2 2.0.18 extension installed (see README.md):
 
     blender -b --factory-startup --python tools/makehuman/build_soldier.py -- \
-        --out soldier_spike.glb [--assets <makehuman_system_assets dir>] [--seed N]
+        --out meridian_rifleman.glb [--assets <makehuman_system_assets dir>] [--seed N]
 
 All body parameters are fixed in this file (adult male, average build); the same
 inputs give the same file. `--seed` only seeds Python's `random`, which the script
@@ -56,8 +56,8 @@ TEXTURE_SIZE = 512  # the skin texture is scaled to this square size before expo
 IMAGE_NAME = "soldier_basecolor"  # the one embedded image, a PNG written by png_rgba()
 MAX_INFLUENCES = 4  # glTF joints per vertex
 
-# Plain olive "uniform": faces whose vertices are all dominated by these bone groups get
-# the flat olive material instead of the skin. It is a material split, not extra geometry.
+# Plain olive "uniform": the texels of faces whose vertices are all dominated by these bone
+# groups are painted olive in the skin texture. A texture split, not extra geometry.
 UNIFORM_COLOUR = (0.16, 0.19, 0.09, 1.0)  # linear RGB, muted olive
 UNIFORM_BONES = (
     "pelvis spine_01 upperarm_l upperarm_r "

@@ -1,7 +1,7 @@
 """WP11.7d-0 spike: render the exported soldier GLB in an own Blender scene.
 
     blender -b --factory-startup --python tools/makehuman/render_soldier.py -- \
-        --glb soldier_spike.glb --front soldier_front.png --zoom soldier_game_zoom.png
+        --glb meridian_rifleman.glb --front soldier_front.png --zoom soldier_game_zoom.png
 
 Own lighting and a plain grey ground; no third-party backdrop. The "game zoom" image
 renders the figure about ZOOM_FIGURE_PX pixels tall and scales it up with nearest-neighbour.

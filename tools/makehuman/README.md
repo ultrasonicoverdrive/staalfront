@@ -9,6 +9,16 @@ exported figure. Blender is GPL, MPFB2's code is GPLv3; neither's code is in the
 `LICENSE.md` section D: the output of MPFB2 carries no claim. The bundled MPFB2 data (base mesh,
 targets, rig, weights) and the `makehuman_system_assets` pack are CC0 1.0.
 
+Where those statements are, to check them yourself:
+
+- MPFB2's licence file, at the pinned commit:
+  https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.md
+  (section C: the bundled data is CC0; section D: no claim on what the add-on produces).
+- The asset pack's page, which offers the CC0 variant used here:
+  https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+  The files used (`proxy741.proxy`, `young_caucasian_male.mhmat`) also say in their own header
+  that they were released as CC0 in September 2020.
+
 ## Pinned versions
 
 | What | Version | Source | SHA-256 |
@@ -63,24 +73,30 @@ From the repo root, with `BLENDER_USER_RESOURCES` set as above:
 
 ```
 blender -b --factory-startup --python tools/makehuman/build_soldier.py -- \
-    --out assets/source/makehuman/soldier_spike.glb --assets "$MH/dl/assets_x"
+    --out assets/source/makehuman/meridian_rifleman.glb --assets "$MH/dl/assets_x"
 blender -b --factory-startup --python tools/makehuman/render_soldier.py -- \
-    --glb assets/source/makehuman/soldier_spike.glb \
+    --glb assets/source/makehuman/meridian_rifleman.glb \
     --front docs/screenshots/wp11.7d-0/soldier_front.png \
     --zoom docs/screenshots/wp11.7d-0/soldier_game_zoom.png
 ```
 
 `build_soldier.py` options: `--out` (required), `--assets` (or env `MH_SYSTEM_ASSETS`), `--seed`
-(unused by the fixed build, accepted for later variants), `--proxy` (default `male1591.proxy`;
-`proxy741.proxy` gives 1460 triangles), `--max-tris` (default 3000; a Decimate is applied only if
-the proxy is above it). The body parameters, rig, skin, texture size and uniform colour are
-constants at the top of the script.
+(unused by the fixed build, accepted for later variants), `--proxy` (default `proxy741.proxy`,
+1460 triangles). The output file name is the model id: the roots are `<name>_LOD0..2`, and
+`sf_asset_check` wants `<faction>_<role>.glb`. The body parameters, rig, skin, texture size,
+uniform colour, team bones and the triangle budget per level (1500/250/60, the infantry budget
+of `sf_asset_check`) are constants at the top of the script.
+
+Check the result with `python -I tools/makehuman/check_glb.py <glb>` (counts, weights, LOD0
+budget) and `cargo run -p sf_asset_check -- <glb>` (the game's model rules).
 
 ## Reproducibility
 
 Run twice with the same inputs, the two GLBs are byte-identical (same machine, Blender 4.2.23,
-MPFB2 d9648f3, assets pack above). SHA-256 of `assets/source/makehuman/soldier_spike.glb`:
+MPFB2 d9648f3, assets pack above; measured 01-12-2026). SHA-256 of
+`assets/source/makehuman/meridian_rifleman.glb`:
 
-`8a71294e47dfd6e22ba6782e72cc67ba40d728f25943d565699cdae16a67c8fa` (427,892 bytes). Another
-machine or Blender build may differ (the glTF exporter and the texture encoder are part of the
-output); the measurement is in `docs/pipeline/makehuman.md`.
+`138573bfa2f83d16dbfc71b86a671a08dda82396f1c0bfca38f292a2bbb661f5` (305,044 bytes). Another
+machine or Blender build may differ (the glTF exporter is part of the output; the texture is
+written by the script's own PNG encoder with Python's zlib); the measurement is in
+`docs/pipeline/makehuman.md`.
