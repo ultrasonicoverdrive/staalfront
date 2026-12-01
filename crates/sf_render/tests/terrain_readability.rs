@@ -251,11 +251,19 @@ fn terrains() -> Vec<(String, Vec<[f64; 3]>)> {
     for name in ["grass", "road", "water", "rock", "ore", "bridge"] {
         out.push((name.to_owned(), ground(&looks.look_for(name).texture())));
     }
-    // WP11.10-0: the photo tiles (dev switch `--terrain-photo`), every texel as the shader would show it
-    // before the repeat fix (which keeps the tile's mean and only moves detail about it).
+    // WP11.10-0: the photo tiles (dev switch `--terrain-photo`) as the shader shows them before the repeat
+    // fix (which keeps the tile's mean and only moves detail about it). The mip level that is 128 px
+    // (linear-light average, as the sampler makes it), so a 1024 px tile costs what a generated look does:
+    // at full size this test took more than a debug-build CI run could bear.
     let photo = sf_render::terrain_photo::PhotoSet::load(&assets()).unwrap();
     for t in &photo.tiles {
-        out.push((format!("{}_photo", t.terrain), ground(t.texture.rgba())));
+        let level = t
+            .texture
+            .mip_chain()
+            .into_iter()
+            .find(|l| l.width == 128)
+            .unwrap();
+        out.push((format!("{}_photo", t.terrain), ground(&level.rgba)));
     }
     let ore = looks.look_for("ore");
     for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
