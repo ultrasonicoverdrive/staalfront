@@ -1,0 +1,111 @@
+{
+  "_about": "Design sheet of the Meridian heavy tank (WP11.8-0). Written from function, not from another game: role, size, weapon and footprint of unit_defs.ron kind 20 (heavy_tank: tracked, size 1.5 cells = 6.0 m, twin_cannon, turret_rate 8) and the Meridian shape language of docs/art-style.md section 2 (rounded: large chamfers, domes; turret and barrel 15-20 % oversized). Metres, front +X, +Y up, +Z right, ground Y = 0. Every number that shapes or paints the model is here; the script has none.",
+  "id": "meridian_heavy_tank",
+  "faction": "Meridian",
+  "role": "heavy_tank",
+  "from_unit_defs": {"kind": 20, "size_cells": 1.5, "movement": "tracked", "weapon": "twin_cannon", "burst": 2, "mount": "Turret"},
+  "footprint_m": {"max_length": 6.1, "max_width": 3.6, "max_height": 2.9},
+
+  "lod": [
+    {"name": "LOD0", "k": 2, "sides": 10, "wheel_sides": 10, "wheels": 6, "rollers": 3, "fender": true, "fender_chamfer": true, "skirts": "panels", "details": true, "track_k": 4, "track_chamfer": true, "hull_idx": [0, 1, 2, 3, 4, 5], "turret_idx": [0, 1, 2, 3, 4, 5], "brake": true, "budget": 4000},
+    {"name": "LOD1", "k": 1, "sides": 8, "wheel_sides": 6, "wheels": 3, "rollers": 0, "fender": true, "fender_chamfer": false, "skirts": "merged", "details": false, "track_k": 2, "track_chamfer": true, "hull_idx": [0, 1, 2, 3, 4, 5], "turret_idx": [0, 1, 2, 3, 4, 5], "brake": true, "budget": 1200},
+    {"name": "LOD2", "k": 1, "sides": 6, "wheel_sides": 0, "wheels": 0, "rollers": 0, "fender": false, "fender_chamfer": false, "skirts": "none", "details": false, "track_k": 1, "track_chamfer": false, "hull_idx": [0, 2, 3, 5], "turret_idx": [0, 1, 3, 5], "brake": false, "budget": 300}
+  ],
+
+  "hull": {
+    "stations": [
+      [-2.50, 1.00, 0.60, 1.00, 0.18],
+      [-2.30, 1.22, 0.46, 1.28, 0.30],
+      [-1.70, 1.30, 0.42, 1.38, 0.34],
+      [1.00, 1.30, 0.42, 1.38, 0.34],
+      [1.85, 1.24, 0.46, 1.18, 0.30],
+      [2.40, 1.04, 0.55, 0.86, 0.20]
+    ],
+    "track": {"x0": -2.45, "x1": 2.30, "y0": 0.0, "y1": 0.95, "r": 0.47, "z_in": 1.12, "z_out": 1.74, "chamfer": 0.09},
+    "wheel": {"radius": 0.36, "y": 0.40, "x_first": -1.72, "x_step": 0.66, "z_out": 1.82, "width": 0.20,
+              "sprocket": {"x": -2.00, "radius": 0.44}, "idler": {"x": 1.85, "radius": 0.42}},
+    "roller": {"radius": 0.11, "y": 0.88, "x_first": -1.2, "x_step": 1.2, "z_out": 1.78},
+    "fender": {"x0": -2.35, "x1": 2.25, "y0": 0.98, "y1": 1.08, "z0": 1.10, "z1": 1.82, "r": 0.05, "chamfer": 0.16},
+    "skirt": {"y0": 0.52, "y1": 0.99, "z0": 1.82, "z1": 1.90, "panels": [[-2.2, -1.1], [-1.05, 0.05], [0.10, 1.20], [1.25, 2.05]], "r": 0.04, "chamfer": 0.07},
+    "deck_louvres": {"x0": -2.15, "x1": -1.45, "y": 1.38, "count": 4, "width": 1.5, "height": 0.05},
+    "exhausts": {"x": -2.42, "y": 1.02, "z": 0.78, "radius": 0.11, "length": 0.34},
+    "driver_hatch": {"x": 1.55, "y": 1.30, "z": -0.50, "radius": 0.26, "height": 0.09},
+    "lamps": {"x": 2.25, "y": 0.78, "z": 0.72, "size": 0.12}
+  },
+
+  "turret": {
+    "pivot": [0.0, 1.38, 0.0],
+    "stations": [
+      [-1.55, 0.90, -0.05, 0.62, 0.30],
+      [-1.35, 1.15, -0.05, 0.88, 0.40],
+      [-0.60, 1.25, -0.05, 0.98, 0.45],
+      [0.50, 1.20, -0.05, 0.92, 0.42],
+      [1.15, 0.95, -0.05, 0.74, 0.32],
+      [1.45, 0.80, 0.05, 0.62, 0.25]
+    ],
+    "mantlet": {"x0": 1.38, "x1": 1.62, "y0": 0.18, "y1": 0.68, "hw": 0.78, "r": 0.14},
+    "cupola": {"x": -0.55, "y": 1.02, "z": 0.50, "radius": 0.30, "height": 0.22, "hatch_radius": 0.22},
+    "loader_hatch": {"x0": -1.05, "x1": -0.45, "y0": 0.93, "y1": 1.01, "z0": -0.70, "z1": -0.22},
+    "stowage": {"x0": -1.95, "x1": -1.38, "y0": 0.08, "y1": 0.52, "hw": 0.92, "r": 0.07},
+    "smoke_launchers": {"x": 1.0, "y": 0.80, "z": 0.98, "count": 2, "step": 0.11, "radius": 0.05, "length": 0.24},
+    "antenna": {"x": -1.25, "y": 0.92, "z": -0.88, "radius": 0.02, "height": 0.55}
+  },
+
+  "barrel": {
+    "pivot": [1.50, 0.42, 0.0],
+    "gun_z": 0.38,
+    "radius": 0.10,
+    "x0": 0.05, "x1": 1.62,
+    "sleeve": {"x0": 0.08, "x1": 0.48, "radius": 0.165},
+    "extractor": {"x0": 0.85, "x1": 1.12, "radius": 0.135},
+    "brake": {"x0": 1.55, "x1": 1.84, "radius": 0.15},
+    "muzzle_x": 1.86
+  },
+
+  "anchors": {
+    "fx_smoke_1": [-1.80, 1.50, -0.55],
+    "fx_smoke_2": [-1.80, 1.50, 0.55],
+    "fx_fire_1": [0.20, 1.45, -0.60],
+    "fx_fire_2": [0.20, 1.45, 0.60]
+  },
+
+  "paint": {
+    "seed": 20261201,
+    "_colours_about": "sRGB, from docs/art-style.md section 1 (Meridian): paint warm sand, paint2 olive, paint2 shade, metal, rubber; the third camouflage tone is a darker brown made for this sheet.",
+    "palette": {
+      "sand": [178, 160, 136],
+      "olive": [94, 88, 56],
+      "brown": [96, 78, 56],
+      "olive_shade": [69, 66, 46],
+      "metal": [60, 57, 50],
+      "rubber": [46, 44, 40],
+      "glass": [62, 74, 82],
+      "team_grey": [235, 235, 235]
+    },
+    "camo": {"scale": 1.55, "stretch_x": 1.7, "octaves": 3, "olive_from": 0.50, "brown_from": 0.72, "edge": 0.025, "warp": 0.35},
+    "wear": {"edge_width": 0.045, "edge_strength": 0.75, "edge_angle_deg": 22.0, "chip_scale": 7.0, "chip_from": 0.55},
+    "rust": {"strength": 0.55, "height_max": 1.25, "scale_m": 2.6},
+    "dirt": {"height_max": 1.1, "strength": 0.62, "scale_m": 2.2},
+    "ao": {"rays": 24, "reach": 1.2, "gain": 1.5, "floor": 0.45},
+    "grime_rubber": {"scale_m": 1.0, "strength": 0.5},
+    "tread": {"pitch": 0.17, "dark": 0.55}
+  },
+
+  "textures": {
+    "side": 512,
+    "_sources_about": "CC0 images read from a folder outside the repository (--textures), checked by SHA-256; only the finished atlas is embedded in the GLB.",
+    "sources": [
+      {"key": "rusty_metal", "file": "ph_rusty_metal_02/rusty_metal_02_diff_1k.jpg", "sha256": "adaf094391518b6afe787a123942110aa88ef521c844f970b124420f5ed5d3d9", "title": "Rusty Metal 02", "author": "Rob Tuytel", "url": "https://polyhaven.com/a/rusty_metal_02", "licence": "CC0 1.0"},
+      {"key": "rust", "file": "acg_Rust004/x/Rust004_1K-JPG_Color.jpg", "sha256": "0ba114773b4be1e6e35e175425910b127b7ad17ee582c648650a2dfdb0157ee7", "title": "Rust 004", "author": "ambientCG", "url": "https://ambientcg.com/a/Rust004", "licence": "CC0 1.0"},
+      {"key": "dirt", "file": "acg_Ground103/x/Ground103_1K-JPG_Color.jpg", "sha256": "22650b378d43e7f62bf32c23aebf39a735c5e978ac27fac39827e142e6bd9ddf", "title": "Ground 103", "author": "ambientCG", "url": "https://ambientcg.com/a/Ground103", "licence": "CC0 1.0"}
+    ]
+  },
+
+  "team_bands": [
+    {"name": "turret_roof_ring", "part": "turret", "kind": "ellipse_ring", "cx": -0.05, "cz": 0.0, "rx": 0.95, "rz": 0.80, "width": 0.17, "min_ny": 0.55},
+    {"name": "rear_deck_stripe", "part": "hull", "kind": "box", "x": [-2.22, -1.94], "z": [-1.2, 1.2], "min_ny": 0.6},
+    {"name": "fender_stripe_l", "part": "hull", "kind": "box", "x": [-1.0, 1.7], "z": [-1.50, -1.34], "min_ny": 0.6},
+    {"name": "fender_stripe_r", "part": "hull", "kind": "box", "x": [-1.0, 1.7], "z": [1.34, 1.50], "min_ny": 0.6},
+    {"name": "mantlet_band", "part": "turret", "kind": "box", "x": [1.0, 1.2], "z": [-0.7, 0.7], "min_ny": 0.5}
+  ]
+}
