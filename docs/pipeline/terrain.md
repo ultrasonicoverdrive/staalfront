@@ -52,7 +52,7 @@ Full hashes (also of the height maps), URLs and the changes are in `tools/terrai
    minimap colours are pinned by the test.
 3. **`terrain_readability.rs` passes** with the photo tiles added as two more grounds (12 grounds instead
    of 10, the pinned counts changed with them). Smallest mean dE of any unit against grass 15.0 and
-   against the photo grass 15.0, road 32.3 and photo road 32.2.
+   against the photo grass 15.0, road 32.3 and photo road 32.3.
    **Measured with the repeat fix applied** (a later round of this PR; the first round fed the bare tile at the 128 px mip): the tiles enter the test at the 256 px mip (32 px per metre, the density of the generated looks; the closest zoom shows the full 128 px per metre, finer grain and not a wider spread), every texel scaled by step 1 (the ratio of another texel's luminance to the mean, at amount 0.8) and by step 2 (plus or minus 10 %, taken uniform, wider than the shader's value noise); step 3 only moves texels. Result: all six tests pass. Mean dE as above (photo grass 15.0, photo road 32.3). The lowest 5th-percentile texel dE of any unit (limit 8): grass 13.5, **photo grass 12.7**, road 29.8, **photo road 27.9**. So the fix widens the spread a little and stays far from the limit. Gap: the real shader's value noise and the step 3 blending are not simulated texel for texel.
 4. **No tile grid at default zoom: not visible in the picture, with step 3 of the repeat fix.** See
    "The repeat fix" and `photo_nofog_zoom_0.3.jpg`. This is one viewer's reading plus the measure below.

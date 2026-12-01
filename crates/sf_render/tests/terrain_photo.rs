@@ -195,6 +195,9 @@ fn each_tiles_mean_is_within_40_of_its_types_minimap_colour_and_the_minimap_is_u
             d <= 40.0,
             "{name}: the tile mean is {d:.1} from its minimap colour"
         );
+        // The rule allows 40; the shipped tiles are graded onto the colour (measured 0.00), so a
+        // grading that drifts shows here first.
+        assert!(d <= 0.5, "{name}: the grading drifted to {d:.2}");
     }
 }
 

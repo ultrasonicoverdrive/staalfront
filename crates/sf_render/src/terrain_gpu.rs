@@ -717,8 +717,9 @@ mod photo_tests {
     /// The committed guard of "switch off draws what it drew before": no set, or a map without a terrain
     /// layer, gives `photo_on = 0` and no layer mapped, so the shader's first test fails and it samples
     /// the generated array exactly as before. (That the picture is then bit-identical was measured once
-    /// on the DX12 adapter against `origin/main`; the committed guard of the picture itself is the existing
-    /// golden screenshot tests, which CI runs on the software adapter with the switch off.)
+    /// on the DX12 adapter against `origin/main`; for the picture itself, the existing golden screenshot
+    /// tests, which CI runs on the software adapter with the switch off, show the off path within their
+    /// tolerance (measured max channel 0).)
     #[test]
     fn without_a_set_or_a_terrain_layer_nothing_is_mapped_and_photo_is_off() {
         let types = sf_data::terrain::TerrainTypes::embedded();
@@ -743,5 +744,7 @@ mod photo_tests {
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         assert_eq!(std::mem::size_of::<TerrainParams>(), 128 + 64 + 64);
+        assert_eq!(std::mem::offset_of!(TerrainParams, photo_layer), 128);
+        assert_eq!(std::mem::offset_of!(TerrainParams, photo_inv_tile), 192);
     }
 }

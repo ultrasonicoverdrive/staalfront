@@ -167,13 +167,13 @@ fn sample_layer(
                 // Step 3: a slow noise picks, with its whole part, one of a set of random offsets of the
                 // tile and, with its fractional part, how much of the next one is blended in. The two
                 // meet with the same offset where the whole part changes, so there is no seam.
-                let k = value_noise(p * params.patch_freq) * 8.0;
-                let i = floor(k);
+                let n = value_noise(p * params.patch_freq) * 8.0;
+                let i = floor(n);
                 let oa = sin(vec2<f32>(3.0, 7.0) * i);
                 let ob = sin(vec2<f32>(3.0, 7.0) * (i + 1.0));
                 let ca = textureSampleGrad(photo_tiles, material_sampler, puv + oa, pl, dpx * inv, dpy * inv).rgb;
                 let cb = textureSampleGrad(photo_tiles, material_sampler, puv + ob, pl, dpx * inv, dpy * inv).rgb;
-                c = mix(ca, cb, smoothstep(0.2, 0.8, fract(k)));
+                c = mix(ca, cb, smoothstep(0.2, 0.8, fract(n)));
             } else {
                 c = textureSampleGrad(photo_tiles, material_sampler, puv, pl, dpx * inv, dpy * inv).rgb;
             }
