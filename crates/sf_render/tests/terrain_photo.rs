@@ -281,10 +281,7 @@ fn map() -> Map {
 /// The software adapter like the other screenshot tests; `SF_HW_GPU=1` takes the machine's GPU instead
 /// (the Windows software adapter does not finish on the reference laptop, for any terrain test).
 fn headless(w: u32, h: u32) -> Renderer {
-    let hardware = GpuOptions {
-        backends: sf_render::wgpu::Backends::DX12,
-        ..GpuOptions::default()
-    };
+    let hardware = GpuOptions::test_hardware();
     if std::env::var_os("SF_HW_GPU").is_some() {
         return Renderer::headless(w, h, &hardware).expect("a GPU adapter");
     }

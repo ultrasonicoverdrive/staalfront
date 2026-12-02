@@ -193,8 +193,17 @@ PLAN.md).
   Goldens live in `crates/<crate>/tests/golden/`; regenerate after an intended
   change with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test screenshot`
   and review the PNG in the diff. A missing GPU adapter fails the test.
-  `SF_HW_GPU=1` (only `sf_render/tests/terrain_photo.rs`, WP11.10-0) takes the machine's DX12 GPU
-  instead of the software adapter, for a local run where WARP does not finish; CI never sets it.
+  `SF_HW_GPU=1` (only `sf_render/tests/terrain_photo.rs`, WP11.10-0) takes the machine's own GPU
+  (DX12 on Windows, Vulkan or Metal elsewhere) instead of the software adapter, for a local run where WARP does
+  not finish; CI never sets it.
+  Test GPU options: a test writes no `backends:` literal of its own and never uses `GpuOptions::default()`
+  (it includes Vulkan and GL); it uses `GpuOptions::software()` (lavapipe / WARP) first, then
+  `GpuOptions::test_hardware()` outside CI. Both use DX12 only on Windows (Vulkan hangs during adapter
+  enumeration on the Optimus test laptop, same as the game window) and honour `WGPU_BACKEND`, which replaces the
+  set (so `WGPU_BACKEND=vulkan` on Windows brings the hang back) but never lets GL in. Unset `WGPU_BACKEND`
+  before regenerating goldens, and check the printed adapter line.
+  `sf_render/tests/test_gpu_options_guard.rs` fails if a test source names `Backends::`, `GpuOptions::default()`
+  or a `GpuOptions { .. }` literal.
 - **Tools:** `proptest` for properties and `insta` for snapshots (PLAN.md §1.0);
   property tests for `sf_math` (WP0.2).
 - **Cross-OS:** CI checks every PR on Linux and Windows (§13).

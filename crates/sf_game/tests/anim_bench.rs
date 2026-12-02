@@ -87,16 +87,7 @@ fn deaths(tick: u32) -> Vec<DeathNote> {
 
 fn renderer() -> Renderer {
     let mut r = Renderer::headless(W, H, &GpuOptions::software())
-        .or_else(|_| {
-            Renderer::headless(
-                W,
-                H,
-                &GpuOptions {
-                    backends: sf_render::wgpu::Backends::PRIMARY,
-                    ..GpuOptions::default()
-                },
-            )
-        })
+        .or_else(|_| Renderer::headless(W, H, &GpuOptions::test_hardware()))
         .expect("an adapter");
     r.set_scene(&[]);
     r
