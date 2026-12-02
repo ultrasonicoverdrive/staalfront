@@ -16,12 +16,14 @@ check that the edges tile; write the PNG.
 import hashlib
 import os
 import re
-import struct
 import sys
-import zlib
 
 import bpy
 import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "blender_kit"))
+
+from bk_png import png_bytes  # noqa: E402  (the kit's PNG writer, WP11.8a)
 
 # name -> source folder, file stem, SHA-256 of the diffuse and height PNG, and the look values.
 # `contrast` scales the deviation from the mean (the photo is busier than the muted 11.6e look);
@@ -129,17 +131,6 @@ def seam_check(px):
     return out
 
 
-def png_rgb(px):
-    h, w, _ = px.shape
-    rows = b"".join(b"\x00" + px[y].tobytes() for y in range(h))
-
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
-
-
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     opts = {"--size": "1024"}
@@ -160,7 +151,7 @@ def main():
         for axis, (seam, adj) in seams.items():
             if seam > SEAM_RATIO * adj:
                 sys.exit("%s: edge %s does not tile: seam %.2f, neighbour rows %.2f" % (name, axis, seam, adj))
-        data = png_rgb(px)
+        data = png_bytes(px)
         path = os.path.join(out, name + ".png")
         with open(path, "wb") as f:
             f.write(data)

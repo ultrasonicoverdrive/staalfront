@@ -24,9 +24,13 @@ import random
 import struct
 import sys
 import time
-import zlib
 
 import bpy
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "blender_kit"))
+
+from bk_png import png_bytes  # noqa: E402  (the kit's PNG writer, WP11.8a)
 
 # ---- fixed build parameters (spike: one soldier) -------------------------------------
 
@@ -53,7 +57,7 @@ SKIN_FILE = "young_caucasian_male.mhmat"  # CC0 skin from makehuman_system_asset
 # A level is decimated only if it is above its budget.
 TRI_BUDGET = (1500, 250, 60)
 TEXTURE_SIZE = 512  # the skin texture is scaled to this square size before export
-IMAGE_NAME = "soldier_basecolor"  # the one embedded image, a PNG written by png_rgba()
+IMAGE_NAME = "soldier_basecolor"  # the one embedded image, a PNG written by the kit (bk_png)
 MAX_INFLUENCES = 4  # glTF joints per vertex
 
 # Plain olive "uniform": the texels of faces whose vertices are all dominated by these bone
@@ -351,15 +355,10 @@ def tri_count(o):
 
 
 def png_rgba(rgba, w, h):
-    """An 8-bit RGBA PNG of `rgba` (bottom row first), written here so the colour under alpha 0
-    is kept exactly and the bytes do not depend on an image library."""
-    rows = b"".join(b"\x00" + bytes(rgba[(h - 1 - y) * w * 4 : (h - y) * w * 4]) for y in range(h))
-
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b"")
+    """An 8-bit RGBA PNG of `rgba` (bottom row first), written by the kit's PNG writer so the colour
+    under alpha 0 is kept exactly and the bytes do not depend on an image library."""
+    top_first = np.frombuffer(bytes(rgba), np.uint8).reshape(h, w, 4)[::-1]
+    return png_bytes(top_first)
 
 
 def restructure_glb(path, model_id, png):

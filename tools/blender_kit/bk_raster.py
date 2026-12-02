@@ -1,27 +1,9 @@
-"""Small numpy rasteriser and PNG writer of the vehicle pipeline (WP11.8-0).
+"""Small numpy rasteriser of the Blender kit (WP11.8a, from the vehicle pipeline of WP11.8-0).
 
-Used for three things: the texture atlas (triangles rasterised in UV space), the orthographic
-silhouette and preview images (z-buffer), and the PNG files, which are written here (zlib level 9,
-fixed filter byte) so the bytes depend on nothing but the pixels.
+Used for two things: the texture atlas (triangles rasterised in UV space) and the orthographic
+silhouette and preview images (z-buffer). The PNG writer is `bk_png.py`.
 """
-import struct
-import zlib
-
 import numpy as np
-
-
-def png_bytes(rgba):
-    """An 8-bit RGBA PNG of `rgba` (H, W, 4 uint8, top row first). The colour under alpha 0 is kept."""
-    rgba = np.ascontiguousarray(rgba, dtype=np.uint8)
-    h, w, _ = rgba.shape
-    rows = np.zeros((h, w * 4 + 1), np.uint8)
-    rows[:, 1:] = rgba.reshape(h, w * 4)
-
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
-
-    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(rows.tobytes(), 9)) + chunk(b"IEND", b"")
 
 
 def rasterise_uv(tris_px, width, height):

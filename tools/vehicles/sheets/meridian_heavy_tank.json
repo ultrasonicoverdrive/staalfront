@@ -98,11 +98,11 @@
 
   "textures": {
     "side": 512,
-    "_sources_about": "CC0 images read from a folder outside the repository (--textures), checked by SHA-256; only the finished atlas is embedded in the GLB.",
+    "_sources_about": "CC0 images read from a folder outside the repository (--textures). Hash, licence, author and URL are in tools/blender_kit/textures.json under the id; the script refuses a file with another hash. Only the finished atlas is embedded in the GLB.",
     "sources": [
-      {"key": "rusty_metal", "file": "ph_rusty_metal_02/rusty_metal_02_diff_1k.jpg", "sha256": "adaf094391518b6afe787a123942110aa88ef521c844f970b124420f5ed5d3d9", "title": "Rusty Metal 02", "author": "Rob Tuytel", "url": "https://polyhaven.com/a/rusty_metal_02", "licence": "CC0 1.0"},
-      {"key": "rust", "file": "acg_Rust004/x/Rust004_1K-JPG_Color.jpg", "sha256": "0ba114773b4be1e6e35e175425910b127b7ad17ee582c648650a2dfdb0157ee7", "title": "Rust 004", "author": "ambientCG", "url": "https://ambientcg.com/a/Rust004", "licence": "CC0 1.0"},
-      {"key": "dirt", "file": "acg_Ground103/x/Ground103_1K-JPG_Color.jpg", "sha256": "22650b378d43e7f62bf32c23aebf39a735c5e978ac27fac39827e142e6bd9ddf", "title": "Ground 103", "author": "ambientCG", "url": "https://ambientcg.com/a/Ground103", "licence": "CC0 1.0"}
+      {"key": "rusty_metal", "id": "ph_rusty_metal_02_diff_1k"},
+      {"key": "rust", "id": "acg_rust004_color_1k"},
+      {"key": "dirt", "id": "acg_ground103_color_1k"}
     ]
   },
 

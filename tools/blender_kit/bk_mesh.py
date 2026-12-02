@@ -1,8 +1,8 @@
-"""Geometry kit of the vehicle pipeline (WP11.8-0): small deterministic mesh builders in numpy.
+"""Geometry kit of the Blender kit (WP11.8a, from the vehicle pipeline of WP11.8-0): small deterministic mesh builders in numpy.
 
 Axes: metres, +Y up, the front of the vehicle along +X, +Z to the right (docs/conventions.md).
 A `Mesh` is welded points `P` (n,3), triangles `T` (m,3) and one zone id per triangle `Z` (m).
-Zones say what a surface is made of (paint, rubber, ...); the painter (vk_paint) turns that into
+Zones say what a surface is made of (paint, rubber, ...); the painter (bk_paint, vk_compose) turns that into
 colour. Nothing here is random and nothing touches the clock, so the same sheet gives the same mesh.
 """
 import math

@@ -15,14 +15,18 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "blender_kit"))
 
 import numpy as np  # noqa: E402
 
+import bk_paint  # noqa: E402
+import bk_register  # noqa: E402
+import bk_sheet  # noqa: E402
+import vk_compose  # noqa: E402
 import vk_glb  # noqa: E402
-import vk_paint  # noqa: E402
+from bk_mesh import Mesh  # noqa: E402
+from bk_png import png_bytes  # noqa: E402
 from vk_design import build_parts, part_offsets  # noqa: E402
-from vk_kit import Mesh  # noqa: E402
-from vk_raster import png_bytes  # noqa: E402
 
 ARGS = {"--out": None, "--textures": None, "--side": "512", "--png-out": None, "--info-out": None, "--from-glb": None}
 SMOOTH_DEG = 35.0
@@ -46,18 +50,30 @@ def parse_args():
     return sheet, a
 
 
+def load_sheet(path):
+    """The design sheet, refused unless it fits `sheet_schema.json` (unknown keys, missing fields,
+    wrong types, texture ids that are not in the register)."""
+    sheet = json.load(open(path, encoding="utf-8"))
+    schema = json.load(open(os.path.join(HERE, "sheet_schema.json"), encoding="utf-8"))
+    try:
+        bk_sheet.validate_sheet(sheet, schema, bk_register.load_register())
+    except (bk_sheet.SheetError, bk_register.RegisterError) as e:
+        sys.exit(f"{path}: {e}")
+    return sheet
+
+
 def load_photos(sheet, folder):
-    """The CC0 photographs of the sheet, checked by SHA-256, as 0..1 float images."""
+    """The CC0 photographs of the sheet, checked against the SHA-256 of the texture register, as 0..1
+    float images."""
     import bpy
 
+    register = bk_register.load_register()
     photos = {}
     for src in sheet["textures"]["sources"]:
-        path = os.path.join(folder, src["file"])
-        if not os.path.isfile(path):
-            sys.exit(f"missing texture {path} ({src['title']}, {src['url']}); see tools/vehicles/README.md")
-        got = vk_paint.sha256_file(path)
-        if got != src["sha256"]:
-            sys.exit(f"{path}: SHA-256 {got} is not the pinned {src['sha256']}")
+        try:
+            path = bk_register.resolve(register, src["id"], folder, tool="vehicles")
+        except bk_register.RegisterError as e:
+            sys.exit(str(e))
         img = bpy.data.images.load(path)
         img.colorspace_settings.name = "Non-Color"  # the file's own numbers, not converted
         w, h = img.size
@@ -81,8 +97,8 @@ def level_corner_data(atlas, parts, side):
     """Per part the corner arrays the GLB stores: position, smooth normal, uv in 0..1."""
     out = {}
     for name, m in parts.items():
-        uv = vk_paint.corner_uv_px(atlas, name, m) / side
-        cn = vk_paint.corner_normals(m.P, m.T, SMOOTH_DEG)
+        uv = bk_paint.corner_uv_px(atlas, name, m) / side
+        cn = bk_paint.corner_normals(m.P, m.T, SMOOTH_DEG)
         out[name] = {"pos": m.P[m.T].reshape(-1, 3), "nrm": cn.reshape(-1, 3), "uv": uv.reshape(-1, 2), "tri": len(m.T)}
     return out
 
@@ -91,7 +107,7 @@ def from_glb(sheet, args, side, model_id, t_start):
     """Option a2: the geometry of an existing GLB (set v5) with this pipeline's texture step."""
     import vk_v5
 
-    photos = {k: vk_paint.Photo(v) for k, v in load_photos(sheet, args["--textures"]).items()}
+    photos = {k: bk_paint.Photo(v) for k, v in load_photos(sheet, args["--textures"]).items()}
     pngs, data, offsets, anchors, info = vk_v5.build(args["--from-glb"], sheet, photos, side, args["--out"])
     out = vk_glb.write_glb(args["--out"], model_id, data, offsets, anchors, pngs, [model_id], [0, 0, 0])
     if args["--png-out"]:
@@ -114,7 +130,7 @@ def main():
         lap.last = now
 
     lap.last = t_start
-    sheet = json.load(open(sheet_path))
+    sheet = load_sheet(sheet_path)
     side = int(args["--side"])
     model_id = sheet["id"]
     offsets = part_offsets(sheet)
@@ -129,16 +145,16 @@ def main():
             sys.exit(f"{lod['name']}: {n} triangles, budget {lod['budget']}")
     lap("geometry")
 
-    atlas = vk_paint.Atlas(side, GUTTER)
+    atlas = bk_paint.Atlas(side, GUTTER)
     for lv in levels:
         for name, m in lv.items():
             atlas.collect(name, m)
     atlas.pack()
     lap("atlas")
 
-    surf = vk_paint.Surface(side)
+    surf = bk_paint.Surface(side)
     for lv in reversed(levels):  # LOD0 last, so it wins where charts are shared
-        for pid, name in enumerate(vk_paint.PART_NAMES):
+        for pid, name in enumerate(bk_paint.PART_NAMES):
             surf.add(atlas, pid, lv[name], offsets[name], sheet["paint"]["wear"]["edge_angle_deg"], SMOOTH_DEG)
     lap("surface")
 
@@ -146,13 +162,13 @@ def main():
     bvh = world_bvh(levels[0], offsets)
     a = sheet["paint"]["ao"]
     ao_full = np.zeros((side, side))
-    ao_full[cov] = vk_paint.ambient_occlusion(bvh, surf.pos[cov], surf.nrm[cov], a["rays"], a["reach"], int(sheet["paint"]["seed"]))
+    ao_full[cov] = bk_paint.ambient_occlusion(bvh, surf.pos[cov], surf.nrm[cov], a["rays"], a["reach"], int(sheet["paint"]["seed"]))
     ao = ao_full[cov]
     lap("occlusion")
 
-    photos = {k: vk_paint.Photo(v) for k, v in load_photos(sheet, args["--textures"]).items()}
+    photos = {k: bk_paint.Photo(v) for k, v in load_photos(sheet, args["--textures"]).items()}
     lap("photos")
-    img, _ = vk_paint.compose(surf, sheet, photos, ao, atlas.density, "camo")
+    img, _ = vk_compose.compose(surf, sheet, photos, ao, atlas.density, "camo")
     png = png_bytes(img)
     lap("paint")
 
