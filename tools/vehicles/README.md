@@ -10,6 +10,9 @@ Meridian shape language of `docs/art-style.md`, the palette, the camouflage and 
 bands). The result is `assets/source/vehicles/meridian_heavy_tank.glb`; no role of
 `unit_defs.ron` points at it, only the dev look entry `sf_game --vehicle-trial` does.
 
+The shared pieces (GLB packer and reader, PNG writer, rasteriser, mesh builders, atlas and noise,
+the texture register and the sheet validator) are in `tools/blender_kit/` since WP11.8a.
+
 Blender is a **tool, not shipped** (GPL): the repository holds the scripts, the sheet and the
 exported model. Blender is only the Python host: it brings numpy, `mathutils` (the BVH tree for
 the occlusion rays) and an image loader for the photographs. The mesh, the texture, the PNG and
@@ -19,14 +22,13 @@ the GLB are written by the scripts' own code, so two runs give the same bytes.
 
 | File | What |
 |---|---|
-| `build_vehicle.py` | the entry point: sheet to GLB (`--from-glb` is option a2, below) |
-| `vk_kit.py` | mesh builders (lofts, rounded boxes, cylinders, prisms) in numpy, named pieces |
+| `build_vehicle.py` | the entry point: sheet to GLB (`--from-glb` is option a2, below); checks the sheet against `sheet_schema.json` first |
 | `vk_design.py` | the tank from the sheet, per level of detail |
-| `vk_paint.py` | atlas packer, surface sampling, occlusion by ray casting, the paint |
-| `vk_glb.py` | GLB writer (fixed key order, no timestamps) and a small reader |
-| `vk_raster.py` | triangle rasteriser and PNG writer (zlib level 9) |
+| `vk_compose.py` | the vehicle paint: camouflage, wear, rust, dirt, tread, team bands |
+| `vk_glb.py` | the vehicle node tree (`hull` -> `turret` -> `barrel`) of the GLB writer |
 | `vk_v5.py` | option a2: the unchanged set v5 tank with the same texture step |
 | `render_vehicle.py` | Cycles renders, game-zoom picture, silhouette sheet |
+| `sheet_schema.json` | the schema of a design sheet (format: `tools/blender_kit/README.md`) |
 | `sheets/meridian_heavy_tank.json` | the design sheet |
 
 ## Pinned versions
@@ -35,13 +37,13 @@ the GLB are written by the scripts' own code, so two runs give the same bytes.
 |---|---|
 | Blender | 4.2.23 LTS (`blender --version`: "Blender 4.2.23 LTS, build date 2026-07-21", hash d0cbe84903e8), portable zip from https://download.blender.org/release/Blender4.2/. No add-on is needed. |
 | numpy | the one inside that Blender (1.24.3, Python 3.11.7) |
-| Textures (CC0) | the three files of the sheet's `textures.sources`, pinned by SHA-256 in the sheet; the script refuses a file with another hash |
+| Textures (CC0) | the three files of the sheet's `textures.sources` (register ids), pinned by SHA-256 in `tools/blender_kit/textures.json`; the script refuses a file with another hash |
 
 ## The textures
 
 Download the three images into a folder **outside the repository**, for example
 `C:\Users\<you>\tools\vehicles\dl\` (treat them as untrusted data; the script only reads them as
-images). The folder layout is the `file` column of the sheet:
+images). The folder layout is the `file` field of the register entry (`tools/blender_kit/textures.json`):
 
 | Source | Folder and file | URL |
 |---|---|---|
@@ -91,7 +93,7 @@ Never run on the home server; Blender and the downloads live on the dev PC only.
 
 ## What the sheet decides
 
-Everything that shapes or paints the model is in the sheet: the hull and turret stations, the
+Everything that shapes or paints the model is in the sheet (checked by `sheet_schema.json`: no unknown key, no missing field): the hull and turret stations, the
 track, wheel, skirt and fender numbers, the barrel, the anchors, the three levels (segments and
 which details stay), the palette, the camouflage (a fixed seed), wear, rust, dirt and occlusion
 numbers, the texture side and the team bands. The scripts hold no art number.

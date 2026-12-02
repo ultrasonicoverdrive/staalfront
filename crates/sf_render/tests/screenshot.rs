@@ -41,14 +41,7 @@ fn renderer(width: u32, height: u32) -> Renderer {
                 return Err(software_err);
             }
             eprintln!("no software adapter ({software_err}); trying any adapter");
-            Renderer::headless(
-                width,
-                height,
-                &GpuOptions {
-                    backends: sf_render::wgpu::Backends::PRIMARY,
-                    ..GpuOptions::default()
-                },
-            )
+            Renderer::headless(width, height, &GpuOptions::test_hardware())
         })
         .unwrap_or_else(|e| {
             panic!(

@@ -9,7 +9,7 @@ what lets one texture atlas serve all three.
 """
 import numpy as np
 
-from vk_kit import Mesh, cylinder, mirror_z, prism, rbox, rrect_loft, slab_xz, stadium
+from bk_mesh import Mesh, cylinder, mirror_z, prism, rbox, rrect_loft, slab_xz, stadium
 
 
 def _wheels(sheet, lod):

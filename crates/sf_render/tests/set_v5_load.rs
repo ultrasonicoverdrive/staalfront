@@ -243,14 +243,7 @@ fn renderer() -> Renderer {
             if std::env::var_os("CI").is_some() {
                 return Err(software_err);
             }
-            Renderer::headless(
-                TW,
-                TH,
-                &GpuOptions {
-                    backends: sf_render::wgpu::Backends::PRIMARY,
-                    ..GpuOptions::default()
-                },
-            )
+            Renderer::headless(TW, TH, &GpuOptions::test_hardware())
         })
         .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
     r.set_scene(&[]);

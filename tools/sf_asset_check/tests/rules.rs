@@ -760,8 +760,83 @@ fn a_team_mask_in_the_band_replaces_the_team_material() {
     assert!((share - 0.20).abs() < 0.03, "{share}");
     // The mask is the same image the texture budget counts: one texture, 128 a side.
     assert_eq!((r.facts.textures, r.facts.texture_side), (1, 128));
-    // No team triangles to measure from above: the top-down share is not reported.
+    // No team triangles to measure from above: the top-down share of the material is not reported.
     assert!(r.facts.team_share.is_empty());
+    // The mask itself is measured from above (WP11.8a): stripes over the top of the torso, about
+    // a fifth of the view, inside 5 to 40 %, so no `team-mask-top` finding (`assert_clean`).
+    assert_eq!(r.facts.mask_top_share.len(), 3);
+    for (n, top) in r.facts.mask_top_share.iter().enumerate() {
+        let top = top.expect("something is seen from above");
+        assert!((0.15..=0.25).contains(&top), "LOD{n}: {top}");
+    }
+}
+
+/// A tank whose player colour is the mask alone, on the hull texture; with `lid` the turret is a
+/// plain untextured slab over the whole top of the hull.
+fn mask_only_tank(lid: bool) -> Model {
+    let mut m = tank("meridian_heavy_tank", 0.30);
+    m.materials = vec![("steel".into(), [0.3; 3]), ("plate".into(), [0.4; 3])];
+    for lod in 0..3 {
+        m.remove_part(lod, "plate");
+        if lid {
+            *m.part_mut(lod, "turret") = Part::new("turret")
+                .mat(1)
+                .boxed([-2.0, 1.0, -1.0], [2.0, 1.2, 1.0])
+                .child(Part::new("barrel"));
+        }
+    }
+    m
+}
+
+#[test]
+fn a_team_mask_that_is_not_seen_from_above_warns() {
+    let bytes = |lid| mask_only_tank(lid).masked_bytes(0, 128, 10, 2);
+    // Open hull top: stripes of 20 % of the texels and about a fifth of the view from above.
+    let open = Checker::embedded().check_bytes("meridian_heavy_tank.glb", &bytes(false));
+    assert!(
+        !open.has("team-mask-top") && !open.has("team-mask"),
+        "{:#?}",
+        open.findings
+    );
+    let top = open.facts.mask_top_share[0].unwrap();
+    assert!((0.15..=0.25).contains(&top), "{top}");
+    // The same texture with a plain slab over the hull: the texel share is unchanged and in the
+    // band, but the player sees no mask from the game camera.
+    let r = Checker::embedded().check_bytes("meridian_heavy_tank.glb", &bytes(true));
+    assert_eq!(r.status(), Status::Warn, "{:#?}", r.findings);
+    assert!(!r.has("team-mask"), "{:#?}", r.findings);
+    assert!(r.has("team-mask-top"), "{:#?}", r.findings);
+    assert_eq!(r.facts.mask_top_share, vec![Some(0.0); 3]);
+    let msg = messages(&r, "team-mask-top");
+    assert!(
+        msg.contains("0.0 % of the top-down view of LOD0, the brief asks 5 to 40 %"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn the_top_down_mask_band_is_pinned() {
+    assert_eq!(sf_asset_check::check::TEAM_MASK_TOP_SHARE, (0.05, 0.40));
+}
+
+#[test]
+fn the_top_down_mask_band_edges_are_inside() {
+    use sf_asset_check::check::mask_top_share_ok as ok;
+    assert!(ok(0.05) && ok(0.40));
+    assert!(!ok(0.0499) && !ok(0.4001) && !ok(0.0) && !ok(1.0));
+}
+
+#[test]
+fn a_stray_team_material_no_part_uses_does_not_hide_a_mask_from_the_top_down_rule() {
+    // The tank with a plain slab over the mask (as in `a_team_mask_that_is_not_seen_from_above_warns`)
+    // and a third material named `team` that no part uses. It gives no team triangles, so the mask is
+    // still judged from above; the model also fails the `team` rule (nothing of that material shows).
+    let mut m = mask_only_tank(true);
+    m.materials.push(("team".into(), [0.9; 3]));
+    let r =
+        Checker::embedded().check_bytes("meridian_heavy_tank.glb", &m.masked_bytes(0, 128, 10, 2));
+    assert!(r.has("team-mask-top"), "{:#?}", r.findings);
+    assert!(r.failed("team"), "{:#?}", r.findings);
 }
 
 #[test]
@@ -778,6 +853,8 @@ fn a_team_mask_outside_the_band_warns() {
         msg.contains("of the visible texels, the brief asks 3 to 25 %"),
         "{msg}"
     );
+    // Half the top-down view is too much from above as well.
+    assert!(r.has("team-mask-top"), "{:#?}", r.findings);
     // One column in 128: under a percent.
     let r =
         Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 256, 128, 1));
@@ -940,7 +1017,17 @@ fn a_masked_texture_that_no_lod0_part_uses_counts_all_its_texels() {
     }
     let r =
         Checker::embedded().check_bytes("meridian_rifleman.glb", &m.masked_bytes(0, 128, 128, 25));
-    assert_clean(&r);
+    // The texel share is clean. From above no LOD shows the mask at all (LOD0 has no masked part;
+    // in LOD1 and LOD2 the mask block lies outside the UVs of the parts), which the top-down
+    // measure of WP11.8a reports; that is its only finding.
+    assert!(r.has("team-mask-top"), "{:#?}", r.findings);
+    assert!(
+        r.findings.iter().all(|f| f.rule == "team-mask-top"),
+        "{:#?}",
+        r.findings
+    );
+    assert_eq!(r.facts.mask_top_share, vec![Some(0.0); 3]);
+    assert!(!r.has("team-mask"), "{:#?}", r.findings);
     let share = r.facts.mask_share.unwrap();
     assert!((share - 25.0 / 128.0).abs() < 1e-9, "{share}");
 }
@@ -977,6 +1064,11 @@ fn a_model_with_a_team_material_and_a_mask_is_measured_both_ways() {
     assert!((share - 0.20).abs() < 0.03, "{share}");
     // The team vertices (the head slab) still give the top-down share.
     assert!(r.facts.team_share[0].is_some_and(|s| s > 0.0));
+    // The mask is measured from above too (45.7 % here, over the 40 % limit), but a model with a
+    // `team` material is judged by that material, so there is no `team-mask-top` finding.
+    let top = r.facts.mask_top_share[0].unwrap();
+    assert!((0.40..0.50).contains(&top), "{top}");
+    assert!(!r.has("team-mask-top"), "{:#?}", r.findings);
 }
 
 #[test]
