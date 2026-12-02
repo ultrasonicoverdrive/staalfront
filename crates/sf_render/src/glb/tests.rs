@@ -325,6 +325,7 @@ fn the_turret_and_barrel_transforms_chain() {
     let yaw = PartAngles {
         yaw: quarter,
         pitch: 0.0,
+        ..PartAngles::default()
     };
     pose_parts(Mat4::IDENTITY, parts, yaw, &mut world);
     assert!(
@@ -337,6 +338,7 @@ fn the_turret_and_barrel_transforms_chain() {
     let pitch = PartAngles {
         yaw: 0.0,
         pitch: quarter,
+        ..PartAngles::default()
     };
     pose_parts(Mat4::IDENTITY, parts, pitch, &mut world);
     assert!(
@@ -435,6 +437,7 @@ fn a_childless_mesh_turret_or_barrel_is_a_part_with_its_joint() {
         PartAngles {
             yaw: 0.0,
             pitch: quarter,
+            ..PartAngles::default()
         },
         &mut world,
     );
@@ -448,6 +451,7 @@ fn a_childless_mesh_turret_or_barrel_is_a_part_with_its_joint() {
         PartAngles {
             yaw: quarter,
             pitch: 0.0,
+            ..PartAngles::default()
         },
         &mut world,
     );
@@ -484,6 +488,7 @@ fn bounds_cover_the_finest_level_and_the_reach_any_pose() {
         let angles = PartAngles {
             yaw: a,
             pitch: a * 0.7,
+            ..PartAngles::default()
         };
         pose_parts(Mat4::IDENTITY, parts, angles, &mut world);
         for (p, part) in model.levels[0].parts.iter().enumerate() {
@@ -536,7 +541,15 @@ fn a_scaled_model_is_the_same_model_in_other_units() {
         close(b.min, a.min * 2.0) && close(b.max, a.max * 2.0),
         "{a:?} {b:?}"
     );
-    assert!((b.reach - 2.0 * a.reach).abs() < 1e-3);
+    // The reach scales, except the recoil slide of the barrel (WP11.8b), which is metres in the look file and
+    // not scaled with the model: twice the reach, less at most one slide.
+    let slide = sf_data::vehicle_look::MAX_RECOIL_M;
+    assert!(
+        b.reach <= 2.0 * a.reach + 1e-3 && b.reach >= 2.0 * a.reach - slide - 1e-3,
+        "{} against {}",
+        b.reach,
+        a.reach
+    );
     // Rotations are untouched, only the translations scale.
     for (p, q) in tank.levels[0].parts.iter().zip(&big.levels[0].parts) {
         assert_eq!(p.joint, q.joint);

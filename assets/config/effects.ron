@@ -102,6 +102,8 @@
         "damage_fire_structure":  (count: 1,  life_s: 0.90, size_m: 5.6, growth_mps: 1.6,  colour: (255, 150, 50),  alpha: 1.0,  glow: true,  rise_mps: 3.0, spread_mps: 0.8, sound: ""),
         // What a wreck gives off while it lies, and what a rocket leaves behind it.
         "smoke_wreck":        (count: 1,  life_s: 2.00, size_m: 2.0, growth_mps: 2.0,  colour: (70, 68, 66),    alpha: 0.35, glow: false, rise_mps: 2.0, spread_mps: 0.5, sound: ""),
+        // What a moving vehicle gives off at its exhaust anchor (WP11.8b, `exhaust` below): a small grey puff.
+        "smoke_exhaust":      (count: 1,  life_s: 0.90, size_m: 0.7, growth_mps: 0.9,  colour: (95, 92, 88),    alpha: 0.30, glow: false, rise_mps: 0.9, spread_mps: 0.3, sound: ""),
         "trail_smoke":        (count: 1,  life_s: 0.80, size_m: 0.6, growth_mps: 1.5,  colour: (190, 190, 190), alpha: 0.35, glow: false, rise_mps: 0.3, spread_mps: 0.3, sound: ""),
     },
 
@@ -139,6 +141,14 @@
     // A wreck or rubble gives off `per_second` puffs of `effect` while it lies, and stops over the last
     // `fade_fraction` of its life. The puffs start in a disc of `radius_fraction` of the wreck's length.
     wreck_smoke: (effect: "smoke_wreck", per_second: 3.0, fade_fraction: 0.2, radius_fraction: 0.25),
+
+    // What a moving vehicle gives off (WP11.8b): a model with a node whose name starts with the `anchor` field
+    // (`fx_exhaust`, `fx_exhaust_l`, ...) makes `per_second` puffs of `effect` at it, per anchor-bearing vehicle
+    // (the first such anchor), while it covers at least `min_speed_mps` metres per second. The puff starts
+    // `lift_m` above the anchor in a disc of `radius_m`. At most `max_sources` vehicles do it in one frame;
+    // vehicles off the screen are skipped. A model without the anchor gives off nothing (set v5 has none).
+    // Nothing at strategic zoom, the middle factor of `limits` at middle zoom.
+    exhaust: (effect: "smoke_exhaust", anchor: "fx_exhaust", per_second: 6.0, min_speed_mps: 0.3, lift_m: 0.1, radius_m: 0.1, max_sources: 128, cull_margin: 0.3, still_after_s: 0.3),
 
     // How a projectile in flight is drawn, by the way it flies: `dots` glowing dots `spacing_m` apart behind
     // its head, and a `trail` of puffs at `trail_per_s` per second.

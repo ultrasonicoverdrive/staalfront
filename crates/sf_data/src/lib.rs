@@ -40,6 +40,7 @@ pub mod skirmish;
 pub mod storage_look;
 pub mod terrain;
 pub mod units;
+pub mod vehicle_look;
 pub mod vehicle_trial;
 pub mod vision;
 pub mod vision_look;

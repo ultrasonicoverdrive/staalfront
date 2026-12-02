@@ -1,0 +1,28 @@
+// How a vehicle's gun looks and moves (WP11.8b, docs/rules/vehicle_look.md). Read by sf_data::vehicle_look,
+// compiled into the game, checked when it is parsed and against weapon_defs.ron. Presentation only: the
+// simulation never sees any of it, no checksum depends on it. The shipped set (set v5) has these on: every
+// unit whose model has a `barrel` node shows the pitch and the recoil below.
+(
+    // A fixed elevation of the barrel by the first weapon of the unit, degrees above level (the model's
+    // `barrel` node pitches about its local Z; a muzzle anchor goes with it). A weapon not listed is level.
+    // The simulation does not aim in height: a howitzer is simply drawn with its barrel up. -10 to 60.
+    pitch_deg: {
+        "howitzer": 28.0,
+    },
+    // Barrel recoil: when a unit of the shot's weapon fires, its `barrel` node slides back along its own -X by
+    // `distance_m` in `back_s` seconds, then returns in `return_s` seconds. A weapon not listed does not
+    // recoil (rifles, rockets). `curve` is how it moves: Linear is a straight line out and back; Smooth
+    // eases out going back and eases in and out coming forward. A burst weapon with two muzzles
+    // (`muzzle_l`, `muzzle_r`) shares one `barrel` node, so the whole barrel recoils on every shot.
+    // Metres are in the model's frame (a heavy tank's barrel is about 3.6 m long).
+    recoil: (
+        curve: Smooth,
+        weapons: {
+            "cannon":        (distance_m: 0.25, back_s: 0.05, return_s: 0.45),
+            "twin_cannon":   (distance_m: 0.22, back_s: 0.05, return_s: 0.20),
+            "anti_tank_gun": (distance_m: 0.30, back_s: 0.05, return_s: 0.50),
+            "naval_cannon":  (distance_m: 0.30, back_s: 0.06, return_s: 0.55),
+            "howitzer":      (distance_m: 0.50, back_s: 0.07, return_s: 0.90),
+        },
+    ),
+)

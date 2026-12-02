@@ -1292,13 +1292,20 @@ pub fn bounds_of(model: &LoadedModel) -> ModelBounds {
         let mut origin_reach = [0.0_f32; MAX_PARTS];
         for (i, part) in level.parts.iter().enumerate().take(MAX_PARTS) {
             let up = part.parent.map_or(0.0, |p| origin_reach[p]);
-            origin_reach[i] = up + part.rest.w_axis.truncate().length();
             let linear = Mat3::from_mat4(part.rest);
             let stretch = linear
                 .col(0)
                 .length()
                 .max(linear.col(1).length())
                 .max(linear.col(2).length());
+            // A barrel slides back along its own -X by up to the longest recoil the look accepts
+            // (WP11.8b), which moves its origin and everything under it.
+            let slide = if part.joint == Joint::Pitch {
+                stretch * sf_data::vehicle_look::MAX_RECOIL_M
+            } else {
+                0.0
+            };
+            origin_reach[i] = up + part.rest.w_axis.truncate().length() + slide;
             // A skinned part (WP11.7e-1) is bounded over every baked frame of every clip, not by
             // its rest pose: the corners of that box stand in for its vertices.
             let posed: Vec<Vec3>;
