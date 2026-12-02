@@ -7,7 +7,7 @@ look right in the game? Answer for this spike: **yes for the pipeline** (the num
 shapes are good enough is Tijmen's look check. Nothing in `sf_sim`, `sf_ai` or any checksum
 changed, and no role of `unit_defs.ron` uses the file.
 
-Scripts and install notes: `tools/vehicles/` (`README.md`). Design sheet:
+Scripts and install notes: `tools/vehicles/` (`README.md`). Since WP11.8a the shared modules named below live in `tools/blender_kit/` (`docs/pipeline/blender_kit.md`); the model and its hash did not change. Design sheet:
 `tools/vehicles/sheets/meridian_heavy_tank.json`. Result:
 `assets/source/vehicles/meridian_heavy_tank.glb`.
 
@@ -30,10 +30,10 @@ brakes, side skirts, road wheels, hatches, smoke launchers. Not copied from any 
 
 ## Steps
 
-1. **Geometry** (`vk_kit.py`, `vk_design.py`): numpy lofts of rounded rectangles, rounded
+1. **Geometry** (`bk_mesh.py` in the kit, `vk_design.py`): numpy lofts of rounded rectangles, rounded
    boxes, prisms and cylinders; every primitive is a *named piece*; the three levels use the same
    numbers with fewer segments and details (LOD2 drops wheels, skirts and fenders).
-2. **Atlas** (`vk_paint.py`): each piece is projected on its dominant axes; pieces of one part
+2. **Atlas** (`bk_paint.py` in the kit): each piece is projected on its dominant axes; pieces of one part
    that face the same way and do not overlap share a chart; charts are shelf-packed with a
    bisection on the texel density (36.1 texels/m at 512). Undersides and inward-facing side faces
    (hidden from the game camera) are mapped to one 6x6 px dark patch. The same piece name in
@@ -44,7 +44,7 @@ brakes, side skirts, road wheels, hatches, smoke launchers. Not copied from any 
    photograph, as a mask and colour), chipped paint on convex hard edges (dark rust, bare steel),
    dust and mud from the ground up from a CC0 photograph, ambient occlusion by 24 BVH rays per
    texel, the team bands. No renderer is involved.
-4. **Export** (`vk_glb.py`): own GLB writer, fixed key order, no timestamps, own PNG writer
+4. **Export** (`bk_glb.py` and `vk_glb.py`): own GLB writer, fixed key order, no timestamps, own PNG writer
    (zlib level 9, colour kept under alpha 0).
 
 ## Reproducibility

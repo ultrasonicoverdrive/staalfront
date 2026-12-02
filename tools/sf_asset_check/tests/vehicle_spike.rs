@@ -123,3 +123,19 @@ fn the_committed_file_is_the_one_the_findings_page_names() {
         "d26f21337655bba294713026236a1c05077eb82444ffe397af7c784cd389e516"
     );
 }
+
+/// The MakeHuman soldier (`tools/makehuman/build_soldier.py`, WP11.7d-0) was only loaded by a test,
+/// never pinned. WP11.8a moved its PNG writer into `tools/blender_kit`; this pin says the rebuilt
+/// file is the committed one, so a later change to the kit that moves its bytes fails here.
+#[test]
+fn the_makehuman_soldier_is_pinned_by_hash() {
+    let bytes = std::fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/source/makehuman/meridian_rifleman.glb"),
+    )
+    .unwrap();
+    assert_eq!(
+        sha256(&bytes),
+        "138573bfa2f83d16dbfc71b86a671a08dda82396f1c0bfca38f292a2bbb661f5"
+    );
+}

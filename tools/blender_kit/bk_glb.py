@@ -69,7 +69,8 @@ def pack_glb(gltf, blob):
 
 def read_glb(path):
     """(json, bin) of a GLB file."""
-    data = open(path, "rb").read()
+    with open(path, "rb") as f:
+        data = f.read()
     jl = struct.unpack("<I", data[12:16])[0]
     j = json.loads(data[20:20 + jl])
     off = 20 + jl

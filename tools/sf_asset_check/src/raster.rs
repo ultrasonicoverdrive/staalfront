@@ -47,16 +47,12 @@ pub fn top_down_mask(geom: &MaskGeom) -> TopDown {
             let Some(tex) = t.texture.map(|k| &geom.textures[k]) else {
                 return false;
             };
-            // Wrap the way the coverage count of the checker does: shift by the floor of the
-            // triangle's mean UV, so a triangle that sits in another tile of a repeating texture
-            // is read from the right texel.
-            let shift = [
-                ((t.uv[0][0] + t.uv[1][0] + t.uv[2][0]) / 3.0).floor(),
-                ((t.uv[0][1] + t.uv[1][1] + t.uv[2][1]) / 3.0).floor(),
-            ];
+            // Interpolate the UV, then wrap it into the image (the texture repeats).
             let at = |k: usize| {
-                let u = (0..3).map(|c| w[c] * f64::from(t.uv[c][k] - shift[k])).sum::<f64>();
-                u.rem_euclid(1.0)
+                (0..3)
+                    .map(|c| w[c] * f64::from(t.uv[c][k]))
+                    .sum::<f64>()
+                    .rem_euclid(1.0)
             };
             let (width, height) = (tex.width(), tex.height());
             let x = ((at(0) * f64::from(width)) as u32).min(width - 1);

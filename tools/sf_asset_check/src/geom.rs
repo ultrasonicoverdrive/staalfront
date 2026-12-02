@@ -70,8 +70,16 @@ impl MaskGeom {
             });
             let has_uv = part.mesh.uvs.len() == part.mesh.vertices.len();
             for tri in part.mesh.indices.chunks_exact(3) {
-                let corner = |i: u32| m.transform_point3(Vec3::from(part.mesh.vertices[i as usize].position));
-                let uv = |i: u32| if has_uv { part.mesh.uvs[i as usize] } else { [0.0; 2] };
+                let corner = |i: u32| {
+                    m.transform_point3(Vec3::from(part.mesh.vertices[i as usize].position))
+                };
+                let uv = |i: u32| {
+                    if has_uv {
+                        part.mesh.uvs[i as usize]
+                    } else {
+                        [0.0; 2]
+                    }
+                };
                 out.tris.push(UvTri {
                     v: [corner(tri[0]), corner(tri[1]), corner(tri[2])],
                     uv: [uv(tri[0]), uv(tri[1]), uv(tri[2])],
