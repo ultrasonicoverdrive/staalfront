@@ -4268,3 +4268,7 @@ Skinned unit models play the clip that fits what the unit does; render side only
 * **Built.** `tools/vehicles/` (Blender-hosted build script, design sheet, renders), `assets/source/vehicles/meridian_heavy_tank.glb` (3,080 / 880 / 240 triangles, one 512 px texture with a team mask, checker PASS with no finding, byte-identical on repeated runs, SHA-256 in `docs/pipeline/vehicles.md`), dev look entry `sf_game --vehicle-trial` (`assets/config/vehicle_trial.ron`, pack `vehicle_trial` in `models.ron`). No `sf_sim`/`sf_ai` change, no checksum moved.
 * **Measured.** 12 s (512) and 53 s (1024) per export; GPU texture 1.33 MiB and 5.33 MiB; findings, screenshots and the a2 comparison in `docs/pipeline/vehicles.md`.
 * **Gaps.** Boxy top silhouette; renderer-side GPU upload not measured; one turret-turning frame sequence not recorded; look check is Tijmen's.
+
+### WP11.10-0 notes: photo terrain spike (01-12-2026)
+
+Grass and road tiles (1024 px, Poly Haven CC0, made with headless Blender by `tools/terrain/build_tiles.py`) drawn behind `sf_game --terrain-photo`; the other four types keep the generated look. Findings, numbers, bench and gaps: `docs/pipeline/terrain.md`. Switch off: bit-identical (measured against origin/main on the GTX 1650); goldens and `sf_sim` untouched. Bench: GPU p99 0.82 to 1.93 ms, frame p99 +1.0 ms, but the laptop was not quiet, so the frame budget is not decided. Repeat fix: steps 1 and 3 (step 2 does not change the grid strength).

@@ -23,6 +23,8 @@ mod anim_tests;
 mod save;
 #[cfg(test)]
 mod save_tests;
+#[cfg(test)]
+mod terrain_photo_tests;
 
 pub use save::{SaveDone, prepare_load, write_atomic};
 use std::sync::Arc;
@@ -409,6 +411,9 @@ pub struct Runner {
     /// Set when the renderer could not start or a frame failed; `main` then
     /// exits with a non-zero code.
     failed: Arc<AtomicBool>,
+    /// The photo tiles last handed to the renderer for a scene (`--terrain-photo`, WP11.10-0);
+    /// `None` when none were (the default game). Kept so the runner tests can see the decision.
+    terrain_photo: Option<sf_render::terrain_photo::PhotoSet>,
 }
 
 /// The map of the options: a directory, or a generated square of cells.
@@ -659,6 +664,7 @@ impl Runner {
             ),
             ghosts,
             anims,
+            terrain_photo: None,
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
@@ -1005,6 +1011,7 @@ impl Runner {
             menus: _,
             pending_menu: _,
             failed: _,
+            terrain_photo: _,
         } = fresh;
         self.map = map;
         self.ground = ground;
@@ -1154,12 +1161,35 @@ impl Runner {
         })
     }
 
+    /// `--terrain-photo` (WP11.10-0, dev switch): hands the renderer the photo tiles of
+    /// `config/terrain_photo.ron` before the terrain is built, and keeps what it handed in
+    /// `self.terrain_photo`. Without the flag nothing is handed; a set that fails to load is reported
+    /// and the generated look stays.
+    fn apply_terrain_photo(&mut self, renderer: &mut sf_render::renderer::Renderer) {
+        self.decide_terrain_photo();
+        if let Some(set) = &self.terrain_photo {
+            renderer.set_terrain_photo(Some(set.clone()));
+        }
+    }
+
+    /// The renderer-free half of [`Self::apply_terrain_photo`]: makes the decision for this scene.
+    fn decide_terrain_photo(&mut self) {
+        let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        self.terrain_photo = terrain_photo_set(&self.options, &root);
+    }
+
     /// Gives the renderer and the minimap the scene that was just swapped in (the same steps as
     /// `on_start` takes for the first one).
     fn attach_scene(&mut self) {
+        // Decided before the renderer is looked at, so a scene without one (the runner tests) still
+        // records what it would hand over.
+        self.decide_terrain_photo();
         let Some(mut renderer) = self.renderer.take() else {
             return;
         };
+        if let Some(set) = &self.terrain_photo {
+            renderer.set_terrain_photo(Some(set.clone()));
+        }
         renderer.set_terrain(&self.map);
         renderer.set_terrain_lod(self.lod);
         if let Some(layer) = self.cell_layer.take() {
@@ -2997,6 +3027,7 @@ impl App for Runner {
                 );
                 // The icon pictures, once.
                 renderer.set_icon_atlas(&self.icons);
+                self.apply_terrain_photo(&mut renderer);
                 renderer.set_terrain(&self.map);
                 renderer.set_terrain_lod(self.lod);
                 if let Some(layer) = self.cell_layer.take() {
@@ -4181,6 +4212,25 @@ fn ai_level_line(level: &str, match_name: &str, ais: usize) -> Result<String, St
         Ok(format!(
             "match {match_name}: {ais} computer player(s) at the level {level}"
         ))
+    }
+}
+
+/// Which photo tiles a scene hands the renderer (`--terrain-photo`, WP11.10-0): `None` without the
+/// flag (the default game draws the generated terrain), the loaded set with it, and `None` with a
+/// report when the set fails to load.
+fn terrain_photo_set(
+    options: &Options,
+    asset_root: &std::path::Path,
+) -> Option<sf_render::terrain_photo::PhotoSet> {
+    if !options.terrain_photo {
+        return None;
+    }
+    match sf_render::terrain_photo::PhotoSet::load(asset_root) {
+        Ok(set) => Some(set),
+        Err(e) => {
+            eprintln!("sf_game: --terrain-photo: {e}; the generated terrain stays");
+            None
+        }
     }
 }
 

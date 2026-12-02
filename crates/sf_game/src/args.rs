@@ -125,6 +125,10 @@ pub struct Options {
     /// `assets/config/anim_look.ron` is drawn with the skinned trial rig, whose clips idle, walk, fire
     /// and die follow what its units do. Presentation only; off, every role looks as it did.
     pub anim_trial: bool,
+    /// `--terrain-photo` (WP11.10-0, dev switch): the terrain types that `assets/config/terrain_photo.ron`
+    /// names (grass, road) are drawn from the photo tiles. Presentation only; off, the terrain is
+    /// drawn as it was.
+    pub terrain_photo: bool,
     /// `--vehicle-trial` (WP11.8-0, dev look entry): the role named by `assets/config/vehicle_trial.ron`
     /// (the heavy tank) is drawn with the Blender-made model of `assets/source/vehicles/`. Presentation
     /// only; off, every role looks as it did.
@@ -223,6 +227,7 @@ impl Options {
             fight: false,
             harvest: false,
             anim_trial: false,
+            terrain_photo: false,
             vehicle_trial: false,
             match_file: None,
             ai_level: None,
@@ -438,6 +443,7 @@ impl Options {
                     scene_flag = true;
                 }
                 "--anim-trial" => o.anim_trial = true,
+                "--terrain-photo" => o.terrain_photo = true,
                 "--vehicle-trial" => o.vehicle_trial = true,
                 "--windowed" => {
                     o.screen = ScreenMode::Windowed;
@@ -970,6 +976,18 @@ mod tests {
         assert!(o.harvest);
         let o = parse(Preset::Game, "--match --ai");
         assert!(o.ai_refused.is_some());
+    }
+
+    #[test]
+    fn the_terrain_photo_flag_is_off_by_default_and_is_not_a_scene_flag() {
+        assert!(!parse(Preset::Game, "").terrain_photo);
+        assert!(!parse(Preset::Game, "--match").terrain_photo);
+        assert!(parse(Preset::Game, "--match --terrain-photo").terrain_photo);
+        // It changes the look of a scene, it does not pick one: alone it leaves the menu as it was.
+        assert_eq!(
+            parse(Preset::Game, "--terrain-photo").menu,
+            parse(Preset::Game, "").menu
+        );
     }
 
     #[test]
