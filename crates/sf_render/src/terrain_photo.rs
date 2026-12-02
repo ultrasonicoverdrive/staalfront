@@ -47,6 +47,10 @@ pub struct PhotoTileSpec {
     pub file: String,
     /// World size of one repeat of the tile in metres.
     pub tile_m: f32,
+    /// For the resource type (ore): the fill level (0 = empty) this tile is drawn at, as
+    /// `terrain_look.ron` `resource` numbers them. No level = the type's one tile.
+    #[serde(default)]
+    pub level: Option<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -59,6 +63,7 @@ pub struct PhotoConfig {
 #[derive(Clone, Debug)]
 pub struct PhotoTile {
     pub terrain: String,
+    pub level: Option<u8>,
     pub tile_m: f32,
     pub texture: Arc<BaseTexture>,
 }
@@ -80,7 +85,10 @@ impl PhotoConfig {
             return Err("no tiles".into());
         }
         for (i, t) in c.tiles.iter().enumerate() {
-            if c.tiles[..i].iter().any(|o| o.terrain == t.terrain) {
+            if c.tiles[..i]
+                .iter()
+                .any(|o| o.terrain == t.terrain && o.level == t.level)
+            {
                 return Err(format!("{} appears twice", t.terrain));
             }
             if !(t.tile_m.is_finite() && t.tile_m > 0.0) {
@@ -147,6 +155,7 @@ impl PhotoSet {
             side = tex.width();
             tiles.push(PhotoTile {
                 terrain: spec.terrain.clone(),
+                level: spec.level,
                 tile_m: spec.tile_m,
                 texture: Arc::new(tex),
             });
@@ -158,9 +167,30 @@ impl PhotoSet {
         })
     }
 
-    /// The tile of a terrain type, if it has one.
+    /// The tile of a terrain type, if it has one (the one without a fill level).
     pub fn tile_of(&self, terrain: &str) -> Option<usize> {
-        self.tiles.iter().position(|t| t.terrain == terrain)
+        self.tile_of_level(terrain, None)
+    }
+
+    /// The tile of a terrain type at a fill level (`None` = the type's own tile).
+    pub fn tile_of_level(&self, terrain: &str, level: Option<u8>) -> Option<usize> {
+        self.tiles
+            .iter()
+            .position(|t| t.terrain == terrain && t.level == level)
+    }
+
+    /// The tile a cell of the type draws without any ore state: its own tile, or, for the resource
+    /// type, the tile of its highest fill level (the generated ore look is the full one).
+    pub fn plain_tile_of(&self, terrain: &str) -> Option<usize> {
+        self.tile_of(terrain).or_else(|| {
+            let top = self
+                .tiles
+                .iter()
+                .filter(|t| t.terrain == terrain)
+                .filter_map(|t| t.level)
+                .max()?;
+            self.tile_of_level(terrain, Some(top))
+        })
     }
 
     /// Mean colour (sRGB bytes) of tile `i`, as the minimap test compares it.

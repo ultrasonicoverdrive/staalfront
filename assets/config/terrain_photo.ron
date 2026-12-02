@@ -3,7 +3,7 @@
 // terrain_look.ron, bit for bit). The tiles are made by tools/terrain/build_tiles.py from CC0 sources
 // (assets/LICENSES.md) and graded so that each one's mean is the colour of its type in terrain_look.ron
 // (the minimap colour stays as it is, and the test keeps the two within 40). A type without an entry
-// keeps its generated look. Findings: docs/pipeline/terrain.md.
+// keeps its generated look (water stays generated). Findings: docs/pipeline/terrain.md.
 (
     // How the repeat of a tile is hidden. Step 1 mixes in a second sample of the same tile at a
     // far lower frequency; step 2 scales the colour by slow value noise. An amount of 0 turns a step off.
@@ -15,10 +15,18 @@
         vary_cell_m: 24.0,
         vary_amount: 0.10,
         // Step 3: one lattice point of the offset noise per this many metres; 0 turns it off.
-        patch_cell_m: 12.0,
+        patch_cell_m: 8.0,
     ),
     tiles: [
         (terrain: "grass", file: "terrain/grass.png", tile_m: 8.0),
         (terrain: "road", file: "terrain/road.png", tile_m: 8.0),
+        (terrain: "rock", file: "terrain/rock.png", tile_m: 8.0),
+        (terrain: "bridge", file: "terrain/bridge.png", tile_m: 8.0),
+        // Ore: one tile per fill level of terrain_look.ron `resource` (0 = empty). The plain ore layer, drawn when a
+        // map has no ore state, takes the tile of the highest level.
+        (terrain: "ore", level: Some(0), file: "terrain/ore_0.png", tile_m: 8.0),
+        (terrain: "ore", level: Some(1), file: "terrain/ore_1.png", tile_m: 8.0),
+        (terrain: "ore", level: Some(2), file: "terrain/ore_2.png", tile_m: 8.0),
+        (terrain: "ore", level: Some(3), file: "terrain/ore_3.png", tile_m: 8.0),
     ],
 )

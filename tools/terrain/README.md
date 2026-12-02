@@ -1,6 +1,6 @@
-# Terrain tiles (WP11.10-0)
+# Terrain tiles (WP11.10-0, WP11.10a)
 
-`build_tiles.py` makes the two photo tiles of `assets/terrain/` (grass, road) from CC0 sources,
+`build_tiles.py` makes the photo tiles of `assets/terrain/` (grass, road, rock, bridge, four ore levels) from CC0 sources,
 headless. Findings: `docs/pipeline/terrain.md`.
 
 Blender is a tool, not shipped; it only reads the input PNGs here (its own decoder, colour
@@ -19,6 +19,18 @@ anything from it). The licence of each asset was checked on its page and on http
 | | | `grass_ground/grass_ground_disp_2k.png` | `536f0c619ba74e3b29c9d38b7e9dcdcc2d8f597acb6cf297a6c752ec9e90e082` |
 | Gravel Road, https://polyhaven.com/a/gravel_road | Amal Kumar | `gravel_road/gravel_road_diff_2k.png` | `a726578e0e085302b4a80c0e273f48d3b6cb0019fef95e4b7532293ee9ed7471` |
 | | | `gravel_road/gravel_road_disp_2k.png` | `5dec89f740f9bb15e88f081aa33a21782bc5baf50abfe7036017574e2d49017a` |
+| Rock Boulder Cracked (rock), https://polyhaven.com/a/rock_boulder_cracked | Dario Barresi, Dimitrios Savva | `rock_boulder_cracked/rock_boulder_cracked_diff_2k.png` | `4cbb4b82b00f54074762f2b2fcc85d4c6b156e065adee3c1a74164fc5a0828d5` |
+| | | `rock_boulder_cracked/rock_boulder_cracked_disp_2k.png` | `57d1a87355a85a5171e5e9d2f14013c03ee89878863b70bd8b380fad1c1fca2d` |
+| Wood Floor Deck (bridge), https://polyhaven.com/a/wood_floor_deck | Dimitrios Savva | `wood_floor_deck/wood_floor_deck_diff_2k.png` | `26d81fce9114b9d653770382a76c3abc9a48af0f0f3c06ae5dce53855424f278` |
+| | | `wood_floor_deck/wood_floor_deck_disp_2k.png` | `bac01d56e356669057626dc7374ed512249e4334dabe644e4305a83ad00df612` |
+| Red Laterite Soil Stones (the four ore levels), https://polyhaven.com/a/red_laterite_soil_stones | Amal Kumar | `red_laterite_soil_stones/red_laterite_soil_stones_diff_2k.png` | `5c307a4a880ac51cf0c637ded61cd6d40d51c1d5b6cb968d3a8a60505b4d49b5` |
+| | | `red_laterite_soil_stones/red_laterite_soil_stones_disp_2k.png` | `3f0369cd6cc03ae4974e0053683818800dc775823f042767e780246998480793` |
+
+WP11.10a licences (all CC0) were checked on the asset pages on 02-12-2026. The script makes eight tiles:
+grass, road, rock, bridge (luminance only, so the hue is the type's) and `ore_0` to `ore_3`. The ore tiles
+share one ground; the highest stones of its height map turn fleck-coloured, `ORE_MAX_FLECK_AREA` (15 %)
+times the level's `flecks_percent` of the area (a superset from level to level), and each tile's mean is
+graded onto the minimap colour of its level. No random numbers are used.
 
 URL pattern: `https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/<asset>/<asset>_<diff|disp>_2k.png`.
 The script refuses to run when an input's hash differs.

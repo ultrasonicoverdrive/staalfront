@@ -42,6 +42,39 @@ TILES = {
         "relief": 0.45,
     },
 }
+TILES["rock"] = {
+    "src": "rock_boulder_cracked",
+    "diff_sha": "4cbb4b82b00f54074762f2b2fcc85d4c6b156e065adee3c1a74164fc5a0828d5",
+    "disp_sha": "57d1a87355a85a5171e5e9d2f14013c03ee89878863b70bd8b380fad1c1fca2d",
+    "contrast": 0.75,
+    "relief": 0.45,
+}
+TILES["bridge"] = {
+    "src": "wood_floor_deck",
+    "diff_sha": "26d81fce9114b9d653770382a76c3abc9a48af0f0f3c06ae5dce53855424f278",
+    "disp_sha": "bac01d56e356669057626dc7374ed512249e4334dabe644e4305a83ad00df612",
+    "mono": True,
+    "contrast": 0.75,
+    "relief": 0.45,
+}
+# Ore (WP11.10a): four tiles, one per fill level of terrain_look.ron `resource`, from one ground
+# (stones in red soil). The stones that stand highest in the height map turn copper-coloured; the area
+# they cover grows with the level's flecks_percent (a superset from level to level, so the field only
+# gains ore), up to ORE_MAX_FLECK_AREA of the tile at 100. Each tile's mean is graded onto the
+# minimap colour of its level.
+ORE_SRC = {
+    "src": "red_laterite_soil_stones",
+    "diff_sha": "5c307a4a880ac51cf0c637ded61cd6d40d51c1d5b6cb968d3a8a60505b4d49b5",
+    "disp_sha": "3f0369cd6cc03ae4974e0053683818800dc775823f042767e780246998480793",
+    "contrast": 0.75,
+    "relief": 0.45,
+}
+ORE_LEVELS = 4
+for _n in range(ORE_LEVELS):
+    TILES["ore_%d" % _n] = dict(ORE_SRC, ore_level=_n)
+ORE_MAX_FLECK_AREA = 0.15
+# Width of the soft edge of a fleck, as a share of the height range.
+ORE_FLECK_EDGE = 0.04
 # Direction of the baked light in tile space (x right, y up the image, z out of it), normalised below.
 BAKE_LIGHT = (-0.45, 0.55, 0.70)
 # How many height units one pixel step is worth in the normal: sets how steep the relief looks.
@@ -108,6 +141,25 @@ def look_color(name):
     return np.array([int(v) for v in m.groups()], dtype=np.float64)
 
 
+def ore_look():
+    """(levels, fleck colour) of the `resource` block of terrain_look.ron: [(flecks_percent, minimap rgb)]."""
+    text = open(os.path.join(REPO, "assets", "config", "terrain_look.ron")).read()
+    block = text[text.index("resource:"):text.index("looks:")]
+    levels = [(int(f), np.array([int(a), int(b), int(c)], dtype=np.float64)) for f, a, b, c in re.findall(
+        r"flecks_percent:\s*(\d+),\s*minimap:\s*\((\d+),\s*(\d+),\s*(\d+)\)", block)]
+    m = re.search(r'terrain:\s*"ore",.*?Flecks\(color:\s*\((\d+),\s*(\d+),\s*(\d+)\)', text, re.S)
+    return levels, np.array([int(v) for v in m.groups()], dtype=np.float64)
+
+
+def fleck_mask(height, area):
+    """Soft mask of the highest `area` share of the height map (no randomness)."""
+    if area <= 0.0:
+        return np.zeros_like(height)
+    thr = np.quantile(height, 1.0 - area)
+    width = ORE_FLECK_EDGE * (height.max() - height.min())
+    return np.clip((height - thr) / width + 0.5, 0.0, 1.0)
+
+
 def grade(x, target, contrast):
     """Contrast about the mean, then per-channel gain until the mean is the target (clipped data)."""
     m = x.reshape(-1, 3).mean(axis=0)
@@ -147,14 +199,28 @@ def main():
         opts[argv[i]] = argv[i + 1]
     src, out, size = opts["--src"], opts["--out"], int(opts["--size"])
     os.makedirs(out, exist_ok=True)
+    cache = {}
     for name, t in TILES.items():
         base = os.path.join(src, t["src"], t["src"])
-        diff = load(base + "_diff_2k.png", t["diff_sha"])
-        disp = load(base + "_disp_2k.png", t["disp_sha"])[..., :1]
-        lin = box_down(srgb_to_lin(diff), size)
-        height = box_down(disp / 255.0, size)[..., 0]
+        if t["src"] not in cache:
+            diff = load(base + "_diff_2k.png", t["diff_sha"])
+            disp = load(base + "_disp_2k.png", t["disp_sha"])[..., :1]
+            cache[t["src"]] = (box_down(srgb_to_lin(diff), size), box_down(disp / 255.0, size)[..., 0])
+        lin, height = cache[t["src"]]
+        if "ore_level" in t:
+            levels, fleck = ore_look()
+            pct, target = levels[t["ore_level"]]
+            m = fleck_mask(height, ORE_MAX_FLECK_AREA * pct / 100.0)[..., None]
+            lum = (lin * np.array([0.2126, 0.7152, 0.0722])).sum(axis=2, keepdims=True)
+            shade = np.sqrt(lum / lum.mean())
+            lin = lin * (1.0 - m) + srgb_to_lin(fleck) * shade * m
+        else:
+            target = look_color(name)
+        if t.get("mono"):
+            # Luminance only: the grading then gives the whole tile the hue of its type (the varnished
+            # deck's blue-ish gaps turned purple under a per-channel gain otherwise).
+            lin = np.repeat((lin * np.array([0.2126, 0.7152, 0.0722])).sum(axis=2, keepdims=True), 3, axis=2)
         lin = lin * relief_shade(height, t["relief"])[..., None]
-        target = look_color(name)
         px = np.rint(grade(lin_to_srgb(lin), target, t["contrast"])).astype(np.uint8)
         seams = seam_check(px)
         for axis, (seam, adj) in seams.items():
