@@ -148,7 +148,7 @@
     // `lift_m` above the anchor in a disc of `radius_m`. At most `max_sources` vehicles do it in one frame;
     // vehicles off the screen are skipped. A model without the anchor gives off nothing (set v5 has none).
     // Nothing at strategic zoom, the middle factor of `limits` at middle zoom.
-    exhaust: (effect: "smoke_exhaust", anchor: "fx_exhaust", per_second: 6.0, min_speed_mps: 0.3, lift_m: 0.1, radius_m: 0.1, max_sources: 128, cull_margin: 0.3),
+    exhaust: (effect: "smoke_exhaust", anchor: "fx_exhaust", per_second: 6.0, min_speed_mps: 0.3, lift_m: 0.1, radius_m: 0.1, max_sources: 128, cull_margin: 0.3, still_after_s: 0.3),
 
     // How a projectile in flight is drawn, by the way it flies: `dots` glowing dots `spacing_m` apart behind
     // its head, and a `trail` of puffs at `trail_per_s` per second.

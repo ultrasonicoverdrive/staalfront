@@ -307,6 +307,18 @@ impl SimSnapshot {
         snap
     }
 
+    /// The views, for a test that moves one (tests of what reads them).
+    #[cfg(test)]
+    pub(crate) fn views_mut_for_test(&mut self) -> &mut [EntityView] {
+        &mut self.views
+    }
+
+    /// Sets the tick the snapshot says it is at (tests of what reads it).
+    #[cfg(test)]
+    pub(crate) fn set_tick_for_test(&mut self, tick: u64) {
+        self.tick = Tick(tick);
+    }
+
     /// Sets the hit points of the view of `id` (tests of what reads them; a sim of the tests may
     /// have no rules that take hit points away).
     #[cfg(test)]

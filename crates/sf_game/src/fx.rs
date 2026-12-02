@@ -44,6 +44,13 @@ pub trait Anchors {
     /// index half of its id), as the unit is drawn at `alpha`. `None` when there is no such unit or
     /// anchor, and the effect then falls back to the rule of `effects.ron` (`muzzle`).
     fn anchor(&self, slot: u32, prefix: &str, n: usize, alpha: f32) -> Option<[f32; 3]>;
+
+    /// Whether the unit in `slot` has an anchor whose name starts with `prefix`, asked before the
+    /// position so that a caller can skip the pose work for a model without one (WP11.8b). The default
+    /// asks for the position; an implementation that can answer from the model overrides it.
+    fn has_anchor(&self, slot: u32, prefix: &str) -> bool {
+        self.anchor(slot, prefix, 0, 0.0).is_some()
+    }
 }
 
 /// No model has anchors: every flash uses the bounding-box rule of `effects.ron`.
@@ -53,6 +60,10 @@ pub struct NoAnchors;
 impl Anchors for NoAnchors {
     fn anchor(&self, _: u32, _: &str, _: usize, _: f32) -> Option<[f32; 3]> {
         None
+    }
+
+    fn has_anchor(&self, _: u32, _: &str) -> bool {
+        false
     }
 }
 
@@ -74,6 +85,10 @@ impl Anchors for DrawnAnchors<'_> {
         self.instancer.anchor_world(slot, prefix, n, alpha, |x, z| {
             self.ground.height(f64::from(x), f64::from(z)) as f32
         })
+    }
+
+    fn has_anchor(&self, slot: u32, prefix: &str) -> bool {
+        slot < self.first_wreck_slot && self.instancer.has_anchor(slot, prefix)
     }
 }
 
@@ -279,6 +294,11 @@ pub struct FxPlayer {
     /// The smoke and fire puff of `damage.ron`, resolved against `effects.ron` once.
     /// Indexed by `structure as usize`: a mobile object's, then a structure's.
     damage_puffs: [(BurstDef, BurstDef); 2],
+    /// The tick of the snapshot the exhaust last saw and the seconds of frames it has stood for
+    /// (WP11.8b): a paused game keeps the last tick's `prev_pos != pos`, so a vehicle that moved would
+    /// puff for ever without it.
+    exhaust_tick: Option<u64>,
+    exhaust_still_s: f32,
 }
 
 impl FxPlayer {
@@ -319,6 +339,8 @@ impl FxPlayer {
             shots_shown: BTreeMap::new(),
             damage,
             damage_puffs,
+            exhaust_tick: None,
+            exhaust_still_s: 0.0,
             tables,
         })
     }
@@ -744,10 +766,13 @@ impl FxPlayer {
 
     /// Exhaust of moving vehicles (WP11.8b), from the snapshot: a unit that covered at least
     /// `exhaust.min_speed_mps` in the last tick, whose drawn model has an `exhaust.anchor` node, makes
-    /// `per_second` small puffs there; a model without the anchor, a unit that stands, an infantryman
-    /// and a structure make none. No event and no memory, so a unit that stops stops at once. Nothing at
-    /// strategic zoom, the middle factor at middle zoom; vehicles off the screen are skipped without a
-    /// lookup and at most `max_sources` give off puffs in a frame.
+    /// `per_second` small puffs there; a model without the anchor and a unit that stands make none (so
+    /// do infantry and structures today, which no model gives the anchor, and a structure does not move).
+    /// No event, so a unit that stops stops at once; the one memory is how long the snapshot has stood
+    /// still: after `exhaust.still_after_s` seconds of frames on one tick (a paused game) nothing puffs.
+    /// Nothing at strategic zoom, the middle factor at middle zoom. The checks run from the cheapest:
+    /// speed, fog, whether the model has the anchor at all (a count, no pose work), the screen, the
+    /// `max_sources` cap (counted without a lookup), and only then the anchor's place.
     fn exhaust_smoke(
         &mut self,
         snap: &SimSnapshot,
@@ -757,7 +782,16 @@ impl FxPlayer {
         f: &FxFrame,
     ) {
         self.counters.exhaust_sources = 0;
-        if band == ZoomBand::Strategic {
+        let tick = snap.tick().0;
+        if self.exhaust_tick == Some(tick) {
+            self.exhaust_still_s += f.dt.clamp(0.0, MAX_DT);
+        } else {
+            self.exhaust_tick = Some(tick);
+            self.exhaust_still_s = 0.0;
+        }
+        if band == ZoomBand::Strategic
+            || self.exhaust_still_s > self.tables.effects.exhaust.still_after_s
+        {
             return;
         }
         let x = &self.tables.effects.exhaust;
@@ -782,6 +816,10 @@ impl FxPlayer {
             if !snap.view_shown(i) {
                 continue;
             }
+            let slot = v.id.index();
+            if !anchors.has_anchor(slot, &x.anchor) {
+                continue;
+            }
             let (px, pz) = (ax + (bx - ax) * f.alpha, az + (bz - az) * f.alpha);
             let py = ground.height(f64::from(px), f64::from(pz)) as f32;
             let on_screen = sf_render::pick::project_px(
@@ -798,13 +836,13 @@ impl FxPlayer {
             if !on_screen {
                 continue;
             }
-            let Some(at) = anchors.anchor(v.id.index(), &x.anchor, 0, f.alpha) else {
-                continue;
-            };
             if self.counters.exhaust_sources >= x.max_sources {
                 self.counters.exhaust_sources_capped += 1;
                 continue;
             }
+            let Some(at) = anchors.anchor(slot, &x.anchor, 0, f.alpha) else {
+                continue;
+            };
             self.counters.exhaust_sources += 1;
             let mut n = expected.floor() as u32;
             if self.pool.chance(expected.fract()) {
@@ -1419,6 +1457,10 @@ mod tests {
                 .borrow_mut()
                 .push((slot, prefix.to_owned(), n, alpha));
             self.at
+        }
+
+        fn has_anchor(&self, _: u32, _: &str) -> bool {
+            self.at.is_some()
         }
     }
 

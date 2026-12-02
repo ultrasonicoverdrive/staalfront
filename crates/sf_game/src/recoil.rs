@@ -15,7 +15,12 @@ pub struct Recoils {
     /// The recoil of each weapon kind that has one.
     by_weapon: BTreeMap<u16, Recoil>,
     /// By shooter slot: the recoil it is in and the clock (seconds) of the shot.
+    ///
+    /// Keyed by slot only: a shot event carries the shooter's slot and not its generation, so a unit
+    /// that dies and whose slot a new unit takes within the recoil's second inherits the tail of it.
     live: BTreeMap<u32, (Recoil, f64)>,
+    /// The list `Recoils::offsets` hands out, kept to be reused every frame.
+    out: Vec<(u32, f32)>,
 }
 
 impl Recoils {
@@ -31,6 +36,7 @@ impl Recoils {
             look,
             by_weapon,
             live: BTreeMap::new(),
+            out: Vec::new(),
         })
     }
 
@@ -58,15 +64,19 @@ impl Recoils {
     }
 
     /// How far back each recoiling barrel is at `clock`: `(slot, metres)`, in slot order. A recoil that
-    /// has run its time is dropped here.
-    pub fn offsets(&mut self, clock: f64) -> Vec<(u32, f32)> {
+    /// has run its time is dropped here. The slice is ascending by slot (what
+    /// `Instancer::set_recoils` wants) and lives in a buffer reused by the next call.
+    pub fn offsets(&mut self, clock: f64) -> &[(u32, f32)] {
         let look = &self.look;
         self.live
             .retain(|_, (r, since)| (clock - *since) < f64::from(r.duration_s()));
-        self.live
-            .iter()
-            .map(|(slot, (r, since))| (*slot, look.recoil_offset(*r, (clock - *since) as f32)))
-            .collect()
+        self.out.clear();
+        self.out.extend(
+            self.live
+                .iter()
+                .map(|(slot, (r, since))| (*slot, look.recoil_offset(*r, (clock - *since) as f32))),
+        );
+        &self.out
     }
 
     /// How many barrels are recoiling (the tests read it).
@@ -101,9 +111,9 @@ mod tests {
 
     fn at(r: &mut Recoils, slot: u32, clock: f64) -> Option<f32> {
         r.offsets(clock)
-            .into_iter()
+            .iter()
             .find(|(s, _)| *s == slot)
-            .map(|(_, m)| m)
+            .map(|(_, m)| *m)
     }
 
     /// A cannon shot slides the shooter's barrel back and returns it, by the curve of the file; a rifle shot

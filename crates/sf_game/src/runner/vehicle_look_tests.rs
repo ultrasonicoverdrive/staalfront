@@ -62,6 +62,55 @@ fn the_default_game_raises_the_howitzer_and_nothing_else() {
     assert!(raised > 0, "the sandbox has siege artillery");
 }
 
+/// The raised howitzer, as the shipped model draws it: the muzzle anchor of a real siege artillery (both factions' set v5
+/// models) is higher with the pitch of the look than level, by about the barrel's length times the sine of 28 degrees,
+/// and not moved sideways.
+#[test]
+fn the_shipped_siege_artillery_has_its_muzzle_raised() {
+    let mut r = runner("--sandbox");
+    step_to(&mut r, 3);
+    let mut checked = 0;
+    let views: Vec<_> = r.snap.views().to_vec();
+    for (i, v) in views.iter().enumerate() {
+        if r.looks.name_of(v) != "siege_artillery" {
+            continue;
+        }
+        let raised = view_motion(&r.looks, &r.snap, i);
+        assert_eq!(raised.barrel_pitch(), 28.0_f32.to_radians());
+        let at = |r: &mut Runner, m: sf_render::Motion| {
+            r.instancer.update_tick([m]);
+            sf_render::glam::Vec3::from(
+                r.instancer
+                    .anchor_world(v.id.index(), "muzzle", 0, 1.0, |_, _| 0.0)
+                    .expect("the model has a muzzle anchor"),
+            )
+        };
+        let level = at(&mut r, raised.with_barrel_pitch(0.0));
+        let up = at(&mut r, raised);
+        let rise = up.y - level.y;
+        assert!(
+            (rise - EXPECTED_RISE_M).abs() < 0.15,
+            "{}: the muzzle rose {rise} m",
+            r.looks.name_of(v)
+        );
+        // The rise is about the barrel's pivot: the muzzle comes in towards the unit as it goes up.
+        let [ux, uz] = sf_math::render_bridge::vec2_to_f32(v.pos)
+            .map(|c| c * sf_math::render_bridge::METRES_PER_CELL);
+        let reach = |p: sf_render::glam::Vec3| (p.x - ux).hypot(p.z - uz);
+        assert!(
+            reach(up) < reach(level),
+            "{} against {}",
+            reach(up),
+            reach(level)
+        );
+        checked += 1;
+    }
+    assert!(checked > 0, "the sandbox has siege artillery");
+}
+
+/// How far the muzzle of the shipped siege artillery rises when its barrel goes up 28 degrees, metres (measured).
+const EXPECTED_RISE_M: f32 = 2.6;
+
 /// A shot the effects show makes the shooter's muzzle anchor slide back along the bore by the weapon's distance at
 /// the peak of the curve, and come home by its end; a rifle shot moves nothing. Through `fx.frame_with` and the two
 /// runner methods the frame calls.

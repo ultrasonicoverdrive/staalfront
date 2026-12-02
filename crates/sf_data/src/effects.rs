@@ -204,6 +204,9 @@ pub struct Exhaust {
     /// A vehicle outside the screen by more than this share of its width or height is skipped
     /// without an anchor lookup.
     pub cull_margin: f32,
+    /// A snapshot that has stood on one tick for longer than this many seconds of frames (a paused
+    /// game) gives no exhaust: its vehicles still show the last tick's step.
+    pub still_after_s: f32,
 }
 
 /// How one kind of projectile is drawn.
@@ -484,6 +487,7 @@ impl Effects {
         in_range("exhaust.lift_m", x.lift_m, 0.0, 3.0)?;
         in_range("exhaust.radius_m", x.radius_m, 0.0, 2.0)?;
         in_range("exhaust.cull_margin", x.cull_margin, 0.0, 2.0)?;
+        in_range("exhaust.still_after_s", x.still_after_s, 0.05, 5.0)?;
         if !(1..=4096).contains(&x.max_sources) {
             return err("exhaust.max_sources must be 1 to 4096");
         }
@@ -617,9 +621,10 @@ mod tests {
                 x.lift_m,
                 x.radius_m,
                 x.max_sources,
-                x.cull_margin
+                x.cull_margin,
+                x.still_after_s
             ),
-            (0.3, 0.1, 0.1, 128, 0.3)
+            (0.3, 0.1, 0.1, 128, 0.3, 0.3)
         );
         let m = shipped().muzzle;
         assert_eq!(
@@ -857,6 +862,9 @@ mod tests {
         assert!(refused("radius_m: 0.1", "radius_m: 9.0").contains("exhaust.radius_m"));
         assert!(refused("max_sources: 128", "max_sources: 0").contains("exhaust.max_sources"));
         assert!(refused("cull_margin: 0.3", "cull_margin: 5.0").contains("exhaust.cull_margin"));
+        assert!(
+            refused("still_after_s: 0.3", "still_after_s: 0.0").contains("exhaust.still_after_s")
+        );
         assert!(refused("exhaust: (", "exhaust: (extra: 1, ").contains("extra"));
     }
 

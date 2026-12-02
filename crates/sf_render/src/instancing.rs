@@ -734,11 +734,23 @@ impl Instancer {
     /// has slid back along its own `-X`)`. Replaces the last list; the draw and
     /// [`Instancer::anchor_world`] both use it, so a muzzle anchor follows the sliding barrel. Takes
     /// effect in the next build. A unit not in the list has none, and so has every unit while the list
-    /// is empty (the default).
+    /// is empty (the default). The list must be in ascending slot order (the lookup is a binary
+    /// search); a debug build checks it.
     pub fn set_recoils(&mut self, recoils: impl IntoIterator<Item = (u32, f32)>) {
         self.recoils.clear();
         self.recoils.extend(recoils);
-        self.recoils.sort_by_key(|r| r.0);
+        debug_assert!(
+            self.recoils.windows(2).all(|w| w[0].0 < w[1].0),
+            "recoils must be in ascending slot order"
+        );
+    }
+
+    /// Whether the model of the unit in `slot` has an anchor whose name starts with `prefix`: a count
+    /// over the model's few anchors and no pose work, so a caller can ask before
+    /// [`Instancer::anchor_world`]. `false` when there is no such unit this tick.
+    pub fn has_anchor(&self, slot: u32, prefix: &str) -> bool {
+        self.motion_at_slot(slot)
+            .is_some_and(|m| self.models.model(m.shape).anchor_count(prefix) > 0)
     }
 
     /// The recoil of the unit in `slot` ([`Instancer::set_recoils`]), metres; 0 if it has none.
@@ -759,7 +771,19 @@ impl Instancer {
                 pitch: m.barrel_pitch,
                 recoil: 0.0,
             },
-            None => aim_angles(at[0], at[1], steps, self.aim),
+            // No simulated turret: the demo aim, but a pitch the caller set (WP11.8b) wins over its
+            // guess, so a gun that does not turn (a gunboat's) is raised like one that does.
+            None => {
+                let demo = aim_angles(at[0], at[1], steps, self.aim);
+                PartAngles {
+                    pitch: if m.barrel_pitch != 0.0 {
+                        m.barrel_pitch
+                    } else {
+                        demo.pitch
+                    },
+                    ..demo
+                }
+            }
         };
         if self.recoils.is_empty() {
             angles
@@ -2244,6 +2268,41 @@ mod tests {
             (raised.z - level.z).abs() < 1e-5,
             "pitch stays in the vertical plane"
         );
+    }
+
+    /// A pitch set on a motion with no simulated turret is drawn too, with or without the demo aim, and the
+    /// demo's own guess stays where no pitch is set (WP11.8b).
+    #[test]
+    fn a_pitch_on_a_motion_without_a_turret_is_drawn() {
+        let (mut inst, _) = tank_instancer();
+        let muzzle = |inst: &mut Instancer, pitch: f32| {
+            let m =
+                Motion::from_fixed(0, 0, v2(80, 80), v2(80, 80), Facing::new(0), Facing::new(0))
+                    .with_barrel_pitch(pitch)
+                    .with_id(UnitId::from_parts(0, 0));
+            inst.update_tick([m]);
+            Vec3::from(inst.anchor_world(0, "muzzle", 0, 0.0, |_, _| 0.0).unwrap())
+        };
+        let level = muzzle(&mut inst, 0.0);
+        let raised = muzzle(&mut inst, 0.4);
+        assert!(raised.y > level.y + 0.2, "{raised} over {level}");
+        // With the demo aim on, the pitch still wins; with none set the demo's own pitch shows.
+        inst.set_aim(Some([200.0, 80.0]));
+        let demo = muzzle(&mut inst, 0.0);
+        let both = muzzle(&mut inst, 0.4);
+        assert!(demo.y > level.y, "the demo raises it: {demo} over {level}");
+        assert!(both.y > demo.y + 0.1, "{both} over the demo's {demo}");
+    }
+
+    /// `has_anchor` answers from the model alone: the muzzle prefix is there, another is not, and a slot that is not
+    /// a unit has none.
+    #[test]
+    fn has_anchor_asks_the_model_for_a_prefix() {
+        let (mut inst, _) = tank_instancer();
+        inst.update_tick([moving_tank(3)]);
+        assert!(inst.has_anchor(3, "muzzle"));
+        assert!(!inst.has_anchor(3, "fx_exhaust"));
+        assert!(!inst.has_anchor(9, "muzzle"));
     }
 
     /// With the turret 64 steps off the hull, the muzzle is a quarter turn about the turret pivot from where it is
