@@ -4,8 +4,11 @@
 //! parent part; this puts the parts in the unit's frame (rest pose) so that
 //! bounds and the top-down view are what the engine draws.
 
+use std::sync::Arc;
+
 use glam::{Mat4, Vec3};
 use sf_render::glb::LoadedLevel;
+use sf_render::texture::BaseTexture;
 
 /// Twice the area (m^2) below which a triangle counts as degenerate: half a
 /// square millimetre.
@@ -17,6 +20,67 @@ pub struct Tri {
     pub v: [Vec3; 3],
     /// All three corners have the team weight of the loader (`team` material).
     pub team: bool,
+}
+
+/// One triangle with its texture coordinates, for the top-down view of a team mask.
+#[derive(Clone, Debug)]
+pub struct UvTri {
+    pub v: [Vec3; 3],
+    pub uv: [[f32; 2]; 3],
+    /// Index into [`MaskGeom::textures`] of the base-colour image of the part, if it has one.
+    pub texture: Option<usize>,
+}
+
+/// A level's triangles with their UVs and the distinct textures they use (compared by content, as
+/// the mask measure does).
+#[derive(Clone, Debug, Default)]
+pub struct MaskGeom {
+    pub tris: Vec<UvTri>,
+    pub textures: Vec<Arc<BaseTexture>>,
+}
+
+/// The rest-pose transform of every part of `level` to the unit's frame. Parts come parents first.
+fn world_matrices(level: &LoadedLevel) -> Vec<Mat4> {
+    let mut world: Vec<Mat4> = Vec::with_capacity(level.parts.len());
+    for part in &level.parts {
+        let m = part
+            .parent
+            .and_then(|p| world.get(p))
+            .map_or(part.rest, |parent| *parent * part.rest);
+        world.push(m);
+    }
+    world
+}
+
+impl MaskGeom {
+    /// The triangles of `level` in the rest pose with their UVs. A part without UVs (as many as
+    /// vertices) gets zero UVs, as the loader gives team vertices.
+    pub fn from_level(level: &LoadedLevel) -> Self {
+        let world = world_matrices(level);
+        let mut out = Self::default();
+        for (part, m) in level.parts.iter().zip(&world) {
+            let texture = part.mesh.texture.as_ref().map(|t| {
+                out.textures
+                    .iter()
+                    .position(|u| u.as_ref() == t.as_ref())
+                    .unwrap_or_else(|| {
+                        out.textures.push(Arc::clone(t));
+                        out.textures.len() - 1
+                    })
+            });
+            let has_uv = part.mesh.uvs.len() == part.mesh.vertices.len();
+            for tri in part.mesh.indices.chunks_exact(3) {
+                let corner = |i: u32| m.transform_point3(Vec3::from(part.mesh.vertices[i as usize].position));
+                let uv = |i: u32| if has_uv { part.mesh.uvs[i as usize] } else { [0.0; 2] };
+                out.tris.push(UvTri {
+                    v: [corner(tri[0]), corner(tri[1]), corner(tri[2])],
+                    uv: [uv(tri[0]), uv(tri[1]), uv(tri[2])],
+                    texture,
+                });
+            }
+        }
+        out
+    }
 }
 
 /// A level's triangles and their bounding box.
@@ -36,22 +100,17 @@ pub struct LevelGeom {
 impl LevelGeom {
     /// The rest pose of `level`. Parts come parents first.
     pub fn from_level(level: &LoadedLevel) -> Self {
-        let mut world: Vec<Mat4> = Vec::with_capacity(level.parts.len());
+        let world = world_matrices(level);
         let mut tris = Vec::new();
         let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
         let (mut degenerate, mut zero_normals) = (0, 0);
-        for part in &level.parts {
+        for (part, m) in level.parts.iter().zip(&world) {
             zero_normals += part
                 .mesh
                 .vertices
                 .iter()
                 .filter(|v| Vec3::from(v.normal).length_squared() < 0.25)
                 .count();
-            let m = part
-                .parent
-                .and_then(|p| world.get(p))
-                .map_or(part.rest, |parent| *parent * part.rest);
-            world.push(m);
             let corner = |i: u32| {
                 let v = &part.mesh.vertices[i as usize];
                 (
