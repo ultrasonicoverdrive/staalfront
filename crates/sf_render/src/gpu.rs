@@ -123,15 +123,42 @@ impl GpuOptions {
         }
     }
 
-    /// What the screenshot tests use: software adapter first, the primary
-    /// native APIs only (so a GL emulation never sneaks in).
+    /// The native APIs the tests may use: DX12 on Windows, the primary APIs
+    /// (Vulkan, Metal) elsewhere, never GL. `WGPU_BACKEND` overrides.
+    ///
+    /// Windows must not include Vulkan here: on the test laptop (NVIDIA
+    /// GTX 1650 with Optimus) the Vulkan driver hangs during adapter
+    /// enumeration (see [`GpuOptions::window`], 2026-10-15), which made every
+    /// screenshot test hang at 100 % of one core. DX12 enumerates fine and
+    /// also gives the WARP software adapter, which is what Windows CI uses.
+    fn test_backends() -> wgpu::Backends {
+        let native = if cfg!(windows) {
+            wgpu::Backends::DX12
+        } else {
+            wgpu::Backends::PRIMARY
+        };
+        native.with_env()
+    }
+
+    /// What the screenshot tests use: software adapter first (lavapipe on
+    /// Linux, WARP on Windows), on the backends of [`GpuOptions::test_hardware`].
     pub fn software() -> Self {
         Self {
-            backends: wgpu::Backends::PRIMARY,
+            backends: Self::test_backends(),
             power_preference: wgpu::PowerPreference::LowPower,
             force_fallback: true,
             present: Present::Vsync,
             capture: false,
+        }
+    }
+
+    /// The fallback of the screenshot tests outside CI when no software
+    /// adapter exists: the machine's own GPU, on the same backends as
+    /// [`GpuOptions::software`] (so Vulkan is never touched on Windows).
+    pub fn test_hardware() -> Self {
+        Self {
+            backends: Self::test_backends(),
+            ..Self::default()
         }
     }
 }

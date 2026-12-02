@@ -195,6 +195,9 @@ PLAN.md).
   and review the PNG in the diff. A missing GPU adapter fails the test.
   `SF_HW_GPU=1` (only `sf_render/tests/terrain_photo.rs`, WP11.10-0) takes the machine's DX12 GPU
   instead of the software adapter, for a local run where WARP does not finish; CI never sets it.
+  Test GPU options: `GpuOptions::software()` (lavapipe / WARP) first, then `GpuOptions::test_hardware()` outside CI;
+  both use DX12 only on Windows (Vulkan hangs during adapter enumeration on the Optimus test laptop, same as the
+  game window) and honour `WGPU_BACKEND`. Never write `Backends::PRIMARY` in a test; use these two.
 - **Tools:** `proptest` for properties and `insta` for snapshots (PLAN.md §1.0);
   property tests for `sf_math` (WP0.2).
 - **Cross-OS:** CI checks every PR on Linux and Windows (§13).
