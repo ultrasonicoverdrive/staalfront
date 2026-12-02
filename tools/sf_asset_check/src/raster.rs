@@ -36,8 +36,8 @@ pub fn top_down(tris: &[Tri]) -> TopDown {
 /// The top-down view of a team mask (WP11.8a): the share of the visible area whose texel in the
 /// base-colour texture is a team texel (alpha below 128, the engine's test). A model whose player
 /// colour is only a mask has no `team` triangles, so [`top_down`] cannot see it; this looks up the
-/// texel under each pixel of the topmost triangle instead. A triangle without a texture, or with
-/// zero UVs, is not team.
+/// texel under each pixel of the topmost triangle instead. A triangle of a part without a texture
+/// (or without UVs, see [`MaskGeom::from_level`]) is not team.
 pub fn top_down_mask(geom: &MaskGeom) -> TopDown {
     visible_from_above(
         geom.tris.len(),

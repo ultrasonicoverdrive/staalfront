@@ -820,6 +820,26 @@ fn the_top_down_mask_band_is_pinned() {
 }
 
 #[test]
+fn the_top_down_mask_band_edges_are_inside() {
+    use sf_asset_check::check::mask_top_share_ok as ok;
+    assert!(ok(0.05) && ok(0.40));
+    assert!(!ok(0.0499) && !ok(0.4001) && !ok(0.0) && !ok(1.0));
+}
+
+#[test]
+fn a_stray_team_material_no_part_uses_does_not_hide_a_mask_from_the_top_down_rule() {
+    // The tank with a plain slab over the mask (as in `a_team_mask_that_is_not_seen_from_above_warns`)
+    // and a third material named `team` that no part uses. It gives no team triangles, so the mask is
+    // still judged from above; the model also fails the `team` rule (nothing of that material shows).
+    let mut m = mask_only_tank(true);
+    m.materials.push(("team".into(), [0.9; 3]));
+    let r =
+        Checker::embedded().check_bytes("meridian_heavy_tank.glb", &m.masked_bytes(0, 128, 10, 2));
+    assert!(r.has("team-mask-top"), "{:#?}", r.findings);
+    assert!(r.failed("team"), "{:#?}", r.findings);
+}
+
+#[test]
 fn a_team_mask_outside_the_band_warns() {
     let m = mask_only("meridian_rifleman");
     // Half the columns: far too much.
@@ -1000,6 +1020,7 @@ fn a_masked_texture_that_no_lod0_part_uses_counts_all_its_texels() {
     // The texel share is clean. From above no LOD shows the mask at all (LOD0 has no masked part;
     // in LOD1 and LOD2 the mask block lies outside the UVs of the parts), which the top-down
     // measure of WP11.8a reports; that is its only finding.
+    assert!(r.has("team-mask-top"), "{:#?}", r.findings);
     assert!(
         r.findings.iter().all(|f| f.rule == "team-mask-top"),
         "{:#?}",

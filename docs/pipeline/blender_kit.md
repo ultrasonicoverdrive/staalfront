@@ -48,13 +48,19 @@ a pixel is team when that texel has alpha below 128, the engine's own test.
 
 * New fact `mask_top_share`, per LOD, for every model that carries a mask.
 * New warning `team-mask-top` when the share is outside **5 to 40 %** or nothing is seen from above.
-  Only for a model **without** a `team` material (a model with both is judged by `team-share`; its
-  mask share is reported only). The band is a start value like the others: 5 % is a quarter of the
-  20 % the `team` material needs, 40 % is its top. Not final.
+  Only for a model **without team triangles in LOD0** (a model with a `team` material some part uses
+  is judged by `team-share`; its mask share is reported only; an unused `team` material does not
+  hide a mask). The band is a start value: the 5 % floor was set from the two spikes (10.6 % and
+  13.5 %), while the `team` material band is 20-40 %; 40 % is that band's top. Not final; revisit it
+  when the vehicle set comes (WP11.8d).
 * Measured (LOD0 / LOD1 / LOD2): the MakeHuman soldier 10.6 / 12.3 / 12.1 %, the spike tank
   13.5 / 14.0 / 17.2 %. Both inside the band, no finding: **no result of any model changed**.
   Only these two files in `assets/` carry a mask (set v3, v4, v5 use the `team` material); the
-  checker over set v3, v4, v5 and `assets/source/*` gives no `team-mask-top` finding.
+  committed test `source_assets.rs` runs the checker over every `.glb` of set v3, v4, v5 and
+  `assets/source/` and asserts no `team-mask-top` finding and that only these two carry a mask.
+  The soldier and tank shares are pinned in ranges (`source_assets.rs`, `vehicle_spike.rs`).
+* A part without UVs or texture is not team in the mask view (the loader refuses a part that mixes
+  textured and untextured materials, so zero UVs occur only in untextured parts).
 * Tests: `raster.rs` (the texel under each pixel, `v` down the image, a mask under a plain roof is
   not seen, UVs in another tile), `rules.rs` (`a_team_mask_that_is_not_seen_from_above_warns`: the
   same tank texture seen and then hidden by a plain slab; the in-band and out-of-band mask tests;

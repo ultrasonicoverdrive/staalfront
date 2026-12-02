@@ -89,7 +89,7 @@ To add an input: download it outside the repository, read its licence on the sit
 python -I -m unittest discover -s tools/blender_kit/tests
 ```
 
-Python 3 with numpy (the register and sheet tests use the standard library only). CI runs it on
+Python 3 with numpy (CI pins numpy 1.24.3, the version Blender 4.2.23 bundles; the register and sheet tests use the standard library only). CI runs it on
 both systems. They pin: the register entry by entry (ids and hashes as literals), the refusals of
 both validators, the PNG writer against the plain writer the three tools used before (byte for byte,
 RGB and RGBA), colour kept under alpha 0, the GLB container layout.

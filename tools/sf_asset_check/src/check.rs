@@ -34,11 +34,18 @@ pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.25);
 /// The team mask as the game camera sees it (WP11.8a): the share of the top-down view of a LOD
 /// whose texel is a team texel. The texel share above says how much of the image is mask; this says
 /// whether the mask is on surfaces that face up, where the player sees it. A documented start value,
-/// not final: below 5 % (a quarter of the 20 % a `team` material needs) the player colour is a speck
+/// not final. The 5 % floor was set from the two spikes (the soldier 10.6 % and the tank 13.5 % of
+/// LOD0), while the `team` material band is 20-40 %: revisit it when the vehicle set comes (WP11.8d).
+/// Below 5 % (a quarter of the 20 % a `team` material needs) the player colour is a speck
 /// from the game camera even if the texture is full of mask; above 40 % (the top of the `team`
 /// material's range) the unit is mostly flat player colour. The measured models sit at 10.6 % (the
 /// MakeHuman soldier) and 13.5 % (the spike tank) of LOD0.
 pub const TEAM_MASK_TOP_SHARE: (f64, f64) = (0.05, 0.40);
+
+/// Whether a top-down mask share is inside [`TEAM_MASK_TOP_SHARE`], the edges included.
+pub fn mask_top_share_ok(share: f64) -> bool {
+    (TEAM_MASK_TOP_SHARE.0..=TEAM_MASK_TOP_SHARE.1).contains(&share)
+}
 /// The team texels (alpha < 128) of a mask should keep their colour: a mean of the three sRGB
 /// channels below this (of 255) means the PNG saver dropped the colour under alpha 0 (the
 /// player colour would then be drawn black). A warning, not a failure.
@@ -257,7 +264,7 @@ impl Run {
         };
         if let Some(m) = &model {
             self.textures(&doc, m);
-            self.team_mask(&doc, m);
+            self.team_mask(m);
         }
         let geoms: Vec<LevelGeom> = model
             .iter()
@@ -530,7 +537,7 @@ impl Run {
     /// texel under several triangles counts once; team vertices carry zero UVs, so their
     /// triangles are degenerate and add no coverage); a masked texture no LOD0 part uses counts all its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
     /// to the texture budget: `textures` already counts those bytes.
-    fn team_mask(&mut self, doc: &DocInfo, model: &LoadedModel) {
+    fn team_mask(&mut self, model: &LoadedModel) {
         let Some(level0) = model.levels.first() else {
             return;
         };
@@ -603,10 +610,11 @@ impl Run {
             );
         }
         let (top_lo, top_hi) = TEAM_MASK_TOP_SHARE;
-        // Only a model whose player colour is the mask alone is judged from above here; a model with
-        // a `team` material is judged by the share of that material (`team-share`). The measure is
-        // still reported for it.
-        let top_shares = if doc.has_team_material() {
+        // Only a model whose player colour is the mask alone is judged from above here: one with
+        // `team` triangles in LOD0 (a `team` material some part uses) is judged by `team-share`;
+        // the measure is still reported for it. A `team` material no part uses gives no team
+        // triangles, so it does not hide a mask from this rule (and fails the `team` rule anyway).
+        let top_shares = if LevelGeom::from_level(level0).team_triangles() > 0 {
             Vec::new()
         } else {
             self.report.facts.mask_top_share.clone()
@@ -614,7 +622,7 @@ impl Run {
         for (n, top) in top_shares.iter().enumerate() {
             let message = match top {
                 None => format!("LOD{n} shows nothing from above, so no team mask is seen"),
-                Some(t) if *t < top_lo || *t > top_hi => format!(
+                Some(t) if !mask_top_share_ok(*t) => format!(
                     "the team mask is {:.1} % of the top-down view of LOD{n}, the brief asks {:.0} to {:.0} %: put it on surfaces that face up",
                     t * 100.0,
                     top_lo * 100.0,

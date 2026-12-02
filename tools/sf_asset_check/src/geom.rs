@@ -59,7 +59,10 @@ impl MaskGeom {
         let world = world_matrices(level);
         let mut out = Self::default();
         for (part, m) in level.parts.iter().zip(&world) {
-            let texture = part.mesh.texture.as_ref().map(|t| {
+            let has_uv = part.mesh.uvs.len() == part.mesh.vertices.len();
+            // A part without UVs reads no texel: it is not team here (the loader gives zero UVs only
+            // to team-material vertices, and refuses a part that mixes textured and untextured).
+            let texture = part.mesh.texture.as_ref().filter(|_| has_uv).map(|t| {
                 out.textures
                     .iter()
                     .position(|u| u.as_ref() == t.as_ref())
@@ -68,7 +71,6 @@ impl MaskGeom {
                         out.textures.len() - 1
                     })
             });
-            let has_uv = part.mesh.uvs.len() == part.mesh.vertices.len();
             for tri in part.mesh.indices.chunks_exact(3) {
                 let corner = |i: u32| {
                     m.transform_point3(Vec3::from(part.mesh.vertices[i as usize].position))

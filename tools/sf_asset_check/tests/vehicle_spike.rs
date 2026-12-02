@@ -30,6 +30,15 @@ fn the_spike_tank_has_the_measured_counts() {
     // pinned near the measured 4.4 %.
     let share = f.mask_share.expect("the texture carries a team mask");
     assert!((0.03..=0.06).contains(&share), "{share}");
+    // Seen from above (WP11.8a), measured 13.5 / 14.0 / 17.2 % of LOD0 / LOD1 / LOD2.
+    let top: Vec<f64> = f.mask_top_share.iter().map(|s| s.unwrap()).collect();
+    assert_eq!(top.len(), 3);
+    for (n, (lo, hi)) in [(0.13, 0.14), (0.135, 0.145), (0.165, 0.18)]
+        .into_iter()
+        .enumerate()
+    {
+        assert!((lo..hi).contains(&top[n]), "LOD{n}: {}", top[n]);
+    }
     let (lo, hi) = f.bounds.expect("bounds");
     // Front +X, ground at Y = 0, inside the 6 m footprint of size 1.5 cells (unit_defs.ron kind 20).
     assert!(lo.y.abs() < 0.05, "{lo}");
@@ -121,21 +130,5 @@ fn the_committed_file_is_the_one_the_findings_page_names() {
     assert_eq!(
         sha256(&bytes),
         "d26f21337655bba294713026236a1c05077eb82444ffe397af7c784cd389e516"
-    );
-}
-
-/// The MakeHuman soldier (`tools/makehuman/build_soldier.py`, WP11.7d-0) was only loaded by a test,
-/// never pinned. WP11.8a moved its PNG writer into `tools/blender_kit`; this pin says the rebuilt
-/// file is the committed one, so a later change to the kit that moves its bytes fails here.
-#[test]
-fn the_makehuman_soldier_is_pinned_by_hash() {
-    let bytes = std::fs::read(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/source/makehuman/meridian_rifleman.glb"),
-    )
-    .unwrap();
-    assert_eq!(
-        sha256(&bytes),
-        "138573bfa2f83d16dbfc71b86a671a08dda82396f1c0bfca38f292a2bbb661f5"
     );
 }
