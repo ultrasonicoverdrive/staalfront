@@ -183,6 +183,29 @@ pub struct WreckSmoke {
     pub radius_fraction: f32,
 }
 
+/// What a moving vehicle gives off at its `fx_exhaust` anchor (WP11.8b).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exhaust {
+    /// The puff.
+    pub effect: String,
+    /// The node-name prefix of the anchor the puffs start at. A model without one gives off nothing.
+    pub anchor: String,
+    /// Puffs per second and exhaust while the unit moves.
+    pub per_second: f32,
+    /// A unit that covers less than this many metres per second counts as standing.
+    pub min_speed_mps: f32,
+    /// Puffs start this far above the anchor, metres.
+    pub lift_m: f32,
+    /// Puffs start in a disc of this radius around the anchor, metres.
+    pub radius_m: f32,
+    /// At most this many vehicles give off exhaust in one frame; the rest are skipped.
+    pub max_sources: u32,
+    /// A vehicle outside the screen by more than this share of its width or height is skipped
+    /// without an anchor lookup.
+    pub cull_margin: f32,
+}
+
 /// How one kind of projectile is drawn.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -240,6 +263,8 @@ pub struct Effects {
     pub death: DeathEffects,
     /// Wrecks.
     pub wreck_smoke: WreckSmoke,
+    /// Exhaust of moving vehicles (WP11.8b).
+    pub exhaust: Exhaust,
     /// Projectiles in flight.
     pub tracers: Tracers,
 }
@@ -449,6 +474,19 @@ impl Effects {
             0.0,
             1.0,
         )?;
+        let x = &self.exhaust;
+        known(std::slice::from_ref(&x.effect), "exhaust.effect", true)?;
+        if x.anchor.is_empty() {
+            return err("exhaust.anchor is empty");
+        }
+        in_range("exhaust.per_second", x.per_second, 0.0, 60.0)?;
+        in_range("exhaust.min_speed_mps", x.min_speed_mps, 0.0, 10.0)?;
+        in_range("exhaust.lift_m", x.lift_m, 0.0, 3.0)?;
+        in_range("exhaust.radius_m", x.radius_m, 0.0, 2.0)?;
+        in_range("exhaust.cull_margin", x.cull_margin, 0.0, 2.0)?;
+        if !(1..=4096).contains(&x.max_sources) {
+            return err("exhaust.max_sources must be 1 to 4096");
+        }
         for (name, t) in self.tracers.all() {
             let at = |field: &str| format!("tracers.{name}.{field}");
             if !(1..=16).contains(&t.dots) {
@@ -568,6 +606,21 @@ mod tests {
             (0.6, 0.5, 1.0, 0.5, 0.4, 0.3)
         );
         assert_eq!(shipped().wreck_smoke.radius_fraction, 0.25);
+        let x = shipped().exhaust;
+        assert_eq!(
+            (x.effect.as_str(), x.anchor.as_str(), x.per_second),
+            ("smoke_exhaust", "fx_exhaust", 6.0)
+        );
+        assert_eq!(
+            (
+                x.min_speed_mps,
+                x.lift_m,
+                x.radius_m,
+                x.max_sources,
+                x.cull_margin
+            ),
+            (0.3, 0.1, 0.1, 128, 0.3)
+        );
         let m = shipped().muzzle;
         assert_eq!(
             (m.reach_fraction, m.height_fraction, m.min_reach_m),
@@ -603,8 +656,9 @@ mod tests {
             ("pop_infantry",     3,  0.35, 1.0, 3.0,  (255, 200, 120), 1.0,  true,  1.0, 3.0, "unit.destroyed.infantry"),
             ("smoke_blast",      4,  1.20, 2.2, 3.0,  (110, 105, 100), 0.50, false, 2.0, 2.0, ""),
             ("smoke_death",      5,  1.80, 3.0, 3.5,  (80, 78, 75),    0.55, false, 2.5, 3.0, ""),
+            ("smoke_exhaust",   1,  0.90, 0.7, 0.9,  (95, 92, 88),    0.30, false, 0.9, 0.3, ""),
             ("smoke_muzzle",     2,  0.70, 1.2, 2.0,  (150, 150, 150), 0.40, false, 1.0, 1.0, ""),
-            ("smoke_wreck",      1,  2.00, 2.0, 2.0,  (70, 68, 66),    0.35, false, 2.0, 0.5, ""),
+            ("smoke_wreck",     1,  2.00, 2.0, 2.0,  (70, 68, 66),    0.35, false, 2.0, 0.5, ""),
             ("spark_bullet",     3,  0.16, 0.5, 2.0,  (255, 220, 150), 1.0,  true,  1.5, 4.0, "impact.bullet"),
             ("spark_precision",  3,  0.18, 0.5, 2.0,  (255, 245, 210), 1.0,  true,  1.5, 3.0, "impact.precision"),
             ("trail_smoke",      1,  0.80, 0.6, 1.5,  (190, 190, 190), 0.35, false, 0.3, 0.3, ""),
@@ -785,6 +839,25 @@ mod tests {
         Effects::from_ron(&EMBEDDED_EFFECTS.replacen(find, replace, 1))
             .expect_err("the loader refuses it")
             .0
+    }
+
+    /// The exhaust section (WP11.8b) is checked when the file is read.
+    #[test]
+    fn the_loader_refuses_a_broken_exhaust_section() {
+        assert!(
+            refused("effect: \"smoke_exhaust\"", "effect: \"smoke_nope\"")
+                .contains("unknown effect \"smoke_nope\"")
+        );
+        assert!(refused("anchor: \"fx_exhaust\"", "anchor: \"\"").contains("exhaust.anchor"));
+        assert!(refused("per_second: 6.0,", "per_second: 600.0,").contains("exhaust.per_second"));
+        assert!(
+            refused("min_speed_mps: 0.3", "min_speed_mps: -1.0").contains("exhaust.min_speed_mps")
+        );
+        assert!(refused("lift_m: 0.1", "lift_m: 9.0").contains("exhaust.lift_m"));
+        assert!(refused("radius_m: 0.1", "radius_m: 9.0").contains("exhaust.radius_m"));
+        assert!(refused("max_sources: 128", "max_sources: 0").contains("exhaust.max_sources"));
+        assert!(refused("cull_margin: 0.3", "cull_margin: 5.0").contains("exhaust.cull_margin"));
+        assert!(refused("exhaust: (", "exhaust: (extra: 1, ").contains("extra"));
     }
 
     #[test]

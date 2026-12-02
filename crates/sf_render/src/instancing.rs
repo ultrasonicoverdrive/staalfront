@@ -196,6 +196,11 @@ impl Motion {
         self
     }
 
+    /// The pitch of the barrel in radians ([`Motion::with_barrel_pitch`]).
+    pub fn barrel_pitch(&self) -> f32 {
+        self.barrel_pitch
+    }
+
     /// The turret's angle relative to the hull, in radians, at fraction `alpha` of
     /// the way from the previous to the current tick: the turret's facing and the
     /// hull's facing are both interpolated the shortest way, then subtracted.
@@ -553,6 +558,9 @@ pub struct Instancer {
     visible_tiles: Vec<VisibleTile>,
     /// Where the turrets aim (`x`, `z`), the WP1.10 demo; `None` = straight ahead.
     aim: Option<[f32; 2]>,
+    /// How far the barrels of some units have slid back this frame, by slot (WP11.8b), sorted by slot.
+    /// Empty unless the caller sets it ([`Instancer::set_recoils`]).
+    recoils: Vec<(u32, f32)>,
     /// The slots of `motions` rise strictly from first to last (true for the game's entities followed by
     /// its wrecks), so [`Instancer::anchor_world`] can search them by halving.
     slots_ascending: bool,
@@ -648,6 +656,7 @@ pub fn aim_angles(x: f32, z: f32, steps: f32, aim: Option<[f32; 2]>) -> PartAngl
     PartAngles {
         yaw: dz.atan2(dx) - facing,
         pitch: (dx.hypot(dz) / 400.0).clamp(0.03, 0.35),
+        ..PartAngles::default()
     }
 }
 
@@ -691,6 +700,7 @@ impl Instancer {
             records: Vec::new(),
             visible_tiles: Vec::new(),
             aim: None,
+            recoils: Vec::new(),
             slots_ascending: true,
             shadow_look: sf_data::shadow_look::ShadowLook::embedded(),
             shadows: Vec::new(),
@@ -720,15 +730,44 @@ impl Instancer {
         self.aim = aim;
     }
 
-    /// The turret yaw and barrel pitch a unit is drawn with at `alpha`: the simulated turret's if it has one,
-    /// else the demo aim. The one place both the draw and [`Instancer::anchor_world`] get them from.
+    /// The barrel recoil of the units that have one this frame (WP11.8b): `(slot, metres the barrel
+    /// has slid back along its own `-X`)`. Replaces the last list; the draw and
+    /// [`Instancer::anchor_world`] both use it, so a muzzle anchor follows the sliding barrel. Takes
+    /// effect in the next build. A unit not in the list has none, and so has every unit while the list
+    /// is empty (the default).
+    pub fn set_recoils(&mut self, recoils: impl IntoIterator<Item = (u32, f32)>) {
+        self.recoils.clear();
+        self.recoils.extend(recoils);
+        self.recoils.sort_by_key(|r| r.0);
+    }
+
+    /// The recoil of the unit in `slot` ([`Instancer::set_recoils`]), metres; 0 if it has none.
+    fn recoil_of(&self, slot: u32) -> f32 {
+        match self.recoils.binary_search_by_key(&slot, |r| r.0) {
+            Ok(i) => self.recoils[i].1,
+            Err(_) => 0.0,
+        }
+    }
+
+    /// The turret yaw, barrel pitch and barrel recoil a unit is drawn with at `alpha`: the simulated
+    /// turret's if it has one, else the demo aim. The one place both the draw and
+    /// [`Instancer::anchor_world`] get them from.
     fn joint_angles(&self, m: &Motion, at: [f32; 2], steps: f32, alpha: f32) -> PartAngles {
-        match m.turret_yaw(alpha) {
+        let angles = match m.turret_yaw(alpha) {
             Some(yaw) => PartAngles {
                 yaw,
                 pitch: m.barrel_pitch,
+                recoil: 0.0,
             },
             None => aim_angles(at[0], at[1], steps, self.aim),
+        };
+        if self.recoils.is_empty() {
+            angles
+        } else {
+            PartAngles {
+                recoil: self.recoil_of(m.id.index()),
+                ..angles
+            }
         }
     }
 
@@ -2129,6 +2168,82 @@ mod tests {
                 "{name} at 2x: {got} vs {expected}"
             );
         }
+    }
+
+    /// The recoil slides the drawn barrel back along its own pitched `-X`, and the muzzle anchor goes with it
+    /// (WP11.8b): the barrel instance and both muzzles move by `recoil` metres against the barrel's bore, for the
+    /// unit in the listed slot only, and not at all with an empty list.
+    #[test]
+    fn recoil_slides_the_barrel_and_its_muzzles_back_along_the_pitched_bore() {
+        let (mut inst, chain) = tank_instancer();
+        inst.update_tick([moving_tank(3), moving_tank(4)]);
+        let ground = |x: f32, z: f32| 0.05 * x + 0.02 * z;
+        let alpha = 0.37;
+        let cam = camera(0.0, (162.0, 240.0), 256.0);
+        let frustum = Frustum::from_view_proj(cam.view_proj());
+        let view = FrameView::models_only(&frustum, alpha);
+        let barrel = chain.parts(0)[2];
+        let drawn_of = |inst: &mut Instancer, k: usize| {
+            inst.build_frame(&view, ground);
+            let all = inst.mesh_instances(barrel.mesh);
+            assert_eq!(all.len(), 2, "both tanks are in view");
+            Mat4::from_cols_array_2d(&all[k].model)
+        };
+        let rest0 = drawn_of(&mut inst, 0);
+        let rest1 = drawn_of(&mut inst, 1);
+        let muzzle = |inst: &Instancer, slot, n| {
+            Vec3::from(inst.anchor_world(slot, "muzzle", n, alpha, ground).unwrap())
+        };
+        let (rest_l, rest_r) = (muzzle(&inst, 3, 0), muzzle(&inst, 3, 1));
+        // The barrel's own -X in the world, pitched with it (0.2 rad, so this is not the hull's -X).
+        let bore_back = rest0.transform_vector3(Vec3::new(-1.0, 0.0, 0.0));
+        let recoil = 0.5;
+        inst.set_recoils([(3, recoil)]);
+        let moved0 = drawn_of(&mut inst, 0);
+        let moved1 = drawn_of(&mut inst, 1);
+        let want = bore_back * recoil;
+        let shift = moved0.transform_point3(Vec3::ZERO) - rest0.transform_point3(Vec3::ZERO);
+        assert!(
+            (shift - want).length() < 1e-4,
+            "barrel moved {shift} not {want}"
+        );
+        assert!(want.length() > 0.4, "the move is the recoil itself");
+        assert_eq!(moved1, rest1, "the other tank's barrel stays");
+        for (n, rest) in [(0, rest_l), (1, rest_r)] {
+            let got = muzzle(&inst, 3, n);
+            assert!(
+                (got - rest - want).length() < 1e-4,
+                "muzzle {n}: {got} from {rest}"
+            );
+        }
+        // An empty list is the rest pose again.
+        inst.set_recoils([]);
+        assert_eq!(drawn_of(&mut inst, 0), rest0);
+        assert_eq!(muzzle(&inst, 3, 0), rest_l);
+    }
+
+    /// The pitch moves the muzzle anchor with the barrel (WP11.8b): a raised barrel has its muzzle higher and
+    /// nearer the turret, and a level one is where it was without a pitch.
+    #[test]
+    fn a_raised_barrel_lifts_the_muzzle_anchor() {
+        let (mut inst, _) = tank_instancer();
+        let mut muzzle = |pitch: f32| {
+            let m =
+                Motion::from_fixed(0, 0, v2(80, 80), v2(80, 80), Facing::new(0), Facing::new(0))
+                    .with_turret(Facing::new(0), Facing::new(0))
+                    .with_barrel_pitch(pitch)
+                    .with_id(UnitId::from_parts(0, 0));
+            inst.update_tick([m]);
+            Vec3::from(inst.anchor_world(0, "muzzle", 0, 0.0, |_, _| 0.0).unwrap())
+        };
+        let level = muzzle(0.0);
+        let raised = muzzle(0.4);
+        assert!(raised.y > level.y + 0.2, "{raised} over {level}");
+        assert!(raised.x < level.x, "{raised} short of {level}");
+        assert!(
+            (raised.z - level.z).abs() < 1e-5,
+            "pitch stays in the vertical plane"
+        );
     }
 
     /// With the turret 64 steps off the hull, the muzzle is a quarter turn about the turret pivot from where it is

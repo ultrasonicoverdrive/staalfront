@@ -325,6 +325,7 @@ fn the_turret_and_barrel_transforms_chain() {
     let yaw = PartAngles {
         yaw: quarter,
         pitch: 0.0,
+        ..PartAngles::default()
     };
     pose_parts(Mat4::IDENTITY, parts, yaw, &mut world);
     assert!(
@@ -337,6 +338,7 @@ fn the_turret_and_barrel_transforms_chain() {
     let pitch = PartAngles {
         yaw: 0.0,
         pitch: quarter,
+        ..PartAngles::default()
     };
     pose_parts(Mat4::IDENTITY, parts, pitch, &mut world);
     assert!(
@@ -435,6 +437,7 @@ fn a_childless_mesh_turret_or_barrel_is_a_part_with_its_joint() {
         PartAngles {
             yaw: 0.0,
             pitch: quarter,
+            ..PartAngles::default()
         },
         &mut world,
     );
@@ -448,6 +451,7 @@ fn a_childless_mesh_turret_or_barrel_is_a_part_with_its_joint() {
         PartAngles {
             yaw: quarter,
             pitch: 0.0,
+            ..PartAngles::default()
         },
         &mut world,
     );
@@ -484,6 +488,7 @@ fn bounds_cover_the_finest_level_and_the_reach_any_pose() {
         let angles = PartAngles {
             yaw: a,
             pitch: a * 0.7,
+            ..PartAngles::default()
         };
         pose_parts(Mat4::IDENTITY, parts, angles, &mut world);
         for (p, part) in model.levels[0].parts.iter().enumerate() {

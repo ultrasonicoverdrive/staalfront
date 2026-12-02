@@ -136,6 +136,12 @@ pub struct FxCounters {
     pub damage_puffs_at_anchor: u64,
     /// Puffs that started by the rule of `damage.ron` (no anchor: another model, or no model drawn).
     pub damage_puffs_by_rule: u64,
+    /// Vehicles that gave off exhaust in the last frame (WP11.8b).
+    pub exhaust_sources: u32,
+    /// Moving vehicles skipped for being past `exhaust.max_sources` in a frame, in all.
+    pub exhaust_sources_capped: u64,
+    /// Exhaust puffs made, in all.
+    pub exhaust_puffs: u64,
     /// Events not drawn because the cell they happened on is out of the local player's sight (WP8.3).
     /// The audio still gets them (`FxPlayer::shown`): sounds of hidden events are an open question.
     pub hidden: u64,
@@ -157,6 +163,7 @@ struct Tables {
     death_vehicle: Vec<usize>,
     death_structure: Vec<usize>,
     wreck_smoke: usize,
+    exhaust: usize,
     trail: [Vec<usize>; 4],
 }
 
@@ -202,6 +209,7 @@ impl Tables {
             death_vehicle: resolve(&effects.death.vehicle),
             death_structure: resolve(&effects.death.structure),
             wreck_smoke: index[effects.wreck_smoke.effect.as_str()],
+            exhaust: index[effects.exhaust.effect.as_str()],
             trail,
             bursts,
             fire,
@@ -395,6 +403,7 @@ impl FxPlayer {
         self.release(snap, ground, anchors, f.alpha, band);
         self.wreck_smoke(snap, ground, band, dt);
         self.damage_smoke(snap, ground, anchors, band, f);
+        self.exhaust_smoke(snap, ground, anchors, band, f);
         self.pool.update(dt);
         let view = EmitView {
             view_proj: f.view_proj,
@@ -733,6 +742,88 @@ impl FxPlayer {
         }
     }
 
+    /// Exhaust of moving vehicles (WP11.8b), from the snapshot: a unit that covered at least
+    /// `exhaust.min_speed_mps` in the last tick, whose drawn model has an `exhaust.anchor` node, makes
+    /// `per_second` small puffs there; a model without the anchor, a unit that stands, an infantryman
+    /// and a structure make none. No event and no memory, so a unit that stops stops at once. Nothing at
+    /// strategic zoom, the middle factor at middle zoom; vehicles off the screen are skipped without a
+    /// lookup and at most `max_sources` give off puffs in a frame.
+    fn exhaust_smoke(
+        &mut self,
+        snap: &SimSnapshot,
+        ground: &dyn Ground,
+        anchors: &dyn Anchors,
+        band: ZoomBand,
+        f: &FxFrame,
+    ) {
+        self.counters.exhaust_sources = 0;
+        if band == ZoomBand::Strategic {
+            return;
+        }
+        let x = &self.tables.effects.exhaust;
+        let (def, _) = self.tables.bursts[self.tables.exhaust];
+        let density = if band == ZoomBand::Middle {
+            self.tables.effects.limits.middle_factor
+        } else {
+            1.0
+        };
+        let expected = x.per_second * f.dt.clamp(0.0, MAX_DT) * density;
+        let ticks_per_s = sf_math::TICKS_PER_SECOND as f32;
+        let (w, h) = (f.viewport[0], f.viewport[1]);
+        for (i, v) in snap.views().iter().enumerate() {
+            let [(ax, az), (bx, bz)] = [v.prev_pos, v.pos].map(|p| {
+                let m = vec2_cells_to_metres(p);
+                (m[0], m[1])
+            });
+            // Standing still (or too slowly): the cheapest test first, most units fail it.
+            if (bx - ax).hypot(bz - az) * ticks_per_s < x.min_speed_mps {
+                continue;
+            }
+            if !snap.view_shown(i) {
+                continue;
+            }
+            let (px, pz) = (ax + (bx - ax) * f.alpha, az + (bz - az) * f.alpha);
+            let py = ground.height(f64::from(px), f64::from(pz)) as f32;
+            let on_screen = sf_render::pick::project_px(
+                &f.view_proj,
+                sf_render::glam::Vec3::new(px, py, pz),
+                f.viewport,
+            )
+            .is_some_and(|(p, _)| {
+                p[0] >= -x.cull_margin * w
+                    && p[0] <= w * (1.0 + x.cull_margin)
+                    && p[1] >= -x.cull_margin * h
+                    && p[1] <= h * (1.0 + x.cull_margin)
+            });
+            if !on_screen {
+                continue;
+            }
+            let Some(at) = anchors.anchor(v.id.index(), &x.anchor, 0, f.alpha) else {
+                continue;
+            };
+            if self.counters.exhaust_sources >= x.max_sources {
+                self.counters.exhaust_sources_capped += 1;
+                continue;
+            }
+            self.counters.exhaust_sources += 1;
+            let mut n = expected.floor() as u32;
+            if self.pool.chance(expected.fract()) {
+                n += 1;
+            }
+            if n == 0 {
+                continue;
+            }
+            self.counters.exhaust_puffs += u64::from(n);
+            self.pool.spawn(&Burst {
+                position: [at[0], at[1] + x.lift_m, at[2]],
+                radius_m: x.radius_m,
+                count: n,
+                def,
+                flash: false,
+            });
+        }
+    }
+
     /// The tracers of the projectiles in flight, appended to the frame's instances, and the puffs a
     /// projectile leaves behind.
     fn tracers(
@@ -877,7 +968,7 @@ mod tests {
     }
 
     /// A camera looking at (12, 12) from the south at 40 m, wide.
-    fn frame(model_weight: f32, reference_px: f32) -> FxFrame {
+    pub(super) fn frame(model_weight: f32, reference_px: f32) -> FxFrame {
         let eye = Vec3::new(12.0, 30.0, 40.0);
         let view = sf_render::glam::camera::rh::view::look_at_mat4(
             eye,
@@ -1317,9 +1408,9 @@ mod tests {
     }
 
     /// Answers the muzzle question with a fixed point and writes down what it was asked.
-    struct Fixed {
-        at: Option<[f32; 3]>,
-        asked: std::cell::RefCell<Vec<(u32, String, usize, f32)>>,
+    pub(super) struct Fixed {
+        pub(super) at: Option<[f32; 3]>,
+        pub(super) asked: std::cell::RefCell<Vec<(u32, String, usize, f32)>>,
     }
 
     impl Anchors for Fixed {
@@ -1331,7 +1422,7 @@ mod tests {
         }
     }
 
-    fn fixed(at: Option<[f32; 3]>) -> Fixed {
+    pub(super) fn fixed(at: Option<[f32; 3]>) -> Fixed {
         Fixed {
             at,
             asked: Default::default(),
@@ -1526,7 +1617,7 @@ mod tests {
 
     /// The views of live objects `(role, cell x, cell y, hit points)` of owner 0 (see
     /// `SimSnapshot::test_views`).
-    fn damaged_views(
+    pub(super) fn damaged_views(
         items: &[(&str, i32, i32, u32)],
     ) -> (Vec<EntityView>, std::sync::Arc<sf_sim::UnitTable>) {
         let items: Vec<_> = items
@@ -2090,3 +2181,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod exhaust_tests;
