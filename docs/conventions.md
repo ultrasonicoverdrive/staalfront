@@ -234,6 +234,13 @@ PLAN.md §3 WP1.10 has this WP fix the engine convention here:
   part (a muzzle under the `barrel` follows the turret's yaw and the barrel's pitch; one under a part with no geometry moves up
   to the nearest part that stays, so a muzzle under a `barrel` joint with no geometry moves to the turret and loses the
   barrel's pitch: give the barrel a mesh). The order in the file is the order a burst alternates in. `docs/rules/effects.md` section 5.
+- Vehicle motion (WP11.8b, `docs/rules/vehicle_look.md`): the `barrel` joint also carries the fixed pitch of the unit's weapon
+  (`vehicle_look.ron`) and the **recoil**: after a shot the barrel slides back along its own local `-X` (the engine's front axis,
+  so along the bore whatever the pitch) by a distance and in a time the look file gives, and returns. A `muzzle*` anchor under the
+  `barrel` goes with it, so the flash starts at the drawn muzzle; build the barrel as one mesh with the muzzles under it. A model
+  with `muzzle_l` and `muzzle_r` has one `barrel`, so both recoil together. An empty node whose name starts with `fx_exhaust`
+  (`fx_exhaust`, `fx_exhaust_l`, ...) marks where exhaust smoke starts while the vehicle moves (`effects.ron`, `exhaust`): put it
+  under the `hull` at the pipe, in metres in the model's frame; the first such node is used, and a model without one has no exhaust.
 
 ### Levels of detail in the file (art set v4)
 
