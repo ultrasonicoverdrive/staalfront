@@ -99,7 +99,8 @@ impl Default for GpuOptions {
 
 impl GpuOptions {
     /// What the game window uses: DX12 on Windows, the native APIs elsewhere
-    /// (Vulkan, Metal; never GL), the discrete GPU first. `WGPU_BACKEND`
+    /// (Vulkan, Metal; GL only if `WGPU_BACKEND=gl` asks for it), the discrete
+    /// GPU first. `WGPU_BACKEND`
     /// (e.g. `dx12`, `vulkan`) and `WGPU_POWER_PREF` (`high`, `low`) override
     /// both, so a driver that hangs on one API can be worked around without a
     /// rebuild.
@@ -108,13 +109,8 @@ impl GpuOptions {
     /// the test laptop (NVIDIA GTX 1650 with Optimus, 2026-10-15), while DX12
     /// started at once. DX12 is also what the CI screenshot tests use (WARP).
     pub fn window() -> Self {
-        let native = if cfg!(windows) {
-            wgpu::Backends::DX12
-        } else {
-            wgpu::Backends::PRIMARY
-        };
         Self {
-            backends: native.with_env(),
+            backends: Self::native_backends().with_env(),
             power_preference: wgpu::PowerPreference::from_env()
                 .unwrap_or(wgpu::PowerPreference::HighPerformance),
             force_fallback: false,
@@ -123,21 +119,40 @@ impl GpuOptions {
         }
     }
 
-    /// The native APIs the tests may use: DX12 on Windows, the primary APIs
-    /// (Vulkan, Metal) elsewhere, never GL. `WGPU_BACKEND` overrides.
+    /// The native APIs: DX12 on Windows, the primary APIs (Vulkan, Metal)
+    /// elsewhere, never GL.
+    fn native_backends() -> wgpu::Backends {
+        if cfg!(windows) {
+            wgpu::Backends::DX12
+        } else {
+            wgpu::Backends::PRIMARY
+        }
+    }
+
+    /// The backends the tests may use: [`GpuOptions::native_backends`], with
+    /// `WGPU_BACKEND` replacing the set (it does not narrow it, so
+    /// `WGPU_BACKEND=vulkan` on Windows brings the hang back; that is the
+    /// caller's explicit choice) but with GL taken out again, so a test never
+    /// runs on a GL emulation. If the variable names only GL the native set
+    /// is used.
     ///
-    /// Windows must not include Vulkan here: on the test laptop (NVIDIA
+    /// Windows must not include Vulkan by default: on the test laptop (NVIDIA
     /// GTX 1650 with Optimus) the Vulkan driver hangs during adapter
     /// enumeration (see [`GpuOptions::window`], 2026-10-15), which made every
     /// screenshot test hang at 100 % of one core. DX12 enumerates fine and
     /// also gives the WARP software adapter, which is what Windows CI uses.
     fn test_backends() -> wgpu::Backends {
-        let native = if cfg!(windows) {
-            wgpu::Backends::DX12
+        Self::test_backends_from(Self::native_backends().with_env())
+    }
+
+    /// `env_set` without GL; the native set if that leaves nothing.
+    fn test_backends_from(env_set: wgpu::Backends) -> wgpu::Backends {
+        let without_gl = env_set & !wgpu::Backends::GL;
+        if without_gl.is_empty() {
+            Self::native_backends()
         } else {
-            wgpu::Backends::PRIMARY
-        };
-        native.with_env()
+            without_gl
+        }
     }
 
     /// What the screenshot tests use: software adapter first (lavapipe on
@@ -311,6 +326,20 @@ pub(crate) fn trace(step: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_backends_never_include_gl() {
+        use wgpu::Backends as B;
+        let native = GpuOptions::native_backends();
+        assert_eq!(GpuOptions::test_backends_from(B::GL), native);
+        assert_eq!(GpuOptions::test_backends_from(B::GL | B::VULKAN), B::VULKAN);
+        assert_eq!(GpuOptions::test_backends_from(native), native);
+        assert!(!GpuOptions::test_backends().contains(B::GL));
+        #[cfg(windows)]
+        assert_eq!(native, B::DX12);
+        #[cfg(not(windows))]
+        assert_eq!(native, B::PRIMARY);
+    }
+
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
