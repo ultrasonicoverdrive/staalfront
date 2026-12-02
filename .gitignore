@@ -9,3 +9,6 @@
 # to write inside a repository. Not *.wav: assets/audio/sfx/test_click.wav
 # is tracked.
 RedAlertSounds/
+
+# Python bytecode of the Blender pipeline scripts (tools/vehicles)
+__pycache__/

@@ -134,3 +134,52 @@ fn a_loaded_game_starts_with_no_unit_dying() {
     assert!(loaded.anims.ticks_read() <= 1);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The textured models of the runner's roster (WP11.8-0): a model counts if any of its parts carries a
+/// texture.
+fn textured_models(r: &Runner) -> Vec<String> {
+    let pack = r.looks.roster().unwrap().pack().expect("roles use models");
+    pack.models
+        .iter()
+        .filter(|m| {
+            m.levels
+                .iter()
+                .flat_map(|l| &l.parts)
+                .any(|p| p.mesh.texture.is_some())
+        })
+        .map(|m| m.name.clone())
+        .collect()
+}
+
+/// The heavy tank's shapes for Meridian and Veyran in the runner's roster.
+fn trial_role_shapes(r: &Runner) -> (u8, u8) {
+    use sf_data::units::Faction;
+    let role = sf_data::vehicle_trial::VehicleTrial::embedded().role;
+    let def = sf_data::units::UnitDefs::embedded();
+    let kind = sf_sim::Kind(def.unit(&role).expect("the role exists").kind);
+    let roster = r.looks.roster().unwrap();
+    let shape = |f| {
+        let look = roster.look_for(kind, Some(f)).expect("a look");
+        assert!(look.model, "{role} {f:?} is drawn as a model");
+        look.shape
+    };
+    (shape(Faction::Meridian), shape(Faction::Veyran))
+}
+
+#[test]
+fn the_default_game_draws_no_textured_model() {
+    let r = runner("--sandbox");
+    assert_eq!(textured_models(&r), Vec::<String>::new());
+    // Each faction keeps its own heavy tank model.
+    let (meridian, veyran) = trial_role_shapes(&r);
+    assert_ne!(meridian, veyran);
+}
+
+#[test]
+fn the_vehicle_trial_draws_the_heavy_tank_with_the_textured_model() {
+    let r = runner("--sandbox --vehicle-trial");
+    assert_eq!(textured_models(&r), vec!["meridian_heavy_tank".to_owned()]);
+    // Both factions draw the role with that one model.
+    let (meridian, veyran) = trial_role_shapes(&r);
+    assert_eq!(meridian, veyran);
+}

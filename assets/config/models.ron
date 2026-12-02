@@ -497,5 +497,16 @@
                 (file: "trial_rig.glb", icon: Circle),
             ],
         ),
+        // The textured tank of the vehicle pipeline spike (WP11.8-0, docs/pipeline/vehicles.md), made by
+        // `tools/vehicles/build_vehicle.py`. Only `sf_game --vehicle-trial` draws a role with it
+        // (assets/config/vehicle_trial.ron); no role of unit_defs.ron names it.
+        "vehicle_trial": (
+            dir: "source/vehicles",
+            axes: (front: PlusX, up: PlusY, metres_per_unit: 1.0),
+            lod_px: [60.0, 30.0],
+            models: [
+                (file: "meridian_heavy_tank.glb", icon: Triangle),
+            ],
+        ),
     },
 )

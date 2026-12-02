@@ -129,6 +129,10 @@ pub struct Options {
     /// names (grass, road) are drawn from the photo tiles. Presentation only; off, the terrain is
     /// drawn as it was.
     pub terrain_photo: bool,
+    /// `--vehicle-trial` (WP11.8-0, dev look entry): the role named by `assets/config/vehicle_trial.ron`
+    /// (the heavy tank) is drawn with the Blender-made model of `assets/source/vehicles/`. Presentation
+    /// only; off, every role looks as it did.
+    pub vehicle_trial: bool,
     /// `--match [FILE]` (WP7.6): play the match of `FILE` (`assets/matches/m1.ron` when no file follows):
     /// its map, its players, their credits and starting objects, against a static opponent or, since WP9.1d,
     /// the computer opponent the file gives a player (`FILE` may be a bare name: `m1_ai` is
@@ -224,6 +228,7 @@ impl Options {
             harvest: false,
             anim_trial: false,
             terrain_photo: false,
+            vehicle_trial: false,
             match_file: None,
             ai_level: None,
             ai_refused: None,
@@ -439,6 +444,7 @@ impl Options {
                 }
                 "--anim-trial" => o.anim_trial = true,
                 "--terrain-photo" => o.terrain_photo = true,
+                "--vehicle-trial" => o.vehicle_trial = true,
                 "--windowed" => {
                     o.screen = ScreenMode::Windowed;
                     screen_given = true;
@@ -996,5 +1002,19 @@ mod tests {
             parse(Preset::Game, "").menu
         );
         assert!(parse(Preset::Game, "--anim-trial").anim_trial);
+    }
+
+    #[test]
+    fn the_vehicle_trial_flag_is_off_by_default_and_is_not_a_scene_flag() {
+        assert!(!parse(Preset::Game, "--match").vehicle_trial);
+        assert!(!parse(Preset::Game, "").vehicle_trial);
+        assert!(!parse(Preset::Game, "--anim-trial").vehicle_trial);
+        let o = parse(Preset::Game, "--fight --vehicle-trial");
+        assert!(o.vehicle_trial && o.fight && !o.anim_trial);
+        // It changes the look of a scene, it does not pick one: alone it leaves the menu as it was.
+        assert_eq!(
+            parse(Preset::Game, "--vehicle-trial").menu,
+            parse(Preset::Game, "").menu
+        );
     }
 }
