@@ -98,5 +98,5 @@ MPFB2 d9648f3, assets pack above; measured 01-12-2026). SHA-256 of
 
 `138573bfa2f83d16dbfc71b86a671a08dda82396f1c0bfca38f292a2bbb661f5` (305,044 bytes). Another
 machine or Blender build may differ (the glTF exporter is part of the output; the texture is
-written by the script's own PNG encoder with Python's zlib); the measurement is in
+written by the kit's PNG writer, `tools/blender_kit/bk_png.py`, with Python's zlib; the soldier is pinned by `tools/sf_asset_check/tests/vehicle_spike.rs`); the measurement is in
 `docs/pipeline/makehuman.md`.

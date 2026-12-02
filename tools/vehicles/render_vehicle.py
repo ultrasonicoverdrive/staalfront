@@ -19,11 +19,13 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "blender_kit"))
 
 import numpy as np  # noqa: E402
 
-import vk_glb  # noqa: E402
-from vk_raster import box_downscale, png_bytes, render_ortho  # noqa: E402
+import bk_glb  # noqa: E402
+from bk_png import png_bytes  # noqa: E402
+from bk_raster import box_downscale, render_ortho  # noqa: E402
 
 PLAYER_COLOURS = [("red", (214, 40, 40)), ("blue", (40, 100, 235)), ("yellow", (245, 205, 40)), ("magenta", (200, 60, 210))]
 GROUND_SRGB = (112, 100, 78)
@@ -82,7 +84,7 @@ class Model:
     def __init__(self, name, path):
         self.name = name
         self.path = path
-        self.j, self.blob, self.meshes = vk_glb.level_meshes(path, 0)
+        self.j, self.blob, self.meshes = bk_glb.level_meshes(path, 0)
         self.textured = any(image_of_cached(self, m["material"]) is not None for m in self.meshes)
 
     def bounds(self):

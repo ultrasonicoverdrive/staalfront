@@ -1,0 +1,104 @@
+{
+  "_about": "Schema of a vehicle design sheet (tools/vehicles/sheets/*.json), WP11.8a. The language is described in tools/blender_kit/bk_sheet.py and tools/blender_kit/README.md. Every field is required unless it is in `optional`; a key the schema does not name is refused. Metres, front +X, +Y up, +Z right, ground Y = 0.",
+  "type": "obj",
+  "fields": {
+    "id": "str",
+    "faction": "str",
+    "role": "str",
+    "from_unit_defs": {"type": "obj", "fields": {
+      "kind": "int", "size_cells": "num", "movement": "str", "weapon": "str", "burst": "int", "mount": "str"}},
+    "footprint_m": {"type": "obj", "fields": {"max_length": "num", "max_width": "num", "max_height": "num"}},
+    "lod": {"type": "list", "len": 3, "of": {"type": "obj", "fields": {
+      "name": {"type": "enum", "values": ["LOD0", "LOD1", "LOD2"]},
+      "k": "int", "sides": "int", "wheel_sides": "int", "wheels": "int", "rollers": "int",
+      "fender": "bool",
+      "skirts": {"type": "enum", "values": ["panels", "merged", "none"]},
+      "details": "bool", "track_k": "int", "track_chamfer": "bool",
+      "hull_idx": {"type": "list", "of": "int", "min": 1},
+      "turret_idx": {"type": "list", "of": "int", "min": 1},
+      "brake": "bool",
+      "budget": {"type": "int", "min": 1}}}},
+    "hull": {"type": "obj", "fields": {
+      "stations": {"type": "list", "min": 2, "of": {"type": "list", "of": "num", "len": 5}},
+      "track": {"type": "obj", "fields": {
+        "x0": "num", "x1": "num", "y0": "num", "y1": "num", "r": "num", "z_in": "num", "z_out": "num", "chamfer": "num"}},
+      "wheel": {"type": "obj", "fields": {
+        "radius": "num", "y": "num", "x_first": "num", "x_step": "num", "z_out": "num", "width": "num",
+        "sprocket": {"type": "obj", "fields": {"x": "num", "radius": "num"}},
+        "idler": {"type": "obj", "fields": {"x": "num", "radius": "num"}}}},
+      "roller": {"type": "obj", "fields": {"radius": "num", "y": "num", "x_first": "num", "x_step": "num", "z_out": "num"}},
+      "fender": {"type": "obj", "fields": {
+        "x0": "num", "x1": "num", "y0": "num", "y1": "num", "z0": "num", "z1": "num", "front_cut": "num", "rear_cut": "num"}},
+      "skirt": {"type": "obj", "fields": {
+        "y0": "num", "y1": "num", "z0": "num", "z1": "num",
+        "panels": {"type": "list", "min": 1, "of": {"type": "list", "of": "num", "len": 2}},
+        "r": "num", "chamfer": "num"}},
+      "deck_louvres": {"type": "obj", "fields": {"x0": "num", "x1": "num", "y": "num", "count": "int", "width": "num", "height": "num"}},
+      "exhausts": {"type": "obj", "fields": {"x": "num", "y": "num", "z": "num", "radius": "num", "length": "num"}},
+      "driver_hatch": {"type": "obj", "fields": {"x": "num", "y": "num", "z": "num", "radius": "num", "height": "num"}},
+      "lamps": {"type": "obj", "fields": {"x": "num", "y": "num", "z": "num", "size": "num"}}}},
+    "turret": {"type": "obj", "fields": {
+      "pivot": {"type": "list", "of": "num", "len": 3},
+      "stations": {"type": "list", "min": 2, "of": {"type": "list", "of": "num", "len": 5}},
+      "mantlet": {"type": "obj", "fields": {"x0": "num", "x1": "num", "y0": "num", "y1": "num", "hw": "num", "r": "num"}},
+      "cupola": {"type": "obj", "fields": {"x": "num", "y": "num", "z": "num", "radius": "num", "height": "num", "hatch_radius": "num"}},
+      "loader_hatch": {"type": "obj", "fields": {"x0": "num", "x1": "num", "y0": "num", "y1": "num", "z0": "num", "z1": "num"}},
+      "stowage": {"type": "obj", "fields": {"x0": "num", "x1": "num", "y0": "num", "y1": "num", "hw": "num", "r": "num"}},
+      "smoke_launchers": {"type": "obj", "fields": {"x": "num", "y": "num", "z": "num", "count": "int", "step": "num", "radius": "num", "length": "num"}},
+      "antenna": {"type": "obj", "fields": {"x": "num", "y": "num", "z": "num", "radius": "num", "height": "num"}}}},
+    "barrel": {"type": "obj", "fields": {
+      "pivot": {"type": "list", "of": "num", "len": 3},
+      "gun_z": "num", "radius": "num", "x0": "num", "x1": "num",
+      "sleeve": {"type": "obj", "fields": {"x0": "num", "x1": "num", "radius": "num"}},
+      "extractor": {"type": "obj", "fields": {"x0": "num", "x1": "num", "radius": "num"}},
+      "brake": {"type": "obj", "fields": {"x0": "num", "x1": "num", "radius": "num"}},
+      "muzzle_x": "num"}},
+    "anchors": {"type": "obj", "fields": {
+      "fx_smoke_1": {"type": "list", "of": "num", "len": 3},
+      "fx_smoke_2": {"type": "list", "of": "num", "len": 3},
+      "fx_fire_1": {"type": "list", "of": "num", "len": 3},
+      "fx_fire_2": {"type": "list", "of": "num", "len": 3}}},
+    "paint": {"type": "obj", "fields": {
+      "seed": "int",
+      "palette": {"type": "obj", "fields": {
+        "sand": {"type": "list", "of": {"type": "int", "min": 0, "max": 255}, "len": 3},
+        "olive": {"type": "list", "of": {"type": "int", "min": 0, "max": 255}, "len": 3},
+        "brown": {"type": "list", "of": {"type": "int", "min": 0, "max": 255}, "len": 3},
+        "olive_shade": {"type": "list", "of": {"type": "int", "min": 0, "max": 255}, "len": 3},
+        "metal": {"type": "list", "of": {"type": "int", "min": 0, "max": 255}, "len": 3},
+        "rubber": {"type": "list", "of": {"type": "int", "min": 0, "max": 255}, "len": 3},
+        "glass": {"type": "list", "of": {"type": "int", "min": 0, "max": 255}, "len": 3},
+        "team_grey": {"type": "list", "of": {"type": "int", "min": 0, "max": 255}, "len": 3}}},
+      "camo": {"type": "obj", "fields": {
+        "scale": "num", "stretch_x": "num", "octaves": "int", "olive_share": "num", "brown_share": "num", "edge": "num", "warp": "num"}},
+      "panel_lines": {"type": "list", "of": {"type": "obj", "fields": {
+        "part": {"type": "enum", "values": ["hull", "turret", "barrel"]},
+        "axis": {"type": "enum", "values": ["x", "z"]},
+        "at": {"type": "list", "of": "num", "min": 1},
+        "width": "num", "min_ny": "num"}}},
+      "wear": {"type": "obj", "fields": {"edge_width": "num", "edge_strength": "num", "edge_angle_deg": "num", "chip_scale": "num", "chip_from": "num"}},
+      "rust": {"type": "obj", "fields": {"strength": "num", "height_max": "num", "scale_m": "num"}},
+      "dirt": {"type": "obj", "fields": {"height_max": "num", "strength": "num", "scale_m": "num"}},
+      "ao": {"type": "obj", "fields": {"rays": {"type": "int", "min": 1}, "reach": "num", "gain": "num", "floor": "num"}},
+      "grime_rubber": {"type": "obj", "fields": {"scale_m": "num", "strength": "num"}},
+      "tread": {"type": "obj", "fields": {"pitch": "num", "dark": "num"}}},
+      "optional": ["panel_lines"]},
+    "textures": {"type": "obj", "fields": {
+      "side": {"type": "int", "min": 64},
+      "sources": {"type": "list", "min": 1, "of": {"type": "obj", "fields": {"key": "str", "id": "texture_id"}}}}},
+    "team_bands": {"type": "list", "of": {"type": "obj",
+      "fields": {
+        "name": "str",
+        "part": {"type": "enum", "values": ["hull", "turret", "barrel"]},
+        "kind": {"type": "enum", "values": ["ellipse_ring", "box"]},
+        "min_ny": "num",
+        "cx": "num", "cz": "num", "rx": "num", "rz": "num", "width": "num",
+        "x": {"type": "list", "of": "num", "len": 2},
+        "z": {"type": "list", "of": "num", "len": 2}},
+      "optional": ["cx", "cz", "rx", "rz", "width", "x", "z"],
+      "variants": {"on": "kind", "cases": {
+        "ellipse_ring": {"required": ["cx", "cz", "rx", "rz", "width"]},
+        "box": {"required": ["x", "z"]}}}}}
+  },
+  "optional": []
+}

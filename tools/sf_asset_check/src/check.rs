@@ -17,8 +17,8 @@ use crate::class::{
     texture_budget,
 };
 use crate::doc::{DocInfo, LodRoot, NodeInfo, inspect};
-use crate::geom::LevelGeom;
-use crate::raster::top_down;
+use crate::geom::{LevelGeom, MaskGeom};
+use crate::raster::{top_down, top_down_mask};
 
 /// Levels of detail the brief asks for: `_LOD0`, `_LOD1`, `_LOD2`.
 pub const LODS: usize = 3;
@@ -31,6 +31,21 @@ pub const TEAM_SHARE: (f64, f64) = (0.20, 0.40);
 /// player colour is a speck at game distance, above 25 % the texture is mostly flat player
 /// colour and the uniform loses its own look.
 pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.25);
+/// The team mask as the game camera sees it (WP11.8a): the share of the top-down view of a LOD
+/// whose texel is a team texel. The texel share above says how much of the image is mask; this says
+/// whether the mask is on surfaces that face up, where the player sees it. A documented start value,
+/// not final. The 5 % floor was set from the two spikes (the soldier 10.6 % and the tank 13.5 % of
+/// LOD0), while the `team` material band is 20-40 %: revisit it when the vehicle set comes (WP11.8d).
+/// Below 5 % (a quarter of the 20 % a `team` material needs) the player colour is a speck
+/// from the game camera even if the texture is full of mask; above 40 % (the top of the `team`
+/// material's range) the unit is mostly flat player colour. The measured models sit at 10.6 % (the
+/// MakeHuman soldier) and 13.5 % (the spike tank) of LOD0.
+pub const TEAM_MASK_TOP_SHARE: (f64, f64) = (0.05, 0.40);
+
+/// Whether a top-down mask share is inside [`TEAM_MASK_TOP_SHARE`], the edges included.
+pub fn mask_top_share_ok(share: f64) -> bool {
+    (TEAM_MASK_TOP_SHARE.0..=TEAM_MASK_TOP_SHARE.1).contains(&share)
+}
 /// The team texels (alpha < 128) of a mask should keep their colour: a mean of the three sRGB
 /// channels below this (of 255) means the PNG saver dropped the colour under alpha 0 (the
 /// player colour would then be drawn black). A warning, not a failure.
@@ -105,6 +120,9 @@ pub struct Facts {
     /// Share of the visible texels (those a LOD0 triangle's UVs cover) that the team mask
     /// marks, over all masked textures; `None` when no texture carries a mask.
     pub mask_share: Option<f64>,
+    /// Share of the top-down view of each LOD that is a team texel of the mask (WP11.8a): the
+    /// player colour as the game camera sees it. Empty when no texture carries a mask.
+    pub mask_top_share: Vec<Option<f64>>,
     /// Bounding box of LOD0 in engine axes.
     pub bounds: Option<(Vec3, Vec3)>,
 }
@@ -576,6 +594,11 @@ impl Run {
         }
         let share = team as f64 / visible.max(1) as f64;
         self.report.facts.mask_share = Some(share);
+        self.report.facts.mask_top_share = model
+            .levels
+            .iter()
+            .map(|l| top_down_mask(&MaskGeom::from_level(l)).team_share())
+            .collect();
         let (lo, hi) = TEAM_MASK_SHARE;
         let brightness = colour_sum as f64 / (3 * team.max(1)) as f64;
         if team > 0 && brightness < TEAM_MASK_MIN_BRIGHTNESS {
@@ -585,6 +608,29 @@ impl Run {
                     "the team texels are near black (mean {brightness:.0} of 255): the colour under alpha 0 was probably dropped when saving, so the player colour would draw black; keep it (GIMP: save colour values from transparent pixels)"
                 ),
             );
+        }
+        let (top_lo, top_hi) = TEAM_MASK_TOP_SHARE;
+        // Only a model whose player colour is the mask alone is judged from above here: one with
+        // `team` triangles in LOD0 (a `team` material some part uses) is judged by `team-share`;
+        // the measure is still reported for it. A `team` material no part uses gives no team
+        // triangles, so it does not hide a mask from this rule (and fails the `team` rule anyway).
+        let top_shares = if LevelGeom::from_level(level0).team_triangles() > 0 {
+            Vec::new()
+        } else {
+            self.report.facts.mask_top_share.clone()
+        };
+        for (n, top) in top_shares.iter().enumerate() {
+            let message = match top {
+                None => format!("LOD{n} shows nothing from above, so no team mask is seen"),
+                Some(t) if !mask_top_share_ok(*t) => format!(
+                    "the team mask is {:.1} % of the top-down view of LOD{n}, the brief asks {:.0} to {:.0} %: put it on surfaces that face up",
+                    t * 100.0,
+                    top_lo * 100.0,
+                    top_hi * 100.0
+                ),
+                Some(_) => continue,
+            };
+            self.report.warn("team-mask-top", message);
         }
         if share < lo || share > hi {
             self.report.warn(

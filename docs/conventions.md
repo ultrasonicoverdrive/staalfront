@@ -340,6 +340,19 @@ vehicle stripe) while the rest keeps its painting.
   faction model with a mask and no `team` material satisfies the `team` rule and is not measured
   by the top-down `team-share` rule (it has no team triangles); a neutral model with a mask fails
   `team`. The band is a documented start value, not final.
+- **The mask seen from above (WP11.8a, rule `team-mask-top`).** For a model whose player colour is
+  the mask alone (no `team` material) the checker also rasterises each LOD from above (512 px along
+  the longer side, the highest triangle per pixel, as for the `team` material), reads the texel of
+  that triangle at the pixel's interpolated UV (nearest texel, UV wrapped into the image) and counts
+  the pixel as team when its alpha is below 128. It warns when the team share of the view is outside
+  **5 to 40 %** or the LOD shows nothing from above; the share per LOD is the fact `mask_top_share`
+  (also reported for a model with team triangles in LOD0, i.e. a `team` material some part uses,
+  which is judged by `team-share` instead; an unused `team` material does not count). A
+  mask on the sides or under a plain roof can pass the texel rule and still be invisible in the
+  game; this is the rule that catches it. A start value, not final: the 5 % floor was set from the two
+  spikes (the MakeHuman soldier 10.6 % and the spike tank 13.5 % of LOD0, pinned by
+  `tools/sf_asset_check/tests/source_assets.rs` and `vehicle_spike.rs`), while the `team` material
+  band is 20-40 %. Revisit it when the vehicle set comes (WP11.8d).
 
 ### Skinned models and animation clips (WP11.7e-1)
 
