@@ -28,6 +28,9 @@ pub enum RecoilCurve {
     Smooth,
 }
 
+/// The longest recoil distance the loader accepts, metres (the renderer's reach bound adds it).
+pub const MAX_RECOIL_M: f32 = 2.0;
+
 /// The recoil of one weapon.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,7 +86,7 @@ impl VehicleLook {
         }
         for (weapon, r) in &look.recoil.weapons {
             let at = |field: &str| format!("recoil.weapons.{weapon}.{field}");
-            range(&at("distance_m"), r.distance_m, 0.0, 2.0)?;
+            range(&at("distance_m"), r.distance_m, 0.0, MAX_RECOIL_M)?;
             if r.distance_m == 0.0 {
                 return Err(format!(
                     "{} is 0: leave the weapon out to have no recoil",

@@ -541,7 +541,15 @@ fn a_scaled_model_is_the_same_model_in_other_units() {
         close(b.min, a.min * 2.0) && close(b.max, a.max * 2.0),
         "{a:?} {b:?}"
     );
-    assert!((b.reach - 2.0 * a.reach).abs() < 1e-3);
+    // The reach scales, except the recoil slide of the barrel (WP11.8b), which is metres in the look file and
+    // not scaled with the model: twice the reach, less at most one slide.
+    let slide = sf_data::vehicle_look::MAX_RECOIL_M;
+    assert!(
+        b.reach <= 2.0 * a.reach + 1e-3 && b.reach >= 2.0 * a.reach - slide - 1e-3,
+        "{} against {}",
+        b.reach,
+        a.reach
+    );
     // Rotations are untouched, only the translations scale.
     for (p, q) in tank.levels[0].parts.iter().zip(&big.levels[0].parts) {
         assert_eq!(p.joint, q.joint);

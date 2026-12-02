@@ -2534,8 +2534,15 @@ impl Runner {
     /// The barrels still sliding back from earlier shots are drawn this far back at `clock` (WP11.8b);
     /// the muzzle anchors the effects ask for follow them. Before the frame is built.
     fn apply_recoils(&mut self, clock: f64) {
-        self.instancer
-            .set_recoils(self.recoils.offsets(clock).iter().copied());
+        // A slot that was recoiling can be a wreck's slot by now (the entity list shrank): wrecks do not recoil.
+        let first_wreck = crate::looks::first_wreck_slot(&self.snap);
+        self.instancer.set_recoils(
+            self.recoils
+                .offsets(clock)
+                .iter()
+                .copied()
+                .filter(|&(slot, _)| slot < first_wreck),
+        );
     }
 
     /// The shots the effects showed this frame start their shooters' recoil at `clock` (WP11.8b). After

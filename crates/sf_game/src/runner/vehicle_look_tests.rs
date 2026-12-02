@@ -190,10 +190,19 @@ fn the_default_game_has_no_exhaust_anchor_on_any_vehicle() {
     let mut r = runner("--sandbox");
     step_to(&mut r, 3);
     let prefix = sf_data::effects::Effects::embedded().exhaust.anchor;
+    let mut with_muzzle = 0;
     for v in r.snap.views() {
         let found = r
             .instancer
             .anchor_world(v.id.index(), &prefix, 0, 1.0, |_, _| 0.0);
         assert!(found.is_none(), "{}", r.looks.name_of(v));
+        if r.instancer.has_anchor(v.id.index(), "muzzle") {
+            with_muzzle += 1;
+        }
     }
+    // The control: the models did load (without them no unit has any anchor and the loop above proves nothing).
+    assert!(
+        with_muzzle > 0,
+        "no vehicle has a muzzle anchor: the models did not load"
+    );
 }

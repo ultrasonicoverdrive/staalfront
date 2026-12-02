@@ -40,4 +40,6 @@ On for every vehicle with a `barrel`, in the shipped game, set v5 included (deci
 * The pitch is the first weapon's; a unit with two weapons of different pitch shows the first.
 * Recoil and pitch exist for a unit with a `barrel` joint only (a model without one ignores both); a structure with a turret and barrel would recoil if its weapon were listed, none is.
 * Exhaust walks every view each frame (one distance test, most units stop there, and a model without the anchor stops at a count); the cost with thousands of moving units is **not measured** in this WP, and neither is the recoil list in `Instancer::joint_angles` (one empty-check per drawn part-unit while nobody fires, a binary search while some do). No GPU benchmark was run (this PC cannot run them; the laptop benchmarks M0b/M0c do).
+* The exhaust cap (`max_sources`) takes the vehicles in slot order, not the nearest to the camera: with more moving vehicles on the screen than the cap, near ones can go without exhaust while far ones have it.
+* The model reach bound (`glb::bounds_of`, culling margins) adds the longest recoil the loader accepts (`MAX_RECOIL_M`, 2.0 m) to every barrel, not the shipped 0.5 m.
 * The recoil clock is the sim clock, so recoil at a very high game speed is as short as the game, not as the wall clock.

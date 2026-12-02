@@ -142,7 +142,7 @@
     // `fade_fraction` of its life. The puffs start in a disc of `radius_fraction` of the wreck's length.
     wreck_smoke: (effect: "smoke_wreck", per_second: 3.0, fade_fraction: 0.2, radius_fraction: 0.25),
 
-    // What a moving vehicle gives off (WP11.8b): a model with a node whose name starts with `anchor`
+    // What a moving vehicle gives off (WP11.8b): a model with a node whose name starts with the `anchor` field
     // (`fx_exhaust`, `fx_exhaust_l`, ...) makes `per_second` puffs of `effect` at it, per anchor-bearing vehicle
     // (the first such anchor), while it covers at least `min_speed_mps` metres per second. The puff starts
     // `lift_m` above the anchor in a disc of `radius_m`. At most `max_sources` vehicles do it in one frame;
