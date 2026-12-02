@@ -284,12 +284,10 @@ fn photo_mapping(
             }
         }
         // The fill levels of the resource type are the layers after the types' (terrain_look).
-        if let Some(r) = resource {
-            if let Some(t) = types.get(r.type_id) {
-                for n in 0..r.levels {
-                    if let Some(k) = p.tile_of_level(&t.name, Some(n)) {
-                        put(usize::from(r.first_layer) + usize::from(n), k);
-                    }
+        if let Some((r, t)) = resource.and_then(|r| Some((r, types.get(r.type_id)?))) {
+            for n in 0..r.levels {
+                if let Some(k) = p.tile_of_level(&t.name, Some(n)) {
+                    put(usize::from(r.first_layer) + usize::from(n), k);
                 }
             }
         }
@@ -445,13 +443,12 @@ pub fn build(
             }
         }
     }
-    let (photo_layer, photo_inv_tile, photo_on) =
-        photo_mapping(
-            photo,
-            map.terrain().is_some(),
-            types,
-            surface.resource.as_ref(),
-        );
+    let (photo_layer, photo_inv_tile, photo_on) = photo_mapping(
+        photo,
+        map.terrain().is_some(),
+        types,
+        surface.resource.as_ref(),
+    );
     let photo_view = photo_array.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()

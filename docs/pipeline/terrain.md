@@ -179,7 +179,120 @@ against `sf_demo --bench --terrain-photo`, alternating off, on, off, on. Files:
   run locally for the same reason; CI runs them.
 * The PNGs are 1.8 and 1.9 MB each; PNG, not compressed GPU textures (the engine has none).
 
+## WP11.10a: the other land types and the ore levels (02-12-2026)
+
+Still behind `--terrain-photo`; the default picture is untouched. Numbers measured on this PC (GTX 1650, DX12 for
+the GPU tests via `SF_HW_GPU=1`, documented in `docs/conventions.md`; CI runs them on the software adapter).
+
+### Tiles and sources (licences read on the asset pages and https://polyhaven.com/license, 02-12-2026: CC0)
+
+| Tile | Source | Author | Output SHA-256 (1024 px) |
+|---|---|---|---|
+| grass, road | unchanged from 11.10-0 (the script gives the same bytes: 11.10a did not touch them) | | `6b58c9a9...72f1`, `3d245e80...7b87` |
+| rock | Poly Haven "Rock Boulder Cracked", https://polyhaven.com/a/rock_boulder_cracked | Dario Barresi, Dimitrios Savva | `8f65649f...dd9a` |
+| bridge | Poly Haven "Wood Floor Deck", https://polyhaven.com/a/wood_floor_deck | Dimitrios Savva | `1d1df675...2425` |
+| ore_0 to ore_3 | Poly Haven "Red Laterite Soil Stones", https://polyhaven.com/a/red_laterite_soil_stones | Amal Kumar | `cd5a8b6c...a7e5`, `9d1cffc9...6b7c`, `c9c3f99b...bcc985`, `ce834fb4...d81c` |
+
+Full hashes, inputs and the changes: `tools/terrain/README.md`, `assets/LICENSES.md`, `the_shipped_tiles_are_the_ones_the_script_makes`
+(a flipped bit or a changed script fails it). One script run for all eight tiles took 44 s on this PC.
+Rock first came from "Rock Ground 02", which is gravel with grass tufts next to the grass, and was dropped for
+the cracked boulder surface (the look says cracks). The bridge is **not** a model: it is an ordinary layer of the
+ground array (look `Planks`, flat), so it gets a tile. Water stays generated.
+
+* The bridge tile is converted to luminance before grading: with the per-channel gain of the other tiles the dark
+  plank gaps of the varnished source came out purple.
+* Two runs of the final script gave the same bytes for all eight tiles (compared by SHA-256 with the committed files; grass and road equal
+  to the 11.10-0 hashes, which is also the proof that nothing about them moved).
+
+### Ore: four tiles, not two (decision)
+
+The engine already has one ground layer per fill level (`terrain_look` level layers), so one tile per level maps with no
+shader change. Two tiles (bare and full) blended by the fill would need a new shader path (11.10c lists "ore fill
+blend"). Measured on the shipped tiles (one-off, a scratch script that blends `ore_0` and `ore_3` in sRGB bytes at the
+fill of levels 1 and 2, 33 % and 66 %):
+
+| Level | Distance of the blend's mean to the level tile mean | Fleck-bright share of texels, blend | Four tiles |
+|---|---|---|---|
+| 1 | 11.2 | 0.0 % | 4.0 % |
+| 2 | 6.2 | 2.7 % | 8.6 % |
+
+The mean would be near enough; the blend loses the flecks, which are what tells a full field from a half one (a faded
+fleck instead of fewer flecks). Cost of four tiles: four 1024 px tiles with mips are 4 x 5.6 MB = 22 MB of GPU memory
+against 11 MB for two; with the other four tiles the eight tiles are about 45 MB (8 x 5.6 MB, arithmetic from the per-tile size in `docs/conventions.md`, not measured on the GPU; the
+11.10-0 estimate said 50 MB for nine). The six new PNGs add 12 MB to the repository (11.9 MB) (unfiltered 8-bit RGB, 1.1 to 2.3 MB each;
+a filtered writer would be smaller, but would move the hashes of grass and road and the writer belongs to 11.8a's refactor).
+
+How the ore tiles are made: one ground (stones in red soil); the highest stones of its height map take the fleck colour
+of `terrain_look.ron` (226, 138, 66), 0, 4.5, 9.8 and 15 % of the area for levels 0 to 3 (`ORE_MAX_FLECK_AREA` 15 %
+times `flecks_percent` 0, 30, 65, 100; each level a superset of the one before); each tile's mean is graded onto the
+**minimap colour** of its level, so `terrain_look.ron` and the minimap are unchanged. No random numbers.
+Fleck-bright share (red at least 190 and 1.5 times the green) of the shipped tiles: 0.0, 3.97, 8.64 and 13.2 %
+(`the_ore_tiles_gain_flecks_with_the_fill_level`, bar: a rise of 3 points per level and none at level 0). The plain ore
+layer (a map without ore state) takes the tile of level 3, whose minimap colour equals the type's `minimap` (130, 76, 44).
+
+### Numbers per tile
+
+| Tile | Mean distance to its minimap colour | Seam / neighbour (x, y) | Grid strength, bare | Grid strength, shipped fix | Smallest mean dE of any unit | 5th-percentile texel dE (limit 8) |
+|---|---|---|---|---|---|---|
+| grass | 0.00 | 3.71/3.83, 3.63/3.83 | 0.824 | 0.045 | 15.0 | 12.7 |
+| road | 0.00 | 4.21/4.20, 4.08/4.28 | 0.896 | 0.075 | 32.3 | 27.9 |
+| rock | 0.00 | 6.33/5.87, 5.11/5.27 | 0.930 | 0.037 | 20.8 | 12.2 |
+| bridge | 0.00 | 2.29/2.21, 6.64/5.52 | 0.816 | **0.179** | 17.5 | 16.5 |
+| ore_0 | 0.00 | 4.98/5.23, 4.89/4.98 | 0.939 | 0.026 | 19.2 | 16.6 |
+| ore_1 | 0.00 | 5.65/6.08, 5.26/5.30 | 0.894 | 0.010 | 24.8 | 21.8 |
+| ore_2 | 0.00 | 7.00/7.11, 6.99/7.15 | 0.844 | 0.024 | 24.1 | 19.3 |
+| ore_3 | 0.01 | 8.39/8.67, 9.04/9.58 | 0.839 | 0.042 | 24.9 | 17.8 |
+
+The distances are in the test output of `each_tiles_mean_is_within_40_of_its_types_minimap_colour_and_the_minimap_is_unchanged`, whose
+bar is now 0.5 (was the review note N5 of #182: the bar pins the real value, not 40). The readability numbers are the
+photo rows of `terrain_readability.rs` (18 grounds now, the repeat fix applied at the 256 px mip as in 11.10-0; all six tests pass).
+The four ore tiles are 18.9, 29.1, 40.2, 14.1, 27.2 and 13.1 apart as tile means (`each_tiles_mean...` pins at least 13).
+The level pairs 1/2 and 2/3 are the closest (14.1 and 13.1): that is the look's own minimap spacing, which this WP does not change.
+
+### Repeat fix: patch size 12 m to 8 m
+
+With the shipped 12 m patches (11.10-0) the road, which 11.10-0 did not measure, kept a grid strength of **0.115**
+(bare 0.896), above the bar of 0.10. With `patch_cell_m` 8.0 the same test gives 0.075, and grass moves from 0.069 to 0.045
+(the 11.10-0 tables above keep the 12 m numbers). All tiles except the bridge are below 0.10 (largest 0.075).
+**Gap: the bridge reaches 0.179.** Its planks (12 across one tile) repeat on their own, and the patch offsets of step 3
+move them by amounts that are not whole planks, so where two offsets blend the plank lines ghost. I measured it once more
+against controls at whole plank shifts (32, 64 and 96 px), 0.179 against 0.188 with the usual controls, so the plank period
+does not explain the number. The cause is not found; the test's bar for the bridge is 0.20 (measured value rounded up) and
+says so. Bridges are narrow decks, a few cells long; 11.10b should decide if the bridge shader path needs patches off.
+The screenshots show how it looks.
+
+### Screenshots (`docs/screenshots/wp11.10a/`)
+
+Real game window, release build, `--terrain-photo`, GTX 1650 (DX12); JPEG, each under 250 KB; the tick is in the top bar of each
+picture. The sandbox scenes stand still or move little, so ticks differ.
+
+| File | What |
+|---|---|
+| `all_types_close_zoom_0.12.jpg`, `_default_zoom_0.3.jpg`, `_far_zoom_1.jpg` | `--sandbox --harvest`, shot at tick 600: grass, road, rock, water, the bridge, close, default and far zoom. (Ore is not in view; see below.) |
+| `ore_close_zoom_0.12.jpg`, `ore_default_zoom_0.3.jpg` | map `m1`, one ore field (plain ore cells, so the full level 3 tile), focus 110,263 |
+| `rock_close_zoom_0.12.jpg` | map `m1`, one rock block, focus 175,252 |
+| `bridge_close_zoom_0.12.jpg` | `assets/maps/terrain_costs`: the bridge over the river |
+| `m1_far_zoom_1.jpg` | map `m1`, the whole map (review nit N4) |
+| `ore_levels_topdown.jpg` | the four ore tiles, top down at 16 px per metre as the test `the_repeat_fix_takes_the_grid_out_of_every_tile` renders them (`SF_SAVE_SHOTS`), levels 0 to 3 |
+
+What they show: rock is a cracked grey surface that fades into the grass over the usual four-cell ramp; ore is a copper-brown
+gravel with bright stones; the four ore levels are plainly different: bare dusty rose ground, a few flecks, many flecks, a field
+full of them. The bridge reads as dark red-brown timber with visible grain, but it is blurred by the ramp to the water on both
+sides, and the plank lines are faint at close zoom: the plank pattern of the source (12 planks across one 8 m tile) and the patch
+blending of step 3 do not make crisp deck planks. **Not shown, a gap:** the ore fill levels inside the running game (no screenshot
+scene I used gives a harvestable field with levels in view); they are shown top down only. A person's look check is still open.
+
+### Review nits of #182
+
+* N1 (`terrain.wgsl:170` inner `let k`): not in the code at this base; `sample_layer` has one `k` (line 160).
+* N3 (`32.2` for `32.3`): the page says 32.3 at this base.
+* N5: the minimap-distance bar is 0.5, see above.
+* N6: the Rust offsets (128, 192) were already pinned; the WGSL side is now pinned too (the last two members of
+  `TerrainParams` in the shader, `the_params_struct_has_the_layout_of_the_shader`).
+* N7: `SF_HW_GPU` is documented in `docs/conventions.md` (testing section).
+* N2 (the uniform mean sample) and the quiet-laptop bench stay for 11.10b.
+
 ## Next
 
-11.10a would make the tiles for all six types and the ore levels; 11.10b would make the switch the default and
-re-pin the goldens, with a bench on a quiet laptop (see above); 11.10c does the borders.
+11.10b makes the switch the default and re-pins the goldens, with a bench on a quiet laptop (see above); 11.10c does
+the borders, the ore fill blend and the shore.

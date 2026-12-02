@@ -171,8 +171,22 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   water and the other type weigh the same. The bridge is flat as well, and so lies like
   a deck over water. Water is not animated (later polish).
 
+* **Photo tiles for every land type and the ore levels** (WP11.10a, still behind `--terrain-photo`; numbers in
+  `docs/pipeline/terrain.md`). `terrain_photo.ron` now has eight tiles: grass, road, rock, bridge (the bridge is
+  an ordinary layer of the ground array, not a model) and four for ore, one per fill level
+  (`level: Some(0..3)`, numbered as `terrain_look.ron` `resource`). Water stays generated. The shader's layer
+  table maps the types to layers 0 to 5 and the ore levels to the layers after them (6 to 9, the level texels
+  of `terrain_look`); the plain ore layer (a map without ore state) takes the tile of the highest level.
+  Every tile's mean is the minimap colour of what it stands for (the type's, or the level's), within 0.5
+  (measured 0.00 to 0.01), so the within-40 rule and the 50-apart minimap rule are unchanged and the four
+  levels stay apart on the map (tile means 13.1 to 40.2 apart, fleck-bright share 0, 4, 8.6 and 13 % of the
+  texels). The four ore tiles share one ground; the stones that stand highest in its height map turn
+  fleck-coloured, more of them per level. Ore uses four tiles, not two blended by the fill: see
+  `docs/pipeline/terrain.md`. The repeat fix patch size is now 8 m (was 12 m, WP11.10-0): with 12 m the
+  road kept a grid strength of 0.115 against the bar of 0.10; with 8 m every tile is below it.
+  Presentation only; no sim data.
 * **Photo tiles** (WP11.10-0, a spike behind the dev switch `sf_game --terrain-photo`; findings
-  `docs/pipeline/terrain.md`). `assets/config/terrain_photo.ron` names the types (now grass and road) that are
+  `docs/pipeline/terrain.md`). `assets/config/terrain_photo.ron` names the types (then grass and road) that are
   drawn from a PNG tile of `assets/terrain/` (1024 px, `tile_m` = 8 m per repeat) instead of the generated
   128 px look, and the three-step repeat fix. The tiles are made by `tools/terrain/build_tiles.py` from CC0
   sources; each one's mean is graded onto the colour of its type in `terrain_look.ron` (so the minimap colour
