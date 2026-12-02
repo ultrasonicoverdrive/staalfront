@@ -1,0 +1,747 @@
+{
+  "format": 1,
+  "tool": "sf_demo --bench",
+  "version": "0.1.0",
+  "build": "release",
+  "host": {
+    "os": "windows",
+    "arch": "x86_64",
+    "adapter": "NVIDIA GeForce GTX 1650 [DiscreteGpu, Dx12]",
+    "backend_env": null
+  },
+  "display": {
+    "requested": "1920x1080 fullscreen",
+    "actual": [
+      1920,
+      1080
+    ],
+    "screen_mode": "borderless",
+    "monitor": "\\\\.\\DISPLAY1",
+    "monitor_size": [
+      1920,
+      1080
+    ],
+    "refresh_hz": 60.0,
+    "note": null
+  },
+  "present": {
+    "mode": "Immediate",
+    "vsync": false,
+    "requested": "uncapped",
+    "note": null
+  },
+  "scene": {
+    "units": 5000,
+    "buildings": 24,
+    "models": "testpack",
+    "map_cells": [
+      256,
+      256
+    ],
+    "map_metres": [
+      1024,
+      1024
+    ],
+    "metres_per_cell": 4,
+    "instance_buffers_reserved": true,
+    "combat": false,
+    "skirmish_units": 0
+  },
+  "flight": {
+    "progress_by": "time",
+    "seconds": 75.0,
+    "frames_limit": null,
+    "warmup_frames": 90,
+    "segments": [
+      "close_up",
+      "glide_out",
+      "overview",
+      "glide_in",
+      "mid_hold",
+      "flick_out",
+      "overview_again",
+      "flick_in",
+      "low_pass"
+    ]
+  },
+  "frames": {
+    "count": 18695,
+    "seconds": 75.005,
+    "avg_fps": 249.251
+  },
+  "frame_ms": {
+    "samples": 18695,
+    "avg": 4.012,
+    "p50": 4.296,
+    "p95": 5.924,
+    "p99": 7.103,
+    "max": 17.979
+  },
+  "cpu_ms": {
+    "samples": 18695,
+    "avg": 3.783,
+    "p50": 4.082,
+    "p95": 5.681,
+    "p99": 6.677,
+    "max": 7.959
+  },
+  "gpu_ms": {
+    "available": true,
+    "note": null,
+    "stats": {
+      "samples": 18695,
+      "avg": 1.049,
+      "p50": 0.954,
+      "p95": 1.786,
+      "p99": 1.933,
+      "max": 2.073
+    }
+  },
+  "criterion": {
+    "name": "M0: p99 frame time over the whole flight with 5,000 units",
+    "p99_target_ms": 16.667,
+    "p99_ms": 7.103,
+    "met": true,
+    "caveats": []
+  },
+  "phases": [
+    {
+      "name": "close_up",
+      "frames": 1510,
+      "frame_ms": {
+        "samples": 1510,
+        "avg": 3.973,
+        "p50": 3.746,
+        "p95": 7.249,
+        "p99": 7.513,
+        "max": 13.915
+      },
+      "cpu_ms": {
+        "samples": 1510,
+        "avg": 3.721,
+        "p50": 3.219,
+        "p95": 6.92,
+        "p99": 7.11,
+        "max": 7.959
+      },
+      "gpu_ms": {
+        "samples": 1510,
+        "avg": 1.72,
+        "p50": 1.733,
+        "p95": 1.993,
+        "p99": 2.057,
+        "max": 2.073
+      },
+      "units_in_view": {
+        "avg": 43.805,
+        "max": 52
+      },
+      "draw_calls": {
+        "avg": 25.377,
+        "max": 28
+      },
+      "triangles": {
+        "avg": 10525.756,
+        "max": 14576
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    },
+    {
+      "name": "glide_out",
+      "frames": 3808,
+      "frame_ms": {
+        "samples": 3808,
+        "avg": 4.335,
+        "p50": 4.941,
+        "p95": 6.151,
+        "p99": 6.708,
+        "max": 17.115
+      },
+      "cpu_ms": {
+        "samples": 3808,
+        "avg": 4.111,
+        "p50": 4.755,
+        "p95": 5.924,
+        "p99": 6.363,
+        "max": 6.949
+      },
+      "gpu_ms": {
+        "samples": 3808,
+        "avg": 1.363,
+        "p50": 1.472,
+        "p95": 1.826,
+        "p99": 1.879,
+        "max": 1.895
+      },
+      "units_in_view": {
+        "avg": 1789.385,
+        "max": 5000
+      },
+      "draw_calls": {
+        "avg": 59.897,
+        "max": 175
+      },
+      "triangles": {
+        "avg": 113098.081,
+        "max": 286538
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    },
+    {
+      "name": "overview",
+      "frames": 1684,
+      "frame_ms": {
+        "samples": 1684,
+        "avg": 5.343,
+        "p50": 5.182,
+        "p95": 6.018,
+        "p99": 6.52,
+        "max": 17.979
+      },
+      "cpu_ms": {
+        "samples": 1684,
+        "avg": 5.111,
+        "p50": 5.002,
+        "p95": 5.756,
+        "p99": 6.236,
+        "max": 7.043
+      },
+      "gpu_ms": {
+        "samples": 1684,
+        "avg": 0.598,
+        "p50": 0.598,
+        "p95": 0.602,
+        "p99": 0.606,
+        "max": 0.612
+      },
+      "units_in_view": {
+        "avg": 5000.0,
+        "max": 5000
+      },
+      "draw_calls": {
+        "avg": 35.0,
+        "max": 35
+      },
+      "triangles": {
+        "avg": 166488.0,
+        "max": 166488
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    },
+    {
+      "name": "glide_in",
+      "frames": 3853,
+      "frame_ms": {
+        "samples": 3853,
+        "avg": 4.283,
+        "p50": 4.707,
+        "p95": 5.738,
+        "p99": 6.258,
+        "max": 17.566
+      },
+      "cpu_ms": {
+        "samples": 3853,
+        "avg": 4.057,
+        "p50": 4.503,
+        "p95": 5.527,
+        "p99": 5.983,
+        "max": 7.361
+      },
+      "gpu_ms": {
+        "samples": 3853,
+        "avg": 1.136,
+        "p50": 1.122,
+        "p95": 1.681,
+        "p99": 1.724,
+        "max": 1.743
+      },
+      "units_in_view": {
+        "avg": 2099.06,
+        "max": 5000
+      },
+      "draw_calls": {
+        "avg": 58.15,
+        "max": 138
+      },
+      "triangles": {
+        "avg": 119775.302,
+        "max": 248670
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    },
+    {
+      "name": "mid_hold",
+      "frames": 1372,
+      "frame_ms": {
+        "samples": 1372,
+        "avg": 3.281,
+        "p50": 3.165,
+        "p95": 4.722,
+        "p99": 4.958,
+        "max": 15.499
+      },
+      "cpu_ms": {
+        "samples": 1372,
+        "avg": 3.054,
+        "p50": 2.882,
+        "p95": 4.469,
+        "p99": 4.653,
+        "max": 4.838
+      },
+      "gpu_ms": {
+        "samples": 1372,
+        "avg": 0.984,
+        "p50": 0.973,
+        "p95": 1.044,
+        "p99": 1.051,
+        "max": 1.062
+      },
+      "units_in_view": {
+        "avg": 123.103,
+        "max": 147
+      },
+      "draw_calls": {
+        "avg": 30.192,
+        "max": 32
+      },
+      "triangles": {
+        "avg": 23818.201,
+        "max": 30492
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    },
+    {
+      "name": "flick_out",
+      "frames": 703,
+      "frame_ms": {
+        "samples": 703,
+        "avg": 4.263,
+        "p50": 4.621,
+        "p95": 5.828,
+        "p99": 6.317,
+        "max": 17.413
+      },
+      "cpu_ms": {
+        "samples": 703,
+        "avg": 4.029,
+        "p50": 4.409,
+        "p95": 5.58,
+        "p99": 6.027,
+        "max": 6.711
+      },
+      "gpu_ms": {
+        "samples": 703,
+        "avg": 1.129,
+        "p50": 0.993,
+        "p95": 1.779,
+        "p99": 1.825,
+        "max": 1.835
+      },
+      "units_in_view": {
+        "avg": 2118.148,
+        "max": 5000
+      },
+      "draw_calls": {
+        "avg": 64.508,
+        "max": 172
+      },
+      "triangles": {
+        "avg": 133214.216,
+        "max": 288722
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    },
+    {
+      "name": "overview_again",
+      "frames": 419,
+      "frame_ms": {
+        "samples": 419,
+        "avg": 5.379,
+        "p50": 5.245,
+        "p95": 6.058,
+        "p99": 6.708,
+        "max": 16.548
+      },
+      "cpu_ms": {
+        "samples": 419,
+        "avg": 5.145,
+        "p50": 5.062,
+        "p95": 5.871,
+        "p99": 6.488,
+        "max": 6.827
+      },
+      "gpu_ms": {
+        "samples": 419,
+        "avg": 0.599,
+        "p50": 0.599,
+        "p95": 0.606,
+        "p99": 0.61,
+        "max": 0.612
+      },
+      "units_in_view": {
+        "avg": 5000.0,
+        "max": 5000
+      },
+      "draw_calls": {
+        "avg": 35.0,
+        "max": 35
+      },
+      "triangles": {
+        "avg": 166488.0,
+        "max": 166488
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    },
+    {
+      "name": "flick_in",
+      "frames": 740,
+      "frame_ms": {
+        "samples": 740,
+        "avg": 4.05,
+        "p50": 4.215,
+        "p95": 5.621,
+        "p99": 6.175,
+        "max": 16.758
+      },
+      "cpu_ms": {
+        "samples": 740,
+        "avg": 3.814,
+        "p50": 4.027,
+        "p95": 5.438,
+        "p99": 5.879,
+        "max": 6.548
+      },
+      "gpu_ms": {
+        "samples": 740,
+        "avg": 0.956,
+        "p50": 0.761,
+        "p95": 1.681,
+        "p99": 1.737,
+        "max": 1.76
+      },
+      "units_in_view": {
+        "avg": 1858.966,
+        "max": 5000
+      },
+      "draw_calls": {
+        "avg": 52.45,
+        "max": 140
+      },
+      "triangles": {
+        "avg": 100680.503,
+        "max": 252530
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    },
+    {
+      "name": "low_pass",
+      "frames": 4606,
+      "frame_ms": {
+        "samples": 4606,
+        "avg": 3.094,
+        "p50": 3.037,
+        "p95": 4.414,
+        "p99": 4.689,
+        "max": 16.334
+      },
+      "cpu_ms": {
+        "samples": 4606,
+        "avg": 2.868,
+        "p50": 2.828,
+        "p95": 4.152,
+        "p99": 4.384,
+        "max": 4.807
+      },
+      "gpu_ms": {
+        "samples": 4606,
+        "avg": 0.726,
+        "p50": 0.699,
+        "p95": 0.931,
+        "p99": 0.967,
+        "max": 0.989
+      },
+      "units_in_view": {
+        "avg": 81.64,
+        "max": 162
+      },
+      "draw_calls": {
+        "avg": 25.126,
+        "max": 31
+      },
+      "triangles": {
+        "avg": 14159.267,
+        "max": 21016
+      },
+      "buffer_allocs": 0,
+      "effect_instances": {
+        "avg": 0.0,
+        "max": 0
+      }
+    }
+  ],
+  "hitches": {
+    "threshold_ms": 25.0,
+    "count": 0,
+    "worst": [
+      {
+        "frame": 5961,
+        "phase": "overview",
+        "frame_ms": 17.979,
+        "cpu_ms": 5.217,
+        "sim_ms": 0.0,
+        "build_ms": 2.608,
+        "upload_ms": 0.49,
+        "render_ms": 1.308,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 5591,
+        "phase": "overview",
+        "frame_ms": 17.933,
+        "cpu_ms": 4.719,
+        "sim_ms": 0.0,
+        "build_ms": 2.469,
+        "upload_ms": 0.494,
+        "render_ms": 1.25,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 8207,
+        "phase": "glide_in",
+        "frame_ms": 17.566,
+        "cpu_ms": 4.396,
+        "sim_ms": 0.0,
+        "build_ms": 2.374,
+        "upload_ms": 0.474,
+        "render_ms": 1.171,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 12833,
+        "phase": "flick_out",
+        "frame_ms": 17.413,
+        "cpu_ms": 4.586,
+        "sim_ms": 0.0,
+        "build_ms": 2.373,
+        "upload_ms": 0.487,
+        "render_ms": 1.246,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 4086,
+        "phase": "glide_out",
+        "frame_ms": 17.115,
+        "cpu_ms": 3.733,
+        "sim_ms": 0.0,
+        "build_ms": 1.721,
+        "upload_ms": 0.494,
+        "render_ms": 1.152,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 3628,
+        "phase": "glide_out",
+        "frame_ms": 16.968,
+        "cpu_ms": 3.165,
+        "sim_ms": 1.28,
+        "build_ms": 0.431,
+        "upload_ms": 0.903,
+        "render_ms": 1.001,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 6523,
+        "phase": "overview",
+        "frame_ms": 16.92,
+        "cpu_ms": 5.563,
+        "sim_ms": 2.389,
+        "build_ms": 3.219,
+        "upload_ms": 0.497,
+        "render_ms": 1.355,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 7275,
+        "phase": "glide_in",
+        "frame_ms": 16.759,
+        "cpu_ms": 5.036,
+        "sim_ms": 0.0,
+        "build_ms": 2.844,
+        "upload_ms": 0.55,
+        "render_ms": 1.264,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 13388,
+        "phase": "flick_in",
+        "frame_ms": 16.758,
+        "cpu_ms": 4.892,
+        "sim_ms": 0.0,
+        "build_ms": 2.744,
+        "upload_ms": 0.51,
+        "render_ms": 1.276,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 6338,
+        "phase": "overview",
+        "frame_ms": 16.58,
+        "cpu_ms": 4.954,
+        "sim_ms": 1.431,
+        "build_ms": 2.484,
+        "upload_ms": 0.521,
+        "render_ms": 1.439,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 13198,
+        "phase": "overview_again",
+        "frame_ms": 16.548,
+        "cpu_ms": 5.497,
+        "sim_ms": 0.0,
+        "build_ms": 2.873,
+        "upload_ms": 0.505,
+        "render_ms": 1.295,
+        "buffer_allocs": 0
+      },
+      {
+        "frame": 6901,
+        "phase": "overview",
+        "frame_ms": 16.482,
+        "cpu_ms": 4.889,
+        "sim_ms": 0.0,
+        "build_ms": 2.908,
+        "upload_ms": 0.495,
+        "render_ms": 1.273,
+        "buffer_allocs": 0
+      }
+    ]
+  },
+  "sim": {
+    "thread": true,
+    "note": "the simulation runs on its own thread since WP1.15: frame_ms and cpu_ms exclude it; runs from before that change are not comparable",
+    "tick_ms": {
+      "samples": 1500,
+      "avg": 1.441,
+      "p50": 1.36,
+      "p95": 2.037,
+      "p99": 2.256,
+      "max": 2.64
+    },
+    "behind_passes": 0,
+    "clock_resets": 0,
+    "late_commands": 0,
+    "late_publishes": 0,
+    "extra_tick_ms": 0.0,
+    "ticks": 1511,
+    "final_checksum": "0x8e57352fc4bdec7b",
+    "checksums": [
+      {
+        "tick": 100,
+        "checksum": "0xd98ce9a06ebccfa7"
+      },
+      {
+        "tick": 200,
+        "checksum": "0xaf4c01fe1d253cc7"
+      },
+      {
+        "tick": 300,
+        "checksum": "0x2074de0ee716e307"
+      },
+      {
+        "tick": 400,
+        "checksum": "0x860e7cbaedd216c9"
+      },
+      {
+        "tick": 500,
+        "checksum": "0x7c99263b196fee8a"
+      },
+      {
+        "tick": 600,
+        "checksum": "0x9fcbbef0949827fe"
+      },
+      {
+        "tick": 700,
+        "checksum": "0x0716b5a4f8ad10a0"
+      },
+      {
+        "tick": 800,
+        "checksum": "0xa8c7acd34afe2878"
+      },
+      {
+        "tick": 900,
+        "checksum": "0xb9f5df0a348bf1b9"
+      },
+      {
+        "tick": 1000,
+        "checksum": "0x65f48902c0a29170"
+      },
+      {
+        "tick": 1100,
+        "checksum": "0x5b3abf6e2d1023ed"
+      },
+      {
+        "tick": 1200,
+        "checksum": "0x9824c9aadd787d59"
+      },
+      {
+        "tick": 1300,
+        "checksum": "0xf5727d2580a38c51"
+      },
+      {
+        "tick": 1400,
+        "checksum": "0x1a6f7c8ca5c00a58"
+      },
+      {
+        "tick": 1500,
+        "checksum": "0x8e57352fc4bdec7b"
+      }
+    ]
+  },
+  "effects": {
+    "fx_events": 0,
+    "fx_dropped": 0,
+    "particles_peak": 0,
+    "particles_dropped": 0,
+    "smoke_refused": 0,
+    "tracer_dots_dropped": 0,
+    "flashes_at_anchor": 0,
+    "flashes_by_rule": 0,
+    "effect_instances": {
+      "avg": 0.0,
+      "max": 0
+    }
+  }
+}

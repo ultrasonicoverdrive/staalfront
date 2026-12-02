@@ -193,6 +193,8 @@ PLAN.md).
   Goldens live in `crates/<crate>/tests/golden/`; regenerate after an intended
   change with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test screenshot`
   and review the PNG in the diff. A missing GPU adapter fails the test.
+  `SF_HW_GPU=1` (only `sf_render/tests/terrain_photo.rs`, WP11.10-0) takes the machine's DX12 GPU
+  instead of the software adapter, for a local run where WARP does not finish; CI never sets it.
 - **Tools:** `proptest` for properties and `insta` for snapshots (PLAN.md §1.0);
   property tests for `sf_math` (WP0.2).
 - **Cross-OS:** CI checks every PR on Linux and Windows (§13).
