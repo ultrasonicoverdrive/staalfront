@@ -14,7 +14,7 @@ use sf_data::terrain::{TerrainLayer, TerrainTypes};
 use sf_render::camera::DVec2;
 use sf_render::image::Rgba8;
 use sf_render::terrain_look::TerrainLooks;
-use sf_render::terrain_photo::{PhotoConfig, PhotoSet};
+use sf_render::terrain_photo::{PhotoConfig, PhotoSet, check_levels};
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 
 /// SHA-256 of the shipped tiles (`tools/terrain/README.md` says how they are made).
@@ -208,6 +208,35 @@ fn a_bad_config_is_refused() {
     assert!(
         ok(&format!("{},{}", lvl(1), lvl(1)), rep).is_err(),
         "the same level twice"
+    );
+    assert!(
+        ok(&format!("{},{}", lvl(0), lvl(2)), rep).is_err(),
+        "a gap in the levels of one type"
+    );
+    assert!(ok(&lvl(1), rep).is_err(), "levels that do not start at 0");
+    // Against the resource type of terrain_look.ron (checked where the terrain is built).
+    let ore4 = Some(("ore", 4));
+    let full = [0, 1, 2, 3].map(|n| ("ore", Some(n)));
+    assert!(check_levels(full, ore4).is_ok(), "all four levels");
+    assert!(
+        check_levels([("grass", None), ("ore", None)], ore4).is_ok(),
+        "no level tiles at all"
+    );
+    assert!(
+        check_levels([("rock", Some(0))], ore4).is_err(),
+        "a level on a type without fill levels"
+    );
+    assert!(
+        check_levels([("ore", Some(0))], None).is_err(),
+        "a level when no type has fill levels"
+    );
+    assert!(
+        check_levels([0, 1, 2, 3, 4].map(|n| ("ore", Some(n))), ore4).is_err(),
+        "a level at the level count"
+    );
+    assert!(
+        check_levels([0, 1].map(|n| ("ore", Some(n))), ore4).is_err(),
+        "a partial set of levels"
     );
     assert!(ok("", rep).is_err(), "no tiles");
     assert!(ok(&format!("{tile},{tile}"), rep).is_err(), "twice");
@@ -522,8 +551,9 @@ fn the_photo_tiles_change_every_type_but_water() {
             tile_mean(tile)
         );
         for other in ["grass", "road", "rock", "ore", "bridge"] {
-            // Ore and bridge are the closest pair in chromaticity (0.0027 apart squared, from the means (130, 76, 44) and (70, 34, 26)), too close for
-            // a patch of a few pixels with flecks in it; they differ in the table above anyway.
+            // Ore and bridge are the closest pair in chromaticity (0.0027 apart squared, from the
+            // means (130, 76, 44) and (70, 34, 26)), too close for a patch of a few pixels with
+            // flecks in it; they differ in the table above anyway.
             if other == tile
                 || [tile, other] == ["ore", "bridge"]
                 || [tile, other] == ["bridge", "ore"]
@@ -649,14 +679,9 @@ fn corr(a: &[f32], w: usize, h: usize, dx: usize, dy: usize) -> f32 {
 
 /// How strongly the picture repeats at the tile period: the largest correlation at a shift of one repeat
 /// (right, down, diagonal) minus the mean of the correlations at shifts that are no repeat.
+/// The same measure for every tile.
 fn grid_strength(img: &Rgba8) -> f32 {
-    grid_strength_with(img, &[(101, 0), (0, 83), (77, 59), (149, 37), (53, 131)])
-}
-
-/// [`grid_strength`] against the given control shifts. A tile whose own pattern repeats at a short period
-/// (the bridge: 12 planks across one tile, so every plank shift looks like the tile shift along that axis)
-/// takes controls that are multiples of that period, so only what the tile adds is counted.
-fn grid_strength_with(img: &Rgba8, control: &[(usize, usize)]) -> f32 {
+    let control = [(101, 0), (0, 83), (77, 59), (149, 37), (53, 131)];
     let (w, h) = (img.width as usize, img.height as usize);
     let hp = band_pass(img, 6, 24);
     let period = (8.0 * PX_PER_M) as usize;
@@ -745,26 +770,12 @@ fn the_repeat_fix_takes_the_grid_out_of_every_tile() {
         ("ore_2", 4, Some(2)),
         ("ore_3", 4, Some(3)),
     ];
+    let set = PhotoSet::load(&assets()).unwrap();
     let mut failures = Vec::new();
+    // (level, mean colour of the rendered field) of each ore level, for the check below the loop.
+    let mut ore_means: Vec<(u8, [f64; 3])> = Vec::new();
     for (name, ty, level) in tiles {
-        // The bridge's planks (12 per tile, 10.67 px apart here) repeat at 32, 64 and 96 px as well.
-        let controls: &[(usize, usize)] = if name == "bridge" {
-            &[
-                (101, 0),
-                (149, 0),
-                (53, 64),
-                (77, 32),
-                (0, 32),
-                (0, 64),
-                (0, 96),
-            ]
-        } else {
-            &[(101, 0), (0, 83), (77, 59), (149, 37), (53, 131)]
-        };
-        let bare = grid_strength_with(
-            &top_down(Some(with_repeat(0.0, 0.0, 0.0)), ty, level),
-            controls,
-        );
+        let bare = grid_strength(&top_down(Some(with_repeat(0.0, 0.0, 0.0)), ty, level));
         let fixed_img = top_down(
             Some(with_repeat(
                 shipped.far_amount,
@@ -778,12 +789,19 @@ fn the_repeat_fix_takes_the_grid_out_of_every_tile() {
             sf_render::image::write_png(&dir.join(format!("topdown_tile_{name}.png")), &fixed_img)
                 .unwrap();
         }
-        let fixed = grid_strength_with(&fixed_img, controls);
+        let fixed = grid_strength(&fixed_img);
         println!("{name}: grid strength bare {bare:.3}, with the shipped fix {fixed:.3}");
-        // The bar of the grass (chosen after its measurement in WP11.10-0). The bridge is the one tile that
-        // misses it, measured 0.179 against 0.10: its planks are a regular pattern of their own (and the patch
-        // offsets of step 3 do not keep them aligned, see docs/pipeline/terrain.md), so its bar is the measured
-        // value rounded up, a gap and not a pass.
+        if let Some(n) = level {
+            let px = &fixed_img.pixels;
+            let count = (px.len() / 4) as f64;
+            let mean: [f64; 3] =
+                std::array::from_fn(|k| px.chunks(4).map(|p| f64::from(p[k])).sum::<f64>() / count);
+            ore_means.push((n, mean));
+        }
+        // The bar of the grass (chosen after its measurement in WP11.10-0). KNOWN MISS: the bridge measures
+        // 0.188 against 0.10 with the same measure as every other tile. The cause is not found (the plank
+        // period does not explain it, see docs/pipeline/terrain.md). Its bar of 0.20 only stops it from
+        // getting worse; 11.10b must close the gap or Tijmen must accept it.
         let bar = if name == "bridge" { 0.20 } else { 0.10 };
         if fixed >= bar {
             failures.push(format!("{name}: {fixed:.3} (bare {bare:.3})"));
@@ -791,6 +809,30 @@ fn the_repeat_fix_takes_the_grid_out_of_every_tile() {
     }
     assert!(
         failures.is_empty(),
-        "a grid is left (bar 0.10, bridge 0.20): {failures:?}"
+        "a grid is left (bar 0.10, bridge 0.20 as a known miss): {failures:?}"
     );
+    // Level n draws the tile ore_n: every level's field is nearest to its own tile among the four ore
+    // tiles. The light scales all four fields alike, so one common factor (rendered over tile luminance,
+    // over the four levels) is taken out first and the fields are then compared in RGB with the tile
+    // means. Chromaticity is not used: it divides out brightness, the very thing the fill levels differ
+    // in most (the share of bright flecks rises 0 / 4 / 9 / 13 %), so it is not known to separate them;
+    // the tile means are 13 to 40 apart in RGB.
+    let ore_tiles: Vec<[f64; 3]> = (0..4)
+        .map(|n| {
+            set.mean_of(set.tile_of_level("ore", Some(n)).unwrap())
+                .map(f64::from)
+        })
+        .collect();
+    let luma = |c: [f64; 3]| c[0] + c[1] + c[2];
+    let light = ore_means.iter().map(|&(_, m)| luma(m)).sum::<f64>()
+        / ore_tiles.iter().map(|&t| luma(t)).sum::<f64>();
+    let dist = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>();
+    assert_eq!(ore_means.len(), 4);
+    for &(n, m) in &ore_means {
+        let m = m.map(|v| v / light);
+        let d: Vec<f64> = ore_tiles.iter().map(|&t| dist(m, t)).collect();
+        println!("ore level {n}: field mean / light {m:.1?}, squared distance to ore_0..3 {d:.1?}");
+        let nearest = (0..4).min_by(|&a, &b| d[a].total_cmp(&d[b])).unwrap();
+        assert_eq!(nearest, usize::from(n), "level {n} draws ore_{nearest}");
+    }
 }

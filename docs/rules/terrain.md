@@ -183,7 +183,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   texels). The four ore tiles share one ground; the stones that stand highest in its height map turn
   fleck-coloured, more of them per level. Ore uses four tiles, not two blended by the fill: see
   `docs/pipeline/terrain.md`. The repeat fix patch size is now 8 m (was 12 m, WP11.10-0): with 12 m the
-  road kept a grid strength of 0.115 against the bar of 0.10; with 8 m every tile but the bridge is below it (largest 0.075). The bridge stays at 0.179, a gap left open for 11.10b.
+  road kept a grid strength of 0.115 against the bar of 0.10; with 8 m every tile but the bridge is below it (largest 0.075). The bridge measures 0.188 with the same measure: a known miss (cause not found), held to a bar of 0.20 so that it cannot get worse; 11.10b must close it or Tijmen must accept it before the photo look becomes the default.
   Presentation only; no sim data.
 * **Photo tiles** (WP11.10-0, a spike behind the dev switch `sf_game --terrain-photo`; findings
   `docs/pipeline/terrain.md`). `assets/config/terrain_photo.ron` names the types (then grass and road) that are

@@ -262,7 +262,8 @@ pub struct TerrainSource<'a> {
 /// Which photo layer each terrain layer uses (`-1` = the generated look), 1 / the tile size of each, and
 /// whether any layer uses one at all (`photo_on`). Only a map with a terrain layer maps types to tiles
 /// (without one the layers are the map's materials). With no set, an empty set or no such map the result
-/// is all `-1` and off: the shader then takes the path it had before WP11.10-0.
+/// is all `-1` and off: the shader then takes the path it had before WP11.10-0. With fill levels
+/// known, a set whose level tiles do not match them (`check_levels`) is likewise not used.
 fn photo_mapping(
     photo: Option<&crate::terrain_photo::PhotoSet>,
     has_terrain_layer: bool,
@@ -271,6 +272,16 @@ fn photo_mapping(
 ) -> ([[i32; 4]; 4], [[f32; 4]; 4], bool) {
     let mut layer = [[-1_i32; 4]; 4];
     let mut inv_tile = [[0.0_f32; 4]; 4];
+    // The levelled tiles are checked against the resource type here, where it is known
+    // (`terrain_photo::check_levels`); a set that fails is not used at all (logged).
+    let res_name = resource.and_then(|r| Some((types.get(r.type_id)?.name.as_str(), r.levels)));
+    let photo = photo.filter(|p| match (resource, p.check_levels(res_name)) {
+        (None, _) | (_, Ok(())) => true,
+        (Some(_), Err(e)) => {
+            eprintln!("sf_render terrain: photo tiles not used: {e}");
+            false
+        }
+    });
     if let (Some(p), true) = (photo, has_terrain_layer) {
         let mut put = |i: usize, k: usize| {
             if i < crate::terrain_photo::MAX_LAYERS {

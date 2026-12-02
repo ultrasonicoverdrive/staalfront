@@ -78,7 +78,10 @@ pub struct PhotoSet {
 }
 
 impl PhotoConfig {
-    /// Parse and check: at least one tile, unique terrain names, positive sizes, amounts in `0..=1`.
+    /// Parse and check: at least one tile, unique (terrain, level) pairs, positive sizes, amounts in
+    /// `0..=1`, and the levels of a type a full run `0..k` (no gaps). Whether the levelled type is the
+    /// resource type and `k` its level count is only known with `terrain_look.ron`; [`check_levels`]
+    /// checks that where the terrain is built.
     pub fn from_ron(text: &str) -> Result<Self, String> {
         let c: PhotoConfig = ron::from_str(text).map_err(|e| e.to_string())?;
         if c.tiles.is_empty() {
@@ -102,6 +105,21 @@ impl PhotoConfig {
                 ));
             }
         }
+        for t in &c.tiles {
+            let count = c
+                .tiles
+                .iter()
+                .filter(|o| o.terrain == t.terrain && o.level.is_some())
+                .count();
+            if let Some(n) = t.level
+                && usize::from(n) >= count
+            {
+                return Err(format!(
+                    "{}: levels must run from 0 without gaps (level {n} of {count})",
+                    t.terrain
+                ));
+            }
+        }
         let r = c.repeat;
         let unit = |v: f32| v.is_finite() && (0.0..=1.0).contains(&v);
         if !unit(r.far_amount) || !unit(r.vary_amount) {
@@ -120,7 +138,56 @@ impl PhotoConfig {
     }
 }
 
+/// Checks the levelled tiles against the resource type of `terrain_look.ron`: only the type
+/// `resource` may have levelled tiles, and if it has any it has one for every level `0..levels`.
+/// With no resource type (`None`) no tile may have a level.
+pub fn check_levels<'a>(
+    tiles: impl IntoIterator<Item = (&'a str, Option<u8>)>,
+    resource: Option<(&str, u8)>,
+) -> Result<(), String> {
+    let mut seen = [false; 256];
+    for (terrain, level) in tiles {
+        let Some(n) = level else { continue };
+        match resource {
+            Some((name, _)) if name != terrain => {
+                return Err(format!(
+                    "{terrain} has a level tile but has no fill levels (only {name} has)"
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "{terrain} has a level tile but no type has fill levels"
+                ));
+            }
+            Some((_, levels)) if n >= levels => {
+                return Err(format!(
+                    "{terrain}: level {n} is not below the {levels} fill levels"
+                ));
+            }
+            Some(_) => seen[usize::from(n)] = true,
+        }
+    }
+    let have = seen.iter().filter(|&&b| b).count();
+    if let Some((name, levels)) = resource
+        && have != 0
+        && have != usize::from(levels)
+    {
+        return Err(format!(
+            "{name}: {have} of {levels} fill levels have a tile (a field may not mix photo and generated)"
+        ));
+    }
+    Ok(())
+}
+
 impl PhotoSet {
+    /// [`check_levels`] on this set's tiles.
+    pub fn check_levels(&self, resource: Option<(&str, u8)>) -> Result<(), String> {
+        check_levels(
+            self.tiles.iter().map(|t| (t.terrain.as_str(), t.level)),
+            resource,
+        )
+    }
+
     /// Reads `config/terrain_photo.ron` and its PNGs below `asset_root`.
     pub fn load(asset_root: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(asset_root.join(PHOTO_CONFIG_PATH))

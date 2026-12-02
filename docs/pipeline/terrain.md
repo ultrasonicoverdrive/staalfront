@@ -237,11 +237,14 @@ layer (a map without ore state) takes the tile of level 3, whose minimap colour 
 | grass | 0.00 | 3.71/3.83, 3.63/3.83 | 0.824 | 0.045 | 15.0 | 12.7 |
 | road | 0.00 | 4.21/4.20, 4.08/4.28 | 0.896 | 0.075 | 32.3 | 27.9 |
 | rock | 0.00 | 6.33/5.87, 5.11/5.27 | 0.930 | 0.037 | 20.8 | 12.2 |
-| bridge | 0.00 | 2.29/2.21, 6.64/5.52 | 0.816 | **0.179** | 17.5 | 16.5 |
+| bridge | 0.00 | 2.29/2.21, 6.64/5.52 | 0.816 (1) | **0.188** (known miss) | 17.5 | 16.5 |
 | ore_0 | 0.00 | 4.98/5.23, 4.89/4.98 | 0.939 | 0.026 | 19.2 | 16.6 |
 | ore_1 | 0.00 | 5.65/6.08, 5.26/5.30 | 0.894 | 0.010 | 24.8 | 21.8 |
 | ore_2 | 0.00 | 7.00/7.11, 6.99/7.15 | 0.844 | 0.024 | 24.1 | 19.3 |
 | ore_3 | 0.01 | 8.39/8.67, 9.04/9.58 | 0.839 | 0.042 | 24.9 | 17.8 |
+
+(1) Measured with the plank controls that the first version of the test used; since the fix round the bridge is measured
+like every other tile, and CI prints its bare value next to the 0.188.
 
 The distances are in the test output of `each_tiles_mean_is_within_40_of_its_types_minimap_colour_and_the_minimap_is_unchanged`, whose
 bar is now 0.5 (was the review note N5 of #182: the bar pins the real value, not 40). The readability numbers are the
@@ -254,11 +257,11 @@ The level pairs 1/2 and 2/3 are the closest (14.1 and 13.1): that is the look's 
 With the shipped 12 m patches (11.10-0) the road, which 11.10-0 did not measure, kept a grid strength of **0.115**
 (bare 0.896), above the bar of 0.10. With `patch_cell_m` 8.0 the same test gives 0.075, and grass moves from 0.069 to 0.045
 (the 11.10-0 tables above keep the 12 m numbers). All tiles except the bridge are below 0.10 (largest 0.075).
-**Gap: the bridge reaches 0.179.** Its planks (12 across one tile) repeat on their own, and the patch offsets of step 3
-move them by amounts that are not whole planks, so where two offsets blend the plank lines ghost. I measured it once more
-against controls at whole plank shifts (32, 64 and 96 px), 0.179 against 0.188 with the usual controls, so the plank period
-does not explain the number. The cause is not found; the test's bar for the bridge is 0.20 (measured value rounded up) and
-says so. Bridges are narrow decks, a few cells long; 11.10b should decide if the bridge shader path needs patches off.
+**Known miss: the bridge reaches 0.188** with the same measure as every other tile. A first guess was its planks (12
+across one tile); measured against controls at whole plank shifts (32, 64 and 96 px) it gives 0.179 against 0.188 with
+the usual controls, so the plank period does not explain the number. The cause is not found. The test measures the bridge
+like every other tile and holds it to a bar of 0.20 only so that it cannot get worse; that bar is not a pass. **11.10b must
+close this gap, or Tijmen must accept it, before the photo look becomes the default.** Bridges are narrow decks, a few cells long; 11.10b should decide if the bridge shader path needs patches off.
 The screenshots show how it looks.
 
 ### Screenshots (`docs/screenshots/wp11.10a/`)
