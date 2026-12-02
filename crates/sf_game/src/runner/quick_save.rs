@@ -1,0 +1,200 @@
+//! Quick save, quick load and autosave in a match: the runner's side (WP13.3a, `docs/rules/save.md`
+//! "WP13.3a").
+//!
+//! * **Save.** The key (`Action::QuickSave`), the pause menu's entry and the autosave timer all do the same:
+//!   [`Runner::request_file`] asks the sim thread for a save (`SimHandle::request_save`, answered between two
+//!   ticks, held or not; it only reads the world), and [`Runner::poll_files`] writes the file once per frame
+//!   with the same `write_save` that `--save-at` uses (atomic, off the sim thread).
+//! * **Load.** [`Runner::quick_load`] takes the newest of the quick save and the autosaves and goes through
+//!   [`Runner::load`], the path of `--load`: a refused load leaves the running match as it was.
+//! * **Autosave.** [`Runner::tick_autosave`] asks once per frame whether the game time (sim ticks) has gone
+//!   `autosave_minutes` on since the last one.
+//! * **Where it is refused.** The sandbox, the crowd scene, a `--replay`, a run with no settings folder and
+//!   any open menu (for the keys): a short reason, nothing else.
+
+use std::time::{Duration, Instant};
+
+use super::{Runner, SaveDone};
+use crate::menu_look::{MenuLook, fill};
+use crate::quick_save::{Autosave, Kind};
+use crate::sim_thread::SaveRequest;
+
+/// A save that was asked of the sim thread and waits for its answer.
+pub(super) struct PendingFile {
+    request: SaveRequest,
+    kind: Kind,
+}
+
+impl Runner {
+    /// Why this scene cannot be saved or loaded, `None` when it can. Not about menus.
+    fn scene_refusal(&self) -> Option<String> {
+        let w = &MenuLook::embedded().words;
+        if self.replay.is_some() {
+            Some(w.save_replay.clone())
+        } else if self.save_identity.is_none() || self.pristine {
+            Some(w.save_not_match.clone())
+        } else if self.saves.is_none() {
+            Some(w.save_no_folder.clone())
+        } else {
+            None
+        }
+    }
+
+    /// Says `text` on the screen for `saves.notice_ms`, and on the menu's list of buttons if one is open.
+    pub(super) fn say_notice(&mut self, text: String, warn: bool) {
+        self.menu.say(text.clone(), warn);
+        self.notice = Some((text, Instant::now()));
+    }
+
+    /// The line under the top bar about the last save or load, while it lasts.
+    pub(super) fn notice_line(&self, now: Instant) -> Option<String> {
+        let (text, at) = self.notice.as_ref()?;
+        let shown = Duration::from_millis(MenuLook::embedded().saves.notice_ms);
+        (now.duration_since(*at) < shown).then(|| text.clone())
+    }
+
+    /// A saved game exists that a quick load would take (the pause menu greys its entry out without).
+    pub(super) fn can_quick_load(&self) -> bool {
+        self.saves.as_ref().is_some_and(|s| s.latest().is_some())
+    }
+
+    /// Asks the sim thread for a save of `kind`; the file is written by [`Runner::poll_files`].
+    fn request_file(&mut self, kind: Kind) {
+        let request = self.sim.request_save();
+        self.pending_files.push(PendingFile { request, kind });
+    }
+
+    /// Quick save: the running match is saved to the quick-save file at the next save point. Refused with the
+    /// reason (also on the screen) in a scene that cannot be saved.
+    pub(super) fn quick_save(&mut self) -> Result<(), String> {
+        if let Some(why) = self.scene_refusal() {
+            self.say_notice(why.clone(), true);
+            return Err(why);
+        }
+        self.request_file(Kind::Quick);
+        Ok(())
+    }
+
+    /// Quick load: the newest save file (quick save or autosave) replaces the running match. A refused load
+    /// leaves the match as it was and says why.
+    pub(super) fn quick_load(&mut self) -> Result<(), String> {
+        let w = &MenuLook::embedded().words;
+        if let Some(why) = self.scene_refusal() {
+            self.say_notice(why.clone(), true);
+            return Err(why);
+        }
+        let Some(path) = self.saves.as_ref().and_then(|s| s.latest()) else {
+            let why = w.save_none.clone();
+            self.say_notice(why.clone(), true);
+            return Err(why);
+        };
+        match self.load(&path) {
+            Ok(()) => {
+                // The loaded game runs; a pause menu that was open over the old one closes.
+                self.menu.close_over_load();
+                self.say_notice(w.load_done.clone(), false);
+                println!("quick load: {}", path.display());
+                Ok(())
+            }
+            Err(e) => {
+                self.say_notice(fill(&w.load_failed, &[("why", &e)]), true);
+                Err(e)
+            }
+        }
+    }
+
+    /// The quick keys of this frame. `menu_open`: a menu is open, so the game behind it gets no keys; the keys
+    /// then do nothing but say so. A key that a rebinding waits for is not a quick key.
+    pub(super) fn quick_keys(&mut self, save: bool, load: bool, menu_open: bool) {
+        if !(save || load) || self.menu.capturing().is_some() {
+            return;
+        }
+        if menu_open {
+            let why = MenuLook::embedded().words.save_menu_open.clone();
+            self.say_notice(why, true);
+            return;
+        }
+        if save {
+            let _ = self.quick_save();
+        } else {
+            let _ = self.quick_load();
+        }
+    }
+
+    /// Once per frame: asks for an autosave when the game time has gone `autosave_minutes` on since the last
+    /// one (counted in sim ticks of the snapshot the frame shows, never by a clock). Nothing where a save is
+    /// refused, and nothing while the game is held (no tick passes).
+    pub(super) fn tick_autosave(&mut self) {
+        let tick = self.snap.tick().0;
+        self.autosave
+            .set_minutes(self.menu.settings().autosave_minutes, tick);
+        if self.scene_refusal().is_none() && self.autosave.due(tick) {
+            self.request_file(Kind::Auto);
+        }
+    }
+
+    /// Writes the saves the sim thread has answered, once per frame: the files, the console line, the hitch
+    /// log and the line on the screen. Returns how each one went.
+    pub(super) fn poll_files(&mut self) -> Vec<Result<SaveDone, String>> {
+        let mut out = Vec::new();
+        let mut waiting = Vec::new();
+        for pending in std::mem::take(&mut self.pending_files) {
+            let Some(answer) = pending.request.try_take() else {
+                waiting.push(pending);
+                continue;
+            };
+            let w = &MenuLook::embedded().words;
+            let done = answer.map_err(|e| e.to_string()).and_then(|parts| {
+                let files = self
+                    .saves
+                    .as_ref()
+                    .ok_or_else(|| w.save_no_folder.clone())?;
+                std::fs::create_dir_all(files.dir())
+                    .map_err(|e| format!("cannot make {}: {e}", files.dir().display()))?;
+                let path = files.path_of(pending.kind);
+                self.write_save(&parts, &path)
+            });
+            match &done {
+                Ok(d) => {
+                    let line = format!(
+                        "save: tick {} to {} ({} bytes): sim thread {:.1} ms, file {:.1} ms",
+                        d.tick.0,
+                        d.path.display(),
+                        d.bytes,
+                        d.sim.as_secs_f64() * 1e3,
+                        d.file.as_secs_f64() * 1e3
+                    );
+                    println!("{line}");
+                    self.hitch.saved(d.tick.0, d.bytes as u64, d.sim, d.file);
+                    self.hitch.note(|| line);
+                    let said = match pending.kind {
+                        Kind::Quick => &w.save_done,
+                        Kind::Auto => &w.save_auto,
+                    };
+                    self.say_notice(said.clone(), false);
+                }
+                Err(e) => {
+                    eprintln!("sf_game: save: {e}");
+                    self.say_notice(fill(&w.save_failed, &[("why", e)]), true);
+                }
+            }
+            out.push(done);
+        }
+        waiting.append(&mut self.pending_files);
+        self.pending_files = waiting;
+        out
+    }
+
+    /// A new game replaces the running one: the saves still waiting belong to the sim thread that ends, and the
+    /// autosave counts from the new game's tick.
+    pub(super) fn drop_pending_files(&mut self) {
+        if !self.pending_files.is_empty() {
+            eprintln!(
+                "sf_game: {} save(s) asked for were not written: the game they were asked for ended",
+                self.pending_files.len()
+            );
+        }
+        self.pending_files.clear();
+        self.autosave = Autosave::new(self.menu.settings().autosave_minutes, self.snap.tick().0);
+    }
+}

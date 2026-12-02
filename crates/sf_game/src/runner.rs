@@ -20,6 +20,7 @@ use std::path::PathBuf;
 
 #[cfg(test)]
 mod anim_tests;
+mod quick_save;
 mod save;
 #[cfg(test)]
 mod save_tests;
@@ -61,6 +62,7 @@ use crate::hitch::{HitchLog, Lap, SimTotals};
 use crate::hud::{Hud, HudStats};
 use crate::looks::Looks;
 use crate::menu::{Change, Event, Live, Menu, Outcome, Preset};
+use crate::menu_look::MenuLook;
 use crate::placement_view::{self, GhostFrame};
 use crate::population::Population;
 use crate::roster::{self, Roster};
@@ -408,6 +410,15 @@ pub struct Runner {
     pending_save: Option<(crate::sim_thread::SaveRequest, PathBuf)>,
     /// Who this game is in a save file (WP13.1e-3, section `I`); `None` for a scene that cannot be saved.
     save_identity: Option<sf_headless::savefile::Identity>,
+    /// Where the quick save and the autosaves go (WP13.3a); `None` with no settings file (the benchmark, the
+    /// demo): nothing can be saved there.
+    saves: Option<crate::quick_save::SaveFiles>,
+    /// When the next autosave is due, in sim ticks (WP13.3a). Shell: counted again for each new game.
+    autosave: crate::quick_save::Autosave,
+    /// Quick saves and autosaves the sim thread has not answered yet (WP13.3a); they belong to its thread.
+    pending_files: Vec<quick_save::PendingFile>,
+    /// The line about the last save or load and when it was said (WP13.3a, [`Runner::notice_line`]).
+    notice: Option<(String, Instant)>,
     /// Set when the renderer could not start or a frame failed; `main` then
     /// exits with a non-zero code.
     failed: Arc<AtomicBool>,
@@ -727,6 +738,10 @@ impl Runner {
             pending_menu,
             pending_save,
             save_identity,
+            saves: None,
+            autosave: crate::quick_save::Autosave::new(0, 0),
+            pending_files: Vec::new(),
+            notice: None,
             failed,
         };
         // A loaded game's announcer has no settle window (WP13.1e-3); `on_start` makes it again the same way.
@@ -739,6 +754,10 @@ impl Runner {
     /// present mode depend on it.
     pub fn set_settings(&mut self, settings: Settings, store: Store) {
         self.menu.set_settings(settings);
+        // The saved games lie beside the settings file (WP13.3a).
+        self.saves = store
+            .path()
+            .and_then(|p| crate::quick_save::SaveFiles::beside(p, &MenuLook::embedded().saves));
         self.store = store;
     }
 }
@@ -831,6 +850,12 @@ impl Runner {
                     self.pointer.cancel();
                 }
                 Outcome::Resumed => self.sim.set_paused(false),
+                Outcome::QuickSave => {
+                    let _ = self.quick_save();
+                }
+                Outcome::QuickLoad => {
+                    let _ = self.quick_load();
+                }
                 Outcome::Restart => self.begin(None, None),
                 Outcome::StartMatch => self.begin(Some(Scene::Match), None),
                 Outcome::StartAiMatch { level } => self.begin(Some(Scene::Match), Some(level)),
@@ -960,6 +985,10 @@ impl Runner {
             camera,
             pending_save,
             save_identity,
+            pending_files,
+            saves: _,
+            autosave: _,
+            notice: _,
             zoom_bands: _,
             icons_on: _,
             // The shell.
@@ -1054,6 +1083,8 @@ impl Runner {
         self.warn_pending_save("the game it was asked for ended");
         self.pending_save = pending_save;
         self.save_identity = save_identity;
+        // The quick saves still waiting end with their thread; the autosave counts from the new game's tick.
+        self.pending_files = pending_files;
         self.options = options;
         // The sidebar is the HUD's, which stays; a new scene starts on its default tab at the top.
         self.hud.reset_sidebar();
@@ -1063,6 +1094,7 @@ impl Runner {
         self.fx_sound.reset();
         self.unit_voices.reset();
         self.reset_announcer();
+        self.drop_pending_files();
     }
 
     /// Starts the announcer again for the scene the runner holds: a loaded game (`options.load`, WP13.1e-3) is
@@ -3109,6 +3141,9 @@ impl App for Runner {
         self.feed_replay();
         // `--save-at`: the save is written once the sim thread has handed it over.
         self.poll_save();
+        // Quick saves and autosaves (WP13.3a): the file of an answered one, and the autosave timer.
+        self.poll_files();
+        self.tick_autosave();
         self.hitch.set_tick(self.snap.tick().0);
         self.hitch.lap(Lap::Snapshot, Instant::now());
         let alpha = interpolation_alpha(now, self.snap.pace(), self.sim.period());
@@ -3132,6 +3167,7 @@ impl App for Runner {
         self.menu.set_live(Live {
             fullscreen: ctx.is_fullscreen(),
             ra: self.ra_load(),
+            can_load: self.menu.is_open() && self.can_quick_load(),
         });
         self.open_pending_menu(ctx);
         let menu_was_open = self.menu.is_open();
@@ -3147,6 +3183,7 @@ impl App for Runner {
             inspecting: self.selection.inspected().is_some(),
             tick: self.snap.tick().0,
             build_line: self.build_line(now),
+            notice_line: self.notice_line(now),
             money: self.money_hud(),
             production: self.production_lines(),
             result: self.snap.match_result(),
@@ -3158,6 +3195,15 @@ impl App for Runner {
         // Clicks on the menu, Esc and the key a rebinding waits for (WP11.5a). A choice may swap the
         // scene (a restart): from here on the frame is the new one's.
         self.handle_menu(ctx);
+        // The quick keys (WP13.3a): F5 and F9 by default; with a menu open they only say so.
+        let (quick_save, quick_load) = {
+            let actions = ctx.actions();
+            (
+                actions.pressed(Action::QuickSave),
+                actions.pressed(Action::QuickLoad),
+            )
+        };
+        self.quick_keys(quick_save, quick_load, menu_was_open || self.menu.is_open());
         // Whatever the menu did, nothing below is for the game while it was open or is now.
         let menu_open = menu_was_open || self.menu.is_open();
         let scripted = self.scripted_pose(now);

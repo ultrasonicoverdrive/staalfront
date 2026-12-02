@@ -175,6 +175,12 @@ pub fn layout(
                 buttons.push(Rect::new(x0 + (inner_w - w) * 0.5, y, w, h));
                 y += h + step;
             }
+            // A line under the buttons says what a save or a load did (WP13.3a); the panel grows by it only then.
+            if model.notice.is_some() {
+                let h = px(p.notice_height_px, scale);
+                notice = Some(Rect::new(x0, y, inner_w, h));
+                y += h + gap;
+            }
             // The panel ends one plain gap under the last button, as before.
             y += gap - step;
         }

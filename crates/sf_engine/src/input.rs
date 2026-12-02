@@ -30,6 +30,10 @@ pub enum Action {
     ToggleIcons,
     ToggleFullscreen,
     ToggleDebug,
+    /// Quick save: the running match is saved to the quick-save file (WP13.3a).
+    QuickSave,
+    /// Quick load: the newest of the quick save and the autosaves is loaded (WP13.3a).
+    QuickLoad,
     /// Plays the audio test sound (engine smoke test, not a game command).
     PlayTestSound,
     Quit,
@@ -99,7 +103,7 @@ impl Action {
         Action::Group9,
     ];
 
-    pub const ALL: [Action; 37] = [
+    pub const ALL: [Action; 39] = [
         Action::CameraZoomIn,
         Action::CameraZoomOut,
         Action::CameraPanLeft,
@@ -112,6 +116,8 @@ impl Action {
         Action::ToggleIcons,
         Action::ToggleFullscreen,
         Action::ToggleDebug,
+        Action::QuickSave,
+        Action::QuickLoad,
         Action::PlayTestSound,
         Action::Quit,
         Action::OrderMove,

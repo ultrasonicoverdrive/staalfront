@@ -70,6 +70,9 @@ pub struct HudStats {
     /// A second line under the top bar: what is being built and whether the ghost's place is
     /// allowed (WP6.2). Nothing while no structure is chosen.
     pub build_line: Option<String>,
+    /// A line for what a save or a load did, under the build line (or straight under the top bar): "Game
+    /// saved", or why it was refused (WP13.3a). It goes away by itself (`saves.notice_ms`).
+    pub notice_line: Option<String>,
     /// The credits of the local player and whether a build waits for them (WP7.4); `None` in a
     /// world without money rules.
     pub money: Option<crate::money_view::MoneyHud>,
@@ -308,6 +311,19 @@ impl Hud {
         );
         if let Some(line) = &stats.build_line {
             let strip = ui.panel(Anchor::Top, (0.0, EDGE + 32.0 + 4.0), (bar_width, 26.0));
+            ui.text_in(strip, Anchor::Left, (12.0, 0.0), line, text);
+        }
+        if let Some(line) = &stats.notice_line {
+            let below = if stats.build_line.is_some() {
+                30.0
+            } else {
+                0.0
+            };
+            let strip = ui.panel(
+                Anchor::Top,
+                (0.0, EDGE + 32.0 + 4.0 + below),
+                (bar_width, 26.0),
+            );
             ui.text_in(strip, Anchor::Left, (12.0, 0.0), line, text);
         }
         self.sidebar_actions = draw_panels(

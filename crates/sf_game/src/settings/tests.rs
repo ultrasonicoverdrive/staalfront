@@ -254,10 +254,10 @@ fn rebinding_replaces_the_first_key_and_keeps_the_rest_of_the_action() {
     assert_eq!(s.keys.len(), 1);
     // With a modifier on the first key, the whole binding is replaced by the plain key; the Alt+Enter
     // of the fullscreen key is the second binding and stays.
-    s.rebind(&base, Action::ToggleFullscreen, KeyCode::F9)
+    s.rebind(&base, Action::ToggleFullscreen, KeyCode::F8)
         .unwrap();
     let fs = s.effective_bindings(&base);
-    assert_eq!(fs.for_action(Action::ToggleFullscreen)[0], key(KeyCode::F9));
+    assert_eq!(fs.for_action(Action::ToggleFullscreen)[0], key(KeyCode::F8));
     assert_eq!(
         fs.for_action(Action::ToggleFullscreen)[1],
         Binding {

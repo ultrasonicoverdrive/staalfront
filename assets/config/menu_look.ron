@@ -81,6 +81,19 @@
         vsync: true,
         ui_scale: 1.0,
         palette: Standard,
+        // Autosave (WP13.3a): every this many minutes of game time (ticks, never a wall clock); 0 = off.
+        autosave_minutes: 5,
+    ),
+    // Quick save, quick load and autosave (WP13.3a, docs/rules/save.md). The folder lies beside the settings
+    // file; autosaves rotate through `auto_files`, the oldest is overwritten. `notice_ms` is how long the line
+    // "Game saved" (or the reason a save or load was refused) stays under the top bar. `autosave_minutes_max`
+    // is the most a hand-edited settings file may ask for.
+    saves: (
+        folder: "saves",
+        quick_file: "quick.sfsg",
+        auto_files: ["auto1.sfsg", "auto2.sfsg", "auto3.sfsg"],
+        notice_ms: 3000,
+        autosave_minutes_max: 60,
     ),
     // The rows of the key list, grouped. `label` is what the player reads.
     key_groups: [
@@ -120,6 +133,10 @@
             (action: Group8, label: "Group 8"),
             (action: Group9, label: "Group 9"),
         ]),
+        (title: "Saving", rows: [
+            (action: QuickSave, label: "Quick save"),
+            (action: QuickLoad, label: "Quick load"),
+        ]),
         (title: "Window and tools", rows: [
             (action: ToggleFullscreen, label: "Fullscreen"),
             (action: ToggleDebug, label: "Debug panels"),
@@ -138,6 +155,18 @@
         settings: "Settings",
         quit: "Quit",
         resume: "Resume",
+        quick_save: "Quick save",
+        load_latest: "Load latest save",
+        save_done: "Game saved",
+        save_auto: "Autosaved",
+        save_failed: "Save failed: {why}",
+        load_done: "Game loaded",
+        load_failed: "Load failed: {why}",
+        save_none: "No saved game found",
+        save_not_match: "Only a match can be saved and loaded",
+        save_replay: "A replay cannot be saved or loaded",
+        save_no_folder: "No folder for saved games is known",
+        save_menu_open: "Close the menu to use the quick keys",
         restart: "Restart",
         main_menu: "Main menu",
         back: "Back",

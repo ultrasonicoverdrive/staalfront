@@ -113,6 +113,24 @@ pub struct Defaults {
     pub vsync: bool,
     pub ui_scale: f32,
     pub palette: PaletteChoice,
+    /// Minutes of game time between autosaves, 0 = off (WP13.3a).
+    pub autosave_minutes: u32,
+}
+
+/// Quick save, quick load and autosave (WP13.3a).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SavesLook {
+    /// The folder of the saved games, beside the settings file.
+    pub folder: String,
+    /// The file of the quick save.
+    pub quick_file: String,
+    /// The files the autosaves rotate through.
+    pub auto_files: Vec<String>,
+    /// How long the line about a save or load stays on the screen.
+    pub notice_ms: u64,
+    /// The most minutes an autosave interval of a hand-edited settings file may have.
+    pub autosave_minutes_max: u32,
 }
 
 /// One row of the key list.
@@ -149,6 +167,20 @@ pub struct Words {
     pub settings: String,
     pub quit: String,
     pub resume: String,
+    pub quick_save: String,
+    pub load_latest: String,
+    pub save_done: String,
+    pub save_auto: String,
+    /// `{why}` is the reason.
+    pub save_failed: String,
+    pub load_done: String,
+    /// `{why}` is the reason.
+    pub load_failed: String,
+    pub save_none: String,
+    pub save_not_match: String,
+    pub save_replay: String,
+    pub save_no_folder: String,
+    pub save_menu_open: String,
     pub restart: String,
     pub main_menu: String,
     pub back: String,
@@ -227,6 +259,7 @@ pub struct MenuLook {
     pub ui_scales: Vec<f32>,
     pub frame_caps: Vec<Option<u32>>,
     pub defaults: Defaults,
+    pub saves: SavesLook,
     pub key_groups: Vec<KeyGroup>,
     pub words: Words,
 }
@@ -314,6 +347,37 @@ impl MenuLook {
         }
         if !self.words.ai_level.contains("{level}") {
             return Err("words.ai_level must have a {level} place".into());
+        }
+        let sv = &self.saves;
+        let plain = |name: &str| {
+            !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != ".."
+        };
+        if !plain(&sv.folder) || !plain(&sv.quick_file) || !sv.auto_files.iter().all(|f| plain(f)) {
+            return Err("saves.folder, quick_file and auto_files must be plain file names".into());
+        }
+        if sv.auto_files.is_empty() || sv.auto_files.len() > 9 {
+            return Err("saves.auto_files needs 1 to 9 files".into());
+        }
+        let mut names: Vec<&String> = sv.auto_files.iter().collect();
+        names.push(&sv.quick_file);
+        names.sort();
+        if names.windows(2).any(|w| w[0] == w[1]) {
+            return Err("saves.quick_file and auto_files must all differ".into());
+        }
+        if sv.notice_ms == 0 {
+            return Err("saves.notice_ms must be above 0".into());
+        }
+        if sv.autosave_minutes_max == 0 || self.defaults.autosave_minutes > sv.autosave_minutes_max
+        {
+            return Err(
+                "saves.autosave_minutes_max must be above 0 and defaults.autosave_minutes within it"
+                    .into(),
+            );
+        }
+        for place in [&self.words.save_failed, &self.words.load_failed] {
+            if !place.contains("{why}") {
+                return Err("words.save_failed and load_failed must have a {why} place".into());
+            }
         }
         let mut seen: Vec<Action> = Vec::new();
         for row in self.key_groups.iter().flat_map(|g| &g.rows) {
