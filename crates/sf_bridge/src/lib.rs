@@ -587,7 +587,10 @@ pub fn match_rules(def: &MatchDef) -> Result<sf_sim::MatchRules, String> {
 
 /// The goals of a mission player as the simulation's goals: a role becomes its kind, a building
 /// function the simulation's. The error is a role `defs` does not have (a checked mission has none).
-pub fn mission_goals(goals: &sf_data::mission::Goals, defs: &UnitDefs) -> Result<sf_sim::Goals, String> {
+pub fn mission_goals(
+    goals: &sf_data::mission::Goals,
+    defs: &UnitDefs,
+) -> Result<sf_sim::Goals, String> {
     use sf_data::mission::Goal as G;
     let one = |g: &G| -> Result<sf_sim::Goal, String> {
         Ok(match g {
@@ -606,8 +609,16 @@ pub fn mission_goals(goals: &sf_data::mission::Goals, defs: &UnitDefs) -> Result
             G::LastInMatch => sf_sim::Goal::LastInMatch,
         })
     };
-    let defeat = goals.defeat.iter().map(one).collect::<Result<Vec<_>, String>>()?;
-    let victory = goals.victory.iter().map(one).collect::<Result<Vec<_>, String>>()?;
+    let defeat = goals
+        .defeat
+        .iter()
+        .map(one)
+        .collect::<Result<Vec<_>, String>>()?;
+    let victory = goals
+        .victory
+        .iter()
+        .map(one)
+        .collect::<Result<Vec<_>, String>>()?;
     sf_sim::Goals::new(&defeat, &victory).map_err(|e| format!("goals refused: {e:?}"))
 }
 

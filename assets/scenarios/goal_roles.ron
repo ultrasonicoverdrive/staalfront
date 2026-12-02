@@ -1,0 +1,27 @@
+// Mission goals in the simulation (WP10.1b, docs/rules/mission.md): a match decided by a goal that is
+// not the default. The mission `goal_roles_defs/mission.ron` gives player 1 no construction centre and
+// the defeat goal "no standing power plant or barracks"; player 0 keeps the default goals. Player 0's
+// six light tanks attack-move into player 1's base; when the last of its power plants and its barracks
+// falls player 1 is defeated and player 0 wins (`LastInMatch`). The goals are not the default, so they
+// are in the outcome section `Z` and the rules digest.
+//
+// `unit_defs` names a FROZEN copy of the definitions (`goal_roles_defs`, copied from `match_defs`).
+// Kinds: 0 construction_center, 1 power_plant, 3 barracks, 19 light_tank. Slots: 0 player 0's
+// construction centre, 1 .. 6 its light tanks, 7 and 8 player 1's power plants, 9 its barracks.
+Scenario(
+    name: "goal_roles",
+    seed: 458758,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("goal_roles_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    targeting: true,
+    destruction: true,
+    vision: Some((legacy_sight_milli: 5000, acquire_needs_sight: true)),
+    ticks: 3000,
+    commands: [
+        (tick: 1, player: 0, command: OrderAttackMove(ids: [Id(1, 0), Id(2, 0), Id(3, 0), Id(4, 0), Id(5, 0), Id(6, 0)], target: (78, 18))),
+    ],
+)

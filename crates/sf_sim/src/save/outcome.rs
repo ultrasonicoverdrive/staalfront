@@ -105,9 +105,7 @@ pub(crate) fn restore(r: &mut ByteReader<'_>, o: &mut Outcome, now: Tick) -> Sav
                 tick,
                 verdict: Verdict::Won(p),
             }) => {
-                tick < now
-                    && players.binary_search(&p).is_ok()
-                    && defeats.iter().all(|d| d.0 != p)
+                tick < now && players.binary_search(&p).is_ok() && defeats.iter().all(|d| d.0 != p)
             }
             Some(MatchResult {
                 tick,
@@ -116,24 +114,24 @@ pub(crate) fn restore(r: &mut ByteReader<'_>, o: &mut Outcome, now: Tick) -> Sav
         }
     } else {
         match result {
-        None => defeats.len() + 2 <= n,
-        Some(MatchResult {
-            tick,
-            verdict: Verdict::Won(p),
-        }) => {
-            defeats.len() + 1 == n
-                && Some(tick) == last
-                && players.binary_search(&p).is_ok()
-                && defeats.iter().all(|d| d.0 != p)
-        }
-        Some(MatchResult {
-            tick,
-            verdict: Verdict::Draw,
-        }) => {
-            defeats.len() == n
-                && Some(tick) == last
-                && defeats.iter().rev().take(2).all(|d| d.1 == tick)
-        }
+            None => defeats.len() + 2 <= n,
+            Some(MatchResult {
+                tick,
+                verdict: Verdict::Won(p),
+            }) => {
+                defeats.len() + 1 == n
+                    && Some(tick) == last
+                    && players.binary_search(&p).is_ok()
+                    && defeats.iter().all(|d| d.0 != p)
+            }
+            Some(MatchResult {
+                tick,
+                verdict: Verdict::Draw,
+            }) => {
+                defeats.len() == n
+                    && Some(tick) == last
+                    && defeats.iter().rev().take(2).all(|d| d.1 == tick)
+            }
         }
     };
     ensure(fits, "a match result the match stage never leaves")?;

@@ -496,7 +496,9 @@ impl World {
                     && self.is_standing(i)
             }
             Question::Kinds(kinds) => {
-                structure && kinds.binary_search(&self.entities.kind[i]).is_ok() && self.is_standing(i)
+                structure
+                    && kinds.binary_search(&self.entities.kind[i]).is_ok()
+                    && self.is_standing(i)
             }
             Question::Anything => {
                 if structure {
