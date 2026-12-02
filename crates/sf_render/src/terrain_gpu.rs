@@ -262,23 +262,44 @@ pub struct TerrainSource<'a> {
 /// Which photo layer each terrain layer uses (`-1` = the generated look), 1 / the tile size of each, and
 /// whether any layer uses one at all (`photo_on`). Only a map with a terrain layer maps types to tiles
 /// (without one the layers are the map's materials). With no set, an empty set or no such map the result
-/// is all `-1` and off: the shader then takes the path it had before WP11.10-0.
+/// is all `-1` and off: the shader then takes the path it had before WP11.10-0. With fill levels
+/// known, a set whose level tiles do not match them (`check_levels`) is likewise not used.
 fn photo_mapping(
     photo: Option<&crate::terrain_photo::PhotoSet>,
     has_terrain_layer: bool,
     types: &sf_data::terrain::TerrainTypes,
+    resource: Option<&crate::terrain_look::ResourceLayers>,
 ) -> ([[i32; 4]; 4], [[f32; 4]; 4], bool) {
     let mut layer = [[-1_i32; 4]; 4];
     let mut inv_tile = [[0.0_f32; 4]; 4];
+    // The levelled tiles are checked against the resource type here, where it is known
+    // (`terrain_photo::check_levels`); a set that fails is not used at all (logged).
+    let res_name = resource.and_then(|r| Some((types.get(r.type_id)?.name.as_str(), r.levels)));
+    let photo = photo.filter(|p| match (resource, p.check_levels(res_name)) {
+        (None, _) | (_, Ok(())) => true,
+        (Some(_), Err(e)) => {
+            eprintln!("sf_render terrain: photo tiles not used: {e}");
+            false
+        }
+    });
     if let (Some(p), true) = (photo, has_terrain_layer) {
-        for (i, t) in types
-            .iter()
-            .enumerate()
-            .take(crate::terrain_photo::MAX_LAYERS)
-        {
-            if let Some(k) = p.tile_of(&t.name) {
+        let mut put = |i: usize, k: usize| {
+            if i < crate::terrain_photo::MAX_LAYERS {
                 layer[i / 4][i % 4] = k as i32;
                 inv_tile[i / 4][i % 4] = 1.0 / p.tiles[k].tile_m;
+            }
+        };
+        for (i, t) in types.iter().enumerate() {
+            if let Some(k) = p.plain_tile_of(&t.name) {
+                put(i, k);
+            }
+        }
+        // The fill levels of the resource type are the layers after the types' (terrain_look).
+        if let Some((r, t)) = resource.and_then(|r| Some((r, types.get(r.type_id)?))) {
+            for n in 0..r.levels {
+                if let Some(k) = p.tile_of_level(&t.name, Some(n)) {
+                    put(usize::from(r.first_layer) + usize::from(n), k);
+                }
             }
         }
     }
@@ -433,8 +454,12 @@ pub fn build(
             }
         }
     }
-    let (photo_layer, photo_inv_tile, photo_on) =
-        photo_mapping(photo, map.terrain().is_some(), types);
+    let (photo_layer, photo_inv_tile, photo_on) = photo_mapping(
+        photo,
+        map.terrain().is_some(),
+        types,
+        surface.resource.as_ref(),
+    );
     let photo_view = photo_array.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
@@ -724,27 +749,59 @@ mod photo_tests {
     fn without_a_set_or_a_terrain_layer_nothing_is_mapped_and_photo_is_off() {
         let types = sf_data::terrain::TerrainTypes::embedded();
         let none = ([[-1; 4]; 4], [[0.0; 4]; 4], false);
-        assert_eq!(photo_mapping(None, true, &types), none);
+        assert_eq!(photo_mapping(None, true, &types, None), none);
         let set = shipped_set();
-        assert_eq!(photo_mapping(Some(&set), false, &types), none);
+        assert_eq!(photo_mapping(Some(&set), false, &types, None), none);
     }
 
-    /// With the set, grass (type 0) and road (type 1) map to tiles 0 and 1 with 1/8 m, the rest stay -1.
+    fn shipped_resource() -> crate::terrain_look::ResourceLayers {
+        let types = sf_data::terrain::TerrainTypes::embedded();
+        let looks = crate::terrain_look::TerrainLooks::embedded();
+        let map = sf_data::map::generate::generate_cells(64, 64, 1);
+        terrain_surface(&map, &types, &looks).resource.unwrap()
+    }
+
+    /// With the set (config order: grass 0, road 1, rock 2, bridge 3, ore levels 4 to 7), the types
+    /// (grass 0, road 1, water 2, rock 3, ore 4, bridge 5) and the four ore fill levels (layers 6 to 9)
+    /// map to tiles; water stays -1 (generated). The plain ore layer 4 takes the tile of the full level (7).
     #[test]
-    fn the_shipped_set_maps_grass_and_road_only() {
+    fn the_shipped_set_maps_every_type_but_water_and_the_four_ore_levels() {
         let types = sf_data::terrain::TerrainTypes::embedded();
         let set = shipped_set();
-        let (layer, inv, on) = photo_mapping(Some(&set), true, &types);
+        let res = shipped_resource();
+        assert_eq!((res.first_layer, res.levels), (6, 4));
+        let (layer, inv, on) = photo_mapping(Some(&set), true, &types, Some(&res));
         assert!(on);
-        assert_eq!(layer, [[0, 1, -1, -1], [-1; 4], [-1; 4], [-1; 4]]);
-        assert_eq!(inv[0], [0.125, 0.125, 0.0, 0.0]);
+        assert_eq!(
+            layer,
+            [[0, 1, -1, 2], [7, 3, 4, 5], [6, 7, -1, -1], [-1; 4]]
+        );
+        assert_eq!(inv[0], [0.125, 0.125, 0.0, 0.125]);
+        assert_eq!(inv[1], [0.125; 4]);
+        assert_eq!(inv[2], [0.125, 0.125, 0.0, 0.0]);
+        // Without the fill levels (a map drawn without ore state) the ore type still has its tile.
+        let (plain, _, _) = photo_mapping(Some(&set), true, &types, None);
+        assert_eq!(plain[1][0], 7);
+        assert_eq!(plain[1][2], -1, "layer 6 is then not an ore level");
     }
 
-    /// The uniform the shader reads: two vec4 arrays after 128 bytes of scalars (16-aligned).
+    /// The uniform the shader reads: two vec4 arrays after 128 bytes of scalars (16-aligned). Both
+    /// sides are pinned: the Rust offsets, and the last two members of the WGSL struct.
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
         assert_eq!(std::mem::size_of::<TerrainParams>(), 128 + 64 + 64);
         assert_eq!(std::mem::offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(std::mem::offset_of!(TerrainParams, photo_inv_tile), 192);
+        let wgsl = include_str!("../../../assets/shaders/terrain.wgsl");
+        let start = wgsl.find("struct TerrainParams").unwrap();
+        let body = &wgsl[start..start + wgsl[start..].find("};").unwrap()];
+        let members: Vec<&str> = body
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//") && l.contains(':'))
+            .collect();
+        let n = members.len();
+        assert_eq!(members[n - 2], "photo_layer: array<vec4<i32>, 4>,");
+        assert_eq!(members[n - 1], "photo_inv_tile: array<vec4<f32>, 4>,");
     }
 }

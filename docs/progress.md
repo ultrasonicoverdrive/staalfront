@@ -4273,6 +4273,12 @@ Skinned unit models play the clip that fits what the unit does; render side only
 
 Grass and road tiles (1024 px, Poly Haven CC0, made with headless Blender by `tools/terrain/build_tiles.py`) drawn behind `sf_game --terrain-photo`; the other four types keep the generated look. Findings, numbers, bench and gaps: `docs/pipeline/terrain.md`. Switch off: bit-identical (measured against origin/main on the GTX 1650); goldens and `sf_sim` untouched. Bench: GPU p99 0.82 to 1.93 ms, frame p99 +1.0 ms, but the laptop was not quiet, so the frame budget is not decided. Repeat fix: steps 1 and 3 (step 2 does not change the grid strength).
 
+### WP11.10a notes: photo tiles for rock, bridge and four ore levels (02-12-2026)
+
+Eight tiles now (grass and road unchanged, same bytes): rock, bridge and `ore_0` to `ore_3`, all CC0 from Poly Haven, made by `tools/terrain/build_tiles.py`, still behind `sf_game --terrain-photo` (default picture untouched, no golden or `sf_sim` path touched). Water stays generated. Ore: four tiles, one per fill level, through the existing level layers (the plain ore layer takes level 3); two blended tiles would need a new shader path and lose the flecks (measured, `docs/pipeline/terrain.md`). Each tile's mean is its minimap colour (distance at most 0.01, test bar 0.5). Seven tiles are below the grid bar of 0.10 at the shipped repeat fix (largest 0.075); **the bridge is not: 0.179**, its test bar is 0.20 and the page lists it as a gap. The repeat-fix patch size went from 12 m to 8 m because the road (first measured now) was at 0.115. Numbers per tile, sources, hashes: `docs/pipeline/terrain.md`, `assets/LICENSES.md`. Gaps: bridge grid; no look check by a person yet; the quiet-laptop bench stays for 11.10b; the six new PNGs add 12 MB.
+
+* **Merge with WP11.8a.** The ten terrain input hashes now live only in `tools/blender_kit/textures.json`; `build_tiles.py` resolves `ph_<src>_diff_2k` / `_disp_2k` through `bk_register` (the register test now pins 10 terrain entries and no hash in the script). Not re-run in Blender: the tile bytes are pinned by the SHA-256 test, the inputs and the code that reads pixels are unchanged.
+
 ### WP11.8a notes: shared Blender kit, design-sheet format, texture register, mask seen from above (02-12-2026)
 
 Tools and checker only: nothing in `sf_sim`, `sf_ai`, the engine or any checksum changed. Details: `docs/pipeline/blender_kit.md`, `tools/blender_kit/README.md`.

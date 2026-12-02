@@ -1,5 +1,6 @@
 //! The `--terrain-photo` switch at the level of the runner (WP11.10-0): the default game hands the
-//! renderer no photo tiles, the switch hands it a set with grass and road, and a new scene (a
+//! renderer no photo tiles, the switch hands it the shipped set (WP11.10a: grass, road, rock, bridge
+//! and the four ore fill levels), and a new scene (a
 //! restart, `attach_scene`) makes the same decision again.
 
 use super::save_tests::runner;
@@ -15,10 +16,13 @@ fn asset_root() -> PathBuf {
     sf_engine::AssetRoot::resolve().root().to_path_buf()
 }
 
-fn has_grass_and_road(names: &[String]) {
-    for want in ["grass", "road"] {
+/// The eight tiles of the shipped set: one per land type but water and ore, and four for ore.
+fn has_the_shipped_tiles(names: &[String]) {
+    assert_eq!(names.len(), 8, "{names:?}");
+    for want in ["grass", "road", "rock", "bridge"] {
         assert!(names.iter().any(|n| n == want), "{want} in {names:?}");
     }
+    assert_eq!(names.iter().filter(|n| *n == "ore").count(), 4, "{names:?}");
 }
 
 #[test]
@@ -30,11 +34,11 @@ fn the_default_game_hands_no_photo_tiles() {
 }
 
 #[test]
-fn the_switch_hands_a_set_with_grass_and_road() {
+fn the_switch_hands_the_shipped_set() {
     let r = runner("--sandbox --terrain-photo");
     let set = terrain_photo_set(&r.options, &asset_root()).expect("the photo set loads");
     let names: Vec<String> = set.tiles.iter().map(|t| t.terrain.clone()).collect();
-    has_grass_and_road(&names);
+    has_the_shipped_tiles(&names);
 }
 
 #[test]
@@ -45,7 +49,7 @@ fn a_new_scene_hands_the_set_again() {
     let options = r.options.clone();
     r.replace_scene(fresh, options);
     r.attach_scene();
-    has_grass_and_road(&terrains(&r).expect("a set after the new scene"));
+    has_the_shipped_tiles(&terrains(&r).expect("a set after the new scene"));
 
     let mut d = runner("--sandbox");
     let fresh = runner("--sandbox");
