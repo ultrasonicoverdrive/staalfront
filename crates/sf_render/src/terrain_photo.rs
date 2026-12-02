@@ -89,7 +89,8 @@ impl PhotoConfig {
                 .iter()
                 .any(|o| o.terrain == t.terrain && o.level == t.level)
             {
-                return Err(format!("{} appears twice", t.terrain));
+                let level = t.level.map_or(String::new(), |n| format!(" at level {n}"));
+                return Err(format!("{}{level} appears twice", t.terrain));
             }
             if !(t.tile_m.is_finite() && t.tile_m > 0.0) {
                 return Err(format!("{}: tile_m must be positive", t.terrain));

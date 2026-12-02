@@ -268,7 +268,7 @@ fn each_tiles_mean_is_within_40_of_its_types_minimap_colour_and_the_minimap_is_u
             d <= 40.0,
             "{name}: the tile mean is {d:.1} from its minimap colour"
         );
-        // The rule allows 40; the shipped tiles are graded onto the colour (measured 0.00 to 0.1), so a
+        // The rule allows 40; the shipped tiles are graded onto the colour (measured 0.00 to 0.01), so a
         // grading that drifts shows here first.
         assert!(d <= 0.5, "{name}: the grading drifted to {d:.2}");
         means.push((t.level, mean));
@@ -334,8 +334,9 @@ fn the_tiles_tile() {
             ay += diff((i, 0), (i, 1));
         }
         println!(
-            "{}: seam/neighbour x {:.2}/{:.2} y {:.2}/{:.2}",
+            "{} {:?}: seam/neighbour x {:.2}/{:.2} y {:.2}/{:.2}",
             t.terrain,
+            t.level,
             sx / n as f64,
             ax / n as f64,
             sy / n as f64,
@@ -521,7 +522,7 @@ fn the_photo_tiles_change_every_type_but_water() {
             tile_mean(tile)
         );
         for other in ["grass", "road", "rock", "ore", "bridge"] {
-            // Ore and bridge are the closest pair in chromaticity (0.0024 apart squared), too close for
+            // Ore and bridge are the closest pair in chromaticity (0.0027 apart squared, from the means (130, 76, 44) and (70, 34, 26)), too close for
             // a patch of a few pixels with flecks in it; they differ in the table above anyway.
             if other == tile
                 || [tile, other] == ["ore", "bridge"]
