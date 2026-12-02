@@ -4272,3 +4272,12 @@ Skinned unit models play the clip that fits what the unit does; render side only
 ### WP11.10-0 notes: photo terrain spike (01-12-2026)
 
 Grass and road tiles (1024 px, Poly Haven CC0, made with headless Blender by `tools/terrain/build_tiles.py`) drawn behind `sf_game --terrain-photo`; the other four types keep the generated look. Findings, numbers, bench and gaps: `docs/pipeline/terrain.md`. Switch off: bit-identical (measured against origin/main on the GTX 1650); goldens and `sf_sim` untouched. Bench: GPU p99 0.82 to 1.93 ms, frame p99 +1.0 ms, but the laptop was not quiet, so the frame budget is not decided. Repeat fix: steps 1 and 3 (step 2 does not change the grid strength).
+
+### WP11.8a notes: shared Blender kit, design-sheet format, texture register, mask seen from above (02-12-2026)
+
+Tools and checker only: nothing in `sf_sim`, `sf_ai`, the engine or any checksum changed. Details: `docs/pipeline/blender_kit.md`, `tools/blender_kit/README.md`.
+
+* **Built.** `tools/blender_kit/` (`bk_png`, `bk_glb`, `bk_raster`, `bk_mesh`, `bk_paint`, `bk_register`, `bk_sheet`, `textures.json`, Python tests); `tools/vehicles` now imports the kit (`vk_compose.py` holds the vehicle paint, `vk_glb.py` the vehicle node tree, `sheet_schema.json` the sheet schema); the PNG writers of `tools/makehuman` and `tools/terrain` are the kit's. The duplicates in `tools/vehicles` are removed. A CI step runs the Python tests.
+* **Measured.** The four committed outputs rebuilt from the kit have the same SHA-256 as before (tank `d26f2133...e516`, soldier `138573bf...61f5`, `grass.png` `6b58c9a9...72f1`, `road.png` `3d245e80...7b87`); the a2 build and the review renders also unchanged (`docs/pipeline/blender_kit.md`).
+* **`sf_asset_check`.** New rule `team-mask-top` (warn, 5-40 % of the top-down view, models without a `team` material) and fact `mask_top_share`; the soldier measures 10.6 % and the spike tank 13.5 % of LOD0, no model of `assets/` changed its result.
+* **Gaps.** `tools/terrain` keeps its four input hashes in the script until WP11.10a (a test compares them with the register); `tools/makehuman` does not check its two zips; the 5-40 % band is a start value (floor set from the two spikes, revisit at WP11.8d); Python tests were run on one PC and Python only.

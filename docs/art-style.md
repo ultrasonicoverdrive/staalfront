@@ -99,6 +99,9 @@ PNG** instead of from `team` vertices:
 - **aim at 3-25 % of the visible texels** (the texels the part's UVs use; `sf_asset_check` warns
   outside the band, rule `team-mask`). It is a start value like the 20-25 % of the top-down view
   above, not final; keep the same rule of thumb, narrow markings and no whole surfaces;
+- **seen from above**: the mask must face the game camera. For a model without a `team` material
+  `sf_asset_check` measures the mask in the top-down view of each LOD and warns outside 5-40 % (rule
+  `team-mask-top`, WP11.8a); stripes on roofs, decks and fenders pass, a mask on the sides does not;
 - **no faint alpha**: an image with alpha below 255 somewhere but never below 128 marks no team
   region (it is not a mask), yet the shader blends its colour towards the player colour by the
   exact alpha. `sf_asset_check` warns (rule `team-mask`); keep the image opaque or paint a real
