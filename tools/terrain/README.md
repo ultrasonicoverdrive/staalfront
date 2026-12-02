@@ -5,9 +5,12 @@ headless. Findings: `docs/pipeline/terrain.md`.
 
 Blender is a tool, not shipped; it only reads the input PNGs here (its own decoder, colour
 management off). Every pixel is computed with numpy in float64, and the PNG is written by the
-script itself (8-bit RGB, no filter, zlib level 9), so the bytes do not depend on an image library.
+kit's writer (`tools/blender_kit/bk_png.py` since WP11.8a: 8-bit RGB, no filter, zlib level 9; same bytes as the writer this script had), so the bytes do not depend on an image library.
 
 ## Inputs (CC0, Poly Haven)
+
+The script reads these hashes from the texture register `tools/blender_kit/textures.json` (ids
+`ph_<folder>_diff_2k` and `ph_<folder>_disp_2k`, checked by `bk_register`); the table below repeats them.
 
 Download into a folder outside the repo, `$DL`, one sub-folder per asset (data, not code: never run
 anything from it). The licence of each asset was checked on its page and on https://polyhaven.com/license

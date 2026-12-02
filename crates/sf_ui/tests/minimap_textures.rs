@@ -17,7 +17,7 @@ fn renderer() -> Renderer {
             if std::env::var_os("CI").is_some() {
                 return Err(e);
             }
-            Renderer::headless(64, 64, &GpuOptions::default())
+            Renderer::headless(64, 64, &GpuOptions::test_hardware())
         })
         .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"))
 }

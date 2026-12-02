@@ -4,7 +4,7 @@ The set v5 tank (`assets/set_v5/meridian_heavy_tank.glb`) is read as it is: its 
 tree, its vertex colours times material colours, its `team` material. Every triangle gets its own
 small isometric island in an atlas (the file has no UVs and its pieces are not separate vertex
 sets), the colour of each texel is the vertex colour interpolated over the triangle, and the same
-wear, rust and dirt layers as the new tank are laid over it (`vk_paint.compose` in "vertex" mode).
+wear, rust and dirt layers as the new tank are laid over it (`vk_compose.compose` in "vertex" mode).
 The `team` triangles become the team mask (alpha 0 over grey). The three levels share one image: the
 islands of LOD1 and LOD2 sit beside those of LOD0.
 """
@@ -12,17 +12,18 @@ import math
 
 import numpy as np
 
-import vk_glb
-import vk_paint
-from vk_kit import Mesh, ZONE_ID
-from vk_paint import HIDDEN_PATCH, face_normals, hidden_faces, lin_to_srgb01
-from vk_raster import png_bytes
+import bk_glb
+import bk_paint
+import vk_compose
+from bk_mesh import Mesh, ZONE_ID
+from bk_paint import HIDDEN_PATCH, face_normals, hidden_faces, lin_to_srgb01
+from bk_png import png_bytes
 
 ZONE_OF_MATERIAL = {"paint": "paint", "paint2": "paint2", "team": "team", "metal": "metal", "rubber": "rubber", "accent": "glass"}
 
 
 class TriAtlas:
-    """One isometric island per visible triangle, shelf-packed; same interface as `vk_paint.Atlas`."""
+    """One isometric island per visible triangle, shelf-packed; same interface as `bk_paint.Atlas`."""
 
     def __init__(self, side, gutter=1):
         self.side, self.gutter = side, gutter
@@ -115,7 +116,7 @@ def read_levels(path):
     levels = []
     offsets, anchors = None, None
     for lv in range(3):
-        j, blob, prims = vk_glb.level_meshes(path, lv)
+        j, blob, prims = bk_glb.level_meshes(path, lv)
         parts = {}
         for name in ("hull", "turret", "barrel"):
             P, Z, C, N, T = [], [], [], [], []
@@ -162,17 +163,17 @@ def build(path, sheet, photos, side, out_path):
         for name, (mesh, off) in parts.items():
             atlas.collect(f"{name}#{lv}", mesh)
     atlas.pack()
-    surf = vk_paint.Surface(side)
+    surf = bk_paint.Surface(side)
     for lv in (2, 1, 0):  # LOD0 last
-        for pid, name in enumerate(vk_paint.PART_NAMES):
+        for pid, name in enumerate(bk_paint.PART_NAMES):
             mesh, off = levels[lv][name]
             surf.add(atlas, pid, mesh, off, sheet["paint"]["wear"]["edge_angle_deg"], 35.0, colours=mesh.colours, key=f"{name}#{lv}")
-    img, cov = vk_paint.compose(surf, sheet, photos, np.zeros(int((surf.zone >= 0).sum())), atlas.density, "vertex")
+    img, cov = vk_compose.compose(surf, sheet, photos, np.zeros(int((surf.zone >= 0).sum())), atlas.density, "vertex")
     data = []
     for lv, parts in enumerate(levels):
         corner = {}
         for name, (mesh, off) in parts.items():
-            uv = vk_paint.corner_uv_px(atlas, f"{name}#{lv}", mesh) / side
+            uv = bk_paint.corner_uv_px(atlas, f"{name}#{lv}", mesh) / side
             corner[name] = {"pos": mesh.P[mesh.T].reshape(-1, 3), "nrm": mesh.Nc.reshape(-1, 3), "uv": uv.reshape(-1, 2), "tri": len(mesh.T)}
         data.append(corner)
     info = {"side": side, "texels_per_metre": atlas.density, "coverage": round(float(cov.mean()), 4),

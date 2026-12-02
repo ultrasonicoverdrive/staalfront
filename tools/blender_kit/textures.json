@@ -1,0 +1,133 @@
+{
+  "_about": "Texture register of the Blender kit (WP11.8a): every third-party file the Blender tools download, in one place. The tools read their input hashes from here (bk_register.py checks a file against its entry before it is used); the sheets and scripts name an input by `id` only. This file is the list of inputs; assets/LICENSES.md stays the list of shipped files. Licences were read on the page named in `licence_page` on the date in `checked`. Fields: id (unique), kind (texture | asset_pack), site, url (where the file is downloaded), author (or 'not named'), licence, licence_page, checked (dd-mm-yyyy), sha256 (of the file as stored in the download folder), file (path below the tool's download folder), used_by (tool folders under tools/), page (optional, the asset page), note (optional). Unknown keys are refused by the validator.",
+  "version": 1,
+  "entries": [
+    {
+      "id": "ph_rusty_metal_02_diff_1k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/rusty_metal_02/rusty_metal_02_diff_1k.jpg",
+      "page": "https://polyhaven.com/a/rusty_metal_02",
+      "author": "Rob Tuytel", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "01-12-2026",
+      "sha256": "adaf094391518b6afe787a123942110aa88ef521c844f970b124420f5ed5d3d9",
+      "file": "ph_rusty_metal_02/rusty_metal_02_diff_1k.jpg", "used_by": ["vehicles"]
+    },
+    {
+      "id": "acg_rust004_color_1k", "kind": "texture", "site": "ambientCG",
+      "url": "https://ambientcg.com/get?file=Rust004_1K-JPG.zip",
+      "page": "https://ambientcg.com/a/Rust004",
+      "author": "not named", "licence": "CC0 1.0", "licence_page": "https://docs.ambientcg.com/license/", "checked": "01-12-2026",
+      "sha256": "0ba114773b4be1e6e35e175425910b127b7ad17ee582c648650a2dfdb0157ee7",
+      "file": "acg_Rust004/x/Rust004_1K-JPG_Color.jpg", "used_by": ["vehicles"],
+      "note": "the file is inside the zip of `url`; the hash is of the unpacked JPEG"
+    },
+    {
+      "id": "acg_ground103_color_1k", "kind": "texture", "site": "ambientCG",
+      "url": "https://ambientcg.com/get?file=Ground103_1K-JPG.zip",
+      "page": "https://ambientcg.com/a/Ground103",
+      "author": "not named", "licence": "CC0 1.0", "licence_page": "https://docs.ambientcg.com/license/", "checked": "01-12-2026",
+      "sha256": "22650b378d43e7f62bf32c23aebf39a735c5e978ac27fac39827e142e6bd9ddf",
+      "file": "acg_Ground103/x/Ground103_1K-JPG_Color.jpg", "used_by": ["vehicles"],
+      "note": "the file is inside the zip of `url`; the hash is of the unpacked JPEG"
+    },
+    {
+      "id": "ph_grass_ground_diff_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/grass_ground/grass_ground_diff_2k.png",
+      "page": "https://polyhaven.com/a/grass_ground",
+      "author": "Charlotte Baglioni", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "01-12-2026",
+      "sha256": "711341bcef8c1e7317a70e6bb39e1e63878e3946e26c93b78e3835f26bd26620",
+      "file": "grass_ground/grass_ground_diff_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_grass_ground_disp_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/grass_ground/grass_ground_disp_2k.png",
+      "page": "https://polyhaven.com/a/grass_ground",
+      "author": "Charlotte Baglioni", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "01-12-2026",
+      "sha256": "536f0c619ba74e3b29c9d38b7e9dcdcc2d8f597acb6cf297a6c752ec9e90e082",
+      "file": "grass_ground/grass_ground_disp_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_gravel_road_diff_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/gravel_road/gravel_road_diff_2k.png",
+      "page": "https://polyhaven.com/a/gravel_road",
+      "author": "Amal Kumar", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "01-12-2026",
+      "sha256": "a726578e0e085302b4a80c0e273f48d3b6cb0019fef95e4b7532293ee9ed7471",
+      "file": "gravel_road/gravel_road_diff_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_gravel_road_disp_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/gravel_road/gravel_road_disp_2k.png",
+      "page": "https://polyhaven.com/a/gravel_road",
+      "author": "Amal Kumar", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "01-12-2026",
+      "sha256": "5dec89f740f9bb15e88f081aa33a21782bc5baf50abfe7036017574e2d49017a",
+      "file": "gravel_road/gravel_road_disp_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_rock_boulder_cracked_diff_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_boulder_cracked/rock_boulder_cracked_diff_2k.png",
+      "page": "https://polyhaven.com/a/rock_boulder_cracked",
+      "author": "Dario Barresi, Dimitrios Savva", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "4cbb4b82b00f54074762f2b2fcc85d4c6b156e065adee3c1a74164fc5a0828d5",
+      "file": "rock_boulder_cracked/rock_boulder_cracked_diff_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_rock_boulder_cracked_disp_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_boulder_cracked/rock_boulder_cracked_disp_2k.png",
+      "page": "https://polyhaven.com/a/rock_boulder_cracked",
+      "author": "Dario Barresi, Dimitrios Savva", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "57d1a87355a85a5171e5e9d2f14013c03ee89878863b70bd8b380fad1c1fca2d",
+      "file": "rock_boulder_cracked/rock_boulder_cracked_disp_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_wood_floor_deck_diff_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/wood_floor_deck/wood_floor_deck_diff_2k.png",
+      "page": "https://polyhaven.com/a/wood_floor_deck",
+      "author": "Dimitrios Savva", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "26d81fce9114b9d653770382a76c3abc9a48af0f0f3c06ae5dce53855424f278",
+      "file": "wood_floor_deck/wood_floor_deck_diff_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_wood_floor_deck_disp_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/wood_floor_deck/wood_floor_deck_disp_2k.png",
+      "page": "https://polyhaven.com/a/wood_floor_deck",
+      "author": "Dimitrios Savva", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "bac01d56e356669057626dc7374ed512249e4334dabe644e4305a83ad00df612",
+      "file": "wood_floor_deck/wood_floor_deck_disp_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_red_laterite_soil_stones_diff_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/red_laterite_soil_stones/red_laterite_soil_stones_diff_2k.png",
+      "page": "https://polyhaven.com/a/red_laterite_soil_stones",
+      "author": "Amal Kumar", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "5c307a4a880ac51cf0c637ded61cd6d40d51c1d5b6cb968d3a8a60505b4d49b5",
+      "file": "red_laterite_soil_stones/red_laterite_soil_stones_diff_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_red_laterite_soil_stones_disp_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/red_laterite_soil_stones/red_laterite_soil_stones_disp_2k.png",
+      "page": "https://polyhaven.com/a/red_laterite_soil_stones",
+      "author": "Amal Kumar", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "3f0369cd6cc03ae4974e0053683818800dc775823f042767e780246998480793",
+      "file": "red_laterite_soil_stones/red_laterite_soil_stones_disp_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "mh_mpfb2_2_0_18_source", "kind": "asset_pack", "site": "GitHub (makehumancommunity/mpfb2)",
+      "url": "https://github.com/makehumancommunity/mpfb2/archive/d9648f3257a0b9712281d466245f30d656250154.zip",
+      "page": "https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.md",
+      "author": "Joel Palmius / MakeHuman Community",
+      "licence": "bundled data CC0 1.0 (LICENSE.md section C); add-on code GPLv3, a tool that is not shipped; no claim on its output (section D)",
+      "licence_page": "https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.md", "checked": "29-11-2026",
+      "sha256": "a40865ba247e1a1887df44c7f9f1dfa33c511275581997292d480a71d9144822",
+      "file": "mpfb2-d9648f3.zip", "used_by": ["makehuman"],
+      "note": "pinned commit d9648f3257a0b9712281d466245f30d656250154, 46,058,857 bytes; tools/makehuman/README.md builds the extension zip from it; build_soldier.py does not check this hash"
+    },
+    {
+      "id": "mh_system_assets_cc0", "kind": "asset_pack", "site": "MakeHuman Community asset packs",
+      "url": "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip",
+      "page": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html",
+      "author": "MakeHuman Community (makehumancommunity)", "licence": "CC0 1.0",
+      "licence_page": "https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html", "checked": "29-11-2026",
+      "sha256": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
+      "file": "makehuman_system_assets_cc0.zip", "used_by": ["makehuman"],
+      "note": "pack of 2024-04 files as served 29-11-2026, 280,737,770 bytes; build_soldier.py reads the unpacked folder and does not check this hash"
+    }
+  ]
+}
