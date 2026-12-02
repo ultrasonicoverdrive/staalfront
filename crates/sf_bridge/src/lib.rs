@@ -583,6 +583,63 @@ pub fn match_rules(def: &MatchDef) -> Result<sf_sim::MatchRules, String> {
     sf_sim::MatchRules::new(&players).map_err(|e| format!("match rules refused: {e:?}"))
 }
 
+// ---- the mission (WP10.1b, docs/rules/mission.md) ----------------------------------------------
+
+/// The goals of a mission player as the simulation's goals: a role becomes its kind, a building
+/// function the simulation's. The error is a role `defs` does not have (a checked mission has none).
+pub fn mission_goals(goals: &sf_data::mission::Goals, defs: &UnitDefs) -> Result<sf_sim::Goals, String> {
+    use sf_data::mission::Goal as G;
+    let one = |g: &G| -> Result<sf_sim::Goal, String> {
+        Ok(match g {
+            G::NoStanding { function } => sf_sim::Goal::NoStanding(building_function(*function)),
+            G::NoStandingRoles { roles } => sf_sim::Goal::NoStandingKinds(
+                roles
+                    .iter()
+                    .map(|r| {
+                        defs.unit(r)
+                            .map(|u| Kind(u.kind))
+                            .ok_or_else(|| format!("goal: no role \"{r}\""))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?,
+            ),
+            G::NothingLeft => sf_sim::Goal::NothingLeft,
+            G::LastInMatch => sf_sim::Goal::LastInMatch,
+        })
+    };
+    let defeat = goals.defeat.iter().map(one).collect::<Result<Vec<_>, String>>()?;
+    let victory = goals.victory.iter().map(one).collect::<Result<Vec<_>, String>>()?;
+    sf_sim::Goals::new(&defeat, &victory).map_err(|e| format!("goals refused: {e:?}"))
+}
+
+/// The match rules of a mission: every player takes part, with its goals. A mission with `triggers` or
+/// `teams` is refused here, at world build: nothing runs them before WP10.2, and a trigger must never be
+/// silently dead.
+pub fn mission_rules(
+    def: &sf_data::mission::MissionDef,
+    defs: &UnitDefs,
+) -> Result<sf_sim::MatchRules, String> {
+    if !def.triggers.is_empty() || !def.teams.is_empty() {
+        return Err(format!(
+            "mission \"{}\": {} trigger(s) and {} team(s); triggers and teams are not run before \
+             WP10.2, so a mission with them is refused at world build (a trigger must never be silently dead)",
+            def.name,
+            def.triggers.len(),
+            def.teams.len()
+        ));
+    }
+    let players: Vec<sf_sim::PlayerId> =
+        def.players.iter().map(|p| sf_sim::PlayerId(p.id)).collect();
+    let mut rules =
+        sf_sim::MatchRules::new(&players).map_err(|e| format!("match rules refused: {e:?}"))?;
+    for p in &def.players {
+        let goals = mission_goals(&p.goals, defs).map_err(|e| format!("player {}: {e}", p.id))?;
+        rules = rules
+            .with_goals(sf_sim::PlayerId(p.id), goals)
+            .map_err(|e| format!("match rules refused: {e:?}"))?;
+    }
+    Ok(rules)
+}
+
 /// The faction bit of every player of a match file (`World::with_player_factions`), in the order of
 /// the file.
 pub fn match_factions(def: &MatchDef) -> Vec<(sf_sim::PlayerId, u8)> {

@@ -48,6 +48,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use sf_data::map::Map;
 use sf_data::match_def::MatchDef;
+use sf_data::mission::MissionDef;
 use sf_data::movement::MovementCosts;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{Faction, UnitDefs};
@@ -265,6 +266,11 @@ pub struct Scenario {
     /// by [`Scenario::load`], scheduled for tick 0 by [`Scenario::build_world`]. Not part of the file.
     #[serde(skip)]
     pub match_commands: Vec<(PlayerId, Command)>,
+    /// The match rules of the match file read as a mission (WP10.1b, `sf_bridge::mission_rules`): the
+    /// players with their goals, or the refusal (a mission with triggers or teams), which
+    /// [`Scenario::build_world`] reports. Not part of the file.
+    #[serde(skip)]
+    pub match_rules: Option<Result<sf_sim::MatchRules, String>>,
 
     /// Computer opponents (WP9.1a, `docs/rules/ai.md`): `(player: 0, profile: "normal.ron", seed: 1)` makes
     /// player 0 an AI that thinks before every step the runner takes (`run::run`) and schedules its
@@ -1203,12 +1209,16 @@ impl Scenario {
         let scenarios = scenario_file.parent().unwrap_or(Path::new(""));
         let text = std::fs::read_to_string(scenarios.join(dir).join(file))
             .map_err(|e| invalid(e.to_string()))?;
-        let def = MatchDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
+        // Read as a mission (WP10.1b): a match file is one with the default goals.
+        let mission = MissionDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
         let defs = UnitDefs::load(&scenarios.join(dir), &scenarios.join(".."))
             .map_err(|e| invalid(e.to_string()))?;
-        def.check(&defs, (self.map.width, self.map.height))
+        mission
+            .check(&defs, (self.map.width, self.map.height))
             .map_err(|e| invalid(e.to_string()))?;
+        let def = mission.as_match_def();
         self.match_commands = sf_bridge::match_commands(&def, &defs).map_err(invalid)?;
+        self.match_rules = Some(sf_bridge::mission_rules(&mission, &defs));
         self.match_def = Some(def);
         Ok(())
     }
@@ -2092,7 +2102,10 @@ impl Scenario {
                     ],
                 });
             };
-            let rules = sf_bridge::match_rules(def).map_err(ScenarioError::Sim)?;
+            let rules = match &self.match_rules {
+                Some(rules) => rules.clone().map_err(ScenarioError::Sim)?,
+                None => sf_bridge::match_rules(def).map_err(ScenarioError::Sim)?,
+            };
             world = world
                 .with_match(rules)
                 .map_err(|e| ScenarioError::Sim(e.to_string()))?;
