@@ -978,6 +978,15 @@ fn goals_refuse_last_in_match_as_defeat_empty_kinds_and_strangers() {
     );
     assert_eq!(Goals::default().victory(), &[Goal::LastInMatch]);
     assert!(rules(&[P0, P1]).default_goals());
+    assert!(Goals::default().is_default());
+    assert!(!goals(&[Goal::NoStanding(BuildingFunction::Anchor)], &[]).is_default());
+    assert!(!goals(&[], &[Goal::LastInMatch]).is_default());
+    assert!(
+        !rules(&[P0, P1])
+            .with_goals(P1, goals(&[barn()], &[Goal::LastInMatch]))
+            .unwrap()
+            .default_goals()
+    );
 }
 
 #[test]

@@ -32,6 +32,14 @@
 //! standing is removed by the same tick (destruction is required of a world with match rules) or starts
 //! its sale, and a building table never changes.
 //!
+//! **Goals (WP10.1b, `docs/rules/mission.md`).** The rule above is the default goal of every player:
+//! defeat `[NoStanding(Anchor)]`, victory `[LastInMatch]`. A player may be given other goals
+//! ([`MatchRules::with_goals`]): it is defeated when **any** defeat goal holds and wins when **all** its
+//! victory goals hold (an empty list never decides). When every player has the default goals the old
+//! code path (`decide`) runs and the goals are not hashed, so a default world's checksum is the one
+//! from before WP10.1b; otherwise `decide_goals` runs and the goals are in section `Z` and the rules
+//! digest, in canonical (sorted) form.
+//!
 //! **Order and determinism.** Players are kept ascending. The scan reads the columns in slot order and
 //! writes one flag per player; nothing depends on the order the entities were made in. Integers only.
 
@@ -120,6 +128,15 @@ impl Goals {
             defeat: canon(defeat)?,
             victory: canon(victory)?,
         })
+    }
+
+    /// Whether these are [`Goals::default`] (compared without building one: it is asked at every
+    /// checksum and every check of a world with match rules).
+    pub fn is_default(&self) -> bool {
+        matches!(
+            self.defeat.as_slice(),
+            [Goal::NoStanding(BuildingFunction::Anchor)]
+        ) && matches!(self.victory.as_slice(), [Goal::LastInMatch])
     }
 
     /// The defeat goals, sorted.
@@ -212,8 +229,7 @@ impl MatchRules {
     /// Whether every player has the default goals: the rules of WP7.7, decided by the old code path
     /// and hashed exactly as before WP10.1b.
     pub fn default_goals(&self) -> bool {
-        let d = Goals::default();
-        self.goals.iter().all(|g| *g == d)
+        self.goals.iter().all(Goals::is_default)
     }
 
     /// The goals, only when some are not the default (so a default world hashes as before WP10.1b):

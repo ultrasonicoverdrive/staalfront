@@ -17,6 +17,8 @@ const P0: PlayerId = PlayerId(0);
 const P1: PlayerId = PlayerId(1);
 /// Player 1's two power plants and its barracks.
 const TARGETS: [u32; 3] = [7, 8, 9];
+/// The tick the last of them falls, and the match is decided.
+const DECIDED: u64 = 742;
 
 fn scenario() -> Scenario {
     Scenario::load(&scenario_path("goal_roles.ron")).unwrap()
@@ -69,6 +71,7 @@ fn player_1_falls_in_the_tick_its_last_power_plant_or_barracks_falls() {
         }
     }
     let t = all_gone.expect("the tanks destroy all three");
+    assert_eq!(t, Tick(DECIDED));
     assert!(w.match_begun());
     assert_eq!(w.defeats(), &[(P1, t)]);
     assert_eq!(
