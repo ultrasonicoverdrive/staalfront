@@ -47,6 +47,10 @@ pub struct PhotoTileSpec {
     pub file: String,
     /// World size of one repeat of the tile in metres.
     pub tile_m: f32,
+    /// For the resource type (ore): the fill level (0 = empty) this tile is drawn at, as
+    /// `terrain_look.ron` `resource` numbers them. No level = the type's one tile.
+    #[serde(default)]
+    pub level: Option<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -59,6 +63,7 @@ pub struct PhotoConfig {
 #[derive(Clone, Debug)]
 pub struct PhotoTile {
     pub terrain: String,
+    pub level: Option<u8>,
     pub tile_m: f32,
     pub texture: Arc<BaseTexture>,
 }
@@ -73,15 +78,22 @@ pub struct PhotoSet {
 }
 
 impl PhotoConfig {
-    /// Parse and check: at least one tile, unique terrain names, positive sizes, amounts in `0..=1`.
+    /// Parse and check: at least one tile, unique (terrain, level) pairs, positive sizes, amounts in
+    /// `0..=1`, and the levels of a type a full run `0..k` (no gaps). Whether the levelled type is the
+    /// resource type and `k` its level count is only known with `terrain_look.ron`; [`check_levels`]
+    /// checks that where the terrain is built.
     pub fn from_ron(text: &str) -> Result<Self, String> {
         let c: PhotoConfig = ron::from_str(text).map_err(|e| e.to_string())?;
         if c.tiles.is_empty() {
             return Err("no tiles".into());
         }
         for (i, t) in c.tiles.iter().enumerate() {
-            if c.tiles[..i].iter().any(|o| o.terrain == t.terrain) {
-                return Err(format!("{} appears twice", t.terrain));
+            if c.tiles[..i]
+                .iter()
+                .any(|o| o.terrain == t.terrain && o.level == t.level)
+            {
+                let level = t.level.map_or(String::new(), |n| format!(" at level {n}"));
+                return Err(format!("{}{level} appears twice", t.terrain));
             }
             if !(t.tile_m.is_finite() && t.tile_m > 0.0) {
                 return Err(format!("{}: tile_m must be positive", t.terrain));
@@ -89,6 +101,21 @@ impl PhotoConfig {
             if t.file.contains("..") || Path::new(&t.file).is_absolute() {
                 return Err(format!(
                     "{}: file must stay inside the asset root",
+                    t.terrain
+                ));
+            }
+        }
+        for t in &c.tiles {
+            let count = c
+                .tiles
+                .iter()
+                .filter(|o| o.terrain == t.terrain && o.level.is_some())
+                .count();
+            if let Some(n) = t.level
+                && usize::from(n) >= count
+            {
+                return Err(format!(
+                    "{}: levels must run from 0 without gaps (level {n} of {count})",
                     t.terrain
                 ));
             }
@@ -111,7 +138,56 @@ impl PhotoConfig {
     }
 }
 
+/// Checks the levelled tiles against the resource type of `terrain_look.ron`: only the type
+/// `resource` may have levelled tiles, and if it has any it has one for every level `0..levels`.
+/// With no resource type (`None`) no tile may have a level.
+pub fn check_levels<'a>(
+    tiles: impl IntoIterator<Item = (&'a str, Option<u8>)>,
+    resource: Option<(&str, u8)>,
+) -> Result<(), String> {
+    let mut seen = [false; 256];
+    for (terrain, level) in tiles {
+        let Some(n) = level else { continue };
+        match resource {
+            Some((name, _)) if name != terrain => {
+                return Err(format!(
+                    "{terrain} has a level tile but has no fill levels (only {name} has)"
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "{terrain} has a level tile but no type has fill levels"
+                ));
+            }
+            Some((_, levels)) if n >= levels => {
+                return Err(format!(
+                    "{terrain}: level {n} is not below the {levels} fill levels"
+                ));
+            }
+            Some(_) => seen[usize::from(n)] = true,
+        }
+    }
+    let have = seen.iter().filter(|&&b| b).count();
+    if let Some((name, levels)) = resource
+        && have != 0
+        && have != usize::from(levels)
+    {
+        return Err(format!(
+            "{name}: {have} of {levels} fill levels have a tile (a field may not mix photo and generated)"
+        ));
+    }
+    Ok(())
+}
+
 impl PhotoSet {
+    /// [`check_levels`] on this set's tiles.
+    pub fn check_levels(&self, resource: Option<(&str, u8)>) -> Result<(), String> {
+        check_levels(
+            self.tiles.iter().map(|t| (t.terrain.as_str(), t.level)),
+            resource,
+        )
+    }
+
     /// Reads `config/terrain_photo.ron` and its PNGs below `asset_root`.
     pub fn load(asset_root: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(asset_root.join(PHOTO_CONFIG_PATH))
@@ -147,6 +223,7 @@ impl PhotoSet {
             side = tex.width();
             tiles.push(PhotoTile {
                 terrain: spec.terrain.clone(),
+                level: spec.level,
                 tile_m: spec.tile_m,
                 texture: Arc::new(tex),
             });
@@ -158,9 +235,30 @@ impl PhotoSet {
         })
     }
 
-    /// The tile of a terrain type, if it has one.
+    /// The tile of a terrain type, if it has one (the one without a fill level).
     pub fn tile_of(&self, terrain: &str) -> Option<usize> {
-        self.tiles.iter().position(|t| t.terrain == terrain)
+        self.tile_of_level(terrain, None)
+    }
+
+    /// The tile of a terrain type at a fill level (`None` = the type's own tile).
+    pub fn tile_of_level(&self, terrain: &str, level: Option<u8>) -> Option<usize> {
+        self.tiles
+            .iter()
+            .position(|t| t.terrain == terrain && t.level == level)
+    }
+
+    /// The tile a cell of the type draws without any ore state: its own tile, or, for the resource
+    /// type, the tile of its highest fill level (the generated ore look is the full one).
+    pub fn plain_tile_of(&self, terrain: &str) -> Option<usize> {
+        self.tile_of(terrain).or_else(|| {
+            let top = self
+                .tiles
+                .iter()
+                .filter(|t| t.terrain == terrain)
+                .filter_map(|t| t.level)
+                .max()?;
+            self.tile_of_level(terrain, Some(top))
+        })
     }
 
     /// Mean colour (sRGB bytes) of tile `i`, as the minimap test compares it.

@@ -155,6 +155,9 @@ impl ModelBounds {
 pub struct PartAngles {
     pub yaw: f32,
     pub pitch: f32,
+    /// How far the barrel (the pitch joint) has slid back along its own local `-X`, metres in the
+    /// model's frame (WP11.8b recoil). Applied after the pitch, so the barrel slides along its bore.
+    pub recoil: f32,
 }
 
 /// The world matrices of the parts of a level: `unit` is the unit's model
@@ -166,7 +169,10 @@ pub fn pose_parts(unit: Mat4, parts: &[RigPart], angles: PartAngles, out: &mut [
             Joint::Fixed => Mat4::IDENTITY,
             // A positive yaw takes +X to +Z: a negative turn about +Y.
             Joint::Yaw => Mat4::from_rotation_y(-angles.yaw),
-            Joint::Pitch => Mat4::from_rotation_z(angles.pitch),
+            Joint::Pitch => {
+                Mat4::from_rotation_z(angles.pitch)
+                    * Mat4::from_translation(Vec3::new(-angles.recoil, 0.0, 0.0))
+            }
         };
         let parent = part
             .parent

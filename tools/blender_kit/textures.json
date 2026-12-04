@@ -61,6 +61,54 @@
       "file": "gravel_road/gravel_road_disp_2k.png", "used_by": ["terrain"]
     },
     {
+      "id": "ph_rock_boulder_cracked_diff_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_boulder_cracked/rock_boulder_cracked_diff_2k.png",
+      "page": "https://polyhaven.com/a/rock_boulder_cracked",
+      "author": "Dario Barresi, Dimitrios Savva", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "4cbb4b82b00f54074762f2b2fcc85d4c6b156e065adee3c1a74164fc5a0828d5",
+      "file": "rock_boulder_cracked/rock_boulder_cracked_diff_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_rock_boulder_cracked_disp_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/rock_boulder_cracked/rock_boulder_cracked_disp_2k.png",
+      "page": "https://polyhaven.com/a/rock_boulder_cracked",
+      "author": "Dario Barresi, Dimitrios Savva", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "57d1a87355a85a5171e5e9d2f14013c03ee89878863b70bd8b380fad1c1fca2d",
+      "file": "rock_boulder_cracked/rock_boulder_cracked_disp_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_wood_floor_deck_diff_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/wood_floor_deck/wood_floor_deck_diff_2k.png",
+      "page": "https://polyhaven.com/a/wood_floor_deck",
+      "author": "Dimitrios Savva", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "26d81fce9114b9d653770382a76c3abc9a48af0f0f3c06ae5dce53855424f278",
+      "file": "wood_floor_deck/wood_floor_deck_diff_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_wood_floor_deck_disp_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/wood_floor_deck/wood_floor_deck_disp_2k.png",
+      "page": "https://polyhaven.com/a/wood_floor_deck",
+      "author": "Dimitrios Savva", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "bac01d56e356669057626dc7374ed512249e4334dabe644e4305a83ad00df612",
+      "file": "wood_floor_deck/wood_floor_deck_disp_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_red_laterite_soil_stones_diff_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/red_laterite_soil_stones/red_laterite_soil_stones_diff_2k.png",
+      "page": "https://polyhaven.com/a/red_laterite_soil_stones",
+      "author": "Amal Kumar", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "5c307a4a880ac51cf0c637ded61cd6d40d51c1d5b6cb968d3a8a60505b4d49b5",
+      "file": "red_laterite_soil_stones/red_laterite_soil_stones_diff_2k.png", "used_by": ["terrain"]
+    },
+    {
+      "id": "ph_red_laterite_soil_stones_disp_2k", "kind": "texture", "site": "Poly Haven",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/red_laterite_soil_stones/red_laterite_soil_stones_disp_2k.png",
+      "page": "https://polyhaven.com/a/red_laterite_soil_stones",
+      "author": "Amal Kumar", "licence": "CC0 1.0", "licence_page": "https://polyhaven.com/license", "checked": "02-12-2026",
+      "sha256": "3f0369cd6cc03ae4974e0053683818800dc775823f042767e780246998480793",
+      "file": "red_laterite_soil_stones/red_laterite_soil_stones_disp_2k.png", "used_by": ["terrain"]
+    },
+    {
       "id": "mh_mpfb2_2_0_18_source", "kind": "asset_pack", "site": "GitHub (makehumancommunity/mpfb2)",
       "url": "https://github.com/makehumancommunity/mpfb2/archive/d9648f3257a0b9712281d466245f30d656250154.zip",
       "page": "https://github.com/makehumancommunity/mpfb2/blob/d9648f3257a0b9712281d466245f30d656250154/LICENSE.md",

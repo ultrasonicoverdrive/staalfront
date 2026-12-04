@@ -61,6 +61,7 @@ use std::path::Path;
 use sf_data::build_stages::BuildStages;
 use sf_data::damage::{Damage, Stage as DamageStage};
 use sf_data::units::{Category, Faction, IconShape as DataIcon, Model, ModelShape, UnitDefs};
+use sf_data::vehicle_look::VehicleLook;
 use sf_math::render_bridge::{METRES_PER_CELL, cells_to_metres};
 use sf_render::glb::{LoadedPack, MODELS_CONFIG, load_pack_model};
 use sf_render::scene::MeshKind;
@@ -118,6 +119,9 @@ pub struct Roster {
     looks: BTreeMap<u16, RoleLook>,
     /// The class of contact shadow of every role (WP11.7a), from its category.
     shadow_classes: BTreeMap<u16, sf_render::ShadowClass>,
+    /// The drawn pitch of the barrel of every role that has one (WP11.8b), radians, from the pitch of the
+    /// role's first weapon in `vehicle_look.ron`; a role without an entry is level.
+    barrel_pitches: BTreeMap<u16, f32>,
     /// The looks that a faction's `models` entry gives a role, where it has one
     /// that could be used.
     faction_looks: BTreeMap<(u16, Faction), RoleLook>,
@@ -373,6 +377,17 @@ pub fn shadow_class_of(category: Category, hp: u32) -> sf_render::ShadowClass {
         Category::Object if hp == 0 => sf_render::ShadowClass::None,
         _ => sf_render::ShadowClass::Vehicle,
     }
+}
+
+/// The barrel pitch of every role of `defs` whose first weapon `look` raises, radians (WP11.8b).
+fn barrel_pitches_of(defs: &UnitDefs, look: &VehicleLook) -> BTreeMap<u16, f32> {
+    defs.units()
+        .iter()
+        .filter_map(|d| {
+            let pitch = look.pitch_rad(d.weapons.first()?);
+            (pitch != 0.0).then_some((d.kind, pitch))
+        })
+        .collect()
 }
 
 impl Roster {
@@ -725,9 +740,11 @@ impl Roster {
             .iter()
             .map(|d| (d.kind, shadow_class_of(d.category, d.hp)))
             .collect();
+        let barrel_pitches = barrel_pitches_of(defs, &VehicleLook::embedded());
         Ok(Roster {
             looks,
             shadow_classes,
+            barrel_pitches,
             wreck_looks,
             faction_looks,
             variants,
@@ -738,6 +755,17 @@ impl Roster {
             damage: damage.clone(),
             warnings,
         })
+    }
+
+    /// The pitch the barrel of the role `kind` is drawn at (WP11.8b), radians above level: 0 for a role whose
+    /// first weapon has no pitch in `vehicle_look.ron`, and for a kind that is not a role.
+    pub fn barrel_pitch(&self, kind: Kind) -> f32 {
+        self.barrel_pitches.get(&kind.0).copied().unwrap_or(0.0)
+    }
+
+    /// The pitches again from another look (a test with a table of its own).
+    pub fn set_vehicle_look(&mut self, defs: &UnitDefs, look: &VehicleLook) {
+        self.barrel_pitches = barrel_pitches_of(defs, look);
     }
 
     /// The class of contact shadow of the role `kind` (WP11.7a); `None` for a kind that is not a role.
@@ -1620,6 +1648,61 @@ mod tests {
             seen.contains("Infantry") && seen.contains("Vehicle"),
             "{seen:?}"
         );
+    }
+
+    /// The barrel pitch (WP11.8b) of every role comes from its first weapon in `vehicle_look.ron`, and the
+    /// motion the game draws (`runner::view_motion`, the function the picture and the tests share) carries it:
+    /// the siege artillery's howitzer is raised 28 degrees, every other role is level. The literal pins the
+    /// shipped number; the look is also re-read with another number to show the wiring follows the file.
+    #[test]
+    fn the_drawn_motion_carries_the_pitch_of_the_roles_first_weapon() {
+        use sf_data::map::generate::generate_cells;
+        let (defs, mut roster) = built(false);
+        let howitzer = Kind(defs.kind_of("siege_artillery").unwrap());
+        assert_eq!(roster.barrel_pitch(howitzer), 28.0_f32.to_radians());
+        assert_eq!(
+            roster.barrel_pitch(Kind(defs.kind_of("heavy_tank").unwrap())),
+            0.0
+        );
+        assert_eq!(roster.barrel_pitch(Kind(999)), 0.0);
+        let map = generate_cells(256, 256, 1);
+        let config = sf_sim::WorldConfig::new(1).with_map_size(256, 256);
+        let mut world = crate::playfield::make_world(config, &map)
+            .unwrap()
+            .with_units(sf_bridge::unit_table(&defs).unwrap())
+            .unwrap();
+        crate::sandbox::schedule(&mut world, &defs);
+        world.step();
+        let snap = crate::sim_snapshot::SimSnapshot::capture(&world);
+        let pitches = |roster: Roster| {
+            let looks = crate::looks::Looks::Roster {
+                roster: Box::new(roster),
+                crowd: crate::population::Population::new(None),
+            };
+            let mut by_role = std::collections::BTreeMap::new();
+            for (i, v) in snap.views().iter().enumerate() {
+                let id = defs.unit_by_kind(v.kind.0).unwrap().id.clone();
+                by_role.insert(
+                    id,
+                    crate::runner::view_motion(&looks, &snap, i).barrel_pitch(),
+                );
+            }
+            by_role
+        };
+        let shipped = pitches(built(false).1);
+        assert_eq!(shipped["siege_artillery"], 28.0_f32.to_radians());
+        let level: Vec<_> = shipped
+            .iter()
+            .filter(|(role, p)| role.as_str() != "siege_artillery" && **p != 0.0)
+            .collect();
+        assert!(level.is_empty(), "only the howitzer is raised: {level:?}");
+        // Another number in the file reaches the motion: the cannon of the light tank at 5 degrees.
+        let mut look = VehicleLook::embedded();
+        look.pitch_deg.insert("cannon".to_owned(), 5.0);
+        roster.set_vehicle_look(&defs, &look);
+        let changed = pitches(roster);
+        assert_eq!(changed["light_tank"], 5.0_f32.to_radians());
+        assert_eq!(changed["siege_artillery"], 28.0_f32.to_radians());
     }
 
     /// Every structure a player can build has a foundation and a scaffolding model for each of

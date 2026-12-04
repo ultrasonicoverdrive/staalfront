@@ -288,7 +288,11 @@ fn terrains() -> Vec<(String, Vec<[f64; 3]>)> {
                 shown([c[0] * k, c[1] * k, c[2] * k], [0.0, 1.0, 0.0])
             })
             .collect();
-        out.push((format!("{}_photo", t.terrain), px));
+        let name = match t.level {
+            Some(n) => format!("{}{n}_photo", t.terrain),
+            None => format!("{}_photo", t.terrain),
+        };
+        out.push((name, px));
     }
     let ore = looks.look_for("ore");
     for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
@@ -319,6 +323,12 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
             "bridge",
             "grass_photo",
             "road_photo",
+            "rock_photo",
+            "bridge_photo",
+            "ore0_photo",
+            "ore1_photo",
+            "ore2_photo",
+            "ore3_photo",
             "ore0",
             "ore1",
             "ore2",
@@ -371,8 +381,8 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
     for (name, (d, close)) in &worst {
         println!("{name}: smallest mean dE {d:.1}, largest close share {close:.2}");
     }
-    // 6 types, the 2 photo tiles of WP11.10-0 and the 4 ore levels: 12 grounds.
-    assert_eq!(checked, units.len() * 3 * 2 * 12);
+    // 6 types, the 8 photo tiles (WP11.10-0 and 11.10a) and the 4 ore levels: 18 grounds.
+    assert_eq!(checked, units.len() * 3 * 2 * 18);
 }
 
 /// The pixel-level worst case too: no unit's mean body colour lies inside the spread of the
