@@ -343,7 +343,11 @@ fn autosave_follows_game_ticks_and_rotates_through_three_files() {
             settle(&mut r);
         }
     }
-    assert_eq!(when, [1_250, 2_450, 3_650, 4_850], "one every 1200 ticks of game time");
+    assert_eq!(
+        when,
+        [1_250, 2_450, 3_650, 4_850],
+        "one every 1200 ticks of game time"
+    );
     // Rotation: 1, 2, 3, then the oldest again (auto1 holds the fourth).
     let f = files(&r);
     assert_eq!(
