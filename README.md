@@ -55,7 +55,8 @@ zoom, on models and on strategic icons alike. Rules: `docs/rules/selection.md`,
 | C, X, H | stop, scatter, hold position |
 | mouse at a screen edge | scrolls; the cursor shows the direction (8 arrows) |
 | F1, F11 | debug panels, fullscreen |
-| Esc | the pause menu (Resume, Restart, Settings, Main menu, Quit); in a scene without menus (`--crowd`, the demo) it quits |
+| F5, F9 | quick save, quick load of the newest saved game (quick save or autosave); a match only, with no menu open; the files are in `saves/` beside `settings.ron` (`docs/rules/save.md`) |
+| Esc | the pause menu (Resume, Quick save, Load latest save, Restart, Settings, Main menu, Quit); in a scene without menus (`--crowd`, the demo) it quits |
 
 ## Engine demo and benchmark (M0)
 

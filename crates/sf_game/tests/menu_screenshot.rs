@@ -100,6 +100,11 @@ fn the_pause_menu_dims_the_window_and_the_game_panel_and_draws_its_buttons() {
 
     let mut open = menu();
     open.open_pause();
+    // With a saved game, so every button of the pause menu is live and has a button's colour.
+    open.set_live(sf_game::menu::Live {
+        can_load: true,
+        ..Default::default()
+    });
     let (shot, _) = frame_with_menu(&mut r, &open, 1.0);
     save("pause_menu_ui_only.png", &shot);
     // The dim: the colour of the look at its alpha over the background, and over the game's panel too.

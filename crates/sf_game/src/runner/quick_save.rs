@@ -146,7 +146,13 @@ impl Runner {
         self.quick_keys(save, load, was_capturing, menu_open);
     }
 
-    pub(super) fn quick_keys(&mut self, save: bool, load: bool, was_capturing: bool, menu_open: bool) {
+    pub(super) fn quick_keys(
+        &mut self,
+        save: bool,
+        load: bool,
+        was_capturing: bool,
+        menu_open: bool,
+    ) {
         if !(save || load) || was_capturing {
             return;
         }

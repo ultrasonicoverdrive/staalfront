@@ -532,7 +532,11 @@ fn a_quick_load_and_a_restart_count_the_autosave_from_the_new_games_tick() {
     // A new match has run its first tick (the starting objects) when the frame first shows it.
     assert_eq!(r.sim.latest().tick(), Tick(1));
     assert_eq!(r.snap.tick().0, 1);
-    assert_eq!(r.autosave.next(), 1 + 1_200, "a restart counts from its tick");
+    assert_eq!(
+        r.autosave.next(),
+        1 + 1_200,
+        "a restart counts from its tick"
+    );
     assert_eq!(r.autosave.every(), Some(1_200));
 }
 
