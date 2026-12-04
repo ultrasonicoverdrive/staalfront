@@ -4,10 +4,13 @@
 
 use std::path::PathBuf;
 
+use sf_engine::input::{ActionState, Bindings, InputState};
+use sf_engine::winit::event::ElementState;
+use sf_engine::winit::keyboard::KeyCode;
 use sf_headless::savefile;
-use sf_sim::Tick;
+use sf_sim::{PlayerId, Tick};
 
-use super::save_tests::{runner, step_to};
+use super::save_tests::{human_script, runner, step_to};
 use super::*;
 use crate::menu_look::MenuLook;
 use crate::quick_save::{Autosave, Kind, SaveFiles};
@@ -54,13 +57,31 @@ fn settle(r: &mut Runner) -> Vec<Result<SaveDone, String>> {
     let until = Instant::now() + Duration::from_secs(300);
     let mut done = Vec::new();
     while !r.pending_files.is_empty() {
-        done.extend(r.poll_files());
+        for saved in r.poll_files() {
+            // Each file gets its own, explicit modification time, later than every earlier one of the run: the
+            // order of the files never depends on the clock's resolution.
+            if let Ok(d) = &saved {
+                stamp(&d.path);
+            }
+            done.push(saved);
+        }
         assert!(Instant::now() < until, "a save was not answered");
         std::thread::sleep(Duration::from_millis(1));
     }
-    // File times differ by more than a clock tick between two saves.
-    std::thread::sleep(Duration::from_millis(30));
     done
+}
+
+/// Sets the modification time of `path` to one second after the last one `stamp` gave (any test, any thread).
+fn stamp(path: &std::path::Path) {
+    static CLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1_000_000);
+    let at = std::time::UNIX_EPOCH
+        + Duration::from_secs(CLOCK.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
 }
 
 /// The tick a save file holds.
@@ -261,8 +282,8 @@ fn the_quick_keys_with_a_menu_open_only_say_so() {
     let mut r = game("--match m1_ai", &d, 0);
     step_to(&mut r, 30);
     r.menu.open_pause();
-    r.quick_keys(true, false, true);
-    r.quick_keys(false, true, true);
+    r.quick_keys(true, false, false, true);
+    r.quick_keys(false, true, false, true);
     assert!(r.pending_files.is_empty() && !files(&r).dir().exists());
     assert_eq!(
         r.notice_line(Instant::now()),
@@ -271,11 +292,11 @@ fn the_quick_keys_with_a_menu_open_only_say_so() {
     // Closed: the key saves.
     let mut r = game("--match m1_ai", &d, 0);
     step_to(&mut r, 30);
-    r.quick_keys(true, false, false);
+    r.quick_keys(true, false, false, false);
     assert_eq!(settle(&mut r).len(), 1);
     assert!(files(&r).quick_path().exists());
     // No key, nothing.
-    r.quick_keys(false, false, false);
+    r.quick_keys(false, false, false, false);
     assert!(r.pending_files.is_empty());
 }
 
@@ -402,10 +423,20 @@ fn saving_does_not_change_the_simulation() {
     let end = 2_500;
     for line in ["--match m1", "--match m1_ai"] {
         let d = dir("determinism");
-        let mut saving = game(line, &d, 1);
-        let mut plain = game(line, &d, 0);
+        // `--record` makes the sim thread keep the log of the commands it ran; the human's opening of the
+        // pinned `match` scenario is sent into both runs a tick ahead, as clicks are.
+        let line = format!("{line} --record {}", d.0.join("record.ron").display());
+        let mut saving = game(&line, &d, 1);
+        let mut plain = game(&line, &d, 0);
+        let script = human_script();
         saving.tick_autosave(); // counts from tick 0
         for t in (50..=end).step_by(50) {
+            for (tick, command) in script.iter().filter(|(c, _)| *c > t - 50 && *c <= t) {
+                saving
+                    .sim
+                    .send_at(Tick(*tick), PlayerId(0), command.clone());
+                plain.sim.send_at(Tick(*tick), PlayerId(0), command.clone());
+            }
             step_to(&mut saving, t);
             saving.tick_autosave();
             if t == 1_800 {
@@ -434,6 +465,285 @@ fn saving_does_not_change_the_simulation() {
             a.checksum_after(Tick(end - 1)).is_some(),
             "{line}: the run reached the end"
         );
-        assert_eq!(a.commands.len(), b.commands.len(), "{line}: the same log");
+        assert!(
+            !a.commands.is_empty(),
+            "{line}: the match put commands in the log"
+        );
+        assert!(
+            !a.commands.is_empty(),
+            "{line}: the log holds the commands that were sent ({})",
+            a.commands.len()
+        );
+        assert_eq!(a.commands, b.commands, "{line}: the same command log");
     }
+}
+
+// --- Saves asked for and the game that ends --------------------------------------------------------------------
+
+/// A save asked for that the sim thread has not answered when the game is replaced is not written: said once
+/// and counted, never silent (the fresh scene's empty list used to replace it before it was looked at).
+#[test]
+fn a_pending_save_at_a_scene_change_is_said_and_dropped() {
+    let d = dir("dropped");
+    let mut r = game("--match m1_ai", &d, 0);
+    step_to(&mut r, 100);
+    r.quick_save().unwrap();
+    r.request_file(Kind::Auto);
+    assert_eq!(r.pending_files.len(), 2);
+    assert_eq!(r.dropped_files, 0);
+    assert!(r.apply_to_game(vec![Outcome::Restart]).is_empty());
+    assert_eq!(r.dropped_files, 2, "both were reported as not written");
+    assert!(r.pending_files.is_empty());
+    assert!(
+        !files(&r).dir().exists(),
+        "nothing was written for the old game"
+    );
+    // A scene change with nothing waiting says nothing.
+    assert!(r.apply_to_game(vec![Outcome::Restart]).is_empty());
+    assert_eq!(r.dropped_files, 2);
+}
+
+/// A quick load and a restart count the autosave from the tick of the game they start: the old schedule
+/// (counted from the game that ended) is gone.
+#[test]
+fn a_quick_load_and_a_restart_count_the_autosave_from_the_new_games_tick() {
+    let d = dir("autosave_reset");
+    let mut r = game("--match m1_ai", &d, 1);
+    step_to(&mut r, 100);
+    r.quick_save().unwrap();
+    settle(&mut r);
+    step_to(&mut r, 1_000);
+    r.tick_autosave();
+    assert_eq!(r.autosave.next(), 1_000 + 1_200, "counted from tick 1000");
+    r.quick_load().unwrap();
+    assert_eq!(r.sim.latest().tick(), Tick(100));
+    assert_eq!(
+        r.autosave.next(),
+        100 + 1_200,
+        "a load counts from the loaded tick"
+    );
+    // The same game keeps its schedule.
+    r.pristine = false;
+    step_to(&mut r, 700);
+    r.tick_autosave();
+    assert_eq!(r.autosave.next(), 100 + 1_200);
+    // Restart: from tick 0.
+    assert!(r.apply_to_game(vec![Outcome::Restart]).is_empty());
+    // A new match has run its first tick (the starting objects) when the frame first shows it.
+    assert_eq!(r.sim.latest().tick(), Tick(1));
+    assert_eq!(r.snap.tick().0, 1);
+    assert_eq!(r.autosave.next(), 1 + 1_200, "a restart counts from its tick");
+    assert_eq!(r.autosave.every(), Some(1_200));
+}
+
+/// F5 then F9 before the sim thread has answered: the load is refused with a short reason (it would take an
+/// older file in silence), the match is untouched; once the file is written the load takes it.
+#[test]
+fn a_quick_load_right_after_a_quick_save_waits_for_the_file() {
+    let d = dir("busy");
+    let mut r = game("--match m1_ai", &d, 0);
+    step_to(&mut r, 100);
+    r.quick_save().unwrap();
+    settle(&mut r);
+    step_to(&mut r, 200);
+    r.quick_save().unwrap();
+    assert_eq!(r.pending_files.len(), 1);
+    let before = outside(&r);
+    assert_eq!(r.quick_load(), Err(words().save_busy.clone()));
+    assert_eq!(outside(&r), before, "the older file was not loaded");
+    assert_eq!(
+        r.notice_line(Instant::now()),
+        Some("A save is still being made".to_owned())
+    );
+    assert_eq!(r.pending_files.len(), 1, "the save is still on its way");
+    settle(&mut r);
+    step_to(&mut r, 260);
+    r.quick_load().unwrap();
+    assert_eq!(r.sim.latest().tick(), Tick(200), "the newer file");
+}
+
+// --- A match that has a result ------------------------------------------------------------------------------------
+
+/// Takes the opponent's objects (the 11 of `m1`) out of the world at the next tick so the match is decided.
+fn decide(r: &mut Runner) {
+    let now = r.sim.latest().tick().0;
+    for slot in 1..=11 {
+        let id = sf_sim::EntityId::new(slot, 0);
+        r.sim
+            .send_at(Tick(now + 1), PlayerId(0), sf_sim::Command::Despawn { id });
+    }
+    step_to(r, now + 30);
+    assert!(r.snap.match_result().is_some(), "the match has a result");
+}
+
+/// Once the match has a result the autosave stops and a quick save is refused with a short reason; a quick load
+/// still works (the saved game is from before the end).
+#[test]
+fn after_the_match_result_nothing_is_saved_but_a_load_still_works() {
+    let d = dir("over");
+    // Control: undecided, the autosave comes at its tick.
+    let mut r = game("--match m1", &d, 1);
+    r.tick_autosave();
+    step_to(&mut r, 1_300);
+    r.tick_autosave();
+    assert_eq!(r.pending_files.len(), 1, "undecided: the autosave is due");
+    settle(&mut r);
+    // Decided: the same tick, no autosave.
+    let mut r = game("--match m1", &d, 1);
+    step_to(&mut r, 50);
+    r.tick_autosave();
+    r.quick_save().unwrap();
+    settle(&mut r);
+    decide(&mut r);
+    let over = words().save_over.clone();
+    step_to(&mut r, 1_400);
+    r.tick_autosave();
+    assert!(r.pending_files.is_empty(), "no autosave after the result");
+    assert_eq!(r.quick_save(), Err(over.clone()));
+    assert!(r.pending_files.is_empty());
+    assert_eq!(r.notice_line(Instant::now()), Some(over));
+    r.quick_keys(true, false, false, false);
+    assert!(
+        r.pending_files.is_empty(),
+        "the key is refused the same way"
+    );
+    // The save made before the end still loads.
+    assert!(r.quick_load().is_ok());
+    assert_eq!(r.sim.latest().tick(), Tick(50));
+    assert!(r.snap.match_result().is_none());
+}
+
+// --- The keys ---------------------------------------------------------------------------------------------------
+
+/// The action state of a frame where `keys` went down, under `bindings`.
+fn pressed(bindings: &Bindings, keys: &[KeyCode]) -> ActionState {
+    let mut input = InputState::new();
+    input.set_window_size(800, 600);
+    for &k in keys {
+        input.key_event(k, ElementState::Pressed, false);
+    }
+    let mut state = ActionState::default();
+    state.update(&input, bindings);
+    state
+}
+
+/// The mapping from the engine's actions to the two quick keys is the function the frame calls: F5 saves, F9
+/// loads, nothing else does, and a rebound key follows the player's binding.
+#[test]
+fn the_actions_map_to_the_right_quick_key() {
+    let b = Bindings::builtin();
+    assert_eq!(quick_save::quick_pressed(&pressed(&b, &[])), (false, false));
+    assert_eq!(
+        quick_save::quick_pressed(&pressed(&b, &[KeyCode::F5])),
+        (true, false)
+    );
+    assert_eq!(
+        quick_save::quick_pressed(&pressed(&b, &[KeyCode::F9])),
+        (false, true)
+    );
+    assert_eq!(
+        quick_save::quick_pressed(&pressed(&b, &[KeyCode::F6])),
+        (false, false)
+    );
+    // Through the runner: F5 asks for a save, F9 loads it.
+    let d = dir("keys");
+    let mut r = game("--match m1_ai", &d, 0);
+    step_to(&mut r, 40);
+    r.quick_keys_from(&pressed(&b, &[KeyCode::F5]), false, false);
+    assert_eq!(r.pending_files.len(), 1);
+    assert_eq!(r.pending_files[0].kind, Kind::Quick);
+    settle(&mut r);
+    step_to(&mut r, 90);
+    r.quick_keys_from(&pressed(&b, &[KeyCode::F9]), false, false);
+    assert_eq!(r.sim.latest().tick(), Tick(40), "F9 loaded the save");
+    // A rebound key: the player's binding, not F5.
+    let mut s = Settings::default();
+    s.rebind(&b, Action::QuickSave, KeyCode::F6).unwrap();
+    let mine = s.effective_bindings(&b);
+    r.pristine = false;
+    r.quick_keys_from(&pressed(&mine, &[KeyCode::F5]), false, false);
+    assert!(r.pending_files.is_empty(), "F5 is no longer the key");
+    r.quick_keys_from(&pressed(&mine, &[KeyCode::F6]), false, false);
+    assert_eq!(r.pending_files.len(), 1);
+}
+
+/// A key the rebinding waits for is not a quick key. Giving the quick save its own key again ends the wait in
+/// the menu's own handling, and the same frame's actions still show F5 pressed: no save, no line on the screen.
+/// Another action cannot take F5 at all (it is in use) and the wait goes on.
+#[test]
+fn a_key_taken_by_a_rebinding_is_not_a_quick_key() {
+    use crate::menu::{Event, Item};
+    let b = Bindings::builtin();
+    let d = dir("capture");
+    let mut r = game("--match m1_ai", &d, 0);
+    step_to(&mut r, 30);
+    r.menu.set_shipped(b.clone());
+    let out = r.menu.open_pause();
+    r.apply_to_game(out);
+    let out = r.menu.handle(Event::Click(Item::OpenSettings));
+    r.apply_to_game(out);
+    // The quick save is given F5 again: the wait ends, as the frame's menu handling does.
+    let out = r.menu.handle(Event::Click(Item::Rebind(Action::QuickSave)));
+    r.apply_to_game(out);
+    let was_capturing = r.menu.capturing().is_some();
+    assert!(was_capturing);
+    let out = r.menu.handle(Event::Key(KeyCode::F5));
+    r.apply_to_game(out);
+    assert_eq!(r.menu.capturing(), None, "F5 ended the wait");
+    r.notice = None;
+    r.quick_keys_from(
+        &pressed(&b, &[KeyCode::F5]),
+        was_capturing,
+        r.menu.is_open(),
+    );
+    assert!(r.pending_files.is_empty(), "no quick save");
+    assert_eq!(
+        r.notice_line(Instant::now()),
+        None,
+        "and no line on the screen"
+    );
+    // Without the guard the same frame would have said "Close the menu ...": the guard is what stops it.
+    r.quick_keys_from(&pressed(&b, &[KeyCode::F5]), false, r.menu.is_open());
+    assert_eq!(
+        r.notice_line(Instant::now()),
+        Some(words().save_menu_open.clone())
+    );
+    // Another action wanting F5: refused, the wait goes on, still nothing.
+    r.notice = None;
+    let out = r.menu.handle(Event::Click(Item::Rebind(Action::OrderStop)));
+    r.apply_to_game(out);
+    let was_capturing = r.menu.capturing().is_some();
+    r.menu.handle(Event::Key(KeyCode::F5));
+    assert_eq!(r.menu.capturing(), Some(Action::OrderStop));
+    r.quick_keys_from(&pressed(&b, &[KeyCode::F5]), was_capturing, true);
+    assert!(r.pending_files.is_empty());
+    assert_eq!(r.notice_line(Instant::now()), None);
+}
+
+// --- Where the file cannot be written ----------------------------------------------------------------------------
+
+/// A saves folder that cannot be made (its parent is a file): the save fails with the reason on the screen
+/// and in the result, nothing is written and the game goes on.
+#[test]
+fn a_saves_folder_that_cannot_be_made_fails_the_save_and_says_why() {
+    let d = dir("nofolder_made");
+    let blocker = d.0.join("blocker");
+    std::fs::write(&blocker, b"a file, not a folder").unwrap();
+    let mut r = game("--match m1_ai", &d, 0);
+    r.saves = Some(SaveFiles::in_dir(
+        blocker.join("saves"),
+        &MenuLook::embedded().saves,
+    ));
+    step_to(&mut r, 20);
+    r.quick_save().unwrap();
+    let done = settle(&mut r);
+    assert_eq!(done.len(), 1);
+    let e = done[0].as_ref().unwrap_err();
+    assert!(e.starts_with("cannot make "), "{e}");
+    let line = r.notice_line(Instant::now()).unwrap();
+    assert!(line.starts_with("Save failed: cannot make "), "{line}");
+    assert!(r.hitch.saves().is_empty(), "nothing was saved");
+    assert_eq!(std::fs::read(&blocker).unwrap(), b"a file, not a folder");
+    // The game goes on.
+    step_to(&mut r, 30);
 }

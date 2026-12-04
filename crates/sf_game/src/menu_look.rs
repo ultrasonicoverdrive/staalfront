@@ -181,6 +181,10 @@ pub struct Words {
     pub save_replay: String,
     pub save_no_folder: String,
     pub save_menu_open: String,
+    /// A quick load while a save asked for is not written yet.
+    pub save_busy: String,
+    /// A save after the match has a result.
+    pub save_over: String,
     pub restart: String,
     pub main_menu: String,
     pub back: String,
@@ -585,5 +589,49 @@ mod tests {
         assert!(broken("Computer level: {level}", "Computer level").is_err());
         // The unchanged file is fine.
         assert!(broken("width_px: 760", "width_px: 760").is_ok());
+    }
+
+    #[test]
+    fn a_saves_block_that_cannot_work_is_refused() {
+        // A file or folder name must be one plain name: no path parts, no dot names, not empty.
+        for bad in ["a/b.sfsg", "a\\b.sfsg", "..", ".", ""] {
+            let to = format!("quick_file: \"{bad}\"");
+            assert!(
+                broken("quick_file: \"quick.sfsg\"", &to).is_err(),
+                "{bad:?}"
+            );
+            let to = format!("folder: \"{bad}\"");
+            assert!(broken("folder: \"saves\"", &to).is_err(), "{bad:?}");
+            let to = format!("auto_files: [\"auto1.sfsg\", \"{bad}\"]");
+            assert!(
+                broken(
+                    "auto_files: [\"auto1.sfsg\", \"auto2.sfsg\", \"auto3.sfsg\"]",
+                    &to
+                )
+                .is_err(),
+                "{bad:?}"
+            );
+        }
+        // 1 to 9 rotating files, all different from each other and from the quick file.
+        assert!(
+            broken(
+                "auto_files: [\"auto1.sfsg\", \"auto2.sfsg\", \"auto3.sfsg\"]",
+                "auto_files: []"
+            )
+            .is_err()
+        );
+        assert!(
+            broken(
+                "\"auto2.sfsg\", \"auto3.sfsg\"",
+                "\"auto1.sfsg\", \"auto3.sfsg\""
+            )
+            .is_err()
+        );
+        assert!(broken("\"auto3.sfsg\"]", "\"quick.sfsg\"]").is_err());
+        assert!(broken("notice_ms: 3000", "notice_ms: 0").is_err());
+        assert!(broken("autosave_minutes_max: 60", "autosave_minutes_max: 0").is_err());
+        // The shipped default (5) must be within the maximum.
+        assert!(broken("autosave_minutes_max: 60", "autosave_minutes_max: 4").is_err());
+        assert!(broken("autosave_minutes_max: 60", "autosave_minutes_max: 90").is_ok());
     }
 }

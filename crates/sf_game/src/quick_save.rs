@@ -170,6 +170,11 @@ impl Autosave {
         self.every
     }
 
+    /// The tick from which the next autosave is due (meaningless when off).
+    pub fn next(&self) -> u64 {
+        self.next
+    }
+
     /// Takes a new interval (the settings changed) and counts from `tick` again; the same interval keeps the
     /// schedule.
     pub fn set_minutes(&mut self, minutes: u32, tick: u64) {

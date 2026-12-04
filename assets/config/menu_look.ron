@@ -167,6 +167,8 @@
         save_replay: "A replay cannot be saved or loaded",
         save_no_folder: "No folder for saved games is known",
         save_menu_open: "Close the menu to use the quick keys",
+        save_busy: "A save is still being made",
+        save_over: "The match is over, nothing more to save",
         restart: "Restart",
         main_menu: "Main menu",
         back: "Back",

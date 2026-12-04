@@ -123,7 +123,7 @@ fn saved_log(exit: &SimExit) -> Vec<savefile::LoggedCommand> {
 }
 
 /// The script of the pinned `match` scenario for player 0 (the human's opening: build, produce, rally).
-fn human_script() -> Vec<(u64, Command)> {
+pub(super) fn human_script() -> Vec<(u64, Command)> {
     let s = sf_headless::scenario::Scenario::load(&assets().join("scenarios/match.ron")).unwrap();
     s.build_world()
         .unwrap()

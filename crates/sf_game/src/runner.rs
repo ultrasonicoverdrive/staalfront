@@ -423,6 +423,8 @@ pub struct Runner {
     autosave: crate::quick_save::Autosave,
     /// Quick saves and autosaves the sim thread has not answered yet (WP13.3a); they belong to its thread.
     pending_files: Vec<quick_save::PendingFile>,
+    /// How many saves asked for were dropped, unwritten, because their game ended (WP13.3a). Shell: only counted.
+    dropped_files: usize,
     /// The line about the last save or load and when it was said (WP13.3a, [`Runner::notice_line`]).
     notice: Option<(String, Instant)>,
     /// Set when the renderer could not start or a frame failed; `main` then
@@ -748,6 +750,7 @@ impl Runner {
             saves: None,
             autosave: crate::quick_save::Autosave::new(0, 0),
             pending_files: Vec::new(),
+            dropped_files: 0,
             notice: None,
             failed,
         };
@@ -997,6 +1000,7 @@ impl Runner {
             saves: _,
             autosave: _,
             notice: _,
+            dropped_files: _,
             zoom_bands: _,
             icons_on: _,
             // The shell.
@@ -1092,7 +1096,9 @@ impl Runner {
         self.warn_pending_save("the game it was asked for ended");
         self.pending_save = pending_save;
         self.save_identity = save_identity;
-        // The quick saves still waiting end with their thread; the autosave counts from the new game's tick.
+        // The quick saves still waiting end with their thread: said (and cleared) before the fresh, empty list
+        // takes their place.
+        self.drop_pending_files();
         self.pending_files = pending_files;
         self.options = options;
         // The sidebar is the HUD's, which stays; a new scene starts on its default tab at the top.
@@ -1103,7 +1109,8 @@ impl Runner {
         self.fx_sound.reset();
         self.unit_voices.reset();
         self.reset_announcer();
-        self.drop_pending_files();
+        // The autosave counts from the new game's tick.
+        self.reset_autosave();
     }
 
     /// Starts the announcer again for the scene the runner holds: a loaded game (`options.load`, WP13.1e-3) is
@@ -3229,16 +3236,14 @@ impl App for Runner {
             .frame(ctx, &mut self.camera, &self.snap, &self.ghosts, stats, menu);
         // Clicks on the menu, Esc and the key a rebinding waits for (WP11.5a). A choice may swap the
         // scene (a restart): from here on the frame is the new one's.
+        let was_capturing = self.menu.capturing().is_some();
         self.handle_menu(ctx);
         // The quick keys (WP13.3a): F5 and F9 by default; with a menu open they only say so.
-        let (quick_save, quick_load) = {
-            let actions = ctx.actions();
-            (
-                actions.pressed(Action::QuickSave),
-                actions.pressed(Action::QuickLoad),
-            )
-        };
-        self.quick_keys(quick_save, quick_load, menu_was_open || self.menu.is_open());
+        self.quick_keys_from(
+            ctx.actions(),
+            was_capturing,
+            menu_was_open || self.menu.is_open(),
+        );
         // Whatever the menu did, nothing below is for the game while it was open or is now.
         let menu_open = menu_was_open || self.menu.is_open();
         let scripted = self.scripted_pose(now);
