@@ -486,11 +486,12 @@ mod tests {
                 "Orders",
                 "Building and production",
                 "Selection",
+                "Saving",
                 "Window and tools"
             ]
         );
         let rows: usize = l.key_groups.iter().map(|g| g.rows.len()).sum();
-        assert_eq!(rows, 31);
+        assert_eq!(rows, 33);
         let w = &l.words;
         assert_eq!(
             (&*w.game_title, &*w.paused_title, &*w.settings_title),

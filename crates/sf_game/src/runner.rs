@@ -21,6 +21,8 @@ use std::path::PathBuf;
 #[cfg(test)]
 mod anim_tests;
 mod quick_save;
+#[cfg(test)]
+mod quick_save_tests;
 mod save;
 #[cfg(test)]
 mod save_tests;

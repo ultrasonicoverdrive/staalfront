@@ -59,7 +59,7 @@ impl Runner {
     }
 
     /// Asks the sim thread for a save of `kind`; the file is written by [`Runner::poll_files`].
-    fn request_file(&mut self, kind: Kind) {
+    pub(super) fn request_file(&mut self, kind: Kind) {
         let request = self.sim.request_save();
         self.pending_files.push(PendingFile { request, kind });
     }
