@@ -24,7 +24,7 @@ fn check(name: &str) {
         &scenario,
         &options,
         |p: SavePoint<'_>| {
-            if p.world.tick().0 % EVERY != 0 {
+            if !p.world.tick().0.is_multiple_of(EVERY) {
                 return;
             }
             bytes += p.world.save().expect("the world saves").len();

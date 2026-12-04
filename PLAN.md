@@ -599,6 +599,7 @@ See §9 for the design.
   *WP13.1h (29-11-2026): done: the 13.1h points in one table in `docs/rules/save.md` ("WP13.1h: hand-made files"); route ticket 0, future AI ids and a match path outside the assets refused; a seeded mutation sweep over real saves (each loaded mutant run, saved, reloaded and run again to the same checksum, with a time limit per mutant) found no failure. Nothing left for a 13.1h-2.*
 - WP13.2 Replays = start state + command log; playback at various speeds.
 - WP13.3 Quick save, autosave, version migration of save files.
+  *Split (orchestrator, 02-12-2026): **13.3a** in-game quick save (F5), quick load (F9), a rotating autosave and two pause-menu entries, no change to the save format (`docs/rules/save.md` "WP13.3a"); **13.3b** a load list with names and dates, and version migration of old save files.*
 
 ### Phase 14 — Multiplayer (optional, after M2; **parked** by decision Tijmen 22-10-2026)
 - WP14.1 **[xhigh]** Deterministic lockstep over UDP (or QUIC), command delay, ping-compensated.

@@ -1338,7 +1338,7 @@ debug build; the hitch log's `saves` holds the same line), and `sf_game --load g
 sets its own camera, so the shots show the loaded world, fog and minimap, not the restored camera, which
 `ghosts_and_camera_come_back_and_the_selection_is_empty` checks).
 
-**Not yet** (the UI WP): a save from a menu or a key, file places and names, autosaves. Hand-made files and the
+**Not yet** (the UI WP; the key, the pause menu and autosave came with WP13.3a, "WP13.3a" below): a load list with file names. Hand-made files and the
 generation check of the AI's remembered ids were WP13.1h ("WP13.1h: hand-made files" below).
 
 ## WP13.1h: hand-made files
@@ -1393,6 +1393,46 @@ test. What it does not show: memory use (not measured), and anything past 12 tic
 tick 61, four cut points and four flips per section, the mutant counts per kind pinned, and
 `a_known_bad_world_mutant_is_refused`. Full, ignored (release): `orders`, `destruction`, `repair_sell`, `silo`,
 `vision`, `ai_raid` at ticks 61, 197 and 401, every cut point, 64 flips per section.
+
+## WP13.3a: quick save, quick load and autosave
+
+In-game saving without a menu of files. The save format (`SFSG`, its sections and version) and `sf_sim` and `sf_ai` are unchanged; this is
+the host (`crates/sf_game/src/quick_save.rs` for the pure parts, `runner/quick_save.rs` for the runner). WP13.3b adds a load list with names and dates and
+migration of old files.
+
+* **Where.** The saves folder lies beside the settings file: `<folder of settings.ron>/saves/`, so on Linux
+  `$XDG_CONFIG_HOME/staalfront/saves/` (else `~/.config/staalfront/saves/`), on Windows `%APPDATA%\Staalfront\saves\`, on macOS
+  `~/Library/Application Support/Staalfront/saves/`; `STAALFRONT_SETTINGS` moves it with the settings file. Files: `quick.sfsg` and `auto1.sfsg` to
+  `auto3.sfsg`. Names, the folder and the notice time are `assets/config/menu_look.ron` (`saves`), pinned by
+  `the_shipped_names_and_numbers_are_pinned`. With no settings file (the benchmark, the demo, a `--shots` run without `STAALFRONT_SETTINGS`)
+  there is no folder and both keys say "No folder for saved games is known".
+* **Quick save** (`Action::QuickSave`, default F5, also the pause menu's "Quick save"): `SimHandle::request_save()`, which the sim thread answers
+  between two ticks whether the game is held or not and which only reads the world (`save_parts` takes `&self`); the runner writes the file once per
+  frame with the same atomic `write_save` as `--save-at` (`poll_files`), names it `quick.sfsg`, prints the usual `save:` line, notes it in the hitch
+  log and shows "Game saved" under the top bar for 3 s (`notice_ms`); a failure shows "Save failed: <reason>". No voice line.
+* **Quick load** (`Action::QuickLoad`, default F9, "Load latest save"): takes the newest file by modification time of `quick.sfsg` and the
+  autosaves (`SaveFiles::latest`, a folder with such a name is no file) and goes through `Runner::load`, the path of `--load` (so the match and the AI
+  level are the file's, and a refused load leaves the running match as it was and says "Load failed: <reason>"). F9 and F5 are free in the shipped
+  `input.ron` (F1 debug, F11 fullscreen); a test that rebinds fullscreen to F9 was changed to F8.
+* **Autosave.** Every `autosave_minutes` minutes of game time, counted in sim ticks (20 per second, so 6000 ticks at the default of 5) of the
+  snapshot the frame shows, never by a wall clock (`Autosave::due`); a held game passes no ticks and so no time. The next one is due one interval after the
+  frame that asked, so it is not exact to the tick (the save is of the tick the sim thread has reached when it answers). A rotating set of three: the
+  slot with no file, else the one written longest ago, worked out when the file is written (`SaveFiles::next_auto`). The interval counts again from the
+  loaded game's tick after a load or a restart. `autosave_minutes` is in `settings.ron` (default 5, `defaults.autosave_minutes`; 0 = off; above 60,
+  `saves.autosave_minutes_max`, it is brought down to 60 with a warning at the start, `the_autosave_interval_defaults_to_five_minutes_and_is_range_checked`).
+  **No slider in the settings menu**: the settings screen has no page that fits it, so it is the file only.
+* **Refused** (`scene_refusal`, a short line on the screen and nothing else): the sandbox and the crowd ("Only a match can be saved and loaded"), a
+  `--replay` ("A replay cannot be saved or loaded"), a game the start menu has not started, and no saves folder. With any menu open the keys only say
+  "Close the menu to use the quick keys"; a key that a rebinding waits for is not a quick key. Autosave never asks in those scenes.
+* **Determinism.** A save only reads. `saving_does_not_change_the_simulation` (runner level, `m1` and `m1_ai`: autosave every minute plus a quick save, the
+  checksum after every tick equal to a game that never saves, the same log) and `tools/sf_headless/tests/save_quick.rs` (`ai_raid` and `ai_economy`
+  with a save of the world and of every AI at every third tick: the committed pin, the AI digests and the AIs' commands of the run without saves).
+  A save that adds a command to the sim is caught by the first; one that only steps one more tick is not visible at all (ticks are ticks), which is why the
+  mutation of that test is the added command.
+* **Not done.** A load list with names and dates, migration of old files (13.3b); a settings-menu row for the interval; a screenshot of the
+  "Game saved" line; autosave while the match result is shown is not stopped; a quick save is not cleaned up when a game is lost.
+* **Tests**: `quick_save/tests.rs` (paths, rotation, newest, schedule), `runner/quick_save_tests.rs` (round trip, newest, refused loads leave the game
+  untouched, refusals, menu open, pause entries, autosave interval and rotation, determinism), the menu and settings tests named in `menus.md`.
 
 ## The test world
 
