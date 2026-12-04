@@ -26,6 +26,8 @@ mod save;
 mod save_tests;
 #[cfg(test)]
 mod terrain_photo_tests;
+#[cfg(test)]
+mod vehicle_look_tests;
 
 pub use save::{SaveDone, prepare_load, write_atomic};
 use std::sync::Arc;
@@ -284,6 +286,8 @@ pub struct Runner {
     ghosts: crate::fog_view::GhostBook,
     /// Which clip each skinned unit plays (WP11.7e-2); does nothing while no model is skinned.
     anims: crate::anim_book::AnimBook,
+    /// Which barrels are sliding back after a shot (WP11.8b).
+    recoils: crate::recoil::Recoils,
     /// The fog version the terrain and the minimap show (WP8.3, WP8.4): uploaded only when it changes.
     fog_applied: crate::fog_view::FogApplied,
     /// When the last snapshot that showed the sim behind its clock arrived:
@@ -675,6 +679,7 @@ impl Runner {
             ),
             ghosts,
             anims,
+            recoils: crate::recoil::Recoils::embedded(),
             terrain_photo: None,
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
@@ -956,6 +961,7 @@ impl Runner {
             ore_view,
             ghosts,
             anims,
+            recoils,
             fog_applied,
             behind_seen,
             instancer,
@@ -1050,6 +1056,7 @@ impl Runner {
         // A new game remembers no ghosts and has shown no fog yet (WP8.3).
         self.ghosts = ghosts;
         self.anims = anims;
+        self.recoils = recoils;
         self.fog_applied = fog_applied;
         self.behind_seen = behind_seen;
         self.instancer = instancer;
@@ -1405,7 +1412,9 @@ pub fn motion_of(looks: &Looks, snap: &SimSnapshot, v: &EntityView) -> Motion {
         v.facing,
     )
     .with_id(UnitId::from_parts(v.id.index(), v.id.generation()))
-    .with_shadow_class(looks.shadow_class(v));
+    .with_shadow_class(looks.shadow_class(v))
+    // The barrel's fixed elevation by its weapon (WP11.8b).
+    .with_barrel_pitch(looks.barrel_pitch(v));
     // A turret the simulation turns (WP4.5) drives the model's turret part.
     match v.turret {
         Some(t) => motion.with_turret(t.prev_facing, t.facing),
@@ -2554,6 +2563,30 @@ impl Runner {
         };
     }
 
+    /// The barrels still sliding back from earlier shots are drawn this far back at `clock` (WP11.8b);
+    /// the muzzle anchors the effects ask for follow them. Before the frame is built.
+    fn apply_recoils(&mut self, clock: f64) {
+        // A slot that was recoiling can be a wreck's slot by now (the entity list shrank): wrecks do not recoil.
+        let first_wreck = crate::looks::first_wreck_slot(&self.snap);
+        self.instancer.set_recoils(
+            self.recoils
+                .offsets(clock)
+                .iter()
+                .copied()
+                .filter(|&(slot, _)| slot < first_wreck),
+        );
+    }
+
+    /// The shots the effects showed this frame start their shooters' recoil at `clock` (WP11.8b). After
+    /// the effects of the frame are built.
+    fn note_recoils(&mut self, clock: f64) {
+        self.recoils.on_fire(
+            self.fx.shown(),
+            crate::looks::first_wreck_slot(&self.snap),
+            clock,
+        );
+    }
+
     /// This frame's particles and tracers (WP5.6a): the events the sim thread queued since the last
     /// frame, the wrecks and the projectiles of the snapshot, at the zoom `build_units` just chose,
     /// handed to the renderer.
@@ -3238,10 +3271,12 @@ impl App for Runner {
             });
             let cursor = cursor.filter(|_| !menu_open);
             let clock = self.anims.clock_at(self.snap.tick().0, alpha);
+            self.apply_recoils(clock);
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
-            // The shots this frame showed start their shooters' `fire` clips (WP11.7e-2).
+            // The shots this frame showed start their shooters' `fire` clips (WP11.7e-2) and their recoil.
             self.anims.on_fire(self.fx.shown(), clock);
+            self.note_recoils(clock);
             self.mark_selection();
             self.draw_cargo();
             self.draw_ghost();

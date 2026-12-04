@@ -140,6 +140,7 @@ pub mod population;
 pub mod production_view;
 pub mod quick_save;
 pub mod rally;
+pub mod recoil;
 pub mod record;
 pub mod repair_mode;
 pub mod repair_view;

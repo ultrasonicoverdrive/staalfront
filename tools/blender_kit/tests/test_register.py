@@ -26,6 +26,12 @@ PINNED = {
     "ph_grass_ground_disp_2k": "536f0c619ba74e3b29c9d38b7e9dcdcc2d8f597acb6cf297a6c752ec9e90e082",
     "ph_gravel_road_diff_2k": "a726578e0e085302b4a80c0e273f48d3b6cb0019fef95e4b7532293ee9ed7471",
     "ph_gravel_road_disp_2k": "5dec89f740f9bb15e88f081aa33a21782bc5baf50abfe7036017574e2d49017a",
+    "ph_rock_boulder_cracked_diff_2k": "4cbb4b82b00f54074762f2b2fcc85d4c6b156e065adee3c1a74164fc5a0828d5",
+    "ph_rock_boulder_cracked_disp_2k": "57d1a87355a85a5171e5e9d2f14013c03ee89878863b70bd8b380fad1c1fca2d",
+    "ph_wood_floor_deck_diff_2k": "26d81fce9114b9d653770382a76c3abc9a48af0f0f3c06ae5dce53855424f278",
+    "ph_wood_floor_deck_disp_2k": "bac01d56e356669057626dc7374ed512249e4334dabe644e4305a83ad00df612",
+    "ph_red_laterite_soil_stones_diff_2k": "5c307a4a880ac51cf0c637ded61cd6d40d51c1d5b6cb968d3a8a60505b4d49b5",
+    "ph_red_laterite_soil_stones_disp_2k": "3f0369cd6cc03ae4974e0053683818800dc775823f042767e780246998480793",
     "mh_mpfb2_2_0_18_source": "a40865ba247e1a1887df44c7f9f1dfa33c511275581997292d480a71d9144822",
     "mh_system_assets_cc0": "b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107",
 }
@@ -57,7 +63,8 @@ class RegisterFile(unittest.TestCase):
             for t in e["used_by"]:
                 used.setdefault(t, []).append(e["id"])
         self.assertEqual(sorted(used["vehicles"]), ["acg_ground103_color_1k", "acg_rust004_color_1k", "ph_rusty_metal_02_diff_1k"])
-        self.assertEqual(len(used["terrain"]), 4)
+        # WP11.10a: grass, road, rock, bridge and the ore ground, a diffuse and a height map each.
+        self.assertEqual(len(used["terrain"]), 10)
         self.assertEqual(sorted(used["makehuman"]), ["mh_mpfb2_2_0_18_source", "mh_system_assets_cc0"])
 
     def test_the_vehicle_sheet_uses_register_ids_only(self):
@@ -69,15 +76,18 @@ class RegisterFile(unittest.TestCase):
             self.assertIn("vehicles", reg[i]["used_by"])
             self.assertIn("sha256", reg[i])
 
-    def test_the_terrain_script_hashes_equal_the_register(self):
-        # tools/terrain/build_tiles.py keeps its own copy of these hashes until WP11.10a moves it to
-        # the register; until then this test keeps the two from drifting apart.
+    def test_the_terrain_script_takes_its_hashes_from_the_register(self):
+        # Since WP11.10a tools/terrain/build_tiles.py keeps no hash of its own: it names each source,
+        # reads the ids ph_<src>_diff_2k and ph_<src>_disp_2k and checks them through bk_register.
         src = open(os.path.join(REPO, "tools", "terrain", "build_tiles.py"), encoding="utf-8").read()
+        self.assertEqual(re.findall(r"[0-9a-f]{64}", src), [])
+        self.assertIn("bk_register.resolve(", src)
+        sources = set(re.findall(r'"src": "([a-z0-9_]+)"', src))
+        self.assertEqual(sources, {"grass_ground", "gravel_road", "rock_boulder_cracked", "wood_floor_deck", "red_laterite_soil_stones"})
         reg = bk_register.load_register()
-        found = re.findall(r'"(diff_sha|disp_sha)": "([0-9a-f]{64})"', src)
-        self.assertEqual(len(found), 4)
-        registered = {e["sha256"] for e in reg.values() if "terrain" in e["used_by"]}
-        self.assertEqual({h for _, h in found}, registered)
+        wanted = {"ph_%s_%s_2k" % (s, k) for s in sources for k in ("diff", "disp")}
+        terrain = {i for i, e in reg.items() if "terrain" in e["used_by"]}
+        self.assertEqual(wanted, terrain)
 
 
 class RegisterValidation(unittest.TestCase):

@@ -126,8 +126,8 @@ pub struct Options {
     /// and die follow what its units do. Presentation only; off, every role looks as it did.
     pub anim_trial: bool,
     /// `--terrain-photo` (WP11.10-0, dev switch): the terrain types that `assets/config/terrain_photo.ron`
-    /// names (grass, road) are drawn from the photo tiles. Presentation only; off, the terrain is
-    /// drawn as it was.
+    /// names (grass, road, rock, bridge and the four ore fill levels since WP11.10a) are drawn from the
+    /// photo tiles. Presentation only; off, the terrain is drawn as it was.
     pub terrain_photo: bool,
     /// `--vehicle-trial` (WP11.8-0, dev look entry): the role named by `assets/config/vehicle_trial.ron`
     /// (the heavy tank) is drawn with the Blender-made model of `assets/source/vehicles/`. Presentation
