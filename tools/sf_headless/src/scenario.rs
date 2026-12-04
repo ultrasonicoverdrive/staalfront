@@ -266,11 +266,12 @@ pub struct Scenario {
     /// by [`Scenario::load`], scheduled for tick 0 by [`Scenario::build_world`]. Not part of the file.
     #[serde(skip)]
     pub match_commands: Vec<(PlayerId, Command)>,
-    /// The match rules of the match file read as a mission (WP10.1b, `sf_bridge::mission_rules`): the
-    /// players with their goals, or the refusal (a mission with triggers or teams), which
-    /// [`Scenario::build_world`] reports. Not part of the file.
+    /// The goals of the match file read as a mission (WP10.1b, `sf_bridge::mission_rules`): the players
+    /// whose goals are not the default, with their goals, or the refusal (a mission with triggers or
+    /// teams), which [`Scenario::build_world`] reports. The players themselves come from `match_def`, so
+    /// a test that edits `match_def` keeps working. Not part of the file.
     #[serde(skip)]
-    pub match_rules: Option<Result<sf_sim::MatchRules, String>>,
+    pub match_goals: Option<Result<Vec<(PlayerId, sf_sim::Goals)>, String>>,
 
     /// Computer opponents (WP9.1a, `docs/rules/ai.md`): `(player: 0, profile: "normal.ron", seed: 1)` makes
     /// player 0 an AI that thinks before every step the runner takes (`run::run`) and schedules its
@@ -1218,7 +1219,18 @@ impl Scenario {
             .map_err(|e| invalid(e.to_string()))?;
         let def = mission.as_match_def();
         self.match_commands = sf_bridge::match_commands(&def, &defs).map_err(invalid)?;
-        self.match_rules = Some(sf_bridge::mission_rules(&mission, &defs));
+        self.match_goals = Some(sf_bridge::mission_rules(&mission, &defs).map(|rules| {
+            rules
+                .players()
+                .iter()
+                .filter_map(|&p| {
+                    rules
+                        .goals(p)
+                        .filter(|g| !g.is_default())
+                        .map(|g| (p, g.clone()))
+                })
+                .collect()
+        }));
         self.match_def = Some(def);
         Ok(())
     }
@@ -2102,10 +2114,14 @@ impl Scenario {
                     ],
                 });
             };
-            let rules = match &self.match_rules {
-                Some(rules) => rules.clone().map_err(ScenarioError::Sim)?,
-                None => sf_bridge::match_rules(def).map_err(ScenarioError::Sim)?,
-            };
+            let mut rules = sf_bridge::match_rules(def).map_err(ScenarioError::Sim)?;
+            if let Some(goals) = &self.match_goals {
+                for (player, g) in goals.clone().map_err(ScenarioError::Sim)? {
+                    rules = rules
+                        .with_goals(player, g)
+                        .map_err(|e| ScenarioError::Sim(format!("match rules refused: {e:?}")))?;
+                }
+            }
             world = world
                 .with_match(rules)
                 .map_err(|e| ScenarioError::Sim(e.to_string()))?;

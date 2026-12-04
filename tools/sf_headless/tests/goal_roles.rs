@@ -9,7 +9,7 @@ use common::scenario_path;
 use sf_headless::cli::parse_checksum;
 use sf_headless::run::{RunOptions, run};
 use sf_headless::scenario::Scenario;
-use sf_sim::{EntityId, Goal, Goals, Kind, MatchResult, MatchRules, PlayerId, Tick, Verdict};
+use sf_sim::{EntityId, Goal, Kind, MatchResult, PlayerId, Tick, Verdict};
 
 const EXPECTED: &str = include_str!("../../../assets/scenarios/goal_roles.expected");
 
@@ -35,16 +35,19 @@ fn the_final_checksum_is_the_pinned_value() {
 #[test]
 fn the_mission_gives_player_1_its_roles_goal_and_player_0_the_default() {
     let s = scenario();
-    let rules = s.match_rules.clone().unwrap().unwrap();
-    assert_eq!(rules.goals(P0), Some(&Goals::default()));
-    let g1 = rules.goals(P1).unwrap();
+    let goals = s.match_goals.clone().unwrap().unwrap();
+    // Only player 1's goals are not the default.
+    assert_eq!(goals.len(), 1);
+    let rules = s.build_world().unwrap();
+    assert_eq!(rules.match_players(), &[P0, P1]);
+    let (p, g1) = &goals[0];
+    assert_eq!(*p, P1);
     // power_plant is kind 1, barracks kind 3 in the frozen definitions.
     assert_eq!(
         g1.defeat(),
         &[Goal::NoStandingKinds(vec![Kind(1), Kind(3)])]
     );
     assert_eq!(g1.victory(), &[Goal::LastInMatch]);
-    assert!(!rules.default_goals());
 }
 
 #[test]
@@ -90,7 +93,7 @@ fn player_1_falls_in_the_tick_its_last_power_plant_or_barracks_falls() {
 fn with_the_default_goals_the_same_world_has_no_result() {
     // Player 1 never owns a construction centre: under the default goals the match never begins.
     let mut s = scenario();
-    s.match_rules = Some(Ok(MatchRules::new(&[P0, P1]).unwrap()));
+    s.match_goals = None;
     let mut w = s.build_world().unwrap();
     for _ in 0..s.ticks {
         w.step();
