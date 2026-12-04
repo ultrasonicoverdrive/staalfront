@@ -157,7 +157,7 @@ impl Goals {
                 match g {
                     Goal::NoStanding(f) => {
                         h.write_u8(0);
-                        h.write_u8(*f as u8);
+                        h.write_u8(f.number());
                     }
                     Goal::NoStandingKinds(kinds) => {
                         h.write_u8(1);
@@ -340,8 +340,9 @@ impl World {
     /// the weapon table and the destruction settings (a world in which nothing is destroyed or
     /// nothing is armed has no match to decide): [`ConfigError::Match`] after the world has started,
     /// twice, without those, without a building table that has a construction centre (the kind of
-    /// function [`BuildingFunction::Anchor`]: without one nobody could stay in the match), or for a
-    /// player list [`MatchRules::new`] refuses.
+    /// function [`BuildingFunction::Anchor`]: the default goals ask for one; WP10.1b keeps the
+    /// requirement also when no player's goals need it), or for a player list [`MatchRules::new`]
+    /// refuses.
     pub fn with_match(mut self, rules: MatchRules) -> Result<World, crate::world::ConfigError> {
         if self.tick != Tick::ZERO
             || self.entities.len() != 0
@@ -537,27 +538,28 @@ impl World {
         let players = &outcome.rules.players;
         let goals = &outcome.rules.goals;
         let n = players.len();
-        let defeated_before: Vec<bool> = players
-            .iter()
-            .map(|p| outcome.defeats.iter().any(|d| d.0 == *p))
-            .collect();
-        // The questions of each player still in, in goal order (defeat, then victory), without doubles.
-        let mut asks: Vec<Vec<Question<'_>>> = Vec::with_capacity(n);
+        let mut defeated_before = [false; MAX_MATCH_PLAYERS];
+        for (p, player) in players.iter().enumerate() {
+            defeated_before[p] = outcome.defeats.iter().any(|d| d.0 == *player);
+        }
+        // The questions of each player still in, in goal order (defeat, then victory), without
+        // doubles, in one list: player `p`'s are `asks[start[p]..start[p + 1]]`, each with its answer.
+        let mut asks: Vec<(Question<'_>, bool)> = Vec::new();
+        let mut start = [0usize; MAX_MATCH_PLAYERS + 1];
         for (p, g) in goals.iter().enumerate() {
-            let mut list: Vec<Question<'_>> = Vec::new();
+            start[p] = asks.len();
             if !defeated_before[p] {
                 for goal in g.defeat.iter().chain(g.victory.iter()) {
                     if let Some(q) = Question::of(goal)
-                        && !list.contains(&q)
+                        && !asks[start[p]..].iter().any(|a| a.0 == q)
                     {
-                        list.push(q);
+                        asks.push((q, false));
                     }
                 }
             }
-            asks.push(list);
         }
-        let mut yes: Vec<Vec<bool>> = asks.iter().map(|l| vec![false; l.len()]).collect();
-        let wanted: usize = asks.iter().map(Vec::len).sum();
+        start[n] = asks.len();
+        let wanted = asks.len();
         let mut seen = 0;
         if wanted > 0 {
             'slots: for i in 0..self.entities.len() {
@@ -567,9 +569,9 @@ impl World {
                 let Ok(p) = players.binary_search(&self.entities.owner[i]) else {
                     continue;
                 };
-                for (k, q) in asks[p].iter().enumerate() {
-                    if !yes[p][k] && self.answers(i, q) {
-                        yes[p][k] = true;
+                for a in &mut asks[start[p]..start[p + 1]] {
+                    if !a.1 && self.answers(i, &a.0) {
+                        a.1 = true;
                         seen += 1;
                         if seen == wanted {
                             break 'slots;
@@ -581,16 +583,17 @@ impl World {
         // "The player owns no X" holds when the question was not answered yes.
         let holds_own = |p: usize, goal: &Goal| -> bool {
             match Question::of(goal) {
-                Some(q) => asks[p]
+                Some(q) => asks[start[p]..start[p + 1]]
                     .iter()
-                    .position(|a| *a == q)
-                    .is_some_and(|k| !yes[p][k]),
+                    .find(|a| a.0 == q)
+                    .is_some_and(|a| !a.1),
                 None => false,
             }
         };
-        let falls: Vec<bool> = (0..n)
-            .map(|p| !defeated_before[p] && goals[p].defeat.iter().any(|g| holds_own(p, g)))
-            .collect();
+        let mut falls = [false; MAX_MATCH_PLAYERS];
+        for p in 0..n {
+            falls[p] = !defeated_before[p] && goals[p].defeat.iter().any(|g| holds_own(p, g));
+        }
         if !outcome.begun {
             // The match begins at the first check at which no player is defeated by its goals.
             if falls.iter().any(|&f| f) {
@@ -603,8 +606,11 @@ impl World {
                 outcome.defeats.push((players[p], tick));
             }
         }
-        let out: Vec<bool> = (0..n).map(|p| defeated_before[p] || falls[p]).collect();
-        let remaining = out.iter().filter(|&&o| !o).count();
+        let mut out = [true; MAX_MATCH_PLAYERS];
+        for p in 0..n {
+            out[p] = defeated_before[p] || falls[p];
+        }
+        let remaining = out[..n].iter().filter(|&&o| !o).count();
         if remaining == 0 {
             outcome.result = Some(MatchResult {
                 tick,
@@ -655,5 +661,89 @@ impl<'a> Question<'a> {
             Goal::NothingLeft => Some(Question::Anything),
             Goal::LastInMatch => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bytes `write_goals` writes, as literals: the tag, then per player each list as its length and
+    /// its goals, a goal as its tag (0 `NoStanding`, 1 `NoStandingKinds`, 2 `NothingLeft`, 3
+    /// `LastInMatch`), a function as its permanent number, kinds as their count and each little-endian.
+    #[test]
+    fn the_goal_bytes_are_pinned() {
+        let rules = MatchRules::new(&[PlayerId(0), PlayerId(1)])
+            .unwrap()
+            .with_goals(
+                PlayerId(1),
+                Goals::new(
+                    &[
+                        Goal::NothingLeft,
+                        Goal::NoStandingKinds(vec![Kind(0x0302), Kind(5)]),
+                        Goal::NoStanding(BuildingFunction::PowerPlant),
+                    ],
+                    &[Goal::LastInMatch],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let mut got = Fnv1a64::new();
+        rules.write_goals(&mut got);
+        let mut want = Fnv1a64::new();
+        want.write_bytes(b"goals");
+        // Player 0, the default: [NoStanding(Anchor)], [LastInMatch].
+        want.write_u64(1);
+        want.write_u8(0);
+        want.write_u8(1);
+        want.write_u64(1);
+        want.write_u8(3);
+        // Player 1: defeat sorted as NoStanding(PowerPlant), NoStandingKinds([5, 0x0302]), NothingLeft.
+        want.write_u64(3);
+        want.write_u8(0);
+        want.write_u8(2);
+        want.write_u8(1);
+        want.write_u64(2);
+        want.write_bytes(&[5, 0]);
+        want.write_bytes(&[2, 3]);
+        want.write_u8(2);
+        want.write_u64(1);
+        want.write_u8(3);
+        assert_eq!(got.finish(), want.finish());
+        // The default writes nothing at all.
+        let mut empty = Fnv1a64::new();
+        MatchRules::new(&[PlayerId(0), PlayerId(1)])
+            .unwrap()
+            .write_goals(&mut empty);
+        assert_eq!(empty.finish(), Fnv1a64::new().finish());
+    }
+
+    /// The canonical order of a list: by variant (`NoStanding`, `NoStandingKinds`, `NothingLeft`,
+    /// `LastInMatch`), then by function or kinds.
+    #[test]
+    fn the_sort_order_of_a_goal_list_is_pinned() {
+        let g = Goals::new(
+            &[],
+            &[
+                Goal::LastInMatch,
+                Goal::NothingLeft,
+                Goal::NoStandingKinds(vec![Kind(9)]),
+                Goal::NoStandingKinds(vec![Kind(2), Kind(1)]),
+                Goal::NoStanding(BuildingFunction::Radar),
+                Goal::NoStanding(BuildingFunction::Anchor),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            g.victory(),
+            &[
+                Goal::NoStanding(BuildingFunction::Anchor),
+                Goal::NoStanding(BuildingFunction::Radar),
+                Goal::NoStandingKinds(vec![Kind(1), Kind(2)]),
+                Goal::NoStandingKinds(vec![Kind(9)]),
+                Goal::NothingLeft,
+                Goal::LastInMatch,
+            ]
+        );
     }
 }

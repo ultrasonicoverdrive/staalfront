@@ -102,3 +102,35 @@ fn with_the_default_goals_the_same_world_has_no_result() {
     assert_eq!(w.match_result(), None);
     assert!(w.defeats().is_empty());
 }
+
+/// The `goal_roles` scenario with its match file replaced by `mission`, a fixture next to the frozen
+/// definitions that differs from `mission.ron` only in its triggers or teams.
+fn with_mission(mission: &str) -> Scenario {
+    let path = scenario_path("goal_roles.ron");
+    let text = std::fs::read_to_string(&path).unwrap().replace(
+        "match_file: Some(\"mission.ron\")",
+        &format!("match_file: Some(\"{mission}\")"),
+    );
+    assert!(text.contains(mission));
+    Scenario::load_text(&path, &text).unwrap()
+}
+
+#[test]
+fn the_same_path_with_the_plain_mission_builds() {
+    assert!(with_mission("mission.ron").build_world().is_ok());
+}
+
+#[test]
+fn a_mission_with_triggers_is_refused_when_the_world_is_built() {
+    // The file loads and passes `MissionDef::check`; the refusal comes at world build.
+    let s = with_mission("mission_triggers.ron");
+    let e = s.build_world().err().expect("refused").to_string();
+    assert!(e.contains("1 trigger(s)") && e.contains("WP10.2"), "{e}");
+}
+
+#[test]
+fn a_mission_with_teams_is_refused_when_the_world_is_built() {
+    let s = with_mission("mission_teams.ron");
+    let e = s.build_world().err().expect("refused").to_string();
+    assert!(e.contains("1 team(s)") && e.contains("WP10.2"), "{e}");
+}

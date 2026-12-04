@@ -805,7 +805,9 @@ fn the_defeats_and_the_result_are_in_the_checksum() {
 #[allow(clippy::cast_precision_loss)]
 fn worst_case_cost() {
     const N: u32 = 20_000;
-    let build = |with_rules: bool| {
+    // 0: no match rules; 1: the default goals (`decide`); 2: P1 with the goal "no standing HQ", the
+    // same question by `decide_goals` (WP10.1b).
+    let build = |mode: u8| {
         let base = World::new(WorldConfig::new(7).with_map_size(MAP, MAP))
             .unwrap()
             .with_units(units())
@@ -816,10 +818,20 @@ fn worst_case_cost() {
             .unwrap()
             .with_destruction(DestructionConfig::DEFAULT)
             .unwrap();
-        let mut w = if with_rules {
-            base.with_match(rules(&[P0, P1])).unwrap()
-        } else {
-            base
+        let mut w = match mode {
+            0 => base,
+            1 => base.with_match(rules(&[P0, P1])).unwrap(),
+            _ => base
+                .with_match(
+                    rules(&[P0, P1])
+                        .with_goals(
+                            P1,
+                            Goals::new(&[Goal::NoStandingKinds(vec![HQ])], &[Goal::LastInMatch])
+                                .unwrap(),
+                        )
+                        .unwrap(),
+                )
+                .unwrap(),
         };
         for i in 0..N {
             for owner in [P0, P1] {
@@ -832,8 +844,8 @@ fn worst_case_cost() {
         w.step();
         w
     };
-    let run = |with_rules: bool| {
-        let mut w = build(with_rules);
+    let run = |mode: u8| {
+        let mut w = build(mode);
         let ids: Vec<EntityId> = w
             .snapshot()
             .iter()
@@ -852,10 +864,11 @@ fn worst_case_cost() {
             w.match_result(),
         )
     };
-    let (mut a, mut b) = (Vec::new(), Vec::new());
+    let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..5 {
-        a.push(run(true).0);
-        b.push(run(false).0);
+        a.push(run(1).0);
+        b.push(run(0).0);
+        c.push(run(2).0);
     }
     let median = |v: &mut Vec<f64>| {
         v.sort_by(|x, y| x.partial_cmp(y).unwrap());
@@ -863,10 +876,12 @@ fn worst_case_cost() {
     };
     println!("with the match rules:    {a:.1?}");
     println!("without the match rules: {b:.1?}");
+    println!("with goals (WP10.1b):    {c:.1?}");
     println!(
-        "median us per tick (40,000 units, one removed every tick, full scan every tick): with {:.1}, without {:.1}",
+        "median us per tick (40,000 units, one removed every tick, full scan every tick): with {:.1}, without {:.1}, goals {:.1}",
         median(&mut a),
-        median(&mut b)
+        median(&mut b),
+        median(&mut c)
     );
 }
 
@@ -922,13 +937,33 @@ fn a_default_world_hashes_as_before_goals_existed() {
 fn goals_that_are_not_the_default_are_in_the_checksum() {
     let other = two_sides_with(&[(P1, goals(&[barn()], &[Goal::LastInMatch]))]);
     assert_ne!(other.checksum(), two_sides().checksum());
-    let mut digest = [two_sides(), other].map(|w| {
+    let mut sums = [two_sides(), other].map(|w| {
         let mut w = w;
         w.step();
         w.checksum()
     });
-    digest.sort_unstable();
-    assert_ne!(digest[0], digest[1]);
+    sums.sort_unstable();
+    assert_ne!(sums[0], sums[1]);
+}
+
+/// The goals are rules: in the rules digest when not the default, and absent from it when they are
+/// (the literal is the digest of the default world, as before WP10.1b).
+#[test]
+fn goals_are_in_the_rules_digest_only_when_not_the_default() {
+    let default = two_sides();
+    assert_eq!(default.rules_digest(), 0x78f6_56a9_56f9_29d6);
+    let spelled = two_sides_with(&[(
+        P1,
+        goals(
+            &[Goal::NoStanding(BuildingFunction::Anchor)],
+            &[Goal::LastInMatch],
+        ),
+    )]);
+    assert_eq!(spelled.rules_digest(), default.rules_digest());
+    let a = two_sides_with(&[(P1, goals(&[barn()], &[Goal::LastInMatch]))]);
+    let b = two_sides_with(&[(P1, goals(&[Goal::NothingLeft], &[Goal::LastInMatch]))]);
+    assert_ne!(a.rules_digest(), default.rules_digest());
+    assert_ne!(a.rules_digest(), b.rules_digest());
 }
 
 #[test]
@@ -1148,4 +1183,97 @@ fn under_goals_the_match_begins_when_no_player_is_defeated_by_them() {
     w.step();
     assert!(w.match_begun());
     assert_eq!(w.match_result(), None);
+}
+
+// ---- a default player in a world where another player has goals (WP10.1b) ----------------------
+// One player with goals sends every player through `decide_goals`; a player with the default goals
+// must be decided there exactly as in `decide`.
+
+/// `two_sides` where P1 has goals that keep it in (`NothingLeft`: its rifleman is enough), so the match
+/// is decided by P0 alone.
+fn mixed() -> World {
+    let w = two_sides_with(&[(P1, goals(&[Goal::NothingLeft], &[Goal::LastInMatch]))]);
+    assert!(w.match_begun());
+    w
+}
+
+#[test]
+fn in_a_mixed_world_selling_the_default_players_construction_centre_defeats_it_at_once() {
+    let mut w = mixed();
+    let hq = find(&w, HQ, P0);
+    let sold_at = w.tick();
+    w.schedule(sold_at, P0, Command::Sell { structure: hq })
+        .unwrap();
+    w.step();
+    assert!(find_opt(&w, HQ, P0).is_some(), "still in the world");
+    assert_eq!(w.defeats(), &[(P0, sold_at)]);
+    assert_eq!(w.match_result().unwrap().verdict, Verdict::Won(P1));
+}
+
+#[test]
+fn in_a_mixed_world_a_construction_centre_under_construction_does_not_keep_the_default_player_in() {
+    let mut w = mixed();
+    w.schedule(
+        w.tick(),
+        P0,
+        Command::BuildStructure {
+            kind: OUTPOST,
+            cell: Cell::new(4, 5),
+        },
+    )
+    .unwrap();
+    w.step();
+    assert_eq!(w.under_construction(), 1);
+    let hq = find(&w, HQ, P0);
+    remove(&mut w, hq);
+    let t = w.tick();
+    w.step();
+    assert_eq!(w.under_construction(), 1);
+    assert_eq!(w.defeats(), &[(P0, t)]);
+}
+
+#[test]
+fn in_a_mixed_world_only_a_construction_centre_keeps_the_default_player_in() {
+    // P0 keeps its barn and rifleman: under the default goals neither counts.
+    let mut w = mixed();
+    let hq = find(&w, HQ, P0);
+    remove(&mut w, hq);
+    let t = w.tick();
+    w.step();
+    assert!(find_opt(&w, BARN, P0).is_some() && find_opt(&w, RIFLEMAN, P0).is_some());
+    assert_eq!(w.defeats(), &[(P0, t)]);
+}
+
+#[test]
+fn a_unit_of_a_listed_kind_does_not_count_for_no_standing_kinds() {
+    // Only structures count: a rifleman whose kind is in the list does not keep P1 in.
+    let mut w = two_sides_with(&[(
+        P1,
+        goals(&[Goal::NoStandingKinds(vec![RIFLEMAN, BARN])], &[]),
+    )]);
+    let b = find(&w, BARN, P1);
+    remove(&mut w, b);
+    let t = w.tick();
+    w.step();
+    assert!(find_opt(&w, RIFLEMAN, P1).is_some());
+    assert_eq!(w.defeats(), &[(P1, t)]);
+}
+
+#[test]
+fn nothing_left_does_not_count_a_structure_being_sold() {
+    // P1 keeps only its barn; selling it leaves nothing.
+    let mut w = two_sides_with(&[(P1, goals(&[Goal::NothingLeft], &[]))]);
+    for kind in [HQ, RIFLEMAN] {
+        let id = find(&w, kind, P1);
+        remove(&mut w, id);
+    }
+    w.step();
+    assert!(w.defeats().is_empty());
+    let b = find(&w, BARN, P1);
+    let sold_at = w.tick();
+    w.schedule(sold_at, P1, Command::Sell { structure: b })
+        .unwrap();
+    w.step();
+    assert!(find_opt(&w, BARN, P1).is_some(), "still in the world");
+    assert_eq!(w.defeats(), &[(P1, sold_at)]);
 }

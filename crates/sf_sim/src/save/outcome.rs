@@ -96,21 +96,25 @@ pub(crate) fn restore(r: &mut ByteReader<'_>, o: &mut Outcome, now: Tick) -> Sav
     // when the last ones (two or more, else the one left would have won before) fall together.
     let last = defeats.last().map(|d| d.1);
     let fits = if !o.rules.default_goals() {
-        // Goals (WP10.1b): a win needs no defeat of the others and a draw may leave players in, so
-        // only what holds for every goal: a winner takes part and is not defeated, and the result
-        // falls in a step that ran.
+        // Goals (WP10.1b): a win needs no defeat of the others and a draw may leave players in. What
+        // `decide_goals` still guarantees: with nobody left it always draws (so an undecided match has
+        // fewer defeats than players), a winner takes part and is not defeated, and the result falls in
+        // a step that ran, not before the last defeat (it is set in the same check or a later one).
+        let after_last = |tick: Tick| tick < now && last.is_none_or(|l| tick >= l);
         match result {
-            None => defeats.len() <= n,
+            None => defeats.len() < n,
             Some(MatchResult {
                 tick,
                 verdict: Verdict::Won(p),
             }) => {
-                tick < now && players.binary_search(&p).is_ok() && defeats.iter().all(|d| d.0 != p)
+                after_last(tick)
+                    && players.binary_search(&p).is_ok()
+                    && defeats.iter().all(|d| d.0 != p)
             }
             Some(MatchResult {
                 tick,
                 verdict: Verdict::Draw,
-            }) => tick < now,
+            }) => after_last(tick),
         }
     } else {
         match result {

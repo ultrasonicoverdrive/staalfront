@@ -5,9 +5,10 @@ player, **zones**, **variables**, **teams** and **triggers**. Code: `crates/sf_d
 (`MissionDef`). Tests: `crates/sf_data/tests/mission_rules.rs` (every rule), `mission_files.rs` (the files that
 exist, and the example), fixture `crates/sf_data/tests/fixtures/mission_example.ron`.
 
-**Where the line falls.** (WP10.1b: the goals now run, see *The goals in the simulation* below.) WP10.1a is the format and its validation in `sf_data` and nothing else: **no consumer
-reads a `MissionDef` yet**. The simulation, the bridge, the game, the headless tool and the AI still read
-`MatchDef` (`match_def.rs`, untouched). WP10.1b puts the goals into `sf_sim::outcome` and makes the bridge build
+**Where the line falls.** WP10.1a was the format and its validation in `sf_data` and nothing else. Since
+**WP10.1b** two consumers read a `MissionDef`: the bridge (`sf_bridge::mission_rules`) and the headless tool
+(a scenario's `match_file` is read as a mission); the goals run in `sf_sim::outcome` (see *The goals in the
+simulation* below). The game and the AI still read `MatchDef` (`match_def.rs`). WP10.1b puts the goals into `sf_sim::outcome` and makes the bridge build
 a world from a mission (and refuse a mission with triggers or teams until WP10.2: no silently dead triggers);
 WP10.1c moves the other consumers over and removes `MatchDef`; WP10.2 runs events, conditions and variables;
 WP10.3 runs actions (including `Win`/`Lose` into the same outcome). Until then the example mission is only
@@ -124,8 +125,10 @@ Left open, on purpose:
 Code: `crates/sf_sim/src/outcome.rs` (`Goal`, `Goals`, `MatchRules::with_goals`, `decide_goals`),
 `crates/sf_bridge/src/lib.rs` (`mission_goals`, `mission_rules`), `tools/sf_headless/src/scenario.rs` (a
 `match_file` is read as a mission). The simulation has its own goal types, over `Kind` and building
-functions, and does not depend on `sf_data`: `NoStanding(function)`, `NoStandingKinds(kinds)` (the bridge turns
-each role of `NoStandingRoles` into its kind), `NothingLeft`, `LastInMatch`. `Goals::new` sorts and de-duplicates
+functions, and does not depend on `sf_data`: `NoStanding(function)`, `NoStandingKinds(kinds)`, `NothingLeft`,
+`LastInMatch`. **Names:** the format's `NoStandingRoles(roles)` is the sim's `NoStandingKinds(kinds)`; the
+bridge turns each role into its kind. A function is hashed by its permanent number
+(`BuildingFunction::number`), not by the enum's position. `Goals::new` sorts and de-duplicates
 both lists (and the kinds), and refuses `LastInMatch` as a defeat goal and an empty kind list.
 
 * **What a goal asks.** `NoStanding(F)`: the player owns no **standing** structure (complete, not being sold,
@@ -163,6 +166,15 @@ both lists (and the kinds), and refuses `LastInMatch` as a defeat goal and an em
   non-empty `triggers` or `teams` with a message that names WP10.2: nothing runs them yet, and a trigger must
   never be silently dead (`a_mission_with_triggers_or_teams_is_refused_at_world_build`). Such a file still
   parses and passes `check`.
+* **A victory goal that already holds at the start is refused** by `MissionDef::check`: a victory
+  `NoStanding(F)` for a player that starts without a structure of `F`, or `NoStandingRoles` for one that
+  starts without any of the roles, would let it win at the first check
+  (`a_victory_goal_that_already_holds_at_the_start_is_refused`). `NothingLeft` as a victory goal is not
+  checked this way (like the defeat side, see *Left open*).
+* **A default player in a world with goals** is decided by `decide_goals` exactly as by `decide`: its
+  construction centre counts from completion and stops counting at the start of a sale, and nothing else
+  keeps it in (`in_a_mixed_world_*`). Only structures count for `NoStandingKinds`, also when a unit's kind is
+  listed (`a_unit_of_a_listed_kind_does_not_count_for_no_standing_kinds`).
 * **`with_match` keeps its requirement.** A world with match rules still needs a construction-centre kind in
   its building table, also when no player's goals ask for one.
 * **Scenario `goal_roles`** (`assets/scenarios/goal_roles.ron`, mission `goal_roles_defs/mission.ron`, test

@@ -1143,12 +1143,27 @@ impl Scenario {
         Scenario::load_with(path, Some(shipped))
     }
 
+    /// [`Scenario::load`] of `text` as if it were the file at `path` (whose directory places the
+    /// definitions, the match file and the map). It exists for tests that change one line of a
+    /// shipped scenario.
+    pub fn load_text(path: &Path, text: &str) -> Result<Scenario, ScenarioError> {
+        Scenario::load_parsed(path, text, None)
+    }
+
     fn load_with(path: &Path, shipped: Option<&MovementCosts>) -> Result<Scenario, ScenarioError> {
         let text = std::fs::read_to_string(path).map_err(|source| ScenarioError::Io {
             path: path.to_path_buf(),
             source,
         })?;
-        let mut scenario = Scenario::parse(&text, Some(path))?;
+        Scenario::load_parsed(path, &text, shipped)
+    }
+
+    fn load_parsed(
+        path: &Path,
+        text: &str,
+        shipped: Option<&MovementCosts>,
+    ) -> Result<Scenario, ScenarioError> {
+        let mut scenario = Scenario::parse(text, Some(path))?;
         if scenario.name.is_empty()
             && let Some(stem) = path.file_stem()
         {

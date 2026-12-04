@@ -17,6 +17,7 @@ and `match_view.rs` (the game mode and the banner). Data: `assets/matches/m1.ron
 victory `[LastInMatch]`). A mission can give a player other goals; how they are evaluated, the draw rule for
 two goals in one tick, and why a default world keeps its checksum are in `mission.md`, *The goals in the
 simulation*. Everything in this file holds unchanged for a world whose players all have the default goals.
+
 ## The rule
 
 A world given match rules (`World::with_match(MatchRules)`: the players that take part, two to eight, each
