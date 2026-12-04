@@ -221,6 +221,7 @@ ci_scenario_tests! {
     ai_harvest_raid_through_save_files => "ai_harvest_raid",
     ai_vs_passive_easy_through_save_files => "ai_vs_passive_easy",
     ai_vs_passive_hard_through_save_files => "ai_vs_passive_hard",
+    goal_roles_through_save_files => "goal_roles",
 }
 
 /// The tests above are the CI list: a scenario added to the job and not here fails.

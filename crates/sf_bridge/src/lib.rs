@@ -1198,4 +1198,86 @@ mod tests {
         let stats = unit_stats(&UnitDefs::embedded());
         assert!(stats.windows(2).all(|w| w[0].kind < w[1].kind));
     }
+
+    // ---- the mission (WP10.1b) ----
+
+    const EXAMPLE: &str = include_str!("../../sf_data/tests/fixtures/mission_example.ron");
+    const M1: &str = include_str!("../../../assets/matches/m1.ron");
+
+    fn without(text: &str, triggers: bool, teams: bool) -> sf_data::mission::MissionDef {
+        let mut m = sf_data::mission::MissionDef::from_ron(text).unwrap();
+        if !triggers {
+            m.triggers.clear();
+        }
+        if !teams {
+            m.teams.clear();
+        }
+        m
+    }
+
+    #[test]
+    fn a_mission_with_triggers_or_teams_is_refused_at_world_build() {
+        let defs = UnitDefs::embedded();
+        for (triggers, teams) in [(true, true), (true, false), (false, true)] {
+            let m = without(EXAMPLE, triggers, teams);
+            let e = mission_rules(&m, &defs).unwrap_err();
+            assert!(e.contains("WP10.2") && e.contains("silently dead"), "{e}");
+        }
+        // Without both, the same mission builds its rules.
+        let m = without(EXAMPLE, false, false);
+        assert!(mission_rules(&m, &defs).is_ok());
+    }
+
+    #[test]
+    fn a_match_file_read_as_a_mission_gives_the_default_rules() {
+        let defs = UnitDefs::embedded();
+        let m = sf_data::mission::MissionDef::from_ron(M1).unwrap();
+        let rules = mission_rules(&m, &defs).unwrap();
+        assert!(rules.default_goals());
+        assert_eq!(rules, match_rules(&m.as_match_def()).unwrap());
+    }
+
+    #[test]
+    fn mission_goals_map_roles_to_kinds_and_functions() {
+        use sf_data::mission::{Goal as G, Goals};
+        let defs = UnitDefs::embedded();
+        let goals = Goals {
+            defeat: vec![
+                G::NoStandingRoles {
+                    roles: vec!["power_plant".into(), "barracks".into()],
+                },
+                G::NothingLeft,
+            ],
+            victory: vec![
+                G::LastInMatch,
+                G::NoStanding {
+                    function: DataFunction::PowerPlant,
+                },
+            ],
+        };
+        let g = mission_goals(&goals, &defs).unwrap();
+        let mut kinds = vec![
+            Kind(defs.kind_of("power_plant").unwrap()),
+            Kind(defs.kind_of("barracks").unwrap()),
+        ];
+        kinds.sort_unstable();
+        assert_eq!(
+            g.defeat(),
+            &[
+                sf_sim::Goal::NoStandingKinds(kinds),
+                sf_sim::Goal::NothingLeft
+            ]
+        );
+        assert_eq!(
+            g.victory(),
+            &[
+                sf_sim::Goal::NoStanding(BuildingFunction::PowerPlant),
+                sf_sim::Goal::LastInMatch
+            ]
+        );
+        assert_eq!(
+            mission_goals(&sf_data::mission::Goals::default(), &defs).unwrap(),
+            sf_sim::Goals::default()
+        );
+    }
 }
