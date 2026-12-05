@@ -367,6 +367,7 @@ pub mod save;
 pub mod snapshot;
 pub mod targeting;
 pub mod terrain;
+pub mod triggers;
 pub mod turning;
 mod turret;
 pub mod units;
