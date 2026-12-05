@@ -66,6 +66,10 @@ pub struct MatchRules {
 
 /// One thing a goal asks about a player (WP10.1b, `docs/rules/mission.md`). Every goal that asks
 /// about structures asks about the player's **own** structures, in a victory list too.
+///
+/// The derived `Ord` (used to keep goal lists sorted) orders `NoStanding` by the position of the
+/// function in the enum [`BuildingFunction`], while the hash writes its `number()`. So reordering
+/// `BuildingFunction` moves goal hashes. Kept as it is: another sort would move the `goal_roles` pin.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Goal {
     /// The player owns no standing structure with this building function.

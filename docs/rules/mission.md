@@ -8,11 +8,14 @@ exist, and the example), fixture `crates/sf_data/tests/fixtures/mission_example.
 **Where the line falls.** WP10.1a was the format and its validation in `sf_data` and nothing else. Since
 **WP10.1b** two consumers read a `MissionDef`: the bridge (`sf_bridge::mission_rules`) and the headless tool
 (a scenario's `match_file` is read as a mission); the goals run in `sf_sim::outcome` (see *The goals in the
-simulation* below). The game and the AI still read `MatchDef` (`match_def.rs`). WP10.1b puts the goals into `sf_sim::outcome` and makes the bridge build
-a world from a mission (and refuse a mission with triggers or teams until WP10.2: no silently dead triggers);
+simulation* below). The game and the AI still read `MatchDef` (`match_def.rs`).
 WP10.1c moves the other consumers over and removes `MatchDef`; WP10.2 runs events, conditions and variables;
 WP10.3 runs actions (including `Win`/`Lose` into the same outcome). Until then the example mission is only
 parsed and checked.
+
+**The trigger runtime (WP10.2a).** How triggers fire in the simulation (the firing rule, the place in the tick,
+the events, conditions and actions that run so far) is in `triggers.md`. The bridge still refuses a mission with
+triggers until WP10.2e.
 
 **Provisional.** The vocabularies of `Event`, `Condition`, `Action` and `TeamOrder` are the lists PLAN names for
 WP10.2 and WP10.3, fixed now so that the editor (WP10.4) has a target. The runtime may change them. Everything
@@ -160,8 +163,9 @@ both lists (and the kinds), and refuses `LastInMatch` as a defeat goal and an em
   `.expected`). Other goals are hashed after the player list, in canonical order, so the order of a list in a
   file never moves a checksum (`the_order_of_a_goal_list_means_nothing`).
 * **Save files.** The goals are rules (rules digest), not saved state. With goals that are not the default the
-  restore check of section `G` asks only what holds for every goal (a winner takes part and is not defeated;
-  the result lies in a step that ran), since a goal can decide without the others being defeated.
+  restore check of section `G` asks only what holds for every goal, since a goal can decide without the others
+  being defeated: while undecided, fewer defeats than players; a winner takes part and is not defeated; the
+  result tick lies below the world's tick and not before the last defeat (`save.md`, *Restore checks*).
 * **Triggers and teams are refused at world build.** `sf_bridge::mission_rules` refuses a mission with a
   non-empty `triggers` or `teams` with a message that names WP10.2: nothing runs them yet, and a trigger must
   never be silently dead (`a_mission_with_triggers_or_teams_is_refused_at_world_build`). Such a file still
@@ -189,7 +193,8 @@ Mutations, each failing a named test: the default goals hashed (`a_default_world
 `NoStandingKinds` counting a structure under construction or being sold (both `no_standing_roles_*` tests);
 the draw of two winners in one tick turned into a win (`two_goals_reached_in_one_tick_are_a_draw`); goal lists
 not sorted (`the_order_of_a_goal_list_means_nothing`); a mission with triggers or teams accepted
-(`a_mission_with_triggers_or_teams_is_refused_at_world_build`).
+(`a_mission_with_triggers_or_teams_is_refused_at_world_build`). These are 6 of the 17 mutations; the full list,
+each with its failing test, is in the body of PR #187.
 
 **Not done (WP10.1c and later).** `sf_game` (matchplay, playfield), `sf_ai/sites.rs` and `tournament.rs` still
 read `MatchDef`, and `MatchDef` stays; only the scenarios of `sf_headless` read a mission. No goal of the form

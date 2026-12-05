@@ -3476,12 +3476,19 @@ What it does not settle:
 * **Folded in.** The seating-level coarse-key assertion in `a_tick_level_last_loss_shares_a_coarse_key_...`; `a_slow_think_is_in_the_counters_...` no longer bounds another slow tick's think by 8 ms of wall clock.
 * **Gaps.** The 65 capped games at rate 1 on the merged tree are not explained; rate 2 was not run on the merged tree. `tournament_decided` re-pinned on the merged tree (1,224 / 2,885; rate 3 gives #130's 1,315 / 5,546). The stale `SMOKE_CAP` comment in `tests/tournament.rs` is corrected (0 attacks in the 4 smoke games).
 
+### WP10.2a notes: the trigger core in the simulation (05-12-2026)
+
+* **Built.** `sf_sim::triggers`: `TriggerRules::new` (checks every index and range: 256 triggers, 1 to 16 events, 16 conditions, 16 actions, 256 variables, values within ±1,000,000), the state (`variables`; per trigger `done`, `pending`, `levels`, `since`, `fired`), `World::with_triggers` (after the match rules, before the start), the stage `run_triggers` between `reap` and `evaluate_match` (not before the match begun, not after the result), edge plus latch, events `Always`, `Time`, `MoneyAtLeast`, `PowerShortage`, conditions `VariableIs`/`AtLeast`/`AtMost`, `MoneyAtLeast`, actions `SetVariable` and `AddVariable` (clamped). Checksum section `t` only in a world with trigger rules; `World::save` refuses such a world with `Unsupported("triggers")`. Rules: `docs/rules/triggers.md`.
+* **Pins.** None moved: a world without trigger rules writes no section `t`. `worlds_without_triggers_hash_as_before` pins two literals that were also run on origin/main 0e684a7 (same values); all 49 CI scenarios pass `--expect` unchanged.
+* **Tests.** 17 tests in `crates/sf_sim/src/triggers/tests.rs`; 18 mutations, each failing a named test (list in the PR).
+* **Not done / gaps.** Zones, named objects, `Destroyed`, `AllDestroyed`, `Built` and the perf test (10.2b); the save section (10.2c); `Win`/`Lose` (10.2d); the bridge and the scenarios (10.2e). No release perf test: a world without triggers pays one `Option` test per step (argued, not measured).
+
 ### WP10.1b notes: mission goals in the simulation (04-12-2026)
 
 * **Built.** Goals per player in `sf_sim::outcome` (`Goal`, `Goals`, `MatchRules::with_goals`, `decide_goals`): defeat = any, victory = all, empty lists never decide; two winners in one tick are a draw. `sf_bridge::mission_goals` and `mission_rules` (roles to kinds; a mission with triggers or teams is refused at world build). `sf_headless` reads a `match_file` as a mission. New pinned scenario `goal_roles` (player 1 without a construction centre, defeated at tick 742 by `NoStandingRoles`); CI list 48 to 49, also in the save-game list and the frozen-copy list.
 * **Pins.** No earlier pin moved: the default goals run the old code path and are not hashed; all 48 earlier CI scenarios pass `--expect` unchanged, and `a_default_world_hashes_as_before_goals_existed` pins two literals of a default world.
-* **Tests.** 11 new tests in `sf_sim/tests/outcome.rs`, 3 in `sf_bridge`, 4 in `sf_headless/tests/goal_roles.rs`; 6 mutations, each failing a named test (list in `docs/rules/mission.md`).
-* **Not done / gaps.** `sf_game`, `sf_ai/sites.rs` and `tournament.rs` still read `MatchDef` (WP10.1c). No "destroy the enemy's X" goal. The two literal pins were measured on this branch; that they equal the code before WP10.1b rests on the 48 unchanged scenario pins (17 of them with match rules), not on a run of the old code.
+* **Tests.** 11 new tests in `sf_sim/tests/outcome.rs`, 3 in `sf_bridge`, 4 in `sf_headless/tests/goal_roles.rs`; 17 mutations, each failing a named test (list in the body of PR #187; six of them in `docs/rules/mission.md`).
+* **Not done / gaps.** `sf_game`, `sf_ai/sites.rs` and `tournament.rs` still read `MatchDef` (WP10.1c). No "destroy the enemy's X" goal. The two literal pins were also run on the code before WP10.1b and give the same values there; the 48 unchanged scenario pins (17 of them with match rules) back them up.
 
 ### WP10.1a notes: the mission format (14-11-2026)
 
