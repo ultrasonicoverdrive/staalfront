@@ -348,6 +348,7 @@ impl World {
             || self.entities.len() != 0
             || !self.queue.is_empty()
             || self.outcome.is_some()
+            || self.triggers.is_some()
             || self.units.is_empty()
             || self.arsenal.is_empty()
             || self.destruction.config.is_none()

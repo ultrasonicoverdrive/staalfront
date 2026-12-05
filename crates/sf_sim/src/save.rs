@@ -1772,6 +1772,10 @@ fn check_unsaved_sections(w: &World) -> SaveResult<()> {
     if w.crowd.has_state() {
         return Err(SaveError::Unsupported("crowd"));
     }
+    // The trigger state has no save section yet (WP10.2c): a world with trigger rules is refused.
+    if w.triggers.is_some() {
+        return Err(SaveError::Unsupported("triggers"));
+    }
     // The ore, the harvest state, the money, production and power are saved (WP13.1c-2); their
     // fields are named in `Ore::save`, `Harvest::save`, `economy::save_money`,
     // `economy::save_production` and `economy::save_power`.
@@ -2043,6 +2047,9 @@ impl World {
             // Saved in section `G` (WP13.1c-3a); the players are rules. Fields named in
             // `outcome::save`.
             outcome,
+            // Not saved yet (WP10.2c): a world with trigger rules is refused in
+            // `check_unsaved_sections` with `Unsupported("triggers")`.
+            triggers: _,
             // Rules (who is which faction) and the report of the last tick.
             placement: _,
             // A report of the last tick: `advance_construction` clears it before anything in the
