@@ -13,8 +13,8 @@
 
 use std::path::Path;
 
-use sf_headless::savefile::{self, Identity, LoggedCommand};
-use sf_sim::{PlayerId, Tick};
+use sf_headless::savefile::{self, Identity};
+use sf_sim::Tick;
 
 use super::{Runner, save};
 use crate::args::Options;
@@ -77,12 +77,8 @@ pub(super) fn read(path: &Path, identity: &Identity, rules_digest: u64) -> Resul
     } else {
         let scenario = sf_headless::scenario::Scenario::load(path)
             .map_err(|e| format!("cannot replay {}: {e}", path.display()))?;
-        (
-            record_log(&scenario.recorded),
-            Tick(scenario.ticks),
-            None,
-            Source::Record,
-        )
+        let feed = crate::record::feed(&scenario);
+        (feed.log, feed.end, None, Source::Record)
     };
     println!(
         "replay: {} commands from {} ({} ticks, {})",
@@ -102,21 +98,6 @@ pub(super) fn read(path: &Path, identity: &Identity, rules_digest: u64) -> Resul
         feed: Feed { log, end, expect },
         replay,
     })
-}
-
-/// The commands of a record in the form a save file holds them: when they arrived, when they run, who sent them.
-pub(super) fn record_log(
-    recorded: &[sf_headless::scenario::RecordedCommand],
-) -> Vec<LoggedCommand> {
-    recorded
-        .iter()
-        .map(|c| LoggedCommand {
-            arrived: Tick(c.arrived),
-            effective: Tick(c.tick),
-            player: PlayerId(c.player),
-            command: c.command.to_command(),
-        })
-        .collect()
 }
 
 /// What the console says about a verdict.

@@ -1248,7 +1248,7 @@ impl Sim {
         {
             let (effective, player, command) = (c.effective, c.player, c.command.clone());
             self.feed_next += 1;
-            if !self.schedule(effective, player, command) {
+            if !self.schedule_as(effective, player, command, true) {
                 self.say_verdict(false);
             }
         }
@@ -1287,10 +1287,16 @@ impl Sim {
         };
     }
 
-    /// Hands a command to the world; false when the world refuses it.
-    fn schedule(&mut self, tick: Tick, player: PlayerId, command: Command) -> bool {
+    /// Hands a command to the world, for the tick asked or, when that has run, the next.
+    fn schedule(&mut self, tick: Tick, player: PlayerId, command: Command) {
+        self.schedule_as(tick, player, command, false);
+    }
+
+    /// Hands a command to the world; false when the world refuses it. `exact`: for the tick asked, never a later
+    /// one (a replay does not move a command: one for a tick that has run is refused).
+    fn schedule_as(&mut self, tick: Tick, player: PlayerId, command: Command, exact: bool) -> bool {
         let now = self.world.tick();
-        let effective = tick.max(now);
+        let effective = if exact { tick } else { tick.max(now) };
         let moved = effective != tick;
         if moved {
             self.shared.late_commands.fetch_add(1, Ordering::Relaxed);
