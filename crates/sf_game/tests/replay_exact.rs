@@ -225,6 +225,11 @@ fn a_save_replays_on_the_sim_thread_to_its_checksum() {
     step_to(&sim, at);
     assert_eq!(sim.replay_verdict(), Some(ReplayVerdict::Proven));
     assert_eq!(sim.counters().thinks, 0, "no AI thinks in a replay");
+    // Held at its end: five more ticks asked for by hand run none (the save answers after them, in order).
+    sim.advance(5);
+    let _ = sim.save(WAIT);
+    assert_eq!(sim.latest().tick(), Tick(at));
+    assert_eq!(sim.replay_verdict(), Some(ReplayVerdict::Proven));
     let exit = sim.stop().clone();
     assert!(!exit.panicked);
     assert_eq!(exit.checksums_start, Tick(0));

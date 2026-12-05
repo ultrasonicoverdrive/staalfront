@@ -969,3 +969,184 @@ fn the_ais_must_be_ascending_to_be_written() {
         ))
     );
 }
+
+// --- `read_log`, the part of a load that a replay needs (WP13.2a) ---------------------------------------------
+
+/// What a replay reads of `bytes`: the header and the log, after the checks a load makes before it restores.
+fn log_of(
+    scenario: &Scenario,
+    bytes: &[u8],
+) -> Result<(savefile::Header, Vec<savefile::LoggedCommand>), SaveFileError> {
+    let fresh = scenario.build_fresh_world().unwrap();
+    let identity = Identity::of_scenario(scenario, &fresh);
+    savefile::read_log(bytes, &identity, fresh.rules_digest())
+}
+
+/// `read_log` gives the header and the log that `load` gives, for a save with a log of AI commands in it.
+#[test]
+fn read_log_gives_the_header_and_the_log_that_load_gives() {
+    let (scenario, bytes) = small();
+    let loaded = load_of(&scenario, &bytes).unwrap();
+    let (header, log) = log_of(&scenario, &bytes).unwrap();
+    assert_eq!(header, loaded.header);
+    assert!(!log.is_empty(), "the log has commands to compare");
+    assert_eq!(log, loaded.log);
+}
+
+/// The refusals of a load that come before it restores anything are `read_log`'s too, with the same errors: another
+/// game, other rules or assets, the formats, the host section.
+#[test]
+fn read_log_refuses_what_a_load_refuses_before_it_restores() {
+    let (scenario, bytes) = small();
+    let fresh = scenario.build_fresh_world().unwrap();
+    let identity = Identity::of_scenario(&scenario, &fresh);
+    let digest = fresh.rules_digest();
+    // Other rules or assets.
+    assert_eq!(
+        savefile::read_log(&bytes, &identity, digest ^ 1).unwrap_err(),
+        SaveFileError::OtherMatch("rules or assets")
+    );
+    // Another game, field by field, as `a_save_of_another_game_is_refused_with_its_message` has it for a load.
+    let changes: [(&str, IdentityChange); 3] = [
+        ("match", |i| i.name.push('x')),
+        ("seed", |i| i.seed += 1),
+        ("local player", |i| i.local_player += 1),
+    ];
+    for (what, change) in changes {
+        let mut other = identity.clone();
+        change(&mut other);
+        assert_eq!(
+            savefile::read_log(&bytes, &other, digest).unwrap_err(),
+            SaveFileError::OtherMatch(what)
+        );
+        assert_eq!(
+            savefile::read_log(&bytes, &other, digest).unwrap_err(),
+            refused_with(&scenario, &bytes, &other),
+            "{what}: the same error as a load"
+        );
+    }
+    // Trailing bytes, a host section of another version, an impossible log: the same errors as a load.
+    let extra = assemble(&bytes[..8], &sections(&bytes), &[0]);
+    assert_eq!(
+        log_of(&scenario, &extra).unwrap_err(),
+        SaveFileError::TrailingBytes
+    );
+    assert_eq!(
+        log_of(&scenario, &extra).unwrap_err(),
+        load_of(&scenario, &extra).unwrap_err()
+    );
+    let host = edited(&bytes, b'H', |h| h[0] = 9);
+    assert_eq!(
+        log_of(&scenario, &host).unwrap_err(),
+        SaveFileError::Version {
+            what: "host",
+            found: 9,
+            reads: 2
+        }
+    );
+    // A log whose first command arrived after the save: the byte run of the section is `u32` count, then
+    // `u64` arrived. Set it past the saved tick.
+    let late = edited(&bytes, b'L', |l| {
+        l[4..12].copy_from_slice(&u64::MAX.to_le_bytes())
+    });
+    assert!(log_of(&scenario, &late).is_err());
+    assert_eq!(
+        log_of(&scenario, &late).unwrap_err(),
+        load_of(&scenario, &late).unwrap_err()
+    );
+}
+
+fn refused_with(scenario: &Scenario, bytes: &[u8], expected: &Identity) -> SaveFileError {
+    let fresh = scenario.build_fresh_world().unwrap();
+    savefile::load(bytes, expected, fresh, scenario.ais.clone()).unwrap_err()
+}
+
+/// The offsets of a file of `n` bytes that a sweep visits: the first and last 400 (the container, the header, the
+/// trailer) and every 11th between. `read_log` hashes the whole file, so a sweep of all `n` is quadratic.
+fn swept(n: usize) -> impl Iterator<Item = usize> {
+    (0..n).filter(move |&i| i < 400 || i + 400 > n || i % 11 == 0)
+}
+
+/// Every cut of the file (a sample, see [`swept`]) is refused by `read_log`, every single-bit flip too (by the hash), without a panic; and of
+/// the hand-made files with a right hash (a byte of section `I`, `W`, `A`, `L` or `H` changed) `read_log` refuses
+/// nothing a load takes, and when it takes a file, a load either takes it with the same header and log or refuses
+/// it for what `read_log` leaves out (the world and AI sections it does not restore).
+#[test]
+fn read_log_refuses_every_cut_and_flip() {
+    let (scenario, bytes) = small();
+    // The fresh world is built once: `log_of` would build one per file.
+    let fresh = scenario.build_fresh_world().unwrap();
+    let identity = Identity::of_scenario(&scenario, &fresh);
+    let digest = fresh.rules_digest();
+    let log_of = |_: &Scenario, b: &[u8]| savefile::read_log(b, &identity, digest);
+    for n in swept(bytes.len()) {
+        let e = log_of(&scenario, &bytes[..n]).unwrap_err();
+        assert!(
+            matches!(e, SaveFileError::Truncated | SaveFileError::Damaged),
+            "{n}: {e}"
+        );
+    }
+    for i in swept(bytes.len()) {
+        let mut b = bytes.clone();
+        b[i] ^= 1 << (i % 8);
+        assert_eq!(
+            log_of(&scenario, &b).unwrap_err(),
+            SaveFileError::Damaged,
+            "byte {i}"
+        );
+    }
+    let (mut agreed, mut left_out) = (0, 0);
+    for tag in *b"IWALH" {
+        let len = sections(&bytes)
+            .iter()
+            .find(|s| s.0 == tag)
+            .unwrap()
+            .1
+            .len();
+        // Every byte of the small sections, about 8 of the big ones (each is a world built and a restore).
+        let step = if tag == b'A' || tag == b'W' {
+            len / 8 + 1
+        } else {
+            1
+        };
+        for i in (0..len).step_by(step) {
+            let b = edited(&bytes, tag, |body| body[i] ^= 1 << (i % 8));
+            match (log_of(&scenario, &b), load_of(&scenario, &b)) {
+                (Ok((header, log)), Ok(loaded)) => {
+                    assert_eq!(
+                        (header, log),
+                        (loaded.header, loaded.log),
+                        "{} {i}",
+                        tag as char
+                    );
+                    agreed += 1;
+                }
+                (Err(a), Err(b)) => {
+                    assert_eq!(a, b, "{} {i}", tag as char);
+                    agreed += 1;
+                }
+                // Only the parts `read_log` does not restore can be what a load refuses and `read_log` takes.
+                (Ok(_), Err(e)) => {
+                    assert!(
+                        matches!(tag, b'W' | b'A' | b'I')
+                            && matches!(
+                                e,
+                                SaveFileError::World(_)
+                                    | SaveFileError::Ai(..)
+                                    | SaveFileError::Inconsistent(_)
+                                    | SaveFileError::OtherMatch("number of AIs" | "AI players")
+                            ),
+                        "{} {i}: a load refuses {e}, read_log takes the file",
+                        tag as char
+                    );
+                    left_out += 1;
+                }
+                (Err(e), Ok(_)) => {
+                    panic!("{} {i}: read_log refuses {e}, a load takes it", tag as char)
+                }
+            }
+        }
+    }
+    eprintln!("hand-made files: {agreed} alike, {left_out} left to the replay itself");
+    assert!(agreed > 0);
+}

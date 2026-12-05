@@ -24,6 +24,8 @@ mod quick_save;
 #[cfg(test)]
 mod quick_save_tests;
 mod replay;
+#[cfg(test)]
+mod replay_tests;
 mod save;
 #[cfg(test)]
 mod save_tests;
@@ -4807,7 +4809,7 @@ mod tests {
             format!(
                 "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
                  game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-                 ticks: 10, recorded: [])",
+                 ticks: 100, recorded: [])",
                 assets.replace('\\', "/")
             ),
         )

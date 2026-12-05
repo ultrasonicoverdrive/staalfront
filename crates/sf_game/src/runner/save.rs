@@ -111,7 +111,13 @@ pub(super) fn take_identity(
         ));
     }
     options.scene = Scene::Match;
-    if options.match_file.is_none() {
+    // A bare `--match` names no file: the file's own is taken (`--match NAME` is checked against it).
+    if options
+        .match_file
+        .as_ref()
+        .and_then(Option::as_deref)
+        .is_none()
+    {
         let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
         let file = saved_match_path(&header.identity.name, &assets).ok_or_else(|| {
             format!(
