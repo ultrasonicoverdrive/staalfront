@@ -124,13 +124,19 @@ fn the_same_path_with_the_plain_mission_builds() {
 fn a_mission_with_triggers_is_refused_when_the_world_is_built() {
     // The file loads and passes `MissionDef::check`; the refusal comes at world build.
     let s = with_mission("mission_triggers.ron");
-    let e = s.build_world().err().expect("refused").to_string();
+    let Err(e) = s.build_world() else {
+        panic!("refused")
+    };
+    let e = e.to_string();
     assert!(e.contains("1 trigger(s)") && e.contains("WP10.2"), "{e}");
 }
 
 #[test]
 fn a_mission_with_teams_is_refused_when_the_world_is_built() {
     let s = with_mission("mission_teams.ron");
-    let e = s.build_world().err().expect("refused").to_string();
+    let Err(e) = s.build_world() else {
+        panic!("refused")
+    };
+    let e = e.to_string();
     assert!(e.contains("1 team(s)") && e.contains("WP10.2"), "{e}");
 }
