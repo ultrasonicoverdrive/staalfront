@@ -41,7 +41,7 @@ fn add(variable: u16, amount: i32) -> Action {
     Action::AddVariable { variable, amount }
 }
 
-/// A world without match rules: the stage runs from tick 0.
+/// A world without match rules: the stage runs from the first tick (0).
 fn plain(r: TriggerRules) -> World {
     World::new(WorldConfig::new(7).with_map_size(40, 40))
         .unwrap()
@@ -379,7 +379,7 @@ fn always_fires_at_tick_zero_once_and_every_tick_persistent() {
 #[test]
 fn time_fires_at_the_tick_it_is_reached_and_restarts_from_since() {
     let t = |life, n| rules(&[], vec![trig(life, &[Event::Time(n)], &[], &[])]);
-    // `>=`: Time(5) at tick 5, not 6.
+    // `>=`: Time(5) at tick 5, not at 6 or later
     assert_eq!(fires(t(Lifetime::Once, 5), 0, 20), vec![5]);
     // Persistent: counted again from the tick it fired.
     assert_eq!(fires(t(Lifetime::Persistent, 4), 0, 13), vec![4, 8, 12]);
@@ -467,7 +467,7 @@ fn power_shortage_fires_one_tick_after_the_consumer_arrives() {
     .unwrap();
     hut(&mut w, 9);
     // Power is recounted at the start of a step, before the commands: the hut placed in tick 2
-    // counts from tick 3, its removal in tick 6 from tick 7.
+    // counts from tick 3, its removal in tick 6 from tick 7 on.
     assert_eq!(firings(&mut w, 0, 15, |_, _| {}), vec![3, 10]);
 }
 
@@ -724,8 +724,8 @@ fn the_stage_runs_after_the_match_began_until_and_including_the_tick_of_the_resu
     );
     let mut w = match_world(r);
     let got = firings(&mut w, 0, 40, |_, _| {});
-    // Begun in the outcome check of tick 3, after the stage: the stage first runs in tick 4. The
-    // result of tick 20 is decided after the stage of tick 20: it runs then, not in tick 21.
+    // Begun in the outcome check of tick 3, after the stage: the stage first runs in tick 4; the
+    // result of tick 20 is decided after the stage of tick 20: it runs then, not in tick 21 too.
     assert!(w.match_begun());
     assert_eq!(w.match_result().map(|r| r.tick), Some(Tick(20)));
     assert_eq!(got, (4..=20).collect::<Vec<u64>>());
@@ -760,7 +760,7 @@ fn the_stage_runs_after_the_dead_are_removed() {
     for _ in 0..8 {
         w.step();
     }
-    // The rifleman (slot 2) at zero hit points: removed by `reap` in tick 8.
+    // The rifleman (slot 2) at zero hit points: removed by `reap` in tick 8 (slot 2).
     w.entities.hp[2] = 0;
     w.step();
     w.step();
@@ -782,7 +782,7 @@ fn the_stage_runs_after_the_dead_are_removed() {
 // ---- checksum and save --------------------------------------------------------------------------
 
 /// The pins of two worlds without triggers. The same values come out of the code of origin/main
-/// 0e684a7 (run there before this WP's changes): a world without trigger rules hashes as before.
+/// at WP10.1b, PR 187 (run there before this WP's changes): a world without trigger rules hashes as before.
 #[test]
 fn worlds_without_triggers_hash_as_before() {
     let mut bare = World::new(WorldConfig::new(7).with_map_size(40, 40)).unwrap();
@@ -863,7 +863,8 @@ fn every_state_field_and_the_rules_are_in_the_checksum() {
         f(v.triggers.as_mut().unwrap());
         v.checksum()
     };
-    let cases: [(&str, &dyn Fn(&mut Triggers)); 7] = [
+    type Case<'a> = (&'a str, &'a dyn Fn(&mut Triggers));
+    let cases: [Case; 7] = [
         ("variables", &|t| t.variables[1] += 1),
         ("done", &|t| t.state[1].done = !t.state[1].done),
         ("pending", &|t| t.state[0].pending = !t.state[0].pending),

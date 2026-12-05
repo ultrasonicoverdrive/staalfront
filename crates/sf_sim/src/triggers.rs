@@ -21,7 +21,7 @@
 //! them during the pass is the same as sampling them at its start.
 //!
 //! **When.** Not before the match has begun ([`World::match_begun`]) and not after its result is
-//! decided; in a world without match rules from tick 0.
+//! decided; in a world without match rules from the first tick on.
 //!
 //! **Determinism.** Integers only, vectors in file order, no maps. A world without trigger rules
 //! pays one test of an `Option` per step and hashes as before (section `t` is written only when the
