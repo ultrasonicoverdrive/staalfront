@@ -60,7 +60,7 @@ pub(super) fn match_identity(
     )
 }
 
-fn read_file(path: &Path) -> Result<Vec<u8>, String> {
+pub(super) fn read_file(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("cannot read save file {}: {e}", path.display()))
 }
 
@@ -92,9 +92,21 @@ pub fn prepare_load(options: &mut Options) -> Result<(), String> {
     let bytes = read_file(&path)?;
     let header = savefile::read_header(&bytes)
         .map_err(|e| format!("cannot load {}: {e}", path.display()))?;
+    take_identity(options, &path, header, "load")
+}
+
+/// What a save file's section `I` gives the options before anything is built (`--load`, and `--replay` of a
+/// save file, WP13.2a): the scene is a match, and the match file and the AI level are the file's unless given;
+/// given ones stay and are checked against the file when it is read. Refuses a file that is not of a match.
+pub(super) fn take_identity(
+    options: &mut Options,
+    path: &Path,
+    header: savefile::Header,
+    verb: &str,
+) -> Result<(), String> {
     if header.identity.kind != SaveKind::Match {
         return Err(format!(
-            "cannot load {}: it is the save of a scenario, not of a match",
+            "cannot {verb} {}: it is the save of a scenario, not of a match",
             path.display()
         ));
     }
@@ -103,7 +115,7 @@ pub fn prepare_load(options: &mut Options) -> Result<(), String> {
         let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
         let file = saved_match_path(&header.identity.name, &assets).ok_or_else(|| {
             format!(
-                "cannot load {}: {}",
+                "cannot {verb} {}: {}",
                 path.display(),
                 SAVED_PATH_OUTSIDE_ASSETS
             )
