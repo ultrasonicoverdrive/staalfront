@@ -125,6 +125,26 @@ pub fn restart_path(path: &Path, n: u32) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// The log a sim thread feeds into a match to replay `scenario` (a record, WP13.2a): each recorded command when it
+/// arrived (`arrived`), for the tick it ran at (`tick`), from its sender, in the order recorded; the replay holds
+/// at the record's tick count. A record has no checksum, so nothing is compared (`expect: None`).
+pub fn feed(scenario: &sf_headless::scenario::Scenario) -> Feed {
+    Feed {
+        log: scenario
+            .recorded
+            .iter()
+            .map(|c| sf_headless::savefile::LoggedCommand {
+                arrived: sf_sim::Tick(c.arrived),
+                effective: sf_sim::Tick(c.tick),
+                player: sf_sim::PlayerId(c.player),
+                command: c.command.to_command(),
+            })
+            .collect(),
+        end: sf_sim::Tick(scenario.ticks),
+        expect: None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,25 +172,5 @@ mod tests {
             restart_path(Path::new("play"), 1),
             Path::new("play.restart1")
         );
-    }
-}
-
-/// The log a sim thread feeds into a match to replay `scenario` (a record, WP13.2a): each recorded command when it
-/// arrived (`arrived`), for the tick it ran at (`tick`), from its sender, in the order recorded; the replay holds
-/// at the record's tick count. A record has no checksum, so nothing is compared (`expect: None`).
-pub fn feed(scenario: &sf_headless::scenario::Scenario) -> Feed {
-    Feed {
-        log: scenario
-            .recorded
-            .iter()
-            .map(|c| sf_headless::savefile::LoggedCommand {
-                arrived: sf_sim::Tick(c.arrived),
-                effective: sf_sim::Tick(c.tick),
-                player: sf_sim::PlayerId(c.player),
-                command: c.command.to_command(),
-            })
-            .collect(),
-        end: sf_sim::Tick(scenario.ticks),
-        expect: None,
     }
 }
