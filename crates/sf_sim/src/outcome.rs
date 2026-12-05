@@ -345,8 +345,8 @@ impl World {
     /// nothing is armed has no match to decide): [`ConfigError::Match`] after the world has started,
     /// twice, without those, without a building table that has a construction centre (the kind of
     /// function [`BuildingFunction::Anchor`]: the default goals ask for one; WP10.1b keeps the
-    /// requirement also when no player's goals need it), or for a player list [`MatchRules::new`]
-    /// refuses.
+    /// requirement also when no player's goals need it), after the trigger rules (WP10.2a: they come
+    /// after the match rules), or for a player list [`MatchRules::new`] refuses.
     pub fn with_match(mut self, rules: MatchRules) -> Result<World, crate::world::ConfigError> {
         if self.tick != Tick::ZERO
             || self.entities.len() != 0

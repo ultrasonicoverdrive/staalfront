@@ -332,14 +332,16 @@ fn with_triggers_is_given_once_before_the_start_and_after_the_match_rules() {
     let mut w = World::new(WorldConfig::new(7).with_map_size(40, 40)).unwrap();
     w.step();
     assert_eq!(w.with_triggers(r()).err(), Some(ConfigError::Triggers));
-    let w = ot::fresh_for(None, ot::RULES)
-        .with_destruction(crate::destruction::DestructionConfig::DEFAULT)
-        .unwrap()
-        .with_triggers(r())
-        .unwrap();
+    let base = || {
+        ot::fresh_for(None, ot::RULES)
+            .with_destruction(crate::destruction::DestructionConfig::DEFAULT)
+            .unwrap()
+    };
+    let m = || crate::outcome::MatchRules::new(&[P0, P1]).unwrap();
+    // The control: the same world without triggers takes the match rules.
+    assert!(base().with_match(m()).is_ok());
     assert_eq!(
-        w.with_match(crate::outcome::MatchRules::new(&[P0, P1]).unwrap())
-            .err(),
+        base().with_triggers(r()).unwrap().with_match(m()).err(),
         Some(ConfigError::Match),
         "match rules after the triggers are refused"
     );
@@ -469,6 +471,32 @@ fn power_shortage_fires_one_tick_after_the_consumer_arrives() {
     // Power is recounted at the start of a step, before the commands: the hut placed in tick 2
     // counts from tick 3, its removal in tick 6 from tick 7 on.
     assert_eq!(firings(&mut w, 0, 15, |_, _| {}), vec![3, 10]);
+}
+
+#[test]
+fn power_shortage_of_another_player_does_not_fire() {
+    let r = rules(
+        &[],
+        vec![trig(
+            Lifetime::Persistent,
+            &[Event::PowerShortage(P1)],
+            &[],
+            &[],
+        )],
+    );
+    let mut w = economy(0, r);
+    w.schedule(
+        Tick(2),
+        P0,
+        Command::PlaceStructure {
+            kind: HUT,
+            cell: Cell::new(10, 10),
+            owner: P0,
+        },
+    )
+    .unwrap();
+    assert_eq!(firings(&mut w, 0, 10, |_, _| {}), Vec::<u64>::new());
+    assert!(w.power_speed_permille(P0) < 1000, "player 0 is short");
 }
 
 // ---- conditions ---------------------------------------------------------------------------------
@@ -782,7 +810,10 @@ fn the_stage_runs_after_the_dead_are_removed() {
 // ---- checksum and save --------------------------------------------------------------------------
 
 /// The pins of two worlds without triggers. The same values come out of the code of origin/main
-/// at WP10.1b, PR 187 (run there before this WP's changes): a world without trigger rules hashes as before.
+/// at WP10.1b, PR 187: commit ID "0" + "e684a7" (written split because the determinism lint reads the ID
+/// as a float literal). Run there with `git checkout origin/main -- crates/sf_sim`, this test body
+/// appended to `checksum/tests.rs`, `cargo test -p sf_sim --lib <name>`, then
+/// `git checkout HEAD -- crates/sf_sim`. A world without trigger rules hashes as before.
 #[test]
 fn worlds_without_triggers_hash_as_before() {
     let mut bare = World::new(WorldConfig::new(7).with_map_size(40, 40)).unwrap();
@@ -832,6 +863,27 @@ fn pinned_rules() -> TriggerRules {
                     value: 9,
                 }],
             ),
+            trig(
+                Lifetime::Persistent,
+                &[
+                    Event::MoneyAtLeast {
+                        player: P1,
+                        credits: 5,
+                    },
+                    Event::PowerShortage(P1),
+                ],
+                &[
+                    Condition::VariableIs {
+                        variable: 0,
+                        value: 4,
+                    },
+                    Condition::MoneyAtLeast {
+                        player: P1,
+                        credits: 6,
+                    },
+                ],
+                &[add(1, 1)],
+            ),
         ],
     )
 }
@@ -848,7 +900,9 @@ fn a_world_with_triggers_has_a_pinned_checksum() {
     assert_eq!(w.trigger_fired(0), Some(2));
     assert_eq!(w.trigger_fired(1), Some(1));
     assert!(state(&w, 0).pending);
-    assert_eq!(w.checksum(), 0xa294_6947_0526_d1f2);
+    // 0xa294_6947_0526_d1f2 before fix round 1; the third trigger (every other variant) moved it,
+    // measured: without it the old value comes back.
+    assert_eq!(w.checksum(), 0x22a1_1b93_b86d_0dff);
 }
 
 #[test]
@@ -895,4 +949,191 @@ fn a_world_with_triggers_is_not_saved_yet() {
     assert_eq!(w.save(), Err(SaveError::Unsupported("triggers")));
     let w = World::new(WorldConfig::new(7).with_map_size(40, 40)).unwrap();
     assert!(w.save().is_ok());
+}
+
+#[test]
+fn every_field_of_the_rules_is_in_the_checksum() {
+    let w = plain(pinned_rules());
+    let base = w.checksum();
+    let changed = |f: &dyn Fn(&mut TriggerRules)| {
+        let mut v = w.clone();
+        f(&mut v.triggers.as_mut().unwrap().rules);
+        v.checksum()
+    };
+    type Case<'a> = (&'a str, &'a dyn Fn(&mut TriggerRules));
+    let p2 = PlayerId(2);
+    let cases: [Case; 22] = [
+        ("start value", &|r| r.variables[0] += 1),
+        ("lifetime", &|r| r.triggers[0].lifetime = Lifetime::Once),
+        ("time ticks", &|r| r.triggers[0].events[0] = Event::Time(5)),
+        ("event always to power", &|r| {
+            r.triggers[1].events[0] = Event::PowerShortage(PlayerId(0))
+        }),
+        ("money event player", &|r| {
+            r.triggers[2].events[0] = Event::MoneyAtLeast {
+                player: p2,
+                credits: 5,
+            }
+        }),
+        ("money event credits", &|r| {
+            r.triggers[2].events[0] = Event::MoneyAtLeast {
+                player: P1,
+                credits: 6,
+            }
+        }),
+        ("power player", &|r| {
+            r.triggers[2].events[1] = Event::PowerShortage(p2)
+        }),
+        ("event tag time/power", &|r| {
+            r.triggers[2].events[1] = Event::Time(1)
+        }),
+        ("events swapped", &|r| r.triggers[2].events.swap(0, 1)),
+        ("is to at least", &|r| {
+            r.triggers[2].conditions[0] = Condition::VariableAtLeast {
+                variable: 0,
+                value: 4,
+            }
+        }),
+        ("is to at most", &|r| {
+            r.triggers[2].conditions[0] = Condition::VariableAtMost {
+                variable: 0,
+                value: 4,
+            }
+        }),
+        ("at least to at most", &|r| {
+            r.triggers[1].conditions[0] = Condition::VariableAtMost {
+                variable: 0,
+                value: 7,
+            }
+        }),
+        ("condition variable", &|r| {
+            r.triggers[2].conditions[0] = Condition::VariableIs {
+                variable: 1,
+                value: 4,
+            }
+        }),
+        ("condition value", &|r| {
+            r.triggers[2].conditions[0] = Condition::VariableIs {
+                variable: 0,
+                value: 5,
+            }
+        }),
+        ("money condition player", &|r| {
+            r.triggers[2].conditions[1] = Condition::MoneyAtLeast {
+                player: p2,
+                credits: 6,
+            }
+        }),
+        ("money condition credits", &|r| {
+            r.triggers[2].conditions[1] = Condition::MoneyAtLeast {
+                player: P1,
+                credits: 7,
+            }
+        }),
+        ("set to add", &|r| r.triggers[1].actions[0] = add(1, 9)),
+        ("add to set", &|r| {
+            r.triggers[2].actions[0] = Action::SetVariable {
+                variable: 1,
+                value: 1,
+            }
+        }),
+        ("action variable", &|r| r.triggers[2].actions[0] = add(0, 1)),
+        ("action amount", &|r| r.triggers[2].actions[0] = add(1, 2)),
+        ("a condition less", &|r| {
+            r.triggers[2].conditions.pop();
+        }),
+        ("an action more", &|r| r.triggers[2].actions.push(add(1, 1))),
+    ];
+    let mut seen = vec![base];
+    for (name, f) in cases {
+        let c = changed(f);
+        assert!(!seen.contains(&c), "{name} is not in the checksum");
+        seen.push(c);
+    }
+}
+
+#[test]
+fn persistent_time_fires_every_n_ticks() {
+    let t = |n| {
+        rules(
+            &[],
+            vec![trig(Lifetime::Persistent, &[Event::Time(n)], &[], &[])],
+        )
+    };
+    assert_eq!(fires(t(1), 0, 6), vec![1, 2, 3, 4, 5]);
+    assert_eq!(fires(t(2), 0, 9), vec![2, 4, 6, 8]);
+    assert_eq!(fires(t(3), 0, 10), vec![3, 6, 9]);
+}
+
+/// Two events: money stays at or above the threshold from tick 0, a shortage starts in tick 3 on.
+/// The edge is per event, so the second event fires the persistent trigger again.
+#[test]
+fn a_second_event_edges_while_the_first_stays_true() {
+    let r = rules(
+        &[],
+        vec![trig(
+            Lifetime::Persistent,
+            &[
+                Event::MoneyAtLeast {
+                    player: P0,
+                    credits: 1000,
+                },
+                Event::PowerShortage(P0),
+            ],
+            &[],
+            &[],
+        )],
+    );
+    let mut w = economy(1000, r);
+    w.schedule(
+        Tick(2),
+        P0,
+        Command::PlaceStructure {
+            kind: HUT,
+            cell: Cell::new(10, 10),
+            owner: P0,
+        },
+    )
+    .unwrap();
+    assert_eq!(firings(&mut w, 0, 8, |_, _| {}), vec![0, 3]);
+    assert_eq!(state(&w, 0).levels, 0b11);
+}
+
+/// `Time` counts from world tick 0, also in a match: the match begins at tick 3, so the stage first
+/// runs at tick 4; `Time(2)` is then long reached and fires at once, `Time(10)` at tick 10 exactly.
+#[test]
+fn time_counts_from_world_tick_zero_in_a_match() {
+    let t = |n| rules(&[], vec![trig(Lifetime::Once, &[Event::Time(n)], &[], &[])]);
+    assert_eq!(firings(&mut match_world(t(2)), 0, 30, |_, _| {}), vec![4]);
+    assert_eq!(firings(&mut match_world(t(10)), 0, 30, |_, _| {}), vec![10]);
+}
+
+/// A world whose match never begins (player 1 never gets a construction centre) never runs its
+/// triggers.
+#[test]
+fn a_match_that_never_begins_runs_no_trigger() {
+    let mut w = ot::fresh_for(Some(&[P0, P1]), ot::RULES)
+        .with_triggers(rules(
+            &[],
+            vec![trig(Lifetime::Once, &[Event::Always], &[], &[])],
+        ))
+        .unwrap();
+    ot::place(&mut w, 0, HQ, P0, 4, 30);
+    assert_eq!(firings(&mut w, 0, 20, |_, _| {}), Vec::<u64>::new());
+    assert!(w.triggers.as_ref().unwrap().probe.is_empty());
+}
+
+/// The test probe is not state: two worlds that differ only in it are equal and hash the same.
+#[test]
+fn the_probe_is_not_part_of_equality_or_the_hash() {
+    let mut a = plain(pinned_rules());
+    a.step();
+    let mut b = a.clone();
+    b.triggers.as_mut().unwrap().probe.push((Tick(99), 7));
+    assert_ne!(
+        a.triggers.as_ref().unwrap().probe,
+        b.triggers.as_ref().unwrap().probe
+    );
+    assert!(a == b);
+    assert_eq!(a.checksum(), b.checksum());
 }

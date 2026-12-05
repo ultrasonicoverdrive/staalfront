@@ -222,7 +222,7 @@ const SECTION_REPAIR: u8 = b'r';
 const SECTION_VISION: u8 = b'v';
 const SECTION_TRIGGERS: u8 = b't';
 
-fn len64(n: usize) -> u64 {
+pub(crate) fn len64(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
 }
 
@@ -684,8 +684,7 @@ impl World {
             outcome.write_hash(&mut h);
         }
 
-        // Power (`I`, WP6.4): the rules and the totals of each player at the last recount. After `Z`, so it
-        // is the last section, and only in a world that was given power rules: every world without
+        // Power (`I`, WP6.4): the rules and the totals of each player at the last recount. After `Z`, and only in a world that was given power rules: every world without
         // them hashes as before.
         if let Some(power) = &self.power {
             h.write_u8(SECTION_POWER);
@@ -701,7 +700,7 @@ impl World {
         }
 
         // Vision (`v`, WP8.1): the rules and, per player, the running sums of what it sees and has
-        // seen. After `r`, so it is the last section, and only in a world given vision rules: every
+        // seen. After `r`, and only in a world given vision rules: every
         // world without them hashes as before. The byte is outside A-Z (all taken).
         if let Some(vision) = &self.vision {
             h.write_u8(SECTION_VISION);

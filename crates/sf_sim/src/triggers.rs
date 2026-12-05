@@ -3,7 +3,8 @@
 //! A world given trigger rules ([`World::with_triggers`]) runs one stage per step,
 //! [`World::run_triggers`], after the dead have been removed (`reap`) and before the outcome is
 //! decided (`evaluate_match`). The rules are compiled: no strings, only indices and [`PlayerId`]s,
-//! each re-checked by [`TriggerRules::new`], so the simulation does not trust whoever compiled them.
+//! each index and range re-checked by [`TriggerRules::new`], so the simulation does not trust whoever
+//! compiled them. Players are not checked: an unknown player has 0 credits and full power.
 //!
 //! **The firing rule.** Every trigger has events, conditions and actions. At each evaluation every
 //! event has a *level* (true or false). An event *happens* when its level goes from false to true;
@@ -29,6 +30,7 @@
 
 use sf_math::hash::Fnv1a64;
 
+use crate::checksum::len64;
 use crate::ids::{PlayerId, Tick};
 use crate::world::{ConfigError, World};
 
@@ -268,11 +270,11 @@ impl TriggerRules {
             variables,
             triggers,
         } = self;
-        h.write_u64(variables.len() as u64);
+        h.write_u64(len64(variables.len()));
         for &v in variables {
             h.write_i32(v);
         }
-        h.write_u64(triggers.len() as u64);
+        h.write_u64(len64(triggers.len()));
         for t in triggers {
             let Trigger {
                 lifetime,
@@ -284,7 +286,7 @@ impl TriggerRules {
                 Lifetime::Once => 0,
                 Lifetime::Persistent => 1,
             });
-            h.write_u64(events.len() as u64);
+            h.write_u64(len64(events.len()));
             for e in events {
                 match *e {
                     Event::Always => h.write_u8(0),
@@ -303,7 +305,7 @@ impl TriggerRules {
                     }
                 }
             }
-            h.write_u64(conditions.len() as u64);
+            h.write_u64(len64(conditions.len()));
             for c in conditions {
                 match *c {
                     Condition::VariableIs { variable, value } => {
@@ -328,7 +330,7 @@ impl TriggerRules {
                     }
                 }
             }
-            h.write_u64(actions.len() as u64);
+            h.write_u64(len64(actions.len()));
             for a in actions {
                 match *a {
                     Action::SetVariable { variable, value } => {
@@ -362,8 +364,9 @@ pub(crate) struct TriggerState {
     pub(crate) fired: u32,
 }
 
-/// The rules and the state of the triggers of a world.
-#[derive(Clone, PartialEq, Eq, Debug)]
+/// The rules and the state of the triggers of a world. `PartialEq` is written out so that the
+/// test probe is not part of equality (nor of the hash, nor of a save).
+#[derive(Clone, Debug)]
 pub(crate) struct Triggers {
     pub(crate) rules: TriggerRules,
     /// The variables, in file order.
@@ -376,6 +379,23 @@ pub(crate) struct Triggers {
     #[cfg(test)]
     pub(crate) probe: Vec<(Tick, u32)>,
 }
+
+impl PartialEq for Triggers {
+    /// Destructured without `..`: a new field fails to compile until it is compared (or, like the
+    /// probe, deliberately left out).
+    fn eq(&self, other: &Triggers) -> bool {
+        let Triggers {
+            rules,
+            variables,
+            state,
+            #[cfg(test)]
+                probe: _,
+        } = self;
+        *rules == other.rules && *variables == other.variables && *state == other.state
+    }
+}
+
+impl Eq for Triggers {}
 
 impl Triggers {
     fn new(rules: TriggerRules) -> Triggers {
@@ -391,14 +411,23 @@ impl Triggers {
     /// Section `t`: the rules, then the variables, then the state of every trigger in file order.
     /// The state is destructured without `..`: a new field fails to compile until it is hashed.
     pub(crate) fn write_hash(&self, h: &mut Fnv1a64) {
+        // Every field named: a new one (WP10.2b's `bound`) fails to compile until it is hashed.
+        let Triggers {
+            rules,
+            variables,
+            state,
+            // Test only, not state.
+            #[cfg(test)]
+                probe: _,
+        } = self;
         h.write_bytes(SECTION_TAG);
-        self.rules.write_hash(h);
-        h.write_u64(self.variables.len() as u64);
-        for &v in &self.variables {
+        rules.write_hash(h);
+        h.write_u64(len64(variables.len()));
+        for &v in variables {
             h.write_i32(v);
         }
-        h.write_u64(self.state.len() as u64);
-        for s in &self.state {
+        h.write_u64(len64(state.len()));
+        for s in state {
             let TriggerState {
                 done,
                 pending,
@@ -469,7 +498,8 @@ impl World {
             rules,
             variables,
             state,
-            ..
+            #[cfg(test)]
+                probe: _,
         } = &mut *t;
         for (trigger, st) in rules.triggers.iter().zip(state.iter_mut()) {
             if st.done {
@@ -536,6 +566,13 @@ impl World {
             st.fired = st.fired.saturating_add(1);
             st.pending = false;
             st.since = tick;
+            // With the new `since` every `Time` event is false again (its ticks are at least one
+            // or it never drops): clear its level, so it can make an edge when it is reached again.
+            for (k, e) in trigger.events.iter().enumerate() {
+                if matches!(e, Event::Time(n) if *n > 0) {
+                    st.levels &= !(1u16 << k);
+                }
+            }
             if trigger.lifetime == Lifetime::Once {
                 st.done = true;
             }

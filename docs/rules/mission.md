@@ -10,7 +10,7 @@ exist, and the example), fixture `crates/sf_data/tests/fixtures/mission_example.
 (a scenario's `match_file` is read as a mission); the goals run in `sf_sim::outcome` (see *The goals in the
 simulation* below). The game and the AI still read `MatchDef` (`match_def.rs`).
 WP10.1c moves the other consumers over and removes `MatchDef`; WP10.2 runs events, conditions and variables;
-WP10.3 runs actions (including `Win`/`Lose` into the same outcome). Until then the example mission is only
+WP10.2d runs `Win`/`Lose` into the same outcome and WP10.3 the other actions. Until then the example mission is only
 parsed and checked.
 
 **The trigger runtime (WP10.2a).** How triggers fire in the simulation (the firing rule, the place in the tick,

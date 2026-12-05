@@ -190,7 +190,8 @@ pub enum ConfigError {
     /// order or a kind the unit table does not have; or a unit table was given after them (WP8.1).
     Vision,
     /// The match rules were given twice, after the start, before the unit table, the weapon table
-    /// or the destruction settings; or one of those was given after them (WP7.6).
+    /// or the destruction settings, or after the trigger rules; or one of those was given after them
+    /// (WP7.6).
     Match,
     /// The trigger rules were given twice or after the start (WP10.2a).
     Triggers,
@@ -281,7 +282,7 @@ impl fmt::Display for ConfigError {
             ConfigError::Match => {
                 "the match rules must be given once, last, before the world starts, after the unit table, the \
                  building table (with a construction centre), the weapon table and the destruction \
-                 settings, with two to eight players, each once"
+                 settings, with two to eight players, each once, and before the trigger rules"
             }
             ConfigError::Triggers => {
                 "the trigger rules must be given once, before the world starts, after the match rules"
