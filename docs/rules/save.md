@@ -142,7 +142,8 @@ the production table by its stored digest, `ProductionTable::rules_digest`, whic
 every field of every `UnitBuild`, destructured), power (`shortage_floor_permille`,
 `defence_cutoff_permille`), repair and sale (all four numbers, destructured without `..` since
 WP13.1c-3a) and (WP13.1c-3a) the match rules (`Outcome::write_rules`, `MatchRules` destructured: the
-number of players and each player, ascending) and (WP13.1c-3b) the vision rules (`VisionRules`
+number of players and each player, ascending, then (WP10.1b) the goals of every player, only when some
+are not the default, so a default world's digest is as before) and (WP13.1c-3b) the vision rules (`VisionRules`
 destructured without `..` in `rules_digest`, all four fields unconditionally: a flag, the legacy
 sight, the number of sights and each kind and sight, the gate flag `acquire_needs_sight`, the number
 of shared pairs and each pair; the checksum's `write_hash` hashes the gate and the pairs only when
@@ -674,13 +675,19 @@ moves its cell. Refused as `Corrupt`:
 * The defeats not in ascending `(tick, player)` ("the defeats are out of order"): `decide` runs once
   per step and walks the players ascending.
 * A defeat or a result while `begun` is false ("a defeat before the match began"): `decide` returns
-  before the defeats until the match begins, and a result needs a defeat.
+  before the defeats until the match begins; a result is only set after the match began (with the
+  default goals a result needs a defeat; under goals a win can come without one).
 * The result against the defeats ("a match result the match stage never leaves"), with `n` players:
   none with at most `n - 2` defeats (two or more players left); won by `p` with `n - 1` defeats, `p`
   a player of the match not defeated, the result tick the tick of the last defeat; a draw with `n`
   defeats, the result tick the last defeat's and the last two defeats in that tick (with only one
   falling, the one before would have won in an earlier step). Writer: the end of `decide`, in the step
-  of the defeats that leave one or no player.
+  of the defeats that leave one or no player. These are the checks for **default goals** only. **Under
+  goals** (WP10.1b, any player with goals that are not the default; the writer is `decide_goals`):
+  none with fewer than `n` defeats (with nobody left `decide_goals` always draws); won by `p`, a player
+  of the match not defeated; a win or a draw at a tick below the world's tick and not before the last
+  defeat (a goal can decide in a later check than the last defeat, never in an earlier one). Cases in
+  `the_outcome_bounds_under_goals_restore_and_one_past_them_is_refused`.
 * An unknown result tag ("unknown match result").
 
 Each check has a case at its bound and one past it in

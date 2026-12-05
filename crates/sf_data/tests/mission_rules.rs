@@ -290,6 +290,45 @@ fn a_player_must_start_with_what_its_defeat_goal_asks_for() {
         .unwrap();
 }
 
+/// WP10.1b: a victory goal `NoStanding*` asks about the player's own structures, so one that already
+/// holds at the start (the player starts without such a structure) is refused: it would win at once.
+#[test]
+fn a_victory_goal_that_already_holds_at_the_start_is_refused() {
+    let defs = UnitDefs::embedded();
+    let cells = (384, 384);
+    let with = |victory: &str| {
+        mission("").replace(
+            "id: 1, faction: Veyran, credits: 0,",
+            &format!("id: 1, faction: Veyran, credits: 0, goals: (victory: [{victory}]),"),
+        )
+    };
+    for (victory, word) in [
+        ("NoStanding(function: Radar)", "NoStanding"),
+        ("NoStandingRoles(roles: [\"barracks\"])", "NoStandingRoles"),
+    ] {
+        let e = MissionDef::from_ron(&with(victory))
+            .unwrap()
+            .check(&defs, cells)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("player 1") && e.contains(word) && e.contains("win at once"),
+            "{e}"
+        );
+    }
+    // One the player starts with: accepted (it holds only once the player lost them).
+    for victory in [
+        "NoStanding(function: Anchor)",
+        "NoStandingRoles(roles: [\"power_plant\"])",
+        "LastInMatch",
+    ] {
+        MissionDef::from_ron(&with(victory))
+            .unwrap()
+            .check(&defs, cells)
+            .unwrap_or_else(|e| panic!("{victory}: {e}"));
+    }
+}
+
 #[test]
 fn a_zone_outside_the_map_is_refused_by_check() {
     let m = MissionDef::from_ron(&mission(

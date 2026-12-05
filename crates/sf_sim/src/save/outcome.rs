@@ -95,24 +95,47 @@ pub(crate) fn restore(r: &mut ByteReader<'_>, o: &mut Outcome, now: Tick) -> Sav
     // The result is set in the step of the last defeat: a win when one player is left, a draw
     // when the last ones (two or more, else the one left would have won before) fall together.
     let last = defeats.last().map(|d| d.1);
-    let fits = match result {
-        None => defeats.len() + 2 <= n,
-        Some(MatchResult {
-            tick,
-            verdict: Verdict::Won(p),
-        }) => {
-            defeats.len() + 1 == n
-                && Some(tick) == last
-                && players.binary_search(&p).is_ok()
-                && defeats.iter().all(|d| d.0 != p)
+    let fits = if !o.rules.default_goals() {
+        // Goals (WP10.1b): a win needs no defeat of the others and a draw may leave players in. What
+        // `decide_goals` still guarantees: with nobody left it always draws (so an undecided match has
+        // fewer defeats than players), a winner takes part and is not defeated, and the result falls in
+        // a step that ran, not before the last defeat (it is set in the same check or a later one).
+        let after_last = |tick: Tick| tick < now && last.is_none_or(|l| tick >= l);
+        match result {
+            None => defeats.len() < n,
+            Some(MatchResult {
+                tick,
+                verdict: Verdict::Won(p),
+            }) => {
+                after_last(tick)
+                    && players.binary_search(&p).is_ok()
+                    && defeats.iter().all(|d| d.0 != p)
+            }
+            Some(MatchResult {
+                tick,
+                verdict: Verdict::Draw,
+            }) => after_last(tick),
         }
-        Some(MatchResult {
-            tick,
-            verdict: Verdict::Draw,
-        }) => {
-            defeats.len() == n
-                && Some(tick) == last
-                && defeats.iter().rev().take(2).all(|d| d.1 == tick)
+    } else {
+        match result {
+            None => defeats.len() + 2 <= n,
+            Some(MatchResult {
+                tick,
+                verdict: Verdict::Won(p),
+            }) => {
+                defeats.len() + 1 == n
+                    && Some(tick) == last
+                    && players.binary_search(&p).is_ok()
+                    && defeats.iter().all(|d| d.0 != p)
+            }
+            Some(MatchResult {
+                tick,
+                verdict: Verdict::Draw,
+            }) => {
+                defeats.len() == n
+                    && Some(tick) == last
+                    && defeats.iter().rev().take(2).all(|d| d.1 == tick)
+            }
         }
     };
     ensure(fits, "a match result the match stage never leaves")?;

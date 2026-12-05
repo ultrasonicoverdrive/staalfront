@@ -158,6 +158,27 @@ pub(crate) fn fresh_sized(players: Option<&[PlayerId]>, rules: RepairRules, heig
     }
 }
 
+/// [`fresh_for`] with the given match rules (WP10.1b: goals).
+fn fresh_with_rules(r: MatchRules) -> World {
+    let factions: Vec<(PlayerId, u8)> = (0..4).map(|p| (PlayerId(p), 1)).collect();
+    World::new(WorldConfig::new(7).with_map_size(40, 40))
+        .unwrap()
+        .with_units(units())
+        .unwrap()
+        .with_weapons(weapons())
+        .unwrap()
+        .with_destruction(DestructionConfig::DEFAULT)
+        .unwrap()
+        .with_buildings(buildings())
+        .unwrap()
+        .with_player_factions(&factions)
+        .unwrap()
+        .with_repair(RULES)
+        .unwrap()
+        .with_match(r)
+        .unwrap()
+}
+
 pub(crate) fn send(w: &mut World, tick: u64, c: Command) {
     w.schedule(Tick(tick), P0, c).unwrap();
 }
@@ -868,5 +889,84 @@ fn the_repair_and_outcome_coverage_names_are_reached() {
         "outcome.result.draw",
     ] {
         assert!(names.contains(&n), "{n}: {names:?}");
+    }
+}
+
+/// The restore check of section `G` for rules with goals that are not the default (WP10.1b): each case
+/// at its bound restores, one past it is refused. A world of three players at tick 100, player 1 with
+/// the goal "no standing barn", the match begun.
+#[test]
+fn the_outcome_bounds_under_goals_restore_and_one_past_them_is_refused() {
+    use crate::outcome::{Goal, Goals};
+    let rules = || {
+        MatchRules::new(&[P0, P1, P2])
+            .unwrap()
+            .with_goals(
+                P1,
+                Goals::new(&[Goal::NoStandingKinds(vec![BARN])], &[Goal::LastInMatch]).unwrap(),
+            )
+            .unwrap()
+    };
+    let mut base = fresh_with_rules(rules());
+    for _ in 0..100 {
+        base.step();
+    }
+    assert_eq!(base.tick(), Tick(100));
+    oc(&mut base).begun = true;
+    let won = |p: PlayerId, t: u64| {
+        Some(MatchResult {
+            tick: Tick(t),
+            verdict: Verdict::Won(p),
+        })
+    };
+    let draw = |t: u64| {
+        Some(MatchResult {
+            tick: Tick(t),
+            verdict: Verdict::Draw,
+        })
+    };
+    type Setup = (Vec<(PlayerId, Tick)>, Option<MatchResult>);
+    let cases: Vec<(&str, Setup, Setup)> = vec![
+        (
+            "undecided needs fewer defeats than players",
+            (vec![(P0, Tick(80)), (P1, Tick(80))], None),
+            (vec![(P0, Tick(80)), (P1, Tick(80)), (P2, Tick(80))], None),
+        ),
+        (
+            "a win not before the last defeat",
+            (vec![(P0, Tick(80))], won(P2, 80)),
+            (vec![(P0, Tick(80))], won(P2, 79)),
+        ),
+        (
+            "a draw in a step that ran",
+            (vec![], draw(99)),
+            (vec![], draw(100)),
+        ),
+        (
+            "a win in a step that ran",
+            (vec![], won(P1, 99)),
+            (vec![], won(P1, 100)),
+        ),
+        (
+            "a winner not defeated",
+            (vec![(P0, Tick(80))], won(P2, 80)),
+            (vec![(P0, Tick(80))], won(P0, 80)),
+        ),
+    ];
+    for (name, at, past) in cases {
+        let mut ok = base.clone();
+        (oc(&mut ok).defeats, oc(&mut ok).result) = at;
+        let back = World::restore(fresh_with_rules(rules()), &ok.save().unwrap())
+            .unwrap_or_else(|e| panic!("{name} at its bound: {e}"));
+        assert_eq!(back.defeats(), ok.defeats(), "{name}");
+        let mut bad = base.clone();
+        (oc(&mut bad).defeats, oc(&mut bad).result) = past;
+        assert_eq!(
+            World::restore(fresh_with_rules(rules()), &bad.save().unwrap()),
+            Err(SaveError::Corrupt(
+                "a match result the match stage never leaves"
+            )),
+            "{name}"
+        );
     }
 }

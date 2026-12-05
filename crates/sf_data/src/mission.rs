@@ -848,6 +848,31 @@ impl MissionDef {
                     _ => {}
                 }
             }
+            // WP10.1b: a victory goal NoStanding* asks about the player's OWN structures; one that
+            // already holds at the start would let the player win at the first check.
+            for g in &p.goals.victory {
+                match g {
+                    Goal::NoStanding { function } if !started_functions.contains(function) => {
+                        return err(format!(
+                            "player {} starts without a structure of the function {function:?}, so its \
+                             victory goal NoStanding already holds at the start (it asks about the \
+                             player's own structures): it would win at once",
+                            p.id
+                        ));
+                    }
+                    Goal::NoStandingRoles { roles }
+                        if !roles.iter().any(|r| started_roles.contains(r.as_str())) =>
+                    {
+                        return err(format!(
+                            "player {} starts without a structure of any of the roles {roles:?}, so its \
+                             victory goal NoStandingRoles already holds at the start (it asks about the \
+                             player's own structures): it would win at once",
+                            p.id
+                        ));
+                    }
+                    _ => {}
+                }
+            }
         }
         for (i, z) in self.zones.iter().enumerate() {
             if z.max.0 >= map_cells.0 || z.max.1 >= map_cells.1 {

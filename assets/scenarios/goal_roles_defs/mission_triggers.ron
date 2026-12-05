@@ -1,0 +1,44 @@
+// Test fixture (WP10.1b): `mission.ron` with one trigger, read by tools/sf_headless/tests/goal_roles.rs to
+// check that a mission with triggers is refused when the world is built (nothing runs them before WP10.2).
+// The mission of the scenario `goal_roles` (WP10.1b, docs/rules/mission.md): a match decided by a goal
+// that is not the default. Read as a mission by sf_headless (`match_file`), checked against the frozen
+// definitions next to it (copies of `match_defs`) and the map `m1`.
+//
+// Player 0 keeps the default goals (defeated without a standing construction centre, wins as the last
+// one left). Player 1 starts WITHOUT a construction centre: it is defeated when none of its power plants
+// and barracks stands (`NoStandingRoles`), so the match ends when the light tanks of player 0 have shot
+// down its two power plants and its barracks. Slots: 0 player 0's construction centre, 1 .. 6 its light
+// tanks, 7 and 8 player 1's power plants, 9 its barracks.
+(
+    name: "goal_roles",
+    map: "m1",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (12, 68)),
+                (role: "light_tank", cell: (62, 26)),
+                (role: "light_tank", cell: (62, 28)),
+                (role: "light_tank", cell: (64, 28)),
+                (role: "light_tank", cell: (64, 30)),
+                (role: "light_tank", cell: (66, 30)),
+                (role: "light_tank", cell: (66, 32)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "power_plant", cell: (76, 20)),
+                (role: "power_plant", cell: (70, 20)),
+                (role: "barracks", cell: (80, 14)),
+            ],
+            goals: (defeat: [NoStandingRoles(roles: ["power_plant", "barracks"])]),
+        ),
+    ],
+    triggers: [(name: "t", owner: 0, lifetime: Once, events: [Time(ticks: 10)], actions: [Win(player: 0)])],
+)

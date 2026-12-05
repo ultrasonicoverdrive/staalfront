@@ -48,6 +48,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use sf_data::map::Map;
 use sf_data::match_def::MatchDef;
+use sf_data::mission::MissionDef;
 use sf_data::movement::MovementCosts;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::{Faction, UnitDefs};
@@ -265,6 +266,12 @@ pub struct Scenario {
     /// by [`Scenario::load`], scheduled for tick 0 by [`Scenario::build_world`]. Not part of the file.
     #[serde(skip)]
     pub match_commands: Vec<(PlayerId, Command)>,
+    /// The goals of the match file read as a mission (WP10.1b, `sf_bridge::mission_rules`): the players
+    /// whose goals are not the default, with their goals, or the refusal (a mission with triggers or
+    /// teams), which [`Scenario::build_world`] reports. The players themselves come from `match_def`, so
+    /// a test that edits `match_def` keeps working. Not part of the file.
+    #[serde(skip)]
+    pub match_goals: Option<Result<Vec<(PlayerId, sf_sim::Goals)>, String>>,
 
     /// Computer opponents (WP9.1a, `docs/rules/ai.md`): `(player: 0, profile: "normal.ron", seed: 1)` makes
     /// player 0 an AI that thinks before every step the runner takes (`run::run`) and schedules its
@@ -1136,12 +1143,27 @@ impl Scenario {
         Scenario::load_with(path, Some(shipped))
     }
 
+    /// [`Scenario::load`] of `text` as if it were the file at `path` (whose directory places the
+    /// definitions, the match file and the map). It exists for tests that change one line of a
+    /// shipped scenario.
+    pub fn load_text(path: &Path, text: &str) -> Result<Scenario, ScenarioError> {
+        Scenario::load_parsed(path, text, None)
+    }
+
     fn load_with(path: &Path, shipped: Option<&MovementCosts>) -> Result<Scenario, ScenarioError> {
         let text = std::fs::read_to_string(path).map_err(|source| ScenarioError::Io {
             path: path.to_path_buf(),
             source,
         })?;
-        let mut scenario = Scenario::parse(&text, Some(path))?;
+        Scenario::load_parsed(path, &text, shipped)
+    }
+
+    fn load_parsed(
+        path: &Path,
+        text: &str,
+        shipped: Option<&MovementCosts>,
+    ) -> Result<Scenario, ScenarioError> {
+        let mut scenario = Scenario::parse(text, Some(path))?;
         if scenario.name.is_empty()
             && let Some(stem) = path.file_stem()
         {
@@ -1203,12 +1225,27 @@ impl Scenario {
         let scenarios = scenario_file.parent().unwrap_or(Path::new(""));
         let text = std::fs::read_to_string(scenarios.join(dir).join(file))
             .map_err(|e| invalid(e.to_string()))?;
-        let def = MatchDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
+        // Read as a mission (WP10.1b): a match file is one with the default goals.
+        let mission = MissionDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
         let defs = UnitDefs::load(&scenarios.join(dir), &scenarios.join(".."))
             .map_err(|e| invalid(e.to_string()))?;
-        def.check(&defs, (self.map.width, self.map.height))
+        mission
+            .check(&defs, (self.map.width, self.map.height))
             .map_err(|e| invalid(e.to_string()))?;
+        let def = mission.as_match_def();
         self.match_commands = sf_bridge::match_commands(&def, &defs).map_err(invalid)?;
+        self.match_goals = Some(sf_bridge::mission_rules(&mission, &defs).map(|rules| {
+            rules
+                .players()
+                .iter()
+                .filter_map(|&p| {
+                    rules
+                        .goals(p)
+                        .filter(|g| !g.is_default())
+                        .map(|g| (p, g.clone()))
+                })
+                .collect()
+        }));
         self.match_def = Some(def);
         Ok(())
     }
@@ -2092,7 +2129,14 @@ impl Scenario {
                     ],
                 });
             };
-            let rules = sf_bridge::match_rules(def).map_err(ScenarioError::Sim)?;
+            let mut rules = sf_bridge::match_rules(def).map_err(ScenarioError::Sim)?;
+            if let Some(goals) = &self.match_goals {
+                for (player, g) in goals.clone().map_err(ScenarioError::Sim)? {
+                    rules = rules
+                        .with_goals(player, g)
+                        .map_err(|e| ScenarioError::Sim(format!("match rules refused: {e:?}")))?;
+                }
+            }
             world = world
                 .with_match(rules)
                 .map_err(|e| ScenarioError::Sim(e.to_string()))?;

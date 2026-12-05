@@ -32,6 +32,14 @@
 //! standing is removed by the same tick (destruction is required of a world with match rules) or starts
 //! its sale, and a building table never changes.
 //!
+//! **Goals (WP10.1b, `docs/rules/mission.md`).** The rule above is the default goal of every player:
+//! defeat `[NoStanding(Anchor)]`, victory `[LastInMatch]`. A player may be given other goals
+//! ([`MatchRules::with_goals`]): it is defeated when **any** defeat goal holds and wins when **all** its
+//! victory goals hold (an empty list never decides). When every player has the default goals the old
+//! code path (`decide`) runs and the goals are not hashed, so a default world's checksum is the one
+//! from before WP10.1b; otherwise `decide_goals` runs and the goals are in section `Z` and the rules
+//! digest, in canonical (sorted) form.
+//!
 //! **Order and determinism.** Players are kept ascending. The scan reads the columns in slot order and
 //! writes one flag per player; nothing depends on the order the entities were made in. Integers only.
 
@@ -39,7 +47,7 @@ use sf_math::hash::Fnv1a64;
 
 use crate::buildings::BuildingFunction;
 use crate::entities::NO_DEF;
-use crate::ids::{PlayerId, Tick};
+use crate::ids::{Kind, PlayerId, Tick};
 use crate::world::World;
 
 /// The most players a match can have.
@@ -48,10 +56,122 @@ pub const MAX_MATCH_PLAYERS: usize = 8;
 /// Written first into the hash of the section; bump when the layout changes.
 const SECTION_TAG: &[u8] = b"sf_sim/outcome/v1";
 
-/// Which players take part in the match.
+/// Which players take part in the match, and the goals of each (WP10.1b).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct MatchRules {
     players: Vec<PlayerId>,
+    /// The goals of `players[p]` at `goals[p]`; [`Goals::default`] unless set.
+    goals: Vec<Goals>,
+}
+
+/// One thing a goal asks about a player (WP10.1b, `docs/rules/mission.md`). Every goal that asks
+/// about structures asks about the player's **own** structures, in a victory list too.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Goal {
+    /// The player owns no standing structure with this building function.
+    NoStanding(BuildingFunction),
+    /// The player owns no standing structure of any of these kinds (sorted, without doubles).
+    NoStandingKinds(Vec<Kind>),
+    /// The player owns no standing structure and no armed unit.
+    NothingLeft,
+    /// Every other player is defeated. A victory goal only.
+    LastInMatch,
+}
+
+/// A player's goals: defeated when **any** defeat goal holds; won when **all** victory goals hold and
+/// there is at least one. Both lists are kept sorted and without doubles, so their order in a file
+/// never reaches the hash.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Goals {
+    defeat: Vec<Goal>,
+    victory: Vec<Goal>,
+}
+
+impl Default for Goals {
+    /// Today's rule (WP7.7): defeated without a standing construction centre, won as the last one left.
+    fn default() -> Goals {
+        Goals {
+            defeat: vec![Goal::NoStanding(BuildingFunction::Anchor)],
+            victory: vec![Goal::LastInMatch],
+        }
+    }
+}
+
+impl Goals {
+    /// The goals in canonical form. Refused: `LastInMatch` among the defeat goals (it would defeat the
+    /// winner), or `NoStandingKinds` without kinds.
+    pub fn new(defeat: &[Goal], victory: &[Goal]) -> Result<Goals, MatchError> {
+        fn canon(list: &[Goal]) -> Result<Vec<Goal>, MatchError> {
+            let mut out = Vec::with_capacity(list.len());
+            for g in list {
+                out.push(match g {
+                    Goal::NoStandingKinds(kinds) => {
+                        let mut k = kinds.clone();
+                        k.sort_unstable();
+                        k.dedup();
+                        if k.is_empty() {
+                            return Err(MatchError::Goal);
+                        }
+                        Goal::NoStandingKinds(k)
+                    }
+                    other => other.clone(),
+                });
+            }
+            out.sort();
+            out.dedup();
+            Ok(out)
+        }
+        if defeat.contains(&Goal::LastInMatch) {
+            return Err(MatchError::Goal);
+        }
+        Ok(Goals {
+            defeat: canon(defeat)?,
+            victory: canon(victory)?,
+        })
+    }
+
+    /// Whether these are [`Goals::default`] (compared without building one: it is asked at every
+    /// checksum and every check of a world with match rules).
+    pub fn is_default(&self) -> bool {
+        matches!(
+            self.defeat.as_slice(),
+            [Goal::NoStanding(BuildingFunction::Anchor)]
+        ) && matches!(self.victory.as_slice(), [Goal::LastInMatch])
+    }
+
+    /// The defeat goals, sorted.
+    pub fn defeat(&self) -> &[Goal] {
+        &self.defeat
+    }
+
+    /// The victory goals, sorted.
+    pub fn victory(&self) -> &[Goal] {
+        &self.victory
+    }
+
+    /// Both lists, each as its length and its goals in canonical order.
+    fn write(&self, h: &mut Fnv1a64) {
+        for list in [&self.defeat, &self.victory] {
+            h.write_u64(list.len() as u64);
+            for g in list {
+                match g {
+                    Goal::NoStanding(f) => {
+                        h.write_u8(0);
+                        h.write_u8(f.number());
+                    }
+                    Goal::NoStandingKinds(kinds) => {
+                        h.write_u8(1);
+                        h.write_u64(kinds.len() as u64);
+                        for k in kinds {
+                            h.write_bytes(&k.0.to_le_bytes());
+                        }
+                    }
+                    Goal::NothingLeft => h.write_u8(2),
+                    Goal::LastInMatch => h.write_u8(3),
+                }
+            }
+        }
+    }
 }
 
 /// Why match rules were refused.
@@ -61,6 +181,10 @@ pub enum MatchError {
     PlayerCount,
     /// A player is listed twice.
     Duplicate(PlayerId),
+    /// Goals for a player that does not take part.
+    NotAPlayer(PlayerId),
+    /// `LastInMatch` as a defeat goal, or `NoStandingKinds` without kinds.
+    Goal,
 }
 
 impl MatchRules {
@@ -74,12 +198,50 @@ impl MatchRules {
         if let Some(pair) = sorted.windows(2).find(|w| w[0] == w[1]) {
             return Err(MatchError::Duplicate(pair[0]));
         }
-        Ok(MatchRules { players: sorted })
+        let goals = vec![Goals::default(); sorted.len()];
+        Ok(MatchRules {
+            players: sorted,
+            goals,
+        })
+    }
+
+    /// The same rules with `goals` for `player` (WP10.1b). Refused for a player that does not take part.
+    pub fn with_goals(mut self, player: PlayerId, goals: Goals) -> Result<MatchRules, MatchError> {
+        let p = self
+            .players
+            .binary_search(&player)
+            .map_err(|_| MatchError::NotAPlayer(player))?;
+        self.goals[p] = goals;
+        Ok(self)
     }
 
     /// The players taking part, ascending.
     pub fn players(&self) -> &[PlayerId] {
         &self.players
+    }
+
+    /// The goals of `player`; `None` for a player that does not take part.
+    pub fn goals(&self, player: PlayerId) -> Option<&Goals> {
+        let p = self.players.binary_search(&player).ok()?;
+        Some(&self.goals[p])
+    }
+
+    /// Whether every player has the default goals: the rules of WP7.7, decided by the old code path
+    /// and hashed exactly as before WP10.1b.
+    pub fn default_goals(&self) -> bool {
+        self.goals.iter().all(Goals::is_default)
+    }
+
+    /// The goals, only when some are not the default (so a default world hashes as before WP10.1b):
+    /// a tag, then each player's goals in player order.
+    fn write_goals(&self, h: &mut Fnv1a64) {
+        if self.default_goals() {
+            return;
+        }
+        h.write_bytes(b"goals");
+        for g in &self.goals {
+            g.write(h);
+        }
     }
 }
 
@@ -129,11 +291,13 @@ impl Outcome {
     /// The match rules for the rules digest (WP13.1c-3a): the number of players, then each,
     /// ascending. Destructured without `..`: a new rule fails to compile until it is hashed.
     pub(crate) fn write_rules(&self, h: &mut Fnv1a64) {
-        let MatchRules { players } = &self.rules;
+        let MatchRules { players, goals: _ } = &self.rules;
         h.write_u64(players.len() as u64);
         for p in players {
             h.write_u8(p.0);
         }
+        // The goals (WP10.1b): only when not the default, so a default world's digest is as before.
+        self.rules.write_goals(h);
     }
 
     pub(crate) fn write_hash(&self, h: &mut Fnv1a64) {
@@ -142,6 +306,7 @@ impl Outcome {
         for p in &self.rules.players {
             h.write_u8(p.0);
         }
+        self.rules.write_goals(h);
         h.write_u8(u8::from(self.begun));
         h.write_u64(self.defeats.len() as u64);
         for &(p, t) in &self.defeats {
@@ -175,8 +340,9 @@ impl World {
     /// the weapon table and the destruction settings (a world in which nothing is destroyed or
     /// nothing is armed has no match to decide): [`ConfigError::Match`] after the world has started,
     /// twice, without those, without a building table that has a construction centre (the kind of
-    /// function [`BuildingFunction::Anchor`]: without one nobody could stay in the match), or for a
-    /// player list [`MatchRules::new`] refuses.
+    /// function [`BuildingFunction::Anchor`]: the default goals ask for one; WP10.1b keeps the
+    /// requirement also when no player's goals need it), or for a player list [`MatchRules::new`]
+    /// refuses.
     pub fn with_match(mut self, rules: MatchRules) -> Result<World, crate::world::ConfigError> {
         if self.tick != Tick::ZERO
             || self.entities.len() != 0
@@ -254,7 +420,11 @@ impl World {
         };
         if outcome.result.is_none() && (outcome.dirty || !outcome.begun) {
             outcome.dirty = false;
-            self.decide(&mut outcome, tick);
+            if outcome.rules.default_goals() {
+                self.decide(&mut outcome, tick);
+            } else {
+                self.decide_goals(&mut outcome, tick);
+            }
         }
         outcome.dirty = false;
         self.outcome = Some(outcome);
@@ -328,5 +498,252 @@ impl World {
             }
             _ => {}
         }
+    }
+
+    /// Whether the entity in slot `i` answers `q` with yes for its owner (WP10.1b).
+    fn answers(&self, i: usize, q: &Question<'_>) -> bool {
+        let structure = self.stats_at(i).is_some_and(|s| s.footprint.is_some());
+        match q {
+            Question::Function(f) => {
+                structure
+                    && self
+                        .buildings
+                        .get(self.entities.kind[i])
+                        .is_some_and(|b| b.function == *f)
+                    && self.is_standing(i)
+            }
+            Question::Kinds(kinds) => {
+                structure
+                    && kinds.binary_search(&self.entities.kind[i]).is_ok()
+                    && self.is_standing(i)
+            }
+            Question::Anything => {
+                if structure {
+                    self.is_standing(i)
+                } else {
+                    self.arsenal.is_armed(self.entities.def[i])
+                }
+            }
+        }
+    }
+
+    /// `decide` for rules with goals that are not all the default (WP10.1b, `docs/rules/mission.md`).
+    /// Every goal but `LastInMatch` is "the player owns no X": the scan asks, per player still in the
+    /// match, each distinct X its goals name, in ascending slot order, and stops once every such
+    /// question was answered yes (an answer can only turn from no to yes while scanning, so the early
+    /// exit holds per player per question). Then: defeats (any defeat goal), the start of the match
+    /// (no player defeated by its goals), the winners (all victory goals, at least one) and the draw
+    /// rule (nobody left, or two or more winners in the same tick).
+    fn decide_goals(&self, outcome: &mut Outcome, tick: Tick) {
+        let players = &outcome.rules.players;
+        let goals = &outcome.rules.goals;
+        let n = players.len();
+        let mut defeated_before = [false; MAX_MATCH_PLAYERS];
+        for (p, player) in players.iter().enumerate() {
+            defeated_before[p] = outcome.defeats.iter().any(|d| d.0 == *player);
+        }
+        // The questions of each player still in, in goal order (defeat, then victory), without
+        // doubles, in one list: player `p`'s are `asks[start[p]..start[p + 1]]`, each with its answer.
+        let mut asks: Vec<(Question<'_>, bool)> = Vec::new();
+        let mut start = [0usize; MAX_MATCH_PLAYERS + 1];
+        for (p, g) in goals.iter().enumerate() {
+            start[p] = asks.len();
+            if !defeated_before[p] {
+                for goal in g.defeat.iter().chain(g.victory.iter()) {
+                    if let Some(q) = Question::of(goal)
+                        && !asks[start[p]..].iter().any(|a| a.0 == q)
+                    {
+                        asks.push((q, false));
+                    }
+                }
+            }
+        }
+        start[n] = asks.len();
+        let wanted = asks.len();
+        let mut seen = 0;
+        if wanted > 0 {
+            'slots: for i in 0..self.entities.len() {
+                if !self.entities.alive[i] || self.entities.def[i] == NO_DEF {
+                    continue;
+                }
+                let Ok(p) = players.binary_search(&self.entities.owner[i]) else {
+                    continue;
+                };
+                for a in &mut asks[start[p]..start[p + 1]] {
+                    if !a.1 && self.answers(i, &a.0) {
+                        a.1 = true;
+                        seen += 1;
+                        if seen == wanted {
+                            break 'slots;
+                        }
+                    }
+                }
+            }
+        }
+        // "The player owns no X" holds when the question was not answered yes.
+        let holds_own = |p: usize, goal: &Goal| -> bool {
+            match Question::of(goal) {
+                Some(q) => asks[start[p]..start[p + 1]]
+                    .iter()
+                    .find(|a| a.0 == q)
+                    .is_some_and(|a| !a.1),
+                None => false,
+            }
+        };
+        let mut falls = [false; MAX_MATCH_PLAYERS];
+        for p in 0..n {
+            falls[p] = !defeated_before[p] && goals[p].defeat.iter().any(|g| holds_own(p, g));
+        }
+        if !outcome.begun {
+            // The match begins at the first check at which no player is defeated by its goals.
+            if falls.iter().any(|&f| f) {
+                return;
+            }
+            outcome.begun = true;
+        }
+        for p in 0..n {
+            if falls[p] {
+                outcome.defeats.push((players[p], tick));
+            }
+        }
+        let mut out = [true; MAX_MATCH_PLAYERS];
+        for p in 0..n {
+            out[p] = defeated_before[p] || falls[p];
+        }
+        let remaining = out[..n].iter().filter(|&&o| !o).count();
+        if remaining == 0 {
+            outcome.result = Some(MatchResult {
+                tick,
+                verdict: Verdict::Draw,
+            });
+            return;
+        }
+        let mut winners = (0..n).filter(|&p| {
+            !out[p]
+                && !goals[p].victory.is_empty()
+                && goals[p].victory.iter().all(|g| match g {
+                    Goal::LastInMatch => (0..n).all(|o| o == p || out[o]),
+                    other => holds_own(p, other),
+                })
+        });
+        match (winners.next(), winners.next()) {
+            (Some(w), None) => {
+                outcome.result = Some(MatchResult {
+                    tick,
+                    verdict: Verdict::Won(players[w]),
+                });
+            }
+            (Some(_), Some(_)) => {
+                // Two goals reached in the same tick: nobody wins, as when the last fall together.
+                outcome.result = Some(MatchResult {
+                    tick,
+                    verdict: Verdict::Draw,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What a goal asks the scan: does the player own a standing X? (`LastInMatch` asks nothing.)
+#[derive(PartialEq, Eq, Debug)]
+enum Question<'a> {
+    Function(BuildingFunction),
+    Kinds(&'a [Kind]),
+    Anything,
+}
+
+impl<'a> Question<'a> {
+    fn of(goal: &'a Goal) -> Option<Question<'a>> {
+        match goal {
+            Goal::NoStanding(f) => Some(Question::Function(*f)),
+            Goal::NoStandingKinds(k) => Some(Question::Kinds(k)),
+            Goal::NothingLeft => Some(Question::Anything),
+            Goal::LastInMatch => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The bytes `write_goals` writes, as literals: the tag, then per player each list as its length and
+    /// its goals, a goal as its tag (0 `NoStanding`, 1 `NoStandingKinds`, 2 `NothingLeft`, 3
+    /// `LastInMatch`), a function as its permanent number, kinds as their count and each little-endian.
+    #[test]
+    fn the_goal_bytes_are_pinned() {
+        let rules = MatchRules::new(&[PlayerId(0), PlayerId(1)])
+            .unwrap()
+            .with_goals(
+                PlayerId(1),
+                Goals::new(
+                    &[
+                        Goal::NothingLeft,
+                        Goal::NoStandingKinds(vec![Kind(0x0302), Kind(5)]),
+                        Goal::NoStanding(BuildingFunction::PowerPlant),
+                    ],
+                    &[Goal::LastInMatch],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let mut got = Fnv1a64::new();
+        rules.write_goals(&mut got);
+        let mut want = Fnv1a64::new();
+        want.write_bytes(b"goals");
+        // Player 0, the default: [NoStanding(Anchor)], [LastInMatch].
+        want.write_u64(1);
+        want.write_u8(0);
+        want.write_u8(1);
+        want.write_u64(1);
+        want.write_u8(3);
+        // Player 1: defeat sorted as NoStanding(PowerPlant), NoStandingKinds([5, 0x0302]), NothingLeft.
+        want.write_u64(3);
+        want.write_u8(0);
+        want.write_u8(2);
+        want.write_u8(1);
+        want.write_u64(2);
+        want.write_bytes(&[5, 0]);
+        want.write_bytes(&[2, 3]);
+        want.write_u8(2);
+        want.write_u64(1);
+        want.write_u8(3);
+        assert_eq!(got.finish(), want.finish());
+        // The default writes nothing at all.
+        let mut empty = Fnv1a64::new();
+        MatchRules::new(&[PlayerId(0), PlayerId(1)])
+            .unwrap()
+            .write_goals(&mut empty);
+        assert_eq!(empty.finish(), Fnv1a64::new().finish());
+    }
+
+    /// The canonical order of a list: by variant (`NoStanding`, `NoStandingKinds`, `NothingLeft`,
+    /// `LastInMatch`), then by function or kinds.
+    #[test]
+    fn the_sort_order_of_a_goal_list_is_pinned() {
+        let g = Goals::new(
+            &[],
+            &[
+                Goal::LastInMatch,
+                Goal::NothingLeft,
+                Goal::NoStandingKinds(vec![Kind(9)]),
+                Goal::NoStandingKinds(vec![Kind(2), Kind(1)]),
+                Goal::NoStanding(BuildingFunction::Radar),
+                Goal::NoStanding(BuildingFunction::Anchor),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            g.victory(),
+            &[
+                Goal::NoStanding(BuildingFunction::Anchor),
+                Goal::NoStanding(BuildingFunction::Radar),
+                Goal::NoStandingKinds(vec![Kind(1), Kind(2)]),
+                Goal::NoStandingKinds(vec![Kind(9)]),
+                Goal::NothingLeft,
+                Goal::LastInMatch,
+            ]
+        );
     }
 }

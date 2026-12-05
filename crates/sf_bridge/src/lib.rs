@@ -583,6 +583,74 @@ pub fn match_rules(def: &MatchDef) -> Result<sf_sim::MatchRules, String> {
     sf_sim::MatchRules::new(&players).map_err(|e| format!("match rules refused: {e:?}"))
 }
 
+// ---- the mission (WP10.1b, docs/rules/mission.md) ----------------------------------------------
+
+/// The goals of a mission player as the simulation's goals: a role becomes its kind, a building
+/// function the simulation's. The error is a role `defs` does not have (a checked mission has none).
+pub fn mission_goals(
+    goals: &sf_data::mission::Goals,
+    defs: &UnitDefs,
+) -> Result<sf_sim::Goals, String> {
+    use sf_data::mission::Goal as G;
+    let one = |g: &G| -> Result<sf_sim::Goal, String> {
+        Ok(match g {
+            G::NoStanding { function } => sf_sim::Goal::NoStanding(building_function(*function)),
+            G::NoStandingRoles { roles } => sf_sim::Goal::NoStandingKinds(
+                roles
+                    .iter()
+                    .map(|r| {
+                        defs.unit(r)
+                            .map(|u| Kind(u.kind))
+                            .ok_or_else(|| format!("goal: no role \"{r}\""))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?,
+            ),
+            G::NothingLeft => sf_sim::Goal::NothingLeft,
+            G::LastInMatch => sf_sim::Goal::LastInMatch,
+        })
+    };
+    let defeat = goals
+        .defeat
+        .iter()
+        .map(one)
+        .collect::<Result<Vec<_>, String>>()?;
+    let victory = goals
+        .victory
+        .iter()
+        .map(one)
+        .collect::<Result<Vec<_>, String>>()?;
+    sf_sim::Goals::new(&defeat, &victory).map_err(|e| format!("goals refused: {e:?}"))
+}
+
+/// The match rules of a mission: every player takes part, with its goals. A mission with `triggers` or
+/// `teams` is refused here, at world build: nothing runs them before WP10.2, and a trigger must never be
+/// silently dead.
+pub fn mission_rules(
+    def: &sf_data::mission::MissionDef,
+    defs: &UnitDefs,
+) -> Result<sf_sim::MatchRules, String> {
+    if !def.triggers.is_empty() || !def.teams.is_empty() {
+        return Err(format!(
+            "mission \"{}\": {} trigger(s) and {} team(s); triggers and teams are not run before \
+             WP10.2, so a mission with them is refused at world build (a trigger must never be silently dead)",
+            def.name,
+            def.triggers.len(),
+            def.teams.len()
+        ));
+    }
+    let players: Vec<sf_sim::PlayerId> =
+        def.players.iter().map(|p| sf_sim::PlayerId(p.id)).collect();
+    let mut rules =
+        sf_sim::MatchRules::new(&players).map_err(|e| format!("match rules refused: {e:?}"))?;
+    for p in &def.players {
+        let goals = mission_goals(&p.goals, defs).map_err(|e| format!("player {}: {e}", p.id))?;
+        rules = rules
+            .with_goals(sf_sim::PlayerId(p.id), goals)
+            .map_err(|e| format!("match rules refused: {e:?}"))?;
+    }
+    Ok(rules)
+}
+
 /// The faction bit of every player of a match file (`World::with_player_factions`), in the order of
 /// the file.
 pub fn match_factions(def: &MatchDef) -> Vec<(sf_sim::PlayerId, u8)> {
@@ -1129,5 +1197,87 @@ mod tests {
     fn the_stats_come_in_kind_order() {
         let stats = unit_stats(&UnitDefs::embedded());
         assert!(stats.windows(2).all(|w| w[0].kind < w[1].kind));
+    }
+
+    // ---- the mission (WP10.1b) ----
+
+    const EXAMPLE: &str = include_str!("../../sf_data/tests/fixtures/mission_example.ron");
+    const M1: &str = include_str!("../../../assets/matches/m1.ron");
+
+    fn without(text: &str, triggers: bool, teams: bool) -> sf_data::mission::MissionDef {
+        let mut m = sf_data::mission::MissionDef::from_ron(text).unwrap();
+        if !triggers {
+            m.triggers.clear();
+        }
+        if !teams {
+            m.teams.clear();
+        }
+        m
+    }
+
+    #[test]
+    fn a_mission_with_triggers_or_teams_is_refused_at_world_build() {
+        let defs = UnitDefs::embedded();
+        for (triggers, teams) in [(true, true), (true, false), (false, true)] {
+            let m = without(EXAMPLE, triggers, teams);
+            let e = mission_rules(&m, &defs).unwrap_err();
+            assert!(e.contains("WP10.2") && e.contains("silently dead"), "{e}");
+        }
+        // Without both, the same mission builds its rules.
+        let m = without(EXAMPLE, false, false);
+        assert!(mission_rules(&m, &defs).is_ok());
+    }
+
+    #[test]
+    fn a_match_file_read_as_a_mission_gives_the_default_rules() {
+        let defs = UnitDefs::embedded();
+        let m = sf_data::mission::MissionDef::from_ron(M1).unwrap();
+        let rules = mission_rules(&m, &defs).unwrap();
+        assert!(rules.default_goals());
+        assert_eq!(rules, match_rules(&m.as_match_def()).unwrap());
+    }
+
+    #[test]
+    fn mission_goals_map_roles_to_kinds_and_functions() {
+        use sf_data::mission::{Goal as G, Goals};
+        let defs = UnitDefs::embedded();
+        let goals = Goals {
+            defeat: vec![
+                G::NoStandingRoles {
+                    roles: vec!["power_plant".into(), "barracks".into()],
+                },
+                G::NothingLeft,
+            ],
+            victory: vec![
+                G::LastInMatch,
+                G::NoStanding {
+                    function: DataFunction::PowerPlant,
+                },
+            ],
+        };
+        let g = mission_goals(&goals, &defs).unwrap();
+        let mut kinds = vec![
+            Kind(defs.kind_of("power_plant").unwrap()),
+            Kind(defs.kind_of("barracks").unwrap()),
+        ];
+        kinds.sort_unstable();
+        assert_eq!(
+            g.defeat(),
+            &[
+                sf_sim::Goal::NoStandingKinds(kinds),
+                sf_sim::Goal::NothingLeft
+            ]
+        );
+        assert_eq!(
+            g.victory(),
+            &[
+                sf_sim::Goal::NoStanding(BuildingFunction::PowerPlant),
+                sf_sim::Goal::LastInMatch
+            ]
+        );
+        assert_eq!(
+            mission_goals(&sf_data::mission::Goals::default(), &defs).unwrap(),
+            sf_sim::Goals::default()
+        );
     }
 }
