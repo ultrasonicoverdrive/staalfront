@@ -22,6 +22,9 @@
         ToggleIcons: [(trigger: Key(KeyK))],
         ToggleFullscreen: [(trigger: Key(F11)), (trigger: Key(Enter), mods: [Alt])],
         ToggleDebug: [(trigger: Key(F1))],
+        // Quick save and quick load (WP13.3a): F5 and F9, the keys most games use. F11 is the fullscreen key.
+        QuickSave: [(trigger: Key(F5))],
+        QuickLoad: [(trigger: Key(F9))],
         PlayTestSound: [(trigger: Key(KeyT))],
         Quit: [(trigger: Key(Escape))],
         // Orders (WP3.4). S stays a camera key (WASD pan), so stop is on C.

@@ -56,6 +56,10 @@ pub enum Item {
     CycleAiLevel,
     StartSandbox,
     Resume,
+    /// Quick save, the same as its key (WP13.3a).
+    QuickSave,
+    /// "Load latest save", the same as quick load (WP13.3a).
+    LoadLatest,
     Restart,
     MainMenu,
     Quit,
@@ -116,6 +120,10 @@ pub enum Outcome {
     Paused,
     /// The menu closed over the game it was holding: let the simulation go on.
     Resumed,
+    /// The pause menu's "Quick save" (WP13.3a): the game does what the quick-save key does.
+    QuickSave,
+    /// The pause menu's "Load latest save" (WP13.3a): the game does what the quick-load key does.
+    QuickLoad,
     /// Build the world again from the same setup and play it from the start.
     Restart,
     /// Play the M1 match from the start.
@@ -142,6 +150,8 @@ pub struct Live {
     pub fullscreen: bool,
     /// How far the reading of the Red Alert files is (the sound page says so).
     pub ra: RaLoad,
+    /// A saved game exists that a quick load would take (WP13.3a): "Load latest save" is greyed out without.
+    pub can_load: bool,
 }
 
 /// What the audio knows of the player's Red Alert files.
@@ -338,6 +348,8 @@ pub struct Menu {
     keys_page: usize,
     /// What the last refused key said, until something else happens.
     notice: Option<String>,
+    /// What a save or a load said, on a list of buttons, until the menu opens or closes again (WP13.3a).
+    message: Option<Notice>,
     settings: Settings,
     shipped: Bindings,
     live: Live,
@@ -361,6 +373,7 @@ impl Menu {
             capture: None,
             keys_page: 0,
             notice: None,
+            message: None,
             settings,
             shipped,
             live: Live::default(),
@@ -477,6 +490,23 @@ impl Menu {
         self.capture = None;
         self.keys_page = 0;
         self.notice = None;
+        self.message = None;
+    }
+
+    /// Says `text` on the list of buttons that is open (the pause or the start menu): what a save or a load did
+    /// (WP13.3a). `warn` is a refusal, in the notice colour. Nothing when no menu is open.
+    pub fn say(&mut self, text: impl Into<String>, warn: bool) {
+        if self.is_open() {
+            self.message = Some(Notice {
+                text: text.into(),
+                warn,
+            });
+        }
+    }
+
+    /// A game was loaded over the menu: the menu closes. The new game was started by the loader; no outcome.
+    pub fn close_over_load(&mut self) {
+        self.close();
     }
 
     fn close(&mut self) {
@@ -579,6 +609,14 @@ impl Menu {
             Item::Resume => {
                 self.close();
                 vec![Outcome::Resumed]
+            }
+            Item::QuickSave => vec![Outcome::QuickSave],
+            Item::LoadLatest => {
+                if self.live.can_load {
+                    vec![Outcome::QuickLoad]
+                } else {
+                    Vec::new()
+                }
             }
             Item::Restart => {
                 self.close();
@@ -697,7 +735,7 @@ impl Menu {
     /// list the window holds (`menu_view::fit`).
     pub fn model(&self, fit: Fit) -> Option<Model> {
         let words = &self.look.words;
-        let model = match self.screen()? {
+        let mut model = match self.screen()? {
             Screen::Start => Model::buttons(
                 &words.game_title,
                 vec![
@@ -719,6 +757,15 @@ impl Menu {
                 &words.paused_title,
                 vec![
                     Control::new(&words.resume, Item::Resume),
+                    Control::new(&words.quick_save, Item::QuickSave),
+                    {
+                        let load = Control::new(&words.load_latest, Item::LoadLatest);
+                        if self.live.can_load {
+                            load
+                        } else {
+                            load.disabled()
+                        }
+                    },
                     Control::new(&words.restart, Item::Restart),
                     Control::new(&words.settings, Item::OpenSettings),
                     Control::new(&words.main_menu, Item::MainMenu),
@@ -727,6 +774,9 @@ impl Menu {
             ),
             Screen::Settings(page) => self.settings_model(page, fit),
         };
+        if model.kind == Kind::Buttons {
+            model.notice = self.message.clone();
+        }
         Some(model)
     }
 

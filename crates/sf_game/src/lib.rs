@@ -138,6 +138,7 @@ pub mod placement_view;
 pub mod playfield;
 pub mod population;
 pub mod production_view;
+pub mod quick_save;
 pub mod rally;
 pub mod recoil;
 pub mod record;

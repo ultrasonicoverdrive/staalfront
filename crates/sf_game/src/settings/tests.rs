@@ -254,10 +254,10 @@ fn rebinding_replaces_the_first_key_and_keeps_the_rest_of_the_action() {
     assert_eq!(s.keys.len(), 1);
     // With a modifier on the first key, the whole binding is replaced by the plain key; the Alt+Enter
     // of the fullscreen key is the second binding and stays.
-    s.rebind(&base, Action::ToggleFullscreen, KeyCode::F9)
+    s.rebind(&base, Action::ToggleFullscreen, KeyCode::F8)
         .unwrap();
     let fs = s.effective_bindings(&base);
-    assert_eq!(fs.for_action(Action::ToggleFullscreen)[0], key(KeyCode::F9));
+    assert_eq!(fs.for_action(Action::ToggleFullscreen)[0], key(KeyCode::F8));
     assert_eq!(
         fs.for_action(Action::ToggleFullscreen)[1],
         Binding {
@@ -743,4 +743,65 @@ fn a_hand_edited_volume_is_moved_to_a_step_and_said() {
     );
     assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// --- WP13.3a: autosave interval and the quick keys -------------------------------------------------------------
+
+#[test]
+fn the_autosave_interval_defaults_to_five_minutes_and_is_range_checked() {
+    assert_eq!(Settings::default().autosave_minutes, 5);
+    // A file from before WP13.3a has no field: the default.
+    let old: Settings = ron::from_str("(vsync: false)").unwrap();
+    assert_eq!(old.autosave_minutes, 5);
+    // 0 is off, 60 is the most, and anything above comes down to it with a warning.
+    for ok in [0, 1, 60] {
+        let mut s = Settings {
+            autosave_minutes: ok,
+            ..Settings::default()
+        };
+        assert!(s.sanitize(&shipped()).is_empty(), "{ok}");
+        assert_eq!(s.autosave_minutes, ok);
+    }
+    let mut s = Settings {
+        autosave_minutes: 61,
+        ..Settings::default()
+    };
+    let said = s.sanitize(&shipped());
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("autosave_minutes 61"), "{said:?}");
+    assert_eq!(s.autosave_minutes, 60);
+    // The value is written to and read from the file.
+    let text = ron::ser::to_string(&Settings {
+        autosave_minutes: 7,
+        ..Settings::default()
+    })
+    .unwrap();
+    assert_eq!(
+        ron::from_str::<Settings>(&text).unwrap().autosave_minutes,
+        7
+    );
+}
+
+/// F5 and F9 are free in the shipped file, and the quick keys are checked for collisions like the others.
+#[test]
+fn the_quick_keys_are_f5_and_f9_and_are_rebindable_with_conflict_checks() {
+    let base = shipped();
+    assert_eq!(base.for_action(Action::QuickSave), [key(KeyCode::F5)]);
+    assert_eq!(base.for_action(Action::QuickLoad), [key(KeyCode::F9)]);
+    let mut s = Settings::default();
+    // F9 is quick load's: nobody else may take it.
+    assert_eq!(
+        s.rebind(&base, Action::ToggleFullscreen, KeyCode::F9),
+        Err(RebindError::Conflict(Action::QuickLoad))
+    );
+    assert_eq!(
+        s.rebind(&base, Action::QuickSave, KeyCode::F11),
+        Err(RebindError::Conflict(Action::ToggleFullscreen))
+    );
+    s.rebind(&base, Action::QuickSave, KeyCode::F6).unwrap();
+    assert_eq!(
+        s.effective_bindings(&base).for_action(Action::QuickSave),
+        [key(KeyCode::F6)]
+    );
+    assert!(is_rebindable(Action::QuickSave) && is_rebindable(Action::QuickLoad));
 }

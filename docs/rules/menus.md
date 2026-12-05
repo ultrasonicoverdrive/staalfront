@@ -15,8 +15,8 @@ game runs), `sf_ui` (`Ui::set_input`, `Ui::block_rect`) and `sf_render` (`Style:
 * **The start menu** when `sf_game` starts with no flag that names what to run: **Match** (the M1 match,
   `assets/matches/m1.ron`, a static opponent), **Match against the computer** (`m1_ai`, WP9.4c), **Computer level: Normal**
   (a button that cycles Easy, Normal, Hard), **Sandbox**, **Settings**, **Quit**. Behind it stands the sandbox, held at its first tick.
-* **The pause menu** on **Esc** in the sandbox or the match: **Resume**, **Restart**, **Settings**, **Main menu**, **Quit**.
-  The simulation takes no tick while it is open.
+* **The pause menu** on **Esc** in the sandbox or the match: **Resume**, **Quick save**, **Load latest save** (greyed out without a save
+  file; WP13.3a), **Restart**, **Settings**, **Main menu**, **Quit** (seven buttons). The simulation takes no tick while it is open.
 * **After the match is decided** (the Victory, Defeat or Draw banner of `match.md`) two buttons stand under the banner,
   **Restart** and **Main menu**; Esc still opens the pause menu as well. The game keeps running behind the banner.
 * **The settings screen** with four tabs: **Keys**, **Graphics**, **Accessibility** and **Sound** (the volumes and the original
@@ -321,6 +321,26 @@ said "silence"; the game's own sounds were kept rather than a new rule made) (`t
 Known edge: if the loader thread cannot be started the status stays "Reading ..."; the audio already prints that failure once.
 
 Pictures: `docs/screenshots/wp11.5b/` (see its README).
+
+## Saving in the pause menu (WP13.3a)
+
+The pause menu has two more buttons, after Resume: **Quick save** (the same action as the quick-save key, F5) and **Load latest
+save** (the same as quick load, F9; greyed out while no quick save or autosave file exists, `Live::can_load`). Both are
+`Outcome`s (`QuickSave`, `QuickLoad`) that the runner carries out; the menu stays open after a save and says "Game saved" in a
+line under the buttons (`Menu::say`, shown on the start and pause menus, gone when the menu changes screen), and closes after a
+good load (`Menu::close_over_load`); a refused load keeps it open with the reason. In the sandbox, the crowd and a `--replay` the
+buttons and keys only say why ("Only a match can be saved and loaded", "A replay cannot be saved or loaded"); with any menu open
+the keys say "Close the menu to use the quick keys"; once the match has a result a save (key, button) says "The match is over,
+nothing more to save", and a load asked for while a save is not yet written says "A save is still being made" (both in
+`save.md`). The two keys are rows of the key list under a new heading "Saving" (so the
+list has 33 rows), rebindable and checked for collisions like the others. Every word is in `menu_look.ron`.
+Tests: `the_pause_menu_offers_resume_saving_restart_settings_main_menu_and_quit`,
+`the_pause_menus_save_entries_are_outcomes_and_load_is_greyed_out_without_a_save`,
+`what_a_save_said_shows_under_the_pause_buttons_until_the_menu_changes`, `the_pause_menu_entries_do_what_the_keys_do`.
+Pictures (`docs/screenshots/wp13.3a/`, `sf_game --match m1_ai --menu pause --shots DIR --shots-tick 100` on lavapipe, close-up shot,
+tick 100 in the top bar): `pause_menu_no_save_t00100.jpg` shows "Load latest save" greyed out (no file in the saves folder);
+`pause_menu_with_save_t00100.jpg` the same with a `quick.sfsg` there, so the entry is live. Neither shows the "Game saved" line:
+the screenshot run holds the game and clicks nothing (the line is tested through the menu model, not seen in a picture).
 
 ## What it costs
 

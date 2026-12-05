@@ -331,6 +331,11 @@ fn a_press_and_release_on_a_button_gives_its_item() {
     let w = screen(1280, 720);
     let mut m = menu();
     m.open_pause();
+    // With a save file the entry is live (a greyed-out one answers nothing).
+    m.set_live(crate::menu::Live {
+        can_load: true,
+        ..Default::default()
+    });
     let model = m.model(fit(w, 1.0, l)).unwrap();
     let lay = layout(&model, l, w, 1.0, &measure(1.0));
     let mut frame = Frame::new(m);
@@ -338,6 +343,8 @@ fn a_press_and_release_on_a_button_gives_its_item() {
     let game_button = lay.buttons[1];
     for (i, item) in [
         Item::Resume,
+        Item::QuickSave,
+        Item::LoadLatest,
         Item::Restart,
         Item::OpenSettings,
         Item::MainMenu,

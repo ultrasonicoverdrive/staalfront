@@ -212,7 +212,7 @@ impl Runner {
     }
 
     /// The save file of `parts` with this game's identity and host state, written to `path`.
-    fn write_save(&self, parts: &SaveParts, path: &Path) -> Result<SaveDone, String> {
+    pub(super) fn write_save(&self, parts: &SaveParts, path: &Path) -> Result<SaveDone, String> {
         let identity = self
             .save_identity
             .as_ref()

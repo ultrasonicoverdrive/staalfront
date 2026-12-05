@@ -64,6 +64,9 @@ pub struct Settings {
     /// chosen, so the default level stands. A name that is no longer shipped is read as the default
     /// ([`crate::ai_level::AiLevels::or_default`]).
     pub ai_level: Option<String>,
+    /// Minutes of game time between autosaves (WP13.3a); 0 = no autosave. Only the settings file sets it (no
+    /// menu row yet); one above `saves.autosave_minutes_max` of `menu_look.ron` is brought down to it.
+    pub autosave_minutes: u32,
 }
 
 impl Default for Settings {
@@ -78,6 +81,7 @@ impl Default for Settings {
             keys: BTreeMap::new(),
             sound: SoundSettings::default(),
             ai_level: None,
+            autosave_minutes: d.autosave_minutes,
         }
     }
 }
@@ -314,6 +318,14 @@ impl Settings {
                 self.frame_cap = Some(clamped);
             }
             _ => {}
+        }
+        let most = look.saves.autosave_minutes_max;
+        if self.autosave_minutes > most {
+            said.push(format!(
+                "autosave_minutes {} is out of range (0 to {most}); using {most}",
+                self.autosave_minutes
+            ));
+            self.autosave_minutes = most;
         }
         said.extend(self.sound.sanitize());
         said.extend(self.sanitize_keys(shipped));

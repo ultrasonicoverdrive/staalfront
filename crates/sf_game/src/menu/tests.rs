@@ -75,19 +75,29 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
 }
 
 #[test]
-fn the_pause_menu_offers_resume_restart_settings_main_menu_and_quit() {
+fn the_pause_menu_offers_resume_saving_restart_settings_main_menu_and_quit() {
     let mut m = menu();
     assert_eq!(m.open_pause(), [Outcome::Paused]);
     let model = model(&m);
     assert_eq!(model.title, "Paused");
     assert_eq!(
         texts(&model.buttons),
-        ["Resume", "Restart", "Settings", "Main menu", "Quit"]
+        [
+            "Resume",
+            "Quick save",
+            "Load latest save",
+            "Restart",
+            "Settings",
+            "Main menu",
+            "Quit"
+        ]
     );
     assert_eq!(
         items(&model.buttons),
         [
             Item::Resume,
+            Item::QuickSave,
+            Item::LoadLatest,
             Item::Restart,
             Item::OpenSettings,
             Item::MainMenu,
@@ -703,10 +713,10 @@ fn the_key_list_shows_the_keys_of_input_ron_and_pages_through_all_of_them() {
     let model = m.model(tall).unwrap();
     assert_eq!(
         model.rows.len(),
-        37,
-        "5 headings, 31 actions and the menu key"
+        40,
+        "6 headings, 33 actions and the menu key"
     );
-    assert_eq!(model.rows_per_column, 37, "no more room than it needs");
+    assert_eq!(model.rows_per_column, 40, "no more room than it needs");
     assert_eq!(pages_of(&model), 1);
     assert!(model.footer.iter().all(|c| c.item != Item::KeysPage(1)));
 }
@@ -869,7 +879,7 @@ fn no_action_with_a_key_is_missing_from_the_list() {
         let wanted = has_key && crate::settings::is_rebindable(action);
         assert_eq!(listed.contains(&action), wanted, "{action:?}");
     }
-    assert_eq!(listed.len(), 31);
+    assert_eq!(listed.len(), 33);
 }
 
 #[test]
@@ -974,4 +984,53 @@ fn the_ai_level_is_chosen_in_the_start_menu_and_carried_by_the_outcome_that_star
         click(&mut odd, Item::StartAiMatch),
         [Outcome::StartAiMatch { level: "normal" }]
     );
+}
+
+// --- WP13.3a: quick save and load in the pause menu -----------------------------------------------------------
+
+#[test]
+fn the_pause_menus_save_entries_are_outcomes_and_load_is_greyed_out_without_a_save() {
+    let mut m = menu();
+    m.open_pause();
+    // No saved game: "Load latest save" is greyed out and a click on it does nothing.
+    let load = |m: &Menu| model(m).buttons[2].clone();
+    assert_eq!(load(&m).item, Item::LoadLatest);
+    assert!(!load(&m).enabled);
+    assert!(click(&mut m, Item::LoadLatest).is_empty());
+    // Quick save is always there; the menu stays open and the game does the saving.
+    assert!(model(&m).buttons[1].enabled);
+    assert_eq!(click(&mut m, Item::QuickSave), [Outcome::QuickSave]);
+    assert_eq!(m.screen(), Some(Screen::Pause));
+    // With a save file the entry is live.
+    m.set_live(Live {
+        can_load: true,
+        ..Live::default()
+    });
+    assert!(load(&m).enabled);
+    assert_eq!(click(&mut m, Item::LoadLatest), [Outcome::QuickLoad]);
+    assert_eq!(
+        m.screen(),
+        Some(Screen::Pause),
+        "the game closes it after a good load"
+    );
+    m.close_over_load();
+    assert!(!m.is_open());
+}
+
+#[test]
+fn what_a_save_said_shows_under_the_pause_buttons_until_the_menu_changes() {
+    let mut m = menu();
+    // Nothing is said while no menu is open.
+    m.say("ignored", true);
+    m.open_pause();
+    assert_eq!(model(&m).notice, None);
+    m.say("Game saved", false);
+    let n = model(&m).notice.expect("a line under the buttons");
+    assert_eq!((n.text.as_str(), n.warn), ("Game saved", false));
+    m.say("Save failed: x", true);
+    assert!(model(&m).notice.unwrap().warn);
+    // Opening the settings and coming back drops it.
+    click(&mut m, Item::OpenSettings);
+    click(&mut m, Item::Back);
+    assert_eq!(model(&m).notice, None);
 }
