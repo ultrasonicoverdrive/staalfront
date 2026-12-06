@@ -1516,6 +1516,14 @@ and every `.expected` are untouched.
   loaded and continued game, the hold, the first tick), `runner/replay_tests.rs` (through the runner: a save file and a record, a diverging file, the
   refusals), `tests/record_replay.rs`, `tools/sf_headless/tests/save_game.rs` (`read_log` gives what `load` gives; every cut and flip refused). No save
   file and no checksum of a match is committed: every test makes its file (a change of the save format must not break them).
+* **Mutations tried and caught** (each on the sim thread's feed or the reader, one at a time): feed with `arrived < tick` (five of the seven
+  `replay_exact` tests fail), scheduling at `arrived` instead of `effective` (four), no final feed before the verdict (only
+  `the_verdict_compares_at_the_save_point_not_the_last_step`: no other test has a command arrive at the save tick), AIs kept in a replay and
+  `Msg::Command` let through (`a_replay_runs_no_ai_and_takes_no_command`), a verdict that is always `Proven` and a refusal that says nothing
+  (`a_changed_log_is_diverged_not_proven`), no hold (`a_replay_holds_at_its_end`), the digest check left out of `read_log` (the refusal test of the runner
+  and `read_log_refuses_what_a_load_refuses_before_it_restores`), the host section not read, the runner dropping the feed (all three runner replays), a
+  record converted with `tick` as `arrived` (`a_record_replays_tick_exact_on_the_sim_thread`). **Not caught, by design:** the feed placed after the
+  thinks instead of before: a replay has no AI, so the order cannot show; the AIs are kept out instead.
 * **Not done (13.2b, 13.2c).** Speeds, step, jump, the HUD line and the verdict on screen, blocked input in a replay (the player can still order and
   build, the thread drops it), the fog of another player, `last_match.sfsg` and the menu entry, no rewind.
 
