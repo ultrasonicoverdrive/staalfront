@@ -532,6 +532,18 @@ impl World {
         }
     }
 
+    /// Whether `player` owns anything that counts for [`Goal::NothingLeft`] (WP10.2b, the trigger
+    /// event `AllDestroyed`): a structure that stands or an armed unit. The same question, answered
+    /// by the same [`World::answers`], as the goal's own scan in `decide_goals`.
+    pub(crate) fn owns_anything(&self, player: PlayerId) -> bool {
+        (0..self.entities.len()).any(|i| {
+            self.entities.alive[i]
+                && self.entities.def[i] != NO_DEF
+                && self.entities.owner[i] == player
+                && self.answers(i, &Question::Anything)
+        })
+    }
+
     /// `decide` for rules with goals that are not all the default (WP10.1b, `docs/rules/mission.md`).
     /// Every goal but `LastInMatch` is "the player owns no X": the scan asks, per player still in the
     /// match, each distinct X its goals name, in ascending slot order, and stops once every such

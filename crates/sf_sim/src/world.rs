@@ -1535,6 +1535,8 @@ impl World {
                 ignored = ignored.saturating_add(1);
             }
         }
+        // The named objects of the triggers are bound once, from what the start commands made (WP10.2b).
+        self.bind_trigger_objects(tick);
 
         // Production (WP6.5): the queues pay and advance, finished units go out. After the
         // commands (a unit queued this tick already gains its first progress) and before the
@@ -1850,6 +1852,10 @@ impl World {
         // Something left the world: the match, if there is one, looks again at the end of the tick.
         if let Some(outcome) = self.outcome.as_deref_mut() {
             outcome.dirty = true;
+        }
+        // The same for the triggers (WP10.2b): `AllDestroyed` scans only in a tick with a removal.
+        if let Some(triggers) = self.triggers.as_deref_mut() {
+            triggers.removed = true;
         }
         if let Some(next) = self.entities.generation[i].checked_add(1) {
             self.entities.generation[i] = next;

@@ -21,6 +21,15 @@
 //! tick. The world-state events read things no action of WP10.2a changes (money, power), so reading
 //! them during the pass is the same as sampling them at its start.
 //!
+//! **World events (WP10.2b).** `EnterZone` (a unit of the player stands in a zone: a rectangle of
+//! cells), `Destroyed` (a named object is gone), `AllDestroyed` (the player has nothing left, the
+//! rule of `Goal::NothingLeft`) and `Built` (a structure completed or a unit produced in this tick,
+//! momentary) read the world, and so does the condition `ObjectStanding`. A named object is bound
+//! once, in the first step, to the entity the start commands made (`World::bind_trigger_objects`);
+//! one that could not be bound counts as destroyed ([`World::unbound_objects`]). Zone occupancy is
+//! not state: it is recomputed from the positions each tick, only for the zones an armed trigger
+//! watches.
+//!
 //! **When.** Not before the match has begun ([`World::match_begun`]) and not after its result is
 //! decided; in a world without match rules from the first tick on.
 //!
@@ -29,10 +38,12 @@
 //! world has trigger rules).
 
 use sf_math::hash::Fnv1a64;
+use sf_math::{Fx, Vec2};
 
 use crate::checksum::len64;
-use crate::ids::{PlayerId, Tick};
-use crate::world::{ConfigError, World};
+use crate::ids::{EntityId, Kind, PlayerId, Tick};
+use crate::terrain::{Cell, NO_CELL};
+use crate::world::{ConfigError, MAX_MAP_SIDE, World};
 
 /// The most triggers a world can have.
 pub const MAX_TRIGGERS: usize = 256;
@@ -44,6 +55,10 @@ pub const MAX_CONDITIONS: usize = 16;
 pub const MAX_ACTIONS: usize = 16;
 /// The most variables a world can have.
 pub const MAX_VARIABLES: usize = 256;
+/// The most zones a world can have (one bit each in the watch of a tick).
+pub const MAX_ZONES: usize = 64;
+/// The most named objects a world can have.
+pub const MAX_OBJECTS: usize = 256;
 /// The bound of a variable, both ways: a value stays within `-MAX_VALUE..=MAX_VALUE`.
 /// [`Action::AddVariable`] clamps to it and never wraps.
 pub const MAX_VALUE: i32 = 1_000_000;
@@ -78,6 +93,29 @@ pub enum Event {
     /// True while the player is short of power ([`World::power_speed_permille`] below 1000). Power
     /// is recounted at the start of the step, so this reads the count of the same step.
     PowerShortage(PlayerId),
+    /// True while at least one live unit of `player` stands in the zone, by the cell of its
+    /// position. Structures and the units of other players do not count.
+    EnterZone {
+        /// The index of the zone.
+        zone: u16,
+        /// Whose units count.
+        player: PlayerId,
+    },
+    /// True once the named object is gone, by any way (killed, sold, despawned), or if it could
+    /// not be bound at the start.
+    Destroyed(u16),
+    /// True while the player owns nothing that counts for `Goal::NothingLeft` (no structure that
+    /// stands, no armed unit). Looked at only in a tick where something was removed, and at the
+    /// first evaluation.
+    AllDestroyed(PlayerId),
+    /// Momentary: a structure of `kind` was completed for `player`, or a unit of `kind` produced
+    /// for it, in this tick. Happens in every tick it is true (no edge needed).
+    Built {
+        /// Whose.
+        player: PlayerId,
+        /// The kind of the structure or the unit.
+        kind: Kind,
+    },
 }
 
 /// Something that must hold for a pending trigger to fire.
@@ -111,6 +149,9 @@ pub enum Condition {
         /// The threshold, inclusive.
         credits: u64,
     },
+    /// The named object stands: a structure that is complete with hit points left (the meaning the
+    /// goals use, [`World::stands`]), a unit that is alive. An object that is not bound never does.
+    ObjectStanding(u16),
 }
 
 /// What a trigger does when it fires. `Win` and `Lose` come with WP10.2d (into the outcome).
@@ -130,6 +171,39 @@ pub enum Action {
         /// The amount, within [`MAX_VALUE`] both ways.
         amount: i32,
     },
+}
+
+/// A rectangle of cells, both corners included: `min` is the north-west cell, `max` the south-east.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct Zone {
+    /// The corner with the smallest `x` and `y`.
+    pub min: Cell,
+    /// The corner with the largest `x` and `y`.
+    pub max: Cell,
+}
+
+impl Zone {
+    /// Whether the cell `(x, y)` (a position's cell, which can lie outside the map) is in the zone.
+    fn contains(&self, (x, y): (i32, i32)) -> bool {
+        let (x, y) = (i64::from(x), i64::from(y));
+        (i64::from(self.min.x)..=i64::from(self.max.x)).contains(&x)
+            && (i64::from(self.min.y)..=i64::from(self.max.y)).contains(&y)
+    }
+}
+
+/// A named object of a mission: what the start commands made at `cell` for `owner`, found again by
+/// kind. A structure is found by the cell it occupies, a unit by standing exactly in the middle of
+/// the cell.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub struct NamedObject {
+    /// Whose it is.
+    pub owner: PlayerId,
+    /// Its kind.
+    pub kind: Kind,
+    /// Its cell (a structure: any cell of its footprint).
+    pub cell: Cell,
+    /// A structure (it occupies cells) or a unit.
+    pub is_structure: bool,
 }
 
 /// One compiled trigger.
@@ -182,12 +256,43 @@ pub enum TriggerError {
         /// The trigger.
         trigger: usize,
     },
+    /// More than [`MAX_ZONES`] zones.
+    TooManyZones,
+    /// A zone whose `min` is east or south of its `max`.
+    ZoneCorners {
+        /// The zone.
+        zone: usize,
+    },
+    /// A zone corner at or beyond [`MAX_MAP_SIDE`] cells.
+    ZoneOutOfBounds {
+        /// The zone.
+        zone: usize,
+    },
+    /// More than [`MAX_OBJECTS`] named objects.
+    TooManyObjects,
+    /// A named object at or beyond [`MAX_MAP_SIDE`] cells.
+    ObjectOutOfBounds {
+        /// The object.
+        object: usize,
+    },
+    /// An event names a zone the rules do not have.
+    UnknownZone {
+        /// The trigger.
+        trigger: usize,
+    },
+    /// An event or condition names an object the rules do not have.
+    UnknownObject {
+        /// The trigger.
+        trigger: usize,
+    },
 }
 
 /// The compiled trigger rules: the variables with their start values and the triggers in file
 /// order. Built only through [`TriggerRules::new`], which checks every index and range.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct TriggerRules {
+    zones: Vec<Zone>,
+    objects: Vec<NamedObject>,
     variables: Vec<i32>,
     triggers: Vec<Trigger>,
 }
@@ -198,7 +303,32 @@ fn in_range(v: i32) -> bool {
 
 impl TriggerRules {
     /// Checks and keeps the rules.
-    pub fn new(variables: Vec<i32>, triggers: Vec<Trigger>) -> Result<TriggerRules, TriggerError> {
+    pub fn new(
+        zones: Vec<Zone>,
+        objects: Vec<NamedObject>,
+        variables: Vec<i32>,
+        triggers: Vec<Trigger>,
+    ) -> Result<TriggerRules, TriggerError> {
+        if zones.len() > MAX_ZONES {
+            return Err(TriggerError::TooManyZones);
+        }
+        for (zone, z) in zones.iter().enumerate() {
+            if z.min.x > z.max.x || z.min.y > z.max.y {
+                return Err(TriggerError::ZoneCorners { zone });
+            }
+            if z.max.x >= MAX_MAP_SIDE || z.max.y >= MAX_MAP_SIDE {
+                return Err(TriggerError::ZoneOutOfBounds { zone });
+            }
+        }
+        if objects.len() > MAX_OBJECTS {
+            return Err(TriggerError::TooManyObjects);
+        }
+        if let Some(object) = objects
+            .iter()
+            .position(|o| o.cell.x >= MAX_MAP_SIDE || o.cell.y >= MAX_MAP_SIDE)
+        {
+            return Err(TriggerError::ObjectOutOfBounds { object });
+        }
         if variables.len() > MAX_VARIABLES {
             return Err(TriggerError::TooManyVariables);
         }
@@ -209,6 +339,8 @@ impl TriggerRules {
             return Err(TriggerError::TooManyTriggers);
         }
         let known = |v: u16| usize::from(v) < variables.len();
+        let known_zone = |z: u16| usize::from(z) < zones.len();
+        let known_object = |o: u16| usize::from(o) < objects.len();
         for (trigger, t) in triggers.iter().enumerate() {
             if t.events.is_empty() || t.events.len() > MAX_EVENTS {
                 return Err(TriggerError::Events { trigger });
@@ -218,6 +350,17 @@ impl TriggerRules {
             }
             if t.actions.len() > MAX_ACTIONS {
                 return Err(TriggerError::TooManyActions { trigger });
+            }
+            for e in &t.events {
+                match *e {
+                    Event::EnterZone { zone, .. } if !known_zone(zone) => {
+                        return Err(TriggerError::UnknownZone { trigger });
+                    }
+                    Event::Destroyed(object) if !known_object(object) => {
+                        return Err(TriggerError::UnknownObject { trigger });
+                    }
+                    _ => {}
+                }
             }
             for c in &t.conditions {
                 match *c {
@@ -229,6 +372,11 @@ impl TriggerRules {
                         }
                         if !in_range(value) {
                             return Err(TriggerError::ValueOutOfRange { trigger });
+                        }
+                    }
+                    Condition::ObjectStanding(object) => {
+                        if !known_object(object) {
+                            return Err(TriggerError::UnknownObject { trigger });
                         }
                     }
                     Condition::MoneyAtLeast { .. } => {}
@@ -248,9 +396,21 @@ impl TriggerRules {
             }
         }
         Ok(TriggerRules {
+            zones,
+            objects,
             variables,
             triggers,
         })
+    }
+
+    /// The zones, in file order.
+    pub fn zones(&self) -> &[Zone] {
+        &self.zones
+    }
+
+    /// The named objects, in file order.
+    pub fn objects(&self) -> &[NamedObject] {
+        &self.objects
     }
 
     /// The start values of the variables, in file order.
@@ -267,9 +427,33 @@ impl TriggerRules {
     /// hashed.
     pub(crate) fn write_hash(&self, h: &mut Fnv1a64) {
         let TriggerRules {
+            zones,
+            objects,
             variables,
             triggers,
         } = self;
+        h.write_u64(len64(zones.len()));
+        for z in zones {
+            let Zone { min, max } = *z;
+            h.write_u32(min.x);
+            h.write_u32(min.y);
+            h.write_u32(max.x);
+            h.write_u32(max.y);
+        }
+        h.write_u64(len64(objects.len()));
+        for o in objects {
+            let NamedObject {
+                owner,
+                kind,
+                cell,
+                is_structure,
+            } = *o;
+            h.write_u8(owner.0);
+            h.write_u32(u32::from(kind.0));
+            h.write_u32(cell.x);
+            h.write_u32(cell.y);
+            h.write_u8(u8::from(is_structure));
+        }
         h.write_u64(len64(variables.len()));
         for &v in variables {
             h.write_i32(v);
@@ -303,6 +487,24 @@ impl TriggerRules {
                         h.write_u8(3);
                         h.write_u8(player.0);
                     }
+                    Event::EnterZone { zone, player } => {
+                        h.write_u8(4);
+                        h.write_u32(u32::from(zone));
+                        h.write_u8(player.0);
+                    }
+                    Event::Destroyed(object) => {
+                        h.write_u8(5);
+                        h.write_u32(u32::from(object));
+                    }
+                    Event::AllDestroyed(player) => {
+                        h.write_u8(6);
+                        h.write_u8(player.0);
+                    }
+                    Event::Built { player, kind } => {
+                        h.write_u8(7);
+                        h.write_u8(player.0);
+                        h.write_u32(u32::from(kind.0));
+                    }
                 }
             }
             h.write_u64(len64(conditions.len()));
@@ -327,6 +529,10 @@ impl TriggerRules {
                         h.write_u8(3);
                         h.write_u8(player.0);
                         h.write_u64(credits);
+                    }
+                    Condition::ObjectStanding(object) => {
+                        h.write_u8(4);
+                        h.write_u32(u32::from(object));
                     }
                 }
             }
@@ -369,15 +575,30 @@ pub(crate) struct TriggerState {
 #[derive(Clone, Debug)]
 pub(crate) struct Triggers {
     pub(crate) rules: TriggerRules,
+    /// One digest of the rules, made once in [`Triggers::new`]: what the checksum of every tick
+    /// hashes of them (the rules never change in a world).
+    pub(crate) digest: u64,
     /// The variables, in file order.
     pub(crate) variables: Vec<i32>,
     /// One per trigger, in file order.
     pub(crate) state: Vec<TriggerState>,
-    // Zones, `bound` (named objects) and `removed` come with WP10.2b.
+    /// The entity of each named object, in file order; set in the first step
+    /// ([`World::bind_trigger_objects`]), `None` for one that could not be bound.
+    pub(crate) bound: Vec<Option<EntityId>>,
+    /// The stage has evaluated the triggers at least once. Until then `AllDestroyed` looks at the
+    /// world whether or not something was removed: its level starts false, and a player who has
+    /// nothing at the first evaluation makes the edge.
+    pub(crate) evaluated: bool,
+    /// An entity left the world since the stage last ran ([`World::despawn`] sets it). Scratch:
+    /// false between steps, not hashed, not saved. `AllDestroyed` scans only while it is set.
+    pub(crate) removed: bool,
     /// Test only: the tick and the number of live entities at each run of the stage, to show
     /// where the stage sits in the step. Not state, not hashed.
     #[cfg(test)]
     pub(crate) probe: Vec<(Tick, u32)>,
+    /// Test only: how many times `AllDestroyed` asked the world (one scan each). Not state.
+    #[cfg(test)]
+    pub(crate) scans: u32,
 }
 
 impl PartialEq for Triggers {
@@ -386,12 +607,24 @@ impl PartialEq for Triggers {
     fn eq(&self, other: &Triggers) -> bool {
         let Triggers {
             rules,
+            digest,
             variables,
             state,
+            bound,
+            evaluated,
+            // Scratch, false between steps.
+            removed: _,
             #[cfg(test)]
                 probe: _,
+            #[cfg(test)]
+                scans: _,
         } = self;
-        *rules == other.rules && *variables == other.variables && *state == other.state
+        *rules == other.rules
+            && *digest == other.digest
+            && *variables == other.variables
+            && *state == other.state
+            && *bound == other.bound
+            && *evaluated == other.evaluated
     }
 }
 
@@ -399,29 +632,44 @@ impl Eq for Triggers {}
 
 impl Triggers {
     fn new(rules: TriggerRules) -> Triggers {
+        let mut h = Fnv1a64::new();
+        rules.write_hash(&mut h);
         Triggers {
+            digest: h.finish(),
             variables: rules.variables.clone(),
             state: vec![TriggerState::default(); rules.triggers.len()],
+            bound: vec![None; rules.objects.len()],
+            evaluated: false,
+            removed: false,
             rules,
             #[cfg(test)]
             probe: Vec::new(),
+            #[cfg(test)]
+            scans: 0,
         }
     }
 
-    /// Section `t`: the rules, then the variables, then the state of every trigger in file order.
-    /// The state is destructured without `..`: a new field fails to compile until it is hashed.
+    /// Section `t`: the digest of the rules, then the variables, the state of every trigger in
+    /// file order, the bound objects and whether the stage has evaluated. The state is
+    /// destructured without `..`: a new field fails to compile until it is hashed.
     pub(crate) fn write_hash(&self, h: &mut Fnv1a64) {
-        // Every field named: a new one (WP10.2b's `bound`) fails to compile until it is hashed.
         let Triggers {
-            rules,
+            rules: _, // Hashed once, as `digest`.
+            digest,
             variables,
             state,
+            bound,
+            evaluated,
+            // Scratch, false between steps.
+            removed: _,
             // Test only, not state.
             #[cfg(test)]
                 probe: _,
+            #[cfg(test)]
+                scans: _,
         } = self;
         h.write_bytes(SECTION_TAG);
-        rules.write_hash(h);
+        h.write_u64(*digest);
         h.write_u64(len64(variables.len()));
         for &v in variables {
             h.write_i32(v);
@@ -439,6 +687,54 @@ impl Triggers {
             h.write_u32(u32::from(levels));
             h.write_u64(since.0);
             h.write_u32(fired);
+        }
+        h.write_u64(len64(bound.len()));
+        for b in bound {
+            match *b {
+                None => h.write_u8(0),
+                Some(id) => {
+                    h.write_u8(1);
+                    h.write_u32(id.index());
+                    h.write_u32(id.generation());
+                }
+            }
+        }
+        h.write_u8(u8::from(*evaluated));
+    }
+}
+
+/// A set of players (a [`PlayerId`] is a byte).
+#[derive(Copy, Clone, Default)]
+struct PlayerSet([u64; 4]);
+
+impl PlayerSet {
+    fn insert(&mut self, p: PlayerId) {
+        self.0[usize::from(p.0 >> 6)] |= 1 << (p.0 & 63);
+    }
+
+    fn contains(&self, p: PlayerId) -> bool {
+        (self.0[usize::from(p.0 >> 6)] >> (p.0 & 63)) & 1 != 0
+    }
+}
+
+/// What the units say about the zones in one tick: which (zone, player) pairs an armed trigger
+/// watches, and which of them have a unit inside. Made fresh each tick, never kept.
+struct ZoneWatch {
+    /// The zones some armed trigger watches, one bit each.
+    zones: u64,
+    /// The players some armed trigger watches in some zone.
+    players: PlayerSet,
+    watched: [PlayerSet; MAX_ZONES],
+    occupied: [PlayerSet; MAX_ZONES],
+}
+
+impl ZoneWatch {
+    fn new() -> ZoneWatch {
+        ZoneWatch {
+            zones: 0,
+            players: PlayerSet::default(),
+            watched: [PlayerSet::default(); MAX_ZONES],
+            occupied: [PlayerSet::default(); MAX_ZONES],
         }
     }
 }
@@ -473,6 +769,109 @@ impl World {
         Some(self.triggers.as_ref()?.state.get(index)?.fired)
     }
 
+    /// The named objects of the trigger rules that are not bound to an entity, as indices in file
+    /// order. Meaningful from the end of the first step on, where they are bound (before it every
+    /// object is unbound). An unbound object counts as destroyed, so a host that wants to be sure
+    /// of its mission refuses a world where this is not empty (WP10.2e). Empty without trigger rules.
+    pub fn unbound_objects(&self) -> Vec<usize> {
+        self.triggers.as_ref().map_or_else(Vec::new, |t| {
+            (0..t.bound.len())
+                .filter(|&k| t.bound[k].is_none())
+                .collect()
+        })
+    }
+
+    /// The entity the named object `index` was bound to; `None` if it could not be bound, before the
+    /// first step, or if there is no such object. The id can be stale (the object is destroyed).
+    pub fn trigger_object(&self, index: usize) -> Option<EntityId> {
+        *self.triggers.as_ref()?.bound.get(index)?
+    }
+
+    /// Binds the named objects in the first step, right after the commands of tick 0 (the start
+    /// commands have made them; a command of a later tick makes an object nobody binds). A world
+    /// without trigger rules pays one test of an `Option`.
+    #[inline]
+    pub(crate) fn bind_trigger_objects(&mut self, tick: Tick) {
+        if tick == Tick::ZERO && self.triggers.is_some() {
+            self.bind_objects();
+        }
+    }
+
+    #[inline(never)]
+    fn bind_objects(&mut self) {
+        let Some(mut t) = self.triggers.take() else {
+            return;
+        };
+        for k in 0..t.rules.objects.len() {
+            let o = t.rules.objects[k];
+            t.bound[k] = if o.is_structure {
+                self.find_structure(o)
+            } else {
+                self.find_unit(o, &t.bound[..k])
+            };
+        }
+        self.triggers = Some(t);
+    }
+
+    /// The structure on the object's cell, if its owner and kind are the object's.
+    fn find_structure(&self, o: NamedObject) -> Option<EntityId> {
+        let id = self.occupant_at(o.cell)?;
+        let i = self.live_index(id)?;
+        (self.entities.owner[i] == o.owner && self.entities.kind[i] == o.kind).then_some(id)
+    }
+
+    /// The first unit, in slot order, of the object's owner and kind that stands in the middle of
+    /// its cell and is not already the bound entity of an object before it.
+    fn find_unit(&self, o: NamedObject, taken: &[Option<EntityId>]) -> Option<EntityId> {
+        let middle = Vec2::new(
+            Fx::from_i64(i64::from(o.cell.x)) + Fx::HALF,
+            Fx::from_i64(i64::from(o.cell.y)) + Fx::HALF,
+        );
+        (0..self.entities.len()).find_map(|i| {
+            if !self.entities.alive[i]
+                || self.entities.cell[i] != NO_CELL
+                || self.entities.owner[i] != o.owner
+                || self.entities.kind[i] != o.kind
+                || self.entities.pos[i] != middle
+            {
+                return None;
+            }
+            let id = EntityId::new(i as u32, self.entities.generation[i]);
+            (!taken.contains(&Some(id))).then_some(id)
+        })
+    }
+
+    /// Whether the bound entity of object `k` is gone: removed by any way, or never bound.
+    fn object_gone(&self, bound: &[Option<EntityId>], k: usize) -> bool {
+        bound[k].is_none_or(|id| self.live_index(id).is_none())
+    }
+
+    /// Fills `watch.occupied`: for each watched (zone, player), whether a live unit of the player
+    /// stands in the zone. Units are the entities that occupy no cell; structures do not count.
+    fn zone_occupancy(&self, zones: &[Zone], watch: &mut ZoneWatch) {
+        for i in 0..self.entities.len() {
+            if !self.entities.alive[i] || self.entities.cell[i] != NO_CELL {
+                continue;
+            }
+            let owner = self.entities.owner[i];
+            if !watch.players.contains(owner) {
+                continue;
+            }
+            let cell = self.entities.pos[i].cell();
+            let mut left = watch.zones;
+            while left != 0 {
+                let z = left.trailing_zeros() as usize;
+                left &= left - 1;
+                if watch.watched[z].contains(owner)
+                    && !watch.occupied[z].contains(owner)
+                    && zones[z].contains(cell)
+                {
+                    watch.occupied[z].insert(owner);
+                }
+            }
+        }
+    }
+
     /// The trigger stage of a step. A world without trigger rules pays one test of an `Option`.
     #[inline]
     pub(crate) fn run_triggers(&mut self, tick: Tick) {
@@ -487,6 +886,9 @@ impl World {
         if let Some(o) = self.outcome.as_deref()
             && (!o.begun || o.result.is_some())
         {
+            if let Some(t) = self.triggers.as_deref_mut() {
+                t.removed = false;
+            }
             return;
         }
         let Some(mut t) = self.triggers.take() else {
@@ -496,11 +898,39 @@ impl World {
         t.probe.push((tick, self.live));
         let Triggers {
             rules,
+            digest: _,
             variables,
             state,
+            bound,
+            evaluated,
+            removed,
             #[cfg(test)]
                 probe: _,
+            #[cfg(test)]
+            scans,
         } = &mut *t;
+        // `AllDestroyed` asks the world only after a removal, and at the first evaluation.
+        let look = *removed || !*evaluated;
+        let mut asked = PlayerSet::default();
+        let mut nothing_left = PlayerSet::default();
+        // The zones some armed trigger watches. Only then are the units walked, once.
+        let mut watch: Option<ZoneWatch> = None;
+        for (trigger, st) in rules.triggers.iter().zip(state.iter()) {
+            if st.done {
+                continue;
+            }
+            for e in &trigger.events {
+                if let Event::EnterZone { zone, player } = *e {
+                    let w = watch.get_or_insert_with(ZoneWatch::new);
+                    w.zones |= 1u64 << zone;
+                    w.players.insert(player);
+                    w.watched[usize::from(zone)].insert(player);
+                }
+            }
+        }
+        if let Some(w) = watch.as_mut() {
+            self.zone_occupancy(&rules.zones, w);
+        }
         for (trigger, st) in rules.triggers.iter().zip(state.iter_mut()) {
             if st.done {
                 continue;
@@ -518,6 +948,40 @@ impl World {
                     Event::MoneyAtLeast { player, credits } => self.credits(player) >= credits,
                     Event::PowerShortage(player) => {
                         self.power_speed_permille(player) < crate::production::FULL_SPEED_PERMILLE
+                    }
+                    Event::EnterZone { zone, player } => watch
+                        .as_ref()
+                        .is_some_and(|w| w.occupied[usize::from(zone)].contains(player)),
+                    Event::Destroyed(object) => self.object_gone(bound, usize::from(object)),
+                    Event::AllDestroyed(player) => {
+                        if look {
+                            if !asked.contains(player) {
+                                asked.insert(player);
+                                #[cfg(test)]
+                                {
+                                    *scans += 1;
+                                }
+                                if !self.owns_anything(player) {
+                                    nothing_left.insert(player);
+                                }
+                            }
+                            nothing_left.contains(player)
+                        } else {
+                            st.levels & bit != 0
+                        }
+                    }
+                    Event::Built { player, kind } => {
+                        // Momentary: it happens in every tick it is true, not only on an edge.
+                        let level = self
+                            .completions
+                            .iter()
+                            .any(|c| c.owner == player && c.kind == kind)
+                            || self
+                                .produced()
+                                .iter()
+                                .any(|p| p.owner == player && p.kind == kind);
+                        happened |= level;
+                        level
                     }
                 };
                 if level {
@@ -545,6 +1009,16 @@ impl World {
                     variables[usize::from(variable)] <= value
                 }
                 Condition::MoneyAtLeast { player, credits } => self.credits(player) >= credits,
+                Condition::ObjectStanding(object) => {
+                    let k = usize::from(object);
+                    match bound[k] {
+                        // A structure stands when it is complete with hit points left; a unit,
+                        // when it is alive.
+                        Some(id) if rules.objects[k].is_structure => self.stands(id),
+                        Some(id) => self.live_index(id).is_some(),
+                        None => false,
+                    }
+                }
             });
             if !holds {
                 continue;
@@ -577,6 +1051,8 @@ impl World {
                 st.done = true;
             }
         }
+        *evaluated = true;
+        *removed = false;
         self.triggers = Some(t);
     }
 }

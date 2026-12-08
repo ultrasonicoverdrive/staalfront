@@ -684,8 +684,9 @@ impl World {
             outcome.write_hash(&mut h);
         }
 
-        // Power (`I`, WP6.4): the rules and the totals of each player at the last recount. After `Z`, and only in a world that was given power rules: every world without
-        // them hashes as before.
+        // Power (`I`, WP6.4): the rules and the totals of each player at the last recount. After
+        // `Z`, and only in a world that was given power rules: every world without them hashes as
+        // before.
         if let Some(power) = &self.power {
             h.write_u8(SECTION_POWER);
             power.write_hash(&mut h);
