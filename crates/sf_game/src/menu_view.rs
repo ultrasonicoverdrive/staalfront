@@ -236,7 +236,8 @@ pub fn layout(
                     Row::Setting { controls, .. } => {
                         let rect = Rect::new(left, top, col_w, row_h);
                         used[col] += pitch;
-                        let label_w = px(look.row.label_px, scale).min((col_w * 0.5).floor());
+                        let label_w = px(model.label_px.unwrap_or(look.row.label_px), scale)
+                            .min((col_w * 0.5).floor());
                         let label = Rect::new(left, top, label_w, row_h);
                         let weights: Vec<u8> = controls.iter().map(|c| c.weight).collect();
                         let space = (col_w - label_w - row_gap).max(1.0);

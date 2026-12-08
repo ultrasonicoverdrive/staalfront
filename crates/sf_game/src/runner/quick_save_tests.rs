@@ -1261,3 +1261,35 @@ fn equal_modification_times_are_broken_by_the_tick_for_both_the_oldest_and_the_n
     r.quick_load().unwrap();
     assert_eq!(r.sim.latest().tick(), Tick(400));
 }
+
+/// A save asked for in the frame before the result is shown is not refused (the refusal reads the snapshot the frame
+/// shows), so a file can hold a match that is already decided. It loads with the result at once: the first
+/// snapshot after the load has the result and the match is over, not played on.
+#[test]
+fn a_save_made_when_the_match_is_decided_loads_with_the_result_at_once() {
+    let d = dir("result_save");
+    let mut r = game("--match m1", &d, 0);
+    step_to(&mut r, 20);
+    decide(&mut r);
+    let result = r.snap.match_result();
+    let at = r.sim.latest().tick();
+    // Asked for directly: what the frame before the banner would have done.
+    r.request_file(Kind::Quick);
+    settle(&mut r);
+    assert_eq!(
+        r.quick_save(),
+        Err(words().save_over.clone()),
+        "now it is refused"
+    );
+    let mut fresh = game("--match m1", &d, 0);
+    step_to(&mut fresh, 5);
+    assert!(fresh.snap.match_result().is_none());
+    fresh.quick_load().unwrap();
+    fresh.pull_snapshot(Instant::now());
+    assert_eq!(
+        fresh.snap.match_result(),
+        result,
+        "the banner is there at once"
+    );
+    assert!(fresh.snap.tick() >= at);
+}

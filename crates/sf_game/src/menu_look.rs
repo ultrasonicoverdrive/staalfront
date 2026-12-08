@@ -161,18 +161,20 @@ pub struct SaveName {
     pub label: String,
 }
 
-/// The widths of the parts of a load-list row, as weights (the row's label is the kind of save).
+/// The widths of the parts of a load-list row: the label (the kind of save) in pixels, the rest as weights.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ListLook {
+    /// The width of the label column (the settings rows use `row.label_px`; a kind of save is a short word).
+    pub label_px: u16,
     /// The match, the level and the game time.
     pub info_weight: u8,
     /// The date and time the file was written.
     pub when_weight: u8,
-    /// A button, or the status that takes a button's place.
-    pub button_weight: u8,
-    /// The status that takes the Load button's place ("older version"), wider than a button.
-    pub status_weight: u8,
+    /// Load, or the status that takes its place ("match file not found"), or the question "Delete?".
+    pub action_weight: u8,
+    /// Delete, or "Yes" while it asks.
+    pub delete_weight: u8,
 }
 
 /// One row of the key list.
@@ -474,9 +476,13 @@ impl MenuLook {
     fn check_save_list(&self) -> Result<(), String> {
         let sv = &self.saves;
         let l = &sv.list;
-        if l.info_weight == 0 || l.when_weight == 0 || l.button_weight == 0 || l.status_weight == 0
+        if l.label_px == 0
+            || l.info_weight == 0
+            || l.when_weight == 0
+            || l.action_weight == 0
+            || l.delete_weight == 0
         {
-            return Err("saves.list weights must be above 0".into());
+            return Err("saves.list label_px and weights must be above 0".into());
         }
         let known = |file: &str, kind: FileKind| {
             sv.names

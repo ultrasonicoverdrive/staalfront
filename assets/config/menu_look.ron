@@ -103,8 +103,8 @@
             (file: "auto3.sfsg", kind: Auto, label: "Autosave 3"),
             (file: "last_match.sfsg", kind: LastMatch, label: "Last match"),
         ],
-        // How a row shares its width after its label: the match, the date, then a button or a status, then Delete.
-        list: (info_weight: 4, when_weight: 3, button_weight: 2, status_weight: 3),
+        // How a row shares its width: the label in pixels, then the match, the date, Load (or a status) and Delete as weights.
+        list: (label_px: 100, info_weight: 5, when_weight: 4, action_weight: 4, delete_weight: 2),
     ),
     // The rows of the key list, grouped. `label` is what the player reads.
     key_groups: [

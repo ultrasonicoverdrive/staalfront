@@ -602,6 +602,7 @@ See §9 for the design.
 - WP13.2 Replays = start state + command log; playback at various speeds.
 - WP13.3 Quick save, autosave, version migration of save files.
   *Split (orchestrator, 02-12-2026): **13.3a** in-game quick save (F5), quick load (F9), a rotating autosave and two pause-menu entries, no change to the save format (`docs/rules/save.md` "WP13.3a"); **13.3b** a load list with names and dates, and version migration of old save files.*
+  *WP13.3b split (orchestrator, 08-12-2026, from the design memo of `onderzoeker`): **13.3b-1** the load list (`Screen::Saves`, rows from `read_header`, Load, Delete, sorting), F9 only within the running match, the slot tie-break by the header's tick and two small #188 review points, no format change; **13.3b-2 [xhigh]** version migration `v(n) -> v(n+1)` in `sf_sim` (`save/migrate.rs`) where a step is format-only, a v6 fixture, the version words in the list, after 10.2c; **13.3b-3** the file write on a writer thread instead of the render thread. 13.3b-1 done 08-12-2026 (`docs/rules/save.md` "WP13.3b-1", `docs/rules/menus.md` "The load list").*
 
 ### Phase 14 — Multiplayer (optional, after M2; **parked** by decision Tijmen 22-10-2026)
 - WP14.1 **[xhigh]** Deterministic lockstep over UDP (or QUIC), command delay, ping-compensated.

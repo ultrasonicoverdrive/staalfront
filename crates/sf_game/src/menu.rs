@@ -349,6 +349,9 @@ pub struct Model {
     /// The rows in a column of the tallest page of the settings (the key list): every page of the
     /// settings stands at the top that page would have, so the tabs do not move as they are clicked.
     pub rows_reserved: usize,
+    /// The width of the label column of the rows, when it is not the settings' (`row.label_px`): the list of
+    /// saved games has short labels.
+    pub label_px: Option<u16>,
     pub notice: Option<Notice>,
     pub footer: Vec<Control>,
 }
@@ -861,6 +864,7 @@ impl Menu {
             columns: 1,
             rows_per_column: 0,
             rows_reserved: 0,
+            label_px: Some(self.look.saves.list.label_px),
             notice: None,
             footer: vec![Control::new(&w.back, Item::Back)],
         };
@@ -935,27 +939,22 @@ impl Menu {
         // The place before Delete is Load, or, for a row that cannot be loaded, what is wrong with it. While
         // Delete is asked for, it says so instead.
         if asking {
-            let weight = if actions.contains(&RowAction::Load) {
-                list.button_weight
-            } else {
-                list.status_weight
-            };
             controls.push(
                 Control::new(&w.saves_delete_ask, Item::Noop)
                     .disabled()
-                    .weighted(weight),
+                    .weighted(list.action_weight),
             );
         } else if !actions.contains(&RowAction::Load) {
             controls.push(
                 Control::new(status, Item::Noop)
                     .disabled()
-                    .weighted(list.status_weight),
+                    .weighted(list.action_weight),
             );
         }
         for action in actions {
             match action {
                 RowAction::Load if !asking => controls.push(
-                    Control::new(&w.saves_load, Item::LoadRow(index)).weighted(list.button_weight),
+                    Control::new(&w.saves_load, Item::LoadRow(index)).weighted(list.action_weight),
                 ),
                 RowAction::Load => {}
                 RowAction::Delete => {
@@ -967,7 +966,7 @@ impl Menu {
                     controls.push(
                         Control::new(text, Item::DeleteRow(index))
                             .chosen(asking)
-                            .weighted(list.button_weight),
+                            .weighted(list.delete_weight),
                     );
                 }
             }
@@ -1001,6 +1000,7 @@ impl Menu {
             columns: 1,
             rows_per_column: 0,
             rows_reserved: self.keys_rows_per_column(fit),
+            label_px: None,
             notice: None,
             footer: vec![back],
         };
@@ -1316,6 +1316,7 @@ impl Model {
             columns: 1,
             rows_per_column: 0,
             rows_reserved: 0,
+            label_px: None,
             notice: None,
             footer: Vec::new(),
         }

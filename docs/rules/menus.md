@@ -14,9 +14,10 @@ game runs), `sf_ui` (`Ui::set_input`, `Ui::block_rect`) and `sf_render` (`Style:
 
 * **The start menu** when `sf_game` starts with no flag that names what to run: **Match** (the M1 match,
   `assets/matches/m1.ron`, a static opponent), **Match against the computer** (`m1_ai`, WP9.4c), **Computer level: Normal**
-  (a button that cycles Easy, Normal, Hard), **Sandbox**, **Settings**, **Quit**. Behind it stands the sandbox, held at its first tick.
-* **The pause menu** on **Esc** in the sandbox or the match: **Resume**, **Quick save**, **Load latest save** (greyed out without a save
-  file; WP13.3a), **Restart**, **Settings**, **Main menu**, **Quit** (seven buttons). The simulation takes no tick while it is open.
+  (a button that cycles Easy, Normal, Hard), **Sandbox**, **Load game** (the list of saved games, WP13.3b-1), **Settings**, **Quit** (seven buttons). Behind it stands the sandbox,
+  held at its first tick.
+* **The pause menu** on **Esc** in the sandbox or the match: **Resume**, **Quick save**, **Load game** (the list of saved games; WP13.3b-1 replaced
+  WP13.3a's "Load latest save", F9 keeps that quick action), **Restart**, **Settings**, **Main menu**, **Quit** (seven buttons). The simulation takes no tick while it is open.
 * **After the match is decided** (the Victory, Defeat or Draw banner of `match.md`) two buttons stand under the banner,
   **Restart** and **Main menu**; Esc still opens the pause menu as well. The game keeps running behind the banner.
 * **The settings screen** with four tabs: **Keys**, **Graphics**, **Accessibility** and **Sound** (the volumes and the original
@@ -324,9 +325,10 @@ Pictures: `docs/screenshots/wp11.5b/` (see its README).
 
 ## Saving in the pause menu (WP13.3a)
 
-The pause menu has two more buttons, after Resume: **Quick save** (the same action as the quick-save key, F5) and **Load latest
-save** (the same as quick load, F9; greyed out while no quick save or autosave file exists, `Live::can_load`). Both are
-`Outcome`s (`QuickSave`, `QuickLoad`) that the runner carries out; the menu stays open after a save and says "Game saved" in a
+The pause menu has two more buttons, after Resume: **Quick save** (the same action as the quick-save key, F5) and, until WP13.3b-1,
+**Load latest save** (the same as quick load, F9; greyed out while no file existed, `Live::can_load`). WP13.3b-1 replaced the second
+by **Load game** (the list below) and removed `Live::can_load`, `Item::LoadLatest` and `Outcome::QuickLoad`; F9 does the quick load
+without a button. Quick save is an `Outcome` (`QuickSave`) that the runner carries out; the menu stays open after a save and says "Game saved" in a
 line under the buttons (`Menu::say`, shown on the start and pause menus, gone when the menu changes screen), and closes after a
 good load (`Menu::close_over_load`); a refused load keeps it open with the reason. In the sandbox, the crowd and a `--replay` the
 buttons and keys only say why ("Only a match can be saved and loaded", "A replay cannot be saved or loaded"); with any menu open
@@ -335,12 +337,70 @@ nothing more to save", and a load asked for while a save is not yet written says
 `save.md`). The two keys are rows of the key list under a new heading "Saving" (so the
 list has 33 rows), rebindable and checked for collisions like the others. Every word is in `menu_look.ron`.
 Tests: `the_pause_menu_offers_resume_saving_restart_settings_main_menu_and_quit`,
-`the_pause_menus_save_entries_are_outcomes_and_load_is_greyed_out_without_a_save`,
+`the_pause_menus_save_entry_is_an_outcome_and_load_game_opens_the_list` (was `..._load_is_greyed_out_without_a_save`),
 `what_a_save_said_shows_under_the_pause_buttons_until_the_menu_changes`, `the_pause_menu_entries_do_what_the_keys_do`.
 Pictures (`docs/screenshots/wp13.3a/`, `sf_game --match m1_ai --menu pause --shots DIR --shots-tick 100` on lavapipe, close-up shot,
 tick 100 in the top bar): `pause_menu_no_save_t00100.jpg` shows "Load latest save" greyed out (no file in the saves folder);
-`pause_menu_with_save_t00100.jpg` the same with a `quick.sfsg` there, so the entry is live. Neither shows the "Game saved" line:
+`pause_menu_with_save_t00100.jpg` the same with a `quick.sfsg` there, so the entry is live (both show the button WP13.3b-1 replaced; the pictures are kept as they were). Neither shows the "Game saved" line:
 the screenshot run holds the game and clicks nothing (the line is tested through the menu model, not seen in a picture).
+
+## The load list (WP13.3b-1)
+
+**Load game** on the start menu (after Sandbox) and on the pause menu (where it replaces "Load latest save"; F9 keeps that quick action,
+now only within the running match, `save.md`) opens `Screen::Saves`, one screen on top of the one it came from; **Back** and **Esc** go
+back to it. Both menus have seven buttons now (the start menu had six; `the_start_menu_fits_a_low_window_at_every_scale` checks that every
+button stays in the window at every UI scale). The game reads the saves folder **once when the list opens** (`Outcome::ListSaves`, then
+`Runner::refresh_saves`, which counts its reads in `list_reads`) and once after a delete; the menu only shows the rows it was given
+(`Menu::set_save_rows`) and never touches the disk, so a frame costs no file access (`the_list_is_read_once_and_not_every_frame`).
+
+* **Rows.** Every `*.sfsg` in the folder (`quick_save::read_rows`; other files and folders are not rows), read with `savefile::read_header`.
+  A row has the **label** of the file (`saves.names` in `menu_look.ron`: Quick save, Autosave 1 to 3, and `last_match.sfsg` "Last match",
+  kept for WP13.2c; a file that is not in the table shows under its file name), the **match** (the file stem of the path in section `I`,
+  `m1_ai`) with the **level** (Easy, Normal, Hard, or "no computer") and the **game time** `mm:ss` (tick / 20), the **date and time
+  the file was written**, and then its buttons. **The date is UTC** and says so: the standard library has no time zone and the
+  game takes no dependency for one; this is a known deviation from "local time" in the WP brief.
+* **Sorting.** Newest first: modification time, then the tick in the header (higher first), then the file name (`sort_rows`).
+* **Status.** A row that cannot load shows a status in place of the Load button and has Delete only: **older version** / **newer version**
+  (the format number in the file is lower or higher than this build's, container, world or AI), **damaged** (cannot be read, fails its
+  hash, is cut short, or is the save of a scenario), **match file not found** (the match path in `I` is not among the assets; the same
+  plain-relative-path rule as `--load`). A row with no readable header shows "-" for the match. A save of another rules digest ("rules
+  changed") cannot be seen from the header; it loads, is refused by `Runner::load` and the notice under the list says why, as for F9.
+* **Buttons.** `quick_save::row_actions(kind, status)` is the one place that says which buttons a row has: Load and Delete for a row that
+  can load, Delete for every other; WP13.2c adds "Watch from start" for `FileKind::LastMatch` as one more arm. The menu also refuses a
+  `LoadRow` click on a row without Load (`a_status_row_has_no_load_button_and_a_click_on_load_does_nothing`).
+* **Load** goes through `Runner::load` directly (also from the start menu: the pristine scene is replaced like a restart does, the
+  first load from it needed no change). It loads any file, whatever match is running. A refused load leaves the running game exactly as
+  it was (same thread, tick and snapshot), keeps the list open and says "Load failed: <why>" under it; a good one closes the menu and
+  says "Game loaded".
+* **Delete** has no undo and needs a second click: the first turns the row's Load into "Delete?" and Delete into "Yes" (with the ring);
+  the second, on the same row, removes the file, reads the folder again and says "Deleted <file>". Any other click (another row's Delete,
+  a label, Back) takes the question back; leaving and opening the list again also does.
+* **More rows than fit.** The window's `fit.rows` rows are shown and a last line says "n more saved games are not shown". There is no paging
+  yet (at most four known files exist; named saves would bring it).
+* **Layout.** `Kind::List` uses the settings layout without tabs. The label column is `saves.list.label_px` (100), the four controls share the
+  rest by the weights `info 5, when 4, action 4, delete 2` (`saves.list`), all in `menu_look.ron` and pinned by
+  `the_known_files_have_their_names_and_an_unknown_one_its_own`.
+* **Preset.** `--menu saves` opens the list over the pause menu (screenshots).
+
+Picture (`docs/screenshots/wp13.3b-1/`, `sf_game --match m1_ai --menu saves --shots DIR --shots-tick 100` on lavapipe, tick 102 in the top
+bar): `load_list_t00102.jpg` shows five self-made files in a scratch settings folder (made with `--save-at` on `m1_ai` at "normal" and
+"hard" and on `m1`; one patched to an older container version, one with a flipped byte): three loadable rows, "older version", "damaged".
+The pause/start menus' new button count is in `the_start_menu_fits_a_low_window_at_every_scale`; no picture of the start menu was taken.
+
+Tests: `menu/tests.rs` (`load_game_opens_the_list_and_back_and_esc_return_to_the_screen_it_came_from`, `an_empty_list_says_so`,
+`a_row_shows_kind_match_level_game_time_and_date_and_offers_load_and_delete`,
+`a_status_row_has_no_load_button_and_a_click_on_load_does_nothing`, `delete_asks_before_it_deletes`,
+`a_long_list_says_how_many_rows_it_leaves_out`, `what_a_load_or_a_delete_said_shows_under_the_list`,
+`the_saves_preset_opens_the_list_over_the_pause_menu`), `quick_save/tests.rs` (`only_a_row_that_can_load_has_a_load_button`,
+`rows_are_sorted_newest_first_by_time_then_tick_then_name`, `game_time_is_minutes_and_seconds_at_twenty_ticks_a_second`,
+`the_date_and_time_of_a_file_are_utc`, `only_sfsg_files_are_rows_and_a_missing_folder_has_none`), `runner/quick_save_tests.rs`
+(`the_list_shows_every_save_file_newest_first_with_kind_match_level_and_game_time`, `files_written_at_the_same_time_are_listed_by_their_tick`,
+`a_file_that_cannot_load_shows_why_instead_of_a_load_button`, `delete_takes_two_clicks_and_the_list_refreshes`,
+`the_list_is_read_once_and_not_every_frame`, `load_from_the_list_in_a_running_match_and_a_refused_load_changes_nothing`,
+`the_list_loads_a_file_of_another_match_than_the_running_one`, `the_list_loads_from_the_start_menu_where_no_match_runs`), and
+`tests/menu_screenshot.rs` (`the_load_list_draws_live_buttons_and_a_greyed_out_status`; the pause-menu test of that file lost its
+`Live::can_load` line, because the field is gone: the pause menu's Load game is always live). `scripts/menus_e2e.py` has the seven-button lists
+(its pause list was already out of date since WP13.3a).
 
 ## What it costs
 

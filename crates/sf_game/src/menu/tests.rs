@@ -1124,7 +1124,7 @@ fn a_row_shows_kind_match_level_game_time_and_date_and_offers_load_and_delete() 
     );
     assert_eq!(
         controls.iter().map(|c| c.weight).collect::<Vec<_>>(),
-        [4, 3, 2, 2]
+        [5, 4, 4, 2]
     );
     // A file with a name of its own shows under it; a match with no computer says so.
     let mut other = save_row("mine.sfsg", RowStatus::Ok, 20);
