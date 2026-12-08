@@ -244,6 +244,43 @@ fn the_corners_of_a_zone_count() {
     }
 }
 
+/// A zone that reaches past the edge of the map counts the cells inside the map; two zones that
+/// overlap both see a unit in the overlap and each only its own cells.
+#[test]
+fn zones_past_the_map_edge_and_overlapping_zones() {
+    let triggers = || {
+        vec![
+            counted(Lifetime::Persistent, enter(0, P0)),
+            counted(Lifetime::Persistent, enter(1, P0)),
+        ]
+    };
+    // The map is 40 by 40 cells. Zone 0 runs to cell 1000; zone 1 overlaps it on (38..=39, 38..=39).
+    let mk = || {
+        field(world_rules(
+            vec![zone(36, 36, 1000, 1000), zone(30, 30, 39, 39)],
+            vec![],
+            triggers(),
+        ))
+    };
+    for (x, y, want) in [
+        (39, 39, (1, 1)),
+        (36, 36, (1, 1)),
+        (35, 39, (0, 1)),
+        (39, 35, (0, 1)),
+        (30, 30, (0, 1)),
+        (29, 30, (0, 0)),
+    ] {
+        let mut w = mk();
+        spawn(&mut w, 0, P0, x, y);
+        w.step();
+        assert_eq!(
+            (w.trigger_fired(0), w.trigger_fired(1)),
+            (Some(want.0), Some(want.1)),
+            "cell ({x}, {y})"
+        );
+    }
+}
+
 /// A unit of another player and a structure inside the zone do not raise the level; the unit of the
 /// player does, and each player's event looks at its own units.
 #[test]

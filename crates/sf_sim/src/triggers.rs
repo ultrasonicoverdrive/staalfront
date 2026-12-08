@@ -182,15 +182,6 @@ pub struct Zone {
     pub max: Cell,
 }
 
-impl Zone {
-    /// Whether the cell `(x, y)` (a position's cell, which can lie outside the map) is in the zone.
-    fn contains(&self, (x, y): (i32, i32)) -> bool {
-        let (x, y) = (i64::from(x), i64::from(y));
-        (i64::from(self.min.x)..=i64::from(self.max.x)).contains(&x)
-            && (i64::from(self.min.y)..=i64::from(self.max.y)).contains(&y)
-    }
-}
-
 /// A named object of a mission: what the start commands made at `cell` for `owner`, found again by
 /// kind. A structure is found by the cell it occupies, a unit by standing exactly in the middle of
 /// the cell.
@@ -582,6 +573,10 @@ pub(crate) struct Triggers {
     pub(crate) variables: Vec<i32>,
     /// One per trigger, in file order.
     pub(crate) state: Vec<TriggerState>,
+    /// Derived from the zones and the map size when the rules are given: for each cell of the
+    /// zones' bounding box (inside the map) which zones contain it. Not state: not hashed, not
+    /// saved, rebuilt by [`Triggers::new`].
+    pub(crate) zone_grid: ZoneGrid,
     /// The entity of each named object, in file order; set in the first step
     /// ([`World::bind_trigger_objects`]), `None` for one that could not be bound.
     pub(crate) bound: Vec<Option<EntityId>>,
@@ -610,6 +605,8 @@ impl PartialEq for Triggers {
             digest,
             variables,
             state,
+            // Derived from the rules and the map.
+            zone_grid: _,
             bound,
             evaluated,
             // Scratch, false between steps.
@@ -631,11 +628,12 @@ impl PartialEq for Triggers {
 impl Eq for Triggers {}
 
 impl Triggers {
-    fn new(rules: TriggerRules) -> Triggers {
+    fn new(rules: TriggerRules, map: (u32, u32)) -> Triggers {
         let mut h = Fnv1a64::new();
         rules.write_hash(&mut h);
         Triggers {
             digest: h.finish(),
+            zone_grid: ZoneGrid::new(&rules.zones, map),
             variables: rules.variables.clone(),
             state: vec![TriggerState::default(); rules.triggers.len()],
             bound: vec![None; rules.objects.len()],
@@ -658,6 +656,8 @@ impl Triggers {
             digest,
             variables,
             state,
+            // Derived from the rules and the map.
+            zone_grid: _,
             bound,
             evaluated,
             // Scratch, false between steps.
@@ -717,6 +717,59 @@ impl PlayerSet {
     }
 }
 
+/// Which zones contain each cell, for the cells of the bounding box of the zones that lie inside the
+/// map: one `u64` per cell, bit `z` for zone `z`. Units do not occupy cells, so the stage looks up
+/// the cell of every unit's position here: one test of the box and one load per unit, whatever the
+/// number of zones.
+#[derive(Clone, Debug)]
+pub(crate) struct ZoneGrid {
+    x0: u32,
+    y0: u32,
+    width: u32,
+    height: u32,
+    masks: Vec<u64>,
+}
+
+impl ZoneGrid {
+    fn new(zones: &[Zone], (map_width, map_height): (u32, u32)) -> ZoneGrid {
+        // The box of the zones, cut to the map: nothing stands outside it.
+        let x1 = zones.iter().map(|z| z.max.x).max().unwrap_or(0);
+        let y1 = zones.iter().map(|z| z.max.y).max().unwrap_or(0);
+        let x0 = zones.iter().map(|z| z.min.x).min().unwrap_or(0);
+        let y0 = zones.iter().map(|z| z.min.y).min().unwrap_or(0);
+        let width = (x1.min(map_width.saturating_sub(1)) + 1).saturating_sub(x0);
+        let height = (y1.min(map_height.saturating_sub(1)) + 1).saturating_sub(y0);
+        let mut masks = vec![0u64; width as usize * height as usize];
+        for (z, zone) in zones.iter().enumerate() {
+            for y in zone.min.y.max(y0)..(zone.max.y + 1).min(y0 + height) {
+                for x in zone.min.x.max(x0)..(zone.max.x + 1).min(x0 + width) {
+                    masks[((y - y0) * width + (x - x0)) as usize] |= 1u64 << z;
+                }
+            }
+        }
+        ZoneGrid {
+            x0,
+            y0,
+            width,
+            height,
+            masks,
+        }
+    }
+
+    /// The zones that contain the cell `(x, y)` (a position's cell, which can lie outside the map).
+    #[inline]
+    fn zones_at(&self, (x, y): (i32, i32)) -> u64 {
+        let (x, y) = (
+            i64::from(x) - i64::from(self.x0),
+            i64::from(y) - i64::from(self.y0),
+        );
+        if x < 0 || y < 0 || x >= i64::from(self.width) || y >= i64::from(self.height) {
+            return 0;
+        }
+        self.masks[(y * i64::from(self.width) + x) as usize]
+    }
+}
+
 /// What the units say about the zones in one tick: which (zone, player) pairs an armed trigger
 /// watches, and which of them have a unit inside. Made fresh each tick, never kept.
 struct ZoneWatch {
@@ -750,7 +803,10 @@ impl World {
         {
             return Err(ConfigError::Triggers);
         }
-        self.triggers = Some(Box::new(Triggers::new(rules)));
+        self.triggers = Some(Box::new(Triggers::new(
+            rules,
+            (self.config.width, self.config.height),
+        )));
         Ok(self)
     }
 
@@ -848,7 +904,7 @@ impl World {
 
     /// Fills `watch.occupied`: for each watched (zone, player), whether a live unit of the player
     /// stands in the zone. Units are the entities that occupy no cell; structures do not count.
-    fn zone_occupancy(&self, zones: &[Zone], watch: &mut ZoneWatch) {
+    fn zone_occupancy(&self, grid: &ZoneGrid, watch: &mut ZoneWatch) {
         for i in 0..self.entities.len() {
             if !self.entities.alive[i] || self.entities.cell[i] != NO_CELL {
                 continue;
@@ -857,15 +913,12 @@ impl World {
             if !watch.players.contains(owner) {
                 continue;
             }
-            let cell = self.entities.pos[i].cell();
-            let mut left = watch.zones;
+            // The watched zones that contain the unit's cell.
+            let mut left = grid.zones_at(self.entities.pos[i].cell()) & watch.zones;
             while left != 0 {
                 let z = left.trailing_zeros() as usize;
                 left &= left - 1;
-                if watch.watched[z].contains(owner)
-                    && !watch.occupied[z].contains(owner)
-                    && zones[z].contains(cell)
-                {
+                if watch.watched[z].contains(owner) {
                     watch.occupied[z].insert(owner);
                 }
             }
@@ -901,6 +954,7 @@ impl World {
             digest: _,
             variables,
             state,
+            zone_grid,
             bound,
             evaluated,
             removed,
@@ -929,7 +983,7 @@ impl World {
             }
         }
         if let Some(w) = watch.as_mut() {
-            self.zone_occupancy(&rules.zones, w);
+            self.zone_occupancy(zone_grid, w);
         }
         for (trigger, st) in rules.triggers.iter().zip(state.iter_mut()) {
             if st.done {
