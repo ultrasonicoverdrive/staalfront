@@ -189,7 +189,7 @@ fn every_screen_fits_the_window_at_every_scale_the_settings_offer() {
     }
 }
 
-/// WP9.4c: the start menu has six buttons (about 700 px at UI scale 2). In a window lower than that the
+/// WP9.4c: the start menu has seven buttons since WP13.3b-1 (six before; about 800 px at UI scale 2). In a window lower than that the
 /// buttons shrink so every one, Quit last, stays inside the window; where it fits nothing changes.
 #[test]
 fn the_start_menu_fits_a_low_window_at_every_scale() {
@@ -201,7 +201,7 @@ fn the_start_menu_fits_a_low_window_at_every_scale() {
             let win = screen(w, h);
             let model = m.model(fit(win, scale, l)).unwrap();
             let lay = layout(&model, l, win, scale, &measure(scale));
-            assert_eq!(lay.buttons.len(), 6);
+            assert_eq!(lay.buttons.len(), 7);
             for b in &lay.buttons {
                 assert!(inside(win, *b), "{w}x{h} scale {scale}: {b:?}");
                 assert!(inside(lay.panel, *b), "{w}x{h} scale {scale}: {b:?}");
@@ -331,11 +331,6 @@ fn a_press_and_release_on_a_button_gives_its_item() {
     let w = screen(1280, 720);
     let mut m = menu();
     m.open_pause();
-    // With a save file the entry is live (a greyed-out one answers nothing).
-    m.set_live(crate::menu::Live {
-        can_load: true,
-        ..Default::default()
-    });
     let model = m.model(fit(w, 1.0, l)).unwrap();
     let lay = layout(&model, l, w, 1.0, &measure(1.0));
     let mut frame = Frame::new(m);
@@ -344,7 +339,7 @@ fn a_press_and_release_on_a_button_gives_its_item() {
     for (i, item) in [
         Item::Resume,
         Item::QuickSave,
-        Item::LoadLatest,
+        Item::OpenSaves,
         Item::Restart,
         Item::OpenSettings,
         Item::MainMenu,

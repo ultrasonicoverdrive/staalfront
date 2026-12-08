@@ -12,6 +12,7 @@ use sf_sim::{PlayerId, Tick};
 
 use super::save_tests::{human_script, runner, step_to};
 use super::*;
+use crate::menu::{Event, Item, Screen};
 use crate::menu_look::MenuLook;
 use crate::quick_save::{Autosave, Kind, SaveFiles};
 use crate::settings::Settings;
@@ -187,28 +188,33 @@ fn a_refused_quick_load_leaves_the_running_match_alone_and_says_why() {
     assert_eq!(outside(&r), before);
     assert_eq!(
         r.notice_line(Instant::now()).as_deref(),
-        Some("No saved game found")
+        Some("No saved game of this match; use Load game")
     );
-    // A damaged file.
+    // A file with a good header and a world that is not: it is the match's own, so F9 takes it, and the load is
+    // refused with the reason; the game is untouched.
     std::fs::create_dir_all(files(&r).dir()).unwrap();
     r.quick_save().unwrap();
     settle(&mut r);
     let path = files(&r).quick_path();
-    let mut bytes = std::fs::read(&path).unwrap();
-    let mid = bytes.len() / 2;
-    bytes[mid] ^= 1;
-    std::fs::write(&path, &bytes).unwrap();
+    let good = std::fs::read(&path).unwrap();
+    let mut spoiled = good.clone();
+    let mid = spoiled.len() / 2;
+    spoiled[mid] ^= 1;
+    std::fs::write(&path, rehashed(spoiled)).unwrap();
     let before = outside(&r);
     let e = r.quick_load().unwrap_err();
-    assert!(e.contains("damaged"), "{e}");
-    assert_eq!(outside(&r), before, "a damaged file changes nothing");
+    assert!(e.contains("cannot load"), "{e}");
+    assert_eq!(outside(&r), before, "a refused load changes nothing");
     let line = r.notice_line(Instant::now()).unwrap();
     assert!(line.starts_with("Load failed: "), "{line}");
-    // A file cut short, and one that is no save at all.
-    for bad in [&bytes[..10], &b"not a save"[..]] {
+    // A file that fails its hash, one cut short and one that is no save at all have no header to say whose they
+    // are: F9 does not take them (the list shows them as damaged), and says there is no save of this match.
+    let mut flipped = good.clone();
+    flipped[mid] ^= 1;
+    for bad in [&flipped[..], &good[..10], &b"not a save"[..]] {
         std::fs::write(&path, bad).unwrap();
         let before = outside(&r);
-        assert!(r.quick_load().is_err());
+        assert_eq!(r.quick_load(), Err(words().save_none.clone()));
         assert_eq!(outside(&r), before);
     }
     // And the game plays on.
@@ -321,21 +327,24 @@ fn the_pause_menu_entries_do_what_the_keys_do() {
         .unwrap()
         .notice;
     assert_eq!(notice.map(|n| n.text), Some("Game saved".to_owned()));
-    // The entry is live once a file exists.
-    r.menu.set_live(crate::menu::Live {
-        can_load: r.can_quick_load(),
-        ..Default::default()
-    });
-    assert!(r.can_quick_load());
-    assert!(r.apply_to_game(vec![Outcome::QuickLoad]).is_empty());
+    // "Load game" opens the list; its row is the file just written, and Load brings the game back to it.
+    let out = r.menu.handle(Event::Click(Item::OpenSaves));
+    assert_eq!(out, [Outcome::ListSaves]);
+    assert!(r.apply_to_game(out).is_empty());
+    assert_eq!(r.menu.save_rows().len(), 1);
+    assert!(click(&mut r, Item::LoadRow(0)).is_empty());
     assert_eq!(r.sim.latest().tick(), Tick(80));
-    assert!(!r.menu.is_open(), "a good load closes the pause menu");
-    // A refused load from the menu keeps it open.
+    assert!(!r.menu.is_open(), "a good load closes the menu");
+    // A load that is refused (the file was spoiled after the list was read) keeps the list open and says why.
     let out = r.menu.open_pause();
     r.apply_to_game(out);
+    let out = r.menu.handle(Event::Click(Item::OpenSaves));
+    r.apply_to_game(out);
     std::fs::write(files(&r).quick_path(), b"garbage").unwrap();
-    r.apply_to_game(vec![Outcome::QuickLoad]);
-    assert!(r.menu.is_open());
+    let before = outside(&r);
+    click(&mut r, Item::LoadRow(0));
+    assert_eq!(outside(&r), before, "the game is untouched");
+    assert_eq!(r.menu.screen(), Some(Screen::Saves));
     let shown = r
         .menu
         .model(crate::menu::Fit {
@@ -380,7 +389,12 @@ fn autosave_follows_game_ticks_and_rotates_through_three_files() {
         [4_850, 2_450, 3_650]
     );
     assert!(!f.quick_path().exists());
-    assert_eq!(f.latest(), Some(f.auto_path(0)));
+    let id = r.save_identity.clone().unwrap();
+    assert_eq!(
+        f.newest_of(&id.name, id.ai_level.as_deref()),
+        Some(f.auto_path(0)),
+        "the newest of the match"
+    );
     assert_eq!(r.hitch.saves().len(), 4);
     assert_eq!(r.notice_line(Instant::now()).as_deref(), Some("Autosaved"));
 }
@@ -464,10 +478,6 @@ fn saving_does_not_change_the_simulation() {
         assert!(
             a.checksum_after(Tick(end - 1)).is_some(),
             "{line}: the run reached the end"
-        );
-        assert!(
-            !a.commands.is_empty(),
-            "{line}: the match put commands in the log"
         );
         assert!(
             !a.commands.is_empty(),
@@ -750,4 +760,504 @@ fn a_saves_folder_that_cannot_be_made_fails_the_save_and_says_why() {
     assert_eq!(std::fs::read(&blocker).unwrap(), b"a file, not a folder");
     // The game goes on.
     step_to(&mut r, 30);
+}
+
+// --- WP13.3b-1: the load list, F9 within the running match, the slot tie-break --------------------------------
+
+/// Clicks `item` on the runner's menu and does what the menu then asks of the game.
+fn click(r: &mut Runner, item: Item) -> Vec<Outcome> {
+    let out = r.menu.handle(Event::Click(item));
+    r.apply_to_game(out)
+}
+
+/// Opens the pause menu over the running match and its list of saved games.
+fn open_list(r: &mut Runner) {
+    let out = r.menu.open_pause();
+    r.apply_to_game(out);
+    assert_eq!(click(r, Item::OpenSaves), []);
+}
+
+/// The match the list is read for: with a computer opponent at "normal".
+const LINE: &str = "--match m1_ai --ai normal";
+
+/// Saves the running match to the quick file at each of `ticks` (the match is stepped there) and returns the
+/// bytes of each save; the file ends up holding the last one.
+fn saves_at(r: &mut Runner, ticks: &[u64]) -> Vec<Vec<u8>> {
+    ticks
+        .iter()
+        .map(|&t| {
+            step_to(r, t);
+            r.quick_save().unwrap();
+            settle(r);
+            std::fs::read(files(r).quick_path()).unwrap()
+        })
+        .collect()
+}
+
+/// Gives `path` the modification time `secs` seconds after the epoch.
+fn set_time(path: &std::path::Path, secs: u64) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs))
+        .unwrap();
+}
+
+/// `bytes` with the trailer hash made right again, so that only what was changed under it can be wrong.
+fn rehashed(mut bytes: Vec<u8>) -> Vec<u8> {
+    let n = bytes.len() - 8;
+    let mut hash = sf_math::hash::Fnv1a64::new();
+    hash.write_bytes(&bytes[..n]);
+    bytes[n..].copy_from_slice(&hash.finish().to_le_bytes());
+    bytes
+}
+
+/// `bytes` with the container version `version`: a file the writer of another version of the game could have
+/// left.
+fn with_container_version(bytes: &[u8], version: u32) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    out[4..8].copy_from_slice(&version.to_le_bytes());
+    rehashed(out)
+}
+
+/// The rows of the open list as `(label, status, tick)`.
+fn rows_of(r: &Runner) -> Vec<(String, crate::quick_save::RowStatus, u64)> {
+    r.menu
+        .save_rows()
+        .iter()
+        .map(|row| (row.label.clone(), row.status, row.tick()))
+        .collect()
+}
+
+fn model_of(r: &Runner) -> crate::menu::Model {
+    r.menu
+        .model(crate::menu::Fit {
+            rows: 12,
+            columns: 1,
+        })
+        .unwrap()
+}
+
+/// The list shows a row for each `*.sfsg` of the folder, newest first, with the kind, the match, the level, the
+/// game time and the date; other files in the folder are not rows; a file with a name of its own shows under it.
+#[test]
+fn the_list_shows_every_save_file_newest_first_with_kind_match_level_and_game_time() {
+    let d = dir("list_rows");
+    let mut r = game(LINE, &d, 0);
+    let first = saves_at(&mut r, &[100]);
+    step_to(&mut r, 200);
+    r.request_file(Kind::Auto);
+    settle(&mut r);
+    step_to(&mut r, 300);
+    r.request_file(Kind::Auto);
+    settle(&mut r);
+    // A file with a name of its own, and files that are not saved games.
+    std::fs::write(files(&r).dir().join("mine.sfsg"), &first[0]).unwrap();
+    stamp(&files(&r).dir().join("mine.sfsg"));
+    for other in ["notes.txt", ".quick.sfsg.7.tmp"] {
+        std::fs::write(files(&r).dir().join(other), b"x").unwrap();
+    }
+    open_list(&mut r);
+    use crate::quick_save::RowStatus::Ok;
+    assert_eq!(
+        rows_of(&r),
+        [
+            ("mine.sfsg".to_owned(), Ok, 100),
+            ("Autosave 2".to_owned(), Ok, 300),
+            ("Autosave 1".to_owned(), Ok, 200),
+            ("Quick save".to_owned(), Ok, 100),
+        ],
+        "newest written first; the file with a name of its own shows under it"
+    );
+    let shown = model_of(&r);
+    let texts: Vec<String> = ["Autosave 2", "Autosave 1", "Quick save"]
+        .iter()
+        .map(|label| {
+            let Some(crate::menu::Row::Setting { controls, .. }) =
+                shown.rows.iter().find(|row| {
+                    matches!(row, crate::menu::Row::Setting { label: l, .. } if l.as_str() == *label)
+                })
+            else {
+                panic!("no row {label}")
+            };
+            controls[0].text.clone()
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "m1_ai, Normal, 00:15",
+            "m1_ai, Normal, 00:10",
+            "m1_ai, Normal, 00:05"
+        ]
+    );
+    // The match files of the assets are there, so every row can load.
+    assert_eq!(r.list_reads, 1);
+}
+
+/// Two files with the same modification time are ordered by the tick in their header, the higher first, whatever
+/// their names say (here the name order is the other way round).
+#[test]
+fn files_written_at_the_same_time_are_listed_by_their_tick() {
+    let d = dir("list_ties");
+    let mut r = game(LINE, &d, 0);
+    let saved = saves_at(&mut r, &[100, 300]);
+    let f = files(&r);
+    // `auto1` holds tick 100 and `quick` tick 300: by name auto1 would come first, by tick quick does.
+    std::fs::write(f.auto_path(0), &saved[0]).unwrap();
+    std::fs::write(f.quick_path(), &saved[1]).unwrap();
+    set_time(&f.auto_path(0), 5_000);
+    set_time(&f.quick_path(), 5_000);
+    open_list(&mut r);
+    let labels: Vec<_> = rows_of(&r).into_iter().map(|(l, _, t)| (l, t)).collect();
+    assert_eq!(
+        labels,
+        [
+            ("Quick save".to_owned(), 300),
+            ("Autosave 1".to_owned(), 100)
+        ]
+    );
+    // A later time beats a higher tick.
+    set_time(&f.auto_path(0), 5_001);
+    r.refresh_saves();
+    assert_eq!(rows_of(&r)[0].0, "Autosave 1");
+}
+
+/// A file of another version, a damaged one, a cut one and one whose match is not in the assets each show their
+/// status in place of Load, and offer no load.
+#[test]
+fn a_file_that_cannot_load_shows_why_instead_of_a_load_button() {
+    let d = dir("list_status");
+    let mut r = game(LINE, &d, 0);
+    let good = saves_at(&mut r, &[100]).remove(0);
+    let f = files(&r);
+    let mut damaged = good.clone();
+    let mid = damaged.len() / 2;
+    damaged[mid] ^= 1;
+    let cases: [(std::path::PathBuf, Vec<u8>); 5] = [
+        (f.quick_path(), good.clone()),
+        (f.auto_path(0), with_container_version(&good, 0)),
+        (f.auto_path(1), with_container_version(&good, 99)),
+        (f.auto_path(2), damaged),
+        (f.dir().join("cut.sfsg"), good[..good.len() / 3].to_vec()),
+    ];
+    for (i, (path, bytes)) in cases.iter().enumerate() {
+        std::fs::write(path, bytes).unwrap();
+        set_time(path, 9_000 - i as u64);
+    }
+    open_list(&mut r);
+    use crate::quick_save::RowStatus::{Damaged, Newer, Ok, Older};
+    assert_eq!(
+        rows_of(&r),
+        [
+            ("Quick save".to_owned(), Ok, 100),
+            ("Autosave 1".to_owned(), Older, 0),
+            ("Autosave 2".to_owned(), Newer, 0),
+            ("Autosave 3".to_owned(), Damaged, 0),
+            ("cut.sfsg".to_owned(), Damaged, 0),
+        ]
+    );
+    // The rows that cannot load have no Load in the model and a click on one does nothing.
+    let shown = model_of(&r);
+    let loads: Vec<bool> = shown
+        .rows
+        .iter()
+        .map(|row| match row {
+            crate::menu::Row::Setting { controls, .. } => {
+                controls.iter().any(|c| matches!(c.item, Item::LoadRow(_)))
+            }
+            _ => panic!("a row"),
+        })
+        .collect();
+    assert_eq!(loads, [true, false, false, false, false]);
+    let before = outside(&r);
+    for i in 1..5 {
+        assert!(click(&mut r, Item::LoadRow(i)).is_empty());
+    }
+    assert_eq!(outside(&r), before);
+    assert!(r.menu.is_open());
+    // A match that is not among the assets: the header is fine, the row cannot load.
+    let missing = crate::quick_save::read_rows(f.dir(), MenuLook::embedded(), &|_| false);
+    assert!(
+        missing
+            .iter()
+            .filter(|row| row.info.is_some())
+            .all(|row| row.status == crate::quick_save::RowStatus::MatchMissing)
+    );
+    assert!(missing.iter().any(|row| row.info.is_some()));
+}
+
+/// Delete needs two clicks; after the second the file is gone and the list is read again.
+#[test]
+fn delete_takes_two_clicks_and_the_list_refreshes() {
+    let d = dir("list_delete");
+    let mut r = game(LINE, &d, 0);
+    let saved = saves_at(&mut r, &[100]);
+    let f = files(&r);
+    std::fs::write(f.auto_path(0), &saved[0]).unwrap();
+    stamp(&f.auto_path(0));
+    open_list(&mut r);
+    assert_eq!(r.menu.save_rows().len(), 2);
+    assert_eq!(r.menu.save_rows()[0].file, "auto1.sfsg");
+    // The first click asks and touches nothing.
+    assert!(click(&mut r, Item::DeleteRow(0)).is_empty());
+    assert!(f.auto_path(0).exists(), "still there after one click");
+    assert_eq!(r.menu.save_rows().len(), 2);
+    assert_eq!(r.list_reads, 1);
+    // The second click deletes that file, and only that one.
+    assert!(click(&mut r, Item::DeleteRow(0)).is_empty());
+    assert!(!f.auto_path(0).exists(), "gone after the second");
+    assert!(f.quick_path().exists());
+    assert_eq!(r.list_reads, 2, "the list was read again");
+    assert_eq!(
+        rows_of(&r)
+            .into_iter()
+            .map(|(l, _, _)| l)
+            .collect::<Vec<_>>(),
+        ["Quick save"]
+    );
+    assert_eq!(
+        model_of(&r).notice.map(|n| n.text),
+        Some("Deleted auto1.sfsg".to_owned())
+    );
+    // A click elsewhere between the two takes the question back.
+    click(&mut r, Item::DeleteRow(0));
+    click(&mut r, Item::Noop);
+    click(&mut r, Item::DeleteRow(0));
+    assert!(f.quick_path().exists());
+    // A file that cannot be deleted (it went away behind the list's back) says so and the list is read again.
+    std::fs::remove_file(f.quick_path()).unwrap();
+    click(&mut r, Item::DeleteRow(0));
+    let n = model_of(&r).notice.unwrap();
+    assert!(
+        n.warn && n.text.starts_with("Cannot delete quick.sfsg: "),
+        "{}",
+        n.text
+    );
+    assert!(r.menu.save_rows().is_empty());
+}
+
+/// The list reads the folder once when it opens (and once after a delete): the menu's frames, the model and other
+/// outcomes do not read it, and a file that appears meanwhile shows when the list is opened again.
+#[test]
+fn the_list_is_read_once_and_not_every_frame() {
+    let d = dir("list_once");
+    let mut r = game(LINE, &d, 0);
+    saves_at(&mut r, &[100]);
+    assert_eq!(r.list_reads, 0);
+    open_list(&mut r);
+    assert_eq!(r.list_reads, 1);
+    // Frames: the model is built again and again, the live state is set, other outcomes are applied.
+    for _ in 0..30 {
+        let _ = model_of(&r);
+        r.menu.set_live(crate::menu::Live::default());
+        r.apply_to_game(vec![Outcome::Resumed]);
+    }
+    click(&mut r, Item::Noop);
+    assert_eq!(r.list_reads, 1, "nothing reads the folder per frame");
+    // A file that appears meanwhile is not shown until the list is opened again.
+    std::fs::copy(files(&r).quick_path(), files(&r).auto_path(0)).unwrap();
+    assert_eq!(rows_of(&r).len(), 1);
+    click(&mut r, Item::Back);
+    assert_eq!(click(&mut r, Item::OpenSaves), []);
+    assert_eq!((r.list_reads, rows_of(&r).len()), (2, 2));
+}
+
+/// Load from the list in a running match: the game goes back to the file's tick, the menu closes and the game
+/// goes on; a refused load (the file was spoiled after the list was read) leaves the running game untouched.
+#[test]
+fn load_from_the_list_in_a_running_match_and_a_refused_load_changes_nothing() {
+    let d = dir("list_load");
+    let mut r = game(LINE, &d, 0);
+    saves_at(&mut r, &[100]);
+    step_to(&mut r, 260);
+    open_list(&mut r);
+    // Spoiled after the list was read: refused, everything as it was, the list stays and says why.
+    let good = std::fs::read(files(&r).quick_path()).unwrap();
+    let mut spoiled = good.clone();
+    let mid = spoiled.len() / 2;
+    spoiled[mid] ^= 1;
+    std::fs::write(files(&r).quick_path(), &spoiled).unwrap();
+    let before = outside(&r);
+    click(&mut r, Item::LoadRow(0));
+    assert_eq!(outside(&r), before, "a refused load leaves the game alone");
+    assert_eq!(r.sim.latest().tick(), Tick(260));
+    assert_eq!(r.menu.screen(), Some(Screen::Saves));
+    let line = model_of(&r).notice.unwrap();
+    assert!(
+        line.warn && line.text.starts_with("Load failed: "),
+        "{}",
+        line.text
+    );
+    // The good file loads.
+    std::fs::write(files(&r).quick_path(), &good).unwrap();
+    click(&mut r, Item::LoadRow(0));
+    assert_eq!(r.sim.latest().tick(), Tick(100));
+    assert!(!r.menu.is_open(), "a good load closes the menu");
+    assert_eq!(
+        r.notice_line(Instant::now()).as_deref(),
+        Some("Game loaded")
+    );
+    assert!(!r.pristine);
+}
+
+/// The list loads anything, also a file of another match than the one that runs.
+#[test]
+fn the_list_loads_a_file_of_another_match_than_the_running_one() {
+    let d = dir("list_other");
+    let mut a = game(LINE, &d, 0);
+    saves_at(&mut a, &[120]);
+    let a_identity = a.save_identity.clone().unwrap();
+    let mut b = game("--match m1", &d, 0);
+    step_to(&mut b, 40);
+    assert_ne!(b.save_identity.as_ref().unwrap(), &a_identity);
+    open_list(&mut b);
+    click(&mut b, Item::LoadRow(0));
+    assert_eq!(b.sim.latest().tick(), Tick(120));
+    assert_eq!(
+        b.save_identity,
+        Some(a_identity),
+        "it plays the file's match now"
+    );
+}
+
+/// The list loads from the start menu, where no match has run: the scene under the menu is replaced by the
+/// saved game. A refused load there leaves the start menu and its untouched scene as they were.
+#[test]
+fn the_list_loads_from_the_start_menu_where_no_match_runs() {
+    let d = dir("list_start");
+    let mut a = game(LINE, &d, 0);
+    saves_at(&mut a, &[140]);
+    let a_identity = a.save_identity.clone().unwrap();
+    drop(a);
+    let mut r = runner("--match m1");
+    r.saves = Some(files_of(&d));
+    assert!(r.pristine, "the start menu's scene has not run");
+    r.menu.open_start();
+    click(&mut r, Item::OpenSaves);
+    assert_eq!(r.menu.stack(), [Screen::Start, Screen::Saves]);
+    // Refused (spoiled after the list was read): the pristine scene stays pristine.
+    let good = std::fs::read(files(&r).quick_path()).unwrap();
+    let mut spoiled = good.clone();
+    let mid = spoiled.len() / 2;
+    spoiled[mid] ^= 1;
+    std::fs::write(files(&r).quick_path(), &spoiled).unwrap();
+    let before = outside(&r);
+    click(&mut r, Item::LoadRow(0));
+    assert_eq!(outside(&r), before);
+    assert!(r.pristine, "a refused load does not start the scene");
+    assert_eq!(r.menu.stack(), [Screen::Start, Screen::Saves]);
+    // The good file: the saved game replaces the scene and the menu closes.
+    std::fs::write(files(&r).quick_path(), &good).unwrap();
+    click(&mut r, Item::LoadRow(0));
+    assert!(!r.pristine);
+    assert!(!r.menu.is_open());
+    assert_eq!(r.sim.latest().tick(), Tick(140));
+    assert_eq!(r.save_identity, Some(a_identity));
+    // And it is a match like any other: it can be saved again.
+    assert!(r.quick_save().is_ok());
+}
+
+/// F9 loads the newest file of the running match; a file of another match is not taken, however new it is.
+#[test]
+fn f9_takes_only_a_file_of_the_running_match() {
+    let d = dir("f9_identity");
+    // A file of another match (m1, no computer) is all there is: refused with the notice, nothing changes.
+    let mut other = game("--match m1", &d, 0);
+    saves_at(&mut other, &[60]);
+    drop(other);
+    let mut r = game(LINE, &d, 0);
+    step_to(&mut r, 30);
+    let before = outside(&r);
+    assert_eq!(r.quick_load(), Err(words().save_none.clone()));
+    assert_eq!(outside(&r), before);
+    assert_eq!(
+        r.notice_line(Instant::now()).as_deref(),
+        Some("No saved game of this match; use Load game")
+    );
+    // The same match at another computer level is another match too.
+    let mut easy = game("--match m1_ai --ai easy", &d, 0);
+    saves_at(&mut easy, &[70]);
+    drop(easy);
+    assert!(r.quick_load().is_err(), "another level is another game");
+    assert_eq!(outside(&r), before);
+    // Files of both matches: the running match's own autosave is older than the other match's quick save, and
+    // it is the one that loads.
+    r.request_file(Kind::Auto);
+    settle(&mut r);
+    let mut newer_other = game("--match m1", &d, 0);
+    saves_at(&mut newer_other, &[80]);
+    assert_eq!(
+        tick_of(&files(&r).quick_path()),
+        80,
+        "the other match's file is the newest"
+    );
+    step_to(&mut r, 50);
+    r.quick_load().unwrap();
+    assert_eq!(
+        r.sim.latest().tick(),
+        Tick(30),
+        "its own file, not the newer one"
+    );
+}
+
+/// Files of both matches in the folder, and the newest of the running match's two is taken (by modification
+/// time, the tick only for equal times).
+#[test]
+fn f9_takes_the_newest_of_the_running_matchs_files() {
+    let d = dir("f9_newest");
+    let mut r = game(LINE, &d, 0);
+    let saved = saves_at(&mut r, &[100, 300]);
+    let f = files(&r);
+    std::fs::write(f.quick_path(), &saved[1]).unwrap();
+    std::fs::write(f.auto_path(0), &saved[0]).unwrap();
+    // The tick-100 file is newer by time: it wins over the higher tick.
+    set_time(&f.quick_path(), 5_000);
+    set_time(&f.auto_path(0), 5_001);
+    let id = r.save_identity.clone().unwrap();
+    assert_eq!(
+        f.newest_of(&id.name, id.ai_level.as_deref()),
+        Some(f.auto_path(0))
+    );
+}
+
+/// A tie in the modification time is broken by the tick in the header: the highest tick is the newest file for
+/// F9 and the lowest the oldest slot for an autosave, whatever the slot numbers say.
+#[test]
+fn equal_modification_times_are_broken_by_the_tick_for_both_the_oldest_and_the_newest_slot() {
+    let d = dir("slot_ties");
+    let mut r = game(LINE, &d, 0);
+    let saved = saves_at(&mut r, &[100, 200, 300, 400]);
+    let f = files(&r);
+    let id = r.save_identity.clone().unwrap();
+    let put = |path: std::path::PathBuf, tick_index: usize| {
+        std::fs::write(&path, &saved[tick_index]).unwrap();
+        set_time(&path, 7_000);
+    };
+    // Autosave slots hold ticks 200, 100, 300, all written in the same second: slot 2 (tick 100) is the oldest.
+    std::fs::remove_file(f.quick_path()).unwrap();
+    put(f.auto_path(0), 1);
+    put(f.auto_path(1), 0);
+    put(f.auto_path(2), 2);
+    assert_eq!(
+        f.next_auto(),
+        1,
+        "the lowest tick goes first, not slot 0, not the highest"
+    );
+    assert_eq!(f.path_of(Kind::Auto), f.auto_path(1));
+    // The quick save (300) and the slots (100, 400, 200), all in the same second: the highest tick is newest.
+    put(f.quick_path(), 2);
+    put(f.auto_path(0), 0);
+    put(f.auto_path(1), 3);
+    put(f.auto_path(2), 1);
+    assert_eq!(
+        f.newest_of(&id.name, id.ai_level.as_deref()),
+        Some(f.auto_path(1)),
+        "the highest tick is the newest, not the first listed, not the lowest"
+    );
+    // F9 follows it.
+    step_to(&mut r, 410);
+    r.quick_load().unwrap();
+    assert_eq!(r.sim.latest().tick(), Tick(400));
 }
