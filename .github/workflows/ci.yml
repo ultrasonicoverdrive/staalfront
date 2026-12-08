@@ -53,10 +53,13 @@ jobs:
           python -m pip install numpy==1.24.3
           python -I -m unittest discover -s tools/blender_kit/tests -v
 
-  # The workspace tests in four groups that run side by side (08-12-2026). Measured on PR #190
-  # (Linux, debug): the whole `cargo test --workspace` took 65 min, of which sf_headless
-  # `save_economy` 17 min, `save_game` 12 min, the other sf_headless tests 14 min, the rest of
-  # the workspace 22 min. Every test still runs once per system; only the grouping is new.
+  # The workspace tests in five groups that run side by side (08-12-2026). Measured on this
+  # layout's own first run (PR #191, Linux, debug, cold cache, four groups then): workspace
+  # without sf_headless 52 min (its test step 45 min, of which the sf_game lib about 9.5 min and
+  # the sf_sim lib about 5 min), the other sf_headless tests 30 min, `save_game` 19.5 min,
+  # `save_economy` 17 min, lint 2.5 min; wall time 52 min. The old single job took about 74 min
+  # on Linux and 96 min on Windows (PR #190). Because the workspace group set the wall time,
+  # sf_game now has its own group. Every test binary still runs in exactly one group per system.
   test:
     name: test (${{ matrix.os }}, ${{ matrix.group }})
     runs-on: ${{ matrix.os }}
@@ -64,7 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest"]') }}
-        group: [workspace, headless-save-economy, headless-save-game, headless-rest]
+        group: [workspace, game, headless-save-economy, headless-save-game, headless-rest]
     steps:
       - uses: actions/checkout@v5
       - name: Install toolchain from rust-toolchain.toml
@@ -83,9 +86,12 @@ jobs:
       # `Renderer::headless` hands out one device at a time per process
       # (`sf_render::gpu::HeadlessSlot`), so the Windows run no longer needs
       # `--test-threads=1`.
-      - name: Workspace tests without sf_headless
+      - name: Workspace tests without sf_headless and sf_game
         if: matrix.group == 'workspace'
-        run: cargo test --workspace --exclude sf_headless -- --nocapture
+        run: cargo test --workspace --exclude sf_headless --exclude sf_game -- --nocapture
+      - name: sf_game tests
+        if: matrix.group == 'game'
+        run: cargo test -p sf_game -- --nocapture
       - name: sf_headless save_economy
         if: matrix.group == 'headless-save-economy'
         run: cargo test -p sf_headless --test save_economy
@@ -93,12 +99,14 @@ jobs:
         if: matrix.group == 'headless-save-game'
         run: cargo test -p sf_headless --test save_game
       # Every test target of sf_headless except the two above, found from the files, so a new
-      # test file is picked up without editing this list.
+      # test file is picked up without editing this list. Only `tests/*.rs` files are found: a
+      # future `tests/<dir>/main.rs` target is skipped silently and must be added here by hand.
+      # `--examples` builds and links the sf_headless examples as the old job did.
       - name: sf_headless, the other tests
         if: matrix.group == 'headless-rest'
         shell: bash
         run: |
-          args=(--lib --bins)
+          args=(--lib --bins --examples)
           for f in tools/sf_headless/tests/*.rs; do
             n=$(basename "$f" .rs)
             case "$n" in
