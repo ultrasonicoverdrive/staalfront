@@ -95,7 +95,11 @@ fn rules() -> TriggerRules {
     let objects: Vec<NamedObject> = (0..OBJECTS)
         .map(|k| NamedObject {
             owner: player_of(k),
-            kind: if k % 3 == 0 { LIGHT_TANK } else { RIFLEMAN },
+            kind: if k.is_multiple_of(3) {
+                LIGHT_TANK
+            } else {
+                RIFLEMAN
+            },
             cell: Cell::new(4 + k, 4),
             is_structure: false,
         })
@@ -220,7 +224,11 @@ fn build(with_triggers: bool) -> World {
     }
     // All sent by player 0, so that the slots are in the order of `k`.
     for k in 0..UNITS {
-        let kind = if k % 3 == 0 { LIGHT_TANK } else { RIFLEMAN };
+        let kind = if k.is_multiple_of(3) {
+            LIGHT_TANK
+        } else {
+            RIFLEMAN
+        };
         w.schedule(
             w.tick(),
             PlayerId(0),
@@ -265,7 +273,7 @@ fn commands(w: &mut World, t: u64) {
         }
     }
     // One removal every ten ticks: the named units first, then the others.
-    if t > 0 && t % 10 == 0 {
+    if t > 0 && t.is_multiple_of(10) {
         let k = (t / 10 - 1) as u32;
         let victim = if k < OBJECTS { k } else { 100 + k };
         w.schedule(
@@ -304,7 +312,7 @@ fn measure(ticks: u64) -> (Cost, World) {
         commands(&mut plain, t);
         commands(&mut trig, t);
         // Alternate which world goes first, so neither always meets the cache cold.
-        let order = if t % 2 == 0 {
+        let order = if t.is_multiple_of(2) {
             [false, true]
         } else {
             [true, false]

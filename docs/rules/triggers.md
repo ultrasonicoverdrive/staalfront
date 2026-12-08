@@ -1,18 +1,27 @@
-# Triggers in the simulation (WP10.2a)
+# Triggers in the simulation (WP10.2a, WP10.2b)
 
 A mission's triggers (`mission.md`) run in `sf_sim::triggers`. This file is the rule for the runtime. WP10.2a
-is the core; what is still missing is listed at the end. Design: the WP10.2 design memo, decision Tijmen
+is the core, WP10.2b the events that read the world (zones, named objects, `Destroyed`, `AllDestroyed`,
+`Built`); what is still missing is listed at the end. Design: the WP10.2 design memo, decision Tijmen
 02-12-2026 (edge plus latch). Tests: `crates/sf_sim/src/triggers/tests.rs`.
 
 ## The rules
 
-`TriggerRules::new(variables, triggers)` takes compiled rules: no strings, only indices and `PlayerId`s. It
-re-checks every index and range, so the simulation does not trust whoever compiled them (the bridge, WP10.2e):
+`TriggerRules::new(zones, objects, variables, triggers)` takes compiled rules: no strings, only indices and
+`PlayerId`s. It re-checks every index and range, so the simulation does not trust whoever compiled them (the
+bridge, WP10.2e):
 
 * at most 256 variables, each start value within ±1,000,000 (`MAX_VALUE`);
 * at most 256 triggers; each has 1 to 16 events (a trigger without events could never fire), at most 16
   conditions and at most 16 actions;
-* every variable index names a variable; every value of a condition or action is within ±`MAX_VALUE`.
+* every variable index names a variable; every value of a condition or action is within ±`MAX_VALUE`;
+* **zones** (WP10.2b): at most 64 (`MAX_ZONES`), each a rectangle of cells with both corners included (`min` is
+  the north-west cell, `max` the south-east one); `min` must not lie east or south of `max` (a one-cell zone has
+  both equal), and both corners must lie below `MAX_MAP_SIDE` (1024). A zone may reach past the edge of the
+  actual map: only its cells inside the map can hold a unit;
+* **named objects** (WP10.2b): at most 256 (`MAX_OBJECTS`), each `(owner, kind, cell, is_structure)` with the
+  cell below `MAX_MAP_SIDE`;
+* every zone index of an `EnterZone` and every object index of a `Destroyed` or `ObjectStanding` names one.
 
 **Players are not checked.** A `PlayerId` the world does not know reads 0 credits and full power, so a trigger
 that names one is silently dead. The bridge (WP10.2e) must only compile players of the mission.
@@ -40,7 +49,9 @@ At each evaluation every event of a trigger has a **level**, true or false.
 
 One stage, `World::run_triggers`, between `reap` (the dead are removed) and `evaluate_match` (the outcome):
 
-* after movement and combat, so the world events of WP10.2b see where bodies ended and the dead are gone;
+* after movement and combat, so `EnterZone` sees where bodies ended and `Destroyed` and `AllDestroyed` see the
+  dead gone (a stage placed before the movement fires an `EnterZone` one tick late:
+  `a_unit_walking_in_out_and_in_fires_twice` compares the firing with the position after the step);
 * before the outcome, so a trigger verdict (WP10.2d) and a goal defeat of the same tick are decided together.
 
 Triggers run in file order, in one pass, with no fixpoint. A later trigger sees the variable writes of an
@@ -55,7 +66,7 @@ rules the stage runs from tick 0. A world whose match never begins never runs it
 begin also runs, and a `Time(n)` with `n` at or below the begin tick fires at the first evaluation. A mission
 sets `n` accordingly (`time_counts_from_world_tick_zero_in_a_match`).
 
-## Events (WP10.2a)
+## Events
 
 | Event | Level |
 |---|---|
@@ -63,11 +74,55 @@ sets `n` accordingly (`time_counts_from_world_tick_zero_in_a_match`).
 | `Time(ticks)` | `tick - since >= ticks`. Counted from `since`: tick 0, or the tick the trigger last fired. On firing the levels of the trigger's `Time` events are cleared (with the new `since` they are false), so a persistent `Time(600)` fires every 600 ticks and `Time(1)` every tick. `Time(0)` is true from the start and never goes false, so it fires once |
 | `MoneyAtLeast { player, credits }` | the player's credits (`World::credits`) are at least `credits` |
 | `PowerShortage(player)` | `World::power_speed_permille(player) < 1000`. Power is recounted at the start of the step, before the commands: a consumer placed in tick `t` counts from tick `t + 1` |
+| `EnterZone { zone, player }` (10.2b) | at least one live **unit** of `player` stands in the zone, by the cell of its position after the movement of the tick. A unit is an entity that occupies no cell: structures do not count, and neither do the units of other players. The event happens on each false-to-true edge: a unit that walks in, out and in again makes two. A unit that stands in the zone at the first evaluation makes the first edge there |
+| `Destroyed(object)` (10.2b) | the entity the named object was bound to is gone, **by any way**: killed, sold (it leaves when the sale time is over), removed by a command. An object that could not be bound counts as destroyed from the first evaluation. Once true it stays true |
+| `AllDestroyed(player)` (10.2b) | the player owns nothing that counts for `Goal::NothingLeft`: no structure that stands and no armed unit (`World::owns_anything`, which asks `answers(Question::Anything)` of `outcome.rs`, the code `NothingLeft` itself uses). Looked at only in a tick where something was removed (the `removed` flag) and at the first evaluation; in every other tick the level of the last look is kept |
+| `Built { player, kind }` (10.2b) | **momentary**: a structure of `kind` was completed for `player` (`World::completions`) or a unit of `kind` was produced for it (`World::produced`) in this tick. It happens in every tick it is true, not only on an edge, so two completions in consecutive ticks fire a persistent trigger twice. A start object placed by `PlaceStructure` is not a completion and does not fire it |
 
-## Conditions (WP10.2a)
+## Conditions
 
 `VariableIs`, `VariableAtLeast`, `VariableAtMost` (inclusive), `MoneyAtLeast { player, credits }` (inclusive).
 They read the variables as they are at that moment in the pass.
+
+`ObjectStanding(object)` (10.2b): a structure object stands (`World::stands`: complete, hit points left, not
+being sold: the meaning the goals use), a unit object is alive. An object that is not bound never stands. A
+structure being sold stops standing in the tick of the `Sell` command and is `Destroyed` when the sale ends.
+
+## Named objects (10.2b)
+
+A named object is what the start commands made: `(owner, kind, cell, is_structure)`. It is **bound in the first
+step**, in tick 0 right after the command loop (so the commands of tick 0 have run, nothing has moved):
+
+* a structure is the entity that `occupant_at(cell)` finds (any cell of its footprint), with owner and kind
+  equal to the object's;
+* a unit is the first entity in slot order that occupies no cell, is alive, has the owner and kind, and stands
+  **exactly in the middle of the cell**; two objects never bind the same entity (the second takes the next unit
+  in slot order).
+
+`Command` and the start commands are not changed: there is no tag in a command. A command of a later tick makes
+an object nobody binds. An object that could not be bound counts as destroyed and is listed by
+`World::unbound_objects()` (indices in file order; meaningful from the end of tick 0), so a host can refuse the
+mission (WP10.2e); `World::trigger_object(index)` gives the bound entity. The bound ids are state: hashed in
+section `t`.
+
+## Zones (10.2b)
+
+Zone occupancy is not state: it is recomputed from the positions each tick, for the zones an armed (not done)
+trigger watches, and only when at least one is watched; only the event's level bit in `levels` is kept. Units
+do not occupy cells, so the stage looks up the cell of each unit's position in a per-cell mask derived from the
+zones when the rules are given (`ZoneGrid`: one `u64` per cell of the bounding box of the zones inside the map,
+bit `z` for zone `z`; not hashed, not saved, rebuilt by `Triggers::new`). Measured: the plain pass (each unit
+against each watched zone) cost 53 µs per tick in the perf test below, the mask 19 µs.
+
+## `removed` and the first evaluation (10.2b)
+
+`World::despawn` is the one place an entity leaves the world; it sets `removed`. The flag is scratch: false
+between steps (the stage clears it, also in a tick it does not run), not hashed, not saved. `AllDestroyed` asks
+the world only when `removed` is set, and in the **first evaluation** of the stage whatever `removed` says,
+because its level starts false: a player who has nothing at the first evaluation makes the edge there and
+fires. `evaluated` records that the stage ran once; it is state (hashed, and WP10.2c saves it) so that a world
+restored before its first evaluation still looks. Several `AllDestroyed` events of one player in a tick cost one
+look.
 
 ## Actions (WP10.2a)
 
@@ -78,7 +133,13 @@ They read the variables as they are at that moment in the pass.
 ## Checksum and save
 
 Section `t` (tag `sf_sim/triggers/v1`), after `v`, is written **only when the world has trigger rules**: a
-digest of the rules, then the variables, then per trigger `done`, `pending`, `levels`, `since` and `fired`.
+digest of the rules (one `u64`, made once when the rules are given, nit A of the #189 review: the rules are
+no longer hashed again in every tick; it includes the zones and the named objects), then the variables, then per
+trigger `done`, `pending`, `levels`, `since` and `fired`, then the bound ids (each `None`, or index and
+generation) and the `evaluated` flag. WP10.2b moved the one literal pin of a world with triggers
+(`a_world_with_triggers_has_a_pinned_checksum`, 0x22a1_1b93_b86d_0dff to 0x9dad_d67b_faf2_c27a): measured, with
+the stored digest, the zone and object counts and the `bound`/`evaluated` bytes switched off the old value
+comes back. Worlds without trigger rules were not touched.
 A world without trigger rules hashes exactly as before (`worlds_without_triggers_hash_as_before` pins two
 literals that are the same on the code before WP10.2a).
 
@@ -87,21 +148,32 @@ section exists (WP10.2c).
 
 ## Cost
 
-A world without trigger rules pays one test of an `Option` per step. This is argued from the code (the stage
-is a small inline function that tests `self.triggers.is_some()`), not measured; the perf test is WP10.2b.
+A world without trigger rules pays one test of an `Option` per step, and one more for the binding. This is
+argued from the code (the stage is a small inline function that tests `self.triggers.is_some()`), not measured.
+
+Perf test `tools/sf_headless/tests/trigger_perf.rs` (assertions in release only): 1,000 units walking across 16
+zones, 64 triggers (24 `EnterZone`, 8 `Destroyed`, 4 `AllDestroyed`, 8 `Built`, 8 `Time`, 4 `MoneyAtLeast` with
+conditions, 8 `Always` with conditions), a unit removed every ten ticks. The stage runs inside `World::step`,
+so two identical worlds are stepped in alternating order, one with the triggers (their actions only write
+variables), and the cost is the mean difference of the step times; the difference includes the hash of the
+state. Budget 20 µs per tick; the test asserts ten times that. `Built` is evaluated against empty reports of
+the tick in this test (nothing is built), and the four `AllDestroyed` events look at players without armed
+units (no weapons table, so every look walks every slot: the worst case). The measured numbers are in the PR.
 
 ## The test probe
 
 `Triggers` has a `#[cfg(test)]` field `probe` (tick and live count at each run of the stage) for the test of
-the stage's place. It is not state: not in `PartialEq` (written out by hand), not in the hash. WP10.2c must
-leave it out of the save section too (name it as `probe: _` in its destructure).
+the stage's place, and (WP10.2b) a counter `scans` of how often `AllDestroyed` asked the world. They are not
+state: not in `PartialEq` (written out by hand), not in the hash. WP10.2c must leave them out of the save
+section too (name them as `probe: _` and `scans: _` in its destructure), and must also leave out `removed`
+(scratch) and `zone_grid` (derived) and save `bound` and `evaluated`.
 
 ## Still missing
 
-* **WP10.2b**: zones and `EnterZone`, named objects, `Destroyed`, `ObjectStanding`, `AllDestroyed`, `Built`,
-  the perf test.
 * **WP10.2c**: the save section `T`, its restore checks, the rules digest, save format 7.
 * **WP10.2d**: the actions `Win` and `Lose` into the outcome.
 * **WP10.2e**: the vocabulary changes, `sf_bridge::mission_triggers`, the narrowed bridge refusal (the bridge
   refuses every mission with triggers until then), the two pinned scenarios.
-* **WP10.3**: every other action, and teams.
+* **WP10.3**: every other action, and teams. An action that changes the world (`Destroy`, `SpawnTeam`) takes
+  effect **after** the pass: the world events are read live during the pass, which equals sampling them at its
+  start only because no action of 10.2 changes what an event reads.

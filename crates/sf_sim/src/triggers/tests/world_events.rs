@@ -792,7 +792,7 @@ fn built_fires_for_a_completed_structure_and_not_for_a_start_object() {
     let mut w = factory_world(r());
     place_factory(&mut w, 0, P0, 10);
     place_factory(&mut w, 0, P1, 14);
-    let mut got = vec![Vec::new(), Vec::new(), Vec::new()];
+    let mut got: [Vec<u64>; 3] = [Vec::new(), Vec::new(), Vec::new()];
     for _ in 0..8 {
         let t = w.tick().0;
         if t == 1 {
