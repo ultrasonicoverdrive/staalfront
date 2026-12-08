@@ -176,7 +176,8 @@ size, a world without targeting or without destruction).
 ## Errors
 
 `SaveError`: `Truncated` (the bytes end early), `BadMagic`, `Version(found)`, `Rules`,
-`Corrupt(what)`, `Unsupported(section)`, `NotFresh` (the world given to `restore` has run a tick, or
+`Corrupt(what)`, `Unsupported(section)` (since WP10.2a `Unsupported("triggers")` for a world with trigger
+rules, until their save section lands in WP10.2c; `triggers.md`), `NotFresh` (the world given to `restore` has run a tick, or
 has entities or commands). The reader (`sf_math::bytes::ByteReader`) returns an error on every short
 or bad input and never panics; a count is checked against the bytes that are left before anything
 is reserved, so a forged length cannot make it allocate more than the file holds. `restore` also

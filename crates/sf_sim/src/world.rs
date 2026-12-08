@@ -190,8 +190,11 @@ pub enum ConfigError {
     /// order or a kind the unit table does not have; or a unit table was given after them (WP8.1).
     Vision,
     /// The match rules were given twice, after the start, before the unit table, the weapon table
-    /// or the destruction settings; or one of those was given after them (WP7.6).
+    /// or the destruction settings, or after the trigger rules; or one of those was given after them
+    /// (WP7.6).
     Match,
+    /// The trigger rules were given twice or after the start (WP10.2a).
+    Triggers,
     /// The player factions were given to a world that has already started.
     PlayersAfterStart,
     /// A player faction is not exactly one faction bit, or a player is listed twice.
@@ -279,7 +282,10 @@ impl fmt::Display for ConfigError {
             ConfigError::Match => {
                 "the match rules must be given once, last, before the world starts, after the unit table, the \
                  building table (with a construction centre), the weapon table and the destruction \
-                 settings, with two to eight players, each once"
+                 settings, with two to eight players, each once, and before the trigger rules"
+            }
+            ConfigError::Triggers => {
+                "the trigger rules must be given once, before the world starts, after the match rules"
             }
             ConfigError::Harvest => {
                 "the harvest rules must be given before the world starts, after the unit and building tables, \
@@ -403,6 +409,9 @@ pub struct World {
     /// Who takes part in the match, who is defeated and who won (WP7.6). `None` for a world that was
     /// given no match rules.
     pub(crate) outcome: Option<Box<Outcome>>,
+    /// The mission triggers: their rules and state (WP10.2a). `None` for a world that was given no
+    /// trigger rules: no stage, no section.
+    pub(crate) triggers: Option<Box<crate::triggers::Triggers>>,
     /// Who is which faction, and the builds refused in the last tick (WP6.2).
     pub(crate) placement: PlacementState,
     /// The structures that became complete in the last tick (WP6.3); replaced by every step.
@@ -848,6 +857,7 @@ impl World {
             repair: None,
             vision: None,
             outcome: None,
+            triggers: None,
             placement: PlacementState::default(),
             completions: Vec::new(),
             targeting: Targeting::default(),
@@ -1615,6 +1625,8 @@ impl World {
         );
         // What the weapons took to zero is destroyed now, after all the damage of the tick is in (WP5.5).
         self.reap(tick);
+        // The mission triggers, after the dead have gone and before the outcome (WP10.2a).
+        self.run_triggers(tick);
         // Who is defeated and who has won, after the dead have gone (WP7.6).
         self.evaluate_match(tick);
         // The units that were hurt turn on their attackers (WP5.4).
