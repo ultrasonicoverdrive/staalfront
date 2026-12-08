@@ -207,3 +207,36 @@ fn a_replay_of_other_rules_or_another_match_is_refused() {
     assert!(e.contains("cannot replay"), "{e}");
     std::fs::remove_dir_all(&*dir).ok();
 }
+
+/// `--load FILE --match` with no name (WP13.2a changed this: `take_identity` is shared with `--replay`): the bare
+/// flag names no match file, so the file's own is taken, as when `--match` is left out. Before, the bare flag
+/// stayed `Some(None)`. `--match NAME` of the same match still loads, and one of another match is refused.
+#[test]
+fn a_bare_match_with_load_takes_the_match_of_the_file() {
+    let dir = scratch("bare-match");
+    let (file, _) = saved_game(&dir, 40);
+    let parse = |line: String| {
+        crate::args::Options::parse(
+            crate::args::Preset::Game,
+            line.split_whitespace().map(str::to_owned),
+        )
+    };
+    let mut bare = parse(format!("--load {} --match", file.display()));
+    assert_eq!(bare.match_file, Some(None), "the bare flag as parsed");
+    save::prepare_load(&mut bare).unwrap();
+    let taken = bare.match_file.clone().flatten().expect("the file's match");
+    assert!(taken.ends_with("m1_ai.ron"), "{}", taken.display());
+    let mut left_out = parse(format!("--load {}", file.display()));
+    save::prepare_load(&mut left_out).unwrap();
+    assert_eq!(left_out.match_file, bare.match_file);
+
+    let mut r = try_runner(&format!("--load {} --match", file.display())).unwrap();
+    assert_eq!(r.sim.latest().tick(), sf_sim::Tick(40));
+    r.sim.stop();
+    let mut r = try_runner(&format!("--load {} --match m1_ai", file.display())).unwrap();
+    r.sim.stop();
+    let e = try_runner(&format!("--load {} --match m1", file.display()))
+        .err()
+        .expect("another match is refused");
+    assert!(e.contains("other match"), "{e}");
+}

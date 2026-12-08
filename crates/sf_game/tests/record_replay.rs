@@ -360,3 +360,44 @@ fn a_record_replays_tick_exact_on_the_sim_thread() {
         "every tick, every checksum"
     );
 }
+
+/// A record has no checksum (`expect: None`), but a command the world refuses still ends the replay as
+/// `Diverged` at once. The code reports `expected: 0` there (nothing was expected), `got` is the world's checksum
+/// when the command was refused; the verdict stays `Diverged` at the end instead of the record's `Unverified`.
+#[test]
+fn a_refused_command_in_a_record_is_diverged_with_nothing_expected() {
+    let ticks = 400;
+    let (exit, cells, _) = play(ticks);
+    let scratch = Scratch::new("feed-refused");
+    let path = write_record(&exit, cells, &scratch.0, "play.ron");
+    let scenario = Scenario::load(&path).unwrap();
+    let mut feed = record::feed(&scenario);
+    feed.log.push(sf_headless::savefile::LoggedCommand {
+        arrived: Tick(50),
+        effective: Tick(10),
+        player: PlayerId(0),
+        command: Command::Stop { ids: Vec::new() },
+    });
+    feed.log.sort_by_key(|c| c.arrived);
+
+    let (world, _) = game_world();
+    let mut sim = SimHandle::spawn(
+        world,
+        SimConfig {
+            feed: Some(feed),
+            ..SimConfig::manual()
+        },
+    )
+    .unwrap();
+    sim.advance(u32::try_from(ticks).unwrap() + 50);
+    sim.wait_for_tick(Tick(ticks), WAIT)
+        .expect("the replay runs");
+    match sim.replay_verdict() {
+        Some(sf_game::sim_thread::ReplayVerdict::Diverged { expected, got }) => {
+            assert_eq!(expected, 0, "a record expects no checksum");
+            assert_ne!(got, 0);
+        }
+        other => panic!("a refused command is a divergence, got {other:?}"),
+    }
+    sim.stop();
+}

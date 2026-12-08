@@ -479,3 +479,45 @@ fn a_replay_of_a_save_at_the_first_tick_is_judged_at_the_start() {
     assert_eq!(replay.replay_verdict(), Some(ReplayVerdict::Proven));
     assert_eq!(replay.stop().ticks, 1, "not a tick was run");
 }
+
+/// The first divergence stays: a command the world refuses at tick 50 says `Diverged` at once, and the log is
+/// otherwise the game's own (an empty `Stop` changes nothing), so the world at the save point matches the stored
+/// checksum. Without the guard in `say_verdict` the end would overwrite the early word with `Proven`.
+#[test]
+fn the_first_divergence_stays_when_the_end_matches() {
+    let at = 300;
+    let (_, bytes, _, file) = saved_game(at);
+    let (header, mut log) = read(&file, &bytes).unwrap();
+    let late = |log: Vec<LoggedCommand>, to: u64| {
+        let mut sim = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+        step_to(&sim, to);
+        let v = sim.replay_verdict();
+        sim.stop();
+        v
+    };
+    // Control: the refused command alone does not change the end, so the unchanged rest is proven.
+    assert_eq!(late(log.clone(), at), Some(ReplayVerdict::Proven));
+    log.push(LoggedCommand {
+        arrived: Tick(50),
+        effective: Tick(10),
+        player: ME,
+        command: Command::Stop { ids: Vec::new() },
+    });
+    log.sort_by_key(|c| c.arrived);
+    let sim = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+    step_to(&sim, 60);
+    let early = sim.replay_verdict();
+    match early {
+        Some(ReplayVerdict::Diverged { expected, got }) => {
+            assert_eq!(expected, header.checksum);
+            assert_ne!(got, expected, "the early word carries the world of tick 50");
+        }
+        other => panic!("a refused command is a divergence, got {other:?}"),
+    }
+    step_to(&sim, at);
+    assert_eq!(
+        sim.replay_verdict(),
+        early,
+        "the end does not replace the first divergence"
+    );
+}

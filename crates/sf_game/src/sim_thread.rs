@@ -1387,6 +1387,12 @@ impl Sim {
         let began = Instant::now();
         let number = self.world.tick().0;
         self.feed_due();
+        // The feed goes in before the thinks, as in `sf_headless::run::replay_log`; that order cannot show in a
+        // replay because no AI runs in one. This guard keeps it so: a feed and an AI list never meet.
+        assert!(
+            self.config.feed.is_none() || self.ais.is_empty(),
+            "a replay runs no AI"
+        );
         self.think_ais();
         let report = self.world.step();
         self.record_fx();
