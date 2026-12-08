@@ -197,9 +197,11 @@ fn a_refused_quick_load_leaves_the_running_match_alone_and_says_why() {
     settle(&mut r);
     let path = files(&r).quick_path();
     let good = std::fs::read(&path).unwrap();
+    // The first byte of the world section (after the magic, the version and section `I`): "not a world save".
+    let mid = good.len() / 2;
+    let first_world_byte = 8 + 5 + u32::from_le_bytes(good[9..13].try_into().unwrap()) as usize + 5;
     let mut spoiled = good.clone();
-    let mid = spoiled.len() / 2;
-    spoiled[mid] ^= 1;
+    spoiled[first_world_byte] ^= 1;
     std::fs::write(&path, rehashed(spoiled)).unwrap();
     let before = outside(&r);
     let e = r.quick_load().unwrap_err();
