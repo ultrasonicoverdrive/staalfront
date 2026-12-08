@@ -1,8 +1,8 @@
 // The difficulty level "hard" against the static opponent (WP9.4a, docs/rules/ai.md "Difficulty levels (WP9.4a)"): player 0
 // (Meridian) is the AI with a construction centre and 4000 credits on the first match's map (`assets/maps/m1`); player 1
 // (Veyran) is the static opponent of `assets/matches/m1.ron`, which never builds, produces or attacks. No scripted command:
-// everything player 0 does is the AI's, with the profile `hard.ron`: two builds at once, three harvesters per refinery, the shipped goal list, attacks by the clock after 9,000, escalation 250 / 8,000. It wins when the
-// opponent's construction centre falls (docs/rules/match.md): it wins at tick 9,093, inside the 16,000 ticks.
+// everything player 0 does is the AI's, with the profile `hard.ron`: one build at a time (WP9.4d), a think every 20 ticks, three harvesters per refinery, the shipped goal list, attacks by the clock after 10,750, escalation 250 / 8,000. It wins when the
+// opponent's construction centre falls (docs/rules/match.md): it wins at tick 15,554 (WP9.4d; 9,093 before), inside the 16,000 ticks.
 //
 // `unit_defs` names a FROZEN copy (`ai_vs_passive_hard_defs`, the definitions of `ai_vs_passive_defs` of 12-11-2026, a match
 // file of its own and a byte copy of the shipped `assets/ai/hard.ron` of WP9.4a). The definitions never move this checksum;

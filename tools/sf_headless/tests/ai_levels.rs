@@ -17,11 +17,11 @@ const P0: PlayerId = PlayerId(0);
 const EASY_EXPECTED: &str = include_str!("../../../assets/scenarios/ai_vs_passive_easy.expected");
 const HARD_EXPECTED: &str = include_str!("../../../assets/scenarios/ai_vs_passive_hard.expected");
 /// `Ai::digest` of player 0 at the end of each scenario.
-const EASY_DIGEST: u64 = 0xbb6d_2465_77c1_6583;
-const HARD_DIGEST: u64 = 0x9c65_1299_32d6_0bda;
+const EASY_DIGEST: u64 = 0x9130_8fe5_42b3_4d99;
+const HARD_DIGEST: u64 = 0xf917_63ec_9efe_b277;
 /// The tick the match names the AI the winner.
-const EASY_WON: u64 = 13_256;
-const HARD_WON: u64 = 9_093;
+const EASY_WON: u64 = 12_167;
+const HARD_WON: u64 = 15_554;
 /// The length of the scenarios: the AI must have won before it.
 const EASY_TICKS: u64 = 20_000;
 const HARD_TICKS: u64 = 16_000;
@@ -132,7 +132,7 @@ fn easy_wins_against_the_static_opponent_before_the_end_and_builds_its_whole_lis
 }
 
 #[test]
-fn hard_wins_against_the_static_opponent_before_the_end_and_builds_the_whole_shipped_list() {
+fn hard_wins_against_the_static_opponent_before_the_end_and_builds_five_of_its_six_entries() {
     let s = load("ai_vs_passive_hard");
     let won = won_at(&s);
     println!("hard won at {won:?}");
@@ -141,10 +141,12 @@ fn hard_wins_against_the_static_opponent_before_the_end_and_builds_the_whole_shi
     let f = go(&s);
     let b = builds(&f);
     println!("hard builds {b:?}");
-    // The shipped list (two power plants, two refineries, vehicle factory, barracks); with two builds at once the
-    // order is not the list's.
-    assert_eq!(b, [1, 1, 2, 3, 2, 4]);
+    // WP9.4d: hard builds one structure at a time like normal (it built two at once before, and finished at 9,093). The
+    // shipped list has six entries (two power plants, two refineries, vehicle factory, barracks); this scenario's win
+    // comes first, so the second refinery is never started: the five entries before it, built in the order easy builds them (the second
+    // power plant before the barracks).
+    assert_eq!(b, [1, 2, 4, 1, 3]);
     let mut sorted = b.clone();
     sorted.sort_unstable();
-    assert_eq!(sorted, [1, 1, 2, 2, 3, 4]);
+    assert_eq!(sorted, [1, 1, 2, 3, 4]);
 }
