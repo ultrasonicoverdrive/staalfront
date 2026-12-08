@@ -184,16 +184,19 @@ pub fn layout(
             // The panel ends one plain gap under the last button, as before.
             y += gap - step;
         }
-        Kind::Settings => {
-            let tab_h = px(look.tab.height_px, scale);
-            let n = model.tabs.len().max(1);
-            let widths = split(inner_w, &vec![1; n], gap);
-            let mut x = x0;
-            for w in &widths {
-                tabs.push(Rect::new(x, y, *w, tab_h));
-                x += w + gap;
+        Kind::Settings | Kind::List => {
+            // The list of saved games has no tabs.
+            if !model.tabs.is_empty() {
+                let tab_h = px(look.tab.height_px, scale);
+                let n = model.tabs.len();
+                let widths = split(inner_w, &vec![1; n], gap);
+                let mut x = x0;
+                for w in &widths {
+                    tabs.push(Rect::new(x, y, *w, tab_h));
+                    x += w + gap;
+                }
+                y += tab_h + gap;
             }
-            y += tab_h + gap;
 
             let columns = model.columns.max(1);
             let col_w = ((inner_w - gap * (columns as f32 - 1.0)) / columns as f32).floor();

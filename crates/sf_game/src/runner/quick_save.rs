@@ -5,8 +5,12 @@
 //!   [`Runner::request_file`] asks the sim thread for a save (`SimHandle::request_save`, answered between two
 //!   ticks, held or not; it only reads the world), and [`Runner::poll_files`] writes the file once per frame
 //!   with the same `write_save` that `--save-at` uses (atomic, off the sim thread).
-//! * **Load.** [`Runner::quick_load`] takes the newest of the quick save and the autosaves and goes through
-//!   [`Runner::load`], the path of `--load`: a refused load leaves the running match as it was.
+//! * **Load.** [`Runner::quick_load`] takes the newest of the quick save and the autosaves *of the running match*
+//!   (same match file and AI level, from the header) and goes through [`Runner::load`], the path of `--load`: a
+//!   refused load leaves the running match as it was. The load list (WP13.3b-1, [`Runner::refresh_saves`],
+//!   [`Runner::load_from_list`], [`Runner::delete_from_list`]) reads every `*.sfsg` of the folder once when it
+//!   opens, loads any of them (also from the start menu, where no match runs) and deletes on the player's second
+//!   click.
 //! * **Autosave.** [`Runner::tick_autosave`] asks once per frame whether the game time (sim ticks) has gone
 //!   `autosave_minutes` on since the last one.
 //! * **Where it is refused.** The sandbox, the crowd scene, a `--replay`, a run with no settings folder and
@@ -17,9 +21,10 @@ use std::time::{Duration, Instant};
 
 use sf_engine::input::{Action, ActionState};
 
+use super::save::saved_match_path;
 use super::{Runner, SaveDone};
 use crate::menu_look::{MenuLook, fill};
-use crate::quick_save::{Autosave, Kind};
+use crate::quick_save::{self, Autosave, Kind};
 use crate::sim_thread::SaveRequest;
 
 /// A save that was asked of the sim thread and waits for its answer.
@@ -74,11 +79,6 @@ impl Runner {
         (now.duration_since(*at) < shown).then(|| text.clone())
     }
 
-    /// A saved game exists that a quick load would take (the pause menu greys its entry out without).
-    pub(super) fn can_quick_load(&self) -> bool {
-        self.saves.as_ref().is_some_and(|s| s.latest().is_some())
-    }
-
     /// Asks the sim thread for a save of `kind`; the file is written by [`Runner::poll_files`].
     pub(super) fn request_file(&mut self, kind: Kind) {
         let request = self.sim.request_save();
@@ -96,8 +96,8 @@ impl Runner {
         Ok(())
     }
 
-    /// Quick load: the newest save file (quick save or autosave) replaces the running match. A refused load
-    /// leaves the match as it was and says why.
+    /// Quick load: the newest save file (quick save or autosave) of the running match replaces it; a file of
+    /// another match is not taken (the list loads those). A refused load leaves the match as it was and says why.
     pub(super) fn quick_load(&mut self) -> Result<(), String> {
         let w = &MenuLook::embedded().words;
         if let Some(why) = self.scene_refusal() {
@@ -111,7 +111,12 @@ impl Runner {
             self.say_notice(why.clone(), true);
             return Err(why);
         }
-        let Some(path) = self.saves.as_ref().and_then(|s| s.latest()) else {
+        let found = self
+            .save_identity
+            .as_ref()
+            .zip(self.saves.as_ref())
+            .and_then(|(id, files)| files.newest_of(&id.name, id.ai_level.as_deref()));
+        let Some(path) = found else {
             let why = w.save_none.clone();
             self.say_notice(why.clone(), true);
             return Err(why);
@@ -128,6 +133,65 @@ impl Runner {
                 self.say_notice(fill(&w.load_failed, &[("why", &e)]), true);
                 Err(e)
             }
+        }
+    }
+
+    /// The load list opens (or a file of it was deleted): reads the saves folder once and hands the rows to the
+    /// menu, which only shows them. Never called per frame.
+    pub(super) fn refresh_saves(&mut self) {
+        self.list_reads += 1;
+        let rows = match &self.saves {
+            Some(files) => {
+                let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+                let exists =
+                    |name: &str| saved_match_path(name, &assets).is_some_and(|p| p.is_file());
+                quick_save::read_rows(files.dir(), MenuLook::embedded(), &exists)
+            }
+            None => Vec::new(),
+        };
+        self.menu.set_save_rows(rows);
+    }
+
+    /// The Load button of row `index` of the list: loads that file over the running game, or from the start
+    /// menu where none runs (`Runner::load` needs no match). A refused load leaves everything as it was, the
+    /// list stays open and says why; a good one closes the menu.
+    pub(super) fn load_from_list(&mut self, index: usize) {
+        let w = &MenuLook::embedded().words;
+        let Some(path) = self.menu.save_row(index).map(|r| r.path.clone()) else {
+            return;
+        };
+        match self.load(&path) {
+            Ok(()) => {
+                self.menu.close_over_load();
+                self.say_notice(w.load_done.clone(), false);
+                println!("load: {}", path.display());
+            }
+            Err(e) => self.say_notice(fill(&w.load_failed, &[("why", &e)]), true),
+        }
+    }
+
+    /// The confirmed Delete of row `index`: removes the file (no undo), reads the folder again and says what
+    /// happened on the list.
+    pub(super) fn delete_from_list(&mut self, index: usize) {
+        let w = &MenuLook::embedded().words;
+        let Some((path, file)) = self
+            .menu
+            .save_row(index)
+            .map(|r| (r.path.clone(), r.file.clone()))
+        else {
+            return;
+        };
+        let result = std::fs::remove_file(&path);
+        self.refresh_saves();
+        match result {
+            Ok(()) => self.say_notice(fill(&w.saves_deleted, &[("name", &file)]), false),
+            Err(e) => self.say_notice(
+                fill(
+                    &w.saves_delete_failed,
+                    &[("name", &file), ("why", &e.to_string())],
+                ),
+                true,
+            ),
         }
     }
 

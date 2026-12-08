@@ -131,6 +131,48 @@ pub struct SavesLook {
     pub notice_ms: u64,
     /// The most minutes an autosave interval of a hand-edited settings file may have.
     pub autosave_minutes_max: u32,
+    /// What each known file in the folder is called on the load list (WP13.3b-1). A file that is not here shows
+    /// under its own name.
+    pub names: Vec<SaveName>,
+    /// How the columns of a row of the load list share the width.
+    pub list: ListLook,
+}
+
+/// What kind of file a save file is: what `row_actions` decides the buttons of its row by.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum FileKind {
+    /// The quick-save file.
+    Quick,
+    /// One of the autosave slots.
+    Auto,
+    /// The file of the last match (WP13.2c reserves it).
+    LastMatch,
+    /// Any other `*.sfsg` in the folder; never named in the RON file.
+    Other,
+}
+
+/// The name of one known save file on the load list.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SaveName {
+    pub file: String,
+    pub kind: FileKind,
+    /// What the player reads.
+    pub label: String,
+}
+
+/// The widths of the parts of a load-list row, as weights (the row's label is the kind of save).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ListLook {
+    /// The match, the level and the game time.
+    pub info_weight: u8,
+    /// The date and time the file was written.
+    pub when_weight: u8,
+    /// A button, or the status that takes a button's place.
+    pub button_weight: u8,
+    /// The status that takes the Load button's place ("older version"), wider than a button.
+    pub status_weight: u8,
 }
 
 /// One row of the key list.
@@ -168,7 +210,31 @@ pub struct Words {
     pub quit: String,
     pub resume: String,
     pub quick_save: String,
-    pub load_latest: String,
+    /// The button of the start and pause menus that opens the load list (WP13.3b-1), and the list's title.
+    pub load_game: String,
+    pub saves_title: String,
+    pub saves_empty: String,
+    /// More rows than the window holds: `{count}` is how many are left out.
+    pub saves_more: String,
+    /// A row's match: `{match}`, `{level}` (the word of the AI level, or `saves_no_ai`) and `{time}` (game time).
+    pub saves_info: String,
+    pub saves_no_ai: String,
+    /// A row whose header could not be read: nothing is known of its match.
+    pub saves_no_info: String,
+    /// When the file was written: `{date}` and `{time}`.
+    pub saves_when: String,
+    pub saves_load: String,
+    pub saves_delete: String,
+    pub saves_delete_ask: String,
+    pub saves_delete_yes: String,
+    pub saves_status_older: String,
+    pub saves_status_newer: String,
+    pub saves_status_damaged: String,
+    pub saves_status_missing: String,
+    /// `{name}` is the file.
+    pub saves_deleted: String,
+    /// `{name}` is the file, `{why}` the reason.
+    pub saves_delete_failed: String,
     pub save_done: String,
     pub save_auto: String,
     /// `{why}` is the reason.
@@ -378,6 +444,7 @@ impl MenuLook {
                     .into(),
             );
         }
+        self.check_save_list()?;
         for place in [&self.words.save_failed, &self.words.load_failed] {
             if !place.contains("{why}") {
                 return Err("words.save_failed and load_failed must have a {why} place".into());
@@ -400,6 +467,70 @@ impl MenuLook {
             return Err("the key list is empty".into());
         }
         Ok(())
+    }
+
+    /// The load list (WP13.3b-1): every file the game itself writes has its name, once; the weights are above 0;
+    /// the words have the places the code fills in.
+    fn check_save_list(&self) -> Result<(), String> {
+        let sv = &self.saves;
+        let l = &sv.list;
+        if l.info_weight == 0 || l.when_weight == 0 || l.button_weight == 0 || l.status_weight == 0
+        {
+            return Err("saves.list weights must be above 0".into());
+        }
+        let known = |file: &str, kind: FileKind| {
+            sv.names
+                .iter()
+                .any(|n| n.file == file && n.kind == kind && !n.label.is_empty())
+        };
+        if !known(&sv.quick_file, FileKind::Quick)
+            || !sv.auto_files.iter().all(|f| known(f, FileKind::Auto))
+        {
+            return Err(
+                "saves.names must name quick_file (Quick) and every auto file (Auto)".into(),
+            );
+        }
+        let mut files: Vec<&String> = sv.names.iter().map(|n| &n.file).collect();
+        files.sort();
+        if files.windows(2).any(|w| w[0] == w[1]) {
+            return Err("saves.names names a file twice".into());
+        }
+        if sv.names.iter().any(|n| {
+            n.kind == FileKind::Other || n.label.is_empty() || n.file.contains(['/', '\\'])
+        }) {
+            return Err(
+                "saves.names has an entry that is Other, unlabelled or not a plain file name"
+                    .into(),
+            );
+        }
+        let w = &self.words;
+        let places: [(&str, &[&str]); 5] = [
+            (&w.saves_more, &["{count}"]),
+            (&w.saves_info, &["{match}", "{level}", "{time}"]),
+            (&w.saves_when, &["{date}", "{time}"]),
+            (&w.saves_deleted, &["{name}"]),
+            (&w.saves_delete_failed, &["{name}", "{why}"]),
+        ];
+        for (text, need) in places {
+            if need.iter().any(|n| !text.contains(n)) {
+                return Err(format!(
+                    "a words.saves_* text lacks one of {need:?}: {text}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The kind and the name of the save file `file` on the load list: the table's, else the file name itself.
+    pub fn save_name(&self, file: &str) -> (FileKind, String) {
+        self.saves
+            .names
+            .iter()
+            .find(|n| n.file == file)
+            .map_or_else(
+                || (FileKind::Other, file.to_owned()),
+                |n| (n.kind, n.label.clone()),
+            )
     }
 
     /// The look compiled into the binary.
