@@ -1474,7 +1474,7 @@ scenario through the save file ("The save file").
 ## WP13.2: the exact replay of a save file or a record (13.2a)
 
 `sf_game --match --replay FILE` plays a game from its start with the commands it was played with, tick for tick, and says whether this build
-plays it to the end the file says. No UI: no keys, no HUD line, no menu entry and no speeds (13.2b and 13.2c). `sf_sim`, `sf_ai`, the save format
+plays it to the end the file says. 13.2a had no UI; the keys, the speeds and the line on the screen are 13.2b ("WP13.2b" below), the menu entry is 13.2c. `sf_sim`, `sf_ai`, the save format
 and every `.expected` are untouched.
 
 * **The file.** A save file is the player's replay: `--replay` looks at the first four bytes, `SFSG` is a save file, anything else is read as a
@@ -1525,6 +1525,58 @@ and every `.expected` are untouched.
   and `read_log_refuses_what_a_load_refuses_before_it_restores`), the host section not read, the runner dropping the feed (all three runner replays), a
   record converted with `tick` as `arrived` (`a_record_replays_tick_exact_on_the_sim_thread`). **Not caught, by design:** the feed placed after the
   thinks instead of before: a replay has no AI, so the order cannot show; the AIs are kept out instead.
-* **Not done (13.2b, 13.2c).** Speeds, step, jump, the HUD line and the verdict on screen, blocked input in a replay (the player can still order and
-  build, the thread drops it), the fog of another player, `last_match.sfsg` and the menu entry, no rewind.
+* **Not done (13.2b: see below; 13.2c).** What 13.2b did is in "WP13.2b" below; still open: `last_match.sfsg` and the menu entry (13.2c), no rewind.
 
+### WP13.2b: speeds, step, jump, the line on the screen, blocked input, the fog choice
+
+`sf_game --match --replay FILE` can be watched now: keys for speed, hold, step, jump, restart and the fog, a line and the verdict on the screen, no
+play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`, `sf_ai`, the save format and every `.expected` are untouched; no
+`.sfsg` is committed.
+
+* **Speeds on the sim thread.** `Speed { Half, One, Two, Four, Eight, Max }`, `SimHandle::set_speed`. The thread reads its `period` at every pass
+  (`Speed::period(base)`: 2x, 1x, 1/2, 1/4, 1/8 of the base tick; Max has no clock). A change sets `due = now` (an `interrupt`): no tick is owed and none
+  waits for the old speed's time (`a_speed_change_owes_no_ticks`). Max runs ticks for 12 ms (`MAX_PASS_BUDGET`), hears messages between ticks and
+  publishes one snapshot per pass. The speeds change **how often** `step_once` is called and nothing else: the checksum after every tick is the
+  game's at every speed and while the speed changes all the time (`every_speed_has_the_checksums_of_normal_speed`).
+* **The picture.** `Pace` carries the period of the pass that made it; `interpolation_alpha(now, &Pace)` uses it, and the delay is
+  `min(INTERP_DELAY, period * 3 / 5)`, so at 4x and 8x the picture still interpolates between two real ticks
+  (`the_period_of_each_speed`, `the_picture_interpolates_at_every_speed`: 100/50/25/12.5/6.25 ms, Max 12 ms; delays 30/30/15/7.5 ms).
+* **Only a replay.** `SimConfig::speed_control` is set by the runner for `--replay` alone; without it every viewer message is ignored
+  (`a_normal_match_ignores_speed_messages`: speed Max, hold, step, jump and watch sent to a match change neither the ticks nor the period).
+* **Two holds.** The pause menu's `paused` and the viewer's `viewer_hold` are separate; the thread runs only when neither holds it and the replay
+  is not at its end. `StepHeld(n)` steps exactly n ticks, publishing after each, and stays held; it is ignored when the viewer does not hold,
+  when the pause menu does, and at the end (`a_held_replay_steps_exactly_the_ticks_asked`).
+* **Jump.** `SimHandle::run_to(tick)` runs the replay forward at Max, in chunks of 12 ms (a message is heard between them), through the same
+  `step_once` (feed included). It records no effects for the ticks it skips and drops what was queued before it (`fx_quiet`, `FxQueue::clear`),
+  is clipped at the end of the feed, an empty jump (a tick that has run) ends at once, `SimHandle::jumps_done()` counts the ends. The pause menu's
+  hold stops a jump; the viewer's does not. The runner resets the announcer and the fight sounds when it ends
+  (`a_jump_lands_on_the_tick_with_the_same_checksum_and_no_stale_effects`: the saved game on its own checksums, a fight with 54 effects by tick 150 stepped and 0 jumped over,
+  45 stale events dropped). **Restart** builds the replay again through the load path (`the_replay_keys_drive_the_sim_thread`); no rewind.
+* **Blocked input.** In a replay `handle_play_before_selection` and `handle_play_after_selection` (the sidebar, repair/sell, building, production, orders)
+  return at once, the sidebar, credits and production lines are not drawn, and the announcer is quiet above 2x and in a jump. The five handlers now
+  take a `Keys` (the input and the action state of a frame), which a test can build without a window.
+* **The fog.** `Msg::Watch(Option<PlayerId>)` sets the player whose fog the snapshots carry; `None` shows the whole map (no fog, the snapshot as
+  of a world without vision rules). The snapshot says whom it carries (`watching()`), and the runner forgets the fog it applied and the structures it
+  remembers when that changes. A replay held on one tick publishes the same tick again for a change of fog, so `pull_snapshot` also compares
+  `watching()` (`the_fog_follows_the_watched_player_and_none_shows_all`: bitsets equal to the world's for each player; `the_replay_keys_drive_the_sim_thread`:
+  the runner follows while held). **Not tested:** the terrain and minimap upload itself (needs the renderer), and no picture shows another view: a screenshot run presses no key.
+* **Nits of the review of 13.2a:** `--replay` with `--shots-tick` past the end is refused at startup
+  (`a_shots_tick_past_the_end_of_a_replay_is_refused`); `read_log` doc and `LOAD_WITH_REPLAY` reworded; `read_log_refuses_every_cut_and_flip` is
+  `read_log_refuses_sampled_cuts_and_flips` (it samples, see `swept`).
+* **Mutations** (one at a time, the test that failed): a Max pass or a jump that calls `world.step()` instead of `step_once` (`every_speed_...`, `a_jump_lands_...`);
+  no `interrupt` on a speed change (`a_speed_change_owes_no_ticks`: the next tick took 448 ms); 1/2x and 2x swapped (`the_period_of_each_speed`); a fixed
+  30 ms picture delay (`the_picture_interpolates_at_every_speed`); `StepHeld` one tick too many (`a_held_replay_...`: 14 for 13); effects recorded in a jump (54 for 0) and the queue not cleared
+  at its start (45 stale); `speed_control` ignored for `Speed` (`a_normal_match_ignores_speed_messages`); the viewer's hold stored in `paused`
+  (`closing_the_pause_menu_...`); the gate removed from either handler function (`no_order_build_or_production_leaves_a_replay`, two different
+  assertions); `Watch` not applied (`the_fog_follows_...`); `pull_snapshot` comparing the tick only (`the_replay_keys_drive_...`); the announcer limit moved to 8x
+  (`the_announcer_is_quiet_...`, `the_rules_of_the_viewer_are_pinned`); the `--shots-tick` check off (`a_shots_tick_past_...`).
+* **Measured** (release, `measure_replay_speeds`, `--ignored`, a 4-core machine on which other builds ran: load average about 11 a few minutes before; the real
+  display rate is for the laptop benchmarks, PLAN §13). Ticks the sim thread ran in 5 s on the game's own 50 ms clock: `m1_ai` replay of a 40,000-tick save
+  (no AI thinks in a replay): 1x 20 ticks/s, 8x 160 ticks/s, Max **at least 7,996 ticks/s** (the file ended: all 40,000 ticks in under 5 s, so this is a lower bound);
+  the crowd scene (5,000 units, no commands): 1x 20, 8x 160, Max **730 ticks/s** (36 times 1x). 8x is exact on both, so the clock keeps its speed.
+* **Pictures** (`docs/screenshots/wp13.2b/`; `sf_game --match --replay FILE --shots DIR --shots-tick N`, release, lavapipe, Xvfb 1280x800; FILE is
+  `--match m1_ai --save-at 1200`): `replay_line_playing_t00656.png` (tick 656: "REPLAY 1x (1.0x) · 0:32 / 1:00 · tick 656 · view: player 0" under the top bar, no sidebar and no credits),
+  `replay_verdict_proven_t01200.png` (tick 1200, the end: "REPLAY ended · 1:00 / 1:00 · tick 1200" and "Replay complete" in green). Not photographed: the
+  whole-map view, the held/jumping lines and the fast speeds (no key can be pressed in a screenshot run; the line text is pinned by `the_replay_line_shows_mode_speed_and_tick`).
+* **Not done.** The announcer gate in the render and the picture of the fog are not driven by a test (they need the window; screenshots only);
+  `last_match.sfsg` and the menu entry (13.2c); rewind; a speed above the machine's: at Max the number shown is what the machine does.
