@@ -720,7 +720,7 @@ fn play_to_a_barracks(r: &mut Runner, to: u64) {
     r.sim.send_at(Tick(1), PlayerId(0), plant);
     let mut now = r.sim.latest().tick().0;
     while now < to {
-        if now >= 300 && now % 100 == 0 {
+        if now >= 300 && now.is_multiple_of(100) {
             r.sim.send_at(Tick(now + 1), PlayerId(0), barracks.clone());
         }
         step_to(r, now + 1);
