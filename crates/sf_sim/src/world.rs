@@ -1817,7 +1817,28 @@ impl World {
             },
         );
         self.live = self.live.saturating_add(1);
+        self.note_gain();
         Some(EntityId::new(index as u32, self.entities.generation[index]))
+    }
+
+    /// Something stopped counting for the players (an entity left the world, or a structure began
+    /// its sale): the match, if there is one, looks again at the end of the tick, and so do the
+    /// triggers (`AllDestroyed`). The one place that sets both flags, so they cannot drift apart.
+    pub(crate) fn note_loss(&mut self) {
+        if let Some(outcome) = self.outcome.as_deref_mut() {
+            outcome.dirty = true;
+        }
+        self.note_gain();
+    }
+
+    /// Something may have started to count for a player (an entity was created, a structure was
+    /// completed): the triggers look again at the end of the tick, so the level of `AllDestroyed`
+    /// is never left true for a player who owns something again. The match needs no look: nobody
+    /// who is out comes back.
+    pub(crate) fn note_gain(&mut self) {
+        if let Some(triggers) = self.triggers.as_deref_mut() {
+            triggers.changed = true;
+        }
     }
 
     /// Removes an entity. False if `id` is stale or unknown.
@@ -1849,14 +1870,7 @@ impl World {
             );
         }
         self.entities.clear(i);
-        // Something left the world: the match, if there is one, looks again at the end of the tick.
-        if let Some(outcome) = self.outcome.as_deref_mut() {
-            outcome.dirty = true;
-        }
-        // The same for the triggers (WP10.2b): `AllDestroyed` scans only in a tick with a removal.
-        if let Some(triggers) = self.triggers.as_deref_mut() {
-            triggers.removed = true;
-        }
+        self.note_loss();
         if let Some(next) = self.entities.generation[i].checked_add(1) {
             self.entities.generation[i] = next;
             self.free.push(id.index());

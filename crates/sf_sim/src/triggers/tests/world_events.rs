@@ -358,7 +358,7 @@ fn zone_occupancy_is_not_state_only_the_level_bit_is() {
     );
     let t = w.triggers.as_ref().unwrap();
     // Everything else the stage holds is the rules, the variables, the bound objects and the flags.
-    assert!(t.bound.is_empty() && t.evaluated && !t.removed);
+    assert!(t.bound.is_empty() && t.evaluated && !t.changed);
 }
 
 // ---- named objects ------------------------------------------------------------------------------
@@ -633,7 +633,7 @@ fn all_destroyed_at_the_first_evaluation_and_no_scan_without_a_removal() {
     for t in 0..30 {
         w.step();
         assert!(
-            !w.triggers.as_ref().unwrap().removed,
+            !w.triggers.as_ref().unwrap().changed,
             "false between steps (tick {t})"
         );
     }
@@ -648,28 +648,239 @@ fn all_destroyed_at_the_first_evaluation_and_no_scan_without_a_removal() {
     assert_eq!(w.triggers.as_ref().unwrap().scans, 4);
 }
 
-/// Unarmed units and structures that do not stand do not count: the rule of `Goal::NothingLeft`.
+/// The rule of `Goal::NothingLeft` in time: a structure that is being sold stands no more from the
+/// tick of the Sell command, so the trigger fires in that very tick (the match looks then too), not
+/// when the sale is over and not at some later removal. An unrelated birth and death of another
+/// player, at other ticks, does not move the firing tick.
 #[test]
 fn all_destroyed_is_the_rule_of_nothing_left() {
+    const SELL_AT: u64 = 4;
+    // (born, died) of player 0's unit: before the sale, during it, after the barn has left (the sale
+    // ends in tick 14); None for no unrelated event at all.
+    for unrelated in [None, Some((1, 2)), Some((5, 9)), Some((16, 18))] {
+        let r = world_rules(
+            vec![],
+            vec![],
+            vec![counted(Lifetime::Once, Event::AllDestroyed(P1))],
+        );
+        let mut w = field(r);
+        ot::place(&mut w, 0, BARN, P1, 20, 20);
+        w.schedule(
+            Tick(SELL_AT),
+            P1,
+            Command::Sell {
+                structure: ot::id(0),
+            },
+        )
+        .unwrap();
+        if let Some((born, died)) = unrelated {
+            spawn(&mut w, born, P0, 5, 5);
+            // Slot 1 while the barn holds slot 0; the freed slot 0 (generation 1) after tick 14.
+            let id = if born < 14 {
+                ot::id(1)
+            } else {
+                EntityId::new(0, 1)
+            };
+            ot::send(&mut w, died, Command::Despawn { id });
+        }
+        assert_eq!(
+            firings(&mut w, 0, 20, |_, _| {}),
+            vec![SELL_AT],
+            "unrelated events {unrelated:?}"
+        );
+    }
+}
+
+/// The level follows the last look, and a gain makes a look: a player who has nothing, then
+/// something again, then nothing again makes the edge twice (a persistent trigger fires twice).
+#[test]
+fn all_destroyed_fires_again_after_the_player_owns_something_again() {
     let r = world_rules(
         vec![],
         vec![],
-        vec![counted(Lifetime::Once, Event::AllDestroyed(P1))],
+        vec![counted(Lifetime::Persistent, Event::AllDestroyed(P1))],
     );
     let mut w = field(r);
-    ot::place(&mut w, 0, BARN, P1, 20, 20);
-    // Player 1 sells its own barn.
+    spawn(&mut w, 0, P1, 20, 20); // slot 0
+    despawn(&mut w, 5, 0); // nothing left: the edge
+    spawn(&mut w, 10, P1, 22, 22); // a gain, in the freed slot 0 (generation 1)
+    ot::send(
+        &mut w,
+        15,
+        Command::Despawn {
+            id: EntityId::new(0, 1),
+        },
+    ); // nothing left again
+    assert_eq!(firings(&mut w, 0, 20, |_, _| {}), vec![5, 15]);
+    assert_eq!(w.trigger_variables(), &[2]);
+}
+
+/// The same for a structure that is completed (no spawn in that tick): the level falls when it
+/// stands, so the next loss is an edge again. The unfinished barn is made by hand: three ticks of
+/// construction left from the step of tick 3, so it is complete in tick 5.
+#[test]
+fn all_destroyed_looks_again_when_a_structure_is_completed() {
+    let r = world_rules(
+        vec![],
+        vec![],
+        vec![counted(Lifetime::Persistent, Event::AllDestroyed(P1))],
+    );
+    let mut w = field(r);
+    ot::place(&mut w, 0, BARN, P1, 20, 20); // slot 0
+    spawn(&mut w, 0, P1, 22, 22); // slot 1
     w.schedule(
-        Tick(4),
+        Tick(10),
         P1,
         Command::Sell {
             structure: ot::id(0),
         },
     )
     .unwrap();
-    // The barn counts gone from the first tick of its sale, but the stage looks only after a
-    // removal: it is removed when the sale ends (tick 4 + 10).
-    assert_eq!(firings(&mut w, 0, 20, |_, _| {}), vec![14]);
+    let got = firings(&mut w, 0, 14, |w, t| {
+        if t == 3 {
+            // The unit dies in this step and the barn is not complete: nothing left.
+            w.entities.build_left[0] = 3;
+            w.despawn(ot::id(1));
+        }
+    });
+    // Nothing left in tick 3; the barn stands again from tick 5 (a look: the level falls); the
+    // sale of tick 10 makes it nothing left again: the second edge.
+    assert_eq!(got, vec![3, 10]);
+}
+
+/// One scan per asked player and look: many events on one player share it.
+#[test]
+fn all_destroyed_is_asked_once_per_player_and_look() {
+    let r = world_rules(
+        vec![],
+        vec![],
+        vec![
+            counted(Lifetime::Persistent, Event::AllDestroyed(P1)),
+            counted(Lifetime::Persistent, Event::AllDestroyed(P1)),
+            trig(
+                Lifetime::Persistent,
+                &[Event::AllDestroyed(P1), Event::AllDestroyed(P0)],
+                &[],
+                &[add(0, 1)],
+            ),
+        ],
+    );
+    let mut w = field(r);
+    spawn(&mut w, 0, P0, 5, 5); // slot 0
+    w.step();
+    // Player 1 and player 0 are each asked once, though four events name them.
+    assert_eq!(w.triggers.as_ref().unwrap().scans, 2);
+    despawn(&mut w, 1, 0);
+    w.step();
+    assert_eq!(w.triggers.as_ref().unwrap().scans, 4);
+}
+
+/// A named object dies and another entity takes its slot: the id of the object is stale, so
+/// `Destroyed` stays true and `ObjectStanding` stays false, whatever stands in the slot now.
+#[test]
+fn a_named_object_stays_destroyed_when_its_slot_is_reused() {
+    let r = TriggerRules::new(
+        vec![],
+        vec![object(P0, RIFLE, 7, 7, false)],
+        vec![0, 0],
+        vec![
+            trig(
+                Lifetime::Persistent,
+                &[Event::Destroyed(0)],
+                &[],
+                &[add(0, 1)],
+            ),
+            trig(
+                Lifetime::Persistent,
+                &[Event::Always],
+                &[Condition::ObjectStanding(0)],
+                &[add(1, 1)],
+            ),
+        ],
+    )
+    .unwrap();
+    let mut w = field(r);
+    spawn(&mut w, 0, P0, 7, 7); // slot 0, the object
+    despawn(&mut w, 5, 0);
+    spawn(&mut w, 6, P0, 7, 7); // the freed slot 0, generation 1, on the same cell and kind
+    for _ in 0..12 {
+        w.step();
+    }
+    assert_eq!(w.entities.generation[0], 1, "the slot was reused");
+    assert!(w.entities.alive[0]);
+    // Destroyed: one edge (tick 5), and the level is still true for the live slot.
+    assert_eq!(w.trigger_fired(0), Some(1));
+    assert_eq!(state(&w, 0).levels, 1);
+    // It stood in ticks 0 to 4 and never again.
+    assert_eq!(w.trigger_variables(), &[1, 5]);
+}
+
+/// Binding by kind: a unit of another kind on the cell is not the object.
+#[test]
+fn a_unit_of_another_kind_on_the_cell_is_not_the_object() {
+    // A unit of a kind outside the tables, made directly (a command only makes unit kinds).
+    const OTHER: Kind = Kind(9);
+    let hq_unit = |w: &mut World| {
+        w.spawn(OTHER, mid(7, 7), P0).unwrap();
+    };
+    let mut w = field(world_rules(
+        vec![],
+        vec![object(P0, RIFLE, 7, 7, false)],
+        vec![],
+    ));
+    hq_unit(&mut w);
+    w.step();
+    assert_eq!(w.unbound_objects(), vec![0]);
+    // The control: an object of that kind does bind the same unit (the test is about the kind).
+    let mut w = field(world_rules(
+        vec![],
+        vec![object(P0, OTHER, 7, 7, false)],
+        vec![],
+    ));
+    hq_unit(&mut w);
+    w.step();
+    assert!(w.unbound_objects().is_empty());
+}
+
+/// A trigger that is done watches nothing: the units are not walked for its zone.
+#[test]
+fn a_trigger_that_is_done_does_not_make_the_stage_walk_the_units() {
+    let r = world_rules(
+        vec![zone(10, 10, 12, 10)],
+        vec![],
+        vec![counted(Lifetime::Once, enter(0, P0))],
+    );
+    let mut w = field(r);
+    spawn(&mut w, 0, P0, 11, 10);
+    for _ in 0..10 {
+        w.step();
+    }
+    assert_eq!(w.trigger_fired(0), Some(1));
+    assert_eq!(
+        w.triggers.as_ref().unwrap().walks,
+        1,
+        "only the tick it fired in"
+    );
+}
+
+/// In a world with a match the stage is skipped until the match begins: what changed in those
+/// ticks does not stay set (the flag is scratch, false after every step).
+#[test]
+fn the_change_flag_is_cleared_in_the_ticks_the_stage_does_not_run() {
+    let r = rules(
+        &[0],
+        vec![counted(Lifetime::Persistent, Event::AllDestroyed(P1))],
+    );
+    let mut w = match_world(r);
+    spawn(&mut w, 1, P0, 5, 5);
+    for t in 0..3 {
+        w.step();
+        assert!(!w.match_begun(), "tick {t}");
+        assert!(
+            !w.triggers.as_ref().unwrap().changed,
+            "the stage skipped tick {t}"
+        );
+    }
 }
 
 // ---- Built --------------------------------------------------------------------------------------
@@ -1070,7 +1281,7 @@ fn removed_is_scratch_it_is_not_part_of_equality_or_the_hash() {
     let mut a = pinned_world();
     a.step();
     let mut b = a.clone();
-    b.triggers.as_mut().unwrap().removed = true;
+    b.triggers.as_mut().unwrap().changed = true;
     b.triggers.as_mut().unwrap().scans += 5;
     assert!(a == b);
     assert_eq!(a.checksum(), b.checksum());

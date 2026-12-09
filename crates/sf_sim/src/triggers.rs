@@ -105,8 +105,9 @@ pub enum Event {
     /// not be bound at the start.
     Destroyed(u16),
     /// True while the player owns nothing that counts for `Goal::NothingLeft` (no structure that
-    /// stands, no armed unit). Looked at only in a tick where something was removed, and at the
-    /// first evaluation.
+    /// stands, no armed unit). Looked at only in a tick where what the players own changed
+    /// (an entity left or was created, a structure completed or began its sale), and at the first
+    /// evaluation; the level always follows the last look.
     AllDestroyed(PlayerId),
     /// Momentary: a structure of `kind` was completed for `player`, or a unit of `kind` produced
     /// for it, in this tick. Happens in every tick it is true (no edge needed).
@@ -584,9 +585,11 @@ pub(crate) struct Triggers {
     /// world whether or not something was removed: its level starts false, and a player who has
     /// nothing at the first evaluation makes the edge.
     pub(crate) evaluated: bool,
-    /// An entity left the world since the stage last ran ([`World::despawn`] sets it). Scratch:
-    /// false between steps, not hashed, not saved. `AllDestroyed` scans only while it is set.
-    pub(crate) removed: bool,
+    /// What the players own changed since the stage last ran: an entity left or was created, a
+    /// structure was completed or began its sale ([`World::note_loss`], [`World::note_gain`]).
+    /// Scratch: false between steps, not hashed, not saved. `AllDestroyed` scans only while it is
+    /// set (and at the first evaluation).
+    pub(crate) changed: bool,
     /// Test only: the tick and the number of live entities at each run of the stage, to show
     /// where the stage sits in the step. Not state, not hashed.
     #[cfg(test)]
@@ -594,6 +597,9 @@ pub(crate) struct Triggers {
     /// Test only: how many times `AllDestroyed` asked the world (one scan each). Not state.
     #[cfg(test)]
     pub(crate) scans: u32,
+    /// Test only: how often the stage walked the units for the zones.
+    #[cfg(test)]
+    pub(crate) walks: u32,
 }
 
 impl PartialEq for Triggers {
@@ -610,11 +616,13 @@ impl PartialEq for Triggers {
             bound,
             evaluated,
             // Scratch, false between steps.
-            removed: _,
+            changed: _,
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
                 scans: _,
+            #[cfg(test)]
+                walks: _,
         } = self;
         *rules == other.rules
             && *digest == other.digest
@@ -638,12 +646,14 @@ impl Triggers {
             state: vec![TriggerState::default(); rules.triggers.len()],
             bound: vec![None; rules.objects.len()],
             evaluated: false,
-            removed: false,
+            changed: false,
             rules,
             #[cfg(test)]
             probe: Vec::new(),
             #[cfg(test)]
             scans: 0,
+            #[cfg(test)]
+            walks: 0,
         }
     }
 
@@ -661,12 +671,14 @@ impl Triggers {
             bound,
             evaluated,
             // Scratch, false between steps.
-            removed: _,
+            changed: _,
             // Test only, not state.
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
                 scans: _,
+            #[cfg(test)]
+                walks: _,
         } = self;
         h.write_bytes(SECTION_TAG);
         h.write_u64(*digest);
@@ -940,7 +952,7 @@ impl World {
             && (!o.begun || o.result.is_some())
         {
             if let Some(t) = self.triggers.as_deref_mut() {
-                t.removed = false;
+                t.changed = false;
             }
             return;
         }
@@ -957,14 +969,16 @@ impl World {
             zone_grid,
             bound,
             evaluated,
-            removed,
+            changed,
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
             scans,
+            #[cfg(test)]
+            walks,
         } = &mut *t;
         // `AllDestroyed` asks the world only after a removal, and at the first evaluation.
-        let look = *removed || !*evaluated;
+        let look = *changed || !*evaluated;
         let mut asked = PlayerSet::default();
         let mut nothing_left = PlayerSet::default();
         // The zones some armed trigger watches. Only then are the units walked, once.
@@ -983,6 +997,10 @@ impl World {
             }
         }
         if let Some(w) = watch.as_mut() {
+            #[cfg(test)]
+            {
+                *walks += 1;
+            }
             self.zone_occupancy(zone_grid, w);
         }
         for (trigger, st) in rules.triggers.iter().zip(state.iter_mut()) {
@@ -1106,7 +1124,7 @@ impl World {
             }
         }
         *evaluated = true;
-        *removed = false;
+        *changed = false;
         self.triggers = Some(t);
     }
 }
