@@ -590,6 +590,42 @@ mod tests {
         );
         let rows: usize = l.key_groups.iter().map(|g| g.rows.len()).sum();
         assert_eq!(rows, 41);
+        // The replay's viewer (WP13.2b): the jumps, the names of the speeds in the order of `Speed::ALL`, the
+        // verdict and its words.
+        let r = &l.replay;
+        assert_eq!(r.jump_minutes, (1, 5));
+        assert_eq!(r.speed_labels, ["0.5x", "1x", "2x", "4x", "8x", "max"]);
+        assert_eq!(r.verdict_px, 22);
+        assert_eq!(r.verdict_proven, (140, 220, 150, 255));
+        assert_eq!(r.verdict_diverged, (255, 110, 100, 255));
+        assert_eq!(r.verdict_unverified, (255, 200, 110, 255));
+        assert_eq!(
+            r.line,
+            "REPLAY {speed} ({measured}) · {at} / {total} · tick {tick} · {view}"
+        );
+        assert_eq!(
+            r.line_held,
+            "REPLAY paused · {at} / {total} · tick {tick} · {view}"
+        );
+        assert_eq!(
+            r.line_jumping,
+            "REPLAY jumping · {at} / {total} · tick {tick} · {view}"
+        );
+        assert_eq!(
+            r.line_ended,
+            "REPLAY ended · {at} / {total} · tick {tick} · {view}"
+        );
+        assert_eq!(r.view_player, "view: player {n}");
+        assert_eq!(r.view_all, "view: whole map");
+        assert_eq!(r.proven, "Replay complete");
+        assert_eq!(
+            r.diverged,
+            "Replay diverged at the end: this build plays the game differently"
+        );
+        assert_eq!(
+            r.unverified,
+            "Replay complete: the file has no checksum, nothing was checked"
+        );
         let w = &l.words;
         assert_eq!(
             (&*w.game_title, &*w.paused_title, &*w.settings_title),
@@ -683,6 +719,25 @@ mod tests {
         assert!(broken("Computer level: {level}", "Computer level").is_err());
         // The unchanged file is fine.
         assert!(broken("width_px: 760", "width_px: 760").is_ok());
+    }
+
+    /// A replay block that cannot work is refused when the file is read (WP13.2b): jumps that are no jumps, a name
+    /// for fewer or more speeds than there are, a line without a place that the game fills in.
+    #[test]
+    fn a_replay_block_that_cannot_work_is_refused() {
+        assert!(broken("jump_minutes: (1, 5)", "jump_minutes: (0, 5)").is_err());
+        assert!(broken("jump_minutes: (1, 5)", "jump_minutes: (5, 5)").is_err());
+        assert!(broken("jump_minutes: (1, 5)", "jump_minutes: (5, 1)").is_err());
+        assert!(broken("\"8x\", \"max\"]", "\"max\"]").is_err());
+        assert!(broken("\"8x\", \"max\"]", "\"8x\", \"max\", \"16x\"]").is_err());
+        assert!(broken("\"0.5x\", \"1x\"", "\"\", \"1x\"").is_err());
+        assert!(broken("verdict_px: 22", "verdict_px: 0").is_err());
+        assert!(broken("view: player {n}", "view: player").is_err());
+        assert!(broken("({measured}) · {at}", "{at}").is_err());
+        assert!(broken("REPLAY paused · {at} / {total}", "REPLAY paused · {at}").is_err());
+        assert!(broken("proven: \"Replay complete\"", "proven: \"\"").is_err());
+        // The unchanged block is fine.
+        assert!(broken("verdict_px: 22", "verdict_px: 22").is_ok());
     }
 
     #[test]

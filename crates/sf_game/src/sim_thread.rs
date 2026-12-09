@@ -1846,6 +1846,74 @@ mod tests {
         assert_eq!(interpolation_alpha(when, &pace(next_due)), 0.0);
     }
 
+    /// The length of a tick at each speed (WP13.2b), from the 50 ms of 1x: 100, 50, 25, 12.5 and 6.25 ms; Max has no
+    /// clock and is the time of a pass.
+    #[test]
+    fn the_period_of_each_speed() {
+        let base = Duration::from_millis(50);
+        assert_eq!(Speed::Half.period(base), Duration::from_micros(100_000));
+        assert_eq!(Speed::One.period(base), Duration::from_micros(50_000));
+        assert_eq!(Speed::Two.period(base), Duration::from_micros(25_000));
+        assert_eq!(Speed::Four.period(base), Duration::from_micros(12_500));
+        assert_eq!(Speed::Eight.period(base), Duration::from_micros(6_250));
+        assert_eq!(Speed::Max.period(base), Duration::from_millis(12));
+        // The order is the order of the keys and of the labels.
+        assert_eq!(
+            Speed::ALL,
+            [
+                Speed::Half,
+                Speed::One,
+                Speed::Two,
+                Speed::Four,
+                Speed::Eight,
+                Speed::Max
+            ]
+        );
+        assert!(Speed::Two < Speed::Four);
+        let indices: Vec<usize> = Speed::ALL.iter().map(|s| s.index()).collect();
+        assert_eq!(indices, [0, 1, 2, 3, 4, 5]);
+        // Slower and faster step through the list and stop at its ends.
+        assert_eq!(Speed::One.faster(), Speed::Two);
+        assert_eq!(Speed::Eight.faster(), Speed::Max);
+        assert_eq!(Speed::Max.faster(), Speed::Max);
+        assert_eq!(Speed::One.slower(), Speed::Half);
+        assert_eq!(Speed::Half.slower(), Speed::Half);
+    }
+
+    /// At every speed the picture starts a tick at 0, shows it for one period beginning after the delay, and the
+    /// delay is never more than 3/5 of the period: with the fixed 30 ms a 25 ms tick (2x) would be replaced by the
+    /// next one before it started to show.
+    #[test]
+    fn the_picture_interpolates_at_every_speed() {
+        let base = Duration::from_millis(50);
+        let due = Instant::now();
+        for speed in Speed::ALL {
+            let period = speed.period(base);
+            let delay = interp_delay(period);
+            assert!(delay <= period * 3 / 5, "{speed:?}: {delay:?} of {period:?}");
+            assert!(delay <= INTERP_DELAY, "{speed:?}");
+            let pace = Pace::at(due, period);
+            let at = |after: Duration| interpolation_alpha(due + after, &pace);
+            assert_eq!(at(Duration::ZERO), 0.0, "{speed:?}");
+            assert_eq!(at(delay), 0.0, "{speed:?}");
+            assert!((at(delay + period / 2) - 0.5).abs() < 1e-6, "{speed:?}");
+            assert_eq!(at(delay + period), 1.0, "{speed:?}");
+            // The sim is behind: it holds at 1, whatever the period.
+            assert_eq!(at(Duration::from_secs(5)), 1.0, "{speed:?}");
+        }
+        // The delays themselves: 1x and slower keep the 30 ms, 2x and faster are 3/5 of their period.
+        assert_eq!(interp_delay(Duration::from_millis(100)), INTERP_DELAY);
+        assert_eq!(interp_delay(Duration::from_millis(50)), INTERP_DELAY);
+        assert_eq!(
+            interp_delay(Duration::from_millis(25)),
+            Duration::from_millis(15)
+        );
+        assert_eq!(
+            interp_delay(Duration::from_micros(12_500)),
+            Duration::from_micros(7_500)
+        );
+    }
+
     #[test]
     fn a_command_is_stamped_one_tick_after_the_newest_snapshot() {
         let world = World::new(sf_sim::WorldConfig::new(1).with_map_size(8, 8)).unwrap();

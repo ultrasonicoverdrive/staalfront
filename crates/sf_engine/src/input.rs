@@ -583,6 +583,33 @@ mod tests {
         }
     }
 
+    /// The keys of a replay's viewer (WP13.2b), as shipped: Space holds, - and + change the speed (the number pad's
+    /// too), . steps, Page Down and End jump, Home plays again, Tab changes whose view it is. A key list of 8 rows
+    /// more in the settings (`menu_look.ron`) follows the actions, so the number of actions is pinned too.
+    #[test]
+    fn the_replay_keys_are_pinned() {
+        let b = Bindings::builtin();
+        let key = |k| Binding::new(Trigger::Key(k));
+        assert_eq!(b.for_action(Action::ReplayPause), [key(KeyCode::Space)]);
+        assert_eq!(
+            b.for_action(Action::ReplaySlower),
+            [key(KeyCode::Minus), key(KeyCode::NumpadSubtract)]
+        );
+        assert_eq!(
+            b.for_action(Action::ReplayFaster),
+            [key(KeyCode::Equal), key(KeyCode::NumpadAdd)]
+        );
+        assert_eq!(b.for_action(Action::ReplayStep), [key(KeyCode::Period)]);
+        assert_eq!(
+            b.for_action(Action::ReplayJumpShort),
+            [key(KeyCode::PageDown)]
+        );
+        assert_eq!(b.for_action(Action::ReplayJumpLong), [key(KeyCode::End)]);
+        assert_eq!(b.for_action(Action::ReplayRestart), [key(KeyCode::Home)]);
+        assert_eq!(b.for_action(Action::ReplayWatch), [key(KeyCode::Tab)]);
+        assert_eq!(Action::ALL.len(), 47);
+    }
+
     #[test]
     fn the_build_key_is_b_and_no_camera_or_order_key() {
         let b = Bindings::builtin();
