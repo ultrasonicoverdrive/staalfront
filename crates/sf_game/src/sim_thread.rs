@@ -164,6 +164,69 @@ pub const MAX_LAG_TICKS: u32 = 20;
 /// picture for the difference (counted in [`SimCounters::late_publishes`]).
 pub const INTERP_DELAY: Duration = Duration::from_millis(30);
 
+/// The delay of [`INTERP_DELAY`] for a clock whose tick lasts `period`: never more than 3/5 of the period (WP13.2b).
+/// With the fixed 30 ms and a 25 ms period (2x) the next snapshot would replace the current one before it started to
+/// show, and the picture would step without interpolation.
+pub fn interp_delay(period: Duration) -> Duration {
+    INTERP_DELAY.min(period * 3 / 5)
+}
+
+/// The time at Max speed (and in a jump) that one pass spends on ticks before it publishes a snapshot (WP13.2b): the
+/// picture still moves at about 60 Hz. An engine constant: it follows the display's rate, not a rule of the game.
+pub const MAX_PASS_BUDGET: Duration = Duration::from_millis(12);
+
+/// How fast a replay runs (WP13.2b, [`SimHandle::set_speed`]): the clock of the sim thread, as a multiple of the normal
+/// one. `Max` has no clock: it runs ticks for [`MAX_PASS_BUDGET`] at a time, as fast as the machine allows.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Speed {
+    Half,
+    One,
+    Two,
+    Four,
+    Eight,
+    Max,
+}
+
+impl Speed {
+    /// Every speed, slowest first.
+    pub const ALL: [Speed; 6] = [
+        Speed::Half,
+        Speed::One,
+        Speed::Two,
+        Speed::Four,
+        Speed::Eight,
+        Speed::Max,
+    ];
+
+    /// The length of a tick on the clock at this speed, when `base` is the length at 1x (50 ms in the game). `Max`
+    /// gives [`MAX_PASS_BUDGET`], the time one pass lasts: that is what the picture interpolates over.
+    pub fn period(self, base: Duration) -> Duration {
+        match self {
+            Speed::Half => base * 2,
+            Speed::One => base,
+            Speed::Two => base / 2,
+            Speed::Four => base / 4,
+            Speed::Eight => base / 8,
+            Speed::Max => MAX_PASS_BUDGET,
+        }
+    }
+
+    /// The place of this speed in [`Speed::ALL`].
+    pub fn index(self) -> usize {
+        Speed::ALL.iter().position(|s| *s == self).unwrap_or(1)
+    }
+
+    /// The next faster speed; `Max` stays.
+    pub fn faster(self) -> Speed {
+        Speed::ALL[(self.index() + 1).min(Speed::ALL.len() - 1)]
+    }
+
+    /// The next slower speed; `Half` stays.
+    pub fn slower(self) -> Speed {
+        Speed::ALL[self.index().saturating_sub(1)]
+    }
+}
+
 /// Every this many ticks the checksum is kept for the benchmark's list.
 const CHECKPOINT_EVERY: u64 = 100;
 
@@ -238,6 +301,10 @@ pub struct SimConfig {
     /// with a feed runs no AI, drops every [`SimHandle::send`] (counted in
     /// [`SimCounters::refused_in_replay`]) and refuses a save.
     pub feed: Option<Feed>,
+    /// The viewer's controls (WP13.2b): [`SimHandle::set_speed`], [`SimHandle::set_viewer_hold`],
+    /// [`SimHandle::step_held`], [`SimHandle::run_to`] and [`SimHandle::watch`] work only when this is on, which
+    /// the runner sets for a replay. A normal match ignores those messages, so a stray one cannot speed it up.
+    pub speed_control: bool,
 }
 
 impl SimConfig {
@@ -257,6 +324,7 @@ impl SimConfig {
             forced_pass: None,
             saves: false,
             feed: None,
+            speed_control: false,
         }
     }
 
@@ -544,6 +612,18 @@ enum Msg {
     /// Save the world and the AIs at the save point of this tick: right after the step that makes the world have
     /// run that many ticks, before anything else (WP13.1e-3, [`SimHandle::request_save_at`]).
     SaveAt(Tick, Sender<Result<SaveParts, SimSaveError>>),
+    /// The replay's speed (WP13.2b, [`SimConfig::speed_control`]).
+    Speed(Speed),
+    /// The viewer's hold of a replay (WP13.2b): separate from the pause menu's [`Msg::Pause`], so closing the menu
+    /// does not resume a replay the viewer paused.
+    Hold(bool),
+    /// Step this many ticks while the viewer holds the replay, and stay held (WP13.2b).
+    StepHeld(u32),
+    /// Run at Max speed to this tick without recording effects, then stay where the hold and the speed were
+    /// (WP13.2b). Never past the feed's end.
+    RunTo(Tick),
+    /// Whose fog the snapshots carry: a player, or `None` for the whole map (WP13.2b).
+    Watch(Option<PlayerId>),
     Shutdown,
 }
 
@@ -572,6 +652,8 @@ struct Shared {
     think_micros: AtomicU64,
     think_max_micros: AtomicU64,
     refused_in_replay: AtomicU64,
+    /// Jumps ([`Msg::RunTo`]) that have ended, the clipped and the empty ones too (WP13.2b).
+    jumps_done: AtomicU64,
     /// What the replay of a [`Feed`] found out, once it has (WP13.2a).
     verdict: Mutex<Option<ReplayVerdict>>,
     /// `(tick number, microseconds)` of every tick whose thinks together took over [`SLOW_THINK_MICROS`], the
@@ -669,6 +751,7 @@ impl SimHandle {
             think_micros: AtomicU64::new(0),
             think_max_micros: AtomicU64::new(0),
             refused_in_replay: AtomicU64::new(0),
+            jumps_done: AtomicU64::new(0),
             verdict: Mutex::new(None),
             slow_thinks: Mutex::new(Vec::new()),
             moved: Mutex::new(Vec::new()),
@@ -679,6 +762,12 @@ impl SimHandle {
         let (tx, rx) = mpsc::channel();
         let period = config.period;
         let sim = Sim {
+            period,
+            speed: Speed::One,
+            viewer_hold: false,
+            interrupt: false,
+            jump: None,
+            fx_quiet: false,
             world,
             started: !config.start_paused,
             paused: false,
@@ -796,6 +885,43 @@ impl SimHandle {
     /// refuses a logged command) or [`ReplayVerdict::Unverified`].
     pub fn replay_verdict(&self) -> Option<ReplayVerdict> {
         *lock(&self.shared.verdict)
+    }
+
+    /// The speed of a replay (WP13.2b, [`SimConfig::speed_control`]): the clock's period changes at once and no tick is
+    /// owed for the time before (the clock starts again from that moment), so no tick is skipped or repeated. `Max`
+    /// runs ticks for [`MAX_PASS_BUDGET`] at a time. A thread without `speed_control` ignores it.
+    pub fn set_speed(&self, speed: Speed) {
+        let _ = self.tx.send(Msg::Speed(speed));
+    }
+
+    /// The viewer holds a replay (`true`) or lets it go on (`false`) (WP13.2b). Not the pause menu's hold
+    /// ([`SimHandle::set_paused`]): the two are separate, the thread runs only when neither holds it.
+    pub fn set_viewer_hold(&self, held: bool) {
+        let _ = self.tx.send(Msg::Hold(held));
+    }
+
+    /// Steps exactly `ticks` ticks while the viewer holds the replay, publishing after each, and stays held (WP13.2b).
+    /// Ignored when the viewer does not hold it, while the pause menu does, and at the end of the replay.
+    pub fn step_held(&self, ticks: u32) {
+        let _ = self.tx.send(Msg::StepHeld(ticks));
+    }
+
+    /// Runs the replay forward to `tick` at Max speed (WP13.2b): no effects are recorded for the ticks it skips,
+    /// the picture is published once per [`MAX_PASS_BUDGET`], and the viewer's hold does not stop it (the pause menu's
+    /// does). Never past the end of the feed; a tick that has passed already is an empty jump. Watch
+    /// [`SimHandle::jumps_done`] for its end.
+    pub fn run_to(&self, tick: Tick) {
+        let _ = self.tx.send(Msg::RunTo(tick));
+    }
+
+    /// Whose fog the next snapshots carry: a player, or `None` for the whole map (WP13.2b).
+    pub fn watch(&self, player: Option<PlayerId>) {
+        let _ = self.tx.send(Msg::Watch(player));
+    }
+
+    /// How many jumps ([`SimHandle::run_to`]) have ended: one more than before once the one asked for is over.
+    pub fn jumps_done(&self) -> u64 {
+        self.shared.jumps_done.load(Ordering::Acquire)
     }
 
     /// Starts the clock of a thread made with [`SimConfig::start_paused`].
@@ -954,15 +1080,16 @@ impl Drop for SimHandle {
 /// `0.0` to `1.0`.
 ///
 /// The snapshot's last tick was due at `pace.due`; its result is shown from
-/// [`INTERP_DELAY`] later for one `period`. Before that the picture is still
-/// finishing the tick before (the previous snapshot at alpha 1), so a new
-/// snapshot that was published in time starts at 0 exactly where the old one
-/// ended. Past the end it holds at 1 (the sim is behind: no extrapolation).
-pub fn interpolation_alpha(now: Instant, pace: &Pace, period: Duration) -> f32 {
+/// [`interp_delay`] later (at most [`INTERP_DELAY`]) for one `pace.period`, the length of a tick on the clock it was
+/// made under (WP13.2b: the speed can change, so the period is the snapshot's, not the handle's). Before that the
+/// picture is still finishing the tick before (the previous snapshot at alpha 1), so a new snapshot that was
+/// published in time starts at 0 exactly where the old one ended. Past the end it holds at 1 (the sim is behind: no
+/// extrapolation).
+pub fn interpolation_alpha(now: Instant, pace: &Pace) -> f32 {
     let shown = now
         .saturating_duration_since(pace.due)
-        .saturating_sub(INTERP_DELAY);
-    (shown.as_secs_f64() / period.as_secs_f64()).min(1.0) as f32
+        .saturating_sub(interp_delay(pace.period));
+    (shown.as_secs_f64() / pace.period.as_secs_f64().max(1e-9)).min(1.0) as f32
 }
 
 enum Flow {
@@ -1000,6 +1127,18 @@ struct Sim {
     feed_next: usize,
     /// The feed has reached its end and the verdict is given.
     feed_done: bool,
+    /// The length of a tick on the clock now: `config.period` at 1x, the replay's speed otherwise (WP13.2b).
+    period: Duration,
+    speed: Speed,
+    /// The viewer holds the replay ([`Msg::Hold`]); the pause menu's hold is `paused`.
+    viewer_hold: bool,
+    /// A message changed what the clock does (the speed, a hold, a jump): the wait for the next tick ends and the
+    /// clock starts again from that moment.
+    interrupt: bool,
+    /// A jump that has not ended ([`Msg::RunTo`]).
+    jump: Option<Tick>,
+    /// The ticks being run record no effects (a jump).
+    fx_quiet: bool,
 }
 
 impl Sim {
@@ -1020,9 +1159,24 @@ impl Sim {
     }
 
     fn run_manual(&mut self) {
-        while let Ok(msg) = self.rx.recv() {
-            if matches!(self.handle(msg), Flow::Stop) {
-                return;
+        loop {
+            if self.jump_ready() {
+                // A jump runs in chunks, so that a message (a stop) is heard between them.
+                self.jump_chunk();
+                while let Ok(msg) = self.rx.try_recv() {
+                    if matches!(self.handle(msg), Flow::Stop) {
+                        return;
+                    }
+                }
+                continue;
+            }
+            match self.rx.recv() {
+                Ok(msg) => {
+                    if matches!(self.handle(msg), Flow::Stop) {
+                        return;
+                    }
+                }
+                Err(_) => return,
             }
         }
     }
@@ -1038,11 +1192,27 @@ impl Sim {
                 Err(_) => return,
             }
         }
-        let period = self.config.period;
         let mut due = Instant::now();
         loop {
+            if self.jump_ready() {
+                self.jump_chunk();
+                due = Instant::now();
+                while let Ok(msg) = self.rx.try_recv() {
+                    if matches!(self.handle(msg), Flow::Stop) {
+                        return;
+                    }
+                }
+                continue;
+            }
             if !self.wait_until(due) {
                 return;
+            }
+            if std::mem::take(&mut self.interrupt) {
+                // The speed, a hold or a jump changed: the clock starts again from this moment (no burst, no owed ticks).
+                due = Instant::now();
+            }
+            if self.jump_ready() {
+                continue;
             }
             if self.held() {
                 // Held (the pause menu, or the end of a replay): no tick runs until it is released, and the clock then starts
@@ -1053,6 +1223,14 @@ impl Sim {
                 due = Instant::now();
                 continue;
             }
+            if self.speed == Speed::Max && self.config.speed_control {
+                if !self.max_pass() {
+                    return;
+                }
+                due = Instant::now();
+                continue;
+            }
+            let period = self.period;
             let pass_start = Instant::now();
             let behind = pass_start.saturating_duration_since(due);
             let owed = 1 + (behind.as_nanos() / period.as_nanos().max(1)) as u64;
@@ -1114,7 +1292,7 @@ impl Sim {
     /// Handles messages (commands still go to the world's queue) until the hold is released; false
     /// when the thread should end.
     fn wait_while_paused(&mut self) -> bool {
-        while self.held() {
+        while self.held() && !self.jump_ready() {
             match self.rx.recv() {
                 Ok(msg) => {
                     if matches!(self.handle(msg), Flow::Stop) {
@@ -1138,6 +1316,9 @@ impl Sim {
                 Ok(msg) => {
                     if matches!(self.handle(msg), Flow::Stop) {
                         return false;
+                    }
+                    if self.interrupt {
+                        return true;
                     }
                 }
                 Err(RecvTimeoutError::Timeout) => return true,
@@ -1197,9 +1378,120 @@ impl Sim {
                     self.save_at = Some((tick, reply));
                 }
             }
+            Msg::Speed(speed) => {
+                if self.config.speed_control {
+                    self.speed = speed;
+                    self.period = speed.period(self.config.period);
+                    self.interrupt = true;
+                }
+            }
+            Msg::Hold(held) => {
+                if self.config.speed_control {
+                    self.viewer_hold = held;
+                    self.interrupt = true;
+                }
+            }
+            Msg::StepHeld(n) => {
+                // Only a held replay is stepped by hand, and not under the pause menu or past its end.
+                if self.config.speed_control && self.viewer_hold {
+                    for _ in 0..n {
+                        if self.paused || self.at_feed_end() {
+                            break;
+                        }
+                        self.step_once();
+                        self.publish(Instant::now(), Duration::ZERO);
+                    }
+                }
+            }
+            Msg::RunTo(tick) => {
+                if self.config.speed_control {
+                    let tick = self.jump.map_or(tick, |old| old.max(tick));
+                    if tick <= self.world.tick() {
+                        // Nothing to run: an empty jump, ended at once.
+                        self.shared.jumps_done.fetch_add(1, Ordering::Release);
+                    } else {
+                        if self.jump.is_none() {
+                            // What was recorded before the jump is as stale as what the jump skips.
+                            lock(&self.shared.fx).clear();
+                        }
+                        self.jump = Some(tick);
+                        self.interrupt = true;
+                    }
+                }
+            }
+            Msg::Watch(player) => {
+                if self.config.speed_control {
+                    self.statics.set_local(player);
+                    // Nothing runs to carry the change to the next snapshot while the thread is held or stepped by hand.
+                    if self.held() || self.config.pacing == Pacing::Manual {
+                        self.publish(Instant::now(), Duration::ZERO);
+                    }
+                }
+            }
             Msg::Shutdown => return Flow::Stop,
         }
         Flow::Go
+    }
+
+    /// A jump waits to be run and nothing stops it: the pause menu holds it, the viewer's hold does not.
+    fn jump_ready(&self) -> bool {
+        self.jump.is_some() && !self.paused
+    }
+
+    /// Runs the jump for one [`MAX_PASS_BUDGET`] (WP13.2b), without recording effects, and publishes once. The jump
+    /// ends at its tick or the end of the feed, whichever comes first.
+    fn jump_chunk(&mut self) {
+        let Some(target) = self.jump else {
+            return;
+        };
+        let stop_at = match &self.config.feed {
+            Some(feed) => target.min(feed.end),
+            None => target,
+        };
+        let began = Instant::now();
+        let mut ran = false;
+        self.fx_quiet = true;
+        while self.world.tick() < stop_at {
+            self.step_once();
+            ran = true;
+            if began.elapsed() >= MAX_PASS_BUDGET {
+                break;
+            }
+        }
+        self.fx_quiet = false;
+        if ran {
+            self.publish(Instant::now(), Duration::ZERO);
+        }
+        if self.world.tick() >= stop_at {
+            self.jump = None;
+            self.shared.jumps_done.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// One pass at Max speed (WP13.2b): ticks for [`MAX_PASS_BUDGET`], messages heard between them, one snapshot.
+    /// False when the thread should end.
+    fn max_pass(&mut self) -> bool {
+        let began = Instant::now();
+        let mut ran = false;
+        loop {
+            while let Ok(msg) = self.rx.try_recv() {
+                if matches!(self.handle(msg), Flow::Stop) {
+                    return false;
+                }
+            }
+            if self.held() || self.jump_ready() || self.speed != Speed::Max {
+                break;
+            }
+            self.step_once();
+            ran = true;
+            if began.elapsed() >= MAX_PASS_BUDGET {
+                break;
+            }
+        }
+        if ran {
+            self.publish(Instant::now(), Duration::ZERO);
+        }
+        true
     }
 
     /// The save of the game as it stands (WP13.1e-2). Called only from [`Sim::handle`], so only between two
@@ -1227,9 +1519,10 @@ impl Sim {
         })
     }
 
-    /// No tick runs: the pause menu holds the sim, or a replay has reached the end of its log.
+    /// No tick runs: the pause menu holds the sim, the viewer holds the replay, or a replay has reached the end of
+    /// its log.
     fn held(&self) -> bool {
-        self.paused || self.at_feed_end()
+        self.paused || self.viewer_hold || self.at_feed_end()
     }
 
     fn at_feed_end(&self) -> bool {
@@ -1395,7 +1688,9 @@ impl Sim {
         );
         self.think_ais();
         let report = self.world.step();
-        self.record_fx();
+        if !self.fx_quiet {
+            self.record_fx();
+        }
         if report.placements_rejected > 0 {
             let mut kept = lock(&self.shared.rejected);
             kept.0 += u64::from(report.placements_rejected);
@@ -1483,6 +1778,7 @@ impl Sim {
             due,
             step: self.last_step,
             lag,
+            period: self.period,
         };
         Arc::get_mut(&mut next)
             .expect("a buffer taken from the pool is held by nobody else")
@@ -1494,7 +1790,7 @@ impl Sim {
         }
         // Counted when the snapshot is ready, which is when the main thread
         // can first see it.
-        if self.config.pacing == Pacing::Realtime && due.elapsed() > INTERP_DELAY {
+        if self.config.pacing == Pacing::Realtime && due.elapsed() > interp_delay(self.period) {
             self.shared.late_publishes.fetch_add(1, Ordering::Relaxed);
         }
         let old = std::mem::replace(&mut *lock(&self.shared.latest), next);
@@ -1521,17 +1817,13 @@ mod tests {
     use super::*;
 
     fn pace(due: Instant) -> Pace {
-        Pace {
-            due,
-            step: Duration::ZERO,
-            lag: Duration::ZERO,
-        }
+        Pace::at(due, TICK_PERIOD)
     }
 
     #[test]
     fn the_picture_waits_out_the_delay_then_runs_a_tick_and_holds() {
         let due = Instant::now();
-        let at = |after: Duration| interpolation_alpha(due + after, &pace(due), TICK_PERIOD);
+        let at = |after: Duration| interpolation_alpha(due + after, &pace(due));
         assert_eq!(at(Duration::ZERO), 0.0);
         assert_eq!(at(INTERP_DELAY), 0.0);
         assert!((at(INTERP_DELAY + TICK_PERIOD / 2) - 0.5).abs() < 1e-6);
@@ -1540,10 +1832,7 @@ mod tests {
         // run on past it.
         assert_eq!(at(Duration::from_secs(5)), 1.0);
         // A due time in the future (clock skew in a test) is the start.
-        assert_eq!(
-            interpolation_alpha(due, &pace(due + TICK_PERIOD), TICK_PERIOD),
-            0.0
-        );
+        assert_eq!(interpolation_alpha(due, &pace(due + TICK_PERIOD)), 0.0);
     }
 
     /// The old snapshot ends where the new one starts, so a tick that is
@@ -1553,8 +1842,8 @@ mod tests {
         let due = Instant::now();
         let next_due = due + TICK_PERIOD;
         let when = due + INTERP_DELAY + TICK_PERIOD;
-        assert_eq!(interpolation_alpha(when, &pace(due), TICK_PERIOD), 1.0);
-        assert_eq!(interpolation_alpha(when, &pace(next_due), TICK_PERIOD), 0.0);
+        assert_eq!(interpolation_alpha(when, &pace(due)), 1.0);
+        assert_eq!(interpolation_alpha(when, &pace(next_due)), 0.0);
     }
 
     #[test]

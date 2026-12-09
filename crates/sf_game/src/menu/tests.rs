@@ -879,7 +879,7 @@ fn no_action_with_a_key_is_missing_from_the_list() {
         let wanted = has_key && crate::settings::is_rebindable(action);
         assert_eq!(listed.contains(&action), wanted, "{action:?}");
     }
-    assert_eq!(listed.len(), 33);
+    assert_eq!(listed.len(), 41);
 }
 
 #[test]

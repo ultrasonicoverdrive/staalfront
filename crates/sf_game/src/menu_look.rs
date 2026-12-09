@@ -133,6 +133,38 @@ pub struct SavesLook {
     pub autosave_minutes_max: u32,
 }
 
+/// The replay's viewer (WP13.2b): the two jumps, the names of the speeds, the words of the line under the top bar and
+/// of the verdict, and the colours of the verdict.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReplayLook {
+    /// How far the short and the long jump key go, in minutes of game time.
+    pub jump_minutes: (u32, u32),
+    /// What each speed is called, slowest first, the last being Max ([`crate::sim_thread::Speed::ALL`]).
+    pub speed_labels: Vec<String>,
+    /// The text size of the verdict, logical pixels.
+    pub verdict_px: u16,
+    pub verdict_proven: Rgba,
+    pub verdict_diverged: Rgba,
+    pub verdict_unverified: Rgba,
+    /// The line while the replay runs. `{speed}` is a name of `speed_labels`, `{measured}` the speed the sim really
+    /// reaches (ticks seen per second over the 20 of 1x, `{measured}x`), `{at}` and `{total}` minutes and seconds
+    /// of game time, `{tick}` the tick, `{view}` whose view it is.
+    pub line: String,
+    /// The line while the viewer holds the replay (no speed to measure).
+    pub line_held: String,
+    /// The line while a jump runs.
+    pub line_jumping: String,
+    /// The line once the replay has ended and has its verdict.
+    pub line_ended: String,
+    /// `{n}` is the player number.
+    pub view_player: String,
+    pub view_all: String,
+    pub proven: String,
+    pub diverged: String,
+    pub unverified: String,
+}
+
 /// One row of the key list.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -264,6 +296,7 @@ pub struct MenuLook {
     pub frame_caps: Vec<Option<u32>>,
     pub defaults: Defaults,
     pub saves: SavesLook,
+    pub replay: ReplayLook,
     pub key_groups: Vec<KeyGroup>,
     pub words: Words,
 }
@@ -383,6 +416,66 @@ impl MenuLook {
                 return Err("words.save_failed and load_failed must have a {why} place".into());
             }
         }
+        let r = &self.replay;
+        if r.jump_minutes.0 == 0 || r.jump_minutes.0 >= r.jump_minutes.1 {
+            return Err(
+                "replay.jump_minutes must be above 0 and the long jump longer than the short"
+                    .into(),
+            );
+        }
+        if r.speed_labels.len() != crate::sim_thread::Speed::ALL.len()
+            || r.speed_labels.iter().any(String::is_empty)
+        {
+            return Err(format!(
+                "replay.speed_labels needs one name for each of the {} speeds",
+                crate::sim_thread::Speed::ALL.len()
+            ));
+        }
+        if r.verdict_px == 0 {
+            return Err("replay.verdict_px must be above 0".into());
+        }
+        for (name, line, places) in [
+            (
+                "line",
+                &r.line,
+                &[
+                    "{speed}",
+                    "{measured}",
+                    "{at}",
+                    "{total}",
+                    "{tick}",
+                    "{view}",
+                ][..],
+            ),
+            (
+                "line_held",
+                &r.line_held,
+                &["{at}", "{total}", "{tick}", "{view}"][..],
+            ),
+            (
+                "line_jumping",
+                &r.line_jumping,
+                &["{at}", "{total}", "{tick}", "{view}"][..],
+            ),
+            (
+                "line_ended",
+                &r.line_ended,
+                &["{at}", "{total}", "{tick}", "{view}"][..],
+            ),
+            ("view_player", &r.view_player, &["{n}"][..]),
+        ] {
+            if let Some(missing) = places.iter().find(|p| !line.contains(**p)) {
+                return Err(format!("replay.{name} must have a {missing} place"));
+            }
+        }
+        if [&r.view_all, &r.proven, &r.diverged, &r.unverified]
+            .iter()
+            .any(|w| w.is_empty())
+        {
+            return Err(
+                "replay.view_all, proven, diverged and unverified must not be empty".into(),
+            );
+        }
         let mut seen: Vec<Action> = Vec::new();
         for row in self.key_groups.iter().flat_map(|g| &g.rows) {
             if row.action == Action::Quit {
@@ -491,11 +584,12 @@ mod tests {
                 "Building and production",
                 "Selection",
                 "Saving",
+                "Replay",
                 "Window and tools"
             ]
         );
         let rows: usize = l.key_groups.iter().map(|g| g.rows.len()).sum();
-        assert_eq!(rows, 33);
+        assert_eq!(rows, 41);
         let w = &l.words;
         assert_eq!(
             (&*w.game_title, &*w.paused_title, &*w.settings_title),

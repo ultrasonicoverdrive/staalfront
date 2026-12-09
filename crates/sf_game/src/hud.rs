@@ -33,6 +33,8 @@ const MINIMAP_SIZE: f32 = 200.0;
 /// The width of the top bar and of the line under it, logical pixels, and the least it is narrowed to.
 const TOP_BAR_WIDTH: f32 = 520.0;
 const TOP_BAR_LEAST: f32 = 300.0;
+/// How far the next line under the top bar lies below the one before: its height (26) and the gap (4).
+const STRIP_STEP: f32 = 30.0;
 
 /// The width of the top bar in logical pixels for a window `screen_px` wide at UI `scale`. The bar is
 /// centred; with the sidebar on the right edge (WP11.1) it is narrowed so that it does not reach over
@@ -55,6 +57,24 @@ const OWNER_DOTS: [Color; 4] = [
     Color(240, 210, 70, 255),
     Color(80, 210, 110, 255),
 ];
+
+/// What a replay shows under the top bar (WP13.2b): its line, and once it has ended the verdict.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplayHud {
+    /// "REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0".
+    pub line: String,
+    /// The verdict, in the colour of its kind and at its text size; `None` while the replay plays.
+    pub verdict: Option<VerdictHud>,
+}
+
+/// The verdict of a replay on the screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerdictHud {
+    pub text: String,
+    pub colour: (u8, u8, u8, u8),
+    /// Logical pixels.
+    pub px: u16,
+}
 
 /// Numbers shown in the top bar.
 #[derive(Clone, Debug, Default)]
@@ -84,6 +104,8 @@ pub struct HudStats {
     /// The sidebar of this frame (WP11.1); `None` in a scene without building and production (the
     /// crowd). It then replaces the credits readout in the corner.
     pub sidebar: Option<crate::sidebar::SidebarModel>,
+    /// The lines of a replay (WP13.2b); `None` in a game that is played.
+    pub replay: Option<ReplayHud>,
 }
 
 pub struct Hud {
@@ -309,22 +331,41 @@ impl Hud {
             ),
             text,
         );
-        if let Some(line) = &stats.build_line {
-            let strip = ui.panel(Anchor::Top, (0.0, EDGE + 32.0 + 4.0), (bar_width, 26.0));
-            ui.text_in(strip, Anchor::Left, (12.0, 0.0), line, text);
-        }
-        if let Some(line) = &stats.notice_line {
-            let below = if stats.build_line.is_some() {
-                30.0
-            } else {
-                0.0
-            };
-            let strip = ui.panel(
+        // The lines under the top bar, each one strip further down: the replay's line and verdict (WP13.2b), what is
+        // being built (WP6.2), and what a save or a load did (WP13.3a).
+        let mut below = 0.0;
+        let mut strip = |ui: &mut Ui| {
+            let at = ui.panel(
                 Anchor::Top,
                 (0.0, EDGE + 32.0 + 4.0 + below),
                 (bar_width, 26.0),
             );
-            ui.text_in(strip, Anchor::Left, (12.0, 0.0), line, text);
+            below += STRIP_STEP;
+            at
+        };
+        if let Some(replay) = &stats.replay {
+            let at = strip(ui);
+            ui.text_in(at, Anchor::Left, (12.0, 0.0), &replay.line, text);
+            if let Some(v) = &replay.verdict {
+                let at = strip(ui);
+                let px = f32::from(v.px) * ui.scale();
+                let (_, text_h) = ui.measure_px(&v.text, px);
+                ui.text_px_at(
+                    at.x + 12.0 * ui.scale(),
+                    at.y + (at.h - text_h) * 0.5,
+                    &v.text,
+                    px,
+                    Color(v.colour.0, v.colour.1, v.colour.2, v.colour.3),
+                );
+            }
+        }
+        if let Some(line) = &stats.build_line {
+            let at = strip(ui);
+            ui.text_in(at, Anchor::Left, (12.0, 0.0), line, text);
+        }
+        if let Some(line) = &stats.notice_line {
+            let at = strip(ui);
+            ui.text_in(at, Anchor::Left, (12.0, 0.0), line, text);
         }
         self.sidebar_actions = draw_panels(
             ui,

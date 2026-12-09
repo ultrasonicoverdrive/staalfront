@@ -95,6 +95,28 @@
         notice_ms: 3000,
         autosave_minutes_max: 60,
     ),
+    // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time
+    // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line under the top bar says
+    // `{speed}` (asked), `{measured}` (what the sim really reaches: ticks seen per second over the 20 of 1x, with an x
+    // after it), `{at}` of `{total}` minutes and seconds of game time, the `{tick}` and `{view}`. The verdict is said at
+    // the end of the replay, in the colour of its kind.
+    replay: (
+        jump_minutes: (1, 5),
+        speed_labels: ["0.5x", "1x", "2x", "4x", "8x", "max"],
+        verdict_px: 22,
+        verdict_proven: (140, 220, 150, 255),
+        verdict_diverged: (255, 110, 100, 255),
+        verdict_unverified: (255, 200, 110, 255),
+        line: "REPLAY {speed} ({measured}) · {at} / {total} · tick {tick} · {view}",
+        line_held: "REPLAY paused · {at} / {total} · tick {tick} · {view}",
+        line_jumping: "REPLAY jumping · {at} / {total} · tick {tick} · {view}",
+        line_ended: "REPLAY ended · {at} / {total} · tick {tick} · {view}",
+        view_player: "view: player {n}",
+        view_all: "view: whole map",
+        proven: "Replay complete",
+        diverged: "Replay diverged at the end: this build plays the game differently",
+        unverified: "Replay complete: the file has no checksum, nothing was checked",
+    ),
     // The rows of the key list, grouped. `label` is what the player reads.
     key_groups: [
         (title: "Camera", rows: [
@@ -136,6 +158,16 @@
         (title: "Saving", rows: [
             (action: QuickSave, label: "Quick save"),
             (action: QuickLoad, label: "Quick load"),
+        ]),
+        (title: "Replay", rows: [
+            (action: ReplayPause, label: "Pause / go on"),
+            (action: ReplaySlower, label: "Slower"),
+            (action: ReplayFaster, label: "Faster"),
+            (action: ReplayStep, label: "Step one tick"),
+            (action: ReplayJumpShort, label: "Jump forward (short)"),
+            (action: ReplayJumpLong, label: "Jump forward (long)"),
+            (action: ReplayRestart, label: "Play again"),
+            (action: ReplayWatch, label: "Whose view"),
         ]),
         (title: "Window and tools", rows: [
             (action: ToggleFullscreen, label: "Fullscreen"),

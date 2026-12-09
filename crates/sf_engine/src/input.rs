@@ -36,6 +36,22 @@ pub enum Action {
     QuickLoad,
     /// Plays the audio test sound (engine smoke test, not a game command).
     PlayTestSound,
+    /// A replay (WP13.2b): hold it or let it go on.
+    ReplayPause,
+    /// A replay: the next slower speed.
+    ReplaySlower,
+    /// A replay: the next faster speed.
+    ReplayFaster,
+    /// A replay: step one tick (this holds the replay if it runs).
+    ReplayStep,
+    /// A replay: jump forward by the short jump of `menu_look.ron` (one minute).
+    ReplayJumpShort,
+    /// A replay: jump forward by the long jump of `menu_look.ron` (five minutes).
+    ReplayJumpLong,
+    /// A replay: start it again from the file.
+    ReplayRestart,
+    /// A replay: whose fog is shown next (each player in turn, then the whole map).
+    ReplayWatch,
     Quit,
     /// Order the selected units to the cursor (right-click). A game action
     /// named here so that it is rebindable like the rest (WP3.4).
@@ -103,7 +119,7 @@ impl Action {
         Action::Group9,
     ];
 
-    pub const ALL: [Action; 39] = [
+    pub const ALL: [Action; 47] = [
         Action::CameraZoomIn,
         Action::CameraZoomOut,
         Action::CameraPanLeft,
@@ -119,6 +135,14 @@ impl Action {
         Action::QuickSave,
         Action::QuickLoad,
         Action::PlayTestSound,
+        Action::ReplayPause,
+        Action::ReplaySlower,
+        Action::ReplayFaster,
+        Action::ReplayStep,
+        Action::ReplayJumpShort,
+        Action::ReplayJumpLong,
+        Action::ReplayRestart,
+        Action::ReplayWatch,
         Action::Quit,
         Action::OrderMove,
         Action::OrderQueue,
