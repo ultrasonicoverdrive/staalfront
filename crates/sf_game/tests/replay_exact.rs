@@ -1,0 +1,523 @@
+//! The exact replay of a save file on the game's sim thread (WP13.2a, `docs/rules/save.md` "WP13.2").
+//!
+//! Every test makes its own save file: a game is played on a sim thread with manual pacing (a computer opponent
+//! and a scripted human on `m1_ai`), saved with `SimHandle::save`, made into a file with `savefile::write_bytes`,
+//! read with `savefile::read_log` and replayed on a second thread with [`SimConfig::feed`]. No file and no
+//! checksum of a match is pinned (a change of the save format must not break a test here).
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use sf_data::map::Map;
+use sf_data::units::UnitDefs;
+use sf_game::sim_thread::{
+    Feed, ReplayVerdict, SaveParts, SimConfig, SimExit, SimHandle, SimSaveError,
+};
+use sf_game::{bench_scene, matchplay, playfield, record};
+use sf_headless::savefile::{self, Header, Identity, LoggedCommand, SaveKind};
+use sf_sim::{Cell, Command, Kind, PlayerId, Tick, World};
+
+const WAIT: Duration = Duration::from_secs(120);
+const ME: PlayerId = PlayerId(0);
+
+fn assets() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+fn match_file(name: &str) -> PathBuf {
+    matchplay::file_path(Some(Path::new(name)), &assets())
+}
+
+/// The world of `file` before its starting objects and its first tick, and its fresh AIs: what a load builds.
+fn fresh(file: &Path) -> (World, Vec<sf_ai::Ai>) {
+    let assets = assets();
+    let def = matchplay::load(file).unwrap();
+    let map = Map::load(&matchplay::map_dir(&def, &assets)).unwrap();
+    let cells = map.size_in_cells();
+    let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
+    let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
+    let world = matchplay::configure(world, &def, &defs).unwrap();
+    let ais = matchplay::ais(&def, &defs, &assets).unwrap();
+    (world, ais)
+}
+
+/// What `runner::match_scene` hands the sim thread: the fresh world with the starting objects and one tick run.
+fn game(file: &Path) -> (World, Vec<sf_ai::Ai>) {
+    let assets = assets();
+    let def = matchplay::load(file).unwrap();
+    let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
+    let (mut world, ais) = fresh(file);
+    matchplay::schedule(&mut world, &def, &defs).unwrap();
+    world.step();
+    (world, ais)
+}
+
+fn identity(file: &Path, world: &World) -> Identity {
+    let name = record::match_path_text(file, &assets());
+    Identity::of(SaveKind::Match, &name, None, 0, world)
+}
+
+fn config() -> SimConfig {
+    SimConfig {
+        saves: true,
+        ..SimConfig::manual()
+    }
+}
+
+/// The game being played: a thread with the AI of the match file, stepped by hand.
+fn play_thread(file: &Path) -> SimHandle {
+    let (world, ais) = game(file);
+    SimHandle::spawn_with_ais(world, config(), ais).unwrap()
+}
+
+/// Steps until the world has run `tick` ticks.
+fn step_to(sim: &SimHandle, tick: u64) {
+    let now = sim.latest().tick().0;
+    assert!(now <= tick, "at {now}, asked for {tick}");
+    if now < tick {
+        sim.advance(u32::try_from(tick - now).unwrap());
+        sim.wait_for_tick(Tick(tick), WAIT).expect("the ticks ran");
+    }
+}
+
+/// The save file of `parts` for the match `file`.
+fn file_of(file: &Path, parts: &SaveParts) -> Vec<u8> {
+    let (world, _) = fresh(file);
+    savefile::write_bytes(
+        &identity(file, &world),
+        parts.rules_digest,
+        parts.tick,
+        parts.checksum,
+        &parts.world,
+        &parts.ais,
+        &parts.log,
+        &[],
+    )
+    .unwrap()
+}
+
+/// What the game reads of a save file for a replay.
+fn read(
+    file: &Path,
+    bytes: &[u8],
+) -> Result<(Header, Vec<LoggedCommand>), savefile::SaveFileError> {
+    let (world, _) = fresh(file);
+    savefile::read_log(bytes, &identity(file, &world), world.rules_digest())
+}
+
+/// The feed of a save file: its log, up to its tick, with its checksum.
+fn feed_of(header: &Header, log: Vec<LoggedCommand>) -> Feed {
+    Feed {
+        log,
+        end: header.tick,
+        expect: Some(header.checksum),
+    }
+}
+
+/// A replay thread on the match `file`: the AIs of the match are handed over (a replay must not run them).
+fn replay_thread(file: &Path, feed: Feed, base: SimConfig) -> SimHandle {
+    let (world, ais) = game(file);
+    SimHandle::spawn_with_ais(
+        world,
+        SimConfig {
+            feed: Some(feed),
+            ..base
+        },
+        ais,
+    )
+    .unwrap()
+}
+
+/// The ticks in `from..to` after which the checksums of `a` and `b` differ, or are missing.
+fn differing(a: &SimExit, b: &SimExit, from: u64, to: u64) -> Vec<u64> {
+    (from..to)
+        .filter(|&t| {
+            let (x, y) = (a.checksum_after(Tick(t)), b.checksum_after(Tick(t)));
+            x.is_none() || x != y
+        })
+        .collect()
+}
+
+/// The human's opening on `m1_ai`: `(tick it is sent at, tick it runs at, command)`. Each runs three ticks after it
+/// arrives, so that for three ticks it waits in the world's queue (pending commands are in the checksum): a replay
+/// that hands it over a tick early or late, or for another tick, has other checksums.
+fn script(file: &Path) -> Vec<(u64, u64, Command)> {
+    let (world, _) = game(file);
+    let defs = UnitDefs::load(&assets().join("config"), &assets()).unwrap();
+    let kind = |role: &str| Kind(defs.kind_of(role).unwrap());
+    let site = |role: &str, from_x: u32| {
+        let k = kind(role);
+        (from_x..40u32)
+            .flat_map(|x| (54..86u32).map(move |y| Cell::new(x, y)))
+            .find(|&c| world.preview_placement(k, c, ME).verdict.is_ok())
+            .expect("a site")
+    };
+    let power = site("power_plant", 0);
+    let second = site("power_plant", power.x + 4);
+    vec![
+        (
+            5,
+            8,
+            Command::BuildStructure {
+                kind: kind("power_plant"),
+                cell: power,
+            },
+        ),
+        (
+            90,
+            93,
+            Command::BuildStructure {
+                kind: kind("power_plant"),
+                cell: second,
+            },
+        ),
+        (140, 143, Command::Stop { ids: Vec::new() }),
+        (301, 304, Command::Stop { ids: Vec::new() }),
+    ]
+}
+
+/// Plays `file` on `sim` to `to`, sending each command of `script` when the world stands at its tick.
+fn play(sim: &SimHandle, script: &[(u64, u64, Command)], to: u64) {
+    for (at, runs, command) in script {
+        if *at >= sim.latest().tick().0 && *at <= to {
+            step_to(sim, *at);
+            sim.send_at(Tick(*runs), ME, command.clone());
+        }
+    }
+    step_to(sim, to);
+}
+
+/// The game of the tests: `m1_ai` played to `at` with the scripted human, saved there. Returns the save, the file
+/// and the exit of the thread that played on to `at + 40` (its history covers the saved ticks).
+fn saved_game(at: u64) -> (SaveParts, Vec<u8>, SimExit, PathBuf) {
+    let file = match_file("m1_ai");
+    let sim = play_thread(&file);
+    let script = script(&file);
+    play(&sim, &script, at);
+    let parts = sim.save(WAIT).unwrap();
+    let mut sim = sim;
+    step_to(&sim, at + 40);
+    let exit = sim.stop().clone();
+    assert!(!exit.panicked);
+    let bytes = file_of(&file, &parts);
+    (parts, bytes, exit, file)
+}
+
+// --- The proof ---------------------------------------------------------------------------------------------
+
+/// A save of `m1_ai` (a computer opponent and a scripted human, 5 human commands and the AI's own in the log)
+/// replays on a second thread with the checksum of the game after every tick up to the save, and the verdict is
+/// `Proven`. The AIs are handed to the replay thread and do not run.
+#[test]
+fn a_save_replays_on_the_sim_thread_to_its_checksum() {
+    let at = 400;
+    let (parts, bytes, played, file) = saved_game(at);
+    let (header, log) = read(&file, &bytes).unwrap();
+    assert_eq!(header.tick, Tick(at));
+    let humans = log.iter().filter(|c| c.player == ME).count();
+    let ais = log.iter().filter(|c| c.player != ME).count();
+    assert!(humans >= 3 && ais >= 1, "{humans} human, {ais} AI commands");
+    // Some command arrived before the tick it runs at: the queue holds it for a while.
+    assert!(log.iter().any(|c| c.arrived < c.effective));
+
+    let mut sim = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+    assert_eq!(sim.replay_verdict(), None, "nothing is said before the end");
+    step_to(&sim, at);
+    assert_eq!(sim.replay_verdict(), Some(ReplayVerdict::Proven));
+    assert_eq!(sim.counters().thinks, 0, "no AI thinks in a replay");
+    // Held at its end: five more ticks asked for by hand run none (the save answers after them, in order).
+    sim.advance(5);
+    let _ = sim.save(WAIT);
+    assert_eq!(sim.latest().tick(), Tick(at));
+    assert_eq!(sim.replay_verdict(), Some(ReplayVerdict::Proven));
+    let exit = sim.stop().clone();
+    assert!(!exit.panicked);
+    assert_eq!(exit.checksums_start, Tick(0));
+    let wrong = differing(&exit, &played, 0, at);
+    assert!(
+        wrong.is_empty(),
+        "{} of {at} ticks differ, the first {:?}",
+        wrong.len(),
+        wrong.first()
+    );
+    assert_eq!(exit.ticks, at);
+    // The verdict is the save's own checksum, not one of the history: `World::checksum` at the save point.
+    assert_eq!(parts.checksum, header.checksum);
+}
+
+/// A command that arrives at the save tick (sent after its step, before the save) is in the save's checksum and
+/// log, but not in the checksum the step reported. The verdict is made after the feed of that tick, so it is
+/// `Proven`; a verdict made from the step's own checksum would never be.
+#[test]
+fn the_verdict_compares_at_the_save_point_not_the_last_step() {
+    let at = 300;
+    let file = match_file("m1_ai");
+    let mut sim = play_thread(&file);
+    step_to(&sim, at);
+    // Arrives at tick `at`, runs at `at + 2`: waiting in the queue at the save point.
+    sim.send_at(Tick(at + 2), ME, Command::Stop { ids: Vec::new() });
+    let parts = sim.save(WAIT).unwrap();
+    assert_eq!(parts.tick, Tick(at));
+    let last = parts.log.last().unwrap();
+    assert_eq!((last.arrived, last.player), (Tick(at), ME));
+    let played = sim.stop().clone();
+    assert_ne!(
+        played.checksum_after(Tick(at - 1)),
+        Some(parts.checksum),
+        "the save's checksum has the waiting command, the step's has not"
+    );
+
+    let bytes = file_of(&file, &parts);
+    let (header, log) = read(&file, &bytes).unwrap();
+    let mut replay = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+    step_to(&replay, at);
+    assert_eq!(replay.replay_verdict(), Some(ReplayVerdict::Proven));
+    let exit = replay.stop().clone();
+    assert_eq!(
+        exit.checksum_after(Tick(at - 1)),
+        played.checksum_after(Tick(at - 1)),
+        "the last step's own checksum is the same in both"
+    );
+}
+
+/// A replay runs no AI and takes no command: the AIs handed to it never think, a `send` changes no checksum and is
+/// counted, and a save of a replay is refused as a save outside a match is.
+#[test]
+fn a_replay_runs_no_ai_and_takes_no_command() {
+    let end = 200;
+    let file = match_file("m1_ai");
+    let (header, log) = {
+        let (_, bytes, _, _) = saved_game(end);
+        read(&file, &bytes).unwrap()
+    };
+    let quiet = {
+        let mut sim = replay_thread(&file, feed_of(&header, log.clone()), config());
+        step_to(&sim, end);
+        sim.stop().clone()
+    };
+
+    let mut sim = replay_thread(&file, feed_of(&header, log), config());
+    for n in 1..=3u64 {
+        step_to(&sim, 20 * n);
+        // A command from the keyboard in a replay: dropped.
+        sim.send(
+            ME,
+            Command::Stop {
+                ids: vec![sf_sim::EntityId::new(1, 0)],
+            },
+        );
+        sim.send_at(
+            Tick(20 * n + 5),
+            PlayerId(1),
+            Command::Stop { ids: Vec::new() },
+        );
+    }
+    step_to(&sim, end);
+    assert_eq!(
+        sim.save(WAIT).unwrap_err(),
+        SimSaveError::NotAMatch,
+        "a replay is not saved, though the thread was made for a match"
+    );
+    let counters = sim.counters();
+    assert_eq!(counters.thinks, 0);
+    let exit = sim.stop().clone();
+    assert_eq!(counters.refused_in_replay, 6);
+    assert!(differing(&exit, &quiet, 0, end).is_empty());
+    assert_eq!(counters.late_commands, 0);
+}
+
+/// A log that is not the game's is not proven: a command left out, a command changed, a command for a tick that
+/// has run (refused by the world, said at once).
+#[test]
+fn a_changed_log_is_diverged_not_proven() {
+    let at = 300;
+    let (_, bytes, _, file) = saved_game(at);
+    let (header, log) = read(&file, &bytes).unwrap();
+    let verdict = |log: Vec<LoggedCommand>, to: u64| {
+        let mut sim = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+        step_to(&sim, to);
+        let v = sim.replay_verdict();
+        sim.stop();
+        v
+    };
+    assert_eq!(verdict(log.clone(), at), Some(ReplayVerdict::Proven));
+
+    let diverged = |v: Option<ReplayVerdict>| match v {
+        Some(ReplayVerdict::Diverged { expected, got }) => {
+            assert_eq!(expected, header.checksum);
+            assert_ne!(got, expected);
+        }
+        other => panic!("expected a divergence, got {other:?}"),
+    };
+    // One of the human's commands left out.
+    let human = log.iter().position(|c| c.player == ME).unwrap();
+    let mut dropped = log.clone();
+    dropped.remove(human);
+    diverged(verdict(dropped, at));
+    // A build run 290 ticks later than it did: it has hardly begun at the end, so the world is another one.
+    let build = log
+        .iter()
+        .position(|c| c.player == ME && matches!(c.command, Command::BuildStructure { .. }))
+        .unwrap();
+    let mut later = log.clone();
+    later[build].effective = Tick(at - 1);
+    diverged(verdict(later, at));
+    // A command for another cell.
+    let mut elsewhere = log.clone();
+    if let Command::BuildStructure { cell, .. } = &mut elsewhere[build].command {
+        *cell = Cell::new(cell.x + 1, cell.y);
+    }
+    diverged(verdict(elsewhere, at));
+
+    // A command the world refuses (for a tick that has run) ends the proof at once, long before the end.
+    let mut past = log;
+    let arrived = Tick(50);
+    past.insert(
+        0,
+        LoggedCommand {
+            arrived,
+            effective: Tick(10),
+            player: ME,
+            command: Command::Stop { ids: Vec::new() },
+        },
+    );
+    past.sort_by_key(|c| c.arrived);
+    let sim = replay_thread(&file, feed_of(&header, past), SimConfig::manual());
+    step_to(&sim, 60);
+    match sim.replay_verdict() {
+        Some(ReplayVerdict::Diverged { .. }) => {}
+        other => panic!("a refused command is a divergence, got {other:?}"),
+    }
+    step_to(&sim, at);
+    assert!(
+        matches!(sim.replay_verdict(), Some(ReplayVerdict::Diverged { .. })),
+        "and it stays one at the end"
+    );
+}
+
+/// The log of a game that was saved, loaded, played on and saved again is the full log since tick 0: its replay
+/// from tick 0 is proven.
+#[test]
+fn the_log_of_a_loaded_and_continued_game_replays_from_tick_zero() {
+    let file = match_file("m1_ai");
+    let (first_at, second_at) = (250, 520);
+    let sim = play_thread(&file);
+    let script = script(&file);
+    play(&sim, &script, first_at);
+    let first = sim.save(WAIT).unwrap();
+    drop(sim);
+
+    // Loaded as `sf_game --load` loads it, played on with the rest of the script, saved again.
+    let (world, ais) = fresh(&file);
+    let loaded = savefile::load(
+        &file_of(&file, &first),
+        &identity(&file, &world),
+        world,
+        ais,
+    )
+    .unwrap();
+    let back = SimHandle::spawn_restored(loaded.world, config(), loaded.ais, loaded.log).unwrap();
+    play(&back, &script, second_at);
+    let second = back.save(WAIT).unwrap();
+    assert!(
+        second.log.len() > first.log.len(),
+        "the loaded game logged on"
+    );
+    let bytes = file_of(&file, &second);
+    let (header, log) = read(&file, &bytes).unwrap();
+    assert_eq!(log.len(), second.log.len());
+    assert_eq!(&log[..first.log.len()], &first.log[..]);
+
+    let mut replay = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+    step_to(&replay, second_at);
+    assert_eq!(replay.replay_verdict(), Some(ReplayVerdict::Proven));
+    replay.stop();
+}
+
+/// A replay with its own clock holds at its end: the thread runs no tick after `end`, whatever is sent to it,
+/// and goes on saying the same verdict.
+#[test]
+fn a_replay_holds_at_its_end() {
+    let file = match_file("m1_ai");
+    let (_, bytes, _, _) = saved_game(120);
+    let (header, log) = read(&file, &bytes).unwrap();
+    let clock = SimConfig {
+        period: Duration::from_millis(1),
+        start_paused: true,
+        ..SimConfig::realtime()
+    };
+    let mut sim = replay_thread(&file, feed_of(&header, log), clock);
+    sim.start();
+    sim.wait_for_tick(header.tick, WAIT).expect("the end");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(sim.latest().tick(), header.tick, "no tick after the end");
+    assert_eq!(sim.replay_verdict(), Some(ReplayVerdict::Proven));
+    // Neither a release of the hold nor a command moves it.
+    sim.set_paused(false);
+    sim.send(ME, Command::Stop { ids: Vec::new() });
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(sim.latest().tick(), header.tick);
+    assert_eq!(sim.counters().ticks, header.tick.0 - 1);
+    assert_eq!(sim.counters().refused_in_replay, 1);
+    sim.stop();
+}
+
+/// A replay that ends where it starts (a save at tick 1) is judged at once, before any tick.
+#[test]
+fn a_replay_of_a_save_at_the_first_tick_is_judged_at_the_start() {
+    let file = match_file("m1_ai");
+    let sim = play_thread(&file);
+    let parts = sim.save(WAIT).unwrap();
+    assert_eq!(parts.tick, Tick(1));
+    let (header, log) = read(&file, &file_of(&file, &parts)).unwrap();
+    let mut replay = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+    replay.advance(5);
+    let snap = replay.wait_for_tick(Tick(1), WAIT).unwrap();
+    assert_eq!(snap.tick(), Tick(1));
+    // The thread answers a message in order, so the verdict is there once the save answers.
+    let _ = replay.save(WAIT);
+    assert_eq!(replay.replay_verdict(), Some(ReplayVerdict::Proven));
+    assert_eq!(replay.stop().ticks, 1, "not a tick was run");
+}
+
+/// The first divergence stays: a command the world refuses at tick 50 says `Diverged` at once, and the log is
+/// otherwise the game's own (an empty `Stop` changes nothing), so the world at the save point matches the stored
+/// checksum. Without the guard in `say_verdict` the end would overwrite the early word with `Proven`.
+#[test]
+fn the_first_divergence_stays_when_the_end_matches() {
+    let at = 300;
+    let (_, bytes, _, file) = saved_game(at);
+    let (header, mut log) = read(&file, &bytes).unwrap();
+    let late = |log: Vec<LoggedCommand>, to: u64| {
+        let mut sim = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+        step_to(&sim, to);
+        let v = sim.replay_verdict();
+        sim.stop();
+        v
+    };
+    // Control: the refused command alone does not change the end, so the unchanged rest is proven.
+    assert_eq!(late(log.clone(), at), Some(ReplayVerdict::Proven));
+    log.push(LoggedCommand {
+        arrived: Tick(50),
+        effective: Tick(10),
+        player: ME,
+        command: Command::Stop { ids: Vec::new() },
+    });
+    log.sort_by_key(|c| c.arrived);
+    let sim = replay_thread(&file, feed_of(&header, log), SimConfig::manual());
+    step_to(&sim, 60);
+    let early = sim.replay_verdict();
+    match early {
+        Some(ReplayVerdict::Diverged { expected, got }) => {
+            assert_eq!(expected, header.checksum);
+            assert_ne!(got, expected, "the early word carries the world of tick 50");
+        }
+        other => panic!("a refused command is a divergence, got {other:?}"),
+    }
+    step_to(&sim, at);
+    assert_eq!(
+        sim.replay_verdict(),
+        early,
+        "the end does not replace the first divergence"
+    );
+}

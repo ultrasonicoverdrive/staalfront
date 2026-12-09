@@ -229,7 +229,7 @@ fn the_sandbox_the_crowd_and_a_replay_refuse_saving_and_loading() {
         format!(
             "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
              game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-             ticks: 10, recorded: [])",
+             ticks: 100, recorded: [])",
             assets.replace('\\', "/")
         ),
     )

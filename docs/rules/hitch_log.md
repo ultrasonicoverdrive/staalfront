@@ -12,7 +12,7 @@ measurement shows. The laptop run of 11-11-2026 showed nothing to fix and Tijmen
 |---|---|
 | `--hitch-log FILE` | writes the hitch log (JSON, below) when the game ends. Works in every scene. |
 | `--record FILE` | with `--match`: writes every command of the play as an `sf_headless` scenario when the game ends. |
-| `--replay FILE` | with `--match`: sends the commands of a record into the running game at the ticks they ran at. |
+| `--replay FILE` | with `--match`: plays a record (or a save file, `save.md` "WP13.2") from the match's start, tick-exact: the sim thread feeds the commands at the tick each arrived at, and holds at the record's last tick. |
 
 The exit summary (always printed) has a line `summary: hitches: ...` with the total number of frames, the number over
 `sf_game::bench::HITCH_MS` (25 ms) and over 50 ms, with and without the first `WARMUP_FRAMES` (90) frames, the longest frame, the
@@ -103,5 +103,8 @@ Scenario(
   has no `ai` block: `sf_headless FILE` replays it **without** the AI and to the same checksum at every tick
   (`tests/ai_in_game.rs`, `a_recorded_match_with_an_ai_replays_without_the_ai_to_the_same_checksum_at_every_tick`). `sf_game --replay` of such
   a record does not run the AIs of the match file (they would play on top of the record).
-* `--replay` is not tick-exact: the game's sim has its own clock and the commands are sent a tick ahead of the snapshot, like a player's.
-  It is for repeating a play for a measurement, not for checksums.
+* `--replay` is tick-exact since WP13.2a: the sim thread feeds each command at the tick it arrived at, as `sf_headless` does, so a replayed record has the
+  checksum of the recorded game after every tick (`tests/record_replay.rs`, `a_record_replays_tick_exact_on_the_sim_thread`; through the runner,
+  `runner/replay_tests.rs`). The game holds at the record's last tick (`ticks:` in the file), so a measurement run longer than the record sees a still
+  world after it; the old replay went on without commands. The AIs of the match file do not run. A record has no checksum, so nothing says it was played
+  right (`Unverified`); a save file does (`docs/rules/save.md` "WP13.2").

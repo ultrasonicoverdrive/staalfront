@@ -4333,3 +4333,12 @@ In-game saving. Rules, files, gaps: `docs/rules/save.md` "WP13.3a" and `docs/rul
 * **Checked.** 48 CI scenarios with `--expect` in release: all unchanged. `sf_game` lib tests, clippy. Mutations tried and caught: interval ignored, rotation overwriting the newest, quick load taking the oldest, a refused load restarting the game, saving allowed in a replay, a save that adds a command to the sim (see the PR).
 * **Gaps.** No settings-menu row for the interval (file only); the "Game saved" line is tested, not photographed; the autosave files have fixed names (`auto1` to `auto3`); which one is newest, and which one is overwritten next, is decided by their modification times, so a clock that goes back confuses both; no load list or migration (WP13.3b).
 * **Sweep round (04-12-2026).** Pending saves are reported at a scene change; F5 then F9 before the answer is refused ("A save is still being made"); no save after the match result; a rebinding key is not a quick key; the key mapping is a tested function; the determinism test compares command logs entry by entry; `save_quick.rs` removed (it only called WP13.1 code). Autosave write on the render thread: 1.1 to 2.8 ms on `m1` (`docs/rules/save.md`).
+
+### WP13.2a notes: the exact replay of a save file or a record (05-12-2026)
+
+`sf_game --match --replay FILE` plays a game from its start with its own commands, tick for tick, and says whether this build plays it to the end the file says. No UI. Rules, tests, gaps: `docs/rules/save.md` "WP13.2". `sf_sim`, `sf_ai`, the save format and every `.expected` are untouched.
+
+* **Built.** `SimConfig::feed` (`Feed`: log, end tick, expected checksum), the feed at the top of `step_once`, the hold at the end, `SimHandle::replay_verdict()` (`Proven`, `Diverged`, `Unverified`) and `SimCounters::refused_in_replay`; `savefile::read_log` (the checks of `load` without a restore); `runner/replay.rs` (`prepare_replay`, the file read, the verdict said once); `record::feed` (a record as a feed). `feed_replay` is gone.
+* **Changed behaviour.** `--replay play.ron` is tick-exact now and holds at the record's last tick (it went on without commands before); the AIs of the match file still do not run.
+* **Gaps.** The player can still order and build in a replay (the thread drops it, nothing blocks the input; 13.2b); the verdict is on the console only; no speeds; a refused replay from a menu is not built (13.2c); one end checksum says that a replay diverged, not where.
+

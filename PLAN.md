@@ -188,6 +188,8 @@ the engine demo (milestone M0) demonstrably runs does phase 2 begin.
 
 **Done when:** CI green on two OSes; `sf_math` bit-identical on Linux and Windows.
 
+_Note 08-12-2026 (decision Tijmen, CI layout): a pull request runs the lint and the workspace tests on Linux only, split over five parallel test groups (`ci.yml` job `test`); a push to main runs them on Linux and Windows. The headless scenarios and the Linux/Windows checksum comparison still run on both systems for every pull request. Reason: a PR waited 1.5–3 hours for the serial `cargo test --workspace` (about 74 min on Linux, 96 min on Windows for PR #190). A Windows-only failure in the workspace tests now shows on main after the merge and is fixed in the next night._
+
 ### Phase 1 — Engine
 A thin, own engine (§1.0) with everything the game will need later, tested
 with placeholders. Engine crates know no game rules: no "tank", no
@@ -601,6 +603,8 @@ See §9 for the design.
   *WP13.1e-3 (28-11-2026): done, and with it **13.1e**: `sf_game --save-at TICK FILE` saves a match at the save point of that tick and plays on, `--load FILE` plays a match from its save (no UI); the file is written off the sim thread and atomically; section `H` (host version 2) holds the ghosts and the camera; the runner's view caches and the announcer start blank on a load; a refused load leaves the running game untouched (`docs/rules/save.md`, "Saving and loading in the game"). **Still open**: 13.1h (hand-made files, the generation check of remembered AI ids) and the UI WP (saving from a menu, file places and names).*
   *WP13.1h (29-11-2026): done: the 13.1h points in one table in `docs/rules/save.md` ("WP13.1h: hand-made files"); route ticket 0, future AI ids and a match path outside the assets refused; a seeded mutation sweep over real saves (each loaded mutant run, saved, reloaded and run again to the same checksum, with a time limit per mutant) found no failure. Nothing left for a 13.1h-2.*
 - WP13.2 Replays = start state + command log; playback at various speeds.
+  *WP13.2 split and decisions (orchestrator, 05-12-2026, from the design memo of `onderzoeker`; a proposal holds without Tijmen's answer): the save file (`.sfsg`) is the player's replay format; `--record` files stay a developer tool but go through the same exact feed; no rewind in 13.2. Split: **13.2a** the exact replay on the sim thread, no UI (`SimConfig::feed`, `savefile::read_log`, `--replay` of a save file or a record, the verdict `Proven`/`Diverged`/`Unverified`); **13.2b** speeds, step, jump, the HUD line, blocked input, the fog choice; **13.2c** `last_match.sfsg` and the menu entry, after WP13.3b.*
+  *WP13.2a (05-12-2026): done: `sf_game --match --replay FILE` plays a save file or a record tick-exact from the match's start, without AIs; a save file is checked as a load checks it before any tick runs and proven against its stored checksum at its tick (`docs/rules/save.md` "WP13.2"). **Still open in 13.2**: 13.2b and 13.2c.*
 - WP13.3 Quick save, autosave, version migration of save files.
   *Split (orchestrator, 02-12-2026): **13.3a** in-game quick save (F5), quick load (F9), a rotating autosave and two pause-menu entries, no change to the save format (`docs/rules/save.md` "WP13.3a"); **13.3b** a load list with names and dates, and version migration of old save files.*
 
