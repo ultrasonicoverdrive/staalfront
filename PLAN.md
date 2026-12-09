@@ -188,6 +188,8 @@ the engine demo (milestone M0) demonstrably runs does phase 2 begin.
 
 **Done when:** CI green on two OSes; `sf_math` bit-identical on Linux and Windows.
 
+_Note 08-12-2026 (decision Tijmen, CI layout): a pull request runs the lint and the workspace tests on Linux only, split over five parallel test groups (`ci.yml` job `test`); a push to main runs them on Linux and Windows. The headless scenarios and the Linux/Windows checksum comparison still run on both systems for every pull request. Reason: a PR waited 1.5–3 hours for the serial `cargo test --workspace` (about 74 min on Linux, 96 min on Windows for PR #190). A Windows-only failure in the workspace tests now shows on main after the merge and is fixed in the next night._
+
 ### Phase 1 — Engine
 A thin, own engine (§1.0) with everything the game will need later, tested
 with placeholders. Engine crates know no game rules: no "tank", no
