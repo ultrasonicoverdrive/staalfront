@@ -342,6 +342,34 @@ tick 100 in the top bar): `pause_menu_no_save_t00100.jpg` shows "Load latest sav
 `pause_menu_with_save_t00100.jpg` the same with a `quick.sfsg` there, so the entry is live. Neither shows the "Game saved" line:
 the screenshot run holds the game and clicks nothing (the line is tested through the menu model, not seen in a picture).
 
+## Watching a replay (WP13.2b)
+
+`sf_game --match --replay FILE` (WP13.2a) now has keys and a line on the screen. The keys are in the key list under **Replay** (eight more
+rows: the list has 41 rows now, pinned by `the_shipped_look_is_pinned` and `the_replay_keys_are_pinned`) and work in a frame where no menu is open; they are
+read from `input.ron` (`Action::Replay*`) and can be rebound like the others.
+
+| Key | Action | Does |
+|---|---|---|
+| Space | `ReplayPause` | holds or lets go of the replay (the viewer's hold) |
+| `-` / `+` (also numpad) | `ReplaySlower` / `ReplayFaster` | 0.5x, 1x, 2x, 4x, 8x, max |
+| `.` | `ReplayStep` | holds the replay and steps one tick |
+| Page Down / End | `ReplayJumpShort` / `ReplayJumpLong` | jump 1 / 5 minutes of game time forward (never past the end) |
+| Home | `ReplayRestart` | plays the replay again from its start (the same file, through the same load path) |
+| Tab | `ReplayWatch` | the next view: the local player, each other player, the whole map, the local player again |
+
+* **The viewer's hold and the pause menu's hold are separate.** Closing the pause menu does not let go of a replay the viewer paused, and Space
+  does not let go of an open pause menu (`closing_the_pause_menu_does_not_resume_a_replay_the_viewer_paused`).
+* **The line** under the top bar: `REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0` (asked speed, measured speed = ticks seen in the last
+  second over 20, game time of the file, tick, whose view), `REPLAY paused ...`, `REPLAY jumping ...`, `REPLAY ended ...`. At the end the verdict is
+  drawn in 22 px: "Replay complete" (green), "Replay diverged at the end: this build plays the game differently" (red) or, for a record, "Replay complete:
+  the file has no checksum, nothing was checked" (amber). All words, the speed labels, the colours and the two jump lengths are the `replay` block of
+  `menu_look.ron` (pinned by `the_shipped_look_is_pinned`, refused when broken by `a_replay_block_that_cannot_work_is_refused`).
+* **Nothing is played in a replay.** The sidebar, the credits, the production lines, the repair and sell modes, building, production and the order
+  keys and clicks are skipped (`no_order_build_or_production_leaves_a_replay`); the sim thread still drops a command that arrives.
+* **The announcer** raises no line above 2x and during a jump; it starts from the picture of that moment afterwards (`the_announcer_is_quiet_above_two_times_and_in_a_jump`).
+* **The viewer's keys are for a replay only**: in a game that is played they do nothing, and the sim thread ignores the messages
+  (`a_normal_match_ignores_speed_messages`). The pause menu opens over a replay as over a match.
+
 ## What it costs
 
 The menus cost nothing while closed beyond two calls per frame (`menu_view::begin_frame` and `finish_frame`): **10.4 ns a frame

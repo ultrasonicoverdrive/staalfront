@@ -875,3 +875,67 @@ fn the_fog_follows_the_watched_player_and_none_shows_all() {
     assert_eq!(seen(&sim.latest()), words(ME));
     sim.stop();
 }
+
+// --- Measurements (WP13.2b, run by hand in release, see docs/rules/save.md "WP13.2") -----------------------------
+
+/// The ticks a replay runs in `window` at `speed` on the game's own clock (50 ms a tick at 1x), counted from the
+/// first tick after the thread is started.
+fn ticks_in(sim: &SimHandle, speed: Speed, window: Duration) -> u64 {
+    sim.set_speed(speed);
+    sim.start();
+    wait_until("the first tick", || sim.latest().tick() >= Tick(3));
+    let (from, began) = (sim.latest().tick().0, Instant::now());
+    std::thread::sleep(window);
+    let ran = sim.latest().tick().0 - from;
+    let secs = began.elapsed().as_secs_f64();
+    println!("    {speed:?}: {ran} ticks in {secs:.2} s = {:.0} ticks/s", ran as f64 / secs);
+    ran
+}
+
+/// `m1_ai` (a save with the scripted human, no AI thinks in a replay) and the crowd scene at 8x and at Max.
+/// `cargo test --release -p sf_game --test replay_exact -- --ignored --nocapture measure_replay_speeds`.
+#[test]
+#[ignore = "a measurement, run by hand in release"]
+fn measure_replay_speeds() {
+    let window = Duration::from_secs(5);
+    let at = 40_000;
+    let (_, bytes, _, file) = saved_game(at);
+    let (header, log) = read(&file, &bytes).unwrap();
+    println!("m1_ai replay (save at tick {at}):");
+    for speed in [Speed::One, Speed::Eight, Speed::Max] {
+        let mut sim = replay_thread(
+            &file,
+            feed_of(&header, log.clone()),
+            viewer_config(TICK),
+        );
+        ticks_in(&sim, speed, window);
+        sim.stop();
+    }
+    println!("crowd scene ({} units, no feed commands):", sf_game::args::DEMO_UNITS);
+    for speed in [Speed::One, Speed::Eight, Speed::Max] {
+        let assets = assets();
+        let map = Map::load(&assets.join("maps/m1")).unwrap();
+        let cells = map.size_in_cells();
+        let mut world = sf_game::bench_scene::empty_world(&map).unwrap();
+        let population = sf_game::population::Population::new(None);
+        sf_game::bench_scene::populate(&mut world, &population, sf_game::args::DEMO_UNITS, cells, None);
+        let feed = Feed {
+            log: Vec::new(),
+            end: Tick(10_000_000),
+            expect: None,
+        };
+        let mut sim = SimHandle::spawn(
+            world,
+            SimConfig {
+                feed: Some(feed),
+                ..viewer_config(TICK)
+            },
+        )
+        .unwrap();
+        ticks_in(&sim, speed, window);
+        sim.stop();
+    }
+}
+
+const TICK: Duration = Duration::from_millis(50);
+

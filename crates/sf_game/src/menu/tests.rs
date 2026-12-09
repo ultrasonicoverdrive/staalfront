@@ -650,7 +650,7 @@ fn keys_menu() -> Menu {
 #[test]
 fn the_key_list_shows_the_keys_of_input_ron_and_pages_through_all_of_them() {
     let mut m = keys_menu();
-    // Two columns of ten rows: a page of twenty of the 37 lines.
+    // Two columns of ten rows: a page of twenty of the 49 lines.
     let ten = Fit {
         rows: 10,
         columns: 2,
@@ -659,17 +659,26 @@ fn the_key_list_shows_the_keys_of_input_ron_and_pages_through_all_of_them() {
     assert_eq!(first.columns, 2);
     assert_eq!(first.rows_per_column, 10);
     assert_eq!(first.rows.len(), 20);
-    assert_eq!(pages_of(&first), 2);
+    assert_eq!(pages_of(&first), 3);
     let page = first
         .footer
         .iter()
         .find(|c| c.text.starts_with("Page"))
         .unwrap();
-    assert_eq!(page.text, "Page 1 of 2");
+    assert_eq!(page.text, "Page 1 of 3");
     let prev = first.footer.iter().find(|c| c.text == "Previous").unwrap();
     let next = first.footer.iter().find(|c| c.text == "Next").unwrap();
     assert!(!prev.enabled && next.enabled);
     assert_eq!(next.item, Item::KeysPage(1));
+    click(&mut m, next.item);
+    let middle = m.model(ten).unwrap();
+    let (prev, next) = (
+        middle.footer.iter().find(|c| c.text == "Previous").unwrap(),
+        middle.footer.iter().find(|c| c.text == "Next").unwrap(),
+    );
+    assert!(prev.enabled && next.enabled);
+    assert_eq!(prev.item, Item::KeysPage(0));
+    assert_eq!(next.item, Item::KeysPage(2));
     click(&mut m, next.item);
     let second = m.model(ten).unwrap();
     let (prev, next) = (
@@ -677,7 +686,7 @@ fn the_key_list_shows_the_keys_of_input_ron_and_pages_through_all_of_them() {
         second.footer.iter().find(|c| c.text == "Next").unwrap(),
     );
     assert!(prev.enabled && !next.enabled);
-    assert_eq!(prev.item, Item::KeysPage(0));
+    assert_eq!(prev.item, Item::KeysPage(1));
     // A page number past the end shows the last page.
     click(&mut m, Item::KeysPage(99));
     assert_eq!(m.model(ten).unwrap().rows, second.rows);
@@ -713,10 +722,10 @@ fn the_key_list_shows_the_keys_of_input_ron_and_pages_through_all_of_them() {
     let model = m.model(tall).unwrap();
     assert_eq!(
         model.rows.len(),
-        40,
-        "6 headings, 33 actions and the menu key"
+        49,
+        "7 headings, 41 actions and the menu key"
     );
-    assert_eq!(model.rows_per_column, 40, "no more room than it needs");
+    assert_eq!(model.rows_per_column, 49, "no more room than it needs");
     assert_eq!(pages_of(&model), 1);
     assert!(model.footer.iter().all(|c| c.item != Item::KeysPage(1)));
 }
