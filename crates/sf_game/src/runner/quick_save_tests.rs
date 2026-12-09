@@ -309,7 +309,7 @@ fn the_quick_keys_with_a_menu_open_only_say_so() {
 }
 
 /// The pause menu's "Quick save" is the key's action: the file is written while the game is held, and the
-/// menu says "Game saved" under its buttons. "Load latest save" loads and closes the menu.
+/// menu says "Game saved" under its buttons. "Load game" opens the list, and Load on its row loads and closes the menu.
 #[test]
 fn the_pause_menu_entries_do_what_the_keys_do() {
     let d = dir("pause");
@@ -1055,6 +1055,10 @@ fn the_list_is_read_once_and_not_every_frame() {
         let _ = model_of(&r);
         r.menu.set_live(crate::menu::Live::default());
         r.apply_to_game(vec![Outcome::Resumed]);
+        // The calls the frame itself makes (`render`): the answered saves, the autosave timer, the quick keys.
+        assert!(r.poll_files().is_empty());
+        r.tick_autosave();
+        r.quick_keys(false, false, false, true);
     }
     click(&mut r, Item::Noop);
     assert_eq!(r.list_reads, 1, "nothing reads the folder per frame");
@@ -1294,4 +1298,344 @@ fn a_save_made_when_the_match_is_decided_loads_with_the_result_at_once() {
         "the banner is there at once"
     );
     assert!(fresh.snap.tick() >= at);
+}
+
+// --- WP13.3b-1 review round: what a read of the list and of F9 costs ------------------------------------------
+
+/// Run by hand in release (`cargo test --release -p sf_game --lib -- --ignored list_open_cost --nocapture`):
+/// the time the frame thread spends opening the list over 20 files of a match late in its game, and the time
+/// F9 takes to choose among the four files of the match. The numbers are in `docs/rules/save.md`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn list_open_cost() {
+    let d = dir("list_cost");
+    let mut r = game(LINE, &d, 0);
+    let bytes = saves_at(&mut r, &[12_000]).remove(0);
+    let f = files(&r);
+    for i in 0..16 {
+        let p = f.dir().join(format!("extra{i:02}.sfsg"));
+        std::fs::write(&p, &bytes).unwrap();
+        stamp(&p);
+    }
+    for slot in 0..3 {
+        std::fs::write(f.auto_path(slot), &bytes).unwrap();
+    }
+    let mut times = Vec::new();
+    for _ in 0..7 {
+        let at = Instant::now();
+        r.refresh_saves();
+        times.push(at.elapsed().as_secs_f64() * 1e3);
+    }
+    let mut f9 = Vec::new();
+    let id = r.save_identity.clone().unwrap();
+    for _ in 0..7 {
+        let at = Instant::now();
+        let _ = f.newest_of(&id.name, id.ai_level.as_deref());
+        f9.push(at.elapsed().as_secs_f64() * 1e3);
+    }
+    println!(
+        "list_open_cost: {} rows, {} bytes a file, open (ms, 7 runs) {times:.2?}, F9 choice (ms) {f9:.2?}",
+        r.menu.save_rows().len(),
+        bytes.len()
+    );
+}
+
+// --- WP13.3b-1 review round ---------------------------------------------------------------------------------
+
+/// Writes a match record that a `--replay` can start from.
+fn replay_record(d: &Dir) -> PathBuf {
+    let assets = sf_engine::AssetRoot::resolve().root().display().to_string();
+    let record = d.0.join("empty.ron");
+    std::fs::write(
+        &record,
+        format!(
+            "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
+             game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
+             ticks: 100, recorded: [])",
+            assets.replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    record
+}
+
+/// A load from the list in a `--replay` is refused with the menu's own text (`words.save_replay`), never the
+/// command line's "--load cannot be used with --replay"; the replay goes on untouched and the list stays open.
+#[test]
+fn the_list_refuses_a_load_in_a_replay_with_the_menus_own_text() {
+    let d = dir("list_replay");
+    let mut maker = game(LINE, &d, 0);
+    saves_at(&mut maker, &[100]);
+    let record = replay_record(&d);
+    let mut r = game(
+        &format!("--match m1_ai --replay {}", record.display()),
+        &d,
+        0,
+    );
+    step_to(&mut r, 20);
+    open_list(&mut r);
+    assert_eq!(r.menu.save_rows().len(), 1);
+    let before = outside(&r);
+    assert!(click(&mut r, Item::LoadRow(0)).is_empty());
+    assert_eq!(outside(&r), before, "the replay was not touched");
+    let n = model_of(&r).notice.expect("it says why");
+    assert!(n.warn);
+    assert_eq!(n.text, words().save_replay);
+    assert!(!n.text.contains("--load"), "no command line text in a menu");
+    assert!(r.menu.is_open(), "the list stays open");
+}
+
+/// The list may load a match over the sandbox and over the crowd scene (F9 refuses there: no match runs). It is
+/// what the list is for.
+#[test]
+fn the_list_loads_a_match_over_the_sandbox_and_the_crowd_scene() {
+    for line in ["--sandbox", "--crowd"] {
+        let d = dir("list_sandbox");
+        let mut maker = game(LINE, &d, 0);
+        saves_at(&mut maker, &[100]);
+        let mut r = game(line, &d, 0);
+        step_to(&mut r, 10);
+        assert_eq!(
+            r.quick_load(),
+            Err(words().save_not_match.clone()),
+            "{line}"
+        );
+        open_list(&mut r);
+        assert!(click(&mut r, Item::LoadRow(0)).is_empty(), "{line}");
+        assert_eq!(r.sim.latest().tick(), Tick(100), "{line}");
+        assert_eq!(
+            r.save_identity.as_ref().map(|i| i.name.clone()),
+            Some("matches/m1_ai.ron".to_owned()),
+            "{line}"
+        );
+        assert!(!r.menu.is_open(), "{line}");
+        assert_eq!(
+            r.notice_line(Instant::now()).as_deref(),
+            Some("Game loaded")
+        );
+    }
+}
+
+/// A load from the list waits while a save is not written yet, as F9 does, and changes nothing.
+#[test]
+fn the_list_refuses_a_load_while_a_save_is_not_written_yet() {
+    let d = dir("list_busy");
+    let mut r = game(LINE, &d, 0);
+    saves_at(&mut r, &[100]);
+    step_to(&mut r, 150);
+    open_list(&mut r);
+    r.request_file(Kind::Auto);
+    let before = outside(&r);
+    assert!(click(&mut r, Item::LoadRow(0)).is_empty());
+    assert_eq!(outside(&r), before);
+    assert_eq!(model_of(&r).notice.unwrap().text, words().save_busy);
+    settle(&mut r);
+}
+
+/// A write that ends while the list is open shows in the list (it is read again then, and only then); a file
+/// that is still being written cannot be deleted, and the write is not undone by a delete.
+#[test]
+fn the_open_list_follows_a_write_and_a_file_being_written_cannot_be_deleted() {
+    let d = dir("list_pending");
+    let mut r = game(LINE, &d, 0);
+    step_to(&mut r, 100);
+    std::fs::create_dir_all(files(&r).dir()).unwrap();
+    open_list(&mut r);
+    assert_eq!(r.menu.save_rows().len(), 0);
+    assert_eq!(r.list_reads, 1);
+    // A quick save asked for: the list does not know it yet; the write ends, the list shows the file.
+    r.request_file(Kind::Quick);
+    assert_eq!(r.list_reads, 1, "asking reads nothing");
+    for _ in 0..3 {
+        r.poll_files();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let until = Instant::now() + Duration::from_secs(300);
+    while !r.pending_files.is_empty() {
+        r.poll_files();
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(rows_of(&r).len(), 1, "the finished write shows");
+    assert_eq!(r.list_reads, 2, "read once more, at the end of the write");
+    // Frames with nothing to write do not read it.
+    r.poll_files();
+    r.poll_files();
+    assert_eq!(r.list_reads, 2);
+    // Delete of the file while a new write of it is pending: refused, the file stays, the write ends.
+    r.request_file(Kind::Quick);
+    assert!(click(&mut r, Item::DeleteRow(0)).is_empty());
+    assert!(click(&mut r, Item::DeleteRow(0)).is_empty());
+    assert!(files(&r).quick_path().exists(), "not deleted");
+    let n = model_of(&r).notice.unwrap();
+    assert!(n.warn);
+    assert_eq!(
+        n.text,
+        "quick.sfsg is still being saved; try again in a moment"
+    );
+    settle(&mut r);
+    assert!(files(&r).quick_path().exists());
+    assert_eq!(rows_of(&r).len(), 1);
+    // Once it is written, the delete works.
+    click(&mut r, Item::DeleteRow(0));
+    click(&mut r, Item::DeleteRow(0));
+    assert!(!files(&r).quick_path().exists());
+}
+
+/// A file that went away behind the list's back: Delete says "Cannot delete" and the list is read again.
+#[test]
+fn deleting_a_file_that_is_already_gone_says_so_and_reads_the_list_again() {
+    let d = dir("list_gone");
+    let mut r = game(LINE, &d, 0);
+    saves_at(&mut r, &[100]);
+    open_list(&mut r);
+    std::fs::remove_file(files(&r).quick_path()).unwrap();
+    click(&mut r, Item::DeleteRow(0));
+    click(&mut r, Item::DeleteRow(0));
+    let n = model_of(&r).notice.unwrap();
+    assert!(
+        n.warn && n.text.starts_with("Cannot delete quick.sfsg: "),
+        "{}",
+        n.text
+    );
+    assert_eq!(r.list_reads, 2);
+    assert!(r.menu.save_rows().is_empty());
+}
+
+/// Same modification time and same tick: the top row of the list is the file F9 takes (the quick save), also
+/// when an autosave has the same state.
+#[test]
+fn a_full_tie_puts_the_file_f9_takes_on_top_of_the_list() {
+    let d = dir("list_full_tie");
+    let mut r = game(LINE, &d, 0);
+    let bytes = saves_at(&mut r, &[100]).remove(0);
+    let f = files(&r);
+    for slot in 0..3 {
+        std::fs::write(f.auto_path(slot), &bytes).unwrap();
+    }
+    for path in [
+        f.quick_path(),
+        f.auto_path(0),
+        f.auto_path(1),
+        f.auto_path(2),
+    ] {
+        set_time(&path, 5_000);
+    }
+    open_list(&mut r);
+    let id = r.save_identity.clone().unwrap();
+    let f9 = f.newest_of(&id.name, id.ai_level.as_deref()).unwrap();
+    assert_eq!(f9, f.quick_path(), "F9 takes the quick save of a full tie");
+    assert_eq!(r.menu.save_rows()[0].path, f9, "the list shows it first");
+    let order: Vec<_> = r.menu.save_rows().iter().map(|r| r.file.clone()).collect();
+    assert_eq!(
+        order,
+        ["quick.sfsg", "auto1.sfsg", "auto2.sfsg", "auto3.sfsg"]
+    );
+}
+
+/// `x` with every byte of `from` (the first place it is) replaced by `to`, same length, and the hash made right.
+fn with_text_replaced(bytes: &[u8], from: &[u8], to: &[u8]) -> Vec<u8> {
+    assert_eq!(from.len(), to.len());
+    let at = bytes.windows(from.len()).position(|w| w == from).unwrap();
+    let mut out = bytes.to_vec();
+    out[at..at + to.len()].copy_from_slice(to);
+    rehashed(out)
+}
+
+/// Where section `I` ends in `bytes`: after the magic, the version and its own 5-byte head and `len` bytes.
+fn identity_end(bytes: &[u8]) -> usize {
+    13 + u32::from_le_bytes(bytes[9..13].try_into().unwrap()) as usize
+}
+
+/// A save whose match is not among the assets shows `MatchMissing` through the Runner's own read of the list;
+/// a save of a scenario (not a match) is damaged for the game; the world format and the AI format of a file,
+/// older or newer than ours, give "older version" and "newer version" as the container version does.
+#[test]
+fn the_list_shows_a_missing_match_a_scenario_save_and_the_formats_through_the_runner() {
+    use crate::quick_save::RowStatus::{Damaged, MatchMissing, Newer, Ok, Older};
+    let d = dir("list_more_status");
+    let mut r = game(LINE, &d, 0);
+    let good = saves_at(&mut r, &[100]).remove(0);
+    let f = files(&r);
+    let end = identity_end(&good);
+    let world_format = |v: u32| {
+        let mut b = good.clone();
+        b[end - 32..end - 28].copy_from_slice(&v.to_le_bytes());
+        rehashed(b)
+    };
+    let ai_format = |v: u32| {
+        let mut b = good.clone();
+        b[end - 28..end - 24].copy_from_slice(&v.to_le_bytes());
+        rehashed(b)
+    };
+    let mut scenario = good.clone();
+    scenario[13] = 0;
+    let cases: [(&str, Vec<u8>); 8] = [
+        ("quick.sfsg", good.clone()),
+        (
+            "nomatch.sfsg",
+            with_text_replaced(&good, b"m1_ai", b"m1_zz"),
+        ),
+        ("scenario.sfsg", rehashed(scenario)),
+        ("world_old.sfsg", world_format(0)),
+        ("world_new.sfsg", world_format(999)),
+        ("ai_old.sfsg", ai_format(0)),
+        ("ai_new.sfsg", ai_format(999)),
+        ("auto1.sfsg", good.clone()),
+    ];
+    for (i, (name, bytes)) in cases.iter().enumerate() {
+        let p = f.dir().join(name);
+        std::fs::write(&p, bytes).unwrap();
+        set_time(&p, 9_000 - i as u64);
+    }
+    open_list(&mut r);
+    let status: Vec<_> = r
+        .menu
+        .save_rows()
+        .iter()
+        .map(|row| (row.file.clone(), row.status))
+        .collect();
+    assert_eq!(
+        status,
+        [
+            ("quick.sfsg".to_owned(), Ok),
+            ("nomatch.sfsg".to_owned(), MatchMissing),
+            ("scenario.sfsg".to_owned(), Damaged),
+            ("world_old.sfsg".to_owned(), Older),
+            ("world_new.sfsg".to_owned(), Newer),
+            ("ai_old.sfsg".to_owned(), Older),
+            ("ai_new.sfsg".to_owned(), Newer),
+            ("auto1.sfsg".to_owned(), Ok),
+        ]
+    );
+    // None of the rows that cannot load has a Load button, and a click on one does nothing.
+    let before = outside(&r);
+    for i in 1..7 {
+        assert!(click(&mut r, Item::LoadRow(i)).is_empty());
+    }
+    assert_eq!(outside(&r), before);
+}
+
+/// With no folder for saved games the list says so, not "No saved games yet".
+#[test]
+fn the_list_without_a_saves_folder_says_so() {
+    let d = dir("list_nofolder");
+    let mut r = game(LINE, &d, 0);
+    r.saves = None;
+    step_to(&mut r, 5);
+    open_list(&mut r);
+    let shown = model_of(&r);
+    assert_eq!(shown.rows.len(), 1);
+    match &shown.rows[0] {
+        crate::menu::Row::Note(t) => assert_eq!(t, &words().save_no_folder),
+        _ => panic!("a note"),
+    }
+    // And with a folder that is empty: the other note.
+    let mut r = game(LINE, &d, 0);
+    step_to(&mut r, 5);
+    open_list(&mut r);
+    match &model_of(&r).rows[0] {
+        crate::menu::Row::Note(t) => assert_eq!(t, &words().saves_empty),
+        _ => panic!("a note"),
+    }
 }

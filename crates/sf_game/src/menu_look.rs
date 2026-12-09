@@ -237,6 +237,8 @@ pub struct Words {
     pub saves_deleted: String,
     /// `{name}` is the file, `{why}` the reason.
     pub saves_delete_failed: String,
+    /// Delete of a file that is still being written.
+    pub saves_delete_busy: String,
     pub save_done: String,
     pub save_auto: String,
     /// `{why}` is the reason.
@@ -510,13 +512,18 @@ impl MenuLook {
             );
         }
         let w = &self.words;
-        let places: [(&str, &[&str]); 5] = [
+        let places: [(&str, &[&str]); 6] = [
             (&w.saves_more, &["{count}"]),
             (&w.saves_info, &["{match}", "{level}", "{time}"]),
             (&w.saves_when, &["{date}", "{time}"]),
             (&w.saves_deleted, &["{name}"]),
             (&w.saves_delete_failed, &["{name}", "{why}"]),
+            (&w.saves_delete_busy, &["{name}"]),
         ];
+        // The times are UTC (the standard library knows no local time zone): the word must stay beside them.
+        if !w.saves_when.contains("UTC") {
+            return Err(format!("words.saves_when must say UTC: {}", w.saves_when));
+        }
         for (text, need) in places {
             if need.iter().any(|n| !text.contains(n)) {
                 return Err(format!(

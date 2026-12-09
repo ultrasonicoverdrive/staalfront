@@ -13,9 +13,13 @@
 //!   click.
 //! * **Autosave.** [`Runner::tick_autosave`] asks once per frame whether the game time (sim ticks) has gone
 //!   `autosave_minutes` on since the last one.
-//! * **Where it is refused.** The sandbox, the crowd scene, a `--replay`, a run with no settings folder and
-//!   any open menu (for the keys): a short reason, nothing else. A save (key, menu entry, autosave) is also
-//!   refused once the match has a result; a quick load is refused while a save asked for is not written yet.
+//! * **Where it is refused.** The keys: the sandbox, the crowd scene, a `--replay`, a run with no settings
+//!   folder and any open menu: a short reason, nothing else. A save (key, menu entry, autosave) is also refused
+//!   once the match has a result; a quick load is refused while a save asked for is not written yet. The load
+//!   list (WP13.3b-1) refuses a `--replay` (with the menu's own text, never the command line's) and a load
+//!   while a save is not written yet, and no more: it may load a match over the sandbox or the crowd scene and
+//!   from the start menu, where no match runs. Its Delete is refused for a file that is still being written,
+//!   and the open list is read again when a write ends.
 
 use std::time::{Duration, Instant};
 
@@ -26,6 +30,11 @@ use super::{Runner, SaveDone};
 use crate::menu_look::{MenuLook, fill};
 use crate::quick_save::{self, Autosave, Kind};
 use crate::sim_thread::SaveRequest;
+
+/// Whether the match a save names is among the assets (the list's `MatchMissing` status).
+fn match_in_assets(assets: &std::path::Path, name: &str) -> bool {
+    saved_match_path(name, assets).is_some_and(|p| p.is_file())
+}
 
 /// A save that was asked of the sim thread and waits for its answer.
 pub(super) struct PendingFile {
@@ -143,13 +152,22 @@ impl Runner {
         let rows = match &self.saves {
             Some(files) => {
                 let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
-                let exists =
-                    |name: &str| saved_match_path(name, &assets).is_some_and(|p| p.is_file());
+                let exists = |name: &str| match_in_assets(&assets, name);
                 quick_save::read_rows(files.dir(), MenuLook::embedded(), &exists)
             }
             None => Vec::new(),
         };
+        self.menu.set_no_saves_folder(self.saves.is_none());
         self.menu.set_save_rows(rows);
+    }
+
+    /// Whether a save is still waiting for its write (asked of the sim thread, not yet on disk) for `path`.
+    fn is_being_written(&self, path: &std::path::Path) -> bool {
+        self.saves.as_ref().is_some_and(|files| {
+            self.pending_files
+                .iter()
+                .any(|p| files.path_of(p.kind) == path)
+        })
     }
 
     /// The Load button of row `index` of the list: loads that file over the running game, or from the start
@@ -160,6 +178,19 @@ impl Runner {
         let Some(path) = self.menu.save_row(index).map(|r| r.path.clone()) else {
             return;
         };
+        // The refusals of F9 that apply to a list: a replay (with the menu's own text; `Runner::load` would
+        // say the command line's) and a save that is not written yet (it would be older than what loads).
+        let refusal = if self.replay.is_some() {
+            Some(w.save_replay.clone())
+        } else if !self.pending_files.is_empty() {
+            Some(w.save_busy.clone())
+        } else {
+            None
+        };
+        if let Some(why) = refusal {
+            self.say_notice(why, true);
+            return;
+        }
         match self.load(&path) {
             Ok(()) => {
                 self.menu.close_over_load();
@@ -181,6 +212,12 @@ impl Runner {
         else {
             return;
         };
+        // A file that is still being written would come back when the write ends.
+        if self.is_being_written(&path) {
+            let why = fill(&w.saves_delete_busy, &[("name", &file)]);
+            self.say_notice(why, true);
+            return;
+        }
         let result = std::fs::remove_file(&path);
         self.refresh_saves();
         match result {
@@ -293,6 +330,11 @@ impl Runner {
         }
         waiting.append(&mut self.pending_files);
         self.pending_files = waiting;
+        // The open list shows what is on disk: a write that ended changes it, so it is read again (once per
+        // frame at most, and only on a frame where a write ended).
+        if !out.is_empty() && self.menu.screen() == Some(crate::menu::Screen::Saves) {
+            self.refresh_saves();
+        }
         out
     }
 

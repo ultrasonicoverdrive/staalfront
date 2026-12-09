@@ -375,8 +375,18 @@ button stays in the window at every UI scale). The game reads the saves folder *
 * **Delete** has no undo and needs a second click: the first turns the row's Load into "Delete?" and Delete into "Yes" (with the ring);
   the second, on the same row, removes the file, reads the folder again and says "Deleted <file>". Any other click (another row's Delete,
   a label, Back) takes the question back; leaving and opening the list again also does.
+* **Refusals of a load from the list.** Only two, both with the menu's own words: a `--replay` ("A replay cannot be saved or loaded",
+  `save_replay`, never the command line's text) and a save that is not written yet ("A save is still being made", `save_busy`). The
+  list may load a match over the sandbox and the crowd scene and from the start menu (F9 refuses there: no match runs); pinned by
+  `the_list_loads_a_match_over_the_sandbox_and_the_crowd_scene`.
+* **Writes while the list is open.** The rows are read again when a quick save or autosave ends its write (once, on the frame where it
+  ended), and Delete of a file that is still being written is refused ("<file> is still being saved; try again in a moment",
+  `saves_delete_busy`), so the write cannot bring a deleted slot back. With no saves folder at all the empty list says `save_no_folder`.
+* **A full tie** (same time, same tick) puts the quick save first, then the autosave slots, then the other files by name: the top row is the
+  file F9 takes.
 * **More rows than fit.** The window's `fit.rows` rows are shown and a last line says "n more saved games are not shown". There is no paging
-  yet (at most four known files exist; named saves would bring it).
+  yet: every `*.sfsg` of the folder is a row (the quick save, the autosaves and any file the player put there), so the list can be longer
+  than the window.
 * **Layout.** `Kind::List` uses the settings layout without tabs. The label column is `saves.list.label_px` (100), the four controls share the
   rest by the weights `info 5, when 4, action 4, delete 2` (`saves.list`), all in `menu_look.ron` and pinned by
   `the_known_files_have_their_names_and_an_unknown_one_its_own`.

@@ -91,6 +91,24 @@ fn the_slot_to_overwrite_is_an_empty_one_then_the_oldest() {
     assert_eq!(oldest_slot(&[t(4), t(4), t(4)], &|_| 7), 0);
 }
 
+/// The header of a file is read only for the slots whose times tie for the oldest, and for no other.
+#[test]
+fn the_tick_is_read_only_for_the_slots_that_tie() {
+    let t = |s: u64| Some(base() + Duration::from_secs(s));
+    let calls = std::cell::Cell::new(0usize);
+    let counting = |_: usize| -> u64 {
+        calls.set(calls.get() + 1);
+        7
+    };
+    oldest_slot(&[t(5), t(3), t(9)], &counting);
+    assert_eq!(calls.get(), 0, "no tie: no read");
+    oldest_slot(&[t(9), t(4), t(4)], &counting);
+    assert_eq!(calls.get(), 2, "two tied: two reads, not three");
+    calls.set(0);
+    oldest_slot(&[t(4), t(4), t(4)], &counting);
+    assert_eq!(calls.get(), 3);
+}
+
 /// Autosaves rotate: the first three fill the three slots, and from then on each overwrites the oldest, so the
 /// order of the slots is 1, 2, 3, 1, 2, 3, ...
 #[test]

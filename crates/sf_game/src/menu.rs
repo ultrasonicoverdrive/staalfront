@@ -370,6 +370,8 @@ pub struct Menu {
     message: Option<Notice>,
     /// The rows of the list of saved games, as the game read them when the list opened (WP13.3b-1).
     saves: Vec<SaveRow>,
+    /// The game has no folder for saved games (no settings folder): the empty list says so.
+    no_saves_folder: bool,
     /// The row whose Delete was clicked once and waits for the second click.
     delete_ask: Option<usize>,
     settings: Settings,
@@ -397,6 +399,7 @@ impl Menu {
             notice: None,
             message: None,
             saves: Vec::new(),
+            no_saves_folder: false,
             delete_ask: None,
             settings,
             shipped,
@@ -528,6 +531,11 @@ impl Menu {
     pub fn set_save_rows(&mut self, rows: Vec<SaveRow>) {
         self.saves = rows;
         self.delete_ask = None;
+    }
+
+    /// Whether the game has no folder for saved games at all: the empty list then says that instead of "none yet".
+    pub fn set_no_saves_folder(&mut self, none: bool) {
+        self.no_saves_folder = none;
     }
 
     /// The row `index` of the list of saved games.
@@ -869,7 +877,11 @@ impl Menu {
             footer: vec![Control::new(&w.back, Item::Back)],
         };
         if self.saves.is_empty() {
-            model.rows.push(Row::Note(w.saves_empty.clone()));
+            model.rows.push(Row::Note(if self.no_saves_folder {
+                w.save_no_folder.clone()
+            } else {
+                w.saves_empty.clone()
+            }));
             return model;
         }
         // The window holds this many rows; a longer list says how many it leaves out.

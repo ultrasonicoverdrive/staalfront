@@ -302,12 +302,25 @@ fn read_row(path: &Path, match_exists: &dyn Fn(&str) -> bool) -> (RowStatus, Opt
     }
 }
 
+/// Where a kind of file comes in a full tie: the quick save before the autosaves, any other file after them.
+fn tie_rank(kind: FileKind) -> u8 {
+    match kind {
+        FileKind::Quick => 0,
+        FileKind::Auto => 1,
+        FileKind::LastMatch => 2,
+        FileKind::Other => 3,
+    }
+}
+
 /// Newest first: modification time, then the tick in the header, then the file name.
 pub fn sort_rows(rows: &mut [SaveRow]) {
     rows.sort_by(|a, b| -> Ordering {
         b.modified
             .cmp(&a.modified)
             .then(b.tick().cmp(&a.tick()))
+            // A full tie (same time, same tick): the order F9 chooses in (`SaveFiles::newest_of` keeps the first
+            // of the quick save, then the autosave slots), then the name.
+            .then_with(|| tie_rank(a.kind).cmp(&tie_rank(b.kind)))
             .then_with(|| a.file.cmp(&b.file))
     });
 }

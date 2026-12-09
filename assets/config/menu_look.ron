@@ -185,6 +185,7 @@
         saves_status_missing: "match file not found",
         saves_deleted: "Deleted {name}",
         saves_delete_failed: "Cannot delete {name}: {why}",
+        saves_delete_busy: "{name} is still being saved; try again in a moment",
         save_done: "Game saved",
         save_auto: "Autosaved",
         save_failed: "Save failed: {why}",

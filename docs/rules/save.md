@@ -1480,8 +1480,9 @@ migration and writer thread are three parts: **b-1** this one, **b-2** version m
 * **Equal modification times** (the file system's clock is coarse, two saves can share one) are broken by the **tick in the header**, then the
   slot. For the next autosave slot (`oldest_slot`): an empty slot first, else the oldest time, and among equal oldest times the **lower tick** (the
   older save), then the lower slot number; the header is read only when two slots tie. For F9's newest (`newest_of`) and the list's order
-  (`sort_rows`): the later time, then the **higher tick**, then (F9) the first listed, the quick save before the autosaves, or (list) the file
-  name. A file whose header cannot be read counts as tick 0. No format change: the tick is in section `I`
+  (`sort_rows`): the later time, then the **higher tick**, then the quick save, then the autosave slots in order, then (list only) the file
+  name: the top row of the list is the file F9 takes, also in a full tie (`a_full_tie_puts_the_file_f9_takes_on_top_of_the_list`, which
+  fails when `newest_of` takes the last of equal files instead of the first). A file whose header cannot be read counts as tick 0. No format change: the tick is in section `I`
   (`equal_times_are_told_apart_by_the_tick_lower_is_older`, `equal_modification_times_are_broken_by_the_tick_for_both_the_oldest_and_the_newest_slot`,
   `rows_are_sorted_newest_first_by_time_then_tick_then_name`, `files_written_at_the_same_time_are_listed_by_their_tick`).
 * **The list** (`quick_save::read_rows`, `Runner::refresh_saves`, `load_from_list`, `delete_from_list`): every `*.sfsg` of the saves
@@ -1496,7 +1497,22 @@ migration and writer thread are three parts: **b-1** this one, **b-2** version m
 * **A save made just before the match result** loads with the result banner at once. The refusal of a save reads the snapshot the frame shows,
   so a save asked for in the frame before the banner is not refused, and its file holds a match that is already decided; loading it gives a
   first snapshot that has the result (`a_save_made_when_the_match_is_decided_loads_with_the_result_at_once`).
+* **Refusals of a load from the list** (review round): a `--replay` ("A replay cannot be saved or loaded", `save_replay`) and a save not written
+  yet (`save_busy`), nothing else; the list may load a match over the sandbox and the crowd scene, where F9 refuses
+  (`the_list_refuses_a_load_in_a_replay_with_the_menus_own_text`, `the_list_loads_a_match_over_the_sandbox_and_the_crowd_scene`,
+  `the_list_refuses_a_load_while_a_save_is_not_written_yet`).
+* **Writes while the list is open.** `poll_files` reads the list again on the frame where a write ended and the list is the open screen; Delete of
+  a file a pending write will write (`is_being_written`) is refused (`saves_delete_busy`)
+  (`the_open_list_follows_a_write_and_a_file_being_written_cannot_be_deleted`).
+* **Cost on the frame thread.** Opening the list reads and hashes every `*.sfsg` in full (`read_header` checks the trailer hash). Measured in
+  release (`list_open_cost`, `cargo test --release -p sf_game --lib -- --ignored list_open_cost --nocapture`, 09-12-2026, container, load average
+  about 6): 20 files of 61,198 bytes (an `m1_ai` match at tick 12,000) open in **1.9 to 2.1 ms** (seven runs), F9's choice among the quick
+  save and three autosaves in **0.36 ms**. Under the 8 ms line, so the read stays on the frame thread, once per open, per delete and per
+  finished write. It grows with the file size and the number of files (about 0.1 ms per 61 KB file here); a much larger world or hundreds of
+  files would need the read moved off the frame thread or only the header read from the front of the file, which the trailer hash rules out
+  without a format change.
 * **Date and time on the list are UTC** (the standard library knows no time zone; no dependency was added). Deviation from the brief's "local".
+  `check_save_list` requires the word "UTC" in `words.saves_when`, so a RON edit cannot drop it silently.
 * **Not done in b-1.** Version migration (b-2), the writer thread for the file write (b-3), typed save names, paging of a long list, a
   picture of the start menu with its seventh button, local time.
 
