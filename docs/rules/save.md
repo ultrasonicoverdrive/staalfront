@@ -1534,7 +1534,7 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
 `.sfsg` is committed.
 
 * **Speeds on the sim thread.** `Speed { Half, One, Two, Four, Eight, Max }`, `SimHandle::set_speed`. The thread reads its `period` at every pass
-  (`Speed::period(base)`: 2x, 1x, 1/2, 1/4, 1/8 of the base tick; Max has no clock). A change sets `due = now` (an `interrupt`): no tick is owed and none
+  (`Speed::period(base)`: 2x, 1x, 1/2, 1/4, 1/8 of the base tick; Max has no clock). A change sets `due = now` (an `interrupt`, also when it arrives during a pass): no tick is owed and none
   waits for the old speed's time (`a_speed_change_owes_no_ticks`). Max runs ticks for 12 ms (`MAX_PASS_BUDGET`), hears messages between ticks and
   publishes one snapshot per pass. The speeds change **how often** `step_once` is called and nothing else: the checksum after every tick is the
   game's at every speed and while the speed changes all the time (`every_speed_has_the_checksums_of_normal_speed`).
@@ -1570,6 +1570,43 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   (`closing_the_pause_menu_...`); the gate removed from either handler function (`no_order_build_or_production_leaves_a_replay`, two different
   assertions); `Watch` not applied (`the_fog_follows_...`); `pull_snapshot` comparing the tick only (`the_replay_keys_drive_...`); the announcer limit moved to 8x
   (`the_announcer_is_quiet_...`, `the_rules_of_the_viewer_are_pinned`); the `--shots-tick` check off (`a_shots_tick_past_...`).
+  Review round, one at a time, the test that failed: the clash check without `same_context` in the load, and in `rebind`
+  (`the_replay_keys_do_not_clash_with_the_keys_of_the_game`); `options.replay` not cleared for a new match, and the fast path of `begin` without the replay check
+  (`a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one`, `a_pristine_replay_session_still_builds_a_new_match_anew`); `ticks_shown` not reset in `replace_scene`
+  (the same restart test); `deaths_for_feed` handing the deaths over on a view-only snapshot (`a_view_switch_on_a_held_tick_feeds_no_deaths_again`; a call that skips the
+  function is not caught, see above); `announcer_runs` without `!quiet` (`the_announcer_runs_only_when_a_match_is_not_quiet`); the `watching` clause out of
+  `announcer_quiet` (`the_announcer_is_quiet_for_the_view_of_another_player`); in `poll_jump` no `fx_sound.reset()`, no `reset_announcer()`, no reset on leaving quiet (each:
+  `a_jump_and_the_return_from_quiet_reset_the_sounds_and_the_announcer`); the gate out of `handle_play_before_selection` (`the_production_key_does_nothing_in_a_replay` and
+  `no_order_build_or_production_leaves_a_replay`); the strip width not following the text (`the_verdict_strip_fits_its_text`); `wait_until` not returning on a pending
+  change (`a_speed_change_owes_no_ticks`). **Equivalent, not tested:** the `speed_control &&` that `Msg::StepHeld` had before the review is removed, since `viewer_hold`
+  can only be set with `speed_control`; no test can tell the two apart. **"Log length stays 0"** of the memo: the replay thread has no log that can be read, so
+  the test asserts what would break it, `refused_in_replay == 0` (a command sent from a replay is counted there).
+* **Review round of the PR (same WP).**
+  * *Keys.* The replay keys are their own context for the clash check (`Action::same_context`): a game action on Space, Tab, Home, End, Page Down, `.`, `-`, `=`
+    or a numpad plus or minus survives loading `settings.ron`, and replay keys still work in a replay (`the_replay_keys_do_not_clash_with_the_keys_of_the_game`).
+  * *Same tick, other view.* `pull_snapshot` takes a snapshot of the tick the picture has already as a change of view only: the deaths are not handed to the
+    animations again (`deaths_for_feed`, `the_view_switch_...`). **Limit of the test:** the pure function is pinned; the runner test shows that no tick ran and
+    that nothing was fed, but `m1_ai` has no death at a tick that can be held, so no run of it shows a death animation that would have started twice.
+  * *Restart and new games.* A restart is still a replay; a match started from the menus of a replay session is a game that is played
+    (`a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one`, `a_pristine_replay_session_still_builds_a_new_match_anew`).
+  * *Announcer.* In a replay it speaks only while the watched player is the file's local player, at 2x or slower, not in a jump (`announcer_quiet`).
+  * *Found by the wider margin of the timing test:* a speed change that arrived while a pass ran was handled between two ticks, but the wait for the next tick
+    (`wait_until(due)`) still ran to the old period (8.5 s at 1/2x on a 4 s base; the old test only changed the speed while the thread was waiting).
+    `wait_until` now returns at once when a change is pending (`a_speed_change_owes_no_ticks`). No sim rule is touched: only when the thread wakes.
+  * *Timing tests* no longer count ticks in a short wall-clock window: `a_speed_change_owes_no_ticks` uses a 4 s base (the old tick is 8 s away, the limit 6 s)
+    and bounds a burst by three times the ticks that fit; `a_normal_match_ignores_speed_messages` waits for ticks and bounds them by 400 (Max is thousands a
+    second); the held test waits for the first picture before it asserts that nothing runs.
+  * *Tunables.* The sizes of the strips (`strip_height`, `strip_gap`, `verdict_pad`) and the speed up to which the announcer speaks (`announcer_max_speed`) are in the
+    `replay` block of `menu_look.ron`, checked at load and pinned. **Kept in code as engine constants** (they follow the clock and the display, not a look):
+    `MAX_PASS_BUDGET` 12 ms (one picture per pass at about the display rate; the thread hears a message between ticks), the picture delay of 3/5 of the period (the
+    picture shows a moment three fifths of a tick back, so that it lies between two real ticks at the fast speeds), and the speed factors 2, 1, 1/2, 1/4, 1/8
+    (they are the names of the speeds: `Speed::period`, pinned by `the_period_of_each_speed`).
+  * *`late_publishes` and the delay.* A snapshot is late when it comes after `interp_delay(period)`, not after the 30 ms of 1x. For a period under 50 ms (2x and faster) the delay is
+    scaled (30 ms at 1x, 15, 7.5 and 3.75 ms at 2x, 4x and 8x), so `late_publishes` (`debug_ui.rs`, `bench.rs` summary) counts against the scaled delay in a replay at 2x and faster. A bench
+    or a normal game runs at 1x and reads as before.
+  * *Verdict strip.* The strip is as wide as the sentence needs (`verdict_fit`); the diverged sentence is 65 characters at 22 px and no longer runs out of
+    the 520 px strip (`docs/screenshots/wp13.2b/replay_verdict_diverged_t01200.png`, made with a file whose stored checksum was flipped by the ignored test
+    `write_a_diverged_file_for_the_screenshot`, shot with `--shots-zooms 0.45` so that no F1 panel covers the strip).
 * **Measured** (release, `measure_replay_speeds`, `--ignored`, a 4-core machine on which other builds ran: load average about 11 a few minutes before; the real
   display rate is for the laptop benchmarks, PLAN §13). Ticks the sim thread ran in 5 s on the game's own 50 ms clock: `m1_ai` replay of a 40,000-tick save
   (no AI thinks in a replay): 1x 20 ticks/s, 8x 160 ticks/s, Max **at least 7,996 ticks/s** (the file ended: all 40,000 ticks in under 5 s, so this is a lower bound);

@@ -794,3 +794,20 @@ fn write_a_diverged_file_for_the_screenshot() {
     });
     std::fs::copy(bad, out).unwrap();
 }
+
+/// A game started from the menu of a replay session that has not started its sim yet is not taken for the replay as
+/// it stands (the fast path of `begin` is for scenes without a replay).
+#[test]
+fn a_pristine_replay_session_still_builds_a_new_match_anew() {
+    let (mut r, _dir) = replay_runner("pristine", 120);
+    // The state where the fast path would apply: not started, the plain match. (`prepare_replay` names the file's
+    // match, which already keeps a replay session off it; the guard is the second line.)
+    r.pristine = true;
+    r.options.match_file = Some(None);
+    r.apply_to_game(vec![Outcome::StartMatch]);
+    assert!(r.options.replay.is_none());
+    assert!(
+        r.replay.is_none(),
+        "built anew, not the replay started as it stands"
+    );
+}

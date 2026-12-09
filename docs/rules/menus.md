@@ -357,6 +357,11 @@ read from `input.ron` (`Action::Replay*`) and can be rebound like the others.
 | Home | `ReplayRestart` | plays the replay again from its start (the same file, through the same load path) |
 | Tab | `ReplayWatch` | the next view: the local player, each other player, the whole map, the local player again |
 
+* **The replay keys are their own context.** They are read only in a replay, so the clash check of the settings (the shipped file, `rebind`, the load
+  of `settings.ron`) compares a replay action with the other replay actions only and a game action with the game actions only
+  (`Action::same_context`). A game action may therefore sit on Space, Tab, Home, End, Page Down, `.`, `-`, `=` or a numpad plus or minus without
+  being dropped at load, and a replay key may be rebound to a key a game action has (`the_replay_keys_do_not_clash_with_the_keys_of_the_game`). In a
+  replay a shared key fires both actions; the game action's handlers are skipped there (see below), so only the viewer's key does anything.
 * **The viewer's hold and the pause menu's hold are separate.** Closing the pause menu does not let go of a replay the viewer paused, and Space
   does not let go of an open pause menu (`closing_the_pause_menu_does_not_resume_a_replay_the_viewer_paused`).
 * **The line** under the top bar: `REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0` (asked speed, measured speed = ticks seen in the last
@@ -366,7 +371,18 @@ read from `input.ron` (`Action::Replay*`) and can be rebound like the others.
   `menu_look.ron` (pinned by `the_shipped_look_is_pinned`, refused when broken by `a_replay_block_that_cannot_work_is_refused`).
 * **Nothing is played in a replay.** The sidebar, the credits, the production lines, the repair and sell modes, building, production and the order
   keys and clicks are skipped (`no_order_build_or_production_leaves_a_replay`); the sim thread still drops a command that arrives.
-* **The announcer** raises no line above 2x and during a jump; it starts from the picture of that moment afterwards (`the_announcer_is_quiet_above_two_times_and_in_a_jump`).
+* **The announcer** speaks in a replay only at 2x or slower (`announcer_max_speed` of `menu_look.ron`), not during a jump, and only while the
+  picture shows the file's own player (`LOCAL_PLAYER`): while the viewer watches another player or the whole map it is quiet, because its words are
+  about the local player's base (`the_announcer_is_quiet_above_two_times_and_in_a_jump`, `the_announcer_is_quiet_for_the_view_of_another_player`).
+  When it may speak again (back to 2x or slower, the end of a jump) it starts from the picture of that moment, and the fight sounds start afresh after
+  a jump (`a_jump_and_the_return_from_quiet_reset_the_sounds_and_the_announcer`). The render runs it only in a game that is played and not quiet
+  (`the_announcer_runs_only_when_a_match_is_not_quiet`).
+* **Restart and new games.** Home plays the replay again and it stays a replay (`ReplayRestart`, the pause menu's Restart): `options.replay` is kept.
+  A match or a sandbox started from the start or pause menu of a replay session clears it, so it is a game that is played, with its input, its saves and
+  no viewer's line (`a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one`).
+* **The verdict strip** is as wide as its sentence needs (the sentence at its size plus `verdict_pad` on each side, at least the width of the bar),
+  and the sentence is made smaller only when the whole window is too narrow for it (`the_verdict_strip_fits_its_text`;
+  `docs/screenshots/wp13.2b/replay_verdict_diverged_t01200.png`). The strip height and gap and the pad are in the `replay` block of `menu_look.ron`.
 * **The viewer's keys are for a replay only**: in a game that is played they do nothing, and the sim thread ignores the messages
   (`a_normal_match_ignores_speed_messages`). The pause menu opens over a replay as over a match.
 
