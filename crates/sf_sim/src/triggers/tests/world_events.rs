@@ -675,7 +675,7 @@ fn all_destroyed_is_the_rule_of_nothing_left() {
         .unwrap();
         if let Some((born, died)) = unrelated {
             spawn(&mut w, born, P0, 5, 5);
-            // Slot 1 while the barn holds slot 0; the freed slot 0 (generation 1) after tick 14.
+            // Slot 1 while the barn holds slot 0; the freed slot 0 (generation 1) after tick 14 is over.
             let id = if born < 14 {
                 ot::id(1)
             } else {
@@ -717,7 +717,7 @@ fn all_destroyed_fires_again_after_the_player_owns_something_again() {
 
 /// The same for a structure that is completed (no spawn in that tick): the level falls when it
 /// stands, so the next loss is an edge again. The unfinished barn is made by hand: three ticks of
-/// construction left from the step of tick 3, so it is complete in tick 5.
+/// construction left from the step of tick 3, so it is complete in tick 5 (the step of that tick).
 #[test]
 fn all_destroyed_looks_again_when_a_structure_is_completed() {
     let r = world_rules(

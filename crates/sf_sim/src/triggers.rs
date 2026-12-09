@@ -896,6 +896,8 @@ impl World {
             Fx::from_i64(i64::from(o.cell.y)) + Fx::HALF,
         );
         (0..self.entities.len()).find_map(|i| {
+            // `alive` is defensive: a freed slot is cleared (position zero, which is never the middle of a
+            // cell), so it could not match anyway; the mutation without the test survives for that reason.
             if !self.entities.alive[i]
                 || self.entities.cell[i] != NO_CELL
                 || self.entities.owner[i] != o.owner

@@ -291,11 +291,21 @@ struct Cost {
     ticks: u64,
     without: Duration,
     with: Duration,
+    /// Per tick, the time of the world with triggers minus that of the world without, in ns.
+    diffs: Vec<i64>,
 }
 
 impl Cost {
     fn tick_without_micros(&self) -> f64 {
         self.without.as_secs_f64() * 1e6 / self.ticks as f64
+    }
+
+    /// The median over the ticks of the per-tick difference, in micro-seconds: less moved by the
+    /// few ticks a busy machine stretches than the mean.
+    fn stage_median_micros(&self) -> f64 {
+        let mut d = self.diffs.clone();
+        d.sort_unstable();
+        d[d.len() / 2] as f64 / 1e3
     }
 
     /// The mean cost of the stage (and the hash of its state) per tick: the difference of the means.
@@ -308,7 +318,9 @@ fn measure(ticks: u64) -> (Cost, World) {
     let mut plain = build(false);
     let mut trig = build(true);
     let (mut without, mut with) = (Duration::ZERO, Duration::ZERO);
+    let mut diffs = Vec::new();
     for t in 0..ticks {
+        let (before_without, before_with) = (without, with);
         commands(&mut plain, t);
         commands(&mut trig, t);
         // Alternate which world goes first, so neither always meets the cache cold.
@@ -327,12 +339,16 @@ fn measure(ticks: u64) -> (Cost, World) {
             w.step();
             *spent += started.elapsed();
         }
+        diffs.push(
+            (with - before_with).as_nanos() as i64 - (without - before_without).as_nanos() as i64,
+        );
     }
     (
         Cost {
             ticks,
             without,
             with,
+            diffs,
         },
         trig,
     )
@@ -344,9 +360,11 @@ fn the_trigger_stage_costs_microseconds_with_a_thousand_units() {
     let (cost, w) = measure(ticks);
     println!(
         "trigger stage cost: {UNITS} units, 16 zones, 64 triggers, {ticks} ticks: mean tick \
-         without triggers {:.1} us, the stage (with the hash of its state) {:.2} us per tick",
+         without triggers {:.1} us, the stage (with the hash of its state) {:.2} us per tick (median of the \
+         per-tick differences {:.2} us)",
         cost.tick_without_micros(),
-        cost.stage_micros()
+        cost.stage_micros(),
+        cost.stage_median_micros()
     );
     // The triggers really ran: zone edges, removals and the first-evaluation `AllDestroyed`.
     let fired: Vec<u32> = (0..64).map(|i| w.trigger_fired(i).unwrap()).collect();

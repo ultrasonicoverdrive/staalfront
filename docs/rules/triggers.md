@@ -3,7 +3,7 @@
 A mission's triggers (`mission.md`) run in `sf_sim::triggers`. This file is the rule for the runtime. WP10.2a
 is the core, WP10.2b the events that read the world (zones, named objects, `Destroyed`, `AllDestroyed`,
 `Built`); what is still missing is listed at the end. Design: the WP10.2 design memo, decision Tijmen
-02-12-2026 (edge plus latch). Tests: `crates/sf_sim/src/triggers/tests.rs`.
+02-12-2026 (edge plus latch). Tests: `crates/sf_sim/src/triggers/tests.rs` and, for 10.2b, `crates/sf_sim/src/triggers/tests/world_events.rs`.
 
 ## The rules
 
@@ -76,7 +76,7 @@ sets `n` accordingly (`time_counts_from_world_tick_zero_in_a_match`).
 | `PowerShortage(player)` | `World::power_speed_permille(player) < 1000`. Power is recounted at the start of the step, before the commands: a consumer placed in tick `t` counts from tick `t + 1` |
 | `EnterZone { zone, player }` (10.2b) | at least one live **unit** of `player` stands in the zone, by the cell of its position after the movement of the tick. A unit is an entity that occupies no cell: structures do not count, and neither do the units of other players. The event happens on each false-to-true edge: a unit that walks in, out and in again makes two. A unit that stands in the zone at the first evaluation makes the first edge there |
 | `Destroyed(object)` (10.2b) | the entity the named object was bound to is gone, **by any way**: killed, sold (it leaves when the sale time is over), removed by a command. An object that could not be bound counts as destroyed from the first evaluation. Once true it stays true |
-| `AllDestroyed(player)` (10.2b) | the player owns nothing that counts for `Goal::NothingLeft`: no structure that stands and no armed unit (`World::owns_anything`, which asks `answers(Question::Anything)` of `outcome.rs`, the code `NothingLeft` itself uses). Looked at only in a tick where something was removed (the `removed` flag) and at the first evaluation; in every other tick the level of the last look is kept |
+| `AllDestroyed(player)` (10.2b) | the player owns nothing that counts for `Goal::NothingLeft`: no structure that stands and no armed unit (`World::owns_anything`, which asks `answers(Question::Anything)` of `outcome.rs`, the code `NothingLeft` itself uses). Looked at only in a tick where what the players own changed (the `changed` flag: an entity left or was created, a structure was completed or began its sale) and at the first evaluation. The level is always the answer of the last look, and every change that can flip the answer makes a look, so a player who has nothing, gains something and loses it again makes the edge twice |
 | `Built { player, kind }` (10.2b) | **momentary**: a structure of `kind` was completed for `player` (`World::completions`) or a unit of `kind` was produced for it (`World::produced`) in this tick. It happens in every tick it is true, not only on an edge, so two completions in consecutive ticks fire a persistent trigger twice. A start object placed by `PlaceStructure` is not a completion and does not fire it |
 
 ## Conditions
@@ -112,17 +112,43 @@ trigger watches, and only when at least one is watched; only the event's level b
 do not occupy cells, so the stage looks up the cell of each unit's position in a per-cell mask derived from the
 zones when the rules are given (`ZoneGrid`: one `u64` per cell of the bounding box of the zones inside the map,
 bit `z` for zone `z`; not hashed, not saved, rebuilt by `Triggers::new`). Measured: the plain pass (each unit
-against each watched zone) cost 53 µs per tick in the perf test below, the mask 19 µs (one run each, machine load about 11-13; later runs on the same load gave -5 and -24 µs, i.e. the stage is below the noise of a 5000 µs tick: the figure is an upper bound of the order of 20 µs, not a precise cost).
+against each watched zone) cost 53 µs per tick in the perf test below, the mask 19 µs (one run each, machine
+load about 11-13). Later runs on the same load gave a mean difference between -33 and 62 µs: the stage is below the noise of a
+5000 µs tick. The test now also prints the median of the per-tick differences, which was 7.4 to 14.5 µs in four
+runs (load about 8); that is the better figure, and the only one the 20 µs budget is held against.
 
-## `removed` and the first evaluation (10.2b)
+## `changed` and the first evaluation (10.2b)
 
-`World::despawn` is the one place an entity leaves the world; it sets `removed`. The flag is scratch: false
-between steps (the stage clears it, also in a tick it does not run), not hashed, not saved. `AllDestroyed` asks
-the world only when `removed` is set, and in the **first evaluation** of the stage whatever `removed` says,
-because its level starts false: a player who has nothing at the first evaluation makes the edge there and
-fires. `evaluated` records that the stage ran once; it is state (hashed, and WP10.2c saves it) so that a world
-restored before its first evaluation still looks. Several `AllDestroyed` events of one player in a tick cost one
-look.
+Two small functions of `World` set the flag, and they are the only places that do:
+
+* `note_loss`: something stopped counting for the players. `World::despawn` (the one place an entity leaves
+  the world) and the start of a sale (`sell_command`) call it. It also sets `outcome.dirty`, the flag that
+  makes the match look again, so a trigger and the `NothingLeft` goal look in the same tick, whatever the
+  reason; the two can no longer drift apart.
+* `note_gain`: something may have started to count. `spawn_with` (every entity that is created: a command,
+  production, a placed structure) and the completion of a structure call it. The match needs no look for a
+  gain (nobody who is out comes back), so `outcome.dirty` stays as it was.
+
+The flag is scratch: false between steps (the stage clears it, also in a tick it does not run), not hashed, not
+saved. `AllDestroyed` asks the world only when `changed` is set, and in the **first evaluation** of the stage
+whatever `changed` says, because its level starts false: a player who has nothing at the first evaluation makes
+the edge there and fires. `evaluated` records that the stage ran once; it is state (hashed, and WP10.2c saves
+it) so that a world restored before its first evaluation still looks. Several `AllDestroyed` events of one
+player in a tick cost one look (`all_destroyed_is_asked_once_per_player_and_look`).
+
+A sale counts as a loss from the tick of the `Sell` command, as in the `NothingLeft` goal (`is_standing` is
+false while `sell_left` runs): `all_destroyed_is_the_rule_of_nothing_left` pins the firing tick of a sale and
+shows that an unrelated birth or death at another tick does not move it.
+
+## Ticks where the stage does not run
+
+The stage does not run before the match has begun and not after its result (the existing rule, 10.2a). Every
+event of the stage is then not evaluated, `Time` included. `Built` is momentary, so a completion or a
+production in such a tick is **lost**, not delayed. That is harmless here: before the match begins the players
+are still placing their start objects (the stage does not look at them either: the first evaluation after the
+start looks at the world as it is), and after the result nothing a trigger does can change the outcome. A
+mission that wants to react to a structure built in the first ticks must use `ObjectStanding` or a named
+object, which look at the state and not at the moment.
 
 ## Actions (WP10.2a)
 
@@ -163,14 +189,17 @@ units (no weapons table, so every look walks every slot: the worst case). The me
 ## The test probe
 
 `Triggers` has a `#[cfg(test)]` field `probe` (tick and live count at each run of the stage) for the test of
-the stage's place, and (WP10.2b) a counter `scans` of how often `AllDestroyed` asked the world. They are not
+the stage's place, and (WP10.2b) a counter `scans` of how often `AllDestroyed` asked the world and a counter `walks` of how often the stage
+walked the units for the zones. They are not
 state: not in `PartialEq` (written out by hand), not in the hash. WP10.2c must leave them out of the save
-section too (name them as `probe: _` and `scans: _` in its destructure), and must also leave out `removed`
+section too (name them as `probe: _`, `scans: _` and `walks: _` in its destructure), and must also leave out `changed`
 (scratch) and `zone_grid` (derived) and save `bound` and `evaluated`.
 
 ## Still missing
 
-* **WP10.2c**: the save section `T`, its restore checks, the rules digest, save format 7.
+* **WP10.2c**: the save section `T`, its restore checks, the rules digest, save format 7. The trigger rules
+  go into the save **rules digest only when the world has triggers** (as the hash section `t` does);
+  otherwise a world without triggers gets a different digest and the v6 to v7 migration of WP13.3b-2 breaks.
 * **WP10.2d**: the actions `Win` and `Lose` into the outcome.
 * **WP10.2e**: the vocabulary changes, `sf_bridge::mission_triggers`, the narrowed bridge refusal (the bridge
   refuses every mission with triggers until then), the two pinned scenarios.
