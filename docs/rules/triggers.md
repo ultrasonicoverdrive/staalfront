@@ -112,7 +112,7 @@ trigger watches, and only when at least one is watched; only the event's level b
 do not occupy cells, so the stage looks up the cell of each unit's position in a per-cell mask derived from the
 zones when the rules are given (`ZoneGrid`: one `u64` per cell of the bounding box of the zones inside the map,
 bit `z` for zone `z`; not hashed, not saved, rebuilt by `Triggers::new`). Measured: the plain pass (each unit
-against each watched zone) cost 53 µs per tick in the perf test below, the mask 19 µs.
+against each watched zone) cost 53 µs per tick in the perf test below, the mask 19 µs (one run each, machine load about 11-13; later runs on the same load gave -5 and -24 µs, i.e. the stage is below the noise of a 5000 µs tick: the figure is an upper bound of the order of 20 µs, not a precise cost).
 
 ## `removed` and the first evaluation (10.2b)
 
