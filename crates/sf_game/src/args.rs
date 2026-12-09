@@ -173,10 +173,11 @@ pub struct Options {
     /// `--hitch-log FILE` (WP1.16a): write the hitch log (every frame over 50 ms with its parts, the
     /// totals, the slow sim ticks) to `FILE` as JSON when the game ends.
     pub hitch_log: Option<PathBuf>,
-    /// `--replay FILE` (WP1.16a, only with `--match`): feed the commands of a record (`--record`) into the
-    /// running game at the ticks they ran at, so that a play can be repeated for a measurement without
-    /// anyone at the keyboard. The commands are sent as the player's are (a tick ahead of the snapshot),
-    /// so the play follows the record but is not tick-exact (`docs/rules/hitch_log.md`).
+    /// `--replay FILE` (WP1.16a, only with `--match`): play a save file or a record (`--record`) from the
+    /// match's start, without anyone at the keyboard. Since WP13.2a it is tick-exact: the sim thread feeds each
+    /// command at the tick it arrived at, runs no AI, takes no command and holds at the end of the log. A save
+    /// file (`SFSG`) gives the match and the AI level and proves the replay against its stored checksum; a
+    /// record has none (`docs/rules/save.md` "WP13.2", `docs/rules/hitch_log.md`).
     pub replay: Option<PathBuf>,
     /// `--save-at TICK FILE` (WP13.1e-3, only with a match): save the match to `FILE` at the save point of tick
     /// `TICK` (after that many ticks have run), exactly, and play on (`docs/rules/save.md`).

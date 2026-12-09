@@ -40,6 +40,16 @@
 //! grows with the session, measured in `docs/rules/save.md`), with `--record`,
 //! and in the tests; off in the sandbox, the crowd and a `--replay`.
 //!
+//! # Replaying a log (WP13.2a)
+//!
+//! With [`SimConfig::feed`] the thread plays a command log by itself: at the top of every tick, before
+//! anything else, each logged command whose `arrived` tick the world has reached is scheduled for its
+//! `effective` tick, in log order, as `sf_headless::run::replay_log` does. That is the moment and the order in
+//! which the commands were handed to the world the first time, so the checksum after every tick is the one of
+//! the game that wrote the log. No AI runs (their commands are in the log) and no [`SimHandle::send`] is
+//! taken. At the feed's `end` the thread holds, compares `World::checksum` (after the feed of that tick)
+//! with the one the file stored and says so in [`SimHandle::replay_verdict`].
+//!
 //! # Saving (WP13.1e-2)
 //!
 //! [`SimHandle::save`] is a message like a command: the thread answers it
@@ -224,6 +234,10 @@ pub struct SimConfig {
     /// [`SimSaveError::NotAMatch`]. The runner sets it for a match that no `--replay` feeds
     /// (`runner::scene_sim_config`).
     pub saves: bool,
+    /// A command log to play (WP13.2a): the thread feeds it into the world itself and holds at its `end`. A thread
+    /// with a feed runs no AI, drops every [`SimHandle::send`] (counted in
+    /// [`SimCounters::refused_in_replay`]) and refuses a save.
+    pub feed: Option<Feed>,
 }
 
 impl SimConfig {
@@ -242,6 +256,7 @@ impl SimConfig {
             record_commands: false,
             forced_pass: None,
             saves: false,
+            feed: None,
         }
     }
 
@@ -263,6 +278,32 @@ impl Default for SimConfig {
     fn default() -> SimConfig {
         SimConfig::realtime()
     }
+}
+
+/// A command log that the sim thread feeds into its world (WP13.2a, [`SimConfig::feed`]).
+#[derive(Clone, Debug)]
+pub struct Feed {
+    /// The commands in the order they were handed to the world the first time (section `L` of a save file).
+    pub log: Vec<savefile::LoggedCommand>,
+    /// The tick the replay holds at: the ticks the world has run when the game that wrote the log was saved.
+    pub end: Tick,
+    /// `World::checksum` at that point, when the file has one; `None` (a record) gives
+    /// [`ReplayVerdict::Unverified`].
+    pub expect: Option<u64>,
+}
+
+/// What a replay found out about itself ([`SimHandle::replay_verdict`]).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ReplayVerdict {
+    /// The world at the end of the log has the checksum the file stored: this build plays the game as the one
+    /// that wrote it.
+    Proven,
+    /// It has not (`expected` is what the file stored, `got` what the world has), or a logged command was
+    /// refused by the world before that (`got` is then the checksum at that moment, and `expected` is 0 when
+    /// the file stores none).
+    Diverged { expected: u64, got: u64 },
+    /// The file stores no checksum (a `--record` file): nothing is compared.
+    Unverified,
 }
 
 /// A command as the sim thread ran it, for replaying a run.
@@ -480,6 +521,8 @@ pub struct SimCounters {
     pub think_micros: u64,
     /// The longest single think, in microseconds.
     pub think_max_micros: u64,
+    /// Commands sent to a thread that plays a [`Feed`] and dropped (WP13.2a).
+    pub refused_in_replay: u64,
 }
 
 enum Msg {
@@ -528,6 +571,9 @@ struct Shared {
     thinks: AtomicU64,
     think_micros: AtomicU64,
     think_max_micros: AtomicU64,
+    refused_in_replay: AtomicU64,
+    /// What the replay of a [`Feed`] found out, once it has (WP13.2a).
+    verdict: Mutex<Option<ReplayVerdict>>,
     /// `(tick number, microseconds)` of every tick whose thinks together took over [`SLOW_THINK_MICROS`], the
     /// first [`SLOW_TICKS_CAP`]; the third number of [`SimHandle::slow_ticks`] reads it.
     slow_thinks: Mutex<Vec<(u64, u32)>>,
@@ -596,6 +642,10 @@ impl SimHandle {
         mut ais: Vec<sf_ai::Ai>,
         log: Vec<LoggedCommand>,
     ) -> std::io::Result<SimHandle> {
+        // A replay runs no AI: their commands are in the log it feeds.
+        if config.feed.is_some() {
+            ais.clear();
+        }
         ais.sort_by_key(sf_ai::Ai::player);
         let statics = Statics::new(&world);
         let mut first = SimSnapshot::blank();
@@ -618,6 +668,8 @@ impl SimHandle {
             thinks: AtomicU64::new(0),
             think_micros: AtomicU64::new(0),
             think_max_micros: AtomicU64::new(0),
+            refused_in_replay: AtomicU64::new(0),
+            verdict: Mutex::new(None),
             slow_thinks: Mutex::new(Vec::new()),
             moved: Mutex::new(Vec::new()),
             slow: Mutex::new(Vec::new()),
@@ -642,6 +694,8 @@ impl SimHandle {
             ais,
             wanted: Vec::new(),
             save_at: None,
+            feed_next: 0,
+            feed_done: false,
         };
         let join = thread::Builder::new()
             .name("sf-sim".into())
@@ -737,6 +791,13 @@ impl SimHandle {
         self.request_save().wait(timeout)
     }
 
+    /// What the replay of the thread's [`Feed`] found out: `None` while it plays (and always for a thread
+    /// without a feed), then [`ReplayVerdict::Proven`], [`ReplayVerdict::Diverged`] (also early, when the world
+    /// refuses a logged command) or [`ReplayVerdict::Unverified`].
+    pub fn replay_verdict(&self) -> Option<ReplayVerdict> {
+        *lock(&self.shared.verdict)
+    }
+
     /// Starts the clock of a thread made with [`SimConfig::start_paused`].
     pub fn start(&self) {
         let _ = self.tx.send(Msg::Start);
@@ -793,6 +854,7 @@ impl SimHandle {
             thinks: s.thinks.load(Ordering::Relaxed),
             think_micros: s.think_micros.load(Ordering::Relaxed),
             think_max_micros: s.think_max_micros.load(Ordering::Relaxed),
+            refused_in_replay: s.refused_in_replay.load(Ordering::Relaxed),
         }
     }
 
@@ -934,10 +996,15 @@ struct Sim {
     wanted: Vec<Command>,
     /// The save asked for at a tick that has not run yet ([`SimHandle::request_save_at`]).
     save_at: Option<(Tick, Sender<Result<SaveParts, SimSaveError>>)>,
+    /// How many commands of the [`Feed`] are scheduled.
+    feed_next: usize,
+    /// The feed has reached its end and the verdict is given.
+    feed_done: bool,
 }
 
 impl Sim {
     fn run(mut self) -> SimExit {
+        self.settle_feed();
         match self.config.pacing {
             Pacing::Realtime => self.run_realtime(),
             Pacing::Manual => self.run_manual(),
@@ -977,8 +1044,8 @@ impl Sim {
             if !self.wait_until(due) {
                 return;
             }
-            if self.paused {
-                // Held (the pause menu): no tick runs until it is released, and the clock then starts
+            if self.held() {
+                // Held (the pause menu, or the end of a replay): no tick runs until it is released, and the clock then starts
                 // again from that moment, so the time spent held is not owed as ticks.
                 if !self.wait_while_paused() {
                     return;
@@ -1008,7 +1075,7 @@ impl Sim {
                     }
                 }
                 // A hold that came with them stops the pass here, before the tick it would start.
-                if self.paused {
+                if self.held() {
                     break;
                 }
                 last_due = due + period * k as u32;
@@ -1047,7 +1114,7 @@ impl Sim {
     /// Handles messages (commands still go to the world's queue) until the hold is released; false
     /// when the thread should end.
     fn wait_while_paused(&mut self) -> bool {
-        while self.paused {
+        while self.held() {
             match self.rx.recv() {
                 Ok(msg) => {
                     if matches!(self.handle(msg), Flow::Stop) {
@@ -1085,11 +1152,23 @@ impl Sim {
                 tick,
                 player,
                 command,
-            } => self.schedule(tick, player, command),
+            } => {
+                if self.config.feed.is_some() {
+                    // A replay takes no command: the log is the game.
+                    self.shared
+                        .refused_in_replay
+                        .fetch_add(1, Ordering::Relaxed);
+                } else {
+                    self.schedule(tick, player, command);
+                }
+            }
             Msg::Advance(n) => {
                 // Held: no tick, not even one that was asked for by hand.
-                if self.config.pacing == Pacing::Manual && !self.paused {
+                if self.config.pacing == Pacing::Manual {
                     for _ in 0..n {
+                        if self.held() {
+                            break;
+                        }
                         self.step_once();
                         self.publish(Instant::now(), Duration::ZERO);
                     }
@@ -1126,7 +1205,7 @@ impl Sim {
     /// The save of the game as it stands (WP13.1e-2). Called only from [`Sim::handle`], so only between two
     /// steps: the world after tick N, the AIs before their thinks of N + 1 (the save point of `save.md`).
     fn save_parts(&self) -> Result<SaveParts, SimSaveError> {
-        if !self.config.saves {
+        if !self.config.saves || self.config.feed.is_some() {
             return Err(SimSaveError::NotAMatch);
         }
         let began = Instant::now();
@@ -1148,9 +1227,76 @@ impl Sim {
         })
     }
 
+    /// No tick runs: the pause menu holds the sim, or a replay has reached the end of its log.
+    fn held(&self) -> bool {
+        self.paused || self.at_feed_end()
+    }
+
+    fn at_feed_end(&self) -> bool {
+        self.config
+            .feed
+            .as_ref()
+            .is_some_and(|f| self.world.tick() >= f.end)
+    }
+
+    /// The feed (WP13.2a): schedules every logged command that has arrived by the tick the world stands at, in log
+    /// order, for the tick it ran at. A command the world refuses ends the replay's proof at once.
+    fn feed_due(&mut self) {
+        while let Some(feed) = &self.config.feed
+            && let Some(c) = feed.log.get(self.feed_next)
+            && c.arrived <= self.world.tick()
+        {
+            let (effective, player, command) = (c.effective, c.player, c.command.clone());
+            self.feed_next += 1;
+            if !self.schedule_as(effective, player, command, true) {
+                self.say_verdict(false);
+            }
+        }
+    }
+
+    /// At the end of the log: the arrivals of the end tick are in (the save point of the file that wrote
+    /// it), and the world's checksum is compared with the stored one. Done once.
+    fn settle_feed(&mut self) {
+        if self.feed_done || !self.at_feed_end() {
+            return;
+        }
+        self.feed_done = true;
+        self.feed_due();
+        self.say_verdict(true);
+    }
+
+    /// Puts the verdict in [`Shared`]: a refusal (`at_end` false) is a divergence; at the end the checksum is compared.
+    /// The first divergence stays.
+    fn say_verdict(&mut self, at_end: bool) {
+        let Some(expect) = self.config.feed.as_ref().map(|f| f.expect) else {
+            return;
+        };
+        let got = self.world.checksum();
+        let mut verdict = lock(&self.shared.verdict);
+        if matches!(*verdict, Some(ReplayVerdict::Diverged { .. })) {
+            return;
+        }
+        *verdict = match (expect, at_end) {
+            (_, false) => Some(ReplayVerdict::Diverged {
+                expected: expect.unwrap_or(0),
+                got,
+            }),
+            (Some(expected), true) if expected == got => Some(ReplayVerdict::Proven),
+            (Some(expected), true) => Some(ReplayVerdict::Diverged { expected, got }),
+            (None, true) => Some(ReplayVerdict::Unverified),
+        };
+    }
+
+    /// Hands a command to the world, for the tick asked or, when that has run, the next.
     fn schedule(&mut self, tick: Tick, player: PlayerId, command: Command) {
+        self.schedule_as(tick, player, command, false);
+    }
+
+    /// Hands a command to the world; false when the world refuses it. `exact`: for the tick asked, never a later
+    /// one (a replay does not move a command: one for a tick that has run is refused).
+    fn schedule_as(&mut self, tick: Tick, player: PlayerId, command: Command, exact: bool) -> bool {
         let now = self.world.tick();
-        let effective = tick.max(now);
+        let effective = if exact { tick } else { tick.max(now) };
         let moved = effective != tick;
         if moved {
             self.shared.late_commands.fetch_add(1, Ordering::Relaxed);
@@ -1182,8 +1328,12 @@ impl Sim {
                         self.log.push(entry);
                     }
                 }
+                true
             }
-            Err(e) => eprintln!("sf_game: sim: command refused: {e}"),
+            Err(e) => {
+                eprintln!("sf_game: sim: command refused: {e}");
+                false
+            }
         }
     }
 
@@ -1236,6 +1386,13 @@ impl Sim {
     fn step_once(&mut self) {
         let began = Instant::now();
         let number = self.world.tick().0;
+        self.feed_due();
+        // The feed goes in before the thinks, as in `sf_headless::run::replay_log`; that order cannot show in a
+        // replay because no AI runs in one. This guard keeps it so: a feed and an AI list never meet.
+        assert!(
+            self.config.feed.is_none() || self.ais.is_empty(),
+            "a replay runs no AI"
+        );
         self.think_ais();
         let report = self.world.step();
         self.record_fx();
@@ -1290,6 +1447,8 @@ impl Sim {
         {
             let _ = reply.send(self.save_parts());
         }
+        // The end of a replay's log: the feed of the last tick, the proof (WP13.2a).
+        self.settle_feed();
     }
 
     /// The effects events of the tick that has just run, into the queue (WP5.6a). Read-only on the world.

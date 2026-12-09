@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use sf_headless::scenario::{GameSpec, RecordedCommand, render_recording};
 
-use crate::sim_thread::SimExit;
+use crate::sim_thread::{Feed, SimExit};
 
 /// The match file as the record names it: relative to the assets when it lies under them, else as given.
 pub fn match_path_text(match_file: &Path, assets: &Path) -> String {
@@ -123,6 +123,26 @@ pub fn restart_path(path: &Path, n: u32) -> PathBuf {
         None => format!("{stem}.restart{n}"),
     };
     path.with_file_name(name)
+}
+
+/// The log a sim thread feeds into a match to replay `scenario` (a record, WP13.2a): each recorded command when it
+/// arrived (`arrived`), for the tick it ran at (`tick`), from its sender, in the order recorded; the replay holds
+/// at the record's tick count. A record has no checksum, so nothing is compared (`expect: None`).
+pub fn feed(scenario: &sf_headless::scenario::Scenario) -> Feed {
+    Feed {
+        log: scenario
+            .recorded
+            .iter()
+            .map(|c| sf_headless::savefile::LoggedCommand {
+                arrived: sf_sim::Tick(c.arrived),
+                effective: sf_sim::Tick(c.tick),
+                player: sf_sim::PlayerId(c.player),
+                command: c.command.to_command(),
+            })
+            .collect(),
+        end: sf_sim::Tick(scenario.ticks),
+        expect: None,
+    }
 }
 
 #[cfg(test)]

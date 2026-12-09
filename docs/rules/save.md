@@ -1509,3 +1509,61 @@ a sender's sequence number. WP13.1b adds a walled 96x64 map with the smallest pa
 group order (a flowfield and a formation), six trucks that turn in arcs on their own routes, three
 structures placed one at a time and one taken away (`save/path_tests.rs`). WP13.1e-1 runs every CI
 scenario through the save file ("The save file").
+
+## WP13.2: the exact replay of a save file or a record (13.2a)
+
+`sf_game --match --replay FILE` plays a game from its start with the commands it was played with, tick for tick, and says whether this build
+plays it to the end the file says. No UI: no keys, no HUD line, no menu entry and no speeds (13.2b and 13.2c). `sf_sim`, `sf_ai`, the save format
+and every `.expected` are untouched.
+
+* **The file.** A save file is the player's replay: `--replay` looks at the first four bytes, `SFSG` is a save file, anything else is read as a
+  `--record` file (a scenario). The flag needs `--match` as before (the parser drops it otherwise); a save file gives the match file and the
+  AI level (`prepare_replay`, the same `take_identity` as `--load`; a `--match NAME` or `--ai LEVEL` that is given must be the file's).
+  Reading takes the container checks of a load, the identity (kind, match, AI level, seed, map size, speed, local player), the rules digest
+  against the fresh world's, the formats, the log and the host version, but restores nothing (`savefile::read_log`; the world and AI sections
+  are passed over by their length). A file that is of another game, of other rules or assets, damaged, cut, of a scenario or not there is
+  refused with the reason before the runner is built, so before a tick runs (`a_replay_of_other_rules_or_another_match_is_refused`). Where
+  a replay can be started while a game runs (the menu, 13.2c) the running game has to stay as a refused load leaves it; nothing of that is built here.
+* **The feed.** `SimConfig::feed: Option<Feed>` (`log`, `end`, `expect`). The sim thread schedules, at the top of `step_once`, before any
+  think, every entry of the log whose `arrived` is at most the ticks the world has run, in log order, for its `effective` tick: the moment and the
+  order in which the commands were handed to the world the first time, as `sf_headless::run::replay_log` does. It is `exact`: an entry for a tick
+  that has run is refused, not moved to the next. The match starts as a new one (`match_start`: the starting objects, one tick) **without
+  AIs**: their commands are in the log. The thread drops the AIs it is given when it has a feed (`a_replay_runs_no_ai_and_takes_no_command`).
+* **No input.** With a feed `Msg::Command` is dropped and counted (`SimCounters::refused_in_replay`), and a save is refused as outside a match.
+  The render thread does not send the record's commands any more: `feed_replay` is gone, and the old replay's "a tick ahead of the snapshot" with it.
+* **The hold.** The thread runs no tick once the world has run `end` ticks, whatever else arrives (a release of the pause hold, `advance`,
+  a command). It goes on answering messages and publishes nothing new (`a_replay_holds_at_its_end`).
+* **The proof.** `end` is the save's tick and `expect` the save's `Header::checksum`, which is `World::checksum` at the save point, that is
+  after the step of tick `end` **and after the arrivals of that tick** (a command that came at `end` waits in the queue, which the checksum
+  includes). So the thread feeds the rest of the log once more after the last step and compares **then**, not the step report's checksum
+  (`the_verdict_compares_at_the_save_point_not_the_last_step`). `SimHandle::replay_verdict()` is `None` while the replay plays, then `Proven`,
+  `Diverged { expected, got }` or `Unverified` (a record: no checksum). A command the world refuses (for a tick that has run) is a `Diverged` at once,
+  with `got` the checksum at that moment (and `expected` 0 for a file that stores none); the first divergence stays. The runner says the verdict once, on
+  stdout (stderr for a divergence) and in the hitch log (`poll_replay`).
+  A replay at its start tick (a save at tick 1) is judged before any tick (`a_replay_of_a_save_at_the_first_tick_is_judged_at_the_start`).
+* **What one end checksum can say.** That the end differs, not where. It does not see a change that leaves the world at the saved tick the same
+  (`a_changed_log_is_diverged_not_proven` uses changes with a lasting effect). A checksum every N ticks in the file would find the place; that is a
+  format change and not done here.
+* **A record** is converted (`record::feed`: `arrived`, `tick`, `player`, the command) and goes through the same feed, with `end` = its tick count
+  and no checksum: `--replay play.ron` is now tick-exact (`a_record_replays_tick_exact_through_the_game`,
+  `a_record_replays_tick_exact_on_the_sim_thread`), and holds where the record ends. It was not before (`hitch_log.md`).
+* **A loaded game's log** is the full log since tick 0 (`spawn_restored`), so the file of a game that was saved, loaded, played on and saved again replays from the
+  start (`the_log_of_a_loaded_and_continued_game_replays_from_tick_zero`). The game that was loaded is not needed.
+* **Old formats** are refused as a load refuses them (container, host, world and AI format versions); a replay needs sections `I` and `L` only,
+  but one refusal rule is easier to pin, and 13.3b may relax it. A change of `sf_sim` code that leaves the rules data the same is not in the
+  digest; the end checksum is what catches it.
+* **Tests.** `crates/sf_game/tests/replay_exact.rs` (sim thread: proof at every tick, the save point, no AI and no command, a changed or refused log, a
+  loaded and continued game, the hold, the first tick), `runner/replay_tests.rs` (through the runner: a save file and a record, a diverging file, the
+  refusals), `tests/record_replay.rs`, `tools/sf_headless/tests/save_game.rs` (`read_log` gives what `load` gives; every cut and flip refused). No save
+  file and no checksum of a match is committed: every test makes its file (a change of the save format must not break them).
+* **Mutations tried and caught** (each on the sim thread's feed or the reader, one at a time): feed with `arrived < tick` (five of the seven
+  `replay_exact` tests fail), scheduling at `arrived` instead of `effective` (four), no final feed before the verdict (only
+  `the_verdict_compares_at_the_save_point_not_the_last_step`: no other test has a command arrive at the save tick), AIs kept in a replay and
+  `Msg::Command` let through (`a_replay_runs_no_ai_and_takes_no_command`), a verdict that is always `Proven` and a refusal that says nothing
+  (`a_changed_log_is_diverged_not_proven`), no hold (`a_replay_holds_at_its_end`), the digest check left out of `read_log` (the refusal test of the runner
+  and `read_log_refuses_what_a_load_refuses_before_it_restores`), the host section not read, the runner dropping the feed (all three runner replays), a
+  record converted with `tick` as `arrived` (`a_record_replays_tick_exact_on_the_sim_thread`). **Not caught, by design:** the feed placed after the
+  thinks instead of before: a replay has no AI, so the order cannot show; the AIs are kept out instead.
+* **Not done (13.2b, 13.2c).** Speeds, step, jump, the HUD line and the verdict on screen, blocked input in a replay (the player can still order and
+  build, the thread drops it), the fog of another player, `last_match.sfsg` and the menu entry, no rewind.
+
