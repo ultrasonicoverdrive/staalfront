@@ -207,8 +207,9 @@ fn a_unit_walking_in_out_and_in_fires_twice() {
     // The literal ticks of the two entries.
     assert_eq!(entries, vec![ENTRY_1, ENTRY_2]);
 }
-/// The unit walks 3.5 cells at a tenth of a cell per tick from tick 1 and ends tick 35 on the
-/// west edge of the zone; the second walk starts at tick 160 and enters in tick 193.
+/// The unit walks three and a half cells at a tenth of a cell per tick from tick 1 and ends tick 35
+/// on the west edge of the zone; the second walk starts at tick 160 and enters in tick 193 (the
+/// literal numbers were read off the run; the firing and the position agree in every tick of it).
 const ENTRY_1: u64 = 35;
 const ENTRY_2: u64 = 193;
 
@@ -581,7 +582,7 @@ fn object_standing_follows_the_object() {
     // in ticks 0..=5 only.
     assert_eq!(stands(0), (0..=5).collect::<Vec<u64>>());
     // Under construction with 3 ticks to go from the step of tick 3; it completes in tick 5 (the
-    // stage runs after construction) and stands again from tick 5.
+    // stage runs after construction), so it stands again from tick 5 on
     assert_eq!(
         stands(1),
         vec![
@@ -788,7 +789,7 @@ fn built_fires_for_a_completed_structure_and_not_for_a_start_object() {
         (Some(0), Some(0), Some(0)),
         "a start object is not a completion"
     );
-    // The factory of player 0 under construction from tick 1 with 3 ticks to go completes in tick 3.
+    // The factory of player 0 under construction from tick 1 with 3 ticks to go completes in tick 3 of the run
     let mut w = factory_world(r());
     place_factory(&mut w, 0, P0, 10);
     place_factory(&mut w, 0, P1, 14);
