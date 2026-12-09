@@ -670,7 +670,9 @@ fn the_announcer_is_quiet_for_the_view_of_another_player() {
 fn a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one() {
     let (mut r, _dir) = replay_runner("restart", 120);
     step_to(&mut r, 10);
+    r.ticks_shown = 99;
     r.apply_to_game(vec![Outcome::Restart]);
+    assert_eq!(r.ticks_shown, 0, "the count of ticks shown starts again");
     assert!(r.options.replay.is_some(), "restart: still a replay");
     assert!(r.replay.is_some());
     assert!(r.replay_hud().is_some());
@@ -774,4 +776,21 @@ fn the_production_key_does_nothing_in_a_replay() {
     step_to(&mut r, at);
     produce(&mut r);
     assert_eq!(r.sim.counters().refused_in_replay, 0, "not even sent");
+}
+
+/// A tool, not a test: writes a save of `m1_ai` at tick 1200 whose stored end checksum is wrong, to the path in
+/// `SF_DIVERGED_OUT`, for the screenshot of the diverged verdict (`docs/screenshots/wp13.2b/`).
+#[test]
+#[ignore = "writes a file for a screenshot"]
+fn write_a_diverged_file_for_the_screenshot() {
+    let out = std::env::var("SF_DIVERGED_OUT").expect("SF_DIVERGED_OUT");
+    let dir = scratch("diverged_shot");
+    let (file, _) = saved_game(&dir, 1_200);
+    let header = savefile::read_header(&std::fs::read(&file).unwrap()).unwrap();
+    let wrong = header.checksum ^ 1;
+    let bad = remade(&file, "bad.sfsave", |b| {
+        let i = find(b, &header.checksum.to_le_bytes());
+        b[i..i + 8].copy_from_slice(&wrong.to_le_bytes());
+    });
+    std::fs::copy(bad, out).unwrap();
 }
