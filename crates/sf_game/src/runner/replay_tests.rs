@@ -577,3 +577,25 @@ fn a_shots_tick_past_the_end_of_a_replay_is_refused() {
     assert!(try_runner(&line(120)).is_ok());
     assert!(try_runner(&line(5)).is_ok());
 }
+
+/// Above 2x, and while a jump runs, the announcer is left alone (the render asks `announcer_quiet`); at 2x and
+/// below, and in a game that is played, it speaks as usual.
+#[test]
+fn the_announcer_is_quiet_above_two_times_and_in_a_jump() {
+    let (mut r, _dir) = replay_runner("announcer", 120);
+    assert!(!r.announcer_quiet());
+    for (speed, quiet) in [
+        (Speed::Half, false),
+        (Speed::Two, false),
+        (Speed::Four, true),
+        (Speed::Eight, true),
+        (Speed::Max, true),
+    ] {
+        r.replay.as_mut().unwrap().speed = speed;
+        assert_eq!(r.announcer_quiet(), quiet, "{speed:?}");
+    }
+    r.replay.as_mut().unwrap().speed = Speed::One;
+    r.replay.as_mut().unwrap().jumping = Some(0);
+    assert!(r.announcer_quiet(), "while jumping");
+    assert!(!runner("--match m1_ai").announcer_quiet());
+}
