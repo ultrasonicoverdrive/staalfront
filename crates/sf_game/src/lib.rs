@@ -251,6 +251,11 @@ pub fn run(preset: Preset) -> i32 {
         eprintln!("{name}: {e}");
         return 1;
     }
+    // `--replay FILE` (WP13.2a): a save file gives the match and AI level too.
+    if let Err(e) = runner::prepare_replay(&mut options) {
+        eprintln!("{name}: {e}");
+        return 1;
+    }
     let map = match runner::make_map(&options) {
         Ok(map) => map,
         Err(e) => {

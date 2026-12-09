@@ -5,7 +5,7 @@
 // opponent's construction centre falls (docs/rules/match.md): it wins at tick 15,554 (WP9.4d; 9,093 before), inside the 16,000 ticks.
 //
 // `unit_defs` names a FROZEN copy (`ai_vs_passive_hard_defs`, the definitions of `ai_vs_passive_defs` of 12-11-2026, a match
-// file of its own and a byte copy of the shipped `assets/ai/hard.ron` of WP9.4a). The definitions never move this checksum;
+// file of its own and a byte copy of the shipped `assets/ai/hard.ron`, as tuned by WP9.4d). The definitions never move this checksum;
 // the profile copy is tied to the shipped file by a test (`the_scenarios_play_the_shipped_profile_files`), so a change of
 // `assets/ai/hard.ron` fails it until this scenario is re-pinned on purpose. The ore, harvest, storage, money, production,
 // power and vision numbers are those of `ai_scout`.

@@ -505,6 +505,27 @@ pub fn load(
     }
     s.end()?;
 
+    let log = log_section(&mut r, header.tick)?;
+
+    let host = host_section(&mut r)?;
+
+    if !r.is_empty() {
+        return Err(SaveFileError::TrailingBytes);
+    }
+    Ok(Loaded {
+        header,
+        world,
+        ais,
+        log,
+        host,
+    })
+}
+
+/// Section `L`: the command log, checked (shared by [`load`] and [`read_log`]).
+fn log_section(
+    r: &mut ByteReader<'_>,
+    saved_at: Tick,
+) -> Result<Vec<LoggedCommand>, SaveFileError> {
     let mut s = r.section(LOG)?;
     let n = s.count(MIN_COMMAND)?;
     let mut log = Vec::with_capacity(n);
@@ -517,7 +538,7 @@ pub fn load(
         if arrived > effective {
             return Err(SaveFileError::Log("a command runs before it arrived"));
         }
-        if arrived > header.tick {
+        if arrived > saved_at {
             return Err(SaveFileError::Log("a command arrived after the save"));
         }
         if log
@@ -536,7 +557,11 @@ pub fn load(
         });
     }
     s.end()?;
+    Ok(log)
+}
 
+/// Section `H`: the host's version and its bytes (shared by [`load`] and [`read_log`]).
+fn host_section(r: &mut ByteReader<'_>) -> Result<Vec<u8>, SaveFileError> {
     let mut s = r.section(HOST)?;
     let version = s.u32()?;
     if version != HOST_VERSION {
@@ -548,17 +573,37 @@ pub fn load(
     }
     let host = s.bytes()?.to_vec();
     s.end()?;
+    Ok(host)
+}
 
+/// The header and the command log of a save file, after the checks [`load`] makes before it restores anything: the
+/// container (length, hash, magic, version), the formats, that the game is `expected` (identity), that the rules
+/// digest is `fresh_digest` (`World::rules_digest` of the fresh world the host built for `expected`), the log and
+/// the host section's version, and that nothing follows. The world and AI sections are passed over by their
+/// length, not restored: this is for a replay (WP13.2a), which plays the log on a fresh world. A file whose world
+/// section `World::restore` would refuse is read here all the same; the replay then ends in `Diverged`. Never
+/// panics, whatever the bytes.
+pub fn read_log(
+    bytes: &[u8],
+    expected: &Identity,
+    fresh_digest: u64,
+) -> Result<(Header, Vec<LoggedCommand>), SaveFileError> {
+    let mut r = body(bytes)?;
+    let header = identity_section(&mut r)?;
+    if let Some(what) = differs(&header.identity, expected) {
+        return Err(SaveFileError::OtherMatch(what));
+    }
+    if header.rules_digest != fresh_digest {
+        return Err(SaveFileError::OtherMatch("rules or assets"));
+    }
+    r.section(WORLD)?;
+    r.section(AIS)?;
+    let log = log_section(&mut r, header.tick)?;
+    host_section(&mut r)?;
     if !r.is_empty() {
         return Err(SaveFileError::TrailingBytes);
     }
-    Ok(Loaded {
-        header,
-        world,
-        ais,
-        log,
-        host,
-    })
+    Ok((header, log))
 }
 
 #[cfg(test)]

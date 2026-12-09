@@ -23,6 +23,9 @@ mod anim_tests;
 mod quick_save;
 #[cfg(test)]
 mod quick_save_tests;
+mod replay;
+#[cfg(test)]
+mod replay_tests;
 mod save;
 #[cfg(test)]
 mod save_tests;
@@ -31,6 +34,7 @@ mod terrain_photo_tests;
 #[cfg(test)]
 mod vehicle_look_tests;
 
+pub use replay::prepare_replay;
 pub use save::{SaveDone, prepare_load, write_atomic};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -222,28 +226,6 @@ fn scene_sim_config(sim: &SimConfig, options: &Options) -> SimConfig {
     }
 }
 
-/// The commands of a record that `--replay` feeds into the game (WP1.16a).
-struct Replay {
-    commands: Vec<sf_headless::scenario::RecordedCommand>,
-    next: usize,
-}
-
-impl Replay {
-    fn load(path: &std::path::Path) -> Result<Replay, String> {
-        let scenario = sf_headless::scenario::Scenario::load(path).map_err(|e| e.to_string())?;
-        println!(
-            "replay: {} commands from {} ({} ticks)",
-            scenario.recorded.len(),
-            path.display(),
-            scenario.ticks
-        );
-        Ok(Replay {
-            commands: scenario.recorded,
-            next: 0,
-        })
-    }
-}
-
 pub struct Runner {
     started: Option<Instant>,
     report_at: Instant,
@@ -339,8 +321,9 @@ pub struct Runner {
     hitch: HitchLog,
     /// Games the command record (`--record`) already wrote because a restart ended them.
     record_restarts: u32,
-    /// The commands `--replay` still has to send into the running game.
-    replay: Option<Replay>,
+    /// The replay the game plays (`--replay`, WP13.2a): the sim thread feeds its log, the runner only watches
+    /// for the verdict. Part of the scene (`replace_scene`).
+    replay: Option<replay::Replay>,
     auto_zoom: bool,
     /// The unit under the cursor in the last frame, highlighted in the
     /// picture and named in the F1 panel; a click selects it.
@@ -533,6 +516,7 @@ impl Runner {
             ais,
             identity: save_identity,
             restored,
+            replay: replay_loaded,
         } = start;
         if let Some(role) = &options.build
             && !build.choose(role)
@@ -549,7 +533,14 @@ impl Runner {
         // held until the window and the renderer exist (`on_start`), so the
         // units do not wander off while the GPU starts.
         // A loaded game (WP13.1e-3) goes on from its save: the thread's log starts with the save's.
-        let scene_config = scene_sim_config(&sim_config, &options);
+        let (feed, replay) = match replay_loaded {
+            Some(r) => (Some(r.feed), Some(r.replay)),
+            None => (None, None),
+        };
+        let scene_config = SimConfig {
+            feed,
+            ..scene_sim_config(&sim_config, &options)
+        };
         let (sim, host) = match restored {
             Some(r) => (
                 SimHandle::spawn_restored(world, scene_config, ais, r.log),
@@ -655,7 +646,6 @@ impl Runner {
             menu.open_start();
         }
         let pending_menu = options.open_menu.filter(|p| menus && *p != Preset::Start);
-        let replay = options.replay.as_deref().map(Replay::load).transpose()?;
         let mut runner = Self {
             started: None,
             report_at: now + Duration::from_secs(1),
@@ -997,6 +987,7 @@ impl Runner {
             pending_save,
             save_identity,
             pending_files,
+            replay,
             saves: _,
             autosave: _,
             notice: _,
@@ -1033,7 +1024,6 @@ impl Runner {
             last_frame: _,
             hitch: _,
             record_restarts: _,
-            replay: _,
             auto_zoom: _,
             unit_view: _,
             hover_at: _,
@@ -1100,6 +1090,7 @@ impl Runner {
         // takes their place.
         self.drop_pending_files();
         self.pending_files = pending_files;
+        self.replay = replay;
         self.options = options;
         // The sidebar is the HUD's, which stays; a new scene starts on its default tab at the top.
         self.hud.reset_sidebar();
@@ -1128,29 +1119,6 @@ impl Runner {
     fn new_announcer(&mut self, config: sf_audio::AnnounceConfig) {
         self.announcer = Announcer::new(config);
         self.reset_announcer();
-    }
-
-    /// `--replay`: sends the commands of the record that are due, as the player's own are sent (the tick
-    /// after the newest snapshot).
-    fn feed_replay(&mut self) {
-        let Some(replay) = &mut self.replay else {
-            return;
-        };
-        let ahead = self.snap.tick().0 + crate::sim_thread::INPUT_DELAY_TICKS;
-        while let Some(c) = replay.commands.get(replay.next)
-            && c.tick <= ahead
-        {
-            self.sim
-                .send(sf_sim::PlayerId(c.player), c.command.to_command());
-            replay.next += 1;
-            if replay.next == replay.commands.len() {
-                println!(
-                    "replay: all {} commands sent, the last at tick {}",
-                    replay.commands.len(),
-                    self.snap.tick().0
-                );
-            }
-        }
     }
 
     /// What the sim thread says about the play, for the hitch log (WP1.16a).
@@ -3180,7 +3148,7 @@ impl App for Runner {
         // between its last two states the picture is comes from the sim's own
         // clock, not from the engine's accumulator.
         self.pull_snapshot(now);
-        self.feed_replay();
+        self.poll_replay();
         // `--save-at`: the save is written once the sim thread has handed it over.
         self.poll_save();
         // Quick saves and autosaves (WP13.3a): the file of an answered one, and the autosave timer.
@@ -3743,6 +3711,8 @@ struct SceneStart {
     identity: Option<sf_headless::savefile::Identity>,
     /// The rest of a loaded game (`--load`, WP13.1e-3): `world` and `ais` are then the restored ones.
     restored: Option<Restored>,
+    /// The log the sim thread plays (`--replay`, WP13.2a); only a match has one.
+    replay: Option<replay::Loaded>,
 }
 
 /// What a load gives the scene besides the world and the AIs.
@@ -3778,6 +3748,7 @@ fn crowd_scene(
         ais: Vec::new(),
         identity: None,
         restored: None,
+        replay: None,
     }
 }
 
@@ -3878,6 +3849,7 @@ fn fight_scene(
         ais: Vec::new(),
         identity: None,
         restored: None,
+        replay: None,
     }
 }
 
@@ -3970,6 +3942,7 @@ fn sandbox_scene(
         ais: Vec::new(),
         identity: None,
         restored: None,
+        replay: None,
     }
 }
 
@@ -3989,9 +3962,10 @@ fn match_scene(
     cells: (u32, u32),
 ) -> Result<SceneStart, String> {
     let fresh = match_fresh(world, options, style, icons, cells)?;
-    match &options.load {
-        Some(path) => match_restored(fresh, path, options),
-        None => match_start(fresh),
+    match (&options.load, &options.replay) {
+        (Some(path), _) => match_restored(fresh, path, options),
+        (None, Some(path)) => match_replayed(fresh, path),
+        (None, None) => match_start(fresh),
     }
 }
 
@@ -4022,8 +3996,8 @@ fn match_fresh(
     crate::matchplay::check(&def, &defs, cells, commands::LOCAL_PLAYER)?;
     world = crate::matchplay::configure(world, &def, &defs)?;
     let roster = load_roster(options, &defs, style, icons, &assets);
-    // The computer opponents (WP9.1d). A replay feeds the commands of a record into the game, the AI's
-    // included, so the AIs stay silent then: they would play on top of the record.
+    // The computer opponents (WP9.1d). A replay feeds the commands of a file into the game, the AI's
+    // included, so the AIs stay silent then: they would play on top of the log.
     // `--ai LEVEL` or the start menu's level (WP9.4c) puts that shipped profile on every computer seat.
     let mut ais =
         crate::matchplay::ais_at_level(&def, options.ai_level.as_deref(), &defs, &assets)?;
@@ -4035,7 +4009,7 @@ fn match_fresh(
     }
     if options.replay.is_some() && !ais.is_empty() {
         println!(
-            "match {}: --replay: the computer opponents are not run, the record holds their commands",
+            "match {}: --replay: the computer opponents are not run, the file holds their commands",
             def.name
         );
         ais.clear();
@@ -4079,6 +4053,16 @@ fn match_start(fresh: MatchFresh) -> Result<SceneStart, String> {
     Ok(match_scene_start(
         world, &def, &defs, roster, ais, identity, None,
     ))
+}
+
+/// The scene of a replayed match (`--replay FILE`, WP13.2a): the match from its start, as a new one, with the
+/// log the sim thread feeds into it. The file is read and checked before anything runs: a save file as a load
+/// checks it (its identity and rules digest must be those of the fresh match), a record as a scenario.
+fn match_replayed(fresh: MatchFresh, path: &std::path::Path) -> Result<SceneStart, String> {
+    let loaded = replay::read(path, &fresh.identity, fresh.world.rules_digest())?;
+    let mut start = match_start(fresh)?;
+    start.replay = Some(loaded);
+    Ok(start)
 }
 
 /// The scene of a loaded match (`--load FILE`, WP13.1e-3): the save restored onto the fresh world and AIs, all or
@@ -4164,6 +4148,7 @@ fn match_scene_start(
         ais,
         identity: Some(identity),
         restored,
+        replay: None,
     }
 }
 
@@ -4824,7 +4809,7 @@ mod tests {
             format!(
                 "Scenario(name: \"recorded_match\", seed: 1, map: (width: 96, height: 96), \
                  game: Some((assets: \"{}\", match_path: \"matches/m1_ai.ron\", speed_raw: 98304)), \
-                 ticks: 10, recorded: [])",
+                 ticks: 100, recorded: [])",
                 assets.replace('\\', "/")
             ),
         )

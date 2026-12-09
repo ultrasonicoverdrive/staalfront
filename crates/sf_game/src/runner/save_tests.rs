@@ -20,7 +20,7 @@ fn assets() -> PathBuf {
 }
 
 /// A scratch directory of its own for a test, removed when the test ends, also when it fails.
-struct Scratch(PathBuf);
+pub(super) struct Scratch(PathBuf);
 
 impl std::ops::Deref for Scratch {
     type Target = Path;
@@ -42,7 +42,7 @@ impl Drop for Scratch {
 }
 
 /// A scratch directory of its own for the test `name`.
-fn scratch(name: &str) -> Scratch {
+pub(super) fn scratch(name: &str) -> Scratch {
     let dir = std::env::temp_dir().join(format!("sf_game_save_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -54,12 +54,13 @@ fn options(line: &str) -> Options {
 }
 
 /// The runner `sf_game LINE` builds (`sf_game::run`: `prepare_load`, `make_map`), stepped by hand.
-fn try_runner(line: &str) -> Result<Runner, String> {
+pub(super) fn try_runner(line: &str) -> Result<Runner, String> {
     let mut o = options(line);
     if let Some(refused) = &o.load_refused {
         return Err(refused.clone());
     }
     prepare_load(&mut o)?;
+    prepare_replay(&mut o)?;
     let map = make_map(&o)?;
     Runner::with_sim(
         o,
@@ -89,7 +90,7 @@ pub(super) fn step_to(r: &mut Runner, tick: u64) {
 }
 
 /// Polls the save until it is written (or refused).
-fn wait_save(r: &mut Runner) -> Result<SaveDone, String> {
+pub(super) fn wait_save(r: &mut Runner) -> Result<SaveDone, String> {
     let until = Instant::now() + WAIT;
     loop {
         if let Some(done) = r.poll_save() {
@@ -109,7 +110,7 @@ pub(super) fn save_now(r: &mut Runner, path: &Path) -> Result<SaveDone, String> 
 }
 
 /// The ticks in `from..to` after which the checksums of `a` and `b` differ or are missing.
-fn differing(a: &SimExit, b: &SimExit, from: u64, to: u64) -> Vec<u64> {
+pub(super) fn differing(a: &SimExit, b: &SimExit, from: u64, to: u64) -> Vec<u64> {
     (from..to)
         .filter(|&t| {
             let (x, y) = (a.checksum_after(Tick(t)), b.checksum_after(Tick(t)));
@@ -135,7 +136,7 @@ pub(super) fn human_script() -> Vec<(u64, Command)> {
 }
 
 /// Steps `r` to `to`, sending each command of `script` one tick ahead, as a click is; polls the save each tick.
-fn play_script(r: &mut Runner, script: &[(u64, Command)], to: u64) {
+pub(super) fn play_script(r: &mut Runner, script: &[(u64, Command)], to: u64) {
     let mut now = r.sim.latest().tick().0;
     while now < to {
         for (tick, command) in script.iter().filter(|(t, _)| *t == now + 1) {
@@ -356,7 +357,7 @@ fn with_host_version(bytes: &[u8], version: u32) -> Vec<u8> {
     rehash(out)
 }
 
-fn rehash(mut body: Vec<u8>) -> Vec<u8> {
+pub(super) fn rehash(mut body: Vec<u8>) -> Vec<u8> {
     let mut h = sf_math::hash::Fnv1a64::new();
     h.write_bytes(&body);
     body.extend_from_slice(&h.finish().to_le_bytes());
