@@ -2310,7 +2310,8 @@ impl Runner {
     /// again (the sim is slower than the frames) changes nothing.
     fn pull_snapshot(&mut self, now: Instant) {
         let fresh = self.sim.latest();
-        if fresh.tick() == self.snap.tick() {
+        // A held replay publishes the same tick anew when the viewer chooses another fog (WP13.2b).
+        if fresh.tick() == self.snap.tick() && fresh.watching() == self.snap.watching() {
             return;
         }
         let advanced = fresh.tick().0.saturating_sub(self.snap.tick().0);
@@ -4420,6 +4421,16 @@ mod tests {
         }
         let c = scene("--match --replay play.ron --record out.ron");
         assert!(!c.saves && c.keeps_log());
+        // The viewer's controls (speed, hold, step, jump, fog) are for a replay alone (WP13.2b).
+        for line in ["--match", "--match m1_ai", "--sandbox", "--crowd"] {
+            assert!(!scene(line).speed_control, "{line}");
+        }
+        for line in [
+            "--match --replay play.ron",
+            "--match --replay play.ron --record out.ron",
+        ] {
+            assert!(scene(line).speed_control, "{line}");
+        }
     }
 
     use super::*;

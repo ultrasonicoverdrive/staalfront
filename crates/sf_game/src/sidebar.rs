@@ -105,6 +105,12 @@ pub struct TabFollow {
 }
 
 impl TabFollow {
+    /// Whether `update` has taken this selection already (tests of which frame handlers ran).
+    #[cfg(test)]
+    pub(crate) fn has_seen(&self, ids: &[sf_sim::EntityId]) -> bool {
+        self.seen == ids
+    }
+
     /// The tab to show for this frame's selection, if the selection changed since the last call and
     /// holds a factory with a unit tab.
     pub fn update(

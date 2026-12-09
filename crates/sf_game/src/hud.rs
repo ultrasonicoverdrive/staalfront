@@ -470,6 +470,13 @@ impl Hud {
         std::mem::take(&mut self.sidebar_actions)
     }
 
+    /// A click on the sidebar, as the next frame's [`Hud::take_sidebar_actions`] returns it (tests of what a
+    /// frame does with it).
+    #[cfg(test)]
+    pub(crate) fn push_sidebar_action_for_test(&mut self, action: crate::sidebar::Action) {
+        self.sidebar_actions.push(action);
+    }
+
     /// Whether the UI took this frame's wheel movement.
     pub fn wheel_consumed(&self) -> bool {
         self.ui.wheel_consumed()

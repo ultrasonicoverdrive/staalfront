@@ -4,12 +4,16 @@
 
 use std::path::Path;
 
+use super::replay::{
+    Replay, announcer_allowed, clock_text, jump_target, measured_text, replay_hud, watch_after,
+};
 use super::save_tests::{
     differing, human_script, play_script, rehash, runner, scratch, step_to, try_runner,
 };
 use super::*;
 use crate::sim_thread::{ReplayVerdict, SimSaveError};
 use sf_headless::savefile;
+use sf_sim::{Command, PlayerId, Tick};
 
 /// A save file of `m1_ai` at tick `at` with the human's opening of the pinned `match` scenario, and the exit of the
 /// game that wrote it (played on to `at + 30`).
@@ -239,4 +243,337 @@ fn a_bare_match_with_load_takes_the_match_of_the_file() {
         .err()
         .expect("another match is refused");
     assert!(e.contains("other match"), "{e}");
+}
+
+// --- The viewer's controls through the runner (WP13.2b) --------------------------------------------------------
+
+use sf_engine::input::{ActionState, Bindings, InputState};
+use sf_engine::winit::event::ElementState;
+use sf_engine::winit::keyboard::KeyCode;
+
+use crate::menu::Outcome;
+use crate::menu_look::MenuLook;
+use crate::sim_thread::Speed;
+
+/// The input of a frame where `keys` went down, under the shipped bindings.
+fn frame_of(keys: &[KeyCode]) -> (InputState, ActionState) {
+    let mut input = InputState::new();
+    input.set_window_size(800, 600);
+    for &k in keys {
+        input.key_event(k, ElementState::Pressed, false);
+    }
+    let mut actions = ActionState::default();
+    actions.update(&input, &Bindings::builtin());
+    (input, actions)
+}
+
+/// One frame of the viewer's keys.
+fn press(r: &mut Runner, keys: &[KeyCode]) {
+    let (input, actions) = frame_of(keys);
+    r.handle_replay_keys(&Keys::new(&input, &actions));
+}
+
+/// The sim thread has handled every message sent before this call.
+fn barrier(r: &Runner) {
+    let _ = r.sim.save(std::time::Duration::from_secs(120));
+}
+
+fn wait_jump(r: &Runner, n: u64) {
+    let until = Instant::now() + std::time::Duration::from_secs(120);
+    while r.sim.jumps_done() < n {
+        assert!(Instant::now() < until, "the jump did not end");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// The runner of a replay of `m1_ai` saved at tick `at`, and the scratch directory that holds the file.
+fn replay_runner(name: &str, at: u64) -> (Runner, Scratch) {
+    let dir = scratch(name);
+    let (file, _) = saved_game(&dir, at);
+    (runner(&format!("--match --replay {}", file.display())), dir)
+}
+
+use super::save_tests::Scratch;
+
+/// Every key of the viewer does what it says on the sim thread and in the runner's picture of it: hold, step,
+/// the speed up and down, a jump (clipped at the end here), the choice of fog (the runner's picture follows it
+/// also while the replay is held on one tick) and play again from the start.
+#[test]
+fn the_replay_keys_drive_the_sim_thread() {
+    let at = 200;
+    let (mut r, _dir) = replay_runner("keys", at);
+    step_to(&mut r, 10);
+    assert_eq!(r.replay.as_ref().unwrap().speed, Speed::One);
+    press(&mut r, &[KeyCode::Space]);
+    assert!(r.replay.as_ref().unwrap().held);
+    press(&mut r, &[KeyCode::Period]);
+    barrier(&r);
+    assert_eq!(r.sim.latest().tick(), Tick(11), "one tick for one press");
+    // The step key holds a replay that goes on, and Space lets it go again.
+    press(&mut r, &[KeyCode::Space]);
+    assert!(!r.replay.as_ref().unwrap().held);
+    press(&mut r, &[KeyCode::Equal]);
+    assert_eq!(r.replay.as_ref().unwrap().speed, Speed::Two);
+    press(&mut r, &[KeyCode::Minus]);
+    press(&mut r, &[KeyCode::Minus]);
+    assert_eq!(r.replay.as_ref().unwrap().speed, Speed::Half);
+    press(&mut r, &[KeyCode::NumpadAdd]);
+    assert_eq!(r.replay.as_ref().unwrap().speed, Speed::One);
+
+    // A jump: asked for once, ended when the sim thread says so (clipped at the end of this short file).
+    press(&mut r, &[KeyCode::PageDown]);
+    assert!(r.replay.as_ref().unwrap().jumping.is_some());
+    wait_jump(&r, 1);
+    r.poll_jump();
+    assert!(r.replay.as_ref().unwrap().jumping.is_none());
+    step_to(&mut r, at);
+    assert_eq!(r.sim.latest().tick(), Tick(at));
+
+    // Tab: the next view. The runner's snapshot carries it although no tick ran (the replay is at its end).
+    press(&mut r, &[KeyCode::Tab]);
+    assert_eq!(r.replay.as_ref().unwrap().watching, Some(PlayerId(1)));
+    barrier(&r);
+    r.pull_snapshot(Instant::now());
+    assert_eq!(r.snap.watching(), Some(PlayerId(1)));
+    assert_eq!(r.replay.as_ref().unwrap().shown, Some(PlayerId(1)));
+    press(&mut r, &[KeyCode::Tab]);
+    barrier(&r);
+    r.pull_snapshot(Instant::now());
+    assert_eq!(r.snap.watching(), None, "the whole map");
+    assert_eq!(r.replay.as_ref().unwrap().shown, None);
+
+    // Home: the replay plays again from its start, with the viewer's choices back at their start too.
+    press(&mut r, &[KeyCode::PageDown]);
+    wait_jump(&r, 1);
+    press(&mut r, &[KeyCode::Home]);
+    let replay = r.replay.as_ref().unwrap();
+    assert_eq!(
+        (replay.speed, replay.held, replay.jumping),
+        (Speed::One, false, None)
+    );
+    assert_eq!(replay.watching, Some(PlayerId(0)));
+    assert!(
+        r.sim.latest().tick() <= Tick(1),
+        "{:?}",
+        r.sim.latest().tick()
+    );
+    assert!(r.options.replay.is_some());
+    step_to(&mut r, 50);
+}
+
+/// Closing the pause menu does not let go of a replay the viewer paused, and the viewer's Space does not let go of
+/// the pause menu's hold: the two are separate.
+#[test]
+fn closing_the_pause_menu_does_not_resume_a_replay_the_viewer_paused() {
+    let (mut r, _dir) = replay_runner("two_holds", 200);
+    step_to(&mut r, 10);
+    press(&mut r, &[KeyCode::Space]);
+    r.apply_to_game(vec![Outcome::Paused]);
+    r.apply_to_game(vec![Outcome::Resumed]);
+    r.sim.advance(3);
+    barrier(&r);
+    assert_eq!(r.sim.latest().tick(), Tick(10), "the viewer's hold stays");
+    // The other way round: the menu holds, the viewer lets go, nothing runs.
+    r.apply_to_game(vec![Outcome::Paused]);
+    press(&mut r, &[KeyCode::Space]);
+    r.sim.advance(3);
+    barrier(&r);
+    assert_eq!(r.sim.latest().tick(), Tick(10), "the menu's hold stays");
+    r.apply_to_game(vec![Outcome::Resumed]);
+    r.sim.advance(3);
+    barrier(&r);
+    assert_eq!(r.sim.latest().tick(), Tick(13));
+}
+
+/// No order, no building and no production leaves a replay, and each does in a game that is played: the sidebar's
+/// click, a mode, the build key and the order keys, through the functions the frame calls.
+#[test]
+fn no_order_build_or_production_leaves_a_replay() {
+    use crate::sidebar::Action as Click;
+    let humans = |r: &Runner| {
+        r.sim
+            .save(std::time::Duration::from_secs(120))
+            .map(|p| p.log.iter().filter(|c| c.player == PlayerId(0)).count())
+    };
+    let play = |r: &mut Runner| {
+        step_to(r, 40);
+        let snap = r.snap.clone();
+        let own = snap
+            .views()
+            .iter()
+            .find(|v| v.owner == crate::commands::LOCAL_PLAYER)
+            .map(|v| v.id)
+            .expect("an own object at the start");
+        r.selection.click(&snap, Some(own), false);
+        r.hud
+            .push_sidebar_action_for_test(Click::Send(Command::Stop { ids: vec![own] }));
+        r.hud
+            .push_sidebar_action_for_test(Click::ToggleMode(crate::repair_mode::ToolMode::Repair));
+        let (input, actions) = frame_of(&[KeyCode::KeyC, KeyCode::KeyB]);
+        let keys = Keys::new(&input, &actions);
+        r.handle_play_before_selection(&keys, Instant::now());
+        r.handle_play_after_selection(&keys, RightClick::Order);
+    };
+    // A game that is played: the click and the key send commands, the mode is on.
+    let mut game = runner("--match m1_ai");
+    let before = humans(&game).unwrap();
+    play(&mut game);
+    barrier(&game);
+    assert!(game.tool.is_some(), "the mode of the sidebar is on");
+    assert!(humans(&game).unwrap() > before, "the click sent a command");
+    assert!(
+        game.tab_follow.has_seen(game.selection.ids()),
+        "the handlers after the selection ran"
+    );
+    // A replay: none of it happens.
+    let (mut r, _dir) = replay_runner("blocked", 200);
+    play(&mut r);
+    barrier(&r);
+    assert!(r.tool.is_none());
+    assert!(!r.build.is_active());
+    assert!(
+        !r.tab_follow.has_seen(r.selection.ids()),
+        "the handlers after the selection did not run"
+    );
+    assert_eq!(r.sim.counters().refused_in_replay, 0, "not even sent");
+    assert_eq!(
+        r.hud.take_sidebar_actions().len(),
+        2,
+        "the clicks wait, unread"
+    );
+}
+
+/// The words and the numbers of the line on the screen, from the shipped `menu_look.ron`, for every state of a
+/// replay: playing (asked and measured speed), held, jumping, ended, and each verdict.
+#[test]
+fn the_replay_line_shows_mode_speed_and_tick() {
+    let look = &MenuLook::embedded().replay;
+    let mut replay = Replay::new(Tick(36_000));
+    replay.speed = Speed::Four;
+    // 72 ticks seen in the last second at 20 ticks a second of 1x: 3.6x.
+    let hud = replay_hud(look, &replay, 15_200, 72);
+    assert_eq!(
+        hud.line,
+        "REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0"
+    );
+    assert_eq!(hud.verdict, None);
+    replay.speed = Speed::Max;
+    replay.watching = None;
+    assert_eq!(
+        replay_hud(look, &replay, 15_200, 400).line,
+        "REPLAY max (20.0x) · 12:40 / 30:00 · tick 15200 · view: whole map"
+    );
+    replay.held = true;
+    assert_eq!(
+        replay_hud(look, &replay, 15_200, 0).line,
+        "REPLAY paused · 12:40 / 30:00 · tick 15200 · view: whole map"
+    );
+    replay.jumping = Some(0);
+    assert_eq!(
+        replay_hud(look, &replay, 15_200, 0).line,
+        "REPLAY jumping · 12:40 / 30:00 · tick 15200 · view: whole map"
+    );
+    replay.verdict = Some(ReplayVerdict::Proven);
+    let ended = replay_hud(look, &replay, 36_000, 0);
+    assert_eq!(
+        ended.line,
+        "REPLAY ended · 30:00 / 30:00 · tick 36000 · view: whole map"
+    );
+    let verdict = ended.verdict.unwrap();
+    assert_eq!(
+        (verdict.text.as_str(), verdict.colour, verdict.px),
+        ("Replay complete", (140, 220, 150, 255), 22)
+    );
+    replay.verdict = Some(ReplayVerdict::Diverged {
+        expected: 1,
+        got: 2,
+    });
+    let verdict = replay_hud(look, &replay, 36_000, 0).verdict.unwrap();
+    assert_eq!(
+        (verdict.text.as_str(), verdict.colour),
+        (
+            "Replay diverged at the end: this build plays the game differently",
+            (255, 110, 100, 255)
+        )
+    );
+    replay.verdict = Some(ReplayVerdict::Unverified);
+    let verdict = replay_hud(look, &replay, 36_000, 0).verdict.unwrap();
+    assert_eq!(
+        (verdict.text.as_str(), verdict.colour),
+        (
+            "Replay complete: the file has no checksum, nothing was checked",
+            (255, 200, 110, 255)
+        )
+    );
+
+    // Through the runner: a replay has the line with the tick it stands at, a game that is played has none.
+    let (mut r, _dir) = replay_runner("hud", 200);
+    step_to(&mut r, 40);
+    let hud = r.replay_hud().expect("a replay has a line");
+    assert!(
+        hud.line
+            .starts_with("REPLAY 1x (0.0x) · 0:02 / 0:10 · tick 40 · view: player "),
+        "{}",
+        hud.line
+    );
+    step_to(&mut r, 200);
+    r.poll_replay();
+    assert_eq!(
+        r.replay_hud().unwrap().verdict.map(|v| v.text),
+        Some("Replay complete".to_owned())
+    );
+    assert!(runner("--match m1_ai").replay_hud().is_none());
+}
+
+/// The small rules of the viewer, with their numbers as literals: the order of the views, the clock, the jump
+/// target, the measured speed and the speeds that have an announcer.
+#[test]
+fn the_rules_of_the_viewer_are_pinned() {
+    let p = PlayerId;
+    let players = [p(1), p(0), p(2)];
+    assert_eq!(watch_after(Some(p(0)), &players, p(0)), Some(p(1)));
+    assert_eq!(watch_after(Some(p(1)), &players, p(0)), Some(p(2)));
+    assert_eq!(watch_after(Some(p(2)), &players, p(0)), None);
+    assert_eq!(watch_after(None, &players, p(0)), Some(p(0)));
+    assert_eq!(watch_after(Some(p(7)), &players, p(0)), Some(p(0)));
+    assert_eq!(
+        watch_after(Some(p(0)), &[p(0)], p(0)),
+        None,
+        "alone: its view, then the map"
+    );
+    assert_eq!(clock_text(15_200), "12:40");
+    assert_eq!(clock_text(36_000), "30:00");
+    assert_eq!(clock_text(0), "0:00");
+    assert_eq!(clock_text(19), "0:00");
+    assert_eq!(clock_text(20), "0:01");
+    assert_eq!(jump_target(Tick(100), 1), Tick(1_300));
+    assert_eq!(jump_target(Tick(100), 5), Tick(6_100));
+    assert_eq!(measured_text(72), "3.6x");
+    assert_eq!(measured_text(20), "1.0x");
+    assert_eq!(measured_text(0), "0.0x");
+    let allowed: Vec<bool> = Speed::ALL.iter().map(|&s| announcer_allowed(s)).collect();
+    assert_eq!(allowed, [true, true, true, false, false, false]);
+}
+
+/// `--shots-tick` past the end of a replay is refused at startup (it would wait for a tick the replay never
+/// reaches); at the end itself it is allowed.
+#[test]
+fn a_shots_tick_past_the_end_of_a_replay_is_refused() {
+    let dir = scratch("shots_tick");
+    let (file, _) = saved_game(&dir, 120);
+    let shots = dir.join("shots");
+    let line = |tick: u64| {
+        format!(
+            "--match --replay {} --shots {} --shots-tick {tick}",
+            file.display(),
+            shots.display()
+        )
+    };
+    let err = try_runner(&line(121)).err().expect("refused");
+    assert!(
+        err.contains("--shots-tick 121 is past the end of the replay (tick 120)"),
+        "{err}"
+    );
+    assert!(try_runner(&line(120)).is_ok());
+    assert!(try_runner(&line(5)).is_ok());
 }
