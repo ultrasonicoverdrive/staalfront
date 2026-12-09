@@ -1244,7 +1244,7 @@ the names of save files belong to the UI WP); two command-line flags do it:
 * `--load FILE`: play the match saved in `FILE` from its save instead of from the start. The match and the AI
   level are the file's; a `--match` or `--ai` given with it must be the file's, else the load is refused
   ("other match", "other AI level"). `--load` with `--replay` does not start: "--load cannot be used with
-  --replay: a replay plays a record from the match's start".
+  --replay: a replay plays a file from the match's start".
 
 **The save is exact.** `SimHandle::request_save_at(tick)` (`Msg::SaveAt`) asks the sim thread to save right after
 the step that makes the world have run `TICK` ticks, before it handles another message or thinks for the next
@@ -1515,7 +1515,7 @@ and every `.expected` are untouched.
   digest; the end checksum is what catches it.
 * **Tests.** `crates/sf_game/tests/replay_exact.rs` (sim thread: proof at every tick, the save point, no AI and no command, a changed or refused log, a
   loaded and continued game, the hold, the first tick), `runner/replay_tests.rs` (through the runner: a save file and a record, a diverging file, the
-  refusals), `tests/record_replay.rs`, `tools/sf_headless/tests/save_game.rs` (`read_log` gives what `load` gives; every cut and flip refused). No save
+  refusals), `tests/record_replay.rs`, `tools/sf_headless/tests/save_game.rs` (`read_log` gives what `load` gives; sampled cuts and flips refused, see `swept`). No save
   file and no checksum of a match is committed: every test makes its file (a change of the save format must not break them).
 * **Mutations tried and caught** (each on the sim thread's feed or the reader, one at a time): feed with `arrived < tick` (five of the seven
   `replay_exact` tests fail), scheduling at `arrived` instead of `effective` (four), no final feed before the verdict (only
