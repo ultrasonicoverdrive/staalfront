@@ -1662,6 +1662,8 @@ What it shows. The march does what it was built for: the first launcher's wave r
 | `scouts_max` | **1** | 2 | 2 |
 | goal list (both factions) | power plant, refinery, vehicle factory, barracks, power plant 2 (**no second refinery**) | the same plus refinery 2 | = normal |
 
+*The digests in this paragraph are those of WP9.4a; WP9.4d (08-12-2026) re-pinned them, see "Levels tuned (WP9.4d)" below.*
+
 Pinned as literals: `easy_and_hard_load_and_change_only_the_numbers_the_level_names` (`sf_data`), `the_level_profiles_resolve_and_their_goal_lists_and_digests_are_pinned` (`sf_ai`: kinds of the lists and the profile digests, easy `0x4b32_4f6b_7e34_7a26`, hard `0xfce3_b027_f725_bb13`, both factions alike), `the_scenarios_play_the_shipped_profile_files` (the frozen copy in the scenario folders equals the shipped file: a change of a level file fails there until the scenarios are re-pinned on purpose).
 
 ### Choosing a level
@@ -1669,6 +1671,8 @@ Pinned as literals: `easy_and_hard_load_and_change_only_the_numbers_the_level_na
 `sf_headless tournament <match> --profiles A,B` puts profile A on seat 0 (the lower player id) and B on seat 1, replacing the ones the match file names. The profile stays with the seat when the start sites swap (the schedule of the tournament swaps the start objects, not the controllers). Names are checked like the match file's (lower-case letters, digits, `_`), a name without `assets/ai/<name>.ron` is an error naming the file, and the command prints `profiles: seat 0 = A, seat 1 = B` on stderr. Tests: `profiles_are_parsed_as_two_names_and_refused_otherwise`, `the_profiles_flag_puts_the_named_profiles_on_the_seats_and_keeps_them_when_the_sites_swap`, `the_profiles_flag_refuses_a_profile_that_is_not_shipped_and_is_shown_by_the_command`. `sf_game --ai` is WP9.4c.
 
 ### The scenarios
+
+*This paragraph describes WP9.4a. Since WP9.4d (08-12-2026) the numbers, digests, checksums and win ticks are those of "Levels tuned (WP9.4d)" below.*
 
 `ai_vs_passive_easy` (20,000 ticks) and `ai_vs_passive_hard` (16,000): `ai_vs_passive` (the AI against m1's static opponent) with a frozen copy of its definitions and the level's own profile file. **Easy wins at tick 13,256, hard at 9,093** (normal's `ai_vs_passive`, frozen with the older list, 13,839: the static opponent has no army to answer, so a win here says the level can finish a game, not that it is as strong). Easy builds its list `[1, 2, 4, 1, 3]` (kinds power plant, refinery, vehicle factory, power plant, barracks: all five entries, no second refinery); hard builds `[1, 1, 2, 3, 2, 4]` (all six, two at once, so not in list order). Checksums: easy `0x2924_7b8d_473a_1436`, hard `0x79df_508d_0b28_81dc`; AI digests easy `0xbb6d_2465_77c1_6583`, hard `0x9c65_1299_32d6_0bda`. Tests in `tools/sf_headless/tests/ai_levels.rs`. Both are in the CI list (release `--expect`, about 1 s each; the test file takes about 35 s in a debug build).
 
@@ -1691,6 +1695,8 @@ Hard with `harvesters_per_refinery` 2 instead of 3 (every other number as hard; 
 
 ### What the player notices
 
+*This paragraph describes WP9.4a. Since WP9.4d (08-12-2026) the levels play as described in those of "Levels tuned (WP9.4d)" below.*
+
 * **easy**: a manager acts every 160 ticks (8 s) instead of every 40, so it answers a raid late and builds slowly; one harvester per refinery and one refinery (the list stops at the power plant), one scout, no second group and no staging (the strike walks straight at the target), the first attack not before tick 6,000 and at most every 18,000, leaves damage unrepaired below 40 %, defends with 1.0 times the visible enemy value. It still finishes a game against a passive opponent (13,256) and loses to normal in 93 % of the games.
 * **hard**: builds two structures at once, three harvesters per refinery (more income), repairs from 85 %, launches by the clock after 9,000 ticks instead of 12,000, and after a failed strike sends a wave a quarter larger (at most 8,000). It beats normal in 99 % of the games and finishes a passive opponent at 9,093. It has no towers either (the shared list) and no retreat.
 
@@ -1704,7 +1710,7 @@ Hard with `harvesters_per_refinery` 2 instead of 3 (every other number as hard; 
 
 ## Levels tuned (WP9.4d, 08-12-2026)
 
-**Decision (Tijmen, 08-12-2026, band B).** Hard beats normal in **75 to 85 %** of the games and normal beats easy in 75 to 85 % (easy wins 15 to 25 %). No minutes target for games against easy. Hard's `think_interval` was free to move (the earlier ablation had found a slower think stronger). Cheats are WP9.4b, not here. **Data only**: `assets/ai/easy.ron` and `assets/ai/hard.ron` (and their byte copies in the two scenario folders); `normal.ron`, `sf_sim`, `sf_ai` code, unit, weapon and tower numbers, `exit_side` and the seat order are untouched.
+**Decision (Tijmen, 08-12-2026, band B).** Hard beats normal in **75 to 85 %** of the games and normal beats easy in 75 to 85 % (easy wins 15 to 25 %). No minutes target for games against easy. Hard's `think_interval` could move, as long as it stays at 10 or above (the earlier ablation had found a slower think stronger). Cheats are WP9.4b, not here. **Data only**: `assets/ai/easy.ron` and `assets/ai/hard.ron` (and their byte copies in the two scenario folders); `normal.ron`, `sf_sim`, `sf_ai` code, unit, weapon and tower numbers, `exit_side` and the seat order are untouched.
 
 **What changed (the start values of WP9.4a are in the table above; these replace them).**
 
@@ -1754,13 +1760,13 @@ Think 20 with `max_wait` 11000 gave 85.4 % on the held-out seed (704 games, inte
 | Pair | level wins | undecided | decided only | 95 % interval | band |
 |---|---|---|---|---|---|
 | hard v normal | **84.2 %** (south-west 317 of 352, north-east 276 of 352) | 0 | 84.2 % | 81.4 to 86.7 | 75 to 85: inside (the upper end of the interval is 1.7 above) |
-| easy v normal | **16.9 %** (28 and 91 of 352) | 17 | 17.3 % | 14.3 to 19.8 | 15 to 25: inside, so normal beats easy 83.1 % of all games (82.7 % of the decided) |
+| easy v normal | **16.9 %** (28 and 91 of 352) | 17 | 17.3 % | 14.3 to 19.8 | 15 to 25: inside; normal won 568 of 704 = 80.7 % of all games (Wilson 77.6 to 83.4; 82.7 % of the decided), inside its 75 to 85 |
 
-Easy on the three tuning seeds: 20.8 % (15.7 to 27.1), 24.0 % (18.5 to 30.5), 19.3 % (14.3 to 25.4). Before: easy 5.2 % and hard 99.5 % on seed 458,758.
+Easy on the three tuning seeds: 20.8 % (15.7 to 27.1), 24.0 % (18.5 to 30.5), 19.3 % (14.3 to 25.4). On seed 777 there were also 7 undecided games, so normal beat easy in only 72.4 % of the games there, below 75; the held-out seed is inside the band. Before: easy 5.2 % and hard 99.5 % on seed 458,758.
 
 Hard sits near the top of the band (84.2 % against a ceiling of 85); the first confirmation at `max_wait` 11000 was above it. A hand that wants it nearer the middle lowers `max_wait` further; that was not measured here.
 
-**Length of the games against easy.** Median length of the games normal won against easy: 31,864 ticks (26.6 min at 20 ticks a second) before; now 27,448 / 27,067 / 27,640 ticks on the three tuning seeds and **27,099 ticks (22.6 min)** on seed 999. Against hard, the median length of the games hard won (seed 999): 25,674 ticks (21.4 min). No target was set for either.
+**Length of the games against easy.** Median length of the games normal won against easy: 31,864 ticks (26.6 min at 20 ticks a second) before; now 27,448 / 27,067 / 27,640 ticks on the three tuning seeds and **27,099 ticks (22.6 min)** on seed 999. Against hard, the median length of the games hard won (seed 999): 24,627 ticks (20.5 min); of the games normal won against hard, 25,674 ticks. No target was set for either.
 
 **Pins.** `ai_vs_passive_easy` and `ai_vs_passive_hard` run these profiles and moved (the other 47 scenarios of the CI list did not move, checked with `--expect` in release; none of them but these two uses a level profile):
 

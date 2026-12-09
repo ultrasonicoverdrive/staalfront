@@ -1,4 +1,5 @@
-//! WP9.4a, the difficulty levels `easy` and `hard` (`docs/rules/ai.md`, "Difficulty levels (WP9.4a)"): the two
+//! WP9.4a and WP9.4d, the difficulty levels `easy` and `hard` (`docs/rules/ai.md`, "Difficulty levels (WP9.4a)" and
+//! "Levels tuned (WP9.4d)"): the two
 //! shipped profile files (`assets/ai/easy.ron`, `assets/ai/hard.ron`) on the scenarios `ai_vs_passive_easy` and
 //! `ai_vs_passive_hard` (the AI against the static opponent of m1, as `ai_vs_passive`), with the win tick, the checksum
 //! and the AI digest pinned, and the check that the scenarios play the shipped files. The numbers of the files
