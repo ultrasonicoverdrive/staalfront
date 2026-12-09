@@ -888,7 +888,10 @@ fn ticks_in(sim: &SimHandle, speed: Speed, window: Duration) -> u64 {
     std::thread::sleep(window);
     let ran = sim.latest().tick().0 - from;
     let secs = began.elapsed().as_secs_f64();
-    println!("    {speed:?}: {ran} ticks in {secs:.2} s = {:.0} ticks/s", ran as f64 / secs);
+    println!(
+        "    {speed:?}: {ran} ticks in {secs:.2} s = {:.0} ticks/s",
+        ran as f64 / secs
+    );
     ran
 }
 
@@ -903,22 +906,27 @@ fn measure_replay_speeds() {
     let (header, log) = read(&file, &bytes).unwrap();
     println!("m1_ai replay (save at tick {at}):");
     for speed in [Speed::One, Speed::Eight, Speed::Max] {
-        let mut sim = replay_thread(
-            &file,
-            feed_of(&header, log.clone()),
-            viewer_config(TICK),
-        );
+        let mut sim = replay_thread(&file, feed_of(&header, log.clone()), viewer_config(TICK));
         ticks_in(&sim, speed, window);
         sim.stop();
     }
-    println!("crowd scene ({} units, no feed commands):", sf_game::args::DEMO_UNITS);
+    println!(
+        "crowd scene ({} units, no feed commands):",
+        sf_game::args::DEMO_UNITS
+    );
     for speed in [Speed::One, Speed::Eight, Speed::Max] {
         let assets = assets();
         let map = Map::load(&assets.join("maps/m1")).unwrap();
         let cells = map.size_in_cells();
         let mut world = sf_game::bench_scene::empty_world(&map).unwrap();
         let population = sf_game::population::Population::new(None);
-        sf_game::bench_scene::populate(&mut world, &population, sf_game::args::DEMO_UNITS, cells, None);
+        sf_game::bench_scene::populate(
+            &mut world,
+            &population,
+            sf_game::args::DEMO_UNITS,
+            cells,
+            None,
+        );
         let feed = Feed {
             log: Vec::new(),
             end: Tick(10_000_000),
@@ -938,4 +946,3 @@ fn measure_replay_speeds() {
 }
 
 const TICK: Duration = Duration::from_millis(50);
-
