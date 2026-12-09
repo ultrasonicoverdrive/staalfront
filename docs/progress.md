@@ -4334,3 +4334,11 @@ In-game saving. Rules, files, gaps: `docs/rules/save.md` "WP13.3a" and `docs/rul
 * **Changed behaviour.** `--replay play.ron` is tick-exact now and holds at the record's last tick (it went on without commands before); the AIs of the match file still do not run.
 * **Gaps.** The player can still order and build in a replay (the thread drops it, nothing blocks the input; 13.2b); the verdict is on the console only; no speeds; a refused replay from a menu is not built (13.2c); one end checksum says that a replay diverged, not where.
 
+### WP9.4d notes: the levels easy and hard tuned (08-12-2026)
+
+Band B (decision Tijmen, 08-12-2026): hard beats normal 75 to 85 %, normal beats easy 75 to 85 %. Data only (`assets/ai/easy.ron`, `hard.ron` and their frozen copies in the two level scenarios); `sf_sim`, `sf_ai` code, `normal.ron` and every unit number untouched. Details, tables and intervals: `docs/rules/ai.md` "Levels tuned (WP9.4d)".
+
+* **Changed.** easy `harvesters_per_refinery` 1 to 2; hard `think_interval` 10 to 20, `max_parallel_builds` 2 to 1, `max_wait` 9000 to 10750.
+* **Measured** (release, `m1_duel`, swapped seats, seed 999, 2 x 352 games each; seed 999 was not used to choose, but hard was looked at there once before, with `max_wait` 11000 at 85.4 %): hard v normal 84.2 % (Wilson 81.4 to 86.7, 0 undecided), easy v normal 16.9 % (14.3 to 19.8, 17 undecided). Tuning seeds: hard 78.6 / 82.3 / 78.6, easy 20.8 / 24.0 / 19.3. Median length of the games normal won against easy 27,099 ticks (22.6 min; was 26.6).
+* **Re-pinned** (cause: the profile numbers; the old profile copies restored give the old values): `ai_vs_passive_easy` `0x2924_7b8d_473a_1436` to `0x3254_626e_cd1e_c269` (win at 12,167, was 13,256), `ai_vs_passive_hard` `0x79df_508d_0b28_81dc` to `0x82b8_3c5f_f23a_30b5` (win at 15,554, was 9,093). The other 47 CI scenarios did not move.
+* **Gaps.** The hard result depends on `think_interval` and `max_wait` together and is not monotone in the think interval; hard's interval reaches over 85 %; mirror games not re-measured; the unfair level (WP9.4b) is still open; not played by a person.

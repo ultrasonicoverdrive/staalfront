@@ -4821,8 +4821,8 @@ mod tests {
     }
 
     /// WP9.4c: `--ai LEVEL` gives the computer player of the match the shipped profile of that level. The
-    /// easy profile thinks every 40 ticks and the other two every 10, so the number of thinks in 600 ticks
-    /// tells the easy AI from the others, and the worlds of the three levels differ after 600 ticks; with
+    /// easy profile thinks every 40 ticks, hard every 20 (WP9.4d) and normal every 10, so the number of
+    /// thinks in 600 ticks tells the three apart, and the worlds of the three levels differ after 600 ticks; with
     /// no `--ai` the match file's profile (normal) plays, exactly as the level `normal` does.
     #[test]
     fn ai_level_puts_the_shipped_profile_on_the_computer_player() {
@@ -4840,7 +4840,10 @@ mod tests {
             easy.0 < normal.0,
             "easy thinks every 40 ticks: {easy:?} {normal:?}"
         );
-        assert_eq!(hard.0, normal.0, "hard thinks as often as normal");
+        assert!(
+            easy.0 < hard.0 && hard.0 < normal.0,
+            "hard thinks every 20 ticks, between easy and normal: {easy:?} {hard:?} {normal:?}"
+        );
         assert!(
             easy.1 != normal.1 && normal.1 != hard.1 && easy.1 != hard.1,
             "three levels, three worlds: {easy:?} {normal:?} {hard:?}"
