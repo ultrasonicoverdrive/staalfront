@@ -979,7 +979,8 @@ impl World {
             #[cfg(test)]
             walks,
         } = &mut *t;
-        // `AllDestroyed` asks the world only after a removal, and at the first evaluation.
+        // `AllDestroyed` asks the world only when `note_loss`/`note_gain` set `changed`, and at the
+        // first evaluation.
         let look = *changed || !*evaluated;
         let mut asked = PlayerSet::default();
         let mut nothing_left = PlayerSet::default();

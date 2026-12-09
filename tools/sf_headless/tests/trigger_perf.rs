@@ -1,6 +1,8 @@
-//! What the trigger stage costs (WP10.2b): 1,000 units on a 96 by 96 map that walk across 16 zones,
-//! 64 triggers with `EnterZone`, `Destroyed`, `AllDestroyed`, `Built`, `Time`, `MoneyAtLeast` and
-//! `Always` events and conditions on variables and named objects, a unit removed every ten ticks.
+//! What the trigger stage costs (WP10.2b): 1,000 units standing still on a 96 by 96 map, inside and
+//! around 16 zones, 64 triggers with `EnterZone`, `Destroyed`, `AllDestroyed`, `Built`, `Time`,
+//! `MoneyAtLeast` and `Always` events and conditions on variables and named objects, and a unit
+//! spawned or despawned in every tick, so that `AllDestroyed` looks every tick (the worst case). The
+//! units stand still so that a tick is cheap and the stage stands out of the noise.
 //! Budget of the design memo (WP10.2): mean at most 20 microseconds per tick for the stage. The
 //! assertion is loose (ten times that, release builds only: a debug build is far slower); the
 //! numbers are printed, and the PR reports them.
@@ -26,7 +28,7 @@ use sf_math::{Fx, Vec2};
 use sf_sim::triggers::{
     Action, Condition, Event, Lifetime, NamedObject, Trigger, TriggerRules, Zone,
 };
-use sf_sim::{Cell, Command, EntityId, Kind, Order, PlayerId, Terrain, World, WorldConfig};
+use sf_sim::{Cell, Command, EntityId, Kind, PlayerId, Terrain, World, WorldConfig};
 
 /// The shipped rifleman and light tank.
 const RIFLEMAN: Kind = Kind(12);
@@ -215,8 +217,7 @@ fn rules() -> TriggerRules {
     TriggerRules::new(zones, objects, vec![0; 4], t).unwrap()
 }
 
-/// 1,000 units in a block; the first eight are the named ones. Group orders every 150 ticks make them
-/// cross the zones; one unit is removed every ten ticks (the named ones among the first).
+/// 1,000 units in a block; the first eight are the named ones.
 fn build(with_triggers: bool) -> World {
     let mut w = world();
     if with_triggers {
@@ -243,44 +244,42 @@ fn build(with_triggers: bool) -> World {
     w
 }
 
-/// The commands before tick `t`, the same for both worlds.
+/// The cells where a unit is spawned and despawned in turn, one per tick: inside zones 5, 10 and 15
+/// and between zones.
+const CHURN: [(u32, u32); 4] = [(31, 31), (55, 55), (79, 79), (66, 20)];
+
+/// The commands before tick `t`, the same for both worlds. The units stand still; every tick one
+/// unit is spawned or despawned (so `AllDestroyed` looks every tick, the worst case), and the
+/// named units are removed one every ten ticks.
 fn commands(w: &mut World, t: u64) {
-    let group = |player: u32| -> Vec<EntityId> {
-        (0..UNITS)
-            .filter(|k| k % 2 == player)
-            .map(|k| EntityId::new(k, 0))
-            .collect()
-    };
-    // Waypoints: each group goes round the map in turn.
-    let goals = [(90, 90), (5, 90), (90, 5), (5, 5)];
-    if t % 150 == 1 {
-        for player in 0..2u32 {
-            let (x, y) = goals[((t / 150) as usize + player as usize * 2) % 4];
-            let ids: Vec<EntityId> = group(player)
-                .into_iter()
-                .filter(|id| w.get(*id).is_some())
-                .collect();
-            w.schedule(
+    if t == 0 {
+        return;
+    }
+    let (x, y) = CHURN[(t as usize / 2) % CHURN.len()];
+    let here = cell(x, y);
+    let standing = w.snapshot().iter().find(|e| e.pos == here).map(|e| e.id);
+    match standing {
+        Some(id) => w
+            .schedule(w.tick(), PlayerId(0), Command::Despawn { id })
+            .unwrap(),
+        None => w
+            .schedule(
                 w.tick(),
-                PlayerId(player as u8),
-                Command::Order {
-                    ids,
-                    order: Order::Move(cell(x, y)),
-                    queued: false,
+                PlayerId(0),
+                Command::SpawnUnit {
+                    kind: RIFLEMAN,
+                    pos: cell(x, y),
+                    owner: PlayerId((t % 4) as u8),
                 },
             )
-            .unwrap();
-        }
+            .unwrap(),
     }
-    // One removal every ten ticks: the named units first, then the others.
-    if t > 0 && t.is_multiple_of(10) {
-        let k = (t / 10 - 1) as u32;
-        let victim = if k < OBJECTS { k } else { 100 + k };
+    if t.is_multiple_of(10) && t / 10 <= u64::from(OBJECTS) {
         w.schedule(
             w.tick(),
             PlayerId(0),
             Command::Despawn {
-                id: EntityId::new(victim, 0),
+                id: EntityId::new((t / 10 - 1) as u32, 0),
             },
         )
         .unwrap();
@@ -314,7 +313,7 @@ impl Cost {
     }
 }
 
-fn measure(ticks: u64) -> (Cost, World) {
+fn measure(ticks: u64) -> (Cost, World, World) {
     let mut plain = build(false);
     let mut trig = build(true);
     let (mut without, mut with) = (Duration::ZERO, Duration::ZERO);
@@ -350,14 +349,15 @@ fn measure(ticks: u64) -> (Cost, World) {
             with,
             diffs,
         },
+        plain,
         trig,
     )
 }
 
 #[test]
 fn the_trigger_stage_costs_microseconds_with_a_thousand_units() {
-    let ticks = if cfg!(debug_assertions) { 60 } else { 1500 };
-    let (cost, w) = measure(ticks);
+    let ticks = if cfg!(debug_assertions) { 60 } else { 5000 };
+    let (cost, plain, w) = measure(ticks);
     println!(
         "trigger stage cost: {UNITS} units, 16 zones, 64 triggers, {ticks} ticks: mean tick \
          without triggers {:.1} us, the stage (with the hash of its state) {:.2} us per tick (median of the \
@@ -377,7 +377,10 @@ fn the_trigger_stage_costs_microseconds_with_a_thousand_units() {
     );
     assert!(fired[32..36].iter().all(|&f| f > 0), "AllDestroyed");
     assert!(w.unbound_objects().is_empty(), "every named unit is bound");
-    // Both worlds did the same work: the same entities, so the stage changed nothing in the world.
+    // Both worlds did the same work: the same entities in the same places.
+    let all = |w: &World| -> Vec<_> { w.snapshot().iter().map(|e| (e.id, e.pos)).collect() };
+    assert_eq!(all(&plain), all(&w), "the two worlds differ");
+    assert!(all(&w).len() > 900, "{} units", all(&w).len());
     if !cfg!(debug_assertions) {
         // Ten times the memo's budget: the container is noisy and shared.
         assert!(

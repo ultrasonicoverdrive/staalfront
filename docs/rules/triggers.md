@@ -113,9 +113,9 @@ do not occupy cells, so the stage looks up the cell of each unit's position in a
 zones when the rules are given (`ZoneGrid`: one `u64` per cell of the bounding box of the zones inside the map,
 bit `z` for zone `z`; not hashed, not saved, rebuilt by `Triggers::new`). Measured: the plain pass (each unit
 against each watched zone) cost 53 µs per tick in the perf test below, the mask 19 µs (one run each, machine
-load about 11-13). Later runs on the same load gave a mean difference between -33 and 62 µs: the stage is below the noise of a
-5000 µs tick. The test now also prints the median of the per-tick differences, which was 7.4 to 14.5 µs in four
-runs (load about 8); that is the better figure, and the only one the 20 µs budget is held against.
+load about 11-13). With walking units (a tick of about 5000 µs) the stage stayed inside the noise, so the perf
+test now keeps the units still (see below). The budget of the design memo is the **mean**; the numbers are
+under *Perf test*.
 
 ## `changed` and the first evaluation (10.2b)
 
@@ -177,14 +177,22 @@ section exists (WP10.2c).
 A world without trigger rules pays one test of an `Option` per step, and one more for the binding. This is
 argued from the code (the stage is a small inline function that tests `self.triggers.is_some()`), not measured.
 
-Perf test `tools/sf_headless/tests/trigger_perf.rs` (assertions in release only): 1,000 units walking across 16
-zones, 64 triggers (24 `EnterZone`, 8 `Destroyed`, 4 `AllDestroyed`, 8 `Built`, 8 `Time`, 4 `MoneyAtLeast` with
-conditions, 8 `Always` with conditions), a unit removed every ten ticks. The stage runs inside `World::step`,
+Perf test `tools/sf_headless/tests/trigger_perf.rs` (assertions in release only): 1,000 units standing still
+inside and around 16 zones, 64 triggers (24 `EnterZone`, 8 `Destroyed`, 4 `AllDestroyed`, 8 `Built`, 8 `Time`, 4 `MoneyAtLeast` with
+conditions, 8 `Always` with conditions), a unit spawned or despawned in every tick (so `changed` is set and
+`AllDestroyed` looks every tick) and the eight named units removed in the first 80 ticks. The stage runs inside `World::step`,
 so two identical worlds are stepped in alternating order, one with the triggers (their actions only write
 variables), and the cost is the mean difference of the step times; the difference includes the hash of the
-state. Budget 20 µs per tick; the test asserts ten times that. `Built` is evaluated against empty reports of
+state; the test asserts that both worlds end with the same entities in the same places. Budget: a mean of at
+most 20 µs per tick; the test asserts ten times that. `Built` is evaluated against empty reports of
 the tick in this test (nothing is built), and the four `AllDestroyed` events look at players without armed
-units (no weapons table, so every look walks every slot: the worst case). The measured numbers are in the PR.
+units (no weapons table, so every look walks every slot), in every tick: the worst case for that event.
+
+Measured 09-12-2026, release, 5000 ticks, six runs, machine load average 5.6 to 6.3 (shared container): the
+mean tick without triggers 162 to 175 µs; the mean stage cost per tick 17.3, 20.5, 21.4, 15.7, 15.1 and
+15.1 µs (mean of the six 17.5 µs), the median of the per-tick differences 15.0 to 16.5 µs. The stage now
+stands out of the noise; four of the six means are under the 20 µs budget and two are just over it, on a
+loaded machine. The PLAN §13 laptop benchmark is the final word.
 
 ## The test probe
 

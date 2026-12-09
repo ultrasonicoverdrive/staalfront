@@ -596,7 +596,7 @@ fn object_standing_follows_the_object() {
 // ---- AllDestroyed -------------------------------------------------------------------------------
 
 /// Fires in the tick the last thing of the player leaves, not earlier; the world is asked at the
-/// first evaluation and in ticks with a removal only.
+/// first evaluation and in ticks where `changed` is set (here: a removal) only.
 #[test]
 fn all_destroyed_fires_when_the_last_thing_leaves() {
     let r = world_rules(
@@ -617,7 +617,7 @@ fn all_destroyed_fires_when_the_last_thing_leaves() {
 }
 
 /// The first evaluation looks: a player who has nothing at the start fires at once (the level
-/// starts false). Ticks without a removal do not look again.
+/// starts false). Ticks where `changed` is not set do not look again.
 #[test]
 fn all_destroyed_at_the_first_evaluation_and_no_scan_without_a_removal() {
     let r = world_rules(
@@ -1277,7 +1277,7 @@ fn the_digest_is_the_hash_of_the_rules() {
 
 /// The scratch flag and the counter of the test are not state: equal worlds, equal checksums.
 #[test]
-fn removed_is_scratch_it_is_not_part_of_equality_or_the_hash() {
+fn changed_is_scratch_it_is_not_part_of_equality_or_the_hash() {
     let mut a = pinned_world();
     a.step();
     let mut b = a.clone();
@@ -1285,4 +1285,67 @@ fn removed_is_scratch_it_is_not_part_of_equality_or_the_hash() {
     b.triggers.as_mut().unwrap().scans += 5;
     assert!(a == b);
     assert_eq!(a.checksum(), b.checksum());
+}
+
+/// `AllDestroyed` fires in the same tick as the `NothingLeft` defeat of the same player, in a match
+/// world with three players: when the last thing is sold, despawned or killed (structure or unit).
+#[test]
+fn all_destroyed_fires_in_the_tick_of_the_nothing_left_defeat() {
+    use crate::outcome::{Goal, Goals, MatchRules};
+    let p2 = PlayerId(2);
+    // 0: the HQ is sold last, 1: despawned last, 2: killed last; 3: the unit is killed last.
+    for variant in 0..4 {
+        let mr = MatchRules::new(&[P0, P1, p2])
+            .unwrap()
+            .with_goals(
+                P1,
+                Goals::new(&[Goal::NothingLeft], &[Goal::LastInMatch]).unwrap(),
+            )
+            .unwrap();
+        let r = world_rules(
+            vec![],
+            vec![],
+            vec![counted(Lifetime::Once, Event::AllDestroyed(P1))],
+        );
+        let mut w = ot::fresh_with_rules(mr).with_triggers(r).unwrap();
+        ot::place(&mut w, 0, HQ, P0, 4, 30); // slot 0
+        ot::place(&mut w, 0, HQ, P1, 20, 30); // slot 1
+        ot::place(&mut w, 0, HQ, p2, 30, 10); // slot 2
+        spawn(&mut w, 0, P1, 10, 10); // slot 3, armed
+        let mut fired = None;
+        for _ in 0..40 {
+            let t = w.tick().0;
+            match (variant, t) {
+                (0..=2, 3) => w
+                    .schedule(Tick(3), P0, Command::Despawn { id: ot::id(3) })
+                    .unwrap(),
+                (3, 3) => w
+                    .schedule(Tick(3), P0, Command::Despawn { id: ot::id(1) })
+                    .unwrap(),
+                (0, 7) => w
+                    .schedule(
+                        Tick(7),
+                        P1,
+                        Command::Sell {
+                            structure: ot::id(1),
+                        },
+                    )
+                    .unwrap(),
+                (1, 7) => w
+                    .schedule(Tick(7), P0, Command::Despawn { id: ot::id(1) })
+                    .unwrap(),
+                (2, 7) => w.entities.hp[1] = 0,
+                (3, 7) => w.entities.hp[3] = 0,
+                _ => {}
+            }
+            let was = w.trigger_fired(0).unwrap();
+            w.step();
+            if fired.is_none() && w.trigger_fired(0).unwrap() != was {
+                fired = Some(Tick(t));
+            }
+        }
+        let defeat = w.defeat_tick(P1);
+        assert!(defeat.is_some(), "variant {variant}");
+        assert_eq!(fired, defeat, "variant {variant}");
+    }
 }

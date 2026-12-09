@@ -159,7 +159,7 @@ pub(crate) fn fresh_sized(players: Option<&[PlayerId]>, rules: RepairRules, heig
 }
 
 /// [`fresh_for`] with the given match rules (WP10.1b: goals).
-fn fresh_with_rules(r: MatchRules) -> World {
+pub(crate) fn fresh_with_rules(r: MatchRules) -> World {
     let factions: Vec<(PlayerId, u8)> = (0..4).map(|p| (PlayerId(p), 1)).collect();
     World::new(WorldConfig::new(7).with_map_size(40, 40))
         .unwrap()
