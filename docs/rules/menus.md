@@ -333,7 +333,7 @@ buttons and keys only say why ("Only a match can be saved and loaded", "A replay
 the keys say "Close the menu to use the quick keys"; once the match has a result a save (key, button) says "The match is over,
 nothing more to save", and a load asked for while a save is not yet written says "A save is still being made" (both in
 `save.md`). The two keys are rows of the key list under a new heading "Saving" (so the
-list has 33 rows), rebindable and checked for collisions like the others. Every word is in `menu_look.ron`.
+list had 33 rows when it was added; the Replay group of WP13.2b makes 41), rebindable and checked for collisions like the others. Every word is in `menu_look.ron`.
 Tests: `the_pause_menu_offers_resume_saving_restart_settings_main_menu_and_quit`,
 `the_pause_menus_save_entries_are_outcomes_and_load_is_greyed_out_without_a_save`,
 `what_a_save_said_shows_under_the_pause_buttons_until_the_menu_changes`, `the_pause_menu_entries_do_what_the_keys_do`.

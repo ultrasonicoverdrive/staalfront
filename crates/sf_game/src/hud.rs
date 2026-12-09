@@ -33,8 +33,26 @@ const MINIMAP_SIZE: f32 = 200.0;
 /// The width of the top bar and of the line under it, logical pixels, and the least it is narrowed to.
 const TOP_BAR_WIDTH: f32 = 520.0;
 const TOP_BAR_LEAST: f32 = 300.0;
-/// How far the next line under the top bar lies below the one before: its height (26) and the gap (4).
-const STRIP_STEP: f32 = 30.0;
+
+/// The text size (physical pixels) and the strip width (logical pixels) of a verdict whose text is `text_w` physical
+/// pixels wide at `px0`: the strip is as wide as the text and a `pad` (logical) on each side need, at least `bar_width`;
+/// when even the window is too narrow for that the text is made smaller until it fits (WP13.2b).
+fn verdict_fit(
+    text_w: f32,
+    px0: f32,
+    scale: f32,
+    pad: f32,
+    bar_width: f32,
+    screen_w: f32,
+) -> (f32, f32) {
+    let room = screen_w - 2.0 * (EDGE + pad) * scale;
+    let (mut px, mut w) = (px0, text_w);
+    if w > room && room > 0.0 {
+        px = (px0 * room / w).floor().max(1.0);
+        w = text_w * px / px0;
+    }
+    (px, bar_width.max(w / scale + 2.0 * pad))
+}
 
 /// The width of the top bar in logical pixels for a window `screen_px` wide at UI `scale`. The bar is
 /// centred; with the sidebar on the right edge (WP11.1) it is narrowed so that it does not reach over
@@ -333,25 +351,35 @@ impl Hud {
         );
         // The lines under the top bar, each one strip further down: the replay's line and verdict (WP13.2b), what is
         // being built (WP6.2), and what a save or a load did (WP13.3a).
+        // The height of a line and the gap between two are `menu_look.ron` (`replay.strip_height`, `strip_gap`).
+        let look = &crate::menu_look::MenuLook::embedded().replay;
+        let (strip_h, strip_gap) = (f32::from(look.strip_height), f32::from(look.strip_gap));
         let mut below = 0.0;
-        let mut strip = |ui: &mut Ui| {
+        let mut strip = |ui: &mut Ui, width: f32| {
             let at = ui.panel(
                 Anchor::Top,
                 (0.0, EDGE + 32.0 + 4.0 + below),
-                (bar_width, 26.0),
+                (width, strip_h),
             );
-            below += STRIP_STEP;
+            below += strip_h + strip_gap;
             at
         };
         if let Some(replay) = &stats.replay {
-            let at = strip(ui);
+            let at = strip(ui, bar_width);
             ui.text_in(at, Anchor::Left, (12.0, 0.0), &replay.line, text);
             if let Some(v) = &replay.verdict {
-                let at = strip(ui);
-                let px = f32::from(v.px) * ui.scale();
+                // The strip is as wide as the sentence needs, and the sentence is made smaller when even the whole
+                // window is too narrow for it.
+                let scale = ui.scale();
+                let pad = f32::from(look.verdict_pad);
+                let px0 = f32::from(v.px) * scale;
+                let (text_w, _) = ui.measure_px(&v.text, px0);
+                let (px, width) = verdict_fit(text_w, px0, scale, pad, bar_width, ui.screen().w);
+                let pad = pad * scale;
+                let at = strip(ui, width);
                 let (_, text_h) = ui.measure_px(&v.text, px);
                 ui.text_px_at(
-                    at.x + 12.0 * ui.scale(),
+                    at.x + pad,
                     at.y + (at.h - text_h) * 0.5,
                     &v.text,
                     px,
@@ -360,11 +388,11 @@ impl Hud {
             }
         }
         if let Some(line) = &stats.build_line {
-            let at = strip(ui);
+            let at = strip(ui, bar_width);
             ui.text_in(at, Anchor::Left, (12.0, 0.0), line, text);
         }
         if let Some(line) = &stats.notice_line {
-            let at = strip(ui);
+            let at = strip(ui, bar_width);
             ui.text_in(at, Anchor::Left, (12.0, 0.0), line, text);
         }
         self.sidebar_actions = draw_panels(
@@ -572,6 +600,27 @@ fn draw_panels(
 mod tests {
     use super::*;
     use crate::production_view::Tone;
+
+    /// The verdict strip takes the width of its text, and a window too narrow for it makes the text smaller.
+    #[test]
+    fn the_verdict_strip_fits_its_text() {
+        // Short text: the usual strip. Long text, wide window: the strip grows, the text keeps its size.
+        assert_eq!(
+            verdict_fit(300.0, 22.0, 1.0, 12.0, 520.0, 800.0),
+            (22.0, 520.0)
+        );
+        assert_eq!(
+            verdict_fit(1000.0, 22.0, 1.0, 12.0, 520.0, 1600.0),
+            (22.0, 1024.0)
+        );
+        // Too narrow (room 764): the text goes from 22 to 16 pixels and the strip is its width and the padding.
+        let (px, width) = verdict_fit(1000.0, 22.0, 1.0, 12.0, 520.0, 800.0);
+        assert_eq!(px, 16.0);
+        assert!((width - 751.27).abs() < 0.01, "{width}");
+        // At UI scale 2 the padding and the edge count twice (room 1000 - 72 = 928).
+        let (px, _) = verdict_fit(1000.0, 22.0, 2.0, 12.0, 520.0, 1000.0);
+        assert_eq!(px, 20.0);
+    }
 
     fn quads(stats: &HudStats, only_production: bool) -> usize {
         let mut ui = Ui::new(UiConfig::default());

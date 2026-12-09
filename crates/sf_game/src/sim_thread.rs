@@ -177,7 +177,7 @@ pub const MAX_PASS_BUDGET: Duration = Duration::from_millis(12);
 
 /// How fast a replay runs (WP13.2b, [`SimHandle::set_speed`]): the clock of the sim thread, as a multiple of the normal
 /// one. `Max` has no clock: it runs ticks for [`MAX_PASS_BUDGET`] at a time, as fast as the machine allows.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize)]
 pub enum Speed {
     Half,
     One,
@@ -1308,6 +1308,11 @@ impl Sim {
     /// Handles messages until `deadline`; false when the thread should end.
     fn wait_until(&mut self, deadline: Instant) -> bool {
         loop {
+            // A change that came while a pass ran (it was handled between two ticks) is not waited out: the clock
+            // starts again at once (WP13.2b: a speed key pressed in that moment took the old period to act).
+            if self.interrupt {
+                return true;
+            }
             let now = Instant::now();
             if now >= deadline {
                 return true;
@@ -1392,8 +1397,9 @@ impl Sim {
                 }
             }
             Msg::StepHeld(n) => {
-                // Only a held replay is stepped by hand, and not under the pause menu or past its end.
-                if self.config.speed_control && self.viewer_hold {
+                // Only a held replay is stepped by hand, and not under the pause menu or past its end. `viewer_hold`
+                // can only be set with `speed_control` (`Msg::Hold`), so a match that is played never gets here.
+                if self.viewer_hold {
                     for _ in 0..n {
                         if self.paused || self.at_feed_end() {
                             break;

@@ -344,7 +344,7 @@ fn the_replay_keys_drive_the_sim_thread() {
 
     // Home: the replay plays again from its start, with the viewer's choices back at their start too.
     press(&mut r, &[KeyCode::PageDown]);
-    wait_jump(&r, 1);
+    wait_jump(&r, 2);
     press(&mut r, &[KeyCode::Home]);
     let replay = r.replay.as_ref().unwrap();
     assert_eq!(
@@ -551,7 +551,10 @@ fn the_rules_of_the_viewer_are_pinned() {
     assert_eq!(measured_text(72), "3.6x");
     assert_eq!(measured_text(20), "1.0x");
     assert_eq!(measured_text(0), "0.0x");
-    let allowed: Vec<bool> = Speed::ALL.iter().map(|&s| announcer_allowed(s)).collect();
+    let allowed: Vec<bool> = Speed::ALL
+        .iter()
+        .map(|&s| announcer_allowed(s, Speed::Two))
+        .collect();
     assert_eq!(allowed, [true, true, true, false, false, false]);
 }
 
@@ -598,4 +601,177 @@ fn the_announcer_is_quiet_above_two_times_and_in_a_jump() {
     r.replay.as_mut().unwrap().jumping = Some(0);
     assert!(r.announcer_quiet(), "while jumping");
     assert!(!runner("--match m1_ai").announcer_quiet());
+}
+
+/// The sounds and the announcer start afresh after a jump, and when the speed comes back from a quiet one; while
+/// quiet nothing is reset (WP13.2b, `poll_jump`).
+#[test]
+fn a_jump_and_the_return_from_quiet_reset_the_sounds_and_the_announcer() {
+    use crate::announce::Announcement;
+    let (mut r, _dir) = replay_runner("poll_reset", 200);
+    step_to(&mut r, 10);
+    let dirty = |r: &mut Runner| {
+        r.announcer.raise(Announcement::StructureReady, 0);
+        r.fx_sound.set_load_for_test(5.0, 100);
+    };
+    // Quiet: the poll notes it and resets nothing.
+    r.replay.as_mut().unwrap().speed = Speed::Four;
+    r.poll_jump();
+    assert!(r.replay.as_ref().unwrap().quiet);
+    dirty(&mut r);
+    r.poll_jump();
+    assert_eq!(r.announcer.pending(), [Announcement::StructureReady]);
+    assert_eq!(r.fx_sound.load_for_test(), (5.0, 100));
+    // Back at 2x: the announcer is cleared (the sounds are not: no jump).
+    r.replay.as_mut().unwrap().speed = Speed::Two;
+    r.poll_jump();
+    assert!(!r.replay.as_ref().unwrap().quiet);
+    assert!(r.announcer.pending().is_empty(), "reset on leaving quiet");
+    // A jump: when it ends, both start afresh.
+    press(&mut r, &[KeyCode::PageDown]);
+    wait_jump(&r, 1);
+    dirty(&mut r);
+    r.poll_jump();
+    assert!(r.replay.as_ref().unwrap().jumping.is_none());
+    assert!(
+        r.announcer.pending().is_empty(),
+        "announcer reset by the jump"
+    );
+    assert_eq!(r.fx_sound.load_for_test(), (0.0, 0), "sounds reset");
+}
+
+/// The render asks the announcer to run only in a game that is played, and not while it is quiet.
+#[test]
+fn the_announcer_runs_only_when_a_match_is_not_quiet() {
+    assert!(announcer_runs(true, false));
+    assert!(!announcer_runs(true, true));
+    assert!(!announcer_runs(false, false));
+    assert!(!announcer_runs(false, true));
+}
+
+/// In a replay the announcer speaks for the file's own player only: not while another player's view, or the
+/// whole map, is shown.
+#[test]
+fn the_announcer_is_quiet_for_the_view_of_another_player() {
+    let (mut r, _dir) = replay_runner("announcer_view", 120);
+    for (watching, quiet) in [
+        (Some(crate::commands::LOCAL_PLAYER), false),
+        (Some(PlayerId(1)), true),
+        (None, true),
+    ] {
+        r.replay.as_mut().unwrap().watching = watching;
+        assert_eq!(r.announcer_quiet(), quiet, "{watching:?}");
+    }
+}
+
+/// "Play again" keeps a replay a replay; a game started from the menus of a replay session is a game that is
+/// played, with its input and its saves.
+#[test]
+fn a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one() {
+    let (mut r, _dir) = replay_runner("restart", 120);
+    step_to(&mut r, 10);
+    r.apply_to_game(vec![Outcome::Restart]);
+    assert!(r.options.replay.is_some(), "restart: still a replay");
+    assert!(r.replay.is_some());
+    assert!(r.replay_hud().is_some());
+    r.apply_to_game(vec![Outcome::StartMatch]);
+    assert!(r.options.replay.is_none(), "a new match is no replay");
+    assert!(r.replay.is_none());
+    assert!(r.replay_hud().is_none());
+    assert!(
+        r.sim.save(std::time::Duration::from_secs(120)).is_ok(),
+        "a normal match can be saved"
+    );
+    r.hud
+        .push_sidebar_action_for_test(crate::sidebar::Action::ToggleMode(
+            crate::repair_mode::ToolMode::Repair,
+        ));
+    let (input, actions) = frame_of(&[]);
+    r.handle_play_before_selection(&Keys::new(&input, &actions), Instant::now());
+    assert!(r.tool.is_some(), "the input of a game works again");
+}
+
+/// A fog switch on a held tick shows no new deaths: the same snapshot's deaths are not fed twice.
+#[test]
+fn a_view_switch_on_a_held_tick_feeds_no_deaths_again() {
+    assert_eq!(deaths_for_feed(true, &[1, 2]), &[] as &[i32]);
+    assert_eq!(deaths_for_feed(false, &[1, 2]), &[1, 2]);
+    let (mut r, _dir) = replay_runner("view_feed", 200);
+    step_to(&mut r, 30);
+    barrier(&r);
+    r.pull_snapshot(Instant::now());
+    let (fed, ticks) = (r.anims.deaths_fed(), r.ticks);
+    press(&mut r, &[KeyCode::Space]);
+    press(&mut r, &[KeyCode::Tab]);
+    barrier(&r);
+    r.pull_snapshot(Instant::now());
+    assert_eq!(r.snap.watching(), Some(PlayerId(1)));
+    assert_eq!(r.ticks, ticks, "no tick ran");
+    assert_eq!(r.anims.deaths_fed(), fed, "no death was fed again");
+}
+
+/// The human's opening of the pinned scenario as far as a barracks: the power plant at tick 1, and the barracks
+/// asked for every 100 ticks from tick 300 until it can be placed (it needs the plant first), played to `to`.
+fn play_to_a_barracks(r: &mut Runner, to: u64) {
+    let script = human_script();
+    let (plant, barracks) = (script[0].1.clone(), script[2].1.clone());
+    r.sim.send_at(Tick(1), PlayerId(0), plant);
+    let mut now = r.sim.latest().tick().0;
+    while now < to {
+        if now >= 300 && now % 100 == 0 {
+            r.sim.send_at(Tick(now + 1), PlayerId(0), barracks.clone());
+        }
+        step_to(r, now + 1);
+        if let Some(done) = r.poll_save() {
+            done.unwrap();
+        }
+        now += 1;
+    }
+}
+
+/// The production key is read inside the replay's gate too: with an own factory selected it queues a unit in a
+/// game that is played and sends nothing in a replay (a command sent would be counted as refused by the thread).
+#[test]
+fn the_production_key_does_nothing_in_a_replay() {
+    let at = 2_500;
+    let produce = |r: &mut Runner| {
+        r.pull_snapshot(Instant::now());
+        let snap = r.snap.clone();
+        let own: Vec<_> = snap
+            .views()
+            .iter()
+            .filter(|v| v.owner == crate::commands::LOCAL_PLAYER)
+            .map(|v| v.id)
+            .collect();
+        for id in own {
+            r.selection.click(&snap, Some(id), false);
+            if crate::production_view::selected_factory(&snap, &r.selection).is_some() {
+                break;
+            }
+        }
+        assert!(
+            crate::production_view::selected_factory(&snap, &r.selection).is_some(),
+            "an own factory stands"
+        );
+        let (input, actions) = frame_of(&[KeyCode::KeyU]);
+        r.handle_play_before_selection(&Keys::new(&input, &actions), Instant::now());
+        barrier(r);
+    };
+    let humans = |r: &Runner| {
+        r.sim
+            .save(std::time::Duration::from_secs(120))
+            .map(|p| p.log.iter().filter(|c| c.player == PlayerId(0)).count())
+            .unwrap()
+    };
+    let dir = scratch("produce");
+    let file = dir.join("game.sfsave");
+    let mut game = runner(&format!("--match m1_ai --save-at {at} {}", file.display()));
+    play_to_a_barracks(&mut game, at + 30);
+    let before = humans(&game);
+    produce(&mut game);
+    assert!(humans(&game) > before, "the key queued a unit");
+    let mut r = runner(&format!("--match --replay {}", file.display()));
+    step_to(&mut r, at);
+    produce(&mut r);
+    assert_eq!(r.sim.counters().refused_in_replay, 0, "not even sent");
 }

@@ -253,6 +253,18 @@ fn scene_sim_config(sim: &SimConfig, options: &Options) -> SimConfig {
     }
 }
 
+/// Whether the announcer is watched and heard this frame: in a match, and not while a replay keeps it quiet
+/// ([`Runner::announcer_quiet`], WP13.2b).
+fn announcer_runs(is_match: bool, quiet: bool) -> bool {
+    is_match && !quiet
+}
+
+/// The deaths to hand the animations with a snapshot: all of them, or none when the snapshot is the tick the picture
+/// has already, seen through another player's eyes (WP13.2b).
+fn deaths_for_feed<T>(view_only: bool, deaths: &[T]) -> &[T] {
+    if view_only { &[] } else { deaths }
+}
+
 pub struct Runner {
     started: Option<Instant>,
     report_at: Instant,
@@ -916,7 +928,12 @@ impl Runner {
                     && self.options.ai_level.as_deref() == Some(level)
             }
         };
-        if self.pristine && scene == Some(self.options.scene) && same_ai {
+        // A replay is not a scene that a menu entry may start as it stands: it is built anew below.
+        if self.pristine
+            && scene == Some(self.options.scene)
+            && same_ai
+            && self.options.replay.is_none()
+        {
             self.sim.start();
             self.pristine = false;
             return;
@@ -932,6 +949,9 @@ impl Runner {
                 }
             };
             options.ai_level = ai.map(str::to_owned);
+            // A match or sandbox started from a menu is a game that is played, not the replay the session began with
+            // (a restart, with no scene, stays what it is).
+            options.replay = None;
         }
         options.menu = false;
         options.open_menu = None;
@@ -1075,6 +1095,8 @@ impl Runner {
             failed: _,
             terrain_photo: _,
         } = fresh;
+        // The speed seen belongs to the replay that ends here.
+        self.ticks_shown = 0;
         self.map = map;
         self.ground = ground;
         self.cell_layer = cell_layer;
@@ -2310,8 +2332,11 @@ impl Runner {
     /// again (the sim is slower than the frames) changes nothing.
     fn pull_snapshot(&mut self, now: Instant) {
         let fresh = self.sim.latest();
-        // A held replay publishes the same tick anew when the viewer chooses another fog (WP13.2b).
-        if fresh.tick() == self.snap.tick() && fresh.watching() == self.snap.watching() {
+        // A held replay publishes the same tick anew when the viewer chooses another fog (WP13.2b). That snapshot
+        // has the deaths of the tick the picture has already: the motions are read again (what is seen changed), the
+        // deaths are not (a death would start its animation twice).
+        let view_only = fresh.tick() == self.snap.tick();
+        if view_only && fresh.watching() == self.snap.watching() {
             return;
         }
         let advanced = fresh.tick().0.saturating_sub(self.snap.tick().0);
@@ -2333,7 +2358,7 @@ impl Runner {
         self.anims.feed_deaths(
             &mut self.instancer,
             scene_motions(looks, &self.snap, &self.ghosts),
-            self.snap.deaths(),
+            deaths_for_feed(view_only, self.snap.deaths()),
             clock,
         );
         self.tick_ms.push(started.elapsed());
@@ -3372,7 +3397,7 @@ impl App for Runner {
             // The status announcements of the base (WP11.2c), from the same snapshot and the same shown
             // events; only in a match, where the local player has a base.
             // Not above 2x or while a jump runs (WP13.2b): the lines would queue up or come late.
-            if self.options.scene == Scene::Match && !announcer_quiet {
+            if announcer_runs(self.options.scene == Scene::Match, announcer_quiet) {
                 let tick = self.snap.tick().0;
                 observe_base(
                     &mut self.announcer,

@@ -144,6 +144,13 @@ pub struct ReplayLook {
     pub speed_labels: Vec<String>,
     /// The text size of the verdict, logical pixels.
     pub verdict_px: u16,
+    /// The fastest speed at which the announcer still speaks (above it no line is raised).
+    pub announcer_max_speed: crate::sim_thread::Speed,
+    /// The height of each line under the top bar and the gap between two of them, logical pixels; the verdict's
+    /// strip is as wide as its text needs (at least the top bar) and `verdict_pad` wider on each side.
+    pub strip_height: u16,
+    pub strip_gap: u16,
+    pub verdict_pad: u16,
     pub verdict_proven: Rgba,
     pub verdict_diverged: Rgba,
     pub verdict_unverified: Rgba,
@@ -431,8 +438,8 @@ impl MenuLook {
                 crate::sim_thread::Speed::ALL.len()
             ));
         }
-        if r.verdict_px == 0 {
-            return Err("replay.verdict_px must be above 0".into());
+        if r.verdict_px == 0 || r.strip_height == 0 {
+            return Err("replay.verdict_px and replay.strip_height must be above 0".into());
         }
         for (name, line, places) in [
             (
@@ -596,6 +603,8 @@ mod tests {
         assert_eq!(r.jump_minutes, (1, 5));
         assert_eq!(r.speed_labels, ["0.5x", "1x", "2x", "4x", "8x", "max"]);
         assert_eq!(r.verdict_px, 22);
+        assert_eq!(r.announcer_max_speed, crate::sim_thread::Speed::Two);
+        assert_eq!((r.strip_height, r.strip_gap, r.verdict_pad), (26, 4, 12));
         assert_eq!(r.verdict_proven, (140, 220, 150, 255));
         assert_eq!(r.verdict_diverged, (255, 110, 100, 255));
         assert_eq!(r.verdict_unverified, (255, 200, 110, 255));
@@ -732,6 +741,8 @@ mod tests {
         assert!(broken("\"8x\", \"max\"]", "\"8x\", \"max\", \"16x\"]").is_err());
         assert!(broken("\"0.5x\", \"1x\"", "\"\", \"1x\"").is_err());
         assert!(broken("verdict_px: 22", "verdict_px: 0").is_err());
+        assert!(broken("strip_height: 26", "strip_height: 0").is_err());
+        assert!(broken("announcer_max_speed: Two", "announcer_max_speed: Fast").is_err());
         assert!(broken("view: player {n}", "view: player").is_err());
         assert!(broken("({measured}) · {at}", "{at}").is_err());
         assert!(broken("REPLAY paused · {at} / {total}", "REPLAY paused · {at}").is_err());

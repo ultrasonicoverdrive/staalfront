@@ -106,6 +106,29 @@ pub enum Action {
 }
 
 impl Action {
+    /// The eight keys of the replay viewer (WP13.2b). They are read only in a replay, so they are a context of their own: a
+    /// key may be bound to one of these and to an action of the game at once, and the key list and the settings file
+    /// check a key for clashes within a context only ([`Action::same_context`]).
+    pub const fn is_replay(self) -> bool {
+        matches!(
+            self,
+            Action::ReplayPause
+                | Action::ReplaySlower
+                | Action::ReplayFaster
+                | Action::ReplayStep
+                | Action::ReplayJumpShort
+                | Action::ReplayJumpLong
+                | Action::ReplayRestart
+                | Action::ReplayWatch
+        )
+    }
+
+    /// Whether two actions are read in the same place (both the replay viewer's, or both the game's): only those can
+    /// clash over a key.
+    pub const fn same_context(self, other: Action) -> bool {
+        self.is_replay() == other.is_replay()
+    }
+
     /// The nine control-group actions, in order: `GROUPS[0]` is group 1.
     pub const GROUPS: [Action; 9] = [
         Action::Group1,

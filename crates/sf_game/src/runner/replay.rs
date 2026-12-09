@@ -65,7 +65,7 @@ pub(super) struct Replay {
     /// While a jump runs: the number of jumps the sim thread had ended when it was asked for.
     pub(super) jumping: Option<u64>,
     /// The announcer was quiet in the last frame.
-    quiet: bool,
+    pub(super) quiet: bool,
 }
 
 impl Replay {
@@ -194,10 +194,10 @@ impl Runner {
     }
 }
 
-/// Above 2x no announcer line is raised (WP13.2b): events come eight times as dense and the lines would queue up or
-/// come late. At 0.5x to 2x the announcer is as in a game that is played.
-pub(super) fn announcer_allowed(speed: Speed) -> bool {
-    speed <= Speed::Two
+/// Above `limit` (`announcer_max_speed` of `menu_look.ron`, 2x as shipped) no announcer line is raised (WP13.2b): events
+/// come eight times as dense and the lines would queue up or come late.
+pub(super) fn announcer_allowed(speed: Speed, limit: Speed) -> bool {
+    speed <= limit
 }
 
 /// The view after `current`: the local player, then each other player in turn, then the whole map (`None`), then the
@@ -352,11 +352,17 @@ impl Runner {
         }
     }
 
-    /// Whether the announcer is left alone: above 2x, and while a jump runs (WP13.2b).
+    /// Whether the announcer is left alone (WP13.2b): above its speed limit, while a jump runs, and while the view is
+    /// not the file's own player's. The announcer's lines and the credits it reads are those of the local player
+    /// (`LOCAL_PLAYER`), so with another player's fog or the whole map on the screen it would speak for someone the
+    /// picture does not show.
     pub(super) fn announcer_quiet(&self) -> bool {
-        self.replay
-            .as_ref()
-            .is_some_and(|r| !announcer_allowed(r.speed) || r.jumping.is_some())
+        let limit = MenuLook::embedded().replay.announcer_max_speed;
+        self.replay.as_ref().is_some_and(|r| {
+            !announcer_allowed(r.speed, limit)
+                || r.jumping.is_some()
+                || r.watching != Some(LOCAL_PLAYER)
+        })
     }
 
     /// Once per frame: the end of a jump and the announcer coming back (WP13.2b). After a jump the announcer and

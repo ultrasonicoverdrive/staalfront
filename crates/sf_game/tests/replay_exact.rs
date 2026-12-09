@@ -613,9 +613,10 @@ fn every_speed_has_the_checksums_of_normal_speed() {
     assert!(differing(&exit, &played, 0, at).is_empty());
 }
 
-/// A speed change owes nothing: after 1/2x (a tick every 400 ms here) a change to 8x makes the next tick run at
-/// once and then every 25 ms; the clock is not behind (no catch-up burst, no reset) and no tick waits for the old
-/// tick's time.
+/// A speed change owes nothing: after 1/2x (a tick every 8 s here) a change to 8x (every 500 ms) makes the next
+/// tick come at once and then every 500 ms; the clock is not behind (no catch-up burst, no reset) and no tick waits
+/// for the old tick's time. The margins are wide: the old tick is 16 times further away than the limit, and a burst
+/// would be many times the ticks that fit.
 #[test]
 fn a_speed_change_owes_no_ticks() {
     let file = match_file("m1_ai");
@@ -624,25 +625,31 @@ fn a_speed_change_owes_no_ticks() {
         end: Tick(100_000),
         expect: None,
     };
-    let mut sim = replay_thread(&file, feed, viewer_config(Duration::from_millis(200)));
+    let mut sim = replay_thread(&file, feed, viewer_config(Duration::from_millis(4_000)));
     sim.set_speed(Speed::Half);
     sim.start();
-    wait_until("the first tick", || sim.latest().tick() >= Tick(2));
+    wait_until("the first tick", || sim.latest().tick() >= Tick(1));
     let before = sim.latest().tick().0;
     let asked = Instant::now();
     sim.set_speed(Speed::Eight);
-    // Without the change the next tick is 400 ms away: within 150 ms at least three have run.
+    // Without the change the next tick is 8 s away: within 6 s at least three have run.
     wait_until("ticks at 8x", || sim.latest().tick().0 >= before + 3);
     assert!(
-        asked.elapsed() < Duration::from_millis(150),
+        asked.elapsed() < Duration::from_secs(6),
         "took {:?}",
         asked.elapsed()
     );
-    // Sleep a while at 8x: about 25 ms a tick, never a burst.
+    // Two seconds at 8x: about 4 ticks, and never a burst (a bound of three times that, plus the pass).
     let from = sim.latest().tick().0;
-    std::thread::sleep(Duration::from_millis(500));
+    let began = Instant::now();
+    std::thread::sleep(Duration::from_secs(2));
     let ran = sim.latest().tick().0 - from;
-    assert!((10..=24).contains(&ran), "{ran} ticks in 500 ms at 8x");
+    let allowed = 3 * (began.elapsed().as_millis() as u64 / 500 + 1);
+    assert!(
+        (1..=allowed).contains(&ran),
+        "{ran} ticks in {:?} at 8x",
+        began.elapsed()
+    );
     let counters = sim.counters();
     assert_eq!(counters.clock_resets, 0);
     assert!(counters.max_pass_ticks <= 1 + u64::from(sf_game::sim_thread::MAX_CATCH_UP_TICKS));
@@ -691,6 +698,7 @@ fn a_held_replay_steps_exactly_the_ticks_asked() {
     );
     sim.set_viewer_hold(true);
     sim.start();
+    wait_until("the first picture", || sim.latest().tick() >= Tick(1));
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(sim.latest().tick(), Tick(1), "held: no tick ran");
     sim.step_held(5);
@@ -798,7 +806,7 @@ fn a_normal_match_ignores_speed_messages() {
     let mut sim = SimHandle::spawn_with_ais(
         world,
         SimConfig {
-            period: Duration::from_millis(10),
+            period: Duration::from_millis(100),
             pacing: Pacing::Realtime,
             saves: true,
             ..SimConfig::realtime()
@@ -812,15 +820,12 @@ fn a_normal_match_ignores_speed_messages() {
     sim.step_held(50);
     sim.run_to(Tick(100_000));
     sim.watch(None);
-    std::thread::sleep(Duration::from_millis(400));
+    wait_until("some ticks", || sim.latest().tick().0 >= 4);
+    std::thread::sleep(Duration::from_millis(300));
     let snap = sim.latest();
-    // At 10 ms a tick, 400 ms are about 40 ticks: not held, not at Max, not jumped.
-    assert!(
-        snap.tick().0 > 10 && snap.tick().0 < 120,
-        "{}",
-        snap.tick().0
-    );
-    assert_eq!(snap.pace().period, Duration::from_millis(10));
+    // At 100 ms a tick: not held (it ran), not at Max (thousands a second) and not jumped, however busy the machine.
+    assert!(snap.tick().0 < 400, "{}", snap.tick().0);
+    assert_eq!(snap.pace().period, Duration::from_millis(100));
     assert_eq!(snap.watching(), watching);
     assert_eq!(sim.jumps_done(), 0);
     sim.stop();

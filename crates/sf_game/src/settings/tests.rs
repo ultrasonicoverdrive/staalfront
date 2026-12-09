@@ -805,3 +805,52 @@ fn the_quick_keys_are_f5_and_f9_and_are_rebindable_with_conflict_checks() {
     );
     assert!(is_rebindable(Action::QuickSave) && is_rebindable(Action::QuickLoad));
 }
+
+/// The replay viewer's keys (WP13.2b) are a context of their own: a player's key for an action of the game on Space,
+/// Tab, Home, End, Page Down, `.`, `-` or `=` survives loading and rebinding, the viewer's keys still work, and two of
+/// the viewer's actions on one key are refused as two game actions are.
+#[test]
+fn the_replay_keys_do_not_clash_with_the_keys_of_the_game() {
+    let base = shipped();
+    let dir = scratch("replay_context");
+    let path = dir.join("settings.ron");
+    std::fs::write(
+        &path,
+        "(keys: {OrderStop: [(trigger: Key(Space))], CameraPanLeft: [(trigger: Key(Tab))], \
+         ToggleFullscreen: [(trigger: Key(Home))], OrderScatter: [(trigger: Key(Period))], \
+         ToggleIcons: [(trigger: Key(Equal))], BuildCycle: [(trigger: Key(End))]})",
+    )
+    .unwrap();
+    let loaded = load_from(&path, &base);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert_eq!(loaded.settings.keys.len(), 6, "every override stays");
+    let effective = loaded.settings.effective_bindings(&base);
+    assert_eq!(
+        effective.for_action(Action::OrderStop),
+        [key(KeyCode::Space)]
+    );
+    // The viewer keeps its keys, and a frame with Space down fires both.
+    assert_eq!(
+        effective.for_action(Action::ReplayPause),
+        [key(KeyCode::Space)]
+    );
+    let mut input = InputState::new();
+    input.set_window_size(800, 600);
+    input.key_event(KeyCode::Space, ElementState::Pressed, false);
+    let mut actions = ActionState::default();
+    actions.update(&input, &effective);
+    assert!(actions.pressed(Action::OrderStop) && actions.pressed(Action::ReplayPause));
+    // In the key list: a game action takes a viewer's key, a viewer action takes a game key, two viewer actions clash.
+    let mut s = Settings::default();
+    s.rebind(&base, Action::OrderScatter, KeyCode::PageDown)
+        .unwrap();
+    s.rebind(&base, Action::ReplayStep, KeyCode::KeyW).unwrap();
+    assert_eq!(
+        s.rebind(&base, Action::ReplayStep, KeyCode::Equal),
+        Err(RebindError::Conflict(Action::ReplayFaster))
+    );
+    assert!(matches!(
+        s.rebind(&base, Action::OrderStop, KeyCode::KeyW),
+        Err(RebindError::Conflict(_))
+    ));
+}
