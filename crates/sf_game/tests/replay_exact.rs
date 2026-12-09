@@ -521,3 +521,357 @@ fn the_first_divergence_stays_when_the_end_matches() {
         "the end does not replace the first divergence"
     );
 }
+
+// --- The viewer's controls (WP13.2b) -------------------------------------------------------------------------
+
+use sf_game::sim_thread::{Pacing, Speed};
+use sf_sim::Visibility;
+use std::time::Instant;
+
+/// A realtime replay thread with the viewer's controls, a short base tick, held until [`SimHandle::start`].
+fn viewer_config(base: Duration) -> SimConfig {
+    SimConfig {
+        period: base,
+        pacing: Pacing::Realtime,
+        start_paused: true,
+        speed_control: true,
+        ..SimConfig::realtime()
+    }
+}
+
+/// A manual replay thread with the viewer's controls.
+fn viewer_manual() -> SimConfig {
+    SimConfig {
+        speed_control: true,
+        ..SimConfig::manual()
+    }
+}
+
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < WAIT, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// Waits until the replay has said its verdict (it holds at its end after that).
+fn wait_verdict(sim: &SimHandle) -> ReplayVerdict {
+    wait_until("the verdict", || sim.replay_verdict().is_some());
+    sim.replay_verdict().unwrap()
+}
+
+/// The thread has handled every message sent before this call (a save is answered in order, and refused for a replay).
+fn barrier(sim: &SimHandle) {
+    let _ = sim.save(WAIT);
+}
+
+/// Every speed plays the game of normal speed: the replay of a save at each of the six speeds, and one that
+/// changes the speed all the time, has after every tick the checksum of the game that wrote the file. A tick
+/// that a faster pass skipped or ran twice would show here.
+#[test]
+fn every_speed_has_the_checksums_of_normal_speed() {
+    let at = 400;
+    let (_, bytes, played, file) = saved_game(at);
+    let (header, log) = read(&file, &bytes).unwrap();
+    for speed in Speed::ALL {
+        let mut sim = replay_thread(
+            &file,
+            feed_of(&header, log.clone()),
+            viewer_config(Duration::from_millis(2)),
+        );
+        sim.set_speed(speed);
+        sim.start();
+        assert_eq!(wait_verdict(&sim), ReplayVerdict::Proven, "{speed:?}");
+        let exit = sim.stop().clone();
+        assert!(!exit.panicked);
+        let wrong = differing(&exit, &played, 0, at);
+        assert!(
+            wrong.is_empty(),
+            "{speed:?}: ticks {:?} differ",
+            wrong.first()
+        );
+        assert_eq!(exit.ticks, at, "{speed:?}");
+    }
+    // The speed changed all through the run, from the main thread and at random moments.
+    let mut sim = replay_thread(
+        &file,
+        feed_of(&header, log),
+        viewer_config(Duration::from_millis(2)),
+    );
+    sim.start();
+    let mut n = 0usize;
+    while sim.replay_verdict().is_none() {
+        sim.set_speed(Speed::ALL[n % 6]);
+        n += 1;
+        std::thread::sleep(Duration::from_micros(700));
+        assert!(n < 100_000, "the replay never ended");
+    }
+    assert_eq!(sim.replay_verdict(), Some(ReplayVerdict::Proven));
+    let exit = sim.stop().clone();
+    assert!(n > 6, "the speed changed {n} times");
+    assert!(differing(&exit, &played, 0, at).is_empty());
+}
+
+/// A speed change owes nothing: after 1/2x (a tick every 400 ms here) a change to 8x makes the next tick run at
+/// once and then every 25 ms; the clock is not behind (no catch-up burst, no reset) and no tick waits for the old
+/// tick's time.
+#[test]
+fn a_speed_change_owes_no_ticks() {
+    let file = match_file("m1_ai");
+    let feed = Feed {
+        log: Vec::new(),
+        end: Tick(100_000),
+        expect: None,
+    };
+    let mut sim = replay_thread(&file, feed, viewer_config(Duration::from_millis(200)));
+    sim.set_speed(Speed::Half);
+    sim.start();
+    wait_until("the first tick", || sim.latest().tick() >= Tick(2));
+    let before = sim.latest().tick().0;
+    let asked = Instant::now();
+    sim.set_speed(Speed::Eight);
+    // Without the change the next tick is 400 ms away: within 150 ms at least three have run.
+    wait_until("ticks at 8x", || sim.latest().tick().0 >= before + 3);
+    assert!(
+        asked.elapsed() < Duration::from_millis(150),
+        "took {:?}",
+        asked.elapsed()
+    );
+    // Sleep a while at 8x: about 25 ms a tick, never a burst.
+    let from = sim.latest().tick().0;
+    std::thread::sleep(Duration::from_millis(500));
+    let ran = sim.latest().tick().0 - from;
+    assert!((10..=24).contains(&ran), "{ran} ticks in 500 ms at 8x");
+    let counters = sim.counters();
+    assert_eq!(counters.clock_resets, 0);
+    assert!(counters.max_pass_ticks <= 1 + u64::from(sf_game::sim_thread::MAX_CATCH_UP_TICKS));
+    sim.stop();
+}
+
+/// A held replay steps exactly the ticks asked for and stays held: three, then one, and a thread that is not held
+/// by the viewer, held by the pause menu or at its end steps none.
+#[test]
+fn a_held_replay_steps_exactly_the_ticks_asked() {
+    let at = 120;
+    let (_, bytes, _, file) = saved_game(at);
+    let (header, log) = read(&file, &bytes).unwrap();
+    let mut sim = replay_thread(&file, feed_of(&header, log), viewer_manual());
+    step_to(&sim, 10);
+    // Not held by the viewer: ignored.
+    sim.step_held(3);
+    barrier(&sim);
+    assert_eq!(sim.latest().tick(), Tick(10));
+    sim.set_viewer_hold(true);
+    sim.step_held(3);
+    barrier(&sim);
+    assert_eq!(sim.latest().tick(), Tick(13));
+    sim.step_held(1);
+    barrier(&sim);
+    assert_eq!(sim.latest().tick(), Tick(14));
+    // The pause menu holds too: nothing is stepped.
+    sim.set_paused(true);
+    sim.step_held(5);
+    barrier(&sim);
+    assert_eq!(sim.latest().tick(), Tick(14));
+    sim.set_paused(false);
+    // Still held by the viewer: the end of the log stops a long step at the end.
+    sim.step_held(10_000);
+    barrier(&sim);
+    assert_eq!(sim.latest().tick(), Tick(at));
+    assert_eq!(sim.replay_verdict(), Some(ReplayVerdict::Proven));
+    let exit = sim.stop().clone();
+    assert_eq!(exit.ticks, at);
+    // Realtime: held stays held, the step runs exactly n and nothing after it.
+    let (header, log) = read(&file, &bytes).unwrap();
+    let mut sim = replay_thread(
+        &file,
+        feed_of(&header, log),
+        viewer_config(Duration::from_millis(2)),
+    );
+    sim.set_viewer_hold(true);
+    sim.start();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(sim.latest().tick(), Tick(1), "held: no tick ran");
+    sim.step_held(5);
+    wait_until("the step", || sim.latest().tick() >= Tick(6));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(
+        sim.latest().tick(),
+        Tick(6),
+        "five ticks, and it stays held"
+    );
+    sim.set_viewer_hold(false);
+    wait_until("the run", || sim.latest().tick() > Tick(6));
+    sim.stop();
+}
+
+/// The effects of a fight on a manual replay thread: the `destruction` scenario, no log.
+fn fight_thread() -> SimHandle {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/scenarios/destruction.ron");
+    let world = sf_headless::scenario::Scenario::load(&path)
+        .unwrap()
+        .build_world()
+        .unwrap();
+    let feed = Feed {
+        log: Vec::new(),
+        end: Tick(300),
+        expect: None,
+    };
+    SimHandle::spawn(
+        world,
+        SimConfig {
+            feed: Some(feed),
+            ..viewer_manual()
+        },
+    )
+    .unwrap()
+}
+
+/// A jump lands on its tick with the checksums of the game that did not jump, records no effect for the ticks it
+/// skips (and drops what was queued before it), is clipped at the end of the log and an empty one ends at once.
+#[test]
+fn a_jump_lands_on_the_tick_with_the_same_checksum_and_no_stale_effects() {
+    let at = 400;
+    let (_, bytes, played, file) = saved_game(at);
+    let (header, log) = read(&file, &bytes).unwrap();
+    let mut sim = replay_thread(&file, feed_of(&header, log), viewer_manual());
+    step_to(&sim, 20);
+    sim.run_to(Tick(250));
+    wait_until("the jump", || sim.jumps_done() >= 1);
+    assert_eq!(sim.latest().tick(), Tick(250));
+    // A jump to a tick that has run is empty and ends at once.
+    sim.run_to(Tick(100));
+    wait_until("the empty jump", || sim.jumps_done() >= 2);
+    assert_eq!(sim.latest().tick(), Tick(250));
+    // Past the end: clipped at the end of the log, where the verdict is made.
+    sim.run_to(Tick(10_000));
+    wait_until("the clipped jump", || sim.jumps_done() >= 3);
+    assert_eq!(sim.latest().tick(), Tick(at));
+    assert_eq!(sim.replay_verdict(), Some(ReplayVerdict::Proven));
+    let exit = sim.stop().clone();
+    assert!(differing(&exit, &played, 0, at).is_empty());
+
+    // The effects: a fight produces some by tick 150 when stepped, and none when jumped over; the fifty ticks after
+    // the jump record theirs as the stepped run does.
+    let mut stepped = fight_thread();
+    step_to(&stepped, 150);
+    let at_150 = stepped.counters().fx_recorded;
+    assert!(at_150 > 0, "the fight has effects by tick 150");
+    step_to(&stepped, 200);
+    let in_later = stepped.counters().fx_recorded - at_150;
+    assert!(in_later > 0, "and in the next fifty ticks");
+
+    let mut jumped = fight_thread();
+    jumped.run_to(Tick(150));
+    wait_until("the jump over the fight", || jumped.jumps_done() >= 1);
+    assert_eq!(
+        jumped.counters().fx_recorded,
+        0,
+        "no effect for skipped ticks"
+    );
+    let mut out = Vec::new();
+    jumped.drain_fx(&mut out);
+    assert!(out.is_empty());
+    step_to(&jumped, 200);
+    assert_eq!(jumped.counters().fx_recorded, in_later);
+    // Effects queued before a jump are dropped by it.
+    let mut stale = fight_thread();
+    step_to(&stale, 100);
+    assert!(stale.counters().fx_recorded > 0);
+    stale.run_to(Tick(150));
+    wait_until("the second jump", || stale.jumps_done() >= 1);
+    let mut out = Vec::new();
+    stale.drain_fx(&mut out);
+    assert!(out.is_empty(), "{} stale events", out.len());
+    let (a, b) = (stepped.stop().clone(), jumped.stop().clone());
+    stale.stop();
+    assert!(differing(&a, &b, 0, 200).is_empty());
+}
+
+/// A normal match (no viewer's controls) ignores every message of the viewer: the speed, the hold, a jump, a step
+/// and the choice of fog change nothing.
+#[test]
+fn a_normal_match_ignores_speed_messages() {
+    let file = match_file("m1_ai");
+    let (world, ais) = game(&file);
+    let mut sim = SimHandle::spawn_with_ais(
+        world,
+        SimConfig {
+            period: Duration::from_millis(10),
+            pacing: Pacing::Realtime,
+            saves: true,
+            ..SimConfig::realtime()
+        },
+        ais,
+    )
+    .unwrap();
+    let watching = sim.latest().watching();
+    sim.set_speed(Speed::Max);
+    sim.set_viewer_hold(true);
+    sim.step_held(50);
+    sim.run_to(Tick(100_000));
+    sim.watch(None);
+    std::thread::sleep(Duration::from_millis(400));
+    let snap = sim.latest();
+    // At 10 ms a tick, 400 ms are about 40 ticks: not held, not at Max, not jumped.
+    assert!(
+        snap.tick().0 > 10 && snap.tick().0 < 120,
+        "{}",
+        snap.tick().0
+    );
+    assert_eq!(snap.pace().period, Duration::from_millis(10));
+    assert_eq!(snap.watching(), watching);
+    assert_eq!(sim.jumps_done(), 0);
+    sim.stop();
+}
+
+/// The fog follows the watched player: the bitsets in the snapshot are the world's for that player, a change of
+/// player is seen at once while the thread is stepped by hand, and `None` shows the whole map.
+#[test]
+fn the_fog_follows_the_watched_player_and_none_shows_all() {
+    let file = match_file("m1_ai");
+    let feed = Feed {
+        log: Vec::new(),
+        end: Tick(100_000),
+        expect: None,
+    };
+    let mut sim = replay_thread(&file, feed, viewer_manual());
+    let (mut reference, _) = game(&file);
+    step_to(&sim, 60);
+    while reference.tick().0 < 60 {
+        reference.step();
+    }
+    let words = |p: PlayerId| {
+        let (v, e) = reference.fog_words(p).expect("m1_ai has vision rules");
+        (v.to_vec(), e.to_vec())
+    };
+    let seen = |snap: &sf_game::sim_snapshot::SimSnapshot| {
+        (snap.fog_words().0.to_vec(), snap.fog_words().1.to_vec())
+    };
+    let snap = sim.latest();
+    assert_eq!(snap.watching(), Some(ME));
+    assert_eq!(seen(&snap), words(ME));
+    assert_ne!(
+        words(ME),
+        words(PlayerId(1)),
+        "the two players see different things"
+    );
+    sim.watch(Some(PlayerId(1)));
+    barrier(&sim);
+    let snap = sim.latest();
+    assert_eq!(snap.watching(), Some(PlayerId(1)));
+    assert_eq!(snap.local_player(), PlayerId(1));
+    assert_eq!(seen(&snap), words(PlayerId(1)));
+    sim.watch(None);
+    barrier(&sim);
+    let snap = sim.latest();
+    assert_eq!(snap.watching(), None);
+    assert_eq!(snap.fog_version(), None);
+    assert!(snap.fog_words().0.is_empty());
+    assert_eq!(snap.visibility(Cell::new(1, 1)), Visibility::Visible);
+    sim.watch(Some(ME));
+    barrier(&sim);
+    assert_eq!(seen(&sim.latest()), words(ME));
+    sim.stop();
+}

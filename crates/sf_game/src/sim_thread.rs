@@ -1890,7 +1890,10 @@ mod tests {
         for speed in Speed::ALL {
             let period = speed.period(base);
             let delay = interp_delay(period);
-            assert!(delay <= period * 3 / 5, "{speed:?}: {delay:?} of {period:?}");
+            assert!(
+                delay <= period * 3 / 5,
+                "{speed:?}: {delay:?} of {period:?}"
+            );
             assert!(delay <= INTERP_DELAY, "{speed:?}");
             let pace = Pace::at(due, period);
             let at = |after: Duration| interpolation_alpha(due + after, &pace);
