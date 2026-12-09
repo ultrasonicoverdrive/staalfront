@@ -698,6 +698,31 @@ mod tests {
         MenuLook::from_ron(&EMBEDDED_MENU_LOOK.replacen(from, to, 1))
     }
 
+    /// The times of the load list are UTC and the list must say so; the busy-delete text needs the name.
+    #[test]
+    fn the_list_texts_keep_utc_and_their_placeholders() {
+        let shipped = MenuLook::embedded();
+        assert_eq!(shipped.words.saves_when, "{date} {time} UTC");
+        assert_eq!(
+            shipped.words.saves_delete_busy,
+            "{name} is still being saved; try again in a moment"
+        );
+        assert!(
+            broken(
+                "saves_when: \"{date} {time} UTC\"",
+                "saves_when: \"{date} {time}\""
+            )
+            .is_err()
+        );
+        assert!(
+            broken(
+                "saves_delete_busy: \"{name} is still",
+                "saves_delete_busy: \"it is still"
+            )
+            .is_err()
+        );
+    }
+
     #[test]
     fn a_look_that_cannot_work_is_refused() {
         const SCALES: &str = "ui_scales: [0.75, 1.0, 1.25, 1.5, 2.0]";
