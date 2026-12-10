@@ -823,7 +823,7 @@ fn a_view_switch_forgets_the_ghosts_and_the_fog_of_the_old_view() {
     barrier(&r);
     r.pull_snapshot(Instant::now());
     press(&mut r, &[KeyCode::Space]);
-    let template = r.snap.views()[0].clone();
+    let template = r.snap.views()[0];
     let (w, h) = r.snap.map_size();
     let planted: Vec<Ghost> = (0..w)
         .step_by(4)
