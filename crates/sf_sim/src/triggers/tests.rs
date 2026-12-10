@@ -164,6 +164,7 @@ fn fires(r: TriggerRules, index: usize, ticks: u64) -> Vec<u64> {
     firings(&mut plain(r), index, ticks, |_, _| {})
 }
 
+mod verdicts;
 mod world_events;
 
 // ---- the rules ----------------------------------------------------------------------------------

@@ -155,6 +155,33 @@ object, which look at the state and not at the moment.
 * `SetVariable { variable, value }`.
 * `AddVariable { variable, amount }`: the result is clamped to ±1,000,000 (`MAX_VALUE`). It never wraps and
   never panics.
+* `Win(player)`, `Lose(player)` (WP10.2d): see *Verdicts* below.
+
+## Verdicts: `Win` and `Lose` (WP10.2d)
+
+* `Win(player)` and `Lose(player)` do not touch the world. The stage collects the verdicts of the tick in
+  **file order** (a list that lives only in this step: scratch of the outcome, emptied by every check, not hashed,
+  not saved) and hands it to the outcome at its end. `evaluate_match` runs right after, in the same step, and
+  forces its check in a tick that has a verdict.
+* `Lose(p)`: `p` is defeated in this tick. `Win(p)`: every other player of the match that is not yet defeated is
+  defeated in this tick, and `p` wins, **even when its own victory goals do not hold** (the trigger says so; with an
+  empty victory list, which never decides by itself, the match still ends). Then `decide` (default goals) or
+  `decide_goals` runs as before, so the verdicts work in both paths.
+* Consequences, each with a test in `triggers/tests/verdicts.rs`: a `Won(p)` result has every other player
+  defeated; two `Win`s for different players in one tick are a **draw**; a `Lose` and a goal defeat of the other
+  player in one tick are decided together (a draw if nobody is left), because the stage runs before
+  `evaluate_match`; a verdict for a player that is already defeated does nothing (its defeat tick stays); after the
+  result the stage does not run, and the outcome ignores verdicts handed to it once decided; a verdict and a goal
+  defeat of one player in one tick give **one** defeat tick.
+* The order of the verdicts of a tick cannot change the result: they only add players to the set defeated in this
+  tick (`the_order_of_the_verdicts_of_a_tick_does_not_change_the_result` runs every order of five sets).
+* **Where the checks run.** `TriggerRules::new` does not know the players, so it accepts any `PlayerId` in `Win`
+  and `Lose`. The check is in `World::with_triggers`, where the trigger rules meet the match rules (the match rules
+  come first): without match rules `ConfigError::TriggerVerdictNoMatch`, for a player that does not take part
+  `ConfigError::TriggerVerdictPlayer(player)`.
+* **Hash.** The rules hash writes tag 2 and the player for `Win`, tag 3 and the player for `Lose`; tags 0 and 1 are
+  as before, so no existing digest or checksum moves. Nothing else is hashed or saved: the defeats and the result
+  were already in section `G`.
 
 ## Checksum and save
 
@@ -206,7 +233,6 @@ section too (it names them as `probe: _`, `scans: _` and `walks: _` in its destr
 
 ## Still missing
 
-* **WP10.2d**: the actions `Win` and `Lose` into the outcome.
 * **WP10.2e**: the vocabulary changes, `sf_bridge::mission_triggers`, the narrowed bridge refusal (the bridge
   refuses every mission with triggers until then), the two pinned scenarios.
 * **WP10.3**: every other action, and teams. An action that changes the world (`Destroy`, `SpawnTeam`) takes

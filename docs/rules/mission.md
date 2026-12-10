@@ -15,7 +15,9 @@ parsed and checked.
 
 **The trigger runtime (WP10.2a).** How triggers fire in the simulation (the firing rule, the place in the tick,
 the events, conditions and actions that run so far) is in `triggers.md`. The bridge still refuses a mission with
-triggers until WP10.2e.
+triggers until WP10.2e. Where goals and triggers meet (WP10.2d): a trigger `Win(p)`/`Lose(p)` is decided in the same
+check as the goals of its tick, in both paths (`decide` and `decide_goals`), and a `Win(p)` wins even when the
+victory goals of `p` do not hold (`triggers.md`, *Verdicts*).
 
 **Provisional.** The vocabularies of `Event`, `Condition`, `Action` and `TeamOrder` are the lists PLAN names for
 WP10.2 and WP10.3, fixed now so that the editor (WP10.4) has a target. The runtime may change them. Everything
