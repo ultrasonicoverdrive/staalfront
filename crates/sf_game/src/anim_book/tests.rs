@@ -92,6 +92,28 @@ fn the_walk_rate_is_the_ground_speed_over_the_stride_clamped() {
 }
 
 #[test]
+fn a_shape_with_its_own_stride_speed_walks_at_its_own_rate() {
+    let rate_of = |strides: &[(u8, f32)], step: f32| {
+        let (mut b, mut inst) = (book(), instancer());
+        b.set_strides(strides.iter().copied());
+        b.feed(&mut inst, [unit(1, 10.0, step)], &[], clock(1));
+        b.pose(id(1)).unwrap().rate
+    };
+    // 0.0648 m in a 50 ms tick is 1.296 m/s: the stride speed of the generated rifleman, rate 1; with no
+    // entry for the shape the same step is a slow walk of the trial rig (1.296 / 1.9).
+    let own = [(RIG, 1.296)];
+    assert!((rate_of(&own, 0.0648) - 1.0).abs() < 1e-2);
+    assert!(
+        (rate_of(&[], 0.0648) - 0.682).abs() < 1e-2,
+        "{}",
+        rate_of(&[], 0.0648)
+    );
+    // Another shape's entry does not touch this one.
+    assert!((rate_of(&[(RIG + 1, 1.296)], 0.095) - 1.0).abs() < 1e-2);
+    assert_eq!(book().stride_of(RIG), 1.9);
+}
+
+#[test]
 fn a_unit_that_stops_keeps_walking_for_the_hold_then_idles() {
     let (mut b, mut inst) = (book(), instancer());
     let hold = u64::from(AnimLook::embedded().walk_hold_ticks);

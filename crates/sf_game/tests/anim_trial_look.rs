@@ -102,3 +102,28 @@ fn the_flag_changes_only_the_look_not_what_the_simulation_is_built_from() {
         format!("{:?}", trial.unit("rifleman").unwrap().model)
     );
 }
+
+#[test]
+fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
+    use sf_game::anim_book::trial_strides;
+    let look = AnimLook::embedded();
+    let defs = UnitDefs::embedded();
+    let trial = with_trial(&defs);
+    let (roster, instancer) = scene(&trial);
+    let strides = trial_strides(&roster, &look);
+    // The scene has one skinned shape (all factions share the trial model), at the speed of `trial.model`.
+    assert_eq!(strides.len(), 1, "{strides:?}");
+    for (shape, v) in &strides {
+        assert_eq!(*v, 1.296);
+        assert!(instancer.skin_clips_of_shape(*shape).is_some());
+    }
+    assert_eq!(
+        look.stride_speed_of(&look.trial.model),
+        1.296,
+        "the trial model is the generated rifleman"
+    );
+    // The book walks those shapes at that speed.
+    let mut book = sf_game::anim_book::AnimBook::new(look.clone(), 0.05);
+    book.set_strides(strides.clone());
+    assert_eq!(book.stride_of(strides[0].0), 1.296);
+}

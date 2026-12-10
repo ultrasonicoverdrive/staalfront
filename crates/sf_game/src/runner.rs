@@ -550,10 +550,19 @@ impl Runner {
         };
         let sim = sim.map_err(|e| format!("cannot start the simulation thread: {e}"))?;
         let snap = sim.latest();
-        let anims = crate::anim_book::AnimBook::new(
+        let mut anims = crate::anim_book::AnimBook::new(
             sf_data::anim_look::AnimLook::embedded(),
             sim.period().as_secs_f64(),
         );
+        // `--anim-trial`: the walk of the trial model is planted at the stride speed of its own file.
+        if options.anim_trial
+            && let Some(roster) = looks.roster()
+        {
+            anims.set_strides(crate::anim_book::trial_strides(
+                roster,
+                &sf_data::anim_look::AnimLook::embedded(),
+            ));
+        }
         // `--save-at TICK FILE`: asked before the first tick runs, answered at the save point of that tick.
         let pending_save = options
             .save_at

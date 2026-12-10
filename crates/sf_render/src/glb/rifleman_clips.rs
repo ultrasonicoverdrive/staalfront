@@ -1230,7 +1230,11 @@ pub fn generate(source: &[u8]) -> Result<Vec<u8>, String> {
     // Nodes.
     let mut nodes = Vec::new();
     for n in &rig.nodes {
-        let mut m = vec![format!("\"name\":\"{}\"", n.name)];
+        // The level roots are named after the file (sf_asset_check, lod-roots).
+        let name = n
+            .name
+            .replace("meridian_rifleman_LOD", "meridian_rifleman_anim_LOD");
+        let mut m = vec![format!("\"name\":\"{name}\"")];
         if !n.children.is_empty() {
             m.push(format!("\"children\":[{}]", join(n.children.iter())));
         }

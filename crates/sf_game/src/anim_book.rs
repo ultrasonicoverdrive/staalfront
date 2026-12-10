@@ -58,6 +58,25 @@ pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
     out
 }
 
+/// The stride speed of every shape the trial look draws with its model: the entry of `stride_speeds` of
+/// `anim_look.ron` for `trial.model`, for the shape of the trial role of every faction (and the generic one).
+/// Empty for a roster that has no such role.
+pub fn trial_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
+    let stride = look.stride_speed_of(&look.trial.model);
+    let mut out: Vec<(u8, f32)> = roster
+        .looks()
+        .filter(|(_, l)| l.id == look.trial.role)
+        .map(|(_, l)| (l.shape, stride))
+        .collect();
+    out.extend(
+        roster
+            .faction_looks()
+            .filter(|(_, _, l)| l.id == look.trial.role)
+            .map(|(_, _, l)| (l.shape, stride)),
+    );
+    out
+}
+
 /// A unit's start phase, `0.0..1.0`, a fixed integer hash of its id (no random state, no clock).
 pub fn phase_fraction(id: UnitId) -> f32 {
     let mut h = id.index().wrapping_mul(0x9E37_79B1) ^ id.generation().rotate_left(16);
@@ -142,6 +161,9 @@ pub struct AnimBook {
     notes: Vec<DeathNote>,
     /// Ticks the book has read (zero for a game without skinned models).
     ticks_read: u64,
+    /// Stride speed by shape for the models that have their own (`anim_look.ron` `stride_speeds`); a shape
+    /// not here walks at `look.stride_speed`.
+    strides: std::collections::BTreeMap<u8, f32>,
 }
 
 impl AnimBook {
@@ -159,7 +181,21 @@ impl AnimBook {
             scratch: Vec::new(),
             notes: Vec::new(),
             ticks_read: 0,
+            strides: std::collections::BTreeMap::new(),
         }
+    }
+
+    /// Gives shapes the stride speed of their own model (replaces what was set before).
+    pub fn set_strides(&mut self, strides: impl IntoIterator<Item = (u8, f32)>) {
+        self.strides = strides.into_iter().collect();
+    }
+
+    /// The speed the `walk` clip of `shape` is planted at, metres per second.
+    pub fn stride_of(&self, shape: u8) -> f32 {
+        self.strides
+            .get(&shape)
+            .copied()
+            .unwrap_or(self.look.stride_speed)
     }
 
     /// Whether any shape of the instancer's model set is skinned: with none the book does nothing
@@ -217,6 +253,7 @@ impl AnimBook {
         let speed = f64::from(moved) / self.tick_seconds;
         let walk_seconds = caps.seconds[AnimState::Walk.index()];
         let idle_seconds = caps.seconds[AnimState::Idle.index()];
+        let stride = self.stride_of(m.shape);
         let look = &self.look;
         let entry = match &mut self.slots[slot] {
             Some(e) if e.id == m.id => e,
@@ -241,7 +278,7 @@ impl AnimBook {
         if walking {
             // The rate follows the speed while it moves; a held pause keeps the last rate.
             let rate = if moved > 0.0 {
-                look.walk_rate(speed as f32)
+                look.walk_rate_at(stride, speed as f32)
             } else {
                 p.rate
             };
