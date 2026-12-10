@@ -304,7 +304,7 @@ impl Options {
                     match name.as_deref().map(crate::menu::Preset::parse) {
                         Some(Some(preset)) => o.open_menu = Some(preset),
                         Some(None) => o.warnings.push(format!(
-                            "--menu {}: expected start, pause, keys, graphics, accessibility or sound",
+                            "--menu {}: expected start, pause, saves, keys, graphics, accessibility or sound",
                             name.unwrap_or_default()
                         )),
                         None => {}

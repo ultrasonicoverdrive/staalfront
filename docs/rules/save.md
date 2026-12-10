@@ -1406,7 +1406,7 @@ tick 61, four cut points and four flips per section, the mutant counts per kind 
 
 In-game saving without a menu of files. The save format (`SFSG`, its sections and version) and `sf_sim` and `sf_ai` are unchanged; this is
 the host (`crates/sf_game/src/quick_save.rs` for the pure parts, `runner/quick_save.rs` for the runner). WP13.3b adds a load list with names and dates and
-migration of old files.
+migration of old files (WP13.3b-1 is the load list, below; migration is 13.3b-2).
 
 * **Where.** The saves folder lies beside the settings file: `<folder of settings.ron>/saves/`, so on Linux
   `$XDG_CONFIG_HOME/staalfront/saves/` (else `~/.config/staalfront/saves/`), on Windows `%APPDATA%\Staalfront\saves\`, on macOS
@@ -1418,8 +1418,9 @@ migration of old files.
   between two ticks whether the game is held or not and which only reads the world (`save_parts` takes `&self`); the runner writes the file once per
   frame with the same atomic `write_save` as `--save-at` (`poll_files`), names it `quick.sfsg`, prints the usual `save:` line, notes it in the hitch
   log and shows "Game saved" under the top bar for 3 s (`notice_ms`); a failure shows "Save failed: <reason>". No voice line.
-* **Quick load** (`Action::QuickLoad`, default F9, "Load latest save"): takes the newest file by modification time of `quick.sfsg` and the
-  autosaves (`SaveFiles::latest`, a folder with such a name is no file) and goes through `Runner::load`, the path of `--load` (so the match and the AI
+* **Quick load** (`Action::QuickLoad`, default F9; since WP13.3b-1 the pause menu has "Load game" instead of a button): takes the newest file by
+  modification time of `quick.sfsg` and the autosaves **of the running match** (`SaveFiles::newest_of`, a folder with such a name is no file;
+  see "WP13.3b-1" below) and goes through `Runner::load`, the path of `--load` (so the match and the AI
   level are the file's, and a refused load leaves the running match as it was and says "Load failed: <reason>"). F9 and F5 are free in the shipped
   `input.ron` (F1 debug, F11 fullscreen); a test that rebinds fullscreen to F9 was changed to F8.
 * **Autosave.** Every `autosave_minutes` minutes of game time, counted in sim ticks (20 per second, so 6000 ticks at the default of 5) of the
@@ -1460,6 +1461,60 @@ migration of old files.
 * **Tests**: `quick_save/tests.rs` (paths, rotation, newest, schedule), `runner/quick_save_tests.rs` (round trip, newest, refused loads leave the game
   untouched, refusals, menu open, pause entries, autosave interval and rotation, determinism, the order of pending saves, the result,
   the key mapping and the rebinding guard, an unwritable folder), the menu and settings tests named in `menus.md`.
+
+## WP13.3b-1: the load list, F9 within the running match, the slot tie-break
+
+Host only (`sf_game`, one RON file): `sf_sim`, `sf_ai`, the save format, `HOST_VERSION`, `.expected` files and every pinned save are unchanged.
+The screen and its rows are in `menus.md` ("The load list"); this is what it does to saving and loading. Design: the WP13.3b memo (list,
+migration and writer thread are three parts: **b-1** this one, **b-2** version migration [xhigh], **b-3** moving the file write off the render thread).
+
+* **F9 loads the newest file of the running match** (`SaveFiles::newest_of(name, ai_level)`): the identity in section `I` of the file (the match
+  path and the AI level, `Header::identity`) must equal the running game's (`Runner::save_identity`). A file of another match, or of the same
+  match at another computer level, is not a candidate however new it is. A file whose header cannot be read (fails its hash, cut short, not
+  a save, another format) has no identity and is not a candidate either, so F9 passes over it to an older file of the match; the list shows
+  such a file as "damaged" or "older/newer version". When there is no candidate the notice reads **"No saved game of this match; use Load game"**
+  (`words.save_none`, which said "No saved game found" before) and nothing changes. A candidate whose world is refused (a changed rules digest,
+  a hand-made file with a good header) is still taken and the load is refused with "Load failed: <why>" as before
+  (`a_refused_quick_load_leaves_the_running_match_alone_and_says_why`). This is a change for the player: F9 no longer loads another
+  match's file; the list does (`f9_takes_only_a_file_of_the_running_match`, `the_list_loads_a_file_of_another_match_than_the_running_one`).
+* **Equal modification times** (the file system's clock is coarse, two saves can share one) are broken by the **tick in the header**, then the
+  slot. For the next autosave slot (`oldest_slot`): an empty slot first, else the oldest time, and among equal oldest times the **lower tick** (the
+  older save), then the lower slot number; the header is read only when two slots tie. For F9's newest (`newest_of`) and the list's order
+  (`sort_rows`): the later time, then the **higher tick**, then the quick save, then the autosave slots in order, then (list only) the file
+  name: the top row of the list is the file F9 takes, also in a full tie (`a_full_tie_puts_the_file_f9_takes_on_top_of_the_list`, which
+  fails when `newest_of` takes the last of equal files instead of the first). A file whose header cannot be read counts as tick 0. No format change: the tick is in section `I`
+  (`equal_times_are_told_apart_by_the_tick_lower_is_older`, `equal_modification_times_are_broken_by_the_tick_for_both_the_oldest_and_the_newest_slot`,
+  `rows_are_sorted_newest_first_by_time_then_tick_then_name`, `files_written_at_the_same_time_are_listed_by_their_tick`).
+* **The list** (`quick_save::read_rows`, `Runner::refresh_saves`, `load_from_list`, `delete_from_list`): every `*.sfsg` of the saves
+  folder, its header read once when the list opens; Load is `Runner::load` itself, so it works from the start menu (the pristine scene
+  is replaced; no change to `load` was needed) and for any match; a refused load changes nothing. The row statuses come from
+  `read_header`'s errors: a `Version` error with a lower number is "older version", a higher one "newer version", any other error, an
+  unreadable file or a scenario save "damaged", and a match path of section `I` that is not a plain relative path to an existing file
+  under the assets (`saved_match_path`, the rule of `--load`) "match file not found"
+  (`a_file_that_cannot_load_shows_why_instead_of_a_load_button`; `the_list_loads_from_the_start_menu_where_no_match_runs`).
+  The world and AI format numbers are not shown separately yet: only the container's version, the world's and the AI's come through
+  `Version { found, reads }`, and the older/newer words are all b-2 adds migration to.
+* **A save made just before the match result** loads with the result banner at once. The refusal of a save reads the snapshot the frame shows,
+  so a save asked for in the frame before the banner is not refused, and its file holds a match that is already decided; loading it gives a
+  first snapshot that has the result (`a_save_made_when_the_match_is_decided_loads_with_the_result_at_once`).
+* **Refusals of a load from the list** (review round): a `--replay` ("A replay cannot be saved or loaded", `save_replay`) and a save not written
+  yet (`save_busy`), nothing else; the list may load a match over the sandbox and the crowd scene, where F9 refuses
+  (`the_list_refuses_a_load_in_a_replay_with_the_menus_own_text`, `the_list_loads_a_match_over_the_sandbox_and_the_crowd_scene`,
+  `the_list_refuses_a_load_while_a_save_is_not_written_yet`).
+* **Writes while the list is open.** `poll_files` reads the list again on the frame where a write ended and the list is the open screen; Delete of
+  a file a pending write will write (`is_being_written`) is refused (`saves_delete_busy`)
+  (`the_open_list_follows_a_write_and_a_file_being_written_cannot_be_deleted`).
+* **Cost on the frame thread.** Opening the list reads and hashes every `*.sfsg` in full (`read_header` checks the trailer hash). Measured in
+  release (`list_open_cost`, `cargo test --release -p sf_game --lib -- --ignored list_open_cost --nocapture`, 09-12-2026, container, load average
+  about 6): 20 files of 61,198 bytes (an `m1_ai` match at tick 12,000) open in **1.9 to 2.1 ms** (seven runs), F9's choice among the quick
+  save and three autosaves in **0.36 ms**. Under the 8 ms line, so the read stays on the frame thread, once per open, per delete and per
+  finished write. It grows with the file size and the number of files (about 0.1 ms per 61 KB file here); a much larger world or hundreds of
+  files would need the read moved off the frame thread or only the header read from the front of the file, which the trailer hash rules out
+  without a format change.
+* **Date and time on the list are UTC** (the standard library knows no time zone; no dependency was added). Deviation from the brief's "local".
+  `check_save_list` requires the word "UTC" in `words.saves_when`, so a RON edit cannot drop it silently.
+* **Not done in b-1.** Version migration (b-2), the writer thread for the file write (b-3), typed save names, paging of a long list, a
+  picture of the start menu with its seventh button, local time.
 
 ## The test world
 

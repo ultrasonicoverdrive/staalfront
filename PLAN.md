@@ -608,6 +608,7 @@ See §9 for the design.
   *WP13.2a (05-12-2026): done: `sf_game --match --replay FILE` plays a save file or a record tick-exact from the match's start, without AIs; a save file is checked as a load checks it before any tick runs and proven against its stored checksum at its tick (`docs/rules/save.md` "WP13.2"). **Still open in 13.2**: 13.2b and 13.2c.*
 - WP13.3 Quick save, autosave, version migration of save files.
   *Split (orchestrator, 02-12-2026): **13.3a** in-game quick save (F5), quick load (F9), a rotating autosave and two pause-menu entries, no change to the save format (`docs/rules/save.md` "WP13.3a"); **13.3b** a load list with names and dates, and version migration of old save files.*
+  *WP13.3b split (orchestrator, 08-12-2026, from the design memo of `onderzoeker`): **13.3b-1** the load list (`Screen::Saves`, rows from `read_header`, Load, Delete, sorting), F9 only within the running match, the slot tie-break by the header's tick and two small #188 review points, no format change; **13.3b-2 [xhigh]** version migration `v(n) -> v(n+1)` in `sf_sim` (`save/migrate.rs`) where a step is format-only, a v6 fixture, the version words in the list, after 10.2c; **13.3b-3** the file write on a writer thread instead of the render thread. 13.3b-1 done 08-12-2026 (`docs/rules/save.md` "WP13.3b-1", `docs/rules/menus.md` "The load list").*
 
 ### Phase 14 — Multiplayer (optional, after M2; **parked** by decision Tijmen 22-10-2026)
 - WP14.1 **[xhigh]** Deterministic lockstep over UDP (or QUIC), command delay, ping-compensated.
