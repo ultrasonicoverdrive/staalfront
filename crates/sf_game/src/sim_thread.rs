@@ -1602,7 +1602,11 @@ mod tests {
                 .unwrap()
         };
         let timeout = Duration::from_secs(10);
-        let mut sim = SimHandle::spawn(fresh(), SimConfig::manual()).unwrap();
+        let config = || SimConfig {
+            saves: true,
+            ..SimConfig::manual()
+        };
+        let mut sim = SimHandle::spawn(fresh(), config()).unwrap();
         sim.advance(10);
         sim.wait_for_tick(Tick(10), timeout).unwrap();
         let parts = sim.save(timeout).expect("a world with triggers saves");
@@ -1612,8 +1616,7 @@ mod tests {
         assert_eq!(restored.checksum(), parts.checksum);
         assert_eq!(restored.rules_digest(), parts.rules_digest);
         let mut back =
-            SimHandle::spawn_restored(restored, SimConfig::manual(), Vec::new(), parts.log)
-                .unwrap();
+            SimHandle::spawn_restored(restored, config(), Vec::new(), parts.log).unwrap();
         sim.advance(20);
         back.advance(20);
         sim.wait_for_tick(Tick(30), timeout).unwrap();
