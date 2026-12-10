@@ -449,6 +449,9 @@ pub struct Runner {
     pending_files: Vec<quick_save::PendingFile>,
     /// How many saves asked for were dropped, unwritten, because their game ended (WP13.3a). Shell: only counted.
     dropped_files: usize,
+    /// How many times the load list read the saves folder (WP13.3b-1): once when it opens and once after a
+    /// delete, never per frame. The tests read it.
+    list_reads: usize,
     /// The line about the last save or load and when it was said (WP13.3a, [`Runner::notice_line`]).
     notice: Option<(String, Instant)>,
     /// Set when the renderer could not start or a frame failed; `main` then
@@ -783,6 +786,7 @@ impl Runner {
             autosave: crate::quick_save::Autosave::new(0, 0),
             pending_files: Vec::new(),
             dropped_files: 0,
+            list_reads: 0,
             notice: None,
             failed,
         };
@@ -895,9 +899,9 @@ impl Runner {
                 Outcome::QuickSave => {
                     let _ = self.quick_save();
                 }
-                Outcome::QuickLoad => {
-                    let _ = self.quick_load();
-                }
+                Outcome::ListSaves => self.refresh_saves(),
+                Outcome::LoadSave(index) => self.load_from_list(index),
+                Outcome::DeleteSave(index) => self.delete_from_list(index),
                 Outcome::Restart => self.begin(None, None),
                 Outcome::StartMatch => self.begin(Some(Scene::Match), None),
                 Outcome::StartAiMatch { level } => self.begin(Some(Scene::Match), Some(level)),
@@ -1042,6 +1046,7 @@ impl Runner {
             autosave: _,
             notice: _,
             dropped_files: _,
+            list_reads: _,
             zoom_bands: _,
             icons_on: _,
             // The shell.
@@ -3270,7 +3275,6 @@ impl App for Runner {
         self.menu.set_live(Live {
             fullscreen: ctx.is_fullscreen(),
             ra: self.ra_load(),
-            can_load: self.menu.is_open() && self.can_quick_load(),
         });
         self.open_pending_menu(ctx);
         let menu_was_open = self.menu.is_open();

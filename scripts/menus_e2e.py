@@ -34,11 +34,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = []
 
-# The start menu (WP9.4c: six buttons) and the pause menu (five), as `menu_view::layout` places them at UI
+# The start menu (WP9.4c six buttons, WP13.3b-1 seven) and the pause menu (WP13.3a seven), as `menu_view::layout` places them at UI
 # scale 1.0 in a 1280 x 720 window: a panel of pad 18 + title 36 + gap 8 + n buttons of 38 with gaps of 8 +
 # pad 18, centred in the window.
-START_MENU = ["Match", "Match against the computer", "Computer level", "Sandbox", "Settings", "Quit"]
-PAUSE_MENU = ["Resume", "Restart", "Settings", "Main menu", "Quit"]
+START_MENU = ["Match", "Match against the computer", "Computer level", "Sandbox", "Load game", "Settings", "Quit"]
+PAUSE_MENU = ["Resume", "Quick save", "Load game", "Restart", "Settings", "Main menu", "Quit"]
 
 
 def button_y(menu, name):
@@ -310,7 +310,7 @@ def playthrough(display, binary, settings):
         check("Restart builds the match again", game.count(r"match m1: ") == matches + 1)
         check("and the new game's clock is young", 0 <= after < before, f"{before} -> {after}")
 
-        # Main menu is the fourth button of the pause menu; the start menu's Quit its sixth.
+        # Main menu is the sixth button of the pause menu; the start menu's Quit its seventh.
         game.key("Escape")
         game.wait_settled()
         game.click(640, button_y(PAUSE_MENU, "Main menu"), 1)

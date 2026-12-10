@@ -100,11 +100,6 @@ fn the_pause_menu_dims_the_window_and_the_game_panel_and_draws_its_buttons() {
 
     let mut open = menu();
     open.open_pause();
-    // With a saved game, so every button of the pause menu is live and has a button's colour.
-    open.set_live(sf_game::menu::Live {
-        can_load: true,
-        ..Default::default()
-    });
     let (shot, _) = frame_with_menu(&mut r, &open, 1.0);
     save("pause_menu_ui_only.png", &shot);
     // The dim: the colour of the look at its alpha over the background, and over the game's panel too.
@@ -296,5 +291,95 @@ fn model_item_selected(model: &sf_game::menu::Model) -> Option<Item> {
             controls.iter().find(|c| c.selected).map(|c| c.item)
         }
         _ => None,
+    }
+}
+
+/// WP13.3b-1: the load list drawn as the HUD draws it. A row that can load has live Load and Delete buttons in
+/// the button colour; a row that cannot load has its status greyed out in the place of Load. The text of the
+/// rows is not looked at here (the menu's own tests do that); the picture is written with `SF_SAVE_SHOTS`.
+#[test]
+fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
+    use sf_game::menu::{Row, Screen};
+    use sf_game::menu_look::FileKind;
+    use sf_game::quick_save::{RowInfo, RowStatus, SaveRow};
+    let look = MenuLook::embedded();
+    let cfg = UiConfig::default();
+    let mut r = renderer();
+    let mut m = menu();
+    m.open_pause();
+    m.handle(sf_game::menu::Event::Click(Item::OpenSaves));
+    assert_eq!(m.screen(), Some(Screen::Saves));
+    let row = |file: &str, status: RowStatus, tick: u64, secs: u64| {
+        let (kind, label) = look.save_name(file);
+        SaveRow {
+            path: PathBuf::from(file),
+            file: file.to_owned(),
+            kind,
+            label,
+            modified: Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)),
+            info: matches!(status, RowStatus::Ok).then(|| RowInfo {
+                name: "matches/m1_ai.ron".to_owned(),
+                ai_level: Some("normal".to_owned()),
+                tick,
+            }),
+            status,
+        }
+    };
+    assert_ne!(look.save_name("quick.sfsg").0, FileKind::Other);
+    m.set_save_rows(vec![
+        row("quick.sfsg", RowStatus::Ok, 6_200, 1_800_000_000),
+        row("auto2.sfsg", RowStatus::Ok, 4_100, 1_799_990_000),
+        row("auto1.sfsg", RowStatus::Older, 0, 1_799_980_000),
+        row("auto3.sfsg", RowStatus::Damaged, 0, 1_799_970_000),
+        row("mine.sfsg", RowStatus::MatchMissing, 0, 1_799_960_000),
+    ]);
+    let (shot, _) = frame_with_menu(&mut r, &m, 1.0);
+    save("saves_list_ui_only.png", &shot);
+    let win = Rect::new(0.0, 0.0, W as f32, H as f32);
+    let model = m.model(menu_view::fit(win, 1.0, look)).unwrap();
+    let lay = menu_view::layout(&model, look, win, 1.0, &|t: &str| t.len() as f32 * 7.0);
+    assert_eq!(lay.rows.len(), 5);
+    assert!(lay.tabs.is_empty(), "the list has no tabs");
+    // Every row sits inside the panel, and its four controls are in order, side by side.
+    for (placed, shown) in lay.rows.iter().zip(&model.rows) {
+        let Row::Setting { controls, .. } = shown else {
+            panic!("a row of the list")
+        };
+        assert_eq!(placed.controls.len(), 4);
+        assert_eq!(controls.len(), 4);
+        for c in &placed.controls {
+            assert!(
+                c.x >= lay.panel.x && c.right() <= lay.panel.right(),
+                "{c:?}"
+            );
+        }
+        assert!(placed.controls.windows(2).all(|w| w[0].right() <= w[1].x));
+        // What is under the pointer is the item of the control: the Load button gives LoadRow, the last one
+        // Delete, a status or a label nothing that does anything.
+        for (rect, c) in placed.controls.iter().zip(controls) {
+            let (x, y) = rect.center();
+            assert_eq!(menu_view::hit(&model, &lay, x, y), Some(c.item));
+        }
+    }
+    let p = |rect: Rect| shot.pixel(rect.x as u32 + 6, (rect.y + rect.h * 0.5) as u32);
+    // The first two rows: Load and Delete are live buttons.
+    for row in &lay.rows[..2] {
+        for rect in &row.controls[2..] {
+            let c = p(*rect);
+            assert!(off(c, rgb(cfg.button)) <= BUTTON_TOLERANCE, "{c:?}");
+        }
+    }
+    // The others: the status in the place of Load is greyed out, Delete is live.
+    for row in &lay.rows[2..] {
+        let status = p(row.controls[2]);
+        assert!(
+            off(status, rgb(cfg.button_disabled)) <= BUTTON_TOLERANCE,
+            "{status:?}"
+        );
+        let delete = p(row.controls[3]);
+        assert!(
+            off(delete, rgb(cfg.button)) <= BUTTON_TOLERANCE,
+            "{delete:?}"
+        );
     }
 }
