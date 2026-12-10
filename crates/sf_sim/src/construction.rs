@@ -155,6 +155,7 @@ impl World {
                     kind: self.entities.kind[i],
                     owner: self.entities.owner[i],
                 });
+                self.note_gain();
             }
         }
     }

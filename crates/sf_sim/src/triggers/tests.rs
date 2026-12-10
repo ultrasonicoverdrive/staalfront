@@ -34,7 +34,12 @@ fn trig(
 }
 
 fn rules(variables: &[i32], triggers: Vec<Trigger>) -> TriggerRules {
-    TriggerRules::new(variables.to_vec(), triggers).unwrap()
+    TriggerRules::new(vec![], vec![], variables.to_vec(), triggers).unwrap()
+}
+
+/// Rules with no zones and no named objects, unchecked-result form (for the tests of the checks).
+fn bare(variables: Vec<i32>, triggers: Vec<Trigger>) -> Result<TriggerRules, TriggerError> {
+    TriggerRules::new(vec![], vec![], variables, triggers)
 }
 
 fn add(variable: u16, amount: i32) -> Action {
@@ -159,31 +164,33 @@ fn fires(r: TriggerRules, index: usize, ticks: u64) -> Vec<u64> {
     firings(&mut plain(r), index, ticks, |_, _| {})
 }
 
+mod world_events;
+
 // ---- the rules ----------------------------------------------------------------------------------
 
 #[test]
 fn the_rules_refuse_every_index_and_range_out_of_bounds() {
     let ok = || trig(Lifetime::Once, &[Event::Always], &[], &[]);
-    let one = |t: Trigger| TriggerRules::new(vec![0], vec![t]);
+    let one = |t: Trigger| bare(vec![0], vec![t]);
     assert_eq!(
-        TriggerRules::new(vec![0; MAX_VARIABLES + 1], vec![]),
+        bare(vec![0; MAX_VARIABLES + 1], vec![]),
         Err(TriggerError::TooManyVariables)
     );
-    assert!(TriggerRules::new(vec![0; MAX_VARIABLES], vec![]).is_ok());
+    assert!(bare(vec![0; MAX_VARIABLES], vec![]).is_ok());
     assert_eq!(
-        TriggerRules::new(vec![0, MAX_VALUE + 1], vec![]),
+        bare(vec![0, MAX_VALUE + 1], vec![]),
         Err(TriggerError::StartOutOfRange { variable: 1 })
     );
     assert_eq!(
-        TriggerRules::new(vec![-MAX_VALUE - 1], vec![]),
+        bare(vec![-MAX_VALUE - 1], vec![]),
         Err(TriggerError::StartOutOfRange { variable: 0 })
     );
-    assert!(TriggerRules::new(vec![MAX_VALUE, -MAX_VALUE], vec![]).is_ok());
+    assert!(bare(vec![MAX_VALUE, -MAX_VALUE], vec![]).is_ok());
     assert_eq!(
-        TriggerRules::new(vec![], vec![ok(); MAX_TRIGGERS + 1]),
+        bare(vec![], vec![ok(); MAX_TRIGGERS + 1]),
         Err(TriggerError::TooManyTriggers)
     );
-    assert!(TriggerRules::new(vec![], vec![ok(); MAX_TRIGGERS]).is_ok());
+    assert!(bare(vec![], vec![ok(); MAX_TRIGGERS]).is_ok());
     let t = 0;
     assert_eq!(
         one(trig(Lifetime::Once, &[], &[], &[])),
@@ -257,7 +264,7 @@ fn the_rules_refuse_every_index_and_range_out_of_bounds() {
     ];
     for c in bad_conditions {
         assert_eq!(
-            TriggerRules::new(
+            bare(
                 vec![0],
                 vec![ok(), trig(Lifetime::Once, &[Event::Always], &[c], &[])]
             ),
@@ -273,7 +280,7 @@ fn the_rules_refuse_every_index_and_range_out_of_bounds() {
         add(1, 0),
     ] {
         assert_eq!(
-            TriggerRules::new(
+            bare(
                 vec![0],
                 vec![ok(), trig(Lifetime::Once, &[Event::Always], &[], &[a])]
             ),
@@ -317,7 +324,7 @@ fn the_rules_refuse_every_index_and_range_out_of_bounds() {
     }
     // A world without variables: any variable index is unknown.
     assert_eq!(
-        TriggerRules::new(
+        bare(
             vec![],
             vec![trig(Lifetime::Once, &[Event::Always], &[], &[add(0, 1)])]
         ),
@@ -901,8 +908,11 @@ fn a_world_with_triggers_has_a_pinned_checksum() {
     assert_eq!(w.trigger_fired(1), Some(1));
     assert!(state(&w, 0).pending);
     // 0xa294_6947_0526_d1f2 before fix round 1; the third trigger (every other variant) moved it,
-    // measured: without it the old value comes back.
-    assert_eq!(w.checksum(), 0x22a1_1b93_b86d_0dff);
+    // measured: without it the old value comes back. 0x22a1_1b93_b86d_0dff at WP10.2a; WP10.2b
+    // moved it once (the rules are hashed as one stored digest, the rules carry zone and object
+    // counts, the section ends with the bound ids and the `evaluated` flag), measured: with those
+    // three switched off the 0x22a1... value comes back.
+    assert_eq!(w.checksum(), 0x9dad_d67b_faf2_c27a);
 }
 
 #[test]
@@ -918,14 +928,15 @@ fn every_state_field_and_the_rules_are_in_the_checksum() {
         v.checksum()
     };
     type Case<'a> = (&'a str, &'a dyn Fn(&mut Triggers));
-    let cases: [Case; 7] = [
+    let cases: [Case; 8] = [
         ("variables", &|t| t.variables[1] += 1),
         ("done", &|t| t.state[1].done = !t.state[1].done),
         ("pending", &|t| t.state[0].pending = !t.state[0].pending),
         ("levels", &|t| t.state[0].levels ^= 1),
         ("since", &|t| t.state[0].since = Tick(1)),
         ("fired", &|t| t.state[0].fired += 1),
-        ("rules", &|t| t.rules.variables[0] += 1),
+        ("rules digest", &|t| t.digest ^= 1),
+        ("evaluated", &|t| t.evaluated = !t.evaluated),
     ];
     let mut seen = vec![base];
     for (name, f) in cases {
@@ -953,12 +964,13 @@ fn a_world_with_triggers_is_not_saved_yet() {
 
 #[test]
 fn every_field_of_the_rules_is_in_the_checksum() {
-    let w = plain(pinned_rules());
-    let base = w.checksum();
+    let base = plain(pinned_rules()).checksum();
+    // The rules are hashed as one digest made when the world is given them, so a changed rule is a
+    // world built from the changed rules.
     let changed = |f: &dyn Fn(&mut TriggerRules)| {
-        let mut v = w.clone();
-        f(&mut v.triggers.as_mut().unwrap().rules);
-        v.checksum()
+        let mut r = pinned_rules();
+        f(&mut r);
+        plain(r).checksum()
     };
     type Case<'a> = (&'a str, &'a dyn Fn(&mut TriggerRules));
     let p2 = PlayerId(2);

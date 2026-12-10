@@ -368,9 +368,7 @@ impl World {
         self.entities.repairing[i] = false;
         self.entities.sell_left[i] = ticks;
         // It stands no more from now on: the match, if there is one, looks again at the end of the tick.
-        if let Some(outcome) = self.outcome.as_deref_mut() {
-            outcome.dirty = true;
-        }
+        self.note_loss();
         Ok(())
     }
 
