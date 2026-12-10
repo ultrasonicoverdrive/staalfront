@@ -17,6 +17,8 @@ pub(crate) fn save(w: &mut ByteWriter, o: &Outcome) -> SaveResult<()> {
         begun,
         // Derived: false between steps (see the module text).
         dirty: _,
+        // Derived: the verdicts of one step, empty between steps (WP10.2d).
+        rulings: _,
         defeats,
         result,
     } = o;

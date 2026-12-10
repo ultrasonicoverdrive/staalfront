@@ -195,6 +195,10 @@ pub enum ConfigError {
     Match,
     /// The trigger rules were given twice or after the start (WP10.2a).
     Triggers,
+    /// The trigger rules have a `Win` or `Lose` action but the world has no match rules (WP10.2d).
+    TriggerVerdictNoMatch,
+    /// A `Win` or `Lose` action names a player that does not take part in the match (WP10.2d).
+    TriggerVerdictPlayer(PlayerId),
     /// The player factions were given to a world that has already started.
     PlayersAfterStart,
     /// A player faction is not exactly one faction bit, or a player is listed twice.
@@ -286,6 +290,12 @@ impl fmt::Display for ConfigError {
             }
             ConfigError::Triggers => {
                 "the trigger rules must be given once, before the world starts, after the match rules"
+            }
+            ConfigError::TriggerVerdictNoMatch => {
+                "a trigger with a Win or Lose action needs match rules, given before the trigger rules"
+            }
+            ConfigError::TriggerVerdictPlayer(_) => {
+                "a Win or Lose action must name a player that takes part in the match"
             }
             ConfigError::Harvest => {
                 "the harvest rules must be given before the world starts, after the unit and building tables, \
