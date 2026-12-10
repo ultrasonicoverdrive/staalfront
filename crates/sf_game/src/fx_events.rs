@@ -123,6 +123,12 @@ impl FxQueue {
         out.extend(self.events.drain(..));
     }
 
+    /// Throws away every event that waits (WP13.2b, a jump in a replay): stale events are not dropped ones, so
+    /// [`FxQueue::dropped`] and [`FxQueue::recorded`] stay as they are.
+    pub fn clear(&mut self) {
+        self.events.clear();
+    }
+
     /// Events in the queue now.
     pub fn len(&self) -> usize {
         self.events.len()

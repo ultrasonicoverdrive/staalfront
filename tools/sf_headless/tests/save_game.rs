@@ -1067,12 +1067,12 @@ fn swept(n: usize) -> impl Iterator<Item = usize> {
     (0..n).filter(move |&i| i < 400 || i + 400 > n || i % 11 == 0)
 }
 
-/// Every cut of the file (a sample, see [`swept`]) is refused by `read_log`, every single-bit flip too (by the hash), without a panic; and of
+/// Every sampled cut of the file (see [`swept`]) is refused by `read_log`, every sampled single-bit flip too (by the hash), without a panic; and of
 /// the hand-made files with a right hash (a byte of section `I`, `W`, `A`, `L` or `H` changed) `read_log` refuses
 /// nothing a load takes, and when it takes a file, a load either takes it with the same header and log or refuses
 /// it for what `read_log` leaves out (the world and AI sections it does not restore).
 #[test]
-fn read_log_refuses_every_cut_and_flip() {
+fn read_log_refuses_sampled_cuts_and_flips() {
     let (scenario, bytes) = small();
     // The fresh world is built once: `log_of` would build one per file.
     let fresh = scenario.build_fresh_world().unwrap();

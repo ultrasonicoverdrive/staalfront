@@ -177,6 +177,45 @@ pub struct ListLook {
     pub delete_weight: u8,
 }
 
+/// The replay's viewer (WP13.2b): the two jumps, the names of the speeds, the words of the line under the top bar and
+/// of the verdict, and the colours of the verdict.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ReplayLook {
+    /// How far the short and the long jump key go, in minutes of game time.
+    pub jump_minutes: (u32, u32),
+    /// What each speed is called, slowest first, the last being Max ([`crate::sim_thread::Speed::ALL`]).
+    pub speed_labels: Vec<String>,
+    /// The text size of the verdict, logical pixels.
+    pub verdict_px: u16,
+    /// The fastest speed at which the announcer still speaks (above it no line is raised).
+    pub announcer_max_speed: crate::sim_thread::Speed,
+    /// The height of each line under the top bar and the gap between two of them, logical pixels; the verdict's
+    /// strip is as wide as its text needs (at least the top bar) and `verdict_pad` wider on each side.
+    pub strip_height: u16,
+    pub strip_gap: u16,
+    pub verdict_pad: u16,
+    pub verdict_proven: Rgba,
+    pub verdict_diverged: Rgba,
+    pub verdict_unverified: Rgba,
+    /// The line while the replay runs. `{speed}` is a name of `speed_labels`, `{measured}` the speed the sim really
+    /// reaches (ticks seen per second over the 20 of 1x, `{measured}x`), `{at}` and `{total}` minutes and seconds
+    /// of game time, `{tick}` the tick, `{view}` whose view it is.
+    pub line: String,
+    /// The line while the viewer holds the replay (no speed to measure).
+    pub line_held: String,
+    /// The line while a jump runs.
+    pub line_jumping: String,
+    /// The line once the replay has ended and has its verdict.
+    pub line_ended: String,
+    /// `{n}` is the player number.
+    pub view_player: String,
+    pub view_all: String,
+    pub proven: String,
+    pub diverged: String,
+    pub unverified: String,
+}
+
 /// One row of the key list.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -334,6 +373,7 @@ pub struct MenuLook {
     pub frame_caps: Vec<Option<u32>>,
     pub defaults: Defaults,
     pub saves: SavesLook,
+    pub replay: ReplayLook,
     pub key_groups: Vec<KeyGroup>,
     pub words: Words,
 }
@@ -453,6 +493,66 @@ impl MenuLook {
             if !place.contains("{why}") {
                 return Err("words.save_failed and load_failed must have a {why} place".into());
             }
+        }
+        let r = &self.replay;
+        if r.jump_minutes.0 == 0 || r.jump_minutes.0 >= r.jump_minutes.1 {
+            return Err(
+                "replay.jump_minutes must be above 0 and the long jump longer than the short"
+                    .into(),
+            );
+        }
+        if r.speed_labels.len() != crate::sim_thread::Speed::ALL.len()
+            || r.speed_labels.iter().any(String::is_empty)
+        {
+            return Err(format!(
+                "replay.speed_labels needs one name for each of the {} speeds",
+                crate::sim_thread::Speed::ALL.len()
+            ));
+        }
+        if r.verdict_px == 0 || r.strip_height == 0 {
+            return Err("replay.verdict_px and replay.strip_height must be above 0".into());
+        }
+        for (name, line, places) in [
+            (
+                "line",
+                &r.line,
+                &[
+                    "{speed}",
+                    "{measured}",
+                    "{at}",
+                    "{total}",
+                    "{tick}",
+                    "{view}",
+                ][..],
+            ),
+            (
+                "line_held",
+                &r.line_held,
+                &["{at}", "{total}", "{tick}", "{view}"][..],
+            ),
+            (
+                "line_jumping",
+                &r.line_jumping,
+                &["{at}", "{total}", "{tick}", "{view}"][..],
+            ),
+            (
+                "line_ended",
+                &r.line_ended,
+                &["{at}", "{total}", "{tick}", "{view}"][..],
+            ),
+            ("view_player", &r.view_player, &["{n}"][..]),
+        ] {
+            if let Some(missing) = places.iter().find(|p| !line.contains(**p)) {
+                return Err(format!("replay.{name} must have a {missing} place"));
+            }
+        }
+        if [&r.view_all, &r.proven, &r.diverged, &r.unverified]
+            .iter()
+            .any(|w| w.is_empty())
+        {
+            return Err(
+                "replay.view_all, proven, diverged and unverified must not be empty".into(),
+            );
         }
         let mut seen: Vec<Action> = Vec::new();
         for row in self.key_groups.iter().flat_map(|g| &g.rows) {
@@ -635,11 +735,50 @@ mod tests {
                 "Building and production",
                 "Selection",
                 "Saving",
+                "Replay",
                 "Window and tools"
             ]
         );
         let rows: usize = l.key_groups.iter().map(|g| g.rows.len()).sum();
-        assert_eq!(rows, 33);
+        assert_eq!(rows, 41);
+        // The replay's viewer (WP13.2b): the jumps, the names of the speeds in the order of `Speed::ALL`, the
+        // verdict and its words.
+        let r = &l.replay;
+        assert_eq!(r.jump_minutes, (1, 5));
+        assert_eq!(r.speed_labels, ["0.5x", "1x", "2x", "4x", "8x", "max"]);
+        assert_eq!(r.verdict_px, 22);
+        assert_eq!(r.announcer_max_speed, crate::sim_thread::Speed::Two);
+        assert_eq!((r.strip_height, r.strip_gap, r.verdict_pad), (26, 4, 12));
+        assert_eq!(r.verdict_proven, (140, 220, 150, 255));
+        assert_eq!(r.verdict_diverged, (255, 110, 100, 255));
+        assert_eq!(r.verdict_unverified, (255, 200, 110, 255));
+        assert_eq!(
+            r.line,
+            "REPLAY {speed} ({measured}) · {at} / {total} · tick {tick} · {view}"
+        );
+        assert_eq!(
+            r.line_held,
+            "REPLAY paused · {at} / {total} · tick {tick} · {view}"
+        );
+        assert_eq!(
+            r.line_jumping,
+            "REPLAY jumping · {at} / {total} · tick {tick} · {view}"
+        );
+        assert_eq!(
+            r.line_ended,
+            "REPLAY ended · {at} / {total} · tick {tick} · {view}"
+        );
+        assert_eq!(r.view_player, "view: player {n}");
+        assert_eq!(r.view_all, "view: whole map");
+        assert_eq!(r.proven, "Replay complete");
+        assert_eq!(
+            r.diverged,
+            "Replay diverged at the end: this build plays the game differently"
+        );
+        assert_eq!(
+            r.unverified,
+            "Replay complete: the file has no checksum, nothing was checked"
+        );
         let w = &l.words;
         assert_eq!(
             (&*w.game_title, &*w.paused_title, &*w.settings_title),
@@ -758,6 +897,27 @@ mod tests {
         assert!(broken("Computer level: {level}", "Computer level").is_err());
         // The unchanged file is fine.
         assert!(broken("width_px: 760", "width_px: 760").is_ok());
+    }
+
+    /// A replay block that cannot work is refused when the file is read (WP13.2b): jumps that are no jumps, a name
+    /// for fewer or more speeds than there are, a line without a place that the game fills in.
+    #[test]
+    fn a_replay_block_that_cannot_work_is_refused() {
+        assert!(broken("jump_minutes: (1, 5)", "jump_minutes: (0, 5)").is_err());
+        assert!(broken("jump_minutes: (1, 5)", "jump_minutes: (5, 5)").is_err());
+        assert!(broken("jump_minutes: (1, 5)", "jump_minutes: (5, 1)").is_err());
+        assert!(broken("\"8x\", \"max\"]", "\"max\"]").is_err());
+        assert!(broken("\"8x\", \"max\"]", "\"8x\", \"max\", \"16x\"]").is_err());
+        assert!(broken("\"0.5x\", \"1x\"", "\"\", \"1x\"").is_err());
+        assert!(broken("verdict_px: 22", "verdict_px: 0").is_err());
+        assert!(broken("strip_height: 26", "strip_height: 0").is_err());
+        assert!(broken("announcer_max_speed: Two", "announcer_max_speed: Fast").is_err());
+        assert!(broken("view: player {n}", "view: player").is_err());
+        assert!(broken("({measured}) · {at}", "{at}").is_err());
+        assert!(broken("REPLAY paused · {at} / {total}", "REPLAY paused · {at}").is_err());
+        assert!(broken("proven: \"Replay complete\"", "proven: \"\"").is_err());
+        // The unchanged block is fine.
+        assert!(broken("verdict_px: 22", "verdict_px: 22").is_ok());
     }
 
     #[test]

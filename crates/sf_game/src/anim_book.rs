@@ -142,6 +142,8 @@ pub struct AnimBook {
     notes: Vec<DeathNote>,
     /// Ticks the book has read (zero for a game without skinned models).
     ticks_read: u64,
+    /// How many deaths [`AnimBook::feed_deaths`] has been given, in any game: a death must be fed once (WP13.2b).
+    deaths_fed: u64,
 }
 
 impl AnimBook {
@@ -159,6 +161,7 @@ impl AnimBook {
             scratch: Vec::new(),
             notes: Vec::new(),
             ticks_read: 0,
+            deaths_fed: 0,
         }
     }
 
@@ -371,6 +374,7 @@ impl AnimBook {
         deaths: &[sf_sim::Death],
         clock: f64,
     ) {
+        self.deaths_fed += deaths.len() as u64;
         self.sync_models(instancer);
         if !self.active {
             instancer.update_tick(motions);
@@ -426,6 +430,10 @@ impl AnimBook {
     }
 
     /// Ticks the book has read: zero while no skinned model is loaded (the tests read it).
+    pub fn deaths_fed(&self) -> u64 {
+        self.deaths_fed
+    }
+
     pub fn ticks_read(&self) -> u64 {
         self.ticks_read
     }

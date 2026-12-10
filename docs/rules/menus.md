@@ -335,7 +335,7 @@ buttons and keys only say why ("Only a match can be saved and loaded", "A replay
 the keys say "Close the menu to use the quick keys"; once the match has a result a save (key, button) says "The match is over,
 nothing more to save", and a load asked for while a save is not yet written says "A save is still being made" (both in
 `save.md`). The two keys are rows of the key list under a new heading "Saving" (so the
-list has 33 rows), rebindable and checked for collisions like the others. Every word is in `menu_look.ron`.
+list had 33 rows when it was added; the Replay group of WP13.2b makes 41), rebindable and checked for collisions like the others. Every word is in `menu_look.ron`.
 Tests: `the_pause_menu_offers_resume_saving_restart_settings_main_menu_and_quit`,
 `the_pause_menus_save_entry_is_an_outcome_and_load_game_opens_the_list` (was `..._load_is_greyed_out_without_a_save`),
 `what_a_save_said_shows_under_the_pause_buttons_until_the_menu_changes`, `the_pause_menu_entries_do_what_the_keys_do`.
@@ -343,6 +343,51 @@ Pictures (`docs/screenshots/wp13.3a/`, `sf_game --match m1_ai --menu pause --sho
 tick 100 in the top bar): `pause_menu_no_save_t00100.jpg` shows "Load latest save" greyed out (no file in the saves folder);
 `pause_menu_with_save_t00100.jpg` the same with a `quick.sfsg` there, so the entry is live (both show the button WP13.3b-1 replaced; the pictures are kept as they were). Neither shows the "Game saved" line:
 the screenshot run holds the game and clicks nothing (the line is tested through the menu model, not seen in a picture).
+
+## Watching a replay (WP13.2b)
+
+`sf_game --match --replay FILE` (WP13.2a) now has keys and a line on the screen. The keys are in the key list under **Replay** (eight more
+rows: the list has 41 rows now, pinned by `the_shipped_look_is_pinned` and `the_replay_keys_are_pinned`) and work in a frame where no menu is open; they are
+read from `input.ron` (`Action::Replay*`) and can be rebound like the others.
+
+| Key | Action | Does |
+|---|---|---|
+| Space | `ReplayPause` | holds or lets go of the replay (the viewer's hold) |
+| `-` / `+` (also numpad) | `ReplaySlower` / `ReplayFaster` | 0.5x, 1x, 2x, 4x, 8x, max |
+| `.` | `ReplayStep` | holds the replay and steps one tick |
+| Page Down / End | `ReplayJumpShort` / `ReplayJumpLong` | jump 1 / 5 minutes of game time forward (never past the end) |
+| Home | `ReplayRestart` | plays the replay again from its start (the same file, through the same load path) |
+| Tab | `ReplayWatch` | the next view: the local player, each other player, the whole map, the local player again |
+
+* **The replay keys share a key only with what a replay skips.** The clash check of the settings (the shipped file, `rebind`, the load of
+  `settings.ron`) lets a replay action share a key only with a game action whose handlers a replay skips: the orders (OrderMove, OrderStop,
+  OrderScatter, OrderHold), BuildCycle, the production keys and RallySet (`Action::skipped_in_replay`, `Action::same_context`). Every other game
+  action (camera, toggles, fullscreen, quick save/load, selection, groups, quit, the cursor's OrderQueue/OrderAttackMove) still clashes with a
+  replay key and with two replay actions on one key, so in a replay a shared key does only the viewer's thing
+  (`the_replay_keys_do_not_clash_with_the_keys_of_the_game`).
+* **The viewer's hold and the pause menu's hold are separate.** Closing the pause menu does not let go of a replay the viewer paused, and Space
+  does not let go of an open pause menu (`closing_the_pause_menu_does_not_resume_a_replay_the_viewer_paused`).
+* **The line** under the top bar: `REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0` (asked speed, measured speed = ticks seen in the last
+  second over 20, game time of the file, tick, whose view), `REPLAY paused ...`, `REPLAY jumping ...`, `REPLAY ended ...`. At the end the verdict is
+  drawn in 22 px: "Replay complete" (green), "Replay diverged at the end: this build plays the game differently" (red) or, for a record, "Replay complete:
+  the file has no checksum, nothing was checked" (amber). All words, the speed labels, the colours and the two jump lengths are the `replay` block of
+  `menu_look.ron` (pinned by `the_shipped_look_is_pinned`, refused when broken by `a_replay_block_that_cannot_work_is_refused`).
+* **Nothing is played in a replay.** The sidebar, the credits, the production lines, the repair and sell modes, building, production and the order
+  keys and clicks are skipped (`no_order_build_or_production_leaves_a_replay`); the sim thread still drops a command that arrives.
+* **The announcer** speaks in a replay only at 2x or slower (`announcer_max_speed` of `menu_look.ron`), not during a jump, and only while the
+  picture shows the file's own player (`LOCAL_PLAYER`): while the viewer watches another player or the whole map it is quiet, because its words are
+  about the local player's base (`the_announcer_is_quiet_above_two_times_and_in_a_jump`, `the_announcer_is_quiet_for_the_view_of_another_player`).
+  When it may speak again (back to 2x or slower, the end of a jump) it starts from the picture of that moment, and the fight sounds start afresh after
+  a jump (`a_jump_and_the_return_from_quiet_reset_the_sounds_and_the_announcer`). The render runs it only in a game that is played and not quiet
+  (`the_announcer_runs_only_when_a_match_is_not_quiet`).
+* **Restart and new games.** Home plays the replay again and it stays a replay (`ReplayRestart`, the pause menu's Restart): `options.replay` is kept.
+  A match or a sandbox started from the start or pause menu of a replay session clears it, so it is a game that is played, with its input, its saves and
+  no viewer's line (`a_restart_keeps_the_replay_and_a_new_match_is_a_normal_one`).
+* **The verdict strip** is as wide as its sentence needs (the sentence at its size plus `verdict_pad` on each side, at least the width of the bar),
+  and the sentence is made smaller only when the whole window is too narrow for it (`the_verdict_strip_fits_its_text`;
+  `docs/screenshots/wp13.2b/replay_verdict_diverged_t01200.png`). The strip height and gap and the pad are in the `replay` block of `menu_look.ron`.
+* **The viewer's keys are for a replay only**: in a game that is played they do nothing, and the sim thread ignores the messages
+  (`a_normal_match_ignores_speed_messages`). The pause menu opens over a replay as over a match.
 
 ## The load list (WP13.3b-1)
 

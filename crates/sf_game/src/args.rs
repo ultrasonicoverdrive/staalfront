@@ -573,7 +573,7 @@ impl Options {
         }
         if o.load.is_some() && o.replay.is_some() {
             o.load_refused = Some(
-                "--load cannot be used with --replay: a replay plays a record from the match's start"
+                "--load cannot be used with --replay: a replay plays a file from the match's start"
                     .to_owned(),
             );
         }
