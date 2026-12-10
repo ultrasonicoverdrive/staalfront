@@ -115,7 +115,9 @@ pub(crate) fn restore(
     )?;
     // `AddVariable` clamps, `SetVariable` takes a checked value, the start values are checked.
     ensure(
-        variables.iter().all(|v| (-MAX_VALUE..=MAX_VALUE).contains(v)),
+        variables
+            .iter()
+            .all(|v| (-MAX_VALUE..=MAX_VALUE).contains(v)),
         "a trigger variable outside its bound",
     )?;
     // Bit `k` is the level of event `k`; there are at most 16 events.
@@ -160,7 +162,10 @@ pub(crate) fn restore(
     )?;
     let slots = entities.len();
     ensure(
-        bound.iter().flatten().all(|id| (id.index() as usize) < slots),
+        bound
+            .iter()
+            .flatten()
+            .all(|id| (id.index() as usize) < slots),
         "a bound object outside the entity slots",
     )?;
     // A bound id was live when it was bound; its slot's generation only grows after that.
@@ -200,7 +205,10 @@ pub(crate) fn coverage(t: &Triggers, out: &mut Vec<&'static str>) {
     add("triggers.done", t.state.iter().any(|s| s.done));
     add("triggers.pending", t.state.iter().any(|s| s.pending));
     add("triggers.levels", t.state.iter().any(|s| s.levels != 0));
-    add("triggers.since", t.state.iter().any(|s| s.since != Tick::ZERO));
+    add(
+        "triggers.since",
+        t.state.iter().any(|s| s.since != Tick::ZERO),
+    );
     add("triggers.fired", t.state.iter().any(|s| s.fired > 0));
     add("triggers.evaluated", t.evaluated);
 }

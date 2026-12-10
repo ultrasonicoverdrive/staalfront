@@ -1573,4 +1573,59 @@ mod tests {
         );
         sim.stop();
     }
+
+    /// WP10.2c: the thread saves a world with trigger rules (the gate of WP10.2a is gone), and a thread
+    /// spawned from the restored world goes on with the checksum of the one that was not saved. A world
+    /// with triggers cannot be built from a mission file yet (WP10.2e), so this one is built here.
+    #[test]
+    fn a_world_with_triggers_saves_and_plays_on_in_the_thread() {
+        use sf_sim::triggers::{Action, Event, Lifetime, Trigger, TriggerRules};
+        let fresh = || {
+            let rules = TriggerRules::new(
+                vec![],
+                vec![],
+                vec![0],
+                vec![Trigger {
+                    lifetime: Lifetime::Persistent,
+                    events: vec![Event::Time(3)],
+                    conditions: vec![],
+                    actions: vec![Action::AddVariable {
+                        variable: 0,
+                        amount: 1,
+                    }],
+                }],
+            )
+            .unwrap();
+            World::new(sf_sim::WorldConfig::new(1).with_map_size(8, 8))
+                .unwrap()
+                .with_triggers(rules)
+                .unwrap()
+        };
+        let timeout = Duration::from_secs(10);
+        let mut sim = SimHandle::spawn(fresh(), SimConfig::manual()).unwrap();
+        sim.advance(10);
+        sim.wait_for_tick(Tick(10), timeout).unwrap();
+        let parts = sim.save(timeout).expect("a world with triggers saves");
+        assert_eq!(parts.tick, Tick(10));
+        let restored = World::restore(fresh(), &parts.world).unwrap();
+        assert_eq!(restored.trigger_variables(), &[3]);
+        assert_eq!(restored.checksum(), parts.checksum);
+        assert_eq!(restored.rules_digest(), parts.rules_digest);
+        let mut back =
+            SimHandle::spawn_restored(restored, SimConfig::manual(), Vec::new(), parts.log)
+                .unwrap();
+        sim.advance(20);
+        back.advance(20);
+        sim.wait_for_tick(Tick(30), timeout).unwrap();
+        back.wait_for_tick(Tick(30), timeout).unwrap();
+        let (a, b) = (sim.stop().clone(), back.stop().clone());
+        for t in 10..30 {
+            assert_eq!(
+                b.checksum_after(Tick(t)),
+                a.checksum_after(Tick(t)),
+                "tick {t}"
+            );
+            assert!(a.checksum_after(Tick(t)).is_some(), "tick {t}");
+        }
+    }
 }

@@ -163,7 +163,11 @@ fn a_restored_world_with_triggers_continues_like_the_original() {
             saving_commands(&mut back, t);
             original.step();
             back.step();
-            assert_eq!(back.checksum(), original.checksum(), "saved at {at}, tick {t}");
+            assert_eq!(
+                back.checksum(),
+                original.checksum(),
+                "saved at {at}, tick {t}"
+            );
         }
     }
 }
@@ -225,27 +229,47 @@ type Case = (&'static str, &'static str, fn(&mut Triggers, bool, u32));
 /// argument is the slot count.
 fn trigger_cases() -> Vec<Case> {
     vec![
-        ("the trigger counts are not the rules'", "variables", |t, at, _| {
-            if !at {
-                t.variables.push(0);
-            }
-        }),
-        ("the trigger counts are not the rules'", "bound", |t, at, _| {
-            if !at {
-                t.bound.pop();
-            }
-        }),
-        ("the trigger counts are not the rules'", "state", |t, at, _| {
-            if !at {
-                t.state.push(TriggerState::default());
-            }
-        }),
-        ("a trigger variable outside its bound", "above", |t, at, _| {
-            t.variables[1] = MAX_VALUE + i32::from(!at);
-        }),
-        ("a trigger variable outside its bound", "below", |t, at, _| {
-            t.variables[2] = -MAX_VALUE - i32::from(!at);
-        }),
+        (
+            "the trigger counts are not the rules'",
+            "variables",
+            |t, at, _| {
+                if !at {
+                    t.variables.push(0);
+                }
+            },
+        ),
+        (
+            "the trigger counts are not the rules'",
+            "bound",
+            |t, at, _| {
+                if !at {
+                    t.bound.pop();
+                }
+            },
+        ),
+        (
+            "the trigger counts are not the rules'",
+            "state",
+            |t, at, _| {
+                if !at {
+                    t.state.push(TriggerState::default());
+                }
+            },
+        ),
+        (
+            "a trigger variable outside its bound",
+            "above",
+            |t, at, _| {
+                t.variables[1] = MAX_VALUE + i32::from(!at);
+            },
+        ),
+        (
+            "a trigger variable outside its bound",
+            "below",
+            |t, at, _| {
+                t.variables[2] = -MAX_VALUE - i32::from(!at);
+            },
+        ),
         (
             "a trigger level of an event the trigger does not have",
             "levels",
@@ -308,7 +332,10 @@ fn every_trigger_restore_check_has_its_case() {
     assert_eq!(base.entities.generation[1], 1, "slot 1 freed once");
     let t = base.triggers.as_deref().unwrap();
     assert_eq!(
-        t.state.iter().map(|s| (s.fired, s.since.0)).collect::<Vec<_>>(),
+        t.state
+            .iter()
+            .map(|s| (s.fired, s.since.0))
+            .collect::<Vec<_>>(),
         vec![(1, ENTRY_1), (1, 40), (0, 0), (1, 0), (1, 0)]
     );
     for (what, name, change) in trigger_cases() {
@@ -335,13 +362,18 @@ fn every_trigger_restore_check_has_its_case() {
 fn a_trigger_state_at_tick_zero_and_an_unknown_tag_are_checked() {
     let w = saving_fresh();
     let bytes = w.save().unwrap();
-    assert_eq!(settled(World::restore(saving_fresh(), &bytes).unwrap()), settled(w));
+    assert_eq!(
+        settled(World::restore(saving_fresh(), &bytes).unwrap()),
+        settled(w)
+    );
     let mut bad = saving_fresh();
     bad.triggers.as_deref_mut().unwrap().bound[0] = Some(EntityId::new(0, 0));
     // No slot at tick 0: the slot check comes first.
     assert_eq!(
         World::restore(saving_fresh(), &bad.save().unwrap()),
-        Err(SaveError::Corrupt("a bound object outside the entity slots"))
+        Err(SaveError::Corrupt(
+            "a bound object outside the entity slots"
+        ))
     );
     let mut bad = saving_fresh();
     bad.triggers.as_deref_mut().unwrap().evaluated = true;
