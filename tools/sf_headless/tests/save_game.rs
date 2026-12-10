@@ -1239,10 +1239,12 @@ fn a_save_file_of_a_world_with_triggers_loads_and_plays_on() {
     }
     // The same file onto the scenario's world without the triggers: other rules.
     let bare = scenario.build_fresh_world().unwrap();
-    assert!(matches!(
-        savefile::load(&bytes, &identity, bare, Vec::new()),
-        Err(SaveFileError::OtherMatch(_) | SaveFileError::World(SaveError::Rules))
-    ));
+    // Refused by the container: the rules digest copied in section `I` is not the fresh world's, before
+    // `World::restore` is asked (its own check is `the_trigger_rules_are_in_the_rules_digest` in sf_sim).
+    assert_eq!(
+        savefile::load(&bytes, &identity, bare, Vec::new()).err(),
+        Some(SaveFileError::OtherMatch("rules or assets"))
+    );
 }
 
 /// The measured cause of the one re-pin of `PINNED` in WP10.2c: the v6 file with only the world format 6 -> 7 (in

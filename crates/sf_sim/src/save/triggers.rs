@@ -8,6 +8,7 @@ use sf_math::bytes::{ByteReader, ByteWriter};
 use super::{SaveError, SaveResult, ensure};
 use crate::entities::Entities;
 use crate::ids::{EntityId, Tick};
+use crate::terrain::NO_CELL;
 use crate::triggers::{Lifetime, MAX_VALUE, TriggerState, Triggers};
 
 /// Every saved field; destructured without `..`.
@@ -176,6 +177,31 @@ pub(crate) fn restore(
             .all(|id| id.generation() <= entities.generation[id.index() as usize]),
         "a bound object newer than its slot",
     )?;
+    // A bound id whose slot still holds it (same generation, alive) is the entity the binding found:
+    // the object's owner and kind, a structure for a structure object and a unit for a unit object.
+    let rules_objects = rules.objects();
+    ensure(
+        bound.iter().zip(rules_objects).all(|(b, o)| {
+            b.is_none_or(|id| {
+                let i = id.index() as usize;
+                entities.generation[i] != id.generation()
+                    || !entities.alive[i]
+                    || (entities.owner[i] == o.owner
+                        && entities.kind[i] == o.kind
+                        && (entities.cell[i] != NO_CELL) == o.is_structure)
+            })
+        }),
+        "a bound object that is not the object's owner and kind",
+    )?;
+    // The binding never gives one entity to two objects (`find_unit` skips the taken ones, and a
+    // structure is one per cell).
+    ensure(
+        bound
+            .iter()
+            .enumerate()
+            .all(|(k, b)| b.is_none() || !bound[..k].contains(b)),
+        "two objects bound to one entity",
+    )?;
     // Before the first evaluation nothing has changed: the start values, every trigger at rest. The
     // stage evaluates in a step, so a world that has run no step has not evaluated. (A bound object
     // at tick 0 is refused by the slot check above: there are no slots yet.)
@@ -189,6 +215,7 @@ pub(crate) fn restore(
     t.bound = bound;
     t.state = state;
     t.evaluated = evaluated;
+    // Scratch, not saved; the fresh world's is already false (`Triggers::new`), so this only says so.
     t.changed = false;
     Ok(())
 }

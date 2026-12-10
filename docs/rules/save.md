@@ -184,8 +184,8 @@ size, a world without targeting or without destruction).
 ## Errors
 
 `SaveError`: `Truncated` (the bytes end early), `BadMagic`, `Version(found)`, `Rules`,
-`Corrupt(what)`, `Unsupported(section)` (since WP10.2a `Unsupported("triggers")` for a world with trigger
-rules, until their save section lands in WP10.2c; `triggers.md`), `NotFresh` (the world given to `restore` has run a tick, or
+`Corrupt(what)`, `Unsupported(section)` (WP10.2a to WP10.2b refused a world with trigger rules with
+`Unsupported("triggers")`; WP10.2c saves them in section `T` and the gate is gone), `NotFresh` (the world given to `restore` has run a tick, or
 has entities or commands). The reader (`sf_math::bytes::ByteReader`) returns an error on every short
 or bad input and never panics; a count is checked against the bytes that are left before anything
 is reserved, so a forged length cannot make it allocate more than the file holds. `restore` also
@@ -904,6 +904,8 @@ list and the zone occupancy (`ZoneWatch`) are not fields at all: made fresh in e
 | `fired > 0` means `since < now`; `fired == 0` means `since == 0` | a trigger armed at a tick that does not fit its firings |
 | a bound id's index below the slot count | a bound object outside the entity slots |
 | a bound id's generation at most its slot's (a slot's generation only grows) | a bound object newer than its slot |
+| a bound id that is still its slot's live entity has the object's owner and kind, and is a structure exactly for a structure object | a bound object that is not the object's owner and kind |
+| no two objects bound to one id | two objects bound to one entity |
 | before the first evaluation the variables are the start values and every trigger at rest; no evaluation at tick 0 | a trigger state before the first step or evaluation |
 | a bound tag 0 or 1 | unknown bound object tag |
 
@@ -914,7 +916,8 @@ byte-equal after every tick 0..220, ticks 1, 7, 33 and 97 among them, and run on
 it ends equal to the run without saves), `a_restored_world_with_triggers_continues_like_the_original`
 (saved at 1, 7, 33 and 97, the checksum tick for tick to 220), `every_trigger_restore_check_has_its_case`
 (per check the value at its bound restores and steps, the one past it is refused with the message),
-`a_trigger_state_at_tick_zero_and_an_unknown_tag_are_checked`, `section_t_comes_after_v_and_is_empty_without_triggers`,
+`a_trigger_state_at_tick_zero_and_an_unknown_tag_are_checked`, `both_halves_of_at_rest_are_checked` (the variables and the trigger states, each alone),
+`every_cut_and_flip_of_section_t_is_refused_or_runs` (every cut of the file inside `T` refused, three flips of every byte of `T`: refused or restored and run five ticks, never a panic), `a_trigger_with_sixteen_events_restores_every_level` (all sixteen level bits of a 16-event trigger), `the_rules_digest_of_a_world_with_triggers_is_pinned` (`0x7166_fff6_d954_41d5`), `section_t_comes_after_v_and_is_empty_without_triggers`,
 `the_trigger_rules_are_in_the_rules_digest` (another start value, no triggers, empty rules: `Rules`) and
 `a_world_without_triggers_keeps_its_rules_digest` (two literal digests measured on main before WP10.2c;
 `the_rules_digest_of_ai_raid_is_that_of_format_6` in `save_game.rs` pins the `ai_raid` digest
@@ -932,6 +935,10 @@ asserts that.
 at tick 970 written by the build of main before WP10.2c (the README next to it names the commit and the
 command; self-generated). This build refuses it with `world format 6, this build reads 7`
 (`the_v6_save_file_is_refused_with_its_version`); the migration is WP13.3b-2's.
+
+**For the player.** Every format-6 save made before WP10.2c (quick saves, autosaves, `--save-at` files) is
+refused on load with "world format 6, this build reads 7" until the migration of WP13.3b-2 lands; nothing is
+lost, the files stay on disk untouched.
 
 ## The CI scenarios through saves
 

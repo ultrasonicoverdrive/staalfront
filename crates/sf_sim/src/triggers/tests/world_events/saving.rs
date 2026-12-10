@@ -308,7 +308,8 @@ fn trigger_cases() -> Vec<Case> {
         (
             "a bound object outside the entity slots",
             "index",
-            |t, at, slots| t.bound[0] = Some(EntityId::new(slots - u32::from(at), 0)),
+            // At the bound object 1 names the walker (slot 2, a rifleman of player 0 like object 1).
+            |t, at, slots| t.bound[1] = Some(EntityId::new(slots - u32::from(at), 0)),
         ),
         (
             "a bound object newer than its slot",
@@ -321,7 +322,104 @@ fn trigger_cases() -> Vec<Case> {
             "not evaluated",
             |t, at, _| t.evaluated = at,
         ),
+        (
+            "a bound object that is not the object's owner and kind",
+            "bound kind",
+            // Object 0 is the barn of slot 0; past the bound it names the walker (slot 2, a unit).
+            |t, at, _| t.bound[0] = Some(EntityId::new(if at { 0 } else { 2 }, 0)),
+        ),
+        (
+            "two objects bound to one entity",
+            "bound twice",
+            // Object 1's id is stale (slot 1 was freed); past the bound object 2 has it too.
+            |t, at, _| t.bound[2] = if at { None } else { t.bound[1] },
+        ),
     ]
+}
+
+/// The two halves of "at rest" before the first evaluation, each on its own: the variables at their
+/// start values, and every trigger state at its default.
+#[test]
+fn both_halves_of_at_rest_are_checked() {
+    let base = saving_world(100);
+    let rest = |w: &mut World| {
+        let t = w.triggers.as_deref_mut().unwrap();
+        t.evaluated = false;
+        t.state.fill(TriggerState::default());
+        t.variables = vec![0, 5, -3];
+    };
+    let mut ok = base.clone();
+    rest(&mut ok);
+    assert!(World::restore(saving_fresh(), &ok.save().unwrap()).is_ok());
+    let msg = Err(SaveError::Corrupt(
+        "a trigger state before the first step or evaluation",
+    ));
+    let mut vars = ok.clone();
+    vars.triggers.as_deref_mut().unwrap().variables[0] = 1;
+    assert_eq!(World::restore(saving_fresh(), &vars.save().unwrap()), msg);
+    let mut state = ok.clone();
+    state.triggers.as_deref_mut().unwrap().state[2].pending = true;
+    assert_eq!(World::restore(saving_fresh(), &state.save().unwrap()), msg);
+}
+
+/// The rules digest of the saving world, a world with trigger rules: a literal, so the bytes the
+/// triggers add (the tag `triggers` and the stored digest) cannot change unseen.
+#[test]
+fn the_rules_digest_of_a_world_with_triggers_is_pinned() {
+    assert_eq!(saving_fresh().rules_digest(), 0x7166_fff6_d954_41d5);
+}
+
+/// Every cut of the file inside section `T` and a flip of every byte of it: never a panic; a world
+/// that is restored runs on.
+#[test]
+fn every_cut_and_flip_of_section_t_is_refused_or_runs() {
+    let bytes = saving_world(100).save().unwrap();
+    let (_, start, len) = *sections(&bytes).last().unwrap();
+    assert_eq!(start + len, bytes.len());
+    let (mut refused, mut ran) = (0, 0);
+    for cut in start..bytes.len() {
+        assert!(
+            World::restore(saving_fresh(), &bytes[..cut]).is_err(),
+            "cut {cut}"
+        );
+        refused += 1;
+    }
+    for at in start..bytes.len() {
+        for mask in [0x01u8, 0x80, 0xff] {
+            let mut b = bytes.clone();
+            b[at] ^= mask;
+            match World::restore(saving_fresh(), &b) {
+                Err(_) => refused += 1,
+                Ok(mut w) => {
+                    for _ in 0..5 {
+                        w.step();
+                    }
+                    ran += 1;
+                }
+            }
+        }
+    }
+    assert!(refused > 0 && ran > 0, "refused {refused} ran {ran}");
+}
+
+/// A trigger with the most events (16): every level bit is its own, all sixteen restore, and the
+/// check does not shift past the width of `levels`.
+#[test]
+fn a_trigger_with_sixteen_events_restores_every_level() {
+    let fresh = || {
+        let events: Vec<Event> = (1..=16).map(Event::Time).collect();
+        plain(rules(
+            &[],
+            vec![trig(Lifetime::Persistent, &events, &[], &[])],
+        ))
+    };
+    let mut w = fresh();
+    for _ in 0..30 {
+        w.step();
+    }
+    w.triggers.as_deref_mut().unwrap().state[0].levels = u16::MAX;
+    let back = World::restore(fresh(), &w.save().unwrap()).unwrap();
+    assert_eq!(back.triggers.as_deref().unwrap().state[0].levels, u16::MAX);
 }
 
 #[test]
