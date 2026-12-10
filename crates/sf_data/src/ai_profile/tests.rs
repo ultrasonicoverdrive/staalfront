@@ -730,7 +730,7 @@ fn easy_and_hard_load_and_change_only_the_numbers_the_level_names() {
             e.harvesters_per_refinery,
             e.repair_below_percent
         ),
-        (1, 1, 1, 40)
+        (1, 1, 2, 40)
     );
     assert_eq!(
         (
@@ -764,7 +764,6 @@ fn easy_and_hard_load_and_change_only_the_numbers_the_level_names() {
     expected.name = "easy".to_string();
     expected.think_interval = 40;
     expected.economy.max_queue = 1;
-    expected.economy.harvesters_per_refinery = 1;
     expected.economy.repair_below_percent = 40;
     expected.army.max_wait = 18_000;
     expected.army.first_attack_tick = 6000;
@@ -778,7 +777,7 @@ fn easy_and_hard_load_and_change_only_the_numbers_the_level_names() {
     assert_eq!(easy, expected);
 
     // hard.
-    assert_eq!((hard.think_interval, hard.stagger), (10, 3));
+    assert_eq!((hard.think_interval, hard.stagger), (20, 3));
     let (e, a) = (&hard.economy, &hard.army);
     assert_eq!(
         (
@@ -787,22 +786,22 @@ fn easy_and_hard_load_and_change_only_the_numbers_the_level_names() {
             e.harvesters_per_refinery,
             e.repair_below_percent
         ),
-        (2, 3, 3, 85)
+        (1, 3, 3, 85)
     );
     assert_eq!(
         (a.first_attack_tick, a.max_wait, a.attack_value),
-        (2400, 9000, 2000)
+        (2400, 10_750, 2000)
     );
     assert_eq!((a.escalate_permille, a.attack_value_max), (250, 8000));
     assert!(!a.harvester_threat);
     assert_eq!(goals(&hard, 0), goals(&normal, 0));
     let mut expected = normal;
     expected.name = "hard".to_string();
-    expected.economy.max_parallel_builds = 2;
+    expected.think_interval = 20;
     expected.economy.max_queue = 3;
     expected.economy.harvesters_per_refinery = 3;
     expected.economy.repair_below_percent = 85;
-    expected.army.max_wait = 9000;
+    expected.army.max_wait = 10_750;
     expected.army.escalate_permille = 250;
     expected.army.attack_value_max = 8000;
     assert_eq!(hard, expected);

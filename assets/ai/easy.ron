@@ -12,8 +12,9 @@
     economy: (
         // Spare power kept above what the structures use before the next one starts.
         power_margin: 20,
-        // easy: 1 (normal 2).
-        harvesters_per_refinery: 1,
+        // easy: 2 (normal 2) since WP9.4d (was 1: easy then won 5.2 % against normal, the band is 15 to 25 %; with 2 it is
+        // 19 to 24 % on three seeds, docs/rules/ai.md "Levels tuned (WP9.4d)").
+        harvesters_per_refinery: 2,
         // Credits kept back before units are queued while a structure goal is open.
         reserve: 300,
         max_parallel_builds: 1,

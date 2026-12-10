@@ -1,12 +1,14 @@
 // The computer opponent's profile "hard" (WP9.4a, docs/rules/ai.md "Difficulty levels (WP9.4a)"). Every number not changed
 // from `normal.ron` is the same as there; the changed ones (a start value, tuned by the ladder) are marked "hard:". The AI
-// still acts only through human commands on a fog-filtered observation: hard builds more at once, earns more and sends
-// larger waves after a failed one, it cheats in nothing.
+// still acts only through human commands on a fog-filtered observation: hard thinks more slowly, queues deeper, earns more, repairs earlier and sends
+// larger waves after a failed one, it cheats in nothing (WP9.4d).
 (
     name: "hard",
     // A think runs every `think_interval` ticks: when (tick + stagger * player) % interval == 0, so two
     // players never think on the same tick (checked: interval / gcd(interval, stagger) >= 8 players).
-    think_interval: 10,
+    // hard: 20 (normal 10) since WP9.4d: measured, a slower think makes this profile stronger (docs/rules/ai.md "Levels tuned (WP9.4d)"); with
+    // 20 and max_wait 10750 hard wins 79 to 82 % against normal on three tuning seeds, 84 % on the held-out one. 20 / gcd(20, 3) = 20 >= 8 players.
+    think_interval: 20,
     stagger: 3,
     economy: (
         // Spare power kept above what the structures use before the next one starts.
@@ -15,8 +17,8 @@
         harvesters_per_refinery: 3,
         // Credits kept back before units are queued while a structure goal is open.
         reserve: 300,
-        // hard: 2 (normal 1): two structures at once.
-        max_parallel_builds: 2,
+        // hard: 1 (normal 1) since WP9.4d (was 2): two structures at once alone decided 99.5 % of the games against normal.
+        max_parallel_builds: 1,
         // Build a silo when the ore store is at least this many percent full.
         silo_percent: 90,
         // Repair a structure below this many percent of its hit points.
@@ -48,8 +50,8 @@
         // reached at about 10,700 in `ai_vs_passive` and 9,400 in `m1_ai`, and the first wave leaves on `attack_value` (11,150
         // and 9,717). `max_wait` ends the floor and is the fallback: a wave that leaves on `max_wait` alone carries 2,000
         // only from 12,000 on (1,900 at 11,000, 1,200 at 10,000). Measured, docs/rules/ai.md "The opening".)
-        // hard: 9000 (normal 12000).
-        max_wait: 9000,
+        // hard: 10750 (normal 12000) since WP9.4d (was 9000; with one build at a time 9000 won 4.7 %, 11000 won 72 % at think 10).
+        max_wait: 10750,
         min_units: 4,
         // ... but never before this tick.
         first_attack_tick: 2400,
