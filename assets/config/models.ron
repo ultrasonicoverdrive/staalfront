@@ -497,6 +497,19 @@
                 (file: "trial_rig.glb", icon: Circle),
             ],
         ),
+        // The MakeHuman rifleman with the generated clips and a rifle (WP11.7f-0, `sf_render::glb::rifleman_clips`,
+        // `assets/dev_anim_v1/meridian_rifleman_anim.glb`): three levels of detail (the rifle is in LOD0 and
+        // LOD1, not in LOD2). Only `sf_game --anim-trial` draws a role with it (assets/config/anim_look.ron);
+        // no role of unit_defs.ron names it. The switch sizes keep the rifle in view at the default zoom, where
+        // a figure is about 20 px tall (its bounding diameter, which holds every pose of every clip, is larger).
+        "anim_rifleman": (
+            dir: "dev_anim_v1",
+            axes: (front: PlusX, up: PlusY, metres_per_unit: 1.0),
+            lod_px: [60.0, 20.0],
+            models: [
+                (file: "meridian_rifleman_anim.glb", icon: Circle),
+            ],
+        ),
         // The textured tank of the vehicle pipeline spike (WP11.8-0, docs/pipeline/vehicles.md), made by
         // `tools/vehicles/build_vehicle.py`. Only `sf_game --vehicle-trial` draws a role with it
         // (assets/config/vehicle_trial.ron); no role of unit_defs.ron names it.

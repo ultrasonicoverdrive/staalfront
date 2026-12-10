@@ -8,6 +8,8 @@
 //! assert!(look.walk_rate(1.9) > 0.99 && look.walk_rate(1.9) < 1.01);
 //! ```
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 
 /// The shipped file, compiled in like the other tables.
@@ -27,8 +29,12 @@ pub struct Trial {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnimLook {
-    /// Metres per second at which the `walk` clip plays at rate 1.0, `0.1..=20.0`.
+    /// Metres per second at which the `walk` clip plays at rate 1.0, `0.1..=20.0`, for a model that has no
+    /// entry in `stride_speeds`.
     pub stride_speed: f32,
+    /// The same per model (WP11.7f-0): the model file, relative to `assets/` as in `models.ron`, and the
+    /// speed its `walk` clip is planted at, `0.1..=20.0` each.
+    pub stride_speeds: BTreeMap<String, f32>,
     /// The slowest playback rate of a walking unit, `0.05..=1.0`.
     pub walk_rate_min: f32,
     /// The fastest playback rate of a walking unit, `1.0..=8.0`.
@@ -52,6 +58,9 @@ impl AnimLook {
             }
         };
         range("stride_speed", look.stride_speed, 0.1, 20.0)?;
+        for (model, v) in &look.stride_speeds {
+            range(&format!("stride_speeds[{model}]"), *v, 0.1, 20.0)?;
+        }
         range("walk_rate_min", look.walk_rate_min, 0.05, 1.0)?;
         range("walk_rate_max", look.walk_rate_max, 1.0, 8.0)?;
         range("die_hold_seconds", look.die_hold_seconds, 0.0, 60.0)?;
@@ -76,7 +85,20 @@ impl AnimLook {
     /// The playback rate of the `walk` clip of a unit moving at `speed` metres per second: the speed
     /// over the stride speed, clamped to the configured range.
     pub fn walk_rate(&self, speed: f32) -> f32 {
-        (speed / self.stride_speed).clamp(self.walk_rate_min, self.walk_rate_max)
+        self.walk_rate_at(self.stride_speed, speed)
+    }
+
+    /// The stride speed of a model file: its entry in `stride_speeds`, else `stride_speed`.
+    pub fn stride_speed_of(&self, model: &str) -> f32 {
+        self.stride_speeds
+            .get(model)
+            .copied()
+            .unwrap_or(self.stride_speed)
+    }
+
+    /// [`AnimLook::walk_rate`] for a model whose walk is planted at `stride` metres per second.
+    pub fn walk_rate_at(&self, stride: f32, speed: f32) -> f32 {
+        (speed / stride).clamp(self.walk_rate_min, self.walk_rate_max)
     }
 }
 
@@ -93,7 +115,16 @@ mod tests {
         assert_eq!(look.walk_hold_ticks, 3);
         assert_eq!(look.die_hold_seconds, 4.0);
         assert_eq!(look.trial.role, "rifleman");
-        assert_eq!(look.trial.model, "dev_anim_v1/trial_rig.glb");
+        assert_eq!(look.trial.model, "dev_anim_v1/meridian_rifleman_anim.glb");
+        // Per model: the trial rig keeps 1.9, the rifleman is planted at the speed of its generated walk
+        // (0.70 m of foot travel over 0.6 of 0.9 s, `rifleman_clips::walk_stride_speed`).
+        assert_eq!(look.stride_speed_of("dev_anim_v1/trial_rig.glb"), 1.9);
+        assert_eq!(
+            look.stride_speed_of("dev_anim_v1/meridian_rifleman_anim.glb"),
+            1.296
+        );
+        assert_eq!(look.stride_speed_of("some/other.glb"), 1.9);
+        assert_eq!(look.stride_speeds.len(), 2);
     }
 
     #[test]
@@ -104,6 +135,9 @@ mod tests {
         // A stuck unit and a very fast one stay inside the range.
         assert_eq!(look.walk_rate(0.0), 0.5);
         assert_eq!(look.walk_rate(100.0), 2.0);
+        // A model planted at 1.296 m/s walks at rate 1.0 at that speed and faster than the trial rig at 1.9.
+        assert_eq!(look.walk_rate_at(1.296, 1.296), 1.0);
+        assert!(look.walk_rate_at(1.296, 1.9) > 1.4);
     }
 
     #[test]
@@ -115,6 +149,7 @@ mod tests {
         assert!(bad("walk_rate_max: 2.0", "walk_rate_max: 0.5").is_err());
         assert!(bad("walk_hold_ticks: 3", "walk_hold_ticks: 99").is_err());
         assert!(bad("die_hold_seconds: 4.0", "die_hold_seconds: -1.0").is_err());
+        assert!(bad("1.296", "0.0").is_err());
         assert!(bad("role: \"rifleman\"", "role: \"\"").is_err());
         assert!(bad("trial:", "trails:").is_err());
     }

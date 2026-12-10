@@ -2016,6 +2016,7 @@ pub fn load_pack_model(
 
 #[cfg(test)]
 mod anchor_tests;
+pub mod rifleman_clips;
 #[cfg(test)]
 mod tests;
 
