@@ -110,7 +110,7 @@ Scene(
             (
                 name: "overlay",
                 events: [
-                    (at: 14500, kind: MapOverlay(note: "farmland south-west start, ore ridge to the north, road junction at centre, eastern road fading into unlit hills", markers: [(label: "JUNCTION", at: (470.0, 200.0)), (label: "SOUTH-WEST START", at: (-640.0, 330.0)), (label: "EAST ROAD", at: (600.0, 120.0), to: (900.0, 60.0))], duration_ms: 5200)),
+                    (at: 14500, kind: MapOverlay(note: "farmland south-west start, ore ridge to the north, road junction at centre, eastern road fading into unlit hills", markers: [(label: "JUNCTION", at: (510.0, 240.0)), (label: "SOUTH-WEST START", at: (-700.0, 160.0)), (label: "EAST ROAD", at: (600.0, 150.0), to: (900.0, 100.0))], duration_ms: 5200)),
                 ],
             ),
         ],
