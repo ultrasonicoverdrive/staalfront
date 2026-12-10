@@ -432,7 +432,8 @@ A skinned unit model plays the clip that fits what the unit is doing. This is re
 (`sf_render::anim`, `sf_game::anim_book`, `assets/config/anim_look.ron`): the simulation is read, never
 written, and no checksum depends on it. A rigid model is never touched, so the default look of every role
 is what it was; `sf_game --anim-trial` draws the role `trial.role` of `anim_look.ron` (`rifleman`) with the
-skinned trial rig for every faction, as a dev look entry.
+skinned model of `trial.model` for every faction, as a dev look entry (the generated rifleman since
+WP11.7f-0; the 7-joint trial rig before).
 
 - **Clip names** (exact, lower case): `idle`, `walk`, `fire`, `die` (`sf_render::anim::CLIP_NAMES`). `idle`
   and `walk` loop (author the last key equal to the first); `fire` and `die` play once and hold their last
@@ -468,7 +469,8 @@ skinned trial rig for every faction, as a dev look entry.
   over the last tick divided by the tick period (so metres per second), clamped to `walk_rate_min..=walk_rate_max` (0.5 to 2.0). A
   held pause keeps the last rate; the clip time is rebased when the rate changes so it does not jump. One
   stride speed is the default (`stride_speed`); a model that walks at another speed has its own value
-  in `stride_speeds` of `anim_look.ron`, keyed by the file name under the pack's directory
+  in `stride_speeds` of `anim_look.ron`, keyed by the file's path relative to `assets/` (pack directory
+  plus file name, as `trial.model`; a key that names no file of `models.ron` is refused by a test)
   (`AnimLook::stride_speed_of`, `walk_rate_at`; WP11.7f-0). The `AnimBook` holds it per shape
   (`set_strides`, `stride_of`); the runner sets it for `--anim-trial` (`trial_strides`, the shapes of the
   trial role). A general shape-to-file mapping for the roles of `unit_defs.ron` is 11.7f.
@@ -499,7 +501,7 @@ skinned trial rig for every faction, as a dev look entry.
 - **The generated rifleman (WP11.7f-0)**: `assets/dev_anim_v1/meridian_rifleman_anim.glb` is written by
   `sf_render::glb::rifleman_clips::generate` from `assets/source/makehuman/meridian_rifleman.glb` (never
   changed): the same nodes, skin, meshes and texture, plus a rifle and the four clips `idle` (2.0 s loop),
-  `walk` (0.9 s loop, 27 frames), `fire` (0.4 s, once) and `die` (1.1 s, once, held). `cargo test -p
+  `walk` (a **jog**, 0.6 s loop, 18 frames), `fire` (0.4 s, once) and `die` (1.1 s, once, held). `cargo test -p
   sf_render --test rifleman_clips` with `SF_WRITE_ANIM=1` rewrites the file; the test compares the file
   with the generator byte for byte. Poses are written as world-space rotations on top of the bind pose
   (the bone nodes carry Blender bone roll) and solved with two-bone IK for legs and arms, and every frame
@@ -507,9 +509,15 @@ skinned trial rig for every faction, as a dev look entry.
   spine_02, head, both upper arms, lower arms, hands, thighs, calves, feet) and **`Root` also has a
   translation channel** (the body drops over bent knees and falls to the ground; deviation from "rotation
   only" in the brief). Everything else stays at the bind pose. Figure axes: +X forward, +Y up, +Z right.
-  Walk: stance 60 % of the clip, the ball of the foot travels 0.70 m back in the stance, so the stride
-  speed is 0.70 / (0.6 x 0.9 s) = **1.296 m/s** (stride 1.167 m per clip); `anim_look.ron` carries that
-  value for the file and the generator test pins both. Rifle: 39 triangles in LOD0, 6 in LOD1, none in
+  Walk: the rifleman of `unit_defs.ron` moves at 0.7 cells/s = 2.8 m/s on grass (`speed_per_tick`, 4 m a
+  cell, 20 ticks/s; the `foot` class is 1.1x on road and 0.8x on ore), so a walk (about 1.3 m/s) would be
+  clamped to the `walk_rate_max` of 2.0 and slide. The clip is therefore a jog: 0.6 s per cycle, a foot on the
+  ground for 45 % of it (both feet are in the air for a moment), travelling 0.756 m back along the body, so the
+  stride speed is 0.756 / (0.45 x 0.6 s) = **2.8 m/s** (stride 1.68 m per clip, 0.84 m a step) and the rate is
+  1.0 on grass, 1.1 on a road and 0.8 on ore, never clamped. `anim_look.ron` carries 2.8 for the file; the
+  generator test pins the constants, the RON value and the unit's speed from `unit_defs.ron` (the three agree).
+  Foot slide at that speed, both feet, measured on the baked joints: 0.0005 mm over the flat phase and the whole
+  stance (rows and quarter frames in between), 10 micrometres is the limit. Rifle: 39 triangles in LOD0, 6 in LOD1, none in
   LOD2, weight 1.0 on `hand_r` (skinned vertices, one skin per file), UVs on a dark-metal patch painted
   into the top-left 48 px of the same texture (no second material); totals 1499 / 250 / 57. The level
   roots are named `meridian_rifleman_anim_LOD<n>` (the checker wants the file stem). Constants in the

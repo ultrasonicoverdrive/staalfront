@@ -500,12 +500,13 @@
         // The MakeHuman rifleman with the generated clips and a rifle (WP11.7f-0, `sf_render::glb::rifleman_clips`,
         // `assets/dev_anim_v1/meridian_rifleman_anim.glb`): three levels of detail (the rifle is in LOD0 and
         // LOD1, not in LOD2). Only `sf_game --anim-trial` draws a role with it (assets/config/anim_look.ron);
-        // no role of unit_defs.ron names it. The switch sizes keep the rifle in view at the default zoom, where
-        // a figure is about 20 px tall (its bounding diameter, which holds every pose of every clip, is larger).
+        // no role of unit_defs.ron names it. The switch sizes are those of every pack: the bounding diameter (4.3 m,
+        // it holds every pose of every clip) is 83 px at the game's start zoom (level 0) and under 30 px (level 2,
+        // no rifle) once a figure is about 12 px tall; pinned by tests/rifleman_screenshot.rs.
         "anim_rifleman": (
             dir: "dev_anim_v1",
             axes: (front: PlusX, up: PlusY, metres_per_unit: 1.0),
-            lod_px: [60.0, 20.0],
+            lod_px: [60.0, 30.0],
             models: [
                 (file: "meridian_rifleman_anim.glb", icon: Circle),
             ],

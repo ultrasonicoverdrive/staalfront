@@ -10,7 +10,7 @@
 //!
 //! * **walk**: the unit moved in this tick or in one of the last `walk_hold_ticks` before it (so a
 //!   unit that stops for a tick behind a neighbour does not flicker to idle). The clip plays at
-//!   `ground speed / stride_speed`, clamped to `walk_rate_min..=walk_rate_max`. Otherwise **idle**.
+//!   `ground speed / stride speed of the model` (`stride_speeds` of `anim_look.ron`, else `stride_speed`), clamped to `walk_rate_min..=walk_rate_max`. Otherwise **idle**.
 //! * **fire**: for the length of the model's `fire` clip after a shot (the effects queue's `Fire`
 //!   event of the unit, shown with its muzzle flash). A shot **wins over walking**: a unit that fires
 //!   on the move shows the shot, because the shot is what the player reads at a distance; legs and
@@ -44,7 +44,7 @@ const DYING_GENERATION: u32 = u32::MAX - 2;
 /// a unit moves about 0.1 m a tick and an event is at most a few ticks old.
 const FIRE_MATCH_METRES: f32 = 4.0;
 
-/// `defs` with the role of the dev look entry (`trial` of `anim_look.ron`) drawn with the trial rig.
+/// `defs` with the role of the dev look entry (`trial` of `anim_look.ron`) drawn with the trial model.
 /// A role the file names that does not exist leaves the definitions as they are.
 pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
     let look = AnimLook::embedded();
@@ -75,6 +75,21 @@ pub fn trial_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8
             .map(|(_, _, l)| (l.shape, stride)),
     );
     out
+}
+
+/// The book of a run: the shipped look, and with `--anim-trial` (`anim_trial`) the stride speed of the
+/// trial model for the shapes of the trial role ([`trial_strides`]). The runner builds its book here.
+pub fn new_book(
+    anim_trial: bool,
+    roster: Option<&crate::roster::Roster>,
+    tick_seconds: f64,
+) -> AnimBook {
+    let look = AnimLook::embedded();
+    let mut book = AnimBook::new(look.clone(), tick_seconds);
+    if anim_trial && let Some(roster) = roster {
+        book.set_strides(trial_strides(roster, &look));
+    }
+    book
 }
 
 /// A unit's start phase, `0.0..1.0`, a fixed integer hash of its id (no random state, no clock).

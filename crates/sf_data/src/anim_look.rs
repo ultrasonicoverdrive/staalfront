@@ -117,11 +117,11 @@ mod tests {
         assert_eq!(look.trial.role, "rifleman");
         assert_eq!(look.trial.model, "dev_anim_v1/meridian_rifleman_anim.glb");
         // Per model: the trial rig keeps 1.9, the rifleman is planted at the speed of its generated walk
-        // (0.70 m of foot travel over 0.6 of 0.9 s, `rifleman_clips::walk_stride_speed`).
+        // (0.756 m of foot travel over 0.45 of 0.6 s, `rifleman_clips::walk_stride_speed`; the unit moves at 2.8 m/s).
         assert_eq!(look.stride_speed_of("dev_anim_v1/trial_rig.glb"), 1.9);
         assert_eq!(
             look.stride_speed_of("dev_anim_v1/meridian_rifleman_anim.glb"),
-            1.296
+            2.8
         );
         assert_eq!(look.stride_speed_of("some/other.glb"), 1.9);
         assert_eq!(look.stride_speeds.len(), 2);
@@ -135,9 +135,9 @@ mod tests {
         // A stuck unit and a very fast one stay inside the range.
         assert_eq!(look.walk_rate(0.0), 0.5);
         assert_eq!(look.walk_rate(100.0), 2.0);
-        // A model planted at 1.296 m/s walks at rate 1.0 at that speed and faster than the trial rig at 1.9.
-        assert_eq!(look.walk_rate_at(1.296, 1.296), 1.0);
-        assert!(look.walk_rate_at(1.296, 1.9) > 1.4);
+        // A model planted at 2.8 m/s walks at rate 1.0 at that speed and at 0.68 at 1.9 m/s.
+        assert_eq!(look.walk_rate_at(2.8, 2.8), 1.0);
+        assert!((look.walk_rate_at(2.8, 1.9) - 0.6786).abs() < 1e-3);
     }
 
     #[test]
@@ -149,7 +149,7 @@ mod tests {
         assert!(bad("walk_rate_max: 2.0", "walk_rate_max: 0.5").is_err());
         assert!(bad("walk_hold_ticks: 3", "walk_hold_ticks: 99").is_err());
         assert!(bad("die_hold_seconds: 4.0", "die_hold_seconds: -1.0").is_err());
-        assert!(bad("rifleman_anim.glb\": 1.296", "rifleman_anim.glb\": 0.0").is_err());
+        assert!(bad("rifleman_anim.glb\": 2.8", "rifleman_anim.glb\": 0.0").is_err());
         assert!(bad("role: \"rifleman\"", "role: \"\"").is_err());
         assert!(bad("trial:", "trails:").is_err());
     }

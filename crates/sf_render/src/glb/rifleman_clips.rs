@@ -71,7 +71,7 @@ pub const MOVING: &str = "Root";
 
 /// Lengths of the clips in seconds and their frames at the bake rate (30 fps), in the order of
 /// [`CLIPS`]: `idle`, `walk`, `fire`, `die`.
-pub const CLIP_SECONDS: [f32; 4] = [2.0, 0.9, 0.4, 1.1];
+pub const CLIP_SECONDS: [f32; 4] = [2.0, 0.6, 0.4, 1.1];
 /// The clip names, as `sf_render::anim::CLIP_NAMES`.
 pub const CLIPS: [&str; 4] = ["idle", "walk", "fire", "die"];
 
@@ -80,14 +80,16 @@ pub fn frames_of(clip: usize) -> usize {
     (CLIP_SECONDS[clip] * 30.0).round() as usize
 }
 
-/// How the walk cycle is built (metres, fractions of the cycle). Two steps in [`CLIP_SECONDS`]`[1]`; each foot is
-/// on the ground for [`WALK_STANCE`] of the cycle and travels [`WALK_TRAVEL`] metres backwards along the body
-/// while it is, at a constant speed: that speed is the speed the clip is planted at.
-pub const WALK_STANCE: f32 = 0.6;
+/// How the `walk` cycle is built (metres, fractions of the cycle). It is a **jog**: the rifleman of `unit_defs.ron`
+/// moves at 0.7 cells/s of 4 m = 2.8 m/s, which no walk reaches, and the engine clamps the walk rate. Two steps
+/// in [`CLIP_SECONDS`]`[1]`; each foot is on the ground for [`WALK_STANCE`] of the cycle (less than half, so both
+/// feet are in the air for a moment) and travels [`WALK_TRAVEL`] metres backwards along the body while it is, at
+/// a constant speed: that speed is the speed the clip is planted at (2.8 m/s).
+pub const WALK_STANCE: f32 = 0.45;
 /// Distance the planted foot travels along the body during its stance, metres.
-pub const WALK_TRAVEL: f32 = 0.70;
+pub const WALK_TRAVEL: f32 = 0.756;
 /// `+X` of the ball of the foot at the start of its stance (heel strike), metres from the hip.
-pub const WALK_FRONT: f32 = 0.42;
+pub const WALK_FRONT: f32 = 0.46;
 
 /// The ground speed (metres per second) the walk clip is planted at: the travel of a planted foot over the
 /// time it is planted.
@@ -706,7 +708,7 @@ fn foot_cycle(u: f32) -> (f32, f32, f32) {
         let h01 = -2.0 * w3 + 3.0 * w2;
         let h11 = w3 - w2;
         let x = h00 * back + h10 * m + h01 * WALK_FRONT + h11 * m;
-        let lift = 0.075 * (std::f32::consts::PI * w).sin().powf(1.4);
+        let lift = 0.12 * (std::f32::consts::PI * w).sin().powf(1.4);
         let pitch = -28.0 * (1.0 - smooth(w / 0.7));
         (x, ball_y0 + lift + toe_lift(pitch), pitch)
     }
@@ -716,8 +718,9 @@ fn foot_cycle(u: f32) -> (f32, f32, f32) {
 fn pose_walk(rig: &Rig, p: f32) -> Pose<'_> {
     let tau = std::f32::consts::TAU;
     let mut pose = Pose::bind(rig);
-    // The body sinks at the heel strike (both feet far apart) and rises over the planted foot.
-    let drop = 0.050 + 0.017 * (2.0 * tau * p).cos();
+    // The knees take the landing: the body is lowest at mid-stance (p = 0.225 and 0.725) and highest in the
+    // short flight between the steps.
+    let drop = 0.092 + 0.022 * (2.0 * tau * (p - 0.225)).cos();
     pose.root = Vec3::new(0.0, -drop, 0.0);
     let yaw = 4.0 * (tau * p).sin();
     pose.set("pelvis", ry(-6.0 + yaw) * rx(1.5 * (2.0 * tau * p).sin()));

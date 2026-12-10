@@ -114,16 +114,35 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
     // The scene has one skinned shape (all factions share the trial model), at the speed of `trial.model`.
     assert_eq!(strides.len(), 1, "{strides:?}");
     for (shape, v) in &strides {
-        assert_eq!(*v, 1.296);
+        assert_eq!(*v, 2.8);
         assert!(instancer.skin_clips_of_shape(*shape).is_some());
     }
     assert_eq!(
         look.stride_speed_of(&look.trial.model),
-        1.296,
+        2.8,
         "the trial model is the generated rifleman"
     );
     // The book walks those shapes at that speed.
     let mut book = sf_game::anim_book::AnimBook::new(look.clone(), 0.05);
     book.set_strides(strides.clone());
-    assert_eq!(book.stride_of(strides[0].0), 1.296);
+    assert_eq!(book.stride_of(strides[0].0), 2.8);
+}
+
+#[test]
+fn the_book_of_a_run_has_the_stride_of_the_trial_model_only_for_the_trial() {
+    use sf_game::anim_book::new_book;
+    let look = AnimLook::embedded();
+    let defs = UnitDefs::embedded();
+    let trial = with_trial(&defs);
+    let (roster, _) = scene(&trial);
+    let kind = Kind(defs.kind_of(&look.trial.role).unwrap());
+    let with = new_book(true, Some(&roster), 0.05);
+    let without = new_book(false, Some(&roster), 0.05);
+    let none = new_book(true, None, 0.05);
+    for faction in [None, Some(Faction::Meridian), Some(Faction::Veyran)] {
+        let shape = roster.shape_for(kind, faction).unwrap();
+        assert_eq!(with.stride_of(shape), 2.8);
+        assert_eq!(without.stride_of(shape), look.stride_speed);
+        assert_eq!(none.stride_of(shape), look.stride_speed);
+    }
 }

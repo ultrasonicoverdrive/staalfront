@@ -2467,7 +2467,8 @@ pub mod skinned_writer {
     /// The trial rig of WP11.7e-2: a blocky figure of seven joints with the four clips of the unit
     /// animation convention (`idle`, `walk`, `fire`, `die`; `docs/conventions.md` section 12),
     /// written by this code and by nothing else (no external mesh, no Blender): the dev look entry
-    /// `sf_game --anim-trial` draws a rifleman with it, `assets/dev_anim_v1/trial_rig.glb` is its
+    /// `sf_game --anim-trial` drew a rifleman with it until WP11.7f-0 (now the generated MakeHuman
+    /// rifleman; this rig stays for the engine tests), `assets/dev_anim_v1/trial_rig.glb` is its
     /// output byte for byte (a test compares them).
     ///
     /// Metres, the front along `+X`, the right side `+Z`, the feet at `y = 0` in the bind pose, about

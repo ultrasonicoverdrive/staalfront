@@ -8,13 +8,16 @@
     // its ground speed divided by this, clamped to `walk_rate_min..=walk_rate_max`, so a unit that
     // crawls does not freeze and a very fast one does not blur.
     stride_speed: 1.9,
-    // The same per model (WP11.7f-0), by the file name of models.ron: the trial rig keeps 1.9 m/s; the
-    // generated walk of the MakeHuman rifleman plants a foot 0.70 m over 0.6 of 0.9 s = 1.296 m/s
+    // The same per model (WP11.7f-0), keyed by the path of the file relative to assets/ (the pack's
+    // directory and the file of models.ron; a key that names no such file fails a test). The trial rig
+    // keeps 1.9 m/s. The `walk` clip of the MakeHuman rifleman is a jog that plants a foot 0.756 m over
+    // 0.45 of 0.6 s = 2.8 m/s, which is the speed of the rifleman of unit_defs.ron on open ground (0.7
+    // cells/s of 4 m), so it plays at rate 1.0 there, 1.1 on a road and 0.8 on ore, never clamped
     // (`sf_render::glb::rifleman_clips`, pinned by tests/rifleman_clips.rs). A model not listed uses
     // `stride_speed`.
     stride_speeds: {
         "dev_anim_v1/trial_rig.glb": 1.9,
-        "dev_anim_v1/meridian_rifleman_anim.glb": 1.296,
+        "dev_anim_v1/meridian_rifleman_anim.glb": 2.8,
     },
     walk_rate_min: 0.5,
     walk_rate_max: 2.0,

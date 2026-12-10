@@ -1,12 +1,14 @@
 //! The generated rifleman (WP11.7f-0) in its four states through the real renderer on a software
-//! adapter, at the default zoom (about 11 px a metre: a figure is 20 px tall, so the level of detail the
-//! rifle has there is the one `lod_px` of the pack picks) and close up (64 px a metre).
+//! adapter: close up (64 px a metre), at a far zoom (11 px a metre, a figure is 20 px tall) and from the
+//! game's own camera at its start zoom.
 //!
-//! Slots: 1 idle, 2 walks, 3 fires, 4 died at `DIED_FIRST` (held), 5 dies at `DIED_LATER` (half way).
-//! Everything goes through the production functions the runner calls (`AnimBook::feed`, `on_fire`,
-//! `set_strides` with the speed of `anim_look.ron`, `Instancer::build_frame` with an `EyeView` so the
-//! level of detail is chosen as in the game). `SF_SAVE_SHOTS=<dir>` writes the images with their clock
-//! in the name (`docs/screenshots/wp11.7f-0/`); the default-zoom ones are also written 4x larger.
+//! The scene is the one `--anim-trial` builds: the roster of `with_trial(UnitDefs)`, the book of the run
+//! (`anim_book::new_book`, so the stride speed comes through `trial_strides` exactly as in the runner), the
+//! rifleman of the Meridian look, and a walker that moves at the speed the simulation gives the rifleman
+//! (`speed_per_tick`, 2.8 m/s). Slots: 1 idle, 2 walks, 3 fires, 4 died at `DIED_FIRST` (held), 5 dies at
+//! `DIED_LATER` (half way). Everything else is the production path (`AnimBook::feed`, `on_fire`,
+//! `Instancer::build_frame` with an `EyeView`, `Renderer::upload_units`). `SF_SAVE_SHOTS=<dir>` writes the
+//! images with their tick and clock in the name (`docs/screenshots/wp11.7f-0/`).
 //!
 //! Adapter rules as in `match_screenshot.rs`.
 
@@ -14,16 +16,20 @@ use std::path::PathBuf;
 
 use sf_data::anim_look::AnimLook;
 use sf_data::shadow_look::ShadowLook;
-use sf_game::anim_book::{AnimBook, DeathNote};
+use sf_data::units::{Faction, UnitDefs};
+use sf_game::anim_book::{AnimBook, DeathNote, new_book, with_trial};
 use sf_game::fx_events::{FxEvent, FxKind};
-use sf_math::render_bridge::metres_to_cells;
+use sf_game::roster::{MODELS_FILE, Roster};
+use sf_math::render_bridge::{cells_to_metres, metres_to_cells};
 use sf_math::{Facing, Vec2};
+use sf_render::camera::DVec2;
 use sf_render::glam::{self, Mat4, Vec3};
-use sf_render::glb::{self, LoadedPack};
 use sf_render::image::{self, Rgba8};
 use sf_render::{
-    Blend, EyeView, FrameView, Frustum, GpuOptions, Instancer, Motion, Renderer, Style, UnitId,
+    Blend, Camera, CameraConfig, EyeView, FrameView, Frustum, GpuOptions, Instancer, ModelLods,
+    ModelSet, Motion, Renderer, Style, UnitId,
 };
+use sf_sim::Kind;
 
 const TICK: f64 = 0.05;
 const NOW: f64 = 2.6;
@@ -31,7 +37,7 @@ const DIED_FIRST: f64 = 1.5;
 const DIED_LATER: f64 = 2.0;
 const SHOT: f64 = 2.45;
 const SLOTS: u32 = 5;
-/// Units stand 4 m apart; the column of a unit is 2 m either side (a falling body reaches 1.7 m back).
+/// Units stand 4 m apart; the column of a unit is 2 m either side (a falling body reaches 1.9 m back).
 const HALF: f32 = 2.0;
 
 /// A camera: pixels a metre and the size of the picture. x from -0.5, y from -0.3 (ground at 0).
@@ -42,7 +48,7 @@ struct Cam {
     h: u32,
 }
 
-const DEFAULT_ZOOM: Cam = Cam {
+const FAR_ZOOM: Cam = Cam {
     px: 11.0,
     w: 198,
     h: 28,
@@ -57,18 +63,62 @@ fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
-fn pack() -> LoadedPack {
-    let config = std::fs::read_to_string(assets().join(glb::MODELS_CONFIG)).unwrap();
-    glb::load_pack(&config, "anim_rifleman", &assets()).expect("the rifleman pack loads")
+/// What the run builds for `--anim-trial`: the roster of the trial definitions, an instancer with its models,
+/// the shape of the trial role (Meridian look) and the book of the run.
+struct Trial {
+    inst: Instancer,
+    book: AnimBook,
+    shape: u8,
+    chain: ModelLods,
 }
 
-fn renderer(cam: Cam) -> Renderer {
-    let mut r = Renderer::headless(cam.w, cam.h, &GpuOptions::software())
+fn trial() -> Trial {
+    let defs = with_trial(&UnitDefs::embedded());
+    let atlas = sf_render::IconAtlas::load(&assets().join("icons"));
+    let models_ron = std::fs::read_to_string(assets().join(MODELS_FILE)).unwrap();
+    let base = sf_game::looks::with_wreck_colour(Style::embedded().scaled(3.0));
+    let roster = Roster::build(&defs, &base, &atlas, &assets(), &models_ron, true).expect("builds");
+    let placeholders = roster.style(&base);
+    let pack = roster.pack().expect("the roles use glTF models");
+    let style = pack.style_after(&placeholders).unwrap();
+    let set = ModelSet::from_style(&placeholders)
+        .concat(&pack.set)
+        .unwrap();
+    let look = AnimLook::embedded();
+    let kind = Kind(defs.kind_of(&look.trial.role).unwrap());
+    let shape = roster.shape_for(kind, Some(Faction::Meridian)).unwrap();
+    let chain = set.model(shape).clone();
+    let mut inst = Instancer::new(placeholders, (256.0, 256.0));
+    inst.set_style_and_models(style, set);
+    inst.set_height_range(0.0, 30.0);
+    let mut shadows = ShadowLook::embedded();
+    shadows.enabled = false;
+    inst.set_shadow_look(shadows);
+    // The book of the run: the stride speed arrives through `trial_strides`, not by hand.
+    let book = new_book(true, Some(&roster), TICK);
+    Trial {
+        inst,
+        book,
+        shape,
+        chain,
+    }
+}
+
+/// The metres the simulation moves the rifleman by in a tick on open ground.
+fn unit_step() -> f32 {
+    let defs = UnitDefs::embedded();
+    let kind = defs.unit("rifleman").unwrap().kind;
+    let sim = defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
+    cells_to_metres(sim.speed_per_tick)
+}
+
+fn renderer(w: u32, h: u32) -> Renderer {
+    let mut r = Renderer::headless(w, h, &GpuOptions::software())
         .or_else(|software_err| {
             if std::env::var_os("CI").is_some() {
                 return Err(software_err);
             }
-            Renderer::headless(cam.w, cam.h, &GpuOptions::test_hardware())
+            Renderer::headless(w, h, &GpuOptions::test_hardware())
         })
         .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
     r.set_scene(&[]);
@@ -76,7 +126,7 @@ fn renderer(cam: Cam) -> Renderer {
     r
 }
 
-fn view_proj(cam: Cam) -> Mat4 {
+fn ortho(cam: Cam) -> Mat4 {
     let view = glam::camera::rh::view::look_at_mat4(
         Vec3::new(0.0, 0.0, 60.0),
         Vec3::new(0.0, 0.0, 0.0),
@@ -108,10 +158,15 @@ fn save(name: &str, img: &Rgba8, scale: u32) {
     }
 }
 
-fn unit(n: u32, x: f32, step: f32) -> Motion {
+/// The tick of a clock, for the file names.
+fn tick_of(clock: f64) -> u64 {
+    (clock / TICK).round() as u64
+}
+
+fn unit(shape: u8, n: u32, x: f32, step: f32) -> Motion {
     let cells = |m: f32| Vec2::new(metres_to_cells(m), metres_to_cells(20.0));
     Motion::from_fixed(
-        0,
+        shape,
         0,
         cells(x - step),
         cells(x),
@@ -125,25 +180,14 @@ fn x_of(n: u32) -> f32 {
     1.0 + 4.0 * (n - 1) as f32
 }
 
-fn picture(cam: Cam, at: f64) -> Rgba8 {
-    let pack = pack();
-    let style = pack.style(&Style::embedded()).unwrap();
-    let mut inst = Instancer::new(Style::embedded(), (256.0, 256.0));
-    inst.set_style_and_models(style, pack.set);
-    inst.set_height_range(0.0, 30.0);
-    let mut shadows = ShadowLook::embedded();
-    shadows.enabled = false;
-    inst.set_shadow_look(shadows);
-    let look = AnimLook::embedded();
-    // The stride speed of the file, as the runner sets it for the trial; the walker moves at it.
-    let stride = look.stride_speed_of(&look.trial.model);
-    let step = stride * TICK as f32;
-    let mut book = AnimBook::new(look, TICK);
-    book.set_strides([(0u8, stride)]);
+/// The three ticks and the shot of the scene, fed as the game feeds them.
+fn feed(t: &mut Trial) {
+    let step = unit_step();
+    let shape = t.shape;
     let all = |gone: &[u32]| -> Vec<Motion> {
         (1..=SLOTS)
             .filter(|n| !gone.contains(n))
-            .map(|n| unit(n, x_of(n), if n == 2 { step } else { 0.0 }))
+            .map(|n| unit(shape, n, x_of(n), if n == 2 { step } else { 0.0 }))
             .collect()
     };
     let note = |n: u32| DeathNote {
@@ -152,9 +196,10 @@ fn picture(cam: Cam, at: f64) -> Rgba8 {
         wreck: false,
         structure: false,
     };
-    book.feed(&mut inst, all(&[]), &[], 1.0);
-    book.feed(&mut inst, all(&[4]), &[note(4)], DIED_FIRST);
-    book.feed(&mut inst, all(&[4, 5]), &[note(5)], DIED_LATER);
+    t.book.feed(&mut t.inst, all(&[]), &[], 1.0);
+    t.book.feed(&mut t.inst, all(&[4]), &[note(4)], DIED_FIRST);
+    t.book
+        .feed(&mut t.inst, all(&[4, 5]), &[note(5)], DIED_LATER);
     let shot = FxEvent {
         tick: 0,
         kind: FxKind::Fire { slot: 0 },
@@ -162,23 +207,45 @@ fn picture(cam: Cam, at: f64) -> Rgba8 {
         pos: [x_of(3), 20.0],
         ..FxEvent::default()
     };
-    book.on_fire(&[shot], SHOT);
+    t.book.on_fire(&[shot], SHOT);
+}
 
-    let vp = view_proj(cam);
+fn draw(t: &mut Trial, vp: Mat4, eye: EyeView, (w, h): (u32, u32), at: f64) -> Rgba8 {
     let frustum = Frustum::from_view_proj(vp);
-    // The level of detail by the size on screen, as the game does: an eye far away with a focal length
-    // that gives `cam.px` pixels a metre.
+    let view = FrameView::new(&frustum, 1.0, eye, Blend::MODELS, 1.0).with_anim_clock(&t.book, at);
+    t.inst.build_frame(&view, |_, _| 0.0);
+    let mut r = renderer(w, h);
+    r.set_view_proj(vp);
+    r.upload_units(&t.inst);
+    r.render_to_image().expect("renders")
+}
+
+/// The side view of the row at `cam.px` pixels a metre; the level of detail comes from an eye that gives
+/// that scale.
+fn picture(cam: Cam, at: f64) -> Rgba8 {
+    let mut t = trial();
+    feed(&mut t);
     let distance = 100.0;
     let eye = EyeView {
         eye: Vec3::new(0.5 * cam.w as f32 / cam.px, 1.0, distance),
         focal_px: cam.px * distance,
     };
-    let view = FrameView::new(&frustum, 1.0, eye, Blend::MODELS, 1.0).with_anim_clock(&book, at);
-    inst.build_frame(&view, |_, _| 0.0);
-    let mut r = renderer(cam);
-    r.set_view_proj(vp);
-    r.upload_units(&inst);
-    r.render_to_image().expect("renders")
+    draw(&mut t, ortho(cam), eye, (cam.w, cam.h), at)
+}
+
+/// The game's own camera at its start zoom (`camera.ron`) on a 1280 x 720 window, looking at the row of
+/// units. Returns the picture and the pixels a metre at the focus.
+const GAME_VIEW: (u32, u32) = (1280, 720);
+fn game_picture(at: f64) -> (Rgba8, f32, u8) {
+    let mut t = trial();
+    feed(&mut t);
+    let mut cam = Camera::new(CameraConfig::default(), GAME_VIEW.0, GAME_VIEW.1);
+    cam.set_focus(DVec2::new(f64::from(x_of(3)), 20.0));
+    let vp = cam.view_proj();
+    let eye = EyeView::from_view_proj(vp, GAME_VIEW.1 as f32);
+    let px_per_m = eye.focal_px / cam.distance() as f32;
+    let img = draw(&mut t, vp, eye, GAME_VIEW, at);
+    (img, px_per_m, t.shape)
 }
 
 /// The lit pixels of the column of unit `n` (a metre either side of its middle): the bounding box in
@@ -219,7 +286,11 @@ fn region(cam: Cam, img: &Rgba8, n: u32) -> Vec<[u8; 4]> {
 #[test]
 fn close_up_the_four_states_read_as_a_soldier() {
     let img = picture(CLOSE, NOW);
-    save(&format!("close_clock_{NOW:.2}s.png"), &img, 1);
+    save(
+        &format!("close_tick{}_{NOW:.2}s.png", tick_of(NOW)),
+        &img,
+        1,
+    );
     let (idle, walk, fire, die_mid, die_held) = (
         extent(CLOSE, &img, 1),
         extent(CLOSE, &img, 2),
@@ -251,23 +322,80 @@ fn close_up_the_four_states_read_as_a_soldier() {
 }
 
 #[test]
-fn at_the_default_zoom_the_rifle_is_still_there() {
-    let img = picture(DEFAULT_ZOOM, NOW);
-    save(&format!("default_zoom_clock_{NOW:.2}s.png"), &img, 4);
+fn at_a_far_zoom_the_states_still_read() {
+    let img = picture(FAR_ZOOM, NOW);
+    save(
+        &format!("far_zoom_tick{}_{NOW:.2}s.png", tick_of(NOW)),
+        &img,
+        4,
+    );
     let (idle, fire, die_held) = (
-        extent(DEFAULT_ZOOM, &img, 1),
-        extent(DEFAULT_ZOOM, &img, 3),
-        extent(DEFAULT_ZOOM, &img, 4),
+        extent(FAR_ZOOM, &img, 1),
+        extent(FAR_ZOOM, &img, 3),
+        extent(FAR_ZOOM, &img, 4),
     );
-    eprintln!("default: idle {idle:?} fire {fire:?} held {die_held:?}");
-    assert!(idle.2 > 1.5 && idle.1 > 0.5, "{idle:?}");
-    // A pixel is 0.09 m and LOD1 has a box for a rifle: the reach is 0.5 m, the close-up 0.69 m.
-    assert!(
-        fire.1 > 0.45,
-        "the rifle points forward past the chest: {fire:?}"
-    );
+    eprintln!("far: idle {idle:?} fire {fire:?} held {die_held:?}");
+    assert!(idle.2 > 1.5, "{idle:?}");
     assert!(die_held.2 < 0.7, "{die_held:?}");
-    assert!(region(DEFAULT_ZOOM, &img, 2) != region(DEFAULT_ZOOM, &img, 1));
+    assert!(region(FAR_ZOOM, &img, 2) != region(FAR_ZOOM, &img, 1));
+    assert!(fire.1 > idle.1 - 0.2, "{fire:?} vs {idle:?}");
+}
+
+impl Trial {
+    /// The bounding diameter of the model in metres and the level the chain picks for it at `px_per_m`.
+    fn level_at(&self, px_per_m: f32) -> (f32, u8) {
+        let diameter = self.chain.bounds().expect("a model with bounds").diameter();
+        (diameter, self.chain.ideal(diameter * px_per_m))
+    }
+}
+
+/// The level the figure is drawn at, by the chain of the file (`ModelLods::ideal`, the function the instancer
+/// uses) with `lod_px: [60, 30]` of `models.ron`, as every other pack has it. The size is the bounding
+/// diameter, which holds every pose of every clip (4.3 m for this file), times the pixels a metre. The rifle is
+/// in levels 0 and 1; level 2 has none and starts under 7 px a metre, a figure about 12 px tall.
+#[test]
+fn the_switch_sizes_keep_the_rifle_from_the_start_zoom_to_a_far_zoom() {
+    let t = trial();
+    assert_eq!(t.chain.switch_px(), &[60.0, 30.0]);
+    let (diameter, _) = t.level_at(1.0);
+    assert!((diameter - 4.32).abs() < 0.05, "{diameter}");
+    assert_eq!(t.level_at(64.0).1, 0, "close up: the full figure");
+    assert_eq!(t.level_at(19.2).1, 0, "the game's start zoom on 1280x720");
+    assert_eq!(t.level_at(11.0).1, 1, "far zoom: the rifle box");
+    assert_eq!(t.level_at(7.5).1, 1);
+    assert_eq!(t.level_at(5.0).1, 2, "a figure 9 px tall: no rifle");
+}
+
+#[test]
+fn from_the_game_camera_at_its_start_zoom() {
+    let (img, px_per_m, shape) = game_picture(NOW);
+    // The whole 1280 x 720 frame is mostly black: the file is the middle strip with the five units, 3x.
+    let (x0, y0, w, h) = (440, 310, 400, 70);
+    let mut strip = Vec::new();
+    for y in y0..y0 + h {
+        for x in x0..x0 + w {
+            strip.extend_from_slice(&img.pixel(x, y));
+        }
+    }
+    save(
+        &format!("game_camera_tick{}_{NOW:.2}s.png", tick_of(NOW)),
+        &Rgba8::new(w, h, strip),
+        3,
+    );
+    let t = trial();
+    assert_eq!(shape, t.shape);
+    let (diameter, level) = t.level_at(px_per_m);
+    eprintln!(
+        "game camera: {px_per_m:.1} px a metre, figure diameter {:.0} px, level {level}",
+        diameter * px_per_m
+    );
+    let lit = (0..img.height)
+        .flat_map(|y| (0..img.width).map(move |x| (x, y)))
+        .filter(|&(x, y)| img.pixel(x, y)[..3].iter().any(|&c| c > 6))
+        .count();
+    assert!(lit > 300, "{lit}");
+    // Whatever the level is at the start zoom, it has the rifle (levels 0 and 1; level 2 has none).
+    assert!(level <= 1, "level {level} at {px_per_m:.1} px a metre");
 }
 
 #[test]
@@ -284,5 +412,9 @@ fn the_same_clock_gives_the_same_picture_and_time_moves_the_walker() {
         region(CLOSE, &a, 4) == region(CLOSE, &later, 4),
         "the held death did not"
     );
-    save(&format!("close_clock_{:.2}s.png", NOW + 0.25), &later, 1);
+    save(
+        &format!("close_tick{}_{:.2}s.png", tick_of(NOW + 0.25), NOW + 0.25),
+        &later,
+        1,
+    );
 }

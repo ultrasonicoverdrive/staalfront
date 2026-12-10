@@ -67,6 +67,67 @@ fn joint_at(rig: &rc::Rig, b: &BakedAnimation, clip: &str, frame: u32, name: &st
         .transform_point3(rig.bind_position(node))
 }
 
+/// Whether two generated files are the same file up to the last bits of the floats they hold. The generator
+/// uses `sin`, `cos`, `powf`, `slerp` and `from_rotation_arc` of f32, which a platform's maths library may round
+/// differently in the last place, so the compare is on values, not bytes: the JSON (with the `min`/`max` of the
+/// accessors, which follow the floats, cleared) equal, every byte outside the float accessors equal (indices,
+/// the texture, the skin's integers), and every float of the float accessors within `1e-5`. Returns why not.
+fn same_file(a: &[u8], b: &[u8]) -> Result<(), String> {
+    let (ga, gb) = (
+        gltf::Gltf::from_slice(a).map_err(|e| e.to_string())?,
+        gltf::Gltf::from_slice(b).map_err(|e| e.to_string())?,
+    );
+    let (mut ja, mut jb) = (
+        ga.document.clone().into_json(),
+        gb.document.clone().into_json(),
+    );
+    for acc in ja.accessors.iter_mut().chain(jb.accessors.iter_mut()) {
+        acc.min = None;
+        acc.max = None;
+    }
+    if gltf::json::serialize::to_string(&ja).unwrap()
+        != gltf::json::serialize::to_string(&jb).unwrap()
+    {
+        return Err("the JSON differs".into());
+    }
+    let (ba, bb) = (ga.blob.as_deref().unwrap(), gb.blob.as_deref().unwrap());
+    if ba.len() != bb.len() {
+        return Err(format!("blob {} against {} bytes", ba.len(), bb.len()));
+    }
+    let mut float_bytes = vec![false; ba.len()];
+    for acc in ga.document.accessors() {
+        if acc.data_type() != gltf::accessor::DataType::F32 {
+            continue;
+        }
+        let view = acc.view().ok_or("an accessor without a view")?;
+        let start = view.offset() + acc.offset();
+        let len = acc.count() * acc.size();
+        for (i, (x, y)) in ba[start..start + len]
+            .chunks_exact(4)
+            .zip(bb[start..start + len].chunks_exact(4))
+            .enumerate()
+        {
+            let (x, y) = (
+                f32::from_le_bytes(x.try_into().unwrap()),
+                f32::from_le_bytes(y.try_into().unwrap()),
+            );
+            if (x - y).abs() > 1e-5 {
+                return Err(format!(
+                    "accessor {} float {i}: {x} against {y}",
+                    acc.index()
+                ));
+            }
+        }
+        float_bytes[start..start + len].fill(true);
+    }
+    for (i, covered) in float_bytes.iter().enumerate() {
+        if !covered && ba[i] != bb[i] {
+            return Err(format!("byte {i} outside the float accessors differs"));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn the_shipped_file_is_what_the_generator_writes() {
     let bytes = generated();
@@ -75,12 +136,58 @@ fn the_shipped_file_is_what_the_generator_writes() {
         std::fs::write(&path, &bytes).unwrap();
     }
     let shipped = std::fs::read(&path).expect("assets/dev_anim_v1/meridian_rifleman_anim.glb");
-    assert!(
-        shipped == bytes,
-        "the shipped file differs from the generator (SF_WRITE_ANIM=1 rewrites it)"
-    );
-    // The generator is deterministic.
+    // Equal up to the last bits of the floats (see `same_file`): the compare does not depend on which maths
+    // library rounds `sin` and `cos` (Windows CI), and a change of any pose, name, index or pixel fails it.
+    if let Err(why) = same_file(&shipped, &bytes) {
+        panic!("the shipped file differs from the generator ({why}; SF_WRITE_ANIM=1 rewrites it)");
+    }
+    // On the machine that wrote it the file is also the same byte for byte, and the generator is deterministic.
     assert!(bytes == generated());
+}
+
+/// The compare is not blind: a float moved by more than the tolerance, a changed integer and a changed name
+/// each make it fail, a change in the last bit does not.
+#[test]
+fn the_tolerant_compare_sees_what_it_should() {
+    let good = generated();
+    assert!(same_file(&good, &good).is_ok());
+    let gltf = gltf::Gltf::from_slice(&good).unwrap();
+    // The blob starts after the 12-byte header, the JSON chunk and the 8-byte BIN chunk header.
+    let json_len = u32::from_le_bytes(good[12..16].try_into().unwrap()) as usize;
+    let blob0 = 12 + 8 + json_len + 8;
+    let blob = gltf.blob.as_deref().unwrap();
+    assert_eq!(&good[blob0..blob0 + blob.len()], blob);
+    // A float accessor of the animation: the output of the first rotation channel.
+    let anim = gltf.document.animations().next().unwrap();
+    let out = anim.samplers().next().unwrap().output();
+    let at = blob0 + out.view().unwrap().offset() + out.offset();
+    let bump = |delta: f32| {
+        let mut t = good.clone();
+        let v = f32::from_le_bytes(t[at..at + 4].try_into().unwrap()) + delta;
+        t[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        t
+    };
+    assert!(
+        same_file(&good, &bump(2e-6)).is_ok(),
+        "a tiny change is the same file"
+    );
+    assert!(
+        same_file(&good, &bump(1e-3)).is_err(),
+        "a real change is not"
+    );
+    // A byte inside the texture image.
+    let mut t = good.clone();
+    let image = gltf.document.images().next().unwrap();
+    let gltf::image::Source::View { view, .. } = image.source() else {
+        panic!("an embedded image");
+    };
+    t[blob0 + view.offset() + view.length() / 2] ^= 1;
+    assert!(same_file(&good, &t).is_err());
+    // A name in the JSON.
+    let mut t = good.clone();
+    let name = good.windows(6).position(|w| w == b"\"idle\"").unwrap();
+    t[name + 1] = b'I';
+    assert!(same_file(&good, &t).is_err());
 }
 
 #[test]
@@ -112,22 +219,22 @@ fn the_clips_have_the_names_lengths_and_frames_of_the_convention() {
         .iter()
         .map(|c| (c.name.as_str(), c.start, c.frames))
         .collect();
-    // idle 2.0 s = 60 frames, walk 0.9 s = 27, fire 0.4 s = 12, die 1.1 s = 33; row 0 is the rest pose.
+    // idle 2.0 s = 60 frames, walk 0.6 s = 18, fire 0.4 s = 12, die 1.1 s = 33; row 0 is the rest pose.
     assert_eq!(
         clips,
         vec![
             ("idle", 1, 60),
-            ("walk", 62, 27),
-            ("fire", 90, 12),
-            ("die", 103, 33)
+            ("walk", 62, 18),
+            ("fire", 81, 12),
+            ("die", 94, 33)
         ]
     );
     assert_eq!(rc::CLIPS, ["idle", "walk", "fire", "die"]);
-    assert_eq!(rc::CLIP_SECONDS, [2.0, 0.9, 0.4, 1.1]);
+    assert_eq!(rc::CLIP_SECONDS, [2.0, 0.6, 0.4, 1.1]);
     for (c, s) in b.clips.iter().zip(rc::CLIP_SECONDS) {
         assert!((c.duration - s).abs() < 1e-5, "{}", c.name);
     }
-    assert_eq!((b.width(), b.height()), (159, 137));
+    assert_eq!((b.width(), b.height()), (159, 128));
 }
 
 #[test]
@@ -227,8 +334,14 @@ fn the_loops_close_exactly_and_the_one_shots_end_where_they_should() {
     assert!(end.x < -1.2 && end.y < 0.5, "{end:?}");
     // The first frame of the death is the first frame of the idle (it starts from the ready pose).
     assert!((pos("die", 0) - pos("idle", 0)).length() < 0.01);
-    // The death holds its last key exactly (a one-shot).
-    assert_eq!(pos("die", 33), pos("die", 33));
+    // The death comes to rest: the head moves under 4 cm between the last two frames (measured 3.0 cm, the mid-death rate is about 10 cm) (a one-shot that holds).
+    let rest = (pos("die", 33) - pos("die", 32)).length();
+    assert!(rest < 0.04, "{rest}");
+    // The shot ends shouldered: the right hand is 15 cm or more higher than at the ready pose it began at.
+    let (rig, hand) = (rig(), |f: u32| joint_at(&rig(), b, "fire", f, "hand_r"));
+    let lift = hand(12).y - hand(0).y;
+    assert!(lift > 0.15, "{lift}");
+    let _ = rig;
 }
 
 #[test]
@@ -237,7 +350,7 @@ fn the_ik_reaches_its_targets() {
     // Legs plant the feet to the millimetre, hands sit on the rifle to 2 cm (the left arm reaches across).
     let mut worst_foot = 0.0_f32;
     let mut worst_hand = 0.0_f32;
-    for clip in 0..3 {
+    for clip in 0..4 {
         let mut clip_hand = 0.0_f32;
         for frame in 0..=rc::frames_of(clip) {
             for (name, miss) in rc::pose_at(&rig, clip, frame).misses() {
@@ -256,91 +369,153 @@ fn the_ik_reaches_its_targets() {
     assert!(worst_hand < 0.02, "{worst_hand}");
 }
 
+/// The speed of the rifleman of `unit_defs.ron` on open ground, metres per second: what the simulation moves
+/// it by each tick (`speed_per_tick`, cells) in metres, at 20 ticks a second (`TICKS_PER_SECOND` of `sf_sim`,
+/// which this crate does not depend on). The clip must be planted at this (a walk rate of 1.0 on grass).
+fn unit_speed() -> f32 {
+    let defs = sf_data::units::UnitDefs::embedded();
+    let kind = defs.unit("rifleman").unwrap().kind;
+    let sim = defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
+    sf_math::render_bridge::cells_to_metres(sim.speed_per_tick) * 20.0
+}
+
 #[test]
-fn the_walk_plants_the_foot_and_the_stride_is_what_the_numbers_say() {
+fn the_walk_plants_both_feet_at_the_speed_of_the_unit() {
     let rig = rig();
     let m = load(&generated());
     let b = baked(&m);
-    let seconds = rc::CLIP_SECONDS[1];
     let frames = rc::frames_of(1) as u32;
-    // The planted ball of the right foot: the frames where it is on the ground.
-    let ball: Vec<Vec3> = (0..frames)
-        .map(|f| joint_at(&rig, b, "walk", f, "ball_r"))
-        .collect();
-    let planted: Vec<u32> = (0..frames)
-        .filter(|&f| ball[f as usize].y < 0.0085)
-        .collect();
-    // The foot is flat on the ground for the first 11 of its 17 stance frames (0.6 of 27); then the heel
-    // comes up and the ball lifts a little so that the toes stay on the ground.
-    assert_eq!(planted, (0..11).collect::<Vec<u32>>());
-    let first = planted[0] as usize;
-    let last = *planted.last().unwrap() as usize;
-    let travel = ball[first].x - ball[last].x;
-    let span = (last - first) as f32 / 30.0;
-    let speed = travel / span;
-    eprintln!("stance travel {travel:.4} m in {span:.4} s = {speed:.4} m/s");
-    // The speed the walk is planted at, measured on the baked joints, is the one the generator says.
-    assert!((speed - rc::walk_stride_speed()).abs() < 0.01, "{speed}");
-    let stride = speed * seconds;
-    eprintln!("stride per clip {stride:.4} m");
-    assert!((stride - rc::walk_stride_metres()).abs() < 0.01);
-    // Foot slide: in the ground frame (the body moves at the stride speed of the config) the planted ball
-    // does not move. Per frame, and for the heel and toe vertices while the foot is flat.
+    assert_eq!(frames, 18);
     let configured = sf_data::anim_look::AnimLook::embedded()
         .stride_speed_of("dev_anim_v1/meridian_rifleman_anim.glb");
-    let ground = |f: usize| ball[f].x + configured * f as f32 / 30.0;
-    let all_stance: Vec<f32> = (0..17usize)
-        .map(|f| ball[f].x + configured * f as f32 / 30.0)
-        .collect();
-    let stance_slide = all_stance.iter().cloned().fold(f32::MIN, f32::max)
-        - all_stance.iter().cloned().fold(f32::MAX, f32::min);
-    eprintln!(
-        "ball slide over the whole stance incl. heel lift: {:.2} cm",
-        stance_slide * 100.0
-    );
-    assert!(stance_slide < 0.03, "{stance_slide}");
-    let xs: Vec<f32> = planted.iter().map(|&f| ground(f as usize)).collect();
-    let slide =
-        xs.iter().cloned().fold(f32::MIN, f32::max) - xs.iter().cloned().fold(f32::MAX, f32::min);
-    eprintln!(
-        "ball slide over the stance at {configured} m/s: {:.2} cm",
-        slide * 100.0
-    );
-    assert!(slide < 0.01, "{slide}");
-    // The lowest foot vertex while the foot is flat (the first third of the stance) also stays put.
+    // The clip is planted at the speed the unit really moves at, so the walk rate is 1.0 and nothing is clamped.
+    assert!((unit_speed() - 2.8).abs() < 1e-3, "{}", unit_speed());
+    assert!((configured - unit_speed()).abs() < 0.005, "{configured}");
+    let look = sf_data::anim_look::AnimLook::embedded();
+    assert!((look.walk_rate_at(configured, unit_speed()) - 1.0).abs() < 0.002);
+    // On a road (x 1.1) and on ore (x 0.8) the rate stays inside the range (not clamped).
+    for mult in [0.8_f32, 1.1] {
+        let rate = look.walk_rate_at(configured, unit_speed() * mult);
+        assert!(
+            rate > look.walk_rate_min && rate < look.walk_rate_max,
+            "{rate}"
+        );
+        assert!((rate - mult).abs() < 0.003, "{rate}");
+    }
     let mesh = skin_mesh(&m, 0);
-    let right_foot = rig.node("foot_r");
     let (joints, _) = rig.skin();
-    let fj = joints.iter().position(|&n| n == right_foot).unwrap() as u8;
-    let heel = (0..mesh.vertices.len())
-        .filter(|&i| mesh.skin[i].joints[0] == fj && mesh.skin[i].weights[0] > 200)
-        .min_by(|&a, &c| {
-            mesh.vertices[a].position[1]
-                .partial_cmp(&mesh.vertices[c].position[1])
-                .unwrap()
-        })
-        .expect("a foot vertex");
-    let flat: Vec<u32> = planted.iter().copied().take(10).collect();
-    let hx: Vec<f32> = flat
-        .iter()
-        .map(|&f| {
-            skin_point(
-                b,
-                &mesh.skin[heel],
-                mesh.vertices[heel].position,
-                instance(b, "walk", f),
-            )
-            .x + configured * f as f32 / 30.0
-        })
-        .collect();
-    let hslide =
-        hx.iter().cloned().fold(f32::MIN, f32::max) - hx.iter().cloned().fold(f32::MAX, f32::min);
-    eprintln!(
-        "sole vertex slide over the flat phase: {:.2} cm",
-        hslide * 100.0
-    );
-    assert!(hslide < 0.02, "{hslide}");
-    // No part of the body is under the ground in any frame of the loops.
+    let mut worst_ball = 0.0_f32;
+    let mut worst_flat = 0.0_f32;
+    let mut worst_sole = 0.0_f32;
+    let mut worst_between = 0.0_f32;
+    for (side, ball_name, foot_name, shift) in [
+        ("right", "ball_r", "foot_r", 0u32),
+        ("left", "ball_l", "foot_l", frames / 2),
+    ] {
+        let ball: Vec<Vec3> = (0..frames)
+            .map(|f| joint_at(&rig, b, "walk", f, ball_name))
+            .collect();
+        // Stance frames of this foot: the cycle index k = (f + shift) % frames is below stance x frames.
+        let stance_len = (rc::WALK_STANCE * frames as f32).floor() as u32 + 1;
+        let stance: Vec<(u32, u32)> = (0..frames)
+            .map(|f| (f, (f + shift) % frames))
+            .filter(|&(_, k)| k < stance_len)
+            .collect();
+        assert_eq!(stance.len() as u32, stance_len, "{side}");
+        // The ground frame: the body moves at the configured speed, the planted ball must not.
+        let ground = |&(f, k): &(u32, u32)| ball[f as usize].x + configured * k as f32 / 30.0;
+        let span = |v: Vec<f32>| {
+            v.iter().cloned().fold(f32::MIN, f32::max) - v.iter().cloned().fold(f32::MAX, f32::min)
+        };
+        let whole = span(stance.iter().map(ground).collect());
+        let flat: Vec<(u32, u32)> = stance
+            .iter()
+            .copied()
+            .filter(|&(f, _)| ball[f as usize].y < 0.0085)
+            .collect();
+        let flat_slide = span(flat.iter().map(ground).collect());
+        eprintln!(
+            "{side}: stance {} frames, flat {} frames, ball slide flat {:.4} mm, whole stance {:.4} mm",
+            stance.len(),
+            flat.len(),
+            flat_slide * 1000.0,
+            whole * 1000.0
+        );
+        // Flat for the first 0.65 of the stance, then the heel comes up.
+        assert_eq!(flat.len(), 6, "{side}");
+        assert!(flat.iter().all(|&(_, k)| k < 6), "{side}");
+        worst_ball = worst_ball.max(whole);
+        worst_flat = worst_flat.max(flat_slide);
+        // The measured speed of the planted ball on the baked joints is the one the generator says.
+        let (first, last) = (flat[0], *flat.last().unwrap());
+        let speed = (ball[first.0 as usize].x - ball[last.0 as usize].x)
+            / ((last.1 - first.1) as f32 / 30.0);
+        assert!(
+            (speed - rc::walk_stride_speed()).abs() < 0.01,
+            "{side} {speed}"
+        );
+        // The lowest vertex of the foot (the sole) over the flat phase.
+        let foot = rig.node(foot_name);
+        let fj = joints.iter().position(|&n| n == foot).unwrap() as u8;
+        let heel = (0..mesh.vertices.len())
+            .filter(|&i| mesh.skin[i].joints[0] == fj && mesh.skin[i].weights[0] > 200)
+            .min_by(|&x, &y| {
+                mesh.vertices[x].position[1]
+                    .partial_cmp(&mesh.vertices[y].position[1])
+                    .unwrap()
+            })
+            .expect("a foot vertex");
+        let sole = span(
+            flat.iter()
+                .map(|&(f, k)| {
+                    skin_point(
+                        b,
+                        &mesh.skin[heel],
+                        mesh.vertices[heel].position,
+                        instance(b, "walk", f),
+                    )
+                    .x + configured * k as f32 / 30.0
+                })
+                .collect(),
+        );
+        eprintln!(
+            "{side}: sole vertex slide over the flat phase {:.4} mm",
+            sole * 1000.0
+        );
+        worst_sole = worst_sole.max(sole);
+        // The engine plays between the baked rows (a tick of 50 ms is 1.5 frames): the same vertex at every
+        // quarter frame of the flat phase, rows interpolated as the shader does.
+        let c = &b.clips[b.clip("walk").unwrap()];
+        let first_k = flat[0].1 as f32;
+        let last_k = flat.last().unwrap().1 as f32;
+        let start_frame = flat[0].0 as f32; // frame of the first flat sample
+        let mut between = Vec::new();
+        let mut q = 0.0_f32;
+        while first_k + q <= last_k + 1e-4 {
+            let inst = AnimInstance {
+                start: c.start,
+                frames: c.frames,
+                pos: (start_frame + q).rem_euclid(frames as f32),
+                _pad: 0,
+            };
+            let x = skin_point(b, &mesh.skin[heel], mesh.vertices[heel].position, inst).x
+                + configured * (first_k + q) / 30.0;
+            between.push(x);
+            q += 0.25;
+        }
+        let mid = span(between);
+        eprintln!(
+            "{side}: sole vertex slide at quarter frames {:.4} mm",
+            mid * 1000.0
+        );
+        worst_between = worst_between.max(mid);
+    }
+    // Measured 0.0005 mm on both feet (f32 noise), so 10 micrometres is just above it.
+    assert!(worst_flat < 1e-5, "flat {worst_flat}");
+    assert!(worst_sole < 1e-5, "sole {worst_sole}");
+    assert!(worst_ball < 1e-5, "whole stance {worst_ball}");
+    assert!(worst_between < 1e-5, "between rows {worst_between}");
+    // No part of the body is under the ground in any frame of the loops, and the flight has both feet up.
     for clip in ["idle", "walk"] {
         let n = b.clips[b.clip(clip).unwrap()].frames;
         for f in 0..=n {
@@ -362,12 +537,12 @@ fn the_walk_plants_the_foot_and_the_stride_is_what_the_numbers_say() {
 
 #[test]
 fn the_stride_numbers_are_pinned() {
-    assert_eq!(rc::WALK_STANCE, 0.6);
-    assert_eq!(rc::WALK_TRAVEL, 0.70);
-    assert_eq!(rc::WALK_FRONT, 0.42);
-    // 0.70 m over 0.6 of 0.9 s.
-    assert!((rc::walk_stride_speed() - 1.2963).abs() < 1e-3);
-    assert!((rc::walk_stride_metres() - 1.1667).abs() < 1e-3);
+    assert_eq!(rc::WALK_STANCE, 0.45);
+    assert_eq!(rc::WALK_TRAVEL, 0.756);
+    assert_eq!(rc::WALK_FRONT, 0.46);
+    // 0.756 m over 0.45 of 0.6 s = 2.8 m/s, a stride of 1.68 m per clip.
+    assert!((rc::walk_stride_speed() - 2.8).abs() < 1e-4);
+    assert!((rc::walk_stride_metres() - 1.68).abs() < 1e-3);
     // The config says the same, within the rounding of the file.
     let look = sf_data::anim_look::AnimLook::embedded();
     let v = look.stride_speed_of("dev_anim_v1/meridian_rifleman_anim.glb");
