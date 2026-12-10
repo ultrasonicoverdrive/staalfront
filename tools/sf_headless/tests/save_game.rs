@@ -1150,3 +1150,11 @@ fn read_log_refuses_every_cut_and_flip() {
     eprintln!("hand-made files: {agreed} alike, {left_out} left to the replay itself");
     assert!(agreed > 0);
 }
+
+/// The rules digest of `ai_raid` (a world without trigger rules) is the one of format 6: WP10.2c adds
+/// no byte to it (WP13.3b-2 migrates a v6 save by inserting the empty section `T` only).
+#[test]
+fn the_rules_digest_of_ai_raid_is_that_of_format_6() {
+    let fresh = load_scenario("ai_raid").build_fresh_world().unwrap();
+    assert_eq!(fresh.rules_digest(), 0xd113_2bd9_ff13_d3b8);
+}

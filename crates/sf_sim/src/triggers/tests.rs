@@ -952,12 +952,17 @@ fn every_state_field_and_the_rules_are_in_the_checksum() {
     assert!(!seen.contains(&both));
 }
 
+/// The gate of WP10.2a is gone (WP10.2c): a world with trigger rules saves and restores, at tick 0
+/// and after a step. The full round trip is in `world_events/saving.rs`.
 #[test]
-fn a_world_with_triggers_is_not_saved_yet() {
-    let mut w = plain(rules(&[], vec![]));
-    assert_eq!(w.save(), Err(SaveError::Unsupported("triggers")));
+fn a_world_with_triggers_saves() {
+    let fresh = || plain(rules(&[], vec![]));
+    let mut w = fresh();
+    let back = World::restore(fresh(), &w.save().unwrap()).unwrap();
+    assert_eq!(back, w);
     w.step();
-    assert_eq!(w.save(), Err(SaveError::Unsupported("triggers")));
+    let back = World::restore(fresh(), &w.save().unwrap()).unwrap();
+    assert_eq!(back.checksum(), w.checksum());
     let w = World::new(WorldConfig::new(7).with_map_size(40, 40)).unwrap();
     assert!(w.save().is_ok());
 }
