@@ -329,6 +329,13 @@ fn trigger_cases() -> Vec<Case> {
             |t, at, _| t.bound[0] = Some(EntityId::new(if at { 0 } else { 2 }, 0)),
         ),
         (
+            "a bound object that is not the object's owner and kind",
+            "bound owner",
+            // Object 2 is a rifleman of player 1 and unbound; past the bound it names the walker
+            // (slot 2, alive): a rifleman and a unit like object 2, but of player 0.
+            |t, at, _| t.bound[2] = if at { None } else { Some(EntityId::new(2, 0)) },
+        ),
+        (
             "two objects bound to one entity",
             "bound twice",
             // Object 1's id is stale (slot 1 was freed); past the bound object 2 has it too.
@@ -452,6 +459,34 @@ fn every_trigger_restore_check_has_its_case() {
             "{name}"
         );
     }
+}
+
+/// The kind term on its own: object 0 (a barn of player 0, a structure) bound to a headquarters of
+/// player 0 (a structure of the same owner, another kind) is refused; bound to its own barn it
+/// restores.
+#[test]
+fn a_bound_object_of_another_kind_is_refused() {
+    let mut w = saving_world(100);
+    ot::place(&mut w, 100, ot::HQ, P0, 5, 4);
+    w.step();
+    // The headquarters takes slot 1, freed at tick 40: generation 1.
+    let hq = 1;
+    assert_eq!(w.entities.generation[hq as usize], 1);
+    assert_eq!(w.entities.kind[hq as usize], ot::HQ);
+    assert_eq!(w.entities.owner[hq as usize], P0);
+    assert!(w.entities.alive[hq as usize]);
+    assert_ne!(w.entities.cell[hq as usize], NO_CELL);
+    let mut ok = w.clone();
+    ok.triggers.as_deref_mut().unwrap().bound[0] = Some(EntityId::new(0, 0));
+    World::restore(saving_fresh(), &ok.save().unwrap()).unwrap();
+    let mut bad = w.clone();
+    bad.triggers.as_deref_mut().unwrap().bound[0] = Some(EntityId::new(hq, 1));
+    assert_eq!(
+        World::restore(saving_fresh(), &bad.save().unwrap()),
+        Err(SaveError::Corrupt(
+            "a bound object that is not the object's owner and kind"
+        ))
+    );
 }
 
 /// The checks of tick 0: a fresh world with triggers saves and restores, and one with a bound
