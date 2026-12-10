@@ -302,7 +302,7 @@ fn row(file: &str, secs: Option<u64>, tick: Option<u64>) -> SaveRow {
 }
 
 fn order(rows: &mut [SaveRow]) -> Vec<&str> {
-    sort_rows(rows);
+    sort_rows(rows, &look().auto_files);
     rows.iter().map(|r| r.file.as_str()).collect()
 }
 
@@ -411,5 +411,79 @@ fn only_sfsg_files_are_rows_and_a_missing_folder_has_none() {
     assert_eq!(
         (rows[0].status, rows[0].info.clone(), rows[0].kind),
         (RowStatus::Damaged, None, FileKind::Quick)
+    );
+}
+
+/// A full tie between autosaves is broken by the slot index, as F9 does, not by the file name: here the slots
+/// are named so that the name order is the reverse of the slot order. The quick save stays first, any other
+/// file last.
+#[test]
+fn a_full_tie_between_autosaves_follows_the_slot_order_not_the_names() {
+    let slots = vec![
+        "zulu.sfsg".to_owned(),
+        "mike.sfsg".to_owned(),
+        "alpha.sfsg".to_owned(),
+    ];
+    let mut rows: Vec<SaveRow> = [
+        "alpha.sfsg",
+        "other.sfsg",
+        "mike.sfsg",
+        "zulu.sfsg",
+        "q.sfsg",
+    ]
+    .iter()
+    .map(|f| {
+        let mut r = row(f, Some(10), Some(100));
+        r.kind = match *f {
+            "q.sfsg" => FileKind::Quick,
+            "other.sfsg" => FileKind::Other,
+            _ => FileKind::Auto,
+        };
+        r
+    })
+    .collect();
+    sort_rows(&mut rows, &slots);
+    let names: Vec<&str> = rows.iter().map(|r| r.file.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "q.sfsg",
+            "zulu.sfsg",
+            "mike.sfsg",
+            "alpha.sfsg",
+            "other.sfsg"
+        ]
+    );
+}
+
+/// An autosave in flight keeps its slot from the next one: the slot is taken as the newest, even when its file
+/// does not exist yet; with every slot busy the choice is the plain one.
+#[test]
+fn an_autosave_avoids_the_slots_of_writes_in_flight() {
+    let dir = Dir::new("avoiding");
+    let files = SaveFiles::in_dir(dir.0.join("saves"), look());
+    std::fs::create_dir_all(files.dir()).unwrap();
+    assert_eq!(files.path_avoiding(Kind::Auto, &[]), files.auto_path(0));
+    assert_eq!(
+        files.path_avoiding(Kind::Auto, &[files.auto_path(0)]),
+        files.auto_path(1)
+    );
+    assert_eq!(
+        files.path_avoiding(Kind::Auto, &[files.auto_path(0), files.auto_path(1)]),
+        files.auto_path(2)
+    );
+    // Written files: the oldest is slot 3 (index 2), but it is in flight: the next oldest goes.
+    write_at(&files.auto_path(0), 30);
+    write_at(&files.auto_path(1), 20);
+    write_at(&files.auto_path(2), 10);
+    assert_eq!(files.path_avoiding(Kind::Auto, &[]), files.auto_path(2));
+    assert_eq!(
+        files.path_avoiding(Kind::Auto, &[files.auto_path(2)]),
+        files.auto_path(1)
+    );
+    // The quick save has one file whatever is in flight.
+    assert_eq!(
+        files.path_avoiding(Kind::Quick, &[files.quick_path()]),
+        files.quick_path()
     );
 }

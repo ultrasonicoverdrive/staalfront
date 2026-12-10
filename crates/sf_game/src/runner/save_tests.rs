@@ -96,7 +96,10 @@ pub(super) fn wait_save(r: &mut Runner) -> Result<SaveDone, String> {
         if let Some(done) = r.poll_save() {
             return done;
         }
-        assert!(r.pending_save.is_some(), "no save was asked for");
+        assert!(
+            r.pending_save.is_some() || r.writer.in_flight() > 0 || !r.landed.is_empty(),
+            "no save was asked for"
+        );
         assert!(Instant::now() < until, "the save was not answered");
         std::thread::sleep(Duration::from_millis(1));
     }

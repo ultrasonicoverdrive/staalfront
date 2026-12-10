@@ -18,7 +18,7 @@ use crate::quick_save::{Autosave, Kind, SaveFiles};
 use crate::settings::Settings;
 
 /// A scratch directory of its own, removed when the test ends.
-struct Dir(PathBuf);
+pub(super) struct Dir(pub(super) PathBuf);
 
 impl Drop for Dir {
     fn drop(&mut self) {
@@ -26,7 +26,7 @@ impl Drop for Dir {
     }
 }
 
-fn dir(name: &str) -> Dir {
+pub(super) fn dir(name: &str) -> Dir {
     let d = std::env::temp_dir().join(format!("sf_game_quick_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
@@ -35,7 +35,7 @@ fn dir(name: &str) -> Dir {
 
 /// A match as the game plays it (started, not the start menu's unplayed scene), saving into `dir/saves`, with an
 /// autosave every `minutes` minutes of game time (0 = off).
-fn game(line: &str, dir: &Dir, minutes: u32) -> Runner {
+pub(super) fn game(line: &str, dir: &Dir, minutes: u32) -> Runner {
     let mut r = runner(line);
     r.pristine = false;
     r.saves = Some(SaveFiles::in_dir(
@@ -49,15 +49,15 @@ fn game(line: &str, dir: &Dir, minutes: u32) -> Runner {
     r
 }
 
-fn words() -> &'static crate::menu_look::Words {
+pub(super) fn words() -> &'static crate::menu_look::Words {
     &MenuLook::embedded().words
 }
 
 /// Polls until every save asked for is written; returns how each went.
-fn settle(r: &mut Runner) -> Vec<Result<SaveDone, String>> {
+pub(super) fn settle(r: &mut Runner) -> Vec<Result<SaveDone, String>> {
     let until = Instant::now() + Duration::from_secs(300);
     let mut done = Vec::new();
-    while !r.pending_files.is_empty() {
+    while r.save_being_made() {
         for saved in r.poll_files() {
             // Each file gets its own, explicit modification time, later than every earlier one of the run: the
             // order of the files never depends on the clock's resolution.
@@ -93,12 +93,12 @@ fn tick_of(path: &std::path::Path) -> u64 {
         .0
 }
 
-fn files(r: &Runner) -> SaveFiles {
+pub(super) fn files(r: &Runner) -> SaveFiles {
     r.saves.clone().unwrap()
 }
 
 /// What a game looks like from outside, to see that a refused load left it alone.
-fn outside(r: &Runner) -> String {
+pub(super) fn outside(r: &Runner) -> String {
     format!(
         "tick {:?} checksum {:?} snapshot {:p} load {:?} identity {:?}",
         r.sim.latest().tick(),
@@ -767,13 +767,13 @@ fn a_saves_folder_that_cannot_be_made_fails_the_save_and_says_why() {
 // --- WP13.3b-1: the load list, F9 within the running match, the slot tie-break --------------------------------
 
 /// Clicks `item` on the runner's menu and does what the menu then asks of the game.
-fn click(r: &mut Runner, item: Item) -> Vec<Outcome> {
+pub(super) fn click(r: &mut Runner, item: Item) -> Vec<Outcome> {
     let out = r.menu.handle(Event::Click(item));
     r.apply_to_game(out)
 }
 
 /// Opens the pause menu over the running match and its list of saved games.
-fn open_list(r: &mut Runner) {
+pub(super) fn open_list(r: &mut Runner) {
     let out = r.menu.open_pause();
     r.apply_to_game(out);
     assert_eq!(click(r, Item::OpenSaves), []);
@@ -824,7 +824,7 @@ fn with_container_version(bytes: &[u8], version: u32) -> Vec<u8> {
 }
 
 /// The rows of the open list as `(label, status, tick)`.
-fn rows_of(r: &Runner) -> Vec<(String, crate::quick_save::RowStatus, u64)> {
+pub(super) fn rows_of(r: &Runner) -> Vec<(String, crate::quick_save::RowStatus, u64)> {
     r.menu
         .save_rows()
         .iter()
@@ -1451,7 +1451,7 @@ fn the_open_list_follows_a_write_and_a_file_being_written_cannot_be_deleted() {
         std::thread::sleep(Duration::from_millis(1));
     }
     let until = Instant::now() + Duration::from_secs(300);
-    while !r.pending_files.is_empty() {
+    while r.save_being_made() {
         r.poll_files();
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(1));

@@ -4,8 +4,9 @@
 //! * **Save.** The sim thread saves at the save point of the tick asked for (`SimHandle::request_save_at`) and
 //!   hands over its [`SaveParts`]; [`Runner::poll_save`] takes them once per frame, adds the identity (section
 //!   `I`) and the host state (section `H`: ghosts and camera, [`crate::save_host`]), builds the file with
-//!   `savefile::write_bytes` and writes it with [`write_atomic`]. Nothing of this runs on the sim thread, and the
-//!   parts are never paired with the main thread's snapshot (`SaveParts::tick` is the save's tick).
+//!   `savefile::write_bytes` and queues it for the writer thread (WP13.3b-3, [`super::writer`]), which writes it
+//!   with [`write_atomic`]. Nothing of this runs on the sim thread, and the parts are never paired with the
+//!   main thread's snapshot (`SaveParts::tick` is the save's tick).
 //! * **Load.** A load is the restart path, not a message to the running thread: a new runner is built for the
 //!   save ([`Runner::load`]: `match_fresh`, `savefile::load`, `SimHandle::spawn_restored`) and only when every
 //!   part of it passed does it replace the running scene (`replace_scene`). A refused load leaves the game that
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 use sf_headless::savefile::{self, Identity, Loaded, SaveKind};
 use sf_sim::World;
 
+use super::writer::{Job, Meta, Tag, Written};
 use super::{Runner, make_map};
 use crate::args::{Options, Scene};
 use crate::save_host::{self, HostState};
@@ -186,16 +188,46 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// What a write that ended says: the file, or why it failed.
+pub(super) fn done_of(w: Written) -> Result<SaveDone, String> {
+    w.result.map(|()| SaveDone {
+        path: w.meta.path,
+        tick: w.meta.tick,
+        bytes: w.meta.bytes,
+        sim: w.meta.sim,
+        file: w.took,
+    })
+}
+
 impl Runner {
-    /// The save asked for with `--save-at`, once the sim thread has handed it over: written to its file, said on
-    /// the console and noted in the hitch log with its cost. `None` while there is nothing to do (no save asked,
-    /// or not answered yet). Called once per frame; the tests call it by hand.
+    /// The save asked for with `--save-at`. Once the sim thread has handed it over, the file is built here and
+    /// queued for the writer thread ([`SaveWriter`]); the result is the end of that write, said on the console
+    /// and noted in the hitch log with its cost. `None` while there is nothing to report (no save asked, not
+    /// answered yet, or still being written). Called once per frame; the tests call it by hand.
     pub(super) fn poll_save(&mut self) -> Option<Result<SaveDone, String>> {
-        let answer = self.pending_save.as_ref()?.0.try_take()?;
-        let (_, path) = self.pending_save.take()?;
-        let done = answer
-            .map_err(|e| e.to_string())
-            .and_then(|parts| self.write_save(&parts, &path));
+        self.poll_writes();
+        if let Some(answer) = self.pending_save.as_ref().and_then(|p| p.0.try_take()) {
+            let (_, path) = self.pending_save.take()?;
+            let queued = answer
+                .map_err(|e| e.to_string())
+                .and_then(|parts| self.encode_save(&parts, &path, Tag::SaveAt));
+            match queued {
+                Ok(job) => self.writer.submit(job),
+                Err(e) => return Some(self.report_save_at(&path, Err(e))),
+            }
+        }
+        let i = self.landed.iter().position(|w| w.meta.tag == Tag::SaveAt)?;
+        let w = self.landed.remove(i);
+        let path = w.meta.path.clone();
+        Some(self.report_save_at(&path, done_of(w)))
+    }
+
+    /// The end of a `--save-at` save: the console line and the hitch note.
+    fn report_save_at(
+        &mut self,
+        path: &Path,
+        done: Result<SaveDone, String>,
+    ) -> Result<SaveDone, String> {
         match &done {
             Ok(d) => {
                 let line = format!(
@@ -216,7 +248,7 @@ impl Runner {
                 self.hitch.note(|| line);
             }
         }
-        Some(done)
+        done
     }
 
     /// Says that the `--save-at` still waiting will not be written (the game ends or is replaced first).
@@ -229,8 +261,35 @@ impl Runner {
         }
     }
 
-    /// The save file of `parts` with this game's identity and host state, written to `path`.
-    pub(super) fn write_save(&self, parts: &SaveParts, path: &Path) -> Result<SaveDone, String> {
+    /// Takes the writes that ended from the writer thread (never waits) into `landed`, where `poll_save` and
+    /// `poll_files` each take their own.
+    pub(super) fn poll_writes(&mut self) {
+        let ended = self.writer.poll();
+        self.landed.extend(ended);
+    }
+
+    /// Waits for every write queued, joins the writer thread and reports each result (a scene change and the
+    /// exit: no file is left half written and no result is lost). A `--save-at` result goes to the console as
+    /// `poll_save` would say it.
+    pub(super) fn finish_writes(&mut self) {
+        let ended = self.writer.finish();
+        self.landed.extend(ended);
+        while let Some(i) = self.landed.iter().position(|w| w.meta.tag == Tag::SaveAt) {
+            let w = self.landed.remove(i);
+            let path = w.meta.path.clone();
+            let _ = self.report_save_at(&path, done_of(w));
+        }
+        self.poll_files();
+    }
+
+    /// The save file of `parts` with this game's identity and host state, built for the writer thread to put
+    /// on the disk at `path`.
+    pub(super) fn encode_save(
+        &self,
+        parts: &SaveParts,
+        path: &Path,
+        tag: Tag,
+    ) -> Result<Job, String> {
         let identity = self
             .save_identity
             .as_ref()
@@ -249,13 +308,16 @@ impl Runner {
             &save_host::encode(&host),
         )
         .map_err(|e| e.to_string())?;
-        write_atomic(path, &bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-        Ok(SaveDone {
-            path: path.to_path_buf(),
-            tick: parts.tick,
-            bytes: bytes.len(),
-            sim: parts.took,
-            file: began.elapsed(),
+        Ok(Job {
+            meta: Meta {
+                tag,
+                path: path.to_path_buf(),
+                tick: parts.tick,
+                bytes: bytes.len(),
+                sim: parts.took,
+                began,
+            },
+            data: bytes,
         })
     }
 
