@@ -169,8 +169,9 @@ comes back. Worlds without trigger rules were not touched.
 A world without trigger rules hashes exactly as before (`worlds_without_triggers_hash_as_before` pins two
 literals that are the same on the code before WP10.2a).
 
-`World::save` refuses a world with trigger rules with `SaveError::Unsupported("triggers")` until the save
-section exists (WP10.2c).
+A world with trigger rules saves (WP10.2c, save section `T`; the trigger rules enter the save rules digest
+only when the world has them, so a world without triggers keeps its digest; `docs/rules/save.md`,
+*WP10.2c: triggers*).
 
 ## Cost
 
@@ -199,15 +200,12 @@ loaded machine. The PLAN §13 laptop benchmark is the final word.
 `Triggers` has a `#[cfg(test)]` field `probe` (tick and live count at each run of the stage) for the test of
 the stage's place, and (WP10.2b) a counter `scans` of how often `AllDestroyed` asked the world and a counter `walks` of how often the stage
 walked the units for the zones. They are not
-state: not in `PartialEq` (written out by hand), not in the hash. WP10.2c must leave them out of the save
-section too (name them as `probe: _`, `scans: _` and `walks: _` in its destructure), and must also leave out `changed`
+state: not in `PartialEq` (written out by hand), not in the hash. WP10.2c leaves them out of the save
+section too (it names them as `probe: _`, `scans: _` and `walks: _` in its destructure), and also leaves out `changed`
 (scratch) and `zone_grid` (derived) and save `bound` and `evaluated`.
 
 ## Still missing
 
-* **WP10.2c**: the save section `T`, its restore checks, the rules digest, save format 7. The trigger rules
-  go into the save **rules digest only when the world has triggers** (as the hash section `t` does);
-  otherwise a world without triggers gets a different digest and the v6 to v7 migration of WP13.3b-2 breaks.
 * **WP10.2d**: the actions `Win` and `Lose` into the outcome.
 * **WP10.2e**: the vocabulary changes, `sf_bridge::mission_triggers`, the narrowed bridge refusal (the bridge
   refuses every mission with triggers until then), the two pinned scenarios.

@@ -177,8 +177,8 @@ pub(crate) fn restore(
         "a bound object newer than its slot",
     )?;
     // Before the first evaluation nothing has changed: the start values, every trigger at rest. The
-    // stage evaluates in a step, so not before tick 1. (A bound object at tick 0 is refused by the
-    // slot check above: there are no slots yet.)
+    // stage evaluates in a step, so a world that has run no step has not evaluated. (A bound object
+    // at tick 0 is refused by the slot check above: there are no slots yet.)
     let rest = variables.as_slice() == rules.variables()
         && state.iter().all(|s| *s == TriggerState::default());
     ensure(

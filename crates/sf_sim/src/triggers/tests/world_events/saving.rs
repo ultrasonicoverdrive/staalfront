@@ -297,7 +297,7 @@ fn trigger_cases() -> Vec<Case> {
         (
             "a trigger armed at a tick that does not fit its firings",
             "since of a fired trigger",
-            // Saved after tick 99 ran: `now` is 100.
+            // Saved after tick 99 ran, so `now` is tick 100 here
             |t, at, _| t.state[0].since = Tick(if at { 99 } else { 100 }),
         ),
         (
@@ -313,7 +313,7 @@ fn trigger_cases() -> Vec<Case> {
         (
             "a bound object newer than its slot",
             "generation",
-            // Slot 1 was freed at tick 40: its generation is 1.
+            // Slot 1 was freed at tick 40, so its generation is one
             |t, at, _| t.bound[1] = Some(EntityId::new(1, 1 + u32::from(!at))),
         ),
         (
