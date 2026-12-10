@@ -30,12 +30,13 @@ from mathutils import Matrix, Vector
 
 # Everything that tunes the look of the drawing (one place, so the style can be adjusted and re-rendered).
 LOOK = {
-    "saturation": 0.55,  # bleach bypass: colour pulled back
+    "saturation": 0.5,  # bleach bypass: colour pulled back
     "contrast": 0.20,  # harder blacks and highs
-    "kuwahara_size": 7,  # brush size in pixels at 1080p (scaled with the picture)
+    "kuwahara_size": 10,  # brush size in pixels at 1080p (scaled with the picture)
     "line_px": 2.4,  # ink line thickness at 1080p
     "line_color": (0.045, 0.038, 0.030),
-    "grain": 0.16,  # film grain strength
+    "grain": 0.22,
+    "exposure": -0.55,  # darker overall: deep shadows, nothing blown out  # film grain strength
     "samples": 48,
 }
 NO_LINES = "--no-lines" in sys.argv
@@ -273,7 +274,7 @@ def import_figure(a, st, name, loc, yaw_deg, tint, scale=1.0, dirt=0.55):
             src = link.from_socket
             # the shirt is the transparent "team mask" area of the texture (the game tints it); paint it olive here
             shirt = nt.nodes.new("ShaderNodeMixRGB")
-            shirt.inputs["Color1"].default_value = (0.43, 0.48, 0.33, 1.0)
+            shirt.inputs["Color1"].default_value = (0.15, 0.20, 0.10, 1.0)
             nt.links.new(link.from_node.outputs["Alpha"], shirt.inputs["Fac"])
             nt.links.new(src, shirt.inputs["Color2"])
             src = shirt.outputs["Color"]
@@ -531,12 +532,12 @@ def build_table(a, st):
     area((-2.2, -2.6, 2.4), (0, 0.4, 1.2), 90, (0.75, 0.8, 0.85), 2.0)
     area((1.2, -2.2, 2.3), (0, 0.8, 1.2), 70, (0.8, 0.82, 0.78), 2.5)
     # figures: both stand behind the table, facing the camera, leaning over the map
-    elian = import_figure(a, st, "elian", (-0.5, 0.78, 0.0), 5, (0.95, 0.95, 0.86), scale=1.04)
+    elian = import_figure(a, st, "elian", (-0.5, 0.78, 0.0), 5, (0.82, 0.8, 0.72), scale=1.04)
     pose_bones(elian, [("spine_01", "X", 18), ("spine_02", "X", 14), ("neck_01", "X", -12), ("head", "X", 6)])
     ik_hand(elian, "r", (-0.7, 0.2, 0.95))
     ik_hand(elian, "l", (-0.3, 0.12, 0.95))
     dress(st, elian, "cap", None)
-    mira = import_figure(a, st, "mira", (0.62, 0.84, 0.0), -12, (0.9, 0.92, 0.84), scale=0.95)
+    mira = import_figure(a, st, "mira", (0.62, 0.84, 0.0), -12, (0.8, 0.8, 0.72), scale=0.95)
     pose_bones(mira, [("spine_01", "X", 20), ("spine_02", "X", 12), ("neck_01", "X", -10), ("head", "Z", 8)])
     ik_hand(mira, "r", (0.45, 0.2, 0.95))
     ik_hand(mira, "l", (0.85, 0.3, 0.93))
@@ -568,7 +569,7 @@ def build_radio(a, st):
     st.add(point((1.3, 1.5, 1.5), 170, (1.0, 0.6, 0.28), radius=0.07), "bg")
     sun((70, 0, -55), 3.4, (0.75, 0.82, 0.95))
     area((-2.0, -2.5, 2.0), (0, 1.0, 1.4), 110, (0.7, 0.75, 0.8), 2.0)
-    mira = import_figure(a, st, "mira", (-0.3, 0.9, 0.0), 60, (0.9, 0.92, 0.84), scale=0.95)
+    mira = import_figure(a, st, "mira", (-0.3, 0.9, 0.0), 60, (0.8, 0.8, 0.72), scale=0.95)
     pose_bones(mira, [("spine_01", "X", 8), ("neck_01", "X", -4), ("head", "Z", 12)])
     ik_hand(mira, "l", (-0.24, 1.0, 1.6))  # handset to the ear
     ik_hand(mira, "r", (0.28, 1.0, 0.86))  # on the radio
@@ -622,7 +623,7 @@ def build_junction(a, st):
     # low, hard morning sun from the left, cold white; the fire is the only warm accent
     sun((38, 0, 105), 6.0, (0.9, 0.86, 0.78))
     # figures: Elian from behind, on the ridge in the left foreground, map and hand at his brow; Mira a few paces back
-    elian = import_figure(a, st, "elian", (-0.3, 1.2, -0.2), 180 + 8, (0.95, 0.95, 0.86), scale=1.04)
+    elian = import_figure(a, st, "elian", (-0.3, 1.2, -0.2), 180 + 8, (0.82, 0.8, 0.72), scale=1.04)
     pose_bones(elian, [("spine_01", "X", -4), ("head", "Z", -15)])
     ik_hand(elian, "r", (-0.1, 1.55, 1.62))
     ik_hand(elian, "l", (-0.55, 1.5, 1.1))
@@ -655,6 +656,7 @@ def setup_render(a):
     s.render.image_settings.color_mode = "RGBA"
     s.render.image_settings.compression = 60
     s.view_settings.view_transform = "Standard"
+    s.view_settings.exposure = LOOK["exposure"]
     s.render.use_freestyle = not NO_LINES
     vl = s.view_layers[0]
     vl.use_freestyle = not NO_LINES

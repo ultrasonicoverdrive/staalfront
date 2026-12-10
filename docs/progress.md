@@ -4352,3 +4352,11 @@ Band B (decision Tijmen, 08-12-2026): hard beats normal 75 to 85 %, normal beats
 * **Measured** (release, `m1_duel`, swapped seats, seed 999, 2 x 352 games each; seed 999 was not used to choose, but hard was looked at there once before, with `max_wait` 11000 at 85.4 %): hard v normal 84.2 % (Wilson 81.4 to 86.7, 0 undecided), easy v normal 16.9 % (14.3 to 19.8, 17 undecided). Tuning seeds: hard 78.6 / 82.3 / 78.6, easy 20.8 / 24.0 / 19.3. Median length of the games normal won against easy 27,099 ticks (22.6 min; was 26.6).
 * **Re-pinned** (cause: the profile numbers; the old profile copies restored give the old values): `ai_vs_passive_easy` `0x2924_7b8d_473a_1436` to `0x3254_626e_cd1e_c269` (win at 12,167, was 13,256), `ai_vs_passive_hard` `0x79df_508d_0b28_81dc` to `0x82b8_3c5f_f23a_30b5` (win at 15,554, was 9,093). The other 47 CI scenarios did not move.
 * **Gaps.** The hard result depends on `think_interval` and `max_wait` together and is not monotone in the think interval; hard's interval reaches over 85 %; mirror games not re-measured; the unfair level (WP9.4b) is still open; not played by a person.
+
+## Phase 12 — WP12.7-0 motion comic trial (open, awaiting Tijmen's verdict on the style)
+
+Status: built, not merged.
+
+* One briefing (F1-M01) as a motion comic: three panels in three layers each (`assets/art/motion_comic/f1_m01/`, 1920 x 1080 RGBA, from `tools/motion_comic/render_panels.py`), eight voiced lines (Piper, joe for Captain Elian, cori for Mira, `assets/audio/voice/briefing/`), scene `assets/scenes/f1_m01_motion_comic.ron` (53.4 s, passes `scene_check` with 0 warnings and 0 missing assets), played by the existing player. The cutout demo scene stays.
+* New tool `scene_frames` (offscreen frames to PNG plus a sound list, for preview videos). Tests: `crates/sf_cutscene/tests/motion_comic.rs` (8 tests).
+* Known gaps, written down in `tools/motion_comic/README.md`: one male body for both speakers, proxy-mesh faces and hands, simple sets, no mouth animation, the look is "dark, desaturated CG with ink line and brush filter", not yet a hand-painted look. Whether to go on, and in what style, is Tijmen's decision after watching the preview video.

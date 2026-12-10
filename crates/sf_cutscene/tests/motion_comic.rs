@@ -1,0 +1,317 @@
+//! The motion-comic trial of the mission 1 briefing (WP12.7-0): `assets/scenes/f1_m01_motion_comic.ron`.
+//!
+//! What is pinned: the spoken text is the Fountain briefing's, word for word; every voice file exists
+//! and each line lasts as long as its recording (the Ogg is measured, not assumed); the panels are
+//! 1920 x 1080 RGBA pictures with real transparency in the figure and foreground layers; the camera
+//! never pans past the edge of a picture (the rule written at the top of the scene); the scene is
+//! between 40 and 70 seconds and `scene_check` finds nothing to say; and the offscreen frame tool
+//! (`scene_frames`) writes the frames and the sound list that the preview video is made from.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use sf_cutscene::fountain::{ImportOptions, convert};
+use sf_cutscene::{EventKind, Scene, load_file};
+use sf_render::image;
+
+const SCENE: &str = "assets/scenes/f1_m01_motion_comic.ron";
+const BRIEFING: &str = "content/briefings/F1-M01.fountain";
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn assets() -> PathBuf {
+    repo().join("assets")
+}
+
+fn scene() -> Scene {
+    load_file(&repo().join(SCENE), Some(&assets()))
+        .unwrap_or_else(|e| panic!("{e}"))
+        .scene
+}
+
+/// `(at, duration, speaker, text, voice, delivery)` of every line in order.
+type Line = (i32, i32, String, String, Option<String>, String);
+
+fn lines(s: &Scene) -> Vec<Line> {
+    s.events_in_order()
+        .into_iter()
+        .filter_map(|e| match e.kind {
+            EventKind::Dialogue {
+                speaker,
+                text,
+                duration_ms,
+                voice,
+                delivery,
+                ..
+            } => Some((
+                e.at,
+                *duration_ms,
+                speaker.clone(),
+                text.clone(),
+                voice.clone(),
+                format!("{delivery:?}"),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Length in milliseconds of an Ogg Vorbis file: the granule position of its last page over the
+/// sample rate in the identification header. No decoder needed.
+fn ogg_ms(path: &Path) -> i64 {
+    let b = fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    assert_eq!(&b[..4], b"OggS", "{} is not an Ogg file", path.display());
+    let id = b
+        .windows(7)
+        .position(|w| w == b"\x01vorbis")
+        .expect("vorbis identification header");
+    let rate = u32::from_le_bytes(b[id + 12..id + 16].try_into().unwrap()) as i64;
+    let last = b
+        .windows(4)
+        .rposition(|w| w == b"OggS")
+        .expect("a last page");
+    let granule = i64::from_le_bytes(b[last + 6..last + 14].try_into().unwrap());
+    granule * 1000 / rate
+}
+
+#[test]
+fn the_scene_loads_checks_clean_and_has_a_trial_length() {
+    let loaded = load_file(&repo().join(SCENE), Some(&assets())).unwrap_or_else(|e| panic!("{e}"));
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(
+        loaded.missing_assets.is_empty(),
+        "{:?}",
+        loaded.missing_assets
+    );
+    let d = loaded.scene.duration_ms();
+    assert!(
+        (40_000..=70_000).contains(&d),
+        "a trial briefing of 40 to 70 s, this one is {d} ms"
+    );
+    let out = Command::new(env!("CARGO_BIN_EXE_scene_check"))
+        .arg(repo().join(SCENE))
+        .arg("--assets")
+        .arg(assets())
+        .output()
+        .expect("run scene_check");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains(", 0 warnings, 0 missing assets"),
+        "{stdout}"
+    );
+}
+
+#[test]
+fn the_words_are_the_fountain_briefings_word_for_word() {
+    let text = fs::read_to_string(repo().join(BRIEFING)).unwrap();
+    let fresh = convert(
+        &text,
+        &ImportOptions {
+            name: "x".into(),
+            source: None,
+        },
+    );
+    let fresh = sf_cutscene::load_str(&fresh.ron, None)
+        .unwrap_or_else(|e| panic!("{e}"))
+        .scene;
+    let want: Vec<(String, String)> = lines(&fresh).into_iter().map(|l| (l.2, l.3)).collect();
+    let got: Vec<(String, String)> = lines(&scene()).into_iter().map(|l| (l.2, l.3)).collect();
+    assert_eq!(want.len(), 8);
+    assert_eq!(got, want);
+}
+
+#[test]
+fn every_line_is_as_long_as_its_recording_and_the_voices_differ_per_speaker() {
+    let mut files = Vec::new();
+    for (at, dur, speaker, _text, voice, _) in lines(&scene()) {
+        let voice = voice.unwrap_or_else(|| panic!("the line at {at} ms has no voice"));
+        let who = if speaker == "captain_elian" {
+            "elian"
+        } else {
+            "mira"
+        };
+        assert!(
+            voice.starts_with("audio/voice/briefing/f1m01_")
+                && voice.ends_with(&format!("_{who}.ogg")),
+            "{voice} is not {speaker}'s file"
+        );
+        let len = ogg_ms(&assets().join(&voice));
+        assert!(
+            (dur as i64) >= len && (dur as i64) <= len + 400,
+            "{voice}: the recording is {len} ms, the line {dur} ms (it must cover the recording \
+             and end within 0.4 s of it)"
+        );
+        files.push(voice);
+    }
+    // Files are numbered 01 to 08 in speaking order.
+    let numbers: Vec<String> = files.iter().map(|f| f[27..29].to_string()).collect();
+    assert_eq!(numbers, ["01", "02", "03", "04", "05", "06", "07", "08"]);
+}
+
+#[test]
+fn the_panels_are_1080p_pictures_with_transparency_where_they_should_have_it() {
+    let dir = assets().join("art/motion_comic/f1_m01");
+    for panel in ["p1_table", "p2_radio", "p3_junction"] {
+        for (layer, transparent) in [("bg", false), ("chars", true), ("fg", true)] {
+            let path = dir.join(format!("{panel}_{layer}.png"));
+            let img = image::read_png(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            assert_eq!((img.width, img.height), (1920, 1080), "{}", path.display());
+            let total = (img.width * img.height) as usize;
+            let clear = img.pixels.chunks_exact(4).filter(|p| p[3] < 16).count();
+            let solid = img.pixels.chunks_exact(4).filter(|p| p[3] > 240).count();
+            if transparent {
+                assert!(
+                    clear * 100 > total * 20,
+                    "{}: a cut-out layer must be mostly clear ({clear} of {total})",
+                    path.display()
+                );
+                assert!(solid > 5_000, "{}: and show something", path.display());
+            } else {
+                assert!(
+                    solid * 100 > total * 99,
+                    "{}: the set is opaque ({solid} of {total})",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_camera_never_pans_past_the_edge_of_a_picture() {
+    // A layer is one 1920 x 1080 picture; on screen it sits at -centre * parallax * zoom and is
+    // 1920 * zoom wide, so the picture covers the frame while |centre| * parallax <= 960 * (1 - 1/zoom).
+    let s = scene();
+    let end = s.duration_ms();
+    let mut t = 0;
+    while t <= end {
+        let st = s.sample(t);
+        let (z, c) = (st.camera.zoom, st.camera.center);
+        for l in &s.layers {
+            let room_x = 960.0 * (1.0 - 1.0 / z);
+            let room_y = 540.0 * (1.0 - 1.0 / z);
+            assert!(
+                c.x.abs() * l.parallax <= room_x + 0.5 && c.y.abs() * l.parallax <= room_y + 0.5,
+                "at {t} ms layer {} shows its edge: centre ({}, {}) zoom {z}",
+                l.name,
+                c.x,
+                c.y
+            );
+        }
+        t += 50;
+    }
+}
+
+#[test]
+fn the_panels_move_in_depth_and_the_map_pins_stay_on_a_still_camera() {
+    let s = scene();
+    // three depths per panel
+    for prefix in ["table_", "radio_", "junction_"] {
+        let mut p: Vec<f32> = s
+            .layers
+            .iter()
+            .filter(|l| l.name.starts_with(prefix))
+            .map(|l| l.parallax)
+            .collect();
+        p.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(p, [0.85, 1.0, 1.2], "{prefix}");
+    }
+    // the map overlay is glued to the frame: the camera must not move while it is up
+    let (at, dur) = s
+        .events_in_order()
+        .into_iter()
+        .find_map(|e| match e.kind {
+            EventKind::MapOverlay { duration_ms, .. } => Some((e.at, *duration_ms)),
+            _ => None,
+        })
+        .expect("a map overlay");
+    let first = s.sample(at + 400).camera;
+    let last = s.sample(at + dur - 50).camera;
+    assert_eq!(
+        (first.center, first.zoom),
+        (last.center, last.zoom),
+        "the camera moved under the pins"
+    );
+}
+
+fn run_frames(out: &Path, fps: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_scene_frames"))
+        .arg(repo().join(SCENE))
+        .args(["--out"])
+        .arg(out)
+        .args(["--fps", fps, "--size", "320x180", "--assets"])
+        .arg(assets())
+        .output()
+        .expect("run scene_frames")
+}
+
+#[test]
+fn scene_frames_writes_the_frames_and_the_sound_list() {
+    let out = std::env::temp_dir().join(format!("sf_motion_comic_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out);
+    let res = run_frames(&out, "1");
+    assert_eq!(
+        res.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let s = scene();
+    let frames = (s.duration_ms() + 999) / 1000 + 1;
+    let count = fs::read_dir(&out)
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("frame_")
+        })
+        .count() as i32;
+    assert_eq!(count, frames, "one frame per second up to the end");
+    // the sound list: eight voices at the times of their lines, then the radio click has no file
+    let tsv = fs::read_to_string(out.join("sounds.tsv")).unwrap();
+    let want: Vec<String> = lines(&s)
+        .iter()
+        .map(|l| format!("{}\tvoice\t{}", l.0, l.4.as_ref().unwrap()))
+        .collect();
+    assert_eq!(tsv.lines().map(String::from).collect::<Vec<_>>(), want);
+    // frames are real pictures of the right size and the three panels differ
+    let shot = |sec: usize| {
+        image::read_png(&out.join(format!("frame_{sec:05}.png"))).unwrap_or_else(|e| panic!("{e}"))
+    };
+    let (table, junction, radio) = (shot(5), shot(18), shot(44));
+    for f in [&table, &junction, &radio] {
+        assert_eq!((f.width, f.height), (320, 180));
+        let lum: u64 = f.pixels.chunks_exact(4).map(|p| p[1] as u64).sum();
+        assert!(lum > 320 * 180 * 20, "the frame is not black");
+    }
+    let differ = |a: &image::Rgba8, b: &image::Rgba8| {
+        a.pixels
+            .chunks_exact(4)
+            .zip(b.pixels.chunks_exact(4))
+            .filter(|(p, q)| (p[1] as i32 - q[1] as i32).abs() > 24)
+            .count()
+    };
+    assert!(differ(&table, &junction) > 8_000);
+    assert!(differ(&table, &radio) > 8_000);
+    assert!(differ(&junction, &radio) > 8_000);
+    let _ = fs::remove_dir_all(&out);
+}
+
+#[test]
+fn scene_frames_reports_bad_usage() {
+    let out = Command::new(env!("CARGO_BIN_EXE_scene_frames"))
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    let out = Command::new(env!("CARGO_BIN_EXE_scene_frames"))
+        .args(["x.ron", "--out", "/tmp/sf_none", "--fps", "0"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+}

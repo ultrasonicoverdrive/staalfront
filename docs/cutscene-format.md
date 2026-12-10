@@ -767,3 +767,33 @@ lipsync --batch <folder> [-o <out-folder>] [--dialog-dir <folder>] [--format jso
 
 Exit status: 0 done, 1 Rhubarb failed or wrote something unusable (per line in a batch), 2 bad usage, 3
 Rhubarb not found. The tool only runs the `rhubarb` program; it does not contain or download it.
+
+## 12. Motion-comic panels (WP12.7-0, a trial)
+
+Decision of 10-12-2026: briefings are going to be **motion comics**: still, realistically drawn panels
+that the player moves. Nothing new in the format; a panel is a set of `Image` layers.
+[`assets/scenes/f1_m01_motion_comic.ron`](../assets/scenes/f1_m01_motion_comic.ron) is the trial (the cutout demo
+scene of section 10 stays). How the pictures are made: `tools/motion_comic/README.md`.
+
+* **Three layers per panel**, each a 1920 x 1080 RGBA PNG at one pixel per stage unit (so one layer covers the
+  stage at zoom 1): `*_bg` (the set, opaque, `parallax: 0.85`, `z: -30`), `*_chars` (the figures, cut out where the
+  set stands in front of them, `parallax: 1.0`, `z: -20`) and `*_fg` (what is nearest the camera, `parallax: 1.2`,
+  `z: 5`). Each panel is one **shot** (`shots: ["panel_table"]`), so `CameraCut` with the shot name switches panels.
+* **The room the camera has.** A layer is as big as the stage, so a zoomed-in camera may only pan as far as the
+  zoom leaves room: `|centre x| * parallax <= 960 * (1 - 1/zoom)` and `|centre y| * parallax <= 540 * (1 - 1/zoom)`
+  (the 1.2 layer limits the pan). At zoom 1.12 that is 103 units for a layer at parallax 1 and 86 for the
+  foreground. A test (`the_camera_never_pans_past_the_edge_of_a_picture`) samples the scene every 50 ms.
+* **Speakers without rigs.** The speakers are characters without parts ("a voice only", section 3.2) that `Enter`
+  at the start, so `OnScreen` lines raise no warning and the subtitle prints their name. The figures are in the
+  pictures; the mouths do not move (still pictures), so no `lipsync`.
+* **Between panels**, a short `FadeOut`/`FadeIn` dip (300 + 400 ms); inside a panel, slow `CameraZoom` and
+  `CameraPan` events with `EaseInOut`. The map overlay (`MapOverlay`) is glued to the frame, so the camera holds
+  still while the pins are up (checked by a test).
+* **Voices.** One OGG per line (`assets/audio/voice/briefing/`); `duration_ms` of a line is the length of its
+  recording plus up to 0.4 s (checked by measuring the Ogg).
+
+**Frames to a video**, for the people who judge a briefing: `scene_frames <scene.ron> --out DIR [--fps 25]
+[--size 1280x720]` plays the scene offscreen with the real renderer (software adapter) and writes
+`frame_00000.png` ... and `sounds.tsv` (`<ms>\tvoice|sfx\t<asset path>` per sound that starts). Then, for example,
+`ffmpeg -framerate 25 -i DIR/frame_%05d.png ... ` with one `adelay` per line of the list. The tool is not used by
+the game.
