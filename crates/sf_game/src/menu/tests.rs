@@ -57,6 +57,7 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
             "Match against the computer",
             "Computer level: Normal",
             "Sandbox",
+            "Load game",
             "Settings",
             "Quit"
         ]
@@ -68,6 +69,7 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
             Item::StartAiMatch,
             Item::CycleAiLevel,
             Item::StartSandbox,
+            Item::OpenSaves,
             Item::OpenSettings,
             Item::Quit
         ]
@@ -85,7 +87,7 @@ fn the_pause_menu_offers_resume_saving_restart_settings_main_menu_and_quit() {
         [
             "Resume",
             "Quick save",
-            "Load latest save",
+            "Load game",
             "Restart",
             "Settings",
             "Main menu",
@@ -97,7 +99,7 @@ fn the_pause_menu_offers_resume_saving_restart_settings_main_menu_and_quit() {
         [
             Item::Resume,
             Item::QuickSave,
-            Item::LoadLatest,
+            Item::OpenSaves,
             Item::Restart,
             Item::OpenSettings,
             Item::MainMenu,
@@ -989,30 +991,18 @@ fn the_ai_level_is_chosen_in_the_start_menu_and_carried_by_the_outcome_that_star
 // --- WP13.3a: quick save and load in the pause menu -----------------------------------------------------------
 
 #[test]
-fn the_pause_menus_save_entries_are_outcomes_and_load_is_greyed_out_without_a_save() {
+fn the_pause_menus_save_entry_is_an_outcome_and_load_game_opens_the_list() {
     let mut m = menu();
     m.open_pause();
-    // No saved game: "Load latest save" is greyed out and a click on it does nothing.
-    let load = |m: &Menu| model(m).buttons[2].clone();
-    assert_eq!(load(&m).item, Item::LoadLatest);
-    assert!(!load(&m).enabled);
-    assert!(click(&mut m, Item::LoadLatest).is_empty());
     // Quick save is always there; the menu stays open and the game does the saving.
     assert!(model(&m).buttons[1].enabled);
     assert_eq!(click(&mut m, Item::QuickSave), [Outcome::QuickSave]);
     assert_eq!(m.screen(), Some(Screen::Pause));
-    // With a save file the entry is live.
-    m.set_live(Live {
-        can_load: true,
-        ..Live::default()
-    });
-    assert!(load(&m).enabled);
-    assert_eq!(click(&mut m, Item::LoadLatest), [Outcome::QuickLoad]);
-    assert_eq!(
-        m.screen(),
-        Some(Screen::Pause),
-        "the game closes it after a good load"
-    );
+    // Load game is always live: the list says when there is nothing in it.
+    assert!(model(&m).buttons[2].enabled);
+    assert_eq!(click(&mut m, Item::OpenSaves), [Outcome::ListSaves]);
+    assert_eq!(m.stack(), [Screen::Pause, Screen::Saves]);
+    // The game closes the menu after a good load.
     m.close_over_load();
     assert!(!m.is_open());
 }
@@ -1033,4 +1023,251 @@ fn what_a_save_said_shows_under_the_pause_buttons_until_the_menu_changes() {
     click(&mut m, Item::OpenSettings);
     click(&mut m, Item::Back);
     assert_eq!(model(&m).notice, None);
+}
+
+// --- WP13.3b-1: the load list --------------------------------------------------------------------------------
+
+use crate::menu_look::FileKind;
+use crate::quick_save::{RowInfo, RowStatus, SaveRow};
+use std::path::PathBuf;
+use std::time::{Duration, UNIX_EPOCH};
+
+/// A row of the list for `file` under its shipped name, written at a fixed time.
+fn save_row(file: &str, status: RowStatus, tick: u64) -> SaveRow {
+    let (kind, label) = MenuLook::embedded().save_name(file);
+    SaveRow {
+        path: PathBuf::from(file),
+        file: file.to_owned(),
+        kind,
+        label,
+        modified: Some(UNIX_EPOCH + Duration::from_secs(1_800_000_000)),
+        info: (status == RowStatus::Ok || status == RowStatus::MatchMissing).then(|| RowInfo {
+            name: "matches/m1_ai.ron".to_owned(),
+            ai_level: Some("hard".to_owned()),
+            tick,
+        }),
+        status,
+    }
+}
+
+/// The start menu with a list of rows open.
+fn list_of(rows: Vec<SaveRow>) -> Menu {
+    let mut m = menu();
+    m.open_start();
+    assert_eq!(click(&mut m, Item::OpenSaves), [Outcome::ListSaves]);
+    m.set_save_rows(rows);
+    m
+}
+
+#[test]
+fn load_game_opens_the_list_and_back_and_esc_return_to_the_screen_it_came_from() {
+    for start in [true, false] {
+        let mut m = menu();
+        let under = if start {
+            m.open_start();
+            Screen::Start
+        } else {
+            m.open_pause();
+            Screen::Pause
+        };
+        assert_eq!(click(&mut m, Item::OpenSaves), [Outcome::ListSaves]);
+        assert_eq!(m.stack(), [under, Screen::Saves]);
+        let shown = model(&m);
+        assert_eq!(
+            (shown.kind, shown.title.as_str()),
+            (Kind::List, "Load game")
+        );
+        assert_eq!(texts(&shown.footer), ["Back"]);
+        // Back and Esc each go back one screen.
+        assert!(click(&mut m, Item::Back).is_empty());
+        assert_eq!(m.stack(), [under]);
+        click(&mut m, Item::OpenSaves);
+        assert!(m.handle(Event::Escape).is_empty());
+        assert_eq!(
+            m.stack(),
+            [under],
+            "Esc on the list goes back, not out of the menu"
+        );
+    }
+}
+
+#[test]
+fn an_empty_list_says_so() {
+    let m = list_of(Vec::new());
+    assert_eq!(model(&m).rows, [Row::Note("No saved games yet".to_owned())]);
+}
+
+/// A row says what the file is, its match with level and game time, when it was written, and offers Load and
+/// Delete; the texts are the shipped words.
+#[test]
+fn a_row_shows_kind_match_level_game_time_and_date_and_offers_load_and_delete() {
+    let m = list_of(vec![save_row("auto2.sfsg", RowStatus::Ok, 2_500)]);
+    let shown = model(&m);
+    let controls = row(&shown, "Autosave 2");
+    assert_eq!(
+        texts(controls),
+        [
+            "m1_ai, Hard, 02:05",
+            "2027-01-15 08:00 UTC",
+            "Load",
+            "Delete"
+        ]
+    );
+    assert_eq!(
+        items(controls),
+        [Item::Noop, Item::Noop, Item::LoadRow(0), Item::DeleteRow(0)]
+    );
+    // The two texts are labels; the buttons are live.
+    assert_eq!(
+        controls.iter().map(|c| c.enabled).collect::<Vec<_>>(),
+        [false, false, true, true]
+    );
+    assert_eq!(
+        controls.iter().map(|c| c.weight).collect::<Vec<_>>(),
+        [5, 4, 4, 2]
+    );
+    // A file with a name of its own shows under it; a match with no computer says so.
+    let mut other = save_row("mine.sfsg", RowStatus::Ok, 20);
+    other.info.as_mut().unwrap().ai_level = None;
+    assert_eq!(other.kind, FileKind::Other);
+    let m = list_of(vec![other]);
+    let shown = model(&m);
+    assert_eq!(
+        texts(row(&shown, "mine.sfsg"))[0],
+        "m1_ai, no computer, 00:01"
+    );
+}
+
+/// A row that cannot be loaded shows its status in place of Load, has no way to ask for a load, and can be
+/// deleted.
+#[test]
+fn a_status_row_has_no_load_button_and_a_click_on_load_does_nothing() {
+    for (status, word) in [
+        (RowStatus::Older, "older version"),
+        (RowStatus::Newer, "newer version"),
+        (RowStatus::Damaged, "damaged"),
+        (RowStatus::MatchMissing, "match file not found"),
+    ] {
+        let mut m = list_of(vec![save_row("quick.sfsg", status, 100)]);
+        let shown = model(&m);
+        let controls = row(&shown, "Quick save");
+        assert_eq!(texts(controls)[2..], [word, "Delete"], "{status:?}");
+        assert_eq!(controls[2].item, Item::Noop, "{status:?}");
+        assert!(
+            !items(controls).contains(&Item::LoadRow(0)),
+            "{status:?}: no Load"
+        );
+        assert_eq!(controls[3].item, Item::DeleteRow(0));
+        // Even a click that is made anyway does not load.
+        assert!(click(&mut m, Item::LoadRow(0)).is_empty(), "{status:?}");
+    }
+    // A row with no header shows a dash for the match.
+    let m = list_of(vec![save_row("quick.sfsg", RowStatus::Damaged, 0)]);
+    assert_eq!(texts(row(&model(&m), "Quick save"))[0], "-");
+    // A good row's Load is an outcome carrying the row.
+    let mut m = list_of(vec![
+        save_row("quick.sfsg", RowStatus::Ok, 100),
+        save_row("auto1.sfsg", RowStatus::Ok, 200),
+    ]);
+    assert_eq!(click(&mut m, Item::LoadRow(1)), [Outcome::LoadSave(1)]);
+    assert!(click(&mut m, Item::LoadRow(2)).is_empty(), "no such row");
+}
+
+/// Delete asks first: the first click turns the row's Load into "Delete?" and Delete into "Yes"; only the second
+/// click on the same row is an outcome; any other click, another row's Delete or leaving the list takes the
+/// question back.
+#[test]
+fn delete_asks_before_it_deletes() {
+    let mut m = list_of(vec![
+        save_row("quick.sfsg", RowStatus::Ok, 100),
+        save_row("auto1.sfsg", RowStatus::Damaged, 0),
+    ]);
+    assert!(
+        click(&mut m, Item::DeleteRow(0)).is_empty(),
+        "the first click only asks"
+    );
+    assert_eq!(m.delete_asked(), Some(0));
+    let asking_model = model(&m);
+    let asking = row(&asking_model, "Quick save");
+    assert_eq!(texts(asking)[2..], ["Delete?", "Yes"]);
+    assert_eq!(asking[3].item, Item::DeleteRow(0));
+    assert!(asking[3].selected, "Yes has the ring");
+    // The other row is as it was.
+    assert_eq!(
+        texts(row(&asking_model, "Autosave 1"))[2..],
+        ["damaged", "Delete"]
+    );
+    // The second click on the same row deletes, once.
+    assert_eq!(click(&mut m, Item::DeleteRow(0)), [Outcome::DeleteSave(0)]);
+    assert_eq!(m.delete_asked(), None);
+    assert!(click(&mut m, Item::DeleteRow(0)).is_empty(), "asks again");
+    // Another row's Delete moves the question there; it does not delete either row.
+    assert!(click(&mut m, Item::DeleteRow(1)).is_empty());
+    assert_eq!(m.delete_asked(), Some(1));
+    assert_eq!(
+        texts(row(&model(&m), "Autosave 1"))[2..],
+        ["Delete?", "Yes"]
+    );
+    // Any other click takes the question back: the next Delete asks again.
+    click(&mut m, Item::Noop);
+    assert_eq!(m.delete_asked(), None);
+    assert!(click(&mut m, Item::DeleteRow(1)).is_empty());
+    click(&mut m, Item::Back);
+    assert_eq!(m.delete_asked(), None);
+    // Fresh rows (after a delete) also start with no question.
+    click(&mut m, Item::OpenSaves);
+    m.set_save_rows(vec![save_row("quick.sfsg", RowStatus::Ok, 1)]);
+    click(&mut m, Item::DeleteRow(0));
+    m.set_save_rows(vec![save_row("quick.sfsg", RowStatus::Ok, 1)]);
+    assert_eq!(m.delete_asked(), None);
+    assert!(click(&mut m, Item::DeleteRow(5)).is_empty(), "no such row");
+}
+
+/// More rows than the window holds: the ones that fit, and a line that says how many are left out.
+#[test]
+fn a_long_list_says_how_many_rows_it_leaves_out() {
+    let rows: Vec<SaveRow> = (0..6)
+        .map(|i| save_row(&format!("s{i}.sfsg"), RowStatus::Ok, 100 + i))
+        .collect();
+    let m = list_of(rows);
+    let shown = m
+        .model(Fit {
+            rows: 4,
+            columns: 1,
+        })
+        .unwrap();
+    assert_eq!(shown.rows.len(), 4);
+    assert_eq!(
+        shown.rows[3],
+        Row::Note("3 more saved games are not shown".to_owned())
+    );
+    // They all fit: no line.
+    let shown = m
+        .model(Fit {
+            rows: 6,
+            columns: 1,
+        })
+        .unwrap();
+    assert_eq!(shown.rows.len(), 6);
+    assert!(shown.rows.iter().all(|r| matches!(r, Row::Setting { .. })));
+}
+
+/// What a load or a delete said shows under the list.
+#[test]
+fn what_a_load_or_a_delete_said_shows_under_the_list() {
+    let mut m = list_of(vec![save_row("quick.sfsg", RowStatus::Ok, 1)]);
+    m.say("Load failed: x", true);
+    let n = model(&m).notice.expect("a line under the list");
+    assert_eq!((n.text.as_str(), n.warn), ("Load failed: x", true));
+}
+
+#[test]
+fn the_saves_preset_opens_the_list_over_the_pause_menu() {
+    assert_eq!(Preset::parse("saves"), Some(Preset::Saves));
+    let mut m = menu();
+    assert_eq!(
+        m.open_preset(Preset::Saves),
+        [Outcome::Paused, Outcome::ListSaves]
+    );
+    assert_eq!(m.stack(), [Screen::Pause, Screen::Saves]);
 }
