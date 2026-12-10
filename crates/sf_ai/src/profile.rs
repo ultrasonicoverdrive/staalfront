@@ -467,7 +467,7 @@ mod tests {
             let easy = level(include_str!("../../../assets/ai/easy.ron"), faction);
             let hard = level(include_str!("../../../assets/ai/hard.ron"), faction);
             assert_eq!((easy.name.as_str(), easy.think_interval), ("easy", 40));
-            assert_eq!((hard.name.as_str(), hard.think_interval), ("hard", 10));
+            assert_eq!((hard.name.as_str(), hard.think_interval), ("hard", 20));
             // Kinds: 1 power plant, 2 refinery, 3 barracks, 4 vehicle factory.
             assert_eq!(
                 pairs(&easy.build_order),
@@ -487,12 +487,12 @@ mod tests {
         for faction in [Faction::Meridian, Faction::Veyran] {
             assert_eq!(
                 level(include_str!("../../../assets/ai/easy.ron"), faction).digest(),
-                0x4b32_4f6b_7e34_7a26,
+                0xe146_7707_e3f4_bf99,
                 "easy {faction:?}"
             );
             assert_eq!(
                 level(include_str!("../../../assets/ai/hard.ron"), faction).digest(),
-                0xfce3_b027_f725_bb13,
+                0x1992_d558_bb7f_e8a2,
                 "hard {faction:?}"
             );
         }

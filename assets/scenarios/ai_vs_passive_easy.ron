@@ -1,11 +1,11 @@
 // The difficulty level "easy" against the static opponent (WP9.4a, docs/rules/ai.md "Difficulty levels (WP9.4a)"): player 0
 // (Meridian) is the AI with a construction centre and 4000 credits on the first match's map (`assets/maps/m1`); player 1
 // (Veyran) is the static opponent of `assets/matches/m1.ron`, which never builds, produces or attacks. No scripted command:
-// everything player 0 does is the AI's, with the profile `easy.ron`: a manager acts every 160 ticks, one harvester, one build and one queue item at a time, the list without the second refinery, no staging, the first attack not before 6,000. It wins when the
-// opponent's construction centre falls (docs/rules/match.md): it wins at tick 13,256, inside the 20,000 ticks.
+// everything player 0 does is the AI's, with the profile `easy.ron`: a manager acts every 160 ticks, two harvesters per refinery (WP9.4d; one before), one build and one queue item at a time, the list without the second refinery, no staging, the first attack not before 6,000. It wins when the
+// opponent's construction centre falls (docs/rules/match.md): it wins at tick 12,167 (WP9.4d; 13,256 before), inside the 20,000 ticks.
 //
 // `unit_defs` names a FROZEN copy (`ai_vs_passive_easy_defs`, the definitions of `ai_vs_passive_defs` of 12-11-2026, a match
-// file of its own and a byte copy of the shipped `assets/ai/easy.ron` of WP9.4a). The definitions never move this checksum;
+// file of its own and a byte copy of the shipped `assets/ai/easy.ron`, as tuned by WP9.4d). The definitions never move this checksum;
 // the profile copy is tied to the shipped file by a test (`the_scenarios_play_the_shipped_profile_files`), so a change of
 // `assets/ai/easy.ron` fails it until this scenario is re-pinned on purpose. The ore, harvest, storage, money, production,
 // power and vision numbers are those of `ai_scout`.
