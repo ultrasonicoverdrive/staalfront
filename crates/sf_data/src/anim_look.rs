@@ -149,7 +149,7 @@ mod tests {
         assert!(bad("walk_rate_max: 2.0", "walk_rate_max: 0.5").is_err());
         assert!(bad("walk_hold_ticks: 3", "walk_hold_ticks: 99").is_err());
         assert!(bad("die_hold_seconds: 4.0", "die_hold_seconds: -1.0").is_err());
-        assert!(bad("1.296", "0.0").is_err());
+        assert!(bad("rifleman_anim.glb\": 1.296", "rifleman_anim.glb\": 0.0").is_err());
         assert!(bad("role: \"rifleman\"", "role: \"\"").is_err());
         assert!(bad("trial:", "trails:").is_err());
     }
