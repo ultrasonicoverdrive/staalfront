@@ -106,9 +106,8 @@ pub enum Action {
 }
 
 impl Action {
-    /// The eight keys of the replay viewer (WP13.2b). They are read only in a replay, so they are a context of their own: a
-    /// key may be bound to one of these and to an action of the game at once, and the key list and the settings file
-    /// check a key for clashes within a context only ([`Action::same_context`]).
+    /// The eight keys of the replay viewer (WP13.2b). They are read only in a replay; whether one may share a key with
+    /// a game action is [`Action::same_context`].
     pub const fn is_replay(self) -> bool {
         matches!(
             self,
@@ -123,10 +122,69 @@ impl Action {
         )
     }
 
-    /// Whether two actions are read in the same place (both the replay viewer's, or both the game's): only those can
-    /// clash over a key.
+    /// The game actions that do nothing in a replay (WP13.2b): read only by the handlers the runner skips there, i.e.
+    /// `Runner::handle_play_before_selection` (`handle_sidebar`, `handle_tool`, `handle_build`, `handle_production`)
+    /// and `Runner::handle_play_after_selection` (`handle_orders`, `follow_selection_tab`). Only these may share a key
+    /// with a replay action. Not here, because something still reads them in a replay: the camera, the toggles,
+    /// fullscreen, quick save/load, the test sound, quit, selection and the group keys, and `OrderQueue`/
+    /// `OrderAttackMove` (the cursor shows them). An exhaustive match, so a new action must be placed here.
+    pub const fn skipped_in_replay(self) -> bool {
+        match self {
+            Action::OrderMove
+            | Action::OrderStop
+            | Action::OrderScatter
+            | Action::OrderHold
+            | Action::BuildCycle
+            | Action::ProduceQueue
+            | Action::ProduceCycle
+            | Action::ProduceCancel
+            | Action::RallySet => true,
+            Action::CameraZoomIn
+            | Action::CameraZoomOut
+            | Action::CameraPanLeft
+            | Action::CameraPanRight
+            | Action::CameraPanUp
+            | Action::CameraPanDown
+            | Action::CameraRotateLeft
+            | Action::CameraRotateRight
+            | Action::CameraDrag
+            | Action::ToggleIcons
+            | Action::ToggleFullscreen
+            | Action::ToggleDebug
+            | Action::QuickSave
+            | Action::QuickLoad
+            | Action::PlayTestSound
+            | Action::ReplayPause
+            | Action::ReplaySlower
+            | Action::ReplayFaster
+            | Action::ReplayStep
+            | Action::ReplayJumpShort
+            | Action::ReplayJumpLong
+            | Action::ReplayRestart
+            | Action::ReplayWatch
+            | Action::Quit
+            | Action::OrderQueue
+            | Action::OrderAttackMove
+            | Action::SelectClick
+            | Action::SelectAdd
+            | Action::GroupAssign
+            | Action::Group1
+            | Action::Group2
+            | Action::Group3
+            | Action::Group4
+            | Action::Group5
+            | Action::Group6
+            | Action::Group7
+            | Action::Group8
+            | Action::Group9 => false,
+        }
+    }
+
+    /// Whether two actions can clash over a key. They can, unless one is a replay action and the other a game action
+    /// that a replay skips ([`Action::skipped_in_replay`]): only then does a shared key never do two things at once.
     pub const fn same_context(self, other: Action) -> bool {
-        self.is_replay() == other.is_replay()
+        !((self.is_replay() && other.skipped_in_replay())
+            || (other.is_replay() && self.skipped_in_replay()))
     }
 
     /// The nine control-group actions, in order: `GROUPS[0]` is group 1.
@@ -562,6 +620,37 @@ impl ActionState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a replay action and a game action the replay skips may share a key (WP13.2b review): the camera, the
+    /// toggles and the groups still run in a replay, so they clash with a replay key; two replay actions clash.
+    #[test]
+    fn only_skipped_game_actions_share_a_key_with_the_replay_keys() {
+        for a in Action::ALL {
+            assert!(!(a.is_replay() && a.skipped_in_replay()), "{a:?}");
+            for b in Action::ALL {
+                assert_eq!(a.same_context(b), b.same_context(a), "{a:?} {b:?}");
+                let free = (a.is_replay() && b.skipped_in_replay())
+                    || (b.is_replay() && a.skipped_in_replay());
+                assert_eq!(a.same_context(b), !free, "{a:?} {b:?}");
+            }
+        }
+        assert!(!Action::ReplayWatch.same_context(Action::OrderStop));
+        for game in [
+            Action::CameraPanLeft,
+            Action::ToggleFullscreen,
+            Action::ToggleIcons,
+            Action::Group1,
+            Action::SelectClick,
+            Action::OrderQueue,
+        ] {
+            assert!(Action::ReplayWatch.same_context(game), "{game:?}");
+        }
+        assert!(Action::ReplayStep.same_context(Action::ReplayFaster));
+        assert_eq!(
+            Action::ALL.iter().filter(|a| a.skipped_in_replay()).count(),
+            9
+        );
+    }
 
     fn eval(input: &InputState, b: &Bindings) -> ActionState {
         let mut s = ActionState::default();

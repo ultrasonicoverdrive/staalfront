@@ -357,11 +357,12 @@ read from `input.ron` (`Action::Replay*`) and can be rebound like the others.
 | Home | `ReplayRestart` | plays the replay again from its start (the same file, through the same load path) |
 | Tab | `ReplayWatch` | the next view: the local player, each other player, the whole map, the local player again |
 
-* **The replay keys are their own context.** They are read only in a replay, so the clash check of the settings (the shipped file, `rebind`, the load
-  of `settings.ron`) compares a replay action with the other replay actions only and a game action with the game actions only
-  (`Action::same_context`). A game action may therefore sit on Space, Tab, Home, End, Page Down, `.`, `-`, `=` or a numpad plus or minus without
-  being dropped at load, and a replay key may be rebound to a key a game action has (`the_replay_keys_do_not_clash_with_the_keys_of_the_game`). In a
-  replay a shared key fires both actions; the game action's handlers are skipped there (see below), so only the viewer's key does anything.
+* **The replay keys share a key only with what a replay skips.** The clash check of the settings (the shipped file, `rebind`, the load of
+  `settings.ron`) lets a replay action share a key only with a game action whose handlers a replay skips: the orders (OrderMove, OrderStop,
+  OrderScatter, OrderHold), BuildCycle, the production keys and RallySet (`Action::skipped_in_replay`, `Action::same_context`). Every other game
+  action (camera, toggles, fullscreen, quick save/load, selection, groups, quit, the cursor's OrderQueue/OrderAttackMove) still clashes with a
+  replay key and with two replay actions on one key, so in a replay a shared key does only the viewer's thing
+  (`the_replay_keys_do_not_clash_with_the_keys_of_the_game`).
 * **The viewer's hold and the pause menu's hold are separate.** Closing the pause menu does not let go of a replay the viewer paused, and Space
   does not let go of an open pause menu (`closing_the_pause_menu_does_not_resume_a_replay_the_viewer_paused`).
 * **The line** under the top bar: `REPLAY 4x (3.6x) · 12:40 / 30:00 · tick 15200 · view: player 0` (asked speed, measured speed = ticks seen in the last

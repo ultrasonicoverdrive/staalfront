@@ -811,3 +811,85 @@ fn a_pristine_replay_session_still_builds_a_new_match_anew() {
         "built anew, not the replay started as it stands"
     );
 }
+
+/// Tab forgets what the old view remembered (review of WP13.2b): no ghost of the previous view remains, and the fog the
+/// terrain and the minimap had is uploaded again. The ghosts are planted where the new view does not see, so only the
+/// forgetting can take them away.
+#[test]
+fn a_view_switch_forgets_the_ghosts_and_the_fog_of_the_old_view() {
+    use crate::fog_view::{FogApplied, Ghost, GhostBook};
+    let (mut r, _dir) = replay_runner("view_ghosts", 200);
+    step_to(&mut r, 30);
+    barrier(&r);
+    r.pull_snapshot(Instant::now());
+    press(&mut r, &[KeyCode::Space]);
+    let template = r.snap.views()[0].clone();
+    let (w, h) = r.snap.map_size();
+    let planted: Vec<Ghost> = (0..w)
+        .step_by(4)
+        .flat_map(|x| (0..h).step_by(4).map(move |y| (x, y)))
+        .enumerate()
+        .map(|(k, (x, y))| Ghost {
+            id: sf_sim::EntityId::new(1_000_000 + k as u32, 7),
+            kind: template.kind,
+            owner: PlayerId(1),
+            anchor: sf_sim::Cell::new(x, y),
+            width: 1,
+            height: 1,
+            pos: template.pos,
+            facing: template.facing,
+            stage: sf_data::damage::Stage::Intact,
+            shape: 0,
+        })
+        .collect();
+    let cells: Vec<_> = planted.iter().map(|g| g.anchor).collect();
+    r.ghosts = GhostBook::restored(planted);
+    r.fog_applied = FogApplied {
+        terrain: Some(7),
+        minimap: Some(7),
+    };
+    press(&mut r, &[KeyCode::Tab]);
+    barrier(&r);
+    r.pull_snapshot(Instant::now());
+    assert_eq!(r.snap.watching(), Some(PlayerId(1)));
+    assert!(
+        cells.iter().any(|&c| !r.snap.is_visible(c)),
+        "some planted ghost lies out of the new view's sight"
+    );
+    assert!(
+        r.ghosts.records().all(|g| g.id.index() < 1_000_000),
+        "a ghost of the old view remains"
+    );
+    assert_eq!(r.fog_applied, FogApplied::default());
+}
+
+/// Home after a step and a jump plays the replay again from its start, and it ends `Proven` with the checksum of
+/// every tick the game that wrote the file had (review of WP13.2b).
+#[test]
+fn a_restart_after_a_step_and_a_jump_replays_to_proven() {
+    let at = 200;
+    let dir = scratch("restart_proven");
+    let (file, played) = saved_game(&dir, at);
+    let mut r = runner(&format!("--match --replay {}", file.display()));
+    step_to(&mut r, 10);
+    press(&mut r, &[KeyCode::Space]);
+    press(&mut r, &[KeyCode::Period]);
+    barrier(&r);
+    press(&mut r, &[KeyCode::Space]);
+    press(&mut r, &[KeyCode::PageDown]);
+    wait_jump(&r, 1);
+    r.poll_jump();
+    let _ = r.poll_replay();
+    press(&mut r, &[KeyCode::Home]);
+    step_to(&mut r, at);
+    assert_eq!(r.poll_replay(), Some(ReplayVerdict::Proven));
+    let exit = r.sim.stop().clone();
+    let wrong = differing(&exit, &played, 0, at);
+    assert!(
+        wrong.is_empty(),
+        "{} ticks differ: {:?}",
+        wrong.len(),
+        wrong.first()
+    );
+    std::fs::remove_dir_all(&*dir).ok();
+}

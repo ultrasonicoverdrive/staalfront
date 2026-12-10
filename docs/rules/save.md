@@ -1584,6 +1584,12 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
 * **Review round of the PR (same WP).**
   * *Keys.* The replay keys are their own context for the clash check (`Action::same_context`): a game action on Space, Tab, Home, End, Page Down, `.`, `-`, `=`
     or a numpad plus or minus survives loading `settings.ron`, and replay keys still work in a replay (`the_replay_keys_do_not_clash_with_the_keys_of_the_game`).
+* **Second review round of the PR (same WP).**
+  * *Keys.* The exemption was too wide: only a game action a replay skips (`Action::skipped_in_replay`: the four orders, BuildCycle, the three production
+    keys, RallySet) may share a key with a replay action; the camera, toggles, groups, selection and the rest clash (`only_skipped_game_actions_share_a_key_with_the_replay_keys`,
+    `the_replay_keys_do_not_clash_with_the_keys_of_the_game`: CameraPanLeft on Tab and ReplayStep on W are refused).
+  * *Pinned:* Tab forgets the old view's ghosts and fog (`a_view_switch_forgets_the_ghosts_and_the_fog_of_the_old_view`); Home after a step and a jump
+    replays to `Proven` with the game's checksums (`a_restart_after_a_step_and_a_jump_replays_to_proven`).
   * *Same tick, other view.* `pull_snapshot` takes a snapshot of the tick the picture has already as a change of view only: the deaths are not handed to the
     animations again (`deaths_for_feed`, `the_view_switch_...`). **Limit of the test:** the pure function is pinned; the runner test shows that no tick ran and
     that nothing was fed, but `m1_ai` has no death at a tick that can be held, so no run of it shows a death animation that would have started twice.

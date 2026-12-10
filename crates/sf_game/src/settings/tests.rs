@@ -806,9 +806,9 @@ fn the_quick_keys_are_f5_and_f9_and_are_rebindable_with_conflict_checks() {
     assert!(is_rebindable(Action::QuickSave) && is_rebindable(Action::QuickLoad));
 }
 
-/// The replay viewer's keys (WP13.2b) are a context of their own: a player's key for an action of the game on Space,
-/// Tab, Home, End, Page Down, `.`, `-` or `=` survives loading and rebinding, the viewer's keys still work, and two of
-/// the viewer's actions on one key are refused as two game actions are.
+/// The replay viewer's keys (WP13.2b) may share a key only with a game action a replay skips (orders, build,
+/// production, rally): such a key survives loading and rebinding and the viewer's keys still work. A game action that
+/// still runs in a replay (camera, toggles, groups) clashes with a viewer's key, as two viewer actions do.
 #[test]
 fn the_replay_keys_do_not_clash_with_the_keys_of_the_game() {
     let base = shipped();
@@ -816,9 +816,9 @@ fn the_replay_keys_do_not_clash_with_the_keys_of_the_game() {
     let path = dir.join("settings.ron");
     std::fs::write(
         &path,
-        "(keys: {OrderStop: [(trigger: Key(Space))], CameraPanLeft: [(trigger: Key(Tab))], \
-         ToggleFullscreen: [(trigger: Key(Home))], OrderScatter: [(trigger: Key(Period))], \
-         ToggleIcons: [(trigger: Key(Equal))], BuildCycle: [(trigger: Key(End))]})",
+        "(keys: {OrderStop: [(trigger: Key(Space))], OrderHold: [(trigger: Key(Tab))], \
+         ProduceCycle: [(trigger: Key(Home))], OrderScatter: [(trigger: Key(Period))], \
+         RallySet: [(trigger: Key(Equal))], BuildCycle: [(trigger: Key(End))]})",
     )
     .unwrap();
     let loaded = load_from(&path, &base);
@@ -844,7 +844,16 @@ fn the_replay_keys_do_not_clash_with_the_keys_of_the_game() {
     let mut s = Settings::default();
     s.rebind(&base, Action::OrderScatter, KeyCode::PageDown)
         .unwrap();
-    s.rebind(&base, Action::ReplayStep, KeyCode::KeyW).unwrap();
+    s.rebind(&base, Action::ReplayStep, KeyCode::KeyX).unwrap();
+    // W pans the camera, which a replay still does: refused.
+    assert!(matches!(
+        s.rebind(&base, Action::ReplayStep, KeyCode::KeyW),
+        Err(RebindError::Conflict(_))
+    ));
+    assert!(matches!(
+        s.rebind(&base, Action::CameraPanLeft, KeyCode::Tab),
+        Err(RebindError::Conflict(Action::ReplayWatch))
+    ));
     assert_eq!(
         s.rebind(&base, Action::ReplayStep, KeyCode::Equal),
         Err(RebindError::Conflict(Action::ReplayFaster))
@@ -853,4 +862,17 @@ fn the_replay_keys_do_not_clash_with_the_keys_of_the_game() {
         s.rebind(&base, Action::OrderStop, KeyCode::KeyW),
         Err(RebindError::Conflict(_))
     ));
+    // OrderStop is skipped in a replay, so it may join the viewer's step on X.
+    s.rebind(&base, Action::OrderStop, KeyCode::KeyX).unwrap();
+    // At load, a camera key on Tab is dropped with a warning, the viewer keeps Tab.
+    std::fs::write(&path, "(keys: {CameraPanLeft: [(trigger: Key(Tab))]})").unwrap();
+    let loaded = load_from(&path, &base);
+    assert!(!loaded.warnings.is_empty());
+    assert_eq!(
+        loaded
+            .settings
+            .effective_bindings(&base)
+            .for_action(Action::ReplayWatch),
+        [key(KeyCode::Tab)]
+    );
 }
