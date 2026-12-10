@@ -179,6 +179,8 @@ pub struct AnimBook {
     /// Stride speed by shape for the models that have their own (`anim_look.ron` `stride_speeds`); a shape
     /// not here walks at `look.stride_speed`.
     strides: std::collections::BTreeMap<u8, f32>,
+    /// How many deaths [`AnimBook::feed_deaths`] has been given, in any game: a death must be fed once (WP13.2b).
+    deaths_fed: u64,
 }
 
 impl AnimBook {
@@ -197,6 +199,7 @@ impl AnimBook {
             notes: Vec::new(),
             ticks_read: 0,
             strides: std::collections::BTreeMap::new(),
+            deaths_fed: 0,
         }
     }
 
@@ -423,6 +426,7 @@ impl AnimBook {
         deaths: &[sf_sim::Death],
         clock: f64,
     ) {
+        self.deaths_fed += deaths.len() as u64;
         self.sync_models(instancer);
         if !self.active {
             instancer.update_tick(motions);
@@ -478,6 +482,10 @@ impl AnimBook {
     }
 
     /// Ticks the book has read: zero while no skinned model is loaded (the tests read it).
+    pub fn deaths_fed(&self) -> u64 {
+        self.deaths_fed
+    }
+
     pub fn ticks_read(&self) -> u64 {
         self.ticks_read
     }

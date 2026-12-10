@@ -4344,6 +4344,13 @@ In-game saving. Rules, files, gaps: `docs/rules/save.md` "WP13.3a" and `docs/rul
 * **Changed behaviour.** `--replay play.ron` is tick-exact now and holds at the record's last tick (it went on without commands before); the AIs of the match file still do not run.
 * **Gaps.** The player can still order and build in a replay (the thread drops it, nothing blocks the input; 13.2b); the verdict is on the console only; no speeds; a refused replay from a menu is not built (13.2c); one end checksum says that a replay diverged, not where.
 
+### WP13.2b notes: watching a replay (09-12-2026)
+
+`sf_game --match --replay FILE` can be watched: speeds, hold, step, jumps, restart, whose fog is shown, the REPLAY line and the verdict on the screen, and nothing the player does reaches the game. Keys: `docs/rules/menus.md` "Watching a replay"; rules, tests, mutations, measurements, gaps: `docs/rules/save.md` "WP13.2b". `sf_sim`, `sf_ai`, the save format and every `.expected` are untouched.
+
+* **Built.** `Speed` and the changeable period on the sim thread (`SimConfig::speed_control`, only for a replay), `StepHeld`, `RunTo` (Max, no effects for skipped ticks), the viewer's hold apart from the pause menu's, `Msg::Watch` and the whole-map view, `Pace::period` for the interpolation, eight replay actions in `input.ron` and the key list, the `replay` block in `menu_look.ron`, `runner/replay.rs` (keys, line, verdict, announcer gate), the input handlers behind a gate, `Hud` line and verdict. The nits of the 13.2a review: `--shots-tick` past the end refused, two wordings, one test renamed.
+* **Measured** (release, shared 4-core machine): 8x is 160 ticks/s on `m1_ai` and on the crowd scene; Max at least 7,996 ticks/s on `m1_ai` (the 40,000-tick file ended inside 5 s) and 730 ticks/s on the 5,000-unit crowd.
+* **Gaps.** The render's use of `announcer_quiet` and the upload of another player's fog are not driven by a test (they need the window); `last_match.sfsg` and the menu entry are 13.2c; no rewind.
 
 ### WP13.3b-1 notes: the load list, F9 within the running match, the slot tie-break (09-12-2026)
 

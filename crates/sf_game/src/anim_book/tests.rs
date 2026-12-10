@@ -333,12 +333,8 @@ fn the_clock_is_the_interpolation_clock_and_a_pause_holds_it() {
 fn frame_clock(b: &AnimBook, tick: u64, due: std::time::Instant, now: std::time::Instant) -> f64 {
     use crate::sim_snapshot::Pace;
     use crate::sim_thread::interpolation_alpha;
-    let pace = Pace {
-        due,
-        step: std::time::Duration::ZERO,
-        lag: std::time::Duration::ZERO,
-    };
-    let alpha = interpolation_alpha(now, &pace, std::time::Duration::from_millis(50));
+    let pace = Pace::at(due, std::time::Duration::from_millis(50));
+    let alpha = interpolation_alpha(now, &pace);
     b.clock_at(tick, alpha)
 }
 

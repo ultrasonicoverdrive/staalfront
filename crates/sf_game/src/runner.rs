@@ -44,7 +44,7 @@ use sf_audio::{AudioConfig, AudioSystem, Listener};
 use sf_data::map::{Map, generate::generate_cells};
 use sf_data::units::UnitDefs;
 use sf_engine::winit::event::MouseButton;
-use sf_engine::{Action, App, Context, Resized, winit};
+use sf_engine::{Action, ActionState, App, Context, InputState, Resized, winit};
 use sf_math::render_bridge::{METRES_PER_CELL, vec2_metres_to_cells};
 use sf_render::camera::DVec2;
 use sf_render::glb::{self, LoadedPack};
@@ -90,6 +90,31 @@ use crate::unit_voice::{
 /// Longest frame time fed to the camera; a stall (window drag, breakpoint)
 /// must not make it jump.
 const MAX_CAMERA_DT: f64 = 0.25;
+
+/// The keys and the pointer of a frame, which is all the input handlers of the game read: a `Context` needs a window,
+/// this does not, so the tests can give a runner a frame of input (WP13.2b).
+pub(crate) struct Keys<'a> {
+    input: &'a InputState,
+    actions: &'a ActionState,
+}
+
+impl<'a> Keys<'a> {
+    pub(crate) fn new(input: &'a InputState, actions: &'a ActionState) -> Keys<'a> {
+        Keys { input, actions }
+    }
+
+    fn of(ctx: &'a Context) -> Keys<'a> {
+        Keys::new(ctx.input(), ctx.actions())
+    }
+
+    fn input(&self) -> &InputState {
+        self.input
+    }
+
+    fn actions(&self) -> &ActionState {
+        self.actions
+    }
+}
 
 /// Scripted wheel input for `--auto-zoom`: sweeps from the middle out to the
 /// whole map and back in toward a fixed cursor position, repeating every 12 s.
@@ -222,8 +247,22 @@ fn sim_config(options: &Options) -> SimConfig {
 fn scene_sim_config(sim: &SimConfig, options: &Options) -> SimConfig {
     SimConfig {
         saves: options.scene == Scene::Match && options.replay.is_none(),
+        // The viewer's controls (speed, hold, step, jump, whose fog) are for a replay alone (WP13.2b).
+        speed_control: options.replay.is_some(),
         ..sim.clone()
     }
+}
+
+/// Whether the announcer is watched and heard this frame: in a match, and not while a replay keeps it quiet
+/// ([`Runner::announcer_quiet`], WP13.2b).
+fn announcer_runs(is_match: bool, quiet: bool) -> bool {
+    is_match && !quiet
+}
+
+/// The deaths to hand the animations with a snapshot: all of them, or none when the snapshot is the tick the picture
+/// has already, seen through another player's eyes (WP13.2b).
+fn deaths_for_feed<T>(view_only: bool, deaths: &[T]) -> &[T] {
+    if view_only { &[] } else { deaths }
 }
 
 pub struct Runner {
@@ -250,6 +289,8 @@ pub struct Runner {
     hud: Hud,
     /// Frames counted in the last full second, for the top bar.
     fps_shown: u32,
+    /// Sim ticks seen in the second before the last one: the speed a replay really runs at (WP13.2b).
+    ticks_shown: u32,
     map: Map,
     /// The terrain as a ground: camera picking, units and sounds stand on it.
     ground: Arc<TerrainGround>,
@@ -666,6 +707,7 @@ impl Runner {
             icons_on: true,
             hud,
             fps_shown: 0,
+            ticks_shown: 0,
             map,
             ground,
             lod,
@@ -892,7 +934,12 @@ impl Runner {
                     && self.options.ai_level.as_deref() == Some(level)
             }
         };
-        if self.pristine && scene == Some(self.options.scene) && same_ai {
+        // A replay is not a scene that a menu entry may start as it stands: it is built anew below.
+        if self.pristine
+            && scene == Some(self.options.scene)
+            && same_ai
+            && self.options.replay.is_none()
+        {
             self.sim.start();
             self.pristine = false;
             return;
@@ -908,6 +955,9 @@ impl Runner {
                 }
             };
             options.ai_level = ai.map(str::to_owned);
+            // A match or sandbox started from a menu is a game that is played, not the replay the session began with
+            // (a restart, with no scene, stays what it is).
+            options.replay = None;
         }
         options.menu = false;
         options.open_menu = None;
@@ -1013,6 +1063,7 @@ impl Runner {
             ra_play_error: _,
             hud: _,
             fps_shown: _,
+            ticks_shown: _,
             lod: _,
             fx_sound: _,
             unit_voices: _,
@@ -1051,6 +1102,8 @@ impl Runner {
             failed: _,
             terrain_photo: _,
         } = fresh;
+        // The speed seen belongs to the replay that ends here.
+        self.ticks_shown = 0;
         self.map = map;
         self.ground = ground;
         self.cell_layer = cell_layer;
@@ -1694,8 +1747,8 @@ impl Runner {
     /// `assets/config/input.ron` (`OrderMove`, `OrderQueue`, `OrderStop`,
     /// `OrderScatter`, `OrderHold`). They only schedule commands for the next
     /// tick; the simulation does the rest.
-    fn handle_orders(&mut self, ctx: &Context, right_click: RightClick) {
-        let actions = ctx.actions();
+    fn handle_orders(&mut self, keys: &Keys, right_click: RightClick) {
+        let actions = keys.actions();
         let queued = actions.held(Action::OrderQueue);
         let ui_busy = self.hud.pointer_over_ui() || self.debug.pointer_over_panel();
         // A right-click gives the order the cursor shows (WP3.5): the same
@@ -1766,12 +1819,12 @@ impl Runner {
     /// sends the command for the structure under the cursor (the simulation checks it again at its
     /// tick) and the order button leaves the mode. The mode stays on after a click, so several
     /// structures can be done one after the other; Esc leaves it too (`handle_menu`).
-    fn handle_tool(&mut self, ctx: &Context) {
+    fn handle_tool(&mut self, keys: &Keys) {
         let Some(mode) = self.tool else { return };
         if self.hud.pointer_over_ui() || self.debug.pointer_over_panel() {
             return;
         }
-        let actions = ctx.actions();
+        let actions = keys.actions();
         if actions.pressed(Action::OrderMove) {
             self.tool = None;
             println!("sidebar: mode off");
@@ -1792,12 +1845,12 @@ impl Runner {
     /// button places the chosen one on the ghost's cell, the order button puts it away; and
     /// the sim thread is told which place the ghost is on, so that its answer comes back in the
     /// snapshot. The refusals of the simulation are said on the console and in the top bar.
-    fn handle_build(&mut self, ctx: &Context, now: Instant) {
-        let actions = ctx.actions();
+    fn handle_build(&mut self, keys: &Keys, now: Instant) {
+        let actions = keys.actions();
         let ui_busy = self.hud.pointer_over_ui() || self.debug.pointer_over_panel();
         let cursor = self
             .hover_at
-            .or_else(|| ctx.input().cursor().map(|(x, y)| (x as f32, y as f32)))
+            .or_else(|| keys.input().cursor().map(|(x, y)| (x as f32, y as f32)))
             .filter(|_| self.hover_at.is_some() || !ui_busy);
         let cell = self.cell_under(cursor);
         if actions.pressed(Action::BuildCycle) {
@@ -1865,6 +1918,10 @@ impl Runner {
     /// The sidebar of this frame (WP11.1, [`crate::sidebar`]): what the shown tab offers the local
     /// player, read from the snapshot. `None` in the scenes without one.
     fn sidebar_model(&self) -> Option<crate::sidebar::SidebarModel> {
+        // A replay has no sidebar: nobody builds in it (WP13.2b).
+        if self.replay.is_some() {
+            return None;
+        }
         let catalog = self.catalog.as_ref()?;
         let player = commands::LOCAL_PLAYER;
         let sit =
@@ -1883,6 +1940,29 @@ impl Runner {
         } else {
             model
         })
+    }
+
+    /// The handlers that give orders, build and produce, before the selection's (WP13.2b): the sidebar, the repair and
+    /// sell modes, building and production. Nothing in a replay: nobody plays it, so a click, a key or the sidebar
+    /// never reaches the world (the sim thread drops a command as well, but it is not sent in the first place).
+    fn handle_play_before_selection(&mut self, keys: &Keys, now: Instant) {
+        if self.replay.is_some() {
+            return;
+        }
+        self.handle_sidebar();
+        self.handle_tool(keys);
+        self.handle_build(keys, now);
+        self.handle_production(keys);
+    }
+
+    /// The handlers after the selection's: orders, and the sidebar tab that follows the selection. Nothing in a
+    /// replay (see [`Runner::handle_play_before_selection`]).
+    fn handle_play_after_selection(&mut self, keys: &Keys, right_click: RightClick) {
+        if self.replay.is_some() {
+            return;
+        }
+        self.handle_orders(keys, right_click);
+        self.follow_selection_tab();
     }
 
     /// What the clicks on the sidebar asked for (WP11.1): choosing a structure starts the build mode
@@ -1942,6 +2022,10 @@ impl Runner {
 
     /// The credits of the local player and whether one of its builds waits for them (WP7.4).
     fn money_hud(&self) -> Option<crate::money_view::MoneyHud> {
+        // Without the sidebar the credits would stand alone in the corner; a replay shows none (WP13.2b).
+        if self.replay.is_some() {
+            return None;
+        }
         let player = commands::LOCAL_PLAYER;
         Some(crate::money_view::MoneyHud {
             credits: self.snap.credits_of(player)?,
@@ -2102,13 +2186,13 @@ impl Runner {
     /// the unit on offer to its queue, I picks the next unit on offer, O takes the last one out
     /// and G sets the rally point to the cell under the cursor. The simulation checks every one
     /// again and says a refusal on the console.
-    fn handle_production(&mut self, ctx: &Context) {
+    fn handle_production(&mut self, keys: &Keys) {
         let Some((factory, function)) =
             crate::production_view::selected_factory(&self.snap, &self.selection)
         else {
             return;
         };
-        let actions = ctx.actions();
+        let actions = keys.actions();
         let menu = self.production_menu(function);
         if actions.pressed(Action::ProduceCycle) && !menu.is_empty() {
             self.produce_pick = (self.produce_pick + 1) % menu.len();
@@ -2135,7 +2219,7 @@ impl Runner {
         if actions.pressed(Action::RallySet) {
             let cursor = self
                 .hover_at
-                .or_else(|| ctx.input().cursor().map(|(x, y)| (x as f32, y as f32)));
+                .or_else(|| keys.input().cursor().map(|(x, y)| (x as f32, y as f32)));
             if let Some(cell) = self.cell_under(cursor) {
                 commands::issue(
                     &self.sim,
@@ -2150,6 +2234,9 @@ impl Runner {
 
     /// The lines of the queue readout of the selected factory (WP6.5).
     fn production_lines(&self) -> Vec<(String, crate::production_view::Tone)> {
+        if self.replay.is_some() {
+            return Vec::new();
+        }
         let Some((id, function)) =
             crate::production_view::selected_factory(&self.snap, &self.selection)
         else {
@@ -2252,7 +2339,11 @@ impl Runner {
     /// again (the sim is slower than the frames) changes nothing.
     fn pull_snapshot(&mut self, now: Instant) {
         let fresh = self.sim.latest();
-        if fresh.tick() == self.snap.tick() {
+        // A held replay publishes the same tick anew when the viewer chooses another fog (WP13.2b). That snapshot
+        // has the deaths of the tick the picture has already: the motions are read again (what is seen changed), the
+        // deaths are not (a death would start its animation twice).
+        let view_only = fresh.tick() == self.snap.tick();
+        if view_only && fresh.watching() == self.snap.watching() {
             return;
         }
         let advanced = fresh.tick().0.saturating_sub(self.snap.tick().0);
@@ -2260,6 +2351,7 @@ impl Runner {
             .ticks
             .saturating_add(u32::try_from(advanced).unwrap_or(u32::MAX));
         self.snap = fresh;
+        self.sync_watch();
         if !self.snap.pace().lag.is_zero() {
             self.behind_seen = Some(now);
         }
@@ -2273,7 +2365,7 @@ impl Runner {
         self.anims.feed_deaths(
             &mut self.instancer,
             scene_motions(looks, &self.snap, &self.ghosts),
-            self.snap.deaths(),
+            deaths_for_feed(view_only, self.snap.deaths()),
             clock,
         );
         self.tick_ms.push(started.elapsed());
@@ -3156,6 +3248,7 @@ impl App for Runner {
         // clock, not from the engine's accumulator.
         self.pull_snapshot(now);
         self.poll_replay();
+        self.poll_jump();
         // `--save-at`: the save is written once the sim thread has handed it over.
         self.poll_save();
         // Quick saves and autosaves (WP13.3a): the file of an answered one, and the autosave timer.
@@ -3163,7 +3256,7 @@ impl App for Runner {
         self.tick_autosave();
         self.hitch.set_tick(self.snap.tick().0);
         self.hitch.lap(Lap::Snapshot, Instant::now());
-        let alpha = interpolation_alpha(now, self.snap.pace(), self.sim.period());
+        let alpha = interpolation_alpha(now, self.snap.pace());
         if !self.sim.is_running() {
             // `stop` joins the finished thread and prints its panic message,
             // if it had one.
@@ -3204,6 +3297,7 @@ impl App for Runner {
             production: self.production_lines(),
             result: self.snap.match_result(),
             sidebar: self.sidebar_model(),
+            replay: self.replay_hud(),
         };
         let menu = menu_was_open.then_some(&self.menu);
         self.hud
@@ -3289,6 +3383,7 @@ impl App for Runner {
         }
         let mut sounds_started = 0u32;
         let announce_ms = self.now_ms();
+        let announcer_quiet = self.announcer_quiet();
         // The listener follows the camera (it does not rotate, so right = +X).
         // The camera works in metres, so does the audio.
         let focus = self.camera.focus();
@@ -3307,7 +3402,8 @@ impl App for Runner {
                     .music_frame(&self.fx, [focus.x as f32, focus.y as f32], now, audio);
             // The status announcements of the base (WP11.2c), from the same snapshot and the same shown
             // events; only in a match, where the local player has a base.
-            if self.options.scene == Scene::Match {
+            // Not above 2x or while a jump runs (WP13.2b): the lines would queue up or come late.
+            if announcer_runs(self.options.scene == Scene::Match, announcer_quiet) {
                 let tick = self.snap.tick().0;
                 observe_base(
                     &mut self.announcer,
@@ -3388,13 +3484,11 @@ impl App for Runner {
             // (WP11.5a); a drag the player had begun is dropped, not finished by the next click.
             self.pointer.cancel();
         } else {
-            self.handle_sidebar();
-            self.handle_tool(ctx);
-            self.handle_build(ctx, now);
-            self.handle_production(ctx);
+            let keys = Keys::of(ctx);
+            self.handle_replay_keys(&keys);
+            self.handle_play_before_selection(&keys, now);
             self.handle_selection(ctx);
-            self.handle_orders(ctx, right_click);
-            self.follow_selection_tab();
+            self.handle_play_after_selection(&keys, right_click);
         }
         let actions = ctx.actions();
         if actions.pressed(Action::ToggleFullscreen) && fullscreen_key_works(menu_open) {
@@ -3469,6 +3563,7 @@ impl App for Runner {
                 None => println!("{} fps, {} ticks/s", self.frames, self.ticks),
             }
             self.fps_shown = self.frames;
+            self.ticks_shown = self.ticks;
             self.frames = 0;
             self.ticks = 0;
             self.report_at += Duration::from_secs(1);
@@ -3970,7 +4065,7 @@ fn match_scene(
     let fresh = match_fresh(world, options, style, icons, cells)?;
     match (&options.load, &options.replay) {
         (Some(path), _) => match_restored(fresh, path, options),
-        (None, Some(path)) => match_replayed(fresh, path),
+        (None, Some(path)) => match_replayed(fresh, path, options),
         (None, None) => match_start(fresh),
     }
 }
@@ -4064,8 +4159,15 @@ fn match_start(fresh: MatchFresh) -> Result<SceneStart, String> {
 /// The scene of a replayed match (`--replay FILE`, WP13.2a): the match from its start, as a new one, with the
 /// log the sim thread feeds into it. The file is read and checked before anything runs: a save file as a load
 /// checks it (its identity and rules digest must be those of the fresh match), a record as a scenario.
-fn match_replayed(fresh: MatchFresh, path: &std::path::Path) -> Result<SceneStart, String> {
-    let loaded = replay::read(path, &fresh.identity, fresh.world.rules_digest())?;
+fn match_replayed(
+    fresh: MatchFresh,
+    path: &std::path::Path,
+    options: &Options,
+) -> Result<SceneStart, String> {
+    let mut loaded = replay::read(path, &fresh.identity, fresh.world.rules_digest())?;
+    // The screenshots and `--menu` wait for `--shots-tick`; the replay holds at its end, so a later tick never comes.
+    replay::check_shots_tick(options, loaded.replay.end)?;
+    loaded.replay.players = fresh.world.match_players().to_vec();
     let mut start = match_start(fresh)?;
     start.replay = Some(loaded);
     Ok(start)
@@ -4350,6 +4452,16 @@ mod tests {
         }
         let c = scene("--match --replay play.ron --record out.ron");
         assert!(!c.saves && c.keeps_log());
+        // The viewer's controls (speed, hold, step, jump, fog) are for a replay alone (WP13.2b).
+        for line in ["--match", "--match m1_ai", "--sandbox", "--crowd"] {
+            assert!(!scene(line).speed_control, "{line}");
+        }
+        for line in [
+            "--match --replay play.ron",
+            "--match --replay play.ron --record out.ron",
+        ] {
+            assert!(scene(line).speed_control, "{line}");
+        }
     }
 
     use super::*;
