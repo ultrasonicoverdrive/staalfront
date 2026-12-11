@@ -441,7 +441,7 @@ button stays in the window at every UI scale). The game reads the saves folder *
 * **More rows than fit.** The window's `fit.rows` rows are shown and a last line says "n more saved games are not shown". There is no paging
   yet: every `*.sfsg` of the folder is a row (the quick save, the autosaves and any file the player put there), so the list can be longer
   than the window.
-* **Layout.** `Kind::List` uses the settings layout without tabs. The label column is `saves.list.label_px` (100), the four controls share the
+* **Layout.** (WP13.2c: `panel.width_px` is 900, was 760, so that five columns fit; the picture is `docs/screenshots/wp13.2c/saves_list_ui_only.png`.) `Kind::List` uses the settings layout without tabs. The label column is `saves.list.label_px` (100), the four controls share the
   rest by the weights `info 5, when 5, action 4, watch 5, delete 2` (`saves.list`, `watch` added by WP13.2c), all in `menu_look.ron` and pinned by
   `the_known_files_have_their_names_and_an_unknown_one_its_own`.
 * **Preset.** `--menu saves` opens the list over the pause menu (screenshots).

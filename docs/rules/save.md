@@ -1824,8 +1824,12 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   cut file, another version, a file that is not a match) leaves the running game or the start menu untouched, keeps the menu open and says
   "Cannot watch: <why>" (`watch_failed`, with the reason of `savefile::read_log`; `a_refused_replay_from_the_menu_leaves_the_start_menu_open`). It works over a running game and from the start menu
   (the pristine scene is replaced, as a load does) and after a replay. A match started from the menus afterwards is a game again.
-* **Hand-checks not made.** No picture: the start-menu entry and the list buttons are pinned by the menu model (texts, items, enabled flag, weights), not photographed. The width of the
-  `Watch from start` column (weight 5 of 21 beside the date) was chosen by arithmetic at the shipped panel width (760 px), not looked at in a window.
+* **Pictures** (`docs/screenshots/wp13.2c/`, written by `menu_screenshot` with `SF_SAVE_SHOTS`; the menu drawn over a plain background as the HUD draws it, not the game):
+  `start_menu_no_last_match.png` ("Watch last game" greyed out), `start_menu_last_match.png` (the same entry live), `saves_list_ui_only.png` (the list: Quick save and Autosave 2
+  with Load, Watch from start and Delete; Last match with "replay only", Watch from start and Delete; a row of an older version, a damaged one and one whose match file is missing with a status and
+  Delete). The panel width went from 760 to 900 px (`panel.width_px`) because the fifth column made the match and date columns run into each other at 760 (seen in the first picture); the
+  settings screens are wider by the same amount. **Not checked:** the game itself (a real window with a finished match, a click on the entry): the runner tests call the runner's own
+  functions (`apply_to_game`, `poll_last_match`, `poll_files`) by hand, no window opened.
 * **Mutations** (each reverted, the named tests fail): the ask at every frame with a result (`the_result_writes_the_last_match_once`,
   `no_last_match_without_a_result_a_match_or_a_folder`), the ask in a replay (`the_last_match_replays_to_proven`), the last file in `newest_of`
   (`quick_load_never_picks_the_last_match`), a game loaded decided that asks again (`the_last_match_replays_to_proven`), Load on the last row

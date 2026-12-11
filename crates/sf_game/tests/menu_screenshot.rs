@@ -329,6 +329,7 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
     m.set_save_rows(vec![
         row("quick.sfsg", RowStatus::Ok, 6_200, 1_800_000_000),
         row("auto2.sfsg", RowStatus::Ok, 4_100, 1_799_990_000),
+        row("last_match.sfsg", RowStatus::Ok, 9_000, 1_799_985_000),
         row("auto1.sfsg", RowStatus::Older, 0, 1_799_980_000),
         row("auto3.sfsg", RowStatus::Damaged, 0, 1_799_970_000),
         row("mine.sfsg", RowStatus::MatchMissing, 0, 1_799_960_000),
@@ -338,15 +339,17 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
     let win = Rect::new(0.0, 0.0, W as f32, H as f32);
     let model = m.model(menu_view::fit(win, 1.0, look)).unwrap();
     let lay = menu_view::layout(&model, look, win, 1.0, &|t: &str| t.len() as f32 * 7.0);
-    assert_eq!(lay.rows.len(), 5);
+    assert_eq!(lay.rows.len(), 6);
     assert!(lay.tabs.is_empty(), "the list has no tabs");
-    // Every row sits inside the panel, and its four controls are in order, side by side.
-    for (placed, shown) in lay.rows.iter().zip(&model.rows) {
+    // Every row sits inside the panel, and its controls are in order, side by side: five for a row that can be
+    // watched (match, date, Load or "replay only", Watch from start, Delete), four for one that cannot.
+    for (i, (placed, shown)) in lay.rows.iter().zip(&model.rows).enumerate() {
         let Row::Setting { controls, .. } = shown else {
             panic!("a row of the list")
         };
-        assert_eq!(placed.controls.len(), 4);
-        assert_eq!(controls.len(), 4);
+        let want = if i < 3 { 5 } else { 4 };
+        assert_eq!(placed.controls.len(), want, "row {i}");
+        assert_eq!(controls.len(), want, "row {i}");
         for c in &placed.controls {
             assert!(
                 c.x >= lay.panel.x && c.right() <= lay.panel.right(),
@@ -362,15 +365,26 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
         }
     }
     let p = |rect: Rect| shot.pixel(rect.x as u32 + 6, (rect.y + rect.h * 0.5) as u32);
-    // The first two rows: Load and Delete are live buttons.
+    // The first two rows: Load, Watch from start and Delete are live buttons.
     for row in &lay.rows[..2] {
         for rect in &row.controls[2..] {
             let c = p(*rect);
             assert!(off(c, rgb(cfg.button)) <= BUTTON_TOLERANCE, "{c:?}");
         }
     }
+    // The last match: "replay only" in the place of Load is greyed out, Watch from start and Delete are live.
+    let last = &lay.rows[2];
+    let mark = p(last.controls[2]);
+    assert!(
+        off(mark, rgb(cfg.button_disabled)) <= BUTTON_TOLERANCE,
+        "{mark:?}"
+    );
+    for rect in &last.controls[3..] {
+        let c = p(*rect);
+        assert!(off(c, rgb(cfg.button)) <= BUTTON_TOLERANCE, "{c:?}");
+    }
     // The others: the status in the place of Load is greyed out, Delete is live.
-    for row in &lay.rows[2..] {
+    for row in &lay.rows[3..] {
         let status = p(row.controls[2]);
         assert!(
             off(status, rgb(cfg.button_disabled)) <= BUTTON_TOLERANCE,
@@ -381,5 +395,43 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
             off(delete, rgb(cfg.button)) <= BUTTON_TOLERANCE,
             "{delete:?}"
         );
+    }
+}
+
+/// WP13.2c: the start menu drawn as the HUD draws it. "Watch last game" is greyed out (the disabled colour) while the
+/// last match's file is not there and a live button (the button colour) when it is; the other seven are live. With
+/// `SF_SAVE_SHOTS` the two pictures are written (`start_menu_no_last_match.png`, `start_menu_last_match.png`).
+#[test]
+fn the_start_menu_greys_out_watch_last_game_without_the_file() {
+    use sf_game::menu::Item;
+    let look = MenuLook::embedded();
+    let cfg = UiConfig::default();
+    let mut r = renderer();
+    for (present, file) in [
+        (false, "start_menu_no_last_match.png"),
+        (true, "start_menu_last_match.png"),
+    ] {
+        let mut m = menu();
+        m.open_start();
+        m.set_last_match(present);
+        let (shot, _) = frame_with_menu(&mut r, &m, 1.0);
+        save(file, &shot);
+        let win = Rect::new(0.0, 0.0, W as f32, H as f32);
+        let model = m.model(menu_view::fit(win, 1.0, look)).unwrap();
+        let lay = menu_view::layout(&model, look, win, 1.0, &|t: &str| t.len() as f32 * 7.0);
+        assert_eq!(lay.buttons.len(), 8);
+        for (b, shown) in lay.buttons.iter().zip(&model.buttons) {
+            let p = shot.pixel(b.x as u32 + 8, (b.y + b.h * 0.5) as u32);
+            let want = if shown.item == Item::WatchLast && !present {
+                cfg.button_disabled
+            } else {
+                cfg.button
+            };
+            assert!(
+                off(p, rgb(want)) <= BUTTON_TOLERANCE,
+                "{present}: {:?}: {p:?}",
+                shown.item
+            );
+        }
     }
 }

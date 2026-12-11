@@ -8,7 +8,7 @@
     // The window behind a menu is dimmed with this.
     dim: (0, 0, 0, 170),
     panel: (
-        width_px: 760,
+        width_px: 900,
         // The narrower panel of the start menu and the pause menu.
         compact_width_px: 360,
         // The least room between the panel and the window edge; the panel shrinks to keep it.
