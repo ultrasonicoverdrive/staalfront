@@ -34,15 +34,13 @@ const COUNT_AT: usize = 24;
 /// [`SaveError::Truncated`] and [`SaveError::Corrupt`] for bytes a step cannot read. Only the
 /// layout is checked: the world itself is checked by `World::restore`.
 pub fn migrate(bytes: &[u8]) -> Result<Cow<'_, [u8]>, SaveError> {
-    let version = version_of(bytes)?;
-    if !(OLDEST_FORMAT..=FORMAT_VERSION).contains(&version) {
-        return Err(SaveError::Version(version));
+    // One explicit arm per format: lowering `OLDEST_FORMAT` without writing the new step's arm
+    // still refuses that format here (it never falls into another format's step).
+    match version_of(bytes)? {
+        FORMAT_VERSION => Ok(Cow::Borrowed(bytes)),
+        6 => Ok(Cow::Owned(v6_to_v7(bytes)?)),
+        other => Err(SaveError::Version(other)),
     }
-    if version == FORMAT_VERSION {
-        return Ok(Cow::Borrowed(bytes));
-    }
-    // version == 6: the only step so far.
-    Ok(Cow::Owned(v6_to_v7(bytes)?))
 }
 
 /// The format version of a world save, after its magic.
@@ -64,12 +62,14 @@ fn v6_to_v7(bytes: &[u8]) -> Result<Vec<u8>, SaveError> {
     if r.usize()? != V6_SECTIONS {
         return Err(SaveError::Corrupt("wrong number of sections"));
     }
+    // The first 15 tags of format 7 are the v6 order (`W` .. `V`); `T` came after them in 7.
     for &tag in &SECTIONS[..V6_SECTIONS] {
         r.section(tag)?;
     }
     r.end()?;
     let mut w = ByteWriter::new();
     w.raw(&bytes[..VERSION_AT]);
+    // The target of this step (7), not `FORMAT_VERSION`: a later format adds its own step after this.
     w.u32(7);
     w.raw(&bytes[VERSION_AT + 4..COUNT_AT]);
     w.usize(V6_SECTIONS + 1)?;

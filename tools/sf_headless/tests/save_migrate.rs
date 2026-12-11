@@ -118,6 +118,10 @@ fn the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7() {
     let identity = Identity::of_scenario(&scenario, &fresh);
     let again = savefile::write(&identity, &loaded.world, &loaded.ais, &loaded.log).unwrap();
     assert!(again == v7_file(), "the resave is the v7 file");
+    // `read_log` (the path of `--replay`) reads the v6 file to the header and log `load` gives; it never reads `W`.
+    let (log_header, log) = savefile::read_log(&v6, &identity, fresh.rules_digest()).unwrap();
+    assert_eq!(log_header, loaded.header);
+    assert!(log == loaded.log, "the log");
     let options = RunOptions::for_scenario(&scenario);
     let resumed = resume(&scenario, &options, loaded, |_| {}, |_, _| {}).unwrap();
     assert_eq!(resumed.outcome.final_checksum, expected("ai_raid"));
@@ -155,7 +159,7 @@ fn world_formats_5_and_8_are_refused_with_their_messages() {
         assert_eq!(load(&file).err(), Some(want.clone()));
         assert_eq!(
             want.to_string(),
-            format!("world format {word}, this build reads 7")
+            format!("world format {word}, this build reads 6 to 7")
         );
         // Both copies changed: still refused by the copy in `I`, before the world is read.
         let both = edited(&file, b'W', |w| w[4..8].copy_from_slice(&v.to_le_bytes()));

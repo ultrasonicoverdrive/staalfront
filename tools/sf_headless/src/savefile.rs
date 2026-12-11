@@ -206,6 +206,15 @@ impl fmt::Display for SaveFileError {
                 write!(f, "the save file is damaged (its hash does not match)")
             }
             SaveFileError::BadMagic => write!(f, "not a save file"),
+            // WP13.3b-2: the world formats `load` migrates are named as a range.
+            SaveFileError::Version {
+                what: "world",
+                found,
+                reads: FORMAT_VERSION,
+            } if OLDEST_FORMAT < FORMAT_VERSION => write!(
+                f,
+                "world format {found}, this build reads {OLDEST_FORMAT} to {FORMAT_VERSION}"
+            ),
             SaveFileError::Version { what, found, reads } => {
                 write!(f, "{what} format {found}, this build reads {reads}")
             }

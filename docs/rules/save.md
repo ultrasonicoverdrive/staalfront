@@ -954,18 +954,32 @@ current format (restore, byte-equal resave, tick-for-tick checksums) carries ove
 writes its step with that proof, or declares "no step: refused" and raises `OLDEST_FORMAT`, in its PR and in this
 section.** A changed rule or asset is never migrated (other digest: `Rules`, "rules or assets").
 
+**When a later PR moves `ai_raid` with cause.** The committed v6 file is frozen: it records the sim of its
+commit. If a later PR deliberately changes `ai_raid`'s behaviour (a measured cause, its `.expected` re-pinned),
+`the_migrated_v6_world_is_the_v7_world_of_the_same_tick` and `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7`
+fail, because today's tick 970 is another state. That PR does not edit or regenerate the v6 bytes. It changes
+those two tests to compare the migrated world with the step's own definition (the v6 `W` with version 7,
+count 16 and an empty `T` appended), keeps the load of the v6 file (refused with `Rules` if the digest moved,
+which is then the honest answer for old saves), and keeps the byte-equality to a fresh `World::save` on a v6
+save derived from a fresh run of the same commands and tick, as `a_v6_save_becomes_the_v7_save_of_the_same_world`
+(sf_sim) and `a_world_format_6_file_loads_from_the_list_and_with_f9` (sf_game) already do. The fuzz and layout
+tests keep using the committed bytes.
+
 | Step | What | Proof |
 |---|---|---|
 | 6 -> 7 (WP10.2c) | version word 6 -> 7, section count 15 -> 16, the empty section `T` appended after `V` (where `World::save` writes it). Total: a world with trigger rules could not be saved before format 7, and the digest of a trigger-less world did not change | `the_migrated_v6_world_is_the_v7_world_of_the_same_tick` (the committed v6 file's world == the v7 `World::save` of `ai_raid` at tick 970, byte for byte), `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7` (resumed to the `.expected` pin, resave == the v7 file), `a_v6_save_becomes_the_v7_save_of_the_same_world` (sf_sim, built worlds) |
 
 Before the step, `migrate` reads the 15 v6 sections with their tags in order and requires the end; another
 count, a wrong tag or a byte after the last section is `Corrupt`. A format below 6 or above 7 is
-`Version(n)`: "save format 5, this build reads 7".
+`Version(n)`: "save format 5, this build reads 7" (the message of `World::restore`'s own error, which reads 7
+only; the file layer below names the range).
 
 **The container.** `identity_section` (`read_header`, `load`, `read_log`) accepts world formats
-`OLDEST_FORMAT..=FORMAT_VERSION`; outside it `Version { what: "world" }`: "world format 8, this build reads 7".
+`OLDEST_FORMAT..=FORMAT_VERSION`; outside it `Version { what: "world" }`: "world format 8, this build reads 6 to 7".
 `Header::world_format` keeps the file's own number. `load` checks that the world header names the format the
-copy in `I` names (else `Inconsistent("the world format")`), then migrates section `W` and restores it. The file
+copy in `I` names (else `Inconsistent("the world format")`; this check comes first, so a `W` shorter than 8
+bytes, or a v7 `W` with a damaged version word, now reports `Inconsistent("the world format")` instead of
+`World(BadMagic/Truncated/Version)`: still a refusal, another kind), then migrates section `W` and restores it. The file
 is never rewritten in place: a loaded v6 game is written in format 7 at its next save. The AI format and section
 `H` have no step (they did not change; they get the same shape when they first bump).
 
@@ -975,8 +989,8 @@ shows as loadable (no status word); a world format below 6 shows "older version"
 resave == the v7 file, F9 finds it).
 
 **Fuzz.** `sweep_over_the_v6_file` (every build) and `full_sweep_of_the_v6_file_release` (ignored, release, every
-cut point and 64 flips per section) mutate the committed v6 file; the world mutants go through `migrate` as
-`load` takes them. Refused, stopped or ran; never a panic.
+cut point and 64 flips per section) mutate the committed v6 file; the world mutants go through `migrate`
+and `World::restore` (not through `load`, so the format check against `I` is not on their path). Refused, stopped or ran; never a panic.
 
 **For the player.** Saves made before WP10.2c (quick saves, autosaves, `--save-at` files) load again, from the
 list and with F9; the next save of that game is format 7.

@@ -69,6 +69,24 @@ fn a_v6_save_of_another_layout_is_refused() {
     let mut b = v6.clone();
     b.push(0);
     assert!(matches!(migrate(&b), Err(SaveError::Corrupt(_))));
+    // Two later sections in the other order (`E` and `Q` swapped): `Corrupt`, not migrated.
+    let mut swapped = v6[..28].to_vec();
+    let mut at = 28;
+    let mut spans = Vec::new();
+    while at < v6.len() {
+        let len = u32::from_le_bytes(v6[at + 1..at + 5].try_into().unwrap()) as usize;
+        spans.push(at..at + 5 + len);
+        at += 5 + len;
+    }
+    spans.swap(1, 2);
+    for s in &spans {
+        swapped.extend_from_slice(&v6[s.clone()]);
+    }
+    assert_eq!(swapped.len(), v6.len());
+    assert_eq!(
+        migrate(&swapped),
+        Err(SaveError::Corrupt("a section has the wrong tag or length"))
+    );
     // Another tag where `W` stands.
     let mut b = v6.clone();
     b[28] = b'T';
