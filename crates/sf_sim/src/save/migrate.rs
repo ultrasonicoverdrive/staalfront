@@ -62,7 +62,7 @@ fn v6_to_v7(bytes: &[u8]) -> Result<Vec<u8>, SaveError> {
     if r.usize()? != V6_SECTIONS {
         return Err(SaveError::Corrupt("wrong number of sections"));
     }
-    // The first 15 tags of format 7 are the v6 order (`W` .. `V`); `T` came after them in 7.
+    // The first 15 tags of format 7 are the v6 order (`W` .. `V`); format 7 added `T` after them
     for &tag in &SECTIONS[..V6_SECTIONS] {
         r.section(tag)?;
     }
