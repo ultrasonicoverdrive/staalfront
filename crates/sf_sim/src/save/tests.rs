@@ -70,7 +70,7 @@ fn fresh_with(hq_hp: u32, crowd: bool) -> World {
     }
 }
 
-fn fresh() -> World {
+pub(crate) fn fresh() -> World {
     fresh_with(500, false)
 }
 
@@ -174,7 +174,7 @@ fn every_command() -> Vec<Command> {
 /// A world with wanderers, units walking orders with a queue behind them, structures of both kinds,
 /// deaths with slot reuse (so the free list has an order that matters) and pending commands of
 /// every variant, after `ticks` ticks.
-fn busy(mut w: World, ticks: u64) -> World {
+pub(crate) fn busy(mut w: World, ticks: u64) -> World {
     let s =
         |w: &mut World, t: u64, pl: u8, c: Command| w.schedule(Tick(t), PlayerId(pl), c).unwrap();
     for n in 0..5 {
@@ -497,7 +497,7 @@ fn a_wrong_header_is_refused() {
     // The version before WP13.1c-1 (no combat sections).
     bad[4] = 2;
     assert_eq!(World::restore(fresh(), &bad), Err(SaveError::Version(2)));
-    // The version before WP10.2c (no section `T`): refused, the migration is WP13.3b-2's.
+    // The version before WP10.2c (no section `T`): refused here; `migrate` (WP13.3b-2) comes first.
     bad[4] = 6;
     assert_eq!(World::restore(fresh(), &bad), Err(SaveError::Version(6)));
     assert_eq!(
