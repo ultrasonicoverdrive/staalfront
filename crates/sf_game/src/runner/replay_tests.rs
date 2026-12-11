@@ -8,7 +8,8 @@ use super::replay::{
     Replay, announcer_allowed, clock_text, jump_target, measured_text, replay_hud, watch_after,
 };
 use super::save_tests::{
-    differing, human_script, play_script, rehash, runner, scratch, step_to, try_runner,
+    differing, finish_save_at, human_script, play_script, rehash, runner, scratch, step_to,
+    try_runner,
 };
 use super::*;
 use crate::sim_thread::{ReplayVerdict, SimSaveError};
@@ -729,6 +730,7 @@ fn play_to_a_barracks(r: &mut Runner, to: u64) {
         }
         now += 1;
     }
+    finish_save_at(r);
 }
 
 /// The production key is read inside the replay's gate too: with an own factory selected it queues a unit in a
