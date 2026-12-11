@@ -8,6 +8,17 @@
     // its ground speed divided by this, clamped to `walk_rate_min..=walk_rate_max`, so a unit that
     // crawls does not freeze and a very fast one does not blur.
     stride_speed: 1.9,
+    // The same per model (WP11.7f-0), keyed by the path of the file relative to assets/ (the pack's
+    // directory and the file of models.ron; a key that names no such file fails a test). The trial rig
+    // keeps 1.9 m/s. The `walk` clip of the MakeHuman rifleman is a jog that plants a foot 0.756 m over
+    // 0.45 of 0.6 s = 2.8 m/s, which is the speed of the rifleman of unit_defs.ron on open ground (0.7
+    // cells/s of 4 m), so it plays at rate 1.0 there, 1.1 on a road and 0.8 on ore, never clamped
+    // (`sf_render::glb::rifleman_clips`, pinned by tests/rifleman_clips.rs). A model not listed uses
+    // `stride_speed`.
+    stride_speeds: {
+        "dev_anim_v1/trial_rig.glb": 1.9,
+        "dev_anim_v1/meridian_rifleman_anim.glb": 2.8,
+    },
     walk_rate_min: 0.5,
     walk_rate_max: 2.0,
     // A unit that moved in one of the last this-many ticks still counts as walking, so a unit that
@@ -18,6 +29,8 @@
     die_hold_seconds: 4.0,
     // Dev look entry: `sf_game --anim-trial` draws the role `trial.role` with the skinned trial rig
     // `trial.model` (a file under assets/, in a pack of models.ron) instead of its set model, for every
-    // faction. Off unless the flag is given; the shipped look of every role is not touched.
-    trial: (role: "rifleman", model: "dev_anim_v1/trial_rig.glb"),
+    // faction. Off unless the flag is given; the shipped look of every role is not touched. WP11.7f-0: the
+    // MakeHuman rifleman with the generated clips and a rifle (before: the 7-joint trial rig, which the
+    // engine tests still use).
+    trial: (role: "rifleman", model: "dev_anim_v1/meridian_rifleman_anim.glb"),
 )
