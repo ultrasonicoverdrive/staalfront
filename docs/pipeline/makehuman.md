@@ -108,6 +108,22 @@ samples; the committed 512x768 was not timed). Download of the assets pack (280.
   warning, so the mask covers 3 to 25 % of the visible texels.
 - **Not done:** no game config references the file, so it is not seen in a match.
 
+## Clips (WP11.7f-0)
+
+`assets/dev_anim_v1/meridian_rifleman_anim.glb` (323,252 bytes) is the file above with our own clips and a
+rifle, written by `sf_render::glb::rifleman_clips` (Rust, no Blender): `cargo test -p sf_render --test
+rifleman_clips` compares it with the generator, `SF_WRITE_ANIM=1` rewrites it. The generator takes 0.9 s in a
+debug build (test run, read, pose, texture patch, PNG). Details in `docs/conventions.md` section 12.
+
+- Clips `idle` 2.0 s, `walk` 0.6 s (a jog: the unit moves at 2.8 m/s, a walk would be clamped), `fire` 0.4 s, `die` 1.1 s; 16 joints keyed (rotation) plus a translation of `Root`.
+- Walk stride speed 2.8 m/s = the speed of the rifleman in `unit_defs.ron`; both feet slide 0.0005 mm over the flat
+  phase and the whole stance (`the_walk_plants_both_feet_at_the_speed_of_the_unit`). IK misses: feet 0.0 mm,
+  hands 14 mm at worst (walk), 0 for idle, fire and die.
+- Rifle 39 / 6 / 0 triangles, weight 1.0 on `hand_r`; totals 1499 / 250 / 57. A dark-metal patch (48,50,53) is
+  painted into the top-left 48 px of the texture for it.
+- `sf_asset_check`: `WARN ... tris 1499/250/57 (budget 1500/250/60) materials 1 joints 53 clips 4 baked 159x128`; the one warning is `lod-size`: LOD2 has no rifle, so its bounds differ from LOD0 by 0.44 m.
+- Not done: the figure is in no role of `unit_defs.ron` (11.7f); no cross-fade, no prone, no layered clips.
+
 ## The checker
 
 `cargo run -p sf_asset_check -- assets/source/makehuman/meridian_rifleman.glb`, checker not
