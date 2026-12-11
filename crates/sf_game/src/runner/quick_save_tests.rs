@@ -1639,3 +1639,97 @@ fn the_list_without_a_saves_folder_says_so() {
         _ => panic!("a note"),
     }
 }
+
+/// The sections of a save file (`SFSG`, the container version, then tag, length and body each, then the hash).
+fn file_sections(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut at = 8;
+    while at < bytes.len() - 8 {
+        let len = u32::from_le_bytes(bytes[at + 1..at + 5].try_into().unwrap()) as usize;
+        out.push((bytes[at], bytes[at + 5..at + 5 + len].to_vec()));
+        at += 5 + len;
+    }
+    out
+}
+
+/// `bytes` (a format-7 save file of a match without trigger rules) as the build before WP10.2c wrote it: world
+/// format 6 in the world header and in its copy in `I`, 15 world sections, no section `T`. Made here, never
+/// committed (WP13.3b-2).
+fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
+    let mut out = bytes[..8].to_vec();
+    for (tag, mut body) in file_sections(bytes) {
+        let n = body.len();
+        if tag == b'I' {
+            body[n - 32..n - 28].copy_from_slice(&format.to_le_bytes());
+        }
+        if tag == b'W' {
+            assert_eq!(&body[n - 5..], &[b'T', 0, 0, 0, 0], "no trigger state");
+            body.truncate(n - 5);
+            body[4..8].copy_from_slice(&format.to_le_bytes());
+            body[24..28].copy_from_slice(&15u32.to_le_bytes());
+        }
+        out.push(tag);
+        out.extend_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+        out.extend_from_slice(&body);
+    }
+    out.extend_from_slice(&[0; 8]);
+    rehashed(out)
+}
+
+/// WP13.3b-2: a save of world format 6 shows as loadable on the list (no "older version"), loads to a running
+/// match at its tick, and saved again it is the format-7 file of the same game; F9 finds it too. A world format
+/// older than 6 shows "older version", one newer than 7 "newer version".
+#[test]
+fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
+    let d = dir("list_v6");
+    let mut r = game(LINE, &d, 0);
+    let v7 = saves_at(&mut r, &[100]).remove(0);
+    let v6 = as_world_format(&v7, 6);
+    assert_eq!(savefile::read_header(&v6).unwrap().world_format, 6);
+    let f = files(&r);
+    let cases = [
+        (f.quick_path(), v6.clone()),
+        (f.auto_path(0), as_world_format(&v7, 5)),
+        (f.auto_path(1), as_world_format(&v7, 8)),
+    ];
+    for (i, (path, bytes)) in cases.iter().enumerate() {
+        std::fs::write(path, bytes).unwrap();
+        set_time(path, 9_000 - i as u64);
+    }
+    step_to(&mut r, 260);
+    open_list(&mut r);
+    use crate::quick_save::RowStatus::{Newer, Ok, Older};
+    assert_eq!(
+        rows_of(&r),
+        [
+            ("Quick save".to_owned(), Ok, 100),
+            ("Autosave 1".to_owned(), Older, 0),
+            ("Autosave 2".to_owned(), Newer, 0),
+        ]
+    );
+    assert_eq!(words().saves_status_older, "older version");
+    assert_eq!(words().saves_status_newer, "newer version");
+    click(&mut r, Item::LoadRow(0));
+    assert_eq!(r.sim.latest().tick(), Tick(100));
+    assert!(!r.menu.is_open(), "a good load closes the menu");
+    assert_eq!(
+        r.notice_line(Instant::now()).as_deref(),
+        Some("Game loaded")
+    );
+    // The old file is not rewritten by the load; the next save writes format 7, the same file as before.
+    assert_eq!(std::fs::read(f.quick_path()).unwrap(), v6);
+    r.quick_save().unwrap();
+    settle(&mut r);
+    assert!(std::fs::read(f.quick_path()).unwrap() == v7, "the resave");
+    // F9 takes a format-6 file of the running match.
+    for path in [f.auto_path(0), f.auto_path(1)] {
+        std::fs::remove_file(path).unwrap();
+    }
+    std::fs::write(f.quick_path(), &v6).unwrap();
+    step_to(&mut r, 180);
+    r.quick_load().unwrap();
+    assert_eq!(r.sim.latest().tick(), Tick(100));
+    // The match goes on.
+    step_to(&mut r, 140);
+    assert_eq!(r.sim.latest().tick(), Tick(140));
+}
