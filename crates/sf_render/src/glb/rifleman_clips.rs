@@ -1,7 +1,8 @@
 //! The clip generator of WP11.7f-0: our own `idle`, `walk`, `fire` and `die` clips and a rifle for the
 //! MakeHuman rifleman, written into a new GLB. No Blender, no external clip, no motion capture: every key is
 //! computed here from the joint names and the bind pose of the source file, so the output is
-//! reproducible byte for byte (a test regenerates it and compares).
+//! reproducible: a test regenerates it and compares by value (equal JSON with accessor min/max cleared, equal
+//! non-float bytes, floats within 1e-5, since the platform maths library may round `sin`/`cos` differently).
 //!
 //! ```text
 //! assets/source/makehuman/meridian_rifleman.glb  --generate-->  assets/dev_anim_v1/meridian_rifleman_anim.glb
@@ -33,8 +34,8 @@
 //! the body to move up and down). Every other joint (the other spine joints, the neck, the clavicles, the toes
 //! and the 30 finger joints) has no channel and keeps its bind transform relative to its parent.
 //!
-//! The clip numbers below are asset-authoring constants: they make a file that is pinned byte for byte by a
-//! test, they are not tuning values of the game. What the game tunes (the stride speed per model, which file
+//! The clip numbers below are asset-authoring constants: they make a file that is pinned by a value compare
+//! (floats within 1e-5) in a test, they are not tuning values of the game. What the game tunes (the stride speed per model, which file
 //! the trial draws) is in `assets/config/anim_look.ron`.
 
 use std::collections::BTreeMap;

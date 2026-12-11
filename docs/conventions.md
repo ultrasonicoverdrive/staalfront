@@ -503,7 +503,9 @@ WP11.7f-0; the 7-joint trial rig before).
   changed): the same nodes, skin, meshes and texture, plus a rifle and the four clips `idle` (2.0 s loop),
   `walk` (a **jog**, 0.6 s loop, 18 frames), `fire` (0.4 s, once) and `die` (1.1 s, once, held). `cargo test -p
   sf_render --test rifleman_clips` with `SF_WRITE_ANIM=1` rewrites the file; the test compares the file
-  with the generator byte for byte. Poses are written as world-space rotations on top of the bind pose
+  with the generator by value: the JSON is equal (only accessor min/max are cleared), every non-float byte is
+  equal (texture, indices, skin integers) and every float is within 1e-5, because the platform maths library
+  rounds `sin`/`cos` differently in the last bits (Windows CI). Poses are written as world-space rotations on top of the bind pose
   (the bone nodes carry Blender bone roll) and solved with two-bone IK for legs and arms, and every frame
   is a key, so each baked row is the exact pose. **16 joints have rotation channels** (Root, pelvis,
   spine_02, head, both upper arms, lower arms, hands, thighs, calves, feet) and **`Root` also has a
@@ -521,7 +523,7 @@ WP11.7f-0; the 7-joint trial rig before).
   LOD2, weight 1.0 on `hand_r` (skinned vertices, one skin per file), UVs on a dark-metal patch painted
   into the top-left 48 px of the same texture (no second material); totals 1499 / 250 / 57. The level
   roots are named `meridian_rifleman_anim_LOD<n>` (the checker wants the file stem). Constants in the
-  generator are asset-authoring constants, pinned by the byte-for-byte test; what the game tunes is in RON.
+  generator are asset-authoring constants, pinned by the value compare of the generator test (floats within 1e-5); what the game tunes is in RON.
 - **Quaternius Universal Animation Library**: not used. UAL 1 and 2 (Standard, CC0, quaternius.itch.io
   and quaternius.com, UAL 1 v3.0 of 16-06-2026, both read on 29-11-2026; the same rig and meshes in both) share one mannequin of **65 joints** (the
   engine takes 64) and **13,744 triangles** in two meshes (the infantry budget is 1,500), and neither

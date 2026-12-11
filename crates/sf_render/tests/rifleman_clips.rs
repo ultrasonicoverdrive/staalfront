@@ -1,6 +1,6 @@
 //! The generated clips and rifle of WP11.7f-0 (`sf_render::glb::rifleman_clips`):
 //! `assets/dev_anim_v1/meridian_rifleman_anim.glb` is what the generator writes from
-//! `assets/source/makehuman/meridian_rifleman.glb` byte for byte, and the numbers the game and the docs rely on
+//! `assets/source/makehuman/meridian_rifleman.glb` (compared by value, floats within 1e-5), and the numbers the game and the docs rely on
 //! (clip lengths, the stride the walk is planted at, the foot slide, the rifle's triangles and weights, the
 //! keyed joints) are measured on the file through the engine's own loader and baker.
 //!
@@ -141,7 +141,8 @@ fn the_shipped_file_is_what_the_generator_writes() {
     if let Err(why) = same_file(&shipped, &bytes) {
         panic!("the shipped file differs from the generator ({why}; SF_WRITE_ANIM=1 rewrites it)");
     }
-    // On the machine that wrote it the file is also the same byte for byte, and the generator is deterministic.
+    // The generator is deterministic: a second run gives the same bytes. (The shipped file is only compared by
+    // value above, so this does not claim it is equal byte for byte.)
     assert!(bytes == generated());
 }
 
@@ -338,10 +339,10 @@ fn the_loops_close_exactly_and_the_one_shots_end_where_they_should() {
     let rest = (pos("die", 33) - pos("die", 32)).length();
     assert!(rest < 0.04, "{rest}");
     // The shot ends shouldered: the right hand is 15 cm or more higher than at the ready pose it began at.
-    let (rig, hand) = (rig(), |f: u32| joint_at(&rig(), b, "fire", f, "hand_r"));
+    let rig = rig();
+    let hand = |f: u32| joint_at(&rig, b, "fire", f, "hand_r");
     let lift = hand(12).y - hand(0).y;
     assert!(lift > 0.15, "{lift}");
-    let _ = rig;
 }
 
 #[test]
@@ -672,10 +673,9 @@ fn the_rifle_is_rigid_on_the_right_hand_and_inside_the_budget() {
 }
 
 #[test]
+#[ignore = "dev tool, checks nothing: SF_DUMP_DIR=<dir> cargo test -p sf_render --test rifleman_clips dump_for_the_viewer -- --ignored"]
 fn dump_for_the_viewer() {
-    let Some(dir) = std::env::var_os("SF_DUMP_DIR") else {
-        return;
-    };
+    let dir = std::env::var_os("SF_DUMP_DIR").expect("set SF_DUMP_DIR to the output folder");
     let m = load(&generated());
     let mesh = skin_mesh(&m, 0);
     let b = baked(&m);
