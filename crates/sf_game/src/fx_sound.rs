@@ -174,6 +174,18 @@ impl FxSound {
         self.totals
     }
 
+    /// The limiter's faded sum and its tick, and a way to set them (tests of what [`FxSound::reset`] clears).
+    #[cfg(test)]
+    pub(crate) fn load_for_test(&self) -> (f32, u64) {
+        (self.load, self.load_tick)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_load_for_test(&mut self, load: f32, tick: u64) {
+        self.load = load;
+        self.load_tick = tick;
+    }
+
     /// Forget when things last played (a new game).
     pub fn reset(&mut self) {
         self.planner.reset();

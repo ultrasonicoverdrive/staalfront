@@ -304,7 +304,7 @@ impl Options {
                     match name.as_deref().map(crate::menu::Preset::parse) {
                         Some(Some(preset)) => o.open_menu = Some(preset),
                         Some(None) => o.warnings.push(format!(
-                            "--menu {}: expected start, pause, keys, graphics, accessibility or sound",
+                            "--menu {}: expected start, pause, saves, keys, graphics, accessibility or sound",
                             name.unwrap_or_default()
                         )),
                         None => {}
@@ -573,7 +573,7 @@ impl Options {
         }
         if o.load.is_some() && o.replay.is_some() {
             o.load_refused = Some(
-                "--load cannot be used with --replay: a replay plays a record from the match's start"
+                "--load cannot be used with --replay: a replay plays a file from the match's start"
                     .to_owned(),
             );
         }

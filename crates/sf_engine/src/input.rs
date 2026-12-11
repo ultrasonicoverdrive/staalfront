@@ -36,6 +36,22 @@ pub enum Action {
     QuickLoad,
     /// Plays the audio test sound (engine smoke test, not a game command).
     PlayTestSound,
+    /// A replay (WP13.2b): hold it or let it go on.
+    ReplayPause,
+    /// A replay: the next slower speed.
+    ReplaySlower,
+    /// A replay: the next faster speed.
+    ReplayFaster,
+    /// A replay: step one tick (this holds the replay if it runs).
+    ReplayStep,
+    /// A replay: jump forward by the short jump of `menu_look.ron` (one minute).
+    ReplayJumpShort,
+    /// A replay: jump forward by the long jump of `menu_look.ron` (five minutes).
+    ReplayJumpLong,
+    /// A replay: start it again from the file.
+    ReplayRestart,
+    /// A replay: whose fog is shown next (each player in turn, then the whole map).
+    ReplayWatch,
     Quit,
     /// Order the selected units to the cursor (right-click). A game action
     /// named here so that it is rebindable like the rest (WP3.4).
@@ -90,6 +106,87 @@ pub enum Action {
 }
 
 impl Action {
+    /// The eight keys of the replay viewer (WP13.2b). They are read only in a replay; whether one may share a key with
+    /// a game action is [`Action::same_context`].
+    pub const fn is_replay(self) -> bool {
+        matches!(
+            self,
+            Action::ReplayPause
+                | Action::ReplaySlower
+                | Action::ReplayFaster
+                | Action::ReplayStep
+                | Action::ReplayJumpShort
+                | Action::ReplayJumpLong
+                | Action::ReplayRestart
+                | Action::ReplayWatch
+        )
+    }
+
+    /// The game actions that do nothing in a replay (WP13.2b): read only by the handlers the runner skips there, i.e.
+    /// `Runner::handle_play_before_selection` (`handle_sidebar`, `handle_tool`, `handle_build`, `handle_production`)
+    /// and `Runner::handle_play_after_selection` (`handle_orders`, `follow_selection_tab`). Only these may share a key
+    /// with a replay action. Not here, because something still reads them in a replay: the camera, the toggles,
+    /// fullscreen, quick save/load, the test sound, quit, selection and the group keys, and `OrderQueue`/
+    /// `OrderAttackMove` (the cursor shows them). An exhaustive match, so a new action must be placed here.
+    pub const fn skipped_in_replay(self) -> bool {
+        match self {
+            Action::OrderMove
+            | Action::OrderStop
+            | Action::OrderScatter
+            | Action::OrderHold
+            | Action::BuildCycle
+            | Action::ProduceQueue
+            | Action::ProduceCycle
+            | Action::ProduceCancel
+            | Action::RallySet => true,
+            Action::CameraZoomIn
+            | Action::CameraZoomOut
+            | Action::CameraPanLeft
+            | Action::CameraPanRight
+            | Action::CameraPanUp
+            | Action::CameraPanDown
+            | Action::CameraRotateLeft
+            | Action::CameraRotateRight
+            | Action::CameraDrag
+            | Action::ToggleIcons
+            | Action::ToggleFullscreen
+            | Action::ToggleDebug
+            | Action::QuickSave
+            | Action::QuickLoad
+            | Action::PlayTestSound
+            | Action::ReplayPause
+            | Action::ReplaySlower
+            | Action::ReplayFaster
+            | Action::ReplayStep
+            | Action::ReplayJumpShort
+            | Action::ReplayJumpLong
+            | Action::ReplayRestart
+            | Action::ReplayWatch
+            | Action::Quit
+            | Action::OrderQueue
+            | Action::OrderAttackMove
+            | Action::SelectClick
+            | Action::SelectAdd
+            | Action::GroupAssign
+            | Action::Group1
+            | Action::Group2
+            | Action::Group3
+            | Action::Group4
+            | Action::Group5
+            | Action::Group6
+            | Action::Group7
+            | Action::Group8
+            | Action::Group9 => false,
+        }
+    }
+
+    /// Whether two actions can clash over a key. They can, unless one is a replay action and the other a game action
+    /// that a replay skips ([`Action::skipped_in_replay`]): only then does a shared key never do two things at once.
+    pub const fn same_context(self, other: Action) -> bool {
+        !((self.is_replay() && other.skipped_in_replay())
+            || (other.is_replay() && self.skipped_in_replay()))
+    }
+
     /// The nine control-group actions, in order: `GROUPS[0]` is group 1.
     pub const GROUPS: [Action; 9] = [
         Action::Group1,
@@ -103,7 +200,7 @@ impl Action {
         Action::Group9,
     ];
 
-    pub const ALL: [Action; 39] = [
+    pub const ALL: [Action; 47] = [
         Action::CameraZoomIn,
         Action::CameraZoomOut,
         Action::CameraPanLeft,
@@ -119,6 +216,14 @@ impl Action {
         Action::QuickSave,
         Action::QuickLoad,
         Action::PlayTestSound,
+        Action::ReplayPause,
+        Action::ReplaySlower,
+        Action::ReplayFaster,
+        Action::ReplayStep,
+        Action::ReplayJumpShort,
+        Action::ReplayJumpLong,
+        Action::ReplayRestart,
+        Action::ReplayWatch,
         Action::Quit,
         Action::OrderMove,
         Action::OrderQueue,
@@ -516,6 +621,37 @@ impl ActionState {
 mod tests {
     use super::*;
 
+    /// Only a replay action and a game action the replay skips may share a key (WP13.2b review): the camera, the
+    /// toggles and the groups still run in a replay, so they clash with a replay key; two replay actions clash.
+    #[test]
+    fn only_skipped_game_actions_share_a_key_with_the_replay_keys() {
+        for a in Action::ALL {
+            assert!(!(a.is_replay() && a.skipped_in_replay()), "{a:?}");
+            for b in Action::ALL {
+                assert_eq!(a.same_context(b), b.same_context(a), "{a:?} {b:?}");
+                let free = (a.is_replay() && b.skipped_in_replay())
+                    || (b.is_replay() && a.skipped_in_replay());
+                assert_eq!(a.same_context(b), !free, "{a:?} {b:?}");
+            }
+        }
+        assert!(!Action::ReplayWatch.same_context(Action::OrderStop));
+        for game in [
+            Action::CameraPanLeft,
+            Action::ToggleFullscreen,
+            Action::ToggleIcons,
+            Action::Group1,
+            Action::SelectClick,
+            Action::OrderQueue,
+        ] {
+            assert!(Action::ReplayWatch.same_context(game), "{game:?}");
+        }
+        assert!(Action::ReplayStep.same_context(Action::ReplayFaster));
+        assert_eq!(
+            Action::ALL.iter().filter(|a| a.skipped_in_replay()).count(),
+            9
+        );
+    }
+
     fn eval(input: &InputState, b: &Bindings) -> ActionState {
         let mut s = ActionState::default();
         s.update(input, b);
@@ -557,6 +693,33 @@ mod tests {
                 seen.push((binding.clone(), a));
             }
         }
+    }
+
+    /// The keys of a replay's viewer (WP13.2b), as shipped: Space holds, - and + change the speed (the number pad's
+    /// too), . steps, Page Down and End jump, Home plays again, Tab changes whose view it is. A key list of 8 rows
+    /// more in the settings (`menu_look.ron`) follows the actions, so the number of actions is pinned too.
+    #[test]
+    fn the_replay_keys_are_pinned() {
+        let b = Bindings::builtin();
+        let key = |k| Binding::new(Trigger::Key(k));
+        assert_eq!(b.for_action(Action::ReplayPause), [key(KeyCode::Space)]);
+        assert_eq!(
+            b.for_action(Action::ReplaySlower),
+            [key(KeyCode::Minus), key(KeyCode::NumpadSubtract)]
+        );
+        assert_eq!(
+            b.for_action(Action::ReplayFaster),
+            [key(KeyCode::Equal), key(KeyCode::NumpadAdd)]
+        );
+        assert_eq!(b.for_action(Action::ReplayStep), [key(KeyCode::Period)]);
+        assert_eq!(
+            b.for_action(Action::ReplayJumpShort),
+            [key(KeyCode::PageDown)]
+        );
+        assert_eq!(b.for_action(Action::ReplayJumpLong), [key(KeyCode::End)]);
+        assert_eq!(b.for_action(Action::ReplayRestart), [key(KeyCode::Home)]);
+        assert_eq!(b.for_action(Action::ReplayWatch), [key(KeyCode::Tab)]);
+        assert_eq!(Action::ALL.len(), 47);
     }
 
     #[test]

@@ -13,6 +13,7 @@ use sf_engine::{Action, Bindings};
 use crate::ai_level::AiLevels;
 use crate::menu_look::{MenuLook, fill};
 use crate::palette::Palette;
+use crate::quick_save::{RowAction, RowStatus, SaveRow, game_time, row_actions, utc_date_time};
 use crate::settings::{
     PaletteChoice, RebindError, Settings, SoundBase, SoundNow, Volume, WindowMode, binding_name,
     key_name, percent_of, primary_key_name, step_down, step_up,
@@ -42,6 +43,8 @@ pub enum Screen {
     Start,
     Pause,
     Settings(Page),
+    /// The list of saved games (WP13.3b-1), opened from the start or the pause menu.
+    Saves,
 }
 
 /// What a click can mean: the identity of every button.
@@ -58,8 +61,12 @@ pub enum Item {
     Resume,
     /// Quick save, the same as its key (WP13.3a).
     QuickSave,
-    /// "Load latest save", the same as quick load (WP13.3a).
-    LoadLatest,
+    /// "Load game": opens the list of saved games (WP13.3b-1).
+    OpenSaves,
+    /// Load the file of this row of the list.
+    LoadRow(usize),
+    /// Delete the file of this row; the first click asks, the second one deletes.
+    DeleteRow(usize),
     Restart,
     MainMenu,
     Quit,
@@ -122,8 +129,13 @@ pub enum Outcome {
     Resumed,
     /// The pause menu's "Quick save" (WP13.3a): the game does what the quick-save key does.
     QuickSave,
-    /// The pause menu's "Load latest save" (WP13.3a): the game does what the quick-load key does.
-    QuickLoad,
+    /// The list of saved games opened (WP13.3b-1): the game reads the folder and hands the rows over
+    /// ([`Menu::set_save_rows`]).
+    ListSaves,
+    /// Load the file of this row of the list ([`Menu::save_row`]).
+    LoadSave(usize),
+    /// Delete the file of this row (the player has confirmed); the game then reads the folder again.
+    DeleteSave(usize),
     /// Build the world again from the same setup and play it from the start.
     Restart,
     /// Play the M1 match from the start.
@@ -150,8 +162,6 @@ pub struct Live {
     pub fullscreen: bool,
     /// How far the reading of the Red Alert files is (the sound page says so).
     pub ra: RaLoad,
-    /// A saved game exists that a quick load would take (WP13.3a): "Load latest save" is greyed out without.
-    pub can_load: bool,
 }
 
 /// What the audio knows of the player's Red Alert files.
@@ -182,6 +192,8 @@ pub enum Preset {
     Graphics,
     Accessibility,
     Sound,
+    /// The list of saved games over the pause menu (WP13.3b-1).
+    Saves,
 }
 
 impl Preset {
@@ -194,6 +206,7 @@ impl Preset {
             "graphics" => Preset::Graphics,
             "accessibility" => Preset::Accessibility,
             "sound" => Preset::Sound,
+            "saves" => Preset::Saves,
             _ => return None,
         })
     }
@@ -306,6 +319,8 @@ pub enum Kind {
     Buttons,
     /// A title, tabs, a page of settings and a footer.
     Settings,
+    /// A title, a list of rows (each a label and some buttons), a line under it and a footer (WP13.3b-1).
+    List,
 }
 
 /// The line under a page.
@@ -334,6 +349,9 @@ pub struct Model {
     /// The rows in a column of the tallest page of the settings (the key list): every page of the
     /// settings stands at the top that page would have, so the tabs do not move as they are clicked.
     pub rows_reserved: usize,
+    /// The width of the label column of the rows, when it is not the settings' (`row.label_px`): the list of
+    /// saved games has short labels.
+    pub label_px: Option<u16>,
     pub notice: Option<Notice>,
     pub footer: Vec<Control>,
 }
@@ -350,6 +368,12 @@ pub struct Menu {
     notice: Option<String>,
     /// What a save or a load said, on a list of buttons, until the menu opens or closes again (WP13.3a).
     message: Option<Notice>,
+    /// The rows of the list of saved games, as the game read them when the list opened (WP13.3b-1).
+    saves: Vec<SaveRow>,
+    /// The game has no folder for saved games (no settings folder): the empty list says so.
+    no_saves_folder: bool,
+    /// The row whose Delete was clicked once and waits for the second click.
+    delete_ask: Option<usize>,
     settings: Settings,
     shipped: Bindings,
     live: Live,
@@ -374,6 +398,9 @@ impl Menu {
             keys_page: 0,
             notice: None,
             message: None,
+            saves: Vec::new(),
+            no_saves_folder: false,
+            delete_ask: None,
             settings,
             shipped,
             live: Live::default(),
@@ -483,6 +510,11 @@ impl Menu {
             Preset::Graphics => self.open_settings(Page::Graphics),
             Preset::Accessibility => self.open_settings(Page::Accessibility),
             Preset::Sound => self.open_settings(Page::Sound),
+            Preset::Saves => {
+                let mut out = self.open_pause();
+                out.extend(self.open_saves());
+                out
+            }
         }
     }
 
@@ -491,6 +523,42 @@ impl Menu {
         self.keys_page = 0;
         self.notice = None;
         self.message = None;
+        self.delete_ask = None;
+    }
+
+    /// The rows of the list of saved games, read by the game when the list opened or after a delete. Newest
+    /// first; the menu never reads the folder itself.
+    pub fn set_save_rows(&mut self, rows: Vec<SaveRow>) {
+        self.saves = rows;
+        self.delete_ask = None;
+    }
+
+    /// Whether the game has no folder for saved games at all: the empty list then says that instead of "none yet".
+    pub fn set_no_saves_folder(&mut self, none: bool) {
+        self.no_saves_folder = none;
+    }
+
+    /// The row `index` of the list of saved games.
+    pub fn save_row(&self, index: usize) -> Option<&SaveRow> {
+        self.saves.get(index)
+    }
+
+    /// The rows of the list of saved games as they were read.
+    pub fn save_rows(&self) -> &[SaveRow] {
+        &self.saves
+    }
+
+    /// The row whose Delete waits for its second click.
+    pub fn delete_asked(&self) -> Option<usize> {
+        self.delete_ask
+    }
+
+    /// Opens the list of saved games on the screen that is open (the start or the pause menu).
+    fn open_saves(&mut self) -> Vec<Outcome> {
+        self.stack.push(Screen::Saves);
+        self.reset_transients();
+        self.saves.clear();
+        vec![Outcome::ListSaves]
     }
 
     /// Says `text` on the list of buttons that is open (the pause or the start menu): what a save or a load did
@@ -531,7 +599,7 @@ impl Menu {
             return Vec::new();
         }
         match self.screen() {
-            Some(Screen::Settings(_)) => {
+            Some(Screen::Settings(_) | Screen::Saves) => {
                 self.stack.pop();
                 self.reset_transients();
                 Vec::new()
@@ -585,6 +653,10 @@ impl Menu {
         if !self.is_open() && !matches!(item, Item::Restart | Item::MainMenu) {
             return Vec::new();
         }
+        // A Delete waits for its second click only until anything else is clicked.
+        if !matches!(item, Item::DeleteRow(_)) {
+            self.delete_ask = None;
+        }
         match item {
             Item::Noop => Vec::new(),
             Item::StartMatch => {
@@ -611,10 +683,22 @@ impl Menu {
                 vec![Outcome::Resumed]
             }
             Item::QuickSave => vec![Outcome::QuickSave],
-            Item::LoadLatest => {
-                if self.live.can_load {
-                    vec![Outcome::QuickLoad]
+            Item::OpenSaves => self.open_saves(),
+            Item::LoadRow(i) => match self.saves.get(i) {
+                // Only a row that can be loaded, whatever was clicked.
+                Some(row) if row_actions(row.kind, row.status).contains(&RowAction::Load) => {
+                    vec![Outcome::LoadSave(i)]
+                }
+                _ => Vec::new(),
+            },
+            Item::DeleteRow(i) => {
+                if i >= self.saves.len() {
+                    Vec::new()
+                } else if self.delete_ask == Some(i) {
+                    self.delete_ask = None;
+                    vec![Outcome::DeleteSave(i)]
                 } else {
+                    self.delete_ask = Some(i);
                     Vec::new()
                 }
             }
@@ -634,7 +718,7 @@ impl Menu {
             }
             Item::Back => {
                 // Back always leaves the page, also while a key is awaited.
-                if matches!(self.screen(), Some(Screen::Settings(_))) {
+                if matches!(self.screen(), Some(Screen::Settings(_) | Screen::Saves)) {
                     self.stack.pop();
                 }
                 self.reset_transients();
@@ -749,6 +833,7 @@ impl Menu {
                         Item::CycleAiLevel,
                     ),
                     Control::new(&words.start_sandbox, Item::StartSandbox),
+                    Control::new(&words.load_game, Item::OpenSaves),
                     Control::new(&words.settings, Item::OpenSettings),
                     Control::new(&words.quit, Item::Quit),
                 ],
@@ -758,14 +843,7 @@ impl Menu {
                 vec![
                     Control::new(&words.resume, Item::Resume),
                     Control::new(&words.quick_save, Item::QuickSave),
-                    {
-                        let load = Control::new(&words.load_latest, Item::LoadLatest);
-                        if self.live.can_load {
-                            load
-                        } else {
-                            load.disabled()
-                        }
-                    },
+                    Control::new(&words.load_game, Item::OpenSaves),
                     Control::new(&words.restart, Item::Restart),
                     Control::new(&words.settings, Item::OpenSettings),
                     Control::new(&words.main_menu, Item::MainMenu),
@@ -773,11 +851,142 @@ impl Menu {
                 ],
             ),
             Screen::Settings(page) => self.settings_model(page, fit),
+            Screen::Saves => self.saves_model(fit),
         };
-        if model.kind == Kind::Buttons {
+        if matches!(model.kind, Kind::Buttons | Kind::List) {
             model.notice = self.message.clone();
         }
         Some(model)
+    }
+
+    /// The list of saved games (WP13.3b-1): a row for each file, its label, the match with level and game time,
+    /// when it was written, then its buttons from [`row_actions`], or the status that takes Load's place.
+    fn saves_model(&self, fit: Fit) -> Model {
+        let w = &self.look.words;
+        let mut model = Model {
+            kind: Kind::List,
+            title: w.saves_title.clone(),
+            buttons: Vec::new(),
+            tabs: Vec::new(),
+            rows: Vec::new(),
+            columns: 1,
+            rows_per_column: 0,
+            rows_reserved: 0,
+            label_px: Some(self.look.saves.list.label_px),
+            notice: None,
+            footer: vec![Control::new(&w.back, Item::Back)],
+        };
+        if self.saves.is_empty() {
+            model.rows.push(Row::Note(if self.no_saves_folder {
+                w.save_no_folder.clone()
+            } else {
+                w.saves_empty.clone()
+            }));
+            return model;
+        }
+        // The window holds this many rows; a longer list says how many it leaves out.
+        let room = fit.rows.max(2);
+        let shown = if self.saves.len() > room {
+            room - 1
+        } else {
+            self.saves.len()
+        };
+        for (i, row) in self.saves.iter().enumerate().take(shown) {
+            model.rows.push(self.save_row_model(i, row));
+        }
+        if shown < self.saves.len() {
+            model.rows.push(Row::Note(fill(
+                &w.saves_more,
+                &[("count", &(self.saves.len() - shown).to_string())],
+            )));
+        }
+        model
+    }
+
+    /// One row of the list: label, match, date, and the buttons.
+    fn save_row_model(&self, index: usize, row: &SaveRow) -> Row {
+        let w = &self.look.words;
+        let list = &self.look.saves.list;
+        let info = row.info.as_ref().map_or_else(
+            || w.saves_no_info.clone(),
+            |i| {
+                let level = i
+                    .ai_level
+                    .as_deref()
+                    .map_or(w.saves_no_ai.as_str(), |l| w.ai_level_name(l));
+                fill(
+                    &w.saves_info,
+                    &[
+                        ("match", i.match_stem()),
+                        ("level", level),
+                        ("time", &game_time(i.tick)),
+                    ],
+                )
+            },
+        );
+        let when = row.modified.map_or_else(
+            || w.saves_no_info.clone(),
+            |t| {
+                let (date, time) = utc_date_time(t);
+                fill(&w.saves_when, &[("date", &date), ("time", &time)])
+            },
+        );
+        let mut controls = vec![
+            Control::new(info, Item::Noop)
+                .disabled()
+                .weighted(list.info_weight),
+            Control::new(when, Item::Noop)
+                .disabled()
+                .weighted(list.when_weight),
+        ];
+        let asking = self.delete_ask == Some(index);
+        let status = match row.status {
+            RowStatus::Ok => &w.saves_no_info,
+            RowStatus::Older => &w.saves_status_older,
+            RowStatus::Newer => &w.saves_status_newer,
+            RowStatus::Damaged => &w.saves_status_damaged,
+            RowStatus::MatchMissing => &w.saves_status_missing,
+        };
+        let actions = row_actions(row.kind, row.status);
+        // The place before Delete is Load, or, for a row that cannot be loaded, what is wrong with it. While
+        // Delete is asked for, it says so instead.
+        if asking {
+            controls.push(
+                Control::new(&w.saves_delete_ask, Item::Noop)
+                    .disabled()
+                    .weighted(list.action_weight),
+            );
+        } else if !actions.contains(&RowAction::Load) {
+            controls.push(
+                Control::new(status, Item::Noop)
+                    .disabled()
+                    .weighted(list.action_weight),
+            );
+        }
+        for action in actions {
+            match action {
+                RowAction::Load if !asking => controls.push(
+                    Control::new(&w.saves_load, Item::LoadRow(index)).weighted(list.action_weight),
+                ),
+                RowAction::Load => {}
+                RowAction::Delete => {
+                    let text = if asking {
+                        &w.saves_delete_yes
+                    } else {
+                        &w.saves_delete
+                    };
+                    controls.push(
+                        Control::new(text, Item::DeleteRow(index))
+                            .chosen(asking)
+                            .weighted(list.delete_weight),
+                    );
+                }
+            }
+        }
+        Row::Setting {
+            label: row.label.clone(),
+            controls,
+        }
     }
 
     fn settings_model(&self, page: Page, fit: Fit) -> Model {
@@ -803,6 +1012,7 @@ impl Menu {
             columns: 1,
             rows_per_column: 0,
             rows_reserved: self.keys_rows_per_column(fit),
+            label_px: None,
             notice: None,
             footer: vec![back],
         };
@@ -1118,6 +1328,7 @@ impl Model {
             columns: 1,
             rows_per_column: 0,
             rows_reserved: 0,
+            label_px: None,
             notice: None,
             footer: Vec::new(),
         }

@@ -26,6 +26,17 @@
         QuickSave: [(trigger: Key(F5))],
         QuickLoad: [(trigger: Key(F9))],
         PlayTestSound: [(trigger: Key(KeyT))],
+        // A replay (WP13.2b), read only while a replay plays: Space holds it, - and + slow it down and speed it up,
+        // . steps one tick (and holds), Page Down and End jump forward (one and five minutes), Home plays it again
+        // from the file, Tab shows the fog of the next player and then the whole map.
+        ReplayPause: [(trigger: Key(Space))],
+        ReplaySlower: [(trigger: Key(Minus)), (trigger: Key(NumpadSubtract))],
+        ReplayFaster: [(trigger: Key(Equal)), (trigger: Key(NumpadAdd))],
+        ReplayStep: [(trigger: Key(Period))],
+        ReplayJumpShort: [(trigger: Key(PageDown))],
+        ReplayJumpLong: [(trigger: Key(End))],
+        ReplayRestart: [(trigger: Key(Home))],
+        ReplayWatch: [(trigger: Key(Tab))],
         Quit: [(trigger: Key(Escape))],
         // Orders (WP3.4). S stays a camera key (WASD pan), so stop is on C.
         OrderMove: [(trigger: Mouse(Right))],

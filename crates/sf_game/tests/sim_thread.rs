@@ -316,7 +316,7 @@ fn a_slow_sim_does_not_delay_the_frames() {
 
         // What Runner::render does with the sim, every frame:
         let snap = sim.latest();
-        let alpha = interpolation_alpha(start, snap.pace(), sim.period());
+        let alpha = interpolation_alpha(start, snap.pace());
         for v in snap.views() {
             let (now, before) = (vec2_to_f32(v.pos), vec2_to_f32(v.prev_pos));
             sum += f64::from(alpha) * f64::from(now[0] - before[0]);
