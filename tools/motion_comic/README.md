@@ -41,7 +41,7 @@ Sizes (bytes, shipped / the Blender file it replaces): p1 bg 2,031,174 / 2,770,8
 fg 140,861 / 1,186,462; p2 bg 2,073,148 / 2,762,192, chars 880,443 / 890,228, fg 140,583 / 708,401; p3 bg
 1,899,160 / 2,345,554, chars 487,039 / 778,753, fg 140,525 / 957,639. bg: Pillow `optimize=True`. chars: RGB of
 fully clear pixels set to 0, then `pngquant --quality 80-95` (p2: `pngquant 128`, to stay under the old file),
-back to RGBA with Pillow `optimize=True`. Together 8.73 MiB (was 13.1 MiB).
+back to RGBA with Pillow `optimize=True`. Together 8.43 MiB (was 13.1 MiB).
 
 ## Render the voices again
 
