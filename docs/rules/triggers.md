@@ -173,6 +173,12 @@ object, which look at the state and not at the moment.
   `evaluate_match`; a verdict for a player that is already defeated does nothing (its defeat tick stays); after the
   result the stage does not run, and the outcome ignores verdicts handed to it once decided; a verdict and a goal
   defeat of one player in one tick give **one** defeat tick.
+* `Win(p)` and `Lose(p)` for the same player in one tick: `Win` defeats everyone else, `Lose` defeats `p`, nobody is
+  left: a **draw**, in either order (`win_and_lose_for_the_same_player_in_one_tick_are_a_draw`). A `Win(p)` wins whatever the victory
+  goals of `p` say, also a goal that does not hold (decision Tijmen 11-12-2026; `a_win_counts_whatever_...`). The verdicts defeat
+  players that may still own structures and armed units (see `match.md`, *Trigger verdicts*). A verdict trigger whose event
+  happens before the match has begun does not run (the stage does not), so it is not spent
+  (`a_verdict_trigger_does_not_run_before_the_match_has_begun`).
 * The order of the verdicts of a tick cannot change the result: they only add players to the set defeated in this
   tick (`the_order_of_the_verdicts_of_a_tick_does_not_change_the_result` runs every order of five sets).
 * **Where the checks run.** `TriggerRules::new` does not know the players, so it accepts any `PlayerId` in `Win`

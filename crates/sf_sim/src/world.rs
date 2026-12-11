@@ -215,6 +215,13 @@ pub enum ConfigError {
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let ConfigError::TriggerVerdictPlayer(p) = self {
+            return write!(
+                f,
+                "a Win or Lose action names player {}, who does not take part in the match",
+                p.0
+            );
+        }
         f.write_str(match self {
             ConfigError::EmptyMap => "the map has no cells",
             ConfigError::MapTooLarge => "a map side is above the maximum",
@@ -294,9 +301,8 @@ impl fmt::Display for ConfigError {
             ConfigError::TriggerVerdictNoMatch => {
                 "a trigger with a Win or Lose action needs match rules, given before the trigger rules"
             }
-            ConfigError::TriggerVerdictPlayer(_) => {
-                "a Win or Lose action must name a player that takes part in the match"
-            }
+            // Written with the player above.
+            ConfigError::TriggerVerdictPlayer(_) => "",
             ConfigError::Harvest => {
                 "the harvest rules must be given before the world starts, after the unit and building tables, \
                  with valid numbers and mobile harvester kinds"

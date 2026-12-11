@@ -230,6 +230,48 @@ fn a_verdict_after_the_result_does_nothing() {
     }
 }
 
+/// `Win(p)` and `Lose(p)` for the same player in one tick, in either order and in one or two
+/// triggers: `Win` defeats everyone else, `Lose` defeats `p`: nobody is left, a draw.
+#[test]
+fn win_and_lose_for_the_same_player_in_one_tick_are_a_draw() {
+    for goals in [false, true] {
+        for a in [
+            [Action::Win(P0), Action::Lose(P0)],
+            [Action::Lose(P0), Action::Win(P0)],
+        ] {
+            for triggers in [vec![at(10, &a)], vec![at(10, &a[..1]), at(10, &a[1..])]] {
+                let mut w = vworld(&[P0, P1, P2], goals, triggers);
+                run(&mut w, 12);
+                assert_eq!(result(&w), Some((10, Verdict::Draw)), "{a:?} goals {goals}");
+                assert_eq!(defeats(&w), vec![(0, 10), (1, 10), (2, 10)]);
+            }
+        }
+    }
+}
+
+/// A verdict trigger whose event happens before the match has begun decides nothing: the stage does
+/// not run, so the trigger does not fire (and is not spent) until the tick after the match began.
+#[test]
+fn a_verdict_trigger_does_not_run_before_the_match_has_begun() {
+    for goals in [false, true] {
+        let trigger = trig(Lifetime::Once, &[Event::Always], &[], &[Action::Win(P0)]);
+        let mut w = ot::fresh_with_rules(match_rules(&[P0, P1], goals))
+            .with_triggers(rules(&[], vec![trigger]))
+            .unwrap();
+        ot::place(&mut w, 0, HQ, P0, 4, 30);
+        ot::place(&mut w, 5, HQ, P1, 12, 30);
+        // The match begins in the check of tick 5; ticks 0 to 5 have no stage.
+        run(&mut w, 6);
+        assert!(w.match_begun());
+        assert_eq!(w.trigger_fired(0), Some(0), "goals {goals}");
+        assert_eq!(result(&w), None);
+        run(&mut w, 1);
+        assert_eq!(w.trigger_fired(0), Some(1));
+        assert_eq!(result(&w), Some((6, Verdict::Won(P0))), "goals {goals}");
+        assert_eq!(defeats(&w), vec![(1, 6)]);
+    }
+}
+
 /// The result of a tick does not depend on the order of its verdicts (they only add to the set of
 /// players defeated in that tick): every order of a set of verdicts gives the same result, whether
 /// they sit in one trigger or in several.
@@ -255,6 +297,13 @@ fn the_order_of_the_verdicts_of_a_tick_does_not_change_the_result() {
             let mut reversed_actions = case.to_vec();
             reversed_actions.reverse();
             let want = outcome(forward);
+            // One literal: `Win(P0)` then `Win(P1)` defeat each other and player 2: a draw.
+            if case == [Action::Win(P0), Action::Win(P1)] {
+                assert_eq!(
+                    want,
+                    (Some((10, Verdict::Draw)), vec![(0, 10), (1, 10), (2, 10)])
+                );
+            }
             assert_eq!(outcome(backward), want, "{case:?} goals {goals}");
             assert_eq!(outcome(vec![at(10, case)]), want, "{case:?} goals {goals}");
             assert_eq!(
@@ -280,6 +329,35 @@ fn a_win_counts_whatever_the_victory_goals_of_the_player_say() {
             .unwrap()
     };
     let mut w = ot::fresh_with_rules(no_victory())
+        .with_triggers(rules(&[], vec![at(10, &[Action::Win(P0)])]))
+        .unwrap();
+    ot::place(&mut w, 0, HQ, P0, 4, 30);
+    ot::place(&mut w, 0, HQ, P1, 12, 30);
+    run(&mut w, 12);
+    assert_eq!(result(&w), Some((10, Verdict::Won(P0))));
+    assert_eq!(defeats(&w), vec![(1, 10)]);
+    // A victory goal that does not hold at the tick of the `Win`: player 0 would win by owning no
+    // standing construction centre, and it owns one. The trigger wins anyway (decision Tijmen
+    // 11-12-2026); the goals never defeat anyone here.
+    let unmet = || {
+        let g = Goals::new(&[], &[Goal::NoStanding(BuildingFunction::Anchor)]).unwrap();
+        MatchRules::new(&[P0, P1])
+            .unwrap()
+            .with_goals(P0, g.clone())
+            .unwrap()
+            .with_goals(P1, g)
+            .unwrap()
+    };
+    let mut w = ot::fresh_with_rules(unmet());
+    ot::place(&mut w, 0, HQ, P0, 4, 30);
+    ot::place(&mut w, 0, HQ, P1, 12, 30);
+    run(&mut w, 12);
+    assert_eq!(
+        result(&w),
+        None,
+        "without the trigger the unmet goal decides nothing"
+    );
+    let mut w = ot::fresh_with_rules(unmet())
         .with_triggers(rules(&[], vec![at(10, &[Action::Win(P0)])]))
         .unwrap();
     ot::place(&mut w, 0, HQ, P0, 4, 30);
@@ -347,7 +425,7 @@ fn win_and_lose_need_match_rules_and_a_player_of_the_match() {
     assert!(
         ConfigError::TriggerVerdictPlayer(P2)
             .to_string()
-            .contains("takes part")
+            .contains("player 2")
     );
 }
 

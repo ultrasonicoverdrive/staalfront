@@ -180,7 +180,10 @@ pub enum Action {
         amount: i32,
     },
     /// The player wins this tick: every other player of the match that is not yet defeated is
-    /// defeated in this tick, then the outcome decides as usual (WP10.2d). Needs match rules and a
+    /// defeated in this tick, then the outcome decides as usual (WP10.2d). It wins **even when its
+    /// own victory goals do not hold** (the trigger bypasses them; decision Tijmen 11-12-2026), and
+    /// it can defeat players that still have standing structures and armed units. With a `Lose` of
+    /// the same player in the same tick the result is a draw. Needs match rules and a
     /// player that takes part ([`World::with_triggers`] refuses anything else).
     Win(PlayerId),
     /// The player is defeated in this tick (WP10.2d). Same requirements as [`Action::Win`].
