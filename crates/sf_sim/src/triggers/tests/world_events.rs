@@ -619,7 +619,7 @@ fn all_destroyed_fires_when_the_last_thing_leaves() {
 /// The first evaluation looks: a player who has nothing at the start fires at once (the level
 /// starts false). Ticks where `changed` is not set do not look again.
 #[test]
-fn all_destroyed_at_the_first_evaluation_and_no_scan_without_a_removal() {
+fn all_destroyed_at_the_first_evaluation_and_no_scan_unless_changed() {
     let r = world_rules(
         vec![],
         vec![],
@@ -1349,3 +1349,5 @@ fn all_destroyed_fires_in_the_tick_of_the_nothing_left_defeat() {
         assert_eq!(fired, defeat, "variant {variant}");
     }
 }
+
+mod saving;

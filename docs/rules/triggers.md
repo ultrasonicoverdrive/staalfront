@@ -155,6 +155,39 @@ object, which look at the state and not at the moment.
 * `SetVariable { variable, value }`.
 * `AddVariable { variable, amount }`: the result is clamped to ±1,000,000 (`MAX_VALUE`). It never wraps and
   never panics.
+* `Win(player)`, `Lose(player)` (WP10.2d): see *Verdicts* below.
+
+## Verdicts: `Win` and `Lose` (WP10.2d)
+
+* `Win(player)` and `Lose(player)` do not touch the world. The stage collects the verdicts of the tick in
+  **file order** (a list that lives only in this step: scratch of the outcome, emptied by every check, not hashed,
+  not saved) and hands it to the outcome at its end. `evaluate_match` runs right after, in the same step, and
+  forces its check in a tick that has a verdict.
+* `Lose(p)`: `p` is defeated in this tick. `Win(p)`: every other player of the match that is not yet defeated is
+  defeated in this tick, and `p` wins, **even when its own victory goals do not hold** (the trigger says so; with an
+  empty victory list, which never decides by itself, the match still ends). Then `decide` (default goals) or
+  `decide_goals` runs as before, so the verdicts work in both paths.
+* Consequences, each with a test in `triggers/tests/verdicts.rs`: a `Won(p)` result has every other player
+  defeated; two `Win`s for different players in one tick are a **draw**; a `Lose` and a goal defeat of the other
+  player in one tick are decided together (a draw if nobody is left), because the stage runs before
+  `evaluate_match`; a verdict for a player that is already defeated does nothing (its defeat tick stays); after the
+  result the stage does not run, and the outcome ignores verdicts handed to it once decided; a verdict and a goal
+  defeat of one player in one tick give **one** defeat tick.
+* `Win(p)` and `Lose(p)` for the same player in one tick: `Win` defeats everyone else, `Lose` defeats `p`, nobody is
+  left: a **draw**, in either order (`win_and_lose_for_the_same_player_in_one_tick_are_a_draw`). A `Win(p)` wins whatever the victory
+  goals of `p` say, also a goal that does not hold (decision Tijmen 11-12-2026; `a_win_counts_whatever_...`). The verdicts defeat
+  players that may still own structures and armed units (see `match.md`, *Trigger verdicts*). A verdict trigger whose event
+  happens before the match has begun does not run (the stage does not), so it is not spent
+  (`a_verdict_trigger_does_not_run_before_the_match_has_begun`).
+* The order of the verdicts of a tick cannot change the result: they only add players to the set defeated in this
+  tick (`the_order_of_the_verdicts_of_a_tick_does_not_change_the_result` runs every order of five sets).
+* **Where the checks run.** `TriggerRules::new` does not know the players, so it accepts any `PlayerId` in `Win`
+  and `Lose`. The check is in `World::with_triggers`, where the trigger rules meet the match rules (the match rules
+  come first): without match rules `ConfigError::TriggerVerdictNoMatch`, for a player that does not take part
+  `ConfigError::TriggerVerdictPlayer(player)`.
+* **Hash.** The rules hash writes tag 2 and the player for `Win`, tag 3 and the player for `Lose`; tags 0 and 1 are
+  as before, so no existing digest or checksum moves. Nothing else is hashed or saved: the defeats and the result
+  were already in section `G`.
 
 ## Checksum and save
 
@@ -169,8 +202,9 @@ comes back. Worlds without trigger rules were not touched.
 A world without trigger rules hashes exactly as before (`worlds_without_triggers_hash_as_before` pins two
 literals that are the same on the code before WP10.2a).
 
-`World::save` refuses a world with trigger rules with `SaveError::Unsupported("triggers")` until the save
-section exists (WP10.2c).
+A world with trigger rules saves (WP10.2c, save section `T`; the trigger rules enter the save rules digest
+only when the world has them, so a world without triggers keeps its digest; `docs/rules/save.md`,
+*WP10.2c: triggers*).
 
 ## Cost
 
@@ -199,16 +233,12 @@ loaded machine. The PLAN §13 laptop benchmark is the final word.
 `Triggers` has a `#[cfg(test)]` field `probe` (tick and live count at each run of the stage) for the test of
 the stage's place, and (WP10.2b) a counter `scans` of how often `AllDestroyed` asked the world and a counter `walks` of how often the stage
 walked the units for the zones. They are not
-state: not in `PartialEq` (written out by hand), not in the hash. WP10.2c must leave them out of the save
-section too (name them as `probe: _`, `scans: _` and `walks: _` in its destructure), and must also leave out `changed`
+state: not in `PartialEq` (written out by hand), not in the hash. WP10.2c leaves them out of the save
+section too (it names them as `probe: _`, `scans: _` and `walks: _` in its destructure), and also leaves out `changed`
 (scratch) and `zone_grid` (derived) and save `bound` and `evaluated`.
 
 ## Still missing
 
-* **WP10.2c**: the save section `T`, its restore checks, the rules digest, save format 7. The trigger rules
-  go into the save **rules digest only when the world has triggers** (as the hash section `t` does);
-  otherwise a world without triggers gets a different digest and the v6 to v7 migration of WP13.3b-2 breaks.
-* **WP10.2d**: the actions `Win` and `Lose` into the outcome.
 * **WP10.2e**: the vocabulary changes, `sf_bridge::mission_triggers`, the narrowed bridge refusal (the bridge
   refuses every mission with triggers until then), the two pinned scenarios.
 * **WP10.3**: every other action, and teams. An action that changes the world (`Destroy`, `SpawnTeam`) takes

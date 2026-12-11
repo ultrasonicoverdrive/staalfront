@@ -30,6 +30,11 @@
 //! not state: it is recomputed from the positions each tick, only for the zones an armed trigger
 //! watches.
 //!
+//! **Verdicts (WP10.2d).** `Win(p)` and `Lose(p)` do not touch the world: the stage collects them in
+//! file order and hands them to the outcome ([`crate::outcome`]) at its end; `evaluate_match` runs
+//! right after in the same step and decides on them with the goal checks. The list lives within one
+//! step only (it is scratch of the outcome, emptied by every check), so it is not hashed or saved.
+//!
 //! **When.** Not before the match has begun ([`World::match_begun`]) and not after its result is
 //! decided; in a world without match rules from the first tick on.
 //!
@@ -42,6 +47,7 @@ use sf_math::{Fx, Vec2};
 
 use crate::checksum::len64;
 use crate::ids::{EntityId, Kind, PlayerId, Tick};
+use crate::outcome::Ruling;
 use crate::terrain::{Cell, NO_CELL};
 use crate::world::{ConfigError, MAX_MAP_SIDE, World};
 
@@ -155,7 +161,8 @@ pub enum Condition {
     ObjectStanding(u16),
 }
 
-/// What a trigger does when it fires. `Win` and `Lose` come with WP10.2d (into the outcome).
+/// What a trigger does when it fires. `Win` and `Lose` (WP10.2d) are verdicts for the outcome, see
+/// the module text; the variable actions change the variables.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Action {
     /// Sets the variable to the value.
@@ -172,6 +179,15 @@ pub enum Action {
         /// The amount, within [`MAX_VALUE`] both ways.
         amount: i32,
     },
+    /// The player wins this tick: every other player of the match that is not yet defeated is
+    /// defeated in this tick, then the outcome decides as usual (WP10.2d). It wins **even when its
+    /// own victory goals do not hold** (the trigger bypasses them; decision Tijmen 11-12-2026), and
+    /// it can defeat players that still have standing structures and armed units. With a `Lose` of
+    /// the same player in the same tick the result is a draw. Needs match rules and a
+    /// player that takes part ([`World::with_triggers`] refuses anything else).
+    Win(PlayerId),
+    /// The player is defeated in this tick (WP10.2d). Same requirements as [`Action::Win`].
+    Lose(PlayerId),
 }
 
 /// A rectangle of cells, both corners included: `min` is the north-west cell, `max` the south-east.
@@ -378,6 +394,8 @@ impl TriggerRules {
                 let (variable, value) = match *a {
                     Action::SetVariable { variable, value } => (variable, value),
                     Action::AddVariable { variable, amount } => (variable, amount),
+                    // The player is checked against the match rules by `World::with_triggers`.
+                    Action::Win(_) | Action::Lose(_) => continue,
                 };
                 if !known(variable) {
                     return Err(TriggerError::UnknownVariable { trigger });
@@ -540,6 +558,15 @@ impl TriggerRules {
                         h.write_u8(1);
                         h.write_u32(u32::from(variable));
                         h.write_i32(amount);
+                    }
+                    // Tags 2 and 3 (WP10.2d); 0 and 1 are as before, so no existing rules hash moves.
+                    Action::Win(player) => {
+                        h.write_u8(2);
+                        h.write_u8(player.0);
+                    }
+                    Action::Lose(player) => {
+                        h.write_u8(3);
+                        h.write_u8(player.0);
                     }
                 }
             }
@@ -807,6 +834,11 @@ impl ZoneWatch {
 impl World {
     /// The same world with trigger rules (WP10.2a, `docs/rules/triggers.md`). Give them after the
     /// match rules, if any: [`ConfigError::Triggers`] after the world has started or twice.
+    ///
+    /// `Win` and `Lose` (WP10.2d) are checked here, not in [`TriggerRules::new`], because this is where
+    /// the trigger rules meet the match rules (the rules do not know the players): without match
+    /// rules, [`ConfigError::TriggerVerdictNoMatch`]; for a player that does not take part,
+    /// [`ConfigError::TriggerVerdictPlayer`].
     pub fn with_triggers(mut self, rules: TriggerRules) -> Result<World, ConfigError> {
         if self.tick != Tick::ZERO
             || self.entities.len() != 0
@@ -814,6 +846,19 @@ impl World {
             || self.triggers.is_some()
         {
             return Err(ConfigError::Triggers);
+        }
+        for t in &rules.triggers {
+            for a in &t.actions {
+                if let Action::Win(p) | Action::Lose(p) = *a {
+                    match self.outcome.as_deref() {
+                        None => return Err(ConfigError::TriggerVerdictNoMatch),
+                        Some(o) if !o.rules.players().contains(&p) => {
+                            return Err(ConfigError::TriggerVerdictPlayer(p));
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
         }
         self.triggers = Some(Box::new(Triggers::new(
             rules,
@@ -986,6 +1031,10 @@ impl World {
         let mut nothing_left = PlayerSet::default();
         // The zones some armed trigger watches. Only then are the units walked, once.
         let mut watch: Option<ZoneWatch> = None;
+        // The verdicts of this tick, in file order (`Win`, `Lose`). Not state: made empty here, handed
+        // to the outcome at the end of the stage, which decides on them in the same step (no
+        // `evaluate_match` is skipped between the two), so nothing of it crosses a tick.
+        let mut rulings: Vec<Ruling> = Vec::new();
         for (trigger, st) in rules.triggers.iter().zip(state.iter()) {
             if st.done {
                 continue;
@@ -1109,7 +1158,9 @@ impl World {
                         *v = (i64::from(*v) + i64::from(amount))
                             .clamp(i64::from(-MAX_VALUE), i64::from(MAX_VALUE))
                             as i32;
-                    } // `Win` and `Lose` (WP10.2d) go here: verdicts handed to the outcome.
+                    }
+                    Action::Win(player) => rulings.push(Ruling::Win(player)),
+                    Action::Lose(player) => rulings.push(Ruling::Lose(player)),
                 }
             }
             st.fired = st.fired.saturating_add(1);
@@ -1129,6 +1180,11 @@ impl World {
         *evaluated = true;
         *changed = false;
         self.triggers = Some(t);
+        if !rulings.is_empty()
+            && let Some(o) = self.outcome.as_deref_mut()
+        {
+            o.rulings.append(&mut rulings);
+        }
     }
 }
 
