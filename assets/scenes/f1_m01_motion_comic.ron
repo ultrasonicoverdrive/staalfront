@@ -1,7 +1,8 @@
 // F1-M01 "Ashes at First Light": the mission 1 briefing as a motion comic (WP12.7-0, a trial).
 //
-// Three painted panels (see tools/motion_comic/README.md), each in three layers with alpha (the set,
-// the figures, what is nearest the camera), moved by the player like any other scene: camera pans and
+// Three painted panels, Canva AI pictures (Canva generate-image, 10-12-2026, see assets/LICENSES.md),
+// each in three layers with alpha (the inpainted set, the cut-out figures, a generated haze and
+// vignette nearest the camera; tools/motion_comic/cut_layers.py), moved by the player like any other scene: camera pans and
 // zooms, the layers slide at different speeds (parallax), a short dip to black between panels, the
 // briefing map pins on the landscape, subtitles and the voices (Piper, one voice per speaker).
 //
@@ -12,7 +13,10 @@
 //
 // Camera rule for the layers: a layer is one 1920 x 1080 picture at one pixel per stage unit, so the
 // camera may only pan as far as the zoom leaves room for: |centre x| * parallax <= 960 * (1 - 1/zoom)
-// (and 540 * (1 - 1/zoom) for y). The pans below keep to that (a test checks it).
+// (and 540 * (1 - 1/zoom) for y). Second rule: the set is inpainted where the figures stood, so no
+// layer may move more than 10 px against the figures: |centre| * zoom * |parallax - 1.0| <= 10, which
+// with set 0.85, haze 1.15 and zoom up to 1.14 means pans of at most 58 units. The pans below keep to
+// both (a test checks them).
 //
 // Timing: each line is as long as its voice file plus about 0.1 s (lengths in the README); the
 // pauses between lines are the director's.
@@ -27,15 +31,15 @@ Scene(
         // -- panel 1, "table": Captain Elian and Mira over the map in the command post
         (name: "table_set",    art: Image("art/motion_comic/f1_m01/p1_table_bg.png"),    parallax: 0.85, z: -30, shots: ["panel_table"]),
         (name: "table_people", art: Image("art/motion_comic/f1_m01/p1_table_chars.png"), parallax: 1.0,  z: -20, shots: ["panel_table"]),
-        (name: "table_near",   art: Image("art/motion_comic/f1_m01/p1_table_fg.png"),    parallax: 1.2,  z: 5,   shots: ["panel_table"]),
+        (name: "table_near",   art: Image("art/motion_comic/f1_m01/p1_table_fg.png"),    parallax: 1.15, z: 5,   shots: ["panel_table"]),
         // -- panel 2, "radio": Mira at the field radio
         (name: "radio_set",    art: Image("art/motion_comic/f1_m01/p2_radio_bg.png"),    parallax: 0.85, z: -30, shots: ["panel_radio"]),
         (name: "radio_people", art: Image("art/motion_comic/f1_m01/p2_radio_chars.png"), parallax: 1.0,  z: -20, shots: ["panel_radio"]),
-        (name: "radio_near",   art: Image("art/motion_comic/f1_m01/p2_radio_fg.png"),    parallax: 1.2,  z: 5,   shots: ["panel_radio"]),
+        (name: "radio_near",   art: Image("art/motion_comic/f1_m01/p2_radio_fg.png"),    parallax: 1.15, z: 5,   shots: ["panel_radio"]),
         // -- panel 3, "junction": the ridge above the road junction and the hostile camp
         (name: "junction_set",    art: Image("art/motion_comic/f1_m01/p3_junction_bg.png"),    parallax: 0.85, z: -30, shots: ["panel_junction"]),
         (name: "junction_people", art: Image("art/motion_comic/f1_m01/p3_junction_chars.png"), parallax: 1.0,  z: -20, shots: ["panel_junction"]),
-        (name: "junction_near",   art: Image("art/motion_comic/f1_m01/p3_junction_fg.png"),    parallax: 1.2,  z: 5,   shots: ["panel_junction"]),
+        (name: "junction_near",   art: Image("art/motion_comic/f1_m01/p3_junction_fg.png"),    parallax: 1.15, z: 5,   shots: ["panel_junction"]),
     ],
     characters: [
         (id: "captain_elian", name: "Captain Elian", parts: [], poses: []),
@@ -62,16 +66,16 @@ Scene(
                     // panel 1: a slow push in on Elian, over to Mira for her answer
                     (at: 0, kind: CameraCut(center: (0.0, 0.0), zoom: 1.0, shot: "panel_table")),
                     (at: 1000, kind: CameraZoom(to: 1.12, duration_ms: 6500, easing: EaseInOut)),
-                    (at: 1000, kind: CameraPan(to: (-60.0, -8.0), duration_ms: 6500, easing: EaseInOut)),
-                    (at: 8100, kind: CameraPan(to: (60.0, -8.0), duration_ms: 1400, easing: EaseInOut)),
+                    (at: 1000, kind: CameraPan(to: (-58.0, -8.0), duration_ms: 6500, easing: EaseInOut)),
+                    (at: 8100, kind: CameraPan(to: (58.0, -8.0), duration_ms: 1400, easing: EaseInOut)),
                     // panel 3: the map shot; the camera holds still while the pins are up, then pushes in
                     (at: 14100, kind: CameraCut(center: (0.0, 0.0), zoom: 1.0, shot: "panel_junction")),
                     (at: 20000, kind: CameraZoom(to: 1.14, duration_ms: 6400, easing: EaseInOut)),
-                    (at: 20000, kind: CameraPan(to: (60.0, -10.0), duration_ms: 6400, easing: EaseInOut)),
+                    (at: 20000, kind: CameraPan(to: (58.0, -10.0), duration_ms: 6400, easing: EaseInOut)),
                     // panel 1 again: Mira, then across the table to Elian
-                    (at: 26800, kind: CameraCut(center: (60.0, -8.0), zoom: 1.12, shot: "panel_table")),
+                    (at: 26800, kind: CameraCut(center: (58.0, -8.0), zoom: 1.12, shot: "panel_table")),
                     (at: 27300, kind: CameraPan(to: (30.0, -8.0), duration_ms: 7000, easing: EaseInOut)),
-                    (at: 34500, kind: CameraPan(to: (-60.0, -8.0), duration_ms: 1200, easing: EaseInOut)),
+                    (at: 34500, kind: CameraPan(to: (-58.0, -8.0), duration_ms: 1200, easing: EaseInOut)),
                     // panel 2: Mira at the radio, a slow push in on her doubt
                     (at: 40400, kind: CameraCut(center: (0.0, 0.0), zoom: 1.0, shot: "panel_radio")),
                     (at: 40800, kind: CameraZoom(to: 1.14, duration_ms: 6300, easing: EaseInOut)),
@@ -110,7 +114,7 @@ Scene(
             (
                 name: "overlay",
                 events: [
-                    (at: 14500, kind: MapOverlay(note: "farmland south-west start, ore ridge to the north, road junction at centre, eastern road fading into unlit hills", markers: [(label: "JUNCTION", at: (510.0, 240.0)), (label: "SOUTH-WEST START", at: (-700.0, 160.0)), (label: "EAST ROAD", at: (600.0, 150.0), to: (900.0, 100.0))], duration_ms: 5200)),
+                    (at: 14500, kind: MapOverlay(note: "farmland south-west start, ore ridge to the north, road junction at centre, eastern road fading into unlit hills", markers: [(label: "JUNCTION", at: (190.0, 50.0)), (label: "SOUTH-WEST START", at: (-180.0, 200.0)), (label: "EAST ROAD", at: (380.0, -20.0), to: (640.0, -180.0))], duration_ms: 5200)),
                 ],
             ),
         ],

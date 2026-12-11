@@ -169,7 +169,14 @@ fn the_panels_are_1080p_pictures_with_transparency_where_they_should_have_it() {
                     "{}: a cut-out layer must be mostly clear ({clear} of {total})",
                     path.display()
                 );
-                assert!(solid > 5_000, "{}: and show something", path.display());
+                // the figures show solid pixels; the fg is a generated soft vignette (no solid
+                // shapes), so it only has to show something
+                let seen = img.pixels.chunks_exact(4).filter(|p| p[3] > 40).count();
+                if layer == "chars" {
+                    assert!(solid > 5_000, "{}: and show something", path.display());
+                } else {
+                    assert!(seen > 5_000, "{}: and show something", path.display());
+                }
             } else {
                 assert!(
                     solid * 100 > total * 99,
@@ -201,6 +208,21 @@ fn the_camera_never_pans_past_the_edge_of_a_picture() {
                 c.x,
                 c.y
             );
+            // The set behind the figures is inpainted (tools/motion_comic/cut_layers.py) and the
+            // patch only stays hidden while no layer moves more than 10 px against the figures of
+            // its panel: |centre| * zoom * |parallax - figures' parallax| <= 10.
+            let people = s
+                .layers
+                .iter()
+                .find(|p| p.name.ends_with("_people") && p.shots == l.shots)
+                .unwrap_or_else(|| panic!("{} has no figure layer", l.name));
+            let d = (l.parallax - people.parallax).abs() * z;
+            assert!(
+                c.x.abs() * d <= 10.0 && c.y.abs() * d <= 10.0,
+                "at {t} ms layer {} moves {} px against the figures",
+                l.name,
+                c.x.abs().max(c.y.abs()) * d
+            );
         }
         t += 50;
     }
@@ -218,7 +240,7 @@ fn the_panels_move_in_depth_and_the_map_pins_stay_on_a_still_camera() {
             .map(|l| l.parallax)
             .collect();
         p.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        assert_eq!(p, [0.85, 1.0, 1.2], "{prefix}");
+        assert_eq!(p, [0.85, 1.0, 1.15], "{prefix}");
     }
     // the map overlay is glued to the frame: the camera must not move while it is up
     let (at, dur) = s
