@@ -332,7 +332,7 @@ fn trigger_cases() -> Vec<Case> {
             "a bound object that is not the object's owner and kind",
             "bound owner",
             // Object 2 is a rifleman of player 1 and unbound; past the bound it names the walker
-            // (slot 2, alive): a rifleman and a unit like object 2, but of player 0.
+            // (slot 2, alive): a rifleman and a unit like object 2, but of player 0
             |t, at, _| t.bound[2] = if at { None } else { Some(EntityId::new(2, 0)) },
         ),
         (
@@ -469,7 +469,7 @@ fn a_bound_object_of_another_kind_is_refused() {
     let mut w = saving_world(100);
     ot::place(&mut w, 100, ot::HQ, P0, 5, 4);
     w.step();
-    // The headquarters takes slot 1, freed at tick 40: generation 1.
+    // The headquarters takes slot 1, freed at tick 40, so generation 1
     let hq = 1;
     assert_eq!(w.entities.generation[hq as usize], 1);
     assert_eq!(w.entities.kind[hq as usize], ot::HQ);
