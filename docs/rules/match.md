@@ -63,6 +63,15 @@ must have a kind of the function `Anchor` (`match_rules_need_a_construction_cent
 one nobody could stay in. Without destruction nothing is ever removed, so the question would never be asked; without weapons
 the world has no fight (the weapon table is still required, as before).
 
+## Trigger verdicts (WP10.2d)
+
+A trigger `Lose(p)` or `Win(p)` (`triggers.md`, *Verdicts*) defeats a player by decree, **not** by the rule above: the
+player can still own standing structures and armed units. What happens to it is what happens to any defeated player.
+Its AI stops (`out_of_play` in `sf_ai/src/observe.rs`: `defeat_tick` is set or the match is decided). Its units and
+buildings stay on the map and keep firing; in a match of three or more players the match goes on, so they can still
+hurt the others. Only the result of a decided match is frozen. A `Win(p)` also wins when the victory goals of `p` do not
+hold, and `Win(p)` with `Lose(p)` in one tick is a draw.
+
 ## Cost
 
 The question is not asked every tick. `World::despawn`, the one place an entity leaves, sets a flag;

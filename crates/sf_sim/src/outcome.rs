@@ -40,6 +40,18 @@
 //! from before WP10.1b; otherwise `decide_goals` runs and the goals are in section `Z` and the rules
 //! digest, in canonical (sorted) form.
 //!
+//! **Verdicts (WP10.2d, `docs/rules/triggers.md`).** The trigger actions `Win(p)` and `Lose(p)` reach
+//! the outcome as [`Ruling`]s, handed over by the trigger stage in file order just before the check
+//! of the same step. A tick with a ruling forces the check. `Lose(p)`: `p` is defeated in this tick.
+//! `Win(p)`: every other player not yet defeated is defeated in this tick, and `p` wins (even if its
+//! own victory goals do not hold: the trigger says so). The rulings and the goals of the tick are
+//! then decided together, by the same code (`decide` or `decide_goals`), so a `Lose` and a goal
+//! defeat of the other player in one tick is a draw, two `Win`s for different players are a draw, a
+//! `Won` result still has every other player defeated, and each player gets one defeat tick. A
+//! ruling for a player that is already defeated does nothing. The result of the tick does not depend
+//! on the order of the rulings (they only add to a set of players defeated in this tick). The list is
+//! scratch: emptied by every check, so it never lives longer than one step; not hashed, not saved.
+//!
 //! **Order and determinism.** Players are kept ascending. The scan reads the columns in slot order and
 //! writes one flag per player; nothing depends on the order the entities were made in. Integers only.
 
@@ -267,6 +279,24 @@ pub struct MatchResult {
     pub verdict: Verdict,
 }
 
+/// A verdict handed over by a trigger action (WP10.2d); see the module text.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) enum Ruling {
+    /// `Win(p)`.
+    Win(PlayerId),
+    /// `Lose(p)`.
+    Lose(PlayerId),
+}
+
+/// What the rulings of one tick make of each player (indices into the player list).
+#[derive(Default)]
+struct Forced {
+    /// Defeated in this tick by a ruling.
+    falls: [bool; MAX_MATCH_PLAYERS],
+    /// Named by a `Win` and not itself defeated before: wins unless it falls too.
+    wins: [bool; MAX_MATCH_PLAYERS],
+}
+
 /// The state of the outcome: the rules, whether the match began, the defeats and the result.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Outcome {
@@ -279,6 +309,9 @@ pub(crate) struct Outcome {
     /// The defeats in the order they happened: ascending tick, ascending player within a tick.
     pub(crate) defeats: Vec<(PlayerId, Tick)>,
     pub(crate) result: Option<MatchResult>,
+    /// The verdicts the trigger stage handed over in this step (WP10.2d), in file order. Scratch:
+    /// empty between steps (every check takes them), not hashed, not saved.
+    pub(crate) rulings: Vec<Ruling>,
 }
 
 impl Outcome {
@@ -289,7 +322,41 @@ impl Outcome {
             dirty: false,
             defeats: Vec::new(),
             result: None,
+            rulings: Vec::new(),
         }
+    }
+
+    /// What the rulings of this tick do, as a set of players (see the module text). A ruling for a
+    /// player already defeated, or one that does not take part, does nothing.
+    fn forced(&self, rulings: &[Ruling]) -> Forced {
+        let players = &self.rules.players;
+        let open = |p: PlayerId| {
+            players
+                .binary_search(&p)
+                .ok()
+                .filter(|_| !self.defeats.iter().any(|d| d.0 == p))
+        };
+        let mut f = Forced::default();
+        for r in rulings {
+            match *r {
+                Ruling::Lose(p) => {
+                    if let Some(i) = open(p) {
+                        f.falls[i] = true;
+                    }
+                }
+                Ruling::Win(p) => {
+                    if let Some(i) = open(p) {
+                        f.wins[i] = true;
+                        for (q, &other) in players.iter().enumerate() {
+                            if q != i && open(other).is_some() {
+                                f.falls[q] = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        f
     }
 
     /// The match rules for the rules digest (WP13.1c-3a): the number of players, then each,
@@ -423,19 +490,23 @@ impl World {
         let Some(mut outcome) = self.outcome.take() else {
             return;
         };
-        if outcome.result.is_none() && (outcome.dirty || !outcome.begun) {
+        // The verdicts of the trigger stage are for this check only: taken here, whatever happens.
+        let rulings = std::mem::take(&mut outcome.rulings);
+        if outcome.result.is_none() && (outcome.dirty || !outcome.begun || !rulings.is_empty()) {
             outcome.dirty = false;
+            // Rulings only exist once the match has begun (the stage does not run before).
+            let forced = outcome.forced(&rulings);
             if outcome.rules.default_goals() {
-                self.decide(&mut outcome, tick);
+                self.decide(&mut outcome, tick, &forced);
             } else {
-                self.decide_goals(&mut outcome, tick);
+                self.decide_goals(&mut outcome, tick, &forced);
             }
         }
         outcome.dirty = false;
         self.outcome = Some(outcome);
     }
 
-    fn decide(&self, outcome: &mut Outcome, tick: Tick) {
+    fn decide(&self, outcome: &mut Outcome, tick: Tick, forced: &Forced) {
         let players = &outcome.rules.players;
         // Who still owns something that counts: a flag per player, set while walking the slots
         // in ascending order, which stops once every player in the match has been seen.
@@ -481,7 +552,7 @@ impl World {
             if defeated_before {
                 continue;
             }
-            if found[p] {
+            if found[p] && !forced.falls[p] {
                 remaining += 1;
                 last = Some(player);
             } else {
@@ -551,7 +622,7 @@ impl World {
     /// exit holds per player per question). Then: defeats (any defeat goal), the start of the match
     /// (no player defeated by its goals), the winners (all victory goals, at least one) and the draw
     /// rule (nobody left, or two or more winners in the same tick).
-    fn decide_goals(&self, outcome: &mut Outcome, tick: Tick) {
+    fn decide_goals(&self, outcome: &mut Outcome, tick: Tick, forced: &Forced) {
         let players = &outcome.rules.players;
         let goals = &outcome.rules.goals;
         let n = players.len();
@@ -609,7 +680,8 @@ impl World {
         };
         let mut falls = [false; MAX_MATCH_PLAYERS];
         for p in 0..n {
-            falls[p] = !defeated_before[p] && goals[p].defeat.iter().any(|g| holds_own(p, g));
+            falls[p] = !defeated_before[p]
+                && (forced.falls[p] || goals[p].defeat.iter().any(|g| holds_own(p, g)));
         }
         if !outcome.begun {
             // The match begins at the first check at which no player is defeated by its goals.
@@ -637,11 +709,12 @@ impl World {
         }
         let mut winners = (0..n).filter(|&p| {
             !out[p]
-                && !goals[p].victory.is_empty()
-                && goals[p].victory.iter().all(|g| match g {
-                    Goal::LastInMatch => (0..n).all(|o| o == p || out[o]),
-                    other => holds_own(p, other),
-                })
+                && (forced.wins[p]
+                    || (!goals[p].victory.is_empty()
+                        && goals[p].victory.iter().all(|g| match g {
+                            Goal::LastInMatch => (0..n).all(|o| o == p || out[o]),
+                            other => holds_own(p, other),
+                        })))
         });
         match (winners.next(), winners.next()) {
             (Some(w), None) => {

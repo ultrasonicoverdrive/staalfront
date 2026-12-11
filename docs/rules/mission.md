@@ -9,13 +9,15 @@ exist, and the example), fixture `crates/sf_data/tests/fixtures/mission_example.
 **WP10.1b** two consumers read a `MissionDef`: the bridge (`sf_bridge::mission_rules`) and the headless tool
 (a scenario's `match_file` is read as a mission); the goals run in `sf_sim::outcome` (see *The goals in the
 simulation* below). The game and the AI still read `MatchDef` (`match_def.rs`).
-WP10.1c moves the other consumers over and removes `MatchDef`; WP10.2 runs events, conditions and variables;
-WP10.2d runs `Win`/`Lose` into the same outcome and WP10.3 the other actions. Until then the example mission is only
-parsed and checked.
+WP10.1c moves the other consumers over and removes `MatchDef`. The simulation runs events, conditions and
+variables (WP10.2a to c) and `Win`/`Lose` into the same outcome (WP10.2d); WP10.3 adds the other actions. The bridge does
+not give a mission's triggers to the world yet (WP10.2e), so the example mission is still only parsed and checked.
 
 **The trigger runtime (WP10.2a).** How triggers fire in the simulation (the firing rule, the place in the tick,
 the events, conditions and actions that run so far) is in `triggers.md`. The bridge still refuses a mission with
-triggers until WP10.2e.
+triggers until WP10.2e. Where goals and triggers meet (WP10.2d): a trigger `Win(p)`/`Lose(p)` is decided in the same
+check as the goals of its tick, in both paths (`decide` and `decide_goals`), and a `Win(p)` wins even when the
+victory goals of `p` do not hold (`triggers.md`, *Verdicts*).
 
 **Provisional.** The vocabularies of `Event`, `Condition`, `Action` and `TeamOrder` are the lists PLAN names for
 WP10.2 and WP10.3, fixed now so that the editor (WP10.4) has a target. The runtime may change them. Everything
