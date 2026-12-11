@@ -76,6 +76,43 @@ impl SaveFiles {
         }
     }
 
+    /// The file a save of `kind` goes to now, when the writes to the files in `busy` have been handed to the
+    /// writer thread and are not on the disk yet (WP13.3b-3): an autosave does not take the slot of such a
+    /// write (its file still shows the old time, so it would look the oldest), so two autosaves in flight go
+    /// to two slots. With every slot busy there is nothing to avoid and the choice is `path_of`'s (the writes
+    /// then follow each other on the thread, the last one stays).
+    pub fn path_avoiding(&self, kind: Kind, busy: &[PathBuf]) -> PathBuf {
+        match kind {
+            Kind::Quick => self.quick_path(),
+            Kind::Auto => {
+                // Every slot has a write in flight: there is nothing to avoid, the plain choice stands.
+                if (0..self.slots()).all(|slot| busy.contains(&self.auto_path(slot))) {
+                    return self.path_of(Kind::Auto);
+                }
+                let written = self.auto_times();
+                // A busy slot counts as written after every file there is (also after one with a time in
+                // the future, which a clock that was set back leaves behind).
+                let newest = written
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .fold(SystemTime::now(), SystemTime::max);
+                let times: Vec<Option<SystemTime>> = written
+                    .into_iter()
+                    .enumerate()
+                    .map(|(slot, t)| {
+                        if busy.contains(&self.auto_path(slot)) {
+                            Some(newest)
+                        } else {
+                            t
+                        }
+                    })
+                    .collect();
+                self.auto_path(oldest_slot(&times, &|slot| tick_of(&self.auto_path(slot))))
+            }
+        }
+    }
+
     /// How many autosave slots there are.
     pub fn slots(&self) -> usize {
         self.auto.len()
@@ -302,25 +339,36 @@ fn read_row(path: &Path, match_exists: &dyn Fn(&str) -> bool) -> (RowStatus, Opt
     }
 }
 
-/// Where a kind of file comes in a full tie: the quick save before the autosaves, any other file after them.
-fn tie_rank(kind: FileKind) -> u8 {
+/// Where a file comes in a full tie, as F9 chooses (`SaveFiles::newest_of`): the quick save, then the autosave
+/// slots in slot order (their place in `auto_files`, not their name), then any other file. The last number only
+/// orders files of one kind, and only an autosave has a slot.
+fn tie_rank(kind: FileKind, file: &str, auto_files: &[String]) -> (u8, usize) {
     match kind {
-        FileKind::Quick => 0,
-        FileKind::Auto => 1,
-        FileKind::LastMatch => 2,
-        FileKind::Other => 3,
+        FileKind::Quick => (0, 0),
+        FileKind::Auto => (
+            1,
+            auto_files
+                .iter()
+                .position(|f| f == file)
+                .unwrap_or(auto_files.len()),
+        ),
+        FileKind::LastMatch => (2, 0),
+        FileKind::Other => (3, 0),
     }
 }
 
-/// Newest first: modification time, then the tick in the header, then the file name.
-pub fn sort_rows(rows: &mut [SaveRow]) {
+/// Newest first: modification time, then the tick in the header, then the quick save before the autosave slots
+/// (in slot order, `auto_files` as `SaveFiles` names them) before any other file, then the file name.
+pub fn sort_rows(rows: &mut [SaveRow], auto_files: &[String]) {
     rows.sort_by(|a, b| -> Ordering {
         b.modified
             .cmp(&a.modified)
             .then(b.tick().cmp(&a.tick()))
             // A full tie (same time, same tick): the order F9 chooses in (`SaveFiles::newest_of` keeps the first
-            // of the quick save, then the autosave slots), then the name.
-            .then_with(|| tie_rank(a.kind).cmp(&tie_rank(b.kind)))
+            // of the quick save, then the autosave slots by slot index), then the name.
+            .then_with(|| {
+                tie_rank(a.kind, &a.file, auto_files).cmp(&tie_rank(b.kind, &b.file, auto_files))
+            })
             .then_with(|| a.file.cmp(&b.file))
     });
 }
@@ -352,7 +400,7 @@ pub fn read_rows(dir: &Path, look: &MenuLook, match_exists: &dyn Fn(&str) -> boo
             status,
         });
     }
-    sort_rows(&mut rows);
+    sort_rows(&mut rows, &look.saves.auto_files);
     rows
 }
 

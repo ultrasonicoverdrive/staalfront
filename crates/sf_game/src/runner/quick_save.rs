@@ -3,8 +3,9 @@
 //!
 //! * **Save.** The key (`Action::QuickSave`), the pause menu's entry and the autosave timer all do the same:
 //!   [`Runner::request_file`] asks the sim thread for a save (`SimHandle::request_save`, answered between two
-//!   ticks, held or not; it only reads the world), and [`Runner::poll_files`] writes the file once per frame
-//!   with the same `write_save` that `--save-at` uses (atomic, off the sim thread).
+//!   ticks, held or not; it only reads the world), and [`Runner::poll_files`] builds the file once per frame
+//!   with the same `encode_save` that `--save-at` uses and queues it for the writer thread (WP13.3b-3,
+//!   `runner/writer.rs`), which writes it atomically, off the sim thread and off the render thread.
 //! * **Load.** [`Runner::quick_load`] takes the newest of the quick save and the autosaves *of the running match*
 //!   (same match file and AI level, from the header) and goes through [`Runner::load`], the path of `--load`: a
 //!   refused load leaves the running match as it was. The load list (WP13.3b-1, [`Runner::refresh_saves`],
@@ -25,11 +26,13 @@ use std::time::{Duration, Instant};
 
 use sf_engine::input::{Action, ActionState};
 
+use super::save::done_of;
 use super::save::saved_match_path;
+use super::writer::{Job, Tag, Written};
 use super::{Runner, SaveDone};
 use crate::menu_look::{MenuLook, fill};
 use crate::quick_save::{self, Autosave, Kind};
-use crate::sim_thread::SaveRequest;
+use crate::sim_thread::{SaveParts, SaveRequest};
 
 /// Whether the match a save names is among the assets (the list's `MatchMissing` status).
 fn match_in_assets(assets: &std::path::Path, name: &str) -> bool {
@@ -115,7 +118,7 @@ impl Runner {
         }
         // A save asked for and not yet written would be older than the file a load takes: the load waits
         // for the player to ask again, it does not load the older state in silence.
-        if !self.pending_files.is_empty() {
+        if self.save_being_made() {
             let why = w.save_busy.clone();
             self.say_notice(why.clone(), true);
             return Err(why);
@@ -161,12 +164,15 @@ impl Runner {
         self.menu.set_save_rows(rows);
     }
 
-    /// Whether a save is still waiting for its write (asked of the sim thread, not yet on disk) for `path`.
+    /// Whether a save is still on its way to `path` (asked of the sim thread and not answered, or queued for the
+    /// writer thread and not written yet).
     fn is_being_written(&self, path: &std::path::Path) -> bool {
         self.saves.as_ref().is_some_and(|files| {
-            self.pending_files
-                .iter()
-                .any(|p| files.path_of(p.kind) == path)
+            self.writer.paths_in_flight().iter().any(|p| p == path)
+                || self
+                    .pending_files
+                    .iter()
+                    .any(|p| files.path_of(p.kind) == path)
         })
     }
 
@@ -182,7 +188,7 @@ impl Runner {
         // say the command line's) and a save that is not written yet (it would be older than what loads).
         let refusal = if self.replay.is_some() {
             Some(w.save_replay.clone())
-        } else if !self.pending_files.is_empty() {
+        } else if self.save_being_made() {
             Some(w.save_busy.clone())
         } else {
             None
@@ -281,27 +287,55 @@ impl Runner {
         }
     }
 
-    /// Writes the saves the sim thread has answered, once per frame: the files, the console line, the hitch
-    /// log and the line on the screen. Returns how each one went.
+    /// Once per frame: queues the saves the sim thread has answered for the writer thread (the file is built and
+    /// its slot chosen here, only the write is the thread's), and tells the writes that ended: the console
+    /// line, the hitch log and the line on the screen. Returns how each one that ended went (a save that could
+    /// not even be queued counts as ended).
     pub(super) fn poll_files(&mut self) -> Vec<Result<SaveDone, String>> {
-        let mut out = Vec::new();
+        self.poll_files_with(true)
+    }
+
+    /// `poll_files`; with `queue` false the answered asks are left alone (a scene change tells what was
+    /// written and drops the asks that are still waiting).
+    pub(super) fn poll_files_with(&mut self, queue: bool) -> Vec<Result<SaveDone, String>> {
+        self.poll_writes();
+        let w = &MenuLook::embedded().words;
+        let mut ended: Vec<(Kind, Result<SaveDone, String>)> = Vec::new();
         let mut waiting = Vec::new();
         for pending in std::mem::take(&mut self.pending_files) {
+            if !queue {
+                waiting.push(pending);
+                continue;
+            }
             let Some(answer) = pending.request.try_take() else {
                 waiting.push(pending);
                 continue;
             };
-            let w = &MenuLook::embedded().words;
-            let done = answer.map_err(|e| e.to_string()).and_then(|parts| {
-                let files = self
-                    .saves
-                    .as_ref()
-                    .ok_or_else(|| w.save_no_folder.clone())?;
-                std::fs::create_dir_all(files.dir())
-                    .map_err(|e| format!("cannot make {}: {e}", files.dir().display()))?;
-                let path = files.path_of(pending.kind);
-                self.write_save(&parts, &path)
-            });
+            // A second save answered while a write is in flight is queued behind it, and an autosave does not
+            // choose the slot of a write still in flight (`SaveFiles::path_avoiding`).
+            let queued = answer
+                .map_err(|e| e.to_string())
+                .and_then(|parts| self.queue_file(&parts, pending.kind));
+            match queued {
+                Ok(job) => self.writer.submit(job),
+                Err(e) => ended.push((pending.kind, Err(e))),
+            }
+        }
+        waiting.append(&mut self.pending_files);
+        self.pending_files = waiting;
+        let (mine, rest): (Vec<Written>, Vec<Written>) = std::mem::take(&mut self.landed)
+            .into_iter()
+            .partition(|w| matches!(w.meta.tag, Tag::File(_)));
+        self.landed = rest;
+        for written in mine {
+            // The partition above kept only the writes of quick saves and autosaves.
+            let Tag::File(kind) = written.meta.tag else {
+                unreachable!("only `Tag::File` writes were kept by the partition");
+            };
+            ended.push((kind, done_of(written)));
+        }
+        let mut out = Vec::new();
+        for (kind, done) in ended {
             match &done {
                 Ok(d) => {
                     let line = format!(
@@ -315,7 +349,7 @@ impl Runner {
                     println!("{line}");
                     self.hitch.saved(d.tick.0, d.bytes as u64, d.sim, d.file);
                     self.hitch.note(|| line);
-                    let said = match pending.kind {
+                    let said = match kind {
                         Kind::Quick => &w.save_done,
                         Kind::Auto => &w.save_auto,
                     };
@@ -328,14 +362,31 @@ impl Runner {
             }
             out.push(done);
         }
-        waiting.append(&mut self.pending_files);
-        self.pending_files = waiting;
         // The open list shows what is on disk: a write that ended changes it, so it is read again (once per
         // frame at most, and only on a frame where a write ended).
         if !out.is_empty() && self.menu.screen() == Some(crate::menu::Screen::Saves) {
             self.refresh_saves();
         }
         out
+    }
+
+    /// The file of the save `parts` as a job for the writer thread: the folder is made, the slot chosen (an
+    /// autosave never takes the slot of a write still in flight) and the bytes built.
+    fn queue_file(&self, parts: &SaveParts, kind: Kind) -> Result<Job, String> {
+        let files = self
+            .saves
+            .as_ref()
+            .ok_or_else(|| MenuLook::embedded().words.save_no_folder.clone())?;
+        std::fs::create_dir_all(files.dir())
+            .map_err(|e| format!("cannot make {}: {e}", files.dir().display()))?;
+        let path = files.path_avoiding(kind, &self.writer.paths_in_flight());
+        self.encode_save(parts, &path, Tag::File(kind))
+    }
+
+    /// Whether a save is being made: asked of the sim thread and not answered, or built and still on its way to
+    /// the disk. The load refuses while it is (it would take an older file than the one that is coming).
+    pub(super) fn save_being_made(&self) -> bool {
+        !self.pending_files.is_empty() || self.writer.in_flight() > 0
     }
 
     /// A new game replaces the running one: the saves still waiting belong to the sim thread that ends. Says
