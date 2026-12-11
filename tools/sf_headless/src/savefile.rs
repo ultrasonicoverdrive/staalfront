@@ -27,7 +27,9 @@ use std::fmt;
 use sf_ai::Ai;
 use sf_math::bytes::{ByteError, ByteReader, ByteWriter};
 use sf_math::hash::Fnv1a64;
-use sf_sim::save::{FORMAT_VERSION, SaveError, read_command, write_command};
+use sf_sim::save::{
+    FORMAT_VERSION, OLDEST_FORMAT, SaveError, migrate, read_command, write_command,
+};
 use sf_sim::{Command, PlayerId, Tick, World};
 
 use crate::scenario::Scenario;
@@ -124,7 +126,8 @@ impl Identity {
 pub struct Header {
     /// Which game.
     pub identity: Identity,
-    /// The world's save format (`sf_sim::save::FORMAT_VERSION` of the build that wrote it).
+    /// The world's save format (`sf_sim::save::FORMAT_VERSION` of the build that wrote it), as in the file:
+    /// from `OLDEST_FORMAT` on, an older one is migrated by [`load`] (WP13.3b-2).
     pub world_format: u32,
     /// The AI's save format (`sf_ai::AI_FORMAT_VERSION`).
     pub ai_format: u32,
@@ -203,6 +206,15 @@ impl fmt::Display for SaveFileError {
                 write!(f, "the save file is damaged (its hash does not match)")
             }
             SaveFileError::BadMagic => write!(f, "not a save file"),
+            // WP13.3b-2: the world formats `load` migrates are named as a range.
+            SaveFileError::Version {
+                what: "world",
+                found,
+                reads: FORMAT_VERSION,
+            } if OLDEST_FORMAT < FORMAT_VERSION => write!(
+                f,
+                "world format {found}, this build reads {OLDEST_FORMAT} to {FORMAT_VERSION}"
+            ),
             SaveFileError::Version { what, found, reads } => {
                 write!(f, "{what} format {found}, this build reads {reads}")
             }
@@ -417,7 +429,8 @@ fn identity_section(r: &mut ByteReader<'_>) -> Result<Header, SaveFileError> {
         checksum: s.u64()?,
     };
     s.end()?;
-    if header.world_format != FORMAT_VERSION {
+    // WP13.3b-2: an older world format `load` migrates is read; its own number stays in the header.
+    if !(OLDEST_FORMAT..=FORMAT_VERSION).contains(&header.world_format) {
         return Err(SaveFileError::Version {
             what: "world",
             found: header.world_format,
@@ -481,7 +494,14 @@ pub fn load(
     }
 
     let mut w = r.section(WORLD)?;
-    let world = World::restore(fresh, w.take(w.remaining())?).map_err(SaveFileError::World)?;
+    let saved = w.take(w.remaining())?;
+    // WP13.3b-2: an older world format is migrated first (never written back to the file); the world
+    // header must name the format the copy in `I` names.
+    if saved.get(4..8) != Some(&header.world_format.to_le_bytes()[..]) {
+        return Err(SaveFileError::Inconsistent("the world format"));
+    }
+    let saved = migrate(saved).map_err(SaveFileError::World)?;
+    let world = World::restore(fresh, &saved).map_err(SaveFileError::World)?;
     if world.tick() != header.tick {
         return Err(SaveFileError::Inconsistent("the tick"));
     }

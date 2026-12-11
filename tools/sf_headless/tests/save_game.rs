@@ -1164,25 +1164,19 @@ fn the_rules_digest_of_ai_raid_is_that_of_format_6() {
 }
 
 /// The committed v6 file (`tests/fixtures/README.md`, the input of WP13.3b-2's migration): kept as it was
-/// written, refused by this build with the version message (no panic), and its rules digest is the digest of
-/// today's `ai_raid` world (in the copy in `I` and in the world header).
+/// written, its header read with its own world format 6 (WP13.3b-2: no longer refused; the migration itself is
+/// tested in `save_migrate.rs`), and its rules digest is the digest of today's `ai_raid` world (in the copy in
+/// `I` and in the world header).
 #[test]
-fn the_v6_save_file_is_refused_with_its_version() {
+fn the_v6_save_file_is_kept_as_written() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/ai_raid_970_v6.sfsave");
     let bytes = std::fs::read(path).unwrap();
     let mut h = Fnv1a64::new();
     h.write_bytes(&bytes);
     assert_eq!((bytes.len(), h.finish()), (55_296, 0xb055_9a31_a09b_10d1));
-    let want = SaveFileError::Version {
-        what: "world",
-        found: 6,
-        reads: 7,
-    };
-    assert_eq!(read_header(&bytes), Err(want.clone()));
-    assert_eq!(want.to_string(), "world format 6, this build reads 7");
+    assert_eq!(read_header(&bytes).unwrap().world_format, 6);
     let scenario = load_scenario("ai_raid");
-    assert_eq!(load_of(&scenario, &bytes).err(), Some(want));
     let digest = scenario
         .build_fresh_world()
         .unwrap()
