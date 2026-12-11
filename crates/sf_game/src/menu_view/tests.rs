@@ -189,7 +189,7 @@ fn every_screen_fits_the_window_at_every_scale_the_settings_offer() {
     }
 }
 
-/// WP9.4c: the start menu has seven buttons since WP13.3b-1 (six before; about 800 px at UI scale 2). In a window lower than that the
+/// WP9.4c: the start menu has eight buttons since WP13.2c (seven since WP13.3b-1, six before; about 800 px at UI scale 2). In a window lower than that the
 /// buttons shrink so every one, Quit last, stays inside the window; where it fits nothing changes.
 #[test]
 fn the_start_menu_fits_a_low_window_at_every_scale() {
@@ -201,7 +201,7 @@ fn the_start_menu_fits_a_low_window_at_every_scale() {
             let win = screen(w, h);
             let model = m.model(fit(win, scale, l)).unwrap();
             let lay = layout(&model, l, win, scale, &measure(scale));
-            assert_eq!(lay.buttons.len(), 7);
+            assert_eq!(lay.buttons.len(), 8);
             for b in &lay.buttons {
                 assert!(inside(win, *b), "{w}x{h} scale {scale}: {b:?}");
                 assert!(inside(lay.panel, *b), "{w}x{h} scale {scale}: {b:?}");

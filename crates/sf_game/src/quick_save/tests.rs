@@ -49,6 +49,7 @@ fn the_shipped_names_and_numbers_are_pinned() {
     assert_eq!(l.folder, "saves");
     assert_eq!(l.quick_file, "quick.sfsg");
     assert_eq!(l.auto_files, ["auto1.sfsg", "auto2.sfsg", "auto3.sfsg"]);
+    assert_eq!(l.last_file, "last_match.sfsg");
     assert_eq!(l.notice_ms, 3000);
     assert_eq!(l.autosave_minutes_max, 60);
     assert_eq!(MenuLook::embedded().defaults.autosave_minutes, 5);
@@ -56,6 +57,19 @@ fn the_shipped_names_and_numbers_are_pinned() {
     assert_eq!(Autosave::ticks_of(5), Some(6_000));
     assert_eq!(Autosave::ticks_of(1), Some(1_200));
     assert_eq!(Autosave::ticks_of(0), None);
+}
+
+/// The last match's file is its own slot (WP13.2c): `path_of` and `path_avoiding` name it, whatever the autosave
+/// slots are doing.
+#[test]
+fn the_last_match_has_its_own_path() {
+    let dir = Dir::new("last_path");
+    let files = SaveFiles::in_dir(dir.0.clone(), look());
+    assert_eq!(files.last_path(), dir.0.join("last_match.sfsg"));
+    assert_eq!(files.path_of(Kind::Last), files.last_path());
+    let busy: Vec<PathBuf> = (0..files.slots()).map(|s| files.auto_path(s)).collect();
+    assert_eq!(files.path_avoiding(Kind::Last, &busy), files.last_path());
+    // `newest_of` with a real header is `quick_load_never_picks_the_last_match` (runner level).
 }
 
 #[test]
@@ -261,26 +275,38 @@ fn the_date_and_time_of_a_file_are_utc() {
     assert_eq!(at(1_800_000_000), said("2027-01-15", "08:00"));
 }
 
-/// Only a row that can be loaded has Load, every row can be deleted, whatever its kind.
+/// The buttons of a row by kind and status: Watch from start for every readable save, Load for every readable one
+/// but the last match's (a replay only), Delete for all (WP13.2c).
 #[test]
 fn only_a_row_that_can_load_has_a_load_button() {
+    for kind in [FileKind::Quick, FileKind::Auto, FileKind::Other] {
+        assert_eq!(
+            row_actions(kind, RowStatus::Ok),
+            [RowAction::Load, RowAction::Watch, RowAction::Delete],
+            "{kind:?}"
+        );
+    }
+    assert_eq!(
+        row_actions(FileKind::LastMatch, RowStatus::Ok),
+        [RowAction::Watch, RowAction::Delete]
+    );
     for kind in [
         FileKind::Quick,
         FileKind::Auto,
         FileKind::LastMatch,
         FileKind::Other,
     ] {
-        assert_eq!(
-            row_actions(kind, RowStatus::Ok),
-            [RowAction::Load, RowAction::Delete]
-        );
         for status in [
             RowStatus::Older,
             RowStatus::Newer,
             RowStatus::Damaged,
             RowStatus::MatchMissing,
         ] {
-            assert_eq!(row_actions(kind, status), [RowAction::Delete], "{status:?}");
+            assert_eq!(
+                row_actions(kind, status),
+                [RowAction::Delete],
+                "{kind:?} {status:?}"
+            );
         }
     }
 }
@@ -350,8 +376,7 @@ fn the_match_is_shown_by_its_file_stem() {
     assert_eq!(info("matches/noext").match_stem(), "noext");
 }
 
-/// The shipped names of the known files, and an unknown file under its own name (`last_match.sfsg` is kept for
-/// WP13.2c).
+/// The shipped names of the known files, and an unknown file under its own name.
 #[test]
 fn the_known_files_have_their_names_and_an_unknown_one_its_own() {
     let l = MenuLook::embedded();
@@ -386,9 +411,10 @@ fn the_known_files_have_their_names_and_an_unknown_one_its_own() {
             l.saves.list.info_weight,
             l.saves.list.when_weight,
             l.saves.list.action_weight,
+            l.saves.list.watch_weight,
             l.saves.list.delete_weight
         ),
-        (100, 5, 4, 4, 2)
+        (100, 5, 5, 4, 5, 2)
     );
     assert_eq!(EXTENSION, "sfsg");
 }

@@ -989,6 +989,30 @@ mod tests {
             .is_err()
         );
         assert!(broken("\"auto3.sfsg\"]", "\"quick.sfsg\"]").is_err());
+        // The last match's file: a plain name, none of the others, named on the list as LastMatch.
+        for bad in ["a/b.sfsg", "..", "", "quick.sfsg", "auto2.sfsg"] {
+            let to = format!("last_file: \"{bad}\"");
+            assert!(
+                broken("last_file: \"last_match.sfsg\"", &to).is_err(),
+                "{bad:?}"
+            );
+        }
+        assert!(
+            broken(
+                "last_file: \"last_match.sfsg\"",
+                "last_file: \"other.sfsg\""
+            )
+            .is_err()
+        );
+        assert!(broken("kind: LastMatch", "kind: Other").is_err());
+        assert!(broken("watch_weight: 5", "watch_weight: 0").is_err());
+        assert!(
+            broken(
+                "watch_failed: \"Cannot watch: {why}\"",
+                "watch_failed: \"Cannot watch\""
+            )
+            .is_err()
+        );
         assert!(broken("notice_ms: 3000", "notice_ms: 0").is_err());
         assert!(broken("autosave_minutes_max: 60", "autosave_minutes_max: 0").is_err());
         // The shipped default (5) must be within the maximum.

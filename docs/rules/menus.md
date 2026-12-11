@@ -14,7 +14,7 @@ game runs), `sf_ui` (`Ui::set_input`, `Ui::block_rect`) and `sf_render` (`Style:
 
 * **The start menu** when `sf_game` starts with no flag that names what to run: **Match** (the M1 match,
   `assets/matches/m1.ron`, a static opponent), **Match against the computer** (`m1_ai`, WP9.4c), **Computer level: Normal**
-  (a button that cycles Easy, Normal, Hard), **Sandbox**, **Load game** (the list of saved games, WP13.3b-1), **Settings**, **Quit** (seven buttons). Behind it stands the sandbox,
+  (a button that cycles Easy, Normal, Hard), **Sandbox**, **Load game** (the list of saved games, WP13.3b-1), **Watch last game** (WP13.2c: plays `saves/last_match.sfsg`, greyed out without the file), **Settings**, **Quit** (eight buttons). Behind it stands the sandbox,
   held at its first tick.
 * **The pause menu** on **Esc** in the sandbox or the match: **Resume**, **Quick save**, **Load game** (the list of saved games; WP13.3b-1 replaced
   WP13.3a's "Load latest save", F9 keeps that quick action), **Restart**, **Settings**, **Main menu**, **Quit** (seven buttons). The simulation takes no tick while it is open.
@@ -393,14 +393,14 @@ read from `input.ron` (`Action::Replay*`) and can be rebound like the others.
 
 **Load game** on the start menu (after Sandbox) and on the pause menu (where it replaces "Load latest save"; F9 keeps that quick action,
 now only within the running match, `save.md`) opens `Screen::Saves`, one screen on top of the one it came from; **Back** and **Esc** go
-back to it. Both menus have seven buttons now (the start menu had six; `the_start_menu_fits_a_low_window_at_every_scale` checks that every
+back to it. Both menus had seven buttons then (the start menu had six; WP13.2c made the start menu eight; `the_start_menu_fits_a_low_window_at_every_scale` checks that every
 button stays in the window at every UI scale). The game reads the saves folder **once when the list opens** (`Outcome::ListSaves`, then
 `Runner::refresh_saves`, which counts its reads in `list_reads`) and once after a delete; the menu only shows the rows it was given
 (`Menu::set_save_rows`) and never touches the disk, so a frame costs no file access (`the_list_is_read_once_and_not_every_frame`).
 
 * **Rows.** Every `*.sfsg` in the folder (`quick_save::read_rows`; other files and folders are not rows), read with `savefile::read_header`.
   A row has the **label** of the file (`saves.names` in `menu_look.ron`: Quick save, Autosave 1 to 3, and `last_match.sfsg` "Last match",
-  kept for WP13.2c; a file that is not in the table shows under its file name), the **match** (the file stem of the path in section `I`,
+  the last finished match, WP13.2c; a file that is not in the table shows under its file name), the **match** (the file stem of the path in section `I`,
   `m1_ai`) with the **level** (Easy, Normal, Hard, or "no computer") and the **game time** `mm:ss` (tick / 20), the **date and time
   the file was written**, and then its buttons. **The date is UTC** and says so: the standard library has no time zone and the
   game takes no dependency for one; this is a known deviation from "local time" in the WP brief.
@@ -410,9 +410,16 @@ button stays in the window at every UI scale). The game reads the saves folder *
   hash, is cut short, or is the save of a scenario), **match file not found** (the match path in `I` is not among the assets; the same
   plain-relative-path rule as `--load`). A row with no readable header shows "-" for the match. A save of another rules digest ("rules
   changed") cannot be seen from the header; it loads, is refused by `Runner::load` and the notice under the list says why, as for F9.
-* **Buttons.** `quick_save::row_actions(kind, status)` is the one place that says which buttons a row has: Load and Delete for a row that
-  can load, Delete for every other; WP13.2c adds "Watch from start" for `FileKind::LastMatch` as one more arm. The menu also refuses a
-  `LoadRow` click on a row without Load (`a_status_row_has_no_load_button_and_a_click_on_load_does_nothing`).
+* **Buttons.** `quick_save::row_actions(kind, status)` is the one place that says which buttons a row has: **Load, Watch from start and Delete** for a row that
+  can load, **Watch from start and Delete** for the last match's row (`FileKind::LastMatch`: a replay only, "replay only" stands where Load would be), Delete for every other.
+  The menu also refuses a `LoadRow` click on a row without Load (`a_status_row_has_no_load_button_and_a_click_on_load_does_nothing`,
+  `the_last_match_row_is_replay_only_and_watch_is_an_outcome`) and the runner refuses a Load of the last match's row in its own words
+  (`load_replay_only`, `the_list_marks_the_last_match_replay_only_and_refuses_load`).
+* **Watch from start** (WP13.2c) and **Watch last game** on the start menu send `Outcome::WatchSave(row)` / `Outcome::WatchLast`; the menu stays open until the game has built the replay
+  (`Runner::watch`, `docs/rules/save.md` "WP13.2c"): then it closes, and a refused replay leaves the menu (the start menu or the list) open with "Cannot watch: <why>"
+  and the game that runs untouched. The entry is greyed out, and a click does nothing, while the last match's file is not there; the game tells the menu
+  (`Menu::set_last_match`) when the settings folder is known, when the list opens or a file is deleted, when a write ends and when the start menu opens; the menu never reads the disk.
+  A Watch button of a row is hidden while its Delete asks. The pause menu has no such entry.
 * **Load** goes through `Runner::load` directly (also from the start menu: the pristine scene is replaced like a restart does, the
   first load from it needed no change). It loads any file, whatever match is running. A refused load leaves the running game exactly as
   it was (same thread, tick and snapshot), keeps the list open and says "Load failed: <why>" under it; a good one closes the menu and
@@ -435,7 +442,7 @@ button stays in the window at every UI scale). The game reads the saves folder *
   yet: every `*.sfsg` of the folder is a row (the quick save, the autosaves and any file the player put there), so the list can be longer
   than the window.
 * **Layout.** `Kind::List` uses the settings layout without tabs. The label column is `saves.list.label_px` (100), the four controls share the
-  rest by the weights `info 5, when 4, action 4, delete 2` (`saves.list`), all in `menu_look.ron` and pinned by
+  rest by the weights `info 5, when 5, action 4, watch 5, delete 2` (`saves.list`, `watch` added by WP13.2c), all in `menu_look.ron` and pinned by
   `the_known_files_have_their_names_and_an_unknown_one_its_own`.
 * **Preset.** `--menu saves` opens the list over the pause menu (screenshots).
 

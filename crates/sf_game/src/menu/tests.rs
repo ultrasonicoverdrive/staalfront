@@ -58,6 +58,7 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
             "Computer level: Normal",
             "Sandbox",
             "Load game",
+            "Watch last game",
             "Settings",
             "Quit"
         ]
@@ -70,6 +71,7 @@ fn the_start_menu_offers_the_matches_the_ai_level_sandbox_settings_and_quit_in_t
             Item::CycleAiLevel,
             Item::StartSandbox,
             Item::OpenSaves,
+            Item::WatchLast,
             Item::OpenSettings,
             Item::Quit
         ]
@@ -1119,21 +1121,28 @@ fn a_row_shows_kind_match_level_game_time_and_date_and_offers_load_and_delete() 
             "m1_ai, Hard, 02:05",
             "2027-01-15 08:00 UTC",
             "Load",
+            "Watch from start",
             "Delete"
         ]
     );
     assert_eq!(
         items(controls),
-        [Item::Noop, Item::Noop, Item::LoadRow(0), Item::DeleteRow(0)]
+        [
+            Item::Noop,
+            Item::Noop,
+            Item::LoadRow(0),
+            Item::WatchRow(0),
+            Item::DeleteRow(0)
+        ]
     );
     // The two texts are labels; the buttons are live.
     assert_eq!(
         controls.iter().map(|c| c.enabled).collect::<Vec<_>>(),
-        [false, false, true, true]
+        [false, false, true, true, true]
     );
     assert_eq!(
         controls.iter().map(|c| c.weight).collect::<Vec<_>>(),
-        [5, 4, 4, 2]
+        [5, 5, 4, 5, 2]
     );
     // A file with a name of its own shows under it; a match with no computer says so.
     let mut other = save_row("mine.sfsg", RowStatus::Ok, 20);
@@ -1279,4 +1288,69 @@ fn the_saves_preset_opens_the_list_over_the_pause_menu() {
         [Outcome::Paused, Outcome::ListSaves]
     );
     assert_eq!(m.stack(), [Screen::Pause, Screen::Saves]);
+}
+
+// --- WP13.2c: Watch from start and Watch last game ---------------------------------------------------------------
+
+/// The last match's row says "replay only" where Load would be, has Watch from start and Delete, and a Load click
+/// does nothing; Watch is an outcome carrying the row, not for a row that cannot be read, and asking for Delete
+/// takes the Watch button away like Load.
+#[test]
+fn the_last_match_row_is_replay_only_and_watch_is_an_outcome() {
+    let mut m = list_of(vec![
+        save_row("last_match.sfsg", RowStatus::Ok, 3_000),
+        save_row("quick.sfsg", RowStatus::Ok, 100),
+        save_row("auto1.sfsg", RowStatus::Damaged, 0),
+    ]);
+    let shown = model(&m);
+    let last = row(&shown, "Last match");
+    assert_eq!(
+        texts(last)[2..],
+        ["replay only", "Watch from start", "Delete"]
+    );
+    assert_eq!(
+        items(last)[2..],
+        [Item::Noop, Item::WatchRow(0), Item::DeleteRow(0)]
+    );
+    assert!(!last[2].enabled, "the mark is a label");
+    assert!(click(&mut m, Item::LoadRow(0)).is_empty(), "no Load for it");
+    assert_eq!(click(&mut m, Item::WatchRow(0)), [Outcome::WatchSave(0)]);
+    assert_eq!(click(&mut m, Item::WatchRow(1)), [Outcome::WatchSave(1)]);
+    assert!(click(&mut m, Item::WatchRow(2)).is_empty(), "a damaged row");
+    assert!(click(&mut m, Item::WatchRow(3)).is_empty(), "no such row");
+    assert!(m.screen() == Some(Screen::Saves), "the list stays open");
+    // Asking for Delete: Delete? and Yes, no Watch.
+    assert!(click(&mut m, Item::DeleteRow(1)).is_empty());
+    let asking = model(&m);
+    assert_eq!(texts(row(&asking, "Quick save"))[2..], ["Delete?", "Yes"]);
+}
+
+/// "Watch last game" is an outcome only on the start menu and only with the file; the menu stays open for the game
+/// to close it when the replay runs.
+#[test]
+fn watch_last_game_is_an_outcome_only_with_the_file_on_the_start_menu() {
+    let mut m = menu();
+    m.open_start();
+    let entry = |m: &Menu| {
+        model(m)
+            .buttons
+            .into_iter()
+            .find(|c| c.item == Item::WatchLast)
+            .unwrap()
+    };
+    assert!(!entry(&m).enabled);
+    assert!(click(&mut m, Item::WatchLast).is_empty());
+    m.set_last_match(true);
+    assert!(entry(&m).enabled);
+    assert_eq!(click(&mut m, Item::WatchLast), [Outcome::WatchLast]);
+    assert_eq!(m.screen(), Some(Screen::Start), "the menu stays");
+    // Not from the pause menu, which has no such entry.
+    let mut p = menu();
+    p.set_last_match(true);
+    p.open_pause();
+    assert!(
+        !model(&p).buttons.iter().any(|c| c.item == Item::WatchLast),
+        "no entry"
+    );
+    assert!(click(&mut p, Item::WatchLast).is_empty());
 }

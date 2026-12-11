@@ -1701,7 +1701,7 @@ and every `.expected` are untouched.
   and `read_log_refuses_what_a_load_refuses_before_it_restores`), the host section not read, the runner dropping the feed (all three runner replays), a
   record converted with `tick` as `arrived` (`a_record_replays_tick_exact_on_the_sim_thread`). **Not caught, by design:** the feed placed after the
   thinks instead of before: a replay has no AI, so the order cannot show; the AIs are kept out instead.
-* **Not done (13.2b: see below; 13.2c).** What 13.2b did is in "WP13.2b" below; still open: `last_match.sfsg` and the menu entry (13.2c), no rewind.
+* **Not done (13.2b and 13.2c: see below).** What 13.2b and 13.2c did is in "WP13.2b" and "WP13.2c"; still open: no rewind.
 
 ### WP13.2b: speeds, step, jump, the line on the screen, blocked input, the fog choice
 
@@ -1798,4 +1798,40 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   `replay_verdict_proven_t01200.png` (tick 1200, the end: "REPLAY ended · 1:00 / 1:00 · tick 1200" and "Replay complete" in green). Not photographed: the
   whole-map view, the held/jumping lines and the fast speeds (no key can be pressed in a screenshot run; the line text is pinned by `the_replay_line_shows_mode_speed_and_tick`).
 * **Not done.** The announcer gate in the render and the picture of the fog are not driven by a test (they need the window; screenshots only);
-  `last_match.sfsg` and the menu entry (13.2c); rewind; a speed above the machine's: at Max the number shown is what the machine does.
+  rewind; a speed above the machine's: at Max the number shown is what the machine does.
+
+### WP13.2c: the last match as a replay, and the menu entries
+* **What it does.** The first frame whose snapshot shows a match result (`Runner::poll_last_match`, once per frame after `poll_files`) asks one save of the
+  match (`Kind::Last`, `request_file`) and the writer thread (13.3b-3) writes it to `saves/last_match.sfsg` (the name is `saves.last_file` of `menu_look.ron`,
+  checked as a plain name that differs from the quick and auto files and is named on the list as `LastMatch`). It is an ordinary save file taken at the save
+  point after the result showed; the log in it is the whole game, so `--replay` plays it from tick 0 to that tick and proves it
+  (`the_last_match_replays_to_proven`: verdict `Proven`, the checksum after every tick equal to the game that wrote it).
+* **Once.** `Runner::last_match_asked` is set at the first frame with a result, whatever comes of the ask (a scene with no folder, a write that fails), and belongs to the
+  scene (`replace_scene` takes it from the fresh runner: a restart or a new match has its own result). A game **loaded** already decided (the last match's file
+  through `--load`/`Runner::load`) starts with it set, from the first snapshot (`snap.match_result()` at build), so loading it writes nothing. The tests
+  `the_result_writes_the_last_match_once` and `the_last_match_replays_to_proven` pin both.
+* **Where it is not written.** Not in a replay (`self.replay.is_some()`), not in the sandbox or the crowd scene (`save_identity` is `None`), not without a saves folder.
+  It does not go through `save_refusal`: that refusal (the match is over) still stops F5, the pause menu's Quick save and the autosave
+  (`the_result_writes_the_last_match_once` asserts `save_over` for F5 after the file is there).
+* **Words.** A good write says nothing on the screen (no "Game saved" over the banner; the console line and the hitch note are as for any save); a failed one says
+  "Save failed: <why>" (`a_failed_last_match_write_says_save_failed`).
+* **Not for quick load.** `SaveFiles::newest_of` (what F9 takes) looks at the quick save and the autosave slots only, so it never names `last_match.sfsg`, however new
+  it is and whatever match it holds (`quick_load_never_picks_the_last_match`: newer than the quick save, and alone in the folder). The load list shows it as "Last match"
+  with "replay only" where Load would be, and a Load asked for anyway is refused in the menu's words (`load_replay_only`) with the list left open
+  (`the_list_marks_the_last_match_replay_only_and_refuses_load`); Delete works and tells the start menu.
+* **Watch.** `Runner::watch(path)` is `Runner::load(path)` for a replay: the options say `--replay path` (match and AI level the file's, `prepare_replay`), the new scene is
+  built first (`Runner::build`, no AIs, the feed on its sim thread), and only then does it replace the running scene. A refusal (another rules digest, a damaged or
+  cut file, another version, a file that is not a match) leaves the running game or the start menu untouched, keeps the menu open and says
+  "Cannot watch: <why>" (`watch_failed`, with the reason of `savefile::read_log`; `a_refused_replay_from_the_menu_leaves_the_start_menu_open`). It works over a running game and from the start menu
+  (the pristine scene is replaced, as a load does) and after a replay. A match started from the menus afterwards is a game again.
+* **Hand-checks not made.** No picture: the start-menu entry and the list buttons are pinned by the menu model (texts, items, enabled flag, weights), not photographed. The width of the
+  `Watch from start` column (weight 5 of 21 beside the date) was chosen by arithmetic at the shipped panel width (760 px), not looked at in a window.
+* **Mutations** (each reverted, the named tests fail): the ask at every frame with a result (`the_result_writes_the_last_match_once`,
+  `no_last_match_without_a_result_a_match_or_a_folder`), the ask in a replay (`the_last_match_replays_to_proven`), the last file in `newest_of`
+  (`quick_load_never_picks_the_last_match`), a game loaded decided that asks again (`the_last_match_replays_to_proven`), Load on the last row
+  (`the_list_marks_the_last_match_replay_only_and_refuses_load`), no refusal of Load in the runner (same test), "Watch last game" never greyed
+  (`watch_last_game_is_greyed_out_without_a_file`), a refused watch that closes the menu (`a_refused_replay_from_the_menu_leaves_the_start_menu_open`).
+* **Still open.** Rewind (not part of 13.2). The last match is one file: a second match overwrites it (a history of replays is not built). A file of another
+  format of the game shows its status on the list and has Delete only (no Watch); a file that passes the header but fails at the replay (rules changed) is refused when Watch is clicked.
+* **Nits of the review of #200.** The loops in the writer's unit test have a deadline that panics with a message (`writer.rs`); `finish_save_at` waits only for `--save-at`
+  results (a quick-save result in `landed` no longer spins it); the all-slots-busy sentence of "WP13.3b-3" is said once.
