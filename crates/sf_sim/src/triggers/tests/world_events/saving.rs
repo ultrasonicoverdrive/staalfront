@@ -489,6 +489,40 @@ fn a_bound_object_of_another_kind_is_refused() {
     );
 }
 
+/// The structure term on its own: an object declared as a unit of player 0 of the barn's kind is
+/// never bound (no unit has that kind); a save that binds it to the barn (same owner, same kind, but
+/// a structure) is refused. Unbound it restores.
+#[test]
+fn a_bound_object_with_another_structure_flag_is_refused() {
+    let rules = || {
+        TriggerRules::new(
+            vec![],
+            vec![object(P0, BARN, 4, 4, false)],
+            vec![0],
+            vec![counted(Lifetime::Persistent, Event::Always)],
+        )
+        .unwrap()
+    };
+    let mut w = field(rules());
+    ot::place(&mut w, 0, BARN, P0, 4, 4);
+    for _ in 0..3 {
+        w.step();
+    }
+    assert_eq!(w.triggers.as_deref().unwrap().bound[0], None);
+    assert_eq!(w.entities.kind[0], BARN);
+    assert_eq!(w.entities.owner[0], P0);
+    assert_ne!(w.entities.cell[0], NO_CELL);
+    World::restore(field(rules()), &w.save().unwrap()).unwrap();
+    let mut bad = w.clone();
+    bad.triggers.as_deref_mut().unwrap().bound[0] = Some(EntityId::new(0, 0));
+    assert_eq!(
+        World::restore(field(rules()), &bad.save().unwrap()),
+        Err(SaveError::Corrupt(
+            "a bound object that is not the object's owner and kind"
+        ))
+    );
+}
+
 /// The checks of tick 0: a fresh world with triggers saves and restores, and one with a bound
 /// object or an evaluation at tick 0 is refused; an unknown tag of a bound object too.
 #[test]
