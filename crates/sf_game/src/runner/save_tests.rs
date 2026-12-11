@@ -96,7 +96,10 @@ pub(super) fn wait_save(r: &mut Runner) -> Result<SaveDone, String> {
         if let Some(done) = r.poll_save() {
             return done;
         }
-        assert!(r.pending_save.is_some(), "no save was asked for");
+        assert!(
+            r.pending_save.is_some() || r.writer.in_flight() > 0 || !r.landed.is_empty(),
+            "no save was asked for"
+        );
         assert!(Instant::now() < until, "the save was not answered");
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -147,6 +150,20 @@ pub(super) fn play_script(r: &mut Runner, script: &[(u64, Command)], to: u64) {
             done.unwrap();
         }
         now += 1;
+    }
+    finish_save_at(r);
+}
+
+/// Waits for a `--save-at` write that is on its way (the writer thread, WP13.3b-3), so that the file is there
+/// when the caller looks for it; the result of the write is checked.
+pub(super) fn finish_save_at(r: &mut Runner) {
+    let until = Instant::now() + WAIT;
+    while r.writer.in_flight() > 0 || !r.landed.is_empty() {
+        if let Some(done) = r.poll_save() {
+            done.unwrap();
+        }
+        assert!(Instant::now() < until, "the save was not written");
+        std::thread::yield_now();
     }
 }
 

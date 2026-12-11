@@ -425,10 +425,12 @@ button stays in the window at every UI scale). The game reads the saves folder *
   list may load a match over the sandbox and the crowd scene and from the start menu (F9 refuses there: no match runs); pinned by
   `the_list_loads_a_match_over_the_sandbox_and_the_crowd_scene`.
 * **Writes while the list is open.** The rows are read again when a quick save or autosave ends its write (once, on the frame where it
-  ended), and Delete of a file that is still being written is refused ("<file> is still being saved; try again in a moment",
-  `saves_delete_busy`), so the write cannot bring a deleted slot back. With no saves folder at all the empty list says `save_no_folder`.
-* **A full tie** (same time, same tick) puts the quick save first, then the autosave slots, then the other files by name: the top row is the
-  file F9 takes.
+  ended), and Delete of a file that a write is on its way to (queued for the writer thread, WP13.3b-3) is refused ("<file> is still being
+  saved; try again in a moment", `saves_delete_busy`), so that write cannot bring the file back. A save the sim thread has not answered yet
+  chooses its autosave slot when it answers (an empty slot first), so it can still land in a slot the player emptied meanwhile; the
+  writer thread does not change that, it only writes the file the render thread chose. With no saves folder at all the empty list says `save_no_folder`.
+* **A full tie** (same time, same tick) puts the quick save first, then the autosave slots by slot index (their order in `saves.auto_files`,
+  not their file names), then the other files by name: the top row is the file F9 takes.
 * **More rows than fit.** The window's `fit.rows` rows are shown and a last line says "n more saved games are not shown". There is no paging
   yet: every `*.sfsg` of the folder is a row (the quick save, the autosaves and any file the player put there), so the list can be longer
   than the window.

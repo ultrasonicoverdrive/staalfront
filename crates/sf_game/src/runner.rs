@@ -33,6 +33,10 @@ mod save_tests;
 mod terrain_photo_tests;
 #[cfg(test)]
 mod vehicle_look_tests;
+#[cfg(test)]
+mod writer_tests;
+
+mod writer;
 
 pub use replay::prepare_replay;
 pub use save::{SaveDone, prepare_load, write_atomic};
@@ -447,6 +451,11 @@ pub struct Runner {
     autosave: crate::quick_save::Autosave,
     /// Quick saves and autosaves the sim thread has not answered yet (WP13.3a); they belong to its thread.
     pending_files: Vec<quick_save::PendingFile>,
+    /// The thread that puts the files of saves on the disk (WP13.3b-3). Shell: it is the runner's, not the
+    /// scene's; a scene change waits for it ([`Runner::finish_writes`]).
+    writer: writer::SaveWriter,
+    /// Writes that ended and are not told yet: `poll_save` takes the `--save-at` ones, `poll_files` the rest.
+    landed: Vec<writer::Written>,
     /// How many saves asked for were dropped, unwritten, because their game ended (WP13.3a). Shell: only counted.
     dropped_files: usize,
     /// How many times the load list read the saves folder (WP13.3b-1): once when it opens and once after a
@@ -787,6 +796,8 @@ impl Runner {
             saves: None,
             autosave: crate::quick_save::Autosave::new(0, 0),
             pending_files: Vec::new(),
+            writer: writer::SaveWriter::new(),
+            landed: Vec::new(),
             dropped_files: 0,
             list_reads: 0,
             notice: None,
@@ -1003,6 +1014,9 @@ impl Runner {
     /// the runner is named, so a field that WP adds later has to be put on one side or the other
     /// before this compiles.
     fn replace_scene(&mut self, fresh: Runner, options: Options) {
+        // The writes still on their way belong to the game that ends: they are finished and told first, so no
+        // file is left half written and no result is lost (WP13.3b-3).
+        self.finish_writes();
         let Runner {
             // The scene.
             map,
@@ -1048,6 +1062,8 @@ impl Runner {
             autosave: _,
             notice: _,
             dropped_files: _,
+            writer: _,
+            landed: _,
             list_reads: _,
             zoom_bands: _,
             icons_on: _,
@@ -3624,6 +3640,8 @@ impl App for Runner {
 
     fn on_exit(&mut self, ctx: &mut Context) {
         self.warn_pending_save("the game ended before that tick");
+        // The writer thread finishes what it was given and is joined (WP13.3b-3).
+        self.finish_writes();
         if self.os_cursor_hidden {
             ctx.window().set_cursor_visible(true);
             self.os_cursor_hidden = false;

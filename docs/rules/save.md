@@ -1492,7 +1492,7 @@ migration of old files (WP13.3b-1 is the load list, below; migration is 13.3b-2)
   there is no folder and both keys say "No folder for saved games is known".
 * **Quick save** (`Action::QuickSave`, default F5, also the pause menu's "Quick save"): `SimHandle::request_save()`, which the sim thread answers
   between two ticks whether the game is held or not and which only reads the world (`save_parts` takes `&self`); the runner writes the file once per
-  frame with the same atomic `write_save` as `--save-at` (`poll_files`), names it `quick.sfsg`, prints the usual `save:` line, notes it in the hitch
+  frame with the same atomic write as `--save-at` (`poll_files`; since WP13.3b-3 the file is built on the render thread and written by the writer thread), names it `quick.sfsg`, prints the usual `save:` line, notes it in the hitch
   log and shows "Game saved" under the top bar for 3 s (`notice_ms`); a failure shows "Save failed: <reason>". No voice line.
 * **Quick load** (`Action::QuickLoad`, default F9; since WP13.3b-1 the pause menu has "Load game" instead of a button): takes the newest file by
   modification time of `quick.sfsg` and the autosaves **of the running match** (`SaveFiles::newest_of`, a folder with such a name is no file;
@@ -1516,8 +1516,8 @@ migration of old files (WP13.3b-1 is the load list, below; migration is 13.3b-2)
   stops and a quick save, by key or button, is refused with "The match is over, nothing more to save" (`save_refusal` = `scene_refusal` plus the
   result of the snapshot the frame shows; `after_the_match_result_nothing_is_saved_but_a_load_still_works`). A quick load still works: the files are
   from before the end, and loading one is how the player goes back.
-* **F5 then F9 before the sim thread has answered.** A quick load while a save asked for is not written yet (`pending_files` is not empty) is
-  refused with "A save is still being made" and changes nothing; the player presses it again a moment later (the answer comes between two ticks,
+* **F5 then F9 before the sim thread has answered.** A quick load while a save asked for is not written yet (`pending_files` is not empty, and
+  since WP13.3b-3 also a write in flight) is refused with "A save is still being made" and changes nothing; the player presses it again a moment later (the answer comes between two ticks,
   so it is a frame or two; with the game held it is the same). The alternative, waiting inside the load, would block the render thread on
   the sim thread. `a_quick_load_right_after_a_quick_save_waits_for_the_file`.
 * **A scene change with saves waiting.** The sim thread of the game that ends takes the waiting requests with it: they are not written, a line
@@ -1528,10 +1528,10 @@ migration of old files (WP13.3b-1 is the load list, below; migration is 13.3b-2)
   checksum after every tick equal to a game that never saves, and the same command log, compared entry by entry; the runs record commands
   (`--record`) and the human's opening of the `match` scenario is sent into both). A save that adds a command to the sim is caught by the first; one that only steps one more tick is not visible at all (ticks are ticks), which is why the
   mutation of that test is the added command.
-* **Frame cost.** The file is written on the render thread, with two `fsync`s (`write_atomic`). Measured on `m1`, release, 4 alternating runs of 490
+* **Frame cost** (before WP13.3b-3, which moved the write to a thread; see "WP13.3b-3" below). The file was written on the render thread, with two `fsync`s (`write_atomic`). Measured on `m1`, release, 4 alternating runs of 490
   frames with and without autosave (`/tmp`, load average about 5.5 on 4 cores): the frame's save calls take 0.000 to 0.02 ms without autosave; with it
   the frame that writes takes 1.1 to 2.8 ms (16 writes, median 1.4 ms), the other frames 0.01 ms. Not measured: a real disk with a slow `fsync`, and the
-  whole frame (no GPU here). Moving the write off the render thread is a follow-up.
+  whole frame (no GPU here).
 * **Not done.** A load list with names and dates, migration of old files (13.3b); a settings-menu row for the interval; a screenshot of the
   "Game saved" line; a quick save is not cleaned up when a game is lost.
 * **Tests**: `quick_save/tests.rs` (paths, rotation, newest, schedule), `runner/quick_save_tests.rs` (round trip, newest, refused loads leave the game
@@ -1556,11 +1556,13 @@ migration and writer thread are three parts: **b-1** this one, **b-2** version m
 * **Equal modification times** (the file system's clock is coarse, two saves can share one) are broken by the **tick in the header**, then the
   slot. For the next autosave slot (`oldest_slot`): an empty slot first, else the oldest time, and among equal oldest times the **lower tick** (the
   older save), then the lower slot number; the header is read only when two slots tie. For F9's newest (`newest_of`) and the list's order
-  (`sort_rows`): the later time, then the **higher tick**, then the quick save, then the autosave slots in order, then (list only) the file
+  (`sort_rows`): the later time, then the **higher tick**, then the quick save, then the autosave slots **by slot index** (their place in `saves.auto_files`, not their file name; WP13.3b-3 gave
+  `sort_rows` that rank, before it the list ordered autosaves by name, which is the slot order only while the names ascend), then (list only) the file
   name: the top row of the list is the file F9 takes, also in a full tie (`a_full_tie_puts_the_file_f9_takes_on_top_of_the_list`, which
   fails when `newest_of` takes the last of equal files instead of the first). A file whose header cannot be read counts as tick 0. No format change: the tick is in section `I`
   (`equal_times_are_told_apart_by_the_tick_lower_is_older`, `equal_modification_times_are_broken_by_the_tick_for_both_the_oldest_and_the_newest_slot`,
-  `rows_are_sorted_newest_first_by_time_then_tick_then_name`, `files_written_at_the_same_time_are_listed_by_their_tick`).
+  `rows_are_sorted_newest_first_by_time_then_tick_then_name`, `files_written_at_the_same_time_are_listed_by_their_tick`,
+  `a_full_tie_between_autosaves_follows_the_slot_order_not_the_names`).
 * **The list** (`quick_save::read_rows`, `Runner::refresh_saves`, `load_from_list`, `delete_from_list`): every `*.sfsg` of the saves
   folder, its header read once when the list opens; Load is `Runner::load` itself, so it works from the start menu (the pristine scene
   is replaced; no change to `load` was needed) and for any match; a refused load changes nothing. The row statuses come from
@@ -1578,19 +1580,62 @@ migration and writer thread are three parts: **b-1** this one, **b-2** version m
   (`the_list_refuses_a_load_in_a_replay_with_the_menus_own_text`, `the_list_loads_a_match_over_the_sandbox_and_the_crowd_scene`,
   `the_list_refuses_a_load_while_a_save_is_not_written_yet`).
 * **Writes while the list is open.** `poll_files` reads the list again on the frame where a write ended and the list is the open screen; Delete of
-  a file a pending write will write (`is_being_written`) is refused (`saves_delete_busy`)
+  a file a write is on its way to (`is_being_written`: a write queued for the writer thread, matched by its path, or an ask the sim thread has not answered yet, matched against the slot `path_of` would give now) is refused (`saves_delete_busy`)
   (`the_open_list_follows_a_write_and_a_file_being_written_cannot_be_deleted`).
 * **Cost on the frame thread.** Opening the list reads and hashes every `*.sfsg` in full (`read_header` checks the trailer hash). Measured in
   release (`list_open_cost`, `cargo test --release -p sf_game --lib -- --ignored list_open_cost --nocapture`, 09-12-2026, container, load average
-  about 6): 20 files of 61,198 bytes (an `m1_ai` match at tick 12,000) open in **1.9 to 2.1 ms** (seven runs), F9's choice among the quick
+  about 6, **with no recorded commands** (nobody played, so the command log in each file is empty) and **a warm page cache** (the same bytes written and read twenty times in a row, so no read went to the disk)): 20 files of 61,198 bytes (an `m1_ai` match at tick 12,000) open in **1.9 to 2.1 ms** (seven runs), F9's choice among the quick
   save and three autosaves in **0.36 ms**. Under the 8 ms line, so the read stays on the frame thread, once per open, per delete and per
   finished write. It grows with the file size and the number of files (about 0.1 ms per 61 KB file here); a much larger world or hundreds of
   files would need the read moved off the frame thread or only the header read from the front of the file, which the trailer hash rules out
   without a format change.
 * **Date and time on the list are UTC** (the standard library knows no time zone; no dependency was added). Deviation from the brief's "local".
   `check_save_list` requires the word "UTC" in `words.saves_when`, so a RON edit cannot drop it silently.
-* **Not done in b-1.** Version migration (b-2), the writer thread for the file write (b-3), typed save names, paging of a long list, a
+* **Not done in b-1.** Version migration (b-2), the writer thread for the file write (b-3, done, below), typed save names, paging of a long list, a
   picture of the start menu with its seventh button, local time.
+
+## WP13.3b-3: the save writer thread
+
+Point 1 of #188 ("the file is written on the render thread"). `sf_game` only: no change to `sf_sim`, `sf_ai`, the save format,
+`HOST_VERSION` or a pinned file.
+
+* **What moved.** Only the file write (`write_atomic`: temporary file, `fsync`, rename, `fsync` of the folder). The bytes are still built on
+  the render thread (`Runner::encode_save`: identity, host state, `savefile::write_bytes`), and so is the choice of the file, on the frame
+  where the sim thread's answer is taken (`poll_files` -> `queue_file`, `poll_save` for `--save-at`). `runner/writer.rs`: `SaveWriter` owns
+  one thread (`sf-save-writer`, made at the first job, so a runner that never saves has none), a channel of jobs (`Meta` + bytes) and a channel
+  of results (`Written`). `poll_writes` takes the results once per frame into `Runner::landed`; `poll_files` tells the quick save and
+  autosave ones (the same words as before: "Game saved", "Autosave saved", "Save failed: cannot write ..."), `poll_save` the `--save-at` ones
+  (console line, hitch log; `poll_save` still returns the end of the write, so a `--save-at` result comes a frame or more after the answer). The
+  `file` figure of `SaveDone` and of the hitch log is now the time from the start of the build to the end of the write, mostly the thread's.
+* **A write in flight is "a save is being made".** `Runner::save_being_made` = an ask the sim thread has not answered, or a write the thread
+  has not ended. Quick load (F9) and the list's Load refuse with "A save is still being made" (`save_busy`) while it is true, and Delete of a
+  file with a write on its way is refused (`saves_delete_busy`). Decision for the **second save in flight: it is queued**, not refused.
+  The thread writes in the order of the queue, so two quick saves end with the later one in `quick.sfsg`, and every autosave the player
+  or the timer asked for is kept. An autosave takes the slot with the oldest file **among the slots with no write in flight**
+  (`SaveFiles::path_avoiding`: a slot with a job in flight counts as written after every file there is; with all slots busy the choice is
+  `path_of`'s and the writes follow each other). Without that, two autosaves queued together would both see the same oldest file and
+  choose the same slot (`a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot`, `an_autosave_avoids_the_slots_of_writes_in_flight`).
+  With every slot busy the choice is `path_of`'s (`an_autosave_with_every_slot_busy_takes_the_plain_choice`). The timer's autosave is not held back by a write in flight.
+* **Joins.** `Runner::finish_writes` closes the job channel, lets the thread write what was queued, joins it, and tells every result
+  as above (`SaveWriter::finish`). It runs at the start of `replace_scene` (restart, load, the start menu's new game), in `on_exit`, and
+  `SaveWriter`'s `Drop` joins as well, so a runner that ends any other way leaves no file half written. A save asked of the sim thread and not
+  answered when the game ends is still dropped and counted as before (`dropped_files`); only what was already built is written. The
+  thread is made again by the next job.
+* **Failure.** A write that fails (no folder, a full disk) comes back as `cannot write <path>: <io error>`, shown as "Save failed: ...", counted
+  nowhere as saved. A thread that has died (a panic in the write) is noticed by `poll` (`JoinHandle::is_finished`): every job it had not
+  answered is told as `cannot write <path>: the save writer thread stopped`, nothing stays "in flight" (so "A save is still being made" does not
+  stick), and the next job makes a new thread; a job sent to a dead thread comes back from `submit` the same way
+  (`a_dead_writer_thread_reports_the_lost_saves_and_the_next_save_works`).
+* **Tests** (`runner/writer_tests.rs`; a gate holds the writer, the hook `before_join` opens it when the runner begins to wait for the
+  thread, so no test sleeps on the clock): `the_file_is_written_off_the_render_thread` (the writing thread is not the test's and is
+  named), `a_load_is_refused_while_a_write_is_in_flight_and_works_after` (also the list's Load and Delete), `a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot`,
+  `a_scene_change_waits_for_the_write`, `the_end_of_the_runner_waits_for_the_write` (drop), `a_failed_write_reports_its_error`,
+  `a_save_at_into_a_missing_folder_reports_the_write_error`, `the_list_shows_a_new_file_only_after_the_write_lands`,
+  `a_dead_writer_thread_reports_the_lost_saves_and_the_next_save_works`. `on_exit` itself needs a window context and is not run by a test; a
+  source check pins that it calls `finish_writes` (`on_exit_finishes_the_writes`).
+* **Not measured.** The cost of a frame is not measured again: the render thread no longer does the two `fsync`s and the file write, and
+  still builds the bytes. No before/after timing was taken in this WP, so nothing here says how much a frame gains; that needs the laptop
+  (a slow `fsync` is where it would show), the container cannot show it.
 
 ## The test world
 
