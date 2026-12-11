@@ -287,14 +287,24 @@ mod tests {
         });
         w.submit(job("a"));
         // Jobs go on being sent until one finds the thread gone (the send is what tells `submit`).
+        let until = Instant::now() + Duration::from_secs(60);
         let mut sent = 1;
         while w.lost.is_empty() {
+            assert!(
+                Instant::now() < until,
+                "no job found the dead writer thread within 60 s"
+            );
             w.submit(job("b"));
             sent += 1;
             std::thread::yield_now();
         }
         let mut told = Vec::new();
         while told.len() < sent {
+            assert!(
+                Instant::now() < until,
+                "only {} of {sent} jobs were told within 60 s",
+                told.len()
+            );
             told.extend(w.poll());
             std::thread::yield_now();
         }

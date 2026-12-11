@@ -155,10 +155,15 @@ pub(super) fn play_script(r: &mut Runner, script: &[(u64, Command)], to: u64) {
 }
 
 /// Waits for a `--save-at` write that is on its way (the writer thread, WP13.3b-3), so that the file is there
-/// when the caller looks for it; the result of the write is checked.
+/// when the caller looks for it; the result of the write is checked. Only `--save-at` results are waited for: a
+/// quick save or autosave result left in `landed` belongs to `poll_files` and is not a reason to wait.
 pub(super) fn finish_save_at(r: &mut Runner) {
     let until = Instant::now() + WAIT;
-    while r.writer.in_flight() > 0 || !r.landed.is_empty() {
+    while r.writer.in_flight() > 0
+        || r.landed
+            .iter()
+            .any(|w| w.meta.tag == super::writer::Tag::SaveAt)
+    {
         if let Some(done) = r.poll_save() {
             done.unwrap();
         }

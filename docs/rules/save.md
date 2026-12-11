@@ -1613,9 +1613,9 @@ Point 1 of #188 ("the file is written on the render thread"). `sf_game` only: no
   The thread writes in the order of the queue, so two quick saves end with the later one in `quick.sfsg`, and every autosave the player
   or the timer asked for is kept. An autosave takes the slot with the oldest file **among the slots with no write in flight**
   (`SaveFiles::path_avoiding`: a slot with a job in flight counts as written after every file there is; with all slots busy the choice is
-  `path_of`'s and the writes follow each other). Without that, two autosaves queued together would both see the same oldest file and
+  `path_of`'s and the writes follow each other, `an_autosave_with_every_slot_busy_takes_the_plain_choice`). Without that, two autosaves queued together would both see the same oldest file and
   choose the same slot (`a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot`, `an_autosave_avoids_the_slots_of_writes_in_flight`).
-  With every slot busy the choice is `path_of`'s (`an_autosave_with_every_slot_busy_takes_the_plain_choice`). The timer's autosave is not held back by a write in flight.
+  The timer's autosave is not held back by a write in flight.
 * **Joins.** `Runner::finish_writes` closes the job channel, lets the thread write what was queued, joins it, and tells every result
   as above (`SaveWriter::finish`). It runs at the start of `replace_scene` (restart, load, the start menu's new game), in `on_exit`, and
   `SaveWriter`'s `Drop` joins as well, so a runner that ends any other way leaves no file half written. A save asked of the sim thread and not

@@ -20,6 +20,8 @@ use std::path::PathBuf;
 
 #[cfg(test)]
 mod anim_tests;
+#[cfg(test)]
+mod last_match_tests;
 mod quick_save;
 #[cfg(test)]
 mod quick_save_tests;
@@ -461,6 +463,8 @@ pub struct Runner {
     /// How many times the load list read the saves folder (WP13.3b-1): once when it opens and once after a
     /// delete, never per frame. The tests read it.
     list_reads: usize,
+    /// The first frame that showed this match's result has asked for `last_match.sfsg` (WP13.2c); once per match.
+    last_match_asked: bool,
     /// The line about the last save or load and when it was said (WP13.3a, [`Runner::notice_line`]).
     notice: Option<(String, Instant)>,
     /// Set when the renderer could not start or a frame failed; `main` then
@@ -603,6 +607,7 @@ impl Runner {
         };
         let sim = sim.map_err(|e| format!("cannot start the simulation thread: {e}"))?;
         let snap = sim.latest();
+        let snap_over = snap.match_result().is_some();
         // `--anim-trial`: the walk of the trial model is planted at the stride speed of its own file.
         let anims = crate::anim_book::new_book(
             options.anim_trial,
@@ -800,6 +805,8 @@ impl Runner {
             landed: Vec::new(),
             dropped_files: 0,
             list_reads: 0,
+            // A game loaded already finished (the last match's file) has had its result before: no second file.
+            last_match_asked: loaded && snap_over,
             notice: None,
             failed,
         };
@@ -818,6 +825,7 @@ impl Runner {
             .path()
             .and_then(|p| crate::quick_save::SaveFiles::beside(p, &MenuLook::embedded().saves));
         self.store = store;
+        self.refresh_last_match();
     }
 }
 
@@ -904,6 +912,8 @@ impl Runner {
         for outcome in outcomes {
             match outcome {
                 Outcome::Paused | Outcome::MainMenu => {
+                    // The start menu may be about to show "Watch last game": the file may be there now.
+                    self.refresh_last_match();
                     // Not a command: the sim thread simply steps no tick until it is released.
                     self.sim.set_paused(true);
                     self.pointer.cancel();
@@ -915,6 +925,8 @@ impl Runner {
                 Outcome::ListSaves => self.refresh_saves(),
                 Outcome::LoadSave(index) => self.load_from_list(index),
                 Outcome::DeleteSave(index) => self.delete_from_list(index),
+                Outcome::WatchSave(index) => self.watch_from_list(index),
+                Outcome::WatchLast => self.watch_last(),
                 Outcome::Restart => self.begin(None, None),
                 Outcome::StartMatch => self.begin(Some(Scene::Match), None),
                 Outcome::StartAiMatch { level } => self.begin(Some(Scene::Match), Some(level)),
@@ -1058,6 +1070,7 @@ impl Runner {
             save_identity,
             pending_files,
             replay,
+            last_match_asked,
             saves: _,
             autosave: _,
             notice: _,
@@ -1167,6 +1180,7 @@ impl Runner {
         self.drop_pending_files();
         self.pending_files = pending_files;
         self.replay = replay;
+        self.last_match_asked = last_match_asked;
         self.options = options;
         // The sidebar is the HUD's, which stays; a new scene starts on its default tab at the top.
         self.hud.reset_sidebar();
@@ -3269,6 +3283,7 @@ impl App for Runner {
         self.poll_save();
         // Quick saves and autosaves (WP13.3a): the file of an answered one, and the autosave timer.
         self.poll_files();
+        self.poll_last_match();
         self.tick_autosave();
         self.hitch.set_tick(self.snap.tick().0);
         self.hitch.lap(Lap::Snapshot, Instant::now());

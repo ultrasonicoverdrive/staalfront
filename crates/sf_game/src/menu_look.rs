@@ -127,6 +127,8 @@ pub struct SavesLook {
     pub quick_file: String,
     /// The files the autosaves rotate through.
     pub auto_files: Vec<String>,
+    /// The file the last finished match is written to (WP13.2c): a replay only, never a quick-load candidate.
+    pub last_file: String,
     /// How long the line about a save or load stays on the screen.
     pub notice_ms: u64,
     /// The most minutes an autosave interval of a hand-edited settings file may have.
@@ -145,7 +147,7 @@ pub enum FileKind {
     Quick,
     /// One of the autosave slots.
     Auto,
-    /// The file of the last match (WP13.2c reserves it).
+    /// The file of the last match (WP13.2c): it is watched, never loaded.
     LastMatch,
     /// Any other `*.sfsg` in the folder; never named in the RON file.
     Other,
@@ -173,6 +175,8 @@ pub struct ListLook {
     pub when_weight: u8,
     /// Load, or the status that takes its place ("match file not found"), or the question "Delete?".
     pub action_weight: u8,
+    /// Watch from start (WP13.2c).
+    pub watch_weight: u8,
     /// Delete, or "Yes" while it asks.
     pub delete_weight: u8,
 }
@@ -294,6 +298,16 @@ pub struct Words {
     pub save_busy: String,
     /// A save after the match has a result.
     pub save_over: String,
+    /// The start menu's entry that plays the last finished match again (WP13.2c); greyed out without the file.
+    pub watch_last: String,
+    /// The load list's button that plays a save from the start of its match.
+    pub saves_watch: String,
+    /// What the row of the last match shows where Load would be: it can only be watched.
+    pub saves_replay_only: String,
+    /// The refusal of a load of the last match's file.
+    pub load_replay_only: String,
+    /// A replay the menu asked for was refused; `{why}` is the reason.
+    pub watch_failed: String,
     pub restart: String,
     pub main_menu: String,
     pub back: String,
@@ -466,17 +480,25 @@ impl MenuLook {
         let plain = |name: &str| {
             !name.is_empty() && !name.contains(['/', '\\']) && name != "." && name != ".."
         };
-        if !plain(&sv.folder) || !plain(&sv.quick_file) || !sv.auto_files.iter().all(|f| plain(f)) {
-            return Err("saves.folder, quick_file and auto_files must be plain file names".into());
+        if !plain(&sv.folder)
+            || !plain(&sv.quick_file)
+            || !plain(&sv.last_file)
+            || !sv.auto_files.iter().all(|f| plain(f))
+        {
+            return Err(
+                "saves.folder, quick_file, last_file and auto_files must be plain file names"
+                    .into(),
+            );
         }
         if sv.auto_files.is_empty() || sv.auto_files.len() > 9 {
             return Err("saves.auto_files needs 1 to 9 files".into());
         }
         let mut names: Vec<&String> = sv.auto_files.iter().collect();
         names.push(&sv.quick_file);
+        names.push(&sv.last_file);
         names.sort();
         if names.windows(2).any(|w| w[0] == w[1]) {
-            return Err("saves.quick_file and auto_files must all differ".into());
+            return Err("saves.quick_file, last_file and auto_files must all differ".into());
         }
         if sv.notice_ms == 0 {
             return Err("saves.notice_ms must be above 0".into());
@@ -489,9 +511,16 @@ impl MenuLook {
             );
         }
         self.check_save_list()?;
-        for place in [&self.words.save_failed, &self.words.load_failed] {
+        for place in [
+            &self.words.save_failed,
+            &self.words.load_failed,
+            &self.words.watch_failed,
+        ] {
             if !place.contains("{why}") {
-                return Err("words.save_failed and load_failed must have a {why} place".into());
+                return Err(
+                    "words.save_failed, load_failed and watch_failed must have a {why} place"
+                        .into(),
+                );
             }
         }
         let r = &self.replay;
@@ -582,6 +611,7 @@ impl MenuLook {
             || l.info_weight == 0
             || l.when_weight == 0
             || l.action_weight == 0
+            || l.watch_weight == 0
             || l.delete_weight == 0
         {
             return Err("saves.list label_px and weights must be above 0".into());
@@ -593,9 +623,11 @@ impl MenuLook {
         };
         if !known(&sv.quick_file, FileKind::Quick)
             || !sv.auto_files.iter().all(|f| known(f, FileKind::Auto))
+            || !known(&sv.last_file, FileKind::LastMatch)
         {
             return Err(
-                "saves.names must name quick_file (Quick) and every auto file (Auto)".into(),
+                "saves.names must name quick_file (Quick), every auto file (Auto) and last_file (LastMatch)"
+                    .into(),
             );
         }
         let mut files: Vec<&String> = sv.names.iter().map(|n| &n.file).collect();

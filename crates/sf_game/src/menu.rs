@@ -11,7 +11,7 @@ use sf_engine::winit::keyboard::KeyCode;
 use sf_engine::{Action, Bindings};
 
 use crate::ai_level::AiLevels;
-use crate::menu_look::{MenuLook, fill};
+use crate::menu_look::{FileKind, MenuLook, fill};
 use crate::palette::Palette;
 use crate::quick_save::{RowAction, RowStatus, SaveRow, game_time, row_actions, utc_date_time};
 use crate::settings::{
@@ -65,6 +65,10 @@ pub enum Item {
     OpenSaves,
     /// Load the file of this row of the list.
     LoadRow(usize),
+    /// Play the file of this row from the start of its match as a replay (WP13.2c).
+    WatchRow(usize),
+    /// "Watch last game": play the last finished match's file (WP13.2c); greyed out without the file.
+    WatchLast,
     /// Delete the file of this row; the first click asks, the second one deletes.
     DeleteRow(usize),
     Restart,
@@ -136,6 +140,11 @@ pub enum Outcome {
     LoadSave(usize),
     /// Delete the file of this row (the player has confirmed); the game then reads the folder again.
     DeleteSave(usize),
+    /// Watch the file of this row from the start (WP13.2c). The menu stays open: the game closes it when the
+    /// replay runs, and says why when it was refused.
+    WatchSave(usize),
+    /// Watch the last finished match (WP13.2c); same as `WatchSave`: the menu stays until the replay runs.
+    WatchLast,
     /// Build the world again from the same setup and play it from the start.
     Restart,
     /// Play the M1 match from the start.
@@ -372,6 +381,9 @@ pub struct Menu {
     saves: Vec<SaveRow>,
     /// The game has no folder for saved games (no settings folder): the empty list says so.
     no_saves_folder: bool,
+    /// The last match's file is in the saves folder (WP13.2c): set by the game, which reads the folder; the menu
+    /// never does. The start menu's "Watch last game" is greyed out without it.
+    last_match: bool,
     /// The row whose Delete was clicked once and waits for the second click.
     delete_ask: Option<usize>,
     settings: Settings,
@@ -400,6 +412,7 @@ impl Menu {
             message: None,
             saves: Vec::new(),
             no_saves_folder: false,
+            last_match: false,
             delete_ask: None,
             settings,
             shipped,
@@ -536,6 +549,12 @@ impl Menu {
     /// Whether the game has no folder for saved games at all: the empty list then says that instead of "none yet".
     pub fn set_no_saves_folder(&mut self, none: bool) {
         self.no_saves_folder = none;
+    }
+
+    /// Whether the last match's file exists (WP13.2c); the game tells the menu when it opens and when a write or a
+    /// delete changed the folder.
+    pub fn set_last_match(&mut self, present: bool) {
+        self.last_match = present;
     }
 
     /// The row `index` of the list of saved games.
@@ -691,6 +710,18 @@ impl Menu {
                 }
                 _ => Vec::new(),
             },
+            Item::WatchRow(i) => match self.saves.get(i) {
+                // Only a row that can be watched, whatever was clicked.
+                Some(row) if row_actions(row.kind, row.status).contains(&RowAction::Watch) => {
+                    vec![Outcome::WatchSave(i)]
+                }
+                _ => Vec::new(),
+            },
+            // Greyed out without the file: a click that is made anyway does nothing.
+            Item::WatchLast if self.last_match && self.screen() == Some(Screen::Start) => {
+                vec![Outcome::WatchLast]
+            }
+            Item::WatchLast => Vec::new(),
             Item::DeleteRow(i) => {
                 if i >= self.saves.len() {
                     Vec::new()
@@ -834,6 +865,7 @@ impl Menu {
                     ),
                     Control::new(&words.start_sandbox, Item::StartSandbox),
                     Control::new(&words.load_game, Item::OpenSaves),
+                    Control::new(&words.watch_last, Item::WatchLast).disabled_if(!self.last_match),
                     Control::new(&words.settings, Item::OpenSettings),
                     Control::new(&words.quit, Item::Quit),
                 ],
@@ -941,6 +973,7 @@ impl Menu {
         ];
         let asking = self.delete_ask == Some(index);
         let status = match row.status {
+            RowStatus::Ok if row.kind == FileKind::LastMatch => &w.saves_replay_only,
             RowStatus::Ok => &w.saves_no_info,
             RowStatus::Older => &w.saves_status_older,
             RowStatus::Newer => &w.saves_status_newer,
@@ -957,6 +990,7 @@ impl Menu {
                     .weighted(list.action_weight),
             );
         } else if !actions.contains(&RowAction::Load) {
+            // A file that cannot be loaded says why: damaged, another version, or "replay only" (WP13.2c).
             controls.push(
                 Control::new(status, Item::Noop)
                     .disabled()
@@ -969,6 +1003,10 @@ impl Menu {
                     Control::new(&w.saves_load, Item::LoadRow(index)).weighted(list.action_weight),
                 ),
                 RowAction::Load => {}
+                RowAction::Watch if !asking => controls.push(
+                    Control::new(&w.saves_watch, Item::WatchRow(index)).weighted(list.watch_weight),
+                ),
+                RowAction::Watch => {}
                 RowAction::Delete => {
                     let text = if asking {
                         &w.saves_delete_yes
