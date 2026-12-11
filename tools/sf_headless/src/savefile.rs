@@ -580,9 +580,10 @@ fn host_section(r: &mut ByteReader<'_>) -> Result<Vec<u8>, SaveFileError> {
 /// container (length, hash, magic, version), the formats, that the game is `expected` (identity), that the rules
 /// digest is `fresh_digest` (`World::rules_digest` of the fresh world the host built for `expected`), the log and
 /// the host section's version, and that nothing follows. The world and AI sections are passed over by their
-/// length, not restored: this is for a replay (WP13.2a), which plays the log on a fresh world. A file whose world
-/// section `World::restore` would refuse is read here all the same; the replay then ends in `Diverged`. Never
-/// panics, whatever the bytes.
+/// length, never read: a replay (WP13.2a) plays the log on a fresh world and uses the sections `W` and `A` for
+/// nothing, only the checksum stored in section `I`, which it compares with its own world at the end. A file whose
+/// world section `World::restore` would refuse is therefore read here all the same. Never panics, whatever the
+/// bytes.
 pub fn read_log(
     bytes: &[u8],
     expected: &Identity,

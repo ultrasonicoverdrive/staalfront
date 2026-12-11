@@ -378,7 +378,9 @@ impl Settings {
                 }
                 key == KeyCode::Escape
                     || now.bindings.iter().any(|(other, others)| {
-                        *other != action && others.iter().any(|o| o.trigger == Trigger::Key(key))
+                        *other != action
+                            && other.same_context(action)
+                            && others.iter().any(|o| o.trigger == Trigger::Key(key))
                     })
             });
             if bad {
@@ -421,7 +423,10 @@ impl Settings {
         }
         let now = self.effective_bindings(shipped);
         for (other, list) in &now.bindings {
-            if *other != action && list.iter().any(|b| b.trigger == Trigger::Key(key)) {
+            if *other != action
+                && other.same_context(action)
+                && list.iter().any(|b| b.trigger == Trigger::Key(key))
+            {
                 return Err(RebindError::Conflict(*other));
             }
         }
