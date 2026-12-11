@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use super::*;
-use crate::menu_look::MenuLook;
+use crate::menu_look::{FileKind, MenuLook};
 
 fn look() -> &'static SavesLook {
     &MenuLook::embedded().saves
@@ -79,14 +79,34 @@ fn the_folder_lies_beside_the_settings_file() {
 #[test]
 fn the_slot_to_overwrite_is_an_empty_one_then_the_oldest() {
     let t = |s: u64| Some(base() + Duration::from_secs(s));
-    assert_eq!(oldest_slot(&[t(5), t(3), t(9)]), 1);
-    assert_eq!(oldest_slot(&[t(5), t(8), t(9)]), 0);
-    assert_eq!(oldest_slot(&[t(5), t(8), t(1)]), 2);
+    // The tick is never asked when the times differ.
+    let never = |_: usize| -> u64 { panic!("the tick is only for equal times") };
+    assert_eq!(oldest_slot(&[t(5), t(3), t(9)], &never), 1);
+    assert_eq!(oldest_slot(&[t(5), t(8), t(9)], &never), 0);
+    assert_eq!(oldest_slot(&[t(5), t(8), t(1)], &never), 2);
     // A slot with no file comes before any old one.
-    assert_eq!(oldest_slot(&[t(5), None, t(1)]), 1);
-    assert_eq!(oldest_slot(&[None, None, None]), 0);
-    // Equal times: the lowest index.
-    assert_eq!(oldest_slot(&[t(4), t(4), t(4)]), 0);
+    assert_eq!(oldest_slot(&[t(5), None, t(1)], &never), 1);
+    assert_eq!(oldest_slot(&[None, None, None], &never), 0);
+    // Equal times and equal ticks: the lowest index.
+    assert_eq!(oldest_slot(&[t(4), t(4), t(4)], &|_| 7), 0);
+}
+
+/// The header of a file is read only for the slots whose times tie for the oldest, and for no other.
+#[test]
+fn the_tick_is_read_only_for_the_slots_that_tie() {
+    let t = |s: u64| Some(base() + Duration::from_secs(s));
+    let calls = std::cell::Cell::new(0usize);
+    let counting = |_: usize| -> u64 {
+        calls.set(calls.get() + 1);
+        7
+    };
+    oldest_slot(&[t(5), t(3), t(9)], &counting);
+    assert_eq!(calls.get(), 0, "no tie: no read");
+    oldest_slot(&[t(9), t(4), t(4)], &counting);
+    assert_eq!(calls.get(), 2, "two tied: two reads, not three");
+    calls.set(0);
+    oldest_slot(&[t(4), t(4), t(4)], &counting);
+    assert_eq!(calls.get(), 3);
 }
 
 /// Autosaves rotate: the first three fill the three slots, and from then on each overwrites the oldest, so the
@@ -131,40 +151,13 @@ fn the_oldest_autosave_is_the_one_that_goes_whatever_its_number() {
     assert_eq!(files.path_of(Kind::Quick), files.quick_path());
 }
 
-#[test]
-fn a_quick_load_takes_the_newest_file_of_the_quick_save_and_the_autosaves() {
-    let dir = Dir::new("latest");
-    let files = SaveFiles::in_dir(dir.0.join("saves"), look());
-    // No folder, no file: nothing to load.
-    assert_eq!(files.latest(), None);
-    std::fs::create_dir_all(files.dir()).unwrap();
-    assert_eq!(files.latest(), None);
-    write_at(&files.auto_path(1), 50);
-    assert_eq!(files.latest(), Some(files.auto_path(1)));
-    write_at(&files.quick_path(), 40);
-    assert_eq!(
-        files.latest(),
-        Some(files.auto_path(1)),
-        "the newer autosave"
-    );
-    write_at(&files.quick_path(), 60);
-    assert_eq!(
-        files.latest(),
-        Some(files.quick_path()),
-        "the newer quick save"
-    );
-    write_at(&files.auto_path(0), 70);
-    write_at(&files.auto_path(2), 55);
-    assert_eq!(files.latest(), Some(files.auto_path(0)));
-}
-
 /// A folder that has a save file's name is no save file.
 #[test]
 fn a_directory_is_not_a_save() {
     let dir = Dir::new("directory");
     let files = SaveFiles::in_dir(dir.0.join("saves"), look());
     std::fs::create_dir_all(files.quick_path()).unwrap();
-    assert_eq!(files.latest(), None);
+    assert_eq!(files.newest_of("matches/m1_ai.ron", None), None);
     // And it counts as an empty slot.
     std::fs::create_dir_all(files.auto_path(0)).unwrap();
     write_at(&files.auto_path(1), 1);
@@ -222,5 +215,201 @@ fn zero_minutes_is_off_and_a_new_interval_counts_again() {
         Autosave::every_ticks(Some(0), 5),
         Autosave::new(0, 0),
         "0 ticks is off"
+    );
+}
+
+// --- WP13.3b-1: the slot tie-break, the load list's pure parts ----------------------------------------------
+
+/// Slots written in the same clock tick are told apart by the tick of their header: the lower tick is the older
+/// save and goes first; the tick is not asked when the times differ.
+#[test]
+fn equal_times_are_told_apart_by_the_tick_lower_is_older() {
+    let t = |s: u64| Some(base() + Duration::from_secs(s));
+    // Slot 1 holds the lowest tick; the lowest index (0) and the highest tick (2) are the wrong answers.
+    let ticks = [200u64, 100, 300];
+    assert_eq!(oldest_slot(&[t(4), t(4), t(4)], &|i| ticks[i]), 1);
+    // Only the tied ones are compared: slot 0 is newer than the other two.
+    assert_eq!(oldest_slot(&[t(9), t(4), t(4)], &|i| ticks[i]), 1);
+    let ticks = [100u64, 300, 200];
+    assert_eq!(oldest_slot(&[t(4), t(4), t(4)], &|i| ticks[i]), 0);
+    assert_eq!(oldest_slot(&[t(9), t(4), t(4)], &|i| ticks[i]), 2);
+    // Equal ticks too: the lowest index.
+    assert_eq!(oldest_slot(&[t(4), t(4), t(4)], &|_| 50), 0);
+}
+
+#[test]
+fn game_time_is_minutes_and_seconds_at_twenty_ticks_a_second() {
+    assert_eq!(game_time(0), "00:00");
+    assert_eq!(game_time(19), "00:00");
+    assert_eq!(game_time(20), "00:01");
+    assert_eq!(game_time(1_199), "00:59");
+    assert_eq!(game_time(1_200), "01:00");
+    assert_eq!(game_time(2_500), "02:05");
+    assert_eq!(game_time(72_000), "60:00");
+    assert_eq!(game_time(120_000), "100:00");
+}
+
+#[test]
+fn the_date_and_time_of_a_file_are_utc() {
+    let at = |secs: u64| utc_date_time(SystemTime::UNIX_EPOCH + Duration::from_secs(secs));
+    let said = |d: &str, t: &str| (d.to_owned(), t.to_owned());
+    assert_eq!(at(0), said("1970-01-01", "00:00"));
+    assert_eq!(at(1_000_000), said("1970-01-12", "13:46"));
+    assert_eq!(at(1_709_210_040), said("2024-02-29", "12:34"), "a leap day");
+    assert_eq!(at(1_798_761_599), said("2026-12-31", "23:59"));
+    assert_eq!(at(1_798_761_600), said("2027-01-01", "00:00"));
+    assert_eq!(at(1_800_000_000), said("2027-01-15", "08:00"));
+}
+
+/// Only a row that can be loaded has Load, every row can be deleted, whatever its kind.
+#[test]
+fn only_a_row_that_can_load_has_a_load_button() {
+    for kind in [
+        FileKind::Quick,
+        FileKind::Auto,
+        FileKind::LastMatch,
+        FileKind::Other,
+    ] {
+        assert_eq!(
+            row_actions(kind, RowStatus::Ok),
+            [RowAction::Load, RowAction::Delete]
+        );
+        for status in [
+            RowStatus::Older,
+            RowStatus::Newer,
+            RowStatus::Damaged,
+            RowStatus::MatchMissing,
+        ] {
+            assert_eq!(row_actions(kind, status), [RowAction::Delete], "{status:?}");
+        }
+    }
+}
+
+fn row(file: &str, secs: Option<u64>, tick: Option<u64>) -> SaveRow {
+    SaveRow {
+        path: PathBuf::from(file),
+        file: file.to_owned(),
+        kind: FileKind::Other,
+        label: file.to_owned(),
+        modified: secs.map(|s| base() + Duration::from_secs(s)),
+        info: tick.map(|tick| RowInfo {
+            name: "matches/m1_ai.ron".to_owned(),
+            ai_level: None,
+            tick,
+        }),
+        status: RowStatus::Ok,
+    }
+}
+
+fn order(rows: &mut [SaveRow]) -> Vec<&str> {
+    sort_rows(rows);
+    rows.iter().map(|r| r.file.as_str()).collect()
+}
+
+/// Newest first: the time, then the tick (higher first), then the name; a row with no readable header counts as
+/// tick 0, a file with no time as the oldest.
+#[test]
+fn rows_are_sorted_newest_first_by_time_then_tick_then_name() {
+    let mut rows = vec![
+        row("a.sfsg", Some(10), Some(500)),
+        row("b.sfsg", Some(30), Some(100)),
+        row("c.sfsg", Some(20), Some(900)),
+    ];
+    assert_eq!(order(&mut rows), ["b.sfsg", "c.sfsg", "a.sfsg"], "by time");
+    // Equal times: the higher tick first, and the name order is not what decides it.
+    let mut rows = vec![
+        row("a.sfsg", Some(10), Some(100)),
+        row("b.sfsg", Some(10), Some(300)),
+        row("c.sfsg", Some(10), Some(200)),
+    ];
+    assert_eq!(order(&mut rows), ["b.sfsg", "c.sfsg", "a.sfsg"], "by tick");
+    // Equal times and ticks: by name; an unreadable header is tick 0, so it comes after a readable one.
+    let mut rows = vec![
+        row("z.sfsg", Some(10), Some(100)),
+        row("y.sfsg", Some(10), Some(100)),
+        row("x.sfsg", Some(10), None),
+        row("w.sfsg", None, Some(900)),
+    ];
+    assert_eq!(
+        order(&mut rows),
+        ["y.sfsg", "z.sfsg", "x.sfsg", "w.sfsg"],
+        "by name; no header after a header; no time last"
+    );
+}
+
+#[test]
+fn the_match_is_shown_by_its_file_stem() {
+    let info = |name: &str| RowInfo {
+        name: name.to_owned(),
+        ai_level: None,
+        tick: 0,
+    };
+    assert_eq!(info("matches/m1_ai.ron").match_stem(), "m1_ai");
+    assert_eq!(info("m1.ron").match_stem(), "m1");
+    assert_eq!(info("matches\\m2.ron").match_stem(), "m2");
+    assert_eq!(info("matches/noext").match_stem(), "noext");
+}
+
+/// The shipped names of the known files, and an unknown file under its own name (`last_match.sfsg` is kept for
+/// WP13.2c).
+#[test]
+fn the_known_files_have_their_names_and_an_unknown_one_its_own() {
+    let l = MenuLook::embedded();
+    let names = |f: &str| l.save_name(f);
+    assert_eq!(
+        names("quick.sfsg"),
+        (FileKind::Quick, "Quick save".to_owned())
+    );
+    assert_eq!(
+        names("auto1.sfsg"),
+        (FileKind::Auto, "Autosave 1".to_owned())
+    );
+    assert_eq!(
+        names("auto2.sfsg"),
+        (FileKind::Auto, "Autosave 2".to_owned())
+    );
+    assert_eq!(
+        names("auto3.sfsg"),
+        (FileKind::Auto, "Autosave 3".to_owned())
+    );
+    assert_eq!(
+        names("last_match.sfsg"),
+        (FileKind::LastMatch, "Last match".to_owned())
+    );
+    assert_eq!(
+        names("mine.sfsg"),
+        (FileKind::Other, "mine.sfsg".to_owned())
+    );
+    assert_eq!(
+        (
+            l.saves.list.label_px,
+            l.saves.list.info_weight,
+            l.saves.list.when_weight,
+            l.saves.list.action_weight,
+            l.saves.list.delete_weight
+        ),
+        (100, 5, 4, 4, 2)
+    );
+    assert_eq!(EXTENSION, "sfsg");
+}
+
+/// Only `*.sfsg` files are rows; a folder that is not there has none.
+#[test]
+fn only_sfsg_files_are_rows_and_a_missing_folder_has_none() {
+    let dir = Dir::new("rows_kinds");
+    let l = MenuLook::embedded();
+    assert!(read_rows(&dir.0.join("nothing"), l, &|_| true).is_empty());
+    for name in ["notes.txt", ".quick.sfsg.123.tmp", "quick.sfsg.bak"] {
+        std::fs::write(dir.0.join(name), b"x").unwrap();
+    }
+    std::fs::create_dir_all(dir.0.join("folder.sfsg")).unwrap();
+    assert!(read_rows(&dir.0, l, &|_| true).is_empty());
+    write_at(&dir.0.join("quick.sfsg"), 5);
+    let rows = read_rows(&dir.0, l, &|_| true);
+    assert_eq!(rows.len(), 1);
+    // The bytes are no save file: damaged, with no header to show.
+    assert_eq!(
+        (rows[0].status, rows[0].info.clone(), rows[0].kind),
+        (RowStatus::Damaged, None, FileKind::Quick)
     );
 }

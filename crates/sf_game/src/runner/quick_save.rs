@@ -5,22 +5,36 @@
 //!   [`Runner::request_file`] asks the sim thread for a save (`SimHandle::request_save`, answered between two
 //!   ticks, held or not; it only reads the world), and [`Runner::poll_files`] writes the file once per frame
 //!   with the same `write_save` that `--save-at` uses (atomic, off the sim thread).
-//! * **Load.** [`Runner::quick_load`] takes the newest of the quick save and the autosaves and goes through
-//!   [`Runner::load`], the path of `--load`: a refused load leaves the running match as it was.
+//! * **Load.** [`Runner::quick_load`] takes the newest of the quick save and the autosaves *of the running match*
+//!   (same match file and AI level, from the header) and goes through [`Runner::load`], the path of `--load`: a
+//!   refused load leaves the running match as it was. The load list (WP13.3b-1, [`Runner::refresh_saves`],
+//!   [`Runner::load_from_list`], [`Runner::delete_from_list`]) reads every `*.sfsg` of the folder once when it
+//!   opens, loads any of them (also from the start menu, where no match runs) and deletes on the player's second
+//!   click.
 //! * **Autosave.** [`Runner::tick_autosave`] asks once per frame whether the game time (sim ticks) has gone
 //!   `autosave_minutes` on since the last one.
-//! * **Where it is refused.** The sandbox, the crowd scene, a `--replay`, a run with no settings folder and
-//!   any open menu (for the keys): a short reason, nothing else. A save (key, menu entry, autosave) is also
-//!   refused once the match has a result; a quick load is refused while a save asked for is not written yet.
+//! * **Where it is refused.** The keys: the sandbox, the crowd scene, a `--replay`, a run with no settings
+//!   folder and any open menu: a short reason, nothing else. A save (key, menu entry, autosave) is also refused
+//!   once the match has a result; a quick load is refused while a save asked for is not written yet. The load
+//!   list (WP13.3b-1) refuses a `--replay` (with the menu's own text, never the command line's) and a load
+//!   while a save is not written yet, and no more: it may load a match over the sandbox or the crowd scene and
+//!   from the start menu, where no match runs. Its Delete is refused for a file that is still being written,
+//!   and the open list is read again when a write ends.
 
 use std::time::{Duration, Instant};
 
 use sf_engine::input::{Action, ActionState};
 
+use super::save::saved_match_path;
 use super::{Runner, SaveDone};
 use crate::menu_look::{MenuLook, fill};
-use crate::quick_save::{Autosave, Kind};
+use crate::quick_save::{self, Autosave, Kind};
 use crate::sim_thread::SaveRequest;
+
+/// Whether the match a save names is among the assets (the list's `MatchMissing` status).
+fn match_in_assets(assets: &std::path::Path, name: &str) -> bool {
+    saved_match_path(name, assets).is_some_and(|p| p.is_file())
+}
 
 /// A save that was asked of the sim thread and waits for its answer.
 pub(super) struct PendingFile {
@@ -74,11 +88,6 @@ impl Runner {
         (now.duration_since(*at) < shown).then(|| text.clone())
     }
 
-    /// A saved game exists that a quick load would take (the pause menu greys its entry out without).
-    pub(super) fn can_quick_load(&self) -> bool {
-        self.saves.as_ref().is_some_and(|s| s.latest().is_some())
-    }
-
     /// Asks the sim thread for a save of `kind`; the file is written by [`Runner::poll_files`].
     pub(super) fn request_file(&mut self, kind: Kind) {
         let request = self.sim.request_save();
@@ -96,8 +105,8 @@ impl Runner {
         Ok(())
     }
 
-    /// Quick load: the newest save file (quick save or autosave) replaces the running match. A refused load
-    /// leaves the match as it was and says why.
+    /// Quick load: the newest save file (quick save or autosave) of the running match replaces it; a file of
+    /// another match is not taken (the list loads those). A refused load leaves the match as it was and says why.
     pub(super) fn quick_load(&mut self) -> Result<(), String> {
         let w = &MenuLook::embedded().words;
         if let Some(why) = self.scene_refusal() {
@@ -111,7 +120,12 @@ impl Runner {
             self.say_notice(why.clone(), true);
             return Err(why);
         }
-        let Some(path) = self.saves.as_ref().and_then(|s| s.latest()) else {
+        let found = self
+            .save_identity
+            .as_ref()
+            .zip(self.saves.as_ref())
+            .and_then(|(id, files)| files.newest_of(&id.name, id.ai_level.as_deref()));
+        let Some(path) = found else {
             let why = w.save_none.clone();
             self.say_notice(why.clone(), true);
             return Err(why);
@@ -128,6 +142,93 @@ impl Runner {
                 self.say_notice(fill(&w.load_failed, &[("why", &e)]), true);
                 Err(e)
             }
+        }
+    }
+
+    /// The load list opens (or a file of it was deleted): reads the saves folder once and hands the rows to the
+    /// menu, which only shows them. Never called per frame.
+    pub(super) fn refresh_saves(&mut self) {
+        self.list_reads += 1;
+        let rows = match &self.saves {
+            Some(files) => {
+                let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+                let exists = |name: &str| match_in_assets(&assets, name);
+                quick_save::read_rows(files.dir(), MenuLook::embedded(), &exists)
+            }
+            None => Vec::new(),
+        };
+        self.menu.set_no_saves_folder(self.saves.is_none());
+        self.menu.set_save_rows(rows);
+    }
+
+    /// Whether a save is still waiting for its write (asked of the sim thread, not yet on disk) for `path`.
+    fn is_being_written(&self, path: &std::path::Path) -> bool {
+        self.saves.as_ref().is_some_and(|files| {
+            self.pending_files
+                .iter()
+                .any(|p| files.path_of(p.kind) == path)
+        })
+    }
+
+    /// The Load button of row `index` of the list: loads that file over the running game, or from the start
+    /// menu where none runs (`Runner::load` needs no match). A refused load leaves everything as it was, the
+    /// list stays open and says why; a good one closes the menu.
+    pub(super) fn load_from_list(&mut self, index: usize) {
+        let w = &MenuLook::embedded().words;
+        let Some(path) = self.menu.save_row(index).map(|r| r.path.clone()) else {
+            return;
+        };
+        // The refusals of F9 that apply to a list: a replay (with the menu's own text; `Runner::load` would
+        // say the command line's) and a save that is not written yet (it would be older than what loads).
+        let refusal = if self.replay.is_some() {
+            Some(w.save_replay.clone())
+        } else if !self.pending_files.is_empty() {
+            Some(w.save_busy.clone())
+        } else {
+            None
+        };
+        if let Some(why) = refusal {
+            self.say_notice(why, true);
+            return;
+        }
+        match self.load(&path) {
+            Ok(()) => {
+                self.menu.close_over_load();
+                self.say_notice(w.load_done.clone(), false);
+                println!("load: {}", path.display());
+            }
+            Err(e) => self.say_notice(fill(&w.load_failed, &[("why", &e)]), true),
+        }
+    }
+
+    /// The confirmed Delete of row `index`: removes the file (no undo), reads the folder again and says what
+    /// happened on the list.
+    pub(super) fn delete_from_list(&mut self, index: usize) {
+        let w = &MenuLook::embedded().words;
+        let Some((path, file)) = self
+            .menu
+            .save_row(index)
+            .map(|r| (r.path.clone(), r.file.clone()))
+        else {
+            return;
+        };
+        // A file that is still being written would come back when the write ends.
+        if self.is_being_written(&path) {
+            let why = fill(&w.saves_delete_busy, &[("name", &file)]);
+            self.say_notice(why, true);
+            return;
+        }
+        let result = std::fs::remove_file(&path);
+        self.refresh_saves();
+        match result {
+            Ok(()) => self.say_notice(fill(&w.saves_deleted, &[("name", &file)]), false),
+            Err(e) => self.say_notice(
+                fill(
+                    &w.saves_delete_failed,
+                    &[("name", &file), ("why", &e.to_string())],
+                ),
+                true,
+            ),
         }
     }
 
@@ -229,6 +330,11 @@ impl Runner {
         }
         waiting.append(&mut self.pending_files);
         self.pending_files = waiting;
+        // The open list shows what is on disk: a write that ended changes it, so it is read again (once per
+        // frame at most, and only on a frame where a write ended).
+        if !out.is_empty() && self.menu.screen() == Some(crate::menu::Screen::Saves) {
+            self.refresh_saves();
+        }
         out
     }
 

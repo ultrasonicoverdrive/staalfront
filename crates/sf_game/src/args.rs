@@ -122,8 +122,8 @@ pub struct Options {
     /// Without it the sandbox has no harvest rules and its harvesters stand where they are put.
     pub harvest: bool,
     /// `--anim-trial` (WP11.7e-2, dev look entry): the role named by `trial` in
-    /// `assets/config/anim_look.ron` is drawn with the skinned trial rig, whose clips idle, walk, fire
-    /// and die follow what its units do. Presentation only; off, every role looks as it did.
+    /// `assets/config/anim_look.ron` is drawn with the skinned model of `trial.model` (the generated
+    /// MakeHuman rifleman since WP11.7f-0), whose clips idle, walk, fire and die follow what its units do. Presentation only; off, every role looks as it did.
     pub anim_trial: bool,
     /// `--terrain-photo` (WP11.10-0, dev switch): the terrain types that `assets/config/terrain_photo.ron`
     /// names (grass, road, rock, bridge and the four ore fill levels since WP11.10a) are drawn from the
@@ -304,7 +304,7 @@ impl Options {
                     match name.as_deref().map(crate::menu::Preset::parse) {
                         Some(Some(preset)) => o.open_menu = Some(preset),
                         Some(None) => o.warnings.push(format!(
-                            "--menu {}: expected start, pause, keys, graphics, accessibility or sound",
+                            "--menu {}: expected start, pause, saves, keys, graphics, accessibility or sound",
                             name.unwrap_or_default()
                         )),
                         None => {}
@@ -573,7 +573,7 @@ impl Options {
         }
         if o.load.is_some() && o.replay.is_some() {
             o.load_refused = Some(
-                "--load cannot be used with --replay: a replay plays a record from the match's start"
+                "--load cannot be used with --replay: a replay plays a file from the match's start"
                     .to_owned(),
             );
         }

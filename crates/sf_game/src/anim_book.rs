@@ -10,7 +10,7 @@
 //!
 //! * **walk**: the unit moved in this tick or in one of the last `walk_hold_ticks` before it (so a
 //!   unit that stops for a tick behind a neighbour does not flicker to idle). The clip plays at
-//!   `ground speed / stride_speed`, clamped to `walk_rate_min..=walk_rate_max`. Otherwise **idle**.
+//!   `ground speed / stride speed of the model` (`stride_speeds` of `anim_look.ron`, else `stride_speed`), clamped to `walk_rate_min..=walk_rate_max`. Otherwise **idle**.
 //! * **fire**: for the length of the model's `fire` clip after a shot (the effects queue's `Fire`
 //!   event of the unit, shown with its muzzle flash). A shot **wins over walking**: a unit that fires
 //!   on the move shows the shot, because the shot is what the player reads at a distance; legs and
@@ -44,7 +44,7 @@ const DYING_GENERATION: u32 = u32::MAX - 2;
 /// a unit moves about 0.1 m a tick and an event is at most a few ticks old.
 const FIRE_MATCH_METRES: f32 = 4.0;
 
-/// `defs` with the role of the dev look entry (`trial` of `anim_look.ron`) drawn with the trial rig.
+/// `defs` with the role of the dev look entry (`trial` of `anim_look.ron`) drawn with the trial model.
 /// A role the file names that does not exist leaves the definitions as they are.
 pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
     let look = AnimLook::embedded();
@@ -56,6 +56,40 @@ pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
         );
     }
     out
+}
+
+/// The stride speed of every shape the trial look draws with its model: the entry of `stride_speeds` of
+/// `anim_look.ron` for `trial.model`, for the shape of the trial role of every faction (and the generic one).
+/// Empty for a roster that has no such role.
+pub fn trial_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
+    let stride = look.stride_speed_of(&look.trial.model);
+    let mut out: Vec<(u8, f32)> = roster
+        .looks()
+        .filter(|(_, l)| l.id == look.trial.role)
+        .map(|(_, l)| (l.shape, stride))
+        .collect();
+    out.extend(
+        roster
+            .faction_looks()
+            .filter(|(_, _, l)| l.id == look.trial.role)
+            .map(|(_, _, l)| (l.shape, stride)),
+    );
+    out
+}
+
+/// The book of a run: the shipped look, and with `--anim-trial` (`anim_trial`) the stride speed of the
+/// trial model for the shapes of the trial role ([`trial_strides`]). The runner builds its book here.
+pub fn new_book(
+    anim_trial: bool,
+    roster: Option<&crate::roster::Roster>,
+    tick_seconds: f64,
+) -> AnimBook {
+    let look = AnimLook::embedded();
+    let mut book = AnimBook::new(look.clone(), tick_seconds);
+    if anim_trial && let Some(roster) = roster {
+        book.set_strides(trial_strides(roster, &look));
+    }
+    book
 }
 
 /// A unit's start phase, `0.0..1.0`, a fixed integer hash of its id (no random state, no clock).
@@ -142,6 +176,11 @@ pub struct AnimBook {
     notes: Vec<DeathNote>,
     /// Ticks the book has read (zero for a game without skinned models).
     ticks_read: u64,
+    /// Stride speed by shape for the models that have their own (`anim_look.ron` `stride_speeds`); a shape
+    /// not here walks at `look.stride_speed`.
+    strides: std::collections::BTreeMap<u8, f32>,
+    /// How many deaths [`AnimBook::feed_deaths`] has been given, in any game: a death must be fed once (WP13.2b).
+    deaths_fed: u64,
 }
 
 impl AnimBook {
@@ -159,7 +198,22 @@ impl AnimBook {
             scratch: Vec::new(),
             notes: Vec::new(),
             ticks_read: 0,
+            strides: std::collections::BTreeMap::new(),
+            deaths_fed: 0,
         }
+    }
+
+    /// Gives shapes the stride speed of their own model (replaces what was set before).
+    pub fn set_strides(&mut self, strides: impl IntoIterator<Item = (u8, f32)>) {
+        self.strides = strides.into_iter().collect();
+    }
+
+    /// The speed the `walk` clip of `shape` is planted at, metres per second.
+    pub fn stride_of(&self, shape: u8) -> f32 {
+        self.strides
+            .get(&shape)
+            .copied()
+            .unwrap_or(self.look.stride_speed)
     }
 
     /// Whether any shape of the instancer's model set is skinned: with none the book does nothing
@@ -217,6 +271,7 @@ impl AnimBook {
         let speed = f64::from(moved) / self.tick_seconds;
         let walk_seconds = caps.seconds[AnimState::Walk.index()];
         let idle_seconds = caps.seconds[AnimState::Idle.index()];
+        let stride = self.stride_of(m.shape);
         let look = &self.look;
         let entry = match &mut self.slots[slot] {
             Some(e) if e.id == m.id => e,
@@ -241,7 +296,7 @@ impl AnimBook {
         if walking {
             // The rate follows the speed while it moves; a held pause keeps the last rate.
             let rate = if moved > 0.0 {
-                look.walk_rate(speed as f32)
+                look.walk_rate_at(stride, speed as f32)
             } else {
                 p.rate
             };
@@ -371,6 +426,7 @@ impl AnimBook {
         deaths: &[sf_sim::Death],
         clock: f64,
     ) {
+        self.deaths_fed += deaths.len() as u64;
         self.sync_models(instancer);
         if !self.active {
             instancer.update_tick(motions);
@@ -426,6 +482,10 @@ impl AnimBook {
     }
 
     /// Ticks the book has read: zero while no skinned model is loaded (the tests read it).
+    pub fn deaths_fed(&self) -> u64 {
+        self.deaths_fed
+    }
+
     pub fn ticks_read(&self) -> u64 {
         self.ticks_read
     }

@@ -144,15 +144,24 @@ pub struct Pace {
     /// How far behind its clock the sim thread was when it published this
     /// snapshot; zero when it keeps up.
     pub lag: Duration,
+    /// The length of a tick on the clock this snapshot was made under (WP13.2b: a replay's speed can change, so
+    /// the picture reads it from the snapshot and not from the handle). At Max speed it is the time of a pass.
+    pub period: Duration,
 }
 
 impl Pace {
     /// A pace for a snapshot taken outside the sim thread: due now, instant.
     pub fn now() -> Pace {
+        Pace::at(Instant::now(), crate::sim_thread::TICK_PERIOD)
+    }
+
+    /// A pace whose last tick was due at `due` on a clock with ticks of `period`, with no lag and an instant step.
+    pub fn at(due: Instant, period: Duration) -> Pace {
         Pace {
-            due: Instant::now(),
+            due,
             step: Duration::ZERO,
             lag: Duration::ZERO,
+            period,
         }
     }
 }
@@ -236,8 +245,10 @@ pub struct SimSnapshot {
     /// Empty in a world without vision rules.
     seen: Vec<bool>,
     /// The player whose sight this is (WP8.3): `seen` is for this player, and nothing of its own is
-    /// ever hidden from it.
+    /// ever hidden from it. With the whole map shown ([`SimSnapshot::watching`] is `None`) it is the local player.
     local: PlayerId,
+    /// Whose fog this snapshot carries (WP13.2b): a player, or `None` for the whole map (no fog at all).
+    watching: Option<PlayerId>,
     /// The footprint of each structure view, `(anchor cell, width, height)`, parallel to `views`
     /// (`None` for a unit). Filled only in a world with vision rules: the ghosts (WP8.3) remember it.
     foot: Vec<Option<(Cell, u8, u8)>>,
@@ -289,6 +300,7 @@ impl SimSnapshot {
             fog_explored: Vec::new(),
             seen: Vec::new(),
             local: crate::commands::LOCAL_PLAYER,
+            watching: Some(crate::commands::LOCAL_PLAYER),
             foot: Vec::new(),
             structure: Vec::new(),
         }
@@ -504,7 +516,12 @@ impl SimSnapshot {
         self.sales.extend(world.sales_in_progress());
         // Vision (WP8.1): what the local player sees. The bitsets are copied only when the world's
         // version of them changed; `seen` is worked out for every view from the world's own answer.
-        self.fill_fog(world, statics.local);
+        let changed = self.watching != statics.local;
+        self.watching = statics.local;
+        match statics.local {
+            Some(local) => self.fill_fog(world, local, changed),
+            None => self.fill_whole_map(),
+        }
         // The match (WP7.6): the result once it is decided.
         self.result = world.match_result();
         // The queues (WP6.5): the simulation's state of this tick, a handful of records.
@@ -530,11 +547,27 @@ impl SimSnapshot {
         self.ghost = None;
     }
 
-    /// The vision part of [`SimSnapshot::fill`] for the player `local`.
-    fn fill_fog(&mut self, world: &World, local: PlayerId) {
+    /// The vision part of [`SimSnapshot::fill`] when the whole map is shown (WP13.2b): no fog at all, as in a world
+    /// without vision rules, whatever the world has.
+    fn fill_whole_map(&mut self) {
+        self.seen.clear();
+        self.foot.clear();
+        self.local = crate::commands::LOCAL_PLAYER;
+        self.fog_version = None;
+        self.fog_visible.clear();
+        self.fog_explored.clear();
+    }
+
+    /// The vision part of [`SimSnapshot::fill`] for the player `local`. `changed`: this buffer carried another
+    /// player's fog (or none) before, so what it holds is not this player's even where the version is the same
+    /// (the world counts the versions of each player on its own).
+    fn fill_fog(&mut self, world: &World, local: PlayerId, changed: bool) {
         self.seen.clear();
         self.foot.clear();
         self.local = local;
+        if changed {
+            self.fog_version = None;
+        }
         match world.fog_version(local) {
             None => {
                 self.fog_version = None;
@@ -622,6 +655,12 @@ impl SimSnapshot {
     /// The player whose sight this snapshot carries (WP8.3).
     pub fn local_player(&self) -> PlayerId {
         self.local
+    }
+
+    /// Whose fog this snapshot carries (WP13.2b): a player, or `None` for the whole map, which has no fog.
+    /// A viewer that shows a snapshot of another one than the picture before must put the fog on anew.
+    pub fn watching(&self) -> Option<PlayerId> {
+        self.watching
     }
 
     /// Whether the view at `index` of [`SimSnapshot::views`] is drawn, iconised, picked and counted on
@@ -1080,8 +1119,8 @@ pub(crate) struct Statics {
     units: Arc<UnitTable>,
     ground: Arc<GroundMap>,
     menu: Arc<ProductionMenu>,
-    /// The player whose sight the snapshots carry (WP8.1).
-    local: PlayerId,
+    /// The player whose sight the snapshots carry (WP8.1); `None` shows the whole map (WP13.2b, a replay's viewer).
+    local: Option<PlayerId>,
 }
 
 impl Statics {
@@ -1114,8 +1153,13 @@ impl Statics {
             units: Arc::new(world.unit_table().clone()),
             ground: Arc::new(map),
             menu: Arc::new(ProductionMenu::of(world)),
-            local: crate::commands::LOCAL_PLAYER,
+            local: Some(crate::commands::LOCAL_PLAYER),
         }
+    }
+
+    /// Whose sight the next snapshots carry: a player, or `None` for the whole map (WP13.2b).
+    pub(crate) fn set_local(&mut self, local: Option<PlayerId>) {
+        self.local = local;
     }
 }
 

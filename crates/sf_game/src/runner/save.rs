@@ -25,7 +25,7 @@ use crate::sim_thread::SaveParts;
 
 /// Why `--load` with `--replay` is refused.
 pub(super) const LOAD_WITH_REPLAY: &str =
-    "--load cannot be used with --replay: a replay plays a record from the match's start";
+    "--load cannot be used with --replay: a replay plays a file from the match's start";
 
 /// A save that was written.
 #[derive(Clone, Debug, PartialEq, Eq)]
