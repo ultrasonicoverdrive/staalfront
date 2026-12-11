@@ -7,8 +7,8 @@
 //!
 //! * v6 -> v7 (WP10.2c): every v6 world is trigger-less (a world with trigger rules could not be
 //!   saved before format 7) and the rules digest of a trigger-less world did not change, so the
-//!   step inserts the empty section `T` where `World::save` writes it (last), raises the section
-//!   count 15 -> 16 and the version 6 -> 7 (in that order in the bytes)
+//!   step inserts the empty section `T` where `World::save` writes it (last), raises the version
+//!   word 6 -> 7 and the section count 15 -> 16; nothing else changes
 //!
 //! Pure byte work: no I/O, no clock, no float, never a panic, whatever the bytes.
 
