@@ -1,0 +1,23 @@
+// Mission triggers in the simulation (WP10.2e, docs/rules/triggers.md): a match decided by a trigger
+// and not by a goal. The mission `trigger_hold_defs/mission.ron` has two players with a construction
+// centre each and nothing that attacks; `Once Time(600) -> Win(0)` ends it with player 1's base
+// standing, and `Once Destroyed("hq") -> Lose(0)` (player 1's construction centre) never fires. The
+// scenario runs 100 ticks past the result: nothing changes after it.
+//
+// `unit_defs` names a FROZEN copy of the definitions (`trigger_hold_defs`, copied from `match_defs`).
+// Slots: 0 player 0's construction centre, 1 player 1's.
+Scenario(
+    name: "trigger_hold",
+    seed: 458758,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("trigger_hold_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    targeting: true,
+    destruction: true,
+    vision: Some((legacy_sight_milli: 5000, acquire_needs_sight: true)),
+    ticks: 700,
+    commands: [],
+)

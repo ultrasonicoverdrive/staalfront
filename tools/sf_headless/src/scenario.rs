@@ -272,6 +272,17 @@ pub struct Scenario {
     /// a test that edits `match_def` keeps working. Not part of the file.
     #[serde(skip)]
     pub match_goals: Option<Result<Vec<(PlayerId, sf_sim::Goals)>, String>>,
+    /// The trigger rules of the match file read as a mission (WP10.2e, `sf_bridge::mission_triggers`): the
+    /// rules, `None` for a mission without any trigger part, or the refusal (a part nothing runs yet),
+    /// which [`Scenario::build_world`] reports. Given to the world after its match rules. Not part of
+    /// the file.
+    #[serde(skip)]
+    pub match_triggers: Option<Result<Option<sf_sim::triggers::TriggerRules>, String>>,
+    /// The names of the named objects of the match file, in the order of the trigger rules
+    /// (`sf_bridge::mission_object_names`): [`crate::run`] names the one that could not be made. Not part
+    /// of the file.
+    #[serde(skip)]
+    pub match_object_names: Vec<String>,
 
     /// Computer opponents (WP9.1a, `docs/rules/ai.md`): `(player: 0, profile: "normal.ron", seed: 1)` makes
     /// player 0 an AI that thinks before every step the runner takes (`run::run`) and schedules its
@@ -1246,6 +1257,8 @@ impl Scenario {
                 })
                 .collect()
         }));
+        self.match_triggers = Some(sf_bridge::mission_triggers(&mission, &defs));
+        self.match_object_names = sf_bridge::mission_object_names(&mission);
         self.match_def = Some(def);
         Ok(())
     }
@@ -2140,6 +2153,14 @@ impl Scenario {
             world = world
                 .with_match(rules)
                 .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            // The trigger rules (WP10.2e) go on after the match rules and before the first entity.
+            if let Some(triggers) = &self.match_triggers
+                && let Some(rules) = triggers.clone().map_err(ScenarioError::Sim)?
+            {
+                world = world
+                    .with_triggers(rules)
+                    .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            }
         }
         if !schedule {
             return Ok(world);

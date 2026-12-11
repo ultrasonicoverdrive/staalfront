@@ -121,14 +121,23 @@ fn the_same_path_with_the_plain_mission_builds() {
 }
 
 #[test]
-fn a_mission_with_triggers_is_refused_when_the_world_is_built() {
-    // The file loads and passes `MissionDef::check`; the refusal comes at world build.
+fn a_mission_with_a_trigger_that_runs_builds_and_its_trigger_decides() {
+    // WP10.2e: `mission_triggers.ron` (the same mission with `Once Time(10) -> Win(0)`) builds now; the
+    // trigger wins the match for player 0 in tick 10, long before the tanks arrive.
     let s = with_mission("mission_triggers.ron");
-    let Err(e) = s.build_world() else {
-        panic!("refused")
-    };
-    let e = e.to_string();
-    assert!(e.contains("1 trigger(s)") && e.contains("WP10.2"), "{e}");
+    let mut w = s.build_world().unwrap();
+    assert!(w.has_triggers());
+    for _ in 0..20 {
+        w.step();
+    }
+    assert_eq!(
+        w.match_result(),
+        Some(MatchResult {
+            tick: Tick(10),
+            verdict: Verdict::Won(P0),
+        })
+    );
+    assert_eq!(w.trigger_fired(0), Some(1));
 }
 
 #[test]
@@ -138,5 +147,5 @@ fn a_mission_with_teams_is_refused_when_the_world_is_built() {
         panic!("refused")
     };
     let e = e.to_string();
-    assert!(e.contains("1 team(s)") && e.contains("WP10.2"), "{e}");
+    assert!(e.contains("teams[0]") && e.contains("WP10.3"), "{e}");
 }
