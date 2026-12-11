@@ -128,7 +128,8 @@ fn the_walk_clip_plants_the_foot_at_the_stride_speed_of_the_config() {
     let expected = 2.0 * 0.95 * 30.0_f32.to_radians().sin();
     assert!((step - expected).abs() < 1e-3, "{step} vs {expected}");
     // One step per half second is the config's stride speed.
-    let stride = sf_data::anim_look::AnimLook::embedded().stride_speed;
+    let stride =
+        sf_data::anim_look::AnimLook::embedded().stride_speed_of("dev_anim_v1/trial_rig.glb");
     assert!(
         (step / 0.5 - stride).abs() < 1e-2,
         "{} vs {stride}",
@@ -223,4 +224,33 @@ fn a_missing_clip_falls_back_to_idle_and_a_model_without_idle_to_the_bind_pose()
     let m = load_glb(&skinned_writer::write(&spec), &AxisConvention::ENGINE).unwrap();
     let t = ClipTable::of(baked(&m));
     assert!(!t.has(AnimState::Idle) && !t.has(AnimState::Walk));
+}
+
+/// Every key of `stride_speeds` in `anim_look.ron` (and `trial.model`) is the path, relative to `assets/`, of a
+/// model of a pack of `models.ron`: a typo would silently fall back to the default stride speed.
+#[test]
+fn every_stride_key_names_a_model_of_models_ron() {
+    use sf_render::glb::{MODELS_CONFIG, PackFile};
+    let assets = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let config = std::fs::read_to_string(assets.join(MODELS_CONFIG)).unwrap();
+    let file: PackFile = ron::from_str(&config).unwrap();
+    let known: std::collections::BTreeSet<String> = file
+        .packs
+        .values()
+        .flat_map(|p| {
+            p.models
+                .iter()
+                .map(move |m| format!("{}/{}", p.dir, m.file))
+        })
+        .collect();
+    let look = sf_data::anim_look::AnimLook::embedded();
+    assert!(!look.stride_speeds.is_empty());
+    for key in look.stride_speeds.keys() {
+        assert!(known.contains(key), "stride_speeds names no model: {key}");
+    }
+    assert!(known.contains(&look.trial.model), "{}", look.trial.model);
+    // And the file is there.
+    for key in look.stride_speeds.keys() {
+        assert!(assets.join(key).is_file(), "{key}");
+    }
 }

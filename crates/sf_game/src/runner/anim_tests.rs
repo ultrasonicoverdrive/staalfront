@@ -53,6 +53,39 @@ fn the_trial_look_makes_the_book_track_its_units() {
     assert!(tracked_motion(&r).is_some());
 }
 
+/// The shapes of the trial role (the rifleman) for the generic look and both factions in the runner's roster.
+fn rifleman_shapes(r: &Runner) -> Vec<u8> {
+    use sf_data::units::Faction;
+    let kind = sf_sim::Kind(
+        sf_data::units::UnitDefs::embedded()
+            .unit("rifleman")
+            .expect("the role exists")
+            .kind,
+    );
+    let roster = r.looks.roster().unwrap();
+    [None, Some(Faction::Meridian), Some(Faction::Veyran)]
+        .into_iter()
+        .map(|f| roster.shape_for(kind, f).expect("a shape"))
+        .collect()
+}
+
+/// `--anim-trial` plants the walk of the rifleman at the stride speed of its file (2.8 m/s) in the runner's own
+/// book; without the flag the book keeps the default (1.9).
+#[test]
+fn the_runner_sets_the_stride_speed_of_the_trial_model_only_with_the_flag() {
+    let look = sf_data::anim_look::AnimLook::embedded();
+    let own = look.stride_speed_of(&look.trial.model);
+    assert_eq!(own, 2.8);
+    let r = runner("--sandbox --anim-trial");
+    for shape in rifleman_shapes(&r) {
+        assert_eq!(r.anims.stride_of(shape), own, "shape {shape}");
+    }
+    let r = runner("--sandbox");
+    for shape in rifleman_shapes(&r) {
+        assert_eq!(r.anims.stride_of(shape), look.stride_speed, "shape {shape}");
+    }
+}
+
 #[test]
 fn a_new_scene_starts_with_a_book_of_its_own() {
     let line = "--sandbox --anim-trial";
