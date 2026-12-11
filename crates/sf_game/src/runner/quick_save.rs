@@ -3,8 +3,9 @@
 //!
 //! * **Save.** The key (`Action::QuickSave`), the pause menu's entry and the autosave timer all do the same:
 //!   [`Runner::request_file`] asks the sim thread for a save (`SimHandle::request_save`, answered between two
-//!   ticks, held or not; it only reads the world), and [`Runner::poll_files`] writes the file once per frame
-//!   with the same `write_save` that `--save-at` uses (atomic, off the sim thread).
+//!   ticks, held or not; it only reads the world), and [`Runner::poll_files`] builds the file once per frame
+//!   with the same `encode_save` that `--save-at` uses and queues it for the writer thread (WP13.3b-3,
+//!   `runner/writer.rs`), which writes it atomically, off the sim thread and off the render thread.
 //! * **Load.** [`Runner::quick_load`] takes the newest of the quick save and the autosaves *of the running match*
 //!   (same match file and AI level, from the header) and goes through [`Runner::load`], the path of `--load`: a
 //!   refused load leaves the running match as it was. The load list (WP13.3b-1, [`Runner::refresh_saves`],
@@ -299,7 +300,7 @@ impl Runner {
     pub(super) fn poll_files_with(&mut self, queue: bool) -> Vec<Result<SaveDone, String>> {
         self.poll_writes();
         let w = &MenuLook::embedded().words;
-        let mut ended: Vec<(Option<Kind>, Result<SaveDone, String>)> = Vec::new();
+        let mut ended: Vec<(Kind, Result<SaveDone, String>)> = Vec::new();
         let mut waiting = Vec::new();
         for pending in std::mem::take(&mut self.pending_files) {
             if !queue {
@@ -317,7 +318,7 @@ impl Runner {
                 .and_then(|parts| self.queue_file(&parts, pending.kind));
             match queued {
                 Ok(job) => self.writer.submit(job),
-                Err(e) => ended.push((Some(pending.kind), Err(e))),
+                Err(e) => ended.push((pending.kind, Err(e))),
             }
         }
         waiting.append(&mut self.pending_files);
@@ -327,9 +328,9 @@ impl Runner {
             .partition(|w| matches!(w.meta.tag, Tag::File(_)));
         self.landed = rest;
         for written in mine {
-            let kind = match written.meta.tag {
-                Tag::File(kind) => Some(kind),
-                Tag::SaveAt => None,
+            // The partition above kept only the writes of quick saves and autosaves.
+            let Tag::File(kind) = written.meta.tag else {
+                unreachable!("only `Tag::File` writes were kept by the partition");
             };
             ended.push((kind, done_of(written)));
         }
@@ -349,8 +350,8 @@ impl Runner {
                     self.hitch.saved(d.tick.0, d.bytes as u64, d.sim, d.file);
                     self.hitch.note(|| line);
                     let said = match kind {
-                        Some(Kind::Auto) => &w.save_auto,
-                        _ => &w.save_done,
+                        Kind::Quick => &w.save_done,
+                        Kind::Auto => &w.save_auto,
                     };
                     self.say_notice(said.clone(), false);
                 }
@@ -378,7 +379,7 @@ impl Runner {
             .ok_or_else(|| MenuLook::embedded().words.save_no_folder.clone())?;
         std::fs::create_dir_all(files.dir())
             .map_err(|e| format!("cannot make {}: {e}", files.dir().display()))?;
-        let path = files.path_avoiding(kind, self.writer.paths_in_flight());
+        let path = files.path_avoiding(kind, &self.writer.paths_in_flight());
         self.encode_save(parts, &path, Tag::File(kind))
     }
 

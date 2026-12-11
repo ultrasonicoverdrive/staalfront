@@ -79,12 +79,16 @@ impl SaveFiles {
     /// The file a save of `kind` goes to now, when the writes to the files in `busy` have been handed to the
     /// writer thread and are not on the disk yet (WP13.3b-3): an autosave does not take the slot of such a
     /// write (its file still shows the old time, so it would look the oldest), so two autosaves in flight go
-    /// to two slots. With every slot busy the choice is `path_of`'s (the writes then follow each other, the
-    /// last one stays).
+    /// to two slots. With every slot busy there is nothing to avoid and the choice is `path_of`'s (the writes
+    /// then follow each other on the thread, the last one stays).
     pub fn path_avoiding(&self, kind: Kind, busy: &[PathBuf]) -> PathBuf {
         match kind {
             Kind::Quick => self.quick_path(),
             Kind::Auto => {
+                // Every slot has a write in flight: there is nothing to avoid, the plain choice stands.
+                if (0..self.slots()).all(|slot| busy.contains(&self.auto_path(slot))) {
+                    return self.path_of(Kind::Auto);
+                }
                 let written = self.auto_times();
                 // A busy slot counts as written after every file there is (also after one with a time in
                 // the future, which a clock that was set back leaves behind).

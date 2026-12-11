@@ -72,8 +72,10 @@ struct Link {
 pub(super) struct SaveWriter {
     write: Arc<WriteFn>,
     link: Option<Link>,
-    /// The paths of the jobs handed over and not answered yet, oldest first.
-    in_flight: Vec<PathBuf>,
+    /// The jobs handed over and not answered yet, oldest first.
+    in_flight: Vec<Meta>,
+    /// Jobs that never reached a thread (it was gone); told by the next `poll`.
+    lost: Vec<Written>,
     /// A test's hook, called when `finish` begins to wait for the thread (it opens the gate that holds a write).
     #[cfg(test)]
     pub(super) before_join: Option<Box<dyn Fn() + Send + Sync>>,
@@ -93,6 +95,7 @@ impl SaveWriter {
             write: Arc::new(write),
             link: None,
             in_flight: Vec::new(),
+            lost: Vec::new(),
             #[cfg(test)]
             before_join: None,
         }
@@ -126,9 +129,14 @@ impl SaveWriter {
                 .expect("the save writer thread starts");
             Link { jobs, done, thread }
         });
-        self.in_flight.push(job.meta.path.clone());
-        // The thread only ends when this sender is dropped or its answers have no reader.
-        let _ = link.jobs.send(job);
+        // The thread only ends when this sender is dropped, its answers have no reader, or it panicked. A job
+        // sent to one that has gone comes back here: it is told as failed by the next `poll`, which also
+        // takes the dead link away so that the next job makes a new thread.
+        let meta = job.meta.clone();
+        match link.jobs.send(job) {
+            Ok(()) => self.in_flight.push(meta),
+            Err(_) => self.lost.push(stopped(meta)),
+        }
     }
 
     /// How many writes are handed over and not answered yet.
@@ -136,21 +144,30 @@ impl SaveWriter {
         self.in_flight.len()
     }
 
-    /// The paths of those writes.
-    pub(super) fn paths_in_flight(&self) -> &[PathBuf] {
-        &self.in_flight
+    /// The paths of those writes, oldest first.
+    pub(super) fn paths_in_flight(&self) -> Vec<PathBuf> {
+        self.in_flight.iter().map(|m| m.path.clone()).collect()
     }
 
     /// The writes that ended since the last call; never waits.
+    ///
+    /// A thread that has ended while jobs are still unanswered (it panicked) is noticed here: those jobs are
+    /// told as failed, nothing stays "in flight", and the next job makes a new thread.
     pub(super) fn poll(&mut self) -> Vec<Written> {
-        let mut out = Vec::new();
+        let mut out = std::mem::take(&mut self.lost);
+        // Asked before the answers are taken: a thread that ended has sent everything it ever will.
+        let ended = self.link.as_ref().is_some_and(|l| l.thread.is_finished());
         if let Some(link) = &self.link {
             while let Ok(w) = link.done.try_recv() {
+                forget(&mut self.in_flight, &w.meta.path);
                 out.push(w);
             }
         }
-        for w in &out {
-            self.forget(&w.meta.path);
+        if ended {
+            if let Some(link) = self.link.take() {
+                let _ = link.thread.join();
+            }
+            out.extend(self.in_flight.drain(..).map(stopped));
         }
         out
     }
@@ -169,16 +186,33 @@ impl SaveWriter {
         if thread.join().is_err() {
             eprintln!("sf_game: the save writer thread panicked");
         }
-        let out: Vec<Written> = done.try_iter().collect();
-        // A job the thread never answered (it panicked) is not in flight any more either.
-        self.in_flight.clear();
+        let mut out = std::mem::take(&mut self.lost);
+        for w in done.try_iter() {
+            forget(&mut self.in_flight, &w.meta.path);
+            out.push(w);
+        }
+        // A job the thread never answered (it panicked) is told as failed, not forgotten.
+        out.extend(self.in_flight.drain(..).map(stopped));
         out
     }
+}
 
-    fn forget(&mut self, path: &Path) {
-        if let Some(i) = self.in_flight.iter().position(|p| p == path) {
-            self.in_flight.remove(i);
-        }
+/// The end of a job that no thread wrote.
+fn stopped(meta: Meta) -> Written {
+    Written {
+        took: meta.began.elapsed(),
+        result: Err(format!(
+            "cannot write {}: the save writer thread stopped",
+            meta.path.display()
+        )),
+        meta,
+    }
+}
+
+/// Takes the oldest job in flight for `path` out of the list.
+fn forget(in_flight: &mut Vec<Meta>, path: &Path) {
+    if let Some(i) = in_flight.iter().position(|m| m.path == path) {
+        in_flight.remove(i);
     }
 }
 
@@ -215,5 +249,65 @@ impl Gate {
 impl Clone for Gate {
     fn clone(&self) -> Gate {
         Gate(Arc::clone(&self.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    fn job(name: &str) -> Job {
+        Job {
+            meta: Meta {
+                tag: Tag::SaveAt,
+                path: PathBuf::from(name),
+                tick: sf_sim::Tick(1),
+                bytes: 1,
+                sim: Duration::ZERO,
+                began: Instant::now(),
+            },
+            data: vec![1],
+        }
+    }
+
+    /// A write that panics once kills the thread. Every job it had not answered, and every job sent to it
+    /// afterwards, is told as failed (none stays "in flight"), and the next job makes a new thread that writes.
+    #[test]
+    fn a_dead_thread_fails_its_jobs_and_the_next_job_makes_a_new_thread() {
+        let panics = Arc::new(AtomicBool::new(true));
+        let p = Arc::clone(&panics);
+        let mut w = SaveWriter::with_write(move |_, _| {
+            assert!(
+                !p.swap(false, Ordering::SeqCst),
+                "the write hook panics once"
+            );
+            Ok(())
+        });
+        w.submit(job("a"));
+        // Jobs go on being sent until one finds the thread gone (the send is what tells `submit`).
+        let mut sent = 1;
+        while w.lost.is_empty() {
+            w.submit(job("b"));
+            sent += 1;
+            std::thread::yield_now();
+        }
+        let mut told = Vec::new();
+        while told.len() < sent {
+            told.extend(w.poll());
+            std::thread::yield_now();
+        }
+        assert_eq!(told.len(), sent);
+        assert!(told.iter().all(|t| {
+            t.result
+                .as_ref()
+                .is_err_and(|e| e.ends_with("the save writer thread stopped"))
+        }));
+        assert_eq!(w.in_flight(), 0, "nothing is left in flight");
+        w.submit(job("c"));
+        let after = w.finish();
+        assert_eq!(after.len(), 1);
+        assert!(after[0].result.is_ok(), "a new thread wrote it");
     }
 }

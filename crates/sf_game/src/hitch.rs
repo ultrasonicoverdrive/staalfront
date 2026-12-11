@@ -460,7 +460,10 @@ impl HitchLog {
         &self.growth
     }
 
-    /// A save was written in this frame (WP13.1e-3): its tick, size and cost go to the log's `saves`.
+    /// A save ended (WP13.1e-3): its tick, size and cost go to the log's `saves`. Since WP13.3b-3 the frame is
+    /// the one where the result was *told* (the write itself ended on the writer thread, earlier); at exit it
+    /// is the frame the exit would have been, one that never runs. `file` runs from the start of the build to
+    /// the end of the write, including the wait in the writer's queue.
     pub fn saved(&mut self, tick: u64, bytes: u64, sim: Duration, file: Duration) {
         if self.saves.len() < MAX_SAVES {
             self.saves.push(SaveCost {

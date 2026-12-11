@@ -274,3 +274,46 @@ fn the_list_shows_a_new_file_only_after_the_write_lands() {
     assert_eq!(rows_of(&r).len(), 1, "the landed file shows");
     assert_eq!(r.list_reads, reads + 1);
 }
+
+/// A writer thread that dies (the write panics once) does not leave "A save is still being made" stuck: the lost
+/// save is told as failed, nothing is in flight, and the next quick save is written by a new thread.
+#[test]
+fn a_dead_writer_thread_reports_the_lost_saves_and_the_next_save_works() {
+    let d = dir("writer_dead");
+    let mut r = game("--match m1_ai", &d, 0);
+    let first = Arc::new(AtomicBool::new(true));
+    r.writer = SaveWriter::with_write(move |path: &Path, bytes: &[u8]| {
+        assert!(
+            !first.swap(false, Atomic::SeqCst),
+            "the write hook panics once"
+        );
+        write_atomic(path, bytes)
+    });
+    step_to(&mut r, 100);
+    r.quick_save().unwrap();
+    let done = until_written(&mut r);
+    assert_eq!(done.len(), 1);
+    let why = done[0].as_ref().unwrap_err();
+    assert!(why.ends_with("the save writer thread stopped"), "{why}");
+    let line = r.notice_line(Instant::now()).unwrap();
+    assert!(line.starts_with("Save failed: cannot write "), "{line}");
+    assert!(!r.save_being_made(), "a load is not refused for ever");
+    assert!(!files(&r).quick_path().exists());
+    r.quick_save().unwrap();
+    let done = until_written(&mut r);
+    assert_eq!(done.len(), 1);
+    assert!(done[0].is_ok(), "a new thread wrote it");
+    assert_eq!(tick_of(&files(&r).quick_path()), 100);
+}
+
+/// `on_exit` needs a window and is not run by a test: this pins, in its source, that it finishes the writes.
+#[test]
+fn on_exit_finishes_the_writes() {
+    let src = include_str!("../runner.rs");
+    let body = src
+        .split("fn on_exit(&mut self, ctx: &mut Context) {")
+        .nth(1)
+        .expect("the runner has an on_exit");
+    let body = body.split("\n    }\n").next().unwrap();
+    assert!(body.contains("self.finish_writes();"), "{body}");
+}

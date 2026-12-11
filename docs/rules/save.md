@@ -1504,11 +1504,11 @@ migration and writer thread are three parts: **b-1** this one, **b-2** version m
   (`the_list_refuses_a_load_in_a_replay_with_the_menus_own_text`, `the_list_loads_a_match_over_the_sandbox_and_the_crowd_scene`,
   `the_list_refuses_a_load_while_a_save_is_not_written_yet`).
 * **Writes while the list is open.** `poll_files` reads the list again on the frame where a write ended and the list is the open screen; Delete of
-  a file a write is on its way to (`is_being_written`: queued for the writer thread, or an ask whose slot is the one the next write would take) is refused (`saves_delete_busy`)
+  a file a write is on its way to (`is_being_written`: a write queued for the writer thread, matched by its path, or an ask the sim thread has not answered yet, matched against the slot `path_of` would give now) is refused (`saves_delete_busy`)
   (`the_open_list_follows_a_write_and_a_file_being_written_cannot_be_deleted`).
 * **Cost on the frame thread.** Opening the list reads and hashes every `*.sfsg` in full (`read_header` checks the trailer hash). Measured in
   release (`list_open_cost`, `cargo test --release -p sf_game --lib -- --ignored list_open_cost --nocapture`, 09-12-2026, container, load average
-  about 6, **with no recorded commands** (nobody played, so the command log in each file is empty) and **a warm page cache** (the same bytes written and read twenty times in a row, so no read went to the disk): 20 files of 61,198 bytes (an `m1_ai` match at tick 12,000) open in **1.9 to 2.1 ms** (seven runs), F9's choice among the quick
+  about 6, **with no recorded commands** (nobody played, so the command log in each file is empty) and **a warm page cache** (the same bytes written and read twenty times in a row, so no read went to the disk)): 20 files of 61,198 bytes (an `m1_ai` match at tick 12,000) open in **1.9 to 2.1 ms** (seven runs), F9's choice among the quick
   save and three autosaves in **0.36 ms**. Under the 8 ms line, so the read stays on the frame thread, once per open, per delete and per
   finished write. It grows with the file size and the number of files (about 0.1 ms per 61 KB file here); a much larger world or hundreds of
   files would need the read moved off the frame thread or only the header read from the front of the file, which the trailer hash rules out
@@ -1539,20 +1539,24 @@ Point 1 of #188 ("the file is written on the render thread"). `sf_game` only: no
   (`SaveFiles::path_avoiding`: a slot with a job in flight counts as written after every file there is; with all slots busy the choice is
   `path_of`'s and the writes follow each other). Without that, two autosaves queued together would both see the same oldest file and
   choose the same slot (`a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot`, `an_autosave_avoids_the_slots_of_writes_in_flight`).
-  The timer's autosave is not held back by a write in flight.
+  With every slot busy the choice is `path_of`'s (`an_autosave_with_every_slot_busy_takes_the_plain_choice`). The timer's autosave is not held back by a write in flight.
 * **Joins.** `Runner::finish_writes` closes the job channel, lets the thread write what was queued, joins it, and tells every result
   as above (`SaveWriter::finish`). It runs at the start of `replace_scene` (restart, load, the start menu's new game), in `on_exit`, and
   `SaveWriter`'s `Drop` joins as well, so a runner that ends any other way leaves no file half written. A save asked of the sim thread and not
   answered when the game ends is still dropped and counted as before (`dropped_files`); only what was already built is written. The
   thread is made again by the next job.
 * **Failure.** A write that fails (no folder, a full disk) comes back as `cannot write <path>: <io error>`, shown as "Save failed: ...", counted
-  nowhere as saved. A panic of the thread would be reported at the join on stderr and would clear the in-flight list.
+  nowhere as saved. A thread that has died (a panic in the write) is noticed by `poll` (`JoinHandle::is_finished`): every job it had not
+  answered is told as `cannot write <path>: the save writer thread stopped`, nothing stays "in flight" (so "A save is still being made" does not
+  stick), and the next job makes a new thread; a job sent to a dead thread comes back from `submit` the same way
+  (`a_dead_writer_thread_reports_the_lost_saves_and_the_next_save_works`).
 * **Tests** (`runner/writer_tests.rs`; a gate holds the writer, the hook `before_join` opens it when the runner begins to wait for the
   thread, so no test sleeps on the clock): `the_file_is_written_off_the_render_thread` (the writing thread is not the test's and is
   named), `a_load_is_refused_while_a_write_is_in_flight_and_works_after` (also the list's Load and Delete), `a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot`,
   `a_scene_change_waits_for_the_write`, `the_end_of_the_runner_waits_for_the_write` (drop), `a_failed_write_reports_its_error`,
-  `a_save_at_into_a_missing_folder_reports_the_write_error`, `the_list_shows_a_new_file_only_after_the_write_lands`. The exit path
-  (`on_exit` calls `finish_writes`) is the same call as the scene change's; `on_exit` itself needs a window context and is not run by a test.
+  `a_save_at_into_a_missing_folder_reports_the_write_error`, `the_list_shows_a_new_file_only_after_the_write_lands`,
+  `a_dead_writer_thread_reports_the_lost_saves_and_the_next_save_works`. `on_exit` itself needs a window context and is not run by a test; a
+  source check pins that it calls `finish_writes` (`on_exit_finishes_the_writes`).
 * **Not measured.** The cost of a frame is not measured again: the render thread no longer does the two `fsync`s and the file write, and
   still builds the bytes. No before/after timing was taken in this WP, so nothing here says how much a frame gains; that needs the laptop
   (a slow `fsync` is where it would show), the container cannot show it.

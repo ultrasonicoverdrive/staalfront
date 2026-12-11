@@ -487,3 +487,47 @@ fn an_autosave_avoids_the_slots_of_writes_in_flight() {
         files.quick_path()
     );
 }
+
+/// With every slot busy there is nothing to avoid: the choice is the plain one, the slot written longest ago.
+#[test]
+fn an_autosave_with_every_slot_busy_takes_the_plain_choice() {
+    let dir = Dir::new("all_busy");
+    let files = SaveFiles::in_dir(dir.0.join("saves"), look());
+    std::fs::create_dir_all(files.dir()).unwrap();
+    write_at(&files.auto_path(0), 30);
+    write_at(&files.auto_path(1), 20);
+    write_at(&files.auto_path(2), 10);
+    let all: Vec<PathBuf> = (0..3).map(|s| files.auto_path(s)).collect();
+    assert_eq!(files.path_avoiding(Kind::Auto, &all), files.auto_path(2));
+    assert_eq!(
+        files.path_avoiding(Kind::Auto, &all),
+        files.path_of(Kind::Auto)
+    );
+}
+
+/// `read_rows` ranks autosaves by the slot order the look names, not by their names: with the slots named in
+/// the reverse of the alphabet, a full tie lists them in slot order (a `read_rows` that passed no slot names to
+/// `sort_rows` would list them alphabetically).
+#[test]
+fn read_rows_orders_a_full_tie_by_the_slot_order_of_the_look() {
+    let dir = Dir::new("rows_slots");
+    let mut l = MenuLook::embedded().clone();
+    let old = l.saves.auto_files.clone();
+    l.saves.auto_files = vec![
+        "zulu.sfsg".to_owned(),
+        "mike.sfsg".to_owned(),
+        "alpha.sfsg".to_owned(),
+    ];
+    for n in &mut l.saves.names {
+        if let Some(slot) = old.iter().position(|f| *f == n.file) {
+            n.file = l.saves.auto_files[slot].clone();
+        }
+    }
+    for f in &l.saves.auto_files {
+        write_at(&dir.0.join(f), 10);
+    }
+    let rows = read_rows(&dir.0, &l, &|_| true);
+    let names: Vec<&str> = rows.iter().map(|r| r.file.as_str()).collect();
+    assert_eq!(names, ["zulu.sfsg", "mike.sfsg", "alpha.sfsg"]);
+    assert!(rows.iter().all(|r| r.kind == FileKind::Auto));
+}
