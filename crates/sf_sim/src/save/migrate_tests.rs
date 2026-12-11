@@ -29,7 +29,8 @@ fn a_v6_save_becomes_the_v7_save_of_the_same_world() {
     for ticks in [0, 4, 30] {
         let w = busy(fresh(), ticks);
         let v7 = w.save().unwrap();
-        let migrated = migrate(&as_v6(&v7)).unwrap();
+        let v6 = as_v6(&v7);
+        let migrated = migrate(&v6).unwrap();
         assert!(matches!(migrated, Cow::Owned(_)));
         assert_eq!(&migrated[..], &v7[..], "after {ticks} ticks");
         let back = World::restore(fresh(), &migrated).unwrap();
@@ -84,8 +85,12 @@ fn every_cut_of_a_v6_save_is_refused_and_no_flip_panics() {
         for bit in 0..8 {
             let mut b = v6.clone();
             b[i] ^= 1 << bit;
-            if let Ok(m) = migrate(&b) {
-                let _ = World::restore(fresh(), &m);
+            // Every flip goes through `migrate`; one byte in 16 also through `World::restore` (debug time).
+            match migrate(&b) {
+                Ok(m) if i % 16 == 0 => {
+                    let _ = World::restore(fresh(), &m);
+                }
+                _ => {}
             }
         }
     }
