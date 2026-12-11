@@ -938,7 +938,8 @@ command; self-generated). This build refuses it with `world format 6, this build
 
 **For the player.** Every format-6 save made before WP10.2c (quick saves, autosaves, `--save-at` files) is
 refused on load with "world format 6, this build reads 7" until the migration of WP13.3b-2 lands; nothing is
-lost, the files stay on disk untouched.
+lost, the files stay on disk untouched. Since WP13.3b-1, F9 skips a file of another version and the load
+list shows it as "older version".
 
 ## The CI scenarios through saves
 
