@@ -1703,6 +1703,179 @@ mod tests {
     }
 
     #[test]
+    fn every_event_and_condition_checks_its_player() {
+        use sf_data::mission::{Condition as C, Event as E};
+        let defs = UnitDefs::embedded();
+        let build = |event: E, condition: Option<C>| {
+            let mut m = small(
+                "triggers: [(name: \"t\", lifetime: Once, events: [Always], actions: [Win(player: 0)])],",
+            );
+            m.triggers[0].events = vec![event];
+            m.triggers[0].conditions = condition.into_iter().collect();
+            mission_triggers(&m, &defs)
+        };
+        let events = [
+            ("PowerShortage", E::PowerShortage { player: 9 }),
+            ("AllDestroyed", E::AllDestroyed { player: 9 }),
+            (
+                "Built",
+                E::Built {
+                    player: 9,
+                    role: "rifleman".into(),
+                },
+            ),
+            (
+                "MoneyAtLeast event",
+                E::MoneyAtLeast {
+                    player: 9,
+                    credits: 1,
+                },
+            ),
+        ];
+        for (part, event) in events {
+            let e = build(event, None).unwrap_err();
+            assert!(
+                e.contains("events[0]") && e.contains("player 9"),
+                "{part}: {e}"
+            );
+        }
+        // The same parts with a listed player build.
+        assert!(
+            build(E::PowerShortage { player: 1 }, None)
+                .unwrap()
+                .is_some()
+        );
+        // A condition of a listed player builds, of another is refused.
+        let c = |p| {
+            Some(C::MoneyAtLeast {
+                player: p,
+                credits: 1,
+            })
+        };
+        assert!(build(E::Always, c(1)).unwrap().is_some());
+        assert!(build(E::Always, c(9)).is_err());
+    }
+
+    #[test]
+    fn variable_is_maps_to_variable_is_and_the_others_to_their_own() {
+        use sf_sim::triggers::Condition as S;
+        let defs = UnitDefs::embedded();
+        let m = small(
+            "triggers: [(name: \"t\", lifetime: Once, events: [Always], \
+             conditions: [VariableIs(variable: \"w\", value: -4), VariableAtLeast(variable: \"w\", value: 1), \
+                          VariableAtMost(variable: \"v\", value: 2)], actions: [Win(player: 0)])],",
+        );
+        let rules = mission_triggers(&m, &defs).unwrap().unwrap();
+        let want = [
+            S::VariableIs {
+                variable: 1,
+                value: -4,
+            },
+            S::VariableAtLeast {
+                variable: 1,
+                value: 1,
+            },
+            S::VariableAtMost {
+                variable: 0,
+                value: 2,
+            },
+        ];
+        // The rules compared whole with rules built from the literal conditions.
+        let built = sf_sim::triggers::TriggerRules::new(
+            vec![
+                sf_sim::triggers::Zone {
+                    min: sf_sim::Cell::new(1, 2),
+                    max: sf_sim::Cell::new(3, 5),
+                },
+                sf_sim::triggers::Zone {
+                    min: sf_sim::Cell::new(10, 11),
+                    max: sf_sim::Cell::new(12, 14),
+                },
+            ],
+            small_objects(&defs),
+            vec![3, -4],
+            vec![sf_sim::triggers::Trigger {
+                lifetime: sf_sim::triggers::Lifetime::Once,
+                events: vec![sf_sim::triggers::Event::Always],
+                conditions: want.to_vec(),
+                actions: vec![sf_sim::triggers::Action::Win(sf_sim::PlayerId(0))],
+            }],
+        )
+        .unwrap();
+        assert_eq!(rules, built);
+    }
+
+    /// The named objects of [`small`]: the headquarters and the scout of player 0, the base of player 1.
+    fn small_objects(defs: &UnitDefs) -> Vec<sf_sim::triggers::NamedObject> {
+        let kind = |id: &str| Kind(defs.kind_of(id).unwrap());
+        let obj = |owner, id: &str, cell: (u32, u32), is_structure| sf_sim::triggers::NamedObject {
+            owner: sf_sim::PlayerId(owner),
+            kind: kind(id),
+            cell: sf_sim::Cell::new(cell.0, cell.1),
+            is_structure,
+        };
+        vec![
+            obj(0, "construction_center", (4, 4), true),
+            obj(0, "rifleman", (9, 9), false),
+            obj(1, "construction_center", (60, 60), true),
+        ]
+    }
+
+    #[test]
+    fn an_unknown_name_or_role_is_refused() {
+        use sf_data::mission::{Action as A, Condition as C, Event as E};
+        let defs = UnitDefs::embedded();
+        let base = || {
+            small(
+                "triggers: [(name: \"t\", lifetime: Once, events: [Always], actions: [Win(player: 0)])],",
+            )
+        };
+        let mut m = base();
+        m.triggers[0].events = vec![E::EnterZone {
+            zone: "nowhere".into(),
+            player: 0,
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(
+            e.contains("events[0]") && e.contains("zone \"nowhere\""),
+            "{e}"
+        );
+        let mut m = base();
+        m.triggers[0].events = vec![E::Destroyed {
+            object: "ghost".into(),
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(e.contains("named object \"ghost\""), "{e}");
+        let mut m = base();
+        m.triggers[0].conditions = vec![C::VariableIs {
+            variable: "nope".into(),
+            value: 0,
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(
+            e.contains("conditions[0]") && e.contains("variable \"nope\""),
+            "{e}"
+        );
+        let mut m = base();
+        m.triggers[0].actions = vec![A::SetVariable {
+            variable: "nope".into(),
+            value: 0,
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(
+            e.contains("actions[0]") && e.contains("variable \"nope\""),
+            "{e}"
+        );
+        let mut m = base();
+        m.triggers[0].events = vec![E::Built {
+            player: 0,
+            role: "no_such_role".into(),
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(e.contains("no role \"no_such_role\""), "{e}");
+    }
+
+    #[test]
     fn a_mission_with_a_dead_part_still_builds_its_goal_rules() {
         // mission_rules no longer refuses triggers or teams: mission_triggers does.
         let defs = UnitDefs::embedded();

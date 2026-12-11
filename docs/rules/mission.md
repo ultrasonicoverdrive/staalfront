@@ -13,7 +13,7 @@ WP10.1c moves the other consumers over and removes `MatchDef`. The simulation ru
 variables (WP10.2a to c) and `Win`/`Lose` into the same outcome (WP10.2d); WP10.3 adds the other actions. Since WP10.2e the
 bridge gives a mission's zones, variables, named objects and triggers to the world (`sf_bridge::mission_triggers`) and the
 headless tool applies them; the game does not (it reads `MatchDef`, which refuses a file with triggers; the call moves into
-the game with WP10.1c). The example mission has teams and parts of WP10.3, so it is still only parsed and checked.
+the game with WP10.1c, which owes three things, listed under *Not done*). The example mission has teams and parts of WP10.3, so it is still only parsed and checked.
 
 **The trigger runtime (WP10.2a).** How triggers fire in the simulation (the firing rule, the place in the tick,
 the events, conditions and actions that run so far) is in `triggers.md`. The bridge refuses the parts that nothing
@@ -118,8 +118,7 @@ files pass both checks (`the_shipped_match_files_pass_the_mission_check_like_the
 
 No runtime of any kind (see the line above). `match_def.rs`, `sf_sim`, `sf_bridge`, `sf_game`, `sf_ai`,
 `sf_headless`, CI and every `.expected` are untouched. Start objects have no extras (hit points, facing: they
-need new sim commands). (This paragraph describes WP10.1a; WP10.2e removed the trigger `owner` and gave `EnterZone`
-its `player`.)
+need new sim commands).
 Every enum of the format (`Goal`, `TeamOrder`, `Event`, `Condition`, `Action`) refuses unknown fields
 inside a variant (`unknown_fields_inside_a_variant_are_refused`), and a start cell near `u32::MAX` is
 refused as outside the map instead of overflowing (`a_start_cell_at_u32_max_is_refused_as_outside_the_map`).
@@ -210,5 +209,5 @@ not sorted (`the_order_of_a_goal_list_means_nothing`); a mission with teams acce
 each with its failing test, is in the body of PR #187.
 
 **Not done (WP10.1c and later).** `sf_game` (matchplay, playfield), `sf_ai/sites.rs` and `tournament.rs` still
-read `MatchDef`, and `MatchDef` stays; only the scenarios of `sf_headless` read a mission. No goal of the form
+read `MatchDef`, and `MatchDef` stays; only the scenarios of `sf_headless` read a mission. WP10.1c owes for triggers: (1) `mission_triggers` plus `with_triggers` after `with_match` in `sf_game`; (2) the same in `tools/sf_headless/src/scenario/game.rs`; (3) the refusal of a non-empty `unbound_objects()` after the first step in the game. No goal of the form
 "destroy the enemy's X", no time-based goal.

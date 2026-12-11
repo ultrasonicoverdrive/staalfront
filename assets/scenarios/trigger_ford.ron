@@ -17,6 +17,9 @@ Scenario(
     combat: true,
     destruction: true,
     ore: Some((start: 120, max: 160, regrow_amount: 1, regrow_period: 200)),
+    // The blocks stay whole because the checks chain: `money` needs `storage`, `storage` needs `harvest`, and
+    // `harvest` needs `ore`. `harvesters: [11]` is the KIND of the harvester (not a slot); the mission has none, so
+    // nothing harvests and the credits stay at the 500 the mission gives.
     harvest: Some((
         harvesters: [11],
         capacity: 200,

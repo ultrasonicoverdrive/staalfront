@@ -47,6 +47,22 @@ fn the_final_checksums_are_the_pinned_values() {
     }
 }
 
+#[test]
+fn a_match_def_refuses_a_mission_file_with_triggers() {
+    // Decision (a) of WP10.2e rests on this: the game reads `MatchDef`, so a mission with triggers fails
+    // to parse there instead of running with dead triggers.
+    for name in ["trigger_hold_defs", "trigger_ford_defs"] {
+        let path = scenario_path(&format!("{name}/mission.ron"));
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(
+            sf_data::mission::MissionDef::from_ron(&text).is_ok(),
+            "{name}"
+        );
+        let e = sf_data::match_def::MatchDef::from_ron(&text).unwrap_err();
+        assert!(!e.to_string().is_empty(), "{name}");
+    }
+}
+
 // ---- trigger_hold ---------------------------------------------------------------------------------
 
 /// `Once Time(600) -> Win(0)`: `Time` counts from the start (tick 0), `tick - since >= 600`, and the stage
@@ -144,6 +160,10 @@ fn ford_counts_two_crossings_and_wins_one_tick_after_the_second() {
         // The walker stands in the zone from its first entry to its way out (it is at column 64 or more
         // from tick 130 on), out of it in between, and the other player's unit and structure stay.
         let x = column(&w, 1);
+        // The tick before each count the walker is still west of the zone.
+        if t == 129 || t == 530 {
+            assert!(x < 64, "tick {t}: column {x}");
+        }
         if t == 130 {
             assert!(x >= 64, "column {x}");
         }

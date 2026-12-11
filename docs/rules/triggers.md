@@ -269,7 +269,7 @@ simulation: `EnterZone { zone, player }`, `Time` counts from arming, `MoneyAtLea
 * **Unbound objects.** A named object the start commands did not make (a placement the world refuses) counts as
   destroyed from the first tick. `sf_headless::run` refuses the run after the first step, naming the object.
   The game does not call `mission_triggers` yet: `MatchDef` refuses unknown fields, so a mission file with triggers
-  fails to parse there rather than run dead. The call moves into the game with WP10.1c (`MissionDef` everywhere).
+  fails to parse there rather than run dead. The game side moves to WP10.1c (`MissionDef` everywhere), which owes: the call in `sf_game`, the same in `scenario/game.rs`, and the unbound-object refusal in the game. That `MatchDef` refuses the file is pinned by `a_match_def_refuses_a_mission_file_with_triggers`.
 * The data caps named objects at 256, the limit of the simulation (`MAX_NAMED_OBJECTS`); variables at 64 (the
   simulation allows 256), zones at 64, triggers at 256.
 
@@ -289,4 +289,4 @@ Two pinned scenarios (`trigger_hold`, `trigger_ford`; tests `tools/sf_headless/t
 * **WP10.3**: every other action, and teams. An action that changes the world (`Destroy`, `SpawnTeam`) takes
   effect **after** the pass: the world events are read live during the pass, which equals sampling them at its
   start only because no action of 10.2 changes what an event reads.
-* **WP10.1c**: the call of `mission_triggers` and `with_triggers` in `sf_game` (the game still reads `MatchDef`).
+* **WP10.1c**: the call of `mission_triggers` and `with_triggers` in `sf_game` (the game still reads `MatchDef`), the same in `tools/sf_headless/src/scenario/game.rs`, and the refusal of a non-empty `unbound_objects()` after the first step in the game.
