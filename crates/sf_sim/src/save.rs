@@ -23,6 +23,10 @@
 //! Then (WP13.1c-3b) `V` the vision: the stamps of the last pass and per player the explored
 //! words and the version; the counts, visible words and sums are rebuilt from the stamps.
 //!
+//! Then (WP10.2c, format 7) `T` the triggers: the variables, the bound named objects, per trigger
+//! `done`, `pending`, `levels`, `since` and `fired`, and whether the stage has evaluated. Empty in a
+//! world without trigger rules.
+//!
 //! # Gates
 //!
 //! None is left (WP13.1c-3b saved vision, the last): every world saves. [`SaveError::Unsupported`]
@@ -59,7 +63,7 @@ pub const MAGIC: [u8; 4] = *b"SFSV";
 
 /// The layout of the bytes after the magic. Raised whenever that layout changes; an older save is
 /// refused with [`SaveError::Version`] (no migration yet).
-pub const FORMAT_VERSION: u32 = 6;
+pub const FORMAT_VERSION: u32 = 7;
 
 const SECTION_WORLD: u8 = b'W';
 const SECTION_ENTITIES: u8 = b'E';
@@ -76,11 +80,12 @@ const SECTION_PRODUCTION: u8 = b'U';
 const SECTION_POWER: u8 = b'I';
 const SECTION_OUTCOME: u8 = b'G';
 const SECTION_VISION: u8 = b'V';
+const SECTION_TRIGGERS: u8 = b'T';
 /// The sections of this format, in file order. `D` comes before `P`: the path service's restore
 /// check of the job's epoch counts the rubble of the last tick (WP13.1c-1). `O` comes before `H`:
 /// a harvester's claimed cell must be an ore field. The sections of a rule set the world does not
 /// have are empty (the rules digest says which it has).
-const SECTIONS: [u8; 15] = [
+const SECTIONS: [u8; 16] = [
     SECTION_WORLD,
     SECTION_ENTITIES,
     SECTION_QUEUE,
@@ -96,6 +101,7 @@ const SECTIONS: [u8; 15] = [
     SECTION_POWER,
     SECTION_OUTCOME,
     SECTION_VISION,
+    SECTION_TRIGGERS,
 ];
 
 /// What a world holds of the sections WP13.1b saves: for tests that save in the middle of a run
@@ -451,6 +457,10 @@ impl World {
                 };
                 add(&mut out, status, true);
             }
+        }
+        // WP10.2c.
+        if let Some(t) = self.triggers.as_deref() {
+            triggers::coverage(t, &mut out);
         }
         if let Some(p) = &self.power {
             add(
@@ -1772,10 +1782,7 @@ fn check_unsaved_sections(w: &World) -> SaveResult<()> {
     if w.crowd.has_state() {
         return Err(SaveError::Unsupported("crowd"));
     }
-    // The trigger state has no save section yet (WP10.2c): a world with trigger rules is refused.
-    if w.triggers.is_some() {
-        return Err(SaveError::Unsupported("triggers"));
-    }
+    // The trigger state is saved (WP10.2c, section `T`); its fields are named in `triggers::save`.
     // The ore, the harvest state, the money, production and power are saved (WP13.1c-2); their
     // fields are named in `Ore::save`, `Harvest::save`, `economy::save_money`,
     // `economy::save_production` and `economy::save_power`.
@@ -1984,6 +1991,14 @@ impl World {
             }
             None => h.write_u8(0),
         }
+        // The trigger rules (WP10.2c): only when the world has them, so a world without triggers
+        // keeps the digest it had in format 6, byte for byte (no flag byte; WP13.3b-2 migrates a v6
+        // save by inserting the empty section `T`). The stored digest is the hash of the whole
+        // compiled `TriggerRules`, destructured without `..` by `TriggerRules::write_hash`.
+        if let Some(t) = self.triggers.as_deref() {
+            h.write_bytes(b"triggers");
+            h.write_u64(t.digest);
+        }
         h.finish()
     }
 
@@ -2047,9 +2062,9 @@ impl World {
             // Saved in section `G` (WP13.1c-3a); the players are rules. Fields named in
             // `outcome::save`.
             outcome,
-            // Not saved yet (WP10.2c): a world with trigger rules is refused in
-            // `check_unsaved_sections` with `Unsupported("triggers")`.
-            triggers: _,
+            // Saved in section `T` (WP10.2c); the rules in the rules digest (only when the world
+            // has them), the zone grid derived. Fields named in `triggers::save`.
+            triggers,
             // Rules (who is which faction) and the report of the last tick.
             placement: _,
             // A report of the last tick: `advance_construction` clears it before anything in the
@@ -2117,6 +2132,10 @@ impl World {
         })?;
         w.section(SECTION_VISION, |s| match vision.as_deref() {
             Some(v) => v.save(s),
+            None => Ok(()),
+        })?;
+        w.section(SECTION_TRIGGERS, |s| match triggers.as_deref() {
+            Some(t) => triggers::save(s, t),
             None => Ok(()),
         })?;
         Ok(w.finish())
@@ -2250,6 +2269,12 @@ impl World {
             v.restore(&mut s, slots, tick)?;
         }
         s.end()?;
+        // WP10.2c: after the entities, whose slots the bound objects name.
+        let mut s = r.section(SECTION_TRIGGERS)?;
+        if let Some(t) = world.triggers.as_deref_mut() {
+            triggers::restore(&mut s, t, tick, &world.entities)?;
+        }
+        s.end()?;
         r.end()?;
 
         // The free list: distinct free slots, and every free slot not on it retired for good.
@@ -2323,6 +2348,8 @@ mod combat_tests;
 mod economy;
 
 mod outcome;
+
+mod triggers;
 
 #[cfg(test)]
 pub(crate) mod outcome_tests;

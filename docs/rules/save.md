@@ -42,10 +42,10 @@ Header:
 | Bytes | Field |
 |---|---|
 | 4 | magic `SFSV` |
-| 4 | `format_version`, `u32`, now **6** (1 was WP13.1a, without `P`, `F`, `M` and `prev_pos`; 2 was WP13.1b, without `X`, `D` and the combat columns of `E`; 3 was WP13.1c-1, without `O`, `H`, `C`, `U`, `I` and `build_left`; 4 was WP13.1c-2, without `G`, `repairing` and `sell_left`; 5 was WP13.1c-3a, without `V`) |
+| 4 | `format_version`, `u32`, now **7** (1 was WP13.1a, without `P`, `F`, `M` and `prev_pos`; 2 was WP13.1b, without `X`, `D` and the combat columns of `E`; 3 was WP13.1c-1, without `O`, `H`, `C`, `U`, `I` and `build_left`; 4 was WP13.1c-2, without `G`, `repairing` and `sell_left`; 5 was WP13.1c-3a, without `V`; 6 was WP13.1c-3b to WP10.2b, without `T`) |
 | 8 | `rules_digest`, `u64` (`World::rules_digest`) |
 | 8 | `tick`, `u64`: the number of the next tick to run |
-| 4 | the number of sections, `u32`, now 15 |
+| 4 | the number of sections, `u32`, now 16 |
 
 Then the sections, each a tag byte and a `u32` length, in this order:
 
@@ -115,6 +115,10 @@ which rule sets the fresh world has, so the reader knows):
   `u8`, sight `u32` in thousandths, and the `disc` flag), then the players (the length of the list,
   then per index 0 for no picture or 1, the `version` `u64` and the explored words, a count and
   `u64`s). Everything else is rebuilt (see *WP13.1c-3b* below).
+* `T` triggers (WP10.2c), empty in a world without trigger rules: the variables (count, each `i32`),
+  the bound named objects (count, each 0 for unbound or 1 and the id: index `u32`, generation `u32`),
+  the triggers (count, each `done` and `pending` flags, `levels` `u16`, `since` `u64`, `fired` `u32`)
+  and the `evaluated` flag. See *WP10.2c: triggers* below.
 
 Order tags are the checksum's (0 idle, 1 move, 2 attack, 3 attack-move, 4 guard point, 5 guard
 entity, 6 scatter, 7 hold, 8 pursue). Command tags: 0 `Spawn`, 1 `Place`, 2 `SpawnUnit`, 3
@@ -147,7 +151,11 @@ are not the default, so a default world's digest is as before) and (WP13.1c-3b) 
 destructured without `..` in `rules_digest`, all four fields unconditionally: a flag, the legacy
 sight, the number of sights and each kind and sight, the gate flag `acquire_needs_sight`, the number
 of shared pairs and each pair; the checksum's `write_hash` hashes the gate and the pairs only when
-set, the digest always). The building table enters by its
+set, the digest always) and (WP10.2c) the trigger rules: **only when the world has them**, the bytes
+`triggers` and the stored digest of the whole compiled `TriggerRules` (made once by `Triggers::new` with
+`TriggerRules::write_hash`, which destructures the rules without `..`); a world without trigger rules
+writes nothing for them, no flag byte, so its digest is byte for byte the one of format 6 (the pattern of
+the goals of WP10.1b; it lets WP13.3b-2 migrate a v6 save by inserting the empty section `T` only). The building table enters by its
 two digests as since WP13.1a; `digest_of` now destructures `BuildingStats` without `..` (the same
 bytes, no pin moves). Until WP13.1c-2 the ore entered by its fingerprint (the current amounts, so
 only an ore at its start could restore) and harvest, production and power only by their presence;
@@ -176,8 +184,8 @@ size, a world without targeting or without destruction).
 ## Errors
 
 `SaveError`: `Truncated` (the bytes end early), `BadMagic`, `Version(found)`, `Rules`,
-`Corrupt(what)`, `Unsupported(section)` (since WP10.2a `Unsupported("triggers")` for a world with trigger
-rules, until their save section lands in WP10.2c; `triggers.md`), `NotFresh` (the world given to `restore` has run a tick, or
+`Corrupt(what)`, `Unsupported(section)` (WP10.2a to WP10.2b refused a world with trigger rules with
+`Unsupported("triggers")`; WP10.2c saves them in section `T` and the gate is gone), `NotFresh` (the world given to `restore` has run a tick, or
 has entities or commands). The reader (`sf_math::bytes::ByteReader`) returns an error on every short
 or bad input and never panics; a count is checked against the bytes that are left before anything
 is reserved, so a forged length cannot make it allocate more than the file holds. `restore` also
@@ -252,7 +260,8 @@ its kind, so the kind alone does not say which.
 
 ## Not saved yet: the gates
 
-**None is left** (WP13.1c-3b): every world saves, vision included. The table of gates is empty:
+**None is left** (WP13.1c-3b): every world saves, vision included. The gate `triggers` of WP10.2a (a
+world with trigger rules) is gone too (WP10.2c, section `T`). The table of gates is empty:
 
 | Section | `save` refuses when |
 |---|---|
@@ -871,6 +880,67 @@ the fog view last applied. A loaded world can have the same version number as th
 other bits, so both start blank on a load: the snapshot's on the new sim thread (WP13.1e-2), `FogApplied` with
 the runner's new scene (WP13.1e-3).
 
+## WP10.2c: triggers
+
+Section `T` (format 7) holds the trigger state of `Triggers` (`triggers.rs`, `docs/rules/triggers.md`):
+the variables, the bound named objects (`bound`), per trigger `done`, `pending`, `levels`, `since` and
+`fired` (`TriggerState`), and `evaluated`. Not saved, per field of `Triggers`: `rules` (rules, from the
+fresh world, in the rules digest), `digest` (derived: the hash `Triggers::new` makes of the rules),
+`zone_grid` (derived from the zones and the map size by `Triggers::new`), `changed` (scratch: false
+between steps; `note_loss`/`note_gain` set it inside a step, before the stage, which clears it at its end
+and in every tick it does not evaluate) and the test-only `probe`, `scans` and `walks`. The watched-zone
+list and the zone occupancy (`ZoneWatch`) are not fields at all: made fresh in every run of the stage.
+
+**Restore checks** (`save/triggers.rs`), each with its own message:
+
+| Check | Message (`SaveError::Corrupt`) |
+|---|---|
+| the counts of variables, bound objects and triggers equal the rules' | the trigger counts are not the rules' |
+| every variable within `-MAX_VALUE..=MAX_VALUE` (`AddVariable` clamps) | a trigger variable outside its bound |
+| no bit of `levels` at or above the trigger's event count | a trigger level of an event the trigger does not have |
+| `done` only for a `Once` trigger with `fired == 1` | a trigger done that is not a Once trigger fired once |
+| a `Once` trigger that fired is done | a Once trigger that fired and is not done |
+| not `pending` when `done` | a trigger pending and done |
+| `fired > 0` means `since < now`; `fired == 0` means `since == 0` | a trigger armed at a tick that does not fit its firings |
+| a bound id's index below the slot count | a bound object outside the entity slots |
+| a bound id's generation at most its slot's (a slot's generation only grows) | a bound object newer than its slot |
+| a bound id that is still its slot's live entity has the object's owner and kind, and is a structure exactly for a structure object | a bound object that is not the object's owner and kind |
+| no two objects bound to one id | two objects bound to one entity |
+| before the first evaluation the variables are the start values and every trigger at rest; no evaluation at tick 0 | a trigger state before the first step or evaluation |
+| a bound tag 0 or 1 | unknown bound object tag |
+
+Tests (`crates/sf_sim/src/triggers/tests/world_events/saving.rs`):
+`a_world_with_triggers_round_trips_after_every_tick` (a world with a zone, three named objects, one of
+them unbound, three variables and five triggers: saved, restored, compared by `PartialEq` and resaved
+byte-equal after every tick 0..220, ticks 1, 7, 33 and 97 among them, and run on from the restored world;
+it ends equal to the run without saves), `a_restored_world_with_triggers_continues_like_the_original`
+(saved at 1, 7, 33 and 97, the checksum tick for tick to 220), `every_trigger_restore_check_has_its_case`
+(per check the value at its bound restores and steps, the one past it is refused with the message),
+`a_trigger_state_at_tick_zero_and_an_unknown_tag_are_checked`, `both_halves_of_at_rest_are_checked` (the variables and the trigger states, each alone),
+`every_cut_and_flip_of_section_t_is_refused_or_runs` (every cut of the file inside `T` refused, three flips of every byte of `T`: refused or restored and run five ticks, never a panic), `a_trigger_with_sixteen_events_restores_every_level` (all sixteen level bits of a 16-event trigger), `the_rules_digest_of_a_world_with_triggers_is_pinned` (`0x7166_fff6_d954_41d5`), `section_t_comes_after_v_and_is_empty_without_triggers`,
+`the_trigger_rules_are_in_the_rules_digest` (another start value, no triggers, empty rules: `Rules`) and
+`a_world_without_triggers_keeps_its_rules_digest` (two literal digests measured on main before WP10.2c;
+`the_rules_digest_of_ai_raid_is_that_of_format_6` in `save_game.rs` pins the `ai_raid` digest
+`0xd113_2bd9_ff13_d3b8` the same way). `a_save_file_of_a_world_with_triggers_loads_and_plays_on`
+(`save_game.rs`) and `a_world_with_triggers_saves_and_plays_on_in_the_thread` (`sf_game`, the sim thread)
+take a world with triggers through the save file and the game's save path.
+
+**Coverage record.** `World::save_coverage` names `triggers.variables`, `triggers.bound`,
+`triggers.done`, `triggers.pending`, `triggers.levels`, `triggers.since`, `triggers.fired` and
+`triggers.evaluated`. No CI scenario has trigger rules before WP10.2e, so none is reached at a scenario
+save (the pinned record of `save_economy.rs` does not move); the round trip above reaches all eight and
+asserts that.
+
+**The v6 file.** `tools/sf_headless/tests/fixtures/ai_raid_970_v6.sfsave` is the save file of `ai_raid`
+at tick 970 written by the build of main before WP10.2c (the README next to it names the commit and the
+command; self-generated). This build refuses it with `world format 6, this build reads 7`
+(`the_v6_save_file_is_refused_with_its_version`); the migration is WP13.3b-2's.
+
+**For the player.** Every format-6 save made before WP10.2c (quick saves, autosaves, `--save-at` files) is
+refused on load with "world format 6, this build reads 7" until the migration of WP13.3b-2 lands; nothing is
+lost, the files stay on disk untouched. Since WP13.3b-1, F9 skips a file of another version and the load
+list shows it as "older version".
+
 ## The CI scenarios through saves
 
 `tools/sf_headless/tests/save_paths.rs` runs `bridge_200`, `replan`, `formation_move`, `crowd_jam`,
@@ -959,6 +1029,8 @@ uninterrupted run.
   `outcome::save` (`Outcome`), `Outcome::write_rules` (`MatchRules`), the repair rules in
   `rules_digest` (`RepairRules`, WP13.1c-3a), `Vision::save` (`Vision`, `Stamp`, `Source`,
   `PlayerVision`) and the vision rules in `rules_digest` (`VisionRules`, WP13.1c-3b),
+  `save::triggers::save` (`Triggers`, `TriggerState`, WP10.2c), `TriggerRules::write_hash` (the
+  trigger rules, through the stored digest),
   `rules_digest` (the collision, formation and replan settings) and `Turning::write_hash` (in the
   movement digest) for theirs. A field added to any of them is
   a compile error until it is handled here (shown in the PR of WP13.1a: a field `pub(crate) probe:
@@ -1224,8 +1296,12 @@ in the log would lose the second. The record of a game that was saved, loaded an
 * A recorded game of `m1_duel` (both seats the shipped AIs, recorded in the test, with commands delayed past
   the save points) through save files every 97 ticks, its log replayed, and resumed from tick 970 with
   `run::resume` to the recording's checksum.
-* `ai_raid_resumed_from_a_save_file_ends_on_its_pin`; the pinned file (`ai_raid` at tick 970: 55,296
-  bytes, FNV-1a 64 of the whole file `0xb055_9a31_a09b_10d1`; it moves with every world or AI format
+* `ai_raid_resumed_from_a_save_file_ends_on_its_pin`; the pinned file (`ai_raid` at tick 970: 55,301
+  bytes, FNV-1a 64 of the whole file `0x1a3c_ef48_9de9_23fe`; in format 6 it was 55,296 bytes,
+  `0xb055_9a31_a09b_10d1`, re-pinned in WP10.2c with the cause measured in
+  `the_v7_file_is_the_v6_file_with_the_version_and_an_empty_section_t`: the v6 file with only the world format
+  6 -> 7 (world header and the copy in `I`), the section count 15 -> 16 and the empty `T` appended, hashed
+  again, is the v7 file byte for byte; it moves with every world or AI format
   change, every new AI state field and every host version, and re-pinning is part of that WP). Re-pinned in
   WP13.1e-3 from `0xfac0_fae0_a97b_7248`: the only byte that changed is the host version (1 to 2) at the start of
   section `H`, which is empty for a scenario; with `HOST_VERSION` set back to 1 the old hash comes back.

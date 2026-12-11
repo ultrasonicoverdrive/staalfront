@@ -316,8 +316,10 @@ fn the_save_file_of_ai_raid_at_tick_970_is_pinned() {
 }
 
 /// The length and the FNV-1a 64 hash of the whole file of
-/// [`the_save_file_of_ai_raid_at_tick_970_is_pinned`].
-const PINNED: (usize, u64) = (55_296, 0xb055_9a31_a09b_10d1);
+/// [`the_save_file_of_ai_raid_at_tick_970_is_pinned`]. (55_296, 0xb055_9a31_a09b_10d1) in world format 6; WP10.2c
+/// moved it once, measured in [`the_v7_file_is_the_v6_file_with_the_version_and_an_empty_section_t`]: the world
+/// format 6 -> 7, the section count 15 -> 16 and the empty section `T` (5 bytes) are the whole difference.
+const PINNED: (usize, u64) = (55_301, 0x1a3c_ef48_9de9_23fe);
 
 /// Resuming from a save file (`run::resume`) ends where the run without a save ends, and the loaded game goes on
 /// with the same AI digests.
@@ -1149,4 +1151,123 @@ fn read_log_refuses_sampled_cuts_and_flips() {
     }
     eprintln!("hand-made files: {agreed} alike, {left_out} left to the replay itself");
     assert!(agreed > 0);
+}
+
+/// The rules digest of `ai_raid` (a world without trigger rules) is the one of format 6: WP10.2c adds
+/// no byte to it (WP13.3b-2 migrates a v6 save by inserting the empty section `T` only).
+#[test]
+fn the_rules_digest_of_ai_raid_is_that_of_format_6() {
+    let fresh = load_scenario("ai_raid").build_fresh_world().unwrap();
+    assert_eq!(fresh.rules_digest(), 0xd113_2bd9_ff13_d3b8);
+}
+
+/// The committed v6 file (`tests/fixtures/README.md`, the input of WP13.3b-2's migration): kept as it was
+/// written, refused by this build with the version message (no panic), and its rules digest is the digest of
+/// today's `ai_raid` world (in the copy in `I` and in the world header).
+#[test]
+fn the_v6_save_file_is_refused_with_its_version() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/ai_raid_970_v6.sfsave");
+    let bytes = std::fs::read(path).unwrap();
+    let mut h = Fnv1a64::new();
+    h.write_bytes(&bytes);
+    assert_eq!((bytes.len(), h.finish()), (55_296, 0xb055_9a31_a09b_10d1));
+    let want = SaveFileError::Version {
+        what: "world",
+        found: 6,
+        reads: 7,
+    };
+    assert_eq!(read_header(&bytes), Err(want.clone()));
+    assert_eq!(want.to_string(), "world format 6, this build reads 7");
+    let scenario = load_scenario("ai_raid");
+    assert_eq!(load_of(&scenario, &bytes).err(), Some(want));
+    let digest = scenario
+        .build_fresh_world()
+        .unwrap()
+        .rules_digest()
+        .to_le_bytes();
+    let copies = bytes.windows(8).filter(|w| *w == digest).count();
+    assert_eq!(copies, 2, "the digest in section I and in the world header");
+}
+
+/// WP10.2c: a save file of a world with trigger rules is written and loaded (the gate of WP10.2a is gone), and the
+/// loaded world goes on with the checksum of the one that was not saved. No scenario has triggers before WP10.2e,
+/// so the rules are given to the fresh world of `units_spawn` here.
+#[test]
+fn a_save_file_of_a_world_with_triggers_loads_and_plays_on() {
+    use sf_sim::triggers::{Action, Event, Lifetime, Trigger, TriggerRules};
+    let scenario = load_scenario("units_spawn");
+    let rules = TriggerRules::new(
+        vec![],
+        vec![],
+        vec![0, 7],
+        vec![Trigger {
+            lifetime: Lifetime::Persistent,
+            events: vec![Event::Time(4)],
+            conditions: vec![],
+            actions: vec![Action::AddVariable {
+                variable: 0,
+                amount: 1,
+            }],
+        }],
+    )
+    .unwrap();
+    let fresh = scenario
+        .build_fresh_world()
+        .unwrap()
+        .with_triggers(rules)
+        .unwrap();
+    let identity = Identity::of_scenario(&scenario, &fresh);
+    let mut live = fresh.clone();
+    for _ in 0..41 {
+        live.step();
+    }
+    let bytes = savefile::write(&identity, &live, &[], &[]).expect("a world with triggers saves");
+    assert_eq!(
+        read_header(&bytes).unwrap().rules_digest,
+        fresh.rules_digest()
+    );
+    let mut loaded = savefile::load(&bytes, &identity, fresh.clone(), Vec::new())
+        .unwrap()
+        .world;
+    assert_eq!(loaded.trigger_variables(), &[10, 7]);
+    assert_eq!(loaded.checksum(), live.checksum());
+    for t in 41..120 {
+        live.step();
+        loaded.step();
+        assert_eq!(loaded.checksum(), live.checksum(), "tick {t}");
+    }
+    // The same file onto the scenario's world without the triggers: other rules.
+    let bare = scenario.build_fresh_world().unwrap();
+    // Refused by the container: the rules digest copied in section `I` is not the fresh world's, before
+    // `World::restore` is asked (its own check is `the_trigger_rules_are_in_the_rules_digest` in sf_sim).
+    assert_eq!(
+        savefile::load(&bytes, &identity, bare, Vec::new()).err(),
+        Some(SaveFileError::OtherMatch("rules or assets"))
+    );
+}
+
+/// The measured cause of the one re-pin of `PINNED` in WP10.2c: the v6 file with only the world format 6 -> 7 (in
+/// the world header and its copy in `I`), the section count 15 -> 16 and an empty section `T` appended to the
+/// world, hashed again, is byte for byte the file this build writes. Nothing else in the file moved.
+#[test]
+fn the_v7_file_is_the_v6_file_with_the_version_and_an_empty_section_t() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/ai_raid_970_v6.sfsave");
+    let v6 = std::fs::read(path).unwrap();
+    let mut s = sections(&v6);
+    let i = &mut s.iter_mut().find(|(t, _)| *t == b'I').unwrap().1;
+    let n = i.len();
+    assert_eq!(i[n - 32..n - 28], 6u32.to_le_bytes());
+    i[n - 32..n - 28].copy_from_slice(&7u32.to_le_bytes());
+    let w = &mut s.iter_mut().find(|(t, _)| *t == b'W').unwrap().1;
+    assert_eq!(
+        (&w[4..8], &w[24..28]),
+        (&[6, 0, 0, 0][..], &[15, 0, 0, 0][..])
+    );
+    w[4..8].copy_from_slice(&7u32.to_le_bytes());
+    w[24..28].copy_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&[b'T', 0, 0, 0, 0]);
+    let (_, v7) = save_at("ai_raid", 970);
+    assert!(assemble(&v6[..8], &s, &[]) == v7, "the v7 file");
 }
