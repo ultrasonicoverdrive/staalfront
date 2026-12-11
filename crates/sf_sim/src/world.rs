@@ -195,6 +195,10 @@ pub enum ConfigError {
     Match,
     /// The trigger rules were given twice or after the start (WP10.2a).
     Triggers,
+    /// The trigger rules have a `Win` or `Lose` action but the world has no match rules (WP10.2d).
+    TriggerVerdictNoMatch,
+    /// A `Win` or `Lose` action names a player that does not take part in the match (WP10.2d).
+    TriggerVerdictPlayer(PlayerId),
     /// The player factions were given to a world that has already started.
     PlayersAfterStart,
     /// A player faction is not exactly one faction bit, or a player is listed twice.
@@ -211,6 +215,13 @@ pub enum ConfigError {
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let ConfigError::TriggerVerdictPlayer(p) = self {
+            return write!(
+                f,
+                "a Win or Lose action names player {}, who does not take part in the match",
+                p.0
+            );
+        }
         f.write_str(match self {
             ConfigError::EmptyMap => "the map has no cells",
             ConfigError::MapTooLarge => "a map side is above the maximum",
@@ -287,6 +298,11 @@ impl fmt::Display for ConfigError {
             ConfigError::Triggers => {
                 "the trigger rules must be given once, before the world starts, after the match rules"
             }
+            ConfigError::TriggerVerdictNoMatch => {
+                "a trigger with a Win or Lose action needs match rules, given before the trigger rules"
+            }
+            // Written with the player above.
+            ConfigError::TriggerVerdictPlayer(_) => "",
             ConfigError::Harvest => {
                 "the harvest rules must be given before the world starts, after the unit and building tables, \
                  with valid numbers and mobile harvester kinds"
