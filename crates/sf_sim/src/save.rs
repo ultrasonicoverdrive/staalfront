@@ -62,7 +62,8 @@ use crate::world::{World, footprint_cells};
 pub const MAGIC: [u8; 4] = *b"SFSV";
 
 /// The layout of the bytes after the magic. Raised whenever that layout changes; an older save is
-/// refused with [`SaveError::Version`] (no migration yet).
+/// brought to this one by [`migrate`] (from [`OLDEST_FORMAT`]) and refused by [`World::restore`]
+/// with [`SaveError::Version`].
 pub const FORMAT_VERSION: u32 = 7;
 
 const SECTION_WORLD: u8 = b'W';
@@ -2350,6 +2351,9 @@ mod economy;
 mod outcome;
 
 mod triggers;
+
+mod migrate;
+pub use migrate::{OLDEST_FORMAT, migrate};
 
 #[cfg(test)]
 pub(crate) mod outcome_tests;

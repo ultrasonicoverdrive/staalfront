@@ -38,6 +38,7 @@ use sf_headless::savefile::{self, Header, Identity, Loaded, LoggedCommand};
 use sf_headless::scenario::Scenario;
 use sf_math::hash::Fnv1a64;
 use sf_sim::World;
+use sf_sim::save::migrate;
 
 /// Ticks a loaded mutated save goes on for.
 const STEPS: u64 = 12;
@@ -262,7 +263,9 @@ fn restore(s: &Saved, m: &Mutant) -> Option<Loaded> {
     };
     match m {
         Mutant::World(bytes) => {
-            let world = World::restore(s.fresh.clone(), bytes).ok()?;
+            // As `savefile::load`: an older world format is migrated first (WP13.3b-2).
+            let bytes = migrate(bytes).ok()?;
+            let world = World::restore(s.fresh.clone(), &bytes).ok()?;
             let mut ais = Vec::new();
             for (i, ai) in s.ais.iter().enumerate() {
                 let fresh = s.scenario.ais[i].clone();
@@ -369,9 +372,37 @@ impl Drop for Quiet {
 
 fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Counts {
     let _one = SWEEP.lock().unwrap_or_else(|e| e.into_inner());
+    sweep_of(&saves(names, ticks), flips, cut_points)
+}
+
+/// The committed save file of world format 6 (`tests/fixtures/README.md`), loaded (migrated) as a [`Saved`]:
+/// its world section is mutated in format 6 and goes through `migrate` as `savefile::load` takes it (WP13.3b-2).
+fn v6_fixture() -> Arc<Saved> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/ai_raid_970_v6.sfsave");
+    let file = std::fs::read(path).unwrap();
+    let scenario = Scenario::load(&scenario_path("ai_raid.ron")).expect("the scenario loads");
+    let fresh = scenario.build_fresh_world().unwrap();
+    let identity = Identity::of_scenario(&scenario, &fresh);
+    let loaded = savefile::load(&file, &identity, fresh.clone(), scenario.ais.clone()).unwrap();
+    assert_eq!(loaded.header.world_format, 6);
+    Arc::new(Saved {
+        name: "ai_raid_v6".to_string(),
+        scenario,
+        fresh,
+        identity,
+        header: loaded.header,
+        world: loaded.world,
+        ais: loaded.ais,
+        log: loaded.log,
+        file,
+    })
+}
+
+fn sweep_of(all: &[Arc<Saved>], flips: usize, cut_points: usize) -> Counts {
     let mut counts = Counts::default();
     let _quiet = Quiet::new();
-    for (n, saved) in saves(names, ticks).iter().enumerate() {
+    for (n, saved) in all.iter().enumerate() {
         counts.saves += 1;
         let file_sections = split(&saved.file, FILE_HEAD, saved.file.len() - 8);
         let head = &saved.file[..FILE_HEAD];
@@ -499,6 +530,29 @@ fn a_known_bad_world_mutant_is_refused() {
         "refused by the tick check itself"
     );
     assert_eq!(judged(s, Mutant::World(bad)), Verdict::Refused);
+}
+
+/// WP13.3b-2: the sample over the committed v6 file. Its world has 15 sections (no `T`), so one swap fewer than
+/// the v7 sample; every mutant is refused, stops or runs, never a panic.
+#[test]
+fn sweep_over_the_v6_file() {
+    let _one = SWEEP.lock().unwrap_or_else(|e| e.into_inner());
+    let c = sweep_of(&[v6_fixture()], 4, 4);
+    print("v6 sample", &c);
+    assert!(c.failed.is_empty(), "failures: {:#?}", c.failed);
+    assert_eq!(c.saves, 1);
+    assert_eq!(c.per_kind[2], 14 + 3, "swaps: 14 world pairs, 3 file pairs");
+    assert!(c.refused > 0 && c.ran > 0, "{c:?}");
+}
+
+/// WP13.3b-2: every cut point of every section of the committed v6 file and 64 flips per section.
+#[test]
+#[ignore = "the full sweep of the v6 file, every cut point: run in release"]
+fn full_sweep_of_the_v6_file_release() {
+    let _one = SWEEP.lock().unwrap_or_else(|e| e.into_inner());
+    let c = sweep_of(&[v6_fixture()], 64, usize::MAX);
+    print("v6 full", &c);
+    assert!(c.failed.is_empty(), "failures: {:#?}", c.failed);
 }
 
 #[test]
