@@ -279,7 +279,8 @@ impl Runner {
             let path = w.meta.path.clone();
             let _ = self.report_save_at(&path, done_of(w));
         }
-        self.poll_files();
+        // Only what was written is told; asks still waiting are not queued here (the scene change drops them).
+        self.poll_files_with(false);
     }
 
     /// The save file of `parts` with this game's identity and host state, built for the writer thread to put

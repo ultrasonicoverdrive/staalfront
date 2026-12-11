@@ -291,11 +291,21 @@ impl Runner {
     /// line, the hitch log and the line on the screen. Returns how each one that ended went (a save that could
     /// not even be queued counts as ended).
     pub(super) fn poll_files(&mut self) -> Vec<Result<SaveDone, String>> {
+        self.poll_files_with(true)
+    }
+
+    /// `poll_files`; with `queue` false the answered asks are left alone (a scene change tells what was
+    /// written and drops the asks that are still waiting).
+    pub(super) fn poll_files_with(&mut self, queue: bool) -> Vec<Result<SaveDone, String>> {
         self.poll_writes();
         let w = &MenuLook::embedded().words;
         let mut ended: Vec<(Option<Kind>, Result<SaveDone, String>)> = Vec::new();
         let mut waiting = Vec::new();
         for pending in std::mem::take(&mut self.pending_files) {
+            if !queue {
+                waiting.push(pending);
+                continue;
+            }
             let Some(answer) = pending.request.try_take() else {
                 waiting.push(pending);
                 continue;
