@@ -10,17 +10,23 @@ exist, and the example), fixture `crates/sf_data/tests/fixtures/mission_example.
 (a scenario's `match_file` is read as a mission); the goals run in `sf_sim::outcome` (see *The goals in the
 simulation* below). The game and the AI still read `MatchDef` (`match_def.rs`).
 WP10.1c moves the other consumers over and removes `MatchDef`. The simulation runs events, conditions and
-variables (WP10.2a to c) and `Win`/`Lose` into the same outcome (WP10.2d); WP10.3 adds the other actions. The bridge does
-not give a mission's triggers to the world yet (WP10.2e), so the example mission is still only parsed and checked.
+variables (WP10.2a to c) and `Win`/`Lose` into the same outcome (WP10.2d); WP10.3 adds the other actions. Since WP10.2e the
+bridge gives a mission's zones, variables, named objects and triggers to the world (`sf_bridge::mission_triggers`) and the
+headless tool applies them; the game does not (it reads `MatchDef`, which refuses a file with triggers; the call moves into
+the game with WP10.1c). The example mission has teams and parts of WP10.3, so it is still only parsed and checked.
 
 **The trigger runtime (WP10.2a).** How triggers fire in the simulation (the firing rule, the place in the tick,
-the events, conditions and actions that run so far) is in `triggers.md`. The bridge still refuses a mission with
-triggers until WP10.2e. Where goals and triggers meet (WP10.2d): a trigger `Win(p)`/`Lose(p)` is decided in the same
+the events, conditions and actions that run so far) is in `triggers.md`. The bridge refuses the parts that nothing
+runs yet (WP10.3: teams, `TeamAlive`, `Message`, `SpawnTeam`, `DisbandTeam`, `RevealZone`, `CameraTo`, `Destroy`,
+`ForceTrigger`) at world build, naming the trigger and the part. Where goals and triggers meet (WP10.2d): a trigger `Win(p)`/`Lose(p)` is decided in the same
 check as the goals of its tick, in both paths (`decide` and `decide_goals`), and a `Win(p)` wins even when the
 victory goals of `p` do not hold (`triggers.md`, *Verdicts*).
 
-**Provisional.** The vocabularies of `Event`, `Condition`, `Action` and `TeamOrder` are the lists PLAN names for
-WP10.2 and WP10.3, fixed now so that the editor (WP10.4) has a target. The runtime may change them. Everything
+**Provisional.** The parts WP10.2 runs (`Always`, `Time`, `EnterZone`, `Destroyed`, `AllDestroyed`,
+`MoneyAtLeast`, `Built`, `PowerShortage`; `VariableIs`, `VariableAtLeast`, `VariableAtMost`, `MoneyAtLeast`,
+`ObjectStanding`; `Win`, `Lose`, `SetVariable`, `AddVariable`) are the vocabulary of the simulation since WP10.2e and
+no longer provisional. The vocabularies of `TeamOrder` and of the WP10.3 parts are the lists PLAN names, fixed so
+that the editor (WP10.4) has a target; WP10.3 may change them. Everything
 else (goals, zones, variables, names, the match-file part) is meant to stay.
 
 ## A superset of the match file
@@ -76,14 +82,17 @@ with two shapes, so the roles form is `NoStandingRoles`.
   lines of 1 to 64 each, at most 32 orders: `MoveTo(zone)`, `AttackMove(zone)`, `Guard(ticks)`,
   `Loop(to)` (to a step at or before itself), `SetVariable(variable, value)`. `check`: each role is infantry
   or a vehicle and open to the owner's faction.
-* `triggers: [(name, owner, lifetime: Once | Persistent, events, conditions, actions)]`: it fires when **any**
-  event happens and **all** conditions hold. 1 to 16 events, 0 to 16 conditions, 1 to 16 actions.
-  Events: `Always`, `Time(ticks)`, `EnterZone(zone)`, `Destroyed(object)`, `AllDestroyed(player)`,
-  `MoneyAbove(player, credits)`, `Built(player, role)`, `PowerShortage(player)`. Conditions: `VariableIs`,
-  `VariableAtLeast`, `ObjectStanding(object)`, `TeamAlive(team)`, `MoneyAtLeast(player, credits)`. Actions:
-  `Win`, `Lose`, `Message(text)`, `SpawnTeam(team, zone)`, `DisbandTeam`, `SetVariable`, `AddVariable`,
-  `RevealZone`, `CameraTo`, `Destroy(object)`, `ForceTrigger(trigger)`. All provisional.
-* Counts: at most 64 zones, 64 variables, 64 teams, 256 triggers; ticks 1 to 1,000,000; messages 1 to 200
+* `triggers: [(name, lifetime: Once | Persistent, events, conditions, actions)]` (no owner since WP10.2e: every
+  event names its player): it fires when **any** event happens and **all** conditions hold. 1 to 16 events,
+  0 to 16 conditions, 1 to 16 actions. Events: `Always`, `Time(ticks)` (from the start, or from the last firing),
+  `EnterZone(zone, player)`, `Destroyed(object)`, `AllDestroyed(player)`, `MoneyAtLeast(player, credits)` (`>=`),
+  `Built(player, role)`, `PowerShortage(player)`. Conditions: `VariableIs`, `VariableAtLeast`, `VariableAtMost`,
+  `ObjectStanding(object)`, `TeamAlive(team)`, `MoneyAtLeast(player, credits)`. Actions: `Win`, `Lose`,
+  `Message(text)`, `SpawnTeam(team, zone)`, `DisbandTeam`, `SetVariable`, `AddVariable(variable, amount)`
+  (clamps), `RevealZone`, `CameraTo`, `Destroy(object)`, `ForceTrigger(trigger)`. What runs and what is refused at
+  world build is in `triggers.md`; the WP10.3 parts (`TeamAlive`, `Message`, `SpawnTeam`, `DisbandTeam`,
+  `RevealZone`, `CameraTo`, `Destroy`, `ForceTrigger`) are still provisional.
+* Counts: at most 64 zones, 64 variables, 64 teams, 256 triggers, 256 named objects (the limit of the simulation); ticks 1 to 1,000,000; messages 1 to 200
   characters. No floats anywhere: cells, ticks and counts are integers.
 
 ## Validation
@@ -109,8 +118,8 @@ files pass both checks (`the_shipped_match_files_pass_the_mission_check_like_the
 
 No runtime of any kind (see the line above). `match_def.rs`, `sf_sim`, `sf_bridge`, `sf_game`, `sf_ai`,
 `sf_headless`, CI and every `.expected` are untouched. Start objects have no extras (hit points, facing: they
-need new sim commands). The vocabulary is untested against a runtime. A trigger's `owner` is checked as a
-player but its meaning ("units of the owner" in `EnterZone`) is WP10.2's to fix.
+need new sim commands). (This paragraph describes WP10.1a; WP10.2e removed the trigger `owner` and gave `EnterZone`
+its `player`.)
 Every enum of the format (`Goal`, `TeamOrder`, `Event`, `Condition`, `Action`) refuses unknown fields
 inside a variant (`unknown_fields_inside_a_variant_are_refused`), and a start cell near `u32::MAX` is
 refused as outside the map instead of overflowing (`a_start_cell_at_u32_max_is_refused_as_outside_the_map`).
@@ -168,10 +177,12 @@ both lists (and the kinds), and refuses `LastInMatch` as a defeat goal and an em
   restore check of section `G` asks only what holds for every goal, since a goal can decide without the others
   being defeated: while undecided, fewer defeats than players; a winner takes part and is not defeated; the
   result tick lies below the world's tick and not before the last defeat (`save.md`, *Restore checks*).
-* **Triggers and teams are refused at world build.** `sf_bridge::mission_rules` refuses a mission with a
-  non-empty `triggers` or `teams` with a message that names WP10.2: nothing runs them yet, and a trigger must
-  never be silently dead (`a_mission_with_triggers_or_teams_is_refused_at_world_build`). Such a file still
-  parses and passes `check`.
+* **What nothing runs is refused at world build** (WP10.2e narrowed the refusal of WP10.1b, which refused every
+  trigger). `sf_bridge::mission_triggers` refuses teams and the WP10.3 parts (`TeamAlive`, `Message`, `SpawnTeam`,
+  `DisbandTeam`, `RevealZone`, `CameraTo`, `Destroy`, `ForceTrigger`), naming the trigger and the part, because a
+  trigger must never be silently dead (`what_no_wp_runs_is_refused_naming_the_trigger_and_the_part`,
+  `a_mission_with_teams_is_refused_when_the_world_is_built`). Such a file still parses and passes `check`. A
+  mission with only the parts WP10.2 runs builds (`a_mission_with_a_trigger_that_runs_builds_and_its_trigger_decides`).
 * **A victory goal that already holds at the start is refused** by `MissionDef::check`: a victory
   `NoStanding(F)` for a player that starts without a structure of `F`, or `NoStandingRoles` for one that
   starts without any of the roles, would let it win at the first check
@@ -188,14 +199,14 @@ both lists (and the kinds), and refuses `LastInMatch` as a defeat goal and an em
   `NoStandingRoles(["power_plant", "barracks"])`; six light tanks of player 0 shoot down its two power plants
   and its barracks; it is defeated at tick 742, the tick the last one falls, and player 0 wins. Under the
   default goals the same world never begins (`with_the_default_goals_the_same_world_has_no_result`). Pinned in
-  `goal_roles.expected` and run by CI (49 scenarios).
+  `goal_roles.expected` and run by CI (49 scenarios before WP10.2e, 51 with `trigger_hold` and `trigger_ford`).
 
 Mutations, each failing a named test: the default goals hashed (`a_default_world_hashes_as_before_goals_existed`);
 `any` turned into `all` for the defeat list (`defeat_is_any_goal_and_victory_is_all_goals` and two more);
 `NoStandingKinds` counting a structure under construction or being sold (both `no_standing_roles_*` tests);
 the draw of two winners in one tick turned into a win (`two_goals_reached_in_one_tick_are_a_draw`); goal lists
-not sorted (`the_order_of_a_goal_list_means_nothing`); a mission with triggers or teams accepted
-(`a_mission_with_triggers_or_teams_is_refused_at_world_build`). These are 6 of the 17 mutations; the full list,
+not sorted (`the_order_of_a_goal_list_means_nothing`); a mission with teams accepted
+(`what_no_wp_runs_is_refused_naming_the_trigger_and_the_part`; WP10.1b's test of the blanket refusal was replaced by it in WP10.2e). These are 6 of the 17 mutations; the full list,
 each with its failing test, is in the body of PR #187.
 
 **Not done (WP10.1c and later).** `sf_game` (matchplay, playfield), `sf_ai/sites.rs` and `tournament.rs` still

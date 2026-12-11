@@ -3476,7 +3476,7 @@ What it does not settle:
 * **Folded in.** The seating-level coarse-key assertion in `a_tick_level_last_loss_shares_a_coarse_key_...`; `a_slow_think_is_in_the_counters_...` no longer bounds another slow tick's think by 8 ms of wall clock.
 * **Gaps.** The 65 capped games at rate 1 on the merged tree are not explained; rate 2 was not run on the merged tree. `tournament_decided` re-pinned on the merged tree (1,224 / 2,885; rate 3 gives #130's 1,315 / 5,546). The stale `SMOKE_CAP` comment in `tests/tournament.rs` is corrected (0 attacks in the 4 smoke games).
 
-### WP10.2d notes: `Win` and `Lose` into the outcome (10-12-2026)
+### WP10.2d notes: `Win` and `Lose` into the outcome (11-12-2026)
 
 * **Built.** `Action::Win(p)` and `Action::Lose(p)`. The trigger stage hands its verdicts of the tick, in file order, to the outcome (`Ruling`, scratch on `Outcome`: not hashed, not saved, empty after every check); the check is forced in that tick and the same `decide`/`decide_goals` applies them together with the goal defeats. `Lose(p)` defeats `p`; `Win(p)` defeats every other undefeated player and wins even when its own victory goals do not hold (decision Tijmen 11-12-2026); `Win(p)` with `Lose(p)` in one tick is a draw. The checks (match rules present, player in the match) are in `World::with_triggers` (`ConfigError::TriggerVerdictNoMatch`, `TriggerVerdictPlayer(p)`, naming the player). Hash tags 2 and 3.
 * **Pins.** None moved (the literal digests, `0x7166_fff6_d954_41d5`, `a_world_with_triggers_has_a_pinned_checksum`, `golden.rs`, the `ai_raid` save pin, all 49 CI scenarios with `--expect`). New: `a_world_with_a_win_trigger_has_pinned_digest_and_checksum` (digest `0x9572_7cac_f86a_8d20`, checksum `0xa51a_7a0e_ff63_6b2b`).

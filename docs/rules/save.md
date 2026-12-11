@@ -927,8 +927,9 @@ take a world with triggers through the save file and the game's save path.
 
 **Coverage record.** `World::save_coverage` names `triggers.variables`, `triggers.bound`,
 `triggers.done`, `triggers.pending`, `triggers.levels`, `triggers.since`, `triggers.fired` and
-`triggers.evaluated`. No CI scenario has trigger rules before WP10.2e, so none is reached at a scenario
-save (the pinned record of `save_economy.rs` does not move); the round trip above reaches all eight and
+`triggers.evaluated`. Since WP10.2e two CI scenarios have trigger rules (`trigger_hold`, `trigger_ford`) and go
+through the saves of every 97 ticks (`trigger_hold_through_save_files`, `trigger_ford_through_save_files`); the pinned
+record of `save_economy.rs` is of other scenarios and did not move. The round trip above reaches all eight and
 asserts that.
 
 **The v6 file.** `tools/sf_headless/tests/fixtures/ai_raid_970_v6.sfsave` is the save file of `ai_raid`

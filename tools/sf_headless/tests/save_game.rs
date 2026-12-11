@@ -1193,8 +1193,9 @@ fn the_v6_save_file_is_refused_with_its_version() {
 }
 
 /// WP10.2c: a save file of a world with trigger rules is written and loaded (the gate of WP10.2a is gone), and the
-/// loaded world goes on with the checksum of the one that was not saved. No scenario has triggers before WP10.2e,
-/// so the rules are given to the fresh world of `units_spawn` here.
+/// loaded world goes on with the checksum of the one that was not saved. This test gives the rules to the fresh world
+/// of `units_spawn` itself; since WP10.2e the CI scenarios `trigger_hold` and `trigger_ford` have trigger rules from
+/// their mission files and go through the saves of every 97 ticks like the others.
 #[test]
 fn a_save_file_of_a_world_with_triggers_loads_and_plays_on() {
     use sf_sim::triggers::{Action, Event, Lifetime, Trigger, TriggerRules};
