@@ -1,7 +1,7 @@
 // F1-M01 "Ashes at First Light": the mission 1 briefing as a motion comic (WP12.7-0, a trial).
 //
 // Three painted panels, Canva AI pictures (Canva generate-image, 10-12-2026, see assets/LICENSES.md),
-// each in three layers with alpha (the inpainted set, the cut-out figures, a generated haze and
+// each in three layers with alpha (the inpainted set, the cut-out figures, a generated soft
 // vignette nearest the camera; tools/motion_comic/cut_layers.py), moved by the player like any other scene: camera pans and
 // zooms, the layers slide at different speeds (parallax), a short dip to black between panels, the
 // briefing map pins on the landscape, subtitles and the voices (Piper, one voice per speaker).
@@ -13,12 +13,13 @@
 //
 // Camera rule for the layers: a layer is one 1920 x 1080 picture at one pixel per stage unit, so the
 // camera may only pan as far as the zoom leaves room for: |centre x| * parallax <= 960 * (1 - 1/zoom)
-// (and 540 * (1 - 1/zoom) for y). Second rule: the set is inpainted where the figures stood, so no
-// layer may move more than 10 px against the figures: |centre| * zoom * |parallax - 1.0| <= 10, which
-// with set 0.85, haze 1.15 and zoom up to 1.14 means pans of at most 58 units. The pans below keep to
-// both (a test checks them).
+// (and 540 * (1 - 1/zoom) for y). Second rule: the set is inpainted under the figures (only inside
+// their outline plus about 2 px), so a layer that slides against the figures uncovers a thin soft
+// halo. Keep that slide small: |centre| (as a vector) * zoom * |parallax - 1.0| <= 4 px. With set 0.95,
+// vignette 1.05, pans up to 58 units and zoom up to 1.14 the worst is 3.4 px. The pans below keep to both
+// rules (a test checks them).
 //
-// Timing: each line is as long as its voice file plus about 0.1 s (lengths in the README); the
+// Timing: each line is as long as its voice file plus about 0.1 s (the test every_line_is_as_long_as_its_recording... measures the Ogg files); the
 // pauses between lines are the director's.
 #![enable(implicit_some)]
 Scene(
@@ -29,17 +30,17 @@ Scene(
     stage: (width: 1920, height: 1080),
     layers: [
         // -- panel 1, "table": Captain Elian and Mira over the map in the command post
-        (name: "table_set",    art: Image("art/motion_comic/f1_m01/p1_table_bg.png"),    parallax: 0.85, z: -30, shots: ["panel_table"]),
+        (name: "table_set",    art: Image("art/motion_comic/f1_m01/p1_table_bg.png"),    parallax: 0.95, z: -30, shots: ["panel_table"]),
         (name: "table_people", art: Image("art/motion_comic/f1_m01/p1_table_chars.png"), parallax: 1.0,  z: -20, shots: ["panel_table"]),
-        (name: "table_near",   art: Image("art/motion_comic/f1_m01/p1_table_fg.png"),    parallax: 1.15, z: 5,   shots: ["panel_table"]),
+        (name: "table_near",   art: Image("art/motion_comic/f1_m01/p1_table_fg.png"),    parallax: 1.05, z: 5,   shots: ["panel_table"]),
         // -- panel 2, "radio": Mira at the field radio
-        (name: "radio_set",    art: Image("art/motion_comic/f1_m01/p2_radio_bg.png"),    parallax: 0.85, z: -30, shots: ["panel_radio"]),
+        (name: "radio_set",    art: Image("art/motion_comic/f1_m01/p2_radio_bg.png"),    parallax: 0.95, z: -30, shots: ["panel_radio"]),
         (name: "radio_people", art: Image("art/motion_comic/f1_m01/p2_radio_chars.png"), parallax: 1.0,  z: -20, shots: ["panel_radio"]),
-        (name: "radio_near",   art: Image("art/motion_comic/f1_m01/p2_radio_fg.png"),    parallax: 1.15, z: 5,   shots: ["panel_radio"]),
+        (name: "radio_near",   art: Image("art/motion_comic/f1_m01/p2_radio_fg.png"),    parallax: 1.05, z: 5,   shots: ["panel_radio"]),
         // -- panel 3, "junction": the ridge above the road junction and the hostile camp
-        (name: "junction_set",    art: Image("art/motion_comic/f1_m01/p3_junction_bg.png"),    parallax: 0.85, z: -30, shots: ["panel_junction"]),
+        (name: "junction_set",    art: Image("art/motion_comic/f1_m01/p3_junction_bg.png"),    parallax: 0.95, z: -30, shots: ["panel_junction"]),
         (name: "junction_people", art: Image("art/motion_comic/f1_m01/p3_junction_chars.png"), parallax: 1.0,  z: -20, shots: ["panel_junction"]),
-        (name: "junction_near",   art: Image("art/motion_comic/f1_m01/p3_junction_fg.png"),    parallax: 1.15, z: 5,   shots: ["panel_junction"]),
+        (name: "junction_near",   art: Image("art/motion_comic/f1_m01/p3_junction_fg.png"),    parallax: 1.05, z: 5,   shots: ["panel_junction"]),
     ],
     characters: [
         (id: "captain_elian", name: "Captain Elian", parts: [], poses: []),

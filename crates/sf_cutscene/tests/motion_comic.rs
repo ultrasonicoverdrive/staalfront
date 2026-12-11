@@ -2,7 +2,9 @@
 //!
 //! What is pinned: the spoken text is the Fountain briefing's, word for word; every voice file exists
 //! and each line lasts as long as its recording (the Ogg is measured, not assumed); the panels are
-//! 1920 x 1080 RGBA pictures with real transparency in the figure and foreground layers; the camera
+//! 1920 x 1080 pictures (the sets RGB, the figures and foreground RGBA) with real transparency where
+//! they need it; outside the figures the set is the untouched Canva original; the map pins sit where
+//! they were checked against the junction picture; the camera
 //! never pans past the edge of a picture (the rule written at the top of the scene); the scene is
 //! between 40 and 70 seconds and `scene_check` finds nothing to say; and the offscreen frame tool
 //! (`scene_frames`) writes the frames and the sound list that the preview video is made from.
@@ -208,20 +210,19 @@ fn the_camera_never_pans_past_the_edge_of_a_picture() {
                 c.x,
                 c.y
             );
-            // The set behind the figures is inpainted (tools/motion_comic/cut_layers.py) and the
-            // patch only stays hidden while no layer moves more than 10 px against the figures of
-            // its panel: |centre| * zoom * |parallax - figures' parallax| <= 10.
+            // The set is inpainted under the figures only (tools/motion_comic/cut_layers.py), so
+            // no layer may slide more than 4 px against the figures of its panel:
+            // |centre| (vector length) * zoom * |parallax - figures' parallax| <= 4.
             let people = s
                 .layers
                 .iter()
                 .find(|p| p.name.ends_with("_people") && p.shots == l.shots)
                 .unwrap_or_else(|| panic!("{} has no figure layer", l.name));
-            let d = (l.parallax - people.parallax).abs() * z;
+            let slide = (c.x * c.x + c.y * c.y).sqrt() * z * (l.parallax - people.parallax).abs();
             assert!(
-                c.x.abs() * d <= 10.0 && c.y.abs() * d <= 10.0,
-                "at {t} ms layer {} moves {} px against the figures",
-                l.name,
-                c.x.abs().max(c.y.abs()) * d
+                slide <= 4.0,
+                "at {t} ms layer {} slides {slide} px against the figures",
+                l.name
             );
         }
         t += 50;
@@ -240,7 +241,7 @@ fn the_panels_move_in_depth_and_the_map_pins_stay_on_a_still_camera() {
             .map(|l| l.parallax)
             .collect();
         p.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        assert_eq!(p, [0.85, 1.0, 1.15], "{prefix}");
+        assert_eq!(p, [0.95, 1.0, 1.05], "{prefix}");
     }
     // the map overlay is glued to the frame: the camera must not move while it is up
     let (at, dur) = s
@@ -336,4 +337,84 @@ fn scene_frames_reports_bad_usage() {
         .output()
         .expect("run");
     assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn outside_the_figures_the_set_is_the_untouched_original() {
+    // The inpaint fill may only touch the figure (alpha > 20) plus a few pixels; the shipped chars
+    // are quantised, so the check keeps 8 px away from any pixel with alpha > 8.
+    for panel in ["p1_table", "p2_radio", "p3_junction"] {
+        let src =
+            image::read_png(&assets().join(format!("source/motion_comic/f1_m01/{panel}.png")))
+                .expect("original");
+        let dir = assets().join("art/motion_comic/f1_m01");
+        let bg = image::read_png(&dir.join(format!("{panel}_bg.png"))).expect("bg");
+        let ch = image::read_png(&dir.join(format!("{panel}_chars.png"))).expect("chars");
+        let (w, h) = (src.width as usize, src.height as usize);
+        let r = 8usize;
+        let fig: Vec<bool> = ch.pixels.chunks_exact(4).map(|p| p[3] > 8).collect();
+        // dilate by r: first along x, then along y
+        let mut row = vec![false; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
+                row[y * w + x] = (a..=b).any(|i| fig[y * w + i]);
+            }
+        }
+        let mut differ = 0;
+        let mut checked = 0;
+        for y in 0..h {
+            for x in 0..w {
+                let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
+                if (a..=b).any(|j| row[j * w + x]) {
+                    continue;
+                }
+                checked += 1;
+                let i = (y * w + x) * 4;
+                if src.pixels[i..i + 3] != bg.pixels[i..i + 3] {
+                    differ += 1;
+                }
+            }
+        }
+        assert!(
+            checked > w * h / 3,
+            "{panel}: too little set to check ({checked})"
+        );
+        assert_eq!(
+            differ, 0,
+            "{panel}: {differ} set pixels away from the figures were changed"
+        );
+    }
+}
+
+#[test]
+fn the_map_pins_sit_where_they_were_checked_on_the_junction_picture() {
+    // Checked by eye on 11-12-2026 against p3_junction (picture pixel = 960 + x, 540 + y):
+    // the crossroads, the road running down-left, the road east towards the hills.
+    let s = scene();
+    let markers = s
+        .events_in_order()
+        .into_iter()
+        .find_map(|e| match &e.kind {
+            EventKind::MapOverlay { markers, .. } => Some(markers.clone()),
+            _ => None,
+        })
+        .expect("a map overlay");
+    type Pin = (String, (f32, f32), Option<(f32, f32)>);
+    let got: Vec<Pin> = markers
+        .iter()
+        .map(|m| (m.label.clone(), (m.at.x, m.at.y), m.to.map(|t| (t.x, t.y))))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("JUNCTION".to_string(), (190.0, 50.0), None),
+            ("SOUTH-WEST START".to_string(), (-180.0, 200.0), None),
+            (
+                "EAST ROAD".to_string(),
+                (380.0, -20.0),
+                Some((640.0, -180.0))
+            ),
+        ]
+    );
 }
