@@ -12,6 +12,11 @@
 //!   [`Runner::load_from_list`], [`Runner::delete_from_list`]) reads every `*.sfsg` of the folder once when it
 //!   opens, loads any of them (also from the start menu, where no match runs) and deletes on the player's second
 //!   click.
+//! * **The last match** (WP13.2c). The first frame that shows a result asks one save of the match
+//!   ([`Runner::poll_last_match`]) and writes it to `last_match.sfsg` through the same writer thread; it goes past
+//!   [`Runner::save_refusal`] (that refuses F5 and the autosave once the match is over) and is never written in a
+//!   replay. The file is a replay only: [`SaveFiles::newest_of`] never names it, the load list refuses its Load
+//!   and offers Watch from start ([`Runner::watch`], [`Runner::watch_from_list`], [`Runner::watch_last`]).
 //! * **Autosave.** [`Runner::tick_autosave`] asks once per frame whether the game time (sim ticks) has gone
 //!   `autosave_minutes` on since the last one.
 //! * **Where it is refused.** The keys: the sandbox, the crowd scene, a `--replay`, a run with no settings
@@ -30,8 +35,8 @@ use super::save::done_of;
 use super::save::saved_match_path;
 use super::writer::{Job, Tag, Written};
 use super::{Runner, SaveDone};
-use crate::menu_look::{MenuLook, fill};
-use crate::quick_save::{self, Autosave, Kind};
+use crate::menu_look::{FileKind, MenuLook, fill};
+use crate::quick_save::{self, Autosave, Kind, SaveFiles};
 use crate::sim_thread::{SaveParts, SaveRequest};
 
 /// Whether the match a save names is among the assets (the list's `MatchMissing` status).
@@ -162,6 +167,140 @@ impl Runner {
         };
         self.menu.set_no_saves_folder(self.saves.is_none());
         self.menu.set_save_rows(rows);
+        self.refresh_last_match();
+    }
+
+    /// Tells the menu whether the last match's file is there (the start menu's "Watch last game" is greyed out
+    /// without it). One `metadata` call, made when the folder changes or the start menu opens, never per frame.
+    pub(super) fn refresh_last_match(&mut self) {
+        let present = self
+            .saves
+            .as_ref()
+            .is_some_and(|files| files.last_path().is_file());
+        self.menu.set_last_match(present);
+    }
+
+    /// The saves of one frame, in the order the frame makes them: the `--save-at` file once the sim thread has handed it
+    /// over, the files of answered quick saves and autosaves (WP13.3a), the last match (WP13.2c) and the autosave
+    /// timer. The one call of `render`.
+    pub(super) fn poll_saving(&mut self) {
+        self.poll_save();
+        self.poll_files();
+        self.poll_last_match();
+        self.tick_autosave();
+    }
+
+    /// A scene change (Restart, a new game, Load, Watch) in the frame that asked for the last match: the sim thread
+    /// is waited for (it answers between two ticks, a few milliseconds; two seconds at most) and the file is
+    /// queued, so the result is not lost; `finish_writes` then writes and tells it.
+    pub(super) fn settle_last_match(&mut self) {
+        let (last, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending_files)
+            .into_iter()
+            .partition(|p| p.kind == Kind::Last);
+        self.pending_files = rest;
+        for pending in last {
+            let queued = pending
+                .request
+                .wait(Duration::from_secs(2))
+                .map_err(|e| e.to_string())
+                .and_then(|parts| self.queue_file(&parts, Kind::Last));
+            match queued {
+                Ok(job) => self.writer.submit(job),
+                Err(e) => eprintln!("sf_game: the last match was not written: {e}"),
+            }
+        }
+    }
+
+    /// Once per frame: the first frame that shows a result asks one save of the match for `last_match.sfsg`
+    /// (WP13.2c). Once per match: the flag is set at the ask, whatever comes of it, and a game loaded already
+    /// finished starts with it set. Never in a replay, and nothing in a scene that cannot be saved.
+    pub(super) fn poll_last_match(&mut self) {
+        if self.last_match_asked || self.replay.is_some() || self.snap.match_result().is_none() {
+            return;
+        }
+        self.last_match_asked = true;
+        if self.save_identity.is_some() && self.saves.is_some() {
+            self.request_file(Kind::Last);
+        }
+    }
+
+    /// Plays the save at `path` from the start of its match as a replay (`--replay`, WP13.2a/b), over the running
+    /// game or from the start menu. The match and AI level are the file's. All or nothing like [`Runner::load`]:
+    /// the new scene is built first, a refusal (other rules, another version, a damaged or unreadable file)
+    /// leaves the game that runs, or the start menu, as it was and returns why.
+    pub fn watch(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let mut options = self.options.clone();
+        options.match_file = None;
+        options.ai_level = None;
+        options.load = None;
+        options.scene = crate::args::Scene::Match;
+        options.replay = Some(path.to_path_buf());
+        options.menu = false;
+        options.open_menu = None;
+        options.save_at = None;
+        super::replay::prepare_replay(&mut options)?;
+        let map = super::make_map(&options)?;
+        let fresh = Runner::build(
+            options.clone(),
+            map,
+            self.lod,
+            &mut self.pack,
+            self.failed.clone(),
+            self.sim_config.clone(),
+        )?;
+        if self.options.record.is_some() {
+            self.record_restarts += 1;
+            let exit = self.sim.stop().clone();
+            self.write_record(&exit, Some(self.record_restarts));
+        }
+        self.replace_scene(fresh, options);
+        self.attach_scene();
+        self.apply_look_settings();
+        self.sim.start();
+        self.pristine = false;
+        if let Some(replay) = self.replay.as_mut() {
+            replay.from_menu = true;
+        }
+        Ok(())
+    }
+
+    /// The menu's Watch: runs [`Runner::watch`] and closes the menu when the replay runs; a refusal says why on
+    /// the menu that asked (the list or the start menu stays open).
+    fn watch_file(&mut self, path: &std::path::Path) {
+        let w = &MenuLook::embedded().words;
+        match self.watch(path) {
+            Ok(()) => {
+                self.menu.close_over_load();
+                println!("watch: {}", path.display());
+            }
+            Err(e) => {
+                // The reason names the file by its name, not its path, and has one verb ("cannot replay" is
+                // the wording of the command line).
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                let why = e.replace(&path.display().to_string(), &name);
+                let why = why.strip_prefix("cannot replay ").unwrap_or(&why);
+                self.say_notice(fill(&w.watch_failed, &[("why", why)]), true);
+            }
+        }
+    }
+
+    /// The Watch from start button of row `index` of the load list.
+    pub(super) fn watch_from_list(&mut self, index: usize) {
+        if let Some(path) = self.menu.save_row(index).map(|r| r.path.clone()) {
+            self.watch_file(&path);
+        }
+    }
+
+    /// The start menu's "Watch last game".
+    pub(super) fn watch_last(&mut self) {
+        let Some(path) = self.saves.as_ref().map(SaveFiles::last_path) else {
+            let why = MenuLook::embedded().words.save_no_folder.clone();
+            self.say_notice(why, true);
+            return;
+        };
+        self.watch_file(&path);
     }
 
     /// Whether a save is still on its way to `path` (asked of the sim thread and not answered, or queued for the
@@ -181,12 +320,17 @@ impl Runner {
     /// list stays open and says why; a good one closes the menu.
     pub(super) fn load_from_list(&mut self, index: usize) {
         let w = &MenuLook::embedded().words;
-        let Some(path) = self.menu.save_row(index).map(|r| r.path.clone()) else {
+        let Some((path, kind)) = self.menu.save_row(index).map(|r| (r.path.clone(), r.kind)) else {
             return;
         };
+        // The last match's file is a replay only: it holds a finished game that could only be played to its end.
+        if kind == FileKind::LastMatch {
+            self.say_notice(w.load_replay_only.clone(), true);
+            return;
+        }
         // The refusals of F9 that apply to a list: a replay (with the menu's own text; `Runner::load` would
         // say the command line's) and a save that is not written yet (it would be older than what loads).
-        let refusal = if self.replay.is_some() {
+        let refusal = if self.replay.as_ref().is_some_and(|r| !r.from_menu) {
             Some(w.save_replay.clone())
         } else if self.save_being_made() {
             Some(w.save_busy.clone())
@@ -349,11 +493,15 @@ impl Runner {
                     println!("{line}");
                     self.hitch.saved(d.tick.0, d.bytes as u64, d.sim, d.file);
                     self.hitch.note(|| line);
+                    // The last match writes itself: no "Game saved" over the banner of the result.
                     let said = match kind {
-                        Kind::Quick => &w.save_done,
-                        Kind::Auto => &w.save_auto,
+                        Kind::Quick => Some(&w.save_done),
+                        Kind::Auto => Some(&w.save_auto),
+                        Kind::Last => None,
                     };
-                    self.say_notice(said.clone(), false);
+                    if let Some(said) = said {
+                        self.say_notice(said.clone(), false);
+                    }
                 }
                 Err(e) => {
                     eprintln!("sf_game: save: {e}");
@@ -366,6 +514,9 @@ impl Runner {
         // frame at most, and only on a frame where a write ended).
         if !out.is_empty() && self.menu.screen() == Some(crate::menu::Screen::Saves) {
             self.refresh_saves();
+        }
+        if !out.is_empty() {
+            self.refresh_last_match();
         }
         out
     }
