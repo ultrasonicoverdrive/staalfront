@@ -18,7 +18,8 @@ use sf_game::{bench_scene, matchplay, playfield, record};
 use sf_headless::run::{RunOptions, run_observed};
 use sf_headless::savefile::{self, Header, Identity, LoggedCommand, SaveKind};
 use sf_headless::scenario::Scenario;
-use sf_sim::{MatchResult, PlayerId, Tick, Verdict, World};
+use sf_math::{Fx, Vec2};
+use sf_sim::{Command, EntityId, MatchResult, Order, PlayerId, Tick, Verdict, World};
 
 const WAIT: Duration = Duration::from_secs(120);
 const P0: PlayerId = PlayerId(0);
@@ -133,6 +134,34 @@ fn the_game_wins_a_trigger_mission_by_its_clock_at_tick_600() {
     assert!(!sim.stop().panicked);
 }
 
+/// The goals of the mission are the game's goals: `goal_roles` starts player 1 without a construction centre, so
+/// under the default goals the match never begins and never has a result (`goal_roles.rs` in `sf_headless` pins
+/// that); with the mission's goal (no power plant and no barracks stands) it ends when the six light tanks of
+/// player 0, sent into the base, have destroyed them.
+#[test]
+fn the_game_plays_a_mission_with_its_own_goals_not_the_default_ones() {
+    let file = assets().join("scenarios/goal_roles_defs/mission.ron");
+    let (mut world, _) = game(&file);
+    let target = Vec2::new(Fx::from_int(78) + Fx::HALF, Fx::from_int(18) + Fx::HALF);
+    let tanks = (1..=6).map(|slot| EntityId::new(slot, 0)).collect();
+    let attack = Command::Order {
+        ids: tanks,
+        order: Order::AttackMove(target),
+        queued: false,
+    };
+    world.schedule(world.tick(), P0, attack).unwrap();
+    for _ in 0..3000 {
+        world.step();
+        if world.match_result().is_some() {
+            break;
+        }
+    }
+    let result = world.match_result().expect("player 1's goal is met");
+    assert_eq!(result.verdict, Verdict::Won(P0));
+    assert_eq!(world.defeats().len(), 1);
+    assert_eq!(world.defeats()[0].0, PlayerId(1));
+}
+
 // --- The state a save holds ----------------------------------------------------------------------------------
 
 /// The uninterrupted game: `(the tick the match is decided in, the exit with every checksum)`.
@@ -215,10 +244,17 @@ fn read(file: &Path, bytes: &[u8]) -> (Header, Vec<LoggedCommand>) {
 #[test]
 fn a_replay_of_a_trigger_mission_gives_the_same_checksum() {
     let file = count();
-    let at = 300;
+    // After the win (tick 401): the replay has to decide the match in the same tick as the game did.
+    let at = 450;
     let mut sim = spawn(&file);
     step_to(&sim, at);
     let parts = sim.save(WAIT).unwrap();
+    let result = sim.latest().match_result();
+    assert_eq!(
+        result.map(|r| r.tick),
+        Some(Tick(COUNT_WON)),
+        "the game is decided before the save"
+    );
     step_to(&sim, at + 20);
     let played = sim.stop().clone();
 
@@ -242,6 +278,11 @@ fn a_replay_of_a_trigger_mission_gives_the_same_checksum() {
     .unwrap();
     step_to(&replay, at);
     assert_eq!(replay.replay_verdict(), Some(ReplayVerdict::Proven));
+    assert_eq!(
+        replay.latest().match_result(),
+        result,
+        "the replay is decided as the game was"
+    );
     let exit = replay.stop().clone();
     assert!(differing(&exit, &played, 0, at).is_empty());
     assert_eq!(parts.checksum, header.checksum);

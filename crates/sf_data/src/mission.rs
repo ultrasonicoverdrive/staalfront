@@ -782,7 +782,7 @@ impl MissionDef {
     }
 
     /// Checks the mission against the unit definitions and the size of its map (in cells): what
-    /// what the match file of WP7.6 checked of the objects (the role exists, is a structure, infantry or a
+    /// the match file of WP7.6 checked of the objects (the role exists, is a structure, infantry or a
     /// vehicle, is open to the faction, lies on the map, structures do not overlap), the roles of
     /// goals, team members and `Built` events, the zones lie on the map, and every player starts with
     /// what its own defeat goals ask for: a player whose defeat goal is `NoStanding` of a function or of

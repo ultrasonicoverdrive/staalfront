@@ -10,7 +10,8 @@ use common::scenario_path;
 use sf_headless::cli::parse_checksum;
 use sf_headless::run::{RunOptions, run};
 use sf_headless::scenario::Scenario;
-use sf_sim::{EntityId, MatchResult, PlayerId, Tick, Verdict, World};
+use sf_math::{Fx, Vec2};
+use sf_sim::{Command, EntityId, MatchResult, Order, PlayerId, Tick, Verdict, World};
 
 const P0: PlayerId = PlayerId(0);
 const P1: PlayerId = PlayerId(1);
@@ -178,6 +179,40 @@ fn a_game_scenario_refuses_an_unbound_named_object() {
     let good = scenario_path("trigger_hold_defs/mission.ron");
     let w = write("good.ron", &good).build_world().unwrap();
     assert_eq!(w.tick(), Tick(1));
+}
+
+#[test]
+fn a_game_scenario_plays_the_goals_of_its_mission() {
+    // WP10.1c: the world of a recorded game has the mission's goals (`mission_rules`), not the default ones:
+    // `goal_roles` starts player 1 without a construction centre; under the default goals the match never
+    // begins (`goal_roles.rs`), with the mission's goal player 1 falls when its power plants and barracks do.
+    let temp = common::TempDir::new("goals_game");
+    let mission = scenario_path("goal_roles_defs/mission.ron");
+    let text = format!(
+        "Scenario(name: \"recorded_goals\", seed: 1, map: (width: 96, height: 96), \
+         game: Some((assets: \"{}\", match_path: \"{}\", speed_raw: 98304)), ticks: 3000, recorded: [])",
+        scenario_path("..").display().to_string().replace('\\', "/"),
+        mission.display().to_string().replace('\\', "/")
+    );
+    let file = temp.path().join("goals.ron");
+    std::fs::write(&file, text).unwrap();
+    let mut w = Scenario::load(&file).unwrap().build_world().unwrap();
+    let target = Vec2::new(Fx::from_int(78) + Fx::HALF, Fx::from_int(18) + Fx::HALF);
+    let attack = Command::Order {
+        ids: (1..=6).map(|slot| EntityId::new(slot, 0)).collect(),
+        order: Order::AttackMove(target),
+        queued: false,
+    };
+    w.schedule(w.tick(), P0, attack).unwrap();
+    for _ in 0..3000 {
+        w.step();
+        if w.match_result().is_some() {
+            break;
+        }
+    }
+    let result = w.match_result().expect("player 1's goal is met");
+    assert_eq!(result.verdict, Verdict::Won(P0));
+    assert_eq!(w.defeats()[0].0, P1);
 }
 
 // ---- trigger_ford ---------------------------------------------------------------------------------

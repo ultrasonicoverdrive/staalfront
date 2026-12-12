@@ -34,6 +34,8 @@ mod save_tests;
 #[cfg(test)]
 mod terrain_photo_tests;
 #[cfg(test)]
+mod trigger_tests;
+#[cfg(test)]
 mod vehicle_look_tests;
 #[cfg(test)]
 mod writer_tests;
