@@ -637,7 +637,8 @@ impl Harvest {
     pub(crate) const RULE_EDITS: u8 = 31;
 
     /// Changes one rule (save tests): 0 to 25 the harvest numbers (25 is `max_tries`), 26 the
-    /// harvester kinds, 27 a storage kind, 28 a storage capacity, 29 the price of a unit of ore, 30 an income bonus for player 0.
+    /// harvester kinds, 27 a storage kind, 28 a storage capacity,
+    /// 29 the price of a unit of ore, 30 an income bonus for the first player.
     pub(crate) fn rules_edit_for_test(&mut self, which: u8) {
         let HarvestRules {
             capacity,
