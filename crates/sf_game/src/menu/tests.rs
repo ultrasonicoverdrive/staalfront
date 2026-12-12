@@ -1225,7 +1225,7 @@ fn delete_asks_before_it_deletes() {
     assert_eq!(m.delete_asked(), Some(1));
     assert_eq!(
         texts(row(&model(&m), "Autosave 1"))[2..],
-        ["Delete?", "Yes"]
+        ["Delete?", "", "Yes"]
     );
     // Any other click takes the question back: the next Delete asks again.
     click(&mut m, Item::Noop);
