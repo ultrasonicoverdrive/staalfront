@@ -3,7 +3,7 @@
 //! What is pinned: the spoken text is the Fountain briefing's, word for word; every voice file exists
 //! and each line lasts as long as its recording (the Ogg is measured, not assumed); the panels are
 //! 1920 x 1080 pictures (the sets RGB, the figures and foreground RGBA) with real transparency where
-//! they need it; outside the figures the set is the untouched Canva original; the map pins sit where
+//! they need it; outside the figures the set is the Canva original up to the colour quantisation of the image budget; the map pins sit where
 //! they were checked against the junction picture; the camera
 //! never pans past the edge of a picture (the rule written at the top of the scene); the scene is
 //! between 40 and 70 seconds and `scene_check` finds nothing to say; and the offscreen frame tool
@@ -190,6 +190,35 @@ fn the_panels_are_1080p_pictures_with_transparency_where_they_should_have_it() {
     }
 }
 
+/// The image budget of one briefing (decision 12-12-2026): all files under
+/// `assets/art/motion_comic/<briefing>/` together, in bytes.
+const BRIEFING_BUDGET: u64 = 6 * 1024 * 1024;
+
+#[test]
+fn every_briefing_stays_within_the_image_budget() {
+    let root = assets().join("art/motion_comic");
+    let mut seen = 0;
+    for entry in fs::read_dir(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display())) {
+        let dir = entry.unwrap().path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let bytes: u64 = fs::read_dir(&dir)
+            .unwrap()
+            .map(|f| f.unwrap().metadata().unwrap().len())
+            .sum();
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(
+            bytes <= BRIEFING_BUDGET,
+            "briefing {name}: its images are {bytes} bytes ({:.2} MiB), the budget is {BRIEFING_BUDGET} (6 MiB); \
+             quantise the sets (tools/motion_comic/README.md, \"Image budget\")",
+            bytes as f64 / (1024.0 * 1024.0)
+        );
+        seen += 1;
+    }
+    assert!(seen >= 1, "no briefing under {}", root.display());
+}
+
 #[test]
 fn the_camera_never_pans_past_the_edge_of_a_picture() {
     // A layer is one 1920 x 1080 picture; on screen it sits at -centre * parallax * zoom and is
@@ -218,11 +247,20 @@ fn the_camera_never_pans_past_the_edge_of_a_picture() {
                 .iter()
                 .find(|p| p.name.ends_with("_people") && p.shots == l.shots)
                 .unwrap_or_else(|| panic!("{} has no figure layer", l.name));
+            // the figures found must be of the same panel (the names start with the panel)
+            assert_eq!(
+                l.name.split('_').next(),
+                people.name.split('_').next(),
+                "layer {} was matched with the figures {} of another panel",
+                l.name,
+                people.name
+            );
             let slide = (c.x * c.x + c.y * c.y).sqrt() * z * (l.parallax - people.parallax).abs();
             assert!(
                 slide <= 4.0,
-                "at {t} ms layer {} slides {slide} px against the figures",
-                l.name
+                "at {t} ms layer {} slides {slide} px against its figures {} (limit 4)",
+                l.name,
+                people.name
             );
         }
         t += 50;
@@ -340,9 +378,14 @@ fn scene_frames_reports_bad_usage() {
 }
 
 #[test]
-fn outside_the_figures_the_set_is_the_untouched_original() {
-    // The inpaint fill may only touch the figure (alpha > 20) plus a few pixels; the shipped chars
-    // are quantised, so the check keeps 8 px away from any pixel with alpha > 8.
+fn outside_the_figures_the_set_is_the_canva_original_up_to_the_quantisation() {
+    // The inpaint fill is blended in inside the figure (alpha > 20) plus about 5 px (2 px dilation,
+    // sigma 1 feather), and the sets are colour-quantised to stay under the image budget
+    // (`tools/motion_comic/cut_layers.py`, BG_PNGQUANT): so outside r = 6 px of any pixel with
+    // alpha > 8 the set may differ from the original only by that quantisation. Measured on the
+    // shipped files: the mean of the largest channel difference is 3.3 to 3.9, the largest is 63
+    // and at most 0.07 % of the pixels differ by more than 32. An inpaint fill that reaches
+    // further out (a wider mask) would cost far more than that.
     for panel in ["p1_table", "p2_radio", "p3_junction"] {
         let src =
             image::read_png(&assets().join(format!("source/motion_comic/f1_m01/{panel}.png")))
@@ -351,7 +394,7 @@ fn outside_the_figures_the_set_is_the_untouched_original() {
         let bg = image::read_png(&dir.join(format!("{panel}_bg.png"))).expect("bg");
         let ch = image::read_png(&dir.join(format!("{panel}_chars.png"))).expect("chars");
         let (w, h) = (src.width as usize, src.height as usize);
-        let r = 8usize;
+        let r = 6usize;
         let fig: Vec<bool> = ch.pixels.chunks_exact(4).map(|p| p[3] > 8).collect();
         // dilate by r: first along x, then along y
         let mut row = vec![false; w * h];
@@ -361,8 +404,7 @@ fn outside_the_figures_the_set_is_the_untouched_original() {
                 row[y * w + x] = (a..=b).any(|i| fig[y * w + i]);
             }
         }
-        let mut differ = 0;
-        let mut checked = 0;
+        let (mut checked, mut sum, mut over_32, mut worst) = (0usize, 0u64, 0usize, 0u8);
         for y in 0..h {
             for x in 0..w {
                 let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
@@ -371,18 +413,31 @@ fn outside_the_figures_the_set_is_the_untouched_original() {
                 }
                 checked += 1;
                 let i = (y * w + x) * 4;
-                if src.pixels[i..i + 3] != bg.pixels[i..i + 3] {
-                    differ += 1;
-                }
+                let d = (0..3)
+                    .map(|c| src.pixels[i + c].abs_diff(bg.pixels[i + c]))
+                    .max()
+                    .unwrap();
+                sum += u64::from(d);
+                over_32 += usize::from(d > 32);
+                worst = worst.max(d);
             }
         }
         assert!(
             checked > w * h / 3,
             "{panel}: too little set to check ({checked})"
         );
-        assert_eq!(
-            differ, 0,
-            "{panel}: {differ} set pixels away from the figures were changed"
+        let mean = sum as f64 / checked as f64;
+        assert!(
+            mean <= 4.5,
+            "{panel}: mean set difference {mean:.2} away from the figures (limit 4.5)"
+        );
+        assert!(
+            worst <= 80,
+            "{panel}: a set pixel away from the figures differs by {worst} (limit 80)"
+        );
+        assert!(
+            over_32 * 1000 <= checked,
+            "{panel}: {over_32} of {checked} set pixels away from the figures differ by more than 32 (limit 0.1 %)"
         );
     }
 }

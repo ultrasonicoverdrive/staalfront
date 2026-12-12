@@ -14,7 +14,7 @@
 // Camera rule for the layers: a layer is one 1920 x 1080 picture at one pixel per stage unit, so the
 // camera may only pan as far as the zoom leaves room for: |centre x| * parallax <= 960 * (1 - 1/zoom)
 // (and 540 * (1 - 1/zoom) for y). Second rule: the set is inpainted under the figures (only inside
-// their outline plus about 2 px), so a layer that slides against the figures uncovers a thin soft
+// their outline plus about 5 px: 2 px of dilation and the feather), so a layer that slides against the figures uncovers a thin soft
 // halo. Keep that slide small: |centre| (as a vector) * zoom * |parallax - 1.0| <= 4 px. With set 0.95,
 // vignette 1.05, pans up to 58 units and zoom up to 1.14 the worst is 3.4 px. The pans below keep to both
 // rules (a test checks them).
