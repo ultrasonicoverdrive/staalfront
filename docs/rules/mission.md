@@ -6,14 +6,17 @@ player, **zones**, **variables**, **teams** and **triggers**. Code: `crates/sf_d
 exist, and the example), fixture `crates/sf_data/tests/fixtures/mission_example.ron`.
 
 **Where the line falls.** WP10.1a was the format and its validation in `sf_data` and nothing else. Since
-**WP10.1b** two consumers read a `MissionDef`: the bridge (`sf_bridge::mission_rules`) and the headless tool
-(a scenario's `match_file` is read as a mission); the goals run in `sf_sim::outcome` (see *The goals in the
-simulation* below). The game and the AI still read `MatchDef` (`match_def.rs`).
-WP10.1c moves the other consumers over and removes `MatchDef`. The simulation runs events, conditions and
+**WP10.1b** the bridge (`sf_bridge::mission_rules`) and the headless tool read a `MissionDef`; the goals run in
+`sf_sim::outcome` (see *The goals in the simulation* below). Since **WP10.1c** `MissionDef` is the **only** type
+that reads a match file: `MatchDef` (`match_def.rs`) is removed, and the game (`sf_game::matchplay`, `playfield`,
+`runner`), the AI (`sf_ai::sites`), the tournament and `scenario/game.rs` read a mission. `--match` stays as the
+command-line name, and `assets/matches/*.ron` stay where they are: a match file is a mission with the defaults.
+`Controller`, the limits `MAX_PLAYERS` and `MAX_CREDITS` and the two compiled-in files (`MissionDef::embedded()`,
+`MissionDef::embedded_ai()`) moved into `mission.rs`. The simulation runs events, conditions and
 variables (WP10.2a to c) and `Win`/`Lose` into the same outcome (WP10.2d); WP10.3 adds the other actions. Since WP10.2e the
 bridge gives a mission's zones, variables, named objects and triggers to the world (`sf_bridge::mission_triggers`) and the
-headless tool applies them; the game does not (it reads `MatchDef`, which refuses a file with triggers; the call moves into
-the game with WP10.1c, which owes three things, listed under *Not done*). The example mission has teams and parts of WP10.3, so it is still only parsed and checked.
+headless tool applies them; since WP10.1c the game does too (`playfield::with_match` after the match rules, so a mission
+with triggers is played by the game, saved, loaded and replayed; see *The game reads a mission* below). The example mission has teams and parts of WP10.3, so it is still only parsed and checked.
 
 **The trigger runtime (WP10.2a).** How triggers fire in the simulation (the firing rule, the place in the tick,
 the events, conditions and actions that run so far) is in `triggers.md`. The bridge refuses the parts that nothing
@@ -22,7 +25,7 @@ runs yet (WP10.3: teams, `TeamAlive`, `Message`, `SpawnTeam`, `DisbandTeam`, `Re
 check as the goals of its tick, in both paths (`decide` and `decide_goals`), and a `Win(p)` wins even when the
 victory goals of `p` do not hold (`triggers.md`, *Verdicts*).
 
-**Provisional.** The parts WP10.2 runs (`Always`, `Time`, `EnterZone`, `Destroyed`, `AllDestroyed`,
+**What is provisional.** The parts WP10.2 runs (`Always`, `Time`, `EnterZone`, `Destroyed`, `AllDestroyed`,
 `MoneyAtLeast`, `Built`, `PowerShortage`; `VariableIs`, `VariableAtLeast`, `VariableAtMost`, `MoneyAtLeast`,
 `ObjectStanding`; `Win`, `Lose`, `SetVariable`, `AddVariable`) are the vocabulary of the simulation since WP10.2e and
 no longer provisional. The vocabularies of `TeamOrder` and of the WP10.3 parts are the lists PLAN names, fixed so
@@ -33,9 +36,11 @@ else (goals, zones, variables, names, the match-file part) is meant to stay.
 
 Every field of a match file keeps its name and meaning; every new field is `#[serde(default)]`. So every file
 in `assets/matches/` and every frozen `assets/scenarios/*_defs/match.ron` loads as a mission with the defaults
-and `MissionDef::as_match_def()` gives back exactly the `MatchDef` (`every_shipped_and_frozen_match_file_loads_as_a_mission_and_equals_its_match_def`,
-field by field: 3 shipped and 11 frozen files, counted so that a vanished file fails the test). No file moves
-in this WP. Added: `name: Some("hq")` on an object (an `Option`, so RON wants `Some(..)`), and per player
+(`every_shipped_and_frozen_match_file_loads_as_a_mission_with_the_defaults`: no goals, zones, variables, teams,
+triggers or names; 3 shipped and 15 frozen files, counted so that a vanished file fails the test). Until
+WP10.1c the old type `MatchDef` read them too and the test compared the two field by field; the type is gone,
+and `tests/match_files.rs` holds the checks it had (the two shipped matches pinned as literals, the controller
+default, the shape and the roles). No file moves. Added: `name: Some("hq")` on an object (an `Option`, so RON wants `Some(..)`), and per player
 `goals`; top level `zones`, `variables`, `teams`, `triggers`.
 
 ## Goals
@@ -109,23 +114,23 @@ with two shapes, so the roles form is `NoStandingRoles`.
 | `LastInMatch` as a defeat goal, empty or bad roles | `last_in_match_is_a_victory_goal_only`, `a_goal_with_empty_or_badly_named_roles_is_refused` |
 | the match-file rules (name, map, 2 to 8 players, no Neutral, credits, AI profile, unknown fields) | `unknown_fields_and_the_match_file_checks_still_apply` |
 
-`MissionDef::check(defs, map_cells)` is `MatchDef::check` plus: roles in goals, teams and `Built` events exist
+`MissionDef::check(defs, map_cells)` is the check the match file had (every role exists and is open to the faction, no object off the map, no overlapping structures) plus: roles in goals, teams and `Built` events exist
 (`an_unknown_role_is_refused_by_check_naming_the_field`), zones lie on the map
 (`a_zone_outside_the_map_is_refused_by_check`), and the goal-based start rule above. The three shipped match
-files pass both checks (`the_shipped_match_files_pass_the_mission_check_like_the_match_check`).
+files pass it (`the_shipped_match_files_pass_the_mission_check`).
 
 ## Not done
 
-No runtime of any kind (see the line above). `match_def.rs`, `sf_sim`, `sf_bridge`, `sf_game`, `sf_ai`,
-`sf_headless`, CI and every `.expected` are untouched. Start objects have no extras (hit points, facing: they
+(WP10.1a's list; the consumers are the *Where the line falls* paragraph above.) Start objects have no extras (hit points, facing: they
 need new sim commands).
 Every enum of the format (`Goal`, `TeamOrder`, `Event`, `Condition`, `Action`) refuses unknown fields
 inside a variant (`unknown_fields_inside_a_variant_are_refused`), and a start cell near `u32::MAX` is
 refused as outside the map instead of overflowing (`a_start_cell_at_u32_max_is_refused_as_outside_the_map`).
 Left open, on purpose:
 
-* For 10.1c: `Controller` in `match_def.rs` has the same gap (`Ai(profile: .., x: 1)` is accepted), and
-  `MatchDef::check` has the same overflow on `cell + footprint`; `match_def.rs` is out of scope here.
+* Closed in WP10.1c: `Controller` refuses an unknown field inside `Ai(..)` like the other enums
+  (`an_ai_controller_is_read_and_its_profile_name_is_checked` in `tests/match_files.rs`), and the old
+  `MatchDef::check` with its overflow on `cell + footprint` is gone with the type.
 * `defeat: [NothingLeft]` for a player that starts with only unarmed units (or nothing) is accepted by
   `check`, although that player would lose at once; the start rule covers only `NoStanding*`.
 * Settled in 10.1b: a victory goal `NoStanding*` asks about the player's **own** structures, like a defeat
@@ -208,6 +213,37 @@ not sorted (`the_order_of_a_goal_list_means_nothing`); a mission with teams acce
 (`what_no_wp_runs_is_refused_naming_the_trigger_and_the_part`; WP10.1b's test of the blanket refusal was replaced by it in WP10.2e). These are 6 of the 17 mutations; the full list,
 each with its failing test, is in the body of PR #187.
 
-**Not done (WP10.1c and later).** `sf_game` (matchplay, playfield), `sf_ai/sites.rs` and `tournament.rs` still
-read `MatchDef`, and `MatchDef` stays; only the scenarios of `sf_headless` read a mission. WP10.1c owes for triggers: (1) `mission_triggers` plus `with_triggers` after `with_match` in `sf_game`; (2) the same in `tools/sf_headless/src/scenario/game.rs`; (3) the refusal of a non-empty `unbound_objects()` after the first step in the game. No goal of the form
-"destroy the enemy's X", no time-based goal.
+**Not done (later).** No goal of the form "destroy the enemy's X", no time-based goal.
+
+## The game reads a mission (WP10.1c)
+
+* **One reader.** `matchplay::load` reads the match file (`--match NAME` or a path) with `MissionDef::from_ron`;
+  `matchplay::check` and `MissionDef::check` check it against the definitions and the map; `matchplay::configure`
+  builds the world with `playfield::with_match(world, def, defs)`, which gives the world the goals of the mission
+  (`sf_bridge::mission_rules`) and, right after the match rules, its trigger rules
+  (`sf_bridge::mission_triggers` plus `World::with_triggers`), exactly as `sf_headless` does. Every path of the
+  game goes through `match_fresh` (a new match, a restart, `--load`, `--replay`, Watch last game), so every
+  one of them rebuilds the same rules; `tools/sf_headless/src/scenario/game.rs` (the world of a recorded game
+  and of the tournament) does the same, so a record of a trigger match replays headless.
+* **Refused with the bridge's message**, as any other load error of the game (a `String` out of `match_scene`,
+  no panic): a mission with teams or with a part of WP10.3. The message names the trigger and the part. Test:
+  `a_mission_with_teams_is_refused_by_the_game_naming_the_team` (`runner.rs`).
+* **Unbound named objects are refused on every path** that builds a world with trigger rules and steps it:
+  after the first step `sf_bridge::refuse_unbound_objects(world, names)` turns a non-empty
+  `World::unbound_objects()` into an error that names the objects. It is the one helper behind the game
+  (`runner::match_start`), `run::drive`, `run::replay_log`, and `scenario/game.rs` (`build_world_at_speed`: a
+  `game` scenario and the tournament). Tests: `an_unbound_named_object_stops_the_game_from_starting`
+  (`runner.rs`), `a_named_object_the_start_commands_did_not_make_is_refused_by_name` (the `drive` path),
+  `replay_log_refuses_an_unbound_named_object`, `a_game_scenario_refuses_an_unbound_named_object`
+  (`trigger_missions.rs`). In the game the world's own refusal of a start object (`commands_ignored`) comes
+  first and is the usual cause; the helper is what catches a name the commands did not make for another reason.
+* **Saves and replays.** A game save of a mission with triggers holds section `T` (`save.md`, *WP10.2c*) and
+  restores it: `a_save_in_a_trigger_mission_restores_its_trigger_state_and_ends_in_the_same_tick`
+  (`crates/sf_game/tests/trigger_match.rs`: the fixture `trigger_count.ron` counts a variable up in every tick;
+  a save after 250 ticks has the variable at 249 and fired counts 0 and 249, loads into a new thread and the
+  match is decided in the same tick, 401, with the checksum of the uninterrupted game after every tick).
+  `a_replay_of_a_trigger_mission_gives_the_same_checksum` (a save replays on a second thread to its checksum,
+  `Proven`) and `a_recorded_trigger_mission_replays_headless_to_the_same_checksum_at_every_tick` (`--record` and
+  `sf_headless`) show that a replay and Watch last game rebuild the same rules. The clock mission is played
+  through a real `Runner` and `sf_game --match`: `the_game_wins_a_trigger_mission_by_its_clock_at_tick_600`
+  (sim thread), `a_runner_plays_a_trigger_mission_to_its_win` (`runner.rs`).

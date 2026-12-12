@@ -116,6 +116,70 @@ fn a_named_object_the_start_commands_did_not_make_is_refused_by_name() {
     );
 }
 
+/// The scenario `trigger_hold` with the mission whose "hq" stands on water (`mission_unbound.ron`).
+fn unbound() -> Scenario {
+    let path = scenario_path("trigger_hold.ron");
+    let text = std::fs::read_to_string(&path).unwrap().replace(
+        "match_file: Some(\"mission.ron\")",
+        "match_file: Some(\"mission_unbound.ron\")",
+    );
+    Scenario::load_text(&path, &text).unwrap()
+}
+
+#[test]
+fn replay_log_refuses_an_unbound_named_object() {
+    // WP10.1c (nits of #202): `run::drive` was the only path that refused. A replay of a log builds the same world
+    // and steps it, so it refuses too, naming the object, at the first step.
+    let s = unbound();
+    let e = match sf_headless::run::replay_log(&s, &[], Tick(5)) {
+        Ok(_) => panic!("the replay refuses"),
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        e.contains("\"hq\"") && e.contains("not made by the start commands"),
+        "{e}"
+    );
+    // The mission that is right replays to the tick asked for.
+    let ok = scenario("trigger_hold");
+    let w = sf_headless::run::replay_log(&ok, &[], Tick(5)).unwrap();
+    assert_eq!(w.tick(), Tick(5));
+}
+
+#[test]
+fn a_game_scenario_refuses_an_unbound_named_object() {
+    // WP10.1c: the world of a recorded game (`scenario/game.rs`, also the tournament's) is stepped once where it is
+    // built; a named object the start commands did not make is refused there, naming it.
+    let temp = common::TempDir::new("unbound_game");
+    let dir = temp.path().to_path_buf();
+    let assets = scenario_path("..");
+    let mission = scenario_path("trigger_hold_defs/mission_unbound.ron");
+    let text = |match_path: &std::path::Path| {
+        format!(
+            "Scenario(name: \"recorded_unbound\", seed: 1, map: (width: 96, height: 96), \
+             game: Some((assets: \"{}\", match_path: \"{}\", speed_raw: 98304)), ticks: 20, recorded: [])",
+            assets.display().to_string().replace('\\', "/"),
+            match_path.display().to_string().replace('\\', "/")
+        )
+    };
+    let write = |name: &str, match_path: &std::path::Path| {
+        let file = dir.join(name);
+        std::fs::write(&file, text(match_path)).unwrap();
+        Scenario::load(&file).unwrap()
+    };
+    let e = match write("unbound.ron", &mission).build_world() {
+        Ok(_) => panic!("a named object the start commands did not make is refused"),
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        e.contains("\"hq\"") && e.contains("not made by the start commands"),
+        "{e}"
+    );
+    // The mission that is right builds.
+    let good = scenario_path("trigger_hold_defs/mission.ron");
+    let w = write("good.ron", &good).build_world().unwrap();
+    assert_eq!(w.tick(), Tick(1));
+}
+
 // ---- trigger_ford ---------------------------------------------------------------------------------
 
 /// The ticks in which the persistent trigger counted a crossing: the walker (slot 1) reaches column 64,

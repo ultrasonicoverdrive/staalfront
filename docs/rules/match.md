@@ -7,7 +7,7 @@ simulation**, a **match file** (one map, two players, what each starts with), a 
 match file over (starting objects and players move into the scenario, and the fixed rule becomes one goal
 among others). It is not an AI either: that is phase 9.
 
-Code: `crates/sf_sim/src/outcome.rs` (the rule), `crates/sf_data/src/match_def.rs` (the file),
+Code: `crates/sf_sim/src/outcome.rs` (the rule), `crates/sf_data/src/mission.rs` (the file, read as a `MissionDef` since WP10.1c; the old `match_def.rs` is gone),
 `crates/sf_bridge/src/lib.rs` (`match_rules`, `match_commands`, ...), `crates/sf_game/src/matchplay.rs`
 and `match_view.rs` (the game mode and the banner). Data: `assets/matches/m1.ron`, `assets/maps/m1`,
 `assets/config/match_look.ron`. Scenario: `assets/scenarios/match.ron`.
@@ -94,7 +94,7 @@ such world as a literal.
 
 ## The match file
 
-`assets/matches/m1.ron` (`sf_data::match_def::MatchDef`, checked when it is read and against the unit
+`assets/matches/m1.ron` (`sf_data::mission::MissionDef`, since WP10.1c the one type that reads it, checked when it is read and against the unit
 definitions and the map):
 
 | Field | Meaning |
@@ -106,7 +106,7 @@ definitions and the map):
 | per player: `credits` | the credits it starts with, 0 to a billion (the money rules' limit). |
 | per player: `objects` | `(role, cell)` in the order they enter the world; a structure's footprint is anchored on `cell` (smallest x and y), a unit stands in the middle of it. Objects, neutrals and vessels cannot start a match. |
 
-`MatchDef::check` refuses a role that does not exist, a role not open to the player's faction, an object
+`MissionDef::check` refuses a role that does not exist, a role not open to the player's faction, an object
 that lies (with its footprint) outside the map, two structures that overlap and (WP7.7) **a player that starts
 without a construction centre** (a structure of the function `Anchor`): the defeat rule would defeat it before it
 began, so the file is wrong (`a_player_without_a_construction_center_is_a_load_error`). Every loader calls
@@ -143,14 +143,14 @@ four riflemen and tank (the harvester did not count).
 
 ## Controllers (WP9.1d)
 
-Each player of a match file has a `controller` (`sf_data::match_def::Controller`). Left out it is `Standard`, which is what every file meant
+Each player of a match file has a `controller` (`sf_data::mission::Controller`). Left out it is `Standard`, which is what every file meant
 before: the player with the id of the game's local player (0) is the human at the keyboard and every other player is **static** (above). `Ai(profile:
 "normal")` makes the player a computer opponent (`sf_ai`) with the profile `assets/ai/<profile>.ron`; the game's sim thread thinks for it
 (`docs/rules/ai.md`, "In the game"). Checked when the file is read: the profile is a plain name (lower-case letters, digits and `_`);
 `matchplay::check`: the local player cannot be an AI; `matchplay::ais`: the profile file exists and fits the player's faction, the error names the
-player and the profile. An AI player needs a construction centre like every player (`MatchDef::check`). `m1.ron` and every frozen copy of it have no
+player and the profile. An AI player needs a construction centre like every player (`MissionDef::check`). `m1.ron` and every frozen copy of it have no
 `controller` and are unchanged; `assets/matches/m1_ai.ron` is the first match with an AI, started with `sf_game --match m1_ai`. Pinned in
-`match_def.rs` (`the_controller_defaults_to_standard_...`, `the_shipped_match_with_an_ai_is_pinned`, `an_ai_controller_is_read_and_its_profile_name_is_checked`)
+`crates/sf_data/tests/match_files.rs` (`the_controller_defaults_to_standard_...`, `the_shipped_match_with_an_ai_is_pinned`, `an_ai_controller_is_read_and_its_profile_name_is_checked`)
 and `matchplay.rs` (`the_local_player_cannot_be_an_ai`, `the_ais_come_from_the_controllers_and_a_missing_profile_is_named`,
 `the_match_seed_reaches_the_ai_and_a_profile_without_the_faction_is_refused`).
 
@@ -274,7 +274,7 @@ must be left out.
 | `crates/sf_sim/tests/outcome.rs` (18) | the rules are refused when wrong, and without a construction centre kind in the building table; only a standing construction centre keeps a player in (a barn, armed units, a harvester and an object do not); the last player standing wins in the tick of the last defeat; a simultaneous end is a draw; three players; nobody is defeated before everyone has a construction centre; a world with a player who never has one has no result; once decided never changes; a construction centre shot down defeats its owner in the tick it died; **selling it defeats the player at once, selling another structure does not**; **a construction centre under construction does not count until it is complete**; independent of spawn order; the defeats and result are in the checksum; a world without match rules has no section (literal pinned, as before WP7.7). |
 | `crates/sf_sim/tests/sight_gate.rs` (6), `vision/tests.rs` (3 new) | the edge test of the gate: a tower at squared distance 26 (sight 5, reach 5) is picked, a two-cell structure too, what is out of reach is not; a unit is seen through a neighbour cell its body reaches and not otherwise; the sight alone (side yes, corner no, clipped at the map border). |
 | `tools/sf_headless/tests/match_m1.rs` (13) | the pinned checksum and the pins of the gate off and without vision; the starting objects in the order of the file (12, the construction centre last); the win tick 6238, nothing decided before it; the deciding blow is the construction centre while the opponent still has its barracks; nothing changes in the 762 ticks after; the gate parts the worlds at 4692; the same game without the rules differs only by the section; the opponent stays put, fires back and never gains an entity; the tower fires (WP6.7); the harvest pays; the committed map is what the generator draws. |
-| `crates/sf_data` (`match_def`, `match_look`), `crates/sf_bridge/tests/match_def.rs` | the file's shape and checks; the shipped file pinned as literals; each number arrives in the world as itself (distinct values). |
+| `crates/sf_data` (`mission`, `tests/match_files.rs`, `match_look`), `crates/sf_bridge/tests/match_file.rs` | the file's shape and checks; the shipped file pinned as literals; each number arrives in the world as itself (distinct values). |
 | `crates/sf_game` (`match_view`, `args`, `tests/match_screenshot.rs`) | the standing from the winner, the clock, the words from the look; the flag; the real renderer. |
 
 Twelve mutations of WP7.6 (rows 1, 4, 5 and 7 are about the old rule and are superseded by the table after this one), each applied in a scratch copy of the tree and reverted:
