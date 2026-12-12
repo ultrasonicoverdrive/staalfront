@@ -176,6 +176,9 @@ pub enum ConfigError {
     /// The money rules were given without storage rules, twice, after the start, with a price per
     /// unit of ore outside 1 to 1000, a starting sum above a billion, or a player twice (WP7.4).
     Money,
+    /// The income bonus was given without money rules, twice, after the start, for a player twice
+    /// or without a faction, or with a permille outside 1 to 1000 (WP9.4b-1).
+    IncomeBonus,
     /// The production rules were given twice, after the start, before the unit or building
     /// table, with numbers out of bounds or a table that does not fit the unit and building
     /// tables; or a unit or building table was given after them (WP6.5).
@@ -271,6 +274,10 @@ impl fmt::Display for ConfigError {
             ConfigError::Money => {
                 "the money rules must be given once, after the storage rules and before the world starts, \
                  with a price per unit of ore from 1 to 1000, at most a billion starting credits and each player once"
+            }
+            ConfigError::IncomeBonus => {
+                "the income bonus must be given once, after the money rules and before the world starts, \
+                 for players with a faction, each once, from 1 to 1000 permille"
             }
             ConfigError::Production => {
                 "the production rules must be given once, before the world starts, after the unit and building \

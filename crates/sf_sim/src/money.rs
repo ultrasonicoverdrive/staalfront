@@ -32,6 +32,10 @@ pub const MAX_STARTING_CREDITS: u64 = 1_000_000_000;
 /// Most credits one unit of ore can be worth.
 pub const MAX_CREDITS_PER_ORE: u32 = 1000;
 
+/// Most income bonus a player can have, in permille of the ore's worth (WP9.4b-1): at most
+/// doubled.
+pub const MAX_INCOME_PERMILLE: u32 = 1000;
+
 /// The money rules of a world.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MoneyRules {
@@ -93,6 +97,45 @@ impl World {
             }
             _ => Err(ConfigError::Money),
         }
+    }
+
+    /// The same world with an income bonus (WP9.4b-1): each `(player, permille)` earns
+    /// `permille / 1000` more credits than the ore it unloads at a refinery is worth, exactly:
+    /// the extra on the first `d` units delivered is `d * price * permille / 1000` in integers,
+    /// so what a delivery adds is the difference of that function and nothing is carried over.
+    /// `ore_delivered` and the statistics stay in units of ore. Call it after
+    /// [`World::with_money`] and before the world starts. Refused with
+    /// [`ConfigError::IncomeBonus`] without money rules, after the start, given twice, for a player
+    /// listed twice or without a faction ([`World::with_player_factions`]), or with a permille
+    /// outside `1..=MAX_INCOME_PERMILLE`. An empty list changes nothing. A world without it
+    /// builds and hashes as before.
+    pub fn with_income_bonus(mut self, bonus: &[(PlayerId, u32)]) -> Result<World, ConfigError> {
+        let mut list = bonus.to_vec();
+        list.sort_unstable_by_key(|&(p, _)| p);
+        let bad = self.money.is_none()
+            || self.tick != crate::ids::Tick::ZERO
+            || self.entities.len() != 0
+            || !self.queue.is_empty()
+            || list.windows(2).any(|p| p[0].0 == p[1].0)
+            || list
+                .iter()
+                .any(|&(p, m)| m == 0 || m > MAX_INCOME_PERMILLE || self.faction_of(p).is_none());
+        match self.harvest.as_deref_mut() {
+            Some(h) if !bad && h.income_bonus().is_empty() => {
+                h.set_income_bonus(&list);
+                Ok(self)
+            }
+            _ => Err(ConfigError::IncomeBonus),
+        }
+    }
+
+    /// The income bonus of `player` in permille; zero when it has none.
+    pub fn income_bonus(&self, player: PlayerId) -> u32 {
+        self.harvest.as_deref().map_or(0, |h| {
+            let list = h.income_bonus();
+            list.binary_search_by_key(&player, |&(p, _)| p)
+                .map_or(0, |k| list[k].1)
+        })
     }
 
     /// Whether the world was given money rules ([`World::with_money`]).

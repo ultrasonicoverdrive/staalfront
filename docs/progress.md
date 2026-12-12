@@ -4396,6 +4396,13 @@ Band B (decision Tijmen, 08-12-2026): hard beats normal 75 to 85 %, normal beats
 * **Re-pinned** (cause: the profile numbers; the old profile copies restored give the old values): `ai_vs_passive_easy` `0x2924_7b8d_473a_1436` to `0x3254_626e_cd1e_c269` (win at 12,167, was 13,256), `ai_vs_passive_hard` `0x79df_508d_0b28_81dc` to `0x82b8_3c5f_f23a_30b5` (win at 15,554, was 9,093). The other 47 CI scenarios did not move.
 * **Gaps.** The hard result depends on `think_interval` and `max_wait` together and is not monotone in the think interval; hard's interval reaches over 85 %; mirror games not re-measured; the unfair level (WP9.4b) is still open; not played by a person.
 
+### WP9.4b-1 notes: the income bonus in the simulation, off everywhere (12-12-2026)
+
+* **Built.** `World::with_income_bonus(&[(PlayerId, u32)])` (`money.rs`), the credit rule in `Harvest::credit` (cumulative `f(delivered + n) - f(delivered)`, `u128`, no new state), the digest and section-`V` checksum bytes only when on, `ConfigError::IncomeBonus`, `MAX_INCOME_PERMILLE`. Rules in `docs/rules/economy.md` "The income bonus", `save.md`, `ai.md` "The fence". About 90 lines of mechanism and 190 of tests, docs apart.
+* **Tests** (`crates/sf_sim/tests/money.rs`, 8 new, 23 in the file, plus one in `production.rs`): the refusals, the closed form on every tick for four price/permille pairs, a save in the middle of an unload restored (equal checksums for 800 ticks, equal bytes, `SaveError::Rules` for none, another permille, another player), and a literal pin of the digest and checksum of a world without the call (measured on main 71d7dc5 with the source of main, then unchanged), the digest and checksum pinned with the bonus on for one and for two players, starting money and construction payments without the bonus, the closed form over at least 300 unloads, the overshoot of a full store bounded by one bite's bonus, and in `production.rs` payments and refunds untouched by the bonus.
+* **No pin moved**, no host calls it: no change in `sf_game`, `sf_headless`, `sf_bridge` or `sf_data`. The plan note of 12-12-2026 holds the split and the target band (85 to 95 %).
+* **Gaps.** The headless round trip (`savefile` write/load, `run::replay_log`) for the unfair level, the data file, the hosts, the level and the tuning are WP9.4b-2. `Harvest::rules_edit_for_test` has case 30 for the bonus. The `entities.len() != 0` refusal of `with_income_bonus` is covered only through the tick check, not on its own.
+
 ### WP11.7f-0 notes: clips and a rifle for the MakeHuman rifleman (10-12-2026)
 
 Render and asset side only: no `sf_sim`, checksum, `.expected` or save change; no role of `unit_defs.ron` names the figure.

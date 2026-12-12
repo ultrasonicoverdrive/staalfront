@@ -4,7 +4,7 @@
 //! ore delivered per player and, with storage rules, the store and the capacity of every player.
 //! Derived: the claims on ore cells (the inverse of the harvesters' claimed cells) and `live` (the
 //! bound slots, ascending). Rules: the numbers, the harvester and dock kinds, the storage table and
-//! the price, in the rules digest ([`Harvest::write_rules`]).
+//! the price and the income bonus (WP9.4b-1, only when on), in the rules digest ([`Harvest::write_rules`]).
 
 use sf_math::bytes::{ByteReader, ByteWriter};
 
@@ -68,7 +68,7 @@ fn side_of(tag: u8) -> Option<Side> {
 
 impl Harvest {
     /// The rules for the rules digest: every harvest number, the harvester kinds and, with storage,
-    /// the capacity table and the price of a unit of ore. Destructured without `..`: a new rule
+    /// the capacity table, the price of a unit of ore and (only when on) the income bonus. Destructured without `..`: a new rule
     /// fails to compile until it is hashed.
     pub(crate) fn write_rules(&self, h: &mut Fnv1a64) {
         let Harvest {
@@ -156,6 +156,7 @@ impl Harvest {
                     // State.
                     stored: _,
                     price,
+                    income,
                     capacity: _,
                 } = s;
                 h.write_u8(1);
@@ -165,6 +166,16 @@ impl Harvest {
                     h.write_u32(n);
                 }
                 h.write_u32(*price);
+                // The income bonus (WP9.4b-1): only when on, so a world without it digests as
+                // before.
+                if !income.is_empty() {
+                    h.write_bytes(b"income");
+                    h.write_u64(income.len() as u64);
+                    for &(player, permille) in income {
+                        h.write_u8(player.0);
+                        h.write_u32(permille);
+                    }
+                }
             }
             None => h.write_u8(0),
         }
@@ -271,6 +282,8 @@ impl Harvest {
                 table: _,
                 per_def: _,
                 price: _,
+                // A rule: in the rules digest (`write_rules`).
+                income: _,
                 stored,
                 capacity,
             } = s;
@@ -621,10 +634,11 @@ impl Harvest {
     }
 
     /// The number of rules [`Harvest::rules_edit_for_test`] can change.
-    pub(crate) const RULE_EDITS: u8 = 30;
+    pub(crate) const RULE_EDITS: u8 = 31;
 
     /// Changes one rule (save tests): 0 to 25 the harvest numbers (25 is `max_tries`), 26 the
-    /// harvester kinds, 27 a storage kind, 28 a storage capacity, 29 the price of a unit of ore.
+    /// harvester kinds, 27 a storage kind, 28 a storage capacity,
+    /// 29 the price of a unit of ore, 30 an income bonus for the first player.
     pub(crate) fn rules_edit_for_test(&mut self, which: u8) {
         let HarvestRules {
             capacity,
@@ -687,6 +701,7 @@ impl Harvest {
             27 => self.storage.as_mut().unwrap().table[0].0 = Kind(998),
             28 => self.storage.as_mut().unwrap().table[0].1 += 1,
             29 => self.storage.as_mut().unwrap().price += 1,
+            30 => self.storage.as_mut().unwrap().income.push((PlayerId(0), 1)),
             k => *numbers.into_iter().nth(usize::from(k)).unwrap() += 1,
         }
     }
