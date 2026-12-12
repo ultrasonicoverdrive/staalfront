@@ -156,6 +156,7 @@ impl Harvest {
                     // State.
                     stored: _,
                     price,
+                    income,
                     capacity: _,
                 } = s;
                 h.write_u8(1);
@@ -165,6 +166,16 @@ impl Harvest {
                     h.write_u32(n);
                 }
                 h.write_u32(*price);
+                // The income bonus (WP9.4b-1): only when on, so a world without it digests as
+                // before.
+                if !income.is_empty() {
+                    h.write_bytes(b"income");
+                    h.write_u64(income.len() as u64);
+                    for &(player, permille) in income {
+                        h.write_u8(player.0);
+                        h.write_u32(permille);
+                    }
+                }
             }
             None => h.write_u8(0),
         }
@@ -271,6 +282,8 @@ impl Harvest {
                 table: _,
                 per_def: _,
                 price: _,
+                // A rule: in the rules digest (`write_rules`).
+                income: _,
                 stored,
                 capacity,
             } = s;

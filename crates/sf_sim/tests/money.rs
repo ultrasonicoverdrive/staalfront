@@ -8,11 +8,12 @@
 //! (2 x 2, radius 12) and player 1 its anchor on (30, 40).
 
 use sf_math::{Fx, Vec2};
+use sf_sim::save::SaveError;
 use sf_sim::{
     BuildingFunction, BuildingStats, BuildingTable, Cell, Command, ConfigError, EntityId,
-    Footprint, HarvestRules, HarvestStage, Kind, MAX_CREDITS_PER_ORE, MAX_STARTING_CREDITS,
-    MoneyRules, OreRules, PlayerId, Side, Terrain, TerrainDef, TerrainFlags, TerrainId, UnitStats,
-    UnitTable, World, WorldConfig, per_tick, tick_cost,
+    Footprint, HarvestRules, HarvestStage, Kind, MAX_CREDITS_PER_ORE, MAX_INCOME_PERMILLE,
+    MAX_STARTING_CREDITS, MoneyRules, OreRules, PlayerId, Side, Terrain, TerrainDef, TerrainFlags,
+    TerrainId, UnitStats, UnitTable, World, WorldConfig, per_tick, tick_cost,
 };
 
 const GRASS: u8 = 0;
@@ -610,3 +611,207 @@ fn the_same_run_gives_the_same_checksums_and_credits_change_them() {
     assert_eq!(run_one(1000), run_one(1000));
     assert_ne!(run_one(1000).0, run_one(1001).0);
 }
+
+// ---- the income bonus (WP9.4b-1) ------------------------------------------------------------
+
+/// The world before it starts: money (`price` a unit, 0 starting credits), then the bonus when
+/// given.
+fn unstarted_bonus(price: u32, bonus: Option<&[(PlayerId, u32)]>) -> World {
+    let w = stored(2000)
+        .with_money(
+            MoneyRules {
+                credits_per_ore: price,
+            },
+            &[],
+        )
+        .unwrap();
+    match bonus {
+        Some(b) => w.with_income_bonus(b).unwrap(),
+        None => w,
+    }
+}
+
+/// Anchors, a refinery and one harvester of player 0 on the world, one step taken.
+fn start_mining(mut w: World) -> World {
+    place(&mut w, P0, ANCHOR, (30, 6));
+    place(&mut w, P1, ANCHOR, (30, 40));
+    place(&mut w, P0, REFINERY, (6, 20));
+    spawn_harvester(&mut w, (14, 22));
+    w.step();
+    w
+}
+
+/// The closed form the rule is written as: `d * price * permille / 1000` credits on top of the
+/// `d * price` the ore is worth. Written out here on purpose, not taken from the game.
+fn closed_form(d: u64, price: u64, permille: u64) -> u64 {
+    d * price + d * price * permille / 1000
+}
+
+#[test]
+fn the_income_bonus_is_given_once_after_money_and_before_the_start() {
+    let bonus = [(P0, 500)];
+    // Without money rules (storage only).
+    assert_eq!(
+        stored(100).with_income_bonus(&bonus).unwrap_err(),
+        ConfigError::IncomeBonus
+    );
+    // Twice.
+    let once = unstarted_bonus(1, Some(&bonus));
+    assert_eq!(once.income_bonus(P0), 500);
+    assert_eq!(once.income_bonus(P1), 0);
+    assert_eq!(
+        once.with_income_bonus(&bonus).unwrap_err(),
+        ConfigError::IncomeBonus
+    );
+    // After the start.
+    let mut started = unstarted_bonus(1, None);
+    started.step();
+    assert_eq!(
+        started.with_income_bonus(&bonus).unwrap_err(),
+        ConfigError::IncomeBonus
+    );
+    // A player twice, an unknown player (no faction), a permille of 0 and one above the limit.
+    for bad in [
+        vec![(P0, 100), (P0, 200)],
+        vec![(PlayerId(5), 100)],
+        vec![(P0, 0)],
+        vec![(P0, MAX_INCOME_PERMILLE + 1)],
+    ] {
+        assert_eq!(
+            unstarted_bonus(1, None)
+                .with_income_bonus(&bad)
+                .unwrap_err(),
+            ConfigError::IncomeBonus,
+            "{bad:?}"
+        );
+    }
+    // The limits themselves and the order of the list are fine; the list is kept ascending.
+    assert_eq!(MAX_INCOME_PERMILLE, 1000);
+    let both = unstarted_bonus(1, Some(&[(P1, 1000), (P0, 1)]));
+    assert_eq!((both.income_bonus(P0), both.income_bonus(P1)), (1, 1000));
+    assert_eq!(
+        both.rules_digest(),
+        unstarted_bonus(1, Some(&[(P0, 1), (P1, 1000)])).rules_digest()
+    );
+    // An empty list is nothing: it hashes as no call and leaves room for a real one.
+    let empty = unstarted_bonus(1, Some(&[]));
+    assert_eq!(
+        empty.rules_digest(),
+        unstarted_bonus(1, None).rules_digest()
+    );
+    assert!(empty.with_income_bonus(&bonus).is_ok());
+}
+
+/// Credits follow the closed form on every tick of a long run (no drift), at a price and permille
+/// that leave a remainder at nearly every unload; the ore counter stays in units of ore, and a
+/// player without a bonus is paid the plain price.
+#[test]
+fn the_bonus_follows_the_closed_form_on_every_tick_without_drift() {
+    for (price, permille) in [(3u32, 333u32), (1, 1), (2, 1000), (7, 999)] {
+        let mut w = start_mining(unstarted_bonus(price, Some(&[(P0, permille)])));
+        let mut seen_remainder = false;
+        let mut last = 0;
+        for _ in 0..4000 {
+            w.step();
+            let d = w.ore_delivered(P0);
+            assert_eq!(
+                w.credits(P0),
+                closed_form(d, u64::from(price), u64::from(permille)),
+                "price {price}, permille {permille}, delivered {d}"
+            );
+            seen_remainder |= d != last && d * u64::from(price * permille) % 1000 != 0;
+            last = d;
+        }
+        assert!(last >= 100, "enough ore went through: {last}");
+        assert!(seen_remainder || permille == 1000);
+        assert_eq!(w.credits(P1), 0);
+    }
+    // The same run without the bonus pays the plain price, and with the bonus on player 1 only,
+    // player 0 is paid the plain price as well.
+    for bonus in [None, Some(&[(P1, 500)][..])] {
+        let mut w = start_mining(unstarted_bonus(3, bonus));
+        run(&mut w, 1500);
+        assert!(w.ore_delivered(P0) > 0);
+        assert_eq!(w.credits(P0), 3 * w.ore_delivered(P0));
+    }
+}
+
+/// A save in the middle of an unload, at a tick where the bonus of the whole units delivered has
+/// a remainder, restores onto a fresh world with the same bonus: the same checksum on every
+/// tick after, and the same bytes at the end.
+#[test]
+fn a_save_in_the_middle_of_an_unload_restores_to_the_same_run() {
+    let build = |bonus: Option<&[(PlayerId, u32)]>| unstarted_bonus(3, bonus);
+    let bonus = [(P0, 333)];
+    let mut w = start_mining(build(Some(&bonus)));
+    // Part way through the second unload: something delivered, the harvester still unloading.
+    // (A load is 100 units and a bite 20, so a delivered count that is not a multiple of 100 is
+    // part way through an unload.)
+    run_until(&mut w, 3000, |w| {
+        let d = w.ore_delivered(P0);
+        d >= 140 && d % 100 != 0
+    });
+    assert_ne!(w.ore_delivered(P0) * 3 * 333 % 1000, 0);
+    let bytes = w.save().unwrap();
+    let mut back = World::restore(build(Some(&bonus)), &bytes).unwrap();
+    assert_eq!(back.checksum(), w.checksum());
+    assert_eq!(back.credits(P0), w.credits(P0));
+    for _ in 0..800 {
+        w.step();
+        back.step();
+        assert_eq!(back.checksum(), w.checksum(), "tick {}", w.tick().0);
+    }
+    assert_eq!(back.save().unwrap(), w.save().unwrap());
+    assert!(w.ore_delivered(P0) > 140);
+    // The bonus is a rule: a world without it, or with another permille, refuses the save.
+    assert_eq!(
+        World::restore(build(None), &bytes).unwrap_err(),
+        SaveError::Rules
+    );
+    for other in [[(P0, 334)], [(P0, 1)]] {
+        assert_eq!(
+            World::restore(build(Some(&other)), &bytes).unwrap_err(),
+            SaveError::Rules
+        );
+    }
+    assert_eq!(
+        World::restore(build(Some(&[(P1, 333)])), &bytes).unwrap_err(),
+        SaveError::Rules
+    );
+    // And a save of a world without the bonus does not restore onto one with it.
+    let plain = start_mining(build(None)).save().unwrap();
+    assert_eq!(
+        World::restore(build(Some(&bonus)), &plain).unwrap_err(),
+        SaveError::Rules
+    );
+}
+
+/// A world built without the call hashes as before WP9.4b-1: the literals are the digest of the
+/// unstarted world and the checksum after a run in which player 0 delivers ore (the value on main
+/// before this WP). The bonus, when on, moves both, and another permille moves them again.
+#[test]
+fn a_world_without_the_bonus_hashes_as_before() {
+    let plain = unstarted_bonus(3, None);
+    assert_eq!(plain.rules_digest(), DIGEST_WITHOUT);
+    let mut w = start_mining(plain);
+    run(&mut w, 600);
+    assert!(w.ore_delivered(P0) > 0);
+    assert_eq!(w.checksum(), CHECKSUM_WITHOUT);
+    let mut sums = Vec::new();
+    for permille in [1u32, 333] {
+        let on = unstarted_bonus(3, Some(&[(P0, permille)]));
+        assert_ne!(on.rules_digest(), DIGEST_WITHOUT);
+        let mut w = start_mining(on);
+        let before = w.checksum();
+        run(&mut w, 600);
+        assert_ne!(w.checksum(), CHECKSUM_WITHOUT);
+        sums.push((before, w.checksum()));
+    }
+    assert_ne!(sums[0], sums[1]);
+    // At the start (nothing delivered) the bonus is already in the checksum: it is a rule.
+    let off_start = start_mining(unstarted_bonus(3, None)).checksum();
+    assert_ne!(sums[0].0, off_start);
+}
+
+const DIGEST_WITHOUT: u64 = 0;
+const CHECKSUM_WITHOUT: u64 = 0;

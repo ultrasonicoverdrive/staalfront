@@ -454,9 +454,28 @@ struct Storage {
     stored: Vec<(PlayerId, u64)>,
     /// Credits one unit of ore is worth (WP7.4): 1 without money rules.
     price: u32,
+    /// The income bonus per player in permille (`1..=1000`, ascending, no duplicates), set by
+    /// `World::with_income_bonus`; empty = off. A rule: in the rules digest and the section-V
+    /// checksum only when not empty, so a world without it hashes as before.
+    income: Vec<(PlayerId, u32)>,
     /// The capacity per player (ascending), summed over the standing buildings in the sync pass
     /// of this tick.
     capacity: Vec<(PlayerId, u64)>,
+}
+
+/// The bonus credits on the first `d` units of ore delivered: `d * price * permille / 1000`
+/// (WP9.4b-1, `docs/rules/economy.md`). In `u128`: the product is below 2^64 * 2^32 * 2^10 =
+/// 2^106, so it cannot overflow.
+fn bonus_total(d: u64, price: u32, permille: u32) -> u128 {
+    u128::from(d) * u128::from(price) * u128::from(permille) / 1000
+}
+
+/// What the bonus adds for the delivery that takes the counter from `before` to `after`: the
+/// difference of the closed form, so the sum over any split of the deliveries is the closed form
+/// of the total and no remainder is kept in the state. Clamped to `u64`.
+fn bonus_between(before: u64, after: u64, price: u32, permille: u32) -> u64 {
+    let extra = bonus_total(after, price, permille) - bonus_total(before, price, permille);
+    u64::try_from(extra).unwrap_or(u64::MAX)
 }
 
 fn add_to(v: &mut Vec<(PlayerId, u64)>, player: PlayerId, n: u64) {
@@ -540,6 +559,7 @@ impl Harvest {
             per_def,
             stored: Vec::new(),
             price: 1,
+            income: Vec::new(),
             capacity: Vec::new(),
         });
     }
@@ -555,6 +575,19 @@ impl Harvest {
                 add_to(&mut s.stored, player, n);
             }
         }
+    }
+
+    /// Turns the income bonus on (`World::with_income_bonus` has checked the list: ascending,
+    /// no duplicates, permille in `1..=1000`, known players, money on, world not started).
+    pub(crate) fn set_income_bonus(&mut self, bonus: &[(PlayerId, u32)]) {
+        if let Some(s) = &mut self.storage {
+            s.income = bonus.to_vec();
+        }
+    }
+
+    /// The income bonus list (`World::with_income_bonus`); empty = off.
+    pub(crate) fn income_bonus(&self) -> &[(PlayerId, u32)] {
+        self.storage.as_ref().map_or(&[], |s| &s.income)
     }
 
     /// Takes `n` credits out of the store of `player` if it holds that many; `false` and nothing
@@ -631,9 +664,16 @@ impl Harvest {
     }
 
     fn credit(&mut self, player: PlayerId, n: u64) {
+        let before = self.delivered(player);
         add_to(&mut self.delivered, player, n);
+        let after = self.delivered(player);
         if let Some(s) = &mut self.storage {
-            add_to(&mut s.stored, player, n.saturating_mul(u64::from(s.price)));
+            let mut credits = n.saturating_mul(u64::from(s.price));
+            if let Ok(k) = s.income.binary_search_by_key(&player, |&(p, _)| p) {
+                let permille = s.income[k].1;
+                credits = credits.saturating_add(bonus_between(before, after, s.price, permille));
+            }
+            add_to(&mut s.stored, player, credits);
         }
     }
 
@@ -1675,6 +1715,15 @@ impl Harvest {
         }
         hash_pairs(h, &s.stored);
         hash_pairs(h, &s.capacity);
+        // The income bonus (WP9.4b-1): only when on, so a world without it hashes as before.
+        if !s.income.is_empty() {
+            h.write_bytes(b"income");
+            h.write_u64(s.income.len() as u64);
+            for &(player, permille) in &s.income {
+                h.write_u8(player.0);
+                h.write_u32(permille);
+            }
+        }
     }
 
     pub(crate) fn write_hash(&self, h: &mut Fnv1a64) {
