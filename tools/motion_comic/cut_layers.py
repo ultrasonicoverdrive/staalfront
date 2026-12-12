@@ -26,7 +26,7 @@ Usage:
       result is used instead of running rembg (rembg is the only step that needs a model).
   python cut_layers.py fg OUT.png SEED
   python cut_layers.py shrink SET.png OUT.png
-      quantises an existing set (BG_PNGQUANT); this is how the nine F1-M01 layers got under
+      quantises an existing set (BG_PNGQUANT); this is how the three F1-M01 sets got under
       the budget (the set before it is in git at f1ecadc).
   python cut_layers.py plain FIGURES.png PLATE.png OUT_PREFIX
       the pipeline for NEW briefings (tools/motion_comic/README.md): the figures were generated
@@ -50,8 +50,6 @@ from PIL import Image
 
 W, H = 1920, 1080
 
-# pngquant arguments per panel (by the output file name); p2 needs 128 colours to stay under
-# the size of the file it replaced.
 # The sets are quantised too (the budget of 6 MiB per briefing, decision 12-12-2026): fewer
 # colours than the film grain asks for, and only a light dither, which is what measured best for
 # bytes and for error (README, "Image budget"). The engine reads 8-bit RGB/RGBA, so the result
@@ -62,6 +60,8 @@ BG_PNGQUANT = ["--quality", "70-90", "--floyd=0.3", "256"]
 # background grey; at or below LO fully clear, at or above HI fully solid, linear between.
 PLAIN_LO, PLAIN_HI = 12, 40
 
+# pngquant arguments per panel (by the output file name); p2 needs 128 colours to stay under
+# the size of the file it replaced.
 CHARS_PNGQUANT = {
     "p1_table": ["--quality", "80-95"],
     "p2_radio": ["128"],
@@ -76,14 +76,14 @@ def rembg_cut(src):
     return remove(im, session=new_session("isnet-general-use"), alpha_matting=True)
 
 
-def quantise(img, dst, args, mode):
+def quantise(img, dst, args, mode, fallback=False):
     """pngquant `img` (a PIL image) with `args`, then save as 8-bit `mode` ("RGB" or "RGBA")."""
     with tempfile.TemporaryDirectory() as tmp:
         clean = os.path.join(tmp, "clean.png")
         quant = os.path.join(tmp, "quant.png")
         img.save(clean, optimize=True)
         run = subprocess.run(["pngquant", *args, "--force", "--output", quant, clean])
-        if run.returncode == 99:  # the quality floor could not be met: keep the picture, say so
+        if fallback and run.returncode == 99:  # sets only: the quality floor could not be met: keep the picture, say so
             print(f"warning: {dst}: pngquant could not reach the quality floor of {args}; using 256 colours", file=sys.stderr)
             run = subprocess.run(["pngquant", "256", "--force", "--output", quant, clean])
         run.check_returncode()
@@ -111,11 +111,11 @@ def bg_file(src, raw, dst):
     mf = cv2.GaussianBlur(near, (0, 0), 1)[:, :, None] / 255.0
     out = np.rint(img * (1 - mf) + fill * mf).astype(np.uint8)
     out[mf[:, :, 0] == 0] = img[mf[:, :, 0] == 0]
-    quantise(Image.fromarray(out[:, :, ::-1]), dst, BG_PNGQUANT, "RGB")
+    quantise(Image.fromarray(out[:, :, ::-1]), dst, BG_PNGQUANT, "RGB", fallback=True)
 
 
 def shrink(src, dst):
-    quantise(Image.open(src).convert("RGB"), dst, BG_PNGQUANT, "RGB")
+    quantise(Image.open(src).convert("RGB"), dst, BG_PNGQUANT, "RGB", fallback=True)
 
 
 def plain(figures, plate, prefix):
@@ -133,7 +133,7 @@ def plain(figures, plate, prefix):
     out[:, :, 3] = np.rint(alpha * 255).astype(np.uint8)
     out[out[:, :, 3] == 0, :3] = 0
     quantise(Image.fromarray(out, "RGBA"), f"{prefix}_chars.png", ["--quality", "80-95"], "RGBA")
-    quantise(Image.open(plate).convert("RGB").resize((W, H), Image.LANCZOS), f"{prefix}_bg.png", BG_PNGQUANT, "RGB")
+    quantise(Image.open(plate).convert("RGB").resize((W, H), Image.LANCZOS), f"{prefix}_bg.png", BG_PNGQUANT, "RGB", fallback=True)
 
 
 def cut(src, prefix, rembg_out=None):

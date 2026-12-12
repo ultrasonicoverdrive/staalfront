@@ -48,9 +48,11 @@ All steps are in the script (its docstring has the settings):
 * `fg`: a soft dark vignette in one colour, alpha a smoothstep of the distance from the centre (no steps, no
   noise; a noise haze was tried and showed as grey blotches over the faces). The seed only shifts the centre.
 
-**Reproducibility.** rembg is not installed in the build container, so the check on 11-12-2026 started from the saved
-rembg results of 10-12-2026 (`--rembg-out FILE`; not in the repo): the script then gives the shipped chars and bg
-files byte for byte. A fresh rembg run (another rembg or onnxruntime version) may give a slightly different alpha.
+**Reproducibility.** rembg is not installed in the build container. On 11-12-2026 the script, started from the saved
+rembg results of 10-12-2026 (`--rembg-out FILE`; not in the repo), gave the then-shipped chars and bg files byte for
+byte. The sets have been quantised since (WP12.7-1), so `cut` no longer reproduces the shipped sets by itself:
+`cut_layers.py shrink` on the previous set (git at f1ecadc) gives the shipped set byte for byte with pngquant 3.0.3
+(checked for p1_table). The chars files are unchanged. A fresh rembg run (another rembg or onnxruntime version) may give a slightly different alpha.
 
 Sizes (bytes, WP12.7-0 / now): p1 bg 1,624,361 / 1,117,106, chars 1,051,343 (same), fg 105,785 (same); p2 bg
 1,693,411 / 1,133,103, chars 880,443, fg 105,951; p3 bg 1,912,003 / 1,164,921, chars 487,039, fg 105,979. Together 7.6
@@ -70,7 +72,10 @@ engine reads PNG only (`png` 0.18, no WebP decoder), so the budget is reached wi
   42.9 dB (too big); `--quality 60-85 --floyd=0.3` 0.88 / 0.93 / 0.94 MB, 36.7 / 36.8 / 37.6 dB (smaller, visibly softer
   grain); `--quality 75-95 --floyd=0.3` 1.37 / 1.44 / 1.58 MB, 41.5 / 41.1 / 42.0 dB. The shipped choice is the largest
   quality that fits all three panels with a margin.
-* New briefings are made so that they fit: three panels of about 1.1 MB set, 0.5 to 1 MB figures, 0.1 MB vignette.
+* The budget is per briefing and the test enforces it (all files, subfolders included). F1-M01 fits with sets of about
+  1.1 MB each, but sets of that size plus figures of up to 1 MB per panel would not (about 6.6 MB). A new briefing
+  gets under 6 MiB with a tighter `BG_PNGQUANT` and/or fewer layers (for example no vignette on every panel); the
+  size of a real new briefing is not measured yet.
 
 ## New briefings: the pipeline (decisions 12-12-2026)
 

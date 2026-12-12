@@ -194,23 +194,38 @@ fn the_panels_are_1080p_pictures_with_transparency_where_they_should_have_it() {
 /// `assets/art/motion_comic/<briefing>/` together, in bytes.
 const BRIEFING_BUDGET: u64 = 6 * 1024 * 1024;
 
+/// Bytes of every file under `dir`, subfolders included.
+fn tree_bytes(dir: &Path) -> u64 {
+    fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .map(|f| {
+            let f = f.unwrap();
+            let m = f.metadata().unwrap();
+            if m.is_dir() {
+                tree_bytes(&f.path())
+            } else {
+                m.len()
+            }
+        })
+        .sum()
+}
+
 #[test]
 fn every_briefing_stays_within_the_image_budget() {
     let root = assets().join("art/motion_comic");
     let mut seen = 0;
     for entry in fs::read_dir(&root).unwrap_or_else(|e| panic!("{}: {e}", root.display())) {
-        let dir = entry.unwrap().path();
-        if !dir.is_dir() {
-            continue;
-        }
-        let bytes: u64 = fs::read_dir(&dir)
-            .unwrap()
-            .map(|f| f.unwrap().metadata().unwrap().len())
-            .sum();
-        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        // a loose file next to the briefing folders belongs to no briefing and escapes the budget
+        assert!(
+            path.is_dir(),
+            "{name}: a loose file in assets/art/motion_comic/; put it in a briefing folder"
+        );
+        let bytes = tree_bytes(&path);
         assert!(
             bytes <= BRIEFING_BUDGET,
-            "briefing {name}: its images are {bytes} bytes ({:.2} MiB), the budget is {BRIEFING_BUDGET} (6 MiB); \
+            "briefing {name}: its images (subfolders included) are {bytes} bytes ({:.2} MiB), the budget is {BRIEFING_BUDGET} (6 MiB); \
              quantise the sets (tools/motion_comic/README.md, \"Image budget\")",
             bytes as f64 / (1024.0 * 1024.0)
         );
@@ -377,15 +392,37 @@ fn scene_frames_reports_bad_usage() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+/// `mask` grown by `r` pixels in x and y (a square), as a new mask.
+fn dilate(mask: &[bool], w: usize, h: usize, r: usize) -> Vec<bool> {
+    let mut row = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
+            row[y * w + x] = (a..=b).any(|i| mask[y * w + i]);
+        }
+    }
+    let mut out = vec![false; w * h];
+    for y in 0..h {
+        let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
+        for x in 0..w {
+            out[y * w + x] = (a..=b).any(|j| row[j * w + x]);
+        }
+    }
+    out
+}
+
 #[test]
 fn outside_the_figures_the_set_is_the_canva_original_up_to_the_quantisation() {
     // The inpaint fill is blended in inside the figure (alpha > 20) plus about 5 px (2 px dilation,
     // sigma 1 feather), and the sets are colour-quantised to stay under the image budget
     // (`tools/motion_comic/cut_layers.py`, BG_PNGQUANT): so outside r = 6 px of any pixel with
-    // alpha > 8 the set may differ from the original only by that quantisation. Measured on the
-    // shipped files: the mean of the largest channel difference is 3.3 to 3.9, the largest is 63
-    // and at most 0.07 % of the pixels differ by more than 32. An inpaint fill that reaches
-    // further out (a wider mask) would cost far more than that.
+    // alpha > 8 the set may differ from the original only by that quantisation.
+    // Two checks: all of that area (mean, largest difference, share over 32), and a band right
+    // outside the margin (6 to 14 px), where a blend that reaches too far shows first. Measured on
+    // the shipped files (largest channel difference), area: mean 3.3 to 3.9, largest 63, at most
+    // 0.07 % over 32; band: over 24 at most 93 pixels, over 32 at most 22, largest 42. With a mask
+    // of 13 x 13 instead of 5 x 5 the band has 156 over 24 / 62 over 32 / largest 80 (panel p2),
+    // with 21 x 21 up to 2,492 over 24 and largest 222.
     for panel in ["p1_table", "p2_radio", "p3_junction"] {
         let src =
             image::read_png(&assets().join(format!("source/motion_comic/f1_m01/{panel}.png")))
@@ -396,36 +433,37 @@ fn outside_the_figures_the_set_is_the_canva_original_up_to_the_quantisation() {
         let (w, h) = (src.width as usize, src.height as usize);
         let r = 6usize;
         let fig: Vec<bool> = ch.pixels.chunks_exact(4).map(|p| p[3] > 8).collect();
-        // dilate by r: first along x, then along y
-        let mut row = vec![false; w * h];
-        for y in 0..h {
-            for x in 0..w {
-                let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
-                row[y * w + x] = (a..=b).any(|i| fig[y * w + i]);
-            }
-        }
+        let near = dilate(&fig, w, h, r);
+        let wide = dilate(&fig, w, h, r + 8);
+        let diff = |i: usize| {
+            (0..3)
+                .map(|c| src.pixels[i * 4 + c].abs_diff(bg.pixels[i * 4 + c]))
+                .max()
+                .unwrap()
+        };
         let (mut checked, mut sum, mut over_32, mut worst) = (0usize, 0u64, 0usize, 0u8);
-        for y in 0..h {
-            for x in 0..w {
-                let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
-                if (a..=b).any(|j| row[j * w + x]) {
-                    continue;
-                }
-                checked += 1;
-                let i = (y * w + x) * 4;
-                let d = (0..3)
-                    .map(|c| src.pixels[i + c].abs_diff(bg.pixels[i + c]))
-                    .max()
-                    .unwrap();
-                sum += u64::from(d);
-                over_32 += usize::from(d > 32);
-                worst = worst.max(d);
+        let (mut band, mut band_24, mut band_32, mut band_worst) = (0usize, 0usize, 0usize, 0u8);
+        for i in 0..w * h {
+            if near[i] {
+                continue;
+            }
+            let d = diff(i);
+            checked += 1;
+            sum += u64::from(d);
+            over_32 += usize::from(d > 32);
+            worst = worst.max(d);
+            if wide[i] {
+                band += 1;
+                band_24 += usize::from(d > 24);
+                band_32 += usize::from(d > 32);
+                band_worst = band_worst.max(d);
             }
         }
         assert!(
             checked > w * h / 3,
             "{panel}: too little set to check ({checked})"
         );
+        assert!(band > 10_000, "{panel}: too little band to check ({band})");
         let mean = sum as f64 / checked as f64;
         assert!(
             mean <= 4.5,
@@ -438,6 +476,10 @@ fn outside_the_figures_the_set_is_the_canva_original_up_to_the_quantisation() {
         assert!(
             over_32 * 1000 <= checked,
             "{panel}: {over_32} of {checked} set pixels away from the figures differ by more than 32 (limit 0.1 %)"
+        );
+        assert!(
+            band_24 <= 120 && band_32 <= 30 && band_worst <= 60,
+            "{panel}: in the band 6 to 14 px outside the figures {band_24} of {band} pixels differ by more than 24 (limit 120), {band_32} by more than 32 (limit 30), the largest is {band_worst} (limit 60): the inpaint blend reaches too far"
         );
     }
 }
