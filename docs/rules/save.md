@@ -141,7 +141,9 @@ settings without `..`, WP13.1c-1), and for each optional rule set a flag whether
 and its numbers (WP13.1c-2, each destructured without `..`): the ore (`Ore::write_rules`: `start`,
 `max`, `regrow_amount`, `regrow_period` and the number of field cells; which cells are fields comes
 from the terrain digest), the harvest (`Harvest::write_rules`: all 26 numbers of `HarvestRules`,
-the harvester kinds, and with storage the capacity table and the price of a unit of ore), the money
+the harvester kinds, and with storage the capacity table and the price of a unit of ore, and (WP9.4b-1) the
+income bonus, written only when the world has one: the bytes `income`, the number of players and each
+(player, permille), so a world without it keeps its digest byte for byte), the money
 (`credits_per_ore`), production (`queue_limit`, `exit_radius`, the build speed `num` and `den`, and
 the production table by its stored digest, `ProductionTable::rules_digest`, which `new` takes over
 every field of every `UnitBuild`, destructured), power (`shortage_floor_permille`,
@@ -1854,3 +1856,18 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   whole-map view, the held/jumping lines and the fast speeds (no key can be pressed in a screenshot run; the line text is pinned by `the_replay_line_shows_mode_speed_and_tick`).
 * **Not done.** The announcer gate in the render and the picture of the fog are not driven by a test (they need the window; screenshots only);
   `last_match.sfsg` and the menu entry (13.2c); rewind; a speed above the machine's: at Max the number shown is what the machine does.
+
+## WP9.4b-1: the income bonus
+
+The income bonus (`World::with_income_bonus`, `economy.md` "The income bonus") is a **rule**: a host
+rebuilds it from the match, like the price, and it is not saved. It is classified so in
+`harvest/save.rs` (`Storage.income` is destructured in `write_rules` and ignored in `save` with the
+other rules). It enters the rules digest and the section-`V` checksum **only when the list is not empty**,
+so no world without it moved: pinned by literals in `a_world_without_the_bonus_hashes_as_before`. The
+credits it adds are in the stores of section `V` and need no extra state, so no section and no format
+bump (format stays 7). A save made with a bonus restores only onto a world built with the same bonus:
+another permille, another player or none is `SaveError::Rules`
+(`a_save_in_the_middle_of_an_unload_restores_to_the_same_run`). The headless/game identity of section `I`
+names the AI level (or the profile files), so the host that sets the bonus from the level (WP9.4b-2) gets
+the bonus back from the identity without a new field; the round trip through `savefile` and
+`run::replay_log` for the unfair level is a test of WP9.4b-2.

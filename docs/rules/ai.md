@@ -48,6 +48,12 @@ that. `crates/sf_ai/tests/fence.rs` reads the files of `src/` and fails when ano
 | nothing else of an unseen entity | not its existence, hit points or order |
 | `gone` | a remembered structure with a visible cell that is not among the visible entities. Decided from the picture alone; it never asks whether the entity is alive, which would tell the AI about structures it cannot see |
 
+**Credits yes, information no (WP9.4b-1).** The unfair level may be given more *credits* by the world
+(`World::with_income_bonus`, a permille on the ore it unloads, `economy.md`), because that is a rule of the
+sim the AI cannot see: `obs.credits` is simply higher. It is never given more *information*: no table of
+this section changes, `sf_ai` is not touched, and `crates/sf_ai/tests/fence.rs` still holds. Only the host
+that builds the world knows the bonus (WP9.4b-2).
+
 **Entity ids are opaque handles.** An id (in `Seen`, `Known` or the AI's own entities) is a slot index plus generation, which hints at how
 many entities the world holds; no rule may reason from its value, only compare and look it up.
 

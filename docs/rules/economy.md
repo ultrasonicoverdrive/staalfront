@@ -744,6 +744,46 @@ bay with 100 for 50 ticks before tick 4650, and ore goes in within 20 ticks of t
   paused, resumed; pixel checks of the colours; the readout is drawn by `money_view::draw_panel`, the
   function the HUD calls, not through the window); frames in `docs/screenshots/wp7.4`.
 
+### The income bonus (WP9.4b-1)
+
+`World::with_income_bonus(&[(PlayerId, u32)])` (in `money.rs`, after `with_money`, before the start) gives
+a player a bonus in **permille of the worth of the ore it unloads at a refinery**. It is the cheat of the
+unfair level (decision Tijmen/orchestrator 12-12-2026, option A of the design check): it adds credits, it
+tells the AI nothing (`ai.md`, "The fence"). Nothing calls it yet; WP9.4b-2 adds the data, the hosts and
+the level.
+
+* **Formula.** With `d` the player's `ore_delivered` (units of ore), `price` = `credits_per_ore` and `m`
+  the permille, the credits of the first `d` units are `d * price + d * price * m / 1000` (integer
+  division). A bite that takes `d` to `d + n` adds `n * price` plus `f(d + n) - f(d)`, `f(x) = x * price *
+  m / 1000`. So the bonus is a function of the counter alone: **no remainder is kept in the state**, the
+  sum over any split of the unloads is the closed form of the total, and a saved world restores to the
+  same credits. Same trick as `tick_cost`.
+* **Overflow.** `f` is computed in `u128`: `x < 2^64`, `price < 2^32` (at most 1000), `m <= 1000 < 2^10`,
+  so the product is below `2^106`. The difference is clamped to `u64` and added saturating, like the
+  rest of the store.
+* **Units.** `ore_delivered`, the ore on the map and every statistic stay in units of ore; only the store
+  (`World::credits`) gets the extra. `room()` is unchanged: the room is counted before the bite, so a
+  bite can overshoot the capacity by at most that bite's bonus; a store above its capacity is already
+  legal (see "The pool").
+* **Refused** ([`ConfigError::IncomeBonus`]): without money rules, after the start, given twice, a player
+  listed twice or without a faction (`with_player_factions` first), a permille of 0 or above 1000
+  (`MAX_INCOME_PERMILLE`). An empty list is no call: it changes and hashes nothing. The list is kept
+  ascending in the harvest storage next to `price`; `World::income_bonus(player)` reads it.
+* **Hashing, only when on.** In the rules digest (`save.md`) and the section-`V` checksum: the bytes
+  `income`, the number of pairs and each (player, permille), written only when the list is not empty. A
+  world built without the call hashes byte for byte as before: pinned by
+  `a_world_without_the_bonus_hashes_as_before` (digest `0x666531e9dc2fc00d` and checksum
+  `0xfce32972a66e37a6` of the test world, measured on main 71d7dc5).
+* **Tests** (`crates/sf_sim/tests/money.rs`): `the_income_bonus_is_given_once_after_money_and_before_the_start`
+  (every refusal), `the_bonus_follows_the_closed_form_on_every_tick_without_drift` (credits equal the closed
+  form on every tick of 4,000, four price/permille pairs, with a remainder at most unloads; a player
+  without a bonus is paid the plain price), `a_save_in_the_middle_of_an_unload_restores_to_the_same_run`
+  (checksum equal on every tick after a save at a tick where `d * price * m % 1000 != 0`, equal `save()` bytes
+  at the end, `SaveError::Rules` without the bonus, with another permille or another player),
+  `a_world_without_the_bonus_hashes_as_before`.
+* **Not done.** No data file, no host, no level, no tuning (WP9.4b-2). The target band for the tuning is
+  recorded in `PLAN.md`.
+
 ### Cost
 
 `money_cost` (ignored test, release, 50 harvesters and twelve plants going up, 7 alternating rounds,
