@@ -92,10 +92,13 @@
         folder: "saves",
         quick_file: "quick.sfsg",
         auto_files: ["auto1.sfsg", "auto2.sfsg", "auto3.sfsg"],
+        // The last finished match (WP13.2c): written once when its result first shows, a replay only; a quick
+        // load never takes it and the list offers it for Watch from start, not for Load.
+        last_file: "last_match.sfsg",
         notice_ms: 3000,
         autosave_minutes_max: 60,
         // The load list (WP13.3b-1): what each file the game knows is called there. A `*.sfsg` that is not
-        // here shows under its file name. `last_match.sfsg` is kept for WP13.2c.
+        // here shows under its file name.
         names: [
             (file: "quick.sfsg", kind: Quick, label: "Quick save"),
             (file: "auto1.sfsg", kind: Auto, label: "Autosave 1"),
@@ -103,8 +106,8 @@
             (file: "auto3.sfsg", kind: Auto, label: "Autosave 3"),
             (file: "last_match.sfsg", kind: LastMatch, label: "Last match"),
         ],
-        // How a row shares its width: the label in pixels, then the match, the date, Load (or a status) and Delete as weights.
-        list: (label_px: 100, info_weight: 5, when_weight: 4, action_weight: 4, delete_weight: 2),
+        // How a row shares its width: the label in pixels, then the match, the date, Load (or a status), Watch from start (empty for a row that cannot be watched) and Delete as weights. width_px is the list's own panel width: five columns need more than the settings' 760.
+        list: (width_px: 900, label_px: 100, info_weight: 5, when_weight: 5, action_weight: 4, watch_weight: 5, delete_weight: 2),
     ),
     // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time
     // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line under the top bar says
@@ -234,6 +237,11 @@
         save_menu_open: "Close the menu to use the quick keys",
         save_busy: "A save is still being made",
         save_over: "The match is over, nothing more to save",
+        watch_last: "Watch last game",
+        saves_watch: "Watch from start",
+        saves_replay_only: "replay only",
+        load_replay_only: "The last match can only be watched: use Watch from start",
+        watch_failed: "Cannot watch: {why}",
         restart: "Restart",
         main_menu: "Main menu",
         back: "Back",
