@@ -159,7 +159,8 @@ fn the_example_mission_parses_and_passes_check() {
         m.triggers[0].events,
         vec![
             Event::EnterZone {
-                zone: "ford".to_string()
+                zone: "ford".to_string(),
+                player: 0
             },
             Event::Destroyed {
                 object: "plant".to_string()

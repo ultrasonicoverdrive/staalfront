@@ -1,9 +1,10 @@
-# Triggers in the simulation (WP10.2a, WP10.2b)
+# Triggers in the simulation (WP10.2a, WP10.2b, WP10.2e)
 
 A mission's triggers (`mission.md`) run in `sf_sim::triggers`. This file is the rule for the runtime. WP10.2a
 is the core, WP10.2b the events that read the world (zones, named objects, `Destroyed`, `AllDestroyed`,
-`Built`); what is still missing is listed at the end. Design: the WP10.2 design memo, decision Tijmen
-02-12-2026 (edge plus latch). Tests: `crates/sf_sim/src/triggers/tests.rs` and, for 10.2b, `crates/sf_sim/src/triggers/tests/world_events.rs`.
+`Built`), WP10.2d the verdicts, WP10.2e the mission file's vocabulary and `sf_bridge::mission_triggers` (see
+*From the mission file* below); what is still missing is listed at the end. Design: the WP10.2 design memo,
+decision Tijmen 02-12-2026 (edge plus latch). Tests: `crates/sf_sim/src/triggers/tests.rs` and, for 10.2b, `crates/sf_sim/src/triggers/tests/world_events.rs`.
 
 ## The rules
 
@@ -24,7 +25,9 @@ bridge, WP10.2e):
 * every zone index of an `EnterZone` and every object index of a `Destroyed` or `ObjectStanding` names one.
 
 **Players are not checked.** A `PlayerId` the world does not know reads 0 credits and full power, so a trigger
-that names one is silently dead. The bridge (WP10.2e) must only compile players of the mission.
+that names one is silently dead. The bridge (`mission_triggers`, WP10.2e) refuses a player the mission does not
+list, naming it. There is **no owner of a trigger**: every event names its own player (`EnterZone { zone,
+player }`), so one trigger can mix players.
 
 A trigger has a lifetime: `Once` or `Persistent`. `World::with_triggers` gives the rules to a world: once,
 before the world starts, after the match rules (`with_match` refuses a world that already has triggers).
@@ -102,7 +105,7 @@ step**, in tick 0 right after the command loop (so the commands of tick 0 have r
 `Command` and the start commands are not changed: there is no tag in a command. A command of a later tick makes
 an object nobody binds. An object that could not be bound counts as destroyed and is listed by
 `World::unbound_objects()` (indices in file order; meaningful from the end of tick 0), so a host can refuse the
-mission (WP10.2e); `World::trigger_object(index)` gives the bound entity. The bound ids are state: hashed in
+mission (`sf_headless` does since WP10.2e: the run stops after the first step with the name of the object); `World::trigger_object(index)` gives the bound entity. The bound ids are state: hashed in
 section `t`.
 
 ## Zones (10.2b)
@@ -179,8 +182,14 @@ object, which look at the state and not at the moment.
   players that may still own structures and armed units (see `match.md`, *Trigger verdicts*). A verdict trigger whose event
   happens before the match has begun does not run (the stage does not), so it is not spent
   (`a_verdict_trigger_does_not_run_before_the_match_has_begun`).
+* `Win(p)` does not save `p` from its own defeat goals in the same tick: if a defeat goal of `p` holds in the tick
+  of the `Win`, `p` is defeated together with everyone else and the result is a **draw** (`a_lose_and_a_goal_defeat_in_one_tick_are_a_draw`,
+  its last case).
 * The order of the verdicts of a tick cannot change the result: they only add players to the set defeated in this
-  tick (`the_order_of_the_verdicts_of_a_tick_does_not_change_the_result` runs every order of five sets).
+  tick. `the_order_of_the_verdicts_of_a_tick_does_not_change_the_result` runs five sets, each in four orders (as
+  written, reversed, all in one trigger, and the actions of that one trigger reversed), with and without goals.
+  That is two of the six orders of a set of three verdicts, not all of them; the argument is that the verdicts
+  only add players to a set.
 * **Where the checks run.** `TriggerRules::new` does not know the players, so it accepts any `PlayerId` in `Win`
   and `Lose`. The check is in `World::with_triggers`, where the trigger rules meet the match rules (the match rules
   come first): without match rules `ConfigError::TriggerVerdictNoMatch`, for a player that does not take part
@@ -237,10 +246,47 @@ state: not in `PartialEq` (written out by hand), not in the hash. WP10.2c leaves
 section too (it names them as `probe: _`, `scans: _` and `walks: _` in its destructure), and also leaves out `changed`
 (scratch) and `zone_grid` (derived) and save `bound` and `evaluated`.
 
+## From the mission file (WP10.2e)
+
+`sf_bridge::mission_triggers(def, defs) -> Result<Option<TriggerRules>, String>` compiles the file's zones,
+variables, named objects and triggers; the world gets them with `World::with_triggers` after its match rules
+(`sf_headless`: `Scenario::match_triggers`, applied after `with_match`). The vocabulary of the file is that of the
+simulation: `EnterZone { zone, player }`, `Time` counts from arming, `MoneyAtLeast` (event and condition, `>=`),
+`VariableAtMost`, `AddVariable { amount }` (clamps), no `owner` on a trigger.
+
+* Names become indices **in file order**: zones, variables, triggers and named objects (player after player,
+  object after object). A role becomes its `Kind`. A named object records `is_structure` as `match_commands`
+  decides it (a structure role is placed, every other role is spawned).
+* A mission without zones, variables, triggers and named objects gives `Ok(None)`: no section `t`, no pin moves.
+  A mission with only a named object or a zone does give rules (and so a world with section `t`).
+* **Refused at world build**, naming the trigger (`triggers[i] "name"`) and the part: teams (any), the condition
+  `TeamAlive`, and the actions `Message`, `SpawnTeam`, `DisbandTeam`, `RevealZone`, `CameraTo`, `Destroy` and
+  `ForceTrigger`. They are WP10.3; a trigger must never be silently dead. `RevealZone` has no player field yet
+  (10.3 decides who sees); the old "for the trigger's owner" is gone with the owner. A player that the mission does
+  not list is refused with its number (the file check refuses it too; a hand-built `MissionDef` goes through the
+  bridge).
+* `mission_rules` (the goals) no longer refuses triggers or teams; `mission_triggers` does.
+* **Unbound objects.** A named object the start commands did not make (a placement the world refuses) counts as
+  destroyed from the first tick. `sf_headless::run` refuses the run after the first step, naming the object.
+  The game does not call `mission_triggers` yet: `MatchDef` refuses unknown fields, so a mission file with triggers
+  fails to parse there rather than run dead. The game side moves to WP10.1c (`MissionDef` everywhere), which owes: the call in `sf_game`, the same in `scenario/game.rs`, and the unbound-object refusal in the game. That `MatchDef` refuses the file is pinned by `a_match_def_refuses_a_mission_file_with_triggers`.
+* The data caps named objects at 256, the limit of the simulation (`MAX_NAMED_OBJECTS`); variables at 64 (the
+  simulation allows 256), zones at 64, triggers at 256.
+
+Two pinned scenarios (`trigger_hold`, `trigger_ford`; tests `tools/sf_headless/tests/trigger_missions.rs`):
+
+* `trigger_hold`: `Once Time(600) -> Win(0)` and `Once Destroyed("hq") -> Lose(0)`, nothing attacks. The result
+  is `Won(0)` in tick **600** (`Time` counts from tick 0 and the stage of the step of tick 600 sees `600 - 0 >= 600`),
+  player 1 is defeated in that tick with its construction centre standing, the second trigger never fires.
+* `trigger_ford`: a unit of player 0 walks into the zone `ford`, out and in again, with a unit and a structure of
+  player 1 in the zone all the time. `Persistent EnterZone(ford, 0) -> AddVariable(crossings, 1)` counts in
+  ticks **130** and **531** (an edge: the unit stands in the zone for about 130 ticks after the first entry and
+  `crossings` stays 1); `Once Always + crossings >= 2 + MoneyAtLeast(0, 500) -> Win(0)` is written before it in
+  the file, so it wins in tick **532**, one tick after the second count.
+
 ## Still missing
 
-* **WP10.2e**: the vocabulary changes, `sf_bridge::mission_triggers`, the narrowed bridge refusal (the bridge
-  refuses every mission with triggers until then), the two pinned scenarios.
 * **WP10.3**: every other action, and teams. An action that changes the world (`Destroy`, `SpawnTeam`) takes
   effect **after** the pass: the world events are read live during the pass, which equals sampling them at its
   start only because no action of 10.2 changes what an event reads.
+* **WP10.1c**: the call of `mission_triggers` and `with_triggers` in `sf_game` (the game still reads `MatchDef`), the same in `tools/sf_headless/src/scenario/game.rs`, and the refusal of a non-empty `unbound_objects()` after the first step in the game.

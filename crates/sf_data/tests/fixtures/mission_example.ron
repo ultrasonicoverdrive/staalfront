@@ -56,9 +56,8 @@
     triggers: [
         (
             name: "first_alarm",
-            owner: 0,
             lifetime: Once,
-            events: [EnterZone(zone: "ford"), Destroyed(object: "plant")],
+            events: [EnterZone(zone: "ford", player: 0), Destroyed(object: "plant")],
             conditions: [VariableIs(variable: "alarm", value: 0), ObjectStanding(object: "hq")],
             actions: [
                 SetVariable(variable: "alarm", value: 1),
@@ -70,15 +69,13 @@
         ),
         (
             name: "time_up",
-            owner: 0,
             lifetime: Persistent,
-            events: [Time(ticks: 36000), MoneyAbove(player: 0, credits: 9000)],
+            events: [Time(ticks: 36000), MoneyAtLeast(player: 0, credits: 9000)],
             conditions: [VariableAtLeast(variable: "wave", value: 1), TeamAlive(team: "raid"), MoneyAtLeast(player: 0, credits: 1)],
-            actions: [AddVariable(variable: "wave", delta: 1), DisbandTeam(team: "raid"), ForceTrigger(trigger: "first_alarm"), Destroy(object: "base")],
+            actions: [AddVariable(variable: "wave", amount: 1), DisbandTeam(team: "raid"), ForceTrigger(trigger: "first_alarm"), Destroy(object: "base")],
         ),
         (
             name: "give_up",
-            owner: 1,
             lifetime: Once,
             events: [AllDestroyed(player: 0), Built(player: 1, role: "light_tank"), PowerShortage(player: 1), Always],
             actions: [Win(player: 1), Lose(player: 0)],

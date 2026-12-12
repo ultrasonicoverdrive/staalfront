@@ -1,0 +1,53 @@
+// The mission of the scenario `trigger_ford` (WP10.2e, docs/rules/triggers.md): a persistent trigger counts
+// how often a unit of player 0 enters the zone `ford`, and a once trigger written BEFORE it wins when it
+// has counted two. Triggers in file order:
+//   0  Once, Always: when `crossings` is at least 2 and player 0 holds 500 credits, player 0 wins;
+//   1  Persistent, EnterZone(ford, player 0): add 1 to `crossings`.
+// So the win comes one tick after the second crossing: trigger 0 comes first in the pass and sees the
+// variable that trigger 1 wrote only in the next tick (the stage has no fixpoint). Player 1 keeps a
+// structure (a power plant) and a unit (a rifleman) in the zone the whole time: neither counts.
+// Slots: 0 player 0's construction centre, 1 its rifleman (the walker), 2 player 1's construction
+// centre, 3 its power plant (cells 67..68, 36..38), 4 its rifleman.
+(
+    name: "trigger_ford",
+    map: "m1",
+    seed: 458759,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 500,
+            objects: [
+                (role: "construction_center", cell: (12, 68)),
+                (role: "rifleman", cell: (59, 38)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (72, 14)),
+                (role: "power_plant", cell: (67, 36)),
+                (role: "rifleman", cell: (65, 40)),
+            ],
+        ),
+    ],
+    zones: [(name: "ford", min: (64, 36), max: (68, 40))],
+    variables: [(name: "crossings", start: 0)],
+    triggers: [
+        (
+            name: "second_crossing",
+            lifetime: Once,
+            events: [Always],
+            conditions: [VariableAtLeast(variable: "crossings", value: 2), MoneyAtLeast(player: 0, credits: 500)],
+            actions: [Win(player: 0)],
+        ),
+        (
+            name: "count_crossings",
+            lifetime: Persistent,
+            events: [EnterZone(zone: "ford", player: 0)],
+            actions: [AddVariable(variable: "crossings", amount: 1)],
+        ),
+    ],
+)

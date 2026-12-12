@@ -40,7 +40,7 @@ const ZONE: &str = "zones: [(name: \"z\", min: (1, 1), max: (3, 3))],";
 const VAR: &str = "variables: [(name: \"v\", start: 0)],";
 
 fn trigger(parts: &str) -> String {
-    format!("triggers: [(name: \"tr\", owner: 0, lifetime: Once, {parts})],")
+    format!("triggers: [(name: \"tr\", lifetime: Once, {parts})],")
 }
 
 #[test]
@@ -124,9 +124,7 @@ fn goal_lists_are_sorted_and_without_doubles_and_triggers_keep_their_order() {
     // Triggers are evaluated in file order and keep it.
     let two = |first: &str, second: &str| {
         let t = |n: &str| {
-            format!(
-                "(name: \"{n}\", owner: 0, lifetime: Once, events: [Always], actions: [Lose(player: 0)])"
-            )
+            format!("(name: \"{n}\", lifetime: Once, events: [Always], actions: [Lose(player: 0)])")
         };
         MissionDef::from_ron(&mission(&format!(
             "triggers: [{}, {}],",
@@ -346,7 +344,7 @@ fn a_zone_outside_the_map_is_refused_by_check() {
 fn a_dangling_zone_reference_is_refused() {
     refused_with(
         &mission(&trigger(
-            "events: [EnterZone(zone: \"nowhere\")], actions: [Lose(player: 0)]",
+            "events: [EnterZone(zone: \"nowhere\", player: 0)], actions: [Lose(player: 0)]",
         )),
         &["triggers[0]", "events[0]", "zone \"nowhere\""],
     );
@@ -447,11 +445,19 @@ fn a_dangling_player_reference_is_refused() {
         )),
         &["events[0]", "player 5"],
     );
+    // WP10.2e: a trigger has no owner any more (the events name their players); EnterZone names one.
     refused_with(
         &mission(
-            "triggers: [(name: \"tr\", owner: 9, lifetime: Once, events: [Always], actions: [Lose(player: 0)])],",
+            "triggers: [(name: \"tr\", owner: 0, lifetime: Once, events: [Always], actions: [Lose(player: 0)])],",
         ),
-        &["triggers[0]", "owner 9"],
+        &["owner"],
+    );
+    refused_with(
+        &mission(&format!(
+            "zones: [(name: \"ford\", min: (1, 1), max: (3, 3))], {}",
+            trigger("events: [EnterZone(zone: \"ford\", player: 5)], actions: [Lose(player: 0)]")
+        )),
+        &["events[0]", "player 5"],
     );
     refused_with(
         &mission("teams: [(name: \"t1\", owner: 9, members: [(\"rifleman\", 1)])],"),
@@ -477,8 +483,7 @@ fn duplicate_names_are_refused() {
         ),
         &["teams[1]", "name \"t1\"", "twice"],
     );
-    let t =
-        "(name: \"tr\", owner: 0, lifetime: Once, events: [Always], actions: [Lose(player: 0)])";
+    let t = "(name: \"tr\", lifetime: Once, events: [Always], actions: [Lose(player: 0)])";
     refused_with(
         &mission(&format!("triggers: [{t}, {t}],")),
         &["triggers[1]", "name \"tr\"", "twice"],
@@ -529,7 +534,7 @@ fn ranges_outside_their_bounds_are_refused() {
     // Credits above the limit.
     refused_with(
         &mission(&trigger(
-            "events: [MoneyAbove(player: 0, credits: 1000000001)], actions: [Lose(player: 0)]",
+            "events: [MoneyAtLeast(player: 0, credits: 1000000001)], actions: [Lose(player: 0)]",
         )),
         &["events[0]", "credits"],
     );
@@ -539,7 +544,7 @@ fn ranges_outside_their_bounds_are_refused() {
         )),
         &["conditions[0]", "credits"],
     );
-    // A value and a delta.
+    // A value and an amount.
     refused_with(
         &mission(&format!(
             "{VAR} {}",
@@ -550,9 +555,9 @@ fn ranges_outside_their_bounds_are_refused() {
     refused_with(
         &mission(&format!(
             "{VAR} {}",
-            trigger("events: [Always], actions: [AddVariable(variable: \"v\", delta: -1000001)]")
+            trigger("events: [Always], actions: [AddVariable(variable: \"v\", amount: -1000001)]")
         )),
-        &["actions[0]", "delta -1000001"],
+        &["actions[0]", "amount -1000001"],
     );
     // A message: empty and too long.
     for text in [String::new(), "x".repeat(201)] {
@@ -607,9 +612,9 @@ fn ranges_outside_their_bounds_are_refused() {
 #[test]
 fn the_edges_of_every_range_are_accepted() {
     let t = trigger(
-        "events: [Time(ticks: 1), Time(ticks: 1000000), MoneyAbove(player: 0, credits: 1000000000)], \
+        "events: [Time(ticks: 1), Time(ticks: 1000000), MoneyAtLeast(player: 0, credits: 1000000000)], \
                      conditions: [VariableAtLeast(variable: \"v\", value: -1000000)], \
-                     actions: [SetVariable(variable: \"v\", value: 1000000), AddVariable(variable: \"v\", delta: -1000000)]",
+                     actions: [SetVariable(variable: \"v\", value: 1000000), AddVariable(variable: \"v\", amount: -1000000)]",
     );
     MissionDef::from_ron(&mission(&format!(
         "variables: [(name: \"v\", start: -1000000)], \
@@ -703,4 +708,60 @@ fn a_start_cell_at_u32_max_is_refused_as_outside_the_map() {
             .to_string();
         assert!(e.contains("lies outside the 384x384 map"), "{e}");
     }
+}
+
+#[test]
+fn the_vocabulary_is_that_of_the_simulation() {
+    // WP10.2e: the old names are gone, the new ones are read.
+    refused_with(
+        &mission(&trigger(
+            "events: [MoneyAbove(player: 0, credits: 1)], actions: [Lose(player: 0)]",
+        )),
+        &["MoneyAbove"],
+    );
+    refused_with(
+        &mission(&format!(
+            "{VAR} {}",
+            trigger("events: [Always], actions: [AddVariable(variable: \"v\", delta: 1)]")
+        )),
+        &["delta"],
+    );
+    // VariableAtMost: a reference and a range, like VariableAtLeast.
+    refused_with(
+        &mission(&trigger(
+            "events: [Always], conditions: [VariableAtMost(variable: \"nope\", value: 1)], actions: [Lose(player: 0)]",
+        )),
+        &["conditions[0]", "variable \"nope\""],
+    );
+    refused_with(
+        &mission(&format!(
+            "{VAR} {}",
+            trigger(
+                "events: [Always], conditions: [VariableAtMost(variable: \"v\", value: 1000001)], actions: [Lose(player: 0)]"
+            )
+        )),
+        &["conditions[0]", "value 1000001"],
+    );
+    MissionDef::from_ron(&mission(&format!(
+        "{VAR} {ZONE} {}",
+        trigger(
+            "events: [EnterZone(zone: \"z\", player: 1)], conditions: [VariableAtMost(variable: \"v\", value: -1000000)], actions: [AddVariable(variable: \"v\", amount: 5)]"
+        )
+    )))
+    .unwrap();
+}
+
+#[test]
+fn named_objects_are_capped_at_the_limit_of_the_simulation() {
+    let objects = |n: usize| -> String {
+        (0..n)
+            .map(|i| format!(", (role: \"rifleman\", cell: (1, 1), name: Some(\"o{i}\"))"))
+            .collect()
+    };
+    // "hq" and "plant" are two already: 254 more is 256, 255 more is 257.
+    MissionDef::from_ron(&mission_with("", "", &objects(254), "")).unwrap();
+    refused_with(
+        &mission_with("", "", &objects(255), ""),
+        &["257 named objects", "at most 256"],
+    );
 }

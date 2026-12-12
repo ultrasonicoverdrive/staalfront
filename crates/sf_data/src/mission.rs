@@ -17,7 +17,10 @@
 //! bridge and the game still read `MatchDef`. The goal model in `sf_sim::outcome` is WP10.1b, the trigger
 //! runtime WP10.2, the actions WP10.3. The vocabularies of [`Event`], [`Condition`], [`Action`] and
 //! [`TeamOrder`] are **provisional**: they are the lists PLAN names for those work packages, fixed now so
-//! the editor (WP10.4) has a target, and WP10.2 and WP10.3 may change them. See `docs/rules/mission.md`.
+//! the editor (WP10.4) has a target, and WP10.3 may change them. WP10.2e brought the parts the trigger
+//! runtime runs (WP10.2, `docs/rules/triggers.md`) to the vocabulary of the simulation; the parts of WP10.3
+//! (teams, `Message`, `SpawnTeam`, `DisbandTeam`, `RevealZone`, `CameraTo`, `Destroy`, `ForceTrigger`,
+//! `TeamAlive`) stay provisional and are refused where the world is built. See `docs/rules/mission.md`.
 //!
 //! The format has no floats: cells, ticks and counts are integers. Every list keeps the order of the
 //! file (players give slots, triggers are evaluated in file order), except the goal lists, whose order
@@ -35,6 +38,8 @@ use crate::units::{BuildingFunction, Category, Faction, UnitDefs};
 pub const MAX_NAME: usize = 32;
 /// The most zones a mission can have.
 pub const MAX_ZONES: usize = 64;
+/// The most named objects a mission can have (the limit of the simulation).
+pub const MAX_NAMED_OBJECTS: usize = 256;
 /// The most variables a mission can have.
 pub const MAX_VARIABLES: usize = 64;
 /// The most teams a mission can have.
@@ -275,40 +280,47 @@ pub struct Team {
     pub orders: Vec<TeamOrder>,
 }
 
-/// What a trigger waits for (provisional; the runtime is WP10.2).
+/// What a trigger waits for. The runtime is `sf_sim::triggers` (WP10.2); an event happens when its level
+/// goes from false to true (`docs/rules/triggers.md`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Event {
-    /// Always true when evaluated.
+    /// Happens at every evaluation.
     Always,
-    /// This many ticks after the start.
+    /// This many ticks after the trigger was armed: from the start, or from the tick it last fired (a
+    /// persistent `Time` fires every `ticks` ticks).
     Time {
         /// 1 to [`MAX_TICKS`].
         ticks: u32,
     },
-    /// A unit of the trigger's owner enters a zone.
+    /// A unit of the player stands in a zone (a structure or a unit of another player does not count). The
+    /// event happens when the first one steps in, and again after the zone has been empty of them.
     EnterZone {
         /// A zone.
         zone: String,
+        /// Whose units count.
+        player: u8,
     },
-    /// A named start object is destroyed.
+    /// A named start object is gone, by any way (killed, sold, despawned), or could not be made.
     Destroyed {
         /// An object name.
         object: String,
     },
-    /// Everything of a player is destroyed.
+    /// The player has nothing left: no standing structure and no armed unit (the rule of
+    /// `Goal::NothingLeft`).
     AllDestroyed {
         /// A player.
         player: u8,
     },
-    /// A player's money rises above a threshold.
-    MoneyAbove {
+    /// A player holds at least this many credits (inclusive).
+    MoneyAtLeast {
         /// A player.
         player: u8,
         /// 0 to [`MAX_CREDITS`].
         credits: u64,
     },
-    /// A player has built a structure or made a unit of a role.
+    /// Momentary: in this tick a structure of the role was completed for the player, or a unit of it
+    /// produced. Start objects do not count.
     Built {
         /// A player.
         player: u8,
@@ -322,7 +334,7 @@ pub enum Event {
     },
 }
 
-/// What must also hold when an event fires a trigger (provisional).
+/// What must also hold when a pending trigger fires.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Condition {
@@ -333,14 +345,22 @@ pub enum Condition {
         /// The value.
         value: i32,
     },
-    /// A variable is at least this.
+    /// A variable is at least this (inclusive).
     VariableAtLeast {
         /// A variable.
         variable: String,
         /// The value.
         value: i32,
     },
-    /// A named start object still stands.
+    /// A variable is at most this (inclusive).
+    VariableAtMost {
+        /// A variable.
+        variable: String,
+        /// The value.
+        value: i32,
+    },
+    /// A named start object still stands: a structure that is complete with hit points left, a unit that
+    /// is alive.
     ObjectStanding {
         /// An object name.
         object: String,
@@ -350,7 +370,7 @@ pub enum Condition {
         /// A team.
         team: String,
     },
-    /// A player has at least this many credits.
+    /// A player has at least this many credits (inclusive).
     MoneyAtLeast {
         /// A player.
         player: u8,
@@ -359,16 +379,18 @@ pub enum Condition {
     },
 }
 
-/// What a trigger does (provisional; the runtime is WP10.3).
+/// What a trigger does. `Win`, `Lose`, `SetVariable` and `AddVariable` run (WP10.2); the others are WP10.3
+/// and still provisional.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum Action {
-    /// The player wins.
+    /// The player wins in this tick: every other player not yet defeated is defeated, even where the
+    /// player's own victory goals do not hold.
     Win {
         /// A player.
         player: u8,
     },
-    /// The player loses.
+    /// The player is defeated in this tick.
     Lose {
         /// A player.
         player: u8,
@@ -397,14 +419,15 @@ pub enum Action {
         /// The value.
         value: i32,
     },
-    /// Add to a variable (the change may be negative).
+    /// Add to a variable (the amount may be negative); the result is clamped to
+    /// `-MAX_VALUE..=MAX_VALUE`, never wrapped.
     AddVariable {
         /// A variable.
         variable: String,
-        /// The change.
-        delta: i32,
+        /// The amount.
+        amount: i32,
     },
-    /// Lift the fog over a zone for the trigger's owner.
+    /// Lift the fog over a zone (WP10.3; who sees it is decided there).
     RevealZone {
         /// A zone.
         zone: String,
@@ -431,7 +454,8 @@ pub enum Action {
 pub enum Lifetime {
     /// Once; then it is gone.
     Once,
-    /// Every time its event comes.
+    /// Again after every new false-to-true edge of one of its events (the trigger is re-armed by it;
+    /// an event that stays true does not fire it every tick).
     Persistent,
 }
 
@@ -441,8 +465,6 @@ pub enum Lifetime {
 pub struct Trigger {
     /// Unique name.
     pub name: String,
-    /// The player the trigger belongs to.
-    pub owner: u8,
     /// Once or persistent.
     pub lifetime: Lifetime,
     /// At least one.
@@ -472,10 +494,10 @@ pub struct MissionDef {
     /// Named integers.
     #[serde(default)]
     pub variables: Vec<Variable>,
-    /// Scripted groups (format only until WP10.2).
+    /// Scripted groups (format only until WP10.3).
     #[serde(default)]
     pub teams: Vec<Team>,
-    /// Event, condition, action (format only until WP10.2), in the order they are evaluated.
+    /// Event, condition, action, in the order they are evaluated.
     #[serde(default)]
     pub triggers: Vec<Trigger>,
 }
@@ -688,6 +710,12 @@ impl MissionDef {
                 }
             }
             check_goals(&p.goals, &at)?;
+        }
+        if names.objects.len() > MAX_NAMED_OBJECTS {
+            return err(format!(
+                "{} named objects, at most {MAX_NAMED_OBJECTS}",
+                names.objects.len()
+            ));
         }
         // Names of the new lists, before anything refers to them.
         let sizes = [
@@ -979,7 +1007,6 @@ fn check_team(at: &str, t: &Team, names: &Names) -> Result<(), MissionError> {
 }
 
 fn check_trigger(at: &str, t: &Trigger, names: &Names) -> Result<(), MissionError> {
-    names.player(at, "owner", t.owner)?;
     for (field, n, min) in [
         ("events", t.events.len(), 1),
         ("conditions", t.conditions.len(), 0),
@@ -996,12 +1023,15 @@ fn check_trigger(at: &str, t: &Trigger, names: &Names) -> Result<(), MissionErro
         match e {
             Event::Always => {}
             Event::Time { ticks } => in_range(&at, "ticks", (*ticks).into(), 1, MAX_TICKS.into())?,
-            Event::EnterZone { zone } => names.zone(&at, zone)?,
+            Event::EnterZone { zone, player } => {
+                names.zone(&at, zone)?;
+                names.player(&at, "player", *player)?;
+            }
             Event::Destroyed { object } => names.object(&at, object)?,
             Event::AllDestroyed { player } | Event::PowerShortage { player } => {
                 names.player(&at, "player", *player)?;
             }
-            Event::MoneyAbove { player, credits } => {
+            Event::MoneyAtLeast { player, credits } => {
                 names.player(&at, "player", *player)?;
                 credits_in_range(&at, *credits)?;
             }
@@ -1015,7 +1045,8 @@ fn check_trigger(at: &str, t: &Trigger, names: &Names) -> Result<(), MissionErro
         let at = format!("{at} conditions[{i}]");
         match c {
             Condition::VariableIs { variable, value }
-            | Condition::VariableAtLeast { variable, value } => {
+            | Condition::VariableAtLeast { variable, value }
+            | Condition::VariableAtMost { variable, value } => {
                 names.variable(&at, variable)?;
                 value_in_range(&at, "value", *value)?;
             }
@@ -1049,9 +1080,9 @@ fn check_trigger(at: &str, t: &Trigger, names: &Names) -> Result<(), MissionErro
                 names.variable(&at, variable)?;
                 value_in_range(&at, "value", *value)?;
             }
-            Action::AddVariable { variable, delta } => {
+            Action::AddVariable { variable, amount } => {
                 names.variable(&at, variable)?;
-                value_in_range(&at, "delta", *delta)?;
+                value_in_range(&at, "amount", *amount)?;
             }
             Action::RevealZone { zone } | Action::CameraTo { zone } => names.zone(&at, zone)?,
             Action::Destroy { object } => names.object(&at, object)?,
