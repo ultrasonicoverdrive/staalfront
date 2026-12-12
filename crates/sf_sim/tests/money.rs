@@ -813,5 +813,6 @@ fn a_world_without_the_bonus_hashes_as_before() {
     assert_ne!(sums[0].0, off_start);
 }
 
-const DIGEST_WITHOUT: u64 = 0;
-const CHECKSUM_WITHOUT: u64 = 0;
+/// Measured on main 71d7dc5, before this WP existed.
+const DIGEST_WITHOUT: u64 = 0x6665_31e9_dc2f_c00d;
+const CHECKSUM_WITHOUT: u64 = 0xfce3_2972_a66e_37a6;
