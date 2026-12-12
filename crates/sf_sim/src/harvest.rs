@@ -475,6 +475,8 @@ fn bonus_total(d: u64, price: u32, permille: u32) -> u128 {
 /// of the total and no remainder is kept in the state. Clamped to `u64`.
 fn bonus_between(before: u64, after: u64, price: u32, permille: u32) -> u64 {
     let extra = bonus_total(after, price, permille) - bonus_total(before, price, permille);
+    // Not reachable: one delivery is at most a bite of `u16` units, times a price of at most 1000
+    // and a permille of at most 1000, far below `u64::MAX`. Kept so the conversion cannot panic.
     u64::try_from(extra).unwrap_or(u64::MAX)
 }
 

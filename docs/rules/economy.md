@@ -598,8 +598,8 @@ and does not otherwise use. Picture: `docs/screenshots/wp7.3b/`.
 ### Checksum
 
 A new section **`V`**, written right after `H` and **only in a world given storage rules**: the
-capacity table (kind and units), then per player the ore stored and the capacity of the last sync
-(`checksum.rs` table; `harvest::tests::the_storage_state_is_in_the_checksum` changes each in turn,
+capacity table (kind and units), then per player the ore stored and the capacity of the last sync,
+then, only with an income bonus, its bytes (see "The income bonus") (`checksum.rs` table; `harvest::tests::the_storage_state_is_in_the_checksum` changes each in turn,
 `a_world_without_storage_rules_has_no_storage_section` shows the hash without the section is the
 old one). `ore_delivered` stays in `H` as it was. **No pinned value moved:** `harvest` ends on
 `0x655fd8c1472d1611` as before (it has no storage rules), and so do all the other `.expected` files
@@ -780,7 +780,12 @@ the level.
   without a bonus is paid the plain price), `a_save_in_the_middle_of_an_unload_restores_to_the_same_run`
   (checksum equal on every tick after a save at a tick where `d * price * m % 1000 != 0`, equal `save()` bytes
   at the end, `SaveError::Rules` without the bonus, with another permille or another player),
-  `a_world_without_the_bonus_hashes_as_before`.
+  `a_world_without_the_bonus_hashes_as_before`, `the_hashes_with_the_bonus_on_are_pinned` (digest
+  `0xfa51ece33d6183f7` and checksum `0xb63a94371f171806` with one player, digest `0x9d66ebbc578e372b` and
+  checksum `0x068f82aabf5b8a4a` with two), `starting_money_and_construction_payments_ignore_the_bonus`,
+  `the_closed_form_holds_over_hundreds_of_unloads` (at least 300 unloads),
+  `a_full_store_overshoots_by_at_most_one_bite_of_bonus`, and in `crates/sf_sim/tests/production.rs`
+  `the_income_bonus_does_not_touch_payments_or_refunds`.
 * **Not done.** No data file, no host, no level, no tuning (WP9.4b-2). The target band for the tuning is
   recorded in `PLAN.md`.
 
