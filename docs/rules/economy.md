@@ -748,7 +748,7 @@ bay with 100 for 50 ticks before tick 4650, and ore goes in within 20 ticks of t
 
 `World::with_income_bonus(&[(PlayerId, u32)])` (in `money.rs`, after `with_money`, before the start) gives
 a player a bonus in **permille of the worth of the ore it unloads at a refinery**. It is the cheat of the
-unfair level (decision Tijmen/orchestrator 12-12-2026, option A of the design check): it adds credits, it
+unfair level (decision orchestrator 12-12-2026, option A of the design check): it adds credits, it
 tells the AI nothing (`ai.md`, "The fence"). Nothing calls it yet; WP9.4b-2 adds the data, the hosts and
 the level.
 

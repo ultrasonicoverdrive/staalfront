@@ -1912,10 +1912,11 @@ rebuilds it from the match, like the price, and it is not saved. It is classifie
 `harvest/save.rs` (`Storage.income` is destructured in `write_rules` and ignored in `save` with the
 other rules). It enters the rules digest and the section-`V` checksum **only when the list is not empty**,
 so no world without it moved: pinned by literals in `a_world_without_the_bonus_hashes_as_before`. The
-credits it adds are in the stores of section `V` and need no extra state, so no section and no format
+credits it adds are in the stores (saved in section `H`; `V` is vision in the file and storage only in the
+checksum) and need no extra state, so no section and no format
 bump (format stays 7). A save made with a bonus restores only onto a world built with the same bonus:
 another permille, another player or none is `SaveError::Rules`
-(`a_save_in_the_middle_of_an_unload_restores_to_the_same_run`). The headless/game identity of section `I`
-names the AI level (or the profile files), so the host that sets the bonus from the level (WP9.4b-2) gets
-the bonus back from the identity without a new field; the round trip through `savefile` and
-`run::replay_log` for the unfair level is a test of WP9.4b-2.
+(`a_save_in_the_middle_of_an_unload_restores_to_the_same_run`). Section `I` names the AI level (or the
+profile files); whether a host can rebuild the bonus from that identity without a new field is **not
+verified** and is for WP9.4b-2 to check (headless and `sf_game`), together with the `savefile` and
+`run::replay_log` round trip for the unfair level.

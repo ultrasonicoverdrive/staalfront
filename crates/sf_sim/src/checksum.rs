@@ -655,7 +655,8 @@ impl World {
             h.write_u8(SECTION_HARVEST);
             harvest.write_hash(&mut h);
             // Storage (`V`, WP7.3): only in a world given storage rules, after `H`, so a harvest
-            // world without storage hashes as before.
+            // world without storage hashes as before. It also holds the income bonus (WP9.4b-1),
+            // only when one was given.
             if harvest.has_storage() {
                 h.write_u8(SECTION_STORAGE);
                 harvest.write_storage_hash(&mut h);
