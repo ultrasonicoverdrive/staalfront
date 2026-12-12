@@ -1859,22 +1859,6 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   whole-map view, the held/jumping lines and the fast speeds (no key can be pressed in a screenshot run; the line text is pinned by `the_replay_line_shows_mode_speed_and_tick`).
 * **Not done.** The announcer gate in the render and the picture of the fog are not driven by a test (they need the window; screenshots only);
   `last_match.sfsg` and the menu entry (13.2c); rewind; a speed above the machine's: at Max the number shown is what the machine does.
-
-## WP9.4b-1: the income bonus
-
-The income bonus (`World::with_income_bonus`, `economy.md` "The income bonus") is a **rule**: a host
-rebuilds it from the match, like the price, and it is not saved. It is classified so in
-`harvest/save.rs` (`Storage.income` is destructured in `write_rules` and ignored in `save` with the
-other rules). It enters the rules digest and the section-`V` checksum **only when the list is not empty**,
-so no world without it moved: pinned by literals in `a_world_without_the_bonus_hashes_as_before`. The
-credits it adds are in the stores of section `V` and need no extra state, so no section and no format
-bump (format stays 7). A save made with a bonus restores only onto a world built with the same bonus:
-another permille, another player or none is `SaveError::Rules`
-(`a_save_in_the_middle_of_an_unload_restores_to_the_same_run`). The headless/game identity of section `I`
-names the AI level (or the profile files), so the host that sets the bonus from the level (WP9.4b-2) gets
-the bonus back from the identity without a new field; the round trip through `savefile` and
-`run::replay_log` for the unfair level is a test of WP9.4b-2.
-
   rewind; a speed above the machine's: at Max the number shown is what the machine does.
 
 ### WP13.2c: the last match as a replay, and the menu entries
@@ -1921,3 +1905,18 @@ the bonus back from the identity without a new field; the round trip through `sa
   shows "older version" on the list and has Delete only (no Watch); a format-6 file is migrated and reads Ok with Watch (format 7 is the world's, 6 is the last the migration reads); a file that passes the header but fails at the replay (rules changed) is refused when Watch is clicked.
 * **Nits of the review of #200.** The loops in the writer's unit test have a deadline that panics with a message (`writer.rs`); `finish_save_at` waits only for `--save-at`
   results (a quick-save result in `landed` no longer spins it); the all-slots-busy sentence of "WP13.3b-3" is said once.
+
+## WP9.4b-1: the income bonus
+
+The income bonus (`World::with_income_bonus`, `economy.md` "The income bonus") is a **rule**: a host
+rebuilds it from the match, like the price, and it is not saved. It is classified so in
+`harvest/save.rs` (`Storage.income` is destructured in `write_rules` and ignored in `save` with the
+other rules). It enters the rules digest and the section-`V` checksum **only when the list is not empty**,
+so no world without it moved: pinned by literals in `a_world_without_the_bonus_hashes_as_before`. The
+credits it adds are in the stores of section `V` and need no extra state, so no section and no format
+bump (format stays 7). A save made with a bonus restores only onto a world built with the same bonus:
+another permille, another player or none is `SaveError::Rules`
+(`a_save_in_the_middle_of_an_unload_restores_to_the_same_run`). The headless/game identity of section `I`
+names the AI level (or the profile files), so the host that sets the bonus from the level (WP9.4b-2) gets
+the bonus back from the identity without a new field; the round trip through `savefile` and
+`run::replay_log` for the unfair level is a test of WP9.4b-2.
