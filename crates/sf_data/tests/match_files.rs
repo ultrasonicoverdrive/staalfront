@@ -6,7 +6,6 @@ use sf_data::map::Map;
 use sf_data::mission::{Controller, MissionDef, MissionObject, MissionPlayer};
 use sf_data::units::{Faction, UnitDefs};
 
-
 fn object(role: &str, x: u32, y: u32) -> String {
     format!("(role: \"{role}\", cell: ({x}, {y}))")
 }
@@ -320,4 +319,3 @@ fn the_roles_are_checked_against_the_definitions() {
     );
     assert!(check(&object("power_plant", 8, 6)).is_ok());
 }
-

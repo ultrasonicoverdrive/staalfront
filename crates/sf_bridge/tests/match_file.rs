@@ -125,8 +125,5 @@ fn a_role_that_is_not_there_is_an_error_not_a_skipped_object() {
 #[test]
 fn the_limits_of_the_file_are_the_limits_of_the_simulation() {
     assert_eq!(sf_data::mission::MAX_PLAYERS, sf_sim::MAX_MATCH_PLAYERS);
-    assert_eq!(
-        sf_data::mission::MAX_CREDITS,
-        sf_sim::MAX_STARTING_CREDITS
-    );
+    assert_eq!(sf_data::mission::MAX_CREDITS, sf_sim::MAX_STARTING_CREDITS);
 }

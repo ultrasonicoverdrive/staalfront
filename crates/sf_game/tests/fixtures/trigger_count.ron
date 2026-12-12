@@ -1,0 +1,43 @@
+// Test fixture (WP10.1c, crates/sf_game/tests/trigger_match.rs): a mission with trigger STATE that changes in
+// every tick, so that a save in the middle of it only restores right when section T (the trigger state) is
+// saved and loaded. Two players with a construction centre each and nothing that attacks. Two triggers, in
+// this order (the order they are evaluated in):
+//   0  Once, Always, when `ticks >= 400`: player 0 wins;
+//   1  Persistent, Always: `ticks` goes up by one.
+// So the match is decided in the tick after the variable reached 400, and a world that lost the variable
+// (or the "fired" count of trigger 0) in a save would be decided at another tick.
+(
+    name: "trigger_count",
+    map: "m1",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [(role: "construction_center", cell: (12, 68))],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [(role: "construction_center", cell: (72, 14))],
+        ),
+    ],
+    variables: [(name: "ticks", start: 0)],
+    triggers: [
+        (
+            name: "win_at_400",
+            lifetime: Once,
+            events: [Always],
+            conditions: [VariableAtLeast(variable: "ticks", value: 400)],
+            actions: [Win(player: 0)],
+        ),
+        (
+            name: "count",
+            lifetime: Persistent,
+            events: [Always],
+            actions: [AddVariable(variable: "ticks", amount: 1)],
+        ),
+    ],
+)
