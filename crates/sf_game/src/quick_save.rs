@@ -27,6 +27,9 @@ pub enum Kind {
     /// An autosave: the slot that was written longest ago, worked out when the file is written (so two saves
     /// in flight never choose the same one).
     Auto,
+    /// The last finished match (WP13.2c): the file `last_match.sfsg`. It is written once, at the first frame that
+    /// shows the result, and is a replay only: no quick load takes it.
+    Last,
 }
 
 /// The folder of the saved games and the names of the files in it.
@@ -35,6 +38,7 @@ pub struct SaveFiles {
     dir: PathBuf,
     quick: String,
     auto: Vec<String>,
+    last: String,
 }
 
 impl SaveFiles {
@@ -50,6 +54,7 @@ impl SaveFiles {
             dir,
             quick: look.quick_file.clone(),
             auto: look.auto_files.clone(),
+            last: look.last_file.clone(),
         }
     }
 
@@ -63,6 +68,11 @@ impl SaveFiles {
         self.dir.join(&self.quick)
     }
 
+    /// The file of the last finished match (WP13.2c).
+    pub fn last_path(&self) -> PathBuf {
+        self.dir.join(&self.last)
+    }
+
     /// The file of autosave slot `slot`.
     pub fn auto_path(&self, slot: usize) -> PathBuf {
         self.dir.join(&self.auto[slot])
@@ -73,6 +83,7 @@ impl SaveFiles {
         match kind {
             Kind::Quick => self.quick_path(),
             Kind::Auto => self.auto_path(self.next_auto()),
+            Kind::Last => self.last_path(),
         }
     }
 
@@ -84,6 +95,7 @@ impl SaveFiles {
     pub fn path_avoiding(&self, kind: Kind, busy: &[PathBuf]) -> PathBuf {
         match kind {
             Kind::Quick => self.quick_path(),
+            Kind::Last => self.last_path(),
             Kind::Auto => {
                 // Every slot has a write in flight: there is nothing to avoid, the plain choice stands.
                 if (0..self.slots()).all(|slot| busy.contains(&self.auto_path(slot))) {
@@ -132,7 +144,7 @@ impl SaveFiles {
     }
 
     /// The newest save file of the match `name` played at AI level `ai_level` (the identity of section `I`), the
-    /// quick save or an autosave; `None` when there is none. Newest is the modification time, then the tick in the
+    /// quick save or an autosave, never the last match's replay file (WP13.2c); `None` when there is none. Newest is the modification time, then the tick in the
     /// header, then the slot (the quick save first). A file whose header cannot be read, or that is another
     /// match's, is not a candidate (WP13.3b-1: F9 stays within the running match).
     pub fn newest_of(&self, name: &str, ai_level: Option<&str>) -> Option<PathBuf> {
@@ -290,15 +302,18 @@ impl SaveRow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowAction {
     Load,
+    /// Play the save from the start of its match as a replay (WP13.2c).
+    Watch,
     Delete,
 }
 
-/// The buttons of a row, left to right, by what kind of file it is and whether it can be loaded: only a row that
-/// can be loaded has Load; every row can be deleted. The one place that decides it, so WP13.2c adds "Watch from
-/// start" for `FileKind::LastMatch` as one more arm.
+/// The buttons of a row, left to right, by what kind of file it is and whether it can be loaded: a row that can be
+/// read has Watch from start (every save holds its match's whole log, WP13.2c), and Load unless it is the last
+/// match's file, which is a replay only; every row can be deleted. The one place that decides it.
 pub fn row_actions(kind: FileKind, status: RowStatus) -> Vec<RowAction> {
     match (kind, status) {
-        (_, RowStatus::Ok) => vec![RowAction::Load, RowAction::Delete],
+        (FileKind::LastMatch, RowStatus::Ok) => vec![RowAction::Watch, RowAction::Delete],
+        (_, RowStatus::Ok) => vec![RowAction::Load, RowAction::Watch, RowAction::Delete],
         (_, RowStatus::Older | RowStatus::Newer | RowStatus::Damaged | RowStatus::MatchMissing) => {
             vec![RowAction::Delete]
         }

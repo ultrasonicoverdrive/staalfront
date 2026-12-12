@@ -376,7 +376,7 @@ fn sweep(names: &[&str], ticks: &[u64], flips: usize, cut_points: usize) -> Coun
 }
 
 /// The committed save file of world format 6 (`tests/fixtures/README.md`), loaded (migrated) as a [`Saved`]:
-/// its world section is mutated in format 6 and goes through `migrate` as `savefile::load` takes it (WP13.3b-2).
+/// its world section is mutated in format 6 and goes through `migrate` and `World::restore` (not through `savefile::load`: the format check against section `I` is not on the path of the world mutants, see `save.md`) (WP13.3b-2).
 fn v6_fixture() -> Arc<Saved> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/ai_raid_970_v6.sfsave");

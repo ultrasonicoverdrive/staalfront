@@ -581,7 +581,7 @@ fn a_quick_load_right_after_a_quick_save_waits_for_the_file() {
 // --- A match that has a result ------------------------------------------------------------------------------------
 
 /// Takes the opponent's objects (the 11 of `m1`) out of the world at the next tick so the match is decided.
-fn decide(r: &mut Runner) {
+pub(super) fn decide(r: &mut Runner) {
     let now = r.sim.latest().tick().0;
     for slot in 1..=11 {
         let id = sf_sim::EntityId::new(slot, 0);
@@ -780,11 +780,11 @@ pub(super) fn open_list(r: &mut Runner) {
 }
 
 /// The match the list is read for: with a computer opponent at "normal".
-const LINE: &str = "--match m1_ai --ai normal";
+pub(super) const LINE: &str = "--match m1_ai --ai normal";
 
 /// Saves the running match to the quick file at each of `ticks` (the match is stepped there) and returns the
 /// bytes of each save; the file ends up holding the last one.
-fn saves_at(r: &mut Runner, ticks: &[u64]) -> Vec<Vec<u8>> {
+pub(super) fn saves_at(r: &mut Runner, ticks: &[u64]) -> Vec<Vec<u8>> {
     ticks
         .iter()
         .map(|&t| {
@@ -832,7 +832,7 @@ pub(super) fn rows_of(r: &Runner) -> Vec<(String, crate::quick_save::RowStatus, 
         .collect()
 }
 
-fn model_of(r: &Runner) -> crate::menu::Model {
+pub(super) fn model_of(r: &Runner) -> crate::menu::Model {
     r.menu
         .model(crate::menu::Fit {
             rows: 12,
@@ -1655,7 +1655,7 @@ fn file_sections(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
 /// `bytes` (a format-7 save file of a match without trigger rules) as the build before WP10.2c wrote it: world
 /// format 6 in the world header and in its copy in `I`, 15 world sections, no section `T`. Made here, never
 /// committed (WP13.3b-2).
-fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
+pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
     let mut out = bytes[..8].to_vec();
     for (tag, mut body) in file_sections(bytes) {
         let n = body.len();

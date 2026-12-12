@@ -964,7 +964,10 @@ count 16 and an empty `T` appended), keeps the load of the v6 file (refused with
 which is then the honest answer for old saves), and keeps the byte-equality to a fresh `World::save` on a v6
 save derived from a fresh run of the same commands and tick, as `a_v6_save_becomes_the_v7_save_of_the_same_world`
 (sf_sim) and `a_world_format_6_file_loads_from_the_list_and_with_f9` (sf_game) already do. The fuzz and layout
-tests keep using the committed bytes.
+tests keep using the committed bytes. The same holds for test (b)'s `.expected` resume assert
+(`the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7`): if `ai_raid`'s behaviour moves but the rules digest does not, the v6 file
+still loads and cannot reach the new pin, so that PR replaces the resume-to-the-pin assert by the byte-equality to a fresh derived v6 save
+(and keeps the load); it does not re-pin the v6 file.
 
 | Step | What | Proof |
 |---|---|---|
@@ -1668,9 +1671,9 @@ Point 1 of #188 ("the file is written on the render thread"). `sf_game` only: no
   The thread writes in the order of the queue, so two quick saves end with the later one in `quick.sfsg`, and every autosave the player
   or the timer asked for is kept. An autosave takes the slot with the oldest file **among the slots with no write in flight**
   (`SaveFiles::path_avoiding`: a slot with a job in flight counts as written after every file there is; with all slots busy the choice is
-  `path_of`'s and the writes follow each other). Without that, two autosaves queued together would both see the same oldest file and
+  `path_of`'s and the writes follow each other, `an_autosave_with_every_slot_busy_takes_the_plain_choice`). Without that, two autosaves queued together would both see the same oldest file and
   choose the same slot (`a_second_save_in_flight_is_queued_and_an_autosave_takes_another_slot`, `an_autosave_avoids_the_slots_of_writes_in_flight`).
-  With every slot busy the choice is `path_of`'s (`an_autosave_with_every_slot_busy_takes_the_plain_choice`). The timer's autosave is not held back by a write in flight.
+  The timer's autosave is not held back by a write in flight.
 * **Joins.** `Runner::finish_writes` closes the job channel, lets the thread write what was queued, joins it, and tells every result
   as above (`SaveWriter::finish`). It runs at the start of `replace_scene` (restart, load, the start menu's new game), in `on_exit`, and
   `SaveWriter`'s `Drop` joins as well, so a runner that ends any other way leaves no file half written. A save asked of the sim thread and not
@@ -1756,7 +1759,7 @@ and every `.expected` are untouched.
   and `read_log_refuses_what_a_load_refuses_before_it_restores`), the host section not read, the runner dropping the feed (all three runner replays), a
   record converted with `tick` as `arrived` (`a_record_replays_tick_exact_on_the_sim_thread`). **Not caught, by design:** the feed placed after the
   thinks instead of before: a replay has no AI, so the order cannot show; the AIs are kept out instead.
-* **Not done (13.2b: see below; 13.2c).** What 13.2b did is in "WP13.2b" below; still open: `last_match.sfsg` and the menu entry (13.2c), no rewind.
+* **Not done (13.2b and 13.2c: see below).** What 13.2b and 13.2c did is in "WP13.2b" and "WP13.2c"; still open: no rewind.
 
 ### WP13.2b: speeds, step, jump, the line on the screen, blocked input, the fog choice
 
@@ -1853,4 +1856,49 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   `replay_verdict_proven_t01200.png` (tick 1200, the end: "REPLAY ended · 1:00 / 1:00 · tick 1200" and "Replay complete" in green). Not photographed: the
   whole-map view, the held/jumping lines and the fast speeds (no key can be pressed in a screenshot run; the line text is pinned by `the_replay_line_shows_mode_speed_and_tick`).
 * **Not done.** The announcer gate in the render and the picture of the fog are not driven by a test (they need the window; screenshots only);
-  `last_match.sfsg` and the menu entry (13.2c); rewind; a speed above the machine's: at Max the number shown is what the machine does.
+  rewind; a speed above the machine's: at Max the number shown is what the machine does.
+
+### WP13.2c: the last match as a replay, and the menu entries
+* **What it does.** The first frame whose snapshot shows a match result (`Runner::poll_last_match`, once per frame after `poll_files`) asks one save of the
+  match (`Kind::Last`, `request_file`) and the writer thread (13.3b-3) writes it to `saves/last_match.sfsg` (the name is `saves.last_file` of `menu_look.ron`,
+  checked as a plain name that differs from the quick and auto files and is named on the list as `LastMatch`). It is an ordinary save file taken at the save
+  point after the result showed; the log in it is the whole game, so `--replay` plays it from tick 0 to that tick and proves it
+  (`the_last_match_replays_to_proven`: verdict `Proven`, the checksum after every tick equal to the game that wrote it).
+* **Once.** `Runner::last_match_asked` is set at the first frame with a result, whatever comes of the ask (a scene with no folder, a write that fails), and belongs to the
+  scene (`replace_scene` takes it from the fresh runner: a restart or a new match has its own result). A game **loaded** already decided (the last match's file
+  through `--load`/`Runner::load`) starts with it set, from the first snapshot (`snap.match_result()` at build), so loading it writes nothing. The tests
+  `the_result_writes_the_last_match_once` and `the_last_match_replays_to_proven` pin both.
+* **Where it is not written.** Not in a replay (`self.replay.is_some()`), not in the sandbox or the crowd scene (`save_identity` is `None`), not without a saves folder.
+  It does not go through `save_refusal`: that refusal (the match is over) still stops F5, the pause menu's Quick save and the autosave
+  (`the_result_writes_the_last_match_once` asserts `save_over` for F5 after the file is there).
+* **Words.** A good write says nothing on the screen (no "Game saved" over the banner; the console line and the hitch note are as for any save); a failed one says
+  "Save failed: <why>" (`a_failed_last_match_write_says_save_failed`).
+* **Not for quick load.** `SaveFiles::newest_of` (what F9 takes) looks at the quick save and the autosave slots only, so it never names `last_match.sfsg`, however new
+  it is and whatever match it holds (`quick_load_never_picks_the_last_match`: newer than the quick save, and alone in the folder). The load list shows it as "Last match"
+  with "replay only" where Load would be, and a Load asked for anyway is refused in the menu's words (`load_replay_only`) with the list left open
+  (`the_list_marks_the_last_match_replay_only_and_refuses_load`); Delete works and tells the start menu.
+* **Watch.** `Runner::watch(path)` is `Runner::load(path)` for a replay: the options say `--replay path` (match and AI level the file's, `prepare_replay`), the new scene is
+  built first (`Runner::build`, no AIs, the feed on its sim thread), and only then does it replace the running scene. A refusal (another rules digest, a damaged or
+  cut file, another version, a file that is not a match) leaves the running game or the start menu untouched, keeps the menu open and says
+  "Cannot watch: <why>" (`watch_failed`, with the reason of `savefile::read_log`; `a_refused_replay_from_the_menu_leaves_the_start_menu_open`). It works over a running game and from the start menu
+  (the pristine scene is replaced, as a load does) and after a replay. A match started from the menus afterwards is a game again.
+* **Pictures** (`docs/screenshots/wp13.2c/`, written by `menu_screenshot` with `SF_SAVE_SHOTS`; the menu drawn over a plain background as the HUD draws it, not the game):
+  `start_menu_no_last_match.png` ("Watch last game" greyed out), `start_menu_last_match.png` (the same entry live), `saves_list_ui_only.png` (the list: Quick save and Autosave 2
+  with Load, Watch from start and Delete; Last match with "replay only", Watch from start and Delete; a row of an older version, a damaged one and one whose match file is missing with a status and
+  Delete). The list has its own width, `saves.list.width_px` (900, clamped to the window), because five columns ran into each other at the panel's 760 (seen in the first picture);
+  `panel.width_px` stays 760 for every other screen. Every row has the same five columns: a row without Watch (or one asking "Delete?") has an empty place, so the columns line up (`every_row_of_the_list_has_the_same_five_columns`). **Not checked:** the game itself (a real window with a finished match, a click on the entry): the runner tests call the runner's own
+  functions (`apply_to_game`, `poll_last_match`, `poll_files`) by hand, no window opened.
+* **Mutations** (each reverted, the named tests fail): the ask at every frame with a result (`the_result_writes_the_last_match_once`,
+  `no_last_match_without_a_result_a_match_or_a_folder`), the ask in a replay (`the_last_match_replays_to_proven`), the last file in `newest_of`
+  (`quick_load_never_picks_the_last_match`), a game loaded decided that asks again (`the_last_match_replays_to_proven`), Load on the last row
+  (`the_list_marks_the_last_match_replay_only_and_refuses_load`), no refusal of Load in the runner (same test), "Watch last game" never greyed
+  (`watch_last_game_is_greyed_out_without_a_file`), a refused watch that closes the menu (`a_refused_replay_from_the_menu_leaves_the_start_menu_open`).
+* **Mutations of the follow-up** (each reverted, the named test fails): `poll_saving` not called in `render` (`the_frame_writes_the_last_match`), no `refresh_last_match` in `set_settings` or in the Paused/MainMenu outcome (`the_start_menu_learns_about_the_last_match_by_the_games_own_paths`, each alone), the load flag for any replay, `options.replay` not cleared in `load`, or `from_menu` not carried over a restart (`a_load_after_a_watch_leaves_the_replay`, each alone), `options.load` kept in `watch` (`watching_from_a_loaded_game_plays_the_replay`), no `settle_last_match` (`a_restart_right_after_the_ask_still_writes_the_last_match`), no `save_identity` check (`no_last_match_in_a_scene_without_an_identity`), no empty place in a row (`every_row_of_the_list_has_the_same_five_columns`).
+* **Follow-up after review.** (1) A Load from the list leaves a replay that was started from a menu (`Replay.from_menu`; `a_load_after_a_watch_leaves_the_replay`); a replay from the command line still returns the load flag. Watching from a loaded game plays the replay (`options.load = None`; `watching_from_a_loaded_game_plays_the_replay`).
+  (2) The frame's four save polls are one function, `Runner::poll_saving`, and a test drives it and checks `render` calls it (`the_frame_writes_the_last_match`); `refresh_last_match` in `set_settings` and in the Paused/MainMenu outcome is pinned by `the_start_menu_learns_about_the_last_match_by_the_games_own_paths`.
+  (3) `no_last_match_in_a_scene_without_an_identity` pins `save_identity.is_some()`; the refusal test also covers another container version and other rules (digest flipped and rehashed) and checks the notice names the file, not the path.
+  (4) A format-6 save now reads Ok (migrated in 13.3b-2) and can be watched: `a_world_format_6_save_can_be_watched`. (5) A scene change right after the ask waits for the ask and queues the job (`settle_last_match`, up to 2 s; `a_restart_right_after_the_ask_still_writes_the_last_match`).
+* **Still open.** Rewind (not part of 13.2). The last match is one file: a second match overwrites it (a history of replays is not built). A file older than format 6
+  shows "older version" on the list and has Delete only (no Watch); a format-6 file is migrated and reads Ok with Watch (format 7 is the world's, 6 is the last the migration reads); a file that passes the header but fails at the replay (rules changed) is refused when Watch is clicked.
+* **Nits of the review of #200.** The loops in the writer's unit test have a deadline that panics with a message (`writer.rs`); `finish_save_at` waits only for `--save-at`
+  results (a quick-save result in `landed` no longer spins it); the all-slots-busy sentence of "WP13.3b-3" is said once.
