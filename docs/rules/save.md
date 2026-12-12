@@ -1858,7 +1858,6 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   `replay_verdict_proven_t01200.png` (tick 1200, the end: "REPLAY ended · 1:00 / 1:00 · tick 1200" and "Replay complete" in green). Not photographed: the
   whole-map view, the held/jumping lines and the fast speeds (no key can be pressed in a screenshot run; the line text is pinned by `the_replay_line_shows_mode_speed_and_tick`).
 * **Not done.** The announcer gate in the render and the picture of the fog are not driven by a test (they need the window; screenshots only);
-  `last_match.sfsg` and the menu entry (13.2c); rewind; a speed above the machine's: at Max the number shown is what the machine does.
   rewind; a speed above the machine's: at Max the number shown is what the machine does.
 
 ### WP13.2c: the last match as a replay, and the menu entries
