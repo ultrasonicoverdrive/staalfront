@@ -7,9 +7,10 @@ use sf_headless::savefile;
 use sf_sim::Tick;
 
 use super::quick_save_tests::{
-    LINE, click, decide, dir, files, game, model_of, open_list, outside, saves_at, settle, words,
+    LINE, as_world_format, click, decide, dir, files, game, model_of, open_list, outside, saves_at,
+    settle, words,
 };
-use super::save_tests::step_to;
+use super::save_tests::{rehash, step_to};
 use super::*;
 use crate::menu::{Item, Row, Screen};
 use crate::quick_save::{Kind, RowStatus};
@@ -311,7 +312,7 @@ fn watch_last_game_plays_the_file_and_closes_the_menu() {
     assert!(r.replay.is_none());
 }
 
-/// A refused replay (a damaged file, a file of another version, the wrong kind of file) leaves the start menu
+/// A refused replay (a damaged, cut or foreign file, a file of another container version, one of other rules) leaves the start menu
 /// open on its entry and the running game untouched, and says why in the menu's words.
 #[test]
 fn a_refused_replay_from_the_menu_leaves_the_start_menu_open() {
@@ -321,7 +322,26 @@ fn a_refused_replay_from_the_menu_leaves_the_start_menu_open() {
     let mut damaged = good.clone();
     let mid = damaged.len() / 2;
     damaged[mid] ^= 1;
-    let cases: [(&str, Vec<u8>); 3] = [
+    // Another container version, and other rules (the digest of section `I` flipped), each with its hash made right.
+    let rehashed = |mut b: Vec<u8>| {
+        b.truncate(b.len() - 8);
+        rehash(b)
+    };
+    let mut other_version = good.clone();
+    other_version[4..8].copy_from_slice(&99u32.to_le_bytes());
+    let digest = savefile::read_header(&good)
+        .unwrap()
+        .rules_digest
+        .to_le_bytes();
+    let at = good[..400]
+        .windows(8)
+        .position(|w| w == digest)
+        .expect("the digest is in section I");
+    let mut other_rules = good.clone();
+    other_rules[at] ^= 1;
+    let cases: [(&str, Vec<u8>); 5] = [
+        ("another version", rehashed(other_version)),
+        ("other rules", rehashed(other_rules)),
         ("damaged", damaged),
         ("cut", good[..good.len() / 3].to_vec()),
         ("not a save", b"not a save file at all".to_vec()),
@@ -348,6 +368,25 @@ fn a_refused_replay_from_the_menu_leaves_the_start_menu_open() {
             "{what}: {}",
             said.text
         );
+        // The file by its name, not its path, and one verb.
+        assert!(
+            said.text.contains("last_match.sfsg"),
+            "{what}: {}",
+            said.text
+        );
+        assert!(
+            !said.text.contains(&path.display().to_string()),
+            "{what}: {}",
+            said.text
+        );
+        assert!(
+            !said.text.contains("cannot replay"),
+            "{what}: {}",
+            said.text
+        );
+        if what == "other rules" {
+            assert!(said.text.contains("rules or assets"), "{}", said.text);
+        }
         assert!(
             !said.text.contains("--replay"),
             "{what}: no command line text"
@@ -471,6 +510,157 @@ fn a_list_row_watches_a_save_from_the_start() {
     r.sim.start();
     step_to(&mut r, 300);
     assert_eq!(r.poll_replay(), Some(ReplayVerdict::Proven));
-    // In a replay nothing is saved, and a load from its list is still refused with the menu's text.
+    // In a replay nothing is saved (a Load from the list of a replay the player started is
+    // `a_load_after_a_watch_leaves_the_replay`).
     assert!(r.quick_save().is_err());
+}
+
+/// After a Watch the player can load again: Main menu, Load game, Load on a row leaves the replay and the game
+/// runs (the replay was started from a menu, not the command line); F9 is still refused while it plays; a
+/// command-line replay still refuses a load (`the_list_refuses_a_load_in_a_replay_with_the_menus_own_text`).
+#[test]
+fn a_load_after_a_watch_leaves_the_replay() {
+    let (_d, mut r) = with_last_match("watch_then_load");
+    saves_at(&mut r, &[100]);
+    r.menu.open_start();
+    r.refresh_last_match();
+    click(&mut r, Item::WatchLast);
+    assert!(r.replay.is_some() && !r.menu.is_open());
+    assert!(r.quick_load().is_err(), "F9 is refused in a replay");
+    // The start menu again, the list, Load on the quick save.
+    click(&mut r, Item::MainMenu);
+    assert_eq!(r.menu.screen(), Some(Screen::Start));
+    assert_eq!(click(&mut r, Item::OpenSaves), []);
+    let at = r
+        .menu
+        .save_rows()
+        .iter()
+        .position(|row| row.label == "Quick save")
+        .unwrap();
+    click(&mut r, Item::LoadRow(at));
+    assert!(!r.menu.is_open(), "the load closed the menu");
+    assert!(r.replay.is_none() && r.options.replay.is_none());
+    assert_eq!(r.sim.latest().tick(), Tick(100));
+    assert_eq!(
+        r.notice_line(Instant::now()).as_deref(),
+        Some("Game loaded")
+    );
+    r.sim.start();
+    step_to(&mut r, 120);
+    assert!(r.quick_save().is_ok(), "a played game saves again");
+    // A restart of a replay the player started stays one that a load may leave.
+    r.menu.open_start();
+    r.refresh_last_match();
+    click(&mut r, Item::WatchLast);
+    assert!(r.replay.as_ref().is_some_and(|x| x.from_menu));
+    r.begin(None, None);
+    assert!(
+        r.replay.as_ref().is_some_and(|x| x.from_menu),
+        "kept by a restart"
+    );
+}
+
+/// Watching from a game that was loaded: the replay is built from the file, not restored (`options.load` is
+/// cleared), and proves.
+#[test]
+fn watching_from_a_loaded_game_plays_the_replay() {
+    let (_d, mut r) = with_last_match("watch_from_loaded");
+    saves_at(&mut r, &[100]);
+    r.load(&files(&r).quick_path()).unwrap();
+    assert!(r.options.load.is_some());
+    let last = files(&r).last_path();
+    let end = savefile::read_header(&std::fs::read(&last).unwrap())
+        .unwrap()
+        .tick;
+    r.watch(&last).unwrap();
+    assert!(r.options.load.is_none(), "a replay is not a load");
+    r.sim.start();
+    step_to(&mut r, end.0);
+    assert_eq!(r.poll_replay(), Some(ReplayVerdict::Proven));
+}
+
+/// A save of world format 6 reads as Ok on the list (13.3b-2) and Watch from start plays it to its checksum.
+#[test]
+fn a_world_format_6_save_can_be_watched() {
+    let d = dir("watch_v6");
+    let mut r = game(LINE, &d, 0);
+    let v7 = saves_at(&mut r, &[100]).remove(0);
+    std::fs::write(files(&r).quick_path(), as_world_format(&v7, 6)).unwrap();
+    open_list(&mut r);
+    assert_eq!(r.menu.save_rows()[0].status, RowStatus::Ok);
+    click(&mut r, Item::WatchRow(0));
+    assert!(r.replay.is_some(), "{:?}", model_of(&r).notice);
+    r.sim.start();
+    step_to(&mut r, 100);
+    assert_eq!(r.poll_replay(), Some(ReplayVerdict::Proven));
+}
+
+/// A scene that cannot be saved (no identity: the sandbox, the crowd) writes no last match even when a result shows.
+#[test]
+fn no_last_match_in_a_scene_without_an_identity() {
+    let d = dir("last_no_identity");
+    let mut r = finished(&d);
+    r.save_identity = None;
+    r.poll_last_match();
+    assert!(r.pending_files.is_empty() && r.writer.in_flight() == 0);
+    assert!(!files(&r).last_path().exists());
+}
+
+/// The frame's own call: `poll_saving` asks and writes the last match, and `render` calls `poll_saving` (the frame
+/// needs a window, so that call is checked in the source of `render`).
+#[test]
+fn the_frame_writes_the_last_match() {
+    let d = dir("last_frame");
+    let mut r = finished(&d);
+    let until = Instant::now() + Duration::from_secs(300);
+    while !files(&r).last_path().is_file() {
+        r.poll_saving();
+        assert!(Instant::now() < until, "the file was not written");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let src = include_str!("../runner.rs");
+    let from = src.find("    fn render(&mut self").expect("render");
+    let body = &src[from..];
+    let to = body[10..].find("\n    fn ").map_or(body.len(), |i| i + 10);
+    assert!(
+        body[..to].contains("self.poll_saving();"),
+        "render calls poll_saving"
+    );
+}
+
+/// The start menu learns about the file by the game's own paths, not by a test's call: when the settings folder is
+/// known, and when the player goes to the Main menu.
+#[test]
+fn the_start_menu_learns_about_the_last_match_by_the_games_own_paths() {
+    let (d, mut r) = with_last_match("last_learns");
+    // The folder becomes known (`set_settings`, as `run` does after the window).
+    r.saves = None;
+    r.menu.set_last_match(false);
+    r.set_settings(
+        crate::settings::Settings::default(),
+        crate::settings::Store::new(Some(d.0.join("saves/../settings.ron"))),
+    );
+    r.menu.open_start();
+    assert!(start_item(&r, Item::WatchLast).enabled, "set_settings");
+    // The Main menu button opens a start menu that shows the file.
+    r.menu.close_over_load();
+    r.menu.set_last_match(false);
+    click(&mut r, Item::MainMenu);
+    assert_eq!(r.menu.screen(), Some(Screen::Start));
+    assert!(start_item(&r, Item::WatchLast).enabled, "the Main menu");
+}
+
+/// A Restart in the frame that asked for the last match does not lose it: the ask is answered first.
+#[test]
+fn a_restart_right_after_the_ask_still_writes_the_last_match() {
+    let d = dir("last_restart");
+    let mut r = finished(&d);
+    r.poll_last_match();
+    assert_eq!(r.pending_files.len(), 1);
+    r.begin(None, None);
+    assert!(
+        files(&r).last_path().is_file(),
+        "written before the scene went"
+    );
+    assert!(r.pending_files.is_empty());
 }

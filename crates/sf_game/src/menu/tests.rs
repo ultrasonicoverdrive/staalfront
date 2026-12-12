@@ -1169,13 +1169,14 @@ fn a_status_row_has_no_load_button_and_a_click_on_load_does_nothing() {
         let mut m = list_of(vec![save_row("quick.sfsg", status, 100)]);
         let shown = model(&m);
         let controls = row(&shown, "Quick save");
-        assert_eq!(texts(controls)[2..], [word, "Delete"], "{status:?}");
+        assert_eq!(texts(controls)[2..], [word, "", "Delete"], "{status:?}");
         assert_eq!(controls[2].item, Item::Noop, "{status:?}");
         assert!(
             !items(controls).contains(&Item::LoadRow(0)),
             "{status:?}: no Load"
         );
-        assert_eq!(controls[3].item, Item::DeleteRow(0));
+        assert!(controls[3].blank, "the place of Watch is kept empty");
+        assert_eq!(controls[4].item, Item::DeleteRow(0));
         // Even a click that is made anyway does not load.
         assert!(click(&mut m, Item::LoadRow(0)).is_empty(), "{status:?}");
     }
@@ -1207,13 +1208,13 @@ fn delete_asks_before_it_deletes() {
     assert_eq!(m.delete_asked(), Some(0));
     let asking_model = model(&m);
     let asking = row(&asking_model, "Quick save");
-    assert_eq!(texts(asking)[2..], ["Delete?", "Yes"]);
-    assert_eq!(asking[3].item, Item::DeleteRow(0));
-    assert!(asking[3].selected, "Yes has the ring");
+    assert_eq!(texts(asking)[2..], ["Delete?", "", "Yes"]);
+    assert_eq!(asking[4].item, Item::DeleteRow(0));
+    assert!(asking[4].selected, "Yes has the ring");
     // The other row is as it was.
     assert_eq!(
         texts(row(&asking_model, "Autosave 1"))[2..],
-        ["damaged", "Delete"]
+        ["damaged", "", "Delete"]
     );
     // The second click on the same row deletes, once.
     assert_eq!(click(&mut m, Item::DeleteRow(0)), [Outcome::DeleteSave(0)]);
@@ -1322,7 +1323,10 @@ fn the_last_match_row_is_replay_only_and_watch_is_an_outcome() {
     // Asking for Delete: Delete? and Yes, no Watch.
     assert!(click(&mut m, Item::DeleteRow(1)).is_empty());
     let asking = model(&m);
-    assert_eq!(texts(row(&asking, "Quick save"))[2..], ["Delete?", "Yes"]);
+    assert_eq!(
+        texts(row(&asking, "Quick save"))[2..],
+        ["Delete?", "", "Yes"]
+    );
 }
 
 /// "Watch last game" is an outcome only on the start menu and only with the file; the menu stays open for the game
@@ -1353,4 +1357,36 @@ fn watch_last_game_is_an_outcome_only_with_the_file_on_the_start_menu() {
         "no entry"
     );
     assert!(click(&mut p, Item::WatchLast).is_empty());
+}
+
+/// Every row of the list has five places with the same weights, so that the columns line up whether the row can be
+/// loaded, only watched, or neither.
+#[test]
+fn every_row_of_the_list_has_the_same_five_columns() {
+    let m = list_of(vec![
+        save_row("quick.sfsg", RowStatus::Ok, 100),
+        save_row("last_match.sfsg", RowStatus::Ok, 100),
+        save_row("auto1.sfsg", RowStatus::Older, 0),
+        save_row("auto2.sfsg", RowStatus::MatchMissing, 0),
+        save_row("auto3.sfsg", RowStatus::Damaged, 0),
+    ]);
+    let shown = model(&m);
+    let l = &MenuLook::embedded().saves.list;
+    for row in &shown.rows {
+        let Row::Setting { label, controls } = row else {
+            panic!("a row")
+        };
+        let weights: Vec<u8> = controls.iter().map(|c| c.weight).collect();
+        assert_eq!(
+            weights,
+            [
+                l.info_weight,
+                l.when_weight,
+                l.action_weight,
+                l.watch_weight,
+                l.delete_weight
+            ],
+            "{label}"
+        );
+    }
 }

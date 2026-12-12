@@ -963,7 +963,10 @@ count 16 and an empty `T` appended), keeps the load of the v6 file (refused with
 which is then the honest answer for old saves), and keeps the byte-equality to a fresh `World::save` on a v6
 save derived from a fresh run of the same commands and tick, as `a_v6_save_becomes_the_v7_save_of_the_same_world`
 (sf_sim) and `a_world_format_6_file_loads_from_the_list_and_with_f9` (sf_game) already do. The fuzz and layout
-tests keep using the committed bytes.
+tests keep using the committed bytes. The same holds for test (b)'s `.expected` resume assert
+(`the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7`): if `ai_raid`'s behaviour moves but the rules digest does not, the v6 file
+still loads and cannot reach the new pin, so that PR replaces the resume-to-the-pin assert by the byte-equality to a fresh derived v6 save
+(and keeps the load); it does not re-pin the v6 file.
 
 | Step | What | Proof |
 |---|---|---|
@@ -1881,15 +1884,20 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
 * **Pictures** (`docs/screenshots/wp13.2c/`, written by `menu_screenshot` with `SF_SAVE_SHOTS`; the menu drawn over a plain background as the HUD draws it, not the game):
   `start_menu_no_last_match.png` ("Watch last game" greyed out), `start_menu_last_match.png` (the same entry live), `saves_list_ui_only.png` (the list: Quick save and Autosave 2
   with Load, Watch from start and Delete; Last match with "replay only", Watch from start and Delete; a row of an older version, a damaged one and one whose match file is missing with a status and
-  Delete). The panel width went from 760 to 900 px (`panel.width_px`) because the fifth column made the match and date columns run into each other at 760 (seen in the first picture); the
-  settings screens are wider by the same amount. **Not checked:** the game itself (a real window with a finished match, a click on the entry): the runner tests call the runner's own
+  Delete). The list has its own width, `saves.list.width_px` (900, clamped to the window), because five columns ran into each other at the panel's 760 (seen in the first picture);
+  `panel.width_px` stays 760 for every other screen. Every row has the same five columns: a row without Watch (or one asking "Delete?") has an empty place, so the columns line up (`every_row_of_the_list_has_the_same_five_columns`). **Not checked:** the game itself (a real window with a finished match, a click on the entry): the runner tests call the runner's own
   functions (`apply_to_game`, `poll_last_match`, `poll_files`) by hand, no window opened.
 * **Mutations** (each reverted, the named tests fail): the ask at every frame with a result (`the_result_writes_the_last_match_once`,
   `no_last_match_without_a_result_a_match_or_a_folder`), the ask in a replay (`the_last_match_replays_to_proven`), the last file in `newest_of`
   (`quick_load_never_picks_the_last_match`), a game loaded decided that asks again (`the_last_match_replays_to_proven`), Load on the last row
   (`the_list_marks_the_last_match_replay_only_and_refuses_load`), no refusal of Load in the runner (same test), "Watch last game" never greyed
   (`watch_last_game_is_greyed_out_without_a_file`), a refused watch that closes the menu (`a_refused_replay_from_the_menu_leaves_the_start_menu_open`).
-* **Still open.** Rewind (not part of 13.2). The last match is one file: a second match overwrites it (a history of replays is not built). A file of another
-  format of the game shows its status on the list and has Delete only (no Watch); a file that passes the header but fails at the replay (rules changed) is refused when Watch is clicked.
+* **Mutations of the follow-up** (each reverted, the named test fails): `poll_saving` not called in `render` (`the_frame_writes_the_last_match`), no `refresh_last_match` in `set_settings` or in the Paused/MainMenu outcome (`the_start_menu_learns_about_the_last_match_by_the_games_own_paths`, each alone), the load flag for any replay, `options.replay` not cleared in `load`, or `from_menu` not carried over a restart (`a_load_after_a_watch_leaves_the_replay`, each alone), `options.load` kept in `watch` (`watching_from_a_loaded_game_plays_the_replay`), no `settle_last_match` (`a_restart_right_after_the_ask_still_writes_the_last_match`), no `save_identity` check (`no_last_match_in_a_scene_without_an_identity`), no empty place in a row (`every_row_of_the_list_has_the_same_five_columns`).
+* **Follow-up after review.** (1) A Load from the list leaves a replay that was started from a menu (`Replay.from_menu`; `a_load_after_a_watch_leaves_the_replay`); a replay from the command line still returns the load flag. Watching from a loaded game plays the replay (`options.load = None`; `watching_from_a_loaded_game_plays_the_replay`).
+  (2) The frame's four save polls are one function, `Runner::poll_saving`, and a test drives it and checks `render` calls it (`the_frame_writes_the_last_match`); `refresh_last_match` in `set_settings` and in the Paused/MainMenu outcome is pinned by `the_start_menu_learns_about_the_last_match_by_the_games_own_paths`.
+  (3) `no_last_match_in_a_scene_without_an_identity` pins `save_identity.is_some()`; the refusal test also covers another container version and other rules (digest flipped and rehashed) and checks the notice names the file, not the path.
+  (4) A format-6 save now reads Ok (migrated in 13.3b-2) and can be watched: `a_world_format_6_save_can_be_watched`. (5) A scene change right after the ask waits for the ask and queues the job (`settle_last_match`, up to 2 s; `a_restart_right_after_the_ask_still_writes_the_last_match`).
+* **Still open.** Rewind (not part of 13.2). The last match is one file: a second match overwrites it (a history of replays is not built). A file older than format 6
+  shows "older version" on the list and has Delete only (no Watch); a format-6 file is migrated and reads Ok with Watch (format 7 is the world's, 6 is the last the migration reads); a file that passes the header but fails at the replay (rules changed) is refused when Watch is clicked.
 * **Nits of the review of #200.** The loops in the writer's unit test have a deadline that panics with a message (`writer.rs`); `finish_save_at` waits only for `--save-at`
   results (a quick-save result in `landed` no longer spins it); the all-slots-busy sentence of "WP13.3b-3" is said once.

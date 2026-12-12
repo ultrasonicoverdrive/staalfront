@@ -1655,7 +1655,7 @@ fn file_sections(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
 /// `bytes` (a format-7 save file of a match without trigger rules) as the build before WP10.2c wrote it: world
 /// format 6 in the world header and in its copy in `I`, 15 world sections, no section `T`. Made here, never
 /// committed (WP13.3b-2).
-fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
+pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
     let mut out = bytes[..8].to_vec();
     for (tag, mut body) in file_sections(bytes) {
         let n = body.len();

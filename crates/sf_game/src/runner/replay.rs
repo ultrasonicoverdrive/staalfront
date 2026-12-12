@@ -66,6 +66,9 @@ pub(super) struct Replay {
     pub(super) jumping: Option<u64>,
     /// The announcer was quiet in the last frame.
     pub(super) quiet: bool,
+    /// The player started it from a menu (Watch last game, Watch from start), not the command line: a Load from the
+    /// list then leaves it (WP13.2c); a command-line `--replay` still refuses a load.
+    pub(super) from_menu: bool,
 }
 
 impl Replay {
@@ -82,6 +85,7 @@ impl Replay {
             shown: Some(LOCAL_PLAYER),
             jumping: None,
             quiet: false,
+            from_menu: false,
         }
     }
 }

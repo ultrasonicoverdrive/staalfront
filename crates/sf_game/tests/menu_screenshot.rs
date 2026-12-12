@@ -341,15 +341,18 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
     let lay = menu_view::layout(&model, look, win, 1.0, &|t: &str| t.len() as f32 * 7.0);
     assert_eq!(lay.rows.len(), 6);
     assert!(lay.tabs.is_empty(), "the list has no tabs");
-    // Every row sits inside the panel, and its controls are in order, side by side: five for a row that can be
-    // watched (match, date, Load or "replay only", Watch from start, Delete), four for one that cannot.
+    // Every row sits inside the panel, and its controls are in order, side by side: five for every row (match, date,
+    // Load or "replay only", Watch from start or an empty place, Delete).
     for (i, (placed, shown)) in lay.rows.iter().zip(&model.rows).enumerate() {
         let Row::Setting { controls, .. } = shown else {
             panic!("a row of the list")
         };
-        let want = if i < 3 { 5 } else { 4 };
-        assert_eq!(placed.controls.len(), want, "row {i}");
-        assert_eq!(controls.len(), want, "row {i}");
+        assert_eq!(placed.controls.len(), 5, "row {i}");
+        assert_eq!(controls.len(), 5, "row {i}");
+        // The columns line up from row to row.
+        for (a, b) in placed.controls.iter().zip(&lay.rows[0].controls) {
+            assert_eq!((a.x, a.w), (b.x, b.w), "row {i}: a column moved");
+        }
         for c in &placed.controls {
             assert!(
                 c.x >= lay.panel.x && c.right() <= lay.panel.right(),
@@ -360,6 +363,9 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
         // What is under the pointer is the item of the control: the Load button gives LoadRow, the last one
         // Delete, a status or a label nothing that does anything.
         for (rect, c) in placed.controls.iter().zip(controls) {
+            if c.blank {
+                continue;
+            }
             let (x, y) = rect.center();
             assert_eq!(menu_view::hit(&model, &lay, x, y), Some(c.item));
         }
@@ -390,7 +396,7 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
             off(status, rgb(cfg.button_disabled)) <= BUTTON_TOLERANCE,
             "{status:?}"
         );
-        let delete = p(row.controls[3]);
+        let delete = p(row.controls[4]);
         assert!(
             off(delete, rgb(cfg.button)) <= BUTTON_TOLERANCE,
             "{delete:?}"

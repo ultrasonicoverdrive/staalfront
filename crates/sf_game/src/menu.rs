@@ -997,6 +997,11 @@ impl Menu {
                     .weighted(list.action_weight),
             );
         }
+        // Every row has five places, so that the columns line up: a row that cannot be watched (or is asking for
+        // Delete) keeps the place of Watch from start empty.
+        if asking || !actions.contains(&RowAction::Watch) {
+            controls.push(Control::gap(list.watch_weight));
+        }
         for action in actions {
             match action {
                 RowAction::Load if !asking => controls.push(

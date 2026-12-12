@@ -325,7 +325,13 @@ impl Runner {
     /// Loads the save file at `path` over the running game: the match and the AI level are the file's. See
     /// [`Runner::load_with`].
     pub fn load(&mut self, path: &Path) -> Result<(), String> {
+        // A replay the player started from a menu is left by a load (the new game is a played one); one from the
+        // command line is not.
+        if self.replay.as_ref().is_some_and(|r| !r.from_menu) {
+            return Err(LOAD_WITH_REPLAY.to_owned());
+        }
         let mut options = self.options.clone();
+        options.replay = None;
         options.match_file = None;
         options.ai_level = None;
         options.load = Some(path.to_path_buf());
@@ -338,7 +344,7 @@ impl Runner {
     /// game as it was (same thread, same tick, same caches) and says why. Like a restart, the game that ends
     /// keeps its own record (`--record` writes it as `FILE.restartN`), and the loaded one records on.
     pub(super) fn load_with(&mut self, mut options: Options) -> Result<(), String> {
-        if self.replay.is_some() || options.replay.is_some() {
+        if options.replay.is_some() {
             return Err(LOAD_WITH_REPLAY.to_owned());
         }
         options.menu = false;

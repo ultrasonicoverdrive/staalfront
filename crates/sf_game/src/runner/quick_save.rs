@@ -180,6 +180,37 @@ impl Runner {
         self.menu.set_last_match(present);
     }
 
+    /// The saves of one frame, in the order the frame makes them: the `--save-at` file once the sim thread has handed it
+    /// over, the files of answered quick saves and autosaves (WP13.3a), the last match (WP13.2c) and the autosave
+    /// timer. The one call of `render`.
+    pub(super) fn poll_saving(&mut self) {
+        self.poll_save();
+        self.poll_files();
+        self.poll_last_match();
+        self.tick_autosave();
+    }
+
+    /// A scene change (Restart, a new game, Load, Watch) in the frame that asked for the last match: the sim thread
+    /// is waited for (it answers between two ticks, a few milliseconds; two seconds at most) and the file is
+    /// queued, so the result is not lost; `finish_writes` then writes and tells it.
+    pub(super) fn settle_last_match(&mut self) {
+        let (last, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending_files)
+            .into_iter()
+            .partition(|p| p.kind == Kind::Last);
+        self.pending_files = rest;
+        for pending in last {
+            let queued = pending
+                .request
+                .wait(Duration::from_secs(2))
+                .map_err(|e| e.to_string())
+                .and_then(|parts| self.queue_file(&parts, Kind::Last));
+            match queued {
+                Ok(job) => self.writer.submit(job),
+                Err(e) => eprintln!("sf_game: the last match was not written: {e}"),
+            }
+        }
+    }
+
     /// Once per frame: the first frame that shows a result asks one save of the match for `last_match.sfsg`
     /// (WP13.2c). Once per match: the flag is set at the ask, whatever comes of it, and a game loaded already
     /// finished starts with it set. Never in a replay, and nothing in a scene that cannot be saved.
@@ -227,6 +258,9 @@ impl Runner {
         self.apply_look_settings();
         self.sim.start();
         self.pristine = false;
+        if let Some(replay) = self.replay.as_mut() {
+            replay.from_menu = true;
+        }
         Ok(())
     }
 
@@ -239,7 +273,16 @@ impl Runner {
                 self.menu.close_over_load();
                 println!("watch: {}", path.display());
             }
-            Err(e) => self.say_notice(fill(&w.watch_failed, &[("why", &e)]), true),
+            Err(e) => {
+                // The reason names the file by its name, not its path, and has one verb ("cannot replay" is
+                // the wording of the command line).
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                let why = e.replace(&path.display().to_string(), &name);
+                let why = why.strip_prefix("cannot replay ").unwrap_or(&why);
+                self.say_notice(fill(&w.watch_failed, &[("why", why)]), true);
+            }
         }
     }
 
@@ -287,7 +330,7 @@ impl Runner {
         }
         // The refusals of F9 that apply to a list: a replay (with the menu's own text; `Runner::load` would
         // say the command line's) and a save that is not written yet (it would be older than what loads).
-        let refusal = if self.replay.is_some() {
+        let refusal = if self.replay.as_ref().is_some_and(|r| !r.from_menu) {
             Some(w.save_replay.clone())
         } else if self.save_being_made() {
             Some(w.save_busy.clone())

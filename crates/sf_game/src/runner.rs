@@ -1007,11 +1007,16 @@ impl Runner {
                     let exit = self.sim.stop().clone();
                     self.write_record(&exit, Some(self.record_restarts));
                 }
+                // A restart of a replay the player started from a menu is still that replay.
+                let from_menu = self.replay.as_ref().is_some_and(|r| r.from_menu);
                 self.replace_scene(fresh, options);
                 self.attach_scene();
                 self.apply_look_settings();
                 self.sim.start();
                 self.pristine = false;
+                if let Some(replay) = self.replay.as_mut() {
+                    replay.from_menu = from_menu;
+                }
             }
             Err(e) => {
                 eprintln!("sf_game: cannot start: {e}");
@@ -1028,6 +1033,9 @@ impl Runner {
     fn replace_scene(&mut self, fresh: Runner, options: Options) {
         // The writes still on their way belong to the game that ends: they are finished and told first, so no
         // file is left half written and no result is lost (WP13.3b-3).
+        // A last match asked for and not answered yet is finished first: a Restart or a Watch in the frame the
+        // result showed must not lose it (WP13.2c).
+        self.settle_last_match();
         self.finish_writes();
         let Runner {
             // The scene.
@@ -3279,12 +3287,8 @@ impl App for Runner {
         self.pull_snapshot(now);
         self.poll_replay();
         self.poll_jump();
-        // `--save-at`: the save is written once the sim thread has handed it over.
-        self.poll_save();
-        // Quick saves and autosaves (WP13.3a): the file of an answered one, and the autosave timer.
-        self.poll_files();
-        self.poll_last_match();
-        self.tick_autosave();
+        // The saves of the frame: `--save-at`, quick saves, autosaves and the last match.
+        self.poll_saving();
         self.hitch.set_tick(self.snap.tick().0);
         self.hitch.lap(Lap::Snapshot, Instant::now());
         let alpha = interpolation_alpha(now, self.snap.pace());

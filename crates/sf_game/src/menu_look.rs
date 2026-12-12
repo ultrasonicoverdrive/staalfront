@@ -167,6 +167,8 @@ pub struct SaveName {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ListLook {
+    /// The width of the panel of the list, logical pixels (clamped to the window like the other panels).
+    pub width_px: u16,
     /// The width of the label column (the settings rows use `row.label_px`; a kind of save is a short word).
     pub label_px: u16,
     /// The match, the level and the game time.
@@ -608,6 +610,7 @@ impl MenuLook {
         let sv = &self.saves;
         let l = &sv.list;
         if l.label_px == 0
+            || l.width_px == 0
             || l.info_weight == 0
             || l.when_weight == 0
             || l.action_weight == 0
@@ -707,7 +710,7 @@ mod tests {
         let p = &l.panel;
         assert_eq!(
             (p.width_px, p.margin_px, p.pad_px, p.gap_px, p.border_px),
-            (900, 12, 18, 8, 2)
+            (760, 12, 18, 8, 2)
         );
         assert_eq!(p.compact_width_px, 360);
         assert_eq!((p.title_px, p.notice_height_px), (28, 22));
@@ -898,7 +901,7 @@ mod tests {
     fn a_look_that_cannot_work_is_refused() {
         const SCALES: &str = "ui_scales: [0.75, 1.0, 1.25, 1.5, 2.0]";
         const CAPS: &str = "[None, Some(30), Some(60), Some(120), Some(144)]";
-        assert!(broken("width_px: 900", "width_px: 0").is_err());
+        assert!(broken("width_px: 760", "width_px: 0").is_err());
         assert!(broken("height_px: 38", "height_px: 0").is_err());
         assert!(broken("columns: 2", "columns: 0").is_err());
         assert!(broken("columns: 2", "columns: 9").is_err());
@@ -928,7 +931,7 @@ mod tests {
         assert!(broken("(\"hard\", \"Hard\")", "(\"hard\", \"\")").is_err());
         assert!(broken("Computer level: {level}", "Computer level").is_err());
         // The unchanged file is fine.
-        assert!(broken("width_px: 900", "width_px: 900").is_ok());
+        assert!(broken("width_px: 760", "width_px: 760").is_ok());
     }
 
     /// A replay block that cannot work is refused when the file is read (WP13.2b): jumps that are no jumps, a name
@@ -1006,6 +1009,7 @@ mod tests {
         );
         assert!(broken("kind: LastMatch", "kind: Other").is_err());
         assert!(broken("watch_weight: 5", "watch_weight: 0").is_err());
+        assert!(broken("list: (width_px: 900", "list: (width_px: 0").is_err());
         assert!(
             broken(
                 "watch_failed: \"Cannot watch: {why}\"",

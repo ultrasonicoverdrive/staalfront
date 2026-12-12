@@ -8,7 +8,7 @@
     // The window behind a menu is dimmed with this.
     dim: (0, 0, 0, 170),
     panel: (
-        width_px: 900,
+        width_px: 760,
         // The narrower panel of the start menu and the pause menu.
         compact_width_px: 360,
         // The least room between the panel and the window edge; the panel shrinks to keep it.
@@ -106,8 +106,8 @@
             (file: "auto3.sfsg", kind: Auto, label: "Autosave 3"),
             (file: "last_match.sfsg", kind: LastMatch, label: "Last match"),
         ],
-        // How a row shares its width: the label in pixels, then the match, the date, Load (or a status), Watch from start and Delete as weights.
-        list: (label_px: 100, info_weight: 5, when_weight: 5, action_weight: 4, watch_weight: 5, delete_weight: 2),
+        // How a row shares its width: the label in pixels, then the match, the date, Load (or a status), Watch from start (empty for a row that cannot be watched) and Delete as weights. width_px is the list's own panel width: five columns need more than the settings' 760.
+        list: (width_px: 900, label_px: 100, info_weight: 5, when_weight: 5, action_weight: 4, watch_weight: 5, delete_weight: 2),
     ),
     // The replay's viewer (WP13.2b, docs/rules/menus.md "Replay"). The two jump keys go this many minutes of game time
     // forward; `speed_labels` name the speeds slowest first (0.5x to 8x, then Max). The line under the top bar says

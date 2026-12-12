@@ -407,6 +407,7 @@ fn the_known_files_have_their_names_and_an_unknown_one_its_own() {
     );
     assert_eq!(
         (
+            l.saves.list.width_px,
             l.saves.list.label_px,
             l.saves.list.info_weight,
             l.saves.list.when_weight,
@@ -414,7 +415,7 @@ fn the_known_files_have_their_names_and_an_unknown_one_its_own() {
             l.saves.list.watch_weight,
             l.saves.list.delete_weight
         ),
-        (100, 5, 5, 4, 5, 2)
+        (900, 100, 5, 5, 4, 5, 2)
     );
     assert_eq!(EXTENSION, "sfsg");
 }

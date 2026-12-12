@@ -406,7 +406,7 @@ button stays in the window at every UI scale). The game reads the saves folder *
   game takes no dependency for one; this is a known deviation from "local time" in the WP brief.
 * **Sorting.** Newest first: modification time, then the tick in the header (higher first), then the file name (`sort_rows`).
 * **Status.** A row that cannot load shows a status in place of the Load button and has Delete only: **older version** / **newer version**
-  (the format number in the file is lower or higher than this build's, container, world or AI), **damaged** (cannot be read, fails its
+  (the container, world or AI format number is lower or higher than this build reads: a world of format 6 is migrated and reads as Ok since WP13.3b-2), **damaged** (cannot be read, fails its
   hash, is cut short, or is the save of a scenario), **match file not found** (the match path in `I` is not among the assets; the same
   plain-relative-path rule as `--load`). A row with no readable header shows "-" for the match. A save of another rules digest ("rules
   changed") cannot be seen from the header; it loads, is refused by `Runner::load` and the notice under the list says why, as for F9.
@@ -441,9 +441,10 @@ button stays in the window at every UI scale). The game reads the saves folder *
 * **More rows than fit.** The window's `fit.rows` rows are shown and a last line says "n more saved games are not shown". There is no paging
   yet: every `*.sfsg` of the folder is a row (the quick save, the autosaves and any file the player put there), so the list can be longer
   than the window.
-* **Layout.** (WP13.2c: `panel.width_px` is 900, was 760, so that five columns fit; the picture is `docs/screenshots/wp13.2c/saves_list_ui_only.png`.) `Kind::List` uses the settings layout without tabs. The label column is `saves.list.label_px` (100), the four controls share the
+* **Layout.** (WP13.2c: `panel.width_px` stays 760 for every screen; only the load list has its own width, `saves.list.width_px` (900, clamped to the window), so that five columns fit; every row has all five controls, an empty place (`Control::gap`, `blank`) stands where a row has no Watch, so the columns line up; pinned by `every_row_of_the_list_has_the_same_five_columns` and the alignment check in `menu_screenshot`; the picture is `docs/screenshots/wp13.2c/saves_list_ui_only.png`.) `Kind::List` uses the settings layout without tabs. The label column is `saves.list.label_px` (100), the five controls share the
   rest by the weights `info 5, when 5, action 4, watch 5, delete 2` (`saves.list`, `watch` added by WP13.2c), all in `menu_look.ron` and pinned by
   `the_known_files_have_their_names_and_an_unknown_one_its_own`.
+* **Load after a watch.** A replay started from a menu (`Replay.from_menu`) is left by a Load from the list: `Runner::load` hands out the load flag only for a replay the command line started, and clears `options.replay` otherwise (`a_load_after_a_watch_leaves_the_replay`). Watching from a loaded game drops `options.load` (`watching_from_a_loaded_game_plays_the_replay`).
 * **Preset.** `--menu saves` opens the list over the pause menu (screenshots).
 
 Picture (`docs/screenshots/wp13.3b-1/`, `sf_game --match m1_ai --menu saves --shots DIR --shots-tick 100` on lavapipe, tick 102 in the top
