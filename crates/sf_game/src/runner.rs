@@ -4110,7 +4110,7 @@ fn match_scene(
 /// A match before its start: what [`match_fresh`] makes.
 struct MatchFresh {
     world: World,
-    def: sf_data::match_def::MatchDef,
+    def: sf_data::mission::MissionDef,
     defs: UnitDefs,
     roster: Roster,
     ais: Vec<sf_ai::Ai>,
@@ -4181,6 +4181,10 @@ fn match_start(fresh: MatchFresh) -> Result<SceneStart, String> {
             def.name, report.commands_ignored, start.objects
         ));
     }
+    // WP10.1c: the first step has bound the named objects of the mission; one the start commands did not
+    // make would count as destroyed from the first tick on, so the match does not start.
+    sf_bridge::refuse_unbound_objects(&world, &sf_bridge::mission_object_names(&def))
+        .map_err(|e| format!("match {}: {e}", def.name))?;
     println!(
         "match {}: {} players, {} starting objects, map {}",
         def.name,
@@ -4255,7 +4259,7 @@ fn match_restored(
 /// The scene of a match whose world is ready for the sim thread.
 fn match_scene_start(
     world: World,
-    def: &sf_data::match_def::MatchDef,
+    def: &sf_data::mission::MissionDef,
     defs: &UnitDefs,
     roster: Roster,
     ais: Vec<sf_ai::Ai>,

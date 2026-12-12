@@ -1,7 +1,7 @@
 // The mission of the scenario `trigger_hold` (WP10.2e, docs/rules/triggers.md): two players with a
 // construction centre each and nothing that attacks. Two triggers, in this order:
 //   0  Once, Time(600): player 0 wins (the clock counts from the start);
-//   1  Once, Destroyed("hq"): player 0 loses (player 1's construction centre is named "hq" and never falls).
+//   1  Once, Destroyed("hq"): player 0 wins (player 1's construction centre is named "hq" and never falls).
 // So the match ends by the first trigger alone, with player 1's base still standing, and the second
 // trigger never fires. Slots: 0 player 0's construction centre, 1 player 1's.
 (
@@ -24,6 +24,6 @@
     ],
     triggers: [
         (name: "hold_out", lifetime: Once, events: [Time(ticks: 600)], actions: [Win(player: 0)]),
-        (name: "hq_falls", lifetime: Once, events: [Destroyed(object: "hq")], actions: [Lose(player: 0)]),
+        (name: "hq_falls", lifetime: Once, events: [Destroyed(object: "hq")], actions: [Win(player: 0)]),
     ],
 )

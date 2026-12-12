@@ -204,6 +204,7 @@ impl Goals {
 /// Who plays a seat (WP9.1d). Left out of the file it is [`Controller::Standard`], which is what every
 /// match file before WP9.1d meant.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Controller {
     /// The rules of the first match: the player with the id of the game's local player is the human at the
     /// keyboard, every other player is static (it builds, produces and attacks nothing).

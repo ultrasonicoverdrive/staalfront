@@ -48,18 +48,14 @@ fn the_final_checksums_are_the_pinned_values() {
 }
 
 #[test]
-fn a_match_def_refuses_a_mission_file_with_triggers() {
-    // Decision (a) of WP10.2e rests on this: the game reads `MatchDef`, so a mission with triggers fails
-    // to parse there instead of running with dead triggers.
-    for name in ["trigger_hold_defs", "trigger_ford_defs"] {
+fn a_mission_file_with_triggers_is_read_by_the_one_type_that_reads_match_files() {
+    // WP10.1c: `MatchDef` is gone; the mission files of both scenarios load as the `MissionDef` the game,
+    // the AI and the headless tool read, and they have the triggers the pins above depend on.
+    for (name, triggers) in [("trigger_hold_defs", 2), ("trigger_ford_defs", 2)] {
         let path = scenario_path(&format!("{name}/mission.ron"));
         let text = std::fs::read_to_string(path).unwrap();
-        assert!(
-            sf_data::mission::MissionDef::from_ron(&text).is_ok(),
-            "{name}"
-        );
-        let e = sf_data::match_def::MatchDef::from_ron(&text).unwrap_err();
-        assert!(!e.to_string().is_empty(), "{name}");
+        let m = sf_data::mission::MissionDef::from_ron(&text).unwrap();
+        assert_eq!(m.triggers.len(), triggers, "{name}");
     }
 }
 

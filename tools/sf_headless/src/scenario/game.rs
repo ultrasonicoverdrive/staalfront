@@ -15,7 +15,7 @@
 use std::path::Path;
 
 use sf_data::map::Map;
-use sf_data::match_def::MatchDef;
+use sf_data::mission::MissionDef;
 use sf_data::movement::MovementCosts;
 use sf_data::terrain::TerrainTypes;
 use sf_data::units::UnitDefs;
@@ -41,7 +41,7 @@ pub struct GameSpec {
 /// What [`load_game`] reads for [`build_game_world`].
 #[derive(Clone, Debug)]
 pub struct LoadedGame {
-    pub(crate) def: MatchDef,
+    pub(crate) def: MissionDef,
     pub(crate) defs: UnitDefs,
     pub(crate) terrain: Terrain,
     pub(crate) commands: Vec<(PlayerId, sf_sim::Command)>,
@@ -87,7 +87,7 @@ pub(crate) fn load_match_file(
     let at = |e: String| format!("{}: {e}", match_path.display());
     let text = std::fs::read_to_string(match_path)
         .map_err(|e| format!("cannot read {}: {e}", match_path.display()))?;
-    let def = MatchDef::from_ron(&text).map_err(|e| at(e.to_string()))?;
+    let def = MissionDef::from_ron(&text).map_err(|e| at(e.to_string()))?;
     load_parts(assets, def, None).map_err(at)
 }
 
@@ -145,7 +145,7 @@ pub fn load_game(
     let match_path = resolve(&assets, &game.match_path);
     let text = std::fs::read_to_string(&match_path)
         .map_err(|e| invalid(format!("{}: {e}", match_path.display())))?;
-    let def = MatchDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
+    let def = MissionDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
     load_parts(&assets, def, Some(cells))
         .map(|(loaded, _)| loaded)
         .map_err(invalid)
@@ -157,7 +157,7 @@ pub fn load_game(
 /// size and the match is checked against it. Returns the loaded game and the size of the map in cells.
 fn load_parts(
     assets: &Path,
-    def: MatchDef,
+    def: MissionDef,
     expected: Option<(u32, u32)>,
 ) -> Result<(LoadedGame, (u32, u32)), String> {
     let defs = load_defs(assets);
@@ -231,6 +231,10 @@ pub(crate) fn build_world_at_speed(
             .map_err(|e| ScenarioError::Sim(e.to_string()))?;
     }
     world.step();
+    // WP10.1c: what `drive` and the game check after the first step (a named object the start commands did
+    // not make is refused), because this world is stepped here and not by `drive`.
+    sf_bridge::refuse_unbound_objects(&world, &sf_bridge::mission_object_names(&loaded.def))
+        .map_err(ScenarioError::Sim)?;
     Ok(world)
 }
 
@@ -311,13 +315,20 @@ fn configure(
         .with_formation(sf_bridge::formation_config(&settings))
         .map_err(|e| sim(e.to_string()))?;
     // `playfield::with_combat`.
-    world
+    let world = world
         .with_weapons(sf_bridge::weapon_table(defs).map_err(sim)?)
         .map_err(|e| sim(e.to_string()))?
         .with_targeting(sf_bridge::targeting_config(&settings))
         .map_err(|e| sim(e.to_string()))?
         .with_destruction(sf_bridge::destruction_config(&settings))
         .map_err(|e| sim(e.to_string()))?
-        .with_match(sf_bridge::match_rules(def).map_err(sim)?)
-        .map_err(|e| sim(e.to_string()))
+        .with_match(sf_bridge::mission_rules(def, defs).map_err(sim)?)
+        .map_err(|e| sim(e.to_string()))?;
+    // `playfield::with_match`: the trigger rules go on after the match rules (WP10.1c).
+    match sf_bridge::mission_triggers(def, defs).map_err(sim)? {
+        Some(triggers) => world
+            .with_triggers(triggers)
+            .map_err(|e| sim(e.to_string())),
+        None => Ok(world),
+    }
 }

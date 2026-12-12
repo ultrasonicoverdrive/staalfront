@@ -205,18 +205,34 @@ pub fn with_money_for(world: World, credits: &[(PlayerId, u64)]) -> World {
         .expect("a world with storage rules that has not started takes the money rules")
 }
 
-/// `world` with the match rules of `def` (WP7.6): the players that take part, so that the world decides
-/// who is defeated and who wins (`sf_sim::outcome`). Call it last, after [`with_combat`] (a match is
-/// decided by what is destroyed).
+/// `world` with the match rules of the mission `def` (WP7.6, goals WP10.1b): the players that take part and
+/// their goals, so that the world decides who is defeated and who wins (`sf_sim::outcome`), and, WP10.1c,
+/// the trigger rules of the mission (zones, variables, named objects and triggers,
+/// `sf_bridge::mission_triggers`), given to the world right after its match rules. Call it last, after
+/// [`with_combat`] (a match is decided by what is destroyed).
+///
+/// A mission with teams or with a part of WP10.3 is refused with the bridge's message, which names the
+/// trigger and the part; the caller shows it as any other load error.
 ///
 /// # Errors
 ///
-/// If the world refuses the rules: no weapons or no destruction, or it has started.
-pub fn with_match(world: World, def: &sf_data::match_def::MatchDef) -> Result<World, String> {
-    let rules = sf_bridge::match_rules(def)?;
-    world
+/// If the world refuses the rules: no weapons or no destruction, or it has started; or the mission has a
+/// part nothing runs yet.
+pub fn with_match(
+    world: World,
+    def: &sf_data::mission::MissionDef,
+    defs: &UnitDefs,
+) -> Result<World, String> {
+    let rules = sf_bridge::mission_rules(def, defs)?;
+    let world = world
         .with_match(rules)
-        .map_err(|e| format!("match rules refused: {e}"))
+        .map_err(|e| format!("match rules refused: {e}"))?;
+    match sf_bridge::mission_triggers(def, defs)? {
+        Some(triggers) => world
+            .with_triggers(triggers)
+            .map_err(|e| format!("trigger rules refused: {e}")),
+        None => Ok(world),
+    }
 }
 
 /// `world` with power (WP6.4): what the structures make and use is counted per player, a shortage

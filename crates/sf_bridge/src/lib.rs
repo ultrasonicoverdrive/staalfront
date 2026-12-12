@@ -35,7 +35,7 @@
 //! ```
 
 use sf_data::harvest::HarvestSettings;
-use sf_data::match_def::MatchDef;
+use sf_data::mission::MissionDef;
 use sf_data::money::MoneySettings;
 use sf_data::movement::MovementCosts;
 use sf_data::ore::OreSettings;
@@ -575,9 +575,10 @@ pub fn terrain_defs(types: &TerrainTypes, costs: &MovementCosts) -> Vec<TerrainD
 
 // ---- the match (WP7.6) ------------------------------------------------------------------------
 
-/// The players of a match file as the simulation's match rules (`sf_sim::outcome`): every player
-/// listed takes part. The error is the simulation's refusal in words.
-pub fn match_rules(def: &MatchDef) -> Result<sf_sim::MatchRules, String> {
+/// The players of a mission as the simulation's match rules (`sf_sim::outcome`): every player
+/// listed takes part, with the default goals. [`mission_rules`] adds the goals of the file. The error is the
+/// simulation's refusal in words.
+pub fn match_rules(def: &MissionDef) -> Result<sf_sim::MatchRules, String> {
     let players: Vec<sf_sim::PlayerId> =
         def.players.iter().map(|p| sf_sim::PlayerId(p.id)).collect();
     sf_sim::MatchRules::new(&players).map_err(|e| format!("match rules refused: {e:?}"))
@@ -629,10 +630,7 @@ pub fn mission_rules(
     def: &sf_data::mission::MissionDef,
     defs: &UnitDefs,
 ) -> Result<sf_sim::MatchRules, String> {
-    let players: Vec<sf_sim::PlayerId> =
-        def.players.iter().map(|p| sf_sim::PlayerId(p.id)).collect();
-    let mut rules =
-        sf_sim::MatchRules::new(&players).map_err(|e| format!("match rules refused: {e:?}"))?;
+    let mut rules = match_rules(def)?;
     for p in &def.players {
         let goals = mission_goals(&p.goals, defs).map_err(|e| format!("player {}: {e}", p.id))?;
         rules = rules
@@ -867,6 +865,33 @@ fn index_of<'a>(
         .ok_or_else(|| format!("{at}: no {what} \"{name}\""))
 }
 
+/// The check every path that builds a world with the trigger rules of a mission makes **after its first
+/// step** (WP10.1c): the first step has bound the named objects of the mission to the entities the start
+/// commands made, and one that is still unbound ([`sf_sim::World::unbound_objects`]) would count as
+/// destroyed from the first tick on. A mission whose named object the start commands did not make is
+/// refused: the game, `Scenario` runs, replays, `game` scenarios and the tournament all call this, with the
+/// names of the mission ([`mission_object_names`]). `Ok` when nothing is unbound (also in a world without
+/// trigger rules).
+pub fn refuse_unbound_objects(world: &sf_sim::World, names: &[String]) -> Result<(), String> {
+    let unbound = world.unbound_objects();
+    if unbound.is_empty() {
+        return Ok(());
+    }
+    let list: Vec<String> = unbound
+        .iter()
+        .map(|&i| {
+            names
+                .get(i)
+                .map_or_else(|| format!("#{i}"), |n| format!("\"{n}\""))
+        })
+        .collect();
+    Err(format!(
+        "named object(s) {} of the mission were not made by the start commands, so a trigger \
+         would see them as destroyed from the first tick",
+        list.join(", ")
+    ))
+}
+
 /// The refusal of a part nothing runs yet.
 fn not_run(mission: &str, at: &str, part: &str) -> String {
     format!(
@@ -877,7 +902,7 @@ fn not_run(mission: &str, at: &str, part: &str) -> String {
 
 /// The faction bit of every player of a match file (`World::with_player_factions`), in the order of
 /// the file.
-pub fn match_factions(def: &MatchDef) -> Vec<(sf_sim::PlayerId, u8)> {
+pub fn match_factions(def: &MissionDef) -> Vec<(sf_sim::PlayerId, u8)> {
     def.players
         .iter()
         .map(|p| (sf_sim::PlayerId(p.id), p.faction.bit()))
@@ -886,7 +911,7 @@ pub fn match_factions(def: &MatchDef) -> Vec<(sf_sim::PlayerId, u8)> {
 
 /// The credits every player of a match file starts with (`World::with_money`), in the order of the
 /// file. A player who starts with nothing is listed with zero.
-pub fn match_credits(def: &MatchDef) -> Vec<(sf_sim::PlayerId, u64)> {
+pub fn match_credits(def: &MissionDef) -> Vec<(sf_sim::PlayerId, u64)> {
     def.players
         .iter()
         .map(|p| (sf_sim::PlayerId(p.id), p.credits))
@@ -897,9 +922,9 @@ pub fn match_credits(def: &MatchDef) -> Vec<(sf_sim::PlayerId, u64)> {
 /// `PlaceStructure` for every structure (its footprint anchored on the cell) and a `SpawnUnit` for every
 /// unit (in the middle of the cell), player after player, object after object, in the order of the file.
 /// Each is sent by the player who owns the object. The roles are looked up in `defs`; the file is
-/// checked against them first ([`MatchDef::check`]), so an error here is a role that is not there.
+/// checked against them first ([`MissionDef::check`]), so an error here is a role that is not there.
 pub fn match_commands(
-    def: &MatchDef,
+    def: &MissionDef,
     defs: &UnitDefs,
 ) -> Result<Vec<(sf_sim::PlayerId, sf_sim::Command)>, String> {
     let mut out = Vec::new();
@@ -1889,7 +1914,7 @@ mod tests {
         let m = sf_data::mission::MissionDef::from_ron(M1).unwrap();
         let rules = mission_rules(&m, &defs).unwrap();
         assert!(rules.default_goals());
-        assert_eq!(rules, match_rules(&m.as_match_def()).unwrap());
+        assert_eq!(rules, match_rules(&m).unwrap());
     }
 
     #[test]

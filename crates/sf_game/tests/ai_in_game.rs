@@ -461,7 +461,7 @@ fn two_ais_think_in_ascending_player_order_whatever_order_they_are_given() {
     let assets = assets();
     let mut def = matchplay::load(&ai_file()).unwrap();
     // Player 0 becomes a second computer opponent (the file check is not asked: this is the host's order).
-    def.players[0].controller = sf_data::match_def::Controller::Ai {
+    def.players[0].controller = sf_data::mission::Controller::Ai {
         profile: "normal".to_string(),
     };
     let map = Map::load(&matchplay::map_dir(&def, &assets)).unwrap();

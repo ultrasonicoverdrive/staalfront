@@ -167,6 +167,11 @@ fn an_ai_controller_is_read_and_its_profile_name_is_checked() {
     }
     // An unknown field of the controller, or a variant that is not one, is a read error.
     assert!(MissionDef::from_ron(&ai("normal").replace("profile:", "prof:")).is_err());
+    // WP10.1c (the gap listed in mission.md since WP10.1a): an extra field next to the profile is refused too.
+    let extra = ai("normal").replace("profile: \"normal\"", "profile: \"normal\", x: 1");
+    assert!(extra.contains("x: 1"));
+    let e = MissionDef::from_ron(&extra).unwrap_err().to_string();
+    assert!(e.contains("x"), "{e}");
     let e = MissionDef::from_ron(
         &file(&object("power_plant", 40, 40))
             .replace("credits: 0,", "credits: 0, controller: Human,"),

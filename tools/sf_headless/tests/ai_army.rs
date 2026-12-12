@@ -1394,7 +1394,7 @@ fn a_centre_recall_leaves_no_attacker_on_the_closing_list() {
 }
 
 /// `s` with its match file changed by `change` (the starting objects made again, as `Scenario::load` does).
-fn with_match(mut s: Scenario, change: impl FnOnce(&mut sf_data::match_def::MatchDef)) -> Scenario {
+fn with_match(mut s: Scenario, change: impl FnOnce(&mut sf_data::mission::MissionDef)) -> Scenario {
     let mut def = s.match_def.clone().unwrap();
     change(&mut def);
     let defs =

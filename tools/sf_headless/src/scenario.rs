@@ -47,7 +47,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use sf_data::map::Map;
-use sf_data::match_def::MatchDef;
 use sf_data::mission::MissionDef;
 use sf_data::movement::MovementCosts;
 use sf_data::terrain::TerrainTypes;
@@ -261,7 +260,7 @@ pub struct Scenario {
     pub match_file: Option<String>,
     /// The match file read from `match_file` by [`Scenario::load`]. Not part of the file.
     #[serde(skip)]
-    pub match_def: Option<MatchDef>,
+    pub match_def: Option<MissionDef>,
     /// The commands that make the starting objects of `match_def` (`sf_bridge::match_commands`), read
     /// by [`Scenario::load`], scheduled for tick 0 by [`Scenario::build_world`]. Not part of the file.
     #[serde(skip)]
@@ -1243,8 +1242,7 @@ impl Scenario {
         mission
             .check(&defs, (self.map.width, self.map.height))
             .map_err(|e| invalid(e.to_string()))?;
-        let def = mission.as_match_def();
-        self.match_commands = sf_bridge::match_commands(&def, &defs).map_err(invalid)?;
+        self.match_commands = sf_bridge::match_commands(&mission, &defs).map_err(invalid)?;
         self.match_goals = Some(sf_bridge::mission_rules(&mission, &defs).map(|rules| {
             rules
                 .players()
@@ -1259,7 +1257,7 @@ impl Scenario {
         }));
         self.match_triggers = Some(sf_bridge::mission_triggers(&mission, &defs));
         self.match_object_names = sf_bridge::mission_object_names(&mission);
-        self.match_def = Some(def);
+        self.match_def = Some(mission);
         Ok(())
     }
 

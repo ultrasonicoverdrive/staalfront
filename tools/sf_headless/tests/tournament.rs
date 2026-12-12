@@ -10,7 +10,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::TempDir;
-use sf_data::match_def::{Controller, MatchDef};
+use sf_data::mission::{Controller, MissionDef};
 use sf_data::units::Faction;
 use sf_headless::cli::{EXIT_INVALID, EXIT_OK, run_cli};
 use sf_headless::tournament::{
@@ -57,8 +57,8 @@ fn tournament(extra: &[&str]) -> (u8, String, String) {
 
 #[test]
 fn m1_duel_is_m1_ai_with_both_seats_under_the_computer() {
-    let duel = MatchDef::from_ron(&std::fs::read_to_string(duel_path()).unwrap()).unwrap();
-    let ai = MatchDef::embedded_ai();
+    let duel = MissionDef::from_ron(&std::fs::read_to_string(duel_path()).unwrap()).unwrap();
+    let ai = MissionDef::embedded_ai();
     assert_eq!(
         (duel.name.as_str(), duel.map.as_str(), duel.seed),
         ("m1_duel", "m1", 458_758)
