@@ -246,6 +246,18 @@ fn configure(
     speed: Fx,
     loaded: &LoadedGame,
 ) -> Result<World, ScenarioError> {
+    let world = configure_tables(seed, cells, speed, loaded)?;
+    with_match_rules(world, loaded)
+}
+
+/// [`configure`] up to, not including, the match rules.
+#[inline(never)]
+fn configure_tables(
+    seed: u64,
+    cells: (u32, u32),
+    speed: Fx,
+    loaded: &LoadedGame,
+) -> Result<World, ScenarioError> {
     let sim = |e: String| ScenarioError::Sim(e);
     let defs = &loaded.defs;
     let def = &loaded.def;
@@ -315,16 +327,25 @@ fn configure(
         .with_formation(sf_bridge::formation_config(&settings))
         .map_err(|e| sim(e.to_string()))?;
     // `playfield::with_combat`.
-    let world = world
+    world
         .with_weapons(sf_bridge::weapon_table(defs).map_err(sim)?)
         .map_err(|e| sim(e.to_string()))?
         .with_targeting(sf_bridge::targeting_config(&settings))
         .map_err(|e| sim(e.to_string()))?
         .with_destruction(sf_bridge::destruction_config(&settings))
-        .map_err(|e| sim(e.to_string()))?
+        .map_err(|e| sim(e.to_string()))
+}
+
+/// `playfield::with_match`: the match rules of the mission (its goals) and, after them, its trigger rules
+/// (WP10.1c). A function of its own, called after [`configure`] has returned, so that the debug frame of
+/// `configure` (one slot per world it moves) does not grow: the test thread has 2 MB of stack and a world is large.
+#[inline(never)]
+fn with_match_rules(world: World, loaded: &LoadedGame) -> Result<World, ScenarioError> {
+    let sim = |e: String| ScenarioError::Sim(e);
+    let (def, defs) = (&loaded.def, &loaded.defs);
+    let world = world
         .with_match(sf_bridge::mission_rules(def, defs).map_err(sim)?)
         .map_err(|e| sim(e.to_string()))?;
-    // `playfield::with_match`: the trigger rules go on after the match rules (WP10.1c).
     match sf_bridge::mission_triggers(def, defs).map_err(sim)? {
         Some(triggers) => world
             .with_triggers(triggers)
