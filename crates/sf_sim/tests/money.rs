@@ -719,7 +719,7 @@ fn the_bonus_follows_the_closed_form_on_every_tick_without_drift() {
                 closed_form(d, u64::from(price), u64::from(permille)),
                 "price {price}, permille {permille}, delivered {d}"
             );
-            seen_remainder |= d != last && d * u64::from(price * permille) % 1000 != 0;
+            seen_remainder |= d != last && !(d * u64::from(price * permille)).is_multiple_of(1000);
             last = d;
         }
         assert!(last >= 100, "enough ore went through: {last}");
@@ -749,7 +749,7 @@ fn a_save_in_the_middle_of_an_unload_restores_to_the_same_run() {
     // part way through an unload.)
     run_until(&mut w, 3000, |w| {
         let d = w.ore_delivered(P0);
-        d >= 140 && d % 100 != 0
+        d >= 140 && !d.is_multiple_of(100)
     });
     assert_ne!(w.ore_delivered(P0) * 3 * 333 % 1000, 0);
     let bytes = w.save().unwrap();
