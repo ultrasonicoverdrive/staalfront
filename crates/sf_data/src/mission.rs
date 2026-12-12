@@ -1,9 +1,11 @@
 //! The mission file (WP10.1a): the match file of WP7.6 with the things a mission needs on top of it.
 //!
-//! [`MissionDef`] is a **strict superset** of [`crate::match_def::MatchDef`]: the same field names with
-//! the same meaning, and every new field is `#[serde(default)]`, so every match file that exists loads as
-//! a mission with the defaults and means what it meant (`tests/mission_files.rs` shows it for every shipped
-//! and every frozen file). What it adds:
+//! [`MissionDef`] is the one type the game, the headless runner and the AI read a match file with (WP10.1c:
+//! the old `MatchDef` is gone). It started as a **strict superset** of the match file of WP7.6: the same
+//! field names with the same meaning, and every new field is `#[serde(default)]`, so every match file that
+//! exists loads as a mission with the defaults and means what it meant (`tests/mission_files.rs` shows it
+//! for every shipped and every frozen file). The match file keeps its place in the repo as
+//! `assets/matches/*.ron` and as the command line's `--match`; only the type is gone. What a mission adds:
 //!
 //! * per player `goals`: when the player is defeated (`defeat`, **any** goal holding is enough) and when it
 //!   has won (`victory`, **all** goals must hold); left out it is today's rule ([`Goals::default`]);
@@ -11,11 +13,11 @@
 //!   composition and an order list, not alliances); `triggers`: event, condition and action lists;
 //! * per object an optional `name`, which a trigger can refer to.
 //!
-//! **What this WP does and does not do.** It defines the types, reads them ([`MissionDef::from_ron`]) and
-//! checks every reference and range ([`MissionDef::from_ron`] for what the file alone can say,
-//! [`MissionDef::check`] against the unit definitions and the map). Nothing runs it: the simulation, the
-//! bridge and the game still read `MatchDef`. The goal model in `sf_sim::outcome` is WP10.1b, the trigger
-//! runtime WP10.2, the actions WP10.3. The vocabularies of [`Event`], [`Condition`], [`Action`] and
+//! **What this module does.** It defines the types, reads them ([`MissionDef::from_ron`]) and checks every
+//! reference and range ([`MissionDef::from_ron`] for what the file alone can say, [`MissionDef::check`]
+//! against the unit definitions and the map). The goal model in `sf_sim::outcome` is WP10.1b, the trigger
+//! runtime WP10.2, the game and the headless runner build their worlds from it since WP10.1c, the actions
+//! are WP10.3. The vocabularies of [`Event`], [`Condition`], [`Action`] and
 //! [`TeamOrder`] are **provisional**: they are the lists PLAN names for those work packages, fixed now so
 //! the editor (WP10.4) has a target, and WP10.3 may change them. WP10.2e brought the parts the trigger
 //! runtime runs (WP10.2, `docs/rules/triggers.md`) to the vocabulary of the simulation; the parts of WP10.3
@@ -31,8 +33,18 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::match_def::{Controller, MAX_CREDITS, MAX_PLAYERS, MatchDef, MatchObject, MatchPlayer};
 use crate::units::{BuildingFunction, Category, Faction, UnitDefs};
+
+/// The shipped first match, compiled in.
+pub const EMBEDDED_M1: &str = include_str!("../../../assets/matches/m1.ron");
+
+/// The shipped match against a computer opponent (WP9.1d), compiled in.
+pub const EMBEDDED_M1_AI: &str = include_str!("../../../assets/matches/m1_ai.ron");
+
+/// The most players a mission can list (the simulation's limit, `sf_sim::MAX_MATCH_PLAYERS`).
+pub const MAX_PLAYERS: usize = 8;
+/// The most credits a player can start with (the money rules' limit, `sf_sim::MAX_STARTING_CREDITS`).
+pub const MAX_CREDITS: u64 = 1_000_000_000;
 
 /// The longest a name (object, zone, variable, team, trigger) can be.
 pub const MAX_NAME: usize = 32;
@@ -77,7 +89,8 @@ fn err<T>(message: impl Into<String>) -> Result<T, MissionError> {
     Err(MissionError(message.into()))
 }
 
-/// One object a player starts with: as [`MatchObject`], plus an optional name.
+/// One object a player starts with: a structure (its footprint is anchored on `cell`, its smallest x and
+/// y) or a unit (it stands in the middle of `cell`), plus an optional name.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MissionObject {
@@ -188,7 +201,25 @@ impl Goals {
     }
 }
 
-/// One player: as [`MatchPlayer`], plus goals.
+/// Who plays a seat (WP9.1d). Left out of the file it is [`Controller::Standard`], which is what every
+/// match file before WP9.1d meant.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum Controller {
+    /// The rules of the first match: the player with the id of the game's local player is the human at the
+    /// keyboard, every other player is static (it builds, produces and attacks nothing).
+    #[default]
+    Standard,
+    /// A computer opponent (`sf_ai`) with the profile `assets/ai/<profile>.ron` (the name without `.ron`,
+    /// for example `normal`). The game's sim thread thinks for it before every step it is due. That the
+    /// name is a plain name is checked here; that the file exists and fits the player's faction where the
+    /// game reads it (`sf_game::matchplay::ais`), which names the profile in its error.
+    Ai {
+        /// The profile's file name under `assets/ai/`, without `.ron`.
+        profile: String,
+    },
+}
+
+/// One player: its faction, credits, starting objects and controller (the match file's), plus goals.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MissionPlayer {
@@ -615,32 +646,16 @@ impl MissionDef {
         Ok(def)
     }
 
-    /// This mission as the match file it extends: the same name, map, seed, players and objects, without
-    /// what a match file cannot say.
-    pub fn as_match_def(&self) -> MatchDef {
-        MatchDef {
-            name: self.name.clone(),
-            map: self.map.clone(),
-            seed: self.seed,
-            players: self
-                .players
-                .iter()
-                .map(|p| MatchPlayer {
-                    id: p.id,
-                    faction: p.faction,
-                    credits: p.credits,
-                    objects: p
-                        .objects
-                        .iter()
-                        .map(|o| MatchObject {
-                            role: o.role.clone(),
-                            cell: o.cell,
-                        })
-                        .collect(),
-                    controller: p.controller.clone(),
-                })
-                .collect(),
-        }
+    /// The shipped first match (`assets/matches/m1.ron`), compiled in. Panics if the shipped file is wrong
+    /// (a test reads it).
+    pub fn embedded() -> MissionDef {
+        MissionDef::from_ron(EMBEDDED_M1).unwrap_or_else(|e| panic!("assets/matches/m1.ron: {e}"))
+    }
+
+    /// The shipped match against a computer opponent (WP9.1d, `assets/matches/m1_ai.ron`), compiled in.
+    pub fn embedded_ai() -> MissionDef {
+        MissionDef::from_ron(EMBEDDED_M1_AI)
+            .unwrap_or_else(|e| panic!("assets/matches/m1_ai.ron: {e}"))
     }
 
     fn validate(&self) -> Result<(), MissionError> {
@@ -766,7 +781,7 @@ impl MissionDef {
     }
 
     /// Checks the mission against the unit definitions and the size of its map (in cells): what
-    /// [`MatchDef::check`] checks of the objects (the role exists, is a structure, infantry or a
+    /// what the match file of WP7.6 checked of the objects (the role exists, is a structure, infantry or a
     /// vehicle, is open to the faction, lies on the map, structures do not overlap), the roles of
     /// goals, team members and `Built` events, the zones lie on the map, and every player starts with
     /// what its own defeat goals ask for: a player whose defeat goal is `NoStanding` of a function or of
