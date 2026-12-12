@@ -622,22 +622,13 @@ pub fn mission_goals(
     sf_sim::Goals::new(&defeat, &victory).map_err(|e| format!("goals refused: {e:?}"))
 }
 
-/// The match rules of a mission: every player takes part, with its goals. A mission with `triggers` or
-/// `teams` is refused here, at world build: nothing runs them before WP10.2, and a trigger must never be
-/// silently dead.
+/// The match rules of a mission: every player takes part, with its goals. What a mission has on top of
+/// that (zones, variables, named objects, triggers, teams) is [`mission_triggers`], which also refuses
+/// what no WP runs yet.
 pub fn mission_rules(
     def: &sf_data::mission::MissionDef,
     defs: &UnitDefs,
 ) -> Result<sf_sim::MatchRules, String> {
-    if !def.triggers.is_empty() || !def.teams.is_empty() {
-        return Err(format!(
-            "mission \"{}\": {} trigger(s) and {} team(s); triggers and teams are not run before \
-             WP10.2, so a mission with them is refused at world build (a trigger must never be silently dead)",
-            def.name,
-            def.triggers.len(),
-            def.teams.len()
-        ));
-    }
     let players: Vec<sf_sim::PlayerId> =
         def.players.iter().map(|p| sf_sim::PlayerId(p.id)).collect();
     let mut rules =
@@ -649,6 +640,239 @@ pub fn mission_rules(
             .map_err(|e| format!("match rules refused: {e:?}"))?;
     }
     Ok(rules)
+}
+
+/// The names of the named objects of a mission, in the order [`mission_triggers`] numbers them: player
+/// after player, object after object, as in the file. The index of a name here is the object index of
+/// the trigger rules.
+pub fn mission_object_names(def: &sf_data::mission::MissionDef) -> Vec<String> {
+    def.players
+        .iter()
+        .flat_map(|p| p.objects.iter())
+        .filter_map(|o| o.name.clone())
+        .collect()
+}
+
+/// The trigger rules of a mission (WP10.2e, `docs/rules/triggers.md`): zones, variables, named objects
+/// and triggers as the simulation's [`sf_sim::triggers::TriggerRules`], to be given to the world after
+/// its match rules ([`sf_sim::World::with_triggers`]). Names become indices in file order, a role becomes
+/// its kind, a named object records whether it is a structure as [`match_commands`] decides it.
+///
+/// `Ok(None)` for a mission without zones, variables, triggers and named objects: such a world has no
+/// trigger section and every pin stays as it was.
+///
+/// **Refused**, naming the trigger and the part, because nothing runs it yet (WP10.3) and a trigger
+/// must never be silently dead: teams, the condition `TeamAlive`, and the actions `Message`,
+/// `SpawnTeam`, `DisbandTeam`, `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger`. Also refused: a
+/// player the mission does not list, a role or name the mission does not have (a checked mission has
+/// none of these), and rules the simulation refuses.
+pub fn mission_triggers(
+    def: &sf_data::mission::MissionDef,
+    defs: &UnitDefs,
+) -> Result<Option<sf_sim::triggers::TriggerRules>, String> {
+    use sf_data::mission as m;
+    use sf_sim::triggers as t;
+
+    if let Some(team) = def.teams.first() {
+        return Err(format!(
+            "mission \"{}\": teams[0] \"{}\" (and {} team(s) in all): teams are not run before WP10.3, \
+             so a mission with them is refused at world build",
+            def.name,
+            team.name,
+            def.teams.len()
+        ));
+    }
+    let object_names = mission_object_names(def);
+    if def.zones.is_empty()
+        && def.variables.is_empty()
+        && def.triggers.is_empty()
+        && object_names.is_empty()
+    {
+        return Ok(None);
+    }
+
+    let player = |id: u8, at: &str| -> Result<sf_sim::PlayerId, String> {
+        if def.players.iter().any(|p| p.id == id) {
+            Ok(sf_sim::PlayerId(id))
+        } else {
+            Err(format!("{at}: player {id} is not in the mission"))
+        }
+    };
+    let kind_of = |role: &str, at: &str| -> Result<Kind, String> {
+        defs.unit(role)
+            .map(|u| Kind(u.kind))
+            .ok_or_else(|| format!("{at}: no role \"{role}\""))
+    };
+
+    let zones: Vec<t::Zone> = def
+        .zones
+        .iter()
+        .map(|z| t::Zone {
+            min: sf_sim::Cell::new(z.min.0, z.min.1),
+            max: sf_sim::Cell::new(z.max.0, z.max.1),
+        })
+        .collect();
+    let mut objects = Vec::new();
+    for p in &def.players {
+        for o in &p.objects {
+            if o.name.is_none() {
+                continue;
+            }
+            let at = format!("player {} object ({})", p.id, o.role);
+            let role = defs
+                .unit(&o.role)
+                .ok_or_else(|| format!("{at}: no role \"{}\"", o.role))?;
+            objects.push(t::NamedObject {
+                owner: sf_sim::PlayerId(p.id),
+                kind: Kind(role.kind),
+                cell: sf_sim::Cell::new(o.cell.0, o.cell.1),
+                is_structure: role.category == sf_data::units::Category::Structure,
+            });
+        }
+    }
+    let variables: Vec<i32> = def.variables.iter().map(|v| v.start).collect();
+
+    let mut triggers = Vec::new();
+    for (i, tr) in def.triggers.iter().enumerate() {
+        let here = format!("triggers[{i}] \"{}\"", tr.name);
+        let zone = |name: &str, at: &str| {
+            index_of(def.zones.iter().map(|z| z.name.as_str()), "zone", name, at)
+        };
+        let variable = |name: &str, at: &str| {
+            index_of(
+                def.variables.iter().map(|v| v.name.as_str()),
+                "variable",
+                name,
+                at,
+            )
+        };
+        let object = |name: &str, at: &str| {
+            index_of(
+                object_names.iter().map(String::as_str),
+                "named object",
+                name,
+                at,
+            )
+        };
+        let mut events = Vec::new();
+        for (k, e) in tr.events.iter().enumerate() {
+            let at = format!("{here} events[{k}]");
+            events.push(match e {
+                m::Event::Always => t::Event::Always,
+                m::Event::Time { ticks } => t::Event::Time(*ticks),
+                m::Event::MoneyAtLeast { player: p, credits } => t::Event::MoneyAtLeast {
+                    player: player(*p, &at)?,
+                    credits: *credits,
+                },
+                m::Event::PowerShortage { player: p } => t::Event::PowerShortage(player(*p, &at)?),
+                m::Event::EnterZone { zone: z, player: p } => t::Event::EnterZone {
+                    zone: zone(z, &at)?,
+                    player: player(*p, &at)?,
+                },
+                m::Event::Destroyed { object: o } => t::Event::Destroyed(object(o, &at)?),
+                m::Event::AllDestroyed { player: p } => t::Event::AllDestroyed(player(*p, &at)?),
+                m::Event::Built { player: p, role } => t::Event::Built {
+                    player: player(*p, &at)?,
+                    kind: kind_of(role, &at)?,
+                },
+            });
+        }
+        let mut conditions = Vec::new();
+        for (k, c) in tr.conditions.iter().enumerate() {
+            let at = format!("{here} conditions[{k}]");
+            conditions.push(match c {
+                m::Condition::VariableIs { variable: v, value } => t::Condition::VariableIs {
+                    variable: variable(v, &at)?,
+                    value: *value,
+                },
+                m::Condition::VariableAtLeast { variable: v, value } => {
+                    t::Condition::VariableAtLeast {
+                        variable: variable(v, &at)?,
+                        value: *value,
+                    }
+                }
+                m::Condition::VariableAtMost { variable: v, value } => {
+                    t::Condition::VariableAtMost {
+                        variable: variable(v, &at)?,
+                        value: *value,
+                    }
+                }
+                m::Condition::MoneyAtLeast { player: p, credits } => t::Condition::MoneyAtLeast {
+                    player: player(*p, &at)?,
+                    credits: *credits,
+                },
+                m::Condition::ObjectStanding { object: o } => {
+                    t::Condition::ObjectStanding(object(o, &at)?)
+                }
+                m::Condition::TeamAlive { .. } => {
+                    return Err(not_run(&def.name, &at, "TeamAlive"));
+                }
+            });
+        }
+        let mut actions = Vec::new();
+        for (k, a) in tr.actions.iter().enumerate() {
+            let at = format!("{here} actions[{k}]");
+            actions.push(match a {
+                m::Action::Win { player: p } => t::Action::Win(player(*p, &at)?),
+                m::Action::Lose { player: p } => t::Action::Lose(player(*p, &at)?),
+                m::Action::SetVariable { variable: v, value } => t::Action::SetVariable {
+                    variable: variable(v, &at)?,
+                    value: *value,
+                },
+                m::Action::AddVariable {
+                    variable: v,
+                    amount,
+                } => t::Action::AddVariable {
+                    variable: variable(v, &at)?,
+                    amount: *amount,
+                },
+                m::Action::Message { .. } => return Err(not_run(&def.name, &at, "Message")),
+                m::Action::SpawnTeam { .. } => return Err(not_run(&def.name, &at, "SpawnTeam")),
+                m::Action::DisbandTeam { .. } => {
+                    return Err(not_run(&def.name, &at, "DisbandTeam"));
+                }
+                m::Action::RevealZone { .. } => return Err(not_run(&def.name, &at, "RevealZone")),
+                m::Action::CameraTo { .. } => return Err(not_run(&def.name, &at, "CameraTo")),
+                m::Action::Destroy { .. } => return Err(not_run(&def.name, &at, "Destroy")),
+                m::Action::ForceTrigger { .. } => {
+                    return Err(not_run(&def.name, &at, "ForceTrigger"));
+                }
+            });
+        }
+        triggers.push(t::Trigger {
+            lifetime: match tr.lifetime {
+                m::Lifetime::Once => t::Lifetime::Once,
+                m::Lifetime::Persistent => t::Lifetime::Persistent,
+            },
+            events,
+            conditions,
+            actions,
+        });
+    }
+    t::TriggerRules::new(zones, objects, variables, triggers)
+        .map(Some)
+        .map_err(|e| format!("mission \"{}\": trigger rules refused: {e:?}", def.name))
+}
+
+/// The index of `name` in `names`, or the refusal.
+fn index_of<'a>(
+    mut names: impl Iterator<Item = &'a str>,
+    what: &str,
+    name: &str,
+    at: &str,
+) -> Result<u16, String> {
+    names
+        .position(|n| n == name)
+        .and_then(|i| u16::try_from(i).ok())
+        .ok_or_else(|| format!("{at}: no {what} \"{name}\""))
+}
+
+/// The refusal of a part nothing runs yet.
+fn not_run(mission: &str, at: &str, part: &str) -> String {
+    format!(
+        "mission \"{mission}\": {at}: {part} is not run before WP10.3, so a mission with it is refused \
+         at world build (a trigger must never be silently dead)"
+    )
 }
 
 /// The faction bit of every player of a match file (`World::with_player_factions`), in the order of
@@ -1204,27 +1428,458 @@ mod tests {
     const EXAMPLE: &str = include_str!("../../sf_data/tests/fixtures/mission_example.ron");
     const M1: &str = include_str!("../../../assets/matches/m1.ron");
 
-    fn without(text: &str, triggers: bool, teams: bool) -> sf_data::mission::MissionDef {
-        let mut m = sf_data::mission::MissionDef::from_ron(text).unwrap();
-        if !triggers {
-            m.triggers.clear();
-        }
-        if !teams {
-            m.teams.clear();
-        }
-        m
+    /// A two-player mission with a zone, a variable, three named objects (a structure, a unit, a structure
+    /// of the other player) and `extra` (more top-level fields).
+    fn small(extra: &str) -> sf_data::mission::MissionDef {
+        let text = format!(
+            "(name: \"small\", map: \"m1\", seed: 1, players: [\
+             (id: 0, faction: Meridian, credits: 10, objects: [\
+                (role: \"construction_center\", cell: (4, 4), name: Some(\"hq\")), \
+                (role: \"rifleman\", cell: (9, 9), name: Some(\"scout\")), \
+                (role: \"rifleman\", cell: (9, 10))]),\
+             (id: 1, faction: Veyran, credits: 0, objects: [\
+                (role: \"construction_center\", cell: (60, 60), name: Some(\"base\")), \
+                (role: \"power_plant\", cell: (70, 60))])], \
+             zones: [(name: \"a\", min: (1, 2), max: (3, 5)), (name: \"b\", min: (10, 11), max: (12, 14))], \
+             variables: [(name: \"v\", start: 3), (name: \"w\", start: -4)], {extra})"
+        );
+        sf_data::mission::MissionDef::from_ron(&text).unwrap()
     }
 
     #[test]
-    fn a_mission_with_triggers_or_teams_is_refused_at_world_build() {
+    fn a_mission_without_a_trigger_part_gives_no_rules() {
         let defs = UnitDefs::embedded();
-        for (triggers, teams) in [(true, true), (true, false), (false, true)] {
-            let m = without(EXAMPLE, triggers, teams);
-            let e = mission_rules(&m, &defs).unwrap_err();
-            assert!(e.contains("WP10.2") && e.contains("silently dead"), "{e}");
+        let m = sf_data::mission::MissionDef::from_ron(M1).unwrap();
+        assert_eq!(mission_triggers(&m, &defs), Ok(None));
+    }
+
+    #[test]
+    fn what_no_wp_runs_is_refused_naming_the_trigger_and_the_part() {
+        use sf_data::mission::{Action as A, Condition as C, Trigger};
+        let defs = UnitDefs::embedded();
+        let base = |m: &mut sf_data::mission::MissionDef| {
+            m.triggers.clear();
+            m.teams.clear();
+        };
+        let with_trigger = |condition: Option<C>, action: A| {
+            let mut m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
+            base(&mut m);
+            m.triggers.push(Trigger {
+                name: "the_one".into(),
+                lifetime: sf_data::mission::Lifetime::Once,
+                events: vec![sf_data::mission::Event::Always],
+                conditions: condition.into_iter().collect(),
+                actions: vec![action],
+            });
+            m
+        };
+        let ok = |a: A| mission_triggers(&with_trigger(None, a), &defs);
+        // The parts that run build.
+        assert!(ok(A::Win { player: 0 }).unwrap().is_some());
+        assert!(
+            ok(A::AddVariable {
+                variable: "alarm".into(),
+                amount: 1
+            })
+            .unwrap()
+            .is_some()
+        );
+        // Each part that does not run is refused, by name.
+        let refused: Vec<(&str, Result<_, String>)> = vec![
+            (
+                "TeamAlive",
+                mission_triggers(
+                    &with_trigger(
+                        Some(C::TeamAlive {
+                            team: "raid".into(),
+                        }),
+                        A::Win { player: 0 },
+                    ),
+                    &defs,
+                ),
+            ),
+            (
+                "Message",
+                ok(A::Message {
+                    text: "hello".into(),
+                }),
+            ),
+            (
+                "SpawnTeam",
+                ok(A::SpawnTeam {
+                    team: "raid".into(),
+                    zone: "ford".into(),
+                }),
+            ),
+            (
+                "DisbandTeam",
+                ok(A::DisbandTeam {
+                    team: "raid".into(),
+                }),
+            ),
+            (
+                "RevealZone",
+                ok(A::RevealZone {
+                    zone: "ford".into(),
+                }),
+            ),
+            (
+                "CameraTo",
+                ok(A::CameraTo {
+                    zone: "ford".into(),
+                }),
+            ),
+            (
+                "Destroy",
+                ok(A::Destroy {
+                    object: "hq".into(),
+                }),
+            ),
+            (
+                "ForceTrigger",
+                ok(A::ForceTrigger {
+                    trigger: "the_one".into(),
+                }),
+            ),
+        ];
+        for (part, result) in refused {
+            let e = result.unwrap_err();
+            assert!(
+                e.contains("the_one") && e.contains(part) && e.contains("WP10.3"),
+                "{part}: {e}"
+            );
         }
-        // Without both, the same mission builds its rules.
-        let m = without(EXAMPLE, false, false);
+        // Teams are refused even without any trigger.
+        let mut m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
+        m.triggers.clear();
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(e.contains("teams[0]") && e.contains("raid"), "{e}");
+        // And the example as it is names the first part it finds in file order (teams first).
+        let e = mission_triggers(
+            &sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap(),
+            &defs,
+        )
+        .unwrap_err();
+        assert!(e.contains("teams[0]"), "{e}");
+    }
+
+    #[test]
+    fn a_player_the_mission_does_not_list_is_refused_with_its_number() {
+        let defs = UnitDefs::embedded();
+        let mut m = small(
+            "triggers: [(name: \"t\", lifetime: Once, events: [Always], actions: [Win(player: 1)])],",
+        );
+        m.triggers[0].actions[0] = sf_data::mission::Action::Win { player: 7 };
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(e.contains("player 7") && e.contains("\"t\""), "{e}");
+        // The same in an event and a condition.
+        let mut m = small(
+            "triggers: [(name: \"t\", lifetime: Once, events: [AllDestroyed(player: 1)], \
+             conditions: [MoneyAtLeast(player: 1, credits: 5)], actions: [Win(player: 0)])],",
+        );
+        m.triggers[0].conditions[0] = sf_data::mission::Condition::MoneyAtLeast {
+            player: 9,
+            credits: 5,
+        };
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(e.contains("conditions[0]") && e.contains("player 9"), "{e}");
+        m.triggers[0].events[0] = sf_data::mission::Event::EnterZone {
+            zone: "a".into(),
+            player: 8,
+        };
+        m.triggers[0].conditions.clear();
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(e.contains("events[0]") && e.contains("player 8"), "{e}");
+    }
+
+    #[test]
+    fn the_parts_that_run_build_with_indices_in_file_order() {
+        use sf_sim::triggers as t;
+        let defs = UnitDefs::embedded();
+        let kind = |id: &str| Kind(defs.kind_of(id).unwrap());
+        let m = small(
+            "triggers: [\
+             (name: \"first\", lifetime: Persistent, events: [EnterZone(zone: \"b\", player: 1), Time(ticks: 600)], \
+              conditions: [VariableAtLeast(variable: \"w\", value: 2), VariableAtMost(variable: \"v\", value: 9), \
+                           ObjectStanding(object: \"base\")], \
+              actions: [AddVariable(variable: \"w\", amount: -2), SetVariable(variable: \"v\", value: 5)]), \
+             (name: \"second\", lifetime: Once, events: [Built(player: 1, role: \"power_plant\"), Destroyed(object: \"scout\"), \
+                          MoneyAtLeast(player: 0, credits: 70), AllDestroyed(player: 1), PowerShortage(player: 0)], \
+              actions: [Win(player: 0), Lose(player: 1)])],",
+        );
+        let rules = mission_triggers(&m, &defs).unwrap().unwrap();
+        let expected = t::TriggerRules::new(
+            vec![
+                t::Zone {
+                    min: sf_sim::Cell::new(1, 2),
+                    max: sf_sim::Cell::new(3, 5),
+                },
+                t::Zone {
+                    min: sf_sim::Cell::new(10, 11),
+                    max: sf_sim::Cell::new(12, 14),
+                },
+            ],
+            vec![
+                t::NamedObject {
+                    owner: sf_sim::PlayerId(0),
+                    kind: kind("construction_center"),
+                    cell: sf_sim::Cell::new(4, 4),
+                    is_structure: true,
+                },
+                t::NamedObject {
+                    owner: sf_sim::PlayerId(0),
+                    kind: kind("rifleman"),
+                    cell: sf_sim::Cell::new(9, 9),
+                    is_structure: false,
+                },
+                t::NamedObject {
+                    owner: sf_sim::PlayerId(1),
+                    kind: kind("construction_center"),
+                    cell: sf_sim::Cell::new(60, 60),
+                    is_structure: true,
+                },
+            ],
+            vec![3, -4],
+            vec![
+                t::Trigger {
+                    lifetime: t::Lifetime::Persistent,
+                    events: vec![
+                        t::Event::EnterZone {
+                            zone: 1,
+                            player: sf_sim::PlayerId(1),
+                        },
+                        t::Event::Time(600),
+                    ],
+                    conditions: vec![
+                        t::Condition::VariableAtLeast {
+                            variable: 1,
+                            value: 2,
+                        },
+                        t::Condition::VariableAtMost {
+                            variable: 0,
+                            value: 9,
+                        },
+                        t::Condition::ObjectStanding(2),
+                    ],
+                    actions: vec![
+                        t::Action::AddVariable {
+                            variable: 1,
+                            amount: -2,
+                        },
+                        t::Action::SetVariable {
+                            variable: 0,
+                            value: 5,
+                        },
+                    ],
+                },
+                t::Trigger {
+                    lifetime: t::Lifetime::Once,
+                    events: vec![
+                        t::Event::Built {
+                            player: sf_sim::PlayerId(1),
+                            kind: kind("power_plant"),
+                        },
+                        t::Event::Destroyed(1),
+                        t::Event::MoneyAtLeast {
+                            player: sf_sim::PlayerId(0),
+                            credits: 70,
+                        },
+                        t::Event::AllDestroyed(sf_sim::PlayerId(1)),
+                        t::Event::PowerShortage(sf_sim::PlayerId(0)),
+                    ],
+                    conditions: vec![],
+                    actions: vec![
+                        t::Action::Win(sf_sim::PlayerId(0)),
+                        t::Action::Lose(sf_sim::PlayerId(1)),
+                    ],
+                },
+            ],
+        )
+        .unwrap();
+        assert_eq!(rules, expected);
+        assert_eq!(mission_object_names(&m), ["hq", "scout", "base"]);
+        // A mission with only zones, variables or a name builds too (and so changes its world).
+        assert!(mission_triggers(&small(""), &defs).unwrap().is_some());
+    }
+
+    #[test]
+    fn every_event_and_condition_checks_its_player() {
+        use sf_data::mission::{Condition as C, Event as E};
+        let defs = UnitDefs::embedded();
+        let build = |event: E, condition: Option<C>| {
+            let mut m = small(
+                "triggers: [(name: \"t\", lifetime: Once, events: [Always], actions: [Win(player: 0)])],",
+            );
+            m.triggers[0].events = vec![event];
+            m.triggers[0].conditions = condition.into_iter().collect();
+            mission_triggers(&m, &defs)
+        };
+        let events = [
+            ("PowerShortage", E::PowerShortage { player: 9 }),
+            ("AllDestroyed", E::AllDestroyed { player: 9 }),
+            (
+                "Built",
+                E::Built {
+                    player: 9,
+                    role: "rifleman".into(),
+                },
+            ),
+            (
+                "MoneyAtLeast event",
+                E::MoneyAtLeast {
+                    player: 9,
+                    credits: 1,
+                },
+            ),
+        ];
+        for (part, event) in events {
+            let e = build(event, None).unwrap_err();
+            assert!(
+                e.contains("events[0]") && e.contains("player 9"),
+                "{part}: {e}"
+            );
+        }
+        // The same parts with a listed player build.
+        assert!(
+            build(E::PowerShortage { player: 1 }, None)
+                .unwrap()
+                .is_some()
+        );
+        // A condition of a listed player builds, of another is refused.
+        let c = |p| {
+            Some(C::MoneyAtLeast {
+                player: p,
+                credits: 1,
+            })
+        };
+        assert!(build(E::Always, c(1)).unwrap().is_some());
+        assert!(build(E::Always, c(9)).is_err());
+    }
+
+    #[test]
+    fn variable_is_maps_to_variable_is_and_the_others_to_their_own() {
+        use sf_sim::triggers::Condition as S;
+        let defs = UnitDefs::embedded();
+        let m = small(
+            "triggers: [(name: \"t\", lifetime: Once, events: [Always], \
+             conditions: [VariableIs(variable: \"w\", value: -4), VariableAtLeast(variable: \"w\", value: 1), \
+                          VariableAtMost(variable: \"v\", value: 2)], actions: [Win(player: 0)])],",
+        );
+        let rules = mission_triggers(&m, &defs).unwrap().unwrap();
+        let want = [
+            S::VariableIs {
+                variable: 1,
+                value: -4,
+            },
+            S::VariableAtLeast {
+                variable: 1,
+                value: 1,
+            },
+            S::VariableAtMost {
+                variable: 0,
+                value: 2,
+            },
+        ];
+        // The rules compared whole with rules built from the literal conditions.
+        let built = sf_sim::triggers::TriggerRules::new(
+            vec![
+                sf_sim::triggers::Zone {
+                    min: sf_sim::Cell::new(1, 2),
+                    max: sf_sim::Cell::new(3, 5),
+                },
+                sf_sim::triggers::Zone {
+                    min: sf_sim::Cell::new(10, 11),
+                    max: sf_sim::Cell::new(12, 14),
+                },
+            ],
+            small_objects(&defs),
+            vec![3, -4],
+            vec![sf_sim::triggers::Trigger {
+                lifetime: sf_sim::triggers::Lifetime::Once,
+                events: vec![sf_sim::triggers::Event::Always],
+                conditions: want.to_vec(),
+                actions: vec![sf_sim::triggers::Action::Win(sf_sim::PlayerId(0))],
+            }],
+        )
+        .unwrap();
+        assert_eq!(rules, built);
+    }
+
+    /// The named objects of [`small`]: the headquarters and the scout of player 0, the base of player 1.
+    fn small_objects(defs: &UnitDefs) -> Vec<sf_sim::triggers::NamedObject> {
+        let kind = |id: &str| Kind(defs.kind_of(id).unwrap());
+        let obj = |owner, id: &str, cell: (u32, u32), is_structure| sf_sim::triggers::NamedObject {
+            owner: sf_sim::PlayerId(owner),
+            kind: kind(id),
+            cell: sf_sim::Cell::new(cell.0, cell.1),
+            is_structure,
+        };
+        vec![
+            obj(0, "construction_center", (4, 4), true),
+            obj(0, "rifleman", (9, 9), false),
+            obj(1, "construction_center", (60, 60), true),
+        ]
+    }
+
+    #[test]
+    fn an_unknown_name_or_role_is_refused() {
+        use sf_data::mission::{Action as A, Condition as C, Event as E};
+        let defs = UnitDefs::embedded();
+        let base = || {
+            small(
+                "triggers: [(name: \"t\", lifetime: Once, events: [Always], actions: [Win(player: 0)])],",
+            )
+        };
+        let mut m = base();
+        m.triggers[0].events = vec![E::EnterZone {
+            zone: "nowhere".into(),
+            player: 0,
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(
+            e.contains("events[0]") && e.contains("zone \"nowhere\""),
+            "{e}"
+        );
+        let mut m = base();
+        m.triggers[0].events = vec![E::Destroyed {
+            object: "ghost".into(),
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(e.contains("named object \"ghost\""), "{e}");
+        let mut m = base();
+        m.triggers[0].conditions = vec![C::VariableIs {
+            variable: "nope".into(),
+            value: 0,
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(
+            e.contains("conditions[0]") && e.contains("variable \"nope\""),
+            "{e}"
+        );
+        let mut m = base();
+        m.triggers[0].actions = vec![A::SetVariable {
+            variable: "nope".into(),
+            value: 0,
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(
+            e.contains("actions[0]") && e.contains("variable \"nope\""),
+            "{e}"
+        );
+        let mut m = base();
+        m.triggers[0].events = vec![E::Built {
+            player: 0,
+            role: "no_such_role".into(),
+        }];
+        let e = mission_triggers(&m, &defs).unwrap_err();
+        assert!(e.contains("no role \"no_such_role\""), "{e}");
+    }
+
+    #[test]
+    fn a_mission_with_a_dead_part_still_builds_its_goal_rules() {
+        // mission_rules no longer refuses triggers or teams: mission_triggers does.
+        let defs = UnitDefs::embedded();
+        let m = sf_data::mission::MissionDef::from_ron(EXAMPLE).unwrap();
         assert!(mission_rules(&m, &defs).is_ok());
     }
 

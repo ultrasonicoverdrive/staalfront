@@ -1,0 +1,27 @@
+// A test fixture of `trigger_hold` (WP10.2e), not a mission: the same mission with player 1's construction
+// centre, which the trigger `hq_falls` names ("hq"), on water at (45, 40). The start command that
+// places it is refused by the world, so the named object is never made and a trigger would see it as
+// destroyed from the first tick: the run refuses (tools/sf_headless/tests/trigger_missions.rs).
+(
+    name: "trigger_hold_unbound",
+    map: "m1",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [(role: "construction_center", cell: (12, 68))],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [(role: "construction_center", cell: (45, 40), name: Some("hq"))],
+        ),
+    ],
+    triggers: [
+        (name: "hold_out", lifetime: Once, events: [Time(ticks: 600)], actions: [Win(player: 0)]),
+        (name: "hq_falls", lifetime: Once, events: [Destroyed(object: "hq")], actions: [Lose(player: 0)]),
+    ],
+)

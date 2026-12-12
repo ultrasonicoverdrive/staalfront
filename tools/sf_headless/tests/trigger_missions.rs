@@ -1,0 +1,198 @@
+//! Mission triggers in the simulation (WP10.2e, `docs/rules/triggers.md`): the scenarios `trigger_hold` and
+//! `trigger_ford`, their checksums pinned, and what each shows, with literal ticks. See
+//! `assets/scenarios/trigger_hold.ron`, `trigger_ford.ron` and the missions in their `_defs` directories.
+//!
+//! A tick here is the tick of `StepReport::tick` and of `MatchResult::tick`: the one the stage ran in.
+
+mod common;
+
+use common::scenario_path;
+use sf_headless::cli::parse_checksum;
+use sf_headless::run::{RunOptions, run};
+use sf_headless::scenario::Scenario;
+use sf_sim::{EntityId, MatchResult, PlayerId, Tick, Verdict, World};
+
+const P0: PlayerId = PlayerId(0);
+const P1: PlayerId = PlayerId(1);
+
+fn scenario(name: &str) -> Scenario {
+    Scenario::load(&scenario_path(&format!("{name}.ron"))).unwrap()
+}
+
+fn pinned(name: &str) -> u64 {
+    let text = std::fs::read_to_string(scenario_path(&format!("{name}.expected"))).unwrap();
+    parse_checksum(&text).unwrap()
+}
+
+fn alive(w: &World, slot: u32) -> bool {
+    w.is_alive(EntityId::new(slot, 0))
+}
+
+/// The cell column of the unit in `slot`.
+fn column(w: &World, slot: u32) -> i64 {
+    w.snapshot()
+        .get(EntityId::new(slot, 0))
+        .unwrap()
+        .pos
+        .x
+        .floor_int()
+}
+
+#[test]
+fn the_final_checksums_are_the_pinned_values() {
+    for name in ["trigger_hold", "trigger_ford"] {
+        let s = scenario(name);
+        let outcome = run(&s, &RunOptions::for_scenario(&s)).unwrap();
+        assert_eq!(outcome.final_checksum, pinned(name), "{name}");
+    }
+}
+
+#[test]
+fn a_match_def_refuses_a_mission_file_with_triggers() {
+    // Decision (a) of WP10.2e rests on this: the game reads `MatchDef`, so a mission with triggers fails
+    // to parse there instead of running with dead triggers.
+    for name in ["trigger_hold_defs", "trigger_ford_defs"] {
+        let path = scenario_path(&format!("{name}/mission.ron"));
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(
+            sf_data::mission::MissionDef::from_ron(&text).is_ok(),
+            "{name}"
+        );
+        let e = sf_data::match_def::MatchDef::from_ron(&text).unwrap_err();
+        assert!(!e.to_string().is_empty(), "{name}");
+    }
+}
+
+// ---- trigger_hold ---------------------------------------------------------------------------------
+
+/// `Once Time(600) -> Win(0)`: `Time` counts from the start (tick 0), `tick - since >= 600`, and the stage
+/// runs in the step of tick 600, so the verdict is decided in that very step.
+const HOLD_WON: u64 = 600;
+
+#[test]
+fn hold_is_won_by_the_clock_with_the_base_of_player_1_standing() {
+    let s = scenario("trigger_hold");
+    assert_eq!(s.ticks, 700);
+    let mut w = s.build_world().unwrap();
+    for _ in 0..s.ticks {
+        let report = w.step();
+        if report.tick.0 < HOLD_WON {
+            assert_eq!(w.match_result(), None, "tick {}", report.tick.0);
+            assert_eq!(w.trigger_fired(0), Some(0));
+        }
+    }
+    assert_eq!(
+        w.match_result(),
+        Some(MatchResult {
+            tick: Tick(HOLD_WON),
+            verdict: Verdict::Won(P0),
+        })
+    );
+    // Player 1 is defeated in that tick by the trigger, not by what it owns: its construction centre
+    // (slot 1) stands, and so does player 0's (slot 0).
+    assert_eq!(w.defeats(), &[(P1, Tick(HOLD_WON))]);
+    assert!(alive(&w, 0) && alive(&w, 1));
+    assert!(w.stands(EntityId::new(1, 0)));
+    // The clock trigger fired once; the one that waits for "hq" to fall never.
+    assert_eq!(w.trigger_fired(0), Some(1));
+    assert_eq!(w.trigger_fired(1), Some(0));
+    assert!(w.trigger_variables().is_empty());
+    assert!(w.unbound_objects().is_empty());
+}
+
+#[test]
+fn a_named_object_the_start_commands_did_not_make_is_refused_by_name() {
+    // The same scenario with player 1's construction centre on water: the world refuses the placement,
+    // the object "hq" is not bound, and a trigger would see it destroyed from the first tick.
+    let path = scenario_path("trigger_hold.ron");
+    let text = std::fs::read_to_string(&path).unwrap().replace(
+        "match_file: Some(\"mission.ron\")",
+        "match_file: Some(\"mission_unbound.ron\")",
+    );
+    let s = Scenario::load_text(&path, &text).unwrap();
+    let e = run(&s, &RunOptions::for_scenario(&s))
+        .map(|_| ())
+        .unwrap_err();
+    let e = e.to_string();
+    assert!(
+        e.contains("\"hq\"") && e.contains("not made by the start commands"),
+        "{e}"
+    );
+}
+
+// ---- trigger_ford ---------------------------------------------------------------------------------
+
+/// The ticks in which the persistent trigger counted a crossing: the walker (slot 1) reaches column 64,
+/// the west edge of the zone `ford` (columns 64..=68), the first time and, after the move out at tick
+/// 200 and back in at tick 400, the second time.
+const FORD_CROSSINGS: [u64; 2] = [130, 531];
+/// One tick after the second crossing: the `Once Always` trigger comes first in the file.
+const FORD_WON: u64 = 532;
+
+#[test]
+fn ford_counts_two_crossings_and_wins_one_tick_after_the_second() {
+    let s = scenario("trigger_ford");
+    assert_eq!(s.ticks, 600);
+    let mut w = s.build_world().unwrap();
+    let mut counted = Vec::new();
+    let mut won = None;
+    let mut seen_out = false;
+    let mut seen_in_between = false;
+    let mut before = 0;
+    for _ in 0..s.ticks {
+        let report = w.step();
+        let t = report.tick.0;
+        let fired = w.trigger_fired(1).unwrap();
+        if fired > before {
+            counted.push(t);
+            before = fired;
+        }
+        if won.is_none() && w.trigger_fired(0) == Some(1) {
+            won = Some(t);
+        }
+        // An edge, not a level: the variable only moves in the ticks of a crossing.
+        let crossings = w.trigger_variables()[0];
+        assert_eq!(
+            crossings,
+            counted.len() as i32,
+            "tick {t}: one count per crossing"
+        );
+        // The walker stands in the zone from its first entry to its way out (it is at column 64 or more
+        // from tick 130 on), out of it in between, and the other player's unit and structure stay.
+        let x = column(&w, 1);
+        // The tick before each count the walker is still west of the zone.
+        if t == 129 || t == 530 {
+            assert!(x < 64, "tick {t}: column {x}");
+        }
+        if t == 130 {
+            assert!(x >= 64, "column {x}");
+        }
+        if (131..=200).contains(&t) {
+            assert!(x >= 64, "tick {t}: column {x}");
+            seen_in_between = true;
+        }
+        if (300..=500).contains(&t) {
+            assert!(x < 64, "tick {t}: column {x}");
+            seen_out = true;
+        }
+        assert!(alive(&w, 3) && alive(&w, 4), "tick {t}");
+        assert_eq!(column(&w, 4), 65);
+    }
+    assert!(seen_out && seen_in_between);
+    assert_eq!(counted, FORD_CROSSINGS);
+    assert_eq!(w.trigger_variables(), &[2]);
+    assert_eq!(w.trigger_fired(1), Some(2));
+    assert_eq!(w.trigger_fired(0), Some(1));
+    assert_eq!(won, Some(FORD_WON));
+    assert_eq!(FORD_WON, FORD_CROSSINGS[1] + 1);
+    assert_eq!(
+        w.match_result(),
+        Some(MatchResult {
+            tick: Tick(FORD_WON),
+            verdict: Verdict::Won(P0),
+        })
+    );
+    assert_eq!(w.defeats(), &[(P1, Tick(FORD_WON))]);
+    assert_eq!(w.credits(P0), 500);
+    assert!(w.unbound_objects().is_empty());
+}

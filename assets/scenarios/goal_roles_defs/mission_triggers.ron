@@ -1,5 +1,6 @@
 // Test fixture (WP10.1b): `mission.ron` with one trigger, read by tools/sf_headless/tests/goal_roles.rs to
-// check that a mission with triggers is refused when the world is built (nothing runs them before WP10.2).
+// check that a mission with a trigger builds and that the trigger runs (WP10.2e; until then a mission with
+// triggers was refused at world build). The file lost its `owner` field in WP10.2e (a trigger has no owner).
 // The mission of the scenario `goal_roles` (WP10.1b, docs/rules/mission.md): a match decided by a goal
 // that is not the default. Read as a mission by sf_headless (`match_file`), checked against the frozen
 // definitions next to it (copies of `match_defs`) and the map `m1`.
@@ -40,5 +41,5 @@
             goals: (defeat: [NoStandingRoles(roles: ["power_plant", "barracks"])]),
         ),
     ],
-    triggers: [(name: "t", owner: 0, lifetime: Once, events: [Time(ticks: 10)], actions: [Win(player: 0)])],
+    triggers: [(name: "t", lifetime: Once, events: [Time(ticks: 10)], actions: [Win(player: 0)])],
 )

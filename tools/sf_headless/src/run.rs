@@ -319,6 +319,27 @@ fn drive(
             }
         }
         let report = world.step();
+        // WP10.2e: the first step has bound the named objects of a mission; one the start commands did not
+        // make would count as destroyed from the first tick on, so the run refuses (`Scenario::match_object_names`).
+        if world.tick() == Tick(1) {
+            let unbound = world.unbound_objects();
+            if !unbound.is_empty() {
+                let names: Vec<String> = unbound
+                    .iter()
+                    .map(|&i| {
+                        scenario
+                            .match_object_names
+                            .get(i)
+                            .map_or_else(|| format!("#{i}"), |n| format!("\"{n}\""))
+                    })
+                    .collect();
+                return Err(ScenarioError::Sim(format!(
+                    "named object(s) {} of the mission were not made by the start commands, so a trigger \
+                     would see them as destroyed from the first tick",
+                    names.join(", ")
+                )));
+            }
+        }
         watch(&world, &ais);
         executed += u64::from(report.commands_executed);
         ignored += u64::from(report.commands_ignored);

@@ -1,5 +1,5 @@
 // Test fixture (WP10.1b): `mission.ron` with one team, read by tools/sf_headless/tests/goal_roles.rs to
-// check that a mission with teams is refused when the world is built (nothing runs them before WP10.2).
+// check that a mission with teams is refused when the world is built (nothing runs them before WP10.3).
 // The mission of the scenario `goal_roles` (WP10.1b, docs/rules/mission.md): a match decided by a goal
 // that is not the default. Read as a mission by sf_headless (`match_file`), checked against the frozen
 // definitions next to it (copies of `match_defs`) and the map `m1`.
