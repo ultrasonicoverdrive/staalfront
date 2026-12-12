@@ -52,11 +52,11 @@ All steps are in the script (its docstring has the settings):
 rembg results of 10-12-2026 (`--rembg-out FILE`; not in the repo), gave the then-shipped chars and bg files byte for
 byte. The sets have been quantised since (WP12.7-1), so `cut` no longer reproduces the shipped sets by itself:
 `cut_layers.py shrink` on the previous set (git at f1ecadc) gives the shipped set byte for byte with pngquant 3.0.3
-(checked for p1_table). The chars files are unchanged. A fresh rembg run (another rembg or onnxruntime version) may give a slightly different alpha.
+(checked for all three panels, with the BG_KEEP boxes of fix round 1). The chars files are unchanged. A fresh rembg run (another rembg or onnxruntime version) may give a slightly different alpha.
 
-Sizes (bytes, WP12.7-0 / now): p1 bg 1,624,361 / 1,117,106, chars 1,051,343 (same), fg 105,785 (same); p2 bg
-1,693,411 / 1,133,103, chars 880,443, fg 105,951; p3 bg 1,912,003 / 1,164,921, chars 487,039, fg 105,979. Together 7.6
-MiB, now 5.87 MiB (6,151,670 bytes, budget 6 MiB); the three originals add 6.9 MiB and stay in `assets/source/`.
+Sizes (bytes, WP12.7-0 / now): p1 bg 1,624,361 / 1,140,299, chars 1,051,343 (same), fg 105,785 (same); p2 bg
+1,693,411 / 1,146,858, chars 880,443, fg 105,951; p3 bg 1,912,003 / 1,164,921, chars 487,039, fg 105,979. Together 7.6
+MiB, now 5.90 MiB (6,188,618 bytes, budget 6 MiB); the three originals add 6.9 MiB and stay in `assets/source/`.
 
 ## Image budget (decision orchestrator 12-12-2026)
 
@@ -66,8 +66,12 @@ engine reads PNG only (`png` 0.18, no WebP decoder), so the budget is reached wi
 
 * **Quantise the sets** (`bg`), not the figures: pngquant `--quality 70-90 --floyd=0.3 256` (`BG_PNGQUANT`), then back to
   8-bit RGB. A palette PNG straight from pngquant does not load in the game. Measured on F1-M01, against the
-  unquantised sets: PSNR 38.3 to 38.8 dB, mean absolute difference 1.9 to 2.1 of 255, largest 63 (table in
-  `docs/progress.md`, crop in `docs/screenshots/wp12.7-1/`). Figures and fg stay as they were.
+  unquantised sets: PSNR 38.5 to 39.2 dB, largest 61 (table in `docs/progress.md`, crops in
+  `docs/screenshots/wp12.7-1/`). Figures and fg stay as they were.
+* **Keep boxes per panel** (`BG_KEEP`): one 256-colour palette posterised the glowing p1 lamp into a flat disc and put
+  blue dither dots on the p2 hand; more colours or dither did not help (the lamp stayed at a largest difference of 58).
+  Inside those boxes the set keeps the unquantised pixels, blended over a soft edge (sigma 4). Cost about 23 kB (p1)
+  and 14 kB (p2). Add a box for a new briefing only where 1:1 shows such a failure.
 * Other settings measured on the same files (p1 / p2 / p3 bytes, PSNR): `256` plain 1.58 / 1.57 / 1.89 MB, 41.7 / 41.2 /
   42.9 dB (too big); `--quality 60-85 --floyd=0.3` 0.88 / 0.93 / 0.94 MB, 36.7 / 36.8 / 37.6 dB (smaller, visibly softer
   grain); `--quality 75-95 --floyd=0.3` 1.37 / 1.44 / 1.58 MB, 41.5 / 41.1 / 42.0 dB. The shipped choice is the largest

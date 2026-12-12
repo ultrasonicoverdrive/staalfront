@@ -423,6 +423,8 @@ fn outside_the_figures_the_set_is_the_canva_original_up_to_the_quantisation() {
     // 0.07 % over 32; band: over 24 at most 93 pixels, over 32 at most 22, largest 42. With a mask
     // of 13 x 13 instead of 5 x 5 the band has 156 over 24 / 62 over 32 / largest 80 (panel p2),
     // with 21 x 21 up to 2,492 over 24 and largest 222.
+    // What still passes: a local repaint within the quantisation noise, for example a 40 x 40 px
+    // patch at +20 (review of #206), so this does not prove "untouched outside the figures".
     for panel in ["p1_table", "p2_radio", "p3_junction"] {
         let src =
             image::read_png(&assets().join(format!("source/motion_comic/f1_m01/{panel}.png")))
