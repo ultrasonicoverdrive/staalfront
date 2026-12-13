@@ -967,14 +967,6 @@ pub fn sim_definitions(types: &TerrainTypes, costs: &MovementCosts) -> Vec<sf_si
     sf_bridge::terrain_defs(types, costs)
 }
 
-/// Reads the unit definitions in `<scenario directory>/<name>/` (the model and
-/// icon files they name are looked up under `<scenario directory>/..`, the
-/// assets directory) and turns them into the simulation's unit table and
-/// movement table, with the movement costs they came from. The weapon table is
-/// built only for a scenario with `combat` (it is the only one that hands it to
-/// a world), so a frozen copy that predates a rule the table has to meet (WP5.2:
-/// a projectile that flies needs a speed) still loads for the scenarios that
-/// never fire.
 /// One `World::with_*` step on a boxed world (WP10.1b-fix). A step takes and returns the world by value
 /// (about 8 KiB); in a debug build every such move gets its own stack slot in the calling frame, so a
 /// builder with a few dozen steps inline needs close to a megabyte of stack. Here the copies live in this
@@ -989,6 +981,14 @@ pub(crate) fn then<E: fmt::Display>(
         .map_err(|e| ScenarioError::Sim(e.to_string()))
 }
 
+/// Reads the unit definitions in `<scenario directory>/<name>/` (the model and
+/// icon files they name are looked up under `<scenario directory>/..`, the
+/// assets directory) and turns them into the simulation's unit table and
+/// movement table, with the movement costs they came from. The weapon table is
+/// built only for a scenario with `combat` (it is the only one that hands it to
+/// a world), so a frozen copy that predates a rule the table has to meet (WP5.2:
+/// a projectile that flies needs a speed) still loads for the scenarios that
+/// never fire.
 fn load_unit_defs(
     name: &str,
     scenario_file: &Path,
