@@ -786,6 +786,36 @@ fn flipbook_normals_lean_away_from_the_cloud_centre() {
     assert!(up > 0 && down < 0, "y: up {up}, down {down}");
 }
 
+#[test]
+fn flipbook_normals_are_not_flat_on_the_cloud() {
+    // The bump must show: on a dense frame a good share of the covered texels tilt visibly.
+    let (c, r) = shipped();
+    for (f, sheet) in c.flipbooks.iter().zip(&r.sheets) {
+        let i = f.frames / 2;
+        let (ox, oy) = flipbook::frame_origin(f, i);
+        let (mut covered, mut tilted) = (0, 0);
+        for y in 0..f.frame_px {
+            for x in 0..f.frame_px {
+                let p = sheet.get(ox + x, oy + y);
+                if p[3] >= 64 {
+                    covered += 1;
+                    let tilt = (i32::from(p[0]) - 128).abs() + (i32::from(p[1]) - 128).abs();
+                    if tilt >= 12 {
+                        tilted += 1;
+                    }
+                }
+            }
+        }
+        println!("{}: {tilted}/{covered} tilted", f.name);
+        assert!(covered > 500, "{}: only {covered} covered texels", f.name);
+        assert!(
+            tilted * 100 >= covered * 60,
+            "{}: {tilted}/{covered} tilted",
+            f.name
+        );
+    }
+}
+
 // ---------------------------------------------------------------- sizes
 
 #[test]
