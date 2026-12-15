@@ -668,7 +668,14 @@ struct Shared {
     rejected: Mutex<(u64, Vec<PlacementRejection>)>,
     /// The effects events of every tick, until the main thread takes them (WP5.6a).
     fx: Mutex<FxQueue>,
+    /// The trigger notes of every tick (WP10.3a: messages, camera moves), until the main thread takes
+    /// them; at most [`NOTES_CAP`], the oldest dropped first.
+    notes: Mutex<std::collections::VecDeque<sf_sim::triggers::TriggerNote>>,
 }
+
+/// The most trigger notes the queue holds (WP10.3a). A mission says a few; a long jump with a persistent
+/// message trigger could say one per tick, and then the newest are the ones worth showing.
+pub const NOTES_CAP: usize = 256;
 
 /// A lock that a panic elsewhere does not poison for good: the data behind
 /// every lock here is valid at all times.
@@ -758,6 +765,7 @@ impl SimHandle {
             slow: Mutex::new(Vec::new()),
             rejected: Mutex::new((0, Vec::new())),
             fx: Mutex::new(FxQueue::new()),
+            notes: Mutex::new(std::collections::VecDeque::new()),
         });
         let (tx, rx) = mpsc::channel();
         let period = config.period;
@@ -845,6 +853,13 @@ impl SimHandle {
     /// that is reused.
     pub fn drain_fx(&self, out: &mut Vec<FxEvent>) {
         lock(&self.shared.fx).drain_into(out);
+    }
+
+    /// Moves every trigger note (WP10.3a: `Message`, `CameraTo`) recorded since the last call to the end of
+    /// `out`, in tick order. Each note is delivered once; none is lost to a catch-up pass or a snapshot nobody
+    /// read, apart from the oldest when more than [`NOTES_CAP`] wait.
+    pub fn drain_notes(&self, out: &mut Vec<sf_sim::triggers::TriggerNote>) {
+        out.extend(lock(&self.shared.notes).drain(..));
     }
 
     /// Asks for a save (WP13.1e-2, `docs/rules/save.md` "The save point in the game"). The thread answers between
@@ -1696,6 +1711,13 @@ impl Sim {
         let report = self.world.step();
         if !self.fx_quiet {
             self.record_fx();
+        }
+        let notes = self.world.trigger_notes();
+        if !notes.is_empty() {
+            let mut queue = lock(&self.shared.notes);
+            queue.extend(notes.iter().copied());
+            let excess = queue.len().saturating_sub(NOTES_CAP);
+            queue.drain(..excess);
         }
         if report.placements_rejected > 0 {
             let mut kept = lock(&self.shared.rejected);
