@@ -16,6 +16,8 @@ fn outcome() -> Outcome {
         initial_checksum: 0xAB,
         final_checksum: 0xFFFF_FFFF_FFFF_FFFF,
         ai_digests: Vec::new(),
+        notes: Vec::new(),
+        messages: Vec::new(),
         samples: vec![
             Sample {
                 ticks: 10,

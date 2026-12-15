@@ -1,0 +1,60 @@
+// The trigger actions of WP10.3a (docs/rules/triggers.md) in one mission: `Message`, `RevealZone`,
+// `CameraTo`, `Destroy` and `ForceTrigger`. Player 0's rifleman (slot 1) walks into the zone `ford`; the
+// trigger that sees it destroys player 1's power plant (the named object "plant") and forces a trigger that
+// writes a message and counts; the `Destroyed` event sees the plant gone in the next pass and counts again,
+// and a once trigger that waits for both wins. At tick 10 a message, a `RevealZone` of the far corner for
+// player 0 and a `CameraTo` of the ford for player 0. Targeting is off: nobody shoots. Vision is on, so the
+// reveal is in section `v` of the checksum. The notes (messages, camera) are in the log as `trigger_notes`.
+//
+// `unit_defs` names a FROZEN copy of the definitions (`trigger_actions_defs`, copied from `trigger_ford_defs`).
+Scenario(
+    name: "trigger_actions",
+    seed: 458759,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("trigger_actions_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    destruction: true,
+    vision: Some((legacy_sight_milli: 5000)),
+    ore: Some((start: 120, max: 160, regrow_amount: 1, regrow_period: 200)),
+    // The blocks stay whole because the checks chain: `money` needs `storage`, `storage` needs `harvest`, and
+    // `harvest` needs `ore`. `harvesters: [11]` is the KIND of the harvester (not a slot); the mission has none, so
+    // nothing harvests and the credits stay at the 500 the mission gives.
+    harvest: Some((
+        harvesters: [11],
+        capacity: 200,
+        mine_amount: 4,
+        mine_period: 8,
+        unload_amount: 10,
+        unload_period: 4,
+        search_radius: 40,
+        retry_period: 100,
+        call_range: 6,
+        grant_timeout: 400,
+        call_timeout: 10,
+        max_tries: 3,
+        park_distance: 4,
+        park_spread: 5,
+        park_near_tenths: 20,
+        mine_start_tenths: 10,
+        mine_reach_tenths: 15,
+        mine_lose_tenths: 25,
+        dock_reach_tenths: 20,
+        travel_cost: 16,
+        queue_cost: 100,
+        switch_margin: 100,
+        recheck_period: 20,
+        queue_gap: 3,
+        queue_start: 1,
+        queue_step: 2,
+        queue_rows: 8,
+    )),
+    storage: Some([(2, 600)]),
+    money: Some((credits_per_ore: 1)),
+    ticks: 400,
+    commands: [
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(1, 0)], target: (66, 38))),
+    ],
+)

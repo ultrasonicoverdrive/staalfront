@@ -41,7 +41,7 @@ fn column(w: &World, slot: u32) -> i64 {
 
 #[test]
 fn the_final_checksums_are_the_pinned_values() {
-    for name in ["trigger_hold", "trigger_ford"] {
+    for name in ["trigger_hold", "trigger_ford", "trigger_actions"] {
         let s = scenario(name);
         let outcome = run(&s, &RunOptions::for_scenario(&s)).unwrap();
         assert_eq!(outcome.final_checksum, pinned(name), "{name}");
@@ -290,4 +290,116 @@ fn ford_counts_two_crossings_and_wins_one_tick_after_the_second() {
     assert_eq!(w.defeats(), &[(P1, Tick(FORD_WON))]);
     assert_eq!(w.credits(P0), 500);
     assert!(w.unbound_objects().is_empty());
+}
+
+// ---- trigger_actions (WP10.3a) ------------------------------------------------------------------
+
+/// The tick the walker enters `ford`: `demolish` fires, destroys the plant after the pass and forces
+/// `report` in the same pass.
+const ACTIONS_ENTER: u64 = 130;
+
+/// `trigger_actions`: the opening at tick 10 (a message, the far corner revealed for player 0, the
+/// camera note), the plant (slot 3) destroyed after the pass of tick 130 with `report` forced in that
+/// pass, `Destroyed` seen in tick 131 and the win in the same tick (the win trigger comes after it in the
+/// file). The notes as the log has them.
+#[test]
+fn actions_destroy_force_message_reveal_and_camera_at_their_ticks() {
+    use sf_sim::triggers::TriggerNote;
+    let s = scenario("trigger_actions");
+    assert_eq!(s.ticks, 400);
+    assert_eq!(
+        s.match_messages,
+        vec!["Take the ford.", "Charges set.", "The plant is down."]
+    );
+    let mut w = s.build_world().unwrap();
+    let far = sf_sim::Cell::new(90, 90);
+    let mut notes = Vec::new();
+    for _ in 0..s.ticks {
+        let before = w.visibility(P0, far);
+        let report = w.step();
+        let t = report.tick.0;
+        notes.extend_from_slice(w.trigger_notes());
+        if t < 10 {
+            assert_eq!(before, sf_sim::Visibility::Shroud, "tick {t}");
+        }
+        if t >= 10 {
+            assert_eq!(w.visibility(P0, far), sf_sim::Visibility::Fog, "tick {t}");
+            assert_eq!(
+                w.visibility(P1, far),
+                sf_sim::Visibility::Shroud,
+                "tick {t}"
+            );
+        }
+        if t < ACTIONS_ENTER {
+            assert!(alive(&w, 3), "tick {t}");
+            assert_eq!(w.trigger_fired(2), Some(0));
+        }
+        if t == ACTIONS_ENTER {
+            assert!(!alive(&w, 3), "destroyed after the pass of tick {t}");
+            assert_eq!(w.trigger_fired(1), Some(1));
+            assert_eq!(w.trigger_fired(2), Some(1), "forced in the same pass");
+            assert_eq!(
+                w.trigger_fired(3),
+                Some(0),
+                "Destroyed is seen in the next pass"
+            );
+            assert_eq!(w.trigger_variables(), &[1]);
+            assert_eq!(w.deaths().len(), 1);
+            assert!(w.deaths()[0].killer.is_none());
+        }
+        if t == ACTIONS_ENTER + 1 {
+            assert_eq!(w.trigger_fired(3), Some(1));
+            assert_eq!(w.trigger_variables(), &[11]);
+        }
+    }
+    assert_eq!(
+        notes,
+        vec![
+            TriggerNote::Message {
+                tick: Tick(10),
+                text: 0
+            },
+            TriggerNote::Camera {
+                tick: Tick(10),
+                zone: 0,
+                player: P0
+            },
+            TriggerNote::Message {
+                tick: Tick(ACTIONS_ENTER),
+                text: 1
+            },
+            TriggerNote::Message {
+                tick: Tick(ACTIONS_ENTER + 1),
+                text: 2
+            },
+        ]
+    );
+    assert_eq!(
+        w.match_result(),
+        Some(MatchResult {
+            tick: Tick(ACTIONS_ENTER + 1),
+            verdict: Verdict::Won(P0),
+        })
+    );
+    assert_eq!(w.tally_of(PlayerId(1)).losses, 1);
+    let outcome = run(&s, &RunOptions::for_scenario(&s)).unwrap();
+    assert_eq!(outcome.final_checksum, pinned("trigger_actions"));
+    assert_eq!(outcome.notes, notes);
+    let log = sf_headless::log::render(
+        &outcome,
+        &sf_headless::log::Host {
+            os: "test",
+            arch: "test",
+            debug_assertions: true,
+            elapsed_micros: 0,
+        },
+    );
+    assert!(
+        log.contains("{\"tick\": 130, \"message\": 1, \"text\": \"Charges set.\"}"),
+        "{log}"
+    );
+    assert!(
+        log.contains("{\"tick\": 10, \"camera\": 0, \"player\": 0}"),
+        "{log}"
+    );
 }
