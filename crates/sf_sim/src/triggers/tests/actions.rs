@@ -538,3 +538,212 @@ fn a_mission_with_every_new_action_resumes_from_every_tick() {
         }
     }
 }
+
+// ---- sweep before review (WP10.3a) --------------------------------------------------------------
+
+/// A reveal leaves nothing pending between steps: with only buildings (no pass changes anything
+/// after the first ticks), a save cut right after the reveal tick restores to the same version,
+/// the same save bytes and the same checksum, tick after tick. The reveal is in a tick where the
+/// pass changes nothing, so the version it reports is the reveal's own: two reveals of new cells in
+/// one stage bump it once.
+#[test]
+fn a_save_cut_after_a_reveal_keeps_the_version_and_the_bytes() {
+    let triggers = || {
+        vec![at(
+            10,
+            &[
+                Action::RevealZone {
+                    zone: 0,
+                    player: P0,
+                },
+                Action::RevealZone {
+                    zone: 1,
+                    player: P0,
+                },
+            ],
+        )]
+    };
+    let mut straight = arena(triggers());
+    run_to(&mut straight, 10);
+    let before = straight.fog_version(P0);
+    straight.step(); // tick 10: the reveal
+    assert_eq!(
+        straight.fog_version(P0),
+        before.map(|v| v + 1),
+        "a host sees the reveal after the step of the reveal"
+    );
+    let mut back = World::restore(fresh(triggers()), &straight.save().unwrap()).unwrap();
+    for t in 11..14 {
+        assert_eq!(back.fog_version(P0), straight.fog_version(P0), "tick {t}");
+        assert_eq!(back.save().unwrap(), straight.save().unwrap(), "tick {t}");
+        assert_eq!(back.checksum(), straight.checksum(), "tick {t}");
+        straight.step();
+        back.step();
+    }
+}
+
+/// Once the match is decided the stage is skipped, and the notes of the deciding tick do not come
+/// back in the steps after it.
+#[test]
+fn notes_end_with_the_match() {
+    let mut w = arena(vec![at(8, &[Action::Message(3), Action::Win(P0)])]);
+    run_to(&mut w, 9);
+    assert_eq!(w.match_result().map(|r| r.tick), Some(Tick(8)));
+    assert_eq!(
+        w.trigger_notes(),
+        &[TriggerNote::Message {
+            tick: Tick(8),
+            text: 3
+        }]
+    );
+    w.step();
+    assert!(w.trigger_notes().is_empty());
+}
+
+/// Two `Destroy`s of the same object in one pass (two triggers) give one death.
+#[test]
+fn a_double_destroy_in_one_pass_kills_once() {
+    let mut w = arena(vec![
+        at(20, &[Action::Destroy(0), Action::Destroy(0)]),
+        at(20, &[Action::Destroy(0)]),
+    ]);
+    run_to(&mut w, 21);
+    let barn = w.trigger_object(0).unwrap();
+    assert!(!w.is_alive(barn));
+    assert_eq!(w.deaths().iter().filter(|d| d.victim == barn).count(), 1);
+    assert_eq!(w.tally_of(P1).losses, 1);
+}
+
+/// `Destroy` of player 1's construction centre (its last object that keeps it in the match) at
+/// tick 20 defeats player 1 in tick 20: the check of the same step sees it gone.
+#[test]
+fn destroying_the_last_centre_defeats_in_the_same_tick() {
+    let r = TriggerRules::new(
+        vec![],
+        vec![NamedObject {
+            owner: P1,
+            kind: HQ,
+            cell: Cell::new(12, 30),
+            is_structure: true,
+        }],
+        vec![],
+        vec![at(20, &[Action::Destroy(0)])],
+    )
+    .unwrap();
+    let mut w = ot::fresh_for(Some(&[P0, P1]), ot::RULES)
+        .with_triggers(r)
+        .unwrap();
+    ot::place(&mut w, 0, HQ, P0, 4, 4);
+    ot::place(&mut w, 0, HQ, P1, 12, 30);
+    run_to(&mut w, 20);
+    assert!(w.match_result().is_none());
+    w.step(); // tick 20
+    let r = w.match_result().unwrap();
+    assert_eq!(r.tick, Tick(20));
+    assert_eq!(r.verdict, crate::outcome::Verdict::Won(P0));
+}
+
+/// A forced `Win` reaches the outcome in the same tick, and with a `Lose` of the same player from
+/// the forcing trigger it is a draw whichever comes first.
+#[test]
+fn a_forced_win_decides_in_the_same_tick() {
+    use crate::outcome::Verdict;
+    let cases: [(Vec<Trigger>, Verdict); 3] = [
+        (
+            vec![
+                at(20, &[Action::ForceTrigger(1)]),
+                trig(
+                    Lifetime::Once,
+                    &[Event::Time(9000)],
+                    &[],
+                    &[Action::Win(P0)],
+                ),
+            ],
+            Verdict::Won(P0),
+        ),
+        (
+            vec![
+                at(20, &[Action::ForceTrigger(1), Action::Lose(P0)]),
+                trig(
+                    Lifetime::Once,
+                    &[Event::Time(9000)],
+                    &[],
+                    &[Action::Win(P0)],
+                ),
+            ],
+            Verdict::Draw,
+        ),
+        (
+            vec![
+                at(20, &[Action::ForceTrigger(1), Action::Win(P0)]),
+                trig(
+                    Lifetime::Once,
+                    &[Event::Time(9000)],
+                    &[],
+                    &[Action::Lose(P0)],
+                ),
+            ],
+            Verdict::Draw,
+        ),
+    ];
+    for (i, (triggers, verdict)) in cases.into_iter().enumerate() {
+        let mut w = arena(triggers);
+        run_to(&mut w, 21);
+        let r = w.match_result().unwrap();
+        assert_eq!((r.tick, r.verdict), (Tick(20), verdict), "case {i}");
+    }
+}
+
+/// A unit table entry with no hit points (`hp == 0`, nothing can damage it, `reap` never takes
+/// it) still dies by `Destroy`: the trigger says so. It leaves a death and rubble like any other.
+#[test]
+fn destroy_buries_an_object_without_hit_points() {
+    let structure = |kind, hp| crate::units::UnitStats {
+        kind,
+        hp,
+        movement_class: None,
+        speed_per_tick: sf_math::Fx::ZERO,
+        turn_per_tick: 0,
+        size: sf_math::Fx::ZERO,
+        footprint: Some(crate::units::Footprint {
+            width: 1,
+            height: 1,
+        }),
+        weapon_range: sf_math::Fx::ZERO,
+        turret_per_tick: 0,
+    };
+    let units = crate::units::UnitTable::new(vec![structure(BARN, 0), structure(HQ, 40)]).unwrap();
+    let r = TriggerRules::new(
+        vec![],
+        vec![NamedObject {
+            owner: P1,
+            kind: BARN,
+            cell: Cell::new(20, 20),
+            is_structure: true,
+        }],
+        vec![],
+        vec![at(20, &[Action::Destroy(0)])],
+    )
+    .unwrap();
+    let mut w = World::new(WorldConfig::new(7).with_map_size(40, 40))
+        .unwrap()
+        .with_units(units)
+        .unwrap()
+        .with_destruction(crate::destruction::DestructionConfig::DEFAULT)
+        .unwrap()
+        .with_buildings(ot::buildings())
+        .unwrap()
+        .with_player_factions(&[(P0, 1), (P1, 1)])
+        .unwrap()
+        .with_triggers(r)
+        .unwrap();
+    ot::place(&mut w, 0, BARN, P1, 20, 20);
+    run_to(&mut w, 20);
+    let barn = w.trigger_object(0).unwrap();
+    assert!(w.is_alive(barn), "reap leaves an object without hit points");
+    w.step(); // tick 20
+    assert!(!w.is_alive(barn));
+    let d: Vec<_> = w.deaths().iter().filter(|d| d.victim == barn).collect();
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].wreck, Some(WreckKind::Rubble));
+}

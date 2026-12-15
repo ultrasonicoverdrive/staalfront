@@ -1714,10 +1714,7 @@ impl Sim {
         }
         let notes = self.world.trigger_notes();
         if !notes.is_empty() {
-            let mut queue = lock(&self.shared.notes);
-            queue.extend(notes.iter().copied());
-            let excess = queue.len().saturating_sub(NOTES_CAP);
-            queue.drain(..excess);
+            push_notes(&mut lock(&self.shared.notes), notes);
         }
         if report.placements_rejected > 0 {
             let mut kept = lock(&self.shared.rejected);
@@ -1840,8 +1837,41 @@ impl Sim {
     }
 }
 
+/// Appends the notes of a step to the queue of notes the main thread has not taken yet, keeping at
+/// most [`NOTES_CAP`]: the oldest go first (WP10.3a).
+fn push_notes(
+    queue: &mut std::collections::VecDeque<sf_sim::triggers::TriggerNote>,
+    notes: &[sf_sim::triggers::TriggerNote],
+) {
+    queue.extend(notes.iter().copied());
+    let excess = queue.len().saturating_sub(NOTES_CAP);
+    queue.drain(..excess);
+}
+
 #[cfg(test)]
 mod tests {
+    /// The note queue holds at most 256 notes and drops the oldest (WP10.3a): the cap is a literal
+    /// here, so changing it fails this test.
+    #[test]
+    fn the_note_queue_keeps_the_newest_256() {
+        use sf_sim::ids::Tick;
+        use sf_sim::triggers::TriggerNote;
+        assert_eq!(super::NOTES_CAP, 256);
+        let mut q = std::collections::VecDeque::new();
+        let notes: Vec<TriggerNote> = (0..300u16)
+            .map(|text| TriggerNote::Message {
+                tick: Tick(u64::from(text)),
+                text,
+            })
+            .collect();
+        super::push_notes(&mut q, &notes[..200]);
+        assert_eq!(q.len(), 200);
+        super::push_notes(&mut q, &notes[200..]);
+        assert_eq!(q.len(), 256);
+        assert_eq!(q.front(), Some(&notes[44]));
+        assert_eq!(q.back(), Some(&notes[299]));
+    }
+
     use super::*;
 
     fn pace(due: Instant) -> Pace {

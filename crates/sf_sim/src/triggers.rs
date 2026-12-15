@@ -1192,7 +1192,8 @@ impl World {
             }
             self.zone_occupancy(zone_grid, w);
         }
-        // The verdicts of this tick, in file order (`Win`, `Lose`). Not state: made empty here, handed
+        // The verdicts of this tick, in run order (`Win`, `Lose`; file order, with each forced trigger
+        // after the trigger that forced it; the outcome does not depend on that order). Not state: made empty here, handed
         // to the outcome at the end of the stage, which decides on them in the same step (no
         // `evaluate_match` is skipped between the two), so nothing of it crosses a tick.
         let mut out = Fired {
@@ -1353,8 +1354,13 @@ impl World {
                 t.changed = false;
             }
         }
-        for (zone, player) in reveal {
-            self.reveal_cells(player, zone.min, zone.max);
+        if !reveal.is_empty() {
+            for (zone, player) in reveal {
+                self.reveal_cells(player, zone.min, zone.max);
+            }
+            // Every player a reveal gave a new cell gets one new version now, so nothing is pending
+            // between steps (`dirty` is not saved).
+            self.finish_reveals();
         }
     }
 }

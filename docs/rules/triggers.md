@@ -182,8 +182,12 @@ old "Still missing" asked for), and a `Destroy` is seen by the events in the **n
   killer** (no shooter hurt it), and the cells are freed through `despawn`. In a world without destruction
   rules, or for an entity without a unit table entry, it is removed plainly (no wreck, no death in the
   report). An object that is gone, or was never bound, is left alone; two `Destroy`s of one object in a tick
-  destroy it once (`destroy_kills_after_the_pass_and_the_events_see_it_in_the_next`). `Destroyed` fires in
-  the next tick. The goals see it in the same tick (the outcome check comes after).
+  destroy it once (`a_double_destroy_in_one_pass_kills_once`). `Destroyed` fires in the next tick
+  (`destroy_kills_after_the_pass_and_the_events_see_it_in_the_next`). The goals see it in the same tick (the
+  outcome check comes after): a `Destroy` of the last construction centre defeats its owner in that tick
+  (`destroying_the_last_centre_defeats_in_the_same_tick`). **Unlike `reap`**, `Destroy` also kills an entity
+  whose unit table entry has no hit points (`hp == 0`, which weapons cannot hurt and `reap` never takes): the
+  trigger says so (`destroy_buries_an_object_without_hit_points`).
   **`AllDestroyed` after a `Destroy`.** `despawn` sets the scratch flag `changed`, but after the pass, where
   it must be false between steps (it is not saved). So the stage clears it again and instead makes a look
   in the tick after any trigger that has a `Destroy` fired: `fired > 0` and `since == tick - 1`, both
@@ -199,7 +203,8 @@ old "Still missing" asked for), and a `Destroy` is seen by the events in the **n
   in the next pass). So a trigger that forces itself, or a cycle, ends after at most 256 firings, the same
   way on every machine (`force_trigger_runs_after_the_forcing_trigger_once_per_pass`,
   `a_trigger_that_forces_itself_fires_once_per_tick`). A forced trigger earlier in the file than the forcing
-  one runs too.
+  one runs too. A `Win` or `Lose` of a forced trigger joins the verdicts of the same tick, after those of the
+  forcing trigger; the result does not depend on that order (`a_forced_win_decides_in_the_same_tick`).
 * **`Message(text)`.** `text` is an index; the simulation has no strings. The bridge numbers the `Message`
   actions of the file trigger after trigger, action after action (`sf_bridge::mission_messages` gives the
   texts in that order; the same text twice is two numbers). Running it changes nothing in the world: it
@@ -211,9 +216,12 @@ old "Still missing" asked for), and a `Destroy` is seen by the events in the **n
   marked **explored** for the player, for good, through the vision's own `explore` (`World::reveal_cells`).
   The shroud is lifted: the cells show as fog until a disc of the player covers them, and explored never
   shrinks, so the reveal lasts. Visible is not touched (it is the count of discs), so the targeting gate
-  does not change. The player's picture version goes up in the **next** vision pass (a pass bumps it at
-  most once per tick, which the save checks), so a host redraws one tick later; a player that never had a
-  picture gets one with version 1, as the pass that makes a player gives it, and saves
+  does not change. When a cell was new, the player's picture version goes up **once at the end of the
+  stage's reveals** (`finish_reveals`, the same bump as the vision pass), so nothing is pending between steps (the vision's `dirty` flag is not saved): a host redraws after the
+  step of the reveal, and a save cut right after it restores to the same version and the same bytes
+  (`a_save_cut_after_a_reveal_keeps_the_version_and_the_bytes`). A step can so bump a version twice (the
+  pass and the stage); the save check allows up to twice the tick (`docs/rules/save.md`). A player that never
+  had a picture gets one with version 1, as the pass that makes a player gives it, and saves
   (`reveal_for_a_player_without_objects_saves`). In a world without vision rules it does nothing (every
   cell is visible there). The vision audit allows it: explored may hold more than the discs make.
 
@@ -235,8 +243,9 @@ mission does not list.
 
 **Hosts.** `sf_headless` writes every note of a run to the log as `trigger_notes` (a message with its index
 and text, a camera move with zone and player; only when there are any, so other logs keep their shape) and
-prints them as `note:` lines. The game takes the notes from a lossless queue of the sim thread
-(`SimHandle::drain_notes`, at most 256 waiting, the oldest dropped) once per frame
+prints them as `note:` lines. The game takes the notes from a queue of the sim thread
+(`SimHandle::drain_notes`), which keeps every note unless more than 256 wait (then the oldest are dropped,
+`the_note_queue_keeps_the_newest_256`), once per frame
 (`crate::mission_notes::MissionView`): a message stands in a panel at the top middle for `show_ms`, at
 most `max_lines` at once, the look in `assets/config/mission_look.ron`; the panel is not saved.
 

@@ -255,10 +255,15 @@ each with its failing test, is in the body of PR #187.
 
 * **The actions of WP10.3a in the game.** A `Message` stands in a panel at the top middle of the window, a
   `CameraTo` for the local player moves its camera to the middle of the zone, a `RevealZone` lifts the shroud
-  in the picture one tick after it ran (`triggers.md`, *The actions of WP10.3a*). The notes come from a
-  lossless queue of the sim thread (`SimHandle::drain_notes`) through `crate::mission_notes::MissionView`; the
+  in the picture after the step it ran in (`triggers.md`, *The actions of WP10.3a*). The notes come from a
+  queue of the sim thread (`SimHandle::drain_notes`; it keeps every note unless more than 256 wait, then the
+  oldest are dropped) through `crate::mission_notes::MissionView`; the
   texts and zones come from the mission (`MissionHost::of`), the look from `assets/config/mission_look.ron`
   (pinned by `sf_data::mission_look`'s test). The panel is not saved: a loaded game starts with none. Test
   through a real `Runner`: `the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner`
   (`runner/trigger_tests.rs`, the fixture `trigger_actions_defs/mission_game.ron`: play, save at tick 5 and
   load with the same checksums to tick 20, replay to `Proven`).
+  Two things a player can notice, both by design: (a) in a replay (`--replay`, Watch last game) the stage
+  runs again, so every `Message` shows again and the camera follows the `CameraTo`s of the local player,
+  which for a watcher is player 0; (b) a message stands for `show_ms` of **wall clock**, so it also runs
+  out while the game is paused.
