@@ -205,6 +205,18 @@ pub fn with_money_for(world: World, credits: &[(PlayerId, u64)]) -> World {
         .expect("a world with storage rules that has not started takes the money rules")
 }
 
+/// `world` with the income bonus of the computer players of a match (WP9.4b-2, `World::with_income_bonus`), the
+/// list [`sf_bridge::income_bonus`] makes. Call it right after [`with_money_for`]. An empty list changes nothing.
+///
+/// # Panics
+///
+/// If the world has no money rules or has started, or a player is listed twice or has no faction.
+pub fn with_income_bonus_for(world: World, bonus: &[(PlayerId, u32)]) -> World {
+    world
+        .with_income_bonus(bonus)
+        .expect("a world with money rules that has not started takes the income bonus")
+}
+
 /// `world` with the match rules of the mission `def` (WP7.6, goals WP10.1b): the players that take part and
 /// their goals, so that the world decides who is defeated and who wins (`sf_sim::outcome`), and, WP10.1c,
 /// the trigger rules of the mission (zones, variables, named objects and triggers,

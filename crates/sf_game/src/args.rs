@@ -139,7 +139,7 @@ pub struct Options {
     /// `assets/matches/m1_ai.ron`). Sets the scene to [`Scene::Match`]. `Some(None)` is the default match; `None` is no match.
     pub match_file: Option<Option<PathBuf>>,
     /// `--ai LEVEL` (WP9.4c, only with `--match`): every computer player of the match plays this shipped
-    /// profile (`assets/config/ai_levels.ron`: easy, normal, hard) instead of the one the match file names.
+    /// profile (`assets/config/ai_levels.ron`: easy, normal, hard, unfair) instead of the one the match file names.
     /// Only ever a shipped level: a bad one is in [`Options::ai_refused`] instead.
     pub ai_level: Option<String>,
     /// `--ai` was given something the game will not start with (no `--match`, no value, or a level that is
@@ -940,7 +940,7 @@ mod tests {
             (plain.ai_level.clone(), plain.ai_refused.clone()),
             (None, None)
         );
-        for level in ["easy", "normal", "hard"] {
+        for level in ["easy", "normal", "hard", "unfair"] {
             let o = parse(Preset::Game, &format!("--match m1_ai --ai {level}"));
             assert_eq!(o.ai_level.as_deref(), Some(level));
             assert_eq!(o.ai_refused, None);
@@ -962,7 +962,7 @@ mod tests {
         assert_eq!(o.ai_level, None);
         let e = o.ai_refused.expect("refused");
         assert!(
-            e.contains("brutal") && e.contains("easy, normal, hard"),
+            e.contains("brutal") && e.contains("easy, normal, hard, unfair"),
             "{e}"
         );
         // Case matters: the levels are the profile names.

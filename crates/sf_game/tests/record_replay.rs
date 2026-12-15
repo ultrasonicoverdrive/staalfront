@@ -130,7 +130,7 @@ fn play(ticks: u64) -> (SimExit, (u32, u32), Option<sf_sim::MatchResult>) {
 fn write_record(exit: &SimExit, cells: (u32, u32), dir: &Path, name: &str) -> PathBuf {
     let assets = assets();
     let file = matchplay::file_path(None, &assets);
-    let (text, _) = record::render(exit, cells, &assets, &file).unwrap();
+    let (text, _) = record::render(exit, cells, &assets, &file, None).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, &text).unwrap();
     // `SF_RECORD_KEEP=FILE` keeps the record of the full match for a profiler or `sf_game --replay`.

@@ -89,6 +89,7 @@ fn a_recorded_game_saves_loads_and_replays_on_a_small_stack() {
             assets: assets.to_string_lossy().into_owned(),
             match_path: "matches/m1_duel.ron".into(),
             speed_raw: 98_304,
+            ai_level: None,
         };
         let text = render_recording("small_stack", 0x5EED_13E1, (96, 96), &game, 60, &[]).unwrap();
         let path = dir.join("recorded.ron");

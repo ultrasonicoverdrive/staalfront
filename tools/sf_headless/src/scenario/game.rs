@@ -38,6 +38,12 @@ pub struct GameSpec {
     /// The world's walking speed as a raw fixed-point number (`WorldConfig::speed`; it is part of the
     /// checksum). The game's own is `sf_game::bench_scene::DEMO_SPEED`.
     pub speed_raw: i64,
+    /// The AI level the game was played at (`sf_game --ai LEVEL`, WP9.4b-2): the profile name every computer seat
+    /// of the match played with. The record holds the AIs' commands, so the level changes no command, but a level
+    /// can carry an income bonus (`assets/config/ai_bonus.ron`), which is part of the world. `None`: the profiles
+    /// the match file names (a file without the key reads as `None`, so every older record is unchanged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_level: Option<String>,
 }
 
 /// What [`load_game`] reads for [`build_game_world`].
@@ -147,7 +153,16 @@ pub fn load_game(
     let match_path = resolve(&assets, &game.match_path);
     let text = std::fs::read_to_string(&match_path)
         .map_err(|e| invalid(format!("{}: {e}", match_path.display())))?;
-    let def = MissionDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
+    let mut def = MissionDef::from_ron(&text).map_err(|e| invalid(e.to_string()))?;
+    // WP9.4b-2: a game played at an AI level (`game.ai_level`) has that profile on every computer seat, as
+    // `sf_game::matchplay::with_level` puts it, so the world gets the level's income bonus.
+    if let Some(level) = &game.ai_level {
+        for p in &mut def.players {
+            if let sf_data::mission::Controller::Ai { profile } = &mut p.controller {
+                profile.clone_from(level);
+            }
+        }
+    }
     load_parts(&assets, def, Some(cells))
         .map(|(loaded, _)| loaded)
         .map_err(invalid)
@@ -298,6 +313,10 @@ fn configure_tables(
             &sf_bridge::match_credits(def),
         )
     })?;
+    // WP9.4b-2: the income bonus of the computer seats' levels, right after the money rules
+    // (`matchplay::configure`). The list is empty for every level but unfair: then this changes nothing.
+    let bonus = sf_bridge::income_bonus(def, &sf_data::ai_bonus::AiBonus::embedded());
+    let world = then(world, |w| w.with_income_bonus(&bonus))?;
     let production = sf_bridge::production_table(defs).map_err(sim)?;
     let world = then(world, |w| {
         w.with_production(

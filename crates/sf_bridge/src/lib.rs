@@ -34,6 +34,7 @@
 //! assert!(world.unit_table().get(Kind(12)).is_some()); // the rifleman
 //! ```
 
+use sf_data::ai_bonus::AiBonus;
 use sf_data::harvest::HarvestSettings;
 use sf_data::mission::MissionDef;
 use sf_data::money::MoneySettings;
@@ -915,6 +916,24 @@ pub fn match_credits(def: &MissionDef) -> Vec<(sf_sim::PlayerId, u64)> {
     def.players
         .iter()
         .map(|p| (sf_sim::PlayerId(p.id), p.credits))
+        .collect()
+}
+
+/// The income bonus of every computer player of a match file (`World::with_income_bonus`, WP9.4b-2): the
+/// permille `bonus` lists for the profile the player's controller names, in the order of the file. A player
+/// without a computer controller, or whose profile is not listed or has 0, is left out, so a match with no bonus
+/// gives an empty list and the world hashes as before. Both hosts (`sf_game` and `sf_headless`) call this with the
+/// match as it will be played (the level's profile already put on the seats).
+pub fn income_bonus(def: &MissionDef, bonus: &AiBonus) -> Vec<(sf_sim::PlayerId, u32)> {
+    def.players
+        .iter()
+        .filter_map(|p| match &p.controller {
+            sf_data::mission::Controller::Ai { profile } => {
+                let permille = bonus.permille_of(profile);
+                (permille > 0).then_some((sf_sim::PlayerId(p.id), permille))
+            }
+            _ => None,
+        })
         .collect()
 }
 

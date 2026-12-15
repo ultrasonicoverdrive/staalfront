@@ -964,6 +964,7 @@ fn the_ai_level_is_chosen_in_the_start_menu_and_carried_by_the_outcome_that_star
     assert_eq!(m.settings().ai_level, None);
     for (word, saved) in [
         ("Hard", "hard"),
+        ("Unfair", "unfair"),
         ("Easy", "easy"),
         ("Normal", "normal"),
         ("Hard", "hard"),

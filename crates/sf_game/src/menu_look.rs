@@ -831,7 +831,8 @@ mod tests {
             [
                 ("easy".to_owned(), "Easy".to_owned()),
                 ("normal".to_owned(), "Normal".to_owned()),
-                ("hard".to_owned(), "Hard".to_owned())
+                ("hard".to_owned(), "Hard".to_owned()),
+                ("unfair".to_owned(), "Unfair".to_owned())
             ]
         );
         assert_eq!(w.ai_level_name("hard"), "Hard");

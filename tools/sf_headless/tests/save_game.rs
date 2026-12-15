@@ -429,6 +429,7 @@ fn recorded_game(dir: &TempDir) -> (Scenario, u64) {
         assets: assets.to_string_lossy().into_owned(),
         match_path: "matches/m1_duel.ron".into(),
         speed_raw: 98_304,
+        ai_level: None,
     };
     let seed = 0x5EED_13E1;
     let cells = (96, 96);

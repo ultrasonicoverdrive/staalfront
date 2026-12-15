@@ -1,0 +1,16 @@
+// The income bonus of the computer opponent per level (WP9.4b-2, docs/rules/economy.md "The income bonus",
+// docs/rules/ai.md "The unfair level (WP9.4b-2)"): for each AI profile name, the share of the worth of the ore
+// its player unloads at a refinery that is added to its credits on top, in permille (1000 = double income).
+// The one cheat of the unfair level: credits only, never information (the AI's fence stays, decision
+// 08-12-2026). A profile that is not listed has no bonus; the levels easy, normal and hard are listed with 0
+// so that the table shows every level. Read by sf_data::ai_bonus; sf_bridge::income_bonus gives the list of a
+// match to World::with_income_bonus, in the game and in sf_headless alike. The file is checked when it is
+// read: a bad file is a load error, not a panic. Tuned only by this number (WP9.4b-2).
+(
+    permille: [
+        ("easy", 0),
+        ("normal", 0),
+        ("hard", 0),
+        ("unfair", 250),
+    ],
+)

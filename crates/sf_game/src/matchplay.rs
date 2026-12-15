@@ -113,6 +113,12 @@ pub fn configure(world: World, def: &MissionDef, defs: &UnitDefs) -> Result<Worl
     let world = playfield::with_harvest(world, defs);
     let world = playfield::with_storage(world, defs);
     let world = playfield::with_money_for(world, &sf_bridge::match_credits(def));
+    // WP9.4b-2: the income bonus of the computer seats' levels (`def` has the level's profile on them already, see
+    // `with_level`). Empty, so a no-op, for every level but unfair.
+    let world = playfield::with_income_bonus_for(
+        world,
+        &sf_bridge::income_bonus(def, &sf_data::ai_bonus::AiBonus::embedded()),
+    );
     let world = playfield::with_production(world, defs);
     // WP6.4: the structures make and use power; a shortage slows building and production.
     let world = playfield::with_power(world);
@@ -382,7 +388,7 @@ mod tests {
         // An unknown level is refused and names the shipped ones.
         let e = with_level(&ai, "brutal").unwrap_err();
         assert!(
-            e.contains("brutal") && e.contains("easy, normal, hard"),
+            e.contains("brutal") && e.contains("easy, normal, hard, unfair"),
             "{e}"
         );
         assert!(ais_at_level(&ai, Some("brutal"), &defs, &assets()).is_err());
