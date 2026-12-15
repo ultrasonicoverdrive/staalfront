@@ -55,9 +55,10 @@
     //                  window_ticks add up to enter_score
     //   mood.min_hold_ticks, calm_after_ticks   combat turns back to calm only after at least min_hold_ticks
     //                  in combat and calm_after_ticks without a counted event (so it does not flip back and forth)
-    //   fallback       the default music of a mood when no original Red Alert track is available: the name of
-    //                  a sound of bank.ron (a CC0 track), or None for silence. Shipped: our own generated music.calm and
-    //                  music.combat (WP11.4b, tools/sf_music_gen), so the game has music without the player's Red Alert files.
+    //   fallback       the default music playlists of a mood when no original Red Alert track is available:
+    //                  sound names in bank.ron played in shuffled order (also accepts legacy Some("...") or None
+    //                  for silence). Shipped: our own 4 calm and 5 combat Ogg Vorbis tracks (`tools/sf_music_gen`),
+    //                  so the game has rich dynamic music without the player's Red Alert files.
     // Which Red Alert tracks play: assets/audio/ra_mapping.ron (`music`), only with ra_audio on.
     music: (
         crossfade_ms: 2500,
@@ -69,7 +70,21 @@
             calm_after_ticks: 300,
             weights: (fire: 1, impact: 1, death: 3),
         ),
-        fallback: (calm: Some("music.calm"), combat: Some("music.combat")),
+        fallback: (
+            calm: [
+                "music.calm.01",
+                "music.calm.02",
+                "music.calm.03",
+                "music.calm.04",
+            ],
+            combat: [
+                "music.combat.01",
+                "music.combat.02",
+                "music.combat.03",
+                "music.combat.04",
+                "music.combat.05",
+            ],
+        ),
     ),
 
     // Unit voices (WP11.2): the replies of the player's own units to selecting, moving and attacking

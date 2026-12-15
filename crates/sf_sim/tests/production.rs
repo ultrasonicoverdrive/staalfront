@@ -250,22 +250,30 @@ fn free_world(limit: u8, radius: u8) -> World {
 
 /// Money rules (the store is the pool), `credits` for player 0.
 fn paid_world(credits: u64, limit: u8, radius: u8) -> World {
-    start(
-        base()
-            .with_production(rules(limit, radius), table())
-            .unwrap()
-            .with_player_factions(&[(P0, 1), (P1, 2)])
-            .unwrap()
-            .with_harvest(HARVEST, &[HARVESTER])
-            .unwrap()
-            .with_storage(&[(REFINERY, 50)])
-            .unwrap()
-            .with_money(
-                MoneyRules { credits_per_ore: 1 },
-                &[(P0, credits), (P1, 99)],
-            )
-            .unwrap(),
-    )
+    paid_world_with(credits, limit, radius, None)
+}
+
+/// `paid_world`, with an income bonus for both players when `bonus` is given.
+fn paid_world_with(credits: u64, limit: u8, radius: u8, bonus: Option<u32>) -> World {
+    let w = base()
+        .with_production(rules(limit, radius), table())
+        .unwrap()
+        .with_player_factions(&[(P0, 1), (P1, 2)])
+        .unwrap()
+        .with_harvest(HARVEST, &[HARVESTER])
+        .unwrap()
+        .with_storage(&[(REFINERY, 50)])
+        .unwrap()
+        .with_money(
+            MoneyRules { credits_per_ore: 1 },
+            &[(P0, credits), (P1, 99)],
+        )
+        .unwrap();
+    let w = match bonus {
+        Some(m) => w.with_income_bonus(&[(P0, m), (P1, m)]).unwrap(),
+        None => w,
+    };
+    start(w)
 }
 
 fn place(w: &mut World, owner: PlayerId, kind: Kind, cell: (u32, u32)) {
@@ -842,6 +850,30 @@ fn a_factory_under_construction_builds_nothing() {
 }
 
 // ---- cancel, destroyed -----------------------------------------------------------------------
+
+/// The refund of a cancelled unit is what was paid and no more: the income bonus (WP9.4b-1) is
+/// only for ore unloaded, so a world with it and one without it keep the same credits through the
+/// same payments and cancels.
+#[test]
+fn the_income_bonus_does_not_touch_payments_or_refunds() {
+    let mut on = paid_world_with(1000, 5, 4, Some(1000));
+    let mut off = paid_world(1000, 5, 4);
+    let (bon, boff) = (barracks(&on), barracks(&off));
+    for (w, b) in [(&mut on, bon), (&mut off, boff)] {
+        queue(w, b, RIFLE);
+        queue(w, b, RIFLE);
+        run(w, 5);
+    }
+    assert_eq!(on.credits(P0), off.credits(P0));
+    for index in [1, 0] {
+        for (w, b) in [(&mut on, bon), (&mut off, boff)] {
+            send(w, P0, Command::CancelUnit { factory: b, index });
+        }
+        assert_eq!(on.credits(P0), off.credits(P0), "after cancel {index}");
+    }
+    assert_eq!((on.credits(P0), on.credits_spent(P0)), (1000, 0));
+    assert_eq!(on.credits(P1), 99);
+}
 
 #[test]
 fn cancelling_gives_back_exactly_what_was_paid() {

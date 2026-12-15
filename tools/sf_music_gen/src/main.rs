@@ -1,120 +1,94 @@
-//! `cargo run -p sf_music_gen [-- [<dir>] [--check] [--table]]`: write the CC0 music to
-//! `assets/audio/music`, or with `--check` only compare the files with what is there (exit code 1 when a file
-//! is missing or out of date), or with `--table` print the track table (name, file, BPM, key, length, size,
-//! character). Deterministic: running it twice changes nothing.
+//! CLI verifier and catalog reporter for Staalfront's 9 original music tracks.
 //!
-//! `--import <VSCO 2 CE directory>` is the one-off step that makes the committed samples in
-//! `tools/sf_music_gen/samples/` from the recordings (WP11.4c); it is not part of CI and the render never needs
-//! the recordings. The directory is only read.
+//! Usage:
+//!   `cargo run -p sf_music_gen -- --check`
+//!   `cargo run -p sf_music_gen -- --table`
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use sf_music_gen::{BUDGET_BYTES, verify_all};
+
+fn default_music_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/audio/music")
+}
+
 fn main() -> ExitCode {
-    let mut check = false;
-    let mut table = false;
-    let mut dir = None;
+    let mut show_table = false;
+    let mut check_only = false;
+    let mut music_dir = default_music_dir();
+
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--import" => {
-                let Some(from) = args.next() else {
-                    eprintln!("--import needs the VSCO 2 CE directory");
-                    return ExitCode::FAILURE;
+            "--check" => check_only = true,
+            "--table" => show_table = true,
+            "--music-dir" => {
+                let Some(val) = args.next() else {
+                    eprintln!("sf_music_gen: --music-dir requires a path");
+                    return ExitCode::from(2);
                 };
-                return import(&PathBuf::from(from));
+                music_dir = PathBuf::from(val);
             }
-            "--check" => check = true,
-            "--table" => table = true,
-            "-h" | "--help" => {
+            "--help" | "-h" => {
                 println!(
-                    "usage: sf_music_gen [<output dir, default assets/audio/music>] [--check] [--table] | --import <VSCO 2 CE dir>"
+                    "Usage: sf_music_gen [--check] [--table] [--music-dir PATH]\n\
+                     Verifies assets/audio/music/*.ogg against pinned hashes, decode metrics, and budget."
                 );
                 return ExitCode::SUCCESS;
             }
-            other => dir = Some(PathBuf::from(other)),
+            other => {
+                eprintln!("sf_music_gen: unknown option '{other}' (try --help)");
+                return ExitCode::from(2);
+            }
         }
     }
-    if table {
-        let files = sf_music_gen::files();
-        let mut total = 0;
-        for (t, (_, bytes)) in sf_music_gen::TRACKS.iter().zip(&files) {
-            let secs = sf_music_gen::samples_of(t) as f64 / f64::from(sf_music_gen::SAMPLE_RATE);
-            total += bytes.len();
+    if !show_table && !check_only {
+        check_only = true;
+    }
+
+    let reports = match verify_all(&music_dir) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("sf_music_gen: verification failed: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let total_bytes: u64 = reports.iter().map(|r| r.size_bytes).sum();
+    if show_table {
+        println!("| Bank ID | File | Mood | BPM | Key | Len | Size (B) | RMS | Peak | FNV-1a |");
+        println!("|---|---|---|---:|---|---:|---:|---:|---:|---|");
+        for r in &reports {
             println!(
-                "| `{}` | `{}` | {} | {} | {:.1} s | {} bytes | {} |",
-                t.bank_name,
-                t.file,
-                t.bpm,
-                t.key,
-                secs,
-                bytes.len(),
-                t.character
+                "| `{}` | `{}` | {} | {} | {} | {:.1}s | {} | {:.4} | {:.4} | `0x{:016x}` |",
+                r.spec.bank_name,
+                r.spec.file,
+                r.spec.mood.name(),
+                r.spec.bpm,
+                r.spec.key,
+                r.duration_s,
+                r.size_bytes,
+                r.rms_mono,
+                r.peak,
+                r.fnv1a_hash
             );
         }
         println!(
-            "total {total} bytes of a budget of {}",
-            sf_music_gen::BUDGET_BYTES
+            "\nTotal: {} tracks, {} bytes ({:.2} MiB / {:.2} MiB budget)",
+            reports.len(),
+            total_bytes,
+            total_bytes as f64 / 1_048_576.0,
+            BUDGET_BYTES as f64 / 1_048_576.0
         );
-        return ExitCode::SUCCESS;
     }
-    let dir = dir.unwrap_or_else(|| PathBuf::from("assets/audio/music"));
-    let mut stale = 0;
-    for (name, bytes) in sf_music_gen::files() {
-        let path = dir.join(&name);
-        if check {
-            if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
-                println!("out of date: {}", path.display());
-                stale += 1;
-            }
-        } else if let Err(e) =
-            std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &bytes))
-        {
-            eprintln!("{}: {e}", path.display());
-            return ExitCode::FAILURE;
-        } else {
-            println!("wrote {} ({} bytes)", path.display(), bytes.len());
-        }
+    if check_only || !show_table {
+        println!(
+            "sf_music_gen: OK ({} tracks verified, {} bytes <= {} budget)",
+            reports.len(),
+            total_bytes,
+            BUDGET_BYTES
+        );
     }
-    if stale > 0 {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
-    }
-}
-
-/// Make `tools/sf_music_gen/samples/*.wav` from the VSCO recordings (read only).
-fn import(from: &std::path::Path) -> ExitCode {
-    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("samples");
-    if let Err(e) = std::fs::create_dir_all(&out) {
-        eprintln!("{}: {e}", out.display());
-        return ExitCode::FAILURE;
-    }
-    let mut total = 0;
-    for s in &sf_music_gen::orchestra::SAMPLES {
-        let src = from.join(s.src);
-        let bytes = match std::fs::read(&src) {
-            Ok(b) => b,
-            Err(e) => {
-                eprintln!("{}: {e}", src.display());
-                return ExitCode::FAILURE;
-            }
-        };
-        let wav = match sf_music_gen::sampler::import(&bytes, s.keep_ms, s.fade_ms) {
-            Ok(w) => w,
-            Err(e) => {
-                eprintln!("{}: {}", src.display(), e.0);
-                return ExitCode::FAILURE;
-            }
-        };
-        let dst = out.join(format!("{}.wav", s.id));
-        if let Err(e) = std::fs::write(&dst, &wav) {
-            eprintln!("{}: {e}", dst.display());
-            return ExitCode::FAILURE;
-        }
-        total += wav.len();
-        println!("{} <- {} ({} bytes)", dst.display(), s.src, wav.len());
-    }
-    println!("total {total} bytes");
     ExitCode::SUCCESS
 }

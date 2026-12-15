@@ -35,7 +35,7 @@
 //! | construction (`N`), only while some structure is under construction | the number of such structures, then for each in slot order: the slot and the ticks still to go (WP6.3); before `E` |
 //! | ore (`E`), only in a world given ore rules | the rules (start, maximum, regrowth amount and period), the number of field cells and a running sum of one mixed term per field cell and its amount (WP7.1). The sum is kept up to date in constant time per change, so the section costs 24 bytes of hashing per tick whatever the map size |
 //! | harvest (`H`), only in a world given harvest rules | the rules and the harvester kinds, the ore delivered per player, then every harvester in slot order (load, phase, timer, claimed cell, search focus, skipped cell, refinery, the order it expects, tries, unread messages) and every dock (bay, queue, inbox) (WP7.2) |
-//! | storage (`V`), only in a world given storage rules (and so harvest rules) | the capacity table (kind and units, ascending), then per player the ore stored and the capacity of its standing buildings at the last sync (WP7.3). |
+//! | storage (`V`), only in a world given storage rules (and so harvest rules) | the capacity table (kind and units, ascending), then per player the ore stored and the capacity of its standing buildings at the last sync (WP7.3); then, only when an income bonus is set, the bytes `income`, the number of pairs and each player and permille (WP9.4b-1) |
 //! | money (`M`), only in a world given money rules (and so storage rules) | the price of a unit of ore in credits, then the credits each player has spent, ascending (WP7.4). The credits a player holds are the stored amount of `V` |
 //! | production (`Y`), only in a world given production rules | the rules and the table, then every queue, rally point and progress in slot order (WP6.5) |
 //! | outcome (`Z`), only in a world given match rules | the players of the match, whether it began, the defeats (player and tick) and the result (WP7.6) |
@@ -655,7 +655,8 @@ impl World {
             h.write_u8(SECTION_HARVEST);
             harvest.write_hash(&mut h);
             // Storage (`V`, WP7.3): only in a world given storage rules, after `H`, so a harvest
-            // world without storage hashes as before.
+            // world without storage hashes as before. It also holds the income bonus (WP9.4b-1),
+            // only when one was given.
             if harvest.has_storage() {
                 h.write_u8(SECTION_STORAGE);
                 harvest.write_storage_hash(&mut h);

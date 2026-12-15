@@ -46,12 +46,15 @@ pub use system::{
 };
 pub use voice_brake::{VoiceBrake, VoiceConfig};
 
-/// The samples of an audio file as the game decodes it (kira, mono: the left channel), with its sample rate.
+/// The samples of an audio file as the game decodes it (kira, folded to mono via 0.5 * (left + right)), with its sample rate.
 /// For tests that mix real files (the music) with the fight at sample accuracy; `None` when it does not decode.
 pub fn decode_mono(path: &std::path::Path) -> Option<(u32, Vec<f32>)> {
     let data = kira::sound::static_sound::StaticSoundData::from_file(path).ok()?;
     Some((
         data.sample_rate,
-        data.frames.iter().map(|f| f.left).collect(),
+        data.frames
+            .iter()
+            .map(|f| 0.5 * (f.left + f.right))
+            .collect(),
     ))
 }

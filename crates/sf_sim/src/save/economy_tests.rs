@@ -807,7 +807,7 @@ fn every_economy_rule_is_in_the_digest() {
     edit("defence_cutoff_permille".into(), &|w| {
         w.power.as_mut().unwrap().rules.defence_cutoff_permille -= 1
     });
-    assert_eq!(edits.len(), 5 + 30 + 7);
+    assert_eq!(edits.len(), 5 + 31 + 7);
     for (name, w) in &edits {
         assert_ne!(w.rules_digest(), base, "{name}");
     }

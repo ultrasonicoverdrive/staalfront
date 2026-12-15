@@ -966,6 +966,20 @@ pub fn sim_definitions(types: &TerrainTypes, costs: &MovementCosts) -> Vec<sf_si
     sf_bridge::terrain_defs(types, costs)
 }
 
+/// One `World::with_*` step on a boxed world (WP10.1b-fix). A step takes and returns the world by value
+/// (about 8 KiB); in a debug build every such move gets its own stack slot in the calling frame, so a
+/// builder with a few dozen steps inline needs close to a megabyte of stack. Here the copies live in this
+/// small frame, one step at a time, and the caller holds only the box. The step itself is unchanged.
+#[inline(never)]
+pub(crate) fn then<E: fmt::Display>(
+    world: Box<World>,
+    step: impl FnOnce(World) -> Result<World, E>,
+) -> Result<Box<World>, ScenarioError> {
+    step(*world)
+        .map(Box::new)
+        .map_err(|e| ScenarioError::Sim(e.to_string()))
+}
+
 /// Reads the unit definitions in `<scenario directory>/<name>/` (the model and
 /// icon files they name are looked up under `<scenario directory>/..`, the
 /// assets directory) and turns them into the simulation's unit table and
@@ -1950,11 +1964,16 @@ impl Scenario {
             };
         }
         let config = WorldConfig::new(self.seed).with_map_size(self.map.width, self.map.height);
-        let mut world = match &self.terrain {
-            Some(terrain) => World::with_terrain(config, terrain.clone()),
-            None => World::new(config),
-        }
-        .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+        // The world is kept in a box while its rules go on: each `with_*` step moves it by value, and with
+        // the steps inline this frame held about a hundred 8 KiB copies, which ran over the 2 MiB stack of a
+        // debug test thread on Windows (WP10.1b-fix). `then` keeps those copies in its own small frame.
+        let mut world = Box::new(
+            match &self.terrain {
+                Some(terrain) => World::with_terrain(config, terrain.clone()),
+                None => World::new(config),
+            }
+            .map_err(|e| ScenarioError::Sim(e.to_string()))?,
+        );
         if self.unit_defs.is_some() {
             let Some(table) = self.unit_table.clone() else {
                 return Err(ScenarioError::Invalid {
@@ -1966,9 +1985,7 @@ impl Scenario {
                     ],
                 });
             };
-            world = world
-                .with_units(table)
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_units(table))?;
             if self.combat {
                 let Some(weapons) = self.weapon_table.clone() else {
                     return Err(ScenarioError::Invalid {
@@ -1980,24 +1997,20 @@ impl Scenario {
                         ],
                     });
                 };
-                world = world
-                    .with_weapons(weapons)
-                    .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+                world = then(world, |w| w.with_weapons(weapons))?;
                 if self.targeting {
-                    world = world
-                        .with_targeting(sf_sim::TargetingConfig::DEFAULT)
-                        .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+                    world = then(world, |w| {
+                        w.with_targeting(sf_sim::TargetingConfig::DEFAULT)
+                    })?;
                 }
                 if self.destruction {
-                    world = world
-                        .with_destruction(sf_sim::DestructionConfig::DEFAULT)
-                        .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+                    world = then(world, |w| {
+                        w.with_destruction(sf_sim::DestructionConfig::DEFAULT)
+                    })?;
                 }
             }
             if let Some(movement) = self.movement_table.clone() {
-                world = world
-                    .with_movement(movement)
-                    .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+                world = then(world, |w| w.with_movement(movement))?;
             }
             if self.buildings {
                 let Some(table) = self.building_table.clone() else {
@@ -2010,9 +2023,7 @@ impl Scenario {
                         ],
                     });
                 };
-                world = world
-                    .with_buildings(table)
-                    .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+                world = then(world, |w| w.with_buildings(table))?;
                 let players: Vec<(PlayerId, u8)> = match &self.match_def {
                     Some(def) => sf_bridge::match_factions(def),
                     None => self
@@ -2021,27 +2032,19 @@ impl Scenario {
                         .map(|&(player, faction)| (PlayerId(player), faction.bit()))
                         .collect(),
                 };
-                world = world
-                    .with_player_factions(&players)
-                    .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+                world = then(world, |w| w.with_player_factions(&players))?;
             }
         }
         if let Some(ore) = self.ore {
-            world = world
-                .with_ore(ore.rules())
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_ore(ore.rules()))?;
         }
         if let Some(harvest) = &self.harvest {
             let kinds: Vec<Kind> = harvest.harvesters.iter().map(|&k| Kind(k)).collect();
-            world = world
-                .with_harvest(harvest.rules(), &kinds)
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_harvest(harvest.rules(), &kinds))?;
         }
         if let Some(storage) = &self.storage {
             let table: Vec<(Kind, u32)> = storage.iter().map(|&(k, n)| (Kind(k), n)).collect();
-            world = world
-                .with_storage(&table)
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_storage(&table))?;
         }
         if let Some(m) = &self.money {
             let mut starting: Vec<(PlayerId, u64)> =
@@ -2049,14 +2052,14 @@ impl Scenario {
             if let Some(def) = &self.match_def {
                 starting.extend(sf_bridge::match_credits(def));
             }
-            world = world
-                .with_money(
+            world = then(world, |w| {
+                w.with_money(
                     sf_sim::MoneyRules {
                         credits_per_ore: m.credits_per_ore,
                     },
                     &starting,
                 )
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            })?;
         }
         if let Some(pr) = self.production {
             let Some(table) = self.production_table.clone() else {
@@ -2069,20 +2072,16 @@ impl Scenario {
                     ],
                 });
             };
-            world = world
-                .with_production(pr.rules(), table)
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_production(pr.rules(), table))?;
         }
         // Repair and sale (WP6.6): after the tables.
         if let Some(rp) = self.repair {
-            world = world
-                .with_repair(rp.rules())
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_repair(rp.rules()))?;
         }
         // Vision (WP8.1): after the unit table, which it reads the kinds of.
         if let Some(v) = &self.vision {
-            world = world
-                .with_vision(
+            world = then(world, |w| {
+                w.with_vision(
                     sf_sim::VisionRules::new(v.legacy_sight_milli, self.vision_sights.clone())
                         .with_acquire_needs_sight(v.acquire_needs_sight)
                         .with_shared(
@@ -2092,41 +2091,35 @@ impl Scenario {
                                 .collect(),
                         ),
                 )
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            })?;
         }
         // Power (WP6.4): after the tables, before the match rules.
         if let Some(pw) = self.power {
-            world = world
-                .with_power(pw.rules())
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_power(pw.rules()))?;
         }
         if let Some(budget) = self.path_budget {
-            world = world
-                .with_path_budget(budget)
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_path_budget(budget))?;
         }
         if let Some(threshold) = self.flowfield_threshold {
-            world = world
-                .with_flowfield_threshold(threshold)
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_flowfield_threshold(threshold))?;
         }
         if let Some(enabled) = self.collision {
-            world = world
-                .with_collision(sf_sim::CollisionConfig {
+            world = then(world, |w| {
+                w.with_collision(sf_sim::CollisionConfig {
                     enabled,
                     ..sf_sim::CollisionConfig::DEFAULT
                 })
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            })?;
         }
         if self.formation.is_some() || self.formation_max_units.is_some() {
             let base = sf_sim::FormationConfig::DEFAULT;
-            world = world
-                .with_formation(sf_sim::FormationConfig {
+            world = then(world, |w| {
+                w.with_formation(sf_sim::FormationConfig {
                     enabled: self.formation.unwrap_or(base.enabled),
                     max_units: self.formation_max_units.unwrap_or(base.max_units),
                     ..base
                 })
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            })?;
         }
         // The match (WP7.6): its rules last, after everything they need; its starting objects first.
         if self.match_file.is_some() {
@@ -2148,18 +2141,15 @@ impl Scenario {
                         .map_err(|e| ScenarioError::Sim(format!("match rules refused: {e:?}")))?;
                 }
             }
-            world = world
-                .with_match(rules)
-                .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+            world = then(world, |w| w.with_match(rules))?;
             // The trigger rules (WP10.2e) go on after the match rules and before the first entity.
             if let Some(triggers) = &self.match_triggers
                 && let Some(rules) = triggers.clone().map_err(ScenarioError::Sim)?
             {
-                world = world
-                    .with_triggers(rules)
-                    .map_err(|e| ScenarioError::Sim(e.to_string()))?;
+                world = then(world, |w| w.with_triggers(rules))?;
             }
         }
+        let mut world = *world;
         if !schedule {
             return Ok(world);
         }

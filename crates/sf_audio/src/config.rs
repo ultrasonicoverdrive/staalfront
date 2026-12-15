@@ -501,8 +501,25 @@ mod tests {
                 ("announce.victory", 10, 60000),
             ]
         );
-        assert_eq!(c.music.fallback.calm.as_deref(), Some("music.calm"));
-        assert_eq!(c.music.fallback.combat.as_deref(), Some("music.combat"));
+        assert_eq!(
+            c.music.fallback.calm,
+            [
+                "music.calm.01",
+                "music.calm.02",
+                "music.calm.03",
+                "music.calm.04",
+            ]
+        );
+        assert_eq!(
+            c.music.fallback.combat,
+            [
+                "music.combat.01",
+                "music.combat.02",
+                "music.combat.03",
+                "music.combat.04",
+                "music.combat.05",
+            ]
+        );
         let p = &c.positional;
         assert_eq!(p.max_cues_per_frame, 16);
         assert_eq!(p.max_summed_gain, 2.0);
@@ -764,5 +781,24 @@ mod tests {
         assert!(ok(&|c| c.limiter.release_ms = 5000.0).is_ok());
         assert!(ok(&|c| c.limiter.release_ms = 5000.5).is_err());
         assert!(ok(&|c| c.limiter.release_ms = f32::NAN).is_err());
+    }
+
+    #[test]
+    fn fallback_tracks_accepts_legacy_option_and_list_forms() {
+        use crate::music::FallbackTracks;
+
+        let legacy: FallbackTracks =
+            ron::from_str(r#"(calm: Some("music.calm"), combat: None)"#).unwrap();
+        assert_eq!(legacy.calm, vec!["music.calm"]);
+        assert!(legacy.combat.is_empty());
+
+        let mixed: FallbackTracks =
+            ron::from_str(r#"(calm: "solo", combat: ["c1", "c2"])"#).unwrap();
+        assert_eq!(mixed.calm, vec!["solo"]);
+        assert_eq!(mixed.combat, vec!["c1", "c2"]);
+
+        let empty: FallbackTracks = ron::from_str(r#"(calm: [], combat: None)"#).unwrap();
+        assert!(empty.calm.is_empty());
+        assert!(empty.combat.is_empty());
     }
 }

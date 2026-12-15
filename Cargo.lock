@@ -2567,7 +2567,6 @@ name = "sf_music_gen"
 version = "0.1.0"
 dependencies = [
  "kira",
- "sf_sound_gen",
 ]
 
 [[package]]

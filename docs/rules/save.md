@@ -141,7 +141,9 @@ settings without `..`, WP13.1c-1), and for each optional rule set a flag whether
 and its numbers (WP13.1c-2, each destructured without `..`): the ore (`Ore::write_rules`: `start`,
 `max`, `regrow_amount`, `regrow_period` and the number of field cells; which cells are fields comes
 from the terrain digest), the harvest (`Harvest::write_rules`: all 26 numbers of `HarvestRules`,
-the harvester kinds, and with storage the capacity table and the price of a unit of ore), the money
+the harvester kinds, and with storage the capacity table and the price of a unit of ore, and (WP9.4b-1) the
+income bonus, written only when the world has one: the bytes `income`, the number of players and each
+(player, permille), so a world without it keeps its digest byte for byte), the money
 (`credits_per_ore`), production (`queue_limit`, `exit_radius`, the build speed `num` and `den`, and
 the production table by its stored digest, `ProductionTable::rules_digest`, which `new` takes over
 every field of every `UnitBuild`, destructured), power (`shortage_floor_permille`,
@@ -1913,3 +1915,19 @@ play input. Keys and words: `docs/rules/menus.md` "Watching a replay". `sf_sim`,
   shows "older version" on the list and has Delete only (no Watch); a format-6 file is migrated and reads Ok with Watch (format 7 is the world's, 6 is the last the migration reads); a file that passes the header but fails at the replay (rules changed) is refused when Watch is clicked.
 * **Nits of the review of #200.** The loops in the writer's unit test have a deadline that panics with a message (`writer.rs`); `finish_save_at` waits only for `--save-at`
   results (a quick-save result in `landed` no longer spins it); the all-slots-busy sentence of "WP13.3b-3" is said once.
+
+## WP9.4b-1: the income bonus
+
+The income bonus (`World::with_income_bonus`, `economy.md` "The income bonus") is a **rule**: a host
+rebuilds it from the match, like the price, and it is not saved. It is classified so in
+`harvest/save.rs` (`Storage.income` is destructured in `write_rules` and ignored in `save` with the
+other rules). It enters the rules digest and the section-`V` checksum **only when the list is not empty**,
+so no world without it moved: pinned by literals in `a_world_without_the_bonus_hashes_as_before`. The
+credits it adds are in the stores (saved in section `H`; `V` is vision in the file and storage only in the
+checksum) and need no extra state, so no section and no format
+bump (format stays 7). A save made with a bonus restores only onto a world built with the same bonus:
+another permille, another player or none is `SaveError::Rules`
+(`a_save_in_the_middle_of_an_unload_restores_to_the_same_run`). Section `I` names the AI level (or the
+profile files); whether a host can rebuild the bonus from that identity without a new field is **not
+verified** and is for WP9.4b-2 to check (headless and `sf_game`), together with the `savefile` and
+`run::replay_log` round trip for the unfair level.

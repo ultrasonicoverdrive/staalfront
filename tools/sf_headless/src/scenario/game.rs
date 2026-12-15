@@ -14,6 +14,8 @@
 
 use std::path::Path;
 
+use super::then;
+
 use sf_data::map::Map;
 use sf_data::mission::MissionDef;
 use sf_data::movement::MovementCosts;
@@ -247,7 +249,7 @@ fn configure(
     loaded: &LoadedGame,
 ) -> Result<World, ScenarioError> {
     let world = configure_tables(seed, cells, speed, loaded)?;
-    with_match_rules(world, loaded)
+    Ok(*with_match_rules(world, loaded)?)
 }
 
 /// [`configure`] up to, not including, the match rules.
@@ -257,7 +259,7 @@ fn configure_tables(
     cells: (u32, u32),
     speed: Fx,
     loaded: &LoadedGame,
-) -> Result<World, ScenarioError> {
+) -> Result<Box<World>, ScenarioError> {
     let sim = |e: String| ScenarioError::Sim(e);
     let defs = &loaded.defs;
     let def = &loaded.def;
@@ -265,91 +267,103 @@ fn configure_tables(
         speed,
         ..WorldConfig::new(seed).with_map_size(cells.0, cells.1)
     };
-    // `playfield::make_world`.
-    let world = World::with_terrain(config, loaded.terrain.clone())
-        .map_err(|e| sim(e.to_string()))?
-        .with_ore(sf_bridge::ore_rules(&sf_data::ore::OreSettings::embedded()))
-        .map_err(|e| sim(e.to_string()))?;
+    // `playfield::make_world`. The world stays in a box while its rules go on (`super::then`, WP10.1b-fix):
+    // with the steps chained by value this frame needed about 930 KiB of stack in a debug build.
+    let world = Box::new(
+        World::with_terrain(config, loaded.terrain.clone()).map_err(|e| sim(e.to_string()))?,
+    );
+    let world = then(world, |w| {
+        w.with_ore(sf_bridge::ore_rules(&sf_data::ore::OreSettings::embedded()))
+    })?;
     // `matchplay::configure`, in its order.
     let table = sf_bridge::unit_table(defs).map_err(sim)?;
-    let world = world
-        .with_units(table)
-        .map_err(|e| sim(e.to_string()))?
-        .with_buildings(sf_bridge::building_table(defs).map_err(sim)?)
-        .map_err(|e| sim(e.to_string()))?
-        .with_player_factions(&sf_bridge::match_factions(def))
-        .map_err(|e| sim(e.to_string()))?
-        .with_harvest(
+    let world = then(world, |w| w.with_units(table))?;
+    let buildings = sf_bridge::building_table(defs).map_err(sim)?;
+    let world = then(world, |w| w.with_buildings(buildings))?;
+    let world = then(world, |w| {
+        w.with_player_factions(&sf_bridge::match_factions(def))
+    })?;
+    let world = then(world, |w| {
+        w.with_harvest(
             sf_bridge::harvest_rules(&sf_data::harvest::HarvestSettings::embedded()),
             &sf_bridge::harvester_kinds(defs),
         )
-        .map_err(|e| sim(e.to_string()))?
-        .with_storage(&sf_bridge::storage_capacities(defs))
-        .map_err(|e| sim(e.to_string()))?
-        .with_money(
+    })?;
+    let world = then(world, |w| {
+        w.with_storage(&sf_bridge::storage_capacities(defs))
+    })?;
+    let world = then(world, |w| {
+        w.with_money(
             sf_bridge::money_rules(&sf_data::money::MoneySettings::embedded()),
             &sf_bridge::match_credits(def),
         )
-        .map_err(|e| sim(e.to_string()))?
-        .with_production(
+    })?;
+    let production = sf_bridge::production_table(defs).map_err(sim)?;
+    let world = then(world, |w| {
+        w.with_production(
             sf_bridge::production_rules(&sf_data::production::ProductionSettings::embedded()),
-            sf_bridge::production_table(defs).map_err(sim)?,
+            production,
         )
-        .map_err(|e| sim(e.to_string()))?
-        .with_power(sf_bridge::power_rules(
+    })?;
+    let world = then(world, |w| {
+        w.with_power(sf_bridge::power_rules(
             &sf_data::power::PowerSettings::embedded(),
         ))
-        .map_err(|e| sim(e.to_string()))?
-        .with_repair(sf_bridge::repair_rules(
+    })?;
+    let world = then(world, |w| {
+        w.with_repair(sf_bridge::repair_rules(
             &sf_data::repair::RepairSettings::embedded(),
         ))
-        .map_err(|e| sim(e.to_string()))?
-        .with_vision(sf_bridge::vision_rules(
+    })?;
+    let world = then(world, |w| {
+        w.with_vision(sf_bridge::vision_rules(
             &sf_data::vision::VisionSettings::embedded(),
             defs,
         ))
-        .map_err(|e| sim(e.to_string()))?;
+    })?;
     // `playfield::with_movement`.
     let costs = MovementCosts::from_defs(defs, &TerrainTypes::embedded())
         .unwrap_or_else(|_| MovementCosts::embedded());
     let settings = sf_data::sim_settings::SimSettings::embedded();
-    let world = world
-        .with_movement(sf_bridge::movement_table(&costs).map_err(sim)?)
-        .map_err(|e| sim(e.to_string()))?
-        .with_path_budget(sf_bridge::path_budget(&settings))
-        .map_err(|e| sim(e.to_string()))?
-        .with_flowfield_threshold(sf_bridge::flowfield_threshold(&settings))
-        .map_err(|e| sim(e.to_string()))?
-        .with_collision(sf_bridge::collision_config(&settings))
-        .map_err(|e| sim(e.to_string()))?
-        .with_replan(sf_bridge::replan_config(&settings))
-        .map_err(|e| sim(e.to_string()))?
-        .with_formation(sf_bridge::formation_config(&settings))
-        .map_err(|e| sim(e.to_string()))?;
+    let movement = sf_bridge::movement_table(&costs).map_err(sim)?;
+    let world = then(world, |w| w.with_movement(movement))?;
+    let world = then(world, |w| {
+        w.with_path_budget(sf_bridge::path_budget(&settings))
+    })?;
+    let world = then(world, |w| {
+        w.with_flowfield_threshold(sf_bridge::flowfield_threshold(&settings))
+    })?;
+    let world = then(world, |w| {
+        w.with_collision(sf_bridge::collision_config(&settings))
+    })?;
+    let world = then(world, |w| {
+        w.with_replan(sf_bridge::replan_config(&settings))
+    })?;
+    let world = then(world, |w| {
+        w.with_formation(sf_bridge::formation_config(&settings))
+    })?;
     // `playfield::with_combat`.
-    world
-        .with_weapons(sf_bridge::weapon_table(defs).map_err(sim)?)
-        .map_err(|e| sim(e.to_string()))?
-        .with_targeting(sf_bridge::targeting_config(&settings))
-        .map_err(|e| sim(e.to_string()))?
-        .with_destruction(sf_bridge::destruction_config(&settings))
-        .map_err(|e| sim(e.to_string()))
+    let weapons = sf_bridge::weapon_table(defs).map_err(sim)?;
+    let world = then(world, |w| w.with_weapons(weapons))?;
+    let world = then(world, |w| {
+        w.with_targeting(sf_bridge::targeting_config(&settings))
+    })?;
+    then(world, |w| {
+        w.with_destruction(sf_bridge::destruction_config(&settings))
+    })
 }
 
 /// `playfield::with_match`: the match rules of the mission (its goals) and, after them, its trigger rules
 /// (WP10.1c). A function of its own, called after [`configure`] has returned, so that the debug frame of
 /// `configure` (one slot per world it moves) does not grow: the test thread has 2 MB of stack and a world is large.
 #[inline(never)]
-fn with_match_rules(world: World, loaded: &LoadedGame) -> Result<World, ScenarioError> {
+fn with_match_rules(world: Box<World>, loaded: &LoadedGame) -> Result<Box<World>, ScenarioError> {
     let sim = |e: String| ScenarioError::Sim(e);
     let (def, defs) = (&loaded.def, &loaded.defs);
-    let world = world
-        .with_match(sf_bridge::mission_rules(def, defs).map_err(sim)?)
-        .map_err(|e| sim(e.to_string()))?;
+    let rules = sf_bridge::mission_rules(def, defs).map_err(sim)?;
+    let world = then(world, |w| w.with_match(rules))?;
     match sf_bridge::mission_triggers(def, defs).map_err(sim)? {
-        Some(triggers) => world
-            .with_triggers(triggers)
-            .map_err(|e| sim(e.to_string())),
+        Some(triggers) => then(world, |w| w.with_triggers(triggers)),
         None => Ok(world),
     }
 }

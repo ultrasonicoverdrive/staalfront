@@ -1,0 +1,3 @@
+{
+  "install": "sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libasound2-dev mesa-vulkan-drivers xvfb libxkbcommon-x11-0 libxtst6 libx11-6 pkg-config fluidsynth musescore-general-soundfont fluid-soundfont-gm ffmpeg sox python3-pip && pip install --break-system-packages --quiet mido scipy matplotlib numpy && cargo fetch --locked"
+}
