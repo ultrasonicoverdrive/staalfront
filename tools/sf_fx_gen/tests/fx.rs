@@ -532,8 +532,14 @@ fn manifest_rects_are_inside_and_apart() {
     assert!(a.size.0 <= 1024 && a.size.1 <= 1024);
     assert_eq!(a.entries.len(), c.decals.entries.len());
     let pad = a.padding;
-    for (e, cfg) in a.entries.iter().zip(&c.decals.entries) {
+    for ((e, cfg), placed) in a
+        .entries
+        .iter()
+        .zip(&c.decals.entries)
+        .zip(&r.atlas.entries)
+    {
         assert_eq!(e.name, cfg.name);
+        assert_eq!((e.rect.x, e.rect.y), (placed.x, placed.y), "{}", e.name);
         assert_eq!((e.rect.w, e.rect.h), cfg.size_px);
         assert_eq!(e.world_mm, cfg.world_mm);
         assert!(e.rect.x >= pad && e.rect.y >= pad, "{}", e.name);
