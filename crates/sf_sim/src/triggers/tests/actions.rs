@@ -183,7 +183,7 @@ fn the_bytes_of_the_new_actions_in_the_rules_hash_are_pinned() {
 // ---- Destroy ------------------------------------------------------------------------------------
 
 /// `Destroy` at tick 20: the barn dies after the pass of tick 20 (a death in the report of tick 20,
-/// with rubble and no killer, a loss for player 1), `Destroyed` fires in tick 21. A second
+/// with rubble and no killer, a loss for player 1), `Destroyed` fires in tick 21; a second
 /// `Destroy` of the gone barn does nothing; `AllDestroyed(1)` does not fire (the HQ stands).
 #[test]
 fn destroy_kills_after_the_pass_and_the_events_see_it_in_the_next() {
@@ -224,7 +224,7 @@ fn destroy_kills_after_the_pass_and_the_events_see_it_in_the_next() {
 
 /// The look of `AllDestroyed` in the tick after a `Destroy`: player 1's only object is the barn
 /// (no HQ), the `Destroy` at tick 20 leaves it with nothing, and `AllDestroyed(1)` fires in tick 21,
-/// although nothing else changed in tick 21. A world without destruction rules removes the object
+/// although nothing else changed in tick 21; a world without destruction rules removes the object
 /// plainly (no death in the report).
 #[test]
 fn all_destroyed_looks_in_the_tick_after_a_destroy() {
@@ -285,9 +285,9 @@ fn all_destroyed_looks_in_the_tick_after_a_destroy() {
 // ---- ForceTrigger -------------------------------------------------------------------------------
 
 /// Trigger 0 forces 1 and 2 before it sets `v0 = 1`; the forced ones run after all of 0's actions,
-/// in queue order (1 sets 10, 2 adds 5): 15. Trigger 1 forces 2 and itself, 2 forces 1: a cycle,
+/// in queue order (1 sets 10, 2 adds 5) give 15; trigger 1 forces 2 and itself, 2 forces 1: a cycle,
 /// each fires once in the pass. 1 is `Once` and is done; 2 is a persistent `Always` that was forced
-/// in tick 3 and is not evaluated again in that pass: it fires by itself from tick 4.
+/// in tick 3 and is not evaluated again in that pass: it fires by itself from tick 4 on.
 #[test]
 fn force_trigger_runs_after_the_forcing_trigger_once_per_pass() {
     let mut w = plain(rules(
