@@ -5,7 +5,7 @@
 //! about the other players without seeing it; what stands there stays unknown until it is seen.
 
 use sf_data::ai_profile::AiProfile;
-use sf_data::match_def::{Controller, MatchDef};
+use sf_data::mission::{Controller, MissionDef};
 use sf_data::units::{BuildingFunction, Faction, UnitDefs};
 use sf_sim::{Cell, PlayerId};
 
@@ -31,7 +31,7 @@ pub fn make_ai(
 
 /// The cell of the first construction centre (the base anchor) each player of `def` starts with, ascending
 /// by player. A player of a checked match file always has one; a player without is left out.
-pub fn start_sites(def: &MatchDef, defs: &UnitDefs) -> Vec<(PlayerId, Cell)> {
+pub fn start_sites(def: &MissionDef, defs: &UnitDefs) -> Vec<(PlayerId, Cell)> {
     let mut sites: Vec<(PlayerId, Cell)> = def
         .players
         .iter()
@@ -61,7 +61,7 @@ pub fn start_sites(def: &MatchDef, defs: &UnitDefs) -> Vec<(PlayerId, Cell)> {
 /// `name` (the game and the tournament read `<assets>/ai/<name>.ron`); its error is the whole message
 /// ("cannot read ..."). Every error names the player and the profile.
 pub fn match_ais(
-    def: &MatchDef,
+    def: &MissionDef,
     defs: &UnitDefs,
     seed: u64,
     profile_text: &dyn Fn(&str) -> Result<String, String>,
@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn the_start_sites_of_the_first_match_are_the_two_construction_centres() {
-        let sites = start_sites(&MatchDef::embedded(), &UnitDefs::embedded());
+        let sites = start_sites(&MissionDef::embedded(), &UnitDefs::embedded());
         assert_eq!(
             sites,
             vec![
@@ -101,8 +101,8 @@ mod tests {
 
     const NORMAL: &str = include_str!("../../../assets/ai/normal.ron");
 
-    fn duel() -> MatchDef {
-        let mut def = MatchDef::embedded_ai();
+    fn duel() -> MissionDef {
+        let mut def = MissionDef::embedded_ai();
         def.players[0].controller = Controller::Ai {
             profile: "normal".to_string(),
         };
@@ -115,7 +115,7 @@ mod tests {
         let read = |_: &str| Ok(NORMAL.to_string());
         // Standard seats only: none.
         assert!(
-            match_ais(&MatchDef::embedded(), &defs, 7, &read)
+            match_ais(&MissionDef::embedded(), &defs, 7, &read)
                 .unwrap()
                 .is_empty()
         );

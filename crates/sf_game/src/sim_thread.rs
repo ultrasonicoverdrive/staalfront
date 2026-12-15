@@ -1942,7 +1942,8 @@ mod tests {
 
     /// WP10.2c: the thread saves a world with trigger rules (the gate of WP10.2a is gone), and a thread
     /// spawned from the restored world goes on with the checksum of the one that was not saved. A world
-    /// with triggers cannot be built from a mission file yet (WP10.2e), so this one is built here.
+    /// with triggers is built here by hand; the game builds one from a mission file since WP10.1c, and
+    /// `tests/trigger_match.rs` saves and loads that one.
     #[test]
     fn a_world_with_triggers_saves_and_plays_on_in_the_thread() {
         use sf_sim::triggers::{Action, Event, Lifetime, Trigger, TriggerRules};

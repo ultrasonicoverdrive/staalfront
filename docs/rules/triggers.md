@@ -267,17 +267,26 @@ simulation: `EnterZone { zone, player }`, `Time` counts from arming, `MoneyAtLea
   bridge).
 * `mission_rules` (the goals) no longer refuses triggers or teams; `mission_triggers` does.
 * **Unbound objects.** A named object the start commands did not make (a placement the world refuses) counts as
-  destroyed from the first tick. `sf_headless::run` refuses the run after the first step, naming the object.
-  The game does not call `mission_triggers` yet: `MatchDef` refuses unknown fields, so a mission file with triggers
-  fails to parse there rather than run dead. The game side moves to WP10.1c (`MissionDef` everywhere), which owes: the call in `sf_game`, the same in `scenario/game.rs`, and the unbound-object refusal in the game. That `MatchDef` refuses the file is pinned by `a_match_def_refuses_a_mission_file_with_triggers`.
+  destroyed from the first tick. Every path that builds a world with trigger rules refuses it after the first
+  step, naming the object, through one helper (`sf_bridge::refuse_unbound_objects`): `run::drive`,
+  `run::replay_log`, the world of a `game` scenario and of the tournament (`scenario/game.rs`), and, since
+  WP10.1c, the game itself (`runner::match_start`). WP10.1c also gave the game the call of `mission_triggers` plus
+  `with_triggers` after `with_match` (`playfield::with_match`), in `scenario/game.rs` too; the tests are
+  listed in `mission.md`, *The game reads a mission*.
 * The data caps named objects at 256, the limit of the simulation (`MAX_NAMED_OBJECTS`); variables at 64 (the
   simulation allows 256), zones at 64, triggers at 256.
 
 Two pinned scenarios (`trigger_hold`, `trigger_ford`; tests `tools/sf_headless/tests/trigger_missions.rs`):
 
-* `trigger_hold`: `Once Time(600) -> Win(0)` and `Once Destroyed("hq") -> Lose(0)`, nothing attacks. The result
+* `trigger_hold`: `Once Time(600) -> Win(0)` and `Once Destroyed("hq") -> Win(0)`, nothing attacks ("hq" is
+  player 1's construction centre: if it fell, player 0 would win; until WP10.1c the second action was
+  `Lose(0)`, which read backwards, and WP10.1c turned it, which moved the pin of this scenario, see below). The result
   is `Won(0)` in tick **600** (`Time` counts from tick 0 and the stage of the step of tick 600 sees `600 - 0 >= 600`),
   player 1 is defeated in that tick with its construction centre standing, the second trigger never fires.
+  **The pin moved in WP10.1c**, `0x4f92_4483_0be7_3d7b` to `0x8ac2_ac78_6ae6_a6e1`, and only for that reason: the
+  action bytes of the rules hash (`Lose` is tag 3, `Win` tag 2). Measured: with the old `Lose(0)` back in
+  `mission.ron` the old value comes back; renaming the object alone moves nothing (the names are not hashed);
+  naming player 0's centre instead moves it (the binding is state).
 * `trigger_ford`: a unit of player 0 walks into the zone `ford`, out and in again, with a unit and a structure of
   player 1 in the zone all the time. `Persistent EnterZone(ford, 0) -> AddVariable(crossings, 1)` counts in
   ticks **130** and **531** (an edge: the unit stands in the zone for about 130 ticks after the first entry and
@@ -289,4 +298,4 @@ Two pinned scenarios (`trigger_hold`, `trigger_ford`; tests `tools/sf_headless/t
 * **WP10.3**: every other action, and teams. An action that changes the world (`Destroy`, `SpawnTeam`) takes
   effect **after** the pass: the world events are read live during the pass, which equals sampling them at its
   start only because no action of 10.2 changes what an event reads.
-* **WP10.1c**: the call of `mission_triggers` and `with_triggers` in `sf_game` (the game still reads `MatchDef`), the same in `tools/sf_headless/src/scenario/game.rs`, and the refusal of a non-empty `unbound_objects()` after the first step in the game.
+* (WP10.1c paid its three debts: the game and `scenario/game.rs` give the world its trigger rules, and every path refuses an unbound named object.)

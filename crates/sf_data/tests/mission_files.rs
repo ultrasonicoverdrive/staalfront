@@ -4,7 +4,6 @@
 use std::path::{Path, PathBuf};
 
 use sf_data::map::Map;
-use sf_data::match_def::MatchDef;
 use sf_data::mission::{Action, Condition, Event, Goal, Goals, Lifetime, MissionDef, TeamOrder};
 use sf_data::units::{BuildingFunction, UnitDefs};
 
@@ -43,61 +42,39 @@ fn the_files_to_compare_are_all_there() {
 }
 
 #[test]
-fn every_shipped_and_frozen_match_file_loads_as_a_mission_and_equals_its_match_def() {
+fn every_shipped_and_frozen_match_file_loads_as_a_mission_with_the_defaults() {
+    // A match file has no goals, zones, variables, teams, triggers or names: read as a mission it gets
+    // the defaults and means what it meant (WP10.1c: the mission is the only type that reads it).
     for path in match_files() {
         let text = read(&path);
         let at = path.display().to_string();
-        let old = MatchDef::from_ron(&text).unwrap_or_else(|e| panic!("{at}: {e}"));
         let new = MissionDef::from_ron(&text).unwrap_or_else(|e| panic!("{at}: {e}"));
-        // Field by field.
-        assert_eq!(new.name, old.name, "{at}: name");
-        assert_eq!(new.map, old.map, "{at}: map");
-        assert_eq!(new.seed, old.seed, "{at}: seed");
-        assert_eq!(new.players.len(), old.players.len(), "{at}: players");
-        for (n, o) in new.players.iter().zip(&old.players) {
-            assert_eq!(n.id, o.id, "{at}: player id");
-            assert_eq!(n.faction, o.faction, "{at}: player {} faction", o.id);
-            assert_eq!(n.credits, o.credits, "{at}: player {} credits", o.id);
-            assert_eq!(
-                n.controller, o.controller,
-                "{at}: player {} controller",
-                o.id
-            );
-            assert_eq!(
-                n.objects.len(),
-                o.objects.len(),
-                "{at}: player {} objects",
-                o.id
-            );
-            for (i, (no, oo)) in n.objects.iter().zip(&o.objects).enumerate() {
-                assert_eq!(no.role, oo.role, "{at}: player {} object {i} role", o.id);
-                assert_eq!(no.cell, oo.cell, "{at}: player {} object {i} cell", o.id);
-                assert_eq!(no.name, None, "{at}: player {} object {i} name", o.id);
+        assert!(!new.name.is_empty(), "{at}: name");
+        assert!(new.players.len() >= 2, "{at}: players");
+        for n in &new.players {
+            assert!(!n.objects.is_empty(), "{at}: player {} objects", n.id);
+            for (i, o) in n.objects.iter().enumerate() {
+                assert_eq!(o.name, None, "{at}: player {} object {i} name", n.id);
             }
             // What a match file cannot say is the default.
-            assert_eq!(n.goals, Goals::default(), "{at}: player {} goals", o.id);
+            assert_eq!(n.goals, Goals::default(), "{at}: player {} goals", n.id);
             assert!(n.goals.is_default());
         }
         assert!(new.zones.is_empty(), "{at}: zones");
         assert!(new.variables.is_empty(), "{at}: variables");
         assert!(new.teams.is_empty(), "{at}: teams");
         assert!(new.triggers.is_empty(), "{at}: triggers");
-        // And as a whole.
-        assert_eq!(new.as_match_def(), old, "{at}: as_match_def");
     }
 }
 
 #[test]
-fn the_shipped_match_files_pass_the_mission_check_like_the_match_check() {
+fn the_shipped_match_files_pass_the_mission_check() {
     let defs = UnitDefs::embedded();
     for name in ["m1", "m1_ai", "m1_duel"] {
         let text = read(&repo().join(format!("assets/matches/{name}.ron")));
-        let old = MatchDef::from_ron(&text).unwrap();
         let new = MissionDef::from_ron(&text).unwrap();
-        let map = Map::load(&repo().join("assets/maps").join(&old.map)).unwrap();
-        let cells = map.size_in_cells();
-        old.check(&defs, cells).unwrap();
-        new.check(&defs, cells)
+        let map = Map::load(&repo().join("assets/maps").join(&new.map)).unwrap();
+        new.check(&defs, map.size_in_cells())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }
@@ -180,7 +157,5 @@ fn the_example_mission_parses_and_passes_check() {
         vec![Action::Win { player: 1 }, Action::Lose { player: 0 }]
     );
     assert!(m.triggers[2].conditions.is_empty());
-    // Written out as a match file's subset, it is the match def it extends.
-    let old = m.as_match_def();
-    assert_eq!(old.players[1].objects.len(), 3);
+    assert_eq!(m.players[1].objects.len(), 3);
 }

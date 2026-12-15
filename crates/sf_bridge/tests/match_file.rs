@@ -2,15 +2,15 @@
 //! itself, in the order of the file, and a structure and a unit become the two commands they should.
 
 use sf_bridge::{match_commands, match_credits, match_factions, match_rules};
-use sf_data::match_def::MatchDef;
+use sf_data::mission::MissionDef;
 use sf_data::units::UnitDefs;
 use sf_math::{Fx, Vec2};
 use sf_sim::{Cell, Command, Kind, PlayerId};
 
 /// Distinct values everywhere, so a swapped or dropped field shows: players 5 and 2 (not in order),
 /// factions Veyran and Meridian, credits 7 and 3, a structure and two units each.
-fn def() -> MatchDef {
-    MatchDef::from_ron(
+fn def() -> MissionDef {
+    MissionDef::from_ron(
         r#"(name: "t", map: "m1", seed: 9, players: [
             (id: 5, faction: Veyran, credits: 7, objects: [
                 (role: "power_plant", cell: (30, 31)),
@@ -124,9 +124,6 @@ fn a_role_that_is_not_there_is_an_error_not_a_skipped_object() {
 
 #[test]
 fn the_limits_of_the_file_are_the_limits_of_the_simulation() {
-    assert_eq!(sf_data::match_def::MAX_PLAYERS, sf_sim::MAX_MATCH_PLAYERS);
-    assert_eq!(
-        sf_data::match_def::MAX_CREDITS,
-        sf_sim::MAX_STARTING_CREDITS
-    );
+    assert_eq!(sf_data::mission::MAX_PLAYERS, sf_sim::MAX_MATCH_PLAYERS);
+    assert_eq!(sf_data::mission::MAX_CREDITS, sf_sim::MAX_STARTING_CREDITS);
 }

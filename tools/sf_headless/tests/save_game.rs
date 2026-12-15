@@ -441,7 +441,7 @@ fn recorded_game(dir: &TempDir) -> (Scenario, u64) {
     };
     let empty = write(&[]);
     let text = std::fs::read_to_string(assets.join("matches/m1_duel.ron")).unwrap();
-    let def = sf_data::match_def::MatchDef::from_ron(&text).unwrap();
+    let def = sf_data::mission::MissionDef::from_ron(&text).unwrap();
     let defs = sf_data::units::UnitDefs::load(&assets.join("config"), &assets).unwrap();
     let mut ais = sf_ai::match_ais(&def, &defs, 7, &|name| {
         std::fs::read_to_string(assets.join("ai").join(format!("{name}.ron")))

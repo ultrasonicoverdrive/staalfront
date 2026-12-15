@@ -45,7 +45,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use sf_ai::Ai;
-use sf_data::match_def::Controller;
+use sf_data::mission::Controller;
 use sf_data::units::Faction;
 use sf_math::Fx;
 use sf_sim::{PlayerId, Verdict, World};

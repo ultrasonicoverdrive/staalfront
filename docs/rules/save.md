@@ -928,6 +928,17 @@ it ends equal to the run without saves), `a_restored_world_with_triggers_continu
 (`save_game.rs`) and `a_world_with_triggers_saves_and_plays_on_in_the_thread` (`sf_game`, the sim thread)
 take a world with triggers through the save file and the game's save path.
 
+**In the game (WP10.1c).** Until WP10.1c the game could not build a world with trigger rules from a match file, so a
+game save never held section `T` of a real match. Since then `playfield::with_match` gives the fresh world of every
+path (new match, `--load`, `--replay`, Watch last game) the same trigger rules as the match it was saved from; the
+rules digest in the save's header then agrees with the fresh world's and `savefile::load` restores section `T` onto it.
+Test: `a_save_in_a_trigger_mission_restores_its_trigger_state_and_ends_in_the_same_tick`
+(`crates/sf_game/tests/trigger_match.rs`; the mission `fixtures/trigger_count.ron` counts a variable up in every
+tick: a save after 250 ticks has it at 249, the restored thread decides the match in tick 401 like the
+uninterrupted game and has its checksum after every tick), and for the replay
+`a_replay_of_a_trigger_mission_gives_the_same_checksum` (verdict `Proven`) and
+`a_recorded_trigger_mission_replays_headless_to_the_same_checksum_at_every_tick`.
+
 **Coverage record.** `World::save_coverage` names `triggers.variables`, `triggers.bound`,
 `triggers.done`, `triggers.pending`, `triggers.levels`, `triggers.since`, `triggers.fired` and
 `triggers.evaluated`. Since WP10.2e two CI scenarios have trigger rules (`trigger_hold`, `trigger_ford`) and go

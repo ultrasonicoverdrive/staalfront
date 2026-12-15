@@ -22,6 +22,6 @@
     ],
     triggers: [
         (name: "hold_out", lifetime: Once, events: [Time(ticks: 600)], actions: [Win(player: 0)]),
-        (name: "hq_falls", lifetime: Once, events: [Destroyed(object: "hq")], actions: [Lose(player: 0)]),
+        (name: "hq_falls", lifetime: Once, events: [Destroyed(object: "hq")], actions: [Win(player: 0)]),
     ],
 )

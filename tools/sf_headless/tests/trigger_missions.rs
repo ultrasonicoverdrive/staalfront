@@ -10,7 +10,8 @@ use common::scenario_path;
 use sf_headless::cli::parse_checksum;
 use sf_headless::run::{RunOptions, run};
 use sf_headless::scenario::Scenario;
-use sf_sim::{EntityId, MatchResult, PlayerId, Tick, Verdict, World};
+use sf_math::{Fx, Vec2};
+use sf_sim::{Command, EntityId, MatchResult, Order, PlayerId, Tick, Verdict, World};
 
 const P0: PlayerId = PlayerId(0);
 const P1: PlayerId = PlayerId(1);
@@ -48,18 +49,14 @@ fn the_final_checksums_are_the_pinned_values() {
 }
 
 #[test]
-fn a_match_def_refuses_a_mission_file_with_triggers() {
-    // Decision (a) of WP10.2e rests on this: the game reads `MatchDef`, so a mission with triggers fails
-    // to parse there instead of running with dead triggers.
-    for name in ["trigger_hold_defs", "trigger_ford_defs"] {
+fn a_mission_file_with_triggers_is_read_by_the_one_type_that_reads_match_files() {
+    // WP10.1c: `MatchDef` is gone; the mission files of both scenarios load as the `MissionDef` the game,
+    // the AI and the headless tool read, and they have the triggers the pins above depend on.
+    for (name, triggers) in [("trigger_hold_defs", 2), ("trigger_ford_defs", 2)] {
         let path = scenario_path(&format!("{name}/mission.ron"));
         let text = std::fs::read_to_string(path).unwrap();
-        assert!(
-            sf_data::mission::MissionDef::from_ron(&text).is_ok(),
-            "{name}"
-        );
-        let e = sf_data::match_def::MatchDef::from_ron(&text).unwrap_err();
-        assert!(!e.to_string().is_empty(), "{name}");
+        let m = sf_data::mission::MissionDef::from_ron(&text).unwrap();
+        assert_eq!(m.triggers.len(), triggers, "{name}");
     }
 }
 
@@ -118,6 +115,104 @@ fn a_named_object_the_start_commands_did_not_make_is_refused_by_name() {
         e.contains("\"hq\"") && e.contains("not made by the start commands"),
         "{e}"
     );
+}
+
+/// The scenario `trigger_hold` with the mission whose "hq" stands on water (`mission_unbound.ron`).
+fn unbound() -> Scenario {
+    let path = scenario_path("trigger_hold.ron");
+    let text = std::fs::read_to_string(&path).unwrap().replace(
+        "match_file: Some(\"mission.ron\")",
+        "match_file: Some(\"mission_unbound.ron\")",
+    );
+    Scenario::load_text(&path, &text).unwrap()
+}
+
+#[test]
+fn replay_log_refuses_an_unbound_named_object() {
+    // WP10.1c (nits of #202): `run::drive` was the only path that refused. A replay of a log builds the same world
+    // and steps it, so it refuses too, naming the object, at the first step.
+    let s = unbound();
+    let e = match sf_headless::run::replay_log(&s, &[], Tick(5)) {
+        Ok(_) => panic!("the replay refuses"),
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        e.contains("\"hq\"") && e.contains("not made by the start commands"),
+        "{e}"
+    );
+    // The mission that is right replays to the tick asked for.
+    let ok = scenario("trigger_hold");
+    let w = sf_headless::run::replay_log(&ok, &[], Tick(5)).unwrap();
+    assert_eq!(w.tick(), Tick(5));
+}
+
+#[test]
+fn a_game_scenario_refuses_an_unbound_named_object() {
+    // WP10.1c: the world of a recorded game (`scenario/game.rs`, also the tournament's) is stepped once where it is
+    // built; a named object the start commands did not make is refused there, naming it.
+    let temp = common::TempDir::new("unbound_game");
+    let dir = temp.path().to_path_buf();
+    let assets = scenario_path("..");
+    let mission = scenario_path("trigger_hold_defs/mission_unbound.ron");
+    let text = |match_path: &std::path::Path| {
+        format!(
+            "Scenario(name: \"recorded_unbound\", seed: 1, map: (width: 96, height: 96), \
+             game: Some((assets: \"{}\", match_path: \"{}\", speed_raw: 98304)), ticks: 20, recorded: [])",
+            assets.display().to_string().replace('\\', "/"),
+            match_path.display().to_string().replace('\\', "/")
+        )
+    };
+    let write = |name: &str, match_path: &std::path::Path| {
+        let file = dir.join(name);
+        std::fs::write(&file, text(match_path)).unwrap();
+        Scenario::load(&file).unwrap()
+    };
+    let e = match write("unbound.ron", &mission).build_world() {
+        Ok(_) => panic!("a named object the start commands did not make is refused"),
+        Err(e) => e.to_string(),
+    };
+    assert!(
+        e.contains("\"hq\"") && e.contains("not made by the start commands"),
+        "{e}"
+    );
+    // The mission that is right builds.
+    let good = scenario_path("trigger_hold_defs/mission.ron");
+    let w = write("good.ron", &good).build_world().unwrap();
+    assert_eq!(w.tick(), Tick(1));
+}
+
+#[test]
+fn a_game_scenario_plays_the_goals_of_its_mission() {
+    // WP10.1c: the world of a recorded game has the mission's goals (`mission_rules`), not the default ones:
+    // `goal_roles` starts player 1 without a construction centre; under the default goals the match never
+    // begins (`goal_roles.rs`), with the mission's goal player 1 falls when its power plants and barracks do.
+    let temp = common::TempDir::new("goals_game");
+    let mission = scenario_path("goal_roles_defs/mission.ron");
+    let text = format!(
+        "Scenario(name: \"recorded_goals\", seed: 1, map: (width: 96, height: 96), \
+         game: Some((assets: \"{}\", match_path: \"{}\", speed_raw: 98304)), ticks: 3000, recorded: [])",
+        scenario_path("..").display().to_string().replace('\\', "/"),
+        mission.display().to_string().replace('\\', "/")
+    );
+    let file = temp.path().join("goals.ron");
+    std::fs::write(&file, text).unwrap();
+    let mut w = Scenario::load(&file).unwrap().build_world().unwrap();
+    let target = Vec2::new(Fx::from_int(78) + Fx::HALF, Fx::from_int(18) + Fx::HALF);
+    let attack = Command::Order {
+        ids: (1..=6).map(|slot| EntityId::new(slot, 0)).collect(),
+        order: Order::AttackMove(target),
+        queued: false,
+    };
+    w.schedule(w.tick(), P0, attack).unwrap();
+    for _ in 0..3000 {
+        w.step();
+        if w.match_result().is_some() {
+            break;
+        }
+    }
+    let result = w.match_result().expect("player 1's goal is met");
+    assert_eq!(result.verdict, Verdict::Won(P0));
+    assert_eq!(w.defeats()[0].0, P1);
 }
 
 // ---- trigger_ford ---------------------------------------------------------------------------------

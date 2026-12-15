@@ -34,6 +34,8 @@ mod save_tests;
 #[cfg(test)]
 mod terrain_photo_tests;
 #[cfg(test)]
+mod trigger_tests;
+#[cfg(test)]
 mod vehicle_look_tests;
 #[cfg(test)]
 mod writer_tests;
@@ -4110,7 +4112,7 @@ fn match_scene(
 /// A match before its start: what [`match_fresh`] makes.
 struct MatchFresh {
     world: World,
-    def: sf_data::match_def::MatchDef,
+    def: sf_data::mission::MissionDef,
     defs: UnitDefs,
     roster: Roster,
     ais: Vec<sf_ai::Ai>,
@@ -4181,6 +4183,10 @@ fn match_start(fresh: MatchFresh) -> Result<SceneStart, String> {
             def.name, report.commands_ignored, start.objects
         ));
     }
+    // WP10.1c: the first step has bound the named objects of the mission; one the start commands did not
+    // make would count as destroyed from the first tick on, so the match does not start.
+    sf_bridge::refuse_unbound_objects(&world, &sf_bridge::mission_object_names(&def))
+        .map_err(|e| format!("match {}: {e}", def.name))?;
     println!(
         "match {}: {} players, {} starting objects, map {}",
         def.name,
@@ -4255,7 +4261,7 @@ fn match_restored(
 /// The scene of a match whose world is ready for the sim thread.
 fn match_scene_start(
     world: World,
-    def: &sf_data::match_def::MatchDef,
+    def: &sf_data::mission::MissionDef,
     defs: &UnitDefs,
     roster: Roster,
     ais: Vec<sf_ai::Ai>,
@@ -4766,6 +4772,103 @@ mod tests {
             SimConfig::manual(),
         )
         .expect("the runner starts")
+    }
+
+    /// The result of starting a runner on `line`: the error when the start is refused.
+    fn try_runner(line: &str) -> Result<Runner, String> {
+        let o = options(Preset::Game, line);
+        let map = make_map(&o)?;
+        Runner::with_sim(
+            o,
+            map,
+            sf_render::TerrainConfig::embedded().lod,
+            None,
+            Arc::new(AtomicBool::new(false)),
+            SimConfig::manual(),
+        )
+    }
+
+    /// A mission file of the repository, by path under `assets/scenarios`.
+    fn mission_path(name: &str) -> String {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/scenarios")
+            .join(name)
+            .display()
+            .to_string()
+    }
+
+    /// WP10.1c, through a real `Runner` (`--match FILE`): the game gives the world the trigger rules of the
+    /// mission, so `trigger_hold` (`Once Time(600) -> Win(0)`) has no result after 600 ticks run and is won by
+    /// player 0 in the step of tick 600; the default match has no trigger rules and no result.
+    #[test]
+    fn a_runner_plays_a_trigger_mission_to_its_win() {
+        let hold = runner(&format!(
+            "--match {}",
+            mission_path("trigger_hold_defs/mission.ron")
+        ));
+        run_ticks(&hold, 599);
+        assert_eq!(hold.sim.latest().tick(), Tick(600));
+        assert_eq!(hold.sim.latest().match_result(), None);
+        run_ticks(&hold, 1);
+        assert_eq!(
+            hold.sim.latest().match_result(),
+            Some(sf_sim::MatchResult {
+                tick: Tick(600),
+                verdict: sf_sim::Verdict::Won(PlayerId(0)),
+            })
+        );
+        // The same ticks of the default match decide nothing.
+        let default = runner("--match");
+        run_ticks(&default, 600);
+        assert_eq!(default.sim.latest().match_result(), None);
+    }
+
+    /// WP10.1c: a mission with teams is refused by the game with the bridge's message (the trigger and the
+    /// part), as a load error and not a panic: `Runner::with_sim` returns it.
+    #[test]
+    fn a_mission_with_teams_is_refused_by_the_game_naming_the_team() {
+        let e = match try_runner(&format!(
+            "--match {}",
+            mission_path("goal_roles_defs/mission_teams.ron")
+        )) {
+            Ok(_) => panic!("a mission with teams must not start"),
+            Err(e) => e,
+        };
+        assert!(
+            e.contains("teams[0] \"raid\"") && e.contains("teams are not run before WP10.3"),
+            "{e}"
+        );
+    }
+
+    /// WP10.1c: after the first step the game refuses a mission whose named object the start commands did not
+    /// make (here: player 1's "hq" is told to stand on another cell than the one the trigger rules were built
+    /// for), naming it; the match does not start.
+    #[test]
+    fn an_unbound_named_object_stops_the_game_from_starting() {
+        let o = options(
+            Preset::Game,
+            &format!("--match {}", mission_path("trigger_hold_defs/mission.ron")),
+        );
+        let map = make_map(&o).unwrap();
+        let cells = map.size_in_cells();
+        let style = placeholder_style(Style::embedded());
+        let fresh = || {
+            let config = crate::bench_scene::world_config(cells);
+            let world = crate::playfield::make_world(config, &map).unwrap();
+            match_fresh(world, &o, &style, &load_icons(), cells).unwrap()
+        };
+        // As configured the match starts.
+        assert!(match_start(fresh()).is_ok());
+        let mut fresh = fresh();
+        fresh.def.players[1].objects[0].cell = (60, 14);
+        let e = match match_start(fresh) {
+            Ok(_) => panic!("an unbound named object must stop the start"),
+            Err(e) => e,
+        };
+        assert!(
+            e.contains("\"hq\"") && e.contains("not made by the start commands"),
+            "{e}"
+        );
     }
 
     /// WP13.1e-2, through a `Runner`: the match it starts (with `--match`, and from the start menu over a

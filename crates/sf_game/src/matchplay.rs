@@ -1,5 +1,5 @@
 //! The match (WP7.6, `sf_game --match`): milestone M1 as a game mode. The match file
-//! (`assets/matches/m1.ron`, [`sf_data::match_def`]) names the map, the players, their credits and the
+//! (`assets/matches/m1.ron`, read as a [`sf_data::mission::MissionDef`], WP10.1c) names the map, the players, their credits and the
 //! objects they start with; this module reads it, hands the rules of the match to the world and
 //! schedules the starting objects through the command queue (nothing writes the world directly).
 //!
@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sf_data::match_def::{Controller, MatchDef};
+use sf_data::mission::{Controller, MissionDef};
 use sf_data::units::UnitDefs;
 use sf_sim::{PlayerId, World};
 
@@ -35,21 +35,21 @@ pub fn file_path(named: Option<&Path>, assets: &Path) -> PathBuf {
 }
 
 /// Reads and checks the shape of the match file at `path`.
-pub fn load(path: &Path) -> Result<MatchDef, String> {
+pub fn load(path: &Path) -> Result<MissionDef, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read match file {}: {e}", path.display()))?;
-    MatchDef::from_ron(&text).map_err(|e| format!("{}: {e}", path.display()))
+    MissionDef::from_ron(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The directory of the match's map under `assets`.
-pub fn map_dir(def: &MatchDef, assets: &Path) -> PathBuf {
+pub fn map_dir(def: &MissionDef, assets: &Path) -> PathBuf {
     assets.join("maps").join(&def.map)
 }
 
 /// Where the local player's view starts: the first object of the local player, in metres on the
 /// ground, for the camera. `None` if the local player has no object (the file is checked against that
 /// by [`check`]).
-pub fn focus_metres(def: &MatchDef, local: PlayerId) -> Option<(f64, f64)> {
+pub fn focus_metres(def: &MissionDef, local: PlayerId) -> Option<(f64, f64)> {
     let first = def
         .players
         .iter()
@@ -65,7 +65,7 @@ pub fn focus_metres(def: &MatchDef, local: PlayerId) -> Option<(f64, f64)> {
 /// faction the sandbox's seat has (the models of a unit follow its owner), and the file fits the
 /// definitions and the map (`cells`).
 pub fn check(
-    def: &MatchDef,
+    def: &MissionDef,
     defs: &UnitDefs,
     cells: (u32, u32),
     local: PlayerId,
@@ -104,7 +104,7 @@ pub fn check(
 /// building rules, the economy (harvest, storage and money with the credits of the file), production,
 /// movement, combat and, last, the match rules. The world has not started; [`schedule`] puts the
 /// starting objects in.
-pub fn configure(world: World, def: &MatchDef, defs: &UnitDefs) -> Result<World, String> {
+pub fn configure(world: World, def: &MissionDef, defs: &UnitDefs) -> Result<World, String> {
     let table = sf_bridge::unit_table(defs).map_err(|e| format!("unit table: {e}"))?;
     let world = world
         .with_units(table)
@@ -122,7 +122,7 @@ pub fn configure(world: World, def: &MatchDef, defs: &UnitDefs) -> Result<World,
     let world = playfield::with_vision(world, defs);
     let world = playfield::with_movement(world, defs);
     let world = playfield::with_combat(world, defs);
-    playfield::with_match(world, def)
+    playfield::with_match(world, def, defs)
 }
 
 /// The computer opponents of the match (WP9.1d), ascending by player id: one `sf_ai::Ai` for every player
@@ -130,7 +130,7 @@ pub fn configure(world: World, def: &MatchDef, defs: &UnitDefs) -> Result<World,
 /// (`sf_ai::match_ais`, WP9.5a, which uses `sf_ai::make_ai`: the profile text is checked, resolved for the player's faction against the unit
 /// definitions, and every AI is told the start sites of the match). The profile is read from `<assets>/ai/<profile>.ron`; a profile that is not there, or does not fit, is an
 /// error that names the player and the profile. The random seed of an AI is the match's `seed`.
-pub fn ais(def: &MatchDef, defs: &UnitDefs, assets: &Path) -> Result<Vec<sf_ai::Ai>, String> {
+pub fn ais(def: &MissionDef, defs: &UnitDefs, assets: &Path) -> Result<Vec<sf_ai::Ai>, String> {
     ais_reading(def, defs, &|profile| read_profile(assets, profile))
 }
 
@@ -142,7 +142,7 @@ fn read_profile(assets: &Path, profile: &str) -> Result<String, String> {
 
 /// [`ais`] with the profile text read by `read` (the tests ask which profiles were wanted).
 fn ais_reading(
-    def: &MatchDef,
+    def: &MissionDef,
     defs: &UnitDefs,
     read: &dyn Fn(&str) -> Result<String, String>,
 ) -> Result<Vec<sf_ai::Ai>, String> {
@@ -154,7 +154,7 @@ fn ais_reading(
 /// were. `level` must be one of [`AiLevels`], else the message names the shipped ones and nothing starts.
 /// Only the profile name changes: the match file, its seed and its objects are the same, so the world is the
 /// one the file makes and the level's own numbers are the whole difference.
-pub fn with_level(def: &MatchDef, level: &str) -> Result<MatchDef, String> {
+pub fn with_level(def: &MissionDef, level: &str) -> Result<MissionDef, String> {
     let levels = AiLevels::embedded();
     let Some(level) = levels.find(level) else {
         return Err(format!(
@@ -173,7 +173,7 @@ pub fn with_level(def: &MatchDef, level: &str) -> Result<MatchDef, String> {
 
 /// [`ais`] for a match played at `level` (`None`: the profiles the match file names).
 pub fn ais_at_level(
-    def: &MatchDef,
+    def: &MissionDef,
     level: Option<&str>,
     defs: &UnitDefs,
     assets: &Path,
@@ -192,7 +192,7 @@ pub struct Start {
 }
 
 /// Schedules the starting objects of the match for the tick about to run.
-pub fn schedule(world: &mut World, def: &MatchDef, defs: &UnitDefs) -> Result<Start, String> {
+pub fn schedule(world: &mut World, def: &MissionDef, defs: &UnitDefs) -> Result<Start, String> {
     let commands = sf_bridge::match_commands(def, defs)?;
     let objects = commands.len() as u32;
     for (player, command) in commands {
@@ -213,13 +213,13 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
     }
 
-    fn m1() -> (MatchDef, UnitDefs, Map) {
+    fn m1() -> (MissionDef, UnitDefs, Map) {
         let def = load(&file_path(None, &assets())).unwrap();
         let map = Map::load(&map_dir(&def, &assets())).unwrap();
         (def, UnitDefs::embedded(), map)
     }
 
-    fn world(def: &MatchDef, defs: &UnitDefs, map: &Map) -> World {
+    fn world(def: &MissionDef, defs: &UnitDefs, map: &Map) -> World {
         let cells = map.size_in_cells();
         let world = playfield::make_world(
             WorldConfig::new(def.seed).with_map_size(cells.0, cells.1),
@@ -239,7 +239,7 @@ mod tests {
         // The file on disk is the one compiled in.
         assert_eq!(
             load(&file_path(None, &assets())).unwrap(),
-            MatchDef::embedded()
+            MissionDef::embedded()
         );
     }
 
@@ -256,13 +256,13 @@ mod tests {
             &super::tests::assets(),
         ))
         .unwrap();
-        assert_eq!(def, MatchDef::embedded_ai());
+        assert_eq!(def, MissionDef::embedded_ai());
     }
 
     #[test]
     fn the_local_player_cannot_be_an_ai() {
         let (def, defs, map) = m1();
-        let mut ai = MatchDef::embedded_ai();
+        let mut ai = MissionDef::embedded_ai();
         check(&ai, &defs, map.size_in_cells(), PlayerId(0)).unwrap();
         ai.players[0].controller = Controller::Ai {
             profile: "normal".to_string(),
@@ -278,7 +278,7 @@ mod tests {
         let (def, defs, _) = m1();
         // Standard players only: no AI.
         assert!(ais(&def, &defs, &assets()).unwrap().is_empty());
-        let ai = MatchDef::embedded_ai();
+        let ai = MissionDef::embedded_ai();
         let made = ais(&ai, &defs, &assets()).unwrap();
         assert_eq!(made.len(), 1);
         assert_eq!(made[0].player(), PlayerId(1));
@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn a_chosen_level_is_the_profile_of_every_computer_seat() {
         let defs = UnitDefs::embedded();
-        let profile_of = |def: &MatchDef| -> Vec<(u8, Option<String>)> {
+        let profile_of = |def: &MissionDef| -> Vec<(u8, Option<String>)> {
             def.players
                 .iter()
                 .map(|p| match &p.controller {
@@ -322,11 +322,11 @@ mod tests {
                 })
                 .collect()
         };
-        let ai = MatchDef::embedded_ai();
+        let ai = MissionDef::embedded_ai();
         // Without a level the file's own profile stays.
         assert_eq!(profile_of(&ai), [(0, None), (1, Some("normal".to_owned()))]);
         let asked = std::cell::RefCell::new(Vec::new());
-        let reading = |def: &MatchDef| {
+        let reading = |def: &MissionDef| {
             asked.borrow_mut().clear();
             ais_reading(def, &defs, &|name| {
                 asked.borrow_mut().push(name.to_owned());
@@ -377,7 +377,7 @@ mod tests {
             [(0, Some("hard".to_owned())), (1, Some("hard".to_owned()))]
         );
         // A match with no computer seat is unchanged.
-        let m1 = MatchDef::embedded();
+        let m1 = MissionDef::embedded();
         assert_eq!(with_level(&m1, "hard").unwrap(), m1);
         // An unknown level is refused and names the shipped ones.
         let e = with_level(&ai, "brutal").unwrap_err();
@@ -401,7 +401,7 @@ mod tests {
     fn the_match_seed_reaches_the_ai_and_a_profile_without_the_faction_is_refused() {
         let (_, defs, _) = m1();
         let digest = |seed: u64| {
-            let mut def = MatchDef::embedded_ai();
+            let mut def = MissionDef::embedded_ai();
             def.seed = seed;
             ais(&def, &defs, &assets()).unwrap()[0].digest()
         };
@@ -409,7 +409,7 @@ mod tests {
         assert_eq!(digest(7), digest(7));
         assert_ne!(digest(7), digest(8));
         // Two AI players listed in descending order come out ascending.
-        let mut two = MatchDef::embedded_ai();
+        let mut two = MissionDef::embedded_ai();
         two.players[0].controller = Controller::Ai {
             profile: "normal".to_string(),
         };
@@ -432,7 +432,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sf_matchplay_faction_{}", std::process::id()));
         std::fs::create_dir_all(dir.join("ai")).unwrap();
         std::fs::write(dir.join("ai/only_meridian.ron"), only_meridian).unwrap();
-        let mut def = MatchDef::embedded_ai();
+        let mut def = MissionDef::embedded_ai();
         def.players[1].controller = Controller::Ai {
             profile: "only_meridian".to_string(),
         };

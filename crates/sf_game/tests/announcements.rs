@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use sf_data::map::Map;
-use sf_data::match_def::MatchDef;
+use sf_data::mission::MissionDef;
 use sf_data::units::{Faction, UnitDefs};
 use sf_game::announce::{self, AnnounceOut, Announcement, Announcer, Facts};
 use sf_game::fx_events;
@@ -65,7 +65,7 @@ impl Game {
 
     /// The match, started. `shipped`: with the brake of the shipped `audio.ron`; otherwise with no gaps at all.
     fn started(shipped: bool) -> Game {
-        let def = MatchDef::embedded();
+        let def = MissionDef::embedded();
         let defs = UnitDefs::embedded();
         let map = Map::load(&matchplay::map_dir(&def, &assets())).unwrap();
         let cells = map.size_in_cells();

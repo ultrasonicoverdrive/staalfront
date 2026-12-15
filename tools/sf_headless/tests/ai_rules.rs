@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use common::scenario_path;
 use sf_ai::placement::search;
 use sf_ai::{Ai, Lens, Observation};
-use sf_data::match_def::MatchDef;
+use sf_data::mission::MissionDef;
 use sf_data::units::UnitDefs;
 use sf_headless::run::{Finished, RunOptions, run_full, run_watched};
 use sf_headless::scenario::{Action, Scenario, TimedCommand};
@@ -34,7 +34,7 @@ fn go(s: &Scenario, ticks: u64) -> Finished {
 
 /// `s` with its match file changed by `change`; the starting objects are made again from it the way
 /// `Scenario::load` makes them.
-fn with_match(mut s: Scenario, change: impl FnOnce(&mut MatchDef)) -> Scenario {
+fn with_match(mut s: Scenario, change: impl FnOnce(&mut MissionDef)) -> Scenario {
     let mut def = s.match_def.clone().unwrap();
     change(&mut def);
     let defs = UnitDefs::load(&scenario_path("ai_base_defs"), &scenario_path("..")).unwrap();
