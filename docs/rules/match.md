@@ -149,8 +149,8 @@ bridge, B (south-east) the south bridge, and the way to the enemy base goes over
 
 **Point symmetry.** Every feature is drawn through one function that writes the cell and its half turn
 (180 degrees round the centre: cell (x, y) equals (W-1-x, H-1-y)), so the map is symmetric by construction;
-`every_cell_equals_its_half_turn` checks all 12,544 cells. The start footprints are half turns of each other too
-((12, 10) 4 x 4 and (96, 98) 4 x 4).
+`every_cell_equals_its_half_turn` checks all 12,544 cells. The two 4 x 4 start footprints are half turns of each other too
+(x 12..15, y 10..13 and x 96..99, y 98..101); the anchor cells are not (the half turn of (12, 10) is (99, 101)).
 
 **Ore.** Each base has two ore discs of radius 3 (29 cells each, 58 per base, counted by
 `each_base_has_two_ore_fields_...`), round (27, 14) and (10, 30) for A and (84, 97) and (101, 81) for B;
@@ -177,12 +177,51 @@ north-west one.
 Against `m1` (docs/rules/ai.md "WP9.6a", the same profiles, 1,600 games): the south-west : north-east split
 there is 738 : 825, the north-east share 52.8 % [50.3, 55.2], 37 undecided of 1,600. So `m2` is **not** fairer
 for the AI than `m1`: the north-west site wins 59.6 % of the decided games. The map data is symmetric; the games
-are not. The compass rules of the AI and the tick order (WP9.6a: `exit_side`, the seat order) are the known
-suspects, but the cause was not traced here. One extra row, with the three facing switches of WP9.6a
-turned on in a scratch copy of `normal` (no profile file in the repository, 200 games, seed 458,758): north-west
-147 : 53 south-east (73.5 %), none undecided, median 17,257 ticks; so on this map those switches do not make the
-AI fair (on the half-turn copy of `m1` of WP9.6a they gave 50.5 %); also not traced.
-This is a measurement, not a gate.
+are not. **The seat order is cleared by these numbers**: seat 0 won 181 of 369 decided games, 49.1 %, so the
+lean follows the site, not the seat. What is left is the AI's direction rules. The prime suspect (docs/rules/ai.md
+"What decides the rest: the exit side") is `exit_side: PosX` of the refinery and the factories
+(`assets/config/unit_defs.ron`, lines 90, 105, 119 and 176: east for both players). On `m2` that is not the same
+thing for the two sites: A's first ore field (27, 14) lies east of its centre, so a refinery's exit faces open ground
+and the ore, while B's fields lie west and north of its centre (84, 97) and (101, 81), and B's east exits face the map
+edge 12 cells away. Note on the anchors: the cells (12, 10) and (96, 98) are not half turns of each other as cells
+(that is (99, 101)); the 4 x 4 footprints are (x 12..15, y 10..13 against x 96..99, y 98..101).
+
+*Diagnostic rows* (scratch only, nothing of them is committed; release build, 200 mirror games `normal,normal`,
+seed 458,758, cap 60,000, same schedule):
+
+| row | north-west : south-east | north-west share of decided [95 %] | undecided | median length |
+|---|---|---|---|---|
+| shipped `normal` (the row above, this seed) | 110 : 80 | 57.9 % | 10 | 23,866 |
+| the three facing switches on | 147 : 53 | 73.5 % [67.0, 79.1] | 0 | 17,257 |
+| every `exit_side: PosX` turned to `NegX` (west) | 129 : 49 | 72.5 % [65.5, 78.5] | 22 | 25,542 |
+
+So turning the exit side west does **not** make `m2` fair: the lean grows from 57.9 % to 72.5 %. The exit side
+alone is therefore not the explanation (the rules of WP9.6a and the exit side interact, as they did on `m1`). The
+cause stays untraced. This is a measurement, not a gate.
+
+**How to repeat it** (from the repository root, after `cargo build --release -p sf_headless`; the binary is
+`target/release/sf_headless`):
+
+```text
+# the table above: two runs, 200 games each, mirror games of the shipped profile
+sf_headless tournament assets/matches/m2_duel.ron --games 200 --profiles normal,normal --seed 458758
+sf_headless tournament assets/matches/m2_duel.ron --games 200 --profiles normal,normal --seed 999
+# facing switches: a scratch asset directory (symlink the top-level directories of assets/ except ai/, config/,
+# maps/ and matches/, which are copied), in the copy of ai/normal.ron add `placement_facing: true,` after the
+# line `max_queue: 2,` and `gather_facing: true, scout_facing: true,` after `harvester_threat: false,`
+sf_headless tournament <scratch>/matches/m2_duel.ron --assets <scratch> --games 200 --profiles normal,normal --seed 458758
+# exit side west: the same scratch directory without the three switches, with
+# `sed -i 's/exit_side: PosX/exit_side: NegX/g' <scratch>/config/unit_defs.ron`
+```
+
+The scratch directory needs the model files (`set_v5/...`) next to `config/`: without them the tool prints a
+warning and plays on the compiled-in definitions, so the edit would have no effect (this happened in the first
+attempt of the exit-side row; the first result was identical to the baseline until it was noticed).
+
+**Not in the cross-platform checksum job.** `m2` has no pinned scenario and is not in the CI list of "headless
+checksums equal on Linux and Windows"; the shared scenario list is being changed by another WP (10.3a), so it is
+not touched here. What the tests pin is determinism on one machine (the same checksum twice); equality of the
+checksum between Linux and Windows for `m2` is not checked yet.
 
 **Not done.** No map choice in the menu (WP15.1b); no minimap or screenshot of play, only the overview of the
 terrain (`docs/screenshots/wp15.1a/m2_overview_t00000.png`, `crates/sf_game/tests/map_m2_screenshot.rs`, tick 0, no

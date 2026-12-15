@@ -207,41 +207,81 @@ fn the_two_start_sites_reach_each_other_on_foot_and_by_vehicle_over_either_bridg
 
 // ---- the match files ---------------------------------------------------------------------------------
 
+/// Rock and water in a base rectangle (ore is allowed there: it is the base's own field).
+fn blocked_in(ids: &[u8], (x0, y0, x1, y1): (u32, u32, u32, u32)) -> usize {
+    (y0..=y1)
+        .flat_map(|y| (x0..=x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| matches!(at(ids, x, y), 2 | 3))
+        .count()
+}
+
 #[test]
-fn the_match_files_start_on_the_two_half_turned_sites() {
+fn both_base_rectangles_are_free_of_rock_and_water() {
     let ids = ids(&committed());
-    for name in ["m2_ai.ron", "m2_duel.ron"] {
-        let text = std::fs::read_to_string(assets().join("matches").join(name)).unwrap();
-        assert!(text.contains("map: \"m2\""), "{name}");
-        assert!(text.contains("cell: (12, 10)"), "{name}");
-        assert!(text.contains("cell: (96, 98)"), "{name}");
-        assert_eq!(text.matches("credits: 4000").count(), 2, "{name}");
-    }
-    assert_eq!(CENTRE_A, (12, 10));
-    assert_eq!(CENTRE_B, (96, 98));
-    // The 4 x 4 footprints are open grass and each is the other's half turn.
-    for dy in 0..4 {
-        for dx in 0..4 {
-            assert_eq!(at(&ids, 12 + dx, 10 + dy), 0);
-            assert_eq!(at(&ids, 96 + dx, 98 + dy), 0);
-            assert_eq!(
-                (12 + dx, 10 + dy),
-                (W - 1 - (96 + 3 - dx), H - 1 - (98 + 3 - dy))
-            );
+    let (x0, y0, x1, y1) = gen_map_m2::BASE_A;
+    assert_eq!(blocked_in(&ids, (x0, y0, x1, y1)), 0, "base A");
+    assert_eq!(
+        blocked_in(&ids, (W - 1 - x1, H - 1 - y1, W - 1 - x0, H - 1 - y0)),
+        0,
+        "base B"
+    );
+    // The control: the same count over the whole map is not zero.
+    assert!(blocked_in(&ids, (0, 0, W - 1, H - 1)) > 0);
+}
+
+#[test]
+fn the_match_files_put_the_right_player_on_the_right_site() {
+    use sf_data::mission::{Controller, MissionDef};
+    let ids = ids(&committed());
+    for (name, ai_seats) in [("m2_ai", vec![1u8]), ("m2_duel", vec![0, 1])] {
+        let text = std::fs::read_to_string(assets().join(format!("matches/{name}.ron"))).unwrap();
+        let def = MissionDef::from_ron(&text).unwrap();
+        assert_eq!((def.name.as_str(), def.map.as_str()), (name, "m2"));
+        assert_eq!(def.players.len(), 2, "{name}");
+        // Player 0 starts on the north-west site, player 1 on the south-east one, one construction centre
+        // each, 4000 credits each; the literals are the cells the module documentation names.
+        for (player, cell) in def.players.iter().zip([(12, 10), (96, 98)]) {
+            assert_eq!(player.credits, 4000, "{name}");
+            let centres: Vec<_> = player
+                .objects
+                .iter()
+                .filter(|o| o.role == "construction_center")
+                .collect();
+            assert_eq!(centres.len(), 1, "{name}");
+            assert_eq!(centres[0].cell, cell, "{name} player {}", player.id);
+        }
+        assert_eq!(
+            (def.players[0].id, def.players[1].id),
+            (0, 1),
+            "{name}: player 0 comes first"
+        );
+        let ai: Vec<u8> = def
+            .players
+            .iter()
+            .filter(|p| matches!(&p.controller, Controller::Ai { profile } if profile == "normal"))
+            .map(|p| p.id)
+            .collect();
+        assert_eq!(ai, ai_seats, "{name}: the computer seats");
+        // Each centre's 4 x 4 footprint is open grass.
+        for player in &def.players {
+            let (cx, cy) = player.objects[0].cell;
+            for dy in 0..4 {
+                for dx in 0..4 {
+                    assert_eq!(
+                        at(&ids, cx + dx, cy + dy),
+                        0,
+                        "{name} grass under the centre"
+                    );
+                }
+            }
         }
     }
-    let ai = std::fs::read_to_string(assets().join("matches/m2_ai.ron")).unwrap();
-    let seats = |text: &str| {
-        text.lines()
-            .filter(|l| {
-                l.trim_start()
-                    .starts_with("controller: Ai(profile: \"normal\")")
-            })
-            .count()
-    };
-    assert_eq!(seats(&ai), 1);
-    let duel = std::fs::read_to_string(assets().join("matches/m2_duel.ron")).unwrap();
-    assert_eq!(seats(&duel), 2);
+    // The constants of the generator agree with the files, and the two 4 x 4 footprints are half turns.
+    assert_eq!((CENTRE_A, CENTRE_B), ((12, 10), (96, 98)));
+    assert_eq!(
+        (W - 1 - (CENTRE_A.0 + 3), H - 1 - (CENTRE_A.1 + 3)),
+        CENTRE_B
+    );
 }
 
 #[test]
@@ -255,5 +295,11 @@ fn a_short_game_on_m2_duel_is_deterministic_and_does_not_panic() {
         assert_eq!(a.final_checksum, b.final_checksum, "game {index}");
         assert_eq!(a.ticks, 6_000);
         assert_eq!(a.ending, Ending::Capped);
+        // The AIs acted: each sent at least 8 commands (measured 12 to 14 in game 0; a do-nothing AI sends none).
+        let sent: Vec<u64> = a.ais.iter().map(|r| r.commands).collect();
+        assert!(
+            sent.iter().all(|&n| n >= 8),
+            "game {index}: commands {sent:?}"
+        );
     }
 }
