@@ -113,6 +113,12 @@ pub fn configure(world: World, def: &MissionDef, defs: &UnitDefs) -> Result<Worl
     let world = playfield::with_harvest(world, defs);
     let world = playfield::with_storage(world, defs);
     let world = playfield::with_money_for(world, &sf_bridge::match_credits(def));
+    // WP9.4b-2: the income bonus of the computer seats' levels (`def` has the level's profile on them already, see
+    // `with_level`). Empty, so a no-op, for every level but unfair.
+    let world = playfield::with_income_bonus_for(
+        world,
+        &sf_bridge::income_bonus(def, sf_data::ai_bonus::AiBonus::embedded()),
+    );
     let world = playfield::with_production(world, defs);
     // WP6.4: the structures make and use power; a shortage slows building and production.
     let world = playfield::with_power(world);
@@ -363,9 +369,12 @@ mod tests {
             let direct = ais_at_level(&ai, Some(level), &defs, &assets()).unwrap();
             assert_eq!(direct[0].digest(), made[0].digest(), "{level}");
         }
-        // Easy, normal and hard are three different AIs.
-        assert_eq!(digests.len(), 3);
-        assert!(digests[0] != digests[1] && digests[1] != digests[2] && digests[0] != digests[2]);
+        // Easy, normal, hard and unfair are four different AIs (unfair is hard's numbers under its own name).
+        assert_eq!(digests.len(), 4);
+        let mut distinct = digests.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 4, "{digests:?}");
         // `normal` as a level is the file's own profile.
         let plain = ais_at_level(&ai, None, &defs, &assets()).unwrap();
         assert_eq!(plain[0].digest(), digests[1]);
@@ -382,7 +391,7 @@ mod tests {
         // An unknown level is refused and names the shipped ones.
         let e = with_level(&ai, "brutal").unwrap_err();
         assert!(
-            e.contains("brutal") && e.contains("easy, normal, hard"),
+            e.contains("brutal") && e.contains("easy, normal, hard, unfair"),
             "{e}"
         );
         assert!(ais_at_level(&ai, Some("brutal"), &defs, &assets()).is_err());

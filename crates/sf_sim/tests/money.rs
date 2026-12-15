@@ -933,11 +933,12 @@ fn the_closed_form_holds_over_hundreds_of_unloads() {
 }
 
 /// A full store: the room is counted before the bite, so the last bite can overshoot the capacity
-/// of 2000, but by at most the bonus of one bite (20 units at price 7, 999 per mille: 139 credits).
+/// of 2000, but by at most the bonus of one bite (20 units at price 7, 999 per mille: 139.86 credits, so a bite adds
+/// 139 or 140; the bound is the ceiling).
 #[test]
 fn a_full_store_overshoots_by_at_most_one_bite_of_bonus() {
     let mut w = start_mining(unstarted_bonus(7, Some(&[(P0, 999)])));
-    let bite_bonus = u64::from(RULES.unload_amount) * 7 * 999 / 1000;
+    let bite_bonus = (u64::from(RULES.unload_amount) * 7 * 999).div_ceil(1000);
     let mut highest = 0;
     for _ in 0..6000 {
         w.step();

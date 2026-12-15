@@ -1255,7 +1255,14 @@ impl Runner {
         let named = self.options.match_file.as_ref().and_then(Option::as_deref);
         let match_file = crate::matchplay::file_path(named, &assets);
         let path = restart.map_or_else(|| path.clone(), |n| crate::record::restart_path(path, n));
-        match crate::record::write(&path, exit, self.cells, &assets, &match_file) {
+        match crate::record::write_at_level(
+            &path,
+            exit,
+            self.cells,
+            &assets,
+            &match_file,
+            self.options.ai_level.as_deref(),
+        ) {
             Ok(n) => println!(
                 "record: wrote {} ({n} commands, {} ticks)",
                 path.display(),
@@ -4134,13 +4141,18 @@ fn match_fresh(
     let file = crate::matchplay::file_path(named, &assets);
     let def = crate::matchplay::load(&file)?;
     crate::matchplay::check(&def, &defs, cells, commands::LOCAL_PLAYER)?;
-    world = crate::matchplay::configure(world, &def, &defs)?;
+    // WP9.4b-2: the match as it is played, with the level's profile on every computer seat: the world takes the
+    // income bonus of that profile (`ai_bonus.ron`, only the unfair level has one) and the AIs are made from it.
+    let played = match options.ai_level.as_deref() {
+        Some(level) => crate::matchplay::with_level(&def, level)?,
+        None => def.clone(),
+    };
+    world = crate::matchplay::configure(world, &played, &defs)?;
     let roster = load_roster(options, &defs, style, icons, &assets);
     // The computer opponents (WP9.1d). A replay feeds the commands of a file into the game, the AI's
     // included, so the AIs stay silent then: they would play on top of the log.
     // `--ai LEVEL` or the start menu's level (WP9.4c) puts that shipped profile on every computer seat.
-    let mut ais =
-        crate::matchplay::ais_at_level(&def, options.ai_level.as_deref(), &defs, &assets)?;
+    let mut ais = crate::matchplay::ais(&played, &defs, &assets)?;
     if let Some(level) = &options.ai_level {
         match ai_level_line(level, &def.name, ais.len()) {
             Ok(line) => println!("{line}"),
@@ -5109,6 +5121,73 @@ mod tests {
         // A match with no computer player ignores the level (and says so on stderr).
         let (thinks, _) = thinks_and_sum("--match --ai hard");
         assert_eq!(thinks, 0);
+    }
+
+    /// The match of `line` before its start (`match_fresh`: its world with the rules, its AIs, no tick run).
+    fn fresh_match(line: &str) -> MatchFresh {
+        let o = options(Preset::Game, line);
+        let map = make_map(&o).expect("the map loads");
+        let cells = map.size_in_cells();
+        let world = crate::playfield::make_world(crate::bench_scene::world_config(cells), &map)
+            .expect("the world");
+        let style = placeholder_style(Style::embedded());
+        match_fresh(world, &o, &style, &load_icons(), cells).expect("the match is made")
+    }
+
+    /// WP9.4b-2: the income bonus of the level reaches the world of the game (`match_fresh`): the unfair level
+    /// gives the computer player (1) the number of `ai_bonus.ron` and the human (0) nothing; every other level
+    /// and no level at all leave the world as it was (same rules digest as the file's own profile), and the
+    /// bonus changes the digest. The profile the AI plays is hard's (the level cheats in credits only).
+    #[test]
+    fn the_unfair_level_gives_the_computer_player_its_income_bonus() {
+        let bonus = |line: &str| {
+            let f = fresh_match(line);
+            (
+                f.world.income_bonus(PlayerId(0)),
+                f.world.income_bonus(PlayerId(1)),
+                f.world.rules_digest(),
+                f.ais[0].digest(),
+            )
+        };
+        let unfair = bonus("--match m1_ai --ai unfair");
+        assert_eq!((unfair.0, unfair.1), (0, 250));
+        let file = bonus("--match m1_ai");
+        for line in [
+            "--match m1_ai --ai easy",
+            "--match m1_ai --ai normal",
+            "--match m1_ai --ai hard",
+        ] {
+            let other = bonus(line);
+            assert_eq!((other.0, other.1), (0, 0), "{line}");
+            assert_eq!(other.2, file.2, "{line}: no bonus, the same rules digest");
+        }
+        assert_eq!((file.0, file.1), (0, 0));
+        assert_ne!(unfair.2, file.2, "the bonus is part of the rules digest");
+        // The unfair AI plays hard's numbers under its own name: its digest differs from hard's by the name only.
+        assert_ne!(unfair.3, bonus("--match m1_ai --ai hard").3);
+    }
+
+    /// WP9.4b-2 (follow-up of review #207): the world of a game is built on a thread with the 1 MiB stack of the
+    /// Windows main thread. `Runner::build` (`make_world`, `match_fresh` with `matchplay::configure`, the sim
+    /// thread's hand-over) is the path that grew with every `with_*` step; the unfair level adds one more.
+    /// An overflow aborts the test process, which fails the test as a panic does. Linux frames are a little
+    /// smaller than the MSVC ones, so 1 MiB here keeps a margin under the 2 MiB of a Windows test thread.
+    #[test]
+    fn a_match_is_built_on_a_small_stack() {
+        let built = std::thread::Builder::new()
+            .name("small_stack".into())
+            .stack_size(1024 * 1024)
+            .spawn(|| {
+                let fresh = fresh_match("--match m1_ai --ai unfair");
+                let bonus = fresh.world.income_bonus(PlayerId(1));
+                drop(fresh);
+                let r = runner("--match m1_ai --ai unfair");
+                (bonus, r.sim.latest().tick())
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(built, (250, Tick(1)));
     }
 
     /// WP9.4c: the start menu's match against the computer is `m1_ai` at the level the menu showed; a

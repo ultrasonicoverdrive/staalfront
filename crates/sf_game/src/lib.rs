@@ -352,7 +352,7 @@ mod ai_refusal_tests {
         );
         assert_eq!(ai_refusal(&options(""), &assets), None);
         let bad = ai_refusal(&options("--match m1_ai --ai brutal"), &assets).expect("refused");
-        assert!(bad.contains("easy, normal, hard"), "{bad}");
+        assert!(bad.contains("easy, normal, hard, unfair"), "{bad}");
         let empty = std::env::temp_dir().join(format!("sf_no_ai_{}", std::process::id()));
         std::fs::create_dir_all(&empty).unwrap();
         let missing = ai_refusal(&options(""), &empty).expect("refused");

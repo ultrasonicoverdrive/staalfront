@@ -103,19 +103,44 @@ fn is_save_file(bytes: &[u8]) -> bool {
 
 /// Before anything is built for `--replay FILE`: a save file gives the match and AI level that were not given on
 /// the command line (as `--load` does); given ones stay and are checked against the file when it is read. A
-/// record gives nothing (`--match` names its match). Refuses a file that cannot be read, is damaged, is of
-/// another format or is not of a match; nothing has run by then.
+/// record gives only its AI level (`--match` names its match; see `take_record_level`). Refuses a file that
+/// cannot be read, is damaged, is of another format or is not of a match; nothing has run by then.
 pub fn prepare_replay(options: &mut Options) -> Result<(), String> {
     let Some(path) = options.replay.clone() else {
         return Ok(());
     };
     let bytes = save::read_file(&path)?;
     if !is_save_file(&bytes) {
-        return Ok(());
+        return take_record_level(options, &path);
     }
     let header = savefile::read_header(&bytes)
         .map_err(|e| format!("cannot replay {}: {e}", path.display()))?;
     save::take_identity(options, &path, header, "replay")
+}
+
+/// A record made at an AI level (`game.ai_level`, WP9.4b-2) is replayed at that level, because the level can carry an
+/// income bonus, which is part of the world: the record's level is taken when `--ai` was not given, and an explicit
+/// `--ai` that names another level is refused. A record without a level, or one that cannot be read as a scenario
+/// (the replay says why when it reads the file), gives nothing.
+fn take_record_level(options: &mut Options, path: &Path) -> Result<(), String> {
+    let Some(level) = sf_headless::scenario::Scenario::load(path)
+        .ok()
+        .and_then(|s| s.game.and_then(|g| g.ai_level))
+    else {
+        return Ok(());
+    };
+    match options.ai_level.as_deref() {
+        None => options.ai_level = Some(level),
+        Some(given) if given == level => {}
+        Some(given) => {
+            return Err(format!(
+                "cannot replay {}: the record was played at the level {level}, not {given}; \
+                 leave out --ai or give --ai {level}",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The replay of the file at `path` for the match `identity` names, whose fresh world has `rules_digest`. A save

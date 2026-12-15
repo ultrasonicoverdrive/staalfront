@@ -200,7 +200,7 @@
         start_match: "Match",
         start_ai_match: "Match against the computer",
         ai_level: "Computer level: {level}",
-        ai_level_names: [("easy", "Easy"), ("normal", "Normal"), ("hard", "Hard")],
+        ai_level_names: [("easy", "Easy"), ("normal", "Normal"), ("hard", "Hard"), ("unfair", "Unfair")],
         start_sandbox: "Sandbox",
         settings: "Settings",
         quit: "Quit",

@@ -121,7 +121,7 @@ impl AiLevels {
         name.and_then(|n| self.find(n)).unwrap_or(&self.default)
     }
 
-    /// The levels as a list for a message: `easy, normal, hard`.
+    /// The levels as a list for a message: `easy, normal, hard, unfair`.
     pub fn list_text(&self) -> String {
         self.levels.join(", ")
     }
@@ -133,11 +133,11 @@ mod tests {
 
     /// The shipped list, pinned: a renamed, reordered or added level fails here.
     #[test]
-    fn the_shipped_levels_are_easy_normal_hard_with_normal_as_the_default() {
+    fn the_shipped_levels_are_easy_normal_hard_unfair_with_normal_as_the_default() {
         let l = AiLevels::embedded();
-        assert_eq!(l.levels, ["easy", "normal", "hard"]);
+        assert_eq!(l.levels, ["easy", "normal", "hard", "unfair"]);
         assert_eq!(l.default, "normal");
-        assert_eq!(l.list_text(), "easy, normal, hard");
+        assert_eq!(l.list_text(), "easy, normal, hard, unfair");
         assert_eq!(l.ai_match, "m1_ai");
     }
 
@@ -174,7 +174,8 @@ mod tests {
         let l = AiLevels::embedded();
         assert_eq!(l.next_after("easy"), "normal");
         assert_eq!(l.next_after("normal"), "hard");
-        assert_eq!(l.next_after("hard"), "easy");
+        assert_eq!(l.next_after("hard"), "unfair");
+        assert_eq!(l.next_after("unfair"), "easy");
         assert_eq!(l.next_after("brutal"), "normal");
         assert_eq!(l.or_default(None), "normal");
         assert_eq!(l.or_default(Some("hard")), "hard");

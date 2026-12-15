@@ -94,7 +94,8 @@ refuses a file whose names are not exactly the shipped levels. `Item::StartAiMat
 `Outcome::StartAiMatch { level }` with the level the button showed; the runner plays `m1_ai` at that level
 (`Runner::begin(Some(Scene::Match), Some(level))`, the same path `--match m1_ai --ai LEVEL` takes through `match_scene`). A scene
 nobody has played is reused only when it is already that match at that level. The settings field is `ai_level` (absent =
-default Normal; an unknown name reads as Normal). Rules and the command line: `ai.md`, "Choosing the level in the game".
+default Normal; an unknown name reads as Normal). Since WP9.4b-2 the cycle is Easy, Normal, Hard, Unfair (`menu_look.ron`
+`ai_level_names` names all four, checked against `ai_levels.ron`). Rules and the command line: `ai.md`, "Choosing the level in the game".
 Tests: `the_ai_level_is_chosen_in_the_start_menu_and_carried_by_the_outcome_that_starts_the_match`,
 `the_start_menu_starts_the_match_against_the_computer_at_the_chosen_level`; picture: `docs/screenshots/wp9.4c/`.
 

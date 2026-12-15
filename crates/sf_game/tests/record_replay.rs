@@ -401,3 +401,68 @@ fn a_refused_command_in_a_record_is_diverged_with_nothing_expected() {
     }
     sim.stop();
 }
+
+/// WP9.4b-2: a game played at the unfair level (`--ai unfair`) has the income bonus in its world; its record carries
+/// the level (`game.ai_level`), so the headless replay builds the same world and the checksums agree at every tick.
+/// Without the level in the record the replay's world has no bonus and differs from the first tick on, which is the
+/// control of this test.
+#[test]
+fn a_record_of_the_unfair_level_replays_with_its_income_bonus() {
+    let assets = assets();
+    let file = matchplay::file_path(Some(Path::new("m1_ai")), &assets);
+    let def = matchplay::load(&file).unwrap();
+    let map = Map::load(&matchplay::map_dir(&def, &assets)).unwrap();
+    let cells = map.size_in_cells();
+    let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
+    let played = matchplay::with_level(&def, "unfair").unwrap();
+    let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
+    let mut world = matchplay::configure(world, &played, &defs).unwrap();
+    assert_eq!(world.income_bonus(PlayerId(1)), 250);
+    matchplay::schedule(&mut world, &played, &defs).unwrap();
+    world.step();
+    let mut sim = SimHandle::spawn(
+        world,
+        SimConfig {
+            record_commands: true,
+            ..SimConfig::manual()
+        },
+    )
+    .unwrap();
+    for ran in 1..120 {
+        sim.advance(1);
+        sim.wait_for_tick(Tick(ran + 1), WAIT).expect("a tick");
+    }
+    let exit = sim.stop().clone();
+    let scratch = Scratch::new("unfair");
+    let write = |name: &str, level: Option<&str>| {
+        let (text, _) = record::render_at_level(&exit, cells, &assets, &file, level).unwrap();
+        let path = scratch.0.join(name);
+        std::fs::write(&path, text).unwrap();
+        Scenario::load(&path).unwrap()
+    };
+    let with = write("unfair.ron", Some("unfair"));
+    assert_eq!(
+        with.build_fresh_world().unwrap().income_bonus(PlayerId(1)),
+        250
+    );
+    assert!(mismatches(&with, &exit).is_empty());
+    // The control: the same record without the level has a world without the bonus. The checksums differ.
+    let without = write("plain.ron", None);
+    assert_eq!(
+        without
+            .build_fresh_world()
+            .unwrap()
+            .income_bonus(PlayerId(1)),
+        0
+    );
+    assert_eq!(
+        with.build_world().unwrap().checksum(),
+        exit.checksums[0],
+        "the record at the level starts on the game's checksum"
+    );
+    assert_ne!(
+        without.build_world().unwrap().checksum(),
+        exit.checksums[0],
+        "without the level it does not"
+    );
+}

@@ -441,3 +441,32 @@ fn the_start_menu_greys_out_watch_last_game_without_the_file() {
         }
     }
 }
+
+/// WP9.4b-2: the start menu with the level button on the fourth level. The model's button says "Computer level: Unfair"
+/// (the word of `menu_look.ron`), the picture is drawn by the real renderer, and a click on the button goes round to
+/// Easy. With `SF_SAVE_SHOTS` the picture is written (`start_menu_level_unfair.png`, `docs/screenshots/wp9.4b-2/`).
+#[test]
+fn the_start_menu_shows_the_unfair_level() {
+    use sf_game::menu::Item;
+    let look = MenuLook::embedded();
+    let mut r = renderer();
+    let mut m = Menu::new(
+        Settings {
+            ai_level: Some("unfair".to_owned()),
+            ..Settings::default()
+        },
+        Bindings::builtin(),
+    );
+    m.open_start();
+    let (shot, _) = frame_with_menu(&mut r, &m, 1.0);
+    save("start_menu_level_unfair.png", &shot);
+    let win = Rect::new(0.0, 0.0, W as f32, H as f32);
+    let model = m.model(menu_view::fit(win, 1.0, look)).unwrap();
+    let level = model
+        .buttons
+        .iter()
+        .find(|b| b.item == Item::CycleAiLevel)
+        .expect("the level button");
+    assert_eq!(level.text, "Computer level: Unfair");
+    assert_eq!(m.ai_level(), "unfair");
+}

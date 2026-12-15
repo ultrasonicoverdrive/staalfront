@@ -875,6 +875,19 @@ fn the_numbers_of_wp9_3e_1_are_off_when_left_out_checked_and_need_staging() {
     .unwrap();
 }
 
+/// WP9.4b-2: the unfair level plays hard's numbers under its own name (the cheat is the income bonus of
+/// `ai_bonus.ron`, credits only): every number of `unfair.ron` is hard's, so a tuning of the unfair level cannot
+/// hide in the profile and a later change of hard has to be made in both files on purpose.
+#[test]
+fn the_unfair_profile_is_the_hard_profile_under_another_name() {
+    let hard = AiProfile::from_ron(HARD).unwrap();
+    let unfair = AiProfile::from_ron(include_str!("../../../../assets/ai/unfair.ron")).unwrap();
+    assert_eq!(unfair.name, "unfair");
+    let mut expected = hard;
+    expected.name = "unfair".to_string();
+    assert_eq!(unfair, expected);
+}
+
 /// WP9.6a: the three direction-free switches read as off when left out (every shipped level and every frozen
 /// profile), read as written when set, and `facing_on` is the army half of them.
 #[test]
@@ -883,6 +896,7 @@ fn the_direction_free_switches_are_off_when_left_out_and_read_as_written() {
         include_str!("../../../../assets/ai/normal.ron"),
         include_str!("../../../../assets/ai/easy.ron"),
         include_str!("../../../../assets/ai/hard.ron"),
+        include_str!("../../../../assets/ai/unfair.ron"),
         include_str!("../../../../assets/scenarios/ai_fog_defs/normal.ron"),
         include_str!("../../../../assets/scenarios/ai_vs_passive_defs/normal.ron"),
         include_str!("../../../../assets/scenarios/ai_harvest_raid_defs/normal.ron"),
