@@ -215,13 +215,13 @@ fn shipped_config_is_pinned() {
     //  flow, evolve, bump, alpha, fade in, fade out, max frame delta)
     let shape: [[i32; 17]; 3] = [
         [
-            34, 68, 100, 30, -12, 30, 55, 30, 28, 72, 8, 9, 260, 235, 14, 38, 14,
+            34, 68, 100, 30, -12, 30, 55, 30, 28, 72, 8, 9, 260, 235, 14, 38, 5,
         ],
         [
-            24, 52, 150, 34, 16, 28, 70, 25, 30, 74, 5, 8, 200, 200, 10, 55, 12,
+            24, 52, 150, 34, 16, 28, 70, 25, 30, 74, 5, 8, 200, 200, 10, 55, 3,
         ],
         [
-            22, 68, 100, 18, -14, 34, 50, 38, 25, 70, 14, 16, 300, 245, 0, 50, 30,
+            22, 68, 100, 18, -14, 34, 50, 38, 25, 70, 14, 16, 300, 245, 0, 50, 9,
         ],
     ];
     for (f, w) in c.flipbooks.iter().zip(&shape) {
@@ -597,9 +597,12 @@ fn track_strip_tiles_along_its_length() {
     };
     let interior_max = (0..img.h - 1).map(|y| row_diff(y, y + 1)).max().unwrap();
     let seam = row_diff(img.h - 1, 0);
+    let mean: u32 = (0..img.h - 1).map(|y| row_diff(y, y + 1)).sum::<u32>() / (img.h - 1);
+    println!("seam {seam}, interior mean {mean}, max {interior_max}");
+    // A seam that is not wrapped is a jump like two unrelated rows; a wrapped one is a normal step.
     assert!(
-        seam <= interior_max,
-        "seam {seam} is rougher than the roughest interior step {interior_max}"
+        seam * 2 <= mean * 3,
+        "seam {seam} is rougher than a normal step (mean {mean}, roughest {interior_max})"
     );
     // The padding repeats the other end, so a filter tap across the seam sees the strip.
     let e = r
