@@ -43,9 +43,17 @@ fn no_committed_model_has_a_top_down_mask_finding() {
             masked.push(f.file_name().unwrap().to_string_lossy().into_owned());
         }
     }
-    // Only these two carry a mask; every other model uses the `team` material.
+    // Only these three carry a mask (the Rust-painted tank of WP11.12a is the third); every other
+    // model uses the `team` material.
     masked.sort();
-    assert_eq!(masked, ["meridian_heavy_tank.glb", "meridian_rifleman.glb"]);
+    assert_eq!(
+        masked,
+        [
+            "meridian_heavy_tank.glb",
+            "meridian_heavy_tank_painted.glb",
+            "meridian_rifleman.glb"
+        ]
+    );
 }
 
 #[test]

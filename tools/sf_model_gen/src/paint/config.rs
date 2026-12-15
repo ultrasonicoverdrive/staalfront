@@ -1,0 +1,318 @@
+//! The painter's numbers, read from `assets/config/model_paint.ron` (compiled in) and checked when
+//! they load (PLAN section 5 rule 6: presentation data lives in RON, not in constants).
+
+use serde::Deserialize;
+
+/// The shipped file.
+pub const PAINT_RON: &str = include_str!("../../../../assets/config/model_paint.ron");
+
+type Rgb = [u8; 3];
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Layer {
+    pub pad_mm: i32,
+    pub union_permille: i64,
+    pub union_slack_mm2: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Team {
+    pub min_ny: i32,
+    pub grey: Rgb,
+    pub side_slot: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Camo {
+    pub slots: Vec<String>,
+    pub cell_mm: i32,
+    pub stretch_x: i32,
+    pub warp_mm: i32,
+    pub warp_cell_mm: i32,
+    pub split_low: i32,
+    pub split_high: i32,
+    pub blend: i32,
+    pub tones: [[i32; 3]; 3],
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Cell {
+    pub cell_mm: i32,
+    pub amount: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Streak {
+    pub cell_xz_mm: i32,
+    pub cell_y_mm: i32,
+    pub max_ny: i32,
+    pub from: i32,
+    pub ramp: i32,
+    pub strength: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct HatchStain {
+    pub radius_mm: i32,
+    pub strength: i32,
+    pub colour: Rgb,
+    pub min_ny: i32,
+    pub lid_min_ny: i32,
+    pub min_edge_mm: i32,
+    pub group_mm: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Chip {
+    pub width_mm: i32,
+    pub hard_cos: i32,
+    pub cell_mm: i32,
+    pub from: i32,
+    pub colour: Rgb,
+    pub steel: Rgb,
+    pub steel_from: i32,
+    pub gate: i32,
+    pub strength: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Dust {
+    pub up_from: i32,
+    pub floor: i32,
+    pub strength: i32,
+    pub colour: Rgb,
+    pub cell_mm: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Mud {
+    pub height_mm: i32,
+    pub ragged_mm: i32,
+    pub strength: i32,
+    pub rubber_boost: i32,
+    pub colour: Rgb,
+    pub cell_mm: i32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Soot {
+    pub floor: i32,
+    pub anchors: Vec<(String, i32)>,
+    pub strength: i32,
+    pub colour: Rgb,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Ao {
+    pub reach_mm: i32,
+    pub offset_mm: i32,
+    pub gain: i32,
+    pub floor: i32,
+    pub cavity_reach_mm: i32,
+    pub cavity_strength: i32,
+}
+
+/// Every number of the painter.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub side: u32,
+    pub gutter: u32,
+    pub hidden_patch: u32,
+    pub dilate_steps: u32,
+    pub hidden_colour: Rgb,
+    pub seed: u32,
+    pub noise: bool,
+    pub layer: Layer,
+    pub hide_inner_z_mm: i32,
+    pub team: Team,
+    pub camo: Camo,
+    pub paint2: Cell,
+    pub drift: Cell,
+    pub grain: Cell,
+    pub streak: Streak,
+    pub hatch_stain: HatchStain,
+    pub chip: Chip,
+    pub dust: Dust,
+    pub mud: Mud,
+    pub soot: Soot,
+    pub ao: Ao,
+    pub underside: i32,
+}
+
+fn within(name: &str, v: i64, lo: i64, hi: i64) -> Result<(), String> {
+    if (lo..=hi).contains(&v) {
+        Ok(())
+    } else {
+        Err(format!("{name} = {v}: must be {lo} to {hi}"))
+    }
+}
+
+const SLOTS: [&str; 6] = ["paint", "paint2", "metal", "rubber", "accent", "paint3"];
+
+impl Config {
+    /// Parse and range-check a config.
+    ///
+    /// # Errors
+    /// Text naming the field when it does not parse or is out of range.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let c: Config = ron::from_str(text).map_err(|e| e.to_string())?;
+        c.check()?;
+        Ok(c)
+    }
+
+    /// The shipped config.
+    ///
+    /// # Panics
+    /// When the shipped file does not parse (a test pins it).
+    pub fn shipped() -> Self {
+        Self::parse(PAINT_RON).expect("assets/config/model_paint.ron")
+    }
+
+    /// The same numbers with every noise switched off (the middle value everywhere): the painter is
+    /// then a function of the geometry alone.
+    pub fn without_noise(&self) -> Self {
+        Self {
+            noise: false,
+            ..self.clone()
+        }
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let pm = |n: &str, v: i32| within(n, i64::from(v), 0, 1000);
+        within("side", i64::from(self.side), 64, 4096)?;
+        if !self.side.is_power_of_two() {
+            return Err(format!("side = {}: must be a power of two", self.side));
+        }
+        within("gutter", i64::from(self.gutter), 1, 8)?;
+        within("hidden_patch", i64::from(self.hidden_patch), 2, 32)?;
+        within("dilate_steps", i64::from(self.dilate_steps), 1, 16)?;
+        within("layer.pad_mm", i64::from(self.layer.pad_mm), 0, 500)?;
+        within(
+            "layer.union_permille",
+            self.layer.union_permille,
+            1000,
+            4000,
+        )?;
+        within(
+            "layer.union_slack_mm2",
+            self.layer.union_slack_mm2,
+            0,
+            4_000_000,
+        )?;
+        within(
+            "hide_inner_z_mm",
+            i64::from(self.hide_inner_z_mm),
+            0,
+            20_000,
+        )?;
+        pm("team.min_ny", self.team.min_ny)?;
+        if !SLOTS.contains(&self.team.side_slot.as_str()) {
+            return Err(format!(
+                "team.side_slot {:?}: not a slot",
+                self.team.side_slot
+            ));
+        }
+        for s in &self.camo.slots {
+            if !SLOTS.contains(&s.as_str()) {
+                return Err(format!("camo.slots {s:?}: not a slot"));
+            }
+        }
+        within("camo.cell_mm", i64::from(self.camo.cell_mm), 200, 8000)?;
+        within("camo.stretch_x", i64::from(self.camo.stretch_x), 500, 4000)?;
+        within("camo.warp_mm", i64::from(self.camo.warp_mm), 0, 4000)?;
+        within(
+            "camo.warp_cell_mm",
+            i64::from(self.camo.warp_cell_mm),
+            100,
+            8000,
+        )?;
+        pm("camo.split_low", self.camo.split_low)?;
+        pm("camo.split_high", self.camo.split_high)?;
+        if self.camo.split_low >= self.camo.split_high {
+            return Err("camo.split_low must be under camo.split_high".into());
+        }
+        within("camo.blend", i64::from(self.camo.blend), 1, 500)?;
+        for t in self.camo.tones {
+            for o in t {
+                within("camo.tones", i64::from(o), -80, 80)?;
+            }
+        }
+        for (n, c) in [
+            ("paint2", &self.paint2),
+            ("drift", &self.drift),
+            ("grain", &self.grain),
+        ] {
+            within(&format!("{n}.cell_mm"), i64::from(c.cell_mm), 20, 8000)?;
+            pm(&format!("{n}.amount"), c.amount)?;
+        }
+        let s = &self.streak;
+        within("streak.cell_xz_mm", i64::from(s.cell_xz_mm), 20, 2000)?;
+        within("streak.cell_y_mm", i64::from(s.cell_y_mm), 100, 8000)?;
+        pm("streak.max_ny", s.max_ny)?;
+        pm("streak.from", s.from)?;
+        within("streak.ramp", i64::from(s.ramp), 1, 1000)?;
+        pm("streak.strength", s.strength)?;
+        let h = &self.hatch_stain;
+        within("hatch_stain.radius_mm", i64::from(h.radius_mm), 50, 3000)?;
+        pm("hatch_stain.strength", h.strength)?;
+        pm("hatch_stain.min_ny", h.min_ny)?;
+        pm("hatch_stain.lid_min_ny", h.lid_min_ny)?;
+        within(
+            "hatch_stain.min_edge_mm",
+            i64::from(h.min_edge_mm),
+            10,
+            1000,
+        )?;
+        within("hatch_stain.group_mm", i64::from(h.group_mm), 10, 3000)?;
+        let c = &self.chip;
+        within("chip.width_mm", i64::from(c.width_mm), 5, 300)?;
+        within("chip.hard_cos", i64::from(c.hard_cos), 0, 1000)?;
+        within("chip.cell_mm", i64::from(c.cell_mm), 10, 2000)?;
+        within("chip.from", i64::from(c.from), 0, 1023)?;
+        within("chip.steel_from", i64::from(c.steel_from), 0, 1023)?;
+        within("chip.gate", i64::from(c.gate), 1, 1023)?;
+        pm("chip.strength", c.strength)?;
+        pm("dust.up_from", self.dust.up_from)?;
+        pm("dust.floor", self.dust.floor)?;
+        pm("soot.floor", self.soot.floor)?;
+        pm("dust.strength", self.dust.strength)?;
+        within("dust.cell_mm", i64::from(self.dust.cell_mm), 20, 4000)?;
+        let m = &self.mud;
+        within("mud.height_mm", i64::from(m.height_mm), 50, 3000)?;
+        within("mud.ragged_mm", i64::from(m.ragged_mm), 0, 2000)?;
+        pm("mud.strength", m.strength)?;
+        pm("mud.rubber_boost", m.rubber_boost)?;
+        within("mud.cell_mm", i64::from(m.cell_mm), 20, 4000)?;
+        pm("soot.strength", self.soot.strength)?;
+        for (p, r) in &self.soot.anchors {
+            if p.is_empty() {
+                return Err("soot.anchors: empty prefix".into());
+            }
+            within("soot.anchors radius", i64::from(*r), 20, 4000)?;
+        }
+        let a = &self.ao;
+        within("ao.reach_mm", i64::from(a.reach_mm), 100, 8000)?;
+        within("ao.offset_mm", i64::from(a.offset_mm), 1, 100)?;
+        within("ao.gain", i64::from(a.gain), 0, 4000)?;
+        pm("ao.floor", a.floor)?;
+        within("ao.cavity_reach_mm", i64::from(a.cavity_reach_mm), 10, 1000)?;
+        if a.cavity_reach_mm > a.reach_mm {
+            return Err("ao.cavity_reach_mm is longer than ao.reach_mm".into());
+        }
+        pm("ao.cavity_strength", a.cavity_strength)?;
+        pm("underside", self.underside)?;
+        Ok(())
+    }
+}

@@ -11,6 +11,7 @@
 //! - [`buildings`], [`objects`], [`stages`]: the structures of both factions, the mission
 //!   objects and rubble heaps, and the states derived from a finished structure (WP11.6c).
 //! - [`set`]: every model of set v5, sorted by file name.
+//! - [`paint`] (WP11.12a): the texture painter; one textured proof model, not part of set v5.
 //! - [`cutout`]: the restyled cutscene parts (two tones, a soft shade, a thin outline).
 //!
 //! Floating point appears only in basic operations (`+ - * /` and `sqrt`), which IEEE 754 rounds
@@ -23,6 +24,7 @@ pub mod glb;
 pub mod kit;
 pub mod models;
 pub mod objects;
+pub mod paint;
 pub mod palette;
 pub mod set;
 pub mod shade;
@@ -145,4 +147,25 @@ pub fn cutout_files() -> Vec<(String, Vec<u8>)> {
         }
     }
     out
+}
+
+/// Where the painted proof model goes, relative to the repository root (not part of set v5: nothing
+/// in the game loads it).
+pub const PAINTED_DIR: &str = "assets/source/vehicles_rust";
+
+/// The painted proof model (WP11.12a): the Meridian heavy tank of set v5 geometry with a texture,
+/// `(file name, bytes)`: the GLB and its base-colour atlas as a PNG.
+pub fn painted_files() -> Vec<(String, Vec<u8>)> {
+    let (model, p) = painted();
+    vec![
+        (format!("{}_painted.glb", model.stem), p.glb),
+        (format!("{}_painted.png", model.stem), p.png),
+    ]
+}
+
+/// The proof model and its painting, with the measured facts ([`paint::Stats`]).
+pub fn painted() -> (kit::Model, paint::Painted) {
+    let model = units::meridian_heavy_tank();
+    let p = paint::paint(&model, &paint::Config::shipped());
+    (model, p)
 }

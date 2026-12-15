@@ -1,0 +1,109 @@
+// The texture painter of tools/sf_model_gen (WP11.12a): every number that tunes what the painted
+// model looks like, in one place (PLAN section 5 rule 6). Read by `sf_model_gen::paint::Config`,
+// range-checked when it loads, shipped values pinned by `tools/sf_model_gen/tests/paint.rs`.
+// Lengths are millimetres, shares are per mille (1000 = all), colours are sRGB 0..255, noise cells
+// are the size of one noise lattice cell. Nothing here depends on a light direction: the painter
+// bakes only ambient occlusion and cavity (the light differs per mission, decision 15-12-2026).
+(
+    // The image: one square texture for the three levels, `gutter` texels round every chart, a
+    // `hidden_patch` square in the bottom-right corner for faces nobody sees (undersides), `dilate_steps`
+    // rings of colour pushed out of the charts so mip levels never read black.
+    side: 512,
+    gutter: 2,
+    hidden_patch: 6,
+    dilate_steps: 4,
+    // The colour of the hidden patch and of the texels no dilation reaches is the mean paint; the patch is this.
+    hidden_colour: (24, 22, 20),
+    seed: 11,
+    // false: every noise returns its middle value (used by the test that rotates a model).
+    noise: true,
+
+    // Charts: pieces of one node that face the same way share a layer when their rectangles keep
+    // `pad_mm` apart and the union of the layer is at most `union_permille` of the pieces' areas
+    // plus `union_slack_mm2`.
+    layer: (pad_mm: 40, union_permille: 1300, union_slack_mm2: 250000),
+    // Faces of the node `hull` that look in towards the middle, further than this from the axis,
+    // are hidden behind the skirts (inner track faces).
+    hide_inner_z_mm: 900,
+
+    // The team colour: a `team` face that points up (`n.y` at least `min_ny`) becomes the alpha mask
+    // (alpha 0 over this grey, shaded like the paint); a `team` face on a side is painted with the
+    // `side_slot` material instead.
+    team: (min_ny: 300, grey: (220, 220, 220), side_slot: "paint2"),
+
+    // Camouflage on the listed material slots: three tones close in lightness (offsets added to the
+    // slot colour), in patches of `cell_mm` (stretched `stretch_x` per mille along the length),
+    // edges blurred by `blend`; the noise value splits at `split_low` and `split_high`.
+    camo: (
+        slots: ["paint"],
+        cell_mm: 1500,
+        stretch_x: 1600,
+        warp_mm: 450,
+        warp_cell_mm: 1100,
+        split_low: 380,
+        split_high: 700,
+        blend: 70,
+        tones: ((0, 0, 0), (-30, 4, -30), (14, -14, -18)),
+    ),
+    // The second paint varies a little instead.
+    paint2: (cell_mm: 900, amount: 60),
+    // Slow tone drift over the whole surface and a fine grain, per mille either way.
+    drift: (cell_mm: 2600, amount: 90),
+    grain: (cell_mm: 140, amount: 45),
+    // Rain streaks on steep faces: noise stretched along Y, darker where it passes `from`.
+    streak: (cell_xz_mm: 70, cell_y_mm: 1100, max_ny: 600, from: 560, ramp: 180, strength: 260),
+    // A stain round every hatch: up to `strength` towards `colour` on faces that point up (`min_ny`),
+    // fading out at `radius_mm`.
+    // A hatch lid is a triangle of the recessed tone that points up (`lid_min_ny`) with an edge of at
+    // least `min_edge_mm` (bolt heads are smaller); one centre per `group_mm` cell.
+    hatch_stain: (
+        radius_mm: 520,
+        strength: 300,
+        colour: (52, 46, 38),
+        min_ny: 300,
+        lid_min_ny: 700,
+        min_edge_mm: 100,
+        group_mm: 300,
+    ),
+
+    // Chipped paint on convex hard edges: within `width_mm` of an edge whose faces meet sharper than
+    // `hard_cos` (per mille of the cosine), where the noise passes `from`; the deepest chips are steel.
+    chip: (
+        width_mm: 40,
+        hard_cos: 850,
+        cell_mm: 70,
+        from: 430,
+        colour: (92, 70, 56),
+        steel: (132, 128, 120),
+        steel_from: 760,
+        gate: 200,
+        strength: 900,
+    ),
+    // Dust on faces that point up (`n.y` over `up_from`), lighter than the paint.
+    dust: (up_from: 250, floor: 400, strength: 200, colour: (200, 186, 154), cell_mm: 300),
+    // Dust and mud from the ground up to `height_mm`, ragged by `ragged_mm`, more on rubber and in the
+    // dark of the occlusion.
+    mud: (
+        height_mm: 600,
+        ragged_mm: 220,
+        strength: 620,
+        rubber_boost: 380,
+        colour: (96, 80, 58),
+        cell_mm: 160,
+    ),
+    // Soot round the muzzle and exhaust anchors: nodes whose name starts with the prefix, `radius_mm`.
+    soot: (floor: 500, anchors: [("muzzle", 560), ("fx_smoke", 380)], strength: 760, colour: (26, 24, 22)),
+    // Ambient occlusion by rays on the model itself (no light direction): the weighted share of the
+    // rays that hit within `reach_mm`, times `gain`, darkens down to `floor`; the cavity is the same
+    // rays with the short reach `cavity_reach_mm`.
+    ao: (
+        reach_mm: 1400,
+        offset_mm: 12,
+        gain: 1700,
+        floor: 420,
+        cavity_reach_mm: 160,
+        cavity_strength: 300,
+    ),
+    // Faces that point down are darker by up to this much (the engine's own ground contact does the rest).
+    underside: 220,
+)
