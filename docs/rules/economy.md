@@ -808,9 +808,10 @@ the permille of each level is in `assets/config/ai_bonus.ron`.
   `--ai LEVEL` there; absent when no level was asked, so every older record reads and is written as before), and `load_game` puts it on
   every computer seat, so a replay in `sf_headless` has the same world and the same checksums as the game.
   A save file already names the AI level in its identity (section `I`), and the bonus is in the rules digest, so a save of
-  another level is refused (`save.md`). **Gap:** `sf_game --replay RECORD` plays the record on the level of `--ai` (a record has no
-  checksum to prove); a record of an unfair game replayed without `--ai unfair` has no bonus.
-* **Tests.** `sf_data` `ai_bonus` (the shipped table pinned as literals, a bad file is an error), `sf_bridge/tests/income_bonus.rs`
+  another level is refused (`save.md`). `sf_game --replay RECORD` takes the level from `game.ai_level` of the record and refuses an
+  `--ai` that contradicts it, so a record of an unfair game replays with its bonus.
+* **Tests.** `sf_game` `a_record_replays_at_the_level_it_was_played_at` and `the_runner_writes_the_ai_level_into_its_record`;
+  `sf_data` `ai_bonus` (the shipped table pinned as literals, a bad file is an error), `sf_bridge/tests/income_bonus.rs`
   (the list per computer player, the shipped table, the limit), `sf_headless/tests/ai_bonus.rs` (a record at a level, `--profiles`
   with the sites swapped, the save/load/replay/resume round trip and the refusals between a world with the bonus and one without),
   `sf_game` `runner::tests::the_unfair_level_gives_the_computer_player_its_income_bonus` (the game's `match_fresh`),

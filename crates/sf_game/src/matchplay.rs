@@ -117,7 +117,7 @@ pub fn configure(world: World, def: &MissionDef, defs: &UnitDefs) -> Result<Worl
     // `with_level`). Empty, so a no-op, for every level but unfair.
     let world = playfield::with_income_bonus_for(
         world,
-        &sf_bridge::income_bonus(def, &sf_data::ai_bonus::AiBonus::embedded()),
+        &sf_bridge::income_bonus(def, sf_data::ai_bonus::AiBonus::embedded()),
     );
     let world = playfield::with_production(world, defs);
     // WP6.4: the structures make and use power; a shortage slows building and production.

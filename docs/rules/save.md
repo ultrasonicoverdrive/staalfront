@@ -1936,5 +1936,5 @@ the match is built at the level of the identity (`--load` takes the level from t
 which holds the bonus. In `sf_headless` a scenario made from a record carries `game.ai_level` (a field of the record, absent for
 no level), which `load_game` puts on the seats, and the `savefile` write, `load`, `replay_log` and `resume` round trip is
 `tools/sf_headless/tests/ai_bonus.rs` `a_game_at_the_unfair_level_saves_loads_replays_and_resumes`, with both refusals (a save with
-the bonus onto a world without it and the other way round). The format stays 7. Not done: `sf_game --replay RECORD` of an unfair
-game takes the level from `--ai`, not from the record.
+the bonus onto a world without it and the other way round). The format stays 7. `sf_game --replay RECORD` takes the level from
+`game.ai_level` of the record and refuses a contradicting `--ai`.

@@ -65,16 +65,16 @@ fn the_shipped_table_gives_the_unfair_level_250_and_the_others_nothing() {
     let id = |k: usize| PlayerId(def.players[k].id);
     for other in ["easy", "normal", "hard"] {
         assert!(
-            income_bonus(&at(&def, [other, other]), &table).is_empty(),
+            income_bonus(&at(&def, [other, other]), table).is_empty(),
             "{other}"
         );
     }
     assert_eq!(
-        income_bonus(&at(&def, ["unfair", "hard"]), &table),
+        income_bonus(&at(&def, ["unfair", "hard"]), table),
         vec![(id(0), 250)]
     );
     assert_eq!(
-        income_bonus(&at(&def, ["unfair", "unfair"]), &table),
+        income_bonus(&at(&def, ["unfair", "unfair"]), table),
         vec![(id(0), 250), (id(1), 250)]
     );
 }

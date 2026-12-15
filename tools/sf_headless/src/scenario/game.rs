@@ -315,7 +315,7 @@ fn configure_tables(
     })?;
     // WP9.4b-2: the income bonus of the computer seats' levels, right after the money rules
     // (`matchplay::configure`). The list is empty for every level but unfair: then this changes nothing.
-    let bonus = sf_bridge::income_bonus(def, &sf_data::ai_bonus::AiBonus::embedded());
+    let bonus = sf_bridge::income_bonus(def, sf_data::ai_bonus::AiBonus::embedded());
     let world = then(world, |w| w.with_income_bonus(&bonus))?;
     let production = sf_bridge::production_table(defs).map_err(sim)?;
     let world = then(world, |w| {

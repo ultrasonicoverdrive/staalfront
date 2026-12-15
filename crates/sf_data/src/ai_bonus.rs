@@ -78,13 +78,16 @@ impl AiBonus {
         Ok(b)
     }
 
-    /// The shipped table.
+    /// The shipped table, parsed once and cached.
     ///
     /// # Panics
     ///
     /// Never for the file in the repository: a test reads it.
-    pub fn embedded() -> AiBonus {
-        AiBonus::from_ron(EMBEDDED_AI_BONUS).expect("the embedded ai_bonus.ron is valid")
+    pub fn embedded() -> &'static AiBonus {
+        static BONUS: std::sync::OnceLock<AiBonus> = std::sync::OnceLock::new();
+        BONUS.get_or_init(|| {
+            AiBonus::from_ron(EMBEDDED_AI_BONUS).expect("the embedded ai_bonus.ron is valid")
+        })
     }
 
     /// The bonus of the profile called `profile`, in permille; 0 for a profile that is not listed.
