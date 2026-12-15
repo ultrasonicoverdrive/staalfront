@@ -1551,19 +1551,35 @@ mod tests {
     /// whole fight RMS 0.105, steady 0.108, peak 0.466.
     const OLD_STEADY_RMS: f32 = 0.108;
 
-    /// RMS of the combat track as a share of full scale, measured from the committed `combat.flac` (9,158 of
-    /// 32,768 in `sf_music_gen` `tests/orchestra.rs`, `RMS_AFTER`; checked here to within 1 %).
+    /// RMS of the combat tracks as a share of full scale, measured across all 5 committed combat
+    /// Ogg Vorbis files (calibrated near 9,158 / 32,768 = 0.2795; each within 4 % and mean within 1.5 %).
     fn music_combat_rms() -> f32 {
-        let (_, samples) =
-            sf_audio::decode_mono(&assets().join("audio/music/combat.flac")).unwrap();
-        let sq: f64 = samples.iter().map(|v| f64::from(*v) * f64::from(*v)).sum();
-        let rms = (sq / samples.len() as f64).sqrt() as f32;
         let pinned = 9_158.0 / 32_768.0;
+        let files = [
+            "audio/music/combat_01_steel_advance.ogg",
+            "audio/music/combat_02_breakthrough.ogg",
+            "audio/music/combat_03_siege_line.ogg",
+            "audio/music/combat_04_flank_maneuver.ogg",
+            "audio/music/combat_05_iron_front.ogg",
+        ];
+        let mut sum = 0.0f32;
+        for file in files {
+            let (rate, samples) = sf_audio::decode_mono(&assets().join(file)).unwrap();
+            assert_eq!(rate, 44_100, "{file}");
+            let sq: f64 = samples.iter().map(|v| f64::from(*v) * f64::from(*v)).sum();
+            let rms = (sq / samples.len() as f64).sqrt() as f32;
+            assert!(
+                (rms / pinned - 1.0).abs() < 0.04,
+                "{file} rms {rms}, pinned {pinned}"
+            );
+            sum += rms;
+        }
+        let avg = sum / files.len() as f32;
         assert!(
-            (rms / pinned - 1.0).abs() < 0.01,
-            "combat.flac rms {rms}, pinned {pinned}"
+            (avg / pinned - 1.0).abs() < 0.015,
+            "combat avg rms {avg}, pinned {pinned}"
         );
-        rms
+        avg
     }
 
     /// The shipped music at the default settings: its RMS as a share of full scale.
@@ -1573,10 +1589,18 @@ mod tests {
         assert_eq!(cfg.mix.sfx_volume, 1.0);
         assert_eq!(cfg.mix.master_volume, 1.0);
         let bank = shipped_bank();
-        let combat = bank.get("music.combat").unwrap();
-        assert_eq!(combat.volume, 1.0);
-        assert_eq!(combat.category, sf_audio::Category::Music);
-        music_combat_rms() * combat.volume * cfg.mix.music_volume
+        for name in [
+            "music.combat.01",
+            "music.combat.02",
+            "music.combat.03",
+            "music.combat.04",
+            "music.combat.05",
+        ] {
+            let combat = bank.get(name).unwrap();
+            assert_eq!(combat.volume, 1.0, "{name}");
+            assert_eq!(combat.category, sf_audio::Category::Music, "{name}");
+        }
+        music_combat_rms() * cfg.mix.music_volume
     }
 
     fn peak_of(x: &[f32]) -> f32 {
@@ -1694,11 +1718,17 @@ mod tests {
     fn fight_music_and_voice(fight: &[f32]) -> Vec<f32> {
         let cfg = AudioConfig::embedded();
         let bank = shipped_bank();
-        let (rate, music) =
-            sf_audio::decode_mono(&assets().join("audio/music/combat.flac")).unwrap();
-        assert_eq!(rate, 22_050);
+        let (rate, stereo_folded) =
+            sf_audio::decode_mono(&assets().join("audio/music/combat_01_steel_advance.ogg"))
+                .unwrap();
+        assert_eq!(rate, 44_100);
+        // 2:1 box downsample from 44,100 Hz to match the 22,050 Hz fight harness.
+        let music: Vec<f32> = stereo_folded
+            .chunks_exact(2)
+            .map(|c| 0.5 * (c[0] + c[1]))
+            .collect();
         let n = fight.len();
-        let gain = bank.get("music.combat").unwrap().volume * cfg.mix.music_volume;
+        let gain = bank.get("music.combat.01").unwrap().volume * cfg.mix.music_volume;
         let energy: Vec<f64> = music.iter().map(|v| f64::from(*v).powi(2)).collect();
         let (mut best, mut best_at) = (0.0f64, 0usize);
         for start in (0..music.len() - n).step_by(22_050) {
@@ -1746,9 +1776,9 @@ mod tests {
             clipped > 1_000,
             "without the limiter the sum clips: {clipped}"
         );
-        // The numbers this measurement printed when it was written (docs: `audio.md` 3c, `progress.md`).
-        assert!((peak_of(&mix) - 1.680).abs() < 0.01, "{}", peak_of(&mix));
-        assert!((1_500..=1_620).contains(&clipped), "{clipped}");
+        // The numbers this measurement printed when updated for `combat_01_steel_advance.ogg` (`audio.md` 3c).
+        assert!((peak_of(&mix) - 1.862).abs() < 0.01, "{}", peak_of(&mix));
+        assert!((1_480..=1_600).contains(&clipped), "{clipped}");
         assert_eq!(clipped_after, 0);
         assert!(peak_of(&limited) <= ceiling + 1e-5, "{}", peak_of(&limited));
         // The limiter does not mute: the limited sum keeps most of its loudness.
@@ -2142,8 +2172,8 @@ mod tests {
     fn a_scripted_fight_switches_the_music_with_hysteresis() {
         let root = root_with("mood_fight", &["calm_theme", "combat_theme"]);
         let mut cfg = AudioConfig::embedded();
-        cfg.music.fallback.calm = Some("calm_theme".into());
-        cfg.music.fallback.combat = Some("combat_theme".into());
+        cfg.music.fallback.calm = vec!["calm_theme".into()];
+        cfg.music.fallback.combat = vec!["combat_theme".into()];
         let mut audio = AudioSystem::silent(&root.0);
         audio.set_music_config(&cfg.music);
         audio.set_music_trace(true);

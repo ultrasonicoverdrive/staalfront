@@ -63,20 +63,89 @@ pub struct MoodConfig {
 }
 
 /// Default music when no original Red Alert track is available for a mood:
-/// the name of a sound of the bank (a CC0 track), or `None` for silence.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+/// bank sound names (own tracks) played as a shuffled playlist, or empty for silence.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FallbackTracks {
-    pub calm: Option<String>,
-    pub combat: Option<String>,
+    #[serde(deserialize_with = "deserialize_fallback_list")]
+    pub calm: Vec<String>,
+    #[serde(deserialize_with = "deserialize_fallback_list")]
+    pub combat: Vec<String>,
+}
+
+fn deserialize_fallback_list<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct FallbackVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for FallbackVisitor {
+        type Value = Vec<String>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a track list, single track name, Some(track), or None")
+        }
+
+        fn visit_none<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(Vec::new())
+        }
+
+        fn visit_unit<E>(self) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(Vec::new())
+        }
+
+        fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            deserializer.deserialize_any(self)
+        }
+
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(vec![v.to_owned()])
+        }
+
+        fn visit_string<E>(self, v: String) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            Ok(vec![v])
+        }
+
+        fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+        where
+            A: serde::de::SeqAccess<'de>,
+        {
+            let mut out = Vec::with_capacity(seq.size_hint().unwrap_or(0));
+            while let Some(item) = seq.next_element::<String>()? {
+                out.push(item);
+            }
+            Ok(out)
+        }
+    }
+
+    deserializer.deserialize_any(FallbackVisitor)
 }
 
 impl FallbackTracks {
-    pub fn get(&self, mood: Mood) -> Option<&str> {
+    pub fn list(&self, mood: Mood) -> &[String] {
         match mood {
-            Mood::Calm => self.calm.as_deref(),
-            Mood::Combat => self.combat.as_deref(),
+            Mood::Calm => &self.calm,
+            Mood::Combat => &self.combat,
         }
+    }
+
+    pub fn get(&self, mood: Mood) -> Option<&str> {
+        self.list(mood).first().map(String::as_str)
     }
 }
 

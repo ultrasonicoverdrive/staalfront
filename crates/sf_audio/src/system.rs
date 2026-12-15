@@ -67,12 +67,16 @@ struct MusicState {
     current: Option<(Mood, Option<String>)>,
     /// A Red Alert track plays (so a volume change reaches it).
     ra_track: bool,
+    /// Auto-advance to another track when the running track finishes.
+    auto_advance: bool,
     fallback: FallbackTracks,
     shuffle: [Shuffle; 2],
+    fallback_shuffle: [Shuffle; 2],
     /// A track being decoded on a background thread.
     pending: Option<Pending>,
     /// Consecutive tracks that failed to decode, per mood.
     failures: [usize; 2],
+    fallback_failures: [usize; 2],
     /// Alternates, so only the running track and its fading predecessor are in memory.
     slot: u8,
     /// Warned about this track already.
@@ -83,9 +87,22 @@ struct MusicState {
     last_load: Option<MusicLoad>,
 }
 
+enum PendingKind {
+    Ra,
+    Fallback { looped: bool, volume: f32 },
+}
+
+struct TrackSpec {
+    ra_track: bool,
+    auto_advance: bool,
+    looped: bool,
+    gain: f32,
+}
+
 struct Pending {
     mood: Mood,
     name: String,
+    kind: PendingKind,
     rx: Receiver<Result<(StaticSoundData, Duration), String>>,
 }
 
@@ -111,13 +128,13 @@ impl MusicState {
             want: None,
             current: None,
             ra_track: false,
-            fallback: FallbackTracks {
-                calm: None,
-                combat: None,
-            },
+            auto_advance: false,
+            fallback: FallbackTracks::default(),
             shuffle: [Shuffle::new(0x2545_F491), Shuffle::new(0x9E37_79B1)],
+            fallback_shuffle: [Shuffle::new(0x517C_C1B7), Shuffle::new(0x2722_0A95)],
             pending: None,
             failures: [0; 2],
+            fallback_failures: [0; 2],
             slot: 0,
             warned: BTreeSet::new(),
             trace_on: false,
@@ -233,6 +250,10 @@ impl AudioSystem {
         self.music.shuffle = [
             Shuffle::new(lo ^ 0x2545_F491),
             Shuffle::new(hi ^ 0x9E37_79B1),
+        ];
+        self.music.fallback_shuffle = [
+            Shuffle::new(lo ^ 0x517C_C1B7),
+            Shuffle::new(hi ^ 0x2722_0A95),
         ];
     }
 
@@ -626,13 +647,14 @@ impl AudioSystem {
     pub fn set_music_config(&mut self, c: &MusicConfig) {
         self.crossfade = Duration::from_millis(u64::from(c.crossfade_ms));
         self.music.fallback = c.fallback.clone();
+        self.music.fallback_failures = [0; 2];
     }
 
     /// The music should sound like `mood`. Cheap to call every frame: it only
     /// does something when the mood changed or the running track ended. The
     /// track is one of the player's own Red Alert tracks of the mood (shuffled)
-    /// when "Use original Red Alert audio" is on, else the default music of
-    /// `audio.ron`, else there is silence.
+    /// when "Use original Red Alert audio" is on, else one of the mood's
+    /// configured fallback tracks (shuffled), else there is silence.
     pub fn set_music_mood(&mut self, mood: Mood) {
         self.music.want = Some(mood);
         self.drive_music();
@@ -678,33 +700,81 @@ impl AudioSystem {
                 }
                 Err(TryRecvError::Empty) | Ok(Ok(_)) if pend.mood != mood => {}
                 Ok(Ok((data, took))) => {
-                    self.music.failures[mood.index()] = 0;
-                    self.music.last_load = Some(MusicLoad {
-                        decode: took,
-                        frames: data.frames.len(),
-                    });
-                    self.start_ra_track(mood, &pend.name, data);
+                    match pend.kind {
+                        PendingKind::Ra => {
+                            self.music.failures[mood.index()] = 0;
+                            self.music.last_load = Some(MusicLoad {
+                                decode: took,
+                                frames: data.frames.len(),
+                            });
+                            let gain = self.effective_volume(Category::Music);
+                            self.start_decoded_track(
+                                mood,
+                                &pend.name,
+                                data,
+                                TrackSpec {
+                                    ra_track: true,
+                                    auto_advance: true,
+                                    looped: false,
+                                    gain,
+                                },
+                            );
+                        }
+                        PendingKind::Fallback { looped, volume } => {
+                            self.music.fallback_failures[mood.index()] = 0;
+                            let gain = self.bank.get(&pend.name).map_or_else(
+                                || volume * self.effective_volume(Category::Music),
+                                |def| self.base_gain(def, None),
+                            );
+                            self.start_decoded_track(
+                                mood,
+                                &pend.name,
+                                data,
+                                TrackSpec {
+                                    ra_track: false,
+                                    auto_advance: !looped,
+                                    looped,
+                                    gain,
+                                },
+                            );
+                        }
+                    }
                     return;
                 }
-                Ok(Err(e)) => {
-                    if self.music.warned.insert(pend.name.clone()) {
-                        eprintln!(
-                            "sf_audio: cannot play Red Alert track '{}': {e}; skipping",
-                            pend.name
-                        );
+                Ok(Err(e)) => match pend.kind {
+                    PendingKind::Ra => {
+                        if self.music.warned.insert(pend.name.clone()) {
+                            eprintln!(
+                                "sf_audio: cannot play Red Alert track '{}': {e}; skipping",
+                                pend.name
+                            );
+                        }
+                        self.music.failures[pend.mood.index()] += 1;
                     }
-                    self.music.failures[pend.mood.index()] += 1;
-                }
-                Err(TryRecvError::Disconnected) => {
-                    self.music.failures[pend.mood.index()] += 1;
-                }
+                    PendingKind::Fallback { .. } => {
+                        if self.music.warned.insert(pend.name.clone()) {
+                            eprintln!(
+                                "sf_audio: cannot play music track '{}': {e}; skipping",
+                                pend.name
+                            );
+                        }
+                        self.music.fallback_failures[pend.mood.index()] += 1;
+                        self.stats.failed += 1;
+                    }
+                },
+                Err(TryRecvError::Disconnected) => match pend.kind {
+                    PendingKind::Ra => self.music.failures[pend.mood.index()] += 1,
+                    PendingKind::Fallback { .. } => {
+                        self.music.fallback_failures[pend.mood.index()] += 1;
+                    }
+                },
                 Err(TryRecvError::Empty) => {}
             }
         }
         if self.player.is_none() && !self.music.trace_on {
             return;
         }
-        let ended = self.music.ra_track
+        let ended = self.music.auto_advance
             && self
                 .player
                 .as_ref()
@@ -740,7 +810,12 @@ impl AudioSystem {
             match spawned {
                 // The old track keeps playing until this one is decoded.
                 Ok(_) => {
-                    self.music.pending = Some(Pending { mood, name, rx });
+                    self.music.pending = Some(Pending {
+                        mood,
+                        name,
+                        kind: PendingKind::Ra,
+                        rx,
+                    });
                     self.music.current = None;
                 }
                 Err(e) => {
@@ -750,45 +825,92 @@ impl AudioSystem {
             }
             return;
         }
-        // No Red Alert track for this mood: the default music, or silence.
+        // No Red Alert track for this mood: shuffled fallback playlist, or silence.
         self.music.ra_track = false;
-        let fallback = self.music.fallback.get(mood).map(str::to_string);
-        match fallback.filter(|n| self.bank.get(n).is_some()) {
-            Some(n) => {
-                self.note_music(mood, &n);
-                self.play_music(&n);
-                self.music.current = Some((mood, Some(n)));
+        let playlist: Vec<(&str, &SoundDef)> = self
+            .music
+            .fallback
+            .list(mood)
+            .iter()
+            .filter_map(|n| self.bank.get(n).map(|d| (n.as_str(), d)))
+            .collect();
+        if !playlist.is_empty() && self.music.fallback_failures[mood.index()] < playlist.len() {
+            let i = self.music.fallback_shuffle[mood.index()]
+                .next(playlist.len())
+                .unwrap_or(0);
+            let (name_ref, def) = playlist[i];
+            let name = name_ref.to_string();
+            if self.player.is_none() {
+                // No output: record the choice, decode nothing.
+                self.note_music(mood, &name);
+                self.music.current = Some((mood, Some(name)));
+                return;
             }
-            None => {
-                // Silence: fade out whatever the previous mood left running.
-                self.stop_music();
-                self.music.current = Some((mood, None));
+            let looped = playlist.len() == 1 && def.looped;
+            let volume = def.volume;
+            let path = self.root.join(&def.file);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let spawned = std::thread::Builder::new()
+                .name("sf_audio music".into())
+                .spawn(move || {
+                    let t = Instant::now();
+                    let r = StaticSoundData::from_file(&path)
+                        .map(|d| (d, t.elapsed()))
+                        .map_err(|e| e.to_string());
+                    let _ = tx.send(r);
+                });
+            match spawned {
+                // The old track keeps playing until this one is decoded.
+                Ok(_) => {
+                    self.music.pending = Some(Pending {
+                        mood,
+                        name,
+                        kind: PendingKind::Fallback { looped, volume },
+                        rx,
+                    });
+                    self.music.current = None;
+                }
+                Err(e) => {
+                    eprintln!("sf_audio: cannot start the music loader ({e})");
+                    self.music.fallback_failures[mood.index()] = usize::MAX / 2;
+                }
             }
+            return;
         }
+        // Silence: fade out whatever the previous mood left running.
+        self.music.auto_advance = false;
+        self.stop_music();
+        self.music.current = Some((mood, None));
     }
 
-    fn start_ra_track(&mut self, mood: Mood, name: &str, data: StaticSoundData) {
+    fn start_decoded_track(
+        &mut self,
+        mood: Mood,
+        name: &str,
+        data: StaticSoundData,
+        spec: TrackSpec,
+    ) {
         let key = ra_key(&format!("music.{}", self.music.slot));
         self.music.slot ^= 1;
         let fade = self.crossfade;
-        let gain = self.effective_volume(Category::Music);
         let Some(p) = &mut self.player else { return };
         p.inject(key.clone(), data);
         let outcome = p.play_music(
             &Play {
                 name,
                 path: &key,
-                gain,
+                gain: spec.gain,
                 pan: 0.0,
                 rate: 1.0,
                 max_instances: 1,
-                looped: false,
+                looped: spec.looped,
             },
             fade,
         );
         self.record(Some(outcome));
         self.note_music(mood, name);
-        self.music.ra_track = outcome != Outcome::Failed;
+        self.music.ra_track = spec.ra_track && outcome != Outcome::Failed;
+        self.music.auto_advance = spec.auto_advance && outcome != Outcome::Failed;
         self.music.current = Some((mood, Some(name.to_string())));
     }
 
@@ -804,6 +926,9 @@ impl AudioSystem {
         self.music.pending = None;
         self.music.current = None;
         self.music.ra_track = false;
+        self.music.auto_advance = false;
+        self.music.failures = [0; 2];
+        self.music.fallback_failures = [0; 2];
         if !config.enabled {
             return;
         }
@@ -907,6 +1032,7 @@ impl AudioSystem {
         // The Red Alert tracks are known now: pick again (also after a default was chosen).
         self.music.current = None;
         self.music.failures = [0; 2];
+        self.music.fallback_failures = [0; 2];
     }
 
     // ---- helpers ----------------------------------------------------------
@@ -2024,7 +2150,7 @@ mod tests {
     /// Call the mood logic until it has started a track (the decode runs on a
     /// background thread).
     fn settle(s: &mut AudioSystem, mood: Mood) {
-        for _ in 0..500 {
+        for _ in 0..2000 {
             s.set_music_mood(mood);
             s.update();
             if s.music.pending.is_none() {
@@ -2074,14 +2200,15 @@ mod tests {
         let (d, _) = music_root("music_default", "(sounds: {})", 1, false);
         let mut s = mock_at(&d);
         let mut c = shipped_music();
-        c.fallback.calm = Some("calm_theme".into());
-        c.fallback.combat = Some("combat_theme".into());
+        c.fallback.calm = vec!["calm_theme".into()];
+        c.fallback.combat = vec!["combat_theme".into()];
         s.set_music_config(&c);
         s.set_music_trace(true);
-        s.set_music_mood(Mood::Calm);
+        settle(&mut s, Mood::Calm);
         assert_eq!(s.current_music(), Some("calm_theme"));
         s.set_music_mood(Mood::Calm); // nothing new
-        s.set_music_mood(Mood::Combat);
+        s.update();
+        settle(&mut s, Mood::Combat);
         assert_eq!(s.current_music(), Some("combat_theme"));
         assert_eq!(
             s.take_music_trace(),
@@ -2097,31 +2224,34 @@ mod tests {
             ]
         );
         // A name the bank does not have is silence, not an error.
-        c.fallback.calm = Some("not_in_the_bank".into());
+        c.fallback.calm = vec!["not_in_the_bank".into()];
         s.set_music_config(&c);
         s.set_music_mood(Mood::Calm);
         assert_eq!(s.current_music(), None, "the combat theme fades to silence");
         std::fs::remove_dir_all(d).ok();
     }
 
-    /// WP11.4b: the shipped `audio.ron` and the shipped bank, with no Red Alert files: the calm mood plays our own
-    /// `music.calm` and the combat mood `music.combat`, looped, in the Music category, and the first decode of
-    /// the real FLAC file on the calling thread is timed (printed).
+    /// WP11.4b: the shipped `audio.ron` and the shipped bank, with no Red Alert files: the calm and combat
+    /// playlists pick from our own 9 44.1 kHz stereo Ogg Vorbis tracks in the Music category, decoded on a
+    /// background thread.
     #[test]
     fn the_shipped_fallback_music_plays_per_mood_without_red_alert_files() {
         let mut s = mock_system();
-        s.set_music_config(&shipped_music());
+        let cfg = shipped_music();
+        s.set_music_config(&cfg);
         s.set_music_trace(true);
         let t = Instant::now();
-        s.set_music_mood(Mood::Calm);
+        settle(&mut s, Mood::Calm);
         let calm_load = t.elapsed();
-        assert_eq!(s.current_music(), Some("music.calm"));
+        let calm_pick = s.current_music().expect("a calm track plays").to_string();
+        assert!(cfg.fallback.calm.contains(&calm_pick), "{calm_pick}");
         let t = Instant::now();
-        s.set_music_mood(Mood::Combat);
+        settle(&mut s, Mood::Combat);
         let combat_load = t.elapsed();
-        assert_eq!(s.current_music(), Some("music.combat"));
+        let combat_pick = s.current_music().expect("a combat track plays").to_string();
+        assert!(cfg.fallback.combat.contains(&combat_pick), "{combat_pick}");
         println!(
-            "WP11.4b: first start of music.calm {calm_load:?}, of music.combat {combat_load:?} (decode on the calling thread)"
+            "WP11.4b: first start of {calm_pick} {calm_load:?}, of {combat_pick} {combat_load:?} (background decode)"
         );
         assert_eq!(s.stats().failed, 0);
         assert_eq!(
@@ -2129,19 +2259,31 @@ mod tests {
             vec![
                 MusicTrace {
                     mood: Mood::Calm,
-                    track: "music.calm".into()
+                    track: calm_pick,
                 },
                 MusicTrace {
                     mood: Mood::Combat,
-                    track: "music.combat".into()
+                    track: combat_pick,
                 },
             ]
         );
-        for name in ["music.calm", "music.combat"] {
+        for name in [
+            "music.calm.01",
+            "music.calm.02",
+            "music.calm.03",
+            "music.calm.04",
+            "music.combat.01",
+            "music.combat.02",
+            "music.combat.03",
+            "music.combat.04",
+            "music.combat.05",
+        ] {
             let def = s.bank.get(name).expect("in the shipped bank");
             assert_eq!(def.category, Category::Music, "{name}");
-            assert!(def.looped, "{name}");
+            assert!(!def.looped, "{name}");
             assert_eq!(def.max_instances, 1, "{name}");
+            let data = StaticSoundData::from_file(assets().join(&def.file)).expect(&def.file);
+            assert_eq!(data.sample_rate, 44_100, "{name}");
         }
     }
 
@@ -2187,7 +2329,7 @@ mod tests {
         );
         let mut s = mock_at(&d);
         let mut c = shipped_music();
-        c.fallback.calm = Some("calm_theme".into());
+        c.fallback.calm = vec!["calm_theme".into()];
         s.set_music_config(&c);
         ra_on(&mut s, &install);
         for _ in 0..500 {
@@ -2318,6 +2460,101 @@ mod tests {
             *gains.lock().unwrap(),
             vec![0.25],
             "the running track got the gain"
+        );
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn fallback_playlist_shuffles_without_repeats_and_advances_when_track_ends() {
+        let bank = r#"(sounds: {
+            "calm_a": (file: "audio/sfx/test_click.wav", category: Music, looped: false),
+            "calm_b": (file: "audio/sfx/test_click.wav", category: Music, looped: false),
+            "calm_c": (file: "audio/sfx/test_click.wav", category: Music, looped: false),
+            "solo_loop": (file: "audio/sfx/test_click.wav", category: Music, looped: true),
+        })"#;
+        let d = scratch("fallback_shuffle", bank);
+        let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let started = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let gains = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut s = AudioSystem::with_player(&d, fake(&ended, &started, &gains));
+        let mut c = shipped_music();
+        c.fallback.calm = vec!["calm_a".into(), "calm_b".into(), "calm_c".into()];
+        c.fallback.combat = vec!["solo_loop".into()];
+        s.set_music_config(&c);
+        for _ in 0..6 {
+            settle(&mut s, Mood::Calm);
+            ended.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        let seen = started.lock().unwrap().clone();
+        assert_eq!(seen.len(), 6, "{seen:?}");
+        assert!(seen.windows(2).all(|w| w[0] != w[1]), "{seen:?}");
+        for round in seen.chunks(3) {
+            let mut r = round.to_vec();
+            r.sort();
+            r.dedup();
+            assert_eq!(r.len(), 3, "{seen:?}");
+        }
+        ended.store(false, std::sync::atomic::Ordering::SeqCst);
+        settle(&mut s, Mood::Combat);
+        assert_eq!(s.current_music(), Some("solo_loop"));
+        assert!(!s.music.auto_advance);
+        for _ in 0..5 {
+            s.set_music_mood(Mood::Combat);
+            s.update();
+        }
+        assert_eq!(started.lock().unwrap().len(), 7);
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn music_volume_and_master_volume_reach_a_running_fallback_track() {
+        let bank = r#"(sounds: {
+            "calm_theme": (file: "audio/sfx/test_click.wav", volume: 0.5, category: Music, looped: true),
+        })"#;
+        let d = scratch("fallback_vol", bank);
+        let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let started = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let gains = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut s = AudioSystem::with_player(&d, fake(&ended, &started, &gains));
+        let mut c = shipped_music();
+        c.fallback.calm = vec!["calm_theme".into()];
+        s.set_music_config(&c);
+        settle(&mut s, Mood::Calm);
+        assert!(!s.music.ra_track);
+        assert_eq!(s.current_music(), Some("calm_theme"));
+        s.set_category_volume(Category::Music, 0.4);
+        s.set_master_volume(0.5);
+        let g = gains.lock().unwrap().clone();
+        assert_eq!(g.len(), 2, "{g:?}");
+        assert!((g[0] - 0.5 * 0.4).abs() < 1e-6, "{g:?}");
+        assert!((g[1] - 0.5 * 0.4 * 0.5).abs() < 1e-6, "{g:?}");
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn a_silent_system_records_fallback_music_without_decoding() {
+        let d = scratch("fallback_silent", THEME_BANK);
+        let mut s = AudioSystem::silent(&d);
+        let mut c = shipped_music();
+        c.fallback.calm = vec!["calm_theme".into()];
+        c.fallback.combat = vec!["combat_theme".into()];
+        s.set_music_config(&c);
+        s.set_music_trace(true);
+        s.set_music_mood(Mood::Calm);
+        s.set_music_mood(Mood::Combat);
+        assert!(s.music.pending.is_none());
+        assert_eq!(
+            s.take_music_trace(),
+            vec![
+                MusicTrace {
+                    mood: Mood::Calm,
+                    track: "calm_theme".into(),
+                },
+                MusicTrace {
+                    mood: Mood::Combat,
+                    track: "combat_theme".into(),
+                },
+            ]
         );
         std::fs::remove_dir_all(d).ok();
     }
