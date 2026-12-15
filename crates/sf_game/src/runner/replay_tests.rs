@@ -114,7 +114,7 @@ fn a_file_the_build_plays_differently_is_said_to_diverge() {
 /// holds at the record's last tick, and the verdict is `Unverified`: a record has no checksum.
 #[test]
 fn a_record_replays_tick_exact_through_the_game() {
-    let dir = scratch("record");
+    let dir = scratch("replay_record");
     let record = dir.join("play.ron");
     let end = 520;
     let mut first = runner(&format!("--match m1_ai --record {}", record.display()));
