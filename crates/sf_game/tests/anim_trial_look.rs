@@ -1,5 +1,5 @@
 //! The dev look entry of WP11.7e-2 (`--anim-trial`): with it one infantry role is drawn with the
-//! skinned trial rig, without it no role of the shipped look is skinned, and the definitions the
+//! skinned trial rig, without it only the Meridian rifleman of the shipped look is skinned (WP11.7f-1), and the definitions the
 //! simulation is built from are the same either way. CPU only.
 
 use std::path::PathBuf;
@@ -34,7 +34,7 @@ fn scene(defs: &UnitDefs) -> (Roster, Instancer) {
 }
 
 #[test]
-fn without_the_flag_no_role_is_skinned() {
+fn without_the_flag_only_the_meridian_rifleman_is_skinned() {
     let defs = UnitDefs::embedded();
     let (roster, instancer) = scene(&defs);
     for def in defs.units() {
@@ -42,9 +42,12 @@ fn without_the_flag_no_role_is_skinned() {
             let shape = roster
                 .shape_for(Kind(def.kind), faction)
                 .unwrap_or_else(|| panic!("{} has a look", def.id));
-            assert!(
-                instancer.skin_clips_of_shape(shape).is_none(),
-                "{} ({faction:?}) is skinned",
+            // WP11.7f-1: the MakeHuman rifleman of Meridian is the one skinned look of the shipped game.
+            let want = def.id == "rifleman" && faction == Some(Faction::Meridian);
+            assert_eq!(
+                instancer.skin_clips_of_shape(shape).is_some(),
+                want,
+                "{} ({faction:?})",
                 def.id
             );
         }
@@ -105,12 +108,12 @@ fn the_flag_changes_only_the_look_not_what_the_simulation_is_built_from() {
 
 #[test]
 fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
-    use sf_game::anim_book::trial_strides;
+    use sf_game::anim_book::model_strides;
     let look = AnimLook::embedded();
     let defs = UnitDefs::embedded();
     let trial = with_trial(&defs);
     let (roster, instancer) = scene(&trial);
-    let strides = trial_strides(&roster, &look);
+    let strides = model_strides(&roster, &look);
     // The scene has one skinned shape (all factions share the trial model), at the speed of `trial.model`.
     assert_eq!(strides.len(), 1, "{strides:?}");
     for (shape, v) in &strides {
@@ -129,20 +132,22 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
 }
 
 #[test]
-fn the_book_of_a_run_has_the_stride_of_the_trial_model_only_for_the_trial() {
+fn the_book_of_a_run_has_the_stride_of_every_model_that_has_one() {
     use sf_game::anim_book::new_book;
     let look = AnimLook::embedded();
     let defs = UnitDefs::embedded();
     let trial = with_trial(&defs);
     let (roster, _) = scene(&trial);
     let kind = Kind(defs.kind_of(&look.trial.role).unwrap());
-    let with = new_book(true, Some(&roster), 0.05);
-    let without = new_book(false, Some(&roster), 0.05);
-    let none = new_book(true, None, 0.05);
+    let book = new_book(Some(&roster), 0.05);
+    let none = new_book(None, 0.05);
     for faction in [None, Some(Faction::Meridian), Some(Faction::Veyran)] {
         let shape = roster.shape_for(kind, faction).unwrap();
-        assert_eq!(with.stride_of(shape), 2.8);
-        assert_eq!(without.stride_of(shape), look.stride_speed);
+        assert_eq!(book.stride_of(shape), 2.8);
         assert_eq!(none.stride_of(shape), look.stride_speed);
     }
+    // A role drawn with a rigid model keeps the default.
+    let other = Kind(defs.kind_of("rocket_trooper").unwrap());
+    let shape = roster.shape_for(other, Some(Faction::Meridian)).unwrap();
+    assert_eq!(book.stride_of(shape), look.stride_speed);
 }

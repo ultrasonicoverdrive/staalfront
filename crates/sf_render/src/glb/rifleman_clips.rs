@@ -13,7 +13,7 @@
 //! Read from the source (`assets/source/makehuman/meridian_rifleman.glb`, which is never changed): the 64 nodes
 //! with their names and bind transforms, the skin (53 joints of the MPFB2 `game_engine` rig, inverse bind
 //! matrices), the three level meshes with their UVs, joints and weights, and the one texture. Written: the
-//! same nodes, skin and meshes, **plus** a rifle in each of LOD0 and LOD1, **plus** the four clips, **plus**
+//! same nodes, skin and meshes, **plus** a rifle in each of LOD0, LOD1 and LOD2, **plus** the four clips, **plus**
 //! the texture with one patch of dark metal painted into an unused corner of it (the rifle's colour; the
 //! one material and the one texture stay one).
 //!
@@ -580,6 +580,16 @@ pub fn rifle_lod1() -> RifleMesh {
     m
 }
 
+/// The rifle of LOD2 (WP11.7f-1): the top face of the LOD1 box, one quad, 2 triangles. It is there so that the
+/// bounds of LOD2 are those of LOD0 (the rifle sets the length and the width of the figure's box; without it
+/// `sf_asset_check` warned `lod-size`, 0.44 m); at the sizes where LOD2 is drawn (a figure under 12 px) it is a
+/// dark sliver of a pixel along the arm.
+pub fn rifle_lod2() -> RifleMesh {
+    let mut m = RifleMesh::default();
+    m.cuboid([-0.30, 0.0, -0.025], [0.62, 0.075, 0.025], 0b00_0100);
+    m
+}
+
 /// The rotation that takes rifle space to the bind pose of the right hand: the barrel along the hand (towards
 /// the knuckles), up as near the world `+Y` as the hand allows.
 fn rifle_frame(rig: &Rig, side: Side) -> (Mat3, Vec3) {
@@ -1060,8 +1070,8 @@ fn painted_texture(rig: &Rig) -> Result<(Vec<u8>, u32), String> {
     Ok((out, w))
 }
 
-/// Triangle limits of the rifle per level (WP11.7f-0): LOD0 39 of the 40 allowed, LOD1 6, LOD2 none.
-pub const RIFLE_TRIANGLES: [usize; 3] = [39, 6, 0];
+/// Triangle limits of the rifle per level (WP11.7f-0): LOD0 39 of the 40 allowed, LOD1 6, LOD2 2 (a quad).
+pub const RIFLE_TRIANGLES: [usize; 3] = [39, 6, 2];
 
 /// Writes the new file from the bytes of the source.
 pub fn generate(source: &[u8]) -> Result<Vec<u8>, String> {
@@ -1078,7 +1088,7 @@ pub fn generate(source: &[u8]) -> Result<Vec<u8>, String> {
         .position(|&j| j == hand_r)
         .ok_or("hand_r is not a joint")? as u8;
     let (frame, origin) = rifle_placement(&rig);
-    let rifles = [Some(rifle_lod0()), Some(rifle_lod1()), None];
+    let rifles = [Some(rifle_lod0()), Some(rifle_lod1()), Some(rifle_lod2())];
     for (m, want) in rifles.iter().zip(RIFLE_TRIANGLES) {
         if m.as_ref().map_or(0, RifleMesh::triangles) != want {
             return Err("the rifle has another triangle count than RIFLE_TRIANGLES".into());

@@ -610,12 +610,8 @@ impl Runner {
         let sim = sim.map_err(|e| format!("cannot start the simulation thread: {e}"))?;
         let snap = sim.latest();
         let snap_over = snap.match_result().is_some();
-        // `--anim-trial`: the walk of the trial model is planted at the stride speed of its own file.
-        let anims = crate::anim_book::new_book(
-            options.anim_trial,
-            looks.roster(),
-            sim.period().as_secs_f64(),
-        );
+        // The walk of a skinned model is planted at the stride speed of its own file (`anim_look.ron`).
+        let anims = crate::anim_book::new_book(looks.roster(), sim.period().as_secs_f64());
         // `--save-at TICK FILE`: asked before the first tick runs, answered at the save point of that tick.
         let pending_save = options
             .save_at

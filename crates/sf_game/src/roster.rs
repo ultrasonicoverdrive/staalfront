@@ -133,6 +133,9 @@ pub struct Roster {
     variants: Vec<(u8, Shape)>,
     /// The glTF models of the roles, after the variants.
     pack: Option<LoadedPack>,
+    /// The file (a path relative to `assets/`, as in `unit_defs.ron`) of the model each model shape is drawn
+    /// with (WP11.7f-1): what `anim_look.ron` keys the stride speed of a skinned model by.
+    model_files: BTreeMap<u8, String>,
     /// The looks of a structure under construction, stage by stage (WP6.3), for the roles that can
     /// be built: one per stage of `stages`, in order, for the generic look and each faction look.
     stage_looks: BTreeMap<LookKey, Vec<RoleLook>>,
@@ -601,6 +604,7 @@ impl Roster {
             models,
             entries,
             warnings,
+            model_index,
             ..
         } = loader;
 
@@ -735,6 +739,13 @@ impl Roster {
                 all.icons = entries.iter().map(|e| e.1).collect();
                 all
             });
+        // The file of every model shape: the entry's model, found again by its index in the loader.
+        let mut model_files = BTreeMap::new();
+        for (i, (model, _)) in entries.iter().enumerate() {
+            if let Some(((path, _), _)) = model_index.iter().find(|(_, v)| **v == Some(*model)) {
+                model_files.insert((model_base + i) as u8, path.clone());
+            }
+        }
         let shadow_classes = defs
             .units()
             .iter()
@@ -749,6 +760,7 @@ impl Roster {
             faction_looks,
             variants,
             pack,
+            model_files,
             stage_looks,
             stages: stages.clone(),
             damage_looks,
@@ -899,6 +911,12 @@ impl Roster {
     pub fn style(&self, base: &Style) -> Style {
         base.with_variants(&self.variants)
             .expect("the shape count was checked when the roster was built")
+    }
+
+    /// The file of the glTF model that model shape `shape` is drawn with, a path relative to `assets/` (WP11.7f-1);
+    /// `None` for a placeholder shape.
+    pub fn model_file_of(&self, shape: u8) -> Option<&str> {
+        self.model_files.get(&shape).map(String::as_str)
     }
 
     /// The glTF models of the roles, drawn after the variants. `None` if no

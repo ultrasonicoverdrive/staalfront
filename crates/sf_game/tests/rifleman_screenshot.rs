@@ -3,7 +3,7 @@
 //! game's own camera at its start zoom.
 //!
 //! The scene is the one `--anim-trial` builds: the roster of `with_trial(UnitDefs)`, the book of the run
-//! (`anim_book::new_book`, so the stride speed comes through `trial_strides` exactly as in the runner), the
+//! (`anim_book::new_book`, so the stride speed comes through `model_strides` exactly as in the runner), the
 //! rifleman of the Meridian look, and a walker that moves at the speed the simulation gives the rifleman
 //! (`speed_per_tick`, 2.8 m/s). Slots: 1 idle, 2 walks, 3 fires, 4 died at `DIED_FIRST` (held), 5 dies at
 //! `DIED_LATER` (half way). Everything else is the production path (`AnimBook::feed`, `on_fire`,
@@ -94,8 +94,8 @@ fn trial() -> Trial {
     let mut shadows = ShadowLook::embedded();
     shadows.enabled = false;
     inst.set_shadow_look(shadows);
-    // The book of the run: the stride speed arrives through `trial_strides`, not by hand.
-    let book = new_book(true, Some(&roster), TICK);
+    // The book of the run: the stride speed arrives through `model_strides`, not by hand.
+    let book = new_book(Some(&roster), TICK);
     Trial {
         inst,
         book,

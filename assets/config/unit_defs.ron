@@ -249,7 +249,7 @@
             weapons: ["rifle"],
             model: Shape(Cone), strategic_icon: Circle,
             models: {
-                Meridian: Glb("set_v3/meridian_rifleman.glb"),
+                Meridian: Glb("dev_anim_v1/meridian_rifleman_anim.glb"),
                 Veyran: Glb("set_v3/veyran_rifleman.glb"),
             },
             icon: "rifleman",

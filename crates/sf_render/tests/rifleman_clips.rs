@@ -611,10 +611,10 @@ fn the_rifle_is_rigid_on_the_right_hand_and_inside_the_budget() {
         let tris = rd.read_indices().unwrap().into_u32().count() / 3;
         (joints, weights, uvs, tris)
     };
-    // Budget of the infantry class (1,500 / 250 / 60) and the rifle's own limits (40 / 6 / 0).
+    // Budget of the infantry class (1,500 / 250 / 60) and the rifle's own limits (40 / 6 / 2).
     let mut totals = Vec::new();
     for (level, (extra, own_limit, budget)) in
-        [(39usize, 40usize, 1500usize), (6, 6, 250), (0, 0, 60)]
+        [(39usize, 40usize, 1500usize), (6, 6, 250), (2, 2, 60)]
             .into_iter()
             .enumerate()
     {
@@ -636,8 +636,8 @@ fn the_rifle_is_rigid_on_the_right_hand_and_inside_the_budget() {
         }
         totals.push(b_t);
     }
-    assert_eq!(totals, vec![1499, 250, 57]);
-    assert_eq!(rc::RIFLE_TRIANGLES, [39, 6, 0]);
+    assert_eq!(totals, vec![1499, 250, 59]);
+    assert_eq!(rc::RIFLE_TRIANGLES, [39, 6, 2]);
     // One material, one texture.
     assert_eq!(out.document.materials().count(), 1);
     assert_eq!(out.document.textures().count(), 1);

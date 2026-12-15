@@ -721,7 +721,7 @@ fn a_role_can_have_a_model_per_faction() {
     let rifleman = get("rifleman");
     assert_eq!(
         rifleman.model_for(Some(Faction::Meridian)),
-        &glb("set_v3/meridian_rifleman.glb")
+        &glb("dev_anim_v1/meridian_rifleman_anim.glb")
     );
     assert_eq!(
         rifleman.model_for(Some(Faction::Veyran)),
@@ -819,9 +819,16 @@ fn every_role_is_wired_to_its_art_set() {
                 "set_v4"
             }
         };
+        // WP11.7f-1: the Meridian rifleman is the animated MakeHuman figure (the first of the infantry set that
+        // follows); every other look is its set's file.
+        let meridian = if id == "rifleman" {
+            "dev_anim_v1/meridian_rifleman_anim.glb".to_owned()
+        } else {
+            format!("{}/meridian_{id}.glb", set("meridian"))
+        };
         assert_eq!(
             def.model_for(Some(Faction::Meridian)),
-            &glb(&format!("{}/meridian_{id}.glb", set("meridian"))),
+            &glb(&meridian),
             "{id}"
         );
         assert_eq!(

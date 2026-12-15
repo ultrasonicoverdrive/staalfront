@@ -58,36 +58,25 @@ pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
     out
 }
 
-/// The stride speed of every shape the trial look draws with its model: the entry of `stride_speeds` of
-/// `anim_look.ron` for `trial.model`, for the shape of the trial role of every faction (and the generic one).
-/// Empty for a roster that has no such role.
-pub fn trial_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
-    let stride = look.stride_speed_of(&look.trial.model);
-    let mut out: Vec<(u8, f32)> = roster
-        .looks()
-        .filter(|(_, l)| l.id == look.trial.role)
-        .map(|(_, l)| (l.shape, stride))
-        .collect();
-    out.extend(
-        roster
-            .faction_looks()
-            .filter(|(_, _, l)| l.id == look.trial.role)
-            .map(|(_, _, l)| (l.shape, stride)),
-    );
-    out
+/// The stride speed of every model shape whose file has an entry in `stride_speeds` of `anim_look.ron` (WP11.7f-1:
+/// every skinned model, whichever role and faction draws it; before, only the role of `--anim-trial`). A shape
+/// without an entry is not listed and walks at `stride_speed`. Empty for a roster without models.
+pub fn model_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
+    (0..=u8::MAX)
+        .filter_map(|shape| {
+            let file = roster.model_file_of(shape)?;
+            look.stride_speeds.get(file).map(|&s| (shape, s))
+        })
+        .collect()
 }
 
-/// The book of a run: the shipped look, and with `--anim-trial` (`anim_trial`) the stride speed of the
-/// trial model for the shapes of the trial role ([`trial_strides`]). The runner builds its book here.
-pub fn new_book(
-    anim_trial: bool,
-    roster: Option<&crate::roster::Roster>,
-    tick_seconds: f64,
-) -> AnimBook {
+/// The book of a run: the shipped look and the stride speed of every model that has its own
+/// ([`model_strides`]). The runner builds its book here.
+pub fn new_book(roster: Option<&crate::roster::Roster>, tick_seconds: f64) -> AnimBook {
     let look = AnimLook::embedded();
     let mut book = AnimBook::new(look.clone(), tick_seconds);
-    if anim_trial && let Some(roster) = roster {
-        book.set_strides(trial_strides(roster, &look));
+    if let Some(roster) = roster {
+        book.set_strides(model_strides(roster, &look));
     }
     book
 }
