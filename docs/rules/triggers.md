@@ -1,4 +1,4 @@
-# Triggers in the simulation (WP10.2a, WP10.2b, WP10.2e)
+# Triggers in the simulation (WP10.2a, WP10.2b, WP10.2e, WP10.3a)
 
 A mission's triggers (`mission.md`) run in `sf_sim::triggers`. This file is the rule for the runtime. WP10.2a
 is the core, WP10.2b the events that read the world (zones, named objects, `Destroyed`, `AllDestroyed`,
@@ -159,6 +159,86 @@ object, which look at the state and not at the moment.
 * `AddVariable { variable, amount }`: the result is clamped to ±1,000,000 (`MAX_VALUE`). It never wraps and
   never panics.
 * `Win(player)`, `Lose(player)` (WP10.2d): see *Verdicts* below.
+* `Destroy(object)`, `ForceTrigger(trigger)`, `Message(text)`, `RevealZone { zone, player }`,
+  `CameraTo { zone, player }` (WP10.3a): see *The actions of WP10.3a* below.
+
+## The actions of WP10.3a
+
+Decisions of WP10.3a (orchestrator split 15-12-2026: 10.3a are the actions without teams, 10.3b the teams).
+Tests: `crates/sf_sim/src/triggers/tests/actions.rs`, the scenario `trigger_actions`
+(`tools/sf_headless/tests/trigger_missions.rs`) and the game (`crates/sf_game/src/runner/trigger_tests.rs`).
+
+**What runs when.** In the pass the actions run in file order, as before. An action that only writes
+the trigger state (variables, `ForceTrigger`) or a note for the host (`Message`, `CameraTo`) or a verdict
+acts in the pass. An action that **changes the world** (`Destroy`, `RevealZone`) is collected in the pass
+and carried out **after** it, in the order the actions ran (forced triggers included), before
+`evaluate_match`. So every event of a pass reads the world as it was at the start of the pass (the rule the
+old "Still missing" asked for), and a `Destroy` is seen by the events in the **next** pass.
+
+* **`Destroy(object)`.** After the pass the bound entity of the named object, if it is still alive, dies
+  through the death path of the weapons (`World::destroy_by_trigger`, which shares the steps of `reap`):
+  its hit points go to 0, a death joins the report of the tick (`World::deaths`, sorted again by place),
+  a wreck or rubble is left as the destruction rules say, the owner's tally counts a loss, there is **no
+  killer** (no shooter hurt it), and the cells are freed through `despawn`. In a world without destruction
+  rules, or for an entity without a unit table entry, it is removed plainly (no wreck, no death in the
+  report). An object that is gone, or was never bound, is left alone; two `Destroy`s of one object in a tick
+  destroy it once (`destroy_kills_after_the_pass_and_the_events_see_it_in_the_next`). `Destroyed` fires in
+  the next tick. The goals see it in the same tick (the outcome check comes after).
+  **`AllDestroyed` after a `Destroy`.** `despawn` sets the scratch flag `changed`, but after the pass, where
+  it must be false between steps (it is not saved). So the stage clears it again and instead makes a look
+  in the tick after any trigger that has a `Destroy` fired: `fired > 0` and `since == tick - 1`, both
+  saved state, so a restored world looks too (`all_destroyed_looks_in_the_tick_after_a_destroy`). A look
+  is always the true answer, so an extra look (the object was already gone) changes nothing.
+* **`ForceTrigger(trigger)`.** Decision: **in the same pass, right after the forcing trigger**. When a
+  trigger has run all its actions, the triggers it forced run from a queue, first in first out; what they
+  force joins the end of the queue. A forced trigger runs its actions as if it fired: its events and
+  conditions are not looked at, `fired` goes up, `pending` is cleared, `since` becomes the tick, its `Time`
+  levels are cleared, and a `Once` trigger is **done**. **A trigger fires at most once per pass** (by its
+  events or by force): a forced trigger that is already done, or that already fired in this pass, is
+  skipped, and one that was forced is not evaluated again later in the same pass (its levels are looked at
+  in the next pass). So a trigger that forces itself, or a cycle, ends after at most 256 firings, the same
+  way on every machine (`force_trigger_runs_after_the_forcing_trigger_once_per_pass`,
+  `a_trigger_that_forces_itself_fires_once_per_tick`). A forced trigger earlier in the file than the forcing
+  one runs too.
+* **`Message(text)`.** `text` is an index; the simulation has no strings. The bridge numbers the `Message`
+  actions of the file trigger after trigger, action after action (`sf_bridge::mission_messages` gives the
+  texts in that order; the same text twice is two numbers). Running it changes nothing in the world: it
+  adds a `TriggerNote::Message { tick, text }` to the notes of the step (`World::trigger_notes`).
+* **`CameraTo { zone, player }`.** The same: a `TriggerNote::Camera { tick, zone, player }`, nothing else.
+  The game moves the camera of the local player to the middle of the zone; a note for another player is
+  ignored by that host.
+* **`RevealZone { zone, player }`.** Decision (10.2e left it to 10.3): the zone's cells inside the map are
+  marked **explored** for the player, for good, through the vision's own `explore` (`World::reveal_cells`).
+  The shroud is lifted: the cells show as fog until a disc of the player covers them, and explored never
+  shrinks, so the reveal lasts. Visible is not touched (it is the count of discs), so the targeting gate
+  does not change. The player's picture version goes up in the **next** vision pass (a pass bumps it at
+  most once per tick, which the save checks), so a host redraws one tick later; a player that never had a
+  picture gets one with version 1, as the pass that makes a player gives it, and saves
+  (`reveal_for_a_player_without_objects_saves`). In a world without vision rules it does nothing (every
+  cell is visible there). The vision audit allows it: explored may hold more than the discs make.
+
+**The notes.** `World::trigger_notes()` is the list of the last step, in the order the actions ran. It is
+**not state**: made again by every run of the stage, empty in a step where the stage does not run, not
+hashed and not saved (it follows from the hashed rules and trigger state; a restored world has none until
+its next step). Decision on the hash: only the index of a message and the zone and player of a camera move
+are hashed, as part of the rules digest; the texts are the host's.
+
+**Hash.** Rules hash tags: `Destroy` 4 and the object (`u32`), `ForceTrigger` 5 and the trigger (`u32`),
+`Message` 6 and the text index (`u32`), `RevealZone` 7, zone (`u32`) and player (`u8`), `CameraTo` 8, zone
+and player (`the_bytes_of_the_new_actions_in_the_rules_hash_are_pinned`). Tags 0 to 3 are as before, and
+nothing new is in section `t` or the save: no existing pin moved.
+
+**Checks.** `TriggerRules::new` refuses a `Destroy` of an object it does not have (`UnknownObject`), a
+`ForceTrigger` of a trigger it does not have (`UnknownTrigger`, new) and a `RevealZone`/`CameraTo` of a
+zone it does not have (`UnknownZone`). Players are not checked (as before); the bridge refuses a player the
+mission does not list.
+
+**Hosts.** `sf_headless` writes every note of a run to the log as `trigger_notes` (a message with its index
+and text, a camera move with zone and player; only when there are any, so other logs keep their shape) and
+prints them as `note:` lines. The game takes the notes from a lossless queue of the sim thread
+(`SimHandle::drain_notes`, at most 256 waiting, the oldest dropped) once per frame
+(`crate::mission_notes::MissionView`): a message stands in a panel at the top middle for `show_ms`, at
+most `max_lines` at once, the look in `assets/config/mission_look.ron`; the panel is not saved.
 
 ## Verdicts: `Win` and `Lose` (WP10.2d)
 
@@ -260,9 +340,10 @@ simulation: `EnterZone { zone, player }`, `Time` counts from arming, `MoneyAtLea
 * A mission without zones, variables, triggers and named objects gives `Ok(None)`: no section `t`, no pin moves.
   A mission with only a named object or a zone does give rules (and so a world with section `t`).
 * **Refused at world build**, naming the trigger (`triggers[i] "name"`) and the part: teams (any), the condition
-  `TeamAlive`, and the actions `Message`, `SpawnTeam`, `DisbandTeam`, `RevealZone`, `CameraTo`, `Destroy` and
-  `ForceTrigger`. They are WP10.3; a trigger must never be silently dead. `RevealZone` has no player field yet
-  (10.3 decides who sees); the old "for the trigger's owner" is gone with the owner. A player that the mission does
+  `TeamAlive`, and the actions `SpawnTeam` and `DisbandTeam`. They are WP10.3b; a trigger must never be silently
+  dead. (Until WP10.3a `Message`, `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger` were refused here too; they
+  now compile: a message to its number, `ForceTrigger` to the trigger's index in the file, `RevealZone` and
+  `CameraTo` with the player the file names since WP10.3a.) A player that the mission does
   not list is refused with its number (the file check refuses it too; a hand-built `MissionDef` goes through the
   bridge).
 * `mission_rules` (the goals) no longer refuses triggers or teams; `mission_triggers` does.
@@ -295,7 +376,9 @@ Two pinned scenarios (`trigger_hold`, `trigger_ford`; tests `tools/sf_headless/t
 
 ## Still missing
 
-* **WP10.3**: every other action, and teams. An action that changes the world (`Destroy`, `SpawnTeam`) takes
-  effect **after** the pass: the world events are read live during the pass, which equals sampling them at its
-  start only because no action of 10.2 changes what an event reads.
+* **WP10.3b**: teams (`teams`, `TeamAlive`, `SpawnTeam`, `DisbandTeam`, team orders); `sf_bridge` refuses them
+  at world build, naming the trigger and the part. `SpawnTeam` changes the world and takes effect after the
+  pass, like `Destroy`.
+* The start cutscene and the victory/defeat screens of the PLAN line of WP10.3 are not in 10.3a (PLAN.md,
+  phase 10, note of 15-12-2026).
 * (WP10.1c paid its three debts: the game and `scenario/game.rs` give the world its trigger rules, and every path refuses an unbound named object.)
