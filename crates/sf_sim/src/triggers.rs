@@ -188,6 +188,61 @@ pub enum Action {
     Win(PlayerId),
     /// The player is defeated in this tick (WP10.2d). Same requirements as [`Action::Win`].
     Lose(PlayerId),
+    /// Destroys the named object if it still stands (WP10.3a): **after the pass**, through the death
+    /// path of the weapons (a wreck or rubble, a death in the report, a loss in the tally, no
+    /// killer). A `Destroyed` event sees it gone in the next pass. An object that is gone (or was
+    /// never bound) is left alone. In a world without destruction rules it is removed without a
+    /// wreck.
+    Destroy(u16),
+    /// Fires the trigger with this index as if its events had happened and its conditions held
+    /// (WP10.3a): in the same pass, right after the trigger that forced it (a queue, first in first
+    /// out). A trigger fires at most once per pass, so a trigger that forces itself or a cycle ends;
+    /// a `Once` trigger that is done is not fired again, and one that is forced is done.
+    ForceTrigger(u16),
+    /// A message for the host (WP10.3a): the index of a text the host keeps
+    /// (`sf_bridge::mission_messages`). Changes nothing in the world; it appears in
+    /// [`World::trigger_notes`] for the tick.
+    Message(u16),
+    /// Marks the cells of the zone (inside the map) explored for the player, for good (WP10.3a):
+    /// the shroud is lifted, the cells show as fog. After the pass. Nothing in a world without vision
+    /// rules (where everything is visible).
+    RevealZone {
+        /// The index of the zone.
+        zone: u16,
+        /// Who sees it.
+        player: PlayerId,
+    },
+    /// Asks the host to move the camera of the player to the zone (WP10.3a). Changes nothing in the
+    /// world; it appears in [`World::trigger_notes`] for the tick.
+    CameraTo {
+        /// The index of the zone.
+        zone: u16,
+        /// Whose camera.
+        player: PlayerId,
+    },
+}
+
+/// What a trigger told the host in a tick (WP10.3a): read with [`World::trigger_notes`] after the
+/// step. Not state: made again by every run of the stage (empty in a tick it does not run), not
+/// hashed (it follows from the hashed rules and state) and not saved.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum TriggerNote {
+    /// [`Action::Message`].
+    Message {
+        /// The tick of the step.
+        tick: Tick,
+        /// The index of the text.
+        text: u16,
+    },
+    /// [`Action::CameraTo`].
+    Camera {
+        /// The tick of the step.
+        tick: Tick,
+        /// The index of the zone.
+        zone: u16,
+        /// Whose camera.
+        player: PlayerId,
+    },
 }
 
 /// A rectangle of cells, both corners included: `min` is the north-west cell, `max` the south-east.
@@ -288,8 +343,13 @@ pub enum TriggerError {
         /// The trigger.
         trigger: usize,
     },
-    /// An event or condition names an object the rules do not have.
+    /// An event, condition or action names an object the rules do not have.
     UnknownObject {
+        /// The trigger.
+        trigger: usize,
+    },
+    /// A `ForceTrigger` names a trigger the rules do not have (WP10.3a).
+    UnknownTrigger {
         /// The trigger.
         trigger: usize,
     },
@@ -396,6 +456,26 @@ impl TriggerRules {
                     Action::AddVariable { variable, amount } => (variable, amount),
                     // The player is checked against the match rules by `World::with_triggers`.
                     Action::Win(_) | Action::Lose(_) => continue,
+                    // Any index: the host keeps the texts.
+                    Action::Message(_) => continue,
+                    Action::Destroy(object) => {
+                        if !known_object(object) {
+                            return Err(TriggerError::UnknownObject { trigger });
+                        }
+                        continue;
+                    }
+                    Action::ForceTrigger(other) => {
+                        if usize::from(other) >= triggers.len() {
+                            return Err(TriggerError::UnknownTrigger { trigger });
+                        }
+                        continue;
+                    }
+                    Action::RevealZone { zone, .. } | Action::CameraTo { zone, .. } => {
+                        if !known_zone(zone) {
+                            return Err(TriggerError::UnknownZone { trigger });
+                        }
+                        continue;
+                    }
                 };
                 if !known(variable) {
                     return Err(TriggerError::UnknownVariable { trigger });
@@ -568,6 +648,30 @@ impl TriggerRules {
                         h.write_u8(3);
                         h.write_u8(player.0);
                     }
+                    // Tags 4 to 8 (WP10.3a). The text of a message is the host's, only its index
+                    // is hashed.
+                    Action::Destroy(object) => {
+                        h.write_u8(4);
+                        h.write_u32(u32::from(object));
+                    }
+                    Action::ForceTrigger(other) => {
+                        h.write_u8(5);
+                        h.write_u32(u32::from(other));
+                    }
+                    Action::Message(text) => {
+                        h.write_u8(6);
+                        h.write_u32(u32::from(text));
+                    }
+                    Action::RevealZone { zone, player } => {
+                        h.write_u8(7);
+                        h.write_u32(u32::from(zone));
+                        h.write_u8(player.0);
+                    }
+                    Action::CameraTo { zone, player } => {
+                        h.write_u8(8);
+                        h.write_u32(u32::from(zone));
+                        h.write_u8(player.0);
+                    }
                 }
             }
         }
@@ -617,6 +721,11 @@ pub(crate) struct Triggers {
     /// Scratch: false between steps, not hashed, not saved. `AllDestroyed` scans only while it is
     /// set (and at the first evaluation).
     pub(crate) changed: bool,
+    /// What the stage told the host in the last step (WP10.3a, `Message`, `CameraTo`). Scratch: made
+    /// again by every run of the stage, not hashed, not saved.
+    pub(crate) notes: Vec<TriggerNote>,
+    /// Derived from the rules (WP10.3a): per trigger, whether it has a `Destroy` action.
+    pub(crate) destroys: Vec<bool>,
     /// Test only: the tick and the number of live entities at each run of the stage, to show
     /// where the stage sits in the step. Not state, not hashed.
     #[cfg(test)]
@@ -644,6 +753,10 @@ impl PartialEq for Triggers {
             evaluated,
             // Scratch, false between steps.
             changed: _,
+            // Scratch of the step (WP10.3a): made by every run of the stage.
+            notes: _,
+            // Derived from the rules: which triggers have a `Destroy`.
+            destroys: _,
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
@@ -674,6 +787,12 @@ impl Triggers {
             bound: vec![None; rules.objects.len()],
             evaluated: false,
             changed: false,
+            notes: Vec::new(),
+            destroys: rules
+                .triggers
+                .iter()
+                .map(|t| t.actions.iter().any(|a| matches!(a, Action::Destroy(_))))
+                .collect(),
             rules,
             #[cfg(test)]
             probe: Vec::new(),
@@ -699,6 +818,10 @@ impl Triggers {
             evaluated,
             // Scratch, false between steps.
             changed: _,
+            // Scratch of the step (WP10.3a): made by every run of the stage.
+            notes: _,
+            // Derived from the rules: which triggers have a `Destroy`.
+            destroys: _,
             // Test only, not state.
             #[cfg(test)]
                 probe: _,
@@ -894,6 +1017,13 @@ impl World {
         })
     }
 
+    /// What the triggers told the host in the last step (`Message`, `CameraTo`), in the order the
+    /// actions ran (WP10.3a). Empty without trigger rules and in a step where the stage did not run.
+    /// Not state: a restored world has none until its next step.
+    pub fn trigger_notes(&self) -> &[TriggerNote] {
+        self.triggers.as_ref().map_or(&[], |t| &t.notes)
+    }
+
     /// The entity the named object `index` was bound to; `None` if it could not be bound, before the
     /// first step, or if there is no such object. The id can be stale (the object is destroyed).
     pub fn trigger_object(&self, index: usize) -> Option<EntityId> {
@@ -1000,6 +1130,7 @@ impl World {
         {
             if let Some(t) = self.triggers.as_deref_mut() {
                 t.changed = false;
+                t.notes.clear();
             }
             return;
         }
@@ -1017,6 +1148,8 @@ impl World {
             bound,
             evaluated,
             changed,
+            notes,
+            destroys,
             #[cfg(test)]
                 probe: _,
             #[cfg(test)]
@@ -1024,17 +1157,21 @@ impl World {
             #[cfg(test)]
             walks,
         } = &mut *t;
+        notes.clear();
         // `AllDestroyed` asks the world only when `note_loss`/`note_gain` set `changed`, and at the
-        // first evaluation.
-        let look = *changed || !*evaluated;
+        // first evaluation. A `Destroy` runs after the pass, where it cannot set `changed` for the
+        // next one (the flag is scratch, false between steps); so a look is also made in the tick
+        // after a trigger with a `Destroy` fired, which the saved state (`fired`, `since`) tells.
+        let after_destroy = tick.0 > 0
+            && state
+                .iter()
+                .zip(destroys.iter())
+                .any(|(s, &d)| d && s.fired > 0 && s.since.0 == tick.0 - 1);
+        let look = *changed || !*evaluated || after_destroy;
         let mut asked = PlayerSet::default();
         let mut nothing_left = PlayerSet::default();
         // The zones some armed trigger watches. Only then are the units walked, once.
         let mut watch: Option<ZoneWatch> = None;
-        // The verdicts of this tick, in file order (`Win`, `Lose`). Not state: made empty here, handed
-        // to the outcome at the end of the stage, which decides on them in the same step (no
-        // `evaluate_match` is skipped between the two), so nothing of it crosses a tick.
-        let mut rulings: Vec<Ruling> = Vec::new();
         for (trigger, st) in rules.triggers.iter().zip(state.iter()) {
             if st.done {
                 continue;
@@ -1055,8 +1192,22 @@ impl World {
             }
             self.zone_occupancy(zone_grid, w);
         }
-        for (trigger, st) in rules.triggers.iter().zip(state.iter_mut()) {
-            if st.done {
+        // The verdicts of this tick, in file order (`Win`, `Lose`). Not state: made empty here, handed
+        // to the outcome at the end of the stage, which decides on them in the same step (no
+        // `evaluate_match` is skipped between the two), so nothing of it crosses a tick.
+        let mut out = Fired {
+            rulings: Vec::new(),
+            effects: Vec::new(),
+            notes: std::mem::take(notes),
+            queue: Vec::new(),
+        };
+        let mut fired_now = TriggerSet::default();
+        for i in 0..rules.triggers.len() {
+            let trigger = &rules.triggers[i];
+            let st = &mut state[i];
+            // A trigger fires at most once per pass: one that a `ForceTrigger` already fired is not
+            // evaluated again in this pass (its levels are looked at again in the next one).
+            if st.done || fired_now.contains(i) {
                 continue;
             }
             let mut levels = 0u16;
@@ -1147,44 +1298,140 @@ impl World {
             if !holds {
                 continue;
             }
-            for a in &trigger.actions {
-                match *a {
-                    Action::SetVariable { variable, value } => {
-                        variables[usize::from(variable)] = value;
-                    }
-                    Action::AddVariable { variable, amount } => {
-                        let v = &mut variables[usize::from(variable)];
-                        // Both within MAX_VALUE, so the sum fits an i64 and the clamp is exact.
-                        *v = (i64::from(*v) + i64::from(amount))
-                            .clamp(i64::from(-MAX_VALUE), i64::from(MAX_VALUE))
-                            as i32;
-                    }
-                    Action::Win(player) => rulings.push(Ruling::Win(player)),
-                    Action::Lose(player) => rulings.push(Ruling::Lose(player)),
+            fire(trigger, st, tick, variables, &mut out);
+            fired_now.insert(i);
+            // The triggers it forced, first in first out, each right after the one that forced it
+            // has run all its actions; what they force joins the end of the queue. Their events and
+            // conditions are not looked at. Each fires at most once per pass, so this ends.
+            let mut head = 0;
+            while let Some(&j) = out.queue.get(head) {
+                head += 1;
+                let j = usize::from(j);
+                if state[j].done || fired_now.contains(j) {
+                    continue;
                 }
+                fire(&rules.triggers[j], &mut state[j], tick, variables, &mut out);
+                fired_now.insert(j);
             }
-            st.fired = st.fired.saturating_add(1);
-            st.pending = false;
-            st.since = tick;
-            // With the new `since` every `Time` event is false again (its ticks are at least one
-            // or it never drops): clear its level, so it can make an edge when it is reached again.
-            for (k, e) in trigger.events.iter().enumerate() {
-                if matches!(e, Event::Time(n) if *n > 0) {
-                    st.levels &= !(1u16 << k);
-                }
-            }
-            if trigger.lifetime == Lifetime::Once {
-                st.done = true;
-            }
+            out.queue.clear();
         }
         *evaluated = true;
         *changed = false;
+        let Fired {
+            mut rulings,
+            effects,
+            notes: made,
+            queue: _,
+        } = out;
+        *notes = made;
+        // What changes the world, after the pass, in the order the actions ran.
+        let mut destroy: Vec<EntityId> = Vec::new();
+        let mut reveal: Vec<(Zone, PlayerId)> = Vec::new();
+        for e in effects {
+            match e {
+                Effect::Destroy(object) => {
+                    if let Some(id) = bound[usize::from(object)] {
+                        destroy.push(id);
+                    }
+                }
+                Effect::Reveal { zone, player } => {
+                    reveal.push((rules.zones[usize::from(zone)], player));
+                }
+            }
+        }
         self.triggers = Some(t);
         if !rulings.is_empty()
             && let Some(o) = self.outcome.as_deref_mut()
         {
             o.rulings.append(&mut rulings);
         }
+        if !destroy.is_empty() {
+            self.destroy_by_trigger(tick, &destroy);
+            // `despawn` set the scratch flag; it must be false between steps. The next pass looks
+            // anyway (`after_destroy`).
+            if let Some(t) = self.triggers.as_deref_mut() {
+                t.changed = false;
+            }
+        }
+        for (zone, player) in reveal {
+            self.reveal_cells(player, zone.min, zone.max);
+        }
+    }
+}
+
+/// What the actions of a pass produced.
+struct Fired {
+    rulings: Vec<Ruling>,
+    effects: Vec<Effect>,
+    notes: Vec<TriggerNote>,
+    queue: Vec<u16>,
+}
+
+/// An action that changes the world, carried out after the pass.
+#[derive(Copy, Clone)]
+enum Effect {
+    Destroy(u16),
+    Reveal { zone: u16, player: PlayerId },
+}
+
+/// A set of trigger indices (at most [`MAX_TRIGGERS`]).
+#[derive(Copy, Clone, Default)]
+struct TriggerSet([u64; MAX_TRIGGERS / 64]);
+
+impl TriggerSet {
+    fn insert(&mut self, i: usize) {
+        self.0[i >> 6] |= 1 << (i & 63);
+    }
+
+    fn contains(&self, i: usize) -> bool {
+        (self.0[i >> 6] >> (i & 63)) & 1 != 0
+    }
+}
+
+/// Fires one trigger: its actions in order, then the bookkeeping of a firing.
+fn fire(
+    trigger: &Trigger,
+    st: &mut TriggerState,
+    tick: Tick,
+    variables: &mut [i32],
+    out: &mut Fired,
+) {
+    for a in &trigger.actions {
+        match *a {
+            Action::SetVariable { variable, value } => {
+                variables[usize::from(variable)] = value;
+            }
+            Action::AddVariable { variable, amount } => {
+                let v = &mut variables[usize::from(variable)];
+                // Both within MAX_VALUE, so the sum fits an i64 and the clamp is exact.
+                *v = (i64::from(*v) + i64::from(amount))
+                    .clamp(i64::from(-MAX_VALUE), i64::from(MAX_VALUE)) as i32;
+            }
+            Action::Win(player) => out.rulings.push(Ruling::Win(player)),
+            Action::Lose(player) => out.rulings.push(Ruling::Lose(player)),
+            Action::Destroy(object) => out.effects.push(Effect::Destroy(object)),
+            Action::ForceTrigger(other) => out.queue.push(other),
+            Action::Message(text) => out.notes.push(TriggerNote::Message { tick, text }),
+            Action::RevealZone { zone, player } => {
+                out.effects.push(Effect::Reveal { zone, player });
+            }
+            Action::CameraTo { zone, player } => {
+                out.notes.push(TriggerNote::Camera { tick, zone, player });
+            }
+        }
+    }
+    st.fired = st.fired.saturating_add(1);
+    st.pending = false;
+    st.since = tick;
+    // With the new `since` every `Time` event is false again (its ticks are at least one or it never
+    // drops): clear its level, so it can make an edge when it is reached again.
+    for (k, e) in trigger.events.iter().enumerate() {
+        if matches!(e, Event::Time(n) if *n > 0) {
+            st.levels &= !(1u16 << k);
+        }
+    }
+    if trigger.lifetime == Lifetime::Once {
+        st.done = true;
     }
 }
 

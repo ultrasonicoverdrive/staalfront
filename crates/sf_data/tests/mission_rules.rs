@@ -351,7 +351,7 @@ fn a_dangling_zone_reference_is_refused() {
     refused_with(
         &mission(&format!(
             "{ZONE} {}",
-            trigger("events: [Always], actions: [CameraTo(zone: \"nowhere\")]")
+            trigger("events: [Always], actions: [CameraTo(zone: \"nowhere\", player: 0)]")
         )),
         &["actions[0]", "zone \"nowhere\""],
     );
@@ -764,4 +764,34 @@ fn named_objects_are_capped_at_the_limit_of_the_simulation() {
         &mission_with("", "", &objects(255), ""),
         &["257 named objects", "at most 256"],
     );
+}
+
+/// WP10.3a: `RevealZone` and `CameraTo` name a player, which must be listed, and cannot be left out.
+#[test]
+fn reveal_zone_and_camera_to_name_a_listed_player() {
+    for action in ["RevealZone", "CameraTo"] {
+        let ok = mission(&format!(
+            "{ZONE} {}",
+            trigger(&format!(
+                "events: [Always], actions: [{action}(zone: \"z\", player: 1)]"
+            ))
+        ));
+        assert!(MissionDef::from_ron(&ok).is_ok(), "{action}");
+        refused_with(
+            &mission(&format!(
+                "{ZONE} {}",
+                trigger(&format!(
+                    "events: [Always], actions: [{action}(zone: \"z\", player: 5)]"
+                ))
+            )),
+            &["actions[0]", "player 5"],
+        );
+        let e = refused(&mission(&format!(
+            "{ZONE} {}",
+            trigger(&format!(
+                "events: [Always], actions: [{action}(zone: \"z\")]"
+            ))
+        )));
+        assert!(e.contains("player"), "{action}: {e}");
+    }
 }
