@@ -4464,3 +4464,11 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 ### WP10.1b-fix note (12-12-2026)
 
 * **Windows stack (WP10.1b-fix).** Since #202 debug Windows CI on `main` ran over the stack: `Scenario::build` (971 KiB frame) and `scenario::game::configure` (933 KiB) chained `World::with_*` steps by value, so each kept about a hundred 8 KiB copies of the world; together just under the 2 MiB of a test thread on Linux, over it with MSVC frames and over the 1 MiB Windows main thread of the binary. Both now go through `scenario::then` (world in a box): 91 KiB and 61 KiB, `save_game` needs 0.37 MiB instead of 2.08 MiB on Linux. Guard: `tools/sf_headless/tests/small_stack.rs` (1 MiB thread, red on f1ecadc); the binary runs its work on an 8 MiB thread. No pin moved.
+
+### WP11.11a-0 notes: grade preview (15-12-2026)
+
+Status: built, in review. First step of the gritty, desaturated look the owner asked for on 15-12-2026: judge a colour grade on pictures before any engine change.
+
+* `sf_render::grade` (pure, no GPU), `sf_data::grade_look` and `assets/config/grade_look.ron` (presets `neutral`, `bleach`, `overcast`, `dusk`), the dev tool `tools/sf_look_preview` and the contact sheets in `docs/screenshots/wp11.11a-0/` (columns now, bleach, overcast, dusk; the graded pictures; `stats.txt`). Rules: `docs/rules/grade_look.md`.
+* Measured mean HSV saturation of grass pixels, now to bleach / overcast / dusk: 0.679 to 0.446 / 0.358 / 0.388 (`after_m1_zoom_0.3`); the other sources are in `stats.txt`.
+* Gaps: the values are start values, nobody has judged them yet; 8-bit lit stills have no HDR headroom, so the in-engine result will differ in the highlights; the HUD is graded too; nothing is drawn in the game yet (that is 11.11a).

@@ -2544,6 +2544,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_look_preview"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "sf_data",
+ "sf_render",
+]
+
+[[package]]
 name = "sf_math"
 version = "0.1.0"
 dependencies = [

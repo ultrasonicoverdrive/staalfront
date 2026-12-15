@@ -55,6 +55,7 @@ pub mod frustum;
 pub mod glb;
 pub mod gpu;
 pub mod gpu_timer;
+pub mod grade;
 pub mod ground;
 pub mod icon_atlas;
 pub mod icons;

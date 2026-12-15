@@ -1,0 +1,18 @@
+[package]
+name = "sf_look_preview"
+description = "Dev tool: applies the colour grades of assets/config/grade_look.ron to committed screenshots and writes contact sheets (WP11.11a-0)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Library plus binary: `src/lib.rs` does the work (testable), `src/main.rs` is the command line.
+# `png` is the version sf_render and sf_data already use, so the lockfile gains no crate.
+[dependencies]
+sf_data = { path = "../../crates/sf_data" }
+sf_render = { path = "../../crates/sf_render" }
+png = "0.18.1"
