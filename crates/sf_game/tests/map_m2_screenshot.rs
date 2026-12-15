@@ -76,7 +76,11 @@ fn the_overview_shows_every_terrain_type_of_the_map() {
         .iter()
         .map(|&(x, y)| layer.get(x, y).unwrap())
         .collect();
-    assert_eq!(types, [0, 1, 2, 3, 4, 5], "grass, road, water, rock, ore, bridge");
+    assert_eq!(
+        types,
+        [0, 1, 2, 3, 4, 5],
+        "grass, road, water, rock, ore, bridge"
+    );
     let colours: Vec<[u8; 4]> = cells
         .iter()
         .map(|&(x, y)| {
