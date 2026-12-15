@@ -57,3 +57,50 @@ same bytes on two runs.
 * Hue of the greens is judged in sRGB HSV, which is coarse for the grass of M1 (its hue is about
   60 to 90 degrees, at the low edge of the band at centre 115, width 100).
 * Output differs by an ulp across platforms (powf); the committed sheets are not compared in CI.
+
+## In the engine (WP11.11a)
+
+Every game frame goes through the grade of the preset named by `active` in `grade_look.ron`
+(shipped: `bleach`; change that one word, or press "next" in the F1 panel's "View" section, or start
+the game with `--grade NAME`). The HUD (`sf_ui`), the egui panels, the strategic icons, selection
+rings and health bars are drawn after the grade and are not graded. Frame structure:
+`docs/architecture.md` section 20.
+
+### Where each step lives
+
+| Step | Where | Why |
+|---|---|---|
+| exposure, white balance, curve, saturation, greens band, bleach bypass, split tone | the 33^3 LUT, baked on the CPU by `grade_gpu::bake_lut` from the same `grade()` the preview tool uses | one function is the spec; the GPU cannot drift from it |
+| sRGB encode of the scene colour, LUT lookup, decode | `post.wgsl` | the LUT is indexed by the encoded colour (clamped to 0..1), so shade gets as many nodes as light |
+| vignette (factor on linear light) | `post.wgsl`, same formula as `grade::vignette` | depends on the pixel position |
+| grain (added to the encoded value) | `post.wgsl`, the same integer hash as `grade::grain` | depends on the pixel position and the seed |
+
+The LUT stores the encoded result as `Rgba16Float` (hand-converted half floats, no dependency). It is baked
+when the look changes (a switch of preset, a reload of the file), never per frame; the neutral look bakes
+nothing and the shader copies. Colours of the scene above 1.0 are clamped before the lookup: the HDR target
+is there so that blending and the particles work in float, not for highlights above white; the exposure and
+shoulder of the CPU function act on 0..1 as they were tuned.
+
+### Grain
+
+Seeded per held film frame: `seed = floor(seconds since the game began * grain_hz)` (`grain_hz` in the
+file, 24), set by `sf_game::grade_state::GradeState::seed` from the window clock; tests leave the seed at 0
+or set it. It never touches `sf_sim`: the clock is the frame clock of the presentation.
+
+### Checks (tests)
+
+`crates/sf_render/tests/grade_gpu.rs`: the GPU against `grade()` on a 17^3 grid for every preset (at most
+2/255; the grid values are offset from the LUT nodes so every colour is interpolated); the GPU vignette and
+grain against `grade_image` (at most 2/255); the neutral look is a copy; the UI rectangle and the icon fill
+are the same bytes with the grade on and off; a resize makes the HDR target again; one golden of `bleach`
+(`golden/grade_bleach_320.png`). Readability of units against the terrain after each preset:
+`terrain_readability.rs`, `graded_readability_report`.
+
+### Known limits
+
+* Highlights above 1.0 are clamped, see above.
+* Particles are graded with the world; icons are drawn over them (see the architecture note).
+* The LUT error reaches exactly 2/255 on some colours of `bleach`, `overcast` and `dusk` (measured, the
+  limit of the test), so there is no margin; a finer LUT was not tried.
+* The hot reload of `grade_look.ron` (debug builds, like the scene shader) re-reads the presets, the
+  preset in force stays if the new file has it.

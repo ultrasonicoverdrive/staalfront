@@ -22,6 +22,7 @@
 
 use std::path::PathBuf;
 
+use sf_data::grade_look::{GradeLook, GradeParams};
 use sf_render::glb::{self, AxisConvention, LoadedModel};
 use sf_render::scene::Lighting;
 use sf_render::terrain_look::TerrainLooks;
@@ -568,4 +569,168 @@ fn render_srgb8(c: [u8; 3]) -> [f64; 3] {
         c.map(|v| srgb_to_lin(f64::from(v) / 255.0)),
         [0.0, 1.0, 0.0],
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// WP11.11a: the same measurement after the war grade.
+//
+// The grade acts on the colour that reaches the screen, so the measurement is the one above on the
+// colours `shown` and `ground` give, each passed through `sf_render::grade::grade` (the function
+// the GPU LUT is baked from; `the_gpu_lut_matches_the_cpu_grade_within_two_levels...` in
+// `grade_gpu.rs` holds the GPU to it within 2/255). The vignette (at most 15 % darker at the very
+// corner) and the grain (plus or minus 2.5 % of the range, zero on average) are left out: they
+// differ from pixel to pixel and from frame to frame. A colour is rounded to 1/255 before it is
+// graded, so that the 2.6 million body faces share a few thousand grades (error under half a level
+// on a mean of many faces). Texels of the terrain are taken every fourth.
+// ---------------------------------------------------------------------------------------------
+
+/// A rendered colour (sRGB 0..1) after the grade.
+fn graded(
+    look: &GradeParams,
+    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    c: [f64; 3],
+) -> [f64; 3] {
+    let key = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    *cache.entry(key).or_insert_with(|| {
+        let lin = key.map(sf_render::grade::srgb8_to_linear);
+        sf_render::grade::grade(look, lin).map(|v| f64::from(sf_render::grade::srgb_encode(v)))
+    })
+}
+
+/// What a look leaves of the margins: the smallest of each, and the cases under the thresholds.
+struct GradedMargins {
+    /// Smallest mean body colour against terrain mean, dE.
+    body_de: f64,
+    /// Largest share of a body within `CLOSE_DE` of the terrain.
+    close_share: f64,
+    /// Smallest team stripe against terrain mean, dE.
+    stripe_de: f64,
+    /// The cases that miss a threshold: a description and the number of cases it stands for.
+    failing: std::collections::BTreeMap<String, usize>,
+    checked: usize,
+}
+
+fn graded_margins(look: &GradeParams) -> GradedMargins {
+    let mut cache = std::collections::HashMap::new();
+    let terrains: Vec<(String, [f64; 3])> = terrains()
+        .into_iter()
+        .map(|(name, px)| {
+            let g: Vec<[f64; 3]> = px
+                .iter()
+                .step_by(4)
+                .map(|p| graded(look, &mut cache, *p))
+                .collect();
+            (name, mean_px(&g))
+        })
+        .collect();
+    let mut m = GradedMargins {
+        body_de: f64::MAX,
+        close_share: 0.0,
+        stripe_de: f64::MAX,
+        failing: Default::default(),
+        checked: 0,
+    };
+    for file in units() {
+        let model = load(&file);
+        for (level, pitch) in (0..model.levels.len()).flat_map(|l| pitches().map(|p| (l, p))) {
+            let faces: Vec<Face> = body(&model, level, pitch)
+                .into_iter()
+                .map(|f| Face {
+                    colour: graded(look, &mut cache, f.colour),
+                    area: f.area,
+                })
+                .collect();
+            let total: f64 = faces.iter().map(|f| f.area).sum();
+            let mean = mean_of(&faces);
+            for (name, tm) in &terrains {
+                let d = de(mean, *tm);
+                m.body_de = m.body_de.min(d);
+                if d < MIN_MEAN_DE {
+                    *m.failing.entry(format!("body mean on {name}")).or_default() += 1;
+                }
+                let close: f64 = faces
+                    .iter()
+                    .filter(|f| de(f.colour, *tm) < CLOSE_DE)
+                    .map(|f| f.area)
+                    .sum::<f64>()
+                    / total;
+                m.close_share = m.close_share.max(close);
+                if close > MAX_CLOSE_SHARE {
+                    *m.failing
+                        .entry(format!("close share on {name}"))
+                        .or_default() += 1;
+                }
+                m.checked += 1;
+            }
+        }
+    }
+    let units_ron = std::fs::read_to_string(assets().join("config/units.ron")).unwrap();
+    let cvd = std::fs::read_to_string(assets().join("config/palette_colour_blind.ron")).unwrap();
+    for text in [&units_ron, &cvd] {
+        for t in text.split("srgb: (").skip(1).take(4) {
+            let v: Vec<u8> = t
+                .split(')')
+                .next()
+                .unwrap()
+                .split(',')
+                .map(|x| x.trim().parse().unwrap())
+                .collect();
+            let stripe = graded(look, &mut cache, render_srgb8([v[0], v[1], v[2]]));
+            for (name, tm) in &terrains {
+                let d = de(stripe, *tm);
+                m.stripe_de = m.stripe_de.min(d);
+                if d < MIN_STRIPE_DE {
+                    *m.failing
+                        .entry(format!("stripe {:?} on {name}", [v[0], v[1], v[2]]))
+                        .or_default() += 1;
+                }
+                m.checked += 1;
+            }
+        }
+    }
+    m
+}
+
+/// The report of the WP11.11a PR: the smallest body margin and team-stripe margin of every shipped
+/// preset, and the cases under the thresholds of the tests above. It prints; the one assertion (neutral)
+/// is in `the_neutral_look_keeps_the_thresholds_and_the_shipped_default_is_measured`.
+#[test]
+fn graded_readability_report() {
+    let looks = GradeLook::embedded();
+    for p in &looks.presets {
+        let m = graded_margins(&p.look);
+        println!(
+            "preset {:9}: smallest body dE {:5.1} (limit {MIN_MEAN_DE}), largest close share {:.2} (limit {MAX_CLOSE_SHARE}), smallest stripe dE {:5.1} (limit {MIN_STRIPE_DE}); {} of {} cases under a limit",
+            p.name,
+            m.body_de,
+            m.close_share,
+            m.stripe_de,
+            m.failing.values().sum::<usize>(),
+            m.checked
+        );
+        for (case, n) in &m.failing {
+            println!("    {case}: {n} cases");
+        }
+    }
+}
+
+/// The neutral look is the measurement above again, so it holds every threshold. The preset the game
+/// ships with (`active` in `grade_look.ron`, `bleach`) does NOT hold them (WP11.11a, measured: see
+/// `graded_readability_report` and the PR): the thresholds of
+/// `every_unit_reads_against_every_terrain_as_rendered` are not loosened for a look, so this test
+/// asserts the neutral look and prints the shipped one; the owner decides about the look.
+#[test]
+fn the_neutral_look_keeps_the_thresholds_and_the_shipped_default_is_measured() {
+    let looks = GradeLook::embedded();
+    let neutral = graded_margins(looks.preset("neutral").unwrap());
+    assert!(neutral.failing.is_empty(), "{:?}", neutral.failing);
+    let active = graded_margins(looks.active_look());
+    println!(
+        "active preset {}: body dE {:.1}, close share {:.2}, stripe dE {:.1}, {} cases under a limit",
+        looks.active,
+        active.body_de,
+        active.close_share,
+        active.stripe_de,
+        active.failing.values().sum::<usize>()
+    );
 }

@@ -221,6 +221,9 @@ struct BenchRun {
     /// Why there are no GPU times, if there are none.
     gpu_note: Option<String>,
     gpu_enabled: bool,
+    /// GPU milliseconds of the scene pass and the grade pass of every measured frame (WP11.11a),
+    /// printed at the end; the report file has the frame total only.
+    passes: Vec<(f64, f64)>,
     allocs_seen: u64,
     /// The sim thread's counters when the warm-up ended: the report's sim
     /// numbers cover the measured flight only.
@@ -475,6 +478,10 @@ pub struct Runner {
     /// The photo tiles last handed to the renderer for a scene (`--terrain-photo`, WP11.10-0);
     /// `None` when none were (the default game). Kept so the runner tests can see the decision.
     terrain_photo: Option<sf_render::terrain_photo::PhotoSet>,
+    /// The colour grade in force and its file (WP11.11a); presentation only.
+    grade: crate::grade_state::GradeState,
+    /// GPU time of the newest finished frame, for the F1 panel (WP11.11a).
+    gpu_passes: Option<sf_render::PassTimes>,
 }
 
 /// The map of the options: a directory, or a generated square of cells.
@@ -645,6 +652,7 @@ impl Runner {
             done: false,
             gpu_note: None,
             gpu_enabled: false,
+            passes: Vec::new(),
             allocs_seen: 0,
             sim_base: SimCounters::default(),
         });
@@ -738,6 +746,16 @@ impl Runner {
             anims,
             recoils: crate::recoil::Recoils::embedded(),
             terrain_photo: None,
+            grade: {
+                let mut grade = crate::grade_state::GradeState::embedded();
+                if let Some(name) = &options.grade
+                    && !grade.choose(name)
+                {
+                    eprintln!("sf_game: --grade {name}: no such preset in grade_look.ron");
+                }
+                grade
+            },
+            gpu_passes: None,
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
@@ -1140,6 +1158,8 @@ impl Runner {
             pending_menu: _,
             failed: _,
             terrain_photo: _,
+            grade: _,
+            gpu_passes: _,
         } = fresh;
         // The speed seen belongs to the replay that ends here.
         self.ticks_shown = 0;
@@ -2371,6 +2391,8 @@ impl Runner {
                 .as_ref()
                 .and_then(AudioSystem::original_audio_catalog),
             ra_play_error: self.ra_play_error.clone(),
+            gpu: self.gpu_passes,
+            grade: self.grade.name().to_owned(),
             storage: self
                 .snap
                 .storage()
@@ -2535,6 +2557,26 @@ impl Runner {
             if !visible && let Some(renderer) = &mut self.renderer {
                 renderer.clear_overlay();
             }
+        }
+        // The colour grade (WP11.11a): the panel's "next" button and an edit of the file.
+        let mut grade_changed = std::mem::take(&mut self.debug.state.grade_next);
+        if grade_changed {
+            self.grade.cycle();
+            println!("colour grade: {}", self.grade.name());
+        }
+        match self.grade.poll_reload(Instant::now()) {
+            Some(Ok(())) => {
+                println!(
+                    "colour grade: reloaded grade_look.ron ({})",
+                    self.grade.name()
+                );
+                grade_changed = true;
+            }
+            Some(Err(e)) => eprintln!("sf_game: grade_look.ron rejected, keeping the old one: {e}"),
+            None => {}
+        }
+        if grade_changed && let Some(renderer) = &mut self.renderer {
+            renderer.set_grade(*self.grade.params());
         }
         let mut camera_changed = None;
         if self.debug.visible() {
@@ -2930,7 +2972,14 @@ impl Runner {
             return;
         };
         run.frame += 1;
-        let gpu = renderer.take_gpu_frame_times();
+        let passes = renderer.take_gpu_pass_times();
+        let gpu: Vec<(u64, f64)> = passes.iter().map(|(n, p)| (*n, p.frame_ms)).collect();
+        run.passes.extend(
+            passes
+                .iter()
+                .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
+                .map(|(_, p)| (p.scene_ms, p.post_ms)),
+        );
         // The sim runs on its own thread: its time is not part of the frame's
         // CPU time, only reported next to it (the ticks that finished since the
         // last frame).
@@ -3130,6 +3179,26 @@ impl Runner {
                 report.hitches.count,
             );
         }
+        if let Some(run) = &self.bench
+            && !run.passes.is_empty()
+        {
+            let stat = |pick: fn(&(f64, f64)) -> f64| {
+                let mut v: Vec<f64> = run.passes.iter().map(pick).collect();
+                v.sort_by(f64::total_cmp);
+                let mean = v.iter().sum::<f64>() / v.len() as f64;
+                (mean, v[((v.len() - 1) as f64 * 0.99) as usize])
+            };
+            let (scene, post) = (stat(|p| p.0), stat(|p| p.1));
+            println!(
+                "bench: GPU passes over {} frames: scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms (grade preset {})",
+                run.passes.len(),
+                scene.0,
+                scene.1,
+                post.0,
+                post.1,
+                self.grade.name()
+            );
+        }
         for caveat in &report.criterion.caveats {
             println!("bench: note: {caveat}");
         }
@@ -3222,6 +3291,9 @@ impl App for Runner {
                     renderer.set_cell_layer(layer);
                 }
                 renderer.set_scene(&self.scene_markers());
+                renderer.set_grade(*self.grade.params());
+                self.grade
+                    .watch(ctx.assets().root().join("config/grade_look.ron"));
                 renderer.watch_shader_file(
                     ctx.assets().root().join("shaders/scene.wgsl"),
                     Duration::from_millis(250),
@@ -3500,6 +3572,16 @@ impl App for Runner {
             // lets the benchmark credit it to this frame (`bench_after_render`
             // counts `run.frame` up after the draw).
             renderer.set_gpu_frame_tag(self.bench.as_ref().map_or(0, |b| u64::from(b.frame)));
+            // The grain moves at the rate of the grade file, held for a film frame (WP11.11a).
+            renderer.set_grade_seed(self.grade.seed(now));
+            // The F1 panel shows the GPU time of the passes; the benchmark takes the same list
+            // itself, so it is left to it.
+            if self.debug.visible() && self.bench.is_none() {
+                renderer.enable_gpu_timing();
+                if let Some((_, times)) = renderer.take_gpu_pass_times().pop() {
+                    self.gpu_passes = Some(times);
+                }
+            }
             let drawing = Instant::now();
             let drawn = self.hud.draw(renderer);
             let drew = Instant::now();

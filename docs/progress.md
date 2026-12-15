@@ -4472,3 +4472,11 @@ Status: built, in review. First step of the gritty, desaturated look the owner a
 * `sf_render::grade` (pure, no GPU), `sf_data::grade_look` and `assets/config/grade_look.ron` (presets `neutral`, `bleach`, `overcast`, `dusk`), the dev tool `tools/sf_look_preview` and the contact sheets in `docs/screenshots/wp11.11a-0/` (columns now, bleach, overcast, dusk; the graded pictures; `stats.txt`). Rules: `docs/rules/grade_look.md`.
 * Measured mean HSV saturation of grass pixels, now to bleach / overcast / dusk: 0.679 to 0.446 / 0.358 / 0.388 (`after_m1_zoom_0.3`); the other sources are in `stats.txt`.
 * Gaps: the values are start values, nobody has judged them yet; 8-bit lit stills have no HDR headroom, so the in-engine result will differ in the highlights; the HUD is graded too; nothing is drawn in the game yet (that is 11.11a).
+
+### WP11.11a notes: the war grade in the engine (15-12-2026)
+
+Status: built, in review (stacked on WP11.11a-0, PR #211). Details and measured numbers are in the PR body; rules in `docs/rules/grade_look.md`, frame structure in `docs/architecture.md` section 20.
+
+* Scene pass now draws into an `Rgba16Float` HDR target; a full-screen pass (`assets/shaders/post.wgsl`) applies a 33^3 LUT baked from `grade()`, the vignette and the grain; icons, the `sf_ui` hook and egui come after it. `Look::neutral` (`GradeParams::NEUTRAL`) is the renderer default and a plain copy.
+* `grade_look.ron` got `active` (shipped `bleach`) and `grain_hz`; the F1 panel has a "next" grade button and a GPU line (scene, grade, frame); `--grade NAME` for screenshots; debug builds reload the file.
+* Gaps: highlights above 1.0 are clamped before the LUT; a particle flash is now under an icon at strategic zoom; the F1 GPU line needs timestamp queries; one laptop run only for the performance numbers.

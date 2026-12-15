@@ -5,12 +5,14 @@ use std::cell::Cell;
 use std::ops::Range;
 
 use glam::Mat4;
+use sf_data::grade_look::GradeParams;
 use wgpu::util::DeviceExt;
 
 use crate::effects::EffectInstance;
 use crate::frustum::Frustum;
 use crate::gpu::{Gpu, GpuOptions, HeadlessSlot, RenderError};
-use crate::gpu_timer::GpuTimer;
+use crate::gpu_timer::{GpuTimer, PassTimes};
+use crate::grade_gpu::{HDR_FORMAT, PostPass};
 use crate::icon_atlas::{ICON_SIDE, IconAtlas};
 use crate::icons::{IconConfig, IconInstance, IconParams};
 use crate::image::Rgba8;
@@ -233,6 +235,14 @@ pub struct Renderer {
     watch: Option<crate::shader_watch::ShaderWatch>,
     /// How the window presents and what was asked for (WP1.14).
     present: PresentInfo,
+    /// The HDR target the scene is drawn into, the grade LUT and the pass that grades it into the
+    /// frame (WP11.11a).
+    post: PostPass,
+    /// The grade in force ([`Renderer::set_grade`]); neutral until a game sets one.
+    grade: GradeParams,
+    /// Seed of the grain of the frame ([`Renderer::set_grade_seed`]): the same number gives the same
+    /// grain, so a test fixes it and the game changes it about 24 times a second.
+    grade_seed: u32,
     /// GPU frame timing, created by [`Renderer::enable_gpu_timing`].
     gpu_timer: Option<GpuTimer>,
     /// Caller's number for the frames submitted now (GPU timing).
@@ -468,7 +478,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&bind_group_layout), Some(&materials.layout)],
             immediate_size: 0,
         });
-        let pipeline = build_pipeline(device, &pipeline_layout, EMBEDDED_SHADER, format, false)
+        let pipeline = build_pipeline(device, &pipeline_layout, EMBEDDED_SHADER, HDR_FORMAT, false)
             .unwrap_or_else(|e| panic!("embedded shader scene.wgsl is invalid: {e}"));
         let animations = crate::skin_gpu::Animations::new(device);
         let skinned_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -481,7 +491,7 @@ impl Renderer {
             immediate_size: 0,
         });
         let skinned_pipeline =
-            build_pipeline(device, &skinned_layout, EMBEDDED_SHADER, format, true)
+            build_pipeline(device, &skinned_layout, EMBEDDED_SHADER, HDR_FORMAT, true)
                 .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
 
         let camera = PlaceholderCamera::default();
@@ -592,7 +602,7 @@ impl Renderer {
                 immediate_size: 0,
             });
         let effect_pipeline =
-            build_effect_pipeline(device, &effect_pipeline_layout, EFFECT_SHADER, format)
+            build_effect_pipeline(device, &effect_pipeline_layout, EFFECT_SHADER, HDR_FORMAT)
                 .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
         let effect_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("effect instances"),
@@ -610,7 +620,7 @@ impl Renderer {
             device,
             &shadow_layout,
             crate::shadow::SHADOW_SHADER,
-            format,
+            HDR_FORMAT,
             DEPTH_FORMAT,
         )
         .unwrap_or_else(|e| panic!("embedded shader shadow.wgsl is invalid: {e}"));
@@ -630,6 +640,7 @@ impl Renderer {
             .collect();
         let (instances, draws) = upload_scene(device, &test_scene());
         let depth_view = depth_texture(device, size.0, size.1);
+        let post = PostPass::new(device, format, size);
 
         Self {
             gpu,
@@ -687,6 +698,9 @@ impl Renderer {
             #[cfg(debug_assertions)]
             watch: None,
             present,
+            post,
+            grade: GradeParams::NEUTRAL,
+            grade_seed: 0,
             gpu_timer: None,
             gpu_frame_tag: 0,
             allocs: AllocStats::default(),
@@ -751,6 +765,85 @@ impl Renderer {
             return timer.take();
         }
         Vec::new()
+    }
+
+    /// GPU times of the passes of frames that finished since the last call (WP11.11a): the whole
+    /// frame, the scene pass and the grade pass, with the tag as for [`Renderer::take_gpu_frame_times`].
+    /// Takes from the same list: use one of the two.
+    pub fn take_gpu_pass_times(&mut self) -> Vec<(u64, PassTimes)> {
+        if let Some(timer) = &mut self.gpu_timer {
+            let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+            timer.collect();
+            return timer.take_passes();
+        }
+        Vec::new()
+    }
+
+    /// Use this colour grade from the next frame on (WP11.11a): the 3D LUT is baked from
+    /// [`crate::grade::grade`] when the look is not the one in it, so call it when the look changes,
+    /// not every frame. The neutral look (the default) copies the scene as it is and bakes nothing.
+    pub fn set_grade(&mut self, look: GradeParams) {
+        self.post.set_look(&self.gpu.queue, &look);
+        self.grade = look;
+    }
+
+    /// The grade in force.
+    pub fn grade(&self) -> &GradeParams {
+        &self.grade
+    }
+
+    /// The seed of the grain of the next frames: the same seed gives the same grain on every pixel.
+    /// The game changes it about 24 times a second; a test leaves it at 0.
+    pub fn set_grade_seed(&mut self, seed: u32) {
+        self.grade_seed = seed;
+    }
+
+    /// Grade a picture instead of a scene (WP11.11a; tests and tools): the sRGB bytes of `image`
+    /// become the linear light of the HDR target, the grade pass runs on them as it does on a frame
+    /// (the look and grain seed in force, no icons, no UI) and the frame is read back. The image has
+    /// the size of the renderer. Offscreen renderers only.
+    pub fn grade_image(&mut self, image: &Rgba8) -> Result<Rgba8, RenderError> {
+        if (image.width, image.height) != self.size {
+            return Err(RenderError::Readback(format!(
+                "grade_image: the picture is {}x{}, the renderer {}x{}",
+                image.width, image.height, self.size.0, self.size.1
+            )));
+        }
+        let Target::Offscreen { texture } = &self.target else {
+            return Err(RenderError::Readback(
+                "grade_image needs a headless renderer".into(),
+            ));
+        };
+        let one = crate::grade_gpu::f32_to_f16_bits(1.0);
+        let texels: Vec<u16> = image
+            .pixels
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let lin =
+                    |b: u8| crate::grade_gpu::f32_to_f16_bits(crate::grade::srgb8_to_linear(b));
+                [lin(p[0]), lin(p[1]), lin(p[2]), one]
+            })
+            .collect();
+        self.post.upload(&self.gpu.queue, &texels);
+        self.post
+            .write_uniform(&self.gpu.queue, &self.grade, self.grade_seed);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("grade image"),
+            });
+        self.post.record(&mut encoder, &view);
+        let readback = queue_readback(&self.gpu.device, &mut encoder, texture, self.size);
+        self.gpu.queue.submit([encoder.finish()]);
+        finish_readback(&self.gpu.device, readback, self.size, false)
+    }
+
+    /// Size and generation of the HDR target the scene is drawn into: the generation counts the
+    /// targets made (1 at the start, one more for every resize to another size).
+    pub fn hdr_target(&self) -> ((u32, u32), u32) {
+        (self.post.size(), self.post.generation())
     }
 
     /// How long the last frame waited for the window's swap chain to give
@@ -827,6 +920,7 @@ impl Renderer {
             }
         }
         self.depth_view = depth_texture(&self.gpu.device, width, height);
+        self.post.resize(&self.gpu.device, (width, height));
     }
 
     /// Replace the scene's shader. On a compile or pipeline error the old
@@ -836,14 +930,14 @@ impl Renderer {
             &self.gpu.device,
             &self.pipeline_layout,
             wgsl,
-            self.format,
+            HDR_FORMAT,
             false,
         )?;
         let skinned = build_pipeline(
             &self.gpu.device,
             &self.skinned_layout,
             wgsl,
-            self.format,
+            HDR_FORMAT,
             true,
         )?;
         self.pipeline = pipeline;
@@ -954,7 +1048,7 @@ impl Renderer {
             .as_mut()
             .and_then(|timer| timer.begin(&mut encoder));
         let extra = self.prepare_overlay(&mut encoder);
-        self.draw(&mut encoder, &view);
+        self.draw(&mut encoder, &view, slot.is_some());
         overlay(&mut FrameTarget {
             device: &self.gpu.device,
             queue: &self.gpu.queue,
@@ -1030,7 +1124,7 @@ impl Renderer {
             unreachable!("checked above");
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.draw(&mut encoder, &view);
+        self.draw(&mut encoder, &view, false);
         overlay(&mut FrameTarget {
             device: &self.gpu.device,
             queue: &self.gpu.queue,
@@ -1395,7 +1489,7 @@ impl Renderer {
             &self.gpu.device,
             &self.gpu.queue,
             &self.globals_layout,
-            self.format,
+            HDR_FORMAT,
             DEPTH_FORMAT,
             layer,
         ));
@@ -1489,7 +1583,7 @@ impl Renderer {
             &self.gpu.device,
             &self.gpu.queue,
             &self.globals_layout,
-            self.format,
+            HDR_FORMAT,
             DEPTH_FORMAT,
             &crate::terrain_gpu::TerrainSource {
                 map,
@@ -1579,6 +1673,9 @@ impl Renderer {
         self.gpu
             .queue
             .write_buffer(&self.icon_params, 0, bytemuck::bytes_of(&icon));
+        // The grade pass: the look's per-pixel numbers and this frame's grain seed.
+        self.post
+            .write_uniform(&self.gpu.queue, &self.grade, self.grade_seed);
         // Effects: the viewport, to size the quads in pixels.
         self.gpu.queue.write_buffer(
             &self.effect_params,
@@ -1593,12 +1690,20 @@ impl Renderer {
         }
     }
 
-    /// Record the scene pass and count the draw calls into `last_stats`.
-    fn draw(&self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView) {
+    /// Record the frame's picture and count the draw calls into `last_stats`: the scene pass into
+    /// the HDR target, the grade pass from it into `color`, then the strategic icons on `color`
+    /// (they keep their full colour: the grade is for the world, not for what marks it). With
+    /// `measure` the GPU timestamps of the passes are written (see [`GpuTimer`]).
+    fn draw(&self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView, measure: bool) {
+        let mark = |encoder: &mut wgpu::CommandEncoder, index: u32| {
+            if let (true, Some(timer)) = (measure, &self.gpu_timer) {
+                timer.mark(encoder, index);
+            }
+        };
         let mut pass = CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: color,
+                view: self.post.hdr_view(),
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -1739,18 +1844,10 @@ impl Renderer {
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::Skinned, 0..mesh.index_count, 0..slot.count);
         }
-        // Strategic icons last, over everything, one instanced quad each.
-        if let (Some(buffer), true) = (&self.icons.buffer, self.icons.count > 0) {
-            pass.set_pipeline(&self.icon_pipeline);
-            pass.set_bind_group(0, &self.bind_group);
-            pass.set_bind_group(1, &self.icon_bind_group);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw(DrawGroup::Icons, 0..6, 0..self.icons.count);
-        }
         // Particles and tracers (WP5.6a), last: one instanced quad each, premultiplied alpha, depth tested
-        // against the scene. After the icons, so that the flash of a death at strategic zoom is not
-        // hidden under the icon of the wreck that lies where it happened.
+        // against the scene. They are part of the world and graded with it; since WP11.11a the icons
+        // come after the grade, so at strategic zoom the icon of a wreck lies over the flash of its
+        // death (before, the flash was drawn over the icon).
         if self.effect_count > 0 {
             pass.set_pipeline(&self.effect_pipeline);
             pass.set_bind_group(0, &self.bind_group);
@@ -1760,6 +1857,39 @@ impl Renderer {
             pass.draw(DrawGroup::Effects, 0..6, 0..self.effect_count);
         }
         let mut stats = pass.finish();
+        mark(encoder, 1);
+        self.post.record(encoder, color);
+        mark(encoder, 2);
+        // Strategic icons over the graded picture, one instanced quad each, in a pass of their own
+        // without a depth buffer (they were drawn with a depth test of `Always`, which is none).
+        if let (Some(buffer), true) = (&self.icons.buffer, self.icons.count > 0) {
+            let mut pass =
+                CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("icons"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: color,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                }));
+            pass.set_pipeline(&self.icon_pipeline);
+            pass.set_bind_group(0, &self.bind_group);
+            pass.set_bind_group(1, &self.icon_bind_group);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw(DrawGroup::Icons, 0..6, 0..self.icons.count);
+            let icons = pass.finish();
+            stats.icon_draw_calls += icons.icon_draw_calls;
+            stats.icon_instances += icons.icon_instances;
+        }
         if let Some(t) = &self.terrain {
             // Which chunks were culled is the planner's business, not a draw call's.
             let chunks = t.planner.selection().stats;
@@ -2318,7 +2448,8 @@ fn icon_bind_group(
 
 /// The strategic icon pipeline: instance data only (the quad's corners come
 /// from the vertex index), alpha blending for the antialiased edge, no depth
-/// test and no depth write, no culling.
+/// test and no depth write, no culling. Drawn after the grade, on the frame itself (WP11.11a), in a
+/// pass without a depth buffer: a depth test of `Always` and no write is the same as none.
 fn build_icon_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -2349,13 +2480,7 @@ fn build_icon_pipeline(
             cull_mode: None,
             ..Default::default()
         },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
+        depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &module,

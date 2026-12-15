@@ -110,6 +110,9 @@ pub struct Options {
     /// `--shots-zooms 0.1,0.45,1`: take the screenshots of `--shots` at these camera zooms (0 = closest,
     /// 1 = farthest) instead of the three standard ones; the files are named `zoom_<z>.png`.
     pub shots_zooms: Option<Vec<f64>>,
+    /// `--grade NAME`: start with this preset of `grade_look.ron` instead of its `active` one (the
+    /// screenshots of each look, WP11.11a).
+    pub grade: Option<String>,
     /// `--fight` (sandbox scene): at the start every armed mobile unit of each side is sent on attack-move
     /// to the other side's base, so the sandbox fights without anyone giving an order (WP5.5): to see
     /// shots, deaths, wrecks and rubble in the viewer. Without it the sides stand still, out of reach.
@@ -225,6 +228,7 @@ impl Options {
             shots: None,
             shots_tick: 0,
             shots_zooms: None,
+            grade: None,
             fight: false,
             harvest: false,
             anim_trial: false,
@@ -427,6 +431,7 @@ impl Options {
                         }
                     }
                 }
+                "--grade" => o.grade = value(&mut o.warnings),
                 "--shots-tick" => {
                     if let Some(v) = value(&mut o.warnings) {
                         match v.parse() {
@@ -623,6 +628,15 @@ mod tests {
 
     fn parse(preset: Preset, line: &str) -> Options {
         Options::parse(preset, line.split_whitespace().map(str::to_owned))
+    }
+
+    #[test]
+    fn grade_names_a_preset_and_defaults_to_the_file() {
+        assert_eq!(parse(Preset::Game, "").grade, None);
+        assert_eq!(
+            parse(Preset::Game, "--grade dusk").grade.as_deref(),
+            Some("dusk")
+        );
     }
 
     #[test]

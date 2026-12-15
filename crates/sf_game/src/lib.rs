@@ -123,6 +123,7 @@ pub mod fog_view;
 pub mod fx;
 pub mod fx_events;
 pub mod fx_sound;
+pub mod grade_state;
 pub mod hitch;
 pub mod hud;
 pub mod looks;

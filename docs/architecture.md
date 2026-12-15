@@ -1072,3 +1072,24 @@ Rules, formats and measurements: [`rules/ai.md`](rules/ai.md). The shape, in sho
   one faction's section into kinds. This is why `sf_ai` depends on `sf_data`.
 - **Determinism rules apply to `sf_ai`** (no floats, no hash collections, no clock, no I/O): the determinism script scans its `src/`, and it
   has its own `clippy.toml` and float lints.
+
+## 20. The frame structure and the war grade (WP11.11a)
+
+One frame of `sf_render::Renderer::draw` is four steps, in this order:
+
+1. **Scene pass** into the HDR target (`Rgba16Float`, linear light, same size as the surface, made again on a
+   resize: `Renderer::hdr_target` shows size and generation): terrain, cell overlay, contact shadows, static
+   meshes, rigid and skinned units, particles. Depth is `Depth32Float`, stored `Discard`. All pipelines of this
+   pass are built for `HDR_FORMAT`.
+2. **Grade pass** (`assets/shaders/post.wgsl`, `sf_render::grade_gpu::PostPass`): a full-screen triangle writes
+   the HDR target to the surface or the offscreen texture: encode, 33^3 LUT (`grade()` baked by our own code,
+   per look change, not per frame), vignette, grain. The neutral look is a plain copy (mode 0).
+3. **Icon pass** on the graded frame (`icon.wgsl`, no depth buffer, alpha blended): the strategic icons keep
+   their player colour. Before WP11.11a they were drawn in the scene pass with depth `Always`, before the
+   particles; now a particle flash at strategic zoom lies under the icon of a wreck.
+4. **The `render_with` hook** (`sf_ui`) and the egui overlay, on the same frame, ungraded.
+
+Screenshots (`--shots`, `capture_next_frame`, `render_to_image_with`) read the frame after step 4, so they show
+the final graded picture. GPU timestamps (`gpu_timer.rs`) are written at the start, after step 1, after step 2
+and at the end; the F1 panel shows scene, grade and whole-frame milliseconds. Rules and numbers:
+`docs/rules/grade_look.md`.

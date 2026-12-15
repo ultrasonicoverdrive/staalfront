@@ -70,10 +70,60 @@ pub struct GradePreset {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GradeLook {
+    /// The preset the game starts with (a name in `presets`). Change this one word to change the
+    /// look of the game; the F1 panel cycles through the presets while it runs.
+    pub active: String,
+    /// How many times a second the grain changes (the film frame it is held for), `1..=240`.
+    pub grain_hz: u32,
     pub presets: Vec<GradePreset>,
 }
 
 impl GradeParams {
+    /// The identity look, the same numbers as the `neutral` preset of the shipped file (a test
+    /// compares them). The renderer starts with it, so a test that sets no look sees no grade.
+    pub const NEUTRAL: GradeParams = GradeParams {
+        exposure: 0.0,
+        temperature: 0.0,
+        tint: 0.0,
+        slope: 1.0,
+        toe: 0.0,
+        shoulder: 0.0,
+        white_point: 1.0,
+        saturation: 1.0,
+        green_centre: 115.0,
+        green_width: 100.0,
+        green_hue_shift: 0.0,
+        green_saturation: 1.0,
+        bleach: 0.0,
+        shadow_tint: [0.0; 3],
+        highlight_tint: [0.0; 3],
+        split_balance: 0.0,
+        vignette: 0.0,
+        vignette_start: 0.5,
+        grain: 0.0,
+    };
+
+    /// True when this look leaves every colour alone: the grade function is the identity, there is
+    /// no vignette and no grain. The renderer then copies the scene as it is. Fields that only act
+    /// together with another (`toe` with a `slope` away from 1, the band's centre and width with a
+    /// shift or a saturation change, `vignette_start` with a vignette) do not count by themselves.
+    pub fn is_neutral(&self) -> bool {
+        self.exposure == 0.0
+            && self.temperature == 0.0
+            && self.tint == 0.0
+            && self.slope == 1.0
+            && self.shoulder == 0.0
+            && self.white_point == 1.0
+            && self.saturation == 1.0
+            && self.green_hue_shift == 0.0
+            && self.green_saturation == 1.0
+            && self.bleach == 0.0
+            && self.shadow_tint == [0.0; 3]
+            && self.highlight_tint == [0.0; 3]
+            && self.vignette == 0.0
+            && self.grain == 0.0
+    }
+
     /// Checks every number against its range. The error names the field.
     pub fn check(&self) -> Result<(), String> {
         let mut checks: Vec<(String, f32, f32, f32)> = vec![
@@ -134,6 +184,15 @@ impl GradeLook {
         if look.preset("neutral").is_none() {
             return Err("there must be a preset named \"neutral\"".to_string());
         }
+        if look.preset(&look.active).is_none() {
+            return Err(format!(
+                "active preset \"{}\" is not one of the presets",
+                look.active
+            ));
+        }
+        if !(1..=240).contains(&look.grain_hz) {
+            return Err(format!("grain_hz must be 1 to 240, not {}", look.grain_hz));
+        }
         Ok(look)
     }
 
@@ -141,6 +200,20 @@ impl GradeLook {
     pub fn embedded() -> GradeLook {
         GradeLook::parse(EMBEDDED_GRADE_LOOK)
             .unwrap_or_else(|e| panic!("assets/config/grade_look.ron: {e}"))
+    }
+
+    /// The preset the game starts with ([`GradeLook::active`]).
+    pub fn active_look(&self) -> &GradeParams {
+        self.preset(&self.active)
+            .expect("checked when the file was parsed")
+    }
+
+    /// The name of the preset after `name` in file order, wrapping round; the first one for a
+    /// name that is not there. What the F1 panel's cycle control asks.
+    pub fn next_name(&self, name: &str) -> &str {
+        let at = self.presets.iter().position(|p| p.name == name);
+        let next = at.map_or(0, |i| (i + 1) % self.presets.len());
+        &self.presets[next].name
     }
 
     /// The preset of that name.
@@ -239,5 +312,123 @@ mod tests {
         assert!(e.contains("neutral"), "{e}");
         let nan = good.replacen("bleach: 0.4,", "bleach: 0.0 / 0.0,", 1);
         assert!(GradeLook::parse(&nan).is_err());
+    }
+
+    #[test]
+    fn the_const_neutral_is_the_neutral_preset_of_the_file() {
+        assert_eq!(
+            GradeParams::NEUTRAL,
+            *GradeLook::embedded().preset("neutral").unwrap()
+        );
+        assert!(GradeParams::NEUTRAL.is_neutral());
+    }
+
+    #[test]
+    fn only_the_neutral_preset_is_neutral_and_every_acting_number_breaks_it() {
+        let look = GradeLook::embedded();
+        for p in &look.presets {
+            assert_eq!(p.look.is_neutral(), p.name == "neutral", "{}", p.name);
+        }
+        let n = GradeParams::NEUTRAL;
+        let changed: Vec<(&str, GradeParams)> = vec![
+            ("exposure", GradeParams { exposure: 0.1, ..n }),
+            (
+                "temperature",
+                GradeParams {
+                    temperature: 0.1,
+                    ..n
+                },
+            ),
+            ("tint", GradeParams { tint: 0.1, ..n }),
+            ("slope", GradeParams { slope: 1.1, ..n }),
+            ("shoulder", GradeParams { shoulder: 0.1, ..n }),
+            (
+                "white_point",
+                GradeParams {
+                    white_point: 1.1,
+                    ..n
+                },
+            ),
+            (
+                "saturation",
+                GradeParams {
+                    saturation: 0.9,
+                    ..n
+                },
+            ),
+            (
+                "green_hue_shift",
+                GradeParams {
+                    green_hue_shift: 1.0,
+                    ..n
+                },
+            ),
+            (
+                "green_saturation",
+                GradeParams {
+                    green_saturation: 0.9,
+                    ..n
+                },
+            ),
+            ("bleach", GradeParams { bleach: 0.1, ..n }),
+            (
+                "shadow_tint",
+                GradeParams {
+                    shadow_tint: [0.0, 0.01, 0.0],
+                    ..n
+                },
+            ),
+            (
+                "highlight_tint",
+                GradeParams {
+                    highlight_tint: [0.0, 0.0, 0.01],
+                    ..n
+                },
+            ),
+            ("vignette", GradeParams { vignette: 0.1, ..n }),
+            ("grain", GradeParams { grain: 0.01, ..n }),
+        ];
+        for (name, p) in changed {
+            assert!(!p.is_neutral(), "{name} must break neutral");
+        }
+        // These act only with another number.
+        assert!(
+            GradeParams {
+                toe: 0.5,
+                green_width: 20.0,
+                vignette_start: 0.9,
+                ..n
+            }
+            .is_neutral()
+        );
+    }
+
+    #[test]
+    fn the_shipped_game_starts_with_bleach_and_a_24_hz_grain() {
+        let look = GradeLook::embedded();
+        assert_eq!(look.active, "bleach");
+        assert_eq!(look.grain_hz, 24);
+        assert_eq!(look.active_look(), look.preset("bleach").unwrap());
+    }
+
+    #[test]
+    fn the_active_preset_must_exist_and_the_grain_rate_must_be_sane() {
+        let good = EMBEDDED_GRADE_LOOK;
+        let e = GradeLook::parse(&good.replacen("active: \"bleach\"", "active: \"dawn\"", 1))
+            .unwrap_err();
+        assert!(e.contains("active") && e.contains("dawn"), "{e}");
+        let e = GradeLook::parse(&good.replacen("grain_hz: 24", "grain_hz: 0", 1)).unwrap_err();
+        assert!(e.contains("grain_hz"), "{e}");
+        assert!(GradeLook::parse(&good.replacen("grain_hz: 24", "grain_hz: 241", 1)).is_err());
+    }
+
+    #[test]
+    fn the_cycle_goes_through_the_presets_in_file_order_and_wraps() {
+        let look = GradeLook::embedded();
+        assert_eq!(look.next_name("neutral"), "bleach");
+        assert_eq!(look.next_name("bleach"), "overcast");
+        assert_eq!(look.next_name("overcast"), "dusk");
+        assert_eq!(look.next_name("dusk"), "neutral");
+        assert_eq!(look.next_name("nonsense"), "neutral");
     }
 }

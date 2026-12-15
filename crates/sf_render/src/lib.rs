@@ -56,6 +56,7 @@ pub mod glb;
 pub mod gpu;
 pub mod gpu_timer;
 pub mod grade;
+pub mod grade_gpu;
 pub mod ground;
 pub mod icon_atlas;
 pub mod icons;
@@ -92,6 +93,7 @@ pub use frustum::{Aabb, Frustum, Visibility};
 /// Re-exported so the game can name the `Mat4` and `Vec3` of the camera and the picking without a second dependency.
 pub use glam;
 pub use gpu::{Gpu, GpuOptions, Present, RenderError};
+pub use gpu_timer::PassTimes;
 pub use ground::{FlatGround, Ground, TerrainGround};
 pub use icon_atlas::IconAtlas;
 pub use icons::{Blend, IconConfig, IconId, IconShape};

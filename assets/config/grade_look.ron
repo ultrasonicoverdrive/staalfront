@@ -4,6 +4,11 @@
 // shoulder, white point), global saturation, greens band, bleach bypass, split tone; vignette and
 // grain come last, per pixel. `neutral` must stay the identity (a test checks it).
 (
+    // The preset the game starts with: change this one word to change the look of the game
+    // ("neutral", "bleach", "overcast" or "dusk"). The F1 panel cycles through them while it runs.
+    active: "bleach",
+    // How many times a second the grain changes (it is held for one film frame).
+    grain_hz: 24,
     presets: [
         (
             name: "neutral",
