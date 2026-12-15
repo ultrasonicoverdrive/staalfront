@@ -1102,3 +1102,92 @@ fn prepare_load_does_not_follow_a_match_path_outside_the_assets() {
     prepare_load(&mut o).unwrap();
     assert_eq!(o.match_file, Some(Some(assets().join("matches/m1_ai.ron"))));
 }
+
+/// WP9.4b-2 (review of #210): `--ai unfair --record` through the Runner writes the level into the record
+/// (`Runner::write_record` -> `record::write_at_level`), and the record builds the world with the income bonus.
+/// A record written without the level (`write`, or `None`) fails here: the test goes through the Runner's own path.
+#[test]
+fn the_runner_writes_the_ai_level_into_its_record() {
+    let dir = scratch("record_level");
+    let rec = dir.join("unfair.ron");
+    let mut r = runner(&format!(
+        "--match m1_ai --ai unfair --record {}",
+        rec.display()
+    ));
+    step_to(&mut r, 25);
+    let exit = r.sim.stop().clone();
+    r.write_record(&exit, None);
+    let scenario = sf_headless::scenario::Scenario::load(&rec).expect("the record was written");
+    let game = scenario.game.as_ref().expect("a game record");
+    assert_eq!(game.ai_level.as_deref(), Some("unfair"));
+    let world = scenario.build_fresh_world().unwrap();
+    assert_eq!(world.income_bonus(PlayerId(1)), 250);
+    assert_eq!(world.income_bonus(PlayerId(0)), 0);
+
+    // Without `--ai` the record carries no level and builds no bonus.
+    let plain = dir.join("plain.ron");
+    let mut p = runner(&format!("--match m1_ai --record {}", plain.display()));
+    step_to(&mut p, 25);
+    let exit = p.sim.stop().clone();
+    p.write_record(&exit, None);
+    let scenario = sf_headless::scenario::Scenario::load(&plain).unwrap();
+    assert_eq!(scenario.game.as_ref().unwrap().ai_level, None);
+    assert_eq!(
+        scenario
+            .build_fresh_world()
+            .unwrap()
+            .income_bonus(PlayerId(1)),
+        0
+    );
+}
+
+/// WP9.4b-2 (review of #210): `--replay RECORD` plays at the level the record carries, as `--replay SAVE` does,
+/// and an explicit `--ai` that contradicts it is refused.
+#[test]
+fn a_record_replays_at_the_level_it_was_played_at() {
+    let dir = scratch("replay_level");
+    let rec = dir.join("unfair.ron");
+    let mut r = runner(&format!(
+        "--match m1_ai --ai unfair --record {}",
+        rec.display()
+    ));
+    step_to(&mut r, 25);
+    let exit = r.sim.stop().clone();
+    r.write_record(&exit, None);
+    let f = rec.display();
+
+    let level = |line: &str| try_runner(line).map(|r| r.options.ai_level.clone());
+    assert_eq!(
+        level(&format!("--match m1_ai --replay {f}"))
+            .unwrap()
+            .as_deref(),
+        Some("unfair"),
+        "taken from the record"
+    );
+    assert_eq!(
+        level(&format!("--match m1_ai --ai unfair --replay {f}"))
+            .unwrap()
+            .as_deref(),
+        Some("unfair")
+    );
+    let refused = level(&format!("--match m1_ai --ai hard --replay {f}")).unwrap_err();
+    assert!(
+        refused.contains("unfair") && refused.contains("hard"),
+        "{refused}"
+    );
+
+    // A record without a level leaves `--ai` alone.
+    let plain = dir.join("plain.ron");
+    let mut p = runner(&format!("--match m1_ai --record {}", plain.display()));
+    step_to(&mut p, 25);
+    let exit = p.sim.stop().clone();
+    p.write_record(&exit, None);
+    let g = plain.display();
+    assert_eq!(level(&format!("--match m1_ai --replay {g}")).unwrap(), None);
+    assert_eq!(
+        level(&format!("--match m1_ai --ai hard --replay {g}"))
+            .unwrap()
+            .as_deref(),
+        Some("hard")
+    );
+}
