@@ -17,10 +17,27 @@ use sf_headless::scenario::{GameSpec, RecordedCommand, render_recording};
 use crate::sim_thread::{Feed, SimExit};
 
 /// The match file as the record names it: relative to the assets when it lies under them, else as given.
+///
+/// The two paths are compared as written first, then with both made canonical: a match file given as
+/// `\\?\C:\...` (what `canonicalize` gives on Windows) or through a `..` still lies under an assets root
+/// written the plain way, and is named relative to it, so that `--load` follows it (WP10.1c fix).
 pub fn match_path_text(match_file: &Path, assets: &Path) -> String {
-    let text = match match_file.strip_prefix(assets) {
-        Ok(rest) => rest.to_string_lossy().into_owned(),
-        Err(_) => match_file.to_string_lossy().into_owned(),
+    let plain = |rest: &Path| {
+        rest.components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    };
+    let rest = match_file
+        .strip_prefix(assets)
+        .ok()
+        .filter(|rest| plain(rest))
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            let (file, root) = (match_file.canonicalize().ok()?, assets.canonicalize().ok()?);
+            file.strip_prefix(root).ok().map(Path::to_path_buf)
+        });
+    let text = match rest {
+        Some(rest) => rest.to_string_lossy().into_owned(),
+        None => match_file.to_string_lossy().into_owned(),
     };
     text.replace('\\', "/")
 }
@@ -160,6 +177,20 @@ mod tests {
             match_path_text(Path::new("/elsewhere/m2.ron"), assets),
             "/elsewhere/m2.ron"
         );
+    }
+
+    #[test]
+    fn a_match_file_written_another_way_is_still_named_under_the_assets() {
+        let dir = std::env::temp_dir().join(format!("sf_game_match_path_{}", std::process::id()));
+        let assets = dir.join("assets");
+        std::fs::create_dir_all(assets.join("matches")).unwrap();
+        std::fs::write(assets.join("matches/m1.ron"), "").unwrap();
+        // Through a `..` (and on Windows as `\\?\C:\...`): not a prefix as written, the same file.
+        let roundabout = dir.join("assets/matches/../matches/m1.ron");
+        let canonical = assets.join("matches/m1.ron").canonicalize().unwrap();
+        assert_eq!(match_path_text(&roundabout, &assets), "matches/m1.ron");
+        assert_eq!(match_path_text(&canonical, &assets), "matches/m1.ron");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
