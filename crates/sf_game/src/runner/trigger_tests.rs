@@ -56,3 +56,79 @@ fn a_trigger_mission_saves_loads_and_is_watched_through_the_runner() {
     assert_eq!(watch.poll_replay(), Some(ReplayVerdict::Proven));
     assert_eq!(watch.snap.match_result(), Some(won));
 }
+
+/// WP10.3a through the real runner: the game fixture of `trigger_actions` (`mission_game.ron`: the rifleman
+/// starts in the ford, no win). `demolish` destroys the plant (slot 3) at tick 1 and forces `report`
+/// ("Charges set."), `confirmed` says "The plant is down." at tick 2, the opening at tick 10 says its line,
+/// lifts the shroud of the far corner for player 0 and moves the local camera to the middle of the ford.
+/// The runner's own path (`MissionView::frame`, which drains the sim thread's queue) shows it. A save at
+/// tick 5 loads and plays on with the same checksums; a save at tick 20 replays to `Proven`.
+#[test]
+fn the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner() {
+    use sf_sim::{EntityId, PlayerId, Visibility};
+    let dir = scratch("trigger_actions_runner");
+    let (early, late) = (dir.join("early.sfsave"), dir.join("late.sfsave"));
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_actions_defs/mission_game.ron")
+        .canonicalize()
+        .unwrap();
+    let local = crate::commands::LOCAL_PLAYER;
+    assert_eq!(local, PlayerId(0));
+
+    let mut first = runner(&format!("--match {}", mission.display()));
+    let plant = EntityId::new(3, 0);
+    assert!(
+        first.snap.get(plant).is_some(),
+        "the plant stands at the start"
+    );
+    step_to(&mut first, 3);
+    assert!(first.snap.get(plant).is_none(), "destroyed at tick 1");
+    let (camera, lines) = first.mission.frame(&first.sim, local, 0);
+    assert_eq!(camera, None);
+    assert_eq!(lines, vec!["Charges set.", "The plant is down."]);
+    step_to(&mut first, 5);
+    assert_eq!(
+        first.snap.visibility(sf_sim::Cell::new(90, 90)),
+        Visibility::Shroud
+    );
+    save_now(&mut first, &early).expect("the early save is written");
+    step_to(&mut first, 11);
+    let (camera, lines) = first.mission.frame(&first.sim, local, 1);
+    assert_eq!(camera, Some((266.0, 154.0)), "the middle of the ford");
+    assert_eq!(
+        lines,
+        vec!["Charges set.", "The plant is down.", "Take the ford."]
+    );
+    // The reveal of tick 10 reaches the picture with the vision pass of tick 11 (the version goes up there).
+    step_to(&mut first, 12);
+    assert_eq!(
+        first.snap.visibility(sf_sim::Cell::new(90, 90)),
+        Visibility::Fog,
+        "the far corner is revealed"
+    );
+    step_to(&mut first, 20);
+    save_now(&mut first, &late).expect("the late save is written");
+    let straight = first.sim.stop().clone();
+
+    // Load: the opening still comes at tick 10, with the same checksums.
+    let mut loaded = runner(&format!("--load {}", early.display()));
+    assert_eq!(loaded.sim.latest().tick(), Tick(5));
+    step_to(&mut loaded, 11);
+    let (camera, lines) = loaded.mission.frame(&loaded.sim, local, 0);
+    assert_eq!(camera, Some((266.0, 154.0)));
+    assert_eq!(lines, vec!["Take the ford."], "the panel is not saved");
+    step_to(&mut loaded, 20);
+    let back = loaded.sim.stop().clone();
+    let wrong = differing(&back, &straight, 5, 20);
+    assert!(
+        wrong.is_empty(),
+        "{} ticks differ: {:?}",
+        wrong.len(),
+        wrong.first()
+    );
+
+    // Watch: the log of the late save plays from the start to the save's tick.
+    let mut watch = runner(&format!("--match --replay {}", late.display()));
+    step_to(&mut watch, 20);
+    assert_eq!(watch.poll_replay(), Some(ReplayVerdict::Proven));
+}
