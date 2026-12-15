@@ -24,6 +24,7 @@ members = [
     "tools/sf_music_gen",
     "tools/sf_voice_gen",
     "tools/sf_model_gen",
+    "tools/sf_fx_gen",
 ]
 
 [workspace.package]
@@ -39,6 +40,11 @@ unsafe_code = "forbid"
 # The model generator bakes ambient occlusion by ray casting (WP11.6a); unoptimised it takes
 # minutes per run, and its pin test runs it in every `cargo test`.
 [profile.dev.package.sf_model_gen]
+opt-level = 3
+
+# The effect texture generator (WP11.12f) fills about 6 million texels with integer noise; its
+# pin test runs it in every `cargo test`, and unoptimised it is many times slower.
+[profile.dev.package.sf_fx_gen]
 opt-level = 3
 
 # Symphonia Vorbis decoding of 2-minute 44.1 kHz stereo Ogg tracks runs during `cargo test`

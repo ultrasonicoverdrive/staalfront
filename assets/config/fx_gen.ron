@@ -1,0 +1,102 @@
+// The numbers of tools/sf_fx_gen (WP11.12f): the ground decal atlas and the smoke / dust / explosion
+// flipbooks written to assets/fx. Read by `sf_fx_gen::config`, range-checked when it loads and pinned
+// by tools/sf_fx_gen/tests/fx.rs. Changing a number changes the generated pictures: run
+// `cargo run -p sf_fx_gen` and update the pins.
+//
+// Percent fields are of half the entry (decals) or half the frame (flipbooks) unless said otherwise.
+// Colours are sRGB, muted and earthy (docs/art-style.md): nothing saturates.
+(
+    decals: (
+        file: "ground_decals.png",
+        atlas_size: 1024,
+        padding: 4,
+        palette: (
+            apron_dry: (98, 88, 70),
+            apron_mud: (56, 48, 38),
+            scorch_core: (30, 28, 26),
+            scorch_edge: (62, 57, 51),
+            crater_floor: (46, 40, 33),
+            crater_slope: (88, 77, 62),
+            crater_rim: (134, 118, 96),
+            crater_ejecta: (92, 82, 66),
+            track_dark: (50, 43, 35),
+            track_ridge: (76, 67, 54),
+            atlas_bleed: (84, 74, 60),
+        ),
+        // Aprons: 12 m across; scorch marks 3.6 m; craters 2.4 / 4 / 6 m; one track strip 3.2 x 6.4 m
+        // that tiles along its length (the engine repeats it along the ring buffer).
+        entries: [
+            (name: "apron_a", kind: Apron, size_px: (256, 256), world_mm: (12000, 12000), seed: 101,
+             radius_pct: 80, irregularity_pct: 14, softness_pct: 34, noise_px: 64, octaves: 4, peak_alpha: 235),
+            (name: "apron_b", kind: Apron, size_px: (256, 256), world_mm: (12000, 12000), seed: 102,
+             radius_pct: 76, irregularity_pct: 18, softness_pct: 38, noise_px: 56, octaves: 4, peak_alpha: 225),
+            (name: "apron_c", kind: Apron, size_px: (256, 256), world_mm: (12000, 12000), seed: 103,
+             radius_pct: 82, irregularity_pct: 12, softness_pct: 30, noise_px: 72, octaves: 4, peak_alpha: 230),
+            (name: "scorch_a", kind: Scorch, size_px: (128, 128), world_mm: (3600, 3600), seed: 201,
+             radius_pct: 78, irregularity_pct: 18, softness_pct: 40, noise_px: 32, octaves: 4, peak_alpha: 240),
+            (name: "scorch_b", kind: Scorch, size_px: (128, 128), world_mm: (3600, 3600), seed: 202,
+             radius_pct: 72, irregularity_pct: 22, softness_pct: 38, noise_px: 28, octaves: 4, peak_alpha: 235),
+            (name: "scorch_c", kind: Scorch, size_px: (128, 128), world_mm: (3600, 3600), seed: 203,
+             radius_pct: 80, irregularity_pct: 16, softness_pct: 42, noise_px: 36, octaves: 4, peak_alpha: 240),
+            (name: "crater_small_a", kind: Crater, size_px: (128, 128), world_mm: (2400, 2400), seed: 301,
+             radius_pct: 82, irregularity_pct: 10, softness_pct: 20, noise_px: 24, octaves: 3, peak_alpha: 245),
+            (name: "crater_small_b", kind: Crater, size_px: (128, 128), world_mm: (2400, 2400), seed: 302,
+             radius_pct: 80, irregularity_pct: 12, softness_pct: 22, noise_px: 24, octaves: 3, peak_alpha: 245),
+            (name: "crater_medium_a", kind: Crater, size_px: (192, 192), world_mm: (4000, 4000), seed: 303,
+             radius_pct: 82, irregularity_pct: 11, softness_pct: 20, noise_px: 32, octaves: 4, peak_alpha: 245),
+            (name: "crater_medium_b", kind: Crater, size_px: (192, 192), world_mm: (4000, 4000), seed: 304,
+             radius_pct: 79, irregularity_pct: 14, softness_pct: 22, noise_px: 32, octaves: 4, peak_alpha: 245),
+            (name: "crater_large", kind: Crater, size_px: (256, 256), world_mm: (6000, 6000), seed: 305,
+             radius_pct: 81, irregularity_pct: 13, softness_pct: 20, noise_px: 48, octaves: 4, peak_alpha: 245),
+            (name: "track_strip", kind: Track, size_px: (64, 128), world_mm: (3200, 6400), seed: 401,
+             radius_pct: 50, irregularity_pct: 6, softness_pct: 14, noise_px: 32, octaves: 3, peak_alpha: 235,
+             band_pct: 30, bars: 16),
+        ],
+    ),
+    // 8 x 8 frames each. Layout of a sheet: frame i is at column i % 8, row i / 8.
+    // RGB = baked normal (x right, y up, z toward the viewer, 128 = 0), A = density.
+    flipbooks: [
+        (name: "smoke_puff", kind: Smoke, file: "smoke_puff.png", frame_px: 128, grid: (8, 8), frames: 64,
+         frame_ms: 100, world_mm: (4000, 4000), seed: 501, noise_px: 40, octaves: 4,
+         radius_start_pct: 34, radius_end_pct: 68, aspect_pct: 100,
+         center_y_start_pct: 30, center_y_end_pct: -12, irregularity_pct: 30, softness_pct: 55,
+         core_pct: 30, tex_lo_pct: 28, tex_hi_pct: 72, flow_pct: 8, evolve_pct: 9, bump_pct: 260,
+         peak_alpha: 235, fade_in_pct: 14, fade_out_pct: 38, max_frame_delta: 14),
+        (name: "dust_puff", kind: Dust, file: "dust_puff.png", frame_px: 96, grid: (8, 8), frames: 64,
+         frame_ms: 80, world_mm: (5000, 5000), seed: 601, noise_px: 32, octaves: 4,
+         radius_start_pct: 24, radius_end_pct: 52, aspect_pct: 150,
+         center_y_start_pct: 34, center_y_end_pct: 16, irregularity_pct: 28, softness_pct: 70,
+         core_pct: 25, tex_lo_pct: 30, tex_hi_pct: 74, flow_pct: 5, evolve_pct: 8, bump_pct: 200,
+         peak_alpha: 200, fade_in_pct: 10, fade_out_pct: 55, max_frame_delta: 12),
+        (name: "explosion_smoke", kind: Burst, file: "explosion_smoke.png", frame_px: 128, grid: (8, 8), frames: 64,
+         frame_ms: 50, world_mm: (6000, 6000), seed: 701, noise_px: 36, octaves: 4,
+         radius_start_pct: 22, radius_end_pct: 68, aspect_pct: 100,
+         center_y_start_pct: 18, center_y_end_pct: -14, irregularity_pct: 34, softness_pct: 50,
+         core_pct: 38, tex_lo_pct: 25, tex_hi_pct: 70, flow_pct: 14, evolve_pct: 16, bump_pct: 300,
+         peak_alpha: 245, fade_in_pct: 0, fade_out_pct: 50, max_frame_delta: 30),
+    ],
+    // Only the contact-sheet pictures use this (docs/screenshots/wp11.12f), never the engine.
+    preview: (
+        ground: (88, 90, 62),
+        sky: (150, 158, 166),
+        light: (-3, 4, 5),
+        ambient_pct: 38,
+        smoke_tint: (124, 122, 118),
+        dust_tint: (190, 168, 132),
+        burst_hot: (236, 150, 70),
+        burst_cold: (58, 54, 50),
+        frame_step: 8,
+        frame_view_px: 128,
+        scene_size: (576, 512),
+        // (entry, x, y of the top-left corner, how many times it repeats downward)
+        scene: [
+            ("apron_a", 20, 20, 1),
+            ("crater_large", 250, 30, 1),
+            ("scorch_a", 40, 300, 1),
+            ("crater_small_a", 170, 330, 1),
+            ("crater_medium_a", 290, 290, 1),
+            ("track_strip", 500, 20, 3),
+            ("scorch_b", 200, 190, 1),
+        ],
+    ),
+)
