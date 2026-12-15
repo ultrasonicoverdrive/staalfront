@@ -52,7 +52,7 @@ that. `crates/sf_ai/tests/fence.rs` reads the files of `src/` and fails when ano
 (`World::with_income_bonus`, a permille on the ore it unloads, `economy.md`), because that is a rule of the
 sim the AI cannot see: `obs.credits` is simply higher. It is never given more *information*: no table of
 this section changes, `sf_ai` is not touched, and `crates/sf_ai/tests/fence.rs` still holds. Only the host
-that builds the world knows the bonus (WP9.4b-2).
+that builds the world knows the bonus (WP9.4b-2, `economy.md` "The hosts", and the `unfair` level below).
 
 **Entity ids are opaque handles.** An id (in `Seen`, `Known` or the AI's own entities) is a slot index plus generation, which hints at how
 many entities the world holds; no rule may reason from its value, only compare and look it up.
@@ -1953,6 +1953,9 @@ Not touched, on purpose: `exit_side` in `assets/config/unit_defs.ron` (east for 
 
 ## Choosing the level in the game (WP9.4c, 23-11-2026)
 
+*Since WP9.4b-2 (15-12-2026) there is a fourth level, `unfair`: `levels: ["easy", "normal", "hard", "unfair"]`, the cycle and
+`--ai unfair`; see "The unfair level (WP9.4b-2)". The text below is WP9.4c's, with three levels.*
+
 **What it is.** The three shipped profiles of "Difficulty levels (WP9.4a)" can be played from the game. UI and wiring only:
 nothing in `crates/sf_sim` or `crates/sf_ai` changed, no number of any profile changed, no sim pin moved.
 
@@ -1971,7 +1974,8 @@ nothing in `crates/sf_sim` or `crates/sf_ai` changed, no number of any profile c
   hard"). Without `--ai` nothing changes. A match with no computer player (`--match --ai hard`, the static `m1`) plays on and
   says on stderr that the level changes nothing. With `--replay` the AIs stay silent as before, so the level has no effect.
   A `--record` of such a match names the match file only, not the level: replaying it feeds the recorded commands, the AI's
-  included, so the level does not matter there.
+  included, so the level did not matter there. *(Since WP9.4b-2 it matters for the unfair level's income bonus, so the record carries
+  `game.ai_level`; `economy.md` "The hosts".)*
 * **Start menu.** The start menu had no match against the computer (its **Match** is `m1`, a static opponent), so two entries
   were added there: **Match against the computer** (plays `m1_ai`, `ai_match` in `ai_levels.ron`, at the level shown) and **Computer
   level: Normal**, a button that cycles to the next level on each click and is saved in the settings file (`ai_level`, absent

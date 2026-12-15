@@ -749,8 +749,8 @@ bay with 100 for 50 ticks before tick 4650, and ore goes in within 20 ticks of t
 `World::with_income_bonus(&[(PlayerId, u32)])` (in `money.rs`, after `with_money`, before the start) gives
 a player a bonus in **permille of the worth of the ore it unloads at a refinery**. It is the cheat of the
 unfair level (decision orchestrator 12-12-2026, option A of the design check): it adds credits, it
-tells the AI nothing (`ai.md`, "The fence"). Nothing calls it yet; WP9.4b-2 adds the data, the hosts and
-the level.
+tells the AI nothing (`ai.md`, "The fence"). Since WP9.4b-2 the two hosts call it (see "The hosts" below);
+the permille of each level is in `assets/config/ai_bonus.ron`.
 
 * **Formula.** With `d` the player's `ore_delivered` (units of ore), `price` = `credits_per_ore` and `m`
   the permille, the credits of the first `d` units are `d * price + d * price * m / 1000` (integer
@@ -786,8 +786,36 @@ the level.
   `the_closed_form_holds_over_hundreds_of_unloads` (at least 300 unloads),
   `a_full_store_overshoots_by_at_most_one_bite_of_bonus`, and in `crates/sf_sim/tests/production.rs`
   `the_income_bonus_does_not_touch_payments_or_refunds`.
-* **Not done.** No data file, no host, no level, no tuning (WP9.4b-2). The target band for the tuning is
-  recorded in `PLAN.md`.
+
+#### The hosts (WP9.4b-2)
+
+* **The data.** `assets/config/ai_bonus.ron` (`sf_data::ai_bonus::AiBonus`, compiled in): `permille: [(profile name,
+  permille)]`, easy, normal and hard at 0 and unfair at the tuned number (`ai.md`, "The unfair level (WP9.4b-2)"). A name is a
+  plain profile name, listed once; a permille is 0 to `MAX_INCOME_PERMILLE` (1000, held equal to the sim's by
+  `sf_bridge/tests/income_bonus.rs`); a profile that is not listed has none. A bad file is `AiBonusError`, read when the
+  table is read (`from_ron`; the shipped file is read by a test), never a panic from a game.
+* **One function for both hosts.** `sf_bridge::income_bonus(def, &AiBonus)` gives, for the match as it is
+  played (the level's profile already on every computer seat), `(PlayerId, permille)` for each computer player whose profile
+  has a bonus above 0, in the order of the file; no one else. An empty list is a no-op, so every match of every other level hashes
+  as before.
+* **Where it is called, right after `with_money`** (which it needs, as does the order of the other `with_*` steps): in
+  `sf_game::matchplay::configure` (through `playfield::with_income_bonus_for`; the game's `match_fresh` hands it the match
+  with the level put on the seats by `matchplay::with_level`, so `--ai unfair` and the start menu's level both reach it)
+  and in `sf_headless::scenario::game::configure_tables` (through `scenario::then`, like every other step, so the world
+  stays in its box: a by-value move of the world there overflows the 1 MiB Windows stack). The headless world takes the profiles
+  from the match file as the tournament or the record gave them (`--profiles A,B`; `game.ai_level`).
+* **The record carries the level** (decision 15-12-2026): `GameSpec` has `ai_level: Option<String>` (`sf_game --record` writes
+  `--ai LEVEL` there; absent when no level was asked, so every older record reads and is written as before), and `load_game` puts it on
+  every computer seat, so a replay in `sf_headless` has the same world and the same checksums as the game.
+  A save file already names the AI level in its identity (section `I`), and the bonus is in the rules digest, so a save of
+  another level is refused (`save.md`). **Gap:** `sf_game --replay RECORD` plays the record on the level of `--ai` (a record has no
+  checksum to prove); a record of an unfair game replayed without `--ai unfair` has no bonus.
+* **Tests.** `sf_data` `ai_bonus` (the shipped table pinned as literals, a bad file is an error), `sf_bridge/tests/income_bonus.rs`
+  (the list per computer player, the shipped table, the limit), `sf_headless/tests/ai_bonus.rs` (a record at a level, `--profiles`
+  with the sites swapped, the save/load/replay/resume round trip and the refusals between a world with the bonus and one without),
+  `sf_game` `runner::tests::the_unfair_level_gives_the_computer_player_its_income_bonus` (the game's `match_fresh`),
+  `tests/record_replay.rs` `a_record_of_the_unfair_level_replays_with_its_income_bonus` (the game's own recorder and the headless
+  replay agree at every tick).
 
 ### Cost
 

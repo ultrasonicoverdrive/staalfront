@@ -477,10 +477,16 @@ mod tests {
                 pairs(&hard.build_order),
                 [(1, 1), (2, 1), (4, 1), (3, 1), (1, 2), (2, 2)]
             );
+            let unfair = level(include_str!("../../../assets/ai/unfair.ron"), faction);
+            assert_eq!(unfair.name, "unfair");
+            // Hard's numbers under another name: the same goal list and think interval.
+            assert_eq!(pairs(&unfair.build_order), pairs(&hard.build_order));
+            assert_eq!(unfair.think_interval, hard.think_interval);
             println!(
-                "{faction:?} easy {:#x} hard {:#x}",
+                "{faction:?} easy {:#x} hard {:#x} unfair {:#x}",
                 easy.digest(),
-                hard.digest()
+                hard.digest(),
+                unfair.digest()
             );
         }
         // The digests, for both factions (their lists are the same since WP9.3c, so the digests are equal).
@@ -494,6 +500,12 @@ mod tests {
                 level(include_str!("../../../assets/ai/hard.ron"), faction).digest(),
                 0x1992_d558_bb7f_e8a2,
                 "hard {faction:?}"
+            );
+            // Hard's numbers, so the digest differs from hard's by the name only (WP9.4b-2).
+            assert_eq!(
+                level(include_str!("../../../assets/ai/unfair.ron"), faction).digest(),
+                0x2b08_7120_2644_9d7e,
+                "unfair {faction:?}"
             );
         }
     }

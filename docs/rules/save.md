@@ -1928,6 +1928,13 @@ checksum) and need no extra state, so no section and no format
 bump (format stays 7). A save made with a bonus restores only onto a world built with the same bonus:
 another permille, another player or none is `SaveError::Rules`
 (`a_save_in_the_middle_of_an_unload_restores_to_the_same_run`). Section `I` names the AI level (or the
-profile files); whether a host can rebuild the bonus from that identity without a new field is **not
-verified** and is for WP9.4b-2 to check (headless and `sf_game`), together with the `savefile` and
-`run::replay_log` round trip for the unfair level.
+profile files).
+
+**Checked in WP9.4b-2 (15-12-2026).** A host rebuilds the bonus from the level without a new field. In the game
+the match is built at the level of the identity (`--load` takes the level from the file, `match_fresh` puts its profile on the seats,
+`matchplay::configure` gives the bonus); a save of another level is refused by the identity, and, as a second line, by the rules digest,
+which holds the bonus. In `sf_headless` a scenario made from a record carries `game.ai_level` (a field of the record, absent for
+no level), which `load_game` puts on the seats, and the `savefile` write, `load`, `replay_log` and `resume` round trip is
+`tools/sf_headless/tests/ai_bonus.rs` `a_game_at_the_unfair_level_saves_loads_replays_and_resumes`, with both refusals (a save with
+the bonus onto a world without it and the other way round). The format stays 7. Not done: `sf_game --replay RECORD` of an unfair
+game takes the level from `--ai`, not from the record.
