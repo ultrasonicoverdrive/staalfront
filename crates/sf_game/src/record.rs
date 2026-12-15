@@ -32,6 +32,17 @@ pub fn render(
     cells: (u32, u32),
     assets: &Path,
     match_file: &Path,
+) -> Result<(String, usize), String> {
+    render_at_level(exit, cells, assets, match_file, None)
+}
+
+/// [`render`] for a game played at the AI level `ai_level` (`--ai LEVEL`, WP9.4b-2): the record names the level, so
+/// the replay's world has the level's income bonus too. `None` is [`render`].
+pub fn render_at_level(
+    exit: &SimExit,
+    cells: (u32, u32),
+    assets: &Path,
+    match_file: &Path,
     ai_level: Option<&str>,
 ) -> Result<(String, usize), String> {
     let config = crate::bench_scene::world_config(cells);
@@ -68,9 +79,20 @@ pub fn write(
     cells: (u32, u32),
     assets: &Path,
     match_file: &Path,
+) -> Result<usize, String> {
+    write_at_level(path, exit, cells, assets, match_file, None)
+}
+
+/// [`write`] for a game played at the AI level `ai_level` (see [`render_at_level`]).
+pub fn write_at_level(
+    path: &Path,
+    exit: &SimExit,
+    cells: (u32, u32),
+    assets: &Path,
+    match_file: &Path,
     ai_level: Option<&str>,
 ) -> Result<usize, String> {
-    let (text, n) = render(exit, cells, assets, match_file, ai_level)?;
+    let (text, n) = render_at_level(exit, cells, assets, match_file, ai_level)?;
     std::fs::write(path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     Ok(n)
 }

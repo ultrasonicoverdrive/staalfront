@@ -130,7 +130,7 @@ fn play(ticks: u64) -> (SimExit, (u32, u32), Option<sf_sim::MatchResult>) {
 fn write_record(exit: &SimExit, cells: (u32, u32), dir: &Path, name: &str) -> PathBuf {
     let assets = assets();
     let file = matchplay::file_path(None, &assets);
-    let (text, _) = record::render(exit, cells, &assets, &file, None).unwrap();
+    let (text, _) = record::render(exit, cells, &assets, &file).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, &text).unwrap();
     // `SF_RECORD_KEEP=FILE` keeps the record of the full match for a profiler or `sf_game --replay`.
@@ -435,7 +435,7 @@ fn a_record_of_the_unfair_level_replays_with_its_income_bonus() {
     let exit = sim.stop().clone();
     let scratch = Scratch::new("unfair");
     let write = |name: &str, level: Option<&str>| {
-        let (text, _) = record::render(&exit, cells, &assets, &file, level).unwrap();
+        let (text, _) = record::render_at_level(&exit, cells, &assets, &file, level).unwrap();
         let path = scratch.0.join(name);
         std::fs::write(&path, text).unwrap();
         Scenario::load(&path).unwrap()

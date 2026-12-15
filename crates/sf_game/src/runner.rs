@@ -1255,7 +1255,7 @@ impl Runner {
         let named = self.options.match_file.as_ref().and_then(Option::as_deref);
         let match_file = crate::matchplay::file_path(named, &assets);
         let path = restart.map_or_else(|| path.clone(), |n| crate::record::restart_path(path, n));
-        match crate::record::write(
+        match crate::record::write_at_level(
             &path,
             exit,
             self.cells,

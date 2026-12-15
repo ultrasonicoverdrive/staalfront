@@ -838,7 +838,7 @@ fn the_record_of_a_loaded_game_replays_in_sf_headless() {
 
     let named = r.options.match_file.as_ref().and_then(Option::as_deref);
     let match_file = crate::matchplay::file_path(named, &assets());
-    let (text, n) = crate::record::render(&exit, r.cells, &assets(), &match_file, None).unwrap();
+    let (text, n) = crate::record::render(&exit, r.cells, &assets(), &match_file).unwrap();
     assert_eq!(n, exit.commands.len());
     let path = dir.join("loaded.ron");
     std::fs::write(&path, text).unwrap();
