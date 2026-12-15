@@ -1799,6 +1799,45 @@ Measured cause: the same scenarios with the profile copies of the previous commi
 * Not played by a person.
 * Scratch: the profiles, scripts and raw JSON are outside the repo.
 
+## The unfair level (WP9.4b-2, 15-12-2026)
+
+**Decision (orchestrator 12-12-2026, option A of the design check; target band recorded then).** The fourth level, `unfair`, plays **hard's numbers** and is given **more credits, never more information**: a per-player income bonus in permille of the worth of the ore it unloads at a refinery (`World::with_income_bonus`, WP9.4b-1; rules and the closed form in `economy.md` "The income bonus"). The fence of "What the AI sees" is untouched: `sf_ai` has no change, `crates/sf_ai/tests/fence.rs` holds, the AI is not told it has a bonus (`obs.credits` is only higher). Target: **unfair beats hard in 85 to 95 % of the games**, measured in pairs with swapped seats (`tournament m1_duel`, as in "Levels tuned (WP9.4d)").
+
+**What is shipped** (data and wiring; `sf_sim`, `sf_ai` code, `exit_side`, the seat order, unit, weapon and tower numbers and the easy, normal and hard profiles are untouched):
+
+* `assets/config/ai_bonus.ron`: `permille: [("easy", 0), ("normal", 0), ("hard", 0), ("unfair", 250)]` (`sf_data::ai_bonus`, `economy.md` "The hosts"). **The only number tuned is the 250.**
+* `assets/ai/unfair.ron`: hard's profile, every number the same, only `name: "unfair"` (`sf_data` `the_unfair_profile_is_the_hard_profile_under_another_name` compares the parsed profiles; `sf_ai` pins its digest `0x2b08_7120_2644_9d7e`, which differs from hard's `0x1992_d558_bb7f_e8a2` by the name only). If hard is ever changed again, `unfair.ron` has to be changed with it, on purpose, and the tuning below measured again.
+* `assets/config/ai_levels.ron`: `levels: ["easy", "normal", "hard", "unfair"]` (the cycle of the start menu wraps from Unfair to Easy; `--ai unfair`; the words are `menu_look.ron` `ai_level_names`, "Unfair"). The default level stays normal.
+* The hosts call `with_income_bonus` right after `with_money`: `sf_game::matchplay::configure` (with the level's profile put on the seats first, `runner::match_fresh`) and `sf_headless::scenario::game::configure_tables` (so `tournament --profiles A,B`, a recorded game and a save of one). The bonus follows the **profile name on the seat** (`sf_bridge::income_bonus`), so `--profiles hard,unfair` gives it to seat 1 and keeps it there when the start sites swap.
+
+**Method.** `sf_headless tournament assets/matches/m1_duel.ron --profiles unfair,hard` and `--profiles hard,unfair`, the same seed and N games each (N a multiple of 8), cap 60,000; the 8-cycle alternates start sites and factions, so the lean of the map cancels over the pair. One binary per permille (the file is compiled in; the number was changed in a scratch edit of `ai_bonus.ron`, built in release, and the file put back; nothing else differed). Screening: 2 x 96 games on each of the seeds 458,758 / 777 / 888 (576 games per row); confirmation of the chosen number: 2 x 352 = 704 games on seed **999**, which was not used to choose. The rate is the share of **all** games the unfair seat won (an undecided game counts as not won), Wilson 95 % interval. "SW" and "NE" are the start sites (12, 68) and (72, 14) of `m1_duel`, as in the earlier sections.
+
+| permille | unfair wins (of 576, seeds 458,758 / 777 / 888) | 95 % interval | from SW / from NE (of 288 each) | undecided | median win tick of unfair (minutes at 20 ticks/s) |
+|---|---|---|---|---|---|
+| 0 (the bonus list is empty: hard against its copy) | 287, **49.8 %** | 45.8 to 53.9 | 213 / 74 | 2 | 26,475 (22.1) |
+| 100 | 179, **31.1 %** | 27.4 to 35.0 | 86 / 93 | 8 | 28,156 (23.5) |
+| 150 | 297, **51.6 %** | 47.5 to 55.6 | 90 / 207 | 0 | 21,239 (17.7) |
+| 200 | 424, **73.6 %** | 69.9 to 77.0 | 163 / 261 | 0 | 21,257 (17.7) |
+| **250** | 522, **90.6 %** | 88.0 to 92.7 | 235 / 287 | 0 | 19,598 (16.3) |
+| 300 | 561, **97.4 %** | 95.7 to 98.4 | 273 / 288 | 0 | 19,276 (16.1) |
+| 500 | 576, **100 %** | 99.3 to 100 | 288 / 288 | 0 | 16,393 (13.7) |
+| 1000 | 576, **100 %** | 99.3 to 100 | 288 / 288 | 0 | 13,216 (11.0) |
+
+Per seed at 250 (unfair wins of 192): 173 / 174 / 175. Per seat at 250 (wins of 288 as seat 0 / as seat 1): 263 / 259.
+
+**Confirmation, 250 permille (seed 999, 704 games, never used to choose):** unfair wins **638 = 90.6 %** (Wilson 88.2 to 92.6), hard wins 66, undecided 0; from SW 288 of 352 (81.8 %), from NE 350 of 352 (99.4 %); as seat 0 321 of 352, as seat 1 317 of 352. **Inside the band 85 to 95, and so is the whole interval.** **Minutes to win** (informational, not a target): the median of the games unfair won is **19,798 ticks, 16.5 minutes**; of the 66 games hard won, 25,018 ticks (20.8 minutes); hard against its copy at 0 permille takes a median 26,475 ticks (22.1 minutes).
+
+How 250 was chosen: it was the first round number tried and it was the middle of the band on the three tuning seeds (90.6 %, 173 / 174 / 175 of 192 per seed), so it was confirmed on seed 999 before any other value was run there; the other rows were measured afterwards to show the curve and are not alternatives. Nothing else was touched.
+
+Reading, with what is not explained:
+
+* The rate climbs steeply between 150 and 300 permille: 51.6, 73.6, 90.6, 97.4 %, and is 100 % from 500. A shift of 50 permille is worth 17 to 22 points at the middle, so the band 85 to 95 % is a window of about 220 to 290 permille; 250 sits in its middle and a later change of hard's numbers may move it.
+* **100 permille is below the control** (31.1 %, interval 27.4 to 35.0, against 49.8 % at 0): a small bonus makes the unfair seat lose more often than none. This was measured on three seeds (59, 61 and 59 wins of 192), so it is not noise. **Not traced** (a guess only: the timing of the goal list and of the clock launch at 10,750 depends on the credits, and no trace was run). It does not affect the shipped number; it does mean the curve is not monotone at the low end and a level below 150 permille is not a "slightly unfair" level.
+* The site lean of the map is large in these games and is not changed by the bonus: at 0 permille the profile that starts at SW wins 213 of 288 and from NE 74 (the pairs cancel it in the totals); at 250 the unfair seat wins 81.8 % from SW and 99.4 % from NE on the held-out seed, i.e. the bonus is worth more from the weaker site. The site bias of `m1_duel` was accepted on 27-11-2026 and is not touched here.
+* The games are decided: 0 undecided at 150 and above, 2 and 8 at 0 and 100.
+
+**Gaps.** Nobody has played the unfair level; whether 90 % feels unfair to a human (the AI is as slow to react as hard) is not measured. The income bonus is the only cheat, so the AI still sees nothing it should not. `sf_game --replay RECORD` of an unfair game takes the level from `--ai`, not from the record (a save file carries it). The mirror of the unfair level (both seats unfair, both with the bonus) was not run. The seed-999 confirmation was run once, with the binary built from the shipped file (`sf_data` `the_shipped_table_is_pinned` holds the 250).
+
 ## Direction-free rules (WP9.6a, 26-11-2026)
 
 **What it is.** Three profile switches, **off by default and off in every shipped profile** (`normal`, `easy`, `hard` and every frozen profile read as before; no pin moved), each of which makes one AI rule that used the compass depend on where the enemy is. Built from the diagnosis of 23/24-11-2026 (read-only, `onderzoeker`): the north-east/south-west bias of `m1_duel` is not in the map data (ore, paths, first refinery tick and first delivery are equal for both sites) but in three rules that break ties by compass direction. Nothing is turned on: Tijmen decided on 27-11-2026 to accept the bias on `m1` (`exit_side` and the seat order stay, 9.6b is cancelled), so the switches stay off as a measuring instrument.
@@ -1983,7 +2022,7 @@ nothing in `crates/sf_sim` or `crates/sf_ai` changed, no number of any profile c
   has no computer player and no level.
 * **How to start each level.** `sf_game --match m1_ai --ai easy`, `--ai normal`, `--ai hard`; or `sf_game`, click **Computer
   level** until it says the level, click **Match against the computer**.
-* Not done: the "unfair" level, tuning, a level for `sf_headless` (it has `tournament --profiles A,B`), a level in the pause
+* Not done: a level for `sf_headless` (it has `tournament --profiles A,B`), a level in the pause
   menu (the level is chosen before the match; to change it, go to the Main menu).
 
 Tests: `ai_level::tests` (the shipped list pinned, every level is a profile file, cycling, a broken list refused),

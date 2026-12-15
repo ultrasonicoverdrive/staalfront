@@ -369,9 +369,12 @@ mod tests {
             let direct = ais_at_level(&ai, Some(level), &defs, &assets()).unwrap();
             assert_eq!(direct[0].digest(), made[0].digest(), "{level}");
         }
-        // Easy, normal and hard are three different AIs.
-        assert_eq!(digests.len(), 3);
-        assert!(digests[0] != digests[1] && digests[1] != digests[2] && digests[0] != digests[2]);
+        // Easy, normal, hard and unfair are four different AIs (unfair is hard's numbers under its own name).
+        assert_eq!(digests.len(), 4);
+        let mut distinct = digests.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 4, "{digests:?}");
         // `normal` as a level is the file's own profile.
         let plain = ais_at_level(&ai, None, &defs, &assets()).unwrap();
         assert_eq!(plain[0].digest(), digests[1]);
