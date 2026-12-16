@@ -4514,3 +4514,24 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
   without props did not move (the migrated v6 world equals the v8 world byte for byte, header included).
 * **Not here.** Force fire (Ctrl) is 11.14k, not in this row. The game still does not load, save or draw props. A prop's last `PropReport` is not saved (a restored
   world starts with an empty one, like the other reports).
+
+### WP11.14i: props drawn (16-12-2026)
+
+* **What was built.** The game loads the props file a mission names (`matchplay::with_props`) and draws the props. Nothing in the snapshot: the sim thread hands over
+  the whole table once (`prop_events::table_of`, again after a replay jump) and then, per tick, one newest event per changed prop in a coalescing queue
+  that drops nothing (`PropQueue`; the effects queue `FxQueue` is capped and drops). `PropBook` draws each prop as the local player last saw it (fog keeps a
+  tree standing until its cell is seen again), the damage stage from `damage.ron`, a fallen prop as what it left along its fall direction, with ids at
+  `1 << 20` and up (outside the entity range) and no icon (`Motion::with_no_icon` in `sf_render`). Looks in `assets/config/prop_looks.ron` (v5 files and boxes;
+  no new asset file). Demo match `props_demo` (55 props). Rules: `docs/rules/props_view.md`.
+* **Measured.** Release build, one laptop-class machine busy with other builders' cargo runs, 4,000 props, mean of 5 alternating runs of the same test
+  `nothing_is_rebuilt_while_nothing_changes_and_the_cost_is_measured`: an idle `PropBook::update` 4 ns; one changed prop 76 us (rebuilds the motion list of all props);
+  the instancer's `update_tick` per sim tick 72 us with the props against 0.5 us without. Debug build of the same: 9.35 ms, 1.12 ms vs 7.6 us. These are relative
+  timings, not an fps claim (PLAN §13: the laptop benchmarks decide).
+* **Mutations (each reverted).** Fog branch no longer keeps what was seen -> `a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again` and
+  `props_in_sight_are_drawn_...`; queue keeps the first instead of the newest event -> `prop_events::tests::a_prop_keeps_its_newest_event_and_nothing_is_dropped`; fall step
+  halved -> `a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell`; icons for props again -> `a_no_icon_motion_is_a_model_and_never_an_icon`;
+  `PROP_SLOT_BASE` inside the entity range -> `props_in_sight_are_drawn_...`.
+* **Pins.** None moved: nothing in `sf_sim`, no `.expected`, no `golden.rs`. The roster's missing-model test now also counts the prop models' warnings.
+* **Gaps.** v5 has no damaged prop models, so a hurt prop looks whole until it falls; the pine uses the broadleaf model; no fall animation, dust or smoke (11.14j); at the
+  strategic (icon) zoom props are not drawn; props are not on the minimap; props on the real maps (11.14g); v6 looks (11.12o). Seen only in the headless renderer
+  (screenshots in `docs/screenshots/wp11.14i/`), not in a game window.

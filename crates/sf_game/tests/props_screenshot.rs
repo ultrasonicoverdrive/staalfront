@@ -33,11 +33,10 @@ use sf_render::{
     Blend, Camera, CameraConfig, FrameView, Frustum, GpuOptions, Ground, Instancer, ModelSet,
     Renderer, Style, TerrainGround,
 };
-use sf_sim::{PlayerId, World, WorldConfig};
+use sf_sim::{World, WorldConfig};
 
 const W: u32 = 960;
 const H: u32 = 540;
-const ME: PlayerId = PlayerId(0);
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
