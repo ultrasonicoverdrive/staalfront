@@ -639,7 +639,8 @@ impl Roster {
                     let role = RoleCtx {
                         id: &look.id,
                         size: sf_math::Fx::ZERO,
-                        footprint: Some(def.footprint),
+                        // A model made in true metres is not scaled to the footprint (WP11.12o).
+                        footprint: prop_fit(def.footprint, piece),
                         shape: IconShape::Square,
                         icon: wreck_icon,
                     };
@@ -658,7 +659,7 @@ impl Roster {
                         let role = RoleCtx {
                             id: &look.id,
                             size: sf_math::Fx::ZERO,
-                            footprint: Some(def.footprint),
+                            footprint: prop_fit(def.footprint, &look.standing),
                             shape: IconShape::Square,
                             icon: wreck_icon,
                         };
@@ -1070,6 +1071,12 @@ fn placeholder(
     }
 }
 
+/// The footprint a prop's model is scaled to fit: its kind's, or none for a model made in true metres (`natural_size`
+/// of `prop_looks.ron`, WP11.12o), which keeps its size.
+pub(crate) fn prop_fit(footprint: (u8, u8), look: &Look) -> Option<(u8, u8)> {
+    (!look.natural_size).then_some(footprint)
+}
+
 /// The box a prop is drawn as without a model (WP11.14i): its footprint, `height_tenths` tenths of a metre
 /// high, on the cube's chain.
 fn prop_box(footprint: (u8, u8), height_tenths: i64, base: &Style) -> Source {
@@ -1365,8 +1372,14 @@ mod tests {
             let footprint = prop_defs.get(&l.id).map(|d| d.footprint);
             std::iter::once(&l.standing)
                 .chain(l.fallen.as_ref())
-                .filter_map(|p| p.model.clone())
-                .map(move |m| (format!("{:?}", Model::Glb(m)), footprint))
+                .filter_map(move |p| {
+                    p.model.clone().map(|m| {
+                        (
+                            format!("{:?}", Model::Glb(m)),
+                            footprint.and_then(|f| prop_fit(f, p)),
+                        )
+                    })
+                })
         });
         let all_keys: std::collections::BTreeSet<_> = glb_files
             .iter()
@@ -1984,6 +1997,23 @@ mod tests {
         assert_eq!([scaffolding[0], scaffolding[2]], [8.0, 12.0]);
         assert!((foundation[1] - 0.4).abs() < 0.01, "{foundation:?}");
         assert!((scaffolding[1] - 2.75).abs() < 0.01, "{scaffolding:?}");
+    }
+
+    /// WP11.12o: a prop model made in true metres is not fitted to its footprint; a set v5 one still is. Every
+    /// model the shipped `prop_looks.ron` names is of the first kind (a mutation of `prop_fit` fails this).
+    #[test]
+    fn a_natural_size_prop_model_is_not_fitted_to_the_footprint() {
+        let look = |natural_size| Look {
+            model: Some("set_v6/neutral_prop_pine.glb".into()),
+            height_tenths: 80,
+            colour: "foliage".into(),
+            natural_size,
+        };
+        assert_eq!(prop_fit((3, 2), &look(false)), Some((3, 2)));
+        assert_eq!(prop_fit((3, 2), &look(true)), None);
+        for l in &crate::prop_looks::PropLooks::shipped().looks {
+            assert!(l.standing.natural_size, "{}", l.id);
+        }
     }
 
     /// WP11.6c removed the set v4 fallback of WP11.6a: a set v5 state file that does not exist is no state

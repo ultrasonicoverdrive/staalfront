@@ -174,7 +174,7 @@ pub const fn texture_budget(class: Class) -> TextureBudget {
 ///   neutral and static like a rock; the decor budget is far more than a
 ///   heap needs. A structure's own rubble state (`generator_rubble`) is that
 ///   structure's role in `unit_defs.ron` and keeps the building budget.
-const DECOR_ROLES: [&str; 5] = ["tree", "rock", "fence", "cliff_edge", "rubble"];
+const DECOR_ROLES: [&str; 6] = ["tree", "rock", "fence", "cliff_edge", "rubble", "prop"];
 
 /// Whether `role` is `name` or `name_<more>`.
 fn role_is(role: &str, name: &str) -> bool {
@@ -239,7 +239,7 @@ pub fn classify(role: &str, defs: &UnitDefs) -> Result<Classified, String> {
     }
     Err(format!(
         "cannot tell the budget class of role {role:?}: it is not a role in unit_defs.ron \
-         and not wreck_*, tree_*, rock_*, rubble_*, fence or cliff_edge"
+         and not wreck_*, tree_*, rock_*, rubble_*, prop_*, fence or cliff_edge"
     ))
 }
 

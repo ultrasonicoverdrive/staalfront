@@ -321,15 +321,36 @@ fn the_demolition_team_must_have_its_second_figure() {
 
 #[test]
 fn more_than_six_materials_fails() {
-    let mut m = decor("neutral_tree_pine");
-    for i in 1..6 {
-        m.materials.push((format!("extra{i}"), [0.5; 3]));
+    // A wreck has the node rules of vehicles and the budget of decor, but not the decor material count.
+    let mut m = wreck("neutral_wreck_medium_vehicle");
+    while m.materials.len() < 6 {
+        m.materials
+            .push((format!("extra{}", m.materials.len()), [0.5; 3]));
     }
-    assert_clean(&check("neutral_tree_pine.glb", &m)); // exactly 6
+    assert_clean(&check("neutral_wreck_medium_vehicle.glb", &m)); // exactly 6
     m.materials.push(("one_too_many".into(), [0.5; 3]));
-    let r = check("neutral_tree_pine.glb", &m);
+    let r = check("neutral_wreck_medium_vehicle.glb", &m);
     assert!(r.failed("materials"));
-    assert!(messages(&r, "materials").contains("7 materials"));
+    assert!(messages(&r, "materials").contains("7 materials, at most 6"));
+}
+
+/// WP11.12o: decor, and so the map props (`neutral_prop_*`, role `prop`), may declare 12 materials.
+#[test]
+fn decor_and_props_may_have_twelve_materials() {
+    for stem in ["neutral_tree_pine", "neutral_prop_pine"] {
+        let mut m = decor(stem);
+        for i in 1..12 {
+            m.materials.push((format!("extra{i}"), [0.5; 3]));
+        }
+        let file = format!("{stem}.glb");
+        let r = check(&file, &m);
+        assert_eq!(r.facts.class, Some(Class::Decor), "{stem}");
+        assert_clean(&r); // exactly 12
+        m.materials.push(("one_too_many".into(), [0.5; 3]));
+        let r = check(&file, &m);
+        assert!(r.failed("materials"), "{stem}");
+        assert!(messages(&r, "materials").contains("13 materials, at most 12"));
+    }
 }
 
 // ---------------------------------------------------------------- textures (WP11.7b)

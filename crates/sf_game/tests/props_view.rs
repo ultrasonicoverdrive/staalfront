@@ -18,7 +18,7 @@ use sf_game::looks::{Looks, PROP_COLOUR_BASE, PROP_GENERATION, PROP_SLOT_BASE};
 use sf_game::matchplay;
 use sf_game::population::Population;
 use sf_game::prop_events::{self, PropEvent, PropQueue, STANDING};
-use sf_game::prop_looks::{EMBEDDED_PROP_LOOKS, PropLooks, PropPiece};
+use sf_game::prop_looks::{PropLooks, PropPiece};
 use sf_game::prop_view::{PropBook, Seen, prop_index_of};
 use sf_game::roster::{MODELS_FILE, Roster};
 use sf_game::runner::{scene_motions_with, take_props};
@@ -259,7 +259,7 @@ fn a_standing_prop_has_the_shape_and_colour_of_its_look() {
         rig.roster().prop_shape(3, PropPiece::Standing)
     );
     assert_eq!(m.player, PROP_COLOUR_BASE + 1, "hedge is the second colour");
-    // The box of a hedge has no model; a pine has one.
+    // Every kind has a model in set v6 (no box is left).
     let look = |k, p| {
         rig.roster()
             .prop_looks()
@@ -269,36 +269,28 @@ fn a_standing_prop_has_the_shape_and_colour_of_its_look() {
             .model
     };
     assert!(look(1, PropPiece::Standing));
-    assert!(!look(3, PropPiece::Standing));
+    assert!(
+        look(3, PropPiece::Standing),
+        "the hedge has a model since WP11.12o"
+    );
 }
 
-/// A prop at a damage stage with its own model file is drawn with it, one without keeps the finished model; a
-/// fallen prop is drawn as what it left, along the direction it fell in.
+/// A prop at a damage stage with its own model file is drawn with it; a fallen prop is drawn as what it left, along
+/// the direction it fell in. Art set v6 (WP11.12o) has a damaged and a heavily damaged model for every destructible kind
+/// (the stage models are found by the suffixes of damage.ron).
 #[test]
 fn a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell() {
-    // The art has no damaged prop models yet: a look of the house with the fuel depot's file, which has a
-    // damaged model but no heavily damaged one (the stage models are found by the suffixes of damage.ron).
-    let text = EMBEDDED_PROP_LOOKS.replacen(
-        "(id: \"house_small\", standing: (model: None,",
-        "(id: \"house_small\", standing: (model: Some(\"set_v5/neutral_fuel_depot.glb\"),",
-        1,
-    );
-    assert_ne!(text, EMBEDDED_PROP_LOOKS);
-    let custom = PropLooks::from_ron(&text).unwrap();
-    let mut rig = Rig::new(demo_world(), looks_with(&custom));
+    let mut rig = Rig::new(demo_world(), shipped_looks());
     let house = prop_index_at(&rig.world, 20, 76);
     assert_eq!(rig.snap.visibility(Cell::new(20, 76)), Visibility::Visible);
     let shape = |rig: &Rig, piece| rig.roster().prop_shape(7, piece);
-    let (whole, damaged) = (
+    let (whole, damaged, heavy) = (
         shape(&rig, PropPiece::Standing),
         shape(&rig, PropPiece::Damaged),
-    );
-    assert!(whole.is_some() && damaged.is_some() && whole != damaged);
-    assert_eq!(
         shape(&rig, PropPiece::Heavy),
-        None,
-        "no heavy file for the depot"
     );
+    assert!(whole.is_some() && damaged.is_some() && heavy.is_some());
+    assert!(whole != damaged && damaged != heavy && whole != heavy);
     let drawn = |rig: &Rig| rig.motion_of(house).unwrap().shape;
     assert_eq!(drawn(&rig), whole.unwrap());
     // house_small has 600 hit points: 660 per mille is 396, 330 per mille is 198 (damage.ron).
@@ -323,11 +315,7 @@ fn a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell(
         rig.book.seen_of(house),
         Some(Seen::Standing(sf_data::damage::Stage::Heavy))
     );
-    assert_eq!(
-        drawn(&rig),
-        whole.unwrap(),
-        "heavily damaged without a model of its own keeps the finished one"
-    );
+    assert_eq!(drawn(&rig), heavy.unwrap(), "198 of 600 is heavily damaged");
     // It falls in direction 4 of 16: the rubble look, turned a quarter of a quarter turn (16 steps of 256).
     rig.book.apply(&[PropEvent {
         tick: 9,
@@ -337,8 +325,8 @@ fn a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell(
     }]);
     rig.book.update(&rig.snap, &rig.looks);
     assert_eq!(rig.book.seen_of(house), Some(Seen::Fallen(4)));
-    // Seen going down (WP11.14j): it is drawn standing and sinking until its fall time is over.
-    assert_eq!(rig.motion_of(house).unwrap().shape, whole.unwrap());
+    // Seen going down (WP11.14j): it is drawn as it stood (heavily damaged) and sinking until its fall time is over.
+    assert_eq!(rig.motion_of(house).unwrap().shape, heavy.unwrap());
     // The fall event is stamped tick 9 and the snapshot is at tick 1: the fall runs to tick 39.
     while rig.book.falling() > 0 {
         rig.step();

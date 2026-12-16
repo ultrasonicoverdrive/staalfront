@@ -158,6 +158,13 @@ fn sf_stems() -> Vec<String> {
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "glb"))
+        // The map props of WP11.12o live in the same folder; they are not vehicles.
+        .filter(|p| {
+            !p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("neutral_prop_")
+        })
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();
     v.sort();

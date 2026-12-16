@@ -8,7 +8,7 @@
 //! ```
 //!
 //! writes `<stem>_concept.png`, `<stem>_zoom_012.png` and `<stem>_zoom_030.png` into `<dir>`. `SF_GLB`
-//! is a path under `assets/` (default the Meridian heavy tank of set v6). The side-by-side with the
+//! is a path under `assets/` (default the Meridian heavy tank of set v6), or several separated by commas. The side-by-side with the
 //! concept image is made outside the repo (`docs/pipeline/likeness.md`). Two ordinary tests pin the
 //! numbers of `views.ron` and draw the heavy tank through the same function the tool uses.
 
@@ -219,14 +219,17 @@ fn write_the_views_of_one_glb() {
     let dir = PathBuf::from(
         std::env::var_os("SF_SAVE_SHOTS").expect("set SF_SAVE_SHOTS to the output folder"),
     );
-    let rel = std::env::var("SF_GLB").unwrap_or_else(|_| "set_v6/meridian_heavy_tank.glb".into());
-    let stem = std::path::Path::new(&rel)
-        .file_stem()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    // One file, or several separated by commas (WP11.12o: the props of a sheet).
+    let list = std::env::var("SF_GLB").unwrap_or_else(|_| "set_v6/meridian_heavy_tank.glb".into());
     std::fs::create_dir_all(&dir).unwrap();
-    for (name, img) in render_views(&rel) {
-        image::write_png(&dir.join(format!("{stem}_{name}.png")), &img).unwrap();
+    for rel in list.split(',').filter(|r| !r.is_empty()) {
+        let stem = std::path::Path::new(rel)
+            .file_stem()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        for (name, img) in render_views(rel) {
+            image::write_png(&dir.join(format!("{stem}_{name}.png")), &img).unwrap();
+        }
     }
 }

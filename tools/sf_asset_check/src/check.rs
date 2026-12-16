@@ -24,6 +24,9 @@ use crate::raster::{top_down, top_down_mask};
 pub const LODS: usize = 3;
 /// At most this many materials per model.
 pub const MAX_MATERIALS: usize = 6;
+/// Decor (WP11.12o: the map props of set v6, vertex-coloured, several greens, barks, stones and roof colours) may
+/// carry twice as many. A model declares only the materials a triangle uses.
+pub const MAX_MATERIALS_DECOR: usize = 12;
 /// The `team` material covers this share of the top-down visible area of LOD0.
 pub const TEAM_SHARE: (f64, f64) = (0.20, 0.40);
 /// The team mask in a base-colour texture (WP11.7c) covers this share of the texels the UVs
@@ -402,11 +405,13 @@ impl Run {
     fn materials(&mut self, doc: &DocInfo) {
         let count = doc.materials.len() + usize::from(doc.unmaterialed_primitive);
         self.report.facts.materials = count;
-        if count > MAX_MATERIALS {
-            self.report.fail(
-                "materials",
-                format!("{count} materials, at most {MAX_MATERIALS}"),
-            );
+        let most = match self.classified.as_ref().map(|c| c.class) {
+            Some(Class::Decor) => MAX_MATERIALS_DECOR,
+            _ => MAX_MATERIALS,
+        };
+        if count > most {
+            self.report
+                .fail("materials", format!("{count} materials, at most {most}"));
         }
         if doc.unmaterialed_primitive {
             self.report.warn(

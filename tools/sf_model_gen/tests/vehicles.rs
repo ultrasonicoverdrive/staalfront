@@ -106,10 +106,11 @@ fn the_vehicle_list_is_the_sixteen_vehicles_and_vessels() {
     );
     let pinned: Vec<&str> = PINS.iter().map(|p| p.0).collect();
     assert_eq!(pinned, VEHICLE_STEMS);
-    // The folder holds exactly these files and nothing else.
+    // The folder holds exactly these files and the map props of WP11.12o (`neutral_prop_*`, tests/props_v6.rs).
     let mut on_disk: Vec<String> = std::fs::read_dir(assets().join("set_v6"))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with("neutral_prop_"))
         .collect();
     on_disk.sort();
     let want: Vec<String> = VEHICLE_STEMS.iter().map(|s| format!("{s}.glb")).collect();
@@ -436,11 +437,17 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     let file: glb::PackFile = ron::from_str(&config).unwrap();
     let spec = file.packs.get("set_v6").expect("models.ron has set_v6");
     assert_eq!(spec.dir, "set_v6");
-    let listed: Vec<&str> = spec.models.iter().map(|m| m.file.as_str()).collect();
+    let listed: Vec<&str> = spec
+        .models
+        .iter()
+        .map(|m| m.file.as_str())
+        .filter(|f| !f.starts_with("neutral_prop_"))
+        .collect();
     let want: Vec<String> = VEHICLE_STEMS.iter().map(|s| format!("{s}.glb")).collect();
     assert_eq!(listed, want.iter().map(String::as_str).collect::<Vec<_>>());
     let pack = glb::load_pack(&config, "set_v6", &assets()).expect("pack loads");
-    assert_eq!(pack.set.models().len(), 16);
+    // 16 vehicles and the 40 props of WP11.12o.
+    assert_eq!(pack.set.models().len(), 16 + 40);
 }
 
 #[test]

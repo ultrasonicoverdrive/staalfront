@@ -39,9 +39,8 @@ until the maps get their own (WP11.14g); no pinned scenario reads it.
   (`without_vision_every_prop_is_shown_as_it_is`). Props in fog are drawn in their own colours, not the ghost colour.
 * **Stage.** A standing prop's stage comes from its hit points over its kind's maximum by the thresholds of `damage.ron` (`Damage::stage`, the one function
   structures use): at or below 660 per mille damaged, at or below 330 heavily damaged. The stage's model is the finished model's file with the suffix of
-  `damage.ron` when that file exists; a stage without a file keeps the finished model. **Gap:** art set v5 has no damaged prop models, so today every prop looks
-  the same whole and damaged (`a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell` proves the choice with a look that names the fuel depot's
-  files, which have a damaged model). Smoke on damaged houses: WP11.14j, below.
+  `damage.ron` when that file exists; a stage without a file keeps the finished model. Since WP11.12o every destructible kind has a damaged and a heavily damaged model in art set v6
+  (`a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell` proves the choice with the shipped looks; `docs/rules/props_v6.md`). Smoke on damaged houses: WP11.14j, below.
 * **Fallen.** The look of what it left (`fallen` in `prop_looks.ron`: a lying trunk for trees, a low box for broken hedges and fences, rubble for stone and
   houses), turned `direction x 16` steps of 256 (16 directions, step 0 along +x, the way `Facing` counts). It lies at once unless its fall was watched (WP11.14j, below):
   Indestructible kinds have no fallen look.
@@ -59,9 +58,10 @@ Compiled in like `wrecks.ron`, checked when parsed and against `prop_defs.ron` (
 a `fallen` look and an indestructible one none, names and colours exist, models are relative `.glb` paths, heights 1 to 200 tenths of a metre. Each look is a
 model (fitted to the kind's footprint like a structure's) or a box of the footprint at `height_tenths` in a palette colour; a model that is missing or does
 not load falls back to the box with a warning. The palette (8 colours) goes into the style after the wreck and ghost colours (`PROP_COLOUR_BASE` = 6). The shipped
-values are pinned as literals (`the_shipped_prop_looks_are_valid_and_pinned`), each broken edit is refused (`a_broken_prop_looks_file_is_refused`). v5 stand-ins:
-all three trees use `neutral_tree_broadleaf.glb` (v5 has no pine), houses, walls, hedges and tank traps are boxes, rocks, the cliff and the fence use their v5 files.
-The real looks are WP11.12o.
+values are pinned as literals (`the_shipped_prop_looks_are_valid_and_pinned`), each broken edit is refused (`a_broken_prop_looks_file_is_refused`). Since WP11.12o all 13 kinds
+name a model of set v6 (`set_v6/neutral_prop_<id>.glb`, `natural_size: true`: made in true metres, not fitted to the footprint); the v5 stand-ins
+(one broadleaf model for all trees, boxes for houses, walls and hedges) are gone. A look without `natural_size` is fitted to the footprint as before.
+The real looks are WP11.12o (done, see above).
 
 ## Cost
 
@@ -100,10 +100,9 @@ and `posed_matrix`. Tests: `props_view.rs` (the last five), `props_screenshot.rs
   this code. The crater and scorch decals of WP11.11e are not here either (11.11e is not in this branch).
 * **Cost.** While any fall is being watched the book makes its motions anew every tick (one pass over all props). Numbers in `docs/progress.md` (WP11.14j).
 * **Not done.** Splinters, leaves and brick chunks (a debris effect needs entries in `effects.ron` and art decisions); crater and scorch decals; a collapse that turns
-  to rubble with a dust ring larger than the fall's dust (the ring is the dust burst, one disc); the real models of the stages (11.12o); player structures (11.14l).
+  to rubble with a dust ring larger than the fall's dust (the ring is the dust burst, one disc); player structures (11.14l).
 
 ## Not done
 
-Debris, crater and scorch decals (WP11.14j follow-up); force fire (WP11.14k); props on the real maps (WP11.14g); v6 models
-(WP11.12o); damaged and heavily damaged prop models; props on the minimap; the AI's view of props (WP11.14h); a game window run of `--match props_demo` (only the
+Debris, crater and scorch decals (WP11.14j follow-up); force fire (WP11.14k); props on the real maps (WP11.14g); props on the minimap; the AI's view of props (WP11.14h); a game window run of `--match props_demo` (only the
 headless renderer was run, see the screenshots).

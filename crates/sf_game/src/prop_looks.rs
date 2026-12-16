@@ -46,12 +46,17 @@ impl PropPiece {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Look {
-    /// The glTF file under `assets/`, fitted to the footprint; `None`: the box.
+    /// The glTF file under `assets/`, fitted to the footprint (or, with `natural_size`, as it is); `None`: the box.
     pub model: Option<String>,
     /// How high the box is, tenths of a metre (the box stands in for a model that is missing or not given).
     pub height_tenths: i64,
     /// The palette colour of the box (and of the team parts of a model), a name of `palette`.
     pub colour: String,
+    /// The model is made in true metres (art set v6, WP11.12o) and is drawn at that size: not scaled to the
+    /// footprint, which would make a sapling as wide as an oak and shrink a fallen tree to one cell. Left out =
+    /// false: the v5 models are fitted to the footprint.
+    #[serde(default)]
+    pub natural_size: bool,
 }
 
 /// The looks of one kind.
@@ -199,87 +204,143 @@ mod tests {
                 ("steel", (90, 92, 96)),
             ]
         );
-        let rows: Vec<_> = p
+        // (id, standing model, box height, box colour, natural size, fallen: model, box height, colour).
+        type Row<'a> = (
+            &'a str,
+            Option<&'a str>,
+            i64,
+            &'a str,
+            bool,
+            Option<(Option<&'a str>, i64, &'a str)>,
+        );
+        let rows: Vec<Row> = p
             .looks
             .iter()
             .map(|l| {
+                // Every model of this file is made in true metres: standing and fallen agree.
+                if let Some(f) = &l.fallen {
+                    assert_eq!(f.natural_size, l.standing.natural_size, "{}", l.id);
+                }
                 (
                     l.id.as_str(),
                     l.standing.model.as_deref(),
                     l.standing.height_tenths,
                     l.standing.colour.as_str(),
+                    l.standing.natural_size,
                     l.fallen
                         .as_ref()
                         .map(|f| (f.model.as_deref(), f.height_tenths, f.colour.as_str())),
                 )
             })
             .collect();
-        let tree = Some("set_v5/neutral_tree_broadleaf.glb");
-        let trunk = Some((Some("set_v5/neutral_tree_broadleaf_fallen.glb"), 3, "wood"));
+        let fallen = |m: &'static str, h: i64, c: &'static str| Some((Some(m), h, c));
         assert_eq!(
             rows,
             [
-                ("sapling", tree, 30, "foliage", trunk),
-                ("pine", tree, 80, "foliage", trunk),
-                ("broadleaf", tree, 70, "foliage", trunk),
-                ("hedge", None, 12, "hedge", Some((None, 3, "wood"))),
+                (
+                    "sapling",
+                    Some("set_v6/neutral_prop_sapling.glb"),
+                    30,
+                    "foliage",
+                    true,
+                    fallen("set_v6/neutral_prop_sapling_fallen.glb", 3, "wood")
+                ),
+                (
+                    "pine",
+                    Some("set_v6/neutral_prop_pine.glb"),
+                    80,
+                    "foliage",
+                    true,
+                    fallen("set_v6/neutral_prop_pine_fallen.glb", 3, "wood")
+                ),
+                (
+                    "broadleaf",
+                    Some("set_v6/neutral_prop_broadleaf.glb"),
+                    70,
+                    "foliage",
+                    true,
+                    fallen("set_v6/neutral_prop_broadleaf_fallen.glb", 3, "wood")
+                ),
+                (
+                    "hedge",
+                    Some("set_v6/neutral_prop_hedge.glb"),
+                    12,
+                    "hedge",
+                    true,
+                    fallen("set_v6/neutral_prop_hedge_fallen.glb", 3, "wood")
+                ),
                 (
                     "fence",
-                    Some("set_v5/neutral_fence.glb"),
+                    Some("set_v6/neutral_prop_fence.glb"),
                     10,
                     "wood",
-                    Some((None, 2, "wood"))
+                    true,
+                    fallen("set_v6/neutral_prop_fence_fallen.glb", 2, "wood")
                 ),
                 (
                     "sandbag_wall",
-                    None,
+                    Some("set_v6/neutral_prop_sandbag_wall.glb"),
                     10,
                     "sandbag",
-                    Some((None, 3, "sandbag"))
+                    true,
+                    fallen("set_v6/neutral_prop_sandbag_wall_fallen.glb", 3, "sandbag")
                 ),
                 (
                     "stone_wall",
-                    None,
+                    Some("set_v6/neutral_prop_stone_wall.glb"),
                     22,
                     "stone",
-                    Some((Some("set_v5/neutral_rubble_1x1.glb"), 5, "rubble"))
+                    true,
+                    fallen("set_v6/neutral_prop_stone_wall_fallen.glb", 5, "rubble")
                 ),
                 (
                     "house_small",
-                    None,
+                    Some("set_v6/neutral_prop_house_small.glb"),
                     40,
                     "house",
-                    Some((Some("set_v5/neutral_rubble_2x2.glb"), 8, "rubble"))
+                    true,
+                    fallen("set_v6/neutral_prop_house_small_fallen.glb", 8, "rubble")
                 ),
                 (
                     "house_large",
-                    None,
+                    Some("set_v6/neutral_prop_house_large.glb"),
                     45,
                     "house",
-                    Some((Some("set_v5/neutral_rubble_3x4.glb"), 8, "rubble"))
+                    true,
+                    fallen("set_v6/neutral_prop_house_large_fallen.glb", 8, "rubble")
                 ),
                 (
                     "rock_small",
-                    Some("set_v5/neutral_rock_small.glb"),
+                    Some("set_v6/neutral_prop_rock_small.glb"),
                     10,
                     "stone",
+                    true,
                     None
                 ),
                 (
                     "rock_large",
-                    Some("set_v5/neutral_rock_large.glb"),
+                    Some("set_v6/neutral_prop_rock_large.glb"),
                     20,
                     "stone",
+                    true,
                     None
                 ),
                 (
                     "cliff",
-                    Some("set_v5/neutral_cliff_edge.glb"),
+                    Some("set_v6/neutral_prop_cliff.glb"),
                     25,
                     "stone",
+                    true,
                     None
                 ),
-                ("tank_trap", None, 12, "steel", None),
+                (
+                    "tank_trap",
+                    Some("set_v6/neutral_prop_tank_trap.glb"),
+                    12,
+                    "steel",
+                    true,
+                    None
+                ),
             ]
         );
         // Every model the file names is on disk.
@@ -304,11 +365,13 @@ mod tests {
             // A colour that is not in the palette.
             ok.replacen("colour: \"steel\"", "colour: \"pink\"", 1),
             // A model that is no glb.
-            ok.replacen("neutral_fence.glb", "neutral_fence.obj", 1),
+            ok.replacen("neutral_prop_fence.glb", "neutral_prop_fence.obj", 1),
+            // `natural_size` is a yes or no.
+            ok.replacen("natural_size: true)", "natural_size: maybe)", 1),
             // A box of no height.
             ok.replacen(
-                "height_tenths: 12, colour: \"steel\"",
-                "height_tenths: 0, colour: \"steel\"",
+                "height_tenths: 12, colour: \"steel\", natural_size: true",
+                "height_tenths: 0, colour: \"steel\", natural_size: true",
                 1,
             ),
             // An id twice.
@@ -325,14 +388,14 @@ mod tests {
             ok.replacen("id: \"cliff\"", "id: \"cliffs\"", 1),
             // A destructible kind without a fallen look.
             ok.replacen(
-                "fallen: Some((model: None, height_tenths: 3, colour: \"wood\"))),\n        (id: \"fence\"",
-                "fallen: None),\n        (id: \"fence\"",
+                "fallen: Some((model: Some(\"set_v6/neutral_prop_fence_fallen.glb\"), height_tenths: 2, colour: \"wood\", natural_size: true))),",
+                "fallen: None),",
                 1,
             ),
             // An indestructible kind with one.
             ok.replacen(
-                "(id: \"tank_trap\", standing: (model: None, height_tenths: 12, colour: \"steel\"), fallen: None)",
-                "(id: \"tank_trap\", standing: (model: None, height_tenths: 12, colour: \"steel\"), fallen: Some((model: None, height_tenths: 1, colour: \"steel\")))",
+                "colour: \"steel\", natural_size: true), fallen: None)",
+                "colour: \"steel\", natural_size: true), fallen: Some((model: None, height_tenths: 1, colour: \"steel\")))",
                 1,
             ),
         ];

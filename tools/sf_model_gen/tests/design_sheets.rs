@@ -169,5 +169,6 @@ fn the_v6_categories_are_these_names_and_the_stubs_are_empty() {
     );
     assert!(Category::Structures.files().is_empty());
     assert!(Category::Infantry.files().is_empty());
-    assert!(Category::Props.files().is_empty());
+    // WP11.12o: the props have their files (tests/props_v6.rs pins them).
+    assert_eq!(Category::Props.files().len(), 40);
 }
