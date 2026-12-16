@@ -1107,7 +1107,7 @@ mod tests {
                 "testpack_v1/models/verdedigingstoren.glb",
             )
             .replace(
-                "set_v5/veyran_transport_truck.glb",
+                "set_v6/veyran_transport_truck.glb",
                 "testpack_v1/models/pantserwagen.glb",
             )
         });

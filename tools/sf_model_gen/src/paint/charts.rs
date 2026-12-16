@@ -193,7 +193,10 @@ pub fn hidden(level: &FlatLevel, t: &FlatTri, n: [i64; 3], cfg: &Config) -> bool
     if axis == 1 && sign < 0 {
         return true;
     }
-    if axis == 2 && level.nodes[t.node].name == "hull" {
+    if axis == 2
+        && !cfg.hide_inner_node.is_empty()
+        && level.nodes[t.node].name == cfg.hide_inner_node
+    {
         let cz = t.v.iter().map(|p| p[2]).sum::<i32>() / 3;
         if cz.abs() > cfg.hide_inner_z_mm && i32::from(sign) * cz.signum() < 0 {
             return true;

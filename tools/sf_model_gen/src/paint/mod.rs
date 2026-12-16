@@ -66,6 +66,11 @@ pub struct Painted {
 impl Painter {
     /// Charts, packing and rasterising of `model`.
     pub fn new(model: &Model, cfg: &Config) -> Self {
+        Self::named(model, cfg, &format!("{}_painted", model.stem))
+    }
+
+    /// The same, the file (and its three level roots `<stem>_LOD0..2`) named `stem`.
+    pub fn named(model: &Model, cfg: &Config, stem: &str) -> Self {
         let levels: Vec<FlatLevel> = model.lods.iter().map(FlatLevel::new).collect();
         let infos: Vec<Vec<TriInfo>> = levels.iter().map(|l| layers::tri_infos(l, cfg)).collect();
         let atlas = Atlas::build(&levels, cfg);
@@ -77,7 +82,7 @@ impl Painter {
             atlas,
             texels,
             ctx,
-            stem: format!("{}_painted", model.stem),
+            stem: stem.to_owned(),
         }
     }
 
@@ -236,8 +241,13 @@ impl Painter {
 
 /// Paint a model.
 pub fn paint(model: &Model, cfg: &Config) -> Painted {
+    paint_named(model, cfg, &format!("{}_painted", model.stem))
+}
+
+/// Paint a model into a file named `stem` (WP11.12b writes `assets/set_v6/<model stem>.glb`).
+pub fn paint_named(model: &Model, cfg: &Config, stem: &str) -> Painted {
     let started = Instant::now();
-    let painter = Painter::new(model, cfg);
+    let painter = Painter::named(model, cfg, stem);
     let setup = started.elapsed().as_millis();
     painter.finish(started, [setup, 0])
 }

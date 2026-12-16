@@ -24,7 +24,7 @@ fn glb_files(dir: &Path, out: &mut Vec<PathBuf>) {
 #[test]
 fn no_committed_model_has_a_top_down_mask_finding() {
     let mut files = Vec::new();
-    for d in ["set_v3", "set_v4", "set_v5", "source"] {
+    for d in ["set_v3", "set_v4", "set_v5", "set_v6", "source"] {
         glb_files(&assets().join(d), &mut files);
     }
     files.sort();
@@ -40,20 +40,42 @@ fn no_committed_model_has_a_top_down_mask_finding() {
             r.findings
         );
         if r.facts.mask_share.is_some() {
-            masked.push(f.file_name().unwrap().to_string_lossy().into_owned());
+            // The path under assets/: set v6 repeats the file names of set v5 and `source/`.
+            let rel = f.strip_prefix(assets()).unwrap();
+            masked.push(rel.to_string_lossy().replace('\\', "/"));
         }
     }
-    // Only these three carry a mask (the Rust-painted tank of WP11.12a is the third); every other
-    // model uses the `team` material.
+    // Only these carry a mask: the soldier, the two tanks of `source/` (the Rust-painted one of
+    // WP11.12a is the third), and the 14 painted vehicles of set v6 that have a `team` slot (WP11.12b:
+    // not the neutral supply truck and ferry); every other model uses the `team` material.
     masked.sort();
-    assert_eq!(
-        masked,
-        [
-            "meridian_heavy_tank.glb",
-            "meridian_heavy_tank_painted.glb",
-            "meridian_rifleman.glb"
-        ]
-    );
+    let mut want: Vec<String> = [
+        "source/makehuman/meridian_rifleman.glb",
+        "source/vehicles/meridian_heavy_tank.glb",
+        "source/vehicles_rust/meridian_heavy_tank_painted.glb",
+    ]
+    .map(String::from)
+    .to_vec();
+    for stem in [
+        "meridian_amphibious_transport",
+        "meridian_harvester",
+        "meridian_heavy_tank",
+        "meridian_light_tank",
+        "meridian_light_transport",
+        "meridian_repair_truck",
+        "meridian_siege_artillery",
+        "veyran_gunboat",
+        "veyran_harvester",
+        "veyran_heavy_tank",
+        "veyran_light_tank",
+        "veyran_repair_truck",
+        "veyran_siege_artillery",
+        "veyran_transport_truck",
+    ] {
+        want.push(format!("set_v6/{stem}.glb"));
+    }
+    want.sort();
+    assert_eq!(masked, want);
 }
 
 #[test]

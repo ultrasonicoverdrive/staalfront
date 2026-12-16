@@ -153,3 +153,87 @@ comparisons.
   checker's 3-25 % (and 5-40 % from above).
 * The occlusion is on LOD0 only and uses the face normal (no smoothing on lathed parts): a wheel shows faint facets in the cavity.
 * No animation or damage state in the texture; damage and dirt per instance are WP11.11h.
+
+## WP11.12b: every vehicle painted, and the game draws them (set v6)
+
+`cargo run -p sf_model_gen -- --vehicles [--check]` paints the 16 vehicles and vessels of set v5 and writes them to
+`assets/set_v6/<same file name>.glb` (a GLB embeds its image; no PNG is written). The geometry, node names and anchors are those
+of set v5 (the test `the_engine_loads_every_file_with_the_parts_and_anchors_of_its_set_v5_twin`), only the images are new.
+The list is `sf_model_gen::VEHICLE_STEMS`: Meridian amphibious transport, harvester, heavy tank, light tank, light transport,
+repair truck, siege artillery; Veyran gunboat, harvester, heavy tank, light tank, repair truck, siege artillery, transport
+truck; neutral ferry and supply truck. **Out of scope:** the Veyran heavy gun team (infantry, set v5), the neutral wrecks
+(`neutral_wreck_*`, `wrecks.ron` names them), and every structure. The two vessels share the vehicle kit and the checker's
+vehicle class, so they are in.
+
+**What was generalised.** `model_paint.ron` has two new tables read by `Config::for_model(stem)`:
+`factions` (by the part of the stem before the first `_`: the camouflage base colour and tones and the grade of the second
+paint) and `models` (by the rest of the stem: the image `side`, where the inner faces of the `hull` node start to be hidden,
+and an optional `team_grow_mm`). The inner-face rule was the tank's (`hide_inner_z_mm` 900 on the node `hull`); it is now
+`hide_inner_node` plus a z per kind: the tracked kinds hide their inner track faces 40 to 260 mm under the track's inner edge
+(heavy tank 900, light tank 760, harvester 940, siege artillery 860), wheeled vehicles, the hover transport and the vessels hide
+nothing (their inward faces are seen from above: truck beds, gunwales). The Meridian entry repeats the numbers of the proof
+tank, so `meridian_heavy_tank` paints through `for_model` to the same pixels as the proof file of WP11.12a (checked by
+`two_runs_give_the_same_bytes_and_the_files_are_pinned`, which compares the two paths) and the proof file and its pins did not move.
+
+**Look.** The round-2 look the owner passed at gate G3 is the baseline for every vehicle: the same layers and the same
+numbers (grime, drip, chips, dust, mud, soot, occlusion). Only the colour of the camouflage and of the second paint differs
+per faction: Meridian is the khaki of the proof tank; Veyran a dull steel blue-grey (base 114, 126, 134 against the palette's
+108, 122, 138, then the same dirt, so its mean atlas colour is only a little cooler than neutral: R minus B is 3 to 4 for Veyran
+against 16 to 17 for Meridian, `a_meridian_vehicle_is_warmer_than_its_veyran_twin`); the neutral supply truck and ferry a worn
+grey olive. **No extra weathering was pushed towards the Company of Heroes look here**: the owner approved the round-2 numbers on
+one tank and changing them for all 16 would move the approved proof; a heavier second pass (more rust-coloured chips, wetter
+mud, fresher scratches on edges) is a proposal for a later round, not done.
+
+**Numbers** (`--vehicles` output; texel density in texels per metre, share of the image a triangle covers; the mask
+is the share of the visible LOD0 texels, checker rule 3 to 25 %):
+
+| model | image | texels/m | covered | team mask | GLB bytes |
+|---|---|---|---|---|---|
+| `meridian_amphibious_transport` (1496 / 390 / 94 tris) | 512 px | 29.1 | 36.1 % | 11.4 % | 411,164 |
+| `meridian_harvester` (1810 / 472 / 148 tris) | 512 px | 33.1 | 46.3 % | 9.3 % | 485,860 |
+| `meridian_heavy_tank` (1936 / 476 / 132 tris) | 512 px | 30.4 | 39.4 % | 17.7 % | 489,656 |
+| `meridian_light_tank` (1748 / 394 / 132 tris) | 512 px | 38.8 | 37.7 % | 15.1 % | 443,160 |
+| `meridian_light_transport` (1378 / 340 / 84 tris) | 512 px | 50.0 | 39.1 % | 14.2 % | 386,068 |
+| `meridian_repair_truck` (1496 / 414 / 116 tris) | 512 px | 39.0 | 45.6 % | 11.0 % | 445,620 |
+| `meridian_siege_artillery` (1968 / 456 / 110 tris) | 512 px | 33.6 | 40.5 % | 16.6 % | 490,136 |
+| `neutral_ferry` (1394 / 206 / 120 tris) | 1024 px | 44.3 | 63.4 % | none (neutral) | 1,300,916 |
+| `neutral_supply_truck` (1798 / 496 / 126 tris) | 512 px | 34.7 | 47.1 % | none (neutral) | 506,916 |
+| `veyran_gunboat` (1712 / 492 / 158 tris) | 1024 px | 44.4 | 43.0 % | 22.8 % | 989,112 |
+| `veyran_harvester` (1642 / 444 / 148 tris) | 512 px | 33.1 | 44.2 % | 11.3 % | 461,372 |
+| `veyran_heavy_tank` (2046 / 454 / 150 tris) | 512 px | 30.8 | 38.2 % | 17.8 % | 500,052 |
+| `veyran_light_tank` (1682 / 362 / 136 tris) | 512 px | 41.3 | 35.8 % | 18.3 % | 422,360 |
+| `veyran_repair_truck` (1476 / 394 / 132 tris) | 512 px | 37.5 | 41.4 % | 11.3 % | 429,492 |
+| `veyran_siege_artillery` (1958 / 422 / 140 tris) | 512 px | 33.6 | 38.7 % | 16.2 % | 486,588 |
+| `veyran_transport_truck` (1396 / 370 / 102 tris) | 512 px | 37.0 | 41.6 % | 14.2 % | 422,712 |
+
+Triangles are the set v5 counts (LOD0 1,378 to 2,046, LOD1 206 to 496, LOD2 84 to 158; the vehicle budget is 4000 / 1200 / 300).
+The two vessels are 18 and 21 m long, so at 512 px they would have about 22 texels per metre; they get 1024 px (44 texels per metre).
+The ferry is the biggest file (1.3 MB).
+
+**GPU texture bytes** (the engine's own counter, `texture::texture_bytes` on the loaded files, mip chains included, one image
+counted once for the three levels): 1,398,100 for a 512 px model, 5,592,404 for a 1024 px one; **30,758,208 bytes in all for the 16
+files** (14 x 512 + 2 x 1024), 1.5 % of the 2 GB VRAM budget (pinned by `the_whole_set_costs_the_measured_gpu_bytes_and_fits_the_budget`).
+
+**How the game picks the set.** There is no switch: `assets/config/unit_defs.ron` names the file of each role, and the 16 vehicle
+files now read `set_v6/<name>.glb` (a new pack `set_v6` in `models.ron`, listing exactly the folder; the loader finds a file's pack
+by its directory). The default is the painted set because nothing frozen moves: the simulation never reads `model`, the frozen
+`assets/scenarios/*_defs/` copies hold no `set_v5` path (checked: no file under `assets/scenarios` contains the string), and
+`assets/set_v5` and every pin of it are untouched. Set v5's vehicle files stay for the tools, the old pins and the comparison
+pictures. `--models none` still draws the placeholder shapes.
+
+**Pictures** (`docs/screenshots/wp11.12b/`, made by `crates/sf_render/tests/painted_vehicle_pictures.rs` and by the game itself):
+`lineup_three_quarter.jpg` (16 vehicles, 45 degrees down), `lineup_top.jpg` (80 degrees down, the team mask), `lineup_game_size.jpg`
+(top two rows set v5, bottom two rows set v6, tanks about 40 px long; vessels drawn from twice the distance), `game_zoom_0.15.jpg` and
+`game_zoom_0.3.jpg` (the fight scene `sf_game --crowd --fight --focus 512,512 --shots ... --shots-tick 150 --shots-zooms 0.15,0.3`
+with set v6; this branch has no colour grade).
+
+**Cost.** Loading the 16 vehicle files through the engine loader (release, five alternating rounds, 8.3 to 8.7 ms for set v5 against 85.9 to 88.4 ms for set v6;
+4.3 MB against 8.7 MB: PNG decode and the mip chain), so about +80 ms once at start for a match that uses all 16 roles; less in a
+skirmish. `sf_game --crowd --fight --focus 512,512 --bench --frames 600`, three alternating runs each on the shared laptop (GTX 1650, another
+builder compiling): frame p99 7.5 / 5.4 / 4.9 ms with set v5, 4.5 / 5.2 / 6.1 ms with set v6, averages 3.3 to 3.9 ms for both:
+no difference beyond the noise (the bench flight is mostly at strategic zoom where the models are icons or LOD2; the frame
+cost of a texture is the one extra bind group per draw measured by `texture_cost.rs`, WP11.7b). Not an fps statement (PLAN section 13).
+
+**Gaps.** The Veyran vehicles are only a little cooler than neutral in the atlas (the dirt layers are warm brown for both factions); the
+team stripes at game size are as faint as on the proof tank (`lineup_game_size.jpg`); the same lack of photographs as above; the
+ferry and gunboat have hard mask edges like the rest; the wrecks and the infantry are not painted; no per-instance dirt.

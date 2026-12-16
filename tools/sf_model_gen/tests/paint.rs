@@ -55,6 +55,57 @@ fn the_shipped_config_is_pinned() {
             union_slack_mm2: 250_000,
         },
         hide_inner_z_mm: 900,
+        hide_inner_node: "hull".into(),
+        factions: vec![
+            FactionLook {
+                prefix: "meridian".into(),
+                camo_base: [148, 138, 100],
+                camo_tones: [[0, 0, 0], [-34, -26, -20], [26, -2, -12]],
+                grade: Grade {
+                    value: 920,
+                    saturation: 780,
+                },
+            },
+            FactionLook {
+                prefix: "veyran".into(),
+                camo_base: [114, 126, 134],
+                camo_tones: [[0, 0, 0], [-28, -26, -22], [22, 12, 2]],
+                grade: Grade {
+                    value: 920,
+                    saturation: 780,
+                },
+            },
+            FactionLook {
+                prefix: "neutral".into(),
+                camo_base: [122, 124, 104],
+                camo_tones: [[0, 0, 0], [-32, -28, -22], [26, 10, -8]],
+                grade: Grade {
+                    value: 900,
+                    saturation: 700,
+                },
+            },
+        ],
+        models: [
+            ("heavy_tank", 512, Some(900), None),
+            ("light_tank", 512, Some(760), None),
+            ("harvester", 512, Some(940), None),
+            ("siege_artillery", 512, Some(860), Some(40)),
+            ("amphibious_transport", 512, None, None),
+            ("light_transport", 512, None, None),
+            ("repair_truck", 512, None, None),
+            ("transport_truck", 512, None, None),
+            ("supply_truck", 512, None, None),
+            ("gunboat", 1024, None, None),
+            ("ferry", 1024, None, None),
+        ]
+        .into_iter()
+        .map(|(role, side, hide_inner_z_mm, team_grow_mm)| ModelRule {
+            role: role.into(),
+            side,
+            hide_inner_z_mm,
+            team_grow_mm,
+        })
+        .collect(),
         team: Team {
             min_ny: 300,
             grey: [220, 220, 220],
@@ -212,6 +263,9 @@ const PNG_FNV: u64 = 0x2e24_1219_0568_a6ee;
 fn two_runs_give_the_same_bytes_and_the_files_are_pinned() {
     let a = painted();
     let b = paint(tank(), &Config::shipped());
+    // The way the generator paints it (through the kind's rule) is the same file.
+    let c = paint(tank(), &Config::shipped().for_model("meridian_heavy_tank"));
+    assert!(a.glb == c.glb, "for_model changes the proof tank");
     assert!(a.glb == b.glb, "two runs differ (glb)");
     assert!(a.png == b.png, "two runs differ (png)");
     println!(

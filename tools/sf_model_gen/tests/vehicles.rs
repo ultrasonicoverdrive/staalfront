@@ -1,0 +1,435 @@
+//! WP11.12b: the painted vehicles of `assets/set_v6`. Every file is the one a fresh run writes and is
+//! pinned by length and FNV-1a 64 (integer maths: the same bytes on Linux and Windows CI), passes the
+//! checker with no finding at the vehicle triangle budget, loads through the engine with the parts
+//! and anchors of its set v5 twin, and the whole set is counted in GPU bytes by the engine's own
+//! counter. The wiring (`models.ron`, `unit_defs.ron`) is pinned here and in `sf_data`'s `units.rs`.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use sf_asset_check::{Checker, Status};
+use sf_model_gen::paint::Config;
+use sf_model_gen::{VEHICLE_STEMS, Vehicle};
+use sf_render::glb::{self, AxisConvention, LoadedModel};
+
+/// `(stem, length, FNV-1a 64)` of every file of set v6, from `cargo run -p sf_model_gen -- --vehicles`.
+/// When the painter, the kit recipes or `model_paint.ron` change, this fails until the files and
+/// these numbers (and `docs/pipeline/rust_painter.md`) are updated together.
+const PINS: [(&str, usize, u64); 16] = [
+    (
+        "meridian_amphibious_transport",
+        411_164,
+        0xfe3a_0206_bf8c_8a76,
+    ),
+    ("meridian_harvester", 485_860, 0xa0e9_d9d8_1009_6ab8),
+    ("meridian_heavy_tank", 489_656, 0xb500_f833_f933_e7c1),
+    ("meridian_light_tank", 443_160, 0x30a2_419c_4983_2a7e),
+    ("meridian_light_transport", 386_068, 0xa7be_67d5_f531_a3b6),
+    ("meridian_repair_truck", 445_620, 0xfe79_b0c4_e466_2619),
+    ("meridian_siege_artillery", 490_136, 0xb00f_e811_0456_8008),
+    ("neutral_ferry", 1_300_916, 0xb614_8412_fb10_0b51),
+    ("neutral_supply_truck", 506_916, 0x11fa_a8ae_d383_cd15),
+    ("veyran_gunboat", 989_112, 0xd1b7_c487_76da_15f4),
+    ("veyran_harvester", 461_372, 0xd7e6_98d8_cd61_0f67),
+    ("veyran_heavy_tank", 500_052, 0x84b0_a283_445c_2590),
+    ("veyran_light_tank", 422_360, 0x7b33_aa86_9804_7a20),
+    ("veyran_repair_truck", 429_492, 0x937c_fedb_0f9c_a711),
+    ("veyran_siege_artillery", 486_588, 0x2c0b_bc27_313a_0bd3),
+    ("veyran_transport_truck", 422_712, 0x18b2_54b4_1ee4_f92b),
+];
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in bytes {
+        h = (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+fn assets() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+fn committed(stem: &str) -> Vec<u8> {
+    std::fs::read(assets().join("set_v6").join(format!("{stem}.glb")))
+        .unwrap_or_else(|e| panic!("{stem}: {e}"))
+}
+
+fn fresh() -> &'static [Vehicle] {
+    static V: OnceLock<Vec<Vehicle>> = OnceLock::new();
+    V.get_or_init(sf_model_gen::vehicles)
+}
+
+/// The kit models of the vehicles, built once (`set::all` builds every model of set v5, which takes long).
+fn models() -> &'static [sf_model_gen::kit::Model] {
+    static M: OnceLock<Vec<sf_model_gen::kit::Model>> = OnceLock::new();
+    M.get_or_init(|| {
+        sf_model_gen::set::all()
+            .into_iter()
+            .filter(|m| VEHICLE_STEMS.contains(&m.stem.as_str()))
+            .collect()
+    })
+}
+
+fn model(stem: &str) -> &'static sf_model_gen::kit::Model {
+    models().iter().find(|m| m.stem == stem).expect(stem)
+}
+
+fn load(bytes: &[u8]) -> LoadedModel {
+    glb::load_glb(bytes, &AxisConvention::ENGINE).expect("the engine loads it")
+}
+
+#[test]
+fn the_vehicle_list_is_the_sixteen_vehicles_and_vessels() {
+    // The literal list: 7 Meridian, 6 Veyran, the neutral supply truck and ferry, and the Veyran
+    // gunboat; the heavy gun team (infantry) and the wrecks are not painted.
+    assert_eq!(
+        VEHICLE_STEMS,
+        [
+            "meridian_amphibious_transport",
+            "meridian_harvester",
+            "meridian_heavy_tank",
+            "meridian_light_tank",
+            "meridian_light_transport",
+            "meridian_repair_truck",
+            "meridian_siege_artillery",
+            "neutral_ferry",
+            "neutral_supply_truck",
+            "veyran_gunboat",
+            "veyran_harvester",
+            "veyran_heavy_tank",
+            "veyran_light_tank",
+            "veyran_repair_truck",
+            "veyran_siege_artillery",
+            "veyran_transport_truck",
+        ]
+    );
+    let pinned: Vec<&str> = PINS.iter().map(|p| p.0).collect();
+    assert_eq!(pinned, VEHICLE_STEMS);
+    // The folder holds exactly these files and nothing else.
+    let mut on_disk: Vec<String> = std::fs::read_dir(assets().join("set_v6"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    on_disk.sort();
+    let want: Vec<String> = VEHICLE_STEMS.iter().map(|s| format!("{s}.glb")).collect();
+    assert_eq!(on_disk, want);
+}
+
+#[test]
+fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
+    for (v, (stem, len, hash)) in fresh().iter().zip(PINS) {
+        assert_eq!(v.model.stem, stem);
+        let bytes = committed(stem);
+        assert!(
+            bytes == v.painted.glb,
+            "{stem}: out of date: cargo run -p sf_model_gen -- --vehicles"
+        );
+        println!("(\"{stem}\", {}, {:#018x}),", bytes.len(), fnv1a(&bytes));
+        assert_eq!((bytes.len(), fnv1a(&bytes)), (len, hash), "{stem}");
+    }
+}
+
+#[test]
+fn two_runs_give_the_same_bytes() {
+    // One small wheeled and one faction-other model, painted twice more.
+    for stem in ["meridian_light_transport", "veyran_light_tank"] {
+        let cfg = Config::shipped().for_model(stem);
+        let again = sf_model_gen::paint::paint_named(model(stem), &cfg, stem);
+        let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
+        assert!(again.glb == first.painted.glb, "{stem}");
+    }
+}
+
+/// The image side of each file (the vessels are 18 and 21 m long and get 1024 px).
+fn side_of(stem: &str) -> u32 {
+    if stem.ends_with("gunboat") || stem.ends_with("ferry") {
+        1024
+    } else {
+        512
+    }
+}
+
+#[test]
+fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
+    let checker = Checker::embedded();
+    for (stem, ..) in PINS {
+        let r = checker.check_bytes(&format!("{stem}.glb"), &committed(stem));
+        assert_eq!(r.status(), Status::Pass, "{stem}: {:#?}", r.findings);
+        assert!(r.findings.is_empty(), "{stem}: {:#?}", r.findings);
+        let f = r.facts;
+        // The vehicle budget 4000 / 1200 / 300, and the geometry of set v5 untouched.
+        assert!(
+            f.triangles[0] <= 4000 && f.triangles[1] <= 1200 && f.triangles[2] <= 300,
+            "{stem}: {:?}",
+            f.triangles
+        );
+        let v5 = checker.check_path(&assets().join("set_v5").join(format!("{stem}.glb")));
+        assert_eq!(
+            f.triangles, v5.facts.triangles,
+            "{stem}: the set v5 geometry"
+        );
+        assert_eq!((f.materials, f.textures), (1, 1), "{stem}");
+        assert_eq!(f.texture_side, side_of(stem), "{stem}");
+        // A team mask on the models with a `team` slot, none on the two neutral ones.
+        assert_eq!(
+            f.mask_share.is_some(),
+            !stem.starts_with("neutral"),
+            "{stem}"
+        );
+        if let Some(top) = f.mask_top_share.iter().flatten().copied().reduce(f64::max) {
+            assert!(top <= 0.40, "{stem}: {top}");
+        }
+    }
+}
+
+#[test]
+fn the_engine_loads_every_file_with_the_parts_and_anchors_of_its_set_v5_twin() {
+    for (stem, ..) in PINS {
+        let new = load(&committed(stem));
+        let old = glb::load_glb_file(
+            &assets().join("set_v5").join(format!("{stem}.glb")),
+            &AxisConvention::ENGINE,
+        )
+        .unwrap();
+        assert_eq!(new.levels.len(), 3, "{stem}");
+        for (n, (a, b)) in new.levels.iter().zip(&old.levels).enumerate() {
+            let names = |l: &glb::LoadedLevel| -> Vec<String> {
+                l.parts.iter().map(|p| p.name.clone()).collect()
+            };
+            assert_eq!(names(a), names(b), "{stem} LOD{n}: the parts");
+            let anchors = |l: &glb::LoadedLevel| -> Vec<(String, Option<usize>, [i64; 3])> {
+                l.anchors
+                    .iter()
+                    .map(|k| {
+                        let t = k.local.w_axis;
+                        (
+                            k.name.clone(),
+                            k.parent,
+                            [t.x, t.y, t.z].map(|c| (c * 1000.0).round() as i64),
+                        )
+                    })
+                    .collect()
+            };
+            assert_eq!(anchors(a), anchors(b), "{stem} LOD{n}: the anchors");
+        }
+    }
+}
+
+/// The 512 px image with its full mip chain, and the 1024 px one (4 bytes a texel, a third more
+/// for the chain), as the engine counts them.
+const BYTES_512: u64 = 1_398_100;
+const BYTES_1024: u64 = 5_592_404;
+
+#[test]
+fn the_whole_set_costs_the_measured_gpu_bytes_and_fits_the_budget() {
+    let mut total = 0u64;
+    for (stem, ..) in PINS {
+        let m = load(&committed(stem));
+        let first = m.levels[0].parts[0].mesh.texture.clone().expect("textured");
+        assert!(first.has_mask() == !stem.starts_with("neutral"), "{stem}");
+        let meshes: Vec<_> = m
+            .levels
+            .iter()
+            .flat_map(|l| l.parts.iter().map(|p| p.mesh.clone()))
+            .collect();
+        for mesh in &meshes {
+            assert_eq!(mesh.texture.as_deref(), Some(&*first), "{stem}: one image");
+        }
+        let bytes = sf_render::texture::texture_bytes(&meshes);
+        let want = if side_of(stem) == 512 {
+            BYTES_512
+        } else {
+            BYTES_1024
+        };
+        assert_eq!(bytes, want, "{stem}");
+        total += bytes;
+    }
+    println!("total GPU texture bytes of set v6: {total}");
+    assert_eq!(total, 14 * BYTES_512 + 2 * BYTES_1024);
+    assert_eq!(total, 30_758_208); // 30.76 MB
+    // The VRAM budget is 2 GB (PLAN section 13): the vehicles are 1.5 % of it.
+    assert!(total * 50 < 2_000_000_000, "{total}");
+}
+
+// ---- The per-kind and per-faction rules --------------------------------------------------------
+
+#[test]
+fn the_config_resolves_per_faction_and_kind() {
+    let base = Config::shipped();
+    let m = base.for_model("meridian_heavy_tank");
+    assert_eq!(
+        (m.camo.base, m.side, m.hide_inner_z_mm),
+        ([148, 138, 100], 512, 900)
+    );
+    assert_eq!(m.hide_inner_node, "hull");
+    let v = base.for_model("veyran_heavy_tank");
+    assert_eq!(v.camo.base, [114, 126, 134]);
+    assert_eq!(v.camo.tones, [[0, 0, 0], [-28, -26, -22], [22, 12, 2]]);
+    let n = base.for_model("neutral_supply_truck");
+    assert_eq!(
+        (n.camo.base, n.grade.value, n.grade.saturation),
+        ([122, 124, 104], 900, 700)
+    );
+    // Tracked kinds hide their inner track faces from 40 to 260 mm under the track's inner edge.
+    for (stem, z) in [
+        ("meridian_light_tank", 760),
+        ("veyran_light_tank", 760),
+        ("meridian_harvester", 940),
+        ("veyran_harvester", 940),
+        ("meridian_siege_artillery", 860),
+        ("veyran_siege_artillery", 860),
+    ] {
+        let c = base.for_model(stem);
+        assert_eq!(
+            (c.hide_inner_node.as_str(), c.hide_inner_z_mm),
+            ("hull", z),
+            "{stem}"
+        );
+    }
+    // Wheeled vehicles and vessels hide nothing; the vessels are 1024 px; the artillery mask grows less.
+    for stem in [
+        "meridian_light_transport",
+        "veyran_repair_truck",
+        "meridian_amphibious_transport",
+        "neutral_ferry",
+        "veyran_gunboat",
+    ] {
+        assert!(base.for_model(stem).hide_inner_node.is_empty(), "{stem}");
+    }
+    assert_eq!(base.for_model("neutral_ferry").side, 1024);
+    assert_eq!(base.for_model("veyran_gunboat").side, 1024);
+    assert_eq!(base.for_model("veyran_siege_artillery").team.grow_mm, 40);
+    assert_eq!(base.for_model("veyran_heavy_tank").team.grow_mm, 65);
+    // A stem no rule names hides nothing and keeps the config's own side.
+    let unknown = base.for_model("meridian_barracks");
+    assert!(unknown.hide_inner_node.is_empty());
+    assert_eq!(unknown.side, 512);
+}
+
+fn mean_rgb(p: &sf_model_gen::paint::Painted) -> [i64; 3] {
+    let (mut acc, mut n) = ([0i64; 3], 0i64);
+    for (i, px) in p.rgba.chunks_exact(4).enumerate() {
+        if p.covered[i] && px[3] == 255 {
+            for k in 0..3 {
+                acc[k] += i64::from(px[k]);
+            }
+            n += 1;
+        }
+    }
+    acc.map(|a| a / n.max(1))
+}
+
+#[test]
+fn a_meridian_vehicle_is_warmer_than_its_veyran_twin() {
+    let mean = |stem: &str| {
+        let m = mean_rgb(
+            &fresh()
+                .iter()
+                .find(|v| v.model.stem == stem)
+                .unwrap()
+                .painted,
+        );
+        println!("{stem}: mean {m:?}");
+        m
+    };
+    // Red minus blue of the mean paint (the dirt layers are warm brown on both, so the difference is small).
+    for kind in [
+        "heavy_tank",
+        "light_tank",
+        "harvester",
+        "siege_artillery",
+        "repair_truck",
+    ] {
+        let (m, v) = (
+            mean(&format!("meridian_{kind}")),
+            mean(&format!("veyran_{kind}")),
+        );
+        assert!(m[0] > m[2] + 8, "meridian_{kind}: {m:?}");
+        assert!(
+            (m[0] - m[2]) - (v[0] - v[2]) >= 8,
+            "{kind}: meridian {m:?}, veyran {v:?}"
+        );
+    }
+}
+
+/// LOD0 triangles that the painter's own rule [`charts::hidden`] leaves without a chart although they
+/// do not face down: the hidden inner faces.
+fn hidden_inner(stem: &str) -> usize {
+    use sf_model_gen::paint::charts::{self, FlatLevel};
+    let cfg = Config::shipped().for_model(stem);
+    let level = FlatLevel::new(&model(stem).lods[0]);
+    level
+        .tris
+        .iter()
+        .filter(|t| {
+            let n = charts::normal(&t.v);
+            n != [0, 0, 0] && charts::dominant(n) != (1, -1) && charts::hidden(&level, t, n, &cfg)
+        })
+        .count()
+}
+
+#[test]
+fn tracked_vehicles_hide_their_inner_track_faces_and_the_others_hide_nothing() {
+    for stem in [
+        "meridian_heavy_tank",
+        "veyran_heavy_tank",
+        "meridian_light_tank",
+        "veyran_light_tank",
+        "meridian_harvester",
+        "veyran_harvester",
+        "meridian_siege_artillery",
+        "veyran_siege_artillery",
+    ] {
+        assert!(hidden_inner(stem) > 0, "{stem}");
+    }
+    for stem in [
+        "meridian_light_transport",
+        "meridian_repair_truck",
+        "veyran_transport_truck",
+        "meridian_amphibious_transport",
+        "neutral_supply_truck",
+        "neutral_ferry",
+        "veyran_gunboat",
+    ] {
+        assert_eq!(hidden_inner(stem), 0, "{stem}");
+    }
+}
+
+// ---- The wiring ---------------------------------------------------------------------------------
+
+fn read(rel: &str) -> String {
+    std::fs::read_to_string(Path::new(&assets()).join(rel))
+        .unwrap()
+        .replace("\r\n", "\n")
+}
+
+#[test]
+fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
+    let config = read("config/models.ron");
+    let file: glb::PackFile = ron::from_str(&config).unwrap();
+    let spec = file.packs.get("set_v6").expect("models.ron has set_v6");
+    assert_eq!(spec.dir, "set_v6");
+    let listed: Vec<&str> = spec.models.iter().map(|m| m.file.as_str()).collect();
+    let want: Vec<String> = VEHICLE_STEMS.iter().map(|s| format!("{s}.glb")).collect();
+    assert_eq!(listed, want.iter().map(String::as_str).collect::<Vec<_>>());
+    let pack = glb::load_pack(&config, "set_v6", &assets()).expect("pack loads");
+    assert_eq!(pack.set.models().len(), 16);
+}
+
+#[test]
+fn the_vehicle_roles_name_the_set_v6_files() {
+    let defs = read("config/unit_defs.ron");
+    // Every vehicle file is named by a role (16 names), none is still named in set v5.
+    for stem in VEHICLE_STEMS {
+        assert!(
+            defs.contains(&format!("Glb(\"set_v6/{stem}.glb\")")),
+            "{stem}"
+        );
+        assert!(!defs.contains(&format!("set_v5/{stem}.glb")), "{stem}");
+    }
+    assert_eq!(defs.matches("set_v6/").count(), 16);
+    // The heavy gun team and the structures stay on set v5.
+    assert!(defs.contains("set_v5/veyran_heavy_gun_team.glb"));
+    assert!(defs.contains("set_v5/meridian_barracks.glb"));
+}

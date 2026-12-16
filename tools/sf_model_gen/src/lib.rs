@@ -166,6 +166,62 @@ pub fn painted_files() -> Vec<(String, Vec<u8>)> {
 /// The proof model and its painting, with the measured facts ([`paint::Stats`]).
 pub fn painted() -> (kit::Model, paint::Painted) {
     let model = units::meridian_heavy_tank();
-    let p = paint::paint(&model, &paint::Config::shipped());
+    let p = paint::paint(
+        &model,
+        &paint::Config::shipped().for_model("meridian_heavy_tank"),
+    );
     (model, p)
+}
+
+/// Where the painted vehicles go (WP11.12b): a second art set beside set v5, holding only the
+/// vehicles and vessels, with the file names of set v5. `unit_defs.ron` draws the roles with it.
+pub const VEHICLES_DIR: &str = "assets/set_v6";
+
+/// The models of set v5 that set v6 paints: every vehicle and vessel (the kit's wheeled, tracked,
+/// hover and vessel recipes), sorted by stem. The heavy gun team (infantry) and the wrecks are not.
+pub const VEHICLE_STEMS: [&str; 16] = [
+    "meridian_amphibious_transport",
+    "meridian_harvester",
+    "meridian_heavy_tank",
+    "meridian_light_tank",
+    "meridian_light_transport",
+    "meridian_repair_truck",
+    "meridian_siege_artillery",
+    "neutral_ferry",
+    "neutral_supply_truck",
+    "veyran_gunboat",
+    "veyran_harvester",
+    "veyran_heavy_tank",
+    "veyran_light_tank",
+    "veyran_repair_truck",
+    "veyran_siege_artillery",
+    "veyran_transport_truck",
+];
+
+/// One painted vehicle of set v6: the model of set v5 and its painting, named like the set v5 file.
+pub struct Vehicle {
+    pub model: kit::Model,
+    pub painted: paint::Painted,
+}
+
+/// Every vehicle of [`VEHICLE_STEMS`] painted with [`paint::Config::for_model`]. The vehicles are
+/// painted on a few threads (each uses threads of its own for the texels, which is fine), and
+/// come back in stem order whichever thread finished first.
+///
+/// # Panics
+/// When a stem is not a model of set v5.
+pub fn vehicles() -> Vec<Vehicle> {
+    let cfg = paint::Config::shipped();
+    let mut all: Vec<kit::Model> = set::all()
+        .into_iter()
+        .filter(|m| VEHICLE_STEMS.contains(&m.stem.as_str()))
+        .collect();
+    assert_eq!(all.len(), VEHICLE_STEMS.len(), "every stem is a model");
+    all.sort_by(|a, b| a.stem.cmp(&b.stem));
+    all.into_iter()
+        .map(|model| {
+            let painted = paint::paint_named(&model, &cfg.for_model(&model.stem), &model.stem);
+            Vehicle { model, painted }
+        })
+        .collect()
 }

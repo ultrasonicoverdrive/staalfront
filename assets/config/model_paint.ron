@@ -25,6 +25,50 @@
     // Faces of the node `hull` that look in towards the middle, further than this from the axis,
     // are hidden behind the skirts (inner track faces).
     hide_inner_z_mm: 900,
+    // The node those faces belong to (the proof tank's rule; `models` below sets it per kind).
+    hide_inner_node: "hull",
+
+    // The vehicles (WP11.12b). `factions`: the camouflage base colour and tones and the grade of the second paint
+    // per faction, by the part of the file stem before the first `_`; meridian repeats the numbers of
+    // `camo` and `grade` below (the owner's round-2 look of the proof tank), veyran is a dull dark steel
+    // blue-grey and neutral a worn grey olive, both muted to the same dirty level. `models`: by the rest of the stem,
+    // the image `side` of the kind (the two vessels are 18 and 21 m long, so they get 1024), where the inner faces of
+    // the `hull` node start to be hidden (the inner track faces: 40 mm to 260 mm under the track's inner
+    // edge; `None` for wheeled vehicles and vessels, whose inward faces are seen from above), and `team_grow_mm`
+    // where a kind needs another mask growth than `team.grow_mm`.
+    factions: [
+        (
+            prefix: "meridian",
+            camo_base: (148, 138, 100),
+            camo_tones: ((0, 0, 0), (-34, -26, -20), (26, -2, -12)),
+            grade: (value: 920, saturation: 780),
+        ),
+        (
+            prefix: "veyran",
+            camo_base: (114, 126, 134),
+            camo_tones: ((0, 0, 0), (-28, -26, -22), (22, 12, 2)),
+            grade: (value: 920, saturation: 780),
+        ),
+        (
+            prefix: "neutral",
+            camo_base: (122, 124, 104),
+            camo_tones: ((0, 0, 0), (-32, -28, -22), (26, 10, -8)),
+            grade: (value: 900, saturation: 700),
+        ),
+    ],
+    models: [
+        (role: "heavy_tank", side: 512, hide_inner_z_mm: Some(900), team_grow_mm: None),
+        (role: "light_tank", side: 512, hide_inner_z_mm: Some(760), team_grow_mm: None),
+        (role: "harvester", side: 512, hide_inner_z_mm: Some(940), team_grow_mm: None),
+        (role: "siege_artillery", side: 512, hide_inner_z_mm: Some(860), team_grow_mm: Some(40)),
+        (role: "amphibious_transport", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "light_transport", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "repair_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "transport_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "supply_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "gunboat", side: 1024, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "ferry", side: 1024, hide_inner_z_mm: None, team_grow_mm: None),
+    ],
 
     // The team colour: a `team` face that points up (`n.y` at least `min_ny`) becomes the alpha mask
     // (alpha 0 over this grey, shaded like the paint); a `team` face on a side is painted with the

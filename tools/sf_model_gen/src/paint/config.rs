@@ -170,6 +170,32 @@ pub struct Ao {
     pub cavity_strength: i32,
 }
 
+/// The look of one faction's vehicles (WP11.12b): the camouflage colour and the grade of the second
+/// paint, in place of the config's own `camo.base`, `camo.tones` and `grade` for every model whose
+/// stem starts with `<prefix>_`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FactionLook {
+    pub prefix: String,
+    pub camo_base: Rgb,
+    pub camo_tones: [[i32; 3]; 3],
+    pub grade: Grade,
+}
+
+/// What differs per vehicle kind (WP11.12b): the model whose stem is `<faction>_<role>` (or the stem
+/// `<role>` itself). `side` is the image size; `hide_inner_z_mm` is where the inner faces of the
+/// node `hide_inner_node` start to be hidden (the inner track faces of a tracked vehicle, `None`
+/// for a wheeled vehicle or a vessel, whose inward faces are seen from above).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ModelRule {
+    pub role: String,
+    pub side: u32,
+    pub hide_inner_z_mm: Option<i32>,
+    /// `team.grow_mm` for this kind, `None` = the config's own.
+    pub team_grow_mm: Option<i32>,
+}
+
 /// Every number of the painter.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -183,6 +209,12 @@ pub struct Config {
     pub noise: bool,
     pub layer: Layer,
     pub hide_inner_z_mm: i32,
+    /// The node whose inner faces `hide_inner_z_mm` hides (empty: none). [`Config::for_model`]
+    /// sets it per model; the file's value is the proof tank's rule.
+    pub hide_inner_node: String,
+    /// Per faction and per kind of vehicle, see [`Config::for_model`].
+    pub factions: Vec<FactionLook>,
+    pub models: Vec<ModelRule>,
     pub team: Team,
     pub camo: Camo,
     pub paint2: Cell,
@@ -230,6 +262,36 @@ impl Config {
         Self::parse(PAINT_RON).expect("assets/config/model_paint.ron")
     }
 
+    /// The config for one model by its file stem (`meridian_heavy_tank`): the faction's camouflage
+    /// and grade (`factions`, by the part before the first `_`) and the kind's image size, hidden
+    /// inner faces and mask growth (`models`, by the rest of the stem). A stem no `models` entry
+    /// names hides no inner faces and keeps the config's `side`; a faction no entry names keeps
+    /// the config's own camouflage. The meridian entries repeat the config's numbers, so the proof tank
+    /// of WP11.12a paints the same through here.
+    pub fn for_model(&self, stem: &str) -> Self {
+        let mut c = self.clone();
+        let (faction, role) = stem.split_once('_').unwrap_or(("", stem));
+        if let Some(f) = self.factions.iter().find(|f| f.prefix == faction) {
+            c.camo.base = f.camo_base;
+            c.camo.tones = f.camo_tones;
+            c.grade = f.grade.clone();
+        }
+        match self.models.iter().find(|m| m.role == role) {
+            Some(m) => {
+                c.side = m.side;
+                match m.hide_inner_z_mm {
+                    Some(z) => c.hide_inner_z_mm = z,
+                    None => c.hide_inner_node.clear(),
+                }
+                if let Some(g) = m.team_grow_mm {
+                    c.team.grow_mm = g;
+                }
+            }
+            None => c.hide_inner_node.clear(),
+        }
+        c
+    }
+
     /// The same numbers with every noise switched off (the middle value everywhere): the painter is
     /// then a function of the geometry alone.
     pub fn without_noise(&self) -> Self {
@@ -267,6 +329,38 @@ impl Config {
             0,
             20_000,
         )?;
+        for f in &self.factions {
+            if f.prefix.is_empty() {
+                return Err("factions: empty prefix".into());
+            }
+            within("factions.grade.value", i64::from(f.grade.value), 200, 1200)?;
+            within(
+                "factions.grade.saturation",
+                i64::from(f.grade.saturation),
+                0,
+                1500,
+            )?;
+            for t in f.camo_tones {
+                for o in t {
+                    within("factions.camo_tones", i64::from(o), -80, 80)?;
+                }
+            }
+        }
+        for m in &self.models {
+            if m.role.is_empty() {
+                return Err("models: empty role".into());
+            }
+            within("models.side", i64::from(m.side), 64, 4096)?;
+            if !m.side.is_power_of_two() {
+                return Err(format!("models.side = {}: must be a power of two", m.side));
+            }
+            if let Some(z) = m.hide_inner_z_mm {
+                within("models.hide_inner_z_mm", i64::from(z), 0, 20_000)?;
+            }
+            if let Some(g) = m.team_grow_mm {
+                within("models.team_grow_mm", i64::from(g), 0, 400)?;
+            }
+        }
         pm("team.min_ny", self.team.min_ny)?;
         within("team.grow_mm", i64::from(self.team.grow_mm), 0, 400)?;
         pm("team.light_floor", self.team.light_floor)?;
