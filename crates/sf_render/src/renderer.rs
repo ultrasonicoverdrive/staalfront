@@ -116,6 +116,18 @@ struct DecalGpu {
     pipeline: Option<wgpu::RenderPipeline>,
 }
 
+/// The soft smoke on the GPU (WP11.11f): the flipbook with the parameter buffer (group 1), the scene's
+/// depth (group 2) and the pipeline of the pass that draws after the scene pass.
+struct SmokeGpu {
+    look: sf_data::smoke_look::SmokeLook,
+    shape: crate::smoke::BookShape,
+    params: wgpu::Buffer,
+    book_group: wgpu::BindGroup,
+    depth_layout: wgpu::BindGroupLayout,
+    depth_group: wgpu::BindGroup,
+    pipeline: wgpu::RenderPipeline,
+}
+
 /// A per-frame instance buffer for one mesh kind (grows, never shrinks).
 #[derive(Default)]
 struct DynamicInstances {
@@ -181,6 +193,10 @@ pub struct DrawStats {
     pub decal_instances: u32,
     /// Draw calls for them: 1 when there are any, else 0. One call for every decal.
     pub decal_draw_calls: u32,
+    /// Soft smoke puffs drawn (WP11.11f).
+    pub smoke_instances: u32,
+    /// Draw calls for them: 1 when there are any, else 0 (one call, in a pass of its own).
+    pub smoke_draw_calls: u32,
 }
 
 impl DrawStats {
@@ -194,6 +210,7 @@ impl DrawStats {
             + self.shadow_draw_calls
             + self.sun_shadow_draw_calls
             + self.decal_draw_calls
+            + self.smoke_draw_calls
     }
 }
 
@@ -271,6 +288,11 @@ pub struct Renderer {
     decal: Option<DecalGpu>,
     decal_layout: wgpu::BindGroupLayout,
     decals: DynamicInstances,
+    /// The soft smoke (WP11.11f): `None` until [`Renderer::set_smoke_flipbook`] gives it its flipbook; one
+    /// instance buffer, one draw call in a pass of its own after the scene pass.
+    smoke: Option<SmokeGpu>,
+    smoke_book_layout: wgpu::BindGroupLayout,
+    smokes: DynamicInstances,
     /// The contact shadows as given, scaled by `blob_factor` while the sun shadow is on (reused).
     shadow_scratch: Vec<crate::shadow::ShadowInstance>,
     /// The sun shadow in force (WP11.11c); `None` = off, the renderer's default.
@@ -744,6 +766,7 @@ impl Renderer {
         .unwrap_or_else(|e| panic!("embedded shader shadow.wgsl is invalid: {e}"));
 
         let decal_layout = crate::decal::atlas_layout(device);
+        let smoke_book_layout = crate::smoke::book_layout(device);
 
         let meshes = MeshKind::ALL
             .iter()
@@ -816,6 +839,9 @@ impl Renderer {
             decal: None,
             decal_layout,
             decals: DynamicInstances::default(),
+            smoke: None,
+            smoke_book_layout,
+            smokes: DynamicInstances::default(),
             shadow_scratch: Vec::new(),
             sun: None,
             sun_gpu: None,
@@ -1068,6 +1094,7 @@ impl Renderer {
         self.depth_view = depth_texture(&self.gpu.device, width, height, self.samples);
         self.msaa_color = msaa_color_texture(&self.gpu.device, width, height, self.samples);
         self.post.resize(&self.gpu.device, (width, height));
+        self.rebuild_smoke_depth();
     }
 
     /// Replace the scene's shader. On a compile or pipeline error the old
@@ -1181,6 +1208,7 @@ impl Renderer {
             o.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
         }
         self.rebuild_decal_pipeline();
+        self.rebuild_smoke_depth();
         samples
     }
 
@@ -1706,6 +1734,104 @@ impl Renderer {
         );
     }
 
+    /// Give the soft smoke its flipbook and its look (WP11.11f, `docs/rules/smoke_look.md`). Until it is
+    /// given nothing is drawn, whatever [`Renderer::set_smoke`] gets. A flipbook the GPU cannot take is
+    /// refused with the reason and leaves the old one in place.
+    pub fn set_smoke_flipbook(
+        &mut self,
+        book: &crate::smoke::Flipbook,
+        look: &sf_data::smoke_look::SmokeLook,
+    ) -> Result<(), String> {
+        let device = &self.gpu.device;
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("smoke params"),
+            size: std::mem::size_of::<crate::smoke::SmokeParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let book_group = crate::smoke::book_group(
+            device,
+            &self.gpu.queue,
+            &self.smoke_book_layout,
+            &params,
+            book,
+        )?;
+        let multisampled = self.samples > 1;
+        let depth_layout = crate::smoke::depth_layout(device, multisampled);
+        let depth_group = crate::smoke::depth_group(device, &depth_layout, &self.depth_view);
+        let pipeline = self.smoke_pipeline(&depth_layout, multisampled)?;
+        self.smoke = Some(SmokeGpu {
+            look: look.clone(),
+            shape: book.shape(),
+            params,
+            book_group,
+            depth_layout,
+            depth_group,
+            pipeline,
+        });
+        Ok(())
+    }
+
+    fn smoke_pipeline(
+        &self,
+        depth_layout: &wgpu::BindGroupLayout,
+        multisampled: bool,
+    ) -> Result<wgpu::RenderPipeline, String> {
+        let device = &self.gpu.device;
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("smoke pipeline layout"),
+            bind_group_layouts: &[
+                Some(&self.globals_layout),
+                Some(&self.smoke_book_layout),
+                Some(depth_layout),
+            ],
+            immediate_size: 0,
+        });
+        crate::smoke::build_pipeline(
+            device,
+            &layout,
+            &crate::smoke::shader_source(multisampled),
+            HDR_FORMAT,
+        )
+    }
+
+    /// The depth texture was made again (a resize, a new sample count): the smoke reads the new one, and
+    /// its pipeline and layout follow the sample count.
+    fn rebuild_smoke_depth(&mut self) {
+        if self.smoke.is_none() {
+            return;
+        }
+        let multisampled = self.samples > 1;
+        let device = &self.gpu.device;
+        let depth_layout = crate::smoke::depth_layout(device, multisampled);
+        let pipeline = self
+            .smoke_pipeline(&depth_layout, multisampled)
+            .unwrap_or_else(|e| panic!("embedded shader smoke.wgsl is invalid: {e}"));
+        let depth_group = crate::smoke::depth_group(device, &depth_layout, &self.depth_view);
+        if let Some(s) = &mut self.smoke {
+            s.depth_layout = depth_layout;
+            s.depth_group = depth_group;
+            s.pipeline = pipeline;
+        }
+    }
+
+    /// Replace the frame's soft smoke puffs (WP11.11f): drawn in one call in a pass after the scene pass,
+    /// and only while there is a flipbook ([`Renderer::set_smoke_flipbook`]).
+    pub fn set_smoke(&mut self, puffs: &[crate::smoke::SmokeInstance]) {
+        fill_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.smokes,
+            "smoke instances",
+            puffs,
+        );
+    }
+
+    /// Whether the frame has a smoke pass: a flipbook and at least one puff.
+    fn smoke_drawn(&self) -> bool {
+        self.smoke.is_some() && self.smokes.buffer.is_some() && self.smokes.count > 0
+    }
+
     /// Turn the sun shadow on with these numbers, or off with `None` (WP11.11c,
     /// `docs/rules/shadow_look.md`). Off is the default: every picture is then the one from before
     /// WP11.11c, bit for bit. The map and the caster pipelines are made again only when the map's
@@ -2141,6 +2267,13 @@ impl Renderer {
             0,
             bytemuck::bytes_of(&[self.size.0 as f32, self.size.1 as f32, 0.0, 0.0]),
         );
+        // The soft smoke: the camera's axes, the depth terms and the look's numbers.
+        if let Some(smoke) = &self.smoke {
+            let params = crate::smoke::SmokeParams::new(view_proj, &smoke.look, smoke.shape);
+            self.gpu
+                .queue
+                .write_buffer(&smoke.params, 0, bytemuck::bytes_of(&params));
+        }
         if let Some(t) = &mut self.terrain {
             let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
             let frustum = Frustum::from_view_proj(view_proj);
@@ -2181,7 +2314,12 @@ impl Renderer {
                 view: &self.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    // The soft smoke reads it after the pass; otherwise it is not kept.
+                    store: if self.smoke_drawn() {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    },
                 }),
                 stencil_ops: None,
             }),
@@ -2343,6 +2481,39 @@ impl Renderer {
         let mut stats = pass.finish();
         stats.sun_shadow_draw_calls = sun_stats.sun_shadow_draw_calls;
         stats.sun_shadow_instances = sun_stats.sun_shadow_instances;
+        // Soft smoke (WP11.11f): its own pass over the resolved HDR target, reading the scene's depth, one
+        // instanced call, premultiplied alpha. Inside the scene pass's time (stamp 2 comes after it).
+        if let (true, Some(smoke), Some(buffer)) =
+            (self.smoke_drawn(), &self.smoke, &self.smokes.buffer)
+        {
+            let mut pass =
+                CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("smoke"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: self.post.hdr_view(),
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                }));
+            pass.set_pipeline(&smoke.pipeline);
+            pass.set_bind_group(0, &self.bind_group);
+            pass.set_bind_group(1, &smoke.book_group);
+            pass.set_bind_group(2, &smoke.depth_group);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw(DrawGroup::Smoke, 0..6, 0..self.smokes.count);
+            let drawn = pass.finish();
+            stats.smoke_draw_calls += drawn.smoke_draw_calls;
+            stats.smoke_instances += drawn.smoke_instances;
+        }
         mark(encoder, 2);
         self.post.record(encoder, color);
         mark(encoder, 3);
@@ -2495,6 +2666,8 @@ enum DrawGroup {
     SunShadow,
     /// Ground decals (WP11.11e).
     Decals,
+    /// Soft smoke (WP11.11f).
+    Smoke,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -2576,6 +2749,10 @@ impl<'a> CountedPass<'a> {
             DrawGroup::Decals => {
                 s.decal_draw_calls += 1;
                 s.decal_instances += n;
+            }
+            DrawGroup::Smoke => {
+                s.smoke_draw_calls += 1;
+                s.smoke_instances += n;
             }
         }
     }
@@ -2712,7 +2889,8 @@ fn depth_texture(
             sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            // The soft smoke (WP11.11f) reads the depth after the scene pass.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())

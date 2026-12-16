@@ -77,6 +77,7 @@ mod shader_watch;
 pub mod shadow;
 pub mod skin;
 mod skin_gpu;
+pub mod smoke;
 pub use skin_gpu::AnimationStats;
 pub mod style;
 pub mod sun_shadow;

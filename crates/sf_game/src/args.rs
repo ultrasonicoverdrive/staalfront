@@ -130,6 +130,9 @@ pub struct Options {
     /// `--decals-full` (a benchmark switch): lays the whole track ring at the start and keeps it for an
     /// hour, so that `--bench` measures the full buffer.
     pub decals_full: bool,
+    /// `--smoke on|off`: the soft, lit smoke (WP11.11f), on unless `off` is given; off draws the smoke-class
+    /// particles as the flat discs of before.
+    pub smoke: bool,
     /// `--fight` (sandbox scene): at the start every armed mobile unit of each side is sent on attack-move
     /// to the other side's base, so the sandbox fights without anyone giving an order (WP5.5): to see
     /// shots, deaths, wrecks and rubble in the viewer. Without it the sides stand still, out of reach.
@@ -251,6 +254,7 @@ impl Options {
             msaa: DEFAULT_MSAA,
             decals: true,
             decals_full: false,
+            smoke: true,
             fight: false,
             harvest: false,
             anim_trial: false,
@@ -470,6 +474,12 @@ impl Options {
                     None => {}
                 },
                 "--decals-full" => o.decals_full = true,
+                "--smoke" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.smoke = true,
+                    Some("off") => o.smoke = false,
+                    Some(v) => o.warnings.push(format!("--smoke {v}: expected on or off")),
+                    None => {}
+                },
                 "--msaa" => match value(&mut o.warnings).as_deref() {
                     Some("1") => o.msaa = 1,
                     Some("4") => o.msaa = 4,
@@ -690,6 +700,15 @@ mod tests {
         assert!(parse(Preset::Game, "--shadows on").shadows);
         let o = parse(Preset::Game, "--shadows maybe");
         assert!(o.shadows && o.warnings.iter().any(|w| w.contains("--shadows")));
+    }
+
+    #[test]
+    fn smoke_is_soft_unless_switched_off() {
+        assert!(parse(Preset::Game, "").smoke);
+        assert!(!parse(Preset::Game, "--smoke off").smoke);
+        assert!(parse(Preset::Game, "--smoke on").smoke);
+        let o = parse(Preset::Game, "--smoke maybe");
+        assert!(o.smoke && o.warnings.iter().any(|w| w.contains("--smoke")));
     }
 
     #[test]

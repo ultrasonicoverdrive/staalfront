@@ -228,6 +228,9 @@ struct BenchRun {
     pass_decals: Vec<u32>,
     /// The decal instances drawn by each frame, by the frame number the GPU timer reports it under.
     decals_by_frame: std::collections::BTreeMap<u64, u32>,
+    /// For every entry of `passes`, the soft smoke puffs that frame drew (WP11.11f), and by frame number.
+    pass_smoke: Vec<u32>,
+    smoke_by_frame: std::collections::BTreeMap<u64, u32>,
     allocs_seen: u64,
     /// The sim thread's counters when the warm-up ended: the report's sim
     /// numbers cover the measured flight only.
@@ -496,6 +499,11 @@ pub struct Runner {
     decal_note: Option<String>,
     /// `--decals-full` laid its tracks already (a benchmark switch, WP11.11e).
     decals_filled: bool,
+    /// The soft smoke (WP11.11f): the look and the flipbook while it is on (`--smoke off` or `enabled:
+    /// false` in the look: `None`, and the smoke is flat discs).
+    smoke: Option<(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
+    /// Why the flipbook is the placeholder, said once at the start.
+    smoke_note: Option<String>,
     /// `--grade` named a preset: the light no longer chooses the grade.
     grade_pinned: bool,
     /// GPU time of the newest finished frame, for the F1 panel (WP11.11a).
@@ -710,6 +718,8 @@ impl Runner {
             passes: Vec::new(),
             pass_decals: Vec::new(),
             decals_by_frame: std::collections::BTreeMap::new(),
+            pass_smoke: Vec::new(),
+            smoke_by_frame: std::collections::BTreeMap::new(),
             allocs_seen: 0,
             sim_base: SimCounters::default(),
         });
@@ -752,6 +762,7 @@ impl Runner {
         });
         let assets_root = sf_engine::AssetRoot::resolve().root().to_path_buf();
         let decals = Self::make_decals(&options, &assets_root);
+        let (smoke, smoke_note) = Self::make_smoke(&options, &assets_root);
         let mut hud = Hud::new(&assets_root);
         // The game cursor belongs to the sandbox, the scene with selection and
         // orders; the benchmark and the engine demo's crowd show none.
@@ -812,12 +823,14 @@ impl Runner {
             decals: decals.0,
             decal_note: decals.1,
             decals_filled: false,
+            fx: Self::make_fx(smoke.as_ref()),
+            smoke,
+            smoke_note,
             grade_pinned: options.grade.is_some(),
             gpu_passes: None,
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
-            fx: FxPlayer::embedded(),
             fx_sound: FxSound::new(&AudioConfig::embedded()),
             unit_voices: UnitVoices::new(AudioConfig::embedded().voices),
             announcer: Announcer::new(AudioConfig::embedded().announce),
@@ -1223,6 +1236,8 @@ impl Runner {
             decals: _,
             decal_note: _,
             decals_filled: _,
+            smoke: _,
+            smoke_note: _,
             grade_pinned: _,
             gpu_passes: _,
         } = fresh;
@@ -1404,6 +1419,7 @@ impl Runner {
         renderer.set_terrain(&self.map);
         renderer.set_terrain_lod(self.lod);
         self.hand_decal_atlas(&mut renderer);
+        self.hand_smoke_flipbook(&mut renderer);
         if let Some(layer) = self.cell_layer.take() {
             renderer.set_cell_layer(layer);
         }
@@ -2893,6 +2909,45 @@ impl Runner {
         (crate::decal_feed::DecalFeed::new(&look, &atlas), why)
     }
 
+    /// The soft smoke of a new game (WP11.11f): the look of `smoke_look.ron` (off with `--smoke off`) and the
+    /// flipbook it names under the assets, or the placeholder and the reason. `None` when it is off.
+    fn make_smoke(
+        options: &Options,
+        assets: &std::path::Path,
+    ) -> (
+        Option<(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
+        Option<String>,
+    ) {
+        let look = sf_data::smoke_look::SmokeLook::embedded();
+        if !(look.enabled && options.smoke) {
+            return (None, None);
+        }
+        let (book, why) = sf_render::smoke::Flipbook::load(&look, assets);
+        (Some((look, book)), why)
+    }
+
+    /// The effects player of a new game: with the soft smoke when there is one.
+    fn make_fx(
+        smoke: Option<&(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
+    ) -> FxPlayer {
+        let mut fx = FxPlayer::embedded();
+        fx.set_soft_smoke(smoke.map(|(look, book)| (look.clone(), book.frames)));
+        fx
+    }
+
+    /// Hands the renderer the smoke flipbook (WP11.11f): the first time and for every new renderer scene.
+    /// A flipbook the GPU does not take turns the smoke back into flat discs, so none is lost.
+    fn hand_smoke_flipbook(&mut self, renderer: &mut sf_render::renderer::Renderer) {
+        let Some((look, book)) = &self.smoke else {
+            return;
+        };
+        if let Err(e) = renderer.set_smoke_flipbook(book, look) {
+            eprintln!("sf_game: smoke flipbook: {e}; the smoke is flat");
+            self.smoke = None;
+            self.fx.set_soft_smoke(None);
+        }
+    }
+
     /// Hands the renderer the decal atlas (WP11.11e): the first time and for every new renderer scene.
     fn hand_decal_atlas(&self, renderer: &mut sf_render::renderer::Renderer) {
         if !self.decals.book().look().enabled {
@@ -2991,6 +3046,7 @@ impl Runner {
             .frame_with(&self.snap, &*self.ground, &anchors, &frame);
         if let Some(renderer) = &mut self.renderer {
             renderer.set_effects(instances);
+            renderer.set_smoke(self.fx.puffs());
         }
     }
 
@@ -3181,6 +3237,8 @@ impl Runner {
         };
         run.decals_by_frame
             .insert(u64::from(run.frame), renderer.draw_stats().decal_instances);
+        run.smoke_by_frame
+            .insert(u64::from(run.frame), renderer.draw_stats().smoke_instances);
         run.frame += 1;
         let passes = renderer.take_gpu_pass_times();
         let gpu: Vec<(u64, f64)> = passes.iter().map(|(n, p)| (*n, p.frame_ms)).collect();
@@ -3191,6 +3249,8 @@ impl Runner {
             run.passes.push((p.scene_ms, p.post_ms, p.shadow_ms));
             run.pass_decals
                 .push(run.decals_by_frame.remove(n).unwrap_or(0));
+            run.pass_smoke
+                .push(run.smoke_by_frame.remove(n).unwrap_or(0));
         }
         // The sim runs on its own thread: its time is not part of the frame's
         // CPU time, only reported next to it (the ticks that finished since the
@@ -3442,6 +3502,37 @@ impl Runner {
                 without.0
             );
         }
+        if let Some(run) = &self.bench
+            && run.pass_smoke.len() == run.passes.len()
+        {
+            let mean = |with: bool| {
+                let v: Vec<f64> = run
+                    .passes
+                    .iter()
+                    .zip(&run.pass_smoke)
+                    .filter(|(_, d)| (**d > 0) == with)
+                    .map(|(p, _)| p.0)
+                    .collect();
+                (v.len(), v.iter().sum::<f64>() / v.len().max(1) as f64)
+            };
+            let drawn: Vec<u32> = run.pass_smoke.iter().copied().filter(|d| *d > 0).collect();
+            let (with, without) = (mean(true), mean(false));
+            println!(
+                "bench: smoke ({}): {} of {} frames drew puffs (up to {}, mean {:.0}); scene pass mean {:.3} ms with them, {:.3} ms without ({} frames)",
+                if self.smoke.is_some() {
+                    "soft"
+                } else {
+                    "off: flat discs"
+                },
+                with.0,
+                run.passes.len(),
+                drawn.iter().max().copied().unwrap_or(0),
+                drawn.iter().map(|d| f64::from(*d)).sum::<f64>() / drawn.len().max(1) as f64,
+                with.1,
+                without.1,
+                without.0
+            );
+        }
         for caveat in &report.criterion.caveats {
             println!("bench: note: {caveat}");
         }
@@ -3534,6 +3625,10 @@ impl App for Runner {
                     println!("decals: {why}; drawing the placeholder atlas");
                 }
                 self.hand_decal_atlas(&mut renderer);
+                if let Some(why) = &self.smoke_note {
+                    println!("smoke: {why}; drawing the placeholder flipbook");
+                }
+                self.hand_smoke_flipbook(&mut renderer);
                 if let Some(layer) = self.cell_layer.take() {
                     renderer.set_cell_layer(layer);
                 }

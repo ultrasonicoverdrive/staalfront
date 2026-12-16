@@ -29,7 +29,9 @@ use std::collections::VecDeque;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use sf_data::effects::{EffectDef, Limits, Tracer};
+use sf_data::smoke_look::SmokeLook;
 
+use crate::smoke::{SmokeInstance, angle_of, frame_of};
 use crate::style::srgb_to_linear;
 
 /// One instance on the GPU: 32 bytes.
@@ -155,9 +157,18 @@ struct Particle {
     age: f32,
     life: f32,
     colour: [u8; 3],
-    /// Bit 0: glow. Bit 1: death flash.
+    /// Bit 0: glow. Bit 1: death flash. Bits 2 to 7: a number `0..=63` from the particle's serial, for
+    /// the soft smoke's turn (WP11.11f; [`Particle::seed`]). It does not come from the pool's generator,
+    /// so the other particles' numbers are the ones they were, and the particle stays 48 bytes.
     flags: u8,
     alpha: f32,
+}
+
+impl Particle {
+    /// The seed of the turn, `0..=1`.
+    fn seed(&self) -> f32 {
+        f32::from(self.flags >> 2) / 63.0
+    }
 }
 
 const GLOW: u8 = 1;
@@ -286,7 +297,9 @@ impl ParticlePool {
                 age: 0.0,
                 life: d.life_s,
                 colour: [d.colour.0, d.colour.1, d.colour.2],
-                flags: (u8::from(d.glow) * GLOW) | (u8::from(burst.flash) * FLASH),
+                flags: (u8::from(d.glow) * GLOW)
+                    | (u8::from(burst.flash) * FLASH)
+                    | (((self.stats.spawned.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as u8) << 2),
                 alpha: d.alpha,
             });
             self.stats.spawned += 1;
@@ -309,7 +322,34 @@ impl ParticlePool {
     /// Writes the instances of the particles in view into `out` (cleared first; no allocation if `out` has
     /// room). Returns how many.
     pub fn emit(&self, view: &EmitView<'_>, out: &mut Vec<EffectInstance>) -> usize {
+        self.emit_with(view, None, out, &mut Vec::new())
+    }
+
+    /// Like [`ParticlePool::emit`], but the smoke-class particles (not `glow`, not a flash) are written
+    /// as [`SmokeInstance`]s into `smoke` (cleared first) for the soft smoke of WP11.11f, drawn with the
+    /// numbers of `soft` and a flipbook of `frames` frames; `out` gets the rest, the same as before.
+    /// Returns how many puffs.
+    pub fn emit_soft(
+        &self,
+        view: &EmitView<'_>,
+        soft: &SmokeLook,
+        frames: u32,
+        out: &mut Vec<EffectInstance>,
+        smoke: &mut Vec<SmokeInstance>,
+    ) -> usize {
+        self.emit_with(view, Some((soft, frames)), out, smoke);
+        smoke.len()
+    }
+
+    fn emit_with(
+        &self,
+        view: &EmitView<'_>,
+        soft: Option<(&SmokeLook, u32)>,
+        out: &mut Vec<EffectInstance>,
+        smoke: &mut Vec<SmokeInstance>,
+    ) -> usize {
         out.clear();
+        smoke.clear();
         for p in &self.particles {
             let t = (p.age / p.life).clamp(0.0, 1.0);
             let flash = p.flags & FLASH != 0;
@@ -335,6 +375,24 @@ impl ParticlePool {
                 (p.alpha * curve * view.model_weight, view.limits.max_px)
             };
             if alpha <= 0.0 {
+                continue;
+            }
+            if let (Some((look, frames)), false, false) = (soft, flash, p.flags & GLOW != 0) {
+                let diameter = (p.size_m + p.growth * p.age) * look.size_scale;
+                if view.on_screen(p.pos, diameter) {
+                    let c = p.colour.map(srgb_to_linear);
+                    let seed = p.seed();
+                    smoke.push(SmokeInstance {
+                        position_size: [p.pos[0], p.pos[1], p.pos[2], diameter],
+                        tint: [c[0], c[1], c[2], alpha * look.density_gain],
+                        anim: [
+                            frame_of(t, frames),
+                            angle_of(seed, p.age, look.motion.spin_rad_s),
+                            seed,
+                            0.0,
+                        ],
+                    });
+                }
                 continue;
             }
             let Some(mut px) = view.size_for(p.pos, p.size_m + p.growth * p.age, size_cap) else {
@@ -388,6 +446,22 @@ pub struct EmitView<'a> {
 }
 
 impl EmitView<'_> {
+    /// Whether something `size_m` across at `pos` is (partly) on the screen, at its true size (the soft
+    /// smoke is not clamped in pixels): in front of the camera and not entirely off the viewport.
+    fn on_screen(&self, pos: [f32; 3], size_m: f32) -> bool {
+        let clip = self.view_proj * Vec3::from(pos).extend(1.0);
+        if clip.w <= 0.01 {
+            return false;
+        }
+        let margin = size_m * self.focal_px / clip.w;
+        let x = (clip.x / clip.w * 0.5 + 0.5) * self.viewport[0];
+        let y = (0.5 - clip.y / clip.w * 0.5) * self.viewport[1];
+        !(x < -margin
+            || y < -margin
+            || x > self.viewport[0] + margin
+            || y > self.viewport[1] + margin)
+    }
+
     /// The size in pixels of something `size_m` across at `pos`, clamped to the limits and to `cap`; `None`
     /// when it is behind the camera or entirely off the screen.
     fn size_for(&self, pos: [f32; 3], size_m: f32, cap: f32) -> Option<(f32, [f32; 2])> {
@@ -849,5 +923,115 @@ mod tests {
             ),
             0
         );
+    }
+
+    // WP11.11f: the soft smoke takes the smoke-class particles.
+
+    fn soft() -> SmokeLook {
+        SmokeLook::embedded()
+    }
+
+    #[test]
+    fn emit_soft_sends_the_smoke_class_to_the_puffs_and_leaves_the_rest_as_before() {
+        let l = limits();
+        let mut pool = ParticlePool::new(&l);
+        pool.spawn(&burst(2, glow()));
+        pool.spawn(&burst(3, smoke()));
+        pool.spawn(&Burst {
+            flash: true,
+            ..burst(1, glow())
+        });
+        pool.update(0.2);
+        let v = view(&l, 1.0);
+        let (mut old, mut all) = (Vec::new(), Vec::new());
+        pool.emit(&v, &mut old);
+        let (mut rest, mut puffs) = (Vec::new(), Vec::new());
+        let n = pool.emit_soft(&v, &soft(), 16, &mut rest, &mut puffs);
+        assert_eq!(
+            (n, puffs.len(), rest.len()),
+            (3, 3, 3),
+            "3 puffs, 2 glows and a flash"
+        );
+        assert_eq!(old.len(), 6);
+        // What is not smoke is the same bytes as before, in the same order.
+        all.extend(old.iter().filter(|i| i.color[3] == 0.0).copied());
+        assert_eq!(all.len(), rest.len());
+        assert_eq!(all, rest);
+        // Without a soft look, `emit` is what it was and writes no puff.
+        let mut again = Vec::new();
+        pool.emit(&v, &mut again);
+        assert_eq!(again, old);
+    }
+
+    #[test]
+    fn a_puff_is_the_effects_numbers_times_the_look() {
+        let l = limits();
+        let look = soft();
+        let mut pool = ParticlePool::new(&l);
+        let def = BurstDef {
+            life_s: 2.0,
+            size_m: 1.5,
+            growth_mps: 1.0,
+            colour: (200, 100, 50),
+            alpha: 0.5,
+            ..smoke()
+        };
+        pool.spawn(&burst(1, def));
+        pool.update(1.0);
+        let (mut rest, mut puffs) = (Vec::new(), Vec::new());
+        pool.emit_soft(&view(&l, 0.5), &look, 16, &mut rest, &mut puffs);
+        assert!(rest.is_empty());
+        let p = puffs[0];
+        // Age 1 of 2: diameter (1.5 + 1.0 * 1.0) * size_scale; alpha 0.5 * curve * weight * density_gain,
+        // the curve of smoke at t = 0.5 being min(0.5 * smoke_fade_in, 1) * 0.5.
+        assert_eq!(p.position_size[3], 2.5 * look.size_scale);
+        let curve = (0.5 * l.smoke_fade_in).min(1.0) * 0.5;
+        assert!((p.tint[3] - 0.5 * curve * 0.5 * look.density_gain).abs() < 1e-6);
+        let lin = |c: u8| srgb_to_linear(c);
+        assert_eq!(&p.tint[..3], &[lin(200), lin(100), lin(50)]);
+        assert_eq!(p.anim[0], 7.5, "the frames run over the life");
+        assert_eq!(p.anim[2], pool.particles[0].seed());
+        assert_eq!(p.anim[1], angle_of(p.anim[2], 1.0, look.motion.spin_rad_s));
+        // The seed comes from the serial: the same pool again gives the same puff, another serial another seed.
+        let mut other = ParticlePool::new(&l);
+        other.spawn(&burst(1, def));
+        other.spawn(&burst(1, def));
+        assert_eq!(other.particles[0].seed(), pool.particles[0].seed());
+        assert_ne!(other.particles[1].seed(), other.particles[0].seed());
+    }
+
+    #[test]
+    fn a_puff_keeps_its_size_in_metres_and_is_left_out_off_screen_or_behind_the_camera() {
+        let l = limits();
+        let look = soft();
+        let mut pool = ParticlePool::new(&l);
+        // 10 m ahead, 4 m across: the flat disc is clamped to max_px, the puff is not.
+        pool.spawn(&burst(
+            1,
+            BurstDef {
+                size_m: 4.0,
+                ..smoke()
+            },
+        ));
+        // Behind the camera, and far to the side.
+        pool.spawn(&Burst {
+            position: [0.0, 0.0, -10.0],
+            ..burst(1, smoke())
+        });
+        pool.spawn(&Burst {
+            position: [500.0, 0.0, 10.0],
+            ..burst(1, smoke())
+        });
+        pool.update(0.2);
+        let (mut rest, mut puffs) = (Vec::new(), Vec::new());
+        pool.emit_soft(&view(&l, 1.0), &look, 16, &mut rest, &mut puffs);
+        assert_eq!(puffs.len(), 1);
+        assert_eq!(puffs[0].position_size[3], 4.0 * look.size_scale + 0.0);
+        let mut flat = Vec::new();
+        pool.emit(&view(&l, 1.0), &mut flat);
+        assert!(flat[0].size_px <= l.max_px);
+        // At the icons only (weight 0) nothing is smoke.
+        pool.emit_soft(&view(&l, 0.0), &look, 16, &mut rest, &mut puffs);
+        assert!(puffs.is_empty());
     }
 }

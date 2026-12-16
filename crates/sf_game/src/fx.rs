@@ -20,12 +20,14 @@ use std::collections::BTreeMap;
 
 use sf_data::damage::{Damage, Stage};
 use sf_data::effects::{EffectDef, Effects, EffectsError, Limits};
+use sf_data::smoke_look::SmokeLook;
 use sf_data::units::UnitDefs;
 use sf_math::render_bridge::{METRES_PER_CELL, cells_to_metres, vec2_cells_to_metres};
 use sf_render::Ground;
 use sf_render::effects::{
     Burst, BurstDef, EffectInstance, EmitView, ParticlePool, ZoomBand, tracer_dots,
 };
+use sf_render::smoke::SmokeInstance;
 use sf_sim::ProjectileKind;
 
 use crate::fx_events::{FxEvent, FxKind, NO_SHOOTER};
@@ -135,6 +137,8 @@ pub struct FxCounters {
     pub tracer_dots_dropped: u64,
     /// Instances in the last frame (particles and tracer dots).
     pub instances: u32,
+    /// Soft smoke puffs in the last frame (WP11.11f), not counted in `instances`.
+    pub puffs: u32,
     /// Tracer dots among them.
     pub tracer_dots: u32,
     /// Flashes that started at a muzzle anchor of the model (WP5.6b).
@@ -285,6 +289,10 @@ pub struct FxPlayer {
     /// The events the last [`frame`](FxPlayer::frame) showed (not the expired ones): what the audio plays.
     shown_now: Vec<FxEvent>,
     instances: Vec<EffectInstance>,
+    /// The soft smoke (WP11.11f): the look and the flipbook's frame count while it is on, and the puffs of
+    /// the last frame. Off (`None`): the smoke-class particles are flat discs in `instances`, as before.
+    soft: Option<(SmokeLook, u32)>,
+    puffs: Vec<SmokeInstance>,
     counters: FxCounters,
     /// How many shots each `(shooter slot, weapon slot)` has had shown: a burst alternates between the
     /// model's muzzles by it.
@@ -335,6 +343,8 @@ impl FxPlayer {
             ready: Vec::with_capacity(crate::fx_events::FX_QUEUE_CAP),
             shown_now: Vec::with_capacity(crate::fx_events::FX_QUEUE_CAP),
             instances: Vec::with_capacity((l.max_particles + l.max_tracer_dots) as usize),
+            soft: None,
+            puffs: Vec::with_capacity(l.max_particles as usize),
             counters: FxCounters::default(),
             shots_shown: BTreeMap::new(),
             damage,
@@ -343,6 +353,23 @@ impl FxPlayer {
             exhaust_still_s: 0.0,
             tables,
         })
+    }
+
+    /// Draws the smoke-class particles as soft puffs ([`FxPlayer::puffs`]) of a flipbook with `frames`
+    /// frames, or with `None` as flat discs again (WP11.11f).
+    pub fn set_soft_smoke(&mut self, soft: Option<(SmokeLook, u32)>) {
+        self.soft = soft;
+        self.puffs.clear();
+    }
+
+    /// Whether the smoke is soft now.
+    pub fn soft_smoke(&self) -> bool {
+        self.soft.is_some()
+    }
+
+    /// The soft puffs of the last [`frame`](Self::frame); empty while the smoke is flat.
+    pub fn puffs(&self) -> &[SmokeInstance] {
+        &self.puffs
     }
 
     /// The budgets and zoom rules.
@@ -435,7 +462,17 @@ impl FxPlayer {
             icon_px: f.icon_px,
             limits: &limits,
         };
-        self.pool.emit(&view, &mut self.instances);
+        match &self.soft {
+            Some((look, frames)) => {
+                self.pool
+                    .emit_soft(&view, look, *frames, &mut self.instances, &mut self.puffs);
+            }
+            None => {
+                self.pool.emit(&view, &mut self.instances);
+                self.puffs.clear();
+            }
+        }
+        self.counters.puffs = self.puffs.len() as u32;
         let before = self.instances.len();
         self.tracers(snap, ground, band, dt, &view, f.alpha);
         self.counters.tracer_dots = (self.instances.len() - before) as u32;
@@ -2226,3 +2263,5 @@ mod tests {
 
 #[cfg(test)]
 mod exhaust_tests;
+#[cfg(test)]
+mod smoke_tests;

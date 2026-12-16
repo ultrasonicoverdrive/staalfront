@@ -40,6 +40,7 @@ pub mod shadow_look;
 pub mod sidebar_look;
 pub mod sim_settings;
 pub mod skirmish;
+pub mod smoke_look;
 pub mod storage_look;
 pub mod terrain;
 pub mod units;
