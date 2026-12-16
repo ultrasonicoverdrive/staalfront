@@ -1011,6 +1011,79 @@ pub fn match_commands(
     Ok(out)
 }
 
+/// The props of a mission as the simulation's rules (WP11.14b, `docs/rules/props.md`): every kind of
+/// `defs` with its hit points (zero for an indestructible one), footprint, blocking, damage percentages by
+/// damage-type number and what it leaves; the infantry classes by movement-class number; every prop of
+/// `file` in file order. Checks `defs` against the class tables of `units` and `file` against `defs` and the
+/// map size first. Give the result to [`sf_sim::World::with_props`].
+///
+/// # Errors
+///
+/// A name the class tables or the definitions lack, a prop off the map or on another, or a refusal of the
+/// simulation's own checks; the text names the field.
+pub fn prop_rules(
+    defs: &sf_data::props::PropDefs,
+    file: &sf_data::props::PropsFile,
+    units: &UnitDefs,
+    map_cells: (u32, u32),
+) -> Result<sf_sim::props::PropRules, String> {
+    use sf_data::props::{Blocks, Durability, Leaves};
+    use sf_sim::props as p;
+    let classes = units.classes();
+    defs.check(classes).map_err(|e| e.to_string())?;
+    file.check(defs, map_cells).map_err(|e| e.to_string())?;
+    let mut kinds = Vec::with_capacity(defs.props.len());
+    for d in &defs.props {
+        let mut damage_percent = Vec::with_capacity(d.damage_percent.len());
+        for (name, percent) in &d.damage_percent {
+            let kind = classes
+                .damage_kind(name)
+                .ok_or_else(|| format!("prop \"{}\": \"{name}\" is not a damage type", d.id))?;
+            damage_percent.push((kind, *percent));
+        }
+        kinds.push(p::PropKind {
+            kind: d.kind,
+            hp: match d.durability {
+                Durability::Indestructible => 0,
+                Durability::Hp(hp) => hp,
+            },
+            footprint: d.footprint,
+            blocks: match d.blocks {
+                Blocks::None => p::PropBlocks::None,
+                Blocks::Vehicles => p::PropBlocks::Vehicles,
+                Blocks::All => p::PropBlocks::All,
+            },
+            damage_percent,
+            leaves: match d.leaves {
+                Leaves::Nothing => p::PropLeaves::Nothing,
+                Leaves::Stump => p::PropLeaves::Stump,
+                Leaves::Broken => p::PropLeaves::Broken,
+                Leaves::Rubble => p::PropLeaves::Rubble,
+            },
+        });
+    }
+    let mut infantry = Vec::with_capacity(defs.infantry_classes.len());
+    for name in &defs.infantry_classes {
+        infantry.push(
+            classes
+                .movement_kind(name)
+                .ok_or_else(|| format!("infantry_classes: \"{name}\" is not a movement class"))?,
+        );
+    }
+    let mut placed = Vec::with_capacity(file.props.len());
+    for (i, pp) in file.props.iter().enumerate() {
+        let def = defs
+            .get(&pp.def)
+            .ok_or_else(|| format!("props[{i}]: def \"{}\" is not a prop kind", pp.def))?;
+        placed.push(p::PropPlacement {
+            kind: def.kind,
+            cell: sf_sim::Cell::new(pp.cell.0, pp.cell.1),
+            facing: sf_math::Facing::new(pp.facing),
+        });
+    }
+    p::PropRules::new(kinds, infantry, placed).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

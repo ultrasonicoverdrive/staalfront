@@ -198,6 +198,8 @@ pub enum ConfigError {
     Match,
     /// The trigger rules were given twice or after the start (WP10.2a).
     Triggers,
+    /// The props were refused (WP11.14b).
+    Props(crate::props::PropsError),
     /// The trigger rules have a `Win` or `Lose` action but the world has no match rules (WP10.2d).
     TriggerVerdictNoMatch,
     /// A `Win` or `Lose` action names a player that does not take part in the match (WP10.2d).
@@ -218,6 +220,9 @@ pub enum ConfigError {
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let ConfigError::Props(e) = self {
+            return write!(f, "the props were refused: {e}");
+        }
         if let ConfigError::TriggerVerdictPlayer(p) = self {
             return write!(
                 f,
@@ -310,6 +315,8 @@ impl fmt::Display for ConfigError {
             }
             // Written with the player above.
             ConfigError::TriggerVerdictPlayer(_) => "",
+            // Written with the reason above.
+            ConfigError::Props(_) => "",
             ConfigError::Harvest => {
                 "the harvest rules must be given before the world starts, after the unit and building tables, \
                  with valid numbers and mobile harvester kinds"
@@ -435,6 +442,9 @@ pub struct World {
     /// The mission triggers: their rules and state (WP10.2a). `None` for a world that was given no
     /// trigger rules: no stage, no section.
     pub(crate) triggers: Option<Box<crate::triggers::Triggers>>,
+    /// The map props (WP11.14b): their rules and state. `None` for a world given none: no section, nothing
+    /// blocks, nothing is hurt.
+    pub(crate) props: Option<Box<crate::props::Props>>,
     /// Who is which faction, and the builds refused in the last tick (WP6.2).
     pub(crate) placement: PlacementState,
     /// The structures that became complete in the last tick (WP6.3); replaced by every step.
@@ -712,6 +722,107 @@ impl World {
         Ok(self)
     }
 
+    /// The same world with map props (WP11.14b, `docs/rules/props.md`): every prop is placed, its cells
+    /// marked with what it keeps out, and the route planner is rebuilt round them. Before the world starts,
+    /// once; every footprint on the map and no two sharing a cell ([`ConfigError::Props`] otherwise).
+    /// Blocking needs a terrain layer and a movement table, as for structures.
+    pub fn with_props(mut self, rules: crate::props::PropRules) -> Result<World, ConfigError> {
+        if self.tick != Tick::ZERO
+            || self.entities.len() != 0
+            || !self.queue.is_empty()
+            || self.props.is_some()
+        {
+            return Err(ConfigError::Props(crate::props::PropsError::AfterStart));
+        }
+        let props = crate::props::Props::new(rules, self.config.width, self.config.height)
+            .map_err(ConfigError::Props)?;
+        self.occupancy.with_prop_layer(props.rules().infantry());
+        for i in 0..props.len() {
+            let blocks = props.blocks_of(i);
+            for cell in props.cells_of(i) {
+                if let Some(index) = self.occupancy.index(cell) {
+                    self.occupancy.set_prop_block(index, blocks);
+                }
+            }
+        }
+        self.props = Some(Box::new(props));
+        let replan = self.pathing.replan_config();
+        self.pathing = Pathing::build(
+            &self.terrain,
+            &self.movement,
+            &self.occupancy,
+            self.pathing.budget(),
+            self.pathing.flowfield_threshold(),
+        );
+        self.pathing.set_replan(replan);
+        Ok(self)
+    }
+
+    /// How many props the world has (standing or fallen); zero without props.
+    pub fn prop_count(&self) -> usize {
+        self.props.as_ref().map_or(0, |p| p.len())
+    }
+
+    /// The prop at `index` (its place in the props file), if there is one.
+    pub fn prop(&self, index: u32) -> Option<crate::props::PropView> {
+        let p = self.props.as_ref()?;
+        ((index as usize) < p.len()).then(|| p.view(index as usize))
+    }
+
+    /// What happened to the props in the last tick, for the renderer (not hashed); `None` without props.
+    pub fn prop_report(&self) -> Option<&crate::props::PropReport> {
+        self.props.as_ref().map(|p| p.report())
+    }
+
+    /// Whether a standing prop keeps movement class `class` out of `cell` (WP11.14b): the class is bound by
+    /// the ground and the prop blocks it. False without props.
+    pub fn prop_blocks(&self, class: u16, cell: Cell) -> bool {
+        self.occupancy
+            .index(cell)
+            .is_some_and(|i| self.occupancy.prop_blocks(i, class))
+            && self.movement.restricts(class)
+    }
+
+    /// The splash of the tick on the props, after the weapon stage (WP11.14b).
+    fn splash_props(&mut self, tick: Tick) {
+        let splashes = std::mem::take(&mut self.arsenal.splashes);
+        if let Some(p) = self.props.as_deref_mut() {
+            p.splash(tick, &splashes);
+        }
+        self.arsenal.splashes = splashes;
+    }
+
+    /// The death stage of the props (WP11.14b): the props at zero fall, their cells block nothing any more
+    /// and the route planner refreshes them.
+    pub(crate) fn reap_props(&mut self, tick: Tick) {
+        let Some(mut props) = self.props.take() else {
+            return;
+        };
+        let entities = &self.entities;
+        let falls = props.reap(tick, |id| {
+            let i = id.index() as usize;
+            (entities.alive.get(i).copied().unwrap_or(false)
+                && entities.generation[i] == id.generation())
+            .then(|| entities.pos[i])
+        });
+        for fall in &falls {
+            let cells = props.cells_of(fall.index as usize);
+            for &cell in &cells {
+                if let Some(index) = self.occupancy.index(cell) {
+                    self.occupancy
+                        .set_prop_block(index, crate::props::PropBlocks::None);
+                }
+            }
+            self.pathing.refresh_cells(
+                &self.terrain,
+                &self.movement,
+                &self.occupancy,
+                cells.into_iter(),
+            );
+        }
+        self.props = Some(props);
+    }
+
     /// The same world with other collision settings (WP4.4,
     /// `docs/rules/collision.md`): whether bodies collide at all, how many ticks a
     /// blocked unit waits before it detours, how many without progress make it
@@ -881,6 +992,7 @@ impl World {
             vision: None,
             outcome: None,
             triggers: None,
+            props: None,
             placement: PlacementState::default(),
             completions: Vec::new(),
             targeting: Targeting::default(),
@@ -1648,7 +1760,9 @@ impl World {
             aim.is_some(),
             self.destruction.config.is_some(),
         );
-        // What the weapons took to zero is destroyed now, after all the damage of the tick is in (WP5.5).
+        // The splash of the tick on the props (WP11.14b), then what the weapons took to zero is destroyed,
+        // after all the damage of the tick is in (WP5.5); the props fall first, in `reap`.
+        self.splash_props(tick);
         self.reap(tick);
         // The mission triggers, after the dead have gone and before the outcome (WP10.2a).
         self.run_triggers(tick);
@@ -1956,7 +2070,10 @@ impl World {
             Vec::with_capacity(usize::from(footprint.width) * usize::from(footprint.height));
         for cell in footprint_cells(anchor, footprint) {
             let index = self.occupancy.index(cell)?;
-            if !self.terrain.flags_at(cell)?.buildable || self.occupancy.slot_at(index).is_some() {
+            if !self.terrain.flags_at(cell)?.buildable
+                || self.occupancy.slot_at(index).is_some()
+                || self.occupancy.prop_blocks_any(index)
+            {
                 return None;
             }
             indices.push(index);
@@ -2009,7 +2126,7 @@ impl World {
             return None;
         }
         if let Some(class) = stats.movement_class
-            && !self.passable(class, cell)
+            && (!self.passable(class, cell) || self.prop_blocks(class, cell))
         {
             return None;
         }

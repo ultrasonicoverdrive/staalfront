@@ -140,6 +140,8 @@ struct DefsFile {
     props: Vec<PropDef>,
     #[serde(default)]
     retired: Vec<u16>,
+    #[serde(default)]
+    infantry_classes: Vec<String>,
 }
 
 /// The checked table, sorted by `kind`.
@@ -149,6 +151,9 @@ pub struct PropDefs {
     pub props: Vec<PropDef>,
     /// Numbers of removed kinds, never to be reused.
     pub retired: Vec<u16>,
+    /// The movement classes (by name in `unit_classes.ron`) that walk through a prop that blocks `Vehicles`
+    /// (WP11.14b); every other ground class is kept out. Empty: `Vehicles` keeps every ground class out.
+    pub infantry_classes: Vec<String>,
 }
 
 fn check_name(at: &str, field: &str, name: &str) -> Result<(), PropError> {
@@ -260,12 +265,30 @@ impl PropDefs {
         props.sort_by_key(|p| p.kind);
         let mut retired = file.retired;
         retired.sort_unstable();
-        Ok(PropDefs { props, retired })
+        let mut seen = BTreeSet::new();
+        for name in &file.infantry_classes {
+            check_name("infantry_classes", "name", name)?;
+            if !seen.insert(name.as_str()) {
+                return err(format!("infantry_classes: \"{name}\" is listed twice"));
+            }
+        }
+        Ok(PropDefs {
+            props,
+            retired,
+            infantry_classes: file.infantry_classes,
+        })
     }
 
     /// Checks the names against `unit_classes.ron`: every `crushable_by` is a movement class, every
     /// `damage_percent` name is a damage type, and a destructible prop lists every damage type.
     pub fn check(&self, classes: &ClassTables) -> Result<(), PropError> {
+        for name in &self.infantry_classes {
+            if !classes.movement_classes.iter().any(|c| &c.name == name) {
+                return err(format!(
+                    "infantry_classes: \"{name}\" is not a movement class"
+                ));
+            }
+        }
         for p in &self.props {
             let at = format!("prop \"{}\"", p.id);
             for name in &p.crushable_by {

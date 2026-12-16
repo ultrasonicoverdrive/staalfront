@@ -1,6 +1,6 @@
 // Map props (WP11.14a): trees, hedges, fences, walls, sandbags, civilian houses, rocks, cliffs, tank traps.
-// Read by sf_data::props; a mission names a props file that refers to these by id. Nothing in the simulation
-// reads this file yet (WP11.14b). Every field and the reasons: docs/rules/props.md.
+// Read by sf_data::props; a mission names a props file that refers to these by id. The simulation reads it through
+// sf_bridge::prop_rules (WP11.14b). Every field and the reasons: docs/rules/props.md.
 //
 //   kind            the permanent number: never changed, never reused. A removed kind goes in `retired`.
 //   id              the name a props file uses
@@ -15,6 +15,9 @@
 //                   lists every damage type; an indestructible one none.
 //   leaves          what the destroyed prop leaves: Stump, Broken or Rubble. It blocks nothing (a fallen
 //                   trunk does not block).
+//
+// infantry_classes (WP11.14b): the movement classes that walk through a prop that blocks `Vehicles`; every
+// other ground class is kept out of such a cell.
 //
 // All hit points and percentages are placeholders for the balance rounds (invented, like the armor table).
 (
@@ -56,4 +59,5 @@
         (kind: 12, id: "tank_trap", durability: Indestructible, footprint: (1, 1), blocks: Vehicles, leaves: Nothing),
     ],
     retired: [],
+    infantry_classes: ["foot"],
 )

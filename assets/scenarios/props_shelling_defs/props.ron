@@ -1,0 +1,28 @@
+// The props of the scenario `props_shelling` (WP11.14b). Index: what it is for.
+(
+    props: [
+        // 0..=3: trees round the first rifleman at (73, 80).
+        (def: "pine", cell: (72, 80)),
+        (def: "pine", cell: (74, 80)),
+        (def: "broadleaf", cell: (73, 79)),
+        (def: "sapling", cell: (73, 81)),
+        // 4..=5: a house and a rock beside the second rifleman at (73, 83); the rock never falls.
+        (def: "house_small", cell: (74, 82), facing: 64),
+        (def: "rock_large", cell: (71, 82)),
+        // 6..=9: a hedge and fences round the light tank at (73, 86), a stone wall behind it.
+        (def: "hedge", cell: (72, 86)),
+        (def: "fence", cell: (74, 86)),
+        (def: "fence", cell: (73, 87)),
+        (def: "stone_wall", cell: (73, 85)),
+        // 10..=14: a hedge row across the path of player 0's rifleman and light tank (row 90, x 66..70): the
+        // rifleman walks through, the tank goes round.
+        (def: "hedge", cell: (66, 90)),
+        (def: "hedge", cell: (67, 90)),
+        (def: "hedge", cell: (68, 90)),
+        (def: "hedge", cell: (69, 90)),
+        (def: "hedge", cell: (70, 90)),
+        // 15 and 16: a tank trap (indestructible, blocks vehicles) and a pine where player 0 tries to build.
+        (def: "tank_trap", cell: (30, 60)),
+        (def: "pine", cell: (20, 66)),
+    ],
+)

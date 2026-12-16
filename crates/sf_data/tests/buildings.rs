@@ -442,6 +442,8 @@ const COPIES_WITH_BLOCKS: [&str; 23] = [
     "trigger_hold_defs",
     "trigger_ford_defs",
     "trigger_actions_defs",
+    "props_shelling_defs",
+    "props_order_defs",
 ];
 
 #[test]

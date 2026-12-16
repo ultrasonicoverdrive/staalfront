@@ -1,8 +1,9 @@
 # Map props (WP11.14a)
 
-Decision of the owner (16-12-2026): everything on the map can be shot to pieces except rocks, cliffs and tank traps. This package is the
-**data only**: the kinds, the file that places them and every check. Nothing in `crates/sf_sim/` reads it; no checksum, golden or
-scenario pin depends on it (the weapon digest does not move because the multipliers are not in the armor table).
+Decision of the owner (16-12-2026): everything on the map can be shot to pieces except rocks, cliffs and tank traps. WP11.14a is the
+**data**: the kinds, the file that places them and every check; WP11.14b puts them in the simulation (below). No existing checksum,
+golden or scenario pin depends on them (the weapon digest does not move because the multipliers are not in the armor table, and a
+world gets props only when its mission names a props file).
 
 Code: `crates/sf_data/src/props.rs`. Data: `assets/config/prop_defs.ron`, `assets/maps/m1/props_example.ron`. Tests:
 `crates/sf_data/tests/props.rs`.
@@ -34,3 +35,40 @@ device names refused, as for the map's own files). The mission format of a shipp
 
 Hit points and percentages are placeholders for the balance rounds. The kinds, footprints, blocking, crushing and leaves are pinned against
 literals by `shipped_definitions_are_pinned`; the decision above by `the_decision_of_16_12_2026_holds_in_the_shipped_data`.
+
+`infantry_classes` (top level of `prop_defs.ron`, WP11.14b): the movement classes, by name, that walk through a prop that blocks
+`Vehicles`; each once, each a movement class of `unit_classes.ron`. Shipped: `["foot"]`. Empty would keep every ground class out.
+
+## In the simulation (WP11.14b)
+
+Code: `crates/sf_sim/src/props.rs` (rules, state, splash, fall, section `p`), the blocking mark in `terrain.rs` (`Occupancy`) and
+`movement.rs` (`Ground::cost`), `World::with_props` and the hooks in `world.rs`, the props' death in `destruction.rs` (`reap`), the
+splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `crates/sf_sim/src/props/tests.rs`,
+`tools/sf_headless/tests/props.rs` (scenarios `props_shelling` and `props_order`), `tools/sf_headless/tests/props_perf.rs`.
+
+* **Loading.** A world gets props only through `World::with_props`, before it starts and once. The scenario runner gives them only
+  when the mission names a props file (`MissionDef.props`); the props file and `prop_defs.ron` are read from the scenario's
+  `unit_defs` directory. The game (`sf_game`) does not load props yet. A prop's index is its place in the file.
+* **Blocking.** Every cell of a standing prop's footprint is marked `None`, `Vehicles` or `All` in the occupancy grid. `Ground::cost`
+  (movement, routes, flowfields) treats a marked cell as impassable for a class that terrain restricts when the mark is `All`, or
+  `Vehicles` and the class is not an infantry class. Aircraft fly over. Like structures, this needs a terrain layer and a movement
+  table. A structure (`Place`, `PlaceStructure`) is refused on a cell with any mark other than `None`; a unit (`SpawnUnit`) is
+  refused on a cell its class may not enter.
+* **Damage.** Only splash: for each detonation with a splash radius, every standing destructible prop whose footprint (the
+  rectangle) is nearer than the radius takes `damage x percent(damage type) x falloff`, with the falloff of units (full up to
+  `splash_inner`, then straight down to nothing at `splash_radius`) measured from the blast to the nearest point of the footprint,
+  rounded once (`armor::scaled_damage`). A damage type the kind does not list does nothing. All of it is summed per prop and taken
+  off once, after the units' damage of the tick. Friendly fire does not matter: a prop belongs to nobody. Props are not targets.
+* **Death.** First thing in the death stage (`reap`), with or without destruction settings: a destructible standing prop at zero
+  falls. The killer is the shooter with the most splash on it this tick, ties by where it stands (north first, then west), then by
+  player and id: `destruction::credit_key`, the kill-credit order, with every shooter counted. It falls in the direction from the
+  killer to the middle of its footprint, rounded to 16 steps (step 0 is `+x`, step 4 is `+y`, half way rounds up). If the killer is
+  gone, or stands on the middle, it falls in `mix64(index ^ 0x5052_4F50_4641_4C4C) % 16`. Its cells lose their mark, the route
+  planner refreshes their sectors (the epoch moves) and what it leaves blocks nothing.
+* **Checksum.** Section `p`, last, only in a world with props: the digest of the rules (kinds, infantry classes, every placement in
+  order), the number of props, then every prop that ever took damage, by index: hit points, fall direction (255 standing) and the
+  tick it fell. A world without props hashes exactly as before (no pinned value moved).
+* **Report.** `World::prop_report()`: the props the splash hurt this tick (index, damage) and those that fell (index, direction,
+  killer, leaves). Not hashed. `World::prop(i)` gives the state of one prop.
+* **Save.** A world with props refuses to save with `SaveError::Unsupported("props")` until save format 8 (WP11.14d).
+* **Not here.** Crushing (WP11.14c), saving (11.14d), the game loading props and drawing them, a direct hit on a prop.

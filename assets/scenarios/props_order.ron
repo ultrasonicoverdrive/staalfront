@@ -1,0 +1,24 @@
+// The props of `props_shelling` in the reverse order (WP11.14b, docs/rules/props.md): the index of a prop is
+// its identity, so the checksum differs, but what happens does not. tools/sf_headless/tests/props.rs compares
+// the two runs tick by tick. `unit_defs` names a FROZEN copy (`props_order_defs`, the files of
+// `props_shelling_defs` with the props file reversed).
+Scenario(
+    name: "props_order",
+    seed: 1114,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("props_order_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    destruction: true,
+    ticks: 600,
+    commands: [
+        (tick: 1, player: 0, command: OrderAttack(ids: [Id(1, 0)], target: (6, 0))),
+        (tick: 1, player: 0, command: OrderAttack(ids: [Id(2, 0)], target: (8, 0))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(3, 0)], target: (68, 87))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(4, 0)], target: (68, 86))),
+        (tick: 5, command: PlaceStructure(kind: 1, owner: 0, cell: (20, 66))),
+        (tick: 200, player: 0, command: OrderAttack(ids: [Id(1, 0)], target: (7, 0))),
+    ],
+)

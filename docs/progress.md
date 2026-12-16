@@ -4476,3 +4476,15 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 
 * **What was built.** Data only. `sf_data::props` (`PropDefs`, `PropsFile`), `assets/config/prop_defs.ron` (13 kinds), `assets/maps/m1/props_example.ron` (14 props, no mission names it), and the optional `props` field of `MissionDef` (default none, a file name inside the map directory). Rules and every check: `docs/rules/props.md`. Tests: `crates/sf_data/tests/props.rs`.
 * **Not done / gaps.** Nothing in `sf_sim`, `sf_bridge` or `sf_game` reads any of it (WP11.14b onward); no mission references a props file; hit points and percentages are placeholders; no cross-check of a props file against a map's terrain (water, ore) yet.
+
+### WP11.14b: props in the simulation (16-12-2026)
+
+* **What was built.** `sf_sim::props` and `World::with_props`: blocking per cell (`None`/`Vehicles`/`All`, infantry classes from the
+  new `infantry_classes` of `prop_defs.ron`), placement and spawn refused on blocking props, splash damage through a per-cell index
+  with the props' own percentages, the fall at `reap` in 16 directions from the killer (kill-credit order, else an index hash),
+  freed cells with a refreshed route planner, the per-tick `PropReport`, checksum section `p` only with props, save refused with
+  `Unsupported("props")`. `sf_bridge::prop_rules`; the scenario runner loads props when the mission names a file. New pinned
+  scenarios `props_shelling` and `props_order`; `props_perf.rs`. No existing `.expected` or golden moved. Rules:
+  `docs/rules/props.md`.
+* **Gaps.** `sf_game` does not load or draw props; no crushing (11.14c) or saving (11.14d); props are hurt only by splash;
+  formations treat foot and tracked as one family even where a `Vehicles` prop parts them.

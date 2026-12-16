@@ -95,6 +95,8 @@ fn shipped_definitions_are_pinned() {
         assert_eq!(p.leaves, w.6, "{} leaves", w.1);
     }
     assert!(defs.retired.is_empty());
+    // WP11.14b: only foot walks through a prop that blocks vehicles.
+    assert_eq!(defs.infantry_classes, vec!["foot".to_string()]);
     // The multipliers of two records, and the rule that nothing indestructible lists any.
     let pine = defs.get("pine").unwrap();
     let got: Vec<(&str, u16)> = pine
@@ -445,4 +447,23 @@ fn a_props_file_name_that_leaves_the_map_directory_is_refused() {
             .to_string();
         assert!(e.contains("props"), "{bad}: {e}");
     }
+}
+
+#[test]
+fn infantry_classes_are_checked_wp11_14b() {
+    let base = "(props: [], infantry_classes: [{}])";
+    let parsed = |inner: &str| PropDefs::parse(&base.replace("{}", inner));
+    assert!(parsed("").unwrap().infantry_classes.is_empty());
+    refused(
+        &base.replace("{}", "\"foot\", \"foot\""),
+        &["infantry_classes", "twice"],
+    );
+    refused(&base.replace("{}", "\"Foot\""), &["infantry_classes"]);
+    let ok = parsed("\"foot\"").unwrap();
+    assert!(ok.check(&classes()).is_ok());
+    let e = parsed("\"legs\"").unwrap().check(&classes()).unwrap_err();
+    assert!(
+        e.to_string().contains("\"legs\" is not a movement class"),
+        "{e}"
+    );
 }

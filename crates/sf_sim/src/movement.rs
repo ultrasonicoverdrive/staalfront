@@ -392,8 +392,9 @@ fn digest_of(entries: &[Entry]) -> u64 {
 pub(crate) struct Ground<'a> {
     pub terrain: &'a Terrain,
     pub movement: &'a MovementTable,
-    /// The structures. With it, a cell a structure covers is impassable for
-    /// every class that terrain restricts (the classes that are routed);
+    /// The structures and the props (WP11.14b). With it, a cell a structure
+    /// covers is impassable for every class that terrain restricts (the classes
+    /// that are routed), and so is a cell a standing prop keeps that class out of;
     /// aircraft fly over. `None` where the caller asks about the terrain alone.
     pub occupancy: Option<&'a Occupancy>,
 }
@@ -411,7 +412,7 @@ impl Ground<'_> {
         if let Some(occupancy) = self.occupancy
             && occupancy
                 .index(cell)
-                .is_some_and(|i| occupancy.slot_at(i).is_some())
+                .is_some_and(|i| occupancy.slot_at(i).is_some() || occupancy.prop_blocks(i, class))
             && self.movement.restricts(class)
         {
             return Cost::Impassable;

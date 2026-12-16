@@ -546,9 +546,9 @@ fn wreck_reachable(
 /// farthest west, then by player and finally by the shooter's id (which only decides between two
 /// shooters of one player that stood on exactly the same spot and did exactly the same damage). A
 /// shooter that is gone has no place and comes after those that have one.
-type CreditKey = (std::cmp::Reverse<u32>, bool, i64, i64, u8, u32, u32);
+pub(crate) type CreditKey = (std::cmp::Reverse<u32>, bool, i64, i64, u8, u32, u32);
 
-fn credit_key(c: &Credit, at: Option<Vec2>) -> CreditKey {
+pub(crate) fn credit_key(c: &Credit, at: Option<Vec2>) -> CreditKey {
     let (y, x) = at.map_or((0, 0), |p| (p.y.raw(), p.x.raw()));
     (
         std::cmp::Reverse(c.damage),
@@ -593,6 +593,9 @@ impl World {
     /// leaves the wrecks and notes the deaths. A world without destruction settings does nothing, and a
     /// unit at zero then stays where it fell, as before WP5.5.
     pub(crate) fn reap(&mut self, tick: Tick) {
+        // The props fall first (WP11.14b), whatever the destruction settings, while every shooter still
+        // stands in its slot.
+        self.reap_props(tick);
         self.destruction.deaths.clear();
         let Some(config) = self.destruction.config else {
             return;

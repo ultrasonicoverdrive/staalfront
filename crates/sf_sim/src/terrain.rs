@@ -325,6 +325,11 @@ pub struct Occupancy {
     slots: Box<[u32]>,
     /// How many cells are occupied.
     count: u32,
+    /// What a standing prop keeps out of each cell (WP11.14b, `crate::props::PropBlocks` as a byte);
+    /// empty in a world without props.
+    prop_block: Box<[u8]>,
+    /// The movement classes a prop that blocks vehicles lets through, ascending.
+    infantry: Vec<u16>,
 }
 
 impl fmt::Debug for Occupancy {
@@ -344,6 +349,39 @@ impl Occupancy {
             height,
             slots: vec![NO_OCCUPANT; width as usize * height as usize].into_boxed_slice(),
             count: 0,
+            prop_block: Box::default(),
+            infantry: Vec::new(),
+        }
+    }
+
+    /// Gives the grid a prop layer (WP11.14b): every cell blocks nothing until [`Occupancy::set_prop_block`].
+    pub(crate) fn with_prop_layer(&mut self, infantry: &[u16]) {
+        self.prop_block = vec![0; self.slots.len()].into_boxed_slice();
+        self.infantry = infantry.to_vec();
+    }
+
+    /// Sets what the prop on the cell at `index` keeps out.
+    pub(crate) fn set_prop_block(&mut self, index: u32, blocks: crate::props::PropBlocks) {
+        if let Some(b) = self.prop_block.get_mut(index as usize) {
+            *b = blocks as u8;
+        }
+    }
+
+    /// Whether a standing prop blocks anything on the cell at `index`.
+    pub(crate) fn prop_blocks_any(&self, index: u32) -> bool {
+        self.prop_block.get(index as usize).is_some_and(|&b| b != 0)
+    }
+
+    /// Whether a standing prop keeps movement class `class` out of the cell at `index`: `All` keeps
+    /// every class out, `Vehicles` every class but the infantry ones. Whether the class is bound by the
+    /// ground at all is the caller's question (`Ground::cost`).
+    pub(crate) fn prop_blocks(&self, index: u32, class: u16) -> bool {
+        match self.prop_block.get(index as usize) {
+            None | Some(0) => false,
+            Some(&b) if b == crate::props::PropBlocks::Vehicles as u8 => {
+                self.infantry.binary_search(&class).is_err()
+            }
+            Some(_) => true,
         }
     }
 

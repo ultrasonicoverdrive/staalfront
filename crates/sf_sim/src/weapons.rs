@@ -675,6 +675,9 @@ pub(crate) struct Arsenal {
     /// Every piece of damage of the last tick with its shooter, for the kill credit of
     /// [`crate::destruction`] (WP5.5). Filled only in a world with destruction; derived, not hashed.
     pub hurt: Vec<crate::destruction::Hurt>,
+    /// Every detonation of the last tick with a splash radius, in the order of the hits, for the props
+    /// (WP11.14b). Derived, not hashed.
+    pub splashes: Vec<crate::props::SplashPoint>,
 }
 
 /// The spatial index of a splash's victims (the crowd pass's grid, built here from whatever can be hurt)
@@ -714,6 +717,7 @@ impl Arsenal {
             impacts: _,
             attacks: _,
             hurt: _,
+            splashes: _,
         } = self;
         projectiles.save(w)
     }
@@ -787,6 +791,7 @@ impl Arsenal {
             impacts: Vec::new(),
             attacks: Vec::new(),
             hurt: Vec::new(),
+            splashes: Vec::new(),
         })
     }
 
@@ -1026,6 +1031,7 @@ pub(crate) fn update_all(
     arsenal.impacts.clear();
     arsenal.attacks.clear();
     arsenal.hurt.clear();
+    arsenal.splashes.clear();
     if arsenal.is_empty() {
         return;
     }
@@ -1040,6 +1046,7 @@ pub(crate) fn update_all(
         impacts,
         attacks,
         hurt: hurt_list,
+        splashes,
     } = arsenal;
     let mut hits: Vec<Hit> = Vec::new();
     let mut spent: Vec<u32> = Vec::new();
@@ -1213,6 +1220,18 @@ pub(crate) fn update_all(
             widest: *widest,
         };
         for hit in &hits {
+            let w = &table.weapons[hit.weapon];
+            if !w.splash_radius.is_zero() {
+                splashes.push(crate::props::SplashPoint {
+                    at: hit.at,
+                    damage: w.damage,
+                    damage_type: w.damage_type,
+                    radius: w.splash_radius,
+                    inner: w.splash_inner,
+                    shooter: hit.owner,
+                    player: hit.player,
+                });
+            }
             let from = damage.len();
             dealt.push(damage_of(
                 &blast,

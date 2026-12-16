@@ -286,6 +286,11 @@ pub struct Scenario {
     /// log. Not part of the file.
     #[serde(skip)]
     pub match_messages: Vec<String>,
+    /// The props of the match file read as a mission (WP11.14b, `sf_bridge::prop_rules`): `None` when the
+    /// mission names no props file, else the rules or the refusal, which [`Scenario::build_world`] reports.
+    /// The props file and `prop_defs.ron` are read from the `unit_defs` directory. Not part of the file.
+    #[serde(skip)]
+    pub match_props: Option<Result<sf_sim::props::PropRules, String>>,
 
     /// Computer opponents (WP9.1a, `docs/rules/ai.md`): `(player: 0, profile: "normal.ron", seed: 1)` makes
     /// player 0 an AI that thinks before every step the runner takes (`run::run`) and schedules its
@@ -1261,6 +1266,7 @@ impl Scenario {
             .check(&defs, (self.map.width, self.map.height))
             .map_err(|e| invalid(e.to_string()))?;
         self.match_commands = sf_bridge::match_commands(&mission, &defs).map_err(invalid)?;
+        let defs_for_props = &defs;
         self.match_goals = Some(sf_bridge::mission_rules(&mission, &defs).map(|rules| {
             rules
                 .players()
@@ -1276,6 +1282,24 @@ impl Scenario {
         self.match_triggers = Some(sf_bridge::mission_triggers(&mission, &defs));
         self.match_object_names = sf_bridge::mission_object_names(&mission);
         self.match_messages = sf_bridge::mission_messages(&mission);
+        // The props load only when the mission names a props file (WP11.14b).
+        self.match_props = mission.props.as_ref().map(|name| {
+            let read = |file: &str| {
+                std::fs::read_to_string(scenarios.join(dir).join(file))
+                    .map_err(|e| format!("props: {file}: {e}"))
+            };
+            let defs = sf_data::props::PropDefs::parse(&read("prop_defs.ron")?)
+                .map_err(|e| format!("props: prop_defs.ron: {e}"))?;
+            let file = sf_data::props::PropsFile::from_ron(&read(name)?)
+                .map_err(|e| format!("props: {name}: {e}"))?;
+            sf_bridge::prop_rules(
+                &defs,
+                &file,
+                defs_for_props,
+                (self.map.width, self.map.height),
+            )
+            .map_err(|e| format!("props: {name}: {e}"))
+        });
         self.match_def = Some(mission);
         Ok(())
     }
@@ -2152,6 +2176,11 @@ impl Scenario {
                 && let Some(rules) = triggers.clone().map_err(ScenarioError::Sim)?
             {
                 world = then(world, |w| w.with_triggers(rules))?;
+            }
+            // The props (WP11.14b), only when the mission names a props file.
+            if let Some(props) = &self.match_props {
+                let rules = props.clone().map_err(ScenarioError::Sim)?;
+                world = then(world, |w| w.with_props(rules))?;
             }
         }
         let mut world = *world;

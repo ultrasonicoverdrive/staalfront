@@ -1775,6 +1775,10 @@ fn check_crowd(c: &CrowdState, l: &CrowdLimits, inside: &impl Fn(Vec2) -> bool) 
 
 /// Refuses a world whose subsystem state outside the entity columns is not its tick-0 state.
 fn check_unsaved_sections(w: &World) -> SaveResult<()> {
+    // The props are not in save format 8 yet (WP11.14d).
+    if w.props.is_some() {
+        return Err(SaveError::Unsupported("props"));
+    }
     // The arsenal, the destruction and the targeting are saved (WP13.1c-1); their fields are named
     // in `Arsenal::save_parts`, `Destruction::save` and `Targeting::has_state`.
     if w.targeting.has_state() {
@@ -2082,6 +2086,8 @@ impl World {
             // Not saved: a restored world starts a new history at its tick.
             history: _,
             history_base: _,
+            // Refused in `check_unsaved_sections` until WP11.14d.
+            props: _,
         } = self;
         check_unsaved_sections(self)?;
 
