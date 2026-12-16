@@ -142,10 +142,12 @@ fn texel_density_over_the_zoom_range() {
 fn the_contact_blobs_are_weaker_under_the_sun_shadow() {
     let look = LightLook::embedded();
     let sun = SunShadow::from_params(&look.preset("day").unwrap().shadow, &look.shadow_map);
-    let mut blob = crate::shadow::ShadowInstance::default();
-    blob.centre = [1.0, 2.0, 3.0, 0.6];
-    blob.shape = [0.5, 0.4, 0.1, 0.7];
-    blob.colour = [0.1, 0.1, 0.05, 0.0];
+    let blob = crate::shadow::ShadowInstance {
+        centre: [1.0, 2.0, 3.0, 0.6],
+        shape: [0.5, 0.4, 0.1, 0.7],
+        colour: [0.1, 0.1, 0.05, 0.0],
+        ..Default::default()
+    };
     let mut out = Vec::new();
     assert!(blobs_under_the_sun(None, &[blob], &mut out).is_none());
     let drawn = blobs_under_the_sun(Some(&sun), &[blob], &mut out).unwrap();
