@@ -641,12 +641,10 @@ fn the_checksum_has_a_section_only_with_props_and_it_follows_the_damage() {
 }
 
 #[test]
-fn a_world_with_props_does_not_save_yet() {
-    assert_eq!(
-        world().save().unwrap_err(),
-        crate::save::SaveError::Unsupported("props")
-    );
-    assert!(bare().save().is_ok());
+fn a_world_without_props_still_saves_with_an_empty_section() {
+    let bytes = bare().save().unwrap();
+    assert_eq!(&bytes[bytes.len() - 5..], &[b'p', 0, 0, 0, 0]);
+    assert!(World::restore(bare(), &bytes).is_ok());
 }
 
 // ---- crushing (WP11.14c) ----------------------------------------------------------------------------
@@ -946,4 +944,294 @@ fn the_crush_rules_are_in_the_digest_and_the_checksum() {
     assert_ne!(base, with(|k| k.crush_damage = 26));
     assert_ne!(base, with(|k| k.crushable_by = vec![TRACKED, WHEELED]));
     assert_eq!(base, with(|k| k.crush_damage = 25));
+}
+
+// ---- save and restore (WP11.14d) --------------------------------------------------------------------
+
+/// Sandbags (0..8 at row 5), a fence, a pine, a rock and a tuft of grass: indices 0..=7, 8, 9, 10, 11.
+fn save_placed() -> Vec<PropPlacement> {
+    let mut v: Vec<PropPlacement> = (0..8).map(|x| at(SANDBAG, x, 5)).collect();
+    v.push(at(FENCE, 3, 8));
+    v.push(at(PINE, 5, 10));
+    v.push(at(ROCK, 10, 10));
+    v.push(at(GRASS_TUFT, 20, 10));
+    v
+}
+
+fn save_world() -> World {
+    bare().with_props(rules(save_placed())).unwrap()
+}
+
+/// Steps `w` `ticks` ticks and plays the same damage on its props after each, by the absolute tick: a tank
+/// on sandbag 3 in ticks 0..4 (it falls in tick 3, facing step 4), another on sandbag 4 in ticks 4 and 5
+/// (half its hit points), a shell on the pine in tick 2 (it falls), a shell on the tuft in tick 7 (it falls).
+fn play(w: &mut World, ticks: u64) {
+    for _ in 0..ticks {
+        w.step();
+        let last = Tick(w.tick().0 - 1);
+        let crushers = match last.0 {
+            0..4 => vec![crusher(1, TRACKED, 3, 5, 64)],
+            4..6 => vec![crusher(1, TRACKED, 4, 5, 128)],
+            _ => vec![],
+        };
+        let splashes = match last.0 {
+            2 => vec![shell(mid(5, 10), 2)],
+            7 => vec![shell(mid(20, 10), 2)],
+            _ => vec![],
+        };
+        w.props
+            .as_deref_mut()
+            .unwrap()
+            .settle(last, &splashes, &crushers);
+        w.reap_props(last);
+    }
+}
+
+/// Everything about the props that a save must give back: the views, the cost of every class on every cell,
+/// the blocking, and the checksum.
+fn picture(w: &World) -> (Vec<PropView>, Vec<Cost>, Vec<bool>, u64) {
+    let views = (0..w.prop_count() as u32)
+        .map(|i| w.prop(i).unwrap())
+        .collect();
+    let mut costs = Vec::new();
+    let mut blocks = Vec::new();
+    for class in [FOOT, WHEELED, TRACKED, AIR] {
+        for y in 0..32 {
+            for x in 0..32 {
+                costs.push(ground_cost(w, class, x, y));
+                blocks.push(w.prop_blocks(class, Cell::new(x, y)));
+            }
+        }
+    }
+    (views, costs, blocks, w.checksum())
+}
+
+#[test]
+fn the_play_does_what_the_tests_below_rely_on() {
+    let mut w = save_world();
+    play(&mut w, 9);
+    let fell = |i| w.prop(i).unwrap();
+    assert_eq!((fell(3).fell, fell(3).fell_at), (Some(4), Some(Tick(3))));
+    assert_eq!(fell(9).fell_at, Some(Tick(2)), "the pine");
+    assert_eq!(fell(11).fell_at, Some(Tick(7)), "the tuft");
+    assert_eq!((fell(4).hp, fell(4).fell), (50, None), "hurt, standing");
+    assert_eq!((fell(0).hp, fell(8).hp, fell(10).hp), (100, 30, 0));
+    assert!(!w.prop_blocks(WHEELED, Cell::new(3, 5)), "freed");
+    assert!(w.prop_blocks(WHEELED, Cell::new(4, 5)));
+}
+
+#[test]
+fn a_saved_world_comes_back_exactly_and_goes_on_the_same() {
+    for ticks in [0, 1, 3, 4, 6, 8, 9, 12] {
+        let mut w = save_world();
+        play(&mut w, ticks);
+        let bytes = w.save().unwrap();
+        let mut back = World::restore(save_world(), &bytes).unwrap();
+        assert_eq!(back.save().unwrap(), bytes, "resave after {ticks} ticks");
+        assert_eq!(picture(&back), picture(&w), "after {ticks} ticks");
+        assert_eq!(back.save_contents(), {
+            let mut c = w.save_contents();
+            c.reports = back.save_contents().reports;
+            c
+        });
+        // They go on alike: the same damage on both, the same checksum at every tick.
+        for _ in 0..6 {
+            play(&mut w, 1);
+            play(&mut back, 1);
+            assert_eq!(back.checksum(), w.checksum(), "{ticks} ticks, then on");
+        }
+        assert_eq!(picture(&back), picture(&w));
+    }
+}
+
+#[test]
+fn the_save_says_how_many_props_were_hurt_and_fell() {
+    let mut w = save_world();
+    assert_eq!(
+        (w.save_contents().props_hurt, w.save_contents().props_fell),
+        (0, 0)
+    );
+    play(&mut w, 9);
+    // Hurt: sandbags 3 and 4, the pine, the tuft. Fallen: sandbag 3, the pine, the tuft.
+    let c = w.save_contents();
+    assert_eq!((c.props_hurt, c.props_fell), (4, 3));
+    let back = World::restore(save_world(), &w.save().unwrap()).unwrap();
+    let c = back.save_contents();
+    assert_eq!((c.props_hurt, c.props_fell), (4, 3));
+    assert_eq!(bare().save_contents().props_hurt, 0);
+}
+
+/// The save of `play(9)` with the body of its last section (`p`) changed by `f`.
+fn with_props_body(f: impl Fn(&mut Vec<u8>)) -> Vec<u8> {
+    let mut w = save_world();
+    play(&mut w, 9);
+    edit_body(&w.save().unwrap(), f)
+}
+
+fn edit_body(bytes: &[u8], f: impl Fn(&mut Vec<u8>)) -> Vec<u8> {
+    let secs = crate::save::tests::sections(bytes);
+    let &(tag, at, len) = secs.last().unwrap();
+    assert_eq!((tag, at + len), (b'p', bytes.len()));
+    let mut body = bytes[at..at + len].to_vec();
+    f(&mut body);
+    let mut out = bytes[..at - 5].to_vec();
+    out.push(b'p');
+    out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
+}
+
+/// The record of prop `i` in the body: hit points `0..4`, fall direction `4`, fall tick `5..13`, after the
+/// count.
+fn record(i: usize) -> usize {
+    4 + 13 * i
+}
+
+#[test]
+fn the_props_section_is_a_count_and_thirteen_bytes_a_prop() {
+    let mut w = save_world();
+    play(&mut w, 9);
+    let bytes = w.save().unwrap();
+    let &(tag, at, len) = crate::save::tests::sections(&bytes).last().unwrap();
+    assert_eq!((tag, len), (b'p', 4 + 13 * 12));
+    let body = &bytes[at..at + len];
+    assert_eq!(&body[..4], &12u32.to_le_bytes());
+    // Sandbag 3: no hit points, fell in step 4 in tick 3. Sandbag 4: 50 hit points, standing.
+    let r = &body[record(3)..record(4)];
+    assert_eq!(
+        (&r[..4], r[4], &r[5..]),
+        (&0u32.to_le_bytes()[..], 4, &3u64.to_le_bytes()[..])
+    );
+    let r = &body[record(4)..record(5)];
+    assert_eq!(
+        (&r[..4], r[4], &r[5..]),
+        (&50u32.to_le_bytes()[..], 255, &0u64.to_le_bytes()[..])
+    );
+}
+
+#[test]
+fn a_props_section_that_cannot_be_true_is_refused() {
+    let corrupt = |what: &'static str| Err(crate::save::SaveError::Corrupt(what));
+    let restore = |bytes: &[u8]| World::restore(save_world(), bytes).map(|_| ());
+    let set_hp = |i: usize, hp: u32| {
+        with_props_body(move |b| b[record(i)..record(i) + 4].copy_from_slice(&hp.to_le_bytes()))
+    };
+    let set_fell = |i: usize, f: u8| with_props_body(move |b| b[record(i) + 4] = f);
+    let set_at = |i: usize, t: u64| {
+        with_props_body(move |b| b[record(i) + 5..record(i) + 13].copy_from_slice(&t.to_le_bytes()))
+    };
+    assert_eq!(restore(&with_props_body(|_| {})), Ok(()));
+    // Hit points above the kind's (a sandbag 100, a rock 0).
+    assert_eq!(
+        restore(&set_hp(0, 101)),
+        corrupt("a prop with more hit points than its kind")
+    );
+    assert_eq!(
+        restore(&set_hp(10, 1)),
+        corrupt("a prop with more hit points than its kind")
+    );
+    // A direction outside the sixteen, on a fallen prop.
+    assert_eq!(
+        restore(&set_fell(3, 16)),
+        corrupt("a prop fell in a direction it cannot")
+    );
+    assert_eq!(restore(&set_fell(3, 15)), Ok(()));
+    // A fallen prop with hit points, and an indestructible one that fell.
+    assert_eq!(
+        restore(&set_hp(3, 1)),
+        corrupt("a fallen prop that is indestructible or has hit points left")
+    );
+    let rock_fell = with_props_body(|b| {
+        b[record(10) + 4] = 0;
+        b[record(10) + 5..record(10) + 13].copy_from_slice(&1u64.to_le_bytes());
+    });
+    assert_eq!(
+        restore(&rock_fell),
+        corrupt("a fallen prop that is indestructible or has hit points left")
+    );
+    // Fell in the tick of the save or later (the save is at tick 9).
+    assert_eq!(
+        restore(&set_at(3, 9)),
+        corrupt("a prop that fell at or after the save")
+    );
+    assert_eq!(restore(&set_at(3, 8)), Ok(()));
+    // A standing prop with a fall tick, and a destructible one standing with no hit points.
+    assert_eq!(
+        restore(&set_at(0, 1)),
+        corrupt("a standing prop with a fall tick")
+    );
+    assert_eq!(
+        restore(&set_hp(0, 0)),
+        corrupt("a standing prop with no hit points left")
+    );
+    // The number of props, a byte too many, no bytes at all.
+    assert_eq!(
+        restore(&with_props_body(
+            |b| b[..4].copy_from_slice(&11u32.to_le_bytes())
+        )),
+        corrupt("the props of another map")
+    );
+    assert_eq!(
+        restore(&with_props_body(
+            |b| b[..4].copy_from_slice(&13u32.to_le_bytes())
+        )),
+        Err(crate::save::SaveError::Truncated)
+    );
+    assert_eq!(
+        restore(&with_props_body(|b| b.push(0))),
+        corrupt("a section has the wrong tag or length")
+    );
+    assert_eq!(
+        restore(&with_props_body(|b| b.clear())),
+        Err(crate::save::SaveError::Truncated)
+    );
+}
+
+#[test]
+fn a_world_without_props_wants_the_props_section_empty() {
+    let bytes = edit_body(&bare().save().unwrap(), |b| b.push(0));
+    assert_eq!(
+        World::restore(bare(), &bytes).map(|_| ()),
+        Err(crate::save::SaveError::Corrupt(
+            "a section has the wrong tag or length"
+        ))
+    );
+}
+
+#[test]
+fn a_save_only_restores_onto_the_same_props() {
+    let mut w = save_world();
+    play(&mut w, 5);
+    let bytes = w.save().unwrap();
+    // No props, other placements, other kinds: other rules.
+    assert_eq!(
+        World::restore(bare(), &bytes).map(|_| ()),
+        Err(crate::save::SaveError::Rules)
+    );
+    let mut reversed = save_placed();
+    reversed.reverse();
+    let other = bare().with_props(rules(reversed)).unwrap();
+    assert_eq!(
+        World::restore(other, &bytes).map(|_| ()),
+        Err(crate::save::SaveError::Rules)
+    );
+    let mut k = kinds();
+    k.iter_mut()
+        .find(|k| k.kind == SANDBAG)
+        .unwrap()
+        .crush_damage = 26;
+    let other = bare()
+        .with_props(PropRules::new(k, vec![FOOT], save_placed()).unwrap())
+        .unwrap();
+    assert_eq!(
+        World::restore(other, &bytes).map(|_| ()),
+        Err(crate::save::SaveError::Rules)
+    );
+    // And a world without props has the rules digest it had: the props add to it only when there are some.
+    assert_ne!(bare().rules_digest(), save_world().rules_digest());
+    assert_ne!(
+        save_world().rules_digest(),
+        bare().with_props(rules(vec![])).unwrap().rules_digest()
+    );
+    assert!(World::restore(save_world(), &bytes).is_ok());
 }

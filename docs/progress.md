@@ -4498,3 +4498,19 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 * **Moved pins (deliberate).** `props_shelling` and `props_order`: the crush rules are in the digest and the tank now drives through the hedge row.
   Measured: with `crushable_by` removed from a scratch copy of their `prop_defs.ron`, both give the old values back. No golden or earlier scenario pin moved.
 * **Gaps.** No weight classes (class decides); a unit that clips a corner may leave a prop damaged; saving is 11.14d; the game does not load props.
+
+### WP11.14d: saving and loading props (16-12-2026)
+
+* **What was built.** Save format 8: a new last section `p` with, per prop, hit points, fall direction and fall tick (13 bytes a prop); the props'
+  rules digest enters the header's rules digest only in a world with props; restore rebuilds what is derived (the touched list, the occupancy marks through
+  `Props::mark_occupancy`, which `World::with_props` uses too) and refuses states that cannot be (`Corrupt`, seven own cases); a path job saved the tick
+  a prop fell is one epoch behind per fallen prop (`Props::fell_in`). `migrate` got the step 7 -> 8 (empty section `p`) and chains it after 6 -> 7. The
+  four props scenarios now save and restore like every other CI scenario (`NOT_SAVED_YET` and the `Unsupported("props")` exceptions are gone). Rules:
+  `docs/rules/save.md` ("WP11.14d: props"), `docs/rules/props.md`.
+* **Moved pins (deliberate, measured).** The format version word 7 -> 8, the section count 16 -> 17 and the empty section `p`: the pinned save file of `ai_raid`
+  at tick 970 (55,301 bytes, `0x1a3c_ef48_9de9_23fe`) is now 55,306 bytes, `0xe32a_5e8b_0287_658e`. Cause: this build's file with `p` taken off the world, the
+  count 17 -> 16 and the world format 8 -> 7 (world header and the copy in `I`), hashed again, gives the old pin back
+  (`the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off`). No `.expected`, no `golden.rs` constant moved; the rules digest of a world
+  without props did not move (the migrated v6 world equals the v8 world byte for byte, header included).
+* **Not here.** Force fire (Ctrl) is 11.14k, not in this row. The game still does not load, save or draw props. A prop's last `PropReport` is not saved (a restored
+  world starts with an empty one, like the other reports).

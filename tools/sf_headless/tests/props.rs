@@ -179,14 +179,7 @@ fn the_order_of_the_props_file_changes_nothing_that_happens() {
     );
 }
 
-#[test]
-fn a_game_with_props_refuses_to_save() {
-    let w = world("props_shelling");
-    assert_eq!(
-        w.save().unwrap_err().to_string(),
-        sf_sim::save::SaveError::Unsupported("props").to_string()
-    );
-}
+// A game with props saves and restores since WP11.14d (`tests/save_props.rs`).
 
 // ---- WP11.14c: crushing, through the scenario `props_crush` -----------------------------------------------
 

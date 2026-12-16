@@ -736,18 +736,7 @@ impl World {
         }
         let props = crate::props::Props::new(rules, self.config.width, self.config.height)
             .map_err(ConfigError::Props)?;
-        self.occupancy
-            .with_prop_layer(props.rules().infantry(), props.crush_rules());
-        for i in 0..props.len() {
-            let blocks = props.blocks_of(i);
-            let crush = props.crush_rule_of(i);
-            for cell in props.cells_of(i) {
-                if let Some(index) = self.occupancy.index(cell) {
-                    self.occupancy.set_prop_block(index, blocks);
-                    self.occupancy.set_prop_crush(index, crush);
-                }
-            }
-        }
+        props.mark_occupancy(&mut self.occupancy);
         self.props = Some(Box::new(props));
         let replan = self.pathing.replan_config();
         self.pathing = Pathing::build(

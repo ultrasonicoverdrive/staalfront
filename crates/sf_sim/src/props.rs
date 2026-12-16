@@ -479,8 +479,26 @@ impl Props {
         })
     }
 
-    pub(crate) fn rules(&self) -> &PropRules {
-        &self.rules
+    /// The digest of the rules and placements (the rules digest of a save has it).
+    pub(crate) fn digest(&self) -> u64 {
+        self.digest
+    }
+
+    /// Gives `occupancy` the prop layer of these props: what every standing prop keeps out of its cells and
+    /// its crush rule; a prop that fell marks nothing. The one place that marks the grid, for a world given
+    /// props and for one restored from a save (the grid is rebuilt from the state, WP11.14d).
+    pub(crate) fn mark_occupancy(&self, occupancy: &mut crate::terrain::Occupancy) {
+        occupancy.with_prop_layer(self.rules.infantry(), self.crush_rules());
+        for i in 0..self.len() {
+            let blocks = self.blocks_of(i);
+            let crush = self.crush_rule_of(i);
+            for cell in self.cells_of(i) {
+                if let Some(index) = occupancy.index(cell) {
+                    occupancy.set_prop_block(index, blocks);
+                    occupancy.set_prop_crush(index, crush);
+                }
+            }
+        }
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -574,9 +592,9 @@ impl Props {
     }
 
     /// The crush rule number of prop `i` for the occupancy (1 + the position of its kind), zero for a prop
-    /// nothing crushes.
+    /// nothing crushes and for one that fell.
     pub(crate) fn crush_rule_of(&self, i: usize) -> u16 {
-        if self.kind_of(i).crushable_by.is_empty() {
+        if self.kind_of(i).crushable_by.is_empty() || self.fell[i] != STANDING {
             0
         } else {
             self.def[i] + 1
@@ -793,6 +811,8 @@ pub fn fall_step(f: Facing) -> u8 {
 pub fn fallback_direction(index: u32) -> u8 {
     (crate::world::mix64(u64::from(index) ^ 0x5052_4F50_4641_4C4C) % u64::from(FALL_STEPS)) as u8
 }
+
+mod save;
 
 #[cfg(test)]
 mod tests;

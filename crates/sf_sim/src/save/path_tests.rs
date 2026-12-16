@@ -617,7 +617,7 @@ fn other_path_settings_are_other_rules() {
 /// states.
 #[test]
 fn the_new_tags_are_pinned() {
-    assert_eq!(SECTIONS, *b"WEQXDPFMOHCUIGVT");
+    assert_eq!(SECTIONS, *b"WEQXDPFMOHCUIGVTp");
     use crate::formation::MemberMode;
     assert_eq!(
         [
@@ -1026,4 +1026,72 @@ fn the_ticket_counter_skips_zero() {
     assert_eq!(next_ticket_after(u32::MAX), 1);
     assert_eq!(next_ticket_after(0), 1);
     assert_eq!(next_ticket_after(41), 42);
+}
+
+/// WP11.14d: a prop that falls in a tick moves the path service's epoch once in the death stage, so a job in
+/// flight saved after that tick is one epoch behind it (`Props::fell_in` counts them for `Pathing::restore`).
+/// The world is `moving` with a pine in the open ground; it falls at the first tick a job is in flight.
+#[test]
+fn a_job_in_flight_when_a_prop_falls_restores_one_epoch_behind() {
+    use crate::props::{PropBlocks, PropKind, PropLeaves, PropPlacement, PropRules, SplashPoint};
+    let kinds = vec![PropKind {
+        kind: 1,
+        hp: 20,
+        footprint: (1, 1),
+        blocks: PropBlocks::All,
+        damage_percent: vec![(0, 100)],
+        leaves: PropLeaves::Stump,
+        crushable_by: Vec::new(),
+        crush_speed_permille: crate::props::FULL_PERMILLE,
+        crush_damage: 0,
+    }];
+    let placed = vec![PropPlacement {
+        kind: 1,
+        cell: Cell::new(20, 40),
+        facing: sf_math::Facing::default(),
+    }];
+    let with_props = || {
+        fresh()
+            .with_props(PropRules::new(kinds.clone(), vec![0], placed.clone()).unwrap())
+            .unwrap()
+    };
+    let mut w = moving(with_props());
+    let mut fell_with_job = None;
+    for _ in 0..400 {
+        w.step();
+        if !w.save_contents().path_job {
+            continue;
+        }
+        // The death stage of the tick that just ran: a shell on the pine.
+        let last = Tick(w.tick().0 - 1);
+        let shell = SplashPoint {
+            at: Vec2::new(Fx::from_int(20) + Fx::HALF, Fx::from_int(40) + Fx::HALF),
+            damage: 100,
+            damage_type: 0,
+            radius: Fx::from_ratio(3, 2),
+            inner: Fx::HALF,
+            shooter: EntityId::new(0, 0),
+            player: PlayerId(0),
+        };
+        w.props.as_deref_mut().unwrap().settle(last, &[shell], &[]);
+        w.reap_props(last);
+        fell_with_job = Some(last);
+        break;
+    }
+    assert_eq!(fell_with_job.map(|t| t.0 + 1), Some(w.tick().0));
+    assert!(
+        w.pathing.job_behind(),
+        "the fall moved the epoch under the job"
+    );
+    assert_eq!(w.pathing.job_lag(), Some(1));
+    let w = settled(w);
+    let bytes = w.save().unwrap();
+    let mut back = World::restore(with_props(), &bytes).expect("the job is one epoch behind");
+    assert_eq!(back.save().unwrap(), bytes);
+    let mut w = w;
+    for t in 1..=40 {
+        w.step();
+        back.step();
+        assert_eq!(back.checksum(), w.checksum(), "tick {t} after the restore");
+    }
 }

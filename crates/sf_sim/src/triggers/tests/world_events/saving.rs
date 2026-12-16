@@ -172,24 +172,26 @@ fn a_restored_world_with_triggers_continues_like_the_original() {
     }
 }
 
-/// Section `T` is the last, after `V`, and empty in a world without trigger rules.
+/// Section `T` follows `V` (the empty section `p` of the props comes last since format 8), and is empty in a
+/// world without trigger rules.
 #[test]
 fn section_t_comes_after_v_and_is_empty_without_triggers() {
     let tags = |b: &[u8]| sections(b).iter().map(|s| s.0).collect::<Vec<_>>();
     let with = saving_world(50).save().unwrap();
-    assert_eq!(tags(&with), b"WEQXDPFMOHCUIGVT".to_vec());
-    let t = *sections(&with).last().unwrap();
+    assert_eq!(tags(&with), b"WEQXDPFMOHCUIGVTp".to_vec());
+    let t = sections(&with)[15];
+    assert_eq!(t.0, b'T');
     assert!(t.2 > 0, "the section holds the state");
     let mut bare = World::new(WorldConfig::new(7).with_map_size(40, 40)).unwrap();
     for _ in 0..5 {
         bare.step();
     }
     let without = bare.save().unwrap();
-    assert_eq!(tags(&without), b"WEQXDPFMOHCUIGVT".to_vec());
-    assert_eq!(sections(&without).last().unwrap().2, 0);
-    // The section's bytes after its tag and length: none, so the file ends there.
-    let (_, start, _) = *sections(&without).last().unwrap();
-    assert_eq!(start, without.len());
+    assert_eq!(tags(&without), b"WEQXDPFMOHCUIGVTp".to_vec());
+    assert_eq!(sections(&without)[15].2, 0);
+    // The section's bytes after its tag and length: none, so only the empty section `p` follows.
+    let (_, start, _) = sections(&without)[15];
+    assert_eq!(start + 5, without.len());
 }
 
 /// The trigger rules are in the rules digest: a save restores only onto a world built from the same
@@ -381,8 +383,8 @@ fn the_rules_digest_of_a_world_with_triggers_is_pinned() {
 #[test]
 fn every_cut_and_flip_of_section_t_is_refused_or_runs() {
     let bytes = saving_world(100).save().unwrap();
-    let (_, start, len) = *sections(&bytes).last().unwrap();
-    assert_eq!(start + len, bytes.len());
+    let (tag, start, len) = sections(&bytes)[15];
+    assert_eq!((tag, start + len + 5), (b'T', bytes.len()));
     let (mut refused, mut ran) = (0, 0);
     for cut in start..bytes.len() {
         assert!(
@@ -391,7 +393,7 @@ fn every_cut_and_flip_of_section_t_is_refused_or_runs() {
         );
         refused += 1;
     }
-    for at in start..bytes.len() {
+    for at in start..start + len {
         for mask in [0x01u8, 0x80, 0xff] {
             let mut b = bytes.clone();
             b[at] ^= mask;
@@ -552,7 +554,7 @@ fn a_trigger_state_at_tick_zero_and_an_unknown_tag_are_checked() {
     );
     // The first bound tag: after the count and the three variables, and the count of the objects.
     let mut bytes = saving_world(5).save().unwrap();
-    let (_, start, _) = *sections(&bytes).last().unwrap();
+    let (_, start, _) = sections(&bytes)[15];
     let tag = start + 4 + 3 * 4 + 4;
     assert_eq!(bytes[tag], 1);
     bytes[tag] = 2;

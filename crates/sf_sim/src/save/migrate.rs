@@ -9,6 +9,11 @@
 //!   saved before format 7) and the rules digest of a trigger-less world did not change, so the
 //!   step inserts the empty section `T` where `World::save` writes it (last), raises the version
 //!   word 6 -> 7 and the section count 15 -> 16; nothing else changes
+//! * v7 -> v8 (WP11.14d): a world with props could not be saved before format 8 and the rules digest of a
+//!   world without props did not change, so the step appends the empty section `p` (last), raises the
+//!   version word 7 -> 8 and the section count 16 -> 17; nothing else changes
+//!
+//! A v6 save goes through both steps, one after the other.
 //!
 //! Pure byte work: no I/O, no clock, no float, never a panic, whatever the bytes.
 
@@ -16,7 +21,7 @@ use std::borrow::Cow;
 
 use sf_math::bytes::{ByteReader, ByteWriter};
 
-use super::{FORMAT_VERSION, MAGIC, SECTION_TRIGGERS, SECTIONS, SaveError};
+use super::{FORMAT_VERSION, MAGIC, SECTION_PROPS, SECTION_TRIGGERS, SECTIONS, SaveError};
 
 /// The oldest world format [`migrate`] brings to [`FORMAT_VERSION`]; anything older is refused.
 pub const OLDEST_FORMAT: u32 = 6;
@@ -38,7 +43,8 @@ pub fn migrate(bytes: &[u8]) -> Result<Cow<'_, [u8]>, SaveError> {
     // still refuses that format here (it never falls into another format's step).
     match version_of(bytes)? {
         FORMAT_VERSION => Ok(Cow::Borrowed(bytes)),
-        6 => Ok(Cow::Owned(v6_to_v7(bytes)?)),
+        7 => Ok(Cow::Owned(v7_to_v8(bytes)?)),
+        6 => Ok(Cow::Owned(v7_to_v8(&v6_to_v7(bytes)?)?)),
         other => Err(SaveError::Version(other)),
     }
 }
@@ -75,6 +81,32 @@ fn v6_to_v7(bytes: &[u8]) -> Result<Vec<u8>, SaveError> {
     w.usize(V6_SECTIONS + 1)?;
     w.raw(&bytes[COUNT_AT + 4..]);
     w.section(SECTION_TRIGGERS, |_| Ok::<(), SaveError>(()))?;
+    Ok(w.finish())
+}
+
+/// The sections of format 7: those of format 8 without `p`.
+const V7_SECTIONS: usize = 16;
+
+/// v7 -> v8: the 16 sections of format 7 in their order, then the empty section `p`.
+fn v7_to_v8(bytes: &[u8]) -> Result<Vec<u8>, SaveError> {
+    let mut r = ByteReader::new(bytes);
+    r.take(COUNT_AT)?;
+    if r.usize()? != V7_SECTIONS {
+        return Err(SaveError::Corrupt("wrong number of sections"));
+    }
+    // The first 16 tags of format 8 are the v7 order (`W` .. `T`); format 8 added `p` after them
+    for &tag in &SECTIONS[..V7_SECTIONS] {
+        r.section(tag)?;
+    }
+    r.end()?;
+    let mut w = ByteWriter::new();
+    w.raw(&bytes[..VERSION_AT]);
+    // The target of this step (8), not `FORMAT_VERSION`: a later format adds its own step after this.
+    w.u32(8);
+    w.raw(&bytes[VERSION_AT + 4..COUNT_AT]);
+    w.usize(V7_SECTIONS + 1)?;
+    w.raw(&bytes[COUNT_AT + 4..]);
+    w.section(SECTION_PROPS, |_| Ok::<(), SaveError>(()))?;
     Ok(w.finish())
 }
 

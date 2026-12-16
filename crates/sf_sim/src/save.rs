@@ -27,6 +27,10 @@
 //! `done`, `pending`, `levels`, `since` and `fired`, and whether the stage has evaluated. Empty in a
 //! world without trigger rules.
 //!
+//! Then (WP11.14d, format 8) `p` the props: per prop its hit points, the direction it fell in and the tick it
+//! fell. Empty in a world without props. It is the last section, so a v7 save is migrated by appending it
+//! empty; it is read first on restore (the path service needs how many props fell in the last tick).
+//!
 //! # Gates
 //!
 //! None is left (WP13.1c-3b saved vision, the last): every world saves. [`SaveError::Unsupported`]
@@ -64,7 +68,7 @@ pub const MAGIC: [u8; 4] = *b"SFSV";
 /// The layout of the bytes after the magic. Raised whenever that layout changes; an older save is
 /// brought to this one by [`migrate`] (from [`OLDEST_FORMAT`]) and refused by [`World::restore`]
 /// with [`SaveError::Version`].
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 8;
 
 const SECTION_WORLD: u8 = b'W';
 const SECTION_ENTITIES: u8 = b'E';
@@ -82,11 +86,12 @@ const SECTION_POWER: u8 = b'I';
 const SECTION_OUTCOME: u8 = b'G';
 const SECTION_VISION: u8 = b'V';
 const SECTION_TRIGGERS: u8 = b'T';
+const SECTION_PROPS: u8 = b'p';
 /// The sections of this format, in file order. `D` comes before `P`: the path service's restore
 /// check of the job's epoch counts the rubble of the last tick (WP13.1c-1). `O` comes before `H`:
 /// a harvester's claimed cell must be an ore field. The sections of a rule set the world does not
 /// have are empty (the rules digest says which it has).
-const SECTIONS: [u8; 16] = [
+const SECTIONS: [u8; 17] = [
     SECTION_WORLD,
     SECTION_ENTITIES,
     SECTION_QUEUE,
@@ -103,6 +108,7 @@ const SECTIONS: [u8; 16] = [
     SECTION_OUTCOME,
     SECTION_VISION,
     SECTION_TRIGGERS,
+    SECTION_PROPS,
 ];
 
 /// What a world holds of the sections WP13.1b saves: for tests that save in the middle of a run
@@ -223,6 +229,10 @@ pub struct SaveContents {
     pub fog: bool,
     /// A viewer sees a cell only through a player that shares with it.
     pub shared_seen: bool,
+    /// Props that ever took damage (WP11.14d); a fallen one counts.
+    pub props_hurt: u32,
+    /// Props that fell.
+    pub props_fell: u32,
 }
 
 impl World {
@@ -288,6 +298,8 @@ impl World {
                 || !self.arsenal.attacks.is_empty()
                 || !self.arsenal.hurt.is_empty(),
             job_behind: self.pathing.job_behind(),
+            props_hurt: self.props.as_deref().map_or(0, |p| p.counts().0),
+            props_fell: self.props.as_deref().map_or(0, |p| p.counts().1),
             ..self.economy_contents()
         }
     }
@@ -1775,10 +1787,7 @@ fn check_crowd(c: &CrowdState, l: &CrowdLimits, inside: &impl Fn(Vec2) -> bool) 
 
 /// Refuses a world whose subsystem state outside the entity columns is not its tick-0 state.
 fn check_unsaved_sections(w: &World) -> SaveResult<()> {
-    // The props are not in save format 8 yet (WP11.14d).
-    if w.props.is_some() {
-        return Err(SaveError::Unsupported("props"));
-    }
+    // The props are saved (WP11.14d, section `p`); their fields are named in `Props::save`.
     // The arsenal, the destruction and the targeting are saved (WP13.1c-1); their fields are named
     // in `Arsenal::save_parts`, `Destruction::save` and `Targeting::has_state`.
     if w.targeting.has_state() {
@@ -2004,6 +2013,13 @@ impl World {
             h.write_bytes(b"triggers");
             h.write_u64(t.digest);
         }
+        // The props (WP11.14d): the digest of the kinds, the infantry classes, the crush rules and every
+        // placement, only when the world has props, so a world without them keeps the digest it had in
+        // format 7, byte for byte (WP13.3b-2 migrates a v7 save by appending the empty section `p`).
+        if let Some(p) = self.props.as_deref() {
+            h.write_bytes(b"props");
+            h.write_u64(p.digest());
+        }
         h.finish()
     }
 
@@ -2086,8 +2102,9 @@ impl World {
             // Not saved: a restored world starts a new history at its tick.
             history: _,
             history_base: _,
-            // Refused in `check_unsaved_sections` until WP11.14d.
-            props: _,
+            // Saved in section `p` (WP11.14d); the rules in the rules digest (only when the world has
+            // them), the occupancy marks rebuilt from the state. Fields named in `Props::save`.
+            props,
         } = self;
         check_unsaved_sections(self)?;
 
@@ -2145,6 +2162,10 @@ impl World {
             Some(t) => triggers::save(s, t),
             None => Ok(()),
         })?;
+        w.section(SECTION_PROPS, |s| match props.as_deref() {
+            Some(p) => p.save(s),
+            None => Ok(()),
+        })?;
         Ok(w.finish())
     }
 
@@ -2185,6 +2206,25 @@ impl World {
         world.tick = tick;
         world.history_base = tick;
 
+        // WP11.14d: the props section is the last one of the file, but the path service's restore below needs
+        // how many props fell in the last tick (each moved its epoch), so it is read ahead from a copy of the
+        // reader; the walk below then steps over it. A world without props has it empty.
+        let mut ahead = r.clone();
+        for &tag in &SECTIONS[..SECTIONS.len() - 1] {
+            ahead.section(tag)?;
+        }
+        let mut s = ahead.section(SECTION_PROPS)?;
+        let props_lag = match world.props.as_deref_mut() {
+            Some(p) => {
+                p.restore(&mut s, tick)?;
+                tick.0
+                    .checked_sub(1)
+                    .map_or(0, |last| p.fell_in(Tick(last)))
+            }
+            None => 0,
+        };
+        s.end()?;
+
         let mut s = r.section(SECTION_WORLD)?;
         world.spawn_serial = s.u64()?;
         let n = s.count(4)?;
@@ -2219,7 +2259,7 @@ impl World {
         let lag = match tick.0.checked_sub(1) {
             Some(last) => world.destruction.rubble_born(Tick(last)),
             None => 0,
-        };
+        } + props_lag;
         let bounds = world
             .pathing
             .bounds(&world.entities, world.config.width, world.config.height);
@@ -2282,6 +2322,8 @@ impl World {
             triggers::restore(&mut s, t, tick, &world.entities)?;
         }
         s.end()?;
+        // Read ahead above.
+        r.section(SECTION_PROPS)?;
         r.end()?;
 
         // The free list: distinct free slots, and every free slot not on it retired for good.
@@ -2338,6 +2380,10 @@ fn rebuild_occupancy(world: &mut World) -> SaveResult<()> {
                 return Err(SaveError::Corrupt("two structures on one cell"));
             }
         }
+    }
+    // The props mark their own layer of the grid, from their restored state (WP11.14d).
+    if let Some(p) = world.props.as_deref() {
+        p.mark_occupancy(&mut occupancy);
     }
     world.occupancy = occupancy;
     Ok(())

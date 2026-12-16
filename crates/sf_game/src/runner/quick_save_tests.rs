@@ -1652,9 +1652,9 @@ fn file_sections(bytes: &[u8]) -> Vec<(u8, Vec<u8>)> {
     out
 }
 
-/// `bytes` (a format-7 save file of a match without trigger rules) as the build before WP10.2c wrote it: world
-/// format 6 in the world header and in its copy in `I`, 15 world sections, no section `T`. Made here, never
-/// committed (WP13.3b-2).
+/// `bytes` (a format-8 save file of a match without trigger rules and props) as the build before WP10.2c wrote it:
+/// world format 6 in the world header and in its copy in `I`, 15 world sections, no sections `T` and `p`. Made here,
+/// never committed (WP13.3b-2, WP11.14d). `format` is the number put in both places, whatever the layout.
 pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
     let mut out = bytes[..8].to_vec();
     for (tag, mut body) in file_sections(bytes) {
@@ -1663,8 +1663,12 @@ pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
             body[n - 32..n - 28].copy_from_slice(&format.to_le_bytes());
         }
         if tag == b'W' {
-            assert_eq!(&body[n - 5..], &[b'T', 0, 0, 0, 0], "no trigger state");
-            body.truncate(n - 5);
+            assert_eq!(
+                &body[n - 10..],
+                &[b'T', 0, 0, 0, 0, b'p', 0, 0, 0, 0],
+                "no trigger state and no props"
+            );
+            body.truncate(n - 10);
             body[4..8].copy_from_slice(&format.to_le_bytes());
             body[24..28].copy_from_slice(&15u32.to_le_bytes());
         }
@@ -1677,8 +1681,8 @@ pub(super) fn as_world_format(bytes: &[u8], format: u32) -> Vec<u8> {
 }
 
 /// WP13.3b-2: a save of world format 6 shows as loadable on the list (no "older version"), loads to a running
-/// match at its tick, and saved again it is the format-7 file of the same game; F9 finds it too. A world format
-/// older than 6 shows "older version", one newer than 7 "newer version".
+/// match at its tick, and saved again it is the format-8 file of the same game; F9 finds it too. A world format
+/// older than 6 shows "older version", one newer than 8 "newer version".
 #[test]
 fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
     let d = dir("list_v6");
@@ -1690,7 +1694,7 @@ fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
     let cases = [
         (f.quick_path(), v6.clone()),
         (f.auto_path(0), as_world_format(&v7, 5)),
-        (f.auto_path(1), as_world_format(&v7, 8)),
+        (f.auto_path(1), as_world_format(&v7, 9)),
     ];
     for (i, (path, bytes)) in cases.iter().enumerate() {
         std::fs::write(path, bytes).unwrap();
@@ -1716,7 +1720,7 @@ fn a_world_format_6_file_loads_from_the_list_and_with_f9() {
         r.notice_line(Instant::now()).as_deref(),
         Some("Game loaded")
     );
-    // The old file is not rewritten by the load; the next save writes format 7, the same file as before.
+    // The old file is not rewritten by the load; the next save writes format 8, the same file as before.
     assert_eq!(std::fs::read(f.quick_path()).unwrap(), v6);
     r.quick_save().unwrap();
     settle(&mut r);

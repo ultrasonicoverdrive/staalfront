@@ -43,10 +43,10 @@ Header:
 | Bytes | Field |
 |---|---|
 | 4 | magic `SFSV` |
-| 4 | `format_version`, `u32`, now **7** (1 was WP13.1a, without `P`, `F`, `M` and `prev_pos`; 2 was WP13.1b, without `X`, `D` and the combat columns of `E`; 3 was WP13.1c-1, without `O`, `H`, `C`, `U`, `I` and `build_left`; 4 was WP13.1c-2, without `G`, `repairing` and `sell_left`; 5 was WP13.1c-3a, without `V`; 6 was WP13.1c-3b to WP10.2b, without `T`) |
+| 4 | `format_version`, `u32`, now **8** (1 was WP13.1a, without `P`, `F`, `M` and `prev_pos`; 2 was WP13.1b, without `X`, `D` and the combat columns of `E`; 3 was WP13.1c-1, without `O`, `H`, `C`, `U`, `I` and `build_left`; 4 was WP13.1c-2, without `G`, `repairing` and `sell_left`; 5 was WP13.1c-3a, without `V`; 6 was WP13.1c-3b to WP10.2b, without `T`; 7 was WP10.2c to WP11.14c, without `p`) |
 | 8 | `rules_digest`, `u64` (`World::rules_digest`) |
 | 8 | `tick`, `u64`: the number of the next tick to run |
-| 4 | the number of sections, `u32`, now 16 |
+| 4 | the number of sections, `u32`, now 17 |
 
 Then the sections, each a tag byte and a `u32` length, in this order:
 
@@ -120,6 +120,9 @@ which rule sets the fresh world has, so the reader knows):
   the bound named objects (count, each 0 for unbound or 1 and the id: index `u32`, generation `u32`),
   the triggers (count, each `done` and `pending` flags, `levels` `u16`, `since` `u64`, `fired` `u32`)
   and the `evaluated` flag. See *WP10.2c: triggers* below.
+* `p` props (WP11.14d, format 8), empty in a world without props, **the last section**: the number of props, then per prop, in the
+  order of the props file, its hit points `u32`, its fall direction `u8` (255 standing, else `0..16`) and the tick it fell `u64`
+  (0 while it stands). 13 bytes a prop. See *WP11.14d: props* below.
 
 Order tags are the checksum's (0 idle, 1 move, 2 attack, 3 attack-move, 4 guard point, 5 guard
 entity, 6 scatter, 7 hold, 8 pursue). Command tags: 0 `Spawn`, 1 `Place`, 2 `SpawnUnit`, 3
@@ -158,7 +161,10 @@ set, the digest always) and (WP10.2c) the trigger rules: **only when the world h
 `triggers` and the stored digest of the whole compiled `TriggerRules` (made once by `Triggers::new` with
 `TriggerRules::write_hash`, which destructures the rules without `..`); a world without trigger rules
 writes nothing for them, no flag byte, so its digest is byte for byte the one of format 6 (the pattern of
-the goals of WP10.1b; it lets WP13.3b-2 migrate a v6 save by inserting the empty section `T` only). The building table enters by its
+the goals of WP10.1b; it lets WP13.3b-2 migrate a v6 save by inserting the empty section `T` only) and (WP11.14d) the props: **only when
+the world has them**, the bytes `props` and the digest of the props rules (`PropRules::digest`: every kind with its crush rule, the infantry
+classes, every placement in order); a world without props writes nothing for them, so its digest is the one of format 7 and the migration
+7 -> 8 appends the empty section `p` only. The building table enters by its
 two digests as since WP13.1a; `digest_of` now destructures `BuildingStats` without `..` (the same
 bytes, no pin moves). Until WP13.1c-2 the ore entered by its fingerprint (the current amounts, so
 only an ore at its start could restore) and harvest, production and power only by their presence;
@@ -264,7 +270,8 @@ its kind, so the kind alone does not say which.
 ## Not saved yet: the gates
 
 **None is left** (WP13.1c-3b): every world saves, vision included. The gate `triggers` of WP10.2a (a
-world with trigger rules) is gone too (WP10.2c, section `T`). The table of gates is empty:
+world with trigger rules) is gone too (WP10.2c, section `T`), and so is the gate `props` of WP11.14b (a world with props refused
+with `Unsupported("props")`; WP11.14d, section `p`). The table of gates is empty:
 
 | Section | `save` refuses when |
 |---|---|
@@ -963,8 +970,8 @@ load again ("Migration").
 
 `sf_sim::save::migrate(bytes) -> Result<Cow<[u8]>, SaveError>` (`crates/sf_sim/src/save/migrate.rs`) turns the
 world save of an older format into the bytes of `FORMAT_VERSION`; `OLDEST_FORMAT` (6) is the oldest it reads.
-Pure byte work with `ByteReader`/`ByteWriter`: no I/O, no clock, no float, never a panic. A format-7 world passes
-through borrowed. `World::restore` still reads format 7 only, so there is one strict path; the host calls
+Pure byte work with `ByteReader`/`ByteWriter`: no I/O, no clock, no float, never a panic. A format-8 world passes
+through borrowed. `World::restore` still reads format 8 only, so there is one strict path; the host calls
 `migrate` first.
 
 **Policy.** One step per format version, `v(n) -> v(n+1)`, chained, and only where the step is format-only: the
@@ -975,7 +982,7 @@ section.** A changed rule or asset is never migrated (other digest: `Rules`, "ru
 
 **When a later PR moves `ai_raid` with cause.** The committed v6 file is frozen: it records the sim of its
 commit. If a later PR deliberately changes `ai_raid`'s behaviour (a measured cause, its `.expected` re-pinned),
-`the_migrated_v6_world_is_the_v7_world_of_the_same_tick` and `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7`
+`the_migrated_v6_and_v7_worlds_are_the_v8_world_of_the_same_tick` and `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v8`
 fail, because today's tick 970 is another state. That PR does not edit or regenerate the v6 bytes. It changes
 those two tests to compare the migrated world with the step's own definition (the v6 `W` with version 7,
 count 16 and an empty `T` appended), keeps the load of the v6 file (refused with `Rules` if the digest moved,
@@ -983,26 +990,27 @@ which is then the honest answer for old saves), and keeps the byte-equality to a
 save derived from a fresh run of the same commands and tick, as `a_v6_save_becomes_the_v7_save_of_the_same_world`
 (sf_sim) and `a_world_format_6_file_loads_from_the_list_and_with_f9` (sf_game) already do. The fuzz and layout
 tests keep using the committed bytes. The same holds for test (b)'s `.expected` resume assert
-(`the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7`): if `ai_raid`'s behaviour moves but the rules digest does not, the v6 file
+(`the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v8`): if `ai_raid`'s behaviour moves but the rules digest does not, the v6 file
 still loads and cannot reach the new pin, so that PR replaces the resume-to-the-pin assert by the byte-equality to a fresh derived v6 save
 (and keeps the load); it does not re-pin the v6 file.
 
 | Step | What | Proof |
 |---|---|---|
-| 6 -> 7 (WP10.2c) | version word 6 -> 7, section count 15 -> 16, the empty section `T` appended after `V` (where `World::save` writes it). Total: a world with trigger rules could not be saved before format 7, and the digest of a trigger-less world did not change | `the_migrated_v6_world_is_the_v7_world_of_the_same_tick` (the committed v6 file's world == the v7 `World::save` of `ai_raid` at tick 970, byte for byte), `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7` (resumed to the `.expected` pin, resave == the v7 file), `a_v6_save_becomes_the_v7_save_of_the_same_world` (sf_sim, built worlds) |
+| 7 -> 8 (WP11.14d) | version word 7 -> 8, section count 16 -> 17, the empty section `p` appended after `T` (where `World::save` writes it). Total: a world with props could not be saved before format 8, and the digest of a world without props did not change | `the_migrated_v6_and_v7_worlds_are_the_v8_world_of_the_same_tick` (the committed v6 file's world, migrated through both steps, and a v7 world made by hand from the v8 one, == the v8 `World::save` of `ai_raid` at tick 970, byte for byte; the digest sits in the header the step leaves alone), `the_v7_file_loads_resumes_to_its_pin_and_resaves_as_v8`, `a_v7_save_becomes_the_v8_save_of_the_same_world` and `the_v7_step_keeps_the_rules_digest_and_the_tick_of_the_header` (sf_sim, built worlds) |
+| 6 -> 7 (WP10.2c) | version word 6 -> 7, section count 15 -> 16, the empty section `T` appended after `V` (where `World::save` writes it). Total: a world with trigger rules could not be saved before format 7, and the digest of a trigger-less world did not change | `the_migrated_v6_and_v7_worlds_are_the_v8_world_of_the_same_tick` (since WP11.14d the committed v6 file's world goes through both steps), `the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v8` (resumed to the `.expected` pin, resave == the v8 file), `a_v6_save_goes_through_both_steps_to_the_v8_save_of_the_same_world` (sf_sim, built worlds) |
 
 Before the step, `migrate` reads the 15 v6 sections with their tags in order and requires the end; another
-count, a wrong tag or a byte after the last section is `Corrupt`. A format below 6 or above 7 is
-`Version(n)`: "save format 5, this build reads 7" (the message of `World::restore`'s own error, which reads 7
-only; the file layer below names the range).
+count, a wrong tag or a byte after the last section is `Corrupt`; the step 7 -> 8 reads the 16 v7 sections the same way. A v6 save
+goes through both steps. A format below 6 or above 8 is `Version(n)`: "save format 5, this build reads 8" (the message of
+`World::restore`'s own error, which reads 8 only; the file layer below names the range).
 
 **The container.** `identity_section` (`read_header`, `load`, `read_log`) accepts world formats
-`OLDEST_FORMAT..=FORMAT_VERSION`; outside it `Version { what: "world" }`: "world format 8, this build reads 6 to 7".
+`OLDEST_FORMAT..=FORMAT_VERSION`; outside it `Version { what: "world" }`: "world format 9, this build reads 6 to 8".
 `Header::world_format` keeps the file's own number. `load` checks that the world header names the format the
 copy in `I` names (else `Inconsistent("the world format")`; this check comes first, so a `W` shorter than 8
 bytes, or a v7 `W` with a damaged version word, now reports `Inconsistent("the world format")` instead of
 `World(BadMagic/Truncated/Version)`: still a refusal, another kind), then migrates section `W` and restores it. The file
-is never rewritten in place: a loaded v6 game is written in format 7 at its next save. The AI format and section
+is never rewritten in place: a loaded v6 or v7 game is written in format 8 at its next save. The AI format and section
 `H` have no step (they did not change; they get the same shape when they first bump).
 
 **The game.** No code change: the load list and F9 read `read_header`, which now accepts a v6 file. A v6 file
@@ -1015,7 +1023,7 @@ cut point and 64 flips per section) mutate the committed v6 file; the world muta
 and `World::restore` (not through `load`, so the format check against `I` is not on their path). Refused, stopped or ran; never a panic.
 
 **For the player.** Saves made before WP10.2c (quick saves, autosaves, `--save-at` files) load again, from the
-list and with F9; the next save of that game is format 7.
+list and with F9; the next save of that game is format 8. Saves made before WP11.14d (format 7) load the same way.
 
 ## The CI scenarios through saves
 
@@ -1372,12 +1380,14 @@ in the log would lose the second. The record of a game that was saved, loaded an
 * A recorded game of `m1_duel` (both seats the shipped AIs, recorded in the test, with commands delayed past
   the save points) through save files every 97 ticks, its log replayed, and resumed from tick 970 with
   `run::resume` to the recording's checksum.
-* `ai_raid_resumed_from_a_save_file_ends_on_its_pin`; the pinned file (`ai_raid` at tick 970: 55,301
-  bytes, FNV-1a 64 of the whole file `0x1a3c_ef48_9de9_23fe`; in format 6 it was 55,296 bytes,
+* `ai_raid_resumed_from_a_save_file_ends_on_its_pin`; the pinned file (`ai_raid` at tick 970: format 7 was 55,301
+  bytes, FNV-1a 64 of the whole file `0x1a3c_ef48_9de9_23fe` in format 7 (WP10.2c to WP11.13), now 55,306 bytes, `0xe32a_5e8b_0287_658e` in format 8; in format 6 it was 55,296 bytes,
   `0xb055_9a31_a09b_10d1`, re-pinned in WP10.2c with the cause measured in
-  `the_v7_file_is_the_v6_file_with_the_version_and_an_empty_section_t`: the v6 file with only the world format
-  6 -> 7 (world header and the copy in `I`), the section count 15 -> 16 and the empty `T` appended, hashed
-  again, is the v7 file byte for byte; it moves with every world or AI format
+  `the_v8_file_is_the_v6_file_with_the_versions_and_two_empty_sections`: the v6 file with only the world format
+  6 -> 8 (world header and the copy in `I`), the section count 15 -> 17 and the empty `T` and `p` appended, hashed
+  again, is the v8 file byte for byte; WP11.14d re-pinned it from (55,301, `0x1a3c_ef48_9de9_23fe`) to the value in
+  `PINNED` with the cause measured in `the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off`;
+  it moves with every world or AI format
   change, every new AI state field and every host version, and re-pinning is part of that WP). Re-pinned in
   WP13.1e-3 from `0xfac0_fae0_a97b_7248`: the only byte that changed is the host version (1 to 2) at the start of
   section `H`, which is empty for a scenario; with `HOST_VERSION` set back to 1 the old hash comes back.
@@ -1943,3 +1953,31 @@ no level), which `load_game` puts on the seats, and the `savefile` write, `load`
 `tools/sf_headless/tests/ai_bonus.rs` `a_game_at_the_unfair_level_saves_loads_replays_and_resumes`, with both refusals (a save with
 the bonus onto a world without it and the other way round). The format stays 7. `sf_game --replay RECORD` takes the level from
 `game.ai_level` of the record and refuses a contradicting `--ai`.
+
+## WP11.14d: props (format 8)
+
+Section `p` holds the state of `Props` (`crates/sf_sim/src/props.rs`, `props/save.rs`, `docs/rules/props.md`): per prop, in the order of the props
+file, `hp` `u32`, the fall direction `u8` (255 standing) and the tick it fell `u64`; the number of props in front. Empty in a world without props.
+It is the last section, so the step 7 -> 8 appends it empty.
+
+* **Rules, not saved.** The kinds, the infantry classes and every placement are rules: in the rules digest, **only when the world has props** (the bytes
+  `props` and `PropRules::digest`), so a world without props has the digest of format 7. A save of a world with props restores only onto a fresh world
+  made from the same props file and `prop_defs.ron` (`Rules` otherwise: another placement order, another crush number, no props).
+* **Derived, rebuilt.** The cell index (from the placements), the props that ever took damage (`touched`: those whose hit points are not their kind's;
+  a hurt prop always has fewer, a prop at zero fell), and the **marks in the occupancy grid**: `rebuild_occupancy` makes a new grid, and
+  `Props::mark_occupancy` (the same function `World::with_props` uses) gives it the prop layer from the restored state: a standing prop keeps its blocks and
+  crush rule, a fallen one marks nothing. The route planner's graphs are rebuilt from that grid with the others.
+* **Scratch and reports, not saved.** `hurt` and `crushed` (taken in `reap`, empty between ticks) and the `PropReport` of the last tick (not hashed; empty in
+  a restored world, like the other reports). Every field of `Props` is named in `Props::save` (destructured without `..`).
+* **The epoch.** Each prop that falls refreshes its cells in the death stage, which moves the path service's epoch once. A path job saved after that tick is
+  therefore behind the service by the structures destroyed **plus the props that fell** in the last tick (`Props::fell_in`, the count of props with
+  `fell_at` = last tick), the same law as in "Restore checks of WP13.1b". Because section `p` is the last of the file and the path section needs this number, restore
+  reads `p` **first** from a copy of the reader, then walks the sections in order and steps over it.
+* **Checks (`Corrupt`).** Another number of props; hit points above the kind's (an indestructible prop has none); a fall direction of 16 or more; a fallen prop
+  that is indestructible or has hit points left; a prop that fell at or after the tick of the save; a standing prop with a fall tick; a destructible prop standing
+  with no hit points left (it falls in the tick they run out); a byte after the last prop; a non-empty section in a world without props.
+* **Tests.** `crates/sf_sim/src/props/tests.rs` (`a_saved_world_comes_back_exactly_and_goes_on_the_same`, `the_props_section_is_a_count_and_thirteen_bytes_a_prop`,
+  `a_props_section_that_cannot_be_true_is_refused`, `a_world_without_props_wants_the_props_section_empty`, `a_save_only_restores_onto_the_same_props`),
+  `tools/sf_headless/tests/save_props.rs` (the four props scenarios through saves every 97 ticks, after every tick of the first 100 ticks in every build and of the
+  whole run in release, with the claims "a prop that took damage and stands" and "a prop that fell" asserted in the saved and the restored world),
+  and the four props scenarios in `save_game.rs` (through save files) and `save_economy.rs` (`every_ci_scenario_world_saves`).

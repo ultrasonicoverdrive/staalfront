@@ -70,8 +70,9 @@ splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `cr
   tick it fell. A world without props hashes exactly as before (no pinned value moved).
 * **Report.** `World::prop_report()`: the props the splash hurt this tick (index, damage) and those that fell (index, direction,
   killer, leaves). Not hashed. `World::prop(i)` gives the state of one prop.
-* **Save.** A world with props refuses to save with `SaveError::Unsupported("props")` until save format 8 (WP11.14d).
-* **Not here.** Saving (11.14d), the game loading props and drawing them, a direct hit on a prop.
+* **Save.** Since WP11.14d (save format 8) a world with props saves in section `p`; see `docs/rules/save.md`, "WP11.14d: props". (WP11.14b and
+  WP11.14c refused it with `SaveError::Unsupported("props")`.)
+* **Not here.** The game loading props and drawing them, a direct hit on a prop.
 
 ## Crushing (WP11.14c)
 
@@ -105,4 +106,11 @@ Shipped (placeholders for balance): sapling 700 / 20, hedge 800 / 20, fence 900 
   the `crushable_by` lists removed gives the old values back for both. The light tank of `props_shelling` now drives through the hedge row instead of round
   it. No other pin moved.
 * **Not here.** Aircraft are not crushers (they fly over). No weight classes: the unit class decides. No crush by structures. Props in the game, the
-  look of a crushed prop and saving (11.14d) are other packages.
+  look of a crushed prop are other packages. Saving came with 11.14d.
+
+## Saving (WP11.14d)
+
+Section `p` of a world save (format 8) holds, per prop, its hit points, fall direction and fall tick. Nothing in the rules of this file changed: no pin of a
+props scenario moved, the checksum section `p` is the same. What is rebuilt on restore (cell index, touched list, the occupancy marks, the route graphs) and what is
+refused is in `docs/rules/save.md`, "WP11.14d: props". A prop that fell frees its cells for good: a restored world marks them free (`Props::mark_occupancy`
+reads the fall state), and a restored crush rule is the kind's only for a prop that stands.

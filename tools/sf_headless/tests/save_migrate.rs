@@ -1,4 +1,4 @@
-//! WP13.3b-2: a save file of world format 6 is migrated to format 7 when it is loaded (`sf_sim::save::migrate`,
+//! WP13.3b-2: a save file of world format 6 is migrated when it is loaded (format 7 then; format 8 since WP11.14d) (`sf_sim::save::migrate`,
 //! `docs/rules/save.md`, "Migration"). The input is the committed v6 file `tests/fixtures/ai_raid_970_v6.sfsave`
 //! (self-made, see `tests/fixtures/README.md`); never rewritten.
 
@@ -59,8 +59,8 @@ fn edited(bytes: &[u8], tag: u8, change: impl Fn(&mut Vec<u8>)) -> Vec<u8> {
     out
 }
 
-/// The save file of `ai_raid` at tick 970 written by this build (format 7), and the world's own save in it.
-fn v7_file() -> Vec<u8> {
+/// The save file of `ai_raid` at tick 970 written by this build (format 8), and the world's own save in it.
+fn v8_file() -> Vec<u8> {
     let scenario = scenario();
     let fresh = scenario.build_fresh_world().unwrap();
     let identity = Identity::of_scenario(&scenario, &fresh);
@@ -90,24 +90,41 @@ fn load(bytes: &[u8]) -> Result<savefile::Loaded, SaveFileError> {
     savefile::load(bytes, &identity, fresh, scenario.ais.clone())
 }
 
-/// (a) The world of the v6 file, migrated, is byte for byte the world `World::save` of this build writes for
-/// `ai_raid` at tick 970; a v7 world passes through borrowed.
+/// The world of a format 7 file of `ai_raid` at tick 970: the world of the file this build writes, made by
+/// hand the way the build before WP11.14d wrote it (version 7, 16 sections, no `p`).
+fn v7_world() -> Vec<u8> {
+    let mut w = body_of(&v8_file(), b'W');
+    assert_eq!(&w[w.len() - 5..], &[b'p', 0, 0, 0, 0]);
+    w.truncate(w.len() - 5);
+    w[4..8].copy_from_slice(&7u32.to_le_bytes());
+    w[24..28].copy_from_slice(&16u32.to_le_bytes());
+    w
+}
+
+/// (a) The world of the v6 file, migrated through both steps, and the world of a v7 file, migrated, are byte for
+/// byte the world `World::save` of this build writes for `ai_raid` at tick 970; a v8 world passes through
+/// borrowed. That the v6 world ends up equal is the measure that the rules digest of a world without props is
+/// the one the v6 build wrote: the digest is in the header the migration leaves alone.
 #[test]
-fn the_migrated_v6_world_is_the_v7_world_of_the_same_tick() {
+fn the_migrated_v6_and_v7_worlds_are_the_v8_world_of_the_same_tick() {
     let v6_world = body_of(&v6_file(), b'W');
     assert_eq!(&v6_world[4..8], &6u32.to_le_bytes());
-    let v7_world = body_of(&v7_file(), b'W');
+    let v8_world = body_of(&v8_file(), b'W');
     let migrated = migrate(&v6_world).unwrap();
     assert!(matches!(migrated, Cow::Owned(_)));
-    assert!(migrated[..] == v7_world[..], "the migrated world");
-    assert!(matches!(migrate(&v7_world), Ok(Cow::Borrowed(_))));
-    assert_eq!((OLDEST_FORMAT, FORMAT_VERSION), (6, 7));
+    assert!(migrated[..] == v8_world[..], "the migrated v6 world");
+    let v7 = v7_world();
+    let migrated = migrate(&v7).unwrap();
+    assert!(matches!(migrated, Cow::Owned(_)));
+    assert!(migrated[..] == v8_world[..], "the migrated v7 world");
+    assert!(matches!(migrate(&v8_world), Ok(Cow::Borrowed(_))));
+    assert_eq!((OLDEST_FORMAT, FORMAT_VERSION), (6, 8));
 }
 
 /// (b) The v6 file loads (its header keeps world format 6), resumes to the scenario's `.expected` pin, and saved
-/// again at its tick it is byte for byte the v7 file of the same game.
+/// again at its tick it is byte for byte the v8 file of the same game.
 #[test]
-fn the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7() {
+fn the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v8() {
     let v6 = v6_file();
     let header = read_header(&v6).unwrap();
     assert_eq!(header.world_format, 6);
@@ -117,7 +134,7 @@ fn the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7() {
     let fresh = scenario.build_fresh_world().unwrap();
     let identity = Identity::of_scenario(&scenario, &fresh);
     let again = savefile::write(&identity, &loaded.world, &loaded.ais, &loaded.log).unwrap();
-    assert!(again == v7_file(), "the resave is the v7 file");
+    assert!(again == v8_file(), "the resave is the v8 file");
     // `read_log` (the path of `--replay`) reads the v6 file to the header and log `load` gives; it never reads `W`.
     let (log_header, log) = savefile::read_log(&v6, &identity, fresh.rules_digest()).unwrap();
     assert_eq!(log_header, loaded.header);
@@ -127,14 +144,42 @@ fn the_v6_file_loads_resumes_to_its_pin_and_resaves_as_v7() {
     assert_eq!(resumed.outcome.final_checksum, expected("ai_raid"));
 }
 
-/// (c) A world format older than 6 or newer than 7 is refused with its number: by `migrate` and `World::restore`
+/// A format 7 file of `ai_raid` at tick 970, made by hand from the v8 file: the world section as in
+/// [`v7_world`], its copy of the format in `I` (the 4 bytes at `n - 32`) set to 7.
+fn v7_file() -> Vec<u8> {
+    let v7 = v7_world();
+    let file = edited(&v8_file(), b'W', |w| *w = v7.clone());
+    edited(&file, b'I', |i| {
+        let n = i.len();
+        i[n - 32..n - 28].copy_from_slice(&7u32.to_le_bytes());
+    })
+}
+
+/// (b2) The v7 file loads (its header keeps world format 7), resumes to the pin and resaves as the v8 file.
+#[test]
+fn the_v7_file_loads_resumes_to_its_pin_and_resaves_as_v8() {
+    let v7 = v7_file();
+    assert_eq!(read_header(&v7).unwrap().world_format, 7);
+    let loaded = load(&v7).unwrap();
+    assert_eq!(loaded.header.world_format, 7);
+    let scenario = scenario();
+    let fresh = scenario.build_fresh_world().unwrap();
+    let identity = Identity::of_scenario(&scenario, &fresh);
+    let again = savefile::write(&identity, &loaded.world, &loaded.ais, &loaded.log).unwrap();
+    assert!(again == v8_file(), "the resave is the v8 file");
+    let options = RunOptions::for_scenario(&scenario);
+    let resumed = resume(&scenario, &options, loaded, |_| {}, |_, _| {}).unwrap();
+    assert_eq!(resumed.outcome.final_checksum, expected("ai_raid"));
+}
+
+/// (c) A world format older than 6 or newer than 8 is refused with its number: by `migrate` and `World::restore`
 /// (the world layer) and by `read_header` and `load` (the file layer).
 #[test]
-fn world_formats_5_and_8_are_refused_with_their_messages() {
+fn world_formats_5_and_9_are_refused_with_their_messages() {
     let v6 = v6_file();
     let world = body_of(&v6, b'W');
     let scenario = scenario();
-    for (v, word) in [(5u32, "5"), (8, "8")] {
+    for (v, word) in [(5u32, "5"), (9, "9")] {
         let mut w = world.clone();
         w[4..8].copy_from_slice(&v.to_le_bytes());
         assert_eq!(migrate(&w), Err(SaveError::Version(v)));
@@ -144,7 +189,7 @@ fn world_formats_5_and_8_are_refused_with_their_messages() {
         );
         assert_eq!(
             SaveError::Version(v).to_string(),
-            format!("save format {word}, this build reads 7")
+            format!("save format {word}, this build reads 8")
         );
         let file = edited(&v6, b'I', |i| {
             let n = i.len();
@@ -153,19 +198,19 @@ fn world_formats_5_and_8_are_refused_with_their_messages() {
         let want = SaveFileError::Version {
             what: "world",
             found: v,
-            reads: 7,
+            reads: 8,
         };
         assert_eq!(read_header(&file), Err(want.clone()));
         assert_eq!(load(&file).err(), Some(want.clone()));
         assert_eq!(
             want.to_string(),
-            format!("world format {word}, this build reads 6 to 7")
+            format!("world format {word}, this build reads 6 to 8")
         );
         // Both copies changed: still refused by the copy in `I`, before the world is read.
         let both = edited(&file, b'W', |w| w[4..8].copy_from_slice(&v.to_le_bytes()));
         assert_eq!(load(&both).err(), Some(want));
     }
-    // `World::restore` alone still reads format 7 only: the v6 world is refused there, `load` migrates first.
+    // `World::restore` alone still reads format 8 only: the v6 world is refused there, `load` migrates first.
     assert_eq!(
         sf_sim::World::restore(scenario.build_fresh_world().unwrap(), &world).err(),
         Some(SaveError::Version(6))
@@ -173,7 +218,7 @@ fn world_formats_5_and_8_are_refused_with_their_messages() {
 }
 
 /// The copy of the world format in `I` must name the format of the world section: a v6 world under a v7 copy, or
-/// a v7 world under a v6 copy, is refused.
+/// a v8 world under a v6 copy, is refused.
 #[test]
 fn a_world_format_that_contradicts_its_copy_is_refused() {
     let v6 = v6_file();
@@ -185,7 +230,7 @@ fn a_world_format_that_contradicts_its_copy_is_refused() {
         load(&file).err(),
         Some(SaveFileError::Inconsistent("the world format"))
     );
-    let v7 = v7_file();
+    let v7 = v8_file();
     let file = edited(&v7, b'I', |i| {
         let n = i.len();
         i[n - 32..n - 28].copy_from_slice(&6u32.to_le_bytes());
