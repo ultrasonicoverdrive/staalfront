@@ -87,7 +87,12 @@ pub const fn roof_height(style: Style) -> i32 {
 pub fn turret_wall(style: Style) -> Vec<(i32, i32)> {
     match style {
         Style::Round => vec![(330, 1200), (700, 1080), (roof_height(style), 840)],
-        Style::Angular => vec![(380, 1180), (640, 1120), (780, 950), (roof_height(style), 780)],
+        Style::Angular => vec![
+            (380, 1180),
+            (640, 1120),
+            (780, 950),
+            (roof_height(style), 780),
+        ],
     }
 }
 
@@ -112,12 +117,12 @@ pub fn turret_roof(style: Style) -> (Vec<[i32; 2]>, Vec<[i32; 2]>, i32) {
     match style {
         Style::Round => (
             shifted(&chamfer_rect(1090, 800, 320), 150, 0),
-            shifted(&chamfer_rect(890, 600, 240), 150, 0),
+            shifted(&chamfer_rect(680, 400, 160), 150, 0),
             roof_height(style),
         ),
         Style::Angular => (
             facets(900, 260, 460, 720, 190),
-            facets(660, 170, 330, 470, 120),
+            facets(400, 60, 150, 260, 50),
             roof_height(style),
         ),
     }

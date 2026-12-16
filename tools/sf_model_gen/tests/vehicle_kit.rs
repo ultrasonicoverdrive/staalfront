@@ -6,7 +6,9 @@
 use sf_model_gen::kit::{Lod, Model, Node, RECESS};
 use sf_model_gen::paint::config::{Config, VehicleLayers};
 use sf_model_gen::paint::layers::{Role, TriInfo, vehicle_marks};
-use sf_model_gen::palette::slot::{METAL, PAINT};
+use sf_model_gen::palette::Palette;
+use sf_model_gen::palette::slot::{METAL, PAINT, STOWAGE, TEAM};
+use sf_model_gen::stages::team_share;
 use sf_model_gen::units::Style;
 use sf_model_gen::v6::heavy_tank;
 use sf_model_gen::v6::kit::config::VEHICLE_RON;
@@ -403,6 +405,191 @@ fn the_sprocket_and_idler_are_not_counted_as_road_wheels() {
     let w = running_gear::road_wheel(&kit(), Lod(0));
     let face = w.tris.iter().filter(|t| t.mat == METAL).count();
     assert!(face >= 16 + 8, "{face}");
+}
+
+// ---- The look of the heavy tanks (WP11.12j) ----------------------------------------------------------
+
+#[test]
+fn the_hulls_are_tall_and_the_turrets_taller() {
+    // The deck is 1550 mm above the ground (it was 1250), the turret roof 950 (Meridian) and 880 (Veyran)
+    // above the deck (850 and 780), and the skirt reaches 1350 (1010).
+    let [m, v] = tanks();
+    for (tank, roof) in [(&m, 950), (&v, 880)] {
+        let hull = tank.lods[0].find("hull").unwrap();
+        let turret = hull.find("turret").unwrap();
+        assert_eq!(turret.at, [-300, 1550, 0]);
+        let y = hull.mesh.tris.iter().flat_map(|t| t.v.iter().map(|p| p[1]));
+        // The body without the turret (the stowage and the skirt) tops out above the old deck.
+        assert!(y.max().unwrap() >= 1550 + 100);
+        let top = turret
+            .mesh
+            .tris
+            .iter()
+            .flat_map(|t| t.v.iter().map(|p| p[1]));
+        assert!(top.max().unwrap() >= roof + 40);
+    }
+    // Skirt panels: the tallest metal-free plates of the sides stand to 1350.
+    let skirt_top = m.lods[0]
+        .find("hull")
+        .unwrap()
+        .mesh
+        .tris
+        .iter()
+        .filter(|t| t.mat == sf_model_gen::palette::slot::PAINT2)
+        .filter(|t| t.v.iter().all(|p| p[2].abs() >= 1865))
+        .flat_map(|t| t.v.iter().map(|p| p[1]))
+        .max()
+        .unwrap();
+    assert_eq!(skirt_top, 1350);
+}
+
+#[test]
+fn the_veyran_turret_has_eight_facets_and_the_roofs_are_this_tall() {
+    let (outer, inner, roof) = plates::turret_roof(Style::Angular);
+    assert_eq!((outer.len(), inner.len(), roof), (8, 8, 880));
+    // The shell: five rings of eight corners, 4 bands of 8 sides (two triangles each) and a roof cap of 6
+    // (the wedge shell of WP11.12h had 4 rings of six corners: 3 x 6 x 2 + 4 = 40).
+    let shell = plates::cast_turret(&kit(), Lod(0), Style::Angular);
+    assert_eq!(shell.tris.len(), 4 * 8 * 2 + 6);
+    let (_, _, round_roof) = plates::turret_roof(Style::Round);
+    assert_eq!(round_roof, 950);
+    assert_eq!(
+        plates::turret_wall(Style::Angular),
+        [(380, 1180), (640, 1120), (780, 950), (880, 780)]
+    );
+    assert_eq!(
+        plates::turret_wall(Style::Round),
+        [(330, 1200), (700, 1080), (950, 840)]
+    );
+}
+
+#[test]
+fn the_stowage_is_brown_and_the_brown_is_in_the_palette_file() {
+    let p = Palette::shipped();
+    assert_eq!(p.stowage["meridian"], [146, 92, 52]);
+    assert_eq!(p.stowage["veyran"], [140, 106, 72]);
+    for faction in ["meridian", "veyran"] {
+        let mats = p.materials_with_stowage(faction);
+        assert_eq!(mats.len(), 7);
+        assert_eq!(mats[6].name, "paint3");
+        assert_eq!(mats[6].srgb, p.stowage[faction]);
+        // The first six are the usual slots, untouched.
+        assert_eq!(mats[..6], p.materials(faction)[..]);
+    }
+    assert_eq!(STOWAGE.0, 6);
+    // The tanks carry the slot, and so do the bedroll and the tarp of the kit.
+    for tank in tanks() {
+        assert_eq!(tank.materials.len(), 7);
+        let hull = tank.lods[0].find("hull").unwrap();
+        let brown = hull.mesh.tris.iter().filter(|t| t.mat == STOWAGE).count();
+        assert!(brown >= 40, "{brown}");
+    }
+    let k = kit();
+    assert!(
+        stowage::bedroll(&k, Lod(0), [0, 0, 0])
+            .tris
+            .iter()
+            .filter(|t| t.mat == STOWAGE)
+            .count()
+            >= 16
+    );
+    assert!(
+        stowage::tarp(&k, Lod(0), [0, 0, 0], (500, 500))
+            .tris
+            .iter()
+            .all(|t| t.mat == STOWAGE)
+    );
+    // A palette with a stowage colour for a faction that does not exist is refused.
+    let bad = sf_model_gen::palette::PALETTE_RON.replace("\"veyran\": (140", "\"nobody\": (140");
+    assert!(Palette::parse(&bad).unwrap_err().contains("nobody"));
+}
+
+#[test]
+fn each_faction_has_a_barrel_of_its_own() {
+    let [m, v] = tanks();
+    let barrel = |t: &Model| {
+        let b = t.lods[0].find("barrel").unwrap();
+        // The cannon alone: its metal triangles on the right-hand side (Z > 0) before the muzzle brake.
+        let r: Vec<i32> = b
+            .mesh
+            .tris
+            .iter()
+            .filter(|t| t.mat == METAL && t.v.iter().all(|p| p[2] > 0 && p[0] < 2550 && p[0] > 100))
+            .flat_map(|t| {
+                t.v.iter()
+                    .map(|p| (p[1] * p[1] + (p[2] - 456) * (p[2] - 456)).isqrt())
+            })
+            .collect();
+        (
+            r.iter().copied().min().unwrap(),
+            r.iter().copied().max().unwrap(),
+        )
+    };
+    let (m_lo, m_hi) = barrel(&m);
+    let (v_lo, v_hi) = barrel(&v);
+    // Meridian: a slim tube that steps up to 150; Veyran: an eight-sided shroud of 195 that steps down to 140.
+    assert!(m_lo >= 115 && m_hi <= 152, "{m_lo} {m_hi}");
+    assert!(v_lo >= 130 && v_hi >= 190, "{v_lo} {v_hi}");
+    // The anchors stay at the brake's end: the end is 2550 + 300 + 20 for both.
+    for t in [&m, &v] {
+        let b = t.lods[0].find("barrel").unwrap();
+        let end = b
+            .mesh
+            .tris
+            .iter()
+            .flat_map(|t| t.v.iter().map(|p| p[0]))
+            .max()
+            .unwrap();
+        assert_eq!(end, 2870);
+    }
+}
+
+#[test]
+fn the_team_colour_is_big_panels_on_the_turret_flanks_and_the_share_stays_in_the_rule() {
+    // G-C1: panels up to 1.2 m across, the top-down share 20-30 %.
+    for (tank, name) in tanks().iter().zip(["meridian", "veyran"]) {
+        let share = team_share(&tank.lods[0].world_tris(), 400);
+        println!("{name}: team share {share:.3}");
+        assert!((0.20..=0.30).contains(&share), "{name}: {share}");
+        // The flank panels exist in levels 0 and 1, none in level 2.
+        let flank = |lod: usize| {
+            let turret = tank.lods[lod].find("turret").unwrap();
+            turret
+                .mesh
+                .tris
+                .iter()
+                .filter(|t| t.mat == TEAM && t.v.iter().all(|p| p[2].abs() > 800 && p[1] > 300))
+                .count()
+        };
+        assert!(flank(0) >= 8, "{name}: {}", flank(0));
+        assert!(flank(1) >= 8);
+        assert_eq!(flank(2), 0);
+        // The deck panels on the hull are at most 1.2 m long (X; they run across the whole deck in Z).
+        for lod in [0, 1, 2] {
+            let hull = tank.lods[lod].find("hull").unwrap();
+            let strips: Vec<_> = hull.mesh.tris.iter().filter(|t| t.mat == TEAM).collect();
+            assert!(!strips.is_empty());
+            for t in strips {
+                let lo = t.v.iter().map(|p| p[0]).min().unwrap();
+                let hi = t.v.iter().map(|p| p[0]).max().unwrap();
+                assert!(hi - lo <= 1200, "{name} LOD{lod}: {lo}..{hi}");
+            }
+        }
+    }
+    // The panels' width in X is the pinned 1.1 m (Meridian) and 0.9 m (Veyran).
+    let [m, v] = tanks();
+    let width = |t: &Model| {
+        let turret = t.lods[0].find("turret").unwrap();
+        let xs: Vec<i32> = turret
+            .mesh
+            .tris
+            .iter()
+            .filter(|t| t.mat == TEAM && t.v.iter().all(|p| p[2].abs() > 800 && p[1] > 300))
+            .flat_map(|t| t.v.iter().map(|p| p[0]))
+            .collect();
+        xs.iter().max().unwrap() - xs.iter().min().unwrap()
+    };
+    assert_eq!((width(&m), width(&v)), (1100, 900));
 }
 
 // ---- The painter layers ------------------------------------------------------------------------------

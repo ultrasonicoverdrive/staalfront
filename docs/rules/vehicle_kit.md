@@ -51,10 +51,37 @@ Rivets, weld beads and track links are laid on by the painter, only for the kit'
 * every number of the RON file, as literals (`the_shipped_file_holds_these_numbers`); a bad file is refused with the field
   named (`a_bad_config_is_refused_with_the_field_named`);
 * the heavy tanks' node tree (`hull`, `turret`, `barrel`, `muzzle_l`, `muzzle_r`) and the muzzle anchors at x 2870
-  (`the_heavy_tanks_keep_the_node_tree_and_anchors_of_set_v5`), their triangles 3940 / 950 / 110 (Meridian) and
-  3886 / 886 / 120 (Veyran);
+  (`the_heavy_tanks_keep_the_node_tree_and_anchors_of_set_v5`), their triangles 3908 / 970 / 110 (Meridian) and
+  3786 / 950 / 132 (Veyran), after the look round of WP11.12j;
 * the design sheets (`assets/design/sheets/*_heavy_tank.ron`, written from the concept image): six road wheels, 58 per
-  cent as wide and 42 / 41 per cent as high as long, turret at -45 per mille, barrel 440 per mille, within 5 per cent.
+  cent as wide and 48 / 47 per cent as high as long (Meridian / Veyran; they were 42 / 41 before the taller hulls of
+  WP11.12j), turret at -45 per mille, barrel 440 per mille, within 5 per cent.
+* the look of WP11.12j (`tests/vehicle_kit.rs`): deck at 1550 mm and turret roofs at 950 / 880 mm
+  (`the_hulls_are_tall_and_the_turrets_taller`), the Veyran turret of eight facets in five rings
+  (`the_veyran_turret_has_eight_facets_and_the_roofs_are_this_tall`), the brown of the stowage as a seventh material
+  (`the_stowage_is_brown_and_the_brown_is_in_the_palette_file`), one barrel shape per faction
+  (`each_faction_has_a_barrel_of_its_own`), and the team panels and share
+  (`the_team_colour_is_big_panels_on_the_turret_flanks_and_the_share_stays_in_the_rule`).
+
+## The look of the heavy tanks (WP11.12j, round 1)
+
+* **Taller hulls.** The deck is 1550 mm above the ground (was 1250), the hull sides go straight up to 1050 mm and a sloped
+  glacis runs from there to the deck (front edge 2500 mm for Meridian, 2200 mm for Veyran, whose slope is steeper), the
+  skirt panels stand to 1350 mm. Turret roofs: 950 mm (Meridian) and 880 mm (Veyran) above the ring.
+* **Veyran turret.** Eight-sided outlines (`plates::facets`, two corners cut at the back) in five rings, roof frame to
+  match, instead of the six-sided wedge.
+* **Brown stowage.** `model_palette.ron` has a `stowage` colour per faction. A tank gets it as a seventh material named
+  `paint3` (`Palette::materials_with_stowage`, slot `STOWAGE`); the painter treats it as a second paint, so it needs no
+  painter change and every other model keeps its six slots. Bedrolls, the tarp on the left crate and a new tarp over
+  the turret's rear bin use it.
+* **Barrels.** Meridian: a slim round tube (radius 120) that steps up to 150 for its front half, brake radius 120.
+  Veyran: an eight-sided shroud (radius 195) that steps down to 140, brake radius 140. Both brakes are 300 long, so
+  the muzzle anchors stay at x 2870.
+* **Team colour (G-C1).** Panels on both turret flanks (1.1 m wide on Meridian, 0.9 m on Veyran, one quad per step of
+  the turret wall, `plates::turret_wall`; levels 0 and 1 only), a wider roof frame (about 0.4 m), a deck panel at the
+  rear (1.0 m) and one on the front deck (1.15 m). No team surface is wider than 1.2 m in the direction it runs. Top-down
+  share, measured with `stages::team_share`: see the PR for the before and after numbers; the test holds it in
+  20 to 30 per cent.
 
 ## Known gaps
 
@@ -63,4 +90,9 @@ Rivets, weld beads and track links are laid on by the painter, only for the kit'
 * The tyre tread has a table row and a test but no tank uses it; the wheeled vehicles of WP11.12k do.
 * Recipes keep where a piece sits as numbers in Rust (as every recipe of set v5 does); only what a piece looks like,
   its level table and the painter layers are RON data.
-* Stowage colours are the palette's (olive and khaki): the brown of the concept's bedrolls needs a palette slot.
+* The brown of the stowage is a seventh material only on the two heavy tanks; the other kit vehicles (WP11.12j-k)
+  take it the same way when they need it.
+* Round 1 of the look gate: the turrets are still smaller against the hull than in the concept, the glacis carries no
+  team stripe (a stripe on the slope needs a plane per ring), the hull has no cast detail on its front plate, and the
+  barrel profiles, the panel positions and the deck heights stay as numbers in the recipe (as every recipe of set v5
+  does), not in RON.

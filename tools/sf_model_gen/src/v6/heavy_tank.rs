@@ -140,11 +140,11 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
     hull.add(loft(&rings, &bands, Some(PAINT), None));
     // Team: a stripe across the rear deck and one across the glacis (the concept's two bands).
     hull.add(team_strip(
-        [-2850, DECK, -1250],
-        [-2350, DECK + 24, 1250],
+        [-2850, DECK, -1300],
+        [-2050, DECK + 24, 1300],
         lod,
     ));
-    hull.add(team_strip([1250, DECK, -1000], [1850, DECK + 18, 1000], lod));
+    hull.add(team_strip([700, DECK, -1150], [1850, DECK + 18, 1150], lod));
     // The front deck: a raised sloped block and a cut plate on it, short of the glacis.
     hull.add(plates::sloped_plate(
         k,
@@ -212,7 +212,11 @@ fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
     let mut t = plates::cast_turret(k, lod, style);
     t.add(team_frame(&outer, &inner, roof - 10, roof + 40, lod, PAINT));
     let wall = plates::turret_wall(style);
-    t.add(flank_panels(&wall, if round { (-600, 500) } else { (-500, 400) }, lod));
+    t.add(flank_panels(
+        &wall,
+        if round { (-600, 500) } else { (-500, 400) },
+        lod,
+    ));
     // Fittings on the roof.
     t.add(stowage::cupola(k, lod, [-350, roof, 480]));
     t.add(stowage::pintle_mg(

@@ -4512,3 +4512,17 @@ Status: built, in review. Stacked on WP11.12g (#223). Not in PLAN.md. `sf_sim` u
 * **Gaps.** The tank pictures are a first look against the concepts, not the owner's look gate (that is WP11.12j); the colours of
   stowage are the palette's, not the concept's browns; the tyre tread is in the table but on no tank yet; the vehicle
   `unit_defs.ron` records still name the set v5 heavy tanks (WP11.12j).
+
+## Phase 11 - WP11.12j heavy-tank look, round 1 (16-12-2026)
+
+Status: built, in review (the owner's look gate). Stacked on WP11.12h (#226). `sf_sim` untouched.
+
+* **What.** The owner looked at the side-by-sides of #226 and asked for the tanks to come closer to the concept: taller hulls
+  with a sloped glacis, a faceted Veyran turret of eight sides, brown stowage (a `stowage` colour per faction in
+  `model_palette.ron`, a seventh material on the heavy tanks only), a barrel of its own for each faction, and larger team
+  panels (turret flanks, wider roof frame and deck panels) inside G-C1. Details and pins: `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3908 / 970 / 110 triangles, Veyran 3786 / 950 / 132 (budget 4000 / 1200 / 300). Sheets: height 48 / 47
+  per cent of the length (was 42 / 41), the rest of the sheet unchanged. The two `set_v6` heavy-tank files are re-pinned; the
+  other 14 files are byte for byte unchanged.
+* **Gaps.** Round 1: the picture is closer, not final (see the known gaps in `docs/rules/vehicle_kit.md`). The rest of the
+  tanks of WP11.12j (light, SPG, harvester) are not started.

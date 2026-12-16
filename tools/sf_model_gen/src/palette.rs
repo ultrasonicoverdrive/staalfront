@@ -43,7 +43,7 @@ impl Palette {
                 return Err(format!("faction {name} is missing"));
             }
         }
-        for (name, _) in &p.stowage {
+        for name in p.stowage.keys() {
             if !p.factions.contains_key(name) {
                 return Err(format!("stowage colour of unknown faction {name}"));
             }

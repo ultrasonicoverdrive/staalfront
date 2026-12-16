@@ -49,8 +49,8 @@ Details, the level table and what is pinned: `docs/rules/vehicle_kit.md`. The ot
 
 ## Gaps (stated, not hidden)
 
-* The two heavy-tank sheets were edited from the concept in WP11.12h (six road wheels, a taller turret, a longer barrel),
-  by eye from a three-quarter picture: the numbers are good to a few per cent, which is what the 5 % tolerance holds the
+* The two heavy-tank sheets were edited from the concept in WP11.12h (six road wheels, a taller turret, a longer barrel)
+  and their height ratio raised to 48 / 47 per cent in WP11.12j (taller hulls), by eye from a three-quarter picture: the numbers are good to a few per cent, which is what the 5 % tolerance holds the
   model to; the side-by-side picture judges the rest. The measured numbers of the model are pinned in
   `the_measure_reads_these_numbers_off_the_heavy_tanks`.
 * `roof_pitch_deg` is parsed but not measurable yet (a sheet that sets it fails with "not measurable"); the first
