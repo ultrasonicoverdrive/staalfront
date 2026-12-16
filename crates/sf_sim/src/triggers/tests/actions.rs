@@ -529,6 +529,56 @@ fn reveal_for_a_player_without_objects_saves() {
     assert_eq!(back.checksum(), w.checksum());
 }
 
+/// A reveal in every tick from the first pass on puts player 0's vision version above the tick (the
+/// pass of tick 0 makes it 1, every reveal adds one, and a new building adds a pass bump): the save still restores, and runs on to the
+/// same checksums. Pins the bound `version <= 2 * tick` of the vision save; `version <= tick` fails.
+#[test]
+fn a_reveal_every_tick_puts_the_version_above_the_tick_and_saves() {
+    let n: u8 = 10;
+    let world = || {
+        let zones = (0..n)
+            .map(|k| zone(20 + u32::from(k), 39, 20 + u32::from(k), 39))
+            .collect();
+        let triggers = (0..n)
+            .map(|k| {
+                at(
+                    u32::from(k),
+                    &[Action::RevealZone {
+                        zone: u16::from(k),
+                        player: P0,
+                    }],
+                )
+            })
+            .collect();
+        let r = TriggerRules::new(zones, vec![], vec![0], triggers).unwrap();
+        ot::fresh_for(Some(&[P0, P1]), ot::RULES)
+            .with_vision(VisionRules::new(3000, vec![]))
+            .unwrap()
+            .with_triggers(r)
+            .unwrap()
+    };
+    let mut w = world();
+    ot::place(&mut w, 0, HQ, P0, 4, 4);
+    ot::place(&mut w, 0, HQ, P1, 12, 4);
+    // A second building at tick 5 changes what player 0 sees: the pass bumps the version in the
+    // same tick as that tick's reveal.
+    ot::place(&mut w, 5, HQ, P0, 4, 20);
+    run_to(&mut w, u64::from(n));
+    let version = w.fog_version(P0).unwrap();
+    assert!(
+        version > w.tick().0,
+        "version {version} at tick {}",
+        w.tick().0
+    );
+    let mut back = World::restore(world(), &w.save().unwrap()).unwrap();
+    assert_eq!(back.checksum(), w.checksum());
+    for _ in 0..5 {
+        w.step();
+        back.step();
+        assert_eq!(back.checksum(), w.checksum());
+    }
+}
+
 // ---- save and replay ----------------------------------------------------------------------------
 
 /// Every new action in one mission; a save after every tick restores onto a fresh world and runs
