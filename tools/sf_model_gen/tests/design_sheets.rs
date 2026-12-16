@@ -28,10 +28,18 @@ fn shipped() -> Vec<Sheet> {
     v
 }
 
-/// The model of a stem. The two heavy tanks are the kit's (set v6, WP11.12h) and built directly (the whole
+/// The sheet of a stem.
+fn sheet(id: &str) -> Sheet {
+    shipped().into_iter().find(|s| s.id == id).expect(id)
+}
+
+/// The model of a stem. The two heavy tanks, the light tanks, the siege artillery and the harvesters are the kit's (set v6, WP11.12h) and built directly (the whole
 /// set bakes ambient occlusion for every model, which unoptimised takes minutes); another stem falls back to
 /// the whole set.
 fn model(stem: &str) -> Model {
+    if let Some((kind, style)) = sf_model_gen::v6::tracked::parts_of(stem) {
+        return sf_model_gen::v6::tracked::model(kind, style);
+    }
     match stem {
         "meridian_heavy_tank" => {
             sf_model_gen::v6::heavy_tank::model(sf_model_gen::units::Style::Round)
@@ -67,7 +75,11 @@ fn widened(mut m: Model, num: i32, den: i32) -> Model {
 #[test]
 fn every_shipped_sheet_is_kept_by_its_model() {
     let sheets = shipped();
-    assert!(sheets.len() >= 2, "at least the two heavy tanks");
+    assert_eq!(
+        sheets.len(),
+        8,
+        "the two heavy tanks and the six of WP11.12j2"
+    );
     for s in &sheets {
         let found = compare(s, &measure(&model(&s.id)));
         assert!(found.is_empty(), "{}: {found:?}", s.id);
@@ -78,10 +90,30 @@ fn every_shipped_sheet_is_kept_by_its_model() {
 fn the_shipped_sheets_hold_these_numbers() {
     let sheets = shipped();
     let ids: Vec<&str> = sheets.iter().map(|s| s.id.as_str()).collect();
-    assert_eq!(ids, ["meridian_heavy_tank", "veyran_heavy_tank"]);
+    assert_eq!(
+        ids,
+        [
+            "meridian_harvester",
+            "meridian_heavy_tank",
+            "meridian_light_tank",
+            "meridian_siege_artillery",
+            "veyran_harvester",
+            "veyran_heavy_tank",
+            "veyran_light_tank",
+            "veyran_siege_artillery",
+        ]
+    );
     for (s, h, concept) in [
-        (&sheets[0], 49, "factions/meridian/heavy_tank.png"),
-        (&sheets[1], 48, "factions/veyran/heavy_tank.png"),
+        (
+            &sheet("meridian_heavy_tank"),
+            49,
+            "factions/meridian/heavy_tank.png",
+        ),
+        (
+            &sheet("veyran_heavy_tank"),
+            48,
+            "factions/veyran/heavy_tank.png",
+        ),
     ] {
         assert_eq!(s.concept, concept);
         assert_eq!(s.tolerance_permille, 50);
@@ -112,7 +144,7 @@ fn the_measure_reads_these_numbers_off_the_heavy_tanks() {
 
 #[test]
 fn a_hull_too_wide_is_found_and_a_close_one_is_not() {
-    let sheet = &shipped()[0];
+    let sheet = &sheet("meridian_heavy_tank");
     // 4 % wider: width/length moves 4 %, inside the 5 % tolerance.
     let close = compare(sheet, &measure(&widened(model(&sheet.id), 104, 100)));
     assert!(close.is_empty(), "{close:?}");
@@ -130,7 +162,7 @@ fn a_hull_too_wide_is_found_and_a_close_one_is_not() {
 
 #[test]
 fn a_sheet_with_other_numbers_is_found_item_by_item() {
-    let base = shipped()[0].clone();
+    let base = sheet("meridian_heavy_tank");
     let m = measure(&model(&base.id));
     let bad = |edit: &dyn Fn(&mut Sheet)| {
         let mut s = base.clone();
@@ -170,4 +202,158 @@ fn the_v6_categories_are_these_names_and_the_stubs_are_empty() {
     assert!(Category::Structures.files().is_empty());
     assert!(Category::Infantry.files().is_empty());
     assert!(Category::Props.files().is_empty());
+}
+
+/// The six sheets of WP11.12j2, read off the concept images by eye: their numbers as literals, and what the
+/// measure reads off the models (the numbers the sheets were checked against).
+#[test]
+fn the_sheets_of_the_light_tanks_artillery_and_harvesters_hold_these_numbers() {
+    // (id, concept, lwh, turret, barrel, road wheels, first and last wheel)
+    type Row = (
+        &'static str,
+        &'static str,
+        (i64, i64, i64),
+        Option<i64>,
+        Option<i64>,
+        u32,
+        (i64, i64),
+    );
+    let rows: [Row; 6] = [
+        (
+            "meridian_light_tank",
+            "factions/meridian/light_tank.png",
+            (100, 56, 46),
+            Some(-30),
+            Some(440),
+            5,
+            (-290, 285),
+        ),
+        (
+            "veyran_light_tank",
+            "factions/veyran/light_tank.png",
+            (100, 57, 45),
+            Some(-30),
+            Some(430),
+            5,
+            (-290, 285),
+        ),
+        (
+            "meridian_siege_artillery",
+            "factions/meridian/siege_artillery.png",
+            (100, 49, 43),
+            Some(-120),
+            Some(650),
+            6,
+            (-245, 245),
+        ),
+        (
+            "veyran_siege_artillery",
+            "factions/veyran/siege_artillery.png",
+            (100, 48, 42),
+            Some(-120),
+            Some(650),
+            6,
+            (-245, 245),
+        ),
+        (
+            "meridian_harvester",
+            "factions/meridian/harvester.png",
+            (100, 46, 46),
+            None,
+            None,
+            4,
+            (-245, 105),
+        ),
+        (
+            "veyran_harvester",
+            "factions/veyran/harvester.png",
+            (100, 46, 46),
+            None,
+            None,
+            4,
+            (-245, 105),
+        ),
+    ];
+    for (id, concept, lwh, turret, barrel, wheels, wx) in rows {
+        let s = sheet(id);
+        assert_eq!(s.concept, concept, "{id}");
+        assert_eq!(s.tolerance_permille, 50, "{id}");
+        assert_eq!(s.lwh, lwh, "{id}");
+        assert_eq!(s.turret_x_permille, turret, "{id}");
+        assert_eq!(s.barrel_permille, barrel, "{id}");
+        assert_eq!(s.road_wheels, Some(wheels), "{id}");
+        assert_eq!(s.wheel_x_permille, Some(wx), "{id}");
+        assert_eq!(s.roof_pitch_deg, None, "{id}");
+    }
+}
+
+#[test]
+fn the_measure_reads_these_numbers_off_the_other_tracked_vehicles() {
+    // (id, size in mm, turret, barrel, road wheels, first and last wheel)
+    type Measure = (
+        &'static str,
+        [i64; 3],
+        Option<i64>,
+        Option<i64>,
+        u32,
+        Option<(i64, i64)>,
+    );
+    let want: [Measure; 6] = [
+        (
+            "meridian_light_tank",
+            [5280, 2430, 3040],
+            Some(-16),
+            Some(447),
+            5,
+            Some((-281, 287)),
+        ),
+        (
+            "veyran_light_tank",
+            [5280, 2430, 3040],
+            Some(-16),
+            Some(447),
+            5,
+            Some((-281, 287)),
+        ),
+        (
+            "meridian_siege_artillery",
+            [6650, 2800, 3200],
+            Some(-162),
+            Some(674),
+            6,
+            Some((-259, 237)),
+        ),
+        (
+            "veyran_siege_artillery",
+            [6800, 2800, 3200],
+            Some(-147),
+            Some(659),
+            6,
+            Some((-243, 243)),
+        ),
+        (
+            "meridian_harvester",
+            [7100, 3250, 3214],
+            Some(-70),
+            None,
+            4,
+            Some((-246, 104)),
+        ),
+        (
+            "veyran_harvester",
+            [7100, 3250, 3214],
+            Some(-70),
+            None,
+            4,
+            Some((-246, 104)),
+        ),
+    ];
+    for (id, size, turret, barrel, wheels, wx) in want {
+        let m = measure(&model(id));
+        assert_eq!(m.size_mm, size, "{id}");
+        assert_eq!(m.turret_x_permille, turret, "{id}");
+        assert_eq!(m.barrel_permille, barrel, "{id}");
+        assert_eq!(m.road_wheels, wheels, "{id}");
+        assert_eq!(m.wheel_x_permille, wx, "{id}");
+    }
 }

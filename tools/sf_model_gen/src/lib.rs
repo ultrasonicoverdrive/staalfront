@@ -223,10 +223,15 @@ pub fn vehicles() -> Vec<Vehicle> {
     all.into_iter()
         .map(|model| match v6::heavy_tank::style_of(&model.stem) {
             Some(style) => v6::heavy_tank::vehicle(style),
-            None => {
-                let painted = paint::paint_named(&model, &cfg.for_model(&model.stem), &model.stem);
-                Vehicle { model, painted }
-            }
+            // WP11.12j2: the light tanks, the siege artillery and the harvesters come from the kit as well.
+            None => match v6::tracked::parts_of(&model.stem) {
+                Some((kind, style)) => v6::tracked::vehicle(kind, style),
+                None => {
+                    let painted =
+                        paint::paint_named(&model, &cfg.for_model(&model.stem), &model.stem);
+                    Vehicle { model, painted }
+                }
+            },
         })
         .collect()
 }

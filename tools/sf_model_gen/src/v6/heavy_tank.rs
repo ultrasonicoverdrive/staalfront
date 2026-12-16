@@ -210,7 +210,7 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
 
 /// Team stripes on both flanks of the turret (G-C1: at most 1.2 m across, here 0.3 m): per `(x0, x1)` a flat quad
 /// per step of the turret wall (`plates::turret_wall`), `OFF` mm proud of it. Levels 0 and 1.
-fn flank_stripes(wall: &[(i32, i32)], stripes: &[(i32, i32)], lod: Lod) -> Mesh {
+pub(super) fn flank_stripes(wall: &[(i32, i32)], stripes: &[(i32, i32)], lod: Lod) -> Mesh {
     const OFF: i32 = 14;
     let mut m = Mesh::new();
     if !lod.has(1) {

@@ -13,6 +13,7 @@ pub mod kit;
 pub mod props;
 pub mod sheet;
 pub mod structures;
+pub mod tracked;
 pub mod vehicles;
 
 /// Where set v6 is written by default.

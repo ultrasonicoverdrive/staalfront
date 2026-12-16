@@ -32,7 +32,8 @@ powershell -File <staalfront-render>/tools/side_by_side/side_by_side.ps1 -Repo .
   not read from the recipe), roof pitch. Ratios are relative within `tolerance_permille` (50, that is the 5 %),
   positions are absolute within the same permille of the length, counts exact. `tests/design_sheets.rs` builds the model
   and compares: a hull 10 % too wide, a wrong wheel count and every other field fail it with the field's name.
-  Sheets exist for the two heavy tanks.
+  Sheets exist for the two heavy tanks and (WP11.12j2) for the light tanks, the siege artillery and the harvesters of both
+  factions; a model without a barrel mesh (the harvester) has no barrel length to measure.
 
 ## How a likeness package works
 
@@ -45,7 +46,8 @@ powershell -File <staalfront-render>/tools/side_by_side/side_by_side.ps1 -Repo .
 
 The two heavy tanks of `assets/set_v6` are built from the vehicle kit (`tools/sf_model_gen/src/v6/kit/`, recipe
 `v6/heavy_tank.rs`), painted with the rivet, weld and track-link layers of `assets/design/model_paint_vehicle.ron`.
-Details, the level table and what is pinned: `docs/rules/vehicle_kit.md`. The other 14 vehicles are unchanged.
+Details, the level table and what is pinned: `docs/rules/vehicle_kit.md`. WP11.12j2 added the light tanks, the siege
+artillery and the harvesters (`v6/tracked.rs`); the other 8 vehicles are unchanged.
 
 ## Gaps (stated, not hidden)
 

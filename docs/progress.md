@@ -4537,3 +4537,20 @@ Status: built, in review (the owner's look gate). Stacked on WP11.12h (#226). `s
 * **Numbers.** Meridian 3978 / 1076 / 132 triangles, Veyran 3928 / 1016 / 154. Sheets: width 60, height 49 / 48. The two
   `set_v6` heavy-tank files are re-pinned (798,560 and 799,260 bytes); the other 14 are byte for byte unchanged.
 * **Gaps.** See the known gaps in `docs/rules/vehicle_kit.md`.
+
+
+## Phase 11 - WP11.12j2 light tank, siege artillery and harvester rebuilt (17-12-2026)
+
+Status: built, in review. Stacked on WP11.12j (#230, the heavy tank look). `sf_sim` untouched.
+
+* **What.** The other three tracked vehicles of WP11.12j, both factions, from the vehicle kit with the look the heavy tank
+  set (sand and light steel, free road wheels under a fender lip, brown stowage, thin worn team stripes): light tank,
+  siege artillery, harvester (`tools/sf_model_gen/src/v6/tracked.rs`). Gear sizes, barrel profiles and stripe layouts are in
+  `model_paint_vehicle.ron` (`units`), six design sheets, painter looks for the six stems. Details and pins:
+  `docs/rules/vehicle_kit.md`, pictures `docs/screenshots/wp11.12j2/`.
+* **Numbers.** Triangles 3174 / 882 / 98 and 3062 / 814 / 122 (light tanks), 3284 / 976 / 206 and 3206 / 886 / 182
+  (artillery), 2608 / 842 / 128 and 2576 / 810 / 140 (harvesters), budget 4000 / 1200 / 300. Team share 0.211 to 0.234.
+  Six `set_v6` files are re-pinned (cause: the new recipes, measured by `--set v6 --only vehicles`, which rewrote exactly
+  these six files; the other 10 files, the heavy tanks included, are byte for byte unchanged).
+* **Gaps.** The Meridian harvester of the concept is a wheeled half-track truck; here it is tracked (WP11.12k). The sheets are
+  estimates from three-quarter pictures. Other gaps in `docs/rules/vehicle_kit.md`.

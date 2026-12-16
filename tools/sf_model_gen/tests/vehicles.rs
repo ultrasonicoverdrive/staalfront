@@ -21,20 +21,20 @@ const PINS: [(&str, usize, u64); 16] = [
         411_164,
         0xfe3a_0206_bf8c_8a76,
     ),
-    ("meridian_harvester", 485_860, 0xa0e9_d9d8_1009_6ab8),
+    ("meridian_harvester", 600_248, 0xcc44_d2d4_687c_f9a7),
     ("meridian_heavy_tank", 798_560, 0x4c23_e2c1_e9b2_992b),
-    ("meridian_light_tank", 443_160, 0x30a2_419c_4983_2a7e),
+    ("meridian_light_tank", 663_040, 0x2139_ab75_b212_aa1d),
     ("meridian_light_transport", 386_068, 0xa7be_67d5_f531_a3b6),
     ("meridian_repair_truck", 445_620, 0xfe79_b0c4_e466_2619),
-    ("meridian_siege_artillery", 490_136, 0xb00f_e811_0456_8008),
+    ("meridian_siege_artillery", 721_920, 0x490f_0688_c082_a866),
     ("neutral_ferry", 1_300_916, 0xb614_8412_fb10_0b51),
     ("neutral_supply_truck", 506_916, 0x11fa_a8ae_d383_cd15),
     ("veyran_gunboat", 989_112, 0xd1b7_c487_76da_15f4),
-    ("veyran_harvester", 461_372, 0xd7e6_98d8_cd61_0f67),
+    ("veyran_harvester", 596_304, 0x3242_aefb_bd26_9a28),
     ("veyran_heavy_tank", 799_260, 0x0c06_4523_14f6_69de),
-    ("veyran_light_tank", 422_360, 0x7b33_aa86_9804_7a20),
+    ("veyran_light_tank", 660_352, 0x3004_481e_9f13_4108),
     ("veyran_repair_truck", 429_492, 0x937c_fedb_0f9c_a711),
-    ("veyran_siege_artillery", 486_588, 0x2c0b_bc27_313a_0bd3),
+    ("veyran_siege_artillery", 721_736, 0x7d35_11b9_6b64_8c2e),
     ("veyran_transport_truck", 422_712, 0x18b2_54b4_1ee4_f92b),
 ];
 
@@ -132,13 +132,18 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
 
 #[test]
 fn two_runs_give_the_same_bytes() {
-    // One small wheeled and one faction-other model, painted twice more.
-    for stem in ["meridian_light_transport", "veyran_light_tank"] {
-        let cfg = Config::shipped().for_model(stem);
-        let again = sf_model_gen::paint::paint_named(model(stem), &cfg, stem);
-        let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
-        assert!(again.glb == first.painted.glb, "{stem}");
-    }
+    // One small wheeled model painted twice more with the plain config, and one kit model (the Veyran light
+    // tank of WP11.12j2) painted twice more the way the set paints it.
+    let stem = "meridian_light_transport";
+    let cfg = Config::shipped().for_model(stem);
+    let again = sf_model_gen::paint::paint_named(model(stem), &cfg, stem);
+    let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
+    assert!(again.glb == first.painted.glb, "{stem}");
+    let stem = "veyran_light_tank";
+    let (kind, style) = sf_model_gen::v6::tracked::parts_of(stem).unwrap();
+    let again = sf_model_gen::v6::tracked::vehicle(kind, style);
+    let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
+    assert!(again.painted.glb == first.painted.glb, "{stem}");
 }
 
 /// The image side of each file (the vessels are 18 and 21 m long and get 1024 px).
@@ -166,8 +171,14 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
         );
         // The heavy tanks are the kit's (WP11.12h): their triangles are those of the kit model; every other
         // vehicle keeps the geometry of set v5.
-        let want = match sf_model_gen::v6::heavy_tank::style_of(stem) {
-            Some(style) => sf_model_gen::v6::heavy_tank::model(style)
+        let kit_model = match sf_model_gen::v6::heavy_tank::style_of(stem) {
+            Some(style) => Some(sf_model_gen::v6::heavy_tank::model(style)),
+            // WP11.12j2: the light tanks, the siege artillery and the harvesters are the kit's too.
+            None => sf_model_gen::v6::tracked::parts_of(stem)
+                .map(|(kind, style)| sf_model_gen::v6::tracked::model(kind, style)),
+        };
+        let want = match kit_model {
+            Some(m) => m
                 .triangles()
                 .into_iter()
                 .map(|t| t as u32)
@@ -222,8 +233,11 @@ fn the_engine_loads_every_file_with_the_parts_and_anchors_of_its_set_v5_twin() {
                     })
                     .collect()
             };
-            if sf_model_gen::v6::heavy_tank::style_of(stem).is_some() {
-                // The kit's cannon is longer: the muzzles sit further out (pinned in `vehicle_kit.rs`); the
+            if sf_model_gen::v6::heavy_tank::style_of(stem).is_some()
+                || sf_model_gen::v6::tracked::parts_of(stem).is_some()
+            {
+                // The kit's cannon is longer: the muzzles sit further out (pinned in `vehicle_kit.rs` and
+                // `tracked.rs`); the
                 // anchors, their parents and their places across and up are those of set v5.
                 let drop_x = |v: Vec<(String, Option<usize>, [i64; 3])>| -> Vec<_> {
                     v.into_iter()

@@ -110,3 +110,49 @@ per faction, larger team panels) and **round 2** (the owner's look gate, judged 
   front plate. The team colour in the picture is the render tool's saturated blue; how muted it is in the world is the
   shader's business, not the model's. The top-down share rests on the deck stripes, which the rear drums and the
   crates partly cover, so level 2 (no stowage) reads higher than level 0.
+
+## The light tanks, the siege artillery and the harvesters (WP11.12j2)
+
+Six more models are built from the kit, after the concept images and the look the heavy tank set: `v6/tracked.rs`
+(`Kind::LightTank`, `SiegeArtillery`, `Harvester`, each in `Style::Round` for Meridian and `Style::Angular` for Veyran).
+Same look rules as the heavy tank: sand with light blotches (Meridian) and light steel (Veyran), road wheels free under a
+fender lip with short skirts (the track stands outside the lower body), brown stowage (the seventh material), thin worn team
+stripes of at most 1.2 m (G-C1) and the node tree of the set v5 twin.
+
+* **Running gear.** The kit's wheel, sprocket, idler and roller are scaled by `gear_permille` of the unit's row (`geared`):
+  800 (light tank, five road wheels), 700 (siege artillery, six), 600 (harvester, four). The track keeps its thickness.
+* **Light tank.** Hull deck at 1150 mm, a dome turret (Meridian, five rings) or a faceted one (Veyran, four rings of eight
+  corners) a little behind the middle, a mantlet, a single gun; the barrel node sits at x 1150 of the turret and the muzzle
+  anchor at x 2300 of the barrel (set v5: 1830). Drum, crates under a brown tarp, jerrycans and a bedroll on the deck.
+* **Siege artillery.** A low casemate on the front deck (rounded or faceted) with the commander's cupola, hatch and machine
+  gun; the `turret` node is the gun mount on the rear deck (base disc, two cheeks, recoil tubes) and carries the barrel, axis
+  1150 mm above the mount, muzzle anchor at x 4000 of the barrel (set v5: 5500). Meridian has a railing and a plain spade,
+  Veyran an exhaust and a spiked spade.
+* **Harvester.** A narrow chassis between free tracks, a cab and bonnet at the front, an open bin behind (flaring walls, a
+  rim, brown ore inside: the walls are a loft, the inner walls the same loft with the winding turned), a scoop with teeth and
+  a roller. `turret` and `barrel` are empty nodes as in set v5.
+* **In RON** (`units` in `model_paint_vehicle.ron`, by stem; `UnitLook`, checked on load): `gear_permille`, the barrel
+  profile, its corners, the brake, the muzzle anchor (must equal barrel end plus brake plus 20 mm, or the barrel end without
+  a brake) and the stripe layouts. What a stripe lies on is per kind: light tank deck / turret roof / turret flank; siege
+  artillery rear deck / casemate roof / casemate wall; harvester bin mouth / cab roof (x under 1650) and bonnet (from 1650) /
+  bin wall. Every stripe 1 to 1200 mm wide, refused on load otherwise. The painter's `looks` (camo base, mask rule, wear) have
+  a row per stem (8 now).
+* **Pinned** (`tests/tracked.rs`): the stems, kinds and styles; the node trees with positions and the muzzle anchors; the
+  triangles 3174 / 882 / 98 and 3062 / 814 / 122 (light tanks), 3284 / 976 / 206 and 3206 / 886 / 182 (artillery), 2608 / 842 /
+  128 and 2576 / 810 / 140 (harvesters) inside 4000 / 1200 / 300; team share 20 to 30 per cent at level 0 (0.234, 0.216,
+  0.222, 0.213, 0.225, 0.211) and 5 to 40 per cent in the others; the stripe widths; where a harvester roof stripe lies; brown
+  stowage; every number of the six unit rows as literals; the mapping from `gear_permille` to the wheel sizes (800 gives a
+  308 mm road wheel, 336 sprocket, 304 idler); the road wheels counted by the sheet measure (5, 5, 6, 6, 4, 4); the painter's
+  look per stem; a bad row refused with its field named. `tests/design_sheets.rs`: the six sheets as literals and what the
+  measure reads off the models. `tests/vehicles.rs`: the six files (length, FNV-1a) and the checker.
+* **Sheets** (`assets/design/sheets/<stem>.ron`, from the concept images by eye): light tank 100 : 56 : 46 (Meridian) and
+  100 : 57 : 45 (Veyran), five wheels; siege artillery 100 : 49 : 43 and 100 : 48 : 42, six wheels, barrel 650 per mille;
+  harvester 100 : 46 : 46, four wheels, no turret and no barrel measured (the measure now returns no barrel length for a
+  barrel node without a mesh). The numbers are estimates from a three-quarter picture; where the first model was more than 5
+  per cent off (the artillery's length with its spade, the harvester's width) the sheet and the model were both nudged to
+  where the side-by-side looked right, so the sheet is a check on drift, not an independent measurement.
+
+Known gaps of the six: the harvester of the concept art is a wheeled truck with half tracks (Meridian); here both are fully
+tracked (the wheeled and half-track vehicles are WP11.12k). The artillery's gun cannot show its elevation. The windows of the
+harvester cab are dark boxes. The model files are the set's `unit_defs.ron` roles already (no record changes). Team stripes
+across the harvester's bin mouth are straps over an open bin, chosen to reach the 20 per cent share.
