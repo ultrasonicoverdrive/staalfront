@@ -779,6 +779,7 @@ The project lives **only on GitHub**; nothing goes on the home server
 - **Session's cloud container**: Rust (stable) and Mesa lavapipe (software Vulkan, no GPU) are present — enough for building, tests, headless and screenshot tests, **not** for fps measurements.
 - **Laptop (Windows, NVIDIA GTX 1650)** for playing and reviewing, and the reference machine for the fps requirement of M0; possibly also as
   build machine for agents when visual work has to happen locally.
+- **Dev opt-level 1 (WP0.9, 16-12-2026).** `[profile.dev] opt-level = 1` in the root `Cargo.toml`: `save_economy` runs 171 s instead of 1315 s (build 40 s instead of 29 s; opt-level 2 gave 181 s). Debug assertions and overflow checks stay on. sccache in the cloud environment is set up outside the repo.
 
 ## 14. First steps
 

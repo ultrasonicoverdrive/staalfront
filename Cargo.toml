@@ -36,6 +36,13 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# Dev and test builds run at opt-level 1 (WP0.9, 16-12-2026). Measured on main a3dbe88, four cores,
+# `cargo test -p sf_headless --test save_economy`: opt-level 0 build 29 s, run 1315 s; opt-level 1
+# build 40 s, run 171 s (7.7x faster); opt-level 2 build 44 s, run 181 s. debug-assertions and
+# overflow-checks stay at their dev defaults (on).
+[profile.dev]
+opt-level = 1
+
 # The model generator bakes ambient occlusion by ray casting (WP11.6a); unoptimised it takes
 # minutes per run, and its pin test runs it in every `cargo test`.
 [profile.dev.package.sf_model_gen]
