@@ -36,17 +36,17 @@ const WHEELS: i32 = 6;
 const BAND_Z: (i32, i32) = (1400, 1700);
 /// Skirt panels: the `X` span and the height range, and the panels per side at level 0.
 const SKIRT_X: (i32, i32) = (-2150, 1950);
-const SKIRT_Y: (i32, i32) = (470, 1010);
+const SKIRT_Y: (i32, i32) = (470, 1350);
 const SKIRTS: i32 = 6;
 /// The hull's deck height and the turret ring's.
-const DECK: i32 = 1250;
+const DECK: i32 = 1550;
 
 /// The model of a heavy tank of `style`.
 pub fn model(style: Style) -> Model {
     let k = VehicleConfig::shipped();
     let pal = Palette::shipped();
     let stem = format!("{}_heavy_tank", style.faction());
-    Model::new(&stem, pal.materials(style.faction()), |lod| {
+    Model::new(&stem, pal.materials_with_stowage(style.faction()), |lod| {
         let turret = turret_node(&k, style, lod);
         vec![Node::part("hull", [0, 0, 0], hull(&k, style, lod)).child(turret)]
     })
@@ -124,11 +124,13 @@ fn side(k: &VehicleConfig, lod: Lod) -> Mesh {
 fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
     let c = |v: i32| lod.bevel(v);
     let mut hull = both_sides(side(k, lod));
+    // A tall hull: straight sides up to 1000, then a sloped glacis (steeper for Veyran) up to the deck.
+    let glacis = if style == Style::Round { 2500 } else { 2200 };
     let mut rings = vec![
         (ring(style, 2950, 3000, 1300, c(150)), 300),
-        (ring(style, 3100, 3250, 1850, c(260)), 700),
-        (ring(style, 3100, 3250, 1850, c(260)), 1000),
-        (ring(style, 3000, 2700, 1800, c(320)), DECK),
+        (ring(style, 3100, 3250, 1850, c(260)), 750),
+        (ring(style, 3100, 3250, 1850, c(260)), 1050),
+        (ring(style, 3000, glacis, 1800, c(320)), DECK),
     ];
     if !lod.has(1) {
         rings.remove(0);
@@ -139,24 +141,24 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
     // Team: a stripe across the rear deck and one across the glacis (the concept's two bands).
     hull.add(team_strip(
         [-2850, DECK, -1250],
-        [-2450, DECK + 24, 1250],
+        [-2350, DECK + 24, 1250],
         lod,
     ));
-    hull.add(team_strip([1500, DECK, -900], [1800, DECK + 18, 900], lod));
-    // The front deck: a raised sloped block and a cut plate on it.
+    hull.add(team_strip([1250, DECK, -1000], [1850, DECK + 18, 1000], lod));
+    // The front deck: a raised sloped block and a cut plate on it, short of the glacis.
     hull.add(plates::sloped_plate(
         k,
         lod,
-        [2000, DECK, -900],
-        [2700, DECK + 130, 900],
+        [1950, DECK, -700],
+        [2350, DECK + 110, 700],
         PAINT2,
     ));
     hull.add(plates::cut_plate(
         k,
         lod,
-        [1850, DECK, -800],
-        [2000, DECK + 40, 800],
-        120,
+        [1850, DECK, -600],
+        [1950, DECK + 40, 600],
+        100,
         PAINT2,
     ));
     hull.add(plates::grille(k, lod, [-2350, DECK, -700], (1300, 1400), 5));
@@ -181,11 +183,36 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
     hull
 }
 
+/// Team panels on both flanks of the turret (G-C1: a panel up to 1.2 m across, here 1.1 m): a flat quad per
+/// step of the turret wall (`plates::turret_wall`), `OFF` mm proud of it, from `x0` to `x1`. Levels 0 and 1.
+fn flank_panels(wall: &[(i32, i32)], x: (i32, i32), lod: Lod) -> Mesh {
+    const OFF: i32 = 14;
+    let mut m = Mesh::new();
+    if !lod.has(1) {
+        return m;
+    }
+    for side in [1, -1] {
+        for w in wall.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let pts = [
+                [x.0, a.0, side * (a.1 + OFF)],
+                [x.1, a.0, side * (a.1 + OFF)],
+                [x.1, b.0, side * (b.1 + OFF)],
+                [x.0, b.0, side * (b.1 + OFF)],
+            ];
+            m.face(&pts, TEAM, [0, 0, i64::from(side)]);
+        }
+    }
+    m
+}
+
 fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
     let round = style == Style::Round;
     let (outer, inner, roof) = plates::turret_roof(style);
     let mut t = plates::cast_turret(k, lod, style);
     t.add(team_frame(&outer, &inner, roof - 10, roof + 40, lod, PAINT));
+    let wall = plates::turret_wall(style);
+    t.add(flank_panels(&wall, if round { (-600, 500) } else { (-500, 400) }, lod));
     // Fittings on the roof.
     t.add(stowage::cupola(k, lod, [-350, roof, 480]));
     t.add(stowage::pintle_mg(
@@ -216,16 +243,29 @@ fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
         [-1280, 580, 820],
         PAINT2,
     ));
-    // The twin cannon.
+    // A brown tarp over the rear bin.
+    t.add(stowage::tarp(k, lod, [-1750, 580, -820], (470, 1640)));
+    // The twin cannon, a barrel of its own for each faction: Meridian a slim round tube that steps
+    // up to a thicker front half, Veyran an eight-sided shroud that steps down to a thin tip.
     let one = |lod: Lod| -> Mesh {
         if lod.has(0) {
-            crate::kit::lathe_x(
-                &[(150, 0), (185, 80), (185, 1200), (150, 1280), (150, 2550)],
-                lod.segs(16),
-                &[METAL],
-                None,
-                None,
-            )
+            if round {
+                crate::kit::lathe_x(
+                    &[(120, 0), (120, 1200), (150, 1260), (150, 2550)],
+                    lod.segs(16),
+                    &[METAL],
+                    None,
+                    None,
+                )
+            } else {
+                crate::kit::lathe_x(
+                    &[(195, 0), (195, 1450), (140, 1530), (140, 2550)],
+                    8,
+                    &[METAL],
+                    None,
+                    None,
+                )
+            }
         } else {
             crate::kit::lathe_x(
                 &[(165, 0), (165, 2600)],
@@ -239,7 +279,8 @@ fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
     let mut barrels = one(lod)
         .moved([0, 0, 456])
         .with(one(lod).moved([0, 0, -456]));
-    let brake = |z: i32| plates::muzzle_brake(k, lod, 150, 280).moved([2550, 0, z]);
+    let (brake_r, brake_len) = if round { (120, 300) } else { (140, 300) };
+    let brake = |z: i32| plates::muzzle_brake(k, lod, brake_r, brake_len).moved([2550, 0, z]);
     barrels.add(brake(456));
     barrels.add(brake(-456));
     barrels.add(plates::mantlet(k, lod, style));

@@ -28,6 +28,10 @@ pub struct FactionColours {
 pub struct Palette {
     pub factions: BTreeMap<String, FactionColours>,
     pub team_base: [u8; 3],
+    /// The brown of the stowage (bedrolls, tarps, packs) of the likeness vehicles of set v6 (WP11.12j), per
+    /// faction. Not a slot of every model: only [`Palette::materials_with_stowage`] adds it.
+    #[serde(default)]
+    pub stowage: BTreeMap<String, [u8; 3]>,
 }
 
 impl Palette {
@@ -37,6 +41,11 @@ impl Palette {
         for name in ["meridian", "veyran"] {
             if !p.factions.contains_key(name) {
                 return Err(format!("faction {name} is missing"));
+            }
+        }
+        for (name, _) in &p.stowage {
+            if !p.factions.contains_key(name) {
+                return Err(format!("stowage colour of unknown faction {name}"));
             }
         }
         Ok(p)
@@ -81,6 +90,23 @@ impl Palette {
     }
 }
 
+impl Palette {
+    /// The six slots of [`Palette::materials`] and a seventh, `paint3` ([`slot::STOWAGE`]), in the faction's
+    /// stowage brown: the likeness vehicles of set v6 have brown bedrolls and tarps (the painter treats it as
+    /// a second paint, like the neutral models' third slot).
+    ///
+    /// # Panics
+    /// When the faction has no stowage colour in the palette file (a test pins them).
+    pub fn materials_with_stowage(&self, faction: &str) -> Vec<Material> {
+        let mut m = self.materials(faction);
+        m.push(Material {
+            name: "paint3".to_owned(),
+            srgb: self.stowage[faction],
+        });
+        m
+    }
+}
+
 /// The material slots of [`Palette::materials`].
 pub mod slot {
     use crate::kit::Mat;
@@ -92,4 +118,6 @@ pub mod slot {
     pub const METAL: Mat = Mat(3);
     pub const RUBBER: Mat = Mat(4);
     pub const ACCENT: Mat = Mat(5);
+    /// The seventh slot of the likeness vehicles (`Palette::materials_with_stowage`): stowage brown.
+    pub const STOWAGE: Mat = Mat(6);
 }

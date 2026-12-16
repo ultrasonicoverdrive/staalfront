@@ -8,7 +8,6 @@ use crate::kit::{
     Lod, Mat, Mesh, P, RECESS, bevel_box, chamfer_rect, cuboid, extrude_z1, lathe_x, loft,
     seam_top, shifted,
 };
-use crate::models::wedge;
 use crate::palette::slot::{ACCENT, METAL, PAINT, PAINT2};
 use crate::units::Style;
 
@@ -77,9 +76,34 @@ pub fn skirt_panel(k: &VehicleConfig, lod: Lod, lo: P, hi: P, mat: Mat) -> Mesh 
 /// faceted one sits lower (as in the concept art).
 pub const fn roof_height(style: Style) -> i32 {
     match style {
-        Style::Round => 850,
-        Style::Angular => 780,
+        Style::Round => 950,
+        Style::Angular => 880,
     }
+}
+
+/// The wall of the turret on the `+Z` side as `(height, half width)` points from the ring up to the roof (the
+/// shell's rings; the recipe lays the team flank panels along it). The `Z` of a point is the wall's centre
+/// line: for the faceted turret the flat side between its two corner cuts.
+pub fn turret_wall(style: Style) -> Vec<(i32, i32)> {
+    match style {
+        Style::Round => vec![(330, 1200), (700, 1080), (roof_height(style), 840)],
+        Style::Angular => vec![(380, 1180), (640, 1120), (780, 950), (roof_height(style), 780)],
+    }
+}
+
+/// An eight-sided faceted outline (Veyran's turret): back at `-hx` with its two corners cut by `cut`, the sides
+/// run to `fx`, the nose to `fx + nose` (narrower by half). A wedge with more facets.
+pub fn facets(hx: i32, fx: i32, nose: i32, hz: i32, cut: i32) -> Vec<[i32; 2]> {
+    vec![
+        [-hx, -hz + cut],
+        [-hx + cut, -hz],
+        [fx, -hz],
+        [fx + nose, -hz / 2],
+        [fx + nose, hz / 2],
+        [fx, hz],
+        [-hx + cut, hz],
+        [-hx, hz - cut],
+    ]
 }
 
 /// The outlines of the turret roof for a style: the outer edge of the team band, its inner edge and the roof
@@ -92,8 +116,8 @@ pub fn turret_roof(style: Style) -> (Vec<[i32; 2]>, Vec<[i32; 2]>, i32) {
             roof_height(style),
         ),
         Style::Angular => (
-            wedge(900, 260, 460, 720),
-            wedge(740, 190, 380, 560),
+            facets(900, 260, 460, 720, 190),
+            facets(660, 170, 330, 470, 120),
             roof_height(style),
         ),
     }
@@ -110,24 +134,25 @@ pub fn cast_turret(k: &VehicleConfig, lod: Lod, style: Style) -> Mesh {
     let rings: Vec<(Vec<[i32; 2]>, i32)> = match style {
         Style::Round => vec![
             (shifted(&chamfer_rect(1450, 1100, c(420)), 150, 0), 0),
-            (shifted(&chamfer_rect(1560, 1200, c(450)), 150, 0), 300),
-            (shifted(&chamfer_rect(1440, 1080, c(430)), 150, 0), 640),
+            (shifted(&chamfer_rect(1560, 1200, c(450)), 150, 0), 330),
+            (shifted(&chamfer_rect(1440, 1080, c(430)), 150, 0), 700),
             (
                 shifted(&chamfer_rect(1130, 840, c(330)), 150, 0),
                 roof_height(style),
             ),
         ],
         Style::Angular => vec![
-            (wedge(1250, 650, 850, 1100), 0),
-            (wedge(1300, 600, 800, 1180), 360),
-            (wedge(1150, 450, 650, 1000), 720),
-            (wedge(950, 300, 500, 780), roof_height(style)),
+            (facets(1250, 650, 850, 1100, 300), 0),
+            (facets(1300, 600, 800, 1180, 330), 380),
+            (facets(1250, 520, 720, 1120, 300), 640),
+            (facets(1100, 420, 600, 950, 250), 780),
+            (facets(950, 300, 500, 780, 200), roof_height(style)),
         ],
     };
     let rings: Vec<_> = if lod.has(1) {
         rings
     } else {
-        vec![rings[0].clone(), rings[3].clone()]
+        vec![rings[0].clone(), rings[rings.len() - 1].clone()]
     };
     let bands = vec![PAINT; rings.len() - 1];
     loft(&rings, &bands, Some(PAINT), None)

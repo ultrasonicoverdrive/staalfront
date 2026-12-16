@@ -14,7 +14,7 @@
     id: "meridian_heavy_tank",
     concept: "factions/meridian/heavy_tank.png",
     tolerance_permille: 50,
-    lwh: (100, 58, 42),
+    lwh: (100, 58, 48),
     turret_x_permille: Some(-45),
     barrel_permille: Some(440),
     road_wheels: Some(6),

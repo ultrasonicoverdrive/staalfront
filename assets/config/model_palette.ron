@@ -61,4 +61,11 @@
     },
     // The base colour stored in the team material (the engine replaces it with the player colour).
     team_base: (235, 235, 235),
+    // The brown of the stowage on the likeness vehicles of set v6 (WP11.12j: bedrolls, tarps, packs, as in the
+    // concept art of the heavy tanks). Only the models that ask for it (Palette::materials_with_stowage) get
+    // the seventh slot; the painter treats it as a second paint (role paint3).
+    stowage: {
+        "meridian": (146, 92, 52),
+        "veyran": (140, 106, 72),
+    },
 )

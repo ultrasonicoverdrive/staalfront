@@ -5,7 +5,7 @@
 use super::config::VehicleConfig;
 use super::plain_box;
 use crate::kit::{Lod, Mesh, P, RECESS, lathe, lathe_x, seam_top};
-use crate::palette::slot::{ACCENT, METAL, PAINT, PAINT2, RUBBER};
+use crate::palette::slot::{ACCENT, METAL, PAINT, PAINT2, RUBBER, STOWAGE};
 
 /// An ammunition crate (low corner at `at`, the configured size): a plain box with a lid cross at level 0.
 pub fn crate_box(k: &VehicleConfig, lod: Lod, at: P) -> Mesh {
@@ -54,7 +54,7 @@ pub fn jerrycan(k: &VehicleConfig, lod: Lod, at: P) -> Mesh {
     m
 }
 
-/// A bedroll lying along `X` (its start at `at`, the axis through `at`'s `Y` and `Z`): a roll with two
+/// A bedroll (stowage brown) lying along `X` (its start at `at`, the axis through `at`'s `Y` and `Z`): a roll with two
 /// straps at level 0.
 pub fn bedroll(k: &VehicleConfig, lod: Lod, at: P) -> Mesh {
     let rule = k.rule("bedroll");
@@ -66,9 +66,9 @@ pub fn bedroll(k: &VehicleConfig, lod: Lod, at: P) -> Mesh {
     let mut m = lathe_x(
         &[(r, 0), (r, len)],
         segs,
-        &[PAINT2],
-        Some(PAINT2),
-        Some(PAINT2),
+        &[STOWAGE],
+        Some(STOWAGE),
+        Some(STOWAGE),
     );
     if lod.has(0) {
         for f in [2, 8] {
@@ -109,14 +109,14 @@ pub fn drum(k: &VehicleConfig, lod: Lod, at: P) -> Mesh {
     .moved(at)
 }
 
-/// A tarp lying over stowage: a thin sheet of `size` (X, Z) with a fold along its middle at level 0 (low
+/// A tarp (stowage brown) lying over stowage: a thin sheet of `size` (X, Z) with a fold along its middle at level 0 (low
 /// corner at `at`).
 pub fn tarp(k: &VehicleConfig, lod: Lod, at: P, size: (i32, i32)) -> Mesh {
     if !k.rule("tarp").on(lod) {
         return Mesh::new();
     }
     let t = k.stowage.tarp_mm;
-    let mut m = plain_box(at, [at[0] + size.0, at[1] + t, at[2] + size.1], PAINT);
+    let mut m = plain_box(at, [at[0] + size.0, at[1] + t, at[2] + size.1], STOWAGE);
     if lod.has(0) {
         m.add(plain_box(
             [at[0] + size.0 / 8, at[1] + t, at[2] + size.1 * 2 / 5],
@@ -125,7 +125,7 @@ pub fn tarp(k: &VehicleConfig, lod: Lod, at: P, size: (i32, i32)) -> Mesh {
                 at[1] + t * 2,
                 at[2] + size.1 * 3 / 5,
             ],
-            PAINT,
+            STOWAGE,
         ));
     }
     m

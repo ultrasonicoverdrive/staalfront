@@ -346,8 +346,8 @@ fn the_heavy_tanks_keep_the_node_tree_and_anchors_of_set_v5() {
 fn the_heavy_tanks_are_inside_the_triangle_budget_and_pinned() {
     let (b0, b1, b2) = kit().budget;
     let [m, v] = tanks();
-    assert_eq!(m.triangles(), [3940, 950, 110], "meridian");
-    assert_eq!(v.triangles(), [3886, 886, 120], "veyran");
+    assert_eq!(m.triangles(), [3908, 970, 110], "meridian");
+    assert_eq!(v.triangles(), [3786, 950, 132], "veyran");
     for t in [m.triangles(), v.triangles()] {
         assert!(
             t[0] < b0 as usize && t[1] < b1 as usize && t[2] < b2 as usize,
