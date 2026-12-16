@@ -36,6 +36,16 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
+# WP11.16: the dev and test profiles are optimised, so the long simulation tests (the save,
+# economy and replay runs of sf_headless, the sf_game lib) take seconds instead of minutes.
+# `debug-assertions` and `overflow-checks` stay on (the dev default), so the determinism checks
+# and the arithmetic panics still run; `cfg(debug_assertions)` code is unchanged.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
 # The model generator bakes ambient occlusion by ray casting (WP11.6a); unoptimised it takes
 # minutes per run, and its pin test runs it in every `cargo test`.
 [profile.dev.package.sf_model_gen]
