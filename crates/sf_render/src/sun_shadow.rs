@@ -55,6 +55,24 @@ impl SunShadow {
     }
 }
 
+/// The contact blobs as they are drawn next to the sun shadow (WP11.11c): with the sun shadow on,
+/// each one's opacity times `blob_factor`; with it off, unchanged (`None` is returned, draw them as
+/// given). `out` is reused.
+pub fn blobs_under_the_sun<'a>(
+    sun: Option<&SunShadow>,
+    blobs: &[crate::shadow::ShadowInstance],
+    out: &'a mut Vec<crate::shadow::ShadowInstance>,
+) -> Option<&'a [crate::shadow::ShadowInstance]> {
+    let factor = sun?.map.blob_factor;
+    out.clear();
+    out.extend(blobs.iter().map(|b| {
+        let mut b = *b;
+        b.centre[3] *= factor;
+        b
+    }));
+    Some(&out[..])
+}
+
 /// Where the shadow map lies this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LightFrame {

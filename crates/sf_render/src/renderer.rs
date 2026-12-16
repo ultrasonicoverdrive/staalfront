@@ -1434,18 +1434,12 @@ impl Renderer {
     /// While the sun shadow is on (WP11.11c) their opacity is multiplied by `blob_factor` of
     /// `light_look.ron`: they stay as a weaker darkening of the ground right under the unit.
     pub fn set_shadows(&mut self, shadows: &[crate::shadow::ShadowInstance]) {
-        let factor = self.sun.map_or(1.0, |s| s.map.blob_factor);
-        let shadows = if factor == 1.0 {
-            shadows
-        } else {
-            self.shadow_scratch.clear();
-            self.shadow_scratch.extend(shadows.iter().map(|s| {
-                let mut s = *s;
-                s.centre[3] *= factor;
-                s
-            }));
-            &self.shadow_scratch[..]
-        };
+        let shadows = crate::sun_shadow::blobs_under_the_sun(
+            self.sun.as_ref(),
+            shadows,
+            &mut self.shadow_scratch,
+        )
+        .unwrap_or(shadows);
         fill_instances(
             &self.gpu,
             &mut self.allocs,

@@ -1091,7 +1091,7 @@ One frame of `sf_render::Renderer::draw` is four steps, in this order:
 
 Screenshots (`--shots`, `capture_next_frame`, `render_to_image_with`) read the frame after step 4, so they show
 the final graded picture. GPU timestamps (`gpu_timer.rs`) are written at the start, after step 1, after step 2
-and at the end; the F1 panel shows scene, grade and whole-frame milliseconds. Rules and numbers:
+and at the end (since WP11.11c also after the sun shadow pass that comes before step 1, see below); the F1 panel shows scene, grade and whole-frame milliseconds. Rules and numbers:
 `docs/rules/grade_look.md`.
 
 ### The light (WP11.11b)
@@ -1107,3 +1107,17 @@ not use the light and keep their own colours. The other shaders still declare th
 `Globals`, which a bigger buffer satisfies. The light is a preset of `assets/config/light_look.ron`
 (`sf_data::light_look`, rules in `docs/rules/light_look.md`); `Renderer::set_lighting` takes it from the next
 frame on, `Renderer::headless` starts with `Lighting::default()` (the light of every golden).
+
+### The sun shadow map (WP11.11c)
+
+Before the scene pass comes a **sun shadow pass** when the shadow is on (`Renderer::set_sun_shadow`; off is
+the renderer's default, the game turns it on, `--shadows off` and the F1 panel switch it). It draws the static
+meshes and the units of the frame once more, depth only, into one `Depth32Float` map (side from
+`light_look.ron`, 2048), with the vertex stages of `scene.wgsl` and a second globals buffer whose `view_proj`
+is the sun's (`sun_shadow::fit`: the camera footprint on the ground seen from the sun, its side in 16 m steps,
+its centre snapped to whole texels). `Globals` grew to 224 bytes: `shadow_view_proj` and `shadow` (strength,
+filter spacing, texel, normal offset); group 0 gained the map (binding 1) and a comparison sampler (binding 2).
+`scene.wgsl` and `terrain.wgsl` multiply the sun term by `sun_visibility` (3 x 3 comparison taps); with the
+shadow off it is exactly 1, so the older goldens keep their bits. The GPU timer writes five stamps since
+WP11.11c (start, after the sun shadow pass, after the scene pass, after the grade pass, end); the F1 GPU line
+and `--bench` show the sun shadow pass separately. Rules and numbers: `docs/rules/shadow_look.md`.

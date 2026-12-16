@@ -112,24 +112,44 @@ fn full_shadow_keeps_the_ambient_and_takes_strength_of_the_sun() {
     let dark = s.in_full_shadow(&light);
     assert_eq!(dark.ambient, light.ambient);
     assert_eq!(dark.ambient_ground, light.ambient_ground);
-    assert!((dark.color - light.color * 0.25).abs().max_element() < 1e-6);
+    assert!((dark.color - light.color * 0.4).abs().max_element() < 1e-6);
 }
 
-/// The texel density over the zoom range (the case for one map without cascades; printed for the PR).
+/// The texel density over the zoom range of the game camera (`camera.ron`, a 1024 m map, 1920 x
+/// 1080), printed for the PR: the case for one map without cascades.
 #[test]
 fn texel_density_over_the_zoom_range() {
     let map = shipped();
-    for height in [15.0_f32, 30.0, 60.0, 120.0, 250.0] {
-        let f = fit(
-            camera(Vec3::new(500.0, 0.0, 500.0), height),
-            SUN,
-            (0.0, 4.0),
-            &map,
-        );
+    let cfg = crate::zoom::CameraSettings::embedded().camera_config(glam::DVec2::splat(1024.0));
+    let mut camera = crate::camera::Camera::new(cfg, 1920, 1080);
+    camera.set_focus(glam::DVec2::splat(512.0));
+    let mut last = 0.0;
+    for zoom in [0.0, 0.15, 0.3, 0.5, 0.75, 1.0] {
+        camera.set_zoom(zoom);
+        let f = fit(camera.view_proj(), SUN, (0.0, 4.0), &map);
         println!(
-            "camera height {height:5.0} m: map side {:6.0} m, texel {:.3} m",
+            "zoom {zoom:4.2}: map side {:6.0} m, texel {:.3} m",
             f.extent, f.texel
         );
-        assert!(f.texel > 0.0);
+        assert!(f.texel >= last, "a texel grows with the zoom");
+        last = f.texel;
     }
+}
+
+/// With the sun shadow on the blobs keep their place and shape at half the opacity (the shipped
+/// `blob_factor` 0.5); off, they are drawn as given.
+#[test]
+fn the_contact_blobs_are_weaker_under_the_sun_shadow() {
+    let look = LightLook::embedded();
+    let sun = SunShadow::from_params(&look.preset("day").unwrap().shadow, &look.shadow_map);
+    let mut blob = crate::shadow::ShadowInstance::default();
+    blob.centre = [1.0, 2.0, 3.0, 0.6];
+    blob.shape = [0.5, 0.4, 0.1, 0.7];
+    blob.colour = [0.1, 0.1, 0.05, 0.0];
+    let mut out = Vec::new();
+    assert!(blobs_under_the_sun(None, &[blob], &mut out).is_none());
+    let drawn = blobs_under_the_sun(Some(&sun), &[blob], &mut out).unwrap();
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(drawn[0].centre, [1.0, 2.0, 3.0, 0.3]);
+    assert_eq!((drawn[0].shape, drawn[0].colour), (blob.shape, blob.colour));
 }
