@@ -715,10 +715,7 @@ fn every_file_passes_the_checker_with_only_the_known_warnings() {
         assert_ne!(r.status(), Status::Fail, "{stem}: {:#?}", r.findings);
         for f in &r.findings {
             assert_eq!(f.severity, Severity::Warn, "{stem}: {f:?}");
-            assert!(
-                ["ground", "lod-size"].contains(&f.rule),
-                "{stem}: {f:?}"
-            );
+            assert!(["ground", "lod-size"].contains(&f.rule), "{stem}: {f:?}");
             warnings += 1;
         }
     }

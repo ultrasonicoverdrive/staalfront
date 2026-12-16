@@ -412,7 +412,8 @@ pub fn stone_wall(cx: &Ctx) -> Mesh {
 }
 
 /// A heap of broken stone: `n` chipped stones thrown over `rx` by `rz`, up to `h` high, sizes `lo` to `hi` (half
-/// sizes, mm), under a seed.
+/// sizes, mm), under a seed. The arguments are the columns of the RON rows that call it.
+#[allow(clippy::too_many_arguments)]
 pub fn heap(
     cx: &Ctx,
     centre: P,
