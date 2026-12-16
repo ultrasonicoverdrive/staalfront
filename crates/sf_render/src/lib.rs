@@ -78,6 +78,7 @@ pub mod skin;
 mod skin_gpu;
 pub use skin_gpu::AnimationStats;
 pub mod style;
+pub mod sun_shadow;
 pub mod terrain;
 mod terrain_gpu;
 pub mod terrain_photo;

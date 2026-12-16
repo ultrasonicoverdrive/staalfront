@@ -116,6 +116,9 @@ pub struct Options {
     /// `--light NAME`: start with this preset of `light_look.ron` instead of the one the match file
     /// names or the file's `active` one (WP11.11b). The grade follows the light unless `--grade` names one.
     pub light: Option<String>,
+    /// `--shadows on|off`: the sun shadow map (WP11.11c); on unless `off` is given. The F1 panel
+    /// switches it too.
+    pub shadows: bool,
     /// `--fight` (sandbox scene): at the start every armed mobile unit of each side is sent on attack-move
     /// to the other side's base, so the sandbox fights without anyone giving an order (WP5.5): to see
     /// shots, deaths, wrecks and rubble in the viewer. Without it the sides stand still, out of reach.
@@ -233,6 +236,7 @@ impl Options {
             shots_zooms: None,
             grade: None,
             light: None,
+            shadows: true,
             fight: false,
             harvest: false,
             anim_trial: false,
@@ -437,6 +441,12 @@ impl Options {
                 }
                 "--grade" => o.grade = value(&mut o.warnings),
                 "--light" => o.light = value(&mut o.warnings),
+                "--shadows" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.shadows = true,
+                    Some("off") => o.shadows = false,
+                    Some(v) => o.warnings.push(format!("--shadows {v}: expected on or off")),
+                    None => {}
+                },
                 "--shots-tick" => {
                     if let Some(v) = value(&mut o.warnings) {
                         match v.parse() {
@@ -642,6 +652,15 @@ mod tests {
             parse(Preset::Game, "--grade dusk").grade.as_deref(),
             Some("dusk")
         );
+    }
+
+    #[test]
+    fn shadows_are_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").shadows);
+        assert!(!parse(Preset::Game, "--shadows off").shadows);
+        assert!(parse(Preset::Game, "--shadows on").shadows);
+        let o = parse(Preset::Game, "--shadows maybe");
+        assert!(o.shadows && o.warnings.iter().any(|w| w.contains("--shadows")));
     }
 
     #[test]

@@ -284,6 +284,11 @@ pub struct Globals {
     pub ambient_ground: [f32; 4],
     /// x: team colour saturation, y: team colour brightness factor (WP11.11b).
     pub team: [f32; 4],
+    /// World to the sun shadow map's clip space (WP11.11c); unused while `shadow[0]` is 0.
+    pub shadow_view_proj: [[f32; 4]; 4],
+    /// The sun shadow (WP11.11c): x strength (0 = off, the shaders then skip the map), y filter tap
+    /// spacing in texels, z one texel in map units (1 / size), w normal offset in metres.
+    pub shadow: [f32; 4],
 }
 
 impl Globals {
@@ -296,6 +301,8 @@ impl Globals {
             ambient: lighting.ambient.extend(0.0).to_array(),
             ambient_ground: lighting.ambient_ground.extend(0.0).to_array(),
             team: [lighting.team_saturation, lighting.team_value, 0.0, 0.0],
+            shadow_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
+            shadow: [0.0; 4],
         }
     }
 }

@@ -482,6 +482,8 @@ pub struct Runner {
     grade: crate::grade_state::GradeState,
     /// The light in force and its file (WP11.11b); presentation only.
     light: crate::light_state::LightState,
+    /// The sun shadow map is on (WP11.11c): `--shadows`, switched by the F1 panel.
+    sun_shadows: bool,
     /// `--grade` named a preset: the light no longer chooses the grade.
     grade_pinned: bool,
     /// GPU time of the newest finished frame, for the F1 panel (WP11.11a).
@@ -790,6 +792,7 @@ impl Runner {
             terrain_photo: None,
             grade: look.0,
             light: look.1,
+            sun_shadows: options.shadows,
             grade_pinned: options.grade.is_some(),
             gpu_passes: None,
             fog_applied: crate::fog_view::FogApplied::default(),
@@ -1196,6 +1199,7 @@ impl Runner {
             terrain_photo: _,
             grade: _,
             light: _,
+            sun_shadows: _,
             grade_pinned: _,
             gpu_passes: _,
         } = fresh;
@@ -2403,6 +2407,11 @@ impl Runner {
         self.camera.set_viewport(self.viewport.0, self.viewport.1);
     }
 
+    /// The sun shadow to draw (WP11.11c): the one of the light in force, or `None` when switched off.
+    fn sun_shadow(&self) -> Option<sf_render::sun_shadow::SunShadow> {
+        self.sun_shadows.then(|| self.light.sun_shadow())
+    }
+
     /// What the F1 panels show this frame.
     fn panel_data(&self, ctx: &Context) -> PanelData {
         let stats = ctx.frame_stats();
@@ -2432,6 +2441,7 @@ impl Runner {
             gpu: self.gpu_passes,
             grade: self.grade.name().to_owned(),
             light: self.light.name().to_owned(),
+            sun_shadows: self.sun_shadows,
             storage: self
                 .snap
                 .storage()
@@ -2633,12 +2643,22 @@ impl Runner {
             println!("colour grade: {} (of the light)", self.grade.name());
             grade_changed = true;
         }
+        // The sun shadow (WP11.11c): the panel's switch.
+        let shadows_switched = std::mem::take(&mut self.debug.state.shadows_toggle);
+        if shadows_switched {
+            self.sun_shadows = !self.sun_shadows;
+            println!("sun shadows: {}", if self.sun_shadows { "on" } else { "off" });
+        }
+        let sun_shadow = self.sun_shadow();
         if let Some(renderer) = &mut self.renderer {
             if grade_changed {
                 renderer.set_grade(*self.grade.params());
             }
             if light_changed {
                 renderer.set_lighting(self.light.lighting());
+            }
+            if light_changed || shadows_switched {
+                renderer.set_sun_shadow(sun_shadow);
             }
         }
         let mut camera_changed = None;
@@ -3356,6 +3376,7 @@ impl App for Runner {
                 renderer.set_scene(&self.scene_markers());
                 renderer.set_grade(*self.grade.params());
                 renderer.set_lighting(self.light.lighting());
+                renderer.set_sun_shadow(self.sun_shadow());
                 self.grade
                     .watch(ctx.assets().root().join("config/grade_look.ron"));
                 self.light

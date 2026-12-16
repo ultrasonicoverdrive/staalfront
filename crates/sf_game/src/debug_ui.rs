@@ -104,6 +104,8 @@ pub struct PanelData {
     pub grade: String,
     /// Name of the light in force (WP11.11b).
     pub light: String,
+    /// Whether the sun shadow is on (WP11.11c).
+    pub sun_shadows: bool,
 }
 
 /// The simulation thread as the F1 panel shows it (WP1.15).
@@ -169,6 +171,9 @@ pub struct PanelState {
     /// The button "next light" was pressed (WP11.11b): the game takes the next preset of
     /// `light_look.ron` (and the grade that goes with it) and clears this.
     pub light_next: bool,
+    /// The button that switches the sun shadow (WP11.11c) was pressed: the game switches it and
+    /// clears this.
+    pub shadows_toggle: bool,
 }
 
 impl PanelState {
@@ -183,6 +188,7 @@ impl PanelState {
             unit_display: UnitDisplay::Auto,
             grade_next: false,
             light_next: false,
+            shadows_toggle: false,
         }
     }
 }
@@ -502,6 +508,19 @@ fn view_toggles(ui: &mut egui::Ui, data: &PanelData, state: &mut PanelState) {
             .clicked()
         {
             state.light_next = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(format!(
+            "Sun shadows: {}",
+            if data.sun_shadows { "on" } else { "off" }
+        ));
+        if ui
+            .button("switch")
+            .on_hover_text("Switches the sun shadow map (light_look.ron, docs/rules/shadow_look.md) on or off. `--shadows off` starts without it.")
+            .clicked()
+        {
+            state.shadows_toggle = true;
         }
     });
     ui.horizontal(|ui| {

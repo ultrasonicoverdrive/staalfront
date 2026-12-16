@@ -24,10 +24,43 @@ struct Globals {
     ambient: vec4<f32>,
     ambient_ground: vec4<f32>,
     // x: saturation of the team colour in the world, y: its brightness factor (WP11.11b).
-    team: vec4<f32>,
+        team: vec4<f32>,
+    // The sun shadow (WP11.11c, sf_render::sun_shadow): world to the shadow map's clip space, and
+    // x strength (0 = off), y filter tap spacing in texels, z one texel (1 / size), w normal offset (m).
+    shadow_view_proj: mat4x4<f32>,
+    shadow: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
+
+// The sun shadow map (WP11.11c) and its comparison sampler (LessEqual, linear: each tap is a 2 x 2
+// filter of its own). A 1 x 1 map stands in while the shadow is off.
+@group(0) @binding(1) var sun_shadow_map: texture_depth_2d;
+@group(0) @binding(2) var sun_shadow_sampler: sampler_comparison;
+
+// How much of the sun reaches `world` (normal `n`), 0..1, times the preset's strength: 1 - strength
+// in full shadow, exactly 1 where the map is off or the point lies outside it. Keep scene.wgsl and
+// terrain.wgsl in step (the CPU copy of full shadow is sf_render::sun_shadow::SunShadow::in_full_shadow).
+fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (globals.shadow.x <= 0.0) {
+        return 1.0;
+    }
+    let c = globals.shadow_view_proj * vec4<f32>(world + n * globals.shadow.w, 1.0);
+    let p = c.xyz / c.w;
+    let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0 || p.z < 0.0) {
+        return 1.0;
+    }
+    let step = globals.shadow.y * globals.shadow.z;
+    var sum = 0.0;
+    for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+            let o = vec2<f32>(f32(i), f32(j)) * step;
+            sum = sum + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + o, p.z);
+        }
+    }
+    return 1.0 - globals.shadow.x * (1.0 - sum / 9.0);
+}
 
 // The team colour as the world shows it (WP11.11b): saturation about the luminance, then the
 // brightness factor. At saturation 1 and factor 1 it is the colour itself, bit for bit. Keep in
@@ -81,6 +114,8 @@ struct VertexOut {
     // `weight`: it is the same for every vertex of an instance, so the exact value
     // reaches the fragment, never an interpolation of equal values.
     @location(5) @interpolate(flat) player: vec3<f32>,
+    // World position, for the sun shadow (WP11.11c).
+    @location(6) world: vec3<f32>,
 };
 
 // Threshold of the pixel in the 8x8 Bayer ordering, in (0, 1). The same
@@ -98,7 +133,9 @@ fn dither_threshold(pixel: vec2<f32>) -> f32 {
 fn vs_main(in: VertexIn) -> VertexOut {
     let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
     var out: VertexOut;
+    // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
     out.clip = globals.view_proj * model * vec4<f32>(in.position, 1.0);
+    out.world = (model * vec4<f32>(in.position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
     let team_colour = mute_team(in.color.rgb);
     out.color = mix(in.material.rgb, team_colour, in.material.a);
@@ -140,7 +177,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Written as ground + (sky - ground) * h so that equal colours give exactly that colour.
     let hemi = n.y * 0.5 + 0.5;
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
-    let lit = ambient + globals.light_color.rgb * diffuse;
+    let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(in.world, n));
     return vec4<f32>(albedo * lit, 1.0);
 }
 
@@ -216,7 +253,9 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     // (pinned by skinning.rs `a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour`).
     let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
     var out: VertexOut;
+    // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
     out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
+    out.world = (model * vec4<f32>(position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     let team_colour = mute_team(in.color.rgb);
     out.color = mix(in.material.rgb, team_colour, in.material.a);

@@ -1,7 +1,8 @@
 //! GPU frame time from timestamp queries (WP1.14, `sf_demo --bench`).
 //!
-//! Four timestamps are written per frame (WP11.11a): at the start, after the scene pass, after the
-//! grade pass and at the end (UI and overlay passes included). They are resolved into a buffer, copied into one of a
+//! Five timestamps are written per frame (WP11.11a, WP11.11c): at the start, after the sun shadow pass
+//! (written also when there is none), after the scene pass, after the grade pass and at the end (UI
+//! and overlay passes included). They are resolved into a buffer, copied into one of a
 //! few read-back buffers and mapped without waiting: the result of a frame
 //! shows up two or three frames later, when [`GpuTimer::poll`] finds the
 //! mapping done. Nothing here ever blocks on the GPU, so measuring does not
@@ -32,8 +33,9 @@ struct Slot {
     tag: u64,
 }
 
-/// Number of timestamps per frame: start, after the scene pass, after the grade pass, end.
-const STAMPS: u32 = 4;
+/// Number of timestamps per frame: start, after the sun shadow pass, after the scene pass, after the
+/// grade pass, end.
+const STAMPS: u32 = 5;
 const BYTES: u64 = STAMPS as u64 * 8;
 
 /// GPU time of one frame and of its two main passes, in milliseconds.
@@ -41,8 +43,10 @@ const BYTES: u64 = STAMPS as u64 * 8;
 pub struct PassTimes {
     /// Start to end of the frame's commands (scene, grade, icons, UI, overlay).
     pub frame_ms: f64,
-    /// Start to the end of the scene pass: the scene pass itself and whatever was recorded before
-    /// it in the frame (the overlay's buffer uploads).
+    /// Start to the end of the sun shadow pass (WP11.11c): that pass and whatever was recorded before
+    /// it in the frame (the overlay's buffer uploads); about 0 while the sun shadow is off.
+    pub shadow_ms: f64,
+    /// The scene pass (from the end of the sun shadow pass).
     pub scene_ms: f64,
     /// The grade pass (the full-screen pass from the HDR target to the frame).
     pub post_ms: f64,
@@ -107,7 +111,8 @@ impl GpuTimer {
         Some(slot)
     }
 
-    /// Write timestamp `index` (1 = after the scene pass, 2 = after the grade pass) of a frame that
+    /// Write timestamp `index` (1 = after the sun shadow pass, 2 = after the scene pass, 3 = after the
+    /// grade pass) of a frame that
     /// [`Self::begin`] gave a slot.
     pub fn mark(&self, encoder: &mut wgpu::CommandEncoder, index: u32) {
         debug_assert!((1..STAMPS - 1).contains(&index));
@@ -157,7 +162,7 @@ impl GpuTimer {
                     b.copy_from_slice(&range[i * 8..i * 8 + 8]);
                     u64::from_le_bytes(b)
                 };
-                let (start, end) = (word(0), word(3));
+                let (start, end) = (word(0), word(4));
                 let ms =
                     |a: u64, b: u64| b.saturating_sub(a) as f64 * f64::from(self.period_ns) / 1e6;
                 if end > start {
@@ -165,8 +170,9 @@ impl GpuTimer {
                         slot.tag,
                         PassTimes {
                             frame_ms: ms(start, end),
-                            scene_ms: ms(start, word(1)),
-                            post_ms: ms(word(1), word(2)),
+                            shadow_ms: ms(start, word(1)),
+                            scene_ms: ms(word(1), word(2)),
+                            post_ms: ms(word(2), word(3)),
                         },
                     ));
                 }

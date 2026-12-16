@@ -18,7 +18,11 @@ struct Globals {
     light_color: vec4<f32>,
     ambient: vec4<f32>,
     ambient_ground: vec4<f32>,
-    team: vec4<f32>,
+        team: vec4<f32>,
+    // The sun shadow (WP11.11c, sf_render::sun_shadow): world to the shadow map's clip space, and
+    // x strength (0 = off), y filter tap spacing in texels, z one texel (1 / size), w normal offset (m).
+    shadow_view_proj: mat4x4<f32>,
+    shadow: vec4<f32>,
 };
 
 struct TerrainParams {
@@ -76,6 +80,35 @@ struct TerrainParams {
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
+
+// The sun shadow map (WP11.11c) and its comparison sampler (LessEqual, linear: each tap is a 2 x 2
+// filter of its own). A 1 x 1 map stands in while the shadow is off.
+@group(0) @binding(1) var sun_shadow_map: texture_depth_2d;
+@group(0) @binding(2) var sun_shadow_sampler: sampler_comparison;
+
+// How much of the sun reaches `world` (normal `n`), 0..1, times the preset's strength: 1 - strength
+// in full shadow, exactly 1 where the map is off or the point lies outside it. Keep scene.wgsl and
+// terrain.wgsl in step (the CPU copy of full shadow is sf_render::sun_shadow::SunShadow::in_full_shadow).
+fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (globals.shadow.x <= 0.0) {
+        return 1.0;
+    }
+    let c = globals.shadow_view_proj * vec4<f32>(world + n * globals.shadow.w, 1.0);
+    let p = c.xyz / c.w;
+    let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0 || p.z < 0.0) {
+        return 1.0;
+    }
+    let step = globals.shadow.y * globals.shadow.z;
+    var sum = 0.0;
+    for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+            let o = vec2<f32>(f32(i), f32(j)) * step;
+            sum = sum + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + o, p.z);
+        }
+    }
+    return 1.0 - globals.shadow.x * (1.0 - sum / 9.0);
+}
 @group(1) @binding(0) var materials: texture_2d_array<f32>;
 @group(1) @binding(1) var material_sampler: sampler;
 @group(1) @binding(2) var cell_index: texture_2d<u32>;
@@ -98,6 +131,8 @@ struct VertexOut {
     @location(0) normal: vec3<f32>,
     @location(1) world_xz: vec2<f32>,
     @location(2) @interpolate(flat) lod: u32,
+    // Height of the surface, for the sun shadow (WP11.11c).
+    @location(3) world_y: f32,
 };
 
 // Debug tint per level (linear light): red, orange, yellow, green, blue, purple.
@@ -119,6 +154,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.clip = globals.view_proj * vec4<f32>(in.position, 1.0);
     out.normal = in.normal;
     out.world_xz = in.position.xz;
+    out.world_y = in.position.y;
     out.lod = in.lod;
     return out;
 }
@@ -307,7 +343,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Hemisphere ambient (WP11.11b), as in scene.wgsl.
     let hemi = n.y * 0.5 + 0.5;
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
-    let lit = ambient + globals.light_color.rgb * diffuse;
+    let world = vec3<f32>(in.world_xz.x, in.world_y, in.world_xz.y);
+    let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(world, n));
     var color = albedo * lit;
     if (params.fog_on != 0u) {
         // Texel centres are the cell centres, so the bilinear filter ramps across the cell borders;

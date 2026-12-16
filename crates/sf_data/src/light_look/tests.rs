@@ -171,3 +171,47 @@ fn the_cycle_visits_every_preset_and_comes_back() {
     assert_eq!(seen, ["day", "overcast", "dusk", "neutral", "day"]);
     assert_eq!(look.next_name("nowhere"), "neutral");
 }
+
+// WP11.11c: the sun shadow numbers of the shipped file, as literals.
+#[test]
+fn the_shipped_sun_shadows_are_pinned() {
+    let look = LightLook::embedded();
+    let m = look.shadow_map;
+    assert_eq!(m.size, 2048);
+    assert_eq!(m.depth_bias, 2);
+    assert_eq!(m.slope_bias, 2.0);
+    assert_eq!(m.normal_offset, 1.5);
+    assert_eq!(m.caster_height, 40.0);
+    assert_eq!(m.extent_step, 16.0);
+    assert_eq!(m.blob_factor, 0.5);
+    let s = |n: &str| {
+        let p = look.preset(n).unwrap().shadow;
+        (p.strength, p.softness)
+    };
+    assert_eq!(s("neutral"), (0.7, 1.0));
+    assert_eq!(s("day"), (0.75, 1.0));
+    assert_eq!(s("overcast"), (0.35, 3.0));
+    assert_eq!(s("dusk"), (0.7, 1.5));
+    // Overcast is the weak, soft one; day the crisp one.
+    assert!(s("overcast").0 < s("day").0 && s("overcast").1 > s("day").1);
+}
+
+#[test]
+fn sun_shadow_numbers_out_of_range_are_refused() {
+    let bad = |from: &str, to: &str| {
+        let text = EMBEDDED_LIGHT_LOOK.replacen(from, to, 1);
+        assert_ne!(text, EMBEDDED_LIGHT_LOOK, "{from}");
+        LightLook::parse(&text).unwrap_err()
+    };
+    assert!(bad("size: 2048", "size: 2000").contains("size"));
+    assert!(bad("depth_bias: 2,", "depth_bias: -1,").contains("depth_bias"));
+    assert!(bad("slope_bias: 2.0", "slope_bias: 9.0").contains("slope_bias"));
+    assert!(bad("normal_offset: 1.5", "normal_offset: 5.0").contains("normal_offset"));
+    assert!(bad("caster_height: 40.0", "caster_height: 0.5").contains("caster_height"));
+    assert!(bad("extent_step: 16.0", "extent_step: 65.0").contains("extent_step"));
+    assert!(bad("blob_factor: 0.5", "blob_factor: 1.5").contains("blob_factor"));
+    let e = bad("strength: 0.75", "strength: 1.25");
+    assert!(e.contains("day") && e.contains("strength"), "{e}");
+    let e = bad("softness: 3.0", "softness: 0.25");
+    assert!(e.contains("overcast") && e.contains("softness"), "{e}");
+}

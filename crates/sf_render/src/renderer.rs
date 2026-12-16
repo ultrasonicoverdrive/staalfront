@@ -146,6 +146,11 @@ pub struct DrawStats {
     pub skinned_draw_calls: u32,
     /// Instances drawn by those calls (also in `dynamic_instances`).
     pub skinned_instances: u32,
+    /// Draw calls of the sun shadow pass (WP11.11c): every static mesh, rigid and skinned unit mesh
+    /// once more into the shadow map; 0 while the sun shadow is off.
+    pub sun_shadow_draw_calls: u32,
+    /// Instances drawn into the shadow map by those calls.
+    pub sun_shadow_instances: u32,
 }
 
 impl DrawStats {
@@ -157,6 +162,7 @@ impl DrawStats {
             + self.cell_overlay_draw_calls
             + self.effect_draw_calls
             + self.shadow_draw_calls
+            + self.sun_shadow_draw_calls
     }
 }
 
@@ -218,6 +224,19 @@ pub struct Renderer {
     /// terrain and before the models.
     shadow_pipeline: wgpu::RenderPipeline,
     shadows: DynamicInstances,
+    /// The contact shadows as given, scaled by `blob_factor` while the sun shadow is on (reused).
+    shadow_scratch: Vec<crate::shadow::ShadowInstance>,
+    /// The sun shadow in force (WP11.11c); `None` = off, the renderer's default.
+    sun: Option<crate::sun_shadow::SunShadow>,
+    /// Its map, light globals and caster pipelines, made by [`Renderer::set_sun_shadow`].
+    sun_gpu: Option<crate::sun_shadow::SunShadowGpu>,
+    /// The 1 x 1 map bound while the sun shadow is off, and the comparison sampler.
+    sun_dummy_view: wgpu::TextureView,
+    sun_sampler: wgpu::Sampler,
+    /// Layout of the light's globals (binding 0 only) for the caster pipelines.
+    light_layout: wgpu::BindGroupLayout,
+    /// The lowest and highest ground height of the terrain (metres), for fitting the map.
+    ground_range: (f32, f32),
     camera: PlaceholderCamera,
     /// When set, replaces the placeholder camera (see [`Renderer::set_view_proj`]).
     view_proj: Option<Mat4>,
@@ -461,6 +480,38 @@ impl Renderer {
         let device = &gpu.device;
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("globals layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                // The sun shadow map and its comparison sampler (WP11.11c).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+        let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("light globals layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -472,6 +523,8 @@ impl Renderer {
                 count: None,
             }],
         });
+        let sun_dummy_view = crate::sun_shadow::map_texture(device, 1);
+        let sun_sampler = crate::sun_shadow::compare_sampler(device);
         let mut materials = crate::material_gpu::Materials::new(device, &gpu.queue);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
@@ -501,14 +554,13 @@ impl Renderer {
             contents: bytemuck::bytes_of(&Globals::new(camera.view_proj(aspect(size)), &lighting)),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("globals bind group"),
-            layout: &bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals.as_entire_binding(),
-            }],
-        });
+        let bind_group = globals_bind_group(
+            device,
+            &bind_group_layout,
+            &globals,
+            &sun_dummy_view,
+            &sun_sampler,
+        );
 
         // Strategic icons: a second small uniform (viewport and icon sizes)
         // next to the shared globals.
@@ -688,6 +740,13 @@ impl Renderer {
             effect_count: 0,
             shadow_pipeline,
             shadows: DynamicInstances::default(),
+            shadow_scratch: Vec::new(),
+            sun: None,
+            sun_gpu: None,
+            sun_dummy_view,
+            sun_sampler,
+            light_layout,
+            ground_range: (0.0, 0.0),
             camera,
             view_proj: None,
             lighting,
@@ -1371,7 +1430,22 @@ impl Renderer {
 
     /// Replace the frame's contact shadows (WP11.7a): drawn in one call after the terrain and before the
     /// models. [`Renderer::upload_units`] sets them from the instancer.
+    ///
+    /// While the sun shadow is on (WP11.11c) their opacity is multiplied by `blob_factor` of
+    /// `light_look.ron`: they stay as a weaker darkening of the ground right under the unit.
     pub fn set_shadows(&mut self, shadows: &[crate::shadow::ShadowInstance]) {
+        let factor = self.sun.map_or(1.0, |s| s.map.blob_factor);
+        let shadows = if factor == 1.0 {
+            shadows
+        } else {
+            self.shadow_scratch.clear();
+            self.shadow_scratch.extend(shadows.iter().map(|s| {
+                let mut s = *s;
+                s.centre[3] *= factor;
+                s
+            }));
+            &self.shadow_scratch[..]
+        };
         fill_instances(
             &self.gpu,
             &mut self.allocs,
@@ -1379,6 +1453,103 @@ impl Renderer {
             "shadow instances",
             shadows,
         );
+    }
+
+    /// Turn the sun shadow on with these numbers, or off with `None` (WP11.11c,
+    /// `docs/rules/shadow_look.md`). Off is the default: every picture is then the one from before
+    /// WP11.11c, bit for bit. The map and the caster pipelines are made again only when the map's
+    /// size or bias changed.
+    pub fn set_sun_shadow(&mut self, sun: Option<crate::sun_shadow::SunShadow>) {
+        let rebuild = match (&sun, &self.sun) {
+            (Some(new), Some(old)) => new.map != old.map || self.sun_gpu.is_none(),
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        if sun.is_none() {
+            self.sun_gpu = None;
+        } else if rebuild {
+            let map = sun.expect("checked").map;
+            self.sun_gpu = Some(self.build_sun_gpu(&map));
+        }
+        self.sun = sun;
+        let view = self
+            .sun_gpu
+            .as_ref()
+            .map_or(&self.sun_dummy_view, |g| &g.view);
+        self.bind_group = globals_bind_group(
+            &self.gpu.device,
+            &self.globals_layout,
+            &self.globals,
+            view,
+            &self.sun_sampler,
+        );
+    }
+
+    /// The sun shadow in force (`None` = off).
+    pub fn sun_shadow(&self) -> Option<&crate::sun_shadow::SunShadow> {
+        self.sun.as_ref()
+    }
+
+    fn build_sun_gpu(&self, map: &sf_data::light_look::ShadowMapParams) -> crate::sun_shadow::SunShadowGpu {
+        let device = &self.gpu.device;
+        let view = crate::sun_shadow::map_texture(device, map.size);
+        let light_globals = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("light globals"),
+            size: std::mem::size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let light_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("light globals bind group"),
+            layout: &self.light_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: light_globals.as_entire_binding(),
+            }],
+        });
+        let rigid_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun shadow caster layout"),
+            bind_group_layouts: &[Some(&self.light_layout)],
+            immediate_size: 0,
+        });
+        let skinned_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun shadow skinned caster layout"),
+            bind_group_layouts: &[
+                Some(&self.light_layout),
+                None,
+                Some(&self.animations.layout),
+            ],
+            immediate_size: 0,
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("scene.wgsl (sun shadow casters)"),
+            source: wgpu::ShaderSource::Wgsl(EMBEDDED_SHADER.into()),
+        });
+        let rigid = crate::sun_shadow::build_caster(
+            device,
+            &rigid_layout,
+            &module,
+            &scene_vertex_buffers(false),
+            false,
+            map,
+        );
+        let skinned = crate::sun_shadow::build_caster(
+            device,
+            &skinned_layout,
+            &module,
+            &scene_vertex_buffers(true),
+            true,
+            map,
+        );
+        crate::sun_shadow::SunShadowGpu {
+            size: map.size,
+            view,
+            sampler: crate::sun_shadow::compare_sampler(device),
+            light_globals,
+            light_bind_group,
+            rigid,
+            skinned,
+        }
     }
 
     /// Upload the model set's extra meshes if the set changed.
@@ -1607,6 +1778,7 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.write_debug_view(&self.gpu.queue, self.debug_view);
         }
+        self.ground_range = ground_range(map);
     }
 
     /// The level of detail settings in use (`None` without terrain).
@@ -1673,7 +1845,27 @@ impl Renderer {
     /// globals and the terrain's level selection and culling.
     fn prepare_frame(&mut self) {
         let view_proj = self.current_view_proj();
-        let globals = Globals::new(view_proj, &self.lighting);
+        let mut globals = Globals::new(view_proj, &self.lighting);
+        // The sun shadow (WP11.11c): fit the map to this view and give both passes the light's matrix.
+        if let (Some(sun), Some(gpu)) = (&self.sun, &self.sun_gpu) {
+            let frame = crate::sun_shadow::fit(
+                view_proj,
+                self.lighting.direction,
+                self.ground_range,
+                &sun.map,
+            );
+            let light = Globals::new(frame.view_proj, &self.lighting);
+            self.gpu
+                .queue
+                .write_buffer(&gpu.light_globals, 0, bytemuck::bytes_of(&light));
+            globals.shadow_view_proj = frame.view_proj.to_cols_array_2d();
+            globals.shadow = [
+                sun.strength,
+                sun.softness,
+                1.0 / sun.map.size as f32,
+                sun.map.normal_offset * frame.texel,
+            ];
+        }
         self.gpu
             .queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -1711,6 +1903,8 @@ impl Renderer {
                 timer.mark(encoder, index);
             }
         };
+        let sun_stats = self.draw_sun_shadow(encoder);
+        mark(encoder, 1);
         let mut pass = CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1868,9 +2062,11 @@ impl Renderer {
             pass.draw(DrawGroup::Effects, 0..6, 0..self.effect_count);
         }
         let mut stats = pass.finish();
-        mark(encoder, 1);
-        self.post.record(encoder, color);
+        stats.sun_shadow_draw_calls = sun_stats.sun_shadow_draw_calls;
+        stats.sun_shadow_instances = sun_stats.sun_shadow_instances;
         mark(encoder, 2);
+        self.post.record(encoder, color);
+        mark(encoder, 3);
         // Strategic icons over the graded picture, one instanced quad each, in a pass of their own
         // without a depth buffer (they were drawn with a depth test of `Always`, which is none).
         if let (Some(buffer), true) = (&self.icons.buffer, self.icons.count > 0) {
@@ -1911,6 +2107,90 @@ impl Renderer {
         self.last_stats.set(stats);
     }
 
+    /// The sun shadow pass (WP11.11c): the static meshes and the units the scene pass draws, once
+    /// more, depth only, from the sun into the shadow map. Nothing while the sun shadow is off.
+    fn draw_sun_shadow(&self, encoder: &mut wgpu::CommandEncoder) -> DrawStats {
+        let Some(sun) = &self.sun_gpu else {
+            return DrawStats::default();
+        };
+        let mut pass = CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sun shadow"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &sun.view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        }));
+        pass.set_pipeline(&sun.rigid);
+        pass.set_bind_group(0, &sun.light_bind_group);
+        let zero_uvs = &self.materials.zero_uvs;
+        fn uv_slice<'a>(mesh: &'a GpuMesh, zero: &'a wgpu::Buffer) -> wgpu::BufferSlice<'a> {
+            mesh.uvs.as_ref().unwrap_or(zero).slice(..)
+        }
+        if !self.draws.is_empty() {
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            for (mesh, range) in &self.draws {
+                let mesh = &self.meshes[*mesh];
+                if mesh.index_count == 0 {
+                    continue;
+                }
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, range.clone());
+            }
+        }
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            if mesh.index_count == 0 || mesh.skin.is_some() {
+                continue;
+            }
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
+        }
+        let mut skinned_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let (Some((skin, group)), Some(anim)) = (&mesh.skin, &self.dynamic_anim[index].buffer)
+            else {
+                continue;
+            };
+            if mesh.index_count == 0 || self.dynamic_anim[index].count < slot.count {
+                continue;
+            }
+            if !skinned_bound {
+                pass.set_pipeline(&sun.skinned);
+                pass.set_bind_group(0, &sun.light_bind_group);
+                skinned_bound = true;
+            }
+            pass.set_bind_group(2, self.animations.group(*group));
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+            pass.set_vertex_buffer(3, skin.slice(..));
+            pass.set_vertex_buffer(4, anim.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
+        }
+        pass.finish()
+    }
+
     /// The egui overlay pass, last: scene, then the `render_with` hook
     /// (`sf_ui`), then this, so the debug panels stay on top of the HUD.
     fn paint_overlay(&self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView) {
@@ -1932,6 +2212,8 @@ enum DrawGroup {
     Shadows,
     /// Units drawn by the skinned pipeline: counted as units too.
     Skinned,
+    /// Casters of the sun shadow pass (WP11.11c).
+    SunShadow,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -1985,6 +2267,10 @@ impl<'a> CountedPass<'a> {
                 s.dynamic_draw_calls += 1;
                 s.dynamic_instances += n;
                 s.dynamic_triangles += triangles;
+            }
+            DrawGroup::SunShadow => {
+                s.sun_shadow_draw_calls += 1;
+                s.sun_shadow_instances += n;
             }
             DrawGroup::Skinned => {
                 s.dynamic_draw_calls += 1;
@@ -2300,6 +2586,67 @@ const UV_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     step_mode: wgpu::VertexStepMode::Vertex,
     attributes: &UV_ATTRS,
 };
+
+/// The globals bind group: the uniform, the sun shadow map (or the 1 x 1 stand-in) and its sampler.
+fn globals_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    globals: &wgpu::Buffer,
+    shadow_map: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("globals bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(shadow_map),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+/// The lowest and highest ground of a map in metres (every second vertex), for fitting the sun's
+/// shadow map (WP11.11c).
+fn ground_range(map: &sf_data::map::Map) -> (f32, f32) {
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for z in (0..=map.height()).step_by(2) {
+        for x in (0..=map.width()).step_by(2) {
+            let h = crate::terrain::surface_height(map, f64::from(x), f64::from(z));
+            lo = lo.min(h);
+            hi = hi.max(h);
+        }
+    }
+    if lo > hi { (0.0, 0.0) } else { (lo as f32, hi as f32) }
+}
+
+/// The vertex buffers of the scene shader: mesh, instance, uv, and for a skinned mesh the skin and
+/// the per-instance animation.
+fn scene_vertex_buffers(skinned: bool) -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+    let mut out = vec![
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &VERTEX_ATTRS,
+        }),
+        Some(INSTANCE_LAYOUT),
+        Some(UV_LAYOUT),
+    ];
+    if skinned {
+        out.push(Some(crate::skin_gpu::SKIN_LAYOUT));
+        out.push(Some(crate::skin_gpu::ANIM_LAYOUT));
+    }
+    out
+}
 
 /// Compile `wgsl` and build the scene pipeline. Validation errors (WGSL
 /// syntax, types, binding mismatches) come back as `Err` instead of

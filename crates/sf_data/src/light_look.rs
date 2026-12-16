@@ -50,6 +50,86 @@ pub struct LightPreset {
     /// The name of the preset of `grade_look.ron` the game uses with this light.
     pub grade: String,
     pub light: LightParams,
+    /// The sun shadow of this light (WP11.11c): how dark and how soft.
+    pub shadow: ShadowParams,
+}
+
+/// The sun shadow of one light preset (WP11.11c, `docs/rules/shadow_look.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShadowParams {
+    /// The share of the sun's light a fully shadowed surface loses, `0.0..=1.0` (the hemisphere
+    /// ambient is never shadowed). 0 is no shadow at all.
+    pub strength: f32,
+    /// The spacing of the 3 x 3 filter taps in shadow-map texels, `0.5..=4.0`: larger is a softer edge.
+    pub softness: f32,
+}
+
+impl ShadowParams {
+    /// Checks both numbers against their ranges. The error names the field.
+    pub fn check(&self) -> Result<(), String> {
+        if !(0.0..=1.0).contains(&self.strength) {
+            return Err(format!("shadow.strength must be 0 to 1, not {}", self.strength));
+        }
+        if !(0.5..=4.0).contains(&self.softness) {
+            return Err(format!("shadow.softness must be 0.5 to 4, not {}", self.softness));
+        }
+        Ok(())
+    }
+}
+
+/// The one shadow map of the sun (WP11.11c), the same for every preset.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShadowMapParams {
+    /// Side of the square depth map in texels: 512, 1024, 2048 or 4096.
+    pub size: u32,
+    /// Constant depth bias of the casters, in the depth format's smallest steps, `0..=10000`.
+    pub depth_bias: i32,
+    /// Depth bias per unit of depth slope of the casters, `0.0..=8.0`.
+    pub slope_bias: f32,
+    /// How far a receiver is moved along its normal before the map is read, in shadow-map texels,
+    /// `0.0..=4.0` (against acne on surfaces turned away from the sun).
+    pub normal_offset: f32,
+    /// How far above the highest receiver a caster may stand, in metres, `1.0..=200.0`: the light's
+    /// box reaches this far towards the sun.
+    pub caster_height: f32,
+    /// The map's side in metres is rounded up to a multiple of this, `1.0..=64.0`, so that it does
+    /// not change (and the shadow does not swim) for every small change of the view.
+    pub extent_step: f32,
+    /// The opacity of the contact blobs under units while the sun shadow is on, as a factor of
+    /// their own (`shadow_look.ron`), `0.0..=1.0`: they stay as a weaker ground darkening.
+    pub blob_factor: f32,
+}
+
+impl ShadowMapParams {
+    /// Checks every number against its range. The error names the field.
+    pub fn check(&self) -> Result<(), String> {
+        if ![512, 1024, 2048, 4096].contains(&self.size) {
+            return Err(format!(
+                "shadow_map.size must be 512, 1024, 2048 or 4096, not {}",
+                self.size
+            ));
+        }
+        if !(0..=10000).contains(&self.depth_bias) {
+            return Err(format!(
+                "shadow_map.depth_bias must be 0 to 10000, not {}",
+                self.depth_bias
+            ));
+        }
+        for (name, v, lo, hi) in [
+            ("slope_bias", self.slope_bias, 0.0, 8.0),
+            ("normal_offset", self.normal_offset, 0.0, 4.0),
+            ("caster_height", self.caster_height, 1.0, 200.0),
+            ("extent_step", self.extent_step, 1.0, 64.0),
+            ("blob_factor", self.blob_factor, 0.0, 1.0),
+        ] {
+            if !(lo..=hi).contains(&v) {
+                return Err(format!("shadow_map.{name} must be {lo} to {hi}, not {v}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The shipped presets, in file order.
@@ -58,6 +138,8 @@ pub struct LightPreset {
 pub struct LightLook {
     /// The preset a mission without a `light` of its own starts with.
     pub active: String,
+    /// The sun's shadow map (WP11.11c).
+    pub shadow_map: ShadowMapParams,
     pub presets: Vec<LightPreset>,
 }
 
@@ -111,6 +193,7 @@ impl LightLook {
     /// Reads and checks the presets. The error says which preset and which number is wrong.
     pub fn parse(text: &str) -> Result<LightLook, String> {
         let look: LightLook = ron::from_str(text).map_err(|e| e.to_string())?;
+        look.shadow_map.check()?;
         for (i, p) in look.presets.iter().enumerate() {
             if p.name.is_empty() {
                 return Err(format!("preset {i} has an empty name"));
@@ -120,6 +203,7 @@ impl LightLook {
             }
             p.light
                 .check()
+                .and_then(|()| p.shadow.check())
                 .map_err(|e| format!("preset \"{}\": {e}", p.name))?;
         }
         if look.preset("neutral").is_none() {

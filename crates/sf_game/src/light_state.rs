@@ -55,6 +55,11 @@ impl LightState {
         Lighting::from_params(self.params())
     }
 
+    /// The sun shadow of the light in force with the file's map settings (WP11.11c).
+    pub fn sun_shadow(&self) -> sf_render::sun_shadow::SunShadow {
+        sf_render::sun_shadow::SunShadow::from_params(&self.preset().shadow, &self.look.shadow_map)
+    }
+
     /// The name of the preset in force.
     pub fn name(&self) -> &str {
         &self.name
