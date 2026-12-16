@@ -39,14 +39,14 @@ fn started(name: &str) -> World {
 #[test]
 fn the_props_match_loads_its_props_and_the_others_have_none() {
     let w = started("m1_props");
-    // props_example.ron holds 14 props.
-    assert_eq!(w.prop_count(), 14);
+    // props_m1.ron holds 26 props.
+    assert_eq!(w.prop_count(), 26);
     let pine = w.prop(0).unwrap();
     assert_eq!(
         (pine.kind, pine.cell, pine.fell),
-        (1, sf_sim::Cell::new(10, 10), None)
+        (1, sf_sim::Cell::new(7, 64), None)
     );
-    let house = w.prop(10).unwrap();
+    let house = w.prop(20).unwrap();
     assert_eq!(
         (house.kind, house.footprint, house.facing),
         (8, (3, 2), sf_math::Facing::new(128))
