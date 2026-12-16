@@ -37,9 +37,11 @@
 // its own look for the same role (a unit is drawn with its owner's entry, else
 // with `model`, else with a primitive by category). Presentation only: the
 // simulation never sees it. Art set v5 (assets/set_v5, our own generator, style G, docs/art-style.md)
-// draws every vehicle and vessel role (WP11.6a/b), the neutral supply truck and ferry and the
+// drew every vehicle and vessel role (WP11.6a/b), the neutral supply truck and ferry and draws the
 // Veyran heavy gun team; a role of both factions has a model per faction (its `model` stays the
 // fallback for any other owner), a role of one faction or a neutral one names its file in `model`.
+// Since WP11.12b the vehicle and vessel roles (the 16 files) name the painted twins in assets/set_v6
+// (same file names, textured by the Rust painter); set v5's files stay for the tools and the old pins.
 // The infantry is Tijmen's set v3 (assets/set_v3), which is better than the set v4 figures:
 // demolition_team was always on it, WP11.6b put the rest back. Every structure role and mission
 // object is set v5 too since WP11.6c (with its build and damage states). Decor (trees,
@@ -235,8 +237,8 @@
             flags: (harvests: true),
             model: Glb("testpack_v1/models/grondstofwagen.glb"), strategic_icon: Triangle,
             models: {
-                Meridian: Glb("set_v5/meridian_harvester.glb"),
-                Veyran: Glb("set_v5/veyran_harvester.glb"),
+                Meridian: Glb("set_v6/meridian_harvester.glb"),
+                Veyran: Glb("set_v6/veyran_harvester.glb"),
             },
             icon: "harvester",
             build_picture: (color: (210, 150, 50), label: "HARV", order: 10),
@@ -337,8 +339,8 @@
             weapons: ["cannon"],
             model: Glb("testpack_v1/models/lichte_tank.glb"), strategic_icon: Triangle,
             models: {
-                Meridian: Glb("set_v5/meridian_light_tank.glb"),
-                Veyran: Glb("set_v5/veyran_light_tank.glb"),
+                Meridian: Glb("set_v6/meridian_light_tank.glb"),
+                Veyran: Glb("set_v6/veyran_light_tank.glb"),
             },
             icon: "light_tank",
             build_picture: (color: (180, 130, 70), label: "LTANK", order: 20),
@@ -351,8 +353,8 @@
             weapons: ["twin_cannon"],
             model: Glb("testpack_v1/models/zware_tank.glb"), strategic_icon: Triangle,
             models: {
-                Meridian: Glb("set_v5/meridian_heavy_tank.glb"),
-                Veyran: Glb("set_v5/veyran_heavy_tank.glb"),
+                Meridian: Glb("set_v6/meridian_heavy_tank.glb"),
+                Veyran: Glb("set_v6/veyran_heavy_tank.glb"),
             },
             icon: "heavy_tank",
             build_picture: (color: (150, 100, 60), label: "HTANK", order: 30),
@@ -365,8 +367,8 @@
             weapons: ["howitzer"],
             model: Glb("testpack_v1/models/mobiele_artillerie.glb"), strategic_icon: Triangle,
             models: {
-                Meridian: Glb("set_v5/meridian_siege_artillery.glb"),
-                Veyran: Glb("set_v5/veyran_siege_artillery.glb"),
+                Meridian: Glb("set_v6/meridian_siege_artillery.glb"),
+                Veyran: Glb("set_v6/veyran_siege_artillery.glb"),
             },
             icon: "siege_artillery",
             build_picture: (color: (160, 90, 90), label: "ARTY", order: 40),
@@ -379,8 +381,8 @@
             flags: (repair_radius: 2),
             model: Glb("testpack_v1/models/pantserwagen.glb"), strategic_icon: Triangle,
             models: {
-                Meridian: Glb("set_v5/meridian_repair_truck.glb"),
-                Veyran: Glb("set_v5/veyran_repair_truck.glb"),
+                Meridian: Glb("set_v6/meridian_repair_truck.glb"),
+                Veyran: Glb("set_v6/veyran_repair_truck.glb"),
             },
             icon: "repair_truck",
             build_picture: (color: (200, 190, 110), label: "REPAIR", order: 50),
@@ -391,7 +393,7 @@
             cost: 600, build_seconds: 18, hp: 300, armor: "light",
             movement: "wheeled", speed: 2.2, turn_rate: 8, size: 1.3, sight: 5,
             flags: (transports: 5),
-            model: Glb("set_v5/veyran_transport_truck.glb"), strategic_icon: Triangle,
+            model: Glb("set_v6/veyran_transport_truck.glb"), strategic_icon: Triangle,
             icon: "transport_truck",
             build_picture: (color: (140, 140, 110), label: "TRUCK", order: 60),
             // placeholder: build_seconds, armor, turn_rate, size, sight.
@@ -401,7 +403,7 @@
             cost: 600, build_seconds: 18, hp: 250, armor: "light",
             movement: "wheeled", speed: 2.5, turn_rate: 10, size: 1.2, sight: 5,
             flags: (transports: 4),
-            model: Glb("set_v5/meridian_light_transport.glb"), strategic_icon: Triangle,
+            model: Glb("set_v6/meridian_light_transport.glb"), strategic_icon: Triangle,
             icon: "light_transport",
             build_picture: (color: (130, 150, 130), label: "LTRAN", order: 70),
             // placeholder: build_seconds, armor, turn_rate, size, sight.
@@ -411,7 +413,7 @@
             cost: 900, build_seconds: 30, hp: 400, armor: "light",
             movement: "hover", speed: 1.5, water_speed: 1.2, turn_rate: 6, size: 1.5, sight: 5,
             flags: (transports: 5, transports_vehicles: 1),
-            model: Glb("set_v5/meridian_amphibious_transport.glb"), strategic_icon: Triangle,
+            model: Glb("set_v6/meridian_amphibious_transport.glb"), strategic_icon: Triangle,
             icon: "amphibious_transport",
             build_picture: (color: (90, 150, 170), label: "AMPH", order: 80),
             // placeholder: build_seconds, armor, turn_rate, size, sight, model.
@@ -444,7 +446,7 @@
             cost: 1200, build_seconds: 35, hp: 600, armor: "light",
             movement: "water", speed: 2, turn_rate: 4, size: 1.5, sight: 7,
             weapons: ["naval_cannon"],
-            model: Glb("set_v5/veyran_gunboat.glb"), strategic_icon: HalfCircle,
+            model: Glb("set_v6/veyran_gunboat.glb"), strategic_icon: HalfCircle,
             icon: "gunboat",
             build_picture: (color: (70, 130, 170), label: "GUNBT", order: 10),
             // placeholder: build_seconds, armor, turn_rate, size, sight, model.
@@ -453,7 +455,7 @@
             kind: 29, id: "supply_truck", factions: [Neutral], category: Vehicle,
             hp: 300, armor: "light",
             movement: "wheeled", speed: 1.2, turn_rate: 8, size: 1.3, sight: 5,
-            model: Glb("set_v5/neutral_supply_truck.glb"), strategic_icon: Triangle,
+            model: Glb("set_v6/neutral_supply_truck.glb"), strategic_icon: Triangle,
             icon: "supply_truck",
             // placeholder: armor, turn_rate, size, sight. Mission object, not buildable.
         ),
@@ -513,7 +515,7 @@
             kind: 36, id: "ferry", factions: [Neutral], category: Vessel,
             hp: 600, armor: "light",
             movement: "water", speed: 0.2, turn_rate: 2, size: 3, sight: 4,
-            model: Glb("set_v5/neutral_ferry.glb"), strategic_icon: HalfCircle,
+            model: Glb("set_v6/neutral_ferry.glb"), strategic_icon: HalfCircle,
             icon: "ferry",
             // placeholder: armor, turn_rate, size, sight, model. Speed 0.2 is from units.md.
         ),

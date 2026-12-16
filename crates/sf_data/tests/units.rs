@@ -776,6 +776,14 @@ fn every_role_is_wired_to_its_art_set() {
         ("veyran", "repair_truck"),
     ];
     let infantry = ["rifleman", "rocket_trooper", "engineer", "scout"];
+    // The role of both factions that are vehicles: set v6, the painted twins of the set v5 files.
+    let v6_roles = [
+        "harvester",
+        "light_tank",
+        "heavy_tank",
+        "siege_artillery",
+        "repair_truck",
+    ];
     // A role of both factions: a model each, the generic model stays behind.
     for id in [
         "construction_center",
@@ -811,8 +819,11 @@ fn every_role_is_wired_to_its_art_set() {
                 "advanced_defences",
                 "shipyard",
             ];
+            // WP11.12b: the vehicles are the painted set v6 (same file names as set v5).
             if infantry.contains(&id) {
                 "set_v3"
+            } else if v6_roles.contains(&id) {
+                "set_v6"
             } else if v5_pairs.contains(&(faction, id)) || structure.contains(&id) {
                 "set_v5"
             } else {
@@ -845,15 +856,15 @@ fn every_role_is_wired_to_its_art_set() {
         ("combat_engineer", "set_v3/veyran_combat_engineer"),
         ("demolition_team", "set_v3/veyran_demolition_team"),
         ("heavy_gun_team", "set_v5/veyran_heavy_gun_team"),
-        ("transport_truck", "set_v5/veyran_transport_truck"),
-        ("light_transport", "set_v5/meridian_light_transport"),
+        ("transport_truck", "set_v6/veyran_transport_truck"),
+        ("light_transport", "set_v6/meridian_light_transport"),
         (
             "amphibious_transport",
-            "set_v5/meridian_amphibious_transport",
+            "set_v6/meridian_amphibious_transport",
         ),
-        ("gunboat", "set_v5/veyran_gunboat"),
-        ("supply_truck", "set_v5/neutral_supply_truck"),
-        ("ferry", "set_v5/neutral_ferry"),
+        ("gunboat", "set_v6/veyran_gunboat"),
+        ("supply_truck", "set_v6/neutral_supply_truck"),
+        ("ferry", "set_v6/neutral_ferry"),
         ("civilian", "set_v3/neutral_civilian"),
         ("technician", "set_v3/neutral_technician"),
         ("relay_transmitter", "set_v5/neutral_relay_transmitter"),
@@ -876,8 +887,11 @@ fn every_role_is_wired_to_its_art_set() {
     // files of the units of WP11.6b are counted, so a role that slips back is noticed.
     let root = repo();
     let models_ron = lf(&std::fs::read_to_string(root.join("assets/config/models.ron")).unwrap());
-    let mut counted = [0usize; 3];
-    for (n, set) in ["set_v3", "set_v4", "set_v5"].into_iter().enumerate() {
+    let mut counted = [0usize; 4];
+    for (n, set) in ["set_v3", "set_v4", "set_v5", "set_v6"]
+        .into_iter()
+        .enumerate()
+    {
         let start = models_ron
             .find(&format!("\"{set}\": ("))
             .unwrap_or_else(|| panic!("pack {set}"));
@@ -904,9 +918,13 @@ fn every_role_is_wired_to_its_art_set() {
     // structure looks of both factions, the ore silo (2), the decoy, the bunker and nine mission
     // objects (11); WP11.6d: the ore field (1).
     assert_eq!(counted[0], 8 + 6, "the set v3 infantry files");
+    // WP11.12b: 16 of those files are the painted vehicles of set v6 (10 files of the five roles of
+    // both factions, the transport truck, the light and amphibious transport, the gunboat, the
+    // supply truck and the ferry); the heavy gun team stays on set v5.
+    assert_eq!(counted[3], 10 + 6, "the set v6 files");
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1,
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16,
         "the set v5 files"
     );
 }

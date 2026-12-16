@@ -16,6 +16,9 @@ workspace = true
 # The palette lives in `assets/config/model_palette.ron` (presentation data in RON, PLAN §5 rule 6);
 # the same versions as the rest of the workspace.
 ron = "0.12"
+# The painted model's base-colour PNG (WP11.12a): the encoder the other tools use, pure Rust, so the bytes
+# are the same on every platform; no new crate enters the lockfile.
+png = "0.18.1"
 serde = { version = "1", features = ["derive"] }
 # The restyled cutscene parts (WP11.6a) take the rig's part names, shapes and colours from the
 # shipped briefing through the cutscene crate's own loader, so they cannot drift from the scene.

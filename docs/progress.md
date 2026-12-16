@@ -4472,6 +4472,7 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 
 * **Windows stack (WP10.1b-fix).** Since #202 debug Windows CI on `main` ran over the stack: `Scenario::build` (971 KiB frame) and `scenario::game::configure` (933 KiB) chained `World::with_*` steps by value, so each kept about a hundred 8 KiB copies of the world; together just under the 2 MiB of a test thread on Linux, over it with MSVC frames and over the 1 MiB Windows main thread of the binary. Both now go through `scenario::then` (world in a box): 91 KiB and 61 KiB, `save_game` needs 0.37 MiB instead of 2.08 MiB on Linux. Guard: `tools/sf_headless/tests/small_stack.rs` (1 MiB thread, red on f1ecadc); the binary runs its work on an 8 MiB thread. No pin moved.
 
+<<<<<<< HEAD
 ### WP11.14a: prop definitions and props file (16-12-2026)
 
 * **What was built.** Data only. `sf_data::props` (`PropDefs`, `PropsFile`), `assets/config/prop_defs.ron` (13 kinds), `assets/maps/m1/props_example.ron` (14 props, no mission names it), and the optional `props` field of `MissionDef` (default none, a file name inside the map directory). Rules and every check: `docs/rules/props.md`. Tests: `crates/sf_data/tests/props.rs`.
@@ -4571,3 +4572,77 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
   v6 models (11.12o) a `top` part could tip alone. A house that is already down when a game is loaded does not smoke (its fall tick is not saved). Not run in a game window: the pictures are the
   headless renderer's.
 * **11.14k needs a rebase** (force fire, built on #229): `PropBook`, `prop_events` and the snapshot differ from #229's `SimSnapshot::props()`; the prop id of a pick is `prop_view::prop_index_of`.
+=======
+### WP15.1a note (15-12-2026)
+
+* **Map `m2`.** The second skirmish map: 112 x 112 cells, point symmetric (every cell equals its half turn, checked cell by cell), a river with two bridges between two corner bases, two ore fields per base and one neutral field per bank; `sf_game --match m2_ai`, `sf_headless tournament assets/matches/m2_duel.ron`. Generator `tools/sf_headless/examples/gen_map_m2.rs`, tests `tools/sf_headless/tests/map_m2.rs` (7) and `crates/sf_game/tests/map_m2_screenshot.rs`, overview in `docs/screenshots/wp15.1a/`. Rules and measurement: `docs/rules/match.md` "The map m2". Measured, normal v normal, 400 mirror games: the north-west site wins 220 of 369 decided (59.6 % [54.5, 64.5]), 31 undecided; so the symmetric map does not remove the lean of the AI (cause not traced; `m1` is 52.8 % NE). Gaps: no map choice in the menu (WP15.1b), the AI is not tuned for `m2`.
+
+## Phase 11 — WP11.12a Rust texture painter in `sf_model_gen` (15-12-2026)
+
+Status: built, in review. Not in PLAN.md yet (proposed wording is in the PR body). Tools, one new asset folder and tests only; no `sf_sim`, `sf_game`, `sf_render` source, `unit_defs.ron`, `assets/set_v5` file or pin touched.
+
+* **What.** `tools/sf_model_gen/src/paint/` (`charts`, `bvh`, `layers`, `noise`, `out`, `config`) paints a kit model: UV charts per node and direction shared by the three levels, a shelf packer, an own BVH for occlusion rays per texel, paint layers as pure functions of the position on the model, the team colour as the alpha mask of the PNG, PNG and GLB with `TEXCOORD_0`. Numbers in `assets/config/model_paint.ron`. How it works, the measured numbers and the limits: `docs/pipeline/rust_painter.md`.
+* **Proof.** `cargo run -p sf_model_gen -- --painted` writes `assets/source/vehicles_rust/meridian_heavy_tank_painted.glb` (and its atlas PNG): the Meridian heavy tank of set v5 geometry (1,936 / 476 / 132 triangles), 512 px, 30.4 texels/m, 189 charts, 38 % of the image covered, GLB 459,532 bytes, PNG 192,440, about 2.1 s on this PC, 1,398,100 GPU bytes by the engine's counter. `sf_asset_check` passes it with no finding (mask 5.2 % of the visible texels, 22-24 % from above). Pictures against set v5 and the Blender tank: `docs/screenshots/wp11.12a/`.
+* **Tests.** `tools/sf_model_gen/tests/paint.rs` (23 tests: config pinned and range-checked, two runs and the committed file byte-identical and pinned by FNV-1a, no texel outside the charts below alpha 255 checked with the engine loader, same chart in every level, seams agree across charts, quarter-turn invariance and four equally bright sides, each paint layer, literals of the numbers that enter the files), `tools/sf_asset_check/tests/rust_painter.rs`, and the expected list of `source_assets.rs` gained the new file.
+* **Round 2 (16-12-2026, owner's G3 look check: too pale, too light green, too clean).** `model_paint.ron` retuned and the layer code extended: the camouflage has its own `base` (a dull olive khaki) instead of the palette's sand, wider tones; `grade` takes the second paint down; `grime` (warped 4-octave noise, heavier on verticals) and `drip` (streaks below hatch lids) are new; stronger streaks, chips, dust, mud (to 800 mm) and occlusion; the team mask grows 65 mm round a stripe (`team.grow_mm`) and its grey is never shaded below 92 % (`team.light_floor`). One rasteriser bug found and fixed: a chart taller than wide was cut at its width (the two long deck bars lost half their texels: covered texels 99,801 -> 103,251). New proof tank: GLB 489,696 bytes, PNG 222,604; mask 17.7 % of the visible texels, 37.2-38.6 % from above (checker limit 40 %, so the grow could not go wider). Before/after numbers, mutations and pictures: PR #213 and `docs/screenshots/wp11.12a/`.
+* **Gaps.** Procedural only: no rust or dirt photographs (the visible gap at close zoom, see the doc); mask edges are hard; the mask is still paler than set v5's stripes at 45 px (round 2 raised it; see the doc); atlas efficiency is 38 % covered; the inner-face hiding rule is the tank's. Decision gate for the owner: is the Rust paint close enough to the Blender tank to texture the whole set this way (WP11.12b-d)?
+
+## Phase 11 � WP11.12b every vehicle painted, set v6 (16-12-2026)
+
+Status: built, in review (owner batches the review). Not in PLAN.md (proposed wording is in the PR body). Based on WP11.12a (#213); `sf_sim` and every scenario checksum untouched.
+
+* **What.** `cargo run -p sf_model_gen -- --vehicles` paints the 16 vehicles and vessels of set v5 with the Rust painter into `assets/set_v6/` (same file names, same geometry, anchors and parts; a base-colour image each, the team colour as its alpha mask, none on the two neutral models). `model_paint.ron` gained per-faction camouflage and grade and per-kind rules (image side, hidden inner track faces, mask growth), read by `Config::for_model`; the tank-only inner-face rule is now per kind.
+* **In the game.** A new pack `set_v6` in `models.ron`; the 16 vehicle roles of `unit_defs.ron` name `set_v6/` files. Nothing frozen moved: the simulation does not read `model`, no scenario file names set v5, set v5 and its pins are untouched. Look: the round-2 look the owner passed at G3, Meridian unchanged, Veyran steel blue-grey, neutral worn olive.
+* **Numbers.** All 16 pass `sf_asset_check` with no finding inside the 4000 / 1200 / 300 budget; 14 are 512 px, the gunboat and ferry 1024 px; GPU texture bytes 30,758,208 (1.5 % of 2 GB). Loading the 16 files: +80 ms (8.5 to 86 ms, release). Details, the table, pictures (`docs/screenshots/wp11.12b/`) and the bench in `docs/pipeline/rust_painter.md`.
+* **Tests.** `tools/sf_model_gen/tests/vehicles.rs` (11): files equal a fresh run and pinned by length and FNV-1a, checker with no finding, the set v5 geometry and anchors, GPU bytes, per-faction and per-kind config, hidden faces by kind, the pack and the roles. `sf_data` `units.rs` and `sf_asset_check` `source_assets.rs` follow the move.
+* **Gaps.** No extra Company-of-Heroes weathering pass (the approved numbers are kept); Veyran only a little cooler than neutral in the atlas; faint stripes at game size as on the proof tank; infantry, wrecks and structures not painted; the vehicles suite takes about 80 s in the debug profile (the checker and the painting of 16 files).
+
+## Phase 11 — WP11.12g likeness harness and set v6 skeleton (16-12-2026)
+
+Status: built, in review. Not in PLAN.md (proposed wording is in the PR body). Stacked on WP11.12b (#220); no model, `unit_defs.ron` or scenario file changes.
+
+* **What.** `cargo run -p sf_model_gen -- --set v6 --only <vehicles|structures|infantry|props>` (`src/v6/`): vehicles write the same 16 files as `--vehicles` (`--set v6 --only vehicles --check` exits 0 on the committed `assets/set_v6`), the other three are empty stubs. `assets/design/views.ron` (concept camera 800 x 450, game zooms 0.12 and 0.30) and `crates/sf_render/tests/concept_views.rs` (ignored tool plus one ordinary test through the same function). Design sheets `assets/design/sheets/*.ron` for the Meridian and Veyran heavy tank with a measure that reads the ratios, turret, barrel and road-wheel positions off the generated model (`tests/design_sheets.rs`, 7 tests). Decision G-C1 in `docs/art-style.md` section 3. Details: `docs/pipeline/likeness.md`.
+* **Gaps.** The two sheets are the baseline of today's model (5 road wheels), not the concept; roof pitch is not measurable yet; the side-by-side script lives outside the repo.
+
+## Phase 11 - WP11.12h vehicle kit v6 (16-12-2026)
+
+Status: built, in review. Stacked on WP11.12g (#223). Not in PLAN.md. `sf_sim` untouched.
+
+* **What.** A vehicle kit in `tools/sf_model_gen/src/v6/kit/` (running gear, armour plates, stowage; 29 pieces with a per-piece
+  level table), its numbers and the painter layers (rivets, weld beads, track links) in `assets/design/model_paint_vehicle.ron`,
+  and the Meridian and Veyran heavy tanks rebuilt from it (`v6/heavy_tank.rs`) after the concept images: six road wheels a side,
+  dished sprocket, idler, skirt panels, a cast (Meridian) or faceted (Veyran) turret with mantlet, twin cannon with muzzle brakes,
+  stowage, antennas and dish. The design sheets of both tanks were edited from the concept first. Rules and pins:
+  `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3940 / 950 / 110 triangles, Veyran 3886 / 886 / 120 (budget 4000 / 1200 / 300). One of each piece:
+  1652 / 398 / 34. The two `set_v6` heavy-tank files are re-pinned (length and FNV-1a): the cause is the new recipe and the new
+  layers, nothing else (the other 14 files are byte for byte unchanged; `--vehicles` rewrites only these two).
+* **Gaps.** The tank pictures are a first look against the concepts, not the owner's look gate (that is WP11.12j); the colours of
+  stowage are the palette's, not the concept's browns; the tyre tread is in the table but on no tank yet; the vehicle
+  `unit_defs.ron` records still name the set v5 heavy tanks (WP11.12j).
+
+## Phase 11 - WP11.12j heavy-tank look, round 1 (16-12-2026)
+
+Status: built, in review (the owner's look gate). Stacked on WP11.12h (#226). `sf_sim` untouched.
+
+* **What.** The owner looked at the side-by-sides of #226 and asked for the tanks to come closer to the concept: taller hulls
+  with a sloped glacis, a faceted Veyran turret of eight sides, brown stowage (a `stowage` colour per faction in
+  `model_palette.ron`, a seventh material on the heavy tanks only), a barrel of its own for each faction, and larger team
+  panels (turret flanks, wider roof frame and deck panels) inside G-C1. Details and pins: `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3908 / 970 / 110 triangles, Veyran 3786 / 950 / 132 (budget 4000 / 1200 / 300). Sheets: height 48 / 47
+  per cent of the length (was 42 / 41), the rest of the sheet unchanged. The two `set_v6` heavy-tank files are re-pinned; the
+  other 14 files are byte for byte unchanged.
+* **Gaps.** Round 1: the picture is closer, not final (see the known gaps in `docs/rules/vehicle_kit.md`). The rest of the
+  tanks of WP11.12j (light, SPG, harvester) are not started.
+
+### WP11.12j round 2 (16-12-2026)
+
+* **What.** The coordinator's look judgement of the Meridian side-by-side: a turret about 57 per cent of the hull (a six-ring
+  cast dome; Veyran five rings of eight facets), the wheels and track free under a fender lip with skirts only on the upper
+  side, thin worn team stripes (deck, roof, flanks) instead of slabs, a sand Meridian and a light steel Veyran base colour,
+  big rear drums, crates on the turret bustle and the fenders, antennas at the rear. Barrel profiles, stripe layout and the
+  stem looks of the painter are in `model_paint_vehicle.ron`. Details: `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3978 / 1076 / 132 triangles, Veyran 3928 / 1016 / 154. Sheets: width 60, height 49 / 48. The two
+  `set_v6` heavy-tank files are re-pinned (798,560 and 799,260 bytes); the other 14 are byte for byte unchanged.
+* **Gaps.** See the known gaps in `docs/rules/vehicle_kit.md`.
+>>>>>>> origin/wp/11.12j-heavy-tank-look

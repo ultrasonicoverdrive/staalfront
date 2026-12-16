@@ -631,6 +631,7 @@ See §9 for the design.
 ### Phase 15 — Content and balance
 - Two factions with ~12 units and ~14 buildings each, own character (not a copy of Allies/Soviets).
 - 8–12 skirmish maps, campaign of 10 missions per faction.
+  - WP15.1a done (12-2026): the second map `m2` (112 x 112, point symmetric, river with two bridges) with `m2_ai` and `m2_duel`, measured in `docs/rules/match.md` "The map m2". Choosing a map in the menu is a later WP15.1b; the other maps are not drawn yet.
 - Balance rounds with headless AI tournaments + own play sessions.
 
 **Milestone M2 — playable alpha:** skirmish against AI on all maps, first 3 campaign missions with cartoon briefings.

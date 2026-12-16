@@ -1,0 +1,182 @@
+// The texture painter of tools/sf_model_gen (WP11.12a): every number that tunes what the painted
+// model looks like, in one place (PLAN section 5 rule 6). Read by `sf_model_gen::paint::Config`,
+// range-checked when it loads, shipped values pinned by `tools/sf_model_gen/tests/paint.rs`.
+// Lengths are millimetres, shares are per mille (1000 = all), colours are sRGB 0..255, noise cells
+// are the size of one noise lattice cell. Nothing here depends on a light direction: the painter
+// bakes only ambient occlusion and cavity (the light differs per mission, decision 15-12-2026).
+(
+    // The image: one square texture for the three levels, `gutter` texels round every chart, a
+    // `hidden_patch` square in the bottom-right corner for faces nobody sees (undersides), `dilate_steps`
+    // rings of colour pushed out of the charts so mip levels never read black.
+    side: 512,
+    gutter: 2,
+    hidden_patch: 6,
+    dilate_steps: 4,
+    // The colour of the hidden patch and of the texels no dilation reaches is the mean paint; the patch is this.
+    hidden_colour: (24, 22, 20),
+    seed: 11,
+    // false: every noise returns its middle value (used by the test that rotates a model).
+    noise: true,
+
+    // Charts: pieces of one node that face the same way share a layer when their rectangles keep
+    // `pad_mm` apart and the union of the layer is at most `union_permille` of the pieces' areas
+    // plus `union_slack_mm2`.
+    layer: (pad_mm: 40, union_permille: 1300, union_slack_mm2: 250000),
+    // Faces of the node `hull` that look in towards the middle, further than this from the axis,
+    // are hidden behind the skirts (inner track faces).
+    hide_inner_z_mm: 900,
+    // The node those faces belong to (the proof tank's rule; `models` below sets it per kind).
+    hide_inner_node: "hull",
+
+    // The vehicles (WP11.12b). `factions`: the camouflage base colour and tones and the grade of the second paint
+    // per faction, by the part of the file stem before the first `_`; meridian repeats the numbers of
+    // `camo` and `grade` below (the owner's round-2 look of the proof tank), veyran is a dull dark steel
+    // blue-grey and neutral a worn grey olive, both muted to the same dirty level. `models`: by the rest of the stem,
+    // the image `side` of the kind (the two vessels are 18 and 21 m long, so they get 1024), where the inner faces of
+    // the `hull` node start to be hidden (the inner track faces: 40 mm to 260 mm under the track's inner
+    // edge; `None` for wheeled vehicles and vessels, whose inward faces are seen from above), and `team_grow_mm`
+    // where a kind needs another mask growth than `team.grow_mm`.
+    factions: [
+        (
+            prefix: "meridian",
+            camo_base: (148, 138, 100),
+            camo_tones: ((0, 0, 0), (-34, -26, -20), (26, -2, -12)),
+            grade: (value: 920, saturation: 780),
+        ),
+        (
+            prefix: "veyran",
+            camo_base: (114, 126, 134),
+            camo_tones: ((0, 0, 0), (-28, -26, -22), (22, 12, 2)),
+            grade: (value: 920, saturation: 780),
+        ),
+        (
+            prefix: "neutral",
+            camo_base: (122, 124, 104),
+            camo_tones: ((0, 0, 0), (-32, -28, -22), (26, 10, -8)),
+            grade: (value: 900, saturation: 700),
+        ),
+    ],
+    models: [
+        (role: "heavy_tank", side: 512, hide_inner_z_mm: Some(900), team_grow_mm: None),
+        (role: "light_tank", side: 512, hide_inner_z_mm: Some(760), team_grow_mm: None),
+        (role: "harvester", side: 512, hide_inner_z_mm: Some(940), team_grow_mm: None),
+        (role: "siege_artillery", side: 512, hide_inner_z_mm: Some(860), team_grow_mm: Some(40)),
+        (role: "amphibious_transport", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "light_transport", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "repair_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "transport_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "supply_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "gunboat", side: 1024, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "ferry", side: 1024, hide_inner_z_mm: None, team_grow_mm: None),
+    ],
+
+    // The team colour: a `team` face that points up (`n.y` at least `min_ny`) becomes the alpha mask
+    // (alpha 0 over this grey, shaded like the paint); a `team` face on a side is painted with the
+    // `side_slot` material instead.
+    // `grow_mm`: faces that point up grow the mask this far beyond a team face at the same height, so
+    // that the stripes still read after the mip levels have averaged them at game size (about 45 px).
+    team: (min_ny: 300, grey: (220, 220, 220), side_slot: "paint2", grow_mm: 65, light_floor: 920),
+
+    // The second paint (and the neutral third) is taken down from its palette colour: per mille of the
+    // value and of the saturation (the palette is the sand and olive of the set v5 models; this tank
+    // wants a dark, dirty olive drab).
+    grade: (value: 920, saturation: 780),
+
+    // Camouflage on the listed material slots: three tones (offsets added to `base`, which replaces
+    // the palette colour of the slot: a dull olive khaki, a dark green-brown and an earth brown), in
+    // patches of `cell_mm` (stretched `stretch_x` per mille along the length), edges blurred by
+    // `blend`; the noise value splits at `split_low` and `split_high`.
+    camo: (
+        slots: ["paint"],
+        base: (148, 138, 100),
+        cell_mm: 1500,
+        stretch_x: 1600,
+        warp_mm: 450,
+        warp_cell_mm: 1100,
+        split_low: 380,
+        split_high: 700,
+        blend: 70,
+        tones: ((0, 0, 0), (-34, -26, -20), (26, -2, -12)),
+    ),
+    // The second paint varies a little instead.
+    paint2: (cell_mm: 900, amount: 60),
+    // Slow tone drift over the whole surface and a fine grain, per mille either way.
+    drift: (cell_mm: 2600, amount: 90),
+    grain: (cell_mm: 140, amount: 45),
+    // Rain streaks on steep faces: noise stretched along Y, darker where it passes `from`.
+    streak: (cell_xz_mm: 70, cell_y_mm: 1100, max_ny: 600, from: 500, ramp: 200, strength: 430),
+    // Dirty streaks below a hatch lid (centres as for `hatch_stain`): on steep faces within `radius_mm`
+    // sideways and `length_mm` under the lid, as streaks of noise past `from`.
+    drip: (radius_mm: 900, length_mm: 1500, strength: 650, colour: (30, 26, 20), cell_xz_mm: 55, from: 450),
+    // Photo-like breakup without photographs: dirt as `octaves` of value noise (cell `cell_mm`, the
+    // lookup position warped by `warp_mm` of a second noise with cells of `warp_cell_mm`), darkening towards
+    // `colour` where it passes `from` (more on vertical faces: `vertical_boost` per mille at fully steep),
+    // and a fine mottling of `fine_amount` per mille either way.
+    grime: (
+        cell_mm: 800,
+        octaves: 4,
+        warp_mm: 420,
+        warp_cell_mm: 600,
+        from: 400,
+        ramp: 450,
+        strength: 420,
+        colour: (36, 31, 23),
+        vertical_boost: 600,
+        fine_cell_mm: 80,
+        fine_amount: 140,
+    ),
+    // A stain round every hatch: up to `strength` towards `colour` on faces that point up (`min_ny`),
+    // fading out at `radius_mm`.
+    // A hatch lid is a triangle of the recessed tone that points up (`lid_min_ny`) with an edge of at
+    // least `min_edge_mm` (bolt heads are smaller); one centre per `group_mm` cell.
+    hatch_stain: (
+        radius_mm: 520,
+        strength: 450,
+        colour: (34, 30, 24),
+        min_ny: 300,
+        lid_min_ny: 700,
+        min_edge_mm: 100,
+        group_mm: 300,
+    ),
+
+    // Chipped paint on convex hard edges: within `width_mm` of an edge whose faces meet sharper than
+    // `hard_cos` (per mille of the cosine), where the noise passes `from`; the deepest chips are steel.
+    chip: (
+        width_mm: 60,
+        hard_cos: 850,
+        cell_mm: 70,
+        from: 380,
+        colour: (150, 106, 70),
+        steel: (172, 168, 156),
+        steel_from: 740,
+        gate: 200,
+        strength: 800,
+    ),
+    // Dust on faces that point up (`n.y` over `up_from`): a dull khaki, a little lighter than the dark paint.
+    dust: (up_from: 250, floor: 400, strength: 280, colour: (150, 132, 98), cell_mm: 300),
+    // Dust and mud from the ground up to `height_mm`, ragged by `ragged_mm`, more on rubber and in the
+    // dark of the occlusion.
+    mud: (
+        height_mm: 800,
+        ragged_mm: 260,
+        strength: 800,
+        rubber_boost: 380,
+        colour: (66, 52, 36),
+        cell_mm: 160,
+    ),
+    // Soot round the muzzle and exhaust anchors: nodes whose name starts with the prefix, `radius_mm`.
+    soot: (floor: 500, anchors: [("muzzle", 560), ("fx_smoke", 380)], strength: 760, colour: (26, 24, 22)),
+    // Ambient occlusion by rays on the model itself (no light direction): the weighted share of the
+    // rays that hit within `reach_mm`, times `gain`, darkens down to `floor`; the cavity is the same
+    // rays with the short reach `cavity_reach_mm`.
+    ao: (
+        reach_mm: 1400,
+        offset_mm: 12,
+        gain: 1900,
+        floor: 360,
+        cavity_reach_mm: 160,
+        cavity_strength: 450,
+    ),
+    // Faces that point down are darker by up to this much (the engine's own ground contact does the rest).
+    underside: 260,
+)

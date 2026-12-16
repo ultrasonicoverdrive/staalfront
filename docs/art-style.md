@@ -80,6 +80,16 @@ The team colour is the engine's dynamic region (the material named `team`):
 - the team vertices carry no baked shade (the loader ignores `COLOR_0` on them), so every player
   colour shows at full strength.
 
+### Decision G-C1: team panels in the likeness sets (WP11.12g, 16-12-2026)
+
+For set v6 and later (the Command & Conquer flavoured Company of Heroes look rebuilt from concept art, see
+`docs/pipeline/likeness.md`) the team colour may be **big panels, up to 1.2 m across**, where the concept art shows
+a large painted plate (a turret flank, a hull side, a roof), instead of the 0.25-0.35 m stripes above; the
+**top-down team share stays 20-30 %**. The stripe rule of this section (`every_team_band_is_narrow`) belongs to set
+v5; a likeness package that uses a wider panel says so in its PR and keeps the share inside 20-30 %. Not yet
+enforced by a test: the 1.2 m cap and the share are held by the checker rules `team-mask-top` (5-40 %) and the
+per-package tests; a dedicated cap test arrives with the first package that paints a panel wider than a stripe.
+
 ### Team colour in a texture (WP11.7c)
 
 A textured part (WP11.7b) may take the player colour from **the alpha channel of its base-colour

@@ -280,6 +280,33 @@
                 (file: "veyran_vehicle_factory_scaffolding.glb", icon: Square),
             ],
         ),
+        // Art set v6 (WP11.12b): the vehicles and vessels of set v5 painted by the Rust texture painter
+        // (`tools/sf_model_gen --vehicles`, `assets/config/model_paint.ron`): same geometry and file names, a
+        // base-colour image per model with the team colour as its alpha mask. Only vehicles; every other
+        // role stays on set v5 (or v3 for infantry). The vehicle roles of `unit_defs.ron` name these files.
+        "set_v6": (
+            dir: "set_v6",
+            axes: (front: PlusX, up: PlusY, metres_per_unit: 1.0),
+            lod_px: [60.0, 30.0],
+            models: [
+                (file: "meridian_amphibious_transport.glb", icon: Triangle),
+                (file: "meridian_harvester.glb", icon: Triangle),
+                (file: "meridian_heavy_tank.glb", icon: Triangle),
+                (file: "meridian_light_tank.glb", icon: Triangle),
+                (file: "meridian_light_transport.glb", icon: Triangle),
+                (file: "meridian_repair_truck.glb", icon: Triangle),
+                (file: "meridian_siege_artillery.glb", icon: Triangle),
+                (file: "neutral_ferry.glb", icon: HalfCircle),
+                (file: "neutral_supply_truck.glb", icon: Triangle),
+                (file: "veyran_gunboat.glb", icon: HalfCircle),
+                (file: "veyran_harvester.glb", icon: Triangle),
+                (file: "veyran_heavy_tank.glb", icon: Triangle),
+                (file: "veyran_light_tank.glb", icon: Triangle),
+                (file: "veyran_repair_truck.glb", icon: Triangle),
+                (file: "veyran_siege_artillery.glb", icon: Triangle),
+                (file: "veyran_transport_truck.glb", icon: Triangle),
+            ],
+        ),
         "set_v4": (
             dir: "set_v4",
             axes: (front: PlusX, up: PlusY, metres_per_unit: 1.0),

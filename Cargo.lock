@@ -2555,6 +2555,7 @@ dependencies = [
 name = "sf_model_gen"
 version = "0.1.0"
 dependencies = [
+ "png",
  "ron",
  "serde",
  "sf_asset_check",
