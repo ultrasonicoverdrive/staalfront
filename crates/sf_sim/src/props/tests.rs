@@ -10,6 +10,7 @@ use crate::terrain::{Terrain, TerrainDef, TerrainFlags, TerrainId};
 use crate::world::{World, WorldConfig};
 
 const FOOT: u16 = 0;
+const WHEELED: u16 = 1;
 const TRACKED: u16 = 2;
 const AIR: u16 = 5;
 
@@ -20,6 +21,8 @@ const PINE: u16 = 1;
 const HEDGE: u16 = 3;
 const ROCK: u16 = 10;
 const GRASS_TUFT: u16 = 99;
+const FENCE: u16 = 4;
+const SANDBAG: u16 = 5;
 
 fn kinds() -> Vec<PropKind> {
     vec![
@@ -30,6 +33,9 @@ fn kinds() -> Vec<PropKind> {
             blocks: PropBlocks::All,
             damage_percent: vec![(BULLET, 10), (SHELL, 150)],
             leaves: PropLeaves::Stump,
+            crushable_by: Vec::new(),
+            crush_speed_permille: FULL_PERMILLE,
+            crush_damage: 0,
         },
         PropKind {
             kind: HEDGE,
@@ -38,6 +44,9 @@ fn kinds() -> Vec<PropKind> {
             blocks: PropBlocks::Vehicles,
             damage_percent: vec![(BULLET, 30), (SHELL, 150)],
             leaves: PropLeaves::Broken,
+            crushable_by: Vec::new(),
+            crush_speed_permille: FULL_PERMILLE,
+            crush_damage: 0,
         },
         PropKind {
             kind: ROCK,
@@ -46,6 +55,9 @@ fn kinds() -> Vec<PropKind> {
             blocks: PropBlocks::All,
             damage_percent: Vec::new(),
             leaves: PropLeaves::Nothing,
+            crushable_by: Vec::new(),
+            crush_speed_permille: FULL_PERMILLE,
+            crush_damage: 0,
         },
         PropKind {
             kind: GRASS_TUFT,
@@ -54,6 +66,32 @@ fn kinds() -> Vec<PropKind> {
             blocks: PropBlocks::None,
             damage_percent: vec![(SHELL, 100)],
             leaves: PropLeaves::Broken,
+            crushable_by: Vec::new(),
+            crush_speed_permille: FULL_PERMILLE,
+            crush_damage: 0,
+        },
+        // Crushable (WP11.14c): a fence that tanks and wheels crush and a sandbag wall that tanks crush.
+        PropKind {
+            kind: FENCE,
+            hp: 30,
+            footprint: (1, 1),
+            blocks: PropBlocks::Vehicles,
+            damage_percent: vec![(BULLET, 40), (SHELL, 150)],
+            leaves: PropLeaves::Broken,
+            crushable_by: vec![WHEELED, TRACKED],
+            crush_speed_permille: 900,
+            crush_damage: 15,
+        },
+        PropKind {
+            kind: SANDBAG,
+            hp: 100,
+            footprint: (1, 1),
+            blocks: PropBlocks::Vehicles,
+            damage_percent: vec![(BULLET, 10), (SHELL, 150)],
+            leaves: PropLeaves::Broken,
+            crushable_by: vec![TRACKED],
+            crush_speed_permille: 600,
+            crush_damage: 25,
         },
     ]
 }
@@ -385,6 +423,7 @@ fn movement() -> MovementTable {
     };
     MovementTable::new(vec![
         class(FOOT, Cost::Impassable),
+        class(WHEELED, Cost::Impassable),
         class(TRACKED, Cost::Impassable),
         class(AIR, Cost::Speed(1000)),
     ])
@@ -608,4 +647,303 @@ fn a_world_with_props_does_not_save_yet() {
         crate::save::SaveError::Unsupported("props")
     );
     assert!(bare().save().is_ok());
+}
+
+// ---- crushing (WP11.14c) ----------------------------------------------------------------------------
+
+fn crusher(by: u32, class: u16, x: u32, y: u32, facing: u8) -> Crusher {
+    Crusher {
+        shooter: shooter(by),
+        player: PlayerId(0),
+        class,
+        cell: Cell::new(x, y),
+        facing: Facing::new(facing),
+    }
+}
+
+#[test]
+fn the_crush_numbers_are_pinned() {
+    assert_eq!(FULL_PERMILLE, 1000);
+    // The shipped digest of rules nothing crushes is the one of WP11.14b: the crush section is absent.
+    let plain: Vec<PropKind> = kinds()
+        .into_iter()
+        .filter(|k| k.crushable_by.is_empty())
+        .collect();
+    assert_eq!(
+        PropRules::new(plain, vec![FOOT], placed())
+            .unwrap()
+            .digest(),
+        0x11ea_9bcd_e2b9_1ab3_u64,
+    );
+}
+
+#[test]
+fn bad_crush_rules_are_refused() {
+    let with = |f: fn(&mut Vec<PropKind>)| {
+        let mut k = kinds();
+        f(&mut k);
+        PropRules::new(k, vec![], vec![]).unwrap_err()
+    };
+    let (fence, pine, rock, tuft) = (4, 0, 2, 3);
+    assert_eq!(
+        with(|k| k[4].crushable_by = vec![TRACKED, TRACKED]),
+        PropsError::Crush(FENCE)
+    );
+    assert_eq!(
+        with(|k| k[4].crush_speed_permille = 0),
+        PropsError::Crush(FENCE)
+    );
+    assert_eq!(
+        with(|k| k[4].crush_speed_permille = 1001),
+        PropsError::Crush(FENCE)
+    );
+    assert_eq!(
+        with(|k| k[4].crush_damage = 0),
+        PropsError::Crush(FENCE),
+        "crushable and no damage"
+    );
+    assert_eq!(
+        with(|k| k[0].crush_damage = 5),
+        PropsError::Crush(PINE),
+        "damage without a class"
+    );
+    assert_eq!(
+        with(|k| k[0].crush_speed_permille = 500),
+        PropsError::Crush(PINE),
+        "speed without a class"
+    );
+    assert_eq!(
+        with(|k| {
+            k[2].crushable_by = vec![TRACKED];
+            k[2].crush_damage = 5;
+        }),
+        PropsError::Crush(ROCK),
+        "an indestructible prop is not crushed"
+    );
+    assert_eq!(
+        with(|k| {
+            k[3].crushable_by = vec![TRACKED];
+            k[3].crush_damage = 5;
+        }),
+        PropsError::Crush(GRASS_TUFT),
+        "a prop that blocks nothing is not crushed"
+    );
+    let _ = (fence, pine, rock, tuft);
+}
+
+/// A sandbag row across row 5 (x 0..30), a fence at (3, 8), a pine at (5, 10).
+fn crush_placed() -> Vec<PropPlacement> {
+    let mut v: Vec<PropPlacement> = (0..31).map(|x| at(SANDBAG, x, 5)).collect();
+    v.push(at(FENCE, 3, 8));
+    v.push(at(PINE, 5, 10));
+    v
+}
+
+fn crush_world() -> World {
+    bare().with_props(rules(crush_placed())).unwrap()
+}
+
+#[test]
+fn a_crushable_prop_is_passable_to_its_classes_at_their_speed() {
+    let w = crush_world();
+    let blocked = |class, x, y| w.prop_blocks(class, Cell::new(x, y));
+    // The sandbag wall: tracks drive over it, wheels and infantry-less classes by the table do not.
+    assert!(!blocked(TRACKED, 3, 5));
+    assert!(blocked(WHEELED, 3, 5));
+    assert_eq!(ground_cost(&w, TRACKED, 3, 5), Cost::Speed(600));
+    assert_eq!(ground_cost(&w, WHEELED, 3, 5), Cost::Impassable);
+    assert_eq!(
+        ground_cost(&w, FOOT, 3, 5),
+        Cost::Speed(1000),
+        "infantry walk through"
+    );
+    // The fence: both vehicle classes, at 900.
+    assert_eq!(ground_cost(&w, TRACKED, 3, 8), Cost::Speed(900));
+    assert_eq!(ground_cost(&w, WHEELED, 3, 8), Cost::Speed(900));
+    // A pine is crushed by nobody.
+    assert_eq!(ground_cost(&w, TRACKED, 5, 10), Cost::Impassable);
+    // A unit may still not be made on a prop its class crushes.
+    assert!(w.prop_keeps_out(TRACKED, Cell::new(3, 5)));
+    assert!(!w.prop_keeps_out(FOOT, Cell::new(3, 5)));
+    // The speed of a crusher standing on it, as the movement asks for it.
+    let ground = Ground {
+        terrain: &w.terrain,
+        movement: &w.movement,
+        occupancy: Some(&w.occupancy),
+    };
+    assert_eq!(ground.permille_at(TRACKED, mid(3, 5)), 600);
+    assert_eq!(ground.permille_at(TRACKED, mid(3, 6)), 1000);
+}
+
+#[test]
+fn routes_of_a_crushing_class_go_straight_and_the_others_round() {
+    let w = crush_world();
+    let (from, to) = (mid(2, 2), mid(2, 8));
+    let drive = w.plan_route(TRACKED, from, to).unwrap();
+    assert!(!drive.unreachable);
+    assert!(
+        drive.waypoints.iter().all(|p| p.x < Fx::from_int(5)),
+        "a tank drives over the sandbags: {:?}",
+        drive.waypoints
+    );
+    let wheels = w.plan_route(WHEELED, from, to).unwrap();
+    assert!(
+        wheels.waypoints.iter().any(|p| p.x >= Fx::from_int(30)),
+        "a wheeled vehicle goes round by the gap: {:?}",
+        wheels.waypoints
+    );
+}
+
+/// Props with the sandbag at (4, 4), the fence at (6, 4) and a pine at (8, 4).
+fn crush_props() -> Props {
+    Props::new(
+        rules(vec![at(SANDBAG, 4, 4), at(FENCE, 6, 4), at(PINE, 8, 4)]),
+        16,
+        16,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_crusher_takes_the_kinds_damage_off_every_tick_and_the_prop_falls_the_way_it_faces() {
+    let mut p = crush_props();
+    // A tank facing south-east-ish (raw 40 is step 3) on the fence (hp 30, 15 a tick): two ticks.
+    let tank = crusher(7, TRACKED, 6, 4, 40);
+    p.settle(Tick(1), &[], &[tank]);
+    assert_eq!(p.hp[1], 15);
+    assert_eq!(p.report().hurt, vec![(1, 15)]);
+    assert!(p.reap(Tick(1), |_| None).is_empty());
+    p.settle(Tick(2), &[], &[tank]);
+    assert_eq!(p.hp[1], 0);
+    let falls = p.reap(Tick(2), |id| (id == shooter(7)).then(|| mid(6, 4)));
+    assert_eq!(falls.len(), 1);
+    assert_eq!(
+        (falls[0].index, falls[0].direction, falls[0].killer),
+        (1, 3, Some(shooter(7)))
+    );
+    assert_eq!(p.view(1).fell, Some(3));
+    assert_eq!(p.view(1).fell_at, Some(Tick(2)));
+    // A fallen prop is not crushed again.
+    p.settle(Tick(3), &[], &[tank]);
+    assert_eq!(p.hp[1], 0);
+    assert!(p.report().hurt.is_empty());
+    // The state is in the checksum section.
+    assert_eq!(p.touched, vec![1]);
+}
+
+#[test]
+fn only_the_listed_classes_crush_and_only_what_they_stand_on() {
+    let mut p = crush_props();
+    p.settle(
+        Tick(1),
+        &[],
+        &[
+            crusher(1, FOOT, 6, 4, 0),    // infantry: not in the list
+            crusher(2, WHEELED, 4, 4, 0), // wheels on the sandbag: not in its list
+            crusher(3, TRACKED, 8, 4, 0), // tracks on a pine: not crushable
+            crusher(4, TRACKED, 5, 4, 0), // tracks on bare ground
+        ],
+    );
+    assert!(p.report().hurt.is_empty());
+    assert!(p.hp[0] == 100 && p.hp[1] == 30 && p.hp[2] == 120);
+    // Wheels on the fence, tracks on the sandbag: both hurt, by their kinds' damage.
+    p.settle(
+        Tick(2),
+        &[],
+        &[crusher(2, WHEELED, 6, 4, 0), crusher(3, TRACKED, 4, 4, 0)],
+    );
+    assert_eq!(p.report().hurt, vec![(0, 25), (1, 15)]);
+}
+
+#[test]
+fn crushing_and_splash_add_up_and_the_crusher_that_stands_on_it_gets_the_credit() {
+    // A shell (150 percent of 90 = 135 on the sandbag) is more than the 100 it has: the shooter 1 stands to
+    // the west, the tank 2 on it faces east. Both did damage; the shell did the most.
+    let mut p = crush_props();
+    p.settle(
+        Tick(1),
+        &[shell(mid(4, 4), 1)],
+        &[crusher(2, TRACKED, 4, 4, 128)],
+    );
+    assert_eq!(p.hp[0], 0);
+    let falls = p.reap(Tick(1), |id| match id.index() {
+        1 => Some(mid(0, 4)),
+        2 => Some(mid(4, 4)),
+        _ => None,
+    });
+    assert_eq!(falls[0].killer, Some(shooter(1)));
+    assert_eq!(
+        falls[0].direction, 0,
+        "away from the gun, not the tank's facing"
+    );
+}
+
+#[test]
+fn the_order_of_the_crushers_changes_nothing() {
+    let all = [
+        crusher(3, TRACKED, 4, 4, 0),
+        crusher(5, TRACKED, 4, 4, 64),
+        crusher(4, TRACKED, 4, 4, 128),
+        crusher(9, WHEELED, 6, 4, 192),
+        crusher(2, TRACKED, 6, 4, 32),
+    ];
+    let run = |order: &[usize]| {
+        let mut p = crush_props();
+        let list: Vec<Crusher> = order.iter().map(|&i| all[i]).collect();
+        for t in 1..=3 {
+            p.settle(Tick(t), &[], &list);
+            p.reap(Tick(t), |id| Some(mid(id.index(), 4)));
+        }
+        let mut h = Fnv1a64::new();
+        p.write_hash(&mut h);
+        (h.finish(), p.view(0), p.view(1))
+    };
+    let base = run(&[0, 1, 2, 3, 4]);
+    for order in [[4, 3, 2, 1, 0], [2, 0, 4, 1, 3], [1, 3, 0, 4, 2]] {
+        assert_eq!(run(&order), base, "{order:?}");
+    }
+    // Three tanks took 75 off the sandbag in the first tick and it fell in the second (hp 100 -> 25 -> 0).
+    assert_eq!(base.1.fell_at, Some(Tick(2)));
+    assert!(base.1.fell.is_some());
+}
+
+#[test]
+fn a_crushed_prop_frees_its_cell_for_everyone_and_the_speed_goes_back() {
+    let mut w = crush_world();
+    let before = w.path_stats().sectors_rebuilt;
+    for t in 1..=4 {
+        let props = w.props.as_deref_mut().unwrap();
+        props.settle(Tick(t), &[], &[crusher(1, TRACKED, 3, 5, 64)]);
+        w.reap_props(Tick(t));
+    }
+    let view = w.prop(3).unwrap();
+    assert_eq!(view.fell, Some(4), "facing 64 is step 4");
+    assert_eq!(view.fell_at, Some(Tick(4)));
+    // Sandbag: 100 hp, 25 a tick: four ticks.
+    assert!(
+        !w.prop_blocks(WHEELED, Cell::new(3, 5)),
+        "freed for wheels too"
+    );
+    assert_eq!(ground_cost(&w, TRACKED, 3, 5), Cost::Speed(1000));
+    assert_eq!(ground_cost(&w, WHEELED, 3, 5), Cost::Speed(1000));
+    assert!(w.path_stats().sectors_rebuilt > before, "the epoch moved");
+    // The next cell of the row still blocks wheels and slows tracks.
+    assert!(w.prop_blocks(WHEELED, Cell::new(4, 5)));
+    assert_eq!(ground_cost(&w, TRACKED, 4, 5), Cost::Speed(600));
+}
+
+#[test]
+fn the_crush_rules_are_in_the_digest_and_the_checksum() {
+    let base = rules(crush_placed()).digest();
+    let with = |f: fn(&mut PropKind)| {
+        let mut k = kinds();
+        f(k.iter_mut().find(|k| k.kind == SANDBAG).unwrap());
+        PropRules::new(k, vec![FOOT], crush_placed())
+            .unwrap()
+            .digest()
+    };
+    assert_ne!(base, with(|k| k.crush_speed_permille = 500));
+    assert_ne!(base, with(|k| k.crush_damage = 26));
+    assert_ne!(base, with(|k| k.crushable_by = vec![TRACKED, WHEELED]));
+    assert_eq!(base, with(|k| k.crush_damage = 25));
 }

@@ -467,3 +467,86 @@ fn infantry_classes_are_checked_wp11_14b() {
         "{e}"
     );
 }
+
+// ---- WP11.14c: how a crushed prop slows and breaks ------------------------------------------------------
+
+#[test]
+fn the_shipped_crush_values_are_pinned() {
+    // (id, crush_speed_permille, crush_damage); the other kinds have neither.
+    let want = [
+        ("sapling", Some(700), Some(20)),
+        ("hedge", Some(800), Some(20)),
+        ("fence", Some(900), Some(15)),
+        ("sandbag_wall", Some(600), Some(25)),
+    ];
+    let defs = PropDefs::embedded();
+    for p in &defs.props {
+        let got = (p.crush_speed_permille, p.crush_damage);
+        match want.iter().find(|w| w.0 == p.id) {
+            Some(w) => assert_eq!(got, (w.1, w.2), "{}", p.id),
+            None => assert_eq!(got, (None, None), "{}", p.id),
+        }
+    }
+    // Every crushable kind is gone in a few ticks: hp / damage, rounded up.
+    let ticks = |id: &str| {
+        let p = defs.get(id).unwrap();
+        let Durability::Hp(hp) = p.durability else {
+            panic!("{id}")
+        };
+        hp.div_ceil(p.crush_damage_per_tick())
+    };
+    assert_eq!(
+        [
+            ticks("sapling"),
+            ticks("hedge"),
+            ticks("fence"),
+            ticks("sandbag_wall")
+        ],
+        [2, 3, 2, 4]
+    );
+}
+
+#[test]
+fn left_out_a_crush_is_at_once_and_at_full_speed() {
+    let defs = PropDefs::parse(&one(&format!("{GOOD}, crushable_by: [\"tracked\"]"))).unwrap();
+    let p = &defs.props[0];
+    assert_eq!((p.crush_speed(), p.crush_damage_per_tick()), (1000, 20_000));
+}
+
+#[test]
+fn a_bad_crush_value_is_refused() {
+    let crush = |extra: &str| one(&format!("{GOOD}, crushable_by: [\"tracked\"], {extra}"));
+    PropDefs::parse(&crush(
+        "crush_speed_permille: Some(1), crush_damage: Some(1)",
+    ))
+    .unwrap();
+    PropDefs::parse(&crush(
+        "crush_speed_permille: Some(1000), crush_damage: Some(20000)",
+    ))
+    .unwrap();
+    refused(
+        &crush("crush_speed_permille: Some(0)"),
+        &["crush_speed_permille", "0", "1 to 1000"],
+    );
+    refused(
+        &crush("crush_speed_permille: Some(1001)"),
+        &["crush_speed_permille", "1001"],
+    );
+    refused(
+        &crush("crush_damage: Some(0)"),
+        &["crush_damage", "0", "1 to 20000"],
+    );
+    refused(
+        &crush("crush_damage: Some(20001)"),
+        &["crush_damage", "20001"],
+    );
+    // Without a class they mean nothing.
+    refused(
+        &one(&format!("{GOOD}, crush_damage: Some(5)")),
+        &["crush_speed_permille and crush_damage", "crushable_by"],
+    );
+    refused(
+        &one(&format!("{GOOD}, crush_speed_permille: Some(500)")),
+        &["crushable_by"],
+    );
+}

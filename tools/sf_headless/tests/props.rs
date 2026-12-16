@@ -1,5 +1,6 @@
 //! WP11.14b: props in the simulation (`docs/rules/props.md`), through the scenarios `props_shelling` and
-//! `props_order`: real siege guns shell units among props on the map m1.
+//! `props_order`: real siege guns shell units among props on the map m1. WP11.14c: `props_crush` and
+//! `props_crush_order`, vehicles driving through props that their class crushes.
 
 mod common;
 
@@ -71,7 +72,6 @@ fn the_props_load_only_when_the_mission_names_a_props_file() {
 fn shelling_fells_props_by_their_own_percentages_away_from_the_guns() {
     let mut w = world("props_shelling");
     let mut fell_at = Vec::new();
-    let mut tank_cells = Vec::new();
     for _ in 0..600 {
         w.step();
         let report = w.prop_report().unwrap();
@@ -90,7 +90,6 @@ fn shelling_fells_props_by_their_own_percentages_away_from_the_guns() {
                 "tank on {c:?} at {:?}",
                 w.tick()
             );
-            tank_cells.push(c);
         }
     }
     // Pines and a sapling round the first rifleman: 150 percent of a 90 shell is 135, more than a pine's
@@ -114,22 +113,27 @@ fn shelling_fells_props_by_their_own_percentages_away_from_the_guns() {
     let mut indices: Vec<u32> = fell_at.iter().map(|f| f.0).collect();
     indices.dedup();
     assert_eq!(indices.len(), fell_at.len());
+    // (WP11.14c: the one hedge the tank (slot 4) crushed on its way north is credited to it.)
     assert!(
-        fell_at.iter().all(|f| matches!(f.3, Some(1 | 2))),
+        fell_at.iter().all(|f| matches!(f.3, Some(1 | 2 | 4))),
         "{fell_at:?}"
     );
+    let crushed: Vec<_> = fell_at.iter().filter(|f| f.3 == Some(4)).collect();
+    assert_eq!(crushed.len(), 1, "{fell_at:?}");
+    assert_eq!(crushed[0].2, 12, "it drove north, step 12 is -y");
     // A fallen fence lets tracks through.
     assert!(prop_at(&w, 74, 86).fell.is_some());
     assert!(!w.prop_blocks(TRACKED, Cell::new(74, 86)));
-    // The rifleman walked north through the hedge row (row 90); the tank went round it.
+    // The rifleman walked north through the hedge row (row 90); the tank crushed its way through it
+    // (WP11.14c: a hedge is crushable by tracks; before, the tank went round).
     let rifleman = cell_of(&w, 3).unwrap();
     assert!(rifleman.y < 90, "{rifleman:?}");
     let tank = cell_of(&w, 4).unwrap();
     assert!(tank.y < 90, "{tank:?}");
-    assert!(
-        tank_cells.iter().any(|c| c.x < 66 || c.x > 70),
-        "the tank left the columns of the hedge row"
-    );
+    let row_fallen = (66..=70)
+        .filter(|&x| prop_at(&w, x, 90).fell.is_some())
+        .count();
+    assert!(row_fallen >= 1, "the tank crushed a hedge of the row");
     // Player 1's tank on a hedge was refused, its rifleman on a hedge made (slot 9).
     assert_eq!(cell_of(&w, 9), Some(Cell::new(67, 90)));
     assert_eq!(w.get(EntityId::new(9, 0)).unwrap().kind.0, 12);
@@ -181,5 +185,160 @@ fn a_game_with_props_refuses_to_save() {
     assert_eq!(
         w.save().unwrap_err().to_string(),
         sf_sim::save::SaveError::Unsupported("props").to_string()
+    );
+}
+
+// ---- WP11.14c: crushing, through the scenario `props_crush` -----------------------------------------------
+
+const CRUSH_EXPECTED: &str = include_str!("../../../assets/scenarios/props_crush.expected");
+const CRUSH_ORDER_EXPECTED: &str =
+    include_str!("../../../assets/scenarios/props_crush_order.expected");
+const WHEELED: u16 = 1;
+
+#[test]
+fn the_crush_scenarios_are_pinned() {
+    check("props_crush", CRUSH_EXPECTED);
+    check("props_crush_order", CRUSH_ORDER_EXPECTED);
+}
+
+/// The tick `slot` first stands on row 84 or north of it, and every prop fall `(index, tick, direction,
+/// killer slot)` on the way, over 500 ticks.
+/// `(index, tick, direction, killer slot)` of a fall.
+type Fall = (u32, u64, u8, Option<u32>);
+
+fn crush_run(s: &Scenario) -> (Vec<Option<u64>>, Vec<Fall>, World) {
+    let mut w = s.build_world().unwrap();
+    let mut arrived = vec![None; 6];
+    let mut falls = Vec::new();
+    for _ in 0..500 {
+        w.step();
+        let report = w.prop_report().unwrap();
+        for f in &report.fell {
+            falls.push((
+                f.index,
+                report.tick.0,
+                f.direction,
+                f.killer.map(|k| k.index()),
+            ));
+        }
+        for slot in 1..6 {
+            // No unit ever stands on a cell that keeps its class out.
+            if let Some(c) = cell_of(&w, slot) {
+                let class = if slot == 4 {
+                    FOOT
+                } else if slot >= 3 {
+                    WHEELED
+                } else {
+                    TRACKED
+                };
+                assert!(
+                    !w.prop_blocks(class, c),
+                    "slot {slot} on {c:?} at {:?}",
+                    w.tick()
+                );
+                if c.y <= 84 && arrived[slot as usize].is_none() {
+                    arrived[slot as usize] = Some(w.tick().0);
+                }
+            }
+        }
+    }
+    (arrived, falls, w)
+}
+
+#[test]
+fn vehicles_crush_what_their_class_crushes_and_it_falls_the_way_they_drive() {
+    let s = scenario("props_crush");
+    let (arrived, falls, w) = crush_run(&s);
+    assert_eq!(w.prop_count(), 20);
+    let by = |index: u32| falls.iter().find(|f| f.0 == index).copied();
+    // Lane x 60: the tank (slot 1) crushed the sandbag wall, the fence and the sapling, one after the other
+    // (hp / damage ticks each: 4, 2, 2 ticks of standing on them), going north (step 12, -y).
+    let t = |i| by(i).unwrap_or_else(|| panic!("prop {i} stands: {falls:?}"));
+    assert_eq!((t(0).2, t(0).3), (12, Some(1)));
+    assert_eq!((t(1).2, t(1).3), (12, Some(1)));
+    assert_eq!((t(2).2, t(2).3), (12, Some(1)));
+    assert!(t(0).1 < t(1).1 && t(1).1 < t(2).1);
+    assert_eq!(w.prop(2).unwrap().leaves, PropLeaves::Stump);
+    // Lane x 66: the other tank (slot 2) crushed exactly one hedge of the row, going north; the pine stands.
+    let hedges: Vec<_> = (3..=7).filter_map(by).collect();
+    assert_eq!(hedges.len(), 1, "{falls:?}");
+    assert_eq!((hedges[0].2, hedges[0].3), (12, Some(2)));
+    assert_eq!(w.prop(8).unwrap().hp, 120, "the pine");
+    // Lane x 72: the wheeled truck (slot 3) crushed exactly one fence of the row; it faced north-ish.
+    let fences: Vec<_> = (9..=13).filter_map(by).collect();
+    assert_eq!(fences.len(), 1, "{falls:?}");
+    assert_eq!(fences[0].3, Some(3));
+    assert!((10..=12).contains(&fences[0].2), "{}", fences[0].2);
+    // Lane x 84: a row of sandbag walls wheels cannot cross: all stand, and the truck (slot 5) went round.
+    for i in 14..=18 {
+        let p = w.prop(i).unwrap();
+        assert_eq!((p.fell, p.hp), (None, 100), "{i}");
+    }
+    // Lane x 78: infantry walk through a hedge and do not break it.
+    let hedge = w.prop(19).unwrap();
+    assert_eq!((hedge.fell, hedge.hp), (None, 60));
+    // Everyone got there.
+    assert!(arrived[1..].iter().all(Option::is_some), "{arrived:?}");
+    // Nothing else fell.
+    assert_eq!(falls.len(), 3 + 1 + 1, "{falls:?}");
+}
+
+#[test]
+fn crushing_costs_time_set_in_the_data() {
+    // The same drive without the props: the tanks (slots 1 and 2) are there sooner.
+    let with = crush_run(&scenario("props_crush")).0;
+    let mut bare = scenario("props_crush");
+    bare.match_props = None;
+    let mut w = bare.build_world().unwrap();
+    let mut without: Vec<Option<u64>> = vec![None; 6];
+    for _ in 0..500 {
+        w.step();
+        for slot in 1..3_u32 {
+            if let Some(c) = cell_of(&w, slot)
+                && c.y <= 84
+                && without[slot as usize].is_none()
+            {
+                without[slot as usize] = Some(w.tick().0);
+            }
+        }
+    }
+    for slot in 1..3 {
+        assert!(
+            without[slot].unwrap() < with[slot].unwrap(),
+            "slot {slot}: {without:?} against {with:?}"
+        );
+    }
+}
+
+#[test]
+fn the_order_of_the_props_file_changes_nothing_that_is_crushed() {
+    let trace = |name: &str| {
+        let mut w = world(name);
+        let mut out = Vec::new();
+        for _ in 0..500 {
+            w.step();
+            let mut props: Vec<String> = (0..w.prop_count() as u32)
+                .map(|i| {
+                    let p = w.prop(i).unwrap();
+                    format!("{:?} {} {:?} {:?}", p.cell, p.hp, p.fell, p.fell_at)
+                })
+                .collect();
+            props.sort();
+            let units: Vec<String> = w
+                .snapshot()
+                .iter()
+                .map(|v| format!("{:?} {:?} {:?} {}", v.id, v.pos, v.facing, v.hp))
+                .collect();
+            out.push(format!("{} | {}", props.join(";"), units.join(";")));
+        }
+        out
+    };
+    let (a, b) = (trace("props_crush"), trace("props_crush_order"));
+    for (t, (x, y)) in a.iter().zip(&b).enumerate() {
+        assert_eq!(x, y, "tick {t}");
+    }
+    assert_ne!(
+        parse_checksum(CRUSH_EXPECTED).unwrap(),
+        parse_checksum(CRUSH_ORDER_EXPECTED).unwrap()
     );
 }

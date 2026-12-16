@@ -19,6 +19,12 @@
 //!   whose best shooter is gone, or stands on its middle, falls in a direction from a hash of its index.
 //!   Its cells are freed and the route planner refreshes them (its epoch moves). What it leaves blocks
 //!   nothing.
+//! * **Crushing (WP11.14c).** A kind lists the movement classes that crush it, how fast a crusher stands on
+//!   it and how many hit points a crusher takes off per tick. A prop crushable by a class is passable for it
+//!   (the occupancy marks the cell with the kind's crush rule, `Ground::cost` reads it) at the kind's speed;
+//!   every tick a unit of such a class ends in the cell of a standing prop it crushes, the prop takes the
+//!   kind's damage from it, summed with the splash. At zero the prop falls the way the unit was facing and
+//!   the unit is its killer. Nothing else about the fall differs.
 //! * **Checksum.** Section `p`, only in a world given props: the digest of the rules and placements, then
 //!   every prop that ever took damage, in index order. A world without props hashes as before.
 //! * **Report.** [`PropReport`], replaced every tick and not hashed: the props hurt and the props that fell.
@@ -44,6 +50,9 @@ pub const MAX_PROPS: usize = 20_000;
 pub const MAX_SIDE: u8 = 8;
 /// Largest damage percentage.
 pub const MAX_PERCENT: u16 = 1000;
+
+/// Largest speed of a crusher on a prop, in thousandths: normal speed.
+pub const FULL_PERMILLE: u16 = 1000;
 
 /// The fall column of a prop that stands.
 const STANDING: u8 = u8::MAX;
@@ -90,6 +99,14 @@ pub struct PropKind {
     pub damage_percent: Vec<(u16, u16)>,
     /// What it leaves when it falls.
     pub leaves: PropLeaves,
+    /// The movement classes that drive over it and crush it (WP11.14c); each once. Only for a destructible
+    /// prop that blocks something.
+    pub crushable_by: Vec<u16>,
+    /// The speed of a crusher on it in thousandths of its own, `1..=`[`FULL_PERMILLE`] (only with
+    /// `crushable_by`; otherwise [`FULL_PERMILLE`]).
+    pub crush_speed_permille: u16,
+    /// What a crusher takes off its hit points per tick, at least 1 (only with `crushable_by`; otherwise 0).
+    pub crush_damage: u32,
 }
 
 impl PropKind {
@@ -124,6 +141,9 @@ pub enum PropsError {
     /// An indestructible kind (zero hit points) that leaves something or lists percentages, or a
     /// destructible one that leaves nothing.
     Durability(u16),
+    /// A crush rule that cannot work: a class listed twice, a speed outside `1..=1000`, no damage, or crush
+    /// fields on an indestructible kind, on one that blocks nothing, or without any class (WP11.14c).
+    Crush(u16),
     /// More than [`MAX_PROPS`] props.
     TooMany,
     /// The prop at this index names a kind the rules lack.
@@ -150,6 +170,10 @@ impl fmt::Display for PropsError {
             PropsError::Durability(k) => write!(
                 f,
                 "prop kind {k}: an indestructible prop leaves nothing and takes no damage, a destructible one leaves something"
+            ),
+            PropsError::Crush(k) => write!(
+                f,
+                "prop kind {k}: crushing needs a destructible prop that blocks, each class once, a speed of 1 to 1000 and damage"
             ),
             PropsError::TooMany => write!(f, "more than {MAX_PROPS} props"),
             PropsError::UnknownKind(i) => write!(f, "props[{i}] names a kind the rules lack"),
@@ -197,6 +221,15 @@ impl PropRules {
             {
                 return Err(PropsError::Percent(k.kind));
             }
+            k.crushable_by.sort_unstable();
+            let crushable = !k.crushable_by.is_empty();
+            if k.crushable_by.windows(2).any(|p| p[0] == p[1])
+                || !(1..=FULL_PERMILLE).contains(&k.crush_speed_permille)
+                || (crushable && (k.crush_damage == 0 || k.hp == 0 || k.blocks == PropBlocks::None))
+                || (!crushable && (k.crush_damage != 0 || k.crush_speed_permille != FULL_PERMILLE))
+            {
+                return Err(PropsError::Crush(k.kind));
+            }
             let indestructible = k.hp == 0;
             if indestructible != (k.leaves == PropLeaves::Nothing)
                 || (indestructible && !k.damage_percent.is_empty())
@@ -229,6 +262,11 @@ impl PropRules {
     /// The props, in file order.
     pub fn placed(&self) -> &[PropPlacement] {
         &self.placed
+    }
+
+    /// Whether any kind can be crushed.
+    pub fn crushes(&self) -> bool {
+        self.kinds.iter().any(|k| !k.crushable_by.is_empty())
     }
 
     /// The infantry classes, ascending.
@@ -264,6 +302,20 @@ impl PropRules {
             h.write_u32(p.cell.x);
             h.write_u32(p.cell.y);
             h.write_u8(p.facing.raw());
+        }
+        // Crushing (WP11.14c), after everything above and only when some kind can be crushed: rules
+        // without it hash as before.
+        if self.crushes() {
+            h.write_bytes(b"sf_sim/props/crush/v1");
+            for k in self.kinds.iter().filter(|k| !k.crushable_by.is_empty()) {
+                h.write_u32(u32::from(k.kind));
+                h.write_u64(k.crushable_by.len() as u64);
+                for &c in &k.crushable_by {
+                    h.write_u32(u32::from(c));
+                }
+                h.write_u32(u32::from(k.crush_speed_permille));
+                h.write_u32(k.crush_damage);
+            }
         }
         h.finish()
     }
@@ -339,6 +391,19 @@ pub(crate) struct SplashPoint {
     pub player: PlayerId,
 }
 
+/// A unit that may crush what it stands on, as the world hands it over (WP11.14c).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub(crate) struct Crusher {
+    pub shooter: EntityId,
+    pub player: PlayerId,
+    /// The unit's movement class.
+    pub class: u16,
+    /// The cell its position is in.
+    pub cell: Cell,
+    /// Which way it faces: the way a prop it brings down falls.
+    pub facing: Facing,
+}
+
 /// The props of a world: the rules and the state of every prop.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Props {
@@ -361,6 +426,8 @@ pub(crate) struct Props {
     touched: Vec<u32>,
     /// The splash of this tick, sorted, until the death stage.
     hurt: Vec<PropHurt>,
+    /// The crushers of this tick, `(prop, crusher, fall direction)`, sorted, until the death stage.
+    crushed: Vec<(u32, EntityId, u8)>,
     report: PropReport,
 }
 
@@ -407,6 +474,7 @@ impl Props {
             cell_prop,
             touched: Vec::new(),
             hurt: Vec::new(),
+            crushed: Vec::new(),
             report: PropReport::default(),
         })
     }
@@ -490,12 +558,71 @@ impl Props {
     /// prop whose footprint is nearer than the radius takes the weapon's damage times the falloff times its
     /// percentage for the damage type. Summed per prop and taken off once, saturating at zero. Starts the
     /// report of `tick`.
+    #[cfg(test)]
     pub(crate) fn splash(&mut self, tick: Tick, splashes: &[SplashPoint]) {
+        self.settle(tick, splashes, &[]);
+    }
+
+    /// The crush rule of kind position `def` for the occupancy: `(classes, speed)`; `None` for a kind
+    /// nothing crushes.
+    pub(crate) fn crush_rules(&self) -> Vec<(Vec<u16>, u16)> {
+        self.rules
+            .kinds
+            .iter()
+            .map(|k| (k.crushable_by.clone(), k.crush_speed_permille))
+            .collect()
+    }
+
+    /// The crush rule number of prop `i` for the occupancy (1 + the position of its kind), zero for a prop
+    /// nothing crushes.
+    pub(crate) fn crush_rule_of(&self, i: usize) -> u16 {
+        if self.kind_of(i).crushable_by.is_empty() {
+            0
+        } else {
+            self.def[i] + 1
+        }
+    }
+
+    /// Whether the world has to look for crushers at all.
+    pub(crate) fn crushes(&self) -> bool {
+        self.rules.crushes()
+    }
+
+    /// The damage of the tick (WP11.14c): the splash as [`Props::splash`] says, and every crusher that
+    /// stands on a standing prop its class crushes takes the kind's `crush_damage` off it. All of it is
+    /// summed per prop and taken off once. Starts the report of `tick`.
+    pub(crate) fn settle(&mut self, tick: Tick, splashes: &[SplashPoint], crushers: &[Crusher]) {
         self.report = PropReport {
             tick,
             ..PropReport::default()
         };
         self.hurt.clear();
+        self.crushed.clear();
+        for c in crushers {
+            let Some(&p) = self
+                .cell_prop
+                .get(c.cell.y as usize * self.width as usize + c.cell.x as usize)
+                .filter(|&&p| p != NO_PROP)
+            else {
+                continue;
+            };
+            let i = p as usize;
+            let kind = self.kind_of(i);
+            if self.fell[i] != STANDING
+                || self.hp[i] == 0
+                || kind.crushable_by.binary_search(&c.class).is_err()
+            {
+                continue;
+            }
+            self.hurt.push(PropHurt {
+                prop: p,
+                shooter: c.shooter,
+                damage: kind.crush_damage,
+                player: c.player,
+            });
+            self.crushed.push((p, c.shooter, fall_step(c.facing)));
+        }
+        self.crushed.sort_unstable();
         let mut near: Vec<u32> = Vec::new();
         for s in splashes {
             if s.radius <= Fx::ZERO {
@@ -573,6 +700,7 @@ impl Props {
     ) -> Vec<PropFall> {
         let mut falls = Vec::new();
         let hurt = std::mem::take(&mut self.hurt);
+        let crushed = std::mem::take(&mut self.crushed);
         let mut rest = hurt.as_slice();
         // `hurt` is sorted by prop, then shooter: only a prop hurt this tick can be at zero and standing,
         // so the dead are found from it, in index order.
@@ -582,9 +710,18 @@ impl Props {
             let i = p as usize;
             if self.hp[i] == 0 && self.fell[i] == STANDING {
                 let killer = rank(&rest[..n], &place).into_iter().next();
-                let direction = killer
-                    .and_then(|(_, at)| (self.middle(i) - at?).facing())
-                    .map_or_else(|| fallback_direction(p), fall_step);
+                // A crusher brings the prop down in the way it faces; a shooter, away from where it stands.
+                let crushed_by = killer.and_then(|(c, _)| {
+                    crushed
+                        .binary_search_by_key(&(p, c.shooter), |&(q, s, _)| (q, s))
+                        .ok()
+                        .map(|at| crushed[at].2)
+                });
+                let direction = crushed_by.unwrap_or_else(|| {
+                    killer
+                        .and_then(|(_, at)| (self.middle(i) - at?).facing())
+                        .map_or_else(|| fallback_direction(p), fall_step)
+                });
                 self.fell[i] = direction;
                 self.fell_at[i] = tick;
                 falls.push(PropFall {

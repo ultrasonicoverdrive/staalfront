@@ -37,6 +37,11 @@ pub const MAX_HP: u32 = 20_000;
 pub const MAX_SIDE: u8 = 8;
 /// Largest damage multiplier, in percent (10 times).
 pub const MAX_PERCENT: u16 = 1000;
+/// Hit points a crushing vehicle takes off per tick when `crush_damage` is left out: more than any prop has,
+/// so the prop is destroyed on the tick the vehicle reaches it.
+pub const CRUSH_AT_ONCE: u32 = MAX_HP;
+/// Normal speed in thousandths: what `crush_speed_permille` defaults to (no slowdown).
+pub const FULL_PERMILLE: u16 = 1000;
 /// Most props in one props file (the bench of WP11.14m uses 5,000).
 pub const MAX_PROPS: usize = 20_000;
 
@@ -110,6 +115,14 @@ pub struct PropDef {
     /// destructible prop that blocks something.
     #[serde(default)]
     pub crushable_by: Vec<String>,
+    /// The speed, in thousandths of its own, of a crushing vehicle that stands on the prop (WP11.14c):
+    /// `1..=1000`, default 1000. Only with `crushable_by`.
+    #[serde(default)]
+    pub crush_speed_permille: Option<u16>,
+    /// The hit points a crushing vehicle takes off the prop on every tick it stands on it (WP11.14c):
+    /// `1..=`[`MAX_HP`], default [`CRUSH_AT_ONCE`]. Only with `crushable_by`.
+    #[serde(default)]
+    pub crush_damage: Option<u32>,
     /// Percent of a hit that goes through, per damage type (by name in `unit_classes.ron`): 100 is the
     /// weapon's damage as written. Kept here and not in the armor table, so the weapon digest does not move.
     /// A destructible prop lists every damage type once; an indestructible one lists none.
@@ -126,6 +139,16 @@ impl PropDef {
             .iter()
             .find(|(n, _)| n == damage_type)
             .map(|&(_, p)| p)
+    }
+
+    /// The speed of a crushing vehicle on the prop, in thousandths ([`FULL_PERMILLE`] when left out).
+    pub fn crush_speed(&self) -> u16 {
+        self.crush_speed_permille.unwrap_or(FULL_PERMILLE)
+    }
+
+    /// The hit points a crushing vehicle takes off per tick ([`CRUSH_AT_ONCE`] when left out).
+    pub fn crush_damage_per_tick(&self) -> u32 {
+        self.crush_damage.unwrap_or(CRUSH_AT_ONCE)
     }
 
     /// Whether the prop can be destroyed.
@@ -222,6 +245,27 @@ impl PropDefs {
                 if !seen.insert(name.as_str()) {
                     return err(format!("{at}: crushable_by \"{name}\" is listed twice"));
                 }
+            }
+            if p.crushable_by.is_empty()
+                && (p.crush_speed_permille.is_some() || p.crush_damage.is_some())
+            {
+                return err(format!(
+                    "{at}: crush_speed_permille and crush_damage mean nothing without crushable_by"
+                ));
+            }
+            if let Some(speed) = p.crush_speed_permille
+                && !(1..=FULL_PERMILLE).contains(&speed)
+            {
+                return err(format!(
+                    "{at}: crush_speed_permille {speed} is outside 1 to {FULL_PERMILLE}"
+                ));
+            }
+            if let Some(damage) = p.crush_damage
+                && !(1..=MAX_HP).contains(&damage)
+            {
+                return err(format!(
+                    "{at}: crush_damage {damage} is outside 1 to {MAX_HP}"
+                ));
             }
             match p.durability {
                 Durability::Hp(hp) => {

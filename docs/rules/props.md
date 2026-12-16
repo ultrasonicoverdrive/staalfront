@@ -16,7 +16,7 @@ Code: `crates/sf_data/src/props.rs`. Data: `assets/config/prop_defs.ron`, `asset
 | `durability` | `Indestructible`, or `Hp(1..=20000)`. |
 | `footprint` | (width, height), each 1 to 8 cells, anchored at the top-left cell, not turned with the facing. |
 | `blocks` | `None`, `Vehicles` (infantry can enter) or `All`, for every cell of the footprint: **a standing tree blocks its own cell**, a forest blocks per tree. |
-| `crushable_by` | Movement classes that drive over it and crush it. Only for a destructible prop that blocks something; each class once; the name must be a movement class of `unit_classes.ron` ([`PropDefs::check`]). Shipped: tanks (`tracked`) crush sapling, hedge, fence and sandbag wall; wheeled vehicles also the fence. |
+| `crushable_by` | Movement classes that drive over it and crush it (WP11.14c: see below). Only for a destructible prop that blocks something; each class once; the name must be a movement class of `unit_classes.ron` ([`PropDefs::check`]). Shipped: tanks (`tracked`) crush sapling, hedge, fence and sandbag wall; wheeled vehicles also the fence. |
 | `damage_percent` | Percent (0 to 1000) of a hit that goes through, per damage type name. A destructible prop lists **every** damage type of `unit_classes.ron` once; an indestructible one lists none. Kept out of the armor table on purpose: a new armor type moves the weapon digest of every world with weapons (`armour.md`). |
 | `leaves` | `Stump`, `Broken` or `Rubble` for a destructible prop (not `Nothing`); `Nothing` for an indestructible one. What is left **blocks nothing** (a fallen trunk does not block, like a wreck), so there is no field for it. |
 
@@ -71,4 +71,38 @@ splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `cr
 * **Report.** `World::prop_report()`: the props the splash hurt this tick (index, damage) and those that fell (index, direction,
   killer, leaves). Not hashed. `World::prop(i)` gives the state of one prop.
 * **Save.** A world with props refuses to save with `SaveError::Unsupported("props")` until save format 8 (WP11.14d).
-* **Not here.** Crushing (WP11.14c), saving (11.14d), the game loading props and drawing them, a direct hit on a prop.
+* **Not here.** Saving (11.14d), the game loading props and drawing them, a direct hit on a prop.
+
+## Crushing (WP11.14c)
+
+Code: `crates/sf_sim/src/props.rs` (`PropKind` crush fields, `Props::settle`, `Crusher`), `terrain.rs` (`Occupancy` crush layer),
+`movement.rs` (`Ground::cost`), `World::splash_props`, `sf_bridge::prop_rules`. Data: `crush_speed_permille` and `crush_damage` in
+`prop_defs.ron` (`crates/sf_data/src/props.rs`). Tests: `crates/sf_sim/src/props/tests.rs` (crush part), `crates/sf_data/tests/props.rs`,
+`tools/sf_headless/tests/props.rs` (scenarios `props_crush` and `props_crush_order`).
+
+| Field | Rule |
+|---|---|
+| `crush_speed_permille` | Only with `crushable_by`. `1..=1000`, left out = 1000. The speed of a crusher, in thousandths of its own, in every cell of the prop while it stands. |
+| `crush_damage` | Only with `crushable_by`. `1..=20000`, left out = 20000 (destroyed on the first tick). The hit points every crusher on the prop takes off per tick. |
+
+Shipped (placeholders for balance): sapling 700 / 20, hedge 800 / 20, fence 900 / 15, sandbag wall 600 / 25: two to four ticks.
+
+* **Passable.** A standing prop is passable for the classes in its `crushable_by` (whatever it blocks), at the terrain's speed times the prop's.
+  The occupancy marks the cell with the kind's crush rule; `Ground::cost` reads it, so movement, routes and flowfields see a speed lower than
+  open ground, not a wall. A route weighs it: a short detour round one hedge can be cheaper than driving through, a row of them is not. Other
+  classes meet the prop as before. A unit still may not be *made* on such a cell (`prop_keeps_out`), and a structure still may not be placed on it.
+* **Crushing.** After the weapon stage, in slot order, every live unit whose position is in the cell of a standing prop its movement class
+  crushes takes `crush_damage` hit points off that prop. This sums with the splash of the tick, once per prop, and is hashed the same way (the prop
+  is in section `p` once it took damage). The prop is not a target and nothing hits back. A unit that only clips a corner can leave a prop damaged
+  and standing; a vehicle that stands still on one keeps crushing.
+* **Fall.** At zero, in `reap` like any prop. The killer is chosen as ever (`credit_key`); when it is a crusher, the prop falls the way the
+  crusher *faces* (hull facing, 16 steps, step 12 is `-y`); the facing is hashed state, unlike the position of the tick before, so a restored game
+  falls the same way. A prop brought down by splash falls away from the gun as in 11.14b. Cells and epoch as in 11.14b.
+* **Checksum.** The digest of the rules gets the crush rules (kinds, classes, speed, damage) appended **only when some kind is crushable**, so a rule set
+  with none hashes as in 11.14b. Section `p` has no new content: a crushed prop is a damaged one.
+* **Moved pins.** `props_shelling` `0x5717cf4bf8f0a280` -> `0xbb8ad05821567ba1` and `props_order` `0xb12a89233942ddd6` -> `0xa6aa8a3b1edb003c`. Cause, measured:
+  their frozen `prop_defs.ron` copies already listed `crushable_by` (11.14a data), which now means something (and the digest has the rules). A scratch copy with
+  the `crushable_by` lists removed gives the old values back for both. The light tank of `props_shelling` now drives through the hedge row instead of round
+  it. No other pin moved.
+* **Not here.** Aircraft are not crushers (they fly over). No weight classes: the unit class decides. No crush by structures. Props in the game, the
+  look of a crushed prop and saving (11.14d) are other packages.

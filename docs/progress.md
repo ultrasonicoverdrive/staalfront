@@ -4488,3 +4488,13 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
   `docs/rules/props.md`.
 * **Gaps.** `sf_game` does not load or draw props; no crushing (11.14c) or saving (11.14d); props are hurt only by splash;
   formations treat foot and tracked as one family even where a `Vehicles` prop parts them.
+
+### WP11.14c: crushing props (16-12-2026)
+
+* **What was built.** Props can say who crushes them and how: `crush_speed_permille` and `crush_damage` next to `crushable_by` in
+  `prop_defs.ron` (checked in `sf_data`, mapped in `sf_bridge::prop_rules`). In the sim a crushable prop is passable for its classes at a lower
+  speed (`Ground::cost`, so routes weigh it), a unit standing on it takes `crush_damage` per tick off it, and at zero it falls the way the unit faces
+  (killer = the crusher). New pinned scenarios `props_crush` and `props_crush_order` (reversed props file). Rules: `docs/rules/props.md`.
+* **Moved pins (deliberate).** `props_shelling` and `props_order`: the crush rules are in the digest and the tank now drives through the hedge row.
+  Measured: with `crushable_by` removed from a scratch copy of their `prop_defs.ron`, both give the old values back. No golden or earlier scenario pin moved.
+* **Gaps.** No weight classes (class decides); a unit that clips a corner may leave a prop damaged; saving is 11.14d; the game does not load props.

@@ -1,0 +1,23 @@
+// The props of `props_crush` in the reverse order (WP11.14c, docs/rules/props.md): the index of a prop is its
+// identity, so the checksum differs, but what happens does not. tools/sf_headless/tests/props.rs compares the
+// two runs tick by tick. `unit_defs` names a FROZEN copy (`props_crush_order_defs`, the files of
+// `props_crush_defs` with the props file reversed).
+Scenario(
+    name: "props_crush_order",
+    seed: 1115,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("props_crush_order_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    destruction: true,
+    ticks: 500,
+    commands: [
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(1, 0)], target: (60, 84))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(2, 0)], target: (66, 84))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(3, 0)], target: (72, 84))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(4, 0)], target: (78, 84))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(5, 0)], target: (84, 84))),
+    ],
+)

@@ -1041,7 +1041,27 @@ pub fn prop_rules(
                 .ok_or_else(|| format!("prop \"{}\": \"{name}\" is not a damage type", d.id))?;
             damage_percent.push((kind, *percent));
         }
+        let mut crushable_by = Vec::with_capacity(d.crushable_by.len());
+        for name in &d.crushable_by {
+            crushable_by.push(
+                classes.movement_kind(name).ok_or_else(|| {
+                    format!("prop \"{}\": \"{name}\" is not a movement class", d.id)
+                })?,
+            );
+        }
+        let crushable = !crushable_by.is_empty();
         kinds.push(p::PropKind {
+            crushable_by,
+            crush_speed_permille: if crushable {
+                d.crush_speed()
+            } else {
+                p::FULL_PERMILLE
+            },
+            crush_damage: if crushable {
+                d.crush_damage_per_tick()
+            } else {
+                0
+            },
             kind: d.kind,
             hp: match d.durability {
                 Durability::Indestructible => 0,

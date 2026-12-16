@@ -1,0 +1,27 @@
+// Crushing props (WP11.14c, docs/rules/props.md) on the map m1. Two light tanks (tracked), a repair truck
+// (wheeled) and a rifleman each drive north through a lane of props (props_crush_defs/props.ron): tracks crush
+// the sandbag wall, fence, sapling and hedge in their way and slow down on them (prop_defs.ron), the wheels
+// crush the fences and go round a row of sandbag walls, nobody crushes the pine, and the rifleman walks through a
+// hedge without breaking it. A prop falls the way its crusher faces. tools/sf_headless/tests/props.rs
+// asserts all of it. The checksum has section `p`.
+//
+// `unit_defs` names a FROZEN copy of the definitions (`props_crush_defs`: the files of `props_shelling_defs`).
+Scenario(
+    name: "props_crush",
+    seed: 1115,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("props_crush_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    destruction: true,
+    ticks: 500,
+    commands: [
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(1, 0)], target: (60, 84))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(2, 0)], target: (66, 84))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(3, 0)], target: (72, 84))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(4, 0)], target: (78, 84))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(5, 0)], target: (84, 84))),
+    ],
+)

@@ -736,12 +736,15 @@ impl World {
         }
         let props = crate::props::Props::new(rules, self.config.width, self.config.height)
             .map_err(ConfigError::Props)?;
-        self.occupancy.with_prop_layer(props.rules().infantry());
+        self.occupancy
+            .with_prop_layer(props.rules().infantry(), props.crush_rules());
         for i in 0..props.len() {
             let blocks = props.blocks_of(i);
+            let crush = props.crush_rule_of(i);
             for cell in props.cells_of(i) {
                 if let Some(index) = self.occupancy.index(cell) {
                     self.occupancy.set_prop_block(index, blocks);
+                    self.occupancy.set_prop_crush(index, crush);
                 }
             }
         }
@@ -783,11 +786,58 @@ impl World {
             && self.movement.restricts(class)
     }
 
-    /// The splash of the tick on the props, after the weapon stage (WP11.14b).
+    /// Whether a standing prop keeps movement class `class` out of `cell` even if the class crushes it
+    /// (WP11.14c): where a unit of that class may not be made.
+    pub(crate) fn prop_keeps_out(&self, class: u16, cell: Cell) -> bool {
+        self.occupancy
+            .index(cell)
+            .is_some_and(|i| self.occupancy.prop_keeps_out(i, class))
+            && self.movement.restricts(class)
+    }
+
+    /// The damage of the tick on the props, after the weapon stage (WP11.14b, WP11.14c): the splash, and
+    /// every unit that ends the tick on a prop its class crushes, in slot order.
     fn splash_props(&mut self, tick: Tick) {
         let splashes = std::mem::take(&mut self.arsenal.splashes);
         if let Some(p) = self.props.as_deref_mut() {
-            p.splash(tick, &splashes);
+            let mut crushers = Vec::new();
+            if p.crushes() {
+                let e = &self.entities;
+                let (width, height) = (self.config.width, self.config.height);
+                for i in 0..e.len() {
+                    if !e.alive[i] || e.def[i] == crate::entities::NO_DEF {
+                        continue;
+                    }
+                    let Some(class) = self.units.at(e.def[i] as usize).movement_class else {
+                        continue;
+                    };
+                    let (x, y) = e.pos[i].cell();
+                    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+                        continue;
+                    };
+                    if x >= width || y >= height {
+                        continue;
+                    }
+                    // Only a unit on a cell with a prop its class crushes (the grid knows).
+                    let cell = Cell::new(x, y);
+                    if self
+                        .occupancy
+                        .index(cell)
+                        .and_then(|at| self.occupancy.prop_crush_speed(at, class))
+                        .is_none()
+                    {
+                        continue;
+                    }
+                    crushers.push(crate::props::Crusher {
+                        shooter: EntityId::new(i as u32, e.generation[i]),
+                        player: e.owner[i],
+                        class,
+                        cell,
+                        facing: e.facing[i],
+                    });
+                }
+            }
+            p.settle(tick, &splashes, &crushers);
         }
         self.arsenal.splashes = splashes;
     }
@@ -811,6 +861,7 @@ impl World {
                 if let Some(index) = self.occupancy.index(cell) {
                     self.occupancy
                         .set_prop_block(index, crate::props::PropBlocks::None);
+                    self.occupancy.set_prop_crush(index, 0);
                 }
             }
             self.pathing.refresh_cells(
@@ -2126,7 +2177,7 @@ impl World {
             return None;
         }
         if let Some(class) = stats.movement_class
-            && (!self.passable(class, cell) || self.prop_blocks(class, cell))
+            && (!self.passable(class, cell) || self.prop_keeps_out(class, cell))
         {
             return None;
         }
