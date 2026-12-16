@@ -271,7 +271,8 @@ impl PropBook {
                     && cell.y >= r.cell.y
                     && cell.x < r.cell.x + u32::from(r.footprint.0)
                     && cell.y < r.cell.y + u32::from(r.footprint.1)
-                    && (snap.fog_version().is_none() || best_visibility(snap, r) != Visibility::Shroud)
+                    && (snap.fog_version().is_none()
+                        || best_visibility(snap, r) != Visibility::Shroud)
             })
             .map(|i| i as u32)
     }

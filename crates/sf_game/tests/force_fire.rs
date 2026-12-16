@@ -36,8 +36,7 @@ fn scene() -> (World, EntityId) {
     let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
     let world = playfield::make_world(bench_scene::world_config(cells), &map).unwrap();
     let world = matchplay::configure(world, &def, &defs).unwrap();
-    let props = matchplay::prop_rules(&def, &defs, &assets, cells).unwrap();
-    let mut world = matchplay::with_props(world, props).unwrap();
+    let mut world = matchplay::with_props(world, &def, &defs, &assets).unwrap();
     matchplay::schedule(&mut world, &def, &defs).unwrap();
     world.step();
     let before: Vec<EntityId> = world.snapshot().iter().map(|v| v.id).collect();
@@ -193,7 +192,10 @@ fn a_prop_footprint_is_hit_on_every_cell_and_a_fallen_one_is_not_there() {
         w.prop(11).unwrap().fell.is_some(),
         "the shell fells the fence"
     );
-    assert_eq!(book_of(&w).prop_at(&SimSnapshot::capture(&w), middle(12, 74)), None);
+    assert_eq!(
+        book_of(&w).prop_at(&SimSnapshot::capture(&w), middle(12, 74)),
+        None
+    );
     let _ = PlayerId(0);
 }
 

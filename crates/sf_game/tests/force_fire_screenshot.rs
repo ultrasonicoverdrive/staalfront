@@ -52,6 +52,8 @@ const FORCE: Modifiers = Modifiers {
 /// The hedge the gun is ordered at and the fence the rifleman is ordered at (indices in `props_m1.ron`).
 const HEDGE: u32 = 7;
 const FENCE: u32 = 11;
+/// The pine a second gun is ordered at.
+const TREE: u32 = 3;
 
 fn assets() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -78,6 +80,8 @@ struct Marks {
     rifle_fire: Option<u64>,
     hedge_fell: Option<u64>,
     fence_fell: Option<u64>,
+    tree_fire: Option<u64>,
+    tree_fell: Option<u64>,
 }
 
 struct Scene {
@@ -112,7 +116,11 @@ impl Scene {
         matchplay::schedule(&mut world, &def, &defs).unwrap();
         world.step();
         let mut ids = Vec::new();
-        for (role, x, y) in [("siege_artillery", 10, 70), ("rifleman", 12, 72)] {
+        for (role, x, y) in [
+            ("siege_artillery", 10, 70),
+            ("rifleman", 12, 72),
+            ("siege_artillery", 9, 71),
+        ] {
             let before: Vec<EntityId> = world.snapshot().iter().map(|v| v.id).collect();
             let spawn = Command::SpawnUnit {
                 kind: Kind(defs.kind_of(role).unwrap()),
@@ -228,15 +236,23 @@ impl Scene {
         let tick = self.world.tick().0;
         let gun = self.ids[0].index();
         let rifle = self.ids[1].index();
+        let tree_gun = self.ids[2].index();
+        let hedge_at = vec2_cells_to_metres(mid(8, 74));
         for e in &events {
             match e.kind {
                 FxKind::Fire { .. } if e.shooter == gun => {
                     self.marks.gun_fire.get_or_insert(tick);
                 }
+                FxKind::Fire { .. } if e.shooter == tree_gun => {
+                    self.marks.tree_fire.get_or_insert(tick);
+                }
                 FxKind::Fire { .. } if e.shooter == rifle => {
                     self.marks.rifle_fire.get_or_insert(tick);
                 }
-                FxKind::Impact { .. } if self.marks.gun_fire.is_some() && e.size > 0.5 => {
+                FxKind::Impact { .. }
+                    if self.marks.gun_fire.is_some()
+                        && (e.pos[0] - hedge_at[0]).hypot(e.pos[1] - hedge_at[1]) < 6.0 =>
+                {
                     self.marks.gun_impact.get_or_insert(tick);
                 }
                 _ => {}
@@ -247,6 +263,9 @@ impl Scene {
         }
         if self.world.prop(FENCE).is_some_and(|p| p.fell.is_some()) {
             self.marks.fence_fell.get_or_insert(tick);
+        }
+        if self.world.prop(TREE).is_some_and(|p| p.fell.is_some()) {
+            self.marks.tree_fell.get_or_insert(tick);
         }
         let update = self.queue.drain();
         if let Some(table) = &update.table {
@@ -268,8 +287,7 @@ impl Scene {
             dt: 0.05,
             alpha: 1.0,
         };
-        self.fx
-            .prop_effects(&mut self.book, &*self.ground, &frame);
+        self.fx.prop_effects(&mut self.book, &*self.ground, &frame);
         let instances = self
             .fx
             .frame_with(&snap, &*self.ground, &NoAnchors, &frame)
@@ -302,14 +320,21 @@ impl Scene {
     fn screen(&self, at: Vec2) -> [f32; 2] {
         let [x, z] = vec2_cells_to_metres(at);
         let y = self.ground.height(f64::from(x), f64::from(z)) as f32;
-        project_px(&self.cam.view_proj(), [x, y, z].into(), [W as f32, H as f32])
-            .expect("in front of the camera")
-            .0
+        project_px(
+            &self.cam.view_proj(),
+            [x, y, z].into(),
+            [W as f32, H as f32],
+        )
+        .expect("in front of the camera")
+        .0
     }
 }
 
 fn changed(a: &Rgba8, b: &Rgba8, at: [f32; 2], half: f32) -> usize {
-    let (x0, y0) = ((at[0] - half).max(0.0) as u32, (at[1] - half).max(0.0) as u32);
+    let (x0, y0) = (
+        (at[0] - half).max(0.0) as u32,
+        (at[1] - half).max(0.0) as u32,
+    );
     let (x1, y1) = (
         ((at[0] + half) as u32).min(W - 1),
         ((at[1] + half) as u32).min(H - 1),
@@ -331,12 +356,14 @@ fn changed(a: &Rgba8, b: &Rgba8, at: [f32; 2], half: f32) -> usize {
 fn give_orders(scene: &mut Scene) {
     assert_eq!(scene.force(0, 8, 74), CursorKind::ForceFireProp);
     assert_eq!(scene.force(1, 12, 74), CursorKind::ForceFireProp);
+    assert_eq!(scene.force(2, 7, 66), CursorKind::ForceFireProp);
 }
 
 #[test]
 fn force_fire_is_seen_firing_hitting_and_felling_and_the_ground_order_spares_the_props() {
     // Pass 1: find the ticks, from the sim's own report, without drawing.
     let mut scan = Scene::new();
+    scan.advance(None); // the pass below draws a "before" frame first, so the runs are alike
     give_orders(&mut scan);
     scan.run(500);
     let marks = std::mem::take(&mut scan.marks);
@@ -349,6 +376,10 @@ fn force_fire_is_seen_firing_hitting_and_felling_and_the_ground_order_spares_the
     let (hedge_fell, fence_fell) = (
         marks.hedge_fell.expect("the hedge fell"),
         marks.fence_fell.expect("the fence fell"),
+    );
+    let (tree_fire, tree_fell) = (
+        marks.tree_fire.expect("the second gun fired"),
+        marks.tree_fell.expect("the pine fell"),
     );
     assert!(impact > gun_fire, "a shell flies: {marks:?}");
     drop(scan);
@@ -369,6 +400,9 @@ fn force_fire_is_seen_firing_hitting_and_felling_and_the_ground_order_spares_the
     shots.insert(rifle_fire, "rifleman_fires");
     shots.insert(hedge_fell + 6, "hedge_mid_fall");
     shots.insert(fence_fell + 6, "fence_mid_fall");
+    shots.insert(tree_fire, "tree_gun_fires");
+    shots.insert(tree_fell + 14, "tree_mid_fall");
+    shots.insert(tree_fell + 60, "tree_lying");
     let mut mids: BTreeMap<&str, (Rgba8, usize)> = BTreeMap::new();
     while scene.world.tick().0 < 500 {
         let tick = scene.world.tick().0 + 1;
@@ -398,6 +432,16 @@ fn force_fire_is_seen_firing_hitting_and_felling_and_the_ground_order_spares_the
             "nothing changed at ({x}, {y})"
         );
     }
+    // The pine tips and then lies: three different pictures at its place.
+    let at = scene.screen(mid(7, 66));
+    assert!(
+        changed(&before, &mids["tree_mid_fall"].0, at, 40.0) > 40,
+        "the pine is tipping in its frame"
+    );
+    assert!(
+        changed(&mids["tree_mid_fall"].0, &mids["tree_lying"].0, at, 40.0) > 40,
+        "and lies later"
+    );
     // And the hedge tipping differs from the hedge standing.
     let at = scene.screen(mid(8, 74));
     assert!(
@@ -407,8 +451,12 @@ fn force_fire_is_seen_firing_hitting_and_felling_and_the_ground_order_spares_the
     let w = &scene.world;
     assert!(w.prop(HEDGE).unwrap().fell.is_some(), "the hedge fell");
     assert!(w.prop(FENCE).unwrap().fell.is_some(), "the fence fell");
-    for p in [9, 10, 12, 13] {
-        assert!(w.prop(p).unwrap().fell.is_none(), "prop {p} was not ordered at");
+    assert!(w.prop(TREE).unwrap().fell.is_some(), "the pine fell");
+    for p in [9, 10, 12, 13, 4] {
+        assert!(
+            w.prop(p).unwrap().fell.is_none(),
+            "prop {p} was not ordered at"
+        );
     }
 
     // A ground order at bare ground (15, 66): no prop is hurt, the order stays (it never ends by itself).
