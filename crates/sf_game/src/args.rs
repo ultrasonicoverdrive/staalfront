@@ -444,7 +444,9 @@ impl Options {
                 "--shadows" => match value(&mut o.warnings).as_deref() {
                     Some("on") => o.shadows = true,
                     Some("off") => o.shadows = false,
-                    Some(v) => o.warnings.push(format!("--shadows {v}: expected on or off")),
+                    Some(v) => o
+                        .warnings
+                        .push(format!("--shadows {v}: expected on or off")),
                     None => {}
                 },
                 "--shots-tick" => {

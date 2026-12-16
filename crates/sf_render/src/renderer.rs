@@ -1465,11 +1465,10 @@ impl Renderer {
             (Some(_), None) => true,
             (None, _) => false,
         };
-        if sun.is_none() {
-            self.sun_gpu = None;
-        } else if rebuild {
-            let map = sun.expect("checked").map;
-            self.sun_gpu = Some(self.build_sun_gpu(&map));
+        match &sun {
+            None => self.sun_gpu = None,
+            Some(new) if rebuild => self.sun_gpu = Some(self.build_sun_gpu(&new.map)),
+            Some(_) => {}
         }
         self.sun = sun;
         let view = self
@@ -1490,7 +1489,10 @@ impl Renderer {
         self.sun.as_ref()
     }
 
-    fn build_sun_gpu(&self, map: &sf_data::light_look::ShadowMapParams) -> crate::sun_shadow::SunShadowGpu {
+    fn build_sun_gpu(
+        &self,
+        map: &sf_data::light_look::ShadowMapParams,
+    ) -> crate::sun_shadow::SunShadowGpu {
         let device = &self.gpu.device;
         let view = crate::sun_shadow::map_texture(device, map.size);
         let light_globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -2626,7 +2628,11 @@ fn ground_range(map: &sf_data::map::Map) -> (f32, f32) {
             hi = hi.max(h);
         }
     }
-    if lo > hi { (0.0, 0.0) } else { (lo as f32, hi as f32) }
+    if lo > hi {
+        (0.0, 0.0)
+    } else {
+        (lo as f32, hi as f32)
+    }
 }
 
 /// The vertex buffers of the scene shader: mesh, instance, uv, and for a skinned mesh the skin and

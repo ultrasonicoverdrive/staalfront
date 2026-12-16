@@ -425,8 +425,8 @@ mod tests {
 
     #[test]
     fn globals_size_matches_shader_layout() {
-        // mat4x4 (64) + 5 x vec4 (80)
-        assert_eq!(std::mem::size_of::<Globals>(), 144);
+        // mat4x4 (64) + 5 x vec4 (80), and since WP11.11c the shadow mat4x4 (64) + vec4 (16).
+        assert_eq!(std::mem::size_of::<Globals>(), 224);
         assert_eq!(std::mem::size_of::<Instance>(), 80);
     }
 }

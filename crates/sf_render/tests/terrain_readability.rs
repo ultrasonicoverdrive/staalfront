@@ -811,3 +811,68 @@ fn the_shipped_presets_mute_the_team_colour() {
         }
     }
 }
+
+/// WP11.11c: a unit standing in a structure's shadow, on ground in the same shadow. The light is
+/// the preset's in full shadow (`SunShadow::in_full_shadow`, the CPU copy of the shaders' sun
+/// visibility 0: the sun times `1 - strength`, the hemisphere ambient as it is), then the preset's
+/// grade, the same measurement and the same three limits as
+/// `every_shipped_light_with_its_grade_keeps_the_three_limits`. Shadow lies on the unit and on the
+/// ground round it alike (a structure's shadow is metres wide, a unit's footprint is not).
+///
+/// The limits do NOT all hold in shadow: darker light pulls every colour towards black and the dE
+/// between them shrinks. Measured (WP11.11c PR body): even a strength of 0.3 leaves 4 cases of the
+/// day look under a limit, so no visible shadow keeps the list empty. The limits stay as they are;
+/// the cases under them are this exception list, pinned exactly, so that a change of the light, the
+/// grade, the models or the textures that adds (or removes) a case fails here and is looked at.
+#[test]
+fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
+    let pinned: &[(&str, &str, usize)] = &[
+        ("neutral", "body mean on grass", 2),
+        ("neutral", "body mean on grass_photo", 2),
+        ("neutral", "body mean on water", 1),
+        ("day", "body mean on bridge", 9),
+        ("day", "body mean on grass", 14),
+        ("day", "body mean on grass_photo", 15),
+        ("day", "body mean on water", 10),
+        ("day", "close share on bridge", 2),
+        ("day", "close share on grass", 1),
+        ("day", "close share on grass_photo", 1),
+        ("day", "close share on water", 2),
+        ("day", "stripe [0, 114, 178] on water", 1),
+        ("day", "stripe [204, 121, 167] on rock", 1),
+        ("day", "stripe [204, 121, 167] on rock_photo", 1),
+        ("day", "stripe [213, 94, 0] on ore", 1),
+        ("day", "stripe [213, 94, 0] on ore3", 1),
+        ("day", "stripe [213, 94, 0] on ore3_photo", 1),
+        ("day", "stripe [213, 94, 0] on road", 1),
+        ("day", "stripe [213, 94, 0] on road_photo", 1),
+        ("overcast", "body mean on grass", 1),
+        ("overcast", "body mean on grass_photo", 1),
+        ("dusk", "body mean on grass", 4),
+        ("dusk", "body mean on grass_photo", 4),
+        ("dusk", "close share on grass", 1),
+        ("dusk", "close share on grass_photo", 1),
+    ];
+    let look = LightLook::embedded();
+    let mut found = Vec::new();
+    for (name, light, grade) in shipped_pairs() {
+        let preset = look.preset(&name).unwrap();
+        let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
+        let shade = sun.in_full_shadow(&light);
+        assert!(
+            shade.color.max_element() < light.color.max_element(),
+            "{name}"
+        );
+        let m = graded_margins(&shade, &grade);
+        print_margins(&format!("{name}/shade"), &m);
+        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        for (case, n) in m.failing {
+            found.push((name.clone(), case, n));
+        }
+    }
+    let want: Vec<(String, String, usize)> = pinned
+        .iter()
+        .map(|(p, c, n)| (p.to_string(), c.to_string(), *n))
+        .collect();
+    assert_eq!(found, want, "the cases under a limit in shadow changed");
+}

@@ -20,7 +20,12 @@ const SUN: Vec3 = Vec3::new(0.5, -0.8, 0.4);
 #[test]
 fn a_sub_texel_pan_keeps_a_static_shadow_on_the_same_texels() {
     let map = shipped();
-    let base = fit(camera(Vec3::new(200.0, 0.0, 200.0), 60.0), SUN, (0.0, 4.0), &map);
+    let base = fit(
+        camera(Vec3::new(200.0, 0.0, 200.0), 60.0),
+        SUN,
+        (0.0, 4.0),
+        &map,
+    );
     let point = Vec3::new(203.0, 1.5, 198.0);
     let (bx, by, bz) = base.texel_of(point, map.size);
     for k in 1..12 {
@@ -31,7 +36,10 @@ fn a_sub_texel_pan_keeps_a_static_shadow_on_the_same_texels() {
             (0.0, 4.0),
             &map,
         );
-        assert_eq!(moved.extent, base.extent, "the side does not change on a pan");
+        assert_eq!(
+            moved.extent, base.extent,
+            "the side does not change on a pan"
+        );
         let (x, y, z) = moved.texel_of(point, map.size);
         let frac = |a: f32, b: f32| {
             let d = a - b;
@@ -72,11 +80,19 @@ fn the_map_covers_the_footprint_in_whole_steps() {
 #[test]
 fn a_casters_shadow_falls_away_from_the_sun() {
     let map = shipped();
-    let f = fit(camera(Vec3::new(64.0, 0.0, 64.0), 40.0), SUN, (0.0, 4.0), &map);
+    let f = fit(
+        camera(Vec3::new(64.0, 0.0, 64.0), 40.0),
+        SUN,
+        (0.0, 4.0),
+        &map,
+    );
     let top = Vec3::new(64.0, 3.0, 64.0);
     let dir = SUN.normalize();
     let on_ground = top + dir * (3.0 / -dir.y);
-    assert!(on_ground.x > top.x && on_ground.z > top.z, "east and south: away from the sun");
+    assert!(
+        on_ground.x > top.x && on_ground.z > top.z,
+        "east and south: away from the sun"
+    );
     let (tx, ty, tz) = f.texel_of(top, map.size);
     let (gx, gy, gz) = f.texel_of(on_ground, map.size);
     assert!((tx - gx).abs() < 0.01 && (ty - gy).abs() < 0.01);
@@ -104,7 +120,12 @@ fn full_shadow_keeps_the_ambient_and_takes_strength_of_the_sun() {
 fn texel_density_over_the_zoom_range() {
     let map = shipped();
     for height in [15.0_f32, 30.0, 60.0, 120.0, 250.0] {
-        let f = fit(camera(Vec3::new(500.0, 0.0, 500.0), height), SUN, (0.0, 4.0), &map);
+        let f = fit(
+            camera(Vec3::new(500.0, 0.0, 500.0), height),
+            SUN,
+            (0.0, 4.0),
+            &map,
+        );
         println!(
             "camera height {height:5.0} m: map side {:6.0} m, texel {:.3} m",
             f.extent, f.texel

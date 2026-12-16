@@ -48,7 +48,7 @@
                 team_saturation: 1.0,
                 team_value: 1.0,
             ),
-            shadow: (strength: 0.7, softness: 1.0),
+            shadow: (strength: 0.6, softness: 1.0),
         ),
         (
             name: "day",
@@ -61,7 +61,7 @@
                 team_saturation: 0.9,
                 team_value: 0.95,
             ),
-            shadow: (strength: 0.75, softness: 1.0),
+            shadow: (strength: 0.6, softness: 1.0),
         ),
         (
             name: "overcast",
@@ -87,7 +87,7 @@
                 team_saturation: 0.9,
                 team_value: 0.95,
             ),
-            shadow: (strength: 0.7, softness: 1.5),
+            shadow: (strength: 0.6, softness: 1.5),
         ),
     ],
 )

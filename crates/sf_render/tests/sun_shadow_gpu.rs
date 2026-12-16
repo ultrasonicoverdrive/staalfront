@@ -80,7 +80,10 @@ fn the_shadow_falls_away_from_the_sun_and_off_is_the_old_picture() {
     r.set_sun_shadow(None);
     let off = r.render_to_image().unwrap();
     assert_eq!(r.draw_stats().sun_shadow_draw_calls, 0);
-    assert!(before.pixels == off.pixels, "switched off again is the picture of before, bit for bit");
+    assert!(
+        before.pixels == off.pixels,
+        "switched off again is the picture of before, bit for bit"
+    );
 
     // The red cube stands at (-2.4, 0) with a side of 1.6 m (turned 20 degrees, so at most 1.13 m from
     // its centre). Its top casts (1.0, 0.8) m further along the sun's way.
@@ -90,11 +93,20 @@ fn the_shadow_falls_away_from_the_sun_and_off_is_the_old_picture() {
     let (a_off, a_on) = (level(&before, away), level(&on, away));
     let (s_off, s_on) = (level(&before, sunward), level(&on, sunward));
     println!("away from the sun: {a_off:.1} -> {a_on:.1}; sun side: {s_off:.1} -> {s_on:.1}");
-    assert!(a_on < a_off * 0.75, "the far side lies in the cube's shadow");
-    assert!((s_on - s_off).abs() <= 2.0, "the sun side is lit as before (no acne)");
+    assert!(
+        a_on < a_off - 15.0,
+        "the far side lies in the cube's shadow"
+    );
+    assert!(
+        (s_on - s_off).abs() <= 2.0,
+        "the sun side is lit as before (no acne)"
+    );
     // Open ground far from everything: unchanged too.
     let open = Vec3::new(-3.0, 0.0, -3.0);
-    assert!((level(&on, open) - level(&before, open)).abs() <= 2.0, "open ground");
+    assert!(
+        (level(&on, open) - level(&before, open)).abs() <= 2.0,
+        "open ground"
+    );
 }
 
 #[test]

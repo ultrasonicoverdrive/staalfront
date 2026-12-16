@@ -143,7 +143,8 @@ pub fn fit(
     let reach = map.caster_height / dir.y.abs().max(0.1);
     let near = -hi.z - reach;
     let far = -lo.z + 1.0;
-    let proj = rh::proj::directx::orthographic(cx - half, cx + half, cy - half, cy + half, near, far);
+    let proj =
+        rh::proj::directx::orthographic(cx - half, cx + half, cy - half, cy + half, near, far);
     LightFrame {
         view_proj: proj * view,
         extent,

@@ -69,10 +69,16 @@ impl ShadowParams {
     /// Checks both numbers against their ranges. The error names the field.
     pub fn check(&self) -> Result<(), String> {
         if !(0.0..=1.0).contains(&self.strength) {
-            return Err(format!("shadow.strength must be 0 to 1, not {}", self.strength));
+            return Err(format!(
+                "shadow.strength must be 0 to 1, not {}",
+                self.strength
+            ));
         }
         if !(0.5..=4.0).contains(&self.softness) {
-            return Err(format!("shadow.softness must be 0.5 to 4, not {}", self.softness));
+            return Err(format!(
+                "shadow.softness must be 0.5 to 4, not {}",
+                self.softness
+            ));
         }
         Ok(())
     }

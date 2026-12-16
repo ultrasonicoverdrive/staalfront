@@ -263,8 +263,8 @@ fn frame_time(ui: &mut egui::Ui, data: &PanelData) {
 fn gpu_line(gpu: Option<PassTimes>) -> String {
     match gpu {
         Some(t) => format!(
-            "GPU {:.2} ms: scene {:.2}, grade {:.2}",
-            t.frame_ms, t.scene_ms, t.post_ms
+            "GPU {:.2} ms: sun shadow {:.2}, scene {:.2}, grade {:.2}",
+            t.frame_ms, t.shadow_ms, t.scene_ms, t.post_ms
         ),
         None => "GPU: n/a".to_owned(),
     }
@@ -687,16 +687,20 @@ mod tests {
         assert_eq!(gpu_line(None), "GPU: n/a");
         let t = PassTimes {
             frame_ms: 6.5,
+            shadow_ms: 0.5,
             scene_ms: 4.25,
             post_ms: 0.75,
         };
-        assert_eq!(gpu_line(Some(t)), "GPU 6.50 ms: scene 4.25, grade 0.75");
+        assert_eq!(
+            gpu_line(Some(t)),
+            "GPU 6.50 ms: sun shadow 0.50, scene 4.25, grade 0.75"
+        );
     }
 
     #[test]
     fn the_grade_and_light_buttons_start_unpressed() {
         let s = PanelState::new(CameraConfig::default());
-        assert!(!s.grade_next && !s.light_next);
+        assert!(!s.grade_next && !s.light_next && !s.shadows_toggle);
     }
 
     fn screen() -> egui::RawInput {

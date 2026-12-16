@@ -188,10 +188,10 @@ fn the_shipped_sun_shadows_are_pinned() {
         let p = look.preset(n).unwrap().shadow;
         (p.strength, p.softness)
     };
-    assert_eq!(s("neutral"), (0.7, 1.0));
-    assert_eq!(s("day"), (0.75, 1.0));
+    assert_eq!(s("neutral"), (0.6, 1.0));
+    assert_eq!(s("day"), (0.6, 1.0));
     assert_eq!(s("overcast"), (0.35, 3.0));
-    assert_eq!(s("dusk"), (0.7, 1.5));
+    assert_eq!(s("dusk"), (0.6, 1.5));
     // Overcast is the weak, soft one; day the crisp one.
     assert!(s("overcast").0 < s("day").0 && s("overcast").1 > s("day").1);
 }
@@ -210,8 +210,8 @@ fn sun_shadow_numbers_out_of_range_are_refused() {
     assert!(bad("caster_height: 40.0", "caster_height: 0.5").contains("caster_height"));
     assert!(bad("extent_step: 16.0", "extent_step: 65.0").contains("extent_step"));
     assert!(bad("blob_factor: 0.5", "blob_factor: 1.5").contains("blob_factor"));
-    let e = bad("strength: 0.75", "strength: 1.25");
-    assert!(e.contains("day") && e.contains("strength"), "{e}");
+    let e = bad("strength: 0.35", "strength: 1.25");
+    assert!(e.contains("overcast") && e.contains("strength"), "{e}");
     let e = bad("softness: 3.0", "softness: 0.25");
     assert!(e.contains("overcast") && e.contains("softness"), "{e}");
 }
