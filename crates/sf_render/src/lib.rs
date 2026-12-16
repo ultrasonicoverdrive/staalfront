@@ -49,6 +49,7 @@
 pub mod anim;
 pub mod camera;
 pub mod cell_overlay;
+pub mod decal;
 pub mod effects;
 pub mod fog;
 pub mod frustum;

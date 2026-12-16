@@ -1599,6 +1599,38 @@ mod tests {
     /// The contact shadow's class (WP11.7a) comes from the role's category, as the motion the game
     /// draws carries it: infantry, vessel, and every other category as a vehicle. The literals pin the
     /// mapping; the check through `runner::motion_of` is the wiring the picture uses.
+    /// WP11.11e: only the vehicles leave tracks, through the function the game hands the decal feed.
+    #[test]
+    fn only_vehicles_leave_tracks() {
+        let (defs, roster) = built(false);
+        let looks = crate::looks::Looks::Roster {
+            roster: Box::new(roster),
+            crowd: crate::population::Population::new(None),
+        };
+        let items: Vec<_> = [
+            "harvester",
+            "light_tank",
+            "rifleman",
+            "gunboat",
+            "ore_field",
+            "evidence_crate",
+        ]
+        .iter()
+        .map(|r| (*r, 0, 10, 10, 100))
+        .collect();
+        let (views, _) = crate::sim_snapshot::SimSnapshot::test_views(&items);
+        let leaves: Vec<bool> = views
+            .iter()
+            .map(|v| crate::decal_feed::leaves_tracks(&looks, v))
+            .collect();
+        assert_eq!(
+            leaves,
+            // The crate has hit points and so the class of a vehicle; it never moves.
+            [true, true, false, false, false, true]
+        );
+        let _ = defs;
+    }
+
     #[test]
     fn every_role_has_the_shadow_class_of_its_category() {
         use sf_render::ShadowClass as C;

@@ -486,6 +486,12 @@ pub struct Runner {
     sun_shadows: bool,
     /// Samples a pixel of the scene pass (WP11.11d): `--msaa`, switched by the F1 panel.
     msaa: u32,
+    /// The ground decals (WP11.11e): aprons, scorch marks, craters, tracks; presentation only.
+    decals: crate::decal_feed::DecalFeed,
+    /// Why the decal atlas is the placeholder, said once at the start (WP11.11e).
+    decal_note: Option<String>,
+    /// `--decals-full` laid its tracks already (a benchmark switch, WP11.11e).
+    decals_filled: bool,
     /// `--grade` named a preset: the light no longer chooses the grade.
     grade_pinned: bool,
     /// GPU time of the newest finished frame, for the F1 panel (WP11.11a).
@@ -739,6 +745,7 @@ impl Runner {
             crate::fog_view::GhostBook::restored(h.ghosts)
         });
         let assets_root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        let decals = Self::make_decals(&options, &assets_root);
         let mut hud = Hud::new(&assets_root);
         // The game cursor belongs to the sandbox, the scene with selection and
         // orders; the benchmark and the engine demo's crowd show none.
@@ -796,6 +803,9 @@ impl Runner {
             light: look.1,
             sun_shadows: options.shadows,
             msaa: options.msaa,
+            decals: decals.0,
+            decal_note: decals.1,
+            decals_filled: false,
             grade_pinned: options.grade.is_some(),
             gpu_passes: None,
             fog_applied: crate::fog_view::FogApplied::default(),
@@ -1204,6 +1214,9 @@ impl Runner {
             light: _,
             sun_shadows: _,
             msaa: _,
+            decals: _,
+            decal_note: _,
+            decals_filled: _,
             grade_pinned: _,
             gpu_passes: _,
         } = fresh;
@@ -1222,6 +1235,9 @@ impl Runner {
         self.behind_seen = behind_seen;
         self.instancer = instancer;
         self.fx = fx;
+        // A new game starts without the marks and tracks of the last one (WP11.11e).
+        self.decals.clear();
+        self.decals_filled = false;
         self.pack = pack;
         self.looks = looks;
         self.buildings = buildings;
@@ -1381,6 +1397,7 @@ impl Runner {
         }
         renderer.set_terrain(&self.map);
         renderer.set_terrain_lod(self.lod);
+        self.hand_decal_atlas(&mut renderer);
         if let Some(layer) = self.cell_layer.take() {
             renderer.set_cell_layer(layer);
         }
@@ -2853,6 +2870,89 @@ impl Runner {
         );
     }
 
+    /// The decals of a new game: the look of `decal_look.ron` (off with `--decals off`), the atlas of
+    /// the files it names or the placeholder, and why it is the placeholder when a file was named
+    /// (WP11.11e). `--decals-full` makes the tracks last an hour so that a benchmark keeps them full.
+    fn make_decals(
+        options: &Options,
+        assets: &std::path::Path,
+    ) -> (crate::decal_feed::DecalFeed, Option<String>) {
+        let mut look = sf_data::decal_look::DecalLook::embedded();
+        look.enabled = look.enabled && options.decals;
+        if options.decals_full {
+            look.tracks.lifetime_s = 3600.0;
+            look.tracks.fade_s = 0.0;
+        }
+        let (atlas, why) = sf_render::decal::DecalAtlas::load(&look, assets);
+        (crate::decal_feed::DecalFeed::new(&look, &atlas), why)
+    }
+
+    /// Hands the renderer the decal atlas (WP11.11e): the first time and for every new renderer scene.
+    fn hand_decal_atlas(&self, renderer: &mut sf_render::renderer::Renderer) {
+        if !self.decals.book().look().enabled {
+            return;
+        }
+        if let Err(e) = renderer.set_decal_atlas(self.decals.atlas()) {
+            eprintln!("sf_game: decal atlas: {e}; no ground decals");
+        }
+    }
+
+    /// `--decals-full` (a benchmark switch): lays tracks until the ring is full, in a block round the middle
+    /// of the map, so that a measurement has the whole ring on the ground. Once.
+    fn fill_decals_for_bench(&mut self) {
+        if !self.options.decals_full || self.decals_filled {
+            return;
+        }
+        self.decals_filled = true;
+        let (w, h) = (
+            f32::from(self.map.width() as u16),
+            f32::from(self.map.height() as u16),
+        );
+        let capacity = self.decals.book().look().tracks.capacity;
+        let step = self.decals.book().look().tracks.segment_m * 1.1;
+        let (x0, z0) = (w * 0.5 - 24.0, h * 0.5 - 30.0);
+        let mut line = 0u32;
+        while self.decals.book().tracks().len() < capacity as usize && line < 4096 {
+            let key = 1_000_000 + line;
+            let z = z0 + (line % 75) as f32 * 0.8;
+            for k in 0..=40 {
+                let x = x0 + k as f32 * step;
+                self.decals
+                    .book_mut()
+                    .follow(key, [x, z], 0.0, &*self.ground);
+            }
+            line += 1;
+        }
+        println!(
+            "decals: {} track pieces laid for the benchmark",
+            self.decals.book().tracks().len()
+        );
+    }
+
+    /// This frame's ground decals (WP11.11e): the events the effects showed, the structures and the
+    /// vehicles of the snapshot, at game time `clock`; the live ones go to the renderer. After
+    /// `build_effects` (its events), before the upload.
+    fn build_decals(&mut self, alpha: f32, clock: f64) {
+        if !self.decals.book().look().enabled {
+            return;
+        }
+        self.fill_decals_for_bench();
+        let frustum = sf_render::frustum::Frustum::from_view_proj(self.camera.view_proj());
+        let looks = &self.looks;
+        let instances = self.decals.frame(
+            &self.snap,
+            &*self.ground,
+            self.fx.shown(),
+            alpha,
+            clock,
+            &|v| crate::decal_feed::leaves_tracks(looks, v),
+            Some(&frustum),
+        );
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_decals(instances);
+        }
+    }
+
     /// This frame's particles and tracers (WP5.6a): the events the sim thread queued since the last
     /// frame, the wrecks and the projectiles of the snapshot, at the zoom `build_units` just chose,
     /// handed to the renderer.
@@ -3392,6 +3492,10 @@ impl App for Runner {
                 self.apply_terrain_photo(&mut renderer);
                 renderer.set_terrain(&self.map);
                 renderer.set_terrain_lod(self.lod);
+                if let Some(why) = &self.decal_note {
+                    println!("decals: {why}; drawing the placeholder atlas");
+                }
+                self.hand_decal_atlas(&mut renderer);
                 if let Some(layer) = self.cell_layer.take() {
                     renderer.set_cell_layer(layer);
                 }
@@ -3575,6 +3679,7 @@ impl App for Runner {
             self.apply_recoils(clock);
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
+            self.build_decals(alpha, clock);
             // The shots this frame showed start their shooters' `fire` clips (WP11.7e-2) and their recoil.
             self.anims.on_fire(self.fx.shown(), clock);
             self.note_recoils(clock);

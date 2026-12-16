@@ -87,6 +87,9 @@ pub struct TerrainGpu {
     pub pipeline: wgpu::RenderPipeline,
     /// Kept so the pipeline can be made again for another sample count.
     pipeline_layout: wgpu::PipelineLayout,
+    /// The layout of `bind_group` (group 1 of the terrain pipeline), which the decal pipeline (WP11.11e)
+    /// shares for the fog texture and parameters.
+    pub(crate) layout: wgpu::BindGroupLayout,
     pub bind_group: wgpu::BindGroup,
     /// All chunks at all levels (see [`terrain::PackedTerrain`]).
     pub vertices: wgpu::Buffer,
@@ -742,6 +745,7 @@ pub fn build(
     TerrainGpu {
         pipeline,
         pipeline_layout,
+        layout,
         bind_group,
         vertices,
         indices,

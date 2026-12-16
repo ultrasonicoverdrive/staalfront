@@ -108,6 +108,14 @@ pub struct FrameTarget<'a> {
     pub size: (u32, u32),
 }
 
+/// The decal atlas on the GPU and the pipeline that draws from it (WP11.11e).
+struct DecalGpu {
+    atlas_group: wgpu::BindGroup,
+    indices: wgpu::Buffer,
+    /// `None` until the renderer has a terrain: the pipeline shares the terrain's bind group layout.
+    pipeline: Option<wgpu::RenderPipeline>,
+}
+
 /// A per-frame instance buffer for one mesh kind (grows, never shrinks).
 #[derive(Default)]
 struct DynamicInstances {
@@ -169,6 +177,10 @@ pub struct DrawStats {
     pub sun_shadow_draw_calls: u32,
     /// Instances drawn into the shadow map by those calls.
     pub sun_shadow_instances: u32,
+    /// Ground decals drawn (WP11.11e): aprons, scorch marks, craters, track pieces.
+    pub decal_instances: u32,
+    /// Draw calls for them: 1 when there are any, else 0. One call for every decal.
+    pub decal_draw_calls: u32,
 }
 
 impl DrawStats {
@@ -181,6 +193,7 @@ impl DrawStats {
             + self.effect_draw_calls
             + self.shadow_draw_calls
             + self.sun_shadow_draw_calls
+            + self.decal_draw_calls
     }
 }
 
@@ -252,6 +265,12 @@ pub struct Renderer {
     /// terrain and before the models.
     shadow_pipeline: wgpu::RenderPipeline,
     shadows: DynamicInstances,
+    /// The ground decals (WP11.11e): the atlas on the GPU and the pipeline (which needs the terrain's
+    /// layout, so it exists once there are both), one instance buffer, one draw call, drawn after the
+    /// terrain and before the contact shadows.
+    decal: Option<DecalGpu>,
+    decal_layout: wgpu::BindGroupLayout,
+    decals: DynamicInstances,
     /// The contact shadows as given, scaled by `blob_factor` while the sun shadow is on (reused).
     shadow_scratch: Vec<crate::shadow::ShadowInstance>,
     /// The sun shadow in force (WP11.11c); `None` = off, the renderer's default.
@@ -724,6 +743,8 @@ impl Renderer {
         )
         .unwrap_or_else(|e| panic!("embedded shader shadow.wgsl is invalid: {e}"));
 
+        let decal_layout = crate::decal::atlas_layout(device);
+
         let meshes = MeshKind::ALL
             .iter()
             .map(|kind| {
@@ -792,6 +813,9 @@ impl Renderer {
             effect_count: 0,
             shadow_pipeline,
             shadows: DynamicInstances::default(),
+            decal: None,
+            decal_layout,
+            decals: DynamicInstances::default(),
             shadow_scratch: Vec::new(),
             sun: None,
             sun_gpu: None,
@@ -1156,6 +1180,7 @@ impl Renderer {
         if let Some(o) = &mut self.cell_overlay {
             o.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
         }
+        self.rebuild_decal_pipeline();
         samples
     }
 
@@ -1618,6 +1643,69 @@ impl Renderer {
         );
     }
 
+    /// Give the ground decals their atlas (WP11.11e, `docs/rules/decal_look.md`). Until it is given
+    /// nothing is drawn, whatever [`Renderer::set_decals`] gets. An atlas the GPU cannot take (a texture
+    /// side too large) is refused with the reason and leaves the old one in place.
+    pub fn set_decal_atlas(&mut self, atlas: &crate::decal::DecalAtlas) -> Result<(), String> {
+        use wgpu::util::DeviceExt;
+        let device = &self.gpu.device;
+        let atlas_group =
+            crate::decal::atlas_group(device, &self.gpu.queue, &self.decal_layout, atlas)?;
+        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("decal indices"),
+            contents: bytemuck::cast_slice(&crate::decal::INDICES),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.decal = Some(DecalGpu {
+            atlas_group,
+            indices,
+            pipeline: None,
+        });
+        self.rebuild_decal_pipeline();
+        Ok(())
+    }
+
+    /// Make the decal pipeline again (a new terrain, a new sample count, a new atlas). Nothing without
+    /// both an atlas and a terrain.
+    fn rebuild_decal_pipeline(&mut self) {
+        let (Some(d), Some(t)) = (&mut self.decal, &self.terrain) else {
+            return;
+        };
+        let device = &self.gpu.device;
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("decal pipeline layout"),
+            bind_group_layouts: &[
+                Some(&self.globals_layout),
+                Some(&t.layout),
+                Some(&self.decal_layout),
+            ],
+            immediate_size: 0,
+        });
+        d.pipeline = Some(
+            crate::decal::build_pipeline(
+                device,
+                &layout,
+                crate::decal::DECAL_SHADER,
+                HDR_FORMAT,
+                DEPTH_FORMAT,
+                self.samples,
+            )
+            .unwrap_or_else(|e| panic!("embedded shader decal.wgsl is invalid: {e}")),
+        );
+    }
+
+    /// Replace the frame's ground decals (WP11.11e): drawn in one call after the terrain and before the
+    /// contact shadows, and only while there is a terrain and an atlas ([`Renderer::set_decal_atlas`]).
+    pub fn set_decals(&mut self, decals: &[crate::decal::DecalInstance]) {
+        fill_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.decals,
+            "decal instances",
+            decals,
+        );
+    }
+
     /// Turn the sun shadow on with these numbers, or off with `None` (WP11.11c,
     /// `docs/rules/shadow_look.md`). Off is the default: every picture is then the one from before
     /// WP11.11c, bit for bit. The map and the caster pipelines are made again only when the map's
@@ -1946,6 +2034,7 @@ impl Renderer {
             t.write_debug_view(&self.gpu.queue, self.debug_view);
         }
         self.ground_range = ground_range(map);
+        self.rebuild_decal_pipeline();
     }
 
     /// The level of detail settings in use (`None` without terrain).
@@ -2117,6 +2206,24 @@ impl Renderer {
                 for range in &t.planner.selection().draws {
                     pass.draw(DrawGroup::CellOverlay, range.clone(), 0..1);
                 }
+            }
+            // Ground decals (WP11.11e): aprons, scorch marks, craters, tracks; one instanced call, straight
+            // alpha over the terrain, lit, sun-shadowed and fogged like it. Before the contact shadows.
+            if let (Some(d), Some(buffer), true) =
+                (&self.decal, &self.decals.buffer, self.decals.count > 0)
+                && let Some(pipeline) = &d.pipeline
+            {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &self.bind_group);
+                pass.set_bind_group(1, &t.bind_group);
+                pass.set_bind_group(2, &d.atlas_group);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.set_index_buffer(d.indices.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw(
+                    DrawGroup::Decals,
+                    0..crate::decal::INDICES.len() as u32,
+                    0..self.decals.count,
+                );
             }
         }
         // Contact shadows (WP11.7a): one instanced quad each, straight alpha, depth tested against the
@@ -2386,6 +2493,8 @@ enum DrawGroup {
     Skinned,
     /// Casters of the sun shadow pass (WP11.11c).
     SunShadow,
+    /// Ground decals (WP11.11e).
+    Decals,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -2463,6 +2572,10 @@ impl<'a> CountedPass<'a> {
             DrawGroup::Shadows => {
                 s.shadow_draw_calls += 1;
                 s.shadow_instances += n;
+            }
+            DrawGroup::Decals => {
+                s.decal_draw_calls += 1;
+                s.decal_instances += n;
             }
         }
     }

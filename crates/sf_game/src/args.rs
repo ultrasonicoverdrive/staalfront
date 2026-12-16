@@ -125,6 +125,11 @@ pub struct Options {
     /// `--msaa 1|4`: samples a pixel of the scene pass (WP11.11d): 1 is off. The F1 panel switches it
     /// too; an adapter that cannot do 4 stays at 1.
     pub msaa: u32,
+    /// `--decals on|off`: the ground decals (WP11.11e), on unless `off` is given.
+    pub decals: bool,
+    /// `--decals-full` (a benchmark switch): lays the whole track ring at the start and keeps it for an
+    /// hour, so that `--bench` measures the full buffer.
+    pub decals_full: bool,
     /// `--fight` (sandbox scene): at the start every armed mobile unit of each side is sent on attack-move
     /// to the other side's base, so the sandbox fights without anyone giving an order (WP5.5): to see
     /// shots, deaths, wrecks and rubble in the viewer. Without it the sides stand still, out of reach.
@@ -244,6 +249,8 @@ impl Options {
             light: None,
             shadows: true,
             msaa: DEFAULT_MSAA,
+            decals: true,
+            decals_full: false,
             fight: false,
             harvest: false,
             anim_trial: false,
@@ -456,6 +463,13 @@ impl Options {
                         .push(format!("--shadows {v}: expected on or off")),
                     None => {}
                 },
+                "--decals" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.decals = true,
+                    Some("off") => o.decals = false,
+                    Some(v) => o.warnings.push(format!("--decals {v}: expected on or off")),
+                    None => {}
+                },
+                "--decals-full" => o.decals_full = true,
                 "--msaa" => match value(&mut o.warnings).as_deref() {
                     Some("1") => o.msaa = 1,
                     Some("4") => o.msaa = 4,
@@ -676,6 +690,17 @@ mod tests {
         assert!(parse(Preset::Game, "--shadows on").shadows);
         let o = parse(Preset::Game, "--shadows maybe");
         assert!(o.shadows && o.warnings.iter().any(|w| w.contains("--shadows")));
+    }
+
+    #[test]
+    fn decals_are_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").decals);
+        assert!(!parse(Preset::Game, "").decals_full);
+        assert!(!parse(Preset::Game, "--decals off").decals);
+        assert!(parse(Preset::Game, "--decals on").decals);
+        assert!(parse(Preset::Game, "--decals-full").decals_full);
+        let o = parse(Preset::Game, "--decals maybe");
+        assert!(o.decals && o.warnings.iter().any(|w| w.contains("--decals")));
     }
 
     #[test]

@@ -18,6 +18,7 @@ pub mod ai_profile;
 pub mod anim_look;
 pub mod build_stages;
 pub mod damage;
+pub mod decal_look;
 pub mod effects;
 pub mod fog_look;
 pub mod grade_look;

@@ -1,0 +1,356 @@
+//! WP11.11e: the ground decals on the GPU.
+//!
+//! * Without an atlas, or with an atlas and no decals, the picture is the one of before, bit for bit
+//!   (the older goldens do not move).
+//! * Decals are drawn in one instanced call after the terrain, are lit like it (a dimmer sun gives a
+//!   darker decal), and a unit drawn after them covers them.
+//! * Every pipeline agrees with the scene pass on the sample count: a full frame with decals is accepted
+//!   at 4 samples, after switching on and off, after a new terrain and after a resize; 4 then 1 gives
+//!   the picture of before bit for bit.
+//! * A golden of a scene with an apron, a crater, a scorch mark and a track (`tests/golden/decals_256.png`).
+//!
+//! Regenerate the golden with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test decal_gpu`.
+
+use std::path::PathBuf;
+
+use glam::{Mat4, Vec3};
+use sf_data::decal_look::DecalLook;
+use sf_data::map::Map;
+use sf_render::camera::DVec2;
+use sf_render::decal::{DecalAtlas, DecalBook, DecalInstance};
+use sf_render::image::{self, Rgba8, Tolerance, compare};
+use sf_render::scene::{Instance, Lighting, MeshKind};
+use sf_render::{Camera, CameraConfig, GpuOptions, Renderer, TerrainGround};
+
+const SIZE: u32 = 256;
+
+const TOLERANCE: Tolerance = Tolerance {
+    channel: 12,
+    max_ratio: 0.02,
+};
+
+fn renderer_of(w: u32, h: u32) -> Renderer {
+    Renderer::headless(w, h, &GpuOptions::software())
+        .or_else(|e| {
+            if std::env::var_os("CI").is_some() {
+                return Err(e);
+            }
+            Renderer::headless(w, h, &GpuOptions::test_hardware())
+        })
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"))
+}
+
+fn renderer() -> Renderer {
+    renderer_of(SIZE, SIZE)
+}
+
+fn render_checked(r: &mut Renderer) -> Rgba8 {
+    let scope = r
+        .gpu()
+        .device
+        .push_error_scope(sf_render::wgpu::ErrorFilter::Validation);
+    let img = r.render_to_image().expect("render");
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        panic!("wgpu validation error: {e}");
+    }
+    img
+}
+
+fn test_map() -> Map {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64");
+    Map::load(&dir).expect("committed test map loads")
+}
+
+fn map_camera(map: &Map, w: u32, h: u32) -> Camera {
+    let cfg = CameraConfig {
+        map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+        far_margin: 0.25,
+        ..CameraConfig::default()
+    };
+    let mut c = Camera::new(cfg, w, h);
+    c.set_zoom(0.35);
+    c.set_focus(DVec2::new(32.0, 32.0));
+    c
+}
+
+fn look() -> DecalLook {
+    DecalLook::embedded()
+}
+
+fn atlas() -> DecalAtlas {
+    DecalAtlas::placeholder(&look().placeholder)
+}
+
+/// A terrain, the camera over its middle, and the decal atlas.
+fn scene(r: &mut Renderer, map: &Map) {
+    r.set_terrain(map);
+    r.set_view_proj(map_camera(map, r.size().0, r.size().1).view_proj());
+    r.set_decal_atlas(&atlas()).expect("the atlas is taken");
+}
+
+/// The decals of the golden, made by the game's own book: a pad, a crater, a scorch mark, a track.
+fn decals(map: &Map) -> Vec<DecalInstance> {
+    let ground = TerrainGround::new(map);
+    let mut book = DecalBook::new(&look(), &atlas());
+    book.begin_aprons();
+    book.apron(1, [28.0, 28.0], [7.0, 7.0], &ground);
+    book.end_aprons();
+    book.add_crater([37.0, 30.0], 5.0, 0.0, &ground);
+    book.add_scorch([30.0, 38.0], 4.5, 0.0, &ground);
+    book.follow(1, [22.0, 40.0], 0.0, &ground);
+    for k in 1..=24 {
+        book.follow(
+            1,
+            [22.0 + k as f32 * 1.1, 40.0 - k as f32 * 0.25],
+            0.0,
+            &ground,
+        );
+    }
+    book.build(0.0, None).to_vec()
+}
+
+fn differing(a: &Rgba8, b: &Rgba8) -> usize {
+    a.pixels
+        .chunks_exact(4)
+        .zip(b.pixels.chunks_exact(4))
+        .filter(|(p, q)| p != q)
+        .count()
+}
+
+fn luma(img: &Rgba8, x: u32, y: u32) -> f32 {
+    let p = img.pixel(x, y);
+    (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0
+}
+
+#[test]
+fn nothing_changes_without_decals() {
+    let map = test_map();
+    let mut r = renderer();
+    r.set_terrain(&map);
+    r.set_view_proj(map_camera(&map, SIZE, SIZE).view_proj());
+    let before = render_checked(&mut r);
+    // Decals handed over without an atlas are not drawn.
+    r.set_decals(&decals(&map));
+    let no_atlas = render_checked(&mut r);
+    assert_eq!(r.draw_stats().decal_draw_calls, 0);
+    assert!(before.pixels == no_atlas.pixels);
+    // An atlas and no decals: nothing drawn, nothing changed.
+    r.set_decal_atlas(&atlas()).unwrap();
+    r.set_decals(&[]);
+    let empty = render_checked(&mut r);
+    assert_eq!(r.draw_stats().decal_draw_calls, 0);
+    assert!(
+        before.pixels == empty.pixels,
+        "an atlas alone changes no pixel"
+    );
+}
+
+#[test]
+fn the_decals_are_one_call_and_change_only_their_part_of_the_picture() {
+    let map = test_map();
+    let mut r = renderer();
+    scene(&mut r, &map);
+    let before = render_checked(&mut r);
+    let d = decals(&map);
+    assert!(d.len() > 20, "{} decals", d.len());
+    r.set_decals(&d);
+    let after = render_checked(&mut r);
+    let s = r.draw_stats();
+    assert_eq!((s.decal_draw_calls, s.decal_instances), (1, d.len() as u32));
+    assert!(s.total_draw_calls() >= s.terrain_draw_calls + 1, "{s:?}");
+    let n = differing(&before, &after);
+    assert!(n > 400, "the decals are seen: {n} pixels changed");
+    // Ground the decals do not cover (north of the crater, in view) is as before.
+    for (x, z) in [(38.0, 23.0), (40.0, 24.0), (41.0, 25.0), (39.0, 25.0)] {
+        let (px, py) = pixel_of(&map, x, z);
+        assert_eq!(
+            before.pixel(px, py),
+            after.pixel(px, py),
+            "map point ({x}, {z})"
+        );
+    }
+    // Back to none: the picture of before.
+    r.set_decals(&[]);
+    let again = render_checked(&mut r);
+    assert!(before.pixels == again.pixels);
+    assert_eq!(r.draw_stats().decal_draw_calls, 0);
+}
+
+/// The pixel a map point lands on.
+fn pixel_of(map: &Map, x: f32, z: f32) -> (u32, u32) {
+    pixel_of_at(map, x, z, 0.0)
+}
+
+/// The pixel the point `up` metres over the ground at `(x, z)` lands on.
+fn pixel_of_at(map: &Map, x: f32, z: f32, up: f32) -> (u32, u32) {
+    let c = map_camera(map, SIZE, SIZE).view_proj()
+        * Vec3::new(x, map.height_at(x, z) + up, z).extend(1.0);
+    let n = c.truncate() / c.w;
+    (
+        ((n.x * 0.5 + 0.5) * SIZE as f32) as u32,
+        ((0.5 - n.y * 0.5) * SIZE as f32) as u32,
+    )
+}
+
+#[test]
+fn a_scorch_mark_is_darker_than_the_ground_and_lit_like_it() {
+    let map = test_map();
+    let ground = TerrainGround::new(&map);
+    let mut book = DecalBook::new(&look(), &atlas());
+    book.add_scorch([32.0, 32.0], 7.0, 0.0, &ground);
+    let d = book.build(0.0, None).to_vec();
+    let mut r = renderer();
+    scene(&mut r, &map);
+    let (px, py) = pixel_of(&map, 32.0, 32.0);
+    let bare = render_checked(&mut r);
+    r.set_decals(&d);
+    let marked = render_checked(&mut r);
+    let (g, m) = (luma(&bare, px, py), luma(&marked, px, py));
+    assert!(m < g * 0.7, "the mark darkens the ground: {g:.1} -> {m:.1}");
+    // The decal is lit with the terrain's light: a sun at a quarter of the strength darkens both, and
+    // the mark's pixel keeps its relation to the ground within a little.
+    let day = Lighting::default();
+    let dim = Lighting {
+        color: day.color * 0.25,
+        ambient: day.ambient * 0.25,
+        ambient_ground: day.ambient_ground * 0.25,
+        ..day
+    };
+    r.set_lighting(dim);
+    r.set_decals(&[]);
+    let bare_dim = render_checked(&mut r);
+    r.set_decals(&d);
+    let marked_dim = render_checked(&mut r);
+    let (gd, md) = (luma(&bare_dim, px, py), luma(&marked_dim, px, py));
+    assert!(
+        gd < g * 0.6 && md < m * 0.6,
+        "both are darker: ground {g:.1}->{gd:.1}, mark {m:.1}->{md:.1}"
+    );
+    let (k_day, k_dim) = (m / g, md / gd);
+    assert!(
+        (k_day - k_dim).abs() < 0.12,
+        "the mark follows the ground's light: ratio {k_day:.2} in day, {k_dim:.2} dim"
+    );
+}
+
+#[test]
+fn a_unit_in_front_covers_the_decal() {
+    let map = test_map();
+    let ground = TerrainGround::new(&map);
+    let mut book = DecalBook::new(&look(), &atlas());
+    book.add_scorch([32.0, 32.0], 7.0, 0.0, &ground);
+    let d = book.build(0.0, None).to_vec();
+    let mut r = renderer();
+    scene(&mut r, &map);
+    r.set_decals(&d);
+    let (px, py) = pixel_of_at(&map, 32.0, 32.0, 2.0);
+    let open = render_checked(&mut r);
+    let cube = Instance {
+        model: (Mat4::from_translation(Vec3::new(32.0, map.height_at(32.0, 32.0) + 1.0, 32.0))
+            * Mat4::from_scale(Vec3::splat(2.0)))
+        .to_cols_array_2d(),
+        color: [0.9, 0.9, 0.2, 1.0],
+    };
+    r.set_instances(MeshKind::Cube, &[cube]);
+    let covered = render_checked(&mut r);
+    let (a, b) = (open.pixel(px, py), covered.pixel(px, py));
+    assert_ne!(a, b);
+    let (lo, lc) = (luma(&open, px, py), luma(&covered, px, py));
+    assert!(
+        lc > lo + 40.0 && b[0] > b[2] + 30,
+        "the yellow cube is on top of the dark mark: {a:?} -> {b:?}"
+    );
+}
+
+#[test]
+fn the_order_of_setting_up_does_not_matter() {
+    let map = test_map();
+    let d = decals(&map);
+    // Atlas first, terrain after. (One renderer at a time: a second device waits for the first.)
+    let first = {
+        let mut a = renderer();
+        a.set_decal_atlas(&atlas()).unwrap();
+        a.set_terrain(&map);
+        a.set_view_proj(map_camera(&map, SIZE, SIZE).view_proj());
+        a.set_decals(&d);
+        let img = render_checked(&mut a);
+        assert_eq!(a.draw_stats().decal_draw_calls, 1);
+        img
+    };
+    // Terrain first, atlas after.
+    let mut b = renderer();
+    scene(&mut b, &map);
+    b.set_decals(&d);
+    let second = render_checked(&mut b);
+    assert!(first.pixels == second.pixels);
+}
+
+#[test]
+fn decals_are_accepted_at_four_samples_and_four_then_one_is_the_old_picture() {
+    let map = test_map();
+    let d = decals(&map);
+    let mut r = renderer();
+    scene(&mut r, &map);
+    r.set_decals(&d);
+    let one = render_checked(&mut r);
+    assert_eq!(r.draw_stats().decal_draw_calls, 1);
+
+    // Switching on makes the decal pipeline again for the count (wgpu refuses a draw whose pipeline and
+    // attachments differ).
+    r.set_msaa(4);
+    let s = r.scene_sample_counts();
+    assert_eq!((s.requested, s.depth, s.colour, s.hdr), (4, 4, 4, 1));
+    let four = render_checked(&mut r);
+    assert_eq!(r.draw_stats().decal_draw_calls, 1, "drawn at 4 samples");
+    let diff = compare(&one, &four, 40).unwrap();
+    assert!(
+        diff.ratio() < 0.10,
+        "same picture, softer edges: {} of {}",
+        diff.differing,
+        diff.total
+    );
+    assert!(one.pixels != four.pixels);
+
+    // A terrain made while on, and the atlas given again, use the count too.
+    r.set_terrain(&map);
+    r.set_decal_atlas(&atlas()).unwrap();
+    r.set_view_proj(map_camera(&map, SIZE, SIZE).view_proj());
+    r.set_decals(&d);
+    render_checked(&mut r);
+    assert_eq!(r.draw_stats().decal_draw_calls, 1);
+
+    // A resize.
+    r.resize(200, 120);
+    r.set_view_proj(map_camera(&map, 200, 120).view_proj());
+    let img = render_checked(&mut r);
+    assert_eq!((img.width, img.height), (200, 120));
+    assert_eq!(r.draw_stats().decal_draw_calls, 1);
+
+    // Off again: the picture of 1x, bit for bit.
+    r.resize(SIZE, SIZE);
+    r.set_view_proj(map_camera(&map, SIZE, SIZE).view_proj());
+    r.set_msaa(1);
+    let back = render_checked(&mut r);
+    assert!(one.pixels == back.pixels);
+}
+
+#[test]
+fn the_scene_with_decals_matches_the_golden() {
+    let map = test_map();
+    let mut r = renderer();
+    scene(&mut r, &map);
+    r.set_decals(&decals(&map));
+    let actual = render_checked(&mut r);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden/decals_256.png");
+    if std::env::var_os("SF_UPDATE_GOLDEN").is_some_and(|v| v == "1") {
+        image::write_png(&path, &actual).expect("write golden");
+        return;
+    }
+    let golden = image::read_png(&path).expect("golden (SF_UPDATE_GOLDEN=1 makes it)");
+    let diff = compare(&actual, &golden, TOLERANCE.channel).expect("same size");
+    println!(
+        "golden diff: {} of {} pixels, max channel {}",
+        diff.differing, diff.total, diff.max_channel
+    );
+    assert!(diff.within(TOLERANCE));
+}
