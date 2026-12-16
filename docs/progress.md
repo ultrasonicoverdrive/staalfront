@@ -4495,3 +4495,20 @@ Status: built, in review. Not in PLAN.md (proposed wording is in the PR body). S
 
 * **What.** `cargo run -p sf_model_gen -- --set v6 --only <vehicles|structures|infantry|props>` (`src/v6/`): vehicles write the same 16 files as `--vehicles` (`--set v6 --only vehicles --check` exits 0 on the committed `assets/set_v6`), the other three are empty stubs. `assets/design/views.ron` (concept camera 800 x 450, game zooms 0.12 and 0.30) and `crates/sf_render/tests/concept_views.rs` (ignored tool plus one ordinary test through the same function). Design sheets `assets/design/sheets/*.ron` for the Meridian and Veyran heavy tank with a measure that reads the ratios, turret, barrel and road-wheel positions off the generated model (`tests/design_sheets.rs`, 7 tests). Decision G-C1 in `docs/art-style.md` section 3. Details: `docs/pipeline/likeness.md`.
 * **Gaps.** The two sheets are the baseline of today's model (5 road wheels), not the concept; roof pitch is not measurable yet; the side-by-side script lives outside the repo.
+
+## Phase 11 - WP11.12h vehicle kit v6 (16-12-2026)
+
+Status: built, in review. Stacked on WP11.12g (#223). Not in PLAN.md. `sf_sim` untouched.
+
+* **What.** A vehicle kit in `tools/sf_model_gen/src/v6/kit/` (running gear, armour plates, stowage; 29 pieces with a per-piece
+  level table), its numbers and the painter layers (rivets, weld beads, track links) in `assets/design/model_paint_vehicle.ron`,
+  and the Meridian and Veyran heavy tanks rebuilt from it (`v6/heavy_tank.rs`) after the concept images: six road wheels a side,
+  dished sprocket, idler, skirt panels, a cast (Meridian) or faceted (Veyran) turret with mantlet, twin cannon with muzzle brakes,
+  stowage, antennas and dish. The design sheets of both tanks were edited from the concept first. Rules and pins:
+  `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3940 / 950 / 110 triangles, Veyran 3886 / 886 / 120 (budget 4000 / 1200 / 300). One of each piece:
+  1652 / 398 / 34. The two `set_v6` heavy-tank files are re-pinned (length and FNV-1a): the cause is the new recipe and the new
+  layers, nothing else (the other 14 files are byte for byte unchanged; `--vehicles` rewrites only these two).
+* **Gaps.** The tank pictures are a first look against the concepts, not the owner's look gate (that is WP11.12j); the colours of
+  stowage are the palette's, not the concept's browns; the tyre tread is in the table but on no tank yet; the vehicle
+  `unit_defs.ron` records still name the set v5 heavy tanks (WP11.12j).

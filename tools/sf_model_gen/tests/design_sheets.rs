@@ -28,12 +28,17 @@ fn shipped() -> Vec<Sheet> {
     v
 }
 
-/// The model of a stem. The two heavy tanks are built directly (the whole set bakes ambient occlusion
-/// for every model, which unoptimised takes minutes); another stem falls back to the whole set.
+/// The model of a stem. The two heavy tanks are the kit's (set v6, WP11.12h) and built directly (the whole
+/// set bakes ambient occlusion for every model, which unoptimised takes minutes); another stem falls back to
+/// the whole set.
 fn model(stem: &str) -> Model {
     match stem {
-        "meridian_heavy_tank" => sf_model_gen::units::meridian_heavy_tank(),
-        "veyran_heavy_tank" => sf_model_gen::units::veyran_heavy_tank(),
+        "meridian_heavy_tank" => {
+            sf_model_gen::v6::heavy_tank::model(sf_model_gen::units::Style::Round)
+        }
+        "veyran_heavy_tank" => {
+            sf_model_gen::v6::heavy_tank::model(sf_model_gen::units::Style::Angular)
+        }
         _ => sf_model_gen::set::all()
             .into_iter()
             .find(|m| m.stem == stem)
@@ -74,17 +79,17 @@ fn the_shipped_sheets_hold_these_numbers() {
     let sheets = shipped();
     let ids: Vec<&str> = sheets.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["meridian_heavy_tank", "veyran_heavy_tank"]);
-    for (s, h, barrel, concept) in [
-        (&sheets[0], 49, 411, "factions/meridian/heavy_tank.png"),
-        (&sheets[1], 45, 435, "factions/veyran/heavy_tank.png"),
+    for (s, h, concept) in [
+        (&sheets[0], 42, "factions/meridian/heavy_tank.png"),
+        (&sheets[1], 41, "factions/veyran/heavy_tank.png"),
     ] {
         assert_eq!(s.concept, concept);
         assert_eq!(s.tolerance_permille, 50);
-        assert_eq!(s.lwh, (100, 61, h));
-        assert_eq!(s.turret_x_permille, Some(-56));
-        assert_eq!(s.barrel_permille, Some(barrel));
-        assert_eq!(s.road_wheels, Some(5));
-        assert_eq!(s.wheel_x_permille, Some((-347, 315)));
+        assert_eq!(s.lwh, (100, 58, h));
+        assert_eq!(s.turret_x_permille, Some(-45));
+        assert_eq!(s.barrel_permille, Some(440));
+        assert_eq!(s.road_wheels, Some(6));
+        assert_eq!(s.wheel_x_permille, Some((-300, 295)));
         assert_eq!(s.roof_pitch_deg, None);
     }
 }
@@ -94,15 +99,15 @@ fn the_shipped_sheets_hold_these_numbers() {
 #[test]
 fn the_measure_reads_these_numbers_off_the_heavy_tanks() {
     let m = measure(&model("meridian_heavy_tank"));
-    assert_eq!(m.size_mm, [6200, 3060, 3800]);
-    assert_eq!(m.turret_x_permille, Some(-56));
-    assert_eq!(m.barrel_permille, Some(411));
-    assert_eq!(m.road_wheels, 5);
-    assert_eq!(m.wheel_x_permille, Some((-347, 315)));
+    assert_eq!(m.size_mm, [6627, 2800, 3830]);
+    assert_eq!(m.turret_x_permille, Some(-43));
+    assert_eq!(m.barrel_permille, Some(439));
+    assert_eq!(m.road_wheels, 6);
+    assert_eq!(m.wheel_x_permille, Some((-299, 297)));
     let v = measure(&model("veyran_heavy_tank"));
-    assert_eq!(v.size_mm, [6200, 2820, 3800]);
-    assert_eq!(v.barrel_permille, Some(435));
-    assert_eq!(v.road_wheels, 5);
+    assert_eq!(v.size_mm, [6627, 2730, 3830]);
+    assert_eq!(v.barrel_permille, Some(439));
+    assert_eq!(v.road_wheels, 6);
 }
 
 #[test]
@@ -132,11 +137,11 @@ fn a_sheet_with_other_numbers_is_found_item_by_item() {
         edit(&mut s);
         compare(&s, &m)
     };
-    assert!(bad(&|s| s.road_wheels = Some(6))[0].starts_with("road wheels"));
-    assert!(bad(&|s| s.lwh = (100, 61, 60))[0].starts_with("height / length"));
-    assert!(bad(&|s| s.turret_x_permille = Some(0))[0].starts_with("turret position"));
+    assert!(bad(&|s| s.road_wheels = Some(5))[0].starts_with("road wheels"));
+    assert!(bad(&|s| s.lwh = (100, 58, 60))[0].starts_with("height / length"));
+    assert!(bad(&|s| s.turret_x_permille = Some(60))[0].starts_with("turret position"));
     assert!(bad(&|s| s.barrel_permille = Some(500))[0].starts_with("barrel length"));
-    assert!(bad(&|s| s.wheel_x_permille = Some((-347, 400)))[0].starts_with("last wheel"));
+    assert!(bad(&|s| s.wheel_x_permille = Some((-300, 400)))[0].starts_with("last wheel"));
     assert!(bad(&|s| s.roof_pitch_deg = Some(20))[0].starts_with("roof pitch"));
     // The unchanged sheet is clean, so the six above were each caused by their edit.
     assert!(compare(&base, &m).is_empty());

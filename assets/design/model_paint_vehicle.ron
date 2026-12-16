@@ -1,0 +1,98 @@
+// The vehicle kit of set v6 (WP11.12h): the numbers of the pieces (running gear, armour plates, stowage), the
+// per-piece level-of-detail table, the triangle budget, and the painter layers that only vehicles get
+// (rivets, weld seams, track links). Read by tools/sf_model_gen (src/v6/kit/config.rs) and checked when it
+// loads; tests/vehicle_kit.rs pins every number. Presentation data lives here, not in Rust (PLAN section 5
+// rule 6); what stays in the recipes (src/v6/heavy_tank.rs) is where a piece sits on a hull.
+//
+// All lengths in millimetres, the model frame of the kit: X forward, Y up, Z to the vehicle's right.
+(
+    // Triangles one vehicle may have at level 0, 1 and 2 (the checker's vehicle class, PLAN 5).
+    budget: (4000, 1200, 300),
+
+    // The per-piece level table. A piece is built in every level up to `last_level` (0 = only the full
+    // model); `segs` is the number of corners of its round parts at level 0 (a power of two), halved per
+    // level down to 4; 0 = the piece has no round part.
+    pieces: [
+        (name: "road_wheel", last_level: 1, segs: 16),
+        (name: "sprocket", last_level: 1, segs: 16),
+        (name: "idler", last_level: 1, segs: 16),
+        (name: "return_roller", last_level: 0, segs: 8),
+        (name: "track_run", last_level: 2, segs: 0),
+        (name: "track_shoe", last_level: 0, segs: 0),
+        (name: "tyre_tread", last_level: 0, segs: 0),
+        (name: "armour_plate", last_level: 2, segs: 0),
+        (name: "cut_plate", last_level: 1, segs: 0),
+        (name: "sloped_plate", last_level: 1, segs: 0),
+        (name: "skirt_panel", last_level: 1, segs: 0),
+        (name: "cast_turret", last_level: 2, segs: 0),
+        (name: "mantlet", last_level: 1, segs: 0),
+        (name: "muzzle_brake", last_level: 0, segs: 8),
+        (name: "headlight", last_level: 0, segs: 0),
+        (name: "grille", last_level: 0, segs: 0),
+        (name: "crate", last_level: 1, segs: 0),
+        (name: "jerrycan", last_level: 0, segs: 0),
+        (name: "bedroll", last_level: 1, segs: 8),
+        (name: "drum", last_level: 1, segs: 16),
+        (name: "tarp", last_level: 1, segs: 0),
+        (name: "spare_links", last_level: 0, segs: 0),
+        (name: "tool", last_level: 0, segs: 0),
+        (name: "pintle_mg", last_level: 0, segs: 4),
+        (name: "antenna", last_level: 1, segs: 4),
+        (name: "dish", last_level: 0, segs: 8),
+        (name: "smoke_discharger", last_level: 0, segs: 4),
+        (name: "exhaust", last_level: 1, segs: 8),
+        (name: "cupola", last_level: 1, segs: 16),
+    ],
+
+    gear: (
+        // A road wheel: tyre (rubber) with a flat metal face; `rim_mm` is the width of the tyre's
+        // side wall, the hub a small boss on the face.
+        road_wheel: (radius_mm: 385, width_mm: 140, rim_mm: 90, hub_radius_mm: 120, hub_height_mm: 40),
+        // The drive sprocket: a dished disc with `teeth` triangular teeth `tooth_mm` high.
+        sprocket: (radius_mm: 420, width_mm: 140, dish_mm: 40, teeth: 16, tooth_mm: 60),
+        idler: (radius_mm: 380, width_mm: 120),
+        return_roller: (radius_mm: 120, width_mm: 100),
+        // The track band and its shoes (every second link): `shoe_pitch_mm` along the top run, `sag_mm`
+        // the dip of the top run midway, `arc_shoes` per end.
+        track: (thickness_mm: 55, shoe_tone: 700, shoe_mm: 40, shoe_len_mm: 300, shoe_pitch_mm: 460, sag_mm: 50, arc_shoes: 2),
+        tyre_tread: (ribs: 16, rib_mm: 28),
+    ),
+
+    plates: (
+        // The bevel of armour plates, widened by the level rule of the kit (Lod::bevel).
+        bevel_mm: 30,
+        skirt_mm: 50,
+        skirt_gap_mm: 30,
+        // A headlight's housing (x, y, z) and the width of an engine grille's bars.
+        headlight_mm: (110, 100, 170),
+        grille_bar_mm: 40,
+    ),
+
+    stowage: (
+        jerrycan: (180, 440, 340),
+        crate_box: (760, 380, 520),
+        bedroll: (170, 900),
+        drum: (300, 1300),
+        tarp_mm: 40,
+        spare_link_mm: (360, 40, 260),
+        // Antenna radius, dish radius, a smoke tube (radius, length), exhaust pipe radius, the commander's
+        // cupola (radius, height), the pintle machine gun (barrel radius, barrel length), a shovel (length, blade).
+        antenna_mm: 14,
+        dish_mm: 240,
+        tube_mm: (50, 380),
+        pipe_mm: 70,
+        cupola_mm: (290, 130),
+        mg_mm: (26, 700),
+        tool_mm: (800, 220),
+    ),
+
+    // The painter layers only the kit's vehicles get (sf_model_gen::paint::config::VehicleLayers).
+    // rivets: a row inset from every hard edge longer than `min_edge_mm`; weld: a bead along such an edge,
+    // with a ripple every `pitch_mm`; links: dark gaps and a lighter pin across the band every `pitch_mm`
+    // on the triangles of the track band (the kit's `tone` of the band).
+    paint: (
+        rivets: (inset_mm: 60, spacing_mm: 150, radius_mm: 16, min_edge_mm: 600, strength: 750, light: (156, 146, 124), dark: (28, 24, 18)),
+        weld: (width_mm: 20, pitch_mm: 44, min_edge_mm: 600, strength: 420, colour: (40, 36, 30)),
+        links: (tone: 820, pitch_mm: 230, gap_mm: 36, pin_mm: 22, strength: 700, pin_strength: 350, colour: (14, 12, 10), pin_colour: (120, 112, 98)),
+    ),
+)

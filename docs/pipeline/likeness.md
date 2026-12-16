@@ -41,10 +41,18 @@ powershell -File <staalfront-render>/tools/side_by_side/side_by_side.ps1 -Repo .
 3. Run the render tool and the side-by-side, compare the silhouette at the concept camera and at both game zooms.
 4. Re-run `--set v6 --only <category>`, re-pin the files, and keep the existing pins of earlier phases unmoved.
 
+## The vehicle kit (WP11.12h)
+
+The two heavy tanks of `assets/set_v6` are built from the vehicle kit (`tools/sf_model_gen/src/v6/kit/`, recipe
+`v6/heavy_tank.rs`), painted with the rivet, weld and track-link layers of `assets/design/model_paint_vehicle.ron`.
+Details, the level table and what is pinned: `docs/rules/vehicle_kit.md`. The other 14 vehicles are unchanged.
+
 ## Gaps (stated, not hidden)
 
-* The two shipped sheets are the **baseline** of the current model, not the concept: the concept tank has about six
-  road wheels and a different turret; 11.12h edits the sheets from the concept first.
+* The two heavy-tank sheets were edited from the concept in WP11.12h (six road wheels, a taller turret, a longer barrel),
+  by eye from a three-quarter picture: the numbers are good to a few per cent, which is what the 5 % tolerance holds the
+  model to; the side-by-side picture judges the rest. The measured numbers of the model are pinned in
+  `the_measure_reads_these_numbers_off_the_heavy_tanks`.
 * `roof_pitch_deg` is parsed but not measurable yet (a sheet that sets it fails with "not measurable"); the first
   building sheet (11.12j) adds the measure.
 * Wheel counting works for models whose road wheels are metal-capped discs on a +Z face (the tank and truck recipes);

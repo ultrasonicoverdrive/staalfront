@@ -237,3 +237,12 @@ cost of a texture is the one extra bind group per draw measured by `texture_cost
 **Gaps.** The Veyran vehicles are only a little cooler than neutral in the atlas (the dirt layers are warm brown for both factions); the
 team stripes at game size are as faint as on the proof tank (`lineup_game_size.jpg`); the same lack of photographs as above; the
 ferry and gunboat have hard mask edges like the rest; the wrecks and the infantry are not painted; no per-instance dirt.
+
+## Vehicle layers (WP11.12h)
+
+`Config::vehicle` (`Option<VehicleLayers>`, never read from `model_paint.ron`; `Config::with_vehicle` sets it) switches on three
+layers for the kit's vehicles only: rivet rows inset from long hard edges, a weld bead with a ripple on them, and track links
+(gaps and a pin) on the rubber of the band's tone. All numbers are in `assets/design/model_paint_vehicle.ron`. They run in
+`vehicle_marks` after the chips and before the dust. The two heavy tanks of `set_v6` are painted with them; their files got
+bigger (771 kB against 490 kB) because the picture has fine detail the PNG does not compress as well. The other 14 files did
+not move (`--vehicles` rewrites them and `git status` shows only the two tanks changed).

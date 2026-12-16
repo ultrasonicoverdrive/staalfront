@@ -1,10 +1,11 @@
-// Design sheet of the Meridian heavy tank (WP11.12g, the example of the format; docs/pipeline/likeness.md).
+// Design sheet of the Meridian heavy tank (WP11.12h; the format is described in docs/pipeline/likeness.md).
 // Read by tools/sf_model_gen (src/v6/sheet.rs); tests/design_sheets.rs holds the generated model to it.
 //
-// This first sheet is the BASELINE: the numbers of the model as set v6 ships it today (measured, 11.12b).
-// Package 11.12h edits it from the concept image first (the concept shows about six road wheels, a taller
-// hull-to-turret step and a longer twin barrel; read them off the picture, not off this file), then
-// rebuilds the model until the test passes again.
+// Written from the concept image factions/meridian/heavy_tank.png (outside the repo), read off the picture by eye
+// in WP11.12h, not from the old model: six road wheels a side under skirt panels (the 11.12g baseline had five),
+// a taller cast turret a little behind the middle, a long twin barrel that reaches well past the bow, a hull about
+// 1.7 times as long as it is wide. The concept is a three-quarter view, so these are estimates good to a few
+// per cent, which is what the +-5 % tolerance holds the model to; the side-by-side picture is the judge of the rest.
 //
 // Lengths are ratios, never millimetres: X is the length, Z the width, Y the height of the body box
 // (the barrel subtree left out; the antenna mast is part of the height). Positions are permille of the
@@ -13,10 +14,10 @@
     id: "meridian_heavy_tank",
     concept: "factions/meridian/heavy_tank.png",
     tolerance_permille: 50,
-    lwh: (100, 61, 49),
-    turret_x_permille: Some(-56),
-    barrel_permille: Some(411),
-    road_wheels: Some(5),
-    wheel_x_permille: Some((-347, 315)),
+    lwh: (100, 58, 42),
+    turret_x_permille: Some(-45),
+    barrel_permille: Some(440),
+    road_wheels: Some(6),
+    wheel_x_permille: Some((-300, 295)),
     roof_pitch_deg: None,
 )

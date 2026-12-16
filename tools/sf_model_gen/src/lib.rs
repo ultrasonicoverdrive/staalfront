@@ -219,10 +219,14 @@ pub fn vehicles() -> Vec<Vehicle> {
         .collect();
     assert_eq!(all.len(), VEHICLE_STEMS.len(), "every stem is a model");
     all.sort_by(|a, b| a.stem.cmp(&b.stem));
+    // WP11.12h: the heavy tanks come from the vehicle kit (`v6::heavy_tank`), painted with its layers.
     all.into_iter()
-        .map(|model| {
-            let painted = paint::paint_named(&model, &cfg.for_model(&model.stem), &model.stem);
-            Vehicle { model, painted }
+        .map(|model| match v6::heavy_tank::style_of(&model.stem) {
+            Some(style) => v6::heavy_tank::vehicle(style),
+            None => {
+                let painted = paint::paint_named(&model, &cfg.for_model(&model.stem), &model.stem);
+                Vehicle { model, painted }
+            }
         })
         .collect()
 }

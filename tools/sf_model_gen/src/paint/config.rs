@@ -196,6 +196,97 @@ pub struct ModelRule {
     pub team_grow_mm: Option<i32>,
 }
 
+/// A row of rivets inset from every hard edge of a plate (WP11.12h).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Rivets {
+    pub inset_mm: i32,
+    pub spacing_mm: i32,
+    pub radius_mm: i32,
+    /// Edges shorter than this get no rivets (bolt heads, bevel ends).
+    pub min_edge_mm: i32,
+    pub strength: i32,
+    pub light: Rgb,
+    pub dark: Rgb,
+}
+
+/// A weld bead along a plate edge with a ripple (WP11.12h).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Weld {
+    pub width_mm: i32,
+    pub pitch_mm: i32,
+    pub min_edge_mm: i32,
+    pub strength: i32,
+    pub colour: Rgb,
+}
+
+/// Track links on the triangles of the track band (the ones with the kit tone `tone`): dark gaps and a
+/// lighter pin across the band, every `pitch_mm` along X (WP11.12h).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Links {
+    pub tone: u16,
+    pub pitch_mm: i32,
+    pub gap_mm: i32,
+    pub pin_mm: i32,
+    pub strength: i32,
+    pub pin_strength: i32,
+    pub colour: Rgb,
+    pub pin_colour: Rgb,
+}
+
+/// The painter layers only the kit's vehicles get (`assets/design/model_paint_vehicle.ron`, WP11.12h).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VehicleLayers {
+    pub rivets: Rivets,
+    pub weld: Weld,
+    pub links: Links,
+}
+
+impl VehicleLayers {
+    /// Range-check the layers.
+    ///
+    /// # Errors
+    /// Text naming the field that is out of range.
+    pub fn check(&self) -> Result<(), String> {
+        let pm = |n: &str, v: i32| within(n, i64::from(v), 0, 1000);
+        let r = &self.rivets;
+        within("rivets.inset_mm", i64::from(r.inset_mm), 5, 500)?;
+        within("rivets.spacing_mm", i64::from(r.spacing_mm), 20, 2000)?;
+        within("rivets.radius_mm", i64::from(r.radius_mm), 2, 100)?;
+        if 2 * r.radius_mm > r.spacing_mm {
+            return Err("rivets: radius is more than half the spacing".into());
+        }
+        within("rivets.min_edge_mm", i64::from(r.min_edge_mm), 50, 20_000)?;
+        pm("rivets.strength", r.strength)?;
+        let w = &self.weld;
+        within("weld.width_mm", i64::from(w.width_mm), 2, 200)?;
+        within("weld.pitch_mm", i64::from(w.pitch_mm), 4, 500)?;
+        within("weld.min_edge_mm", i64::from(w.min_edge_mm), 50, 20_000)?;
+        pm("weld.strength", w.strength)?;
+        let l = &self.links;
+        within("links.tone", i64::from(l.tone), 1, 1000)?;
+        within("links.pitch_mm", i64::from(l.pitch_mm), 20, 1000)?;
+        within(
+            "links.gap_mm",
+            i64::from(l.gap_mm),
+            1,
+            i64::from(l.pitch_mm),
+        )?;
+        within(
+            "links.pin_mm",
+            i64::from(l.pin_mm),
+            1,
+            i64::from(l.pitch_mm),
+        )?;
+        pm("links.strength", l.strength)?;
+        pm("links.pin_strength", l.pin_strength)?;
+        Ok(())
+    }
+}
+
 /// Every number of the painter.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -231,6 +322,10 @@ pub struct Config {
     pub soot: Soot,
     pub ao: Ao,
     pub underside: i32,
+    /// The extra layers of the kit's vehicles (WP11.12h); never in `model_paint.ron`, set by
+    /// [`Config::with_vehicle`], so every other model paints as before.
+    #[serde(skip)]
+    pub vehicle: Option<VehicleLayers>,
 }
 
 fn within(name: &str, v: i64, lo: i64, hi: i64) -> Result<(), String> {
@@ -290,6 +385,14 @@ impl Config {
             None => c.hide_inner_node.clear(),
         }
         c
+    }
+
+    /// The same config with the vehicle layers (rivets, welds, track links) switched on.
+    pub fn with_vehicle(&self, layers: VehicleLayers) -> Self {
+        Self {
+            vehicle: Some(layers),
+            ..self.clone()
+        }
     }
 
     /// The same numbers with every noise switched off (the middle value everywhere): the painter is

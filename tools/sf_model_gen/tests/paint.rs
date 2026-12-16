@@ -220,6 +220,7 @@ fn the_shipped_config_is_pinned() {
             cavity_strength: 450,
         },
         underside: 260,
+        vehicle: None,
     };
     assert_eq!(Config::shipped(), want);
 }

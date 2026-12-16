@@ -22,7 +22,7 @@ const PINS: [(&str, usize, u64); 16] = [
         0xfe3a_0206_bf8c_8a76,
     ),
     ("meridian_harvester", 485_860, 0xa0e9_d9d8_1009_6ab8),
-    ("meridian_heavy_tank", 489_656, 0xb500_f833_f933_e7c1),
+    ("meridian_heavy_tank", 771_484, 0x046e_ba1a_60ac_5f63),
     ("meridian_light_tank", 443_160, 0x30a2_419c_4983_2a7e),
     ("meridian_light_transport", 386_068, 0xa7be_67d5_f531_a3b6),
     ("meridian_repair_truck", 445_620, 0xfe79_b0c4_e466_2619),
@@ -31,7 +31,7 @@ const PINS: [(&str, usize, u64); 16] = [
     ("neutral_supply_truck", 506_916, 0x11fa_a8ae_d383_cd15),
     ("veyran_gunboat", 989_112, 0xd1b7_c487_76da_15f4),
     ("veyran_harvester", 461_372, 0xd7e6_98d8_cd61_0f67),
-    ("veyran_heavy_tank", 500_052, 0x84b0_a283_445c_2590),
+    ("veyran_heavy_tank", 771_276, 0x1557_a715_c142_72f5),
     ("veyran_light_tank", 422_360, 0x7b33_aa86_9804_7a20),
     ("veyran_repair_truck", 429_492, 0x937c_fedb_0f9c_a711),
     ("veyran_siege_artillery", 486_588, 0x2c0b_bc27_313a_0bd3),
@@ -164,11 +164,22 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
             "{stem}: {:?}",
             f.triangles
         );
-        let v5 = checker.check_path(&assets().join("set_v5").join(format!("{stem}.glb")));
-        assert_eq!(
-            f.triangles, v5.facts.triangles,
-            "{stem}: the set v5 geometry"
-        );
+        // The heavy tanks are the kit's (WP11.12h): their triangles are those of the kit model; every other
+        // vehicle keeps the geometry of set v5.
+        let want = match sf_model_gen::v6::heavy_tank::style_of(stem) {
+            Some(style) => sf_model_gen::v6::heavy_tank::model(style)
+                .triangles()
+                .into_iter()
+                .map(|t| t as u32)
+                .collect::<Vec<_>>(),
+            None => {
+                checker
+                    .check_path(&assets().join("set_v5").join(format!("{stem}.glb")))
+                    .facts
+                    .triangles
+            }
+        };
+        assert_eq!(f.triangles, want, "{stem}: the geometry");
         assert_eq!((f.materials, f.textures), (1, 1), "{stem}");
         assert_eq!(f.texture_side, side_of(stem), "{stem}");
         // A team mask on the models with a `team` slot, none on the two neutral ones.
@@ -211,7 +222,22 @@ fn the_engine_loads_every_file_with_the_parts_and_anchors_of_its_set_v5_twin() {
                     })
                     .collect()
             };
-            assert_eq!(anchors(a), anchors(b), "{stem} LOD{n}: the anchors");
+            if sf_model_gen::v6::heavy_tank::style_of(stem).is_some() {
+                // The kit's cannon is longer: the muzzles sit further out (pinned in `vehicle_kit.rs`); the
+                // anchors, their parents and their places across and up are those of set v5.
+                let drop_x = |v: Vec<(String, Option<usize>, [i64; 3])>| -> Vec<_> {
+                    v.into_iter()
+                        .map(|(n, p, [_, y, z])| (n, p, [y, z]))
+                        .collect()
+                };
+                assert_eq!(
+                    drop_x(anchors(a)),
+                    drop_x(anchors(b)),
+                    "{stem} LOD{n}: the anchors"
+                );
+            } else {
+                assert_eq!(anchors(a), anchors(b), "{stem} LOD{n}: the anchors");
+            }
         }
     }
 }

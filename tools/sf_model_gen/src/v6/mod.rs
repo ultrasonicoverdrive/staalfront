@@ -7,7 +7,9 @@
 //! * [`structures`], [`infantry`], [`props`]: stubs, no model yet (11.12j-o fill them in).
 //! * [`sheet`]: the design sheets (`assets/design/sheets/*.ron`) and the likeness measure.
 
+pub mod heavy_tank;
 pub mod infantry;
+pub mod kit;
 pub mod props;
 pub mod sheet;
 pub mod structures;

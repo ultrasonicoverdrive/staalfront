@@ -121,6 +121,76 @@ pub fn tri_infos(level: &FlatLevel, cfg: &Config) -> Vec<TriInfo> {
         .collect()
 }
 
+/// Where `p` lies against an edge `a`-`b` of its own triangle: the distance to the edge's line and the
+/// distance along it from `a`, with the edge length (all millimetres); `None` for an empty edge.
+fn along_edge(p: P, a: P, b: P) -> Option<(i64, i64, i64)> {
+    let d = [0, 1, 2].map(|k| i128::from(b[k] - a[k]));
+    let len = isqrt(d.iter().map(|v| v * v).sum()) as i64;
+    if len == 0 {
+        return None;
+    }
+    let q = [0, 1, 2].map(|k| i128::from(p[k] - a[k]));
+    let t = (0..3).map(|k| q[k] * d[k]).sum::<i128>() / i128::from(len);
+    Some((line_distance(p, a, b), t as i64, len))
+}
+
+/// The vehicle layers on the colour `base` of the point `pos`: a row of rivets inset from every long
+/// hard edge of the triangle, a weld bead on the edge, and on the track band the gaps between the links.
+pub fn vehicle_marks(
+    v: &super::config::VehicleLayers,
+    pos: P,
+    ti: &TriInfo,
+    role: Role,
+    base: [i32; 3],
+) -> [i32; 3] {
+    let mix = |a: [i32; 3], b: [u8; 3], t: i32| -> [i32; 3] {
+        [0, 1, 2].map(|k| a[k] + (i32::from(b[k]) - a[k]) * t / 1000)
+    };
+    let mut out = base;
+    let plate = matches!(
+        role,
+        Role::Paint | Role::Paint2 | Role::Paint3 | Role::Accent
+    );
+    if plate {
+        let (r, w) = (&v.rivets, &v.weld);
+        for e in &ti.hard {
+            let Some((d, t, len)) = along_edge(pos, e[0], e[1]) else {
+                continue;
+            };
+            if len >= i64::from(w.min_edge_mm) && d < i64::from(w.width_mm) {
+                let ripple = if t.rem_euclid(i64::from(w.pitch_mm)) < i64::from(w.pitch_mm) / 2 {
+                    1000
+                } else {
+                    600
+                };
+                out = mix(out, w.colour, w.strength * ripple / 1000);
+            }
+            let sp = i64::from(r.spacing_mm);
+            if len >= i64::from(r.min_edge_mm) && t > sp && t < len - sp {
+                let dx = t.rem_euclid(sp) - sp / 2;
+                let dy = d - i64::from(r.inset_mm);
+                let r2 = i64::from(r.radius_mm) * i64::from(r.radius_mm);
+                let d2 = dx * dx + dy * dy;
+                if d2 <= r2 {
+                    // A light centre in a dark ring.
+                    let c = if d2 * 4 <= r2 { r.light } else { r.dark };
+                    out = mix(out, c, r.strength);
+                }
+            }
+        }
+    }
+    let l = &v.links;
+    if role == Role::Rubber && ti.tone == l.tone && ti.n[0].abs() < 700 {
+        let u = i64::from(pos[0]).rem_euclid(i64::from(l.pitch_mm)) as i32;
+        if u < l.gap_mm {
+            out = mix(out, l.colour, l.strength);
+        } else if (u - l.pitch_mm / 2).abs() < l.pin_mm / 2 {
+            out = mix(out, l.pin_colour, l.pin_strength);
+        }
+    }
+    out
+}
+
 /// Distance in millimetres from `p` to the line through `a` and `b`.
 fn line_distance(p: P, a: P, b: P) -> i64 {
     let d = [0, 1, 2].map(|k| i128::from(b[k] - a[k]));
@@ -503,6 +573,10 @@ impl Ctx {
                     };
                     base = mix(base, col.map(i32::from), a);
                 }
+            }
+            // The kit's vehicles: rivets, weld beads and track links (WP11.12h).
+            if let Some(v) = &cfg.vehicle {
+                base = vehicle_marks(v, pos, ti, role, base);
             }
             // Dust on faces that point up.
             let d = &cfg.dust;

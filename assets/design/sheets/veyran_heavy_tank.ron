@@ -1,15 +1,16 @@
-// Design sheet of the Veyran heavy tank (WP11.12g, the second example; same format and rules as
-// meridian_heavy_tank.ron). Baseline of the model as set v6 ships it today; 11.12h edits it from the
-// concept image first. Veyran is the angular one: a lower wedge turret (height 45 against 49) and a
-// longer barrel (the muzzle brake sticks out).
+// Design sheet of the Veyran heavy tank (WP11.12h; same format and source as
+// meridian_heavy_tank.ron, read off factions/veyran/heavy_tank.png by eye).
+// Veyran is the angular one: a faceted wedge turret that sits a little lower than Meridian's cast one (41 against
+// 42 per cent of the length with the antenna), the same six road wheels under skirt panels, a long twin barrel
+// with big muzzle brakes.
 (
     id: "veyran_heavy_tank",
     concept: "factions/veyran/heavy_tank.png",
     tolerance_permille: 50,
-    lwh: (100, 61, 45),
-    turret_x_permille: Some(-56),
-    barrel_permille: Some(435),
-    road_wheels: Some(5),
-    wheel_x_permille: Some((-347, 315)),
+    lwh: (100, 58, 41),
+    turret_x_permille: Some(-45),
+    barrel_permille: Some(440),
+    road_wheels: Some(6),
+    wheel_x_permille: Some((-300, 295)),
     roof_pitch_deg: None,
 )
