@@ -44,6 +44,11 @@ pub const EFFECT_SHADER: &str = include_str!("../../../assets/shaders/effect.wgs
 /// keeps them equal).
 pub const EFFECT_CAPACITY: u32 = 8192;
 
+/// The sample counts the scene pass can run at (WP11.11d): 1 is off. 4 is the one multisampled
+/// count every GPU that renders `Rgba16Float` and `Depth32Float` has (WebGPU guarantees it for both);
+/// 2 and 8 are not offered, so the setting is a switch and the matrix of looks stays small.
+pub const MSAA_SAMPLES: [u32; 2] = [1, 4];
+
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Format of the offscreen target (sRGB, so shader output is linear light).
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -54,6 +59,19 @@ const CLEAR: wgpu::Color = wgpu::Color {
     b: 0.24,
     a: 1.0,
 };
+
+/// What [`Renderer::scene_sample_counts`] reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SceneSamples {
+    /// The setting in force.
+    pub requested: u32,
+    /// Samples of the scene pass's depth buffer.
+    pub depth: u32,
+    /// Samples of its multisampled colour target (1 when it has none).
+    pub colour: u32,
+    /// Samples of the HDR target it resolves into: always 1.
+    pub hdr: u32,
+}
 
 enum Target {
     Window {
@@ -171,7 +189,17 @@ pub struct Renderer {
     target: Target,
     format: wgpu::TextureFormat,
     size: (u32, u32),
+    /// Samples a pixel of the scene pass (WP11.11d): 1 = off, or [`MSAA_SAMPLES`]. Every pipeline that
+    /// draws into the scene pass, the depth buffer and `msaa_color` use this number.
+    samples: u32,
+    /// The multisampled colour target of the scene pass, resolved into the HDR target; `None` at 1.
+    msaa_color: Option<wgpu::TextureView>,
     depth_view: wgpu::TextureView,
+    /// The scene shader in force (the embedded one unless [`Renderer::reload_shader`] replaced it), so
+    /// the pipelines can be made again for another sample count.
+    scene_wgsl: String,
+    effect_pipeline_layout: wgpu::PipelineLayout,
+    shadow_layout: wgpu::PipelineLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
     /// The skinned meshes' pipeline (WP11.7e-1): the same shader file, entry `vs_skinned`, with the
@@ -531,8 +559,15 @@ impl Renderer {
             bind_group_layouts: &[Some(&bind_group_layout), Some(&materials.layout)],
             immediate_size: 0,
         });
-        let pipeline = build_pipeline(device, &pipeline_layout, EMBEDDED_SHADER, HDR_FORMAT, false)
-            .unwrap_or_else(|e| panic!("embedded shader scene.wgsl is invalid: {e}"));
+        let pipeline = build_pipeline(
+            device,
+            &pipeline_layout,
+            EMBEDDED_SHADER,
+            HDR_FORMAT,
+            false,
+            1,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader scene.wgsl is invalid: {e}"));
         let animations = crate::skin_gpu::Animations::new(device);
         let skinned_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("skinned pipeline layout"),
@@ -543,9 +578,15 @@ impl Renderer {
             ],
             immediate_size: 0,
         });
-        let skinned_pipeline =
-            build_pipeline(device, &skinned_layout, EMBEDDED_SHADER, HDR_FORMAT, true)
-                .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
+        let skinned_pipeline = build_pipeline(
+            device,
+            &skinned_layout,
+            EMBEDDED_SHADER,
+            HDR_FORMAT,
+            true,
+            1,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
 
         let camera = PlaceholderCamera::default();
         let lighting = Lighting::default();
@@ -653,9 +694,14 @@ impl Renderer {
                 bind_group_layouts: &[Some(&bind_group_layout), Some(&effect_layout)],
                 immediate_size: 0,
             });
-        let effect_pipeline =
-            build_effect_pipeline(device, &effect_pipeline_layout, EFFECT_SHADER, HDR_FORMAT)
-                .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
+        let effect_pipeline = build_effect_pipeline(
+            device,
+            &effect_pipeline_layout,
+            EFFECT_SHADER,
+            HDR_FORMAT,
+            1,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
         let effect_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("effect instances"),
             size: u64::from(EFFECT_CAPACITY) * std::mem::size_of::<EffectInstance>() as u64,
@@ -674,6 +720,7 @@ impl Renderer {
             crate::shadow::SHADOW_SHADER,
             HDR_FORMAT,
             DEPTH_FORMAT,
+            1,
         )
         .unwrap_or_else(|e| panic!("embedded shader shadow.wgsl is invalid: {e}"));
 
@@ -691,7 +738,7 @@ impl Renderer {
             })
             .collect();
         let (instances, draws) = upload_scene(device, &test_scene());
-        let depth_view = depth_texture(device, size.0, size.1);
+        let depth_view = depth_texture(device, size.0, size.1, 1);
         let post = PostPass::new(device, format, size);
 
         Self {
@@ -699,7 +746,12 @@ impl Renderer {
             target,
             format,
             size,
+            samples: 1,
+            msaa_color: None,
             depth_view,
+            scene_wgsl: EMBEDDED_SHADER.to_string(),
+            effect_pipeline_layout,
+            shadow_layout,
             pipeline_layout,
             pipeline,
             skinned_layout,
@@ -989,7 +1041,8 @@ impl Renderer {
                 *texture = offscreen_texture(&self.gpu.device, width, height);
             }
         }
-        self.depth_view = depth_texture(&self.gpu.device, width, height);
+        self.depth_view = depth_texture(&self.gpu.device, width, height, self.samples);
+        self.msaa_color = msaa_color_texture(&self.gpu.device, width, height, self.samples);
         self.post.resize(&self.gpu.device, (width, height));
     }
 
@@ -1002,6 +1055,7 @@ impl Renderer {
             wgsl,
             HDR_FORMAT,
             false,
+            self.samples,
         )?;
         let skinned = build_pipeline(
             &self.gpu.device,
@@ -1009,10 +1063,125 @@ impl Renderer {
             wgsl,
             HDR_FORMAT,
             true,
+            self.samples,
         )?;
         self.pipeline = pipeline;
         self.skinned_pipeline = skinned;
+        self.scene_wgsl = wgsl.to_string();
         Ok(())
+    }
+
+    /// Samples a pixel of the scene pass in force: 1 (off, the default) or 4 ([`MSAA_SAMPLES`]).
+    pub fn msaa(&self) -> u32 {
+        self.samples
+    }
+
+    /// Whether the adapter can render the HDR target and the depth buffer with `samples` samples.
+    pub fn msaa_supported(&self, samples: u32) -> bool {
+        let ok = |format: wgpu::TextureFormat| {
+            self.gpu
+                .adapter
+                .get_texture_format_features(format)
+                .flags
+                .sample_count_supported(samples)
+        };
+        MSAA_SAMPLES.contains(&samples) && ok(HDR_FORMAT) && ok(DEPTH_FORMAT)
+    }
+
+    /// Draw the scene pass with `samples` samples a pixel (1 = off, 4), resolved into the HDR target
+    /// before the grade; the shadow, grade and icon passes stay single-sample. Makes the multisampled
+    /// targets and every pipeline of the scene pass again. A count the adapter cannot render, or is
+    /// not in [`MSAA_SAMPLES`], leaves it at 1. Returns the count in force.
+    pub fn set_msaa(&mut self, samples: u32) -> u32 {
+        let samples = if self.msaa_supported(samples) {
+            samples
+        } else {
+            1
+        };
+        if samples == self.samples {
+            return samples;
+        }
+        self.samples = samples;
+        let device = &self.gpu.device;
+        let (width, height) = self.size;
+        self.depth_view = depth_texture(device, width, height, samples);
+        self.msaa_color = msaa_color_texture(device, width, height, samples);
+        let rebuilt = (|| -> Result<_, String> {
+            Ok((
+                build_pipeline(
+                    device,
+                    &self.pipeline_layout,
+                    &self.scene_wgsl,
+                    HDR_FORMAT,
+                    false,
+                    samples,
+                )?,
+                build_pipeline(
+                    device,
+                    &self.skinned_layout,
+                    &self.scene_wgsl,
+                    HDR_FORMAT,
+                    true,
+                    samples,
+                )?,
+                build_effect_pipeline(
+                    device,
+                    &self.effect_pipeline_layout,
+                    EFFECT_SHADER,
+                    HDR_FORMAT,
+                    samples,
+                )?,
+                crate::shadow::build_pipeline(
+                    device,
+                    &self.shadow_layout,
+                    crate::shadow::SHADOW_SHADER,
+                    HDR_FORMAT,
+                    DEPTH_FORMAT,
+                    samples,
+                )?,
+            ))
+        })();
+        match rebuilt {
+            Ok((pipeline, skinned, effect, shadow)) => {
+                self.pipeline = pipeline;
+                self.skinned_pipeline = skinned;
+                self.effect_pipeline = effect;
+                self.shadow_pipeline = shadow;
+            }
+            Err(e) => panic!("the scene pipelines at {samples} samples are invalid: {e}"),
+        }
+        if let Some(t) = &mut self.terrain {
+            t.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
+        }
+        if let Some(o) = &mut self.cell_overlay {
+            o.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
+        }
+        samples
+    }
+
+    /// The sample counts of the targets of the scene pass, for the test that they agree with the
+    /// setting (the pipelines are checked by drawing: wgpu refuses a draw whose pipeline and
+    /// attachments differ in sample count).
+    pub fn scene_sample_counts(&self) -> SceneSamples {
+        SceneSamples {
+            requested: self.samples,
+            depth: self.depth_view.texture().sample_count(),
+            colour: self
+                .msaa_color
+                .as_ref()
+                .map_or(1, |v| v.texture().sample_count()),
+            hdr: self.post.hdr_view().texture().sample_count(),
+        }
+    }
+
+    /// Bytes the multisampled colour target and the depth buffer take now (for the VRAM report).
+    pub fn scene_target_bytes(&self) -> u64 {
+        let (w, h) = (u64::from(self.size.0), u64::from(self.size.1));
+        let s = u64::from(self.samples);
+        let hdr = w * h * 8;
+        let colour = if self.samples > 1 { w * h * 8 * s } else { 0 };
+        let depth = w * h * 4 * s;
+        hdr + colour + depth
     }
 
     /// Debug builds: reload the shader whenever `path` changes on disk,
@@ -1669,6 +1838,7 @@ impl Renderer {
             &self.globals_layout,
             HDR_FORMAT,
             DEPTH_FORMAT,
+            self.samples,
             layer,
         ));
     }
@@ -1763,6 +1933,7 @@ impl Renderer {
             &self.globals_layout,
             HDR_FORMAT,
             DEPTH_FORMAT,
+            self.samples,
             &crate::terrain_gpu::TerrainSource {
                 map,
                 types: &types,
@@ -1904,12 +2075,17 @@ impl Renderer {
         let mut pass = CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: self.post.hdr_view(),
+                view: self.msaa_color.as_ref().unwrap_or(self.post.hdr_view()),
                 depth_slice: None,
-                resolve_target: None,
+                resolve_target: self.msaa_color.as_ref().map(|_| self.post.hdr_view()),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(self.background),
-                    store: wgpu::StoreOp::Store,
+                    // Multisampled: only the resolve is kept.
+                    store: if self.msaa_color.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
+                    },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -2405,7 +2581,12 @@ fn offscreen_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Te
     })
 }
 
-fn depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+fn depth_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    samples: u32,
+) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
@@ -2415,13 +2596,41 @@ fn depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textur
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// The multisampled colour target of the scene pass (`None` at one sample: the pass then draws into
+/// the HDR target itself).
+fn msaa_color_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    samples: u32,
+) -> Option<wgpu::TextureView> {
+    (samples > 1).then(|| {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("scene msaa colour"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format: HDR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default())
+    })
 }
 
 /// Upload a mesh: its vertices and indices, its UVs (or room in the shared
@@ -2657,6 +2866,7 @@ fn build_pipeline(
     wgsl: &str,
     format: wgpu::TextureFormat,
     skinned: bool,
+    samples: u32,
 ) -> Result<wgpu::RenderPipeline, String> {
     let mesh_layout = wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<Vertex>() as u64,
@@ -2706,7 +2916,10 @@ fn build_pipeline(
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_main"),
@@ -2871,6 +3084,7 @@ fn build_effect_pipeline(
     layout: &wgpu::PipelineLayout,
     wgsl: &str,
     format: wgpu::TextureFormat,
+    samples: u32,
 ) -> Result<wgpu::RenderPipeline, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -2903,7 +3117,10 @@ fn build_effect_pipeline(
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_main"),

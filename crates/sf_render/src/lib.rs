@@ -105,8 +105,8 @@ pub use model::{EyeView, MeshId, ModelLods, ModelSet};
 pub use overlay::OverlayFrame;
 pub use pick::{Pick, PickQuery, PickRay, PickVia, RectQuery, ScreenRect, UnitId};
 pub use renderer::{
-    AcquireOutcome, AllocStats, DebugView, DrawStats, EMBEDDED_SHADER, FrameTarget, PresentInfo,
-    Renderer,
+    AcquireOutcome, AllocStats, DebugView, DrawStats, EMBEDDED_SHADER, FrameTarget, MSAA_SAMPLES,
+    PresentInfo, Renderer, SceneSamples,
 };
 pub use shadow::{ShadowClass, ShadowInstance};
 pub use style::Style;

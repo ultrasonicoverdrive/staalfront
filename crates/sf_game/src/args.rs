@@ -47,6 +47,9 @@ pub const DEFAULT_MAP_CELLS: u32 = 256;
 pub const DEMO_PACK: &str = "testpack";
 /// Length of the benchmark flight in seconds.
 pub const DEFAULT_BENCH_SECONDS: f64 = 75.0;
+/// Samples a pixel of the scene pass when `--msaa` is not given (WP11.11d); see `docs/rules/msaa.md`
+/// for the measurement behind it. A start-up default of a setting, like `--shadows`, not a look.
+pub const DEFAULT_MSAA: u32 = 4;
 /// The reference resolution of the benchmark (PLAN.md B10).
 pub const BENCH_RESOLUTION: (u32, u32) = (1920, 1080);
 
@@ -119,6 +122,9 @@ pub struct Options {
     /// `--shadows on|off`: the sun shadow map (WP11.11c); on unless `off` is given. The F1 panel
     /// switches it too.
     pub shadows: bool,
+    /// `--msaa 1|4`: samples a pixel of the scene pass (WP11.11d): 1 is off. The F1 panel switches it
+    /// too; an adapter that cannot do 4 stays at 1.
+    pub msaa: u32,
     /// `--fight` (sandbox scene): at the start every armed mobile unit of each side is sent on attack-move
     /// to the other side's base, so the sandbox fights without anyone giving an order (WP5.5): to see
     /// shots, deaths, wrecks and rubble in the viewer. Without it the sides stand still, out of reach.
@@ -237,6 +243,7 @@ impl Options {
             grade: None,
             light: None,
             shadows: true,
+            msaa: DEFAULT_MSAA,
             fight: false,
             harvest: false,
             anim_trial: false,
@@ -447,6 +454,12 @@ impl Options {
                     Some(v) => o
                         .warnings
                         .push(format!("--shadows {v}: expected on or off")),
+                    None => {}
+                },
+                "--msaa" => match value(&mut o.warnings).as_deref() {
+                    Some("1") => o.msaa = 1,
+                    Some("4") => o.msaa = 4,
+                    Some(v) => o.warnings.push(format!("--msaa {v}: expected 1 or 4")),
                     None => {}
                 },
                 "--shots-tick" => {
@@ -663,6 +676,16 @@ mod tests {
         assert!(parse(Preset::Game, "--shadows on").shadows);
         let o = parse(Preset::Game, "--shadows maybe");
         assert!(o.shadows && o.warnings.iter().any(|w| w.contains("--shadows")));
+    }
+
+    #[test]
+    fn msaa_takes_one_or_four() {
+        assert_eq!(DEFAULT_MSAA, 4, "measured in docs/rules/msaa.md");
+        assert_eq!(parse(Preset::Game, "").msaa, 4);
+        assert_eq!(parse(Preset::Game, "--msaa 1").msaa, 1);
+        assert_eq!(parse(Preset::Game, "--msaa 4").msaa, 4);
+        let o = parse(Preset::Game, "--msaa 2");
+        assert!(o.msaa == DEFAULT_MSAA && o.warnings.iter().any(|w| w.contains("--msaa")));
     }
 
     #[test]

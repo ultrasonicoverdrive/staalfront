@@ -4497,3 +4497,11 @@ Status: built, in review (stacked on WP11.11b, PR #217). Details and measured nu
 * Renderer default off (the 13 older goldens untouched); the game turns it on; `--shadows off` and the F1 panel switch it. New golden `sun_shadow_256.png`. GPU timer has a fifth stamp; `--bench` and the F1 line show the sun shadow pass.
 * Measured on the GTX 1650 laptop at 1080p (another builder compiling at the start): sun shadow pass 0.12 ms mean (fight) and 0.14 ms (5,000-unit crowd), the scene pass 0.15 ms more for the sampling; frame p99 within run-to-run noise.
 * Gaps: readability in full shadow misses the limits in 5/62/2/10 of 3060 cases (neutral/day/overcast/dusk), pinned as an exception list, not fixed; no terrain self-shadowing; no culling of casters against the light (what the camera culls casts nothing); one map without cascades (texel 0.03 m at zoom 0.15, 0.07 m at 0.3, 0.19 m at 0.5, 0.74 m at 0.75).
+
+### WP11.11d notes: MSAA 4x as a setting (16-12-2026)
+
+Status: built, in review (stacked on WP11.11c). Rules, tests and the measured cost are in `docs/rules/msaa.md`.
+
+* Scene pass at 1 or 4 samples; multisampled colour and depth, resolved into the HDR target before the grade; all scene-pass pipelines are made again on a change; shadow, grade and icon passes stay single-sample. Renderer default 1 (older goldens untouched), game default 4 (`--msaa 1|4`, F1 panel switch). New golden `msaa4_256.png`.
+* GTX 1650, 1080p: scene pass +0.25 to 0.30 ms mean, frame p99 +0.4 to 0.5 ms, VRAM +99.5 MB.
+* Gaps: the 5,000-unit M0 flight and the lavapipe/CI frame time were not measured with 4x; the default lives in `args.rs` (like `--shadows`), not in the saved settings file; mutation checks done for the resolve, skinned, effect and terrain pipelines, not for the cell grid and contact-shadow pipelines; the shader reload in debug builds keeps the sample count but was not tested with 4x.

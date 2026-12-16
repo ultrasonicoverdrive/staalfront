@@ -106,6 +106,8 @@ pub struct PanelData {
     pub light: String,
     /// Whether the sun shadow is on (WP11.11c).
     pub sun_shadows: bool,
+    /// Samples a pixel of the scene pass (WP11.11d): 1 = MSAA off, 4.
+    pub msaa: u32,
 }
 
 /// The simulation thread as the F1 panel shows it (WP1.15).
@@ -174,6 +176,9 @@ pub struct PanelState {
     /// The button that switches the sun shadow (WP11.11c) was pressed: the game switches it and
     /// clears this.
     pub shadows_toggle: bool,
+    /// The button that switches MSAA between off and 4x (WP11.11d) was pressed: the game switches it
+    /// and clears this.
+    pub msaa_toggle: bool,
 }
 
 impl PanelState {
@@ -189,6 +194,7 @@ impl PanelState {
             grade_next: false,
             light_next: false,
             shadows_toggle: false,
+            msaa_toggle: false,
         }
     }
 }
@@ -524,6 +530,23 @@ fn view_toggles(ui: &mut egui::Ui, data: &PanelData, state: &mut PanelState) {
         }
     });
     ui.horizontal(|ui| {
+        ui.label(format!(
+            "MSAA: {}",
+            if data.msaa > 1 {
+                format!("{}x", data.msaa)
+            } else {
+                "off".to_owned()
+            }
+        ));
+        if ui
+            .button("switch")
+            .on_hover_text("Switches smoothing of the edges in the scene (multisampling, 4 samples a pixel) between off and 4x. `--msaa 1|4` starts with it.")
+            .clicked()
+        {
+            state.msaa_toggle = true;
+        }
+    });
+    ui.horizontal(|ui| {
         ui.label(format!("Colour grade: {}", data.grade));
         if ui
             .button("next")
@@ -700,7 +723,7 @@ mod tests {
     #[test]
     fn the_grade_and_light_buttons_start_unpressed() {
         let s = PanelState::new(CameraConfig::default());
-        assert!(!s.grade_next && !s.light_next && !s.shadows_toggle);
+        assert!(!s.grade_next && !s.light_next && !s.shadows_toggle && !s.msaa_toggle);
     }
 
     fn screen() -> egui::RawInput {
@@ -861,6 +884,21 @@ mod tests {
         }
         // Only mesh kinds that exist are listed.
         assert!(has("Cube") && has("Cone") && !has("Pyramid"));
+    }
+
+    #[test]
+    fn the_panel_names_the_msaa_in_force() {
+        for (samples, label) in [(1, "MSAA: off"), (4, "MSAA: 4x")] {
+            let ctx = egui::Context::default();
+            let mut state = PanelState::new(CameraConfig::default());
+            let mut data = sample_data();
+            data.msaa = samples;
+            let (texts, _) = pass(&ctx, &data, &mut state);
+            assert!(
+                texts.iter().any(|t| t.contains(label)),
+                "{label:?} missing in {texts:?}"
+            );
+        }
     }
 
     #[test]

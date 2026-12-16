@@ -484,6 +484,8 @@ pub struct Runner {
     light: crate::light_state::LightState,
     /// The sun shadow map is on (WP11.11c): `--shadows`, switched by the F1 panel.
     sun_shadows: bool,
+    /// Samples a pixel of the scene pass (WP11.11d): `--msaa`, switched by the F1 panel.
+    msaa: u32,
     /// `--grade` named a preset: the light no longer chooses the grade.
     grade_pinned: bool,
     /// GPU time of the newest finished frame, for the F1 panel (WP11.11a).
@@ -793,6 +795,7 @@ impl Runner {
             grade: look.0,
             light: look.1,
             sun_shadows: options.shadows,
+            msaa: options.msaa,
             grade_pinned: options.grade.is_some(),
             gpu_passes: None,
             fog_applied: crate::fog_view::FogApplied::default(),
@@ -1200,6 +1203,7 @@ impl Runner {
             grade: _,
             light: _,
             sun_shadows: _,
+            msaa: _,
             grade_pinned: _,
             gpu_passes: _,
         } = fresh;
@@ -2442,6 +2446,7 @@ impl Runner {
             grade: self.grade.name().to_owned(),
             light: self.light.name().to_owned(),
             sun_shadows: self.sun_shadows,
+            msaa: self.msaa,
             storage: self
                 .snap
                 .storage()
@@ -2653,7 +2658,17 @@ impl Runner {
             );
         }
         let sun_shadow = self.sun_shadow();
+        // MSAA (WP11.11d): the panel's switch between off and 4x.
+        let msaa_switched = std::mem::take(&mut self.debug.state.msaa_toggle);
+        if msaa_switched {
+            self.msaa = if self.msaa > 1 { 1 } else { 4 };
+        }
         if let Some(renderer) = &mut self.renderer {
+            if msaa_switched {
+                // An adapter that cannot do the count answers with the one in force.
+                self.msaa = renderer.set_msaa(self.msaa);
+                println!("msaa: {}", self.msaa);
+            }
             if grade_changed {
                 renderer.set_grade(*self.grade.params());
             }
@@ -3276,7 +3291,7 @@ impl Runner {
             };
             let (scene, post, shadow) = (stat(|p| p.0), stat(|p| p.1), stat(|p| p.2));
             println!(
-                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {})",
+                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {})",
                 run.passes.len(),
                 shadow.0,
                 shadow.1,
@@ -3285,7 +3300,8 @@ impl Runner {
                 post.0,
                 post.1,
                 self.grade.name(),
-                if self.sun_shadows { "on" } else { "off" }
+                if self.sun_shadows { "on" } else { "off" },
+                self.msaa
             );
         }
         for caveat in &report.criterion.caveats {
@@ -3383,6 +3399,7 @@ impl App for Runner {
                 renderer.set_grade(*self.grade.params());
                 renderer.set_lighting(self.light.lighting());
                 renderer.set_sun_shadow(self.sun_shadow());
+                self.msaa = renderer.set_msaa(self.msaa);
                 self.grade
                     .watch(ctx.assets().root().join("config/grade_look.ron"));
                 self.light
