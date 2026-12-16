@@ -4505,3 +4505,11 @@ Status: built, in review (stacked on WP11.11c). Rules, tests and the measured co
 * Scene pass at 1 or 4 samples; multisampled colour and depth, resolved into the HDR target before the grade; all scene-pass pipelines are made again on a change; shadow, grade and icon passes stay single-sample. Renderer default 1 (older goldens untouched), game default 4 (`--msaa 1|4`, F1 panel switch). New golden `msaa4_256.png`.
 * GTX 1650, 1080p: scene pass +0.25 to 0.30 ms mean, frame p99 +0.4 to 0.5 ms, VRAM +99.5 MB.
 * Gaps: the 5,000-unit M0 flight and the lavapipe/CI frame time were not measured with 4x; the default lives in `args.rs` (like `--shadows`), not in the saved settings file; mutation checks done for the resolve, skinned, effect and terrain pipelines, not for the cell grid and contact-shadow pipelines; the shader reload in debug builds keeps the sample count but was not tested with 4x.
+
+### WP11.11e notes: ground decals (16-12-2026)
+
+Status: built, in review (stacked on WP11.11d). Rules, tests, numbers and gaps are in `docs/rules/decal_look.md`.
+
+* One instanced decal pass inside the scene pass, after terrain and cell overlay, before contact shadows and units: structure aprons, scorch marks and craters from the fx events the player sees, and vehicle tracks in a capped ring (3,072 pieces; the oldest is overwritten; they fade). Lit and sun-shadowed like terrain, fog and explored alpha applied, pipeline made again with MSAA. All numbers in `assets/config/decal_look.ron`, range-checked and pinned.
+* `sf_sim` is unchanged; no earlier golden moved. New golden `decals_256.png`.
+* Gaps: the decal atlas of PR #216 is not in this branch, so the game draws a placeholder atlas until it merges (the loader reads that PR's files; checked in a scratch copy); the 9-point drape; no saved marks.

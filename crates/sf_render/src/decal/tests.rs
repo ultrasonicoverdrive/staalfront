@@ -181,7 +181,6 @@ fn the_size_rules_are_the_ones_of_the_file() {
 #[test]
 fn a_full_track_ring_keeps_the_newest_pieces_and_counts_the_rest() {
     // A segment of 1 m, so that steps of 1 m are exact in f32.
-    let l = look_with("capacity: 3072", "capacity: 8");
     let l = DecalLook::parse(
         &sf_data::decal_look::EMBEDDED_DECAL_LOOK
             .replacen("capacity: 3072", "capacity: 8", 1)

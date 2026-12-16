@@ -1078,7 +1078,7 @@ Rules, formats and measurements: [`rules/ai.md`](rules/ai.md). The shape, in sho
 One frame of `sf_render::Renderer::draw` is four steps, in this order:
 
 1. **Scene pass** into the HDR target (`Rgba16Float`, linear light, same size as the surface, made again on a
-   resize: `Renderer::hdr_target` shows size and generation): terrain, cell overlay, contact shadows, static
+   resize: `Renderer::hdr_target` shows size and generation): terrain, cell overlay, ground decals (WP11.11e: `decal.wgsl`, one instanced draw, `docs/rules/decal_look.md`), contact shadows, static
    meshes, rigid and skinned units, particles. Depth is `Depth32Float`, stored `Discard`. All pipelines of this
    pass are built for `HDR_FORMAT`.
 2. **Grade pass** (`assets/shaders/post.wgsl`, `sf_render::grade_gpu::PostPass`): a full-screen triangle writes

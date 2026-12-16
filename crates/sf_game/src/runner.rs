@@ -224,6 +224,10 @@ struct BenchRun {
     /// GPU milliseconds of the scene pass and the grade pass of every measured frame (WP11.11a),
     /// printed at the end; the report file has the frame total only.
     passes: Vec<(f64, f64, f64)>,
+    /// For every entry of `passes`, the ground decal instances that frame drew (WP11.11e).
+    pass_decals: Vec<u32>,
+    /// The decal instances drawn by each frame, by the frame number the GPU timer reports it under.
+    decals_by_frame: std::collections::BTreeMap<u64, u32>,
     allocs_seen: u64,
     /// The sim thread's counters when the warm-up ended: the report's sim
     /// numbers cover the measured flight only.
@@ -704,6 +708,8 @@ impl Runner {
             gpu_note: None,
             gpu_enabled: false,
             passes: Vec::new(),
+            pass_decals: Vec::new(),
+            decals_by_frame: std::collections::BTreeMap::new(),
             allocs_seen: 0,
             sim_base: SimCounters::default(),
         });
@@ -2898,8 +2904,9 @@ impl Runner {
     }
 
     /// `--decals-full` (a benchmark switch): lays tracks until the ring is full, in a block round the middle
-    /// of the map, so that a measurement has the whole ring on the ground. Once.
-    fn fill_decals_for_bench(&mut self) {
+    /// of the map, laid at game time `clock`, so that a measurement has the whole ring on the ground (a run
+    /// longer than the tracks' lifetime sees them fade). Once.
+    fn fill_decals_for_bench(&mut self, clock: f64) {
         if !self.options.decals_full || self.decals_filled {
             return;
         }
@@ -2919,7 +2926,7 @@ impl Runner {
                 let x = x0 + k as f32 * step;
                 self.decals
                     .book_mut()
-                    .follow(key, [x, z], 0.0, &*self.ground);
+                    .follow(key, [x, z], clock, &*self.ground);
             }
             line += 1;
         }
@@ -2936,7 +2943,7 @@ impl Runner {
         if !self.decals.book().look().enabled {
             return;
         }
-        self.fill_decals_for_bench();
+        self.fill_decals_for_bench(clock);
         let frustum = sf_render::frustum::Frustum::from_view_proj(self.camera.view_proj());
         let looks = &self.looks;
         let instances = self.decals.frame(
@@ -3172,15 +3179,19 @@ impl Runner {
         let Some(renderer) = &mut self.renderer else {
             return;
         };
+        run.decals_by_frame
+            .insert(u64::from(run.frame), renderer.draw_stats().decal_instances);
         run.frame += 1;
         let passes = renderer.take_gpu_pass_times();
         let gpu: Vec<(u64, f64)> = passes.iter().map(|(n, p)| (*n, p.frame_ms)).collect();
-        run.passes.extend(
-            passes
-                .iter()
-                .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
-                .map(|(_, p)| (p.scene_ms, p.post_ms, p.shadow_ms)),
-        );
+        for (n, p) in passes
+            .iter()
+            .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
+        {
+            run.passes.push((p.scene_ms, p.post_ms, p.shadow_ms));
+            run.pass_decals
+                .push(run.decals_by_frame.remove(n).unwrap_or(0));
+        }
         // The sim runs on its own thread: its time is not part of the frame's
         // CPU time, only reported next to it (the ticks that finished since the
         // last frame).
@@ -3402,6 +3413,33 @@ impl Runner {
                 self.grade.name(),
                 if self.sun_shadows { "on" } else { "off" },
                 self.msaa
+            );
+        }
+        if let Some(run) = &self.bench
+            && run.pass_decals.len() == run.passes.len()
+            && run.pass_decals.iter().any(|d| *d > 0)
+        {
+            let mean = |with: bool| {
+                let v: Vec<f64> = run
+                    .passes
+                    .iter()
+                    .zip(&run.pass_decals)
+                    .filter(|(_, d)| (**d > 0) == with)
+                    .map(|(p, _)| p.0)
+                    .collect();
+                (v.len(), v.iter().sum::<f64>() / v.len().max(1) as f64)
+            };
+            let drawn: Vec<u32> = run.pass_decals.iter().copied().filter(|d| *d > 0).collect();
+            let (with, without) = (mean(true), mean(false));
+            println!(
+                "bench: decals: {} of {} frames drew decals (up to {}, mean {:.0} instances); scene pass mean {:.3} ms with them, {:.3} ms without ({} frames)",
+                with.0,
+                run.passes.len(),
+                drawn.iter().max().copied().unwrap_or(0),
+                drawn.iter().map(|d| f64::from(*d)).sum::<f64>() / drawn.len().max(1) as f64,
+                with.1,
+                without.1,
+                without.0
             );
         }
         for caveat in &report.criterion.caveats {

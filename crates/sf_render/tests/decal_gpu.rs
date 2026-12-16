@@ -157,7 +157,7 @@ fn the_decals_are_one_call_and_change_only_their_part_of_the_picture() {
     let after = render_checked(&mut r);
     let s = r.draw_stats();
     assert_eq!((s.decal_draw_calls, s.decal_instances), (1, d.len() as u32));
-    assert!(s.total_draw_calls() >= s.terrain_draw_calls + 1, "{s:?}");
+    assert!(s.total_draw_calls() > s.terrain_draw_calls, "{s:?}");
     let n = differing(&before, &after);
     assert!(n > 400, "the decals are seen: {n} pixels changed");
     // Ground the decals do not cover (north of the crater, in view) is as before.
