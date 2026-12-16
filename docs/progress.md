@@ -4554,17 +4554,20 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
   `props_demo`, fall started at tick 1; `house_before.png` and `house_smoke_t00031.png` a house at the heavy stage with fire and smoke; headless renderer, Windows WARP adapter).
 * **Soft smoke (11.11f) and decals (11.11e) are not in this branch**, so the puffs are the existing particles of `effects.ron` (`dust_puff`, `damage_smoke_structure`, `damage_fire_structure`,
   `smoke_wreck`); the crater and scorch decals are not done. Splinters, leaves and brick chunks are not done.
+* **Tests.** `sf_render` lib 348 passed; `sf_data` `mission_files` 4 passed; `sf_game` lib 827 passed and 1 failed: `prop_looks::tests::a_broken_prop_looks_file_is_refused`, which replaces
+  multi-line text of the embedded `prop_looks.ron` with `\n` patterns and so fails on a Windows checkout with `core.autocrlf=true` (this working tree has CRLF); the file and the test are #231's and
+  untouched here, CI checks out with LF. `props_view` 17, `props_in_game` 2, `props_screenshot` 3 passed. Not run: `cargo test --workspace` (the brief says CI does the full run).
 * **Pins.** Nothing moved: no change in `sf_sim`, no `.expected`, no `golden.rs`, no `*_defs/` copy. The only counts that moved are the number of shipped match files (4 -> 5, `m1_props`).
 * **Mutations (each reverted).** Ease `p*p` -> `p`: `prop_fx::tests::a_fall_starts_upright_ends_whole_and_speeds_up`. The fall-time limit removed: `a_house_sinks_and_a_fall_that_is_over_is_not_played`
   and `a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again`. Landings not cleared when taken: `a_tree_seen_falling_tips_over_its_fall_time_then_lies_and_lands_once` and
   `a_landing_raises_the_dust_of_the_file_through_the_game_s_effect_player`. Smoke without the sight check: `a_house_in_the_fog_does_not_smoke_until_it_is_seen_again`. Tip rotation sign flipped:
   `instancing::tests::a_posed_matrix_tips_about_the_foot_toward_the_facing_and_sinks`. A tipping tree not turned the way it falls: `a_tree_seen_falling_tips_over_its_fall_time_then_lies_and_lands_once`.
 * **Cost (debug build, a machine busy with other builders' cargo runs, so only an order of magnitude).** While a fall is watched the book makes the motions anew every tick (one pass over all
-  props): test `two_hundred_falling_trees_fit_the_particle_pool` (4,000 props, 200 falling at once) printed FALLING_NUMBERS. A tick with no fall costs one integer compare (`active`).
-  200 landings are 1,200 puffs of the 4,096 pool, none dropped. There is no before/after pair from alternating runs: the old code has no fall to compare with; the idle path of #231 is unchanged
-  but for that compare. Not an fps claim (PLAN section 13).
+  props): test `two_hundred_falling_trees_fit_the_particle_pool` (4,000 props, 200 falling at once) printed: the book update while they fall took 3.6 ms the first tick and 14.5 ms at worst (debug; the pass also makes 4,000 motions). A tick with no fall costs one integer compare (`active`): the idle `update` of 4,000 props measured 40 us in the first version of this WP (it scanned the fall list every tick) and 39 ns after the counter, the same test, same machine, one run each. One changed prop: 3.5 ms (debug, busy machine); the instancer's `update_tick` per sim tick with the props 2.65 ms against 15 us without (mean of 5 alternating runs).
+  200 landings are 1,200 puffs of the 4,096 pool, none dropped. These are not alternating before/after pairs against #231 (it has no fall to compare with; its idle path is unchanged but for the
+  counter compare) and not an fps claim (PLAN section 13: the laptop benchmarks decide).
 * **Gaps.** A fall is only played when the local player sees the prop at the moment it goes down (or within its fall time, from the event tick); the AI and the minimap do not see it. Props are
   still not drawn in the icon zoom. The tipped tree is the whole standing model (its crown and trunk tip together), so the lying trunk that replaces it is a different, smaller picture; with the
-  v6 models (11.12o) a `top` part could tip alone. A house that is already down when a game is loaded does not smoke (its fall tick is not saved). No browser-free window run: the pictures are the
+  v6 models (11.12o) a `top` part could tip alone. A house that is already down when a game is loaded does not smoke (its fall tick is not saved). Not run in a game window: the pictures are the
   headless renderer's.
 * **11.14k needs a rebase** (force fire, built on #229): `PropBook`, `prop_events` and the snapshot differ from #229's `SimSnapshot::props()`; the prop id of a pick is `prop_view::prop_index_of`.
