@@ -1,0 +1,68 @@
+// The light of the world (WP11.11b, docs/rules/light_look.md). Read by sf_data::light_look, applied by
+// sf_render::scene::Lighting and the shaders scene.wgsl (static meshes, rigid and skinned units) and
+// terrain.wgsl, checked when it is parsed. Presentation only: no checksum depends on this file.
+//
+//   sun_direction   the way the sun's light travels (from the sun into the scene), x east, y up, z south
+//   sun_color       colour and strength of the sun, linear RGB
+//   sky, ground     hemisphere ambient, linear RGB: a surface facing up gets `sky`, one facing down
+//                   gets `ground`, one in between the blend by the up-component of its normal
+//   team_saturation, team_value
+//                   how the team colour of units and buildings in the world is muted (1 and 1 = the
+//                   colour of the player as it is). Icons, the HUD and the minimap keep full colours.
+//   grade           the preset of grade_look.ron that goes with this light
+//
+// `neutral` is today's light before the hemisphere (the renderer's default, pinned by a test).
+// A mission names its preset with `light: Some("...")` in its file; without one `active` is used.
+(
+    active: "day",
+    presets: [
+        (
+            name: "neutral",
+            grade: "neutral",
+            light: (
+                sun_direction: (0.5, -0.8, 0.4),
+                sun_color: (0.85, 0.82, 0.75),
+                sky: (0.22, 0.25, 0.30),
+                ground: (0.22, 0.25, 0.30),
+                team_saturation: 1.0,
+                team_value: 1.0,
+            ),
+        ),
+        (
+            name: "day",
+            grade: "bleach",
+            light: (
+                sun_direction: (0.5, -0.8, 0.4),
+                sun_color: (1.0, 0.95, 0.87),
+                sky: (0.22, 0.25, 0.30),
+                ground: (0.12, 0.11, 0.10),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+        ),
+        (
+            name: "overcast",
+            grade: "overcast",
+            light: (
+                sun_direction: (0.3, -0.9, 0.3),
+                sun_color: (0.78, 0.81, 0.83),
+                sky: (0.30, 0.33, 0.38),
+                ground: (0.16, 0.16, 0.15),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+        ),
+        (
+            name: "dusk",
+            grade: "dusk",
+            light: (
+                sun_direction: (0.8, -0.9, 0.3),
+                sun_color: (1.9, 1.5, 1.1),
+                sky: (0.16, 0.19, 0.28),
+                ground: (0.10, 0.09, 0.09),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+        ),
+    ],
+)

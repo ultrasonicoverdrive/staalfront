@@ -19,10 +19,26 @@ struct Globals {
     // Unit vector pointing from the surface towards the light.
     light_dir: vec4<f32>,
     light_color: vec4<f32>,
+    // Sky ambient (a surface facing up) and ground ambient (facing down), WP11.11b: the
+    // ambient light is the blend by the up-component of the normal.
     ambient: vec4<f32>,
+    ambient_ground: vec4<f32>,
+    // x: saturation of the team colour in the world, y: its brightness factor (WP11.11b).
+    team: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
+
+// The team colour as the world shows it (WP11.11b): saturation about the luminance, then the
+// brightness factor. At saturation 1 and factor 1 it is the colour itself, bit for bit. Keep in
+// step with sf_render::scene::Lighting::mute_team.
+fn mute_team(c: vec3<f32>) -> vec3<f32> {
+    if (globals.team.x == 1.0 && globals.team.y == 1.0) {
+        return c;
+    }
+    let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return (vec3<f32>(l) + (c - vec3<f32>(l)) * globals.team.x) * globals.team.y;
+}
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -84,11 +100,12 @@ fn vs_main(in: VertexIn) -> VertexOut {
     var out: VertexOut;
     out.clip = globals.view_proj * model * vec4<f32>(in.position, 1.0);
     out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
-    out.color = mix(in.material.rgb, in.color.rgb, in.material.a);
+    let team_colour = mute_team(in.color.rgb);
+    out.color = mix(in.material.rgb, team_colour, in.material.a);
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
-    out.player = in.color.rgb;
+    out.player = team_colour;
     return out;
 }
 
@@ -119,7 +136,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     let n = normalize(in.normal);
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
-    let lit = globals.ambient.rgb + globals.light_color.rgb * diffuse;
+    // Hemisphere ambient: `ambient` for a face looking up, `ambient_ground` for one looking down.
+    // Written as ground + (sky - ground) * h so that equal colours give exactly that colour.
+    let hemi = n.y * 0.5 + 0.5;
+    let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
+    let lit = ambient + globals.light_color.rgb * diffuse;
     return vec4<f32>(albedo * lit, 1.0);
 }
 
@@ -197,10 +218,11 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     var out: VertexOut;
     out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
     out.normal = (model * vec4<f32>(normal, 0.0)).xyz;
-    out.color = mix(in.material.rgb, in.color.rgb, in.material.a);
+    let team_colour = mute_team(in.color.rgb);
+    out.color = mix(in.material.rgb, team_colour, in.material.a);
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
-    out.player = in.color.rgb;
+    out.player = team_colour;
     return out;
 }

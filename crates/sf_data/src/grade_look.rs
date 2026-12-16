@@ -42,6 +42,9 @@ pub struct GradeParams {
     pub green_hue_shift: f32,
     /// Saturation scale at the middle of the band, `0.0..=2.0`.
     pub green_saturation: f32,
+    /// Value (brightness) scale at the middle of the band, `0.3..=1.5` (WP11.11b: below 1 darkens
+    /// the greens so that the grass lies darker than the olive of a hull).
+    pub green_value: f32,
     /// Bleach bypass strength, `0.0..=1.0`.
     pub bleach: f32,
     /// Offset added in the shadows (sRGB-encoded units, per channel), each `-0.2..=0.2`.
@@ -94,6 +97,7 @@ impl GradeParams {
         green_width: 100.0,
         green_hue_shift: 0.0,
         green_saturation: 1.0,
+        green_value: 1.0,
         bleach: 0.0,
         shadow_tint: [0.0; 3],
         highlight_tint: [0.0; 3],
@@ -117,6 +121,7 @@ impl GradeParams {
             && self.saturation == 1.0
             && self.green_hue_shift == 0.0
             && self.green_saturation == 1.0
+            && self.green_value == 1.0
             && self.bleach == 0.0
             && self.shadow_tint == [0.0; 3]
             && self.highlight_tint == [0.0; 3]
@@ -139,6 +144,7 @@ impl GradeParams {
             ("green_width".into(), self.green_width, 0.0, 180.0),
             ("green_hue_shift".into(), self.green_hue_shift, -60.0, 60.0),
             ("green_saturation".into(), self.green_saturation, 0.0, 2.0),
+            ("green_value".into(), self.green_value, 0.3, 1.5),
             ("bleach".into(), self.bleach, 0.0, 1.0),
             ("split_balance".into(), self.split_balance, -1.0, 1.0),
             ("vignette".into(), self.vignette, 0.0, 0.6),
@@ -249,6 +255,7 @@ mod tests {
         assert_eq!(n.saturation, 1.0);
         assert_eq!(n.green_hue_shift, 0.0);
         assert_eq!(n.green_saturation, 1.0);
+        assert_eq!(n.green_value, 1.0);
         assert_eq!(n.bleach, 0.0);
         assert_eq!(n.shadow_tint, [0.0; 3]);
         assert_eq!(n.highlight_tint, [0.0; 3]);
@@ -257,49 +264,74 @@ mod tests {
         assert_eq!(n.grain, 0.0);
     }
 
-    // Literals of the shipped file, so a changed number is a deliberate act.
+    // Literals of the shipped file, so a changed number is a deliberate act (WP11.11b: every number of
+    // every preset, after the re-tune for readability; `neutral` is pinned above).
     #[test]
     fn the_shipped_presets_are_pinned() {
         let look = GradeLook::embedded();
+        // [exposure, temperature, tint, slope, toe, shoulder, white_point, saturation]
+        let curve = |p: &GradeParams| {
+            [
+                p.exposure,
+                p.temperature,
+                p.tint,
+                p.slope,
+                p.toe,
+                p.shoulder,
+                p.white_point,
+                p.saturation,
+            ]
+        };
+        // [centre, width, hue shift, saturation, value] of the greens band, then
+        // [bleach, split_balance, vignette, vignette_start, grain]
+        let band = |p: &GradeParams| {
+            [
+                p.green_centre,
+                p.green_width,
+                p.green_hue_shift,
+                p.green_saturation,
+                p.green_value,
+            ]
+        };
+        let film = |p: &GradeParams| {
+            [
+                p.bleach,
+                p.split_balance,
+                p.vignette,
+                p.vignette_start,
+                p.grain,
+            ]
+        };
         let b = look.preset("bleach").unwrap();
-        assert_eq!(b.saturation, PIN_BLEACH.0);
-        assert_eq!(b.green_saturation, PIN_BLEACH.1);
-        assert_eq!(b.green_hue_shift, PIN_BLEACH.2);
-        assert_eq!(b.bleach, PIN_BLEACH.3);
-        assert_eq!(b.slope, PIN_BLEACH.4);
-        assert_eq!(b.vignette, PIN_BLEACH.5);
-        assert_eq!(b.grain, PIN_BLEACH.6);
+        assert_eq!(curve(b), [0.0, 0.12, 0.0, 1.1, 0.7, 0.3, 1.18, 0.9]);
+        assert_eq!(band(b), [78.0, 30.0, 10.0, 0.6, 0.7]);
+        assert_eq!(film(b), [0.2, 0.0, 0.15, 0.5, 0.025]);
+        assert_eq!((b.shadow_tint, b.highlight_tint), ([0.0; 3], [0.0; 3]));
         let o = look.preset("overcast").unwrap();
-        assert_eq!(o.saturation, PIN_OVERCAST.0);
-        assert_eq!(o.temperature, PIN_OVERCAST.1);
-        assert_eq!(o.slope, PIN_OVERCAST.2);
-        assert_eq!(o.bleach, PIN_OVERCAST.3);
+        assert_eq!(curve(o), [0.1, -0.15, 0.05, 1.1, 0.8, 0.4, 1.18, 0.9]);
+        assert_eq!(band(o), [82.0, 30.0, 10.0, 0.5, 0.7]);
+        assert_eq!(film(o), [0.2, 0.0, 0.12, 0.5, 0.02]);
+        assert_eq!((o.shadow_tint, o.highlight_tint), ([0.0; 3], [0.0; 3]));
         let d = look.preset("dusk").unwrap();
-        assert_eq!(d.saturation, PIN_DUSK.0);
-        assert_eq!(d.temperature, PIN_DUSK.1);
-        assert_eq!(d.shadow_tint, PIN_DUSK.2);
-        assert_eq!(d.highlight_tint, PIN_DUSK.3);
+        assert_eq!(curve(d), [0.15, 0.2, 0.0, 1.15, 0.7, 0.3, 1.3, 0.9]);
+        assert_eq!(band(d), [78.0, 22.0, 15.0, 0.6, 0.7]);
+        assert_eq!(film(d), [0.2, 0.0, 0.18, 0.45, 0.025]);
+        assert_eq!(d.shadow_tint, [-0.02, 0.0, 0.03]);
+        assert_eq!(d.highlight_tint, [0.03, 0.012, -0.025]);
+        // The greens band of the neutral look does nothing.
+        assert_eq!(band(look.preset("neutral").unwrap())[2..], [0.0, 1.0, 1.0]);
     }
-
-    // (saturation, green_saturation, green_hue_shift, bleach, slope, vignette, grain)
-    const PIN_BLEACH: (f32, f32, f32, f32, f32, f32, f32) =
-        (0.75, 0.55, -10.0, 0.4, 1.2, 0.15, 0.025);
-    // (saturation, temperature, slope, bleach)
-    const PIN_OVERCAST: (f32, f32, f32, f32) = (0.65, -0.15, 1.1, 0.2);
-    // (saturation, temperature, shadow_tint, highlight_tint)
-    const PIN_DUSK: (f32, f32, [f32; 3], [f32; 3]) =
-        (0.78, 0.35, [-0.02, 0.0, 0.03], [0.03, 0.012, -0.025]);
 
     #[test]
     fn a_broken_look_is_refused_with_a_clear_message() {
         let good = EMBEDDED_GRADE_LOOK;
-        let bad = good.replacen("saturation: 0.75,", "saturation: 3.0,", 1);
+        let bad = good.replacen("saturation: 0.9,", "saturation: 3.0,", 1);
         let e = GradeLook::parse(&bad).unwrap_err();
         assert!(
             e.contains("preset \"bleach\"") && e.contains("saturation must be 0 to 2"),
             "{e}"
         );
-        let e = GradeLook::parse(&good.replacen("bleach: 0.4,", "bleach: -0.1,", 1)).unwrap_err();
+        let e = GradeLook::parse(&good.replacen("bleach: 0.2,", "bleach: -0.1,", 1)).unwrap_err();
         assert!(e.contains("bleach"), "{e}");
         let e = GradeLook::parse(&good.replacen("grain: 0.025,", "grain: 0.5,", 1)).unwrap_err();
         assert!(e.contains("grain"), "{e}");
@@ -310,7 +342,7 @@ mod tests {
         let e = GradeLook::parse(&good.replacen("name: \"neutral\"", "name: \"plain\"", 1))
             .unwrap_err();
         assert!(e.contains("neutral"), "{e}");
-        let nan = good.replacen("bleach: 0.4,", "bleach: 0.0 / 0.0,", 1);
+        let nan = good.replacen("bleach: 0.2,", "bleach: 0.0 / 0.0,", 1);
         assert!(GradeLook::parse(&nan).is_err());
     }
 
@@ -360,6 +392,13 @@ mod tests {
                 "green_hue_shift",
                 GradeParams {
                     green_hue_shift: 1.0,
+                    ..n
+                },
+            ),
+            (
+                "green_value",
+                GradeParams {
+                    green_value: 0.9,
                     ..n
                 },
             ),

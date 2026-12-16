@@ -787,6 +787,17 @@ impl Renderer {
         self.grade = look;
     }
 
+    /// Use this light (sun, hemisphere ambient, team colour mute) from the next frame on (WP11.11b). The
+    /// default is `Lighting::default()`, the light every golden of the engine was made with.
+    pub fn set_lighting(&mut self, lighting: Lighting) {
+        self.lighting = lighting;
+    }
+
+    /// The light in force.
+    pub fn lighting(&self) -> &Lighting {
+        &self.lighting
+    }
+
     /// The grade in force.
     pub fn grade(&self) -> &GradeParams {
         &self.grade

@@ -532,6 +532,12 @@ pub struct MissionDef {
     /// Event, condition, action, in the order they are evaluated.
     #[serde(default)]
     pub triggers: Vec<Trigger>,
+    /// The light of the world (WP11.11b): a preset name of `assets/config/light_look.ron`. Presentation
+    /// only: the simulation never reads it and no checksum depends on it. Left out, the game uses the
+    /// file's `active` preset. The name is checked against that file where the game reads it
+    /// (`sf_data::light_look::LightLook::for_mission`), not here.
+    #[serde(default)]
+    pub light: Option<String>,
 }
 
 /// The names a reference can point at.
@@ -670,6 +676,9 @@ impl MissionDef {
                 "map \"{}\" must be the name of one map directory, without '/'",
                 self.map
             ));
+        }
+        if let Some(light) = &self.light {
+            check_name("mission", "light", light)?;
         }
         if !(2..=MAX_PLAYERS).contains(&self.players.len()) {
             return err(format!(

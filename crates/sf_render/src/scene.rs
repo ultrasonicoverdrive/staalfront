@@ -3,6 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::camera::rh;
 use glam::{Mat4, Vec3};
+use sf_data::light_look::LightParams;
 
 /// Which placeholder mesh an object uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -54,13 +55,25 @@ impl SceneObject {
     }
 }
 
-/// Directional light plus ambient light (colors are linear RGB).
+/// Directional light plus hemisphere ambient light (colors are linear RGB).
+///
+/// The ambient light a surface receives is `ambient_ground + (ambient - ambient_ground) * h` with
+/// `h = normal.y * 0.5 + 0.5` ([`Lighting::ambient_for`], the same formula as `scene.wgsl` and
+/// `terrain.wgsl`): `ambient` (the sky) for a face looking straight up, `ambient_ground` for one looking
+/// straight down. The default has the same colour for both, which is the flat ambient of before WP11.11b.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lighting {
     /// Direction the light travels in (from the light into the scene).
     pub direction: Vec3,
     pub color: Vec3,
+    /// The sky: ambient light of a surface facing up.
     pub ambient: Vec3,
+    /// The ground: ambient light of a surface facing down.
+    pub ambient_ground: Vec3,
+    /// Saturation of the team colour in the world, 0..=1 (1 = the player colour as it is).
+    pub team_saturation: f32,
+    /// Brightness factor of the team colour in the world.
+    pub team_value: f32,
 }
 
 impl Default for Lighting {
@@ -69,7 +82,48 @@ impl Default for Lighting {
             direction: Vec3::new(0.5, -0.8, 0.4),
             color: Vec3::new(0.85, 0.82, 0.75),
             ambient: Vec3::new(0.22, 0.25, 0.30),
+            ambient_ground: Vec3::new(0.22, 0.25, 0.30),
+            team_saturation: 1.0,
+            team_value: 1.0,
         }
+    }
+}
+
+impl Lighting {
+    /// The light of a preset of `light_look.ron`.
+    pub fn from_params(p: &LightParams) -> Self {
+        Self {
+            direction: Vec3::from_array(p.sun_direction),
+            color: Vec3::from_array(p.sun_color),
+            ambient: Vec3::from_array(p.sky),
+            ambient_ground: Vec3::from_array(p.ground),
+            team_saturation: p.team_saturation,
+            team_value: p.team_value,
+        }
+    }
+
+    /// The ambient light of a surface whose unit normal has the up-component `normal_y`.
+    pub fn ambient_for(&self, normal_y: f32) -> Vec3 {
+        let h = normal_y.clamp(-1.0, 1.0) * 0.5 + 0.5;
+        self.ambient_ground + (self.ambient - self.ambient_ground) * h
+    }
+
+    /// All the light a surface with this unit normal receives: ambient plus the sun times
+    /// `max(n . to_sun, 0)`. The CPU copy of the `lit` of `scene.wgsl` and `terrain.wgsl`.
+    pub fn lit(&self, normal: Vec3) -> Vec3 {
+        let to_light = (-self.direction).normalize_or_zero();
+        self.ambient_for(normal.y) + self.color * normal.dot(to_light).max(0.0)
+    }
+
+    /// A team colour as the world shows it: saturation about its luminance, then the brightness
+    /// factor. The CPU copy of `mute_team` in `scene.wgsl`; with saturation 1 and value 1 it is the
+    /// colour unchanged, bit for bit.
+    pub fn mute_team(&self, c: Vec3) -> Vec3 {
+        if self.team_saturation == 1.0 && self.team_value == 1.0 {
+            return c;
+        }
+        let l = c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+        (Vec3::splat(l) + (c - Vec3::splat(l)) * self.team_saturation) * self.team_value
     }
 }
 
@@ -224,7 +278,12 @@ pub struct Globals {
     /// Unit vector from the surface towards the light.
     pub light_dir: [f32; 4],
     pub light_color: [f32; 4],
+    /// The sky ambient (a surface facing up).
     pub ambient: [f32; 4],
+    /// The ground ambient (a surface facing down), WP11.11b.
+    pub ambient_ground: [f32; 4],
+    /// x: team colour saturation, y: team colour brightness factor (WP11.11b).
+    pub team: [f32; 4],
 }
 
 impl Globals {
@@ -235,6 +294,8 @@ impl Globals {
             light_dir: to_light.extend(0.0).to_array(),
             light_color: lighting.color.extend(0.0).to_array(),
             ambient: lighting.ambient.extend(0.0).to_array(),
+            ambient_ground: lighting.ambient_ground.extend(0.0).to_array(),
+            team: [lighting.team_saturation, lighting.team_value, 0.0, 0.0],
         }
     }
 }
@@ -261,10 +322,104 @@ mod tests {
         assert!((len - 1.0).abs() < 1e-5);
     }
 
+    // A light with a sun of zero strength, so that only the ambient shows.
+    fn ambient_only() -> Lighting {
+        Lighting {
+            color: Vec3::ZERO,
+            ambient: Vec3::new(0.8, 0.4, 0.2),
+            ambient_ground: Vec3::new(0.2, 0.4, 0.8),
+            ..Lighting::default()
+        }
+    }
+
+    #[test]
+    fn a_face_looking_up_gets_the_sky_and_one_looking_down_the_ground() {
+        let l = ambient_only();
+        let near = |got: [f32; 3], want: [f32; 3]| {
+            for (g, w) in got.iter().zip(want) {
+                assert!((g - w).abs() < 1e-6, "{got:?} is not {want:?}");
+            }
+        };
+        near(l.lit(Vec3::Y).to_array(), [0.8, 0.4, 0.2]);
+        near(l.lit(Vec3::NEG_Y).to_array(), [0.2, 0.4, 0.8]);
+        // Sideways: half and half.
+        let side = l.lit(Vec3::X).to_array();
+        for (got, want) in side.iter().zip([0.5, 0.4, 0.5]) {
+            assert!((got - want).abs() < 1e-6, "{side:?}");
+        }
+        // Between: the blend by the up-component, 0.75 of the way to the sky at n.y = 0.5.
+        let tilted = l.lit(Vec3::new(0.866_025_4, 0.5, 0.0)).to_array();
+        for (got, want) in tilted.iter().zip([0.65, 0.4, 0.35]) {
+            assert!((got - want).abs() < 1e-5, "{tilted:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_light_has_the_flat_ambient_of_before_the_hemisphere() {
+        let l = Lighting::default();
+        assert_eq!(l.ambient, l.ambient_ground);
+        for n in [
+            Vec3::Y,
+            Vec3::NEG_Y,
+            Vec3::X,
+            Vec3::new(0.3, 0.5, 0.8).normalize(),
+        ] {
+            assert_eq!(l.ambient_for(n.y), Vec3::new(0.22, 0.25, 0.30), "{n:?}");
+        }
+        assert_eq!((l.team_saturation, l.team_value), (1.0, 1.0));
+        let g = Globals::new(Mat4::IDENTITY, &l);
+        assert_eq!(g.ambient, g.ambient_ground);
+        assert_eq!(g.team[..2], [1.0, 1.0]);
+    }
+
+    #[test]
+    fn the_sun_adds_to_the_ambient_by_the_cosine_and_not_below_the_horizon_of_the_face() {
+        let l = Lighting::default();
+        let to_sun = (-l.direction).normalize();
+        let up = l.lit(Vec3::Y);
+        assert!((up - (l.ambient + l.color * to_sun.y)).abs().max_element() < 1e-6);
+        // A face turned away from the sun gets the ambient alone.
+        let away = l.lit(-to_sun);
+        assert!((away - l.ambient_for(-to_sun.y)).abs().max_element() < 1e-6);
+    }
+
+    #[test]
+    fn the_team_colour_is_muted_about_its_luminance_and_untouched_at_full_strength() {
+        let c = Vec3::new(0.8, 0.1, 0.1);
+        assert_eq!(Lighting::default().mute_team(c), c, "bit for bit");
+        let l = Lighting {
+            team_saturation: 0.5,
+            team_value: 0.8,
+            ..Lighting::default()
+        };
+        let lum = 0.8 * 0.2126 + 0.1 * 0.7152 + 0.1 * 0.0722;
+        let want = (Vec3::splat(lum) + (c - Vec3::splat(lum)) * 0.5) * 0.8;
+        assert!((l.mute_team(c) - want).abs().max_element() < 1e-6);
+        // Saturation 0 is the grey of the colour, scaled.
+        let grey = Lighting {
+            team_saturation: 0.0,
+            ..Lighting::default()
+        };
+        let g = grey.mute_team(c);
+        assert!((g.x - g.y).abs() < 1e-6 && (g.y - g.z).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_light_preset_becomes_the_lighting_the_game_uses() {
+        let look = sf_data::light_look::LightLook::embedded();
+        let n = Lighting::from_params(&look.preset("neutral").unwrap().light);
+        assert_eq!(n, Lighting::default(), "neutral is the renderer default");
+        let day = Lighting::from_params(&look.preset("day").unwrap().light);
+        assert_eq!(day.ambient_ground, Vec3::new(0.12, 0.11, 0.10));
+        assert_eq!(day.ambient, Vec3::new(0.22, 0.25, 0.30));
+        assert_eq!((day.team_saturation, day.team_value), (0.9, 0.95));
+        assert_eq!(day.direction, Vec3::new(0.5, -0.8, 0.4));
+    }
+
     #[test]
     fn globals_size_matches_shader_layout() {
-        // mat4x4 (64) + 3 x vec4 (48)
-        assert_eq!(std::mem::size_of::<Globals>(), 112);
+        // mat4x4 (64) + 5 x vec4 (80)
+        assert_eq!(std::mem::size_of::<Globals>(), 144);
         assert_eq!(std::mem::size_of::<Instance>(), 80);
     }
 }

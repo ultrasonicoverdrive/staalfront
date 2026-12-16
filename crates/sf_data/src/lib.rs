@@ -22,6 +22,7 @@ pub mod effects;
 pub mod fog_look;
 pub mod grade_look;
 pub mod harvest;
+pub mod light_look;
 pub mod map;
 pub mod match_look;
 pub mod mission;
