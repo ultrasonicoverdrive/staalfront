@@ -1,0 +1,34 @@
+// The props of the match `assets/matches/m1_props.ron` (WP11.14e): one of every kind of assets/config/prop_defs.ron
+// round the human's construction centre (cells 12..15, 68..71), inside its sight of 10 cells, so the game shows them
+// from the first tick. A showcase, not a map layout: WP11.14g places props on the maps for real. `def` is an id from
+// prop_defs.ron, `cell` the top-left cell of the footprint, `facing` steps of 256 (default 0).
+(
+    props: [
+        (def: "pine", cell: (7, 64)),
+        (def: "pine", cell: (8, 63), facing: 64),
+        (def: "pine", cell: (9, 64)),
+        (def: "pine", cell: (7, 66)),
+        (def: "broadleaf", cell: (19, 63)),
+        (def: "broadleaf", cell: (21, 64)),
+        (def: "sapling", cell: (10, 62)),
+        (def: "hedge", cell: (8, 74)),
+        (def: "hedge", cell: (9, 74)),
+        (def: "hedge", cell: (10, 74)),
+        (def: "hedge", cell: (11, 74)),
+        (def: "fence", cell: (12, 74)),
+        (def: "fence", cell: (13, 74)),
+        (def: "fence", cell: (14, 74)),
+        (def: "sandbag_wall", cell: (18, 68), facing: 64),
+        (def: "sandbag_wall", cell: (18, 69), facing: 64),
+        (def: "sandbag_wall", cell: (18, 70), facing: 64),
+        (def: "stone_wall", cell: (16, 64)),
+        (def: "stone_wall", cell: (17, 64)),
+        (def: "house_small", cell: (6, 70)),
+        (def: "house_large", cell: (19, 74), facing: 128),
+        (def: "rock_small", cell: (10, 66)),
+        (def: "rock_large", cell: (21, 66)),
+        (def: "tank_trap", cell: (15, 77)),
+        (def: "tank_trap", cell: (16, 77)),
+        (def: "cliff", cell: (8, 78)),
+    ],
+)
