@@ -1,6 +1,7 @@
 //! The dev look entry of WP11.8-0 (`--vehicle-trial`): with it the heavy tank is drawn with the textured
-//! Blender-made model of `assets/source/vehicles/`, without it no role of the shipped look is textured,
-//! and the definitions the simulation is built from are the same either way. CPU only.
+//! Blender-made model of `assets/source/vehicles/`, without it the only textured models of the shipped
+//! look are the 16 painted vehicles of art set v6 (WP11.12b), and the definitions the simulation is built
+//! from are the same either way. CPU only.
 
 use std::path::PathBuf;
 
@@ -32,37 +33,67 @@ fn textured(m: &LoadedModel) -> bool {
 }
 
 #[test]
-fn without_the_flag_no_role_model_is_textured() {
+fn without_the_flag_the_textured_role_models_are_the_painted_vehicles_of_set_v6() {
     let r = roster(&UnitDefs::embedded());
     let pack = r.pack().expect("the roles use glTF models");
-    assert!(pack.models.iter().all(|m| !textured(m)));
+    let mut names: Vec<&str> = pack
+        .models
+        .iter()
+        .filter(|m| textured(m))
+        .map(|m| m.name.as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "meridian_amphibious_transport",
+            "meridian_harvester",
+            "meridian_heavy_tank",
+            "meridian_light_tank",
+            "meridian_light_transport",
+            "meridian_repair_truck",
+            "meridian_siege_artillery",
+            "neutral_ferry",
+            "neutral_supply_truck",
+            "veyran_gunboat",
+            "veyran_harvester",
+            "veyran_heavy_tank",
+            "veyran_light_tank",
+            "veyran_repair_truck",
+            "veyran_siege_artillery",
+            "veyran_transport_truck",
+        ]
+    );
 }
 
 #[test]
-fn with_the_flag_the_heavy_tank_of_both_factions_is_the_one_textured_model_and_no_other_role_changes()
- {
+fn with_the_flag_the_heavy_tank_of_both_factions_is_the_one_new_model_and_no_other_role_changes() {
     let defs = UnitDefs::embedded();
     let plain = roster(&defs);
     let trial = roster(&with_trial(&defs));
     let (plain, trial) = (plain.pack().unwrap(), trial.pack().unwrap());
-    let textured_models: Vec<&LoadedModel> = trial.models.iter().filter(|m| textured(m)).collect();
-    assert_eq!(textured_models.len(), 1);
-    assert_eq!(textured_models[0].name, "meridian_heavy_tank");
-    assert_eq!(textured_models[0].levels.len(), 3);
     // The role's three models (Meridian's and Veyran's set model and the generic one of `model`) became
-    // the one trial model; every other model loads as before.
-    let mut left: Vec<&str> = plain.models.iter().map(|m| m.name.as_str()).collect();
-    for m in trial.models.iter().filter(|m| !textured(m)) {
-        let at = left
-            .iter()
-            .position(|n| *n == m.name)
-            .unwrap_or_else(|| panic!("{} is new", m.name));
-        left.swap_remove(at);
-    }
-    assert_eq!(left.len(), 3, "{left:?}");
+    // the one trial model (named like the Meridian one: its file is `meridian_heavy_tank.glb` too, so
+    // the models are told apart by content); every other model loads as before.
+    let new: Vec<&LoadedModel> = trial
+        .models
+        .iter()
+        .filter(|m| !plain.models.contains(m))
+        .collect();
+    assert_eq!(new.len(), 1);
+    assert_eq!(new[0].name, "meridian_heavy_tank");
+    assert!(textured(new[0]));
+    assert_eq!(new[0].levels.len(), 3);
+    let gone: Vec<&str> = plain
+        .models
+        .iter()
+        .filter(|m| !trial.models.contains(m))
+        .map(|m| m.name.as_str())
+        .collect();
+    assert_eq!(gone.len(), 3, "{gone:?}");
     assert!(
-        left.contains(&"meridian_heavy_tank") && left.contains(&"veyran_heavy_tank"),
-        "{left:?}"
+        gone.contains(&"meridian_heavy_tank") && gone.contains(&"veyran_heavy_tank"),
+        "{gone:?}"
     );
 }
 
