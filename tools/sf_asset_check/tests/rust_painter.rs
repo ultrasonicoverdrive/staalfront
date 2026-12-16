@@ -31,7 +31,7 @@ fn the_painted_tank_has_the_measured_counts() {
     // No `team` material: the player colour is the mask in the texture (bands that face up).
     let share = f.mask_share.expect("the texture carries a team mask");
     println!("mask share {share}");
-    assert!((0.045..=0.06).contains(&share), "{share}"); // measured 5.2 %
+    assert!((0.17..=0.18).contains(&share), "{share}"); // measured 17.7 % (round 1: 5.2 %)
     let top: Vec<f64> = f
         .mask_top_share
         .iter()
@@ -40,7 +40,7 @@ fn the_painted_tank_has_the_measured_counts() {
     println!("top shares {top:?}");
     assert_eq!(top.len(), 3);
     for (n, s) in top.iter().enumerate() {
-        assert!((0.20..=0.26).contains(s), "LOD{n}: {s}"); // measured 22.3 / 23.8 / 23.6 %
+        assert!((0.36..=0.40).contains(s), "LOD{n}: {s}"); // measured 37.2 / 38.0 / 38.6 % (round 1: 22.3 / 23.8 / 23.6 %; the checker allows 40)
     }
     let (lo, hi) = f.bounds.expect("bounds");
     assert!(lo.y.abs() < 0.05, "{lo}");
@@ -60,6 +60,6 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 #[test]
 fn the_committed_file_is_the_one_the_docs_name() {
     let bytes = std::fs::read(path()).unwrap();
-    assert_eq!(bytes.len(), 459_532);
-    assert_eq!(fnv1a(&bytes), 0x3844_8eea_2340_b7ca);
+    assert_eq!(bytes.len(), 489_696);
+    assert_eq!(fnv1a(&bytes), 0xd147_3db3_8fd4_2a27);
 }

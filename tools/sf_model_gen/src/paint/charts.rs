@@ -611,7 +611,9 @@ pub fn rasterise(levels: &[FlatLevel], atlas: &Atlas) -> Vec<Option<Texel>> {
                 let lo = c.iter().map(|p| p[a]).min().unwrap_or(0);
                 let hi = c.iter().map(|p| p[a]).max().unwrap_or(0);
                 let l = (lo.div_euclid(2 * t16) - 1).max(-g);
-                let h = (hi.div_euclid(2 * t16) + 1).min(i64::from(ch.w) - g - 1);
+                // The chart's own extent along this axis (a tall chart is not as wide as it is high).
+                let size = if a == 0 { ch.w } else { ch.h };
+                let h = (hi.div_euclid(2 * t16) + 1).min(i64::from(size) - g - 1);
                 (l, h)
             };
             let (x0, x1) = span(0);

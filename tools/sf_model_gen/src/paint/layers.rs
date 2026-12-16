@@ -46,6 +46,19 @@ impl Role {
     }
 }
 
+/// The slot name of a role (the names of `model_palette.ron` and of the config's slot lists).
+fn role_name(r: Role) -> &'static str {
+    match r {
+        Role::Paint => "paint",
+        Role::Paint2 => "paint2",
+        Role::Team => "team",
+        Role::Metal => "metal",
+        Role::Rubber => "rubber",
+        Role::Accent => "accent",
+        Role::Paint3 => "paint3",
+    }
+}
+
 /// What the painter knows about one triangle besides its corners.
 #[derive(Clone, Debug)]
 pub struct TriInfo {
@@ -156,6 +169,10 @@ fn unit(a: [f32; 3]) -> [f32; 3] {
     [a[0] / l, a[1] / l, a[2] / l]
 }
 
+/// How far above or below a mask triangle a point still counts as on the same surface when the mask
+/// grows (an engine constant: a seam strip or a stripe board is a few tens of millimetres high).
+const GROW_HEIGHT_MM: i32 = 60;
+
 /// Everything the colour of a point depends on besides the point itself.
 pub struct Ctx {
     pub cfg: Config,
@@ -167,6 +184,8 @@ pub struct Ctx {
     pub soot: Vec<(P, i32)>,
     /// Hatch centres.
     pub hatches: Vec<P>,
+    /// The LOD0 triangles of the team mask (a `team` face that points up): the mask grows round them.
+    pub team_tris: Vec<[P; 3]>,
     pub bvh: Bvh,
     rays: Vec<[f32; 3]>,
 }
@@ -214,7 +233,15 @@ impl Ctx {
             }
         }
         let tris: Vec<[P; 3]> = lod0.tris.iter().map(|t| t.v).collect();
+        let team_tris: Vec<[P; 3]> = lod0
+            .tris
+            .iter()
+            .zip(&infos[0])
+            .filter(|(_, i)| roles[usize::from(i.mat)] == Role::Team && i.n[1] >= cfg.team.min_ny)
+            .map(|(t, _)| t.v)
+            .collect();
         Self {
+            team_tris,
             cfg: cfg.clone(),
             roles,
             colours,
@@ -227,6 +254,50 @@ impl Ctx {
 
     fn colour(&self, r: Role) -> [i32; 3] {
         self.colours.get(&r).copied().unwrap_or([128, 128, 128])
+    }
+
+    /// Whether `pos` lies on the plane of a mask triangle (within 60 mm of its height) and at most
+    /// `grow_mm` from it in the horizontal plane.
+    fn near_team(&self, pos: P) -> bool {
+        let r = i128::from(self.cfg.team.grow_mm);
+        if r == 0 {
+            return false;
+        }
+        let xz = |p: P| [i128::from(p[0]), i128::from(p[2])];
+        let q = xz(pos);
+        self.team_tris.iter().any(|t| {
+            let (lo, hi) = (
+                t.iter().map(|p| p[1]).min().unwrap_or(0),
+                t.iter().map(|p| p[1]).max().unwrap_or(0),
+            );
+            if pos[1] < lo - GROW_HEIGHT_MM || pos[1] > hi + GROW_HEIGHT_MM {
+                return false;
+            }
+            let v = [xz(t[0]), xz(t[1]), xz(t[2])];
+            let side = |a: [i128; 2], b: [i128; 2]| {
+                (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])
+            };
+            let s = [side(v[0], v[1]), side(v[1], v[2]), side(v[2], v[0])];
+            if s.iter().all(|&c| c >= 0) || s.iter().all(|&c| c <= 0) {
+                return true;
+            }
+            (0..3).any(|k| {
+                let (a, b) = (v[k], v[(k + 1) % 3]);
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let w = [q[0] - a[0], q[1] - a[1]];
+                let len2 = d[0] * d[0] + d[1] * d[1];
+                let dot = w[0] * d[0] + w[1] * d[1];
+                if len2 == 0 || dot <= 0 {
+                    w[0] * w[0] + w[1] * w[1] <= r * r
+                } else if dot >= len2 {
+                    let e = [q[0] - b[0], q[1] - b[1]];
+                    e[0] * e[0] + e[1] * e[1] <= r * r
+                } else {
+                    let cross = d[0] * w[1] - d[1] * w[0];
+                    cross * cross <= r * r * len2
+                }
+            })
+        })
     }
 
     /// Ambient occlusion and cavity (per mille) at `pos` on a surface with unit normal `n`
@@ -272,7 +343,8 @@ impl Ctx {
         let cfg = &self.cfg;
         let role = self.roles[usize::from(ti.mat)];
         let ny = ti.n[1];
-        let team = role == Role::Team && ny >= cfg.team.min_ny;
+        let team = ny >= cfg.team.min_ny
+            && ((role == Role::Team) || (!matches!(role, Role::Metal) && self.near_team(pos)));
         // A team face on a side is plain paint of the config's side slot.
         let role = if role == Role::Team && !team {
             Role::from_name(&cfg.team.side_slot).unwrap_or(Role::Paint2)
@@ -294,21 +366,14 @@ impl Ctx {
         let mul = |a: [i32; 3], f: i32| -> [i32; 3] { a.map(|c| c * f / 1000) };
         let mut base = if team {
             cfg.team.grey.map(i32::from)
+        } else if cfg.camo.slots.iter().any(|s| s == role_name(role)) {
+            cfg.camo.base.map(i32::from)
         } else {
             self.colour(role)
         };
 
         // Base colour and camouflage.
-        let name = |r: Role| match r {
-            Role::Paint => "paint",
-            Role::Paint2 => "paint2",
-            Role::Team => "team",
-            Role::Metal => "metal",
-            Role::Rubber => "rubber",
-            Role::Accent => "accent",
-            Role::Paint3 => "paint3",
-        };
-        if !team && cfg.camo.slots.iter().any(|s| s == name(role)) {
+        if !team && cfg.camo.slots.iter().any(|s| s == role_name(role)) {
             let c = &cfg.camo;
             let cell = [c.cell_mm * c.stretch_x / 1000, c.cell_mm, c.cell_mm];
             let warp = |off: u32| -> i32 {
@@ -328,9 +393,15 @@ impl Ctx {
                     c.tones[0][k] * (1000 - t1) + c.tones[1][k] * (t1 - t2) + c.tones[2][k] * t2;
                 *b += off / 1000;
             }
-        } else if !team && role == Role::Paint2 {
-            let f = n(pos, sq(cfg.paint2.cell_mm), 2, 5);
-            base = mul(base, 1000 + (f - 512) * cfg.paint2.amount / 512);
+        } else if !team && matches!(role, Role::Paint2 | Role::Paint3) {
+            // The second paint: taken down towards a dull olive, varying a little.
+            let g = &cfg.grade;
+            let l = (base[0] * 3 + base[1] * 6 + base[2]) / 10;
+            base = base.map(|c| (l + (c - l) * g.saturation / 1000) * g.value / 1000);
+            if role == Role::Paint2 {
+                let f = n(pos, sq(cfg.paint2.cell_mm), 2, 5);
+                base = mul(base, 1000 + (f - 512) * cfg.paint2.amount / 512);
+            }
         }
         // The kit's tone: panel lines and recesses.
         if !team {
@@ -356,6 +427,51 @@ impl Ctx {
                 let a = ramp(sv, s.from, s.from + s.ramp) * s.strength / 1000;
                 base = mul(base, 1000 - a);
             }
+            // Dirt streaks below the hatches, on steep faces.
+            let dr = &cfg.drip;
+            if ny.abs() < s.max_ny {
+                let mut a = 0;
+                for c in &self.hatches {
+                    let (dx, dz) = (i64::from(pos[0] - c[0]), i64::from(pos[2] - c[2]));
+                    let dh = isqrt(i128::from(dx * dx + dz * dz)) as i32;
+                    let below = c[1] - pos[1];
+                    if dh < dr.radius_mm && (0..dr.length_mm).contains(&below) {
+                        let w = ramp(dr.radius_mm - dh, 0, dr.radius_mm)
+                            * ramp(dr.length_mm - below, 0, dr.length_mm)
+                            / 1000;
+                        a = a.max(w);
+                    }
+                }
+                if a > 0 {
+                    let sv = n(pos, [dr.cell_xz_mm, s.cell_y_mm, dr.cell_xz_mm], 2, 41);
+                    let streak = eased(sv, dr.from, dr.from + 200);
+                    base = mix(
+                        base,
+                        dr.colour.map(i32::from),
+                        a * streak / 1000 * dr.strength / 1000,
+                    );
+                }
+            }
+            // Grime: warped multi-octave dirt, heavier on vertical faces, and a fine mottling.
+            let g = &cfg.grime;
+            let warp = |off: u32| -> i32 {
+                if cfg.noise {
+                    (value(pos, [g.warp_cell_mm; 3], seed.wrapping_add(off)) - 512) * g.warp_mm
+                        / 512
+                } else {
+                    0
+                }
+            };
+            let q = [pos[0] + warp(31), pos[1] + warp(32), pos[2] + warp(33)];
+            let gv = n(q, sq(g.cell_mm), g.octaves, 35);
+            let steep = 1000 - ny.abs();
+            let a = (ramp(gv, g.from, g.from + g.ramp) * g.strength / 1000
+                * (1000 + g.vertical_boost * steep / 1000)
+                / 1000)
+                .min(1000);
+            base = mix(base, g.colour.map(i32::from), a);
+            let fv = n(pos, sq(g.fine_cell_mm), 3, 37);
+            base = mul(base, 1000 + (fv - 512) * g.fine_amount / 512);
             // Stains round the hatches, on faces that point up.
             let h = &cfg.hatch_stain;
             if ny > h.min_ny {
@@ -424,7 +540,10 @@ impl Ctx {
         let f_ao = (1000 - a.gain * ao.0 / 1000).max(a.floor);
         let f_cav = 1000 - a.cavity_strength * ao.1 / 1000;
         let f_under = 1000 - cfg.underside * (-ny).max(0) / 1000;
-        let f = f_ao * f_cav / 1000 * f_under / 1000;
+        let mut f = f_ao * f_cav / 1000 * f_under / 1000;
+        if team {
+            f = f.max(cfg.team.light_floor);
+        }
         let rgb = mul(base, f).map(|c| c.clamp(0, 255) as u8);
         [rgb[0], rgb[1], rgb[2], if team { 0 } else { 255 }]
     }

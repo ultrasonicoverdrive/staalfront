@@ -29,13 +29,22 @@
     // The team colour: a `team` face that points up (`n.y` at least `min_ny`) becomes the alpha mask
     // (alpha 0 over this grey, shaded like the paint); a `team` face on a side is painted with the
     // `side_slot` material instead.
-    team: (min_ny: 300, grey: (220, 220, 220), side_slot: "paint2"),
+    // `grow_mm`: faces that point up grow the mask this far beyond a team face at the same height, so
+    // that the stripes still read after the mip levels have averaged them at game size (about 45 px).
+    team: (min_ny: 300, grey: (220, 220, 220), side_slot: "paint2", grow_mm: 65, light_floor: 920),
 
-    // Camouflage on the listed material slots: three tones close in lightness (offsets added to the
-    // slot colour), in patches of `cell_mm` (stretched `stretch_x` per mille along the length),
-    // edges blurred by `blend`; the noise value splits at `split_low` and `split_high`.
+    // The second paint (and the neutral third) is taken down from its palette colour: per mille of the
+    // value and of the saturation (the palette is the sand and olive of the set v5 models; this tank
+    // wants a dark, dirty olive drab).
+    grade: (value: 920, saturation: 780),
+
+    // Camouflage on the listed material slots: three tones (offsets added to `base`, which replaces
+    // the palette colour of the slot: a dull olive khaki, a dark green-brown and an earth brown), in
+    // patches of `cell_mm` (stretched `stretch_x` per mille along the length), edges blurred by
+    // `blend`; the noise value splits at `split_low` and `split_high`.
     camo: (
         slots: ["paint"],
+        base: (148, 138, 100),
         cell_mm: 1500,
         stretch_x: 1600,
         warp_mm: 450,
@@ -43,7 +52,7 @@
         split_low: 380,
         split_high: 700,
         blend: 70,
-        tones: ((0, 0, 0), (-30, 4, -30), (14, -14, -18)),
+        tones: ((0, 0, 0), (-34, -26, -20), (26, -2, -12)),
     ),
     // The second paint varies a little instead.
     paint2: (cell_mm: 900, amount: 60),
@@ -51,15 +60,35 @@
     drift: (cell_mm: 2600, amount: 90),
     grain: (cell_mm: 140, amount: 45),
     // Rain streaks on steep faces: noise stretched along Y, darker where it passes `from`.
-    streak: (cell_xz_mm: 70, cell_y_mm: 1100, max_ny: 600, from: 560, ramp: 180, strength: 260),
+    streak: (cell_xz_mm: 70, cell_y_mm: 1100, max_ny: 600, from: 500, ramp: 200, strength: 430),
+    // Dirty streaks below a hatch lid (centres as for `hatch_stain`): on steep faces within `radius_mm`
+    // sideways and `length_mm` under the lid, as streaks of noise past `from`.
+    drip: (radius_mm: 900, length_mm: 1500, strength: 650, colour: (30, 26, 20), cell_xz_mm: 55, from: 450),
+    // Photo-like breakup without photographs: dirt as `octaves` of value noise (cell `cell_mm`, the
+    // lookup position warped by `warp_mm` of a second noise with cells of `warp_cell_mm`), darkening towards
+    // `colour` where it passes `from` (more on vertical faces: `vertical_boost` per mille at fully steep),
+    // and a fine mottling of `fine_amount` per mille either way.
+    grime: (
+        cell_mm: 800,
+        octaves: 4,
+        warp_mm: 420,
+        warp_cell_mm: 600,
+        from: 400,
+        ramp: 450,
+        strength: 420,
+        colour: (36, 31, 23),
+        vertical_boost: 600,
+        fine_cell_mm: 80,
+        fine_amount: 140,
+    ),
     // A stain round every hatch: up to `strength` towards `colour` on faces that point up (`min_ny`),
     // fading out at `radius_mm`.
     // A hatch lid is a triangle of the recessed tone that points up (`lid_min_ny`) with an edge of at
     // least `min_edge_mm` (bolt heads are smaller); one centre per `group_mm` cell.
     hatch_stain: (
         radius_mm: 520,
-        strength: 300,
-        colour: (52, 46, 38),
+        strength: 450,
+        colour: (34, 30, 24),
         min_ny: 300,
         lid_min_ny: 700,
         min_edge_mm: 100,
@@ -69,26 +98,26 @@
     // Chipped paint on convex hard edges: within `width_mm` of an edge whose faces meet sharper than
     // `hard_cos` (per mille of the cosine), where the noise passes `from`; the deepest chips are steel.
     chip: (
-        width_mm: 40,
+        width_mm: 60,
         hard_cos: 850,
         cell_mm: 70,
-        from: 430,
-        colour: (92, 70, 56),
-        steel: (132, 128, 120),
-        steel_from: 760,
+        from: 380,
+        colour: (150, 106, 70),
+        steel: (172, 168, 156),
+        steel_from: 740,
         gate: 200,
-        strength: 900,
+        strength: 800,
     ),
-    // Dust on faces that point up (`n.y` over `up_from`), lighter than the paint.
-    dust: (up_from: 250, floor: 400, strength: 200, colour: (200, 186, 154), cell_mm: 300),
+    // Dust on faces that point up (`n.y` over `up_from`): a dull khaki, a little lighter than the dark paint.
+    dust: (up_from: 250, floor: 400, strength: 280, colour: (150, 132, 98), cell_mm: 300),
     // Dust and mud from the ground up to `height_mm`, ragged by `ragged_mm`, more on rubber and in the
     // dark of the occlusion.
     mud: (
-        height_mm: 600,
-        ragged_mm: 220,
-        strength: 620,
+        height_mm: 800,
+        ragged_mm: 260,
+        strength: 800,
         rubber_boost: 380,
-        colour: (96, 80, 58),
+        colour: (66, 52, 36),
         cell_mm: 160,
     ),
     // Soot round the muzzle and exhaust anchors: nodes whose name starts with the prefix, `radius_mm`.
@@ -99,11 +128,11 @@
     ao: (
         reach_mm: 1400,
         offset_mm: 12,
-        gain: 1700,
-        floor: 420,
+        gain: 1900,
+        floor: 360,
         cavity_reach_mm: 160,
-        cavity_strength: 300,
+        cavity_strength: 450,
     ),
     // Faces that point down are darker by up to this much (the engine's own ground contact does the rest).
-    underside: 220,
+    underside: 260,
 )

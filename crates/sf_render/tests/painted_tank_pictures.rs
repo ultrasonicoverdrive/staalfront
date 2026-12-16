@@ -9,7 +9,8 @@
 //!
 //! It writes `compare_three_quarter.png` (45 degrees down, 480 x 360 each) and
 //! `atlas.png` (the painted tank's image, doubled, the team mask in blue), `compare_top.png` (80 degrees down) and `compare_game_size.png` (the tank about 45 px long, drawn at 96 x 72 and magnified 5 times with
-//! nearest-neighbour), in the order above.
+//! nearest-neighbour), in the order above. With `SF_SAVE_BACKGROUND=1` it also writes the empty scenes
+//! (`bg_big.png`, `bg_top.png`, `bg_small.png`) that `tools/measure_painted_pictures.py` needs.
 
 use std::path::PathBuf;
 
@@ -74,6 +75,20 @@ fn draw(models: &[LoadedModel], w: u32, h: u32, d: f32, elevation: f32) -> Vec<R
     let mut r = renderer(w, h);
     let at = (128.0_f32, 128.0_f32);
     let mut out = Vec::new();
+    // The empty scene first: the background the tank pixels are told from (the last picture; only
+    // `tools/measure_painted_pictures.py` reads it).
+    inst.update_tick([]);
+    let vp = view(
+        Vec3::new(at.0, 0.0, at.1),
+        d,
+        elevation,
+        w as f32 / h as f32,
+    );
+    let frustum = Frustum::from_view_proj(vp);
+    inst.build_frame(&FrameView::models_only(&frustum, 1.0), |_, _| 0.0);
+    r.set_view_proj(vp);
+    r.upload_units(&inst);
+    let background = r.render_to_image().expect("render");
     for (shape, model) in models.iter().enumerate() {
         let b = glb::bounds_of(model);
         let mid = (b.min + b.max) * 0.5;
@@ -89,6 +104,7 @@ fn draw(models: &[LoadedModel], w: u32, h: u32, d: f32, elevation: f32) -> Vec<R
         r.upload_units(&inst);
         out.push(r.render_to_image().expect("render"));
     }
+    out.push(background);
     out
 }
 
@@ -145,10 +161,15 @@ fn the_three_tanks_side_by_side() {
     image::write_png(&dir.join("atlas.png"), &Rgba8::new(side * 2, side * 2, px)).unwrap();
     // The tank is about 7 m long: 8.5 m from its centre fills the 40 degree view.
     let big = draw(&models, 480, 360, 8.5, 45.0);
-    image::write_png(&dir.join("compare_three_quarter.png"), &row(&big, 1)).unwrap();
+    image::write_png(&dir.join("compare_three_quarter.png"), &row(&big[..3], 1)).unwrap();
     // 45 px long: 240 px for the height over (2 d tan 20 degrees) pixels per metre; d = 30 m gives about 45 px.
     let top = draw(&models, 480, 360, 9.5, 80.0);
-    image::write_png(&dir.join("compare_top.png"), &row(&top, 1)).unwrap();
+    image::write_png(&dir.join("compare_top.png"), &row(&top[..3], 1)).unwrap();
     let small = draw(&models, 96, 72, 30.0, 55.0);
-    image::write_png(&dir.join("compare_game_size.png"), &row(&small, 5)).unwrap();
+    image::write_png(&dir.join("compare_game_size.png"), &row(&small[..3], 5)).unwrap();
+    if std::env::var_os("SF_SAVE_BACKGROUND").is_some() {
+        image::write_png(&dir.join("bg_big.png"), &big[3]).unwrap();
+        image::write_png(&dir.join("bg_top.png"), &top[3]).unwrap();
+        image::write_png(&dir.join("bg_small.png"), &small[3]).unwrap();
+    }
 }

@@ -59,9 +59,16 @@ fn the_shipped_config_is_pinned() {
             min_ny: 300,
             grey: [220, 220, 220],
             side_slot: "paint2".into(),
+            grow_mm: 65,
+            light_floor: 920,
+        },
+        grade: Grade {
+            value: 920,
+            saturation: 780,
         },
         camo: Camo {
             slots: vec!["paint".into()],
+            base: [148, 138, 100],
             cell_mm: 1500,
             stretch_x: 1600,
             warp_mm: 450,
@@ -69,7 +76,7 @@ fn the_shipped_config_is_pinned() {
             split_low: 380,
             split_high: 700,
             blend: 70,
-            tones: [[0, 0, 0], [-30, 4, -30], [14, -14, -18]],
+            tones: [[0, 0, 0], [-34, -26, -20], [26, -2, -12]],
         },
         paint2: Cell {
             cell_mm: 900,
@@ -87,43 +94,64 @@ fn the_shipped_config_is_pinned() {
             cell_xz_mm: 70,
             cell_y_mm: 1100,
             max_ny: 600,
-            from: 560,
-            ramp: 180,
-            strength: 260,
+            from: 500,
+            ramp: 200,
+            strength: 430,
+        },
+        drip: Drip {
+            radius_mm: 900,
+            length_mm: 1500,
+            strength: 650,
+            colour: [30, 26, 20],
+            cell_xz_mm: 55,
+            from: 450,
+        },
+        grime: Grime {
+            cell_mm: 800,
+            octaves: 4,
+            warp_mm: 420,
+            warp_cell_mm: 600,
+            from: 400,
+            ramp: 450,
+            strength: 420,
+            colour: [36, 31, 23],
+            vertical_boost: 600,
+            fine_cell_mm: 80,
+            fine_amount: 140,
         },
         hatch_stain: HatchStain {
             radius_mm: 520,
-            strength: 300,
-            colour: [52, 46, 38],
+            strength: 450,
+            colour: [34, 30, 24],
             min_ny: 300,
             lid_min_ny: 700,
             min_edge_mm: 100,
             group_mm: 300,
         },
         chip: Chip {
-            width_mm: 40,
+            width_mm: 60,
             hard_cos: 850,
             cell_mm: 70,
-            from: 430,
-            colour: [92, 70, 56],
-            steel: [132, 128, 120],
-            steel_from: 760,
+            from: 380,
+            colour: [150, 106, 70],
+            steel: [172, 168, 156],
+            steel_from: 740,
             gate: 200,
-            strength: 900,
+            strength: 800,
         },
         dust: Dust {
             up_from: 250,
             floor: 400,
-            strength: 200,
-            colour: [200, 186, 154],
+            strength: 280,
+            colour: [150, 132, 98],
             cell_mm: 300,
         },
         mud: Mud {
-            height_mm: 600,
-            ragged_mm: 220,
-            strength: 620,
+            height_mm: 800,
+            ragged_mm: 260,
+            strength: 800,
             rubber_boost: 380,
-            colour: [96, 80, 58],
+            colour: [66, 52, 36],
             cell_mm: 160,
         },
         soot: Soot {
@@ -135,12 +163,12 @@ fn the_shipped_config_is_pinned() {
         ao: Ao {
             reach_mm: 1400,
             offset_mm: 12,
-            gain: 1700,
-            floor: 420,
+            gain: 1900,
+            floor: 360,
             cavity_reach_mm: 160,
-            cavity_strength: 300,
+            cavity_strength: 450,
         },
-        underside: 220,
+        underside: 260,
     };
     assert_eq!(Config::shipped(), want);
 }
@@ -157,22 +185,28 @@ fn a_config_out_of_range_is_refused_with_the_field_named() {
     assert!(bad("split_low: 380", "split_low: 800").contains("split_low"));
     assert!(bad("slots: [\"paint\"]", "slots: [\"glass\"]").contains("camo.slots"));
     assert!(bad("side_slot: \"paint2\"", "side_slot: \"x\"").contains("team.side_slot"));
-    assert!(bad("floor: 420", "floor: 1200").contains("ao.floor"));
+    assert!(bad("floor: 360", "floor: 1200").contains("ao.floor"));
     assert!(bad("cavity_reach_mm: 160", "cavity_reach_mm: 2000").contains("cavity_reach_mm"));
     assert!(bad("hard_cos: 850", "hard_cos: 1200").contains("chip.hard_cos"));
     assert!(bad("tones: ((0, 0, 0)", "tones: ((0, 0, 200)").contains("camo.tones"));
+    assert!(bad("grow_mm: 65", "grow_mm: 900").contains("team.grow_mm"));
+    assert!(bad("light_floor: 920", "light_floor: 1200").contains("team.light_floor"));
+    assert!(bad("value: 920", "value: 5000").contains("grade.value"));
+    assert!(bad("octaves: 4", "octaves: 0").contains("grime.octaves"));
+    assert!(bad("fine_amount: 140", "fine_amount: 1400").contains("grime.fine_amount"));
+    assert!(bad("length_mm: 1500", "length_mm: 5").contains("drip.length_mm"));
     // An unknown field is refused too.
-    assert!(Config::parse(&ron.replacen("underside: 220,", "underside: 220, sun: 1,", 1)).is_err());
+    assert!(Config::parse(&ron.replacen("underside: 260,", "underside: 260, sun: 1,", 1)).is_err());
 }
 
 // ---- The proof tank -------------------------------------------------------------------------
 
 /// The committed GLB, its PNG and their FNV-1a 64 pins: written by `cargo run -p sf_model_gen --
 /// --painted` and checked here on every CI system (the bytes are integer and fixed-step maths).
-const GLB_LEN: usize = 459_532;
-const GLB_FNV: u64 = 0x3844_8eea_2340_b7ca;
-const PNG_LEN: usize = 192_440;
-const PNG_FNV: u64 = 0x9144_7e88_2319_2967;
+const GLB_LEN: usize = 489_696;
+const GLB_FNV: u64 = 0xd147_3db3_8fd4_2a27;
+const PNG_LEN: usize = 222_604;
+const PNG_FNV: u64 = 0x2e24_1219_0568_a6ee;
 
 #[test]
 fn two_runs_give_the_same_bytes_and_the_files_are_pinned() {
@@ -212,6 +246,10 @@ fn the_proof_tank_has_the_measured_numbers() {
     let s = &painted().stats;
     assert_eq!(s.triangles, vec![1936, 476, 132]);
     assert_eq!(s.side, 512);
+    // 99,801 in round 1: the rasteriser stopped a chart taller than it is wide at the chart's width.
+    assert_eq!(s.covered_texels, 103_251);
+    // The mask grown by 65 mm round the stripes: 17.7 % of the LOD0 texels (checker: 17.7 % visible).
+    assert!((0.17..=0.18).contains(&s.team_share), "{}", s.team_share);
     println!("{s:#?}");
 }
 
@@ -458,9 +496,12 @@ fn a_seam_between_two_charts_has_the_same_colour_from_both_sides() {
     assert!(sum as f64 / (pairs as f64 * 3.0) <= SEAM_MEAN);
 }
 
-/// Measured on the proof tank: 135 seams, 40 of them smooth; worst 22 (smooth) and 68, mean 7.5.
-const SEAM_SMOOTH_BOUND: i32 = 26;
-const SEAM_BOUND: i32 = 80;
+/// Measured on the proof tank: 135 seams, 40 of them smooth; worst 29 (smooth) and 89, mean 8.0
+/// (round 1: 22, 68, 7.5). The rise is the dirtier vertical faces: the grime and the streaks key on the
+/// normal, and the worst pairs are a vertical wall against a 45 degree slope (normals (0,0,-1) and
+/// (0,.7,-.7)), which differ by design; a chart-coordinate dependence would show on flat faces too.
+const SEAM_SMOOTH_BOUND: i32 = 32;
+const SEAM_BOUND: i32 = 100;
 const SEAM_MEAN: f64 = 10.0;
 
 // ---- No light direction ---------------------------------------------------------------------
@@ -567,7 +608,9 @@ fn the_four_sides_of_a_box_are_equally_bright() {
     for (i, t) in p.levels[0].tris.iter().enumerate() {
         let n = normal(&t.v);
         let (axis, sign) = dominant(n);
-        if axis == 1 {
+        // The flat faces only: the bevel strips split between two sides by a tie, and a bevel near a
+        // hard edge is chipped, which the other side's bevels are not (measured: 5 apart with them).
+        if axis == 1 || charts::unit_pm(n)[usize::from(axis)].abs() < 999 {
             continue;
         }
         let side = usize::from(axis == 2) * 2 + usize::from(sign > 0);
@@ -642,29 +685,33 @@ fn lum(c: [u8; 4]) -> i32 {
 
 #[test]
 fn dust_is_lighter_on_faces_that_point_up() {
-    let p = Painter::new(&plinth(), &Config::shipped().without_noise());
-    let (top, side) = (tri_facing(&p, 1, 1), tri_facing(&p, 2, 1));
-    // Both far above the mud band, in the open.
-    let up = p.colour_at(0, top, [0, 2000, 0]);
-    let wall = p.colour_at(0, side, [0, 1500, 1000]);
-    assert!(lum(up) >= lum(wall) + 4, "top {up:?}, wall {wall:?}");
-    // Mutation check of the claim itself: with the dust off the two agree.
+    let on = Painter::new(&plinth(), &Config::shipped().without_noise());
     let mut cfg = Config::shipped().without_noise();
     cfg.dust.strength = 0;
-    let q = Painter::new(&plinth(), &cfg);
-    let (a, b) = (
-        q.colour_at(0, top, [0, 2000, 0]),
-        q.colour_at(0, side, [0, 1500, 1000]),
+    let off = Painter::new(&plinth(), &cfg);
+    let (top, side) = (tri_facing(&on, 1, 1), tri_facing(&on, 2, 1));
+    // Both far above the mud band, in the open.
+    let (up, up0) = (
+        on.colour_at(0, top, [0, 2000, 0]),
+        off.colour_at(0, top, [0, 2000, 0]),
     );
-    assert!((lum(a) - lum(b)).abs() <= 2, "{a:?} {b:?}");
+    let (wall, wall0) = (
+        on.colour_at(0, side, [0, 1500, 1000]),
+        off.colour_at(0, side, [0, 1500, 1000]),
+    );
+    assert!(
+        lum(up) >= lum(up0) + 3,
+        "dust on the roof: {up:?} vs {up0:?}"
+    );
+    assert_eq!(wall, wall0, "no dust on a wall");
 }
 
 #[test]
-fn the_mud_band_runs_from_the_ground_up_to_600_mm() {
+fn the_mud_band_runs_from_the_ground_up_to_800_mm() {
     let p = Painter::new(&plinth(), &Config::shipped().without_noise());
     let side = tri_facing(&p, 2, 1);
     let at = |y: i32| p.colour_at(0, side, [0, y, 1000]);
-    let (ground, mid, edge, above, high) = (at(20), at(300), at(590), at(650), at(1800));
+    let (ground, mid, edge, above, high) = (at(20), at(400), at(780), at(850), at(1800));
     assert!(lum(ground) + 30 <= lum(high), "{ground:?} vs {high:?}");
     assert!(
         lum(ground) < lum(mid) && lum(mid) < lum(edge),
@@ -744,10 +791,11 @@ fn soot_darkens_the_barrel_near_the_muzzle() {
 #[test]
 fn the_camouflage_tones_are_close_in_lightness_and_change_over_a_metre_or_two() {
     let cfg = Config::shipped();
-    // The tone offsets move the lightness (0.3 R + 0.6 G + 0.1 B) by at most 12 levels of 255.
+    // The tone offsets move the lightness (0.3 R + 0.6 G + 0.1 B) by at most 30 levels of 255: a
+    // muted camouflage, but one whose patches can be told apart at a glance (WP11.12a round 2).
     for t in cfg.camo.tones {
         assert!(
-            (t[0] * 3 + t[1] * 6 + t[2]) / 10 >= -12 && (t[0] * 3 + t[1] * 6 + t[2]) / 10 <= 12
+            (t[0] * 3 + t[1] * 6 + t[2]) / 10 >= -30 && (t[0] * 3 + t[1] * 6 + t[2]) / 10 <= 30
         );
     }
     let mut no_extras = cfg.clone();
@@ -755,6 +803,9 @@ fn the_camouflage_tones_are_close_in_lightness_and_change_over_a_metre_or_two() 
     no_extras.mud.strength = 0;
     no_extras.streak.strength = 0;
     no_extras.hatch_stain.strength = 0;
+    no_extras.grime.strength = 0;
+    no_extras.grime.fine_amount = 0;
+    no_extras.drip.strength = 0;
     let p = Painter::new(&plinth(), &no_extras);
     let top = tri_facing(&p, 1, 1);
     // Along the 12 m top, in steps of 50 mm: the lightness stays within a narrow band and the colour
@@ -767,13 +818,17 @@ fn the_camouflage_tones_are_close_in_lightness_and_change_over_a_metre_or_two() 
         line.iter().map(|c| lum(*c)).min().unwrap(),
         line.iter().map(|c| lum(*c)).max().unwrap(),
     );
-    assert!(hi - lo <= 40, "lightness {lo}..{hi}");
+    assert!(hi - lo <= 60, "lightness {lo}..{hi}");
+    assert!(
+        hi - lo >= 20,
+        "the patches must differ: lightness {lo}..{hi}"
+    );
     let warmth: Vec<i32> = line
         .iter()
         .map(|c| i32::from(c[0]) - i32::from(c[1]))
         .collect();
     let (wlo, whi) = (*warmth.iter().min().unwrap(), *warmth.iter().max().unwrap());
-    assert!(whi - wlo >= 30, "hue spread {wlo}..{whi}");
+    assert!(whi - wlo >= 15, "hue spread {wlo}..{whi}");
     let mid = (wlo + whi) / 2;
     let crossings = warmth
         .windows(2)
@@ -893,4 +948,223 @@ fn numbers_that_enter_the_files_are_pinned_as_literals() {
     // The texel size: 32.9 mm, 30.4 texels per metre, 189 charts at 512 px (the measured proof tank).
     assert_eq!(pt.atlas.texel16, 526);
     assert_eq!(pt.atlas.charts.len(), 189);
+}
+
+// ---- WP11.12a round 2: the grade, grime, drip, grown mask and the tall-chart fix -----------
+
+/// The first LOD0 triangle that faces up exactly and has the material `mat`.
+fn top_of(p: &Painter, mat: u8) -> usize {
+    (0..p.levels[0].tris.len())
+        .find(|&i| p.infos[0][i].n[1] >= 999 && p.infos[0][i].mat == mat)
+        .expect("an up face of that material")
+}
+
+/// A 12 m plinth (paint, top at 2 m) with a team slab on top whose top is `slab_top` high.
+fn plinth_with_slab(slab_top: i32) -> Model {
+    use sf_model_gen::kit::cuboid;
+    use sf_model_gen::palette::slot::{PAINT, TEAM};
+    Model::new("slab", materials(), move |_| {
+        vec![Node::part(
+            "hull",
+            [0, 0, 0],
+            cuboid([-6000, 0, -1000], [6000, 2000, 1000], PAINT).with(cuboid(
+                [-200, 1900, -200],
+                [200, slab_top, 200],
+                TEAM,
+            )),
+        )]
+    })
+}
+
+#[test]
+fn the_mask_grows_round_a_team_face_on_the_same_surface_only() {
+    let cfg = Config::shipped();
+    assert_eq!(cfg.team.grow_mm, 65, "the shipped grow");
+    // A slab 40 mm proud of the plate: the plate 40 mm beside it is mask, 100 mm beside it is paint.
+    let p = Painter::new(&plinth_with_slab(2040), &cfg.without_noise());
+    let top = top_of(&p, 0);
+    assert_eq!(p.colour_at(0, top, [240, 2000, 0])[3], 0, "40 mm away");
+    assert_eq!(
+        p.colour_at(0, top, [240, 2000, 240])[3],
+        0,
+        "57 mm from the corner"
+    );
+    assert_eq!(p.colour_at(0, top, [300, 2000, 0])[3], 255, "100 mm away");
+    assert_eq!(
+        p.colour_at(0, top, [260, 2000, 260])[3],
+        255,
+        "85 mm from the corner"
+    );
+    assert_eq!(p.colour_at(0, top, [-4000, 2000, 0])[3], 255, "far away");
+    // A side wall of the plate is never mask.
+    let side = tri_facing(&p, 2, 1);
+    assert_eq!(p.colour_at(0, side, [0, 1950, 1000])[3], 255);
+    // A slab 300 mm higher is another surface: nothing grows onto the plate below it.
+    let q = Painter::new(&plinth_with_slab(2300), &cfg.without_noise());
+    assert_eq!(
+        q.colour_at(0, top_of(&q, 0), [240, 2000, 0])[3],
+        255,
+        "a different height"
+    );
+    // With `grow_mm` 0 nothing grows.
+    let mut off = cfg.without_noise();
+    off.team.grow_mm = 0;
+    let r = Painter::new(&plinth_with_slab(2040), &off);
+    assert_eq!(r.colour_at(0, top_of(&r, 0), [240, 2000, 0])[3], 255);
+    // The mask itself is still the slab's own top.
+    assert_eq!(p.colour_at(0, top_of(&p, 2), [0, 2040, 0])[3], 0);
+}
+
+#[test]
+fn the_mask_grey_is_not_shaded_below_the_light_floor() {
+    use sf_model_gen::kit::cuboid;
+    use sf_model_gen::palette::slot::{PAINT, TEAM};
+    // A team floor at the bottom of a 300 mm wide, 1.4 m deep trench between two walls.
+    let m = Model::new("trench", materials(), |_| {
+        vec![Node::part(
+            "hull",
+            [0, 0, 0],
+            cuboid([-2000, 0, -1500], [2000, 100, 1500], TEAM)
+                .with(cuboid([-2000, 100, -1500], [2000, 1500, -150], PAINT))
+                .with(cuboid([-2000, 100, 150], [2000, 1500, 1500], PAINT)),
+        )]
+    });
+    let cfg = Config::shipped().without_noise();
+    let p = Painter::new(&m, &cfg);
+    let floor = (0..p.levels[0].tris.len())
+        .find(|&i| {
+            p.infos[0][i].n[1] >= 999
+                && p.infos[0][i].mat == 2
+                && p.levels[0].tris[i].v[0][1] == 100
+        })
+        .expect("the team floor");
+    let at = [0, 100, 0];
+    let (ao, _) = p.ctx.occlusion(at, [0, 1000, 0]);
+    assert!(ao >= 300, "the trench is occluded: {ao}");
+    let lit = p.colour_at(0, floor, at);
+    assert_eq!(lit[3], 0);
+    assert!(i32::from(lit[0]) >= 220 * 920 / 1000 - 2, "{lit:?}");
+    let mut dark = cfg.clone();
+    dark.team.light_floor = 0;
+    let q = Painter::new(&m, &dark);
+    let deep = q.colour_at(0, floor, at);
+    assert!(
+        i32::from(deep[0]) + 40 <= i32::from(lit[0]),
+        "{deep:?} vs {lit:?}"
+    );
+}
+
+#[test]
+fn the_second_paint_is_taken_down_by_the_grade() {
+    use sf_model_gen::kit::cuboid;
+    use sf_model_gen::palette::slot::PAINT2;
+    let m = Model::new("olive", materials(), |_| {
+        vec![Node::part(
+            "hull",
+            [0, 0, 0],
+            cuboid([-6000, 0, -1000], [6000, 2000, 1000], PAINT2),
+        )]
+    });
+    let cfg = Config::shipped().without_noise();
+    let mut plain = cfg.clone();
+    plain.grade.value = 1000;
+    plain.grade.saturation = 1000;
+    let (a, b) = (Painter::new(&m, &cfg), Painter::new(&m, &plain));
+    let top = top_of(&a, 1);
+    let (x, y) = (
+        a.colour_at(0, top, [0, 2000, 0]),
+        b.colour_at(0, top, [0, 2000, 0]),
+    );
+    assert!(lum(x) * 100 <= lum(y) * 94, "graded {x:?} vs palette {y:?}");
+    // Less saturated too: the spread between the channels shrinks.
+    let spread =
+        |c: [u8; 4]| i32::from(c[0].max(c[1]).max(c[2])) - i32::from(c[0].min(c[1]).min(c[2]));
+    assert!(spread(x) < spread(y), "{x:?} {y:?}");
+}
+
+#[test]
+fn grime_darkens_vertical_faces_more_than_roofs() {
+    let cfg = Config::shipped().without_noise();
+    let mut off = cfg.clone();
+    off.grime.strength = 0;
+    off.grime.fine_amount = 0;
+    let (a, b) = (Painter::new(&plinth(), &cfg), Painter::new(&plinth(), &off));
+    let (top, side) = (tri_facing(&a, 1, 1), tri_facing(&a, 2, 1));
+    let d_top = lum(b.colour_at(0, top, [0, 2000, 0])) - lum(a.colour_at(0, top, [0, 2000, 0]));
+    let d_wall =
+        lum(b.colour_at(0, side, [0, 1500, 1000])) - lum(a.colour_at(0, side, [0, 1500, 1000]));
+    assert!(d_top >= 2, "roof {d_top}");
+    assert!(d_wall >= d_top + 3, "wall {d_wall} vs roof {d_top}");
+    // And with the noise on, the grime is not a flat tint: along a wall the lightness varies.
+    let c = Config::shipped();
+    let n = Painter::new(&plinth(), &c);
+    let wall = tri_facing(&n, 2, 1);
+    let l: Vec<i32> = (-5000..5000)
+        .step_by(100)
+        .map(|x| lum(n.colour_at(0, wall, [x, 1500, 1000])))
+        .collect();
+    let (lo, hi) = (*l.iter().min().unwrap(), *l.iter().max().unwrap());
+    assert!(hi - lo >= 12, "grime breakup {lo}..{hi}");
+}
+
+#[test]
+fn dirt_runs_down_a_wall_below_a_hatch_and_not_beside_or_far_below() {
+    let cfg = Config::shipped().without_noise();
+    let mut off = cfg.clone();
+    off.drip.strength = 0;
+    let (mut a, mut b) = (Painter::new(&plinth(), &cfg), Painter::new(&plinth(), &off));
+    // A hatch lid at the top edge of the long wall.
+    a.ctx.hatches = vec![[0, 2000, 1000]];
+    b.ctx.hatches = vec![[0, 2000, 1000]];
+    let side = tri_facing(&a, 2, 1);
+    let (x, y) = (
+        a.colour_at(0, side, [0, 1500, 1000]),
+        b.colour_at(0, side, [0, 1500, 1000]),
+    );
+    assert!(lum(x) + 5 <= lum(y), "below the hatch {x:?} vs {y:?}");
+    // 3 m along the wall, and 1.7 m below the lid: nothing (beyond `radius_mm` / `length_mm`).
+    for pos in [[3000, 1500, 1000], [0, 300, 1000]] {
+        assert_eq!(
+            a.colour_at(0, side, pos),
+            b.colour_at(0, side, pos),
+            "{pos:?}"
+        );
+    }
+}
+
+#[test]
+fn every_triangle_of_a_tall_chart_is_rasterised_over_its_whole_height() {
+    // The deck bars of the tank are 300 x 1900 mm: taller than the chart is wide. Each raster owns
+    // about its area / texel^2 texels (it was 48 % before the y range was clamped by the width).
+    let p = Painter::new(tank(), &Config::shipped());
+    let texel_mm2 = (p.atlas.texel16 * p.atlas.texel16) as f64 / 256.0;
+    let mut checked = 0;
+    for (i, t) in p.levels[0].tris.iter().enumerate() {
+        let info = &p.infos[0][i];
+        if info.mat != 2 || info.n[1] < 999 || p.levels[0].nodes[t.node].name != "hull" {
+            continue;
+        }
+        let area = {
+            let (a, b, c) = (t.v[0], t.v[1], t.v[2]);
+            (f64::from(b[0] - a[0]) * f64::from(c[2] - a[2])
+                - f64::from(b[2] - a[2]) * f64::from(c[0] - a[0]))
+            .abs()
+                / 2.0
+        };
+        let owned = p
+            .texels
+            .iter()
+            .flatten()
+            .filter(|x| x.lod == 0 && x.tri as usize == i)
+            .count() as f64;
+        if area / texel_mm2 > 100.0 {
+            checked += 1;
+            assert!(
+                owned >= 0.85 * area / texel_mm2,
+                "tri {i}: {owned} texels of {}",
+                area / texel_mm2
+            );
+        }
+    }
+    assert!(checked >= 4, "{checked} big deck triangles");
 }

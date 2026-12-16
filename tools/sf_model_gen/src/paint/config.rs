@@ -22,12 +22,20 @@ pub struct Team {
     pub min_ny: i32,
     pub grey: Rgb,
     pub side_slot: String,
+    /// Faces that point up grow the mask this far (millimetres, in the horizontal plane) beyond a
+    /// `team` face of the same height, so the stripes survive the mip levels at game size.
+    pub grow_mm: i32,
+    /// The mask grey is never shaded below this (per mille): the player colour is the colour times
+    /// the brightness of the grey, so a mask in a recess would otherwise draw nearly black.
+    pub light_floor: i32,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Camo {
     pub slots: Vec<String>,
+    /// The colour the three tones are added to, in place of the slot's palette colour.
+    pub base: Rgb,
     pub cell_mm: i32,
     pub stretch_x: i32,
     pub warp_mm: i32,
@@ -43,6 +51,45 @@ pub struct Camo {
 pub struct Cell {
     pub cell_mm: i32,
     pub amount: i32,
+}
+
+/// The second paint (and a neutral third one) is taken down towards a dull olive: value and
+/// saturation, per mille of the palette colour.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Grade {
+    pub value: i32,
+    pub saturation: i32,
+}
+
+/// Photo-like breakup without photographs: dirt as multi-octave value noise whose lookup position is
+/// warped by a second noise, darkening towards `colour` (more on vertical faces), plus a fine mottling.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Grime {
+    pub cell_mm: i32,
+    pub octaves: u32,
+    pub warp_mm: i32,
+    pub warp_cell_mm: i32,
+    pub from: i32,
+    pub ramp: i32,
+    pub strength: i32,
+    pub colour: Rgb,
+    pub vertical_boost: i32,
+    pub fine_cell_mm: i32,
+    pub fine_amount: i32,
+}
+
+/// Dirty streaks that run down the steep faces below a hatch.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Drip {
+    pub radius_mm: i32,
+    pub length_mm: i32,
+    pub strength: i32,
+    pub colour: Rgb,
+    pub cell_xz_mm: i32,
+    pub from: i32,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -141,6 +188,9 @@ pub struct Config {
     pub paint2: Cell,
     pub drift: Cell,
     pub grain: Cell,
+    pub grade: Grade,
+    pub grime: Grime,
+    pub drip: Drip,
     pub streak: Streak,
     pub hatch_stain: HatchStain,
     pub chip: Chip,
@@ -218,6 +268,8 @@ impl Config {
             20_000,
         )?;
         pm("team.min_ny", self.team.min_ny)?;
+        within("team.grow_mm", i64::from(self.team.grow_mm), 0, 400)?;
+        pm("team.light_floor", self.team.light_floor)?;
         if !SLOTS.contains(&self.team.side_slot.as_str()) {
             return Err(format!(
                 "team.side_slot {:?}: not a slot",
@@ -229,6 +281,30 @@ impl Config {
                 return Err(format!("camo.slots {s:?}: not a slot"));
             }
         }
+        within("grade.value", i64::from(self.grade.value), 200, 1200)?;
+        within(
+            "grade.saturation",
+            i64::from(self.grade.saturation),
+            0,
+            1500,
+        )?;
+        let g = &self.grime;
+        within("grime.cell_mm", i64::from(g.cell_mm), 50, 8000)?;
+        within("grime.octaves", i64::from(g.octaves), 1, 6)?;
+        within("grime.warp_mm", i64::from(g.warp_mm), 0, 4000)?;
+        within("grime.warp_cell_mm", i64::from(g.warp_cell_mm), 50, 8000)?;
+        within("grime.from", i64::from(g.from), 0, 1023)?;
+        within("grime.ramp", i64::from(g.ramp), 1, 1023)?;
+        pm("grime.strength", g.strength)?;
+        within("grime.vertical_boost", i64::from(g.vertical_boost), 0, 3000)?;
+        within("grime.fine_cell_mm", i64::from(g.fine_cell_mm), 20, 2000)?;
+        pm("grime.fine_amount", g.fine_amount)?;
+        let d = &self.drip;
+        within("drip.radius_mm", i64::from(d.radius_mm), 50, 3000)?;
+        within("drip.length_mm", i64::from(d.length_mm), 100, 6000)?;
+        pm("drip.strength", d.strength)?;
+        within("drip.cell_xz_mm", i64::from(d.cell_xz_mm), 20, 2000)?;
+        within("drip.from", i64::from(d.from), 0, 1023)?;
         within("camo.cell_mm", i64::from(self.camo.cell_mm), 200, 8000)?;
         within("camo.stretch_x", i64::from(self.camo.stretch_x), 500, 4000)?;
         within("camo.warp_mm", i64::from(self.camo.warp_mm), 0, 4000)?;
