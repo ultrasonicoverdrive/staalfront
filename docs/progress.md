@@ -4471,3 +4471,8 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 ### WP10.1b-fix note (12-12-2026)
 
 * **Windows stack (WP10.1b-fix).** Since #202 debug Windows CI on `main` ran over the stack: `Scenario::build` (971 KiB frame) and `scenario::game::configure` (933 KiB) chained `World::with_*` steps by value, so each kept about a hundred 8 KiB copies of the world; together just under the 2 MiB of a test thread on Linux, over it with MSVC frames and over the 1 MiB Windows main thread of the binary. Both now go through `scenario::then` (world in a box): 91 KiB and 61 KiB, `save_game` needs 0.37 MiB instead of 2.08 MiB on Linux. Guard: `tools/sf_headless/tests/small_stack.rs` (1 MiB thread, red on f1ecadc); the binary runs its work on an 8 MiB thread. No pin moved.
+
+### WP11.14a: prop definitions and props file (16-12-2026)
+
+* **What was built.** Data only. `sf_data::props` (`PropDefs`, `PropsFile`), `assets/config/prop_defs.ron` (13 kinds), `assets/maps/m1/props_example.ron` (14 props, no mission names it), and the optional `props` field of `MissionDef` (default none, a file name inside the map directory). Rules and every check: `docs/rules/props.md`. Tests: `crates/sf_data/tests/props.rs`.
+* **Not done / gaps.** Nothing in `sf_sim`, `sf_bridge` or `sf_game` reads any of it (WP11.14b onward); no mission references a props file; hit points and percentages are placeholders; no cross-check of a props file against a map's terrain (water, ore) yet.

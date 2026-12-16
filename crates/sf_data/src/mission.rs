@@ -540,6 +540,10 @@ pub struct MissionDef {
     /// Event, condition, action, in the order they are evaluated.
     #[serde(default)]
     pub triggers: Vec<Trigger>,
+    /// A props file in the map's directory (`crate::props::PropsFile`), e.g. `"props.ron"`; none by default.
+    /// Nothing reads it yet (WP11.14b).
+    #[serde(default)]
+    pub props: Option<String>,
 }
 
 /// The names a reference can point at.
@@ -678,6 +682,14 @@ impl MissionDef {
                 "map \"{}\" must be the name of one map directory, without '/'",
                 self.map
             ));
+        }
+        if let Some(props) = &self.props {
+            crate::map::check_file_name("props", props).map_err(|e| MissionError(e.to_string()))?;
+            if props.contains('/') || !props.ends_with(".ron") {
+                return err(format!(
+                    "props \"{props}\" must be a file name ending in .ron inside the map directory, without '/'"
+                ));
+            }
         }
         if !(2..=MAX_PLAYERS).contains(&self.players.len()) {
             return err(format!(
