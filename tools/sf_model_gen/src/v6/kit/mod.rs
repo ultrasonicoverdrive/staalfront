@@ -36,11 +36,14 @@ pub fn plain_box(lo: P, hi: P, mat: Mat) -> Mesh {
 /// One row of the level table of [`table`]: a piece's name and its triangles at level 0, 1 and 2.
 pub type TableRow = (&'static str, [usize; 3]);
 
+/// A piece built at the level being built (one row of [`table`]).
+type Builder<'a> = Box<dyn Fn() -> Mesh + 'a>;
+
 /// Every piece of the kit built once with its reference parameters, in the order of the file's table:
 /// the triangles at each level. The test pins it; a piece that grows shows here first.
 pub fn table(k: &VehicleConfig) -> Vec<TableRow> {
     use crate::kit::at_level;
-    let rows: Vec<(&'static str, Box<dyn Fn() -> Mesh>)> = vec![
+    let rows: Vec<(&'static str, Builder)> = vec![
         (
             "road_wheel",
             Box::new(|| running_gear::road_wheel(k, building())),

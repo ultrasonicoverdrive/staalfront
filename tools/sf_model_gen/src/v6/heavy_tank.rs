@@ -8,7 +8,7 @@
 //! read off the concept image; `tests/design_sheets.rs` holds the model to them.
 
 use super::kit::running_gear::{self as gear, TrackLayout};
-use super::kit::{VehicleConfig, plain_box, plates, stowage};
+use super::kit::{VehicleConfig, plates, stowage};
 use crate::kit::{Lod, Mesh, Model, Node, hatch, loft};
 use crate::models::{both_sides, team_frame, team_strip};
 use crate::palette::{Palette, slot::*};
@@ -93,9 +93,8 @@ fn side(k: &VehicleConfig, lod: Lod) -> Mesh {
     }
     m.add(gear::sprocket(k, lod).moved([l.rear.0, l.rear.1, z]));
     m.add(gear::idler(k, lod).moved([l.front.0, l.front.1, z]));
-    for x in [-2400] {
-        m.add(gear::return_roller(k, lod).moved([x, 780, z]));
-    }
+    // One return roller behind the skirt, where the top run climbs to the sprocket.
+    m.add(gear::return_roller(k, lod).moved([-2400, 780, z]));
     let (z0, z1) = (BAND_Z.1 + 165, BAND_Z.1 + 165 + k.plates.skirt_mm);
     if lod.has(0) {
         let gap = k.plates.skirt_gap_mm;
@@ -163,11 +162,10 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
     hull.add(plates::grille(k, lod, [-2350, DECK, -700], (1300, 1400), 5));
     hull.add(both_sides(plates::headlight(k, lod, [3075, 1040, 1380])));
     // Stowage: a drum at each rear corner, bedrolls on the right, crate and tarp and jerrycans on the left.
-    let (dr, dl) = k.stowage.drum;
+    let dr = k.stowage.drum.0;
     let drum = |z: i32| stowage::drum(k, lod, [-2850, DECK + dr, z]);
     hull.add(drum(1450));
     hull.add(drum(-1450));
-    let _ = dl;
     let r = k.stowage.bedroll.0;
     hull.add(stowage::bedroll(k, lod, [-1250, DECK + r, 1470]));
     hull.add(stowage::bedroll(k, lod, [-1250, DECK + r, 1690]));
@@ -250,9 +248,4 @@ fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
         .child(Node::empty("muzzle_l", [muzzle, 0, -456]))
         .child(Node::empty("muzzle_r", [muzzle, 0, 456]));
     Node::part("turret", [-300, DECK, 0], t).child(barrel)
-}
-
-#[allow(dead_code)]
-fn unused(_: Mesh) {
-    let _ = plain_box;
 }
