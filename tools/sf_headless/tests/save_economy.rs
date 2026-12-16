@@ -374,6 +374,8 @@ fn every_ci_scenario_world_saves() {
                     other => wrong.push(format!("{name}: restore {:?}", other.err())),
                 }
             }
+            // WP11.14b: a world with props refuses until save format 8 (WP11.14d), and only such a world.
+            Err(sf_sim::save::SaveError::Unsupported("props")) if world.prop_count() > 0 => {}
             Err(e) => wrong.push(format!("{name}: {e:?}")),
         }
     }

@@ -227,11 +227,17 @@ ci_scenario_tests! {
     trigger_actions_through_save_files => "trigger_actions",
 }
 
+/// The CI scenarios whose worlds refuse to save until WP11.14d (props).
+const NOT_SAVED_YET: [&str; 2] = ["props_shelling", "props_order"];
+
 /// The tests above are the CI list: a scenario added to the job and not here fails.
 #[test]
 fn every_ci_scenario_has_its_save_file_test() {
-    let names = ci_scenarios();
+    let mut names = ci_scenarios();
     assert!(names.len() > 40, "{names:?}");
+    // WP11.14b: a world with props does not save until save format 8 (WP11.14d); `tests/props.rs` checks
+    // the refusal. They are the last two of the CI list.
+    assert_eq!(names.split_off(names.len() - 2), NOT_SAVED_YET);
     assert_eq!(names, COVERED, "the CI scenarios and the save file tests");
 }
 
