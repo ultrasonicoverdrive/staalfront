@@ -131,6 +131,40 @@ pub fn configure(world: World, def: &MissionDef, defs: &UnitDefs) -> Result<Worl
     playfield::with_match(world, def, defs)
 }
 
+/// `world` with the map props the mission names (WP11.14i): the props file `def.props` in the map's directory under
+/// `assets`, with the kinds of the shipped `prop_defs.ron`. A mission without a props file gives the world back as
+/// it was, so every match that names none plays as before. Call it after [`configure`], before the world starts.
+///
+/// # Errors
+///
+/// A props file that cannot be read or does not fit the kinds or the map, or the simulation's refusal of the
+/// props (a prop off the map, two on one cell); the text names the file.
+pub fn with_props(
+    world: World,
+    def: &MissionDef,
+    defs: &UnitDefs,
+    assets: &Path,
+) -> Result<World, String> {
+    let Some(name) = &def.props else {
+        return Ok(world);
+    };
+    let path = map_dir(def, assets).join(name);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read props file {}: {e}", path.display()))?;
+    let file = sf_data::props::PropsFile::from_ron(&text)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let rules = sf_bridge::prop_rules(
+        &sf_data::props::PropDefs::embedded(),
+        &file,
+        defs,
+        world.map_size(),
+    )
+    .map_err(|e| format!("{}: {e}", path.display()))?;
+    world
+        .with_props(rules)
+        .map_err(|e| format!("{}: props refused: {e}", path.display()))
+}
+
 /// The computer opponents of the match (WP9.1d), ascending by player id: one `sf_ai::Ai` for every player
 /// whose controller is `Ai`, made by the loader `sf_headless` uses for the AIs of a scenario too
 /// (`sf_ai::match_ais`, WP9.5a, which uses `sf_ai::make_ai`: the profile text is checked, resolved for the player's faction against the unit

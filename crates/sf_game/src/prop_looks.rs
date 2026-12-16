@@ -1,0 +1,346 @@
+//! How map props are drawn (WP11.14i, `docs/rules/props_view.md`): the model or box of every prop kind, standing
+//! and fallen, and the palette colours of the boxes. The numbers live in `assets/config/prop_looks.ron`,
+//! compiled in like `wrecks.ron` and checked when it is parsed and against `prop_defs.ron`. Presentation only:
+//! nothing here reaches the simulation.
+
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+use sf_data::props::PropDefs;
+
+/// The text of `assets/config/prop_looks.ron`, compiled in.
+pub const EMBEDDED_PROP_LOOKS: &str = include_str!("../../../assets/config/prop_looks.ron");
+
+/// The most palette entries the file may add after the wreck and ghost colours.
+pub const MAX_PALETTE: usize = 16;
+
+/// The tallest box, in tenths of a metre.
+pub const MAX_HEIGHT_TENTHS: i64 = 200;
+
+/// Which picture of a prop kind: as it stands intact, as it stands damaged or heavily damaged (the damage stages
+/// of `damage.ron`), or what it left.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PropPiece {
+    /// Standing, above the damaged threshold.
+    Standing,
+    /// Standing, at or below the damaged threshold.
+    Damaged,
+    /// Standing, at or below the heavily damaged threshold.
+    Heavy,
+    /// Fallen.
+    Fallen,
+}
+
+impl PropPiece {
+    /// The piece of a standing prop in damage stage `stage`.
+    pub fn of_stage(stage: sf_data::damage::Stage) -> PropPiece {
+        match stage {
+            sf_data::damage::Stage::Intact => PropPiece::Standing,
+            sf_data::damage::Stage::Damaged => PropPiece::Damaged,
+            sf_data::damage::Stage::Heavy => PropPiece::Heavy,
+        }
+    }
+}
+
+/// One picture of a prop.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Look {
+    /// The glTF file under `assets/`, fitted to the footprint; `None`: the box.
+    pub model: Option<String>,
+    /// How high the box is, tenths of a metre (the box stands in for a model that is missing or not given).
+    pub height_tenths: i64,
+    /// The palette colour of the box (and of the team parts of a model), a name of `palette`.
+    pub colour: String,
+}
+
+/// The looks of one kind.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PropLook {
+    /// The kind's id in `prop_defs.ron`.
+    pub id: String,
+    /// As it stands.
+    pub standing: Look,
+    /// What it leaves; `Some` exactly when the kind can be destroyed.
+    pub fallen: Option<Look>,
+}
+
+/// The whole of `prop_looks.ron`, checked.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PropLooks {
+    /// The colours of the boxes: `(name, sRGB)`; the first is palette entry [`crate::looks::PROP_COLOUR_BASE`].
+    pub palette: Vec<(String, (u8, u8, u8))>,
+    /// One entry per kind of `prop_defs.ron`.
+    pub looks: Vec<PropLook>,
+}
+
+impl PropLooks {
+    /// Parses and checks `text` by itself: names, ranges, models are `.glb` files. What needs the kinds is
+    /// [`PropLooks::check_against`].
+    pub fn from_ron(text: &str) -> Result<PropLooks, String> {
+        let looks: PropLooks = ron::from_str(text).map_err(|e| e.to_string())?;
+        looks.check()?;
+        Ok(looks)
+    }
+
+    /// The compiled-in file, checked against the shipped `prop_defs.ron`. A test keeps it valid.
+    pub fn shipped() -> &'static PropLooks {
+        static SHIPPED: OnceLock<PropLooks> = OnceLock::new();
+        SHIPPED.get_or_init(|| {
+            let looks = PropLooks::from_ron(EMBEDDED_PROP_LOOKS)
+                .unwrap_or_else(|e| panic!("assets/config/prop_looks.ron: {e}"));
+            looks
+                .check_against(&PropDefs::embedded())
+                .unwrap_or_else(|e| panic!("assets/config/prop_looks.ron: {e}"));
+            looks
+        })
+    }
+
+    fn check(&self) -> Result<(), String> {
+        if self.palette.is_empty() || self.palette.len() > MAX_PALETTE {
+            return Err(format!(
+                "palette: {} colours, want 1 to {MAX_PALETTE}",
+                self.palette.len()
+            ));
+        }
+        for (i, (name, _)) in self.palette.iter().enumerate() {
+            if name.is_empty() || self.palette[..i].iter().any(|(o, _)| o == name) {
+                return Err(format!("palette[{i}]: name \"{name}\" empty or twice"));
+            }
+        }
+        let check_look = |at: &str, look: &Look| -> Result<(), String> {
+            if let Some(model) = &look.model
+                && !(model.len() > 4 && model.ends_with(".glb") && !model.starts_with('/'))
+            {
+                return Err(format!(
+                    "{at}: model \"{model}\" must be a relative .glb path"
+                ));
+            }
+            if !(1..=MAX_HEIGHT_TENTHS).contains(&look.height_tenths) {
+                return Err(format!(
+                    "{at}: height_tenths {} must be 1 to {MAX_HEIGHT_TENTHS}",
+                    look.height_tenths
+                ));
+            }
+            if self.colour_index(&look.colour).is_none() {
+                return Err(format!(
+                    "{at}: colour \"{}\" is not in the palette",
+                    look.colour
+                ));
+            }
+            Ok(())
+        };
+        for (i, l) in self.looks.iter().enumerate() {
+            if l.id.is_empty() || self.looks[..i].iter().any(|o| o.id == l.id) {
+                return Err(format!("looks[{i}]: id \"{}\" empty or twice", l.id));
+            }
+            check_look(&format!("{} standing", l.id), &l.standing)?;
+            if let Some(f) = &l.fallen {
+                check_look(&format!("{} fallen", l.id), f)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every kind of `defs` has one look, no look names another kind, a destructible kind has a fallen look and
+    /// an indestructible one has none.
+    pub fn check_against(&self, defs: &PropDefs) -> Result<(), String> {
+        for d in &defs.props {
+            let Some(look) = self.looks.iter().find(|l| l.id == d.id) else {
+                return Err(format!("prop \"{}\" has no look", d.id));
+            };
+            if d.destructible() != look.fallen.is_some() {
+                return Err(format!(
+                    "prop \"{}\": a destructible kind has a fallen look and an indestructible one has none",
+                    d.id
+                ));
+            }
+        }
+        for l in &self.looks {
+            if defs.get(&l.id).is_none() {
+                return Err(format!("look \"{}\" is no prop kind", l.id));
+            }
+        }
+        Ok(())
+    }
+
+    /// The position of the palette colour `name`.
+    pub fn colour_index(&self, name: &str) -> Option<usize> {
+        self.palette.iter().position(|(n, _)| n == name)
+    }
+
+    /// The look of the kind `id`.
+    pub fn look_of(&self, id: &str) -> Option<&PropLook> {
+        self.looks.iter().find(|l| l.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The numbers the game ships with, as literals: a change of the file is a deliberate one.
+    #[test]
+    fn the_shipped_prop_looks_are_valid_and_pinned() {
+        let p = PropLooks::shipped();
+        let names: Vec<_> = p.palette.iter().map(|(n, c)| (n.as_str(), *c)).collect();
+        assert_eq!(
+            names,
+            [
+                ("foliage", (58, 92, 48)),
+                ("hedge", (70, 100, 56)),
+                ("wood", (140, 112, 78)),
+                ("sandbag", (150, 138, 104)),
+                ("stone", (128, 124, 118)),
+                ("house", (176, 160, 132)),
+                ("rubble", (96, 90, 84)),
+                ("steel", (90, 92, 96)),
+            ]
+        );
+        let rows: Vec<_> = p
+            .looks
+            .iter()
+            .map(|l| {
+                (
+                    l.id.as_str(),
+                    l.standing.model.as_deref(),
+                    l.standing.height_tenths,
+                    l.standing.colour.as_str(),
+                    l.fallen
+                        .as_ref()
+                        .map(|f| (f.model.as_deref(), f.height_tenths, f.colour.as_str())),
+                )
+            })
+            .collect();
+        let tree = Some("set_v5/neutral_tree_broadleaf.glb");
+        let trunk = Some((Some("set_v5/neutral_tree_broadleaf_fallen.glb"), 3, "wood"));
+        assert_eq!(
+            rows,
+            [
+                ("sapling", tree, 30, "foliage", trunk),
+                ("pine", tree, 80, "foliage", trunk),
+                ("broadleaf", tree, 70, "foliage", trunk),
+                ("hedge", None, 12, "hedge", Some((None, 3, "wood"))),
+                (
+                    "fence",
+                    Some("set_v5/neutral_fence.glb"),
+                    10,
+                    "wood",
+                    Some((None, 2, "wood"))
+                ),
+                (
+                    "sandbag_wall",
+                    None,
+                    10,
+                    "sandbag",
+                    Some((None, 3, "sandbag"))
+                ),
+                (
+                    "stone_wall",
+                    None,
+                    22,
+                    "stone",
+                    Some((Some("set_v5/neutral_rubble_1x1.glb"), 5, "rubble"))
+                ),
+                (
+                    "house_small",
+                    None,
+                    40,
+                    "house",
+                    Some((Some("set_v5/neutral_rubble_2x2.glb"), 8, "rubble"))
+                ),
+                (
+                    "house_large",
+                    None,
+                    45,
+                    "house",
+                    Some((Some("set_v5/neutral_rubble_3x4.glb"), 8, "rubble"))
+                ),
+                (
+                    "rock_small",
+                    Some("set_v5/neutral_rock_small.glb"),
+                    10,
+                    "stone",
+                    None
+                ),
+                (
+                    "rock_large",
+                    Some("set_v5/neutral_rock_large.glb"),
+                    20,
+                    "stone",
+                    None
+                ),
+                (
+                    "cliff",
+                    Some("set_v5/neutral_cliff_edge.glb"),
+                    25,
+                    "stone",
+                    None
+                ),
+                ("tank_trap", None, 12, "steel", None),
+            ]
+        );
+        // Every model the file names is on disk.
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        for l in &p.looks {
+            for look in std::iter::once(&l.standing).chain(l.fallen.as_ref()) {
+                if let Some(m) = &look.model {
+                    assert!(assets.join(m).is_file(), "{m} missing");
+                }
+            }
+        }
+    }
+
+    /// Each broken edit of the shipped file is refused.
+    #[test]
+    fn a_broken_prop_looks_file_is_refused() {
+        let ok = EMBEDDED_PROP_LOOKS;
+        let defs = PropDefs::embedded();
+        let by_itself = [
+            // A palette name twice.
+            ok.replacen("(\"hedge\", (70", "(\"foliage\", (70", 1),
+            // A colour that is not in the palette.
+            ok.replacen("colour: \"steel\"", "colour: \"pink\"", 1),
+            // A model that is no glb.
+            ok.replacen("neutral_fence.glb", "neutral_fence.obj", 1),
+            // A box of no height.
+            ok.replacen(
+                "height_tenths: 12, colour: \"steel\"",
+                "height_tenths: 0, colour: \"steel\"",
+                1,
+            ),
+            // An id twice.
+            ok.replacen("id: \"pine\"", "id: \"sapling\"", 1),
+            // An unknown field.
+            ok.replacen("palette:", "paletta: [],\n    palette:", 1),
+        ];
+        for (i, text) in by_itself.iter().enumerate() {
+            assert_ne!(text, ok, "edit {i} did not apply");
+            assert!(PropLooks::from_ron(text).is_err(), "edit {i} was accepted");
+        }
+        let against = [
+            // A kind without a look: rename one.
+            ok.replacen("id: \"cliff\"", "id: \"cliffs\"", 1),
+            // A destructible kind without a fallen look.
+            ok.replacen(
+                "fallen: Some((model: None, height_tenths: 3, colour: \"wood\"))),\n        (id: \"fence\"",
+                "fallen: None),\n        (id: \"fence\"",
+                1,
+            ),
+            // An indestructible kind with one.
+            ok.replacen(
+                "(id: \"tank_trap\", standing: (model: None, height_tenths: 12, colour: \"steel\"), fallen: None)",
+                "(id: \"tank_trap\", standing: (model: None, height_tenths: 12, colour: \"steel\"), fallen: Some((model: None, height_tenths: 1, colour: \"steel\")))",
+                1,
+            ),
+        ];
+        for (i, text) in against.iter().enumerate() {
+            assert_ne!(text, ok, "edit {i} did not apply");
+            let looks = PropLooks::from_ron(text).expect("each is fine by itself");
+            assert!(looks.check_against(&defs).is_err(), "edit {i} was accepted");
+        }
+        assert!(PropLooks::from_ron(ok).is_ok());
+    }
+}

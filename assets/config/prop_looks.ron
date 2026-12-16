@@ -1,0 +1,54 @@
+// How map props are drawn (WP11.14i, docs/rules/props_view.md). Read by sf_game::prop_looks, compiled into the
+// game like wrecks.ron, checked when it is parsed and against assets/config/prop_defs.ron (every kind has one
+// look; a destructible kind has a `fallen` look, an indestructible one has none). Presentation only: nothing
+// here reaches the simulation. How damaged a prop looks comes from damage.ron (the same thresholds as for
+// structures); the damaged and heavily damaged model of a prop is its `standing` file with the suffixes of
+// damage.ron, used when that file exists (art set v5 has none for props yet, so a damaged prop keeps its
+// finished model until the v6 props, WP11.12o).
+//
+// A look is a glTF model (`model`, fitted to the footprint of the kind, a relative .glb path) or, when there is
+// none or it does not load, a box of the footprint `height_tenths` tenths of a metre high in the palette colour
+// `colour`. A model keeps its own materials. The palette entries are put in the style after the wreck and ghost
+// colours (sf_game::looks::PROP_COLOUR_BASE).
+//
+// `standing` is the prop as it stands, `fallen` what it leaves once it fell (the stump, broken pieces or rubble
+// of prop_defs.ron). A fallen tree lies along the direction it fell in; the others lie as placed.
+//
+// `lod_distance` is not here: a model's levels of detail are the pack's (models.ron lod_px), the same chain
+// every other model has. At the icon zoom a prop is not drawn (it is no strategic symbol).
+(
+    palette: [
+        ("foliage", (58, 92, 48)),
+        ("hedge", (70, 100, 56)),
+        ("wood", (140, 112, 78)),
+        ("sandbag", (150, 138, 104)),
+        ("stone", (128, 124, 118)),
+        ("house", (176, 160, 132)),
+        ("rubble", (96, 90, 84)),
+        ("steel", (90, 92, 96)),
+    ],
+    looks: [
+        (id: "sapling", standing: (model: Some("set_v5/neutral_tree_broadleaf.glb"), height_tenths: 30, colour: "foliage"),
+            fallen: Some((model: Some("set_v5/neutral_tree_broadleaf_fallen.glb"), height_tenths: 3, colour: "wood"))),
+        (id: "pine", standing: (model: Some("set_v5/neutral_tree_broadleaf.glb"), height_tenths: 80, colour: "foliage"),
+            fallen: Some((model: Some("set_v5/neutral_tree_broadleaf_fallen.glb"), height_tenths: 3, colour: "wood"))),
+        (id: "broadleaf", standing: (model: Some("set_v5/neutral_tree_broadleaf.glb"), height_tenths: 70, colour: "foliage"),
+            fallen: Some((model: Some("set_v5/neutral_tree_broadleaf_fallen.glb"), height_tenths: 3, colour: "wood"))),
+        (id: "hedge", standing: (model: None, height_tenths: 12, colour: "hedge"),
+            fallen: Some((model: None, height_tenths: 3, colour: "wood"))),
+        (id: "fence", standing: (model: Some("set_v5/neutral_fence.glb"), height_tenths: 10, colour: "wood"),
+            fallen: Some((model: None, height_tenths: 2, colour: "wood"))),
+        (id: "sandbag_wall", standing: (model: None, height_tenths: 10, colour: "sandbag"),
+            fallen: Some((model: None, height_tenths: 3, colour: "sandbag"))),
+        (id: "stone_wall", standing: (model: None, height_tenths: 22, colour: "stone"),
+            fallen: Some((model: Some("set_v5/neutral_rubble_1x1.glb"), height_tenths: 5, colour: "rubble"))),
+        (id: "house_small", standing: (model: None, height_tenths: 40, colour: "house"),
+            fallen: Some((model: Some("set_v5/neutral_rubble_2x2.glb"), height_tenths: 8, colour: "rubble"))),
+        (id: "house_large", standing: (model: None, height_tenths: 45, colour: "house"),
+            fallen: Some((model: Some("set_v5/neutral_rubble_3x4.glb"), height_tenths: 8, colour: "rubble"))),
+        (id: "rock_small", standing: (model: Some("set_v5/neutral_rock_small.glb"), height_tenths: 10, colour: "stone"), fallen: None),
+        (id: "rock_large", standing: (model: Some("set_v5/neutral_rock_large.glb"), height_tenths: 20, colour: "stone"), fallen: None),
+        (id: "cliff", standing: (model: Some("set_v5/neutral_cliff_edge.glb"), height_tenths: 25, colour: "stone"), fallen: None),
+        (id: "tank_trap", standing: (model: None, height_tenths: 12, colour: "steel"), fallen: None),
+    ],
+)

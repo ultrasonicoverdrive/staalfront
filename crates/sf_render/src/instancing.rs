@@ -113,6 +113,9 @@ pub struct Motion {
     /// A unit that lies dying (WP11.7e-2): drawn and shadowed, but never picked, highlighted or
     /// drawn as an icon.
     inert: bool,
+    /// A model that never turns into an icon (WP11.14i, map props): drawn and picked as a model while
+    /// models are drawn, left out of the icon band, the icon picking and the icon part of a drag.
+    no_icon: bool,
 }
 
 impl Motion {
@@ -141,7 +144,20 @@ impl Motion {
             structure: false,
             shadow_class: ShadowClass::default(),
             inert: false,
+            no_icon: false,
         }
+    }
+
+    /// The same motion marked as a model that is never drawn as an icon (WP11.14i: a tree or a wall is
+    /// no strategic symbol). It is still picked as a model.
+    pub fn with_no_icon(mut self, no_icon: bool) -> Self {
+        self.no_icon = no_icon;
+        self
+    }
+
+    /// Whether this motion never becomes an icon ([`Motion::with_no_icon`]).
+    pub fn has_no_icon(&self) -> bool {
+        self.no_icon
     }
 
     /// The same motion marked inert (or not): a model only, which the picking, the hover highlight
@@ -490,6 +506,8 @@ struct Drawn {
     structure: bool,
     /// Left out of the picking ([`Motion::with_inert`]).
     inert: bool,
+    /// Never an icon ([`Motion::with_no_icon`]).
+    no_icon: bool,
     /// The mesh list and the index in it of the unit's model instance (its
     /// first part).
     model_mesh: u16,
@@ -1165,6 +1183,7 @@ impl Instancer {
                     shape: m.shape,
                     structure: m.structure,
                     inert: m.inert,
+                    no_icon: m.no_icon,
                     model_mesh: 0,
                     model_index: NO_INSTANCE,
                     extra: [(0, NO_INSTANCE); MAX_PARTS - 1],
@@ -1299,7 +1318,7 @@ impl Instancer {
                         }
                     }
                 }
-                if icons_on && !m.inert {
+                if icons_on && !m.inert && !m.no_icon {
                     drawn.icon_index = self.icons.len() as u32;
                     self.icons.push(IconInstance::new(
                         [x, y + lift, z],
@@ -1516,7 +1535,7 @@ impl Instancer {
             for (r, rec) in
                 (vt.start..vt.end).zip(&self.records[vt.start as usize..vt.end as usize])
             {
-                if rec.inert {
+                if rec.inert || rec.no_icon {
                     continue;
                 }
                 let anchor = Vec3::new(rec.pos[0], rec.pos[1] + lift, rec.pos[2]);
@@ -1576,6 +1595,8 @@ impl Instancer {
                     size,
                     click_px,
                 )
+            } else if rec.no_icon {
+                false
             } else {
                 let anchor = Vec3::new(rec.pos[0], rec.pos[1] + lift, rec.pos[2]);
                 project_px(&query.view_proj, anchor, query.viewport).is_some_and(|(px, _)| {

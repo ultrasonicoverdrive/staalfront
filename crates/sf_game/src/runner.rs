@@ -317,6 +317,8 @@ pub struct Runner {
     ore_view: crate::ore_view::OreView,
     /// The structures of the other side last seen, drawn while their cells are fog (WP8.3).
     ghosts: crate::fog_view::GhostBook,
+    /// The map props and what was last seen of each (WP11.14i); empty in a world without props.
+    props: crate::prop_view::PropBook,
     /// Which clip each skinned unit plays (WP11.7e-2); does nothing while no model is skinned.
     anims: crate::anim_book::AnimBook,
     /// Which barrels are sliding back after a shot (WP11.8b).
@@ -632,7 +634,11 @@ impl Runner {
         if pack.is_some() || looks.roster().is_some_and(|r| r.pack().is_some()) {
             instancer.set_aim(Some([0.5 * map_metres.0, 0.5 * map_metres.1]));
         }
-        instancer.update_tick(motions_of(&looks, &snap));
+        // The map props (WP11.14i): the whole table once, as the sim thread was made with it.
+        let mut props = crate::prop_view::PropBook::new();
+        take_props(&sim, &mut props);
+        props.update(&snap, &looks);
+        instancer.update_tick(motions_of(&looks, &snap).chain(props.motions().iter().copied()));
         let camera_settings = sf_render::CameraSettings::embedded();
         let ground = Arc::new(TerrainGround::new(&map));
         instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
@@ -738,6 +744,7 @@ impl Runner {
                 &sf_render::terrain_look::TerrainLooks::embedded(),
             ),
             ghosts,
+            props,
             anims,
             recoils: crate::recoil::Recoils::embedded(),
             terrain_photo: None,
@@ -1051,6 +1058,7 @@ impl Runner {
             cells_tick,
             ore_view,
             ghosts,
+            props,
             anims,
             recoils,
             fog_applied,
@@ -1155,6 +1163,7 @@ impl Runner {
         self.ore_view = ore_view;
         // A new game remembers no ghosts and has shown no fog yet (WP8.3).
         self.ghosts = ghosts;
+        self.props = props;
         self.anims = anims;
         self.recoils = recoils;
         self.fog_applied = fog_applied;
@@ -1547,8 +1556,38 @@ pub fn scene_motions<'a>(
     snap: &'a SimSnapshot,
     ghosts: &'a crate::fog_view::GhostBook,
 ) -> impl Iterator<Item = Motion> + 'a {
+    scene_motions_with(looks, snap, ghosts, None)
+}
+
+/// [`scene_motions`] and then the map props the local player has seen (WP11.14i), each under its own slot
+/// ([`crate::looks::PROP_SLOT_BASE`] and up), which no entity, wreck or ghost has. `None`: a scene without props.
+pub fn scene_motions_with<'a>(
+    looks: &'a Looks,
+    snap: &'a SimSnapshot,
+    ghosts: &'a crate::fog_view::GhostBook,
+    props: Option<&'a crate::prop_view::PropBook>,
+) -> impl Iterator<Item = Motion> + 'a {
+    scene_motions_plain(looks, snap, ghosts)
+        .chain(props.into_iter().flat_map(|p| p.motions().iter().copied()))
+}
+
+fn scene_motions_plain<'a>(
+    looks: &'a Looks,
+    snap: &'a SimSnapshot,
+    ghosts: &'a crate::fog_view::GhostBook,
+) -> impl Iterator<Item = Motion> + 'a {
     let first = crate::looks::first_wreck_slot(snap) + snap.wrecks().len() as u32;
     motions_of(looks, snap).chain(ghosts.motions(snap, first))
+}
+
+/// Moves what the sim thread filed about the map props into `book`: the whole table when there is a new one, then
+/// the events (WP11.14i).
+pub fn take_props(sim: &SimHandle, book: &mut crate::prop_view::PropBook) {
+    let update = sim.drain_props();
+    if let Some(table) = &update.table {
+        book.install(table);
+    }
+    book.apply(&update.events);
 }
 
 impl Runner {
@@ -2412,12 +2451,14 @@ impl Runner {
         // metres and bucketed by map tile.
         let started = Instant::now();
         self.ghosts.update(&self.snap, &self.looks);
+        take_props(&self.sim, &mut self.props);
+        self.props.update(&self.snap, &self.looks);
         let looks = &self.looks;
         // The skinned units' animation state (WP11.7e-2) reads the same motions on their way in.
         let clock = self.anims.clock_at(self.snap.tick().0, 0.0);
         self.anims.feed_deaths(
             &mut self.instancer,
-            scene_motions(looks, &self.snap, &self.ghosts),
+            scene_motions_with(looks, &self.snap, &self.ghosts, Some(&self.props)),
             deaths_for_feed(view_only, self.snap.deaths()),
             clock,
         );
@@ -4167,6 +4208,8 @@ fn match_fresh(
         None => def.clone(),
     };
     world = crate::matchplay::configure(world, &played, &defs)?;
+    // The map props the mission names (WP11.14i); none without a props file.
+    world = crate::matchplay::with_props(world, &played, &defs, &assets)?;
     let roster = load_roster(options, &defs, style, icons, &assets);
     // The computer opponents (WP9.1d). A replay feeds the commands of a file into the game, the AI's
     // included, so the AIs stay silent then: they would play on top of the log.

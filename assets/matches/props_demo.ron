@@ -1,0 +1,42 @@
+// The first match with map props (WP11.14i, docs/rules/props_view.md): the match m1 unchanged, plus the props file
+// `props_demo.ron` of the map m1 (trees, hedges, fences, houses, walls, rocks). Start it with
+// `sf_game --match props_demo`. It exists to look at the props in the game until the maps get their own (WP11.14g);
+// no pinned scenario reads it.
+(
+    name: "props_demo",
+    map: "m1",
+    props: Some("props_demo.ron"),
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            // Enough for a power plant (300), a refinery (1200) and a barracks (400) and 2100 over for
+            // the first units; the refinery brings a free harvester and the ore does the rest.
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (12, 68)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "power_plant", cell: (76, 20)),
+                (role: "refinery", cell: (70, 26)),
+                (role: "barracks", cell: (80, 14)),
+                (role: "defence_tower", cell: (66, 22)),
+                (role: "harvester", cell: (74, 31)),
+                (role: "rifleman", cell: (64, 24)),
+                (role: "rifleman", cell: (64, 26)),
+                (role: "rifleman", cell: (66, 28)),
+                (role: "rifleman", cell: (68, 20)),
+                (role: "light_tank", cell: (62, 22)),
+                // WP7.7: the opponent's construction centre, last in the list so that the slots of the
+                // other objects stay as they were (4 by 4 cells: x 72..75, y 14..17).
+                (role: "construction_center", cell: (72, 14)),
+            ],
+        ),
+    ],
+)

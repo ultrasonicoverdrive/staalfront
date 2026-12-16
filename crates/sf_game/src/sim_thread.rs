@@ -137,6 +137,7 @@ use sf_sim::save::SaveError;
 use sf_sim::{Command, PlacementRejection, PlayerId, TICK_MILLIS, Tick, World};
 
 use crate::fx_events::{self, FxEvent, FxQueue};
+use crate::prop_events::{self, PropQueue, PropUpdate};
 use crate::sim_snapshot::{GhostQuery, Pace, SimSnapshot, Statics};
 
 /// One sim tick of wall time (20 Hz).
@@ -668,6 +669,9 @@ struct Shared {
     rejected: Mutex<(u64, Vec<PlacementRejection>)>,
     /// The effects events of every tick, until the main thread takes them (WP5.6a).
     fx: Mutex<FxQueue>,
+    /// The map props (WP11.14i): the whole table once and then what changed, until the main thread takes it.
+    /// One entry per prop at most, so it never drops one.
+    props: Mutex<PropQueue>,
     /// The trigger notes of every tick (WP10.3a: messages, camera moves), until the main thread takes
     /// them; at most [`NOTES_CAP`], the oldest dropped first.
     notes: Mutex<std::collections::VecDeque<sf_sim::triggers::TriggerNote>>,
@@ -765,6 +769,7 @@ impl SimHandle {
             slow: Mutex::new(Vec::new()),
             rejected: Mutex::new((0, Vec::new())),
             fx: Mutex::new(FxQueue::new()),
+            props: Mutex::new(PropQueue::with_table(prop_events::table_of(&world))),
             notes: Mutex::new(std::collections::VecDeque::new()),
         });
         let (tx, rx) = mpsc::channel();
@@ -853,6 +858,12 @@ impl SimHandle {
     /// that is reused.
     pub fn drain_fx(&self, out: &mut Vec<FxEvent>) {
         lock(&self.shared.fx).drain_into(out);
+    }
+
+    /// The map props that changed since the last call, and the whole table first when there is a new one (WP11.14i,
+    /// see [`crate::prop_events`]). Empty for a world without props.
+    pub fn drain_props(&self) -> PropUpdate {
+        lock(&self.shared.props).drain()
     }
 
     /// Moves every trigger note (WP10.3a: `Message`, `CameraTo`) recorded since the last call to the end of
@@ -1481,6 +1492,10 @@ impl Sim {
         }
         self.fx_quiet = false;
         if ran {
+            // The steps of a jump file no prop events: the picture takes the table as it stands.
+            if self.world.prop_count() > 0 {
+                lock(&self.shared.props).resync(prop_events::table_of(&self.world));
+            }
             self.publish(Instant::now(), Duration::ZERO);
         }
         if self.world.tick() >= stop_at {
@@ -1711,6 +1726,9 @@ impl Sim {
         let report = self.world.step();
         if !self.fx_quiet {
             self.record_fx();
+            if self.world.prop_count() > 0 {
+                prop_events::record(&self.world, &mut lock(&self.shared.props));
+            }
         }
         let notes = self.world.trigger_notes();
         if !notes.is_empty() {

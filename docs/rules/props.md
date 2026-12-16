@@ -48,7 +48,7 @@ splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `cr
 
 * **Loading.** A world gets props only through `World::with_props`, before it starts and once. The scenario runner gives them only
   when the mission names a props file (`MissionDef.props`); the props file and `prop_defs.ron` are read from the scenario's
-  `unit_defs` directory. The game (`sf_game`) does not load props yet. A prop's index is its place in the file.
+  `unit_defs` directory. The game loads them when the mission names a file (`matchplay::with_props`, WP11.14i) and draws them (`props_view.md`). A prop's index is its place in the file.
 * **Blocking.** Every cell of a standing prop's footprint is marked `None`, `Vehicles` or `All` in the occupancy grid. `Ground::cost`
   (movement, routes, flowfields) treats a marked cell as impassable for a class that terrain restricts when the mark is `All`, or
   `Vehicles` and the class is not an infantry class. Aircraft fly over. Like structures, this needs a terrain layer and a movement
@@ -72,7 +72,7 @@ splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `cr
   killer, leaves). Not hashed. `World::prop(i)` gives the state of one prop.
 * **Save.** Since WP11.14d (save format 8) a world with props saves in section `p`; see `docs/rules/save.md`, "WP11.14d: props". (WP11.14b and
   WP11.14c refused it with `SaveError::Unsupported("props")`.)
-* **Not here.** The game loading props and drawing them, a direct hit on a prop.
+* **Not here.** A direct hit on a prop. (The game loads and draws props since WP11.14i: `props_view.md`.)
 
 ## Crushing (WP11.14c)
 

@@ -1,0 +1,306 @@
+//! Map props (WP11.14i) through the real renderer on a software adapter (Mesa lavapipe / DX12 WARP): the demo
+//! match `props_demo` at its start (the forest, hedge row and houses near the base are drawn, the trees on the
+//! far side of the map, under shroud, are not) and the scenario `props_shelling` (two siege guns shell units among
+//! trees, a house and a hedge: the props they hurt fall and lie where they fell).
+//!
+//! Everything goes through the production functions the runner calls: `matchplay::with_props`,
+//! `prop_events::record`, `PropBook::update`, `runner::scene_motions_with`, `fog_view::sync_terrain`. The checks
+//! look at pixels (a prop changes the picture where it stands and nowhere else). No golden image (the two
+//! software drivers differ a little). Set `SF_SAVE_SHOTS=<dir>` to write the images
+//! (`docs/screenshots/wp11.14i/`, named with the tick).
+//!
+//! Adapter rules as in `build_screenshot.rs`: a software adapter is preferred; on CI (`CI` set) a missing one is a
+//! failure, locally any adapter is accepted.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use sf_data::map::Map;
+use sf_data::units::UnitDefs;
+use sf_game::fog_view::{self, GhostBook};
+use sf_game::looks::Looks;
+use sf_game::matchplay;
+use sf_game::population::Population;
+use sf_game::prop_events::{self, PropQueue};
+use sf_game::prop_view::PropBook;
+use sf_game::roster::{MODELS_FILE, Roster};
+use sf_game::runner::scene_motions_with;
+use sf_game::sim_snapshot::SimSnapshot;
+use sf_render::camera::DVec2;
+use sf_render::image::{self, Rgba8};
+use sf_render::model::EyeView;
+use sf_render::{
+    Blend, Camera, CameraConfig, FrameView, Frustum, GpuOptions, Ground, Instancer, ModelSet,
+    Renderer, Style, TerrainGround,
+};
+use sf_sim::{PlayerId, World, WorldConfig};
+
+const W: u32 = 960;
+const H: u32 = 540;
+const ME: PlayerId = PlayerId(0);
+
+fn assets() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+fn icon_set() -> sf_render::IconAtlas {
+    let atlas = sf_render::IconAtlas::load(&assets().join("icons"));
+    assert!(atlas.warnings().is_empty(), "{:?}", atlas.warnings());
+    atlas
+}
+
+fn renderer(map: &Map) -> Renderer {
+    let mut r = Renderer::headless(W, H, &GpuOptions::software())
+        .or_else(|software_err| {
+            if std::env::var_os("CI").is_some() {
+                return Err(software_err);
+            }
+            Renderer::headless(W, H, &GpuOptions::test_hardware())
+        })
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    println!("adapter: {}", r.adapter_summary());
+    r.set_scene(&[]);
+    r.set_terrain(map);
+    r.set_icon_atlas(&icon_set());
+    r
+}
+
+fn save(name: &str, img: &Rgba8) {
+    if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).expect("shot directory");
+        image::write_png(&dir.join(name), img).expect("save shot");
+    }
+}
+
+/// The pixels of `a` and `b` inside `[x0, y0, x1, y1)` that differ.
+fn changed_in(a: &Rgba8, b: &Rgba8, [x0, y0, x1, y1]: [u32; 4]) -> usize {
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .filter(|&(x, y)| a.pixel(x, y) != b.pixel(x, y))
+        .count()
+}
+
+struct Scene {
+    map: Map,
+    ground: Arc<TerrainGround>,
+    world: World,
+    queue: PropQueue,
+    book: PropBook,
+    looks: Looks,
+    instancer: Instancer,
+    ghosts: GhostBook,
+    applied: Option<u64>,
+}
+
+impl Scene {
+    fn new(world: World, map: Map) -> Scene {
+        let ground = Arc::new(TerrainGround::new(&map));
+        let defs = UnitDefs::embedded();
+        let models_ron = std::fs::read_to_string(assets().join(MODELS_FILE)).unwrap();
+        let base = sf_game::looks::with_wreck_colour(Style::embedded().scaled(3.0));
+        let roster = Roster::build(&defs, &base, &icon_set(), &assets(), &models_ron, true)
+            .expect("the roster builds");
+        assert!(roster.warnings.is_empty(), "{:?}", roster.warnings);
+        let placeholders = roster.style(&base);
+        let pack = roster.pack().expect("the roles use glTF models");
+        let style = pack.style_after(&placeholders).unwrap();
+        let set = ModelSet::from_style(&placeholders)
+            .concat(&pack.set)
+            .unwrap();
+        let mut instancer = Instancer::new(placeholders, (map.width() as f32, map.height() as f32));
+        instancer.set_style_and_models(style, set);
+        instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
+        let queue = PropQueue::with_table(prop_events::table_of(&world));
+        Scene {
+            map,
+            ground,
+            world,
+            queue,
+            book: PropBook::new(),
+            looks: Looks::Roster {
+                roster: Box::new(roster),
+                crowd: Population::new(None),
+            },
+            instancer,
+            ghosts: GhostBook::new(),
+            applied: None,
+        }
+    }
+
+    /// The demo match as the game starts it: every rule, the props the mission names, the starting objects.
+    fn demo_match() -> Scene {
+        let defs = UnitDefs::embedded();
+        let def = matchplay::load(&matchplay::file_path(
+            Some(Path::new("props_demo")),
+            &assets(),
+        ))
+        .unwrap();
+        let map = Map::load(&matchplay::map_dir(&def, &assets())).unwrap();
+        let cells = map.size_in_cells();
+        let world = sf_game::playfield::make_world(
+            WorldConfig::new(def.seed).with_map_size(cells.0, cells.1),
+            &map,
+        )
+        .unwrap();
+        let world = matchplay::configure(world, &def, &defs).unwrap();
+        let mut world = matchplay::with_props(world, &def, &defs, &assets()).unwrap();
+        matchplay::schedule(&mut world, &def, &defs).unwrap();
+        world.step();
+        Scene::new(world, map)
+    }
+
+    /// The shelling scenario: no vision rules, units and props in the south-east of the map m1.
+    fn shelling() -> Scene {
+        let path = assets().join("scenarios/props_shelling.ron");
+        let world = sf_headless::scenario::Scenario::load(&path)
+            .unwrap()
+            .build_world()
+            .unwrap();
+        let map = Map::load(&assets().join("maps/m1")).unwrap();
+        Scene::new(world, map)
+    }
+
+    fn run_to(&mut self, tick: u64) {
+        while self.world.tick().0 < tick {
+            self.world.step();
+            prop_events::record(&self.world, &mut self.queue);
+        }
+    }
+
+    fn camera(&self, zoom: f64, focus: (f64, f64)) -> Camera {
+        let cfg = CameraConfig {
+            map_size: DVec2::new(f64::from(self.map.width()), f64::from(self.map.height())),
+            ..CameraConfig::default()
+        };
+        let mut c = Camera::new(cfg, W, H);
+        c.set_ground(self.ground.clone());
+        c.set_zoom(zoom);
+        c.set_focus(DVec2::new(focus.0 * 4.0, focus.1 * 4.0));
+        c
+    }
+
+    /// One frame the way the runner makes it. `props` false leaves the props out of the motions (the same
+    /// frame without them, for the comparison).
+    fn shoot(&mut self, r: &mut Renderer, cam: &Camera, props: bool) -> (Rgba8, SimSnapshot) {
+        let update = self.queue.drain();
+        if let Some(table) = &update.table {
+            self.book.install(table);
+        }
+        self.book.apply(&update.events);
+        let snap = SimSnapshot::capture(&self.world);
+        self.book.update(&snap, &self.looks);
+        self.ghosts.update(&snap, &self.looks);
+        let book = props.then_some(&self.book);
+        self.instancer.update_tick(
+            scene_motions_with(&self.looks, &snap, &self.ghosts, book).collect::<Vec<_>>(),
+        );
+        fog_view::sync_terrain(r, &snap, &mut self.applied);
+        let vp = cam.view_proj();
+        r.set_view_proj(vp);
+        let frustum = Frustum::from_view_proj(vp);
+        let eye = EyeView::from_view_proj(vp, H as f32);
+        let ground = &self.ground;
+        self.instancer.build_frame(
+            &FrameView::new(&frustum, 0.0, eye, Blend::MODELS, 1.0),
+            |x, z| ground.height(f64::from(x), f64::from(z)) as f32,
+        );
+        r.upload_units(&self.instancer);
+        (r.render_to_image().expect("render"), snap)
+    }
+}
+
+/// The match as the player starts it: the forest, the hedge row and the houses near the base stand on the
+/// ground; the trees on the far side of the map are under shroud and are not drawn.
+#[test]
+fn the_demo_match_draws_the_props_in_sight_and_not_the_unexplored_ones() {
+    let mut scene = Scene::demo_match();
+    let mut r = renderer(&scene.map);
+    // Close on the base and the forest next to it (cells 12..30, 58..78).
+    let cam = scene.camera(0.45, (22.0, 66.0));
+    let (with, snap) = scene.shoot(&mut r, &cam, true);
+    let (without, _) = scene.shoot(&mut r, &cam, false);
+    let tick = snap.tick().0;
+    save(&format!("props_demo_t{tick:05}_base.png"), &with);
+    save(
+        &format!("props_demo_t{tick:05}_base_without_props.png"),
+        &without,
+    );
+    let full = [0, 0, W, H];
+    let drawn = changed_in(&with, &without, full);
+    assert!(
+        drawn > 5_000,
+        "the props change {drawn} pixels of the base view"
+    );
+    assert!(scene.book.motions().len() > 20);
+    // The whole map: the near props are there, the far trees (cells 56..61, 8..13, under shroud) are not.
+    let cam = scene.camera(0.77, (48.0, 48.0));
+    let (with, _) = scene.shoot(&mut r, &cam, true);
+    let (without, _) = scene.shoot(&mut r, &cam, false);
+    save(&format!("props_demo_t{tick:05}_whole_map.png"), &with);
+    let at = |x: f32, y: f32| {
+        let m = ((x + 0.5) * 4.0, (y + 0.5) * 4.0);
+        let h = scene.ground.height(f64::from(m.0), f64::from(m.1)) as f32;
+        sf_render::pick::project_px(
+            &cam.view_proj(),
+            sf_render::glam::Vec3::new(m.0, h, m.1),
+            [W as f32, H as f32],
+        )
+        .map(|(p, _)| (p[0] as i32, p[1] as i32))
+        .expect("on the screen")
+    };
+    let window = |(x, y): (i32, i32), half: i32| {
+        [
+            (x - half).max(0) as u32,
+            (y - half).max(0) as u32,
+            ((x + half) as u32).min(W),
+            ((y + half) as u32).min(H),
+        ]
+    };
+    let far = changed_in(&with, &without, window(at(58.0, 10.0), 14));
+    assert_eq!(
+        far, 0,
+        "unexplored trees are not drawn ({far} pixels differ)"
+    );
+    let near = changed_in(&with, &without, window(at(21.0, 63.0), 22));
+    assert!(
+        near > 100,
+        "the forest near the base is drawn ({near} pixels)"
+    );
+}
+
+/// Siege guns shell units among trees and a house: after the shelling some props lie where they fell and the
+/// picture of the place differs from the one before it.
+#[test]
+fn shelled_props_fall_and_lie_where_they_fell() {
+    let mut scene = Scene::shelling();
+    let mut r = renderer(&scene.map);
+    let cam = scene.camera(0.2, (73.0, 83.0));
+    scene.run_to(1);
+    let (first, _) = scene.shoot(&mut r, &cam, true);
+    save("props_shelling_t00001.png", &first);
+    let mut shots = vec![first];
+    for tick in [120u64, 240, 600] {
+        scene.run_to(tick);
+        let (img, _) = scene.shoot(&mut r, &cam, true);
+        save(&format!("props_shelling_t{tick:05}.png"), &img);
+        shots.push(img);
+    }
+    let falls: usize = (0..scene.world.prop_count() as u32)
+        .filter(|&i| scene.world.prop(i).unwrap().fell.is_some())
+        .count();
+    assert!(falls >= 3, "{falls} props fell");
+    let full = [0, 0, W, H];
+    let moved = changed_in(&shots[0], &shots[3], full);
+    assert!(
+        moved > 2_000,
+        "the place looks different after the shelling: {moved} pixels"
+    );
+    // The same final tick without props in the frame: the fallen ones are in the picture too.
+    let (bare, _) = scene.shoot(&mut r, &cam, false);
+    let lying = changed_in(&shots[3], &bare, full);
+    assert!(
+        lying > 1_000,
+        "props, standing and fallen, are {lying} pixels of the last frame"
+    );
+}
