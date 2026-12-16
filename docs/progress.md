@@ -4472,7 +4472,6 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 
 * **Windows stack (WP10.1b-fix).** Since #202 debug Windows CI on `main` ran over the stack: `Scenario::build` (971 KiB frame) and `scenario::game::configure` (933 KiB) chained `World::with_*` steps by value, so each kept about a hundred 8 KiB copies of the world; together just under the 2 MiB of a test thread on Linux, over it with MSVC frames and over the 1 MiB Windows main thread of the binary. Both now go through `scenario::then` (world in a box): 91 KiB and 61 KiB, `save_game` needs 0.37 MiB instead of 2.08 MiB on Linux. Guard: `tools/sf_headless/tests/small_stack.rs` (1 MiB thread, red on f1ecadc); the binary runs its work on an 8 MiB thread. No pin moved.
 
-<<<<<<< HEAD
 ### WP11.14a: prop definitions and props file (16-12-2026)
 
 * **What was built.** Data only. `sf_data::props` (`PropDefs`, `PropsFile`), `assets/config/prop_defs.ron` (13 kinds), `assets/maps/m1/props_example.ron` (14 props, no mission names it), and the optional `props` field of `MissionDef` (default none, a file name inside the map directory). Rules and every check: `docs/rules/props.md`. Tests: `crates/sf_data/tests/props.rs`.
@@ -4572,7 +4571,7 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
   v6 models (11.12o) a `top` part could tip alone. A house that is already down when a game is loaded does not smoke (its fall tick is not saved). Not run in a game window: the pictures are the
   headless renderer's.
 * **11.14k needs a rebase** (force fire, built on #229): `PropBook`, `prop_events` and the snapshot differ from #229's `SimSnapshot::props()`; the prop id of a pick is `prop_view::prop_index_of`.
-=======
+
 ### WP15.1a note (15-12-2026)
 
 * **Map `m2`.** The second skirmish map: 112 x 112 cells, point symmetric (every cell equals its half turn, checked cell by cell), a river with two bridges between two corner bases, two ore fields per base and one neutral field per bank; `sf_game --match m2_ai`, `sf_headless tournament assets/matches/m2_duel.ron`. Generator `tools/sf_headless/examples/gen_map_m2.rs`, tests `tools/sf_headless/tests/map_m2.rs` (7) and `crates/sf_game/tests/map_m2_screenshot.rs`, overview in `docs/screenshots/wp15.1a/`. Rules and measurement: `docs/rules/match.md` "The map m2". Measured, normal v normal, 400 mirror games: the north-west site wins 220 of 369 decided (59.6 % [54.5, 64.5]), 31 undecided; so the symmetric map does not remove the lean of the AI (cause not traced; `m1` is 52.8 % NE). Gaps: no map choice in the menu (WP15.1b), the AI is not tuned for `m2`.
@@ -4645,4 +4644,3 @@ Status: built, in review (the owner's look gate). Stacked on WP11.12h (#226). `s
 * **Numbers.** Meridian 3978 / 1076 / 132 triangles, Veyran 3928 / 1016 / 154. Sheets: width 60, height 49 / 48. The two
   `set_v6` heavy-tank files are re-pinned (798,560 and 799,260 bytes); the other 14 are byte for byte unchanged.
 * **Gaps.** See the known gaps in `docs/rules/vehicle_kit.md`.
->>>>>>> origin/wp/11.12j-heavy-tank-look
