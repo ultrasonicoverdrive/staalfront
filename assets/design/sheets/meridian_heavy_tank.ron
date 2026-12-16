@@ -1,0 +1,22 @@
+// Design sheet of the Meridian heavy tank (WP11.12g, the example of the format; docs/pipeline/likeness.md).
+// Read by tools/sf_model_gen (src/v6/sheet.rs); tests/design_sheets.rs holds the generated model to it.
+//
+// This first sheet is the BASELINE: the numbers of the model as set v6 ships it today (measured, 11.12b).
+// Package 11.12h edits it from the concept image first (the concept shows about six road wheels, a taller
+// hull-to-turret step and a longer twin barrel; read them off the picture, not off this file), then
+// rebuilds the model until the test passes again.
+//
+// Lengths are ratios, never millimetres: X is the length, Z the width, Y the height of the body box
+// (the barrel subtree left out; the antenna mast is part of the height). Positions are permille of the
+// length from the centre of the box. Tolerance: ratios relative, positions absolute, counts exact.
+(
+    id: "meridian_heavy_tank",
+    concept: "factions/meridian/heavy_tank.png",
+    tolerance_permille: 50,
+    lwh: (100, 61, 49),
+    turret_x_permille: Some(-56),
+    barrel_permille: Some(411),
+    road_wheels: Some(5),
+    wheel_x_permille: Some((-347, 315)),
+    roof_pitch_deg: None,
+)

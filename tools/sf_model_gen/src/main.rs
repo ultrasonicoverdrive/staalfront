@@ -4,6 +4,9 @@
 //! `--painted` write (or check) the painted proof tank to `assets/source/vehicles_rust` (WP11.12a)
 //! and nothing else, or with `--vehicles` write (or check) the painted vehicles of set v6 to
 //! `assets/set_v6` (WP11.12b) and print their numbers.
+//! `--set v6 [--only <category>]` writes (or with `--check` compares) the categories of set v6 (WP11.12g:
+//! vehicles, structures, infantry, props) to `assets/set_v6`; `--only` picks one. The vehicles are
+//! the same bytes as `--vehicles` writes.
 //! Deterministic: running it twice changes nothing.
 
 use std::path::PathBuf;
@@ -15,20 +18,32 @@ fn main() -> ExitCode {
     let mut painted = false;
     let mut vehicles = false;
     let mut dir = None;
-    for arg in std::env::args().skip(1) {
+    let mut set = None;
+    let mut only = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--set" => set = args.next(),
+            "--only" => only = args.next(),
             "--check" => check = true,
             "--table" => table = true,
             "--painted" => painted = true,
             "--vehicles" => vehicles = true,
             "-h" | "--help" => {
                 println!(
-                    "usage: sf_model_gen [<output dir, default assets/set_v5>] [--check] [--table] [--painted] [--vehicles]"
+                    "usage: sf_model_gen [<output dir, default assets/set_v5>] [--check] [--table] [--painted] [--vehicles] [--set v6 [--only vehicles|structures|infantry|props]]"
                 );
                 return ExitCode::SUCCESS;
             }
             other => dir = Some(PathBuf::from(other)),
         }
+    }
+    if let Some(set) = set {
+        return run_set(&set, only.as_deref(), dir, check);
+    }
+    if only.is_some() {
+        eprintln!("--only needs --set v6");
+        return ExitCode::FAILURE;
     }
     if table {
         for m in sf_model_gen::set::all() {
@@ -139,6 +154,49 @@ fn main() -> ExitCode {
                 eprintln!("{}: {e}", path.display());
                 return ExitCode::FAILURE;
             }
+        }
+    }
+    if stale > 0 {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// `--set <name> [--only <category>]`: only set v6 exists beyond the default set v5.
+fn run_set(set: &str, only: Option<&str>, dir: Option<PathBuf>, check: bool) -> ExitCode {
+    use sf_model_gen::v6;
+    if set != "v6" {
+        eprintln!("unknown set `{set}`, expected v6");
+        return ExitCode::FAILURE;
+    }
+    let only = match only.map(v6::Category::parse).transpose() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let dir = dir.unwrap_or_else(|| PathBuf::from(v6::DIR));
+    let files = v6::files(only);
+    if files.is_empty() {
+        println!("nothing to do: that category of set v6 has no model yet");
+    }
+    let mut stale = 0;
+    for (name, bytes) in files {
+        let path = dir.join(&name);
+        if check {
+            if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+                println!("out of date: {}", path.display());
+                stale += 1;
+            }
+        } else if let Err(e) =
+            std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &bytes))
+        {
+            eprintln!("{}: {e}", path.display());
+            return ExitCode::FAILURE;
+        } else {
+            println!("wrote {} ({} bytes)", path.display(), bytes.len());
         }
     }
     if stale > 0 {
