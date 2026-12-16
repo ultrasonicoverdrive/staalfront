@@ -757,7 +757,7 @@ fn a_crushable_prop_is_passable_to_its_classes_at_their_speed() {
         Cost::Speed(1000),
         "infantry walk through"
     );
-    // The fence: both vehicle classes, at 900.
+    // The fence: both vehicle classes, at 900 thousandths.
     assert_eq!(ground_cost(&w, TRACKED, 3, 8), Cost::Speed(900));
     assert_eq!(ground_cost(&w, WHEELED, 3, 8), Cost::Speed(900));
     // A pine is crushed by nobody.
