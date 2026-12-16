@@ -18,11 +18,12 @@ use common::saves::*;
 /// standing: their kinds lose all their hit points to the first crusher (measured: first damage and first fall are
 /// both in tick 48, and no tick has a hurt prop that stands); the unit tests of `props/tests.rs` save a half crushed
 /// one.
-const SCENARIOS: [(&str, &[Claim]); 4] = [
+const SCENARIOS: [(&str, &[Claim]); 5] = [
     ("props_shelling", &[PROP_HURT, PROP_FELL, PROJECTILES]),
     ("props_order", &[PROP_HURT, PROP_FELL, PROJECTILES]),
     ("props_crush", &[PROP_FELL]),
     ("props_crush_order", &[PROP_FELL]),
+    ("props_force_fire", &[PROP_HURT, PROP_FELL, PROJECTILES]),
 ];
 
 fn claims_of(name: &str) -> &'static [Claim] {
@@ -56,12 +57,13 @@ scenario_tests! {
     props_order_continues_through_saves, props_order_restores_after_every_tick_at_first => "props_order",
     props_crush_continues_through_saves, props_crush_restores_after_every_tick_at_first => "props_crush",
     props_crush_order_continues_through_saves, props_crush_order_restores_after_every_tick_at_first => "props_crush_order",
+    props_force_fire_continues_through_saves, props_force_fire_restores_after_every_tick_at_first => "props_force_fire",
 }
 
 /// A save after every tick of every props scenario, to the end and its pin: every save restores, every resave is
 /// the save. Slow in a debug build; run in release.
 #[test]
-#[ignore = "every tick of four scenarios: run in release"]
+#[ignore = "every tick of five scenarios: run in release"]
 fn every_props_scenario_restores_after_every_tick() {
     for (name, claims) in SCENARIOS {
         let last = run_through_saves(name, 1, claims).unwrap_or_else(|e| panic!("{name}: {e}"));

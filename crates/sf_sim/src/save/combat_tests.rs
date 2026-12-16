@@ -12,7 +12,6 @@ use super::*;
 use crate::destruction::{DestructionConfig, Tally, WreckKind};
 use crate::movement::{ClassCosts, Cost, MovementTable};
 use crate::orders::{GuardTarget, Order};
-use crate::projectiles::Target;
 use crate::targeting::TargetingConfig;
 use crate::terrain::{Terrain, TerrainDef, TerrainFlags, TerrainId};
 use crate::units::{Footprint, UnitStats, UnitTable};
@@ -776,9 +775,6 @@ fn corruptions() -> Vec<Case> {
         }),
         (SHOT, Need::Shot(ProjectileKind::Straight), |w| {
             shell_mut(w, ProjectileKind::Straight).weapon = GUN
-        }),
-        (SHOT, Need::Shot(ProjectileKind::Straight), |w| {
-            shell_mut(w, ProjectileKind::Straight).target = Target::Point;
         }),
         (SHOT, Need::Shot(ProjectileKind::Arc), |w| {
             shell_mut(w, ProjectileKind::Arc).aim = p(65, 3)

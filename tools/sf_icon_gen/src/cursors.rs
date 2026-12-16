@@ -63,7 +63,7 @@ pub struct CursorSpec {
 }
 
 /// Every cursor of the set, in the order of `CursorKind` in `sf_game`.
-pub const NAMES: [&str; 26] = [
+pub const NAMES: [&str; 28] = [
     "select",
     "inspect",
     "move",
@@ -90,6 +90,8 @@ pub const NAMES: [&str; 26] = [
     "place",
     "rally",
     "rally_clear",
+    "force_fire",
+    "force_fire_prop",
 ];
 
 /// The specs of the whole set.
@@ -200,6 +202,59 @@ fn art(name: &str) -> Art {
                         bar(-5.0, 0.0, -13.0, 0.0, 1.6),
                     ]),
                     RED,
+                ),
+            ],
+            hotspot: MIDDLE,
+        },
+        // Force fire on the ground (WP11.14k): the crosshair of an attack in yellow with a square in the middle.
+        "force_fire" => Art {
+            layers: vec![
+                (ring(0.0, 0.0, 9.0, 6.4), YELLOW),
+                (
+                    union(vec![
+                        bar(0.0, 5.0, 0.0, 13.0, 1.6),
+                        bar(0.0, -5.0, 0.0, -13.0, 1.6),
+                        bar(5.0, 0.0, 13.0, 0.0, 1.6),
+                        bar(-5.0, 0.0, -13.0, 0.0, 1.6),
+                    ]),
+                    YELLOW,
+                ),
+                (
+                    polygon(&[(-2.2, 2.2), (2.2, 2.2), (2.2, -2.2), (-2.2, -2.2)]),
+                    RED,
+                ),
+            ],
+            hotspot: MIDDLE,
+        },
+        // Force fire on a prop (WP11.14k): the same, with a frame round it, as a box to be broken.
+        "force_fire_prop" => Art {
+            layers: vec![
+                (ring(0.0, 0.0, 9.0, 6.4), YELLOW),
+                (
+                    union(vec![
+                        bar(0.0, 5.0, 0.0, 13.0, 1.6),
+                        bar(0.0, -5.0, 0.0, -13.0, 1.6),
+                        bar(5.0, 0.0, 13.0, 0.0, 1.6),
+                        bar(-5.0, 0.0, -13.0, 0.0, 1.6),
+                    ]),
+                    YELLOW,
+                ),
+                (
+                    polygon(&[(-2.2, 2.2), (2.2, 2.2), (2.2, -2.2), (-2.2, -2.2)]),
+                    RED,
+                ),
+                (
+                    union(vec![
+                        bar(-11.0, 11.0, -6.0, 11.0, 1.4),
+                        bar(-11.0, 11.0, -11.0, 6.0, 1.4),
+                        bar(11.0, 11.0, 6.0, 11.0, 1.4),
+                        bar(11.0, 11.0, 11.0, 6.0, 1.4),
+                        bar(-11.0, -11.0, -6.0, -11.0, 1.4),
+                        bar(-11.0, -11.0, -11.0, -6.0, 1.4),
+                        bar(11.0, -11.0, 6.0, -11.0, 1.4),
+                        bar(11.0, -11.0, 11.0, -6.0, 1.4),
+                    ]),
+                    ORANGE,
                 ),
             ],
             hotspot: MIDDLE,
@@ -507,7 +562,7 @@ mod tests {
         let mut names = NAMES.to_vec();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 26);
+        assert_eq!(names.len(), 28);
         for (name, ..) in DIRECTIONS {
             assert!(NAMES.contains(&name), "{name}");
         }

@@ -335,3 +335,185 @@ fn the_order_of_the_props_file_changes_nothing_that_is_crushed() {
         parse_checksum(CRUSH_ORDER_EXPECTED).unwrap()
     );
 }
+
+// ---- WP11.14k: force fire (`props_force_fire`) ----
+
+use sf_sim::{Command, Order, PlayerId};
+
+/// Runs `props_force_fire` and returns, per prop index, the tick it fell in, with the killer slot.
+fn force_fire_falls(w: &mut World, ticks: u32) -> Vec<(u32, u64, Option<u32>)> {
+    let mut falls = Vec::new();
+    for _ in 0..ticks {
+        w.step();
+        let report = w.prop_report().unwrap();
+        for f in &report.fell {
+            falls.push((f.index, report.tick.0, f.killer.map(|k| k.index())));
+        }
+    }
+    falls
+}
+
+const FORCE_FIRE_EXPECTED: &str =
+    include_str!("../../../assets/scenarios/props_force_fire.expected");
+
+/// The order of the unit in slot `slot` of the world.
+fn order(w: &World, slot: u32) -> Option<Order> {
+    w.order_of(EntityId::new(slot, 0))
+}
+
+#[test]
+fn the_force_fire_scenario_is_pinned() {
+    check("props_force_fire", FORCE_FIRE_EXPECTED);
+}
+
+#[test]
+fn force_fire_fells_props_by_their_own_percentages_and_credits_the_shooter() {
+    let mut w = world("props_force_fire");
+    let falls = force_fire_falls(&mut w, 600);
+    // Slot 1 the light tank (a cannon, pine), 2 the siege gun (hedge in one shell, then the sapling by a ground
+    // order), 3 the rifleman (a fence, 40 percent of 6 a bullet): each credited with its own prop.
+    assert_eq!(
+        falls,
+        vec![
+            (1, 29, Some(2)),
+            (4, 126, Some(2)),
+            (0, 214, Some(1)),
+            (2, 281, Some(3))
+        ]
+    );
+    // The orders end with the props, and the ground order never ends by itself.
+    assert_eq!(order(&w, 1), Some(Order::Idle));
+    assert_eq!(order(&w, 3), Some(Order::Idle));
+    assert!(matches!(order(&w, 2), Some(Order::AttackGround(_))));
+    // The rock took the order of tick 150 for nothing, the pine nobody shot at stands whole.
+    assert_eq!(prop_at(&w, 72, 86).fell, None);
+    let pine = prop_at(&w, 60, 70);
+    assert_eq!((pine.fell, pine.hp), (None, 120));
+    // The hedge fell away from the gun (west of it): step 0.
+    assert_eq!(prop_at(&w, 70, 90).fell, Some(0));
+}
+
+#[test]
+fn an_order_at_a_prop_that_cannot_be_hurt_or_does_not_exist_changes_nothing() {
+    let mut w = world("props_force_fire");
+    for _ in 0..151 {
+        w.step();
+    }
+    // Tick 150 ordered the light tank at the rock (prop 3): refused, it still shoots the pine (prop 0).
+    match order(&w, 1) {
+        Some(Order::AttackProp { index, .. }) => assert_eq!(index, 0),
+        other => panic!("{other:?}"),
+    }
+    // An index past the end, and a prop that fell, are refused too.
+    let tank = vec![EntityId::new(1, 0)];
+    let at = w.tick();
+    for prop in [99, 1] {
+        w.schedule(
+            at,
+            sf_sim::PlayerId(0),
+            sf_sim::Command::Order {
+                ids: tank.clone(),
+                order: Order::AttackProp {
+                    index: prop,
+                    at: sf_math::Vec2::ZERO,
+                    edge: sf_math::Fx::ZERO,
+                },
+                queued: false,
+            },
+        )
+        .unwrap();
+    }
+    let report = w.step();
+    assert_eq!(report.commands_ignored, 2);
+    assert!(matches!(
+        order(&w, 1),
+        Some(Order::AttackProp { index: 0, .. })
+    ));
+}
+
+#[test]
+fn the_sender_cannot_give_a_force_fire_order_another_aim_than_the_props() {
+    let mut w = world("props_force_fire");
+    let at = w.tick();
+    w.schedule(
+        at,
+        sf_sim::PlayerId(0),
+        sf_sim::Command::Order {
+            ids: vec![EntityId::new(1, 0)],
+            order: Order::AttackProp {
+                index: 0,
+                at: sf_math::Vec2::from_ints(1, 1),
+                edge: sf_math::Fx::from_int(40),
+            },
+            queued: false,
+        },
+    )
+    .unwrap();
+    w.step();
+    // The pine stands on (70, 84): its middle is half a cell further, its edge half a cell.
+    assert_eq!(
+        order(&w, 1),
+        Some(Order::AttackProp {
+            index: 0,
+            at: sf_math::Vec2::new(
+                sf_math::Fx::from_ratio(141, 2),
+                sf_math::Fx::from_ratio(169, 2)
+            ),
+            edge: sf_math::Fx::from_ratio(1, 2),
+        })
+    );
+}
+
+/// The record of a game and the replay of a save carry commands as `ExactCommand` text: the force-fire orders go through it
+/// to the last bit, and a world fed the round-tripped commands ends on the checksum of the world fed the originals.
+#[test]
+fn the_force_fire_orders_survive_the_record_and_replay_the_same_world() {
+    use sf_headless::scenario::ExactCommand;
+    let aim = (
+        sf_math::Vec2::new(
+            sf_math::Fx::from_raw(70 * 65_536 + 32_768),
+            sf_math::Fx::from_raw(84 * 65_536 + 32_769),
+        ),
+        sf_math::Fx::from_raw(32_768),
+    );
+    let commands = [
+        Command::Order {
+            ids: vec![EntityId::new(1, 0)],
+            order: Order::AttackGround(aim.0),
+            queued: true,
+        },
+        Command::Order {
+            ids: vec![EntityId::new(1, 0)],
+            order: Order::AttackProp {
+                index: 0,
+                at: aim.0,
+                edge: aim.1,
+            },
+            queued: false,
+        },
+    ];
+    let through_text = |c: &Command| -> Command {
+        let text = ron::to_string(&ExactCommand::from_command(c)).unwrap();
+        ron::from_str::<ExactCommand>(&text).unwrap().to_command()
+    };
+    for c in &commands {
+        assert_eq!(&through_text(c), c);
+    }
+    let run = |round_trip: bool| {
+        let mut w = world("props_force_fire");
+        for (k, c) in commands.iter().enumerate() {
+            let c = if round_trip {
+                through_text(c)
+            } else {
+                c.clone()
+            };
+            w.schedule(sf_sim::Tick(1 + 10 * k as u64), PlayerId(0), c)
+                .unwrap();
+        }
+        for _ in 0..300 {
+            w.step();
+        }
+        w.checksum()
+    };
+    assert_eq!(run(false), run(true));
+}

@@ -4570,4 +4570,15 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
   still not drawn in the icon zoom. The tipped tree is the whole standing model (its crown and trunk tip together), so the lying trunk that replaces it is a different, smaller picture; with the
   v6 models (11.12o) a `top` part could tip alone. A house that is already down when a game is loaded does not smoke (its fall tick is not saved). Not run in a game window: the pictures are the
   headless renderer's.
-* **11.14k needs a rebase** (force fire, built on #229): `PropBook`, `prop_events` and the snapshot differ from #229's `SimSnapshot::props()`; the prop id of a pick is `prop_view::prop_index_of`.
+
+### WP11.14k: force fire on props with ctrl (16-12-2026)
+
+* **What was built.** Sim: orders `AttackGround(point)` (tag 9) and `AttackProp { index, at, edge }` (tag 10); a shot at a point (instant weapons go off there, projectiles fly there
+  with a point target, turrets turn to it); a shot aimed at a point that goes off there hurts the standing prop under it even without a splash; the world fills the aim of a prop
+  order from the prop and refuses an unhurtable or missing one; the order ends when the prop fell; save/restore of both orders. Game: action `OrderForceFire` (ctrl, held, shared with
+  `GroupAssign`), cursors `ForceFire` and `ForceFireProp` (two new PNGs), `Hover::look_up_prop`, `PropBook::prop_at`. Headless: `OrderAttackGround`, `OrderAttackProp`, `ExactOrder`
+  variants. New pinned scenario `props_force_fire` (also through the save runs). Rules: `docs/rules/props.md` ("Force fire"), `orders.md`, `cursor.md`.
+* **Pins.** Every earlier `.expected`, `golden.rs` constant and save pin is unchanged (`props_shelling`, `props_order`, `props_crush*` re-run in this branch). New: `props_force_fire`.
+  Deliberately changed test, not a pin: the save corruption case "a straight shell with a point target" is removed (a point target is now legal for every projectile kind).
+* **Gaps.** No friendly-fire warning; the AI never force fires; a point shot has no direct victim, so a weapon without a splash does not hurt units under the point; no sound or
+  effect for the prop being hit beyond the existing shot and impact events (WP11.14j).

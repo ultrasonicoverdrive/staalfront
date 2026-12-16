@@ -339,6 +339,7 @@ fn a_mixed_selection_orders_the_units_and_rallies_the_factories_to_the_same_cell
     let queue = Modifiers {
         queue: true,
         attack_move: false,
+        force_fire: false,
     };
     assert_eq!(s.with(&sel, &hover, queue), CursorKind::Queue);
     assert_eq!(
@@ -349,6 +350,7 @@ fn a_mixed_selection_orders_the_units_and_rallies_the_factories_to_the_same_cell
     let fight = Modifiers {
         queue: false,
         attack_move: true,
+        force_fire: false,
     };
     assert_eq!(s.with(&sel, &hover, fight), CursorKind::AttackMove);
     assert_eq!(
@@ -460,7 +462,11 @@ fn the_cursor_and_the_commands_of_a_right_click_never_disagree() {
         for hover in &hovers {
             for queue in [false, true] {
                 for attack_move in [false, true] {
-                    let mods = Modifiers { queue, attack_move };
+                    let mods = Modifiers {
+                        queue,
+                        attack_move,
+                        force_fire: false,
+                    };
                     let kind = s.with(sel, hover, mods);
                     let unit = commands::right_click(&snap, sel, hover, mods);
                     let sent = commands::rally_clicks(&snap, sel, hover, mods);
@@ -553,7 +559,8 @@ fn the_rally_cursors_give_no_unit_order_and_have_names_and_pictures() {
             kind,
             Modifiers {
                 queue: true,
-                attack_move: false
+                attack_move: false,
+                force_fire: false,
             }
         ));
     }

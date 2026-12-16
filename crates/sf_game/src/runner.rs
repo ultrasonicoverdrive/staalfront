@@ -1490,6 +1490,8 @@ fn order_text(order: sf_sim::Order, world: &SimSnapshot) -> String {
         Order::Scatter => "scatter".to_owned(),
         Order::HoldPosition => "hold position".to_owned(),
         Order::Pursue(id) => format!("engage {}", id_text(id)),
+        Order::AttackGround(p) => format!("force fire at {}", point(p)),
+        Order::AttackProp { index, .. } => format!("force fire at prop {index}"),
     }
 }
 
@@ -1796,14 +1798,14 @@ impl Runner {
                         .ground_point(DVec2::new(f64::from(x), f64::from(y)))
                 })
                 .map(|g| vec2_metres_to_cells([g.x as f32, g.y as f32])),
+            prop: None,
             edges: ctx.actions().edges(),
         };
-        self.cursor_kind = cursor::cursor_context(
-            &self.snap,
-            &self.selection,
-            &self.hover,
-            Modifiers::from_actions(ctx.actions()),
-        );
+        // The prop under the mouse is looked up only while force fire is held (WP11.14k): a scan of the props.
+        let modifiers = Modifiers::from_actions(ctx.actions());
+        self.hover.look_up_prop(&self.snap, &self.props, modifiers);
+        self.cursor_kind =
+            cursor::cursor_context(&self.snap, &self.selection, &self.hover, modifiers);
         // A mode of the sidebar shows what a click will do (WP6.6): the spanner or the coin over a
         // structure it can act on, the forbidden sign elsewhere; the scroll arrows of the screen
         // edge still win, as in every row of `cursor.md`.

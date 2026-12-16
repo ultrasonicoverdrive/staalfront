@@ -47,6 +47,9 @@
         // Held: a right-click on the ground attack-moves instead of moving
         // (WP3.5). A is the camera's pan left, so the modifier is F.
         OrderAttackMove: [(trigger: Key(KeyF))],
+        // Held: a right-click on the ground or on a prop is force fire (WP11.14k, decision G-D1). Ctrl is also the
+        // group-assign key; that one is read with a number key, this one with a right-click.
+        OrderForceFire: [(trigger: Key(ControlLeft)), (trigger: Key(ControlRight))],
         // Building (WP6.2). B chooses the next structure to build and, after the last
         // one, none; with one chosen the ghost follows the cursor, the select button
         // (left) places it and the order button (right) puts it away.

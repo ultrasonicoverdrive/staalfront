@@ -11,6 +11,8 @@
         "capture": (file: "capture.png", hotspot: (16, 16)),
         "deploy": (file: "deploy.png", hotspot: (16, 16)),
         "enter": (file: "enter.png", hotspot: (16, 16)),
+        "force_fire": (file: "force_fire.png", hotspot: (16, 16)),
+        "force_fire_prop": (file: "force_fire_prop.png", hotspot: (16, 16)),
         "guard": (file: "guard.png", hotspot: (16, 16)),
         "harvest": (file: "harvest.png", hotspot: (16, 16)),
         "infiltrate": (file: "infiltrate.png", hotspot: (16, 16)),

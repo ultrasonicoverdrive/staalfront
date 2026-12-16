@@ -1,0 +1,26 @@
+// Force fire on props and on the ground (WP11.14k, docs/rules/props.md) on the map m1. Player 0's light tank, siege
+// gun and rifleman are ordered to fire at props (OrderAttackProp) and, from tick 100, the siege gun at a cell
+// (OrderAttackGround): a cannon shell, a howitzer shell and a rifle bullet all hurt the prop by its own
+// percentages, the order ends when the prop has fallen, an order at the indestructible rock does nothing and the
+// prop nobody fires at stays. tools/sf_headless/tests/props.rs asserts all of it. The checksum has section `p`.
+//
+// `unit_defs` names a FROZEN copy (`props_force_fire_defs`: the files of `props_shelling_defs`, a new props file and mission).
+Scenario(
+    name: "props_force_fire",
+    seed: 1116,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("props_force_fire_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    destruction: true,
+    ticks: 600,
+    commands: [
+        (tick: 1, player: 0, command: OrderAttackProp(ids: [Id(1, 0)], prop: 0)),
+        (tick: 1, player: 0, command: OrderAttackProp(ids: [Id(2, 0)], prop: 1)),
+        (tick: 1, player: 0, command: OrderAttackProp(ids: [Id(3, 0)], prop: 2)),
+        (tick: 100, player: 0, command: OrderAttackGround(ids: [Id(2, 0)], target: (66, 92))),
+        (tick: 150, player: 0, command: OrderAttackProp(ids: [Id(1, 0)], prop: 3)),
+    ],
+)

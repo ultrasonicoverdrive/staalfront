@@ -256,6 +256,26 @@ impl PropBook {
         self.rows.is_empty()
     }
 
+    /// The prop that stands on the cell under `point` and can be hurt (WP11.14k): its index. A fallen prop, an
+    /// indestructible one (no hit points) and one the local player has not explored are not there for a force-fire
+    /// click. Props are never picked as units (they are `inert`), so this is the one lookup of the game. It reads the
+    /// book's own rows, as the picture does.
+    pub fn prop_at(&self, snap: &SimSnapshot, point: Vec2) -> Option<u32> {
+        let cell = snap.cell_at(point)?;
+        self.rows
+            .iter()
+            .position(|r| {
+                r.fell.is_none()
+                    && r.hp > 0
+                    && cell.x >= r.cell.x
+                    && cell.y >= r.cell.y
+                    && cell.x < r.cell.x + u32::from(r.footprint.0)
+                    && cell.y < r.cell.y + u32::from(r.footprint.1)
+                    && (snap.fog_version().is_none() || best_visibility(snap, r) != Visibility::Shroud)
+            })
+            .map(|i| i as u32)
+    }
+
     /// What the local player has seen of prop `index`.
     pub fn seen_of(&self, index: u32) -> Option<Seen> {
         self.seen.get(index as usize).copied()

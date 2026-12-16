@@ -831,6 +831,25 @@ impl World {
         self.arsenal.splashes = splashes;
     }
 
+    /// Ends the current order of every unit that is force-firing at a prop that is no longer standing
+    /// (WP11.14k): the next order of its queue starts, or it stands idle.
+    fn end_fallen_prop_orders(&mut self, tick: Tick) {
+        let Some(props) = self.props.as_deref() else {
+            return;
+        };
+        let (pos_min, pos_max) = self.pos_range();
+        for i in 0..self.entities.len() {
+            if !self.entities.alive[i] {
+                continue;
+            }
+            if let Order::AttackProp { index, .. } = self.entities.order[i]
+                && props.aim_of(index as usize).is_none()
+            {
+                orders::finish(&mut self.entities, i, tick, (pos_min, pos_max));
+            }
+        }
+    }
+
     /// The death stage of the props (WP11.14b): the props at zero fall, their cells block nothing any more
     /// and the route planner refreshes them.
     pub(crate) fn reap_props(&mut self, tick: Tick) {
@@ -1732,6 +1751,9 @@ impl World {
             self.harvest = Some(harvest);
         }
 
+        // A force-fire order at a prop that has fallen ends (WP11.14k), before the units walk.
+        self.end_fallen_prop_orders(tick);
+
         // The path service first: it gives the requests of units that asked
         // earlier their routes (within the budget), going round the slots.
         self.pathing.serve(&mut self.entities, &self.units);
@@ -2234,6 +2256,14 @@ impl World {
                     && self.live_index(victim).is_some()
                     && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
+            // Force fire (WP11.14k): a unit with a weapon; a prop only while it stands.
+            Order::AttackGround(_) => {
+                orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
+            }
+            Order::AttackProp { index, at, edge } => {
+                self.props.as_deref().and_then(|p| p.aim_of(index as usize)) == Some((at, edge))
+                    && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
+            }
         }
     }
 
@@ -2262,6 +2292,17 @@ impl World {
                     Order::AttackMove(p) => Order::AttackMove(p.clamp(pos_min, pos_max)),
                     Order::Guard(GuardTarget::Point(p)) => {
                         Order::Guard(GuardTarget::Point(p.clamp(pos_min, pos_max)))
+                    }
+                    Order::AttackGround(p) => Order::AttackGround(p.clamp(pos_min, pos_max)),
+                    // The aim comes from the prop, never from the sender (WP11.14k): a prop that is gone, an
+                    // indestructible one or an index past the end changes nothing.
+                    Order::AttackProp { index, .. } => {
+                        let Some((at, edge)) =
+                            self.props.as_deref().and_then(|p| p.aim_of(index as usize))
+                        else {
+                            return false;
+                        };
+                        Order::AttackProp { index, at, edge }
                     }
                     other => other,
                 };
