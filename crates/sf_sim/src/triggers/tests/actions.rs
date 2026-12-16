@@ -287,7 +287,7 @@ fn all_destroyed_looks_in_the_tick_after_a_destroy() {
 /// Trigger 0 forces 1 and 2 before it sets `v0 = 1`; the forced ones run after all of 0's actions,
 /// in queue order (1 sets 10, 2 adds 5) give 15; trigger 1 forces 2 and itself, 2 forces 1: a cycle,
 /// each fires once in the pass. 1 is `Once` and is done; 2 is a persistent `Always` that was forced
-/// in tick 3 and is not evaluated again in that pass: it fires by itself from tick 4 on.
+/// in tick 3 and does not fire again in that pass: it fires by itself from tick 4 on.
 #[test]
 fn force_trigger_runs_after_the_forcing_trigger_once_per_pass() {
     let mut w = plain(rules(
@@ -354,6 +354,63 @@ fn a_trigger_that_forces_itself_fires_once_per_tick() {
         )],
     );
     assert_eq!(fires(r, 0, 5), vec![0, 1, 2, 3, 4]);
+}
+
+/// A persistent `Destroyed(0)` trigger that is forced in the tick its event becomes true fires
+/// once: its events are still looked at in that pass, so the next pass sees no new edge.
+#[test]
+fn a_forced_trigger_keeps_its_levels_and_gives_no_second_edge() {
+    let mut w = arena(vec![
+        at(20, &[Action::Destroy(0)]),
+        at(21, &[Action::ForceTrigger(2)]),
+        trig(
+            Lifetime::Persistent,
+            &[Event::Destroyed(0)],
+            &[],
+            &[add(0, 1)],
+        ),
+    ]);
+    run_to(&mut w, 30);
+    assert_eq!(w.trigger_variables(), &[1, 0]);
+    assert_eq!(w.trigger_fired(2), Some(1));
+}
+
+/// The same with `AllDestroyed(1)`: player 1's barn goes at tick 20, the trigger is forced at 21
+/// (the tick of the look), and an unrelated death at tick 30 (player 0's barn) does not fire it.
+#[test]
+fn a_forced_all_destroyed_trigger_does_not_fire_on_a_later_death() {
+    let barn = |owner| NamedObject {
+        owner,
+        kind: BARN,
+        cell: Cell::new(20, 20),
+        is_structure: true,
+    };
+    let mut b0 = barn(P0);
+    b0.cell = Cell::new(5, 5);
+    let r = TriggerRules::new(
+        vec![],
+        vec![barn(P1), b0],
+        vec![0],
+        vec![
+            at(20, &[Action::Destroy(0)]),
+            at(21, &[Action::ForceTrigger(2)]),
+            trig(
+                Lifetime::Persistent,
+                &[Event::AllDestroyed(P1)],
+                &[],
+                &[add(0, 1)],
+            ),
+            at(30, &[Action::Destroy(1)]),
+        ],
+    )
+    .unwrap();
+    let mut w = ot::fresh_for(None, ot::RULES).with_triggers(r).unwrap();
+    ot::place(&mut w, 0, BARN, P1, 20, 20);
+    ot::place(&mut w, 0, BARN, P0, 5, 5);
+    run_to(&mut w, 40);
+    assert!(!w.is_alive(w.trigger_object(1).unwrap()));
+    assert_eq!(w.trigger_fired(2), Some(1));
+    assert_eq!(w.trigger_variables(), &[1]);
 }
 
 // ---- Message and CameraTo -----------------------------------------------------------------------
