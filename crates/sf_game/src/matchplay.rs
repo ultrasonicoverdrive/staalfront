@@ -131,6 +131,39 @@ pub fn configure(world: World, def: &MissionDef, defs: &UnitDefs) -> Result<Worl
     playfield::with_match(world, def, defs)
 }
 
+/// The props of the match (WP11.14e, `docs/rules/props.md`): `None` when the mission names no props file, else the
+/// props file `<assets>/maps/<map>/<props>` checked against the shipped `prop_defs.ron`, the unit classes of `defs`
+/// and the map size `cells`, as the simulation's rules (`sf_bridge::prop_rules`, the bridge `sf_headless` uses).
+pub fn prop_rules(
+    def: &MissionDef,
+    defs: &UnitDefs,
+    assets: &Path,
+    cells: (u32, u32),
+) -> Result<Option<sf_sim::props::PropRules>, String> {
+    let Some(name) = &def.props else {
+        return Ok(None);
+    };
+    let path = map_dir(def, assets).join(name);
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read props file {}: {e}", path.display()))?;
+    let file = sf_data::props::PropsFile::from_ron(&text)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    sf_bridge::prop_rules(&sf_data::props::PropDefs::embedded(), &file, defs, cells)
+        .map(Some)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// `world` with the props of [`prop_rules`] (WP11.14e), or as it is for `None`. Call it after [`configure`], before
+/// the first tick.
+pub fn with_props(world: World, props: Option<sf_sim::props::PropRules>) -> Result<World, String> {
+    match props {
+        Some(rules) => world
+            .with_props(rules)
+            .map_err(|e| format!("props refused: {e}")),
+        None => Ok(world),
+    }
+}
+
 /// The computer opponents of the match (WP9.1d), ascending by player id: one `sf_ai::Ai` for every player
 /// whose controller is `Ai`, made by the loader `sf_headless` uses for the AIs of a scenario too
 /// (`sf_ai::match_ais`, WP9.5a, which uses `sf_ai::make_ai`: the profile text is checked, resolved for the player's faction against the unit

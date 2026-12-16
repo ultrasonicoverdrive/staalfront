@@ -1,0 +1,45 @@
+// How the map props are drawn in the game (WP11.14e, docs/rules/props.md). Read by sf_game::prop_looks, compiled into
+// the game, checked when it is parsed: every kind of assets/config/prop_defs.ron has exactly one entry, every colour
+// named is listed, every size is 1 to 5000 centimetres. Presentation only: nothing here reaches the simulation.
+//
+// Placeholders until the prop models come (11.14i/j): each look is a primitive of the instancer (Cube, Cylinder,
+// Cone) of `size_cm` (x along the prop's facing, height, z across), standing on the middle of the footprint.
+// `down` is what a prop that fell leaves (its `leaves` in prop_defs.ron), drawn turned the way it fell; `None` draws
+// nothing. A fallen trunk lies along its x, so it points the way the tree fell.
+(
+    // The colours (sRGB) the looks name, appended to the instancer's palette after the ghost colour.
+    colours: [
+        (id: "foliage", srgb: (62, 84, 48)),
+        (id: "hedge", srgb: (70, 92, 52)),
+        (id: "wood", srgb: (104, 82, 58)),
+        (id: "sand", srgb: (150, 134, 100)),
+        (id: "stone", srgb: (128, 124, 116)),
+        (id: "plaster", srgb: (156, 134, 108)),
+        (id: "rock", srgb: (104, 100, 94)),
+        (id: "steel", srgb: (78, 78, 80)),
+    ],
+    props: [
+        (id: "sapling", standing: (shape: Cone, size_cm: (160, 320, 160), colour: "foliage"),
+            down: Some((shape: Cube, size_cm: (260, 30, 30), colour: "wood"))),
+        (id: "pine", standing: (shape: Cone, size_cm: (320, 900, 320), colour: "foliage"),
+            down: Some((shape: Cube, size_cm: (800, 50, 50), colour: "wood"))),
+        (id: "broadleaf", standing: (shape: Cylinder, size_cm: (360, 700, 360), colour: "foliage"),
+            down: Some((shape: Cube, size_cm: (650, 60, 60), colour: "wood"))),
+        (id: "hedge", standing: (shape: Cube, size_cm: (400, 150, 120), colour: "hedge"),
+            down: Some((shape: Cube, size_cm: (400, 30, 140), colour: "hedge"))),
+        (id: "fence", standing: (shape: Cube, size_cm: (400, 100, 20), colour: "wood"),
+            down: Some((shape: Cube, size_cm: (400, 15, 40), colour: "wood"))),
+        (id: "sandbag_wall", standing: (shape: Cube, size_cm: (400, 90, 80), colour: "sand"),
+            down: Some((shape: Cube, size_cm: (400, 25, 130), colour: "sand"))),
+        (id: "stone_wall", standing: (shape: Cube, size_cm: (400, 150, 60), colour: "stone"),
+            down: Some((shape: Cube, size_cm: (400, 40, 150), colour: "stone"))),
+        (id: "house_small", standing: (shape: Cube, size_cm: (750, 550, 750), colour: "plaster"),
+            down: Some((shape: Cube, size_cm: (780, 120, 780), colour: "stone"))),
+        (id: "house_large", standing: (shape: Cube, size_cm: (1150, 650, 750), colour: "plaster"),
+            down: Some((shape: Cube, size_cm: (1180, 150, 780), colour: "stone"))),
+        (id: "rock_small", standing: (shape: Cube, size_cm: (300, 200, 300), colour: "rock"), down: None),
+        (id: "rock_large", standing: (shape: Cube, size_cm: (700, 400, 700), colour: "rock"), down: None),
+        (id: "cliff", standing: (shape: Cube, size_cm: (780, 600, 380), colour: "rock"), down: None),
+        (id: "tank_trap", standing: (shape: Cone, size_cm: (200, 150, 200), colour: "steel"), down: None),
+    ],
+)

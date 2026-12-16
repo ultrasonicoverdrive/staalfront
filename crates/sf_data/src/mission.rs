@@ -541,7 +541,7 @@ pub struct MissionDef {
     #[serde(default)]
     pub triggers: Vec<Trigger>,
     /// A props file in the map's directory (`crate::props::PropsFile`), e.g. `"props.ron"`; none by default.
-    /// Nothing reads it yet (WP11.14b).
+    /// The headless runner reads it since WP11.14b, the game since WP11.14e (`assets/matches/m1_props.ron`).
     #[serde(default)]
     pub props: Option<String>,
 }

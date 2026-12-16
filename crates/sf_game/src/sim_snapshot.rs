@@ -212,6 +212,8 @@ pub struct SimSnapshot {
     menu: Arc<ProductionMenu>,
     /// The wrecks and the rubble that lie in the world (WP5.5), by where they lie.
     wrecks: Vec<WreckView>,
+    /// The map props (WP11.14e), by index (their place in the props file); empty in a world without props.
+    props: Vec<sf_sim::props::PropView>,
     /// What was destroyed in the last step (WP5.5); lossy, see [`SimSnapshot::deaths`].
     deaths: Vec<Death>,
     /// The projectiles in flight (WP5.2), for the tracers (WP5.6a).
@@ -284,6 +286,7 @@ impl SimSnapshot {
             factories: Vec::new(),
             menu: Arc::new(ProductionMenu::default()),
             wrecks: Vec::new(),
+            props: Vec::new(),
             deaths: Vec::new(),
             projectiles: Vec::new(),
             units: Arc::new(UnitTable::empty()),
@@ -534,6 +537,10 @@ impl SimSnapshot {
         self.menu = Arc::clone(&statics.menu);
         self.wrecks.clear();
         self.wrecks.extend(world.snapshot().wrecks());
+        // The props (WP11.14e): one copy each per tick, nothing in a world without props.
+        self.props.clear();
+        self.props
+            .extend((0..world.prop_count() as u32).filter_map(|i| world.prop(i)));
         self.deaths.clear();
         self.deaths.extend_from_slice(world.snapshot().deaths());
         world
@@ -721,6 +728,24 @@ impl SimSnapshot {
             }),
             _ => self.cell_at(w.pos).is_some_and(|c| self.is_visible(c)),
         }
+    }
+
+    /// The map props (WP11.14e), by index; empty in a world without props.
+    pub fn props(&self) -> &[sf_sim::props::PropView] {
+        &self.props
+    }
+
+    /// Whether a prop is drawn (WP11.14e, `docs/rules/props.md`): in a world without vision rules always, else
+    /// when the local player has explored any cell of its footprint. It is drawn as it is now, also under fog.
+    pub fn prop_shown(&self, p: &sf_sim::props::PropView) -> bool {
+        if self.fog_version.is_none() {
+            return true;
+        }
+        (0..u32::from(p.footprint.1)).any(|dy| {
+            (0..u32::from(p.footprint.0)).any(|dx| {
+                self.visibility(Cell::new(p.cell.x + dx, p.cell.y + dy)) != Visibility::Shroud
+            })
+        })
     }
 
     /// Whether a projectile in flight is shown: the local player's own always, else when the ground

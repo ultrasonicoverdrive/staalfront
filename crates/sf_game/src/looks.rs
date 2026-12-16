@@ -29,6 +29,10 @@ pub const WRECK_COLOUR: u8 = 4;
 /// colour, its sRGB the `ghost_colour` of `assets/config/fog_look.ron`, added by [`with_wreck_colour`].
 pub const GHOST_COLOUR: u8 = 5;
 
+/// The player colour of the first colour of `assets/config/prop_looks.ron` (WP11.14e): the props' colours follow
+/// the ghost colour in the order of that file, added by [`with_wreck_colour`].
+pub const FIRST_PROP_COLOUR: u8 = 6;
+
 /// `style` with the wreck colour added at index [`WRECK_COLOUR`] and the ghost colour (WP8.3) after it at [`GHOST_COLOUR`]. Every style the game draws units with goes
 /// through it (the runner's placeholder style, the screenshot tests'). A palette that already has more than the
 /// four player colours is left alone: the colour would not be at the index the wrecks use.
@@ -36,9 +40,16 @@ pub fn with_wreck_colour(style: Style) -> Style {
     if style.color_count() == usize::from(WRECK_COLOUR) {
         let (r, g, b) = crate::wreck_looks::WreckLooks::shipped().colour;
         let ghost = sf_data::fog_look::FogLook::embedded().ghost_colour;
-        style
+        let style = style
             .with_colour("wreck", [r, g, b])
-            .with_colour("ghost", [ghost.0, ghost.1, ghost.2])
+            .with_colour("ghost", [ghost.0, ghost.1, ghost.2]);
+        // The props' colours (WP11.14e), from FIRST_PROP_COLOUR on.
+        crate::prop_looks::PropLooks::shipped()
+            .colours
+            .iter()
+            .fold(style, |s, c| {
+                s.with_colour(&c.id, [c.srgb.0, c.srgb.1, c.srgb.2])
+            })
     } else {
         style
     }
@@ -50,6 +61,15 @@ pub fn with_wreck_colour(style: Style) -> Style {
 /// one past every live entity's, so a pick of a wreck names no entity. The value only makes a wreck's
 /// id easy to recognise.
 const WRECK_GENERATION: u32 = u32::MAX;
+
+/// The generation the picture gives the id of a prop (WP11.14e): like a wreck's, only to recognise it. Its slot is
+/// past every live entity's, every wreck's and every ghost's (`runner::scene_motions`), so a pick names no entity.
+const PROP_GENERATION: u32 = u32::MAX - 3;
+
+/// Facing steps per fall step: 256 / `sf_sim::props::FALL_STEPS` (an engine constant, not a look: both counts are
+/// fixed by the simulation).
+const FALL_STEP_TO_FACING: u8 = 16;
+const _: () = assert!(FALL_STEP_TO_FACING as u16 * sf_sim::props::FALL_STEPS as u16 == 256);
 
 /// The first slot the picture gives a wreck: one past the highest slot of any live entity of `snap`. The
 /// wrecks are numbered from here on, so a slot below it names an entity and a slot from it a wreck (or
@@ -179,6 +199,33 @@ impl Looks {
                 .with_shadow_class(roster.shadow_class(w.unit).unwrap_or_default())
                 // The rubble of a structure is drawn at the structure scale.
                 .with_structure(w.footprint.is_some()),
+        )
+    }
+
+    /// How the prop `p` is drawn now (WP11.14e, `prop_looks.ron`), with the picture id of `slot`: the look of its
+    /// kind standing on the middle of its footprint turned its facing, or, once it fell, the look it leaves turned
+    /// the way it fell. `None` for a look of nothing (a fallen kind whose `down` is `None`) and in the crowd scene.
+    pub fn prop_motion(&self, p: &sf_sim::props::PropView, slot: u32) -> Option<Motion> {
+        let Looks::Roster { roster, .. } = self else {
+            return None;
+        };
+        let (shape, colour) = roster.prop_look(p.kind, p.fell.is_some())?;
+        let facing = match p.fell {
+            // 16 fall steps to the 256 of a facing; step 0 is +x as facing 0.
+            Some(step) => sf_math::Facing::new(step.wrapping_mul(FALL_STEP_TO_FACING)),
+            None => p.facing,
+        };
+        let mid = |anchor: u32, side: u8| {
+            sf_math::Fx::from_ratio(2 * i64::from(anchor) + i64::from(side), 2)
+        };
+        let pos = sf_math::Vec2::new(mid(p.cell.x, p.footprint.0), mid(p.cell.y, p.footprint.1));
+        Some(
+            Motion::from_fixed(shape, colour, pos, pos, facing, facing)
+                .with_id(UnitId::from_parts(slot, PROP_GENERATION))
+                // A prop is part of the map: drawn at the structure scale, as a structure and its rubble are.
+                .with_structure(true)
+                // Never picked, highlighted or drawn as an icon: a prop is no unit.
+                .with_inert(true),
         )
     }
 

@@ -1541,14 +1541,32 @@ pub fn motions_of<'a>(
         )
 }
 
-/// [`motions_of`] and then the ghosts of structures last seen (WP8.3), numbered after the wrecks.
+/// [`motions_of`], then the ghosts of structures last seen (WP8.3), numbered after the wrecks, then the map props
+/// (WP11.14e) the local player has explored, numbered after the ghosts.
 pub fn scene_motions<'a>(
     looks: &'a Looks,
     snap: &'a SimSnapshot,
     ghosts: &'a crate::fog_view::GhostBook,
 ) -> impl Iterator<Item = Motion> + 'a {
     let first = crate::looks::first_wreck_slot(snap) + snap.wrecks().len() as u32;
-    motions_of(looks, snap).chain(ghosts.motions(snap, first))
+    let ghost_motions = ghosts.motions(snap, first);
+    let first_prop = first + ghost_motions.len() as u32;
+    motions_of(looks, snap)
+        .chain(ghost_motions)
+        .chain(prop_motions(looks, snap, first_prop))
+}
+
+/// The map props of `snap` the local player has explored (WP11.14e, [`SimSnapshot::prop_shown`]), as
+/// [`Looks::prop_motion`] draws them, numbered from `first` by prop index.
+pub fn prop_motions<'a>(
+    looks: &'a Looks,
+    snap: &'a SimSnapshot,
+    first: u32,
+) -> impl Iterator<Item = Motion> + 'a {
+    snap.props()
+        .iter()
+        .filter(move |p| snap.prop_shown(p))
+        .filter_map(move |p| looks.prop_motion(p, first + p.index))
 }
 
 impl Runner {
@@ -4167,6 +4185,11 @@ fn match_fresh(
         None => def.clone(),
     };
     world = crate::matchplay::configure(world, &played, &defs)?;
+    // WP11.14e: the map props, when the match names a props file.
+    world = crate::matchplay::with_props(
+        world,
+        crate::matchplay::prop_rules(&played, &defs, &assets, cells)?,
+    )?;
     let roster = load_roster(options, &defs, style, icons, &assets);
     // The computer opponents (WP9.1d). A replay feeds the commands of a file into the game, the AI's
     // included, so the AIs stay silent then: they would play on top of the log.
@@ -4901,6 +4924,22 @@ mod tests {
             e.contains("\"hq\"") && e.contains("not made by the start commands"),
             "{e}"
         );
+    }
+
+    /// WP11.14e: `match_fresh`, the game's own start of a match, gives the world the props of a match that names a props
+    /// file (`m1_props`), and none to one that names none (`m1`).
+    #[test]
+    fn match_fresh_loads_the_props_a_match_names() {
+        for (name, want) in [("m1_props", 26), ("m1", 0)] {
+            let o = options(Preset::Game, &format!("--match {name}"));
+            let map = make_map(&o).unwrap();
+            let cells = map.size_in_cells();
+            let style = placeholder_style(Style::embedded());
+            let world = crate::playfield::make_world(crate::bench_scene::world_config(cells), &map)
+                .unwrap();
+            let fresh = match_fresh(world, &o, &style, &load_icons(), cells).unwrap();
+            assert_eq!(fresh.world.prop_count(), want, "{name}");
+        }
     }
 
     /// WP13.1e-2, through a `Runner`: the match it starts (with `--match`, and from the start menu over a

@@ -4514,3 +4514,14 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
   without props did not move (the migrated v6 world equals the v8 world byte for byte, header included).
 * **Not here.** Force fire (Ctrl) is 11.14k, not in this row. The game still does not load, save or draw props. A prop's last `PropReport` is not saved (a restored
   world starts with an empty one, like the other reports).
+
+### WP11.14e: props in the game (16-12-2026)
+
+* **What was built.** The game loads the props of a match whose mission names a props file (`matchplay::prop_rules` / `with_props`, the bridge of
+  the headless runner, after every other rule) and draws them: the snapshot copies them per tick, `runner::scene_motions` draws the explored ones after
+  the wrecks and ghosts as placeholder primitives from the new `assets/config/prop_looks.ron` (standing look, and the look of what a fallen one leaves,
+  turned the way it fell). New match `assets/matches/m1_props.ron` (`m1` plus the new `maps/m1/props_m1.ron`, every kind round the human's base). Rules: `docs/rules/props.md`, "In the game".
+* **Pins.** No `.expected`, golden or save pin moved: nothing in `sf_sim` changed. New pins: `prop_looks.ron` values (`prop_looks.rs` tests), the
+  look mapping (`a_prop_is_drawn_with_the_look_of_prop_looks_ron`), the match (`props_in_game.rs`).
+* **Gaps.** Placeholders only (no prop models, no damage stage, no fall animation); a prop under fog is drawn as it is now, not as last seen; the
+  snapshot copies every prop every tick; force fire (Ctrl) and the AI with props are later packages.

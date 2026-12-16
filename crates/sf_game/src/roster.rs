@@ -128,6 +128,9 @@ pub struct Roster {
     /// What destruction leaves (WP5.5): the looks of the wrecks of vehicles by their size and of rubble by
     /// footprint, under reserved kind numbers. Not roles: they are not in [`Roster::looks`].
     wreck_looks: BTreeMap<u16, RoleLook>,
+    /// The looks of the map props (WP11.14e, `prop_looks.ron`) by prop kind and whether it fell: the shape and the
+    /// player colour. Placeholders under reserved kind numbers (`prop_look_kind`), not roles.
+    prop_looks: BTreeMap<(u16, bool), (u8, u8)>,
     /// The size variants appended after the style's own shapes, with the shape
     /// whose level-of-detail chain each keeps.
     variants: Vec<(u8, Shape)>,
@@ -597,6 +600,44 @@ impl Roster {
             sources.insert((kind.0, None), source);
             extra_names.insert(kind.0, id);
         }
+        // The map props (WP11.14e): a primitive of the size `prop_looks.ron` gives, standing and fallen.
+        let prop_defs = sf_data::props::PropDefs::embedded();
+        let prop_data = crate::prop_looks::PropLooks::shipped();
+        let mut prop_colours: BTreeMap<u16, u8> = BTreeMap::new();
+        for def in &prop_defs.props {
+            let Some(kl) = prop_data.get(&def.id) else {
+                continue;
+            };
+            for (down, look) in [(false, Some(&kl.standing)), (true, kl.down.as_ref())] {
+                let Some(look) = look else { continue };
+                let kind = prop_look_kind(def.kind, down)
+                    .ok_or_else(|| format!("prop kind {}: number too high for a look", def.kind))?;
+                let (x, y, z) = look.size_cm;
+                let chain = base
+                    .shapes()
+                    .iter()
+                    .position(|s| s.mesh == mesh_of(look.shape))
+                    .unwrap_or(0);
+                // Centimetres to the millimetres of the key; exact in integers.
+                let size_mm = [x, y, z].map(|v| (v * 10) as i32);
+                sources.insert(
+                    (kind.0, None),
+                    Source::Placeholder {
+                        base: chain as u8,
+                        icon: wreck_icon,
+                        size_mm,
+                    },
+                );
+                extra_names.insert(
+                    kind.0,
+                    format!("prop_{}{}", def.id, if down { "_down" } else { "" }),
+                );
+                let colour = prop_data
+                    .colour_index(&look.colour)
+                    .expect("the colours are checked when prop_looks.ron is parsed");
+                prop_colours.insert(kind.0, crate::looks::FIRST_PROP_COLOUR + colour as u8);
+            }
+        }
         let Loader {
             models,
             entries,
@@ -644,6 +685,7 @@ impl Roster {
         }
         let mut looks = BTreeMap::new();
         let mut wreck_looks = BTreeMap::new();
+        let mut prop_looks = BTreeMap::new();
         let mut faction_looks = BTreeMap::new();
         for ((kind, faction), source) in kinds_by_source {
             let name = match defs.unit_by_kind(kind) {
@@ -663,6 +705,11 @@ impl Roster {
                 model,
             };
             match faction {
+                None if (FIRST_PROP_LOOK_KIND..FIRST_WRECK_KIND).contains(&kind) => {
+                    let prop = (kind - FIRST_PROP_LOOK_KIND) / 2;
+                    let down = (kind - FIRST_PROP_LOOK_KIND) % 2 == 1;
+                    prop_looks.insert((prop, down), (look.shape, prop_colours[&kind]));
+                }
                 None if kind >= FIRST_WRECK_KIND => {
                     wreck_looks.insert(kind, look);
                 }
@@ -746,6 +793,7 @@ impl Roster {
             shadow_classes,
             barrel_pitches,
             wreck_looks,
+            prop_looks,
             faction_looks,
             variants,
             pack,
@@ -879,6 +927,12 @@ impl Roster {
         self.wreck_looks.get(&wreck_kind_of(w).0).map(|l| l.shape)
     }
 
+    /// The shape and player colour the prop kind `kind` is drawn in (WP11.14e), standing or (`down`) fallen; `None`
+    /// for a kind without a look, or a fallen one that leaves nothing to draw.
+    pub fn prop_look(&self, kind: u16, down: bool) -> Option<(u8, u8)> {
+        self.prop_looks.get(&(kind, down)).copied()
+    }
+
     /// The looks of what destruction leaves, ascending by their reserved kind number (WP5.5).
     pub fn wreck_looks(&self) -> impl Iterator<Item = (Kind, &RoleLook)> {
         self.wreck_looks.iter().map(|(&k, l)| (Kind(k), l))
@@ -960,6 +1014,16 @@ fn placeholder(
 /// The kind numbers of the looks of what destruction leaves: above any role (the definitions keep
 /// kind numbers well below `MAX_UNIT_KIND`).
 const FIRST_WRECK_KIND: u16 = 0xFE00;
+
+/// The kind numbers of the looks of the map props (WP11.14e): two per prop kind (standing, fallen), below the
+/// wrecks' and above any role.
+const FIRST_PROP_LOOK_KIND: u16 = 0xFC00;
+
+/// The kind number of the look of prop kind `kind`, standing or fallen; `None` for a prop kind of 256 or more (the
+/// range holds 256 kinds).
+fn prop_look_kind(kind: u16, down: bool) -> Option<Kind> {
+    (kind < 256).then(|| Kind(FIRST_PROP_LOOK_KIND + kind * 2 + u16::from(down)))
+}
 
 /// The kind number of the look of vehicle wreck class `i` of `wrecks.ron` (at most
 /// [`crate::wreck_looks::MAX_VEHICLE_CLASSES`], checked when the file is parsed).
@@ -2129,5 +2193,90 @@ mod tests {
         );
         assert_eq!(crate::drawn_scale_at_zoom_one(&style, rubble, 256.0), 1.6);
         assert_eq!(crate::drawn_scale_at_zoom_one(&style, hulk, 256.0), 2.5);
+    }
+
+    fn prop(
+        kind: u16,
+        cell: (u32, u32),
+        footprint: (u8, u8),
+        facing: u8,
+        fell: Option<u8>,
+    ) -> sf_sim::props::PropView {
+        sf_sim::props::PropView {
+            index: 3,
+            kind,
+            cell: sf_sim::Cell::new(cell.0, cell.1),
+            footprint,
+            facing: sf_math::Facing::new(facing),
+            hp: 0,
+            fell,
+            fell_at: fell.map(|_| sf_sim::Tick(5)),
+            leaves: sf_sim::props::PropLeaves::Nothing,
+        }
+    }
+
+    /// WP11.14e: a prop is drawn with the primitive, size and colour of `prop_looks.ron`, on the middle of its
+    /// footprint, turned its facing while it stands and the way it fell once it fell; a kind that leaves nothing
+    /// draws nothing once it fell. Through the production `Roster::build` and `Looks::prop_motion`.
+    #[test]
+    fn a_prop_is_drawn_with_the_look_of_prop_looks_ron() {
+        let (_, roster) = built(false);
+        // The palette as the game has it: the players', the wreck and ghost colours, then the props'.
+        let style = roster.style(&crate::looks::with_wreck_colour(base()));
+        let looks = Looks::Roster {
+            roster: Box::new(roster),
+            crowd: crate::population::Population::new(None),
+        };
+        let defs = sf_data::props::PropDefs::embedded();
+        let kind = |id: &str| defs.get(id).unwrap().kind;
+        // A pine (kind 1) standing on cell (10, 10), facing 64.
+        let m = looks
+            .prop_motion(&prop(kind("pine"), (10, 10), (1, 1), 64, None), 900)
+            .unwrap();
+        assert_eq!(kind("pine"), 1);
+        assert_eq!(style.shape(m.shape).size, [3.2, 9.0, 3.2]);
+        assert_eq!(style.shape(m.shape).mesh, MeshKind::Cone);
+        assert_eq!(m.player, crate::looks::FIRST_PROP_COLOUR);
+        assert_eq!(crate::looks::FIRST_PROP_COLOUR, 6);
+        assert_eq!(style.srgb(m.player), [62, 84, 48]);
+        // The middle of cell (10, 10) is 42 m on each axis (4 m a cell).
+        assert_eq!(m.at(1.0), ([42.0, 42.0], 64.0));
+        assert_eq!(m.id.index(), 900);
+        assert!(m.is_structure() && m.is_inert());
+        // Fallen in step 4 (+y): the trunk, turned 4 x 16 = 64 steps.
+        let m = looks
+            .prop_motion(&prop(kind("pine"), (10, 10), (1, 1), 0, Some(4)), 900)
+            .unwrap();
+        assert_eq!(style.shape(m.shape).size, [8.0, 0.5, 0.5]);
+        assert_eq!(style.shape(m.shape).mesh, MeshKind::Cube);
+        assert_eq!(m.at(1.0).1, 64.0);
+        assert_eq!(style.srgb(m.player), [104, 82, 58]);
+        // A large house (3 x 2 cells) stands on the middle of its footprint.
+        let m = looks
+            .prop_motion(&prop(kind("house_large"), (34, 40), (3, 2), 128, None), 1)
+            .unwrap();
+        assert_eq!(m.at(1.0), ([142.0, 164.0], 128.0));
+        assert_eq!(style.shape(m.shape).size, [11.5, 6.5, 7.5]);
+        // A rock never falls, a tank trap leaves nothing: no look once down.
+        assert!(
+            looks
+                .prop_motion(&prop(kind("tank_trap"), (1, 1), (1, 1), 0, Some(0)), 1)
+                .is_none()
+        );
+        assert!(
+            looks
+                .prop_motion(&prop(kind("tank_trap"), (1, 1), (1, 1), 0, None), 1)
+                .is_some()
+        );
+        // Every kind of the shipped definitions has a standing look.
+        for d in &defs.props {
+            assert!(
+                looks
+                    .prop_motion(&prop(d.kind, (0, 0), d.footprint, 0, None), 1)
+                    .is_some(),
+                "{}",
+                d.id
+            );
+        }
     }
 }

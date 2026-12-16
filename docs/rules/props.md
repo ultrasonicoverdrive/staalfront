@@ -114,3 +114,27 @@ Section `p` of a world save (format 8) holds, per prop, its hit points, fall dir
 props scenario moved, the checksum section `p` is the same. What is rebuilt on restore (cell index, touched list, the occupancy marks, the route graphs) and what is
 refused is in `docs/rules/save.md`, "WP11.14d: props". A prop that fell frees its cells for good: a restored world marks them free (`Props::mark_occupancy`
 reads the fall state), and a restored crush rule is the kind's only for a prop that stands.
+
+## In the game (WP11.14e)
+
+Code: `crates/sf_game/src/matchplay.rs` (`prop_rules`, `with_props`), `runner.rs` (`match_fresh`, `scene_motions`, `prop_motions`),
+`sim_snapshot.rs` (`props`, `prop_shown`), `looks.rs` (`Looks::prop_motion`, `FIRST_PROP_COLOUR`), `roster.rs` (prop looks),
+`prop_looks.rs`. Data: `assets/config/prop_looks.ron`, the match `assets/matches/m1_props.ron`. Tests: `prop_looks.rs`,
+`roster.rs` (`a_prop_is_drawn_with_the_look_of_prop_looks_ron`), `crates/sf_game/tests/props_in_game.rs`.
+
+* **Loading.** A match gets props only when its mission names a props file. The game reads it from the map's directory
+  (`assets/maps/<map>/<props>`), checks it against the shipped `prop_defs.ron`, the unit classes and the map size with the bridge the
+  headless runner uses (`sf_bridge::prop_rules`) and gives it to the world after every other rule, before the first tick. A file
+  that is missing or refused stops the match with a message naming the file. `m1_props` is `m1` with `maps/m1/props_m1.ron` (one of every kind round the human's base); the other
+  shipped matches name no props file and are unchanged. A save of a match with props restores onto the fresh world of the same
+  match, so its props come back (save format 8, WP11.14d).
+* **Look.** Placeholders until the prop models come: each kind has a primitive, a size in centimetres and a colour while it stands,
+  and optionally one for what it leaves once it fell (`prop_looks.ron`, checked when it is parsed: every kind once, every colour
+  named listed, sides 1 to 5000 cm). A standing prop stands on the middle of its footprint turned its facing; a fallen one is turned
+  the way it fell (fall step x 16 = facing), so a trunk points the way the tree fell. A kind whose `down` is `None` (rocks, the cliff,
+  the tank trap) draws nothing once down. The colours are appended to the palette after the ghost colour (`FIRST_PROP_COLOUR` 6).
+* **In the picture.** Props are drawn after the wrecks and the ghosts, with ids past all of them; they are drawn at the structure
+  scale, are never picked, highlighted or drawn as an icon (`inert`).
+* **Fog.** A prop is drawn once the local player has explored any cell of its footprint, and then **as it is now**: a tree that falls
+  under fog is seen lying at once. Remembering the last-seen state is a gap (planned with the prop models).
+* **Cost.** The snapshot copies every prop (`PropView`) every tick; nothing in a world without props.
