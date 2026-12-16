@@ -352,7 +352,9 @@ mod tests {
             );
             for r in rows.iter().filter(|s| s.preset != "now") {
                 assert!(
-                    r.grass_saturation < now.grass_saturation * 0.8,
+                    // WP11.11b: the readability limits forced a milder grade (global saturation
+                    // 0.9): bleach 0.848 of the plain grass saturation (CI), was under 0.8.
+                    r.grass_saturation < now.grass_saturation * 0.9,
                     "{stem} {}: grass {} -> {}",
                     r.preset,
                     now.grass_saturation,
