@@ -239,7 +239,19 @@ fn a_config_out_of_range_is_refused_with_the_field_named() {
     assert!(bad("floor: 360", "floor: 1200").contains("ao.floor"));
     assert!(bad("cavity_reach_mm: 160", "cavity_reach_mm: 2000").contains("cavity_reach_mm"));
     assert!(bad("hard_cos: 850", "hard_cos: 1200").contains("chip.hard_cos"));
-    assert!(bad("tones: ((0, 0, 0)", "tones: ((0, 0, 200)").contains("camo.tones"));
+    assert!(bad("        tones: ((0, 0, 0)", "        tones: ((0, 0, 200)").contains("camo.tones"));
+    // WP11.12b: the per-faction and per-kind tables.
+    assert!(
+        bad(
+            "camo_tones: ((0, 0, 0), (-28",
+            "camo_tones: ((0, 0, 200), (-28"
+        )
+        .contains("factions.camo_tones")
+    );
+    assert!(bad("prefix: \"veyran\"", "prefix: \"\"").contains("factions"));
+    assert!(bad("side: 1024", "side: 1000").contains("models.side"));
+    assert!(bad("Some(900)", "Some(99999)").contains("models.hide_inner_z_mm"));
+    assert!(bad("Some(40)", "Some(900)").contains("models.team_grow_mm"));
     assert!(bad("grow_mm: 65", "grow_mm: 900").contains("team.grow_mm"));
     assert!(bad("light_floor: 920", "light_floor: 1200").contains("team.light_floor"));
     assert!(bad("value: 920", "value: 5000").contains("grade.value"));
