@@ -243,6 +243,45 @@ pub struct VehicleLayers {
     pub rivets: Rivets,
     pub weld: Weld,
     pub links: Links,
+    /// The look of single models by file stem (WP11.12j): camouflage colours, which team faces become the mask
+    /// and how worn the mask is. A stem not listed keeps the faction's look.
+    #[serde(default)]
+    pub looks: Vec<StemLook>,
+    /// The wear of the team mask of the model being painted: set by [`Config::with_vehicle_look`] from its
+    /// [`StemLook`], never read from a file.
+    #[serde(skip)]
+    pub team_wear: Option<TeamWear>,
+}
+
+/// The wear of the team colour (WP11.12j): the mask grey is darkened where a noise passes `from` (a worn,
+/// dirty patch), and paint chips off along hard edges, showing the steel (alpha 255), so a stripe reads as
+/// painted on and weathered instead of a solid slab. Per mille where it says so.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TeamWear {
+    pub cell_mm: i32,
+    pub from: i32,
+    pub ramp: i32,
+    /// How far towards `dark` the grey goes where the noise is at its worst.
+    pub strength: i32,
+    pub dark: Rgb,
+    /// Chips: the mask is cut away (steel shows) within `chip_mm` of a hard edge where a second noise passes
+    /// `chip_from`; `chip_mm` 0 = none.
+    pub chip_mm: i32,
+    pub chip_from: i32,
+    pub chip_cell_mm: i32,
+}
+
+/// One model's look, see [`VehicleLayers::looks`].
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StemLook {
+    pub stem: String,
+    pub camo_base: Rgb,
+    pub camo_tones: [[i32; 3]; 3],
+    /// `team.min_ny` for this model: -1000 lets team faces on the sides (flank panels, side plates) be the mask too.
+    pub team_min_ny: i32,
+    pub team_wear: TeamWear,
 }
 
 impl VehicleLayers {
@@ -283,6 +322,26 @@ impl VehicleLayers {
         )?;
         pm("links.strength", l.strength)?;
         pm("links.pin_strength", l.pin_strength)?;
+        let mut seen = std::collections::BTreeSet::new();
+        for k in &self.looks {
+            if !seen.insert(k.stem.as_str()) {
+                return Err(format!("looks: `{}` twice", k.stem));
+            }
+            within("looks.team_min_ny", i64::from(k.team_min_ny), -1000, 1000)?;
+            let w = &k.team_wear;
+            within("team_wear.cell_mm", i64::from(w.cell_mm), 20, 5000)?;
+            pm("team_wear.from", w.from)?;
+            within("team_wear.ramp", i64::from(w.ramp), 1, 1000)?;
+            pm("team_wear.strength", w.strength)?;
+            within("team_wear.chip_mm", i64::from(w.chip_mm), 0, 200)?;
+            pm("team_wear.chip_from", w.chip_from)?;
+            within(
+                "team_wear.chip_cell_mm",
+                i64::from(w.chip_cell_mm),
+                10,
+                2000,
+            )?;
+        }
         Ok(())
     }
 }
@@ -393,6 +452,25 @@ impl Config {
             vehicle: Some(layers),
             ..self.clone()
         }
+    }
+
+    /// [`Config::with_vehicle`] for the model `stem`: when `layers.looks` names the stem, its camouflage colours, its
+    /// team mask rule and its team wear are used as well.
+    pub fn with_vehicle_look(&self, stem: &str, layers: VehicleLayers) -> Self {
+        let mut c = self.with_vehicle(layers);
+        let look = c
+            .vehicle
+            .as_ref()
+            .and_then(|v| v.looks.iter().find(|k| k.stem == stem).cloned());
+        if let Some(k) = look {
+            c.camo.base = k.camo_base;
+            c.camo.tones = k.camo_tones;
+            c.team.min_ny = k.team_min_ny;
+            if let Some(v) = c.vehicle.as_mut() {
+                v.team_wear = Some(k.team_wear);
+            }
+        }
+        c
     }
 
     /// The same numbers with every noise switched off (the middle value everywhere): the painter is

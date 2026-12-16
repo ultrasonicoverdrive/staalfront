@@ -35,9 +35,11 @@ const WHEELS: i32 = 6;
 /// The track band's span in `Z`; the wheels stand on its outer face.
 const BAND_Z: (i32, i32) = (1400, 1700);
 /// Skirt panels: the `X` span and the height range, and the panels per side at level 0.
-const SKIRT_X: (i32, i32) = (-2150, 1950);
-const SKIRT_Y: (i32, i32) = (470, 1350);
-const SKIRTS: i32 = 6;
+const SKIRT_X: (i32, i32) = (-2850, 2850);
+/// The span of the top track run that has no shoes drawn on it (the middle of the run).
+const RUN_BARE: (i32, i32) = (-2150, 1950);
+const SKIRT_Y: (i32, i32) = (1010, 1350);
+const SKIRTS: i32 = 4;
 /// The hull's deck height and the turret ring's.
 const DECK: i32 = 1550;
 
@@ -59,7 +61,7 @@ pub fn vehicle(style: Style) -> crate::Vehicle {
     let model = model(style);
     let cfg = crate::paint::Config::shipped()
         .for_model(&model.stem)
-        .with_vehicle(kit.paint);
+        .with_vehicle_look(&model.stem, kit.paint);
     let painted = crate::paint::paint_named(&model, &cfg, &model.stem);
     crate::Vehicle { model, painted }
 }
@@ -73,7 +75,7 @@ pub fn layout(k: &VehicleConfig) -> TrackLayout {
         front: (IDLER_X, t + i, i),
         z0: BAND_Z.0,
         z1: BAND_Z.1,
-        covered: SKIRT_X,
+        covered: RUN_BARE,
     }
 }
 
@@ -95,7 +97,7 @@ fn side(k: &VehicleConfig, lod: Lod) -> Mesh {
     m.add(gear::idler(k, lod).moved([l.front.0, l.front.1, z]));
     // One return roller behind the skirt, where the top run climbs to the sprocket.
     m.add(gear::return_roller(k, lod).moved([-2400, 780, z]));
-    let (z0, z1) = (BAND_Z.1 + 165, BAND_Z.1 + 165 + k.plates.skirt_mm);
+    let (z0, z1) = (1855, 1855 + k.plates.skirt_mm);
     if lod.has(0) {
         let gap = k.plates.skirt_gap_mm;
         let w = (SKIRT_X.1 - SKIRT_X.0 - (SKIRTS - 1) * gap) / SKIRTS;
@@ -106,7 +108,7 @@ fn side(k: &VehicleConfig, lod: Lod) -> Mesh {
                 lod,
                 [x, SKIRT_Y.0, z0],
                 [x + w, SKIRT_Y.1, z1],
-                PAINT2,
+                PAINT,
             ));
         }
     } else {
@@ -115,7 +117,7 @@ fn side(k: &VehicleConfig, lod: Lod) -> Mesh {
             lod,
             [SKIRT_X.0, SKIRT_Y.0, z0],
             [SKIRT_X.1, SKIRT_Y.1, z1],
-            PAINT2,
+            PAINT,
         ));
     }
     m
@@ -123,84 +125,109 @@ fn side(k: &VehicleConfig, lod: Lod) -> Mesh {
 
 fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
     let c = |v: i32| lod.bevel(v);
+    let look = k.tank(style == Style::Round);
     let mut hull = both_sides(side(k, lod));
-    // A tall hull: straight sides up to 1000, then a sloped glacis (steeper for Veyran) up to the deck.
+    // A tall hull on a narrow lower body (the wheels and the track stand free of it), a fender at 1010 mm
+    // that overhangs the track (the sponson), straight sides up to 1050 mm, and a sloped glacis (steeper for
+    // Veyran) up to the deck.
     let glacis = if style == Style::Round { 2500 } else { 2200 };
     let mut rings = vec![
         (ring(style, 2950, 3000, 1300, c(150)), 300),
-        (ring(style, 3100, 3250, 1850, c(260)), 750),
+        (ring(style, 3000, 3050, 1300, c(150)), 960),
+        (ring(style, 3100, 3250, 1850, c(260)), 1010),
         (ring(style, 3100, 3250, 1850, c(260)), 1050),
         (ring(style, 3000, glacis, 1800, c(320)), DECK),
     ];
     if !lod.has(1) {
-        rings.remove(0);
+        // Level 2: the bottom and the top of the tall body, and the fender.
+        rings = vec![rings[0].clone(), rings[2].clone(), rings[4].clone()];
         rings[0].1 = 0;
     }
     let bands = vec![PAINT; rings.len() - 1];
     hull.add(loft(&rings, &bands, Some(PAINT), None));
-    // Team: a stripe across the rear deck and one across the glacis (the concept's two bands).
-    hull.add(team_strip(
-        [-2850, DECK, -1300],
-        [-2050, DECK + 24, 1300],
-        lod,
-    ));
-    hull.add(team_strip([700, DECK, -1150], [1850, DECK + 18, 1150], lod));
-    // The front deck: a raised sloped block and a cut plate on it, short of the glacis.
+    // Team: thin worn stripes across the deck (RON: `tanks.<faction>.deck_stripes`).
+    for (i, (x0, x1)) in look.deck_stripes.iter().enumerate() {
+        // Level 2 has no stowage to cover them, so it keeps the first stripe only (the checker wants a mask
+        // of 5 to 40 per cent of the view).
+        if !lod.has(1) && i != 0 {
+            continue;
+        }
+        hull.add(team_strip(
+            [*x0, DECK, -look.deck_half_z],
+            [*x1, DECK + 18 + (i as i32 % 2) * 6, look.deck_half_z],
+            lod,
+        ));
+    }
+    // The front deck: a raised sloped block, short of the glacis.
     hull.add(plates::sloped_plate(
         k,
         lod,
-        [1950, DECK, -700],
-        [2350, DECK + 110, 700],
-        PAINT2,
+        [2000, DECK, -700],
+        [2300, DECK + 110, 700],
+        PAINT,
     ));
-    hull.add(plates::cut_plate(
+    // The fender lip over the tracks, both sides.
+    hull.add(both_sides(plates::skirt_panel(
         k,
         lod,
-        [1850, DECK, -600],
-        [1950, DECK + 40, 600],
-        100,
-        PAINT2,
-    ));
+        [-2900, 985, 1850],
+        [2900, 1050, 1990],
+        PAINT,
+    )));
     hull.add(plates::grille(k, lod, [-2350, DECK, -700], (1300, 1400), 5));
-    hull.add(both_sides(plates::headlight(k, lod, [3075, 1040, 1380])));
-    // Stowage: a drum at each rear corner, bedrolls on the right, crate and tarp and jerrycans on the left.
+    hull.add(both_sides(plates::headlight(k, lod, [3190, 1060, 1380])));
+    // Stowage: the big drums at the rear corners, bedrolls and a crate on the right fender, crates, tarp and
+    // jerrycans on the left.
     let dr = k.stowage.drum.0;
     let drum = |z: i32| stowage::drum(k, lod, [-2850, DECK + dr, z]);
-    hull.add(drum(1450));
-    hull.add(drum(-1450));
-    let r = k.stowage.bedroll.0;
-    hull.add(stowage::bedroll(k, lod, [-1250, DECK + r, 1470]));
-    hull.add(stowage::bedroll(k, lod, [-1250, DECK + r, 1690]));
-    hull.add(stowage::crate_box(k, lod, [1300, DECK, -1830]));
-    let (cx, cy, cz) = k.stowage.crate_box;
-    hull.add(stowage::crate_box(k, lod, [1900, DECK, -1350]));
-    hull.add(stowage::tarp(k, lod, [1900, DECK + cy, -1350], (cx, cz)));
-    for i in 0..3 {
-        hull.add(stowage::jerrycan(k, lod, [-1300 + i * 210, DECK, -1830]));
+    hull.add(drum(1350));
+    hull.add(drum(-1350));
+    if !lod.has(1) {
+        // Level 2 has no drums: two plain blocks stand in for them, so the far view keeps the same cover
+        // over the rear deck stripes (and the same team share) as the full model.
+        for z in [1350, -1350] {
+            hull.add(super::kit::plain_box(
+                [-2850, DECK, z - dr],
+                [-1550, DECK + 2 * dr, z + dr],
+                PAINT,
+            ));
+        }
     }
-    hull.add(stowage::spare_links(k, lod, [2000, DECK + 130, 1300], 4));
+    let r = k.stowage.bedroll.0;
+    hull.add(stowage::bedroll(k, lod, [-1000, DECK + r, 1560]));
+    hull.add(stowage::bedroll(k, lod, [-1000, DECK + r, 1330]));
+    hull.add(stowage::crate_box(k, lod, [800, DECK, 1450]));
+    let (cx, cy, cz) = k.stowage.crate_box;
+    hull.add(stowage::crate_box(k, lod, [800, DECK, -1830]));
+    hull.add(stowage::crate_box(k, lod, [1500, DECK, -1830]));
+    hull.add(stowage::tarp(k, lod, [1500, DECK + cy, -1830], (cx, cz)));
+    for i in 0..3 {
+        hull.add(stowage::jerrycan(k, lod, [-1100 + i * 210, DECK, -1830]));
+    }
     hull.add(stowage::tool(k, lod, [-500, DECK, -1810]));
     hull
 }
 
-/// Team panels on both flanks of the turret (G-C1: a panel up to 1.2 m across, here 1.1 m): a flat quad per
-/// step of the turret wall (`plates::turret_wall`), `OFF` mm proud of it, from `x0` to `x1`. Levels 0 and 1.
-fn flank_panels(wall: &[(i32, i32)], x: (i32, i32), lod: Lod) -> Mesh {
+/// Team stripes on both flanks of the turret (G-C1: at most 1.2 m across, here 0.3 m): per `(x0, x1)` a flat quad
+/// per step of the turret wall (`plates::turret_wall`), `OFF` mm proud of it. Levels 0 and 1.
+fn flank_stripes(wall: &[(i32, i32)], stripes: &[(i32, i32)], lod: Lod) -> Mesh {
     const OFF: i32 = 14;
     let mut m = Mesh::new();
     if !lod.has(1) {
         return m;
     }
-    for side in [1, -1] {
-        for w in wall.windows(2) {
-            let (a, b) = (w[0], w[1]);
-            let pts = [
-                [x.0, a.0, side * (a.1 + OFF)],
-                [x.1, a.0, side * (a.1 + OFF)],
-                [x.1, b.0, side * (b.1 + OFF)],
-                [x.0, b.0, side * (b.1 + OFF)],
-            ];
-            m.face(&pts, TEAM, [0, 0, i64::from(side)]);
+    for &(x0, x1) in stripes {
+        for side in [1, -1] {
+            for w in wall.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let pts = [
+                    [x0, a.0, side * (a.1 + OFF)],
+                    [x1, a.0, side * (a.1 + OFF)],
+                    [x1, b.0, side * (b.1 + OFF)],
+                    [x0, b.0, side * (b.1 + OFF)],
+                ];
+                m.face(&pts, TEAM, [0, 0, i64::from(side)]);
+            }
         }
     }
     m
@@ -208,68 +235,70 @@ fn flank_panels(wall: &[(i32, i32)], x: (i32, i32), lod: Lod) -> Mesh {
 
 fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
     let round = style == Style::Round;
+    let look = k.tank(round);
     let (outer, inner, roof) = plates::turret_roof(style);
     let mut t = plates::cast_turret(k, lod, style);
     t.add(team_frame(&outer, &inner, roof - 10, roof + 40, lod, PAINT));
-    let wall = plates::turret_wall(style);
-    t.add(flank_panels(
-        &wall,
-        if round { (-600, 500) } else { (-500, 400) },
+    // Thin team stripes across the roof, and down the flanks.
+    for &(x0, x1) in look.roof_stripes.iter().filter(|_| lod.has(1)) {
+        t.add(team_strip(
+            [x0, roof + 40, -look.roof_half_z],
+            [x1, roof + 52, look.roof_half_z],
+            lod,
+        ));
+    }
+    t.add(flank_stripes(
+        &plates::turret_wall(style),
+        &look.flank_stripes,
         lod,
     ));
-    // Fittings on the roof.
-    t.add(stowage::cupola(k, lod, [-350, roof, 480]));
+    // Fittings on the roof: the commander's cupola with the machine gun, a hatch, the dish, the smoke
+    // dischargers and the exhaust.
+    t.add(stowage::cupola(k, lod, [-250, roof, 260]));
     t.add(stowage::pintle_mg(
         k,
         lod,
-        [-350, roof + k.stowage.cupola_mm.1 + 20, 480],
+        [-250, roof + k.stowage.cupola_mm.1 + 20, 260],
     ));
     if lod.has(0) {
-        t.add(hatch([-350, roof, -420], 250, 8, PAINT2));
+        t.add(hatch([-250, roof, -400], 220, 8, PAINT2));
     }
-    t.add(stowage::antenna(k, lod, [-900, roof, -600], 700));
-    t.add(stowage::antenna(k, lod, [-780, roof, -780], 420));
-    t.add(stowage::dish(k, lod, [-500, roof, -650]));
-    let smoke_x = if round { 650 } else { -450 };
-    t.add(stowage::smoke_dischargers(k, lod, [smoke_x, roof, 440], 2));
-    t.add(stowage::smoke_dischargers(k, lod, [smoke_x, roof, -688], 2));
+    t.add(stowage::dish(k, lod, [-560, roof, -300]));
+    let smoke_x = if round { 700 } else { 650 };
+    t.add(stowage::smoke_dischargers(k, lod, [smoke_x, roof, 320], 2));
+    t.add(stowage::smoke_dischargers(k, lod, [smoke_x, roof, -570], 2));
     t.add(stowage::exhaust(
         k,
         lod,
-        [-700, roof, 700],
+        [-650, roof, 480],
         if round { 260 } else { 520 },
     ));
-    // The rear bin.
-    t.add(plates::armour_plate(
-        k,
-        lod,
-        [-1750, 100, -820],
-        [-1280, 580, 820],
-        PAINT2,
-    ));
-    // A brown tarp over the rear bin.
-    t.add(stowage::tarp(k, lod, [-1750, 580, -820], (470, 1640)));
-    // The twin cannon, a barrel of its own for each faction: Meridian a slim round tube that steps
-    // up to a thicker front half, Veyran an eight-sided shroud that steps down to a thin tip.
+    // The bustle at the back: an ammunition crate each side, a brown tarp over the middle, and the antennas
+    // at the rear.
+    let (cx, cy, cz) = k.stowage.crate_box;
+    let bx = if round { -2300 } else { -2250 };
+    if !lod.has(1) {
+        t.add(super::kit::plain_box(
+            [bx, 0, -300 - cz],
+            [bx + cx, cy, 300 + cz],
+            PAINT2,
+        ));
+    }
+    t.add(stowage::crate_box(k, lod, [bx, 0, 300]));
+    t.add(stowage::crate_box(k, lod, [bx, 0, -300 - cz]));
+    t.add(stowage::tarp(k, lod, [bx, cy, 300], (cx, cz)));
+    t.add(stowage::antenna(k, lod, [bx + 80, cy, -420], 900));
+    t.add(stowage::antenna(k, lod, [bx + 80, cy, -640], 520));
+    // The twin cannon, a barrel of its own for each faction (RON: `tanks.<faction>`).
     let one = |lod: Lod| -> Mesh {
         if lod.has(0) {
-            if round {
-                crate::kit::lathe_x(
-                    &[(120, 0), (120, 1200), (150, 1260), (150, 2550)],
-                    lod.segs(16),
-                    &[METAL],
-                    None,
-                    None,
-                )
-            } else {
-                crate::kit::lathe_x(
-                    &[(195, 0), (195, 1450), (140, 1530), (140, 2550)],
-                    8,
-                    &[METAL],
-                    None,
-                    None,
-                )
-            }
+            crate::kit::lathe_x(
+                &look.barrel.iter().map(|&(r, x)| (r, x)).collect::<Vec<_>>(),
+                lod.segs(look.barrel_segs),
+                &[METAL],
+                None,
+                None,
+            )
         } else {
             crate::kit::lathe_x(
                 &[(165, 0), (165, 2600)],
@@ -283,13 +312,13 @@ fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
     let mut barrels = one(lod)
         .moved([0, 0, 456])
         .with(one(lod).moved([0, 0, -456]));
-    let (brake_r, brake_len) = if round { (120, 300) } else { (140, 300) };
+    let (brake_r, brake_len) = look.brake;
     let brake = |z: i32| plates::muzzle_brake(k, lod, brake_r, brake_len).moved([2550, 0, z]);
     barrels.add(brake(456));
     barrels.add(brake(-456));
     barrels.add(plates::mantlet(k, lod, style));
     let muzzle = 2870;
-    let barrel = Node::part("barrel", [1250, 400, 0], barrels)
+    let barrel = Node::part("barrel", [1700, 450, 0], barrels)
         .child(Node::empty("muzzle_l", [muzzle, 0, -456]))
         .child(Node::empty("muzzle_r", [muzzle, 0, 456]));
     Node::part("turret", [-300, DECK, 0], t).child(barrel)

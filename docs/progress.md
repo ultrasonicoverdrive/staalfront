@@ -4526,3 +4526,14 @@ Status: built, in review (the owner's look gate). Stacked on WP11.12h (#226). `s
   other 14 files are byte for byte unchanged.
 * **Gaps.** Round 1: the picture is closer, not final (see the known gaps in `docs/rules/vehicle_kit.md`). The rest of the
   tanks of WP11.12j (light, SPG, harvester) are not started.
+
+### WP11.12j round 2 (16-12-2026)
+
+* **What.** The coordinator's look judgement of the Meridian side-by-side: a turret about 57 per cent of the hull (a six-ring
+  cast dome; Veyran five rings of eight facets), the wheels and track free under a fender lip with skirts only on the upper
+  side, thin worn team stripes (deck, roof, flanks) instead of slabs, a sand Meridian and a light steel Veyran base colour,
+  big rear drums, crates on the turret bustle and the fenders, antennas at the rear. Barrel profiles, stripe layout and the
+  stem looks of the painter are in `model_paint_vehicle.ron`. Details: `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3978 / 1076 / 132 triangles, Veyran 3928 / 1016 / 154. Sheets: width 60, height 49 / 48. The two
+  `set_v6` heavy-tank files are re-pinned (798,560 and 799,260 bytes); the other 14 are byte for byte unchanged.
+* **Gaps.** See the known gaps in `docs/rules/vehicle_kit.md`.

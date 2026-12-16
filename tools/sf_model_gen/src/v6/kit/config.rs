@@ -117,6 +117,30 @@ pub struct Stowage {
     pub tool_mm: (i32, i32),
 }
 
+/// The look of one faction's heavy tank (WP11.12j), see the file's `tanks`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TankLook {
+    /// `(radius, x)` points of the barrel's profile from the breech.
+    pub barrel: Vec<(i32, i32)>,
+    /// Corners of the barrel's round part at level 0 (a power of two).
+    pub barrel_segs: u32,
+    /// The muzzle brake's `(radius, length)`.
+    pub brake: (i32, i32),
+    pub deck_half_z: i32,
+    pub deck_stripes: Vec<(i32, i32)>,
+    pub roof_half_z: i32,
+    pub roof_stripes: Vec<(i32, i32)>,
+    pub flank_stripes: Vec<(i32, i32)>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Tanks {
+    pub meridian: TankLook,
+    pub veyran: TankLook,
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -126,7 +150,74 @@ pub struct VehicleConfig {
     pub gear: Gear,
     pub plates: Plates,
     pub stowage: Stowage,
+    pub tanks: Tanks,
     pub paint: VehicleLayers,
+}
+
+impl TankLook {
+    fn check(&self, name: &str) -> Result<(), String> {
+        if self.barrel.len() < 2 || self.barrel[0].1 != 0 {
+            return Err(format!(
+                "tanks.{name}.barrel: at least two points, the first at x 0"
+            ));
+        }
+        for w in self.barrel.windows(2) {
+            if w[1].1 <= w[0].1 {
+                return Err(format!("tanks.{name}.barrel: x must rise"));
+            }
+        }
+        for (r, _) in &self.barrel {
+            within(
+                &format!("tanks.{name}.barrel radius"),
+                i64::from(*r),
+                30,
+                400,
+            )?;
+        }
+        let end = self.barrel.last().map_or(0, |p| p.1);
+        // The brake ends 20 mm past its length; the muzzle anchors of the node tree are at x 2870.
+        if end + self.brake.1 + 20 != 2870 {
+            return Err(format!(
+                "tanks.{name}: barrel end {end} + brake {} + 20 must be 2870 (the muzzle anchors)",
+                self.brake.1
+            ));
+        }
+        if !(self.barrel_segs.is_power_of_two() && (8..=32).contains(&self.barrel_segs)) {
+            return Err(format!("tanks.{name}.barrel_segs: 8, 16 or 32"));
+        }
+        within(
+            &format!("tanks.{name}.brake.0"),
+            i64::from(self.brake.0),
+            30,
+            400,
+        )?;
+        within(
+            &format!("tanks.{name}.deck_half_z"),
+            i64::from(self.deck_half_z),
+            100,
+            1800,
+        )?;
+        within(
+            &format!("tanks.{name}.roof_half_z"),
+            i64::from(self.roof_half_z),
+            100,
+            1200,
+        )?;
+        for (n, v) in [
+            ("deck_stripes", &self.deck_stripes),
+            ("roof_stripes", &self.roof_stripes),
+            ("flank_stripes", &self.flank_stripes),
+        ] {
+            for (a, b) in v {
+                if b <= a || b - a > 1200 {
+                    return Err(format!(
+                        "tanks.{name}.{n}: ({a}, {b}) must be 1 to 1200 wide (G-C1)"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 fn within(name: &str, v: i64, lo: i64, hi: i64) -> Result<(), String> {
@@ -154,6 +245,15 @@ impl VehicleConfig {
     /// When the shipped file does not parse (a test pins it).
     pub fn shipped() -> Self {
         Self::parse(VEHICLE_RON).expect("assets/design/model_paint_vehicle.ron")
+    }
+
+    /// The look of the heavy tank of the round (Meridian) or the angular (Veyran) style.
+    pub fn tank(&self, round: bool) -> &TankLook {
+        if round {
+            &self.tanks.meridian
+        } else {
+            &self.tanks.veyran
+        }
     }
 
     /// The level rule of a piece.
@@ -282,6 +382,12 @@ impl VehicleConfig {
         within("plates.headlight_y", i64::from(p.headlight_mm.1), 10, 500)?;
         within("plates.headlight_z", i64::from(p.headlight_mm.2), 10, 500)?;
         within("plates.grille_bar_mm", i64::from(p.grille_bar_mm), 5, 200)?;
+        for (n, t) in [
+            ("meridian", &self.tanks.meridian),
+            ("veyran", &self.tanks.veyran),
+        ] {
+            t.check(n)?;
+        }
         self.paint.check()
     }
 }

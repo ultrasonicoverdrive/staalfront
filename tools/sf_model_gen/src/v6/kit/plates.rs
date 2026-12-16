@@ -76,23 +76,18 @@ pub fn skirt_panel(k: &VehicleConfig, lod: Lod, lo: P, hi: P, mat: Mat) -> Mesh 
 /// faceted one sits lower (as in the concept art).
 pub const fn roof_height(style: Style) -> i32 {
     match style {
-        Style::Round => 950,
-        Style::Angular => 880,
+        Style::Round => 1100,
+        Style::Angular => 1000,
     }
 }
 
-/// The wall of the turret on the `+Z` side as `(height, half width)` points from the ring up to the roof (the
-/// shell's rings; the recipe lays the team flank panels along it). The `Z` of a point is the wall's centre
-/// line: for the faceted turret the flat side between its two corner cuts.
+/// The wall of the turret on the `+Z` side as `(height, half width)` points from the ring up to where the roof
+/// begins (the shell's rings; the recipe lays the team flank stripes along it). The `Z` of a point is the wall's
+/// centre line: for the faceted turret the flat side between its two corner cuts.
 pub fn turret_wall(style: Style) -> Vec<(i32, i32)> {
     match style {
-        Style::Round => vec![(330, 1200), (700, 1080), (roof_height(style), 840)],
-        Style::Angular => vec![
-            (380, 1180),
-            (640, 1120),
-            (780, 950),
-            (roof_height(style), 780),
-        ],
+        Style::Round => vec![(320, 1360), (680, 1300), (900, 1100), (1030, 860)],
+        Style::Angular => vec![(400, 1370), (740, 1300), (920, 1100), (1000, 900)],
     }
 }
 
@@ -116,13 +111,13 @@ pub fn facets(hx: i32, fx: i32, nose: i32, hz: i32, cut: i32) -> Vec<[i32; 2]> {
 pub fn turret_roof(style: Style) -> (Vec<[i32; 2]>, Vec<[i32; 2]>, i32) {
     match style {
         Style::Round => (
-            shifted(&chamfer_rect(1090, 800, 320), 150, 0),
-            shifted(&chamfer_rect(680, 400, 160), 150, 0),
+            shifted(&chamfer_rect(870, 620, 320), 150, 0),
+            shifted(&chamfer_rect(620, 380, 190), 150, 0),
             roof_height(style),
         ),
         Style::Angular => (
-            facets(900, 260, 460, 720, 190),
-            facets(400, 60, 150, 260, 50),
+            facets(950, 300, 520, 770, 190),
+            facets(690, 140, 320, 510, 100),
             roof_height(style),
         ),
     }
@@ -136,22 +131,26 @@ pub fn cast_turret(k: &VehicleConfig, lod: Lod, style: Style) -> Mesh {
         return Mesh::new();
     }
     let c = |v: i32| lod.bevel(v);
+    // A big cast dome for Meridian (six rings, the chamfers grow towards the top so the roof is soft), a
+    // faceted shell for Veyran (five rings of eight corners).
     let rings: Vec<(Vec<[i32; 2]>, i32)> = match style {
         Style::Round => vec![
-            (shifted(&chamfer_rect(1450, 1100, c(420)), 150, 0), 0),
-            (shifted(&chamfer_rect(1560, 1200, c(450)), 150, 0), 330),
-            (shifted(&chamfer_rect(1440, 1080, c(430)), 150, 0), 700),
+            (shifted(&chamfer_rect(1650, 1250, c(480)), 150, 0), 0),
+            (shifted(&chamfer_rect(1760, 1360, c(520)), 150, 0), 320),
+            (shifted(&chamfer_rect(1680, 1300, c(540)), 150, 0), 680),
+            (shifted(&chamfer_rect(1500, 1100, c(520)), 150, 0), 900),
+            (shifted(&chamfer_rect(1200, 860, c(440)), 150, 0), 1030),
             (
-                shifted(&chamfer_rect(1130, 840, c(330)), 150, 0),
+                shifted(&chamfer_rect(900, 640, c(330)), 150, 0),
                 roof_height(style),
             ),
         ],
         Style::Angular => vec![
-            (facets(1250, 650, 850, 1100, 300), 0),
-            (facets(1300, 600, 800, 1180, 330), 380),
-            (facets(1250, 520, 720, 1120, 300), 640),
-            (facets(1100, 420, 600, 950, 250), 780),
-            (facets(950, 300, 500, 780, 200), roof_height(style)),
+            (facets(1450, 760, 990, 1280, 350), 0),
+            (facets(1500, 700, 930, 1370, 380), 400),
+            (facets(1450, 600, 840, 1300, 350), 740),
+            (facets(1270, 490, 700, 1100, 290), 920),
+            (facets(1000, 330, 560, 820, 210), roof_height(style)),
         ],
     };
     let rings: Vec<_> = if lod.has(1) {

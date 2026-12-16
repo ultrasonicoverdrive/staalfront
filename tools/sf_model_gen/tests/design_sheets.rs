@@ -80,12 +80,12 @@ fn the_shipped_sheets_hold_these_numbers() {
     let ids: Vec<&str> = sheets.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["meridian_heavy_tank", "veyran_heavy_tank"]);
     for (s, h, concept) in [
-        (&sheets[0], 48, "factions/meridian/heavy_tank.png"),
-        (&sheets[1], 47, "factions/veyran/heavy_tank.png"),
+        (&sheets[0], 49, "factions/meridian/heavy_tank.png"),
+        (&sheets[1], 48, "factions/veyran/heavy_tank.png"),
     ] {
         assert_eq!(s.concept, concept);
         assert_eq!(s.tolerance_permille, 50);
-        assert_eq!(s.lwh, (100, 58, h));
+        assert_eq!(s.lwh, (100, 60, h));
         assert_eq!(s.turret_x_permille, Some(-45));
         assert_eq!(s.barrel_permille, Some(440));
         assert_eq!(s.road_wheels, Some(6));
@@ -99,14 +99,14 @@ fn the_shipped_sheets_hold_these_numbers() {
 #[test]
 fn the_measure_reads_these_numbers_off_the_heavy_tanks() {
     let m = measure(&model("meridian_heavy_tank"));
-    assert_eq!(m.size_mm, [6627, 3200, 3830]);
-    assert_eq!(m.turret_x_permille, Some(-43));
-    assert_eq!(m.barrel_permille, Some(442));
+    assert_eq!(m.size_mm, [6646, 3262, 3980]);
+    assert_eq!(m.turret_x_permille, Some(-44));
+    assert_eq!(m.barrel_permille, Some(441));
     assert_eq!(m.road_wheels, 6);
-    assert_eq!(m.wheel_x_permille, Some((-299, 297)));
+    assert_eq!(m.wheel_x_permille, Some((-300, 295)));
     let v = measure(&model("veyran_heavy_tank"));
-    assert_eq!(v.size_mm, [6627, 3130, 3830]);
-    assert_eq!(v.barrel_permille, Some(442));
+    assert_eq!(v.size_mm, [6646, 3162, 3980]);
+    assert_eq!(v.barrel_permille, Some(441));
     assert_eq!(v.road_wheels, 6);
 }
 

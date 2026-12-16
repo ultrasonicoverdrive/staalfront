@@ -473,6 +473,23 @@ impl Ctx {
                 base = mul(base, 1000 + (f - 512) * cfg.paint2.amount / 512);
             }
         }
+        // Worn team colour (WP11.12j): a darker, dirty patch where a noise passes `from`.
+        let mut chipped = false;
+        if team && let Some(w) = cfg.vehicle.as_ref().and_then(|v| v.team_wear) {
+            let nv = n(pos, sq(w.cell_mm), 3, 51);
+            let a = ramp(nv, w.from, w.from + w.ramp) * w.strength / 1000;
+            base = mix(base, w.dark.map(i32::from), a);
+            if w.chip_mm > 0 && !ti.hard.is_empty() {
+                let d = ti
+                    .hard
+                    .iter()
+                    .map(|e| line_distance(pos, e[0], e[1]))
+                    .min()
+                    .unwrap_or(i64::MAX);
+                let cv = n(pos, sq(w.chip_cell_mm), 2, 53);
+                chipped = d < i64::from(w.chip_mm) && cv >= w.chip_from;
+            }
+        }
         // The kit's tone: panel lines and recesses.
         if !team {
             base = mul(base, i32::from(ti.tone));
@@ -619,6 +636,11 @@ impl Ctx {
             f = f.max(cfg.team.light_floor);
         }
         let rgb = mul(base, f).map(|c| c.clamp(0, 255) as u8);
+        if chipped {
+            // The paint has chipped off: steel shows (alpha 255), not the player colour.
+            let steel = cfg.chip.steel;
+            return [steel[0], steel[1], steel[2], 255];
+        }
         [rgb[0], rgb[1], rgb[2], if team { 0 } else { 255 }]
     }
 }

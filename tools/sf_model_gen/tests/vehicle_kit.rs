@@ -67,7 +67,7 @@ fn the_shipped_file_holds_these_numbers() {
             k.plates.skirt_gap_mm,
             k.plates.grille_bar_mm
         ),
-        (30, 50, 30, 40)
+        (30, 24, 16, 40)
     );
     assert_eq!(k.plates.headlight_mm, (110, 100, 170));
     let o = &k.stowage;
@@ -190,7 +190,7 @@ fn every_piece_has_this_many_triangles_per_level() {
         ("cut_plate", [20, 20, 0]),
         ("sloped_plate", [12, 12, 0]),
         ("skirt_panel", [12, 12, 0]),
-        ("cast_turret", [54, 54, 10]),
+        ("cast_turret", [86, 86, 10]),
         ("mantlet", [38, 38, 0]),
         ("muzzle_brake", [54, 0, 0]),
         ("headlight", [24, 0, 0]),
@@ -242,7 +242,7 @@ fn the_pieces_of_all_kinds_together_fit_the_vehicle_budget() {
     // The "sheet model": one of every piece. A budget of one tank is not spent on the kit alone.
     let t = table(&kit());
     let sum = |lvl: usize| t.iter().map(|r| r.1[lvl]).sum::<usize>();
-    assert_eq!((sum(0), sum(1), sum(2)), (1_652, 398, 34));
+    assert_eq!((sum(0), sum(1), sum(2)), (1_684, 430, 34));
     let (b0, b1, b2) = kit().budget;
     assert!(sum(0) < b0 as usize && sum(1) < b1 as usize && sum(2) < b2 as usize);
 }
@@ -348,8 +348,8 @@ fn the_heavy_tanks_keep_the_node_tree_and_anchors_of_set_v5() {
 fn the_heavy_tanks_are_inside_the_triangle_budget_and_pinned() {
     let (b0, b1, b2) = kit().budget;
     let [m, v] = tanks();
-    assert_eq!(m.triangles(), [3908, 970, 110], "meridian");
-    assert_eq!(v.triangles(), [3786, 950, 132], "veyran");
+    assert_eq!(m.triangles(), [3978, 1076, 132], "meridian");
+    assert_eq!(v.triangles(), [3928, 1016, 154], "veyran");
     for t in [m.triangles(), v.triangles()] {
         assert!(
             t[0] < b0 as usize && t[1] < b1 as usize && t[2] < b2 as usize,
@@ -410,16 +410,15 @@ fn the_sprocket_and_idler_are_not_counted_as_road_wheels() {
 // ---- The look of the heavy tanks (WP11.12j) ----------------------------------------------------------
 
 #[test]
-fn the_hulls_are_tall_and_the_turrets_taller() {
-    // The deck is 1550 mm above the ground (it was 1250), the turret roof 950 (Meridian) and 880 (Veyran)
-    // above the deck (850 and 780), and the skirt reaches 1350 (1010).
+fn the_hulls_are_tall_the_turrets_taller_and_the_wheels_stand_free() {
+    // The deck is 1550 mm above the ground (it was 1250 before round 1), the turret roofs 1100 (Meridian) and
+    // 1000 (Veyran) above it.
     let [m, v] = tanks();
-    for (tank, roof) in [(&m, 950), (&v, 880)] {
+    for (tank, roof) in [(&m, 1100), (&v, 1000)] {
         let hull = tank.lods[0].find("hull").unwrap();
         let turret = hull.find("turret").unwrap();
         assert_eq!(turret.at, [-300, 1550, 0]);
         let y = hull.mesh.tris.iter().flat_map(|t| t.v.iter().map(|p| p[1]));
-        // The body without the turret (the stowage and the skirt) tops out above the old deck.
         assert!(y.max().unwrap() >= 1550 + 100);
         let top = turret
             .mesh
@@ -427,39 +426,49 @@ fn the_hulls_are_tall_and_the_turrets_taller() {
             .iter()
             .flat_map(|t| t.v.iter().map(|p| p[1]));
         assert!(top.max().unwrap() >= roof + 40);
+        // Round 2: the skirt covers only the top of the side (1010 to 1350 mm, two thin plates thick), so the
+        // wheels and the track show under the fender: nothing of the hull's paint below the fender lip
+        // (985 mm) is further out than the track's inner face (1400 mm).
+        let skirt: Vec<_> = hull
+            .mesh
+            .tris
+            .iter()
+            .filter(|t| t.mat == PAINT && t.v.iter().all(|p| (1855..=1879).contains(&p[2].abs())))
+            .collect();
+        assert!(!skirt.is_empty());
+        assert_eq!(
+            skirt.iter().flat_map(|t| t.v.iter().map(|p| p[1])).max(),
+            Some(1350)
+        );
+        assert_eq!(
+            skirt.iter().flat_map(|t| t.v.iter().map(|p| p[1])).min(),
+            Some(1010)
+        );
+        for t in &hull.mesh.tris {
+            if t.mat == PAINT && t.v.iter().all(|p| p[2].abs() >= 1400) {
+                assert!(t.v.iter().all(|p| p[1] >= 985), "{:?}", t.v);
+            }
+        }
     }
-    // Skirt panels: the tallest metal-free plates of the sides stand to 1350.
-    let skirt_top = m.lods[0]
-        .find("hull")
-        .unwrap()
-        .mesh
-        .tris
-        .iter()
-        .filter(|t| t.mat == sf_model_gen::palette::slot::PAINT2)
-        .filter(|t| t.v.iter().all(|p| p[2].abs() >= 1865))
-        .flat_map(|t| t.v.iter().map(|p| p[1]))
-        .max()
-        .unwrap();
-    assert_eq!(skirt_top, 1350);
 }
 
 #[test]
 fn the_veyran_turret_has_eight_facets_and_the_roofs_are_this_tall() {
     let (outer, inner, roof) = plates::turret_roof(Style::Angular);
-    assert_eq!((outer.len(), inner.len(), roof), (8, 8, 880));
+    assert_eq!((outer.len(), inner.len(), roof), (8, 8, 1000));
     // The shell: five rings of eight corners, 4 bands of 8 sides (two triangles each) and a roof cap of 6
     // (the wedge shell of WP11.12h had 4 rings of six corners: 3 x 6 x 2 + 4 = 40).
     let shell = plates::cast_turret(&kit(), Lod(0), Style::Angular);
     assert_eq!(shell.tris.len(), 4 * 8 * 2 + 6);
     let (_, _, round_roof) = plates::turret_roof(Style::Round);
-    assert_eq!(round_roof, 950);
+    assert_eq!(round_roof, 1100);
     assert_eq!(
         plates::turret_wall(Style::Angular),
-        [(380, 1180), (640, 1120), (780, 950), (880, 780)]
+        [(400, 1370), (740, 1300), (920, 1100), (1000, 900)]
     );
     assert_eq!(
         plates::turret_wall(Style::Round),
-        [(330, 1200), (700, 1080), (950, 840)]
+        [(320, 1360), (680, 1300), (900, 1100), (1030, 860)]
     );
 }
 
@@ -576,7 +585,7 @@ fn the_team_colour_is_big_panels_on_the_turret_flanks_and_the_share_stays_in_the
             }
         }
     }
-    // The panels' width in X is the pinned 1.1 m (Meridian) and 0.9 m (Veyran).
+    // The flank stripes span x -800..300 (Meridian) and -700..300 (Veyran) in two stripes of 0.4 m each.
     let [m, v] = tanks();
     let width = |t: &Model| {
         let turret = t.lods[0].find("turret").unwrap();
@@ -589,7 +598,119 @@ fn the_team_colour_is_big_panels_on_the_turret_flanks_and_the_share_stays_in_the
             .collect();
         xs.iter().max().unwrap() - xs.iter().min().unwrap()
     };
-    assert_eq!((width(&m), width(&v)), (1100, 900));
+    assert_eq!((width(&m), width(&v)), (1100, 1000));
+}
+
+#[test]
+fn the_tank_looks_and_the_stem_looks_of_the_file_are_these_numbers() {
+    let k = kit();
+    let m = k.tank(true);
+    assert_eq!(m.barrel, [(120, 0), (120, 1200), (150, 1260), (150, 2550)]);
+    assert_eq!(
+        (m.barrel_segs, m.brake, m.deck_half_z, m.roof_half_z),
+        (16, (120, 300), 1750, 610)
+    );
+    assert_eq!(
+        m.deck_stripes,
+        [(-2900, -2250), (-2150, -1700), (1250, 1950), (2300, 2500)]
+    );
+    assert_eq!(m.roof_stripes, [(-850, -450), (80, 450)]);
+    assert_eq!(m.flank_stripes, [(-800, -400), (-100, 300)]);
+    let v = k.tank(false);
+    assert_eq!(v.barrel, [(195, 0), (195, 1450), (140, 1530), (140, 2550)]);
+    assert_eq!(
+        (v.barrel_segs, v.brake, v.deck_half_z, v.roof_half_z),
+        (8, (140, 300), 1750, 680)
+    );
+    assert_eq!(
+        v.deck_stripes,
+        [(-2900, -2300), (-2200, -1750), (1450, 1950), (2300, 2500)]
+    );
+    assert_eq!(v.roof_stripes, [(-850, -450), (80, 450)]);
+    assert_eq!(v.flank_stripes, [(-700, -300), (-100, 300)]);
+    // The painter's looks by stem: a Meridian sand, a Veyran light steel, team faces on the sides are the mask
+    // too, and the same wear on both.
+    let looks = &k.paint.looks;
+    assert_eq!(looks.len(), 2);
+    assert_eq!(looks[0].stem, "meridian_heavy_tank");
+    assert_eq!(
+        (looks[0].camo_base, looks[0].camo_tones),
+        ([172, 154, 116], [[0, 0, 0], [-30, -26, -22], [34, 30, 24]])
+    );
+    assert_eq!(looks[1].stem, "veyran_heavy_tank");
+    assert_eq!(
+        (looks[1].camo_base, looks[1].camo_tones),
+        ([150, 162, 176], [[0, 0, 0], [-22, -20, -16], [16, 14, 12]])
+    );
+    for l in looks {
+        assert_eq!(l.team_min_ny, -1000);
+        let w = &l.team_wear;
+        assert_eq!(
+            (
+                w.cell_mm,
+                w.from,
+                w.ramp,
+                w.strength,
+                w.dark,
+                w.chip_mm,
+                w.chip_from,
+                w.chip_cell_mm
+            ),
+            (420, 300, 300, 700, [84, 84, 84], 50, 640, 170)
+        );
+    }
+}
+
+#[test]
+fn the_painter_takes_the_look_of_the_stem_and_of_no_other() {
+    let base = Config::shipped();
+    let faction = base.for_model("meridian_heavy_tank");
+    let with = |stem: &str| faction_cfg(&base, stem);
+    let m = with("meridian_heavy_tank");
+    assert_eq!(m.camo.base, [172, 154, 116]);
+    assert_eq!(m.team.min_ny, -1000);
+    assert!(m.vehicle.as_ref().unwrap().team_wear.is_some());
+    // The faction's camo is what the file says for a stem without a look, and no wear is set.
+    let o = with("meridian_light_tank");
+    assert_eq!(o.camo.base, faction.camo.base);
+    assert_eq!(o.team.min_ny, 300);
+    assert!(o.vehicle.as_ref().unwrap().team_wear.is_none());
+    assert_eq!(with("veyran_heavy_tank").camo.base, [150, 162, 176]);
+}
+
+fn faction_cfg(base: &Config, stem: &str) -> Config {
+    base.for_model(stem).with_vehicle_look(stem, kit().paint)
+}
+
+#[test]
+fn a_bad_tank_look_is_refused_with_the_field_named() {
+    let text = VEHICLE_RON;
+    // The brake and the barrel must end where the muzzle anchors are.
+    let bad = replace(text, "brake: (120, 300)", "brake: (120, 340)");
+    assert!(
+        VehicleConfig::parse(&bad)
+            .unwrap_err()
+            .contains("tanks.meridian")
+    );
+    let bad = replace(text, "barrel_segs: 16", "barrel_segs: 12");
+    assert!(
+        VehicleConfig::parse(&bad)
+            .unwrap_err()
+            .contains("barrel_segs")
+    );
+    // A stripe wider than 1.2 m (G-C1).
+    let bad = replace(text, "(1250, 1950)", "(250, 1950)");
+    assert!(
+        VehicleConfig::parse(&bad)
+            .unwrap_err()
+            .contains("deck_stripes")
+    );
+    let bad = replace(text, "team_min_ny: -1000", "team_min_ny: -2000");
+    assert!(
+        VehicleConfig::parse(&bad)
+            .unwrap_err()
+            .contains("team_min_ny")
+    );
 }
 
 // ---- The painter layers ------------------------------------------------------------------------------

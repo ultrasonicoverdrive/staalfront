@@ -7,7 +7,7 @@
     id: "veyran_heavy_tank",
     concept: "factions/veyran/heavy_tank.png",
     tolerance_permille: 50,
-    lwh: (100, 58, 47),
+    lwh: (100, 60, 48),
     turret_x_permille: Some(-45),
     barrel_permille: Some(440),
     road_wheels: Some(6),
