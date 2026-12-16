@@ -22,6 +22,10 @@
     size_scale: 1.6,
     // The flipbook's density times this is the puff's alpha (before the effect's own alpha), capped at 1.
     density_gain: 1.5,
+    // The most a puff is across on the screen (physical pixels): a camera close to a puff draws it smaller
+    // than its size in metres, which bounds the fill cost of smoke that fills the screen (measured in
+    // docs/rules/smoke_look.md).
+    max_px: 320.0,
     // Soft edge: a puff's alpha falls to 0 over `fade_m` metres in front of the surface behind it (the depth
     // buffer), measured from the puff's front, which stands `thickness` of its radius in front of its middle
     // plane (0 = a flat card, 1 = a ball).

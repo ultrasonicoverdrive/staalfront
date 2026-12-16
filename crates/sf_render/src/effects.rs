@@ -378,8 +378,8 @@ impl ParticlePool {
                 continue;
             }
             if let (Some((look, frames)), false, false) = (soft, flash, p.flags & GLOW != 0) {
-                let diameter = (p.size_m + p.growth * p.age) * look.size_scale;
-                if view.on_screen(p.pos, diameter) {
+                let metres = (p.size_m + p.growth * p.age) * look.size_scale;
+                if let Some(diameter) = view.puff_size(p.pos, metres, look.max_px) {
                     let c = p.colour.map(srgb_to_linear);
                     let seed = p.seed();
                     smoke.push(SmokeInstance {
@@ -446,20 +446,25 @@ pub struct EmitView<'a> {
 }
 
 impl EmitView<'_> {
-    /// Whether something `size_m` across at `pos` is (partly) on the screen, at its true size (the soft
-    /// smoke is not clamped in pixels): in front of the camera and not entirely off the viewport.
-    fn on_screen(&self, pos: [f32; 3], size_m: f32) -> bool {
+    /// The size in metres a soft puff of `size_m` across at `pos` is drawn with: its own size, or the one that
+    /// is `max_px` pixels across when it would be bigger on the screen (a camera close to it, so the fill
+    /// cost of smoke is bounded); `None` when it is behind the camera or entirely off the viewport.
+    fn puff_size(&self, pos: [f32; 3], size_m: f32, max_px: f32) -> Option<f32> {
         let clip = self.view_proj * Vec3::from(pos).extend(1.0);
         if clip.w <= 0.01 {
-            return false;
+            return None;
         }
-        let margin = size_m * self.focal_px / clip.w;
+        let px = size_m * self.focal_px / clip.w;
         let x = (clip.x / clip.w * 0.5 + 0.5) * self.viewport[0];
         let y = (0.5 - clip.y / clip.w * 0.5) * self.viewport[1];
-        !(x < -margin
-            || y < -margin
-            || x > self.viewport[0] + margin
-            || y > self.viewport[1] + margin)
+        if x < -px || y < -px || x > self.viewport[0] + px || y > self.viewport[1] + px {
+            return None;
+        }
+        Some(if px > max_px {
+            size_m * max_px / px
+        } else {
+            size_m
+        })
     }
 
     /// The size in pixels of something `size_m` across at `pos`, clamped to the limits and to `cap`; `None`
@@ -985,6 +990,7 @@ mod tests {
         // Age 1 of 2: diameter (1.5 + 1.0 * 1.0) * size_scale; alpha 0.5 * curve * weight * density_gain,
         // the curve of smoke at t = 0.5 being min(0.5 * smoke_fade_in, 1) * 0.5.
         assert_eq!(p.position_size[3], 2.5 * look.size_scale);
+        // (2.5 * 1.6 = 4 m at 10 m is 255 px: under the cap, so it is its own size.)
         let curve = (0.5 * l.smoke_fade_in).min(1.0) * 0.5;
         assert!((p.tint[3] - 0.5 * curve * 0.5 * look.density_gain).abs() < 1e-6);
         let lin = |c: u8| srgb_to_linear(c);
@@ -1005,11 +1011,11 @@ mod tests {
         let l = limits();
         let look = soft();
         let mut pool = ParticlePool::new(&l);
-        // 10 m ahead, 4 m across: the flat disc is clamped to max_px, the puff is not.
+        // 10 m ahead, 3.2 m across (204 px): the flat disc is clamped to 64 px, the puff is not.
         pool.spawn(&burst(
             1,
             BurstDef {
-                size_m: 4.0,
+                size_m: 2.0,
                 ..smoke()
             },
         ));
@@ -1026,12 +1032,46 @@ mod tests {
         let (mut rest, mut puffs) = (Vec::new(), Vec::new());
         pool.emit_soft(&view(&l, 1.0), &look, 16, &mut rest, &mut puffs);
         assert_eq!(puffs.len(), 1);
-        assert_eq!(puffs[0].position_size[3], 4.0 * look.size_scale + 0.0);
+        assert_eq!(puffs[0].position_size[3], 2.0 * look.size_scale);
         let mut flat = Vec::new();
         pool.emit(&view(&l, 1.0), &mut flat);
         assert!(flat[0].size_px <= l.max_px);
         // At the icons only (weight 0) nothing is smoke.
         pool.emit_soft(&view(&l, 0.0), &look, 16, &mut rest, &mut puffs);
         assert!(puffs.is_empty());
+    }
+
+    #[test]
+    fn a_puff_that_would_fill_the_screen_is_drawn_no_bigger_than_the_cap() {
+        let l = limits();
+        let look = soft();
+        let v = view(&l, 1.0);
+        let mut pool = ParticlePool::new(&l);
+        // 10 m ahead, 8 m x 1.6 = 12.8 m across: 817 px at this focal length, over the 320 px cap.
+        pool.spawn(&burst(
+            1,
+            BurstDef {
+                size_m: 8.0,
+                ..smoke()
+            },
+        ));
+        pool.update(0.2);
+        let (mut rest, mut puffs) = (Vec::new(), Vec::new());
+        pool.emit_soft(&v, &look, 16, &mut rest, &mut puffs);
+        let metres = puffs[0].position_size[3];
+        assert!(metres < 12.8, "{metres}");
+        let px = metres * v.focal_px / 10.0;
+        assert!(
+            (px - look.max_px).abs() < 0.5,
+            "{px} px against the cap {}",
+            look.max_px
+        );
+        // The cap is the look's number.
+        let tight = SmokeLook {
+            max_px: 100.0,
+            ..look
+        };
+        pool.emit_soft(&v, &tight, 16, &mut rest, &mut puffs);
+        assert!((puffs[0].position_size[3] * v.focal_px / 10.0 - 100.0).abs() < 0.5);
     }
 }

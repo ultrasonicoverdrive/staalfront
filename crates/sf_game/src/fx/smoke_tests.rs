@@ -104,3 +104,30 @@ fn turning_it_off_gives_the_discs_again() {
         "the smoke already in the pool is drawn flat again"
     );
 }
+
+#[test]
+fn the_benchmark_switch_fills_the_pool_once_with_puffs_at_full_alpha() {
+    let mut p = soft_player();
+    assert_eq!(p.bench_fill_smoke([12.0, 2.0, 12.0], 28.0, 1500), 1500);
+    assert_eq!(p.bench_fill_smoke([12.0, 2.0, 12.0], 28.0, 1500), 0, "once");
+    let f = frame(1.0, 200.0);
+    let snap = moving();
+    p.frame_with(
+        &snap,
+        &FlatGround::default(),
+        &fixed(None),
+        &FxFrame { dt: 0.0, ..f },
+    );
+    let look = SmokeLook::embedded();
+    assert!(
+        p.puffs().len() > 300,
+        "{} of them are in view",
+        p.puffs().len()
+    );
+    assert_eq!(p.pool_stats().alive, 1500);
+    // Past the fade-in: the alpha is the effect's 0.5 x the curve at an hour's 500 s x density_gain.
+    let curve = (500.0_f32 / 3600.0 * 8.0).min(1.0) * (1.0 - 500.0 / 3600.0);
+    for puff in p.puffs() {
+        assert!((puff.tint[3] - 0.5 * curve * look.density_gain).abs() < 1e-4);
+    }
+}

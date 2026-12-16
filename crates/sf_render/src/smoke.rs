@@ -243,7 +243,7 @@ impl Flipbook {
         {
             return Err("the grid and the frames do not agree".to_owned());
         }
-        if self.width % self.cols != 0 || self.height % self.rows != 0 {
+        if !self.width.is_multiple_of(self.cols) || !self.height.is_multiple_of(self.rows) {
             return Err("the picture is not a whole number of frames".to_owned());
         }
         if self.rgba.len() != self.width as usize * self.height as usize * 4 {

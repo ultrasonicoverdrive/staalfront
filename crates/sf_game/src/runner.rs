@@ -3041,6 +3041,16 @@ impl Runner {
             ground: &*self.ground,
             first_wreck_slot: crate::looks::first_wreck_slot(&self.snap),
         };
+        if self.options.smoke_full {
+            let (cx, cz) = (
+                f32::from(self.map.width() as u16) * 0.5,
+                f32::from(self.map.height() as u16) * 0.5,
+            );
+            let y = self.ground.height(f64::from(cx), f64::from(cz)) as f32 + 2.0;
+            if self.fx.bench_fill_smoke([cx, y, cz], 28.0, 1500) > 0 {
+                println!("smoke: 1500 puffs placed for the benchmark");
+            }
+        }
         let instances = self
             .fx
             .frame_with(&self.snap, &*self.ground, &anchors, &frame);

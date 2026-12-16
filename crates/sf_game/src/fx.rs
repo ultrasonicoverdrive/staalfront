@@ -293,6 +293,8 @@ pub struct FxPlayer {
     /// the last frame. Off (`None`): the smoke-class particles are flat discs in `instances`, as before.
     soft: Option<(SmokeLook, u32)>,
     puffs: Vec<SmokeInstance>,
+    /// `bench_fill_smoke` has been called.
+    bench_filled: bool,
     counters: FxCounters,
     /// How many shots each `(shooter slot, weapon slot)` has had shown: a burst alternates between the
     /// model's muzzles by it.
@@ -345,6 +347,7 @@ impl FxPlayer {
             instances: Vec::with_capacity((l.max_particles + l.max_tracer_dots) as usize),
             soft: None,
             puffs: Vec::with_capacity(l.max_particles as usize),
+            bench_filled: false,
             counters: FxCounters::default(),
             shots_shown: BTreeMap::new(),
             damage,
@@ -360,6 +363,44 @@ impl FxPlayer {
     pub fn set_soft_smoke(&mut self, soft: Option<(SmokeLook, u32)>) {
         self.soft = soft;
         self.puffs.clear();
+    }
+
+    /// A benchmark switch (`--smoke-full`, WP11.11f): fills the pool with `target` smoke particles in a disc
+    /// of `radius_m` round `centre`, once, aged so that they are at full alpha and live for an hour. Returns
+    /// how many were made (0 when it was done already). Presentation only.
+    pub fn bench_fill_smoke(&mut self, centre: [f32; 3], radius_m: f32, target: usize) -> usize {
+        if self.bench_filled {
+            return 0;
+        }
+        self.bench_filled = true;
+        let def = BurstDef {
+            life_s: 3600.0,
+            size_m: 3.0,
+            growth_mps: 0.0,
+            colour: (150, 150, 150),
+            alpha: 0.5,
+            glow: false,
+            rise_mps: 0.0,
+            spread_mps: 0.0,
+        };
+        let mut made = 0;
+        while made < target {
+            let count = (target - made).min(64) as u32;
+            let n = self.pool.spawn(&Burst {
+                position: centre,
+                radius_m,
+                count,
+                def,
+                flash: false,
+            }) as usize;
+            if n == 0 {
+                break;
+            }
+            made += n;
+        }
+        // Past the fade-in (an eighth of the life), so they start at their full alpha.
+        self.pool.update(500.0);
+        made
     }
 
     /// Whether the smoke is soft now.

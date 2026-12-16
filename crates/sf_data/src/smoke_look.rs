@@ -80,6 +80,9 @@ pub struct SmokeLook {
     pub size_scale: f32,
     /// Factor on the flipbook's density, `0.1..=8.0`.
     pub density_gain: f32,
+    /// The most a puff is across on the screen, physical pixels, `32.0..=4096.0`: a bigger one (a camera
+    /// close to it) is drawn smaller, which bounds the fill cost of smoke that fills the screen.
+    pub max_px: f32,
     pub soft: Soft,
     pub light: Light,
     pub motion: Motion,
@@ -107,6 +110,7 @@ impl SmokeLook {
         count("placeholder.frame_px", look.placeholder.frame_px, 8, 256)?;
         range("size_scale", look.size_scale, 0.25, 8.0)?;
         range("density_gain", look.density_gain, 0.1, 8.0)?;
+        range("max_px", look.max_px, 32.0, 4096.0)?;
         range("soft.fade_m", look.soft.fade_m, 0.05, 8.0)?;
         range("soft.thickness", look.soft.thickness, 0.0, 1.0)?;
         range("light.sun", look.light.sun, 0.0, 4.0)?;
@@ -150,6 +154,7 @@ mod tests {
         );
         assert_eq!(look.size_scale, 1.6);
         assert_eq!(look.density_gain, 1.5);
+        assert_eq!(look.max_px, 320.0);
         assert_eq!(
             look.soft,
             Soft {
@@ -189,6 +194,8 @@ mod tests {
         assert!(err(bad("frame_px: 64", "frame_px: 4")).contains("placeholder.frame_px"));
         assert!(err(bad("size_scale: 1.6", "size_scale: 0.0")).contains("size_scale"));
         assert!(err(bad("density_gain: 1.5", "density_gain: 20.0")).contains("density_gain"));
+        assert!(err(bad("max_px: 320.0", "max_px: 8.0")).contains("max_px"));
+        assert!(err(bad("max_px: 320.0", "max_px: 9000.0")).contains("max_px"));
         assert!(err(bad("fade_m: 1.2", "fade_m: 0.0")).contains("soft.fade_m"));
         assert!(err(bad("thickness: 0.6", "thickness: 1.5")).contains("soft.thickness"));
         assert!(err(bad("sun: 1.0", "sun: -1.0")).contains("light.sun"));

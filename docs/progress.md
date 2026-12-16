@@ -4513,3 +4513,13 @@ Status: built, in review (stacked on WP11.11d). Rules, tests, numbers and gaps a
 * One instanced decal pass inside the scene pass, after terrain and cell overlay, before contact shadows and units: structure aprons, scorch marks and craters from the fx events the player sees, and vehicle tracks in a capped ring (3,072 pieces; the oldest is overwritten; they fade). Lit and sun-shadowed like terrain, fog and explored alpha applied, pipeline made again with MSAA. All numbers in `assets/config/decal_look.ron`, range-checked and pinned.
 * `sf_sim` is unchanged; no earlier golden moved. New golden `decals_256.png`.
 * Gaps: the decal atlas of PR #216 is not in this branch, so the game draws a placeholder atlas until it merges (the loader reads that PR's files; checked in a scratch copy); the 9-point drape; no saved marks.
+
+### WP11.11f notes: lit soft smoke (16-12-2026)
+
+Status: built, in review (stacked on WP11.11e). Rules, tests, measured cost, screenshots and gaps are in `docs/rules/smoke_look.md`.
+
+* The smoke-class particles of `effects.ron` are drawn as soft puffs of a flipbook in a pass of their own after the scene pass: they read the scene's depth (1 or 4 samples) and fade where they meet the ground or a model, and the sun and sky of the light in force light them (the flipbook's baked normals). One instanced call; the lights (flash, fire, tracer) stay in the scene pass. All numbers in `assets/config/smoke_look.ron`, range-checked and pinned. `--smoke on|off`, benchmark switch `--smoke-full`.
+* `sf_sim` is unchanged; no earlier golden moved (all `sf_render` tests passed unchanged). New golden `smoke_256.png`.
+* Cost on the GTX 1650: the shipped fight bench cannot tell soft from flat; 1,500 big puffs cost +0.57 ms of scene pass mean (+5 ms GPU p99).
+* Gaps: the flipbook of PR #216 is not in this branch (placeholder drawn; the loader reads its `smoke_puff` entry, checked in a scratch copy); puffs are not sorted and draw over glowing effects whatever their distance; depth is read at sample 0 at 4x; the runner wiring has no test of its own.
+
