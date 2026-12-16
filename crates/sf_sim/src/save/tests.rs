@@ -345,6 +345,7 @@ pub(crate) fn settled(mut w: World) -> World {
     w.arsenal.impacts.clear();
     w.arsenal.attacks.clear();
     w.arsenal.hurt.clear();
+    w.arsenal.splashes.clear();
     w.destruction.deaths.clear();
     w.pathing.clear_stats();
     w.crowd.stats = Default::default();
