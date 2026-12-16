@@ -83,6 +83,13 @@ pub struct Outcome {
     /// `ai`. The AIs live outside the world and are not in its checksum, so this is how a diverging AI
     /// shows up; the log carries it and CI compares it between Linux and Windows.
     pub ai_digests: Vec<(u8, u64)>,
+    /// What the mission's triggers told the host (WP10.3a: `Message`, `CameraTo`), every note of every
+    /// step in order (`World::trigger_notes`). Empty without trigger rules. In the log as
+    /// `trigger_notes` (only when not empty, so the logs of other scenarios keep their shape).
+    pub notes: Vec<sf_sim::triggers::TriggerNote>,
+    /// The texts of the mission's messages (`sf_bridge::mission_messages`), indexed by the `text` of a
+    /// message note, for the log.
+    pub messages: Vec<String>,
 }
 
 /// A finished run with the world and the AIs it ended with, for tests that look inside.
@@ -298,6 +305,7 @@ fn drive(
     let first = world.tick().0 + 1;
     let mut wanted = Vec::new();
     let mut ai_commands = Vec::new();
+    let mut notes = Vec::new();
     for done in first..=options.ticks {
         arrivals.schedule_due_logged(&mut world, &mut log)?;
         hook(SavePoint {
@@ -332,6 +340,7 @@ fn drive(
                 .map_err(ScenarioError::Sim)?;
         }
         watch(&world, &ais);
+        notes.extend_from_slice(world.trigger_notes());
         executed += u64::from(report.commands_executed);
         ignored += u64::from(report.commands_ignored);
         last = report.checksum;
@@ -358,6 +367,8 @@ fn drive(
         final_checksum: last,
         samples,
         ai_digests: ais.iter().map(|a| (a.player().0, a.digest())).collect(),
+        notes,
+        messages: scenario.match_messages.clone(),
     };
     Ok(Finished {
         outcome,

@@ -660,9 +660,12 @@ pub fn mission_object_names(def: &sf_data::mission::MissionDef) -> Vec<String> {
 /// `Ok(None)` for a mission without zones, variables, triggers and named objects: such a world has no
 /// trigger section and every pin stays as it was.
 ///
-/// **Refused**, naming the trigger and the part, because nothing runs it yet (WP10.3) and a trigger
-/// must never be silently dead: teams, the condition `TeamAlive`, and the actions `Message`,
-/// `SpawnTeam`, `DisbandTeam`, `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger`. Also refused: a
+/// `Message` texts become indices as [`mission_messages`] numbers them; `ForceTrigger` names a trigger
+/// by its index in the file (WP10.3a).
+///
+/// **Refused**, naming the trigger and the part, because nothing runs it yet (WP10.3b) and a trigger
+/// must never be silently dead: teams, the condition `TeamAlive`, and the actions `SpawnTeam` and
+/// `DisbandTeam`. Also refused: a
 /// player the mission does not list, a role or name the mission does not have (a checked mission has
 /// none of these), and rules the simulation refuses.
 pub fn mission_triggers(
@@ -674,7 +677,7 @@ pub fn mission_triggers(
 
     if let Some(team) = def.teams.first() {
         return Err(format!(
-            "mission \"{}\": teams[0] \"{}\" (and {} team(s) in all): teams are not run before WP10.3, \
+            "mission \"{}\": teams[0] \"{}\" (and {} team(s) in all): teams are not run before WP10.3b, \
              so a mission with them is refused at world build",
             def.name,
             team.name,
@@ -732,6 +735,8 @@ pub fn mission_triggers(
     let variables: Vec<i32> = def.variables.iter().map(|v| v.start).collect();
 
     let mut triggers = Vec::new();
+    // The index of the next `Message` text, as `mission_messages` numbers them.
+    let mut messages = 0usize;
     for (i, tr) in def.triggers.iter().enumerate() {
         let here = format!("triggers[{i}] \"{}\"", tr.name);
         let zone = |name: &str, at: &str| {
@@ -825,17 +830,31 @@ pub fn mission_triggers(
                     variable: variable(v, &at)?,
                     amount: *amount,
                 },
-                m::Action::Message { .. } => return Err(not_run(&def.name, &at, "Message")),
+                m::Action::Message { .. } => {
+                    let text = u16::try_from(messages)
+                        .map_err(|_| format!("{at}: more than 65536 messages"))?;
+                    messages += 1;
+                    t::Action::Message(text)
+                }
                 m::Action::SpawnTeam { .. } => return Err(not_run(&def.name, &at, "SpawnTeam")),
                 m::Action::DisbandTeam { .. } => {
                     return Err(not_run(&def.name, &at, "DisbandTeam"));
                 }
-                m::Action::RevealZone { .. } => return Err(not_run(&def.name, &at, "RevealZone")),
-                m::Action::CameraTo { .. } => return Err(not_run(&def.name, &at, "CameraTo")),
-                m::Action::Destroy { .. } => return Err(not_run(&def.name, &at, "Destroy")),
-                m::Action::ForceTrigger { .. } => {
-                    return Err(not_run(&def.name, &at, "ForceTrigger"));
-                }
+                m::Action::RevealZone { zone: z, player: p } => t::Action::RevealZone {
+                    zone: zone(z, &at)?,
+                    player: player(*p, &at)?,
+                },
+                m::Action::CameraTo { zone: z, player: p } => t::Action::CameraTo {
+                    zone: zone(z, &at)?,
+                    player: player(*p, &at)?,
+                },
+                m::Action::Destroy { object: o } => t::Action::Destroy(object(o, &at)?),
+                m::Action::ForceTrigger { trigger: name } => t::Action::ForceTrigger(index_of(
+                    def.triggers.iter().map(|t| t.name.as_str()),
+                    "trigger",
+                    name,
+                    &at,
+                )?),
             });
         }
         triggers.push(t::Trigger {
@@ -896,9 +915,25 @@ pub fn refuse_unbound_objects(world: &sf_sim::World, names: &[String]) -> Result
 /// The refusal of a part nothing runs yet.
 fn not_run(mission: &str, at: &str, part: &str) -> String {
     format!(
-        "mission \"{mission}\": {at}: {part} is not run before WP10.3, so a mission with it is refused \
+        "mission \"{mission}\": {at}: {part} is not run before WP10.3b, so a mission with it is refused \
          at world build (a trigger must never be silently dead)"
     )
+}
+
+/// The texts of a mission's `Message` actions (WP10.3a), in the order [`mission_triggers`] numbers
+/// them: trigger after trigger, action after action, as in the file, one entry per action (the same
+/// text twice is two entries). The index of a text here is the `text` of
+/// [`sf_sim::triggers::Action::Message`] and of [`sf_sim::triggers::TriggerNote::Message`]. The texts
+/// are not in the simulation: only the index is hashed.
+pub fn mission_messages(def: &sf_data::mission::MissionDef) -> Vec<String> {
+    def.triggers
+        .iter()
+        .flat_map(|t| t.actions.iter())
+        .filter_map(|a| match a {
+            sf_data::mission::Action::Message { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The faction bit of every player of a match file (`World::with_player_factions`), in the order of
@@ -1528,6 +1563,28 @@ mod tests {
             .unwrap()
             .is_some()
         );
+        // The parts of WP10.3a build (`hq` is player 0's named object in the example).
+        for a in [
+            A::Message {
+                text: "hello".into(),
+            },
+            A::RevealZone {
+                zone: "ford".into(),
+                player: 1,
+            },
+            A::CameraTo {
+                zone: "ford".into(),
+                player: 0,
+            },
+            A::Destroy {
+                object: "hq".into(),
+            },
+            A::ForceTrigger {
+                trigger: "the_one".into(),
+            },
+        ] {
+            assert!(ok(a.clone()).unwrap().is_some(), "{a:?}");
+        }
         // Each part that does not run is refused, by name.
         let refused: Vec<(&str, Result<_, String>)> = vec![
             (
@@ -1543,12 +1600,6 @@ mod tests {
                 ),
             ),
             (
-                "Message",
-                ok(A::Message {
-                    text: "hello".into(),
-                }),
-            ),
-            (
                 "SpawnTeam",
                 ok(A::SpawnTeam {
                     team: "raid".into(),
@@ -1559,30 +1610,6 @@ mod tests {
                 "DisbandTeam",
                 ok(A::DisbandTeam {
                     team: "raid".into(),
-                }),
-            ),
-            (
-                "RevealZone",
-                ok(A::RevealZone {
-                    zone: "ford".into(),
-                }),
-            ),
-            (
-                "CameraTo",
-                ok(A::CameraTo {
-                    zone: "ford".into(),
-                }),
-            ),
-            (
-                "Destroy",
-                ok(A::Destroy {
-                    object: "hq".into(),
-                }),
-            ),
-            (
-                "ForceTrigger",
-                ok(A::ForceTrigger {
-                    trigger: "the_one".into(),
                 }),
             ),
         ];
@@ -1605,6 +1632,47 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.contains("teams[0]"), "{e}");
+    }
+
+    /// WP10.3a: the messages are numbered trigger after trigger, action after action (the same text
+    /// twice is two numbers), `ForceTrigger` names the trigger's index, `Destroy` the object's, and
+    /// `RevealZone`/`CameraTo` carry zone and player.
+    #[test]
+    fn the_actions_of_wp10_3a_compile_to_indices() {
+        use sf_sim::triggers::Action as T;
+        let defs = UnitDefs::embedded();
+        let m = small(
+            "triggers: [\
+             (name: \"first\", lifetime: Once, events: [Always], actions: [\
+                Message(text: \"one\"), ForceTrigger(trigger: \"second\"), Message(text: \"two\")]), \
+             (name: \"second\", lifetime: Once, events: [Time(ticks: 5)], actions: [\
+                Message(text: \"one\"), Destroy(object: \"base\"), Destroy(object: \"scout\"), \
+                RevealZone(zone: \"b\", player: 1), CameraTo(zone: \"a\", player: 0), \
+                ForceTrigger(trigger: \"first\")])],",
+        );
+        assert_eq!(mission_messages(&m), vec!["one", "two", "one"]);
+        let r = mission_triggers(&m, &defs).unwrap().unwrap();
+        assert_eq!(
+            r.triggers()[0].actions,
+            vec![T::Message(0), T::ForceTrigger(1), T::Message(1)]
+        );
+        assert_eq!(
+            r.triggers()[1].actions,
+            vec![
+                T::Message(2),
+                T::Destroy(2),
+                T::Destroy(1),
+                T::RevealZone {
+                    zone: 1,
+                    player: sf_sim::PlayerId(1)
+                },
+                T::CameraTo {
+                    zone: 0,
+                    player: sf_sim::PlayerId(0)
+                },
+                T::ForceTrigger(0),
+            ]
+        );
     }
 
     #[test]

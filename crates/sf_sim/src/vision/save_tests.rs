@@ -403,7 +403,7 @@ fn cases() -> Vec<Case> {
             "version high",
             |w, at| {
                 let now = w.tick().0;
-                vis(w).players[0].as_deref_mut().unwrap().version = now + u64::from(!at);
+                vis(w).players[0].as_deref_mut().unwrap().version = 2 * now + u64::from(!at);
             },
         ),
         (
