@@ -116,6 +116,26 @@ pub struct Motion {
     /// A model that never turns into an icon (WP11.14i, map props): drawn and picked as a model while
     /// models are drawn, left out of the icon band, the icon picking and the icon part of a drag.
     no_icon: bool,
+    /// How far the model has tipped and sunk, previous and current tick (WP11.14j): a falling tree or a
+    /// house going down. Zero for everything that stands.
+    fall: (FallPose, FallPose),
+}
+
+/// How far a model that falls has gone (WP11.14j, map props): tipped over about its foot and sunk into the
+/// ground. Presentation only; the default is a model that stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FallPose {
+    /// Radians the top has tipped toward the facing (0 = upright, a quarter turn = lying along the facing).
+    pub tilt: f32,
+    /// Metres the model has sunk below the ground.
+    pub sink: f32,
+}
+
+impl FallPose {
+    /// Whether this is a model that stands.
+    pub fn is_upright(&self) -> bool {
+        self.tilt == 0.0 && self.sink == 0.0
+    }
 }
 
 impl Motion {
@@ -145,6 +165,24 @@ impl Motion {
             shadow_class: ShadowClass::default(),
             inert: false,
             no_icon: false,
+            fall: (FallPose::default(), FallPose::default()),
+        }
+    }
+
+    /// The same motion with the pose of a model that is falling, at the end of the previous and of the current
+    /// tick (WP11.14j); the instancer interpolates between them with the position.
+    pub fn with_fall(mut self, prev: FallPose, now: FallPose) -> Self {
+        self.fall = (prev, now);
+        self
+    }
+
+    /// The fall pose at fraction `alpha` of the way from the previous to the current tick.
+    pub fn fall_at(&self, alpha: f32) -> FallPose {
+        let a = alpha.clamp(0.0, 1.0);
+        let (p, c) = self.fall;
+        FallPose {
+            tilt: p.tilt * (1.0 - a) + c.tilt * a,
+            sink: p.sink * (1.0 - a) + c.sink * a,
         }
     }
 
@@ -291,6 +329,26 @@ pub fn model_matrix(x: f32, y: f32, z: f32, steps: f32, size: [f32; 3]) -> [[f32
         [-s * size[2], 0.0, c * size[2], 0.0],
         [x, y, z, 1.0],
     ]
+}
+
+/// [`model_matrix`] for a model in the fall pose `pose` (WP11.14j): the same matrix for a model that stands; else the
+/// model tipped about its foot toward its facing and sunk, and then scaled (the tip is a rotation, so it comes before
+/// the scale).
+pub fn posed_matrix(
+    x: f32,
+    y: f32,
+    z: f32,
+    steps: f32,
+    size: [f32; 3],
+    pose: FallPose,
+) -> [[f32; 4]; 4] {
+    if pose.is_upright() {
+        return model_matrix(x, y, z, steps, size);
+    }
+    let placed = Mat4::from_cols_array_2d(&model_matrix(x, y - pose.sink, z, steps, [1.0; 3]));
+    // About the model's own across axis: +y turns toward +x, the facing.
+    (placed * Mat4::from_rotation_z(-pose.tilt) * Mat4::from_scale(Vec3::from(size)))
+        .to_cols_array_2d()
 }
 
 /// `size` times the presentation scale `factor`.
@@ -1214,12 +1272,13 @@ impl Instancer {
                     // The alpha is the model weight (1 in play, below 1 only for the
                     // debug display): the fragment shader keeps that share of the pixels.
                     let color = [r, g, b, weight];
-                    let unit = model_matrix(
+                    let unit = posed_matrix(
                         x,
                         y,
                         z,
                         steps,
                         scaled(geom.scale, view.scale_for(m.structure)),
+                        m.fall_at(view.alpha),
                     );
                     let parts = chain.parts(level);
                     if parts.is_empty() {
@@ -1808,6 +1867,58 @@ mod tests {
         assert!((col(m64, 0) - Vec3::new(0.0, 0.0, 2.0)).length() < 1e-5);
         // A proper rotation: the across axis turns with it.
         assert!((col(m64, 2) - Vec3::new(-1.0, 0.0, 0.0)).length() < 1e-5);
+    }
+
+    /// A model that falls (WP11.14j): upright it is the plain matrix; tipped a quarter turn its up axis lies along the
+    /// facing, its foot stays put, a sink moves it down, and the size scales along the tipped axes.
+    #[test]
+    fn a_posed_matrix_tips_about_the_foot_toward_the_facing_and_sinks() {
+        let col = |m: [[f32; 4]; 4], i: usize| Vec3::new(m[i][0], m[i][1], m[i][2]);
+        let size = [1.0, 6.0, 1.0];
+        assert_eq!(
+            posed_matrix(1.0, 2.0, 3.0, 64.0, size, FallPose::default()),
+            model_matrix(1.0, 2.0, 3.0, 64.0, size)
+        );
+        // Facing 64 = +z. A quarter turn: the 6 m tall model's up axis points along +z, 6 m long.
+        let quarter = FallPose {
+            tilt: std::f32::consts::FRAC_PI_2,
+            sink: 0.0,
+        };
+        let m = posed_matrix(1.0, 2.0, 3.0, 64.0, size, quarter);
+        assert!(
+            (col(m, 1) - Vec3::new(0.0, 0.0, 6.0)).length() < 1e-4,
+            "{m:?}"
+        );
+        assert_eq!(m[3], [1.0, 2.0, 3.0, 1.0], "the foot stays where it was");
+        let sunk = posed_matrix(
+            1.0,
+            2.0,
+            3.0,
+            0.0,
+            size,
+            FallPose {
+                tilt: 0.0,
+                sink: 1.5,
+            },
+        );
+        assert_eq!(sunk[3], [1.0, 0.5, 3.0, 1.0]);
+        // The pose is interpolated with the position.
+        let moving =
+            Motion::from_fixed(0, 0, Vec2::ZERO, Vec2::ZERO, Facing::new(0), Facing::new(0))
+                .with_fall(
+                    FallPose::default(),
+                    FallPose {
+                        tilt: 1.0,
+                        sink: 2.0,
+                    },
+                );
+        assert_eq!(
+            moving.fall_at(0.5),
+            FallPose {
+                tilt: 0.5,
+                sink: 1.0
+            }
+        );
     }
 
     /// A deterministic spread of `n` entities on a `side` x `side` m map.

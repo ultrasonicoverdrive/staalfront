@@ -140,6 +140,7 @@ pub mod playfield;
 pub mod population;
 pub mod production_view;
 pub mod prop_events;
+pub mod prop_fx;
 pub mod prop_looks;
 pub mod prop_view;
 pub mod quick_save;

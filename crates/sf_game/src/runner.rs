@@ -2778,6 +2778,9 @@ impl Runner {
             dt,
             alpha,
         };
+        // The dust of the props that landed and the smoke of the burning houses (WP11.14j).
+        self.fx
+            .prop_effects(&mut self.props, &*self.ground, &frame);
         let anchors = DrawnAnchors {
             instancer: &self.instancer,
             ground: &*self.ground,

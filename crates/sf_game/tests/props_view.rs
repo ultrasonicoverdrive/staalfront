@@ -337,6 +337,13 @@ fn a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell(
     }]);
     rig.book.update(&rig.snap, &rig.looks);
     assert_eq!(rig.book.seen_of(house), Some(Seen::Fallen(4)));
+    // Seen going down (WP11.14j): it is drawn standing and sinking until its fall time is over.
+    assert_eq!(rig.motion_of(house).unwrap().shape, whole.unwrap());
+    // The fall event is stamped tick 9 and the snapshot is at tick 1: the fall runs to tick 39.
+    while rig.book.falling() > 0 {
+        rig.step();
+        assert!(rig.snap.tick().0 < 60, "the fall never ended");
+    }
     let m = rig.motion_of(house).unwrap();
     assert_eq!(Some(m.shape), shape(&rig, PropPiece::Fallen));
     assert_ne!(Some(m.shape), shape(&rig, PropPiece::Standing));
@@ -355,6 +362,10 @@ fn a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell(
         fell: 15,
     }]);
     rig.book.update(&rig.snap, &rig.looks);
+    while rig.book.falling() > 0 {
+        rig.step();
+        assert!(rig.snap.tick().0 < 100, "the fall never ended");
+    }
     let m = rig.motion_of(pine).unwrap();
     assert_eq!(Some(m.shape), rig.roster().prop_shape(1, PropPiece::Fallen));
     assert_eq!(m.at(0.0).1, 240.0);
@@ -444,6 +455,10 @@ fn a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again() {
         Some(m.shape),
         rig.roster().prop_shape(1, PropPiece::Standing)
     );
+    // Long enough for the fall time to be over before anyone sees the tree.
+    for _ in 0..30 {
+        rig.step();
+    }
     // The scout comes back: the moment the cell is visible, the tree lies.
     go(&mut rig, 50, 10);
     let mut n = 0;
@@ -460,6 +475,9 @@ fn a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again() {
     assert_eq!(rig.book.seen_of(pine), Some(Seen::Fallen(3)));
     let m = rig.motion_of(pine).unwrap();
     assert_eq!(Some(m.shape), rig.roster().prop_shape(1, PropPiece::Fallen));
+    // Nobody watched it fall (WP11.14j): no animation, no dust.
+    assert_eq!((rig.book.falling(), rig.book.landings()), (0, 0));
+    assert!(m.fall_at(0.5).is_upright());
 }
 
 /// A world without vision rules shows every prop as it is, and a fall at once.
@@ -492,6 +510,8 @@ fn without_vision_every_prop_is_shown_as_it_is() {
     }]);
     rig.book.update(&rig.snap, &rig.looks);
     assert_eq!(rig.book.seen_of(far), Some(Seen::Fallen(9)));
+    // The fall is watched (every prop is in sight here), then it lies.
+    assert_eq!(rig.book.falling(), 1);
 }
 
 /// The real shelling of the scenario `props_shelling`: whatever the frames take, the book ends as the world is.
@@ -682,5 +702,407 @@ fn nothing_is_rebuilt_while_nothing_changes_and_the_cost_is_measured() {
         "{count} props: idle update {idle:?}, one changed prop {changed:?}; instancer update_tick per tick with props {:?}, without {:?} (mean of 5 alternating runs)",
         with / 5,
         without / 5
+    );
+}
+
+// ---- WP11.14j: the fall, the dust and the smoke ----------------------------------------------------------------
+
+use sf_game::fx::{FxFrame, FxPlayer};
+use sf_game::prop_fx::PropFx;
+use sf_game::prop_view::Smoke;
+use sf_render::FlatGround;
+
+/// A camera straight above the middle of the map (96 cells of 4 m), 500 m up: 420 m of ground on a 1000 px square.
+fn fx_frame(model_weight: f32, dt: f32) -> FxFrame {
+    let view = sf_render::glam::camera::rh::view::look_at_mat4(
+        sf_render::glam::Vec3::new(192.0, 500.0, 192.0),
+        sf_render::glam::Vec3::new(192.0, 0.0, 192.0),
+        sf_render::glam::Vec3::NEG_Z,
+    );
+    let proj = sf_render::glam::camera::rh::proj::directx::perspective(0.8, 1.0, 0.1, 2000.0);
+    FxFrame {
+        view_proj: proj * view,
+        focal_px: 800.0,
+        viewport: [1000.0, 1000.0],
+        model_weight,
+        reference_px: 200.0,
+        icon_px: 24.0,
+        dt,
+        alpha: 1.0,
+    }
+}
+
+fn fall_event(rig: &Rig, index: u32, dir: u8) -> PropEvent {
+    PropEvent {
+        tick: rig.snap.tick().0,
+        index,
+        hp: 0,
+        fell: dir,
+    }
+}
+
+/// A tree seen going down tips about its foot toward the way it falls for the fall time of `prop_fx.ron`, speeding up,
+/// and then lies as what it left; the landing is reported once, with the dust of the file, at the middle of the prop.
+#[test]
+fn a_tree_seen_falling_tips_over_its_fall_time_then_lies_and_lands_once() {
+    let rule = PropFx::shipped().fall_of("pine").unwrap().clone();
+    assert_eq!(rule.ticks, 24);
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let pine = prop_index_at(&rig.world, 18, 60);
+    let standing = rig.roster().prop_shape(1, PropPiece::Standing).unwrap();
+    let start = rig.snap.tick().0;
+    let event = fall_event(&rig, pine, 4);
+    rig.book.apply(&[event]);
+    rig.book.update(&rig.snap, &rig.looks);
+    assert_eq!(rig.book.falling(), 1);
+    // Drawn standing, turned the way it falls (direction 4 of 16 = 64 steps of 256), upright at the first tick.
+    let m = rig.motion_of(pine).unwrap();
+    assert_eq!(m.shape, standing);
+    assert_eq!(m.at(1.0).1, 64.0);
+    assert!(m.fall_at(1.0).is_upright());
+    let mut last = 0.0;
+    for n in 1..rule.ticks {
+        rig.step();
+        let elapsed = rig.snap.tick().0 - start;
+        let m = rig.motion_of(pine).unwrap();
+        assert_eq!(m.shape, standing, "still standing at {elapsed}");
+        // The pose is the file's, at this tick and at the one before (the instancer interpolates between).
+        assert_eq!(m.fall_at(1.0), rule.pose_at(elapsed), "n {n}");
+        assert_eq!(m.fall_at(0.0), rule.pose_at(elapsed - 1));
+        assert!(m.fall_at(1.0).tilt > last, "it keeps tipping");
+        last = m.fall_at(1.0).tilt;
+        assert!(last < std::f32::consts::FRAC_PI_2);
+    }
+    assert!(rig.book.take_impacts().is_empty(), "nothing landed yet");
+    rig.step();
+    // Landed: lies as what it left, nothing tipped, one landing.
+    let m = rig.motion_of(pine).unwrap();
+    assert_eq!(
+        m.shape,
+        rig.roster().prop_shape(1, PropPiece::Fallen).unwrap()
+    );
+    assert!(m.fall_at(1.0).is_upright() && m.fall_at(0.0).is_upright());
+    assert_eq!((rig.book.falling(), rig.book.landings()), (0, 1));
+    let impacts = rig.book.take_impacts();
+    assert_eq!(impacts.len(), 1);
+    let i = impacts[0];
+    assert_eq!((i.index, i.count, i.radius_m), (pine, 6, 2.0));
+    assert_eq!(
+        i.at,
+        Vec2::new(Fx::from_ratio(37, 2), Fx::from_ratio(121, 2)),
+        "the middle of cell (18, 60)"
+    );
+    rig.step();
+    assert!(rig.book.take_impacts().is_empty(), "a landing comes once");
+}
+
+/// A house sinks instead of tipping and keeps its facing; a fall that began longer ago than its time (a table read
+/// after the fact, a fall out of sight) is not played.
+#[test]
+fn a_house_sinks_and_a_fall_that_is_over_is_not_played() {
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let house = prop_index_at(&rig.world, 20, 76);
+    let facing = rig.motion_of(house).unwrap().at(1.0).1;
+    let event = fall_event(&rig, house, 4);
+    rig.book.apply(&[event]);
+    for _ in 0..15 {
+        rig.step();
+    }
+    let m = rig.motion_of(house).unwrap();
+    let pose = m.fall_at(1.0);
+    assert!(
+        pose.tilt == 0.0 && pose.sink > 0.0 && pose.sink < 4.0,
+        "{pose:?}"
+    );
+    assert_eq!(m.at(1.0).1, facing, "a sinking house does not turn");
+    // The same fall of the pine reported 40 ticks late lies at once.
+    let pine = prop_index_at(&rig.world, 18, 60);
+    for _ in 0..40 {
+        rig.step();
+    }
+    rig.book.apply(&[PropEvent {
+        tick: rig.snap.tick().0 - 40,
+        index: pine,
+        hp: 0,
+        fell: 2,
+    }]);
+    rig.book.update(&rig.snap, &rig.looks);
+    let m = rig.motion_of(pine).unwrap();
+    assert_eq!(
+        m.shape,
+        rig.roster().prop_shape(1, PropPiece::Fallen).unwrap()
+    );
+    // The house landed during the 40 ticks (one landing, its dust); the late fall of the pine made none.
+    assert_eq!((rig.book.falling(), rig.book.landings()), (0, 1));
+    let impacts = rig.book.take_impacts();
+    assert_eq!(impacts.iter().map(|i| i.index).collect::<Vec<_>>(), [house]);
+    assert_eq!((impacts[0].count, impacts[0].radius_m), (14, 4.0));
+}
+
+/// The dust of a landing: the particles of `prop_fx.ron` at the prop, none at strategic zoom, none a second time.
+#[test]
+fn a_landing_raises_the_dust_of_the_file_through_the_game_s_effect_player() {
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let mut fx = FxPlayer::embedded();
+    let ground = FlatGround::default();
+    let pine = prop_index_at(&rig.world, 18, 60);
+    let event = fall_event(&rig, pine, 4);
+    rig.book.apply(&[event]);
+    for _ in 0..25 {
+        rig.step();
+    }
+    assert_eq!(rig.book.landings(), 1);
+    fx.prop_effects(&mut rig.book, &ground, &fx_frame(1.0, 0.05));
+    assert_eq!(fx.counters().prop_dust_puffs, 6);
+    assert_eq!(fx.pool_stats().alive, 6, "one particle a puff");
+    fx.prop_effects(&mut rig.book, &ground, &fx_frame(1.0, 0.05));
+    assert_eq!(fx.counters().prop_dust_puffs, 6, "once");
+    // Seen from the strategic zoom a landing makes nothing, and does not come back when the camera moves in.
+    let tall = prop_index_at(&rig.world, 22, 61);
+    let event = fall_event(&rig, tall, 1);
+    rig.book.apply(&[event]);
+    for _ in 0..30 {
+        rig.step();
+    }
+    assert_eq!(rig.book.landings(), 2);
+    fx.prop_effects(&mut rig.book, &ground, &fx_frame(0.0, 0.05));
+    fx.prop_effects(&mut rig.book, &ground, &fx_frame(1.0, 0.05));
+    assert_eq!(fx.counters().prop_dust_puffs, 6);
+}
+
+/// A house in sight that stands damaged gives off the structure smoke of `damage.ron`, an intact one nothing, the
+/// rubble of one that fell smokes for the time of the file and then stops.
+#[test]
+fn a_damaged_house_smokes_and_its_rubble_smokes_a_while() {
+    let rule = PropFx::shipped().burning_of("house_small").unwrap().clone();
+    assert_eq!(rule.rubble_smoke_ticks, 400);
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let mut fx = FxPlayer::embedded();
+    let ground = FlatGround::default();
+    let house = prop_index_at(&rig.world, 20, 76);
+    let sources = |rig: &Rig| rig.book.smoke_sources().collect::<Vec<_>>();
+    assert!(sources(&rig).is_empty(), "intact");
+    // 600 hit points, 198 is the heavy threshold.
+    rig.book.apply(&[PropEvent {
+        tick: 3,
+        index: house,
+        hp: 150,
+        fell: STANDING,
+    }]);
+    rig.book.update(&rig.snap, &rig.looks);
+    let s = sources(&rig);
+    assert_eq!(s.len(), 1);
+    assert_eq!(
+        (s[0].index, s[0].smoke, s[0].length_cells),
+        (house, Smoke::Burning(sf_data::damage::Stage::Heavy), 2)
+    );
+    for _ in 0..40 {
+        fx.prop_effects(&mut rig.book, &ground, &fx_frame(1.0, 0.1));
+    }
+    let c = fx.counters();
+    assert_eq!(c.prop_smoke_sources, 1);
+    // damage.ron: a heavily damaged structure makes smoke and fire puffs; 4 seconds of frames make plenty.
+    assert!(c.prop_smoke_puffs >= 20, "{} puffs", c.prop_smoke_puffs);
+    // At strategic zoom: nothing new.
+    let before = fx.counters().prop_smoke_puffs;
+    fx.prop_effects(&mut rig.book, &ground, &fx_frame(0.0, 0.1));
+    assert_eq!(fx.counters().prop_smoke_puffs, before);
+    // It falls: sinks (still burning), then lies and smokes as rubble, fading out over the file's tail.
+    let event = fall_event(&rig, house, 0);
+    rig.book.apply(&[event]);
+    let start = rig.snap.tick().0;
+    rig.step();
+    assert!(matches!(sources(&rig)[0].smoke, Smoke::Burning(_)));
+    for _ in 0..40 {
+        rig.step();
+    }
+    let s = sources(&rig);
+    assert_eq!(s.len(), 1);
+    let Smoke::Rubble { per_second, fade } = s[0].smoke else {
+        panic!("{:?}", s[0].smoke);
+    };
+    assert_eq!((per_second, fade), (3.0, 1.0));
+    // 340 ticks after the fall, 60 of the 400 remain: of a tail of 160 that is 0.375.
+    while rig.snap.tick().0 - start < 340 {
+        rig.step();
+    }
+    let Smoke::Rubble { fade, .. } = sources(&rig)[0].smoke else {
+        panic!()
+    };
+    let want = (400 - (rig.snap.tick().0 - start)) as f32 / 160.0;
+    assert!((fade - want).abs() < 1e-6 && fade < 1.0, "{fade} vs {want}");
+    while rig.snap.tick().0 - start < 400 {
+        rig.step();
+    }
+    assert!(sources(&rig).is_empty(), "the rubble has stopped smoking");
+}
+
+/// A house the local player has never seen (under shroud) gives off nothing and raises no dust when it is hurt or falls:
+/// smoke over it would give it away.
+#[test]
+fn a_house_under_shroud_makes_no_smoke_and_no_dust() {
+    let mut rig = Rig::new(demo_world(), shipped_looks());
+    let far = prop_index_at(&rig.world, 60, 34);
+    assert_eq!(rig.snap.visibility(Cell::new(60, 34)), Visibility::Shroud);
+    rig.book.apply(&[PropEvent {
+        tick: 3,
+        index: far,
+        hp: 100,
+        fell: STANDING,
+    }]);
+    rig.book.update(&rig.snap, &rig.looks);
+    assert_eq!(rig.book.smoke_sources().count(), 0);
+    let event = fall_event(&rig, far, 2);
+    rig.book.apply(&[event]);
+    for _ in 0..40 {
+        rig.step();
+    }
+    assert_eq!(rig.book.smoke_sources().count(), 0);
+    assert_eq!((rig.book.falling(), rig.book.landings()), (0, 0));
+    assert!(rig.book.take_impacts().is_empty());
+}
+
+/// The sight gate of the smoke: a house the player has seen but does not see now (fog) makes no smoke, and smokes once its
+/// cell is visible again.
+#[test]
+fn a_house_in_the_fog_does_not_smoke_until_it_is_seen_again() {
+    let defs = UnitDefs::embedded();
+    let def = demo_def();
+    let mut world = match_world(&def);
+    matchplay::schedule(&mut world, &def, &defs).unwrap();
+    let scout = Kind(defs.kind_of("scout").unwrap());
+    let at = |x: i32, y: i32| Vec2::new(Fx::from_int(x) + Fx::HALF, Fx::from_int(y) + Fx::HALF);
+    world
+        .schedule(
+            world.tick(),
+            ME,
+            Command::SpawnUnit {
+                kind: scout,
+                pos: at(54, 36),
+                owner: ME,
+            },
+        )
+        .unwrap();
+    world.step();
+    let mut rig = Rig::new(world, shipped_looks());
+    let house = prop_index_at(&rig.world, 60, 34);
+    let cell = Cell::new(60, 34);
+    assert_eq!(rig.snap.visibility(cell), Visibility::Visible);
+    let scout_id = rig
+        .world
+        .snapshot()
+        .iter()
+        .find(|v| v.owner == ME && v.kind == scout)
+        .unwrap()
+        .id;
+    let go = |rig: &mut Rig, x: i32, y: i32| {
+        let t = rig.world.tick();
+        rig.world
+            .schedule(
+                t,
+                ME,
+                Command::MoveTo {
+                    ids: vec![scout_id],
+                    target: at(x, y),
+                },
+            )
+            .unwrap();
+    };
+    // Hurt while in sight: it smokes.
+    rig.book.apply(&[PropEvent {
+        tick: 2,
+        index: house,
+        hp: 150,
+        fell: STANDING,
+    }]);
+    rig.book.update(&rig.snap, &rig.looks);
+    assert_eq!(rig.book.smoke_sources().count(), 1);
+    // The scout goes away until the cell is only explored: no smoke over what the player does not see.
+    go(&mut rig, 20, 36);
+    let mut n = 0;
+    while rig.snap.visibility(cell) == Visibility::Visible {
+        rig.step();
+        n += 1;
+        assert!(n < 2000, "the scout never left");
+    }
+    assert_eq!(rig.snap.visibility(cell), Visibility::Fog);
+    assert_eq!(
+        rig.book.seen_of(house),
+        Some(Seen::Standing(sf_data::damage::Stage::Heavy)),
+        "it is still drawn as it was seen"
+    );
+    assert_eq!(rig.book.smoke_sources().count(), 0);
+    go(&mut rig, 54, 36);
+    while rig.snap.visibility(cell) != Visibility::Visible {
+        rig.step();
+        n += 1;
+        assert!(n < 4000, "the scout never came back");
+    }
+    assert_eq!(rig.book.smoke_sources().count(), 1);
+}
+
+/// 200 trees falling in one tick: the pool takes every puff (1,200 of 4,096), the fall is played for all of them and
+/// nothing is left over; and what the book costs a tick while they fall is measured.
+#[test]
+fn two_hundred_falling_trees_fit_the_particle_pool() {
+    let defs = UnitDefs::embedded();
+    let map = Map::load(&assets().join("maps/m1")).unwrap();
+    let cells = map.size_in_cells();
+    // 4,000 pines on every other cell (a chessboard), as the cost test above.
+    let mut text = String::from("(props: [\n");
+    let mut n = 0;
+    'grid: for y in 0..cells.1 {
+        for x in 0..cells.0 {
+            if (x + y) % 2 == 0 && (x, y) != (0, 0) {
+                text.push_str(&format!("(def: \"pine\", cell: ({x}, {y})),\n"));
+                n += 1;
+                if n == 4_000 {
+                    break 'grid;
+                }
+            }
+        }
+    }
+    text.push_str("])\n");
+    let file = sf_data::props::PropsFile::from_ron(&text).unwrap();
+    let rules =
+        sf_bridge::prop_rules(&sf_data::props::PropDefs::embedded(), &file, &defs, cells).unwrap();
+    let world =
+        sf_game::playfield::make_world(WorldConfig::new(5).with_map_size(cells.0, cells.1), &map)
+            .unwrap()
+            .with_units(sf_bridge::unit_table(&defs).unwrap())
+            .unwrap();
+    let world = sf_game::playfield::with_movement(world, &defs)
+        .with_props(rules)
+        .unwrap();
+    let mut rig = Rig::new(world, shipped_looks());
+    let mut fx = FxPlayer::embedded();
+    let ground = FlatGround::default();
+    let events: Vec<_> = (0..200)
+        .map(|i| fall_event(&rig, i * 20, (i % 16) as u8))
+        .collect();
+    rig.book.apply(&events);
+    let started = Instant::now();
+    rig.book.update(&rig.snap, &rig.looks);
+    let first = started.elapsed();
+    assert_eq!(rig.book.falling(), 200);
+    let mut worst = first;
+    for _ in 0..24 {
+        let started = Instant::now();
+        rig.book.update(&rig.snap, &rig.looks);
+        worst = worst.max(started.elapsed());
+        rig.snap = {
+            rig.world.step();
+            SimSnapshot::capture(&rig.world)
+        };
+    }
+    rig.book.update(&rig.snap, &rig.looks);
+    assert_eq!((rig.book.falling(), rig.book.landings()), (0, 200));
+    fx.prop_effects(&mut rig.book, &ground, &fx_frame(1.0, 0.05));
+    assert_eq!(fx.counters().prop_dust_puffs, 1_200);
+    let stats = fx.pool_stats();
+    assert_eq!((stats.alive, stats.dropped), (1_200, 0));
+    assert!(stats.alive < fx.limits().max_particles);
+    println!(
+        "200 falling trees of 4000 props: book update while they fall, first {first:?}, worst {worst:?}"
     );
 }

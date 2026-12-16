@@ -182,6 +182,18 @@ impl Scene {
     /// One frame the way the runner makes it. `props` false leaves the props out of the motions (the same
     /// frame without them, for the comparison).
     fn shoot(&mut self, r: &mut Renderer, cam: &Camera, props: bool) -> (Rgba8, SimSnapshot) {
+        self.shoot_fx(r, cam, props, None)
+    }
+
+    /// [`Scene::shoot`] with the effects of the frame (WP11.14j): the dust and the smoke of the props, then the
+    /// particles, as `Runner::build_effects` does, `dt` seconds on.
+    fn shoot_fx(
+        &mut self,
+        r: &mut Renderer,
+        cam: &Camera,
+        props: bool,
+        mut fx: Option<(&mut sf_game::fx::FxPlayer, f32)>,
+    ) -> (Rgba8, SimSnapshot) {
         let update = self.queue.drain();
         if let Some(table) = &update.table {
             self.book.install(table);
@@ -205,6 +217,21 @@ impl Scene {
             |x, z| ground.height(f64::from(x), f64::from(z)) as f32,
         );
         r.upload_units(&self.instancer);
+        if let Some((fx, dt)) = fx.as_mut() {
+            let frame = sf_game::fx::FxFrame {
+                view_proj: vp,
+                focal_px: eye.focal_px,
+                viewport: [W as f32, H as f32],
+                model_weight: 1.0,
+                reference_px: 100.0,
+                icon_px: 24.0,
+                dt: *dt,
+                alpha: 1.0,
+            };
+            fx.prop_effects(&mut self.book, &**ground, &frame);
+            let instances = fx.frame_with(&snap, &**ground, &sf_game::fx::NoAnchors, &frame);
+            r.set_effects(instances);
+        }
         (r.render_to_image().expect("render"), snap)
     }
 }
@@ -302,4 +329,95 @@ fn shelled_props_fall_and_lie_where_they_fell() {
         lying > 1_000,
         "props, standing and fallen, are {lying} pixels of the last frame"
     );
+}
+
+/// WP11.14j: trees seen falling tip over, then lie with a puff of dust; a house hurt to the heavy stage smokes. The
+/// frames go through `PropBook::update`, `FxPlayer::prop_effects` and `FxPlayer::frame_with`, the calls of the runner.
+#[test]
+fn trees_fall_with_dust_and_a_hurt_house_smokes() {
+    use sf_game::prop_events::PropEvent;
+    let mut scene = Scene::demo_match();
+    let mut r = renderer(&scene.map);
+    let mut fx = sf_game::fx::FxPlayer::embedded();
+    let cam = scene.camera(0.2, (20.0, 62.5));
+    let house_cam = scene.camera(0.2, (21.0, 77.0));
+    let index_at = |scene: &Scene, x: u32, y: u32| {
+        (0..scene.world.prop_count() as u32)
+            .find(|&i| {
+                let p = scene.world.prop(i).unwrap();
+                (p.cell.x, p.cell.y) == (x, y)
+            })
+            .unwrap()
+    };
+    let trees = [(18, 60, 4u8), (20, 60, 9), (22, 61, 13)]
+        .map(|(x, y, d)| (index_at(&scene, x, y), x, y, d));
+    let house = index_at(&scene, 20, 76);
+    let (before, _) = scene.shoot_fx(&mut r, &cam, true, Some((&mut fx, 0.05)));
+    save("fall_before.png", &before);
+    let start = scene.world.tick().0;
+    for &(index, _, _, d) in &trees {
+        scene.queue.push(PropEvent {
+            tick: start,
+            index,
+            hp: 0,
+            fell: d,
+        });
+    }
+    let mut frames = Vec::new();
+    for elapsed in [1u64, 8, 14, 20, 26, 30] {
+        scene.run_to(start + elapsed);
+        let (img, snap) = scene.shoot_fx(&mut r, &cam, true, Some((&mut fx, 0.05)));
+        save(
+            &format!("fall_t{:05}_plus{elapsed:02}.png", snap.tick().0),
+            &img,
+        );
+        frames.push(img);
+    }
+    assert_eq!(scene.book.landings(), 3, "all three landed");
+    assert_eq!(fx.counters().prop_dust_puffs, 6 + 6 + 6);
+    // Mid-fall the picture differs from the standing one, and after the landing from the mid-fall one.
+    let full = [0, 0, W, H];
+    assert!(changed_in(&before, &frames[1], full) > 300, "tipping");
+    assert!(changed_in(&frames[1], &frames[4], full) > 300, "lying");
+    // The house is hurt to the heavy stage: smoke and fire climb from it.
+    let (house_before, _) = scene.shoot_fx(&mut r, &house_cam, true, Some((&mut fx, 0.0)));
+    save("house_before.png", &house_before);
+    scene.queue.push(PropEvent {
+        tick: scene.world.tick().0,
+        index: house,
+        hp: 150,
+        fell: sf_game::prop_events::STANDING,
+    });
+    let puffs = fx.counters().prop_smoke_puffs;
+    let mut last = None;
+    for n in 0..40 {
+        let (img, snap) = scene.shoot_fx(&mut r, &house_cam, true, Some((&mut fx, 0.1)));
+        if n == 39 {
+            save(&format!("house_smoke_t{:05}.png", snap.tick().0), &img);
+        }
+        last = Some(img);
+    }
+    assert!(fx.counters().prop_smoke_puffs > puffs + 20);
+    assert_eq!(fx.counters().prop_smoke_sources, 1);
+    // Above the house (cells 20..22, 76..78) the picture has smoke that the first frame did not.
+    let cam_at = |x: f32, y: f32| {
+        let m = (x * 4.0, y * 4.0);
+        let h = scene.ground.height(f64::from(m.0), f64::from(m.1)) as f32;
+        sf_render::pick::project_px(
+            &house_cam.view_proj(),
+            sf_render::glam::Vec3::new(m.0, h, m.1),
+            [W as f32, H as f32],
+        )
+        .map(|(p, _)| (p[0] as i32, p[1] as i32))
+        .expect("on the screen")
+    };
+    let (x, y) = cam_at(21.0, 77.0);
+    let window = [
+        (x - 60).max(0) as u32,
+        (y - 120).max(0) as u32,
+        (x + 60) as u32,
+        (y + 20) as u32,
+    ];
+    let smoked = changed_in(&house_before, last.as_ref().unwrap(), window);
+    assert!(smoked > 300, "{smoked} pixels over the house changed");
 }

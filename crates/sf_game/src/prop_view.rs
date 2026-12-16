@@ -19,12 +19,13 @@
 use sf_data::damage::{Damage, Stage};
 use sf_data::props::PropDefs;
 use sf_math::{Facing, Fx, Vec2};
-use sf_render::{Motion, UnitId};
+use sf_render::{FallPose, Motion, UnitId};
 use sf_sim::props::{FALL_STEPS, PropView};
 use sf_sim::{Cell, Visibility};
 
 use crate::looks::{Looks, PROP_COLOUR_BASE, PROP_GENERATION, PROP_SLOT_BASE};
 use crate::prop_events::PropEvent;
+use crate::prop_fx::{Burning, Fall, FallStyle, PropFx};
 use crate::prop_looks::{PropLooks, PropPiece};
 use crate::sim_snapshot::SimSnapshot;
 
@@ -59,6 +60,52 @@ struct Row {
     hp: u32,
     max_hp: u32,
     fell: Option<u8>,
+    /// The tick the event that brought the fall was filed for; `None` for a prop that stands or one that was
+    /// already down when the table was read (a loaded game): its fall is not played.
+    fell_tick: Option<u64>,
+}
+
+/// A fall the picture is watching: the stage the prop stood in when it went, and the tick its fall began.
+#[derive(Copy, Clone, Debug, PartialEq)]
+struct Anim {
+    start: u64,
+    stage: Stage,
+    fall: &'static Fall,
+}
+
+/// A prop that has landed: the dust the picture raises at its middle (taken with [`PropBook::take_impacts`]).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Impact {
+    /// The prop's index.
+    pub index: u32,
+    /// The middle of its footprint, in cells.
+    pub at: Vec2,
+    /// Dust puffs.
+    pub count: u32,
+    /// The dust starts within this radius, metres.
+    pub radius_m: f32,
+}
+
+/// What a smoking prop gives off now.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum Smoke {
+    /// It stands damaged: the smoke and fire of a structure in this stage (`damage.ron`).
+    Burning(Stage),
+    /// It lies in ruins: `per_second` puffs of the wreck smoke, times `fade` (1 down to 0 over the end).
+    Rubble { per_second: f32, fade: f32 },
+}
+
+/// A prop that smokes, as the picture sees it (see [`PropBook::smoke_sources`]).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct SmokeSource {
+    /// The prop's index.
+    pub index: u32,
+    /// The middle of its footprint, in cells.
+    pub at: Vec2,
+    /// The longer side of its footprint, cells.
+    pub length_cells: u8,
+    /// What it gives off.
+    pub smoke: Smoke,
 }
 
 /// The palette colours of a kind, by the piece they belong to.
@@ -80,6 +127,22 @@ pub struct PropBook {
     dirty: bool,
     /// The book changed (a table, an event) since `seen` was last brought up to date.
     stale: bool,
+    /// The fall the picture is watching, by prop (WP11.14j).
+    anims: Vec<Option<Anim>>,
+    /// Whether any cell of the prop was visible when `seen` was last brought up to date.
+    visible: Vec<bool>,
+    /// By kind number: how it falls and how it burns, from `prop_fx.ron`.
+    kind_fx: Vec<(Option<&'static Fall>, Option<&'static Burning>)>,
+    /// The props whose kind burns, ascending.
+    smokers: Vec<u32>,
+    /// The landings since [`PropBook::take_impacts`].
+    impacts: Vec<Impact>,
+    /// The snapshot tick of the last [`PropBook::update`].
+    tick: u64,
+    /// Falls played to the end since the book was made.
+    landings: u64,
+    /// How many props have a fall being watched (the `Some`s of `anims`), so that a tick with none costs nothing.
+    active: usize,
     /// The fog version `seen` was last brought up to date with.
     fog: Option<u64>,
     events_applied: u64,
@@ -115,6 +178,11 @@ impl PropBook {
                 fallen: look.fallen.as_ref().map_or(0, |f| colour(&f.colour)),
             });
         }
+        let fx = PropFx::shipped();
+        self.kind_fx = vec![(None, None); max_kind + 1];
+        for d in &defs.props {
+            self.kind_fx[usize::from(d.kind)] = (fx.fall_of(&d.id), fx.burning_of(&d.id));
+        }
         let max_hp_of = |kind: u16| {
             defs.props
                 .iter()
@@ -134,9 +202,25 @@ impl PropBook {
                 hp: v.hp,
                 max_hp: max_hp_of(v.kind),
                 fell: v.fell,
+                fell_tick: None,
             })
             .collect();
         self.seen = vec![Seen::Never; self.rows.len()];
+        self.anims = vec![None; self.rows.len()];
+        self.active = 0;
+        self.visible = vec![false; self.rows.len()];
+        self.impacts.clear();
+        self.smokers = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                self.kind_fx
+                    .get(usize::from(r.kind))
+                    .is_some_and(|k| k.1.is_some())
+            })
+            .map(|(i, _)| i as u32)
+            .collect();
         self.motions.clear();
         self.fog = None;
         self.stale = true;
@@ -150,7 +234,13 @@ impl PropBook {
                 continue;
             };
             row.hp = e.hp;
-            row.fell = (e.fell != crate::prop_events::STANDING).then_some(e.fell);
+            let fell = (e.fell != crate::prop_events::STANDING).then_some(e.fell);
+            row.fell_tick = match (row.fell, fell) {
+                (None, Some(_)) => Some(e.tick),
+                (Some(_), Some(_)) => row.fell_tick,
+                _ => None,
+            };
+            row.fell = fell;
             self.events_applied += 1;
             self.stale = true;
         }
@@ -187,6 +277,57 @@ impl PropBook {
         self.rebuilds
     }
 
+    /// Falls played to the end since the book was made.
+    pub fn landings(&self) -> u64 {
+        self.landings
+    }
+
+    /// How many falls are being watched now.
+    pub fn falling(&self) -> usize {
+        self.active
+    }
+
+    /// The landings since the last call, ascending by prop: the dust to raise. The picture asks once per frame.
+    pub fn take_impacts(&mut self) -> Vec<Impact> {
+        std::mem::take(&mut self.impacts)
+    }
+
+    /// The props that smoke now: a house the local player sees (a cell of it is visible) that stands damaged,
+    /// and the rubble of one that fell not long ago. Ascending by index.
+    pub fn smoke_sources(&self) -> impl Iterator<Item = SmokeSource> + '_ {
+        self.smokers.iter().filter_map(move |&i| {
+            let (row, seen) = (&self.rows[i as usize], self.seen[i as usize]);
+            if !self.visible[i as usize] {
+                return None;
+            }
+            let burn = self.kind_fx.get(usize::from(row.kind))?.1?;
+            let smoke = match (self.anims[i as usize], seen) {
+                (Some(a), _) => Smoke::Burning(a.stage),
+                (None, Seen::Standing(Stage::Intact)) => return None,
+                (None, Seen::Standing(stage)) => Smoke::Burning(stage),
+                (None, Seen::Fallen(_)) => {
+                    let elapsed = self.tick.checked_sub(row.fell_tick?)?;
+                    let ticks = u64::from(burn.rubble_smoke_ticks);
+                    if elapsed >= ticks {
+                        return None;
+                    }
+                    let tail = (ticks as f32 * burn.rubble_fade_fraction).max(1.0);
+                    Smoke::Rubble {
+                        per_second: burn.rubble_per_second,
+                        fade: ((ticks - elapsed) as f32 / tail).min(1.0),
+                    }
+                }
+                (None, Seen::Never) => return None,
+            };
+            Some(SmokeSource {
+                index: i,
+                at: centre_of(row),
+                length_cells: row.footprint.0.max(row.footprint.1),
+                smoke,
+            })
+        })
+    }
+
     /// The props the instancer draws: those the local player has seen, in index order. Valid after
     /// [`PropBook::update`].
     pub fn motions(&self) -> &[Motion] {
@@ -205,25 +346,57 @@ impl PropBook {
             return;
         };
         let fog = snap.fog_version();
+        self.tick = snap.tick().0;
         if self.stale || fog != self.fog {
             self.refresh_seen(snap, roster.damage());
             self.fog = fog;
             self.stale = false;
         }
+        self.advance_falls();
         if self.dirty {
             self.rebuild(roster);
             self.dirty = false;
         }
     }
 
+    /// Moves the falls on to the snapshot's tick: a fall that is over becomes its landing (dust) and the prop lies as
+    /// what it left; one that goes on makes the motions anew every tick, because its pose changed.
+    fn advance_falls(&mut self) {
+        if self.active == 0 {
+            return;
+        }
+        for i in 0..self.anims.len() {
+            let Some(a) = self.anims[i] else {
+                continue;
+            };
+            self.dirty = true;
+            if self.tick.saturating_sub(a.start) < u64::from(a.fall.ticks) {
+                continue;
+            }
+            self.anims[i] = None;
+            self.active -= 1;
+            self.landings += 1;
+            if self.visible[i] && a.fall.dust_count > 0 {
+                self.impacts.push(Impact {
+                    index: i as u32,
+                    at: centre_of(&self.rows[i]),
+                    count: a.fall.dust_count,
+                    radius_m: a.fall.dust_radius_m,
+                });
+            }
+        }
+    }
+
     fn refresh_seen(&mut self, snap: &SimSnapshot, damage: &Damage) {
         let fogged = snap.fog_version().is_some();
+        let tick = snap.tick().0;
         for (i, row) in self.rows.iter().enumerate() {
             let best = if fogged {
                 best_visibility(snap, row)
             } else {
                 Visibility::Visible
             };
+            self.visible[i] = best == Visibility::Visible;
             let now = match best {
                 Visibility::Visible => seen_now(row, damage),
                 // Explored but out of sight: what was last seen stays; a prop never seen but on explored ground
@@ -232,6 +405,21 @@ impl PropBook {
                 _ => self.seen[i],
             };
             if now != self.seen[i] {
+                // A tree seen going from standing to down within its fall time is watched falling; a prop that
+                // appears down (never seen, a loaded game, a fall out of sight) lies at once.
+                let watched = match (self.seen[i], now, best, row.fell_tick) {
+                    (Seen::Standing(stage), Seen::Fallen(_), Visibility::Visible, Some(start)) => {
+                        self.kind_fx
+                            .get(usize::from(row.kind))
+                            .and_then(|k| k.0)
+                            .filter(|f| tick.saturating_sub(start) < u64::from(f.ticks))
+                            .map(|fall| Anim { start, stage, fall })
+                    }
+                    _ => None,
+                };
+                self.active = self.active + usize::from(watched.is_some())
+                    - usize::from(self.anims[i].is_some());
+                self.anims[i] = watched;
                 self.seen[i] = now;
                 self.dirty = true;
             }
@@ -243,11 +431,38 @@ impl PropBook {
         self.motions.clear();
         for (i, (row, seen)) in self.rows.iter().zip(&self.seen).enumerate() {
             let colours = self.colours.get(usize::from(row.kind)).copied().flatten();
-            if let Some(m) = prop_motion(roster, row, *seen, i as u32, colours) {
+            let watched = self.anims[i].map(|a| {
+                let elapsed = self.tick.saturating_sub(a.start);
+                Watched {
+                    stage: a.stage,
+                    tip: a.fall.style == FallStyle::Tip,
+                    prev: a.fall.pose_at(elapsed.saturating_sub(1)),
+                    now: a.fall.pose_at(elapsed),
+                }
+            });
+            if let Some(m) = prop_motion(roster, row, *seen, i as u32, colours, watched) {
                 self.motions.push(m);
             }
         }
     }
+}
+
+/// The middle of the footprint of `row`, in cells.
+fn centre_of(row: &Row) -> Vec2 {
+    Vec2::new(
+        Fx::from_ratio(i64::from(row.cell.x) * 2 + i64::from(row.footprint.0), 2),
+        Fx::from_ratio(i64::from(row.cell.y) * 2 + i64::from(row.footprint.1), 2),
+    )
+}
+
+/// A fall being watched, as `prop_motion` draws it: the stage the prop stood in, whether it tips toward the way it
+/// falls (else it keeps its facing), and its pose at the end of the previous and of the current tick.
+#[derive(Copy, Clone)]
+struct Watched {
+    stage: Stage,
+    tip: bool,
+    prev: FallPose,
+    now: FallPose,
 }
 
 fn seen_now(row: &Row, damage: &Damage) -> Seen {
@@ -279,11 +494,22 @@ fn prop_motion(
     seen: Seen,
     index: u32,
     colours: Option<KindColours>,
+    watched: Option<Watched>,
 ) -> Option<Motion> {
-    let (piece, facing, colour) = match seen {
-        Seen::Never => return None,
-        Seen::Standing(stage) => (PropPiece::of_stage(stage), row.facing, colours?.standing),
-        Seen::Fallen(d) => (
+    let (piece, facing, colour) = match (seen, watched) {
+        (Seen::Never, _) => return None,
+        // Still going down: the standing model, tipping toward the way it falls.
+        (Seen::Fallen(d), Some(w)) => (
+            PropPiece::of_stage(w.stage),
+            if w.tip {
+                d.wrapping_mul(FACING_PER_FALL_STEP)
+            } else {
+                row.facing
+            },
+            colours?.standing,
+        ),
+        (Seen::Standing(stage), _) => (PropPiece::of_stage(stage), row.facing, colours?.standing),
+        (Seen::Fallen(d), None) => (
             PropPiece::Fallen,
             d.wrapping_mul(FACING_PER_FALL_STEP),
             colours?.fallen,
@@ -293,14 +519,14 @@ fn prop_motion(
     let shape = roster
         .prop_shape(row.kind, piece)
         .or_else(|| roster.prop_shape(row.kind, PropPiece::Standing))?;
-    // The middle of the footprint, in cells.
-    let at = Vec2::new(
-        Fx::from_ratio(i64::from(row.cell.x) * 2 + i64::from(row.footprint.0), 2),
-        Fx::from_ratio(i64::from(row.cell.y) * 2 + i64::from(row.footprint.1), 2),
-    );
+    let at = centre_of(row);
     let facing = Facing::new(facing);
+    let (prev, now) = watched.map_or((FallPose::default(), FallPose::default()), |w| {
+        (w.prev, w.now)
+    });
     Some(
         Motion::from_fixed(shape, colour, at, at, facing, facing)
+            .with_fall(prev, now)
             .with_id(UnitId::from_parts(PROP_SLOT_BASE + index, PROP_GENERATION))
             // A prop is as big as a structure at every zoom, casts no contact shadow and is no strategic symbol.
             .with_structure(true)

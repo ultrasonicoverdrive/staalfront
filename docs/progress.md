@@ -4535,3 +4535,36 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 * **Gaps.** v5 has no damaged prop models, so a hurt prop looks whole until it falls; the pine uses the broadleaf model; no fall animation, dust or smoke (11.14j); at the
   strategic (icon) zoom props are not drawn; props are not on the minimap; props on the real maps (11.14g); v6 looks (11.12o). Seen only in the headless renderer
   (screenshots in `docs/screenshots/wp11.14i/`), not in a game window.
+
+### WP11.14j: fall, dust and smoke for props (16-12-2026)
+
+* **Consolidation first.** #229 (`wp/11.14e-props-in-game`) and #231 (`wp/11.14i-props-drawn`) both made the game load and draw props. Merged `origin/wp/11.14e-props-in-game` with
+  the strategy `ours` (the design of #231 stays: `PropBook`, `prop_events`, `PropQueue`, last-seen under fog, damage stages, `matchplay::with_props`). Kept from #229: the match
+  `assets/matches/m1_props.ron` and the props file `assets/maps/m1/props_m1.ron` (26 props, one of every kind round the human's base), their licence line, the two tests that
+  read them (`crates/sf_game/tests/props_in_game.rs`: loads 26 props with the right kinds and blocking, a save of it restores onto the fresh match; written again against `with_props`),
+  and the shipped-match counts in `crates/sf_data/tests/mission_files.rs` (5 shipped matches, `m1_props` passes the mission check). Dropped as duplicates of #231: `SimSnapshot::props()` and
+  `prop_shown` (the snapshot carries no props in #231), `matchplay::prop_rules` and `with_props(world, Option<PropRules>)` (#231 has `with_props(world, def, defs, assets)`),
+  the placeholder `prop_looks.ron`/`prop_looks.rs`/`roster.rs`/`looks.rs`/`runner.rs` changes (#231's looks and PropBook replace them), #229's rules text and screenshots, and the
+  comment change in `sf_data/src/mission.rs`.
+* **What was built.** A tree or a wall that the local player sees go down is played: the standing model tips about its foot toward the fall direction (trees, fence) or sinks (hedge, walls,
+  houses) for the kind's `ticks`, speeding up, and then lies as what it left; the landing raises dust. A house the local player sees that stands damaged gives off the structure smoke and
+  fire of `damage.ron`; its rubble smokes for a time. All numbers in `assets/config/prop_fx.ron` (checked, pinned). `sf_render` got `Motion::with_fall` / `FallPose` / `posed_matrix` (pose
+  interpolated with alpha, a model that stands uses the old matrix); `PropBook` keeps the fall state, the landings and the smoke sources; `FxPlayer::prop_effects` (`fx/props.rs`) spawns the
+  particles. Rules: `docs/rules/props_view.md`, section "Fall, dust and smoke". Screenshots: `docs/screenshots/wp11.14j/` (`fall_*` are three trees at ticks 2, 9, 15, 21, 27, 31 of the match
+  `props_demo`, fall started at tick 1; `house_before.png` and `house_smoke_t00031.png` a house at the heavy stage with fire and smoke; headless renderer, Windows WARP adapter).
+* **Soft smoke (11.11f) and decals (11.11e) are not in this branch**, so the puffs are the existing particles of `effects.ron` (`dust_puff`, `damage_smoke_structure`, `damage_fire_structure`,
+  `smoke_wreck`); the crater and scorch decals are not done. Splinters, leaves and brick chunks are not done.
+* **Pins.** Nothing moved: no change in `sf_sim`, no `.expected`, no `golden.rs`, no `*_defs/` copy. The only counts that moved are the number of shipped match files (4 -> 5, `m1_props`).
+* **Mutations (each reverted).** Ease `p*p` -> `p`: `prop_fx::tests::a_fall_starts_upright_ends_whole_and_speeds_up`. The fall-time limit removed: `a_house_sinks_and_a_fall_that_is_over_is_not_played`
+  and `a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again`. Landings not cleared when taken: `a_tree_seen_falling_tips_over_its_fall_time_then_lies_and_lands_once` and
+  `a_landing_raises_the_dust_of_the_file_through_the_game_s_effect_player`. Smoke without the sight check: `a_house_in_the_fog_does_not_smoke_until_it_is_seen_again`. Tip rotation sign flipped:
+  `instancing::tests::a_posed_matrix_tips_about_the_foot_toward_the_facing_and_sinks`. A tipping tree not turned the way it falls: `a_tree_seen_falling_tips_over_its_fall_time_then_lies_and_lands_once`.
+* **Cost (debug build, a machine busy with other builders' cargo runs, so only an order of magnitude).** While a fall is watched the book makes the motions anew every tick (one pass over all
+  props): test `two_hundred_falling_trees_fit_the_particle_pool` (4,000 props, 200 falling at once) printed FALLING_NUMBERS. A tick with no fall costs one integer compare (`active`).
+  200 landings are 1,200 puffs of the 4,096 pool, none dropped. There is no before/after pair from alternating runs: the old code has no fall to compare with; the idle path of #231 is unchanged
+  but for that compare. Not an fps claim (PLAN section 13).
+* **Gaps.** A fall is only played when the local player sees the prop at the moment it goes down (or within its fall time, from the event tick); the AI and the minimap do not see it. Props are
+  still not drawn in the icon zoom. The tipped tree is the whole standing model (its crown and trunk tip together), so the lying trunk that replaces it is a different, smaller picture; with the
+  v6 models (11.12o) a `top` part could tip alone. A house that is already down when a game is loaded does not smoke (its fall tick is not saved). No browser-free window run: the pictures are the
+  headless renderer's.
+* **11.14k needs a rebase** (force fire, built on #229): `PropBook`, `prop_events` and the snapshot differ from #229's `SimSnapshot::props()`; the prop id of a pick is `prop_view::prop_index_of`.

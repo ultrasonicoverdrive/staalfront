@@ -32,6 +32,8 @@ use crate::fx_events::{FxEvent, FxKind, NO_SHOOTER};
 use crate::sim_snapshot::SimSnapshot;
 use crate::sim_thread::SimHandle;
 
+mod props;
+
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
 const MAX_DT: f32 = 0.1;
 
@@ -160,6 +162,14 @@ pub struct FxCounters {
     /// Events not drawn because the cell they happened on is out of the local player's sight (WP8.3).
     /// The audio still gets them (`FxPlayer::shown`): sounds of hidden events are an open question.
     pub hidden: u64,
+    /// Dust puffs of props that landed (WP11.14j), in all.
+    pub prop_dust_puffs: u64,
+    /// Smoke and fire puffs of burning houses and their rubble, in all.
+    pub prop_smoke_puffs: u64,
+    /// Smoking props in the last frame.
+    pub prop_smoke_sources: u32,
+    /// Smoking props skipped for being past `max_sources` in a frame, in all.
+    pub prop_smoke_capped: u64,
 }
 
 /// `effects.ron` resolved against the definitions: names are numbers, links are lists of numbers.
