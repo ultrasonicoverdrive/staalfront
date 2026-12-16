@@ -316,3 +316,55 @@ fn the_mute_does_not_touch_the_icons_or_the_ui() {
         "the block in the world changed by {changed} pixels only"
     );
 }
+
+/// The terrain shader has its own copy of the hemisphere: ground facing up (nearly all of it) gets the
+/// sky. With no sun, a light of sky S and ground G draws the terrain like a light of S and S, and not
+/// like one of G and G.
+#[test]
+fn the_terrain_gets_the_sky_ambient() {
+    let map =
+        Map::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64"))
+            .expect("test map");
+    let mut cam = Camera::new(
+        CameraConfig {
+            map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+            far_margin: 0.25,
+            ..CameraConfig::default()
+        },
+        64,
+        48,
+    );
+    cam.set_zoom(0.2);
+    cam.set_focus(DVec2::new(32.0, 32.0));
+    let frame = |sky: Vec3, ground: Vec3| -> Rgba8 {
+        let mut r = renderer(64, 48);
+        r.set_scene(&[]);
+        r.set_terrain(&map);
+        r.set_view_proj(cam.view_proj());
+        r.set_lighting(Lighting {
+            color: Vec3::ZERO,
+            ambient: sky,
+            ambient_ground: ground,
+            ..Lighting::default()
+        });
+        r.render_to_image().expect("render")
+    };
+    let mean = |im: &Rgba8| -> f64 {
+        im.pixels
+            .chunks_exact(4)
+            .map(|p| f64::from(p[0]) + f64::from(p[1]) + f64::from(p[2]))
+            .sum::<f64>()
+            / (64.0 * 48.0 * 3.0)
+    };
+    let (s, g) = (Vec3::new(0.6, 0.6, 0.6), Vec3::new(0.1, 0.1, 0.1));
+    let mixed = mean(&frame(s, g));
+    let sky_only = mean(&frame(s, s));
+    let ground_only = mean(&frame(g, g));
+    println!("terrain mean: mixed {mixed:.1}, sky {sky_only:.1}, ground {ground_only:.1}");
+    // Slopes tilt a little; the terrain is still lit by the sky almost fully.
+    assert!(
+        (mixed - sky_only).abs() < 0.1 * (sky_only - ground_only),
+        "the terrain is lit by the sky: {mixed} against {sky_only} (ground {ground_only})"
+    );
+    assert!(sky_only > ground_only + 20.0, "the pictures differ at all");
+}

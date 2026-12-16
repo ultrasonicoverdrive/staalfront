@@ -42,9 +42,6 @@ pub struct GradeParams {
     pub green_hue_shift: f32,
     /// Saturation scale at the middle of the band, `0.0..=2.0`.
     pub green_saturation: f32,
-    /// Value (brightness) scale at the middle of the band, `0.3..=1.5` (WP11.11b: below 1 darkens
-    /// the greens so that the grass lies darker than the olive of a hull).
-    pub green_value: f32,
     /// Bleach bypass strength, `0.0..=1.0`.
     pub bleach: f32,
     /// Offset added in the shadows (sRGB-encoded units, per channel), each `-0.2..=0.2`.
@@ -97,7 +94,6 @@ impl GradeParams {
         green_width: 100.0,
         green_hue_shift: 0.0,
         green_saturation: 1.0,
-        green_value: 1.0,
         bleach: 0.0,
         shadow_tint: [0.0; 3],
         highlight_tint: [0.0; 3],
@@ -121,7 +117,6 @@ impl GradeParams {
             && self.saturation == 1.0
             && self.green_hue_shift == 0.0
             && self.green_saturation == 1.0
-            && self.green_value == 1.0
             && self.bleach == 0.0
             && self.shadow_tint == [0.0; 3]
             && self.highlight_tint == [0.0; 3]
@@ -144,7 +139,6 @@ impl GradeParams {
             ("green_width".into(), self.green_width, 0.0, 180.0),
             ("green_hue_shift".into(), self.green_hue_shift, -60.0, 60.0),
             ("green_saturation".into(), self.green_saturation, 0.0, 2.0),
-            ("green_value".into(), self.green_value, 0.3, 1.5),
             ("bleach".into(), self.bleach, 0.0, 1.0),
             ("split_balance".into(), self.split_balance, -1.0, 1.0),
             ("vignette".into(), self.vignette, 0.0, 0.6),
@@ -255,7 +249,6 @@ mod tests {
         assert_eq!(n.saturation, 1.0);
         assert_eq!(n.green_hue_shift, 0.0);
         assert_eq!(n.green_saturation, 1.0);
-        assert_eq!(n.green_value, 1.0);
         assert_eq!(n.bleach, 0.0);
         assert_eq!(n.shadow_tint, [0.0; 3]);
         assert_eq!(n.highlight_tint, [0.0; 3]);
@@ -264,8 +257,9 @@ mod tests {
         assert_eq!(n.grain, 0.0);
     }
 
-    // Literals of the shipped file, so a changed number is a deliberate act (WP11.11b: every number of
-    // every preset, after the re-tune for readability; `neutral` is pinned above).
+    // Literals of the shipped file, so a changed number is a deliberate act (WP11.11b: the numbers of
+    // the three looks after the re-tune for readability, `docs/rules/light_look.md`; the greens band is
+    // softer than in WP11.11a so that the LUT stays within 2/255; the film numbers are those of WP11.11a).
     #[test]
     fn the_shipped_presets_are_pinned() {
         let look = GradeLook::embedded();
@@ -282,17 +276,16 @@ mod tests {
                 p.saturation,
             ]
         };
-        // [centre, width, hue shift, saturation, value] of the greens band, then
-        // [bleach, split_balance, vignette, vignette_start, grain]
+        // [centre, width, hue shift, saturation] of the greens band
         let band = |p: &GradeParams| {
             [
                 p.green_centre,
                 p.green_width,
                 p.green_hue_shift,
                 p.green_saturation,
-                p.green_value,
             ]
         };
+        // [bleach, split_balance, vignette, vignette_start, grain]
         let film = |p: &GradeParams| {
             [
                 p.bleach,
@@ -304,22 +297,20 @@ mod tests {
         };
         let b = look.preset("bleach").unwrap();
         assert_eq!(curve(b), [0.0, 0.12, 0.0, 1.1, 0.7, 0.3, 1.18, 0.9]);
-        assert_eq!(band(b), [78.0, 30.0, 10.0, 0.6, 0.7]);
+        assert_eq!(band(b), [115.0, 100.0, -5.0, 0.75]);
         assert_eq!(film(b), [0.2, 0.0, 0.15, 0.5, 0.025]);
         assert_eq!((b.shadow_tint, b.highlight_tint), ([0.0; 3], [0.0; 3]));
         let o = look.preset("overcast").unwrap();
         assert_eq!(curve(o), [0.1, -0.15, 0.05, 1.1, 0.8, 0.4, 1.18, 0.9]);
-        assert_eq!(band(o), [82.0, 30.0, 10.0, 0.5, 0.7]);
+        assert_eq!(band(o), [115.0, 100.0, -5.0, 0.75]);
         assert_eq!(film(o), [0.2, 0.0, 0.12, 0.5, 0.02]);
         assert_eq!((o.shadow_tint, o.highlight_tint), ([0.0; 3], [0.0; 3]));
         let d = look.preset("dusk").unwrap();
         assert_eq!(curve(d), [0.15, 0.2, 0.0, 1.15, 0.7, 0.3, 1.3, 0.9]);
-        assert_eq!(band(d), [78.0, 22.0, 15.0, 0.6, 0.7]);
+        assert_eq!(band(d), [115.0, 100.0, -5.0, 0.75]);
         assert_eq!(film(d), [0.2, 0.0, 0.18, 0.45, 0.025]);
         assert_eq!(d.shadow_tint, [-0.02, 0.0, 0.03]);
         assert_eq!(d.highlight_tint, [0.03, 0.012, -0.025]);
-        // The greens band of the neutral look does nothing.
-        assert_eq!(band(look.preset("neutral").unwrap())[2..], [0.0, 1.0, 1.0]);
     }
 
     #[test]
@@ -392,13 +383,6 @@ mod tests {
                 "green_hue_shift",
                 GradeParams {
                     green_hue_shift: 1.0,
-                    ..n
-                },
-            ),
-            (
-                "green_value",
-                GradeParams {
-                    green_value: 0.9,
                     ..n
                 },
             ),

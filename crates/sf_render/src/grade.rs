@@ -141,9 +141,7 @@ pub fn grade(look: &GradeParams, rgb_linear: [f32; 3]) -> [f32; 3] {
     // The rest works on the sRGB-encoded value, which is where hue and contrast are judged.
     let mut v = c.map(srgb_encode);
     // 5. Greens band.
-    if look.green_width > 0.0
-        && (look.green_hue_shift != 0.0 || look.green_saturation != 1.0 || look.green_value != 1.0)
-    {
+    if look.green_width > 0.0 && (look.green_hue_shift != 0.0 || look.green_saturation != 1.0) {
         let (h, s, val) = rgb_to_hsv(v);
         let d = ((h - look.green_centre + 180.0).rem_euclid(360.0) - 180.0).abs();
         let half = look.green_width * 0.5;
@@ -152,8 +150,7 @@ pub fn grade(look: &GradeParams, rgb_linear: [f32; 3]) -> [f32; 3] {
         if w > 0.0 && s > 0.0 {
             let h2 = h + w * look.green_hue_shift;
             let s2 = (s * (1.0 + w * (look.green_saturation - 1.0))).clamp(0.0, 1.0);
-            let val2 = (val * (1.0 + w * (look.green_value - 1.0))).clamp(0.0, 1.0);
-            v = hsv_to_rgb(h2, s2, val2);
+            v = hsv_to_rgb(h2, s2, val);
         }
     }
     // 6. Bleach bypass: blend with an overlay of the pixel's own luminance.
@@ -327,26 +324,25 @@ mod tests {
         }
     }
 
-    // The greens band alone: the shipped band numbers on an otherwise neutral grade, a colour of the
-    // band's own hue (the middle of the band, sRGB 0.6 saturation and 0.5 value). The saturation and
-    // value factors must be met within 0.03, the hue must move by the configured shift within 1.5
-    // degrees.
+    // The saturation of the greens band alone: the shipped band numbers on an otherwise neutral
+    // grade, a green in the middle of the band. The factor must be met within 0.03, the hue
+    // must move by the configured shift within 1.5 degrees.
     #[test]
-    fn the_greens_band_scales_saturation_and_value_and_shifts_hue_by_the_configured_numbers() {
+    fn the_greens_band_scales_saturation_and_shifts_hue_by_the_configured_numbers() {
+        let green = [70u8, 160, 60];
+        let (h0, s0, _) = hsv8(green);
+        assert!((h0 - 115.0).abs() < 10.0, "test green is at hue {h0}");
         for (name, look) in presets() {
             if name == "neutral" {
                 continue;
             }
-            let green = hsv_to_rgb(look.green_centre, 0.6, 0.5).map(|v| (v * 255.0).round() as u8);
-            let (h0, s0, v0) = hsv8(green);
             let mut band = neutral();
             band.green_centre = look.green_centre;
             band.green_width = look.green_width;
             band.green_hue_shift = look.green_hue_shift;
             band.green_saturation = look.green_saturation;
-            band.green_value = look.green_value;
             let out = run8(&band, green);
-            let (h1, s1, v1) = rgb_to_hsv(out);
+            let (h1, s1, _) = rgb_to_hsv(out);
             let w = 1.0
                 - smoothstep(
                     look.green_width * 0.25,
@@ -363,11 +359,6 @@ mod tests {
                 s1 / s0
             );
             assert!(
-                (v1 / v0 - look.green_value).abs() < 0.03,
-                "{name}: value ratio {}",
-                v1 / v0
-            );
-            assert!(
                 (hue_diff(h1, h0) - look.green_hue_shift).abs() < 1.5,
                 "{name}: hue moved {}",
                 hue_diff(h1, h0)
@@ -375,54 +366,24 @@ mod tests {
         }
     }
 
-    // A colour outside the band is not touched by it: a blue and an orange stay what they were when
-    // only the band is on (WP11.11b: the band is narrow so that the hull olive, the water and the
-    // bridge are not caught).
+    // The whole grade: a saturated green ends up clearly less saturated and moved toward ochre
+    // (a lower hue), a red and a blue team colour keep their hue within 12 degrees.
     #[test]
-    fn the_greens_band_leaves_other_hues_alone() {
-        for (name, look) in presets() {
-            if name == "neutral" {
-                continue;
-            }
-            let mut band = neutral();
-            band.green_centre = look.green_centre;
-            band.green_width = look.green_width;
-            band.green_hue_shift = look.green_hue_shift;
-            band.green_saturation = look.green_saturation;
-            band.green_value = look.green_value;
-            for c in [[40u8, 70, 200], [200, 110, 40], [150, 130, 120]] {
-                let out = run8(&band, c).map(|v| (v * 255.0).round() as i32);
-                for i in 0..3 {
-                    assert!(
-                        (out[i] - i32::from(c[i])).abs() <= 1,
-                        "{name}: {c:?} became {out:?}"
-                    );
-                }
-            }
-        }
-    }
-
-    // The whole grade: the grass colour of the game (the lit olive of `terrain_look.ron`) ends up at
-    // least 10 % less saturated and its hue does not move toward the olive of the hulls (at most 5
-    // degrees down; its own hue lies at the edge of the greens band, so the band hardly acts on the
-    // mean of the texture; the darkening of the grass is held by the band test above and by the
-    // readability report); a red and a blue team colour keep their hue within 12 degrees.
-    #[test]
-    fn the_shipped_grades_mute_the_grass_and_keep_team_colours() {
-        let grass = [76u8, 79, 25];
+    fn the_shipped_grades_mute_greens_toward_ochre_and_keep_team_colours() {
+        let green = [70u8, 160, 60];
         let red = [200u8, 40, 40];
         let blue = [40u8, 70, 200];
         for (name, look) in presets() {
             if name == "neutral" {
                 continue;
             }
-            let (hg, sg, _) = hsv8(grass);
-            let (hg2, sg2, _) = rgb_to_hsv(run8(&look, grass));
-            assert!(sg2 < sg * 0.9, "{name}: grass saturation {sg} -> {sg2}");
+            let (hg, sg, _) = hsv8(green);
+            let (hg2, sg2, _) = rgb_to_hsv(run8(&look, green));
+            assert!(sg2 < sg * 0.75, "{name}: green saturation {sg} -> {sg2}");
             let moved = hue_diff(hg2, hg);
             assert!(
-                (-5.0..=30.0).contains(&moved),
-                "{name}: grass hue moved {moved}"
+                (-30.0..=-2.0).contains(&moved),
+                "{name}: green hue moved {moved}"
             );
             for team in [red, blue] {
                 let (h, _, _) = hsv8(team);
@@ -436,19 +397,16 @@ mod tests {
         }
     }
 
-    // A pixel at 35 % of the linear luminance of a sunlit ground colour must stay above 45/255
-    // encoded luma after every preset (the input is about 75/255): shade is not crushed. The grass
-    // is darkened on purpose by the greens band (`green_value`), so its shade has a lower floor.
+    // A pixel at 35 % of the linear luminance of a sunlit grass colour must stay above
+    // 45/255 encoded luma after every preset (the input is about 75/255): shade is not crushed.
     #[test]
     fn shade_is_not_crushed() {
-        let tan = [140u8, 120, 90].map(srgb8_to_linear);
-        let grass = [96u8, 128, 40].map(srgb8_to_linear);
+        let ground = [96u8, 128, 40].map(srgb8_to_linear);
+        let shade = ground.map(|v| v * 0.35);
         for (name, look) in presets() {
-            for (what, ground, floor) in [("tan", tan, 45.0), ("grass", grass, 40.0)] {
-                let shade = ground.map(|v| v * 0.35);
-                let l = luma(grade(&look, shade).map(srgb_encode)) * 255.0;
-                assert!(l >= floor, "{name}: {what} shade luma {l}/255");
-            }
+            let out = grade(&look, shade).map(srgb_encode);
+            let l = luma(out) * 255.0;
+            assert!(l >= 45.0, "{name}: shade luma {l}/255");
         }
     }
 

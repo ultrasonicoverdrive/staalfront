@@ -461,6 +461,11 @@ fn the_bleach_look_on_terrain_and_models_matches_its_golden() {
         sat(&plain),
         sat(&img)
     );
-    assert!(sat(&img) < sat(&plain) * 0.9, "the bleach look desaturates");
+    // WP11.11b: the shipped bleach look desaturates less than in WP11.11a (global saturation 0.9, the
+    // readability limits come first): 62.0 against 66.3 here, 0.935; was under 0.9.
+    assert!(
+        sat(&img) < sat(&plain) * 0.97,
+        "the bleach look desaturates"
+    );
     check_golden("grade_bleach_320.png", &img);
 }
