@@ -948,7 +948,7 @@ fn the_crush_rules_are_in_the_digest_and_the_checksum() {
 
 // ---- save and restore (WP11.14d) --------------------------------------------------------------------
 
-/// Sandbags (0..8 at row 5), a fence, a pine, a rock and a tuft of grass: indices 0..=7, 8, 9, 10, 11.
+/// Sandbags (0..8 at row 5), a fence, a pine, a rock and a tuft of grass: indices 0 to 7, then 8, 9, 10 and 11
 fn save_placed() -> Vec<PropPlacement> {
     let mut v: Vec<PropPlacement> = (0..8).map(|x| at(SANDBAG, x, 5)).collect();
     v.push(at(FENCE, 3, 8));
@@ -1096,7 +1096,7 @@ fn the_props_section_is_a_count_and_thirteen_bytes_a_prop() {
     assert_eq!((tag, len), (b'p', 4 + 13 * 12));
     let body = &bytes[at..at + len];
     assert_eq!(&body[..4], &12u32.to_le_bytes());
-    // Sandbag 3: no hit points, fell in step 4 in tick 3. Sandbag 4: 50 hit points, standing.
+    // Sandbag 3: no hit points, fell in step 4 in tick 3; sandbag 4: 50 hit points, standing.
     let r = &body[record(3)..record(4)];
     assert_eq!(
         (&r[..4], r[4], &r[5..]),
