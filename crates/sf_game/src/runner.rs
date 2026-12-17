@@ -3946,12 +3946,13 @@ impl App for Runner {
             renderer.set_gpu_frame_tag(self.bench.as_ref().map_or(0, |b| u64::from(b.frame)));
             // The grain moves at the rate of the grade file, held for a film frame (WP11.11a).
             renderer.set_grade_seed(self.grade.seed(now));
-            // The wind of the cutout foliage (WP11.11g): the clock of the run, weaker the farther the
+            // The wind of the cutout foliage (WP11.11g): the game clock, weaker the farther the
             // camera (foliage_look.ron, `zoom`). Calm for a scene without foliage: nothing reads it.
-            let time = self.started.map_or(0.0, |s| s.elapsed().as_secs_f64());
-            let wind = sf_render::foliage::WindFrame::new(
+            let wind = foliage_wind(
                 renderer.foliage_look(),
-                time,
+                &self.anims,
+                self.snap.tick().0,
+                alpha,
                 self.camera.zoom() as f32,
             );
             renderer.set_wind(wind);
@@ -4939,8 +4940,35 @@ fn terrain_photo_set(
     }
 }
 
+/// The wind of the cutout foliage this frame (WP11.11g): driven by the game clock (the clock of the
+/// units' clips and the decals, `AnimBook::clock_at`), never the wall clock, so a paused game stands
+/// its trees still and `--shots` gives the same picture for the same tick.
+fn foliage_wind(
+    look: &sf_data::foliage_look::FoliageLook,
+    anims: &crate::anim_book::AnimBook,
+    tick: u64,
+    alpha: f32,
+    zoom: f32,
+) -> sf_render::foliage::WindFrame {
+    sf_render::foliage::WindFrame::new(look, anims.clock_at(tick, alpha), zoom)
+}
+
 #[cfg(test)]
 mod tests {
+    /// The wind follows the game clock (sweep fix of WP11.11g): the same tick and alpha (a paused game
+    /// holds both; alpha stays at 1) give the same wind however much wall time passes, and a later tick
+    /// moves it.
+    #[test]
+    fn the_wind_follows_the_game_clock_not_the_wall_clock() {
+        let look = sf_data::foliage_look::FoliageLook::embedded();
+        // The game's own book at 15 ticks a second.
+        let anims = crate::anim_book::new_book(false, None, 1.0 / 15.0);
+        let paused = super::foliage_wind(&look, &anims, 120, 1.0, 0.2);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(super::foliage_wind(&look, &anims, 120, 1.0, 0.2), paused);
+        assert_ne!(super::foliage_wind(&look, &anims, 135, 1.0, 0.2), paused);
+    }
+
     #[test]
     fn the_sim_thread_records_commands_only_with_record() {
         let parse =
