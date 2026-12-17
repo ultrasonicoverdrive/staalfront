@@ -348,8 +348,8 @@ fn the_heavy_tanks_keep_the_node_tree_and_anchors_of_set_v5() {
 fn the_heavy_tanks_are_inside_the_triangle_budget_and_pinned() {
     let (b0, b1, b2) = kit().budget;
     let [m, v] = tanks();
-    assert_eq!(m.triangles(), [3978, 1076, 132], "meridian");
-    assert_eq!(v.triangles(), [3928, 1016, 154], "veyran");
+    assert_eq!(m.triangles(), [3968, 1108, 150], "meridian");
+    assert_eq!(v.triangles(), [3918, 1048, 172], "veyran");
     for t in [m.triangles(), v.triangles()] {
         assert!(
             t[0] < b0 as usize && t[1] < b1 as usize && t[2] < b2 as usize,
@@ -554,12 +554,12 @@ fn each_faction_has_a_barrel_of_its_own() {
 }
 
 #[test]
-fn the_team_colour_is_big_panels_on_the_turret_flanks_and_the_share_stays_in_the_rule() {
-    // G-C1: panels up to 1.2 m across, the top-down share 20-30 %.
+fn the_team_colour_is_thin_bands_on_the_turret_flanks_and_the_share_stays_in_the_rule() {
+    // G-C1 (changed 17-12-2026): panels up to 1.2 m across, the top-down share 10-18 %.
     for (tank, name) in tanks().iter().zip(["meridian", "veyran"]) {
         let share = team_share(&tank.lods[0].world_tris(), 400);
         println!("{name}: team share {share:.3}");
-        assert!((0.20..=0.30).contains(&share), "{name}: {share}");
+        assert!((0.10..=0.18).contains(&share), "{name}: {share}");
         // The flank panels exist in levels 0 and 1, none in level 2.
         let flank = |lod: usize| {
             let turret = tank.lods[lod].find("turret").unwrap();
@@ -585,7 +585,7 @@ fn the_team_colour_is_big_panels_on_the_turret_flanks_and_the_share_stays_in_the
             }
         }
     }
-    // The flank stripes span x -800..300 (Meridian) and -700..300 (Veyran) in two stripes of 0.4 m each.
+    // The flank stripes span x -700..450 in three stripes of 0.25 m each.
     let [m, v] = tanks();
     let width = |t: &Model| {
         let turret = t.lods[0].find("turret").unwrap();
@@ -598,7 +598,7 @@ fn the_team_colour_is_big_panels_on_the_turret_flanks_and_the_share_stays_in_the
             .collect();
         xs.iter().max().unwrap() - xs.iter().min().unwrap()
     };
-    assert_eq!((width(&m), width(&v)), (1100, 1000));
+    assert_eq!((width(&m), width(&v)), (1150, 1150));
 }
 
 #[test]
@@ -612,10 +612,20 @@ fn the_tank_looks_and_the_stem_looks_of_the_file_are_these_numbers() {
     );
     assert_eq!(
         m.deck_stripes,
-        [(-2900, -2250), (-2150, -1700), (1250, 1950), (2300, 2500)]
+        [
+            (-2750, -2500),
+            (-2350, -2100),
+            (-1950, -1700),
+            (1250, 1500),
+            (1500, 1750)
+        ]
     );
-    assert_eq!(m.roof_stripes, [(-850, -450), (80, 450)]);
-    assert_eq!(m.flank_stripes, [(-800, -400), (-100, 300)]);
+    assert_eq!(m.roof_stripes, [(-700, -450), (-250, 0), (200, 450)]);
+    assert_eq!(m.flank_stripes, [(-700, -450), (-250, 0), (200, 450)]);
+    assert_eq!(
+        (m.side_band, m.glacis_band),
+        ((-300, 260, 420), (2040, 2260))
+    );
     let v = k.tank(false);
     assert_eq!(v.barrel, [(195, 0), (195, 1450), (140, 1530), (140, 2550)]);
     assert_eq!(
@@ -624,10 +634,20 @@ fn the_tank_looks_and_the_stem_looks_of_the_file_are_these_numbers() {
     );
     assert_eq!(
         v.deck_stripes,
-        [(-2900, -2300), (-2200, -1750), (1450, 1950), (2300, 2500)]
+        [
+            (-2750, -2500),
+            (-2350, -2100),
+            (-1950, -1700),
+            (1250, 1500),
+            (1500, 1750)
+        ]
     );
-    assert_eq!(v.roof_stripes, [(-850, -450), (80, 450)]);
-    assert_eq!(v.flank_stripes, [(-700, -300), (-100, 300)]);
+    assert_eq!(v.roof_stripes, [(-700, -450), (-250, 0), (200, 450)]);
+    assert_eq!(v.flank_stripes, [(-700, -450), (-250, 0), (200, 450)]);
+    assert_eq!(
+        (v.side_band, v.glacis_band),
+        ((-300, 260, 420), (2040, 2260))
+    );
     // The painter's looks by stem: a Meridian sand, a Veyran light steel, team faces on the sides are the mask
     // too, and the same wear on both.
     let looks = &k.paint.looks;
@@ -700,7 +720,7 @@ fn a_bad_tank_look_is_refused_with_the_field_named() {
             .contains("barrel_segs")
     );
     // A stripe wider than 1.2 m (G-C1).
-    let bad = replace(text, "(1250, 1950)", "(250, 1950)");
+    let bad = replace(text, "(1250, 1500)", "(0, 1500)");
     assert!(
         VehicleConfig::parse(&bad)
             .unwrap_err()

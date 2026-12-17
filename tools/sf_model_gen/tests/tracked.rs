@@ -124,12 +124,12 @@ fn every_model_keeps_the_node_tree_and_the_anchors_of_set_v5() {
 fn the_models_are_inside_the_triangle_budget_and_pinned() {
     let (b0, b1, b2) = kit().budget;
     let pins: [(&str, [usize; 3]); 6] = [
-        ("meridian_light_tank", [3824, 998, 116]),
-        ("veyran_light_tank", [3720, 938, 140]),
-        ("meridian_siege_artillery", [3978, 1182, 260]),
-        ("veyran_siege_artillery", [3810, 1082, 236]),
-        ("meridian_harvester", [3354, 1062, 234]),
-        ("veyran_harvester", [3210, 884, 188]),
+        ("meridian_light_tank", [3802, 996, 114]),
+        ("veyran_light_tank", [3686, 924, 138]),
+        ("meridian_siege_artillery", [3918, 1132, 260]),
+        ("veyran_siege_artillery", [3750, 1032, 236]),
+        ("meridian_harvester", [3624, 1016, 242]),
+        ("veyran_harvester", [3250, 838, 196]),
     ];
     for (stem, want) in pins {
         let t = model(stem).triangles();
@@ -157,12 +157,12 @@ fn the_models_are_the_same_every_time() {
 
 #[test]
 fn the_team_colour_is_thin_worn_stripes_and_the_share_stays_in_the_rule() {
-    // G-C1: no stripe wider than 1.2 m, the top-down share 20-30 % at level 0 and what the checker takes
+    // G-C1: no stripe wider than 1.2 m, the top-down share 10-18 % at level 0 (gate change of 17-12-2026) and what the checker takes
     // (5-40 %) at the others.
     for m in models() {
         let share = team_share(&m.lods[0].world_tris(), 400);
         println!("{}: team share {share:.3}", m.stem);
-        assert!((0.20..=0.30).contains(&share), "{}: {share}", m.stem);
+        assert!((0.10..=0.18).contains(&share), "{}: {share}", m.stem);
         for lod in [1, 2] {
             let s = team_share(&m.lods[lod].world_tris(), 400);
             assert!((0.05..=0.40).contains(&s), "{} LOD{lod}: {s}", m.stem);
@@ -325,108 +325,80 @@ fn the_look_numbers_of_the_file_are_these() {
     // The thin stripes of every unit (deck, roof, flank), as the file has them.
     type Row = (&'static str, &'static str, &'static [(i32, i32)]);
     let stripes: [Row; 18] = [
-        (
-            "meridian_light_tank",
-            "deck_stripes",
-            &[
-                (-2500, -2110),
-                (-2000, -1610),
-                (800, 1190),
-                (1300, 1690),
-                (1800, 2190),
-            ],
-        ),
+        ("meridian_light_tank", "deck_stripes", &[(-2400, -2150)]),
         (
             "meridian_light_tank",
             "roof_stripes",
-            &[(-560, -210), (-60, 290)],
+            &[(-520, -270), (-120, 130), (280, 530)],
         ),
         (
             "meridian_light_tank",
             "flank_stripes",
-            &[(-520, -170), (-20, 330)],
+            &[(-520, -270), (-120, 130), (280, 530)],
         ),
-        (
-            "veyran_light_tank",
-            "deck_stripes",
-            &[
-                (-2500, -2150),
-                (-2000, -1650),
-                (800, 1150),
-                (1300, 1650),
-                (1800, 2150),
-            ],
-        ),
+        ("veyran_light_tank", "deck_stripes", &[(-2400, -2150)]),
         (
             "veyran_light_tank",
             "roof_stripes",
-            &[(-700, -350), (-200, 150)],
+            &[(-600, -350), (-200, 50), (200, 450)],
         ),
         (
             "veyran_light_tank",
             "flank_stripes",
-            &[(-760, -410), (-260, 90), (240, 590)],
+            &[(-600, -350), (-200, 50), (200, 450)],
         ),
         (
             "meridian_siege_artillery",
             "deck_stripes",
-            &[(-2750, -2400), (-2250, -1900), (-1750, -1400)],
+            &[(-2700, -2450), (-1900, -1650)],
         ),
         (
             "meridian_siege_artillery",
             "roof_stripes",
-            &[(450, 800), (950, 1300), (1450, 1800), (1950, 2300)],
+            &[(700, 950), (1150, 1400), (1600, 1850)],
         ),
         (
             "meridian_siege_artillery",
             "flank_stripes",
-            &[(450, 800), (950, 1300), (1450, 1800), (1950, 2300)],
+            &[(700, 950), (1150, 1400), (1600, 1850)],
         ),
         (
             "veyran_siege_artillery",
             "deck_stripes",
-            &[(-2750, -2400), (-2250, -1900), (-1750, -1400)],
+            &[(-2700, -2450), (-1900, -1650)],
         ),
         (
             "veyran_siege_artillery",
             "roof_stripes",
-            &[(450, 800), (950, 1300), (1450, 1800), (1950, 2300)],
+            &[(700, 950), (1150, 1400), (1600, 1850)],
         ),
         (
             "veyran_siege_artillery",
             "flank_stripes",
-            &[(450, 800), (950, 1300), (1450, 1800), (1950, 2300)],
+            &[(700, 950), (1150, 1400), (1600, 1850)],
         ),
         (
             "meridian_harvester",
             "deck_stripes",
-            &[(-3050, -2700), (-1650, -1300), (-150, 200)],
+            &[(-2100, -1850), (-1500, -1250)],
         ),
         (
             "meridian_harvester",
             "roof_stripes",
-            &[(750, 1100), (1250, 1600), (1850, 2200), (2350, 2700)],
+            &[(850, 1100), (1250, 1500), (1950, 2200), (2400, 2650)],
         ),
-        (
-            "meridian_harvester",
-            "flank_stripes",
-            &[(-2300, -1950), (-1800, -1450), (-1300, -950), (-800, -450)],
-        ),
+        ("meridian_harvester", "flank_stripes", &[(-1600, -1350)]),
         (
             "veyran_harvester",
             "deck_stripes",
-            &[(-3050, -2700), (-1650, -1300), (-150, 200)],
+            &[(-2100, -1850), (-1500, -1250)],
         ),
         (
             "veyran_harvester",
             "roof_stripes",
-            &[(350, 700), (850, 1200), (1850, 2200)],
+            &[(500, 750), (900, 1150), (1950, 2200), (2250, 2480)],
         ),
-        (
-            "veyran_harvester",
-            "flank_stripes",
-            &[(-2300, -1950), (-1800, -1450), (-1300, -950), (-800, -450)],
-        ),
+        ("veyran_harvester", "flank_stripes", &[(-1600, -1350)]),
     ];
     for (stem, field, want) in stripes {
         let u = by(stem);
@@ -436,6 +408,19 @@ fn the_look_numbers_of_the_file_are_these() {
             _ => &u.flank_stripes,
         };
         assert_eq!(got.as_slice(), want, "{stem}.{field}");
+    }
+    // The side band (x0, width, slant) and the glacis band (x0, x1) of every unit.
+    let bands = [
+        ("meridian_light_tank", (-200, 260, 240), (1750, 2000)),
+        ("veyran_light_tank", (-200, 260, 240), (1750, 2000)),
+        ("meridian_siege_artillery", (-300, 260, 300), (0, 0)),
+        ("veyran_siege_artillery", (-300, 260, 300), (0, 0)),
+        ("meridian_harvester", (0, 0, 0), (0, 0)),
+        ("veyran_harvester", (0, 0, 0), (0, 0)),
+    ];
+    for (stem, side, glacis) in bands {
+        let u = by(stem);
+        assert_eq!((u.side_band, u.glacis_band), (side, glacis), "{stem}");
     }
 }
 
@@ -522,8 +507,21 @@ fn a_bad_unit_look_is_refused_with_the_field_named() {
     let t = VEHICLE_RON;
     let err = |bad: String| VehicleConfig::parse(&bad).unwrap_err();
     // A stripe wider than 1.2 m (G-C1).
-    let e = err(replace(t, "(-2500, -2110)", "(-2500, 100)"));
+    let e = err(replace(t, "(-2400, -2150)", "(-2400, 100)"));
     assert!(e.contains("units.meridian_light_tank.deck_stripes"), "{e}");
+    // A side band wider than 1.2 m, and a glacis band that runs backwards.
+    let e = err(replace(
+        t,
+        "side_band: (-200, 260, 240)",
+        "side_band: (-200, 1300, 240)",
+    ));
+    assert!(e.contains("units.meridian_light_tank.side_band"), "{e}");
+    let e = err(replace(
+        t,
+        "glacis_band: (1750, 2000)",
+        "glacis_band: (2000, 1750)",
+    ));
+    assert!(e.contains("units.meridian_light_tank.glacis_band"), "{e}");
     // A muzzle anchor that is not where barrel plus brake end.
     let e = err(replace(t, "muzzle_x: 2300,", "muzzle_x: 2400,"));
     assert!(

@@ -353,16 +353,47 @@ fn cable(lod: Lod, x0: i32, x1: i32, y: i32, z: i32) -> Mesh {
     m
 }
 
-/// Thin team stripes on a skirt panel's outer face: the first `n` x ranges, `y` high, 12 mm proud of `z`.
-fn skirt_stripes(lod: Lod, stripes: &[(i32, i32)], n: usize, y: (i32, i32), z: i32) -> Mesh {
-    let mut m = Mesh::new();
-    if !lod.has(1) {
-        return m;
+/// The side band of a look: one diagonal band on the outer face (`z`, 12 mm proud) of the skirt between `y.0` and
+/// `y.1`, on the right side (mirror it). `(x0, width, slant)` are the look's numbers; width 0 draws none.
+/// Levels 0 and 1.
+pub(super) fn side_band(lod: Lod, band: (i32, i32, i32), y: (i32, i32), z: i32) -> Mesh {
+    let (x0, w, slant) = band;
+    if w == 0 || !lod.has(1) {
+        return Mesh::new();
     }
-    for &(x0, x1) in stripes.iter().take(n) {
-        m.add(cuboid([x0, y.0, z], [x1, y.1, z + 12], TEAM));
+    crate::kit::extrude_z1(
+        &[
+            [x0, y.0],
+            [x0 + w, y.0],
+            [x0 + w + slant, y.1],
+            [x0 + slant, y.1],
+        ],
+        z,
+        z + 12,
+        TEAM,
+    )
+}
+
+/// The glacis band: a strip across the sloped plate of `sloped_plate(lo, hi)` between `x.0` and `x.1`, following
+/// its slope, 14 mm proud. Levels 0 and 1; `x == (0, 0)` draws none.
+pub(super) fn glacis_band(k: &VehicleConfig, lod: Lod, lo: P, hi: P, x: (i32, i32)) -> Mesh {
+    if x == (0, 0) || !lod.has(1) || !k.rule("sloped_plate").on(lod) {
+        return Mesh::new();
     }
-    m
+    let edge = k.plates.skirt_mm.min(hi[1] - lo[1]);
+    // The plate's top runs from (lo.x, hi.y) down to (hi.x, lo.y + edge).
+    let top = |px: i32| hi[1] + (lo[1] + edge - hi[1]) * (px - lo[0]) / (hi[0] - lo[0]);
+    crate::kit::extrude_z1(
+        &[
+            [x.0, top(x.0)],
+            [x.1, top(x.1)],
+            [x.1, top(x.1) + 14],
+            [x.0, top(x.0) + 14],
+        ],
+        lo[2] + 40,
+        hi[2] - 40,
+        TEAM,
+    )
 }
 
 /// A radiator grille facing `+X` at `x`: a dark plate with `bars` upright bars across `z` +- `hz`. Level 0.
@@ -388,7 +419,7 @@ type Stripes = Vec<(i32, i32)>;
 
 /// The stripes of a layout as a level draws them: all in level 0, every other one in level 1 (a stripe costs a
 /// box), and in level 2 runs of neighbours merged into bars of at most 1 m (one bar still reads as a mask).
-fn lod_stripes(stripes: &[(i32, i32)], lod: Lod) -> Stripes {
+pub(super) fn lod_stripes(stripes: &[(i32, i32)], lod: Lod) -> Stripes {
     if lod.has(0) {
         return stripes.to_vec();
     }
@@ -461,21 +492,16 @@ fn light_tank(
             lod,
         ));
     }
-    hull.add(both_sides(skirt_stripes(
+    hull.add(both_sides(side_band(
         lod,
-        &look.deck_stripes,
-        2,
-        (880, 1070),
+        look.side_band,
+        (850, 1090),
         1429,
     )));
     // The front deck: a sloped glacis plate, two hatches, the headlights, tow eyes and a cable on each fender.
-    hull.add(plates::sloped_plate(
-        k,
-        lod,
-        [1500, L_DECK, -850],
-        [2050, L_DECK + 150, 850],
-        PAINT,
-    ));
+    let (plate_lo, plate_hi) = ([1650, L_DECK, -850], [2100, L_DECK + 150, 850]);
+    hull.add(plates::sloped_plate(k, lod, plate_lo, plate_hi, PAINT));
+    hull.add(glacis_band(k, lod, plate_lo, plate_hi, look.glacis_band));
     if lod.has(0) {
         hull.add(hatch([1150, L_DECK, -500], 200, 8, PAINT2));
         hull.add(hatch([1150, L_DECK, 500], 170, 8, PAINT));
@@ -690,10 +716,9 @@ fn siege_artillery(
             lod,
         ));
     }
-    hull.add(both_sides(skirt_stripes(
+    hull.add(both_sides(side_band(
         lod,
-        &look.deck_stripes,
-        3,
+        look.side_band,
         (900, 1160),
         1499,
     )));
@@ -1216,7 +1241,8 @@ fn harvester(
     }
     let wall = [(1000, 1150), (1500, 1268), (2200, 1432), (H_BIN_TOP, 1550)];
     hull.add(flank_stripes(&wall, &look.flank_stripes, lod));
-    // The scoop at the front: a blade on two arms with side plates, a toothed roller and teeth.
+    // The scoop at the front, after the concept: a toothed roller between side plates on two arms, with a thin
+    // back plate behind it, rings of teeth round the drum and spikes along its lower front.
     let sx = bonnet_front + 200;
     hull.add(both_sides(plain_box(
         [bonnet_front - 100, 300, 1000],
@@ -1224,7 +1250,7 @@ fn harvester(
         PAINT2,
     )));
     hull.add(extrude_z1(
-        &[[sx, 200], [sx + 650, 120], [sx + 800, 900], [sx, 1000]],
+        &[[sx, 300], [sx + 90, 300], [sx + 90, 1000], [sx, 1000]],
         -1300,
         1300,
         PAINT2,
@@ -1236,40 +1262,39 @@ fn harvester(
             1350,
             PAINT,
         )));
-        hull.add(
-            lathe_z(
-                &[(240, -1250), (240, 1250)],
-                lod.segs(8),
-                &[PAINT2],
-                Some(PAINT2),
-                Some(PAINT2),
-            )
-            .moved([sx + 350, 600, 0]),
-        );
     }
+    let (rx, ry) = (sx + 420, 560);
+    hull.add(
+        lathe_z(
+            &[(330, -1250), (330, 1250)],
+            lod.segs(8),
+            &[PAINT2],
+            Some(PAINT2),
+            Some(PAINT2),
+        )
+        .moved([rx, ry, 0]),
+    );
     if lod.has(0) {
-        // Saw discs along the roller (Veyran) and the teeth along the blade's lower edge.
-        if !round {
-            for i in 0..4 {
-                let z = -900 + i * 600;
-                hull.add(
-                    lathe_z(
-                        &[(330, z - 40), (330, z + 40)],
-                        lod.segs(16),
-                        &[PAINT2],
-                        Some(PAINT2),
-                        Some(PAINT2),
-                    )
-                    .moved([sx + 350, 600, 0]),
-                );
-            }
+        // Rings of teeth round the roller: a disc each with a toothed rim (a coarse lathe), and spikes below.
+        for i in 0..5 {
+            let z = -1000 + i * 500;
+            hull.add(
+                lathe_z(
+                    &[(450, z - 45), (450, z + 45)],
+                    lod.segs(8),
+                    &[PAINT2],
+                    Some(PAINT2),
+                    Some(PAINT2),
+                )
+                .moved([rx, ry, 0]),
+            );
         }
-        for i in 0..4 {
-            let z = -1000 + i * 660;
+        for i in 0..6 {
+            let z = -1100 + i * 440;
             hull.add(extrude_z1(
                 &[[sx + 650, 120], [sx + 950, 80], [sx + 700, 320]],
-                z - 80,
-                z + 80,
+                z - 70,
+                z + 70,
                 METAL,
             ));
         }

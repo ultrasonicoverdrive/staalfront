@@ -132,6 +132,11 @@ pub struct TankLook {
     pub roof_half_z: i32,
     pub roof_stripes: Vec<(i32, i32)>,
     pub flank_stripes: Vec<(i32, i32)>,
+    /// One band down each hull side: `(x0, width, slant)` in mm, the slant being how far the top edge is further
+    /// forward than the bottom edge (a diagonal band); a width of 0 means none (G-C1, 17-12-2026).
+    pub side_band: (i32, i32, i32),
+    /// One band across the glacis plate: its `(x0, x1)`; `(0, 0)` means none.
+    pub glacis_band: (i32, i32),
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -165,6 +170,25 @@ pub struct UnitLook {
     pub roof_half_z: i32,
     pub roof_stripes: Vec<(i32, i32)>,
     pub flank_stripes: Vec<(i32, i32)>,
+    /// As [`TankLook::side_band`].
+    pub side_band: (i32, i32, i32),
+    /// As [`TankLook::glacis_band`].
+    pub glacis_band: (i32, i32),
+}
+
+/// A side band and a glacis band must be 0 (none) or 1 to 1200 mm wide (G-C1).
+fn check_bands(what: &str, side: (i32, i32, i32), glacis: (i32, i32)) -> Result<(), String> {
+    if !(0..=1200).contains(&side.1) || side.2.abs() > 1200 {
+        return Err(format!(
+            "{what}.side_band: {side:?} must be 0 to 1200 wide with a slant of at most 1200 (G-C1)"
+        ));
+    }
+    if glacis != (0, 0) && (glacis.1 <= glacis.0 || glacis.1 - glacis.0 > 1200) {
+        return Err(format!(
+            "{what}.glacis_band: {glacis:?} must be (0, 0) or 1 to 1200 wide (G-C1)"
+        ));
+    }
+    Ok(())
 }
 
 impl UnitLook {
@@ -244,7 +268,7 @@ impl UnitLook {
                 }
             }
         }
-        Ok(())
+        check_bands(&format!("units.{n}"), self.side_band, self.glacis_band)
     }
 }
 
@@ -324,7 +348,7 @@ impl TankLook {
                 }
             }
         }
-        Ok(())
+        check_bands(&format!("tanks.{name}"), self.side_band, self.glacis_band)
     }
 }
 

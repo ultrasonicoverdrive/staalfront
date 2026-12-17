@@ -85,10 +85,17 @@ The team colour is the engine's dynamic region (the material named `team`):
 For set v6 and later (the Command & Conquer flavoured Company of Heroes look rebuilt from concept art, see
 `docs/pipeline/likeness.md`) the team colour may be **big panels, up to 1.2 m across**, where the concept art shows
 a large painted plate (a turret flank, a hull side, a roof), instead of the 0.25-0.35 m stripes above; the
-**top-down team share stays 20-30 %**. The stripe rule of this section (`every_team_band_is_narrow`) belongs to set
-v5; a likeness package that uses a wider panel says so in its PR and keeps the share inside 20-30 %. Not yet
+**top-down team share was 20-30 %**, now 10-18 % (change below). The stripe rule of this section (`every_team_band_is_narrow`) belongs to set
+v5; a likeness package that uses a wider panel says so in its PR and keeps the share inside 10-18 % (see the change below). Not yet
 enforced by a test: the 1.2 m cap and the share are held by the checker rules `team-mask-top` (5-40 %) and the
 per-package tests; a dedicated cap test arrives with the first package that paints a panel wider than a stripe.
+
+**Change G-C1 (orchestrator, 17-12-2026, WP11.12j2 round 3).** The 20-30 % target was wrong: the concept art shows a
+muted team colour of about 8-15 % of the top-down view, and the owner chose a muted team colour in the world. New numbers for
+the likeness sets (v6): top-down team share **10-18 %** at level 0 (5-40 % in the other levels, as the checker takes);
+panels and stripes at most 1.2 m; `sf_asset_check`'s `team-mask` limit on the visible team texels drops from 25 % to **18 %**
+(`TEAM_MASK_SHARE`). Readability comes from a stripe pattern placed on top surfaces (2-3 thin worn bands across the turret
+roof, a band on the glacis, one diagonal band on each hull side), 200-300 mm wide with the wear layer on, not from area.
 
 ### Team colour in a texture (WP11.7c)
 
@@ -106,7 +113,7 @@ PNG** instead of from `team` vertices:
 - **paint the erased region in grey**: its RGB brightness is kept (white = the full player
   colour, darker = a darker player colour), so folds, seams and dirt painted there show through
   the colour. Its hue is ignored. Soft edges (alpha between 0 and 255) blend texture and colour;
-- **aim at 3-25 % of the visible texels** (the texels the part's UVs use; `sf_asset_check` warns
+- **aim at 3-18 % of the visible texels** (the texels the part's UVs use; `sf_asset_check` warns
   outside the band, rule `team-mask`). It is a start value like the 20-25 % of the top-down view
   above, not final; keep the same rule of thumb, narrow markings and no whole surfaces;
 - **seen from above**: the mask must face the game camera. For a model without a `team` material

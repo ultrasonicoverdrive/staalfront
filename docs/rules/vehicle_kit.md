@@ -87,7 +87,7 @@ per faction, larger team panels) and **round 2** (the owner's look gate, judged 
   refuses a barrel whose end plus brake plus 20 mm is not 2870 (the muzzle anchors).
 * **Team colour (G-C1).** Worn stripes, not slabs. Layout in the RON (`deck_stripes`, `roof_stripes`, `flank_stripes`;
   every stripe at most 1.2 m, checked on load): across the deck, across the turret roof, down both turret flanks,
-  plus a thin frame round the roof. Top-down share 20 to 30 per cent in level 0 (`the_team_colour_is_...`). The painter
+  a band on the glacis (`glacis_band`) and one diagonal band on each hull side (`side_band`), 200-300 mm wide. Top-down share 10 to 18 per cent in level 0 (gate change G-C1 of 17-12-2026; was 20 to 30) (`the_team_colour_is_...`). The painter
   wears the mask (`StemLook.team_wear`, only for the two heavy tanks): a dirty darkening where a noise passes a
   threshold and chips along hard edges where steel shows. A stem look also lets team faces on the sides become the
   mask (`team_min_ny` -1000), so the flank stripes are real team colour.
@@ -146,7 +146,7 @@ stripes of at most 1.2 m (G-C1) and the node tree of the set v5 twin.
   bin wall. Every stripe 1 to 1200 mm wide, refused on load otherwise. The painter's `looks` (camo base, mask rule, wear) have
   a row per stem (8 now).
 * **Pinned** (`tests/tracked.rs`): the stems, kinds and styles; the node trees with positions and the muzzle anchors; the
-  triangles 3824 / 998 / 116 and 3720 / 938 / 140 (light tanks), 3978 / 1182 / 260 and 3810 / 1082 / 236 (artillery),
+  triangles 3802 / 996 / 114 and 3686 / 924 / 138 (light tanks), 3918 / 1132 / 260 and 3750 / 1032 / 236 (artillery),
   3354 / 1062 / 234 and 3210 / 884 / 188 (harvesters) inside 4000 / 1200 / 300; team share 20 to 30 per cent at level 0
   (values in the PR); the stripe lists of all six rows as literals and 5 to 40 per cent in the others; the stripe widths; where a harvester roof stripe lies; brown
   stowage; every number of the six unit rows as literals; the mapping from `gear_permille` to the wheel sizes (800 gives a
@@ -165,5 +165,5 @@ Stripes (round 2): 350 mm wide at 500 mm pitch (150 mm gaps) over the deck, roof
 so the stripes read as dense bands rather than a few narrow lines; the windows would have to move to make them thinner.
 Known gaps of the six: the artillery's gun cannot show its elevation. The cab windows are tinted glass panes (Meridian: the
 accent slot; Veyran: the darkened steel paint, because Veyran's accent is crimson). The model files are the set's
-`unit_defs.ron` roles already (no record changes). The Veyran concept's perforated muffler is simplified. Team stripes across
-the harvester's bin mouth are straps over an open bin, chosen to reach the 20 per cent share.
+`unit_defs.ron` roles already (no record changes). The Veyran concept's perforated muffler is simplified. The harvesters have no side band or glacis band (the bin wall and the cab carry stripes instead), the artillery no glacis band (the casemate front has no plate). The two heavy tanks keep a team-mask texel share of 20.1 % (Meridian) and 19.6 % (Veyran), over the checker's new 18 % (a warning, not a failure): their three flank stripes per side are needed to keep the top-down share at 10.5 % and 11.3 %; with two (tried) it fell to 9.5 %. Team stripes across
+the harvester's bin mouth are straps over an open bin, kept inside the 10-18 per cent share.
