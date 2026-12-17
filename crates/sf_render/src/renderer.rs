@@ -5,12 +5,14 @@ use std::cell::Cell;
 use std::ops::Range;
 
 use glam::Mat4;
+use sf_data::grade_look::GradeParams;
 use wgpu::util::DeviceExt;
 
 use crate::effects::EffectInstance;
 use crate::frustum::Frustum;
 use crate::gpu::{Gpu, GpuOptions, HeadlessSlot, RenderError};
-use crate::gpu_timer::GpuTimer;
+use crate::gpu_timer::{GpuTimer, PassTimes};
+use crate::grade_gpu::{HDR_FORMAT, PostPass};
 use crate::icon_atlas::{ICON_SIDE, IconAtlas};
 use crate::icons::{IconConfig, IconInstance, IconParams};
 use crate::image::Rgba8;
@@ -42,6 +44,11 @@ pub const EFFECT_SHADER: &str = include_str!("../../../assets/shaders/effect.wgs
 /// keeps them equal).
 pub const EFFECT_CAPACITY: u32 = 8192;
 
+/// The sample counts the scene pass can run at (WP11.11d): 1 is off. 4 is the one multisampled
+/// count every GPU that renders `Rgba16Float` and `Depth32Float` has (WebGPU guarantees it for both);
+/// 2 and 8 are not offered, so the setting is a switch and the matrix of looks stays small.
+pub const MSAA_SAMPLES: [u32; 2] = [1, 4];
+
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Format of the offscreen target (sRGB, so shader output is linear light).
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -52,6 +59,19 @@ const CLEAR: wgpu::Color = wgpu::Color {
     b: 0.24,
     a: 1.0,
 };
+
+/// What [`Renderer::scene_sample_counts`] reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SceneSamples {
+    /// The setting in force.
+    pub requested: u32,
+    /// Samples of the scene pass's depth buffer.
+    pub depth: u32,
+    /// Samples of its multisampled colour target (1 when it has none).
+    pub colour: u32,
+    /// Samples of the HDR target it resolves into: always 1.
+    pub hdr: u32,
+}
 
 enum Target {
     Window {
@@ -74,6 +94,9 @@ struct GpuMesh {
     /// A skinned mesh (WP11.7e-1): its joint/weight buffer (vertex buffer 3) and the index of its
     /// baked animation bind group. `None` = rigid, drawn by the rigid pipeline as before.
     skin: Option<(wgpu::Buffer, usize)>,
+    /// Cutout foliage (WP11.11g): the per-vertex `[sway weight, alpha cutoff]` buffer (vertex buffer 3
+    /// of the cutout pipeline). `None` = an ordinary mesh.
+    foliage: Option<wgpu::Buffer>,
 }
 
 /// What an extra pass drawn on top of the scene needs: the device and queue,
@@ -86,6 +109,26 @@ pub struct FrameTarget<'a> {
     pub view: &'a wgpu::TextureView,
     pub format: wgpu::TextureFormat,
     pub size: (u32, u32),
+}
+
+/// The decal atlas on the GPU and the pipeline that draws from it (WP11.11e).
+struct DecalGpu {
+    atlas_group: wgpu::BindGroup,
+    indices: wgpu::Buffer,
+    /// `None` until the renderer has a terrain: the pipeline shares the terrain's bind group layout.
+    pipeline: Option<wgpu::RenderPipeline>,
+}
+
+/// The soft smoke on the GPU (WP11.11f): the flipbook with the parameter buffer (group 1), the scene's
+/// depth (group 2) and the pipeline of the pass that draws after the scene pass.
+struct SmokeGpu {
+    look: sf_data::smoke_look::SmokeLook,
+    shape: crate::smoke::BookShape,
+    params: wgpu::Buffer,
+    book_group: wgpu::BindGroup,
+    depth_layout: wgpu::BindGroupLayout,
+    depth_group: wgpu::BindGroup,
+    pipeline: wgpu::RenderPipeline,
 }
 
 /// A per-frame instance buffer for one mesh kind (grows, never shrinks).
@@ -144,6 +187,24 @@ pub struct DrawStats {
     pub skinned_draw_calls: u32,
     /// Instances drawn by those calls (also in `dynamic_instances`).
     pub skinned_instances: u32,
+    /// Draw calls of the sun shadow pass (WP11.11c): every static mesh, rigid and skinned unit mesh
+    /// once more into the shadow map; 0 while the sun shadow is off.
+    pub sun_shadow_draw_calls: u32,
+    /// Instances drawn into the shadow map by those calls.
+    pub sun_shadow_instances: u32,
+    /// Ground decals drawn (WP11.11e): aprons, scorch marks, craters, track pieces.
+    pub decal_instances: u32,
+    /// Draw calls for them: 1 when there are any, else 0. One call for every decal.
+    pub decal_draw_calls: u32,
+    /// Of the per-frame draw calls (`dynamic_draw_calls`), those of the cutout foliage pipeline
+    /// (WP11.11g): one per cutout mesh with instances.
+    pub cutout_draw_calls: u32,
+    /// Instances drawn by those calls (also in `dynamic_instances`).
+    pub cutout_instances: u32,
+    /// Soft smoke puffs drawn (WP11.11f).
+    pub smoke_instances: u32,
+    /// Draw calls for them: 1 when there are any, else 0 (one call, in a pass of its own).
+    pub smoke_draw_calls: u32,
 }
 
 impl DrawStats {
@@ -155,6 +216,9 @@ impl DrawStats {
             + self.cell_overlay_draw_calls
             + self.effect_draw_calls
             + self.shadow_draw_calls
+            + self.sun_shadow_draw_calls
+            + self.decal_draw_calls
+            + self.smoke_draw_calls
     }
 }
 
@@ -163,13 +227,31 @@ pub struct Renderer {
     target: Target,
     format: wgpu::TextureFormat,
     size: (u32, u32),
+    /// Samples a pixel of the scene pass (WP11.11d): 1 = off, or [`MSAA_SAMPLES`]. Every pipeline that
+    /// draws into the scene pass, the depth buffer and `msaa_color` use this number.
+    samples: u32,
+    /// The multisampled colour target of the scene pass, resolved into the HDR target; `None` at 1.
+    msaa_color: Option<wgpu::TextureView>,
     depth_view: wgpu::TextureView,
+    /// The scene shader in force (the embedded one unless [`Renderer::reload_shader`] replaced it), so
+    /// the pipelines can be made again for another sample count.
+    scene_wgsl: String,
+    effect_pipeline_layout: wgpu::PipelineLayout,
+    shadow_layout: wgpu::PipelineLayout,
     pipeline_layout: wgpu::PipelineLayout,
     pipeline: wgpu::RenderPipeline,
     /// The skinned meshes' pipeline (WP11.7e-1): the same shader file, entry `vs_skinned`, with the
     /// baked animation as group 2 and two more vertex buffers.
     skinned_layout: wgpu::PipelineLayout,
     skinned_pipeline: wgpu::RenderPipeline,
+    /// The cutout foliage's pipeline (WP11.11g): the same shader file, entry `vs_cutout` and
+    /// `fs_cutout` (or `fs_cutout_a2c` with alpha to coverage), two-sided, with the per-vertex sway and
+    /// cutoff as vertex buffer 3. The layout is the rigid pipeline's.
+    cutout_pipeline: wgpu::RenderPipeline,
+    /// The foliage look in force (the shipped `foliage_look.ron` unless [`Renderer::set_foliage_look`]
+    /// replaced it) and the wind of this frame ([`Renderer::set_wind`]).
+    foliage_look: sf_data::foliage_look::FoliageLook,
+    wind: crate::foliage::WindFrame,
     animations: crate::skin_gpu::Animations,
     /// Per-instance animation of each mesh (parallel to `dynamic`; used by skinned meshes only).
     dynamic_anim: Vec<DynamicInstances>,
@@ -216,6 +298,30 @@ pub struct Renderer {
     /// terrain and before the models.
     shadow_pipeline: wgpu::RenderPipeline,
     shadows: DynamicInstances,
+    /// The ground decals (WP11.11e): the atlas on the GPU and the pipeline (which needs the terrain's
+    /// layout, so it exists once there are both), one instance buffer, one draw call, drawn after the
+    /// terrain and before the contact shadows.
+    decal: Option<DecalGpu>,
+    decal_layout: wgpu::BindGroupLayout,
+    decals: DynamicInstances,
+    /// The soft smoke (WP11.11f): `None` until [`Renderer::set_smoke_flipbook`] gives it its flipbook; one
+    /// instance buffer, one draw call in a pass of its own after the scene pass.
+    smoke: Option<SmokeGpu>,
+    smoke_book_layout: wgpu::BindGroupLayout,
+    smokes: DynamicInstances,
+    /// The contact shadows as given, scaled by `blob_factor` while the sun shadow is on (reused).
+    shadow_scratch: Vec<crate::shadow::ShadowInstance>,
+    /// The sun shadow in force (WP11.11c); `None` = off, the renderer's default.
+    sun: Option<crate::sun_shadow::SunShadow>,
+    /// Its map, light globals and caster pipelines, made by [`Renderer::set_sun_shadow`].
+    sun_gpu: Option<crate::sun_shadow::SunShadowGpu>,
+    /// The 1 x 1 map bound while the sun shadow is off, and the comparison sampler.
+    sun_dummy_view: wgpu::TextureView,
+    sun_sampler: wgpu::Sampler,
+    /// Layout of the light's globals (binding 0 only) for the caster pipelines.
+    light_layout: wgpu::BindGroupLayout,
+    /// The lowest and highest ground height of the terrain (metres), for fitting the map.
+    ground_range: (f32, f32),
     camera: PlaceholderCamera,
     /// When set, replaces the placeholder camera (see [`Renderer::set_view_proj`]).
     view_proj: Option<Mat4>,
@@ -233,6 +339,14 @@ pub struct Renderer {
     watch: Option<crate::shader_watch::ShaderWatch>,
     /// How the window presents and what was asked for (WP1.14).
     present: PresentInfo,
+    /// The HDR target the scene is drawn into, the grade LUT and the pass that grades it into the
+    /// frame (WP11.11a).
+    post: PostPass,
+    /// The grade in force ([`Renderer::set_grade`]); neutral until a game sets one.
+    grade: GradeParams,
+    /// Seed of the grain of the frame ([`Renderer::set_grade_seed`]): the same number gives the same
+    /// grain, so a test fixes it and the game changes it about 24 times a second.
+    grade_seed: u32,
     /// GPU frame timing, created by [`Renderer::enable_gpu_timing`].
     gpu_timer: Option<GpuTimer>,
     /// Caller's number for the frames submitted now (GPU timing).
@@ -451,6 +565,38 @@ impl Renderer {
         let device = &gpu.device;
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("globals layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                // The sun shadow map and its comparison sampler (WP11.11c).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+        let light_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("light globals layout"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -462,14 +608,23 @@ impl Renderer {
                 count: None,
             }],
         });
+        let sun_dummy_view = crate::sun_shadow::map_texture(device, 1);
+        let sun_sampler = crate::sun_shadow::compare_sampler(device);
         let mut materials = crate::material_gpu::Materials::new(device, &gpu.queue);
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
             bind_group_layouts: &[Some(&bind_group_layout), Some(&materials.layout)],
             immediate_size: 0,
         });
-        let pipeline = build_pipeline(device, &pipeline_layout, EMBEDDED_SHADER, format, false)
-            .unwrap_or_else(|e| panic!("embedded shader scene.wgsl is invalid: {e}"));
+        let pipeline = build_pipeline(
+            device,
+            &pipeline_layout,
+            EMBEDDED_SHADER,
+            HDR_FORMAT,
+            false,
+            1,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader scene.wgsl is invalid: {e}"));
         let animations = crate::skin_gpu::Animations::new(device);
         let skinned_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("skinned pipeline layout"),
@@ -480,9 +635,25 @@ impl Renderer {
             ],
             immediate_size: 0,
         });
-        let skinned_pipeline =
-            build_pipeline(device, &skinned_layout, EMBEDDED_SHADER, format, true)
-                .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
+        let skinned_pipeline = build_pipeline(
+            device,
+            &skinned_layout,
+            EMBEDDED_SHADER,
+            HDR_FORMAT,
+            true,
+            1,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
+        let foliage_look = sf_data::foliage_look::FoliageLook::embedded();
+        let cutout_pipeline = build_cutout_pipeline(
+            device,
+            &pipeline_layout,
+            EMBEDDED_SHADER,
+            HDR_FORMAT,
+            1,
+            foliage_look.cutout.alpha_to_coverage,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (cutout) is invalid: {e}"));
 
         let camera = PlaceholderCamera::default();
         let lighting = Lighting::default();
@@ -491,14 +662,13 @@ impl Renderer {
             contents: bytemuck::bytes_of(&Globals::new(camera.view_proj(aspect(size)), &lighting)),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("globals bind group"),
-            layout: &bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: globals.as_entire_binding(),
-            }],
-        });
+        let bind_group = globals_bind_group(
+            device,
+            &bind_group_layout,
+            &globals,
+            &sun_dummy_view,
+            &sun_sampler,
+        );
 
         // Strategic icons: a second small uniform (viewport and icon sizes)
         // next to the shared globals.
@@ -591,9 +761,14 @@ impl Renderer {
                 bind_group_layouts: &[Some(&bind_group_layout), Some(&effect_layout)],
                 immediate_size: 0,
             });
-        let effect_pipeline =
-            build_effect_pipeline(device, &effect_pipeline_layout, EFFECT_SHADER, format)
-                .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
+        let effect_pipeline = build_effect_pipeline(
+            device,
+            &effect_pipeline_layout,
+            EFFECT_SHADER,
+            HDR_FORMAT,
+            1,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
         let effect_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("effect instances"),
             size: u64::from(EFFECT_CAPACITY) * std::mem::size_of::<EffectInstance>() as u64,
@@ -610,10 +785,14 @@ impl Renderer {
             device,
             &shadow_layout,
             crate::shadow::SHADOW_SHADER,
-            format,
+            HDR_FORMAT,
             DEPTH_FORMAT,
+            1,
         )
         .unwrap_or_else(|e| panic!("embedded shader shadow.wgsl is invalid: {e}"));
+
+        let decal_layout = crate::decal::atlas_layout(device);
+        let smoke_book_layout = crate::smoke::book_layout(device);
 
         let meshes = MeshKind::ALL
             .iter()
@@ -629,18 +808,27 @@ impl Renderer {
             })
             .collect();
         let (instances, draws) = upload_scene(device, &test_scene());
-        let depth_view = depth_texture(device, size.0, size.1);
+        let depth_view = depth_texture(device, size.0, size.1, 1);
+        let post = PostPass::new(device, format, size);
 
         Self {
             gpu,
             target,
             format,
             size,
+            samples: 1,
+            msaa_color: None,
             depth_view,
+            scene_wgsl: EMBEDDED_SHADER.to_string(),
+            effect_pipeline_layout,
+            shadow_layout,
             pipeline_layout,
             pipeline,
             skinned_layout,
             skinned_pipeline,
+            cutout_pipeline,
+            foliage_look,
+            wind: crate::foliage::WindFrame::CALM,
             animations,
             dynamic_anim: MeshKind::ALL
                 .iter()
@@ -677,6 +865,19 @@ impl Renderer {
             effect_count: 0,
             shadow_pipeline,
             shadows: DynamicInstances::default(),
+            decal: None,
+            decal_layout,
+            decals: DynamicInstances::default(),
+            smoke: None,
+            smoke_book_layout,
+            smokes: DynamicInstances::default(),
+            shadow_scratch: Vec::new(),
+            sun: None,
+            sun_gpu: None,
+            sun_dummy_view,
+            sun_sampler,
+            light_layout,
+            ground_range: (0.0, 0.0),
             camera,
             view_proj: None,
             lighting,
@@ -687,6 +888,9 @@ impl Renderer {
             #[cfg(debug_assertions)]
             watch: None,
             present,
+            post,
+            grade: GradeParams::NEUTRAL,
+            grade_seed: 0,
             gpu_timer: None,
             gpu_frame_tag: 0,
             allocs: AllocStats::default(),
@@ -751,6 +955,96 @@ impl Renderer {
             return timer.take();
         }
         Vec::new()
+    }
+
+    /// GPU times of the passes of frames that finished since the last call (WP11.11a): the whole
+    /// frame, the scene pass and the grade pass, with the tag as for [`Renderer::take_gpu_frame_times`].
+    /// Takes from the same list: use one of the two.
+    pub fn take_gpu_pass_times(&mut self) -> Vec<(u64, PassTimes)> {
+        if let Some(timer) = &mut self.gpu_timer {
+            let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+            timer.collect();
+            return timer.take_passes();
+        }
+        Vec::new()
+    }
+
+    /// Use this colour grade from the next frame on (WP11.11a): the 3D LUT is baked from
+    /// [`crate::grade::grade`] when the look is not the one in it, so call it when the look changes,
+    /// not every frame. The neutral look (the default) copies the scene as it is and bakes nothing.
+    pub fn set_grade(&mut self, look: GradeParams) {
+        self.post.set_look(&self.gpu.queue, &look);
+        self.grade = look;
+    }
+
+    /// Use this light (sun, hemisphere ambient, team colour mute) from the next frame on (WP11.11b). The
+    /// default is `Lighting::default()`, the light every golden of the engine was made with.
+    pub fn set_lighting(&mut self, lighting: Lighting) {
+        self.lighting = lighting;
+    }
+
+    /// The light in force.
+    pub fn lighting(&self) -> &Lighting {
+        &self.lighting
+    }
+
+    /// The grade in force.
+    pub fn grade(&self) -> &GradeParams {
+        &self.grade
+    }
+
+    /// The seed of the grain of the next frames: the same seed gives the same grain on every pixel.
+    /// The game changes it about 24 times a second; a test leaves it at 0.
+    pub fn set_grade_seed(&mut self, seed: u32) {
+        self.grade_seed = seed;
+    }
+
+    /// Grade a picture instead of a scene (WP11.11a; tests and tools): the sRGB bytes of `image`
+    /// become the linear light of the HDR target, the grade pass runs on them as it does on a frame
+    /// (the look and grain seed in force, no icons, no UI) and the frame is read back. The image has
+    /// the size of the renderer. Offscreen renderers only.
+    pub fn grade_image(&mut self, image: &Rgba8) -> Result<Rgba8, RenderError> {
+        if (image.width, image.height) != self.size {
+            return Err(RenderError::Readback(format!(
+                "grade_image: the picture is {}x{}, the renderer {}x{}",
+                image.width, image.height, self.size.0, self.size.1
+            )));
+        }
+        let Target::Offscreen { texture } = &self.target else {
+            return Err(RenderError::Readback(
+                "grade_image needs a headless renderer".into(),
+            ));
+        };
+        let one = crate::grade_gpu::f32_to_f16_bits(1.0);
+        let texels: Vec<u16> = image
+            .pixels
+            .chunks_exact(4)
+            .flat_map(|p| {
+                let lin =
+                    |b: u8| crate::grade_gpu::f32_to_f16_bits(crate::grade::srgb8_to_linear(b));
+                [lin(p[0]), lin(p[1]), lin(p[2]), one]
+            })
+            .collect();
+        self.post.upload(&self.gpu.queue, &texels);
+        self.post
+            .write_uniform(&self.gpu.queue, &self.grade, self.grade_seed);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("grade image"),
+            });
+        self.post.record(&mut encoder, &view);
+        let readback = queue_readback(&self.gpu.device, &mut encoder, texture, self.size);
+        self.gpu.queue.submit([encoder.finish()]);
+        finish_readback(&self.gpu.device, readback, self.size, false)
+    }
+
+    /// Size and generation of the HDR target the scene is drawn into: the generation counts the
+    /// targets made (1 at the start, one more for every resize to another size).
+    pub fn hdr_target(&self) -> ((u32, u32), u32) {
+        (self.post.size(), self.post.generation())
     }
 
     /// How long the last frame waited for the window's swap chain to give
@@ -826,7 +1120,10 @@ impl Renderer {
                 *texture = offscreen_texture(&self.gpu.device, width, height);
             }
         }
-        self.depth_view = depth_texture(&self.gpu.device, width, height);
+        self.depth_view = depth_texture(&self.gpu.device, width, height, self.samples);
+        self.msaa_color = msaa_color_texture(&self.gpu.device, width, height, self.samples);
+        self.post.resize(&self.gpu.device, (width, height));
+        self.rebuild_smoke_depth();
     }
 
     /// Replace the scene's shader. On a compile or pipeline error the old
@@ -836,19 +1133,186 @@ impl Renderer {
             &self.gpu.device,
             &self.pipeline_layout,
             wgsl,
-            self.format,
+            HDR_FORMAT,
             false,
+            self.samples,
         )?;
         let skinned = build_pipeline(
             &self.gpu.device,
             &self.skinned_layout,
             wgsl,
-            self.format,
+            HDR_FORMAT,
             true,
+            self.samples,
+        )?;
+        let cutout = build_cutout_pipeline(
+            &self.gpu.device,
+            &self.pipeline_layout,
+            wgsl,
+            HDR_FORMAT,
+            self.samples,
+            self.foliage_look.cutout.alpha_to_coverage,
         )?;
         self.pipeline = pipeline;
         self.skinned_pipeline = skinned;
+        self.cutout_pipeline = cutout;
+        self.scene_wgsl = wgsl.to_string();
         Ok(())
+    }
+
+    /// Samples a pixel of the scene pass in force: 1 (off, the default) or 4 ([`MSAA_SAMPLES`]).
+    pub fn msaa(&self) -> u32 {
+        self.samples
+    }
+
+    /// Whether the adapter can render the HDR target and the depth buffer with `samples` samples.
+    pub fn msaa_supported(&self, samples: u32) -> bool {
+        let ok = |format: wgpu::TextureFormat| {
+            self.gpu
+                .adapter
+                .get_texture_format_features(format)
+                .flags
+                .sample_count_supported(samples)
+        };
+        MSAA_SAMPLES.contains(&samples) && ok(HDR_FORMAT) && ok(DEPTH_FORMAT)
+    }
+
+    /// Draw the scene pass with `samples` samples a pixel (1 = off, 4), resolved into the HDR target
+    /// before the grade; the shadow, grade and icon passes stay single-sample. Makes the multisampled
+    /// targets and every pipeline of the scene pass again. A count the adapter cannot render, or is
+    /// not in [`MSAA_SAMPLES`], leaves it at 1. Returns the count in force.
+    pub fn set_msaa(&mut self, samples: u32) -> u32 {
+        let samples = if self.msaa_supported(samples) {
+            samples
+        } else {
+            1
+        };
+        if samples == self.samples {
+            return samples;
+        }
+        self.samples = samples;
+        let device = &self.gpu.device;
+        let (width, height) = self.size;
+        self.depth_view = depth_texture(device, width, height, samples);
+        self.msaa_color = msaa_color_texture(device, width, height, samples);
+        let rebuilt = (|| -> Result<_, String> {
+            Ok((
+                build_pipeline(
+                    device,
+                    &self.pipeline_layout,
+                    &self.scene_wgsl,
+                    HDR_FORMAT,
+                    false,
+                    samples,
+                )?,
+                build_pipeline(
+                    device,
+                    &self.skinned_layout,
+                    &self.scene_wgsl,
+                    HDR_FORMAT,
+                    true,
+                    samples,
+                )?,
+                build_effect_pipeline(
+                    device,
+                    &self.effect_pipeline_layout,
+                    EFFECT_SHADER,
+                    HDR_FORMAT,
+                    samples,
+                )?,
+                crate::shadow::build_pipeline(
+                    device,
+                    &self.shadow_layout,
+                    crate::shadow::SHADOW_SHADER,
+                    HDR_FORMAT,
+                    DEPTH_FORMAT,
+                    samples,
+                )?,
+                build_cutout_pipeline(
+                    device,
+                    &self.pipeline_layout,
+                    &self.scene_wgsl,
+                    HDR_FORMAT,
+                    samples,
+                    self.foliage_look.cutout.alpha_to_coverage,
+                )?,
+            ))
+        })();
+        match rebuilt {
+            Ok((pipeline, skinned, effect, shadow, cutout)) => {
+                self.pipeline = pipeline;
+                self.skinned_pipeline = skinned;
+                self.cutout_pipeline = cutout;
+                self.effect_pipeline = effect;
+                self.shadow_pipeline = shadow;
+            }
+            Err(e) => panic!("the scene pipelines at {samples} samples are invalid: {e}"),
+        }
+        if let Some(t) = &mut self.terrain {
+            t.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
+        }
+        if let Some(o) = &mut self.cell_overlay {
+            o.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
+        }
+        self.rebuild_decal_pipeline();
+        self.rebuild_smoke_depth();
+        samples
+    }
+
+    /// Use this foliage look (WP11.11g): the cutout's alpha to coverage (the pipeline is made again when
+    /// that changed). The wind numbers are read by [`crate::foliage::WindFrame::new`] from the same
+    /// look, by the caller.
+    pub fn set_foliage_look(&mut self, look: sf_data::foliage_look::FoliageLook) {
+        let changed = look.cutout.alpha_to_coverage != self.foliage_look.cutout.alpha_to_coverage;
+        self.foliage_look = look;
+        if changed {
+            self.cutout_pipeline = build_cutout_pipeline(
+                &self.gpu.device,
+                &self.pipeline_layout,
+                &self.scene_wgsl,
+                HDR_FORMAT,
+                self.samples,
+                look.cutout.alpha_to_coverage,
+            )
+            .unwrap_or_else(|e| panic!("the cutout pipeline is invalid: {e}"));
+        }
+    }
+
+    /// The foliage look in force.
+    pub fn foliage_look(&self) -> &sf_data::foliage_look::FoliageLook {
+        &self.foliage_look
+    }
+
+    /// Give the cutout foliage this frame's wind (WP11.11g): the game makes it with
+    /// [`crate::foliage::WindFrame::new`] from its clock and the camera zoom. Stays until replaced;
+    /// [`crate::foliage::WindFrame::CALM`] (the default) stands the foliage still.
+    pub fn set_wind(&mut self, wind: crate::foliage::WindFrame) {
+        self.wind = wind;
+    }
+
+    /// The sample counts of the targets of the scene pass, for the test that they agree with the
+    /// setting (the pipelines are checked by drawing: wgpu refuses a draw whose pipeline and
+    /// attachments differ in sample count).
+    pub fn scene_sample_counts(&self) -> SceneSamples {
+        SceneSamples {
+            requested: self.samples,
+            depth: self.depth_view.texture().sample_count(),
+            colour: self
+                .msaa_color
+                .as_ref()
+                .map_or(1, |v| v.texture().sample_count()),
+            hdr: self.post.hdr_view().texture().sample_count(),
+        }
+    }
+
+    /// Bytes the multisampled colour target and the depth buffer take now (for the VRAM report).
+    pub fn scene_target_bytes(&self) -> u64 {
+        let (w, h) = (u64::from(self.size.0), u64::from(self.size.1));
+        let s = u64::from(self.samples);
+        let hdr = w * h * 8;
+        let colour = if self.samples > 1 { w * h * 8 * s } else { 0 };
+        let depth = w * h * 4 * s;
+        hdr + colour + depth
     }
 
     /// Debug builds: reload the shader whenever `path` changes on disk,
@@ -954,7 +1418,7 @@ impl Renderer {
             .as_mut()
             .and_then(|timer| timer.begin(&mut encoder));
         let extra = self.prepare_overlay(&mut encoder);
-        self.draw(&mut encoder, &view);
+        self.draw(&mut encoder, &view, slot.is_some());
         overlay(&mut FrameTarget {
             device: &self.gpu.device,
             queue: &self.gpu.queue,
@@ -1030,7 +1494,7 @@ impl Renderer {
             unreachable!("checked above");
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.draw(&mut encoder, &view);
+        self.draw(&mut encoder, &view, false);
         overlay(&mut FrameTarget {
             device: &self.gpu.device,
             queue: &self.gpu.queue,
@@ -1266,7 +1730,16 @@ impl Renderer {
 
     /// Replace the frame's contact shadows (WP11.7a): drawn in one call after the terrain and before the
     /// models. [`Renderer::upload_units`] sets them from the instancer.
+    ///
+    /// While the sun shadow is on (WP11.11c) their opacity is multiplied by `blob_factor` of
+    /// `light_look.ron`: they stay as a weaker darkening of the ground right under the unit.
     pub fn set_shadows(&mut self, shadows: &[crate::shadow::ShadowInstance]) {
+        let shadows = crate::sun_shadow::blobs_under_the_sun(
+            self.sun.as_ref(),
+            shadows,
+            &mut self.shadow_scratch,
+        )
+        .unwrap_or(shadows);
         fill_instances(
             &self.gpu,
             &mut self.allocs,
@@ -1274,6 +1747,279 @@ impl Renderer {
             "shadow instances",
             shadows,
         );
+    }
+
+    /// Give the ground decals their atlas (WP11.11e, `docs/rules/decal_look.md`). Until it is given
+    /// nothing is drawn, whatever [`Renderer::set_decals`] gets. An atlas the GPU cannot take (a texture
+    /// side too large) is refused with the reason and leaves the old one in place.
+    pub fn set_decal_atlas(&mut self, atlas: &crate::decal::DecalAtlas) -> Result<(), String> {
+        use wgpu::util::DeviceExt;
+        let device = &self.gpu.device;
+        let atlas_group =
+            crate::decal::atlas_group(device, &self.gpu.queue, &self.decal_layout, atlas)?;
+        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("decal indices"),
+            contents: bytemuck::cast_slice(&crate::decal::INDICES),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        self.decal = Some(DecalGpu {
+            atlas_group,
+            indices,
+            pipeline: None,
+        });
+        self.rebuild_decal_pipeline();
+        Ok(())
+    }
+
+    /// Make the decal pipeline again (a new terrain, a new sample count, a new atlas). Nothing without
+    /// both an atlas and a terrain.
+    fn rebuild_decal_pipeline(&mut self) {
+        let (Some(d), Some(t)) = (&mut self.decal, &self.terrain) else {
+            return;
+        };
+        let device = &self.gpu.device;
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("decal pipeline layout"),
+            bind_group_layouts: &[
+                Some(&self.globals_layout),
+                Some(&t.layout),
+                Some(&self.decal_layout),
+            ],
+            immediate_size: 0,
+        });
+        d.pipeline = Some(
+            crate::decal::build_pipeline(
+                device,
+                &layout,
+                crate::decal::DECAL_SHADER,
+                HDR_FORMAT,
+                DEPTH_FORMAT,
+                self.samples,
+            )
+            .unwrap_or_else(|e| panic!("embedded shader decal.wgsl is invalid: {e}")),
+        );
+    }
+
+    /// Replace the frame's ground decals (WP11.11e): drawn in one call after the terrain and before the
+    /// contact shadows, and only while there is a terrain and an atlas ([`Renderer::set_decal_atlas`]).
+    pub fn set_decals(&mut self, decals: &[crate::decal::DecalInstance]) {
+        fill_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.decals,
+            "decal instances",
+            decals,
+        );
+    }
+
+    /// Give the soft smoke its flipbook and its look (WP11.11f, `docs/rules/smoke_look.md`). Until it is
+    /// given nothing is drawn, whatever [`Renderer::set_smoke`] gets. A flipbook the GPU cannot take is
+    /// refused with the reason and leaves the old one in place.
+    pub fn set_smoke_flipbook(
+        &mut self,
+        book: &crate::smoke::Flipbook,
+        look: &sf_data::smoke_look::SmokeLook,
+    ) -> Result<(), String> {
+        let device = &self.gpu.device;
+        let params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("smoke params"),
+            size: std::mem::size_of::<crate::smoke::SmokeParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let book_group = crate::smoke::book_group(
+            device,
+            &self.gpu.queue,
+            &self.smoke_book_layout,
+            &params,
+            book,
+        )?;
+        let multisampled = self.samples > 1;
+        let depth_layout = crate::smoke::depth_layout(device, multisampled);
+        let depth_group = crate::smoke::depth_group(device, &depth_layout, &self.depth_view);
+        let pipeline = self.smoke_pipeline(&depth_layout, multisampled)?;
+        self.smoke = Some(SmokeGpu {
+            look: look.clone(),
+            shape: book.shape(),
+            params,
+            book_group,
+            depth_layout,
+            depth_group,
+            pipeline,
+        });
+        Ok(())
+    }
+
+    fn smoke_pipeline(
+        &self,
+        depth_layout: &wgpu::BindGroupLayout,
+        multisampled: bool,
+    ) -> Result<wgpu::RenderPipeline, String> {
+        let device = &self.gpu.device;
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("smoke pipeline layout"),
+            bind_group_layouts: &[
+                Some(&self.globals_layout),
+                Some(&self.smoke_book_layout),
+                Some(depth_layout),
+            ],
+            immediate_size: 0,
+        });
+        crate::smoke::build_pipeline(
+            device,
+            &layout,
+            &crate::smoke::shader_source(multisampled),
+            HDR_FORMAT,
+        )
+    }
+
+    /// The depth texture was made again (a resize, a new sample count): the smoke reads the new one, and
+    /// its pipeline and layout follow the sample count.
+    fn rebuild_smoke_depth(&mut self) {
+        if self.smoke.is_none() {
+            return;
+        }
+        let multisampled = self.samples > 1;
+        let device = &self.gpu.device;
+        let depth_layout = crate::smoke::depth_layout(device, multisampled);
+        let pipeline = self
+            .smoke_pipeline(&depth_layout, multisampled)
+            .unwrap_or_else(|e| panic!("embedded shader smoke.wgsl is invalid: {e}"));
+        let depth_group = crate::smoke::depth_group(device, &depth_layout, &self.depth_view);
+        if let Some(s) = &mut self.smoke {
+            s.depth_layout = depth_layout;
+            s.depth_group = depth_group;
+            s.pipeline = pipeline;
+        }
+    }
+
+    /// Replace the frame's soft smoke puffs (WP11.11f): drawn in one call in a pass after the scene pass,
+    /// and only while there is a flipbook ([`Renderer::set_smoke_flipbook`]).
+    pub fn set_smoke(&mut self, puffs: &[crate::smoke::SmokeInstance]) {
+        fill_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.smokes,
+            "smoke instances",
+            puffs,
+        );
+    }
+
+    /// Whether the frame has a smoke pass: a flipbook and at least one puff.
+    fn smoke_drawn(&self) -> bool {
+        self.smoke.is_some() && self.smokes.buffer.is_some() && self.smokes.count > 0
+    }
+
+    /// Turn the sun shadow on with these numbers, or off with `None` (WP11.11c,
+    /// `docs/rules/shadow_look.md`). Off is the default: every picture is then the one from before
+    /// WP11.11c, bit for bit. The map and the caster pipelines are made again only when the map's
+    /// size or bias changed.
+    pub fn set_sun_shadow(&mut self, sun: Option<crate::sun_shadow::SunShadow>) {
+        let rebuild = match (&sun, &self.sun) {
+            (Some(new), Some(old)) => new.map != old.map || self.sun_gpu.is_none(),
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        match &sun {
+            None => self.sun_gpu = None,
+            Some(new) if rebuild => self.sun_gpu = Some(self.build_sun_gpu(&new.map)),
+            Some(_) => {}
+        }
+        self.sun = sun;
+        let view = self
+            .sun_gpu
+            .as_ref()
+            .map_or(&self.sun_dummy_view, |g| &g.view);
+        self.bind_group = globals_bind_group(
+            &self.gpu.device,
+            &self.globals_layout,
+            &self.globals,
+            view,
+            &self.sun_sampler,
+        );
+    }
+
+    /// The sun shadow in force (`None` = off).
+    pub fn sun_shadow(&self) -> Option<&crate::sun_shadow::SunShadow> {
+        self.sun.as_ref()
+    }
+
+    fn build_sun_gpu(
+        &self,
+        map: &sf_data::light_look::ShadowMapParams,
+    ) -> crate::sun_shadow::SunShadowGpu {
+        let device = &self.gpu.device;
+        let view = crate::sun_shadow::map_texture(device, map.size);
+        let light_globals = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("light globals"),
+            size: std::mem::size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let light_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("light globals bind group"),
+            layout: &self.light_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: light_globals.as_entire_binding(),
+            }],
+        });
+        let rigid_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun shadow caster layout"),
+            bind_group_layouts: &[Some(&self.light_layout)],
+            immediate_size: 0,
+        });
+        let skinned_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun shadow skinned caster layout"),
+            bind_group_layouts: &[
+                Some(&self.light_layout),
+                None,
+                Some(&self.animations.layout),
+            ],
+            immediate_size: 0,
+        });
+        let cutout_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun shadow cutout caster layout"),
+            bind_group_layouts: &[Some(&self.light_layout), Some(&self.materials.layout)],
+            immediate_size: 0,
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("scene.wgsl (sun shadow casters)"),
+            source: wgpu::ShaderSource::Wgsl(EMBEDDED_SHADER.into()),
+        });
+        let rigid = crate::sun_shadow::build_caster(
+            device,
+            &rigid_layout,
+            &module,
+            &scene_vertex_buffers(false),
+            false,
+            map,
+        );
+        let skinned = crate::sun_shadow::build_caster(
+            device,
+            &skinned_layout,
+            &module,
+            &scene_vertex_buffers(true),
+            true,
+            map,
+        );
+        let cutout = crate::sun_shadow::build_cutout_caster(
+            device,
+            &cutout_layout,
+            &module,
+            &cutout_vertex_buffers(),
+            map,
+        );
+        crate::sun_shadow::SunShadowGpu {
+            size: map.size,
+            view,
+            sampler: crate::sun_shadow::compare_sampler(device),
+            light_globals,
+            light_bind_group,
+            rigid,
+            skinned,
+            cutout,
+        }
     }
 
     /// Upload the model set's extra meshes if the set changed.
@@ -1395,8 +2141,9 @@ impl Renderer {
             &self.gpu.device,
             &self.gpu.queue,
             &self.globals_layout,
-            self.format,
+            HDR_FORMAT,
             DEPTH_FORMAT,
+            self.samples,
             layer,
         ));
     }
@@ -1489,8 +2236,9 @@ impl Renderer {
             &self.gpu.device,
             &self.gpu.queue,
             &self.globals_layout,
-            self.format,
+            HDR_FORMAT,
             DEPTH_FORMAT,
+            self.samples,
             &crate::terrain_gpu::TerrainSource {
                 map,
                 types: &types,
@@ -1502,6 +2250,8 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.write_debug_view(&self.gpu.queue, self.debug_view);
         }
+        self.ground_range = ground_range(map);
+        self.rebuild_decal_pipeline();
     }
 
     /// The level of detail settings in use (`None` without terrain).
@@ -1568,7 +2318,34 @@ impl Renderer {
     /// globals and the terrain's level selection and culling.
     fn prepare_frame(&mut self) {
         let view_proj = self.current_view_proj();
-        let globals = Globals::new(view_proj, &self.lighting);
+        let mut globals = Globals::new(view_proj, &self.lighting);
+        globals.wind = self.wind.wind;
+        globals.wind2 = self.wind.wind2;
+        globals.wind3 = self.wind.wind3;
+        // The sun shadow (WP11.11c): fit the map to this view and give both passes the light's matrix.
+        if let (Some(sun), Some(gpu)) = (&self.sun, &self.sun_gpu) {
+            let frame = crate::sun_shadow::fit(
+                view_proj,
+                self.lighting.direction,
+                self.ground_range,
+                &sun.map,
+            );
+            let mut light = Globals::new(frame.view_proj, &self.lighting);
+            // The shadow of a leaf sways with the leaf.
+            light.wind = self.wind.wind;
+            light.wind2 = self.wind.wind2;
+            light.wind3 = self.wind.wind3;
+            self.gpu
+                .queue
+                .write_buffer(&gpu.light_globals, 0, bytemuck::bytes_of(&light));
+            globals.shadow_view_proj = frame.view_proj.to_cols_array_2d();
+            globals.shadow = [
+                sun.strength,
+                sun.softness,
+                1.0 / sun.map.size as f32,
+                sun.map.normal_offset * frame.texel,
+            ];
+        }
         self.gpu
             .queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
@@ -1579,12 +2356,22 @@ impl Renderer {
         self.gpu
             .queue
             .write_buffer(&self.icon_params, 0, bytemuck::bytes_of(&icon));
+        // The grade pass: the look's per-pixel numbers and this frame's grain seed.
+        self.post
+            .write_uniform(&self.gpu.queue, &self.grade, self.grade_seed);
         // Effects: the viewport, to size the quads in pixels.
         self.gpu.queue.write_buffer(
             &self.effect_params,
             0,
             bytemuck::bytes_of(&[self.size.0 as f32, self.size.1 as f32, 0.0, 0.0]),
         );
+        // The soft smoke: the camera's axes, the depth terms and the look's numbers.
+        if let Some(smoke) = &self.smoke {
+            let params = crate::smoke::SmokeParams::new(view_proj, &smoke.look, smoke.shape);
+            self.gpu
+                .queue
+                .write_buffer(&smoke.params, 0, bytemuck::bytes_of(&params));
+        }
         if let Some(t) = &mut self.terrain {
             let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
             let frustum = Frustum::from_view_proj(view_proj);
@@ -1593,24 +2380,44 @@ impl Renderer {
         }
     }
 
-    /// Record the scene pass and count the draw calls into `last_stats`.
-    fn draw(&self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView) {
+    /// Record the frame's picture and count the draw calls into `last_stats`: the scene pass into
+    /// the HDR target, the grade pass from it into `color`, then the strategic icons on `color`
+    /// (they keep their full colour: the grade is for the world, not for what marks it). With
+    /// `measure` the GPU timestamps of the passes are written (see [`GpuTimer`]).
+    fn draw(&self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView, measure: bool) {
+        let mark = |encoder: &mut wgpu::CommandEncoder, index: u32| {
+            if let (true, Some(timer)) = (measure, &self.gpu_timer) {
+                timer.mark(encoder, index);
+            }
+        };
+        let sun_stats = self.draw_sun_shadow(encoder);
+        mark(encoder, 1);
         let mut pass = CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: color,
+                view: self.msaa_color.as_ref().unwrap_or(self.post.hdr_view()),
                 depth_slice: None,
-                resolve_target: None,
+                resolve_target: self.msaa_color.as_ref().map(|_| self.post.hdr_view()),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(self.background),
-                    store: wgpu::StoreOp::Store,
+                    // Multisampled: only the resolve is kept.
+                    store: if self.msaa_color.is_some() {
+                        wgpu::StoreOp::Discard
+                    } else {
+                        wgpu::StoreOp::Store
+                    },
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
+                    // The soft smoke reads it after the pass; otherwise it is not kept.
+                    store: if self.smoke_drawn() {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    },
                 }),
                 stencil_ops: None,
             }),
@@ -1635,6 +2442,24 @@ impl Renderer {
                 for range in &t.planner.selection().draws {
                     pass.draw(DrawGroup::CellOverlay, range.clone(), 0..1);
                 }
+            }
+            // Ground decals (WP11.11e): aprons, scorch marks, craters, tracks; one instanced call, straight
+            // alpha over the terrain, lit, sun-shadowed and fogged like it. Before the contact shadows.
+            if let (Some(d), Some(buffer), true) =
+                (&self.decal, &self.decals.buffer, self.decals.count > 0)
+                && let Some(pipeline) = &d.pipeline
+            {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &self.bind_group);
+                pass.set_bind_group(1, &t.bind_group);
+                pass.set_bind_group(2, &d.atlas_group);
+                pass.set_vertex_buffer(0, buffer.slice(..));
+                pass.set_index_buffer(d.indices.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw(
+                    DrawGroup::Decals,
+                    0..crate::decal::INDICES.len() as u32,
+                    0..self.decals.count,
+                );
             }
         }
         // Contact shadows (WP11.7a): one instanced quad each, straight alpha, depth tested against the
@@ -1681,7 +2506,7 @@ impl Renderer {
             let mesh = &self.meshes[index];
             // An empty mesh (a glTF part that is only a frame) cannot be bound. Skinned meshes
             // come after, in their own pipeline.
-            if mesh.index_count == 0 || mesh.skin.is_some() {
+            if mesh.index_count == 0 || mesh.skin.is_some() || mesh.foliage.is_some() {
                 continue;
             }
             if mesh.material != bound_material {
@@ -1739,18 +2564,47 @@ impl Renderer {
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::Skinned, 0..mesh.index_count, 0..slot.count);
         }
-        // Strategic icons last, over everything, one instanced quad each.
-        if let (Some(buffer), true) = (&self.icons.buffer, self.icons.count > 0) {
-            pass.set_pipeline(&self.icon_pipeline);
-            pass.set_bind_group(0, &self.bind_group);
-            pass.set_bind_group(1, &self.icon_bind_group);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
-            pass.draw(DrawGroup::Icons, 0..6, 0..self.icons.count);
+        // Cutout foliage (WP11.11g): its own pipeline (alpha test, both faces, wind), one draw call per
+        // mesh. Depth-tested and depth-writing like the rest, so no sorting.
+        let mut cutout_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let Some(foliage) = &mesh.foliage else {
+                continue;
+            };
+            if mesh.index_count == 0 {
+                continue;
+            }
+            if !cutout_bound {
+                pass.set_pipeline(&self.cutout_pipeline);
+                pass.set_bind_group(0, &self.bind_group);
+                pass.set_bind_group(1, &self.materials.groups[bound_material]);
+                cutout_bound = true;
+            }
+            if mesh.material != bound_material {
+                pass.set_bind_group(1, &self.materials.groups[mesh.material]);
+                bound_material = mesh.material;
+            }
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(
+                2,
+                mesh.uvs
+                    .as_ref()
+                    .unwrap_or(&self.materials.zero_uvs)
+                    .slice(..),
+            );
+            pass.set_vertex_buffer(3, foliage.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::Cutout, 0..mesh.index_count, 0..slot.count);
         }
         // Particles and tracers (WP5.6a), last: one instanced quad each, premultiplied alpha, depth tested
-        // against the scene. After the icons, so that the flash of a death at strategic zoom is not
-        // hidden under the icon of the wreck that lies where it happened.
+        // against the scene. They are part of the world and graded with it; since WP11.11a the icons
+        // come after the grade, so at strategic zoom the icon of a wreck lies over the flash of its
+        // death (before, the flash was drawn over the icon).
         if self.effect_count > 0 {
             pass.set_pipeline(&self.effect_pipeline);
             pass.set_bind_group(0, &self.bind_group);
@@ -1760,6 +2614,74 @@ impl Renderer {
             pass.draw(DrawGroup::Effects, 0..6, 0..self.effect_count);
         }
         let mut stats = pass.finish();
+        stats.sun_shadow_draw_calls = sun_stats.sun_shadow_draw_calls;
+        stats.sun_shadow_instances = sun_stats.sun_shadow_instances;
+        // Soft smoke (WP11.11f): its own pass over the resolved HDR target, reading the scene's depth, one
+        // instanced call, premultiplied alpha. Inside the scene pass's time (stamp 2 comes after it).
+        if let (true, Some(smoke), Some(buffer)) =
+            (self.smoke_drawn(), &self.smoke, &self.smokes.buffer)
+        {
+            let mut pass =
+                CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("smoke"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: self.post.hdr_view(),
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                }));
+            pass.set_pipeline(&smoke.pipeline);
+            pass.set_bind_group(0, &self.bind_group);
+            pass.set_bind_group(1, &smoke.book_group);
+            pass.set_bind_group(2, &smoke.depth_group);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw(DrawGroup::Smoke, 0..6, 0..self.smokes.count);
+            let drawn = pass.finish();
+            stats.smoke_draw_calls += drawn.smoke_draw_calls;
+            stats.smoke_instances += drawn.smoke_instances;
+        }
+        mark(encoder, 2);
+        self.post.record(encoder, color);
+        mark(encoder, 3);
+        // Strategic icons over the graded picture, one instanced quad each, in a pass of their own
+        // without a depth buffer (they were drawn with a depth test of `Always`, which is none).
+        if let (Some(buffer), true) = (&self.icons.buffer, self.icons.count > 0) {
+            let mut pass =
+                CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("icons"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: color,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                }));
+            pass.set_pipeline(&self.icon_pipeline);
+            pass.set_bind_group(0, &self.bind_group);
+            pass.set_bind_group(1, &self.icon_bind_group);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw(DrawGroup::Icons, 0..6, 0..self.icons.count);
+            let icons = pass.finish();
+            stats.icon_draw_calls += icons.icon_draw_calls;
+            stats.icon_instances += icons.icon_instances;
+        }
         if let Some(t) = &self.terrain {
             // Which chunks were culled is the planner's business, not a draw call's.
             let chunks = t.planner.selection().stats;
@@ -1768,6 +2690,116 @@ impl Renderer {
             stats.terrain_chunks_per_level = chunks.per_level;
         }
         self.last_stats.set(stats);
+    }
+
+    /// The sun shadow pass (WP11.11c): the static meshes and the units the scene pass draws, once
+    /// more, depth only, from the sun into the shadow map. Nothing while the sun shadow is off.
+    fn draw_sun_shadow(&self, encoder: &mut wgpu::CommandEncoder) -> DrawStats {
+        let Some(sun) = &self.sun_gpu else {
+            return DrawStats::default();
+        };
+        let mut pass = CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("sun shadow"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &sun.view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        }));
+        pass.set_pipeline(&sun.rigid);
+        pass.set_bind_group(0, &sun.light_bind_group);
+        let zero_uvs = &self.materials.zero_uvs;
+        fn uv_slice<'a>(mesh: &'a GpuMesh, zero: &'a wgpu::Buffer) -> wgpu::BufferSlice<'a> {
+            mesh.uvs.as_ref().unwrap_or(zero).slice(..)
+        }
+        if !self.draws.is_empty() {
+            pass.set_vertex_buffer(1, self.instances.slice(..));
+            for (mesh, range) in &self.draws {
+                let mesh = &self.meshes[*mesh];
+                if mesh.index_count == 0 {
+                    continue;
+                }
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, range.clone());
+            }
+        }
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            if mesh.index_count == 0 || mesh.skin.is_some() || mesh.foliage.is_some() {
+                continue;
+            }
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
+        }
+        let mut skinned_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let (Some((skin, group)), Some(anim)) = (&mesh.skin, &self.dynamic_anim[index].buffer)
+            else {
+                continue;
+            };
+            if mesh.index_count == 0 || self.dynamic_anim[index].count < slot.count {
+                continue;
+            }
+            if !skinned_bound {
+                pass.set_pipeline(&sun.skinned);
+                pass.set_bind_group(0, &sun.light_bind_group);
+                skinned_bound = true;
+            }
+            pass.set_bind_group(2, self.animations.group(*group));
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+            pass.set_vertex_buffer(3, skin.slice(..));
+            pass.set_vertex_buffer(4, anim.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
+        }
+        // Cutout foliage casts the shadow of its leaves: the same alpha test, the same sway.
+        let mut cutout_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let Some(foliage) = &mesh.foliage else {
+                continue;
+            };
+            if mesh.index_count == 0 {
+                continue;
+            }
+            if !cutout_bound {
+                pass.set_pipeline(&sun.cutout);
+                pass.set_bind_group(0, &sun.light_bind_group);
+                cutout_bound = true;
+            }
+            pass.set_bind_group(1, &self.materials.groups[mesh.material]);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+            pass.set_vertex_buffer(3, foliage.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
+        }
+        pass.finish()
     }
 
     /// The egui overlay pass, last: scene, then the `render_with` hook
@@ -1791,6 +2823,14 @@ enum DrawGroup {
     Shadows,
     /// Units drawn by the skinned pipeline: counted as units too.
     Skinned,
+    /// Casters of the sun shadow pass (WP11.11c).
+    SunShadow,
+    /// Ground decals (WP11.11e).
+    Decals,
+    /// Soft smoke (WP11.11f).
+    Smoke,
+    /// Cutout foliage (WP11.11g): counted as units too.
+    Cutout,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -1845,12 +2885,23 @@ impl<'a> CountedPass<'a> {
                 s.dynamic_instances += n;
                 s.dynamic_triangles += triangles;
             }
+            DrawGroup::SunShadow => {
+                s.sun_shadow_draw_calls += 1;
+                s.sun_shadow_instances += n;
+            }
             DrawGroup::Skinned => {
                 s.dynamic_draw_calls += 1;
                 s.dynamic_instances += n;
                 s.dynamic_triangles += triangles;
                 s.skinned_draw_calls += 1;
                 s.skinned_instances += n;
+            }
+            DrawGroup::Cutout => {
+                s.dynamic_draw_calls += 1;
+                s.dynamic_instances += n;
+                s.dynamic_triangles += triangles;
+                s.cutout_draw_calls += 1;
+                s.cutout_instances += n;
             }
             DrawGroup::Icons => {
                 s.icon_draw_calls += 1;
@@ -1864,6 +2915,14 @@ impl<'a> CountedPass<'a> {
             DrawGroup::Shadows => {
                 s.shadow_draw_calls += 1;
                 s.shadow_instances += n;
+            }
+            DrawGroup::Decals => {
+                s.decal_draw_calls += 1;
+                s.decal_instances += n;
+            }
+            DrawGroup::Smoke => {
+                s.smoke_draw_calls += 1;
+                s.smoke_instances += n;
             }
         }
     }
@@ -1982,7 +3041,12 @@ fn offscreen_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Te
     })
 }
 
-fn depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+fn depth_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    samples: u32,
+) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
@@ -1992,13 +3056,42 @@ fn depth_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textur
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            // The soft smoke (WP11.11f) reads the depth after the scene pass.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// The multisampled colour target of the scene pass (`None` at one sample: the pass then draws into
+/// the HDR target itself).
+fn msaa_color_texture(
+    device: &wgpu::Device,
+    width: u32,
+    height: u32,
+    samples: u32,
+) -> Option<wgpu::TextureView> {
+    (samples > 1).then(|| {
+        device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("scene msaa colour"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format: HDR_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default())
+    })
 }
 
 /// Upload a mesh: its vertices and indices, its UVs (or room in the shared
@@ -2030,10 +3123,19 @@ fn upload_mesh(
         None
     };
     let material = materials.material_for(device, queue, data.texture.as_ref());
+    // Cutout foliage (WP11.11g): one `[weight, cutoff]` per vertex, or none.
+    let foliage = data.is_cutout().then(|| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("mesh foliage"),
+            contents: bytemuck::cast_slice(&data.foliage),
+            usage: wgpu::BufferUsages::VERTEX,
+        })
+    });
     GpuMesh {
         uvs,
         material,
         skin: None,
+        foliage,
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
             contents: bytemuck::cast_slice(&data.vertices),
@@ -2160,6 +3262,157 @@ const UV_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
     attributes: &UV_ATTRS,
 };
 
+/// The globals bind group: the uniform, the sun shadow map (or the 1 x 1 stand-in) and its sampler.
+fn globals_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    globals: &wgpu::Buffer,
+    shadow_map: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("globals bind group"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(shadow_map),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+/// The lowest and highest ground of a map in metres (every second vertex), for fitting the sun's
+/// shadow map (WP11.11c).
+fn ground_range(map: &sf_data::map::Map) -> (f32, f32) {
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for z in (0..=map.height()).step_by(2) {
+        for x in (0..=map.width()).step_by(2) {
+            let h = crate::terrain::surface_height(map, f64::from(x), f64::from(z));
+            lo = lo.min(h);
+            hi = hi.max(h);
+        }
+    }
+    if lo > hi {
+        (0.0, 0.0)
+    } else {
+        (lo as f32, hi as f32)
+    }
+}
+
+/// The vertex buffers of the scene shader: mesh, instance, uv, and for a skinned mesh the skin and
+/// the per-instance animation.
+fn scene_vertex_buffers(skinned: bool) -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+    let mut out = vec![
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &VERTEX_ATTRS,
+        }),
+        Some(INSTANCE_LAYOUT),
+        Some(UV_LAYOUT),
+    ];
+    if skinned {
+        out.push(Some(crate::skin_gpu::SKIN_LAYOUT));
+        out.push(Some(crate::skin_gpu::ANIM_LAYOUT));
+    }
+    out
+}
+
+/// The per-vertex sway weight and alpha cutoff of cutout foliage (WP11.11g): a vertex buffer of its own
+/// (slot 3, location 13), so [`Vertex`] stays 40 bytes for every other user of it.
+const FOLIAGE_ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![13 => Float32x2];
+const FOLIAGE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 8,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &FOLIAGE_ATTRS,
+};
+
+/// The vertex buffers of the cutout entry points: mesh, instance, uv, foliage.
+fn cutout_vertex_buffers() -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+    let mut out = scene_vertex_buffers(false);
+    out.push(Some(FOLIAGE_LAYOUT));
+    out
+}
+
+/// The cutout foliage pipeline (WP11.11g): `vs_cutout` and `fs_cutout` of the scene shader, both faces
+/// drawn. With more than one sample and `alpha_to_coverage` the fragment is `fs_cutout_a2c` and the
+/// hardware turns its alpha into sample coverage; otherwise the fragment discards. Errors come back
+/// like [`build_pipeline`]'s.
+fn build_cutout_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+    samples: u32,
+    alpha_to_coverage: bool,
+) -> Result<wgpu::RenderPipeline, String> {
+    let buffers = cutout_vertex_buffers();
+    let coverage = alpha_to_coverage && samples > 1;
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("scene.wgsl (cutout)"),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("cutout pipeline"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_cutout"),
+            compilation_options: Default::default(),
+            buffers: &buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            // A leaf card is seen from both sides.
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            alpha_to_coverage_enabled: coverage,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some(if coverage {
+                "fs_cutout_a2c"
+            } else {
+                "fs_cutout"
+            }),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    match pollster::block_on(scope.pop()) {
+        Some(e) => Err(e.to_string()),
+        None => Ok(pipeline),
+    }
+}
+
 /// Compile `wgsl` and build the scene pipeline. Validation errors (WGSL
 /// syntax, types, binding mismatches) come back as `Err` instead of
 /// aborting, so a hot-reload typo cannot crash the game.
@@ -2169,6 +3422,7 @@ fn build_pipeline(
     wgsl: &str,
     format: wgpu::TextureFormat,
     skinned: bool,
+    samples: u32,
 ) -> Result<wgpu::RenderPipeline, String> {
     let mesh_layout = wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<Vertex>() as u64,
@@ -2218,7 +3472,10 @@ fn build_pipeline(
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_main"),
@@ -2318,7 +3575,8 @@ fn icon_bind_group(
 
 /// The strategic icon pipeline: instance data only (the quad's corners come
 /// from the vertex index), alpha blending for the antialiased edge, no depth
-/// test and no depth write, no culling.
+/// test and no depth write, no culling. Drawn after the grade, on the frame itself (WP11.11a), in a
+/// pass without a depth buffer: a depth test of `Always` and no write is the same as none.
 fn build_icon_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -2349,13 +3607,7 @@ fn build_icon_pipeline(
             cull_mode: None,
             ..Default::default()
         },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Always),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
+        depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &module,
@@ -2388,6 +3640,7 @@ fn build_effect_pipeline(
     layout: &wgpu::PipelineLayout,
     wgsl: &str,
     format: wgpu::TextureFormat,
+    samples: u32,
 ) -> Result<wgpu::RenderPipeline, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -2420,7 +3673,10 @@ fn build_effect_pipeline(
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),
-        multisample: wgpu::MultisampleState::default(),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_main"),

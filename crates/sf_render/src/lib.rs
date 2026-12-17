@@ -49,12 +49,16 @@
 pub mod anim;
 pub mod camera;
 pub mod cell_overlay;
+pub mod decal;
 pub mod effects;
 pub mod fog;
+pub mod foliage;
 pub mod frustum;
 pub mod glb;
 pub mod gpu;
 pub mod gpu_timer;
+pub mod grade;
+pub mod grade_gpu;
 pub mod ground;
 pub mod icon_atlas;
 pub mod icons;
@@ -74,8 +78,10 @@ mod shader_watch;
 pub mod shadow;
 pub mod skin;
 mod skin_gpu;
+pub mod smoke;
 pub use skin_gpu::AnimationStats;
 pub mod style;
+pub mod sun_shadow;
 pub mod terrain;
 mod terrain_gpu;
 pub mod terrain_photo;
@@ -91,6 +97,7 @@ pub use frustum::{Aabb, Frustum, Visibility};
 /// Re-exported so the game can name the `Mat4` and `Vec3` of the camera and the picking without a second dependency.
 pub use glam;
 pub use gpu::{Gpu, GpuOptions, Present, RenderError};
+pub use gpu_timer::PassTimes;
 pub use ground::{FlatGround, Ground, TerrainGround};
 pub use icon_atlas::IconAtlas;
 pub use icons::{Blend, IconConfig, IconId, IconShape};
@@ -101,8 +108,8 @@ pub use model::{EyeView, MeshId, ModelLods, ModelSet};
 pub use overlay::OverlayFrame;
 pub use pick::{Pick, PickQuery, PickRay, PickVia, RectQuery, ScreenRect, UnitId};
 pub use renderer::{
-    AcquireOutcome, AllocStats, DebugView, DrawStats, EMBEDDED_SHADER, FrameTarget, PresentInfo,
-    Renderer,
+    AcquireOutcome, AllocStats, DebugView, DrawStats, EMBEDDED_SHADER, FrameTarget, MSAA_SAMPLES,
+    PresentInfo, Renderer, SceneSamples,
 };
 pub use shadow::{ShadowClass, ShadowInstance};
 pub use style::Style;

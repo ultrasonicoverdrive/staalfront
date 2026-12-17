@@ -13,7 +13,7 @@
 use egui::{Align2, CollapsingHeader, Color32, RichText, Stroke, Vec2};
 use sf_engine::{FrameSummary, winit};
 use sf_render::scene::MeshKind;
-use sf_render::{CameraConfig, DrawStats, InstanceStats, OverlayFrame};
+use sf_render::{CameraConfig, DrawStats, InstanceStats, OverlayFrame, PassTimes};
 
 /// What the units are drawn as (WP1.9): by the zoom, or forced for a look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,6 +97,17 @@ pub struct PanelData {
     pub ra_play_error: Option<String>,
     /// One line per player's ore store, stored / capacity (WP7.3); empty without storage.
     pub storage: Vec<String>,
+    /// GPU time of the newest finished frame: the whole frame, the scene pass and the grade pass
+    /// (WP11.11a); `None` until one has arrived, or on an adapter without timestamp queries.
+    pub gpu: Option<PassTimes>,
+    /// Name of the colour grade in force (WP11.11a).
+    pub grade: String,
+    /// Name of the light in force (WP11.11b).
+    pub light: String,
+    /// Whether the sun shadow is on (WP11.11c).
+    pub sun_shadows: bool,
+    /// Samples a pixel of the scene pass (WP11.11d): 1 = MSAA off, 4.
+    pub msaa: u32,
 }
 
 /// The simulation thread as the F1 panel shows it (WP1.15).
@@ -156,6 +167,18 @@ pub struct PanelState {
     pub ra_play: Option<(usize, usize)>,
     /// Models, icons or by the zoom.
     pub unit_display: UnitDisplay,
+    /// The button "next grade" was pressed (WP11.11a): the game takes the next preset of
+    /// `grade_look.ron` and clears this.
+    pub grade_next: bool,
+    /// The button "next light" was pressed (WP11.11b): the game takes the next preset of
+    /// `light_look.ron` (and the grade that goes with it) and clears this.
+    pub light_next: bool,
+    /// The button that switches the sun shadow (WP11.11c) was pressed: the game switches it and
+    /// clears this.
+    pub shadows_toggle: bool,
+    /// The button that switches MSAA between off and 4x (WP11.11d) was pressed: the game switches it
+    /// and clears this.
+    pub msaa_toggle: bool,
 }
 
 impl PanelState {
@@ -168,6 +191,10 @@ impl PanelState {
             fog: false,
             ra_play: None,
             unit_display: UnitDisplay::Auto,
+            grade_next: false,
+            light_next: false,
+            shadows_toggle: false,
+            msaa_toggle: false,
         }
     }
 }
@@ -212,7 +239,7 @@ pub fn show_panels(ctx: &egui::Context, data: &PanelData, state: &mut PanelState
                 .show(ui, |ui| camera_changed = camera_controls(ui, state));
             CollapsingHeader::new("View")
                 .default_open(true)
-                .show(ui, |ui| view_toggles(ui, state));
+                .show(ui, |ui| view_toggles(ui, data, state));
         });
     crate::sound_browser::show(ctx, data, state);
     camera_changed
@@ -234,7 +261,19 @@ fn frame_time(ui: &mut egui::Ui, data: &PanelData) {
             ui.label("no frames yet");
         }
     }
+    ui.label(gpu_line(data.gpu));
     frame_graph(ui, &data.frame_ms);
+}
+
+/// The GPU line of the frame-time section (WP11.11a).
+fn gpu_line(gpu: Option<PassTimes>) -> String {
+    match gpu {
+        Some(t) => format!(
+            "GPU {:.2} ms: sun shadow {:.2}, scene {:.2}, grade {:.2}",
+            t.frame_ms, t.shadow_ms, t.scene_ms, t.post_ms
+        ),
+        None => "GPU: n/a".to_owned(),
+    }
 }
 
 /// One bar per frame, green / amber / red, with 60 and 30 fps guide lines.
@@ -466,7 +505,57 @@ fn camera_controls(ui: &mut egui::Ui, state: &mut PanelState) -> bool {
     changed
 }
 
-fn view_toggles(ui: &mut egui::Ui, state: &mut PanelState) {
+fn view_toggles(ui: &mut egui::Ui, data: &PanelData, state: &mut PanelState) {
+    ui.horizontal(|ui| {
+        ui.label(format!("Light: {}", data.light));
+        if ui
+            .button("next light")
+            .on_hover_text("Cycles through the presets of light_look.ron (sun, ambient, team colour mute) and takes the colour grade each one names. A match file can name its light; otherwise the file's `active` is the one the game starts with.")
+            .clicked()
+        {
+            state.light_next = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(format!(
+            "Sun shadows: {}",
+            if data.sun_shadows { "on" } else { "off" }
+        ));
+        if ui
+            .button("switch")
+            .on_hover_text("Switches the sun shadow map (light_look.ron, docs/rules/shadow_look.md) on or off. `--shadows off` starts without it.")
+            .clicked()
+        {
+            state.shadows_toggle = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(format!(
+            "MSAA: {}",
+            if data.msaa > 1 {
+                format!("{}x", data.msaa)
+            } else {
+                "off".to_owned()
+            }
+        ));
+        if ui
+            .button("switch")
+            .on_hover_text("Switches smoothing of the edges in the scene (multisampling, 4 samples a pixel) between off and 4x. `--msaa 1|4` starts with it.")
+            .clicked()
+        {
+            state.msaa_toggle = true;
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(format!("Colour grade: {}", data.grade));
+        if ui
+            .button("next")
+            .on_hover_text("Cycles through the presets of grade_look.ron (the file's `active` is the one the game starts with).")
+            .clicked()
+        {
+            state.grade_next = true;
+        }
+    });
     ui.checkbox(&mut state.lod_tint, "LOD colouring")
         .on_hover_text("Tints terrain chunks by level of detail: red = full detail, then orange, yellow, green, blue, purple (coarsest).");
     ui.checkbox(&mut state.grid, "Cell grid (4 m)")
@@ -615,6 +704,27 @@ impl DebugUi {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn the_gpu_line_names_the_passes_or_says_n_a() {
+        assert_eq!(gpu_line(None), "GPU: n/a");
+        let t = PassTimes {
+            frame_ms: 6.5,
+            shadow_ms: 0.5,
+            scene_ms: 4.25,
+            post_ms: 0.75,
+        };
+        assert_eq!(
+            gpu_line(Some(t)),
+            "GPU 6.50 ms: sun shadow 0.50, scene 4.25, grade 0.75"
+        );
+    }
+
+    #[test]
+    fn the_grade_and_light_buttons_start_unpressed() {
+        let s = PanelState::new(CameraConfig::default());
+        assert!(!s.grade_next && !s.light_next && !s.shadows_toggle && !s.msaa_toggle);
+    }
 
     fn screen() -> egui::RawInput {
         egui::RawInput {
@@ -774,6 +884,21 @@ mod tests {
         }
         // Only mesh kinds that exist are listed.
         assert!(has("Cube") && has("Cone") && !has("Pyramid"));
+    }
+
+    #[test]
+    fn the_panel_names_the_msaa_in_force() {
+        for (samples, label) in [(1, "MSAA: off"), (4, "MSAA: 4x")] {
+            let ctx = egui::Context::default();
+            let mut state = PanelState::new(CameraConfig::default());
+            let mut data = sample_data();
+            data.msaa = samples;
+            let (texts, _) = pass(&ctx, &data, &mut state);
+            assert!(
+                texts.iter().any(|t| t.contains(label)),
+                "{label:?} missing in {texts:?}"
+            );
+        }
     }
 
     #[test]

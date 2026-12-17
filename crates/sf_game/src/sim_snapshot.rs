@@ -255,6 +255,9 @@ pub struct SimSnapshot {
     /// Per view: whether it is a structure (it has a footprint), in every world; the picture
     /// draws structures at their own scale (zoom fix round 3).
     structure: Vec<bool>,
+    /// Every structure view's footprint, `(view index, anchor cell, width, height)`, in view order, in every
+    /// world (the aprons of the ground decals, WP11.11e, are laid under them).
+    plinths: Vec<(u32, Cell, u8, u8)>,
 }
 
 impl SimSnapshot {
@@ -303,6 +306,7 @@ impl SimSnapshot {
             watching: Some(crate::commands::LOCAL_PLAYER),
             foot: Vec::new(),
             structure: Vec::new(),
+            plinths: Vec::new(),
         }
     }
 
@@ -317,6 +321,16 @@ impl SimSnapshot {
         snap.views = views;
         snap.units = units;
         snap
+    }
+
+    /// Sets the footprints of the structure views (tests of what reads them): `(view index, anchor cell,
+    /// width, height)`.
+    #[cfg(test)]
+    pub(crate) fn set_plinths_for_test(&mut self, plinths: Vec<(u32, Cell, u8, u8)>) {
+        self.structure = (0..self.views.len())
+            .map(|i| plinths.iter().any(|p| p.0 as usize == i))
+            .collect();
+        self.plinths = plinths;
     }
 
     /// The views, for a test that moves one (tests of what reads them).
@@ -407,11 +421,14 @@ impl SimSnapshot {
         self.gave_up
             .extend(self.views.iter().map(|v| world.gave_up_at(v.id)));
         self.structure.clear();
-        self.structure.extend(
-            self.views
-                .iter()
-                .map(|v| world.footprint_of(v.id).is_some()),
-        );
+        self.plinths.clear();
+        for (i, v) in self.views.iter().enumerate() {
+            let footprint = world.footprint_of(v.id);
+            self.structure.push(footprint.is_some());
+            if let (Some(fp), Some(at)) = (footprint, world.cell_of(v.id)) {
+                self.plinths.push((i as u32, at, fp.width, fp.height));
+            }
+        }
         // The occupancy, for the cell grid overlay: nothing to look up in a
         // world without structures (the crowd benchmark).
         self.structures.clear();
@@ -680,6 +697,12 @@ impl SimSnapshot {
     /// the world has vision rules (the ghosts remember it).
     pub fn footprint_at(&self, index: usize) -> Option<(Cell, u8, u8)> {
         self.foot.get(index).copied().flatten()
+    }
+
+    /// The footprint of every structure view, `(view index, anchor cell, width, height)`, in view order
+    /// (WP11.11e: the ground decals put a pad under each).
+    pub fn plinths(&self) -> &[(u32, Cell, u8, u8)] {
+        &self.plinths
     }
 
     /// Whether the view at `index` is a structure (it has a footprint), in every world.
@@ -1316,6 +1339,39 @@ mod tests {
         assert!(world.occupant_at(Cell::new(2, 2)).is_none());
         let snap = SimSnapshot::capture(&world);
         same_occupancy(&snap, &world);
+    }
+
+    /// The footprints for the ground decals are the sim's, view by view, and a unit has none.
+    #[test]
+    fn plinths_are_the_footprints_of_the_structures() {
+        let (mut world, defs) = world();
+        schedule(
+            &mut world,
+            Command::SpawnUnit {
+                kind: Kind(defs.kind_of("rifleman").unwrap()),
+                pos: Vec2::from_ints(9, 9),
+                owner: PlayerId(0),
+            },
+        );
+        schedule(
+            &mut world,
+            Command::PlaceStructure {
+                kind: Kind(defs.kind_of("barracks").unwrap()),
+                cell: Cell::new(2, 2),
+                owner: PlayerId(0),
+            },
+        );
+        let snap = SimSnapshot::capture(&world);
+        let structures: Vec<usize> = (0..snap.views().len())
+            .filter(|&i| snap.is_structure_at(i))
+            .collect();
+        assert_eq!(structures.len(), 1, "one structure and one unit");
+        let plinths = snap.plinths();
+        assert_eq!(plinths.len(), 1);
+        let (i, at, w, h) = plinths[0];
+        assert_eq!(i as usize, structures[0]);
+        let fp = world.footprint_of(snap.views()[i as usize].id).unwrap();
+        assert_eq!((at, w, h), (Cell::new(2, 2), fp.width, fp.height));
     }
 
     /// The overlay's unit feed is the cell of every entity's position.

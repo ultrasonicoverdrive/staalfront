@@ -4679,3 +4679,69 @@ Status: built, in review (the owner's look gate). Stacked on WP11.12h (#226). `s
 * **Numbers.** Meridian 3978 / 1076 / 132 triangles, Veyran 3928 / 1016 / 154. Sheets: width 60, height 49 / 48. The two
   `set_v6` heavy-tank files are re-pinned (798,560 and 799,260 bytes); the other 14 are byte for byte unchanged.
 * **Gaps.** See the known gaps in `docs/rules/vehicle_kit.md`.
+### WP11.11a-0 notes: grade preview (15-12-2026)
+
+Status: built, in review. First step of the gritty, desaturated look the owner asked for on 15-12-2026: judge a colour grade on pictures before any engine change.
+
+* `sf_render::grade` (pure, no GPU), `sf_data::grade_look` and `assets/config/grade_look.ron` (presets `neutral`, `bleach`, `overcast`, `dusk`), the dev tool `tools/sf_look_preview` and the contact sheets in `docs/screenshots/wp11.11a-0/` (columns now, bleach, overcast, dusk; the graded pictures; `stats.txt`). Rules: `docs/rules/grade_look.md`.
+* Measured mean HSV saturation of grass pixels, now to bleach / overcast / dusk: 0.679 to 0.446 / 0.358 / 0.388 (`after_m1_zoom_0.3`); the other sources are in `stats.txt`.
+* Gaps: the values are start values, nobody has judged them yet; 8-bit lit stills have no HDR headroom, so the in-engine result will differ in the highlights; the HUD is graded too; nothing is drawn in the game yet (that is 11.11a).
+
+### WP11.11a notes: the war grade in the engine (15-12-2026)
+
+Status: built, in review (stacked on WP11.11a-0, PR #211). Details and measured numbers are in the PR body; rules in `docs/rules/grade_look.md`, frame structure in `docs/architecture.md` section 20.
+
+* Scene pass now draws into an `Rgba16Float` HDR target; a full-screen pass (`assets/shaders/post.wgsl`) applies a 33^3 LUT baked from `grade()`, the vignette and the grain; icons, the `sf_ui` hook and egui come after it. `Look::neutral` (`GradeParams::NEUTRAL`) is the renderer default and a plain copy.
+* `grade_look.ron` got `active` (shipped `bleach`) and `grain_hz`; the F1 panel has a "next" grade button and a GPU line (scene, grade, frame); `--grade NAME` for screenshots; debug builds reload the file.
+* Gaps: highlights above 1.0 are clamped before the LUT; a particle flash is now under an icon at strategic zoom; the F1 GPU line needs timestamp queries; one laptop run only for the performance numbers.
+
+### WP11.11b notes: light as data, hemisphere ambient, muted team colour (16-12-2026)
+
+Status: built, in review (stacked on WP11.11a, PR #215). Details and measured numbers are in the PR body; rules in `docs/rules/light_look.md` (new) and `docs/rules/grade_look.md`, frame structure in `docs/architecture.md` section 20.
+
+* `assets/config/light_look.ron` (`sf_data::light_look`): presets `neutral`, `day`, `overcast`, `dusk` with sun direction and colour, sky and ground ambient, world team-colour saturation and value, and the grade each goes with. `scene.wgsl` and `terrain.wgsl` blend the ambient by the up-component of the normal; `scene.wgsl` mutes the player colour. Renderer default and `neutral` are today's light (the 13 older goldens pass untouched). A mission names its light with the optional `MissionDef::light`; `--light NAME`; "next light" in the F1 panel; debug builds reload the file.
+* Readability: with the shipped light, grade and muted team colour every case of `terrain_readability.rs` holds the three limits (0 of 3060 for each of the four presets, no exception list). To get there the numbers of `bleach`, `overcast` and `dusk` in `grade_look.ron` changed (global saturation 0.75/0.65/0.78 to 0.9, bleach 0.4/0.2/0.3 to 0.2, softer greens band) and `grade_bleach_320.png` was re-pinned. The look is milder than the first 11.11a numbers; grass saturation 0.684 neutral, 0.573 day, 0.538 overcast, 0.579 dusk.
+* Gaps: the team colour is muted only by 0.9 saturation and 0.95 value (more fails the stripe limit); team parts still have no baked occlusion, so their shading comes from the sun and the hemisphere only; the margins of the day look (body 12.6 against 12) and of the stripes (30.9 against 30) are thin; the LUT error stays at the 2/255 limit with no margin; shadows are 11.11c.
+
+### WP11.11c notes: sun shadow map (16-12-2026)
+
+Status: built, in review (stacked on WP11.11b, PR #217). Details and measured numbers are in the PR body; rules in `docs/rules/shadow_look.md` (new section), frame structure in `docs/architecture.md` section 20.
+
+* One 2048 depth map from the sun of the light preset, fitted to the camera footprint, side in 16 m steps, centre snapped to whole texels; casters are the static meshes and the rigid and skinned units of the frame (vertex stages of `scene.wgsl`), receivers terrain and every mesh with a 3 x 3 comparison filter. Only the sun is shadowed; the hemisphere ambient stays. Numbers in `light_look.ron` (`shadow_map`, `shadow` per preset; overcast weak and soft). Contact blobs stay at half opacity while the map is on.
+* Renderer default off (the 13 older goldens untouched); the game turns it on; `--shadows off` and the F1 panel switch it. New golden `sun_shadow_256.png`. GPU timer has a fifth stamp; `--bench` and the F1 line show the sun shadow pass.
+* Measured on the GTX 1650 laptop at 1080p (another builder compiling at the start): sun shadow pass 0.12 ms mean (fight) and 0.14 ms (5,000-unit crowd), the scene pass 0.15 ms more for the sampling; frame p99 within run-to-run noise.
+* Gaps: readability in full shadow misses the limits in 5/62/2/10 of 3060 cases (neutral/day/overcast/dusk), pinned as an exception list, not fixed; no terrain self-shadowing; no culling of casters against the light (what the camera culls casts nothing); one map without cascades (texel 0.03 m at zoom 0.15, 0.07 m at 0.3, 0.19 m at 0.5, 0.74 m at 0.75).
+
+### WP11.11d notes: MSAA 4x as a setting (16-12-2026)
+
+Status: built, in review (stacked on WP11.11c). Rules, tests and the measured cost are in `docs/rules/msaa.md`.
+
+* Scene pass at 1 or 4 samples; multisampled colour and depth, resolved into the HDR target before the grade; all scene-pass pipelines are made again on a change; shadow, grade and icon passes stay single-sample. Renderer default 1 (older goldens untouched), game default 4 (`--msaa 1|4`, F1 panel switch). New golden `msaa4_256.png`.
+* GTX 1650, 1080p: scene pass +0.25 to 0.30 ms mean, frame p99 +0.4 to 0.5 ms, VRAM +99.5 MB.
+* Gaps: the 5,000-unit M0 flight and the lavapipe/CI frame time were not measured with 4x; the default lives in `args.rs` (like `--shadows`), not in the saved settings file; mutation checks done for the resolve, skinned, effect and terrain pipelines, not for the cell grid and contact-shadow pipelines; the shader reload in debug builds keeps the sample count but was not tested with 4x.
+
+### WP11.11e notes: ground decals (16-12-2026)
+
+Status: built, in review (stacked on WP11.11d). Rules, tests, numbers and gaps are in `docs/rules/decal_look.md`.
+
+* One instanced decal pass inside the scene pass, after terrain and cell overlay, before contact shadows and units: structure aprons, scorch marks and craters from the fx events the player sees, and vehicle tracks in a capped ring (3,072 pieces; the oldest is overwritten; they fade). Lit and sun-shadowed like terrain, fog and explored alpha applied, pipeline made again with MSAA. All numbers in `assets/config/decal_look.ron`, range-checked and pinned.
+* `sf_sim` is unchanged; no earlier golden moved. New golden `decals_256.png`.
+* Gaps: the decal atlas of PR #216 is not in this branch, so the game draws a placeholder atlas until it merges (the loader reads that PR's files; checked in a scratch copy); the 9-point drape; no saved marks.
+
+### WP11.11f notes: lit soft smoke (16-12-2026)
+
+Status: built, in review (stacked on WP11.11e). Rules, tests, measured cost, screenshots and gaps are in `docs/rules/smoke_look.md`.
+
+* The smoke-class particles of `effects.ron` are drawn as soft puffs of a flipbook in a pass of their own after the scene pass: they read the scene's depth (1 or 4 samples) and fade where they meet the ground or a model, and the sun and sky of the light in force light them (the flipbook's baked normals). One instanced call; the lights (flash, fire, tracer) stay in the scene pass. All numbers in `assets/config/smoke_look.ron`, range-checked and pinned. `--smoke on|off`, benchmark switch `--smoke-full`.
+* `sf_sim` is unchanged; no earlier golden moved (all `sf_render` tests passed unchanged). New golden `smoke_256.png`.
+* Cost on the GTX 1650: the shipped fight bench cannot tell soft from flat; 1,500 big puffs cost +0.57 ms of scene pass mean (+5 ms GPU p99).
+* Gaps: the flipbook of PR #216 is not in this branch (placeholder drawn; the loader reads its `smoke_puff` entry, checked in a scratch copy); puffs are not sorted and draw over glowing effects whatever their distance; depth is read at sample 0 at 4x; the runner wiring has no test of its own.
+
+### WP11.11g notes: cutout foliage and wind (17-12-2026)
+
+Status: built, in review (stacked on WP11.11f). Rules, glb conventions, mutation checks, measured cost and gaps are in `docs/rules/foliage_look.md`.
+
+* glb `alphaMode: MASK` + `alphaCutoff` on textured materials load as cutout parts; `COLOR_0` alpha is the sway weight. A two-sided cutout pipeline (discard, or alpha to coverage at 4 samples) and cutout sun-shadow casters; a zoom-aware wind (`foliage_look.ron`, `Renderer::set_wind`) moves vertices by weight. New goldens `foliage_msaa1_256.png`, `foliage_msaa4_256.png`; no earlier golden moved.
+* Cost (GTX 1650, 4,000 trees, GPU timestamps): about 0.1 ms scene pass over opaque, inside the noise of the runs; `--bench` with trees not possible before props exist.
+* Gaps: zoom-aware haze not done; no real foliage asset; mips thin the leaves at distance; runner wiring untested.
+

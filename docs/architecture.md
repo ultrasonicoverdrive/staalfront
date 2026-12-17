@@ -1072,3 +1072,55 @@ Rules, formats and measurements: [`rules/ai.md`](rules/ai.md). The shape, in sho
   one faction's section into kinds. This is why `sf_ai` depends on `sf_data`.
 - **Determinism rules apply to `sf_ai`** (no floats, no hash collections, no clock, no I/O): the determinism script scans its `src/`, and it
   has its own `clippy.toml` and float lints.
+
+## 20. The frame structure and the war grade (WP11.11a)
+
+One frame of `sf_render::Renderer::draw` is four steps, in this order:
+
+1. **Scene pass** into the HDR target (`Rgba16Float`, linear light, same size as the surface, made again on a
+   resize: `Renderer::hdr_target` shows size and generation): terrain, cell overlay, ground decals (WP11.11e: `decal.wgsl`, one instanced draw, `docs/rules/decal_look.md`), contact shadows, static
+   meshes, rigid and skinned units, glowing particles and tracers. Depth is `Depth32Float`, stored `Discard`
+   (`Store` in a frame that has soft smoke). All pipelines of this pass are built for `HDR_FORMAT`.
+   **Smoke pass** (WP11.11f, only with soft smoke puffs): its own single-sample pass over the resolved HDR target,
+   one instanced call (`smoke.wgsl`, `docs/rules/smoke_look.md`) that reads the scene's depth (1 or 4 samples) and
+   the sun and sky of the light in force; the smoke-class particles are drawn here instead of in the scene pass.
+2. **Grade pass** (`assets/shaders/post.wgsl`, `sf_render::grade_gpu::PostPass`): a full-screen triangle writes
+   the HDR target to the surface or the offscreen texture: encode, 33^3 LUT (`grade()` baked by our own code,
+   per look change, not per frame), vignette, grain. The neutral look is a plain copy (mode 0).
+3. **Icon pass** on the graded frame (`icon.wgsl`, no depth buffer, alpha blended): the strategic icons keep
+   their player colour. Before WP11.11a they were drawn in the scene pass with depth `Always`, before the
+   particles; now a particle flash at strategic zoom lies under the icon of a wreck.
+4. **The `render_with` hook** (`sf_ui`) and the egui overlay, on the same frame, ungraded.
+
+Screenshots (`--shots`, `capture_next_frame`, `render_to_image_with`) read the frame after step 4, so they show
+the final graded picture. GPU timestamps (`gpu_timer.rs`) are written at the start, after step 1, after step 2
+and at the end (since WP11.11c also after the sun shadow pass that comes before step 1, see below); the F1 panel shows scene, grade and whole-frame milliseconds. Rules and numbers:
+`docs/rules/grade_look.md`.
+
+### The light (WP11.11b)
+
+The scene pass is lit by one `Globals` uniform block (`scene::Globals`, 144 bytes since WP11.11b: view-projection,
+direction and colour of the sun, the sky ambient, the ground ambient, and the team-colour mute as `team.x`
+saturation and `team.y` value). `scene.wgsl` (static meshes, rigid and skinned units: the same fragment
+function) and `terrain.wgsl` light a surface with `ambient_ground + (ambient - ambient_ground) * h + sun *
+max(n . to_sun, 0)`, `h = n.y * 0.5 + 0.5`; `Lighting::lit` is the CPU copy that the readability test uses.
+`scene.wgsl` mutes the instance (player) colour in both vertex shaders (`mute_team`), so the world shows the muted
+colour for the team parts and the team-masked texels alike; `icon.wgsl`, the cell overlay and the shadow pass do
+not use the light and keep their own colours. The other shaders still declare the old 112-byte prefix of
+`Globals`, which a bigger buffer satisfies. The light is a preset of `assets/config/light_look.ron`
+(`sf_data::light_look`, rules in `docs/rules/light_look.md`); `Renderer::set_lighting` takes it from the next
+frame on, `Renderer::headless` starts with `Lighting::default()` (the light of every golden).
+
+### The sun shadow map (WP11.11c)
+
+Before the scene pass comes a **sun shadow pass** when the shadow is on (`Renderer::set_sun_shadow`; off is
+the renderer's default, the game turns it on, `--shadows off` and the F1 panel switch it). It draws the static
+meshes and the units of the frame once more, depth only, into one `Depth32Float` map (side from
+`light_look.ron`, 2048), with the vertex stages of `scene.wgsl` and a second globals buffer whose `view_proj`
+is the sun's (`sun_shadow::fit`: the camera footprint on the ground seen from the sun, its side in 16 m steps,
+its centre snapped to whole texels). `Globals` grew to 224 bytes: `shadow_view_proj` and `shadow` (strength,
+filter spacing, texel, normal offset); group 0 gained the map (binding 1) and a comparison sampler (binding 2).
+`scene.wgsl` and `terrain.wgsl` multiply the sun term by `sun_visibility` (3 x 3 comparison taps); with the
+shadow off it is exactly 1, so the older goldens keep their bits. The GPU timer writes five stamps since
+WP11.11c (start, after the sun shadow pass, after the scene pass, after the grade pass, end); the F1 GPU line
+and `--bench` show the sun shadow pass separately. Rules and numbers: `docs/rules/shadow_look.md`.

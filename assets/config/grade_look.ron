@@ -1,0 +1,113 @@
+// Colour grades for the grade preview (WP11.11a-0, docs/rules/grade_look.md). Read by
+// sf_data::grade_look, applied by sf_render::grade, checked when it is parsed. Presentation only:
+// no checksum depends on this file. Order of the steps: exposure, white balance, curve (slope, toe,
+// shoulder, white point), global saturation, greens band, bleach bypass, split tone; vignette and
+// grain come last, per pixel. `neutral` must stay the identity (a test checks it).
+(
+    // The preset the game starts with: change this one word to change the look of the game
+    // ("neutral", "bleach", "overcast" or "dusk"). The F1 panel cycles through them while it runs.
+    active: "bleach",
+    // How many times a second the grain changes (it is held for one film frame).
+    grain_hz: 24,
+    presets: [
+        (
+            name: "neutral",
+            look: (
+                exposure: 0.0,
+                temperature: 0.0,
+                tint: 0.0,
+                slope: 1.0,
+                toe: 0.0,
+                shoulder: 0.0,
+                white_point: 1.0,
+                saturation: 1.0,
+                green_centre: 115.0,
+                green_width: 100.0,
+                green_hue_shift: 0.0,
+                green_saturation: 1.0,
+                bleach: 0.0,
+                shadow_tint: (0.0, 0.0, 0.0),
+                highlight_tint: (0.0, 0.0, 0.0),
+                split_balance: 0.0,
+                vignette: 0.0,
+                vignette_start: 0.5,
+                grain: 0.0,
+            ),
+        ),
+        (
+            name: "bleach",
+            look: (
+                exposure: 0.0,
+                temperature: 0.12,
+                tint: 0.0,
+                slope: 1.1,
+                toe: 0.7,
+                shoulder: 0.3,
+                // The curve level that becomes white: 0.18 * (1 / 0.18) ^ 1.2 = 1.42 for slope 1.2.
+                white_point: 1.18,
+                saturation: 0.9,
+                green_centre: 115.0,
+                green_width: 100.0,
+                green_hue_shift: -5.0,
+                green_saturation: 0.75,
+                bleach: 0.2,
+                shadow_tint: (0.0, 0.0, 0.0),
+                highlight_tint: (0.0, 0.0, 0.0),
+                split_balance: 0.0,
+                vignette: 0.15,
+                vignette_start: 0.5,
+                grain: 0.025,
+            ),
+        ),
+        (
+            name: "overcast",
+            look: (
+                exposure: 0.1,
+                temperature: -0.15,
+                tint: 0.05,
+                slope: 1.1,
+                toe: 0.8,
+                shoulder: 0.4,
+                // 0.18 * (1 / 0.18) ^ 1.1 = 1.18.
+                white_point: 1.18,
+                saturation: 0.9,
+                green_centre: 115.0,
+                green_width: 100.0,
+                green_hue_shift: -5.0,
+                green_saturation: 0.75,
+                bleach: 0.2,
+                shadow_tint: (0.0, 0.0, 0.0),
+                highlight_tint: (0.0, 0.0, 0.0),
+                split_balance: 0.0,
+                vignette: 0.12,
+                vignette_start: 0.5,
+                grain: 0.02,
+            ),
+        ),
+        (
+            name: "dusk",
+            look: (
+                exposure: 0.15,
+                temperature: 0.2,
+                tint: 0.0,
+                slope: 1.15,
+                toe: 0.7,
+                shoulder: 0.3,
+                // 0.18 * (1 / 0.18) ^ 1.15 = 1.30.
+                white_point: 1.3,
+                saturation: 0.9,
+                green_centre: 115.0,
+                green_width: 100.0,
+                green_hue_shift: -5.0,
+                green_saturation: 0.75,
+                bleach: 0.2,
+                shadow_tint: (-0.02, 0.0, 0.03),
+                highlight_tint: (0.03, 0.012, -0.025),
+                split_balance: 0.0,
+                vignette: 0.18,
+                vignette_start: 0.45,
+                grain: 0.025,
+            ),
+        ),
+    ],
+)

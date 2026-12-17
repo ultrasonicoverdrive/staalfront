@@ -1,0 +1,217 @@
+use super::*;
+use crate::grade_look::GradeLook;
+use crate::mission::{EMBEDDED_M1, MissionDef};
+
+#[test]
+fn the_preset_names_their_order_and_the_active_one_are_pinned() {
+    let look = LightLook::embedded();
+    let names: Vec<&str> = look.presets.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["neutral", "day", "overcast", "dusk"]);
+    assert_eq!(look.active, "day");
+    // The grade each light goes with.
+    let grades: Vec<&str> = look.presets.iter().map(|p| p.grade.as_str()).collect();
+    assert_eq!(grades, ["neutral", "bleach", "overcast", "dusk"]);
+}
+
+#[test]
+fn every_light_names_a_grade_that_exists_and_a_missing_one_is_refused() {
+    let look = LightLook::embedded();
+    look.check_grades(&GradeLook::embedded()).unwrap();
+    let bad =
+        LightLook::parse(&EMBEDDED_LIGHT_LOOK.replacen("grade: \"dusk\"", "grade: \"dawn\"", 1))
+            .unwrap();
+    let e = bad.check_grades(&GradeLook::embedded()).unwrap_err();
+    assert!(e.contains("dusk") && e.contains("dawn"), "{e}");
+}
+
+#[test]
+fn neutral_is_the_renderer_default_light() {
+    let look = LightLook::embedded();
+    let n = &look.preset("neutral").unwrap().light;
+    assert_eq!(*n, LightParams::DEFAULT);
+    // The numbers themselves, as the renderer's `Lighting::default` has had them since WP1.4.
+    assert_eq!(n.sun_direction, [0.5, -0.8, 0.4]);
+    assert_eq!(n.sun_color, [0.85, 0.82, 0.75]);
+    assert_eq!(n.sky, [0.22, 0.25, 0.30]);
+    // The hemisphere of the default is flat: the same colour up and down.
+    assert_eq!(n.sky, n.ground);
+    assert_eq!((n.team_saturation, n.team_value), (1.0, 1.0));
+}
+
+// Literals of the shipped file, so a changed number is a deliberate act.
+#[test]
+fn the_shipped_lights_are_pinned() {
+    let look = LightLook::embedded();
+    let p = |n: &str| look.preset(n).unwrap().light;
+    let day = p("day");
+    assert_eq!(day.sun_direction, [0.5, -0.8, 0.4]);
+    assert_eq!(day.sun_color, [1.0, 0.95, 0.87]);
+    assert_eq!(day.sky, [0.22, 0.25, 0.30]);
+    assert_eq!(day.ground, [0.12, 0.11, 0.10]);
+    assert_eq!((day.team_saturation, day.team_value), (0.9, 0.95));
+    let overcast = p("overcast");
+    assert_eq!(overcast.sun_direction, [0.3, -0.9, 0.3]);
+    assert_eq!(overcast.sun_color, [0.78, 0.81, 0.83]);
+    assert_eq!(overcast.sky, [0.30, 0.33, 0.38]);
+    assert_eq!(overcast.ground, [0.16, 0.16, 0.15]);
+    assert_eq!((overcast.team_saturation, overcast.team_value), (0.9, 0.95));
+    let dusk = p("dusk");
+    assert_eq!(dusk.sun_direction, [0.8, -0.9, 0.3]);
+    assert_eq!(dusk.sun_color, [1.9, 1.5, 1.1]);
+    assert_eq!(dusk.sky, [0.16, 0.19, 0.28]);
+    assert_eq!(dusk.ground, [0.10, 0.09, 0.09]);
+    assert_eq!((dusk.team_saturation, dusk.team_value), (0.9, 0.95));
+}
+
+#[test]
+fn every_acting_number_is_range_checked_with_a_clear_message() {
+    let good = EMBEDDED_LIGHT_LOOK;
+    let cases = [
+        // (text to replace, replacement, words the message must have)
+        (
+            "team_saturation: 0.9,",
+            "team_saturation: 1.5,",
+            "team_saturation must be 0 to 1",
+        ),
+        (
+            "team_value: 0.95,",
+            "team_value: 0.1,",
+            "team_value must be 0.3 to 1",
+        ),
+        (
+            "ground: (0.12, 0.11, 0.10),",
+            "ground: (0.12, -0.1, 0.10),",
+            "ground[1]",
+        ),
+        (
+            "sky: (0.30, 0.33, 0.38),",
+            "sky: (0.30, 1.33, 0.38),",
+            "sky[1]",
+        ),
+        (
+            "sun_color: (1.0, 0.95, 0.87),",
+            "sun_color: (3.0, 0.95, 0.87),",
+            "sun_color[0]",
+        ),
+        (
+            "sun_direction: (0.3, -0.9, 0.3),",
+            "sun_direction: (0.3, 0.9, 0.3),",
+            "sun_direction[1]",
+        ),
+        (
+            "sun_direction: (0.8, -0.9, 0.3),",
+            "sun_direction: (2.0, -0.9, 0.3),",
+            "sun_direction[0]",
+        ),
+    ];
+    for (from, to, words) in cases {
+        assert!(
+            good.contains(from),
+            "the test text {from:?} is not in the file"
+        );
+        let e = LightLook::parse(&good.replacen(from, to, 1)).unwrap_err();
+        assert!(e.contains("preset \"") && e.contains(words), "{from}: {e}");
+    }
+    assert!(LightLook::parse(&good.replacen("sky:", "skies:", 1)).is_err());
+    let e = LightLook::parse(&good.replacen("name: \"dusk\"", "name: \"day\"", 1)).unwrap_err();
+    assert!(e.contains("twice"), "{e}");
+    let e =
+        LightLook::parse(&good.replacen("name: \"neutral\"", "name: \"plain\"", 1)).unwrap_err();
+    assert!(e.contains("neutral"), "{e}");
+    let e = LightLook::parse(&good.replacen("active: \"day\"", "active: \"noon\"", 1)).unwrap_err();
+    assert!(e.contains("noon"), "{e}");
+    assert!(
+        LightLook::parse(&good.replacen("team_value: 0.95,", "team_value: 0.0 / 0.0,", 1)).is_err()
+    );
+}
+
+#[test]
+fn a_mission_names_its_light_and_without_one_the_active_preset_is_used() {
+    let look = LightLook::embedded();
+    assert_eq!(look.for_mission(None).unwrap().name, "day");
+    assert_eq!(look.for_mission(Some("dusk")).unwrap().name, "dusk");
+    assert_eq!(look.for_mission(Some("neutral")).unwrap().grade, "neutral");
+    let e = look.for_mission(Some("midnight")).unwrap_err();
+    assert!(
+        e.contains("midnight") && e.contains("light_look.ron"),
+        "{e}"
+    );
+
+    // The field of the mission file: left out is None (every shipped and frozen match file), named it is
+    // read and then finds its preset.
+    let plain = MissionDef::from_ron(EMBEDDED_M1).unwrap();
+    assert_eq!(plain.light, None);
+    let with = EMBEDDED_M1.replacen(
+        "    name: \"m1\",",
+        "    name: \"m1\",\n    light: Some(\"dusk\"),",
+        1,
+    );
+    assert!(with.contains("light: Some(\"dusk\")"));
+    let def = MissionDef::from_ron(&with).unwrap();
+    assert_eq!(def.light.as_deref(), Some("dusk"));
+    assert_eq!(look.for_mission(def.light.as_deref()).unwrap().name, "dusk");
+    // A name that is not a plain name is refused by the mission file itself.
+    let bad = EMBEDDED_M1.replacen(
+        "    name: \"m1\",",
+        "    name: \"m1\",\n    light: Some(\"Dusk!\"),",
+        1,
+    );
+    assert!(MissionDef::from_ron(&bad).unwrap_err().0.contains("light"));
+}
+
+#[test]
+fn the_cycle_visits_every_preset_and_comes_back() {
+    let look = LightLook::embedded();
+    let mut name = "day";
+    let mut seen = vec![name];
+    for _ in 0..4 {
+        name = look.next_name(name);
+        seen.push(name);
+    }
+    assert_eq!(seen, ["day", "overcast", "dusk", "neutral", "day"]);
+    assert_eq!(look.next_name("nowhere"), "neutral");
+}
+
+// WP11.11c: the sun shadow numbers of the shipped file, as literals.
+#[test]
+fn the_shipped_sun_shadows_are_pinned() {
+    let look = LightLook::embedded();
+    let m = look.shadow_map;
+    assert_eq!(m.size, 2048);
+    assert_eq!(m.depth_bias, 2);
+    assert_eq!(m.slope_bias, 2.0);
+    assert_eq!(m.normal_offset, 1.5);
+    assert_eq!(m.caster_height, 40.0);
+    assert_eq!(m.extent_step, 16.0);
+    assert_eq!(m.blob_factor, 0.5);
+    let s = |n: &str| {
+        let p = look.preset(n).unwrap().shadow;
+        (p.strength, p.softness)
+    };
+    assert_eq!(s("neutral"), (0.6, 1.0));
+    assert_eq!(s("day"), (0.6, 1.0));
+    assert_eq!(s("overcast"), (0.35, 3.0));
+    assert_eq!(s("dusk"), (0.6, 1.5));
+    // Overcast is the weak, soft one; day the crisp one.
+    assert!(s("overcast").0 < s("day").0 && s("overcast").1 > s("day").1);
+}
+
+#[test]
+fn sun_shadow_numbers_out_of_range_are_refused() {
+    let bad = |from: &str, to: &str| {
+        let text = EMBEDDED_LIGHT_LOOK.replacen(from, to, 1);
+        assert_ne!(text, EMBEDDED_LIGHT_LOOK, "{from}");
+        LightLook::parse(&text).unwrap_err()
+    };
+    assert!(bad("size: 2048", "size: 2000").contains("size"));
+    assert!(bad("depth_bias: 2,", "depth_bias: -1,").contains("depth_bias"));
+    assert!(bad("slope_bias: 2.0", "slope_bias: 9.0").contains("slope_bias"));
+    assert!(bad("normal_offset: 1.5", "normal_offset: 5.0").contains("normal_offset"));
+    assert!(bad("caster_height: 40.0", "caster_height: 0.5").contains("caster_height"));
+    assert!(bad("extent_step: 16.0", "extent_step: 65.0").contains("extent_step"));
+    assert!(bad("blob_factor: 0.5", "blob_factor: 1.5").contains("blob_factor"));
+    let e = bad("strength: 0.35", "strength: 1.25");
+    assert!(e.contains("overcast") && e.contains("strength"), "{e}");
+    let e = bad("softness: 3.0", "softness: 0.25");
+    assert!(e.contains("overcast") && e.contains("softness"), "{e}");
+}

@@ -1,0 +1,62 @@
+# The light of the world (WP11.11b)
+
+Presentation only: nothing here is read by `sf_sim` and no checksum, scenario or frozen `*_defs` copy
+depends on it. The numbers are in `assets/config/light_look.ron`, read by `sf_data::light_look` (every
+number range-checked on load: a bad value is refused with the preset and the field named), applied by
+`sf_render::scene::Lighting` and the shaders `scene.wgsl` and `terrain.wgsl`. The colour grade of
+`docs/rules/grade_look.md` comes after the light and is chosen by it.
+
+## A light preset
+
+| Field | Meaning | Range |
+|---|---|---|
+| `sun_direction` | the way the light travels (from the sun into the scene); not normalised | each -1..1, y below -0.1 |
+| `sun_color` | colour and strength of the sun, linear RGB | each 0..2 |
+| `sky` | ambient light of a face looking straight up | each 0..1 |
+| `ground` | ambient light of a face looking straight down | each 0..1 |
+| `team_saturation` | saturation of the team colour in the world, 1 = the player colour | 0..1 |
+| `team_value` | brightness factor of the team colour in the world | 0.3..1 |
+| `grade` | the preset of `grade_look.ron` that goes with this light | must exist (`LightLook::check_grades`) |
+
+A face with the unit normal `n` receives `ground + (sky - ground) * h + sun_color * max(n . to_sun, 0)` with
+`h = n.y * 0.5 + 0.5`: the sky for a face looking up, the ground for one looking down, the mean for a wall.
+Written as `ground + (sky - ground) * h` so that equal colours give exactly that colour: the default
+(`neutral` preset, `Lighting::default()`) has the same colour for both and is the flat ambient every golden
+was made with. The same sum is used for terrain (flat styles lit as level ground), static meshes, rigid
+units and skinned units. Particles, icons, the cell overlay and the contact shadows do not use it.
+
+Team colour in the world: the player colour of an instance is mixed with its own luminance by
+`team_saturation` and multiplied by `team_value` (`Lighting::mute_team`, `mute_team` in `scene.wgsl`) before
+it is lit, so a muted team part is still shaded by the sun and the hemisphere like the rest of the model. At 1 and 1
+the colour is passed through untouched, bit for bit. The strategic icons, the HUD and the minimap are not
+drawn by this shader and keep the full colour (`light_gpu.rs`, `the_mute_does_not_touch_the_icons_or_the_ui`).
+
+## Which preset a game uses
+
+1. `--light NAME` on the command line, else
+2. the `light` of the match / mission file (`MissionDef::light`, an optional name; left out in every shipped
+   and frozen file, so they all load as before), else
+3. the `active` preset of the file (shipped: `day`).
+
+The grade is the one the light names, unless `--grade NAME` was given. The F1 panel "View" section shows the
+light and the grade with a button each ("next light" takes the next light and its grade, "next" takes
+the next grade only). Debug builds watch `light_look.ron` like `grade_look.ron`: a good edit applies at once,
+a refused one (a range, a grade the grade file lacks) leaves the old presets. A mission that names a light
+which is not in the file is reported and the active light used.
+
+## Shipped presets
+
+`neutral` is today's light before the hemisphere (the renderer's default; a test pins it to
+`Lighting::default()` and `LightParams::DEFAULT`) with the `neutral` grade. `day` (grade `bleach`), `overcast`
+(grade `overcast`) and `dusk` (grade `dusk`) have a stronger sun than the old default, a darker ground ambient
+and a team colour muted to 0.9 saturation and 0.95 value. They were tuned for readability, see below.
+
+## Readability under the shipped looks
+
+`terrain_readability.rs`, `every_shipped_light_with_its_grade_keeps_the_three_limits`: for each shipped light
+with its grade and its muted team colour, against all 18 terrain pictures, 27 unit models in 3 levels of
+detail at two camera pitches, and the 8 team colours: body mean dE >= 12, no more than half of a body within
+dE 12 of the terrain, team stripe dE >= 30. The limits are those of the ungraded test, which is unchanged.
+No exception list is needed. The margins are small on the stripes (smallest 30.9) and the mute is what is
+paid for them: at saturation 0.85 and value 0.95 the day look already has stripes at 28.5 (measured while
+tuning), so a stronger mute fails the test and the limit wins.

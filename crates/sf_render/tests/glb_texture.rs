@@ -904,9 +904,19 @@ fn an_opaque_texture_has_no_mask() {
 #[test]
 fn the_loader_refuses_a_mask_that_says_two_things() {
     let masked = writer::write(&textured(mask_image()));
-    // alphaMode OPAQUE (the default) loads; BLEND and MASK are refused.
+    // alphaMode OPAQUE (the default) loads; BLEND is refused. MASK is cutout foliage since WP11.11g
+    // (the alpha is coverage there, see `foliage_gpu.rs`) and loads.
     assert!(load_glb(&masked, &AxisConvention::ENGINE).is_ok());
-    for mode in ["BLEND", "MASK"] {
+    let mask = patch(&masked, |j| {
+        j.replace(
+            "\"name\":\"cloth\",",
+            "\"name\":\"cloth\",\"alphaMode\":\"MASK\",",
+        )
+    });
+    let cutout = load_glb(&mask, &AxisConvention::ENGINE).unwrap();
+    assert!(cutout.levels[0].parts[0].mesh.is_cutout());
+    {
+        let mode = "BLEND";
         let bytes = patch(&masked, |j| {
             assert!(j.contains("\"name\":\"cloth\","));
             j.replace(

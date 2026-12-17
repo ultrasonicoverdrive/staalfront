@@ -19,10 +19,65 @@ struct Globals {
     // Unit vector pointing from the surface towards the light.
     light_dir: vec4<f32>,
     light_color: vec4<f32>,
+    // Sky ambient (a surface facing up) and ground ambient (facing down), WP11.11b: the
+    // ambient light is the blend by the up-component of the normal.
     ambient: vec4<f32>,
+    ambient_ground: vec4<f32>,
+    // x: saturation of the team colour in the world, y: its brightness factor (WP11.11b).
+        team: vec4<f32>,
+    // The sun shadow (WP11.11c, sf_render::sun_shadow): world to the shadow map's clip space, and
+    // x strength (0 = off), y filter tap spacing in texels, z one texel (1 / size), w normal offset (m).
+    shadow_view_proj: mat4x4<f32>,
+    shadow: vec4<f32>,
+    // The wind of the frame (WP11.11g, sf_render::foliage::WindFrame), read by the cutout foliage only:
+    // wind = (direction.xz, amplitude in metres, sway phase), wind2 = (radians per metre, gust phase,
+    // gust share, flutter), wind3.x = droop. All zero = calm.
+    wind: vec4<f32>,
+    wind2: vec4<f32>,
+    wind3: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
+
+// The sun shadow map (WP11.11c) and its comparison sampler (LessEqual, linear: each tap is a 2 x 2
+// filter of its own). A 1 x 1 map stands in while the shadow is off.
+@group(0) @binding(1) var sun_shadow_map: texture_depth_2d;
+@group(0) @binding(2) var sun_shadow_sampler: sampler_comparison;
+
+// How much of the sun reaches `world` (normal `n`), 0..1, times the preset's strength: 1 - strength
+// in full shadow, exactly 1 where the map is off or the point lies outside it. Keep scene.wgsl and
+// terrain.wgsl in step (the CPU copy of full shadow is sf_render::sun_shadow::SunShadow::in_full_shadow).
+fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (globals.shadow.x <= 0.0) {
+        return 1.0;
+    }
+    let c = globals.shadow_view_proj * vec4<f32>(world + n * globals.shadow.w, 1.0);
+    let p = c.xyz / c.w;
+    let uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || p.z > 1.0 || p.z < 0.0) {
+        return 1.0;
+    }
+    let step = globals.shadow.y * globals.shadow.z;
+    var sum = 0.0;
+    for (var j = -1; j <= 1; j = j + 1) {
+        for (var i = -1; i <= 1; i = i + 1) {
+            let o = vec2<f32>(f32(i), f32(j)) * step;
+            sum = sum + textureSampleCompareLevel(sun_shadow_map, sun_shadow_sampler, uv + o, p.z);
+        }
+    }
+    return 1.0 - globals.shadow.x * (1.0 - sum / 9.0);
+}
+
+// The team colour as the world shows it (WP11.11b): saturation about the luminance, then the
+// brightness factor. At saturation 1 and factor 1 it is the colour itself, bit for bit. Keep in
+// step with sf_render::scene::Lighting::mute_team.
+fn mute_team(c: vec3<f32>) -> vec3<f32> {
+    if (globals.team.x == 1.0 && globals.team.y == 1.0) {
+        return c;
+    }
+    let l = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    return (vec3<f32>(l) + (c - vec3<f32>(l)) * globals.team.x) * globals.team.y;
+}
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -65,6 +120,8 @@ struct VertexOut {
     // `weight`: it is the same for every vertex of an instance, so the exact value
     // reaches the fragment, never an interpolation of equal values.
     @location(5) @interpolate(flat) player: vec3<f32>,
+    // World position, for the sun shadow (WP11.11c).
+    @location(6) world: vec3<f32>,
 };
 
 // Threshold of the pixel in the 8x8 Bayer ordering, in (0, 1). The same
@@ -82,13 +139,16 @@ fn dither_threshold(pixel: vec2<f32>) -> f32 {
 fn vs_main(in: VertexIn) -> VertexOut {
     let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
     var out: VertexOut;
+    // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
     out.clip = globals.view_proj * model * vec4<f32>(in.position, 1.0);
+    out.world = (model * vec4<f32>(in.position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
-    out.color = mix(in.material.rgb, in.color.rgb, in.material.a);
+    let team_colour = mute_team(in.color.rgb);
+    out.color = mix(in.material.rgb, team_colour, in.material.a);
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
-    out.player = in.color.rgb;
+    out.player = team_colour;
     return out;
 }
 
@@ -119,7 +179,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     let n = normalize(in.normal);
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
-    let lit = globals.ambient.rgb + globals.light_color.rgb * diffuse;
+    // Hemisphere ambient: `ambient` for a face looking up, `ambient_ground` for one looking down.
+    // Written as ground + (sky - ground) * h so that equal colours give exactly that colour.
+    let hemi = n.y * 0.5 + 0.5;
+    let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
+    let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(in.world, n));
     return vec4<f32>(albedo * lit, 1.0);
 }
 
@@ -195,12 +259,137 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     // (pinned by skinning.rs `a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour`).
     let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
     var out: VertexOut;
+    // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
     out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
+    out.world = (model * vec4<f32>(position, 1.0)).xyz;
     out.normal = (model * vec4<f32>(normal, 0.0)).xyz;
-    out.color = mix(in.material.rgb, in.color.rgb, in.material.a);
+    let team_colour = mute_team(in.color.rgb);
+    out.color = mix(in.material.rgb, team_colour, in.material.a);
     out.weight = in.color.a;
     out.uv = in.uv;
     out.team = in.material.a;
-    out.player = in.color.rgb;
+    out.player = team_colour;
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// Cutout foliage (WP11.11g, docs/rules/foliage_look.md): leaf cards drawn with the alpha test, both faces,
+// swaying in the wind. Entry points `vs_cutout`, `fs_cutout` (hard discard), `fs_cutout_a2c` (alpha to
+// coverage, for MSAA) and `fs_cutout_shadow` (the sun shadow pass). Instancing, lighting and the sun
+// shadow are the rigid path's.
+//
+// The vertex buffer 3 holds two floats a vertex: the sway weight (glTF COLOR_0 alpha) and the alpha
+// cutoff of the part's material (0 = never dropped, for a vertex that is not foliage).
+
+struct FoliageIn {
+    @location(13) foliage: vec2<f32>,
+};
+
+struct CutoutOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) normal: vec3<f32>,
+    @location(1) color: vec3<f32>,
+    @location(2) @interpolate(flat) weight: f32,
+    @location(3) uv: vec2<f32>,
+    @location(4) team: f32,
+    @location(5) @interpolate(flat) player: vec3<f32>,
+    @location(6) world: vec3<f32>,
+    // The alpha cutoff, the same for every vertex of a primitive (flat: the exact value).
+    @location(7) @interpolate(flat) cutoff: f32,
+};
+
+// How far the wind moves a vertex at `world` with sway weight `weight`, metres. Keep in step with
+// sf_render::foliage::sway_offset (the CPU copy, which the tests compare with the picture).
+fn wind_offset(world: vec3<f32>, weight: f32) -> vec3<f32> {
+    let amp = globals.wind.z * weight;
+    if (amp == 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let dir = globals.wind.xy;
+    let across = vec2<f32>(-dir.y, dir.x);
+    let ground = world.xz;
+    let along = dot(ground, dir) * globals.wind2.x;
+    let side = dot(ground, across) * globals.wind2.x;
+    let sway = 0.5 + 0.5 * sin(globals.wind.w - along);
+    let gust = 0.5 + 0.5 * sin(globals.wind2.y - along * 0.4);
+    let lean = sway * (1.0 - globals.wind2.z + globals.wind2.z * gust);
+    let flutter = sin(globals.wind.w * 3.1 - along * 1.3 + side * 0.7) * globals.wind2.w;
+    let push = dir * (amp * lean) + across * (amp * lean * flutter);
+    return vec3<f32>(push.x, -globals.wind3.x * amp * lean, push.y);
+}
+
+@vertex
+fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
+    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    var out: CutoutOut;
+    // The model's world position, then the wind on top: the sway is in metres of the world, whatever
+    // the instance's scale.
+    let at = (model * vec4<f32>(in.position, 1.0)).xyz;
+    let world = at + wind_offset(at, foliage.foliage.x);
+    out.clip = globals.view_proj * vec4<f32>(world, 1.0);
+    out.world = world;
+    out.normal = (model * vec4<f32>(in.normal, 0.0)).xyz;
+    let team_colour = mute_team(in.color.rgb);
+    out.color = mix(in.material.rgb, team_colour, in.material.a);
+    out.weight = in.color.a;
+    out.uv = in.uv;
+    out.team = in.material.a;
+    out.player = team_colour;
+    out.cutoff = foliage.foliage.y;
+    return out;
+}
+
+// The shared body of the two scene fragment entries: the alpha test is the callers' (`keep` = the
+// texel's coverage reached the cutoff), the colour is the rigid path's with the team mask off (the
+// alpha channel is coverage here) and the normal turned to the viewer's side for a back face.
+fn cutout_colour(in: CutoutOut, sample: vec4<f32>, front: bool) -> vec4<f32> {
+    let texel = sample.rgb;
+    let base = select(texel, vec3<f32>(1.0), in.team > 0.5);
+    let albedo = in.color * base;
+    if (in.weight < 1.0 && dither_threshold(in.clip.xy) >= in.weight) {
+        discard;
+    }
+    var n = normalize(in.normal);
+    if (!front) {
+        n = -n;
+    }
+    let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
+    let hemi = n.y * 0.5 + 0.5;
+    let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
+    let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(in.world, n));
+    return vec4<f32>(albedo * lit, 1.0);
+}
+
+@fragment
+fn fs_cutout(in: CutoutOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let sample = textureSample(base_color, base_sampler, in.uv);
+    if (sample.a < in.cutoff) {
+        discard;
+    }
+    return cutout_colour(in, sample, front);
+}
+
+// Alpha to coverage: no discard, the coverage of the sample is the alpha the fragment writes, sharpened
+// to the width of one pixel so that the edge is anti-aliased and not blurred. A vertex with cutoff 0
+// (not foliage) is covered whole.
+@fragment
+fn fs_cutout_a2c(in: CutoutOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let sample = textureSample(base_color, base_sampler, in.uv);
+    var c = cutout_colour(in, sample, front);
+    let width = max(fwidth(sample.a), 1.0 / 256.0);
+    var coverage = clamp((sample.a - in.cutoff) / width + 0.5, 0.0, 1.0);
+    if (in.cutoff <= 0.0) {
+        coverage = 1.0;
+    }
+    c.a = coverage;
+    return c;
+}
+
+// The sun shadow pass: the same test (a hard one: the shadow map is one sample), no colour.
+@fragment
+fn fs_cutout_shadow(in: CutoutOut) {
+    let sample = textureSample(base_color, base_sampler, in.uv);
+    if (sample.a < in.cutoff) {
+        discard;
+    }
 }

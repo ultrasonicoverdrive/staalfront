@@ -22,6 +22,9 @@
 
 use std::path::PathBuf;
 
+use sf_data::grade_look::{GradeLook, GradeParams};
+use sf_data::light_look::LightLook;
+use sf_render::glam::Vec3;
 use sf_render::glb::{self, AxisConvention, LoadedModel};
 use sf_render::scene::Lighting;
 use sf_render::terrain_look::TerrainLooks;
@@ -139,23 +142,22 @@ fn de(a: [f64; 3], b: [f64; 3]) -> f64 {
     ((la[0] - lb[0]).powi(2) + (la[1] - lb[1]).powi(2) + (la[2] - lb[2]).powi(2)).sqrt()
 }
 
-/// The engine's light as the shaders use it: `ambient + colour * max(n . to_light, 0)`.
-fn lit_factor(normal: [f64; 3]) -> [f64; 3] {
-    let l = Lighting::default();
-    let d = (-l.direction).normalize();
-    let facing =
-        (normal[0] * f64::from(d.x) + normal[1] * f64::from(d.y) + normal[2] * f64::from(d.z))
-            .max(0.0);
-    [
-        f64::from(l.ambient.x) + f64::from(l.color.x) * facing,
-        f64::from(l.ambient.y) + f64::from(l.color.y) * facing,
-        f64::from(l.ambient.z) + f64::from(l.color.z) * facing,
-    ]
+/// The light a surface receives as the shaders compute it (`Lighting::lit`, the production code:
+/// hemisphere ambient plus `colour * max(n . to_light, 0)`).
+fn lit_factor(light: &Lighting, normal: [f64; 3]) -> [f64; 3] {
+    light
+        .lit(Vec3::new(
+            normal[0] as f32,
+            normal[1] as f32,
+            normal[2] as f32,
+        ))
+        .to_array()
+        .map(f64::from)
 }
 
 /// Linear colour times light, to sRGB 0..1.
-fn shown(linear: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
-    let f = lit_factor(normal);
+fn shown(light: &Lighting, linear: [f64; 3], normal: [f64; 3]) -> [f64; 3] {
+    let f = lit_factor(light, normal);
     [
         lin_to_srgb(linear[0] * f[0]),
         lin_to_srgb(linear[1] * f[1]),
@@ -172,7 +174,7 @@ struct Face {
 /// The visible body of one level of a model seen at `pitch`: every non-team triangle, turned to
 /// each of `HEADINGS` headings, lit as rendered, weighted by its area projected toward the eye
 /// (back faces weigh 0 and are dropped). The eye looks down at `pitch` from +z, as `Camera` does.
-fn body(model: &LoadedModel, level: usize, pitch: f64) -> Vec<Face> {
+fn body(light: &Lighting, model: &LoadedModel, level: usize, pitch: f64) -> Vec<Face> {
     let eye = [0.0, pitch.sin(), pitch.cos()];
     let mut out = Vec::new();
     for part in &model.levels[level].parts {
@@ -215,7 +217,7 @@ fn body(model: &LoadedModel, level: usize, pitch: f64) -> Vec<Face> {
                     continue;
                 }
                 out.push(Face {
-                    colour: shown(lin, n),
+                    colour: shown(light, lin, n),
                     area: 0.5 * len * facing,
                 });
             }
@@ -230,12 +232,12 @@ fn mean_of(faces: &[Face]) -> [f64; 3] {
 }
 
 /// The terrain colours as rendered: every texel of the texture of a look, lit as level ground.
-fn ground(texture: &[u8]) -> Vec<[f64; 3]> {
+fn ground(light: &Lighting, texture: &[u8]) -> Vec<[f64; 3]> {
     texture
         .chunks(4)
         .map(|p| {
             let lin = [p[0], p[1], p[2]].map(|c| srgb_to_lin(f64::from(c) / 255.0));
-            shown(lin, [0.0, 1.0, 0.0])
+            shown(light, lin, [0.0, 1.0, 0.0])
         })
         .collect()
 }
@@ -245,11 +247,14 @@ fn mean_px(px: &[[f64; 3]]) -> [f64; 3] {
 }
 
 /// Every terrain texture of the shipped looks: each type, and each fill level of the ore.
-fn terrains() -> Vec<(String, Vec<[f64; 3]>)> {
+fn terrains(light: &Lighting) -> Vec<(String, Vec<[f64; 3]>)> {
     let looks = TerrainLooks::embedded();
     let mut out = Vec::new();
     for name in ["grass", "road", "water", "rock", "ore", "bridge"] {
-        out.push((name.to_owned(), ground(&looks.look_for(name).texture())));
+        out.push((
+            name.to_owned(),
+            ground(light, &looks.look_for(name).texture()),
+        ));
     }
     // WP11.10-0: the photo tiles (dev switch `--terrain-photo`) as the shader shows them, repeat fix
     // included: the 256 px mip (32 px per metre of the 8 m tile, the density of the generated looks; the
@@ -285,7 +290,7 @@ fn terrains() -> Vec<(String, Vec<[f64; 3]>)> {
                 let ratio = lum(other) / mean;
                 let v = ((i * 2_654_435_761) % 1000) as f64 / 500.0 - 1.0;
                 let k = (1.0 - far + far * ratio) * (1.0 + vary * v);
-                shown([c[0] * k, c[1] * k, c[2] * k], [0.0, 1.0, 0.0])
+                shown(light, [c[0] * k, c[1] * k, c[2] * k], [0.0, 1.0, 0.0])
             })
             .collect();
         let name = match t.level {
@@ -296,7 +301,7 @@ fn terrains() -> Vec<(String, Vec<[f64; 3]>)> {
     }
     let ore = looks.look_for("ore");
     for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
-        out.push((format!("ore{i}"), ground(&ore.level_texture(level))));
+        out.push((format!("ore{i}"), ground(light, &ore.level_texture(level))));
     }
     out
 }
@@ -311,7 +316,7 @@ fn names_of(terrains: &[(String, Vec<[f64; 3]>)]) -> Vec<&str> {
 /// body is close to it. The olive of Meridian on the olive grass is the case this guards.
 #[test]
 fn every_unit_reads_against_every_terrain_as_rendered() {
-    let terrains = terrains();
+    let terrains = terrains(&Lighting::default());
     assert_eq!(
         names_of(&terrains),
         [
@@ -344,7 +349,7 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
         let model = load(file);
         assert_eq!(model.levels.len(), 3, "{file}: three levels of detail");
         for (level, pitch) in (0..model.levels.len()).flat_map(|l| pitches().map(|p| (l, p))) {
-            let faces = body(&model, level, pitch);
+            let faces = body(&Lighting::default(), &model, level, pitch);
             assert!(
                 !faces.is_empty(),
                 "{file} L{level} pitch {pitch:.2}: no visible body"
@@ -390,12 +395,12 @@ fn every_unit_reads_against_every_terrain_as_rendered() {
 /// `MIN_TEXEL_DE`), so a noisy texel does not swallow a hull.
 #[test]
 fn no_unit_hides_in_the_texture_noise() {
-    let terrains = terrains();
+    let terrains = terrains(&Lighting::default());
     let mut lowest: std::collections::BTreeMap<String, f64> = Default::default();
     for file in units() {
         let model = load(&file);
         for (level, pitch) in (0..model.levels.len()).flat_map(|l| pitches().map(|p| (l, p))) {
-            let mean = mean_of(&body(&model, level, pitch));
+            let mean = mean_of(&body(&Lighting::default(), &model, level, pitch));
             for (name, px) in &terrains {
                 let mut d: Vec<f64> = px.iter().map(|p| de(mean, *p)).collect();
                 d.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -439,8 +444,8 @@ fn the_team_stripes_read_against_every_terrain() {
         "four standard and four colour-blind colours"
     );
     for pc in colours {
-        let stripe = render_srgb8(pc);
-        for (name, px) in terrains() {
+        let stripe = render_srgb8(&Lighting::default(), pc);
+        for (name, px) in terrains(&Lighting::default()) {
             let tm = mean_px(&px);
             let d = de(stripe, tm);
             assert!(
@@ -477,10 +482,13 @@ fn no_terrain_colour_is_a_unit_paint() {
     let mut ground: Vec<(String, [f64; 3])> = Vec::new();
     for name in ["grass", "road", "water", "rock", "ore", "bridge"] {
         let l = looks.look_for(name);
-        ground.push((name.to_owned(), render_srgb8(l.color)));
+        ground.push((name.to_owned(), render_srgb8(&Lighting::default(), l.color)));
     }
     for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
-        ground.push((format!("ore level {i}"), render_srgb8(level.color)));
+        ground.push((
+            format!("ore level {i}"),
+            render_srgb8(&Lighting::default(), level.color),
+        ));
     }
     let mut closest = (1e9_f64, String::new());
     // The two factions of the game. The neutral and Network entries are left out on purpose: the
@@ -498,7 +506,7 @@ fn no_terrain_colour_is_a_unit_paint() {
             ("paint2_shade", slots.paint2_shade),
         ];
         for (slot, colour) in named {
-            let paint = render_srgb8(colour);
+            let paint = render_srgb8(&Lighting::default(), colour);
             for (name, g) in &ground {
                 let d = de(paint, *g);
                 if d < closest.0 {
@@ -519,7 +527,7 @@ fn no_terrain_colour_is_a_unit_paint() {
 /// bright yellow-green of the old look nor so dark that it reads black.
 #[test]
 fn the_grass_is_the_dark_olive_of_the_reference() {
-    let terrains = terrains();
+    let terrains = terrains(&Lighting::default());
     let grass = mean_px(&terrains[0].1);
     for reference in [[79u8, 81, 27], [72, 78, 23]] {
         let r = reference.map(|c| f64::from(c) / 255.0);
@@ -563,9 +571,308 @@ fn nothing_in_the_terrain_is_neon() {
 }
 
 /// An sRGB byte colour as a lit top face (level ground) shows it, sRGB 0..1.
-fn render_srgb8(c: [u8; 3]) -> [f64; 3] {
+fn render_srgb8(light: &Lighting, c: [u8; 3]) -> [f64; 3] {
     shown(
+        light,
         c.map(|v| srgb_to_lin(f64::from(v) / 255.0)),
         [0.0, 1.0, 0.0],
     )
+}
+
+// ---------------------------------------------------------------------------------------------
+// WP11.11a / WP11.11b: the same measurement after the light and the war grade.
+//
+// The measurement is the one above on the colours `shown` and `ground` give, with the light of a
+// preset of `light_look.ron` (hemisphere ambient, sun, muted team colour: `Lighting::from_params`, the
+// code the game uses) and each colour then passed through `sf_render::grade::grade` with the grade
+// that preset names (the function the GPU LUT is baked from; `the_gpu_lut_matches_the_cpu_grade_
+// within_two_levels...` in `grade_gpu.rs` holds the GPU to it within 2/255). The vignette (at most
+// 15 % darker at the very corner) and the grain (plus or minus 2.5 % of the range, zero on average)
+// are left out: they differ from pixel to pixel and from frame to frame. A colour is rounded to 1/255
+// before it is graded, so that the 2.6 million body faces share a few thousand grades (error under
+// half a level on a mean of many faces). Texels of the terrain are taken every fourth.
+// ---------------------------------------------------------------------------------------------
+
+/// A rendered colour (sRGB 0..1) after the grade.
+fn graded(
+    look: &GradeParams,
+    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    c: [f64; 3],
+) -> [f64; 3] {
+    let key = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    *cache.entry(key).or_insert_with(|| {
+        let lin = key.map(sf_render::grade::srgb8_to_linear);
+        sf_render::grade::grade(look, lin).map(|v| f64::from(sf_render::grade::srgb_encode(v)))
+    })
+}
+
+/// A player colour (sRGB bytes) as the engine draws a team stripe in the world: the world's mute of
+/// the team colour (`Lighting::mute_team`, the same function as the shader), lit like a top face.
+fn team_shown(light: &Lighting, c: [u8; 3]) -> [f64; 3] {
+    let lin = c.map(|v| srgb_to_lin(f64::from(v) / 255.0) as f32);
+    let muted = light
+        .mute_team(Vec3::from_array(lin))
+        .to_array()
+        .map(f64::from);
+    shown(light, muted, [0.0, 1.0, 0.0])
+}
+
+/// What a look leaves of the margins: the smallest of each, and the cases under the thresholds.
+struct GradedMargins {
+    /// Smallest mean body colour against terrain mean, dE.
+    body_de: f64,
+    /// Largest share of a body within `CLOSE_DE` of a terrain.
+    close_share: f64,
+    /// Smallest team stripe against terrain mean, dE.
+    stripe_de: f64,
+    /// The cases that miss a threshold: a description and the number of cases it stands for.
+    failing: std::collections::BTreeMap<String, usize>,
+    checked: usize,
+    /// The graded mean colour (sRGB bytes) of the grass texture and its HSV saturation.
+    grass: ([u8; 3], f64),
+}
+
+fn graded_margins(light: &Lighting, look: &GradeParams) -> GradedMargins {
+    let mut cache = std::collections::HashMap::new();
+    let terrains: Vec<(String, [f64; 3])> = terrains(light)
+        .into_iter()
+        .map(|(name, px)| {
+            let g: Vec<[f64; 3]> = px
+                .iter()
+                .step_by(4)
+                .map(|p| graded(look, &mut cache, *p))
+                .collect();
+            (name, mean_px(&g))
+        })
+        .collect();
+    let grass_mean = terrains.iter().find(|(n, _)| n == "grass").unwrap().1;
+    let grass_hsv = sf_render::grade::rgb_to_hsv(grass_mean.map(|v| v as f32));
+    let mut m = GradedMargins {
+        body_de: f64::MAX,
+        close_share: 0.0,
+        stripe_de: f64::MAX,
+        failing: Default::default(),
+        checked: 0,
+        grass: (
+            grass_mean.map(|v| (v * 255.0).round() as u8),
+            f64::from(grass_hsv.1),
+        ),
+    };
+    for file in units() {
+        let model = load(&file);
+        for (level, pitch) in (0..model.levels.len()).flat_map(|l| pitches().map(|p| (l, p))) {
+            let faces: Vec<Face> = body(light, &model, level, pitch)
+                .into_iter()
+                .map(|f| Face {
+                    colour: graded(look, &mut cache, f.colour),
+                    area: f.area,
+                })
+                .collect();
+            let total: f64 = faces.iter().map(|f| f.area).sum();
+            let mean = mean_of(&faces);
+            for (name, tm) in &terrains {
+                let d = de(mean, *tm);
+                m.body_de = m.body_de.min(d);
+                if d < MIN_MEAN_DE {
+                    *m.failing.entry(format!("body mean on {name}")).or_default() += 1;
+                }
+                let close: f64 = faces
+                    .iter()
+                    .filter(|f| de(f.colour, *tm) < CLOSE_DE)
+                    .map(|f| f.area)
+                    .sum::<f64>()
+                    / total;
+                m.close_share = m.close_share.max(close);
+                if close > MAX_CLOSE_SHARE {
+                    *m.failing
+                        .entry(format!("close share on {name}"))
+                        .or_default() += 1;
+                }
+                m.checked += 1;
+            }
+        }
+    }
+    let units_ron = std::fs::read_to_string(assets().join("config/units.ron")).unwrap();
+    let cvd = std::fs::read_to_string(assets().join("config/palette_colour_blind.ron")).unwrap();
+    for text in [&units_ron, &cvd] {
+        for t in text.split("srgb: (").skip(1).take(4) {
+            let v: Vec<u8> = t
+                .split(')')
+                .next()
+                .unwrap()
+                .split(',')
+                .map(|x| x.trim().parse().unwrap())
+                .collect();
+            let stripe = graded(look, &mut cache, team_shown(light, [v[0], v[1], v[2]]));
+            for (name, tm) in &terrains {
+                let d = de(stripe, *tm);
+                m.stripe_de = m.stripe_de.min(d);
+                if d < MIN_STRIPE_DE {
+                    *m.failing
+                        .entry(format!("stripe {:?} on {name}", [v[0], v[1], v[2]]))
+                        .or_default() += 1;
+                }
+                m.checked += 1;
+            }
+        }
+    }
+    m
+}
+
+/// The light and the grade of a shipped light preset.
+fn shipped_pairs() -> Vec<(String, Lighting, GradeParams)> {
+    let lights = LightLook::embedded();
+    let grades = GradeLook::embedded();
+    lights
+        .presets
+        .iter()
+        .map(|p| {
+            (
+                p.name.clone(),
+                Lighting::from_params(&p.light),
+                *grades.preset(&p.grade).expect("checked by check_grades"),
+            )
+        })
+        .collect()
+}
+
+fn print_margins(name: &str, m: &GradedMargins) {
+    println!(
+        "preset {name:9}: smallest body dE {:5.1} (limit {MIN_MEAN_DE}), largest close share {:.2} (limit {MAX_CLOSE_SHARE}), smallest stripe dE {:5.1} (limit {MIN_STRIPE_DE}); {} of {} cases under a limit; grass {:?} saturation {:.3}",
+        m.body_de,
+        m.close_share,
+        m.stripe_de,
+        m.failing.values().sum::<usize>(),
+        m.checked,
+        m.grass.0,
+        m.grass.1
+    );
+    for (case, n) in &m.failing {
+        println!("    {case}: {n} cases");
+    }
+}
+
+/// The report: the margins of every shipped light with its grade, printed (run with `--nocapture`).
+#[test]
+fn graded_readability_report() {
+    for (name, light, look) in shipped_pairs() {
+        print_margins(&name, &graded_margins(&light, &look));
+    }
+}
+
+/// WP11.11b: the three limits of the ungraded test (body mean dE 12, close share 0.5, team stripe dE
+/// 30) hold for every shipped light preset together with the grade it names and the team colour as
+/// that light mutes it, against every terrain, every unit model and level of detail: no case under a
+/// limit and no exception list. The grass stays clearly less saturated than the neutral look's (at
+/// most 85 % of its HSV saturation), so the look is the decolourised one and not the neutral look
+/// under another name. A preset that mutes the team colour (every one but `neutral`) is measured
+/// with the mute on: `the_shipped_presets_mute_the_team_colour` makes sure it is there to measure.
+#[test]
+fn every_shipped_light_with_its_grade_keeps_the_three_limits() {
+    let pairs = shipped_pairs();
+    let names: Vec<&str> = pairs.iter().map(|p| p.0.as_str()).collect();
+    assert_eq!(names, ["neutral", "day", "overcast", "dusk"]);
+    let mut neutral_grass = 0.0;
+    for (name, light, look) in &pairs {
+        let m = graded_margins(light, look);
+        print_margins(name, &m);
+        // 27 unit models x 3 levels x 2 pitches x 18 grounds, plus 8 stripe colours x 18 grounds.
+        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        assert!(m.failing.is_empty(), "{name}: {:?}", m.failing);
+        assert!(
+            m.body_de >= MIN_MEAN_DE && m.close_share <= MAX_CLOSE_SHARE,
+            "{name}"
+        );
+        assert!(m.stripe_de >= MIN_STRIPE_DE, "{name}");
+        if name == "neutral" {
+            neutral_grass = m.grass.1;
+        } else {
+            assert!(
+                m.grass.1 <= 0.85 * neutral_grass,
+                "{name}: grass saturation {:.3} is not clearly below the neutral {neutral_grass:.3}",
+                m.grass.1
+            );
+        }
+    }
+}
+
+/// The measurement above includes the mute of the team colour: every shipped preset except `neutral`
+/// has one (so the stripes are measured muted, not at full strength).
+#[test]
+fn the_shipped_presets_mute_the_team_colour() {
+    for (name, light, _) in shipped_pairs() {
+        if name == "neutral" {
+            assert_eq!((light.team_saturation, light.team_value), (1.0, 1.0));
+        } else {
+            assert!(
+                light.team_saturation < 1.0 && light.team_value < 1.0,
+                "{name}"
+            );
+        }
+    }
+}
+
+/// WP11.11c: a unit standing in a structure's shadow, on ground in the same shadow. The light is
+/// the preset's in full shadow (`SunShadow::in_full_shadow`, the CPU copy of the shaders' sun
+/// visibility 0: the sun times `1 - strength`, the hemisphere ambient as it is), then the preset's
+/// grade, the same measurement and the same three limits as
+/// `every_shipped_light_with_its_grade_keeps_the_three_limits`. Shadow lies on the unit and on the
+/// ground round it alike (a structure's shadow is metres wide, a unit's footprint is not).
+///
+/// The limits do NOT all hold in shadow: darker light pulls every colour towards black and the dE
+/// between them shrinks. Measured (WP11.11c PR body): even a strength of 0.3 leaves 4 cases of the
+/// day look under a limit, so no visible shadow keeps the list empty. The limits stay as they are;
+/// the cases under them are this exception list, pinned exactly, so that a change of the light, the
+/// grade, the models or the textures that adds (or removes) a case fails here and is looked at.
+#[test]
+fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
+    let pinned: &[(&str, &str, usize)] = &[
+        ("neutral", "body mean on grass", 2),
+        ("neutral", "body mean on grass_photo", 2),
+        ("neutral", "body mean on water", 1),
+        ("day", "body mean on bridge", 9),
+        ("day", "body mean on grass", 14),
+        ("day", "body mean on grass_photo", 15),
+        ("day", "body mean on water", 10),
+        ("day", "close share on bridge", 2),
+        ("day", "close share on grass", 1),
+        ("day", "close share on grass_photo", 1),
+        ("day", "close share on water", 2),
+        ("day", "stripe [0, 114, 178] on water", 1),
+        ("day", "stripe [204, 121, 167] on rock", 1),
+        ("day", "stripe [204, 121, 167] on rock_photo", 1),
+        ("day", "stripe [213, 94, 0] on ore", 1),
+        ("day", "stripe [213, 94, 0] on ore3", 1),
+        ("day", "stripe [213, 94, 0] on ore3_photo", 1),
+        ("day", "stripe [213, 94, 0] on road", 1),
+        ("day", "stripe [213, 94, 0] on road_photo", 1),
+        ("overcast", "body mean on grass", 1),
+        ("overcast", "body mean on grass_photo", 1),
+        ("dusk", "body mean on grass", 4),
+        ("dusk", "body mean on grass_photo", 4),
+        ("dusk", "close share on grass", 1),
+        ("dusk", "close share on grass_photo", 1),
+    ];
+    let look = LightLook::embedded();
+    let mut found = Vec::new();
+    for (name, light, grade) in shipped_pairs() {
+        let preset = look.preset(&name).unwrap();
+        let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
+        let shade = sun.in_full_shadow(&light);
+        assert!(
+            shade.color.max_element() < light.color.max_element(),
+            "{name}"
+        );
+        let m = graded_margins(&shade, &grade);
+        print_margins(&format!("{name}/shade"), &m);
+        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        for (case, n) in m.failing {
+            found.push((name.clone(), case, n));
+        }
+    }
+    let want: Vec<(String, String, usize)> = pinned
+        .iter()
+        .map(|(p, c, n)| (p.to_string(), c.to_string(), *n))
+        .collect();
+    assert_eq!(found, want, "the cases under a limit in shadow changed");
 }

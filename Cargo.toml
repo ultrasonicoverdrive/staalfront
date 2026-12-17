@@ -15,6 +15,7 @@ members = [
     "crates/sf_thread_cpu",
     "crates/sf_game",
     "tools/sf_editor",
+    "tools/sf_look_preview",
     "tools/sf_headless",
     "tools/sf_demo",
     "tools/sf_ra_extract",
