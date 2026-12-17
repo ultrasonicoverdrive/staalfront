@@ -527,14 +527,30 @@ pub struct GearPhase {
 }
 
 impl GearPhase {
-    /// The phases at fraction `alpha` (clamped to `0..=1`) of the way from the previous to the current
-    /// tick, divided by `scale` (the model's drawn size along its facing: a model drawn twice as large
-    /// turns its wheels half as fast, or they would slip on the ground).
-    pub fn at(&self, alpha: f32, scale: f32) -> [f32; 3] {
+    /// The phases drawn at fraction `alpha` (clamped to `0..=1`) of the way through the current tick:
+    /// `base` (the drawn phases at the end of the previous tick, in the model's own metres) plus this
+    /// tick's step so far divided by `scale` (the model's drawn size along its facing: a model drawn
+    /// twice as large turns its wheels half as fast, or they would slip on the ground). Only the step
+    /// is divided, never the phase driven so far: a zoom that changes `scale` does not turn the wheels
+    /// of a vehicle that stands still.
+    pub fn at(&self, base: [f32; 3], alpha: f32, scale: f32) -> [f32; 3] {
         let a = alpha.clamp(0.0, 1.0);
         let k = if scale > 0.0 { 1.0 / scale } else { 0.0 };
-        std::array::from_fn(|i| (self.prev[i] * (1.0 - a) + self.cur[i] * a) * k)
+        std::array::from_fn(|i| base[i] + (self.cur[i] - self.prev[i]) * a * k)
     }
+
+    /// The drawn phases at the end of this tick, from `base` at its start, at `scale`.
+    fn end(&self, base: [f32; 3], scale: f32) -> [f32; 3] {
+        self.at(base, 1.0, scale).map(crate::gear::wrap_phase)
+    }
+}
+
+/// The drawn state of one unit's gear next to its [`GearPhase`]: the drawn phases at the start of the
+/// tick and the scale it was last drawn at (a `Cell`: the frame build reads the instancer shared).
+#[derive(Clone, Debug)]
+struct GearDrawn {
+    base: [f32; 3],
+    scale: std::cell::Cell<f32>,
 }
 
 /// A unit of the last frame as it was drawn, for the selection feedback
@@ -600,6 +616,8 @@ pub struct Instancer {
     /// The gear phases of the units that have any (WP11.11o), ascending by slot. Empty unless the caller
     /// sets it ([`Instancer::set_gear_phases`]): then every instance has the bottom row (0, 0, 0, 1).
     gear_phases: Vec<GearPhase>,
+    /// By index of `gear_phases`: where each unit's drawn phases stand (see [`GearPhase::at`]).
+    gear_drawn: Vec<GearDrawn>,
     /// The coarsest level of detail whose meshes get their phases (the rest stands still).
     gear_max_lod: u8,
     /// The slots of `motions` rise strictly from first to last (true for the game's entities followed by
@@ -743,6 +761,7 @@ impl Instancer {
             aim: None,
             recoils: Vec::new(),
             gear_phases: Vec::new(),
+            gear_drawn: Vec::new(),
             gear_max_lod: (MAX_LODS - 1) as u8,
             slots_ascending: true,
             shadow_look: sf_data::shadow_look::ShadowLook::embedded(),
@@ -815,13 +834,34 @@ impl Instancer {
     /// The running-gear phases of the units that have any this frame (WP11.11o), in ascending slot
     /// order. A unit not listed has phase 0 everywhere (its gear stands as authored). Replaces the
     /// previous list; give an empty one to stop all gear.
+    ///
+    /// Called once per tick: the drawn phases of a unit move on by the step of the tick that ended, at the
+    /// scale it was last drawn at; a unit seen for the first time starts at its phases at scale 1.
     pub fn set_gear_phases(&mut self, phases: impl IntoIterator<Item = GearPhase>) {
-        self.gear_phases.clear();
+        let (old, old_drawn) = (
+            std::mem::take(&mut self.gear_phases),
+            std::mem::take(&mut self.gear_drawn),
+        );
         self.gear_phases.extend(phases);
         debug_assert!(
             self.gear_phases.windows(2).all(|w| w[0].slot < w[1].slot),
             "gear phases must be in ascending slot order"
         );
+        self.gear_drawn.extend(self.gear_phases.iter().map(|g| {
+            match old.binary_search_by_key(&g.slot, |o| o.slot) {
+                Ok(i) => {
+                    let scale = old_drawn[i].scale.get();
+                    GearDrawn {
+                        base: old[i].end(old_drawn[i].base, scale),
+                        scale: std::cell::Cell::new(scale),
+                    }
+                }
+                Err(_) => GearDrawn {
+                    base: g.prev,
+                    scale: std::cell::Cell::new(1.0),
+                },
+            }
+        }));
     }
 
     /// The coarsest level of detail (0 = finest) whose gear moves; a unit drawn coarser stands still.
@@ -833,7 +873,11 @@ impl Instancer {
     /// The phases of the unit in `slot` at `alpha`, in model metres; zero if it has none.
     fn gear_of(&self, slot: u32, alpha: f32, scale: f32) -> [f32; 3] {
         match self.gear_phases.binary_search_by_key(&slot, |g| g.slot) {
-            Ok(i) => self.gear_phases[i].at(alpha, scale),
+            Ok(i) => {
+                let drawn = &self.gear_drawn[i];
+                drawn.scale.set(scale);
+                self.gear_phases[i].at(drawn.base, alpha, scale)
+            }
             Err(_) => [0.0; 3],
         }
     }
