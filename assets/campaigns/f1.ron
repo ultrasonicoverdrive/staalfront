@@ -1,0 +1,81 @@
+#![enable(implicit_some)]
+// The Meridian Compact campaign (WP10.5a). Format and checks: sf_data::campaign, docs/rules/campaign.md.
+// Titles and unlocks are those of content/campaign.md (Faction 1). `mission: None` means the mission has
+// no playable mission file yet (none has today); a path under assets/ is checked to load as a mission.
+// Paths are relative to the repository root. `planned_unlocks` is for names that have no definition yet;
+// every name of campaign.md exists in unit_defs.ron today, so every list is empty.
+(
+    id: "f1",
+    faction: Meridian,
+    title: "The Meridian Compact",
+    // What the first mission offers before any unlock: the base, the economy basics and the basic infantry.
+    start_roster: ["construction_center", "refinery", "harvester", "rifleman"],
+    missions: [
+        (
+            id: "F1-M01", title: "Ashes at First Light",
+            mission: None,
+            briefing: "content/briefings/F1-M01.fountain",
+            unlocks: ["power_plant", "barracks"],
+        ),
+        (
+            id: "F1-M02", title: "The Silent Relay",
+            mission: None,
+            briefing: "content/briefings/F1-M02.fountain",
+            unlocks: ["engineer", "scout"],
+        ),
+        (
+            id: "F1-M03", title: "The North Road",
+            mission: None,
+            briefing: "content/briefings/F1-M03.fountain",
+            unlocks: ["repair_truck"],
+        ),
+        (
+            id: "F1-M04", title: "Hold the Switchyard",
+            mission: None,
+            briefing: "content/briefings/F1-M04.fountain",
+            unlocks: ["defence_tower"],
+        ),
+        (
+            id: "F1-M05", title: "Paper Wolves",
+            mission: None,
+            briefing: "content/briefings/F1-M05.fountain",
+            unlocks: ["decoy_emplacement"],
+        ),
+        (
+            id: "F1-M06", title: "The Broken Dam",
+            mission: None,
+            briefing: "content/briefings/F1-M06.fountain",
+            unlocks: ["amphibious_transport"],
+        ),
+        (
+            id: "F1-M07", title: "Black Glass",
+            mission: None,
+            briefing: "content/briefings/F1-M07.fountain",
+            unlocks: ["sniper"],
+        ),
+        (
+            id: "F1-M08", title: "The Long Night",
+            mission: None,
+            briefing: "content/briefings/F1-M08.fountain",
+            unlocks: ["heavy_tank", "radar"],
+        ),
+        (
+            id: "F1-M09", title: "The Foundry",
+            mission: None,
+            briefing: "content/briefings/F1-M09.fountain",
+            unlocks: ["siege_artillery", "advanced_defences"],
+        ),
+        (
+            id: "F1-M10", title: "A Quiet Horizon",
+            mission: None,
+            briefing: "content/briefings/F1-M10.fountain",
+            unlocks: [],
+            full_roster: true,
+        ),
+    ],
+    interludes: [
+        (title: "The Missing Manifest", after: "F1-M03"),
+        (title: "Waterline", after: "F1-M06"),
+        (title: "The Archive Key", before: "F1-M10"),
+    ],
+)
