@@ -472,7 +472,7 @@ def main(argv=None):
     ap.add_argument("--run", action="store_true", help="run the commands through scripts/cargo-slot.sh")
     ap.add_argument("--slot", default=os.environ.get("SF_SLOT", "a"), help="cargo-slot.sh slot (a or b)")
     ap.add_argument("-j", "--jobs", type=int, default=2)
-    ap.add_argument("--config", action="append", default=[], help="passed to cargo as --config (repeatable)")
+    ap.add_argument("--config", action="append", default=[], help="passed to cargo as --config (repeatable); not needed since WP0.11, the dev profile is in Cargo.toml")
     ap.add_argument("--metadata", help="read cargo metadata JSON from this file (tests)")
     ap.add_argument("--root", default=None)
     a = ap.parse_args(argv)

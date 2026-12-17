@@ -157,7 +157,38 @@ impl GpuOptions {
 
     /// What the screenshot tests use: software adapter first (lavapipe on
     /// Linux, WARP on Windows), on the backends of [`GpuOptions::test_hardware`].
+    ///
+    /// Local opt-in (WP0.11): `SF_TEST_GPU=hardware` returns
+    /// [`GpuOptions::test_hardware`] instead, to run the GPU tests on the
+    /// machine's own video card. Ignored (with a printed line) when `CI` is
+    /// set; panics together with `SF_UPDATE_GOLDEN`, because goldens are made
+    /// on a software adapter only. The decision is `test_gpu_choice`.
     pub fn software() -> Self {
+        let choice = test_gpu_choice(
+            std::env::var("SF_TEST_GPU").ok().as_deref(),
+            std::env::var_os("CI").is_some(),
+            std::env::var_os("SF_UPDATE_GOLDEN").is_some(),
+        );
+        match choice {
+            TestGpuChoice::Software => {}
+            TestGpuChoice::SoftwareCiIgnoresHardware => {
+                println!("SF_TEST_GPU=hardware ignored: CI is set, the software adapter is used");
+            }
+            TestGpuChoice::Hardware => {
+                println!("SF_TEST_GPU=hardware: the screenshot tests use the machine's own GPU");
+                return Self::test_hardware();
+            }
+            TestGpuChoice::RefuseGolden => panic!(
+                "SF_TEST_GPU=hardware together with SF_UPDATE_GOLDEN: goldens are made on the \
+                 software adapter only; unset SF_TEST_GPU"
+            ),
+        }
+        Self::software_adapter()
+    }
+
+    /// The software-adapter options of [`GpuOptions::software`], without the
+    /// `SF_TEST_GPU` switch.
+    fn software_adapter() -> Self {
         Self {
             backends: Self::test_backends(),
             power_preference: wgpu::PowerPreference::LowPower,
@@ -175,6 +206,36 @@ impl GpuOptions {
             backends: Self::test_backends(),
             ..Self::default()
         }
+    }
+}
+
+/// What [`GpuOptions::software`] does with the `SF_TEST_GPU`, `CI` and
+/// `SF_UPDATE_GOLDEN` environment (WP0.11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TestGpuChoice {
+    /// The software adapter (the default).
+    Software,
+    /// `SF_TEST_GPU=hardware` was set but `CI` is too: software, with a note.
+    SoftwareCiIgnoresHardware,
+    /// `SF_TEST_GPU=hardware` locally: the machine's own GPU.
+    Hardware,
+    /// `SF_TEST_GPU=hardware` with `SF_UPDATE_GOLDEN`: refused.
+    RefuseGolden,
+}
+
+/// The decision of [`GpuOptions::software`], from the value of `SF_TEST_GPU`
+/// and whether `CI` and `SF_UPDATE_GOLDEN` are set. Any value other than
+/// `hardware` keeps the software adapter. CI wins over the golden refusal:
+/// in CI the variable is ignored entirely.
+pub(crate) fn test_gpu_choice(sf_test_gpu: Option<&str>, ci: bool, update_golden: bool) -> TestGpuChoice {
+    if sf_test_gpu != Some("hardware") {
+        TestGpuChoice::Software
+    } else if ci {
+        TestGpuChoice::SoftwareCiIgnoresHardware
+    } else if update_golden {
+        TestGpuChoice::RefuseGolden
+    } else {
+        TestGpuChoice::Hardware
     }
 }
 
@@ -326,6 +387,34 @@ pub(crate) fn trace(step: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sf_test_gpu_choice() {
+        use super::{test_gpu_choice as c, TestGpuChoice as T};
+        // Unset or any other value: software, whatever CI and the golden flag say.
+        for ci in [false, true] {
+            for gold in [false, true] {
+                assert_eq!(c(None, ci, gold), T::Software);
+                assert_eq!(c(Some("software"), ci, gold), T::Software);
+                assert_eq!(c(Some("Hardware"), ci, gold), T::Software);
+                assert_eq!(c(Some(""), ci, gold), T::Software);
+            }
+        }
+        // `hardware`: CI ignores it, a golden update refuses it, else the own GPU.
+        assert_eq!(c(Some("hardware"), true, false), T::SoftwareCiIgnoresHardware);
+        assert_eq!(c(Some("hardware"), true, true), T::SoftwareCiIgnoresHardware);
+        assert_eq!(c(Some("hardware"), false, true), T::RefuseGolden);
+        assert_eq!(c(Some("hardware"), false, false), T::Hardware);
+    }
+
+    #[test]
+    fn software_options_are_the_software_adapter() {
+        // The default path of `software()` (no SF_TEST_GPU in the test env):
+        // a forced fallback adapter, never the own GPU.
+        let o = GpuOptions::software_adapter();
+        assert!(o.force_fallback);
+        assert!(!GpuOptions::test_hardware().force_fallback);
+    }
+
     #[test]
     fn test_backends_never_include_gl() {
         use wgpu::Backends as B;
