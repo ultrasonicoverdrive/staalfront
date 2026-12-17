@@ -4569,5 +4569,11 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
   3538 / 890 / 216, 2640 / 568 / 180, 2462 / 574 / 96, 2356 / 576 / 260, budget 4000 / 1200 / 300. Team share at level 0
   0.143, 0.155, 0.118, 0.114, 0.150 and 0.112 (gunboat); none on the neutral models. Eight `set_v6` files re-pinned; the other
   eight files are unchanged.
-* **Gaps.** See `docs/rules/vehicle_kit.md`. The two heavy tanks of the base branch exceed the checker's team-mask limit
-  (18 %) and keep `tests/vehicles.rs` `every_file_passes_the_checker...` red; not touched here.
+* **Round 2.** Light transport rebuilt as the concept's armoured APC, gunboat with a raked bow, forecastle sheer, flared
+  deckhouse, bridge and aft gun on the house; rounded hood crowns on the repair and supply trucks, a faceted narrow hood on
+  the transport truck. Triangles now 3116 / 646 / 248 (light transport), 3510 / 796 / 284 and 3456 / 766 / 286 (repair
+  trucks), 3550 / 902 / 216 (transport truck), 2686 / 590 / 190 (supply truck), 2332 / 654 / 152 (gunboat); team share
+  0.102 (light transport), 0.107 and 0.104 (repair trucks), 0.134 (transport truck), 0.110 (gunboat). The heavy tanks pass
+  the checker since the WP11.12j2 fix round (merged in).
+* **Gaps.** See `docs/rules/vehicle_kit.md`: amphibious transport and ferry not reworked in round 2; the gunboat still
+  long and low.

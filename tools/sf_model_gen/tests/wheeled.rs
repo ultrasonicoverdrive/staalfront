@@ -142,13 +142,13 @@ fn every_model_keeps_the_node_tree_and_the_anchors_of_set_v5() {
 fn the_models_are_inside_the_triangle_budget_and_pinned() {
     let (b0, b1, b2) = kit().budget;
     let pins: [(&str, [usize; 3]); 8] = [
-        ("meridian_light_transport", [3320, 824, 264]),
+        ("meridian_light_transport", [3116, 646, 248]),
         ("meridian_amphibious_transport", [3544, 784, 150]),
-        ("meridian_repair_truck", [3464, 774, 274]),
-        ("veyran_repair_truck", [3444, 754, 286]),
-        ("veyran_transport_truck", [3538, 890, 216]),
-        ("neutral_supply_truck", [2640, 568, 180]),
-        ("veyran_gunboat", [2462, 574, 96]),
+        ("meridian_repair_truck", [3510, 796, 284]),
+        ("veyran_repair_truck", [3456, 766, 286]),
+        ("veyran_transport_truck", [3550, 902, 216]),
+        ("neutral_supply_truck", [2686, 590, 190]),
+        ("veyran_gunboat", [2332, 654, 152]),
         ("neutral_ferry", [2356, 576, 260]),
     ];
     for (stem, want) in pins {
@@ -266,12 +266,18 @@ fn the_layout_numbers_of_the_file_are_these() {
         d(&[
             ("deck", 1000),
             ("cab_roof", 2150),
-            ("tub_back", -2750),
-            ("tub_front", -250),
-            ("tub_top", 1750),
-            ("cab_back", -250),
-            ("cab_front", 1700),
-            ("bonnet_front", 2800)
+            ("back", -2750),
+            ("nose", 2800),
+            ("belt_low", 1300),
+            ("belt_high", 1700),
+            ("hood_front", 2560),
+            ("screen_base", 1550),
+            ("screen_top", 1150),
+            ("low_half", 820),
+            ("belt_half", 1100),
+            ("roof_half", 900),
+            ("cab_back", -300),
+            ("ring_x", 350)
         ])
     );
     assert_eq!(
@@ -336,8 +342,18 @@ fn the_layout_numbers_of_the_file_are_these() {
             ("deck_half_z", 2450),
             ("stern_x", -9000),
             ("bridge_x", -300),
-            ("mast_h", 2000),
-            ("aft_x", -5600)
+            ("mast_h", 1450),
+            ("aft_x", -2500),
+            ("fc_x", 4900),
+            ("fc_h", 650),
+            ("rake", 400),
+            ("bulwark_h", 250),
+            ("house_back", 3000),
+            ("house_front", 1100),
+            ("house_half_z", 1950),
+            ("house_h", 1100),
+            ("bridge_dx", 200),
+            ("bridge_h", 850)
         ])
     );
     assert_eq!(
@@ -360,15 +376,15 @@ fn the_layout_numbers_of_the_file_are_these() {
     let st = |s: &str, g: &str| k.hull(s).stripes(g).to_vec();
     assert_eq!(
         st("meridian_light_transport", "bonnet"),
-        [(1950, 2250), (2350, 2650)]
+        [(1750, 1900), (2050, 2200)]
     );
-    assert_eq!(st("meridian_light_transport", "roof"), [(300, 600)]);
+    assert_eq!(st("meridian_light_transport", "roof"), [(800, 950)]);
     assert_eq!(
         st("meridian_light_transport", "floor"),
-        [(-2500, -2200), (-1700, -1400)]
+        [(-2300, -2100), (-1500, -1300)]
     );
-    assert_eq!(st("meridian_light_transport", "side"), [(-2300, -1900)]);
-    assert_eq!(st("meridian_light_transport", "cab_side"), [(250, 550)]);
+    assert_eq!(st("meridian_light_transport", "side"), [(-520, -340)]);
+    assert_eq!(st("meridian_light_transport", "cab_side"), [(-260, -180)]);
     assert_eq!(st("meridian_amphibious_transport", "bow"), [(2750, 3050)]);
     assert_eq!(
         st("meridian_amphibious_transport", "roof"),
@@ -415,15 +431,18 @@ fn the_layout_numbers_of_the_file_are_these() {
         st("veyran_gunboat", "deck"),
         [
             (-8700, -8400),
-            (-4400, -4100),
-            (-3800, -3500),
+            (-5800, -5500),
+            (-5200, -4900),
             (2200, 2500),
-            (2900, 3200),
-            (5200, 5500),
-            (5900, 6200)
+            (2900, 3200)
         ]
     );
-    assert_eq!(st("veyran_gunboat", "bridge"), [(200, 450), (700, 950)]);
+    assert_eq!(st("veyran_gunboat", "bow"), [(6000, 6300), (6700, 7000)]);
+    assert_eq!(st("veyran_gunboat", "bridge"), [(-400, -150), (50, 300)]);
+    assert_eq!(
+        st("veyran_gunboat", "house"),
+        [(-2300, -2050), (-1700, -1450)]
+    );
     assert_eq!(st("veyran_gunboat", "turret"), [(-500, -250), (0, 250)]);
     assert_eq!(st("veyran_gunboat", "side"), [(-7600, -7340), (2600, 2860)]);
     let g = k.hull("veyran_gunboat");
@@ -547,7 +566,7 @@ fn every_model_has_tinted_glass_in_the_first_two_levels() {
         ("veyran_repair_truck", 48, 48),
         ("veyran_transport_truck", 144, 48),
         ("neutral_supply_truck", 48, 48),
-        ("veyran_gunboat", 140, 96),
+        ("veyran_gunboat", 116, 72),
         ("neutral_ferry", 248, 72),
     ];
     for (stem, g0, g1) in want {
@@ -670,7 +689,7 @@ fn a_bad_hull_look_is_refused_with_the_field_named() {
     let t = text.as_str();
     let err = |bad: String| VehicleConfig::parse(&bad).unwrap_err();
     // A stripe wider than 1.2 m (G-C1).
-    let e = err(replace(t, "(1950, 2250)", "(1950, 3500)"));
+    let e = err(replace(t, "(1750, 1900)", "(1750, 3500)"));
     assert!(
         e.contains("hulls.meridian_light_transport.stripes.bonnet"),
         "{e}"

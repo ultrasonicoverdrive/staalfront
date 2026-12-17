@@ -17,3 +17,6 @@ amphibious transport with its open hold, the repair trucks with a crane, locker 
 with its box body, the supply truck with its wooden stake body, the gunboat with two gun mounts, a two-tier bridge and mast,
 the ferry with a wooden deck, a ramp at each end and a wheelhouse.
 Gaps: see "Known gaps" in `docs/rules/vehicle_kit.md` (WP11.12k section).
+
+Round 2 (17-12-2026): the light transport, the gunboat, both repair trucks, the transport truck and the supply truck
+were rendered again from the round-2 files; the amphibious transport and the ferry are the round-1 pictures (unchanged).

@@ -118,131 +118,205 @@ fn mast(lod: Lod, at: [i32; 3], h: i32, radar: bool) -> Mesh {
 
 // ---- The gunboat -----------------------------------------------------------------------------
 
+/// The gunboat after its concept: a hull with a raked bow and a raised forecastle (its sheer), a flared deckhouse
+/// over the middle with the bridge on top (a sloped front of windows, side windows), a lattice mast with the radar,
+/// the forward turret on the main deck and the aft gun house on the deckhouse roof, rails, bollards, a life raft,
+/// diagonal team bands down the hull and the deckhouse and a crimson band at the transom. The layout numbers are the
+/// `dims` of the file.
 fn gunboat(b: &Builder) -> Vec<Node> {
     let (k, lod, l) = (b.k, b.lod, b.look);
-    let deck = l.dim("deck");
-    let hz = l.dim("deck_half_z");
-    // The hull: the wedge of its length with the pointed bow; the waterline band is the dark paint.
+    let d = |n: &str| l.dim(n);
+    let deck = d("deck");
+    let hz = d("deck_half_z");
+    // The hull: narrow at the waterline and flaring out to the deck, the bow raked (each ring further forward than
+    // the one under it); the waterline band is the dark paint.
     let hull_rings = vec![
-        (wedge(8200, 5000, 3600, 1000), -450),
-        (wedge(8800, 5400, 3500, 1500), 0),
-        (wedge(9000, 5600, 3400, 2300), 900),
+        (wedge(8200, 4600, 3000, 1000), -450),
+        (wedge(8800, 5000, 3300, 1500), 0),
+        (wedge(9000, 5400, 3400, 2300), 900),
         (wedge(9000, 5600, 3400, hz), deck),
     ];
     let mut hull = b.lofted(hull_rings, &[PAINT2, PAINT, PAINT], Some(PAINT));
-    // Thin worn team stripes across the foredeck and the afterdeck, each up to the narrowing bow.
-    let stern = l.dim("stern_x");
+    // The forecastle: the deck forward of `fc_x` rises `fc_h` towards a bow that rakes further out (the sheer).
+    let (fc_x, fc_h) = (d("fc_x"), d("fc_h"));
+    let fore = |x0: i32, bow: i32, half: i32| -> Vec<[i32; 2]> {
+        vec![
+            [x0, -half],
+            [5600, -half],
+            [bow, -half / 2],
+            [bow, half / 2],
+            [5600, half],
+            [x0, half],
+        ]
+    };
+    let fc_top = deck + fc_h;
+    hull.add(b.lofted(
+        vec![
+            (fore(fc_x, 9000, hz), deck),
+            (fore(fc_x + 900, 9000 + d("rake"), hz + 30), fc_top),
+        ],
+        &[PAINT],
+        Some(PAINT),
+    ));
+    // The bulwark along the foredeck: a solid plate on each side whose top climbs from the main deck to the
+    // forecastle, so the side reads as one sheer line from the bridge to the bow.
+    let bw = d("bulwark_h");
+    hull.add(both_sides(extrude_z1(
+        &[
+            [1900, deck],
+            [fc_x + 900, deck],
+            [fc_x + 900, fc_top + bw],
+            [1900, deck + bw],
+        ],
+        hz - 60,
+        hz,
+        PAINT,
+    )));
+    // Thin worn team stripes across the main deck, and across the forecastle.
+    let stern = d("stern_x");
     let edge = |x: i32| hz - (x - 5600).max(0) * (hz / 2) / 3400;
     for (x0, x1) in lod_stripes(l.stripes("deck"), lod) {
         let half = edge(x1) - 220;
         hull.add(team_strip([x0, deck, -half], [x1, deck + 16, half], lod));
     }
+    for (x0, x1) in lod_stripes(l.stripes("bow"), lod) {
+        let half = edge(x1) - 220;
+        hull.add(team_strip(
+            [x0, fc_top, -half],
+            [x1, fc_top + 16, half],
+            lod,
+        ));
+    }
     // Deck plates and hatches.
     if lod.has(0) {
-        for (x, z) in [(-4600, 900), (-4600, -900), (1000, 800), (7600, 0)] {
-            hull.add(hatch([x, deck, z], 280, 8, PAINT2));
+        for (x, y, z) in [(-6400, deck, 900), (-6400, deck, -900), (7600, fc_top, 0)] {
+            hull.add(hatch([x, y, z], 280, 8, PAINT2));
         }
         hull.add(plates::armour_plate(
             k,
             lod,
-            [6600, deck, -420],
-            [7300, deck + 50, 420],
+            [6600, fc_top, -420],
+            [7300, fc_top + 50, 420],
             PAINT2,
         ));
-        for i in 0..4 {
+        for i in 0..3 {
             hull.add(seam_top(
-                [2200 + i * 700, deck, -900],
-                [2200 + i * 700, deck, 900],
+                [2400 + i * 700, deck, -900],
+                [2400 + i * 700, deck, 900],
                 30,
                 10,
                 METAL,
             ));
         }
     }
-    // The bridge: two tiers, a sloped front, a deep window band on both, a roof with a searchlight and a mast.
-    let bx = l.dim("bridge_x");
-    let (t1, t2) = (deck + 700, deck + 1300);
-    let tiers = if lod.has(1) {
+    // The deckhouse: a long faceted house over the middle whose walls lean in to its roof.
+    let bx = d("bridge_x");
+    let house_y = deck + d("house_h");
+    let (h_back, h_front, h_nose, h_half) =
+        (d("house_back"), d("house_front"), 800, d("house_half_z"));
+    let house = vec![
+        (wedge(h_back, h_front, h_nose, h_half), deck),
+        (
+            wedge(h_back - 50, h_front - 200, h_nose - 100, h_half - 220),
+            house_y,
+        ),
+    ];
+    hull.add(loft(&house, &[PAINT], Some(PAINT), None).moved([bx, 0, 0]));
+    // The bridge on the house's forward half: a sloped front, a roof.
+    let (br_x, br_top) = (bx + d("bridge_dx"), house_y + d("bridge_h"));
+    let bridge = if lod.has(1) {
         vec![
-            (wedge(1700, 800, 800, 1500), deck),
-            (wedge(1700, 800, 800, 1500), t1),
-            (wedge(1250, 520, 650, 1050), t2),
+            (wedge(1500, 700, 700, 1350), house_y),
+            (wedge(1450, 650, 650, 1300), house_y + 120),
+            (wedge(1350, 500, 550, 1150), br_top),
         ]
     } else {
         vec![
-            (wedge(1700, 800, 800, 1500), deck),
-            (wedge(1250, 520, 650, 1050), t2),
+            (wedge(1500, 700, 700, 1350), house_y),
+            (wedge(1350, 500, 550, 1150), br_top),
         ]
     };
-    let bands = vec![PAINT; tiers.len() - 1];
-    hull.add(loft(&tiers, &bands, Some(PAINT), None).moved([bx, 0, 0]));
-    // Tinted windows: a band round the lower tier front and sides, a second round the upper tier.
-    let wf = |x: i32, y: (i32, i32), z: (i32, i32)| window_x(Style::Angular, lod, x, y, z);
-    hull.add(wf(bx + 1600, (deck + 250, deck + 620), (-620, -60)));
-    hull.add(wf(bx + 1600, (deck + 250, deck + 620), (60, 620)));
+    let bands = vec![PAINT; bridge.len() - 1];
+    hull.add(loft(&bridge, &bands, Some(PAINT), None).moved([br_x, 0, 0]));
+    // Tinted windows: two panes in the bridge's sloped front, a row down each side of the bridge and of the house.
+    let front = ((br_x + 1400, house_y + 120), (br_x + 1050, br_top));
+    let (wy0, wy1) = (house_y + 260, br_top - 110);
+    hull.add(b.slope_pane(front, (wy0, wy1), (-560, -40)));
+    hull.add(b.slope_pane(front, (wy0, wy1), (40, 560)));
     hull.add(both_sides(window_z(
         Style::Angular,
         lod,
-        1500,
-        (bx - 1400, bx + 500),
-        (deck + 250, deck + 620),
+        1250,
+        (br_x - 1000, br_x + 450),
+        (wy0, wy1 - 40),
     )));
-    hull.add(wf(bx + 1170, (t1 + 120, t2 - 100), (-480, -40)));
-    hull.add(wf(bx + 1170, (t1 + 120, t2 - 100), (40, 480)));
     hull.add(both_sides(window_z(
         Style::Angular,
         lod,
-        1050,
-        (bx - 950, bx + 420),
-        (t1 + 120, t2 - 120),
+        h_half - 110,
+        (bx + h_front - 900, bx + h_front - 200),
+        (deck + 400, deck + 680),
     )));
-    // A door in the lower tier's side with a porthole, as in the concept.
+    // A door in the house's side with a porthole, as in the concept.
     if lod.has(0) {
+        let dz = h_half - 120;
         hull.add(both_sides(plain_box(
-            [bx + 600, deck + 40, 1500],
-            [bx + 1100, deck + 620, 1514],
+            [bx - 300, deck + 40, dz],
+            [bx + 200, deck + 720, dz + 14],
             METAL,
         )));
         hull.add(both_sides(
             lathe_z(&[(70, 0), (70, 24)], 8, &[METAL], Some(PAINT), None)
                 .toned(520)
-                .moved([bx + 850, deck + 420, 1514]),
+                .moved([bx - 50, deck + 500, dz + 14]),
         ));
     }
-    let roof = t2;
-    // Team: a band across each tier's roof, diagonal bands down the lower tier's side.
+    // Team: bands across the bridge roof, diagonal bands down the house's side.
     for (x0, x1) in lod_stripes(l.stripes("bridge"), lod) {
         hull.add(team_strip(
-            [bx + x0, roof, -640],
-            [bx + x1, roof + 16, 640],
+            [br_x + x0, br_top, -640],
+            [br_x + x1, br_top + 16, 640],
             lod,
         ));
     }
-    // The roof: a searchlight on a pedestal, a funnel-like vent, antennas and the mast.
+    for (x0, x1) in l.stripes("house") {
+        hull.add(both_sides(super::tracked::side_band(
+            lod,
+            (bx + x0, x1 - x0, 420),
+            (deck + 60, house_y - 80),
+            h_half - 100,
+        )));
+    }
+    // The bridge roof: a searchlight, the radar mast and the antennas.
     if lod.has(0) {
         hull.add(
             lathe(&[(110, 0), (110, 200)], 8, &[METAL], Some(METAL), None).moved([
-                bx + 650,
-                roof,
+                br_x + 650,
+                br_top,
                 0,
             ]),
         );
         hull.add(
             lathe_x(&[(170, 0), (190, 260)], 8, &[METAL], Some(ACCENT), None).moved([
-                bx + 650,
-                roof + 330,
+                br_x + 650,
+                br_top + 330,
                 0,
             ]),
         );
     }
-    hull.add(mast(lod, [bx - 250, roof, 0], l.dim("mast_h"), true));
-    hull.add(stowage::antenna(k, lod, [bx - 900, roof, 480], 1500));
-    hull.add(stowage::antenna(k, lod, [bx - 900, roof, -480], 1000));
-    // A crate and a life raft on the bridge's side, a vent box on the afterdeck, a ladder.
+    hull.add(mast(lod, [br_x - 250, br_top, 0], d("mast_h"), true));
+    hull.add(stowage::antenna(k, lod, [br_x - 900, br_top, 480], 1300));
+    hull.add(stowage::antenna(
+        k,
+        lod,
+        [bx + h_front - 300, house_y, -1000],
+        900,
+    ));
+    // A crate and the life raft (a white capsule) on the house roof beside the bridge, a rail round the aft roof.
     if lod.has(1) {
         hull.add(plain_box(
-            [bx - 900, deck + 750, 1500],
-            [bx - 450, deck + 1150, 1760],
+            [br_x - 1400, house_y, 1000],
+            [br_x - 950, house_y + 400, 1350],
             STOWAGE,
         ));
         hull.add(
@@ -253,14 +327,25 @@ fn gunboat(b: &Builder) -> Vec<Node> {
                 Some(PAINT),
                 Some(PAINT),
             )
-            .moved([bx + 300, deck + 520, 1780]),
+            .moved([br_x - 2600, house_y + 270, 1200]),
         );
     }
-    // The aft mount: a faceted gun house on its platform with a short fixed barrel.
-    let ax = l.dim("aft_x");
-    hull.add(gun_house(lod, [ax, deck, 0], 640, 520));
+    if lod.has(0) {
+        for s in [-1, 1] {
+            hull.add(railing(
+                [bx - h_back + 150, house_y, s * (h_half - 300)],
+                [br_x - 1600, house_y, s * (h_half - 300)],
+                420,
+                5,
+                METAL,
+            ));
+        }
+    }
+    // The aft gun: a faceted gun house on the house roof with a short barrel, turned to cover the stern.
+    let ax = d("aft_x");
+    let mut aft = gun_house(lod, [0, 0, 0], 600, 500);
     if lod.has(1) {
-        hull.add(
+        aft.add(
             lathe_x(
                 &[(100, 0), (100, 900), (130, 960), (130, 1200)],
                 lod.segs(8),
@@ -268,36 +353,47 @@ fn gunboat(b: &Builder) -> Vec<Node> {
                 Some(METAL),
                 None,
             )
-            .moved([ax + 400, deck + 470, 0]),
+            .moved([380, 450, 0]),
         );
     }
-    // A box on the afterdeck (the engine hatch), bollards, rails, anchor winch, a crimson band at the transom.
+    hull.add(aft.turned_y(2).moved([ax, house_y, 0]));
+    // The afterdeck: the engine hatch, bollards, rails; the anchor winch on the forecastle; a crimson transom band.
     if lod.has(0) {
         hull.add(plain_box(
             [-8000, deck, -700],
-            [-6700, deck + 380, 700],
+            [-6900, deck + 380, 700],
             PAINT2,
         ));
-        for (x0, x1) in [(-8600, -5200), (2000, 5400)] {
+        for (x0, x1, y) in [(-8600, bx - h_back - 300, deck)] {
             for s in [-1, 1] {
                 hull.add(railing(
-                    [x0, deck, s * (hz - 70)],
-                    [x1, deck, s * (hz - 70)],
+                    [x0, y, s * (hz - 70)],
+                    [x1, y, s * (hz - 70)],
                     500,
-                    9,
+                    7,
                     METAL,
                 ));
             }
         }
-        let xs = [-8800, -6000, 1600, 5200];
+        for s in [-1, 1] {
+            hull.add(railing(
+                [fc_x + 1000, fc_top + bw, s * (hz - 30)],
+                [5500, fc_top + bw, s * (hz - 30)],
+                400,
+                2,
+                METAL,
+            ));
+        }
+        let xs = [-8800, -6000, 1600];
         hull.add(bollards(lod, &xs, deck, hz - 200));
         hull.add(bollards(lod, &xs, deck, -hz + 200));
         hull.add(
-            lathe(&[(220, 0), (220, 360)], 8, &[METAL], Some(PAINT2), None).moved([6200, deck, 0]),
+            lathe(&[(220, 0), (220, 360)], 8, &[METAL], Some(PAINT2), None)
+                .moved([6200, fc_top, 0]),
         );
         hull.add(plain_box(
-            [7000, deck, -300],
-            [7500, deck + 240, 300],
+            [7000, fc_top, -300],
+            [7500, fc_top + 240, 300],
             METAL,
         ));
     }

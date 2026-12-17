@@ -203,11 +203,21 @@ set v5 twin (`hull > turret > barrel`; the turret and barrel of the wheeled mode
   amphibious 100 : 45 : 57, repair trucks 100 : 42 : 59, transport truck 100 : 45 : 60, supply truck 100 : 42 : 39, three
   wheels a side (the supply truck two); gunboat 100 : 27 : 29 with the turret at 220 per mille and the barrel at 150, ferry
   100 : 40 : 26. Estimates from three-quarter pictures, held to 5 per cent.
-* **Known gaps.** The light-transport bonnet is longer than the concept's short sloped nose; the gunboat's hull is flat (no
-  sheer or flare) and its deck stripes are heavy compared with the concept's diagonal bands; the gunboat's aft gun house is
-  fixed to the hull (only the forward gun is the `turret` node); the ferry's hull sides and ramps are simplified (straight
-  bulwark, no hull curve); the truck hoods are boxier than the concept's rounded ones; the neutral supply truck has no
-  tarp load of its own colour (a neutral model has no second brown). The two heavy tanks fail the checker's `team-mask` rule
-  (20.1 % and 19.6 % of the visible texels against the limit 18 % of G-C1) in `tests/vehicles.rs`
-  `every_file_passes_the_checker...`: they are the tanks of WP11.12h, unchanged here (their files are byte for byte those
-  of the base branch); they need their stripes thinned in the PR that owns them.
+* **Round 2 (17-12-2026).** The light transport is now the concept's armoured 6x6 APC: one hull of sloped plates
+  (lower plates out to a vertical belt over the wheels, upper plates in to the roof), a short sloped nose with a grille
+  guard, an open troop bay with benches and a roll cage behind the cab, a ring-mounted machine gun with a shield, vision
+  slits, a door and stowage; its numbers are `dims` `back`, `nose`, `belt_low`, `belt_high`, `hood_front`, `screen_base`,
+  `screen_top`, `low_half`, `belt_half`, `roof_half`, `cab_back`, `ring_x`. The gunboat has a raked bow, a raised
+  forecastle with a bulwark whose top climbs to it (the sheer: `fc_x`, `fc_h`, `rake`, `bulwark_h`), a flared deckhouse
+  (`house_*`) with the bridge on it (`bridge_dx`, `bridge_h`; sloped front of windows, side windows), the radar mast, the
+  aft gun house on the deckhouse roof facing aft (`aft_x`), the life raft and diagonal team bands on the deckhouse side
+  (`stripes.house`) and stripes on the forecastle (`stripes.bow`). The repair trucks and the neutral supply truck have a
+  rounded crown on the hood (`Builder::crowned_hood`: a half-round crown and nose over the fender line); the Veyran
+  transport truck's hood folds in facets to a narrow top. The sheets still hold: the measure reads 5796 x 3175 x 2522 mm
+  (light transport) and 18430 x 5250 x 4960 mm (gunboat, turret at 207 and barrel at 147 per mille), inside 5 per cent.
+  The gunboat's mask has no growth (`team_grow_mm: Some(0)`, from the WP11.12j2 fix round).
+* **Known gaps.** The amphibious transport and the ferry are unchanged in round 2 (no silhouette work on them); the
+  gunboat's hull is still long and low beside the concept's chunkier picture (the set v5 turret node [4000, 1400, 0] fixes
+  the main deck height); the gunboat's aft gun house is fixed to the hull (only the forward gun is the `turret` node); the
+  hood stripes of the rounded hoods are flat strips over the crown; the neutral supply truck has no tarp load of its own
+  colour (a neutral model has no second brown).

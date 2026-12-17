@@ -171,6 +171,53 @@ impl Builder<'_> {
         ring(self.style, back, front, hz, self.c(c))
     }
 
+    /// A crowned truck hood from the cab's front to `front`: the lower body out to `hz` over the wheels, then a crown
+    /// that rounds in over the last 140 mm to `top_hz` at `top` (Meridian and the neutral truck rounded, Veyran in
+    /// facets), its nose pulled back as it rises. The far level keeps the foot and the top.
+    pub(super) fn crowned_hood(
+        &self,
+        cab_front: i32,
+        front: i32,
+        hz: i32,
+        top_hz: i32,
+        top: i32,
+    ) -> Mesh {
+        let deck = 1000;
+        if self.style == Style::Round {
+            // Rounded: the body up to the fenders' line, then a half-round crown along the hood whose front is a
+            // rounded nose.
+            let shoulder = top - top_hz / 2;
+            let rings: Rings = vec![
+                (self.ring(-cab_front, front - 60, hz - 80, 220), 800),
+                (self.ring(-cab_front, front, hz, 240), deck + 100),
+                (self.ring(-cab_front, front - 40, hz - 40, 280), shoulder),
+            ];
+            let mut m = self.lofted(rings, &[PAINT, PAINT], Some(PAINT));
+            let r = top_hz;
+            m.add(
+                lathe_x(
+                    &[(r, 0), (r, front - 140 - cab_front)],
+                    self.lod.segs(16),
+                    &[PAINT],
+                    Some(PAINT),
+                    None,
+                )
+                .moved([cab_front, top - r, 0]),
+            );
+            return m;
+        }
+        let rings: Rings = vec![
+            (self.ring(-cab_front, front - 60, hz - 80, 220), 800),
+            (self.ring(-cab_front, front, hz, 240), deck + 100),
+            (
+                self.ring(-cab_front, front - 110, (hz + top_hz) / 2 + 40, 300),
+                top - 140,
+            ),
+            (self.ring(-cab_front, front - 260, top_hz, 360), top),
+        ];
+        self.lofted(rings, &[PAINT, PAINT, PAINT], Some(PAINT))
+    }
+
     /// A glass slab of the style (`pts` in the `XY` plane across `z0..z1`).
     pub(super) fn glass(&self, pts: &[[i32; 2]], z0: i32, z1: i32) -> Mesh {
         let style = if self.neutral {
@@ -441,196 +488,218 @@ impl Builder<'_> {
 
     // ---- Meridian light transport ---------------------------------------------------------
 
-    /// A six-wheeled armoured carrier after its concept: a long bonnet with a louvred grille and a bumper, a short cab
-    /// with two sloped windscreen panes and a door, an open troop tub behind with a roll hoop, benches, stowage and a
-    /// pintle machine gun on a ring over the cab.
+    /// A six-wheeled armoured personnel carrier after its concept: one welded hull of sloped plates all round (the lower
+    /// plates lean out to a vertical belt over the wheels, the upper ones lean in to the roof), a short sloped nose with
+    /// a grille guard and caged headlights, a hood that rises to two armoured windscreen panes under visor flaps, vision
+    /// slits and a door in the belt, an open troop bay behind the cab with benches and a roll cage, a ring-mounted
+    /// machine gun with a shield over the cab and stowage on the flanks. The layout numbers are the `dims` of the file.
     pub(super) fn light_transport(&mut self) -> Mesh {
         let (k, lod) = (self.k, self.lod);
         let l = self.look;
-        let (deck, roof) = (l.dim("deck"), l.dim("cab_roof"));
-        let (tub_back, tub_front) = (l.dim("tub_back"), l.dim("tub_front"));
-        let (cab_back, cab_front) = (l.dim("cab_back"), l.dim("cab_front"));
-        let bonnet_front = l.dim("bonnet_front");
-        let tub_top = l.dim("tub_top");
-        let mut hull = both_sides(self.tyres(&l.axles));
-        // The frame between the wheels.
-        hull.add(plain_box(
-            [tub_back - 100, 560, -780],
-            [bonnet_front, 820, 780],
-            PAINT2,
-        ));
-        hull.add(both_sides(self.fenders(&l.axles, 90)));
-        // The bonnet: a rounded body that falls away towards the nose.
-        let bon = |inset: i32| -> Rings {
-            vec![
-                (
-                    self.ring(-cab_front, bonnet_front - 40, 880 - inset, 220),
-                    760,
-                ),
-                (
-                    self.ring(-cab_front, bonnet_front, 1000 - inset, 240),
-                    deck + 40,
-                ),
-                (
-                    self.ring(-cab_front, bonnet_front - 160, 900 - inset, 260),
-                    1560,
-                ),
-            ]
-        };
-        hull.add(self.lofted(bon(0), &[PAINT, PAINT], Some(PAINT)));
-        // The cab: vertical sides, a windscreen that leans back, a flat roof.
-        let cab: Rings = vec![
-            (self.ring(-cab_back, cab_front, 1060, 300), deck),
-            (self.ring(-cab_back, cab_front, 1060, 300), 1560),
-            (self.ring(-cab_back - 40, cab_front - 330, 900, 300), roof),
-        ];
-        hull.add(self.lofted(cab, &[PAINT, PAINT], Some(PAINT)));
-        // The tub: an open box with walls that lean in, an inner wall and a floor.
-        let tub = |inset: i32, y: i32| -> Vec<[i32; 2]> {
-            let t = (y - 700) * 1000 / (tub_top - 700);
-            let hz = 1060 - 110 * t / 1000 - inset;
-            let hx = (tub_front - tub_back) / 2 - inset;
+        let d = |n: &str| l.dim(n);
+        let (deck, roof) = (d("deck"), d("cab_roof"));
+        let (back, nose) = (d("back"), d("nose"));
+        let (belt_lo, belt_hi) = (d("belt_low"), d("belt_high"));
+        let (hood_front, screen_base, screen_top) =
+            (d("hood_front"), d("screen_base"), d("screen_top"));
+        let (low_half, belt_half, roof_half) = (d("low_half"), d("belt_half"), d("roof_half"));
+        let cab_back = d("cab_back");
+        // A plate ring from `x0` to `x1`, `hz` half wide (eight corners; four in the far level).
+        let plate = |x0: i32, x1: i32, hz: i32, c: i32| -> Vec<[i32; 2]> {
             shifted(
-                &chamfer_rect(hx, hz, self.c(if inset == 0 { 200 } else { 120 })),
-                (tub_front + tub_back) / 2,
+                &chamfer_rect((x1 - x0) / 2, hz, self.c(c)),
+                (x0 + x1) / 2,
                 0,
             )
         };
-        let ys: Vec<i32> = if lod.has(1) {
-            vec![700, 1060, tub_top]
-        } else {
-            vec![700, tub_top]
-        };
-        let outer: Rings = ys.iter().map(|&y| (tub(0, y), y)).collect();
-        hull.add(loft(&outer, &vec![PAINT; outer.len() - 1], None, None));
-        hull.add(frame(
-            &tub(0, tub_top),
-            &tub(110, tub_top),
-            tub_top - 50,
-            tub_top,
+        let mut hull = both_sides(self.tyres(&l.axles));
+        // The frame between the wheels.
+        hull.add(plain_box(
+            [back + 100, 560, -760],
+            [nose - 100, 820, 760],
             PAINT2,
         ));
+        // The hull: the lower plates out to the belt, the belt, the nose plate and the hood, the windscreen plate and
+        // the inward-leaning upper sides, open on top (the cab roof is the rim, below).
+        let rings: Rings = vec![
+            (plate(back + 80, nose - 120, low_half, 160), 650),
+            (plate(back, nose, belt_half, 200), belt_lo),
+            (plate(back, hood_front, belt_half, 200), belt_lo + 200),
+            (plate(back, screen_base, belt_half, 200), belt_hi),
+            (plate(back + 60, screen_top, roof_half, 180), roof),
+        ];
+        let bands = vec![PAINT; rings.len() - 1];
         if lod.has(1) {
-            let inner: Rings = [1000, tub_top - 50]
-                .iter()
-                .map(|&y| (tub(110, y), y))
-                .collect();
+            hull.add(loft(&rings, &bands, None, Some(PAINT2)));
+        } else {
+            let far = vec![
+                rings[0].clone(),
+                rings[1].clone(),
+                rings[3].clone(),
+                rings[4].clone(),
+            ];
+            hull.add(loft(&far, &[PAINT, PAINT, PAINT], None, Some(PAINT2)));
+        }
+        // The roof of the cab and the rim of the troop bay: a frame from the hull's top ring in to the bay's mouth.
+        let mouth = plate(back + 130, cab_back, roof_half - 110, 120);
+        hull.add(frame(&rings[4].0, &mouth, roof - 40, roof, PAINT));
+        // The troop bay: inner walls, a floor, two benches with backs along the walls.
+        if lod.has(1) {
+            let inner: Rings = vec![
+                (plate(back + 150, cab_back, belt_half - 160, 120), deck),
+                (mouth.clone(), roof - 40),
+            ];
             hull.add(tracked::flipped(loft(&inner, &[PAINT2], None, None)));
-            // The floor and two benches along the walls (brown), with backs.
             let mut floor = Mesh::new();
-            let pts: Vec<[i32; 3]> = tub(110, 1000).iter().map(|p| [p[0], 1000, p[1]]).collect();
+            let pts: Vec<[i32; 3]> = inner[0].0.iter().map(|p| [p[0], deck, p[1]]).collect();
             floor.face(&pts, PAINT2, [0, 1, 0]);
             hull.add(floor);
             for (x0, x1) in lod_stripes(l.stripes("floor"), lod) {
-                hull.add(team_strip([x0, 1000, -640], [x1, 1016, 640], lod));
+                hull.add(team_strip([x0, deck, -560], [x1, deck + 16, 560], lod));
             }
             for s in [-1, 1] {
-                let (z0, z1) = if s > 0 { (660, 930) } else { (-930, -660) };
+                let z = |a: i32, b: i32| if s > 0 { (a, b) } else { (-b, -a) };
+                let (z0, z1) = z(600, 840);
                 hull.add(plain_box(
-                    [tub_back + 260, 1000, z0],
-                    [tub_front - 520, 1260, z1],
+                    [back + 300, deck, z0],
+                    [cab_back - 120, deck + 260, z1],
                     STOWAGE,
                 ));
-                let (b0, b1) = if s > 0 { (870, 930) } else { (-930, -870) };
+                let (b0, b1) = z(790, 840);
                 hull.add(plain_box(
-                    [tub_back + 260, 1260, b0],
-                    [tub_front - 520, 1620, b1],
+                    [back + 300, deck + 260, b0],
+                    [cab_back - 120, deck + 620, b1],
                     STOWAGE,
                 ));
             }
         }
-        // The cab's windows: two sloped windscreen panes, a side window and a door outline.
-        let slope = ((cab_front, 1560), (cab_front - 330, roof));
-        hull.add(self.slope_pane(slope, (1630, roof - 140), (-930, -60)));
-        hull.add(self.slope_pane(slope, (1630, roof - 140), (60, 930)));
-        hull.add(both_sides(self.side_window(
-            1060,
-            (cab_back + 330, cab_front - 560),
-            (1640, roof - 150),
-        )));
+        // The nose: a grille guard of bars over the nose plate, caged headlights at its corners, a bumper with tow
+        // rings, mirrors on stalks.
+        hull.add(front_grille(lod, nose, (760, belt_lo - 20), 620, 6));
         if lod.has(0) {
-            hull.add(both_sides(plain_box(
-                [cab_back + 160, deck + 60, 1060],
-                [cab_front - 360, deck + 90, 1072],
-                METAL,
-            )));
-            hull.add(both_sides(plain_box(
-                [cab_back + 160, deck + 60, 1060],
-                [cab_back + 190, 1600, 1072],
-                METAL,
-            )));
-            hull.add(both_sides(plain_box(
-                [cab_front - 390, deck + 60, 1060],
-                [cab_front - 360, 1600, 1072],
-                METAL,
-            )));
+            // The guard: three bars up the sloped nose plate.
+            for z in [-560, 0, 560] {
+                hull.add(plain_box(
+                    [hood_front + 20, belt_lo + 210, z - 25],
+                    [nose + 30, belt_lo + 240, z + 25],
+                    METAL,
+                ));
+            }
         }
-        // The bonnet's front: a louvred grille, headlights in cages, a bumper.
-        hull.add(front_grille(lod, bonnet_front, (820, 1480), 640, 7));
         hull.add(both_sides(plates::headlight(
             k,
             lod,
-            [bonnet_front - 100, 1000, 760],
+            [nose - 60, belt_lo - 150, 860],
         )));
-        hull.add(both_sides(plain_box(
-            [bonnet_front - 100, 990, 740],
-            [bonnet_front - 90, 1230, 960],
-            METAL,
-        )));
-        hull.add(self.bumper(bonnet_front + 30, 560, 1130));
-        hull.add(both_sides(self.mirror(cab_front - 180, 1600, 1080)));
-        // The roof: a ring with a machine gun, a whip antenna, a hatch.
-        hull.add(stowage::cupola(k, lod, [200, roof, 0]));
-        hull.add(stowage::pintle_mg(k, lod, [260, roof + 130, 0]));
-        hull.add(self.whip([-80, roof, 700], 1000));
-        hull.add(self.whip([-80, roof, -700], 600));
-        if lod.has(0) {
-            hull.add(hatch([800, roof, 380], 200, 8, PAINT2));
+        hull.add(self.bumper(nose + 20, 560, 1130));
+        hull.add(both_sides(self.mirror(hood_front - 200, belt_hi, 1080)));
+        // The windscreen: two armoured panes in the sloped plate, each under a visor flap held open.
+        let slope = ((screen_base, belt_hi), (screen_top, roof));
+        let (ya, yb) = (belt_hi + 70, roof - 90);
+        hull.add(self.slope_pane(slope, (ya, yb), (-roof_half + 140, -70)));
+        hull.add(self.slope_pane(slope, (ya, yb), (70, roof_half - 140)));
+        if lod.has(1) {
+            for (z0, z1) in [(-roof_half + 110, -40), (40, roof_half - 110)] {
+                hull.add(plain_box(
+                    [screen_top - 20, roof - 10, z0],
+                    [screen_top + 200, roof + 30, z1],
+                    PAINT,
+                ));
+            }
         }
-        // The roll hoop over the tub: two tubes up from the walls, joined over the top and across the back.
-        hull.add(self.hoop(tub_back + 300, tub_front - 300, tub_top, 950, 520));
-        // Stowage on the right wall: a bedroll with straps, a shovel, two jerrycans; a spare tyre on the left.
-        hull.add(self.bedroll([tub_back + 700, 1400, 1130]));
-        hull.add(stowage::tool(k, lod, [tub_back + 500, 1180, 1085]));
+        // The belt: a door with a small window and a hinge line, vision slits along the bay, a step.
+        let side_z = belt_half;
+        hull.add(both_sides(self.side_window(
+            side_z,
+            (cab_back + 500, cab_back + 800),
+            (belt_lo + 200, belt_hi - 60),
+        )));
+        if lod.has(0) {
+            for x in [cab_back + 380, cab_back + 920] {
+                hull.add(both_sides(plain_box(
+                    [x, belt_lo + 20, side_z],
+                    [x + 30, belt_hi - 20, side_z + 12],
+                    METAL,
+                )));
+            }
+            hull.add(both_sides(plain_box(
+                [cab_back + 400, 760, side_z - 300],
+                [cab_back + 900, 800, side_z],
+                METAL,
+            )));
+            for x in [back + 500, back + 1300] {
+                hull.add(both_sides(plain_box(
+                    [x, belt_hi - 160, side_z],
+                    [x + 360, belt_hi - 100, side_z + 12],
+                    METAL,
+                )));
+            }
+        }
+        // The roof: a ring mount with the machine gun behind a shield, a hatch, the whip antennas.
+        let ring_x = d("ring_x");
+        hull.add(stowage::cupola(k, lod, [ring_x, roof, 0]));
+        let gun_y = roof + k.stowage.cupola_mm.1;
+        hull.add(stowage::pintle_mg(k, lod, [ring_x + 60, gun_y + 20, 0]));
+        if lod.has(1) {
+            hull.add(plain_box(
+                [ring_x + 330, gun_y - 40, -300],
+                [ring_x + 360, gun_y + 260, 300],
+                PAINT,
+            ));
+        }
+        hull.add(self.whip([cab_back + 150, roof, 700], 1000));
+        hull.add(self.whip([cab_back + 150, roof, -700], 600));
+        if lod.has(0) {
+            hull.add(hatch([ring_x - 450, roof, -380], 200, 8, PAINT2));
+        }
+        // The roll cage over the bay.
+        hull.add(self.hoop(back + 350, cab_back - 250, roof, roof_half - 80, 520));
+        // Stowage on the flanks: a bedroll and a shovel on the right, jerrycans on the left; tail lights.
+        hull.add(self.bedroll([back + 1100, belt_hi + 160, belt_half - 20]));
+        hull.add(stowage::tool(
+            k,
+            lod,
+            [back + 400, belt_lo + 180, belt_half + 4],
+        ));
         for i in 0..2 {
             hull.add(stowage::jerrycan(
                 k,
                 lod,
-                [tub_front - 520 + i * 200, 1260, 1010],
+                [back + 500 + i * 220, belt_lo, -belt_half - 160],
             ));
         }
-        hull.add(stowage::jerrycan(k, lod, [tub_back + 160, 1100, -1090]));
-        hull.add(self.tail(tub_back - 100, 800, 900));
-        // The engine's exhaust and a step under the door.
-        hull.add(stowage::exhaust(
-            k,
-            lod,
-            [cab_back - 120, deck + 40, 1010],
-            900,
-        ));
-        if lod.has(0) {
-            hull.add(both_sides(plain_box(
-                [cab_back + 300, 760, 1000],
-                [cab_front - 500, 800, 1240],
-                METAL,
-            )));
+        hull.add(self.tail(back - 10, 900, 900));
+        // Team: thin worn bands across the hood (following its slope) and the cab roof, and upright bands down the
+        // belt where the cab meets the bay.
+        {
+            // The hood's line: the nose plate's top to the windscreen's foot (the far level has no nose plate ring:
+            // its hood runs from the nose at the belt).
+            let ((xa, ya), (xb, yb)) = if lod.has(1) {
+                ((hood_front, belt_lo + 200), (screen_base, belt_hi))
+            } else {
+                ((nose, belt_lo), (screen_base, belt_hi))
+            };
+            for (x0, x1) in lod_stripes(l.stripes("bonnet"), lod) {
+                let y = |x: i32| ya + (xa - x) * (yb - ya) / (xa - xb) + 8;
+                let h = belt_half - 60;
+                hull.add(extrude_z1(
+                    &[[x0, y(x0)], [x1, y(x1)], [x1, y(x1) + 14], [x0, y(x0) + 14]],
+                    -h,
+                    h,
+                    TEAM,
+                ));
+            }
         }
-        // Team: stripes across the bonnet and the cab roof, diagonal bands down the cab door and the tub wall.
-        hull.add(self.bands(l.stripes("bonnet"), 1560 + 4, 760));
-        hull.add(self.bands(l.stripes("roof"), roof + 2, 760));
-        let band = |k: &str| l.stripes(k)[0];
-        let (a, b) = band("side");
-        hull.add(both_sides(self.side_band(
-            (a, b - a, 360),
-            (1150, tub_top - 150),
-            1062,
-        )));
-        let (a, b) = band("cab_side");
-        hull.add(both_sides(self.side_band(
-            (a, b - a, 240),
-            (1100, 1560),
-            1062,
-        )));
+        hull.add(self.bands(l.stripes("roof"), roof + 2, roof_half - 120));
+        for key in ["side", "cab_side"] {
+            for &(a, b) in l.stripes(key) {
+                hull.add(both_sides(self.side_band(
+                    (a, b - a, 60),
+                    (belt_lo + 20, belt_hi - 20),
+                    side_z,
+                )));
+            }
+        }
         hull
     }
 
@@ -947,16 +1016,9 @@ impl Builder<'_> {
             (self.ring(-cab_back - 50, cab_front - 200, 880, 300), roof),
         ];
         hull.add(self.lofted(cab, &[PAINT, PAINT], Some(PAINT)));
-        // The bonnet.
-        let hood: Rings = vec![
-            (self.ring(-cab_front, front - 60, 880, 220), 800),
-            (self.ring(-cab_front, front, 960, 240), deck + 120),
-            (
-                self.ring(-cab_front, front - 200, if round { 860 } else { 780 }, 260),
-                hood_top,
-            ),
-        ];
-        hull.add(self.lofted(hood, &[PAINT, PAINT], Some(PAINT)));
+        // The bonnet, crowned (rounded on Meridian, in facets on Veyran).
+        let hood_hz = if round { 640 } else { 600 };
+        hull.add(self.crowned_hood(cab_front, front, 960, hood_hz, hood_top));
         hull.add(front_grille(
             lod,
             front - 4,
@@ -1164,11 +1226,7 @@ impl Builder<'_> {
         }
         hull.add(self.tail(back - 20, 760, 900));
         // Team: stripes across the bonnet and the cab roof, a band along the cab side, a stripe on the boom.
-        hull.add(self.bands(
-            l.stripes("hood"),
-            hood_top + 2,
-            if round { 700 } else { 660 },
-        ));
+        hull.add(self.bands(l.stripes("hood"), hood_top + 2, hood_hz - 100));
         hull.add(self.bands(l.stripes("roof"), roof + 2, 760));
         let (a, b) = l.stripes("cab_side")[0];
         hull.add(both_sides(self.side_band(
@@ -1237,13 +1295,8 @@ impl Builder<'_> {
         ));
         hull.add(both_sides(self.fenders(&l.axles[2..], 60)));
         hull.add(both_sides(self.fenders(&l.axles[..2], 40)));
-        // The hood, in facets.
-        let hood: Rings = vec![
-            (self.ring(-cab_front, front - 60, 900, 220), 800),
-            (self.ring(-cab_front, front, 980, 240), deck + 120),
-            (self.ring(-cab_front, front - 300, 760, 260), hood_top),
-        ];
-        hull.add(self.lofted(hood, &[PAINT, PAINT], Some(PAINT)));
+        // The hood, in facets that fold in to a narrow top.
+        hull.add(self.crowned_hood(cab_front, front, 980, 600, hood_top));
         hull.add(front_grille(lod, front - 4, (860, hood_top - 40), 560, 8));
         // The cab, with a front that leans back and a roof.
         let cab: Rings = vec![
@@ -1393,7 +1446,7 @@ impl Builder<'_> {
             (1000, box_top - 120),
             1116 - 200 * 120 / 1000,
         )));
-        hull.add(self.bands(l.stripes("hood"), hood_top + 2, 640));
+        hull.add(self.bands(l.stripes("hood"), hood_top + 2, 450));
         hull.add(self.bands(l.stripes("box"), box_top + 52, 760));
         let (a, b) = l.stripes("cab_side")[0];
         hull.add(both_sides(self.side_band(
@@ -1439,12 +1492,7 @@ impl Builder<'_> {
         // The rear fenders are low half-covers behind the wheel.
         hull.add(both_sides(self.fenders(&l.axles[1..], 40)));
         // The hood, rounded with big fenders.
-        let hood: Rings = vec![
-            (self.ring(-cab_front, front - 80, 800, 420), 800),
-            (self.ring(-cab_front, front, 860, 440), deck + 80),
-            (self.ring(-cab_front, front - 160, 700, 460), hood_top),
-        ];
-        hull.add(self.lofted(hood, &[PAINT, PAINT], Some(PAINT)));
+        hull.add(self.crowned_hood(cab_front, front, 860, 560, hood_top));
         hull.add(front_grille(lod, front - 6, (820, hood_top - 40), 380, 9));
         // The cab.
         let cab: Rings = vec![

@@ -487,11 +487,11 @@ fn the_measure_reads_these_numbers_off_the_wheeled_vehicles_and_vessels() {
     let want: [Measure; 8] = [
         (
             "meridian_light_transport",
-            [5896, 3175, 2590],
-            Some(-6),
+            [5796, 3175, 2522],
+            Some(-13),
             None,
             3,
-            Some((-312, 282)),
+            Some((-324, 280)),
         ),
         (
             "meridian_amphibious_transport",
@@ -535,9 +535,9 @@ fn the_measure_reads_these_numbers_off_the_wheeled_vehicles_and_vessels() {
         ),
         (
             "veyran_gunboat",
-            [18030, 5150, 4900],
-            Some(223),
-            Some(150),
+            [18430, 5250, 4960],
+            Some(207),
+            Some(147),
             0,
             None,
         ),
