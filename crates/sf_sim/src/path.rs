@@ -50,6 +50,8 @@ mod route;
 mod slots;
 
 #[cfg(test)]
+mod body_tests;
+#[cfg(test)]
 mod field_tests;
 #[cfg(test)]
 mod tests;

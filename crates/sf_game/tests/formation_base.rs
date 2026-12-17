@@ -485,13 +485,14 @@ fn a_loose_formation_keeps_the_pace() {
     let (mut loose_windows, mut loose_fast) = (0, 0);
     for r in reports() {
         // The leader of the sandbox is a rifleman, itself the slowest unit, so this measures
-        // only how far the crowd shoves it: at most 40 % above its own walk. 1.12 and 1.15 measured with
-        // the bodies of before; WP11.12p (collision bodies that cover the v6 hulls, the slots spaced for
-        // them, the sandbox's lanes beside its structures, docs/rules/collision.md): 1.37 at (90, 44). With
-        // the bodies of before and the same code the old 1.03 at most returns. The leader's pace when it is
+        // only how far the crowd shoves it: at most 20 % above its own walk. 1.12 and 1.15 measured with
+        // the bodies of before; WP11.12p round 2 (collision bodies that cover the v6 hulls, the slots spaced
+        // for them, the sandbox's lanes beside its structures, docs/rules/collision.md): 1.37 at (90, 44); round
+        // 3 (no two units of the sandbox placed within a body of each other, which moved the layout): 1.15 at (90, 44), 1.10 at (90, 10). With the bodies of before
+        // and the same code the old 1.03 at most returns. The leader's pace when it is
         // faster than the slowest (a tank leading) is tested in `sf_sim/tests/formation.rs`.
         assert!(
-            r.leader_top <= r.slowest * 1.40,
+            r.leader_top <= r.slowest * 1.20,
             "goal {:?}: the leader was shoved to {:.4} cells a tick over {WINDOW}, its walk {:.4}",
             r.goal,
             r.leader_top,

@@ -1,7 +1,7 @@
 //! WP11.12p: the collision body of a vehicle (a disc of diameter `body`, or `size` when it has none,
 //! `docs/rules/collision.md`) matches the hull of its set v6 model, so settled neighbours do not drive into
-//! each other. Round 2 split the body from the `size`: the `size` (reach, hits, splash, sight, mass, slots,
-//! wrecks) is back at its numbers of before, and only the pushing uses `body`.
+//! each other. Round 2 split the body from the `size`: the `size` (reach, hits, splash, sight, mass, wrecks)
+//! is back at its numbers of before; the pushing, the formation lattice and the arrival slots use `body`.
 //!
 //! Three things are pinned here:
 //!
@@ -364,4 +364,83 @@ fn every_vehicle_leaves_the_wreck_of_its_class() {
         let tenths = defs.unit(id).unwrap().size.milli() / 100;
         assert_eq!(looks.vehicle_class(tenths), class, "{id}");
     }
+}
+
+/// How near a demolition team gets to the middle of a `target` standing still (player 0), sent at it by
+/// player 1 with `order` (`None`: a move onto the target's middle, in a world without weapons), and the tick the
+/// target was first hurt, if it was within 600 ticks.
+fn satchel_run(defs: &UnitDefs, target: &str, attack: bool) -> (Fx, Option<u32>) {
+    let kind = |id: &str| Kind(defs.unit(id).unwrap().kind);
+    let config = WorldConfig::new(5).with_map_size(48, 48);
+    let world = World::new(config)
+        .expect("a plain world")
+        .with_units(sf_bridge::unit_table(defs).expect("the unit table"))
+        .expect("units before the start");
+    let world = sf_game::playfield::with_movement(world, defs);
+    let mut world = if attack {
+        sf_game::playfield::with_combat(world, defs)
+    } else {
+        world
+    };
+    let at = |x: i32, y: i32| Vec2::new(Fx::from_int(x) + Fx::HALF, Fx::from_int(y) + Fx::HALF);
+    for (kind, pos, owner) in [
+        (kind(target), at(20, 20), PlayerId(0)),
+        (kind("demolition_team"), at(26, 20), PlayerId(1)),
+    ] {
+        world
+            .schedule(world.tick(), owner, Command::SpawnUnit { kind, pos, owner })
+            .expect("schedule a spawn");
+    }
+    world.step();
+    let ids: Vec<EntityId> = world.snapshot().iter().map(|e| e.id).collect();
+    assert_eq!(ids.len(), 2, "{target}");
+    let (victim, team) = (ids[0], ids[1]);
+    let full = world.get(victim).unwrap().hp;
+    let order = if attack {
+        Order::Attack(victim)
+    } else {
+        Order::Move(at(20, 20))
+    };
+    world
+        .schedule(
+            world.tick(),
+            PlayerId(1),
+            Command::Order {
+                ids: vec![team],
+                order,
+                queued: false,
+            },
+        )
+        .expect("schedule the order");
+    let mut nearest = Fx::from_int(100);
+    for t in 0..600 {
+        world.step();
+        let (Some(v), Some(m)) = (world.get(victim), world.get(team)) else {
+            return (nearest, Some(t));
+        };
+        if v.hp < full {
+            return (nearest, Some(t));
+        }
+        nearest = nearest.min((v.pos - m.pos).length());
+    }
+    (nearest, None)
+}
+
+/// WP11.12p round 3: the shortest reach in the game, the satchel charge of the demolition team (0.5 cells to the
+/// edge of the target's `size`), against the widest bodies, which the crowd pass holds at the sum of the two
+/// bodies' radii. Measured: the team gets to 1.22 cells of a heavy tank (reach 0.5 + 0.75 = 1.25, so it reaches
+/// it) and to 1.32 of a harvester (reach 1.25 too, body 2.2): **a demolition team can no longer hurt a
+/// harvester**. That is an open regression of WP11.12p, pinned here so that the fix (reach to the edge of the
+/// body for a weapon whose reach is shorter than the bodies allow, `docs/progress.md`) shows. The heavy tank is
+/// measured with a move, as it kills the team before it gets there. (The repair truck's `repair_radius` is read
+/// by nothing in the sim yet, so there is no repair to test.)
+#[test]
+fn a_satchel_charge_reaches_a_heavy_tank_and_not_a_harvester() {
+    let defs = defs();
+    let reach = Fx::from_ratio(5, 10) + Fx::from_ratio(75, 100);
+    let (near_tank, _) = satchel_run(&defs, "heavy_tank", false);
+    assert!(near_tank <= reach, "heavy tank: {near_tank:?}");
+    let (near_harvester, hit) = satchel_run(&defs, "harvester", true);
+    assert!(near_harvester > reach, "harvester: {near_harvester:?}");
+    assert_eq!(hit, None, "the harvester is out of the satchel's reach");
 }

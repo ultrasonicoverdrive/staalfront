@@ -26,8 +26,8 @@
 //
 // Collision bodies of the set v6 land vehicles (WP11.12p, docs/rules/collision.md): `body` is the diameter
 // of the disc the crowd pass pushes with, the disc that covers the hull of the model from the unit's origin,
-// rounded up to a tenth of a cell. Only the pushing uses it; `size` stays what reach, hits, splash, sight,
-// mass, formation and arrival slots and wrecks go by. A model change that moves a hull fails
+// rounded up to a tenth of a cell. The pushing, the spacing of the formation lattice and the arrival slots
+// use it; `size` stays what reach, hits, splash, sight, mass and wrecks go by. A model change that moves a hull fails
 // `crates/sf_game/tests/vehicle_body_sizes.rs`. The vessels have no body of their own (a disc cannot cover a boat).
 //
 // Structures (WP6.1, docs/rules/buildings.md): the optional `building: (function: ...,

@@ -278,12 +278,13 @@ pub struct UnitDef {
     /// class.
     #[serde(default)]
     pub turret_rate: u8,
-    /// Diameter in cells (for selection, reach, hits, splash, sight, mass, the slots of
-    /// formations and arrivals, wrecks); not for structures.
+    /// Diameter in cells (for selection, reach, hits, splash, sight, mass, wrecks, and
+    /// for the collision body when `body` is absent); not for structures.
     #[serde(default)]
     pub size: Decimal,
     /// Diameter in cells of the collision body, when it is not `size` (WP11.12p round 2,
-    /// `docs/rules/collision.md`): only the pushing of the crowd pass uses it. Not for
+    /// `docs/rules/collision.md`): the pushing of the crowd pass, the spacing of the formation
+    /// lattice and the arrival slots use it. Not for
     /// structures; above 0 and at most 16.
     #[serde(default)]
     pub body: Option<Decimal>,

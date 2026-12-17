@@ -112,7 +112,11 @@ fn a_body_of_its_own_sets_the_radius_and_the_mass_stays_with_the_size() {
     let at = |kind: u16| shapes[units.index_of(Kind(kind)).unwrap()];
     assert_eq!(at(1).radius, Fx::from_ratio(1, 5));
     assert_eq!(at(2).radius, Fx::from_ratio(11, 10));
-    assert_eq!(at(2).mass, 2, "the mass of size 15 tenths, not of the body 22 tenths");
+    assert_eq!(
+        at(2).mass,
+        2,
+        "the mass of size 15 tenths, not of the body 22 tenths"
+    );
     assert!(!at(3).small, "a body of 8 tenths is not small");
     assert_eq!(at(3).mass, 1);
 }

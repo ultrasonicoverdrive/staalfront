@@ -267,8 +267,8 @@ impl UnitTable {
 
     /// The table with a collision body of its own for some kinds (WP11.12p round 2,
     /// `docs/rules/collision.md`): the diameter, in cells, of the disc the crowd pass
-    /// pushes with. It is used for nothing else: reach, hits, splash, sight, guard,
-    /// the slots of formations and arrivals and the mass go by the `size` as before.
+    /// pushes with, and the spacing of the formation lattice and of the arrival slots.
+    /// Reach, hits, splash, sight, guard and the mass go by the `size` as before.
     /// A kind not listed keeps its `size` as its body.
     pub fn with_bodies(mut self, bodies: &[(Kind, Fx)]) -> Result<UnitTable, UnitTableError> {
         for &(kind, body) in bodies {

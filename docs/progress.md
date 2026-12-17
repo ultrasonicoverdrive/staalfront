@@ -4634,3 +4634,16 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   three stuck.
 * **Gaps.** The vessels; the formation shape in a base; the AI economy 360 ticks slower in `m1_ai`; the screenshots in
   `docs/screenshots/wp11.12p/` were taken in round 1 (bodies as now, but `size` and reach then grown too).
+* **Round 3 (17-12-2026).** The body spaces the formation lattice and the arrival slots too (comments corrected), pinned in
+  `crates/sf_sim/src/path/body_tests.rs` with the disc of a group and the rules digest. The per-tick checksum does not hash the
+  bodies (documented; they show through the positions), the save and replay rules digest does. The sandbox without weapons puts
+  its units on the lattice of the widest body (3 cells) and no unit within `step - 1` cells of another of any side:
+  `formation_base` members near 97/53/51/73 %, leader pace 0.90/1.15/1.10/1.00 (bound back to 1.20). `ai_screenshot`'s third
+  picture at 12,900 (wave leaves 10,477, won 13,177). `damage_screenshot`: the Veyran defence tower beside the Veyran plant is
+  hurt by the Meridian tanks and smokes at its own anchors (10 puffs after the plant died); the test allows puffs while another
+  structure is damaged. **Open regressions:** a demolition team gets to 1.32 cells of a harvester (body 2.2) and its satchel
+  reaches 1.25 (0.5 to the `size` edge), so it can no longer hurt a harvester (pinned in `vehicle_body_sizes.rs`; the heavy tank,
+  1.22, is still reached). Smallest fix proposed: measure a weapon's reach to the edge of the body when the body is wider than
+  the size. With wide bodies the WP9.2a-2 staging rules give a worse exit spread than with them off (`ai_march.rs`). The repair
+  truck's `repair_radius` is read by nothing in the sim, so there is no field repair to test. Owner decision (Tijmen,
+  17-12-2026): the `m1_ai` goal-list bound of 12,200 is accepted (measured 12,097).

@@ -205,6 +205,11 @@ pub fn schedule(world: &mut World, defs: &UnitDefs) -> Plan {
     // nearer to another side's units than `APART` allows for.
     let mut near_structures: BTreeSet<(i32, i32)> = BTreeSet::new();
     let room = if armed { 1 } else { unit_lattice(defs) - 1 };
+    // The step of the units' lattice: in a world without weapons the lattice of the widest body, so that no
+    // two units overlap where they are placed (WP11.12p round 3: two harvesters, bodies of 2.2 cells, stood
+    // two cells apart). A world with weapons keeps the two-cell lattice of before, so its gatherings stand
+    // where they always stood; bodies that overlap there are pushed apart by the crowd pass in the first ticks.
+    let step = if armed { 2 } else { unit_lattice(defs) };
     let mut plan = Plan::default();
     // The structures of every side are placed first, so that the units of each side know the rooms
     // of all of them; the commands still go out side by side, structures then units, as always.
@@ -253,11 +258,18 @@ pub fn schedule(world: &mut World, defs: &UnitDefs) -> Plan {
     for ((side, (anchor, others)), mut commands) in SIDES.iter().zip(unit_lists).zip(placed) {
         let front = (anchor.0 + side.toward * FRONT, anchor.1 + 2 + FRONT / 3);
         for def in others {
-            let Some(cell) = find_unit(world, &taken, &near_structures, front, 2) else {
+            let Some(cell) = find_unit(world, &taken, &near_structures, front, step) else {
                 plan.skipped += 1;
                 continue;
             };
             taken.0.insert(cell);
+            // No unit of another side (whose lattice starts at another front) within `step - 1` cells of it
+            // either: in a world without weapons the sides share the middle of the map.
+            for y in cell.1 - step + 1..cell.1 + step {
+                for x in cell.0 - step + 1..cell.0 + step {
+                    near_structures.insert((x, y));
+                }
+            }
             let pos = Vec2::new(
                 Fx::from_int(cell.0) + Fx::HALF,
                 Fx::from_int(cell.1) + Fx::HALF,
@@ -383,7 +395,7 @@ pub fn start_harvest(world: &mut World, defs: &UnitDefs) -> Option<HarvestSetup>
             &taken,
             &BTreeSet::new(),
             (rx + i32::from(w) + 5, ry + i32::from(h)),
-            2,
+            unit_lattice(defs),
         ) else {
             break;
         };
@@ -443,9 +455,11 @@ fn find_structure(
 }
 
 /// The step, in cells, of the lattice the sandbox places units on: the widest collision body among the mobile
-/// roles of the sides, rounded up to whole cells, and at least two (WP11.12p round 2). Units stand one
-/// step apart and keep `step - 1` cells from every structure, so two of the widest bodies have room
-/// to pass between a unit and a structure, or between two units. With bodies of at most two cells
+/// roles of the sides, rounded up to whole cells, and at least two (WP11.12p round 2). In a world without
+/// weapons, and for the harvesters of [`start_harvest`], units stand one step apart, and in a world without
+/// weapons they keep `step - 1` cells from every structure, so no two bodies overlap where they are placed
+/// and the widest body has room to pass between a unit and a structure. A world with weapons keeps the
+/// two-cell lattice and the one cell of room. With bodies of at most two cells
 /// (before WP11.12p) this is the two-cell lattice and the one cell of room the sandbox always had.
 pub fn unit_lattice(defs: &UnitDefs) -> i32 {
     defs.units()
@@ -523,6 +537,32 @@ mod tests {
         // WP4.1 (a unit on ground its class cannot enter) is then in play.
         let world = crate::playfield::with_movement(world, &defs);
         (world, defs)
+    }
+
+    /// WP11.12p round 3: in a world without weapons the units are placed on the lattice of the widest body,
+    /// so no two collision bodies overlap where they are spawned (on the two-cell lattice two harvesters, or a
+    /// harvester and a heavy tank, did).
+    #[test]
+    fn no_two_bodies_overlap_where_the_sandbox_places_them() {
+        for seed in [1, 2, 7] {
+            let (mut world, defs) = world_for(256, seed);
+            schedule(&mut world, &defs);
+            world.step();
+            let bodies: Vec<(Vec2, Fx)> = world
+                .snapshot()
+                .iter()
+                .filter_map(|v| world.collision_radius_of(v.id).map(|r| (v.pos, r)))
+                .collect();
+            assert!(bodies.len() > 10, "seed {seed}: {} units", bodies.len());
+            for (k, a) in bodies.iter().enumerate() {
+                for b in &bodies[k + 1..] {
+                    assert!(
+                        (a.0 - b.0).length() >= a.1 + b.1,
+                        "seed {seed}: {a:?} and {b:?} overlap"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
