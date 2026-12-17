@@ -257,7 +257,8 @@ mod tests {
     /// Every edit that breaks a rule is refused with the reason.
     #[test]
     fn a_broken_file_is_refused() {
-        let ok = EMBEDDED_PROP_FX;
+        // The edits match on "\n": a checkout that turned the file into CRLF must not make them miss.
+        let ok = &EMBEDDED_PROP_FX.replace("\r\n", "\n");
         let defs = PropDefs::embedded();
         let effects = Effects::embedded();
         let broken = |from: &str, to: &str| {

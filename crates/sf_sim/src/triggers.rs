@@ -1206,9 +1206,10 @@ impl World {
         for i in 0..rules.triggers.len() {
             let trigger = &rules.triggers[i];
             let st = &mut state[i];
-            // A trigger fires at most once per pass: one that a `ForceTrigger` already fired is not
-            // evaluated again in this pass (its levels are looked at again in the next one).
-            if st.done || fired_now.contains(i) {
+            // A trigger fires at most once per pass: one that a `ForceTrigger` already fired still
+            // has its events looked at, so its levels stay current (else a stale level makes a
+            // false edge in the next pass), but it is not made pending and does not fire again.
+            if st.done {
                 continue;
             }
             let mut levels = 0u16;
@@ -1268,6 +1269,9 @@ impl World {
                 }
             }
             st.levels = levels;
+            if fired_now.contains(i) {
+                continue;
+            }
             if happened {
                 st.pending = true;
             }

@@ -199,8 +199,9 @@ old "Still missing" asked for), and a `Destroy` is seen by the events in the **n
   conditions are not looked at, `fired` goes up, `pending` is cleared, `since` becomes the tick, its `Time`
   levels are cleared, and a `Once` trigger is **done**. **A trigger fires at most once per pass** (by its
   events or by force): a forced trigger that is already done, or that already fired in this pass, is
-  skipped, and one that was forced is not evaluated again later in the same pass (its levels are looked at
-  in the next pass). So a trigger that forces itself, or a cycle, ends after at most 256 firings, the same
+  skipped, and one that was forced is not fired again later in the same pass: its events are still looked
+  at there and its levels stored (also the `AllDestroyed` look), so an event that became true in the tick of
+  the force gives no second edge in the next pass, but it is not made pending. So a trigger that forces itself, or a cycle, ends after at most 256 firings, the same
   way on every machine (`force_trigger_runs_after_the_forcing_trigger_once_per_pass`,
   `a_trigger_that_forces_itself_fires_once_per_tick`). A forced trigger earlier in the file than the forcing
   one runs too. A `Win` or `Lose` of a forced trigger joins the verdicts of the same tick, after those of the
