@@ -10,6 +10,7 @@
 pub mod built;
 pub mod config;
 pub mod geo;
+pub mod paint;
 pub mod plants;
 
 use crate::kit::{Lod, Material, Mesh, Model, Node};
@@ -94,7 +95,20 @@ fn materials(c: &Config) -> Vec<Material> {
 
 fn one(c: &Config, stem: &str, stage: u8, build: impl Fn(&Ctx) -> Mesh) -> Model {
     let mut m = Model::new(stem, materials(c), |lod| {
-        vec![Node::part("body", [0, 0, 0], build(&Ctx { c, lod, stage }))]
+        let mut mesh = build(&Ctx { c, lod, stage });
+        if lod.0 == 2 {
+            // The coarse level has few rings, so its lowest ring can float: set it on the ground.
+            let low = mesh
+                .tris
+                .iter()
+                .flat_map(|t| t.v.iter().map(|v| v[1]))
+                .min()
+                .unwrap_or(0);
+            if low > 0 {
+                mesh = mesh.moved([0, -low, 0]);
+            }
+        }
+        vec![Node::part("body", [0, 0, 0], mesh)]
     });
     compact(&mut m);
     m
@@ -185,11 +199,12 @@ pub fn all(c: &Config) -> Vec<Model> {
     out
 }
 
-/// The files of this category: `(file name, GLB bytes)`, sorted by name.
+/// The files of this category: `(file name, GLB bytes)`, sorted by name; every model painted (`paint.rs`).
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let c = Config::shipped();
+    let p = paint::PaintCfg::shipped();
     all(&c)
         .iter()
-        .map(|m| (format!("{}.glb", m.stem), crate::glb::write(m)))
+        .map(|m| (format!("{}.glb", m.stem), paint::paint(m, &p).glb))
         .collect()
 }

@@ -163,7 +163,8 @@ pub fn lump(l: &Lump) -> Mesh {
             }
         }
     }
-    m
+    // Soft normals: a clump lights as one rounded mass, not as facets (`shade::corner_normals` smooths lathed triangles).
+    m.lathed()
 }
 
 fn sub3_i(a: [i64; 3], c: P) -> [i64; 3] {

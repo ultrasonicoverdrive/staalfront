@@ -1,6 +1,6 @@
 # Map props of art set v6 (WP11.12o)
 
-Presentation only; nothing here reaches `sf_sim`. The 13 prop kinds of `prop_defs.ron` get realistic models in the
+Presentation only; nothing here reaches `sf_sim`. Round 2 paints every model with a texture (below). The 13 prop kinds of `prop_defs.ron` get realistic models in the
 Company of Heroes style with a light Command & Conquer flavour, one standing model per kind, a damaged and a heavily
 damaged one and a fallen one for every destructible kind: **40 files** `assets/set_v6/neutral_prop_*.glb`.
 
@@ -25,12 +25,35 @@ cargo run -p sf_model_gen -- --set v6 --only props [--check]
   stretched to the width of an oak and the fallen tree shrunk to one cell. Walls, hedges, fences and sandbags span
   x = -2000..2000 so a row of them meets at the cell edge. Set v5 models keep the old fitting (the field is optional).
 * **Model rules.** Front +x, up +y, origin at the footprint centre on the ground, three levels of detail (`_LOD0..2`),
-  one `body` node, vertex colour baked with ambient occlusion and grime (`shade.rs`), no texture. The checker's decor
+  one `body` node, one base-colour texture shared by the three levels (see "Paint"). The checker's decor
   role list got `prop` (`tools/sf_asset_check/src/class.rs`), so a prop has the decor triangle budget 1500 / 500 / 150
   and the other findings of decor.
 * **Triangles.** Per kind and level in `props_v6.ron` (`budgets`), measured numbers pinned by `props_v6.rs` (`BOXES`):
   the oak is 1456 / 414 / 102, the pine 1309 / 318 / 138, the hedge 1164 / 423 / 50, the stone wall 746 / 390 / 24, the
   fence 162 / 114 / 48. The levels are the pack's (`models.ron`: `set_v6` has `lod_px: [60, 30]`).
+
+## Paint (round 2)
+
+The models are painted, not vertex-coloured: `tools/sf_model_gen/src/v6/props/paint.rs` reuses the charts, packing,
+rasteriser, BVH and GLB writer of the vehicle painter (`src/paint/`, WP11.12a) and has its own layers, all numbers in
+`assets/design/props_paint_v6.ron`: grooves stretched along the trunk and lichen on the bark; leaf and needle noise
+(a clump is one surface with `base` colour, so it is not a patchwork of triangles; light on the upper faces, dark
+underneath, bright specks); stone tone per patch, hairline cracks, grain and moss on the top and low down; wood rings
+stretched along the board and weathered grey; hessian weave, folds and seams and dirt at the foot on sandbags; earth with
+pebbles; grass with bare patches; plaster with streaks; roof tiles and brick with joints; rust. Ambient occlusion by nine
+rays per texel. The grain direction is the longest edge of the triangle, so a board, a post and a trunk get their grain
+along their length without a per-kind table.
+* **Soft normals.** Foliage clumps are marked lathed, and the writer smooths lathed triangles whose normals are within
+  `crease_cos_permille` (250, 75 degrees) of each other (`shade::corner_normals_crease`), so a clump lights as one rounded
+  mass. Rocks keep their facets.
+* **No leaf cards.** The model renderer has no alpha test: `glb.rs` refuses a material with an alpha mode other than OPAQUE
+  when the image has alpha. So the foliage is many small clumps, not cards.
+* **Size.** Images are 512 x 512 (1024 for the oak, the pine and the large house, 256 for the small rock and the tank
+  trap); the 40 files are about 21 MB together (`the_committed_files_are_what_a_fresh_run_writes_and_are_pinned` caps the
+  total at 25 MB).
+* **Tests.** `props_v6.rs`: `the_paint_numbers_are_pinned`, `a_broken_paint_file_is_refused`, `every_material_has_a_surface`,
+  `every_model_is_painted_with_one_texture` (TEXCOORD_0, one PNG, no COLOR_0), `a_material_changes_the_colour_of_its_texels`,
+  `two_runs_write_the_same_bytes`.
 
 ## Numbers in data
 
@@ -54,8 +77,9 @@ Only engine constants stay in code: the hash that jitters a lump (`geo.rs`) and 
 
 ## Not done
 
-* No hand-made texture; the look is vertex colour with baked shade (like set v5 decor), so close up it is flatter than the
-  concept paintings.
-* The fallen roots of the oak and the splinters of the pine are simple, the leaves are clumps, not cards.
+* The texture is procedural, at 12 to 20 mm per texel on the big trees; the leaves are clumps, so the crown is still
+  rounder and coarser than the painted concept.
+* The fallen oak has a flat earthen root plate with short root strands, the snapped pine a ring of pale torn boards; both are
+  simpler than the concept.
 * No separate damaged model for rocks, the cliff and the tank trap (they cannot be destroyed).
 * The concept sheet is a reference only and never enters the repo; the side-by-sides are made outside it.

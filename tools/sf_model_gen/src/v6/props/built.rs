@@ -67,7 +67,7 @@ pub fn fence(cx: &Ctx) -> Mesh {
         }
         let (y, t) = (r[0], r[1]);
         let state = r[3 + cx.stage as usize];
-        let z = if i % 2 == 0 { side } else { -side };
+        let z = side;
         let mat = c.mat(if i == 1 { "wood" } else { "wood_old" });
         let rail = |x0: i32, x1: i32, k: u32| {
             stone(
@@ -893,7 +893,7 @@ pub fn rock(cx: &Ctx, name: &str) -> Mesh {
             continue;
         }
         let seed = 800 + h32(name.len() as u32 * 31) % 50 + i as u32 * 19;
-        m.add(lump(&Lump {
+        let mut boulder = lump(&Lump {
             c: [r[0], r[1], r[2]],
             r: [r[3], r[4], r[5]],
             seed,
@@ -903,7 +903,10 @@ pub fn rock(cx: &Ctx, name: &str) -> Mesh {
             below: 260,
             mats: c.trio(["stone_dark", "stone", "stone_light"]),
             tone: 1000,
-        }));
+        });
+        // Rocks keep their facets.
+        boulder.tris.iter_mut().for_each(|t| t.lathed = false);
+        m.add(boulder);
         // Moss on the top of the big ones.
         if r[7] == 1 && cx.lod.has(1) {
             m.add(lump(&Lump {

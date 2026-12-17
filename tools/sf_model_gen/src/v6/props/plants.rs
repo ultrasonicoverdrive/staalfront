@@ -269,12 +269,12 @@ pub fn fallen_broadleaf(cx: &Ctx, name: &str) -> Mesh {
         c: [-pt / 3, pr * 85 / 100, 0],
         r: [pt, pr, pr * 95 / 100],
         seed: 77,
-        rings: cx.clump_detail().0 + 1,
-        segs: cx.clump_detail().1 + 2,
-        jitter: 330,
+        rings: cx.clump_detail().0 + 2,
+        segs: cx.clump_detail().1 + 6,
+        jitter: c.d(&format!("{name}.plate_jitter")),
         below: 700,
-        mats: c.trio(["soil", "bark_dark", "bark"]),
-        tone: 960,
+        mats: c.trio(["soil", "soil", "soil"]),
+        tone: 1000,
     }));
     if cx.lod.has(0) {
         for (i, r) in c.t(&format!("{name}.roots")).iter().enumerate() {
@@ -348,6 +348,21 @@ pub fn fallen_pine(cx: &Ctx) -> Mesh {
             [0, c.d("pine_fallen.stump_top") - 500, 0],
             "pine_fallen.splinters",
         );
+        // The break: boards of pale wood standing round the top of the stump, torn to different heights and leaning.
+        let top = c.d("pine_fallen.stump_top");
+        let ring = c.d("pine_fallen.board_ring");
+        for (i, r) in c.t("pine_fallen.boards").iter().enumerate() {
+            let board = super::geo::stone(
+                [ring, top - 200 + r[1] / 2, 0],
+                [60, r[1] / 2 + 200, r[2]],
+                (950 + i) as u32,
+                c.mat("wood"),
+                1000,
+                c.d("pine_fallen.board_jitter"),
+            );
+            let leaned = turned(board, [ring, top - 200, 0], 0, r[3]);
+            m.add(turned(leaned, [0, 0, 0], r[0], 0));
+        }
     }
     let lift = c.d("pine_fallen.lift");
     let trunk: Vec<(i32, i32)> = c

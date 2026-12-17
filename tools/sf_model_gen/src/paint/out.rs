@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 
 use super::charts::{Atlas, FlatLevel};
 use crate::kit::{Mat, Tri};
-use crate::shade::corner_normals;
+use crate::shade::{CREASE_COS, corner_normals_crease};
 
 /// An 8-bit RGBA PNG. The colour under alpha 0 is kept exactly (the team mask needs it). The
 /// encoder is the `png` crate's deflate in pure Rust, so the bytes depend on the pixels only.
@@ -41,6 +41,17 @@ fn metres(mm: i32) -> f32 {
 /// The model as GLB bytes: the node tree of every level in the order of [`FlatLevel`], one
 /// primitive per node with `POSITION`, `NORMAL` and `TEXCOORD_0`, one material with the image.
 pub fn glb_bytes(stem: &str, levels: &[FlatLevel], atlas: &Atlas, png: &[u8]) -> Vec<u8> {
+    glb_bytes_crease(stem, levels, atlas, png, CREASE_COS)
+}
+
+/// [`glb_bytes`] with the crease cosine of the smooth normals (lathed triangles within it are averaged).
+pub fn glb_bytes_crease(
+    stem: &str,
+    levels: &[FlatLevel],
+    atlas: &Atlas,
+    png: &[u8],
+    crease_cos: f32,
+) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views: Vec<String> = Vec::new();
     let mut accessors: Vec<String> = Vec::new();
@@ -71,7 +82,7 @@ pub fn glb_bytes(stem: &str, levels: &[FlatLevel], atlas: &Atlas, png: &[u8]) ->
                 lathed: t.lathed,
             })
             .collect();
-        let normals = corner_normals(&world);
+        let normals = corner_normals_crease(&world, crease_cos);
         let base = nodes.len();
         let mut mesh_of: Vec<Option<usize>> = vec![None; level.nodes.len()];
         for (ni, node) in level.nodes.iter().enumerate() {

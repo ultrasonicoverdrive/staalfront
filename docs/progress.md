@@ -4594,6 +4594,19 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 * **Pins.** No move in `sf_sim`, `golden.rs` or `assets/scenarios/*.expected`; no `*_defs/` copy touched. The counts that moved: the `set_v6` pack lists 56 files (16 + 40), `tests/vehicles.rs`
   and `painted_vehicle_pictures.rs` skip the props, `design_sheets.rs` says `Category::Props` has 40 files, `rules.rs` (decor 12 materials, a wreck still 6).
 
+Round 2 (17-12-2026): the 40 models are now painted with a texture instead of vertex colour, by
+`tools/sf_model_gen/src/v6/props/paint.rs` (own layers, numbers in `assets/design/props_paint_v6.ron`, reusing the vehicle
+painter's charts, rasteriser and GLB writer). Layers: bark grooves and lichen, leaf and needle noise, stone tone, cracks
+and moss, fence grain, sandbag weave and folds, earth, grass, plaster, roof, brick, rust, plus ambient occlusion by rays.
+Foliage clumps get smoothed normals (`crease_cos_permille` 250). Measured: 40 files, 21.05 MB together, images 256 to 1024;
+the oak has 1408/418/122 triangles per level (budget 1500/480/140 in `props_v6.ron`, pinned in `props_v6.rs`). The
+checker has 0 Fail and 32 warnings (6 ground, 26 lod-size), down from 34. Fence: 3 rails on one side. Fallen oak: flat soil
+root plate with thinner strands. Snapped pine: ring of pale torn boards on a taller stump. Gaps, written down: the model
+renderer has no alpha test, so there are no leaf cards and the crowns still read as rounded clumps with visible facets
+close up (the smoothing is only partly visible in the side-by-side); the fallen oak root plate is still a dark disc with
+spikes at the zoom of the side-by-side; the pine tiers do not droop like the concept; the GPU cost of 40 more textures was
+not measured (the container has no GPU timing).
+
 ### WP15.1a note (15-12-2026)
 
 * **Map `m2`.** The second skirmish map: 112 x 112 cells, point symmetric (every cell equals its half turn, checked cell by cell), a river with two bridges between two corner bases, two ore fields per base and one neutral field per bank; `sf_game --match m2_ai`, `sf_headless tournament assets/matches/m2_duel.ron`. Generator `tools/sf_headless/examples/gen_map_m2.rs`, tests `tools/sf_headless/tests/map_m2.rs` (7) and `crates/sf_game/tests/map_m2_screenshot.rs`, overview in `docs/screenshots/wp15.1a/`. Rules and measurement: `docs/rules/match.md` "The map m2". Measured, normal v normal, 400 mirror games: the north-west site wins 220 of 369 decided (59.6 % [54.5, 64.5]), 31 undecided; so the symmetric map does not remove the lean of the AI (cause not traced; `m1` is 52.8 % NE). Gaps: no map choice in the menu (WP15.1b), the AI is not tuned for `m2`.

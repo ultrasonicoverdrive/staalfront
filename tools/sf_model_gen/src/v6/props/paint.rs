@@ -1,0 +1,794 @@
+//! The painter of the map props (WP11.12o round 2): the colour of every texel of a prop model, a pure function of where
+//! the point is on the model (millimetres), the normal and material of its triangle, the direction of its longest edge
+//! (the grain of a board, the groove of a trunk) and the ambient occlusion measured there. It reuses the charts, the
+//! packing, the rasteriser, the BVH and the GLB writer of the vehicle painter (`crate::paint`); the layers are its own:
+//! bark grooves, leaf and needle noise, stone tone and cracks and moss, wood grain, hessian weave and folds, earth,
+//! grass, plaster, roof tiles, brick, rust. Every number is in `assets/design/props_paint_v6.ron` ([`PaintCfg`]).
+//! Integer arithmetic only (the noise of `crate::paint::noise`), so the bytes are the same on every platform.
+
+use serde::Deserialize;
+
+use crate::kit::{Model, P};
+use crate::paint::bvh::Bvh;
+use crate::paint::charts::{Atlas, FlatLevel, rasterise};
+use crate::paint::layers::{TriInfo, tri_infos};
+use crate::paint::noise::{eased, fbm, ramp};
+use crate::paint::{self, out};
+
+pub const PAINT_RON: &str = include_str!("../../../../../assets/design/props_paint_v6.ron");
+
+type Rgb = [u8; 3];
+
+/// The size of the image: the first row whose stem matches (a trailing `*` matches the start), else `side`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sides {
+    pub side: u32,
+    pub rows: Vec<(String, u32)>,
+    pub gutter: u32,
+    pub hidden_patch: u32,
+    pub dilate_steps: u32,
+    pub hidden_colour: Rgb,
+}
+
+/// Ambient occlusion: nine rays (the normal and a ring of eight at 45 degrees), `reach_mm` long, starting `offset_mm`
+/// above the surface; `strength` per mille is how dark a fully covered point gets.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ao {
+    pub reach_mm: i32,
+    pub offset_mm: i32,
+    pub strength: i32,
+}
+
+/// Which surface a material name is (`kinds`) and what each surface looks like.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bark {
+    pub groove_cell: i32,
+    pub groove_len: i32,
+    pub groove_width: i32,
+    pub groove_depth: i32,
+    pub tone_cell: i32,
+    pub tone_depth: i32,
+    pub lichen_cell: i32,
+    pub lichen_from: i32,
+    pub lichen_colour: Rgb,
+    pub lichen_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Foliage {
+    /// The colour of the whole clump: the three leaf (or needle) slots of a clump are one surface, so a clump is not a
+    /// patchwork of triangles; the variety comes from the noise below.
+    pub base: Rgb,
+    pub cell: i32,
+    pub cell2: i32,
+    pub light: Rgb,
+    pub light_depth: i32,
+    pub dark_depth: i32,
+    pub speck_from: i32,
+    pub speck_depth: i32,
+    pub down_dark: i32,
+    pub up_light: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stone {
+    pub tone_cell: i32,
+    pub tone_depth: i32,
+    pub crack_cell: i32,
+    pub crack_width: i32,
+    pub crack_depth: i32,
+    pub grain_cell: i32,
+    pub grain_depth: i32,
+    pub moss_cell: i32,
+    pub moss_from: i32,
+    pub moss_colour: Rgb,
+    pub moss_depth: i32,
+    pub low_mm: i32,
+    pub low_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wood {
+    pub grain_long: i32,
+    pub grain_short: i32,
+    pub grain_width: i32,
+    pub grain_depth: i32,
+    pub tone_cell: i32,
+    pub tone_depth: i32,
+    pub grey: Rgb,
+    pub grey_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sandbag {
+    pub weave_mm: i32,
+    pub weave_depth: i32,
+    pub fold_cell: i32,
+    pub fold_width: i32,
+    pub fold_depth: i32,
+    pub tone_cell: i32,
+    pub tone_depth: i32,
+    pub dirt_mm: i32,
+    pub dirt_colour: Rgb,
+    pub dirt_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Earth {
+    pub cell: i32,
+    pub depth: i32,
+    pub pebble_cell: i32,
+    pub pebble_from: i32,
+    pub pebble_colour: Rgb,
+    pub pebble_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grass {
+    pub cell: i32,
+    pub depth: i32,
+    pub light: Rgb,
+    pub light_depth: i32,
+    pub patch_cell: i32,
+    pub patch_from: i32,
+    pub earth: Rgb,
+    pub patch_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plaster {
+    pub stain_cell: i32,
+    pub stain_depth: i32,
+    pub streak_cell: i32,
+    pub streak_len: i32,
+    pub streak_depth: i32,
+    pub dirt_mm: i32,
+    pub dirt_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tiles {
+    pub row_mm: i32,
+    pub col_mm: i32,
+    pub joint_mm: i32,
+    pub joint_depth: i32,
+    pub mortar: Rgb,
+    pub tone_depth: i32,
+    pub stain_cell: i32,
+    pub stain_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Metal {
+    pub cell: i32,
+    pub depth: i32,
+    pub streak_cell: i32,
+    pub streak_len: i32,
+    pub streak_depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plain {
+    pub cell: i32,
+    pub depth: i32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Surfaces {
+    pub bark: Bark,
+    pub leaf: Foliage,
+    pub needle: Foliage,
+    pub stone: Stone,
+    pub moss: Foliage,
+    pub wood: Wood,
+    pub sandbag: Sandbag,
+    pub earth: Earth,
+    pub grass: Grass,
+    pub plaster: Plaster,
+    pub roof: Tiles,
+    pub brick: Tiles,
+    pub metal: Metal,
+    pub plain: Plain,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PaintCfg {
+    pub seed: u32,
+    /// Lathed triangles (foliage clumps) whose normals are within this cosine (per mille) are smoothed together.
+    pub crease_cos_permille: i32,
+    pub sides: Sides,
+    pub ao: Ao,
+    /// Material name -> surface: `bark leaf needle stone moss wood sandbag earth grass plaster roof brick metal plain`.
+    pub kinds: Vec<(String, String)>,
+    pub surfaces: Surfaces,
+}
+
+impl PaintCfg {
+    /// Parse and check a file.
+    ///
+    /// # Errors
+    /// Text naming what is wrong.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let c: PaintCfg = ron::from_str(text).map_err(|e| e.to_string())?;
+        if !(64..=1024).contains(&c.sides.side)
+            || c.sides.rows.iter().any(|(_, s)| !(64..=1024).contains(s))
+        {
+            return Err("sides: every image side must be 64 to 1024".into());
+        }
+        if !(-1000..=1000).contains(&c.crease_cos_permille) {
+            return Err("crease_cos_permille must be -1000 to 1000".into());
+        }
+        if c.ao.reach_mm <= 0 || !(0..=1000).contains(&c.ao.strength) {
+            return Err("ao: reach_mm above 0 and strength 0 to 1000".into());
+        }
+        for (i, (m, k)) in c.kinds.iter().enumerate() {
+            if c.kinds[..i].iter().any(|(o, _)| o == m) {
+                return Err(format!("kinds: material `{m}` twice"));
+            }
+            if Kind::from_name(k).is_none() {
+                return Err(format!("kinds: `{k}` is no surface"));
+            }
+        }
+        Ok(c)
+    }
+
+    /// The shipped file.
+    ///
+    /// # Panics
+    /// When it does not parse (a test pins it).
+    pub fn shipped() -> Self {
+        Self::parse(PAINT_RON).unwrap_or_else(|e| panic!("assets/design/props_paint_v6.ron: {e}"))
+    }
+
+    /// The image side of a model.
+    pub fn side_of(&self, stem: &str) -> u32 {
+        for (pat, side) in &self.sides.rows {
+            let hit = pat
+                .strip_suffix('*')
+                .map_or(pat == stem, |p| stem.starts_with(p));
+            if hit {
+                return *side;
+            }
+        }
+        self.sides.side
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Bark,
+    Leaf,
+    Dry,
+    Needle,
+    Stone,
+    Moss,
+    Wood,
+    Sandbag,
+    Earth,
+    Grass,
+    Plaster,
+    Roof,
+    Brick,
+    Metal,
+    Plain,
+}
+
+impl Kind {
+    fn from_name(n: &str) -> Option<Self> {
+        Some(match n {
+            "bark" => Kind::Bark,
+            "leaf" => Kind::Leaf,
+            "dry" => Kind::Dry,
+            "needle" => Kind::Needle,
+            "stone" => Kind::Stone,
+            "moss" => Kind::Moss,
+            "wood" => Kind::Wood,
+            "sandbag" => Kind::Sandbag,
+            "earth" => Kind::Earth,
+            "grass" => Kind::Grass,
+            "plaster" => Kind::Plaster,
+            "roof" => Kind::Roof,
+            "brick" => Kind::Brick,
+            "metal" => Kind::Metal,
+            "plain" => Kind::Plain,
+            _ => return None,
+        })
+    }
+}
+
+fn mix(a: [i32; 3], b: [i32; 3], t: i32) -> [i32; 3] {
+    [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t.clamp(0, 1000) / 1000)
+}
+
+fn mul(a: [i32; 3], f: i32) -> [i32; 3] {
+    a.map(|c| c * f / 1000)
+}
+
+fn rgb(c: Rgb) -> [i32; 3] {
+    c.map(i32::from)
+}
+
+/// The painter of one model.
+pub struct Skin<'a> {
+    cfg: &'a PaintCfg,
+    kinds: Vec<Kind>,
+    base: Vec<[i32; 3]>,
+    levels: Vec<FlatLevel>,
+    infos: Vec<Vec<TriInfo>>,
+    bvh: Bvh,
+}
+
+impl<'a> Skin<'a> {
+    fn new(
+        model: &Model,
+        cfg: &'a PaintCfg,
+        levels: Vec<FlatLevel>,
+        infos: Vec<Vec<TriInfo>>,
+    ) -> Self {
+        let kinds = model
+            .materials
+            .iter()
+            .map(|m| {
+                let k = cfg
+                    .kinds
+                    .iter()
+                    .find(|(n, _)| *n == m.name)
+                    .unwrap_or_else(|| {
+                        panic!("material `{}` has no surface in props_paint_v6.ron", m.name)
+                    });
+                Kind::from_name(&k.1).expect("checked")
+            })
+            .collect();
+        let base = model.materials.iter().map(|m| rgb(m.srgb)).collect();
+        let tris: Vec<[P; 3]> = levels[0].tris.iter().map(|t| t.v).collect();
+        let bvh = Bvh::build(&tris);
+        Self {
+            cfg,
+            kinds,
+            base,
+            levels,
+            infos,
+            bvh,
+        }
+    }
+
+    /// Ambient occlusion per mille (0 open, 1000 shut) at `pos` on a surface with unit normal `n` (per mille).
+    fn occlusion(&self, pos: P, n: [i32; 3]) -> i32 {
+        let a = &self.cfg.ao;
+        let nf = {
+            let f = n.map(|c| c as f32);
+            let l = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt().max(1.0);
+            [f[0] / l, f[1] / l, f[2] / l]
+        };
+        let helper = if nf[1].abs() < 0.9 {
+            [0.0, 1.0, 0.0]
+        } else {
+            [1.0, 0.0, 0.0]
+        };
+        let cr = |x: [f32; 3], y: [f32; 3]| {
+            [
+                x[1] * y[2] - x[2] * y[1],
+                x[2] * y[0] - x[0] * y[2],
+                x[0] * y[1] - x[1] * y[0],
+            ]
+        };
+        let un = |x: [f32; 3]| {
+            let l = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt().max(1e-6);
+            [x[0] / l, x[1] / l, x[2] / l]
+        };
+        let t = un(cr(nf, helper));
+        let b = cr(nf, t);
+        let o = [0, 1, 2].map(|k| pos[k] as f32 + nf[k] * a.offset_mm as f32);
+        let reach = a.reach_mm as f32;
+        let mut sum = 0i64;
+        let mut rays = 1;
+        let mut cast = |d: [f32; 3]| {
+            if let Some(h) = self.bvh.nearest(o, d, 0.0, reach) {
+                sum += ((reach - h) * 1000.0 / reach) as i64;
+            }
+        };
+        cast(nf);
+        // Eight rays at 45 degrees: cos 45 = sin 45 = 0.7071; azimuths 0, 45, 90, ...
+        #[allow(clippy::approx_constant)] // the exact literal the shipped textures were painted with (pinned by hash)
+        const R: f32 = 0.707_106_8;
+        for k in 0..8 {
+            let az = [1.0, R, 0.0, -R, -1.0, -R, 0.0, R][k];
+            let bz = [0.0, R, 1.0, R, 0.0, -R, -1.0, -R][k];
+            let d = [0, 1, 2].map(|i| R * (az * t[i] + bz * b[i]) + R * nf[i]);
+            cast(d);
+            rays += 1;
+        }
+        (sum / rays) as i32
+    }
+
+    /// The colour of point `pos` of triangle `tri` of level `lod`.
+    fn colour(&self, lod: usize, tri: usize, pos: P) -> [u8; 4] {
+        let t = &self.levels[lod].tris[tri];
+        let info = &self.infos[lod][tri];
+        let kind = self.kinds[usize::from(t.mat.0)];
+        let base = self.base[usize::from(t.mat.0)];
+        let c = self.surface(kind, base, pos, info.n, long_axis(&t.v));
+        let ao = self.occlusion(pos, info.n);
+        let dark = 1000 - self.cfg.ao.strength * ao / 1000;
+        let c = mul(c, dark);
+        [0, 1, 2]
+            .map(|k| c[k].clamp(0, 255) as u8)
+            .into_iter()
+            .chain([255])
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap()
+    }
+
+    fn surface(&self, kind: Kind, base: [i32; 3], p: P, n: [i32; 3], axis: usize) -> [i32; 3] {
+        let seed = self.cfg.seed;
+        let s = &self.cfg.surfaces;
+        let nz = |cell: [i32; 3], oct: u32, off: u32| -> i32 {
+            fbm(p, cell, oct, seed.wrapping_add(off))
+        };
+        let sq = |c: i32| [c, c, c];
+        // A noise stretched along `axis`: `long` mm along it, `short` across.
+        let along = |long: i32, short: i32, oct: u32, off: u32| -> i32 {
+            let mut cell = sq(short.max(1));
+            cell[axis] = long.max(1);
+            nz(cell, oct, off)
+        };
+        match kind {
+            Kind::Bark => {
+                let b = &s.bark;
+                let g = along(b.groove_len, b.groove_cell, 2, 1);
+                // A groove is where the noise is near its middle: a thin crooked dark line.
+                let groove = 1000 - eased((g - 512).abs(), 0, b.groove_width);
+                let tone = nz(sq(b.tone_cell), 3, 2);
+                let mut c = mul(base, 1000 + (tone - 512) * b.tone_depth / 512);
+                c = mix(c, mul(base, 380), groove * b.groove_depth / 1000);
+                let l = nz(sq(b.lichen_cell), 2, 3);
+                if n[1] > -200 {
+                    c = mix(
+                        c,
+                        rgb(b.lichen_colour),
+                        eased(l, b.lichen_from, b.lichen_from + 120) * b.lichen_depth / 1000,
+                    );
+                }
+                c
+            }
+            Kind::Leaf | Kind::Dry | Kind::Needle | Kind::Moss => {
+                let f = match kind {
+                    Kind::Leaf | Kind::Dry => &s.leaf,
+                    Kind::Needle => &s.needle,
+                    _ => &s.moss,
+                };
+                let base = if matches!(kind, Kind::Dry | Kind::Moss) {
+                    base
+                } else {
+                    rgb(f.base)
+                };
+                let a = nz(sq(f.cell), 3, 4);
+                let b = nz(sq(f.cell2), 2, 5);
+                let mut c = mix(
+                    base,
+                    rgb(f.light),
+                    eased(b, 380, 700) * f.light_depth / 1000,
+                );
+                c = mul(c, 1000 - (1000 - a * 1000 / 1023) * f.dark_depth / 1000);
+                // Bright specks: single leaves that catch the light.
+                c = mix(
+                    c,
+                    rgb(f.light),
+                    eased(b + a / 2, f.speck_from, f.speck_from + 90) * f.speck_depth / 1000,
+                );
+                if n[1] < 0 {
+                    c = mul(c, 1000 - f.down_dark * (-n[1]) / 1000);
+                } else {
+                    c = mix(c, rgb(f.light), n[1] * f.up_light / 1000 / 2);
+                }
+                c
+            }
+            Kind::Stone => {
+                let st = &s.stone;
+                let tone = nz(sq(st.tone_cell), 2, 6);
+                let mut c = mul(base, 1000 + (tone - 512) * st.tone_depth / 512);
+                // Hairline cracks and chips.
+                let k = nz(sq(st.crack_cell), 2, 7);
+                let crack = 1000 - eased((k - 512).abs(), 0, st.crack_width);
+                c = mul(c, 1000 - crack * st.crack_depth / 1000);
+                let g = nz(sq(st.grain_cell), 2, 8);
+                c = mul(c, 1000 + (g - 512) * st.grain_depth / 512);
+                // Moss: on the top and in the damp low down.
+                let m = nz(sq(st.moss_cell), 3, 9);
+                let up = ramp(n[1], 100, 700);
+                let low = 1000 - ramp(p[1], 0, st.low_mm);
+                let amount = (up * 600 + low * 400) / 1000;
+                c = mix(
+                    c,
+                    rgb(st.moss_colour),
+                    eased(m + (amount - 500) / 3, st.moss_from, st.moss_from + 140) * st.moss_depth
+                        / 1000,
+                );
+                c = mul(c, 1000 - low * st.low_depth / 1000);
+                c
+            }
+            Kind::Wood => {
+                let w = &s.wood;
+                let g = along(w.grain_long, w.grain_short, 3, 10);
+                let ring = 1000 - eased((g - 512).abs(), 0, w.grain_width);
+                let tone = nz(sq(w.tone_cell), 2, 11);
+                let weather = eased(tone, 380, 780);
+                let mut c = mix(base, rgb(w.grey), weather * w.grey_depth / 1000);
+                c = mul(
+                    c,
+                    1000 - ring * w.grain_depth / 1000 + (tone - 512) * w.tone_depth / 1024,
+                );
+                c
+            }
+            Kind::Sandbag => {
+                let b = &s.sandbag;
+                // Hessian: a basket weave on the two axes across the face.
+                let (u, v) = plane_coords(p, n);
+                let wv = b.weave_mm.max(1);
+                let cell = (u.div_euclid(wv) + v.div_euclid(wv)) & 1;
+                let thread = (u.rem_euclid(wv) * 1000 / wv - 500).abs();
+                let weave = if cell == 0 { thread } else { 500 - thread };
+                let tone = nz(sq(b.tone_cell), 2, 12);
+                let mut c = mul(base, 1000 + (tone - 512) * b.tone_depth / 512);
+                c = mul(c, 1000 - (500 - weave).clamp(0, 500) * b.weave_depth / 500);
+                // Folds and seams: thin dark crooked lines.
+                let f = nz(sq(b.fold_cell), 2, 13);
+                let fold = 1000 - eased((f - 512).abs(), 0, b.fold_width);
+                c = mul(c, 1000 - fold * b.fold_depth / 1000);
+                c = mix(
+                    c,
+                    rgb(b.dirt_colour),
+                    (1000 - ramp(p[1], 0, b.dirt_mm)) * b.dirt_depth / 1000,
+                );
+                c
+            }
+            Kind::Earth => {
+                let e = &s.earth;
+                let a = nz(sq(e.cell), 3, 14);
+                let mut c = mul(base, 1000 + (a - 512) * e.depth / 512);
+                let pb = nz(sq(e.pebble_cell), 1, 15);
+                c = mix(
+                    c,
+                    rgb(e.pebble_colour),
+                    eased(pb, e.pebble_from, e.pebble_from + 60) * e.pebble_depth / 1000,
+                );
+                c
+            }
+            Kind::Grass => {
+                let g = &s.grass;
+                let a = nz([g.cell, g.cell * 2, g.cell], 3, 16);
+                let mut c = mix(base, rgb(g.light), a * g.light_depth / 1023);
+                c = mul(c, 1000 + (a - 512) * g.depth / 512);
+                let patch = nz(sq(g.patch_cell), 2, 17);
+                c = mix(
+                    c,
+                    rgb(g.earth),
+                    eased(patch, g.patch_from, g.patch_from + 120) * g.patch_depth / 1000,
+                );
+                c
+            }
+            Kind::Plaster => {
+                let pl = &s.plaster;
+                let a = nz(sq(pl.stain_cell), 3, 18);
+                let mut c = mul(base, 1000 + (a - 512) * pl.stain_depth / 512);
+                let streak = nz([pl.streak_cell, pl.streak_len, pl.streak_cell], 2, 19);
+                c = mul(c, 1000 - eased(streak, 560, 800) * pl.streak_depth / 1000);
+                c = mul(
+                    c,
+                    1000 - (1000 - ramp(p[1], 0, pl.dirt_mm)) * pl.dirt_depth / 1000,
+                );
+                c
+            }
+            Kind::Roof | Kind::Brick => {
+                let t = if kind == Kind::Roof {
+                    &s.roof
+                } else {
+                    &s.brick
+                };
+                // Rows by height, columns along the horizontal axis across the face, every second row shifted.
+                let (u, _) = plane_coords(p, n);
+                let h = if kind == Kind::Roof {
+                    p[1] * 3 / 2 + (p[0].abs().max(p[2].abs()) / 8)
+                } else {
+                    p[1]
+                };
+                let row = h.div_euclid(t.row_mm.max(1));
+                let off = if row & 1 == 0 { 0 } else { t.col_mm / 2 };
+                let col = (u + off).div_euclid(t.col_mm.max(1));
+                let fr = h.rem_euclid(t.row_mm.max(1));
+                let fc = (u + off).rem_euclid(t.col_mm.max(1));
+                let joint = fr < t.joint_mm || fc < t.joint_mm;
+                let hash = (row.wrapping_mul(7919) ^ col.wrapping_mul(104_729)).rem_euclid(1000);
+                let mut c = mul(base, 1000 + (hash - 500) * t.tone_depth / 500);
+                let a = nz(sq(t.stain_cell), 3, 20);
+                c = mul(c, 1000 + (a - 512) * t.stain_depth / 512);
+                if joint {
+                    c = mix(c, rgb(t.mortar), t.joint_depth);
+                }
+                c
+            }
+            Kind::Metal => {
+                let m = &s.metal;
+                let a = nz(sq(m.cell), 3, 21);
+                let mut c = mul(base, 1000 + (a - 512) * m.depth / 512);
+                let streak = nz([m.streak_cell, m.streak_len, m.streak_cell], 2, 22);
+                c = mul(c, 1000 - eased(streak, 560, 800) * m.streak_depth / 1000);
+                c
+            }
+            Kind::Plain => {
+                let pl = &s.plain;
+                let a = nz(sq(pl.cell), 3, 23);
+                mul(base, 1000 + (a - 512) * pl.depth / 512)
+            }
+        }
+    }
+}
+
+/// The coordinate axis a triangle's longest edge follows most (0 x, 1 y, 2 z).
+fn long_axis(v: &[P; 3]) -> usize {
+    let mut best = (0i64, 1usize);
+    for k in 0..3 {
+        let (a, b) = (v[k], v[(k + 1) % 3]);
+        let d = [0, 1, 2].map(|i| i64::from(b[i] - a[i]));
+        let len2: i64 = d.iter().map(|x| x * x).sum();
+        if len2 > best.0 {
+            let axis = (0..3).max_by_key(|&i| d[i].abs()).unwrap();
+            best = (len2, axis);
+        }
+    }
+    best.1
+}
+
+/// Two coordinates across the face: drop the axis the normal points along most.
+fn plane_coords(p: P, n: [i32; 3]) -> (i32, i32) {
+    let a = (0..3).max_by_key(|&i| n[i].abs()).unwrap();
+    match a {
+        0 => (p[2], p[1]),
+        1 => (p[0], p[2]),
+        _ => (p[0], p[1]),
+    }
+}
+
+/// A painted prop: the GLB and its image.
+pub struct Painted {
+    pub glb: Vec<u8>,
+    pub png: Vec<u8>,
+    pub side: u32,
+}
+
+/// Paint `model` into a GLB with `TEXCOORD_0` and one base-colour image shared by the three levels.
+pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
+    let side = cfg.side_of(&model.stem);
+    let mut pc = paint::Config::shipped();
+    pc.side = side;
+    pc.gutter = cfg.sides.gutter;
+    pc.hidden_patch = cfg.sides.hidden_patch;
+    pc.dilate_steps = cfg.sides.dilate_steps;
+    pc.hidden_colour = cfg.sides.hidden_colour;
+    pc.hide_inner_node = String::new();
+    pc.hide_inner_z_mm = 0;
+    let levels: Vec<FlatLevel> = model.lods.iter().map(FlatLevel::new).collect();
+    let infos: Vec<Vec<TriInfo>> = levels.iter().map(|l| tri_infos(l, &pc)).collect();
+    let atlas = Atlas::build(&levels, &pc);
+    let texels = rasterise(&levels, &atlas);
+    let skin = Skin::new(model, cfg, levels, infos);
+    let s = side as usize;
+    let todo: Vec<usize> = (0..s * s).filter(|&i| texels[i].is_some()).collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let chunk = todo.len().div_ceil(threads).max(1);
+    let skin_ref = &skin;
+    let texels_ref = &texels;
+    let parts: Vec<Vec<[u8; 4]>> = std::thread::scope(|sc| {
+        let handles: Vec<_> = todo
+            .chunks(chunk)
+            .map(|ids| {
+                sc.spawn(move || {
+                    ids.iter()
+                        .map(|&i| {
+                            let t = texels_ref[i].expect("covered");
+                            skin_ref.colour(usize::from(t.lod), t.tri as usize, t.pos)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("a painter thread panicked"))
+            .collect()
+    });
+    let mut rgba = vec![0u8; s * s * 4];
+    let mut covered = vec![false; s * s];
+    for (&i, px) in todo.iter().zip(parts.iter().flatten()) {
+        rgba[i * 4..i * 4 + 4].copy_from_slice(px);
+        covered[i] = true;
+    }
+    // Dilate so mips and bilinear taps at a chart edge never read black.
+    let mut reached = covered.clone();
+    for _ in 0..cfg.sides.dilate_steps {
+        let mut next = rgba.clone();
+        let mut next_reached = reached.clone();
+        for y in 0..s {
+            for x in 0..s {
+                if reached[y * s + x] {
+                    continue;
+                }
+                let (mut acc, mut n) = ([0i32; 3], 0);
+                for dy in -1i32..=1 {
+                    for dx in -1i32..=1 {
+                        let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                        if (dx, dy) == (0, 0)
+                            || nx < 0
+                            || ny < 0
+                            || nx >= s as i32
+                            || ny >= s as i32
+                        {
+                            continue;
+                        }
+                        let j = ny as usize * s + nx as usize;
+                        if reached[j] {
+                            for k in 0..3 {
+                                acc[k] += i32::from(rgba[j * 4 + k]);
+                            }
+                            n += 1;
+                        }
+                    }
+                }
+                if n > 0 {
+                    for k in 0..3 {
+                        next[(y * s + x) * 4 + k] = ((acc[k] * 2 + n) / (2 * n)) as u8;
+                    }
+                    next_reached[y * s + x] = true;
+                }
+            }
+        }
+        rgba = next;
+        reached = next_reached;
+    }
+    let n = covered.iter().filter(|&&c| c).count().max(1) as i64;
+    let mean: [u8; 3] = [0, 1, 2].map(|k| {
+        let sum: i64 = (0..s * s)
+            .filter(|&i| covered[i])
+            .map(|i| i64::from(rgba[i * 4 + k]))
+            .sum();
+        ((sum * 2 + n) / (2 * n)) as u8
+    });
+    for i in 0..s * s {
+        if !reached[i] {
+            rgba[i * 4..i * 4 + 3].copy_from_slice(&mean);
+        }
+        rgba[i * 4 + 3] = 255;
+    }
+    let hp = cfg.sides.hidden_patch as usize;
+    for y in s - hp..s {
+        for x in s - hp..s {
+            let i = (y * s + x) * 4;
+            rgba[i..i + 3].copy_from_slice(&cfg.sides.hidden_colour);
+        }
+    }
+    let png = out::png_bytes(side, &rgba);
+    let glb = out::glb_bytes_crease(
+        &model.stem,
+        &skin.levels,
+        &atlas,
+        &png,
+        cfg.crease_cos_permille as f32 / 1000.0,
+    );
+    Painted { glb, png, side }
+}

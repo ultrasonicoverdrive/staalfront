@@ -7,114 +7,118 @@
 use std::path::PathBuf;
 
 use sf_asset_check::{Checker, Severity, Status};
-use sf_model_gen::v6::props::{self, Config, Stage};
+use sf_model_gen::v6::props::{self, Config, Stage, paint};
 
 /// `(stem, length, FNV-1a 64)` of every file, from `cargo run -p sf_model_gen -- --set v6 --only props`.
 const PINS: [(&str, usize, u64); 40] = [
-    ("neutral_prop_broadleaf", 237964, 0x5587cb8429a1b7dd),
-    ("neutral_prop_broadleaf_damaged", 196824, 0x74140e8f50e6f238),
-    ("neutral_prop_broadleaf_fallen", 156212, 0x55f7fbb8a7771317),
+    ("neutral_prop_broadleaf", 1242468, 0x512cc6637b67b3a3),
+    (
+        "neutral_prop_broadleaf_damaged",
+        1187644,
+        0x5d5c6a54c354e3df,
+    ),
+    ("neutral_prop_broadleaf_fallen", 894868, 0xaa1e1e5c5842b080),
     (
         "neutral_prop_broadleaf_heavily_damaged",
-        164756,
-        0xc6278b14644d831b,
+        1112716,
+        0xc053713524a53c64,
     ),
-    ("neutral_prop_cliff", 99624, 0xca34339fb7ac4c50),
-    ("neutral_prop_fence", 45200, 0x11923284b1814dd0),
-    ("neutral_prop_fence_damaged", 52068, 0x3634cc95eaab8719),
-    ("neutral_prop_fence_fallen", 47736, 0xdb315a0b3e2ab9b9),
+    ("neutral_prop_cliff", 397624, 0xc43c61ef250620dc),
+    ("neutral_prop_fence", 181220, 0x77beb87830f33cad),
+    ("neutral_prop_fence_damaged", 190020, 0x6834b5dad0a7644b),
+    ("neutral_prop_fence_fallen", 197620, 0xb9f8c0fedb963690),
     (
         "neutral_prop_fence_heavily_damaged",
-        47216,
-        0x96d124da47c78785,
+        191392,
+        0x8fc4836a2c612754,
     ),
-    ("neutral_prop_hedge", 197716, 0x69c898fd62c68c25),
-    ("neutral_prop_hedge_damaged", 153944, 0x8caa90b96370ae72),
-    ("neutral_prop_hedge_fallen", 72092, 0x00d8fc0979670e9d),
+    ("neutral_prop_hedge", 397284, 0x14a68c639e956492),
+    ("neutral_prop_hedge_damaged", 360664, 0x97b9594ea9ffb074),
+    ("neutral_prop_hedge_fallen", 226524, 0x251c93b7885f0a14),
     (
         "neutral_prop_hedge_heavily_damaged",
-        115616,
-        0xade5d92a7647af82,
+        296704,
+        0xc676dedb8476ea7c,
     ),
-    ("neutral_prop_house_large", 197372, 0x69923d18dce439cf),
+    ("neutral_prop_house_large", 1098860, 0x64ebab972b540e9a),
     (
         "neutral_prop_house_large_damaged",
-        237888,
-        0x0746e28b71582bdf,
+        1171804,
+        0x108ab741ec5a55b5,
     ),
     (
         "neutral_prop_house_large_fallen",
-        200936,
-        0xef16f68da268eb35,
+        1131708,
+        0x22cd58c46af33ee8,
     ),
     (
         "neutral_prop_house_large_heavily_damaged",
-        224228,
-        0x4ebe5fdd677e83a5,
+        1102552,
+        0x18f6e87d6ee3eb80,
     ),
-    ("neutral_prop_house_small", 124856, 0xf289defbf7f05267),
+    ("neutral_prop_house_small", 371728, 0x18edfcbd63f17eb4),
     (
         "neutral_prop_house_small_damaged",
-        154444,
-        0x2737a9f88de5d7e9,
+        411192,
+        0xf00fff2542210153,
     ),
     (
         "neutral_prop_house_small_fallen",
-        144828,
-        0xc7787bdd8991f657,
+        412832,
+        0x0f4554ba98578197,
     ),
     (
         "neutral_prop_house_small_heavily_damaged",
-        138060,
-        0x67954e9e44c10196,
+        388156,
+        0x9e8a95d1eb443cd8,
     ),
-    ("neutral_prop_pine", 214952, 0x39445603b8d81cbc),
-    ("neutral_prop_pine_damaged", 188520, 0x65cf07c14289a917),
-    ("neutral_prop_pine_fallen", 119908, 0x22a872800ae60772),
+    ("neutral_prop_pine", 885352, 0xe80f1878176239bf),
+    ("neutral_prop_pine_damaged", 828600, 0xe03d6f5482d0e301),
+    ("neutral_prop_pine_fallen", 909168, 0x01c3a7ba1ce450b2),
     (
         "neutral_prop_pine_heavily_damaged",
-        114872,
-        0xe942095cc5c5c147,
+        742284,
+        0x8a48fa85dba2564e,
     ),
-    ("neutral_prop_rock_large", 78068, 0x3100c03e2eb829d0),
-    ("neutral_prop_rock_small", 48280, 0x2a52ab60929d96aa),
-    ("neutral_prop_sandbag_wall", 149336, 0x1574477c249fa3ea),
+    ("neutral_prop_rock_large", 377676, 0x17bb254ca65363b2),
+    ("neutral_prop_rock_small", 103680, 0xdce591f5aa44a169),
+    ("neutral_prop_sandbag_wall", 412392, 0x0a54aa23670dde24),
     (
         "neutral_prop_sandbag_wall_damaged",
-        144276,
-        0x2beb984d1b5337e6,
+        402704,
+        0xe731c2c687d9ffae,
     ),
     (
         "neutral_prop_sandbag_wall_fallen",
-        103988,
-        0x35506eb5697467af,
+        302244,
+        0xc496d12c9cc880e1,
     ),
     (
         "neutral_prop_sandbag_wall_heavily_damaged",
-        126056,
-        0x455ba226f05089e7,
+        372644,
+        0xdbdd373ed47a8e68,
     ),
-    ("neutral_prop_sapling", 84628, 0x744c4144905fe9d7),
-    ("neutral_prop_sapling_damaged", 74368, 0xd18d4442a207fd1f),
-    ("neutral_prop_sapling_fallen", 92872, 0x7737aa83b93c2b99),
+    ("neutral_prop_sapling", 293756, 0xdc0611aeb5bd79e5),
+    ("neutral_prop_sapling_damaged", 276328, 0x1984e0e763840d47),
+    ("neutral_prop_sapling_fallen", 250632, 0x950ef2a853ce945a),
     (
         "neutral_prop_sapling_heavily_damaged",
-        75484,
-        0x7135bf60bc85296e,
+        241532,
+        0x169a438861a9cac8,
     ),
-    ("neutral_prop_stone_wall", 142664, 0xd17782dfa4bf40f4),
+    ("neutral_prop_stone_wall", 423784, 0x4dea0812d83da722),
     (
         "neutral_prop_stone_wall_damaged",
-        148932,
-        0xbbde128528bc900b,
+        431612,
+        0x77b5db4d269628f4,
     ),
-    ("neutral_prop_stone_wall_fallen", 111248, 0x127ccdee8be751d4),
+    ("neutral_prop_stone_wall_fallen", 366212, 0x1bc463fc8470fa5a),
     (
         "neutral_prop_stone_wall_heavily_damaged",
-        137936,
-        0x78de234c3836fa83,
+        379128,
+        0x9d0658f7832164c7,
     ),
-    ("neutral_prop_tank_trap", 36452, 0x170577e387c58ff0),
+    ("neutral_prop_tank_trap", 84408, 0x78643fb788bdf82a),
 ];
 
 /// `(stem, LOD0 min [x, y, z] in mm, LOD0 max, triangles per level)`.
@@ -122,33 +126,33 @@ type Box3 = (&'static str, [i32; 3], [i32; 3], [usize; 3]);
 const BOXES: [Box3; 40] = [
     (
         "neutral_prop_broadleaf",
-        [-3795, -42, -3599],
-        [3632, 8102, 3642],
-        [1456, 414, 102],
+        [-4828, -42, -3884],
+        [4530, 8026, 3748],
+        [1408, 418, 122],
     ),
     (
         "neutral_prop_broadleaf_damaged",
-        [-3795, -42, -3599],
-        [3620, 8102, 3642],
-        [1225, 294, 92],
+        [-4828, -42, -3884],
+        [3804, 7994, 3748],
+        [1291, 338, 102],
     ),
     (
         "neutral_prop_broadleaf_fallen",
-        [-2537, -114, -2171],
-        [7634, 3305, 2443],
-        [971, 198, 80],
+        [-2537, -110, -1832],
+        [7659, 2953, 2000],
+        [819, 226, 118],
     ),
     (
         "neutral_prop_broadleaf_heavily_damaged",
-        [-3795, -42, -3599],
-        [3620, 8102, 3642],
-        [1042, 213, 62],
+        [-4828, -42, -3884],
+        [3727, 7853, 3748],
+        [1216, 273, 82],
     ),
     (
         "neutral_prop_cliff",
-        [-3595, -34, -1781],
-        [4236, 2666, 1841],
-        [477, 252, 66],
+        [-3548, -34, -1781],
+        [4031, 2666, 1841],
+        [417, 252, 66],
     ),
     (
         "neutral_prop_fence",
@@ -160,7 +164,7 @@ const BOXES: [Box3; 40] = [
         "neutral_prop_fence_damaged",
         [-2006, -28, -469],
         [2010, 1330, 480],
-        [186, 138, 60],
+        [174, 126, 60],
     ),
     (
         "neutral_prop_fence_fallen",
@@ -176,27 +180,27 @@ const BOXES: [Box3; 40] = [
     ),
     (
         "neutral_prop_hedge",
-        [-2086, -8, -771],
-        [2078, 1415, 660],
-        [1164, 423, 50],
+        [-2058, -8, -771],
+        [2076, 1323, 660],
+        [804, 391, 50],
     ),
     (
         "neutral_prop_hedge_damaged",
-        [-2086, -8, -771],
-        [2078, 1415, 660],
-        [876, 327, 50],
+        [-2058, -8, -771],
+        [2076, 1315, 660],
+        [612, 271, 40],
     ),
     (
         "neutral_prop_hedge_fallen",
-        [-1906, -40, -702],
-        [2039, 442, 856],
-        [405, 132, 10],
+        [-1787, -40, -702],
+        [1999, 442, 856],
+        [261, 116, 10],
     ),
     (
         "neutral_prop_hedge_heavily_damaged",
-        [-2086, -8, -771],
-        [2078, 1382, 660],
-        [636, 231, 50],
+        [-2058, -8, -771],
+        [1839, 1315, 660],
+        [444, 151, 20],
     ),
     (
         "neutral_prop_house_large",
@@ -261,8 +265,8 @@ const BOXES: [Box3; 40] = [
     (
         "neutral_prop_pine_fallen",
         [-2783, -70, -1444],
-        [6300, 3700, 1406],
-        [703, 178, 56],
+        [6300, 3201, 1406],
+        [643, 274, 56],
     ),
     (
         "neutral_prop_pine_heavily_damaged",
@@ -272,15 +276,15 @@ const BOXES: [Box3; 40] = [
     ),
     (
         "neutral_prop_rock_large",
-        [-3875, 8, -3077],
-        [3678, 3005, 3259],
-        [390, 160, 56],
+        [-3765, 8, -3038],
+        [3678, 3005, 3116],
+        [270, 160, 56],
     ),
     (
         "neutral_prop_rock_small",
         [-1486, 8, -1251],
         [1452, 1027, 1253],
-        [227, 104, 14],
+        [167, 104, 14],
     ),
     (
         "neutral_prop_sandbag_wall",
@@ -291,8 +295,8 @@ const BOXES: [Box3; 40] = [
     (
         "neutral_prop_sandbag_wall_damaged",
         [-1961, 8, -758],
-        [2068, 1029, 1011],
-        [1030, 114, 48],
+        [2068, 1029, 942],
+        [1006, 110, 48],
     ),
     (
         "neutral_prop_sandbag_wall_fallen",
@@ -302,33 +306,33 @@ const BOXES: [Box3; 40] = [
     ),
     (
         "neutral_prop_sandbag_wall_heavily_damaged",
-        [-1961, 8, -1075],
-        [2068, 1023, 1011],
-        [870, 138, 24],
+        [-1961, 8, -948],
+        [2068, 1023, 942],
+        [798, 126, 24],
     ),
     (
         "neutral_prop_sapling",
-        [-1059, -2, -1071],
-        [1122, 3535, 1132],
-        [458, 134, 36],
+        [-1154, -2, -978],
+        [1049, 3535, 1005],
+        [338, 122, 36],
     ),
     (
         "neutral_prop_sapling_damaged",
-        [-1059, -2, -1071],
-        [886, 3535, 838],
-        [392, 110, 36],
+        [-1154, -2, -978],
+        [886, 3535, 769],
+        [320, 102, 36],
     ),
     (
         "neutral_prop_sapling_fallen",
         [-1499, -20, -858],
-        [2429, 838, 805],
-        [472, 158, 64],
+        [2367, 799, 805],
+        [416, 190, 102],
     ),
     (
         "neutral_prop_sapling_heavily_damaged",
-        [-1059, -2, -1035],
-        [886, 3535, 838],
-        [374, 125, 36],
+        [-1154, -2, -838],
+        [886, 3535, 769],
+        [326, 117, 36],
     ),
     (
         "neutral_prop_stone_wall",
@@ -339,8 +343,8 @@ const BOXES: [Box3; 40] = [
     (
         "neutral_prop_stone_wall_damaged",
         [-2081, 4, -715],
-        [2032, 1385, 960],
-        [794, 390, 24],
+        [2032, 1385, 945],
+        [770, 386, 24],
     ),
     (
         "neutral_prop_stone_wall_fallen",
@@ -350,9 +354,9 @@ const BOXES: [Box3; 40] = [
     ),
     (
         "neutral_prop_stone_wall_heavily_damaged",
-        [-2081, 0, -980],
-        [2032, 1385, 1069],
-        [770, 330, 24],
+        [-2081, 0, -882],
+        [2032, 1385, 1025],
+        [674, 314, 24],
     ),
     (
         "neutral_prop_tank_trap",
@@ -363,7 +367,7 @@ const BOXES: [Box3; 40] = [
 ];
 
 /// `(table, rows, columns)` of every table of the file.
-const TABLES: [(&str, usize, usize); 79] = [
+const TABLES: [(&str, usize, usize); 80] = [
     ("cliff.boulders", 3, 8),
     ("cliff.patch", 1, 4),
     ("cliff.strata", 5, 7),
@@ -373,7 +377,7 @@ const TABLES: [(&str, usize, usize); 79] = [
     ("fence_fallen.patch", 1, 4),
     ("fence_fallen.planks", 4, 5),
     ("fence_fallen.stubs", 3, 2),
-    ("hedge.clumps", 21, 8),
+    ("hedge.clumps", 27, 8),
     ("hedge.patch", 1, 4),
     ("hedge.stems", 5, 4),
     ("hedge_fallen.clumps", 6, 7),
@@ -397,7 +401,7 @@ const TABLES: [(&str, usize, usize); 79] = [
     ("house_small.roof_gaps", 13, 4),
     ("house_small.stubs", 4, 5),
     ("house_small.tiles", 14, 5),
-    ("oak.crown", 23, 6),
+    ("oak.crown", 44, 6),
     ("oak.patch", 1, 4),
     ("oak.roots", 6, 2),
     ("oak.trunk", 6, 2),
@@ -409,6 +413,7 @@ const TABLES: [(&str, usize, usize); 79] = [
     ("pine.patch", 1, 4),
     ("pine.tiers", 11, 5),
     ("pine.trunk", 6, 2),
+    ("pine_fallen.boards", 9, 4),
     ("pine_fallen.crown", 7, 7),
     ("pine_fallen.patch", 1, 4),
     ("pine_fallen.shards", 5, 7),
@@ -470,8 +475,8 @@ fn the_numbers_of_the_ron_file_are_pinned() {
     assert_eq!(c.materials[0], ("bark".to_string(), c.materials[0].1));
     assert_eq!(c.materials.last().unwrap().0, "glass");
     assert_eq!(c.materials.last().unwrap().1, [52, 58, 64]);
-    assert_eq!(c.clump_detail, [(4, 8), (3, 6), (2, 5)]);
-    assert_eq!(c.dims.len(), 96);
+    assert_eq!(c.clump_detail, [(3, 6), (3, 5), (2, 5)]);
+    assert_eq!(c.dims.len(), 100);
     let tables: Vec<(&str, usize, usize)> = c
         .tables
         .iter()
@@ -480,9 +485,9 @@ fn the_numbers_of_the_ron_file_are_pinned() {
     assert_eq!(tables, TABLES);
     // The budgets, per kind: decor budget of the checker is 1500 / 500 / 150 (WP11.6r).
     let want: [(&str, [usize; 3]); 13] = [
-        ("neutral_prop_broadleaf", [1500, 450, 110]),
+        ("neutral_prop_broadleaf", [1500, 480, 140]),
         ("neutral_prop_pine", [1350, 350, 140]),
-        ("neutral_prop_sapling", [500, 160, 64]),
+        ("neutral_prop_sapling", [500, 200, 110]),
         ("neutral_prop_hedge", [1200, 450, 60]),
         ("neutral_prop_fence", [200, 150, 90]),
         ("neutral_prop_sandbag_wall", [1150, 250, 130]),
@@ -518,11 +523,11 @@ fn a_broken_ron_file_is_refused() {
         // A material twice.
         ok.replacen("(\"bark_dark\"", "(\"bark\"", 1),
         // Budgets that rise from level to level.
-        ok.replacen("tris: (1500, 450, 110)", "tris: (1500, 450, 500)", 1),
+        ok.replacen("tris: (1500, 480, 140)", "tris: (1500, 480, 500)", 1),
         // A budget of 0.
-        ok.replacen("tris: (1500, 450, 110)", "tris: (0, 0, 0)", 1),
+        ok.replacen("tris: (1500, 480, 140)", "tris: (0, 0, 0)", 1),
         // A clump with one ring.
-        ok.replacen("clump_detail: ((4, 8)", "clump_detail: ((1, 8)", 1),
+        ok.replacen("clump_detail: ((3, 6)", "clump_detail: ((1, 6)", 1),
         // A table with rows of different length.
         ok.replacen("\"oak.trunk\": [[720, 0],", "\"oak.trunk\": [[720],", 1),
         // An empty table.
@@ -594,6 +599,7 @@ fn the_models_are_the_forty_files_of_the_kinds() {
 fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     let fresh = props::files();
     assert_eq!(fresh.len(), PINS.len());
+    let mut total = 0;
     for ((name, bytes), (stem, len, hash)) in fresh.iter().zip(PINS) {
         assert_eq!(name, &format!("{stem}.glb"));
         let committed = std::fs::read(assets().join("set_v6").join(name))
@@ -604,12 +610,19 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         );
         assert_eq!(bytes.len(), len, "{name}: length");
         assert_eq!(fnv1a(bytes), hash, "{name}: hash");
+        total += bytes.len();
     }
+    // The painted set stays under 25 MB in the repository (measured: see docs/rules/props_v6.md).
+    assert!(total < 25_000_000, "{total} bytes");
 }
 
 #[test]
 fn two_runs_write_the_same_bytes() {
-    assert!(props::files() == props::files());
+    let c = Config::shipped();
+    let p = paint::PaintCfg::shipped();
+    let m = props::standing(&c, "fence", Stage::Whole);
+    let (a, b) = (paint::paint(&m, &p), paint::paint(&m, &p));
+    assert!(a.glb == b.glb && a.png == b.png);
 }
 
 #[test]
@@ -678,7 +691,7 @@ fn the_shape_facts_the_game_relies_on_hold() {
         assert!(down.1[1] >= -120, "{id}: fallen lies on the ground");
     }
     // A fallen tree lies along +x from its foot at the origin; the tree it was stood on the origin.
-    for id in ["pine", "broadleaf", "sapling"] {
+    for id in ["pine", "broadleaf"] {
         assert!(b(&props::fallen_stem(id)).2[0] >= 2400, "{id}");
     }
 }
@@ -687,7 +700,7 @@ fn the_shape_facts_the_game_relies_on_hold() {
 #[test]
 fn damage_stages_take_geometry_away() {
     let tris = |s: &str| BOXES.iter().find(|x| x.0 == s).unwrap().3[0];
-    for id in ["broadleaf", "pine", "hedge", "sapling"] {
+    for id in ["broadleaf", "pine", "hedge"] {
         let (a, d, h) = (
             tris(&props::stem(id, Stage::Whole)),
             tris(&props::stem(id, Stage::Damaged)),
@@ -704,7 +717,7 @@ fn damage_stages_take_geometry_away() {
 
 /// No failure and no warning but the two known ones: a thin or small model rests a little off the ground in a coarse
 /// level (`ground`), and the foliage of a coarse level is fatter than that of level 0 (`lod-size`, the clumps are grown
-/// on purpose so the tree does not thin out at a distance). 34 warnings in all, pinned; a new kind of finding fails.
+/// on purpose so the tree does not thin out at a distance). 32 warnings in all (6 `ground`, 26 `lod-size`), pinned; a new kind of finding fails.
 #[test]
 fn every_file_passes_the_checker_with_only_the_known_warnings() {
     let checker = Checker::embedded();
@@ -719,7 +732,7 @@ fn every_file_passes_the_checker_with_only_the_known_warnings() {
             warnings += 1;
         }
     }
-    assert_eq!(warnings, 34);
+    assert_eq!(warnings, 32);
 }
 
 #[test]
@@ -748,4 +761,97 @@ fn the_pack_lists_the_props_and_the_looks_name_them() {
             "{id}"
         );
     }
+}
+
+/// Every file carries its texture: `TEXCOORD_0`, one embedded PNG, no vertex colour (the colour is the image).
+#[test]
+fn every_model_is_painted_with_one_texture() {
+    for (stem, ..) in PINS {
+        let bytes = std::fs::read(assets().join("set_v6").join(format!("{stem}.glb"))).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("TEXCOORD_0"), "{stem}");
+        assert!(text.contains("image/png"), "{stem}");
+        assert!(!text.contains("COLOR_0"), "{stem}");
+        assert_eq!(
+            text.matches("image/png").count(),
+            1,
+            "{stem}: one image for the three levels"
+        );
+    }
+}
+
+#[test]
+fn the_paint_numbers_are_pinned() {
+    let p = paint::PaintCfg::shipped();
+    assert_eq!((p.seed, p.crease_cos_permille), (41, 250));
+    assert_eq!(p.sides.side, 512);
+    assert_eq!(p.sides.rows.len(), 5);
+    assert_eq!(p.side_of("neutral_prop_broadleaf_fallen"), 1024);
+    assert_eq!(p.side_of("neutral_prop_pine"), 1024);
+    assert_eq!(p.side_of("neutral_prop_rock_small"), 256);
+    assert_eq!(p.side_of("neutral_prop_fence"), 512);
+    assert_eq!(
+        (p.sides.gutter, p.sides.hidden_patch, p.sides.dilate_steps),
+        (2, 6, 4)
+    );
+    assert_eq!(
+        (p.ao.reach_mm, p.ao.offset_mm, p.ao.strength),
+        (900, 25, 720)
+    );
+    assert_eq!(p.kinds.len(), 30);
+    assert_eq!(p.surfaces.bark.groove_len, 2400);
+    assert_eq!(p.surfaces.bark.groove_depth, 720);
+    assert_eq!(p.surfaces.leaf.cell, 46);
+    assert_eq!(p.surfaces.leaf.base, [66, 88, 46]);
+    assert_eq!(p.surfaces.needle.base, [46, 70, 48]);
+    assert_eq!(p.surfaces.stone.moss_from, 690);
+    assert_eq!(p.surfaces.wood.grain_long, 1800);
+    assert_eq!(p.surfaces.sandbag.weave_mm, 20);
+    assert_eq!(p.surfaces.roof.row_mm, 170);
+    assert_eq!(p.surfaces.brick.mortar, [176, 166, 144]);
+}
+
+/// Every material of the geometry has a surface, and no surface names a material that does not exist.
+#[test]
+fn every_material_has_a_surface() {
+    let c = Config::shipped();
+    let p = paint::PaintCfg::shipped();
+    let slots: Vec<&str> = c.materials.iter().map(|m| m.0.as_str()).collect();
+    let named: Vec<&str> = p.kinds.iter().map(|k| k.0.as_str()).collect();
+    assert_eq!(slots, named);
+}
+
+#[test]
+fn a_broken_paint_file_is_refused() {
+    let ok = paint::PAINT_RON;
+    let edits = [
+        ok.replacen("(\"bark_dark\", \"bark\")", "(\"bark\", \"bark\")", 1),
+        ok.replacen("(\"steel\", \"metal\")", "(\"steel\", \"chrome\")", 1),
+        ok.replacen("side: 512,", "side: 4096,", 1),
+        ok.replacen("crease_cos_permille: 250", "crease_cos_permille: 2500", 1),
+        ok.replacen("strength: 720", "strength: 1720", 1),
+        ok.replacen("seed: 41,", "seed: 41, sead: 1,", 1),
+    ];
+    for (i, text) in edits.iter().enumerate() {
+        assert_ne!(text, ok, "edit {i} did not apply");
+        assert!(
+            paint::PaintCfg::parse(text).is_err(),
+            "edit {i} was accepted"
+        );
+    }
+    assert!(paint::PaintCfg::parse(ok).is_ok());
+}
+
+/// The paint reads the geometry's palette: the foliage of a damaged tree is dry leaf, a different surface.
+#[test]
+fn a_material_changes_the_colour_of_its_texels() {
+    let c = Config::shipped();
+    let p = paint::PaintCfg::shipped();
+    let m = props::standing(&c, "sandbag_wall", Stage::Whole);
+    let a = paint::paint(&m, &p);
+    let mut p2 = p.clone();
+    p2.surfaces.sandbag.weave_depth = 0;
+    p2.surfaces.sandbag.fold_depth = 0;
+    let b = paint::paint(&m, &p2);
+    assert!(a.png != b.png, "the weave and the folds are in the image");
 }

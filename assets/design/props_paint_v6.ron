@@ -1,0 +1,82 @@
+// The paint of the map props of art set v6 (WP11.12o round 2): the layers `tools/sf_model_gen/src/v6/props/paint.rs` puts
+// on the 40 prop models (bark grooves, leaf and needle noise, stone tone, cracks and moss, wood grain, hessian weave and
+// folds, earth, grass, plaster, roof tiles, brick, rust). Read by the generator (compiled in), checked when it loads,
+// pinned by tools/sf_model_gen/tests/props_v6.rs. Presentation only: nothing here reaches the simulation.
+//
+// Lengths are millimetres. A noise `cell` is the size of one lattice cell of the value noise (fractal noise: each octave
+// halves it); a `depth` or `strength` is per mille of the effect; a `from` is a noise value (0 to 1023) above which an
+// effect starts. Colours are sRGB.
+(
+    seed: 41,
+    // Soft normals: lathed triangles (every foliage clump) whose normals are within this cosine (per mille; 250 is 75
+    // degrees) are averaged, so a clump lights as one rounded mass and not as facets.
+    crease_cos_permille: 250,
+    // The image of a model: its side in texels (the first row whose stem matches, a trailing `*` matches the start of the
+    // stem, else `side`), the gutter round every chart, the hidden patch (faces nobody sees) in the corner, the dilation.
+    sides: (
+        side: 512,
+        rows: [
+            ("neutral_prop_broadleaf*", 1024),
+            ("neutral_prop_pine*", 1024),
+            ("neutral_prop_house_large*", 1024),
+            ("neutral_prop_tank_trap*", 256),
+            ("neutral_prop_rock_small*", 256),
+        ],
+        gutter: 2,
+        hidden_patch: 6,
+        dilate_steps: 4,
+        hidden_colour: (44, 40, 34),
+    ),
+    // Ambient occlusion: nine rays of `reach_mm`, darkening a shut-in point by up to `strength` per mille.
+    ao: (reach_mm: 900, offset_mm: 25, strength: 720),
+    // The surface of every material slot of `props_v6.ron`.
+    kinds: [
+        ("bark", "bark"), ("bark_dark", "bark"),
+        ("leaf_dark", "leaf"), ("leaf", "leaf"), ("leaf_light", "leaf"), ("dry_leaf", "dry"),
+        ("needle_dark", "needle"), ("needle", "needle"), ("needle_light", "needle"),
+        ("stone_dark", "stone"), ("stone", "stone"), ("stone_light", "stone"),
+        ("moss", "moss"),
+        ("soil", "earth"), ("grass", "grass"),
+        ("wood", "wood"), ("wood_old", "wood"), ("wood_dark", "wood"),
+        ("sandbag_dark", "sandbag"), ("sandbag", "sandbag"), ("sandbag_light", "sandbag"),
+        ("plaster", "plaster"), ("plaster_dark", "plaster"),
+        ("roof", "roof"), ("roof_dark", "roof"),
+        ("brick", "brick"),
+        ("rust", "metal"), ("steel", "metal"),
+        ("char", "plain"), ("glass", "plain"),
+    ],
+    surfaces: (
+        // Vertical grooves (a noise stretched `groove_len` along the trunk), slow tone, lichen on the upper faces.
+        bark: (groove_cell: 60, groove_len: 2400, groove_width: 80, groove_depth: 720, tone_cell: 420, tone_depth: 300,
+               lichen_cell: 170, lichen_from: 690, lichen_colour: (104, 112, 78), lichen_depth: 380),
+        // Leaves: a fine noise of `cell`, a coarser one that picks the lighter green, bright specks, dark under, light on top.
+        leaf: (base: (66, 88, 46), cell: 46, cell2: 120, light: (150, 170, 92), light_depth: 380, dark_depth: 340, speck_from: 800,
+               speck_depth: 420, down_dark: 440, up_light: 460),
+        needle: (base: (46, 70, 48), cell: 34, cell2: 90, light: (100, 130, 84), light_depth: 380, dark_depth: 420, speck_from: 820,
+                 speck_depth: 380, down_dark: 460, up_light: 380),
+        moss: (base: (82, 100, 56), cell: 60, cell2: 200, light: (130, 150, 80), light_depth: 500, dark_depth: 380, speck_from: 880,
+               speck_depth: 300, down_dark: 200, up_light: 300),
+        // Stone: tone per patch, hairline cracks, grain, moss on the top and low down.
+        stone: (tone_cell: 260, tone_depth: 280, crack_cell: 120, crack_width: 34, crack_depth: 420, grain_cell: 22,
+                grain_depth: 180, moss_cell: 200, moss_from: 690, moss_colour: (86, 106, 58), moss_depth: 820,
+                low_mm: 280, low_depth: 280),
+        // Wood: rings along the board (`grain_long` along, `grain_short` across), weathered grey in patches.
+        wood: (grain_long: 1800, grain_short: 34, grain_width: 130, grain_depth: 480, tone_cell: 520, tone_depth: 300,
+               grey: (156, 148, 134), grey_depth: 520),
+        // Hessian: a basket weave of `weave_mm` threads, folds and seams, tone per bag, dirt at the foot.
+        sandbag: (weave_mm: 20, weave_depth: 260, fold_cell: 200, fold_width: 42, fold_depth: 420, tone_cell: 150,
+                  tone_depth: 190, dirt_mm: 240, dirt_colour: (98, 84, 62), dirt_depth: 460),
+        earth: (cell: 80, depth: 320, pebble_cell: 34, pebble_from: 800, pebble_colour: (146, 138, 122), pebble_depth: 650),
+        // Grass: blades of `cell`, lighter tips, and patches of bare earth.
+        grass: (cell: 38, depth: 380, light: (140, 156, 78), light_depth: 620, patch_cell: 360, patch_from: 560,
+                earth: (108, 88, 60), patch_depth: 780),
+        plaster: (stain_cell: 280, stain_depth: 220, streak_cell: 90, streak_len: 1400, streak_depth: 380, dirt_mm: 520,
+                  dirt_depth: 380),
+        roof: (row_mm: 170, col_mm: 230, joint_mm: 14, joint_depth: 560, mortar: (46, 32, 28), tone_depth: 260,
+               stain_cell: 340, stain_depth: 260),
+        brick: (row_mm: 75, col_mm: 220, joint_mm: 10, joint_depth: 640, mortar: (176, 166, 144), tone_depth: 280,
+                stain_cell: 300, stain_depth: 220),
+        metal: (cell: 110, depth: 320, streak_cell: 70, streak_len: 900, streak_depth: 440),
+        plain: (cell: 150, depth: 260),
+    ),
+)
