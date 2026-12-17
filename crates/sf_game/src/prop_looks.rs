@@ -296,7 +296,8 @@ mod tests {
     /// Each broken edit of the shipped file is refused.
     #[test]
     fn a_broken_prop_looks_file_is_refused() {
-        let ok = EMBEDDED_PROP_LOOKS;
+        // The edits match on "\n": a checkout that turned the file into CRLF must not make them miss.
+        let ok = &EMBEDDED_PROP_LOOKS.replace("\r\n", "\n");
         let defs = PropDefs::embedded();
         let by_itself = [
             // A palette name twice.

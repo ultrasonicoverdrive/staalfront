@@ -1,0 +1,35 @@
+// The second skirmish map against the computer opponent (WP15.1a, docs/rules/match.md "The map m2"): the map
+// `assets/maps/m2` (112 x 112 cells, a river with two bridges between two point-symmetric bases) and the same
+// start as `m1_ai.ron`: the human (player 0, Meridian) in the north-west with a construction centre on (12, 10)
+// and 4000 credits, the opponent (player 1, Veyran) in the south-east on (96, 98), the half turn of the human's
+// site (the 4 x 4 footprint x 96..99, y 98..101 is the half turn of x 12..15, y 10..13), also 4000 credits, under
+// `controller: Ai(profile: "normal")` (the profile `assets/ai/normal.ron`). It builds everything else itself from
+// the goal list of its profile, as in `m1_ai.ron`; no number of any unit, building or profile differs from m1.
+//
+// Start it with `sf_game --match m2_ai` (a bare name is looked up under assets/matches). A player is defeated
+// when it owns no standing construction centre (WP7.7), as in m1. The start menu has no map choice yet (WP15.1b).
+// Objects enter the world on tick 0 in the order written here.
+(
+    name: "m2_ai",
+    map: "m2",
+    seed: 458758,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (12, 10)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 4000,
+            objects: [
+                (role: "construction_center", cell: (96, 98)),
+            ],
+            controller: Ai(profile: "normal"),
+        ),
+    ],
+)
