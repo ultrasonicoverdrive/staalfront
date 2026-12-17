@@ -743,3 +743,29 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     }
     assert!(total < 25_000_000, "{total}");
 }
+
+/// The roof tarps are team colour only where there is a roof: the finished model has team triangles up on the front
+/// slope (over the 4900 eaves), the scaffolding (`bare`: walls and apron) has none over its 2640 cut and 600 of poles.
+#[test]
+fn the_roof_tarps_are_team_colour_on_a_roof_only() {
+    let f = fixture();
+    let team = f.pal.team();
+    let (models, _) = painted();
+    let top = |m: &Model, lod: usize| -> i32 {
+        world(m, lod)
+            .iter()
+            .filter(|t| t.mat == team)
+            .flat_map(|t| t.v.iter().map(|p| p[1]))
+            .max()
+            .expect("team triangles")
+    };
+    // The finished model at level 0 puts a tarp on the roof, and the scaffolding's team stays below its planks.
+    assert!(top(&models[0], 0) > 4900, "{}", top(&models[0], 0));
+    for lod in 0..3 {
+        assert!(
+            top(&models[2], lod) < 3300,
+            "LOD{lod}: {}",
+            top(&models[2], lod)
+        );
+    }
+}
