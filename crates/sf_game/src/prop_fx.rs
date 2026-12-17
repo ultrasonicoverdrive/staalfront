@@ -257,7 +257,8 @@ mod tests {
     /// Every edit that breaks a rule is refused with the reason.
     #[test]
     fn a_broken_file_is_refused() {
-        let ok = EMBEDDED_PROP_FX;
+        // A Windows checkout may give the embedded file CRLF line ends; the edits below span a line break.
+        let ok = EMBEDDED_PROP_FX.replace("\r\n", "\n");
         let defs = PropDefs::embedded();
         let effects = Effects::embedded();
         let broken = |from: &str, to: &str| {

@@ -219,12 +219,62 @@ const PAINTED_VEHICLES: [&str; 16] = [
     "veyran_transport_truck",
 ];
 
+
+/// The 40 prop models of art set v6 (WP11.12o: the 13 props and the damage stages of the ten that fall), sorted:
+/// every one carries a texture too, so the textured models of a scene are the vehicles above and these.
+const PAINTED_PROPS: [&str; 40] = [
+    "neutral_prop_broadleaf",
+    "neutral_prop_broadleaf_damaged",
+    "neutral_prop_broadleaf_fallen",
+    "neutral_prop_broadleaf_heavily_damaged",
+    "neutral_prop_cliff",
+    "neutral_prop_fence",
+    "neutral_prop_fence_damaged",
+    "neutral_prop_fence_fallen",
+    "neutral_prop_fence_heavily_damaged",
+    "neutral_prop_hedge",
+    "neutral_prop_hedge_damaged",
+    "neutral_prop_hedge_fallen",
+    "neutral_prop_hedge_heavily_damaged",
+    "neutral_prop_house_large",
+    "neutral_prop_house_large_damaged",
+    "neutral_prop_house_large_fallen",
+    "neutral_prop_house_large_heavily_damaged",
+    "neutral_prop_house_small",
+    "neutral_prop_house_small_damaged",
+    "neutral_prop_house_small_fallen",
+    "neutral_prop_house_small_heavily_damaged",
+    "neutral_prop_pine",
+    "neutral_prop_pine_damaged",
+    "neutral_prop_pine_fallen",
+    "neutral_prop_pine_heavily_damaged",
+    "neutral_prop_rock_large",
+    "neutral_prop_rock_small",
+    "neutral_prop_sandbag_wall",
+    "neutral_prop_sandbag_wall_damaged",
+    "neutral_prop_sandbag_wall_fallen",
+    "neutral_prop_sandbag_wall_heavily_damaged",
+    "neutral_prop_sapling",
+    "neutral_prop_sapling_damaged",
+    "neutral_prop_sapling_fallen",
+    "neutral_prop_sapling_heavily_damaged",
+    "neutral_prop_stone_wall",
+    "neutral_prop_stone_wall_damaged",
+    "neutral_prop_stone_wall_fallen",
+    "neutral_prop_stone_wall_heavily_damaged",
+    "neutral_prop_tank_trap",
+];
+
 #[test]
 fn the_default_game_draws_exactly_the_painted_vehicles_textured() {
     let r = runner("--sandbox");
     let mut textured = textured_models(&r);
     textured.sort();
-    assert_eq!(textured, PAINTED_VEHICLES);
+    let (props, vehicles): (Vec<_>, Vec<_>) = textured
+        .into_iter()
+        .partition(|n| n.starts_with("neutral_prop_"));
+    assert_eq!(vehicles, PAINTED_VEHICLES);
+    assert_eq!(props, PAINTED_PROPS);
     // Each faction keeps its own heavy tank model.
     let (meridian, veyran) = trial_role_shapes(&r);
     assert_ne!(meridian, veyran);
@@ -237,11 +287,15 @@ fn the_vehicle_trial_draws_the_heavy_tank_with_the_textured_model() {
     // named `meridian_heavy_tank`): the painted Veyran heavy tank is gone, the other 15 stay.
     let mut textured = textured_models(&r);
     textured.sort();
+    let (props, vehicles): (Vec<_>, Vec<_>) = textured
+        .into_iter()
+        .partition(|n| n.starts_with("neutral_prop_"));
     let want: Vec<&str> = PAINTED_VEHICLES
         .into_iter()
         .filter(|n| *n != "veyran_heavy_tank")
         .collect();
-    assert_eq!(textured, want);
+    assert_eq!(vehicles, want);
+    assert_eq!(props, PAINTED_PROPS);
     // Both factions draw the role with that one model.
     let (meridian, veyran) = trial_role_shapes(&r);
     assert_eq!(meridian, veyran);
