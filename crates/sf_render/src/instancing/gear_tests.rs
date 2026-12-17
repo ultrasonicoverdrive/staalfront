@@ -75,7 +75,12 @@ fn bottom_rows(inst: &Instancer, has_gear: bool) -> Vec<[f32; 4]> {
 }
 
 fn phases(slot: u32, prev: [f32; 3], cur: [f32; 3]) -> GearPhase {
-    GearPhase { slot, prev, cur }
+    GearPhase {
+        slot,
+        generation: 0,
+        prev,
+        cur,
+    }
 }
 
 #[test]
@@ -257,4 +262,57 @@ fn a_step_of_a_motion_is_the_distance_along_the_facing_and_the_turn() {
         (t + 2.0 * std::f32::consts::TAU / 256.0).abs() < 1e-5,
         "{t}"
     );
+}
+
+/// A new unit in a reused slot (another generation) starts at its own phases, not at the drawn
+/// phases of the dead unit that held the slot before (join J2, sweep D2).
+#[test]
+fn a_reused_slot_does_not_inherit_the_dead_units_gear_phase() {
+    let mut inst = instancer(&[unit(0, 7, (20.0, 20.0))]);
+    inst.set_gear_phases([phases(7, [0.0; 3], [0.25; 3])]);
+    inst.set_gear_phases([phases(7, [0.25; 3], [0.5; 3])]);
+    // The same unit goes on from where it was drawn.
+    build(&mut inst, 0.0, 1.0);
+    assert_eq!(bottom_rows(&inst, true), vec![[0.25, 0.25, 0.25, 1.0]]);
+    // A new unit takes slot 7 with phases of its own.
+    let fresh = GearPhase {
+        generation: 1,
+        ..phases(7, [0.0; 3], [0.0; 3])
+    };
+    inst.set_gear_phases([fresh]);
+    build(&mut inst, 0.0, 1.0);
+    assert_eq!(bottom_rows(&inst, true), vec![[0.0, 0.0, 0.0, 1.0]]);
+}
+
+/// The join of the fall pose (WP11.14j) and the running gear (WP11.11o) (join J2): a standing unit (the default
+/// `FallPose`) is drawn with the matrix of the engine lane, `model_matrix`, and the gear only fills the bottom
+/// row of that matrix: with the phases taken out it is the matrix of the same unit without gear.
+#[test]
+fn a_standing_unit_with_gear_has_the_matrix_of_the_engine_lane() {
+    for (x, y, z, steps) in [(20.0, 1.5, 20.0, 0.0), (3.0, 0.0, 7.5, 77.0)] {
+        let size = [4.0, 2.0, 3.0];
+        assert_eq!(
+            posed_matrix(x, y, z, steps, size, FallPose::default()),
+            model_matrix(x, y, z, steps, size)
+        );
+    }
+    let gear_instance = |inst: &Instancer| {
+        let mesh = (0..inst.models().mesh_count())
+            .map(|m| MeshId(m as u16))
+            .find(|&m| inst.models().mesh_has_gear(m) && !inst.mesh_instances(m).is_empty())
+            .expect("a gear mesh with an instance");
+        inst.mesh_instances(mesh)[0].model
+    };
+    let mut inst = instancer(&[unit(0, 7, (20.0, 20.0))]);
+    inst.set_gear_phases([]);
+    build(&mut inst, 0.5, 1.0);
+    let plain = gear_instance(&inst);
+    inst.set_gear_phases([phases(7, [0.25; 3], [0.5; 3])]);
+    build(&mut inst, 0.5, 1.0);
+    let mut geared = gear_instance(&inst);
+    assert_ne!(geared, plain, "the phases reach the instance");
+    for col in geared.iter_mut().take(3) {
+        col[3] = 0.0;
+    }
+    assert_eq!(geared, plain);
 }

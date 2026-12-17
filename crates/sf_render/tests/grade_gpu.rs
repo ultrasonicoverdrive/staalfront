@@ -350,16 +350,19 @@ fn the_icon_lies_over_the_death_flash() {
         size_px: 60.0,
         color: [6.0, 4.0, 1.0, 0.0],
     };
-    let frame = |effects: &[sf_render::effects::EffectInstance]| -> Rgba8 {
+    let frame = |icons: &[IconInstance], effects: &[sf_render::effects::EffectInstance]| -> Rgba8 {
         let mut r = renderer(W, H);
         r.set_scene(&[]);
         r.set_terrain(&map);
         r.set_view_proj(cam.view_proj());
-        r.set_icons(&[icon], IconConfig::default().params(1.0));
+        r.set_icons(icons, IconConfig::default().params(1.0));
         r.set_effects(effects);
         r.render_to_image().expect("render")
     };
-    let (plain, flashed) = (frame(&[]), frame(&[flash]));
+    let (plain, flashed) = (frame(&[icon], &[]), frame(&[icon], &[flash]));
+    // The flash without the icon, against the bare ground: it must light the icon's pixels, or the
+    // equality below would hold whatever the order (join J2, sweep D3).
+    let (bare, flash_only) = (frame(&[], &[]), frame(&[], &[flash]));
     let want = icon_rgb.map(linear_to_srgb8);
     let icon_pixels: Vec<(u32, u32)> = (0..H)
         .flat_map(|y| (0..W).map(move |x| (x, y)))
@@ -369,6 +372,15 @@ fn the_icon_lies_over_the_death_flash() {
         })
         .collect();
     assert!(icon_pixels.len() > 40, "{} icon pixels", icon_pixels.len());
+    let lit = icon_pixels
+        .iter()
+        .filter(|&&(x, y)| flash_only.pixel(x, y)[0] > bare.pixel(x, y)[0].saturating_add(20))
+        .count();
+    assert!(
+        lit * 2 >= icon_pixels.len(),
+        "the flash lies under the icon: {lit} of {} icon pixels lit without the icon",
+        icon_pixels.len()
+    );
     for &(x, y) in &icon_pixels {
         assert_eq!(
             plain.pixel(x, y),

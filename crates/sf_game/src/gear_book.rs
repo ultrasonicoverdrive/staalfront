@@ -171,6 +171,7 @@ impl GearBook {
             } else if let Some(u) = unit {
                 self.out.push(GearPhase {
                     slot: at as u32,
+                    generation: u.generation,
                     prev: u.prev,
                     cur: u.cur,
                 });

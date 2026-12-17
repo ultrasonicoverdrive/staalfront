@@ -43,7 +43,14 @@ impl Drop for Scratch {
 
 /// A scratch directory of its own for the test `name`.
 pub(super) fn scratch(name: &str) -> Scratch {
-    let dir = std::env::temp_dir().join(format!("sf_game_save_{name}_{}", std::process::id()));
+    // A counter per process as well: two tests that pick the same name never share a folder (join J2,
+    // sweep D4: the replay and save tests both used "refused" and raced).
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "sf_game_save_{name}_{}_{n}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     Scratch(dir)

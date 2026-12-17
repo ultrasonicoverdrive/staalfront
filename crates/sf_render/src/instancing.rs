@@ -598,6 +598,9 @@ struct Drawn {
 pub struct GearPhase {
     /// The unit's slot ([`UnitId::index`]).
     pub slot: u32,
+    /// The generation of the unit in that slot ([`UnitId::generation`]): a slot a new unit took
+    /// starts over instead of inheriting the drawn phases of the dead one.
+    pub generation: u32,
     pub prev: [f32; 3],
     pub cur: [f32; 3],
 }
@@ -912,7 +915,7 @@ impl Instancer {
     /// previous list; give an empty one to stop all gear.
     ///
     /// Called once per tick: the drawn phases of a unit move on by the step of the tick that ended, at the
-    /// scale it was last drawn at; a unit seen for the first time starts at its phases at scale 1.
+    /// scale it was last drawn at; a unit seen for the first time (or a new unit in a reused slot) starts at its phases at scale 1.
     pub fn set_gear_phases(&mut self, phases: impl IntoIterator<Item = GearPhase>) {
         let (old, old_drawn) = (
             std::mem::take(&mut self.gear_phases),
@@ -925,14 +928,14 @@ impl Instancer {
         );
         self.gear_drawn.extend(self.gear_phases.iter().map(|g| {
             match old.binary_search_by_key(&g.slot, |o| o.slot) {
-                Ok(i) => {
+                Ok(i) if old[i].generation == g.generation => {
                     let scale = old_drawn[i].scale.get();
                     GearDrawn {
                         base: old[i].end(old_drawn[i].base, scale),
                         scale: std::cell::Cell::new(scale),
                     }
                 }
-                Err(_) => GearDrawn {
+                _ => GearDrawn {
                     base: g.prev,
                     scale: std::cell::Cell::new(1.0),
                 },

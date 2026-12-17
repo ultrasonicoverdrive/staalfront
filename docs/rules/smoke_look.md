@@ -84,10 +84,10 @@ manifest).
 * The depth is read at sample 0 of the pixel, so at 4 samples the soft edge along a model's silhouette is not
   multisampled.
 * Glowing effects (flashes, fire) do not write depth, so smoke is drawn over them whatever their distance.
-* The flipbook of PR #216 (`wp/11.12f-fx-gen`) is not in this branch's history, so the game draws the placeholder
-  until it merges; the loader reads that PR's `smoke_puff` entry (checked with a scratch copy of its two files, see
-  below) and the manifest parse is tested with the same field names. One flipbook serves all smoke-class effects:
-  `dust_puff` and `explosion_smoke` of that PR are not used yet.
+* The flipbook of PR #216 (`wp/11.12f-fx-gen`) is in `assets/fx/` since the join (J2); the game reads its
+  `smoke_puff` entry with no fallback
+  (`runner::scene_look_tests::the_game_reads_the_shipped_decal_atlas_and_smoke_flipbook`). One flipbook serves
+  all smoke-class effects: `dust_puff` and `explosion_smoke` of that PR are not used yet.
 * Puffs do not cast shadows and are not lit by fog-of-war tint; the runner is not covered by a test (the soft path
   is tested at `FxPlayer`, renderer and shader level; the wiring in `runner.rs` is seen in the screenshots and the
   `bench: smoke` line).

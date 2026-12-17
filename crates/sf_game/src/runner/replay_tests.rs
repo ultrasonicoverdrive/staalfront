@@ -155,7 +155,7 @@ fn a_record_replays_tick_exact_through_the_game() {
 /// built, with the reason; a record that is no scenario too.
 #[test]
 fn a_replay_of_other_rules_or_another_match_is_refused() {
-    let dir = scratch("refused");
+    let dir = scratch("replay_refused");
     let (file, _) = saved_game(&dir, 40);
     let bytes = std::fs::read(&file).unwrap();
     let header = savefile::read_header(&bytes).unwrap();
