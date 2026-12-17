@@ -124,6 +124,9 @@ soft disc (no texture, no asset). Depth is tested against the scene, not written
 * **Drawn after the icons, not before** (the design said before). Found in the screenshot test: the wreck that lies where
   a unit died has an icon at strategic zoom, and the icon covered the death flash. Effects are the last thing in the scene
   pass (before the egui overlay). Glow over an icon is no problem.
+  **Changed by WP11.11a:** the icons are now drawn after the grade pass, on the final picture, so they lie over the
+  effects of the scene pass again: at strategic zoom a wreck's icon covers the part of the death flash under it, the rest
+  of the flash shows round it. Pinned by `the_icon_lies_over_the_death_flash` (`grade_gpu.rs`).
 * Not sorted back to front: with premultiplied alpha the order of glow and smoke is hardly visible; sort only if a
   screenshot shows a problem (none did).
 

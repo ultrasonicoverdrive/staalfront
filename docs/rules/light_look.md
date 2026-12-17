@@ -23,7 +23,7 @@ A face with the unit normal `n` receives `ground + (sky - ground) * h + sun_colo
 Written as `ground + (sky - ground) * h` so that equal colours give exactly that colour: the default
 (`neutral` preset, `Lighting::default()`) has the same colour for both and is the flat ambient every golden
 was made with. The same sum is used for terrain (flat styles lit as level ground), static meshes, rigid
-units and skinned units. Particles, icons, the cell overlay and the contact shadows do not use it.
+units and skinned units (the skinned path is pinned by `the_skinned_path_mutes_the_team_colour_and_gets_the_hemisphere`). Particles, icons, the cell overlay and the contact shadows do not use it.
 
 Team colour in the world: the player colour of an instance is mixed with its own luminance by
 `team_saturation` and multiplied by `team_value` (`Lighting::mute_team`, `mute_team` in `scene.wgsl`) before
@@ -42,7 +42,11 @@ The grade is the one the light names, unless `--grade NAME` was given. The F1 pa
 light and the grade with a button each ("next light" takes the next light and its grade, "next" takes
 the next grade only). Debug builds watch `light_look.ron` like `grade_look.ron`: a good edit applies at once,
 a refused one (a range, a grade the grade file lacks) leaves the old presets. A mission that names a light
-which is not in the file is reported and the active light used.
+which is not in the file is **refused when the file is read** (`MissionDef` validation; pinned in
+`a_mission_names_its_light_and_without_one_the_active_preset_is_used`), so a misspelt light fails the match file
+tests; a light name that `--light` gives and the file lacks is reported and the active light used.
+A new match started in the running game (restart, load, the menus) takes the light of its own mission file the
+same way, with its grade unless `--grade` was given (`follow_light`, `a_new_match_in_process_takes_the_light_of_its_mission`).
 
 ## Shipped presets
 
