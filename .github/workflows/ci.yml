@@ -52,6 +52,14 @@ jobs:
         run: |
           python -m pip install numpy==1.24.3
           python -I -m unittest discover -s tools/blender_kit/tests -v
+      # WP0.10: every test target of the workspace has exactly one row in scripts/test-tiers.tsv,
+      # every row names an existing target, and the gpu tier and timing flag match the sources;
+      # then the tests of the test picker itself.
+      - name: Test tier table and test picker
+        shell: bash
+        run: |
+          python -I scripts/pick_tests.py --check
+          python -I -m unittest discover -s scripts/tests -v
 
   # The workspace tests in five groups that run side by side (08-12-2026). Measured on this
   # layout's own first run (PR #191, Linux, debug, cold cache, four groups then): workspace

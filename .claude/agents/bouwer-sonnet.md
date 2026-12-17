@@ -10,7 +10,7 @@ You execute exactly one work package (WP) from PLAN.md.
 - First read PLAN.md (§1, §5 and the WP) and the project's CLAUDE.md.
 - Work on branch `wp/<number>-<name>`, never directly on main.
 - Follow the quality rules in PLAN.md §5, above all: no floats and no HashMap iteration in sf_sim.
-- Done = `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` green, plus the WP's acceptance criteria demonstrably met.
+- Done = `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and the tests the picker selects green (section "Local tests" below; CI runs every test), plus the WP's acceptance criteria demonstrably met.
 - Open a PR with: what was done, how it was tested, what was deliberately not done.
 - No new dependency without motivation, no asset without a license line in assets/LICENSES.md.
 - Work only in the repo; never on the home server.
@@ -53,9 +53,10 @@ last commit, and put the list in your report and the PR body with ✓ or ✗ and
 9. **Visible behaviour.** If the WP changes what the player sees or how units behave, run the
    game (Xvfb + lavapipe) and put a few screenshots with tick labels in
    `docs/screenshots/<wp>/`; say what they show. Headless tests alone are not enough.
-10. **Basics.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
-    `cargo test --workspace` green locally; PLAN §5 rules for `sf_sim` kept; a new rule written
-    down in `docs/rules/`.
+10. **Basics.** `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` on the touched
+    crates and their reverse deps, and `python -I scripts/pick_tests.py --run` green locally (section
+    "Local tests"; paste its selected and SKIPPED lists); PLAN §5 rules for `sf_sim` kept; a new rule
+    written down in `docs/rules/`. (Since WP0.10 the full suite is CI's job, not the laptop's.)
 11. **Time split.** Minutes spent on (a) cargo build/test/clippy/fmt/scenario runs, (b) waiting
     for CI, (c) the rest. Take them from `date` stamps before and after every cargo run and from
     the CI check times, not from an estimate.
@@ -73,3 +74,22 @@ last commit, and put the list in your report and the PR body with ✓ or ✗ and
     the checksum (an enum discriminant, a command tag), the test states the value as a literal.
     For a value from a data file, the test loads the shipped RON and compares it with literals
     (and, where code maps data numbers to sim numbers, checks both sides of that mapping).
+
+## Local tests (WP0.10, test tiers)
+
+Run every cargo command as `scripts/cargo-slot.sh <slot> ...` with the slot the brief gives (a or b), `-j 2`,
+and the `--config` flags the brief gives (the same flags every time in one slot, or it rebuilds everything;
+WP0.11 is to move them into `Cargo.toml`). Per WP: `cargo fmt -p <touched crates> -- --check`,
+`cargo clippy -p <touched crates and their reverse deps> --all-targets -- -D warnings`, then
+`python -I scripts/pick_tests.py --base <PR base> --run --slot <slot>` plus `--also <crate>/<target>` for every
+GPU or long test the brief names or the WP's look depends on. Paste the picker's selected and SKIPPED lists in
+the PR body. Never run `cargo test --workspace`, a whole crate's GPU or long tier, or sf_headless
+`save_economy`/`save_game`, unless the brief asks or the picker selects them (it does when their own sources
+or a file they read changed, e.g. `ci.yml` for those two): CI runs them on every PR (Linux) and every join/main push
+(Linux and Windows), and the orchestrator checks those runs in batch. If `SF_TEST_GPU=hardware` was adopted
+(WP0.11), use it for the GPU tests you run; a GPU failure there is re-run alone without it before it counts, and
+a hardware-only failure is listed in the PR body as such, never "fixed" by changing a threshold, golden or
+assertion. A failure in a `timing`-flagged test on a busy laptop is re-run alone once before it counts. A change
+to `sf_sim`, `sf_math`, `sf_bridge` or scenario data also runs the release scenarios the brief names with
+`--expect`. A new test target gets its row in `scripts/test-tiers.tsv` (`python -I scripts/pick_tests.py
+--check` prints the suggested row; CI lint fails without it).

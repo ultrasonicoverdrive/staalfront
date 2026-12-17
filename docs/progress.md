@@ -4480,6 +4480,15 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 
 * **Dev opt-level 1.** `[profile.dev] opt-level = 1` in the root `Cargo.toml` (debug assertions and overflow checks stay on); `save_economy` 1315 s to 171 s on four cores. No pin moved. CI and local timings are in the PR.
 
+### WP0.10 note (18-12-2026)
+
+* **Test tiers and the test picker.** `scripts/test-tiers.tsv` (278 test targets: 199 fast, 11 long, 68 gpu),
+  `scripts/pick_tests.py` (selects the tests a change can break, prints the SKIPPED rest; `--check` in CI lint),
+  `scripts/cargo-slot.sh` (one target directory per builder slot with an mtime guard). Builders run the picker
+  instead of a full local `cargo test`; CI still runs every test. No test, assertion, golden or pin changed.
+  Gaps: the `long` tier is set by hand from CI logs (not checked offline); `assets/**` changes still select every
+  crate that names `assets`; the slot and picker savings are not measured yet (M2, M4 of the design).
+
 ### WP11.14a: prop definitions and props file (16-12-2026)
 
 * **What was built.** Data only. `sf_data::props` (`PropDefs`, `PropsFile`), `assets/config/prop_defs.ron` (13 kinds), `assets/maps/m1/props_example.ron` (14 props, no mission names it), and the optional `props` field of `MissionDef` (default none, a file name inside the map directory). Rules and every check: `docs/rules/props.md`. Tests: `crates/sf_data/tests/props.rs`.

@@ -204,6 +204,16 @@ PLAN.md).
   before regenerating goldens, and check the printed adapter line.
   `sf_render/tests/test_gpu_options_guard.rs` fails if a test source names `Backends::`, `GpuOptions::default()`
   or a `GpuOptions { .. }` literal.
+- **Test tiers (WP0.10):** `scripts/test-tiers.tsv` lists every integration-test target of the workspace
+  with its tier (`fast`, `long` = CPU and >= 20 s on CI, `gpu` = renders through the headless renderer) and a
+  `timing` flag (`.elapsed()` in its sources). Locally a builder runs `python -I scripts/pick_tests.py --run`,
+  which runs the lib, bin and `fast` tests of the touched crates and of the crates that depend on them, the doc
+  tests of the touched crates, every target whose own sources changed and every `--also crate/target`, and
+  prints the SKIPPED rest; `scripts/cargo-slot.sh` keeps one target directory per builder slot and touches the
+  worktree's files when the slot was last used by another worktree (cargo judges freshness by mtime). CI runs
+  every target on every PR (Linux) and every join/main push (Linux and Windows) and is the full-suite judge;
+  CI lint runs `pick_tests.py --check` (table complete, no stale rows, `gpu` and `timing` match the sources,
+  no unreachable file under `tests/`) and the picker's own tests.
 - **Tools:** `proptest` for properties and `insta` for snapshots (PLAN.md §1.0);
   property tests for `sf_math` (WP0.2).
 - **Cross-OS:** CI checks every PR on Linux and Windows (§13).
