@@ -27,6 +27,10 @@ pub(crate) fn save(w: &mut ByteWriter, t: &Triggers) -> SaveResult<()> {
         // Scratch: false between steps (the stage clears it at its end and in the ticks it does not
         // evaluate; only `note_loss`/`note_gain`, inside a step before the stage, set it).
         changed: _,
+        // Scratch of the step (WP10.3a): the notes of the last stage, for the host only.
+        notes: _,
+        // Derived from the rules (WP10.3a).
+        destroys: _,
         // Test only, not state.
         #[cfg(test)]
             probe: _,
