@@ -62,7 +62,7 @@ pub fn glb_bytes_with_detail(
         &uv,
         None,
         "\"alphaMode\":\"OPAQUE\"",
-        png,
+        ImageSrc::Embed(png),
         CREASE_COS,
         detail,
     )
@@ -83,10 +83,19 @@ pub fn glb_bytes_crease(
         &uv,
         None,
         "\"alphaMode\":\"OPAQUE\"",
-        png,
+        ImageSrc::Embed(png),
         crease_cos,
         None,
     )
+}
+
+/// Where the base-colour image of a written GLB lives.
+#[derive(Clone, Copy, Debug)]
+pub enum ImageSrc<'a> {
+    /// The PNG bytes, in the BIN chunk.
+    Embed(&'a [u8]),
+    /// A bare `.png` file name beside the GLB (`{"uri": name}`, WP11.12l-3): several files share one image file.
+    Sibling(&'a str),
 }
 
 /// Per level, triangle and corner: a value written per vertex.
@@ -103,7 +112,7 @@ pub fn glb_bytes_with(
     uv_of: CornerFn<[f32; 2]>,
     colour: Option<CornerFn<[f32; 4]>>,
     alpha: &str,
-    png: &[u8],
+    image: ImageSrc<'_>,
     crease_cos: f32,
     detail: Option<&[u8]>,
 ) -> Vec<u8> {
@@ -243,7 +252,13 @@ pub fn glb_bytes_with(
         }
         roots.push(base);
     }
-    let image = view(&mut bin, png, None);
+    let image = match image {
+        ImageSrc::Embed(png) => format!(
+            "\"mimeType\":\"image/png\",\"bufferView\":{}",
+            view(&mut bin, png, None)
+        ),
+        ImageSrc::Sibling(name) => format!("\"uri\":\"{name}\""),
+    };
     let detail_view = detail.map(|d| view(&mut bin, d, None));
     while !bin.len().is_multiple_of(4) {
         bin.push(0);
@@ -259,7 +274,7 @@ pub fn glb_bytes_with(
         None => (String::new(), String::new(), String::new()),
     };
     let json = format!(
-        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",{alpha},\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}{normal}}}],\"textures\":[{{\"source\":0}}{texture2}],\"images\":[{{\"name\":\"{stem}_basecolor\",\"mimeType\":\"image/png\",\"bufferView\":{image}}}{image2}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
+        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",{alpha},\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}{normal}}}],\"textures\":[{{\"source\":0}}{texture2}],\"images\":[{{\"name\":\"{stem}_basecolor\",{image}}}{image2}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
         list(roots.iter()),
         nodes.join(","),
         meshes.join(","),

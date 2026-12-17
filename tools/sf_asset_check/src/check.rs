@@ -9,7 +9,7 @@ use std::path::Path;
 
 use glam::Vec3;
 use sf_data::units::UnitDefs;
-use sf_render::glb::{AxisConvention, LoadedModel, load_glb};
+use sf_render::glb::{AxisConvention, LoadedModel, load_glb_in};
 use sf_render::texture::BaseTexture;
 
 use crate::class::{
@@ -220,7 +220,7 @@ impl Checker {
             |n| n.to_string_lossy().into(),
         );
         match std::fs::read(path) {
-            Ok(bytes) => self.check_bytes(&file, &bytes),
+            Ok(bytes) => self.check_bytes_in(&file, &bytes, path.parent()),
             Err(e) => {
                 let mut report = FileReport::new(&file);
                 report.fail("io", format!("cannot read {}: {e}", path.display()));
@@ -231,12 +231,19 @@ impl Checker {
 
     /// Check the bytes of a file called `file_name`.
     pub fn check_bytes(&self, file_name: &str, bytes: &[u8]) -> FileReport {
+        self.check_bytes_in(file_name, bytes, None)
+    }
+
+    /// Check the bytes of a file called `file_name` that lies in `dir`: an external base-colour image (a bare `.png`
+    /// name, `sf_render::glb::sibling_image_name`) is read from there as the engine's `load_glb_file` does
+    /// (WP11.12l-3). `None` refuses every image URI, as [`Self::check_bytes`].
+    pub fn check_bytes_in(&self, file_name: &str, bytes: &[u8], dir: Option<&Path>) -> FileReport {
         let mut run = Run {
             report: FileReport::new(file_name),
             name: None,
             classified: None,
         };
-        run.go(&self.defs, file_name, bytes);
+        run.go(&self.defs, file_name, bytes, dir);
         run.report
     }
 }
@@ -248,7 +255,7 @@ struct Run {
 }
 
 impl Run {
-    fn go(&mut self, defs: &UnitDefs, file_name: &str, bytes: &[u8]) {
+    fn go(&mut self, defs: &UnitDefs, file_name: &str, bytes: &[u8], dir: Option<&Path>) {
         self.name_and_class(defs, file_name);
         let doc = match inspect(bytes) {
             Ok(doc) => doc,
@@ -262,7 +269,7 @@ impl Run {
             self.lod_structure(&roots);
         }
         self.materials(&doc);
-        let model = match load_glb(bytes, &AxisConvention::ENGINE) {
+        let model = match load_glb_in(bytes, &AxisConvention::ENGINE, dir) {
             Ok(model) => Some(model),
             Err(e) => {
                 self.report

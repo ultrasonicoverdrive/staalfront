@@ -13,9 +13,11 @@ use crate::paint::charts::{FlatLevel, FlatTri, NodeInfo};
 use crate::paint::{self, out};
 use crate::v6::props::paint::{AoScenes, Baked, PaintCfg, bake};
 
-/// The painted set: one PNG and a GLB per model, in the order given.
+/// The painted set: one PNG and a GLB per model, in the order given. The GLBs do not embed the PNG: each names it
+/// as a sibling file `png_name` (`<stem of the first model>_basecolor.png`, WP11.12l-3), written once beside them.
 pub struct PaintedSet {
     pub png: Vec<u8>,
+    pub png_name: String,
     pub side: u32,
     pub glbs: Vec<(String, Vec<u8>)>,
     /// Per model and level: the index of every triangle in the joined level (tests read it).
@@ -269,6 +271,7 @@ pub fn paint_set(
     let used_permille = (atlas.used_share() * 1000.0) as i32;
     let png = out::png_bytes(side, &rgba);
     let crease = cfg.crease_cos_permille as f32 / 1000.0;
+    let png_name = format!("{}_basecolor.png", models[0].stem);
     let glbs = models
         .iter()
         .enumerate()
@@ -285,7 +288,7 @@ pub fn paint_set(
                 &uv,
                 Some(&colour),
                 "\"alphaMode\":\"OPAQUE\"",
-                &png,
+                out::ImageSrc::Sibling(&png_name),
                 crease,
                 None,
             );
@@ -294,6 +297,7 @@ pub fn paint_set(
         .collect();
     PaintedSet {
         png,
+        png_name,
         side,
         glbs,
         index,

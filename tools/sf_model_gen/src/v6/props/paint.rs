@@ -913,7 +913,7 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
         &uv_of,
         Some(&colour),
         &alpha,
-        &png,
+        out::ImageSrc::Embed(&png),
         cfg.crease_cos_permille as f32 / 1000.0,
         None,
     );

@@ -502,11 +502,17 @@ fn the_five_files_share_one_image_and_paint_the_same_twice() {
             "meridian_barracks_heavily_damaged.glb",
         ]
     );
-    // One image, embedded byte for byte in every file.
+    // One image, written once beside the files (WP11.12l-3): every file names it, none embeds it.
+    assert_eq!(a.png_name, "meridian_barracks_basecolor.png");
+    let uri = format!("\"uri\":\"{}\"", a.png_name);
     for (n, glb) in &a.glbs {
         assert!(
-            glb.windows(a.png.len()).any(|w| w == a.png.as_slice()),
-            "{n} does not embed the shared image"
+            glb.windows(uri.len()).any(|w| w == uri.as_bytes()),
+            "{n} does not name the shared image"
+        );
+        assert!(
+            !glb.windows(a.png.len()).any(|w| w == a.png.as_slice()),
+            "{n} embeds the shared image"
         );
     }
     // Shared triangles are charted once: the joined level is smaller than the five summed.
@@ -593,16 +599,21 @@ fn the_share_raster_counts_the_highest_triangle() {
 #[test]
 fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
     use sf_asset_check::{Checker, Status};
-    use sf_render::glb::{AxisConvention, load_glb};
+    use sf_render::glb::{AxisConvention, load_glb_in};
     let f = fixture();
     let models = derive_all(&setup(&f));
     let set = paint_set(&models, &all_spots(&setup(&f)), &f.c, 256);
     let checker = Checker::embedded();
     let mut rules = Vec::new();
+    // The files name their image beside them: load and check them from a folder that holds it.
+    let dir = std::env::temp_dir().join(format!("sf_probe_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&set.png_name), &set.png).unwrap();
     for (name, glb) in &set.glbs {
-        let m = load_glb(glb, &AxisConvention::ENGINE).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let m = load_glb_in(glb, &AxisConvention::ENGINE, Some(&dir))
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
         assert_eq!(m.levels.len(), 3, "{name}");
-        let r = checker.check_bytes(name, glb);
+        let r = checker.check_bytes_in(name, glb, Some(&dir));
         assert_ne!(r.status(), Status::Fail, "{name}: {:#?}", r.findings);
         for x in &r.findings {
             assert_eq!(x.severity, sf_asset_check::Severity::Warn, "{name}: {x:?}");

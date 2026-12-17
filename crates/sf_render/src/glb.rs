@@ -386,15 +386,53 @@ fn is_joint_name(name: &str) -> bool {
     matches!(name, "turret" | "barrel")
 }
 
-/// Read and load a `.glb` file.
+/// Read and load a `.glb` file. A base-colour image may be a sibling PNG file (WP11.12l-3): an image `uri` that
+/// is a bare file name ending in `.png` ([`sibling_image_name`]) is read from the glb's own folder, so the five state
+/// files of a structure ship their shared image once.
 pub fn load_glb_file(path: &Path, axes: &AxisConvention) -> Result<LoadedModel, GlbError> {
     let bytes =
         std::fs::read(path).map_err(|e| GlbError::Io(format!("{}: {e}", path.display())))?;
-    load_glb(&bytes, axes)
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    load_glb_in(&bytes, axes, Some(dir))
 }
 
-/// Load a model from the bytes of a `.glb` file.
+/// Load a model from the bytes of a `.glb` file. Every image must be embedded: an image URI is refused (bytes have
+/// no folder to resolve it in; [`load_glb_file`] has).
 pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbError> {
+    load_glb_in(bytes, axes, None)
+}
+
+/// The file name of an external image the loader accepts (WP11.12l-3): a bare name (no `/`, `\\`, `:`, `%`, no
+/// `..`, not hidden) ending in `.png`. Anything else is refused, so a model can only reach a PNG beside itself.
+///
+/// # Errors
+/// [`GlbError::Unsupported`] naming the URI and why.
+pub fn sibling_image_name(uri: &str) -> Result<&str, GlbError> {
+    let shown: String = uri.chars().take(40).collect();
+    let bad = |why: &str| {
+        Err(GlbError::Unsupported(format!(
+            "an external image URI ({shown}): {why}; only a bare `.png` file name beside the glb is read"
+        )))
+    };
+    if uri.is_empty() || uri.len() > 120 {
+        return bad("empty or too long");
+    }
+    if uri.contains(['/', '\\', ':', '%']) || uri.contains("..") {
+        return bad("a path, a scheme or an escape");
+    }
+    if uri.starts_with('.') || !uri.ends_with(".png") || uri.len() == 4 {
+        return bad("not a `.png` file name");
+    }
+    Ok(uri)
+}
+
+/// Load a model from the bytes of a `.glb` file whose external base-colour images ([`sibling_image_name`]) are read
+/// from `dir`; `None` refuses every image URI ([`load_glb`]).
+pub fn load_glb_in(
+    bytes: &[u8],
+    axes: &AxisConvention,
+    dir: Option<&Path>,
+) -> Result<LoadedModel, GlbError> {
     let convert = axes.matrix().ok_or_else(|| {
         GlbError::Invalid("axis convention: front and up must be perpendicular, scale > 0".into())
     })?;
@@ -448,7 +486,7 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
         }
     }
     let blob = gltf.blob.as_deref();
-    let images = decode_images(doc, blob)?;
+    let images = decode_images(doc, blob, dir)?;
     let details = decode_details(doc, blob)?;
     let baked = match doc.skins().next() {
         Some(skin) => Some(Arc::new(read_skeleton(doc, &skin, blob, convert)?)),
@@ -561,6 +599,7 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
 fn decode_images(
     doc: &gltf::Document,
     blob: Option<&[u8]>,
+    dir: Option<&Path>,
 ) -> Result<Vec<Option<Arc<BaseTexture>>>, GlbError> {
     let used: std::collections::BTreeSet<usize> = doc
         .materials()
@@ -584,24 +623,33 @@ fn decode_images(
             out.push(None);
             continue;
         }
-        let (view, mime) = match image.source() {
-            gltf::image::Source::View { view, mime_type } => (view, mime_type),
-            gltf::image::Source::Uri { uri, .. } => {
-                let shown: String = uri.chars().take(40).collect();
-                return Err(GlbError::Unsupported(format!(
-                    "image {i}: an external image URI ({shown}); embed the images in the GLB"
-                )));
+        let texture = match image.source() {
+            gltf::image::Source::View { view, mime_type } => {
+                let bytes = blob
+                    .and_then(|b| b.get(view.offset()..view.offset().checked_add(view.length())?))
+                    .ok_or_else(|| {
+                        GlbError::Invalid(format!(
+                            "image {i}: its buffer view runs past the BIN chunk"
+                        ))
+                    })?;
+                BaseTexture::decode(bytes, Some(mime_type))
             }
-        };
-        let bytes = blob
-            .and_then(|b| b.get(view.offset()..view.offset().checked_add(view.length())?))
-            .ok_or_else(|| {
-                GlbError::Invalid(format!(
-                    "image {i}: its buffer view runs past the BIN chunk"
-                ))
-            })?;
-        let texture = BaseTexture::decode(bytes, Some(mime))
-            .map_err(|e| GlbError::Unsupported(format!("image {i}: {e}")))?;
+            gltf::image::Source::Uri { uri, .. } => {
+                let Some(dir) = dir else {
+                    let shown: String = uri.chars().take(40).collect();
+                    return Err(GlbError::Unsupported(format!(
+                        "image {i}: an external image URI ({shown}); embed the images in the GLB \
+                         or load the file by its path"
+                    )));
+                };
+                let name = sibling_image_name(uri)?;
+                let path = dir.join(name);
+                let bytes = std::fs::read(&path)
+                    .map_err(|e| GlbError::Io(format!("image {i}: {}: {e}", path.display())))?;
+                BaseTexture::decode(&bytes, Some("image/png"))
+            }
+        }
+        .map_err(|e| GlbError::Unsupported(format!("image {i}: {e}")))?;
         out.push(Some(Arc::new(texture)));
     }
     Ok(out)

@@ -63,8 +63,13 @@ written as `COLOR_0` = tone / 1000 (`soot_permille`); the engine multiplies it i
 
 The finished model and its four states are painted into **one** image: their levels are joined (a triangle with the
 same corners, in any order, and material in several files is charted once), charted and painted with the props painter (AO, the
-kit's layers, the team mask), and every file embeds the same PNG with its own texture coordinates. `paint.side` is
-2048.
+kit's layers, the team mask), and every file names the same PNG with its own texture coordinates. `paint.side` is
+2048. Since WP11.12l-3 the PNG is written **once**, beside the five files, as `<stem>_basecolor.png`; each file's image
+is `{"uri": "<stem>_basecolor.png"}` (no embedded copy). The engine reads it only when it loads a file by its path
+(`sf_render::glb::load_glb_file`; a bare `.png` name, no separators, `..`, `:` or `%`: `sibling_image_name`), and
+`sf_asset_check` does the same for a file it checks by path; from bytes alone (`load_glb`) an image URI is still
+refused. Tests: `glb_texture.rs` `a_glb_read_by_path_takes_a_sibling_png_and_nothing_else`, `structure_upload.rs`
+(five files by path, one upload).
 
 ## Not done here (gaps)
 
@@ -138,7 +143,8 @@ construction center only (l3: factory and barracks, l4: refinery). Where the pla
   node's. Without the node split a shared wall showed the heavy state's slanted soot band (the finished wall had a dark
   triangle; measured by clearing the heavy state's soot, the band was gone). The price: at 2048 texels the median density
   fell from 27 to 25 texels a metre and the charts fill 89.5 % of the image.
-- **Image**: five files, one 2048 PNG (3.5 MB), joined triangles 11448 / 4855 / 1210, 22.3 MB of glb in the repository.
+- **Image**: five files, one 2048 PNG (3.5 MB), joined triangles 11448 / 4855 / 1210, 22.3 MB of glb in the repository
+  (l2; since l3 the PNG is one sibling file, 8.5 MB in all).
   The engine uploads it once (`structure_upload.rs`).
 
 Literals still in `construction_center.rs` (not in RON, a gap for l3): the roof holes per wear, the window x positions
@@ -146,10 +152,9 @@ and the first-floor offset 1900, the chimney drop 500, the dormer position (560 
 400, the annex overhang 150, the stripe lift 18, the anchor offsets, the soot scars at the openings (wear 2), the dirt
 run lengths. The tarp lift and slope fractions moved to RON (`tarp_lift_mm`, `tarp_slope_permille`).
 
-Image sharing (not done): the loader refuses image URIs (`sf_render/src/glb.rs`). Smallest design: the writer emits
-`{"uri": "<stem>_basecolor.png"}` and writes the PNG once; `load_glb_file` passes a resolver for a bare `.png` name in
-the glb's own folder while `load_glb(bytes)` keeps refusing; plus `sf_asset_check::check_path`, the refusal tests,
-`docs/conventions.md`, LICENSES and the hash pins. More than about 100 lines over loader, writer and checker.
+Image sharing (done in WP11.12l-3, see "The shared image"): the center's five files and their one PNG are 8.5 MB in the
+repository (1.47 + 0.17 + 0.49 + 1.38 + 1.34 MB of glb and 3.64 MB of PNG), were 23.1 MB. Measured: the PNG is
+byte-for-byte the image each file embedded before, and every file's geometry chunk is unchanged.
 
 Gaps before the look round (seen in `docs/screenshots/wp11.12l-2/`): seams and rivets are invisible at the concept camera (the plate layer has
 no big surface here); the heavily damaged house is nearly black (the soot band and ball reach); the cut walls are still

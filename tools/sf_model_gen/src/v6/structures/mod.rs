@@ -173,12 +173,18 @@ pub fn paint_structure(
     (models, painted)
 }
 
-/// The files of this category: five glTF files per structure of [`SET`] that share one image (the finished model and
-/// its foundation, scaffolding, damaged and heavily damaged states, [`states::State::SHARED`]).
+/// The files of this category: per structure of [`SET`], five glTF files (the finished model and its foundation,
+/// scaffolding, damaged and heavily damaged states, [`states::State::SHARED`]) and the one PNG they all name
+/// (`<stem>_basecolor.png`, written once: WP11.12l-3).
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let (k, c) = (ArchConfig::shipped(), Config::shipped());
     let pal = Palette::new(&k, &c);
     SET.iter()
-        .flat_map(|s| paint_structure(&k, &c, &pal, s).1.glbs)
+        .flat_map(|s| {
+            let p = paint_structure(&k, &c, &pal, s).1;
+            let mut out = p.glbs;
+            out.push((p.png_name, p.png));
+            out
+        })
         .collect()
 }

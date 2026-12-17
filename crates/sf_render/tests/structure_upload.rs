@@ -1,8 +1,8 @@
 //! WP11.12l-2: the five states of the Meridian construction center share one 2048 image, and the engine uploads it
-//! once. The shipped files are loaded by the engine's own loader and drawn through the renderer's own texture cache
+//! once. WP11.12l-3: the image is one PNG file beside the five glb files, which name it by URI. The shipped files are loaded by the engine's own loader and drawn through the renderer's own texture cache
 //! (`Renderer::set_model_meshes`), the same path the game takes for a structure and its states.
 
-use sf_render::glb::{AxisConvention, LoadedModel, load_glb};
+use sf_render::glb::{AxisConvention, LoadedModel, load_glb_file};
 use sf_render::texture;
 use sf_render::{GpuOptions, Renderer};
 
@@ -18,8 +18,8 @@ fn load(name: &str) -> LoadedModel {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets/set_v6")
         .join(name);
-    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
-    load_glb(&bytes, &AxisConvention::ENGINE).unwrap_or_else(|e| panic!("{name}: {e:?}"))
+    // By path, as the game loads it: the five files name one sibling PNG (WP11.12l-3).
+    load_glb_file(&path, &AxisConvention::ENGINE).unwrap_or_else(|e| panic!("{name}: {e:?}"))
 }
 
 fn meshes(m: &LoadedModel) -> Vec<sf_render::mesh::MeshData> {

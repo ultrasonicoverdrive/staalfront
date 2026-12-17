@@ -655,15 +655,17 @@ fn the_set_writes_five_files_that_share_one_2048_image() {
     assert_eq!(&p.png[..8], b"\x89PNG\r\n\x1a\n");
     assert_eq!(u32::from_be_bytes(p.png[16..20].try_into().unwrap()), 2048);
     assert_eq!(u32::from_be_bytes(p.png[20..24].try_into().unwrap()), 2048);
+    // WP11.12l-3: no file embeds the image; each names the one PNG beside it, which is written once.
+    assert_eq!(p.png_name, "meridian_construction_center_basecolor.png");
+    let uri = format!("\"uri\":\"{}\"", p.png_name);
     for (n, glb) in &p.glbs {
-        assert!(
-            glb.windows(p.png.len()).any(|w| w == p.png.as_slice()),
-            "{n}"
-        );
+        assert!(!glb.windows(64).any(|w| w == &p.png[..64]), "{n}");
+        assert!(glb.windows(uri.len()).any(|w| w == uri.as_bytes()), "{n}");
     }
-    // What `files()` (the generator's write) returns is that same set.
+    // What `files()` (the generator's write) returns is that same set and the PNG, the center's files first.
     let written = files();
-    assert_eq!(written, p.glbs);
+    assert_eq!(written[..5], p.glbs[..]);
+    assert_eq!(written[5], (p.png_name.clone(), p.png.clone()));
 }
 
 /// Joined triangles and texel density at 2048 texels (measured 17-12-2026 after the look round): the five files join
@@ -691,14 +693,19 @@ fn the_joined_levels_and_the_texel_density_at_2048() {
 #[test]
 fn the_engine_loads_the_files_and_the_checker_lists_its_warnings() {
     use sf_asset_check::{Checker, Severity, Status};
-    use sf_render::glb::{AxisConvention, load_glb};
+    use sf_render::glb::{AxisConvention, load_glb_in};
     let (_, p) = painted();
     let checker = Checker::embedded();
     let mut rules = Vec::new();
+    // The files name their image beside them: load and check them from a folder that holds it.
+    let dir = std::env::temp_dir().join(format!("sf_center_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&p.png_name), &p.png).unwrap();
     for (name, glb) in &p.glbs {
-        let m = load_glb(glb, &AxisConvention::ENGINE).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let m = load_glb_in(glb, &AxisConvention::ENGINE, Some(&dir))
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
         assert_eq!(m.levels.len(), 3, "{name}");
-        let r = checker.check_bytes(name, glb);
+        let r = checker.check_bytes_in(name, glb, Some(&dir));
         assert_ne!(r.status(), Status::Fail, "{name}: {:#?}", r.findings);
         for x in &r.findings {
             assert_eq!(x.severity, Severity::Warn, "{name}: {x:?}");
@@ -804,42 +811,51 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     h
 }
 
-/// The five committed files are what a fresh run writes, pinned by length and hash (a change of any number of the
-/// recipe, the pieces or the painter shows here and is re-pinned on purpose). The set is 23.1 MB in the repository.
+/// The five committed files and their one PNG are what a fresh run writes, pinned by length and hash (a change of any
+/// number of the recipe, the pieces or the painter shows here and is re-pinned on purpose). WP11.12l-3 moved the image
+/// out of the five files into one sibling PNG (the same 3,641,249 bytes each file embedded before; the geometry chunks
+/// unchanged, measured): the set is 8.5 MB in the repository, was 23.1 MB.
 #[test]
 fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
-    const PINS: [(&str, usize, u64); 5] = [
+    const PINS: [(&str, usize, u64); 6] = [
         (
             "meridian_construction_center.glb",
-            5_111_060,
-            0x5505_7c38_b5c9_e808,
+            1_469_764,
+            0xe7c6_a3e4_2ea4_a863,
         ),
         (
             "meridian_construction_center_foundation.glb",
-            3_811_396,
-            0x989c_c40a_4872_8ed7,
+            170_100,
+            0xf41e_c03e_4694_bbbb,
         ),
         (
             "meridian_construction_center_scaffolding.glb",
-            4_129_260,
-            0x3e4d_a251_678f_f46c,
+            487_964,
+            0xbb81_75b7_c8b1_1cd5,
         ),
         (
             "meridian_construction_center_damaged.glb",
-            5_017_800,
-            0xc400_284a_1d77_a80c,
+            1_376_504,
+            0x4bfb_f93b_84e5_600d,
         ),
         (
             "meridian_construction_center_heavily_damaged.glb",
-            4_982_528,
-            0x5e5d_a4a7_6b90_d4fb,
+            1_341_232,
+            0xe8f0_1ea9_fc47_cb6d,
+        ),
+        (
+            "meridian_construction_center_basecolor.png",
+            3_641_249,
+            0xdac9_e81e_df43_6255,
         ),
     ];
     let (_, p) = painted();
-    assert_eq!(p.glbs.len(), PINS.len());
+    let mut written = p.glbs.clone();
+    written.push((p.png_name.clone(), p.png.clone()));
+    assert_eq!(written.len(), PINS.len());
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     let mut total = 0;
-    for ((name, bytes), (pin, len, hash)) in p.glbs.iter().zip(PINS) {
+    for ((name, bytes), (pin, len, hash)) in written.iter().zip(PINS) {
         assert_eq!(name, pin);
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(
@@ -849,7 +865,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         assert_eq!((bytes.len(), fnv1a(bytes)), (len, hash), "{name}");
         total += bytes.len();
     }
-    assert!(total < 25_000_000, "{total}");
+    assert!(total < 9_000_000, "{total}");
 }
 
 /// The roof tarps are team colour only where there is a roof: the finished model has team triangles up on the front
