@@ -353,8 +353,14 @@ fn all_free(p: &PlacementPreview) -> bool {
     p.cells.iter().all(|c| c.1 == CellVerdict::Free)
 }
 
+/// Some cells free, some `bad` and none of a third verdict (WP11.12p round 3: the sandbox's units moved, and
+/// the first spot on unbuildable ground had a unit on one of its cells too).
 fn mixed(p: &PlacementPreview, bad: CellVerdict) -> bool {
-    p.cells.iter().any(|c| c.1 == CellVerdict::Free) && p.cells.iter().any(|c| c.1 == bad)
+    p.cells.iter().any(|c| c.1 == CellVerdict::Free)
+        && p.cells.iter().any(|c| c.1 == bad)
+        && p.cells
+            .iter()
+            .all(|c| c.1 == CellVerdict::Free || c.1 == bad)
 }
 
 #[test]
