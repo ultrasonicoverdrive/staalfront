@@ -3932,6 +3932,15 @@ impl App for Runner {
             renderer.set_gpu_frame_tag(self.bench.as_ref().map_or(0, |b| u64::from(b.frame)));
             // The grain moves at the rate of the grade file, held for a film frame (WP11.11a).
             renderer.set_grade_seed(self.grade.seed(now));
+            // The wind of the cutout foliage (WP11.11g): the clock of the run, weaker the farther the
+            // camera (foliage_look.ron, `zoom`). Calm for a scene without foliage: nothing reads it.
+            let time = self.started.map_or(0.0, |s| s.elapsed().as_secs_f64());
+            let wind = sf_render::foliage::WindFrame::new(
+                renderer.foliage_look(),
+                time,
+                self.camera.zoom() as f32,
+            );
+            renderer.set_wind(wind);
             // The F1 panel shows the GPU time of the passes; the benchmark takes the same list
             // itself, so it is left to it.
             if self.debug.visible() && self.bench.is_none() {

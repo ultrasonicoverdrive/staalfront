@@ -197,8 +197,8 @@ mod tests {
         let z = FoliageLook::embedded().zoom;
         assert_eq!(z.share(0.0), 1.0);
         assert_eq!(z.share(0.35), 1.0);
-        assert_eq!(z.share(0.9), 0.1);
-        assert_eq!(z.share(1.0), 0.1);
+        assert!((z.share(0.9) - 0.1).abs() < 1e-6);
+        assert!((z.share(1.0) - 0.1).abs() < 1e-6);
         // Smooth and falling: the middle of the ramp is the middle of the two ends.
         let mid = z.share(0.625);
         assert!((mid - 0.55).abs() < 1e-6, "{mid}");

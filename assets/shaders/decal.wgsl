@@ -31,6 +31,10 @@ struct Globals {
     // x strength (0 = off), y filter tap spacing in texels, z one texel (1 / size), w normal offset (m).
     shadow_view_proj: mat4x4<f32>,
     shadow: vec4<f32>,
+    // The wind of the frame (WP11.11g): read by the cutout foliage of scene.wgsl only.
+    wind: vec4<f32>,
+    wind2: vec4<f32>,
+    wind3: vec4<f32>,
 };
 
 // A copy of terrain.wgsl's `TerrainParams` (the bind group at group 1 is the terrain's own); a test
