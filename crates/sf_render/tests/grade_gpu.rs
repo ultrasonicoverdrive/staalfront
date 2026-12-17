@@ -370,7 +370,11 @@ fn the_icon_lies_over_the_death_flash() {
         .collect();
     assert!(icon_pixels.len() > 40, "{} icon pixels", icon_pixels.len());
     for &(x, y) in &icon_pixels {
-        assert_eq!(plain.pixel(x, y), flashed.pixel(x, y), "icon pixel ({x},{y})");
+        assert_eq!(
+            plain.pixel(x, y),
+            flashed.pixel(x, y),
+            "icon pixel ({x},{y})"
+        );
     }
     // The flash is drawn: pixels round the icon are brighter.
     let brighter = (0..H)
