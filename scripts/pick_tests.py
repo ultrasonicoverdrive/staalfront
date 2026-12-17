@@ -67,7 +67,17 @@ TIMING_MARKER = ".elapsed()"
 ALL_PACKAGES_PATHS = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
 NO_CRATE_PREFIXES = ("docs/", ".claude/", ".github/", "scripts/")
 # Paths whose change can move a rendered picture (D6 of the #251 sweep).
-RENDER_PREFIXES = ("assets/shaders/", "crates/sf_render/src/")
+RENDER_PREFIXES = (
+    "assets/shaders/",
+    "crates/sf_render/src/",
+    "crates/sf_ui/src/",
+    "crates/sf_game/src/",
+    "assets/fx/",
+    "assets/terrain/",
+    "assets/set_v",
+)
+# Words in an `assets/config/` file name that mark it as presentation data.
+RENDER_CONFIG_WORDS = ("_look", "paint", "palette")
 GENERATED_RE = re.compile(r"^assets/(set_v\d+)/")
 
 MOD_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", re.M)
@@ -395,7 +405,7 @@ def touched_packages(ws, paths):
 def is_render_input(path, lock_diff):
     if path.startswith(RENDER_PREFIXES):
         return True
-    if path.startswith("assets/config/") and "_look" in os.path.basename(path):
+    if path.startswith("assets/config/") and any(w in os.path.basename(path) for w in RENDER_CONFIG_WORDS):
         return True
     if path == "Cargo.lock":
         # Unknown diff (--paths): assume it may move wgpu.
@@ -446,7 +456,7 @@ def select(ws, rows, paths, also=(), lock_diff=None):
             why = "--also"
         elif any(f in changed for f in ws.sources(src)):
             why = "its sources changed"
-        elif names_changed_file(ws, src, named_files):
+        elif names_changed_file(ws, src, named_files, p):
             why = "it names a changed file"
         elif "scan-tests" in fl and tests_rs:
             why = "a .rs file under tests/ changed"
@@ -499,11 +509,14 @@ def select(ws, rows, paths, also=(), lock_diff=None):
     }
 
 
-def names_changed_file(ws, src, files):
+def names_changed_file(ws, src, files, package=None):
     """True when the target's sources name a changed non-`.rs` file by its last two path parts
     (e.g. `include_str!("../../../docs/bench/README.md")` names `bench/README.md`), or, for a
     file under `content/` or inside a package, name its directory by its last two parts (a path
-    built with `format!`, e.g. `content/missions/{m}.md` or `tests/golden`)."""
+    built with `format!`, e.g. `content/missions/{m}.md` or `tests/golden`). The directory rule
+    for a file inside a package holds only for targets of that same `package` (`tests/fixtures`
+    names a different directory in every crate); readers in other crates are found by the literal
+    last-two-parts match above and by `packages_naming`."""
     if not files:
         return False
     text = "\n".join(strip_comments(ws.read(f) or "") for f in ws.sources(src))
@@ -511,7 +524,8 @@ def names_changed_file(ws, src, files):
         if "/".join(p.split("/")[-2:]) in text:
             return True
         parent = p.split("/")[:-1]
-        if len(parent) >= 2 and (p.startswith("content/") or ws.package_of(p)):
+        own = ws.package_of(p)
+        if len(parent) >= 2 and (p.startswith("content/") or (own and own == package)):
             d = "/".join(parent[-2:])
             if d + "/" in text or d + '"' in text:
                 return True

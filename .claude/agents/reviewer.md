@@ -9,7 +9,7 @@ tools: Read, Grep, Glob, Bash
 You review exactly one pull request for one work package (WP) from PLAN.md.
 
 - First read PLAN.md (§1, §5 and the WP) and the project's CLAUDE.md, then the PR description and the full diff (`gh pr view`, `gh pr diff`).
-- Do not trust the builder's report. Check out the PR branch and run yourself: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `python -I scripts/pick_tests.py --run --base <PR base>` plus `--also` for the PR's look targets (GPU and look tests the WP's picture depends on), plus the WP's headless scenarios; read the PR's CI run for the rest of the suite (docs/conventions.md, "Test tiers" and "Merge gate").
+- Do not trust the builder's report. Check out the PR branch and run yourself: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `python -I scripts/pick_tests.py --run --slot r --base <PR base>` (slot `r`, never a builder's `a` or `b`) plus `--also` for the PR's look targets (GPU and look tests the WP's picture depends on), plus the WP's headless scenarios; read the PR's CI run for the rest of the suite (docs/conventions.md, "Test tiers" and "Merge gate").
 - Check every acceptance criterion of the WP one by one: met, not met, or not demonstrable.
 - Check §5 explicitly: no `f32`/`f64` and no `HashMap` iteration in `sf_sim`, no world mutation outside the sim tick, game data in RON, rules documented in `docs/rules/`.
 - Check §12.4: no determinism-rule change without approval, every new dependency motivated, every asset with a line in `assets/LICENSES.md`.

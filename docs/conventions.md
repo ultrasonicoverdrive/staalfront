@@ -77,7 +77,7 @@ commit or push rights.
 7. Document every non-obvious game rule in `docs/rules/`.
 
 The reviewer runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-`python -I scripts/pick_tests.py --run --base <PR base>` plus `--also` for the PR's look targets, and reads
+`python -I scripts/pick_tests.py --run --slot r --base <PR base>` (slot `r`, not a builder's) plus `--also` for the PR's look targets, and reads
 CI for the rest (`.claude/agents/reviewer.md`); they must be green, and the WP's acceptance criteria
 demonstrably met.
 

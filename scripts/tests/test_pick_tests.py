@@ -367,6 +367,47 @@ class Selection(FakeWorkspace):
         p = self.plan(["assets/shaders/terrain.wgsl"], also=also)
         self.assertEqual([x for x in p["warnings"] if "render inputs" in x], [])
 
+    def test_n1_other_render_inputs_warn(self):
+        for path in (
+            "crates/sf_ui/src/lib.rs",
+            "crates/sf_game/src/lib.rs",
+            "assets/config/model_paint.ron",
+            "assets/config/team_palette.ron",
+            "assets/fx/smoke.png",
+            "assets/terrain/grass.png",
+            "assets/set_v6/props/crate.glb",
+        ):
+            p = self.plan([path])
+            self.assertTrue(any("render inputs changed" in x for x in p["warnings"]), path)
+        p = self.plan(["assets/config/units.ron"])
+        self.assertFalse(any("render inputs changed" in x for x in p["warnings"]))
+
+    def test_n2_a_fixture_selects_no_target_of_another_crate_by_directory(self):
+        # sf_headless/save_game names `tests/fixtures/` of its own crate, not sf_data's.
+        p = self.plan(["crates/sf_data/tests/fixtures/foo.ron"])
+        self.assertNotIn("sf_headless/save_game", self.selected(p))
+
+    def test_n2_a_golden_selects_no_gpu_target_of_another_crate_by_directory(self):
+        self.write("crates/sf_game/tests/fog_screenshot.rs", 'mod common;\n#[test] fn t() { common::r(); let _ = "tests/golden"; }')
+        self.ws = self.workspace()
+        p = self.plan(["crates/sf_render/tests/golden/terrain_256.png"])
+        self.assertNotIn("sf_game/fog_screenshot", self.selected(p))
+
+    def test_content_directory_rule_selects_a_long_reader(self):
+        table = TABLE.replace("sf_data\tbuildings\tfast\t-\t-", "sf_data\tbuildings\tlong\t-\tslow")
+        rows, errors = pt.parse_table(table)
+        self.assertEqual(errors, [])
+        p = pt.select(self.ws, rows, ["content/missions/F1-M03.md"])
+        self.assertIn("sf_data/buildings", self.selected(p))
+        self.assertEqual(p["reasons"][("sf_data", "buildings")], "it names a changed file")
+
+    def test_cargo_lock_with_an_unknown_diff_warns(self):
+        rows, _ = pt.parse_table(TABLE)
+        p = pt.select(self.ws, rows, ["Cargo.lock"], lock_diff=None)
+        self.assertTrue(any("render inputs changed (Cargo.lock)" in w for w in p["warnings"]))
+        p = pt.select(self.ws, rows, ["Cargo.lock"], lock_diff='-name = "serde"')
+        self.assertFalse(any("render inputs changed" in w for w in p["warnings"]))
+
     def test_an_unknown_also_target_is_an_error(self):
         with self.assertRaises(SystemExit):
             self.plan([], also=[("sf_render", "nope")])
@@ -424,6 +465,10 @@ class Check(FakeWorkspace):
         out = self.check(TABLE.replace("gpu_guard\tfast\tcpu,scan-tests", "gpu_guard\tfast\tscan-tests"))
         self.assertEqual(len(out), 1)
         self.assertIn("sf_render/gpu_guard uses the GPU", out[0])
+
+    def test_the_cpu_flag_cannot_be_tier_gpu(self):
+        out = self.check(TABLE.replace("gpu_guard\tfast\tcpu", "gpu_guard\tgpu\tcpu"))
+        self.assertTrue(any("'cpu' flag cannot be tier gpu" in o for o in out))
 
     def test_d4_the_cpu_flag_needs_a_reason(self):
         out = self.check(TABLE.replace("cpu,scan-tests\tsource scan", "cpu,scan-tests\t-"))
@@ -484,6 +529,16 @@ class Git(unittest.TestCase):
         self.assertIn("crates/a/src/x.rs", paths)
         self.assertIn("crates/b/x.rs", paths)
         self.assertIn("my notes.txt", paths)
+
+    def test_an_uncommitted_revert_of_a_committed_change_is_listed(self):
+        # Committed on the branch, then reverted in the working tree: `git diff <merge base>` is
+        # empty for it, only `git diff HEAD` lists it (the work in progress differs from HEAD).
+        x = os.path.join(self.root, "crates", "a", "src", "x.rs")
+        with open(x, "a") as f:
+            f.write("pub fn y() {}\n")
+        self.git("commit", "-q", "-am", "change")
+        self.git("checkout", "HEAD~1", "--", "crates/a/src/x.rs")
+        self.assertIn("crates/a/src/x.rs", pt.changed_paths(self.root, "HEAD~1"))
 
     def test_d1_run_starts_cargo_directly_with_the_slot_target_dir(self):
         # No bash in between: a --config value with double quotes reaches cargo unchanged.
