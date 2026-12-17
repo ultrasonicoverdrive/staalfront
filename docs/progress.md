@@ -4523,3 +4523,11 @@ Status: built, in review (stacked on WP11.11e). Rules, tests, measured cost, scr
 * Cost on the GTX 1650: the shipped fight bench cannot tell soft from flat; 1,500 big puffs cost +0.57 ms of scene pass mean (+5 ms GPU p99).
 * Gaps: the flipbook of PR #216 is not in this branch (placeholder drawn; the loader reads its `smoke_puff` entry, checked in a scratch copy); puffs are not sorted and draw over glowing effects whatever their distance; depth is read at sample 0 at 4x; the runner wiring has no test of its own.
 
+### WP11.11g notes: cutout foliage and wind (17-12-2026)
+
+Status: built, in review (stacked on WP11.11f). Rules, glb conventions, mutation checks, measured cost and gaps are in `docs/rules/foliage_look.md`.
+
+* glb `alphaMode: MASK` + `alphaCutoff` on textured materials load as cutout parts; `COLOR_0` alpha is the sway weight. A two-sided cutout pipeline (discard, or alpha to coverage at 4 samples) and cutout sun-shadow casters; a zoom-aware wind (`foliage_look.ron`, `Renderer::set_wind`) moves vertices by weight. New goldens `foliage_msaa1_256.png`, `foliage_msaa4_256.png`; no earlier golden moved.
+* Cost (GTX 1650, 4,000 trees, GPU timestamps): about 0.1 ms scene pass over opaque, inside the noise of the runs; `--bench` with trees not possible before props exist.
+* Gaps: zoom-aware haze not done; no real foliage asset; mips thin the leaves at distance; runner wiring untested.
+

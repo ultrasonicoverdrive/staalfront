@@ -278,25 +278,31 @@ fn a_part_is_cutout_or_opaque_textured_never_both() {
 
 #[test]
 fn a_team_vertex_in_a_cutout_part_is_never_dropped() {
-    let mut team = front_card(false);
-    team.material = 1;
-    team.uvs = None;
-    let mut s = model_scene(front_card(true), disc_image(), Some(None));
-    // The team primitive first, then the leaves: the vertices already there get cutoff 0.
-    s.nodes[1].children = vec![3, 2];
-    s.nodes.push(Node {
-        name: "team_mesh_LOD0".into(),
-        prim: Some(team),
-        ..Node::default()
-    });
-    s.materials.push(("team".into(), [1.0; 3]));
-    let m = load(&s).unwrap();
-    let mesh = &m.levels[0].parts[0].mesh;
-    assert_eq!(mesh.vertices.len(), 8);
-    assert!(mesh.is_cutout());
-    let cutoffs: Vec<f32> = mesh.foliage.iter().map(|f| f[1]).collect();
-    assert_eq!(cutoffs, [0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5]);
-    assert_eq!(mesh.uvs.len(), 8);
+    // The team primitive before the leaves (the vertices already in the part get cutoff 0) and after
+    // them (it is pushed with cutoff 0): two code paths of the loader.
+    for (order, want) in [
+        (vec![3, 2], [0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5]),
+        (vec![2, 3], [0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0]),
+    ] {
+        let mut team = front_card(false);
+        team.material = 1;
+        team.uvs = None;
+        let mut s = model_scene(front_card(true), disc_image(), Some(None));
+        s.nodes[1].children = order;
+        s.nodes.push(Node {
+            name: "team_mesh_LOD0".into(),
+            prim: Some(team),
+            ..Node::default()
+        });
+        s.materials.push(("team".into(), [1.0; 3]));
+        let m = load(&s).unwrap();
+        let mesh = &m.levels[0].parts[0].mesh;
+        assert_eq!(mesh.vertices.len(), 8);
+        assert!(mesh.is_cutout());
+        let cutoffs: Vec<f32> = mesh.foliage.iter().map(|f| f[1]).collect();
+        assert_eq!(cutoffs, want);
+        assert_eq!(mesh.uvs.len(), 8);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
