@@ -429,18 +429,23 @@ fn satchel_run(defs: &UnitDefs, target: &str, attack: bool) -> (Fx, Option<u32>)
 /// WP11.12p round 3: the shortest reach in the game, the satchel charge of the demolition team (0.5 cells to the
 /// edge of the target's `size`), against the widest bodies, which the crowd pass holds at the sum of the two
 /// bodies' radii. Measured: the team gets to 1.22 cells of a heavy tank (reach 0.5 + 0.75 = 1.25, so it reaches
-/// it) and to 1.32 of a harvester (reach 1.25 too, body 2.2): **a demolition team can no longer hurt a
-/// harvester**. That is an open regression of WP11.12p, pinned here so that the fix (reach to the edge of the
-/// body for a weapon whose reach is shorter than the bodies allow, `docs/progress.md`) shows. The heavy tank is
-/// measured with a move, as it kills the team before it gets there. (The repair truck's `repair_radius` is read
-/// by nothing in the sim yet, so there is no repair to test.)
+/// it) and to 1.32 of a harvester (reach 1.25 too, body 2.2), which in round 3 it could not hurt. Round 4, the
+/// contact rule (`sf_sim::weapons::reach_to`): a weapon also reaches a target whose collision body touches its
+/// own, here at 0.25 + 1.1 = 1.35 cells, so the team that stops against the harvester at 1.32 blows it up. The
+/// heavy tank is measured with a move, as it kills the team before it gets there. (The repair truck's
+/// `repair_radius` is read by nothing in the sim yet, so there is no repair to test.)
 #[test]
-fn a_satchel_charge_reaches_a_heavy_tank_and_not_a_harvester() {
+fn a_satchel_charge_reaches_a_heavy_tank_and_a_harvester() {
     let defs = defs();
     let reach = Fx::from_ratio(5, 10) + Fx::from_ratio(75, 100);
+    let contact = Fx::from_ratio(25, 100) + Fx::from_ratio(110, 100);
     let (near_tank, _) = satchel_run(&defs, "heavy_tank", false);
     assert!(near_tank <= reach, "heavy tank: {near_tank:?}");
-    let (near_harvester, hit) = satchel_run(&defs, "harvester", true);
-    assert!(near_harvester > reach, "harvester: {near_harvester:?}");
-    assert_eq!(hit, None, "the harvester is out of the satchel's reach");
+    // Where the team rests against a harvester it is only told to walk to: beyond the satchel's range to
+    // the edge of the size, within the contact distance (no slack needed).
+    let (rest, _) = satchel_run(&defs, "harvester", false);
+    println!("rest against the harvester: {rest:?}, reach {reach:?}, contact {contact:?}");
+    assert!(rest > reach && rest <= contact, "harvester: {rest:?}");
+    let (_, hit) = satchel_run(&defs, "harvester", true);
+    assert!(hit.is_some(), "the satchel reaches the harvester it touches");
 }

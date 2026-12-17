@@ -697,7 +697,11 @@ pub(crate) fn run(
                 finish(e, i, tick, bounds);
                 return;
             };
-            let reach = weapon_range_of(e, i, units) + radius_of(e, j, units);
+            let reach = crate::weapons::reach_to(
+                weapon_range_of(e, i, units),
+                radius_of(e, j, units),
+                crate::weapons::contact_of(e, i, j, units),
+            );
             let at = e.pos[j];
             if go_to(e, i, at, reach, m, ground, path)
                 && let Some(wanted) = (at - e.pos[i]).facing()
@@ -732,7 +736,11 @@ pub(crate) fn run(
             // A unit that may follow walks into reach; one that may not stands (it was in reach when it
             // chose, and the targeting stage lets go of a target that left it).
             let in_reach = if eng.chase {
-                let reach = eng.reach + radius_of(e, j, units);
+                let reach = crate::weapons::reach_to(
+                    eng.reach,
+                    radius_of(e, j, units),
+                    crate::weapons::contact_of(e, i, j, units),
+                );
                 go_to(e, i, at, reach, m, ground, path)
             } else {
                 e.target[i] = None;

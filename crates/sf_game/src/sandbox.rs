@@ -16,7 +16,9 @@
 //! Where things go is decided by the map, deterministically: a structure takes
 //! the free spot nearest to its base's anchor where every cell of its footprint
 //! (and a cell of room around it) is buildable, a unit takes the free cell of
-//! open ground nearest to the front of its base, on a lattice of two cells.
+//! open ground nearest to the front of its base, on a lattice of three cells in a world without
+//! weapons (the widest collision body of the sandbox's roles, rounded up, WP11.12p) and of two
+//! cells in one with weapons.
 //! The same map always gives the same sandbox.
 //!
 //! Vessels are left out: they need water to stand on, and the sandbox does not
@@ -554,6 +556,12 @@ mod tests {
                 .filter_map(|v| world.collision_radius_of(v.id).map(|r| (v.pos, r)))
                 .collect();
             assert!(bodies.len() > 10, "seed {seed}: {} units", bodies.len());
+            // WP11.12p round 4: the bodies are checked where they were planned. Nothing has an order
+            // and the world has no harvest rules, so a unit stands off the middle of its cell after the
+            // first tick only if the crowd pass pushed it there out of an overlap at its spawn.
+            for (at, _) in &bodies {
+                assert!(at_a_cell_middle(*at), "seed {seed}: {at:?} was pushed");
+            }
             for (k, a) in bodies.iter().enumerate() {
                 for b in &bodies[k + 1..] {
                     assert!(
@@ -561,6 +569,38 @@ mod tests {
                         "seed {seed}: {a:?} and {b:?} overlap"
                     );
                 }
+            }
+        }
+    }
+
+    fn at_a_cell_middle(at: Vec2) -> bool {
+        at.x.fract() == Fx::HALF && at.y.fract() == Fx::HALF
+    }
+
+    /// WP11.12p round 4: the harvesters of [`start_harvest`] stand on the lattice of the widest body, so
+    /// none overlaps another where it is spawned (with the two-cell lattice the crowd pass pushes them
+    /// apart in the first tick, off the middle of their cells).
+    #[test]
+    fn the_harvesters_of_start_harvest_do_not_overlap_where_they_are_placed() {
+        let (mut world, defs) = world_for(256, 1);
+        schedule(&mut world, &defs);
+        world.step();
+        let before: BTreeSet<u32> = world.snapshot().iter().map(|v| v.id.index()).collect();
+        let setup = start_harvest(&mut world, &defs).expect("a refinery beside an ore field");
+        assert!(setup.harvesters >= 2, "{} harvesters", setup.harvesters);
+        world.step();
+        let harvester = Kind(defs.kind_of("harvester").unwrap());
+        let bodies: Vec<(Vec2, Fx)> = world
+            .snapshot()
+            .iter()
+            .filter(|v| v.kind == harvester && !before.contains(&v.id.index()))
+            .filter_map(|v| world.collision_radius_of(v.id).map(|r| (v.pos, r)))
+            .collect();
+        assert_eq!(bodies.len() as u32, setup.harvesters);
+        for (k, a) in bodies.iter().enumerate() {
+            assert!(at_a_cell_middle(a.0), "{a:?} was pushed");
+            for b in &bodies[k + 1..] {
+                assert!((a.0 - b.0).length() >= a.1 + b.1, "{a:?} and {b:?} overlap");
             }
         }
     }

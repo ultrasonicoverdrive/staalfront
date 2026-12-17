@@ -803,31 +803,23 @@ fn a_structure_shot_up_shows_its_damaged_models_smoke_and_fire() {
             }
         }
         assert!(gone, "it was destroyed");
-        // The plant was the only object with anchors that smoked: the hurt sandbox units have no
-        // `fx_smoke`/`fx_fire` nodes and smoke by the rule. So after its death no puff may start at an
-        // anchor, while the tanks may go on smoking by the rule.
-        let at_anchor = scene.fx.counters().damage_puffs_at_anchor;
+        // After its death no puff may start at the plant's anchors, while the tanks may go on smoking
+        // by the rule. WP11.12p round 4: counted for the plant alone (`FxPlayer::anchor_puffs_of`), as
+        // another structure can be hurt too and smoke at its own anchors (measured in round 3: the Veyran
+        // defence tower beside the Veyran plant, 10 puffs in these 40 ticks).
+        let at_anchor = scene.fx.anchor_puffs_of(plant);
+        assert!(at_anchor > 0, "{faction}: the plant smoked at its anchors while it stood");
         let spawned = scene.fx.pool_stats().spawned;
-        // WP11.12p round 3: another structure can be hurt too (measured: with the collision bodies of the v6
-        // hulls the Veyran defence tower beside the Veyran plant is shot by the Meridian tanks and smokes at its
-        // own anchors, 10 puffs in these 40 ticks); its puffs are not the plant's, so they are allowed while a
-        // structure other than the plant is in a damaged stage.
         scene.order(enemy, &tanks, away);
-        let mut others_hurt = false;
         for _ in 0..40 {
             let (snap, _) = scene.tick(&cam);
             assert!(snap.get(plant).is_none(), "the plant stays gone");
-            others_hurt |= scene.world.snapshot().iter().any(|v| {
-                scene.world.cell_of(v.id).is_some() && scene.stage_of(&snap, v.id) != Stage::Intact
-            });
         }
-        if !others_hurt {
-            assert_eq!(
-                scene.fx.counters().damage_puffs_at_anchor,
-                at_anchor,
-                "{faction}: no damage puff at the dead plant's anchors"
-            );
-        }
+        assert_eq!(
+            scene.fx.anchor_puffs_of(plant),
+            at_anchor,
+            "{faction}: no damage puff at the dead plant's anchors"
+        );
         assert!(
             !scene.world.snapshot().wrecks().next().is_none(),
             "it left rubble"

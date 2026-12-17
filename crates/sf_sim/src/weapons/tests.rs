@@ -159,15 +159,29 @@ fn reach_is_measured_to_the_edge_and_both_ends_are_inclusive() {
     let edge = Fx::HALF;
     let at = |d: Fx| d.square();
     // A range of 4 reaches a middle 4 and a half away (the edge is 4 away) and not a hair farther.
-    assert!(in_reach(&w, at(Fx::from_ratio(9, 2)), edge));
-    assert!(!in_reach(&w, at(Fx::from_ratio(9, 2) + Fx::EPSILON), edge));
+    assert!(in_reach(&w, at(Fx::from_ratio(9, 2)), edge, Fx::ZERO));
+    assert!(!in_reach(&w, at(Fx::from_ratio(9, 2) + Fx::EPSILON), edge, Fx::ZERO));
     // A minimum of 2 does not reach a middle 2 and a half away or nearer, but exactly 2 and a half is out
     // of the minimum, since the edge is then 2 away.
-    assert!(in_reach(&w, at(Fx::from_ratio(5, 2)), edge));
-    assert!(!in_reach(&w, at(Fx::from_ratio(5, 2) - Fx::EPSILON), edge));
-    assert!(!in_reach(&w, at(Fx::ZERO), edge));
+    assert!(in_reach(&w, at(Fx::from_ratio(5, 2)), edge, Fx::ZERO));
+    assert!(!in_reach(&w, at(Fx::from_ratio(5, 2) - Fx::EPSILON), edge, Fx::ZERO));
+    assert!(!in_reach(&w, at(Fx::ZERO), edge, Fx::ZERO));
     // No minimum: right on top of the target is in reach (it counts as aimed).
-    assert!(in_reach(&stats(), at(Fx::ZERO), edge));
+    assert!(in_reach(&stats(), at(Fx::ZERO), edge, Fx::ZERO));
+    // The contact rule (WP11.12p round 4): a range of half a cell against a target whose edge is
+    // 4/5 out reaches a middle 13/10 away; with the bodies touching at 27/20 a middle that far off
+    // is in reach too and a hair farther is not. The minimum range is not touched by it.
+    let short = WeaponStats {
+        range: Fx::HALF,
+        ..stats()
+    };
+    let (edge, contact) = (Fx::from_ratio(4, 5), Fx::from_ratio(27, 20));
+    assert!(!in_reach(&short, at(Fx::from_ratio(27, 20)), edge, Fx::ZERO));
+    assert!(in_reach(&short, at(Fx::from_ratio(27, 20)), edge, contact));
+    assert!(!in_reach(&short, at(Fx::from_ratio(27, 20) + Fx::EPSILON), edge, contact));
+    assert_eq!(reach_to(Fx::HALF, edge, contact), contact);
+    assert_eq!(reach_to(Fx::from_int(4), edge, contact), Fx::from_int(4) + edge);
+    assert!(!in_reach(&w, at(Fx::ZERO), Fx::HALF, Fx::from_int(3)));
 }
 
 #[test]
@@ -179,7 +193,7 @@ fn a_weapon_scores_zero_against_an_armor_that_takes_nothing_and_the_best_weapon_
     assert_eq!(w.arsenal.percent(&stats(), def), 100);
     let pick = w
         .arsenal
-        .best_against(def, def, Fx::from_int(4), Fx::HALF, true)
+        .best_against(def, def, Fx::from_int(4), Fx::HALF, Fx::ZERO, true)
         .expect("in reach");
     assert_eq!(pick.reach, Fx::from_int(4));
     assert_eq!(pick.score, weapon_score(&stats(), 100));
@@ -187,12 +201,12 @@ fn a_weapon_scores_zero_against_an_armor_that_takes_nothing_and_the_best_weapon_
     let far = Fx::from_int(100);
     assert!(
         w.arsenal
-            .best_against(def, def, far, Fx::HALF, true)
+            .best_against(def, def, far, Fx::HALF, Fx::ZERO, true)
             .is_none()
     );
     assert!(
         w.arsenal
-            .best_against(def, def, far, Fx::HALF, false)
+            .best_against(def, def, far, Fx::HALF, Fx::ZERO, false)
             .is_some()
     );
     assert!(w.arsenal.is_armed(def));

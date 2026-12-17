@@ -101,6 +101,17 @@ exactly the test by which an attack order counts as arrived, so a unit that has 
 fire. The minimum range is `distance >= min_range + radius`. A unit that is too close to fire does
 not back away (and since WP5.4 it does not pick a target that close either: [`targeting.md`](targeting.md)).
 
+**The contact rule (WP11.12p round 4).** A weapon also reaches a target whose collision body touches the
+shooter's: in reach when `distance <= range + radius` **or** `distance <= (body_a + body_t) / 2`, the halves of
+the two `body` diameters (`units.md`; a structure or an object counts 0). The minimum range is not changed by
+it. One helper, `weapons::reach_to`, gives the distance for the arrival of `Order::Attack` and a chase, the fire
+check (`in_reach`) and target choice (`Arsenal::best_against`), so a unit that has arrived can fire. Why: the
+crowd pass holds two bodies at the sum of their radii, and a body wider than the size kept a short weapon out
+of its own range: a demolition team (body 0.5) rests 1.32 cells from a harvester (size 1.5, body 2.2), its
+satchel charge (range 0.5) reached 1.25. With the rule it reaches 1.35. Of the shipped weapons only the satchel
+charge is short enough for the rule to matter, and only against the harvester (worked out over every shipped
+`size`/`body` pair: every other pair gives `range + radius >= contact`).
+
 ### Mount and arc
 
 A weapon points where the hull points (`Hull`) or where the turret points (`Turret`; the turret has

@@ -428,6 +428,9 @@ pub(crate) struct Harvest {
     harvester_def: Vec<bool>,
     /// Per position in the unit table: is it a structure with the dock function?
     dock_def: Vec<bool>,
+    /// The widest collision body of the harvester kinds, rounded up to whole cells (at least 1):
+    /// the least spacing of the queue spots (WP11.12p round 4, [`Harvest::queue_point`]).
+    body_cells: i64,
     units: Vec<Hv>,
     /// Ascending by slot.
     docks: Vec<Dock>,
@@ -530,11 +533,20 @@ impl Harvest {
                     .is_some_and(|b| b.function == BuildingFunction::HarvesterDock)
             })
             .collect();
+        let body_cells = units
+            .iter()
+            .enumerate()
+            .filter(|(_, st)| kinds.contains(&st.kind))
+            .map(|(k, _)| units.body_at(k).ceil_int())
+            .max()
+            .unwrap_or(1)
+            .max(1);
         Harvest {
             rules,
             kinds,
             harvester_def,
             dock_def,
+            body_cells,
             units: Vec::new(),
             docks: Vec::new(),
             claims: BTreeMap::new(),
@@ -812,17 +824,22 @@ impl Harvest {
     /// The queue spot in row `row` on the positive (`minus` false) or the negative side of the
     /// approach of `d`: `queue_gap` cells to the side of the line out from the dock point along
     /// the exit side, `queue_start + row * queue_step` cells out (the last row, `queue_rows`,
-    /// takes the rest).
+    /// takes the rest). WP11.12p round 4: the spots are spaced by the harvesters' collision body,
+    /// so that two queued harvesters, or a queued one and one on the approach, do not stand on
+    /// each other: the step between rows and a side gap other than 0 are at least the widest
+    /// harvester body rounded up (`body_cells`; 3 for the shipped harvester's 2.2, against the
+    /// shipped step of 2).
     fn queue_point(&self, w: &World, d: &Dock, row: usize, minus: bool) -> Vec2 {
         let (dx, dy) = side_vector(d.side);
         let r = &self.rules;
         let row = row.min(usize::from(r.queue_rows) - 1) as i64;
-        let along = i64::from(r.queue_start) + row * i64::from(r.queue_step);
-        let lateral = if minus {
-            -i64::from(r.queue_gap)
-        } else {
-            i64::from(r.queue_gap)
+        let step = i64::from(r.queue_step).max(self.body_cells);
+        let along = i64::from(r.queue_start) + row * step;
+        let gap = match i64::from(r.queue_gap) {
+            0 => 0,
+            gap => gap.max(self.body_cells),
         };
+        let lateral = if minus { -gap } else { gap };
         let (ox, oy) = (dx * along + dy * lateral, dy * along + dx * lateral);
         let (width, height) = (i64::from(w.config.width), i64::from(w.config.height));
         let x = (d.exit.0 + ox).clamp(0, width - 1);

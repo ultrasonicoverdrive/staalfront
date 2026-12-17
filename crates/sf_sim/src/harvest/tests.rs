@@ -47,6 +47,11 @@ fn world() -> World {
 }
 
 fn world_with(rules: HarvestRules) -> World {
+    world_with_body(rules, None)
+}
+
+/// [`world_with`] with the harvester given a collision body of its own (WP11.12p).
+fn world_with_body(rules: HarvestRules, body: Option<Fx>) -> World {
     let defs = vec![
         TerrainDef {
             id: TerrainId(0),
@@ -94,6 +99,10 @@ fn world_with(rules: HarvestRules) -> World {
         },
     ])
     .unwrap();
+    let units = match body {
+        Some(body) => units.with_bodies(&[(HARVESTER, body)]).unwrap(),
+        None => units,
+    };
     let buildings = BuildingTable::new(vec![BuildingStats {
         kind: REFINERY,
         footprint: Footprint {
@@ -380,7 +389,11 @@ fn a_payment_larger_than_the_store_pays_nothing() {
 /// The two refineries and one harvester per `at` (slots 2, 3, ...), stepped once so that the
 /// docks and the harvesters are registered.
 fn stepped(rules: HarvestRules, at: &[(i32, i32)]) -> World {
-    let mut w = world_with(rules);
+    stepped_with_body(rules, None, at)
+}
+
+fn stepped_with_body(rules: HarvestRules, body: Option<Fx>, at: &[(i32, i32)]) -> World {
+    let mut w = world_with_body(rules, body);
     place(&mut w, (6, 20));
     place(&mut w, (6, 36));
     for &(x, y) in at {
@@ -520,6 +533,60 @@ fn queue_spots_lie_in_rows_beside_the_approach() {
             dock,
             Vec2::new(Fx::from_int(20), Fx::from_int(22))
         ));
+    });
+}
+
+/// WP11.12p round 4: the queue spots are spaced by the harvesters' collision body. With a body of
+/// 2.2 cells the shipped step of 2 put two queued harvesters on one side 2 cells apart, on top of
+/// each other (measured in `harvest_screenshot`: a granted harvester took 270 ticks to get past the
+/// one queued at the next spot, and the leaving ones pushed a queued one into the approach). The
+/// step and the side gap become 3, the body rounded up; a side gap of 0 stays 0.
+#[test]
+fn queue_spots_are_spaced_by_the_harvester_body() {
+    let rules = HarvestRules {
+        queue_gap: 2,
+        queue_start: 1,
+        queue_step: 2,
+        queue_rows: 3,
+        ..RULES
+    };
+    let body = Fx::from_ratio(11, 5);
+    let mut w = stepped_with_body(rules, Some(body), &[]);
+    let spot =
+        |h: &Harvest, w: &World, row: usize, minus: bool| h.queue_point(w, &h.docks[0], row, minus);
+    with_state(&mut w, |h, w| {
+        // As in `queue_spots_lie_in_rows_beside_the_approach`, rows 3 cells apart (6 half cells) and
+        // 3 cells to each side of the approach (the middle is 45 half cells).
+        let want = [
+            (0, false, half(21, 51)),
+            (0, true, half(21, 39)),
+            (1, false, half(27, 51)),
+            (1, true, half(27, 39)),
+            (2, false, half(33, 51)),
+            (7, true, half(33, 39)),
+        ];
+        for (row, minus, want) in want {
+            assert_eq!(spot(h, w, row, minus), want, "row {row} minus {minus}");
+        }
+        for row in 0..3 {
+            for minus in [false, true] {
+                let (a, b) = (spot(h, w, row, minus), spot(h, w, row + 1, minus));
+                assert!(row == 2 || (a - b).length() >= body, "row {row}");
+            }
+        }
+    });
+    // A side gap of 0 (the rule of WP7.2) is left at 0.
+    let mut w = stepped_with_body(
+        HarvestRules {
+            queue_gap: 0,
+            ..rules
+        },
+        Some(body),
+        &[],
+    );
+    with_state(&mut w, |h, w| {
+        assert_eq!(spot(h, w, 0, false), half(21, 45));
+        assert_eq!(spot(h, w, 1, true), half(27, 45));
     });
 }
 

@@ -1,7 +1,7 @@
 //! Collisions and local avoidance (WP4.4).
 //!
-//! Units have a body: a disc whose radius is half the `size` of their definition
-//! ([`Shape`]). After every unit has taken the step its order asked for
+//! Units have a body: a disc whose radius is half the `body` of their definition, or half
+//! its `size` when it has no body of its own (WP11.12p, [`Shape`]). After every unit has taken the step its order asked for
 //! ([`behavior::advance_all`](crate::behavior)), the **crowd pass** ([`Crowd::resolve`])
 //! pushes the bodies that overlap apart, steers units that meet head-on to the same
 //! side, and notices units that make no progress. The rules, the numbers and the

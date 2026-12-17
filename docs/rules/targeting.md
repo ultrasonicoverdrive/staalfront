@@ -83,7 +83,8 @@ owner is an enemy, and every owner a friend of itself) that have hit points left
 damaged has none, and a unit shot down has none), that some weapon of the unit **hurts** (the armor table gives
 the weapon's damage type more than zero percent against the candidate's armor type: a sniper does not pick a
 tank) and that the weapon could **fire at now**: not farther than its range and not nearer than its minimum
-range, both measured to the edge of the candidate, the test a shot is checked with (`weapons::in_reach`). A
+range, both measured to the edge of the candidate, the test a shot is checked with (`weapons::in_reach`; since
+WP11.12p round 4 a candidate whose collision body touches the unit's is in reach too, `weapons.md`). A
 unit does not back off from a target that is inside its minimum range; it does not pick it.
 
 **The score of a candidate** is the score of the unit's best weapon against it, `weapons::weapon_score`:
@@ -188,8 +189,8 @@ A hold fires back only from where it stands: it answers an attacker in reach and
 
 ## Range check, and the duplicated range
 
-The existing rules are kept: a weapon hits what is within `range` and not within `min_range`, both to the edge
-of the target, and only when it points at it within its firing arc (hull or turret). A unit with a minimum
+The existing rules are kept: a weapon hits what is within `range` (or touches the shooter's body, the contact
+rule of `weapons.md`) and not within `min_range`, both to the edge of the target, and only when it points at it within its firing arc (hull or turret). A unit with a minimum
 range does not back off.
 
 **A hull weapon on a unit with a turret is refused** (`WeaponsError::HullWeaponOnTurret`, when the world is given

@@ -829,7 +829,8 @@ impl Arsenal {
 
     /// The weapon of the unit kind at table position `def` that does the most against the unit
     /// kind at `target_def`, standing `d2` (squared, middle to middle) from it with `edge` the
-    /// radius of the target. A weapon that does nothing to it (zero percent) is never chosen. With
+    /// radius of the target and `contact` the distance at which the two collision bodies touch
+    /// (see [`reach_to`]). A weapon that does nothing to it (zero percent) is never chosen. With
     /// `in_reach_only` only a weapon that could fire at it now counts (within its range and not within
     /// its minimum range, both measured to the edge, as [`can_fire`] does); without, the distance is
     /// ignored. The first of equally good weapons in slot order wins.
@@ -839,12 +840,13 @@ impl Arsenal {
         target_def: u32,
         d2: Fx,
         edge: Fx,
+        contact: Fx,
         in_reach_only: bool,
     ) -> Option<Pick> {
         let mut best: Option<Pick> = None;
         for w in self.weapons_of(def) {
             let percent = self.percent(w, target_def);
-            if percent == 0 || (in_reach_only && !in_reach(w, d2, edge)) {
+            if percent == 0 || (in_reach_only && !in_reach(w, d2, edge, contact)) {
                 continue;
             }
             let score = weapon_score(w, percent);
@@ -1284,7 +1286,7 @@ fn can_fire(e: &Entities, units: &UnitTable, i: usize, j: usize, w: &WeaponStats
     let between = e.pos[j] - e.pos[i];
     let d2 = between.length_squared();
     let edge = radius_of(e, j, units);
-    if !in_reach(w, d2, edge) {
+    if !in_reach(w, d2, edge, contact_of(e, i, j, units)) {
         return false;
     }
     // On top of each other there is no direction: it counts as aimed.
@@ -1299,11 +1301,42 @@ fn can_fire(e: &Entities, units: &UnitTable, i: usize, j: usize, w: &WeaponStats
 }
 
 /// Whether a target whose middle is `d2` (squared) away and whose edge is `edge` from its middle is
-/// within the reach of weapon `w`: not farther than `range` and not nearer than `min_range`, both to the
-/// edge (the test by which an attack order counts as arrived).
-pub(crate) fn in_reach(w: &WeaponStats, d2: Fx, edge: Fx) -> bool {
-    d2 <= (w.range + edge).square()
+/// within the reach of weapon `w`: not farther than [`reach_to`] (the range to the edge, or the
+/// distance at which the two collision bodies touch, `contact`) and not nearer than `min_range` to
+/// the edge (the test by which an attack order counts as arrived).
+pub(crate) fn in_reach(w: &WeaponStats, d2: Fx, edge: Fx, contact: Fx) -> bool {
+    d2 <= reach_to(w.range, edge, contact).square()
         && (w.min_range.is_zero() || d2 >= (w.min_range + edge).square())
+}
+
+/// The contact rule (WP11.12p round 4): how far from the middle of a target a weapon of range
+/// `range` reaches, middle to middle: its range plus the target's `edge` (half its `size`), or
+/// `contact` when that is farther, the distance at which the two collision bodies touch. A unit
+/// whose body is wider than its size (a harvester, `body` 2.2 against `size` 1.6) keeps a
+/// short-range attacker (a satchel charge, range 0.5) farther off than its range; touching it is
+/// in reach. Arrival, the fire check and target choice all measure with this.
+pub(crate) fn reach_to(range: Fx, edge: Fx, contact: Fx) -> Fx {
+    (range + edge).max(contact)
+}
+
+/// Half the collision body of the kind at table position `def`, for the contact rule: half its
+/// `body` for a mobile kind, zero for a structure, an object or an entity of no kind.
+pub(crate) fn body_radius_of_def(units: &UnitTable, def: u32) -> Fx {
+    if def == NO_DEF {
+        return Fx::ZERO;
+    }
+    let k = def as usize;
+    if units.at(k).class() == crate::units::UnitClass::Mobile {
+        units.body_at(k).div_int(2)
+    } else {
+        Fx::ZERO
+    }
+}
+
+/// The distance, middle to middle, at which the collision bodies of entities `i` and `j` touch
+/// (the sum of their body radii, [`body_radius_of_def`]).
+pub(crate) fn contact_of(e: &Entities, i: usize, j: usize, units: &UnitTable) -> Fx {
+    body_radius_of_def(units, e.def[i]) + body_radius_of_def(units, e.def[j])
 }
 
 #[cfg(test)]
