@@ -3476,6 +3476,13 @@ What it does not settle:
 * **Folded in.** The seating-level coarse-key assertion in `a_tick_level_last_loss_shares_a_coarse_key_...`; `a_slow_think_is_in_the_counters_...` no longer bounds another slow tick's think by 8 ms of wall clock.
 * **Gaps.** The 65 capped games at rate 1 on the merged tree are not explained; rate 2 was not run on the merged tree. `tournament_decided` re-pinned on the merged tree (1,224 / 2,885; rate 3 gives #130's 1,315 / 5,546). The stale `SMOKE_CAP` comment in `tests/tournament.rs` is corrected (0 attacks in the 4 smoke games).
 
+### WP10.3a notes: trigger actions without teams (15-12-2026)
+
+* **Built.** `sf_sim` runs `Destroy(object)`, `ForceTrigger(trigger)`, `Message(text)`, `RevealZone { zone, player }` and `CameraTo { zone, player }`. Destroy and RevealZone take effect after the trigger pass (Destroy through the shared death path, no killer); ForceTrigger runs the forced trigger later in the same pass, first in first out, each trigger at most once per pass; Message and CameraTo are notes of the tick (not hashed, not saved). `sf_data`: `RevealZone`/`CameraTo` name a listed `player`; new `mission_look.ron`. `sf_bridge` compiles the five actions and still refuses teams. `sf_game` shows messages in a panel and moves the local player's camera; `sf_headless` prints the notes. Scenario `trigger_actions` (CI list).
+* **Pins.** No existing pin moved: all 52 CI scenarios pass `--expect`; `golden.rs` untouched. New: `trigger_actions` `0xbe50_46e0_4ed9_b40c`.
+* **Tests and mutations.** `triggers/tests/actions.rs`, `the_actions_of_wp10_3a_compile_to_indices`, `actions_destroy_force_message_reveal_and_camera_at_their_ticks`, `trigger_actions_through_save_files`, the runner test `the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner`; eleven mutations each fail a named test (PR body).
+* **Gaps.** Teams, cutscenes and the victory screens are WP10.3b. No screenshots (see PR).
+
 ### WP10.1c notes: MissionDef everywhere, triggers and goals in the game (12-12-2026)
 
 * **Decision (orchestrator, 12-12-2026).** `MatchDef` goes; every match file is read as a `MissionDef`; `--match` stays. No alias was needed: the consumers were few and mechanical.
@@ -4647,3 +4654,7 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   the size. With wide bodies the WP9.2a-2 staging rules give a worse exit spread than with them off (`ai_march.rs`). The repair
   truck's `repair_radius` is read by nothing in the sim, so there is no field repair to test. Owner decision (Tijmen,
   17-12-2026): the `m1_ai` goal-list bound of 12,200 is accepted (measured 12,097).
+
+### WP0.9 note (16-12-2026)
+
+* **Dev opt-level 1.** `[profile.dev] opt-level = 1` in the root `Cargo.toml` (debug assertions and overflow checks stay on); `save_economy` 1315 s to 171 s on four cores. No pin moved. CI and local timings are in the PR.

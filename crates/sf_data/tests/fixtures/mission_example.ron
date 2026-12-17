@@ -63,8 +63,8 @@
                 SetVariable(variable: "alarm", value: 1),
                 SpawnTeam(team: "raid", zone: "hill"),
                 Message(text: "They have seen us."),
-                RevealZone(zone: "ford"),
-                CameraTo(zone: "ford"),
+                RevealZone(zone: "ford", player: 0),
+                CameraTo(zone: "ford", player: 0),
             ],
         ),
         (
