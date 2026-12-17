@@ -323,6 +323,67 @@ fn the_ui_and_the_icons_keep_their_colours_under_the_grade() {
     );
 }
 
+/// The icons are drawn after the grade pass, so over the effects of the scene pass: at strategic zoom a
+/// wreck's icon lies over the death flash under it (WP11.11a; before it the flash, drawn last, lay over
+/// the icon). Every pixel of the icon is the same with and without a bright flash at its place.
+#[test]
+fn the_icon_lies_over_the_death_flash() {
+    let map =
+        Map::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64"))
+            .expect("test map");
+    let mut cam = Camera::new(
+        CameraConfig {
+            map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+            far_margin: 0.25,
+            ..CameraConfig::default()
+        },
+        W,
+        H,
+    );
+    cam.set_zoom(0.3);
+    cam.set_focus(DVec2::new(32.0, 32.0));
+    let icon_rgb = [0.1_f32, 0.1, 0.8];
+    let at = [32.0, map.height_at(32.0, 32.0) + 2.0, 32.0];
+    let icon = IconInstance::new(at, IconId(0), icon_rgb, sf_render::icons::Blend::ICONS);
+    let flash = sf_render::effects::EffectInstance {
+        position: at,
+        size_px: 60.0,
+        color: [6.0, 4.0, 1.0, 0.0],
+    };
+    let frame = |effects: &[sf_render::effects::EffectInstance]| -> Rgba8 {
+        let mut r = renderer(W, H);
+        r.set_scene(&[]);
+        r.set_terrain(&map);
+        r.set_view_proj(cam.view_proj());
+        r.set_icons(&[icon], IconConfig::default().params(1.0));
+        r.set_effects(effects);
+        r.render_to_image().expect("render")
+    };
+    let (plain, flashed) = (frame(&[]), frame(&[flash]));
+    let want = icon_rgb.map(linear_to_srgb8);
+    let icon_pixels: Vec<(u32, u32)> = (0..H)
+        .flat_map(|y| (0..W).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            let p = plain.pixel(x, y);
+            (0..3).all(|i| p[i].abs_diff(want[i]) <= 2)
+        })
+        .collect();
+    assert!(icon_pixels.len() > 40, "{} icon pixels", icon_pixels.len());
+    for &(x, y) in &icon_pixels {
+        assert_eq!(
+            plain.pixel(x, y),
+            flashed.pixel(x, y),
+            "icon pixel ({x},{y})"
+        );
+    }
+    // The flash is drawn: pixels round the icon are brighter.
+    let brighter = (0..H)
+        .flat_map(|y| (0..W).map(move |x| (x, y)))
+        .filter(|&(x, y)| flashed.pixel(x, y)[0] > plain.pixel(x, y)[0].saturating_add(20))
+        .count();
+    assert!(brighter > 20, "the flash shows round the icon: {brighter}");
+}
+
 /// An opaque egui rectangle of 40 x 30 points at (20, 20).
 fn rect_frame() -> OverlayFrame {
     let ctx = egui::Context::default();
