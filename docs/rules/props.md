@@ -53,7 +53,11 @@ splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `cr
   (movement, routes, flowfields) treats a marked cell as impassable for a class that terrain restricts when the mark is `All`, or
   `Vehicles` and the class is not an infantry class. Aircraft fly over. Like structures, this needs a terrain layer and a movement
   table. A structure (`Place`, `PlaceStructure`) is refused on a cell with any mark other than `None`; a unit (`SpawnUnit`) is
-  refused on a cell its class may not enter.
+  refused on a cell its class may not enter. Placement (`placement.rs`) shows such a prop cell as `CellVerdict::Structure`, so the
+  preview and `BuildStructure` give the same reason (`Occupied`, not `EntityLimit`); a factory exit on such a cell is not usable.
+  This is a design choice: a prop reads as "built over", not as a new verdict. A factory delivers its unit on the first cell
+  of the exit search where a unit of its class may be made, props included (`free_spot`; since WP11.14c a prop the
+  class crushes counts too, as for `SpawnUnit`).
 * **Damage.** Only splash: for each detonation with a splash radius, every standing destructible prop whose footprint (the
   rectangle) is nearer than the radius takes `damage x percent(damage type) x falloff`, with the falloff of units (full up to
   `splash_inner`, then straight down to nothing at `splash_radius`) measured from the blast to the nearest point of the footprint,

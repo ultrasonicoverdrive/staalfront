@@ -105,7 +105,9 @@ pub enum CellVerdict {
     OffMap,
     /// Terrain that cannot be built on.
     BadTerrain,
-    /// A structure stands on it.
+    /// A structure stands on it, or a standing prop that blocks anything (WP11.14b): a
+    /// structure cannot be placed on a prop, and the player sees it as built over, so the
+    /// preview gives the same reason as [`Command::BuildStructure`] would (`Occupied`).
     Structure,
     /// A unit stands on it.
     Unit,
@@ -116,7 +118,7 @@ pub enum CellVerdict {
 pub struct ExitCell {
     /// The cell units come out onto (on the map).
     pub cell: Cell,
-    /// Free of structures and passable ground.
+    /// Free of structures and of standing props, and passable ground.
     pub usable: bool,
 }
 
@@ -281,7 +283,7 @@ impl World {
                     CellVerdict::OffMap
                 } else if !self.terrain.flags_at(c).is_some_and(|f| f.buildable) {
                     CellVerdict::BadTerrain
-                } else if self.is_occupied(c) {
+                } else if self.is_occupied(c) || self.prop_stands_on(c) {
                     CellVerdict::Structure
                 } else {
                     CellVerdict::Free
@@ -346,7 +348,7 @@ impl World {
                     || self.terrain.flags_at(c).is_some_and(|f| f.ground);
                 preview.exit = Some(ExitCell {
                     cell: c,
-                    usable: ground && !self.is_occupied(c),
+                    usable: ground && !self.is_occupied(c) && !self.prop_stands_on(c),
                 });
             }
         }
