@@ -91,7 +91,7 @@ fn the_shipped_files_have_these_new_numbers() {
             tie_depth: 380,
             streak_cell: 120,
             streak_len: 1800,
-            streak_depth: 260,
+            streak_depth: 150,
             speck_cell: 28,
             speck_from: 740,
             speck_depth: 180,

@@ -149,6 +149,12 @@ impl Setup<'_> {
         )
     }
 
+    /// The roof level the cuts are measured from: the recipe's own, else the median of the finished body.
+    pub fn roof_level(&self) -> i32 {
+        let b = self.build(Lod(0), 0);
+        b.roof_level.unwrap_or_else(|| roof_level(&b.body.tris, 0))
+    }
+
     fn aim(&self) -> i32 {
         self.c.record(self.s.record).team_aim_permille
     }
@@ -361,7 +367,7 @@ fn scaffolding(set: &Setup, lod: Lod) -> Parts {
     let st = &set.c.states;
     let team = set.pal.team();
     // The cut is measured on the finished building, the walls are the bare ones.
-    let roof = roof_level(&set.build(Lod(0), 0).body.tris, 0);
+    let roof = set.roof_level();
     let b = set.build_as(lod, 0, true);
     let cut = roof * st.scaffold_cut_permille / 1000;
     let plane = Plane::level(cut);
@@ -525,7 +531,7 @@ fn burn(m: &mut Mesh, spots: &[Spot], team: Mat, burnt: Mat) {
 /// The break of the heavily damaged state or the ruin.
 fn break_plane(set: &Setup, ruin: bool) -> Plane {
     let st = &set.c.states;
-    let h = roof_level(&set.build(Lod(0), 0).body.tris, 0);
+    let h = set.roof_level();
     if ruin {
         Plane::level(h * st.ruin_cut_permille / 1000)
     } else {
@@ -581,10 +587,26 @@ fn near_any(t: &Mesh, scars: &[(P, i32)], reach: i32) -> bool {
     })
 }
 
-/// Debris chunks on the ground between the hull and the footprint edge.
-fn debris(set: &Setup, lod: Lod, n: u32, hull: (P, P), seed: u32) -> Mesh {
+/// The volumes of a recipe's body: its own boxes, else the hull of what stands above the ground.
+fn volumes(b: &Built) -> Vec<(P, P)> {
+    if b.volumes.is_empty() {
+        vec![hull(&b.body.tris)]
+    } else {
+        b.volumes.clone()
+    }
+}
+
+/// Whether the point `(x, z)` lies within `r` of the ground box of any volume but `skip`.
+fn in_other(vols: &[(P, P)], skip: usize, x: i32, z: i32, r: i32) -> bool {
+    vols.iter().enumerate().any(|(i, (lo, hi))| {
+        i != skip && x > lo[0] - r && x < hi[0] + r && z > lo[2] - r && z < hi[2] + r
+    })
+}
+
+/// Debris chunks on the ground between each volume and the footprint edge (`n` in all, volume after volume, a side
+/// of each in turn); a chunk is never put inside another volume.
+fn debris(set: &Setup, lod: Lod, n: u32, vols: &[(P, P)], ground: i32, seed: u32) -> Mesh {
     let (hx, hz) = set.half();
-    let (lo, hi) = hull;
     let mats = [
         set.m("arch_plaster_dark"),
         set.m("arch_stone"),
@@ -592,8 +614,10 @@ fn debris(set: &Setup, lod: Lod, n: u32, hull: (P, P), seed: u32) -> Mesh {
     ];
     let mut m = Mesh::new();
     for i in 0..n {
+        let vi = i as usize % vols.len();
+        let (lo, hi) = vols[vi];
         let h = hash(seed.wrapping_mul(7).wrapping_add(i)) as i32;
-        let side = i % 4;
+        let side = i as usize / vols.len() % 4;
         let along = |a: i32, b: i32| a + (b - a) * h / 1000;
         let (x, z) = match side {
             0 => (along(lo[0], hi[0]), (hi[2] + hz) / 2),
@@ -611,9 +635,12 @@ fn debris(set: &Setup, lod: Lod, n: u32, hull: (P, P), seed: u32) -> Mesh {
             continue;
         }
         let r = (room / 3).clamp(200, 600);
+        if in_other(vols, vi, x, z, r) {
+            continue;
+        }
         m.add(
             chunk(
-                [x, 0, z],
+                [x, ground, z],
                 r,
                 r * 7 / 10,
                 seed.wrapping_add(i),
@@ -641,18 +668,19 @@ fn damaged(set: &Setup, lod: Lod) -> Parts {
     let mut m = b.body.clone();
     let burnt = set.m("arch_dark");
     burn(&mut m, &spots(set, State::Damaged), team, burnt);
+    m.add(debris(
+        set,
+        lod,
+        per_level(st.debris_damaged, lod),
+        &volumes(&b),
+        b.ground,
+        set.seed(),
+    ));
     let cands = b
         .team
         .into_iter()
         .filter(|c| !near_any(c, &b.scars, st.scar_reach_permille))
         .collect();
-    m.add(debris(
-        set,
-        lod,
-        per_level(st.debris_damaged, lod),
-        hull(&b.body.tris),
-        set.seed(),
-    ));
     (m, cands, b.anchors)
 }
 
@@ -667,10 +695,8 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
     let mut m = clip_capped(&b.body, plane, &centres(&b), cap_width(set), PLAIN).mesh;
     let state = if ruin { State::Ruin } else { State::Heavy };
     burn(&mut m, &spots(set, state), team, burnt);
-    // Rubble inside the shell, up to under the break.
-    let (lo, hi) = hull(&whole.body.tris);
-    let mid = [(lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2];
-    let (ix, iz) = ((hi[0] - lo[0]) * 35 / 100, (hi[2] - lo[2]) * 35 / 100);
+    // Rubble inside each shell, up to under the break.
+    let vols = volumes(&whole);
     let grid = match lod.0 {
         0 => 3,
         1 => 2,
@@ -683,40 +709,46 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
         set.m("arch_roof_tile_dark"),
     ];
     let mut planks = Vec::new();
-    for i in 0..grid {
-        for k in 0..grid {
-            let x = mid[0] - ix + 2 * ix * (2 * i + 1) / (2 * grid);
-            let z = mid[2] - iz + 2 * iz * (2 * k + 1) / (2 * grid);
-            let rr = (ix.min(iz) * 3 / (2 * grid)).clamp(400, 2400);
-            let hh = (plane.height_at(x, z)
-                * (30 + hash(seed.wrapping_add((i * 7 + k) as u32)) as i32 / 25)
-                / 100)
-                .clamp(300, plane.height_at(x, z).max(301) - 100);
-            m.add(
-                chunk(
-                    [x, 0, z],
-                    rr,
-                    hh,
-                    seed.wrapping_add(50 + (i * grid + k) as u32),
-                    mats[((i + k) % 3) as usize],
-                    lod,
-                )
-                .toned(st.soot_permille),
-            );
-            // A fallen team board on the heap (a candidate).
-            planks.push(stripe(
-                [x - rr * 4 / 10, z - 130],
-                [x + rr * 4 / 10, z + 130],
-                hh,
-                team,
-            ));
+    for (vi, (lo, hi)) in vols.iter().enumerate() {
+        let mid = [(lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2];
+        let (ix, iz) = ((hi[0] - lo[0]) * 35 / 100, (hi[2] - lo[2]) * 35 / 100);
+        let sv = seed.wrapping_add(vi as u32 * 200);
+        for i in 0..grid {
+            for k in 0..grid {
+                let x = mid[0] - ix + 2 * ix * (2 * i + 1) / (2 * grid);
+                let z = mid[2] - iz + 2 * iz * (2 * k + 1) / (2 * grid);
+                let rr = (ix.min(iz) * 3 / (2 * grid)).clamp(400, 2400);
+                let hh = (plane.height_at(x, z)
+                    * (30 + hash(sv.wrapping_add((i * 7 + k) as u32)) as i32 / 25)
+                    / 100)
+                    .clamp(300, plane.height_at(x, z).max(301) - 100);
+                m.add(
+                    chunk(
+                        [x, whole.ground, z],
+                        rr,
+                        hh,
+                        sv.wrapping_add(50 + (i * grid + k) as u32),
+                        mats[((i + k) % 3) as usize],
+                        lod,
+                    )
+                    .toned(st.soot_permille),
+                );
+                // A fallen team board on the heap (a candidate).
+                planks.push(stripe(
+                    [x - rr * 4 / 10, z - 130],
+                    [x + rr * 4 / 10, z + 130],
+                    hh + whole.ground,
+                    team,
+                ));
+            }
         }
     }
     m.add(debris(
         set,
         lod,
         per_level(st.debris_heavy, lod),
-        (lo, hi),
+        &vols,
+        whole.ground,
         seed ^ 0x99,
     ));
     let mut cands: Vec<Mesh> = b

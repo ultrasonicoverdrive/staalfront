@@ -4855,6 +4855,14 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
 * **Gaps.** No structure of the set yet (`files()` empty, 11.12l-2..4); whether the engine shares five identical
   embedded images is not measured; the checker's texel mask share is per file on the shared image.
 
+### WP11.12l-2: the Meridian construction center (17-12-2026)
+* **What.** First real player structure on the l0/l1 harness: `v6/structures/construction_center.rs` and the reusable
+  pieces `pieces.rs` (gantry, mast, dish, tank, machine); five files in `assets/set_v6/` named by `unit_defs.ron` and
+  `models.ron`. Harness: `Built.roof_level/volumes/ground`, AO by the geometry all sharing files have, charts apart for
+  coincident triangles and per owner. Rules, measured numbers and gaps: `docs/rules/structures_v6.md`. Tests:
+  `tools/sf_model_gen/tests/structures_center.rs`, `crates/sf_render/tests/structure_upload.rs`.
+* Five states upload one 2048 image (measured). 22.3 MB of glb. Look gaps are listed in the rules file, not closed.
+
 ### WP11.12l-1: cloth pieces, canvas folds, concrete and plate layers (17-12-2026)
 * **What.** `v6/structures/cloth.rs`: `spans`, `draped_stack`, `canvas_hut`, `flap`; painter: `canvas.fold_*`, new layers
   `concrete` and `plate`; Veyran materials; soot reach/char re-tuned; the sweep defects of l0 (A2, A3, A4). Rules:

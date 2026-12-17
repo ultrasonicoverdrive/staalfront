@@ -63,14 +63,12 @@ kit's layers, the team mask), and every file embeds the same PNG with its own te
 
 ## Not done here (gaps)
 
-- No structure of the set exists yet; `files()` is empty. 11.12l-2..4 add them. The harness is tested on `probe.rs`,
+- (l2 update: the set has its first structure, see below; l3 and l4 add the others.) The harness is tested on `probe.rs`,
   a small plaster house on the barracks record, which has no look of its own.
-- Whether the engine loader shares five identical embedded images (one texture) or uploads five is not measured
-  (plan risk "VRAM"); check before l2 ships five 2048 images per structure.
+- (l2: measured, five files upload one image, see below.)
 - The asset checker's team-mask texel share (3-18 %) is measured per file on the shared image; a state with little
   team of its own (the scaffolding of the probe at 256 texels: 2.7 %) gets a warning.
-- Ambient occlusion of a shared triangle is cast against the first file that has it (the finished model), so a
-  state's own debris does not darken the shared walls of that state.
+- (l2: the ambient occlusion rule changed, see below.)
 
 ## Cloth, concrete and plate (WP11.12l-1)
 
@@ -98,3 +96,45 @@ Numbers: `cloth` of `structures_v6.ron` (pieces), `canvas.fold_*`, `concrete` an
 Gaps: the layers and pieces have not been seen on a real structure (l2..l4 do that); the fold relief is a shading
 trick on flat triangles, not geometry; the hut's flap is not animated and not part of any state; the engine's sharing
 of identical embedded images is still not measured (no structure of the set is in the game yet).
+
+
+## The Meridian construction center (WP11.12l-2)
+
+Numbers: `pieces` and `construction_center` of `structures_v6.ron` (all RON, pinned as literals), the material
+`st_olive`, the record `construction_center` (tris re-pinned 5700/2000/420 -> 6100/2350/460: the plan's numbers were a
+guess from before the kit; the wall with its windows and shutters costs 440 triangles at level 1). Code:
+`v6/structures/pieces.rs`, `construction_center.rs`. Tests: `tools/sf_model_gen/tests/structures_center.rs`
+(15 tests) and `crates/sf_render/tests/structure_upload.rs`. The plan file holds only a summary line for l2; this is the
+construction center only (l3: factory and barracks, l4: refinery). Where the plan and the code differed, the code won.
+
+- **Pieces** (reusable, numbers in `pieces`): `gantry` (timber A-frame legs with rungs and diagonals, box girder with
+  chords, trolley, drum, cable and hook; `Crane::Fallen` has one leg standing and the girder on the ground), `mast`
+  (four leaning legs, rings, diagonals at level 0, platform, whips), `dish` (a bowl of rings, feed horn at level 0, arm),
+  `tank` (two capped tubes on cradles), `machine` (generator box on skids with exhaust and vents). Level 2 drops detail
+  until each is a few blocks; triangle counts per level are pinned.
+- **The center**: a farmhouse (tile roof, dormers, chimney, windows, door) with a brick annex carrying the dish, a
+  concrete apron, the gantry over a draped stack, the generator, the tank, the mast, crates, sandbag runs and two
+  floodlights. Team colour: five yard stripes on the apron and three tarps on the front roof slope, a tarp and a stripe
+  by turns. `bare` (the scaffolding) builds only the walls and the apron, so it has the stripes (setting-out marks) and no
+  tarps. Anchors: `light_flood_*`, `light_gantry`, `light_door`, `fx_steam_0`, `fx_smoke_0`.
+- **Harness additions**: `Built.roof_level` (the recipe's own value when the measured median is wrong: measured 4900,
+  the recipe's 4400 puts the scaffolding's cut at 2640 mm, between the ground lintels and the first-floor sills),
+  `Built.volumes` (debris and rubble go inside the boxes of the house and the annex, never in the yard) and
+  `Built.ground` (rubble rests on the apron).
+- **Ambient occlusion** of a shared triangle is now cast against the geometry **all files that show it have**; a triangle
+  charted for one file uses that file's whole level 0. The l0 rule (the first file that has it) left the shadows of the
+  generator, the crates and the crane on the ground of the states that do not have them.
+- **Charts**: the atlas builder (`paint/charts.rs::components`) gives coincident triangles (same corners and direction: a
+  shared triangle and its soot twin of one state) a copy number, and `paint_set` gives every owner (shared, or one file
+  alone) its own atlas node, so twins never share a chart and a coarser level's triangle picks its chart among its own
+  node's. Without the node split a shared wall showed the heavy state's slanted soot band (the finished wall had a dark
+  triangle; measured by clearing the heavy state's soot, the band was gone). The price: at 2048 texels the median density
+  fell from 27 to 25 texels a metre and the charts fill 89.5 % of the image.
+- **Image**: five files, one 2048 PNG (3.5 MB), joined triangles 11448 / 4855 / 1210, 22.3 MB of glb in the repository.
+  The engine uploads it once (`structure_upload.rs`).
+
+Gaps (seen in `docs/screenshots/wp11.12l-2/`): seams and rivets are invisible at the concept camera (the plate layer has
+no big surface here); the heavily damaged house is nearly black (the soot band and ball reach); the cut walls are still
+straight capped slabs and the debris are v5-style chunks; the tarps are flat panels lifted off the slope, not cloth; the
+foundation state has the harness's many setting-out stripes; the generator and the tank are olive blocks without
+markings; the concrete apron still has visible rain streaks (depth 260 -> 150).

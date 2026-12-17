@@ -66,6 +66,7 @@ fn the_shipped_file_has_these_numbers() {
             ("st_plate", [98, 110, 124], "plate"),
             ("st_plate_dark", [68, 78, 90], "plate"),
             ("st_trim", [126, 54, 50], "plain"),
+            ("st_olive", [88, 94, 70], "metal"),
         ]
     );
     assert_eq!(
@@ -92,7 +93,7 @@ fn the_shipped_file_has_these_numbers() {
                 (4, 4),
                 180,
                 Foundation::Slab,
-                (5700, 2000, 420)
+                (6100, 2350, 460)
             ),
             rec(
                 2,
@@ -193,7 +194,7 @@ fn a_bad_file_is_refused_with_the_field_named() {
         ("side: 2048", "side: 3000", "paint.side"),
         ("surface: \"earth\"", "surface: \"lava\"", "surface `lava`"),
         (
-            "tris: (5700, 2000, 420)",
+            "tris: (6100, 2350, 460)",
             "tris: (9000, 2000, 420)",
             "construction_center",
         ),
@@ -499,16 +500,27 @@ fn the_five_files_share_one_image_and_paint_the_same_twice() {
         let sum: usize = models.iter().map(|m| m.triangles()[lod]).sum();
         assert!(a.joined[lod] < sum, "LOD{lod}: {} of {sum}", a.joined[lod]);
     }
-    // Ambient occlusion: a triangle is occluded by the first file that has it (the foundation's pad by the
-    // foundation alone, never by the rubble of the heavy state).
+    // Ambient occlusion: a triangle is occluded by the geometry every file that shows it has (11.12l-2 re-pin: it was the
+    // first file that has it, which left the shadows of a prop on the ground of a state that lacks the prop). So the
+    // scene of a triangle includes its own file; the foundation's pad is occluded by the foundation alone, never by
+    // the rubble of the heavy state; a triangle two files show has one scene that includes both.
     for lod in 0..3 {
+        let mut shown_by: Vec<u8> = vec![0; a.scene[lod].len()];
         for (mi, ids) in a.index.iter().enumerate() {
             for &j in &ids[lod] {
-                assert!(a.scene[lod][j] <= mi, "LOD{lod}: triangle {j} of file {mi}");
+                shown_by[j] |= 1 << mi;
+                assert!(
+                    a.scene_of(lod, j) >> mi & 1 == 1,
+                    "LOD{lod}: triangle {j} of file {mi} is occluded by {:#b}",
+                    a.scene_of(lod, j)
+                );
             }
         }
+        for (j, &files) in shown_by.iter().enumerate() {
+            assert_eq!(a.scene_of(lod, j), files, "LOD{lod}: triangle {j}");
+        }
     }
-    assert!(a.index[1][0].iter().any(|&j| a.scene[0][j] == 1));
+    assert!(a.index[1][0].iter().any(|&j| a.scene_of(0, j) == 0b10));
     // The finished file's triangles are the first of the joined level, in order (a state reuses them).
     assert_eq!(
         a.index[0][0],
@@ -583,7 +595,13 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
             rules.push(format!("{} {}", name.trim_end_matches(".glb"), x.rule));
         }
     }
-    // The probe's door step sits 120 mm in the ground (a kit piece); the scaffolding's own LOD0 covers few mask texels of the shared image at the test's 256 texels (2.7 %).
+    // The probe's door step sits 120 mm in the ground (a kit piece). (l2: the scaffolding's `team-mask` warning of l0
+    // (2.7 % of the shared image at the test's 256 texels) is gone: measured by putting the old `charts.rs` back, the
+    // warning returns; coincident triangles of two states are now charted apart, so the scaffolding's own team
+    // panels keep their own texels instead of being painted over by the twin of another state.) Also l2: one atlas
+    // node per owner (shared, or charted for one file alone) moved the packing at 256 texels: the foundation's team
+    // chart now lies in the top rows of the image, three `team-mask-top` warnings (measured: the node split back to
+    // one node gives the old list).
     // (l1: the two `lod-size` warnings of l0 are gone: the scaffolding keeps its poles at level 2, so it is as high at
     // every level, and the heavily damaged state's caps are 400 wide and found from the hull's middle.)
     assert_eq!(
@@ -591,7 +609,9 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
         [
             "meridian_barracks ground",
             "meridian_barracks ground",
-            "meridian_barracks_scaffolding team-mask",
+            "meridian_barracks_foundation team-mask-top",
+            "meridian_barracks_foundation team-mask-top",
+            "meridian_barracks_foundation team-mask-top",
             "meridian_barracks_scaffolding ground",
             "meridian_barracks_scaffolding ground",
             "meridian_barracks_damaged ground",

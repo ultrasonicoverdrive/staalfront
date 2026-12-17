@@ -16,6 +16,8 @@
         (name: "st_plate", srgb: (98, 110, 124), surface: "plate"),
         (name: "st_plate_dark", srgb: (68, 78, 90), surface: "plate"),
         (name: "st_trim", srgb: (126, 54, 50), surface: "plain"),
+        // The Meridian construction center's (11.12l-2): the olive paint of the fuel tank and the generator.
+        (name: "st_olive", srgb: (88, 94, 70), surface: "metal"),
     ],
     team: (
         // Every state of every structure must land in this band of the top-down view (thousandths, all levels).
@@ -26,7 +28,7 @@
     // The records (kind of unit_defs.ron), their footprint in cells, the team share the recipe fills to, how the
     // foundation is laid, and the triangle aim per level (under the kit's building budget 8000/2400/500).
     records: [
-        (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 180, foundation: Slab, tris: (5700, 2000, 420)),
+        (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 180, foundation: Slab, tris: (6100, 2350, 460)),
         (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 160, foundation: Earthwork, tris: (4700, 1700, 400)),
         (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 150, foundation: Earthwork, tris: (4600, 1700, 400)),
         (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 160, foundation: Slab, tris: (4500, 1600, 380)),
@@ -62,6 +64,55 @@
         drape: (stack_mm: (2200, 1500, 1300), off_mm: 110, hem_mm: 140, pleats: 5, pleat_mm: 120, sag_mm: 60, thick_mm: 14, cells: (6, 3)),
         hut: (len_mm: 5200, width_mm: 3200, wall_mm: 2100, ridge_mm: 3300, eave_mm: 300, sag_mm: 110, door_w_mm: 1100, door_h_mm: 1950),
         flap: (w_mm: 1100, h_mm: 1950, tie_up_mm: 1100, tie_in_mm: 650, sag_mm: 70, thick_mm: 12, cells: (4, 6)),
+    ),
+    // The faction pieces of the construction center (11.12l-2, src/v6/structures/pieces.rs): a timber gantry crane on
+    // sleepers, a lattice radio mast with whips, a satellite dish, a fuel tank on a cradle and a generator set. Millimetres.
+    // Own frames, standing on y = 0, centred on x = z = 0, a coarser form at every level.
+    pieces: (
+        gantry: (span_mm: 7000, height_mm: 5600, base_mm: 2000, top_mm: 800, post_mm: 300, rung_mm: 170, rungs: 3,
+                 girder_mm: (560, 700), foot_mm: (2600, 300, 560), trolley_mm: (1500, 520, 1000), cable_mm: 34, drop_mm: 3000),
+        mast: (height_mm: 9000, base_mm: 1500, top_mm: 450, bays: 3, leg_mm: 48, bar_mm: 26, whips_mm: (3200, 2300, 1500), whip_mm: 16),
+        dish: (radius_mm: 900, depth_mm: 330, segs: 16, arm_mm: 1100, turn: 60, tilt: 6),
+        tank: (len_mm: 3300, radius_mm: 640, cradle_mm: 380, cap_mm: 150, sides: 12),
+        machine: (size_mm: (1900, 1150, 1300), skid_mm: 150, pipe_mm: (700, 60), vents: 4),
+    ),
+    // The construction center (11.12l-2, src/v6/structures/construction_center.rs): where everything stands. A
+    // farmhouse of two floors at the back (-z) with a flat-roofed annex, a crane yard before it. Millimetres, model space.
+    construction_center: (
+        // The house: length along x, depth along z, wall height, centre (x, z); the two dormers' x on the front slope;
+        // the chimney's x; the door's x on the front wall; the roof level the scaffolding and the breaks are cut from (the
+        // scaffolding cuts at 60 % of it, 2640 mm: above the ground-floor lintels at 2400, under the first-floor sills at 2900).
+        house: (len_mm: 9200, depth_mm: 5400, wall_mm: 4900, at_mm: (-2800, -4800), dormers_mm: (-4200, -1000), chimney_x_mm: -5600, door_x_mm: -1000, roof_level_mm: 4400),
+        // The annex on the +x end: length along x, depth along z, wall height, flat roof thickness, parapet courses.
+        annex: (len_mm: 3600, depth_mm: 4000, wall_mm: 3000, roof_mm: 220, courses: 2),
+        // The yard apron (concrete): x range, z range, height.
+        apron_mm: ((-7600, 7600), (-2100, 7600), 100),
+        // Placed things: the gantry (x, and the trolley's z), the draped stack, the generator, the tank, the dish
+        // (on the annex roof), the mast, crate piles, floodlight poles, sandbag runs.
+        gantry_at_mm: (4600, 2600),
+        // The trolley's z from the gantry's middle; the mast shrinks to this share of its height when it is hit hard.
+        trolley_z_mm: 200,
+        mast_stub_permille: 380,
+        stack_at_mm: (4600, 2800),
+        machine_at_mm: (2700, 5300),
+        tank_at_mm: (-5800, 1500),
+        dish_at_mm: (3600, -5400),
+        mast_at_mm: (6700, -6300),
+        crates_mm: [(-1500, 6200), (-3600, 6500)],
+        floods_mm: [(-7300, 700), (7100, 7000)],
+        sandbags_mm: [(-5200, -1100), (900, -1100)],
+        // The team, switched on in this order until the record's aim: roof tarps along the front slope (x of the left
+        // edge, width), then yard stripes (x0, z0, x1, z1): lanes along the crane bay and the left yard. None touches
+        // another at a corner, and none is wider than the panel cap.
+        tarp_mm: 1100,
+        tarps_x_mm: [-7200, -3100, 150],
+        stripes_mm: [
+            (1000, -1300, 2000, 6900),
+            (6300, -1300, 7300, 6900),
+            (-7000, 2600, -1400, 3600),
+            (2200, 6000, 6100, 7000),
+            (-7000, 4200, -1400, 5200),
+        ],
     ),
     paint: (
         // The one image the finished model and its four states share (the props painter, its AO and layers).

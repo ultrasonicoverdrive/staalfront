@@ -148,6 +148,141 @@ pub struct Cloth {
     pub flap: Flap,
 }
 
+/// A timber gantry crane ([`super::pieces::gantry`]): A-frame legs at the two ends of the span, a girder, a trolley with
+/// a cable and a hook.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Gantry {
+    pub span_mm: i32,
+    pub height_mm: i32,
+    /// The A-frame's width on the ground and at the top.
+    pub base_mm: i32,
+    pub top_mm: i32,
+    pub post_mm: i32,
+    pub rung_mm: i32,
+    pub rungs: i32,
+    /// The girder's width and height.
+    pub girder_mm: (i32, i32),
+    /// A sleeper under each leg: length along x, height, width along z.
+    pub foot_mm: (i32, i32, i32),
+    pub trolley_mm: (i32, i32, i32),
+    pub cable_mm: i32,
+    /// How far the hook hangs under the girder.
+    pub drop_mm: i32,
+}
+
+/// A lattice radio mast with whip antennas ([`super::pieces::mast`]).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Mast {
+    pub height_mm: i32,
+    pub base_mm: i32,
+    pub top_mm: i32,
+    pub bays: i32,
+    pub leg_mm: i32,
+    pub bar_mm: i32,
+    /// The three whips' heights above the top, and their radius.
+    pub whips_mm: (i32, i32, i32),
+    pub whip_mm: i32,
+}
+
+/// A satellite dish on an arm ([`super::pieces::dish`]); `turn` and `tilt` in sixty-fourths of a turn.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Dish {
+    pub radius_mm: i32,
+    pub depth_mm: i32,
+    pub segs: u32,
+    pub arm_mm: i32,
+    pub turn: i32,
+    pub tilt: i32,
+}
+
+/// A horizontal fuel tank on two cradles, along x ([`super::pieces::tank`]).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Tank {
+    pub len_mm: i32,
+    pub radius_mm: i32,
+    pub cradle_mm: i32,
+    pub cap_mm: i32,
+    pub sides: u32,
+}
+
+/// A generator set on skids ([`super::pieces::machine`]).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Machine {
+    pub size_mm: (i32, i32, i32),
+    pub skid_mm: i32,
+    /// The exhaust pipe: height above the top, radius.
+    pub pipe_mm: (i32, i32),
+    pub vents: i32,
+}
+
+/// The faction pieces of the construction center (WP11.12l-2).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Pieces {
+    pub gantry: Gantry,
+    pub mast: Mast,
+    pub dish: Dish,
+    pub tank: Tank,
+    pub machine: Machine,
+}
+
+/// The farmhouse of the construction center.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct House {
+    pub len_mm: i32,
+    pub depth_mm: i32,
+    pub wall_mm: i32,
+    pub at_mm: (i32, i32),
+    pub dormers_mm: (i32, i32),
+    pub chimney_x_mm: i32,
+    pub door_x_mm: i32,
+    pub roof_level_mm: i32,
+}
+
+/// The flat-roofed annex.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Annex {
+    pub len_mm: i32,
+    pub depth_mm: i32,
+    pub wall_mm: i32,
+    pub roof_mm: i32,
+    pub courses: i32,
+}
+
+/// Where everything of the construction center stands (WP11.12l-2).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Center {
+    pub house: House,
+    pub annex: Annex,
+    /// The yard apron: x range, z range, height.
+    pub apron_mm: ((i32, i32), (i32, i32), i32),
+    pub gantry_at_mm: (i32, i32),
+    pub trolley_z_mm: i32,
+    /// The mast shrinks to this share of its height when it is hit hard.
+    pub mast_stub_permille: i32,
+    pub stack_at_mm: (i32, i32),
+    pub machine_at_mm: (i32, i32),
+    pub tank_at_mm: (i32, i32),
+    pub dish_at_mm: (i32, i32),
+    pub mast_at_mm: (i32, i32),
+    pub crates_mm: Vec<(i32, i32)>,
+    pub floods_mm: Vec<(i32, i32)>,
+    pub sandbags_mm: Vec<(i32, i32)>,
+    pub tarp_mm: i32,
+    /// The left edge of each roof tarp on the front slope.
+    pub tarps_x_mm: Vec<i32>,
+    /// Yard stripes: x0, z0, x1, z1.
+    pub stripes_mm: Vec<(i32, i32, i32, i32)>,
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -159,6 +294,8 @@ pub struct Config {
     pub states: States,
     pub paint: Paint,
     pub cloth: Cloth,
+    pub pieces: Pieces,
+    pub construction_center: Center,
 }
 
 /// The surfaces an extra material may name (those of the props painter the structures use).
@@ -225,6 +362,181 @@ impl Config {
             4000,
         );
         within("states.break_band_mm", s.break_band_mm.into(), 0, 3000);
+        let (pc, cc) = (&c.pieces, &c.construction_center);
+        within(
+            "pieces.gantry.span_mm",
+            pc.gantry.span_mm.into(),
+            3000,
+            12_000,
+        );
+        within(
+            "pieces.gantry.height_mm",
+            pc.gantry.height_mm.into(),
+            3000,
+            9000,
+        );
+        within("pieces.gantry.base_mm", pc.gantry.base_mm.into(), 800, 4000);
+        within(
+            "pieces.gantry.top_mm",
+            pc.gantry.top_mm.into(),
+            300,
+            pc.gantry.base_mm.into(),
+        );
+        within("pieces.gantry.post_mm", pc.gantry.post_mm.into(), 100, 600);
+        within("pieces.gantry.rung_mm", pc.gantry.rung_mm.into(), 60, 400);
+        within("pieces.gantry.rungs", pc.gantry.rungs.into(), 1, 6);
+        within(
+            "pieces.gantry.drop_mm",
+            pc.gantry.drop_mm.into(),
+            500,
+            i64::from(pc.gantry.height_mm) - 500,
+        );
+        within(
+            "pieces.mast.height_mm",
+            pc.mast.height_mm.into(),
+            4000,
+            20_000,
+        );
+        within("pieces.mast.base_mm", pc.mast.base_mm.into(), 600, 3000);
+        within(
+            "pieces.mast.top_mm",
+            pc.mast.top_mm.into(),
+            200,
+            pc.mast.base_mm.into(),
+        );
+        within("pieces.mast.bays", pc.mast.bays.into(), 2, 8);
+        within("pieces.mast.leg_mm", pc.mast.leg_mm.into(), 20, 120);
+        within("pieces.mast.bar_mm", pc.mast.bar_mm.into(), 10, 80);
+        within("pieces.dish.radius_mm", pc.dish.radius_mm.into(), 300, 2500);
+        within("pieces.dish.depth_mm", pc.dish.depth_mm.into(), 50, 900);
+        within("pieces.dish.segs", pc.dish.segs.into(), 6, 24);
+        within("pieces.tank.len_mm", pc.tank.len_mm.into(), 1500, 6000);
+        within("pieces.tank.radius_mm", pc.tank.radius_mm.into(), 300, 1500);
+        within("pieces.tank.sides", pc.tank.sides.into(), 6, 24);
+        within(
+            "pieces.machine.size_mm.0",
+            pc.machine.size_mm.0.into(),
+            800,
+            4000,
+        );
+        within(
+            "pieces.machine.size_mm.1",
+            pc.machine.size_mm.1.into(),
+            600,
+            3000,
+        );
+        within(
+            "pieces.machine.size_mm.2",
+            pc.machine.size_mm.2.into(),
+            600,
+            3000,
+        );
+        within(
+            "construction_center.house.len_mm",
+            cc.house.len_mm.into(),
+            4000,
+            14_000,
+        );
+        within(
+            "construction_center.house.depth_mm",
+            cc.house.depth_mm.into(),
+            3000,
+            8000,
+        );
+        within(
+            "construction_center.house.wall_mm",
+            cc.house.wall_mm.into(),
+            3000,
+            7000,
+        );
+        within(
+            "construction_center.house.roof_level_mm",
+            cc.house.roof_level_mm.into(),
+            2000,
+            8000,
+        );
+        within(
+            "construction_center.annex.len_mm",
+            cc.annex.len_mm.into(),
+            2000,
+            6000,
+        );
+        within(
+            "construction_center.annex.depth_mm",
+            cc.annex.depth_mm.into(),
+            2000,
+            6000,
+        );
+        within(
+            "construction_center.annex.wall_mm",
+            cc.annex.wall_mm.into(),
+            2000,
+            5000,
+        );
+        within(
+            "construction_center.tarp_mm",
+            cc.tarp_mm.into(),
+            300,
+            c.team.panel_cap_mm.into(),
+        );
+        within(
+            "construction_center.mast_stub_permille",
+            cc.mast_stub_permille.into(),
+            100,
+            900,
+        );
+        for (i, s) in cc.stripes_mm.iter().enumerate() {
+            let (w, d) = ((s.2 - s.0).abs(), (s.3 - s.1).abs());
+            within(
+                &format!("construction_center.stripes_mm[{i}] narrower side"),
+                w.min(d).into(),
+                100,
+                c.team.panel_cap_mm.into(),
+            );
+        }
+        // Everything stands inside its record's footprint.
+        let mut off: Vec<String> = Vec::new();
+        if let Some(r) = c.records.iter().find(|r| r.id == "construction_center") {
+            let (hx, hz) = (r.cells.0 * c.cell_mm / 2, r.cells.1 * c.cell_mm / 2);
+            let mut inside = |name: &str, x: i32, z: i32| {
+                if x.abs() > hx || z.abs() > hz {
+                    off.push(format!(
+                        "construction_center.{name} = ({x}, {z}) leaves the footprint"
+                    ));
+                }
+            };
+            let h = &cc.house;
+            inside(
+                "house",
+                h.at_mm.0 - h.len_mm / 2,
+                h.at_mm.1 - h.depth_mm / 2,
+            );
+            inside(
+                "house",
+                h.at_mm.0 + h.len_mm / 2 + cc.annex.len_mm,
+                h.at_mm.1 + h.depth_mm / 2,
+            );
+            inside("apron", cc.apron_mm.0.0, cc.apron_mm.1.0);
+            inside("apron", cc.apron_mm.0.1, cc.apron_mm.1.1);
+            inside("mast_at_mm", cc.mast_at_mm.0, cc.mast_at_mm.1);
+            inside("dish_at_mm", cc.dish_at_mm.0, cc.dish_at_mm.1);
+            inside("tank_at_mm", cc.tank_at_mm.0, cc.tank_at_mm.1);
+            inside("machine_at_mm", cc.machine_at_mm.0, cc.machine_at_mm.1);
+            inside("stack_at_mm", cc.stack_at_mm.0, cc.stack_at_mm.1);
+            inside(
+                "gantry",
+                cc.gantry_at_mm.0 + pc.gantry.foot_mm.0 / 2,
+                cc.gantry_at_mm.1 + pc.gantry.span_mm / 2 + pc.gantry.foot_mm.2 / 2,
+            );
+            for &(x, z) in cc
+                .crates_mm
+                .iter()
+                .chain(&cc.floods_mm)
+                .chain(&cc.sandbags_mm)
+            {
+                inside("a placed piece", x, z);
+            }
+        }
         let cl = &c.cloth;
         let (sp, dr, hu, fl) = (&cl.spans, &cl.drape, &cl.hut, &cl.flap);
         within("cloth.spans.bays.0", sp.bays.0.into(), 1, 6);
@@ -345,6 +657,7 @@ impl Config {
                 ));
             }
         }
+        e.extend(off);
         if e.is_empty() {
             Ok(c)
         } else {

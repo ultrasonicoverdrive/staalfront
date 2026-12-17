@@ -152,5 +152,8 @@ pub fn build(cx: &Ctx) -> Built {
         ],
         scars,
         hearts: Vec::new(),
+        roof_level: None,
+        volumes: Vec::new(),
+        ground: 0,
     }
 }

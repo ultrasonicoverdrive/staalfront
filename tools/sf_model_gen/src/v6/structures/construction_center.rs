@@ -1,0 +1,410 @@
+//! The Meridian construction center (WP11.12l-2), the first real recipe of the structures harness. Hybrid mapping of the
+//! plan (decision Tijmen 17-12-2026): the body and materials of the "realistic" farmhouse concept (a two-floor plaster
+//! farmhouse with a tile roof, dormers, a chimney, shutters; a brick annex with a flat terrace, sandbags and a dish), the
+//! role core of the Meridian faction sheet (a timber gantry crane over a concrete crane yard, a radio mast, a generator, a
+//! fuel tank, floodlights). Every position and size is `construction_center` and `pieces` of
+//! `assets/design/structures_v6.ron`; this file only puts the pieces together.
+//!
+//! Wear (the recipe opens its own roofs): 1 opens two holes in the roof, blows the shutters; 2 opens three large holes,
+//! drops the dormers and the chimney, brings the crane down (one leg and the girder), cuts the mast to a stub and takes
+//! one floodlight. Bare (the scaffolding): only the walls of the house and the annex and the apron; no roofs, fittings or
+//! yard.
+
+use crate::kit::{Mesh, P, PLAIN};
+use crate::v6::kit::architecture::{
+    Covering, Hole, Opening, OpeningKind, RoofSpec, WallSpec, chimney, dormer, pitched_roof, wall,
+};
+use crate::v6::kit::props::{crate_pile, floodlight_pole, sandbag_run};
+use crate::v6::props::geo::block;
+
+use super::cloth::draped_stack;
+use super::pieces::{Crane, dish, gantry, machine, mast, tank};
+use super::{Built, Ctx, Faction, Structure};
+
+/// The construction center on its record.
+pub const CONSTRUCTION_CENTER: Structure = Structure {
+    faction: Faction::Meridian,
+    record: "construction_center",
+    build,
+};
+
+/// The roof holes of each wear (along x from the house's middle), none at 0.
+fn holes(wear: u8) -> Vec<Hole> {
+    let h = |side, x0, x1, r0, r1| Hole {
+        side,
+        x0,
+        x1,
+        r0,
+        r1,
+    };
+    match wear {
+        0 => Vec::new(),
+        1 => vec![h(1, 1500, 3100, 0, 4), h(-1, -3600, -2200, 3, 7)],
+        _ => vec![
+            h(1, -4600, -1500, 0, 9),
+            h(1, 800, 4400, 2, 8),
+            h(-1, -4600, 4600, 0, 9),
+        ],
+    }
+}
+
+/// The centre of a hole on the roof (model space) and its radius.
+fn scar(roof: &RoofSpec, h: &Hole, rows: i32, wall_h: i32, at: (i32, i32)) -> (P, i32) {
+    let t = (h.r0 + h.r1) * 1000 / (2 * rows);
+    let (z, y) = roof.at(t);
+    let r = ((h.x1 - h.x0) / 2).max((h.r1 - h.r0) * roof.half() / rows / 2);
+    ([at.0 + (h.x0 + h.x1) / 2, wall_h + y, at.1 + h.side * z], r)
+}
+
+fn put(m: Mesh, quarters: u8, at: P) -> Mesh {
+    m.turned_y(quarters).moved(at)
+}
+
+/// A flat quad on the front slope of the roof, `w` wide from `x`, between fractions `t0` and `t1` per mille from the
+/// ridge, `lift` mm over the nominal slope (a roof tarp: one team panel).
+#[allow(clippy::too_many_arguments)]
+fn slope_panel(
+    roof: &RoofSpec,
+    wall_h: i32,
+    at: (i32, i32),
+    x: i32,
+    w: i32,
+    (t0, t1): (i32, i32),
+    lift: i32,
+    team: crate::kit::Mat,
+) -> Mesh {
+    let (z0, y0) = roof.at(t0);
+    let (z1, y1) = roof.at(t1);
+    // The slope's normal (0, half, ridge - eave_y), lifted along it.
+    let (ny, nz) = (
+        i64::from(roof.half()),
+        i64::from(roof.ridge() - roof.eave_y()),
+    );
+    let len = ((ny * ny + nz * nz) as f64).sqrt();
+    let (ly, lz) = (
+        (ny as f64 / len * f64::from(lift)) as i32,
+        (nz as f64 / len * f64::from(lift)) as i32,
+    );
+    let p = |xx: i32, z: i32, y: i32| [xx, wall_h + y + ly, at.1 + z + lz];
+    let mut m = Mesh::new();
+    m.face(
+        &[
+            p(x, z0, y0),
+            p(x + w, z0, y0),
+            p(x + w, z1, y1),
+            p(x, z1, y1),
+        ],
+        team,
+        [0, ny, nz],
+    );
+    m
+}
+
+/// A flat team stripe on the apron.
+fn stripe(r: (i32, i32, i32, i32), y: i32, team: crate::kit::Mat) -> Mesh {
+    let y = y + 18;
+    let mut m = Mesh::new();
+    m.face(
+        &[[r.0, y, r.1], [r.2, y, r.1], [r.2, y, r.3], [r.0, y, r.3]],
+        team,
+        [0, 1, 0],
+    );
+    m
+}
+
+/// The recipe.
+pub fn build(cx: &Ctx) -> Built {
+    let (k, lod) = (cx.k, cx.lod);
+    let (c, p) = (&cx.c.construction_center, &cx.c.pieces);
+    let (hs, an) = (&c.house, &c.annex);
+    let t = k.d("wall.thick");
+    let fit = !cx.bare && cx.wear == 0;
+    let (l, d, wall_h) = (hs.len_mm, hs.depth_mm, hs.wall_mm);
+    let (hx, hz) = hs.at_mm;
+    let win = |x: i32, y: i32, shutters: bool| Opening {
+        kind: OpeningKind::Window,
+        x,
+        w: k.d("window.w"),
+        y,
+        h: k.d("window.h"),
+        shutters: shutters && fit,
+    };
+    let (g0, g1) = (k.d("window.sill"), k.d("window.sill") + 1900);
+    let spec = |len: i32, h: i32, finish: &'static str, openings: Vec<Opening>| WallSpec {
+        len,
+        h,
+        thick: t,
+        finish,
+        openings,
+    };
+    let door = |x: i32| Opening {
+        kind: OpeningKind::Door,
+        x,
+        w: k.d("door.w"),
+        y: 0,
+        h: k.d("door.h"),
+        shutters: false,
+    };
+    let mut body = Mesh::new();
+    // ---- The farmhouse --------------------------------------------------------------------------------------------
+    let door_x = hs.door_x_mm - hx;
+    let front = spec(
+        l,
+        wall_h,
+        "arch_plaster",
+        vec![
+            win(-3300, g0, true),
+            win(-1500, g0, false),
+            win(3500, g0, true),
+            door(door_x),
+            win(-3300, g1, true),
+            win(100, g1, false),
+            win(3500, g1, true),
+        ],
+    );
+    let back = spec(
+        l,
+        wall_h,
+        "arch_plaster",
+        vec![win(-2500, g1, false), win(2500, g1, false)],
+    );
+    let end = |upper_only: bool| {
+        let mut o = vec![win(0, g1, true)];
+        if !upper_only {
+            o.push(win(0, g0, true));
+        }
+        spec(d - t, wall_h, "arch_plaster", o)
+    };
+    body.add(wall(k, lod, &front).moved([hx, 0, hz + d / 2 - t / 2]));
+    body.add(put(wall(k, lod, &back), 2, [hx, 0, hz - d / 2 + t / 2]));
+    body.add(put(
+        wall(k, lod, &end(false)),
+        3,
+        [hx - l / 2 + t / 2, 0, hz],
+    ));
+    body.add(put(
+        wall(k, lod, &spec(d - t, wall_h, "arch_plaster", Vec::new())),
+        1,
+        [hx + l / 2 - t / 2, 0, hz],
+    ));
+    let mut roof = RoofSpec::reference(k, Covering::Tile);
+    roof.len = l + 400;
+    roof.span = d;
+    roof.holes = holes(if cx.bare { 0 } else { cx.wear });
+    if !cx.bare {
+        body.add(pitched_roof(k, lod, &roof).moved([hx, wall_h, hz]));
+        if cx.wear < 2 {
+            body.add(
+                chimney(k, lod, k.d("chimney.w"), k.d("chimney.d"), k.d("chimney.h")).moved([
+                    hs.chimney_x_mm,
+                    wall_h + roof.ridge() - 500,
+                    hz,
+                ]),
+            );
+            if lod.0 <= 1 {
+                let (zs, ys) = roof.at(560);
+                for x in [hs.dormers_mm.0, hs.dormers_mm.1] {
+                    body.add(
+                        dormer(
+                            k,
+                            lod,
+                            k.d("dormer.w"),
+                            k.d("dormer.h"),
+                            k.d("dormer.depth"),
+                        )
+                        .moved([x, wall_h + ys - 120, hz + zs]),
+                    );
+                }
+            }
+        }
+    }
+    // ---- The annex ---------------------------------------------------------------------------------------------
+    let (ax, az) = (hx + l / 2 + an.len_mm / 2, hz - d / 2 + an.depth_mm / 2);
+    let afront = spec(
+        an.len_mm,
+        an.wall_mm,
+        "arch_brick",
+        vec![win(-900, g0, true), door(900)],
+    );
+    let aback = spec(an.len_mm, an.wall_mm, "arch_brick", Vec::new());
+    let aend = spec(
+        an.depth_mm - t,
+        an.wall_mm,
+        "arch_brick",
+        vec![win(0, g0, true)],
+    );
+    body.add(wall(k, lod, &afront).moved([ax, 0, az + an.depth_mm / 2 - t / 2]));
+    body.add(put(
+        wall(k, lod, &aback),
+        2,
+        [ax, 0, az - an.depth_mm / 2 + t / 2],
+    ));
+    body.add(put(
+        wall(k, lod, &aend),
+        1,
+        [ax + an.len_mm / 2 - t / 2, 0, az],
+    ));
+    let top = an.wall_mm + an.roof_mm;
+    if !cx.bare {
+        body.add(block(
+            [ax - an.len_mm / 2, an.wall_mm, az - an.depth_mm / 2],
+            [ax + an.len_mm / 2 + 150, top, az + an.depth_mm / 2 + 150],
+            k.mat("arch_stone"),
+            PLAIN,
+        ));
+        if lod.0 <= 1 {
+            body.add(sandbag_run(k, lod, an.len_mm - 1000, an.courses).moved([
+                ax,
+                top,
+                az + an.depth_mm / 2 - 100,
+            ]));
+        }
+        if lod.0 <= 1 {
+            body.add(dish(k, &p.dish, lod).moved([c.dish_at_mm.0, top, c.dish_at_mm.1]));
+        }
+    }
+    // ---- The yard -------------------------------------------------------------------------------------------------
+    let ((x0, x1), (z0, z1), apron_h) = c.apron_mm;
+    body.add(block(
+        [x0, 0, z0],
+        [x1, apron_h, z1],
+        cx.pal.mat("st_concrete"),
+        PLAIN,
+    ));
+    let mut anchors: Vec<(String, P)> = Vec::new();
+    let mut team_cands: Vec<Mesh> = Vec::new();
+    if !cx.bare {
+        let (gx, gz) = c.gantry_at_mm;
+        let crane = if cx.wear >= 2 {
+            Crane::Fallen
+        } else {
+            Crane::Whole
+        };
+        body.add(gantry(k, &p.gantry, lod, c.trolley_z_mm, crane).moved([gx, apron_h, gz]));
+        // A heavily damaged structure seen from far keeps no tank, generator or draped stack (a broken shell costs more
+        // triangles than the whole one: its cuts and caps).
+        if cx.wear < 2 || lod.0 < 2 {
+            body.add(draped_stack(k, &cx.c.cloth, lod).moved([
+                c.stack_at_mm.0,
+                apron_h,
+                c.stack_at_mm.1,
+            ]));
+            body.add(machine(k, &p.machine, lod, cx.pal.mat("st_olive")).moved([
+                c.machine_at_mm.0,
+                apron_h,
+                c.machine_at_mm.1,
+            ]));
+            body.add(tank(k, &p.tank, lod, cx.pal.mat("st_olive")).moved([
+                c.tank_at_mm.0,
+                apron_h,
+                c.tank_at_mm.1,
+            ]));
+        }
+        let stub = if cx.wear >= 2 {
+            let mut m = p.mast;
+            m.height_mm = m.height_mm * c.mast_stub_permille / 1000;
+            m
+        } else {
+            p.mast
+        };
+        body.add(mast(k, &stub, lod).moved([c.mast_at_mm.0, apron_h, c.mast_at_mm.1]));
+        if lod.0 <= 1 {
+            for &(x, z) in &c.crates_mm {
+                body.add(crate_pile(k, lod).moved([x, apron_h, z]));
+            }
+        }
+        if lod.0 <= 1 {
+            for &(x, z) in &c.sandbags_mm {
+                body.add(
+                    sandbag_run(k, lod, k.d("sandbag.run"), k.d("sandbag.courses"))
+                        .moved([x, apron_h, z]),
+                );
+            }
+        }
+        let floods = if cx.wear >= 2 { 1 } else { c.floods_mm.len() };
+        for (i, &(x, z)) in c.floods_mm.iter().enumerate().take(floods) {
+            body.add(floodlight_pole(k, lod, k.d("flood.h")).moved([x, apron_h, z]));
+            anchors.push((
+                format!("light_flood_{i}"),
+                [x, apron_h + k.d("flood.h") + 200, z],
+            ));
+        }
+        anchors.push((
+            "light_gantry".into(),
+            [gx, apron_h + p.gantry.height_mm - 400, gz + c.trolley_z_mm],
+        ));
+        anchors.push((
+            "fx_steam_0".into(),
+            [
+                c.machine_at_mm.0 - p.machine.size_mm.0 * 3 / 10,
+                apron_h + p.machine.skid_mm + p.machine.size_mm.1 + p.machine.pipe_mm.0 + 200,
+                c.machine_at_mm.1 - p.machine.size_mm.2 / 6,
+            ],
+        ));
+    }
+    // Team: the yard stripes (on the apron, so a building under construction has them too) and, on a finished roof, the
+    // tarps on the front slope; a tarp and a stripe by turns.
+    let team = cx.pal.team();
+    let mut tarps: Vec<Mesh> = if cx.bare {
+        Vec::new()
+    } else {
+        c.tarps_x_mm
+            .iter()
+            .map(|&x| {
+                slope_panel(
+                    &roof,
+                    wall_h,
+                    hs.at_mm,
+                    x - hx,
+                    c.tarp_mm,
+                    (250, 770),
+                    90,
+                    team,
+                )
+                .moved([hx, 0, 0])
+            })
+            .collect()
+    };
+    let mut stripes: Vec<Mesh> = c
+        .stripes_mm
+        .iter()
+        .map(|&r| stripe(r, apron_h, team))
+        .collect();
+    while !tarps.is_empty() || !stripes.is_empty() {
+        if !stripes.is_empty() {
+            team_cands.push(stripes.remove(0));
+        }
+        if !tarps.is_empty() {
+            team_cands.push(tarps.remove(0));
+        }
+    }
+    anchors.push(("light_door".into(), [hs.door_x_mm, 2500, hz + d / 2 + 300]));
+    anchors.push((
+        "fx_smoke_0".into(),
+        [hs.chimney_x_mm, wall_h + roof.ridge() + 1500, hz],
+    ));
+    let scars = roof
+        .holes
+        .iter()
+        .map(|h| scar(&roof, h, k.d("roof.rows"), wall_h, hs.at_mm))
+        .collect();
+    Built {
+        body,
+        team: team_cands,
+        anchors,
+        scars,
+        hearts: vec![[hx, 0, hz], [ax, 0, az]],
+        roof_level: Some(hs.roof_level_mm),
+        volumes: vec![
+            (
+                [hx - l / 2, 0, hz - d / 2],
+                [hx + l / 2, wall_h, hz + d / 2],
+            ),
+            (
+                [ax - an.len_mm / 2, 0, az - an.depth_mm / 2],
+                [ax + an.len_mm / 2, an.wall_mm, az + an.depth_mm / 2],
+            ),
+        ],
+        ground: apron_h,
+    }
+}

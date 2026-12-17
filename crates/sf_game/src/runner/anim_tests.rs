@@ -199,9 +199,14 @@ fn trial_role_shapes(r: &Runner) -> (u8, u8) {
     (shape(Faction::Meridian), shape(Faction::Veyran))
 }
 
-/// The 16 vehicle and vessel models of art set v6 (WP11.12b), sorted: every one carries a texture.
-const PAINTED_VEHICLES: [&str; 16] = [
+/// The 16 vehicle and vessel models of art set v6 (WP11.12b) and the Meridian construction center with its two damage
+/// stages (WP11.12l-2, the first painted structure; its build stages are not part of the scene's model list), sorted:
+/// every one carries a texture.
+const PAINTED_VEHICLES: [&str; 19] = [
     "meridian_amphibious_transport",
+    "meridian_construction_center",
+    "meridian_construction_center_damaged",
+    "meridian_construction_center_heavily_damaged",
     "meridian_harvester",
     "meridian_heavy_tank",
     "meridian_light_tank",
@@ -283,7 +288,7 @@ fn the_default_game_draws_exactly_the_painted_vehicles_textured() {
 fn the_vehicle_trial_draws_the_heavy_tank_with_the_textured_model() {
     let r = runner("--sandbox --vehicle-trial");
     // The trial model replaces both factions' heavy tank (the file of `vehicle_trial.ron`, which is also
-    // named `meridian_heavy_tank`): the painted Veyran heavy tank is gone, the other 15 stay.
+    // named `meridian_heavy_tank`): the painted Veyran heavy tank is gone, the other 18 stay.
     let mut textured = textured_models(&r);
     textured.sort();
     let (props, vehicles): (Vec<_>, Vec<_>) = textured

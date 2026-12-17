@@ -67,7 +67,7 @@
             flags: (build_radius: 8),
             model: Shape(Cube), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_construction_center.glb"),
+                Meridian: Glb("set_v6/meridian_construction_center.glb"),
                 Veyran: Glb("set_v5/veyran_construction_center.glb"),
             },
             icon: "construction_center",

@@ -6,13 +6,15 @@
 //! the ruin (API only, 11.14l); [`paint`] paints the finished model and its four states into one shared image.
 //!
 //! The records, their footprints and team aims and every rule of the states are `assets/design/structures_v6.ron`
-//! ([`config`]). No structure of the set exists yet (11.12l-2..4 add them), so [`files`] is empty; [`probe`] is the
-//! harness's own test structure.
+//! ([`config`]). [`SET`] holds the structures built so far (the Meridian construction center, 11.12l-2; 11.12l-3..4 add the
+//! rest); [`probe`] is the harness's own test structure.
 
 pub mod cloth;
 pub mod config;
+pub mod construction_center;
 pub mod geom;
 pub mod paint;
+pub mod pieces;
 pub mod probe;
 pub mod states;
 
@@ -123,6 +125,16 @@ pub struct Built {
     /// The middle of every volume of the body (a hut, a wing) on the ground: a cut wall's outside looks away from the
     /// nearest one. Empty: the middle of the body's hull.
     pub hearts: Vec<P>,
+    /// The roof level the scaffolding and the breaks are cut from (mm); `None`: measured on the finished body
+    /// ([`geom::roof_level`], the median height of its upward faces), which lands low when a yard of low things lies round
+    /// the house.
+    pub roof_level: Option<i32>,
+    /// The ground boxes (low and high corner) of the volumes of the body, a house, a wing: the debris of a damaged
+    /// state lies beside them and the rubble of a broken one inside them, never in a yard between. Empty: the hull of
+    /// the body is the one volume.
+    pub volumes: Vec<(P, P)>,
+    /// The height of the ground the structure stands on (an apron): chunks of debris and rubble rest on it.
+    pub ground: i32,
 }
 
 /// One structure: faction, record id of `structures_v6.ron` and the recipe.
@@ -140,8 +152,33 @@ impl Structure {
     }
 }
 
-/// The files of this category: none yet (11.12l-2..4 add the construction center, the factory, the barracks and the
-/// refinery through [`states::derive_all`] and [`paint::paint_set`]).
+/// The structures of the set, in file order: the Meridian construction center (11.12l-2); 11.12l-3 adds the vehicle
+/// factory and the barracks, 11.12l-4 the refinery.
+pub const SET: [Structure; 1] = [construction_center::CONSTRUCTION_CENTER];
+
+/// The five shared states of `s` and the image they are painted into at the config's side.
+pub fn paint_structure(
+    k: &ArchConfig,
+    c: &Config,
+    pal: &Palette,
+    s: &Structure,
+) -> (Vec<crate::kit::Model>, paint::PaintedSet) {
+    let set = states::Setup { k, c, pal, s };
+    let models = states::derive_all(&set);
+    let spots: Vec<_> = states::State::SHARED
+        .iter()
+        .map(|&st| states::spots(&set, st))
+        .collect();
+    let painted = paint::paint_set(&models, &spots, c, c.paint.side);
+    (models, painted)
+}
+
+/// The files of this category: five glTF files per structure of [`SET`] that share one image (the finished model and
+/// its foundation, scaffolding, damaged and heavily damaged states, [`states::State::SHARED`]).
 pub fn files() -> Vec<(String, Vec<u8>)> {
-    Vec::new()
+    let (k, c) = (ArchConfig::shipped(), Config::shipped());
+    let pal = Palette::new(&k, &c);
+    SET.iter()
+        .flat_map(|s| paint_structure(&k, &c, &pal, s).1.glbs)
+        .collect()
 }

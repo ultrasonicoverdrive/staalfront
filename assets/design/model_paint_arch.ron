@@ -78,7 +78,7 @@
         // Board-formed concrete (11.12l-1): the Veyran structures' walls and the foundation slabs.
         concrete: (
             panel_mm: 2400, lift_mm: 1200, joint_mm: 10, joint_depth: 420, panel_depth: 90, tone_cell: 1400, tone_depth: 170,
-            tie_pitch_mm: 600, tie_mm: 32, tie_depth: 380, streak_cell: 120, streak_len: 1800, streak_depth: 260,
+            tie_pitch_mm: 600, tie_mm: 32, tie_depth: 380, streak_cell: 120, streak_len: 1800, streak_depth: 150,
             speck_cell: 28, speck_from: 740, speck_depth: 180, damp_mm: 700, damp_depth: 280,
         ),
         // Riveted steel plate (11.12l-1): grey-blue Veyran hulls and gantries.
