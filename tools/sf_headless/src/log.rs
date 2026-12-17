@@ -115,6 +115,23 @@ pub fn json_string(text: &str) -> String {
     out
 }
 
+/// One trigger note as a JSON object (WP10.3a): a message with its index and its text (empty if the
+/// index has none), a camera move with its zone index and player.
+pub fn note_json(n: &sf_sim::triggers::TriggerNote, messages: &[String]) -> String {
+    use sf_sim::triggers::TriggerNote;
+    match *n {
+        TriggerNote::Message { tick, text } => format!(
+            "{{\"tick\": {}, \"message\": {text}, \"text\": {}}}",
+            tick.0,
+            json_string(messages.get(usize::from(text)).map_or("", String::as_str))
+        ),
+        TriggerNote::Camera { tick, zone, player } => format!(
+            "{{\"tick\": {}, \"camera\": {zone}, \"player\": {}}}",
+            tick.0, player.0
+        ),
+    }
+}
+
 /// The complete log text, ending in a newline, lines separated by `\n` on
 /// every platform.
 pub fn render(outcome: &Outcome, host: &Host) -> String {
@@ -166,6 +183,14 @@ fn write_log(s: &mut String, o: &Outcome, host: &Host) -> std::fmt::Result {
                 "    {{\"player\": {player}, \"digest\": \"{}\"}}{comma}",
                 hex(*digest)
             )?;
+        }
+        writeln!(s, "  ],")?;
+    }
+    if !o.notes.is_empty() {
+        writeln!(s, "  \"trigger_notes\": [")?;
+        for (i, n) in o.notes.iter().enumerate() {
+            let comma = if i + 1 < o.notes.len() { "," } else { "" };
+            writeln!(s, "    {}{comma}", note_json(n, &o.messages))?;
         }
         writeln!(s, "  ],")?;
     }

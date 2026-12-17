@@ -440,6 +440,16 @@ impl Run {
                 }
             }
         }
+        // The detail images (WP11.11h: normal, roughness, metal; the base image's size) are textures
+        // too: they count in the number and their side in the side budget.
+        let mut details: Vec<&sf_render::detail::DetailTexture> = Vec::new();
+        for part in model.levels.iter().flat_map(|l| &l.parts) {
+            if let Some(d) = part.mesh.detail.as_deref()
+                && !details.contains(&d)
+            {
+                details.push(d);
+            }
+        }
         // The baked animation of a skinned model is a texture too (one per model, shared by its
         // levels): it counts in the number and its longer side in the side budget.
         let baked = model
@@ -458,19 +468,20 @@ impl Run {
         let side = seen
             .iter()
             .map(|t| t.width().max(t.height()))
+            .chain(details.iter().map(|d| d.width().max(d.height())))
             .chain(baked_side)
             .max();
-        let count = seen.len() + usize::from(baked.is_some());
+        let count = seen.len() + details.len() + usize::from(baked.is_some());
         self.report.facts.textures = count;
         self.report.facts.texture_side = side.unwrap_or(0);
         // Counted on the file's image indices, not on the decoded content: two identical images
         // that are both base colour are not "unused".
-        if doc.images > doc.base_color_images {
+        if doc.images > doc.read_images {
             self.report.warn(
                 "textures",
                 format!(
-                    "{} images, {} used as base colour; the engine reads no other texture slot yet",
-                    doc.images, doc.base_color_images
+                    "{} images, {} used as base colour or detail image (normalTexture); the engine reads no other texture slot",
+                    doc.images, doc.read_images
                 ),
             );
         }
@@ -492,6 +503,21 @@ impl Run {
                         "a {}x{} texture; the {} budget is {}x{}",
                         t.width(),
                         t.height(),
+                        class.name(),
+                        budget.max_side,
+                        budget.max_side
+                    ),
+                );
+            }
+        }
+        for d in &details {
+            if d.width().max(d.height()) > budget.max_side {
+                self.report.fail(
+                    "textures",
+                    format!(
+                        "a {}x{} detail image; the {} budget is {}x{}",
+                        d.width(),
+                        d.height(),
                         class.name(),
                         budget.max_side,
                         budget.max_side
@@ -536,7 +562,8 @@ impl Run {
     /// [`TEAM_MASK_SHARE`]. "Visible" = the texels covered by the UVs of a LOD0 triangle (a
     /// texel under several triangles counts once; team vertices carry zero UVs, so their
     /// triangles are degenerate and add no coverage); a masked texture no LOD0 part uses counts all its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
-    /// to the texture budget: `textures` already counts those bytes.
+    /// to the texture budget: `textures` already counts those bytes. A cutout part (alphaMode
+    /// MASK, WP11.11g) is left out: its alpha is coverage, not a team mask.
     fn team_mask(&mut self, model: &LoadedModel) {
         let Some(level0) = model.levels.first() else {
             return;
@@ -544,7 +571,7 @@ impl Run {
         let mut masked: Vec<&BaseTexture> = Vec::new();
         let mut faint = false;
         for level in &model.levels {
-            for part in &level.parts {
+            for part in level.parts.iter().filter(|p| !p.mesh.is_cutout()) {
                 if let Some(t) = part.mesh.texture.as_deref() {
                     faint |= t.has_alpha() && !t.has_mask();
                     if t.has_mask() && !masked.contains(&t) {
@@ -568,7 +595,7 @@ impl Run {
         for t in masked {
             let (w, h) = (t.width() as usize, t.height() as usize);
             let mut covered = vec![false; w * h];
-            for part in &level0.parts {
+            for part in level0.parts.iter().filter(|p| !p.mesh.is_cutout()) {
                 if part.mesh.texture.as_deref() == Some(t) {
                     cover_uv_triangles(&part.mesh, w, h, &mut covered);
                 }

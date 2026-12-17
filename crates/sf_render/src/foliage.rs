@@ -7,7 +7,7 @@
 //! by the tests to check what the shader draws.
 //!
 //! Presentation only: render time may use floats, nothing here reaches `sf_sim`, and the clock is the
-//! caller's (the game passes its frame time; a test passes any number).
+//! caller's (the game passes its game clock, so a paused game is calm; a test passes any number).
 
 use glam::{Vec2, Vec3};
 use sf_data::foliage_look::FoliageLook;

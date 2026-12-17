@@ -44,6 +44,13 @@ impl SunShadow {
         }
     }
 
+    /// Whether this shadow darkens anything. A strength of 0 is the same as off: the renderer then
+    /// runs no shadow pass and draws the contact blobs at full opacity, as without a sun shadow
+    /// (`docs/rules/shadow_look.md`).
+    pub fn casts(&self) -> bool {
+        self.strength > 0.0
+    }
+
     /// The light a surface receives where the map says it is fully in shadow: the sun's light times
     /// `1 - strength`, the ambient as it is. The CPU copy of `sun_visibility` = 0 in the shaders
     /// (`lit = ambient + sun * diffuse * (1 - strength * (1 - visibility))`).
@@ -57,13 +64,13 @@ impl SunShadow {
 
 /// The contact blobs as they are drawn next to the sun shadow (WP11.11c): with the sun shadow on,
 /// each one's opacity times `blob_factor`; with it off, unchanged (`None` is returned, draw them as
-/// given). `out` is reused.
+/// given). A sun shadow of strength 0 counts as off ([`SunShadow::casts`]). `out` is reused.
 pub fn blobs_under_the_sun<'a>(
     sun: Option<&SunShadow>,
     blobs: &[crate::shadow::ShadowInstance],
     out: &'a mut Vec<crate::shadow::ShadowInstance>,
 ) -> Option<&'a [crate::shadow::ShadowInstance]> {
-    let factor = sun?.map.blob_factor;
+    let factor = sun.filter(|s| s.casts())?.map.blob_factor;
     out.clear();
     out.extend(blobs.iter().map(|b| {
         let mut b = *b;

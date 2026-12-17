@@ -282,6 +282,10 @@ pub struct Scenario {
     /// of the file.
     #[serde(skip)]
     pub match_object_names: Vec<String>,
+    /// The texts of the match file's `Message` actions (`sf_bridge::mission_messages`, WP10.3a), for the
+    /// log. Not part of the file.
+    #[serde(skip)]
+    pub match_messages: Vec<String>,
 
     /// Computer opponents (WP9.1a, `docs/rules/ai.md`): `(player: 0, profile: "normal.ron", seed: 1)` makes
     /// player 0 an AI that thinks before every step the runner takes (`run::run`) and schedules its
@@ -1271,6 +1275,7 @@ impl Scenario {
         }));
         self.match_triggers = Some(sf_bridge::mission_triggers(&mission, &defs));
         self.match_object_names = sf_bridge::mission_object_names(&mission);
+        self.match_messages = sf_bridge::mission_messages(&mission);
         self.match_def = Some(mission);
         Ok(())
     }

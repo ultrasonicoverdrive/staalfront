@@ -36,6 +36,9 @@ bit for bit. Nothing here reads or writes `sf_sim`; no checksum depends on it.
 | The hemisphere specular is the Karis mobile environment BRDF times `ambient_specular` | `env_specular` | goldens |
 | The camera position is in `Globals.eye` (from the inverse view-projection) | `surface::eye_from_view_proj` | `surface::tests` (against `Camera`) |
 | Every hand copy of `Globals` in a shader is the Rust struct or its 4-member prefix; `sun_visibility` is one text in every shader that has it | `scene::tests` | `every_shader_copy_of_globals_is_the_rust_struct_or_a_prefix_of_it` (lists all 8 and scans the shader folder for others), `the_sun_visibility_is_one_text_in_every_shader_that_has_it` |
+| A team vertex of a part with the image (zero uv, no texel of its own) takes the plain path per fragment: its colour is the one with the look off, bit for bit (sweep fix) | `scene.wgsl` `fs_main` (the uniform branch computes the surface colour, a team fragment falls through) | `a_team_vertex_in_a_part_with_the_image_keeps_the_plain_path` |
+| A uv that does not move across the pixel (under 1e-6) has no tangent frame: the geometric normal is kept, so interpolation noise never picks a random tangent; a zero or NaN result keeps it too (sweep fix) | `detail_normal` | `a_degenerate_uv_frame_keeps_the_geometric_normal` (the zero/NaN guard alone has no test: the still-uv guard catches its case first) |
+| `sf_asset_check` reads the detail image (the `normalTexture` slot) as a slot the engine uses and counts it in the texture number and side budget (sweep fix) | `tools/sf_asset_check` `textures` | `a_detail_image_is_read_and_counts_in_the_texture_budget` |
 | The rendering with and without the image | `tests/golden/surface_{plain_msaa1,detail_msaa1,detail_msaa4}_256.png` | `surface_gpu` goldens |
 
 The copies of `Globals`: full in `scene`, `terrain`, `decal`, `smoke`; the 4-member prefix in `cell_overlay`, `effect`, `icon`, `shadow`.

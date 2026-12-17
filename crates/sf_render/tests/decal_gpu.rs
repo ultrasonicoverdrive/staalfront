@@ -7,6 +7,7 @@
 //! * Every pipeline agrees with the scene pass on the sample count: a full frame with decals is accepted
 //!   at 4 samples, after switching on and off, after a new terrain and after a resize; 4 then 1 gives
 //!   the picture of before bit for bit.
+//! * A decal in the sun shadow of a block is darkened like the ground round it (sweep fix).
 //! * A golden of a scene with an apron, a crater, a scorch mark and a track (`tests/golden/decals_256.png`).
 //!
 //! Regenerate the golden with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test decal_gpu`.
@@ -20,6 +21,7 @@ use sf_render::camera::DVec2;
 use sf_render::decal::{DecalAtlas, DecalBook, DecalInstance};
 use sf_render::image::{self, Rgba8, Tolerance, compare};
 use sf_render::scene::{Instance, Lighting, MeshKind};
+use sf_render::sun_shadow::SunShadow;
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer, TerrainGround};
 
 const SIZE: u32 = 256;
@@ -353,4 +355,53 @@ fn the_scene_with_decals_matches_the_golden() {
         diff.differing, diff.total, diff.max_channel
     );
     assert!(diff.within(TOLERANCE));
+}
+
+/// A decal is a receiver of the sun shadow (`decal.wgsl`, `sun_visibility`, WP11.11c): a scorch mark in
+/// the shadow of a block is darkened like the ground under it, so the mark keeps its relation to the
+/// ground. Sweep fix of WP11.11e.
+#[test]
+fn a_decal_in_the_sun_shadow_is_darkened_like_the_ground() {
+    let map = test_map();
+    let ground = TerrainGround::new(&map);
+    let mut book = DecalBook::new(&look(), &atlas());
+    book.add_scorch([32.0, 32.0], 7.0, 0.0, &ground);
+    let d = book.build(0.0, None).to_vec();
+    let mut r = renderer();
+    scene(&mut r, &map);
+    // The sun travels (0.5, -0.8, 0.4): a point 8 m up throws its shadow (5, 0, 4) further on, so a
+    // 20 m block at (27, 28) shadows the mark at (32, 32).
+    let block = Instance {
+        model: (Mat4::from_translation(Vec3::new(27.0, map.height_at(27.0, 28.0) - 2.0, 28.0))
+            * Mat4::from_scale(Vec3::new(2.5, 22.0, 2.5)))
+        .to_cols_array_2d(),
+        color: [0.5, 0.5, 0.5, 1.0],
+    };
+    r.set_instances(MeshKind::Cube, &[block]);
+    let (px, py) = pixel_of(&map, 32.0, 32.0);
+    let shot = |r: &mut Renderer, marks: &[DecalInstance], sun: Option<SunShadow>| {
+        r.set_decals(marks);
+        r.set_sun_shadow(sun);
+        luma(&render_checked(r), px, py)
+    };
+    let (g, m) = (shot(&mut r, &[], None), shot(&mut r, &d, None));
+    let (gs, ms) = (
+        shot(&mut r, &[], Some(day())),
+        shot(&mut r, &d, Some(day())),
+    );
+    println!("ground {g:.1} -> {gs:.1} in shadow, mark {m:.1} -> {ms:.1}");
+    assert!(gs < g * 0.8, "the block shadows the ground there");
+    assert!(m < g * 0.7, "the mark is darker than the ground");
+    // Measured 0.57 in sun and 0.55 in shadow; a decal that ignores the shadow gives 0.63.
+    let (k_sun, k_shadow) = (m / g, ms / gs);
+    assert!(
+        (k_sun - k_shadow).abs() < 0.04,
+        "the mark follows the ground into the shadow: ratio {k_sun:.2} in sun, {k_shadow:.2} in shadow"
+    );
+}
+
+/// The `day` shadow of the shipped light look.
+fn day() -> SunShadow {
+    let look = sf_data::light_look::LightLook::embedded();
+    SunShadow::from_params(&look.preset("day").unwrap().shadow, &look.shadow_map)
 }
