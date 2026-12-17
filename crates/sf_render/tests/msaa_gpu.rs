@@ -321,6 +321,6 @@ fn the_scene_targets_take_the_memory_written_down() {
     assert_eq!(
         r.scene_target_bytes(),
         px * (8 + 8 * 4 + 4 * 4),
-        "4x: 124,416,000"
+        "4x: 116,121,600"
     );
 }
