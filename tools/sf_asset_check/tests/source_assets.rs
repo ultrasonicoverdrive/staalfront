@@ -46,13 +46,14 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         }
     }
     // Only these carry a mask: the soldier, the two tanks of `source/` (the Rust-painted one of
-    // WP11.12a is the third), and the 14 painted vehicles of set v6 that have a `team` slot (WP11.12b:
+    // WP11.12a is the third, the detail-image test asset of WP11.11h the fourth), and the 14 painted vehicles of set v6 that have a `team` slot (WP11.12b:
     // not the neutral supply truck and ferry); every other model uses the `team` material.
     masked.sort();
     let mut want: Vec<String> = [
         "source/makehuman/meridian_rifleman.glb",
         "source/vehicles/meridian_heavy_tank.glb",
         "source/vehicles_rust/meridian_heavy_tank_painted.glb",
+        "source/vehicles_rust/meridian_heavy_tank_v6_detail.glb",
     ]
     .map(String::from)
     .to_vec();

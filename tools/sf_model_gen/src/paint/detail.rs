@@ -311,10 +311,18 @@ impl Painter {
     /// the filtered edge of a chart does not blend in a flat default) and the neutral
     /// `(flat, outside_rough, 0)` beyond.
     pub fn detail_image(&self, layers: &DetailLayers) -> Vec<u8> {
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+        self.detail_image_on(layers, threads)
+    }
+
+    /// [`Self::detail_image`] on `threads` threads (at least one). Every texel is a function of its own
+    /// surface and the chunks are joined in order, so the bytes do not depend on the count
+    /// (`tests/paint_detail.rs` compares one thread with eight).
+    pub fn detail_image_on(&self, layers: &DetailLayers, threads: usize) -> Vec<u8> {
+        let threads = threads.max(1);
         let cfg = &self.ctx.cfg;
         let s = cfg.side as usize;
         let todo: Vec<usize> = (0..s * s).filter(|&i| self.texels[i].is_some()).collect();
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
         let chunk = todo.len().div_ceil(threads).max(1);
         let parts: Vec<Vec<Surface>> = std::thread::scope(|sc| {
             let handles: Vec<_> = todo

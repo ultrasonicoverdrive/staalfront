@@ -190,12 +190,33 @@ fn the_run_is_deterministic_and_pinned() {
     );
 }
 
+/// The detail image has the same bytes on one thread as on eight (and as the shared run's, on the machine's count).
+#[test]
+fn the_detail_image_does_not_depend_on_the_thread_count() {
+    let model = heavy_tank::model(Style::Round);
+    let on = |n| {
+        sf_model_gen::paint::detail_rgba_on_threads(
+            &model,
+            &config(),
+            &DetailLayers::shipped(),
+            STEM,
+            n,
+        )
+    };
+    let one = on(1);
+    assert!(one == on(8), "one thread against eight");
+    assert!(one == on(3), "one thread against three");
+    assert!(one == detail().rgba, "one thread against the shared run");
+}
+
 /// `(detail PNG length, its FNV-1a 64, detail GLB length, its FNV-1a 64)`.
+/// Moved with the WP11.12j2 fix round (the heavy tank lost two deck stripes; with them back the old pin
+/// 322_778 / 0xb46c_8cbc_69b2_c5de / 1_107_112 / 0x8723_fff8_545a_db57 returns, measured 17-12-2026).
 const PINNED: (usize, u64, usize, u64) = (
-    322_778,
-    0xb46c_8cbc_69b2_c5de,
-    1_107_112,
-    0x8723_fff8_545a_db57,
+    318_488,
+    0x5d44_d2dd_fa9e_9dea,
+    1_099_796,
+    0x2b77_5031_880d_116e,
 );
 
 #[test]

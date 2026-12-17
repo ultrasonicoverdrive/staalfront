@@ -290,6 +290,18 @@ pub fn paint_named_with_detail(
     }
 }
 
+/// The detail image of [`paint_named_with_detail`] painted on `threads` threads, for the test that the bytes do not
+/// depend on the thread count.
+pub fn detail_rgba_on_threads(
+    model: &Model,
+    cfg: &Config,
+    layers: &detail::DetailLayers,
+    stem: &str,
+    threads: usize,
+) -> Vec<u8> {
+    Painter::named(model, cfg, stem).detail_image_on(layers, threads)
+}
+
 /// The slot role of every material of a model (a material the painter does not know panics).
 pub fn roles(model: &Model) -> Vec<Role> {
     model
