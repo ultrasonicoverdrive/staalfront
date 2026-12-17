@@ -148,6 +148,12 @@ struct VertexOut {
 fn detail_normal(
     n: vec3<f32>, dp_x: vec3<f32>, dp_y: vec3<f32>, duv_x: vec2<f32>, duv_y: vec2<f32>, d: vec4<f32>,
 ) -> vec3<f32> {
+    // A uv that does not change across the pixel (a team vertex's zero uv, a part mapped to one
+    // texel) has no tangent frame: the interpolation noise of 1 ulp would pick a random one. Keep the
+    // geometric normal (a real texture moves far more than 1e-6 a pixel).
+    if (max(dot(duv_x, duv_x), dot(duv_y, duv_y)) < 1e-12) {
+        return n;
+    }
     let dp2perp = cross(dp_y, n);
     let dp1perp = cross(n, dp_x);
     let t = dp2perp * duv_x.x + dp1perp * duv_y.x;
@@ -159,7 +165,12 @@ fn detail_normal(
         xy = xy * inverseSqrt(len2);
     }
     let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
-    return normalize(n * z - t * (invmax * xy.x) + b * (invmax * xy.y));
+    let r = n * z - t * (invmax * xy.x) + b * (invmax * xy.y);
+    // A zero (or NaN) vector has no direction: keep the geometric normal (`!(x > e)` is true for NaN).
+    if (!(dot(r, r) > 1e-12)) {
+        return n;
+    }
+    return normalize(r);
 }
 
 // The sun's GGX highlight: D (GGX) x V (Smith height-correlated, Hammon's approximation) x F
@@ -253,9 +264,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     let n = normalize(in.normal);
     // The detail image (WP11.11h): shaded by the surface look when the look is on and the mesh has
-    // an image (a real image is larger than the 1 x 1 stand-in).
+    // an image (a real image is larger than the 1 x 1 stand-in). The branch is uniform (the screen
+    // derivatives in `surface_colour` need it); a team vertex of the part (zero uv, no texel of its
+    // own) then takes the plain path below per fragment, so the team colour never reads the image.
     if (globals.eye.w > 0.5 && textureDimensions(detail_tex).x > 1u) {
-        return vec4<f32>(surface_colour(in, n, albedo, detail), 1.0);
+        let surface = surface_colour(in, n, albedo, detail);
+        if (in.team < 0.5) {
+            return vec4<f32>(surface, 1.0);
+        }
     }
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
     // Hemisphere ambient: `ambient` for a face looking up, `ambient_ground` for one looking down.

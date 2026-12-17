@@ -10,6 +10,8 @@
 //! * A flat metal plate has its sun highlight where the mirror direction says (CPU mirror
 //!   `surface::sun_specular`), and the sun shadow takes it away.
 //! * Far away a bumpy shiny plate does not shimmer with the sub-pixel position of the camera.
+//! * A team vertex in a part with the image keeps the plain path: its colour is that of the look off
+//!   (sweep fix).
 //! * Goldens of a riveted plate with and without the image, at 1 and 4 samples.
 //!
 //! Regenerate the goldens with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test surface_gpu`; the
@@ -747,4 +749,94 @@ fn the_riveted_plate_at_four_samples_matches_the_golden_and_the_rivets_show() {
     assert!(diff.differing > 200, "{} pixels differ", diff.differing);
     // Leave the scene as other tests expect: 1 sample.
     r.set_msaa(1);
+}
+
+/// A part with the detail image and a `team` primitive (zero uv, no texel of its own): the team
+/// fragments take the plain path, so their colour is the one with the look off, bit for bit, while the
+/// textured plate around them does change. Sweep fix of WP11.11h (before it, the team colour was shaded
+/// as bare metal by the image's texel at uv (0, 0)).
+#[test]
+fn a_team_vertex_in_a_part_with_the_image_keeps_the_plain_path() {
+    // Bare metal everywhere: a team fragment on the surface path would lose its diffuse light.
+    let mut scene = plate_scene(grey_image(), Some(flat_image(0.3, 1.0)));
+    scene.materials.push(("team".into(), [1.0; 3]));
+    let corners = [(-0.6, 0.6), (0.6, 0.6), (0.6, -0.6), (-0.6, -0.6)];
+    let team = Prim {
+        positions: corners.iter().map(|&(x, z)| [x, 0.3, z]).collect(),
+        normals: vec![[0.0, 1.0, 0.0]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        material: 1,
+        ..Prim::default()
+    };
+    scene.nodes.push(Node {
+        name: "team_mesh_LOD0".into(),
+        prim: Some(team),
+        ..Node::default()
+    });
+    let child = scene.nodes.len() - 1;
+    scene.nodes[1].children.push(child);
+    let model = load(&scene).unwrap();
+    assert_eq!(model.levels[0].parts.len(), 1, "one part: plate and team");
+    assert!(model.levels[0].parts[0].mesh.detail.is_some());
+
+    let vp = perspective(eye_above(), Vec3::ZERO);
+    let mut r = renderer_of(SIZE, SIZE);
+    r.set_lighting(sun(Vec3::new(0.6, 0.5, 0.2), 0.9, 0.2));
+    let on = draw(&mut r, &model, vp);
+    let mut off_look = SurfaceLook::embedded();
+    off_look.enabled = false;
+    r.set_surface_look(off_look);
+    let off = draw(&mut r, &model, vp);
+    let team_px = project(vp, Vec3::new(0.0, 0.3, 0.0), SIZE);
+    let plate_px = project(vp, Vec3::new(1.5, 0.0, 1.5), SIZE);
+    println!(
+        "team {:.1} / {:.1}, plate {:.1} / {:.1} (on / off)",
+        level(&on, team_px),
+        level(&off, team_px),
+        level(&on, plate_px),
+        level(&off, plate_px)
+    );
+    for dy in 0..5 {
+        for dx in 0..5 {
+            let (x, y) = (team_px.0 + dx - 2, team_px.1 + dy - 2);
+            assert_eq!(on.pixel(x, y), off.pixel(x, y), "team pixel ({x}, {y})");
+            let p = on.pixel(x, y);
+            assert!(p[0] > 60, "the team colour is lit: {p:?}");
+        }
+    }
+    assert!(
+        (level(&on, plate_px) - level(&off, plate_px)).abs() > 10.0,
+        "the plate itself is shaded by the image"
+    );
+}
+
+/// A textured part whose uv does not change over a triangle has no tangent frame: a fully tilted
+/// texel there would give a random tangent from the interpolation noise (streaks), or a zero shading
+/// normal (NaN after `normalize`). The shader keeps the geometric normal instead: the picture is the
+/// one of a flat texel. Sweep fix of WP11.11h.
+#[test]
+fn a_degenerate_uv_frame_keeps_the_geometric_normal() {
+    let frozen = |detail: Image| {
+        let mut scene = plate_scene(grey_image(), Some(detail));
+        if let Some(p) = &mut scene.nodes[2].prim {
+            p.uvs = Some(vec![[0.5, 0.5]; 4]);
+        }
+        load(&scene).unwrap()
+    };
+    let tilted = frozen(image_of(|_, _| dt(1.0, 0.0, 0.6, 0.0)));
+    let flat = frozen(flat_image(0.6, 0.0));
+    let vp = perspective(eye_above(), Vec3::ZERO);
+    let mut r = renderer_of(SIZE, SIZE);
+    r.set_lighting(sun(Vec3::new(0.6, 0.5, 0.2), 0.9, 0.2));
+    let a = draw(&mut r, &tilted, vp);
+    let b = draw(&mut r, &flat, vp);
+    let centre = project(vp, Vec3::ZERO, SIZE);
+    println!(
+        "tilted {:.1}, flat {:.1}",
+        level(&a, centre),
+        level(&b, centre)
+    );
+    let diff = compare(&a, &b, 2).unwrap();
+    assert_eq!(diff.differing, 0, "max channel {}", diff.max_channel);
+    assert!(level(&b, centre) > 40.0, "the plate is lit");
 }
