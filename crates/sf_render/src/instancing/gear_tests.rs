@@ -149,15 +149,49 @@ fn a_unit_without_phases_has_phase_0() {
     );
 }
 
-/// A model drawn twice as large turns its wheels half as fast: the phase is in the model's own metres.
+/// A model drawn twice as large turns its wheels half as fast: each tick's step is divided by the
+/// scale it is drawn at, and the phase it has driven so far is kept.
 #[test]
 fn a_model_drawn_larger_runs_its_gear_slower() {
     let mut inst = instancer(&[unit(0, 7, (20.0, 20.0))]);
-    inst.set_gear_phases([phases(7, [4.0, 4.0, 4.0], [4.0, 4.0, 4.0])]);
-    build(&mut inst, 1.0, 1.0);
-    assert_eq!(bottom_rows(&inst, true), [[4.0, 4.0, 4.0, 1.0]]);
+    // Seen first: its phases as they are. Then 4 m in a tick drawn at scale 2: 2 m of the model.
+    inst.set_gear_phases([phases(7, [0.0; 3], [0.0; 3])]);
+    build(&mut inst, 1.0, 2.0);
+    inst.set_gear_phases([phases(7, [0.0; 3], [4.0; 3])]);
+    build(&mut inst, 0.5, 2.0);
+    assert_eq!(bottom_rows(&inst, true), [[1.0, 1.0, 1.0, 1.0]]);
     build(&mut inst, 1.0, 2.0);
     assert_eq!(bottom_rows(&inst, true), [[2.0, 2.0, 2.0, 1.0]]);
+    // The next 4 m drawn at scale 1: 4 m more, from the 2 m reached.
+    inst.set_gear_phases([phases(7, [4.0; 3], [8.0; 3])]);
+    build(&mut inst, 0.0, 1.0);
+    assert_eq!(bottom_rows(&inst, true), [[2.0, 2.0, 2.0, 1.0]]);
+    build(&mut inst, 1.0, 1.0);
+    assert_eq!(bottom_rows(&inst, true), [[6.0, 6.0, 6.0, 1.0]]);
+}
+
+/// Zooming never turns the wheels of a parked vehicle (sweep fix of WP11.11o): its phases stand still
+/// over the ticks, and the drawn scale running over the camera's whole range leaves them as they are.
+#[test]
+fn zooming_does_not_turn_the_gear_of_a_parked_vehicle() {
+    let mut inst = instancer(&[unit(0, 7, (20.0, 20.0))]);
+    // It drove 4 m at scale 1, then parks.
+    inst.set_gear_phases([phases(7, [0.0; 3], [4.0; 3])]);
+    build(&mut inst, 1.0, 1.0);
+    inst.set_gear_phases([phases(7, [4.0; 3], [4.0; 3])]);
+    let parked = [[4.0, 4.0, 4.0, 1.0]];
+    for scale in [1.0, 0.45, 0.8, 1.6, 2.5, 1.0] {
+        for alpha in [0.0, 0.5, 1.0] {
+            build(&mut inst, alpha, scale);
+            assert_eq!(
+                bottom_rows(&inst, true),
+                parked,
+                "scale {scale}, alpha {alpha}"
+            );
+        }
+        // A new tick in which it still stands.
+        inst.set_gear_phases([phases(7, [4.0; 3], [4.0; 3])]);
+    }
 }
 
 /// A level coarser than `gear_max_lod` stands still.

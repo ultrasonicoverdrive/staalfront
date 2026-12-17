@@ -46,7 +46,7 @@ The normal of a spin vertex turns with the position. A slide and a scroll leave 
   node transform as the vertices, and refuses a node transform that turns the axle (a rotation about X or Y, a shear, different
   scale on X and Y). A move, a turn about Z, a uniform scale and a mirror across Z (a left track made as the mirror of the right
   one) are fine; a mirror in X or Y turns the sense of every spin and the loader flips `rate` to keep it.
-* The gear belongs to the **mesh of the part that holds it** (usually `hull`). A part with gear may not be skinned or cutout.
+* The gear belongs to the **mesh of the part that holds it** (usually `hull`). A part with gear may not be skinned or cutout, checked per part (a team primitive with gear and a cutout primitive in one part are refused in either order: `gear_and_cutout_in_one_part_are_refused_in_either_order`).
   It is drawn by its own pipeline; the vertex buffer holds 24 bytes of gear data per vertex.
 * **Levels of detail**: write gear data on LOD0 and LOD1 only. The game's `gear.max_lod` (shipped 1) decides which levels move; a
   LOD2 mesh that has none is drawn by the ordinary pipeline.

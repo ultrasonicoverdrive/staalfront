@@ -325,10 +325,12 @@ vehicle stripe) while the rest keeps its painting.
   **grey scale in the RGB channels**: white = the full player colour, mid grey 188 (sRGB) = half
   the brightness, folds and dirt painted dark stay visible; the hue of the paint is ignored. Team
   vertices (the `team` material) never read the mask and stay bit-identical.
-- **Loader**: an image with any alpha below 255 on a material whose `alphaMode` is `BLEND` or
-  `MASK` is refused ("set alphaMode to OPAQUE": the file would say transparency and team mask at
-  once; Blender writes `OPAQUE` unless the material blends). An opaque image on a blending
-  material loads as before. A PNG with **tRNS** transparency (colour key or palette alpha) is
+- **Loader**: an image with any alpha below 255 on a material whose `alphaMode` is `BLEND` is
+  refused ("set alphaMode to OPAQUE (the team mask) or MASK (cutout foliage)": the file would say
+  transparency and team mask at once; Blender writes `OPAQUE` unless the material blends). On a
+  material with `alphaMode` `MASK` the alpha is **cutout coverage, not a team mask** (WP11.11g,
+  `docs/rules/foliage_look.md`); `sf_asset_check` leaves such a part out of the team-mask measure.
+  An opaque image on a blending material loads as before. A PNG with **tRNS** transparency (colour key or palette alpha) is
   refused with a message: it would silently become a mask after decoding, so save an RGBA PNG on
   purpose. The shader blends by the exact alpha; a *team texel* is one with alpha below 128
   (`texture::TEAM_ALPHA_BELOW`), and only an image with at least one team texel counts as having a

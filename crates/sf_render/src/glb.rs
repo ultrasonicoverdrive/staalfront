@@ -1380,6 +1380,16 @@ impl Level {
                 out.gear = vec![crate::gear::NONE; out.vertices.len()];
             }
             let gear_part = gear.is_some() || !out.gear.is_empty();
+            // Per part, not per primitive: a part is one mesh and one pipeline, so a gear primitive and
+            // a cutout or skinned one in the same part (in either order) would draw the whole mesh by
+            // both paths.
+            if gear_part && (cutout_part || skin.is_some() || !out.skin.is_empty()) {
+                return Err(GlbError::Unsupported(format!(
+                    "part {part_name}: gear data (TEXCOORD_1..3) and a skinned or cutout \
+                     (alphaMode MASK) primitive in one part; the running gear is rigid and opaque, \
+                     put the gear in a part of its own"
+                )));
+            }
             let textured_part = out.texture.is_some();
             let base = out.vertices.len() as u32;
             for (i, (p, n)) in positions.iter().zip(&normals).enumerate() {

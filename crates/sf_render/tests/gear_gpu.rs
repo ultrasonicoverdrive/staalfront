@@ -284,6 +284,50 @@ fn the_loader_refuses_what_cannot_be_drawn() {
     assert!(e.contains("together"), "{e}");
 }
 
+/// A part with a gear primitive and a cutout (alphaMode MASK) primitive is refused, whichever comes
+/// first: the part is one mesh, drawn by one pipeline (sweep fix of WP11.11o). The gear primitive is a
+/// `team` one, the only untextured material a textured part may hold.
+#[test]
+fn gear_and_cutout_in_one_part_are_refused_in_either_order() {
+    let leaf = |mut p: Prim| {
+        p.material = 1;
+        p.uvs = Some(vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+        p
+    };
+    for cutout_first in [false, true] {
+        let gear_quad = (quad_at(0.0, 1.0, 0.15, 0.5), spin(0.0, 0.0, 1.0, 0));
+        let (mut s, mut g) = markers(&[gear_quad]);
+        let at = s.nodes.len();
+        s.nodes.push(Node {
+            name: "leaf_LOD0".into(),
+            prim: Some(leaf(quad_at(1.0, 1.0, 0.15, 0.5))),
+            ..Node::default()
+        });
+        if cutout_first {
+            s.nodes[1].children.insert(0, at);
+        } else {
+            s.nodes[1].children.push(at);
+        }
+        g.retain(|(n, _)| *n != at);
+        s.materials[0].0 = "team".into();
+        s.materials.push(("leaf".into(), [1.0; 3]));
+        let rgba: Vec<u8> = (0..16)
+            .flat_map(|i| [60, 120, 40, if i % 2 == 0 { 0 } else { 255 }])
+            .collect();
+        s.images.push(Image::Embedded {
+            bytes: texture::encode_png(4, 4, &rgba),
+            mime: "image/png".into(),
+        });
+        s.base_textures.push((1, 0));
+        s.masks.push((1, None));
+        let e = load(&s, &g).unwrap_err().to_string();
+        assert!(
+            e.contains("gear data") && e.contains("one part"),
+            "cutout first {cutout_first}: {e}"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Drawing
 

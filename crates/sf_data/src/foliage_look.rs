@@ -162,7 +162,8 @@ mod tests {
 
     #[test]
     fn a_broken_look_is_refused() {
-        let good = EMBEDDED_FOLIAGE_LOOK;
+        // Line ends as LF whatever the checkout did, so the patterns below match on Windows too.
+        let good = EMBEDDED_FOLIAGE_LOOK.replace("\r\n", "\n");
         let bad = |from: &str, to: &str| {
             assert!(good.contains(from), "{from}");
             FoliageLook::parse(&good.replacen(from, to, 1))

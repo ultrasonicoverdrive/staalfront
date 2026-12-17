@@ -30,6 +30,7 @@ pub mod light_look;
 pub mod map;
 pub mod match_look;
 pub mod mission;
+pub mod mission_look;
 pub mod money;
 pub mod money_look;
 pub mod movement;

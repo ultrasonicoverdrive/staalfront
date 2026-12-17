@@ -1,0 +1,78 @@
+// The mission of the scenario `trigger_actions` (WP10.3a, docs/rules/triggers.md). Triggers in file order:
+//   0  Once, Time(10): a message, the far corner revealed for player 0, player 0's camera to the ford;
+//   1  Once, EnterZone(ford, player 0): destroy "plant" (after the pass), force `report`;
+//   2  Once, Time(1000000) (never by itself): a message and phase + 1; it runs only because 1 forces it,
+//      right after 1, in the same pass;
+//   3  Once, Destroyed(plant): phase + 10 and a message, one tick after the destroy;
+//   4  Once, Always, phase >= 11: player 0 wins in the same tick as 3 (it comes after 3 in the file, so it
+//      sees the write of 3 in the same pass).
+// Slots: 0 player 0's construction centre, 1 its rifleman (the walker), 2 player 1's construction centre,
+// 3 its power plant (cells 67..68, 36..38, inside the ford), 4 its rifleman.
+(
+    name: "trigger_actions",
+    map: "m1",
+    seed: 458759,
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 500,
+            objects: [
+                (role: "construction_center", cell: (12, 68)),
+                (role: "rifleman", cell: (59, 38)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (72, 14)),
+                (role: "power_plant", cell: (67, 36), name: Some("plant")),
+                (role: "rifleman", cell: (65, 40)),
+            ],
+        ),
+    ],
+    zones: [
+        (name: "ford", min: (64, 36), max: (68, 40)),
+        (name: "far", min: (84, 84), max: (95, 95)),
+    ],
+    variables: [(name: "phase", start: 0)],
+    triggers: [
+        (
+            name: "opening",
+            lifetime: Once,
+            events: [Time(ticks: 10)],
+            actions: [
+                Message(text: "Take the ford."),
+                RevealZone(zone: "far", player: 0),
+                CameraTo(zone: "ford", player: 0),
+            ],
+        ),
+        (
+            name: "demolish",
+            lifetime: Once,
+            events: [EnterZone(zone: "ford", player: 0)],
+            actions: [Destroy(object: "plant"), ForceTrigger(trigger: "report")],
+        ),
+        (
+            name: "report",
+            lifetime: Once,
+            events: [Time(ticks: 1000000)],
+            actions: [Message(text: "Charges set."), AddVariable(variable: "phase", amount: 1)],
+        ),
+        (
+            name: "confirmed",
+            lifetime: Once,
+            events: [Destroyed(object: "plant")],
+            actions: [AddVariable(variable: "phase", amount: 10), Message(text: "The plant is down.")],
+        ),
+        (
+            name: "win",
+            lifetime: Once,
+            events: [Always],
+            conditions: [VariableAtLeast(variable: "phase", value: 11)],
+            actions: [Win(player: 0)],
+        ),
+    ],
+)

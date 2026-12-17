@@ -2020,18 +2020,18 @@ impl Renderer {
 
     /// Turn the sun shadow on with these numbers, or off with `None` (WP11.11c,
     /// `docs/rules/shadow_look.md`). Off is the default: every picture is then the one from before
-    /// WP11.11c, bit for bit. The map and the caster pipelines are made again only when the map's
+    /// WP11.11c, bit for bit; so is a shadow of strength 0. The map and the caster pipelines are made again only when the map's
     /// size or bias changed.
     pub fn set_sun_shadow(&mut self, sun: Option<crate::sun_shadow::SunShadow>) {
-        let rebuild = match (&sun, &self.sun) {
-            (Some(new), Some(old)) => new.map != old.map || self.sun_gpu.is_none(),
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        match &sun {
+        // A strength of 0 is off: no map, no pass, the blobs as without a sun (`SunShadow::casts`).
+        match sun.filter(|s| s.casts()) {
             None => self.sun_gpu = None,
-            Some(new) if rebuild => self.sun_gpu = Some(self.build_sun_gpu(&new.map)),
-            Some(_) => {}
+            Some(new) => {
+                let stale = self.sun_gpu.is_none() || self.sun.map(|old| old.map) != Some(new.map);
+                if stale {
+                    self.sun_gpu = Some(self.build_sun_gpu(&new.map));
+                }
+            }
         }
         self.sun = sun;
         let view = self

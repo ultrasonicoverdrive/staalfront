@@ -9,7 +9,8 @@
 //! that did depend on order, which stamps the cap refused, is the saved flag. **Rules or derived
 //! from rules**: the rules, the sight per table position and the discs (made in `Vision::new` for
 //! every sight of the rules; the pass never makes another, see `restore`). `dirty` is false
-//! between steps (`finish_pass` clears it at the end of every pass, and only the pass sets it).
+//! between steps (`finish_pass` clears it at the end of every pass, and the trigger stage, the
+//! one other writer through `reveal_cells`, clears it with `finish_reveals` before it ends).
 
 use sf_math::bytes::{ByteReader, ByteWriter};
 
@@ -131,9 +132,10 @@ impl Vision {
                     let version = r.u64()?;
                     let explored = get_u64s(r)?;
                     // A player is made by the pass that explores its first cell, which bumps its
-                    // version; a pass bumps it at most once, and one pass runs per tick.
+                    // version; a pass bumps it at most once, one pass runs per tick, and the
+                    // trigger stage (`RevealZone`, WP10.3a, `finish_reveals`) bumps it at most once more.
                     ensure(
-                        version >= 1 && version <= now.0,
+                        version >= 1 && version <= now.0.saturating_mul(2),
                         "a vision version the pass never reaches",
                     )?;
                     ensure(
