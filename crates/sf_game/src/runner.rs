@@ -527,6 +527,23 @@ fn start_look(
     (grade, light)
 }
 
+/// Take the light of `fresh` (a new match's) and, unless `--grade` pinned the grade, the grade that goes
+/// with it. `true` when the light changed.
+fn follow_light(
+    light: &mut crate::light_state::LightState,
+    grade: &mut crate::grade_state::GradeState,
+    grade_pinned: bool,
+    fresh: &crate::light_state::LightState,
+) -> bool {
+    if !light.follow(fresh.name()) {
+        return false;
+    }
+    if !grade_pinned {
+        grade.choose(light.grade_name());
+    }
+    true
+}
+
 /// The map of the options: a directory, or a generated square of cells.
 pub fn make_map(options: &Options) -> Result<Map, String> {
     // A match brings its own map (WP7.6): the file names it.
@@ -1200,10 +1217,22 @@ impl Runner {
             failed: _,
             terrain_photo: _,
             grade: _,
-            light: _,
+            light: fresh_light,
             grade_pinned: _,
             gpu_passes: _,
         } = fresh;
+        // A new match started in-process (restart, load, a menu) brings the light of its own mission
+        // file, as `start_look` gave the fresh runner (sweep fix of WP11.11b); the file watch stays.
+        if follow_light(
+            &mut self.light,
+            &mut self.grade,
+            self.grade_pinned,
+            &fresh_light,
+        ) && let Some(renderer) = &mut self.renderer
+        {
+            renderer.set_lighting(self.light.lighting());
+            renderer.set_grade(*self.grade.params());
+        }
         // The speed seen belongs to the replay that ends here.
         self.ticks_shown = 0;
         self.map = map;
@@ -4643,6 +4672,29 @@ fn terrain_photo_set(
 
 #[cfg(test)]
 mod tests {
+    /// A new match started in-process follows the light of its mission (`replace_scene` calls
+    /// `follow_light` with the fresh runner's light); `--grade` keeps its grade (sweep fix of WP11.11b).
+    #[test]
+    fn a_new_match_in_process_takes_the_light_of_its_mission() {
+        use crate::grade_state::GradeState;
+        use crate::light_state::LightState;
+        let mut light = LightState::embedded(None).unwrap();
+        let mut grade = GradeState::embedded();
+        grade.choose(light.grade_name());
+        assert_eq!((light.name(), grade.name()), ("day", "bleach"));
+        let dusk = LightState::embedded(Some("dusk")).unwrap();
+        assert!(super::follow_light(&mut light, &mut grade, false, &dusk));
+        assert_eq!((light.name(), grade.name()), ("dusk", "dusk"));
+        assert!(
+            !super::follow_light(&mut light, &mut grade, false, &dusk),
+            "no change"
+        );
+        // A pinned grade stays.
+        let day = LightState::embedded(None).unwrap();
+        assert!(super::follow_light(&mut light, &mut grade, true, &day));
+        assert_eq!((light.name(), grade.name()), ("day", "dusk"));
+    }
+
     #[test]
     fn the_sim_thread_records_commands_only_with_record() {
         let parse =

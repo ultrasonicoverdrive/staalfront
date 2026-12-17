@@ -783,3 +783,72 @@ fn a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour() {
         img.pixel(x, y)
     );
 }
+
+/// The skinned path (`vs_skinned`) mutes the team colour like `vs_main` (WP11.11b `mute_team`) and hands
+/// the fragment stage a normal the hemisphere light reads: a face looking sideways gets half sky, half
+/// ground. Sweep fix of WP11.11b.
+#[test]
+fn the_skinned_path_mutes_the_team_colour_and_gets_the_hemisphere() {
+    use sf_render::scene::Lighting;
+    let set = glb::model_set(std::slice::from_ref(&bar()), &glb::DEFAULT_SWITCH_PX).unwrap();
+    let mut meshes = set.extra_meshes().to_vec();
+    let white_masked =
+        sf_render::texture::BaseTexture::from_rgba(1, 1, vec![255, 255, 255, 0]).unwrap();
+    for m in &mut meshes {
+        m.uvs = vec![[0.5, 0.5]; m.vertices.len()];
+        m.texture = Some(std::sync::Arc::new(white_masked.clone()));
+    }
+    // The front face (normal +Z, towards the camera) of the lower box.
+    let (x, y) = pixel_of(Vec3::new(0.0, 0.5, 0.1));
+    let shot = |colour: [f32; 4], light: Lighting| {
+        let mut r = renderer();
+        r.set_model_meshes(&meshes);
+        r.set_view_proj(view_proj());
+        r.set_lighting(light);
+        let id = MeshId(BUILTIN_MESHES as u16);
+        r.set_mesh_instances(
+            id,
+            &[Instance {
+                model: Mat4::IDENTITY.to_cols_array_2d(),
+                color: colour,
+            }],
+        );
+        let img = r.render_to_image().unwrap();
+        assert_eq!(r.draw_stats().skinned_draw_calls, 1);
+        img.pixel(x, y)
+    };
+    // Saturation 0: the blue team colour turns grey.
+    let grey = shot(
+        [0.05, 0.1, 0.9, 1.0],
+        Lighting {
+            team_saturation: 0.0,
+            ..Lighting::default()
+        },
+    );
+    println!("muted: {grey:?}");
+    assert!(
+        grey[0].abs_diff(grey[2]) <= 3 && grey[1].abs_diff(grey[2]) <= 3,
+        "{grey:?}"
+    );
+    // No sun: sky S above, ground G below; the sideways face is lit half by each.
+    let ambient = |sky: f32, ground: f32| Lighting {
+        color: Vec3::ZERO,
+        ambient: Vec3::splat(sky),
+        ambient_ground: Vec3::splat(ground),
+        ..Lighting::default()
+    };
+    let white = [1.0; 4];
+    let level = |p: [u8; 4]| f32::from(p[0]);
+    let (sky, ground) = (
+        level(shot(white, ambient(0.6, 0.6))),
+        level(shot(white, ambient(0.1, 0.1))),
+    );
+    let mixed = level(shot(white, ambient(0.6, 0.1)));
+    let half = level(shot(white, ambient(0.35, 0.35)));
+    println!("sky {sky}, ground {ground}, mixed {mixed}, half {half}");
+    assert!(sky > ground + 40.0);
+    assert!(
+        (mixed - half).abs() <= 3.0,
+        "the sideways face gets half of each"
+    );
+}
