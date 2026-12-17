@@ -205,7 +205,13 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
         State::Heavy => broken(set, lod, false),
         State::Ruin => broken(set, lod, true),
     };
-    fit(&mut body, cands, team, set.aim());
+    // The finished and the damaged building carry the record's aim; a building going up or broken down only a quarter
+    // of it (the yard's edge lines or a marker, not a field of boards).
+    let aim = match state {
+        State::Finished | State::Damaged => set.aim(),
+        _ => set.aim() / 4,
+    };
+    fit(&mut body, cands, team, aim);
     body.add(corner_marks(set));
     let anchors = anchors
         .into_iter()
@@ -340,17 +346,44 @@ fn foundation(set: &Setup, lod: Lod) -> Parts {
             PLAIN,
         ));
     }
-    // Setting-out stripes across the pad, in two halves each (team).
-    let mut cands = Vec::new();
-    let mut z = -hz + 600;
-    while z + 260 < hz - 400 {
-        for (a, b) in [(-hx + 400, -150), (150, hx - 400)] {
-            cands.push(stripe([a, z], [b, z + 260], y, team));
+    // Setting-out strings across the pad on pegs (neutral: timber and rope), and one small team marker: a board on
+    // a stake by the front left corner.
+    if lod.has(1) {
+        let (peg, rope) = (set.m("arch_timber"), set.m("arch_rope"));
+        for z in [-hz * 4 / 10, hz / 10, hz * 6 / 10] {
+            for x in [-hx + 300, hx - 300] {
+                m.add(block(
+                    [x - 30, y, z - 30],
+                    [x + 30, y + 450, z + 30],
+                    peg,
+                    PLAIN,
+                ));
+            }
+            if lod.has(0) {
+                m.add(block(
+                    [-hx + 300, y + 380, z - 8],
+                    [hx - 300, y + 396, z + 8],
+                    rope,
+                    PLAIN,
+                ));
+            }
         }
-        z += 1200;
     }
+    let marker = (-hx + 700, hz - 700);
+    m.add(block(
+        [marker.0 - 40, 0, marker.1 - 40],
+        [marker.0 + 40, y + 700, marker.1 + 40],
+        set.m("arch_timber"),
+        PLAIN,
+    ));
+    let cands = vec![stripe(
+        [marker.0 - 450, marker.1 - 300],
+        [marker.0 + 450, marker.1 + 300],
+        y + 700,
+        team,
+    )];
     let b = set.build(lod, 0);
-    (m, interleave(cands), grounded(b.anchors, y + 200))
+    (m, cands, grounded(b.anchors, y + 200))
 }
 
 /// The bounds of what stands above the ground (`y > 100`) of `tris`.
@@ -561,7 +594,8 @@ pub struct Cell {
 
 /// The break of the heavily damaged state (jagged: every volume in `heavy_cells`, each at its own hashed height
 /// between the `heavy_jag_permille` shares of the roof level, the first cell of the first volume keeping its roof) or
-/// of the ruin (every volume level at `ruin_cut_permille`). The same at every level.
+/// of the ruin (every volume level at `ruin_cut_permille`). The same at every level. A recipe without `volumes` breaks
+/// off level at the mean of its cells.
 pub fn break_cells(set: &Setup, ruin: bool) -> Vec<Cell> {
     let st = &set.c.states;
     let level = set.roof_level();
@@ -583,12 +617,18 @@ pub fn break_cells(set: &Setup, ruin: bool) -> Vec<Cell> {
                 } else if vi == 0 && i == 0 {
                     None
                 } else {
-                    let r = hash(set.seed().wrapping_add((vi * 64) as u32 + (i * 8 + j) as u32)) as i32;
+                    let r = hash(
+                        set.seed()
+                            .wrapping_add((vi * 64) as u32 + (i * 8 + j) as u32),
+                    ) as i32;
                     Some(level * (j0 + (j1 - j0) * r / 1000) / 1000)
                 };
                 out.push(Cell {
                     vol: vi,
-                    lo: [lo[0] + (hi[0] - lo[0]) * i / cx, lo[2] + (hi[2] - lo[2]) * j / cz],
+                    lo: [
+                        lo[0] + (hi[0] - lo[0]) * i / cx,
+                        lo[2] + (hi[2] - lo[2]) * j / cz,
+                    ],
                     hi: [
                         lo[0] + (hi[0] - lo[0]) * (i + 1) / cx,
                         lo[2] + (hi[2] - lo[2]) * (j + 1) / cz,
@@ -598,13 +638,45 @@ pub fn break_cells(set: &Setup, ruin: bool) -> Vec<Cell> {
             }
         }
     }
+    // A recipe without volumes of its own (the probe) breaks off level at the mean: the jag needs the real shells.
+    if whole.volumes.is_empty() {
+        return coarse(&out);
+    }
+    out
+}
+
+/// One cell per volume over all of its cells, at the mean of their cut heights (a kept roof counts as cut too).
+fn coarse(cells: &[Cell]) -> Vec<Cell> {
+    let mut out: Vec<Cell> = Vec::new();
+    for vol in 0..=cells.iter().map(|c| c.vol).max().unwrap_or(0) {
+        let mine: Vec<&Cell> = cells.iter().filter(|c| c.vol == vol).collect();
+        let hs: Vec<i32> = mine.iter().filter_map(|c| c.h).collect();
+        if mine.is_empty() || hs.is_empty() {
+            continue;
+        }
+        out.push(Cell {
+            vol,
+            lo: [
+                mine.iter().map(|c| c.lo[0]).min().unwrap_or(0),
+                mine.iter().map(|c| c.lo[1]).min().unwrap_or(0),
+            ],
+            hi: [
+                mine.iter().map(|c| c.hi[0]).max().unwrap_or(0),
+                mine.iter().map(|c| c.hi[1]).max().unwrap_or(0),
+            ],
+            h: Some(hs.iter().sum::<i32>() / hs.len() as i32),
+        });
+    }
     out
 }
 
 /// The volume a point belongs to (within [`REACH`] of its box), the first that holds it.
 fn owner(vols: &[(P, P)], p: P) -> Option<usize> {
     vols.iter().position(|(lo, hi)| {
-        p[0] >= lo[0] - REACH && p[0] <= hi[0] + REACH && p[2] >= lo[2] - REACH && p[2] <= hi[2] + REACH
+        p[0] >= lo[0] - REACH
+            && p[0] <= hi[0] + REACH
+            && p[2] >= lo[2] - REACH
+            && p[2] <= hi[2] + REACH
     })
 }
 
@@ -626,7 +698,9 @@ fn cell_at(cells: &[Cell], vol: usize, x: i32, z: i32) -> Option<&Cell> {
 
 /// The height the break leaves at `p` (`None`: nothing cut there: the yard, a cell keeping its roof).
 pub fn break_height(cells: &[Cell], vols: &[(P, P)], p: P) -> Option<i32> {
-    owner(vols, p).and_then(|v| cell_at(cells, v, p[0], p[2])).and_then(|c| c.h)
+    owner(vols, p)
+        .and_then(|v| cell_at(cells, v, p[0], p[2]))
+        .and_then(|c| c.h)
 }
 
 /// Cut `mesh` along the break: a triangle of a volume (by its centroid) is split along the volume's cell lines and
@@ -659,8 +733,22 @@ pub fn apply_break(mesh: &Mesh, cells: &[Cell], vols: &[(P, P)], centres: &[P], 
                 piece = clip_capped(&piece, Plane::upright(2, c.hi[1], 1), &[], 0, PLAIN).mesh;
             }
             match c.h {
-                Some(h) => out.add(clip_capped(&piece, Plane::level(h), centres, cap, PLAIN).mesh),
-                None => out.add(piece),
+                Some(h) => {
+                    // A cap that would reach over the cell line (a reveal's top strip) is dropped: it would float
+                    // over a lower neighbour.
+                    let mut cut = clip_capped(&piece, Plane::level(h), centres, cap, PLAIN).mesh;
+                    cut.tris.retain(|t| {
+                        let p = centroid(t);
+                        (c.lo[0] <= xs[0] || p[0] >= c.lo[0])
+                            && (c.hi[0] >= xs[1] || p[0] <= c.hi[0])
+                            && (c.lo[1] <= zs[0] || p[2] >= c.lo[1])
+                            && (c.hi[1] >= zs[1] || p[2] <= c.hi[1])
+                    });
+                    out.add(cut);
+                }
+                None => {
+                    out.add(piece);
+                }
             };
         }
     }
@@ -705,7 +793,12 @@ pub fn spots(set: &Setup, state: State) -> Vec<Spot> {
                     plane: Plane::level(h),
                     depth: st.break_band_mm,
                     tone: st.break_soot_permille,
-                    area: (c.lo[0] - REACH, c.lo[1] - REACH, c.hi[0] + REACH, c.hi[1] + REACH),
+                    area: (
+                        c.lo[0] - REACH,
+                        c.lo[1] - REACH,
+                        c.hi[0] + REACH,
+                        c.hi[1] + REACH,
+                    ),
                 });
             }
         }
@@ -830,11 +923,17 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
     let whole = set.build(Lod(0), 0);
     let vols = volumes(&whole);
     let cells = break_cells(set, ruin);
-    let mut m = apply_break(&b.body, &cells, &vols, &centres(&b), cap_width(set));
+    // Seen from far (level 2) every volume breaks off level at the mean of its cells (the jag costs triangles).
+    let cut_cells = if lod.0 >= 2 {
+        coarse(&cells)
+    } else {
+        cells.clone()
+    };
+    let mut m = apply_break(&b.body, &cut_cells, &vols, &centres(&b), cap_width(set));
     let state = if ruin { State::Ruin } else { State::Heavy };
     burn(&mut m, &spots(set, state), team, burnt);
     let level = set.roof_level();
-    let top = |x: i32, z: i32| break_height(&cells, &vols, [x, 0, z]).unwrap_or(level);
+    let top = |x: i32, z: i32| break_height(&cut_cells, &vols, [x, 0, z]).unwrap_or(level);
     // Rubble inside each shell, up to under the break.
     let grid = match lod.0 {
         0 => 3,

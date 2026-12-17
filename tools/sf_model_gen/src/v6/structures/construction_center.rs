@@ -101,38 +101,95 @@ fn slope_panel(
 }
 
 /// The banner on the front wall (its face at `z`): a team cloth from `top` down `drop`, hanging a little out at the
-/// hem, on a timber pole.
-fn banner(k: &crate::v6::kit::arch_config::ArchConfig, (x, w, top, drop): (i32, i32, i32, i32), z: i32, team: crate::kit::Mat) -> Mesh {
+/// hem, on a timber pole (level 0).
+fn banner(
+    k: &crate::v6::kit::arch_config::ArchConfig,
+    lod: crate::kit::Lod,
+    (x, w, top, drop): (i32, i32, i32, i32),
+    z: i32,
+    team: crate::kit::Mat,
+) -> Mesh {
     let mut m = Mesh::new();
     let (mid, hem) = (top - drop / 2, top - drop);
     for (y0, y1, o0, o1) in [(top, mid, 50, 90), (mid, hem, 90, 170)] {
         m.face(
-            &[[x, y0, z + o0], [x + w, y0, z + o0], [x + w, y1, z + o1], [x, y1, z + o1]],
+            &[
+                [x, y0, z + o0],
+                [x + w, y0, z + o0],
+                [x + w, y1, z + o1],
+                [x, y1, z + o1],
+            ],
             team,
             [0, 0, 1],
         );
     }
-    m.add(block([x - 120, top - 30, z], [x + w + 120, top + 30, z + 80], k.mat("arch_timber"), PLAIN));
+    if lod.0 == 0 {
+        m.add(block(
+            [x - 120, top - 30, z],
+            [x + w + 120, top + 30, z + 80],
+            k.mat("arch_timber"),
+            PLAIN,
+        ));
+    }
     m
 }
 
 /// A lean-to slab of `mat` from the wall edge (`y0` at `z0`) to the front edge (`y1` at `z1`), `x0..x1`, `thick` deep.
-fn lean_to(x: (i32, i32), (z0, y0): (i32, i32), (z1, y1): (i32, i32), thick: i32, mat: crate::kit::Mat) -> Mesh {
+fn lean_to(
+    x: (i32, i32),
+    (z0, y0): (i32, i32),
+    (z1, y1): (i32, i32),
+    thick: i32,
+    mat: crate::kit::Mat,
+) -> Mesh {
     let mut m = Mesh::new();
     let (ny, nz) = (i64::from(z1 - z0), i64::from(y0 - y1));
-    let q = |dy: i32| [[x.0, y0 + dy, z0], [x.1, y0 + dy, z0], [x.1, y1 + dy, z1], [x.0, y1 + dy, z1]];
+    let q = |dy: i32| {
+        [
+            [x.0, y0 + dy, z0],
+            [x.1, y0 + dy, z0],
+            [x.1, y1 + dy, z1],
+            [x.0, y1 + dy, z1],
+        ]
+    };
     m.face(&q(0), mat, [0, ny, nz]);
     m.face(&q(-thick), mat, [0, -ny, -nz]);
-    m.face(&[[x.0, y1, z1], [x.1, y1, z1], [x.1, y1 - thick, z1], [x.0, y1 - thick, z1]], mat, [0, 0, 1]);
+    m.face(
+        &[
+            [x.0, y1, z1],
+            [x.1, y1, z1],
+            [x.1, y1 - thick, z1],
+            [x.0, y1 - thick, z1],
+        ],
+        mat,
+        [0, 0, 1],
+    );
     for (xx, o) in [(x.0, -1), (x.1, 1)] {
-        m.face(&[[xx, y0, z0], [xx, y1, z1], [xx, y1 - thick, z1], [xx, y0 - thick, z0]], mat, [o, 0, 0]);
+        m.face(
+            &[
+                [xx, y0, z0],
+                [xx, y1, z1],
+                [xx, y1 - thick, z1],
+                [xx, y0 - thick, z0],
+            ],
+            mat,
+            [o, 0, 0],
+        );
     }
     m
 }
 
 /// A worn earth edge over the apron border `a -> b` (along x or z): flat quads from `inward` mm onto the apron down
 /// to the ground `outward` mm past it, every run a little different (hashed), gaps between.
-fn dirt(a: (i32, i32), b: (i32, i32), out: (i32, i32), (inward, outward): (i32, i32), y: i32, mat: crate::kit::Mat, seed: u32) -> Mesh {
+fn dirt(
+    a: (i32, i32),
+    b: (i32, i32),
+    out: (i32, i32),
+    (inward, outward): (i32, i32),
+    y: i32,
+    mat: crate::kit::Mat,
+    seed: u32,
+) -> Mesh {
     let mut m = Mesh::new();
     let len = (b.0 - a.0).abs() + (b.1 - a.1).abs();
     let (dx, dz) = ((b.0 - a.0).signum(), (b.1 - a.1).signum());
@@ -141,21 +198,34 @@ fn dirt(a: (i32, i32), b: (i32, i32), out: (i32, i32), (inward, outward): (i32, 
     while at < len {
         let h = crate::stages::hash(seed.wrapping_add(i)) as i32;
         let run = (1400 + h * 2).min(len - at);
-        let (i0, o0) = (inward * (500 + h / 2) / 1000, outward * (600 + h * 2 / 5) / 1000);
+        let (i0, o0) = (
+            inward * (500 + h / 2) / 1000,
+            outward * (600 + h * 2 / 5) / 1000,
+        );
         let p = |t: i32, d: i32, yy: i32| [a.0 + dx * t + out.0 * d, yy, a.1 + dz * t + out.1 * d];
         // Flat on the apron to just past its edge, then down to the ground.
         let (i1, o1) = (i0 * 7 / 10, o0 * 8 / 10);
         m.face(
-            &[p(at, -i0, y + 8), p(at + run, -i1, y + 8), p(at + run, 60, y + 8), p(at, 60, y + 8)],
+            &[
+                p(at, -i0, y + 8),
+                p(at + run, -i1, y + 8),
+                p(at + run, 60, y + 8),
+                p(at, 60, y + 8),
+            ],
             mat,
             [0, 1, 0],
         );
         m.face(
-            &[p(at, 60, y + 8), p(at + run, 60, y + 8), p(at + run, o1, 6), p(at, o0, 6)],
+            &[
+                p(at, 60, y + 8),
+                p(at + run, 60, y + 8),
+                p(at + run, o1, 6),
+                p(at, o0, 6),
+            ],
             mat,
             [0, 1, 0],
         );
-        at += run + 200 + h / 3;
+        at += run + 60 + h / 8;
         i += 1;
     }
     m
@@ -238,7 +308,7 @@ pub fn build(cx: &Ctx) -> Built {
     };
     body.add(wall(k, lod, &front).moved([hx, 0, hz + d / 2 - t / 2]));
     let face_z = hz + d / 2;
-    if lod.0 <= 1 {
+    if lod.0 == 0 {
         // Bare brick where the plaster has fallen off, a little proud of it.
         for &(x, y, w, h) in &c.bricks_mm {
             body.add(block(
@@ -263,7 +333,12 @@ pub fn build(cx: &Ctx) -> Built {
     let mut roof = RoofSpec::reference(k, Covering::Tile);
     roof.len = l + 400;
     roof.span = d;
-    roof.holes = holes(if cx.bare { 0 } else { cx.wear });
+    // The missing tiles of a whole roof are a level-0 detail.
+    roof.holes = if cx.bare || (cx.wear == 0 && lod.0 > 0) {
+        Vec::new()
+    } else {
+        holes(cx.wear)
+    };
     if !cx.bare {
         body.add(pitched_roof(k, lod, &roof).moved([hx, wall_h, hz]));
         if cx.wear < 2 {
@@ -291,12 +366,18 @@ pub fn build(cx: &Ctx) -> Built {
             }
         }
     }
-    if !cx.bare {
+    if !cx.bare && lod.0 <= 1 {
         // The tiled porch roof over the door on two timber posts.
         let (pw, pd, py0, py1) = c.porch_mm;
         let px = (hs.door_x_mm - pw / 2, hs.door_x_mm + pw / 2);
-        body.add(lean_to(px, (face_z, py0), (face_z + pd, py1), 90, k.mat("arch_roof_tile")));
-        if lod.0 <= 1 {
+        body.add(lean_to(
+            px,
+            (face_z, py0),
+            (face_z + pd, py1),
+            90,
+            k.mat("arch_roof_tile"),
+        ));
+        if lod.0 == 0 {
             for x in [px.0 + 80, px.1 - 80] {
                 body.add(block(
                     [x - 60, 0, face_z + pd - 180],
@@ -360,12 +441,36 @@ pub fn build(cx: &Ctx) -> Built {
         cx.pal.mat("st_concrete"),
         PLAIN,
     ));
-    if lod.0 <= 1 {
+    if lod.0 == 0 {
         // Worn earth over the apron's front and side edges (the back runs into the house).
         let earth = cx.pal.mat("st_earth");
-        body.add(dirt((x0, z1), (x1, z1), (0, 1), c.dirt_mm, apron_h, earth, 11));
-        body.add(dirt((x0, z0), (x0, z1), (-1, 0), c.dirt_mm, apron_h, earth, 23));
-        body.add(dirt((x1, z0), (x1, z1), (1, 0), c.dirt_mm, apron_h, earth, 37));
+        body.add(dirt(
+            (x0, z1),
+            (x1, z1),
+            (0, 1),
+            c.dirt_mm,
+            apron_h,
+            earth,
+            11,
+        ));
+        body.add(dirt(
+            (x0, z0),
+            (x0, z1),
+            (-1, 0),
+            c.dirt_mm,
+            apron_h,
+            earth,
+            23,
+        ));
+        body.add(dirt(
+            (x1, z0),
+            (x1, z1),
+            (1, 0),
+            c.dirt_mm,
+            apron_h,
+            earth,
+            37,
+        ));
     }
     let mut anchors: Vec<(String, P)> = Vec::new();
     let mut team_cands: Vec<Mesh> = Vec::new();
@@ -381,9 +486,9 @@ pub fn build(cx: &Ctx) -> Built {
             Crane::Whole
         };
         body.add(gantry(k, &p.gantry, lod, c.trolley_z_mm, crane).moved([gx, apron_h, gz]));
-        // A heavily damaged structure seen from far keeps no tank, generator or draped stack (a broken shell costs more
-        // triangles than the whole one: its cuts and caps).
-        if cx.wear < 2 || lod.0 < 2 {
+        // A heavily damaged structure keeps the tank, the generator and the draped stack at level 0 only (a jagged
+        // shell costs more triangles than the whole one: its cuts and caps).
+        if cx.wear < 2 || lod.0 == 0 {
             body.add(draped_stack(k, &cx.c.cloth, lod).moved([
                 c.stack_at_mm.0,
                 apron_h,
@@ -409,7 +514,12 @@ pub fn build(cx: &Ctx) -> Built {
         };
         body.add(mast(k, &stub, lod).moved([c.mast_at_mm.0, apron_h, c.mast_at_mm.1]));
         if lod.0 <= 1 {
-            for &(x, z) in &c.crates_mm {
+            // The crates past the first two (under the awning) are a level-0 detail.
+            for &(x, z) in c
+                .crates_mm
+                .iter()
+                .take(if lod.0 == 0 { usize::MAX } else { 2 })
+            {
                 body.add(crate_pile(k, lod).moved([x, apron_h, z]));
             }
         }
@@ -422,7 +532,7 @@ pub fn build(cx: &Ctx) -> Built {
             }
         }
         // The awning against the annex: canvas bays on timber poles (one bay team), a table under it.
-        if cx.wear < 2 {
+        if cx.wear < 2 && lod.0 <= 1 {
             let canvas = (k.mat("arch_canvas"), k.mat("arch_canvas_dark"));
             let n = if lod.0 == 0 { (2, 3) } else { (1, 1) };
             for i in 0..aw.bays {
@@ -433,7 +543,9 @@ pub fn build(cx: &Ctx) -> Built {
                     [xa + bay, aw.y_mm.1, aw.z_mm.1],
                     [xa, aw.y_mm.1, aw.z_mm.1],
                 ];
-                let sheet = |mats| sagging_sheet(corners, n, (90, if lod.0 == 0 { 50 } else { 0 }), 14, mats);
+                let sheet = |mats| {
+                    sagging_sheet(corners, n, (90, if lod.0 == 0 { 50 } else { 0 }), 14, mats)
+                };
                 if i == aw.team_bay {
                     body.add(sheet(canvas));
                     awning_team = Some(sheet((team, canvas.1)).moved([0, 12, 0]));
@@ -442,7 +554,7 @@ pub fn build(cx: &Ctx) -> Built {
                 }
             }
             for i in 0..=aw.bays {
-                if lod.0 >= 2 && i != 0 && i != aw.bays {
+                if lod.0 >= 1 && i != 0 && i != aw.bays {
                     continue;
                 }
                 let x = aw.x_mm.0 + i * bay;
@@ -453,12 +565,22 @@ pub fn build(cx: &Ctx) -> Built {
                     PLAIN,
                 ));
             }
-            if lod.0 <= 1 {
+            if lod.0 == 0 {
                 let (tx, tz) = c.table_at_mm;
-                body.add(block([tx - 700, apron_h + 720, tz - 400], [tx + 700, apron_h + 780, tz + 400], k.mat("arch_planks"), PLAIN));
+                body.add(block(
+                    [tx - 700, apron_h + 720, tz - 400],
+                    [tx + 700, apron_h + 780, tz + 400],
+                    k.mat("arch_planks"),
+                    PLAIN,
+                ));
                 for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
                     let (lx, lz) = (tx + sx * 620, tz + sz * 330);
-                    body.add(block([lx - 40, apron_h, lz - 40], [lx + 40, apron_h + 720, lz + 40], k.mat("arch_timber"), PLAIN));
+                    body.add(block(
+                        [lx - 40, apron_h, lz - 40],
+                        [lx + 40, apron_h + 720, lz + 40],
+                        k.mat("arch_timber"),
+                        PLAIN,
+                    ));
                 }
             }
         }
@@ -487,7 +609,7 @@ pub fn build(cx: &Ctx) -> Built {
     // roof tarps (front slope, then back), the awning's team bay, then thin worn edge lines on the apron (so a
     // building under construction has a little too).
     if !cx.bare {
-        team_cands.push(banner(k, c.banner_mm, face_z, team));
+        team_cands.push(banner(k, lod, c.banner_mm, face_z, team));
         let slopes = c
             .tarps_x_mm
             .iter()
@@ -523,7 +645,12 @@ pub fn build(cx: &Ctx) -> Built {
     if cx.wear >= 2 {
         // Fire came out of the openings: soot round the ground-floor windows and the door of the front.
         let (wh, ww) = (k.d("window.h"), k.d("window.w"));
-        for (x, y) in [(-3300, g0 + wh / 2), (-1500, g0 + wh / 2), (3500, g0 + wh / 2), (door_x, k.d("door.h") * 2 / 3)] {
+        for (x, y) in [
+            (-3300, g0 + wh / 2),
+            (-1500, g0 + wh / 2),
+            (3500, g0 + wh / 2),
+            (door_x, k.d("door.h") * 2 / 3),
+        ] {
             scars.push(([hx + x, y, face_z], ww));
         }
     }

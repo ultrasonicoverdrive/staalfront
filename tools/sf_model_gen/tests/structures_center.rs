@@ -12,11 +12,11 @@ use std::sync::OnceLock;
 use sf_model_gen::kit::{Lod, Model, Tri};
 use sf_model_gen::v6::kit::arch_config::ArchConfig;
 use sf_model_gen::v6::structures::config::{
-    Annex, Center, Dish, Foundation, Gantry, House, Machine, Mast, Pieces, Tank,
+    Annex, Awning, Center, Dish, Foundation, Gantry, House, Machine, Mast, Pieces, Tank,
 };
 use sf_model_gen::v6::structures::construction_center::CONSTRUCTION_CENTER;
 use sf_model_gen::v6::structures::geom::{
-    bounds, panel_width, roof_level, team_panels, team_share,
+    bounds, centroid, panel_width, roof_level, team_panels, team_share,
 };
 use sf_model_gen::v6::structures::paint::PaintedSet;
 use sf_model_gen::v6::structures::pieces::{self, Crane};
@@ -153,24 +153,47 @@ fn the_shipped_pieces_and_layout_have_these_numbers() {
             tank_at_mm: (-5800, 1500),
             dish_at_mm: (3600, -5400),
             mast_at_mm: (6700, -6300),
-            crates_mm: vec![(-1500, 6200), (-3600, 6500)],
+            crates_mm: vec![(-1500, 6200), (-3600, 6500), (2700, -2600)],
             floods_mm: vec![(-7300, 700), (7100, 7000)],
-            sandbags_mm: vec![(-5200, -1100), (900, -1100)],
+            sandbags_mm: vec![(-5200, -1700), (1300, -1700)],
+            banner_mm: (-4500, 800, 4500, 1700),
             tarp_mm: 1100,
             tarps_x_mm: vec![-7200, -3100, 150],
+            back_tarps_x_mm: vec![-6400, -2400],
+            tarp_lift_mm: 90,
+            tarp_slope_permille: (250, 770),
             stripes_mm: vec![
-                (1000, -1300, 2000, 6900),
-                (6300, -1300, 7300, 6900),
-                (-7000, 2600, -1400, 3600),
-                (2200, 6000, 6100, 7000),
-                (-7000, 4200, -1400, 5200),
+                (-6900, 6950, -4300, 7150),
+                (-3700, 6950, -1100, 7150),
+                (-500, 6950, 1700, 7150),
+                (2300, 6950, 6900, 7150),
+                (7000, -700, 7200, 2400),
+                (7000, 3000, 7200, 6400),
+                (-7200, -700, -7000, 2900),
+                (-7200, 3500, -7000, 6400),
             ],
+            awning: Awning {
+                x_mm: (1950, 5250),
+                bays: 3,
+                team_bay: 1,
+                z_mm: (-3500, -1350),
+                y_mm: (2650, 2150),
+            },
+            table_at_mm: (4300, -2500),
+            porch_mm: (1900, 1100, 2750, 2350),
+            bricks_mm: vec![
+                (-4500, 250, 650, 900),
+                (2400, 300, 550, 800),
+                (850, 3300, 1200, 650),
+                (-2500, 2500, 600, 500),
+            ],
+            dirt_mm: (450, 380),
         }
     );
     let r = c.record("construction_center");
     assert_eq!(
         (r.kind, r.cells, r.team_aim_permille, r.foundation, r.tris),
-        (0, (4, 4), 180, Foundation::Slab, (6100, 2350, 460))
+        (0, (4, 4), 90, Foundation::Slab, (7000, 2400, 500))
     );
     // The material the generator and the tank are painted in.
     assert!(c.materials.iter().any(|m| m.name == "st_olive"));
@@ -198,11 +221,24 @@ fn a_bad_file_is_refused_with_the_field_named() {
             "floods_mm: [(-7300, 700), (7100, 9000)]",
             "a placed piece",
         ),
-        // A stripe is no wider than the team panel cap.
+        // An edge line, an awning bay and the banner are no wider than the team panel cap.
         (
-            "(1000, -1300, 2000, 6900)",
-            "(1000, -1300, 3000, 6900)",
+            "(-6900, 6950, -4300, 7150)",
+            "(-6900, 6950, -4300, 8400)",
             "stripes_mm[0]",
+        ),
+        ("bays: 3, team_bay", "bays: 1, team_bay", "awning bay width"),
+        (
+            "banner_mm: (-4500, 800,",
+            "banner_mm: (-4500, 1800,",
+            "banner_mm width",
+        ),
+        // The tarp numbers moved from the recipe into the file.
+        ("tarp_lift_mm: 90", "tarp_lift_mm: 900", "tarp_lift_mm"),
+        (
+            "tarp_slope_permille: (250, 770)",
+            "tarp_slope_permille: (250, 300)",
+            "tarp_slope_permille.1",
         ),
     ] {
         assert!(RON.contains(from), "{from}");
@@ -233,8 +269,9 @@ fn every_piece_has_its_triangles_and_falls_by_level() {
             [180, 108, 96],
             [339, 159, 57],
             [147, 60, 20],
-            [114, 60, 36],
-            [102, 60, 12],
+            // 11.12l-2 look round: bands, a drain valve (tank) and a muffler, filler cap and end ribs (generator) at level 0.
+            [198, 60, 36],
+            [186, 60, 12],
         ]
     );
     for g in got {
@@ -254,11 +291,11 @@ fn the_triangles_follow_the_records_aim() {
     assert_eq!(
         counts,
         [
-            [6023, 2316, 453],
-            [744, 156, 106],
-            [1712, 1048, 236],
-            [5655, 2166, 451],
-            [4071, 1715, 439],
+            [6907, 2388, 475],
+            [826, 202, 82],
+            [1922, 1060, 248],
+            [6441, 2236, 471],
+            [6228, 2273, 416],
         ]
     );
     for (l, a) in [aim.0, aim.1, aim.2].into_iter().enumerate() {
@@ -307,7 +344,8 @@ fn the_roof_level_is_the_recipes_and_the_scaffolding_is_cut_there() {
     assert_eq!(set.roof_level(), 4400);
     let whole = (CONSTRUCTION_CENTER.build)(&ctx(&f, 0, 0, false));
     assert_eq!(whole.roof_level, Some(4400));
-    assert_eq!(roof_level(&whole.body.tris, 0), 4900);
+    // 4822 since the look round: the missing tiles and the porch roof pull the median of the upward faces down.
+    assert_eq!(roof_level(&whole.body.tris, 0), 4822);
     let (models, _) = painted();
     let scaffold = &models[2];
     let walls = |lod: usize| -> i32 {
@@ -389,7 +427,7 @@ fn the_slab_foundation_is_a_slab_with_formwork_and_rebar() {
     }
 }
 
-/// Every state at every level keeps the team share in the band, the finished model near the aim, and no connected team
+/// The finished model keeps the team share in the band near the aim, every other state between the floor and the top, and no connected team
 /// panel is wider than the cap (the harness's rules, on the real structure).
 #[test]
 fn every_state_keeps_the_team_share_and_panels_of_the_rules() {
@@ -399,12 +437,14 @@ fn every_state_keeps_the_team_share_and_panels_of_the_rules() {
     let aim = f.c.record("construction_center").team_aim_permille;
     let (models, _) = painted();
     let mut shares = Vec::new();
-    for m in models {
+    for (i, m) in models.iter().enumerate() {
         let mut row = Vec::new();
+        // The finished model lands in the band, every other state between the floor and the band's top.
+        let low = if i == 0 { lo } else { f.c.team.floor_permille };
         for lod in 0..3 {
             let tris = world(m, lod);
             let s = team_share(&tris, team, 200);
-            assert!((lo..=hi).contains(&s), "{} LOD{lod}: {s}", m.stem);
+            assert!((low..=hi).contains(&s), "{} LOD{lod}: {s}", m.stem);
             for p in team_panels(&tris, team) {
                 assert!(
                     panel_width(p) <= f.c.team.panel_cap_mm,
@@ -419,14 +459,15 @@ fn every_state_keeps_the_team_share_and_panels_of_the_rules() {
     assert_eq!(
         shares,
         [
-            [160, 160, 163],
-            [183, 184, 180],
-            [184, 185, 185],
-            [150, 150, 155],
-            [167, 162, 159],
+            [67, 70, 62],
+            [2, 2, 2],
+            [18, 24, 25],
+            [52, 54, 46],
+            [24, 20, 25],
         ]
     );
-    assert!((aim - 30..=aim + 30).contains(&shares[0][0]));
+    // Every candidate is on and the finished model stays under the aim (muted: 6.2 to 7.0 % of the top-down view).
+    assert!((aim - 30..=aim).contains(&shares[0][0]));
 }
 
 /// What the wear does: the roof is opened by the recipe (2 then 3 scars, none bare), the crane comes down, the mast
@@ -443,10 +484,11 @@ fn the_wear_opens_the_roof_and_brings_the_yard_down() {
             w2.scars.len(),
             bare.scars.len()
         ],
-        [0, 2, 3, 0]
+        [2, 2, 7, 0]
     );
     // A scar lies on the roof (above the eaves at 4900, under the ridge at 6860), inside the house's footprint.
-    for (c, r) in w1.scars.iter().chain(&w2.scars) {
+    // (Wear 2 adds four soot scars at the front openings after its three roof holes.)
+    for (c, r) in w1.scars.iter().chain(&w2.scars[..3]) {
         assert!((4900..=6900).contains(&c[1]), "{c:?}");
         assert!(*r > 600, "{r}");
         assert!(
@@ -467,7 +509,7 @@ fn the_wear_opens_the_roof_and_brings_the_yard_down() {
             roof_tris(&w1.body),
             roof_tris(&w2.body)
         ],
-        [264, 360, 504]
+        [322, 370, 514]
     );
     assert_eq!(roof_tris(&bare.body), 0);
     // The chimney and the dormers are gone at wear 2 (the highest brick is the annex's or the walls').
@@ -569,7 +611,11 @@ fn rubble_lies_inside_the_shells_on_the_apron() {
     ];
     let chunks: Vec<&Tri> = new
         .iter()
-        .filter(|t| rubble_mat.contains(&t.mat) && t.v.iter().all(|p| p[1] >= 100 && p[1] < 3500))
+        .filter(|t| {
+            rubble_mat.contains(&t.mat)
+                && t.tone == f.c.states.soot_permille
+                && t.v.iter().all(|p| p[1] >= 100 && p[1] < 3500)
+        })
         .collect();
     assert!(!chunks.is_empty());
     // Every chunk triangle rests on the apron (100) at its lowest and lies inside the house or the annex ground box.
@@ -620,25 +666,26 @@ fn the_set_writes_five_files_that_share_one_2048_image() {
     assert_eq!(written, p.glbs);
 }
 
-/// Joined triangles and texel density at 2048 texels (measured 17-12-2026 on this recipe): the five files join to
-/// 11448 / 4855 / 1210 triangles for the three levels (shared triangles are charted once, so fewer than the sum of the
-/// files) and the charted triangles have 25 texels a metre at the median, 22 at the 10th percentile at level 0.
+/// Joined triangles and texel density at 2048 texels (measured 17-12-2026 after the look round): the five files join
+/// to 14252 / 5572 / 1145 triangles for the three levels (shared triangles are charted once, so fewer than the sum of the
+/// files) and the charted triangles have 22 texels a metre at the median, 20 at the 10th percentile at level 0 (25 and 22 before the look round:
+/// the jagged break, the porch, awning, bricks and dirt share the same 2048 image).
 #[test]
 fn the_joined_levels_and_the_texel_density_at_2048() {
     let (models, p) = painted();
-    assert_eq!(p.joined, [11448, 4855, 1210]);
+    assert_eq!(p.joined, [14252, 5572, 1145]);
     for lod in 0..3 {
         let sum: usize = models.iter().map(|m| m.triangles()[lod]).sum();
         assert!(p.joined[lod] < sum, "LOD{lod}");
     }
     assert_eq!(
         p.density.map(|d| (d.p10, d.median, d.p90)),
-        [(22, 25, 25), (23, 25, 25), (21, 25, 25)]
+        [(20, 22, 22), (21, 22, 22), (19, 22, 22)]
     );
-    assert_eq!(p.density.map(|d| d.charted), [9799, 4240, 1113]);
+    assert_eq!(p.density.map(|d| d.charted), [12033, 4743, 1047]);
     assert!(p.density[0].hidden < p.density[0].charted / 4);
-    // The charts cover 89.5 % of the image: no room to grow without a coarser texel.
-    assert_eq!(p.used_permille, 895);
+    // The charts cover 90.2 % of the image: no room to grow without a coarser texel.
+    assert_eq!(p.used_permille, 902);
 }
 
 #[test]
@@ -659,19 +706,80 @@ fn the_engine_loads_the_files_and_the_checker_lists_its_warnings() {
         }
     }
     // The apron's edge and the door step sit 100 and 120 mm in the ground (kit pieces); two `ground` findings a file.
+    // Since the look round (muted team colour) the shared image's mask is under the checker's 3 % texel share
+    // (`team-mask`), and the build and damage states keep under its 5 % top-down share (`team-mask-top`, one per
+    // level under it): on purpose, they carry a marker or a few boards (docs/rules/structures_v6.md, Team colour).
     assert_eq!(
         rules,
         [
+            "meridian_construction_center team-mask",
             "meridian_construction_center ground",
             "meridian_construction_center ground",
+            "meridian_construction_center_foundation team-mask-top",
+            "meridian_construction_center_foundation team-mask-top",
+            "meridian_construction_center_foundation team-mask-top",
+            "meridian_construction_center_foundation team-mask",
+            "meridian_construction_center_scaffolding team-mask-top",
+            "meridian_construction_center_scaffolding team-mask-top",
+            "meridian_construction_center_scaffolding team-mask-top",
+            "meridian_construction_center_scaffolding team-mask",
             "meridian_construction_center_scaffolding ground",
             "meridian_construction_center_scaffolding ground",
+            "meridian_construction_center_damaged team-mask-top",
+            "meridian_construction_center_damaged team-mask-top",
+            "meridian_construction_center_damaged team-mask",
             "meridian_construction_center_damaged ground",
             "meridian_construction_center_damaged ground",
+            "meridian_construction_center_heavily_damaged team-mask-top",
+            "meridian_construction_center_heavily_damaged team-mask-top",
+            "meridian_construction_center_heavily_damaged team-mask-top",
+            "meridian_construction_center_heavily_damaged team-mask",
             "meridian_construction_center_heavily_damaged ground",
             "meridian_construction_center_heavily_damaged ground",
         ]
     );
+}
+
+/// The heavily damaged state breaks off jagged inside the shells only: cells at several heights within the jag shares
+/// of the roof level, the end bay of the house keeping its roof (bare rafters), every plaster triangle of a cut cell
+/// under its cell's break; the yard is not cut (the shipped file still has the fallen crane's standing leg at 6257 and
+/// the mast stub), so no tank or crane is sliced and capped.
+#[test]
+fn the_heavy_break_is_jagged_inside_the_shells_and_leaves_the_yard() {
+    let f = fixture();
+    let set = setup(&f);
+    let st = &f.c.states;
+    let cells = sf_model_gen::v6::structures::states::break_cells(&set, false);
+    let lvl = set.roof_level();
+    assert_eq!(cells.len(), 16);
+    assert_eq!(cells.iter().filter(|c| c.h.is_none()).count(), 2);
+    let mut hs: Vec<i32> = cells.iter().filter_map(|c| c.h).collect();
+    assert!(hs.iter().all(|&h| {
+        (lvl * st.heavy_jag_permille.0 / 1000..=lvl * st.heavy_jag_permille.1 / 1000).contains(&h)
+    }));
+    hs.sort_unstable();
+    hs.dedup();
+    assert!(hs.len() >= 8, "{hs:?}");
+    let (models, _) = painted();
+    let heavy = world(&models[4], 0);
+    let plaster = f.k.mat("arch_plaster");
+    let vols = (CONSTRUCTION_CENTER.build)(&ctx(&f, 0, 0, false)).volumes;
+    for t in heavy.iter().filter(|t| t.mat == plaster) {
+        let c = centroid(t);
+        if let Some(h) = sf_model_gen::v6::structures::states::break_height(&cells, &vols, c) {
+            assert!(t.v.iter().all(|p| p[1] <= h + 1), "{t:?} over {h}");
+        }
+    }
+    // The yard on the shipped file: east of the house nothing is cut (the standing leg of the fallen crane).
+    let crane_high = heavy
+        .iter()
+        .filter(|t| {
+            t.v.iter()
+                .all(|p| p[0] > 3000 && p[0] < 6000 && p[2] > -800 && p[2] < 6400)
+        })
+        .flat_map(|t| t.v.iter().map(|p| p[1]))
+        .max();
+    assert_eq!(crane_high, Some(6257));
 }
 
 /// A piece drawn into the structure is the piece the tests above count: the draped stack stands where the recipe puts it.
@@ -697,34 +805,34 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 /// The five committed files are what a fresh run writes, pinned by length and hash (a change of any number of the
-/// recipe, the pieces or the painter shows here and is re-pinned on purpose). The set is 22.3 MB in the repository.
+/// recipe, the pieces or the painter shows here and is re-pinned on purpose). The set is 23.1 MB in the repository.
 #[test]
 fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     const PINS: [(&str, usize, u64); 5] = [
         (
             "meridian_construction_center.glb",
-            4_967_148,
-            0x101f_ff46_4086_6be4,
+            5_111_060,
+            0x5505_7c38_b5c9_e808,
         ),
         (
             "meridian_construction_center_foundation.glb",
-            3_798_588,
-            0xe181_0fa2_ddb1_c431,
+            3_811_396,
+            0x989c_c40a_4872_8ed7,
         ),
         (
             "meridian_construction_center_scaffolding.glb",
-            4_096_952,
-            0x2d3d_5495_b192_2234,
+            4_129_260,
+            0x3e4d_a251_678f_f46c,
         ),
         (
             "meridian_construction_center_damaged.glb",
-            4_889_192,
-            0xb0a9_0afd_8908_1f71,
+            5_017_800,
+            0xc400_284a_1d77_a80c,
         ),
         (
             "meridian_construction_center_heavily_damaged.glb",
-            4_581_512,
-            0xedeb_05ae_6d40_e4e3,
+            4_982_528,
+            0x5e5d_a4a7_6b90_d4fb,
         ),
     ];
     let (_, p) = painted();
@@ -767,5 +875,23 @@ fn the_roof_tarps_are_team_colour_on_a_roof_only() {
             "LOD{lod}: {}",
             top(&models[2], lod)
         );
+    }
+}
+
+/// Every state has the same ground extent at every level (the corner marks on the footprint's corners), so the game,
+/// which fits each file to the footprint on its own, draws all five at the same scale.
+#[test]
+fn every_state_has_the_footprint_as_its_ground_extent() {
+    let (models, _) = painted();
+    for m in models {
+        for lod in 0..3 {
+            let (lo, hi) = bounds(&world(m, lod));
+            assert_eq!(
+                ([lo[0], lo[2]], [hi[0], hi[2]]),
+                ([-8000, -8000], [8000, 8000]),
+                "{} LOD{lod}",
+                m.stem
+            );
+        }
     }
 }

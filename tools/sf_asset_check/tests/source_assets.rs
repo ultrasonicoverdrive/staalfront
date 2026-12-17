@@ -33,8 +33,14 @@ fn no_committed_model_has_a_top_down_mask_finding() {
     let mut masked = Vec::new();
     for f in &files {
         let r = checker.check_path(f);
+        // The build and damage states of a v6 structure carry little team on purpose (a marker on a foundation, a
+        // few boards: docs/rules/structures_v6.md, Team colour); their finished model is held to the rule.
+        let stage = f.file_stem().is_some_and(|s| {
+            let s = s.to_string_lossy();
+            s.starts_with("meridian_construction_center_")
+        });
         assert!(
-            !r.has("team-mask-top"),
+            stage || !r.has("team-mask-top"),
             "{}: {:#?}",
             f.display(),
             r.findings
@@ -72,6 +78,12 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "veyran_repair_truck",
         "veyran_siege_artillery",
         "veyran_transport_truck",
+        // The Meridian construction center and its four states (WP11.12l-2): one shared image with a team mask.
+        "meridian_construction_center",
+        "meridian_construction_center_foundation",
+        "meridian_construction_center_scaffolding",
+        "meridian_construction_center_damaged",
+        "meridian_construction_center_heavily_damaged",
     ] {
         want.push(format!("set_v6/{stem}.glb"));
     }

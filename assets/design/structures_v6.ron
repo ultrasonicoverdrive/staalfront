@@ -31,10 +31,10 @@
     // The records (kind of unit_defs.ron), their footprint in cells, the team share the recipe fills to, how the
     // foundation is laid, and the triangle aim per level (under the kit's building budget 8000/2400/500).
     records: [
-        (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 90, foundation: Slab, tris: (6100, 2350, 460)),
-        (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 160, foundation: Earthwork, tris: (4700, 1700, 400)),
-        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 150, foundation: Earthwork, tris: (4600, 1700, 400)),
-        (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 160, foundation: Slab, tris: (4500, 1600, 380)),
+        (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 90, foundation: Slab, tris: (7000, 2400, 500)),
+        (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 100, foundation: Earthwork, tris: (4700, 1700, 400)),
+        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 100, foundation: Earthwork, tris: (4600, 1700, 400)),
+        (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 100, foundation: Slab, tris: (4500, 1600, 380)),
     ],
     states: (
         // The foundation: a concrete slab or a graded earth pad this high, inset this far from the footprint edge.
@@ -138,7 +138,7 @@
         porch_mm: (1900, 1100, 2750, 2350),
         bricks_mm: [(-4500, 250, 650, 900), (2400, 300, 550, 800), (850, 3300, 1200, 650), (-2500, 2500, 600, 500)],
         // Worn earth over the apron edge: how far it reaches onto the apron and out past it.
-        dirt_mm: (450, 900),
+        dirt_mm: (450, 380),
     ),
     paint: (
         // The one image the finished model and its four states share (the props painter, its AO and layers).

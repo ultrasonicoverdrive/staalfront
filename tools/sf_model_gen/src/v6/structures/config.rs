@@ -353,7 +353,12 @@ impl Config {
         let (lo, hi) = c.team.band_permille;
         within("team.band_permille.0", lo.into(), 50, 500);
         within("team.band_permille.1", hi.into(), i64::from(lo) + 1, 500);
-        within("team.floor_permille", c.team.floor_permille.into(), 1, i64::from(lo));
+        within(
+            "team.floor_permille",
+            c.team.floor_permille.into(),
+            1,
+            i64::from(lo),
+        );
         within("team.panel_cap_mm", c.team.panel_cap_mm.into(), 200, 4000);
         let s = &c.states;
         within("states.slab_mm", s.slab_mm.into(), 50, 1000);

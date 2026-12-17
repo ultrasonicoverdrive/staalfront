@@ -394,6 +394,25 @@ pub fn tank(k: &ArchConfig, t: &Tank, lod: Lod, paint: Mat) -> Mesh {
         }
     }
     if lod.0 == 0 {
+        // Two stiffening bands round the drum and a dark drain valve under it.
+        for s in [-1, 1] {
+            let x = s * half * 45 / 100;
+            m.add(tube(
+                [x - 50, y, 0],
+                [x + 50, y, 0],
+                t.radius_mm + 22,
+                t.radius_mm + 22,
+                sides,
+                steel,
+                PLAIN,
+            ));
+        }
+        m.add(block(
+            [half * 7 / 10 - 60, y - t.radius_mm - 120, -60],
+            [half * 7 / 10 + 60, y - t.radius_mm + 20, 60],
+            k.mat("arch_dark"),
+            PLAIN,
+        ));
         m.add(tube(
             [0, y + t.radius_mm - 30, 0],
             [0, y + t.radius_mm + t.cap_mm, 0],
@@ -437,6 +456,39 @@ pub fn machine(k: &ArchConfig, p: &Machine, lod: Lod, paint: Mat) -> Mesh {
         k.mat("arch_steel"),
         PLAIN,
     ));
+    if lod.0 == 0 {
+        // A muffler on the exhaust, a filler cap on the roof and plate ribs on both ends.
+        let (ex, ez) = (-w * 6 / 10, -d / 3);
+        let top = p.skid_mm + h;
+        m.add(tube(
+            [ex, top + p.pipe_mm.0 / 3, ez],
+            [ex, top + p.pipe_mm.0 * 2 / 3, ez],
+            p.pipe_mm.1 * 2,
+            p.pipe_mm.1 * 2,
+            6,
+            k.mat("arch_dark"),
+            PLAIN,
+        ));
+        m.add(tube(
+            [w / 2, top, -d / 3],
+            [w / 2, top + 90, -d / 3],
+            90,
+            70,
+            6,
+            k.mat("arch_steel"),
+            PLAIN,
+        ));
+        for s in [-1, 1] {
+            for zz in [-d / 2, d / 2] {
+                m.add(block(
+                    [s * w - 25 * (1 - s) / 2, p.skid_mm + 40, zz - 40],
+                    [s * w + 25 * (1 + s) / 2, top - 40, zz + 40],
+                    paint,
+                    PLAIN,
+                ));
+            }
+        }
+    }
     let slots = if lod.0 == 0 { p.vents } else { 1 };
     for i in 0..slots {
         let x = -w + (2 * w) * (2 * i + 1) / (2 * slots);

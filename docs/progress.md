@@ -4862,6 +4862,9 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
   coincident triangles and per owner. Rules, measured numbers and gaps: `docs/rules/structures_v6.md`. Tests:
   `tools/sf_model_gen/tests/structures_center.rs`, `crates/sf_render/tests/structure_upload.rs`.
 * Five states upload one 2048 image (measured). 22.3 MB of glb. Look gaps are listed in the rules file, not closed.
+* Look round: muted team colour (band 50-150, aim 90; banner, roof tarps, awning bay, thin edge lines; foundation one
+  marker), jagged heavy break inside the shells only (yard uncut), porch, bricks, sandbags, missing tiles, awning,
+  worn earth edges, generator and tank detail, equal ground extent of the five files. 23.1 MB of glb.
 
 ### WP11.12l-1: cloth pieces, canvas folds, concrete and plate layers (17-12-2026)
 * **What.** `v6/structures/cloth.rs`: `spans`, `draped_stack`, `canvas_hut`, `flap`; painter: `canvas.fold_*`, new layers

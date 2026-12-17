@@ -421,10 +421,10 @@ impl Spot {
             }
             Spot::Band {
                 plane, depth, area, ..
-            } => t
-                .v
-                .iter()
-                .any(|&p| inside(area, p) && p[1] > plane.height_at(p[0], p[2]) - depth),
+            } => {
+                t.v.iter()
+                    .any(|&p| inside(area, p) && p[1] > plane.height_at(p[0], p[2]) - depth)
+            }
         }
     }
 }

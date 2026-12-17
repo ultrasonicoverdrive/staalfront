@@ -66,13 +66,14 @@ fn the_shipped_file_has_these_numbers() {
             ("st_plate", [98, 110, 124], "plate"),
             ("st_plate_dark", [68, 78, 90], "plate"),
             ("st_trim", [126, 54, 50], "plain"),
-            ("st_olive", [88, 94, 70], "metal"),
+            ("st_olive", [88, 94, 70], "plate"),
         ]
     );
     assert_eq!(
         c.team,
         TeamRules {
-            band_permille: (100, 300),
+            band_permille: (50, 150),
+            floor_permille: 2,
             panel_cap_mm: 1200
         }
     );
@@ -91,15 +92,15 @@ fn the_shipped_file_has_these_numbers() {
                 0,
                 "construction_center",
                 (4, 4),
-                180,
+                90,
                 Foundation::Slab,
-                (6100, 2350, 460)
+                (7000, 2400, 500)
             ),
             rec(
                 2,
                 "refinery",
                 (3, 4),
-                160,
+                100,
                 Foundation::Earthwork,
                 (4700, 1700, 400)
             ),
@@ -107,7 +108,7 @@ fn the_shipped_file_has_these_numbers() {
                 3,
                 "barracks",
                 (2, 3),
-                150,
+                100,
                 Foundation::Earthwork,
                 (4600, 1700, 400)
             ),
@@ -115,7 +116,7 @@ fn the_shipped_file_has_these_numbers() {
                 4,
                 "vehicle_factory",
                 (3, 4),
-                160,
+                100,
                 Foundation::Slab,
                 (4500, 1600, 380)
             ),
@@ -128,14 +129,15 @@ fn the_shipped_file_has_these_numbers() {
             earthwork_mm: 220,
             inset_mm: 250,
             scaffold_cut_permille: 600,
-            heavy_cut_permille: 500,
-            heavy_rise_permille: 160,
+            heavy_cells: (4, 2),
+            heavy_jag_permille: (350, 900),
             ruin_cut_permille: 250,
             cap_mm: 260,
             soot_permille: 300,
             char_permille: 110,
             scar_reach_permille: 2200,
             break_band_mm: 900,
+            break_soot_permille: 520,
             debris_damaged: (6, 2, 0),
             debris_heavy: (10, 4, 1),
         }
@@ -162,12 +164,12 @@ fn a_bad_file_is_refused_with_the_field_named() {
     for (from, to, field) in [
         ("cell_mm: 4000", "cell_mm: 40", "cell_mm"),
         (
-            "band_permille: (100, 300)",
-            "band_permille: (100, 90)",
+            "band_permille: (50, 150)",
+            "band_permille: (50, 40)",
             "team.band_permille.1",
         ),
         (
-            "team_aim_permille: 180",
+            "team_aim_permille: 90",
             "team_aim_permille: 400",
             "team_aim_permille",
         ),
@@ -194,7 +196,7 @@ fn a_bad_file_is_refused_with_the_field_named() {
         ("side: 2048", "side: 3000", "paint.side"),
         ("surface: \"earth\"", "surface: \"lava\"", "surface `lava`"),
         (
-            "tris: (6100, 2350, 460)",
+            "tris: (7000, 2400, 500)",
             "tris: (9000, 2000, 420)",
             "construction_center",
         ),
@@ -206,11 +208,12 @@ fn a_bad_file_is_refused_with_the_field_named() {
 }
 
 #[test]
-fn every_state_keeps_the_team_share_in_the_band_at_every_level() {
+fn the_finished_model_keeps_the_band_and_every_state_the_floor_at_every_level() {
     let f = fixture();
     let set = setup(&f);
     let team = f.pal.team();
     let (lo, hi) = f.c.team.band_permille;
+    let floor = f.c.team.floor_permille;
     for state in [
         State::Finished,
         State::Foundation,
@@ -222,8 +225,9 @@ fn every_state_keeps_the_team_share_in_the_band_at_every_level() {
         let m = derive(&set, state);
         for lod in 0..3 {
             let s = team_share(&tris(&m, lod), team, 400);
+            let low = if state == State::Finished { lo } else { floor };
             assert!(
-                (lo..=hi).contains(&s),
+                (low..=hi).contains(&s),
                 "{} LOD{lod}: team {s} per mille",
                 m.stem
             );
@@ -341,13 +345,20 @@ fn the_scaffolding_and_the_breaks_stand_at_their_heights() {
             .all(|t| t.v.iter().all(|p| p[1] <= rc))
     );
     let heavy = derive(&set, State::Heavy);
-    let hc = roof * st.heavy_cut_permille / 1000;
-    let rise = (st.heavy_rise_permille * 3400 / 1000) + 1;
+    // The probe has no volumes of its own: it breaks off level, one cell, at the mean of the jag (the jag itself is
+    // tested on the construction center, structures_center.rs).
+    let cells = sf_model_gen::v6::structures::states::break_cells(&set, false);
+    let lvl = set.roof_level();
+    assert_eq!(cells.len(), 1);
+    let h = cells[0].h.expect("cut");
+    assert!(
+        (lvl * st.heavy_jag_permille.0 / 1000..=lvl * st.heavy_jag_permille.1 / 1000).contains(&h)
+    );
     assert!(
         tris(&heavy, 0)
             .iter()
             .filter(|t| t.mat == plaster)
-            .all(|t| t.v.iter().all(|p| p[1] <= hc + rise))
+            .all(|t| t.v.iter().all(|p| p[1] <= h))
     );
     // The cut walls are capped in the heavy state and the ruin: plaster faces up at the break.
     for m in [&sc, &heavy, &ruin] {
@@ -451,10 +462,13 @@ fn soot_is_painted_into_the_damaged_files_own_texels() {
             v.into_iter()
                 .map(|s| match s {
                     Spot::Ball { c, r, .. } => Spot::Ball { c, r, tone: 1000 },
-                    Spot::Band { plane, depth, .. } => Spot::Band {
+                    Spot::Band {
+                        plane, depth, area, ..
+                    } => Spot::Band {
                         plane,
                         depth,
                         tone: 1000,
+                        area,
                     },
                 })
                 .collect()
@@ -604,18 +618,31 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
     // one node gives the old list).
     // (l1: the two `lod-size` warnings of l0 are gone: the scaffolding keeps its poles at level 2, so it is as high at
     // every level, and the heavily damaged state's caps are 400 wide and found from the hull's middle.)
+    // 11.12l-2 look round: the muted team rule (aim 100, build and damage states a quarter of it) puts the shared
+    // image's mask under the checker's 3 % (`team-mask`) and the build and broken states under its 5 % top-down share
+    // (`team-mask-top`) on purpose.
     assert_eq!(
         rules,
         [
+            "meridian_barracks team-mask",
             "meridian_barracks ground",
             "meridian_barracks ground",
             "meridian_barracks_foundation team-mask-top",
             "meridian_barracks_foundation team-mask-top",
             "meridian_barracks_foundation team-mask-top",
+            "meridian_barracks_foundation team-mask",
+            "meridian_barracks_scaffolding team-mask-top",
+            "meridian_barracks_scaffolding team-mask-top",
+            "meridian_barracks_scaffolding team-mask-top",
+            "meridian_barracks_scaffolding team-mask",
             "meridian_barracks_scaffolding ground",
             "meridian_barracks_scaffolding ground",
             "meridian_barracks_damaged ground",
             "meridian_barracks_damaged ground",
+            "meridian_barracks_heavily_damaged team-mask-top",
+            "meridian_barracks_heavily_damaged team-mask-top",
+            "meridian_barracks_heavily_damaged team-mask-top",
+            "meridian_barracks_heavily_damaged team-mask",
             "meridian_barracks_heavily_damaged ground",
             "meridian_barracks_heavily_damaged ground",
         ]

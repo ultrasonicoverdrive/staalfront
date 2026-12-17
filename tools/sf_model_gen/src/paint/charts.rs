@@ -222,8 +222,8 @@ fn components(tris: &[usize], uv: &[[[i32; 2]; 3]], v: &[[P; 3]]) -> Vec<Comp> {
         }
         i
     }
-    // Triangles that coincide (the same three corners, same direction: a shared structure triangle and its twin charted
-    // for one state alone, WP11.12l-2) are never one component: a copy number keeps their corners apart, so each twin
+    // Triangles that coincide (the same three corners in any order, so either direction: a shared structure triangle
+    // and its twin charted for one state alone, WP11.12l-2; the corners are sorted before they are compared) are never one component: a copy number keeps their corners apart, so each twin
     // has its own chart and a texel is painted by one triangle only.
     let mut seen: BTreeMap<[P; 3], usize> = BTreeMap::new();
     let copy: Vec<usize> = tris

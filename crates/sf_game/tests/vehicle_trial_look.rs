@@ -46,6 +46,18 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
     // The props (WP11.12o) are told apart by their prefix, as in the lib test
     // `runner::anim_tests::the_default_game_draws_exactly_the_painted_vehicles_textured`; their names are
     // checked against the model files of `prop_looks.ron` instead of a third copy of the list.
+    // The construction center's states (WP11.12l-2) are structures, not vehicles: split off as in anim_tests.
+    let (centre, names): (Vec<&str>, Vec<&str>) = names
+        .iter()
+        .partition(|n| n.starts_with("meridian_construction_center"));
+    assert_eq!(
+        centre,
+        [
+            "meridian_construction_center",
+            "meridian_construction_center_damaged",
+            "meridian_construction_center_heavily_damaged",
+        ]
+    );
     let (props, vehicles): (Vec<&str>, Vec<&str>) =
         names.iter().partition(|n| n.starts_with("neutral_prop_"));
     let stems: Vec<String> = sf_game::prop_looks::PropLooks::shipped()

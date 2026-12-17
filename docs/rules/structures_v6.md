@@ -28,7 +28,7 @@ One cell is 4000 mm.
 | foundation | no recipe body | a concrete slab with formwork and rebar, or a graded earth pad with pegs and string lines; setting-out stripes as team; anchors on the ground |
 | scaffolding | wear 0, bare | cut level at `scaffold_cut_permille` of the finished roof level, cut walls capped; poles (level 2 keeps the four corner poles, so the scaffold is as high at every level), one ledger (near only), planks; toe boards as team; no lamps |
 | damaged | wear 1 | soot round every scar (`scar_reach_permille` of its radius, char at the centre); team there burnt (`arch_dark`); debris round the hull; lamps kept |
-| heavily damaged | wear 2 | cut along a slanted plane at `heavy_cut_permille` rising `heavy_rise_permille` (the side from the stem's hash), capped; a soot band `break_band_mm` deep under the break; rubble inside; fallen team boards on the rubble; lamps dropped |
+| heavily damaged | wear 2 | broken off jagged inside the volumes only (`states::break_cells`: every volume in `heavy_cells` cells, each at its own hashed height between the `heavy_jag_permille` shares of the roof level, the first cell of the first volume keeping its roof; the yard is not cut), capped; a soot band `break_band_mm` deep under each cell's break (`break_soot_permille`, inside the cell only); rubble inside; fallen team boards on the rubble; lamps dropped |
 | ruin (API only) | wear 2 | as heavily damaged, cut level at `ruin_cut_permille`; not written to the set (11.14l) |
 
 The roof level is the height under which half of the top-down area of the upward faces above 100 mm lies.
@@ -47,8 +47,13 @@ written as `COLOR_0` = tone / 1000 (`soot_permille`); the engine multiplies it i
 
 ## Team colour
 
-- Each record has an aim (`team_aim_permille`, 150-180); every state of every structure, at every level, must land in
-  `team.band_permille` (100-300) of the top-down view (highest triangle per pixel).
+- Each record has an aim (`team_aim_permille`, 90-100); the finished model of every structure, at every level, must land
+  in `team.band_permille` (50-150) of the top-down view (highest triangle per pixel). Every other state keeps at least
+  `team.floor_permille` (2: one marker on a foundation) and at most the band's top; the fit fills the finished and the
+  damaged state to the aim, the others to a quarter of it. (Re-pinned in the 11.12l-2 look round, decision Tijmen: muted
+  team colour, a modest share; the old band 100-300 with aims 150-180 forced large saturated panels.)
+- Every state file carries four small flat earth marks on the footprint's corners (`states::corner_marks`), so all five
+  have the same ground extent and the game fits them to the footprint at the same scale.
 - No connected team panel (triangles that share a corner) is wider than `team.panel_cap_mm` (1200) in its narrower
   direction.
 - The painter paints a `team` surface as the team mask: alpha 0 over the material's grey, AO included. Every other
@@ -57,7 +62,7 @@ written as `COLOR_0` = tone / 1000 (`soot_permille`); the engine multiplies it i
 ## The shared image
 
 The finished model and its four states are painted into **one** image: their levels are joined (a triangle with the
-same corners and material in several files is charted once), charted and painted with the props painter (AO, the
+same corners, in any order, and material in several files is charted once), charted and painted with the props painter (AO, the
 kit's layers, the team mask), and every file embeds the same PNG with its own texture coordinates. `paint.side` is
 2048.
 
@@ -104,7 +109,7 @@ Numbers: `pieces` and `construction_center` of `structures_v6.ron` (all RON, pin
 `st_olive`, the record `construction_center` (tris re-pinned 5700/2000/420 -> 6100/2350/460: the plan's numbers were a
 guess from before the kit; the wall with its windows and shutters costs 440 triangles at level 1). Code:
 `v6/structures/pieces.rs`, `construction_center.rs`. Tests: `tools/sf_model_gen/tests/structures_center.rs`
-(15 tests) and `crates/sf_render/tests/structure_upload.rs`. The plan file holds only a summary line for l2; this is the
+(18 tests) and `crates/sf_render/tests/structure_upload.rs`. The plan file holds only a summary line for l2; this is the
 construction center only (l3: factory and barracks, l4: refinery). Where the plan and the code differed, the code won.
 
 - **Pieces** (reusable, numbers in `pieces`): `gantry` (timber A-frame legs with rungs and diagonals, box girder with
@@ -114,9 +119,12 @@ construction center only (l3: factory and barracks, l4: refinery). Where the pla
   until each is a few blocks; triangle counts per level are pinned.
 - **The center**: a farmhouse (tile roof, dormers, chimney, windows, door) with a brick annex carrying the dish, a
   concrete apron, the gantry over a draped stack, the generator, the tank, the mast, crates, sandbag runs and two
-  floodlights. Team colour: five yard stripes on the apron and three tarps on the front roof slope, a tarp and a stripe
-  by turns. `bare` (the scaffolding) builds only the walls and the apron, so it has the stripes (setting-out marks) and no
-  tarps. Anchors: `light_flood_*`, `light_gantry`, `light_door`, `fx_steam_0`, `fx_smoke_0`.
+  floodlights. Team colour (look round): a banner on the front wall, three roof tarps on the front slope and two on the back, the
+  team bay of the awning, then thin worn edge lines on the apron, in that order until the aim. `bare` (the
+  scaffolding) builds only the walls and the apron, so it has edge lines and toe boards, no tarps. The look round also
+  gave the house a tiled porch roof on posts, bare brick patches, sandbag walls at the front base, missing tiles on the
+  whole roof, worn earth over the apron edges, an awning with crates and a table against the annex, and ribs, a
+  muffler, a filler cap and bands on the generator and the tank (`st_olive` is now a `plate` surface). Anchors: `light_flood_*`, `light_gantry`, `light_door`, `fx_steam_0`, `fx_smoke_0`.
 - **Harness additions**: `Built.roof_level` (the recipe's own value when the measured median is wrong: measured 4900,
   the recipe's 4400 puts the scaffolding's cut at 2640 mm, between the ground lintels and the first-floor sills),
   `Built.volumes` (debris and rubble go inside the boxes of the house and the annex, never in the yard) and
@@ -124,8 +132,8 @@ construction center only (l3: factory and barracks, l4: refinery). Where the pla
 - **Ambient occlusion** of a shared triangle is now cast against the geometry **all files that show it have**; a triangle
   charted for one file uses that file's whole level 0. The l0 rule (the first file that has it) left the shadows of the
   generator, the crates and the crane on the ground of the states that do not have them.
-- **Charts**: the atlas builder (`paint/charts.rs::components`) gives coincident triangles (same corners and direction: a
-  shared triangle and its soot twin of one state) a copy number, and `paint_set` gives every owner (shared, or one file
+- **Charts**: the atlas builder (`paint/charts.rs::components`) gives coincident triangles (the same corners in any
+  order, sorted before they are compared: a shared triangle and its soot twin of one state) a copy number, and `paint_set` gives every owner (shared, or one file
   alone) its own atlas node, so twins never share a chart and a coarser level's triangle picks its chart among its own
   node's. Without the node split a shared wall showed the heavy state's slanted soot band (the finished wall had a dark
   triangle; measured by clearing the heavy state's soot, the band was gone). The price: at 2048 texels the median density
@@ -133,7 +141,17 @@ construction center only (l3: factory and barracks, l4: refinery). Where the pla
 - **Image**: five files, one 2048 PNG (3.5 MB), joined triangles 11448 / 4855 / 1210, 22.3 MB of glb in the repository.
   The engine uploads it once (`structure_upload.rs`).
 
-Gaps (seen in `docs/screenshots/wp11.12l-2/`): seams and rivets are invisible at the concept camera (the plate layer has
+Literals still in `construction_center.rs` (not in RON, a gap for l3): the roof holes per wear, the window x positions
+and the first-floor offset 1900, the chimney drop 500, the dormer position (560 per mille, -120), the roof overhang
+400, the annex overhang 150, the stripe lift 18, the anchor offsets, the soot scars at the openings (wear 2), the dirt
+run lengths. The tarp lift and slope fractions moved to RON (`tarp_lift_mm`, `tarp_slope_permille`).
+
+Image sharing (not done): the loader refuses image URIs (`sf_render/src/glb.rs`). Smallest design: the writer emits
+`{"uri": "<stem>_basecolor.png"}` and writes the PNG once; `load_glb_file` passes a resolver for a bare `.png` name in
+the glb's own folder while `load_glb(bytes)` keeps refusing; plus `sf_asset_check::check_path`, the refusal tests,
+`docs/conventions.md`, LICENSES and the hash pins. More than about 100 lines over loader, writer and checker.
+
+Gaps before the look round (seen in `docs/screenshots/wp11.12l-2/`): seams and rivets are invisible at the concept camera (the plate layer has
 no big surface here); the heavily damaged house is nearly black (the soot band and ball reach); the cut walls are still
 straight capped slabs and the debris are v5-style chunks; the tarps are flat panels lifted off the slope, not cloth; the
 foundation state has the harness's many setting-out stripes; the generator and the tank are olive blocks without
