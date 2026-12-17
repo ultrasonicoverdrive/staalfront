@@ -122,13 +122,21 @@ stripes of at most 1.2 m (G-C1) and the node tree of the set v5 twin.
 * **Running gear.** The kit's wheel, sprocket, idler and roller are scaled by `gear_permille` of the unit's row (`geared`):
   800 (light tank, five road wheels), 700 (siege artillery, six), 600 (harvester, four). The track keeps its thickness.
 * **Light tank.** Hull deck at 1150 mm, a dome turret (Meridian, five rings) or a faceted one (Veyran, four rings of eight
-  corners) a little behind the middle, a mantlet, a single gun; the barrel node sits at x 1150 of the turret and the muzzle
-  anchor at x 2300 of the barrel (set v5: 1830). Drum, crates under a brown tarp, jerrycans and a bedroll on the deck.
+  corners) a little behind the middle, a mantlet, a single gun; round 2: the turret is about half the hull's length
+  (2600 mm, five rings / four faceted rings), the barrel node sits at x 1250, y 420 of the turret and the muzzle anchor at x
+  2300 of the barrel (set v5: 1830). Sloped glacis plate and fender lip, a rear drum each side, crates under a brown tarp,
+  bedroll, tool, tow cable on each fender, headlights, two exhausts, hatches, vision blocks of tinted glass; on the turret
+  bustle two ammunition crates, a tarp and a bedroll.
 * **Siege artillery.** A low casemate on the front deck (rounded or faceted) with the commander's cupola, hatch and machine
-  gun; the `turret` node is the gun mount on the rear deck (base disc, two cheeks, recoil tubes) and carries the barrel, axis
-  1150 mm above the mount, muzzle anchor at x 4000 of the barrel (set v5: 5500). Meridian has a railing and a plain spade,
-  Veyran an exhaust and a spiked spade.
-* **Harvester.** A narrow chassis between free tracks, a cab and bonnet at the front, an open bin behind (flaring walls, a
+  gun; the `turret` node is the gun mount on the rear deck (base disc, pedestal, two raked cheeks, sloped side shields, two
+  recoil cylinders under the barrel and two recuperators over it) and carries the barrel, axis 1450 mm above the mount, muzzle
+  brake at its end (RON `brake`; barrel end 3700 + brake 280 + 20 = muzzle anchor 4000), muzzle anchor at x 4000 of the barrel
+  (set v5: 5500). Casemate windows are tinted glass. Both have an exhaust stack, tow cable, headlights and a toothed spade
+  (Meridian teeth point down, Veyran's back); Meridian also has a railing.
+* **Harvester.** Meridian is a half-track truck as in its concept: rear tracks
+  (three road wheels), a front axle with two rubber tyres with the kit's `tyre_tread`, a cab with tinted glass windscreen
+  and side windows and a door, a bonnet with a grille and headlights. Veyran is tracked all along (as its concept) with a
+  sloped cab, a grille, two headlights and a scoop whose roller carries saw discs. Both: an open bin behind (flaring walls, a
   rim, brown ore inside: the walls are a loft, the inner walls the same loft with the winding turned), a scoop with teeth and
   a roller. `turret` and `barrel` are empty nodes as in set v5.
 * **In RON** (`units` in `model_paint_vehicle.ron`, by stem; `UnitLook`, checked on load): `gear_permille`, the barrel
@@ -138,21 +146,24 @@ stripes of at most 1.2 m (G-C1) and the node tree of the set v5 twin.
   bin wall. Every stripe 1 to 1200 mm wide, refused on load otherwise. The painter's `looks` (camo base, mask rule, wear) have
   a row per stem (8 now).
 * **Pinned** (`tests/tracked.rs`): the stems, kinds and styles; the node trees with positions and the muzzle anchors; the
-  triangles 3174 / 882 / 98 and 3062 / 814 / 122 (light tanks), 3284 / 976 / 206 and 3206 / 886 / 182 (artillery), 2608 / 842 /
-  128 and 2576 / 810 / 140 (harvesters) inside 4000 / 1200 / 300; team share 20 to 30 per cent at level 0 (0.234, 0.216,
-  0.222, 0.213, 0.225, 0.211) and 5 to 40 per cent in the others; the stripe widths; where a harvester roof stripe lies; brown
+  triangles 3824 / 998 / 116 and 3720 / 938 / 140 (light tanks), 3978 / 1182 / 260 and 3810 / 1082 / 236 (artillery),
+  3354 / 1062 / 234 and 3210 / 884 / 188 (harvesters) inside 4000 / 1200 / 300; team share 20 to 30 per cent at level 0
+  (values in the PR); the stripe lists of all six rows as literals and 5 to 40 per cent in the others; the stripe widths; where a harvester roof stripe lies; brown
   stowage; every number of the six unit rows as literals; the mapping from `gear_permille` to the wheel sizes (800 gives a
-  308 mm road wheel, 336 sprocket, 304 idler); the road wheels counted by the sheet measure (5, 5, 6, 6, 4, 4); the painter's
+  308 mm road wheel, 336 sprocket, 304 idler); the road wheels counted by the sheet measure (5, 5, 6, 6, 3, 4); the painter's
   look per stem; a bad row refused with its field named. `tests/design_sheets.rs`: the six sheets as literals and what the
   measure reads off the models. `tests/vehicles.rs`: the six files (length, FNV-1a) and the checker.
 * **Sheets** (`assets/design/sheets/<stem>.ron`, from the concept images by eye): light tank 100 : 56 : 46 (Meridian) and
   100 : 57 : 45 (Veyran), five wheels; siege artillery 100 : 49 : 43 and 100 : 48 : 42, six wheels, barrel 650 per mille;
-  harvester 100 : 46 : 46, four wheels, no turret and no barrel measured (the measure now returns no barrel length for a
+  harvester 100 : 46 : 46, four wheels (Meridian three, the half-track), no turret and no barrel measured (the measure now returns no barrel length for a
   barrel node without a mesh). The numbers are estimates from a three-quarter picture; where the first model was more than 5
   per cent off (the artillery's length with its spade, the harvester's width) the sheet and the model were both nudged to
   where the side-by-side looked right, so the sheet is a check on drift, not an independent measurement.
 
-Known gaps of the six: the harvester of the concept art is a wheeled truck with half tracks (Meridian); here both are fully
-tracked (the wheeled and half-track vehicles are WP11.12k). The artillery's gun cannot show its elevation. The windows of the
-harvester cab are dark boxes. The model files are the set's `unit_defs.ron` roles already (no record changes). Team stripes
-across the harvester's bin mouth are straps over an open bin, chosen to reach the 20 per cent share.
+Stripes (round 2): 350 mm wide at 500 mm pitch (150 mm gaps) over the deck, roof and flanks, plus a few on the skirt plates. The
+20 per cent top-down share (the rule of the heavy tank) and the checker's 25 per cent of the visible texels leave little room,
+so the stripes read as dense bands rather than a few narrow lines; the windows would have to move to make them thinner.
+Known gaps of the six: the artillery's gun cannot show its elevation. The cab windows are tinted glass panes (Meridian: the
+accent slot; Veyran: the darkened steel paint, because Veyran's accent is crimson). The model files are the set's
+`unit_defs.ron` roles already (no record changes). The Veyran concept's perforated muffler is simplified. Team stripes across
+the harvester's bin mouth are straps over an open bin, chosen to reach the 20 per cent share.

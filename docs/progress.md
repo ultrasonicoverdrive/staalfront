@@ -4554,3 +4554,5 @@ Status: built, in review. Stacked on WP11.12j (#230, the heavy tank look). `sf_s
   these six files; the other 10 files, the heavy tanks included, are byte for byte unchanged).
 * **Gaps.** The Meridian harvester of the concept is a wheeled half-track truck; here it is tracked (WP11.12k). The sheets are
   estimates from three-quarter pictures. Other gaps in `docs/rules/vehicle_kit.md`.
+
+- WP11.12j2 round 2 (17-12-2026): thinner team stripes (350 mm), bigger cast-dome light-tank turret with bustle stowage and glacis, siege artillery with raised mount, side shields, recoil cylinders, muzzle brake and toothed spade, Meridian harvester as a half-track truck with the kit's tyre tread, tinted glass windows, detail on all six. Gap: the 20 / 25 per cent mask windows keep the stripes dense.

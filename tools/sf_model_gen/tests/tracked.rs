@@ -93,13 +93,13 @@ fn every_model_keeps_the_node_tree_and_the_anchors_of_set_v5() {
                 Kind::LightTank => vec![
                     ("hull".into(), [0, 0, 0], 1),
                     ("turret".into(), [-100, 1150, 0], 1),
-                    ("barrel".into(), [1150, 380, 0], 1),
+                    ("barrel".into(), [1250, 420, 0], 1),
                     ("muzzle".into(), [2300, 0, 0], 0),
                 ],
                 Kind::SiegeArtillery => vec![
                     ("hull".into(), [0, 0, 0], 1),
                     ("turret".into(), [-1000, 1100, 0], 1),
-                    ("barrel".into(), [300, 1150, 0], 1),
+                    ("barrel".into(), [300, 1450, 0], 1),
                     ("muzzle".into(), [4000, 0, 0], 0),
                 ],
                 Kind::Harvester => vec![
@@ -124,12 +124,12 @@ fn every_model_keeps_the_node_tree_and_the_anchors_of_set_v5() {
 fn the_models_are_inside_the_triangle_budget_and_pinned() {
     let (b0, b1, b2) = kit().budget;
     let pins: [(&str, [usize; 3]); 6] = [
-        ("meridian_light_tank", [3174, 882, 98]),
-        ("veyran_light_tank", [3062, 814, 122]),
-        ("meridian_siege_artillery", [3284, 976, 206]),
-        ("veyran_siege_artillery", [3206, 886, 182]),
-        ("meridian_harvester", [2608, 842, 128]),
-        ("veyran_harvester", [2576, 810, 140]),
+        ("meridian_light_tank", [3824, 998, 116]),
+        ("veyran_light_tank", [3720, 938, 140]),
+        ("meridian_siege_artillery", [3978, 1182, 260]),
+        ("veyran_siege_artillery", [3810, 1082, 236]),
+        ("meridian_harvester", [3354, 1062, 234]),
+        ("veyran_harvester", [3210, 884, 188]),
     ];
     for (stem, want) in pins {
         let t = model(stem).triangles();
@@ -279,11 +279,11 @@ fn the_look_numbers_of_the_file_are_these() {
     );
     assert_eq!(
         row(&by("meridian_siege_artillery")),
-        (700, 16, (0, 0), 4000, 1450, 800)
+        (700, 16, (230, 280), 4000, 1450, 800)
     );
     assert_eq!(
         row(&by("veyran_siege_artillery")),
-        (700, 8, (0, 0), 4000, 1450, 800)
+        (700, 8, (240, 280), 4000, 1450, 800)
     );
     assert_eq!(
         row(&by("meridian_harvester")),
@@ -304,9 +304,9 @@ fn the_look_numbers_of_the_file_are_these() {
             (250, 0),
             (250, 1100),
             (165, 1160),
-            (165, 3200),
-            (205, 3260),
-            (205, 4000)
+            (165, 3000),
+            (205, 3060),
+            (205, 3700)
         ]
     );
     assert_eq!(
@@ -315,45 +315,128 @@ fn the_look_numbers_of_the_file_are_these() {
             (260, 0),
             (260, 1100),
             (185, 1160),
-            (185, 3300),
-            (215, 3360),
-            (215, 4000)
+            (185, 3100),
+            (215, 3160),
+            (215, 3700)
         ]
     );
     assert!(by("meridian_harvester").barrel.is_empty());
     assert!(by("veyran_harvester").barrel.is_empty());
-    assert_eq!(
-        by("meridian_light_tank").deck_stripes,
-        [(-2450, -2050), (-1950, -1650), (1050, 1500), (1850, 2150)]
-    );
-    assert_eq!(
-        by("veyran_light_tank").deck_stripes,
-        [(-2450, -1950), (-1900, -1550), (200, 650), (700, 1175)]
-    );
-    assert_eq!(
-        by("meridian_light_tank").roof_stripes,
-        [(-350, -50), (150, 450)]
-    );
-    assert_eq!(
-        by("meridian_light_tank").flank_stripes,
-        [(-450, -150), (50, 350)]
-    );
-    assert_eq!(
-        by("meridian_siege_artillery").deck_stripes,
-        [(-2700, -2250), (-2150, -1900)]
-    );
-    assert_eq!(
-        by("meridian_siege_artillery").roof_stripes,
-        [(350, 1000), (1050, 1650)]
-    );
-    assert_eq!(
-        by("meridian_harvester").deck_stripes,
-        [(-3050, -2750), (-1650, -1350), (-150, 150)]
-    );
-    assert_eq!(
-        by("meridian_harvester").roof_stripes,
-        [(450, 750), (850, 1150), (1750, 2100), (2300, 2650)]
-    );
+    // The thin stripes of every unit (deck, roof, flank), as the file has them.
+    type Row = (&'static str, &'static str, &'static [(i32, i32)]);
+    let stripes: [Row; 18] = [
+        (
+            "meridian_light_tank",
+            "deck_stripes",
+            &[
+                (-2500, -2110),
+                (-2000, -1610),
+                (800, 1190),
+                (1300, 1690),
+                (1800, 2190),
+            ],
+        ),
+        (
+            "meridian_light_tank",
+            "roof_stripes",
+            &[(-560, -210), (-60, 290)],
+        ),
+        (
+            "meridian_light_tank",
+            "flank_stripes",
+            &[(-520, -170), (-20, 330)],
+        ),
+        (
+            "veyran_light_tank",
+            "deck_stripes",
+            &[
+                (-2500, -2150),
+                (-2000, -1650),
+                (800, 1150),
+                (1300, 1650),
+                (1800, 2150),
+            ],
+        ),
+        (
+            "veyran_light_tank",
+            "roof_stripes",
+            &[(-700, -350), (-200, 150)],
+        ),
+        (
+            "veyran_light_tank",
+            "flank_stripes",
+            &[(-760, -410), (-260, 90), (240, 590)],
+        ),
+        (
+            "meridian_siege_artillery",
+            "deck_stripes",
+            &[(-2750, -2400), (-2250, -1900), (-1750, -1400)],
+        ),
+        (
+            "meridian_siege_artillery",
+            "roof_stripes",
+            &[(450, 800), (950, 1300), (1450, 1800), (1950, 2300)],
+        ),
+        (
+            "meridian_siege_artillery",
+            "flank_stripes",
+            &[(450, 800), (950, 1300), (1450, 1800), (1950, 2300)],
+        ),
+        (
+            "veyran_siege_artillery",
+            "deck_stripes",
+            &[(-2750, -2400), (-2250, -1900), (-1750, -1400)],
+        ),
+        (
+            "veyran_siege_artillery",
+            "roof_stripes",
+            &[(450, 800), (950, 1300), (1450, 1800), (1950, 2300)],
+        ),
+        (
+            "veyran_siege_artillery",
+            "flank_stripes",
+            &[(450, 800), (950, 1300), (1450, 1800), (1950, 2300)],
+        ),
+        (
+            "meridian_harvester",
+            "deck_stripes",
+            &[(-3050, -2700), (-1650, -1300), (-150, 200)],
+        ),
+        (
+            "meridian_harvester",
+            "roof_stripes",
+            &[(750, 1100), (1250, 1600), (1850, 2200), (2350, 2700)],
+        ),
+        (
+            "meridian_harvester",
+            "flank_stripes",
+            &[(-2300, -1950), (-1800, -1450), (-1300, -950), (-800, -450)],
+        ),
+        (
+            "veyran_harvester",
+            "deck_stripes",
+            &[(-3050, -2700), (-1650, -1300), (-150, 200)],
+        ),
+        (
+            "veyran_harvester",
+            "roof_stripes",
+            &[(350, 700), (850, 1200), (1850, 2200)],
+        ),
+        (
+            "veyran_harvester",
+            "flank_stripes",
+            &[(-2300, -1950), (-1800, -1450), (-1300, -950), (-800, -450)],
+        ),
+    ];
+    for (stem, field, want) in stripes {
+        let u = by(stem);
+        let got = match field {
+            "deck_stripes" => &u.deck_stripes,
+            "roof_stripes" => &u.roof_stripes,
+            _ => &u.flank_stripes,
+        };
+        assert_eq!(got.as_slice(), want, "{stem}.{field}");
+    }
 }
 
 /// The file's gear sizes reach the model: a size in permille of the kit's wheels, the sprocket, the idler and
@@ -393,7 +476,7 @@ fn the_running_gear_is_scaled_by_the_files_permille() {
 /// model by the sheet's measure (metal discs).
 #[test]
 fn the_road_wheels_are_counted_on_every_model() {
-    let want = [5, 5, 6, 6, 4, 4];
+    let want = [5, 5, 6, 6, 3, 4];
     for (stem, n) in STEMS.iter().zip(want) {
         let m = sf_model_gen::v6::sheet::measure(model(stem));
         assert_eq!(m.road_wheels, n, "{stem}");
@@ -439,7 +522,7 @@ fn a_bad_unit_look_is_refused_with_the_field_named() {
     let t = VEHICLE_RON;
     let err = |bad: String| VehicleConfig::parse(&bad).unwrap_err();
     // A stripe wider than 1.2 m (G-C1).
-    let e = err(replace(t, "(1050, 1500)", "(100, 1500)"));
+    let e = err(replace(t, "(-2500, -2110)", "(-2500, 100)"));
     assert!(e.contains("units.meridian_light_tank.deck_stripes"), "{e}");
     // A muzzle anchor that is not where barrel plus brake end.
     let e = err(replace(t, "muzzle_x: 2300,", "muzzle_x: 2400,"));
