@@ -10,12 +10,17 @@ Local runs test only what the change can break; CI still runs every test on ever
         every `.rs` file under a `tests/` directory belongs to a test target.
     python -I scripts/pick_tests.py [--base REF] [--also crate/target ...] [--run --slot a]
         Prints one `cargo test` line per crate, then every target it does NOT run (SKIPPED).
-        `--run` runs those lines through `scripts/cargo-slot.sh`.
+        `--run` runs those lines in the slot's target directory, with the same stale-build guard
+        as `scripts/cargo-slot.sh` (ported here: cargo is started from Python, never through bash,
+        so `--config` values with quotes reach cargo intact on Windows).
 
 Which crates count as touched (T) by a changed path:
   - a path under a package directory: that package;
   - root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`: every package;
   - `assets/**`: every package whose Rust sources contain the string `assets` (printed);
+  - `content/**`: every package whose Rust sources (tests included) contain `content/` (printed);
+  - a non-`.rs` file inside a package: that package, plus every package whose sources outside
+    `tests/` name it by its last two path parts;
   - `docs/**`, `*.md`, `.claude/**`, `.github/**`, `scripts/**`: no package, except a package
     whose sources outside `tests/` name a non-`.md` file by its last two path parts (outside
     comments), e.g. sf_look_preview names screenshots under docs/screenshots;
@@ -23,21 +28,35 @@ Which crates count as touched (T) by a changed path:
 R = the workspace packages that depend on T (normal, dev or build dependencies, transitively).
 Selected: for T and R the lib tests, the bin tests and every `fast` target; for T the doc tests
 (a separate command); any target whose own sources changed; any target whose sources name a
-changed file outside the packages by its last two path parts (`docs/bench/README.md` is read by
-sf_game `bench_scene` through `include_str!`); every `--also` target.
+changed non-`.rs` file by its last two path parts (`docs/bench/README.md` is read by sf_game
+`bench_scene` through `include_str!`), or, for a file under `content/` or inside a package, name
+its directory by its last two parts (`format!("content/missions/{m}.md")`, `tests/golden`);
+every `scan-tests` target when a `.rs` file under a `tests/` directory changed; the `pin`
+targets of a generator whose sources or generated assets (`assets/set_vN/`) changed; every
+`--also` target. When render inputs changed and `gpu`/`look` targets are skipped, a WARNING.
+
+Table flags (column `flags`, comma separated, or `-`):
+  timing      the sources call `.elapsed()` (checked);
+  cpu         CPU only although its sources name a GPU marker (e.g. in a doc comment): exempt
+              from the marker check, never tier gpu; needs a `why`;
+  scan-tests  reads the sources of every `tests/` directory: selected when any of them changes;
+  pin         "committed file equals a fresh generator run": selected when its generator or a
+              generated asset family it names changes, whatever its tier;
+  look        CPU test of the look (counted in the render-inputs warning with the gpu tier).
+Column `why`: required (not `-`) for a `long` row and for a `cpu` flag.
 """
 
 import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 
 TABLE = "scripts/test-tiers.tsv"
 TIERS = ("fast", "long", "gpu")
-FLAGS = ("-", "timing")
+FLAGS = ("timing", "cpu", "scan-tests", "pin", "look")
+HEADER = ["crate", "target", "tier", "flags", "why"]
 GPU_MARKERS = (
     "GpuOptions::software",
     "GpuOptions::test_hardware",
@@ -47,6 +66,9 @@ GPU_MARKERS = (
 TIMING_MARKER = ".elapsed()"
 ALL_PACKAGES_PATHS = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml")
 NO_CRATE_PREFIXES = ("docs/", ".claude/", ".github/", "scripts/")
+# Paths whose change can move a rendered picture (D6 of the #251 sweep).
+RENDER_PREFIXES = ("assets/shaders/", "crates/sf_render/src/")
+GENERATED_RE = re.compile(r"^assets/(set_v\d+)/")
 
 MOD_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", re.M)
 LINE_COMMENT_RE = re.compile(r"(^|\s)//.*$", re.M)
@@ -201,7 +223,8 @@ def load_metadata(root):
 
 
 def parse_table(text):
-    """Rows (crate, target, tier, flags, line number) and the format errors."""
+    """Rows (crate, target, tier, flags, why, line number) and the format errors; `flags` is a
+    tuple (empty for `-`)."""
     rows, errors = [], []
     header_seen = False
     for n, raw in enumerate(text.splitlines(), 1):
@@ -211,18 +234,26 @@ def parse_table(text):
         cols = line.split("\t")
         if not header_seen:
             header_seen = True
-            if cols != ["crate", "target", "tier", "flags"]:
-                errors.append(f"line {n}: header must be 'crate<TAB>target<TAB>tier<TAB>flags'")
+            if cols != HEADER:
+                errors.append(f"line {n}: header must be '" + "<TAB>".join(HEADER) + "'")
             continue
-        if len(cols) != 4:
-            errors.append(f"line {n}: expected 4 tab-separated columns, got {len(cols)}")
+        if len(cols) != len(HEADER):
+            errors.append(f"line {n}: expected {len(HEADER)} tab-separated columns, got {len(cols)}")
             continue
-        crate, target, tier, flags = cols
+        crate, target, tier, flag_text, why = cols
+        flags = () if flag_text == "-" else tuple(flag_text.split(","))
         if tier not in TIERS:
             errors.append(f"line {n}: {crate}/{target}: tier '{tier}' is not one of {TIERS}")
-        if flags not in FLAGS:
-            errors.append(f"line {n}: {crate}/{target}: flags '{flags}' is not one of {FLAGS}")
-        rows.append((crate, target, tier, flags, n))
+        for f in flags:
+            if f not in FLAGS:
+                errors.append(f"line {n}: {crate}/{target}: flag '{f}' is not one of {FLAGS}")
+        if tier == "long" and why.strip() in ("", "-"):
+            errors.append(f"line {n}: {crate}/{target}: a long row needs a reason in column 'why'")
+        if "cpu" in flags and why.strip() in ("", "-"):
+            errors.append(f"line {n}: {crate}/{target}: the 'cpu' flag needs a reason in column 'why'")
+        if "cpu" in flags and tier == "gpu":
+            errors.append(f"line {n}: {crate}/{target}: the 'cpu' flag cannot be tier gpu")
+        rows.append((crate, target, tier, flags, why, n))
     if not header_seen:
         errors.append("the table has no header line")
     return rows, errors
@@ -241,7 +272,7 @@ def check(ws, table_text):
     out = list(errors)
     actual = {(p, t): src for p, t, src in ws.test_targets()}
     seen = {}
-    for crate, target, tier, flags, n in rows:
+    for crate, target, tier, flags, _why, n in rows:
         key = (crate, target)
         if key in seen:
             out.append(f"line {n}: {crate}/{target} is listed twice (also line {seen[key]})")
@@ -251,18 +282,20 @@ def check(ws, table_text):
             out.append(f"line {n}: {crate}/{target} is not a test target of the workspace")
             continue
         gpu, timing = target_facts(ws, actual[key])
+        if "cpu" in flags:
+            gpu = False
         if gpu and tier != "gpu":
             out.append(f"line {n}: {crate}/{target} uses the GPU but is tier '{tier}' (want gpu)")
         if not gpu and tier == "gpu":
             out.append(f"line {n}: {crate}/{target} is tier gpu but its sources name no GPU marker")
-        if timing and flags != "timing":
+        if timing and "timing" not in flags:
             out.append(f"line {n}: {crate}/{target} calls .elapsed() but has no 'timing' flag")
-        if not timing and flags == "timing":
+        if not timing and "timing" in flags:
             out.append(f"line {n}: {crate}/{target} has the 'timing' flag but no .elapsed()")
     for key, src in actual.items():
         if key not in seen:
             gpu, timing = target_facts(ws, src)
-            row = "\t".join([key[0], key[1], "gpu" if gpu else "fast", "timing" if timing else "-"])
+            row = "\t".join([key[0], key[1], "gpu" if gpu else "fast", "timing" if timing else "-", "-"])
             out.append(f"missing row for {key[0]}/{key[1]} ({src}); suggested: {row}")
     out.extend(unreachable_test_files(ws))
     return out
@@ -286,14 +319,22 @@ def unreachable_test_files(ws):
 # ---------------------------------------------------------------- selection
 
 
-def assets_packages(ws):
+def packages_with(ws, needle, include_tests=False):
+    """Packages whose Rust sources contain `needle` (outside `tests/` unless `include_tests`)."""
     out = []
     for p in ws.packages:
+        tests_dir = posix_join(ws.dir[p], "tests") + "/"
         for f in ws.package_rs_files(p):
-            if "assets" in (ws.read(f) or ""):
+            if not include_tests and f.startswith(tests_dir):
+                continue
+            if needle in (ws.read(f) or ""):
                 out.append(p)
                 break
     return out
+
+
+def assets_packages(ws):
+    return packages_with(ws, "assets", include_tests=True)
 
 
 def packages_naming(ws, path):
@@ -312,12 +353,19 @@ def packages_naming(ws, path):
 def touched_packages(ws, paths):
     """(T, notes, warnings) for the changed paths."""
     touched, notes, warnings = set(), [], []
-    assets_users = None
+    assets_users = content_users = None
     for path in paths:
         path = path.replace("\\", "/")
         p = ws.package_of(path)
         if p:
             touched.add(p)
+            if not path.endswith(".rs") and os.path.basename(path) != "Cargo.toml":
+                # A fixture or golden of one package can be read by another (sf_data's lib tests
+                # read tools/sf_headless/tests/fixtures/normal_old.ron).
+                for q in packages_naming(ws, path):
+                    if q != p and q not in touched:
+                        touched.add(q)
+                        notes.append(f"{path}: named in the non-test sources of {q}")
         elif path in ALL_PACKAGES_PATHS or path.startswith(".cargo/"):
             touched.update(ws.packages)
             notes.append(f"{path}: build setup, every package")
@@ -326,6 +374,12 @@ def touched_packages(ws, paths):
                 assets_users = assets_packages(ws)
                 notes.append("assets/ changed: packages whose sources name 'assets': " + ", ".join(assets_users))
             touched.update(assets_users)
+        elif path.startswith("content/"):
+            # Read at run time, often through a built path (`format!("content/missions/{m}.md")`).
+            if content_users is None:
+                content_users = packages_with(ws, "content/", include_tests=True)
+                notes.append("content/ changed: packages whose sources name 'content/': " + ", ".join(content_users))
+            touched.update(content_users)
         elif path.endswith(".md") or path.startswith(NO_CRATE_PREFIXES):
             # A `.md` file is named in many assert messages and comments ("measured in
             # docs/rules/x.md") but read by no library; a test that reads one is found per target.
@@ -338,29 +392,66 @@ def touched_packages(ws, paths):
     return touched, notes, warnings
 
 
-def select(ws, rows, paths, also=()):
+def is_render_input(path, lock_diff):
+    if path.startswith(RENDER_PREFIXES):
+        return True
+    if path.startswith("assets/config/") and "_look" in os.path.basename(path):
+        return True
+    if path == "Cargo.lock":
+        # Unknown diff (--paths): assume it may move wgpu.
+        return lock_diff is None or "wgpu" in lock_diff
+    return False
+
+
+def pin_reason(ws, p, src, changed):
+    """Why a `pin` target must run: its generator's sources or a generated family it names changed."""
+    gen_src = posix_join(ws.dir[p], "src") + "/"
+    if any(c.startswith(gen_src) for c in changed):
+        return "its generator changed"
+    families = sorted({m.group(1) for c in changed for m in [GENERATED_RE.match(c)] if m})
+    if not families:
+        return None
+    text = "\n".join(ws.read(f) or "" for f in ws.sources(src))
+    named = [f for f in families if f in text]
+    if named:
+        return "generated " + ", ".join(named) + " changed"
+    return None
+
+
+def select(ws, rows, paths, also=(), lock_diff=None):
     """The plan: per package the cargo arguments, plus the skipped targets and the notes."""
-    tier = {(c, t): (tr, fl) for c, t, tr, fl, _ in rows}
-    touched, notes, warnings = touched_packages(ws, paths)
+    tier = {(c, t): (tr, fl) for c, t, tr, fl, _, _ in rows}
+    changed = sorted({p.replace("\\", "/") for p in paths})
+    touched, notes, warnings = touched_packages(ws, changed)
     rdeps = ws.reverse_deps(touched)
-    changed = {p.replace("\\", "/") for p in paths}
     also = set(also)
     known = {(p, t) for p, t, _ in ws.test_targets()}
     for a in sorted(also):
         if a not in known:
             raise SystemExit(f"--also {a[0]}/{a[1]}: no such test target")
-    outside = [p for p in changed if ws.package_of(p) is None]
+    named_files = [p for p in changed if not p.endswith(".rs")]
+    tests_rs = any(p.endswith(".rs") and ("/tests/" in p or p.startswith("tests/")) for p in changed)
+    pins = [(p, t, src) for p, t, src in ws.test_targets() if "pin" in tier.get((p, t), ("fast", ()))[1]]
+    # A generated family no pin target names (e.g. a new set_vN): every pin target runs.
+    families = {m.group(1) for c in changed for m in [GENERATED_RE.match(c)] if m}
+    unnamed = {
+        f for f in families if not any(f in "\n".join(ws.read(x) or "" for x in ws.sources(s)) for _, _, s in pins)
+    }
     chosen = set()
     reasons = {}
     for p, t, src in ws.test_targets():
-        tr = tier.get((p, t), ("fast", "-"))[0]
+        tr, fl = tier.get((p, t), ("fast", ()))
         why = None
         if (p, t) in also:
             why = "--also"
         elif any(f in changed for f in ws.sources(src)):
             why = "its sources changed"
-        elif names_changed_file(ws, src, outside):
+        elif names_changed_file(ws, src, named_files):
             why = "it names a changed file"
+        elif "scan-tests" in fl and tests_rs:
+            why = "a .rs file under tests/ changed"
+        elif "pin" in fl and (pin_reason(ws, p, src, changed) or unnamed):
+            why = pin_reason(ws, p, src, changed) or ("generated " + ", ".join(sorted(unnamed)) + " changed")
         elif tr == "fast" and (p in touched or p in rdeps):
             why = "fast"
         if why:
@@ -381,7 +472,20 @@ def select(ws, rows, paths, also=()):
             commands.append((p, args))
         if p in touched and ws.has_kind(p, "lib"):
             commands.append((p, ["--doc"]))
-    skipped = [(p, t, tier.get((p, t), ("fast", "-"))[0]) for p, t, _ in ws.test_targets() if (p, t) not in chosen]
+    skipped = [(p, t, tier.get((p, t), ("fast", ()))[0]) for p, t, _ in ws.test_targets() if (p, t) not in chosen]
+    render = [c for c in changed if is_render_input(c, lock_diff)]
+    if render:
+        look = [
+            f"{p}/{t}"
+            for p, t, tr in skipped
+            if tr == "gpu" or "look" in tier.get((p, t), ("fast", ()))[1]
+        ]
+        if look:
+            warnings.append(
+                f"render inputs changed ({', '.join(render[:3])}{', ...' if len(render) > 3 else ''}) and "
+                f"{len(look)} gpu/look targets are skipped: add --also crate/target for the WP's look "
+                "targets, or say in the PR body in one sentence why none"
+            )
     return {
         "touched": sorted(touched, key=ws.packages.index),
         "rdeps": sorted(rdeps, key=ws.packages.index),
@@ -395,13 +499,23 @@ def select(ws, rows, paths, also=()):
     }
 
 
-def names_changed_file(ws, src, outside):
-    """True when the target's sources name a changed file outside the packages, by its last two
-    path parts (e.g. `include_str!("../../../docs/bench/README.md")` names `bench/README.md`)."""
-    if not outside:
+def names_changed_file(ws, src, files):
+    """True when the target's sources name a changed non-`.rs` file by its last two path parts
+    (e.g. `include_str!("../../../docs/bench/README.md")` names `bench/README.md`), or, for a
+    file under `content/` or inside a package, name its directory by its last two parts (a path
+    built with `format!`, e.g. `content/missions/{m}.md` or `tests/golden`)."""
+    if not files:
         return False
     text = "\n".join(strip_comments(ws.read(f) or "") for f in ws.sources(src))
-    return any("/".join(p.split("/")[-2:]) in text for p in outside)
+    for p in files:
+        if "/".join(p.split("/")[-2:]) in text:
+            return True
+        parent = p.split("/")[:-1]
+        if len(parent) >= 2 and (p.startswith("content/") or ws.package_of(p)):
+            d = "/".join(parent[-2:])
+            if d + "/" in text or d + '"' in text:
+                return True
+    return False
 
 
 def strip_comments(text):
@@ -414,29 +528,55 @@ def cargo_line(package, args, jobs, configs=()):
     return ["cargo", "test"] + cfg + ["--no-fail-fast", "-j", str(jobs), "-p", package] + args
 
 
-def changed_paths(root, base):
-    def git(*a):
-        return subprocess.run(["git", *a], cwd=root, check=True, capture_output=True, text=True).stdout
+def git_out(root, *a):
+    return subprocess.run(["git", *a], cwd=root, check=True, capture_output=True).stdout.decode("utf-8")
 
-    mb = git("merge-base", "HEAD", base).strip()
-    paths = set(git("diff", "--name-only", mb).split())
-    paths.update(git("diff", "--name-only", "HEAD").split())
-    paths.update(git("ls-files", "-o", "--exclude-standard").split())
+
+def changed_paths(root, base):
+    """Changed paths since the merge base with `base`, plus uncommitted and untracked files. No
+    rename detection (a file moved out of crate A touches A too), NUL-separated (spaces)."""
+    mb = git_out(root, "merge-base", "HEAD", base).strip()
+    paths = set()
+    for args in (
+        ("diff", "--name-only", "--no-renames", "-z", mb),
+        ("diff", "--name-only", "--no-renames", "-z", "HEAD"),
+        ("ls-files", "-o", "--exclude-standard", "-z"),
+    ):
+        paths.update(x for x in git_out(root, *args).split("\0") if x)
     return sorted(paths)
 
 
-def find_bash():
-    if os.environ.get("SF_BASH"):
-        return os.environ["SF_BASH"]
-    if os.name == "nt":
-        # Not C:\Windows\System32\bash.exe (WSL): the Git for Windows bash next to git.
-        git = shutil.which("git")
-        if git:
-            top = os.path.dirname(os.path.dirname(git))
-            cand = os.path.join(top, "bin", "bash.exe")
-            if os.path.exists(cand):
-                return cand
-    return "bash"
+def lock_diff_text(root, base):
+    mb = git_out(root, "merge-base", "HEAD", base).strip()
+    return git_out(root, "diff", mb, "--", "Cargo.lock")
+
+
+def slot_guard(root, slot, target_root=None, out=None):
+    """Python port of the guard in scripts/cargo-slot.sh: the slot's target directory, and when its
+    marker names another worktree, touch every tracked file first (cargo judges freshness by
+    mtime). Returns the target directory."""
+    out = out or sys.stdout
+    if not slot or re.search(r"[^A-Za-z0-9_-]", slot):
+        raise SystemExit(f"cargo-slot: bad slot name '{slot}'")
+    top = git_out(root, "rev-parse", "--show-toplevel").strip()
+    target_root = target_root or os.environ.get("SF_TARGET_ROOT", "C:/sf-target")
+    target = posix_join(target_root.replace("\\", "/").rstrip("/"), slot)
+    os.makedirs(target, exist_ok=True)
+    marker = os.path.join(target, ".sf-worktree")
+    last = ""
+    if os.path.exists(marker):
+        with open(marker, encoding="utf-8") as f:
+            last = f.read()
+    if last != top:
+        print(f"cargo-slot: slot {slot} ({target}) last used by '{last or 'nothing'}': touching the tracked files of {top}", file=out)
+        for rel in git_out(top, "ls-files", "-z").split("\0"):
+            if rel and os.path.exists(os.path.join(top, rel)):
+                os.utime(os.path.join(top, rel), None)
+        with open(marker, "w", encoding="utf-8", newline="") as f:
+            f.write(top)
+    else:
+        print(f"cargo-slot: slot {slot} ({target}), same worktree, no touch", file=out)
+    return target, top
 
 
 def print_plan(plan, jobs, out=None, configs=()):
@@ -469,8 +609,8 @@ def main(argv=None):
     ap.add_argument("--base", default="origin/join/look-v2", help="the PR's base branch")
     ap.add_argument("--also", action="append", default=[], metavar="CRATE/TARGET")
     ap.add_argument("--paths", nargs="*", help="use these changed paths instead of git")
-    ap.add_argument("--run", action="store_true", help="run the commands through scripts/cargo-slot.sh")
-    ap.add_argument("--slot", default=os.environ.get("SF_SLOT", "a"), help="cargo-slot.sh slot (a or b)")
+    ap.add_argument("--run", action="store_true", help="run the commands in the slot's target directory")
+    ap.add_argument("--slot", default=os.environ.get("SF_SLOT", "a"), help="builder slot (a or b): target directory $SF_TARGET_ROOT/<slot>")
     ap.add_argument("-j", "--jobs", type=int, default=2)
     ap.add_argument("--config", action="append", default=[], help="passed to cargo as --config (repeatable)")
     ap.add_argument("--metadata", help="read cargo metadata JSON from this file (tests)")
@@ -507,18 +647,21 @@ def main(argv=None):
             raise SystemExit(f"--also {s}: expected CRATE/TARGET")
         also.append(tuple(s.split("/", 1)))
     paths = a.paths if a.paths is not None else changed_paths(root, a.base)
-    plan = select(ws, rows, paths, also)
+    lock_diff = None
+    if a.paths is None and "Cargo.lock" in paths:
+        lock_diff = lock_diff_text(root, a.base)
+    plan = select(ws, rows, paths, also, lock_diff)
     print_plan(plan, a.jobs, configs=a.config)
     if not a.run or not plan["commands"]:
         return 0
-    bash = find_bash()
-    slot = os.path.join(root, "scripts", "cargo-slot.sh")
+    target, top = slot_guard(root, a.slot)
+    env = dict(os.environ, CARGO_TARGET_DIR=target)
     failed = []
     for p, args in plan["commands"]:
-        cmd = [bash, slot, a.slot] + cargo_line(p, args, a.jobs, a.config)[1:]
-        print("+ scripts/cargo-slot.sh " + " ".join(cmd[2:]), flush=True)
-        if subprocess.run(cmd, cwd=root).returncode != 0:
-            failed.append(" ".join(cargo_line(p, args, a.jobs, a.config)))
+        cmd = cargo_line(p, args, a.jobs, a.config)
+        print(f"+ CARGO_TARGET_DIR={target} " + " ".join(cmd), flush=True)
+        if subprocess.run(cmd, cwd=top, env=env).returncode != 0:
+            failed.append(" ".join(cmd))
     print_plan(plan, a.jobs, configs=a.config)
     if failed:
         print("FAILED:")

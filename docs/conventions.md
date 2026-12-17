@@ -24,8 +24,8 @@ CLAUDE.md or an agent file.
    acceptance criteria from PLAN.md and the relevant `docs/`.
 2. One work package per branch `wp/<number>-<name>`, always via PR
    (CLAUDE.md). The agent works in its own git worktree/branch, writes tests
-   first where possible, and runs `cargo fmt`, `clippy -D warnings`, `cargo test`
-   and headless scenarios.
+   first where possible, and runs `cargo fmt`, `clippy -D warnings`, the tests
+   `scripts/pick_tests.py` selects (section 4, "Test tiers") and headless scenarios.
 3. The agent opens a PR with: **what was done, how it was tested, what was
    deliberately not done.**
 4. **Review gate:** the `reviewer` agent checks out the PR, runs the checks itself,
@@ -76,9 +76,10 @@ commit or push rights.
 6. Game data in RON, not in code; adding a new unit means no Rust change.
 7. Document every non-obvious game rule in `docs/rules/`.
 
-The reviewer runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
-and `cargo test` (`.claude/agents/reviewer.md`); they must be green, and the WP's
-acceptance criteria demonstrably met.
+The reviewer runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+`python -I scripts/pick_tests.py --run --base <PR base>` plus `--also` for the PR's look targets, and reads
+CI for the rest (`.claude/agents/reviewer.md`); they must be green, and the WP's acceptance criteria
+demonstrably met.
 
 ## 5. Determinism in `sf_sim`
 
@@ -209,11 +210,19 @@ PLAN.md).
   `timing` flag (`.elapsed()` in its sources). Locally a builder runs `python -I scripts/pick_tests.py --run`,
   which runs the lib, bin and `fast` tests of the touched crates and of the crates that depend on them, the doc
   tests of the touched crates, every target whose own sources changed and every `--also crate/target`, and
-  prints the SKIPPED rest; `scripts/cargo-slot.sh` keeps one target directory per builder slot and touches the
-  worktree's files when the slot was last used by another worktree (cargo judges freshness by mtime). CI runs
-  every target on every PR (Linux) and every join/main push (Linux and Windows) and is the full-suite judge;
-  CI lint runs `pick_tests.py --check` (table complete, no stale rows, `gpu` and `timing` match the sources,
-  no unreachable file under `tests/`) and the picker's own tests.
+  prints the SKIPPED rest, with a WARNING when render inputs (shaders, `*_look.ron`, `sf_render/src`, a wgpu
+  bump) changed and gpu or `look` targets are skipped: then the builder adds `--also` for the WP's look targets
+  or says in the PR body in one sentence why none. Table flags `cpu`, `scan-tests`, `pin` and `look` and the
+  `why` column are explained in the table's header. `--run` (and `scripts/cargo-slot.sh` for other cargo
+  commands) keeps one target directory per builder slot and touches the worktree's files when the slot was last
+  used by another worktree (cargo judges freshness by mtime). A slot directory grows with every worktree
+  that used it (cargo keys workspace crates by path): delete `C:/sf-target/<slot>` when no builder is using it
+  and it passes about 30 GB, or at the end of a join. Builders run the pick; CI runs the full set on every PR
+  (Linux) and every join/main push (Linux and Windows). CI lint runs `pick_tests.py --check` (table complete,
+  no stale rows, `gpu` and `timing` match the sources, a `why` on every `long` row, no unreachable file under
+  `tests/`) and the picker's own tests: on Linux for a PR, on Linux and Windows for a push.
+- **Merge gate (WP0.10):** a join branch merges to main only when its latest push is green on Linux and
+  Windows in CI (the full set); a PR into a join merges after the review gate and a green PR run (Linux).
 - **Tools:** `proptest` for properties and `insta` for snapshots (PLAN.md §1.0);
   property tests for `sf_math` (WP0.2).
 - **Cross-OS:** CI checks every PR on Linux and Windows (§13).

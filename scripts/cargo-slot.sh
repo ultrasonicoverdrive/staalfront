@@ -14,6 +14,9 @@
 # stale code. So when the slot's marker names another worktree, every tracked file of this
 # worktree is touched first, which forces cargo to rebuild the workspace crates (incremental
 # compilation keeps that cheap); then the marker is rewritten.
+# `scripts/pick_tests.py --run` has the same guard in Python (`slot_guard`) and starts cargo
+# itself, because arguments passed through Git bash on Windows lose their inner quotes: change
+# both together.
 set -euo pipefail
 
 if [ $# -lt 2 ]; then
