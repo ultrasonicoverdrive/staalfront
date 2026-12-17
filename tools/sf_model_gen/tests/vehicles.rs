@@ -18,24 +18,24 @@ use sf_render::glb::{self, AxisConvention, LoadedModel};
 const PINS: [(&str, usize, u64); 16] = [
     (
         "meridian_amphibious_transport",
-        689_492,
-        0xce43_4ae1_3936_24a3,
+        687_132,
+        0x07d5_fe0b_f4ae_bea0,
     ),
     ("meridian_harvester", 745_036, 0xf688_7e56_1307_d59a),
-    ("meridian_heavy_tank", 784_156, 0xa327_2a65_31a2_dd68),
-    ("meridian_light_tank", 738_876, 0x3eac_d243_0c93_fc43),
+    ("meridian_heavy_tank", 781_132, 0xb303_215c_76dc_3776),
+    ("meridian_light_tank", 738_896, 0x70df_64fa_6ea6_41b9),
     ("meridian_light_transport", 616_116, 0xcd3b_73eb_c527_21a0),
     ("meridian_repair_truck", 693_428, 0x1d80_34d7_8350_6342),
     ("meridian_siege_artillery", 806_032, 0x55d4_5f66_d0a1_1589),
     ("neutral_ferry", 1_078_704, 0xa2d9_c948_9dae_af24),
     ("neutral_supply_truck", 612_924, 0xbcb9_7bfa_571b_e3cc),
-    ("veyran_gunboat", 1_198_576, 0x37ca_30db_b383_8ae7),
+    ("veyran_gunboat", 1_198_944, 0xe281_0c58_262a_90d5),
     ("veyran_harvester", 686_100, 0x2a94_a5c4_9e75_3614),
-    ("veyran_heavy_tank", 799_184, 0xfa7a_46d6_bc13_9d51),
-    ("veyran_light_tank", 733_336, 0xa77f_ff80_6f35_383e),
+    ("veyran_heavy_tank", 800_028, 0x5837_23a9_dde1_e305),
+    ("veyran_light_tank", 733_872, 0x2a88_42cc_fb43_4a3f),
     ("veyran_repair_truck", 689_212, 0x4894_1361_9abe_f9c8),
     ("veyran_siege_artillery", 783_272, 0x323a_484a_bb20_d908),
-    ("veyran_transport_truck", 713_296, 0xff48_5e63_3440_8afc),
+    ("veyran_transport_truck", 715_744, 0x2fdf_790c_1b1f_2067),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -191,6 +191,7 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
                         .then(|| sf_model_gen::v6::vessels::model(stem))
                 }),
         };
+        let is_kit = kit_model.is_some();
         let want = match kit_model {
             Some(m) => m
                 .triangles()
@@ -215,6 +216,14 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
         );
         if let Some(top) = f.mask_top_share.iter().flatten().copied().reduce(f64::max) {
             assert!(top <= 0.40, "{stem}: {top}");
+        }
+        // G-C1 (gate change of 17-12-2026, `docs/art-style.md`): the team mask of a kit vehicle is 10-18 % of the
+        // top-down view of LOD0, measured on the shipped file (the painted mask, grown into its border), not on
+        // the unpainted `team` geometry.
+        if is_kit && f.mask_share.is_some() {
+            let top = f.mask_top_share[0].unwrap_or_else(|| panic!("{stem}: LOD0 seen from above"));
+            println!("{stem}: team mask {top:.3} of the top-down view of LOD0");
+            assert!((0.10..=0.18).contains(&top), "{stem}: {top}");
         }
     }
 }
