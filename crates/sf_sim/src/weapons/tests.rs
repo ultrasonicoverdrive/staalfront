@@ -160,11 +160,21 @@ fn reach_is_measured_to_the_edge_and_both_ends_are_inclusive() {
     let at = |d: Fx| d.square();
     // A range of 4 reaches a middle 4 and a half away (the edge is 4 away) and not a hair farther.
     assert!(in_reach(&w, at(Fx::from_ratio(9, 2)), edge, Fx::ZERO));
-    assert!(!in_reach(&w, at(Fx::from_ratio(9, 2) + Fx::EPSILON), edge, Fx::ZERO));
+    assert!(!in_reach(
+        &w,
+        at(Fx::from_ratio(9, 2) + Fx::EPSILON),
+        edge,
+        Fx::ZERO
+    ));
     // A minimum of 2 does not reach a middle 2 and a half away or nearer, but exactly 2 and a half is out
     // of the minimum, since the edge is then 2 away.
     assert!(in_reach(&w, at(Fx::from_ratio(5, 2)), edge, Fx::ZERO));
-    assert!(!in_reach(&w, at(Fx::from_ratio(5, 2) - Fx::EPSILON), edge, Fx::ZERO));
+    assert!(!in_reach(
+        &w,
+        at(Fx::from_ratio(5, 2) - Fx::EPSILON),
+        edge,
+        Fx::ZERO
+    ));
     assert!(!in_reach(&w, at(Fx::ZERO), edge, Fx::ZERO));
     // No minimum: right on top of the target is in reach (it counts as aimed).
     assert!(in_reach(&stats(), at(Fx::ZERO), edge, Fx::ZERO));
@@ -176,11 +186,24 @@ fn reach_is_measured_to_the_edge_and_both_ends_are_inclusive() {
         ..stats()
     };
     let (edge, contact) = (Fx::from_ratio(4, 5), Fx::from_ratio(27, 20));
-    assert!(!in_reach(&short, at(Fx::from_ratio(27, 20)), edge, Fx::ZERO));
+    assert!(!in_reach(
+        &short,
+        at(Fx::from_ratio(27, 20)),
+        edge,
+        Fx::ZERO
+    ));
     assert!(in_reach(&short, at(Fx::from_ratio(27, 20)), edge, contact));
-    assert!(!in_reach(&short, at(Fx::from_ratio(27, 20) + Fx::EPSILON), edge, contact));
+    assert!(!in_reach(
+        &short,
+        at(Fx::from_ratio(27, 20) + Fx::EPSILON),
+        edge,
+        contact
+    ));
     assert_eq!(reach_to(Fx::HALF, edge, contact), contact);
-    assert_eq!(reach_to(Fx::from_int(4), edge, contact), Fx::from_int(4) + edge);
+    assert_eq!(
+        reach_to(Fx::from_int(4), edge, contact),
+        Fx::from_int(4) + edge
+    );
     assert!(!in_reach(&w, at(Fx::ZERO), Fx::HALF, Fx::from_int(3)));
 }
 

@@ -827,7 +827,7 @@ impl Harvest {
     /// takes the rest). WP11.12p round 4: the spots are spaced by the harvesters' collision body,
     /// so that two queued harvesters, or a queued one and one on the approach, do not stand on
     /// each other: the step between rows and a side gap other than 0 are at least the widest
-    /// harvester body rounded up (`body_cells`; 3 for the shipped harvester's 2.2, against the
+    /// harvester body rounded up (`body_cells`; 3 for the shipped harvester's eleven fifths, against the
     /// shipped step of 2).
     fn queue_point(&self, w: &World, d: &Dock, row: usize, minus: bool) -> Vec2 {
         let (dx, dy) = side_vector(d.side);

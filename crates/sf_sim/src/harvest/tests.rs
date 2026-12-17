@@ -537,10 +537,10 @@ fn queue_spots_lie_in_rows_beside_the_approach() {
 }
 
 /// WP11.12p round 4: the queue spots are spaced by the harvesters' collision body. With a body of
-/// 2.2 cells the shipped step of 2 put two queued harvesters on one side 2 cells apart, on top of
+/// eleven fifths of a cell the shipped step of 2 put two queued harvesters on one side 2 cells apart, on top of
 /// each other (measured in `harvest_screenshot`: a granted harvester took 270 ticks to get past the
 /// one queued at the next spot, and the leaving ones pushed a queued one into the approach). The
-/// step and the side gap become 3, the body rounded up; a side gap of 0 stays 0.
+/// step and the side gap become 3, the body rounded up; a side gap of zero stays zero.
 #[test]
 fn queue_spots_are_spaced_by_the_harvester_body() {
     let rules = HarvestRules {
@@ -575,7 +575,7 @@ fn queue_spots_are_spaced_by_the_harvester_body() {
             }
         }
     });
-    // A side gap of 0 (the rule of WP7.2) is left at 0.
+    // A side gap of zero (the rule of WP7.2) is left at zero.
     let mut w = stepped_with_body(
         HarvestRules {
             queue_gap: 0,

@@ -534,10 +534,14 @@ impl Targeting {
                     continue;
                 }
                 let d2 = (near.at - e.pos[i]).length_squared();
-                let Some(pick) = cx
-                    .arsenal
-                    .best_against(def, e.def[j], d2, near.radius, contact_of(e, i, j, cx.units), true)
-                else {
+                let Some(pick) = cx.arsenal.best_against(
+                    def,
+                    e.def[j],
+                    d2,
+                    near.radius,
+                    contact_of(e, i, j, cx.units),
+                    true,
+                ) else {
                     continue;
                 };
                 // WP8.2a: with the gate on, only what the scanner's owner can see is picked.
@@ -627,20 +631,22 @@ impl Targeting {
                 let edge = radius_of(e, j, cx.units);
                 let contact = contact_of(e, i, j, cx.units);
                 let d2 = (e.pos[j] - e.pos[i]).length_squared();
-                let (mode, pick) = if let Some(pick) =
-                    cx.arsenal.best_against(def, e.def[j], d2, edge, contact, true)
+                let (mode, pick) = if let Some(pick) = cx
+                    .arsenal
+                    .best_against(def, e.def[j], d2, edge, contact, true)
                 {
                     (0, pick)
                 } else if follow
-                    && let Some(pick) =
-                        cx.arsenal.best_against(def, e.def[j], d2, edge, contact, false)
+                    && let Some(pick) = cx
+                        .arsenal
+                        .best_against(def, e.def[j], d2, edge, contact, false)
                     && d2 > reach_to(pick.reach, edge, contact).square()
                     && d2 <= (reach_to(pick.reach, edge, contact) + cx.config.pursuit).square()
-                    {
-                        (1, pick)
-                    } else {
-                        continue;
-                    };
+                {
+                    (1, pick)
+                } else {
+                    continue;
+                };
                 let key = key_of(e, j, mode, pick.score, d2);
                 if best.is_none_or(|(b, _, _, _)| key < b) {
                     best = Some((key, j, mode == 1, pick.reach));

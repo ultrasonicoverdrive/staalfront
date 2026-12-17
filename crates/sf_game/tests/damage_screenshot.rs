@@ -808,7 +808,10 @@ fn a_structure_shot_up_shows_its_damaged_models_smoke_and_fire() {
         // another structure can be hurt too and smoke at its own anchors (measured in round 3: the Veyran
         // defence tower beside the Veyran plant, 10 puffs in these 40 ticks).
         let at_anchor = scene.fx.anchor_puffs_of(plant);
-        assert!(at_anchor > 0, "{faction}: the plant smoked at its anchors while it stood");
+        assert!(
+            at_anchor > 0,
+            "{faction}: the plant smoked at its anchors while it stood"
+        );
         let spawned = scene.fx.pool_stats().spawned;
         scene.order(enemy, &tanks, away);
         for _ in 0..40 {

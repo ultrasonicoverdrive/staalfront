@@ -1312,8 +1312,8 @@ pub(crate) fn in_reach(w: &WeaponStats, d2: Fx, edge: Fx, contact: Fx) -> bool {
 /// The contact rule (WP11.12p round 4): how far from the middle of a target a weapon of range
 /// `range` reaches, middle to middle: its range plus the target's `edge` (half its `size`), or
 /// `contact` when that is farther, the distance at which the two collision bodies touch. A unit
-/// whose body is wider than its size (a harvester, `body` 2.2 against `size` 1.6) keeps a
-/// short-range attacker (a satchel charge, range 0.5) farther off than its range; touching it is
+/// whose body is wider than its size (a harvester, `body` eleven fifths against `size` three halves) keeps a
+/// short-range attacker (a satchel charge, range half a cell) farther off than its range; touching it is
 /// in reach. Arrival, the fire check and target choice all measure with this.
 pub(crate) fn reach_to(range: Fx, edge: Fx, contact: Fx) -> Fx {
     (range + edge).max(contact)

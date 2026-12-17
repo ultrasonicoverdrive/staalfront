@@ -4654,6 +4654,18 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   the size. With wide bodies the WP9.2a-2 staging rules give a worse exit spread than with them off (`ai_march.rs`). The repair
   truck's `repair_radius` is read by nothing in the sim, so there is no field repair to test. Owner decision (Tijmen,
   17-12-2026): the `m1_ai` goal-list bound of 12,200 is accepted (measured 12,097).
+* **Round 4 (17-12-2026).** **Contact rule** (decision of the orchestrator after the sweep): a weapon also reaches a target
+  whose collision body touches the shooter's (`weapons::reach_to`, used at the arrival of an attack or chase, the fire check
+  and target choice; the minimum range is unchanged). The demolition team rests 1.32 cells from a harvester, the contact
+  distance is 1.35, so its satchel charge hurts a harvester again (`vehicle_body_sizes.rs`); of the shipped weapons only the
+  satchel against the harvester is changed by it. **Queue spots spaced by the body:** the step between rows and a side gap
+  other than 0 are at least the widest harvester body rounded up (3 with 2.2; `harvest.ron` says 2). On the step of 2 a granted
+  harvester took 270 ticks to get past the one queued at the next spot and a leaving one pushed a queued one 0.4 cells off the
+  approach (`harvest_screenshot` was red on CI). With the old rule (`queue_gap: 0`) the queue gets two long, not three, over 9000
+  ticks; the test waits for two there. `damage_screenshot` counts anchor puffs for the dead plant alone
+  (`FxPlayer::anchor_puffs_of`), so the check runs in both passes. `save_sim_thread`: with the bodies the harvester dies on
+  tick 1122 instead of 1121, a tick on which the plant's repair is not waiting for money; the test now starts the tank on the
+  first of a few ticks that gives a save with every report. The `replay_tests`/`save_tests` race on one scratch folder is gone.
 
 ### WP0.9 note (16-12-2026)
 

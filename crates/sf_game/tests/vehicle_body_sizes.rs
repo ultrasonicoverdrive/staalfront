@@ -447,5 +447,8 @@ fn a_satchel_charge_reaches_a_heavy_tank_and_a_harvester() {
     println!("rest against the harvester: {rest:?}, reach {reach:?}, contact {contact:?}");
     assert!(rest > reach && rest <= contact, "harvester: {rest:?}");
     let (_, hit) = satchel_run(&defs, "harvester", true);
-    assert!(hit.is_some(), "the satchel reaches the harvester it touches");
+    assert!(
+        hit.is_some(),
+        "the satchel reaches the harvester it touches"
+    );
 }
