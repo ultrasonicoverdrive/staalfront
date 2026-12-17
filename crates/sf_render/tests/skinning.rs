@@ -826,8 +826,10 @@ fn the_skinned_path_mutes_the_team_colour_and_gets_the_hemisphere() {
         },
     );
     println!("muted: {grey:?}");
+    // Grey up to the tint of the default light (its sky is a little blue): no longer the blue of the
+    // team colour (b > 2 r unmuted, see the test above).
     assert!(
-        grey[0].abs_diff(grey[2]) <= 3 && grey[1].abs_diff(grey[2]) <= 3,
+        grey[2] <= grey[0] + 10 && grey[1] <= grey[0] + 10,
         "{grey:?}"
     );
     // No sun: sky S above, ground G below; the sideways face is lit half by each.
