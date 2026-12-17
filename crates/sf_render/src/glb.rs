@@ -50,9 +50,20 @@
 //! that takes the player colour (mask = `1 - alpha`, see [`crate::texture`]).
 //! The glTF way to say "alpha is not transparency" is `alphaMode` `OPAQUE`
 //! (the default, and what Blender writes unless the material blends); a
-//! texture with a non-opaque texel on a material with `alphaMode` `BLEND` or
-//! `MASK` is refused, because the file would then say two things at once.
+//! texture with a non-opaque texel on a material with `alphaMode` `BLEND`
+//! is refused, because the file would then say two things at once.
 //! Team vertices (the `team` material) never read the mask.
+//!
+//! # Cutout foliage (WP11.11g)
+//! A material with `alphaMode` `MASK` and a base-colour texture is **cutout**: the texture's
+//! alpha is coverage (not the team mask), texels below `alphaCutoff` (glTF default 0.5) are
+//! dropped, both faces are drawn (whatever `doubleSided` says) and the part is drawn by the
+//! cutout pipeline ([`MeshData::foliage`]). The cutoff must lie in the range of
+//! `assets/config/foliage_look.ron` (`cutout.cutoff_min..=cutoff_max`). **`COLOR_0` alpha is the
+//! sway weight**: 0 = the vertex stays (a trunk), 1 = it moves the full wind (a leaf tip); without
+//! `COLOR_0`, or with a `VEC3` one, the weight is 0. `COLOR_0` rgb still multiplies the colour as
+//! baked shading. A part is cutout or opaque-textured, not both (the alpha would mean two things),
+//! and a cutout part is rigid: a skin on it is refused.
 //!
 //! # Not supported (a clear [`GlbError`], never a panic)
 //! External or embedded-URI buffers and images (only the GLB `BIN` chunk),
@@ -1030,26 +1041,56 @@ impl Level {
                         ))
                     })?;
                     if texture.has_alpha()
-                        && material.alpha_mode() != gltf::material::AlphaMode::Opaque
+                        && material.alpha_mode() == gltf::material::AlphaMode::Blend
                     {
                         return Err(GlbError::Unsupported(format!(
                             "image {image} has transparent texels (its alpha channel is the team \
-                             mask) but material {:?} has alphaMode {}; set alphaMode to OPAQUE",
+                             mask) but material {:?} has alphaMode BLEND; set alphaMode to OPAQUE \
+                             (the team mask) or MASK (cutout foliage)",
                             material.name().unwrap_or("?"),
-                            match material.alpha_mode() {
-                                gltf::material::AlphaMode::Opaque => "OPAQUE",
-                                gltf::material::AlphaMode::Mask => "MASK",
-                                gltf::material::AlphaMode::Blend => "BLEND",
-                            }
                         )));
                     }
                     Some(texture)
                 }
             };
+            // Cutout foliage (WP11.11g): `alphaMode` MASK on a textured material.
+            let cutoff = if material.alpha_mode() == gltf::material::AlphaMode::Mask {
+                if texture.is_none() {
+                    return Err(GlbError::Unsupported(format!(
+                        "material {:?} has alphaMode MASK but no base-colour texture (cutout \
+                         needs the texture's alpha)",
+                        material.name().unwrap_or("?")
+                    )));
+                }
+                if team {
+                    return Err(GlbError::Unsupported(
+                        "alphaMode MASK on the team material".into(),
+                    ));
+                }
+                let cutoff = material.alpha_cutoff().unwrap_or(0.5);
+                let range = sf_data::foliage_look::FoliageLook::embedded().cutout;
+                if !(range.cutoff_min..=range.cutoff_max).contains(&cutoff) {
+                    return Err(GlbError::Unsupported(format!(
+                        "material {:?} has alphaCutoff {cutoff}, outside {} to {} \
+                         (assets/config/foliage_look.ron)",
+                        material.name().unwrap_or("?"),
+                        range.cutoff_min,
+                        range.cutoff_max
+                    )));
+                }
+                Some(cutoff)
+            } else {
+                None
+            };
             let reader = prim.reader(|buffer| match buffer.source() {
                 gltf::buffer::Source::Bin => blob,
                 gltf::buffer::Source::Uri(_) => None,
             });
+            if cutoff.is_some() && node.skin().is_some() {
+                return Err(GlbError::Unsupported(
+                    "a skin on a cutout (alphaMode MASK) part: foliage is rigid".into(),
+                ));
+            }
             let positions: Vec<[f32; 3]> = reader
                 .read_positions()
                 .ok_or_else(|| missing(&prim, gltf::Semantic::Positions, "POSITION"))?
@@ -1110,6 +1151,27 @@ impl Level {
                     "a texture coordinate is not finite".into(),
                 ));
             }
+            // The sway weight of cutout foliage: `COLOR_0` alpha, 0 without one.
+            let sway: Option<Vec<f32>> = match cutoff {
+                None => None,
+                Some(_) => Some(match reader.read_colors(0) {
+                    Some(c) => {
+                        let rgba: Vec<[f32; 4]> = c.into_rgba_f32().collect();
+                        if rgba.len() != positions.len() {
+                            return Err(GlbError::Invalid(
+                                "COLOR_0 and POSITION counts differ".into(),
+                            ));
+                        }
+                        // A VEC3 colour reads as alpha 1: only a VEC4 accessor carries a weight.
+                        if prim_colors_have_alpha(&prim) {
+                            rgba.iter().map(|c| c[3].clamp(0.0, 1.0)).collect()
+                        } else {
+                            vec![0.0; positions.len()]
+                        }
+                    }
+                    None => vec![0.0; positions.len()],
+                }),
+            };
             let skin = match node.skin() {
                 None => None,
                 Some(skin) => Some(read_vertex_skin(&prim, &reader, &skin, positions.len())?),
@@ -1118,6 +1180,26 @@ impl Level {
             // One base-colour texture per part (it is one mesh, one bind group). A part that has
             // one may also hold `team` primitives (the shader never textures team colour), but no
             // other untextured material: that would sample the texture at whatever UV it got.
+            // A part is cutout or opaque-textured, never both: the texture's alpha is the team mask
+            // in one and the coverage in the other.
+            if texture.is_some() {
+                let part_is_cutout = !out.foliage.is_empty();
+                let part_has_opaque_texture = out.texture.is_some() && !part_is_cutout;
+                if cutoff.is_some() && part_has_opaque_texture {
+                    return Err(GlbError::Unsupported(format!(
+                        "part {part_name}: a cutout (MASK) and an opaque textured material in one \
+                         part (the alpha channel would mean coverage and the team mask; split it \
+                         into parts)"
+                    )));
+                }
+                if cutoff.is_none() && part_is_cutout {
+                    return Err(GlbError::Unsupported(format!(
+                        "part {part_name}: a cutout (MASK) and an opaque textured material in one \
+                         part (the alpha channel would mean coverage and the team mask; split it \
+                         into parts)"
+                    )));
+                }
+            }
             match (&texture, &out.texture) {
                 (Some(t), Some(have)) if t != have => {
                     return Err(GlbError::Unsupported(format!(
@@ -1143,6 +1225,11 @@ impl Level {
                 }
                 _ => {}
             }
+            if cutoff.is_some() && out.foliage.is_empty() {
+                // The vertices already in the part (team ones) are not foliage.
+                out.foliage = vec![[0.0; 2]; out.vertices.len()];
+            }
+            let cutout_part = cutoff.is_some() || !out.foliage.is_empty();
             let textured_part = out.texture.is_some();
             let base = out.vertices.len() as u32;
             for (i, (p, n)) in positions.iter().zip(&normals).enumerate() {
@@ -1167,6 +1254,12 @@ impl Level {
                 });
                 if textured_part {
                     out.uvs.push(uvs.as_ref().map_or([0.0; 2], |u| u[i]));
+                }
+                if cutout_part {
+                    out.foliage.push(match (&sway, cutoff) {
+                        (Some(w), Some(c)) => [w[i], c],
+                        _ => [0.0; 2],
+                    });
                 }
                 if let Some(skin) = &skin {
                     out.skin.push(skin[i]);
@@ -1219,6 +1312,12 @@ impl Level {
 /// Default switch sizes between the levels of a glTF chain, in pixels (the
 /// test pack's `screenPixelMin`, the same as `units.ron`).
 pub const DEFAULT_SWITCH_PX: [f32; MAX_LODS - 1] = [60.0, 30.0, 15.0];
+
+/// Whether the primitive's `COLOR_0` accessor has an alpha channel (`VEC4`).
+fn prim_colors_have_alpha(prim: &gltf::Primitive<'_>) -> bool {
+    prim.get(&gltf::Semantic::Colors(0))
+        .is_some_and(|a| a.dimensions() == gltf::accessor::Dimensions::Vec4)
+}
 
 /// A set of loaded models as a [`ModelSet`]: model `i` is chain `i`, every
 /// (part, level) its own mesh id, so one draw call each. `switch_px` are the
@@ -1409,6 +1508,11 @@ pub mod writer {
         pub images: Vec<Image>,
         /// `(material, texture)`: the material's `baseColorTexture`.
         pub base_textures: Vec<(usize, usize)>,
+        /// `(material, alphaCutoff)`: the material is written `alphaMode` `MASK` (WP11.11g), with the
+        /// cutoff when given (glTF's default 0.5 otherwise).
+        pub masks: Vec<(usize, Option<f32>)>,
+        /// Materials written `alphaMode` `BLEND` (tests: refused).
+        pub blends: Vec<usize>,
     }
 
     fn list<T: std::fmt::Display>(v: impl IntoIterator<Item = T>) -> String {
@@ -1591,8 +1695,17 @@ pub mod writer {
                     .map_or(String::new(), |(_, t)| {
                         format!(",\"baseColorTexture\":{{\"index\":{t}}}")
                     });
+                let alpha = if let Some((_, cutoff)) = scene.masks.iter().find(|(mat, _)| *mat == m) {
+                    cutoff.map_or(",\"alphaMode\":\"MASK\"".to_string(), |c| {
+                        format!(",\"alphaMode\":\"MASK\",\"alphaCutoff\":{}", f(c))
+                    })
+                } else if scene.blends.contains(&m) {
+                    ",\"alphaMode\":\"BLEND\"".to_string()
+                } else {
+                    String::new()
+                };
                 format!(
-                    "{{\"name\":\"{name}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]{tex}}}}}",
+                    "{{\"name\":\"{name}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]{tex}}}{alpha}}}",
                     f(c[0]),
                     f(c[1]),
                     f(c[2])

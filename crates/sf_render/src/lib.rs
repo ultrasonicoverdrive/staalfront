@@ -52,6 +52,7 @@ pub mod cell_overlay;
 pub mod decal;
 pub mod effects;
 pub mod fog;
+pub mod foliage;
 pub mod frustum;
 pub mod glb;
 pub mod gpu;

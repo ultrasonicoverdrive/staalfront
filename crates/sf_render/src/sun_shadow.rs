@@ -180,6 +180,9 @@ pub struct SunShadowGpu {
     pub light_bind_group: wgpu::BindGroup,
     pub rigid: wgpu::RenderPipeline,
     pub skinned: wgpu::RenderPipeline,
+    /// The caster of cutout foliage (WP11.11g): `vs_cutout` and `fs_cutout_shadow`, so the shadow has
+    /// the holes of the leaf cards and sways with them.
+    pub cutout: wgpu::RenderPipeline,
 }
 
 /// The shadow map texture and its view (`size` x `size`; a 1 x 1 map stands in while shadows are off).
@@ -257,6 +260,53 @@ pub fn build_caster(
         }),
         multisample: wgpu::MultisampleState::default(),
         fragment: None,
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The caster of cutout foliage (WP11.11g): `vs_cutout` with a fragment stage that only drops the
+/// texels below the cutoff, no colour target, the bias of `map`. Both faces.
+pub fn build_cutout_caster(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    map: &ShadowMapParams,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sun shadow cutout casters"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_cutout"),
+            compilation_options: Default::default(),
+            buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: SHADOW_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState {
+                constant: map.depth_bias,
+                slope_scale: map.slope_bias,
+                clamp: 0.0,
+            },
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_cutout_shadow"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
         multiview_mask: None,
         cache: None,
     })

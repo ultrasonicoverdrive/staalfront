@@ -1,0 +1,840 @@
+//! WP11.11g: cutout (alpha-tested) foliage on the GPU, and the wind that sways it, on hand-built GLBs.
+//!
+//! * The loader reads `alphaMode` `MASK` + `alphaCutoff` and `COLOR_0` alpha as the sway weight, and
+//!   refuses what cannot be drawn (cutoff out of range, no texture, an opaque texture in the same part).
+//! * The cutout pipeline drops the texels under the cutoff (the background shows through), draws both
+//!   faces and lights the back face by its flipped normal.
+//! * The sun shadow of a leaf card has the holes of the card, and sways with it.
+//! * The wind moves a vertex by its weight (the picture agrees with `foliage::sway_offset`), a vertex
+//!   without a weight stays put, a calm wind is the still picture.
+//! * MSAA 4: accepted by validation, alpha to coverage anti-aliases the leaf edge, 4 then 1 is the old
+//!   picture. Goldens of a small grove at 1 and 4 samples with its shadow.
+//!
+//! Regenerate the goldens with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test foliage_gpu`; the
+//! pictures of the PR with `SF_SAVE_SHOTS=<dir>`.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
+use glam::{Mat4, Vec3};
+use sf_data::foliage_look::FoliageLook;
+use sf_data::light_look::LightLook;
+use sf_render::foliage::{WindFrame, sway_offset};
+use sf_render::glb::writer::{self, Colors, Image, Node, Prim, Scene};
+use sf_render::glb::{self, AxisConvention, GlbError, LoadedModel, load_glb};
+use sf_render::image::{self, Rgba8, Tolerance, compare};
+use sf_render::model::{BUILTIN_MESHES, MeshId};
+use sf_render::scene::{Instance, Lighting, MeshKind, SceneObject};
+use sf_render::sun_shadow::SunShadow;
+use sf_render::{GpuOptions, Renderer, texture};
+
+const SIZE: u32 = 64;
+const BIG: u32 = 256;
+
+const TOLERANCE: Tolerance = Tolerance {
+    channel: 16,
+    max_ratio: 0.03,
+};
+
+fn renderer_of(w: u32, h: u32) -> Renderer {
+    let mut r = Renderer::headless(w, h, &GpuOptions::software())
+        .or_else(|e| {
+            if std::env::var_os("CI").is_some() {
+                return Err(e);
+            }
+            Renderer::headless(w, h, &GpuOptions::test_hardware())
+        })
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
+    r.set_scene(&[]);
+    r.set_background([0, 0, 0]);
+    r
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hand-built models
+
+const LEAF: [u8; 3] = [40, 170, 40];
+const MAGENTA: [u8; 3] = [255, 0, 255];
+
+fn png(width: u32, height: u32, texel: impl Fn(u32, u32) -> [u8; 4]) -> Image {
+    let mut rgba = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            rgba.extend_from_slice(&texel(x, y));
+        }
+    }
+    Image::Embedded {
+        bytes: texture::encode_png(width, height, &rgba),
+        mime: "image/png".into(),
+    }
+}
+
+/// A leaf disc (radius 26 texels, alpha 255), a ring round it (radius 26 to 29, alpha 100, in the leaf's
+/// own colour: a texture is filtered, so the ring must not have a colour of its own) and
+/// transparent magenta outside, so a texel that was not dropped shows in the picture.
+fn disc_image() -> Image {
+    png(64, 64, |x, y| {
+        let (dx, dy) = (x as f32 + 0.5 - 32.0, y as f32 + 0.5 - 32.0);
+        let r = (dx * dx + dy * dy).sqrt();
+        if r < 26.0 {
+            [LEAF[0], LEAF[1], LEAF[2], 255]
+        } else if r < 29.0 {
+            [LEAF[0], LEAF[1], LEAF[2], 100]
+        } else {
+            [MAGENTA[0], MAGENTA[1], MAGENTA[2], 0]
+        }
+    })
+}
+
+/// The left half leaf (alpha 255), the right half transparent magenta.
+fn halves_image() -> Image {
+    png(64, 64, |x, _| {
+        if x < 32 {
+            [LEAF[0], LEAF[1], LEAF[2], 255]
+        } else {
+            [MAGENTA[0], MAGENTA[1], MAGENTA[2], 0]
+        }
+    })
+}
+
+/// A card of `s` in -1..1 across and `t` in 0..2 up, laid out by `at(s, t)` with the normal `normal`
+/// (counter-clockwise from the normal's side), `u = (s + 1) / 2`, `v = 1 - t / 2`. With `weights` the
+/// sway weight (`COLOR_0` alpha) is `t / 2`.
+fn card(at: impl Fn(f32, f32) -> [f32; 3], normal: [f32; 3], weights: bool) -> Prim {
+    let corners = [(-1.0, 0.0), (1.0, 0.0), (1.0, 2.0), (-1.0, 2.0)];
+    let colors = weights.then(|| {
+        Colors::U8(
+            corners
+                .iter()
+                .map(|&(_, t)| [255, 255, 255, (t * 127.5) as u8])
+                .collect(),
+        )
+    });
+    Prim {
+        positions: corners.iter().map(|&(s, t)| at(s, t)).collect(),
+        normals: vec![normal; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        material: 0,
+        uvs: Some(
+            corners
+                .iter()
+                .map(|&(s, t)| [(s + 1.0) / 2.0, 1.0 - t / 2.0])
+                .collect(),
+        ),
+        colors,
+        ..Prim::default()
+    }
+}
+
+/// A model with one part `leaf` holding `prim`; `mask` makes material 0 `alphaMode` `MASK` (with the
+/// cutoff when given).
+fn model_scene(prim: Prim, image: Image, mask: Option<Option<f32>>) -> Scene {
+    let nodes = vec![
+        Node {
+            name: "m_LOD0".into(),
+            children: vec![1],
+            ..Node::default()
+        },
+        Node {
+            name: "leaf_LOD0".into(),
+            children: vec![2],
+            ..Node::default()
+        },
+        Node {
+            name: "leaf_mesh_LOD0".into(),
+            prim: Some(prim),
+            ..Node::default()
+        },
+    ];
+    Scene {
+        materials: vec![("leaves".into(), [1.0; 3])],
+        nodes,
+        roots: vec![0],
+        version: "2.0".into(),
+        images: vec![image],
+        base_textures: vec![(0, 0)],
+        masks: mask.into_iter().map(|c| (0, c)).collect(),
+        ..Scene::default()
+    }
+}
+
+fn front_card(weights: bool) -> Prim {
+    card(|s, t| [s, t, 0.0], [0.0, 0.0, 1.0], weights)
+}
+
+fn load(s: &Scene) -> Result<LoadedModel, GlbError> {
+    load_glb(&writer::write(s), &AxisConvention::ENGINE)
+}
+
+fn cutout_card(cutoff: Option<f32>) -> LoadedModel {
+    load(&model_scene(front_card(true), disc_image(), Some(cutoff))).unwrap()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The loader
+
+#[test]
+fn the_loader_reads_the_cutoff_and_the_sway_weights() {
+    let m = cutout_card(Some(0.3));
+    let mesh = &m.levels[0].parts[0].mesh;
+    assert!(mesh.is_cutout());
+    assert_eq!(mesh.foliage.len(), mesh.vertices.len());
+    // Corners (-1,0), (1,0), (1,2), (-1,2): weight t / 2 in `COLOR_0` alpha (a u8: 0 and 255).
+    let want = [0.0, 0.0, 1.0, 1.0];
+    for (f, w) in mesh.foliage.iter().zip(want) {
+        assert_eq!(f[1], 0.3, "the file's alphaCutoff");
+        assert!((f[0] - w).abs() < 1e-6, "{f:?} vs {w}");
+    }
+    // The glTF default cutoff is 0.5.
+    let m = cutout_card(None);
+    assert!(
+        m.levels[0].parts[0]
+            .mesh
+            .foliage
+            .iter()
+            .all(|f| f[1] == 0.5)
+    );
+    // An alpha texture on an OPAQUE material is the team mask: it loads and is no foliage.
+    let plain = load(&model_scene(front_card(false), disc_image(), None)).unwrap();
+    assert!(!plain.levels[0].parts[0].mesh.is_cutout());
+}
+
+#[test]
+fn without_colour_alpha_there_is_no_sway() {
+    // No COLOR_0 at all: weight 0 everywhere.
+    let none = load(&model_scene(front_card(false), disc_image(), Some(None))).unwrap();
+    let mesh = &none.levels[0].parts[0].mesh;
+    assert!(mesh.foliage.iter().all(|f| *f == [0.0, 0.5]));
+    // A VEC3 COLOR_0 (it reads as alpha 1, but it has no alpha channel): weight 0 as well.
+    let mut prim = front_card(false);
+    prim.colors = Some(Colors::F32(vec![[1.0; 3]; 4]));
+    let vec3 = load(&model_scene(prim, disc_image(), Some(None))).unwrap();
+    let mesh = &vec3.levels[0].parts[0].mesh;
+    assert!(mesh.foliage.iter().all(|f| f[0] == 0.0));
+}
+
+#[test]
+fn the_loader_refuses_what_cannot_be_drawn() {
+    let range = FoliageLook::embedded().cutout;
+    let err = |s: &Scene| load(s).unwrap_err().to_string();
+    // A cutoff outside foliage_look.ron's range, on both sides; its ends are fine.
+    for bad in [0.0, range.cutoff_min - 0.01, range.cutoff_max + 0.01, 1.0] {
+        let m = err(&model_scene(
+            front_card(true),
+            disc_image(),
+            Some(Some(bad)),
+        ));
+        assert!(
+            m.contains("alphaCutoff") && m.contains("foliage_look.ron"),
+            "{bad}: {m}"
+        );
+    }
+    for ok in [range.cutoff_min, range.cutoff_max] {
+        let s = model_scene(front_card(true), disc_image(), Some(Some(ok)));
+        assert!(load(&s).is_ok(), "{ok}");
+    }
+    // MASK needs the texture's alpha.
+    let mut s = model_scene(front_card(false), disc_image(), Some(None));
+    s.base_textures.clear();
+    s.images.clear();
+    s.nodes[2].prim.as_mut().unwrap().uvs = None;
+    let m = err(&s);
+    assert!(m.contains("MASK but no base-colour texture"), "{m}");
+    // BLEND with transparent texels stays refused, pointing at both ways out.
+    let mut s = model_scene(front_card(false), disc_image(), None);
+    s.blends = vec![0];
+    let m = err(&s);
+    assert!(m.contains("BLEND") && m.contains("MASK"), "{m}");
+    // The team material cannot be MASK.
+    let mut s = model_scene(front_card(false), disc_image(), Some(None));
+    s.materials[0].0 = "team".into();
+    s.base_textures.clear();
+    s.images.clear();
+    s.nodes[2].prim.as_mut().unwrap().uvs = None;
+    assert!(err(&s).contains("MASK"), "{}", err(&s));
+}
+
+#[test]
+fn a_part_is_cutout_or_opaque_textured_never_both() {
+    // Two materials on one texture: 0 MASK, 1 OPAQUE (the alpha would be coverage and team mask).
+    let mut a = front_card(true);
+    a.material = 0;
+    let mut b = front_card(false);
+    b.material = 1;
+    for (first, second) in [(a.clone(), b.clone()), (b, a)] {
+        let mut s = model_scene(first, disc_image(), Some(None));
+        s.nodes[1].children.push(3);
+        s.nodes.push(Node {
+            name: "more_mesh_LOD0".into(),
+            prim: Some(second),
+            ..Node::default()
+        });
+        s.materials.push(("bark".into(), [1.0; 3]));
+        s.base_textures.push((1, 0));
+        let m = load(&s).unwrap_err().to_string();
+        assert!(m.contains("cutout") && m.contains("one part"), "{m}");
+    }
+}
+
+#[test]
+fn a_team_vertex_in_a_cutout_part_is_never_dropped() {
+    let mut team = front_card(false);
+    team.material = 1;
+    team.uvs = None;
+    let mut s = model_scene(front_card(true), disc_image(), Some(None));
+    // The team primitive first, then the leaves: the vertices already there get cutoff 0.
+    s.nodes[1].children = vec![3, 2];
+    s.nodes.push(Node {
+        name: "team_mesh_LOD0".into(),
+        prim: Some(team),
+        ..Node::default()
+    });
+    s.materials.push(("team".into(), [1.0; 3]));
+    let m = load(&s).unwrap();
+    let mesh = &m.levels[0].parts[0].mesh;
+    assert_eq!(mesh.vertices.len(), 8);
+    assert!(mesh.is_cutout());
+    let cutoffs: Vec<f32> = mesh.foliage.iter().map(|f| f[1]).collect();
+    assert_eq!(cutoffs, [0.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.5, 0.5]);
+    assert_eq!(mesh.uvs.len(), 8);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The picture
+
+/// Draw `model` once with `at`, orthographic from `eye` towards `(0, 1, 0)`, `1.3` m to the view's edge.
+fn draw_with(r: &mut Renderer, model: &LoadedModel, eye: Vec3, at: Mat4) -> Rgba8 {
+    let set = glb::model_set(std::slice::from_ref(model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(0.0, 1.0, 0.0), Vec3::Y);
+    let proj = glam::camera::rh::proj::directx::orthographic(-1.3, 1.3, -1.3, 1.3, 0.1, 40.0);
+    r.set_view_proj(proj * view);
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[Instance {
+            model: at.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    r.render_to_image().unwrap()
+}
+
+fn front_view(r: &mut Renderer, model: &LoadedModel) -> Rgba8 {
+    draw_with(r, model, Vec3::new(0.0, 1.0, 10.0), Mat4::IDENTITY)
+}
+
+fn back_view(r: &mut Renderer, model: &LoadedModel) -> Rgba8 {
+    draw_with(r, model, Vec3::new(0.0, 1.0, -10.0), Mat4::IDENTITY)
+}
+
+fn rgb(img: &Rgba8, x: u32, y: u32) -> [u8; 3] {
+    let p = img.pixel(x, y);
+    [p[0], p[1], p[2]]
+}
+
+/// Pixel of the world point `(x, y)` of the front view (the card in the plane `z = 0`).
+fn at_px(x: f32, y: f32) -> (u32, u32) {
+    let half = 1.3;
+    (
+        ((x / half * 0.5 + 0.5) * SIZE as f32) as u32,
+        ((0.5 - (y - 1.0) / half * 0.5) * SIZE as f32) as u32,
+    )
+}
+
+fn is_leaf_green(p: [u8; 3]) -> bool {
+    p[1] > p[0] + 40 && p[1] > p[2] + 40
+}
+
+#[test]
+fn dropped_texels_show_what_is_behind_and_kept_ones_the_leaf() {
+    let mut r = renderer_of(SIZE, SIZE);
+    let img = front_view(&mut r, &cutout_card(None));
+    // The disc's middle is leaf; the corner of the card (transparent magenta) is the background.
+    let (cx, cy) = at_px(0.0, 1.0);
+    assert!(is_leaf_green(rgb(&img, cx, cy)), "{:?}", rgb(&img, cx, cy));
+    let (kx, ky) = at_px(-0.9, 0.1);
+    assert_eq!(rgb(&img, kx, ky), [0, 0, 0], "the corner is dropped");
+    // No pixel of the picture is magenta: a dropped texel (alpha 0) is gone, not tinted.
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let p = rgb(&img, x, y);
+            assert!(
+                !(p[0] > 60 && p[2] > 60 && p[1] < 30),
+                "magenta ({x}, {y}): {p:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_cutoff_of_the_file_decides_which_texels_stay() {
+    let mut r = renderer_of(SIZE, SIZE);
+    // The ring has alpha 100 / 255 = 0.39: kept under cutoff 0.3, dropped under 0.5.
+    let kept = front_view(&mut r, &cutout_card(Some(0.3)));
+    let dropped = front_view(&mut r, &cutout_card(Some(0.5)));
+    let lit = |img: &Rgba8| {
+        (0..SIZE)
+            .flat_map(|y| (0..SIZE).map(move |x| (x, y)))
+            .filter(|&(x, y)| rgb(img, x, y) != [0, 0, 0])
+            .count()
+    };
+    // The ring is 3 texels wide round a disc of 26, about 520 texels, which at 49 pixels on 64 texels
+    // are about 300 pixels.
+    let (a, b) = (lit(&kept), lit(&dropped));
+    assert!(
+        a > b + 100,
+        "the ring shows at cutoff 0.3 ({a} pixels) and not at 0.5 ({b})"
+    );
+}
+
+#[test]
+fn both_faces_are_drawn_and_the_back_is_lit_by_its_flipped_normal() {
+    let mut r = renderer_of(SIZE, SIZE);
+    // The sun travels along -z: it hits the card's +z face; the back face, whose normal is flipped to -z,
+    // looks away from it and gets the ambient only (0.1 against 1.1).
+    r.set_lighting(Lighting {
+        direction: Vec3::new(0.0, 0.0, -1.0),
+        color: Vec3::ONE,
+        ambient: Vec3::splat(0.1),
+        ambient_ground: Vec3::splat(0.1),
+        ..Lighting::default()
+    });
+    let model = cutout_card(None);
+    let front = front_view(&mut r, &model);
+    let back = back_view(&mut r, &model);
+    let (cx, cy) = at_px(0.0, 1.0);
+    let (f, b) = (rgb(&front, cx, cy), rgb(&back, cx, cy));
+    assert!(is_leaf_green(f), "front {f:?}");
+    assert!(
+        is_leaf_green(b),
+        "the back face is drawn (no culling): {b:?}"
+    );
+    assert!(
+        f[1] > 150 && u32::from(b[1]) * 2 < u32::from(f[1]),
+        "front {f:?}, back {b:?}"
+    );
+    assert!(b[1] > 10, "the back is dim, not black: {b:?}");
+}
+
+#[test]
+fn a_model_without_sway_weights_does_not_move_in_the_wind() {
+    let mut strong = FoliageLook::embedded();
+    strong.wind.strength_m = 1.0;
+    strong.wind.direction_deg = 0.0;
+    let mut r = renderer_of(SIZE, SIZE);
+    let still = load(&model_scene(front_card(false), disc_image(), Some(None))).unwrap();
+    let calm = front_view(&mut r, &still);
+    r.set_wind(WindFrame::new(&strong, 0.4, 0.0));
+    let windy = front_view(&mut r, &still);
+    assert!(calm.pixels == windy.pixels, "weight 0 stays, bit for bit");
+}
+
+/// The mean x (pixels) of the leaf-green pixels in the rows of the world heights `y0..y1`.
+fn mean_x(img: &Rgba8, y0: f32, y1: f32) -> f32 {
+    let (_, top) = at_px(0.0, y1);
+    let (_, bottom) = at_px(0.0, y0);
+    let (mut sum, mut n) = (0.0, 0.0);
+    for y in top..=bottom {
+        for x in 0..SIZE {
+            if is_leaf_green(rgb(img, x, y)) {
+                sum += x as f32;
+                n += 1.0;
+            }
+        }
+    }
+    sum / n
+}
+
+#[test]
+fn the_wind_moves_a_tip_as_the_cpu_says_and_leaves_the_foot_alone() {
+    let mut look = FoliageLook::embedded();
+    look.wind.direction_deg = 0.0; // along +x: screen right in the front view
+    look.wind.strength_m = 0.6;
+    look.wind.droop = 0.0;
+    look.wind.flutter = 0.0;
+    let mut r = renderer_of(SIZE, SIZE);
+    let model = cutout_card(None);
+    let calm = front_view(&mut r, &model);
+    // The time of the strongest lean at the probe (the CPU function the shader copies).
+    let probe = Vec3::new(0.0, 1.7, 0.0);
+    let (mut best_t, mut best) = (0.0, f32::MIN);
+    for i in 0..200 {
+        let t = f64::from(i) * 0.05;
+        let o = sway_offset(&WindFrame::new(&look, t, 0.0), probe, 1.7 / 2.0).x;
+        if o > best {
+            (best_t, best) = (t, o);
+        }
+    }
+    assert!(best > 0.3, "the strongest push at the probe: {best}");
+    let frame = WindFrame::new(&look, best_t, 0.0);
+    r.set_wind(frame);
+    let windy = front_view(&mut r, &model);
+    let per_m = SIZE as f32 / 2.6;
+    for (y0, y1) in [(1.5, 1.9), (1.0, 1.4), (0.2, 0.6)] {
+        let yc = (y0 + y1) / 2.0;
+        let want = sway_offset(&frame, Vec3::new(0.0, yc, 0.0), yc / 2.0).x * per_m;
+        let got = mean_x(&windy, y0, y1) - mean_x(&calm, y0, y1);
+        println!("rows {y0}..{y1}: moved {got:.2} px, the CPU says {want:.2} px");
+        assert!((got - want).abs() < 1.5, "rows {y0}..{y1}: {got} vs {want}");
+    }
+    // The top moves a lot.
+    let top = mean_x(&windy, 1.5, 1.9) - mean_x(&calm, 1.5, 1.9);
+    assert!(top > 3.0, "the tip leans downwind: {top}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The sun shadow
+
+fn top_down(r: &mut Renderer, half: f32) {
+    let view =
+        glam::camera::rh::view::look_at_mat4(Vec3::new(0.0, 12.0, 0.0), Vec3::ZERO, Vec3::NEG_Z);
+    let proj = glam::camera::rh::proj::directx::orthographic(-half, half, -half, half, 0.1, 30.0);
+    r.set_view_proj(proj * view);
+}
+
+fn day_shadow() -> SunShadow {
+    let look = LightLook::embedded();
+    SunShadow::from_params(&look.preset("day").unwrap().shadow, &look.shadow_map)
+}
+
+/// The ground under a leaf card that stands in the plane `x = 0`, 0.5 m up (left half leaf, right half
+/// hole), lit by a sun that travels (0.6, -0.8, 0): the shadow falls on `x = 0.75 y`.
+fn shadow_picture(r: &mut Renderer, frame: WindFrame) -> Rgba8 {
+    let leaf_plane = card(|s, t| [0.0, t, s], [1.0, 0.0, 0.0], true);
+    let model = load(&model_scene(leaf_plane, halves_image(), Some(None))).unwrap();
+    let set = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    r.set_scene(&[SceneObject {
+        mesh: MeshKind::Plane,
+        transform: Mat4::from_scale(Vec3::new(30.0, 1.0, 30.0)),
+        color: [0.5, 0.5, 0.5],
+    }]);
+    r.set_lighting(Lighting {
+        direction: Vec3::new(0.6, -0.8, 0.0),
+        ..Lighting::default()
+    });
+    r.set_sun_shadow(Some(day_shadow()));
+    r.set_wind(frame);
+    top_down(r, 4.0);
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[Instance {
+            model: Mat4::from_translation(Vec3::new(0.0, 0.5, 0.0)).to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+    r.render_to_image().unwrap()
+}
+
+/// Brightness of the ground at a world point of the top-down view (centre (0, 0), 4 m to the edge,
+/// screen right +x, screen down +z).
+fn ground_level(img: &Rgba8, x: f32, z: f32) -> f32 {
+    let px = ((x / 4.0 * 0.5 + 0.5) * SIZE as f32) as u32;
+    let py = ((z / 4.0 * 0.5 + 0.5) * SIZE as f32) as u32;
+    let mut sum = 0.0;
+    for dy in 0..3 {
+        for dx in 0..3 {
+            let p = img.pixel(px + dx - 1, py + dy - 1);
+            sum += (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 3.0;
+        }
+    }
+    sum / 9.0
+}
+
+#[test]
+fn the_shadow_of_a_leaf_card_has_its_holes() {
+    let mut r = renderer_of(SIZE, SIZE);
+    let img = shadow_picture(&mut r, WindFrame::CALM);
+    // z = -0.5 is the leaf half (u < 0.5): in shadow; z = +0.5 the hole: lit like the open ground.
+    let leaf = ground_level(&img, 1.1, -0.5);
+    let hole = ground_level(&img, 1.1, 0.5);
+    let open = ground_level(&img, -2.0, -0.5);
+    println!("shadow of the leaf {leaf:.1}, of the hole {hole:.1}, open ground {open:.1}");
+    assert!(
+        leaf < open * 0.85,
+        "the leaf half casts a shadow: {leaf} vs {open}"
+    );
+    assert!(
+        (hole - open).abs() < open * 0.05,
+        "the hole casts none: {hole} vs {open}"
+    );
+    let stats = r.draw_stats();
+    assert_eq!(stats.cutout_draw_calls, 1, "{stats:?}");
+    assert!(
+        stats.sun_shadow_draw_calls >= 2,
+        "the ground and the cutout card went into the shadow map: {stats:?}"
+    );
+}
+
+#[test]
+fn the_shadow_sways_with_the_leaves() {
+    let mut look = FoliageLook::embedded();
+    look.wind.direction_deg = 0.0;
+    look.wind.strength_m = 1.0;
+    look.wind.droop = 0.0;
+    let mut r = renderer_of(SIZE, SIZE);
+    let calm = shadow_picture(&mut r, WindFrame::CALM);
+    let tip = |f: &WindFrame| sway_offset(f, Vec3::new(0.0, 2.5, 0.0), 1.0).x;
+    let frame = (0..200)
+        .map(|i| WindFrame::new(&look, f64::from(i) * 0.05, 0.0))
+        .max_by(|a, b| tip(a).total_cmp(&tip(b)))
+        .unwrap();
+    let windy = shadow_picture(&mut r, frame);
+    // The shadow's far end (x = 0.75 * 2.5 = 1.9 m at the top) moves along +x with the tips.
+    let moved = tip(&frame);
+    assert!(moved > 0.3, "{moved}");
+    let probe = 1.95 + moved * 0.5;
+    let (c, w) = (
+        ground_level(&calm, probe, -0.5),
+        ground_level(&windy, probe, -0.5),
+    );
+    println!("ground at x {probe:.2}: calm {c:.1}, windy {w:.1}");
+    assert!(w < c * 0.85, "the shadow moved with the leaves: {c} -> {w}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// MSAA
+
+fn render_checked(r: &mut Renderer) -> Rgba8 {
+    let scope = r
+        .gpu()
+        .device
+        .push_error_scope(sf_render::wgpu::ErrorFilter::Validation);
+    let img = r.render_to_image().expect("render");
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        panic!("wgpu validation error: {e}");
+    }
+    img
+}
+
+fn distinct(img: &Rgba8) -> usize {
+    let mut set = BTreeSet::new();
+    for y in 0..img.height {
+        for x in 0..img.width {
+            set.insert(img.pixel(x, y));
+        }
+    }
+    set.len()
+}
+
+#[test]
+fn four_samples_are_accepted_and_alpha_to_coverage_softens_the_edge() {
+    let model = cutout_card(None);
+    let mut r = renderer_of(128, 128);
+    // The 128-pixel view: the same card.
+    let one = front_view(&mut r, &model);
+    assert_eq!(r.set_msaa(4), 4);
+    let scope = r
+        .gpu()
+        .device
+        .push_error_scope(sf_render::wgpu::ErrorFilter::Validation);
+    let a2c = front_view(&mut r, &model);
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        panic!("wgpu validation error: {e}");
+    }
+    assert_eq!(r.draw_stats().cutout_draw_calls, 1);
+    // Without alpha to coverage the discard decides per pixel, as at 1 sample.
+    let mut hard = *r.foliage_look();
+    hard.cutout.alpha_to_coverage = false;
+    r.set_foliage_look(hard);
+    let discard = front_view(&mut r, &model);
+    let (n1, na, nd) = (distinct(&one), distinct(&a2c), distinct(&discard));
+    println!("distinct colours: 1 sample {n1}, 4 samples a2c {na}, 4 samples discard {nd}");
+    assert!(
+        na >= nd + 4,
+        "alpha to coverage gives the edge more shades: {na} vs {nd}"
+    );
+    // The same leaf: the middle of the card agrees with the single-sample picture.
+    let (a, b) = (rgb(&one, 64, 64), rgb(&a2c, 64, 64));
+    assert!(
+        a.iter().zip(b).all(|(p, q)| p.abs_diff(q) <= 3),
+        "{a:?} vs {b:?}"
+    );
+    // 4 then 1 is the old picture, bit for bit.
+    assert_eq!(r.set_msaa(1), 1);
+    let back = front_view(&mut r, &model);
+    assert!(back.pixels == one.pixels, "4 then 1 is the picture of 1");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The grove: goldens at 1 and 4 samples, with its shadow
+
+/// A tree: a trunk of two crossed bark cards (sway weight 0) and a crown of three crossed leaf cards
+/// (weight from 0.2 at their foot to 1 at their top), one atlas: bark in the left 12 columns (opaque
+/// brown), a transparent gap, a leaf blob with holes on the rest (alpha 255 inside, 0 outside, the leaf's
+/// own colour everywhere so the mips do not bleed a foreign colour into the edge). The islands are
+/// padded: the card's UVs stay inside them, because the sampler filters across an island's edge.
+fn tree_model() -> LoadedModel {
+    let atlas = png(64, 64, |x, y| {
+        if x < 12 {
+            return [90, 62, 38, 255];
+        }
+        let (dx, dy) = (
+            (x as f32 + 0.5 - 42.0) / 20.0,
+            (y as f32 + 0.5 - 32.0) / 30.0,
+        );
+        let hole = |cx: f32, cy: f32| {
+            let (hx, hy) = (x as f32 + 0.5 - cx, y as f32 + 0.5 - cy);
+            hx * hx + hy * hy < 25.0
+        };
+        let inside = (dx * dx + dy * dy) < 1.0
+            && !hole(34.0, 22.0)
+            && !hole(46.0, 40.0)
+            && !hole(38.0, 48.0);
+        let shade = 120 + ((x * 7 + y * 13) % 60) as u8;
+        [30, shade, 30, if inside { 255 } else { 0 }]
+    });
+    let mut prim = Prim {
+        material: 0,
+        uvs: Some(Vec::new()),
+        colors: Some(Colors::U8(Vec::new())),
+        ..Prim::default()
+    };
+    let mut quad = |yaw: f32, half: f32, y0: f32, y1: f32, uv: [f32; 4], w: [u8; 2]| {
+        let (c, s) = (yaw.cos(), yaw.sin());
+        let base = prim.positions.len() as u32;
+        for (side, y, v, weight) in [
+            (-1.0f32, y0, uv[3], w[0]),
+            (1.0, y0, uv[3], w[0]),
+            (1.0, y1, uv[1], w[1]),
+            (-1.0, y1, uv[1], w[1]),
+        ] {
+            prim.positions.push([side * half * c, y, side * half * s]);
+            prim.normals.push([-s, 0.0, c]);
+            let u = if side < 0.0 { uv[0] } else { uv[2] };
+            prim.uvs.as_mut().unwrap().push([u, v]);
+            if let Some(Colors::U8(colors)) = &mut prim.colors {
+                colors.push([255, 255, 255, weight]);
+            }
+        }
+        prim.indices
+            .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    };
+    for k in 0..2 {
+        let yaw = k as f32 * std::f32::consts::FRAC_PI_2;
+        quad(yaw, 0.16, 0.0, 1.5, [0.03, 0.0, 0.15, 1.0], [0, 0]);
+    }
+    for (k, (y0, y1)) in [(0.9, 3.5), (1.3, 3.9), (1.7, 4.3)].into_iter().enumerate() {
+        let yaw = k as f32 * std::f32::consts::FRAC_PI_3;
+        quad(yaw, 1.5, y0, y1, [0.3125, 0.0, 0.96875, 1.0], [51, 255]);
+    }
+    load(&model_scene(prim, atlas, Some(Some(0.5)))).unwrap()
+}
+
+/// Five trees of different size and turn on a ground, the `day` light and shadow and the shipped wind
+/// at `time_s`, seen from the south-east above.
+fn grove(r: &mut Renderer, samples: u32, time_s: f64, wind: bool) -> Rgba8 {
+    let model = tree_model();
+    let set = glb::model_set(std::slice::from_ref(&model), &glb::DEFAULT_SWITCH_PX).unwrap();
+    r.set_model_meshes(set.extra_meshes());
+    let look = LightLook::embedded();
+    r.set_lighting(Lighting::from_params(&look.preset("day").unwrap().light));
+    r.set_sun_shadow(Some(day_shadow()));
+    r.set_scene(&[SceneObject {
+        mesh: MeshKind::Plane,
+        transform: Mat4::from_scale(Vec3::new(40.0, 1.0, 40.0)),
+        color: [0.18, 0.30, 0.10],
+    }]);
+    r.set_background([150, 175, 200]);
+    r.set_msaa(samples);
+    let foliage = FoliageLook::embedded();
+    r.set_wind(if wind {
+        WindFrame::new(&foliage, time_s, 0.0)
+    } else {
+        WindFrame::CALM
+    });
+    let eye = Vec3::new(9.0, 7.5, 12.0);
+    let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(0.0, 1.8, 0.0), Vec3::Y);
+    let proj = glam::camera::rh::proj::directx::perspective(40f32.to_radians(), 1.0, 0.1, 100.0);
+    r.set_view_proj(proj * view);
+    let tree = |x: f32, z: f32, yaw: f32, scale: f32| Instance {
+        model: (Mat4::from_translation(Vec3::new(x, 0.0, z))
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_scale(Vec3::splat(scale)))
+        .to_cols_array_2d(),
+        color: [1.0; 4],
+    };
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[
+            tree(0.0, 0.0, 0.3, 1.0),
+            tree(-3.2, 1.8, 1.1, 0.8),
+            tree(3.0, -2.2, 2.0, 1.15),
+            tree(-1.0, -3.6, 0.7, 0.9),
+            tree(2.6, 3.0, 2.6, 0.7),
+        ],
+    );
+    render_checked(r)
+}
+
+fn golden(name: &str, actual: &Rgba8) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(name);
+    if std::env::var_os("SF_UPDATE_GOLDEN").is_some_and(|v| v == "1") {
+        image::write_png(&path, actual).expect("write golden");
+        return;
+    }
+    let golden = image::read_png(&path).expect("golden (SF_UPDATE_GOLDEN=1 makes it)");
+    let diff = compare(actual, &golden, TOLERANCE.channel).expect("same size");
+    println!(
+        "{name}: {} of {} pixels differ, max channel {}",
+        diff.differing, diff.total, diff.max_channel
+    );
+    assert!(diff.within(TOLERANCE), "{name}");
+}
+
+#[test]
+fn the_grove_at_one_sample_matches_the_golden() {
+    let mut r = renderer_of(BIG, BIG);
+    let img = grove(&mut r, 1, 0.8, true);
+    assert_eq!(r.draw_stats().cutout_instances, 5);
+    golden("foliage_msaa1_256.png", &img);
+}
+
+#[test]
+fn the_grove_at_four_samples_matches_the_golden_and_is_the_same_picture() {
+    let mut r = renderer_of(BIG, BIG);
+    let one = grove(&mut r, 1, 0.8, true);
+    let four = grove(&mut r, 4, 0.8, true);
+    golden("foliage_msaa4_256.png", &four);
+    // The same grove: only the edges differ (alpha to coverage and the resolve).
+    let diff = compare(&one, &four, 40).unwrap();
+    println!(
+        "1 against 4 samples: {} of {} pixels differ",
+        diff.differing, diff.total
+    );
+    assert!(diff.differing * 10 < diff.total, "{diff:?}");
+    assert!(distinct(&four) > distinct(&one));
+    // 4 then 1 is the picture of 1.
+    let again = grove(&mut r, 1, 0.8, true);
+    assert!(again.pixels == one.pixels);
+}
+
+#[test]
+fn the_wind_changes_the_grove_and_calm_is_the_still_picture() {
+    let mut r = renderer_of(BIG, BIG);
+    let calm = grove(&mut r, 1, 0.0, false);
+    let windy = grove(&mut r, 1, 0.8, true);
+    let later = grove(&mut r, 1, 1.9, true);
+    assert!(calm.pixels != windy.pixels && windy.pixels != later.pixels);
+}
+
+/// The pictures of `docs/screenshots/wp11.11g/` (written when `SF_SAVE_SHOTS=<dir>` is set).
+#[test]
+fn the_pictures() {
+    let Some(dir) = std::env::var_os("SF_SAVE_SHOTS").map(PathBuf::from) else {
+        return;
+    };
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut r = renderer_of(BIG, BIG);
+    for (samples, t, wind, name) in [
+        (1, 0.0, false, "grove_calm_msaa1.png"),
+        (4, 0.0, false, "grove_calm_msaa4.png"),
+        (4, 0.8, true, "grove_wind_t0.8s_msaa4.png"),
+        (4, 1.9, true, "grove_wind_t1.9s_msaa4.png"),
+    ] {
+        let img = grove(&mut r, samples, t, wind);
+        image::write_png(&dir.join(name), &img).unwrap();
+    }
+}

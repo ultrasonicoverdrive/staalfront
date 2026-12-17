@@ -289,6 +289,10 @@ pub struct Globals {
     /// The sun shadow (WP11.11c): x strength (0 = off, the shaders then skip the map), y filter tap
     /// spacing in texels, z one texel in map units (1 / size), w normal offset in metres.
     pub shadow: [f32; 4],
+    /// The wind of the frame (WP11.11g, [`crate::foliage::WindFrame`]): all zero = calm.
+    pub wind: [f32; 4],
+    pub wind2: [f32; 4],
+    pub wind3: [f32; 4],
 }
 
 impl Globals {
@@ -303,6 +307,9 @@ impl Globals {
             team: [lighting.team_saturation, lighting.team_value, 0.0, 0.0],
             shadow_view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             shadow: [0.0; 4],
+            wind: [0.0; 4],
+            wind2: [0.0; 4],
+            wind3: [0.0; 4],
         }
     }
 }
@@ -425,8 +432,9 @@ mod tests {
 
     #[test]
     fn globals_size_matches_shader_layout() {
-        // mat4x4 (64) + 5 x vec4 (80), and since WP11.11c the shadow mat4x4 (64) + vec4 (16).
-        assert_eq!(std::mem::size_of::<Globals>(), 224);
+        // mat4x4 (64) + 5 x vec4 (80), since WP11.11c the shadow mat4x4 (64) + vec4 (16), and since
+        // WP11.11g the wind: 3 x vec4 (48).
+        assert_eq!(std::mem::size_of::<Globals>(), 272);
         assert_eq!(std::mem::size_of::<Instance>(), 80);
     }
 }

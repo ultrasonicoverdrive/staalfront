@@ -94,6 +94,9 @@ struct GpuMesh {
     /// A skinned mesh (WP11.7e-1): its joint/weight buffer (vertex buffer 3) and the index of its
     /// baked animation bind group. `None` = rigid, drawn by the rigid pipeline as before.
     skin: Option<(wgpu::Buffer, usize)>,
+    /// Cutout foliage (WP11.11g): the per-vertex `[sway weight, alpha cutoff]` buffer (vertex buffer 3
+    /// of the cutout pipeline). `None` = an ordinary mesh.
+    foliage: Option<wgpu::Buffer>,
 }
 
 /// What an extra pass drawn on top of the scene needs: the device and queue,
@@ -193,6 +196,11 @@ pub struct DrawStats {
     pub decal_instances: u32,
     /// Draw calls for them: 1 when there are any, else 0. One call for every decal.
     pub decal_draw_calls: u32,
+    /// Of the per-frame draw calls (`dynamic_draw_calls`), those of the cutout foliage pipeline
+    /// (WP11.11g): one per cutout mesh with instances.
+    pub cutout_draw_calls: u32,
+    /// Instances drawn by those calls (also in `dynamic_instances`).
+    pub cutout_instances: u32,
     /// Soft smoke puffs drawn (WP11.11f).
     pub smoke_instances: u32,
     /// Draw calls for them: 1 when there are any, else 0 (one call, in a pass of its own).
@@ -236,6 +244,14 @@ pub struct Renderer {
     /// baked animation as group 2 and two more vertex buffers.
     skinned_layout: wgpu::PipelineLayout,
     skinned_pipeline: wgpu::RenderPipeline,
+    /// The cutout foliage's pipeline (WP11.11g): the same shader file, entry `vs_cutout` and
+    /// `fs_cutout` (or `fs_cutout_a2c` with alpha to coverage), two-sided, with the per-vertex sway and
+    /// cutoff as vertex buffer 3. The layout is the rigid pipeline's.
+    cutout_pipeline: wgpu::RenderPipeline,
+    /// The foliage look in force (the shipped `foliage_look.ron` unless [`Renderer::set_foliage_look`]
+    /// replaced it) and the wind of this frame ([`Renderer::set_wind`]).
+    foliage_look: sf_data::foliage_look::FoliageLook,
+    wind: crate::foliage::WindFrame,
     animations: crate::skin_gpu::Animations,
     /// Per-instance animation of each mesh (parallel to `dynamic`; used by skinned meshes only).
     dynamic_anim: Vec<DynamicInstances>,
@@ -628,6 +644,16 @@ impl Renderer {
             1,
         )
         .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
+        let foliage_look = sf_data::foliage_look::FoliageLook::embedded();
+        let cutout_pipeline = build_cutout_pipeline(
+            device,
+            &pipeline_layout,
+            EMBEDDED_SHADER,
+            HDR_FORMAT,
+            1,
+            foliage_look.cutout.alpha_to_coverage,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (cutout) is invalid: {e}"));
 
         let camera = PlaceholderCamera::default();
         let lighting = Lighting::default();
@@ -800,6 +826,9 @@ impl Renderer {
             pipeline,
             skinned_layout,
             skinned_pipeline,
+            cutout_pipeline,
+            foliage_look,
+            wind: crate::foliage::WindFrame::CALM,
             animations,
             dynamic_anim: MeshKind::ALL
                 .iter()
@@ -1116,8 +1145,17 @@ impl Renderer {
             true,
             self.samples,
         )?;
+        let cutout = build_cutout_pipeline(
+            &self.gpu.device,
+            &self.pipeline_layout,
+            wgsl,
+            HDR_FORMAT,
+            self.samples,
+            self.foliage_look.cutout.alpha_to_coverage,
+        )?;
         self.pipeline = pipeline;
         self.skinned_pipeline = skinned;
+        self.cutout_pipeline = cutout;
         self.scene_wgsl = wgsl.to_string();
         Ok(())
     }
@@ -1190,12 +1228,21 @@ impl Renderer {
                     DEPTH_FORMAT,
                     samples,
                 )?,
+                build_cutout_pipeline(
+                    device,
+                    &self.pipeline_layout,
+                    &self.scene_wgsl,
+                    HDR_FORMAT,
+                    samples,
+                    self.foliage_look.cutout.alpha_to_coverage,
+                )?,
             ))
         })();
         match rebuilt {
-            Ok((pipeline, skinned, effect, shadow)) => {
+            Ok((pipeline, skinned, effect, shadow, cutout)) => {
                 self.pipeline = pipeline;
                 self.skinned_pipeline = skinned;
+                self.cutout_pipeline = cutout;
                 self.effect_pipeline = effect;
                 self.shadow_pipeline = shadow;
             }
@@ -1210,6 +1257,37 @@ impl Renderer {
         self.rebuild_decal_pipeline();
         self.rebuild_smoke_depth();
         samples
+    }
+
+    /// Use this foliage look (WP11.11g): the cutout's alpha to coverage (the pipeline is made again when
+    /// that changed). The wind numbers are read by [`crate::foliage::WindFrame::new`] from the same
+    /// look, by the caller.
+    pub fn set_foliage_look(&mut self, look: sf_data::foliage_look::FoliageLook) {
+        let changed = look.cutout.alpha_to_coverage != self.foliage_look.cutout.alpha_to_coverage;
+        self.foliage_look = look;
+        if changed {
+            self.cutout_pipeline = build_cutout_pipeline(
+                &self.gpu.device,
+                &self.pipeline_layout,
+                &self.scene_wgsl,
+                HDR_FORMAT,
+                self.samples,
+                look.cutout.alpha_to_coverage,
+            )
+            .unwrap_or_else(|e| panic!("the cutout pipeline is invalid: {e}"));
+        }
+    }
+
+    /// The foliage look in force.
+    pub fn foliage_look(&self) -> &sf_data::foliage_look::FoliageLook {
+        &self.foliage_look
+    }
+
+    /// Give the cutout foliage this frame's wind (WP11.11g): the game makes it with
+    /// [`crate::foliage::WindFrame::new`] from its clock and the camera zoom. Stays until replaced;
+    /// [`crate::foliage::WindFrame::CALM`] (the default) stands the foliage still.
+    pub fn set_wind(&mut self, wind: crate::foliage::WindFrame) {
+        self.wind = wind;
     }
 
     /// The sample counts of the targets of the scene pass, for the test that they agree with the
@@ -1900,6 +1978,11 @@ impl Renderer {
             ],
             immediate_size: 0,
         });
+        let cutout_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun shadow cutout caster layout"),
+            bind_group_layouts: &[Some(&self.light_layout), Some(&self.materials.layout)],
+            immediate_size: 0,
+        });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("scene.wgsl (sun shadow casters)"),
             source: wgpu::ShaderSource::Wgsl(EMBEDDED_SHADER.into()),
@@ -1920,6 +2003,13 @@ impl Renderer {
             true,
             map,
         );
+        let cutout = crate::sun_shadow::build_cutout_caster(
+            device,
+            &cutout_layout,
+            &module,
+            &cutout_vertex_buffers(),
+            map,
+        );
         crate::sun_shadow::SunShadowGpu {
             size: map.size,
             view,
@@ -1928,6 +2018,7 @@ impl Renderer {
             light_bind_group,
             rigid,
             skinned,
+            cutout,
         }
     }
 
@@ -2228,6 +2319,9 @@ impl Renderer {
     fn prepare_frame(&mut self) {
         let view_proj = self.current_view_proj();
         let mut globals = Globals::new(view_proj, &self.lighting);
+        globals.wind = self.wind.wind;
+        globals.wind2 = self.wind.wind2;
+        globals.wind3 = self.wind.wind3;
         // The sun shadow (WP11.11c): fit the map to this view and give both passes the light's matrix.
         if let (Some(sun), Some(gpu)) = (&self.sun, &self.sun_gpu) {
             let frame = crate::sun_shadow::fit(
@@ -2236,7 +2330,11 @@ impl Renderer {
                 self.ground_range,
                 &sun.map,
             );
-            let light = Globals::new(frame.view_proj, &self.lighting);
+            let mut light = Globals::new(frame.view_proj, &self.lighting);
+            // The shadow of a leaf sways with the leaf.
+            light.wind = self.wind.wind;
+            light.wind2 = self.wind.wind2;
+            light.wind3 = self.wind.wind3;
             self.gpu
                 .queue
                 .write_buffer(&gpu.light_globals, 0, bytemuck::bytes_of(&light));
@@ -2408,7 +2506,7 @@ impl Renderer {
             let mesh = &self.meshes[index];
             // An empty mesh (a glTF part that is only a frame) cannot be bound. Skinned meshes
             // come after, in their own pipeline.
-            if mesh.index_count == 0 || mesh.skin.is_some() {
+            if mesh.index_count == 0 || mesh.skin.is_some() || mesh.foliage.is_some() {
                 continue;
             }
             if mesh.material != bound_material {
@@ -2465,6 +2563,43 @@ impl Renderer {
             pass.set_vertex_buffer(4, anim.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::Skinned, 0..mesh.index_count, 0..slot.count);
+        }
+        // Cutout foliage (WP11.11g): its own pipeline (alpha test, both faces, wind), one draw call per
+        // mesh. Depth-tested and depth-writing like the rest, so no sorting.
+        let mut cutout_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let Some(foliage) = &mesh.foliage else {
+                continue;
+            };
+            if mesh.index_count == 0 {
+                continue;
+            }
+            if !cutout_bound {
+                pass.set_pipeline(&self.cutout_pipeline);
+                pass.set_bind_group(0, &self.bind_group);
+                pass.set_bind_group(1, &self.materials.groups[bound_material]);
+                cutout_bound = true;
+            }
+            if mesh.material != bound_material {
+                pass.set_bind_group(1, &self.materials.groups[mesh.material]);
+                bound_material = mesh.material;
+            }
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(
+                2,
+                mesh.uvs
+                    .as_ref()
+                    .unwrap_or(&self.materials.zero_uvs)
+                    .slice(..),
+            );
+            pass.set_vertex_buffer(3, foliage.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::Cutout, 0..mesh.index_count, 0..slot.count);
         }
         // Particles and tracers (WP5.6a), last: one instanced quad each, premultiplied alpha, depth tested
         // against the scene. They are part of the world and graded with it; since WP11.11a the icons
@@ -2602,7 +2737,7 @@ impl Renderer {
                 continue;
             };
             let mesh = &self.meshes[index];
-            if mesh.index_count == 0 || mesh.skin.is_some() {
+            if mesh.index_count == 0 || mesh.skin.is_some() || mesh.foliage.is_some() {
                 continue;
             }
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -2638,6 +2773,32 @@ impl Renderer {
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
         }
+        // Cutout foliage casts the shadow of its leaves: the same alpha test, the same sway.
+        let mut cutout_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let Some(foliage) = &mesh.foliage else {
+                continue;
+            };
+            if mesh.index_count == 0 {
+                continue;
+            }
+            if !cutout_bound {
+                pass.set_pipeline(&sun.cutout);
+                pass.set_bind_group(0, &sun.light_bind_group);
+                cutout_bound = true;
+            }
+            pass.set_bind_group(1, &self.materials.groups[mesh.material]);
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+            pass.set_vertex_buffer(3, foliage.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
+        }
         pass.finish()
     }
 
@@ -2668,6 +2829,8 @@ enum DrawGroup {
     Decals,
     /// Soft smoke (WP11.11f).
     Smoke,
+    /// Cutout foliage (WP11.11g): counted as units too.
+    Cutout,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -2732,6 +2895,13 @@ impl<'a> CountedPass<'a> {
                 s.dynamic_triangles += triangles;
                 s.skinned_draw_calls += 1;
                 s.skinned_instances += n;
+            }
+            DrawGroup::Cutout => {
+                s.dynamic_draw_calls += 1;
+                s.dynamic_instances += n;
+                s.dynamic_triangles += triangles;
+                s.cutout_draw_calls += 1;
+                s.cutout_instances += n;
             }
             DrawGroup::Icons => {
                 s.icon_draw_calls += 1;
@@ -2953,10 +3123,19 @@ fn upload_mesh(
         None
     };
     let material = materials.material_for(device, queue, data.texture.as_ref());
+    // Cutout foliage (WP11.11g): one `[weight, cutoff]` per vertex, or none.
+    let foliage = data.is_cutout().then(|| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("mesh foliage"),
+            contents: bytemuck::cast_slice(&data.foliage),
+            usage: wgpu::BufferUsages::VERTEX,
+        })
+    });
     GpuMesh {
         uvs,
         material,
         skin: None,
+        foliage,
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
             contents: bytemuck::cast_slice(&data.vertices),
@@ -3146,6 +3325,92 @@ fn scene_vertex_buffers(skinned: bool) -> Vec<Option<wgpu::VertexBufferLayout<'s
         out.push(Some(crate::skin_gpu::ANIM_LAYOUT));
     }
     out
+}
+
+/// The per-vertex sway weight and alpha cutoff of cutout foliage (WP11.11g): a vertex buffer of its own
+/// (slot 3, location 13), so [`Vertex`] stays 40 bytes for every other user of it.
+const FOLIAGE_ATTRS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![13 => Float32x2];
+const FOLIAGE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 8,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &FOLIAGE_ATTRS,
+};
+
+/// The vertex buffers of the cutout entry points: mesh, instance, uv, foliage.
+fn cutout_vertex_buffers() -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+    let mut out = scene_vertex_buffers(false);
+    out.push(Some(FOLIAGE_LAYOUT));
+    out
+}
+
+/// The cutout foliage pipeline (WP11.11g): `vs_cutout` and `fs_cutout` of the scene shader, both faces
+/// drawn. With more than one sample and `alpha_to_coverage` the fragment is `fs_cutout_a2c` and the
+/// hardware turns its alpha into sample coverage; otherwise the fragment discards. Errors come back
+/// like [`build_pipeline`]'s.
+fn build_cutout_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+    samples: u32,
+    alpha_to_coverage: bool,
+) -> Result<wgpu::RenderPipeline, String> {
+    let buffers = cutout_vertex_buffers();
+    let coverage = alpha_to_coverage && samples > 1;
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("scene.wgsl (cutout)"),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("cutout pipeline"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_cutout"),
+            compilation_options: Default::default(),
+            buffers: &buffers,
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            // A leaf card is seen from both sides.
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            alpha_to_coverage_enabled: coverage,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some(if coverage {
+                "fs_cutout_a2c"
+            } else {
+                "fs_cutout"
+            }),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    match pollster::block_on(scope.pop()) {
+        Some(e) => Err(e.to_string()),
+        None => Ok(pipeline),
+    }
 }
 
 /// Compile `wgsl` and build the scene pipeline. Validation errors (WGSL

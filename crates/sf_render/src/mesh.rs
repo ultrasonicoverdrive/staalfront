@@ -55,9 +55,21 @@ pub struct MeshData {
     pub skin: Vec<crate::skin::SkinVertex>,
     /// The baked clips of a skinned mesh (shared by every mesh of the model).
     pub animation: Option<std::sync::Arc<crate::skin::BakedAnimation>>,
+    /// Cutout foliage (WP11.11g): empty for an ordinary mesh, or one `[sway weight, alpha cutoff]` per
+    /// vertex. A mesh with it is drawn by the cutout pipeline: texels of the base-colour texture whose
+    /// alpha is below the cutoff are dropped (glTF `alphaMode` `MASK`), both faces are drawn, and the
+    /// vertex sways with the wind by its weight (glTF `COLOR_0` alpha: 0 = rigid, 1 = the tip). A vertex
+    /// of the part that is not foliage (a `team` one) has cutoff 0: never dropped. A vertex buffer of
+    /// its own, like `uvs`, so every other mesh keeps its path. Rigid meshes only.
+    pub foliage: Vec<[f32; 2]>,
 }
 
 impl MeshData {
+    /// Whether the mesh is cutout foliage (drawn by the cutout pipeline, WP11.11g).
+    pub fn is_cutout(&self) -> bool {
+        !self.foliage.is_empty() && self.foliage.len() == self.vertices.len()
+    }
+
     /// Whether the mesh is skinned (drawn by the skinned pipeline).
     pub fn is_skinned(&self) -> bool {
         self.animation.is_some() && self.skin.len() == self.vertices.len() && !self.skin.is_empty()
