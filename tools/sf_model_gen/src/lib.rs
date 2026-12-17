@@ -226,6 +226,13 @@ pub fn vehicles() -> Vec<Vehicle> {
             // WP11.12j2: the light tanks, the siege artillery and the harvesters come from the kit as well.
             None => match v6::tracked::parts_of(&model.stem) {
                 Some((kind, style)) => v6::tracked::vehicle(kind, style),
+                // WP11.12k: the wheeled vehicles and the vessels come from the kit as well.
+                None if v6::wheeled::parts_of(&model.stem).is_some() => {
+                    v6::wheeled::vehicle(&model.stem)
+                }
+                None if v6::vessels::STEMS.contains(&model.stem.as_str()) => {
+                    v6::vessels::vehicle(&model.stem)
+                }
                 None => {
                     let painted =
                         paint::paint_named(&model, &cfg.for_model(&model.stem), &model.stem);

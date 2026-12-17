@@ -18,24 +18,24 @@ use sf_render::glb::{self, AxisConvention, LoadedModel};
 const PINS: [(&str, usize, u64); 16] = [
     (
         "meridian_amphibious_transport",
-        411_164,
-        0xfe3a_0206_bf8c_8a76,
+        687_132,
+        0x07d5_fe0b_f4ae_bea0,
     ),
     ("meridian_harvester", 745_036, 0xf688_7e56_1307_d59a),
     ("meridian_heavy_tank", 781_132, 0xb303_215c_76dc_3776),
     ("meridian_light_tank", 738_896, 0x70df_64fa_6ea6_41b9),
-    ("meridian_light_transport", 386_068, 0xa7be_67d5_f531_a3b6),
-    ("meridian_repair_truck", 445_620, 0xfe79_b0c4_e466_2619),
+    ("meridian_light_transport", 616_116, 0xcd3b_73eb_c527_21a0),
+    ("meridian_repair_truck", 693_428, 0x1d80_34d7_8350_6342),
     ("meridian_siege_artillery", 806_032, 0x55d4_5f66_d0a1_1589),
-    ("neutral_ferry", 1_300_916, 0xb614_8412_fb10_0b51),
-    ("neutral_supply_truck", 506_916, 0x11fa_a8ae_d383_cd15),
-    ("veyran_gunboat", 1_014_828, 0x05a1_5d4a_4cbd_5b32),
+    ("neutral_ferry", 1_078_704, 0xa2d9_c948_9dae_af24),
+    ("neutral_supply_truck", 612_924, 0xbcb9_7bfa_571b_e3cc),
+    ("veyran_gunboat", 1_198_944, 0xe281_0c58_262a_90d5),
     ("veyran_harvester", 686_100, 0x2a94_a5c4_9e75_3614),
     ("veyran_heavy_tank", 800_028, 0x5837_23a9_dde1_e305),
     ("veyran_light_tank", 733_872, 0x2a88_42cc_fb43_4a3f),
-    ("veyran_repair_truck", 429_492, 0x937c_fedb_0f9c_a711),
+    ("veyran_repair_truck", 689_212, 0x4894_1361_9abe_f9c8),
     ("veyran_siege_artillery", 783_272, 0x323a_484a_bb20_d908),
-    ("veyran_transport_truck", 422_712, 0x18b2_54b4_1ee4_f92b),
+    ("veyran_transport_truck", 715_744, 0x2fdf_790c_1b1f_2067),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -133,13 +133,17 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
 
 #[test]
 fn two_runs_give_the_same_bytes() {
-    // One small wheeled model painted twice more with the plain config, and one kit model (the Veyran light
+    // One wheeled model and one vessel built twice more the way the set builds them, and one kit model (the Veyran light
     // tank of WP11.12j2) painted twice more the way the set paints it.
-    let stem = "meridian_light_transport";
-    let cfg = Config::shipped().for_model(stem);
-    let again = sf_model_gen::paint::paint_named(model(stem), &cfg, stem);
-    let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
-    assert!(again.glb == first.painted.glb, "{stem}");
+    for stem in ["meridian_light_transport", "veyran_gunboat"] {
+        let again = if stem == "veyran_gunboat" {
+            sf_model_gen::v6::vessels::vehicle(stem)
+        } else {
+            sf_model_gen::v6::wheeled::vehicle(stem)
+        };
+        let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
+        assert!(again.painted.glb == first.painted.glb, "{stem}");
+    }
     let stem = "veyran_light_tank";
     let (kind, style) = sf_model_gen::v6::tracked::parts_of(stem).unwrap();
     let again = sf_model_gen::v6::tracked::vehicle(kind, style);
@@ -176,7 +180,17 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
             Some(style) => Some(sf_model_gen::v6::heavy_tank::model(style)),
             // WP11.12j2: the light tanks, the siege artillery and the harvesters are the kit's too.
             None => sf_model_gen::v6::tracked::parts_of(stem)
-                .map(|(kind, style)| sf_model_gen::v6::tracked::model(kind, style)),
+                .map(|(kind, style)| sf_model_gen::v6::tracked::model(kind, style))
+                // WP11.12k: the wheeled vehicles and the vessels too, so every vehicle is the kit's.
+                .or_else(|| {
+                    sf_model_gen::v6::wheeled::parts_of(stem)
+                        .map(|_| sf_model_gen::v6::wheeled::model(stem))
+                })
+                .or_else(|| {
+                    sf_model_gen::v6::vessels::STEMS
+                        .contains(&stem)
+                        .then(|| sf_model_gen::v6::vessels::model(stem))
+                }),
         };
         let is_kit = kit_model.is_some();
         let want = match kit_model {
@@ -207,7 +221,7 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
         // G-C1 (gate change of 17-12-2026, `docs/art-style.md`): the team mask of a kit vehicle is 10-18 % of the
         // top-down view of LOD0, measured on the shipped file (the painted mask, grown into its border), not on
         // the unpainted `team` geometry.
-        if is_kit {
+        if is_kit && f.mask_share.is_some() {
             let top = f.mask_top_share[0].unwrap_or_else(|| panic!("{stem}: LOD0 seen from above"));
             println!("{stem}: team mask {top:.3} of the top-down view of LOD0");
             assert!((0.10..=0.18).contains(&top), "{stem}: {top}");

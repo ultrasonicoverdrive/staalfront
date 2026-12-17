@@ -4814,3 +4814,29 @@ Status: built, in review. Stacked on WP11.12j (#230, the heavy tank look). `sf_s
 * **Gaps.** The Meridian harvester of the concept is a wheeled half-track truck; here it is tracked (WP11.12k). The sheets are
   estimates from three-quarter pictures. Other gaps in `docs/rules/vehicle_kit.md`.
 - WP11.12j2 round 2 (17-12-2026): thinner team stripes (350 mm), bigger cast-dome light-tank turret with bustle stowage and glacis, siege artillery with raised mount, side shields, recoil cylinders, muzzle brake and toothed spade, Meridian harvester as a half-track truck with the kit's tyre tread, tinted glass windows, detail on all six. Gap: the 20 / 25 per cent mask windows keep the stripes dense.
+
+## Phase 11 - WP11.12k wheeled vehicles and vessels rebuilt (17-12-2026)
+
+Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
+
+* **What.** The six wheeled vehicles (light transport, amphibious transport, both repair trucks, Veyran transport truck,
+  neutral supply truck) and the two vessels (Veyran gunboat, neutral ferry) from the vehicle kit, with the look of the tanks
+  (`tools/sf_model_gen/src/v6/wheeled.rs`, `vessels.rs`; numbers in `model_paint_vehicle.ron` `hulls`; eight design sheets).
+  Details, pins and gaps: `docs/rules/vehicle_kit.md`, pictures `docs/screenshots/wp11.12k/`.
+* **Numbers.** Triangles (levels 0 / 1 / 2): 3320 / 824 / 264, 3544 / 784 / 150, 3464 / 774 / 274, 3444 / 754 / 286,
+  3538 / 890 / 216, 2640 / 568 / 180, 2462 / 574 / 96, 2356 / 576 / 260, budget 4000 / 1200 / 300. Team share at level 0
+  0.143, 0.155, 0.118, 0.114, 0.150 and 0.112 (gunboat); none on the neutral models. Eight `set_v6` files re-pinned; the other
+  eight files are unchanged.
+* **Round 2.** Light transport rebuilt as the concept's armoured APC, gunboat with a raked bow, forecastle sheer, flared
+  deckhouse, bridge and aft gun on the house; rounded hood crowns on the repair and supply trucks, a faceted narrow hood on
+  the transport truck. Triangles now 3116 / 646 / 248 (light transport), 3510 / 796 / 284 and 3456 / 766 / 286 (repair
+  trucks), 3550 / 902 / 216 (transport truck), 2686 / 590 / 190 (supply truck), 2332 / 654 / 152 (gunboat); team share
+  0.102 (light transport), 0.107 and 0.104 (repair trucks), 0.134 (transport truck), 0.110 (gunboat). The heavy tanks pass
+  the checker since the WP11.12j2 fix round (merged in).
+* **G-C1 on the painted mask (fix round 17-12-2026).** `tests/vehicles.rs` now holds every masked kit vehicle's shipped
+  team mask to 10-18 % of the top-down view of LOD0. Before: amphibious transport 24.2 %, transport truck 20.9 %, gunboat
+  9.8 %. Now 17.4 % (one roof and two hold stripes fewer), 16.6 % (one box stripe fewer) and 11.0 % (a deck stripe
+  `(-8100, -7800)` more); the others 14.0 to 17.1 %. Triangles of those three now 3514 / 774 / 150, 3540 / 892 / 216 and
+  2342 / 654 / 152; three `set_v6` files re-pinned for it.
+* **Gaps.** See `docs/rules/vehicle_kit.md`: amphibious transport and ferry not reworked in round 2; the gunboat still
+  long and low.

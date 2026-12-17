@@ -1,0 +1,21 @@
+// Design sheet of the meridian repair truck (WP11.12k; the format is described in docs/pipeline/likeness.md).
+// Read by tools/sf_model_gen (src/v6/sheet.rs); tests/design_sheets.rs holds the generated model to it.
+//
+// Written from the concept image factions/meridian/repair_truck.png (outside the repo) and fitted against the side-by-side render:
+// a six-wheeled repair truck: a long rounded bonnet with a grille and a bumper, a cab, a flat bed with locker boxes, crates behind the cab, a spare tyre, and a crane whose arm rises over the cab with a hook hanging from its tip. Three axles a side. No turret and no barrel are measured. The concept is a three-quarter view, so these are estimates good to a few per cent, which is what the +-5 %
+// tolerance holds the model to; the side-by-side picture is the judge of the rest.
+//
+// Lengths are ratios, never millimetres: X is the length, Z the width, Y the height of the body box
+// (the barrel subtree left out; the antenna mast is part of the height). Positions are permille of the
+// length from the centre of the box. Tolerance: ratios relative, positions absolute, counts exact.
+(
+    id: "meridian_repair_truck",
+    concept: "factions/meridian/repair_truck.png",
+    tolerance_permille: 50,
+    lwh: (100, 42, 59),
+    turret_x_permille: None,
+    barrel_permille: None,
+    road_wheels: Some(3),
+    wheel_x_permille: Some((-340, 265)),
+    roof_pitch_deg: None,
+)

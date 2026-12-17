@@ -15,6 +15,8 @@ pub mod sheet;
 pub mod structures;
 pub mod tracked;
 pub mod vehicles;
+pub mod vessels;
+pub mod wheeled;
 
 /// Where set v6 is written by default.
 pub const DIR: &str = "assets/set_v6";

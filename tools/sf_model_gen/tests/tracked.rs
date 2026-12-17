@@ -474,7 +474,8 @@ fn the_road_wheels_are_counted_on_every_model() {
 fn the_painter_takes_the_look_of_the_stem_for_all_six() {
     let k = kit();
     let base = Config::shipped();
-    assert_eq!(k.paint.looks.len(), 8);
+    // 8 for the tanks and the harvesters, 8 more for the wheeled vehicles and vessels (WP11.12k).
+    assert_eq!(k.paint.looks.len(), 16);
     for stem in STEMS {
         let cfg = base
             .for_model(stem)
@@ -492,10 +493,10 @@ fn the_painter_takes_the_look_of_the_stem_for_all_six() {
         assert_eq!(cfg.team.min_ny, -1000, "{stem}");
         assert!(cfg.vehicle.as_ref().unwrap().team_wear.is_some(), "{stem}");
     }
-    // Another kit-less vehicle takes none of it.
+    // A model with no row in the file (every vehicle has one since WP11.12k) takes none of it.
     let other = base
-        .for_model("meridian_repair_truck")
-        .with_vehicle_look("meridian_repair_truck", VehicleConfig::shipped().paint);
+        .for_model("meridian_barracks")
+        .with_vehicle_look("meridian_barracks", VehicleConfig::shipped().paint);
     assert_eq!(other.team.min_ny, 300);
 }
 
