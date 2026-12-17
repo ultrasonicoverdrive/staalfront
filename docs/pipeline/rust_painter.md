@@ -246,3 +246,29 @@ layers for the kit's vehicles only: rivet rows inset from long hard edges, a wel
 `vehicle_marks` after the chips and before the dust. The two heavy tanks of `set_v6` are painted with them; their files got
 bigger (771 kB against 490 kB) because the picture has fine detail the PNG does not compress as well. The other 14 files did
 not move (`--vehicles` rewrites them and `git status` shows only the two tanks changed).
+
+## The detail image (WP11.11h)
+
+`paint::paint_named_with_detail(model, cfg, &DetailLayers, stem)` makes what `paint_named` makes (the same `Painted`, byte for
+byte: `the_base_files_are_the_shipped_ones_byte_for_byte` compares it with a plain run and with the committed
+`assets/set_v6/meridian_heavy_tank.glb`) plus the detail image and a GLB that carries it. Nothing existing calls it: the shipped
+`set_v6` files are not changed, and the generators that write them switch the detail image on in a follow-up.
+
+- **What is in it.** `RGBA` per texel, linear, the size of the base-colour image: R, G = tangent-space normal x, y (`128` = 0, y
+  up in the picture), B = roughness, A = metal. The engine rebuilds z. The convention the engine reads is in
+  `docs/rules/surface_look.md`; the GLB has the second image named `sf_detail_<stem>` as the material's `normalTexture`.
+- **Where the numbers come from.** `Ctx::surface` (in `paint/detail.rs`) is a pure function of the point on the model, like
+  `Ctx::paint`: roughness and metal by slot role (`assets/design/model_paint_detail.ron`), a cast grain on both, bare steel
+  where the colour layer chips the paint (same noise, same seed offset 13 as the chip), and a height in micrometres (rivet
+  domes, weld beads, track-link gaps and pins of the vehicle layers, plus the grain). The normal is the slope of the height field
+  by central differences over the neighbouring texels, times `slope_gain` (the heights are artistic, not the geometry: a texel
+  is about 50 mm, a rivet less than one).
+- **Chart edges.** A neighbour that is another chart, or no texel, passes the texel's own height, so no slope is invented across
+  a seam. The gutter between charts already keeps charts apart, so this guard is defensive: a mutation that drops it changes no
+  byte of the proof tank (an equivalent mutant, noted in the PR).
+- **Outside the charts** (gutter, hidden patch): the dilation ring copies the nearest painted texel; the rest is flat
+  `(128, 128)`, `outside_rough`, metal 0.
+- **The test asset.** `assets/source/vehicles_rust/meridian_heavy_tank_v6_detail.glb` is the v6 Meridian heavy tank with the detail
+  image: a test asset, no role names it. `SF_UPDATE_DETAIL=1 cargo test -p sf_model_gen --test paint_detail` rewrites it.
+- **Gaps.** Only the heavy tank is exercised; the other 15 vehicles have the function but nothing calls it. The heights are not
+  the geometry (the colour and the detail agree because both read the same marks, not because the mesh has the rivets).

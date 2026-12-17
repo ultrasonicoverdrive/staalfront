@@ -41,6 +41,20 @@ fn metres(mm: i32) -> f32 {
 /// The model as GLB bytes: the node tree of every level in the order of [`FlatLevel`], one
 /// primitive per node with `POSITION`, `NORMAL` and `TEXCOORD_0`, one material with the image.
 pub fn glb_bytes(stem: &str, levels: &[FlatLevel], atlas: &Atlas, png: &[u8]) -> Vec<u8> {
+    glb_bytes_with_detail(stem, levels, atlas, png, None)
+}
+
+/// [`glb_bytes`] with the detail image (WP11.11h) as a second image: the material's `normalTexture` names it
+/// (the engine reads it as the packed normal x y, roughness, metal image, `docs/rules/surface_look.md`), the
+/// image's name is `sf_detail_<stem>` (the engine reads a `normalTexture` only if the name starts with
+/// `sf_detail`). `None` writes exactly the bytes [`glb_bytes`] always wrote.
+pub fn glb_bytes_with_detail(
+    stem: &str,
+    levels: &[FlatLevel],
+    atlas: &Atlas,
+    png: &[u8],
+    detail: Option<&[u8]>,
+) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views: Vec<String> = Vec::new();
     let mut accessors: Vec<String> = Vec::new();
@@ -169,11 +183,22 @@ pub fn glb_bytes(stem: &str, levels: &[FlatLevel], atlas: &Atlas, png: &[u8]) ->
         roots.push(base);
     }
     let image = view(&mut bin, png, None);
+    let detail_view = detail.map(|d| view(&mut bin, d, None));
     while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
+    let (normal, texture2, image2) = match detail_view {
+        Some(v) => (
+            ",\"normalTexture\":{\"index\":1}".to_owned(),
+            ",{\"source\":1}".to_owned(),
+            format!(
+                ",{{\"name\":\"sf_detail_{stem}\",\"mimeType\":\"image/png\",\"bufferView\":{v}}}"
+            ),
+        ),
+        None => (String::new(), String::new(), String::new()),
+    };
     let json = format!(
-        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",\"alphaMode\":\"OPAQUE\",\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}}}],\"textures\":[{{\"source\":0}}],\"images\":[{{\"name\":\"{stem}_basecolor\",\"mimeType\":\"image/png\",\"bufferView\":{image}}}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
+        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",\"alphaMode\":\"OPAQUE\",\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}{normal}}}],\"textures\":[{{\"source\":0}}{texture2}],\"images\":[{{\"name\":\"{stem}_basecolor\",\"mimeType\":\"image/png\",\"bufferView\":{image}}}{image2}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
         list(roots.iter()),
         nodes.join(","),
         meshes.join(","),

@@ -10,6 +10,7 @@
 pub mod bvh;
 pub mod charts;
 pub mod config;
+pub mod detail;
 pub mod layers;
 pub mod noise;
 pub mod out;
@@ -250,6 +251,43 @@ pub fn paint_named(model: &Model, cfg: &Config, stem: &str) -> Painted {
     let painter = Painter::named(model, cfg, stem);
     let setup = started.elapsed().as_millis();
     painter.finish(started, [setup, 0])
+}
+
+/// A model painted with the detail image (WP11.11h): the PNG of the detail image and the GLB that has it as the
+/// material's `normalTexture`. The base-colour image and GLB without it are the [`Painted`] next to it,
+/// byte for byte what [`paint_named`] makes.
+pub struct DetailPainted {
+    /// What [`paint_named`] makes for the same model.
+    pub base: Painted,
+    /// The detail image, `side * side * 4` bytes (R, G = normal x, y, B = roughness, A = metal).
+    pub rgba: Vec<u8>,
+    pub png: Vec<u8>,
+    /// The GLB with both images.
+    pub glb: Vec<u8>,
+}
+
+/// Paint a model and its detail image into a file named `stem`. The base-colour image and its numbers are
+/// those of [`paint_named`] (no number of the colour layers reads the detail layers).
+pub fn paint_named_with_detail(
+    model: &Model,
+    cfg: &Config,
+    layers: &detail::DetailLayers,
+    stem: &str,
+) -> DetailPainted {
+    let started = Instant::now();
+    let painter = Painter::named(model, cfg, stem);
+    let setup = started.elapsed().as_millis();
+    let base = painter.finish(started, [setup, 0]);
+    let rgba = painter.detail_image(layers);
+    let png = out::png_bytes(cfg.side, &rgba);
+    let glb =
+        out::glb_bytes_with_detail(stem, &painter.levels, &painter.atlas, &base.png, Some(&png));
+    DetailPainted {
+        base,
+        rgba,
+        png,
+        glb,
+    }
 }
 
 /// The slot role of every material of a model (a material the painter does not know panics).

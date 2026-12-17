@@ -1,0 +1,40 @@
+// The detail image of painted models (WP11.11h, docs/rules/surface_look.md): per texel a tangent-space normal
+// (x, y), a roughness and a metal value, written next to the base-colour image by
+// `tools/sf_model_gen/src/paint/detail.rs`. Read by `paint::detail::DetailLayers`, compiled in, range-checked when
+// it loads. Per mille (0 to 1000) where it says so; heights in micrometres. No light direction is baked.
+//
+// The normal is the slope of a height field: height (rivets up, weld beads up, track-link gaps down, a fine cast
+// grain) differenced across the neighbouring texels of the same chart. A texel of the 512 px atlas is about 50 mm,
+// so a rivet (20 mm) is less than one texel wide: the heights are an exaggeration chosen for the picture
+// (`slope_gain`), not millimetres of the geometry.
+(
+    // Roughness and metal per slot role (`model_palette.ron` names). `grain` is the share of the cast
+    // grain that role gets (rubber is rough and grainy, bare metal smoother). `team` is the painted team stripe.
+    roles: [
+        (slot: "paint", rough: 720, metal: 0, grain: 800),
+        (slot: "paint2", rough: 740, metal: 0, grain: 800),
+        (slot: "paint3", rough: 780, metal: 0, grain: 800),
+        (slot: "accent", rough: 620, metal: 150, grain: 600),
+        (slot: "metal", rough: 380, metal: 1000, grain: 400),
+        (slot: "rubber", rough: 920, metal: 0, grain: 1000),
+        (slot: "team", rough: 650, metal: 0, grain: 600),
+    ],
+    // Where no triangle paints a texel (the gutter beyond the dilation, the hidden patch).
+    outside_rough: 800,
+    // The cast grain: noise cells of `cell_mm`, amplitude `height_um`; the roughness varies by
+    // `rough_jitter` either way.
+    grain: (cell_mm: 40, height_um: 1600, rough_jitter: 90),
+    // Heights, micrometres: a rivet dome, a weld bead (cone, rippled with the base-colour layer's pitch),
+    // the dark gap between two track links (negative) and the pin across the band.
+    rivet_um: 4000,
+    weld_um: 3200,
+    link_gap_um: -5000,
+    link_pin_um: 2500,
+    // The factor on the slope (per mille): 1000 = as the heights say, 5000 = five times steeper (the heights above are
+    // artistic and already about the size of a texel's own relief, so the gain lifts them to a tilt the eye sees).
+    slope_gain: 5000,
+    // Where the base-colour layer chips the paint off a convex edge, bare steel shows: the chip share (per
+    // mille) is mixed towards `wear_metal` and `wear_rough`.
+    wear_metal: 1000,
+    wear_rough: 300,
+)
