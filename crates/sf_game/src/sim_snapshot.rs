@@ -187,6 +187,9 @@ pub struct SimSnapshot {
     cargo: Vec<Option<u16>>,
     /// The most a harvester carries (`HarvestRules::capacity`); zero without harvest rules.
     cargo_capacity: u16,
+    /// Per view: whether it is a harvester that is taking ore this tick (`HarvestStage::Mining`, WP11.11o:
+    /// the scoop roller turns). Parallel to `views` like `cargo`; empty without harvest rules.
+    mining: Vec<bool>,
     /// The ore storage (WP7.3): per player that stores or can store anything, ascending, the ore
     /// stored and the capacity. Empty without storage rules.
     storage: Vec<(PlayerId, u64, u64)>,
@@ -277,6 +280,7 @@ impl SimSnapshot {
             ore: Vec::new(),
             cargo: Vec::new(),
             cargo_capacity: 0,
+            mining: Vec::new(),
             storage: Vec::new(),
             stores: Vec::new(),
             has_money: false,
@@ -465,8 +469,14 @@ impl SimSnapshot {
         }
         // The harvesters' loads (WP7.2): nothing to look up in a world without harvest rules.
         self.cargo.clear();
+        self.mining.clear();
         self.cargo_capacity = world.harvest_rules().map_or(0, |r| r.capacity);
         if self.cargo_capacity > 0 {
+            self.mining.extend(self.views.iter().map(|v| {
+                world
+                    .harvester_of(v.id)
+                    .is_some_and(|h| h.stage == sf_sim::HarvestStage::Mining)
+            }));
             self.cargo.extend(
                 self.views
                     .iter()
@@ -858,6 +868,13 @@ impl SimSnapshot {
     pub fn cargo_of(&self, id: EntityId) -> Option<(u16, u16)> {
         let load = (*self.cargo.get(self.find(id)?)?)?;
         Some((load, self.cargo_capacity))
+    }
+
+    /// Whether the harvester `id` is taking ore this tick (WP11.11o); false for anything else, for a
+    /// stale id and in a world without harvest rules.
+    pub fn is_mining(&self, id: EntityId) -> bool {
+        self.find(id)
+            .is_some_and(|i| self.mining.get(i).copied().unwrap_or(false))
     }
 
     /// The ore `player` has stored and the capacity of its standing buildings (WP7.3); `None`

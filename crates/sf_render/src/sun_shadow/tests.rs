@@ -155,3 +155,18 @@ fn the_contact_blobs_are_weaker_under_the_sun_shadow() {
     assert_eq!(drawn[0].centre, [1.0, 2.0, 3.0, 0.3]);
     assert_eq!((drawn[0].shape, drawn[0].colour), (blob.shape, blob.colour));
 }
+
+/// A sun shadow of strength 0 is off: the blobs are drawn as given (WP11.11c sweep fix).
+#[test]
+fn a_shadow_of_strength_zero_leaves_the_blobs_as_they_are() {
+    let look = LightLook::embedded();
+    let mut sun = SunShadow::from_params(&look.preset("day").unwrap().shadow, &look.shadow_map);
+    sun.strength = 0.0;
+    assert!(!sun.casts());
+    let blob = crate::shadow::ShadowInstance {
+        centre: [1.0, 2.0, 3.0, 0.6],
+        ..Default::default()
+    };
+    let mut out = Vec::new();
+    assert!(blobs_under_the_sun(Some(&sun), &[blob], &mut out).is_none());
+}

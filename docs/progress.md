@@ -4721,7 +4721,7 @@ Status: built, in review (the owner's look gate). Stacked on WP11.12h (#226). `s
 Status: built, in review. First step of the gritty, desaturated look the owner asked for on 15-12-2026: judge a colour grade on pictures before any engine change.
 
 * `sf_render::grade` (pure, no GPU), `sf_data::grade_look` and `assets/config/grade_look.ron` (presets `neutral`, `bleach`, `overcast`, `dusk`), the dev tool `tools/sf_look_preview` and the contact sheets in `docs/screenshots/wp11.11a-0/` (columns now, bleach, overcast, dusk; the graded pictures; `stats.txt`). Rules: `docs/rules/grade_look.md`.
-* Measured mean HSV saturation of grass pixels, now to bleach / overcast / dusk: 0.679 to 0.446 / 0.358 / 0.388 (`after_m1_zoom_0.3`); the other sources are in `stats.txt`.
+* Measured mean HSV saturation of grass pixels, now to bleach / overcast / dusk: 0.679 to 0.446 / 0.358 / 0.388 (`after_m1_zoom_0.3`); after the WP11.11b re-tune of bleach, overcast and dusk the sheets and `stats.txt` were made again (0.679 to 0.577 / 0.554 / 0.513); the other sources are in `stats.txt`.
 * Gaps: the values are start values, nobody has judged them yet; 8-bit lit stills have no HDR headroom, so the in-engine result will differ in the highlights; the HUD is graded too; nothing is drawn in the game yet (that is 11.11a).
 
 ### WP11.11a notes: the war grade in the engine (15-12-2026)
@@ -4754,7 +4754,7 @@ Status: built, in review (stacked on WP11.11b, PR #217). Details and measured nu
 Status: built, in review (stacked on WP11.11c). Rules, tests and the measured cost are in `docs/rules/msaa.md`.
 
 * Scene pass at 1 or 4 samples; multisampled colour and depth, resolved into the HDR target before the grade; all scene-pass pipelines are made again on a change; shadow, grade and icon passes stay single-sample. Renderer default 1 (older goldens untouched), game default 4 (`--msaa 1|4`, F1 panel switch). New golden `msaa4_256.png`.
-* GTX 1650, 1080p: scene pass +0.25 to 0.30 ms mean, frame p99 +0.4 to 0.5 ms, VRAM +99.5 MB.
+* GTX 1650, 1080p: scene pass +0.25 to 0.30 ms mean, frame p99 +0.4 to 0.5 ms, VRAM +91.2 MB.
 * Gaps: the 5,000-unit M0 flight and the lavapipe/CI frame time were not measured with 4x; the default lives in `args.rs` (like `--shadows`), not in the saved settings file; mutation checks done for the resolve, skinned, effect and terrain pipelines, not for the cell grid and contact-shadow pipelines; the shader reload in debug builds keeps the sample count but was not tested with 4x.
 
 ### WP11.11e notes: ground decals (16-12-2026)
@@ -4842,3 +4842,29 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
   long and low.
 ### WP11.12f note (16-12-2026)
 * **`tools/sf_fx_gen` (WP11.12f, branch `wp/11.12f-fx-gen`).** A generator for the effect textures later engine packages need, written to `assets/fx`: a ground decal atlas (3 aprons, 3 scorch marks, 5 craters, a tiling track strip; 1024 x 1024 RGBA8 sRGB, straight alpha, colour bled into the transparent texels), three smoke flipbooks (smoke puff, ground dust, explosion burst; 8 x 8 frames, RGB = baked normal, A = density) and `fx_manifest.ron` (names, rectangles, world sizes in mm, frame grids). All numbers are in `assets/config/fx_gen.ron`. Own integer noise, no floats; every output pinned by length and FNV-1a, 20 tests in `tools/sf_fx_gen/tests/fx.rs`. How to run, channel layout and what WP11.11e / 11.11f must do: `docs/pipeline/fx_gen.md`. Nothing in the game loads the files yet and no existing pin moved. Gaps: judged on contact sheets only (`docs/screenshots/wp11.12f`), not in the engine; value-noise clouds are soft blobs; the PNG pins depend on the `png` encoder version.
+
+
+### WP11.11h notes: normal maps, roughness and metal (17-12-2026)
+Status: built, in review (stacked on WP11.11g). Rules, the glb convention, mutations, measured cost and gaps are in `docs/rules/surface_look.md`.
+* A model may carry a detail image (`normalTexture` named `sf_detail*`, RGBA: normal x y, roughness, metal); the scene shader shades it with Lambert times (1 - metal), GGX sun specular and a hemisphere specular, a derivative tangent frame, specular AA and Toksvig mips. `Globals` grew by `eye`, `surface`, `surface2` in all 8 shader copies (a test lists them). A model without the image draws bit for bit as before; no earlier golden moved.
+* `--surface on|off`; numbers in `assets/config/surface_look.ron`.
+* Painter (separate PR on #237): `paint_named_with_detail` and a test asset on the v6 heavy tank; shipped `set_v6` files unchanged.
+* Cost: scene pass about 0.004 to 0.007 ms (under 1 %) more, 3 alternating runs each on a flight that barely shows detail pixels; worst case not measured. VRAM equals the base image per detail model.
+* Gaps: no cutout or team-material detail; the generators do not write the image yet; dusk sun clips in the LUT.
+
+
+### WP11.11o notes: vehicle part animation (17-12-2026)
+Status: built, in review (stacked on WP11.11h). Rules, the glb convention (`docs/rules/gear_data.md`), mutations, measured cost and gaps are in `docs/rules/vehicle_look.md` (section "Running gear").
+* A model may carry per-vertex gear data (`TEXCOORD_1..3`: axle, rate, wrap, kind spin/slide/scroll, channel left/right/aux). A separate vertex stage (`vs_gear`, gear pipeline and sun-shadow caster) spins wheels, sprockets and idlers, slides and wraps track shoes, scrolls the band texture and spins an aux roller; the per-unit phases ride in the unused bottom row of the instance matrix. A model without gear data draws bit for bit as before. The presentation (`gear_book.rs`) derives the phases from unit motion (including the sides running opposite in a turn on the spot) and the aux roller from `HarvestStage::Mining`; `sf_sim` is untouched.
+* `--gear on|off`, `--gear-trial` (dev look entry: roles of `gear_trial.ron` drawn with the test tank and truck of `assets/testpack_gear/`, written by `cargo run -p sf_render --example gear_probe`); numbers in the `gear` section of `vehicle_look.ron`. New golden `gear_256.png`; no earlier golden moved.
+* Cost: the bench view holds few vehicles; gear on vs off differed by 0.001 ms in the scene pass (inside the spread); VRAM 24 B per gear vertex (tank 80 KB). Not a worst-case measurement.
+* Gaps: no shipped model carries gear data yet (the v6 generator does not write it; another work package edits those files); frames that skip sim ticks lose phase; no shoe arcs; no still-frame proof of recoil beyond WP11.8b's tests.
+
+
+### WP11.11i notes: screen-space ambient occlusion (17-12-2026)
+Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, measured cost and gaps are in `docs/rules/ao_look.md`.
+* Half-resolution SSAO from the resolved scene depth (linear depth, 8 spiral taps with noise, depth-aware blur, bilateral upsample composite onto the HDR scene), radius in world metres, faded out where the radius is a few pixels and skipped (no passes, depth not stored) from zoom about 0.76; MSAA 1 and 4.
+* `--ao on|off` (default on), `--ao-debug`; numbers in `assets/config/ao_look.ron`. Off is the old picture bit for bit (test).
+* Cost (GTX 1650, 1600x900, fight bench, 3 alternating runs): ao pass mean about 0.55 ms, p99 about 1.0 ms, inside 0.9 / 1.2 ms; VRAM 2.16 MB half resolution.
+* Readability (11.11b): the tests are unchanged and the new mean-dimming test keeps the three limits down to a uniform factor 0.8; the measured mean over a unit and its ring is 0.97-0.98.
+* Gaps: `sun_relief` of the plan dropped; effects in the scene pass are dimmed too; the effect is subtle in the shipped scene; see the rules doc.

@@ -699,6 +699,10 @@ impl MissionDef {
         }
         if let Some(light) = &self.light {
             check_name("mission", "light", light)?;
+            // A misspelt light fails when the file is loaded, not with a note at the start of the game.
+            crate::light_look::LightLook::embedded()
+                .for_mission(Some(light))
+                .map_err(|e| MissionError(format!("mission: {e}")))?;
         }
         if !(2..=MAX_PLAYERS).contains(&self.players.len()) {
             return err(format!(

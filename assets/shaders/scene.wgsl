@@ -35,6 +35,12 @@ struct Globals {
     wind: vec4<f32>,
     wind2: vec4<f32>,
     wind3: vec4<f32>,
+    // The surface shading of painted models (WP11.11h, sf_render::surface): eye = (camera position in
+    // the world, 1 when the shading is on, else 0), surface = (normal strength, sun specular, ambient
+    // specular, roughness floor), surface2.x = specular anti-aliasing. All zero = off (the Lambert line).
+    eye: vec4<f32>,
+    surface: vec4<f32>,
+    surface2: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -102,6 +108,11 @@ struct VertexIn {
 // 1.0: the colour is then the vertex colour, bit for bit.
 @group(1) @binding(0) var base_color: texture_2d<f32>;
 @group(1) @binding(1) var base_sampler: sampler;
+// The detail image (WP11.11h, sf_render::detail): R, G = tangent-space normal x and y (y up in the
+// picture), B = roughness, A = metal, linear. A mesh without one binds a 1 x 1 stand-in, and the
+// shader tells it by its size (an image is never 1 x 1): such a mesh takes the Lambert line, bit
+// for bit as before.
+@group(1) @binding(2) var detail_tex: texture_2d<f32>;
 
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
@@ -124,6 +135,79 @@ struct VertexOut {
     @location(6) world: vec3<f32>,
 };
 
+// ---------------------------------------------------------------------------
+// The surface shading (WP11.11h, docs/rules/surface_look.md). The CPU copy of the sun highlight is
+// sf_render::surface::sun_specular, the one of the mip roughness sf_render::detail::toksvig_roughness.
+
+// The shading normal: the detail image's tangent-space normal turned into the world by the frame of
+// the screen derivatives of the world position and the uv (Schueler 2006: no tangents in the vertex
+// buffer, so it holds for skinned meshes too). `n` is the unit geometric normal. Schueler's vectors
+// are the gradients of u and v scaled by the screen area of a pixel along `n`, which is negative
+// here (dpdy points down the framebuffer, not up as in OpenGL): both are negated. The image's y is
+// up in the picture, `v` grows downward in glTF, so the bitangent adds with the opposite sign again.
+fn detail_normal(
+    n: vec3<f32>, dp_x: vec3<f32>, dp_y: vec3<f32>, duv_x: vec2<f32>, duv_y: vec2<f32>, d: vec4<f32>,
+) -> vec3<f32> {
+    // A uv that does not change across the pixel (a team vertex's zero uv, a part mapped to one
+    // texel) has no tangent frame: the interpolation noise of 1 ulp would pick a random one. Keep the
+    // geometric normal (a real texture moves far more than 1e-6 a pixel).
+    if (max(dot(duv_x, duv_x), dot(duv_y, duv_y)) < 1e-12) {
+        return n;
+    }
+    let dp2perp = cross(dp_y, n);
+    let dp1perp = cross(n, dp_x);
+    let t = dp2perp * duv_x.x + dp1perp * duv_y.x;
+    let b = dp2perp * duv_x.y + dp1perp * duv_y.y;
+    let invmax = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+    var xy = (d.xy * 2.0 - vec2<f32>(1.0)) * globals.surface.x;
+    let len2 = dot(xy, xy);
+    if (len2 > 1.0) {
+        xy = xy * inverseSqrt(len2);
+    }
+    let z = sqrt(max(1.0 - dot(xy, xy), 0.0));
+    let r = n * z - t * (invmax * xy.x) + b * (invmax * xy.y);
+    // A zero (or NaN) vector has no direction: keep the geometric normal (`!(x > e)` is true for NaN).
+    if (!(dot(r, r) > 1e-12)) {
+        return n;
+    }
+    return normalize(r);
+}
+
+// The sun's GGX highlight: D (GGX) x V (Smith height-correlated, Hammon's approximation) x F
+// (Schlick) x (n . l), with `a2` = alpha^2, alpha = roughness^2. Times the sun colour and the
+// shadow by the caller.
+fn sun_specular(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, a2: f32, f0: vec3<f32>) -> vec3<f32> {
+    let nl = dot(n, l);
+    if (nl <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let nv = max(dot(n, v), 1e-4);
+    let h = normalize(l + v);
+    let nh = clamp(dot(n, h), 0.0, 1.0);
+    let vh = clamp(dot(v, h), 0.0, 1.0);
+    let alpha = sqrt(a2);
+    let dd = nh * nh * (a2 - 1.0) + 1.0;
+    let ndf = a2 / (3.14159265 * dd * dd);
+    let vis = 0.5 / (2.0 * nl * nv * (1.0 - alpha) + (nl + nv) * alpha);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
+    return fresnel * (ndf * vis * nl);
+}
+
+// The reflection of the hemisphere light without a cubemap: the sky/ground blend at the reflected
+// direction times the analytic environment BRDF (Karis 2014, the mobile fit).
+fn env_specular(n: vec3<f32>, v: vec3<f32>, rough: f32, f0: vec3<f32>) -> vec3<f32> {
+    let nv = max(dot(n, v), 1e-4);
+    let r = reflect(-v, n);
+    let hemi = r.y * 0.5 + 0.5;
+    let sky = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
+    let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let q = rough * c0 + c1;
+    let a004 = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y;
+    let ab = vec2<f32>(-1.04, 1.04) * a004 + q.zw;
+    return sky * (f0 * ab.x + vec3<f32>(ab.y)) * globals.surface.z;
+}
+
 // Threshold of the pixel in the 8x8 Bayer ordering, in (0, 1). The same
 // integer formula as sf_render::icons::dither_rank (keep icon.wgsl in step).
 fn dither_threshold(pixel: vec2<f32>) -> f32 {
@@ -135,9 +219,22 @@ fn dither_threshold(pixel: vec2<f32>) -> f32 {
     return (f32(rank) + 0.5) / 64.0;
 }
 
+// The instance's model matrix with the bottom row (0, 0, 0, 1) (WP11.11o). The `w` of the first three
+// columns carries the gear phases of the instance (see `vs_gear`); no other vertex stage may read them as
+// part of the matrix, so EVERY vertex entry point of this file builds its matrix here. For an instance
+// that has no phases the bottom row already is (0, 0, 0, 1) and this is the same matrix, bit for bit.
+fn instance_model(in: VertexIn) -> mat4x4<f32> {
+    return mat4x4<f32>(
+        vec4<f32>(in.model0.xyz, 0.0),
+        vec4<f32>(in.model1.xyz, 0.0),
+        vec4<f32>(in.model2.xyz, 0.0),
+        vec4<f32>(in.model3.xyz, 1.0),
+    );
+}
+
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
-    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    let model = instance_model(in);
     var out: VertexOut;
     // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
     out.clip = globals.view_proj * model * vec4<f32>(in.position, 1.0);
@@ -157,6 +254,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Sampled before the discard below, in uniform control flow (implicit
     // derivatives for the mip level).
     let sample = textureSample(base_color, base_sampler, in.uv);
+    let detail = textureSample(detail_tex, base_sampler, in.uv);
     let texel = sample.rgb;
     let base = select(texel, vec3<f32>(1.0), in.team > 0.5);
     // The team mask: 0 for a team vertex and for an opaque texel (the white
@@ -178,6 +276,16 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         discard;
     }
     let n = normalize(in.normal);
+    // The detail image (WP11.11h): shaded by the surface look when the look is on and the mesh has
+    // an image (a real image is larger than the 1 x 1 stand-in). The branch is uniform (the screen
+    // derivatives in `surface_colour` need it); a team vertex of the part (zero uv, no texel of its
+    // own) then takes the plain path below per fragment, so the team colour never reads the image.
+    if (globals.eye.w > 0.5 && textureDimensions(detail_tex).x > 1u) {
+        let surface = surface_colour(in, n, albedo, detail);
+        if (in.team < 0.5) {
+            return vec4<f32>(surface, 1.0);
+        }
+    }
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
     // Hemisphere ambient: `ambient` for a face looking up, `ambient_ground` for one looking down.
     // Written as ground + (sky - ground) * h so that equal colours give exactly that colour.
@@ -185,6 +293,33 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
     let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(in.world, n));
     return vec4<f32>(albedo * lit, 1.0);
+}
+
+// The colour of a mesh with a detail image: Lambert on the shading normal for what is not metal, a
+// GGX highlight from the sun (shadowed like the diffuse), and the reflected hemisphere light.
+fn surface_colour(in: VertexOut, n: vec3<f32>, albedo: vec3<f32>, detail: vec4<f32>) -> vec3<f32> {
+    let dp_x = dpdx(in.world);
+    let dp_y = dpdy(in.world);
+    let ns = detail_normal(n, dp_x, dp_y, dpdx(in.uv), dpdy(in.uv), detail);
+    let v = normalize(globals.eye.xyz - in.world);
+    let l = globals.light_dir.xyz;
+    let metal = detail.a;
+    let f0 = mix(vec3<f32>(0.04), albedo, metal);
+    // The roughness: the floor, then the roughening by how fast the shading normal turns across a pixel.
+    let rough = max(detail.b, globals.surface.w);
+    let dn_x = dpdx(ns);
+    let dn_y = dpdy(ns);
+    let variance = 0.25 * (dot(dn_x, dn_x) + dot(dn_y, dn_y));
+    let a2 = min(rough * rough * rough * rough + min(2.0 * variance * globals.surface2.x, 0.18), 1.0);
+    // The sun does not light what the geometry turns away from, whatever the bumps say.
+    let horizon = smoothstep(0.0, 0.15, dot(n, l));
+    let sun = globals.light_color.rgb * (sun_visibility(in.world, n) * horizon);
+    let diffuse = max(dot(ns, l), 0.0);
+    let hemi = ns.y * 0.5 + 0.5;
+    let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
+    let body = albedo * (1.0 - metal) * (ambient + sun * diffuse);
+    let highlight = sun * sun_specular(ns, v, l, a2, f0) * globals.surface.y;
+    return body + highlight + env_specular(ns, v, sqrt(sqrt(a2)), f0);
 }
 
 // ---------------------------------------------------------------------------
@@ -257,7 +392,7 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     // written here too). `out` is zero-initialised, so a varying left out is 0:
     // without `out.player` the team-masked texels of a skinned mesh go black
     // (pinned by skinning.rs `a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour`).
-    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    let model = instance_model(in);
     var out: VertexOut;
     // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
     out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
@@ -267,6 +402,78 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     out.color = mix(in.material.rgb, team_colour, in.material.a);
     out.weight = in.color.a;
     out.uv = in.uv;
+    out.team = in.material.a;
+    out.player = team_colour;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Running gear (WP11.11o, docs/rules/gear_data.md, docs/rules/vehicle_look.md): entry point `vs_gear` of
+// the gear pipeline and of the sun shadow's gear caster; the fragment stage is `fs_main`'s. The vertex
+// buffer 3 holds six floats a vertex: (ax, ay, rate, wrap_m) and (kind, channel). The instance's phases
+// (metres driven by the left side, the right side and the aux channel) are the `w` of its first three
+// matrix columns. The CPU copy of this math is sf_render::gear::displace: keep the two in step.
+
+struct GearIn {
+    @location(13) axle: vec4<f32>,
+    @location(14) kind: vec2<f32>,
+};
+
+struct Geared {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    uv: vec2<f32>,
+};
+
+fn gear_apply(in: VertexIn, g: GearIn) -> Geared {
+    var out = Geared(in.position, in.normal, in.uv);
+    var phase = in.model2.w;
+    if (g.kind.y < 0.5) {
+        phase = in.model0.w;
+    } else if (g.kind.y < 1.5) {
+        phase = in.model1.w;
+    }
+    // Phase 0 (and kind 0) is the model as authored, exactly.
+    if (g.kind.x < 0.5 || phase == 0.0) {
+        return out;
+    }
+    let rate = g.axle.z;
+    let wrap = g.axle.w;
+    if (wrap > 0.0) {
+        phase = phase - wrap * floor(phase / wrap);
+    }
+    if (g.kind.x < 1.5) {
+        // Spin about the axle through (ax, ay), along Z: forward is clockwise seen from +Z.
+        var theta = -phase * rate;
+        if (wrap <= 0.0) {
+            theta = theta - 6.2831855 * floor(theta / 6.2831855 + 0.5);
+        }
+        let s = sin(theta);
+        let c = cos(theta);
+        let d = in.position.xy - g.axle.xy;
+        out.position = vec3<f32>(g.axle.x + c * d.x - s * d.y, g.axle.y + s * d.x + c * d.y, in.position.z);
+        out.normal = vec3<f32>(c * in.normal.x - s * in.normal.y, s * in.normal.x + c * in.normal.y, in.normal.z);
+    } else if (g.kind.x < 2.5) {
+        // Slide along the unit direction (ax, ay) by the phase.
+        out.position = vec3<f32>(in.position.xy + g.axle.xy * phase, in.position.z);
+    } else {
+        out.uv = vec2<f32>(in.uv.x + phase * rate, in.uv.y);
+    }
+    return out;
+}
+
+@vertex
+fn vs_gear(in: VertexIn, gear: GearIn) -> VertexOut {
+    let moved = gear_apply(in, gear);
+    let model = instance_model(in);
+    var out: VertexOut;
+    out.clip = globals.view_proj * model * vec4<f32>(moved.position, 1.0);
+    out.world = (model * vec4<f32>(moved.position, 1.0)).xyz;
+    out.normal = (model * vec4<f32>(moved.normal, 0.0)).xyz;
+    let team_colour = mute_team(in.color.rgb);
+    out.color = mix(in.material.rgb, team_colour, in.material.a);
+    out.weight = in.color.a;
+    out.uv = moved.uv;
     out.team = in.material.a;
     out.player = team_colour;
     return out;
@@ -320,7 +527,7 @@ fn wind_offset(world: vec3<f32>, weight: f32) -> vec3<f32> {
 
 @vertex
 fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
-    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    let model = instance_model(in);
     var out: CutoutOut;
     // The model's world position, then the wind on top: the sway is in metres of the world, whatever
     // the instance's scale.

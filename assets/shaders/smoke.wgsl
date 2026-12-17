@@ -38,6 +38,12 @@ struct Globals {
     wind: vec4<f32>,
     wind2: vec4<f32>,
     wind3: vec4<f32>,
+    // The surface shading of painted models (WP11.11h, sf_render::surface): eye = (camera position in
+    // the world, 1 when the shading is on, else 0), surface = (normal strength, sun specular, ambient
+    // specular, roughness floor), surface2.x = specular anti-aliasing. All zero = off (the Lambert line).
+    eye: vec4<f32>,
+    surface: vec4<f32>,
+    surface2: vec4<f32>,
 };
 
 // Keep in step with `sf_render::smoke::SmokeParams`.

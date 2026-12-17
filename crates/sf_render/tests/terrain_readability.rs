@@ -876,3 +876,48 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         .collect();
     assert_eq!(found, want, "the cases under a limit in shadow changed");
 }
+
+/// The light of `light` with the sun and both ambients times `factor`: what the picture looks like where the
+/// ambient occlusion (WP11.11i, `dst * ao`) darkens everything by `factor`, the unit and the ground alike.
+fn dimmed(light: &Lighting, factor: f32) -> Lighting {
+    Lighting {
+        color: light.color * factor,
+        ambient: light.ambient * factor,
+        ambient_ground: light.ambient_ground * factor,
+        ..*light
+    }
+}
+
+/// WP11.11i: the mean of the occlusion over a unit and the ground round it, as the GPU test
+/// `ao_gpu::the_mean_occlusion_over_a_unit_and_its_ground_stays_above_the_readability_floor` holds it (the
+/// value it asserts is the same 0.85). The occlusion multiplies the picture (`dst * ao`), so a dimming of the
+/// sun and both ambients by this factor is the unit and the ground at that mean.
+const AO_MEAN_FLOOR: f32 = 0.85;
+
+/// The three limits hold for every shipped light with its grade when the ambient occlusion dims the unit and the
+/// ground alike by `AO_MEAN_FLOOR` (no case under a limit and no exception list, as without it). Measured with
+/// the shipped numbers (the report of the PR): the day look's smallest body dE goes from 12.6 to 12.1 against the
+/// limit of 12, the smallest stripe from 31.6 to 31.2 against 30; at 0.8 the day body dE is 12.0 (on the limit) and
+/// at 0.7 seven cases fail: the floor 0.85 is the margin this test holds the occlusion to. The occlusion at the
+/// deepest corner (the foot of a box) is darker than this, over an area of a fraction of a unit; the mean is what
+/// the limits (colours of the whole body against the mean ground) measure.
+#[test]
+fn every_shipped_light_keeps_the_three_limits_under_the_ambient_occlusion_at_its_measured_mean() {
+    for (name, light, look) in shipped_pairs() {
+        let m = graded_margins(&dimmed(&light, AO_MEAN_FLOOR), &look);
+        print_margins(&format!("{name}/ao {AO_MEAN_FLOOR}"), &m);
+        assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        assert!(m.failing.is_empty(), "{name}: {:?}", m.failing);
+        assert!(
+            m.body_de >= MIN_MEAN_DE
+                && m.close_share <= MAX_CLOSE_SHARE
+                && m.stripe_de >= MIN_STRIPE_DE,
+            "{name}"
+        );
+    }
+    // The dimming does what it should: it darkens (the unit's light is less than without).
+    let (_, light, _) = &shipped_pairs()[1];
+    assert!(
+        dimmed(light, AO_MEAN_FLOOR).lit(Vec3::Y).max_element() < light.lit(Vec3::Y).max_element()
+    );
+}

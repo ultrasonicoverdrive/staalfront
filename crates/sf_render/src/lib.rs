@@ -47,13 +47,17 @@
 //! window is passed in as a `wgpu::SurfaceTarget` (e.g. `Arc<winit::Window>`).
 
 pub mod anim;
+pub mod ao;
 pub mod camera;
 pub mod cell_overlay;
+pub mod composite;
 pub mod decal;
+pub mod detail;
 pub mod effects;
 pub mod fog;
 pub mod foliage;
 pub mod frustum;
+pub mod gear;
 pub mod glb;
 pub mod gpu;
 pub mod gpu_timer;
@@ -82,6 +86,7 @@ pub mod smoke;
 pub use skin_gpu::AnimationStats;
 pub mod style;
 pub mod sun_shadow;
+pub mod surface;
 pub mod terrain;
 mod terrain_gpu;
 pub mod terrain_photo;
@@ -102,7 +107,9 @@ pub use ground::{FlatGround, Ground, TerrainGround};
 pub use icon_atlas::IconAtlas;
 pub use icons::{Blend, IconConfig, IconId, IconShape};
 pub use image::{Rgba8, Tolerance};
-pub use instancing::{DrawnUnit, FallPose, FrameView, InstanceStats, Instancer, Motion};
+pub use instancing::{
+    DrawnUnit, FallPose, FrameView, GearPhase, InstanceStats, Instancer, Motion,
+};
 pub use lod::{LodConfig, TerrainConfig, TerrainStats};
 pub use model::{EyeView, MeshId, ModelLods, ModelSet};
 pub use overlay::OverlayFrame;

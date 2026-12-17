@@ -293,6 +293,14 @@ pub struct Globals {
     pub wind: [f32; 4],
     pub wind2: [f32; 4],
     pub wind3: [f32; 4],
+    /// The camera position in the world (xyz) and 1 in `w` when the surface shading is on (WP11.11h,
+    /// [`crate::surface::eye_field`]); all zero = off.
+    pub eye: [f32; 4],
+    /// The surface look (WP11.11h, [`crate::surface::surface_fields`]): normal strength, sun specular,
+    /// ambient specular, roughness floor.
+    pub surface: [f32; 4],
+    /// x: the specular anti-aliasing share; the rest is zero.
+    pub surface2: [f32; 4],
 }
 
 impl Globals {
@@ -310,6 +318,9 @@ impl Globals {
             wind: [0.0; 4],
             wind2: [0.0; 4],
             wind3: [0.0; 4],
+            eye: [0.0; 4],
+            surface: [0.0; 4],
+            surface2: [0.0; 4],
         }
     }
 }
@@ -430,11 +441,147 @@ mod tests {
         assert_eq!(day.direction, Vec3::new(0.5, -0.8, 0.4));
     }
 
+    /// The members of `Globals`, in order, with the bytes of their WGSL types: what the Rust struct
+    /// holds (WP11.11h pins it so that a new member cannot reach one shader copy and miss another).
+    const GLOBALS: [(&str, u32); 14] = [
+        ("view_proj", 64),
+        ("light_dir", 16),
+        ("light_color", 16),
+        ("ambient", 16),
+        ("ambient_ground", 16),
+        ("team", 16),
+        ("shadow_view_proj", 64),
+        ("shadow", 16),
+        ("wind", 16),
+        ("wind2", 16),
+        ("wind3", 16),
+        ("eye", 16),
+        ("surface", 16),
+        ("surface2", 16),
+    ];
+
+    /// `(name, bytes)` of the members of the `Globals` struct of a shader text.
+    fn shader_globals(wgsl: &str) -> Vec<(String, u32)> {
+        let at = wgsl.find("struct Globals {").expect("struct Globals") + "struct Globals {".len();
+        let end = wgsl[at..].find("};").unwrap();
+        wgsl[at..at + end]
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with("//"))
+            .map(|l| {
+                let (name, ty) = l.trim_end_matches(',').split_once(':').expect("member");
+                let bytes = match ty.trim() {
+                    "mat4x4<f32>" => 64,
+                    "vec4<f32>" => 16,
+                    other => panic!("a Globals member of type {other}"),
+                };
+                (name.trim().to_owned(), bytes)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_shader_copy_of_globals_is_the_rust_struct_or_a_prefix_of_it() {
+        let rust: Vec<(String, u32)> = GLOBALS.iter().map(|(n, b)| ((*n).to_owned(), *b)).collect();
+        assert_eq!(
+            rust.iter().map(|(_, b)| *b as usize).sum::<usize>(),
+            std::mem::size_of::<Globals>(),
+            "the member list is the Rust struct"
+        );
+        // The four shaders that read the sun shadow, the wind or the eye carry the whole struct; the
+        // four that read only the first four members (the light) carry that prefix, which a bigger
+        // uniform buffer satisfies. Every one of the eight is listed, so a ninth shader with a copy
+        // has to be added here.
+        let full = [
+            ("scene", include_str!("../../../assets/shaders/scene.wgsl")),
+            (
+                "terrain",
+                include_str!("../../../assets/shaders/terrain.wgsl"),
+            ),
+            ("decal", include_str!("../../../assets/shaders/decal.wgsl")),
+            ("smoke", include_str!("../../../assets/shaders/smoke.wgsl")),
+        ];
+        let prefix = [
+            (
+                "cell_overlay",
+                include_str!("../../../assets/shaders/cell_overlay.wgsl"),
+            ),
+            (
+                "effect",
+                include_str!("../../../assets/shaders/effect.wgsl"),
+            ),
+            ("icon", include_str!("../../../assets/shaders/icon.wgsl")),
+            (
+                "shadow",
+                include_str!("../../../assets/shaders/shadow.wgsl"),
+            ),
+        ];
+        for (name, text) in full {
+            assert_eq!(
+                shader_globals(&text.replace("\r\n", "\n")),
+                rust,
+                "{name}.wgsl"
+            );
+        }
+        for (name, text) in prefix {
+            let got = shader_globals(&text.replace("\r\n", "\n"));
+            assert_eq!(got[..], rust[..got.len()], "{name}.wgsl is a prefix");
+            assert_eq!(got.len(), 4, "{name}.wgsl reads the light only");
+        }
+        // Every shader file that declares `Globals` is in one of the two lists.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/shaders");
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            if text.contains("struct Globals {") {
+                let stem = path.file_stem().unwrap().to_str().unwrap().to_owned();
+                assert!(
+                    full.iter().chain(prefix.iter()).any(|(n, _)| *n == stem),
+                    "{stem}.wgsl has a Globals copy that no test lists"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_sun_visibility_is_one_text_in_every_shader_that_has_it() {
+        let texts = [
+            include_str!("../../../assets/shaders/scene.wgsl"),
+            include_str!("../../../assets/shaders/terrain.wgsl"),
+            include_str!("../../../assets/shaders/decal.wgsl"),
+            include_str!("../../../assets/shaders/smoke.wgsl"),
+        ];
+        let body = |wgsl: &str| -> String {
+            let wgsl = wgsl.replace("\r\n", "\n");
+            let at = wgsl.find("fn sun_visibility(").expect("sun_visibility");
+            let end = wgsl[at..].find("\n}").unwrap();
+            wgsl[at..at + end + 2].to_owned()
+        };
+        for t in &texts[1..] {
+            assert_eq!(body(t), body(texts[0]));
+        }
+        // And no other shader has a copy that the list misses.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/shaders");
+        let with = std::fs::read_dir(dir)
+            .unwrap()
+            .filter(|e| {
+                std::fs::read_to_string(e.as_ref().unwrap().path())
+                    .unwrap()
+                    .contains("fn sun_visibility(")
+            })
+            .count();
+        assert_eq!(
+            with,
+            texts.len(),
+            "a shader has a sun_visibility the test does not compare"
+        );
+    }
+
     #[test]
     fn globals_size_matches_shader_layout() {
         // mat4x4 (64) + 5 x vec4 (80), since WP11.11c the shadow mat4x4 (64) + vec4 (16), and since
         // WP11.11g the wind: 3 x vec4 (48).
-        assert_eq!(std::mem::size_of::<Globals>(), 272);
+        assert_eq!(std::mem::size_of::<Globals>(), 320);
         assert_eq!(std::mem::size_of::<Instance>(), 80);
     }
 }

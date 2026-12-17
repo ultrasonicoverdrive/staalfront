@@ -118,6 +118,9 @@ pub struct DocInfo {
     pub images: usize,
     /// Images some material uses as `baseColorTexture` (distinct image indices).
     pub base_color_images: usize,
+    /// Images the engine reads: base colour or the detail image in the `normalTexture` slot
+    /// (WP11.11h), distinct image indices.
+    pub read_images: usize,
 }
 
 impl DocInfo {
@@ -179,6 +182,18 @@ pub fn inspect(bytes: &[u8]) -> Result<DocInfo, String> {
             .materials()
             .filter_map(|m| m.pbr_metallic_roughness().base_color_texture())
             .map(|t| t.texture().source().index())
+            .collect::<BTreeSet<_>>()
+            .len(),
+        read_images: doc
+            .materials()
+            .flat_map(|m| {
+                let base = m
+                    .pbr_metallic_roughness()
+                    .base_color_texture()
+                    .map(|t| t.texture().source().index());
+                let detail = m.normal_texture().map(|t| t.texture().source().index());
+                base.into_iter().chain(detail)
+            })
             .collect::<BTreeSet<_>>()
             .len(),
     })
