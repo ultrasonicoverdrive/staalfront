@@ -5,3 +5,12 @@
 *.wav binary
 *.flac binary
 *.sfsave binary
+
+# Source and data are LF in every checkout, Windows included: tests read
+# shipped RON, WGSL and Markdown and match on "\n" (core.autocrlf would
+# otherwise turn them into CRLF on a Windows checkout).
+*.rs text eol=lf
+*.ron text eol=lf
+*.wgsl text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
