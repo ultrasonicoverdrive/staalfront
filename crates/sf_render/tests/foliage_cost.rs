@@ -122,7 +122,7 @@ fn forest() -> Vec<Instance> {
             );
             Instance {
                 model: (Mat4::from_translation(at)
-                    * Mat4::from_rotation_y(jitter * 6.28)
+                    * Mat4::from_rotation_y(jitter * std::f32::consts::TAU)
                     * Mat4::from_scale(Vec3::splat(0.8 + 0.4 * jitter)))
                 .to_cols_array_2d(),
                 color: [1.0; 4],

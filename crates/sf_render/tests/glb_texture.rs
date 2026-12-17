@@ -915,7 +915,8 @@ fn the_loader_refuses_a_mask_that_says_two_things() {
     });
     let cutout = load_glb(&mask, &AxisConvention::ENGINE).unwrap();
     assert!(cutout.levels[0].parts[0].mesh.is_cutout());
-    for mode in ["BLEND"] {
+    {
+        let mode = "BLEND";
         let bytes = patch(&masked, |j| {
             assert!(j.contains("\"name\":\"cloth\","));
             j.replace(
