@@ -42,10 +42,19 @@
 //! A material's `baseColorTexture` (PNG in the `BIN` chunk) becomes the part's
 //! [`MeshData::texture`], its `TEXCOORD_0` the part's [`MeshData::uvs`]. The
 //! final colour is texture x vertex colour (base colour factor x `COLOR_0`).
-//! Other texture slots (normal, occlusion, metallic-roughness, emissive) are
+//! Other texture slots (occlusion, metallic-roughness, emissive) are
 //! not read yet.
 //!
-//! # The team mask (WP11.7c)
+//! # The detail image (WP11.11h)
+//! A material's `normalTexture` is read as the part's [`MeshData::detail`]: **not** a standard
+//! normal map but the engine's packed detail image (R, G = tangent-space normal x and y, B =
+//! roughness, A = metal, see [`crate::detail`]). So that a standard normal map is never read as
+//! one by mistake, the image's `name` must start with `sf_detail`; any other name is refused. It
+//! needs a base-colour texture of the same size on the material (and the same `TEXCOORD_0`), and
+//! is refused on the `team` material, on a cutout material and when two materials of one part
+//! name different ones. Without a `normalTexture` the part has none and renders as before.
+//!
+//! # The team mask (WP11.7c) (WP11.7c)
 //! The alpha channel of the base-colour PNG marks the part of the texture
 //! that takes the player colour (mask = `1 - alpha`, see [`crate::texture`]).
 //! The glTF way to say "alpha is not transparency" is `alphaMode` `OPAQUE`
@@ -81,6 +90,7 @@ use std::sync::Arc;
 use glam::{Mat3, Mat4, Vec3};
 use serde::Deserialize;
 
+use crate::detail::DetailTexture;
 use crate::mesh::{MeshData, Vertex};
 use crate::model::{
     BUILTIN_MESHES, Joint, MAX_LODS, MAX_PARTS, MeshId, ModelBounds, ModelError, ModelLods,
@@ -439,6 +449,7 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     }
     let blob = gltf.blob.as_deref();
     let images = decode_images(doc, blob)?;
+    let details = decode_details(doc, blob)?;
     let baked = match doc.skins().next() {
         Some(skin) => Some(Arc::new(read_skeleton(doc, &skin, blob, convert)?)),
         None => None,
@@ -485,6 +496,7 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     for (_, root) in &roots {
         let mut level = Level {
             images: images.clone(),
+            details: details.clone(),
             ..Level::default()
         };
         level.enter(root, 0)?;
@@ -546,6 +558,16 @@ fn decode_images(
         .filter_map(|m| m.pbr_metallic_roughness().base_color_texture())
         .map(|info| info.texture().source().index())
         .collect();
+    let detail_used: std::collections::BTreeSet<usize> = doc
+        .materials()
+        .filter_map(|m| m.normal_texture())
+        .map(|info| info.texture().source().index())
+        .collect();
+    if let Some(i) = used.intersection(&detail_used).next() {
+        return Err(GlbError::Unsupported(format!(
+            "image {i} is both a base-colour texture and a normalTexture"
+        )));
+    }
     let mut out = Vec::new();
     for image in doc.images() {
         let i = image.index();
@@ -575,6 +597,59 @@ fn decode_images(
     }
     Ok(out)
 }
+
+/// The images a material uses as `normalTexture`, decoded as detail images (WP11.11h): PNG in the
+/// `BIN` chunk, RGBA, the image's name starting with [`DETAIL_IMAGE_PREFIX`]. `None` for the others.
+fn decode_details(
+    doc: &gltf::Document,
+    blob: Option<&[u8]>,
+) -> Result<Vec<Option<Arc<DetailTexture>>>, GlbError> {
+    let used: std::collections::BTreeSet<usize> = doc
+        .materials()
+        .filter_map(|m| m.normal_texture())
+        .map(|info| info.texture().source().index())
+        .collect();
+    let mut out = Vec::new();
+    for image in doc.images() {
+        let i = image.index();
+        if !used.contains(&i) {
+            out.push(None);
+            continue;
+        }
+        if !image
+            .name()
+            .is_some_and(|n| n.starts_with(DETAIL_IMAGE_PREFIX))
+        {
+            return Err(GlbError::Unsupported(format!(
+                "image {i} is a normalTexture whose name does not start with {DETAIL_IMAGE_PREFIX:?}: \
+                 only the packed detail image (normal x y, roughness, metal) is read, not a standard \
+                 normal map"
+            )));
+        }
+        let (view, mime) = match image.source() {
+            gltf::image::Source::View { view, mime_type } => (view, mime_type),
+            gltf::image::Source::Uri { .. } => {
+                return Err(GlbError::Unsupported(format!(
+                    "image {i}: an external image URI; embed the images in the GLB"
+                )));
+            }
+        };
+        let bytes = blob
+            .and_then(|b| b.get(view.offset()..view.offset().checked_add(view.length())?))
+            .ok_or_else(|| {
+                GlbError::Invalid(format!(
+                    "image {i}: its buffer view runs past the BIN chunk"
+                ))
+            })?;
+        let detail = DetailTexture::decode(bytes, Some(mime))
+            .map_err(|e| GlbError::Unsupported(format!("image {i}: {e}")))?;
+        out.push(Some(Arc::new(detail)));
+    }
+    Ok(out)
+}
+
+/// A `normalTexture` image is the packed detail image only when its glTF name starts with this.
+pub const DETAIL_IMAGE_PREFIX: &str = "sf_detail";
 
 /// The joints and weights of a skinned primitive (WP11.7e-1): `JOINTS_0` and `WEIGHTS_0`, four
 /// influences at most, weights scaled to a sum of 1 and stored as unorm8
@@ -771,6 +846,8 @@ struct Level {
     seen: std::collections::BTreeSet<usize>,
     /// The decoded images of the file, by glTF image index.
     images: Vec<Option<Arc<BaseTexture>>>,
+    /// The decoded detail images (WP11.11h), by glTF image index.
+    details: Vec<Option<Arc<DetailTexture>>>,
     /// The part that holds the skinned meshes of the level (WP11.7e-1), once one is met.
     skin_part: Option<usize>,
 }
@@ -1053,6 +1130,49 @@ impl Level {
                     Some(texture)
                 }
             };
+            // The detail image (WP11.11h): the material's `normalTexture`.
+            let detail = match material.normal_texture() {
+                None => None,
+                Some(info) => {
+                    let image = info.texture().source().index();
+                    if team || texture.is_none() {
+                        return Err(GlbError::Unsupported(
+                            "a normalTexture (detail image) needs a base-colour texture on a \
+                             material that is not `team`"
+                                .into(),
+                        ));
+                    }
+                    if info.tex_coord() != 0 {
+                        return Err(GlbError::Unsupported(format!(
+                            "a normalTexture on TEXCOORD_{} (only TEXCOORD_0)",
+                            info.tex_coord()
+                        )));
+                    }
+                    if material.alpha_mode() == gltf::material::AlphaMode::Mask {
+                        return Err(GlbError::Unsupported(
+                            "a normalTexture (detail image) on a cutout (MASK) material".into(),
+                        ));
+                    }
+                    let detail = self.details.get(image).cloned().flatten().ok_or_else(|| {
+                        GlbError::Invalid(format!(
+                            "a normalTexture names image {image}, which is missing"
+                        ))
+                    })?;
+                    if let Some(base) = &texture
+                        && (base.width(), base.height()) != (detail.width(), detail.height())
+                    {
+                        return Err(GlbError::Unsupported(format!(
+                            "the detail image {image} is {}x{} but the base-colour image is \
+                             {}x{} (they must be the same size)",
+                            detail.width(),
+                            detail.height(),
+                            base.width(),
+                            base.height()
+                        )));
+                    }
+                    Some(detail)
+                }
+            };
             // Cutout foliage (WP11.11g): `alphaMode` MASK on a textured material.
             let cutoff = if material.alpha_mode() == gltf::material::AlphaMode::Mask {
                 if texture.is_none() {
@@ -1207,6 +1327,12 @@ impl Level {
                          split it into parts)"
                     )));
                 }
+                (Some(_), Some(_)) if detail != out.detail => {
+                    return Err(GlbError::Unsupported(format!(
+                        "part {part_name}: two different detail images, or one with and one \
+                         without (one per part; split it into parts)"
+                    )));
+                }
                 (Some(t), None) => {
                     if out.vertices.iter().any(|v| v.color[3] == 0.0) {
                         return Err(GlbError::Unsupported(format!(
@@ -1216,6 +1342,7 @@ impl Level {
                     }
                     out.uvs = vec![[0.0; 2]; out.vertices.len()];
                     out.texture = Some(t.clone());
+                    out.detail = detail.clone();
                 }
                 (None, Some(_)) if !team => {
                     return Err(GlbError::Unsupported(format!(
@@ -1508,6 +1635,10 @@ pub mod writer {
         pub images: Vec<Image>,
         /// `(material, texture)`: the material's `baseColorTexture`.
         pub base_textures: Vec<(usize, usize)>,
+        /// `(material, texture)`: the material's `normalTexture` (WP11.11h: the packed detail image).
+        pub normal_textures: Vec<(usize, usize)>,
+        /// `(image, name)`: the glTF `name` of an image (a detail image is named `sf_detail...`).
+        pub image_names: Vec<(usize, String)>,
         /// `(material, alphaCutoff)`: the material is written `alphaMode` `MASK` (WP11.11g), with the
         /// cutoff when given (glTF's default 0.5 otherwise).
         pub masks: Vec<(usize, Option<f32>)>,
@@ -1672,8 +1803,13 @@ pub mod writer {
                         "{{\"buffer\":0,\"byteOffset\":{offset},\"byteLength\":{}}}",
                         bytes.len()
                     ));
+                    let name = scene
+                        .image_names
+                        .iter()
+                        .find(|(i, _)| *i == images_json.len())
+                        .map_or(String::new(), |(_, n)| format!(",\"name\":\"{n}\""));
                     images_json.push(format!(
-                        "{{\"bufferView\":{},\"mimeType\":\"{mime}\"}}",
+                        "{{\"bufferView\":{},\"mimeType\":\"{mime}\"{name}}}",
                         views.len() - 1
                     ));
                 }
@@ -1695,6 +1831,13 @@ pub mod writer {
                     .map_or(String::new(), |(_, t)| {
                         format!(",\"baseColorTexture\":{{\"index\":{t}}}")
                     });
+                let normal = scene
+                    .normal_textures
+                    .iter()
+                    .find(|(mat, _)| *mat == m)
+                    .map_or(String::new(), |(_, t)| {
+                        format!(",\"normalTexture\":{{\"index\":{t}}}")
+                    });
                 let alpha = if let Some((_, cutoff)) = scene.masks.iter().find(|(mat, _)| *mat == m) {
                     cutoff.map_or(",\"alphaMode\":\"MASK\"".to_string(), |c| {
                         format!(",\"alphaMode\":\"MASK\",\"alphaCutoff\":{}", f(c))
@@ -1705,7 +1848,7 @@ pub mod writer {
                     String::new()
                 };
                 format!(
-                    "{{\"name\":\"{name}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]{tex}}}{alpha}}}",
+                    "{{\"name\":\"{name}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]{tex}}}{normal}{alpha}}}",
                     f(c[0]),
                     f(c[1]),
                     f(c[2])

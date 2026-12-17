@@ -251,6 +251,9 @@ pub struct Renderer {
     /// The foliage look in force (the shipped `foliage_look.ron` unless [`Renderer::set_foliage_look`]
     /// replaced it) and the wind of this frame ([`Renderer::set_wind`]).
     foliage_look: sf_data::foliage_look::FoliageLook,
+    /// The surface look in force (WP11.11h; the shipped `surface_look.ron` unless
+    /// [`Renderer::set_surface_look`] replaced it).
+    surface_look: sf_data::surface_look::SurfaceLook,
     wind: crate::foliage::WindFrame,
     animations: crate::skin_gpu::Animations,
     /// Per-instance animation of each mesh (parallel to `dynamic`; used by skinned meshes only).
@@ -645,6 +648,8 @@ impl Renderer {
         )
         .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
         let foliage_look = sf_data::foliage_look::FoliageLook::embedded();
+        let surface_look = sf_data::surface_look::SurfaceLook::embedded();
+        materials.set_detail_enabled(surface_look.enabled);
         let cutout_pipeline = build_cutout_pipeline(
             device,
             &pipeline_layout,
@@ -828,6 +833,7 @@ impl Renderer {
             skinned_pipeline,
             cutout_pipeline,
             foliage_look,
+            surface_look,
             wind: crate::foliage::WindFrame::CALM,
             animations,
             dynamic_anim: MeshKind::ALL
@@ -1276,6 +1282,20 @@ impl Renderer {
             )
             .unwrap_or_else(|e| panic!("the cutout pipeline is invalid: {e}"));
         }
+    }
+
+    /// Use this surface look (WP11.11h). Its numbers reach the shader with the next frame; `enabled`
+    /// also decides whether the detail images of models loaded **after** this call are uploaded, so
+    /// set it before `set_models` (the game does, from `--surface`). Switching it off later keeps the
+    /// images in memory but shades every mesh as before.
+    pub fn set_surface_look(&mut self, look: sf_data::surface_look::SurfaceLook) {
+        self.surface_look = look;
+        self.materials.set_detail_enabled(look.enabled);
+    }
+
+    /// The surface look in force.
+    pub fn surface_look(&self) -> &sf_data::surface_look::SurfaceLook {
+        &self.surface_look
     }
 
     /// The foliage look in force.
@@ -2322,6 +2342,8 @@ impl Renderer {
         globals.wind = self.wind.wind;
         globals.wind2 = self.wind.wind2;
         globals.wind3 = self.wind.wind3;
+        globals.eye = crate::surface::eye_field(view_proj, &self.surface_look);
+        (globals.surface, globals.surface2) = crate::surface::surface_fields(&self.surface_look);
         // The sun shadow (WP11.11c): fit the map to this view and give both passes the light's matrix.
         if let (Some(sun), Some(gpu)) = (&self.sun, &self.sun_gpu) {
             let frame = crate::sun_shadow::fit(
@@ -3122,7 +3144,8 @@ fn upload_mesh(
         materials.reserve_zero_uvs(device, data.vertices.len());
         None
     };
-    let material = materials.material_for(device, queue, data.texture.as_ref());
+    let material =
+        materials.material_for(device, queue, data.texture.as_ref(), data.detail.as_ref());
     // Cutout foliage (WP11.11g): one `[weight, cutoff]` per vertex, or none.
     let foliage = data.is_cutout().then(|| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

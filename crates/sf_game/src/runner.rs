@@ -3472,7 +3472,7 @@ impl Runner {
             };
             let (scene, post, shadow) = (stat(|p| p.0), stat(|p| p.1), stat(|p| p.2));
             println!(
-                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {})",
+                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {}, surface {})",
                 run.passes.len(),
                 shadow.0,
                 shadow.1,
@@ -3482,7 +3482,8 @@ impl Runner {
                 post.1,
                 self.grade.name(),
                 if self.sun_shadows { "on" } else { "off" },
-                self.msaa
+                self.msaa,
+                if self.options.surface { "on" } else { "off" }
             );
         }
         if let Some(run) = &self.bench
@@ -3626,6 +3627,11 @@ impl App for Runner {
                         .as_ref()
                         .map_or(String::new(), |n| format!(", NOTE: {n}"))
                 );
+                // The surface shading (WP11.11h) before any model is uploaded: off keeps the detail
+                // images out of video memory.
+                let mut surface = *renderer.surface_look();
+                surface.enabled &= self.options.surface;
+                renderer.set_surface_look(surface);
                 // The icon pictures, once.
                 renderer.set_icon_atlas(&self.icons);
                 self.apply_terrain_photo(&mut renderer);

@@ -89,6 +89,7 @@ Every asset in this directory needs a line here (PLAN.md section 12.4).
 | `config/smoke_look.ron` | Written for this project (WP11.11f: the soft smoke: size, density, soft edge, light numbers, the flipbook it names and the placeholder's numbers) | Project license (see workspace `Cargo.toml`) |
 | `config/foliage_look.ron` | Written for this project (WP11.11g: the cutout cutoff range, the wind and its zoom fade) | Project license (see workspace `Cargo.toml`) |
 | `config/decal_look.ron` | Written for this project (WP11.11e: the ground decals: structure aprons, scorch marks, craters and vehicle tracks, their sizes, lifetimes, ring capacities and the placeholder colours) | Project license (see workspace `Cargo.toml`) |
+| `config/surface_look.ron` | Written for this project (WP11.11h: the surface shading of painted models, normal strength, specular, roughness floor) | Project license (see workspace `Cargo.toml`) |
 | `config/shadow_look.ron` | Written for this project (WP11.7a: the contact shadow under every unit) | Project license (see workspace `Cargo.toml`) |
 | `config/repair.ron` | Written for this project (WP6.6: repair speed and cost, sale time and refund; placeholders) | Project license (see workspace `Cargo.toml`) |
 | `config/repair_look.ron` | Written for this project (WP6.6: the repair sign, the sale progress bar and the words of the mode line) | Project license (see workspace `Cargo.toml`) |
@@ -602,5 +603,8 @@ OTHER DEALINGS IN THE SOFTWARE.
 | `crates/sf_render/tests/golden/smoke_256.png` | Rendered by `crates/sf_render/tests/smoke_gpu.rs` (the test map with four puffs of the placeholder flipbook over the ground and a cube; DX12 WARP) | Project license (see workspace `Cargo.toml`) |
 | `crates/sf_render/tests/golden/foliage_msaa1_256.png` | Rendered by `crates/sf_render/tests/foliage_gpu.rs` (five cutout trees of hand-built leaf cards with the `day` light and sun shadow and the shipped wind at 0.8 s, 1 sample; DX12 WARP) | Project license (see workspace `Cargo.toml`) |
 | `crates/sf_render/tests/golden/foliage_msaa4_256.png` | The same grove at 4 samples with alpha to coverage, rendered by the same test (DX12 WARP) | Project license (see workspace `Cargo.toml`) |
+| `crates/sf_render/tests/golden/surface_plain_msaa1_256.png` | Rendered by `crates/sf_render/tests/surface_gpu.rs` (a hand-built 4 m plate without a detail image, 1 sample; DX12 WARP) | Project license (see workspace `Cargo.toml`) |
+| `crates/sf_render/tests/golden/surface_detail_msaa1_256.png` | The same plate with a hand-built detail image (a row of rivets, bare steel on the left third), rendered by the same test (DX12 WARP) | Project license (see workspace `Cargo.toml`) |
+| `crates/sf_render/tests/golden/surface_detail_msaa4_256.png` | The same plate with the detail image at 4 samples, rendered by the same test (DX12 WARP) | Project license (see workspace `Cargo.toml`) |
 | `../docs/screenshots/wp11.11e/*.jpg` | Screenshots of `sf_game` (`--crowd --fight --vehicle-trial --shots`, ground decals on and off) made for WP11.11e | Project license (see workspace `Cargo.toml`) |
 | `../docs/screenshots/wp11.11f/**/*.jpg` | Screenshots of `sf_game` (`--fight --vehicle-trial --shots`, soft smoke on and off, `--smoke-full`; `real/` with the PR #216 flipbook) made for WP11.11f | Project license (see workspace `Cargo.toml`) |

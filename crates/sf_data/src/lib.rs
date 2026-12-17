@@ -43,6 +43,7 @@ pub mod sim_settings;
 pub mod skirmish;
 pub mod smoke_look;
 pub mod storage_look;
+pub mod surface_look;
 pub mod terrain;
 pub mod units;
 pub mod vehicle_look;

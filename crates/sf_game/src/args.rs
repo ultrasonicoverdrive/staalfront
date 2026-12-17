@@ -125,6 +125,9 @@ pub struct Options {
     /// `--msaa 1|4`: samples a pixel of the scene pass (WP11.11d): 1 is off. The F1 panel switches it
     /// too; an adapter that cannot do 4 stays at 1.
     pub msaa: u32,
+    /// `--surface on|off`: the surface shading of models that have a detail image (WP11.11h), on
+    /// unless `off` is given; off also keeps the images out of video memory (`surface_look.ron`).
+    pub surface: bool,
     /// `--decals on|off`: the ground decals (WP11.11e), on unless `off` is given.
     pub decals: bool,
     /// `--decals-full` (a benchmark switch): lays the whole track ring at the start and keeps it for an
@@ -255,6 +258,7 @@ impl Options {
             light: None,
             shadows: true,
             msaa: DEFAULT_MSAA,
+            surface: true,
             decals: true,
             decals_full: false,
             smoke: true,
@@ -469,6 +473,14 @@ impl Options {
                     Some(v) => o
                         .warnings
                         .push(format!("--shadows {v}: expected on or off")),
+                    None => {}
+                },
+                "--surface" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.surface = true,
+                    Some("off") => o.surface = false,
+                    Some(v) => o
+                        .warnings
+                        .push(format!("--surface {v}: expected on or off")),
                     None => {}
                 },
                 "--decals" => match value(&mut o.warnings).as_deref() {
@@ -696,6 +708,15 @@ mod tests {
             parse(Preset::Game, "--grade dusk").grade.as_deref(),
             Some("dusk")
         );
+    }
+
+    #[test]
+    fn the_surface_shading_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").surface);
+        assert!(!parse(Preset::Game, "--surface off").surface);
+        assert!(parse(Preset::Game, "--surface on").surface);
+        let o = parse(Preset::Game, "--surface maybe");
+        assert!(o.surface && o.warnings.iter().any(|w| w.contains("--surface")));
     }
 
     #[test]

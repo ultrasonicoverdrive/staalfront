@@ -50,6 +50,9 @@ pub struct MeshData {
     /// Empty, or one `[u, v]` per vertex (`v = 0` is the top row of the image).
     pub uvs: Vec<[f32; 2]>,
     pub texture: Option<std::sync::Arc<crate::texture::BaseTexture>>,
+    /// The detail image (WP11.11h): normal x and y, roughness and metal, the size of `texture`; `None`
+    /// for a mesh that is lit as before (Lambert). Only with a `texture`.
+    pub detail: Option<std::sync::Arc<crate::detail::DetailTexture>>,
     /// Skinned meshes (WP11.7e-1): empty for a rigid mesh, or one [`crate::skin::SkinVertex`]
     /// per vertex. A vertex buffer of its own, like `uvs`, so rigid meshes keep their path.
     pub skin: Vec<crate::skin::SkinVertex>,

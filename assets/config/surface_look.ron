@@ -1,0 +1,21 @@
+// The surface shading of painted models (WP11.11h, docs/rules/surface_look.md): a model with a detail
+// image (tangent-space normal x and y, roughness, metal) is lit with a GGX sun highlight and a
+// hemisphere reflection on top of the Lambert light. A model without the image looks as before.
+// Read by sf_data::surface_look, compiled into the game, checked when it is parsed. Presentation only.
+(
+    // Off: the detail image is not bound or read; every mesh is the Lambert picture of before.
+    enabled: true,
+    // The factor on the image's normal x and y (0 = flat, 1 = as painted, 2 = double).
+    normal_strength: 1.0,
+    // The factor on the sun's highlight. The dusk sun is 1.9 bright and the grade clips highlights,
+    // so do not raise it much.
+    specular: 1.0,
+    // The share of the hemisphere light (sky above, ground below) that reflects off the surface.
+    ambient_specular: 0.5,
+    // No highlight is sharper than this roughness: a shimmer guard at far zoom (a very smooth
+    // surface under a small sun would sparkle on every pixel).
+    min_roughness: 0.25,
+    // How much of the normal's change across one pixel is added to the roughness, so a bumpy
+    // surface seen small blurs its highlight instead of flickering (0 = off).
+    specular_aa: 0.5,
+)
