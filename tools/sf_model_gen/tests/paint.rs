@@ -95,7 +95,7 @@ fn the_shipped_config_is_pinned() {
             ("repair_truck", 512, None, None),
             ("transport_truck", 512, None, None),
             ("supply_truck", 512, None, None),
-            ("gunboat", 1024, None, None),
+            ("gunboat", 1024, None, Some(0)),
             ("ferry", 1024, None, None),
         ]
         .into_iter()

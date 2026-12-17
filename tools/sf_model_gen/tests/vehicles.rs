@@ -22,7 +22,7 @@ const PINS: [(&str, usize, u64); 16] = [
         0xce43_4ae1_3936_24a3,
     ),
     ("meridian_harvester", 745_036, 0xf688_7e56_1307_d59a),
-    ("meridian_heavy_tank", 778_128, 0xda7b_afcd_94ed_9d67),
+    ("meridian_heavy_tank", 784_156, 0xa327_2a65_31a2_dd68),
     ("meridian_light_tank", 738_876, 0x3eac_d243_0c93_fc43),
     ("meridian_light_transport", 680_752, 0x1235_d14b_6cb4_ce9e),
     ("meridian_repair_truck", 681_628, 0x4aa8_a607_cbe5_0b04),
@@ -31,7 +31,7 @@ const PINS: [(&str, usize, u64); 16] = [
     ("neutral_supply_truck", 600_820, 0x77a7_05ab_115f_2a5b),
     ("veyran_gunboat", 1_221_852, 0xb166_65d2_7e5d_2316),
     ("veyran_harvester", 686_100, 0x2a94_a5c4_9e75_3614),
-    ("veyran_heavy_tank", 789_940, 0xda3d_fe4a_61ed_0d68),
+    ("veyran_heavy_tank", 799_184, 0xfa7a_46d6_bc13_9d51),
     ("veyran_light_tank", 733_336, 0xa77f_ff80_6f35_383e),
     ("veyran_repair_truck", 685_152, 0xc7be_abca_8163_6ca9),
     ("veyran_siege_artillery", 783_272, 0x323a_484a_bb20_d908),
@@ -355,6 +355,7 @@ fn the_config_resolves_per_faction_and_kind() {
     assert_eq!(base.for_model("veyran_gunboat").side, 1024);
     assert_eq!(base.for_model("veyran_siege_artillery").team.grow_mm, 40);
     assert_eq!(base.for_model("veyran_heavy_tank").team.grow_mm, 65);
+    assert_eq!(base.for_model("veyran_gunboat").team.grow_mm, 0);
     // A stem no rule names hides nothing and keeps the config's own side.
     let unknown = base.for_model("meridian_barracks");
     assert!(unknown.hide_inner_node.is_empty());
