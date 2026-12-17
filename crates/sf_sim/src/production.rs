@@ -1041,7 +1041,8 @@ impl World {
     /// The first free cell in the search order round `(ex, ey)`: rings of growing chessboard
     /// distance from the exit cell itself (ring 0) out to `radius`, each ring row by row from
     /// the north-west. A cell is free when it is on the map, no structure stands on it, a unit
-    /// of `class` can enter it, and no unit stands on it or is walking to it.
+    /// of `class` can enter it (terrain, and no standing prop that blocks the class, WP11.14b),
+    /// and no unit stands on it or is walking to it.
     fn free_spot(&self, ex: i64, ey: i64, radius: u8, class: Option<u16>) -> Option<Cell> {
         let r = i64::from(radius);
         let (x0, y0, x1, y1) = (ex - r, ey - r, ex + r, ey + r);
@@ -1083,7 +1084,8 @@ impl World {
                     }
                     let cell = Cell::new(cx, cy);
                     if self.is_occupied(cell)
-                        || class.is_some_and(|c| !self.passable(c, cell))
+                        || class
+                            .is_some_and(|c| !self.passable(c, cell) || self.prop_blocks(c, cell))
                         || taken.contains(&(x, y))
                     {
                         continue;

@@ -783,6 +783,14 @@ impl World {
             && self.movement.restricts(class)
     }
 
+    /// Whether a standing prop on `cell` blocks anything (WP11.14b): no structure can be placed
+    /// there, and placement shows the cell as built over. False without props and off the map.
+    pub fn prop_stands_on(&self, cell: Cell) -> bool {
+        self.occupancy
+            .index(cell)
+            .is_some_and(|i| self.occupancy.prop_blocks_any(i))
+    }
+
     /// The splash of the tick on the props, after the weapon stage (WP11.14b).
     fn splash_props(&mut self, tick: Tick) {
         let splashes = std::mem::take(&mut self.arsenal.splashes);

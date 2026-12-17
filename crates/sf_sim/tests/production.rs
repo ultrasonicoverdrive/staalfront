@@ -2015,3 +2015,131 @@ fn the_repeat_flag_is_part_of_the_checksum_and_a_world_that_never_repeats_hashes
     c.step();
     assert_eq!(a.checksum(), c.checksum());
 }
+
+// ---- props on the exit (WP11.14b) -----------------------------------------------------------
+
+/// `free_world` on a grass terrain layer, class 1 a ground class (water, not on the map, stops it:
+/// props block only such classes), and a pine (blocks every ground class) on each of `pines`.
+fn world_with_pines(pines: &[(u32, u32)]) -> World {
+    use sf_sim::props::{PropBlocks, PropKind, PropLeaves, PropPlacement, PropRules};
+    let (grass, sea) = (TerrainId(0), TerrainId(1));
+    let terrain = Terrain::from_layer(
+        64,
+        48,
+        &[0u8; 64 * 48],
+        &[
+            TerrainDef {
+                id: grass,
+                flags: TerrainFlags::OPEN,
+            },
+            TerrainDef {
+                id: sea,
+                flags: TerrainFlags::default(),
+            },
+        ],
+    )
+    .unwrap();
+    let movement = MovementTable::new(vec![ClassCosts {
+        class: 1,
+        costs: vec![(grass, Cost::Speed(1000)), (sea, Cost::Impassable)],
+    }])
+    .unwrap();
+    let pine = PropKind {
+        kind: 1,
+        hp: 120,
+        footprint: (1, 1),
+        blocks: PropBlocks::All,
+        damage_percent: vec![(0, 100)],
+        leaves: PropLeaves::Stump,
+    };
+    let placed = pines
+        .iter()
+        .map(|&(x, y)| PropPlacement {
+            kind: 1,
+            cell: Cell::new(x, y),
+            facing: Default::default(),
+        })
+        .collect();
+    start(
+        World::with_terrain(WorldConfig::new(5).with_map_size(64, 48), terrain)
+            .unwrap()
+            .with_units(units())
+            .unwrap()
+            .with_movement(movement)
+            .unwrap()
+            .with_buildings(buildings())
+            .unwrap()
+            .with_props(PropRules::new(vec![pine], vec![], placed).unwrap())
+            .unwrap()
+            .with_production(rules(5, 4), table())
+            .unwrap()
+            .with_player_factions(&[(P0, 1), (P1, 2)])
+            .unwrap(),
+    )
+}
+
+#[test]
+fn a_prop_on_the_exit_cell_sends_the_unit_to_the_next_free_cell() {
+    // The workshop's exit cell (13, 21) holds a pine. Ring 1 from the north-west: (12, 20) is the
+    // workshop, so (13, 20) is the first cell a tank may enter.
+    let mut w = world_with_pines(&[(13, 21)]);
+    let f = workshop(&w);
+    queue(&mut w, f, TANK);
+    run_until(&mut w, 60, |w| !w.produced().is_empty());
+    let p = w.produced()[0];
+    assert_eq!((p.cell.x, p.cell.y), (13, 20));
+    assert_eq!(cell_of(&w, p.unit), p.cell);
+    assert_ne!(
+        w.production_of(f).unwrap().status,
+        FactoryStatus::WaitingForExit
+    );
+}
+
+#[test]
+fn placement_shows_a_prop_cell_as_built_over_and_refuses_it_with_the_same_reason() {
+    use sf_sim::{CellVerdict, PlacementError};
+    // A pine on (16, 10), the top-left cell of a barracks there; another on (18, 15), the exit
+    // cell of a barracks on (16, 14), which stands clear itself.
+    let mut w = world_with_pines(&[(16, 10), (18, 15)]);
+    let preview = w.preview_placement(BARRACKS, Cell::new(16, 10), P0);
+    assert_eq!(
+        preview.cells[0],
+        (Cell::new(16, 10), CellVerdict::Structure)
+    );
+    assert!(
+        preview.cells[1..]
+            .iter()
+            .all(|&(_, v)| v == CellVerdict::Free)
+    );
+    assert_eq!(preview.verdict, Err(PlacementError::Occupied));
+    let tick = w.tick();
+    w.schedule(
+        tick,
+        P0,
+        Command::BuildStructure {
+            kind: BARRACKS,
+            cell: Cell::new(16, 10),
+        },
+    )
+    .unwrap();
+    w.step();
+    let r = w.placement_rejections().last().copied().unwrap();
+    assert_eq!(
+        r.reason,
+        PlacementError::Occupied,
+        "the same reason as the preview"
+    );
+    assert!(!w.is_occupied(Cell::new(16, 10)));
+    // The exit of a barracks on (16, 14) is (18, 15): the pine makes it unusable.
+    let exit = w
+        .preview_placement(BARRACKS, Cell::new(16, 14), P0)
+        .exit
+        .unwrap();
+    assert_eq!(exit.cell, Cell::new(18, 15));
+    assert!(!exit.usable);
+    let exit = w
+        .preview_placement(BARRACKS, Cell::new(22, 10), P0)
+        .exit
+        .unwrap();
+    assert!(exit.usable, "no prop: usable");
+}
