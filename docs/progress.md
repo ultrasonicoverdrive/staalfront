@@ -4644,10 +4644,6 @@ after 29 of 32 cells (the test uploads the model again per cell); not a game mea
 darker and airier than the concept; leaf pictures are simple lobed ovals and the variants look alike; flat card
 normals; the wind was not seen moving in a game window; no `--bench` with props.
 
-### WP15.1a note (15-12-2026)
-
-* **Map `m2`.** The second skirmish map: 112 x 112 cells, point symmetric (every cell equals its half turn, checked cell by cell), a river with two bridges between two corner bases, two ore fields per base and one neutral field per bank; `sf_game --match m2_ai`, `sf_headless tournament assets/matches/m2_duel.ron`. Generator `tools/sf_headless/examples/gen_map_m2.rs`, tests `tools/sf_headless/tests/map_m2.rs` (7) and `crates/sf_game/tests/map_m2_screenshot.rs`, overview in `docs/screenshots/wp15.1a/`. Rules and measurement: `docs/rules/match.md` "The map m2". Measured, normal v normal, 400 mirror games: the north-west site wins 220 of 369 decided (59.6 % [54.5, 64.5]), 31 undecided; so the symmetric map does not remove the lean of the AI (cause not traced; `m1` is 52.8 % NE). Gaps: no map choice in the menu (WP15.1b), the AI is not tuned for `m2`.
-
 ## Phase 11 — WP11.12a Rust texture painter in `sf_model_gen` (15-12-2026)
 
 Status: built, in review. Not in PLAN.md yet (proposed wording is in the PR body). Tools, one new asset folder and tests only; no `sf_sim`, `sf_game`, `sf_render` source, `unit_defs.ron`, `assets/set_v5` file or pin touched.
@@ -4946,10 +4942,6 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   tick 1122 instead of 1121, a tick on which the plant's repair is not waiting for money; the test now starts the tank on the
   first of a few ticks that gives a save with every report. The `replay_tests`/`save_tests` race on one scratch folder is gone.
 
-### WP0.9 note (16-12-2026)
-
-* **Dev opt-level 1.** `[profile.dev] opt-level = 1` in the root `Cargo.toml` (debug assertions and overflow checks stay on); `save_economy` 1315 s to 171 s on four cores. No pin moved. CI and local timings are in the PR.
-
 ### Join J3 note (17-12-2026, `join/look-v2`)
 
 * **`vehicle_trial_look`**: the textured names are split on `neutral_prop_` as in `anim_tests.rs`; the 40 prop
@@ -4966,3 +4958,19 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
 * **Merge of WP11.12p (#244)**: conflict only in this file. Semantic conflict: `in_reach` takes the contact term
   now; `can_fire_at` (force fire on ground and props) passes zero, the same reach as the arrival of those orders.
   No pin moved (sf_sim and sf_headless all green).
+
+### Join J3b/J3c note (17-12-2026, `join/look-v2`)
+
+* **J3b**: the generated bridge deck in 3D is (88, 40, 30), its minimap stays (70, 34, 26); the Meridian bridge
+  cases are gone (`docs/rules/terrain.md`). Left red after J3b: the AO test, on one case (gunboat on water).
+* **J3c**: only the Veyran gunboat's camo base moved, (150, 162, 176) -> (158, 162, 170); smallest gunboat body
+  dE on water now 12.71 (overcast at AO 0.85), every gunboat case >= 12.5. Pins moved for this alone: the gunboat
+  file pin in `tools/sf_model_gen/tests/vehicles.rs`, its look in `wheeled.rs`, and the shadow exception list
+  (water lines only; `docs/rules/shadow_look.md` counts now 4/88/6/28). Every other set v6 file is byte-equal.
+  The AO test collects every failing case (per unit and ground) before it asserts. All three graded tests green.
+* **Team share band (`wheeled.rs`)**: J3 had lowered the LOD0 lower bound 0.10 -> 0.08 with no cause written.
+  Measured in J3c: the wheeled and vessel shares are 0.101 to 0.123 (gunboat 0.123), so the bound is back at 0.10.
+* **Sweep fixes**: `build_tiles.py` grades a photo tile onto the look's `minimap` override when there is one (the
+  bridge photo stays on (70, 34, 26)); duplicate rows and notes from conflict resolutions removed; the force-fire
+  reach (range plus edge, no contact term) is written in `weapons.md` and on `reach_to`; a `GearBook` test pins
+  that the published phase carries the new unit's generation on a reused slot.

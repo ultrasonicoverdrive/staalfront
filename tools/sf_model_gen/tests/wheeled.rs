@@ -188,7 +188,7 @@ fn the_team_colour_is_thin_worn_stripes_and_the_share_stays_in_the_rule() {
         }
         let share = team_share(&m.lods[0].world_tris(), 400);
         println!("{}: team share {share:.3}", m.stem);
-        assert!((0.08..=0.18).contains(&share), "{}: {share}", m.stem);
+        assert!((0.10..=0.18).contains(&share), "{}: {share}", m.stem);
         for lod in [1, 2] {
             let s = team_share(&m.lods[lod].world_tris(), 400);
             assert!((0.05..=0.40).contains(&s), "{} LOD{lod}: {s}", m.stem);
@@ -643,8 +643,11 @@ fn the_painter_takes_the_look_of_the_stem_for_all_eight() {
     for stem in ALL {
         assert!(k.paint.looks.iter().any(|l| l.stem == stem), "{stem}");
         let cfg = base.for_model(stem).with_vehicle_look(stem, kit().paint);
+        // Join J3c: the gunboat alone is a warmer grey, so its body reads on the water (terrain_readability).
         let want = if stem.starts_with("meridian") {
             [172, 154, 116]
+        } else if stem == "veyran_gunboat" {
+            [158, 162, 170]
         } else if stem.starts_with("veyran") {
             [150, 162, 176]
         } else {

@@ -148,6 +148,14 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   the generated bridge is 15.0 (Meridian) and 16.8 (Veyran) over all four lights, plain and at
   occlusion 0.85, and no case is left on it in a structure's shadow. The photo deck is 2.8 to 4.2 dE
   from it (it was 3.1 to 4.8).
+  **Join J3c (17-12-2026):** the last case under the body limit was the Veyran gunboat on water
+  (overcast at occlusion 0.85: 11.96; day at 0.85: 12.41). The water tone and the limits stay; only the
+  gunboat's camo base moved, from (150, 162, 176) to (158, 162, 170), a warmer Veyran grey
+  (`assets/design/model_paint_vehicle.ron`). Measured on its smallest body dE on water, worst light:
+  lighter (162, 174, 188) made it worse (11.82); warmer (156, 162, 172) 12.47, (158, 162, 170) 12.71,
+  (160, 162, 168) 12.86. With (158, 162, 170) every gunboat case on every ground in every shipped light,
+  plain and at 0.85, is at least 12.5 (`the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground`),
+  and no other set v6 file changed.
 
 * **Readability against units** (WP11.6e, `crates/sf_render/tests/terrain_readability.rs`):
   every Meridian and Veyran unit model named in `unit_defs.ron` (27, read from the file; neutral

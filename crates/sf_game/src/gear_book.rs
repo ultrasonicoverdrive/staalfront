@@ -263,6 +263,22 @@ mod tests {
         assert_eq!(of(&b, 4).prev, [0.0; 3]);
     }
 
+    /// Join J3c: the phase the book publishes carries the generation of the unit that holds the slot now, not 0
+    /// and not the dead unit's (the instancer drops a phase whose generation is not the instance's).
+    #[test]
+    fn a_reused_slot_publishes_the_new_units_generation() {
+        let mut b = book();
+        let mut first = drive(4, 2.0, 0.0);
+        first.generation = 3;
+        b.advance(1, [first]);
+        assert_eq!(of(&b, 4).generation, 3);
+        let mut other = drive(4, 1.0, 0.0);
+        other.generation = 7;
+        b.advance(2, [other]);
+        assert_eq!(of(&b, 4).generation, 7);
+        assert_eq!(of(&b, 4).cur[0], 1.0);
+    }
+
     #[test]
     fn a_unit_that_is_gone_has_no_phases_and_the_list_is_by_slot() {
         let mut b = book();
