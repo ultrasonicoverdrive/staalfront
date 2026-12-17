@@ -224,6 +224,7 @@ ci_scenario_tests! {
     goal_roles_through_save_files => "goal_roles",
     trigger_hold_through_save_files => "trigger_hold",
     trigger_ford_through_save_files => "trigger_ford",
+    trigger_actions_through_save_files => "trigger_actions",
 }
 
 /// The tests above are the CI list: a scenario added to the job and not here fails.

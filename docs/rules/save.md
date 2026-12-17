@@ -769,7 +769,7 @@ repaired and one while being sold, the freed slots holding neither).
 | per player: `explored`, `version` | saved, `V` |
 | per player: `count`, `visible`, `discs`, `sum`, `visible_cells`, `visible_mix` | rebuilt from the stamps |
 | per player: `explored_cells`, `explored_mix` | rebuilt from the explored words |
-| per player: `dirty` | derived: false between steps (`finish_pass` clears it at the end of every pass; only the pass sets it) |
+| per player: `dirty` | derived: false between steps (`finish_pass` clears it at the end of every pass; the trigger action `RevealZone` of WP10.3a, the one other writer through `reveal_cells`, is followed in the same stage by `finish_reveals`, which bumps and clears it) |
 
 **The rebuild.** `Vision::restore` (`vision/save.rs`) puts the stamps back directly (not through
 `sync`, which would compare with the entities) and, slot by slot, explores each stamp's footprint and
@@ -797,7 +797,8 @@ counts passes, so both are saved. The rebuilt vision equals the saved one by `Pa
   index nobody owns anything of).
 * A version of 0 or above the tick ("a vision version the pass never reaches"). Writer:
   `finish_pass` bumps a player's version once per pass in which its sets changed, one pass runs per
-  step, so at most the tick; a player is made by `explore_footprint` in the pass of its first object,
+  step, and the trigger stage bumps it at most once more per step (`finish_reveals` after all the
+  `RevealZone`s of the stage, WP10.3a), so at most **twice the tick**; a player is made by `explore_footprint` in the pass of its first object,
   which explores at least one cell (a footprint is never empty: `UnitTable::new` refuses one, a unit is
   1 by 1), so its version is at least 1 after that pass.
 * Explored words of another count than `ceil(width * height / 64)` ("explored words of the wrong
@@ -891,7 +892,11 @@ the variables, the bound named objects (`bound`), per trigger `done`, `pending`,
 fresh world, in the rules digest), `digest` (derived: the hash `Triggers::new` makes of the rules),
 `zone_grid` (derived from the zones and the map size by `Triggers::new`), `changed` (scratch: false
 between steps; `note_loss`/`note_gain` set it inside a step, before the stage, which clears it at its end
-and in every tick it does not evaluate) and the test-only `probe`, `scans` and `walks`. The watched-zone
+and in every tick it does not evaluate), `notes` (scratch, WP10.3a: the `Message`/`CameraTo` notes of the last
+step, for the host; made again by every run of the stage and cleared in a tick it skips, so a restored world has
+none until its first step; they follow from the hashed rules and the saved state), `destroys` (rules-derived,
+WP10.3a: per trigger whether it has a `Destroy`, made by `Triggers::new`) and the test-only `probe`, `scans`
+and `walks`. The watched-zone
 list and the zone occupancy (`ZoneWatch`) are not fields at all: made fresh in every run of the stage.
 
 **Restore checks** (`save/triggers.rs`), each with its own message:
