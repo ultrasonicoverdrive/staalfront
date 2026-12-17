@@ -1,0 +1,19 @@
+[package]
+name = "sf_fx_gen"
+description = "Generates the effect textures (ground decal atlas, smoke and dust flipbooks) of assets/fx procedurally and byte-reproducibly (WP11.12f)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# Library plus binary, like sf_icon_gen: `src/lib.rs` makes the images (testable), `src/main.rs`
+# writes or checks the files. Every number lives in `assets/config/fx_gen.ron`.
+[dependencies]
+# Same versions as the rest of the workspace, so the lockfile gains no crate.
+png = "0.18.1"
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }
