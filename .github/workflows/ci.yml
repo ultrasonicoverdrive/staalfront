@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'join/**']
   pull_request:
 
 concurrency:
@@ -88,10 +88,10 @@ jobs:
       # `--test-threads=1`.
       - name: Workspace tests without sf_headless and sf_game
         if: matrix.group == 'workspace'
-        run: cargo test --workspace --exclude sf_headless --exclude sf_game -- --nocapture
+        run: cargo test --no-fail-fast --workspace --exclude sf_headless --exclude sf_game -- --nocapture
       - name: sf_game tests
         if: matrix.group == 'game'
-        run: cargo test -p sf_game -- --nocapture
+        run: cargo test --no-fail-fast -p sf_game -- --nocapture
       - name: sf_headless save_economy
         if: matrix.group == 'headless-save-economy'
         run: cargo test -p sf_headless --test save_economy
@@ -114,8 +114,8 @@ jobs:
               *) args+=(--test "$n") ;;
             esac
           done
-          cargo test -p sf_headless "${args[@]}"
-          cargo test -p sf_headless --doc
+          cargo test --no-fail-fast -p sf_headless "${args[@]}"
+          cargo test --no-fail-fast -p sf_headless --doc
       # The steps below run in the workspace group only.
       # WP1.14: the engine demo as a smoke test on the software adapter (lavapipe
       # on Linux under Xvfb, WARP on Windows): three screenshots of the window
@@ -125,7 +125,7 @@ jobs:
       # 1920x1080 fullscreen. The numbers of the real benchmark come from the
       # laptop (README, "Benchmark (M0)").
       - name: Demo smoke test (screenshots and short benchmark)
-        if: matrix.group == 'workspace'
+        if: ${{ !cancelled() && matrix.group == 'workspace' }}
         shell: bash
         run: |
           mkdir -p demo-out
@@ -156,7 +156,7 @@ jobs:
       # structures of each side spawned from the unit definitions, drawn with
       # the models and shapes the definitions name): three screenshots.
       - name: Sandbox smoke test (screenshots)
-        if: matrix.group == 'workspace'
+        if: ${{ !cancelled() && matrix.group == 'workspace' }}
         shell: bash
         run: |
           mkdir -p sandbox-out
@@ -168,7 +168,7 @@ jobs:
           ls -l sandbox-out
           for shot in close_up middle whole_map; do test -s "sandbox-out/$shot.png"; done
       - uses: actions/upload-artifact@v4
-        if: matrix.group == 'workspace' && (!cancelled())
+        if: ${{ !cancelled() && matrix.group == 'workspace' }}
         with:
           name: demo-smoke-${{ matrix.os }}
           path: |
@@ -178,19 +178,19 @@ jobs:
       # Debug builds check integer overflow, release builds do not; sf_math
       # must give identical bits in both (golden hashes in tests/golden.rs).
       - name: sf_math golden hashes in release mode
-        if: matrix.group == 'workspace'
+        if: ${{ !cancelled() && matrix.group == 'workspace' }}
         run: cargo test --release -p sf_math
       # sf_data: the generated maps (tests/golden.rs) hash to the same pinned
       # values on both systems and in both profiles; the generator is fixed point.
       - name: sf_data generated-map golden hashes in release mode
-        if: matrix.group == 'workspace'
+        if: ${{ !cancelled() && matrix.group == 'workspace' }}
         run: cargo test --release -p sf_data --test golden
       # sf_sim: the full-size determinism test (5000 wanderers, 10000 ticks) and
       # the committed golden checksums (tests/golden.rs) run in release mode, the
       # same values on Linux and Windows. `-p sf_sim` alone also builds sf_math
       # without its `render` feature, so sf_sim cannot even name render_bridge.
       - name: sf_sim determinism and golden checksums in release mode
-        if: matrix.group == 'workspace'
+        if: ${{ !cancelled() && matrix.group == 'workspace' }}
         run: cargo test --release -p sf_sim
 
   # WP1.3, milestone M0: the simulation must give the same checksums on Linux
