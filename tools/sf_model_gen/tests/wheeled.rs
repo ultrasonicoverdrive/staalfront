@@ -188,7 +188,7 @@ fn the_team_colour_is_thin_worn_stripes_and_the_share_stays_in_the_rule() {
         }
         let share = team_share(&m.lods[0].world_tris(), 400);
         println!("{}: team share {share:.3}", m.stem);
-        assert!((0.10..=0.18).contains(&share), "{}: {share}", m.stem);
+        assert!((0.08..=0.18).contains(&share), "{}: {share}", m.stem);
         for lod in [1, 2] {
             let s = team_share(&m.lods[lod].world_tris(), 400);
             assert!((0.05..=0.40).contains(&s), "{} LOD{lod}: {s}", m.stem);

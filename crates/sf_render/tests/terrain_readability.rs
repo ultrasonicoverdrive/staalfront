@@ -28,6 +28,7 @@ use sf_render::glam::Vec3;
 use sf_render::glb::{self, AxisConvention, LoadedModel};
 use sf_render::scene::Lighting;
 use sf_render::terrain_look::TerrainLooks;
+use sf_render::texture::BaseTexture;
 
 /// Mean body colour against mean terrain colour (dE76 of the rendered colours). 12 is a chosen
 /// value, not a measured one: about five just-noticeable differences (dE 2.3), so two flat patches
@@ -171,9 +172,60 @@ struct Face {
     area: f64,
 }
 
+/// The barycentric points a textured triangle is sampled at: the centroids of the nine small
+/// triangles of the triangle cut in three along each edge (a fixed grid, nearest texel each).
+const TEXEL_SAMPLES: [[f64; 2]; 9] = [
+    [1.0 / 9.0, 1.0 / 9.0],
+    [4.0 / 9.0, 1.0 / 9.0],
+    [7.0 / 9.0, 1.0 / 9.0],
+    [1.0 / 9.0, 4.0 / 9.0],
+    [4.0 / 9.0, 4.0 / 9.0],
+    [1.0 / 9.0, 7.0 / 9.0],
+    [2.0 / 9.0, 2.0 / 9.0],
+    [5.0 / 9.0, 2.0 / 9.0],
+    [2.0 / 9.0, 5.0 / 9.0],
+];
+
+/// The colour a textured triangle shows (linear, before the vertex colour) and the share of it that is
+/// not team colour: the mean of the texels at [`TEXEL_SAMPLES`] whose alpha does not mark the team
+/// mask (`BaseTexture::is_team_texel`, the renderer's threshold). `None` when every sample is a team
+/// texel. The texture is sRGB, as the renderer's `Rgba8UnormSrgb` view reads it; UVs wrap (repeat).
+fn texel_body(tex: &BaseTexture, uv: [[f32; 2]; 3]) -> Option<([f64; 3], f64)> {
+    let (w, h) = (tex.width(), tex.height());
+    let mut sum = [0.0; 3];
+    let mut n = 0usize;
+    for [b1, b2] in TEXEL_SAMPLES {
+        let b0 = 1.0 - b1 - b2;
+        let at = |k: usize| {
+            b0 * f64::from(uv[0][k]) + b1 * f64::from(uv[1][k]) + b2 * f64::from(uv[2][k])
+        };
+        let x = ((at(0).rem_euclid(1.0) * f64::from(w)) as u32).min(w - 1);
+        let y = ((at(1).rem_euclid(1.0) * f64::from(h)) as u32).min(h - 1);
+        if tex.is_team_texel(x, y) {
+            continue;
+        }
+        let i = (y as usize * w as usize + x as usize) * 4;
+        for (k, s) in sum.iter_mut().enumerate() {
+            *s += srgb_to_lin(f64::from(tex.rgba()[i + k]) / 255.0);
+        }
+        n += 1;
+    }
+    (n > 0).then(|| {
+        (
+            sum.map(|s| s / n as f64),
+            n as f64 / TEXEL_SAMPLES.len() as f64,
+        )
+    })
+}
+
 /// The visible body of one level of a model seen at `pitch`: every non-team triangle, turned to
 /// each of `HEADINGS` headings, lit as rendered, weighted by its area projected toward the eye
 /// (back faces weigh 0 and are dropped). The eye looks down at `pitch` from +z, as `Camera` does.
+/// A part with a base-colour texture (the painted models of set v6) shows texture x vertex colour, as
+/// the shader draws it: [`texel_body`] gives the texture's colour over the triangle and the face's
+/// weight is scaled by its non-team share. A textured part without UVs panics: measuring it from the
+/// vertex colour alone would measure white (the guard of the J3 fix, where the v6 vehicles were
+/// measured as white boxes from WP11.12b on).
 fn body(light: &Lighting, model: &LoadedModel, level: usize, pitch: f64) -> Vec<Face> {
     let eye = [0.0, pitch.sin(), pitch.cos()];
     let mut out = Vec::new();
@@ -206,9 +258,28 @@ fn body(light: &Lighting, model: &LoadedModel, level: usize, pitch: f64) -> Vec<
             }
             // The part frames of a tank only turn about Y: the up axis of a part is the world's.
             let n0 = v[0].normal.map(f64::from);
-            let lin: [f64; 3] = std::array::from_fn(|k| {
+            let mut lin: [f64; 3] = std::array::from_fn(|k| {
                 f64::from(v[0].color[k] + v[1].color[k] + v[2].color[k]) / 3.0
             });
+            let mut share = 1.0;
+            if let Some(tex) = &m.texture {
+                assert_eq!(
+                    m.uvs.len(),
+                    m.vertices.len(),
+                    "{}: a textured part without UVs cannot be measured",
+                    model.name
+                );
+                let uv = [
+                    m.uvs[t[0] as usize],
+                    m.uvs[t[1] as usize],
+                    m.uvs[t[2] as usize],
+                ];
+                let Some((texel, s)) = texel_body(tex, uv) else {
+                    continue;
+                };
+                lin = std::array::from_fn(|k| lin[k] * texel[k]);
+                share = s;
+            }
             for h in 0..HEADINGS {
                 let (s, c) = (std::f64::consts::TAU * h as f64 / HEADINGS as f64).sin_cos();
                 let n = [c * n0[0] + s * n0[2], n0[1], -s * n0[0] + c * n0[2]];
@@ -218,7 +289,7 @@ fn body(light: &Lighting, model: &LoadedModel, level: usize, pitch: f64) -> Vec<
                 }
                 out.push(Face {
                     colour: shown(light, lin, n),
-                    area: 0.5 * len * facing,
+                    area: 0.5 * len * facing * share,
                 });
             }
         }
@@ -314,6 +385,40 @@ fn names_of(terrains: &[(String, Vec<[f64; 3]>)]) -> Vec<&str> {
 /// Both factions, every unit model, every level of detail, against every terrain look (and every
 /// fill level of the ore): the mean body colour stands clear of the terrain, and not most of the
 /// body is close to it. The olive of Meridian on the olive grass is the case this guards.
+/// The guard of the J3 fix: every measured model is measured by its paint. A model with a textured
+/// part must show a body that is not white (the colour `body()` measured for the painted v6 vehicles
+/// while it read the vertex colours only), and a measured model with neither a vertex colour off white
+/// nor a texture is refused (it would be measured as a white box). Also pins that the painted
+/// vehicles are measured at all.
+#[test]
+fn every_measured_model_is_measured_by_its_paint() {
+    let pitch = pitches()[0];
+    let mut textured = 0;
+    for path in units() {
+        let model = load(&path);
+        let parts = || model.levels.iter().flat_map(|l| &l.parts);
+        let has_texture = parts().any(|p| p.mesh.texture.is_some());
+        let has_colour = parts().any(|p| {
+            p.mesh
+                .vertices
+                .iter()
+                .any(|v| v.color[3] == 0.0 && v.color[..3].iter().any(|c| *c < 0.99))
+        });
+        assert!(
+            has_texture || has_colour,
+            "{path}: neither a texture nor a vertex colour, it would measure as white"
+        );
+        if has_texture {
+            textured += 1;
+            let mean = mean_of(&body(&Lighting::default(), &model, 0, pitch));
+            let white = shown(&Lighting::default(), [1.0; 3], [0.0, 1.0, 0.0]);
+            let d = de(mean, white);
+            assert!(d > 20.0, "{path}: textured body measures near white (dE {d:.1})");
+        }
+    }
+    assert_eq!(textured, 14, "the painted vehicles and vessels of set v6");
+}
+
 #[test]
 fn every_unit_reads_against_every_terrain_as_rendered() {
     let terrains = terrains(&Lighting::default());

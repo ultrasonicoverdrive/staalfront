@@ -147,7 +147,7 @@ stripes of at most 1.2 m (G-C1) and the node tree of the set v5 twin.
   a row per stem (8 now).
 * **Pinned** (`tests/tracked.rs`): the stems, kinds and styles; the node trees with positions and the muzzle anchors; the
   triangles 3790 / 984 / 114 and 3678 / 916 / 138 (light tanks), 3918 / 1132 / 260 and 3750 / 1032 / 236 (artillery),
-  3354 / 1062 / 234 and 3210 / 884 / 188 (harvesters) inside 4000 / 1200 / 300; geometry team share 8 to 18 per cent at level 0
+  3624 / 1016 / 242 and 3250 / 838 / 196 (harvesters) inside 4000 / 1200 / 300; geometry team share 8 to 18 per cent at level 0
   (the G-C1 10 to 18 per cent is held on the painted mask, see above); the stripe lists of all six rows as literals and 5 to 40 per cent in the others; the stripe widths; where a harvester roof stripe lies; brown
   stowage; every number of the six unit rows as literals; the mapping from `gear_permille` to the wheel sizes (800 gives a
   308 mm road wheel, 336 sprocket, 304 idler); the road wheels counted by the sheet measure (5, 5, 6, 6, 3, 4); the painter's
