@@ -99,8 +99,8 @@ fn a_shape_is_made_of_the_size_and_the_movement_table() {
 fn a_body_of_its_own_sets_the_radius_and_the_mass_stays_with_the_size() {
     let units = UnitTable::new(vec![
         stats(1, Some(0), 4),  // a rifleman, no body of its own
-        stats(2, Some(0), 15), // a tank of size 1.5 with a body of 2.2
-        stats(3, Some(0), 6),  // size 0.6 (small) with a body of 0.8 (not small)
+        stats(2, Some(0), 15), // a tank of size 15 tenths with a body of 22 tenths
+        stats(3, Some(0), 6),  // size 6 tenths (small) with a body of 8 tenths (not small)
     ])
     .unwrap()
     .with_bodies(&[
@@ -112,8 +112,8 @@ fn a_body_of_its_own_sets_the_radius_and_the_mass_stays_with_the_size() {
     let at = |kind: u16| shapes[units.index_of(Kind(kind)).unwrap()];
     assert_eq!(at(1).radius, Fx::from_ratio(1, 5));
     assert_eq!(at(2).radius, Fx::from_ratio(11, 10));
-    assert_eq!(at(2).mass, 2, "the mass of size 1.5, not of the body 2.2");
-    assert!(!at(3).small, "a body of 0.8 is not small");
+    assert_eq!(at(2).mass, 2, "the mass of size 15 tenths, not of the body 22 tenths");
+    assert!(!at(3).small, "a body of 8 tenths is not small");
     assert_eq!(at(3).mass, 1);
 }
 
