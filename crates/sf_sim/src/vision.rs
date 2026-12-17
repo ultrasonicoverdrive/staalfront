@@ -905,6 +905,42 @@ impl World {
         v.finish_pass();
         self.vision = Some(v);
     }
+
+    /// The trigger action `RevealZone` (WP10.3a): marks the cells from `min` to `max` (both
+    /// included, cut to the map) explored for `player`, for good. Explored never shrinks, so the
+    /// shroud stays lifted; the cells show as fog until a disc covers them. The player's version
+    /// goes up once at the end of the stage's reveals ([`World::finish_reveals`]) when a cell was
+    /// new, so a step bumps it at most twice (the pass and the stage; the save checks that bound),
+    /// and a host redraws after this step. Nothing without vision rules.
+    pub(crate) fn reveal_cells(&mut self, player: PlayerId, min: Cell, max: Cell) {
+        let Some(v) = self.vision.as_deref_mut() else {
+            return;
+        };
+        let (w, h) = (v.width, v.height);
+        if w == 0 || h == 0 || min.x >= w || min.y >= h {
+            return;
+        }
+        let new = v.player(player).is_none();
+        let pv = v.player_mut(player);
+        for y in min.y..=max.y.min(h - 1) {
+            for x in min.x..=max.x.min(w - 1) {
+                pv.explore(y * w + x);
+            }
+        }
+        // A player made here has its first version now, as the pass that makes a player gives it.
+        if new {
+            pv.version = 1;
+            pv.dirty = false;
+        }
+    }
+
+    /// Ends the reveals of a trigger stage: every player a reveal gave a new cell gets one new
+    /// version (the same bump as the pass), so `dirty` is false between steps again.
+    pub(crate) fn finish_reveals(&mut self) {
+        if let Some(v) = self.vision.as_deref_mut() {
+            v.finish_pass();
+        }
+    }
 }
 
 mod save;

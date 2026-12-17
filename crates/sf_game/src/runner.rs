@@ -333,6 +333,8 @@ pub struct Runner {
     /// Muzzle flashes, hits, explosions, smoke and tracers (WP5.6a): fed by the sim thread's event queue,
     /// drawn in one call after the units.
     fx: FxPlayer,
+    /// The mission's messages and camera moves (WP10.3a): the texts and zones of the mission and the panel.
+    mission: crate::mission_notes::MissionView,
     /// The sounds of the fight (WP11.3), played from the events `fx` showed.
     fx_sound: FxSound,
     /// The replies of the player's own units to selecting and ordering (WP11.2).
@@ -583,6 +585,7 @@ impl Runner {
             identity: save_identity,
             restored,
             replay: replay_loaded,
+            mission,
         } = start;
         if let Some(role) = &options.build
             && !build.choose(role)
@@ -760,6 +763,7 @@ impl Runner {
             behind_seen: None,
             instancer,
             fx: FxPlayer::embedded(),
+            mission: crate::mission_notes::MissionView::new(mission),
             fx_sound: FxSound::new(&AudioConfig::embedded()),
             unit_voices: UnitVoices::new(AudioConfig::embedded().voices),
             announcer: Announcer::new(AudioConfig::embedded().announce),
@@ -1071,6 +1075,7 @@ impl Runner {
             behind_seen,
             instancer,
             fx,
+            mission,
             pack,
             looks,
             buildings,
@@ -1176,6 +1181,7 @@ impl Runner {
         self.behind_seen = behind_seen;
         self.instancer = instancer;
         self.fx = fx;
+        self.mission = mission;
         self.pack = pack;
         self.looks = looks;
         self.buildings = buildings;
@@ -3401,6 +3407,13 @@ impl App for Runner {
         // Build the UI first (it may move the camera on a minimap click), then
         // let the camera read the input the UI left over.
         self.selection.forget_the_dead(&self.snap);
+        // The mission's notes (WP10.3a): messages on the panel, a camera move of the local player.
+        let (mission_camera, mission_lines) =
+            self.mission
+                .frame(&self.sim, commands::LOCAL_PLAYER, self.now_ms());
+        if let Some((x, z)) = mission_camera {
+            self.camera.set_focus(DVec2::new(x, z));
+        }
         let stats = HudStats {
             fps: self.fps_shown,
             units: self.snap.shown_count() as u32,
@@ -3414,6 +3427,7 @@ impl App for Runner {
             result: self.snap.match_result(),
             sidebar: self.sidebar_model(),
             replay: self.replay_hud(),
+            mission_lines,
         };
         let menu = menu_was_open.then_some(&self.menu);
         self.hud
@@ -3942,6 +3956,8 @@ struct SceneStart {
     restored: Option<Restored>,
     /// The log the sim thread plays (`--replay`, WP13.2a); only a match has one.
     replay: Option<replay::Loaded>,
+    /// The texts and zones of the mission (WP10.3a); empty outside a match.
+    mission: crate::mission_notes::MissionHost,
 }
 
 /// What a load gives the scene besides the world and the AIs.
@@ -3978,6 +3994,7 @@ fn crowd_scene(
         identity: None,
         restored: None,
         replay: None,
+        mission: crate::mission_notes::MissionHost::default(),
     }
 }
 
@@ -4079,6 +4096,7 @@ fn fight_scene(
         identity: None,
         restored: None,
         replay: None,
+        mission: crate::mission_notes::MissionHost::default(),
     }
 }
 
@@ -4172,6 +4190,7 @@ fn sandbox_scene(
         identity: None,
         restored: None,
         replay: None,
+        mission: crate::mission_notes::MissionHost::default(),
     }
 }
 
@@ -4394,6 +4413,7 @@ fn match_scene_start(
         identity: Some(identity),
         restored,
         replay: None,
+        mission: crate::mission_notes::MissionHost::of(def),
     }
 }
 

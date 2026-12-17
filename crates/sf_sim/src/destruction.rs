@@ -613,8 +613,57 @@ impl World {
                 dead.push(i);
             }
         }
+        let deaths = self.bury(tick, config, &dead, &hurt);
+        self.destruction.deaths = deaths;
+        hurt.clear();
+        self.arsenal.hurt = hurt;
+    }
+
+    /// The trigger action `Destroy` (WP10.3a): the live entities `ids` die now, after the trigger
+    /// pass, through the same steps as the dead of the weapons (the credit finds no shooter, so
+    /// there is no killer). Their deaths join the report of the tick, which is sorted again. Without
+    /// destruction settings, or for an entity without a unit table entry, the entity is removed
+    /// plainly (no wreck, no death in the report).
+    pub(crate) fn destroy_by_trigger(&mut self, tick: Tick, ids: &[EntityId]) {
+        let mut dead: Vec<usize> = Vec::new();
+        for &id in ids {
+            let Some(i) = self.live_index(id) else {
+                continue;
+            };
+            if dead.contains(&i) {
+                continue;
+            }
+            if self.destruction.config.is_none() || self.entities.def[i] == NO_DEF {
+                self.despawn(id);
+            } else {
+                self.entities.hp[i] = 0;
+                dead.push(i);
+            }
+        }
+        let Some(config) = self.destruction.config else {
+            return;
+        };
+        if dead.is_empty() {
+            return;
+        }
+        let mut deaths = self.bury(tick, config, &dead, &[]);
+        let mut all = std::mem::take(&mut self.destruction.deaths);
+        all.append(&mut deaths);
+        all.sort_by_key(death_key);
+        self.destruction.deaths = all;
+    }
+
+    /// Steps (a) to (d) for the slots in `dead`: the deaths, the credit, the wrecks, the removal.
+    /// Returns the deaths sorted for the report.
+    fn bury(
+        &mut self,
+        tick: Tick,
+        config: DestructionConfig,
+        dead: &[usize],
+        hurt: &[Hurt],
+    ) -> Vec<Death> {
         let mut deaths: Vec<Death> = Vec::with_capacity(dead.len());
-        for &i in &dead {
+        for &i in dead {
             let e = &self.entities;
             let stats = *self.units.at(e.def[i] as usize);
             let class = stats.class();
@@ -627,7 +676,7 @@ impl World {
                         .then_some(WreckKind::Vehicle),
                 ),
             };
-            let mut credits = rank_credits(&hurt, i, e.owner[i], e).into_iter();
+            let mut credits = rank_credits(hurt, i, e.owner[i], e).into_iter();
             let killer = credits.next();
             deaths.push(Death {
                 tick,
@@ -697,19 +746,20 @@ impl World {
             debug_assert!(removed, "the victim was alive a moment ago");
         }
         // The report lists the dead by where they stood, not by their slots.
-        deaths.sort_by_key(|d| {
-            (
-                d.pos.y.raw(),
-                d.pos.x.raw(),
-                d.kind.0,
-                d.owner.0,
-                d.victim.index(),
-            )
-        });
-        self.destruction.deaths = deaths;
-        hurt.clear();
-        self.arsenal.hurt = hurt;
+        deaths.sort_by_key(death_key);
+        deaths
     }
+}
+
+/// The order of the death report: by where they stood, not by their slots.
+fn death_key(d: &Death) -> (i64, i64, u16, u8, u32) {
+    (
+        d.pos.y.raw(),
+        d.pos.x.raw(),
+        d.kind.0,
+        d.owner.0,
+        d.victim.index(),
+    )
 }
 
 #[cfg(test)]
