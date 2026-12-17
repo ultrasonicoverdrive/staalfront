@@ -157,6 +157,18 @@ fn a_mission_names_its_light_and_without_one_the_active_preset_is_used() {
         1,
     );
     assert!(MissionDef::from_ron(&bad).unwrap_err().0.contains("light"));
+    // A well-formed name that is not a preset of light_look.ron is refused when the file is read
+    // (sweep fix of WP11.11b).
+    let unknown = EMBEDDED_M1.replacen(
+        "    name: \"m1\",",
+        "    name: \"m1\",\n    light: Some(\"midnight\"),",
+        1,
+    );
+    let e = MissionDef::from_ron(&unknown).unwrap_err().0;
+    assert!(
+        e.contains("midnight") && e.contains("light_look.ron"),
+        "{e}"
+    );
 }
 
 #[test]
