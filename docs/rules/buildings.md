@@ -336,7 +336,7 @@ leaves it out no more (`sandbox::LEFT_OUT` is gone, `the_ore_silo_is_in_the_demo
 * It is **not the campaign unlock order** of `content/units.md` ("After M03: vehicle_factory", "M08:
   radar"). Which mission unlocks a role is mission data (phase 10), laid over this tree: a role must be both
   unlocked and have its prerequisites standing. The two agree: no structure is unlocked in the campaign
-  before one of its prerequisites (a test holds the unlock missions of `content/units.md` against the tree).
+  before one of its prerequisites (a test holds the unlock missions of `content/units.md` against the tree). `assets/campaigns/f1.ron` is the machine form of that table for F1, pinned against it by `crates/sf_data/tests/campaign.rs`.
 * It carries **no unit prerequisites** (which factory a rifleman needs). Since WP6.5 production
   takes the factory from the unit's category and checks a unit's own `requires` on load (`production.md`).
 * The edges are our own and were approved by Tijmen on 30-10-2026; changing one now needs his approval.
