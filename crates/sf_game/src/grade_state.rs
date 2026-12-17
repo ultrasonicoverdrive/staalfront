@@ -172,7 +172,11 @@ mod tests {
         let later = now + Duration::from_secs(7);
         assert_eq!(g.frame_seed(now, Some(200)), g.frame_seed(later, Some(200)));
         let hz = g.look.grain_hz;
-        assert_eq!(g.frame_seed(later, Some(200)), 10 * hz, "200 ticks of 20 Hz = 10 s");
+        assert_eq!(
+            g.frame_seed(later, Some(200)),
+            10 * hz,
+            "200 ticks of 20 Hz = 10 s"
+        );
         assert_ne!(g.frame_seed(now, Some(200)), g.frame_seed(now, Some(400)));
         // Without a tick: the wall clock, as before.
         assert_eq!(g.frame_seed(later, None), g.seed(later));
