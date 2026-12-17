@@ -44,6 +44,30 @@ pub fn glb_bytes(stem: &str, levels: &[FlatLevel], atlas: &Atlas, png: &[u8]) ->
     glb_bytes_crease(stem, levels, atlas, png, CREASE_COS)
 }
 
+/// [`glb_bytes`] with the detail image (WP11.11h) as a second image: the material's `normalTexture` names it
+/// (the engine reads it as the packed normal x y, roughness, metal image, `docs/rules/surface_look.md`), the
+/// image's name is `sf_detail_<stem>` (the engine reads a `normalTexture` only if the name starts with
+/// `sf_detail`). `None` writes exactly the bytes [`glb_bytes`] always wrote.
+pub fn glb_bytes_with_detail(
+    stem: &str,
+    levels: &[FlatLevel],
+    atlas: &Atlas,
+    png: &[u8],
+    detail: Option<&[u8]>,
+) -> Vec<u8> {
+    let uv = |lod: usize, ti: usize, t: &FlatTri| atlas.corner_uv(lod, ti, &t.v);
+    glb_bytes_with(
+        stem,
+        levels,
+        &uv,
+        None,
+        "\"alphaMode\":\"OPAQUE\"",
+        png,
+        CREASE_COS,
+        detail,
+    )
+}
+
 /// [`glb_bytes`] with the crease cosine of the smooth normals (lathed triangles within it are averaged).
 pub fn glb_bytes_crease(
     stem: &str,
@@ -61,15 +85,18 @@ pub fn glb_bytes_crease(
         "\"alphaMode\":\"OPAQUE\"",
         png,
         crease_cos,
+        None,
     )
 }
 
 /// Per level, triangle and corner: a value written per vertex.
 pub type CornerFn<'a, T> = &'a dyn Fn(usize, usize, &FlatTri) -> [T; 3];
 
-/// The writer behind [`glb_bytes_crease`]: the texture coordinates of every corner from `uv`, an optional `COLOR_0`
-/// (`VEC4`, float) from `colour`, and `alpha` the alpha fields of the one material (`"alphaMode":"OPAQUE"` or
-/// `"alphaMode":"MASK","alphaCutoff":0.5`; WP11.12o round 3 writes the second for the leaf cards).
+/// The writer behind [`glb_bytes_crease`] and [`glb_bytes_with_detail`]: the texture coordinates of every corner
+/// from `uv`, an optional `COLOR_0` (`VEC4`, float) from `colour`, `alpha` the alpha fields of the one material
+/// (`"alphaMode":"OPAQUE"` or `"alphaMode":"MASK","alphaCutoff":0.5`; WP11.12o round 3 writes the second for the
+/// leaf cards), and an optional detail image written as texture slot 1 (`normalTexture`).
+#[allow(clippy::too_many_arguments)]
 pub fn glb_bytes_with(
     stem: &str,
     levels: &[FlatLevel],
@@ -78,6 +105,7 @@ pub fn glb_bytes_with(
     alpha: &str,
     png: &[u8],
     crease_cos: f32,
+    detail: Option<&[u8]>,
 ) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views: Vec<String> = Vec::new();
@@ -216,11 +244,22 @@ pub fn glb_bytes_with(
         roots.push(base);
     }
     let image = view(&mut bin, png, None);
+    let detail_view = detail.map(|d| view(&mut bin, d, None));
     while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
+    let (normal, texture2, image2) = match detail_view {
+        Some(v) => (
+            ",\"normalTexture\":{\"index\":1}".to_owned(),
+            ",{\"source\":1}".to_owned(),
+            format!(
+                ",{{\"name\":\"sf_detail_{stem}\",\"mimeType\":\"image/png\",\"bufferView\":{v}}}"
+            ),
+        ),
+        None => (String::new(), String::new(), String::new()),
+    };
     let json = format!(
-        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",{alpha},\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}}}],\"textures\":[{{\"source\":0}}],\"images\":[{{\"name\":\"{stem}_basecolor\",\"mimeType\":\"image/png\",\"bufferView\":{image}}}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
+        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",{alpha},\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}{normal}}}],\"textures\":[{{\"source\":0}}{texture2}],\"images\":[{{\"name\":\"{stem}_basecolor\",\"mimeType\":\"image/png\",\"bufferView\":{image}}}{image2}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
         list(roots.iter()),
         nodes.join(","),
         meshes.join(","),

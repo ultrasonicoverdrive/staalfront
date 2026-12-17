@@ -132,6 +132,11 @@ pub struct TankLook {
     pub roof_half_z: i32,
     pub roof_stripes: Vec<(i32, i32)>,
     pub flank_stripes: Vec<(i32, i32)>,
+    /// One band down each hull side: `(x0, width, slant)` in mm, the slant being how far the top edge is further
+    /// forward than the bottom edge (a diagonal band); a width of 0 means none (G-C1, 17-12-2026).
+    pub side_band: (i32, i32, i32),
+    /// One band across the glacis plate: its `(x0, x1)`; `(0, 0)` means none.
+    pub glacis_band: (i32, i32),
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -139,6 +144,132 @@ pub struct TankLook {
 pub struct Tanks {
     pub meridian: TankLook,
     pub veyran: TankLook,
+}
+
+/// The look of one more tracked vehicle (WP11.12j2: the light tanks, the siege artillery and the harvesters), by stem:
+/// how big its running gear is next to the kit's, its barrel (a profile of `(radius, x from the breech)`, the muzzle
+/// brake and the muzzle anchor's `x`; an empty profile means no barrel) and its team stripes. What the stripes lie on
+/// is said per kind in `v6/tracked.rs`: the light tank's `deck_stripes` run across the hull deck, `roof_stripes`
+/// across the turret roof, `flank_stripes` down the turret walls; the siege artillery's across the rear deck, across
+/// the casemate roof and down the casemate walls; the harvester's across the bonnet, across the cab roof and down
+/// the bin's walls.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct UnitLook {
+    pub stem: String,
+    /// The kit's wheels, sprocket, idler and roller made this many permille as big.
+    pub gear_permille: i32,
+    pub barrel: Vec<(i32, i32)>,
+    pub barrel_segs: u32,
+    /// The muzzle brake's `(radius, length)`; `(0, 0)` for none.
+    pub brake: (i32, i32),
+    /// The muzzle anchor's `x` from the barrel node; 0 when there is no barrel.
+    pub muzzle_x: i32,
+    pub deck_half_z: i32,
+    pub deck_stripes: Vec<(i32, i32)>,
+    pub roof_half_z: i32,
+    pub roof_stripes: Vec<(i32, i32)>,
+    pub flank_stripes: Vec<(i32, i32)>,
+    /// As [`TankLook::side_band`].
+    pub side_band: (i32, i32, i32),
+    /// As [`TankLook::glacis_band`].
+    pub glacis_band: (i32, i32),
+}
+
+/// A side band and a glacis band must be 0 (none) or 1 to 1200 mm wide (G-C1).
+fn check_bands(what: &str, side: (i32, i32, i32), glacis: (i32, i32)) -> Result<(), String> {
+    if !(0..=1200).contains(&side.1) || side.2.abs() > 1200 {
+        return Err(format!(
+            "{what}.side_band: {side:?} must be 0 to 1200 wide with a slant of at most 1200 (G-C1)"
+        ));
+    }
+    if glacis != (0, 0) && (glacis.1 <= glacis.0 || glacis.1 - glacis.0 > 1200) {
+        return Err(format!(
+            "{what}.glacis_band: {glacis:?} must be (0, 0) or 1 to 1200 wide (G-C1)"
+        ));
+    }
+    Ok(())
+}
+
+impl UnitLook {
+    fn check(&self) -> Result<(), String> {
+        let n = &self.stem;
+        within(
+            &format!("units.{n}.gear_permille"),
+            i64::from(self.gear_permille),
+            300,
+            1000,
+        )?;
+        if self.barrel.is_empty() {
+            if self.muzzle_x != 0 || self.brake != (0, 0) {
+                return Err(format!("units.{n}: no barrel, but a muzzle or a brake"));
+            }
+        } else {
+            if self.barrel.len() < 2 || self.barrel[0].1 != 0 {
+                return Err(format!(
+                    "units.{n}.barrel: at least two points, the first at x 0"
+                ));
+            }
+            for w in self.barrel.windows(2) {
+                if w[1].1 <= w[0].1 {
+                    return Err(format!("units.{n}.barrel: x must rise"));
+                }
+            }
+            for (r, _) in &self.barrel {
+                within(&format!("units.{n}.barrel radius"), i64::from(*r), 30, 400)?;
+            }
+            let end = self.barrel.last().map_or(0, |p| p.1);
+            // A brake ends 20 mm past its length; the muzzle anchor sits at the end of barrel plus brake.
+            let tip = if self.brake.1 > 0 {
+                end + self.brake.1 + 20
+            } else {
+                end
+            };
+            if tip != self.muzzle_x {
+                return Err(format!(
+                    "units.{n}: barrel end {end} + brake {} gives {tip}, the muzzle anchor is at {}",
+                    self.brake.1, self.muzzle_x
+                ));
+            }
+            if !(self.barrel_segs.is_power_of_two() && (8..=32).contains(&self.barrel_segs)) {
+                return Err(format!("units.{n}.barrel_segs: 8, 16 or 32"));
+            }
+            if self.brake.1 > 0 {
+                within(
+                    &format!("units.{n}.brake.0"),
+                    i64::from(self.brake.0),
+                    30,
+                    400,
+                )?;
+            }
+        }
+        within(
+            &format!("units.{n}.deck_half_z"),
+            i64::from(self.deck_half_z),
+            100,
+            2000,
+        )?;
+        within(
+            &format!("units.{n}.roof_half_z"),
+            i64::from(self.roof_half_z),
+            100,
+            2000,
+        )?;
+        for (f, v) in [
+            ("deck_stripes", &self.deck_stripes),
+            ("roof_stripes", &self.roof_stripes),
+            ("flank_stripes", &self.flank_stripes),
+        ] {
+            for (a, b) in v {
+                if b <= a || b - a > 1200 {
+                    return Err(format!(
+                        "units.{n}.{f}: ({a}, {b}) must be 1 to 1200 wide (G-C1)"
+                    ));
+                }
+            }
+        }
+        check_bands(&format!("units.{n}"), self.side_band, self.glacis_band)
+    }
 }
 
 /// The whole file.
@@ -151,6 +282,7 @@ pub struct VehicleConfig {
     pub plates: Plates,
     pub stowage: Stowage,
     pub tanks: Tanks,
+    pub units: Vec<UnitLook>,
     pub paint: VehicleLayers,
 }
 
@@ -216,7 +348,7 @@ impl TankLook {
                 }
             }
         }
-        Ok(())
+        check_bands(&format!("tanks.{name}"), self.side_band, self.glacis_band)
     }
 }
 
@@ -254,6 +386,17 @@ impl VehicleConfig {
         } else {
             &self.tanks.veyran
         }
+    }
+
+    /// The look of a vehicle of `units` by its stem.
+    ///
+    /// # Panics
+    /// When the file has no such stem (a test pins the list).
+    pub fn unit(&self, stem: &str) -> &UnitLook {
+        self.units
+            .iter()
+            .find(|u| u.stem == stem)
+            .unwrap_or_else(|| panic!("model_paint_vehicle.ron has no unit `{stem}`"))
     }
 
     /// The level rule of a piece.
@@ -387,6 +530,13 @@ impl VehicleConfig {
             ("veyran", &self.tanks.veyran),
         ] {
             t.check(n)?;
+        }
+        let mut stems = std::collections::BTreeSet::new();
+        for u in &self.units {
+            if !stems.insert(u.stem.as_str()) {
+                return Err(format!("units: `{}` twice", u.stem));
+            }
+            u.check()?;
         }
         self.paint.check()
     }

@@ -88,7 +88,7 @@ All tuning numbers are in `assets/config/model_paint.ron` (range-checked on load
 | texel size, density | 32.9 mm, 30.4 texels per metre (the Blender tank: 36) |
 | share of the image taken by charts (gutters included) | 82 % |
 | share of the image that a triangle covers | 39 % (103,251 of 262,144 texels; round 1 counted 99,801: a chart taller than wide was cut at its width; the Blender tank about 45 %) |
-| team mask | 17.7 % of the visible LOD0 texels (checker rule `team-mask`, 3-25 %; 5.2 % before the mask grew); 37.2 / 38.0 / 38.6 % seen from above (`team-mask-top`, 5-40 %; 22.3 / 23.8 / 23.6 % before) |
+| team mask | 17.7 % of the visible LOD0 texels (checker rule `team-mask`, 3-25 % at the time, 3-18 % since G-C1 of 17-12-2026; 5.2 % before the mask grew); 37.2 / 38.0 / 38.6 % seen from above (`team-mask-top`, 5-40 %; 22.3 / 23.8 / 23.6 % before; the likeness set v6 is held to 10-18 % of LOD0, see `docs/art-style.md` G-C1) |
 | generation (this PC, debug profile with `sf_model_gen` at opt-level 3, one run) | about 2.1 s: 0.04 s charts and rasterising, 0.5 s occlusion and paint (8 threads), 1.5 s PNG and GLB (the `png` crate is unoptimised in the dev profile) |
 | size | GLB 489,696 bytes, PNG 222,604 bytes (Blender tank 573,696 bytes) |
 | GPU bytes by the engine's own counter | 1,398,100 (the 512 px image with its mip chain, counted once for three levels; the test calls `texture::texture_bytes` on the loaded model) |
@@ -114,7 +114,8 @@ the mean of red and green, above 40), 95th percentile of the blueness, and the d
 mean base pixel: set v5 26.6 %, p95 157, contrast 154; Blender 0.6 %, 22, 138; Rust before 3.4 %, 33, 87; **Rust after 10.6 %, 56, 85**.
 So the stripes are about three times as present and the blue is nearly twice as strong as before, but still well under set v5's
 vertex-coloured stripes (the mips mix a 430 mm stripe with its dark surroundings: a pale blue-grey). A wider grow is stopped by the
-checker's 40 % top-down limit. Visible team mask: 5.2 % to 17.7 % of the texels (3-25 % allowed), 22-24 % to 37-39 % from above.
+checker's 40 % top-down limit. Visible team mask: 5.2 % to 17.7 % of the texels (3-25 % allowed then; 3-18 % since G-C1 of
+17-12-2026), 22-24 % to 37-39 % from above (this WP11.12a tank; the set v6 vehicles are held to 10-18 % from above since G-C1).
 
 Pictures: `docs/screenshots/wp11.12a/rust_before_after.png` (three-quarter and game size, before left, after right) and the three
 comparisons.
@@ -150,7 +151,7 @@ comparisons.
 * The painter knows the material slots of `model_palette.ron` (`paint`, `paint2`, `team`, `metal`, `rubber`, `accent`,
   `paint3`); a model with another name panics.
 * A neutral model with no `team` slot gets no mask (nothing to do); a model with `team` faces that point up must stay inside the
-  checker's 3-25 % (and 5-40 % from above).
+  checker's 3-18 % (3-25 % before G-C1 of 17-12-2026) and 5-40 % from above (10-18 % for the set v6 vehicles, `tests/vehicles.rs`).
 * The occlusion is on LOD0 only and uses the face normal (no smoothing on lathed parts): a wheel shows faint facets in the cavity.
 * No animation or damage state in the texture; damage and dirt per instance are WP11.11h.
 
@@ -185,7 +186,8 @@ one tank and changing them for all 16 would move the approved proof; a heavier s
 mud, fresher scratches on edges) is a proposal for a later round, not done.
 
 **Numbers** (`--vehicles` output; texel density in texels per metre, share of the image a triangle covers; the mask
-is the share of the visible LOD0 texels, checker rule 3 to 25 %):
+is the share of the visible LOD0 texels, checker rule 3 to 25 % when this table was made, 3 to 18 % since G-C1 of 17-12-2026;
+the tracked vehicles' values below predate WP11.12j2 and its fix rounds, see `docs/rules/vehicle_kit.md` for the current ones):
 
 | model | image | texels/m | covered | team mask | GLB bytes |
 |---|---|---|---|---|---|
@@ -212,7 +214,7 @@ The ferry is the biggest file (1.3 MB).
 
 **GPU texture bytes** (the engine's own counter, `texture::texture_bytes` on the loaded files, mip chains included, one image
 counted once for the three levels): 1,398,100 for a 512 px model, 5,592,404 for a 1024 px one; **30,758,208 bytes in all for the 16
-files** (14 x 512 + 2 x 1024), 1.5 % of the 2 GB VRAM budget (pinned by `the_whole_set_costs_the_measured_gpu_bytes_and_fits_the_budget`).
+files** (14 x 512 + 2 x 1024), 1.5 % of the 2 GB VRAM budget (pinned by `the_whole_set_costs_the_measured_gpu_bytes_and_fits_the_budget`).
 
 **How the game picks the set.** There is no switch: `assets/config/unit_defs.ron` names the file of each role, and the 16 vehicle
 files now read `set_v6/<name>.glb` (a new pack `set_v6` in `models.ron`, listing exactly the folder; the loader finds a file's pack
@@ -246,3 +248,29 @@ layers for the kit's vehicles only: rivet rows inset from long hard edges, a wel
 `vehicle_marks` after the chips and before the dust. The two heavy tanks of `set_v6` are painted with them; their files got
 bigger (771 kB against 490 kB) because the picture has fine detail the PNG does not compress as well. The other 14 files did
 not move (`--vehicles` rewrites them and `git status` shows only the two tanks changed).
+
+## The detail image (WP11.11h)
+
+`paint::paint_named_with_detail(model, cfg, &DetailLayers, stem)` makes what `paint_named` makes (the same `Painted`, byte for
+byte: `the_base_files_are_the_shipped_ones_byte_for_byte` compares it with a plain run and with the committed
+`assets/set_v6/meridian_heavy_tank.glb`) plus the detail image and a GLB that carries it. Nothing existing calls it: the shipped
+`set_v6` files are not changed, and the generators that write them switch the detail image on in a follow-up.
+
+- **What is in it.** `RGBA` per texel, linear, the size of the base-colour image: R, G = tangent-space normal x, y (`128` = 0, y
+  up in the picture), B = roughness, A = metal. The engine rebuilds z. The convention the engine reads is in
+  `docs/rules/surface_look.md`; the GLB has the second image named `sf_detail_<stem>` as the material's `normalTexture`.
+- **Where the numbers come from.** `Ctx::surface` (in `paint/detail.rs`) is a pure function of the point on the model, like
+  `Ctx::paint`: roughness and metal by slot role (`assets/design/model_paint_detail.ron`), a cast grain on both, bare steel
+  where the colour layer chips the paint (same noise, same seed offset 13 as the chip), and a height in micrometres (rivet
+  domes, weld beads, track-link gaps and pins of the vehicle layers, plus the grain). The normal is the slope of the height field
+  by central differences over the neighbouring texels, times `slope_gain` (the heights are artistic, not the geometry: a texel
+  is about 50 mm, a rivet less than one).
+- **Chart edges.** A neighbour that is another chart, or no texel, passes the texel's own height, so no slope is invented across
+  a seam. The gutter between charts already keeps charts apart, so this guard is defensive: a mutation that drops it changes no
+  byte of the proof tank (an equivalent mutant, noted in the PR).
+- **Outside the charts** (gutter, hidden patch): the dilation ring copies the nearest painted texel; the rest is flat
+  `(128, 128)`, `outside_rough`, metal 0.
+- **The test asset.** `assets/source/vehicles_rust/meridian_heavy_tank_v6_detail.glb` is the v6 Meridian heavy tank with the detail
+  image: a test asset, no role names it. `SF_UPDATE_DETAIL=1 cargo test -p sf_model_gen --test paint_detail` rewrites it.
+- **Gaps.** Only the heavy tank is exercised; the other 15 vehicles have the function but nothing calls it. The heights are not
+  the geometry (the colour and the detail agree because both read the same marks, not because the mesh has the rivets).

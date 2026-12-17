@@ -35,7 +35,8 @@
     // the image `side` of the kind (the two vessels are 18 and 21 m long, so they get 1024), where the inner faces of
     // the `hull` node start to be hidden (the inner track faces: 40 mm to 260 mm under the track's inner
     // edge; `None` for wheeled vehicles and vessels, whose inward faces are seen from above), and `team_grow_mm`
-    // where a kind needs another mask growth than `team.grow_mm`.
+    // where a kind needs another mask growth than `team.grow_mm` (the gunboat none: with growth its mask passed the
+    // checker's 18 % of the texels, docs/rules/vehicle_kit.md).
     factions: [
         (
             prefix: "meridian",
@@ -66,7 +67,7 @@
         (role: "repair_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
         (role: "transport_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
         (role: "supply_truck", side: 512, hide_inner_z_mm: None, team_grow_mm: None),
-        (role: "gunboat", side: 1024, hide_inner_z_mm: None, team_grow_mm: None),
+        (role: "gunboat", side: 1024, hide_inner_z_mm: None, team_grow_mm: Some(0)),
         (role: "ferry", side: 1024, hide_inner_z_mm: None, team_grow_mm: None),
     ],
 

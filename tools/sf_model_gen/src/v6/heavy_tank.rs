@@ -9,8 +9,9 @@
 
 use super::kit::running_gear::{self as gear, TrackLayout};
 use super::kit::{VehicleConfig, plates, stowage};
-use crate::kit::{Lod, Mesh, Model, Node, hatch, loft};
-use crate::models::{both_sides, team_frame, team_strip};
+use super::tracked::{glacis_band, lod_stripes, side_band};
+use crate::kit::{Lod, Mesh, Model, Node, frame, hatch, loft};
+use crate::models::{both_sides, team_strip};
 use crate::palette::{Palette, slot::*};
 use crate::units::{Style, ring};
 
@@ -146,26 +147,24 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
     let bands = vec![PAINT; rings.len() - 1];
     hull.add(loft(&rings, &bands, Some(PAINT), None));
     // Team: thin worn stripes across the deck (RON: `tanks.<faction>.deck_stripes`).
-    for (i, (x0, x1)) in look.deck_stripes.iter().enumerate() {
-        // Level 2 has no stowage to cover them, so it keeps the first stripe only (the checker wants a mask
-        // of 5 to 40 per cent of the view).
-        if !lod.has(1) && i != 0 {
-            continue;
-        }
+    for (i, (x0, x1)) in lod_stripes(&look.deck_stripes, lod).into_iter().enumerate() {
         hull.add(team_strip(
-            [*x0, DECK, -look.deck_half_z],
-            [*x1, DECK + 18 + (i as i32 % 2) * 6, look.deck_half_z],
+            [x0, DECK, -look.deck_half_z],
+            [x1, DECK + 18 + (i as i32 % 2) * 6, look.deck_half_z],
             lod,
         ));
     }
     // The front deck: a raised sloped block, short of the glacis.
-    hull.add(plates::sloped_plate(
-        k,
+    let (plate_lo, plate_hi) = ([2000, DECK, -700], [2300, DECK + 110, 700]);
+    hull.add(plates::sloped_plate(k, lod, plate_lo, plate_hi, PAINT));
+    hull.add(glacis_band(k, lod, plate_lo, plate_hi, look.glacis_band));
+    // One diagonal team band on each hull side, on the skirt.
+    hull.add(both_sides(side_band(
         lod,
-        [2000, DECK, -700],
-        [2300, DECK + 110, 700],
-        PAINT,
-    ));
+        look.side_band,
+        (SKIRT_Y.0, SKIRT_Y.1),
+        1855 + k.plates.skirt_mm,
+    )));
     // The fender lip over the tracks, both sides.
     hull.add(both_sides(plates::skirt_panel(
         k,
@@ -201,7 +200,7 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
     hull.add(stowage::crate_box(k, lod, [800, DECK, -1830]));
     hull.add(stowage::crate_box(k, lod, [1500, DECK, -1830]));
     hull.add(stowage::tarp(k, lod, [1500, DECK + cy, -1830], (cx, cz)));
-    for i in 0..3 {
+    for i in 0..1 {
         hull.add(stowage::jerrycan(k, lod, [-1100 + i * 210, DECK, -1830]));
     }
     hull.add(stowage::tool(k, lod, [-500, DECK, -1810]));
@@ -210,7 +209,7 @@ fn hull(k: &VehicleConfig, style: Style, lod: Lod) -> Mesh {
 
 /// Team stripes on both flanks of the turret (G-C1: at most 1.2 m across, here 0.3 m): per `(x0, x1)` a flat quad
 /// per step of the turret wall (`plates::turret_wall`), `OFF` mm proud of it. Levels 0 and 1.
-fn flank_stripes(wall: &[(i32, i32)], stripes: &[(i32, i32)], lod: Lod) -> Mesh {
+pub(super) fn flank_stripes(wall: &[(i32, i32)], stripes: &[(i32, i32)], lod: Lod) -> Mesh {
     const OFF: i32 = 14;
     let mut m = Mesh::new();
     if !lod.has(1) {
@@ -238,12 +237,12 @@ fn turret_node(k: &VehicleConfig, style: Style, lod: Lod) -> Node {
     let look = k.tank(round);
     let (outer, inner, roof) = plates::turret_roof(style);
     let mut t = plates::cast_turret(k, lod, style);
-    t.add(team_frame(&outer, &inner, roof - 10, roof + 40, lod, PAINT));
+    t.add(frame(&outer, &inner, roof - 10, roof + 40, PAINT));
     // Thin team stripes across the roof, and down the flanks.
-    for &(x0, x1) in look.roof_stripes.iter().filter(|_| lod.has(1)) {
+    for (x0, x1) in lod_stripes(&look.roof_stripes, lod) {
         t.add(team_strip(
-            [x0, roof + 40, -look.roof_half_z],
-            [x1, roof + 52, look.roof_half_z],
+            [x0, roof + 2, -look.roof_half_z],
+            [x1, roof + 14, look.roof_half_z],
             lod,
         ));
     }

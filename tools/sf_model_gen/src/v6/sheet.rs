@@ -187,12 +187,16 @@ pub fn measure(model: &Model) -> Measured {
     let (len, centre) = (x1 - x0, (x0 + x1) / 2);
     let turret_x_permille =
         world_origin(root, [0; 3], TURRET_NODE).map(|o| permille(o[0] - centre, len));
-    let barrel_permille = world_origin(root, [0; 3], BARREL_NODE).map(|_| {
+    // A barrel node without a mesh (the harvester's empty joint) has no length to measure.
+    let barrel_permille = world_origin(root, [0; 3], BARREL_NODE).and_then(|_| {
         let mut b = Vec::new();
         let n = root.find(BARREL_NODE).expect("found above");
         collect(n, [0; 3], None, &mut b);
+        if b.is_empty() {
+            return None;
+        }
         let (a, c) = extent(&b, 0);
-        permille(c - a, len)
+        Some(permille(c - a, len))
     });
     let wheels = wheel_centres(&body);
     Measured {

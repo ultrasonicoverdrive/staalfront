@@ -47,7 +47,7 @@ impl Role {
 }
 
 /// The slot name of a role (the names of `model_palette.ron` and of the config's slot lists).
-fn role_name(r: Role) -> &'static str {
+pub(super) fn role_name(r: Role) -> &'static str {
     match r {
         Role::Paint => "paint",
         Role::Paint2 => "paint2",
@@ -123,7 +123,7 @@ pub fn tri_infos(level: &FlatLevel, cfg: &Config) -> Vec<TriInfo> {
 
 /// Where `p` lies against an edge `a`-`b` of its own triangle: the distance to the edge's line and the
 /// distance along it from `a`, with the edge length (all millimetres); `None` for an empty edge.
-fn along_edge(p: P, a: P, b: P) -> Option<(i64, i64, i64)> {
+pub(super) fn along_edge(p: P, a: P, b: P) -> Option<(i64, i64, i64)> {
     let d = [0, 1, 2].map(|k| i128::from(b[k] - a[k]));
     let len = isqrt(d.iter().map(|v| v * v).sum()) as i64;
     if len == 0 {
@@ -192,7 +192,7 @@ pub fn vehicle_marks(
 }
 
 /// Distance in millimetres from `p` to the line through `a` and `b`.
-fn line_distance(p: P, a: P, b: P) -> i64 {
+pub(super) fn line_distance(p: P, a: P, b: P) -> i64 {
     let d = [0, 1, 2].map(|k| i128::from(b[k] - a[k]));
     let q = [0, 1, 2].map(|k| i128::from(p[k] - a[k]));
     let c = [
@@ -328,7 +328,7 @@ impl Ctx {
 
     /// Whether `pos` lies on the plane of a mask triangle (within 60 mm of its height) and at most
     /// `grow_mm` from it in the horizontal plane.
-    fn near_team(&self, pos: P) -> bool {
+    pub(super) fn near_team(&self, pos: P) -> bool {
         let r = i128::from(self.cfg.team.grow_mm);
         if r == 0 {
             return false;

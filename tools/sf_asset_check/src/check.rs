@@ -31,9 +31,11 @@ pub const MAX_MATERIALS_DECOR: usize = 12;
 pub const TEAM_SHARE: (f64, f64) = (0.20, 0.40);
 /// The team mask in a base-colour texture (WP11.7c) covers this share of the texels the UVs
 /// actually use. A documented start value, not final (`docs/art-style.md`): below 3 % the
-/// player colour is a speck at game distance, above 25 % the texture is mostly flat player
-/// colour and the uniform loses its own look.
-pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.25);
+/// player colour is a speck at game distance, above 18 % the texture is mostly flat player
+/// colour and the uniform loses its own look. The upper edge was 25 % until the gate change G-C1 of
+/// 17-12-2026 (`docs/art-style.md`): the concepts show a muted team colour, about 8-15 % of the top-down
+/// view, so the likeness vehicles aim at 10-18 %.
+pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.18);
 /// The team mask as the game camera sees it (WP11.8a): the share of the top-down view of a LOD
 /// whose texel is a team texel. The texel share above says how much of the image is mask; this says
 /// whether the mask is on surfaces that face up, where the player sees it. A documented start value,
@@ -43,6 +45,9 @@ pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.25);
 /// from the game camera even if the texture is full of mask; above 40 % (the top of the `team`
 /// material's range) the unit is mostly flat player colour. The measured models sit at 10.6 % (the
 /// MakeHuman soldier) and 13.5 % (the spike tank) of LOD0.
+/// G-C1 (17-12-2026) holds the set v6 vehicles to 10-18 % of LOD0 in `tools/sf_model_gen/tests/vehicles.rs`, not
+/// here: the band is for every masked asset, and the WP11.12a painted tank (37 %) and the `dev_anim_v1` rifleman (9.2 %)
+/// sit outside 10-18 %.
 pub const TEAM_MASK_TOP_SHARE: (f64, f64) = (0.05, 0.40);
 
 /// Whether a top-down mask share is inside [`TEAM_MASK_TOP_SHARE`], the edges included.

@@ -21,20 +21,20 @@ const PINS: [(&str, usize, u64); 16] = [
         411_164,
         0xfe3a_0206_bf8c_8a76,
     ),
-    ("meridian_harvester", 485_860, 0xa0e9_d9d8_1009_6ab8),
-    ("meridian_heavy_tank", 798_560, 0x4c23_e2c1_e9b2_992b),
-    ("meridian_light_tank", 443_160, 0x30a2_419c_4983_2a7e),
+    ("meridian_harvester", 745_036, 0xf688_7e56_1307_d59a),
+    ("meridian_heavy_tank", 781_132, 0xb303_215c_76dc_3776),
+    ("meridian_light_tank", 738_896, 0x70df_64fa_6ea6_41b9),
     ("meridian_light_transport", 386_068, 0xa7be_67d5_f531_a3b6),
     ("meridian_repair_truck", 445_620, 0xfe79_b0c4_e466_2619),
-    ("meridian_siege_artillery", 490_136, 0xb00f_e811_0456_8008),
+    ("meridian_siege_artillery", 806_032, 0x55d4_5f66_d0a1_1589),
     ("neutral_ferry", 1_300_916, 0xb614_8412_fb10_0b51),
     ("neutral_supply_truck", 506_916, 0x11fa_a8ae_d383_cd15),
-    ("veyran_gunboat", 989_112, 0xd1b7_c487_76da_15f4),
-    ("veyran_harvester", 461_372, 0xd7e6_98d8_cd61_0f67),
-    ("veyran_heavy_tank", 799_260, 0x0c06_4523_14f6_69de),
-    ("veyran_light_tank", 422_360, 0x7b33_aa86_9804_7a20),
+    ("veyran_gunboat", 1_014_828, 0x05a1_5d4a_4cbd_5b32),
+    ("veyran_harvester", 686_100, 0x2a94_a5c4_9e75_3614),
+    ("veyran_heavy_tank", 800_028, 0x5837_23a9_dde1_e305),
+    ("veyran_light_tank", 733_872, 0x2a88_42cc_fb43_4a3f),
     ("veyran_repair_truck", 429_492, 0x937c_fedb_0f9c_a711),
-    ("veyran_siege_artillery", 486_588, 0x2c0b_bc27_313a_0bd3),
+    ("veyran_siege_artillery", 783_272, 0x323a_484a_bb20_d908),
     ("veyran_transport_truck", 422_712, 0x18b2_54b4_1ee4_f92b),
 ];
 
@@ -133,13 +133,18 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
 
 #[test]
 fn two_runs_give_the_same_bytes() {
-    // One small wheeled and one faction-other model, painted twice more.
-    for stem in ["meridian_light_transport", "veyran_light_tank"] {
-        let cfg = Config::shipped().for_model(stem);
-        let again = sf_model_gen::paint::paint_named(model(stem), &cfg, stem);
-        let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
-        assert!(again.glb == first.painted.glb, "{stem}");
-    }
+    // One small wheeled model painted twice more with the plain config, and one kit model (the Veyran light
+    // tank of WP11.12j2) painted twice more the way the set paints it.
+    let stem = "meridian_light_transport";
+    let cfg = Config::shipped().for_model(stem);
+    let again = sf_model_gen::paint::paint_named(model(stem), &cfg, stem);
+    let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
+    assert!(again.glb == first.painted.glb, "{stem}");
+    let stem = "veyran_light_tank";
+    let (kind, style) = sf_model_gen::v6::tracked::parts_of(stem).unwrap();
+    let again = sf_model_gen::v6::tracked::vehicle(kind, style);
+    let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
+    assert!(again.painted.glb == first.painted.glb, "{stem}");
 }
 
 /// The image side of each file (the vessels are 18 and 21 m long and get 1024 px).
@@ -167,8 +172,15 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
         );
         // The heavy tanks are the kit's (WP11.12h): their triangles are those of the kit model; every other
         // vehicle keeps the geometry of set v5.
-        let want = match sf_model_gen::v6::heavy_tank::style_of(stem) {
-            Some(style) => sf_model_gen::v6::heavy_tank::model(style)
+        let kit_model = match sf_model_gen::v6::heavy_tank::style_of(stem) {
+            Some(style) => Some(sf_model_gen::v6::heavy_tank::model(style)),
+            // WP11.12j2: the light tanks, the siege artillery and the harvesters are the kit's too.
+            None => sf_model_gen::v6::tracked::parts_of(stem)
+                .map(|(kind, style)| sf_model_gen::v6::tracked::model(kind, style)),
+        };
+        let is_kit = kit_model.is_some();
+        let want = match kit_model {
+            Some(m) => m
                 .triangles()
                 .into_iter()
                 .map(|t| t as u32)
@@ -191,6 +203,14 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
         );
         if let Some(top) = f.mask_top_share.iter().flatten().copied().reduce(f64::max) {
             assert!(top <= 0.40, "{stem}: {top}");
+        }
+        // G-C1 (gate change of 17-12-2026, `docs/art-style.md`): the team mask of a kit vehicle is 10-18 % of the
+        // top-down view of LOD0, measured on the shipped file (the painted mask, grown into its border), not on
+        // the unpainted `team` geometry.
+        if is_kit {
+            let top = f.mask_top_share[0].unwrap_or_else(|| panic!("{stem}: LOD0 seen from above"));
+            println!("{stem}: team mask {top:.3} of the top-down view of LOD0");
+            assert!((0.10..=0.18).contains(&top), "{stem}: {top}");
         }
     }
 }
@@ -223,8 +243,11 @@ fn the_engine_loads_every_file_with_the_parts_and_anchors_of_its_set_v5_twin() {
                     })
                     .collect()
             };
-            if sf_model_gen::v6::heavy_tank::style_of(stem).is_some() {
-                // The kit's cannon is longer: the muzzles sit further out (pinned in `vehicle_kit.rs`); the
+            if sf_model_gen::v6::heavy_tank::style_of(stem).is_some()
+                || sf_model_gen::v6::tracked::parts_of(stem).is_some()
+            {
+                // The kit's cannon is longer: the muzzles sit further out (pinned in `vehicle_kit.rs` and
+                // `tracked.rs`); the
                 // anchors, their parents and their places across and up are those of set v5.
                 let drop_x = |v: Vec<(String, Option<usize>, [i64; 3])>| -> Vec<_> {
                     v.into_iter()
@@ -328,6 +351,7 @@ fn the_config_resolves_per_faction_and_kind() {
     assert_eq!(base.for_model("veyran_gunboat").side, 1024);
     assert_eq!(base.for_model("veyran_siege_artillery").team.grow_mm, 40);
     assert_eq!(base.for_model("veyran_heavy_tank").team.grow_mm, 65);
+    assert_eq!(base.for_model("veyran_gunboat").team.grow_mm, 0);
     // A stem no rule names hides nothing and keeps the config's own side.
     let unknown = base.for_model("meridian_barracks");
     assert!(unknown.hide_inner_node.is_empty());

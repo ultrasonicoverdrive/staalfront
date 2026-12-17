@@ -87,7 +87,7 @@ per faction, larger team panels) and **round 2** (the owner's look gate, judged 
   refuses a barrel whose end plus brake plus 20 mm is not 2870 (the muzzle anchors).
 * **Team colour (G-C1).** Worn stripes, not slabs. Layout in the RON (`deck_stripes`, `roof_stripes`, `flank_stripes`;
   every stripe at most 1.2 m, checked on load): across the deck, across the turret roof, down both turret flanks,
-  plus a thin frame round the roof. Top-down share 20 to 30 per cent in level 0 (`the_team_colour_is_...`). The painter
+  a band on the glacis (`glacis_band`) and one diagonal band on each hull side (`side_band`), 200-300 mm wide (none on the heavy tanks, see below). Top-down share 10 to 18 per cent in level 0 (gate change G-C1 of 17-12-2026; was 20 to 30), measured on the shipped file's painted team mask (`facts.mask_top_share[0]`, asserted for every kit vehicle in `tools/sf_model_gen/tests/vehicles.rs`); the unpainted `team` geometry sits lower because the painter grows the mask into its border, and is held to 8 to 18 per cent (`the_team_colour_is_...`). The painter
   wears the mask (`StemLook.team_wear`, only for the two heavy tanks): a dirty darkening where a noise passes a
   threshold and chips along hard edges where steel shows. A stem look also lets team faces on the sides become the
   mask (`team_min_ny` -1000), so the flank stripes are real team colour.
@@ -110,3 +110,70 @@ per faction, larger team panels) and **round 2** (the owner's look gate, judged 
   front plate. The team colour in the picture is the render tool's saturated blue; how muted it is in the world is the
   shader's business, not the model's. The top-down share rests on the deck stripes, which the rear drums and the
   crates partly cover, so level 2 (no stowage) reads higher than level 0.
+
+## The light tanks, the siege artillery and the harvesters (WP11.12j2)
+
+Six more models are built from the kit, after the concept images and the look the heavy tank set: `v6/tracked.rs`
+(`Kind::LightTank`, `SiegeArtillery`, `Harvester`, each in `Style::Round` for Meridian and `Style::Angular` for Veyran).
+Same look rules as the heavy tank: sand with light blotches (Meridian) and light steel (Veyran), road wheels free under a
+fender lip with short skirts (the track stands outside the lower body), brown stowage (the seventh material), thin worn team
+stripes of at most 1.2 m (G-C1) and the node tree of the set v5 twin.
+
+* **Running gear.** The kit's wheel, sprocket, idler and roller are scaled by `gear_permille` of the unit's row (`geared`):
+  800 (light tank, five road wheels), 700 (siege artillery, six), 600 (harvester, four). The track keeps its thickness.
+* **Light tank.** Hull deck at 1150 mm, a dome turret (Meridian, five rings) or a faceted one (Veyran, four rings of eight
+  corners) a little behind the middle, a mantlet, a single gun; round 2: the turret is about half the hull's length
+  (2600 mm, five rings / four faceted rings), the barrel node sits at x 1250, y 420 of the turret and the muzzle anchor at x
+  2300 of the barrel (set v5: 1830). Sloped glacis plate and fender lip, a rear drum each side, crates under a brown tarp,
+  bedroll, tool, tow cable on each fender, headlights, two exhausts, hatches, vision blocks of tinted glass; on the turret
+  bustle two ammunition crates, a tarp and a bedroll.
+* **Siege artillery.** A low casemate on the front deck (rounded or faceted) with the commander's cupola, hatch and machine
+  gun; the `turret` node is the gun mount on the rear deck (base disc, pedestal, two raked cheeks, sloped side shields, two
+  recoil cylinders under the barrel and two recuperators over it) and carries the barrel, axis 1450 mm above the mount, muzzle
+  brake at its end (RON `brake`; barrel end 3700 + brake 280 + 20 = muzzle anchor 4000), muzzle anchor at x 4000 of the barrel
+  (set v5: 5500). Casemate windows are tinted glass. Both have an exhaust stack, tow cable, headlights and a toothed spade
+  (Meridian teeth point down, Veyran's back); Meridian also has a railing.
+* **Harvester.** Meridian is a half-track truck as in its concept: rear tracks
+  (three road wheels), a front axle with two rubber tyres with the kit's `tyre_tread`, a cab with tinted glass windscreen
+  and side windows and a door, a bonnet with a grille and headlights. Veyran is tracked all along (as its concept) with a
+  sloped cab, a grille, two headlights and a scoop whose roller carries saw discs. Both: an open bin behind (flaring walls, a
+  rim, brown ore inside: the walls are a loft, the inner walls the same loft with the winding turned), a scoop with teeth and
+  a roller. `turret` and `barrel` are empty nodes as in set v5.
+* **In RON** (`units` in `model_paint_vehicle.ron`, by stem; `UnitLook`, checked on load): `gear_permille`, the barrel
+  profile, its corners, the brake, the muzzle anchor (must equal barrel end plus brake plus 20 mm, or the barrel end without
+  a brake) and the stripe layouts. What a stripe lies on is per kind: light tank deck / turret roof / turret flank; siege
+  artillery rear deck / casemate roof / casemate wall; harvester bin mouth / cab roof (x under 1650) and bonnet (from 1650) /
+  bin wall. Every stripe 1 to 1200 mm wide, refused on load otherwise. The painter's `looks` (camo base, mask rule, wear) have
+  a row per stem (8 now).
+* **Pinned** (`tests/tracked.rs`): the stems, kinds and styles; the node trees with positions and the muzzle anchors; the
+  triangles 3790 / 984 / 114 and 3678 / 916 / 138 (light tanks), 3918 / 1132 / 260 and 3750 / 1032 / 236 (artillery),
+  3354 / 1062 / 234 and 3210 / 884 / 188 (harvesters) inside 4000 / 1200 / 300; geometry team share 8 to 18 per cent at level 0
+  (the G-C1 10 to 18 per cent is held on the painted mask, see above); the stripe lists of all six rows as literals and 5 to 40 per cent in the others; the stripe widths; where a harvester roof stripe lies; brown
+  stowage; every number of the six unit rows as literals; the mapping from `gear_permille` to the wheel sizes (800 gives a
+  308 mm road wheel, 336 sprocket, 304 idler); the road wheels counted by the sheet measure (5, 5, 6, 6, 3, 4); the painter's
+  look per stem; a bad row refused with its field named. `tests/design_sheets.rs`: the six sheets as literals and what the
+  measure reads off the models. `tests/vehicles.rs`: the six files (length, FNV-1a) and the checker.
+* **Sheets** (`assets/design/sheets/<stem>.ron`, from the concept images by eye): light tank 100 : 56 : 46 (Meridian) and
+  100 : 57 : 45 (Veyran), five wheels; siege artillery 100 : 49 : 43 and 100 : 48 : 42, six wheels, barrel 650 per mille;
+  harvester 100 : 46 : 46, four wheels (Meridian three, the half-track), no turret and no barrel measured (the measure now returns no barrel length for a
+  barrel node without a mesh). The numbers are estimates from a three-quarter picture; where the first model was more than 5
+  per cent off (the artillery's length with its spade, the harvester's width) the sheet and the model were both nudged to
+  where the side-by-side looked right, so the sheet is a check on drift, not an independent measurement.
+
+Stripes (round 2): 350 mm wide at 500 mm pitch (150 mm gaps) over the deck, roof and flanks, plus a few on the skirt plates. The
+20 per cent top-down share (the rule of the heavy tank) and the checker's 25 per cent of the visible texels leave little room,
+so the stripes read as dense bands rather than a few narrow lines; the windows would have to move to make them thinner.
+Known gaps of the six: the artillery's gun cannot show its elevation. The cab windows are tinted glass panes (Meridian: the
+accent slot; Veyran: the darkened steel paint, because Veyran's accent is crimson). The model files are the set's
+`unit_defs.ron` roles already (no record changes). The Veyran concept's perforated muffler is simplified. The harvesters have no side band or glacis band (the bin wall and the cab carry stripes instead), the artillery no glacis band (the casemate front has no plate). The two heavy tanks have no side band (`side_band` width 0, fix round 17-12-2026): with it their team-mask texel share was 20.1 % (Meridian) and 19.6 % (Veyran), over the checker's 18 %; without it 16.6 % and 15.9 %, while the top-down share stays 10.5 % and 11.3 % (the band is on a vertical skirt and adds nothing top-down). Measured: thinning the band from 260 to 120 mm saved only 0.1 point, thinner flank stripes (140 mm) dropped the top-down share to 9.1 %, and two flank stripes to 9.7 %. The gunboat (still set v5 geometry on this branch) gets `team_grow_mm: Some(0)` in `model_paint.ron`: with the default 65 mm growth its mask was 22.8 % of the texels (18.6 % at 5 mm), with none 8.9 %. Team stripes across
+the harvester's bin mouth are straps over an open bin, kept inside the 10-18 per cent share.
+
+**G-C1 on the painted mask (fix round 17-12-2026).** Measured on the shipped files, the team mask covered 18.6 / 19.3 % (heavy
+tanks, Meridian / Veyran) and 20.1 / 20.3 % (light tanks) of the top-down view of LOD0: over 18 %, while the geometry test said
+10.5 to 11.3 %. The painter grows the mask into its border, so the mask reads 1.6 to 1.9 times the geometry. Now: the heavy tanks
+lost two deck stripes (`(-1950, -1700)` and the front half `(1500, 1750)`), the light tanks their middle flank stripe; the mask
+shares of LOD0 are heavy 16.0 / 16.3 %, light 17.6 / 17.8 %, siege artillery 17.9 / 16.3 %, harvesters 17.2 / 16.0 %
+(texel shares 12.6 to 13.0 % on the four changed files, all under 18 %). The geometry share of the heavy tanks is then 8.4 / 9.2 %,
+so the geometry tests hold 8-18 % and the 10-18 % rule is asserted on the mask. `sf_asset_check`'s `team-mask-top` band stays
+5-40 %: it judges every masked asset, and the Rust-painted heavy tank of WP11.12a (`assets/source/vehicles_rust`, 37 %) and the
+animated rifleman of `dev_anim_v1` (9.2 % at LOD0) sit outside 10-18 %, so the narrower band is a per-set test, not a checker rule.
