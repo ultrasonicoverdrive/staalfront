@@ -911,6 +911,17 @@ fn a_cutout_alpha_on_a_neutral_tree_is_no_team_mask() {
     );
 }
 
+/// A detail image in the `normalTexture` slot (WP11.11h) is read by the engine: no "reads no other
+/// slot" warning, and it counts in the texture budget (sweep fix).
+#[test]
+fn a_detail_image_is_read_and_counts_in_the_texture_budget() {
+    let m = decor("neutral_tree_pine");
+    let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &m.detail_bytes(0, 64));
+    assert_eq!(messages(&r, "textures"), "", "{:#?}", r.findings);
+    assert_eq!(r.facts.textures, 2, "the base image and the detail image");
+    assert_eq!(r.facts.texture_side, 64);
+}
+
 #[test]
 fn a_faint_alpha_is_no_team_region() {
     // Alpha 200 in every texel: not a team texel (alpha < 128), so the faction model has no

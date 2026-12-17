@@ -206,6 +206,21 @@ impl Model {
         writer::write(&scene)
     }
 
+    /// An opaque `side` x `side` base texture on `material` and a detail image of the same size in its
+    /// `normalTexture` slot, named `sf_detail` (WP11.11h: flat normal, roughness 0.5, no metal).
+    pub fn detail_bytes(&self, material: usize, side: u32) -> Vec<u8> {
+        let base: Vec<u8> = (0..side * side).flat_map(|_| [90, 100, 160, 255]).collect();
+        let mut scene = self.textured_scene(material, side, base, 0.0);
+        let detail: Vec<u8> = (0..side * side).flat_map(|_| [128, 128, 128, 0]).collect();
+        scene.images.push(writer::Image::Embedded {
+            bytes: sf_render::texture::encode_png(side, side, &detail),
+            mime: "image/png".into(),
+        });
+        scene.normal_textures.push((material, 1));
+        scene.image_names.push((1, "sf_detail_body".into()));
+        writer::write(&scene)
+    }
+
     fn with_texture(&self, material: usize, side: u32, rgba: Vec<u8>, u_shift: f32) -> Vec<u8> {
         writer::write(&self.textured_scene(material, side, rgba, u_shift))
     }
