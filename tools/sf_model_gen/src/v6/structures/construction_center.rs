@@ -14,7 +14,7 @@ use crate::kit::{Mesh, P, PLAIN};
 use crate::v6::kit::architecture::{
     Covering, Hole, Opening, OpeningKind, RoofSpec, WallSpec, chimney, dormer, pitched_roof, wall,
 };
-use crate::v6::kit::props::{crate_pile, floodlight_pole, sandbag_run};
+use crate::v6::kit::props::{crate_pile, floodlight_pole, sagging_sheet, sandbag_run};
 use crate::v6::props::geo::block;
 
 use super::cloth::draped_stack;
@@ -38,7 +38,8 @@ fn holes(wear: u8) -> Vec<Hole> {
         r1,
     };
     match wear {
-        0 => Vec::new(),
+        // A few missing tiles on a whole roof (rafters show), away from the tarps and dormers.
+        0 => vec![h(1, 1300, 1800, 2, 4), h(-1, 2200, 2700, 5, 7)],
         1 => vec![h(1, 1500, 3100, 0, 4), h(-1, -3600, -2200, 3, 7)],
         _ => vec![
             h(1, -4600, -1500, 0, 9),
@@ -60,15 +61,14 @@ fn put(m: Mesh, quarters: u8, at: P) -> Mesh {
     m.turned_y(quarters).moved(at)
 }
 
-/// A flat quad on the front slope of the roof, `w` wide from `x`, between fractions `t0` and `t1` per mille from the
-/// ridge, `lift` mm over the nominal slope (a roof tarp: one team panel).
+/// A flat quad on the front (`side` 1) or back (-1) slope of the roof, `w` wide from `x`, between fractions `t0` and
+/// `t1` per mille from the ridge, `lift` mm over the nominal slope (a roof tarp: one team panel).
 #[allow(clippy::too_many_arguments)]
 fn slope_panel(
     roof: &RoofSpec,
     wall_h: i32,
     at: (i32, i32),
-    x: i32,
-    w: i32,
+    (x, w, side): (i32, i32, i32),
     (t0, t1): (i32, i32),
     lift: i32,
     team: crate::kit::Mat,
@@ -85,7 +85,7 @@ fn slope_panel(
         (ny as f64 / len * f64::from(lift)) as i32,
         (nz as f64 / len * f64::from(lift)) as i32,
     );
-    let p = |xx: i32, z: i32, y: i32| [xx, wall_h + y + ly, at.1 + z + lz];
+    let p = |xx: i32, z: i32, y: i32| [xx, wall_h + y + ly, at.1 + side * (z + lz)];
     let mut m = Mesh::new();
     m.face(
         &[
@@ -95,8 +95,69 @@ fn slope_panel(
             p(x, z1, y1),
         ],
         team,
-        [0, ny, nz],
+        [0, ny, i64::from(side) * nz],
     );
+    m
+}
+
+/// The banner on the front wall (its face at `z`): a team cloth from `top` down `drop`, hanging a little out at the
+/// hem, on a timber pole.
+fn banner(k: &crate::v6::kit::arch_config::ArchConfig, (x, w, top, drop): (i32, i32, i32, i32), z: i32, team: crate::kit::Mat) -> Mesh {
+    let mut m = Mesh::new();
+    let (mid, hem) = (top - drop / 2, top - drop);
+    for (y0, y1, o0, o1) in [(top, mid, 50, 90), (mid, hem, 90, 170)] {
+        m.face(
+            &[[x, y0, z + o0], [x + w, y0, z + o0], [x + w, y1, z + o1], [x, y1, z + o1]],
+            team,
+            [0, 0, 1],
+        );
+    }
+    m.add(block([x - 120, top - 30, z], [x + w + 120, top + 30, z + 80], k.mat("arch_timber"), PLAIN));
+    m
+}
+
+/// A lean-to slab of `mat` from the wall edge (`y0` at `z0`) to the front edge (`y1` at `z1`), `x0..x1`, `thick` deep.
+fn lean_to(x: (i32, i32), (z0, y0): (i32, i32), (z1, y1): (i32, i32), thick: i32, mat: crate::kit::Mat) -> Mesh {
+    let mut m = Mesh::new();
+    let (ny, nz) = (i64::from(z1 - z0), i64::from(y0 - y1));
+    let q = |dy: i32| [[x.0, y0 + dy, z0], [x.1, y0 + dy, z0], [x.1, y1 + dy, z1], [x.0, y1 + dy, z1]];
+    m.face(&q(0), mat, [0, ny, nz]);
+    m.face(&q(-thick), mat, [0, -ny, -nz]);
+    m.face(&[[x.0, y1, z1], [x.1, y1, z1], [x.1, y1 - thick, z1], [x.0, y1 - thick, z1]], mat, [0, 0, 1]);
+    for (xx, o) in [(x.0, -1), (x.1, 1)] {
+        m.face(&[[xx, y0, z0], [xx, y1, z1], [xx, y1 - thick, z1], [xx, y0 - thick, z0]], mat, [o, 0, 0]);
+    }
+    m
+}
+
+/// A worn earth edge over the apron border `a -> b` (along x or z): flat quads from `inward` mm onto the apron down
+/// to the ground `outward` mm past it, every run a little different (hashed), gaps between.
+fn dirt(a: (i32, i32), b: (i32, i32), out: (i32, i32), (inward, outward): (i32, i32), y: i32, mat: crate::kit::Mat, seed: u32) -> Mesh {
+    let mut m = Mesh::new();
+    let len = (b.0 - a.0).abs() + (b.1 - a.1).abs();
+    let (dx, dz) = ((b.0 - a.0).signum(), (b.1 - a.1).signum());
+    let mut at = 0;
+    let mut i = 0u32;
+    while at < len {
+        let h = crate::stages::hash(seed.wrapping_add(i)) as i32;
+        let run = (1400 + h * 2).min(len - at);
+        let (i0, o0) = (inward * (500 + h / 2) / 1000, outward * (600 + h * 2 / 5) / 1000);
+        let p = |t: i32, d: i32, yy: i32| [a.0 + dx * t + out.0 * d, yy, a.1 + dz * t + out.1 * d];
+        // Flat on the apron to just past its edge, then down to the ground.
+        let (i1, o1) = (i0 * 7 / 10, o0 * 8 / 10);
+        m.face(
+            &[p(at, -i0, y + 8), p(at + run, -i1, y + 8), p(at + run, 60, y + 8), p(at, 60, y + 8)],
+            mat,
+            [0, 1, 0],
+        );
+        m.face(
+            &[p(at, 60, y + 8), p(at + run, 60, y + 8), p(at + run, o1, 6), p(at, o0, 6)],
+            mat,
+            [0, 1, 0],
+        );
+        at += run + 200 + h / 3;
+        i += 1;
+    }
     m
 }
 
@@ -176,6 +237,18 @@ pub fn build(cx: &Ctx) -> Built {
         spec(d - t, wall_h, "arch_plaster", o)
     };
     body.add(wall(k, lod, &front).moved([hx, 0, hz + d / 2 - t / 2]));
+    let face_z = hz + d / 2;
+    if lod.0 <= 1 {
+        // Bare brick where the plaster has fallen off, a little proud of it.
+        for &(x, y, w, h) in &c.bricks_mm {
+            body.add(block(
+                [hx + x, y, face_z - 10],
+                [hx + x + w, y + h, face_z + 22],
+                k.mat("arch_brick"),
+                PLAIN,
+            ));
+        }
+    }
     body.add(put(wall(k, lod, &back), 2, [hx, 0, hz - d / 2 + t / 2]));
     body.add(put(
         wall(k, lod, &end(false)),
@@ -215,6 +288,22 @@ pub fn build(cx: &Ctx) -> Built {
                         .moved([x, wall_h + ys - 120, hz + zs]),
                     );
                 }
+            }
+        }
+    }
+    if !cx.bare {
+        // The tiled porch roof over the door on two timber posts.
+        let (pw, pd, py0, py1) = c.porch_mm;
+        let px = (hs.door_x_mm - pw / 2, hs.door_x_mm + pw / 2);
+        body.add(lean_to(px, (face_z, py0), (face_z + pd, py1), 90, k.mat("arch_roof_tile")));
+        if lod.0 <= 1 {
+            for x in [px.0 + 80, px.1 - 80] {
+                body.add(block(
+                    [x - 60, 0, face_z + pd - 180],
+                    [x + 60, py1 - 90, face_z + pd - 60],
+                    k.mat("arch_timber"),
+                    PLAIN,
+                ));
             }
         }
     }
@@ -271,8 +360,19 @@ pub fn build(cx: &Ctx) -> Built {
         cx.pal.mat("st_concrete"),
         PLAIN,
     ));
+    if lod.0 <= 1 {
+        // Worn earth over the apron's front and side edges (the back runs into the house).
+        let earth = cx.pal.mat("st_earth");
+        body.add(dirt((x0, z1), (x1, z1), (0, 1), c.dirt_mm, apron_h, earth, 11));
+        body.add(dirt((x0, z0), (x0, z1), (-1, 0), c.dirt_mm, apron_h, earth, 23));
+        body.add(dirt((x1, z0), (x1, z1), (1, 0), c.dirt_mm, apron_h, earth, 37));
+    }
     let mut anchors: Vec<(String, P)> = Vec::new();
     let mut team_cands: Vec<Mesh> = Vec::new();
+    let team = cx.pal.team();
+    let aw = &c.awning;
+    let bay = (aw.x_mm.1 - aw.x_mm.0) / aw.bays;
+    let mut awning_team: Option<Mesh> = None;
     if !cx.bare {
         let (gx, gz) = c.gantry_at_mm;
         let crane = if cx.wear >= 2 {
@@ -321,6 +421,47 @@ pub fn build(cx: &Ctx) -> Built {
                 );
             }
         }
+        // The awning against the annex: canvas bays on timber poles (one bay team), a table under it.
+        if cx.wear < 2 {
+            let canvas = (k.mat("arch_canvas"), k.mat("arch_canvas_dark"));
+            let n = if lod.0 == 0 { (2, 3) } else { (1, 1) };
+            for i in 0..aw.bays {
+                let xa = aw.x_mm.0 + i * bay;
+                let corners = [
+                    [xa, aw.y_mm.0, aw.z_mm.0],
+                    [xa + bay, aw.y_mm.0, aw.z_mm.0],
+                    [xa + bay, aw.y_mm.1, aw.z_mm.1],
+                    [xa, aw.y_mm.1, aw.z_mm.1],
+                ];
+                let sheet = |mats| sagging_sheet(corners, n, (90, if lod.0 == 0 { 50 } else { 0 }), 14, mats);
+                if i == aw.team_bay {
+                    body.add(sheet(canvas));
+                    awning_team = Some(sheet((team, canvas.1)).moved([0, 12, 0]));
+                } else {
+                    body.add(sheet(canvas));
+                }
+            }
+            for i in 0..=aw.bays {
+                if lod.0 >= 2 && i != 0 && i != aw.bays {
+                    continue;
+                }
+                let x = aw.x_mm.0 + i * bay;
+                body.add(block(
+                    [x - 50, apron_h, aw.z_mm.1 - 50],
+                    [x + 50, aw.y_mm.1, aw.z_mm.1 + 50],
+                    k.mat("arch_timber"),
+                    PLAIN,
+                ));
+            }
+            if lod.0 <= 1 {
+                let (tx, tz) = c.table_at_mm;
+                body.add(block([tx - 700, apron_h + 720, tz - 400], [tx + 700, apron_h + 780, tz + 400], k.mat("arch_planks"), PLAIN));
+                for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
+                    let (lx, lz) = (tx + sx * 620, tz + sz * 330);
+                    body.add(block([lx - 40, apron_h, lz - 40], [lx + 40, apron_h + 720, lz + 40], k.mat("arch_timber"), PLAIN));
+                }
+            }
+        }
         let floods = if cx.wear >= 2 { 1 } else { c.floods_mm.len() };
         for (i, &(x, z)) in c.floods_mm.iter().enumerate().take(floods) {
             body.add(floodlight_pole(k, lod, k.d("flood.h")).moved([x, apron_h, z]));
@@ -342,52 +483,50 @@ pub fn build(cx: &Ctx) -> Built {
             ],
         ));
     }
-    // Team: the yard stripes (on the apron, so a building under construction has them too) and, on a finished roof, the
-    // tarps on the front slope; a tarp and a stripe by turns.
-    let team = cx.pal.team();
-    let mut tarps: Vec<Mesh> = if cx.bare {
-        Vec::new()
-    } else {
-        c.tarps_x_mm
+    // Team, muted and small (switched on in this order until the record's aim): the banner on the front wall, the
+    // roof tarps (front slope, then back), the awning's team bay, then thin worn edge lines on the apron (so a
+    // building under construction has a little too).
+    if !cx.bare {
+        team_cands.push(banner(k, c.banner_mm, face_z, team));
+        let slopes = c
+            .tarps_x_mm
             .iter()
-            .map(|&x| {
+            .map(|&x| (x, 1))
+            .chain(c.back_tarps_x_mm.iter().map(|&x| (x, -1)));
+        for (x, side) in slopes {
+            team_cands.push(
                 slope_panel(
                     &roof,
                     wall_h,
                     hs.at_mm,
-                    x - hx,
-                    c.tarp_mm,
-                    (250, 770),
-                    90,
+                    (x - hx, c.tarp_mm, side),
+                    c.tarp_slope_permille,
+                    c.tarp_lift_mm,
                     team,
                 )
-                .moved([hx, 0, 0])
-            })
-            .collect()
-    };
-    let mut stripes: Vec<Mesh> = c
-        .stripes_mm
-        .iter()
-        .map(|&r| stripe(r, apron_h, team))
-        .collect();
-    while !tarps.is_empty() || !stripes.is_empty() {
-        if !stripes.is_empty() {
-            team_cands.push(stripes.remove(0));
+                .moved([hx, 0, 0]),
+            );
         }
-        if !tarps.is_empty() {
-            team_cands.push(tarps.remove(0));
-        }
+        team_cands.extend(awning_team);
     }
+    team_cands.extend(c.stripes_mm.iter().map(|&r| stripe(r, apron_h, team)));
     anchors.push(("light_door".into(), [hs.door_x_mm, 2500, hz + d / 2 + 300]));
     anchors.push((
         "fx_smoke_0".into(),
         [hs.chimney_x_mm, wall_h + roof.ridge() + 1500, hz],
     ));
-    let scars = roof
+    let mut scars: Vec<(P, i32)> = roof
         .holes
         .iter()
         .map(|h| scar(&roof, h, k.d("roof.rows"), wall_h, hs.at_mm))
         .collect();
+    if cx.wear >= 2 {
+        // Fire came out of the openings: soot round the ground-floor windows and the door of the front.
+        let (wh, ww) = (k.d("window.h"), k.d("window.w"));
+        for (x, y) in [(-3300, g0 + wh / 2), (-1500, g0 + wh / 2), (3500, g0 + wh / 2), (door_x, k.d("door.h") * 2 / 3)] {
+            scars.push(([hx + x, y, face_z], ww));
+        }
+    }
     Built {
         body,
         team: team_cands,

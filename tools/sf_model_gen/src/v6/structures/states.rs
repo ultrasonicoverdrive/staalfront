@@ -7,8 +7,9 @@
 //!   capped, a scaffold of poles, ledgers and planks round it (toe boards as team); no lamps yet;
 //! - **damaged:** the recipe at wear 1 (it opens its roofs through `RoofSpec.holes`), soot painted round its
 //!   scars, debris round the hull;
-//! - **heavily damaged:** the recipe at wear 2 broken off along a slanted plane at `heavy_cut_permille`, the break
-//!   capped and charred, rubble inside, more debris, the `light_*` anchors dropped;
+//! - **heavily damaged:** the recipe at wear 2 broken off jagged ([`break_cells`]: every volume in cells, each at its
+//!   own height, one keeping its roof), the break capped and sooted, rubble inside, more debris, the yard not cut,
+//!   the `light_*` anchors dropped;
 //! - **ruin** (API only, drawn from 11.14l): as heavily damaged, broken off level and low (`ruin_cut_permille`).
 //!
 //! Unlike the v5 `stages::derive` this never digs holes into finished geometry (a hole is the recipe's, so tile rows
@@ -205,11 +206,29 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
         State::Ruin => broken(set, lod, true),
     };
     fit(&mut body, cands, team, set.aim());
+    body.add(corner_marks(set));
     let anchors = anchors
         .into_iter()
         .filter(|(n, _)| state.keeps_lights() || !n.starts_with("light_"))
         .collect();
     (body, anchors)
+}
+
+/// Four small flat earth marks on the footprint's corners (every state, every level), so every state file has the
+/// same ground extent and the game fits all of them to the footprint at the same scale.
+pub fn corner_marks(set: &Setup) -> Mesh {
+    let (hx, hz) = set.half();
+    let mut m = Mesh::new();
+    for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
+        let (x, z) = (sx * hx, sz * hz);
+        let (x1, z1) = (x - sx * 300, z - sz * 300);
+        m.face(
+            &[[x, 4, z], [x1, 4, z], [x1, 4, z1], [x, 4, z1]],
+            set.m("st_earth"),
+            [0, 1, 0],
+        );
+    }
+    m
 }
 
 type Parts = (Mesh, Vec<Mesh>, Vec<(String, P)>);
@@ -528,24 +547,136 @@ fn burn(m: &mut Mesh, spots: &[Spot], team: Mat, burnt: Mat) {
     }
 }
 
-/// The break of the heavily damaged state or the ruin.
-fn break_plane(set: &Setup, ruin: bool) -> Plane {
+/// How far round a volume's box a triangle (by its centroid) still belongs to it: eaves, sills, a porch.
+const REACH: i32 = 700;
+
+/// One cell of a break: the part of a volume `lo..hi` (x, z) cut off at `h`; `None` keeps its roof.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub vol: usize,
+    pub lo: [i32; 2],
+    pub hi: [i32; 2],
+    pub h: Option<i32>,
+}
+
+/// The break of the heavily damaged state (jagged: every volume in `heavy_cells`, each at its own hashed height
+/// between the `heavy_jag_permille` shares of the roof level, the first cell of the first volume keeping its roof) or
+/// of the ruin (every volume level at `ruin_cut_permille`). The same at every level.
+pub fn break_cells(set: &Setup, ruin: bool) -> Vec<Cell> {
     let st = &set.c.states;
-    let h = set.roof_level();
-    if ruin {
-        Plane::level(h * st.ruin_cut_permille / 1000)
-    } else {
-        let tilt = if hash(set.seed()).is_multiple_of(2) {
-            1
+    let level = set.roof_level();
+    let whole = set.build(Lod(0), 0);
+    let (nx, nz) = if ruin { (1, 1) } else { st.heavy_cells };
+    let (j0, j1) = st.heavy_jag_permille;
+    let mut out = Vec::new();
+    for (vi, (lo, hi)) in volumes(&whole).iter().enumerate() {
+        // Along a volume's longer side the cells follow `heavy_cells.0`.
+        let (cx, cz) = if hi[0] - lo[0] >= hi[2] - lo[2] {
+            (nx, nz)
         } else {
-            -1
+            (nz, nx)
         };
-        Plane::slant(
-            h * st.heavy_cut_permille / 1000,
-            i64::from(st.heavy_rise_permille * tilt),
-            0,
-        )
+        for i in 0..cx {
+            for j in 0..cz {
+                let h = if ruin {
+                    Some(level * st.ruin_cut_permille / 1000)
+                } else if vi == 0 && i == 0 {
+                    None
+                } else {
+                    let r = hash(set.seed().wrapping_add((vi * 64) as u32 + (i * 8 + j) as u32)) as i32;
+                    Some(level * (j0 + (j1 - j0) * r / 1000) / 1000)
+                };
+                out.push(Cell {
+                    vol: vi,
+                    lo: [lo[0] + (hi[0] - lo[0]) * i / cx, lo[2] + (hi[2] - lo[2]) * j / cz],
+                    hi: [
+                        lo[0] + (hi[0] - lo[0]) * (i + 1) / cx,
+                        lo[2] + (hi[2] - lo[2]) * (j + 1) / cz,
+                    ],
+                    h,
+                });
+            }
+        }
     }
+    out
+}
+
+/// The volume a point belongs to (within [`REACH`] of its box), the first that holds it.
+fn owner(vols: &[(P, P)], p: P) -> Option<usize> {
+    vols.iter().position(|(lo, hi)| {
+        p[0] >= lo[0] - REACH && p[0] <= hi[0] + REACH && p[2] >= lo[2] - REACH && p[2] <= hi[2] + REACH
+    })
+}
+
+/// The cell over `(x, z)` of volume `vol` (the edge cells reach out without end).
+fn cell_at(cells: &[Cell], vol: usize, x: i32, z: i32) -> Option<&Cell> {
+    let mine: Vec<&Cell> = cells.iter().filter(|c| c.vol == vol).collect();
+    let (xmin, zmin) = (
+        mine.iter().map(|c| c.lo[0]).min()?,
+        mine.iter().map(|c| c.lo[1]).min()?,
+    );
+    let (xmax, zmax) = (
+        mine.iter().map(|c| c.hi[0]).max()?,
+        mine.iter().map(|c| c.hi[1]).max()?,
+    );
+    let (x, z) = (x.clamp(xmin, xmax - 1), z.clamp(zmin, zmax - 1));
+    mine.into_iter()
+        .find(|c| x >= c.lo[0] && x < c.hi[0] && z >= c.lo[1] && z < c.hi[1])
+}
+
+/// The height the break leaves at `p` (`None`: nothing cut there: the yard, a cell keeping its roof).
+pub fn break_height(cells: &[Cell], vols: &[(P, P)], p: P) -> Option<i32> {
+    owner(vols, p).and_then(|v| cell_at(cells, v, p[0], p[2])).and_then(|c| c.h)
+}
+
+/// Cut `mesh` along the break: a triangle of a volume (by its centroid) is split along the volume's cell lines and
+/// every piece is cut at its cell's height, capped (`cap` > 0) towards `centres`; the rest stays whole.
+pub fn apply_break(mesh: &Mesh, cells: &[Cell], vols: &[(P, P)], centres: &[P], cap: i32) -> Mesh {
+    let mut out = Mesh::new();
+    let mut groups: Vec<Mesh> = vec![Mesh::new(); vols.len()];
+    for t in &mesh.tris {
+        match owner(vols, centroid(t)) {
+            Some(v) => groups[v].tris.push(*t),
+            None => out.tris.push(*t),
+        }
+    }
+    for (vi, g) in groups.iter().enumerate() {
+        let mine: Vec<&Cell> = cells.iter().filter(|c| c.vol == vi).collect();
+        let (xs, zs) = lines(&mine);
+        for c in &mine {
+            let mut piece = g.clone();
+            // Split off this cell's column: its inner edges only (the outer cells reach out).
+            if c.lo[0] > xs[0] {
+                piece = clip_capped(&piece, Plane::upright(0, c.lo[0], -1), &[], 0, PLAIN).mesh;
+            }
+            if c.hi[0] < xs[1] {
+                piece = clip_capped(&piece, Plane::upright(0, c.hi[0], 1), &[], 0, PLAIN).mesh;
+            }
+            if c.lo[1] > zs[0] {
+                piece = clip_capped(&piece, Plane::upright(2, c.lo[1], -1), &[], 0, PLAIN).mesh;
+            }
+            if c.hi[1] < zs[1] {
+                piece = clip_capped(&piece, Plane::upright(2, c.hi[1], 1), &[], 0, PLAIN).mesh;
+            }
+            match c.h {
+                Some(h) => out.add(clip_capped(&piece, Plane::level(h), centres, cap, PLAIN).mesh),
+                None => out.add(piece),
+            };
+        }
+    }
+    out
+}
+
+/// The outer x and z of a volume's cells.
+fn lines(mine: &[&Cell]) -> ([i32; 2], [i32; 2]) {
+    let f = |g: &dyn Fn(&Cell) -> i32, max: bool| {
+        let it = mine.iter().map(|c| g(c));
+        if max { it.max() } else { it.min() }.unwrap_or(0)
+    };
+    (
+        [f(&|c| c.lo[0], false), f(&|c| c.hi[0], true)],
+        [f(&|c| c.lo[1], false), f(&|c| c.hi[1], true)],
+    )
 }
 
 /// Where soot darkens `state` (the same at every level): round every scar of its wear out to `scar_reach_permille` of
@@ -568,11 +699,16 @@ pub fn spots(set: &Setup, state: State) -> Vec<Spot> {
         })
         .collect();
     if wear == 2 {
-        v.push(Spot::Band {
-            plane: break_plane(set, state == State::Ruin),
-            depth: st.break_band_mm,
-            tone: st.char_permille,
-        });
+        for c in break_cells(set, state == State::Ruin) {
+            if let Some(h) = c.h {
+                v.push(Spot::Band {
+                    plane: Plane::level(h),
+                    depth: st.break_band_mm,
+                    tone: st.break_soot_permille,
+                    area: (c.lo[0] - REACH, c.lo[1] - REACH, c.hi[0] + REACH, c.hi[1] + REACH),
+                });
+            }
+        }
     }
     v
 }
@@ -689,14 +825,17 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
     let team = set.pal.team();
     let burnt = set.m("arch_dark");
     let b = set.build(lod, 2);
-    // The break is measured on the whole building, so it is the same height at every level.
+    // The break is measured on the whole building, so it is the same at every level; the yard is not cut (its wear is
+    // the recipe's: the crane down, the mast a stub).
     let whole = set.build(Lod(0), 0);
-    let plane = break_plane(set, ruin);
-    let mut m = clip_capped(&b.body, plane, &centres(&b), cap_width(set), PLAIN).mesh;
+    let vols = volumes(&whole);
+    let cells = break_cells(set, ruin);
+    let mut m = apply_break(&b.body, &cells, &vols, &centres(&b), cap_width(set));
     let state = if ruin { State::Ruin } else { State::Heavy };
     burn(&mut m, &spots(set, state), team, burnt);
+    let level = set.roof_level();
+    let top = |x: i32, z: i32| break_height(&cells, &vols, [x, 0, z]).unwrap_or(level);
     // Rubble inside each shell, up to under the break.
-    let vols = volumes(&whole);
     let grid = match lod.0 {
         0 => 3,
         1 => 2,
@@ -718,10 +857,9 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
                 let x = mid[0] - ix + 2 * ix * (2 * i + 1) / (2 * grid);
                 let z = mid[2] - iz + 2 * iz * (2 * k + 1) / (2 * grid);
                 let rr = (ix.min(iz) * 3 / (2 * grid)).clamp(400, 2400);
-                let hh = (plane.height_at(x, z)
-                    * (30 + hash(sv.wrapping_add((i * 7 + k) as u32)) as i32 / 25)
-                    / 100)
-                    .clamp(300, plane.height_at(x, z).max(301) - 100);
+                let cut = top(x, z);
+                let hh = (cut * (30 + hash(sv.wrapping_add((i * 7 + k) as u32)) as i32 / 25) / 100)
+                    .clamp(300, cut.max(301) - 100);
                 m.add(
                     chunk(
                         [x, whole.ground, z],
@@ -755,12 +893,12 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
         .team
         .iter()
         .filter(|c| !near_any(c, &b.scars, st.scar_reach_permille))
-        .map(|c| clip_capped(c, plane, &[], 0, PLAIN).mesh)
+        .map(|c| apply_break(c, &cells, &vols, &[], 0))
         .filter(|c| {
             !c.is_empty()
                 && c.tris.iter().all(|t| {
                     let p = centroid(t);
-                    p[1] < plane.height_at(p[0], p[2]) - st.break_band_mm
+                    break_height(&cells, &vols, p).is_none_or(|h| p[1] < h - st.break_band_mm)
                 })
         })
         .collect();
@@ -769,7 +907,7 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
         .anchors
         .into_iter()
         .map(|(n, p)| {
-            let y = p[1].min(plane.height_at(p[0], p[2]));
+            let y = break_height(&cells, &vols, p).map_or(p[1], |h| p[1].min(h));
             (n, [p[0], y, p[2]])
         })
         .collect();

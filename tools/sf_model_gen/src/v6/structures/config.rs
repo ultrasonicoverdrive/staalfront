@@ -22,7 +22,10 @@ pub struct ExtraMaterial {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct TeamRules {
+    /// The finished model lands in this band.
     pub band_permille: (i32, i32),
+    /// Every other state keeps at least this much (a marker) and at most the band's top.
+    pub floor_permille: i32,
     pub panel_cap_mm: i32,
 }
 
@@ -57,14 +60,18 @@ pub struct States {
     pub earthwork_mm: i32,
     pub inset_mm: i32,
     pub scaffold_cut_permille: i32,
-    pub heavy_cut_permille: i32,
-    pub heavy_rise_permille: i32,
+    /// The break of the heavily damaged state: every volume is cut in `heavy_cells` (along x, along z), each cell at
+    /// its own height between these shares of the roof level; the first cell of the first volume keeps its roof.
+    pub heavy_cells: (i32, i32),
+    pub heavy_jag_permille: (i32, i32),
     pub ruin_cut_permille: i32,
     pub cap_mm: i32,
     pub soot_permille: u16,
     pub char_permille: u16,
     pub scar_reach_permille: i32,
     pub break_band_mm: i32,
+    /// The soot under a break, per mille (lighter than the char round a scar).
+    pub break_soot_permille: u16,
     pub debris_damaged: (u32, u32, u32),
     pub debris_heavy: (u32, u32, u32),
 }
@@ -277,10 +284,38 @@ pub struct Center {
     pub floods_mm: Vec<(i32, i32)>,
     pub sandbags_mm: Vec<(i32, i32)>,
     pub tarp_mm: i32,
-    /// The left edge of each roof tarp on the front slope.
+    /// The left edge of each roof tarp on the front slope, then on the back slope.
     pub tarps_x_mm: Vec<i32>,
-    /// Yard stripes: x0, z0, x1, z1.
+    pub back_tarps_x_mm: Vec<i32>,
+    /// A tarp lies this far over the slope, between these fractions (per mille from the ridge).
+    pub tarp_lift_mm: i32,
+    pub tarp_slope_permille: (i32, i32),
+    /// Thin worn painted edge lines on the apron: x0, z0, x1, z1.
     pub stripes_mm: Vec<(i32, i32, i32, i32)>,
+    /// The banner on the front wall: x of its left edge, width, top, drop.
+    pub banner_mm: (i32, i32, i32, i32),
+    pub awning: Awning,
+    /// The porch roof over the door: width, depth, height at the wall, height at the front.
+    pub porch_mm: (i32, i32, i32, i32),
+    /// Patches of bare brick on the front plaster: x from the house middle, y, width, height.
+    pub bricks_mm: Vec<(i32, i32, i32, i32)>,
+    /// The table under the awning (x, z).
+    pub table_at_mm: (i32, i32),
+    /// The worn earth over the apron edge: how far it reaches in and out.
+    pub dirt_mm: (i32, i32),
+}
+
+/// The awning against the annex: a canvas on poles sloping from the wall to the yard, in bays (one of them team).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Awning {
+    pub x_mm: (i32, i32),
+    pub bays: i32,
+    pub team_bay: i32,
+    /// z of the wall and of the front poles.
+    pub z_mm: (i32, i32),
+    /// Height at the wall and at the front.
+    pub y_mm: (i32, i32),
 }
 
 /// The whole file.
@@ -318,6 +353,7 @@ impl Config {
         let (lo, hi) = c.team.band_permille;
         within("team.band_permille.0", lo.into(), 50, 500);
         within("team.band_permille.1", hi.into(), i64::from(lo) + 1, 500);
+        within("team.floor_permille", c.team.floor_permille.into(), 1, i64::from(lo));
         within("team.panel_cap_mm", c.team.panel_cap_mm.into(), 200, 4000);
         let s = &c.states;
         within("states.slab_mm", s.slab_mm.into(), 50, 1000);
@@ -329,23 +365,25 @@ impl Config {
             200,
             900,
         );
+        within("states.heavy_cells.0", s.heavy_cells.0.into(), 1, 8);
+        within("states.heavy_cells.1", s.heavy_cells.1.into(), 1, 8);
         within(
-            "states.heavy_cut_permille",
-            s.heavy_cut_permille.into(),
+            "states.heavy_jag_permille.0",
+            s.heavy_jag_permille.0.into(),
             200,
             900,
         );
         within(
-            "states.heavy_rise_permille",
-            s.heavy_rise_permille.into(),
-            0,
-            500,
+            "states.heavy_jag_permille.1",
+            s.heavy_jag_permille.1.into(),
+            i64::from(s.heavy_jag_permille.0) + 1,
+            1000,
         );
         within(
             "states.ruin_cut_permille",
             s.ruin_cut_permille.into(),
             50,
-            i64::from(s.heavy_cut_permille) - 1,
+            i64::from(s.heavy_jag_permille.0) - 1,
         );
         within("states.cap_mm", s.cap_mm.into(), 50, 1000);
         within("states.soot_permille", s.soot_permille.into(), 100, 1000);
@@ -362,6 +400,12 @@ impl Config {
             4000,
         );
         within("states.break_band_mm", s.break_band_mm.into(), 0, 3000);
+        within(
+            "states.break_soot_permille",
+            s.break_soot_permille.into(),
+            s.char_permille.into(),
+            1000,
+        );
         let (pc, cc) = (&c.pieces, &c.construction_center);
         within(
             "pieces.gantry.span_mm",
@@ -485,6 +529,44 @@ impl Config {
             100,
             900,
         );
+        within(
+            "construction_center.tarp_lift_mm",
+            cc.tarp_lift_mm.into(),
+            20,
+            300,
+        );
+        within(
+            "construction_center.tarp_slope_permille.0",
+            cc.tarp_slope_permille.0.into(),
+            0,
+            900,
+        );
+        within(
+            "construction_center.tarp_slope_permille.1",
+            cc.tarp_slope_permille.1.into(),
+            i64::from(cc.tarp_slope_permille.0) + 100,
+            1000,
+        );
+        let aw = &cc.awning;
+        within("construction_center.awning.bays", aw.bays.into(), 1, 6);
+        within(
+            "construction_center.awning.team_bay",
+            aw.team_bay.into(),
+            0,
+            i64::from(aw.bays) - 1,
+        );
+        within(
+            "construction_center.awning bay width",
+            ((aw.x_mm.1 - aw.x_mm.0) / aw.bays.max(1)).into(),
+            300,
+            c.team.panel_cap_mm.into(),
+        );
+        within(
+            "construction_center.banner_mm width",
+            cc.banner_mm.1.into(),
+            300,
+            c.team.panel_cap_mm.into(),
+        );
         for (i, s) in cc.stripes_mm.iter().enumerate() {
             let (w, d) = ((s.2 - s.0).abs(), (s.3 - s.1).abs());
             within(
@@ -528,6 +610,9 @@ impl Config {
                 cc.gantry_at_mm.0 + pc.gantry.foot_mm.0 / 2,
                 cc.gantry_at_mm.1 + pc.gantry.span_mm / 2 + pc.gantry.foot_mm.2 / 2,
             );
+            inside("awning", aw.x_mm.0, aw.z_mm.1);
+            inside("awning", aw.x_mm.1, aw.z_mm.0);
+            inside("table_at_mm", cc.table_at_mm.0, cc.table_at_mm.1);
             for &(x, z) in cc
                 .crates_mm
                 .iter()

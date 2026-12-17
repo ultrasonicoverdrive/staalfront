@@ -28,6 +28,16 @@ impl Plane {
         }
     }
 
+    /// The upright plane keeping `x <= at` (`sign` 1) or `x >= at` (`sign` -1); `axis` 0 is x, 2 is z.
+    pub fn upright(axis: usize, at: i32, sign: i64) -> Self {
+        let mut n = [0; 3];
+        n[axis] = 1000 * sign;
+        Plane {
+            n,
+            d: i64::from(at) * 1000 * sign,
+        }
+    }
+
     fn side(&self, p: P) -> i64 {
         self.n[0] * i64::from(p[0]) + self.n[1] * i64::from(p[1]) + self.n[2] * i64::from(p[2])
             - self.d
@@ -83,7 +93,8 @@ pub struct Clipped {
 /// keeping winding, material and tone). Every cut face that looks away from the nearest of `centres` (the middle of
 /// each volume of the building: the outside of a wall) gets a
 /// **cap**: a strip `cap` mm wide lying in the plane, towards the inside, in the face's material with tone at most
-/// `cap_tone`, so a broken wall shows a top instead of an open paper-thin edge (11.12l plan: "clip uncapped").
+/// `cap_tone`, so a broken wall shows a top instead of an open paper-thin edge (11.12l plan: "clip uncapped"). With
+/// `cap` 0 nothing is capped (and the plane may stand upright: [`Plane::upright`]).
 pub fn clip_capped(mesh: &Mesh, plane: Plane, centres: &[P], cap: i32, cap_tone: u16) -> Clipped {
     let mut out = Mesh::new();
     let mut caps = 0;
@@ -124,7 +135,8 @@ pub fn clip_capped(mesh: &Mesh, plane: Plane, centres: &[P], cap: i32, cap_tone:
                 out.tris.push(piece);
             }
         }
-        if cut.len() == 2
+        if cap > 0
+            && cut.len() == 2
             && let Some(c) = cap_strip(t, cut[0], cut[1], plane, centres, cap, cap_tone)
         {
             out.add(c);
@@ -357,8 +369,13 @@ pub fn roof_level(tris: &[Tri], floor: i32) -> i32 {
 pub enum Spot {
     /// Round a scar: `tone` (per mille) at the centre, fading to none at `r`.
     Ball { c: P, r: i32, tone: u16 },
-    /// Under a break: `tone` at the plane, fading to none `depth` below it.
-    Band { plane: Plane, depth: i32, tone: u16 },
+    /// Under a break, within `area` (x0, z0, x1, z1): `tone` at the plane, fading to none `depth` below it.
+    Band {
+        plane: Plane,
+        depth: i32,
+        tone: u16,
+        area: (i32, i32, i32, i32),
+    },
 }
 
 impl Spot {
@@ -373,7 +390,15 @@ impl Spot {
                     i32::from(tone) + (1000 - i32::from(tone)) * d / r.max(1)
                 }
             }
-            Spot::Band { plane, depth, tone } => {
+            Spot::Band {
+                plane,
+                depth,
+                tone,
+                area,
+            } => {
+                if !inside(area, p) {
+                    return 1000;
+                }
                 let below = plane.height_at(p[0], p[2]) - p[1];
                 if below >= depth {
                     1000
@@ -394,12 +419,18 @@ impl Spot {
                     .sum();
                 d2 < i64::from(r) * i64::from(r)
             }
-            Spot::Band { plane, depth, .. } => {
-                t.v.iter()
-                    .any(|p| p[1] > plane.height_at(p[0], p[2]) - depth)
-            }
+            Spot::Band {
+                plane, depth, area, ..
+            } => t
+                .v
+                .iter()
+                .any(|&p| inside(area, p) && p[1] > plane.height_at(p[0], p[2]) - depth),
         }
     }
+}
+
+fn inside((x0, z0, x1, z1): (i32, i32, i32, i32), p: P) -> bool {
+    p[0] >= x0 && p[0] <= x1 && p[2] >= z0 && p[2] <= z1
 }
 
 /// The darkening of `p` by the strongest of `spots`, per mille.

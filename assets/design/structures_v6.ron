@@ -17,18 +17,21 @@
         (name: "st_plate_dark", srgb: (68, 78, 90), surface: "plate"),
         (name: "st_trim", srgb: (126, 54, 50), surface: "plain"),
         // The Meridian construction center's (11.12l-2): the olive paint of the fuel tank and the generator.
-        (name: "st_olive", srgb: (88, 94, 70), surface: "metal"),
+        (name: "st_olive", srgb: (88, 94, 70), surface: "plate"),
     ],
     team: (
-        // Every state of every structure must land in this band of the top-down view (thousandths, all levels).
-        band_permille: (100, 300),
+        // The finished model of every structure must land in this band of the top-down view (thousandths, all
+        // levels): muted team colour, a modest share (decision Tijmen 15-12-2026; 6-12 % aimed in the 11.12l-2 look
+        // round). Every other state keeps at least the floor (one small marker on a foundation) and at most the top.
+        band_permille: (50, 150),
+        floor_permille: 2,
         // No connected team panel is wider than this in its narrower direction (muted team colour, CoH look).
         panel_cap_mm: 1200,
     ),
     // The records (kind of unit_defs.ron), their footprint in cells, the team share the recipe fills to, how the
     // foundation is laid, and the triangle aim per level (under the kit's building budget 8000/2400/500).
     records: [
-        (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 180, foundation: Slab, tris: (6100, 2350, 460)),
+        (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 90, foundation: Slab, tris: (6100, 2350, 460)),
         (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 160, foundation: Earthwork, tris: (4700, 1700, 400)),
         (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 150, foundation: Earthwork, tris: (4600, 1700, 400)),
         (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 160, foundation: Slab, tris: (4500, 1600, 380)),
@@ -40,10 +43,11 @@
         inset_mm: 250,
         // The scaffolding cuts the finished body at this share of its roof level.
         scaffold_cut_permille: 600,
-        // The heavily damaged state breaks off along a slanted plane at this share of the roof level, rising this
-        // many mm per metre along x; the ruin (API only, 11.14l) breaks off level at its own share.
-        heavy_cut_permille: 500,
-        heavy_rise_permille: 160,
+        // The heavily damaged state breaks off jagged: every volume is cut in cells (along x, along z), each at its own
+        // height between these shares of the roof level (hashed), the first cell of the first volume keeps its roof;
+        // the ruin (API only, 11.14l) breaks off level at its own share.
+        heavy_cells: (4, 2),
+        heavy_jag_permille: (350, 900),
         ruin_cut_permille: 250,
         // A cut wall gets a top this wide (towards the inside), so a broken wall is never paper thin.
         cap_mm: 260,
@@ -53,6 +57,8 @@
         char_permille: 110,
         scar_reach_permille: 2200,
         break_band_mm: 900,
+        // The soot under a break: lighter than the char round a scar, and only inside the volumes.
+        break_soot_permille: 520,
         // Debris chunks round a damaged and a heavily damaged state, per level.
         debris_damaged: (6, 2, 0),
         debris_heavy: (10, 4, 1),
@@ -98,21 +104,41 @@
         tank_at_mm: (-5800, 1500),
         dish_at_mm: (3600, -5400),
         mast_at_mm: (6700, -6300),
-        crates_mm: [(-1500, 6200), (-3600, 6500)],
+        crates_mm: [(-1500, 6200), (-3600, 6500), (2700, -2600)],
         floods_mm: [(-7300, 700), (7100, 7000)],
-        sandbags_mm: [(-5200, -1100), (900, -1100)],
-        // The team, switched on in this order until the record's aim: roof tarps along the front slope (x of the left
-        // edge, width), then yard stripes (x0, z0, x1, z1): lanes along the crane bay and the left yard. None touches
-        // another at a corner, and none is wider than the panel cap.
+        // Sandbag walls at the base of the front wall (either side of the door).
+        sandbags_mm: [(-5200, -1700), (1300, -1700)],
+        // The team, muted and small (11.12l-2 look round), switched on in this order until the record's aim: the
+        // banner on the front wall, roof tarps (x of the left edge, width; front slope, then back slope; lifted
+        // `tarp_lift_mm` over the slope between `tarp_slope_permille` from the ridge), the team bay of the awning, then
+        // thin worn edge lines on the apron (x0, z0, x1, z1). None touches another at a corner, none is wider than the
+        // panel cap.
+        banner_mm: (-4500, 800, 4500, 1700),
         tarp_mm: 1100,
         tarps_x_mm: [-7200, -3100, 150],
+        back_tarps_x_mm: [-6400, -2400],
+        tarp_lift_mm: 90,
+        tarp_slope_permille: (250, 770),
         stripes_mm: [
-            (1000, -1300, 2000, 6900),
-            (6300, -1300, 7300, 6900),
-            (-7000, 2600, -1400, 3600),
-            (2200, 6000, 6100, 7000),
-            (-7000, 4200, -1400, 5200),
+            (-6900, 6950, -4300, 7150),
+            (-3700, 6950, -1100, 7150),
+            (-500, 6950, 1700, 7150),
+            (2300, 6950, 6900, 7150),
+            (7000, -700, 7200, 2400),
+            (7000, 3000, 7200, 6400),
+            (-7200, -700, -7000, 2900),
+            (-7200, 3500, -7000, 6400),
         ],
+        // The awning against the annex front (x range in bays, z of the wall and of the front poles, height at the
+        // wall and at the front), crates and a table under it.
+        awning: (x_mm: (1950, 5250), bays: 3, team_bay: 1, z_mm: (-3500, -1350), y_mm: (2650, 2150)),
+        table_at_mm: (4300, -2500),
+        // The house body: a tiled porch roof over the door (width, depth, height at the wall, at the front) and patches
+        // of bare brick in the front plaster (x from the house middle, y, width, height).
+        porch_mm: (1900, 1100, 2750, 2350),
+        bricks_mm: [(-4500, 250, 650, 900), (2400, 300, 550, 800), (850, 3300, 1200, 650), (-2500, 2500, 600, 500)],
+        // Worn earth over the apron edge: how far it reaches onto the apron and out past it.
+        dirt_mm: (450, 900),
     ),
     paint: (
         // The one image the finished model and its four states share (the props painter, its AO and layers).
