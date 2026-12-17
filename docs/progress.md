@@ -4774,3 +4774,11 @@ Status: built, in review (stacked on WP11.11f). Rules, glb conventions, mutation
 * Cost (GTX 1650, 4,000 trees, GPU timestamps): about 0.1 ms scene pass over opaque, inside the noise of the runs; `--bench` with trees not possible before props exist.
 * Gaps: zoom-aware haze not done; no real foliage asset; mips thin the leaves at distance; runner wiring untested.
 
+
+### WP11.12i notes: architecture and prop kit v6 (17-12-2026)
+
+Status: built, in review (stacked on WP11.12o, PR #234). Rules, piece table with triangles, mutation checks and gaps are in `docs/rules/arch_kit.md`.
+
+* `tools/sf_model_gen/src/v6/kit/{architecture,props}.rs`: 20 pieces (roofs with holes, chimney, dormer, walls with openings, barn doors, timber frame, sandbag run, camo net, tent, tarp, wire posts, crate/pallet/drum piles, floodlight pole, lattice mast, telegraph pole), all inside the decor budget; the assembled test house is 5394 / 1790 / 364 triangles. Seven painter layers (`arch_paint.rs`), numbers in `assets/design/model_paint_arch.ron`, range-checked on load.
+* Nothing shipped changed: the 40 prop files of WP11.12o and the vehicles are byte for byte as before (`props_v6.rs`, `paint.rs`, `vehicle_kit.rs` pass unchanged). `sf_sim` untouched.
+* Gaps: no cutout piece (opaque net and canvas, no barbs), no damage states for walls, the test house is a demonstration; see the rules file.

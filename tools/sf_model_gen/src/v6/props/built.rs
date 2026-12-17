@@ -517,7 +517,12 @@ pub fn fallen_stone_wall(cx: &Ctx) -> Mesh {
 }
 
 /// A roof panel: a thick quad whose top corners are `top`, `down` below it.
-fn prism(top: [P; 4], down: [i32; 3], mat: crate::kit::Mat, tone: crate::kit::Tone) -> Mesh {
+pub(crate) fn prism(
+    top: [P; 4],
+    down: [i32; 3],
+    mat: crate::kit::Mat,
+    tone: crate::kit::Tone,
+) -> Mesh {
     let mut m = Mesh::new();
     let bot = top.map(|p| [p[0] - down[0], p[1] - down[1], p[2] - down[2]]);
     let mid: [i64; 3] = [0, 1, 2].map(|i| {

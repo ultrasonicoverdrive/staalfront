@@ -17,6 +17,7 @@ fn main() -> ExitCode {
     let mut table = false;
     let mut painted = false;
     let mut vehicles = false;
+    let mut kit_demo = false;
     let mut dir = None;
     let mut set = None;
     let mut only = None;
@@ -29,14 +30,18 @@ fn main() -> ExitCode {
             "--table" => table = true,
             "--painted" => painted = true,
             "--vehicles" => vehicles = true,
+            "--kit-demo" => kit_demo = true,
             "-h" | "--help" => {
                 println!(
-                    "usage: sf_model_gen [<output dir, default assets/set_v5>] [--check] [--table] [--painted] [--vehicles] [--set v6 [--only vehicles|structures|infantry|props]]"
+                    "usage: sf_model_gen [<output dir, default assets/set_v5>] [--check] [--table] [--painted] [--vehicles] [--kit-demo <dir>] [--set v6 [--only vehicles|structures|infantry|props]]"
                 );
                 return ExitCode::SUCCESS;
             }
             other => dir = Some(PathBuf::from(other)),
         }
+    }
+    if kit_demo {
+        return run_kit_demo(dir);
     }
     if let Some(set) = set {
         return run_set(&set, only.as_deref(), dir, check);
@@ -204,4 +209,23 @@ fn run_set(set: &str, only: Option<&str>, dir: Option<PathBuf>, check: bool) -> 
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// `--kit-demo <dir>`: paint the demo sheets of the architecture and prop kit (WP11.12i) and the test house into `<dir>`
+/// (default `target/kit_demo`). Development aid for the render tool; not part of any set.
+fn run_kit_demo(dir: Option<PathBuf>) -> ExitCode {
+    let dir = dir.unwrap_or_else(|| PathBuf::from("target/kit_demo"));
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("{}: {e}", dir.display());
+        return ExitCode::FAILURE;
+    }
+    for (name, bytes) in sf_model_gen::v6::kit::arch_demo::files() {
+        let path = dir.join(&name);
+        if let Err(e) = std::fs::write(&path, &bytes) {
+            eprintln!("{}: {e}", path.display());
+            return ExitCode::FAILURE;
+        }
+        println!("wrote {} ({} bytes)", path.display(), bytes.len());
+    }
+    ExitCode::SUCCESS
 }

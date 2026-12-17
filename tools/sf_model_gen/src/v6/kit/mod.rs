@@ -11,8 +11,13 @@
 //!
 //! Rivets, weld beads and track links are not geometry: the painter lays them on (`paint::config::VehicleLayers`).
 
+pub mod arch_config;
+pub mod arch_demo;
+pub mod arch_paint;
+pub mod architecture;
 pub mod config;
 pub mod plates;
+pub mod props;
 pub mod running_gear;
 pub mod stowage;
 

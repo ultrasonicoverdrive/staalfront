@@ -1,0 +1,138 @@
+// The architecture and prop kit of art set v6 (WP11.12i, docs/rules/arch_kit.md): the materials, the seven painter
+// layers (brick, plaster, planks, roof tile, corrugated metal, canvas, hessian), the triangle table of the pieces and the
+// reference size of every piece. Read by tools/sf_model_gen (src/v6/kit/arch_config.rs, compiled in) and checked when it
+// loads: a number outside its range, a missing name or an unknown one is refused with the name. tests/arch_kit.rs
+// pins every number. Presentation only: nothing here reaches the simulation.
+//
+// Lengths are millimetres, the model frame of the kit: X along the length, Y up, a front towards +Z.
+(
+    // The material slots of the kit's models, in this order (sRGB, muted: the look of Company of Heroes). `layer` is the
+    // painter layer that paints it; `plain` is the props painter's plain noise.
+    materials: [
+        (name: "arch_brick", srgb: (142, 92, 74), layer: "brick"),
+        (name: "arch_plaster", srgb: (190, 176, 148), layer: "plaster"),
+        (name: "arch_plaster_dark", srgb: (150, 136, 112), layer: "plaster"),
+        (name: "arch_planks", srgb: (126, 100, 70), layer: "planks"),
+        (name: "arch_planks_old", srgb: (100, 84, 66), layer: "planks"),
+        (name: "arch_timber", srgb: (78, 62, 48), layer: "planks"),
+        (name: "arch_roof_tile", srgb: (150, 84, 62), layer: "roof_tile"),
+        (name: "arch_roof_tile_dark", srgb: (104, 66, 54), layer: "roof_tile"),
+        (name: "arch_corrugated", srgb: (118, 110, 98), layer: "corrugated"),
+        (name: "arch_steel", srgb: (88, 90, 94), layer: "plain"),
+        (name: "arch_dark", srgb: (34, 30, 28), layer: "plain"),
+        (name: "arch_glass", srgb: (52, 60, 68), layer: "plain"),
+        (name: "arch_stone", srgb: (132, 124, 110), layer: "plain"),
+        (name: "arch_sandbag_dark", srgb: (122, 108, 80), layer: "sacking"),
+        (name: "arch_sandbag", srgb: (154, 138, 102), layer: "sacking"),
+        (name: "arch_sandbag_light", srgb: (178, 162, 124), layer: "sacking"),
+        (name: "arch_hessian", srgb: (98, 100, 66), layer: "hessian"),
+        (name: "arch_hessian_dark", srgb: (62, 64, 44), layer: "hessian"),
+        (name: "arch_canvas", srgb: (148, 142, 112), layer: "canvas"),
+        (name: "arch_canvas_dark", srgb: (100, 96, 76), layer: "canvas"),
+        (name: "arch_rope", srgb: (110, 92, 66), layer: "plain"),
+        (name: "arch_wire", srgb: (60, 60, 62), layer: "plain"),
+        (name: "arch_drum", srgb: (84, 92, 72), layer: "corrugated"),
+        (name: "arch_drum_rib", srgb: (66, 72, 58), layer: "plain"),
+        (name: "arch_lamp", srgb: (214, 208, 170), layer: "plain"),
+        (name: "arch_insulator", srgb: (96, 112, 104), layer: "plain"),
+    ],
+
+    // Per layer the numbers of the painter (v6/kit/arch_paint.rs). `_mm` are millimetres, `_depth` and `_share`
+    // per mille of the effect, `_cell` the size of a noise cell, `_from` the noise value (per mille) above which an
+    // effect starts.
+    layers: (
+        brick: (
+            course_mm: 75, brick_mm: 225, mortar_mm: 9, mortar: (164, 154, 138), mortar_depth: 720,
+            bevel_mm: 6, bevel_depth: 260, tone_depth: 170, burnt_share: 140, burnt_depth: 260,
+            stain_cell: 900, stain_depth: 200, dirt_mm: 700, dirt_depth: 280,
+        ),
+        plaster: (
+            stain_cell: 1100, stain_depth: 170, crack_cell: 420, crack_width: 14, crack_depth: 520,
+            patch_cell: 800, patch_from: 640, patch_colour: (150, 96, 78), patch_course_mm: 75, patch_brick_mm: 225,
+            patch_edge_depth: 420, damp_mm: 900, damp_depth: 260, streak_cell: 90, streak_len: 1800, streak_depth: 200,
+        ),
+        planks: (
+            board_mm: 180, gap_mm: 6, gap_depth: 640, tone_depth: 150, grain_long: 900, grain_short: 14, grain_width: 40,
+            grain_depth: 240, knot_cell: 320, knot_from: 820, knot_depth: 420, grey: (150, 142, 128), grey_cell: 900,
+            grey_depth: 520,
+        ),
+        roof_tile: (
+            row_mm: 190, col_mm: 190, lap_mm: 34, lap_depth: 520, joint_mm: 6, joint_depth: 420, tone_depth: 190,
+            moss_cell: 700, moss_from: 740, moss_colour: (92, 102, 60), moss_depth: 480, stain_cell: 1200, stain_depth: 200,
+        ),
+        corrugated: (
+            rib_mm: 76, rib_depth: 300, sheet_mm: 760, overlap_mm: 90, overlap_depth: 420, rust_cell: 360, rust_from: 560,
+            rust_colour: (132, 78, 48), rust_depth: 760, streak_cell: 50, streak_len: 1400, streak_depth: 300,
+            bolt_mm: 14, bolt_pitch_mm: 520, bolt_depth: 340,
+        ),
+        canvas: (
+            weave_mm: 6, weave_depth: 120, panel_mm: 900, seam_mm: 8, seam_depth: 340, tone_cell: 700, tone_depth: 140,
+            fade_depth: 160, dirt_mm: 500, dirt: (96, 82, 60), dirt_depth: 420,
+        ),
+        hessian: (
+            weave_mm: 8, weave_depth: 200, gap_depth: 260, blotch_cell: 900, blotch_from: 520, blotch_a: (70, 78, 46),
+            blotch_b: (96, 80, 52), blotch_depth: 820, fray_cell: 60, fray_depth: 240, tone_cell: 500, tone_depth: 150,
+        ),
+    ),
+
+    // The level table: per piece (and the assembled test house) the most triangles at level 0, 1, 2, and which budget it
+    // has to fit: `decor` 1500 / 500 / 150, `building` 8000 / 2400 / 500 (tools/sf_asset_check/src/class.rs). The test
+    // builds every piece with its reference size and pins the measured counts as literals; the caps here are the
+    // headroom a piece may grow into.
+    pieces: [
+        (name: "roof_tile", class: "decor", tris: (420, 80, 40)),
+        (name: "roof_corrugated", class: "decor", tris: (480, 110, 40)),
+        (name: "chimney", class: "decor", tris: (100, 52, 14)),
+        (name: "dormer", class: "decor", tris: (200, 130, 64)),
+        (name: "window", class: "decor", tris: (170, 52, 12)),
+        (name: "door", class: "decor", tris: (90, 40, 12)),
+        (name: "wall", class: "decor", tris: (1000, 440, 12)),
+        (name: "barn_doors", class: "decor", tris: (170, 80, 40)),
+        (name: "timber_frame", class: "decor", tris: (170, 100, 12)),
+        (name: "sandbag_run", class: "decor", tris: (360, 40, 26)),
+        (name: "camo_net", class: "decor", tris: (280, 100, 66)),
+        (name: "tent", class: "decor", tris: (100, 12, 8)),
+        (name: "tarp", class: "decor", tris: (200, 84, 66)),
+        (name: "wire_posts", class: "decor", tris: (420, 110, 80)),
+        (name: "crate_pile", class: "decor", tris: (260, 52, 40)),
+        (name: "pallet_stack", class: "decor", tris: (420, 80, 40)),
+        (name: "barrel_pile", class: "decor", tris: (820, 150, 64)),
+        (name: "floodlight_pole", class: "decor", tris: (130, 52, 26)),
+        (name: "lattice_mast", class: "decor", tris: (560, 320, 50)),
+        (name: "telegraph_pole", class: "decor", tris: (200, 40, 40)),
+        (name: "test_house", class: "building", tris: (5600, 1900, 400)),
+    ],
+
+    // The reference size of every piece (what the table above is measured with) and the numbers inside a piece.
+    dims: {
+        "roof.len": 9400, "roof.span": 6400, "roof.pitch": 700, "roof.eave": 350, "roof.thick": 60, "roof.rows": 9,
+        "roof.lap": 22, "roof.ridge_w": 220, "roof.ridge_h": 110, "roof.sheet_w": 900, "roof.wave_segs": 4,
+        "roof.wave_amp": 35, "roof.rafter": 100,
+        "chimney.w": 800, "chimney.d": 700, "chimney.h": 1900, "chimney.corbel": 60, "chimney.cap_h": 90,
+        "chimney.pot_r": 90, "chimney.pot_h": 260,
+        "dormer.w": 1300, "dormer.h": 1250, "dormer.depth": 1400, "dormer.pitch": 800, "dormer.eave": 120,
+        "wall.len": 9000, "wall.h": 4800, "wall.thick": 400,
+        "window.w": 900, "window.h": 1400, "window.sill": 1000, "window.frame_w": 70, "window.proud": 40,
+        "window.glass_set": 80, "window.bar": 25, "window.shutter_t": 30, "window.sill_h": 55,
+        "door.w": 1100, "door.h": 2100, "door.leaf_t": 60, "door.set": 100, "door.step_h": 120, "door.step_d": 450,
+        "barn.w": 3600, "barn.h": 3000, "barn.leaf_t": 70, "barn.post": 220, "barn.brace": 110, "barn.slide": 700,
+        "barn.rail": 140,
+        "frame.len": 4800, "frame.h": 3000, "frame.bays": 4, "frame.post": 150, "frame.infill_set": 40,
+        "frame.thick": 260,
+        "sandbag.len": 600, "sandbag.h": 220, "sandbag.w": 380, "sandbag.step": 190, "sandbag.run": 3200,
+        "sandbag.courses": 3, "sandbag.rings": 3, "sandbag.segs": 6, "sandbag.jitter": 90,
+        "net.w": 6000, "net.d": 5000, "net.h": 2600, "net.sag": 450, "net.nx": 8, "net.nz": 6, "net.thick": 12,
+        "net.scallop": 160, "net.pole_r": 70,
+        "tent.len": 4600, "tent.w": 3200, "tent.h": 2100, "tent.sag": 90, "tent.rope_r": 12, "tent.flap": 400,
+        "tarp.w": 5000, "tarp.d": 3200, "tarp.hi": 2800, "tarp.lo": 1700, "tarp.sag": 220, "tarp.pole_r": 45, "tarp.n": 8,
+        "wire.posts": 4, "wire.span": 2400, "wire.h": 1100, "wire.strands": 3, "wire.post_r": 55, "wire.strand_r": 7,
+        "wire.sag": 90,
+        "crate.w": 700, "crate.h": 520, "crate.d": 520, "crate.slat": 40,
+        "pallet.w": 1200, "pallet.d": 1000, "pallet.h": 150, "pallet.board": 100, "pallet.stack": 3,
+        "barrel.r": 280, "barrel.h": 880, "barrel.hoop": 30,
+        "flood.h": 7000, "flood.r": 90, "flood.arm": 700, "flood.lamp_w": 420, "flood.lamp_h": 340,
+        "mast.h": 14000, "mast.base": 1800, "mast.top": 500, "mast.bays": 6, "mast.leg_r": 55, "mast.bar_r": 28,
+        "pole.h": 6500, "pole.r": 110, "pole.arms": 2, "pole.arm_len": 1400, "pole.insulator_h": 110,
+        "demo.side": 1024,
+    },
+)

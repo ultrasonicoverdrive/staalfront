@@ -15,6 +15,9 @@ use crate::paint::layers::{TriInfo, tri_infos};
 use crate::paint::noise::{eased, fbm, ramp};
 use crate::paint::{self, out};
 
+use crate::v6::kit::arch_config::ArchConfig;
+use crate::v6::kit::arch_paint::{self, ArchKind};
+
 use super::cards::{card_of, corner_uv};
 use super::leafpaint::{CardKind, Cards, picture};
 
@@ -294,6 +297,8 @@ enum Kind {
     Plain,
     /// A leaf card: painted from its cell, not by [`Skin::surface`].
     Card(CardKind),
+    /// A material of the architecture and prop kit (WP11.12i), painted by `v6::kit::arch_paint`.
+    Arch(ArchKind),
 }
 
 impl Kind {
@@ -322,15 +327,15 @@ impl Kind {
     }
 }
 
-fn mix(a: [i32; 3], b: [i32; 3], t: i32) -> [i32; 3] {
+pub(crate) fn mix(a: [i32; 3], b: [i32; 3], t: i32) -> [i32; 3] {
     [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t.clamp(0, 1000) / 1000)
 }
 
-fn mul(a: [i32; 3], f: i32) -> [i32; 3] {
+pub(crate) fn mul(a: [i32; 3], f: i32) -> [i32; 3] {
     a.map(|c| c * f / 1000)
 }
 
-fn rgb(c: Rgb) -> [i32; 3] {
+pub(crate) fn rgb(c: Rgb) -> [i32; 3] {
     c.map(i32::from)
 }
 
@@ -355,14 +360,20 @@ impl<'a> Skin<'a> {
             .materials
             .iter()
             .map(|m| {
-                let k = cfg
-                    .kinds
+                if let Some(k) = cfg.kinds.iter().find(|(n, _)| *n == m.name) {
+                    return Kind::from_name(&k.1).expect("checked");
+                }
+                // The kit's materials (WP11.12i) name their layer in model_paint_arch.ron.
+                let row = ArchConfig::shipped_layers_materials()
                     .iter()
-                    .find(|(n, _)| *n == m.name)
+                    .find(|r| r.name == m.name)
                     .unwrap_or_else(|| {
-                        panic!("material `{}` has no surface in props_paint_v6.ron", m.name)
+                        panic!(
+                            "material `{}` has no surface in props_paint_v6.ron or model_paint_arch.ron",
+                            m.name
+                        )
                     });
-                Kind::from_name(&k.1).expect("checked")
+                ArchKind::from_name(&row.layer).map_or(Kind::Plain, Kind::Arch)
             })
             .collect();
         let base = model.materials.iter().map(|m| rgb(m.srgb)).collect();
@@ -647,6 +658,7 @@ impl<'a> Skin<'a> {
                 let a = nz(sq(pl.cell), 3, 23);
                 mul(base, 1000 + (a - 512) * pl.depth / 512)
             }
+            Kind::Arch(a) => arch_paint::surface(ArchConfig::shipped_layers(), seed, a, base, p, n),
             // Never charted (`paint` takes the cards out first).
             Kind::Card(_) => base,
         }
