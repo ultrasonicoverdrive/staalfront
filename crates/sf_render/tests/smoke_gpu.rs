@@ -8,6 +8,7 @@
 //! * Lit: the sun's direction and colour and the ambient of the light in force reach the puff.
 //! * The same at 1 and at 4 samples: the pipeline and the depth it reads follow the scene's sample count,
 //!   after switching, a resize and a new flipbook; 4 then 1 gives the picture of 1 bit for bit.
+//! * A puff in the sun shadow of a block is darker than one in the sun, and only when `shadowed` (sweep fix).
 //! * A golden of a scene with puffs over the ground and a model (`tests/golden/smoke_256.png`).
 //!
 //! Regenerate the golden with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test smoke_gpu`.
@@ -21,6 +22,7 @@ use sf_render::camera::DVec2;
 use sf_render::image::{self, Rgba8, Tolerance, compare};
 use sf_render::scene::{Instance, Lighting, MeshKind};
 use sf_render::smoke::{Flipbook, SmokeInstance, camera_axes};
+use sf_render::sun_shadow::SunShadow;
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 
 const SIZE: u32 = 256;
@@ -497,4 +499,50 @@ fn the_scene_with_smoke_matches_the_golden() {
         diff.differing, diff.total, diff.max_channel
     );
     assert!(diff.within(TOLERANCE));
+}
+
+/// A puff is a receiver of the sun shadow when the look says `shadowed` (`smoke.wgsl`, `sun_visibility`
+/// at the puff's centre, WP11.11c): an opaque puff in the shadow of a block is darker with the shadow on
+/// than off; with `shadowed: false` the shadow does not reach it. Sweep fix of WP11.11f.
+#[test]
+fn a_puff_in_the_sun_shadow_is_darker_only_when_shadowed() {
+    let map = test_map();
+    // The sun travels (0.5, -0.8, 0.4): traced back towards the sun, the puff's centre 2 m over the
+    // ground at (32, 32) passes (27, +18 m, 28), inside a 22 m block standing there.
+    let block = Instance {
+        model: (Mat4::from_translation(Vec3::new(27.0, map.height_at(27.0, 28.0) - 2.0, 28.0))
+            * Mat4::from_scale(Vec3::new(2.5, 22.0, 2.5)))
+        .to_cols_array_2d(),
+        color: [0.5, 0.5, 0.5, 1.0],
+    };
+    let centre = ground_at(&map, 32.0, 32.0, 2.0);
+    let (px, py) = pixel_of(&map, centre);
+    let shot = |look: &SmokeLook, sun: Option<SunShadow>| {
+        let mut r = renderer();
+        r.set_terrain(&map);
+        r.set_view_proj(map_camera(&map, SIZE, SIZE).view_proj());
+        r.set_smoke_flipbook(&book(), look)
+            .expect("the flipbook is taken");
+        r.set_instances(MeshKind::Cube, &[block]);
+        r.set_smoke(&[puff(centre, 3.0, true)]);
+        r.set_sun_shadow(sun);
+        luma(&render_checked(&mut r), px, py)
+    };
+    let shadowed = look();
+    let (lit, dark) = (shot(&shadowed, None), shot(&shadowed, Some(day())));
+    let plain = look_with("shadowed: true", "shadowed: false");
+    let (p_lit, p_on) = (shot(&plain, None), shot(&plain, Some(day())));
+    println!("shadowed puff {lit:.1} -> {dark:.1}; unshadowed puff {p_lit:.1} -> {p_on:.1}");
+    // Measured 160.3 -> 140.7 (the ambient and the sky stay).
+    assert!(dark < lit * 0.92, "the shadow darkens the puff");
+    assert!(
+        (p_on - p_lit).abs() <= 1.0,
+        "`shadowed: false` keeps it lit"
+    );
+}
+
+/// The `day` shadow of the shipped light look.
+fn day() -> SunShadow {
+    let look = sf_data::light_look::LightLook::embedded();
+    SunShadow::from_params(&look.preset("day").unwrap().shadow, &look.shadow_map)
 }

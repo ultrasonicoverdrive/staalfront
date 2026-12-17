@@ -536,7 +536,8 @@ impl Run {
     /// [`TEAM_MASK_SHARE`]. "Visible" = the texels covered by the UVs of a LOD0 triangle (a
     /// texel under several triangles counts once; team vertices carry zero UVs, so their
     /// triangles are degenerate and add no coverage); a masked texture no LOD0 part uses counts all its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
-    /// to the texture budget: `textures` already counts those bytes.
+    /// to the texture budget: `textures` already counts those bytes. A cutout part (alphaMode
+    /// MASK, WP11.11g) is left out: its alpha is coverage, not a team mask.
     fn team_mask(&mut self, model: &LoadedModel) {
         let Some(level0) = model.levels.first() else {
             return;
@@ -544,7 +545,7 @@ impl Run {
         let mut masked: Vec<&BaseTexture> = Vec::new();
         let mut faint = false;
         for level in &model.levels {
-            for part in &level.parts {
+            for part in level.parts.iter().filter(|p| !p.mesh.is_cutout()) {
                 if let Some(t) = part.mesh.texture.as_deref() {
                     faint |= t.has_alpha() && !t.has_mask();
                     if t.has_mask() && !masked.contains(&t) {
@@ -568,7 +569,7 @@ impl Run {
         for t in masked {
             let (w, h) = (t.width() as usize, t.height() as usize);
             let mut covered = vec![false; w * h];
-            for part in &level0.parts {
+            for part in level0.parts.iter().filter(|p| !p.mesh.is_cutout()) {
                 if part.mesh.texture.as_deref() == Some(t) {
                     cover_uv_triangles(&part.mesh, w, h, &mut covered);
                 }
