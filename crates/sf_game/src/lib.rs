@@ -133,6 +133,7 @@ pub mod matchplay;
 pub mod menu;
 pub mod menu_look;
 pub mod menu_view;
+pub mod mission_notes;
 pub mod money_view;
 pub mod ore_view;
 pub mod palette;
