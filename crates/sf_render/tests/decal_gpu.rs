@@ -392,9 +392,10 @@ fn a_decal_in_the_sun_shadow_is_darkened_like_the_ground() {
     println!("ground {g:.1} -> {gs:.1} in shadow, mark {m:.1} -> {ms:.1}");
     assert!(gs < g * 0.8, "the block shadows the ground there");
     assert!(m < g * 0.7, "the mark is darker than the ground");
+    // Measured 0.57 in sun and 0.55 in shadow; a decal that ignores the shadow gives 0.63.
     let (k_sun, k_shadow) = (m / g, ms / gs);
     assert!(
-        (k_sun - k_shadow).abs() < 0.08,
+        (k_sun - k_shadow).abs() < 0.04,
         "the mark follows the ground into the shadow: ratio {k_sun:.2} in sun, {k_shadow:.2} in shadow"
     );
 }
