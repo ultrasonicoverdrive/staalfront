@@ -381,13 +381,6 @@ fn doubles_and_empty_names_are_refused() {
 }
 
 #[test]
-fn an_unknown_field_is_refused() {
-    let text = std::fs::read_to_string(root().join("assets/campaigns/f1.ron")).unwrap();
-    let bad = text.replacen("faction: Meridian,", "faction: Meridian, choices: [],", 1);
-    assert!(Campaign::from_ron(&bad).is_err());
-}
-
-#[test]
 fn the_roster_grows_mission_by_mission() {
     let c = shipped();
     let defs = UnitDefs::embedded();

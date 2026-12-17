@@ -68,7 +68,7 @@ pub struct CampaignMission {
     /// unit definitions and be open to the campaign's faction.
     #[serde(default)]
     pub unlocks: Vec<String>,
-    /// Kinds `content/campaign.md` names that do not exist as definitions yet. Not checked against the
+    /// Kinds `content/units.md` names that do not exist as definitions yet. Not checked against the
     /// definitions; never part of a roster.
     #[serde(default)]
     pub planned_unlocks: Vec<String>,

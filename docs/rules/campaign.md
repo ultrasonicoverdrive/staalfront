@@ -1,11 +1,11 @@
 # The campaign file (WP10.5a)
 
 A campaign is a **linear list of missions** with their briefings, what each one unlocks and the story
-interludes. Code: `crates/sf_data/src/campaign.rs` (`Campaign`, `roster_after`). Shipped file:
+interludes. Code: `crates/sf_data/src/campaign.rs` (`Campaign`, `roster_for`). Shipped file:
 `assets/campaigns/f1.ron` (Meridian Compact). Tests: `crates/sf_data/tests/campaign.rs`.
 
 **Where the line falls.** WP10.5a is the data side only, in `sf_data`: the format, the loader, the checks and
-`roster_after`. The campaign menu, the progress save, the briefing playback and playing the missions in order are
+`roster_for`. The campaign menu, the progress save, the briefing playback and playing the missions in order are
 **WP10.5b**. Choices between branches are not in v1 (an unknown field such as `choices` is refused); a campaign
 is a list in the order it is played, and a `choices` field may come later.
 
@@ -33,7 +33,7 @@ is a list in the order it is played, and a `choices` field may come later.
 
 Paths are relative to a root the caller passes to `Campaign::check(defs, root)`; no absolute path is in the
 code. `Campaign::from_ron` checks what the file says by itself (shape, ids and their order, doubles, empty names,
-interlude targets, path shapes: no `..`, no leading `/`); `check` checks it against the world (kinds against the
+interlude targets, path shapes: no `..` anywhere in the path, also inside a name such as `a..b.ron`, no leading `/`); `check` checks it against the world (kinds against the
 unit definitions and the faction, briefing and script files, mission files through the mission loader). Every
 check has its own message and its own test.
 
