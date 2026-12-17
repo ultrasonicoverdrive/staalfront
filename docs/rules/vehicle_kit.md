@@ -87,7 +87,7 @@ per faction, larger team panels) and **round 2** (the owner's look gate, judged 
   refuses a barrel whose end plus brake plus 20 mm is not 2870 (the muzzle anchors).
 * **Team colour (G-C1).** Worn stripes, not slabs. Layout in the RON (`deck_stripes`, `roof_stripes`, `flank_stripes`;
   every stripe at most 1.2 m, checked on load): across the deck, across the turret roof, down both turret flanks,
-  a band on the glacis (`glacis_band`) and one diagonal band on each hull side (`side_band`), 200-300 mm wide (none on the heavy tanks, see below). Top-down share 10 to 18 per cent in level 0 (gate change G-C1 of 17-12-2026; was 20 to 30) (`the_team_colour_is_...`). The painter
+  a band on the glacis (`glacis_band`) and one diagonal band on each hull side (`side_band`), 200-300 mm wide (none on the heavy tanks, see below). Top-down share 10 to 18 per cent in level 0 (gate change G-C1 of 17-12-2026; was 20 to 30), measured on the shipped file's painted team mask (`facts.mask_top_share[0]`, asserted for every kit vehicle in `tools/sf_model_gen/tests/vehicles.rs`); the unpainted `team` geometry sits lower because the painter grows the mask into its border, and is held to 8 to 18 per cent (`the_team_colour_is_...`). The painter
   wears the mask (`StemLook.team_wear`, only for the two heavy tanks): a dirty darkening where a noise passes a
   threshold and chips along hard edges where steel shows. A stem look also lets team faces on the sides become the
   mask (`team_min_ny` -1000), so the flank stripes are real team colour.
@@ -146,9 +146,9 @@ stripes of at most 1.2 m (G-C1) and the node tree of the set v5 twin.
   bin wall. Every stripe 1 to 1200 mm wide, refused on load otherwise. The painter's `looks` (camo base, mask rule, wear) have
   a row per stem (8 now).
 * **Pinned** (`tests/tracked.rs`): the stems, kinds and styles; the node trees with positions and the muzzle anchors; the
-  triangles 3802 / 996 / 114 and 3686 / 924 / 138 (light tanks), 3918 / 1132 / 260 and 3750 / 1032 / 236 (artillery),
-  3354 / 1062 / 234 and 3210 / 884 / 188 (harvesters) inside 4000 / 1200 / 300; team share 20 to 30 per cent at level 0
-  (values in the PR); the stripe lists of all six rows as literals and 5 to 40 per cent in the others; the stripe widths; where a harvester roof stripe lies; brown
+  triangles 3790 / 984 / 114 and 3678 / 916 / 138 (light tanks), 3918 / 1132 / 260 and 3750 / 1032 / 236 (artillery),
+  3354 / 1062 / 234 and 3210 / 884 / 188 (harvesters) inside 4000 / 1200 / 300; geometry team share 8 to 18 per cent at level 0
+  (the G-C1 10 to 18 per cent is held on the painted mask, see above); the stripe lists of all six rows as literals and 5 to 40 per cent in the others; the stripe widths; where a harvester roof stripe lies; brown
   stowage; every number of the six unit rows as literals; the mapping from `gear_permille` to the wheel sizes (800 gives a
   308 mm road wheel, 336 sprocket, 304 idler); the road wheels counted by the sheet measure (5, 5, 6, 6, 3, 4); the painter's
   look per stem; a bad row refused with its field named. `tests/design_sheets.rs`: the six sheets as literals and what the
@@ -167,3 +167,13 @@ Known gaps of the six: the artillery's gun cannot show its elevation. The cab wi
 accent slot; Veyran: the darkened steel paint, because Veyran's accent is crimson). The model files are the set's
 `unit_defs.ron` roles already (no record changes). The Veyran concept's perforated muffler is simplified. The harvesters have no side band or glacis band (the bin wall and the cab carry stripes instead), the artillery no glacis band (the casemate front has no plate). The two heavy tanks have no side band (`side_band` width 0, fix round 17-12-2026): with it their team-mask texel share was 20.1 % (Meridian) and 19.6 % (Veyran), over the checker's 18 %; without it 16.6 % and 15.9 %, while the top-down share stays 10.5 % and 11.3 % (the band is on a vertical skirt and adds nothing top-down). Measured: thinning the band from 260 to 120 mm saved only 0.1 point, thinner flank stripes (140 mm) dropped the top-down share to 9.1 %, and two flank stripes to 9.7 %. The gunboat (still set v5 geometry on this branch) gets `team_grow_mm: Some(0)` in `model_paint.ron`: with the default 65 mm growth its mask was 22.8 % of the texels (18.6 % at 5 mm), with none 8.9 %. Team stripes across
 the harvester's bin mouth are straps over an open bin, kept inside the 10-18 per cent share.
+
+**G-C1 on the painted mask (fix round 17-12-2026).** Measured on the shipped files, the team mask covered 18.6 / 19.3 % (heavy
+tanks, Meridian / Veyran) and 20.1 / 20.3 % (light tanks) of the top-down view of LOD0: over 18 %, while the geometry test said
+10.5 to 11.3 %. The painter grows the mask into its border, so the mask reads 1.6 to 1.9 times the geometry. Now: the heavy tanks
+lost two deck stripes (`(-1950, -1700)` and the front half `(1500, 1750)`), the light tanks their middle flank stripe; the mask
+shares of LOD0 are heavy 16.0 / 16.3 %, light 17.6 / 17.8 %, siege artillery 17.9 / 16.3 %, harvesters 17.2 / 16.0 %
+(texel shares 12.6 to 13.0 % on the four changed files, all under 18 %). The geometry share of the heavy tanks is then 8.4 / 9.2 %,
+so the geometry tests hold 8-18 % and the 10-18 % rule is asserted on the mask. `sf_asset_check`'s `team-mask-top` band stays
+5-40 %: it judges every masked asset, and the Rust-painted heavy tank of WP11.12a (`assets/source/vehicles_rust`, 37 %) and the
+animated rifleman of `dev_anim_v1` (9.2 % at LOD0) sit outside 10-18 %, so the narrower band is a per-set test, not a checker rule.

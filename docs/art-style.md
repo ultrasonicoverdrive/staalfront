@@ -73,7 +73,8 @@ The team colour is the engine's dynamic region (the material named `team`):
   marking, bands round a drum; never a full roof, never a single triangle and never a diagonal. A
   roof band is built with `kit::frame` and the roof inside it is filled flush (`team_frame` in the
   recipes), because a band standing proud of a large roof face darkens all of it in the baked AO;
-- **aim at 20-25 % of the top-down view in every level**; `sf_asset_check`'s `team-share` rule still
+- **aim at 20-25 % of the top-down view in every level** (set v5; the likeness set v6 aims at 10-18 %, measured on
+  the painted mask, see G-C1 below); `sf_asset_check`'s `team-share` rule still
   asks 20-40 %, the generator test caps it at 30 %
   (`the_checker_finds_nothing_and_the_team_share_is_20_to_30_percent_in_every_level`); at least 12
   team triangles per level (`the_team_colour_is_bands_and_panels_never_one_triangle`);
@@ -96,6 +97,9 @@ the likeness sets (v6): top-down team share **10-18 %** at level 0 (5-40 % in th
 panels and stripes at most 1.2 m; `sf_asset_check`'s `team-mask` limit on the visible team texels drops from 25 % to **18 %**
 (`TEAM_MASK_SHARE`). Readability comes from a stripe pattern placed on top surfaces (2-3 thin worn bands across the turret
 roof, a band on the glacis, one diagonal band on each hull side), 200-300 mm wide with the wear layer on, not from area.
+The 10-18 % is measured on the shipped file's painted team mask (the top-down view of LOD0, `facts.mask_top_share[0]`,
+asserted per kit vehicle in `tools/sf_model_gen/tests/vehicles.rs`, fix round 17-12-2026), not on the unpainted `team`
+geometry, which reads lower because the painter grows the mask into its border.
 
 ### Team colour in a texture (WP11.7c)
 
@@ -114,11 +118,12 @@ PNG** instead of from `team` vertices:
   colour, darker = a darker player colour), so folds, seams and dirt painted there show through
   the colour. Its hue is ignored. Soft edges (alpha between 0 and 255) blend texture and colour;
 - **aim at 3-18 % of the visible texels** (the texels the part's UVs use; `sf_asset_check` warns
-  outside the band, rule `team-mask`). It is a start value like the 20-25 % of the top-down view
-  above, not final; keep the same rule of thumb, narrow markings and no whole surfaces;
+  outside the band, rule `team-mask`). Since G-C1 (17-12-2026) the upper edge is 18 % (`TEAM_MASK_SHARE`); it is a start value,
+  not final; keep the same rule of thumb, narrow markings and no whole surfaces;
 - **seen from above**: the mask must face the game camera. For a model without a `team` material
   `sf_asset_check` measures the mask in the top-down view of each LOD and warns outside 5-40 % (rule
-  `team-mask-top`, WP11.8a); stripes on roofs, decks and fenders pass, a mask on the sides does not;
+  `team-mask-top`, WP11.8a; the set v6 vehicles are held to 10-18 % of LOD0 by `tools/sf_model_gen/tests/vehicles.rs`,
+  which the checker does not enforce because other masked assets sit outside that band); stripes on roofs, decks and fenders pass, a mask on the sides does not;
 - **no faint alpha**: an image with alpha below 255 somewhere but never below 128 marks no team
   region (it is not a mask), yet the shader blends its colour towards the player colour by the
   exact alpha. `sf_asset_check` warns (rule `team-mask`); keep the image opaque or paint a real
