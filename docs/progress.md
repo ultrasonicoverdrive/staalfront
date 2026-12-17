@@ -4868,3 +4868,84 @@ Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, m
 * Cost (GTX 1650, 1600x900, fight bench, 3 alternating runs): ao pass mean about 0.55 ms, p99 about 1.0 ms, inside 0.9 / 1.2 ms; VRAM 2.16 MB half resolution.
 * Readability (11.11b): the tests are unchanged and the new mean-dimming test keeps the three limits down to a uniform factor 0.8; the measured mean over a unit and its ring is 0.97-0.98.
 * Gaps: `sun_relief` of the plan dropped; effects in the scene pass are dimmed too; the effect is subtle in the shipped scene; see the rules doc.
+
+## Phase 11 - WP11.12p collision bodies of the v6 vehicles (17-12-2026)
+
+Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
+
+* **Cause.** The collision body is a disc; it was the `size` of the role, and the v6 hulls are longer than wide, so two
+  touching discs left the hull corners inside each other (settled crowds of 12, hull boxes oriented by facing: deepest overlap
+  1.1 to 2.4 m for every land vehicle).
+* **Round 1** raised `size` itself. Review sweep: `size` also sets weapon reach, the hit radius of projectiles, splash,
+  visibility, the guard leash, formation and arrival spacing, the mass (`size` rounded up: the harvester went from 2 to 3), the
+  wreck class and the unit-table digest. That moved balance (`repair_rate` 3 to 4 tanks, `tournament_decided`) beyond the bodies.
+* **Round 2: a collision body apart from the size.** `unit_defs.ron` gets an optional `body` (diameter in cells, above 0 and at
+  most 16, not on structures; `sf_data` checks it, `SimUnitDef::body` is `body` or `size`). The `size` values are back at their
+  numbers of before. `sf_sim::UnitTable::with_bodies` gives kinds a body (`sf_bridge::unit_table` passes those whose body is not
+  the size). The body is used by: the crowd pass (radius and whether a body is small, `crowd.rs` `shapes_of`, so also
+  `World::collision_radius_of`), and the slot spacing of formations (`formation.rs`) and of arrival slots and their spread disc
+  (`path.rs`), because slots spaced for the smaller size put the larger bodies on top of each other. Everything else stays with
+  `size`: reach, hits, splash, sight, guard leash, mass, wrecks, selection, the unit-table digest. The bodies are hashed in the
+  rules hash of a save only when some kind has one (`UnitTable::body_digest`, zero otherwise), so a save made before this PR
+  with the shipped table is refused as made under other rules; worlds without bodies hash as before.
+* **Values** (`body`, cells): light tank 1.6, heavy tank 2.0, siege artillery 1.9, harvester 2.2, repair and supply truck 1.7,
+  transport truck 1.8, light transport 1.7, amphibious transport 2.0. The vessels have none (a disc cannot cover a boat; gap).
+* **Sandbox lanes.** With the wider bodies a Meridian repair truck of `formation_base` stuck for good in the Veyran base, in
+  the 1.5-cell lane between a Veyran power plant and an idle Veyran light tank (0.85 + 0.8 = 1.65 needed; an idle unit of
+  another side does not give way). In a world without weapons `sandbox::schedule` now keeps every unit `unit_lattice - 1` cells
+  from every structure (`unit_lattice`: the widest body of the sandbox's mobile roles rounded up, at least 2; now 3). In a world
+  with weapons it stays one cell: with two a Meridian howitzer came into reach of a neutral technician (seed 1, tick 27).
+* **Tests.** `crates/sf_game/tests/vehicle_body_sizes.rs` (size and body as literals, the body disc covers the hull measured from
+  the glb files, a settled crowd of 12 per kind with no hull boxes overlapping by more than 0.25 m, wreck classes from the size),
+  `sf_sim` `units::tests::a_body_defaults_to_the_size_and_is_checked`,
+  `crowd::tests::a_body_of_its_own_sets_the_radius_and_the_mass_stays_with_the_size`, `sf_data`
+  `a_collision_body_is_checked_and_defaults_to_the_size`, `sandbox::tests::units_leave_a_lane_for_the_widest_body_beside_every_structure`.
+* **Pins back at their old values** (the revert of `size`): `sf_data/tests/units.rs`, `wrecks.ron`, `wreck_looks.rs`,
+  `selection_screenshot`, the first `bench_scene` FIGHT checkpoint, `trigger_missions`, `units`, `weapons_reload`.
+  **Re-pinned, each measured** (with the `body` values taken out of `unit_defs.ron` every old value returns, all files):
+  `tournament_decided` (1,224 to 1,275 and 2,885 to 2,875); `repair_rate` (kill ticks for 2 to 12 tanks 20,451 / 2,051 / 1,131 /
+  806 / 607 / 411 / 251 to 20,410 / 20,451 / 1,971 / 1,091 / 771 / 611 / 364: the wider bodies let fewer light tanks stand in reach
+  of the centre, so three no longer take it down early, the threshold moves from 3 to 4 tanks as in round 1); `crowd_perf` (contact
+  floor 100 to 50, 96 measured, 146 without bodies); `ai_march` (launch and exit spreads, legs; the staging rules no longer show a
+  benefit: exit spread on 1 to 9, off 0 to 2, a gap); `bench_scene` FIGHT checkpoints 200 to 1500 (last `0x85a8c4745daa6b01`); `ai_in_game`
+  goal list 11,737 to 12,097 (bound 12,000 to 12,200), old list 20,297 to 20,457, army timing (last build 12,537, first unit
+  4,627, first wave 10,477, win 13,177), opening (barracks 3,017, floor 10,094, credits; the run is 13,400 ticks now so the win
+  is in it); `formation_base` (below).
+* **formation_base** (members near %, all near when not loose %, worst cells, farthest from goal; bodies of before / round 1 /
+  round 2): (56, 44) 89/61/4.4/2.2, 85/0/7.9/3.1, 89/7/6.1/2.6; (90, 44) 65/11/26.0/2.9, 61/8/22.7/3.5, 35/3/21.3/3.2;
+  (90, 10) 57/72/8.4/2.6, 63/10/24.0/30.5, 49/21/24.7/3.0; (100, 40) 64/7/29.1/3.0, 67/20/21.1/41.8, 41/45/16.9/3.4. Leader pace
+  1.03 / 1.51 / 1.37 (bound 1.15 to 1.40). Every unit ends within 6 cells again; the shape is not restored and the pace bound is
+  wider (gap). The march to (56, 44) is not loose any more, so the loose-pace check skips it. Body-spaced slots without the lane
+  fix: 68/21/9/37 % all near, but two units stuck (33.9 and 42 cells); with size-spaced slots and no lane fix 45/7/0/99 % and
+  three stuck.
+* **Gaps.** The vessels; the formation shape in a base; the AI economy 360 ticks slower in `m1_ai`; the screenshots in
+  `docs/screenshots/wp11.12p/` were taken in round 1 (bodies as now, but `size` and reach then grown too).
+* **Round 3 (17-12-2026).** The body spaces the formation lattice and the arrival slots too (comments corrected), pinned in
+  `crates/sf_sim/src/path/body_tests.rs` with the disc of a group and the rules digest. The per-tick checksum does not hash the
+  bodies (documented; they show through the positions), the save and replay rules digest does. The sandbox without weapons puts
+  its units on the lattice of the widest body (3 cells) and no unit within `step - 1` cells of another of any side:
+  `formation_base` members near 97/53/51/73 %, leader pace 0.90/1.15/1.10/1.00 (bound back to 1.20). `ai_screenshot`'s third
+  picture at 12,900 (wave leaves 10,477, won 13,177). `damage_screenshot`: the Veyran defence tower beside the Veyran plant is
+  hurt by the Meridian tanks and smokes at its own anchors (10 puffs after the plant died); the test allows puffs while another
+  structure is damaged. **Open regressions:** a demolition team gets to 1.32 cells of a harvester (body 2.2) and its satchel
+  reaches 1.25 (0.5 to the `size` edge), so it can no longer hurt a harvester (pinned in `vehicle_body_sizes.rs`; the heavy tank,
+  1.22, is still reached). Smallest fix proposed: measure a weapon's reach to the edge of the body when the body is wider than
+  the size. With wide bodies the WP9.2a-2 staging rules give a worse exit spread than with them off (`ai_march.rs`). The repair
+  truck's `repair_radius` is read by nothing in the sim, so there is no field repair to test. Owner decision (Tijmen,
+  17-12-2026): the `m1_ai` goal-list bound of 12,200 is accepted (measured 12,097).
+* **Round 4 (17-12-2026).** **Contact rule** (decision of the orchestrator after the sweep): a weapon also reaches a target
+  whose collision body touches the shooter's (`weapons::reach_to`, used at the arrival of an attack or chase, the fire check
+  and target choice; the minimum range is unchanged). The demolition team rests 1.32 cells from a harvester, the contact
+  distance is 1.35, so its satchel charge hurts a harvester again (`vehicle_body_sizes.rs`); of the shipped weapons only the
+  satchel against the harvester is changed by it. **Queue spots spaced by the body:** the step between rows and a side gap
+  other than 0 are at least the widest harvester body rounded up (3 with 2.2; `harvest.ron` says 2). On the step of 2 a granted
+  harvester took 270 ticks to get past the one queued at the next spot and a leaving one pushed a queued one 0.4 cells off the
+  approach (`harvest_screenshot` was red on CI). With the old rule (`queue_gap: 0`) the queue gets two long, not three, over 9000
+  ticks; the test waits for two there. `damage_screenshot` counts anchor puffs for the dead plant alone
+  (`FxPlayer::anchor_puffs_of`), so the check runs in both passes. `save_sim_thread`: with the bodies the harvester dies on
+  tick 1122 instead of 1121, a tick on which the plant's repair is not waiting for money; the test now starts the tank on the
+  first of a few ticks that gives a save with every report. The `replay_tests`/`save_tests` race on one scratch folder is gone.
+
+### WP0.9 note (16-12-2026)
+
+* **Dev opt-level 1.** `[profile.dev] opt-level = 1` in the root `Cargo.toml` (debug assertions and overflow checks stay on); `save_economy` 1315 s to 171 s on four cores. No pin moved. CI and local timings are in the PR.

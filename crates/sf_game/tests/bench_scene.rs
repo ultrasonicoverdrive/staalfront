@@ -68,23 +68,26 @@ const PLAIN: [u64; 15] = [
     0x8e57352fc4bdec7b,
 ];
 
-/// The fight benchmark's world.
+/// The fight benchmark's world. WP11.12p re-pin: checkpoints 200 to 1500 moved because the vehicles of the fight got the collision
+/// bodies that cover their v6 hulls (`body` in unit_defs.ron; the armed units are tanks and artillery); measured: without the
+/// `body` values the old list (last 0x0f215774d484c93a) returns. The first checkpoint did not move: the bodies are no part of the
+/// unit-table digest.
 const FIGHT: [u64; 15] = [
     0x29d8c41de00ce519,
-    0x82b72a6ea3a80409,
-    0x49d11bfcefa58aca,
-    0x1fd8a31cf59e055f,
-    0x885ba224ed6fa207,
-    0xb2f40671c5612f46,
-    0x2676b85458dbe415,
-    0xf726cbb678d795a6,
-    0x694be5cd88480762,
-    0xc6b2280909887431,
-    0x3f651be633c3198d,
-    0x6a3a7cdedea68a08,
-    0xf85b79cd3084b232,
-    0xc7e88b4f7bcb8da5,
-    0x0f215774d484c93a,
+    0xdde02536aee50d5a,
+    0x5af982d2fd2d728e,
+    0x026e2cc546377111,
+    0x516785439ff91f71,
+    0x2353ae14c23b7d00,
+    0xf95d4780a9fd6620,
+    0x913c548148265310,
+    0xdfa2126f85c4faa6,
+    0x12429e4647ad5354,
+    0x1c8f8a965f80670d,
+    0x3874f8a521056f9f,
+    0xf2af041941413538,
+    0xb0ab60f563036ff4,
+    0x85a8c4745daa6b01,
 ];
 
 /// What the demo's scene is made of, as `Runner::new` makes it: 256 x 256 cells, the test pack, 5,000 units.

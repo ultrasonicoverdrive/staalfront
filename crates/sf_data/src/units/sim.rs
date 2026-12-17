@@ -160,6 +160,8 @@ pub struct SimUnitDef {
     pub turret_per_tick: u8,
     /// Diameter in cells (zero for structures).
     pub size: Fx,
+    /// Diameter in cells of the collision body: `body` of the definition, or `size`.
+    pub body: Fx,
     /// Footprint `(width, height)` in cells; structures only.
     pub footprint: Option<(u8, u8)>,
     /// Sight in cells.
@@ -347,6 +349,7 @@ pub(crate) fn convert_units(
                 turn_per_tick: u.turn_rate,
                 turret_per_tick: u.turret_rate,
                 size: u.size.to_fx(),
+                body: u.body.unwrap_or(u.size).to_fx(),
                 footprint: u.footprint.map(|f| (f.width, f.height)),
                 sight: u.sight.to_fx(),
                 weapons: weapon_ids,

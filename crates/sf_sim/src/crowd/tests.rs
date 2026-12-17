@@ -93,6 +93,34 @@ fn a_shape_is_made_of_the_size_and_the_movement_table() {
     assert!(open[units.index_of(Kind(3)).unwrap()].collides);
 }
 
+/// WP11.12p round 2: a collision body of its own sets the radius (and whether the body is small), never the
+/// mass, which stays with the size.
+#[test]
+fn a_body_of_its_own_sets_the_radius_and_the_mass_stays_with_the_size() {
+    let units = UnitTable::new(vec![
+        stats(1, Some(0), 4),  // a rifleman, no body of its own
+        stats(2, Some(0), 15), // a tank of size 15 tenths with a body of 22 tenths
+        stats(3, Some(0), 6),  // size 6 tenths (small) with a body of 8 tenths (not small)
+    ])
+    .unwrap()
+    .with_bodies(&[
+        (Kind(2), Fx::from_ratio(22, 10)),
+        (Kind(3), Fx::from_ratio(8, 10)),
+    ])
+    .unwrap();
+    let shapes = shapes_of(&units, &movement());
+    let at = |kind: u16| shapes[units.index_of(Kind(kind)).unwrap()];
+    assert_eq!(at(1).radius, Fx::from_ratio(1, 5));
+    assert_eq!(at(2).radius, Fx::from_ratio(11, 10));
+    assert_eq!(
+        at(2).mass,
+        2,
+        "the mass of size 15 tenths, not of the body 22 tenths"
+    );
+    assert!(!at(3).small, "a body of 8 tenths is not small");
+    assert_eq!(at(3).mass, 1);
+}
+
 #[test]
 fn two_small_bodies_keep_three_quarters_of_the_radii_and_the_rest_the_whole_sum() {
     let body = |r: i64, small| Body {

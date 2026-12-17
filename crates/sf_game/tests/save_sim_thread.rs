@@ -673,9 +673,9 @@ fn reports(sim: &SimHandle) -> Vec<(&'static str, Option<String>)> {
 /// `m1` with player 1 (no credits) made busy so that every report of [`LOST_UNTIL_THE_FIRST_STEP`] has something
 /// at the save: a power plant placed without money (stalled), a rifleman queued at its barracks, its riflemen shooting its power plant and
 /// the plant on repair (waiting for money), its tank shooting its harvester (effects, then a death), its tower
-/// on sale `sell_at` (a sale in progress), a build on a cell outside the map (a rejected build). Returns the
-/// thread at `to`, and the tick the harvester died at (`None` before it).
-fn busy(sell_at: Option<u64>, to: u64) -> (SimHandle, Option<u64>) {
+/// on sale `sell_at` (a sale in progress), a build on a cell outside the map (a rejected build). The tank is
+/// sent on tick `tank_at`. Returns the thread at `to`, and the tick the harvester died at (`None` before it).
+fn busy(tank_at: u64, sell_at: Option<u64>, to: u64) -> (SimHandle, Option<u64>) {
     let p1 = PlayerId(1);
     let id = |i: u32| sf_sim::EntityId::new(i, 0);
     let (power_plant, barracks, tower, harvester, tank) = (id(1), id(3), id(4), id(5), id(10));
@@ -695,7 +695,7 @@ fn busy(sell_at: Option<u64>, to: u64) -> (SimHandle, Option<u64>) {
         queued: false,
     };
     sim.send_at(Tick(2), p1, attack((6..10).map(id).collect(), power_plant));
-    sim.send_at(Tick(2), p1, attack(vec![tank], harvester));
+    sim.send_at(Tick(tank_at), p1, attack(vec![tank], harvester));
     let off_map = Command::BuildStructure {
         kind: sim.latest().views()[1].kind,
         cell: Cell::new(5_000, 5_000),
@@ -752,14 +752,26 @@ fn busy(sell_at: Option<u64>, to: u64) -> (SimHandle, Option<u64>) {
 fn the_reports_of_the_last_tick_are_the_named_list_lost_on_a_load() {
     let file = match_file("m1");
     // First the tick the harvester dies at, then the same game with the sale a few ticks before it.
-    let (probe, died) = busy(None, 2_000);
-    drop(probe);
-    let at = died.expect("the tank kills the harvester");
-    let (sim, again) = busy(Some(at - 3), at);
-    assert_eq!(again, Some(at), "the sale does not move the death");
+    // WP11.12p round 4: the plant on repair is `Repairing` on one tick in four or five and waiting for money on
+    // the others, as the money trickles in; whether the death falls on a waiting tick is chance (measured: with
+    // the collision bodies the harvester dies on tick 1122 instead of 1121, a `Repairing` tick). So the tank
+    // sets out on the first of a few ticks after which the death falls on one where every report has
+    // something; the checks below are the same for any of them.
+    let (sim, at, before_reports) = (2..10)
+        .find_map(|tank_at| {
+            let (probe, died) = busy(tank_at, None, 2_000);
+            drop(probe);
+            let at = died.expect("the tank kills the harvester");
+            let (sim, again) = busy(tank_at, Some(at - 3), at);
+            assert_eq!(again, Some(at), "the sale does not move the death");
+            println!("tank sent on tick {tank_at}: the harvester dies on tick {at}");
+            // Read once: reading drains the effects events.
+            let r = reports(&sim);
+            r.iter().all(|r| r.1.is_some()).then_some((sim, at, r))
+        })
+        .expect("a start of the tank with every report at the save");
     let parts = sim.save(WAIT).unwrap();
     let before = sim.latest();
-    let before_reports = reports(&sim);
     assert!(!before.sales().is_empty(), "a sale in progress at the save");
     for (name, report) in &before_reports {
         assert!(

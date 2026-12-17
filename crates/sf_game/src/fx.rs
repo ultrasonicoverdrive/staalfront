@@ -319,6 +319,8 @@ pub struct FxPlayer {
     /// puff for ever without it.
     exhaust_tick: Option<u64>,
     exhaust_still_s: f32,
+    /// Damage puffs made at an anchor, per entity (index, generation), for the tests (WP11.12p round 4).
+    anchor_puffs: BTreeMap<(u32, u32), u64>,
 }
 
 impl FxPlayer {
@@ -364,6 +366,7 @@ impl FxPlayer {
             damage_puffs,
             exhaust_tick: None,
             exhaust_still_s: 0.0,
+            anchor_puffs: BTreeMap::new(),
             tables,
         })
     }
@@ -426,6 +429,15 @@ impl FxPlayer {
     /// The budgets and zoom rules.
     pub fn limits(&self) -> &Limits {
         &self.tables.effects.limits
+    }
+
+    /// Damage puffs made at an `fx_*` anchor of the entity `id`, in all (the part of
+    /// [`FxCounters::damage_puffs_at_anchor`] that one entity made).
+    pub fn anchor_puffs_of(&self, id: sf_sim::EntityId) -> u64 {
+        self.anchor_puffs
+            .get(&(id.index(), id.generation()))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// The counters of the effects.
@@ -830,6 +842,10 @@ impl FxPlayer {
                 let (position, radius_m) = match anchors.anchor(slot, prefix, 0, f.alpha) {
                     Some(p) => {
                         self.counters.damage_puffs_at_anchor += u64::from(n);
+                        *self
+                            .anchor_puffs
+                            .entry((v.id.index(), v.id.generation()))
+                            .or_insert(0) += u64::from(n);
                         (
                             [p[0], p[1] + d.emitters.anchor_lift_m, p[2]],
                             d.emitters.anchor_radius_m,

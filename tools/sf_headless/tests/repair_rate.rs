@@ -169,6 +169,9 @@ fn attack_patience() -> u64 {
 /// / never / 6,052 / 851 / 332, and where it stood the hit points never went below the first low again
 /// (longest stretch without a new low 39,549 to 39,829 ticks: `stuck` would fire); at 2: never / never /
 /// 10,251 / 1,771 / 971 / 531 / 290 (never for 2 and 3 tanks, same stretch of about 39,600 to 39,700); at 1 (shipped): 20,451 / 2,051 / 1,131 / 806 / 607 / 411 / 251.
+/// WP11.12p: 20,410 / 20,451 / 1,971 / 1,091 / 771 / 611 / 364 with the collision bodies that cover the v6 hulls (the light
+/// tank's body is 1.6 cells, its `size` and reach stay 1.2): the wider bodies let fewer tanks stand in reach of the centre,
+/// so three tanks no longer take it down early and twelve take longer. Measured: without the `body` values the old list returns.
 /// A best case: tanks in range and never shot at, no towers, a defender with 0 credits.
 #[test]
 fn with_the_shipped_rate_idle_tanks_keep_taking_the_repairing_centre_down_and_stuck_never_fires() {
@@ -182,13 +185,13 @@ fn with_the_shipped_rate_idle_tanks_keep_taking_the_repairing_centre_down_and_st
     assert_eq!(
         kills,
         [
+            Some(20_410),
             Some(20_451),
-            Some(2_051),
-            Some(1_131),
-            Some(806),
-            Some(607),
-            Some(411),
-            Some(251)
+            Some(1_971),
+            Some(1_091),
+            Some(771),
+            Some(611),
+            Some(364)
         ],
         "kill ticks for 2, 3, 4, 5, 6, 8 and 12 tanks"
     );

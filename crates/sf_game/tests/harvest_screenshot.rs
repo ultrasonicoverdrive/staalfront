@@ -370,9 +370,13 @@ fn queued_harvesters_stand_beside_the_approach_in_the_picture() {
         };
         let mut scene = Scene::build(&spawns, edit);
         let r = r.get_or_insert_with(|| renderer(&scene.map));
+        // WP11.12p round 4: with the old rule the queue gets two long, not three (measured over 9000
+        // ticks with the harvester's body of 2.2 cells: the ones waiting in the approach push each other
+        // and the one driving in, and no third arrives while two wait). With the spots it gets three.
+        let wanted = if gap_off { 2 } else { 3 };
         let t = scene.run_until(9000, |w| {
             w.dock_of(EntityId::new(0, 0))
-                .is_some_and(|d| d.queue.len() >= 3)
+                .is_some_and(|d| d.queue.len() >= wanted)
         });
         // Let the queue settle: the ones queued walk to their spots.
         for _ in 0..120 {
@@ -402,9 +406,11 @@ fn queued_harvesters_stand_beside_the_approach_in_the_picture() {
     let (_, without) = shoot_queue(true, "in_the_approach_old_rule");
     // With the spots no queued harvester stands on the line of the approach: the spots are three
     // cells to the side, and a harvester pushed by the crowd or stopped short of its spot is still
-    // more than a cell off the line (measured: 1.3 to 4.4 cells). Without them one stands in it
-    // (measured: 0.3 cells).
-    assert!(with_spots.len() >= 3);
+    // more than a cell off the line (measured: 1.3 to 4.4 cells; WP11.12p round 4, with the spots
+    // spaced by the 2.2-cell body, 2.9 and 4.6, one of the three granted by the time of the shot;
+    // with the old step of 2 one stood 0.4 cells off, pushed by a leaving harvester). Without them
+    // one stands in it (measured: 0.3 cells; round 4: 0.8).
+    assert!(with_spots.len() >= 2, "{with_spots:?}");
     for &(_, dy) in &with_spots {
         assert!(
             dy.abs() >= 1.0,

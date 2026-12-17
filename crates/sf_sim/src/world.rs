@@ -1463,8 +1463,8 @@ impl World {
         self.crowd.stats
     }
 
-    /// The radius of the body of entity `id`, in cells: half the `size` of its
-    /// definition. `None` for an entity that is not a unit of the table or whose
+    /// The radius of the collision body of entity `id`, in cells: half the `body` of
+    /// its definition, or half its `size` when it has no body of its own. `None` for an entity that is not a unit of the table or whose
     /// kind does not collide (aircraft, structures, objects).
     pub fn collision_radius_of(&self, id: EntityId) -> Option<Fx> {
         let i = self.live_index(id)?;
