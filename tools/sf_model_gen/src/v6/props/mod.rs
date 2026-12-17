@@ -8,8 +8,10 @@
 //! [`built`]; every position, size and colour is in `assets/design/props_v6.ron` ([`config`]).
 
 pub mod built;
+pub mod cards;
 pub mod config;
 pub mod geo;
+pub mod leafpaint;
 pub mod paint;
 pub mod plants;
 

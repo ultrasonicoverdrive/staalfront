@@ -4607,6 +4607,35 @@ close up (the smoothing is only partly visible in the side-by-side); the fallen 
 spikes at the zoom of the side-by-side; the pine tiers do not droop like the concept; the GPU cost of 40 more textures was
 not measured (the container has no GPU timing).
 
+Round 3 (17-12-2026): real foliage with cutout leaf cards. The branch first merges `wp/11.11g-foliage` (PR #238, the
+renderer stack 11.11a-g with cutout materials and wind). The oak, sapling, pine and hedge (16 files) are now leaf cards
+painted by the Rust painter into four cells at the top of each atlas (`v6/props/cards.rs`, `leafpaint.rs`, numbers in
+`props_v6.ron` and the `cards` part of `props_paint_v6.ron`): crossed cards round branch clusters with a dark core in the
+oak's and sapling's crowns, drooping needle-card branches round a dark core cone per pine tier, a dense card shell on the
+hedge; one material `MASK`, cutoff 0.45, `COLOR_0` rgb a baked crown shade and alpha the sway weight (trunk 0, boughs
+partial, leaf tips 1; fallen crowns 0.45 at most). Damaged trees turn 35 / 65 % of their cards dry. The fallen trees keep
+their cards; the fallen oak's root plate is a thin earthen disc with thin hanging root strands; the snapped pine's break,
+splinters and the lying top's end are a new pale wood. Triangles (level 0 / 1 / 2): oak 1180 / 340 / 138, pine
+1089 / 318 / 132, hedge 750 / 335 / 60, sapling 318 / 110 / 40, all in budget. Only the 16 foliage files moved: the other
+24 are byte for byte the round-2 files (git shows no change to them after a fresh run), so their pins in `props_v6.rs` did
+not move. 40 files, 19.6 MB. `sf_asset_check` no longer reads the alpha of a cutout texture as a team mask (without that
+change the 16 files fail `team`); checker: 0 Fail, 33 warnings (6 ground, 27 lod-size).
+Tests: `the_engine_loads_trees_and_hedges_as_cutout_foliage_with_sway` (the engine's own loader), `the_cards_stay_inside_their_cells`,
+`the_card_pictures_have_holes_and_leaf_coloured_transparent_texels`, `the_card_numbers_are_pinned`,
+`a_broken_card_file_is_refused`. Mutations: picture border left opaque -> `the_card_pictures_...` fails; checker reads
+cutout alpha as team mask again -> `every_file_passes_the_checker_...` fails. Pictures: `docs/screenshots/wp11.12o/props_demo_t00001_base_round3.png`
+(tick 1: oaks, pines and saplings with cut-out leaves), `props_shelling_t00001_round3.png`, `props_shelling_t00600_round3.png`
+(tick 600: snapped pines with pale breaks and their lying needle tops, a damaged oak with dry leaves); the side-by-side
+with the concept is outside the repo (`side_by_side_props_v6_round3.png`). Cost, `foliage_cost` with `SF_FOLIAGE_GLB` =
+the real oak (4,000 oaks, all at level 0 since the test instances one mesh; GTX 1650, dev profile opt-level 1, other
+builds may have been running): scene pass, far camera, 1 sample, no shadow: cutout 12.40 / 10.28 ms vs the same model
+opaque 12.43 / 10.26 ms (rounds 0 / 1); 4 samples 8.29 vs 8.25 ms. The cutout adds nothing measurable over opaque, but
+4,000 level-0 oaks cost about 10 to 12 ms (the toy trees of 11.11g: 0.2 to 0.4 ms), so the levels of detail must carry a
+real forest. Most other cells of the run read 0 (timestamps lost under load) and the run ended in a wgpu out-of-memory
+after 29 of 32 cells (the test uploads the model again per cell); not a game measurement. Gaps: the crowns are still
+darker and airier than the concept; leaf pictures are simple lobed ovals and the variants look alike; flat card
+normals; the wind was not seen moving in a game window; no `--bench` with props.
+
 ### WP15.1a note (15-12-2026)
 
 * **Map `m2`.** The second skirmish map: 112 x 112 cells, point symmetric (every cell equals its half turn, checked cell by cell), a river with two bridges between two corner bases, two ore fields per base and one neutral field per bank; `sf_game --match m2_ai`, `sf_headless tournament assets/matches/m2_duel.ron`. Generator `tools/sf_headless/examples/gen_map_m2.rs`, tests `tools/sf_headless/tests/map_m2.rs` (7) and `crates/sf_game/tests/map_m2_screenshot.rs`, overview in `docs/screenshots/wp15.1a/`. Rules and measurement: `docs/rules/match.md` "The map m2". Measured, normal v normal, 400 mirror games: the north-west site wins 220 of 369 decided (59.6 % [54.5, 64.5]), 31 undecided; so the symmetric map does not remove the lean of the AI (cause not traced; `m1` is 52.8 % NE). Gaps: no map choice in the menu (WP15.1b), the AI is not tuned for `m2`.

@@ -10,10 +10,13 @@ use serde::Deserialize;
 
 use crate::kit::{Model, P};
 use crate::paint::bvh::Bvh;
-use crate::paint::charts::{Atlas, FlatLevel, rasterise};
+use crate::paint::charts::{Atlas, FlatLevel, FlatTri, rasterise};
 use crate::paint::layers::{TriInfo, tri_infos};
 use crate::paint::noise::{eased, fbm, ramp};
 use crate::paint::{self, out};
+
+use super::cards::{card_of, corner_uv};
+use super::leafpaint::{CardKind, Cards, picture};
 
 pub const PAINT_RON: &str = include_str!("../../../../../assets/design/props_paint_v6.ron");
 
@@ -216,6 +219,8 @@ pub struct PaintCfg {
     /// Material name -> surface: `bark leaf needle stone moss wood sandbag earth grass plaster roof brick metal plain`.
     pub kinds: Vec<(String, String)>,
     pub surfaces: Surfaces,
+    /// The leaf cards (round 3): their pictures, cutoff, shade and sway ([`super::leafpaint`]).
+    pub cards: Cards,
 }
 
 impl PaintCfg {
@@ -244,6 +249,7 @@ impl PaintCfg {
                 return Err(format!("kinds: `{k}` is no surface"));
             }
         }
+        c.cards.check()?;
         Ok(c)
     }
 
@@ -286,6 +292,8 @@ enum Kind {
     Brick,
     Metal,
     Plain,
+    /// A leaf card: painted from its cell, not by [`Skin::surface`].
+    Card(CardKind),
 }
 
 impl Kind {
@@ -306,6 +314,9 @@ impl Kind {
             "brick" => Kind::Brick,
             "metal" => Kind::Metal,
             "plain" => Kind::Plain,
+            "card_leaf" => Kind::Card(CardKind::Leaf),
+            "card_dry" => Kind::Card(CardKind::Dry),
+            "card_needle" => Kind::Card(CardKind::Needle),
             _ => return None,
         })
     }
@@ -636,6 +647,8 @@ impl<'a> Skin<'a> {
                 let a = nz(sq(pl.cell), 3, 23);
                 mul(base, 1000 + (a - 512) * pl.depth / 512)
             }
+            // Never charted (`paint` takes the cards out first).
+            Kind::Card(_) => base,
         }
     }
 }
@@ -683,9 +696,60 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
     pc.hidden_colour = cfg.sides.hidden_colour;
     pc.hide_inner_node = String::new();
     pc.hide_inner_z_mm = 0;
-    let levels: Vec<FlatLevel> = model.lods.iter().map(FlatLevel::new).collect();
+    let full: Vec<FlatLevel> = model.lods.iter().map(FlatLevel::new).collect();
+    // Leaf cards (round 3) are not charted: they show a picture of a cell at the top of the image.
+    let card_kind: Vec<Option<CardKind>> = model
+        .materials
+        .iter()
+        .map(|m| {
+            cfg.kinds
+                .iter()
+                .find(|(n, _)| *n == m.name)
+                .and_then(|(_, k)| match Kind::from_name(k) {
+                    Some(Kind::Card(c)) => Some(c),
+                    _ => None,
+                })
+        })
+        .collect();
+    let card = |t: &FlatTri| -> Option<(CardKind, u8, u8)> {
+        let k = card_kind[usize::from(t.mat.0)]?;
+        let (v, h) = card_of(t.tone)?;
+        Some((k, v, h))
+    };
+    let foliage = full
+        .iter()
+        .any(|l| l.tris.iter().any(|t| card(t).is_some()));
+    let levels: Vec<FlatLevel> = full
+        .iter()
+        .map(|l| FlatLevel {
+            nodes: l.nodes.clone(),
+            tris: l
+                .tris
+                .iter()
+                .filter(|t| card(t).is_none())
+                .cloned()
+                .collect(),
+        })
+        .collect();
+    let index: Vec<Vec<usize>> = full
+        .iter()
+        .map(|l| {
+            let mut k = 0;
+            l.tris
+                .iter()
+                .map(|t| {
+                    let i = k;
+                    if card(t).is_none() {
+                        k += 1;
+                    }
+                    i
+                })
+                .collect()
+        })
+        .collect();
+    let cell = if foliage { side / cfg.cards.cells } else { 0 };
     let infos: Vec<Vec<TriInfo>> = levels.iter().map(|l| tri_infos(l, &pc)).collect();
-    let atlas = Atlas::build(&levels, &pc);
+    let atlas = Atlas::build_below(&levels, &pc, cell);
     let texels = rasterise(&levels, &atlas);
     let skin = Skin::new(model, cfg, levels, infos);
     let s = side as usize;
@@ -782,11 +846,137 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
             rgba[i..i + 3].copy_from_slice(&cfg.sides.hidden_colour);
         }
     }
+    if !foliage {
+        let png = out::png_bytes(side, &rgba);
+        let glb = out::glb_bytes_crease(
+            &model.stem,
+            &skin.levels,
+            &atlas,
+            &png,
+            cfg.crease_cos_permille as f32 / 1000.0,
+        );
+        return Painted { glb, png, side };
+    }
+    // The cells: one row of `cells` squares at the top, shared out among the card kinds the model has.
+    let kinds: Vec<CardKind> = [CardKind::Leaf, CardKind::Dry, CardKind::Needle]
+        .into_iter()
+        .filter(|k| {
+            full.iter()
+                .any(|l| l.tris.iter().any(|t| card(t).map(|c| c.0) == Some(*k)))
+        })
+        .collect();
+    let per = cfg.cards.cells / kinds.len() as u32;
+    let cell_of = |k: CardKind, variant: u8| -> u32 {
+        let slot = kinds
+            .iter()
+            .position(|q| *q == k)
+            .expect("a kind of the model") as u32;
+        slot * per + u32::from(variant) % per
+    };
+    let cs = cell as usize;
+    for (slot, k) in kinds.iter().enumerate() {
+        for v in 0..per {
+            let pic = picture(*k, v as u8, cell, &cfg.cards);
+            let x0 = (slot as u32 * per + v) as usize * cs;
+            for y in 0..cs {
+                for x in 0..cs {
+                    let i = (y * s + x0 + x) * 4;
+                    rgba[i..i + 4].copy_from_slice(&pic[y * cs + x]);
+                }
+            }
+        }
+    }
     let png = out::png_bytes(side, &rgba);
-    let glb = out::glb_bytes_crease(
+    let sway = cfg
+        .cards
+        .sway_of(&model.stem)
+        .unwrap_or_else(|| panic!("{}: leaf cards but no `cards.sway` row", model.stem));
+    // Per level, the crown of the cards: centre, reach and lowest point, for the baked shade.
+    let crowns: Vec<([i64; 3], i64, i64)> = full
+        .iter()
+        .map(|l| {
+            let pts: Vec<P> = l
+                .tris
+                .iter()
+                .filter(|t| card(t).is_some())
+                .flat_map(|t| t.v)
+                .collect();
+            let n = pts.len().max(1) as i64;
+            let c = [0, 1, 2].map(|k| pts.iter().map(|p| i64::from(p[k])).sum::<i64>() / n);
+            let reach = pts
+                .iter()
+                .map(|p| (0..3).map(|k| (i64::from(p[k]) - c[k]).pow(2)).sum::<i64>())
+                .max()
+                .unwrap_or(1);
+            let low = pts.iter().map(|p| i64::from(p[1])).min().unwrap_or(0);
+            (c, reach.max(1), low)
+        })
+        .collect();
+    let (inset, csf, sf) = (cfg.cards.inset as f32, cell as f32, side as f32);
+    let uv_of = |lod: usize, ti: usize, t: &FlatTri| -> [[f32; 2]; 3] {
+        match card(t) {
+            Some((k, v, h)) => {
+                let x0 = (cell_of(k, v) * cell) as f32;
+                corner_uv(h).map(|[u, w]| {
+                    [
+                        (x0 + inset + u as f32 * (csf - 2.0 * inset)) / sf,
+                        (inset + w as f32 * (csf - 2.0 * inset)) / sf,
+                    ]
+                })
+            }
+            None => atlas.corner_uv(lod, index[lod][ti], &t.v),
+        }
+    };
+    let colour = |lod: usize, _ti: usize, t: &FlatTri| -> [[f32; 4]; 3] {
+        match card(t) {
+            Some((_, _, h)) => {
+                let (c, reach, low) = crowns[lod];
+                let uv = corner_uv(h);
+                [0, 1, 2].map(|q| {
+                    let p = t.v[q];
+                    let w = sway.card_root + (sway.card_tip - sway.card_root) * uv[q][0];
+                    let d2: i64 = (0..3).map(|k| (i64::from(p[k]) - c[k]).pow(2)).sum();
+                    // Share of the reach, from the squares (per mille): the inside of the crown is darker...
+                    let out = (crate::paint::charts::isqrt(i128::from(d2 * 1_000_000 / reach))
+                        as i32)
+                        .min(1000);
+                    let mut shade = cfg.cards.inner + (1000 - cfg.cards.inner) * out / 1000;
+                    // ...and so is its underside.
+                    let below = ramp(
+                        (c[1] - i64::from(p[1])) as i32,
+                        0,
+                        (c[1] - low).max(1) as i32,
+                    );
+                    shade = shade * (1000 - (1000 - cfg.cards.low) * below / 1000) / 1000;
+                    [
+                        shade as f32 / 1000.0,
+                        shade as f32 / 1000.0,
+                        shade as f32 / 1000.0,
+                        w as f32 / 1000.0,
+                    ]
+                })
+            }
+            None => t.v.map(|p| {
+                let r =
+                    crate::paint::charts::isqrt(i128::from(p[0]).pow(2) + i128::from(p[2]).pow(2))
+                        as i32;
+                let w = sway.wood_max * ramp(r, sway.r_from, sway.r_to) / 1000
+                    * ramp(p[1], sway.y_from, sway.y_to)
+                    / 1000;
+                [1.0, 1.0, 1.0, w as f32 / 1000.0]
+            }),
+        }
+    };
+    let alpha = format!(
+        "\"alphaMode\":\"MASK\",\"alphaCutoff\":{}",
+        cfg.cards.cutoff as f32 / 1000.0
+    );
+    let glb = out::glb_bytes_with(
         &model.stem,
-        &skin.levels,
-        &atlas,
+        &full,
+        &uv_of,
+        Some(&colour),
+        &alpha,
         &png,
         cfg.crease_cos_permille as f32 / 1000.0,
     );

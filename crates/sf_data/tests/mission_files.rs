@@ -70,7 +70,15 @@ fn every_shipped_and_frozen_match_file_loads_as_a_mission_with_the_defaults() {
 #[test]
 fn the_shipped_match_files_pass_the_mission_check() {
     let defs = UnitDefs::embedded();
-    for name in ["m1", "m1_ai", "m1_duel", "m2_ai", "m2_duel", "props_demo", "m1_props"] {
+    for name in [
+        "m1",
+        "m1_ai",
+        "m1_duel",
+        "m2_ai",
+        "m2_duel",
+        "props_demo",
+        "m1_props",
+    ] {
         let text = read(&repo().join(format!("assets/matches/{name}.ron")));
         let new = MissionDef::from_ron(&text).unwrap();
         let map = Map::load(&repo().join("assets/maps").join(&new.map)).unwrap();

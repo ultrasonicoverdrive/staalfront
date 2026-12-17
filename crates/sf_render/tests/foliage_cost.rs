@@ -13,6 +13,10 @@
 //! returns. Relative timings only (PLAN §13); alternate the runs by hand for a verdict:
 //!
 //! `cargo test --release -p sf_render --test foliage_cost -- --ignored --nocapture`
+//!
+//! With `SF_FOLIAGE_GLB=set_v6/neutral_prop_broadleaf.glb` (a path under `assets/`, WP11.12o round 3) the trees are
+//! that real prop model instead (its three levels, switched by screen size as in the game); "opaque" is then the same
+//! model with its cutout cleared (the ordinary pipeline, every card a full quad).
 
 use glam::{Mat4, Vec3};
 use sf_data::foliage_look::FoliageLook;
@@ -50,6 +54,18 @@ fn atlas(opaque: bool) -> Image {
 }
 
 fn tree(opaque: bool) -> LoadedModel {
+    if let Ok(rel) = std::env::var("SF_FOLIAGE_GLB") {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets")
+            .join(rel);
+        let mut model = glb::load_glb_file(&path, &AxisConvention::ENGINE).unwrap();
+        if opaque {
+            for part in model.levels.iter_mut().flat_map(|l| l.parts.iter_mut()) {
+                part.mesh.foliage.clear();
+            }
+        }
+        return model;
+    }
     let mut prim = Prim {
         material: 0,
         uvs: Some(Vec::new()),

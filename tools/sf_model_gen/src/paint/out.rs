@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use super::charts::{Atlas, FlatLevel};
+use super::charts::{Atlas, FlatLevel, FlatTri};
 use crate::kit::{Mat, Tri};
 use crate::shade::{CREASE_COS, corner_normals_crease};
 
@@ -52,6 +52,33 @@ pub fn glb_bytes_crease(
     png: &[u8],
     crease_cos: f32,
 ) -> Vec<u8> {
+    let uv = |lod: usize, ti: usize, t: &FlatTri| atlas.corner_uv(lod, ti, &t.v);
+    glb_bytes_with(
+        stem,
+        levels,
+        &uv,
+        None,
+        "\"alphaMode\":\"OPAQUE\"",
+        png,
+        crease_cos,
+    )
+}
+
+/// Per level, triangle and corner: a value written per vertex.
+pub type CornerFn<'a, T> = &'a dyn Fn(usize, usize, &FlatTri) -> [T; 3];
+
+/// The writer behind [`glb_bytes_crease`]: the texture coordinates of every corner from `uv`, an optional `COLOR_0`
+/// (`VEC4`, float) from `colour`, and `alpha` the alpha fields of the one material (`"alphaMode":"OPAQUE"` or
+/// `"alphaMode":"MASK","alphaCutoff":0.5`; WP11.12o round 3 writes the second for the leaf cards).
+pub fn glb_bytes_with(
+    stem: &str,
+    levels: &[FlatLevel],
+    uv_of: CornerFn<[f32; 2]>,
+    colour: Option<CornerFn<[f32; 4]>>,
+    alpha: &str,
+    png: &[u8],
+    crease_cos: f32,
+) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut views: Vec<String> = Vec::new();
     let mut accessors: Vec<String> = Vec::new();
@@ -92,17 +119,22 @@ pub fn glb_bytes_crease(
             let mut pos: Vec<[f32; 3]> = Vec::new();
             let mut nrm: Vec<[f32; 3]> = Vec::new();
             let mut uvs: Vec<[f32; 2]> = Vec::new();
+            let mut cols: Vec<[f32; 4]> = Vec::new();
             for (ti, t) in level.tris.iter().enumerate().filter(|(_, t)| t.node == ni) {
-                let uv = atlas.corner_uv(lod, ti, &t.v);
+                let uv = uv_of(lod, ti, t);
+                let col = colour.map(|f| f(lod, ti, t));
                 for c in 0..3 {
                     pos.push([0, 1, 2].map(|k| metres(t.v[c][k] - node.origin[k])));
                     nrm.push(normals[ti][c]);
                     uvs.push(uv[c]);
+                    if let Some(col) = col {
+                        cols.push(col[c]);
+                    }
                 }
             }
             let count = pos.len();
             let mut attrs = Vec::new();
-            for (name, kind, data) in [
+            let mut streams = vec![
                 (
                     "POSITION",
                     "VEC3",
@@ -114,7 +146,11 @@ pub fn glb_bytes_crease(
                     "VEC2",
                     uvs.iter().flatten().copied().collect(),
                 ),
-            ] {
+            ];
+            if colour.is_some() {
+                streams.push(("COLOR_0", "VEC4", cols.iter().flatten().copied().collect()));
+            }
+            for (name, kind, data) in streams {
                 let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_le_bytes()).collect();
                 let bv = view(&mut bin, &bytes, Some(34962));
                 let bounds = if name == "POSITION" {
@@ -184,7 +220,7 @@ pub fn glb_bytes_crease(
         bin.push(0);
     }
     let json = format!(
-        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",\"alphaMode\":\"OPAQUE\",\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}}}],\"textures\":[{{\"source\":0}}],\"images\":[{{\"name\":\"{stem}_basecolor\",\"mimeType\":\"image/png\",\"bufferView\":{image}}}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
+        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"sf_model_gen paint\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[{}]}}],\"nodes\":[{}],\"meshes\":[{}],\"materials\":[{{\"name\":\"{stem}_painted\",{alpha},\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}},\"metallicFactor\":0,\"roughnessFactor\":1}}}}],\"textures\":[{{\"source\":0}}],\"images\":[{{\"name\":\"{stem}_basecolor\",\"mimeType\":\"image/png\",\"bufferView\":{image}}}],\"accessors\":[{}],\"bufferViews\":[{}],\"buffers\":[{{\"byteLength\":{}}}]}}",
         list(roots.iter()),
         nodes.join(","),
         meshes.join(","),

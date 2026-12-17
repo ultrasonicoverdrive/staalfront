@@ -43,6 +43,12 @@
         ("steel", (92, 94, 98)),
         ("char", (46, 42, 40)),
         ("glass", (52, 58, 64)),
+        // Round 3: the pale wood of a fresh break, and the leaf cards (their colour is painted from `cards` of
+        // props_paint_v6.ron; this one only names the slot).
+        ("wood_pale", (196, 172, 128)),
+        ("card_leaf", (70, 90, 50)),
+        ("card_dry", (122, 104, 62)),
+        ("card_needle", (52, 74, 52)),
     ],
     budgets: [
         (stem: "neutral_prop_broadleaf*", tris: (1500, 480, 140)),
@@ -70,6 +76,56 @@
         "tree.grow2": 1550,
         "tree.tone_damaged": 900,
         "tree.tone_heavy": 780,
+        // Leaf cards (round 3) of a crown clump: a dark core lump in clumps of at least `core_min_r` (radius per mille
+        // of the clump's), the branch the cards hang on raised `card_rise` sixty-fourths of a turn, the cards
+        // `card_len` per mille of the clump radius long on either side of its centre and `card_wide` wide.
+        // The lowest a leaf card may reach (mm above the ground).
+        "tree.card_floor": 20,
+        "oak.core_min_r": 700,
+        "oak.core": 640,
+        "oak.card_rise": 10,
+        "oak.card_len": 1300,
+        "oak.card_wide": 1050,
+        "sapling.core_min_r": 600,
+        "sapling.core": 500,
+        "sapling.card_rise": 10,
+        "sapling.card_len": 1300,
+        "sapling.card_wide": 1050,
+        "oak_fallen.core_min_r": 700,
+        "oak_fallen.core": 520,
+        "oak_fallen.card_rise": 12,
+        "oak_fallen.card_len": 1250,
+        "oak_fallen.card_wide": 1000,
+        "sapling_fallen.core_min_r": 400,
+        "sapling_fallen.core": 500,
+        "sapling_fallen.card_rise": 12,
+        "sapling_fallen.card_len": 1050,
+        "sapling_fallen.card_wide": 800,
+        "pine_fallen.core_min_r": 700,
+        "pine_fallen.core": 520,
+        "pine_fallen.card_rise": 6,
+        "pine_fallen.card_len": 1100,
+        "pine_fallen.card_wide": 700,
+        "hedge.core_min_r": 0,
+        "hedge.core": 640,
+        "hedge.card_rise": 14,
+        "hedge.card_len": 1100,
+        "hedge.card_wide": 900,
+        "hedge_fallen.core_min_r": 0,
+        "hedge_fallen.core": 650,
+        "hedge_fallen.card_rise": 4,
+        "hedge_fallen.card_len": 1000,
+        "hedge_fallen.card_wide": 900,
+        // The pine's needle cards: the core cone of a tier (per mille of its radius) and the branches (see
+        // `pine_branches` in plants.rs: root and tip per mille of the tier radius, root height and sag per mille of the
+        // tier's height, widths per mille of the radius).
+        "pine.core": 600,
+        "pine.branch_root": 120,
+        "pine.branch_root_h": 700,
+        "pine.branch_tip": 1080,
+        "pine.branch_sag": 250,
+        "pine.branch_wide": 260,
+        "pine.cross_wide": 160,
         // The oak (the kind `broadleaf`).
         "oak.squash": 880,
         "oak.fork_y": 3500,
@@ -91,20 +147,19 @@
         // The fallen oak and sapling: height of the trunk's axis, the root plate's radius and thickness, branch radius.
         "oak_fallen.lift": 330,
         "oak_fallen.plate_r": 1500,
-        "oak_fallen.plate_t": 330,
-        "oak_fallen.plate_jitter": 170,
+        "oak_fallen.plate_t": 170,
+        "oak_fallen.plate_jitter": 60,
         "oak_fallen.bough_r": 90,
         "sapling_fallen.lift": 110,
         "sapling_fallen.plate_r": 450,
-        "sapling_fallen.plate_t": 160,
-        "sapling_fallen.plate_jitter": 170,
+        "sapling_fallen.plate_t": 90,
+        "sapling_fallen.plate_jitter": 60,
         "sapling_fallen.bough_r": 40,
         // The pine: where the trunk ends, how much a snapped pine loses (mm), the inner radius of a branch tier's star
         // (per mille of the outer), of its middle ring (per mille), the depth of its dark underside.
         "pine.top_y": 10600,
         "pine.snap": 3600,
         "pine.star_permille": 740,
-        "pine.mid_permille": 640,
         "pine.under": 350,
         // The snapped pine: top of the stump, height of the lying top's axis, where it starts, its turn.
         "pine_fallen.stump_top": 1500,
@@ -115,7 +170,6 @@
         "pine_fallen.z0": -150,
         "pine_fallen.turn64": 0,
         // The hedge.
-        "hedge.jitter": 230,
         // The fence: post size, height and distance from the middle, the lean of a heavily damaged right post (64ths of a
         // turn), the rails' offset from the post's middle and depth, where a snapped rail breaks and how far its end hangs
         // (64ths), the brace's radius.
@@ -249,27 +303,39 @@
         "sapling.roots": [[400, 100], [-350, 250], [100, -400]],
         "sapling.patch": [[900, 800, 3, 250]],
         // Splinters of a broken trunk [x, z, length, radius].
+        // Leaf cards per level of a clump (round 3), and the share of dry cards per damage stage (per mille).
+        "oak.cards": [[6, 3, 1]],
+        "sapling.cards": [[4, 3, 2]],
+        "oak_fallen.cards": [[4, 2, 2]],
+        "sapling_fallen.cards": [[3, 2, 2]],
+        "pine_fallen.cards": [[4, 2, 2]],
+        "hedge.cards": [[5, 3, 1]],
+        "hedge_fallen.cards": [[3, 2, 1]],
+        "tree.dry_share": [[0, 350, 650]],
+        // The pine's branches per tier and level, and whether a level crosses each with an upright card.
+        "pine.branches": [[7, 4, 3]],
+        "pine.crossed": [[1, 0, 0]],
         "tree.splinters": [[120, 80, 900, 90], [-100, 110, 1200, 80], [60, -130, 700, 70], [-130, -60, 1000, 85], [0, 0, 1500, 60]],
         // ---- the fallen oak: trunk (radius, along x); roots [x, y, z, end x, y, z, radius]; crown clumps lying
         // [x, y, z, rx, ry, rz, last level]
         "oak_fallen.trunk": [[440, 300], [360, 1500], [300, 3200], [220, 5000], [120, 6400], [40, 7000]],
         "oak_fallen.roots": [
-            [-120, 2538, 168, -477, 2933, 233, 95],
-            [-120, 2359, 670, -488, 2928, 1086, 95],
-            [-120, 1988, 1056, -488, 2177, 1586, 95],
-            [-120, 1742, 1186, -248, 1856, 1882, 95],
-            [-120, 1184, 1271, -331, 1019, 1989, 95],
-            [-120, 585, 1071, -578, 296, 1636, 95],
-            [-120, 283, 799, -287, 181, 1216, 95],
-            [-120, 29, 270, -455, 150, 426, 95],
-            [-120, 4, -99, -574, 150, -153, 95],
-            [-120, 105, -505, -631, 150, -758, 95],
-            [-120, 472, -990, -457, 253, -1491, 95],
-            [-120, 967, -1237, -240, 688, -1766, 95],
-            [-120, 1328, -1273, -489, 1202, -1815, 95],
-            [-120, 1948, -1082, -290, 2109, -1554, 95],
-            [-120, 2306, -749, -412, 2794, -1211, 95],
-            [-120, 2498, -357, -349, 2915, -519, 95],
+            [-120, 2538, 168, -477, 2933, 233, 40],
+            [-120, 2359, 670, -488, 2928, 1086, 40],
+            [-120, 1988, 1056, -488, 2177, 1586, 40],
+            [-120, 1742, 1186, -248, 1856, 1882, 40],
+            [-120, 1184, 1271, -331, 1019, 1989, 40],
+            [-120, 585, 1071, -578, 296, 1636, 40],
+            [-120, 283, 799, -287, 181, 1216, 40],
+            [-120, 29, 270, -455, 150, 426, 40],
+            [-120, 4, -99, -574, 150, -153, 40],
+            [-120, 105, -505, -631, 150, -758, 40],
+            [-120, 472, -990, -457, 253, -1491, 40],
+            [-120, 967, -1237, -240, 688, -1766, 40],
+            [-120, 1328, -1273, -489, 1202, -1815, 40],
+            [-120, 1948, -1082, -290, 2109, -1554, 40],
+            [-120, 2306, -749, -412, 2794, -1211, 40],
+            [-120, 2498, -357, -349, 2915, -519, 40],
         ],
         "oak_fallen.crown": [
             [3500, 650, 400, 1012, 690, 920, 1],
@@ -282,11 +348,11 @@
         ],
         "oak_fallen.patch": [[3200, 1800, 5, 300]],
         "sapling_fallen.trunk": [[130, 100], [100, 700], [70, 1700], [30, 2200]],
-        "sapling_fallen.roots": [[-60, 400, 100, -350, 500, 250, 50], [-60, 200, -150, -300, 150, -350, 45]],
+        "sapling_fallen.roots": [[-60, 400, 100, -350, 500, 250, 22], [-60, 200, -150, -300, 150, -350, 20]],
         "sapling_fallen.crown": [[1300, 300, 100, 600, 420, 520, 1], [1900, 280, -150, 520, 380, 460, 2], [800, 240, -200, 420, 300, 380, 0]],
         "sapling_fallen.patch": [[1700, 900, 3, 200]],
         // ---- the pine: trunk (radius, height); tiers [y, outer radius, drop, last level, dropped from stage]; level of
-        // detail (star points, whether there is a middle ring)
+        // detail (star points of the core cone of a tier; its needles are cards since round 3)
         "pine.trunk": [[330, 0], [260, 600], [190, 3000], [120, 6500], [60, 9600], [30, 10600]],
         "pine.tiers": [
             [1400, 2470, 1250, 2, 0],
@@ -301,7 +367,7 @@
             [8600, 745, 890, 0, 2],
             [9400, 540, 850, 1, 2],
         ],
-        "pine.detail": [[8, 1], [5, 0], [4, 0]],
+        "pine.detail": [[6], [4], [3]],
         "pine.patch": [[1800, 1700, 5, 350]],
         "pine_fallen.stump": [[360, 0], [310, 900], [280, 1500]],
         "pine_fallen.splinters": [[170, 40, 1500, 140], [-150, 100, 1100, 130], [90, -170, 1900, 120], [-110, -120, 800, 120], [0, 10, 2200, 110], [190, -90, 900, 110], [-180, -10, 1500, 120], [40, 180, 1200, 110]],

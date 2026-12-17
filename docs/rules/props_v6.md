@@ -46,14 +46,59 @@ along their length without a per-kind table.
 * **Soft normals.** Foliage clumps are marked lathed, and the writer smooths lathed triangles whose normals are within
   `crease_cos_permille` (250, 75 degrees) of each other (`shade::corner_normals_crease`), so a clump lights as one rounded
   mass. Rocks keep their facets.
-* **No leaf cards.** The model renderer has no alpha test: `glb.rs` refuses a material with an alpha mode other than OPAQUE
-  when the image has alpha. So the foliage is many small clumps, not cards.
+* **Leaf cards (round 3).** Since the merge of #238 (WP11.11g) the renderer has cutout materials; the trees and hedges
+  are now leaf cards, see "Leaf cards" below. The other props stay opaque.
 * **Size.** Images are 512 x 512 (1024 for the oak, the pine and the large house, 256 for the small rock and the tank
   trap); the 40 files are about 21 MB together (`the_committed_files_are_what_a_fresh_run_writes_and_are_pinned` caps the
   total at 25 MB).
 * **Tests.** `props_v6.rs`: `the_paint_numbers_are_pinned`, `a_broken_paint_file_is_refused`, `every_material_has_a_surface`,
   `every_model_is_painted_with_one_texture` (TEXCOORD_0, one PNG, no COLOR_0), `a_material_changes_the_colour_of_its_texels`,
   `two_runs_write_the_same_bytes`.
+
+## Leaf cards (round 3)
+
+The crowns of the oak and the sapling, the tiers of the pine and the hedge are **cutout leaf cards** (alpha-tested quads,
+drawn two-sided by the cutout pipeline of WP11.11g; conventions in `docs/rules/foliage_look.md`). Geometry in
+`tools/sf_model_gen/src/v6/props/cards.rs` and `plants.rs`, pictures in `leafpaint.rs`, numbers in `props_v6.ron`
+(`<tree>.cards`, `card_len`, `card_wide`, `card_rise`, `core`, `core_min_r`, `pine.branch_*`, `tree.dry_share`,
+`tree.card_floor`) and in the `cards` part of `props_paint_v6.ron`.
+
+* **Cards.** A crown clump is a spray of `<tree>.cards` crossed cards (per level: oak 6 / 3 / 1, sapling 4 / 3 / 2, hedge
+  5 / 3 / 1) turned about a branch that grows from the trunk's axis out to the clump and `card_rise` up, plus a dark core
+  lump in clumps of at least `core_min_r` so the crown is not see-through. A pine tier is `pine.branches` (7 / 4 / 3)
+  drooping branch cards round a dark core cone, crossed by an upright card at level 0. A card is two triangles of a card
+  material (`card_leaf`, `card_dry`, `card_needle`); which corner is which rides in the triangle's tone (`CARD_TONE` +
+  variant x 2 + half; a painted model never shades by tone). Damaged trees turn `tree.dry_share` (0 / 350 / 650 per mille)
+  of their cards dry; a fallen hedge uses the stage-1 share. No card reaches under the ground (`tree.card_floor`).
+* **Atlas.** The top `side / cells` rows of the image hold `cells` (4) square pictures; the charts of trunk, boughs,
+  cores and ground are packed below them (`Atlas::build_below`, `top`). The kinds a model has share the cells (one kind:
+  4 variants; two kinds: 2 each). A picture keeps `pad` (4) texels transparent round its edge and the card corners sit
+  `inset` (3) texels in, so no filter tap reaches the next picture; transparent texels carry the leaves' mean colour,
+  spread from the leaves, so mips do not darken the edges.
+* **Pictures.** A leaf cluster: a twig from the left edge (the card's root, `u` = 0) with side twigs, `count` lobed leaves
+  in an ellipse round its end, rear leaves darker; a dry cluster the same in brown. A needle spray: a drooping twig with
+  side twigs and needles on both sides, darker under the twig. All integer maths.
+* **GLB.** A foliage model has one material `alphaMode: "MASK"`, `alphaCutoff` 0.45 (`cutoff` 450), and `COLOR_0` (VEC4):
+  rgb the baked shade of a card corner (`inner` 640 per mille at the crown's centre, darker to `low` 720 under it, 1 on
+  everything else), alpha the **sway weight**: a card from `card_root` at its root to `card_tip` at its tip, any other
+  triangle `wood_max` times a ramp away from the tree's axis times a ramp up (so the trunk foot, the roots and the
+  ground are 0; boughs and cores in the crown partial). Rows per stem in `cards.sway` (oak 650..1000, wood 350; pine
+  500..1000; hedge 400..800; fallen crowns 0.15..0.45 and rigid wood). Trunk and leaves are one part, one texture: the
+  trunk texels are opaque.
+* **Fallen and broken.** The fallen oak, sapling and pine keep their leaf (needle) cards on the lying crown. The oak's
+  root plate is a thin earthen disc (`plate_t` 170, `plate_jitter` 60, soil with a grassy rim) with thin root strands
+  (radius 40) running over its face, past the rim and hanging down. The snapped pine's break, the splinters and the
+  lying top's end are a new pale wood (`wood_pale`).
+* **Checker.** `sf_asset_check` no longer reads the alpha of a cutout part's texture as a team mask (`team_mask`, it is
+  coverage); without that all 16 foliage files failed `team` ("a neutral object has a team mask").
+* **Triangles** (level 0 / 1 / 2): oak 1180 / 340 / 138, pine 1089 / 318 / 132, sapling 318 / 110 / 40, hedge
+  750 / 335 / 60; all in budget (`BOXES`). The 40 files are 19.6 MB together.
+* **Tests** (`tests/props_v6.rs`): `the_engine_loads_trees_and_hedges_as_cutout_foliage_with_sway` (the engine's own
+  loader: one cutout part per level, cutoff 0.45 on every vertex, lowest weight 0 and highest the stem's `card_tip`,
+  nothing below 0.3 m sways; the other props have no cutout part), `the_cards_stay_inside_their_cells`,
+  `the_card_pictures_have_holes_and_leaf_coloured_transparent_texels` (20 to 80 % covered, border transparent, hidden
+  colour within 24 of the leaves), `the_card_numbers_are_pinned`, `a_broken_card_file_is_refused`,
+  `every_model_is_painted_with_one_texture` (MASK and `COLOR_0` exactly on the 16 tree and hedge files).
 
 ## Numbers in data
 
@@ -77,9 +122,12 @@ Only engine constants stay in code: the hash that jitters a lump (`geo.rs`) and 
 
 ## Not done
 
-* The texture is procedural, at 12 to 20 mm per texel on the big trees; the leaves are clumps, so the crown is still
-  rounder and coarser than the painted concept.
-* The fallen oak has a flat earthen root plate with short root strands, the snapped pine a ring of pale torn boards; both are
-  simpler than the concept.
+* The texture is procedural, at 12 to 20 mm per texel on the big trees. The crowns are leaf cards now but still darker
+  and airier than the painted concept; the leaf pictures are simple lobed ovals, the four variants of a kind look much
+  alike, and a card seen edge-on shows as a line.
+* The fallen oak's root plate is a thin disc with strands, not the tangled root mass of the concept; the snapped pine's
+  break is a ring of pale torn boards.
+* Card normals are the flat card normal (no normals bent out of the crown); the shade of the crown is baked into
+  `COLOR_0` instead. The wind was not seen moving in the game here (the screenshots are still frames).
 * No separate damaged model for rocks, the cliff and the tank trap (they cannot be destroyed).
 * The concept sheet is a reference only and never enters the repo; the side-by-sides are made outside it.

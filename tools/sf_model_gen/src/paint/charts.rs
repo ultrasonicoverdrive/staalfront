@@ -321,6 +321,9 @@ pub struct Atlas {
     pub side: u32,
     pub gutter: u32,
     pub hidden_patch: u32,
+    /// Rows at the top of the image kept free of charts (the leaf-card cells of a foliage prop, WP11.12o round 3);
+    /// 0 for every other model.
+    pub top: u32,
     /// The size of a texel, in sixteenths of a millimetre.
     pub texel16: i64,
     pub charts: Vec<Chart>,
@@ -334,6 +337,14 @@ impl Atlas {
     /// # Panics
     /// When nothing fits in the image even at the coarsest texel size.
     pub fn build(levels: &[FlatLevel], cfg: &Config) -> Self {
+        Self::build_below(levels, cfg, 0)
+    }
+
+    /// [`Atlas::build`] with the first `top` rows of the image kept free.
+    ///
+    /// # Panics
+    /// As [`Atlas::build`].
+    pub fn build_below(levels: &[FlatLevel], cfg: &Config, top: u32) -> Self {
         let mut uv: Vec<Vec<[[i32; 2]; 3]>> = Vec::new();
         let mut keys: Vec<Vec<Option<Key>>> = Vec::new();
         for level in levels {
@@ -443,6 +454,7 @@ impl Atlas {
             side: cfg.side,
             gutter: cfg.gutter,
             hidden_patch: cfg.hidden_patch,
+            top,
             texel16: 0,
             charts,
             chart_of,
@@ -473,7 +485,7 @@ impl Atlas {
             .collect();
         items.sort_by_key(|&(h, w, i)| (std::cmp::Reverse(h), std::cmp::Reverse(w), i));
         let mut out = vec![(0, 0, 0, 0); self.charts.len()];
-        let (mut x, mut y, mut shelf) = (0u32, 0u32, 0u32);
+        let (mut x, mut y, mut shelf) = (0u32, self.top, 0u32);
         for (h, w, i) in items {
             if w > s {
                 return None;

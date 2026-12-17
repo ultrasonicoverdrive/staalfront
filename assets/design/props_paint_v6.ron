@@ -44,6 +44,8 @@
         ("brick", "brick"),
         ("rust", "metal"), ("steel", "metal"),
         ("char", "plain"), ("glass", "plain"),
+        ("wood_pale", "wood"),
+        ("card_leaf", "card_leaf"), ("card_dry", "card_dry"), ("card_needle", "card_needle"),
     ],
     surfaces: (
         // Vertical grooves (a noise stretched `groove_len` along the trunk), slow tone, lichen on the upper faces.
@@ -78,5 +80,38 @@
                 stain_cell: 300, stain_depth: 220),
         metal: (cell: 110, depth: 320, streak_cell: 70, streak_len: 900, streak_depth: 440),
         plain: (cell: 150, depth: 260),
+    ),
+    // Leaf cards (round 3; v6/props/leafpaint.rs): `cells` square pictures across the top of a foliage prop's image (side
+    // / cells each), `pad` texels round each picture left transparent, the card corners `inset` texels into the cell;
+    // the material's alpha cutoff (per mille); the baked shade of a card corner (`COLOR_0` rgb, per mille) at the
+    // crown's centre (`inner`) and at its bottom (`low`). A cluster: leaf colours, twig colour, leaves, leaf length and
+    // width (per mille of the cell and of the length), lobes and their depth, the ellipse of the leaves (per mille of the
+    // cell, along and across the twig), how dark the rearmost leaf is, side twigs. A spray: colours, droop (per mille of
+    // the cell), side twigs, needle length (per mille), step (texels) and angle (sixty-fourths), shade under the twig.
+    // Sway (`COLOR_0` alpha, per mille): cards from `card_root` to `card_tip`; other triangles `wood_max` times a ramp
+    // from `r_from` to `r_to` mm off the axis times a ramp from `y_from` to `y_to` mm up. First matching stem counts.
+    cards: (
+        cells: 4,
+        pad: 4,
+        inset: 3,
+        cutoff: 450,
+        inner: 640,
+        low: 720,
+        leaf: (dark: (38, 60, 30), light: (134, 160, 74), twig: (74, 60, 44), count: 110, len: 150, wide: 560,
+               lobes: 3, lobe_depth: 300, spread_u: 780, spread_v: 860, back: 560, twigs: 4),
+        dry: (dark: (92, 72, 40), light: (170, 138, 78), twig: (74, 60, 44), count: 70, len: 150, wide: 560,
+              lobes: 3, lobe_depth: 320, spread_u: 760, spread_v: 820, back: 600, twigs: 4),
+        needle: (dark: (22, 40, 30), light: (84, 116, 74), twig: (66, 52, 40), droop: 300, twigs: 7,
+                 needle_len: 190, step: 2, angle: 9, under: 700),
+        sway: [
+            (stem: "neutral_prop_broadleaf_fallen", card_root: 250, card_tip: 450, wood_max: 0, r_from: 0, r_to: 1, y_from: 0, y_to: 1),
+            (stem: "neutral_prop_sapling_fallen", card_root: 250, card_tip: 450, wood_max: 0, r_from: 0, r_to: 1, y_from: 0, y_to: 1),
+            (stem: "neutral_prop_pine_fallen", card_root: 200, card_tip: 400, wood_max: 0, r_from: 0, r_to: 1, y_from: 0, y_to: 1),
+            (stem: "neutral_prop_hedge_fallen", card_root: 150, card_tip: 350, wood_max: 0, r_from: 0, r_to: 1, y_from: 0, y_to: 1),
+            (stem: "neutral_prop_broadleaf*", card_root: 650, card_tip: 1000, wood_max: 350, r_from: 400, r_to: 3500, y_from: 3000, y_to: 6000),
+            (stem: "neutral_prop_sapling*", card_root: 650, card_tip: 1000, wood_max: 300, r_from: 100, r_to: 900, y_from: 1500, y_to: 2600),
+            (stem: "neutral_prop_pine*", card_root: 500, card_tip: 1000, wood_max: 150, r_from: 300, r_to: 1800, y_from: 1500, y_to: 9000),
+            (stem: "neutral_prop_hedge*", card_root: 400, card_tip: 800, wood_max: 200, r_from: 100, r_to: 400, y_from: 300, y_to: 1100),
+        ],
     ),
 )

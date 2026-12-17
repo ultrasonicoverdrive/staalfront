@@ -2,19 +2,101 @@
 //! and fallen. Every position and size is a row of `assets/design/props_v6.ron`; the code only reads rows.
 
 use super::Ctx;
+use super::cards::{outward, quad, spray, unit};
 use super::geo::{Lump, hm, lump, patch, tube, tuft, turned};
-use crate::kit::{Mesh, lathe, lathe_x, on_circle};
+use crate::kit::{Mat, Mesh, lathe, lathe_x, on_circle};
+
+/// The material of leaf card `k` of a spray `seed` in damage stage `stage`: a share of the cards (`tree.dry_share`, per
+/// mille per stage) is dry.
+fn leaf_card(cx: &Ctx, seed: u32, k: u32) -> Mat {
+    let share = cx.c.t("tree.dry_share")[0][cx.stage as usize];
+    if hm(seed + 11, k) < share {
+        cx.c.mat("card_dry")
+    } else {
+        cx.c.mat("card_leaf")
+    }
+}
+
+/// A clump of foliage as leaf cards: a dark core lump when the clump is at least `<name>.core_min_r` (the cards are
+/// cut out, the core keeps the crown from being see-through), and `<name>.cards` (per level) crossed cards along a branch
+/// growing from `axis_off` (the clump's offset from the axis its branches grow from), `rise` sixty-fourths up.
+#[allow(clippy::too_many_arguments)]
+fn leaf_clump(
+    cx: &Ctx,
+    m: &mut Mesh,
+    name: &str,
+    at: [i32; 3],
+    r: [i32; 3],
+    axis_off: [i32; 3],
+    seed: u32,
+    tone: i32,
+    needle: bool,
+) {
+    let c = cx.c;
+    let rmax = r[0].max(r[1]).max(r[2]).max(1);
+    let lod = cx.lod.0 as usize;
+    if rmax >= c.d(&format!("{name}.core_min_r")) {
+        let k = c.d(&format!("{name}.core"));
+        let (rings, segs) = cx.clump_detail();
+        let mats = if needle {
+            c.trio(["needle_dark", "needle_dark", "needle"])
+        } else {
+            c.trio(["leaf_dark", "leaf_dark", "leaf_dark"])
+        };
+        m.add(lump(&Lump {
+            c: at,
+            r: r.map(|x| x * k / 1000),
+            seed,
+            rings: rings.saturating_sub(1).max(2),
+            segs,
+            jitter: c.d("tree.jitter"),
+            below: c.d("tree.below"),
+            mats,
+            tone,
+        }));
+    }
+    let n = c.t(&format!("{name}.cards"))[0][lod] as u32;
+    let rise = c.d(&format!("{name}.card_rise")) + (hm(seed, 5) - 500) * 8 / 1000;
+    let out = outward(axis_off, rise, seed);
+    let stretch = r.map(|x| x * 1000 / rmax);
+    let needle_mat = c.mat("card_needle");
+    let mut cards = Mesh::new();
+    spray(
+        &mut cards,
+        at,
+        out,
+        n,
+        rmax * c.d(&format!("{name}.card_len")) / 1000,
+        rmax * c.d(&format!("{name}.card_wide")) / 1000,
+        stretch,
+        seed,
+        &|k| {
+            if needle {
+                needle_mat
+            } else {
+                leaf_card(cx, seed, k)
+            }
+        },
+    );
+    // A card never reaches under the ground (a fallen crown, the foot of a hedge): the spray is lifted clear of it.
+    let low = cards
+        .tris
+        .iter()
+        .flat_map(|t| t.v.iter().map(|v| v[1]))
+        .min()
+        .unwrap_or(0);
+    let floor = c.d("tree.card_floor");
+    m.add(if low < floor {
+        cards.moved([0, floor - low, 0])
+    } else {
+        cards
+    });
+}
 
 /// A round tree's lumps by name of table: rows `[x, y, z, r, last_level, drop_stage]`.
 fn crown_lumps(cx: &Ctx, name: &str, fork: i32) -> Mesh {
     let c = cx.c;
-    let (rings, segs) = cx.clump_detail();
     let squash = c.d(&format!("{name}.squash"));
-    let mats = if cx.stage == 0 {
-        c.trio(["leaf_dark", "leaf", "leaf_light"])
-    } else {
-        c.trio(["leaf_dark", "leaf", "dry_leaf"])
-    };
     let tone = [1000, c.d("tree.tone_damaged"), c.d("tree.tone_heavy")][cx.stage as usize];
     let mut m = Mesh::new();
     for (i, row) in c.t(&format!("{name}.crown")).iter().enumerate() {
@@ -40,17 +122,17 @@ fn crown_lumps(cx: &Ctx, name: &str, fork: i32) -> Mesh {
             continue;
         }
         let r = r * [1000, c.d("tree.grow1"), c.d("tree.grow2")][cx.lod.0 as usize] / 1000;
-        m.add(lump(&Lump {
-            c: at,
-            r: [r, r * squash / 1000, r],
-            seed: 100 + i as u32 * 13,
-            rings,
-            segs,
-            jitter: c.d("tree.jitter"),
-            below: c.d("tree.below"),
-            mats,
+        leaf_clump(
+            cx,
+            &mut m,
+            name,
+            at,
+            [r, r * squash / 1000, r],
+            [x, 0, z],
+            100 + i as u32 * 13,
             tone,
-        }));
+            false,
+        );
         // A bough to every big lump.
         if cx.lod.has(0) && r >= c.d(&format!("{name}.bough_min_r")) && drop == 0 {
             let to = [x * 6 / 10, y - r * 4 / 10, z * 6 / 10];
@@ -118,7 +200,7 @@ fn splinters(cx: &Ctx, m: &mut Mesh, at: [i32; 3], table: &str) {
             r[3],
             0,
             3,
-            cx.c.mat("wood"),
+            cx.c.mat("wood_pale"),
             1020,
         ));
     }
@@ -152,7 +234,8 @@ fn ground(cx: &Ctx, name: &str) -> Mesh {
     m
 }
 
-/// The pine: a trunk and tiers of drooping branches, rows `[y, r_out, drop, last_level, drop_stage]`.
+/// The pine: a trunk and tiers of drooping branches, rows `[y, r_out, drop, last_level, drop_stage]`; each tier a dark
+/// core cone of `pine.detail` star points per level and needle cards (`pine_branches`).
 pub fn pine(cx: &Ctx) -> Mesh {
     let c = cx.c;
     let mut m = Mesh::new();
@@ -172,7 +255,7 @@ pub fn pine(cx: &Ctx) -> Mesh {
     ));
     let detail = &c.t("pine.detail")[cx.lod.0 as usize];
     let points = detail[0] as u32;
-    let mats = c.trio(["needle_dark", "needle", "needle_light"]);
+    let mats = c.trio(["needle_dark", "needle_dark", "needle"]);
     let ratio = c.d("pine.star_permille");
     for (i, r) in c.t("pine.tiers").iter().enumerate() {
         let [y, rout, drop, last, gone] = [0, 1, 2, 3, 4].map(|k| r[k]);
@@ -184,6 +267,9 @@ pub fn pine(cx: &Ctx) -> Mesh {
         }
         let n = points * 2;
         let off = (i as i32 * 5) % 8;
+        pine_branches(cx, &mut m, i as u32, y, rout, drop, off);
+        // The core of the tier: a dark cone inside the cards, so the tier is not see-through.
+        let rout = rout * c.d("pine.core") / 1000;
         let ring = |f: i32, star: bool| -> Vec<[i32; 2]> {
             (0..n)
                 .map(|j| {
@@ -202,18 +288,8 @@ pub fn pine(cx: &Ctx) -> Mesh {
                 })
                 .collect()
         };
-        let rings = if detail[1] == 1 {
-            vec![
-                (ring(rout, true), y),
-                (
-                    ring(rout * c.d("pine.mid_permille") / 1000, false),
-                    y + drop * 55 / 100,
-                ),
-                (ring(rout / 8, false), y + drop),
-            ]
-        } else {
-            vec![(ring(rout, true), y), (ring(rout / 8, false), y + drop)]
-        };
+        // Since round 3 the tier's needles are cards; the core is a plain cone of two rings.
+        let rings = vec![(ring(rout, true), y), (ring(rout / 8, false), y + drop)];
         let mut sk = super::geo::skin(&rings, [0, 0], 500 + i as u32, mats, true);
         // The underside, dark.
         let under = &rings[0];
@@ -239,6 +315,45 @@ pub fn pine(cx: &Ctx) -> Mesh {
         m.add(ground(cx, "pine"));
     }
     m
+}
+
+/// The branches of a pine tier as needle cards: `pine.branches` (per level) branches round the trunk, each a flat card
+/// from near the trunk (`pine.branch_root` per mille of the tier radius, `pine.branch_root_h` per mille of the tier's
+/// height up) out and down to `pine.branch_tip` per mille, `pine.branch_sag` per mille of the tier's height below its
+/// foot; `pine.branch_wide` per mille of the radius wide; at levels with `pine.crossed` a second, upright card crosses it
+/// (`pine.cross_wide`).
+fn pine_branches(cx: &Ctx, m: &mut Mesh, tier: u32, y: i32, rout: i32, drop: i32, off: i32) {
+    let c = cx.c;
+    let lod = cx.lod.0 as usize;
+    let nb = c.t("pine.branches")[0][lod];
+    let crossed = c.t("pine.crossed")[0][lod] != 0;
+    let mat = c.mat("card_needle");
+    for b in 0..nb {
+        let seed = 700 + tier * 31 + b as u32;
+        let k = b * 64 / nb.max(1) + off * 2 + (hm(seed, 1) - 500) * 4 / 1000;
+        let (cs, sn) = (crate::kit::cos64(k), crate::kit::sin64(k));
+        let at = |pm: i32| -> [i32; 2] {
+            let r = rout * pm / 1000 * (900 + hm(seed, 2) * 200 / 1000) / 1000;
+            [crate::kit::scale(r, cs), crate::kit::scale(r, sn)]
+        };
+        let (r0, r1) = (at(c.d("pine.branch_root")), at(c.d("pine.branch_tip")));
+        let root = [r0[0], y + drop * c.d("pine.branch_root_h") / 1000, r0[1]];
+        let tip = [r1[0], y - drop * c.d("pine.branch_sag") / 1000, r1[1]];
+        let wide = i64::from(rout * c.d("pine.branch_wide") / 1000);
+        let flat = unit([-i64::from(sn), 0, i64::from(cs)], wide);
+        let variant = (hm(seed, 3) % 4) as u8;
+        quad(m, mat, root, tip, flat, variant);
+        if crossed {
+            let along = [0, 1, 2].map(|q| i64::from(tip[q] - root[q]));
+            let up = [
+                along[1] * flat[2] - along[2] * flat[1],
+                along[2] * flat[0] - along[0] * flat[2],
+                along[0] * flat[1] - along[1] * flat[0],
+            ];
+            let side = unit(up, i64::from(rout * c.d("pine.cross_wide") / 1000));
+            quad(m, mat, root, tip, side, (variant + 1) % 4);
+        }
+    }
 }
 
 /// A tree that fell: the oak (`oak_fallen`) or the sapling (`sapling_fallen`). The root plate is at the origin, the trunk
@@ -273,39 +388,47 @@ pub fn fallen_broadleaf(cx: &Ctx, name: &str) -> Mesh {
         segs: cx.clump_detail().1 + 6,
         jitter: c.d(&format!("{name}.plate_jitter")),
         below: 700,
-        mats: c.trio(["soil", "soil", "soil"]),
+        mats: c.trio(["soil", "soil", "grass"]),
         tone: 1000,
     }));
     if cx.lod.has(0) {
+        // Thin root strands over the plate's face, out past its rim and hanging a little (rows: start, end,
+        // radius): a tangle, not spikes.
         for (i, r) in c.t(&format!("{name}.roots")).iter().enumerate() {
+            let (a, b) = ([r[0], r[1], r[2]], [r[3], r[4], r[5]]);
+            let hang = [
+                b[0] - 60,
+                (b[1] - 220 - (i as i32 % 3) * 110).max(20),
+                b[2] + (b[2] - a[2]) / 8,
+            ];
+            m.add(tube(a, b, r[6], r[6] * 2 / 3, 4, c.mat("bark"), 960));
             m.add(tube(
-                [r[0], r[1], r[2]],
-                [r[3], r[4], r[5]],
-                r[6],
+                b,
+                hang,
+                r[6] * 2 / 3,
                 r[6] / 3,
-                5,
-                c.mat(if i % 2 == 0 { "bark" } else { "bark_dark" }),
+                4,
+                c.mat("bark_dark"),
                 940,
             ));
         }
     }
-    let (rings, segs) = cx.clump_detail();
-    let mats = c.trio(["leaf_dark", "leaf", "leaf_light"]);
     for (i, r) in c.t(&format!("{name}.crown")).iter().enumerate() {
         if cx.lod.0 as i32 > r[6] {
             continue;
         }
-        m.add(lump(&Lump {
-            c: [r[0], r[1], r[2]],
-            r: [r[3], r[4], r[5]],
-            seed: 200 + i as u32 * 11,
-            rings,
-            segs,
-            jitter: c.d("tree.jitter"),
-            below: 500,
-            mats,
-            tone: 960,
-        }));
+        // The crown keeps its leaf cards; its branches grow sideways and up from the lying trunk.
+        leaf_clump(
+            cx,
+            &mut m,
+            name,
+            [r[0], r[1], r[2]],
+            [r[3], r[4], r[5]],
+            [0, 0, r[2]],
+            200 + i as u32 * 11,
+            960,
+            false,
+        );
         if cx.lod.has(0) && i < 4 {
             m.add(tube(
                 [r[0] - r[3], lift + 60, r[2] / 2],
@@ -338,7 +461,7 @@ pub fn fallen_pine(cx: &Ctx) -> Mesh {
         &stump,
         cx.lod.segs(8),
         &[c.mat("bark")],
-        Some(c.mat("wood")),
+        Some(c.mat("wood_pale")),
         None,
     ));
     if cx.lod.has(1) {
@@ -356,7 +479,7 @@ pub fn fallen_pine(cx: &Ctx) -> Mesh {
                 [ring, top - 200 + r[1] / 2, 0],
                 [60, r[1] / 2 + 200, r[2]],
                 (950 + i) as u32,
-                c.mat("wood"),
+                c.mat("wood_pale"),
                 1000,
                 c.d("pine_fallen.board_jitter"),
             );
@@ -379,28 +502,28 @@ pub fn fallen_pine(cx: &Ctx) -> Mesh {
         &trunk,
         cx.lod.segs(8),
         &[c.mat("bark")],
-        Some(c.mat("wood")),
-        Some(c.mat("wood")),
+        Some(c.mat("wood_pale")),
+        Some(c.mat("wood_pale")),
     );
     m.add(turned(lying, [0, 0, 0], tilt, 0).moved([tx, lift, tz]));
-    let (rings, segs) = cx.clump_detail();
-    let mats = c.trio(["needle_dark", "needle", "needle_light"]);
     for (i, r) in c.t("pine_fallen.crown").iter().enumerate() {
         if cx.lod.0 as i32 > r[6] {
             continue;
         }
-        let l = lump(&Lump {
-            c: [0, 0, 0],
-            r: [r[3], r[4], r[5]],
-            seed: 300 + i as u32 * 17,
-            rings,
-            segs,
-            jitter: c.d("tree.jitter") + 80,
-            below: 500,
-            mats,
-            tone: 950,
-        });
-        m.add(turned(l, [0, 0, 0], tilt, 0).moved([tx + r[0], r[1], tz + r[2]]));
+        // The needles stay on the lying top: a dark core and needle cards growing sideways from it.
+        let mut l = Mesh::new();
+        leaf_clump(
+            cx,
+            &mut l,
+            "pine_fallen",
+            [r[0], r[1], r[2]],
+            [r[3], r[4], r[5]],
+            [0, 0, r[2]],
+            300 + i as u32 * 17,
+            950,
+            true,
+        );
+        m.add(turned(l, [0, 0, 0], tilt, 0).moved([tx, 0, tz]));
     }
     if cx.lod.has(0) {
         for r in c.t("pine_fallen.shards") {
@@ -408,7 +531,7 @@ pub fn fallen_pine(cx: &Ctx) -> Mesh {
                 [0, 0, 0],
                 [r[2] / 2, r[3], r[4]],
                 (900 + r[0]) as u32,
-                c.mat("wood"),
+                c.mat("wood_pale"),
                 1000,
                 120,
             );
@@ -426,12 +549,6 @@ pub fn fallen_pine(cx: &Ctx) -> Mesh {
 pub fn hedge(cx: &Ctx) -> Mesh {
     let c = cx.c;
     let mut m = Mesh::new();
-    let (rings, segs) = cx.clump_detail();
-    let mats = if cx.stage == 0 {
-        c.trio(["leaf_dark", "leaf", "leaf_light"])
-    } else {
-        c.trio(["leaf_dark", "leaf", "dry_leaf"])
-    };
     let tone = [1000, c.d("tree.tone_damaged"), c.d("tree.tone_heavy")][cx.stage as usize];
     for (i, r) in c.t("hedge.stems").iter().enumerate() {
         if cx.lod.has(1) {
@@ -453,17 +570,18 @@ pub fn hedge(cx: &Ctx) -> Mesh {
         if r[7] != 0 && cx.stage as i32 >= r[7] {
             continue;
         }
-        m.add(lump(&Lump {
-            c: [r[0], r[1], r[2]],
-            r: [r[3], r[4], r[5]],
-            seed: 400 + i as u32 * 7,
-            rings,
-            segs,
-            jitter: c.d("hedge.jitter"),
-            below: 450,
-            mats,
+        // A dense shell: a core lump in every clump and leaf cards round it, growing out of the hedge to its side.
+        leaf_clump(
+            cx,
+            &mut m,
+            "hedge",
+            [r[0], r[1], r[2]],
+            [r[3], r[4], r[5]],
+            [0, 0, r[2]],
+            400 + i as u32 * 7,
             tone,
-        }));
+            false,
+        );
     }
     if cx.lod.has(1) {
         m.add(ground(cx, "hedge"));
@@ -475,23 +593,27 @@ pub fn hedge(cx: &Ctx) -> Mesh {
 pub fn fallen_hedge(cx: &Ctx) -> Mesh {
     let c = cx.c;
     let mut m = Mesh::new();
-    let (rings, segs) = cx.clump_detail();
-    let mats = c.trio(["leaf_dark", "dry_leaf", "leaf"]);
+    // Torn-down clumps: their cards as on a damaged hedge (`tree.dry_share` of stage 1).
+    let torn = Ctx {
+        c: cx.c,
+        lod: cx.lod,
+        stage: 1,
+    };
     for (i, r) in c.t("hedge_fallen.clumps").iter().enumerate() {
         if cx.lod.0 as i32 > r[6] {
             continue;
         }
-        m.add(lump(&Lump {
-            c: [r[0], r[1], r[2]],
-            r: [r[3], r[4], r[5]],
-            seed: 450 + i as u32 * 5,
-            rings,
-            segs,
-            jitter: c.d("hedge.jitter"),
-            below: 400,
-            mats,
-            tone: 940,
-        }));
+        leaf_clump(
+            &torn,
+            &mut m,
+            "hedge_fallen",
+            [r[0], r[1], r[2]],
+            [r[3], r[4], r[5]],
+            [0, 0, r[2]],
+            450 + i as u32 * 5,
+            940,
+            false,
+        );
     }
     if cx.lod.has(0) {
         for r in c.t("hedge_fallen.stems") {

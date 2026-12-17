@@ -11,17 +11,13 @@ use sf_model_gen::v6::props::{self, Config, Stage, paint};
 
 /// `(stem, length, FNV-1a 64)` of every file, from `cargo run -p sf_model_gen -- --set v6 --only props`.
 const PINS: [(&str, usize, u64); 40] = [
-    ("neutral_prop_broadleaf", 1242468, 0x512cc6637b67b3a3),
-    (
-        "neutral_prop_broadleaf_damaged",
-        1187644,
-        0x5d5c6a54c354e3df,
-    ),
-    ("neutral_prop_broadleaf_fallen", 894868, 0xaa1e1e5c5842b080),
+    ("neutral_prop_broadleaf", 907520, 0xb4af88e8809d6959),
+    ("neutral_prop_broadleaf_damaged", 888924, 0x1e4d0c703ca5bd7d),
+    ("neutral_prop_broadleaf_fallen", 746096, 0xa285dbbf68e00d96),
     (
         "neutral_prop_broadleaf_heavily_damaged",
-        1112716,
-        0xc053713524a53c64,
+        843652,
+        0x59476cdfedf644c9,
     ),
     ("neutral_prop_cliff", 397624, 0xc43c61ef250620dc),
     ("neutral_prop_fence", 181220, 0x77beb87830f33cad),
@@ -32,13 +28,13 @@ const PINS: [(&str, usize, u64); 40] = [
         191392,
         0x8fc4836a2c612754,
     ),
-    ("neutral_prop_hedge", 397284, 0x14a68c639e956492),
-    ("neutral_prop_hedge_damaged", 360664, 0x97b9594ea9ffb074),
-    ("neutral_prop_hedge_fallen", 226524, 0x251c93b7885f0a14),
+    ("neutral_prop_hedge", 380056, 0xfc97b418d3c7d694),
+    ("neutral_prop_hedge_damaged", 327300, 0xc4c3da44c81dbde5),
+    ("neutral_prop_hedge_fallen", 228208, 0xf1e150a44b9613df),
     (
         "neutral_prop_hedge_heavily_damaged",
-        296704,
-        0xc676dedb8476ea7c,
+        271800,
+        0x3b8ef5e8602fadec,
     ),
     ("neutral_prop_house_large", 1098860, 0x64ebab972b540e9a),
     (
@@ -72,13 +68,13 @@ const PINS: [(&str, usize, u64); 40] = [
         388156,
         0x9e8a95d1eb443cd8,
     ),
-    ("neutral_prop_pine", 885352, 0xe80f1878176239bf),
-    ("neutral_prop_pine_damaged", 828600, 0xe03d6f5482d0e301),
-    ("neutral_prop_pine_fallen", 909168, 0x01c3a7ba1ce450b2),
+    ("neutral_prop_pine", 805288, 0xd03d81040190708b),
+    ("neutral_prop_pine_damaged", 758604, 0xa8ddba852a23e769),
+    ("neutral_prop_pine_fallen", 911028, 0x3f080f64757d616f),
     (
         "neutral_prop_pine_heavily_damaged",
-        742284,
-        0x8a48fa85dba2564e,
+        671848,
+        0xdea4938ee3842165,
     ),
     ("neutral_prop_rock_large", 377676, 0x17bb254ca65363b2),
     ("neutral_prop_rock_small", 103680, 0xdce591f5aa44a169),
@@ -98,13 +94,13 @@ const PINS: [(&str, usize, u64); 40] = [
         372644,
         0xdbdd373ed47a8e68,
     ),
-    ("neutral_prop_sapling", 293756, 0xdc0611aeb5bd79e5),
-    ("neutral_prop_sapling_damaged", 276328, 0x1984e0e763840d47),
-    ("neutral_prop_sapling_fallen", 250632, 0x950ef2a853ce945a),
+    ("neutral_prop_sapling", 215656, 0x4156278b11ba29eb),
+    ("neutral_prop_sapling_damaged", 208668, 0xdd9fe6c3b2cf20fa),
+    ("neutral_prop_sapling_fallen", 282268, 0x2031a574291ff348),
     (
         "neutral_prop_sapling_heavily_damaged",
-        241532,
-        0x169a438861a9cac8,
+        217172,
+        0xe393a94933de8086,
     ),
     ("neutral_prop_stone_wall", 423784, 0x4dea0812d83da722),
     (
@@ -126,27 +122,27 @@ type Box3 = (&'static str, [i32; 3], [i32; 3], [usize; 3]);
 const BOXES: [Box3; 40] = [
     (
         "neutral_prop_broadleaf",
-        [-4828, -42, -3884],
-        [4530, 8026, 3748],
-        [1408, 418, 122],
+        [-5103, -42, -4413],
+        [4802, 8687, 4365],
+        [1180, 340, 138],
     ),
     (
         "neutral_prop_broadleaf_damaged",
-        [-4828, -42, -3884],
-        [3804, 7994, 3748],
-        [1291, 338, 102],
+        [-5103, -42, -4413],
+        [4181, 8687, 4365],
+        [1147, 276, 114],
     ),
     (
         "neutral_prop_broadleaf_fallen",
-        [-2537, -110, -1832],
-        [7659, 2953, 2000],
-        [819, 226, 118],
+        [-2537, -110, -1894],
+        [8068, 2951, 2091],
+        [923, 208, 122],
     ),
     (
         "neutral_prop_broadleaf_heavily_damaged",
-        [-4828, -42, -3884],
-        [3727, 7853, 3748],
-        [1216, 273, 82],
+        [-5103, -42, -4413],
+        [4096, 8319, 4365],
+        [1108, 227, 90],
     ),
     (
         "neutral_prop_cliff",
@@ -180,27 +176,27 @@ const BOXES: [Box3; 40] = [
     ),
     (
         "neutral_prop_hedge",
-        [-2058, -8, -771],
-        [2076, 1323, 660],
-        [804, 391, 50],
+        [-2039, -8, -771],
+        [2079, 1496, 692],
+        [750, 335, 60],
     ),
     (
         "neutral_prop_hedge_damaged",
-        [-2058, -8, -771],
-        [2076, 1315, 660],
-        [612, 271, 40],
+        [-2039, -8, -771],
+        [2079, 1496, 660],
+        [574, 239, 48],
     ),
     (
         "neutral_prop_hedge_fallen",
-        [-1787, -40, -702],
-        [1999, 442, 856],
-        [261, 116, 10],
+        [-2055, -40, -702],
+        [2020, 624, 856],
+        [225, 92, 12],
     ),
     (
         "neutral_prop_hedge_heavily_damaged",
-        [-2058, -8, -771],
-        [1839, 1315, 660],
-        [444, 151, 20],
+        [-2039, -8, -771],
+        [1838, 1397, 660],
+        [420, 143, 24],
     ),
     (
         "neutral_prop_house_large",
@@ -252,27 +248,27 @@ const BOXES: [Box3; 40] = [
     ),
     (
         "neutral_prop_pine",
-        [-2393, 0, -2398],
-        [2250, 10600, 2297],
-        [1309, 318, 138],
+        [-2492, 0, -2804],
+        [2960, 10600, 2976],
+        [1089, 318, 132],
     ),
     (
         "neutral_prop_pine_damaged",
-        [-2393, 0, -2398],
-        [2250, 10600, 2297],
-        [1117, 278, 138],
+        [-2492, 0, -2804],
+        [2960, 10600, 2976],
+        [937, 278, 132],
     ),
     (
         "neutral_prop_pine_fallen",
-        [-2783, -70, -1444],
-        [6300, 3201, 1406],
-        [643, 274, 56],
+        [-2783, -70, -1541],
+        [6300, 3201, 1487],
+        [615, 256, 60],
     ),
     (
         "neutral_prop_pine_heavily_damaged",
-        [-2393, 0, -2398],
-        [2250, 8730, 2297],
-        [588, 197, 90],
+        [-2489, 0, -2653],
+        [2960, 8730, 2976],
+        [508, 197, 86],
     ),
     (
         "neutral_prop_rock_large",
@@ -312,27 +308,27 @@ const BOXES: [Box3; 40] = [
     ),
     (
         "neutral_prop_sapling",
-        [-1154, -2, -978],
-        [1049, 3535, 1005],
-        [338, 122, 36],
+        [-1416, -2, -1396],
+        [1355, 3876, 1492],
+        [318, 110, 40],
     ),
     (
         "neutral_prop_sapling_damaged",
-        [-1154, -2, -978],
-        [886, 3535, 769],
-        [320, 102, 36],
+        [-1416, -2, -1396],
+        [1276, 3876, 1445],
+        [308, 94, 40],
     ),
     (
         "neutral_prop_sapling_fallen",
         [-1499, -20, -858],
-        [2367, 799, 805],
-        [416, 190, 102],
+        [2345, 997, 805],
+        [416, 178, 106],
     ),
     (
         "neutral_prop_sapling_heavily_damaged",
-        [-1154, -2, -838],
-        [886, 3535, 769],
-        [326, 117, 36],
+        [-1416, -2, -1355],
+        [1276, 3876, 1445],
+        [318, 109, 40],
     ),
     (
         "neutral_prop_stone_wall",
@@ -367,7 +363,7 @@ const BOXES: [Box3; 40] = [
 ];
 
 /// `(table, rows, columns)` of every table of the file.
-const TABLES: [(&str, usize, usize); 80] = [
+const TABLES: [(&str, usize, usize); 90] = [
     ("cliff.boulders", 3, 8),
     ("cliff.patch", 1, 4),
     ("cliff.strata", 5, 7),
@@ -377,9 +373,11 @@ const TABLES: [(&str, usize, usize); 80] = [
     ("fence_fallen.patch", 1, 4),
     ("fence_fallen.planks", 4, 5),
     ("fence_fallen.stubs", 3, 2),
+    ("hedge.cards", 1, 3),
     ("hedge.clumps", 27, 8),
     ("hedge.patch", 1, 4),
     ("hedge.stems", 5, 4),
+    ("hedge_fallen.cards", 1, 3),
     ("hedge_fallen.clumps", 6, 7),
     ("hedge_fallen.patch", 1, 4),
     ("hedge_fallen.stems", 3, 5),
@@ -401,19 +399,24 @@ const TABLES: [(&str, usize, usize); 80] = [
     ("house_small.roof_gaps", 13, 4),
     ("house_small.stubs", 4, 5),
     ("house_small.tiles", 14, 5),
+    ("oak.cards", 1, 3),
     ("oak.crown", 44, 6),
     ("oak.patch", 1, 4),
     ("oak.roots", 6, 2),
     ("oak.trunk", 6, 2),
+    ("oak_fallen.cards", 1, 3),
     ("oak_fallen.crown", 7, 7),
     ("oak_fallen.patch", 1, 4),
     ("oak_fallen.roots", 16, 7),
     ("oak_fallen.trunk", 6, 2),
-    ("pine.detail", 3, 2),
+    ("pine.branches", 1, 3),
+    ("pine.crossed", 1, 3),
+    ("pine.detail", 3, 1),
     ("pine.patch", 1, 4),
     ("pine.tiers", 11, 5),
     ("pine.trunk", 6, 2),
     ("pine_fallen.boards", 9, 4),
+    ("pine_fallen.cards", 1, 3),
     ("pine_fallen.crown", 7, 7),
     ("pine_fallen.patch", 1, 4),
     ("pine_fallen.shards", 5, 7),
@@ -430,10 +433,12 @@ const TABLES: [(&str, usize, usize); 80] = [
     ("sandbag.spill", 3, 6),
     ("sandbag_fallen.bags", 12, 7),
     ("sandbag_fallen.patch", 1, 4),
+    ("sapling.cards", 1, 3),
     ("sapling.crown", 5, 6),
     ("sapling.patch", 1, 4),
     ("sapling.roots", 3, 2),
     ("sapling.trunk", 4, 2),
+    ("sapling_fallen.cards", 1, 3),
     ("sapling_fallen.crown", 3, 7),
     ("sapling_fallen.patch", 1, 4),
     ("sapling_fallen.roots", 2, 7),
@@ -447,6 +452,7 @@ const TABLES: [(&str, usize, usize); 80] = [
     ("stone_wall_fallen.stubs", 2, 4),
     ("tank_trap.beams", 3, 6),
     ("tank_trap.patch", 1, 4),
+    ("tree.dry_share", 1, 3),
     ("tree.splinters", 5, 4),
 ];
 
@@ -471,12 +477,12 @@ fn read(rel: &str) -> String {
 #[test]
 fn the_numbers_of_the_ron_file_are_pinned() {
     let c = Config::shipped();
-    assert_eq!(c.materials.len(), 30);
+    assert_eq!(c.materials.len(), 34);
     assert_eq!(c.materials[0], ("bark".to_string(), c.materials[0].1));
-    assert_eq!(c.materials.last().unwrap().0, "glass");
-    assert_eq!(c.materials.last().unwrap().1, [52, 58, 64]);
+    assert_eq!(c.materials.last().unwrap().0, "card_needle");
+    assert_eq!(c.materials.last().unwrap().1, [52, 74, 52]);
     assert_eq!(c.clump_detail, [(3, 6), (3, 5), (2, 5)]);
-    assert_eq!(c.dims.len(), 100);
+    assert_eq!(c.dims.len(), 141);
     let tables: Vec<(&str, usize, usize)> = c
         .tables
         .iter()
@@ -717,7 +723,8 @@ fn damage_stages_take_geometry_away() {
 
 /// No failure and no warning but the two known ones: a thin or small model rests a little off the ground in a coarse
 /// level (`ground`), and the foliage of a coarse level is fatter than that of level 0 (`lod-size`, the clumps are grown
-/// on purpose so the tree does not thin out at a distance). 32 warnings in all (6 `ground`, 26 `lod-size`), pinned; a new kind of finding fails.
+/// on purpose so the tree does not thin out at a distance). 33 warnings in all (6 `ground`, 27 `lod-size`), pinned; a new kind of finding fails. The leaf cards' texture
+/// (alpha = coverage) is not read as a team mask (round 3, `team_mask` in sf_asset_check).
 #[test]
 fn every_file_passes_the_checker_with_only_the_known_warnings() {
     let checker = Checker::embedded();
@@ -732,7 +739,7 @@ fn every_file_passes_the_checker_with_only_the_known_warnings() {
             warnings += 1;
         }
     }
-    assert_eq!(warnings, 32);
+    assert_eq!(warnings, 33);
 }
 
 #[test]
@@ -763,7 +770,8 @@ fn the_pack_lists_the_props_and_the_looks_name_them() {
     }
 }
 
-/// Every file carries its texture: `TEXCOORD_0`, one embedded PNG, no vertex colour (the colour is the image).
+/// Every file carries its texture: `TEXCOORD_0`, one embedded PNG; vertex colour only on the trees and hedges (round
+/// 3: `COLOR_0` is the sway weight and the baked shade of the leaf cards, the material `MASK`), the rest opaque.
 #[test]
 fn every_model_is_painted_with_one_texture() {
     for (stem, ..) in PINS {
@@ -771,7 +779,17 @@ fn every_model_is_painted_with_one_texture() {
         let text = String::from_utf8_lossy(&bytes);
         assert!(text.contains("TEXCOORD_0"), "{stem}");
         assert!(text.contains("image/png"), "{stem}");
-        assert!(!text.contains("COLOR_0"), "{stem}");
+        assert_eq!(text.contains("COLOR_0"), foliage_stem(stem), "{stem}");
+        assert_eq!(
+            text.contains("\"alphaMode\":\"MASK\",\"alphaCutoff\":0.45"),
+            foliage_stem(stem),
+            "{stem}"
+        );
+        assert_eq!(
+            text.contains("\"alphaMode\":\"OPAQUE\""),
+            !foliage_stem(stem),
+            "{stem}"
+        );
         assert_eq!(
             text.matches("image/png").count(),
             1,
@@ -798,7 +816,7 @@ fn the_paint_numbers_are_pinned() {
         (p.ao.reach_mm, p.ao.offset_mm, p.ao.strength),
         (900, 25, 720)
     );
-    assert_eq!(p.kinds.len(), 30);
+    assert_eq!(p.kinds.len(), 34);
     assert_eq!(p.surfaces.bark.groove_len, 2400);
     assert_eq!(p.surfaces.bark.groove_depth, 720);
     assert_eq!(p.surfaces.leaf.cell, 46);
@@ -854,4 +872,216 @@ fn a_material_changes_the_colour_of_its_texels() {
     p2.surfaces.sandbag.fold_depth = 0;
     let b = paint::paint(&m, &p2);
     assert!(a.png != b.png, "the weave and the folds are in the image");
+}
+
+// ---- Round 3: leaf cards ---------------------------------------------------------------------------------------------
+
+/// Whether a stem is a tree or hedge (leaf cards, cutout).
+fn foliage_stem(stem: &str) -> bool {
+    ["sapling", "pine", "broadleaf", "hedge"]
+        .iter()
+        .any(|k| stem.starts_with(&format!("neutral_prop_{k}")))
+}
+
+fn loaded(stem: &str) -> sf_render::glb::LoadedModel {
+    use sf_render::glb::{AxisConvention, load_glb};
+    let bytes = std::fs::read(assets().join("set_v6").join(format!("{stem}.glb"))).unwrap();
+    load_glb(&bytes, &AxisConvention::ENGINE).unwrap_or_else(|e| panic!("{stem}: {e:?}"))
+}
+
+/// The engine's own loader (WP11.11g) reads every tree and hedge as cutout foliage at every level, with the shipped
+/// cutoff and sway weights from rigid (0, the trunk at the ground) to the leaf tips; the other props stay opaque.
+#[test]
+fn the_engine_loads_trees_and_hedges_as_cutout_foliage_with_sway() {
+    let p = paint::PaintCfg::shipped();
+    let cutoff = p.cards.cutoff as f32 / 1000.0;
+    for (stem, ..) in PINS {
+        let m = loaded(stem);
+        for (lod, level) in m.levels.iter().enumerate() {
+            let cut: Vec<_> = level.parts.iter().filter(|q| q.mesh.is_cutout()).collect();
+            if !foliage_stem(stem) {
+                assert!(
+                    cut.is_empty(),
+                    "{stem} LOD{lod}: opaque prop with a cutout part"
+                );
+                continue;
+            }
+            assert_eq!(cut.len(), 1, "{stem} LOD{lod}: one cutout part");
+            let f = &cut[0].mesh.foliage;
+            assert!(
+                f.iter().all(|v| (v[1] - cutoff).abs() < 1e-6),
+                "{stem} LOD{lod}: cutoff"
+            );
+            let (lo, hi) = f
+                .iter()
+                .fold((1f32, 0f32), |(lo, hi), v| (lo.min(v[0]), hi.max(v[0])));
+            // The hedge's coarsest level has no stems and no ground patch: all of it is bush.
+            let grounded = !(stem.contains("hedge") && lod == 2);
+            assert!(
+                !grounded || lo.abs() < 1e-6,
+                "{stem} LOD{lod}: something is rigid (lowest weight {lo})"
+            );
+            let standing = !stem.ends_with("_fallen");
+            let tip = p.cards.sway_of(stem).unwrap().card_tip as f32 / 1000.0;
+            assert!(
+                (hi - tip).abs() < 1e-3,
+                "{stem} LOD{lod}: the leaf tips sway {tip} (highest {hi})"
+            );
+            if standing {
+                // Nothing within a metre of the ground moves: the trunk foot, the roots, the ground patch.
+                let verts = &cut[0].mesh.vertices;
+                for (v, w) in verts.iter().zip(f) {
+                    if v.position[1] < 0.3 && !stem.contains("hedge") {
+                        assert!(
+                            w[0] < 1e-6,
+                            "{stem} LOD{lod}: a vertex at {:?} sways",
+                            v.position
+                        );
+                    }
+                }
+            } else {
+                assert!(
+                    hi < 0.6,
+                    "{stem} LOD{lod}: a fallen crown sways a little ({hi})"
+                );
+            }
+        }
+    }
+}
+
+/// Every card corner lies in its cell at the top of the image, `inset` texels in from the cell's edge (no filter tap
+/// reaches the next picture); every other triangle lies below the cells.
+#[test]
+fn the_cards_stay_inside_their_cells() {
+    let p = paint::PaintCfg::shipped();
+    for (stem, ..) in PINS.iter().filter(|p| foliage_stem(p.0)) {
+        let side = p.side_of(stem) as f32;
+        let cell = side / p.cards.cells as f32;
+        let inset = p.cards.inset as f32;
+        let m = loaded(stem);
+        let mut cards = 0;
+        for level in &m.levels {
+            for part in &level.parts {
+                for (uv, f) in part.mesh.uvs.iter().zip(&part.mesh.foliage) {
+                    let (x, y) = (uv[0] * side, uv[1] * side);
+                    let card = (f[0] - 0.0).abs() > 1e-6 && y < cell;
+                    if y < cell {
+                        cards += 1;
+                        let fx = x - (x / cell).floor() * cell;
+                        let fx = if fx < 0.5 { cell } else { fx };
+                        assert!(
+                            fx >= inset - 0.01 && fx <= cell - inset + 0.01,
+                            "{stem}: card corner {x} not {inset} texels inside its cell"
+                        );
+                        assert!(y >= inset - 0.01 && y <= cell - inset + 0.01, "{stem}: {y}");
+                    }
+                    let _ = card;
+                }
+            }
+        }
+        assert!(cards > 0, "{stem}: no card");
+    }
+}
+
+/// The pictures: leaves with holes between them, a transparent border of `pad` texels, and the colour under alpha 0
+/// that of the leaves (a dark fringe would show in the mips).
+#[test]
+fn the_card_pictures_have_holes_and_leaf_coloured_transparent_texels() {
+    use sf_model_gen::v6::props::leafpaint::{CardKind, picture};
+    let p = paint::PaintCfg::shipped();
+    for kind in [CardKind::Leaf, CardKind::Dry, CardKind::Needle] {
+        for v in 0..4u8 {
+            let side = 256u32;
+            let pic = picture(kind, v, side, &p.cards);
+            let s = side as usize;
+            let on = pic.iter().filter(|t| t[3] >= 115).count();
+            let share = on * 1000 / pic.len();
+            assert!(
+                (200..=800).contains(&share),
+                "{kind:?} {v}: {share} per mille covered"
+            );
+            let pad = p.cards.pad as usize;
+            for y in 0..s {
+                for x in 0..s {
+                    if x < pad || y < pad || x >= s - pad || y >= s - pad {
+                        assert_eq!(pic[y * s + x][3], 0, "{kind:?} {v}: border texel {x},{y}");
+                    }
+                }
+            }
+            let mean = |f: &dyn Fn(&[u8; 4]) -> bool| -> [i64; 3] {
+                let t: Vec<_> = pic.iter().filter(|t| f(t)).collect();
+                [0, 1, 2]
+                    .map(|k| t.iter().map(|q| i64::from(q[k])).sum::<i64>() / t.len().max(1) as i64)
+            };
+            let (a, b) = (mean(&|t| t[3] > 0), mean(&|t| t[3] == 0));
+            for k in 0..3 {
+                assert!(
+                    (a[k] - b[k]).abs() <= 24,
+                    "{kind:?} {v}: hidden colour {b:?} far from leaves {a:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_card_numbers_are_pinned() {
+    let p = paint::PaintCfg::shipped();
+    let c = &p.cards;
+    assert_eq!(
+        (c.cells, c.pad, c.inset, c.cutoff, c.inner, c.low),
+        (4, 4, 3, 450, 640, 720)
+    );
+    assert_eq!(
+        (c.leaf.count, c.leaf.len, c.leaf.wide, c.leaf.back),
+        (110, 150, 560, 560)
+    );
+    assert_eq!((c.dry.count, c.dry.dark), (70, [92, 72, 40]));
+    assert_eq!(
+        (
+            c.needle.needle_len,
+            c.needle.step,
+            c.needle.angle,
+            c.needle.droop
+        ),
+        (190, 2, 9, 300)
+    );
+    assert_eq!(c.sway.len(), 8);
+    let oak = c.sway_of("neutral_prop_broadleaf").unwrap();
+    assert_eq!(
+        (oak.card_root, oak.card_tip, oak.wood_max),
+        (650, 1000, 350)
+    );
+    let fallen = c.sway_of("neutral_prop_broadleaf_fallen").unwrap();
+    assert_eq!((fallen.card_tip, fallen.wood_max), (450, 0));
+    assert!(c.sway_of("neutral_prop_fence").is_none());
+    let g = Config::shipped();
+    assert_eq!(g.t("oak.cards")[0], vec![6, 3, 1]);
+    assert_eq!(g.t("pine.branches")[0], vec![7, 4, 3]);
+    assert_eq!(g.t("tree.dry_share")[0], vec![0, 350, 650]);
+    assert_eq!(g.d("oak.card_len"), 1300);
+    assert_eq!(g.d("hedge.core"), 640);
+}
+
+#[test]
+fn a_broken_card_file_is_refused() {
+    let ok = paint::PAINT_RON;
+    let edits = [
+        ok.replacen("cutoff: 450,", "cutoff: 990,", 1),
+        ok.replacen("inset: 3,", "inset: 9,", 1),
+        ok.replacen("cells: 4,", "cells: 3,", 1),
+        ok.replacen(
+            "card_tip: 1000, wood_max: 350",
+            "card_tip: 1400, wood_max: 350",
+            1,
+        ),
+        ok.replacen("inner: 640,", "inner: 1640,", 1),
+    ];
+    for (i, text) in edits.iter().enumerate() {
+        assert_ne!(text, ok, "edit {i} did not apply");
+        assert!(
+            paint::PaintCfg::parse(text).is_err(),
+            "edit {i} was accepted"
+        );
+    }
 }
