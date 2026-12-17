@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sf_data::campaign::{Campaign, CampaignError, Interlude, roster_after};
+use sf_data::campaign::{Campaign, CampaignError, Interlude, roster_for};
 use sf_data::units::UnitDefs;
 
 fn root() -> PathBuf {
@@ -126,12 +126,24 @@ fn the_titles_and_unlocks_are_pinned() {
         .map(|m| m.unlocks.iter().map(String::as_str).collect())
         .collect();
     let want: [&[&str]; 10] = [
-        &["power_plant", "barracks"],
+        &[
+            "power_plant",
+            "barracks",
+            "refinery",
+            "rifleman",
+            "harvester",
+        ],
         &["engineer", "scout"],
-        &["repair_truck"],
+        &[
+            "vehicle_factory",
+            "light_tank",
+            "rocket_trooper",
+            "repair_truck",
+            "light_transport",
+        ],
         &["defence_tower"],
         &["decoy_emplacement"],
-        &["amphibious_transport"],
+        &["amphibious_transport", "shipyard"],
         &["sniper"],
         &["heavy_tank", "radar"],
         &["siege_artillery", "advanced_defences"],
@@ -146,10 +158,7 @@ fn the_titles_and_unlocks_are_pinned() {
             false, false, false, false, false, false, false, false, false, true
         ]
     );
-    assert_eq!(
-        c.start_roster,
-        ["construction_center", "refinery", "harvester", "rifleman"]
-    );
+    assert_eq!(c.start_roster, ["construction_center"]);
     let it: Vec<(&str, Option<&str>, Option<&str>)> = c
         .interludes
         .iter()
@@ -247,7 +256,7 @@ fn a_planned_unlock_is_not_checked_against_the_definitions() {
     c.missions[4].planned_unlocks.push("laser_cannon".into());
     check(&c).unwrap();
     // ... but it is never part of a roster, and it cannot also be an unlock.
-    assert!(!roster_after(&c, &UnitDefs::embedded(), 10).contains(&"laser_cannon".to_string()));
+    assert!(!roster_for(&c, &UnitDefs::embedded(), 9).contains(&"laser_cannon".to_string()));
     c.missions[4]
         .planned_unlocks
         .push("decoy_emplacement".into());
@@ -321,7 +330,7 @@ fn a_missing_interlude_script_is_refused() {
 
 #[test]
 fn a_mission_path_must_exist_and_load() {
-    // A real match file is a mission: accepted.
+    // A real match file is a mission: accepted. (A stand-in until F1 mission files exist.)
     let mut c = shipped();
     c.missions[0].mission = Some("assets/matches/m1.ron".into());
     check(&c).unwrap();
@@ -361,8 +370,11 @@ fn doubles_and_empty_names_are_refused() {
         "mission F1-M01 unlocks lists `barracks` twice"
     );
     let mut c = shipped();
-    c.start_roster.push("rifleman".into());
-    assert_eq!(parse_err(&c), "start_roster lists `rifleman` twice");
+    c.start_roster.push("construction_center".into());
+    assert_eq!(
+        parse_err(&c),
+        "start_roster lists `construction_center` twice"
+    );
     let mut c = shipped();
     c.missions[0].title = "  ".into();
     assert_eq!(parse_err(&c), "mission F1-M01 title is empty");
@@ -379,14 +391,9 @@ fn an_unknown_field_is_refused() {
 fn the_roster_grows_mission_by_mission() {
     let c = shipped();
     let defs = UnitDefs::embedded();
-    let start = roster_after(&c, &defs, 0);
+    // Unlocks apply during their mission: index 0 already holds M01's row.
     assert_eq!(
-        start,
-        ["construction_center", "harvester", "refinery", "rifleman"]
-    );
-    let after1 = roster_after(&c, &defs, 1);
-    assert_eq!(
-        after1,
+        roster_for(&c, &defs, 0),
         [
             "barracks",
             "construction_center",
@@ -396,10 +403,14 @@ fn the_roster_grows_mission_by_mission() {
             "rifleman"
         ]
     );
+    assert!(!roster_for(&c, &defs, 0).contains(&"engineer".to_string()));
+    assert!(roster_for(&c, &defs, 1).contains(&"engineer".to_string()));
+    assert!(!roster_for(&c, &defs, 6).contains(&"radar".to_string()));
+    assert!(roster_for(&c, &defs, 7).contains(&"radar".to_string()));
     // Sorted, without doubles, and each step only adds.
-    let mut previous = start;
+    let mut previous = Vec::new();
     for i in 0..=10 {
-        let r = roster_after(&c, &defs, i);
+        let r = roster_for(&c, &defs, i);
         let mut sorted = r.clone();
         sorted.sort();
         sorted.dedup();
@@ -413,7 +424,7 @@ fn the_roster_grows_mission_by_mission() {
 fn a_repeated_unlock_in_two_missions_is_listed_once() {
     let mut c = shipped();
     c.missions[1].unlocks.push("barracks".into());
-    let r = roster_after(&c, &UnitDefs::embedded(), 2);
+    let r = roster_for(&c, &UnitDefs::embedded(), 1);
     assert_eq!(r.iter().filter(|k| *k == "barracks").count(), 1);
 }
 
@@ -421,12 +432,12 @@ fn a_repeated_unlock_in_two_missions_is_listed_once() {
 fn the_full_roster_flag_gives_every_kind_of_the_faction() {
     let c = shipped();
     let defs = UnitDefs::embedded();
-    // Before the flag's mission is won, no full roster.
-    let at_last = roster_after(&c, &defs, 9);
-    assert!(!at_last.contains(&"light_tank".to_string()));
+    // Before the flag's mission, no full roster.
+    let at_last = roster_for(&c, &defs, 8);
+    assert!(!at_last.contains(&"ore_silo".to_string()));
     assert!(at_last.contains(&"siege_artillery".to_string()));
-    // After it: every Meridian kind (and no Veyran-only or neutral kind).
-    let all = roster_after(&c, &defs, 10);
+    // From the flag's mission on: every Meridian kind (and no Veyran-only or neutral kind).
+    let all = roster_for(&c, &defs, 9);
     let want: Vec<String> = {
         let mut v: Vec<String> = defs
             .units()
@@ -438,10 +449,222 @@ fn the_full_roster_flag_gives_every_kind_of_the_faction() {
         v
     };
     assert_eq!(all, want);
-    assert!(all.contains(&"light_tank".to_string()));
+    assert!(all.contains(&"ore_silo".to_string()));
     assert!(all.contains(&"sniper".to_string()));
     assert!(!all.contains(&"medic".to_string()));
     assert!(!all.contains(&"civilian".to_string()));
     // An index past the end is the same as the end.
-    assert_eq!(roster_after(&c, &defs, 99), all);
+    assert_eq!(roster_for(&c, &defs, 99), all);
+}
+
+// ---- the table of content/units.md --------------------------------------------------------------
+
+/// The campaign mission after which `content/units.md` unlocks each buildable structure; the same numbers
+/// as `UNLOCKED_AFTER` in `tests/buildings.rs` (kept in step by `the_table_is_the_one_of_buildings_rs`).
+const UNLOCKED_AFTER: &[(&str, usize)] = &[
+    ("power_plant", 1),
+    ("barracks", 1),
+    ("refinery", 1),
+    ("vehicle_factory", 3),
+    ("defence_tower", 4),
+    ("fortified_bunker", 4),
+    ("decoy_emplacement", 5),
+    ("shipyard", 6),
+    ("radar", 8),
+    ("advanced_defences", 9),
+];
+
+fn mission_of(c: &Campaign, kind: &str) -> Option<usize> {
+    c.missions
+        .iter()
+        .position(|m| m.unlocks.iter().any(|k| k == kind))
+        .map(|i| i + 1)
+}
+
+#[test]
+fn the_table_is_the_one_of_buildings_rs() {
+    let text = std::fs::read_to_string(root().join("crates/sf_data/tests/buildings.rs")).unwrap();
+    let start = text.find("const UNLOCKED_AFTER").unwrap();
+    let block = &text[start..text[start..].find("];").unwrap() + start];
+    let mut theirs: Vec<(String, usize)> = Vec::new();
+    for line in block.lines().filter(|l| l.trim_start().starts_with("(\"")) {
+        let inner = line.trim().trim_start_matches('(').trim_end_matches("),");
+        let (id, n) = inner.split_once(',').unwrap();
+        theirs.push((id.trim_matches('"').to_string(), n.trim().parse().unwrap()));
+    }
+    let ours: Vec<(String, usize)> = UNLOCKED_AFTER
+        .iter()
+        .map(|&(k, n)| (k.to_string(), n))
+        .collect();
+    assert_eq!(theirs, ours);
+}
+
+#[test]
+fn f1_unlocks_the_structures_of_the_tech_tree_at_the_right_mission() {
+    let c = shipped();
+    let defs = UnitDefs::embedded();
+    let table_has = |k: &str| UNLOCKED_AFTER.iter().any(|(i, _)| *i == k);
+    for &(kind, n) in UNLOCKED_AFTER {
+        let open_to_us = defs.unit(kind).unwrap().factions.contains(&c.faction);
+        if open_to_us {
+            assert_eq!(mission_of(&c, kind), Some(n), "{kind}");
+        } else {
+            assert_eq!(mission_of(&c, kind), None, "{kind} is not a Meridian kind");
+        }
+    }
+    // Every structure F1 unlocks before M10 is in the table.
+    for (i, m) in c.missions.iter().enumerate().take(9) {
+        for k in &m.unlocks {
+            let def = defs.unit(k).unwrap();
+            if def.category == sf_data::units::Category::Structure {
+                assert!(
+                    table_has(k),
+                    "M{:02}: structure {k} is not in the table",
+                    i + 1
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn every_unlocked_kind_has_its_prerequisites_in_the_same_roster() {
+    let c = shipped();
+    let defs = UnitDefs::embedded();
+    for i in 0..c.missions.len() {
+        let roster = roster_for(&c, &defs, i);
+        for k in &roster {
+            let def = defs.unit(k).unwrap();
+            let mut needs: Vec<&String> = def.requires.iter().collect();
+            if let Some(b) = &def.building {
+                needs.extend(b.requires.iter());
+            }
+            for r in needs {
+                assert!(
+                    roster.contains(r),
+                    "M{:02}: {k} needs {r}, which is not buildable then",
+                    i + 1
+                );
+            }
+        }
+    }
+}
+
+// ---- every check has its own message ------------------------------------------------------------
+
+#[test]
+fn the_limits_are_refused() {
+    let mut c = shipped();
+    let m = c.missions[0].clone();
+    c.missions = vec![m; 100];
+    assert_eq!(parse_err(&c), "more than 99 missions");
+    let mut c = shipped();
+    let it = c.interludes[0].clone();
+    c.interludes = vec![it; 65];
+    assert_eq!(parse_err(&c), "more than 64 interludes");
+    let mut c = shipped();
+    c.title = "x".repeat(81);
+    assert_eq!(parse_err(&c), "campaign title is longer than 80 characters");
+    let mut c = shipped();
+    c.missions[0].title = "x".repeat(81);
+    assert_eq!(
+        parse_err(&c),
+        "mission F1-M01 title is longer than 80 characters"
+    );
+}
+
+#[test]
+fn faction_id_and_title_of_the_campaign_are_checked() {
+    let mut c = shipped();
+    c.faction = sf_data::units::Faction::Neutral;
+    assert_eq!(parse_err(&c), "faction must be Meridian or Veyran");
+    let mut c = shipped();
+    c.id = String::new();
+    assert_eq!(parse_err(&c), "campaign id is empty");
+    let mut c = shipped();
+    c.title = " ".into();
+    assert_eq!(parse_err(&c), "campaign title is empty");
+}
+
+#[test]
+fn name_lists_are_checked() {
+    let mut c = shipped();
+    c.missions[0].unlocks.push(String::new());
+    assert_eq!(parse_err(&c), "mission F1-M01 unlocks has an empty name");
+    let mut c = shipped();
+    c.missions[0].planned_unlocks = vec!["x".into(), "x".into()];
+    assert_eq!(
+        parse_err(&c),
+        "mission F1-M01 planned_unlocks lists `x` twice"
+    );
+    let mut c = shipped();
+    c.interludes[0].title = String::new();
+    assert_eq!(parse_err(&c), "interlude 0 title is empty");
+}
+
+#[test]
+fn the_path_rules_each_have_a_message() {
+    let rule = |what: &str, p: &str| {
+        format!("{what} `{p}` must be a relative path under the root without `..`")
+    };
+    for bad in ["", "/etc/x", "a\\b", "a/../b"] {
+        let mut c = shipped();
+        c.missions[1].briefing = bad.into();
+        assert_eq!(
+            parse_err(&c),
+            rule("mission F1-M02 briefing", bad),
+            "{bad:?}"
+        );
+        let mut c = shipped();
+        c.missions[1].mission = Some(bad.into());
+        assert_eq!(
+            parse_err(&c),
+            rule("mission F1-M02 mission file", bad),
+            "{bad:?}"
+        );
+        let mut c = shipped();
+        c.interludes[0].script = Some(bad.into());
+        assert_eq!(
+            parse_err(&c),
+            rule("interlude `The Missing Manifest` script", bad),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn a_start_roster_kind_of_another_faction_is_refused() {
+    let mut c = shipped();
+    c.start_roster.push("medic".into());
+    assert_eq!(
+        message(check(&c)),
+        "start_roster: kind `medic` is not open to Meridian"
+    );
+}
+
+#[test]
+fn an_unknown_field_is_refused_with_its_name() {
+    let text = std::fs::read_to_string(root().join("assets/campaigns/f1.ron")).unwrap();
+    let top = text.replacen("faction: Meridian,", "faction: Meridian, choices: [],", 1);
+    let e = Campaign::from_ron(&top).unwrap_err().0;
+    assert!(
+        e.contains("Unexpected field named `choices` in `Campaign`"),
+        "{e}"
+    );
+    let mission = text.replacen("mission: None,", "mission: None, branch: 1,", 1);
+    let e = Campaign::from_ron(&mission).unwrap_err().0;
+    assert!(
+        e.contains("Unexpected field named `branch` in `CampaignMission`"),
+        "{e}"
+    );
+    let interlude = text.replacen(
+        "(title: \"Waterline\",",
+        "(title: \"Waterline\", mood: 1,",
+        1,
+    );
+    let e = Campaign::from_ron(&interlude).unwrap_err().0;
+    assert!(
+        e.contains("Unexpected field named `mood` in `Interlude`"),
+        "{e}"
+    );
 }

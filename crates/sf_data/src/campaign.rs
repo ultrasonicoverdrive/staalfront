@@ -2,7 +2,7 @@
 //! the story interludes between them.
 //!
 //! This is the data side only, like WP10.1a was for the mission file: the format, the loader, the checks and
-//! [`roster_after`]. The campaign menu, the progress save and playing the missions in order are WP10.5b.
+//! [`roster_for`]. The campaign menu, the progress save and playing the missions in order are WP10.5b.
 //! There are no choices between branches in v1: a campaign is a list in the order it is played (a `choices`
 //! field may come later). See `docs/rules/campaign.md`.
 //!
@@ -64,7 +64,7 @@ pub struct CampaignMission {
     pub mission: Option<String>,
     /// The briefing script (Fountain), relative to the root.
     pub briefing: String,
-    /// Kinds (units and structures) that become buildable after winning this mission. Each must exist in the
+    /// Kinds (units and structures) that become buildable **during** this mission (and stay so). Each must exist in the
     /// unit definitions and be open to the campaign's faction.
     #[serde(default)]
     pub unlocks: Vec<String>,
@@ -72,7 +72,7 @@ pub struct CampaignMission {
     /// definitions; never part of a roster.
     #[serde(default)]
     pub planned_unlocks: Vec<String>,
-    /// After winning this mission every kind of the faction is buildable ("full roster").
+    /// From this mission on every kind of the faction is buildable ("full roster").
     #[serde(default)]
     pub full_roster: bool,
 }
@@ -104,11 +104,11 @@ pub struct Campaign {
     pub faction: Faction,
     /// The campaign's title.
     pub title: String,
-    /// The kinds buildable in the first mission before any unlock.
+    /// The kinds buildable before any mission's unlocks (only the base structure).
     pub start_roster: Vec<String>,
     /// The missions, in the order they are played.
     pub missions: Vec<CampaignMission>,
-    /// The story interludes.
+    /// The story interludes. Several at one mission play in file order.
     #[serde(default)]
     pub interludes: Vec<Interlude>,
 }
@@ -329,14 +329,15 @@ fn no_doubles(what: &str, list: &[String]) -> Result<(), CampaignError> {
     Ok(())
 }
 
-/// The kinds buildable in the mission at `index` (0 is the first): the start roster plus every unlock of
-/// the missions before it, sorted and without doubles. If a mission before `index` has `full_roster`, every
-/// kind in `defs` that is open to the campaign's faction. An `index` past the last mission gives the roster
-/// after the whole campaign.
-pub fn roster_after(campaign: &Campaign, defs: &UnitDefs, index: usize) -> Vec<String> {
-    let before = &campaign.missions[..index.min(campaign.missions.len())];
+/// The kinds the player may build **during** the mission at `index` (0 is the first): the start roster plus
+/// the unlocks of the missions `0..=index`, sorted and without doubles (the rule of `content/units.md`:
+/// "unlocks listed for a mission apply during that mission"). If one of those missions has `full_roster`,
+/// every kind in `defs` that is open to the campaign's faction (neutral roles and the other faction's roles
+/// are not in it). An `index` past the last mission gives the roster of the whole campaign.
+pub fn roster_for(campaign: &Campaign, defs: &UnitDefs, index: usize) -> Vec<String> {
+    let upto = index.saturating_add(1).min(campaign.missions.len());
     let mut roster: BTreeSet<String> = campaign.start_roster.iter().cloned().collect();
-    for m in before {
+    for m in &campaign.missions[..upto] {
         roster.extend(m.unlocks.iter().cloned());
         if m.full_roster {
             roster.extend(
