@@ -189,7 +189,28 @@ impl Model {
         self.with_texture(material, side, rgba, 0.0)
     }
 
+    /// [`Model::masked_bytes`] with the material written `alphaMode` `MASK` (cutout foliage,
+    /// WP11.11g): the same alpha, but it is coverage, not a team mask.
+    pub fn cutout_bytes(&self, material: usize, side: u32, period: u32, masked: u32) -> Vec<u8> {
+        let rgba: Vec<u8> = (0..side * side)
+            .flat_map(|i| {
+                if i % side % period < masked {
+                    [90, 100, 160, 0]
+                } else {
+                    [90, 100, 160, 255]
+                }
+            })
+            .collect();
+        let mut scene = self.textured_scene(material, side, rgba, 0.0);
+        scene.masks.push((material, None));
+        writer::write(&scene)
+    }
+
     fn with_texture(&self, material: usize, side: u32, rgba: Vec<u8>, u_shift: f32) -> Vec<u8> {
+        writer::write(&self.textured_scene(material, side, rgba, u_shift))
+    }
+
+    fn textured_scene(&self, material: usize, side: u32, rgba: Vec<u8>, u_shift: f32) -> Scene {
         let mut scene = self.scene();
         scene.images.push(writer::Image::Embedded {
             bytes: sf_render::texture::encode_png(side, side, &rgba),
@@ -208,7 +229,7 @@ impl Model {
                 );
             }
         }
-        writer::write(&scene)
+        scene
     }
 
     pub fn part_mut(&mut self, lod: usize, name: &str) -> &mut Part {
