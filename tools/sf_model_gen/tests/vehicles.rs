@@ -22,8 +22,8 @@ const PINS: [(&str, usize, u64); 16] = [
         0xfe3a_0206_bf8c_8a76,
     ),
     ("meridian_harvester", 745_036, 0xf688_7e56_1307_d59a),
-    ("meridian_heavy_tank", 784_156, 0xa327_2a65_31a2_dd68),
-    ("meridian_light_tank", 738_876, 0x3eac_d243_0c93_fc43),
+    ("meridian_heavy_tank", 781_132, 0xb303_215c_76dc_3776),
+    ("meridian_light_tank", 738_896, 0x70df_64fa_6ea6_41b9),
     ("meridian_light_transport", 386_068, 0xa7be_67d5_f531_a3b6),
     ("meridian_repair_truck", 445_620, 0xfe79_b0c4_e466_2619),
     ("meridian_siege_artillery", 806_032, 0x55d4_5f66_d0a1_1589),
@@ -31,8 +31,8 @@ const PINS: [(&str, usize, u64); 16] = [
     ("neutral_supply_truck", 506_916, 0x11fa_a8ae_d383_cd15),
     ("veyran_gunboat", 1_014_828, 0x05a1_5d4a_4cbd_5b32),
     ("veyran_harvester", 686_100, 0x2a94_a5c4_9e75_3614),
-    ("veyran_heavy_tank", 799_184, 0xfa7a_46d6_bc13_9d51),
-    ("veyran_light_tank", 733_336, 0xa77f_ff80_6f35_383e),
+    ("veyran_heavy_tank", 800_028, 0x5837_23a9_dde1_e305),
+    ("veyran_light_tank", 733_872, 0x2a88_42cc_fb43_4a3f),
     ("veyran_repair_truck", 429_492, 0x937c_fedb_0f9c_a711),
     ("veyran_siege_artillery", 783_272, 0x323a_484a_bb20_d908),
     ("veyran_transport_truck", 422_712, 0x18b2_54b4_1ee4_f92b),
@@ -177,6 +177,7 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
             None => sf_model_gen::v6::tracked::parts_of(stem)
                 .map(|(kind, style)| sf_model_gen::v6::tracked::model(kind, style)),
         };
+        let is_kit = kit_model.is_some();
         let want = match kit_model {
             Some(m) => m
                 .triangles()
@@ -201,6 +202,14 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
         );
         if let Some(top) = f.mask_top_share.iter().flatten().copied().reduce(f64::max) {
             assert!(top <= 0.40, "{stem}: {top}");
+        }
+        // G-C1 (gate change of 17-12-2026, `docs/art-style.md`): the team mask of a kit vehicle is 10-18 % of the
+        // top-down view of LOD0, measured on the shipped file (the painted mask, grown into its border), not on
+        // the unpainted `team` geometry.
+        if is_kit {
+            let top = f.mask_top_share[0].unwrap_or_else(|| panic!("{stem}: LOD0 seen from above"));
+            println!("{stem}: team mask {top:.3} of the top-down view of LOD0");
+            assert!((0.10..=0.18).contains(&top), "{stem}: {top}");
         }
     }
 }
