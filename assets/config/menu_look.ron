@@ -151,6 +151,7 @@
             (action: OrderScatter, label: "Scatter"),
             (action: OrderHold, label: "Hold position"),
             (action: OrderAttackMove, label: "Attack-move (hold)"),
+            (action: OrderForceFire, label: "Force fire on ground or prop (hold)"),
             (action: OrderQueue, label: "Queue orders (hold)"),
         ]),
         (title: "Building and production", rows: [

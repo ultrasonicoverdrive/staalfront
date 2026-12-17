@@ -1,0 +1,17 @@
+// The props of the scenario `props_force_fire` (WP11.14k). Index: what it is for.
+(
+    props: [
+        // 0: a pine that the light tank force-fires at (a cannon does 80 percent of 35 a shot to it).
+        (def: "pine", cell: (70, 84)),
+        // 1: a hedge that the siege gun force-fires at (one shell fells it).
+        (def: "hedge", cell: (70, 90)),
+        // 2: a fence that the rifleman force-fires at (a bullet does 40 percent of 6 a shot).
+        (def: "fence", cell: (68, 78)),
+        // 3: a large rock (indestructible): an order at it is refused.
+        (def: "rock_large", cell: (72, 86)),
+        // 4: a sapling that the siege gun shells with a ground order at its cell, from tick 100.
+        (def: "sapling", cell: (66, 92)),
+        // 5: a pine out of everyone's way, never ordered at: it must stay as it is.
+        (def: "pine", cell: (60, 70)),
+    ],
+)

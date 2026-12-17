@@ -12,7 +12,6 @@ use super::*;
 use crate::destruction::{DestructionConfig, Tally, WreckKind};
 use crate::movement::{ClassCosts, Cost, MovementTable};
 use crate::orders::{GuardTarget, Order};
-use crate::projectiles::Target;
 use crate::targeting::TargetingConfig;
 use crate::terrain::{Terrain, TerrainDef, TerrainFlags, TerrainId};
 use crate::units::{Footprint, UnitStats, UnitTable};
@@ -770,15 +769,27 @@ fn corruptions() -> Vec<Case> {
             let i = of_kind(w, RIFLE);
             w.entities.kills[i] = 900;
         }),
+        // Force fire (WP11.14k): an order at a prop where there are none (sweep K3, in place of the straight
+        // shell with a point target, which force fire made legal).
+        (
+            "an attack on a prop in a world without props",
+            Need::Early,
+            |w| {
+                // Queued behind its current order, so the engagement stays as it is.
+                let i = of_kind(w, RIFLE);
+                assert!(w.entities.queue[i].push_back(Order::AttackProp {
+                    index: 0,
+                    at: p(3, 3),
+                    edge: Fx::ZERO,
+                }));
+            },
+        ),
         // Projectiles.
         (SHOT, Need::Shot(ProjectileKind::Straight), |w| {
             shell_mut(w, ProjectileKind::Straight).weapon = 99
         }),
         (SHOT, Need::Shot(ProjectileKind::Straight), |w| {
             shell_mut(w, ProjectileKind::Straight).weapon = GUN
-        }),
-        (SHOT, Need::Shot(ProjectileKind::Straight), |w| {
-            shell_mut(w, ProjectileKind::Straight).target = Target::Point;
         }),
         (SHOT, Need::Shot(ProjectileKind::Arc), |w| {
             shell_mut(w, ProjectileKind::Arc).aim = p(65, 3)

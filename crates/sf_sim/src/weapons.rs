@@ -618,6 +618,9 @@ pub struct Shot {
     /// (WP5.5) must not be read from it**, nor from the order of [`Shot`]s or [`Impact`]s in a tick, which
     /// follows the slots. Credit has to be settled from the set of the tick's hits.
     pub hp_after: u32,
+    /// Where it was aimed when it was a force-fire shot at the ground or at a prop (WP11.14k): then `target` is the
+    /// attacker itself and `hp_after` its own hit points. `None` for a shot at an entity.
+    pub point: Option<Vec2>,
 }
 
 /// A projectile that went off: where, why, and the entity it counted as a direct hit on, if any.
@@ -927,6 +930,9 @@ struct Hit {
     /// The direct victim's slot.
     victim: Option<usize>,
     kind: HitKind,
+    /// It was aimed at a point (force fire, WP11.14k): a prop under that point takes the weapon's damage even
+    /// without a splash.
+    point: bool,
 }
 
 /// What a hit did, for the reports: the damage to the direct victim after the armor, and how many others
@@ -1077,6 +1083,7 @@ pub(crate) fn update_all(
                 at: burst.at,
                 victim: burst.victim,
                 kind: HitKind::Projectile(burst.cause),
+                point: p.target == projectiles::Target::Point,
             });
         }
     }
@@ -1098,6 +1105,7 @@ pub(crate) fn update_all(
         // The victim of an attack order, or the target the unit chose itself (WP5.4, `Pursue`). A unit
         // that chose its target does not fire a weapon that does nothing to it (zero percent in the
         // armor table); an attack order fires all weapons that can reach, as before.
+        let forced = e.order[i].force_aim();
         let (victim, chosen) = match e.order[i] {
             Order::Attack(id) => (live_slot(e, id).filter(|&j| j != i), false),
             Order::Pursue(id) => (live_slot(e, id).filter(|&j| j != i), true),
@@ -1119,6 +1127,58 @@ pub(crate) fn update_all(
             let state = &mut e.weapon[i][s];
             state.wait = state.wait.saturating_sub(1);
             if state.wait > 0 {
+                continue;
+            }
+            // Force fire at the ground or a prop (WP11.14k): a point, not an entity.
+            if let Some((aim, edge)) = forced {
+                let pointing = pointing_of(e, i, weapon);
+                if !can_fire_at(e.pos[i], aim, edge, pointing, weapon) {
+                    let state = &mut e.weapon[i][s];
+                    if state.burst_left > 0 {
+                        state.burst_left = 0;
+                        state.wait = weapon.tail_ticks();
+                    }
+                    continue;
+                }
+                let state = &mut e.weapon[i][s];
+                let left = if state.burst_left > 0 {
+                    state.burst_left
+                } else {
+                    weapon.burst
+                };
+                let remaining = left - 1;
+                state.burst_left = remaining;
+                state.wait = if remaining > 0 {
+                    weapon.burst_delay_ticks
+                } else {
+                    weapon.tail_ticks()
+                };
+                let owner = EntityId::new(i as u32, e.generation[i]);
+                if weapon.projectile == ProjectileKind::Instant {
+                    hits.push(Hit {
+                        weapon: at as usize,
+                        owner,
+                        player: e.owner[i],
+                        at: aim,
+                        victim: None,
+                        kind: HitKind::Instant,
+                        point: true,
+                    });
+                } else {
+                    launches.push(projectiles::launch_at_point(
+                        weapon, owner, e.owner[i], e.pos[i], pointing, aim,
+                    ));
+                }
+                shots.push(Shot {
+                    tick,
+                    attacker: owner,
+                    target: owner,
+                    weapon: weapon.kind,
+                    slot: s as u8,
+                    damage: weapon.damage,
+                    hp_after: 0,
+                    point: Some(aim),
+                });
                 continue;
             }
             let Some(j) = victim.filter(|&j| {
@@ -1163,6 +1223,7 @@ pub(crate) fn update_all(
                     at: e.pos[j],
                     victim: Some(j),
                     kind: HitKind::Instant,
+                    point: false,
                 });
             } else {
                 let pointing = match weapon.mount {
@@ -1181,6 +1242,7 @@ pub(crate) fn update_all(
                 slot: s as u8,
                 damage: weapon.damage,
                 hp_after: 0,
+                point: None,
             });
         }
     }
@@ -1228,6 +1290,19 @@ pub(crate) fn update_all(
                     damage_type: w.damage_type,
                     radius: w.splash_radius,
                     inner: w.splash_inner,
+                    shooter: hit.owner,
+                    player: hit.player,
+                });
+            }
+            // A shot aimed at a point that went off there hurts a prop under it even without a splash
+            // (WP11.14k): a small circle of the size of a projectile, at full strength.
+            else if hit.point && !matches!(hit.kind, HitKind::Projectile(ImpactCause::Fuse)) {
+                splashes.push(crate::props::SplashPoint {
+                    at: hit.at,
+                    damage: w.damage,
+                    damage_type: w.damage_type,
+                    radius: projectiles::HIT_SLACK,
+                    inner: projectiles::HIT_SLACK,
                     shooter: hit.owner,
                     player: hit.player,
                 });
@@ -1313,6 +1388,33 @@ fn can_fire(e: &Entities, units: &UnitTable, i: usize, j: usize, w: &WeaponStats
     let pointing = match w.mount {
         Mount::Hull => e.facing[i],
         Mount::Turret => e.turret[i],
+    };
+    pointing.abs_diff(wanted) <= w.fire_arc
+}
+
+/// The way the weapon of unit `i` points: the hull for a hull mount, the turret otherwise.
+fn pointing_of(e: &Entities, i: usize, w: &WeaponStats) -> sf_math::Facing {
+    match w.mount {
+        Mount::Hull => e.facing[i],
+        Mount::Turret => e.turret[i],
+    }
+}
+
+/// Whether a weapon at `from`, pointing along `pointing`, may fire at the point `aim` whose edge is `edge`
+/// (zero for the ground, half the footprint for a prop; WP11.14k): in reach and aimed, as [`can_fire`].
+fn can_fire_at(
+    from: Vec2,
+    aim: Vec2,
+    edge: Fx,
+    pointing: sf_math::Facing,
+    w: &WeaponStats,
+) -> bool {
+    let between = aim - from;
+    if !in_reach(w, between.length_squared(), edge) {
+        return false;
+    }
+    let Some(wanted) = between.facing() else {
+        return true;
     };
     pointing.abs_diff(wanted) <= w.fire_arc
 }

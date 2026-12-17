@@ -214,6 +214,7 @@ Every key is an action in `assets/config/input.ron` (rebindable). New in this wo
 | Action | Default | |
 |---|---|---|
 | `OrderAttackMove` | F, held | a right-click on the ground attack-moves instead of moving (row 8) |
+| `OrderForceFire` | ctrl, held | WP11.14k, row F below |
 
 A is the camera's pan left, so it could not be the attack-move key; F is free and near the
 camera keys. It is a **held modifier** like shift, not a key that arms the next click, so the
@@ -257,3 +258,14 @@ every zoom. I was the first wish but is `ProduceCycle`.
 * `crates/sf_engine/src/input.rs`: `Edges`, and the attack-move binding.
 * `tools/sf_icon_gen/src/cursors.rs`: determinism, outline, borders, hotspots and that the
   committed files are what the generator writes.
+
+## Force fire (WP11.14k)
+
+Row F stands between row 4 and row 5: with the `OrderForceFire` modifier (ctrl, held) and at least one armed unit that can take an order selected, the mouse
+over **anything but an enemy** on the map (row 4 still answers Attack over an enemy; own units are no guard target while ctrl is held; water, rock and every ground a
+unit cannot enter count, a shell crosses them) shows **ForceFireProp** over a standing prop that can be hurt (`PropBook::prop_at`, found by
+`Hover::look_up_prop` only while ctrl is held) and **ForceFire** over everything else. A right-click gives `AttackProp(index)` and `AttackGround(point)`;
+queue (shift) queues them. No point under the mouse (the sky): Select, as before. With nothing armed selected the modifier changes nothing. Pictures: `force_fire.png`
+and `force_fire_prop.png` (yellow crosshair with a red square; the second with orange corners), written by `sf_icon_gen --cursors`. Tests: `cursor/tests.rs`
+(`force_fire_wins_over_guard_and_the_terrain_but_not_over_attacking_an_enemy`, and the two sweeps now cover the modifier and a hover with a prop),
+`crates/sf_game/tests/force_fire.rs`.

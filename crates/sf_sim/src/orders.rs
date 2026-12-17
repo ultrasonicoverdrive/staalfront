@@ -195,9 +195,35 @@ pub enum Order {
     /// that a player cannot. The order the unit had is kept in its engagement and begun again when this
     /// one ends.
     Pursue(EntityId),
+    /// Force fire on the ground (WP11.14k): go until the point is within the first weapon's reach, face it and
+    /// fire every weapon that reaches at it, again and again. A point on the map, in cells. It never ends by
+    /// itself (like a hold): a new order or a stop does. Units never choose it.
+    AttackGround(Vec2),
+    /// Force fire on a prop (WP11.14k, `docs/rules/props.md`): what an `AttackGround` does at the middle `at` of the
+    /// footprint of prop `index`, with the reach measured to `edge` (half the longer side of the footprint) the way
+    /// an attack on a structure measures it. Ends when the prop has fallen. The world fills `at` and `edge` from
+    /// the prop when the command runs; they are part of the order so that walking and firing need no props.
+    AttackProp {
+        /// The prop: its place in the props file.
+        index: u32,
+        /// The middle of its footprint, in cells.
+        at: Vec2,
+        /// Half the longer side of its footprint, in cells.
+        edge: Fx,
+    },
 }
 
 impl Order {
+    /// The point a force-fire order shoots at and the reach added to the weapon's for it; `None` for every
+    /// other order.
+    pub(crate) fn force_aim(self) -> Option<(Vec2, Fx)> {
+        match self {
+            Order::AttackGround(p) => Some((p, Fx::ZERO)),
+            Order::AttackProp { at, edge, .. } => Some((at, edge)),
+            _ => None,
+        }
+    }
+
     /// Writes the order into a hash: a tag, then its fields. Stable.
     pub(crate) fn write_hash(self, h: &mut sf_math::hash::Fnv1a64) {
         match self {
@@ -230,6 +256,16 @@ impl Order {
                 h.write_u8(8);
                 h.write_u32(id.index());
                 h.write_u32(id.generation());
+            }
+            Order::AttackGround(p) => {
+                h.write_u8(9);
+                h.write_vec2(p);
+            }
+            Order::AttackProp { index, at, edge } => {
+                h.write_u8(10);
+                h.write_u32(index);
+                h.write_vec2(at);
+                h.write_fx(edge);
             }
         }
     }
@@ -322,6 +358,8 @@ pub fn scatter_offset(id: EntityId, tick: Tick) -> Vec2 {
 pub(crate) fn destination_of(e: &Entities, i: usize) -> Option<Vec2> {
     match e.order[i] {
         Order::Move(p) | Order::AttackMove(p) | Order::Guard(GuardTarget::Point(p)) => Some(p),
+        Order::AttackGround(p) => Some(p),
+        Order::AttackProp { at, .. } => Some(at),
         Order::Attack(id) | Order::Guard(GuardTarget::Entity(id)) => {
             live_slot(e, id).map(|j| e.pos[j])
         }
@@ -720,6 +758,29 @@ pub(crate) fn run(
                 e.turn_carry[i] = carry;
             }
         }
+        Order::AttackGround(_) | Order::AttackProp { .. } => {
+            let Some((at, edge)) = e.order[i].force_aim() else {
+                return;
+            };
+            let reach = weapon_range_of(e, i, units) + edge;
+            if go_to(e, i, at, reach, m, ground, path)
+                && let Some(wanted) = (at - e.pos[i]).facing()
+                && !turret::has_turret(e, i, units)
+            {
+                let turning = m
+                    .class
+                    .map_or(Turning::LEGACY, |class| ground.movement.turning(class));
+                let (facing, carry) = turning::turn_in_place(
+                    &turning,
+                    e.facing[i],
+                    e.turn_carry[i],
+                    wanted,
+                    m.turn_per_tick,
+                );
+                e.facing[i] = facing;
+                e.turn_carry[i] = carry;
+            }
+        }
         Order::Pursue(victim) => {
             let Some(j) = live_slot(e, victim) else {
                 targeting::end_engagement(e, i, tick, bounds);
@@ -763,6 +824,17 @@ impl OrderQueue {
     /// Empties the ring.
     pub(crate) fn clear_all(&mut self) {
         *self = OrderQueue::EMPTY;
+    }
+
+    /// Keeps only the orders for which `keep` is true, in their order (WP11.14k: force fire at a prop that fell).
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(Order) -> bool) {
+        let mut kept = OrderQueue::EMPTY;
+        for o in self.iter() {
+            if keep(o) {
+                kept.push_back(o);
+            }
+        }
+        *self = kept;
     }
 }
 

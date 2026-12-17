@@ -237,7 +237,12 @@ pub fn record(world: &World, out: &mut Vec<FxEvent>) -> u64 {
             shooter: shot.attacker.index(),
         });
         if weapon.projectile == ProjectileKind::Instant {
-            match origin_of(world, shot.target) {
+            // A force-fire shot (WP11.14k) is at a point: the impact is there, not at the shooter.
+            let hit_at = match shot.point {
+                Some(p) => Some(vec2_cells_to_metres(p)),
+                None => origin_of(world, shot.target).map(|o| o.pos),
+            };
+            match hit_at {
                 Some(at) => out.push(FxEvent {
                     tick: shot.tick.0,
                     kind: FxKind::Impact {
@@ -247,7 +252,7 @@ pub fn record(world: &World, out: &mut Vec<FxEvent>) -> u64 {
                     },
                     weapon: shot.weapon,
                     player: from.player,
-                    pos: at.pos,
+                    pos: at,
                     facing: 0,
                     size: 0.0,
                     shooter: NO_SHOOTER,

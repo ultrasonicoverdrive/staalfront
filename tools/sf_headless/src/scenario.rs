@@ -762,6 +762,27 @@ pub enum Action {
         #[serde(default)]
         queued: bool,
     },
+    /// `Command::Order` with `Order::AttackGround` (WP11.14k): force fire at the middle of the cell `target`.
+    OrderAttackGround {
+        /// The units.
+        ids: Vec<IdSpec>,
+        /// The cell `(x, y)`, inside the map.
+        target: (i32, i32),
+        /// Append to the queue instead of replacing the orders.
+        #[serde(default)]
+        queued: bool,
+    },
+    /// `Command::Order` with `Order::AttackProp` (WP11.14k): force fire at the prop `prop` (its place in the props
+    /// file). The world gives the order its aim; a prop that is gone or cannot be hurt makes the command do nothing.
+    OrderAttackProp {
+        /// The units.
+        ids: Vec<IdSpec>,
+        /// The prop, by its index.
+        prop: u32,
+        /// Append to the queue instead of replacing the orders.
+        #[serde(default)]
+        queued: bool,
+    },
     /// `Command::Order` with `Order::AttackMove`: go to the middle of `target`,
     /// engaging on the way (the engaging is phase 5).
     OrderAttackMove {
@@ -1809,6 +1830,7 @@ impl Scenario {
                 }
                 Action::OrderMove { ids, target, .. }
                 | Action::OrderAttackMove { ids, target, .. }
+                | Action::OrderAttackGround { ids, target, .. }
                 | Action::OrderGuardPoint { ids, target, .. } => {
                     id_problems(&at, ids, &mut p);
                     if map_ok
@@ -1822,6 +1844,9 @@ impl Scenario {
                             target.0, target.1
                         ));
                     }
+                }
+                Action::OrderAttackProp { ids, .. } => {
+                    id_problems(&at, ids, &mut p);
                 }
                 Action::OrderAttack { ids, target, .. }
                 | Action::OrderGuardEntity { ids, target, .. } => {
@@ -2243,6 +2268,23 @@ impl Scenario {
                     queued,
                 } => {
                     let order = Order::AttackMove(cell_middle(*target));
+                    schedule_order(&mut world, tick, player, ids, order, *queued)?;
+                }
+                Action::OrderAttackGround {
+                    ids,
+                    target,
+                    queued,
+                } => {
+                    let order = Order::AttackGround(cell_middle(*target));
+                    schedule_order(&mut world, tick, player, ids, order, *queued)?;
+                }
+                Action::OrderAttackProp { ids, prop, queued } => {
+                    // The aim is the world's to fill in; the sender's is ignored.
+                    let order = Order::AttackProp {
+                        index: *prop,
+                        at: Vec2::ZERO,
+                        edge: Fx::ZERO,
+                    };
                     schedule_order(&mut world, tick, player, ids, order, *queued)?;
                 }
                 Action::OrderAttack {

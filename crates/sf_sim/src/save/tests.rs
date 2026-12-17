@@ -803,7 +803,7 @@ fn corruptions() -> Vec<Corruption> {
                 w.entities.behavior[5] = Behavior::Idle;
                 let at = guard_walking_byte(&w) - 2;
                 assert_eq!(b[at], 0);
-                b[at] = 9;
+                b[at] = 11;
             },
         ),
         ("the free list", |w| w.free.push(5), no_edit),

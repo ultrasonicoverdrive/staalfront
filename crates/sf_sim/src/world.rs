@@ -784,6 +784,14 @@ impl World {
             && self.movement.restricts(class)
     }
 
+    /// Whether a standing prop on `cell` blocks anything (WP11.14b): no structure can be placed
+    /// there, and placement shows the cell as built over. False without props and off the map.
+    pub fn prop_stands_on(&self, cell: Cell) -> bool {
+        self.occupancy
+            .index(cell)
+            .is_some_and(|i| self.occupancy.prop_blocks_any(i))
+    }
+
     /// The damage of the tick on the props, after the weapon stage (WP11.14b, WP11.14c): the splash, and
     /// every unit that ends the tick on a prop its class crushes, in slot order.
     fn splash_props(&mut self, tick: Tick) {
@@ -829,6 +837,29 @@ impl World {
             p.settle(tick, &splashes, &crushers);
         }
         self.arsenal.splashes = splashes;
+    }
+
+    /// Drops every force-fire order at a prop that is no longer standing (WP11.14k): first the queued ones, so
+    /// none of them is ever started, then the current one, after which the next order of the queue starts or
+    /// the unit stands idle. Props fall only in the death stage at the end of a tick and this runs before the
+    /// order stage, so no order that is promoted later in the tick can name a fallen prop.
+    fn end_fallen_prop_orders(&mut self, tick: Tick) {
+        let Some(props) = self.props.as_deref() else {
+            return;
+        };
+        let fallen = |o: Order| matches!(o, Order::AttackProp { index, .. } if props.aim_of(index as usize).is_none());
+        let (pos_min, pos_max) = self.pos_range();
+        for i in 0..self.entities.len() {
+            if !self.entities.alive[i] {
+                continue;
+            }
+            if self.entities.queue[i].iter().any(fallen) {
+                self.entities.queue[i].retain(|o| !fallen(o));
+            }
+            if fallen(self.entities.order[i]) {
+                orders::finish(&mut self.entities, i, tick, (pos_min, pos_max));
+            }
+        }
     }
 
     /// The death stage of the props (WP11.14b): the props at zero fall, their cells block nothing any more
@@ -1732,6 +1763,9 @@ impl World {
             self.harvest = Some(harvest);
         }
 
+        // A force-fire order at a prop that has fallen ends (WP11.14k), before the units walk.
+        self.end_fallen_prop_orders(tick);
+
         // The path service first: it gives the requests of units that asked
         // earlier their routes (within the budget), going round the slots.
         self.pathing.serve(&mut self.entities, &self.units);
@@ -2234,6 +2268,14 @@ impl World {
                     && self.live_index(victim).is_some()
                     && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
+            // Force fire (WP11.14k): a unit with a weapon; a prop only while it stands.
+            Order::AttackGround(_) => {
+                orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
+            }
+            Order::AttackProp { index, at, edge } => {
+                self.props.as_deref().and_then(|p| p.aim_of(index as usize)) == Some((at, edge))
+                    && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
+            }
         }
     }
 
@@ -2262,6 +2304,17 @@ impl World {
                     Order::AttackMove(p) => Order::AttackMove(p.clamp(pos_min, pos_max)),
                     Order::Guard(GuardTarget::Point(p)) => {
                         Order::Guard(GuardTarget::Point(p.clamp(pos_min, pos_max)))
+                    }
+                    Order::AttackGround(p) => Order::AttackGround(p.clamp(pos_min, pos_max)),
+                    // The aim comes from the prop, never from the sender (WP11.14k): a prop that is gone, an
+                    // indestructible one or an index past the end changes nothing.
+                    Order::AttackProp { index, .. } => {
+                        let Some((at, edge)) =
+                            self.props.as_deref().and_then(|p| p.aim_of(index as usize))
+                        else {
+                            return false;
+                        };
+                        Order::AttackProp { index, at, edge }
                     }
                     other => other,
                 };

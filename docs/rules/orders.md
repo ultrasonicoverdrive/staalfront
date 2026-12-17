@@ -268,13 +268,14 @@ there, and the runner asks the action, never a key.
 | `OrderMove` | right-click | the order the cursor shows (WP3.5, `docs/rules/cursor.md`): `Order::Move` on the ground, `Attack` on an enemy, `Guard` on one of your own, `AttackMove` with the modifier |
 | `OrderQueue` | shift, held | queues the order, scatter or hold instead of replacing the orders |
 | `OrderAttackMove` | F, held | a right-click on the ground attack-moves (WP3.5) |
+| `OrderForceFire` | ctrl, held | a right-click on the ground or a prop shoots at it (WP11.14k): `AttackGround`, `AttackProp` (`docs/rules/props.md`, "Force fire") |
 | `OrderStop` | C | `Stop` |
 | `OrderScatter` | X | `Order::Scatter` |
 | `OrderHold` | H | `Order::HoldPosition` |
 
 The camera keeps WASD, the arrow keys and the screen edge, so stop is not on S (a test of
 the engine checks that no key or button is bound to two actions, except the shift of
-`OrderQueue` and `SelectAdd`). The orders go to the selected own mobile units
+`OrderQueue` and `SelectAdd` and the ctrl of `GroupAssign` and `OrderForceFire`). The orders go to the selected own mobile units
 (`Selection::orderable`, `docs/rules/selection.md`; the temporary F2 select-all is gone). The top bar shows how
 many units are selected; the F1 panel shows the order of the hovered unit. Right-click picks what
 the cursor shows (WP3.5): `cursor_context` decides the cursor and the order from the same inputs,

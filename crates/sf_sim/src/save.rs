@@ -809,6 +809,16 @@ pub(crate) fn put_order(w: &mut ByteWriter, o: Order) {
             w.u8(8);
             put_id(w, id);
         }
+        Order::AttackGround(p) => {
+            w.u8(9);
+            put_vec2(w, p);
+        }
+        Order::AttackProp { index, at, edge } => {
+            w.u8(10);
+            w.u32(index);
+            put_vec2(w, at);
+            put_fx(w, edge);
+        }
     }
 }
 
@@ -823,6 +833,12 @@ pub(crate) fn get_order(r: &mut ByteReader<'_>) -> SaveResult<Order> {
         6 => Order::Scatter,
         7 => Order::HoldPosition,
         8 => Order::Pursue(get_id(r)?),
+        9 => Order::AttackGround(get_vec2(r)?),
+        10 => Order::AttackProp {
+            index: r.u32()?,
+            at: get_vec2(r)?,
+            edge: get_fx(r)?,
+        },
         _ => return Err(SaveError::Corrupt("unknown order")),
     })
 }
@@ -831,6 +847,8 @@ pub(crate) fn get_order(r: &mut ByteReader<'_>) -> SaveResult<Order> {
 pub(crate) fn order_point(o: Order) -> Option<Vec2> {
     match o {
         Order::Move(p) | Order::AttackMove(p) | Order::Guard(GuardTarget::Point(p)) => Some(p),
+        Order::AttackGround(p) => Some(p),
+        Order::AttackProp { at, .. } => Some(at),
         _ => None,
     }
 }
@@ -2384,6 +2402,31 @@ fn rebuild_occupancy(world: &mut World) -> SaveResult<()> {
     // The props mark their own layer of the grid, from their restored state (WP11.14d).
     if let Some(p) = world.props.as_deref() {
         p.mark_occupancy(&mut occupancy);
+    }
+    // A force-fire order at a prop (WP11.14k) names a prop that stands and carries the aim it was given.
+    for i in 0..world.entities.len() {
+        for o in core::iter::once(world.entities.order[i]).chain(world.entities.queue[i].iter()) {
+            if let Order::AttackProp { index, at, edge } = o {
+                // One at a prop that fell is legal (the current one ends at the start of the next tick); a standing prop
+                // must give the aim the order carries.
+                let Some(p) = world.props.as_deref() else {
+                    return Err(SaveError::Corrupt(
+                        "an attack on a prop in a world without props",
+                    ));
+                };
+                if index as usize >= p.len() {
+                    return Err(SaveError::Corrupt(
+                        "an attack on a prop that does not exist",
+                    ));
+                }
+                let standing = p.aim_of(index as usize);
+                if let Some(aim) = standing
+                    && aim != (at, edge)
+                {
+                    return Err(SaveError::Corrupt("an attack on a prop with another aim"));
+                }
+            }
+        }
     }
     world.occupancy = occupancy;
     Ok(())

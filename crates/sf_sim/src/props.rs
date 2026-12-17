@@ -559,6 +559,18 @@ impl Props {
         )
     }
 
+    /// What a force-fire order at prop `i` aims at (WP11.14k): the middle of the footprint and half its longer
+    /// side, the reach added to the weapon's. `None` for a prop that is not standing or cannot be hurt
+    /// (an indestructible one is no target), and for an index past the end.
+    pub(crate) fn aim_of(&self, i: usize) -> Option<(Vec2, Fx)> {
+        if i >= self.len() || self.fell[i] != STANDING || self.hp[i] == 0 || self.kind_of(i).hp == 0
+        {
+            return None;
+        }
+        let (w, h) = self.kind_of(i).footprint;
+        Some((self.middle(i), Fx::from_ratio(i64::from(w.max(h)), 2)))
+    }
+
     /// The distance from `at` to the nearest point of prop `i`'s footprint (zero inside it).
     fn edge_distance(&self, i: usize, at: Vec2) -> Fx {
         let p = self.rules.placed[i];

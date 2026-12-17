@@ -70,6 +70,11 @@ pub enum Action {
     /// that waits for the next click, so the cursor can show it while it is
     /// held. Not on A: A is the camera's pan left.
     OrderAttackMove,
+    /// Held: a right-click on the ground, or on a prop, is force fire (WP11.14k, decision G-D1): the selected armed
+    /// units shoot at the spot or at the prop instead of moving. A held modifier like [`Action::OrderQueue`] so the
+    /// cursor can show it. It shares ctrl with [`Action::GroupAssign`] on purpose: that is read with a number key,
+    /// this one with a right-click.
+    OrderForceFire,
     /// Choose the next structure to build, and after the last one none (WP6.2). With one
     /// chosen the ghost follows the cursor, the select button places it and the order button
     /// puts it away.
@@ -165,6 +170,7 @@ impl Action {
             | Action::Quit
             | Action::OrderQueue
             | Action::OrderAttackMove
+            | Action::OrderForceFire
             | Action::SelectClick
             | Action::SelectAdd
             | Action::GroupAssign
@@ -200,7 +206,7 @@ impl Action {
         Action::Group9,
     ];
 
-    pub const ALL: [Action; 47] = [
+    pub const ALL: [Action; 48] = [
         Action::CameraZoomIn,
         Action::CameraZoomOut,
         Action::CameraPanLeft,
@@ -231,6 +237,7 @@ impl Action {
         Action::OrderScatter,
         Action::OrderHold,
         Action::OrderAttackMove,
+        Action::OrderForceFire,
         Action::BuildCycle,
         Action::ProduceQueue,
         Action::ProduceCycle,
@@ -676,7 +683,11 @@ mod tests {
     /// Two held modifiers that are read in different places may share a key:
     /// shift queues an order (read with an order) and adds to a selection
     /// (read with a click).
-    const SHARED: [(Action, Action); 1] = [(Action::OrderQueue, Action::SelectAdd)];
+    const SHARED: [(Action, Action); 2] = [
+        (Action::OrderQueue, Action::SelectAdd),
+        // Ctrl: a group key assigns (read with a number), force fire is read with a right-click (WP11.14k).
+        (Action::GroupAssign, Action::OrderForceFire),
+    ];
 
     #[test]
     fn builtin_binds_no_key_or_button_to_two_actions() {
@@ -719,7 +730,7 @@ mod tests {
         assert_eq!(b.for_action(Action::ReplayJumpLong), [key(KeyCode::End)]);
         assert_eq!(b.for_action(Action::ReplayRestart), [key(KeyCode::Home)]);
         assert_eq!(b.for_action(Action::ReplayWatch), [key(KeyCode::Tab)]);
-        assert_eq!(Action::ALL.len(), 47);
+        assert_eq!(Action::ALL.len(), 48);
     }
 
     #[test]
@@ -1034,6 +1045,24 @@ mod tests {
         let s = eval(&i, &b);
         assert!(s.held(Action::OrderAttackMove));
         assert!(!s.held(Action::CameraPanLeft));
+    }
+
+    #[test]
+    fn the_force_fire_modifier_is_ctrl_held_and_shares_it_with_the_group_key_only() {
+        let b = Bindings::builtin();
+        assert_eq!(
+            b.for_action(Action::OrderForceFire),
+            [
+                Binding::new(Trigger::Key(KeyCode::ControlLeft)),
+                Binding::new(Trigger::Key(KeyCode::ControlRight))
+            ]
+        );
+        let mut i = sized();
+        i.key_event(KeyCode::ControlRight, ElementState::Pressed, false);
+        let s = eval(&i, &b);
+        assert!(s.held(Action::OrderForceFire));
+        assert!(!s.held(Action::OrderQueue));
+        assert!(!s.held(Action::OrderAttackMove));
     }
 
     #[test]

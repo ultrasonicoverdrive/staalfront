@@ -4472,6 +4472,14 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 
 * **Windows stack (WP10.1b-fix).** Since #202 debug Windows CI on `main` ran over the stack: `Scenario::build` (971 KiB frame) and `scenario::game::configure` (933 KiB) chained `World::with_*` steps by value, so each kept about a hundred 8 KiB copies of the world; together just under the 2 MiB of a test thread on Linux, over it with MSVC frames and over the 1 MiB Windows main thread of the binary. Both now go through `scenario::then` (world in a box): 91 KiB and 61 KiB, `save_game` needs 0.37 MiB instead of 2.08 MiB on Linux. Guard: `tools/sf_headless/tests/small_stack.rs` (1 MiB thread, red on f1ecadc); the binary runs its work on an 8 MiB thread. No pin moved.
 
+### WP15.1a note (15-12-2026)
+
+* **Map `m2`.** The second skirmish map: 112 x 112 cells, point symmetric (every cell equals its half turn, checked cell by cell), a river with two bridges between two corner bases, two ore fields per base and one neutral field per bank; `sf_game --match m2_ai`, `sf_headless tournament assets/matches/m2_duel.ron`. Generator `tools/sf_headless/examples/gen_map_m2.rs`, tests `tools/sf_headless/tests/map_m2.rs` (7) and `crates/sf_game/tests/map_m2_screenshot.rs`, overview in `docs/screenshots/wp15.1a/`. Rules and measurement: `docs/rules/match.md` "The map m2". Measured, normal v normal, 400 mirror games: the north-west site wins 220 of 369 decided (59.6 % [54.5, 64.5]), 31 undecided; so the symmetric map does not remove the lean of the AI (cause not traced; `m1` is 52.8 % NE). Gaps: no map choice in the menu (WP15.1b), the AI is not tuned for `m2`.
+
+### WP0.9 note (16-12-2026)
+
+* **Dev opt-level 1.** `[profile.dev] opt-level = 1` in the root `Cargo.toml` (debug assertions and overflow checks stay on); `save_economy` 1315 s to 171 s on four cores. No pin moved. CI and local timings are in the PR.
+
 ### WP11.14a: prop definitions and props file (16-12-2026)
 
 * **What was built.** Data only. `sf_data::props` (`PropDefs`, `PropsFile`), `assets/config/prop_defs.ron` (13 kinds), `assets/maps/m1/props_example.ron` (14 props, no mission names it), and the optional `props` field of `MissionDef` (default none, a file name inside the map directory). Rules and every check: `docs/rules/props.md`. Tests: `crates/sf_data/tests/props.rs`.
@@ -4782,3 +4790,13 @@ Status: built, in review (stacked on WP11.12o, PR #234). Rules, piece table with
 * `tools/sf_model_gen/src/v6/kit/{architecture,props}.rs`: 20 pieces (roofs with holes, chimney, dormer, walls with openings, barn doors, timber frame, sandbag run, camo net, tent, tarp, wire posts, crate/pallet/drum piles, floodlight pole, lattice mast, telegraph pole), all inside the decor budget; the assembled test house is 5394 / 1790 / 364 triangles. Seven painter layers (`arch_paint.rs`), numbers in `assets/design/model_paint_arch.ron`, range-checked on load.
 * Nothing shipped changed: the 40 prop files of WP11.12o and the vehicles are byte for byte as before (`props_v6.rs`, `paint.rs`, `vehicle_kit.rs` pass unchanged). `sf_sim` untouched.
 * Gaps: no cutout piece (opaque net and canvas, no barbs), no damage states for walls, the test house is a demonstration; see the rules file.
+### WP11.14k: force fire on props with ctrl (16-12-2026)
+* **What was built.** Sim: orders `AttackGround(point)` (tag 9) and `AttackProp { index, at, edge }` (tag 10); a shot at a point (instant weapons go off there, projectiles fly there
+  with a point target, turrets turn to it); a shot aimed at a point that goes off there hurts the standing prop under it even without a splash; the world fills the aim of a prop
+  order from the prop and refuses an unhurtable or missing one; the order ends when the prop fell; save/restore of both orders. Game: action `OrderForceFire` (ctrl, held, shared with
+  `GroupAssign`), cursors `ForceFire` and `ForceFireProp` (two new PNGs), `Hover::look_up_prop`, `PropBook::prop_at`. Headless: `OrderAttackGround`, `OrderAttackProp`, `ExactOrder`
+  variants. New pinned scenario `props_force_fire` (also through the save runs). Rules: `docs/rules/props.md` ("Force fire"), `orders.md`, `cursor.md`.
+* **Pins.** Every earlier `.expected`, `golden.rs` constant and save pin is unchanged (`props_shelling`, `props_order`, `props_crush*` re-run in this branch). New: `props_force_fire`.
+  Deliberately changed test, not a pin: the save corruption case "a straight shell with a point target" is removed (a point target is now legal for every projectile kind).
+* **Gaps.** No friendly-fire warning; the AI never force fires; a point shot has no direct victim, so a weapon without a splash does not hurt units under the point; no sound or
+  effect for the prop being hit beyond the existing shot and impact events (WP11.14j).

@@ -120,7 +120,11 @@ pub fn order_voice(command: &Command) -> Option<UnitVoice> {
     }
     match order {
         Order::Move(_) | Order::Guard(_) => Some(UnitVoice::Move),
-        Order::Attack(_) | Order::AttackMove(_) | Order::Pursue(_) => Some(UnitVoice::Attack),
+        Order::Attack(_)
+        | Order::AttackMove(_)
+        | Order::Pursue(_)
+        | Order::AttackGround(_)
+        | Order::AttackProp { .. } => Some(UnitVoice::Attack),
         Order::Idle | Order::HoldPosition | Order::Scatter => None,
     }
 }

@@ -72,7 +72,7 @@
 //! kind or the wrong sort of kind. The orders of WP3.4 (`docs/rules/orders.md`)
 //! are `OrderMove`, `OrderAttackMove` and `OrderGuardPoint` (`ids: .., target: (x, y),
 //! queued: ..`, the middle of the cell), `OrderAttack` and `OrderGuardEntity` (`target:
-//! (index, generation)`), `OrderScatter(ids: .., queued: ..)`, `OrderHold(ids: .., queued: ..)` and `Stop(ids: ..)`;
+//! (index, generation)`), `OrderAttackGround(ids: .., target: (x, y))` and `OrderAttackProp(ids: .., prop: index)` (WP11.14k force fire), `OrderScatter(ids: .., queued: ..)`, `OrderHold(ids: .., queued: ..)` and `Stop(ids: ..)`;
 //! `queued` (default `false`) appends to the unit's queue instead of replacing its
 //! orders. `AimTurret(ids: .., target: Some((index, generation)))` (WP4.5,
 //! `docs/rules/turning.md`) points the turrets of the units at an entity, and without a

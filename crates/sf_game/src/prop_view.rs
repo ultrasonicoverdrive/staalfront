@@ -256,6 +256,43 @@ impl PropBook {
         self.rows.is_empty()
     }
 
+    /// The prop that stands on the cell under `point` and can be hurt (WP11.14k): its index. A fallen prop, an
+    /// indestructible one (no hit points) and one the local player has not explored are not there for a force-fire
+    /// click. Props are never picked as units (they are `inert`), so this is the one lookup of the game. On a cell in
+    /// sight it reads the book's own rows; on one only explored it reads what the local player last saw, as the
+    /// picture does, so the cursor never tells of a fall nobody watched (sweep K2, 17-12-2026).
+    pub fn prop_at(&self, snap: &SimSnapshot, point: Vec2) -> Option<u32> {
+        let cell = snap.cell_at(point)?;
+        let fogged = snap.fog_version().is_some();
+        self.rows
+            .iter()
+            .enumerate()
+            .position(|(i, r)| {
+                let under = cell.x >= r.cell.x
+                    && cell.y >= r.cell.y
+                    && cell.x < r.cell.x + u32::from(r.footprint.0)
+                    && cell.y < r.cell.y + u32::from(r.footprint.1);
+                if !under || r.max_hp == 0 {
+                    return false;
+                }
+                let truth = r.fell.is_none() && r.hp > 0;
+                match if fogged {
+                    best_visibility(snap, r)
+                } else {
+                    Visibility::Visible
+                } {
+                    Visibility::Visible => truth,
+                    Visibility::Fog => match self.seen.get(i) {
+                        Some(Seen::Standing(_)) => true,
+                        Some(Seen::Never) => truth,
+                        _ => false,
+                    },
+                    Visibility::Shroud => false,
+                }
+            })
+            .map(|i| i as u32)
+    }
+
     /// What the local player has seen of prop `index`.
     pub fn seen_of(&self, index: u32) -> Option<Seen> {
         self.seen.get(index as usize).copied()

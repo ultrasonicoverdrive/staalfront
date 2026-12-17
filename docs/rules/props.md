@@ -53,7 +53,11 @@ splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `cr
   (movement, routes, flowfields) treats a marked cell as impassable for a class that terrain restricts when the mark is `All`, or
   `Vehicles` and the class is not an infantry class. Aircraft fly over. Like structures, this needs a terrain layer and a movement
   table. A structure (`Place`, `PlaceStructure`) is refused on a cell with any mark other than `None`; a unit (`SpawnUnit`) is
-  refused on a cell its class may not enter.
+  refused on a cell its class may not enter. Placement (`placement.rs`) shows such a prop cell as `CellVerdict::Structure`, so the
+  preview and `BuildStructure` give the same reason (`Occupied`, not `EntityLimit`); a factory exit on such a cell is not usable.
+  This is a design choice: a prop reads as "built over", not as a new verdict. A factory delivers its unit on the first cell
+  of the exit search where a unit of its class may be made, props included (`free_spot`; since WP11.14c a prop the
+  class crushes counts too, as for `SpawnUnit`).
 * **Damage.** Only splash: for each detonation with a splash radius, every standing destructible prop whose footprint (the
   rectangle) is nearer than the radius takes `damage x percent(damage type) x falloff`, with the falloff of units (full up to
   `splash_inner`, then straight down to nothing at `splash_radius`) measured from the blast to the nearest point of the footprint,
@@ -72,7 +76,7 @@ splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `cr
   killer, leaves). Not hashed. `World::prop(i)` gives the state of one prop.
 * **Save.** Since WP11.14d (save format 8) a world with props saves in section `p`; see `docs/rules/save.md`, "WP11.14d: props". (WP11.14b and
   WP11.14c refused it with `SaveError::Unsupported("props")`.)
-* **Not here.** A direct hit on a prop. (The game loads and draws props since WP11.14i: `props_view.md`.)
+* **Not here.** A direct hit on a prop is force fire (WP11.14k, below). (The game loads and draws props since WP11.14i: `props_view.md`.)
 
 ## Crushing (WP11.14c)
 
@@ -114,3 +118,44 @@ Section `p` of a world save (format 8) holds, per prop, its hit points, fall dir
 props scenario moved, the checksum section `p` is the same. What is rebuilt on restore (cell index, touched list, the occupancy marks, the route graphs) and what is
 refused is in `docs/rules/save.md`, "WP11.14d: props". A prop that fell frees its cells for good: a restored world marks them free (`Props::mark_occupancy`
 reads the fall state), and a restored crush rule is the kind's only for a prop that stands.
+
+## Force fire (WP11.14k)
+
+Decision G-D1 of the owner: the force-fire key is Ctrl. Props are still never targets of their own accord: the units' target choice
+(`targeting`) never picks one, attack-move ignores them. Only an order of the player shoots at one.
+
+Code: `crates/sf_sim/src/orders.rs` (`Order::AttackGround`, `Order::AttackProp`, `Order::force_aim`), `weapons.rs` (the shot at a point, the
+direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point target for every kind), `turret.rs`, `world.rs`
+(`Command::Order` fills the aim, `end_fallen_prop_orders`), `props.rs` (`Props::aim_of`), `save.rs` (tags 9 and 10, restore checks);
+`tools/sf_headless` (`OrderAttackGround`, `OrderAttackProp`, `ExactOrder`); in the game `sf_engine` `Action::OrderForceFire`, `cursor.rs`
+(`ForceFire`, `ForceFireProp`, `Hover::look_up_prop`), `prop_view.rs` (`PropBook::prop_at`), `commands.rs`. Data: `assets/config/input.ron`,
+`assets/ui/cursors/force_fire*.png` (written by `sf_icon_gen --cursors`). Tests: `tools/sf_headless/tests/props.rs` (`props_force_fire`),
+`save_props.rs`, `crates/sf_game/tests/force_fire.rs`, `cursor/tests.rs`.
+
+| Order | Hash tag | Rule |
+|---|---|---|
+| `AttackGround(point)` | 9 | Goes until the point is within the first weapon's reach, faces it, and fires every weapon that reaches, again and again. A point is clamped into the map. Never ends by itself (a new order or a stop does, like a hold). |
+| `AttackProp { index, at, edge }` | 10 | The same at the middle `at` of the footprint of prop `index`, with the reach measured to `edge` = half the longer side of the footprint (as an attack on a structure measures to its edge). Ends, at the start of the tick after the prop fell, with the next order of the queue or idle. |
+
+* **The aim is the prop's.** `at` and `edge` in the command are ignored: `Command::Order` overwrites them from `Props::aim_of(index)`. A prop that is
+  not standing, cannot be hurt (rock, cliff, tank trap) or does not exist makes the command change nothing (counted as ignored). A unit without a weapon takes
+  neither order; a structure takes no order at all.
+* **The shot.** A point shot is a normal weapon shot aimed at the point: an `Instant` weapon goes off there at once; a projectile flies there with a point
+  target (a straight shell no longer stops at an entity on the way: it goes off at the point, as a missed straight shell does) and goes off. The turret
+  turns to the point. The shot report (`Shot`) names the shooter as `target` and carries the point in `Shot::point`; there is no direct victim, the
+  impact report has `victim: None`.
+* **Damage to props.** A weapon with a splash does what it did (splash at the point, section "In the simulation"). A shot aimed at a point that goes off there
+  (not on its fuse) also hurts the standing prop under that point **without** a splash: a circle of `HIT_SLACK` (a quarter cell) at full strength, so
+  every weapon hurts a prop by its own percentage of the damage type (a bullet 40 percent of a fence). A guided rocket that lost its target and lands on a
+  prop counts the same. Units under the point are not hurt by a weapon without a splash (there is no victim).
+* **Save.** Orders 9 and 10 are in the order encoding (the format version does not move: no old file holds them). Restore refuses a prop order in a world without
+  props, an index past the end, and, for a prop that stands, an `at`/`edge` that is not the prop's aim. A current order at a prop that fell in the tick
+  before the save is legal (it ends at the start of the next tick). A point target on a projectile is legal for every kind (it was only for a guided one).
+* **Checksum.** The order hash gets the two tags; a world that never gets these orders hashes as before (no pinned value moved).
+* **Game.** Ctrl (`OrderForceFire`, held, shared with `GroupAssign`: that one is read with a number key) with at least one armed unit selected: over an enemy
+  the cursor and the order stay Attack; over anything else on the map (also water, cliff and an own unit) the cursor is `ForceFire` (a crosshair with a
+  square) and a right-click gives `AttackGround(point)`, and over a standing destructible prop (`PropBook::prop_at`: every cell of the footprint, only
+  props the player has explored) `ForceFireProp` (the same in a frame) and `AttackProp(index)`. Shift queues it. The prop is looked up only while Ctrl is held.
+* **Gaps.** No friendly-fire warning. A force-fire order has no cursor over the UI. The AI never force fires (11.14h). No prop is a target of the units' own target
+  choice. A `Shot` at a point has no fx impact for an instant weapon in the picture's list of events until the fx lane reads `Shot::point` (the game
+  draws the muzzle fire; the spot of an instant shot at a prop is drawn by the prop's own fall/damage later).

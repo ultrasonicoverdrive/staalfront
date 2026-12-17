@@ -57,6 +57,12 @@ fn wanted(e: &mut Entities, i: usize) -> Facing {
     {
         return at;
     }
+    // Force fire at the ground or a prop (WP11.14k).
+    if let Some((at, _)) = e.order[i].force_aim()
+        && let Some(face) = (at - e.pos[i]).facing()
+    {
+        return face;
+    }
     e.facing[i]
 }
 

@@ -229,6 +229,7 @@ ci_scenario_tests! {
     props_order_through_save_files => "props_order",
     props_crush_through_save_files => "props_crush",
     props_crush_order_through_save_files => "props_crush_order",
+    props_force_fire_through_save_files => "props_force_fire",
 }
 
 /// The tests above are the CI list: a scenario added to the job and not here fails. Since WP11.14d (save format
