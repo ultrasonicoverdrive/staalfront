@@ -143,12 +143,12 @@ fn the_models_are_inside_the_triangle_budget_and_pinned() {
     let (b0, b1, b2) = kit().budget;
     let pins: [(&str, [usize; 3]); 8] = [
         ("meridian_light_transport", [3116, 646, 248]),
-        ("meridian_amphibious_transport", [3544, 784, 150]),
+        ("meridian_amphibious_transport", [3514, 774, 150]),
         ("meridian_repair_truck", [3510, 796, 284]),
         ("veyran_repair_truck", [3456, 766, 286]),
-        ("veyran_transport_truck", [3550, 902, 216]),
+        ("veyran_transport_truck", [3540, 892, 216]),
         ("neutral_supply_truck", [2686, 590, 190]),
-        ("veyran_gunboat", [2332, 654, 152]),
+        ("veyran_gunboat", [2342, 654, 152]),
         ("neutral_ferry", [2356, 576, 260]),
     ];
     for (stem, want) in pins {
@@ -177,7 +177,8 @@ fn the_models_are_the_same_every_time() {
 #[test]
 fn the_team_colour_is_thin_worn_stripes_and_the_share_stays_in_the_rule() {
     // G-C1: no stripe wider than 1.2 m, the top-down share 10-18 % at level 0 (gate change of 17-12-2026) and what the
-    // checker takes (5-40 %) at the others. The two neutral models have no player colour at all.
+    // checker takes (5-40 %) at the others. The G-C1 share is held on the shipped file's painted mask in
+    // `tests/vehicles.rs`; the unpainted `team` geometry measured here also stays inside 10-18 %. The two neutral models have no player colour at all.
     for m in models() {
         if m.stem.starts_with("neutral") {
             // The third slot is the second light paint, `paint3` (the neutral models' slot of `team`).
@@ -386,19 +387,10 @@ fn the_layout_numbers_of_the_file_are_these() {
     assert_eq!(st("meridian_light_transport", "side"), [(-520, -340)]);
     assert_eq!(st("meridian_light_transport", "cab_side"), [(-260, -180)]);
     assert_eq!(st("meridian_amphibious_transport", "bow"), [(2750, 3050)]);
-    assert_eq!(
-        st("meridian_amphibious_transport", "roof"),
-        [(500, 800), (1000, 1300)]
-    );
+    assert_eq!(st("meridian_amphibious_transport", "roof"), [(500, 800)]);
     assert_eq!(
         st("meridian_amphibious_transport", "hold"),
-        [
-            (-2900, -2600),
-            (-2300, -2000),
-            (-1700, -1400),
-            (-1100, -800),
-            (-500, -200)
-        ]
+        [(-2900, -2600), (-1700, -1400), (-500, -200)]
     );
     assert_eq!(
         st("meridian_amphibious_transport", "cab_side"),
@@ -422,7 +414,7 @@ fn the_layout_numbers_of_the_file_are_these() {
     );
     assert_eq!(
         st("veyran_transport_truck", "box"),
-        [(-2650, -2350), (-1950, -1650), (-1250, -950)]
+        [(-2650, -2350), (-1250, -950)]
     );
     assert_eq!(st("veyran_transport_truck", "cab_side"), [(550, 850)]);
     assert!(k.hull("neutral_supply_truck").stripes.is_empty());
@@ -431,6 +423,7 @@ fn the_layout_numbers_of_the_file_are_these() {
         st("veyran_gunboat", "deck"),
         [
             (-8700, -8400),
+            (-8100, -7800),
             (-5800, -5500),
             (-5200, -4900),
             (2200, 2500),

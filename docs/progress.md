@@ -4575,5 +4575,10 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
   trucks), 3550 / 902 / 216 (transport truck), 2686 / 590 / 190 (supply truck), 2332 / 654 / 152 (gunboat); team share
   0.102 (light transport), 0.107 and 0.104 (repair trucks), 0.134 (transport truck), 0.110 (gunboat). The heavy tanks pass
   the checker since the WP11.12j2 fix round (merged in).
+* **G-C1 on the painted mask (fix round 17-12-2026).** `tests/vehicles.rs` now holds every masked kit vehicle's shipped
+  team mask to 10-18 % of the top-down view of LOD0. Before: amphibious transport 24.2 %, transport truck 20.9 %, gunboat
+  9.8 %. Now 17.4 % (one roof and two hold stripes fewer), 16.6 % (one box stripe fewer) and 11.0 % (a deck stripe
+  `(-8100, -7800)` more); the others 14.0 to 17.1 %. Triangles of those three now 3514 / 774 / 150, 3540 / 892 / 216 and
+  2342 / 654 / 152; three `set_v6` files re-pinned for it.
 * **Gaps.** See `docs/rules/vehicle_kit.md`: amphibious transport and ferry not reworked in round 2; the gunboat still
   long and low.
