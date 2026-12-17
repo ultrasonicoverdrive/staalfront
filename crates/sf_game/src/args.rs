@@ -125,6 +125,17 @@ pub struct Options {
     /// `--msaa 1|4`: samples a pixel of the scene pass (WP11.11d): 1 is off. The F1 panel switches it
     /// too; an adapter that cannot do 4 stays at 1.
     pub msaa: u32,
+    /// `--surface on|off`: the surface shading of models that have a detail image (WP11.11h), on
+    /// unless `off` is given; off also keeps the images out of video memory (`surface_look.ron`).
+    pub surface: bool,
+    /// `--ao on|off`: the screen-space ambient occlusion (WP11.11i), on unless `off` is given (`ao_look.ron`,
+    /// `enabled`, is the switch of the file); off draws the picture of before, bit for bit.
+    pub ao: bool,
+    /// `--ao-debug`: draw the occlusion alone, as grey, instead of blending it into the picture (looking, tuning).
+    pub ao_debug: bool,
+    /// `--gear on|off`: the running gear of vehicles whose models carry gear data (WP11.11o), on
+    /// unless `off` is given (`vehicle_look.ron`, `gear.enabled`, is the switch of the file).
+    pub gear: bool,
     /// `--decals on|off`: the ground decals (WP11.11e), on unless `off` is given.
     pub decals: bool,
     /// `--decals-full` (a benchmark switch): lays the whole track ring at the start and keeps it for an
@@ -159,6 +170,10 @@ pub struct Options {
     /// (the heavy tank) is drawn with the Blender-made model of `assets/source/vehicles/`. Presentation
     /// only; off, every role looks as it did.
     pub vehicle_trial: bool,
+    /// `--gear-trial` (WP11.11o, dev look entry): the roles of `assets/config/gear_trial.ron` are drawn with
+    /// the test models of `assets/testpack_gear/` that carry running-gear data. Presentation only; off, every
+    /// role looks as it did.
+    pub gear_trial: bool,
     /// `--match [FILE]` (WP7.6): play the match of `FILE` (`assets/matches/m1.ron` when no file follows):
     /// its map, its players, their credits and starting objects, against a static opponent or, since WP9.1d,
     /// the computer opponent the file gives a player (`FILE` may be a bare name: `m1_ai` is
@@ -255,6 +270,10 @@ impl Options {
             light: None,
             shadows: true,
             msaa: DEFAULT_MSAA,
+            surface: true,
+            ao: true,
+            ao_debug: false,
+            gear: true,
             decals: true,
             decals_full: false,
             smoke: true,
@@ -264,6 +283,7 @@ impl Options {
             anim_trial: false,
             terrain_photo: false,
             vehicle_trial: false,
+            gear_trial: false,
             match_file: None,
             ai_level: None,
             ai_refused: None,
@@ -471,6 +491,27 @@ impl Options {
                         .push(format!("--shadows {v}: expected on or off")),
                     None => {}
                 },
+                "--ao-debug" => o.ao_debug = true,
+                "--ao" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.ao = true,
+                    Some("off") => o.ao = false,
+                    Some(v) => o.warnings.push(format!("--ao {v}: expected on or off")),
+                    None => {}
+                },
+                "--surface" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.surface = true,
+                    Some("off") => o.surface = false,
+                    Some(v) => o
+                        .warnings
+                        .push(format!("--surface {v}: expected on or off")),
+                    None => {}
+                },
+                "--gear" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.gear = true,
+                    Some("off") => o.gear = false,
+                    Some(v) => o.warnings.push(format!("--gear {v}: expected on or off")),
+                    None => {}
+                },
                 "--decals" => match value(&mut o.warnings).as_deref() {
                     Some("on") => o.decals = true,
                     Some("off") => o.decals = false,
@@ -510,6 +551,7 @@ impl Options {
                 "--anim-trial" => o.anim_trial = true,
                 "--terrain-photo" => o.terrain_photo = true,
                 "--vehicle-trial" => o.vehicle_trial = true,
+                "--gear-trial" => o.gear_trial = true,
                 "--windowed" => {
                     o.screen = ScreenMode::Windowed;
                     screen_given = true;
@@ -696,6 +738,35 @@ mod tests {
             parse(Preset::Game, "--grade dusk").grade.as_deref(),
             Some("dusk")
         );
+    }
+
+    #[test]
+    fn the_running_gear_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").gear);
+        assert!(!parse(Preset::Game, "--gear off").gear);
+        assert!(parse(Preset::Game, "--gear on").gear);
+        let o = parse(Preset::Game, "--gear maybe");
+        assert!(o.gear && o.warnings.iter().any(|w| w.contains("--gear")));
+    }
+
+    #[test]
+    fn the_ambient_occlusion_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").ao);
+        assert!(!parse(Preset::Game, "").ao_debug);
+        assert!(parse(Preset::Game, "--ao-debug").ao_debug);
+        assert!(!parse(Preset::Game, "--ao off").ao);
+        assert!(parse(Preset::Game, "--ao on").ao);
+        let o = parse(Preset::Game, "--ao maybe");
+        assert!(o.ao && o.warnings.iter().any(|w| w.contains("--ao")));
+    }
+
+    #[test]
+    fn the_surface_shading_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").surface);
+        assert!(!parse(Preset::Game, "--surface off").surface);
+        assert!(parse(Preset::Game, "--surface on").surface);
+        let o = parse(Preset::Game, "--surface maybe");
+        assert!(o.surface && o.warnings.iter().any(|w| w.contains("--surface")));
     }
 
     #[test]
@@ -1126,6 +1197,19 @@ mod tests {
             parse(Preset::Game, "").menu
         );
         assert!(parse(Preset::Game, "--anim-trial").anim_trial);
+    }
+
+    #[test]
+    fn the_gear_trial_flag_is_off_by_default_and_is_not_a_scene_flag() {
+        assert!(!parse(Preset::Game, "").gear_trial);
+        assert!(!parse(Preset::Game, "--match").gear_trial);
+        let o = parse(Preset::Game, "--crowd --fight --gear-trial");
+        assert!(o.gear_trial && o.fight);
+        // It changes the look of a scene, it does not pick one.
+        assert_eq!(
+            parse(Preset::Game, "--gear-trial").menu,
+            parse(Preset::Game, "").menu
+        );
     }
 
     #[test]

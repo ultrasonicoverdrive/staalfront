@@ -42,10 +42,19 @@
 //! A material's `baseColorTexture` (PNG in the `BIN` chunk) becomes the part's
 //! [`MeshData::texture`], its `TEXCOORD_0` the part's [`MeshData::uvs`]. The
 //! final colour is texture x vertex colour (base colour factor x `COLOR_0`).
-//! Other texture slots (normal, occlusion, metallic-roughness, emissive) are
+//! Other texture slots (occlusion, metallic-roughness, emissive) are
 //! not read yet.
 //!
-//! # The team mask (WP11.7c)
+//! # The detail image (WP11.11h)
+//! A material's `normalTexture` is read as the part's [`MeshData::detail`]: **not** a standard
+//! normal map but the engine's packed detail image (R, G = tangent-space normal x and y, B =
+//! roughness, A = metal, see [`crate::detail`]). So that a standard normal map is never read as
+//! one by mistake, the image's `name` must start with `sf_detail`; any other name is refused. It
+//! needs a base-colour texture of the same size on the material (and the same `TEXCOORD_0`), and
+//! is refused on the `team` material, on a cutout material and when two materials of one part
+//! name different ones. Without a `normalTexture` the part has none and renders as before.
+//!
+//! # The team mask (WP11.7c) (WP11.7c)
 //! The alpha channel of the base-colour PNG marks the part of the texture
 //! that takes the player colour (mask = `1 - alpha`, see [`crate::texture`]).
 //! The glTF way to say "alpha is not transparency" is `alphaMode` `OPAQUE`
@@ -81,6 +90,7 @@ use std::sync::Arc;
 use glam::{Mat3, Mat4, Vec3};
 use serde::Deserialize;
 
+use crate::detail::DetailTexture;
 use crate::mesh::{MeshData, Vertex};
 use crate::model::{
     BUILTIN_MESHES, Joint, MAX_LODS, MAX_PARTS, MeshId, ModelBounds, ModelError, ModelLods,
@@ -439,6 +449,7 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     }
     let blob = gltf.blob.as_deref();
     let images = decode_images(doc, blob)?;
+    let details = decode_details(doc, blob)?;
     let baked = match doc.skins().next() {
         Some(skin) => Some(Arc::new(read_skeleton(doc, &skin, blob, convert)?)),
         None => None,
@@ -485,6 +496,7 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
     for (_, root) in &roots {
         let mut level = Level {
             images: images.clone(),
+            details: details.clone(),
             ..Level::default()
         };
         level.enter(root, 0)?;
@@ -519,6 +531,15 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
                 level.parts.len()
             )));
         }
+        if level.parts.iter().any(|p| !p.mesh.gear.is_empty())
+            && (axes.front != Axis::PlusX || axes.up != Axis::PlusY)
+        {
+            return Err(GlbError::Unsupported(format!(
+                "gear data (TEXCOORD_1..3) in a file whose axes are front {:?}, up {:?}: gear data \
+                 is in engine axes (front +X, up +Y, axle +Z), so the file must be authored that way",
+                axes.front, axes.up
+            )));
+        }
         let mut level = level.convert(convert);
         for part in &mut level.parts {
             if !part.mesh.skin.is_empty() {
@@ -546,6 +567,16 @@ fn decode_images(
         .filter_map(|m| m.pbr_metallic_roughness().base_color_texture())
         .map(|info| info.texture().source().index())
         .collect();
+    let detail_used: std::collections::BTreeSet<usize> = doc
+        .materials()
+        .filter_map(|m| m.normal_texture())
+        .map(|info| info.texture().source().index())
+        .collect();
+    if let Some(i) = used.intersection(&detail_used).next() {
+        return Err(GlbError::Unsupported(format!(
+            "image {i} is both a base-colour texture and a normalTexture"
+        )));
+    }
     let mut out = Vec::new();
     for image in doc.images() {
         let i = image.index();
@@ -575,6 +606,59 @@ fn decode_images(
     }
     Ok(out)
 }
+
+/// The images a material uses as `normalTexture`, decoded as detail images (WP11.11h): PNG in the
+/// `BIN` chunk, RGBA, the image's name starting with [`DETAIL_IMAGE_PREFIX`]. `None` for the others.
+fn decode_details(
+    doc: &gltf::Document,
+    blob: Option<&[u8]>,
+) -> Result<Vec<Option<Arc<DetailTexture>>>, GlbError> {
+    let used: std::collections::BTreeSet<usize> = doc
+        .materials()
+        .filter_map(|m| m.normal_texture())
+        .map(|info| info.texture().source().index())
+        .collect();
+    let mut out = Vec::new();
+    for image in doc.images() {
+        let i = image.index();
+        if !used.contains(&i) {
+            out.push(None);
+            continue;
+        }
+        if !image
+            .name()
+            .is_some_and(|n| n.starts_with(DETAIL_IMAGE_PREFIX))
+        {
+            return Err(GlbError::Unsupported(format!(
+                "image {i} is a normalTexture whose name does not start with {DETAIL_IMAGE_PREFIX:?}: \
+                 only the packed detail image (normal x y, roughness, metal) is read, not a standard \
+                 normal map"
+            )));
+        }
+        let (view, mime) = match image.source() {
+            gltf::image::Source::View { view, mime_type } => (view, mime_type),
+            gltf::image::Source::Uri { .. } => {
+                return Err(GlbError::Unsupported(format!(
+                    "image {i}: an external image URI; embed the images in the GLB"
+                )));
+            }
+        };
+        let bytes = blob
+            .and_then(|b| b.get(view.offset()..view.offset().checked_add(view.length())?))
+            .ok_or_else(|| {
+                GlbError::Invalid(format!(
+                    "image {i}: its buffer view runs past the BIN chunk"
+                ))
+            })?;
+        let detail = DetailTexture::decode(bytes, Some(mime))
+            .map_err(|e| GlbError::Unsupported(format!("image {i}: {e}")))?;
+        out.push(Some(Arc::new(detail)));
+    }
+    Ok(out)
+}
+
+/// A `normalTexture` image is the packed detail image only when its glTF name starts with this.
+pub const DETAIL_IMAGE_PREFIX: &str = "sf_detail";
 
 /// The joints and weights of a skinned primitive (WP11.7e-1): `JOINTS_0` and `WEIGHTS_0`, four
 /// influences at most, weights scaled to a sum of 1 and stored as unorm8
@@ -771,6 +855,8 @@ struct Level {
     seen: std::collections::BTreeSet<usize>,
     /// The decoded images of the file, by glTF image index.
     images: Vec<Option<Arc<BaseTexture>>>,
+    /// The decoded detail images (WP11.11h), by glTF image index.
+    details: Vec<Option<Arc<DetailTexture>>>,
     /// The part that holds the skinned meshes of the level (WP11.7e-1), once one is met.
     skin_part: Option<usize>,
 }
@@ -1053,6 +1139,49 @@ impl Level {
                     Some(texture)
                 }
             };
+            // The detail image (WP11.11h): the material's `normalTexture`.
+            let detail = match material.normal_texture() {
+                None => None,
+                Some(info) => {
+                    let image = info.texture().source().index();
+                    if team || texture.is_none() {
+                        return Err(GlbError::Unsupported(
+                            "a normalTexture (detail image) needs a base-colour texture on a \
+                             material that is not `team`"
+                                .into(),
+                        ));
+                    }
+                    if info.tex_coord() != 0 {
+                        return Err(GlbError::Unsupported(format!(
+                            "a normalTexture on TEXCOORD_{} (only TEXCOORD_0)",
+                            info.tex_coord()
+                        )));
+                    }
+                    if material.alpha_mode() == gltf::material::AlphaMode::Mask {
+                        return Err(GlbError::Unsupported(
+                            "a normalTexture (detail image) on a cutout (MASK) material".into(),
+                        ));
+                    }
+                    let detail = self.details.get(image).cloned().flatten().ok_or_else(|| {
+                        GlbError::Invalid(format!(
+                            "a normalTexture names image {image}, which is missing"
+                        ))
+                    })?;
+                    if let Some(base) = &texture
+                        && (base.width(), base.height()) != (detail.width(), detail.height())
+                    {
+                        return Err(GlbError::Unsupported(format!(
+                            "the detail image {image} is {}x{} but the base-colour image is \
+                             {}x{} (they must be the same size)",
+                            detail.width(),
+                            detail.height(),
+                            base.width(),
+                            base.height()
+                        )));
+                    }
+                    Some(detail)
+                }
+            };
             // Cutout foliage (WP11.11g): `alphaMode` MASK on a textured material.
             let cutoff = if material.alpha_mode() == gltf::material::AlphaMode::Mask {
                 if texture.is_none() {
@@ -1176,6 +1305,14 @@ impl Level {
                 None => None,
                 Some(skin) => Some(read_vertex_skin(&prim, &reader, &skin, positions.len())?),
             };
+            // Running gear (WP11.11o): TEXCOORD_1..3, in the node's frame, moved into the part's.
+            let gear = read_gear(&prim, blob, positions.len(), &m, &part_name)?;
+            if gear.is_some() && (skin.is_some() || cutoff.is_some()) {
+                return Err(GlbError::Unsupported(format!(
+                    "part {part_name}: gear data (TEXCOORD_1..3) on a skinned or cutout \
+                     (alphaMode MASK) mesh; the running gear is rigid and opaque"
+                )));
+            }
             let out = &mut self.parts[at].mesh;
             // One base-colour texture per part (it is one mesh, one bind group). A part that has
             // one may also hold `team` primitives (the shader never textures team colour), but no
@@ -1207,6 +1344,12 @@ impl Level {
                          split it into parts)"
                     )));
                 }
+                (Some(_), Some(_)) if detail != out.detail => {
+                    return Err(GlbError::Unsupported(format!(
+                        "part {part_name}: two different detail images, or one with and one \
+                         without (one per part; split it into parts)"
+                    )));
+                }
                 (Some(t), None) => {
                     if out.vertices.iter().any(|v| v.color[3] == 0.0) {
                         return Err(GlbError::Unsupported(format!(
@@ -1216,6 +1359,7 @@ impl Level {
                     }
                     out.uvs = vec![[0.0; 2]; out.vertices.len()];
                     out.texture = Some(t.clone());
+                    out.detail = detail.clone();
                 }
                 (None, Some(_)) if !team => {
                     return Err(GlbError::Unsupported(format!(
@@ -1230,6 +1374,22 @@ impl Level {
                 out.foliage = vec![[0.0; 2]; out.vertices.len()];
             }
             let cutout_part = cutoff.is_some() || !out.foliage.is_empty();
+            // The vertices already in the part (and later ones of a primitive without data) stand still.
+            // (A first primitive with gear data finds the part empty: `gear_part` is then true on `gear` alone.)
+            if gear.is_some() && out.gear.is_empty() {
+                out.gear = vec![crate::gear::NONE; out.vertices.len()];
+            }
+            let gear_part = gear.is_some() || !out.gear.is_empty();
+            // Per part, not per primitive: a part is one mesh and one pipeline, so a gear primitive and
+            // a cutout or skinned one in the same part (in either order) would draw the whole mesh by
+            // both paths.
+            if gear_part && (cutout_part || skin.is_some() || !out.skin.is_empty()) {
+                return Err(GlbError::Unsupported(format!(
+                    "part {part_name}: gear data (TEXCOORD_1..3) and a skinned or cutout \
+                     (alphaMode MASK) primitive in one part; the running gear is rigid and opaque, \
+                     put the gear in a part of its own"
+                )));
+            }
             let textured_part = out.texture.is_some();
             let base = out.vertices.len() as u32;
             for (i, (p, n)) in positions.iter().zip(&normals).enumerate() {
@@ -1260,6 +1420,10 @@ impl Level {
                         (Some(w), Some(c)) => [w[i], c],
                         _ => [0.0; 2],
                     });
+                }
+                if gear_part {
+                    out.gear
+                        .push(gear.as_ref().map_or(crate::gear::NONE, |g| g[i]));
                 }
                 if let Some(skin) = &skin {
                     out.skin.push(skin[i]);
@@ -1298,6 +1462,14 @@ impl Level {
                 .into_iter()
                 .map(|mut p| {
                     p.rest = s * p.rest * s_inv;
+                    // Gear data follows the metres of the file (the rotation was checked to be none).
+                    if !p.mesh.gear.is_empty()
+                        && let Some(frame) = GearFrame::of(&s)
+                    {
+                        for g in &mut p.mesh.gear {
+                            *g = frame.map(g);
+                        }
+                    }
                     for v in &mut p.mesh.vertices {
                         v.position = s.transform_point3(Vec3::from(v.position)).to_array();
                         v.normal = (rot * Vec3::from(v.normal)).to_array();
@@ -1312,6 +1484,134 @@ impl Level {
 /// Default switch sizes between the levels of a glTF chain, in pixels (the
 /// test pack's `screenPixelMin`, the same as `units.ron`).
 pub const DEFAULT_SWITCH_PX: [f32; MAX_LODS - 1] = [60.0, 30.0, 15.0];
+
+/// The part of a transform that matters to gear data (WP11.11o): a transform that keeps the axle along
+/// `Z` and the `XY` plane, with the same scale on both axes. Gear data lives in that plane, so any other
+/// transform (a node turned about `X` or `Y`, a shear) has no honest meaning for it and is refused.
+#[derive(Clone, Copy)]
+struct GearFrame {
+    m: Mat4,
+    /// Scale of the `XY` plane.
+    scale: f32,
+    /// Whether the plane is mirrored (the wheels would turn the other way).
+    mirrored: bool,
+}
+
+impl GearFrame {
+    fn of(m: &Mat4) -> Option<GearFrame> {
+        let (x, y, z) = (m.x_axis, m.y_axis, m.z_axis);
+        let scale = x.truncate().truncate().length();
+        let tol = 1e-4 * scale.max(1e-6);
+        let plane = x.z.abs() <= tol && y.z.abs() <= tol && z.x.abs() <= tol && z.y.abs() <= tol;
+        let uniform = (y.truncate().truncate().length() - scale).abs() <= tol
+            && (x.x * y.x + x.y * y.y).abs() <= tol * scale.max(1.0);
+        (scale > 0.0 && plane && uniform).then(|| GearFrame {
+            m: *m,
+            scale,
+            mirrored: x.x * y.y - x.y * y.x < 0.0,
+        })
+    }
+
+    /// The gear vertex `g` of the frame's source, in its target.
+    fn map(&self, g: &crate::gear::GearVertex) -> crate::gear::GearVertex {
+        let [ax, ay, rate, wrap, kind, channel] = *g;
+        let at = |x: f32, y: f32| self.m.transform_point3(Vec3::new(x, y, 0.0));
+        let along = |x: f32, y: f32| self.m.transform_vector3(Vec3::new(x, y, 0.0));
+        match kind as u32 {
+            1 => {
+                let c = at(ax, ay);
+                let rate = rate / self.scale;
+                let rate = if self.mirrored { -rate } else { rate };
+                [c.x, c.y, rate, wrap * self.scale, kind, channel]
+            }
+            2 => {
+                let d = along(ax, ay).truncate().normalize_or_zero();
+                [d.x, d.y, rate, wrap * self.scale, kind, channel]
+            }
+            3 => [ax, ay, rate / self.scale, wrap * self.scale, kind, channel],
+            _ => crate::gear::NONE,
+        }
+    }
+}
+
+/// The gear data of a primitive (WP11.11o, `docs/rules/gear_data.md`): `TEXCOORD_1` = axle centre or
+/// slide direction `(ax, ay)`, `TEXCOORD_2` = `(rate, wrap_m)`, `TEXCOORD_3` = `(kind, channel)`; all
+/// three or none. Checked per vertex and moved into the part's frame by `m`. `None` without them.
+fn read_gear(
+    prim: &gltf::Primitive<'_>,
+    blob: Option<&[u8]>,
+    count: usize,
+    m: &Mat4,
+    part: &str,
+) -> Result<Option<Vec<crate::gear::GearVertex>>, GlbError> {
+    let reader = prim.reader(|buffer| match buffer.source() {
+        gltf::buffer::Source::Bin => blob,
+        gltf::buffer::Source::Uri(_) => None,
+    });
+    let sets: Vec<Option<Vec<[f32; 2]>>> = (1..=3)
+        .map(|set| reader.read_tex_coords(set).map(|c| c.into_f32().collect()))
+        .collect();
+    if sets.iter().all(Option::is_none) {
+        return Ok(None);
+    }
+    let (Some(a), Some(b), Some(c)) = (&sets[0], &sets[1], &sets[2]) else {
+        return Err(GlbError::Invalid(format!(
+            "part {part}: gear data needs TEXCOORD_1, TEXCOORD_2 and TEXCOORD_3 together"
+        )));
+    };
+    if [a.len(), b.len(), c.len()].iter().any(|&n| n != count) {
+        return Err(GlbError::Invalid(format!(
+            "part {part}: a gear set and POSITION have different counts"
+        )));
+    }
+    let frame = GearFrame::of(m).ok_or_else(|| {
+        GlbError::Unsupported(format!(
+            "part {part}: gear data on a node whose transform turns the axle (only a move, a \
+             turn about Z, a uniform scale and a mirror across Z keep it)"
+        ))
+    })?;
+    let bad = |i: usize, why: &str| {
+        GlbError::Invalid(format!("part {part}: gear data of vertex {i}: {why}"))
+    };
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let ([ax, ay], [rate, wrap], [kind, channel]) = (a[i], b[i], c[i]);
+        if ![ax, ay, rate, wrap, kind, channel]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Err(bad(i, "not finite"));
+        }
+        if kind != kind.round() || !(0.0..=3.0).contains(&kind) {
+            return Err(bad(i, &format!("kind {kind} is not 0, 1, 2 or 3")));
+        }
+        if kind == 0.0 {
+            out.push(crate::gear::NONE);
+            continue;
+        }
+        if channel != channel.round() || !(0.0..=2.0).contains(&channel) {
+            return Err(bad(i, &format!("channel {channel} is not 0, 1 or 2")));
+        }
+        if rate.abs() > 1000.0 || !(0.0..=1000.0).contains(&wrap) {
+            return Err(bad(i, "rate beyond +-1000 or wrap_m outside 0 to 1000"));
+        }
+        match kind as u32 {
+            1 if rate == 0.0 => return Err(bad(i, "a spin needs a rate (1 / radius) above 0")),
+            2 => {
+                if ((ax * ax + ay * ay).sqrt() - 1.0).abs() > 1e-3 {
+                    return Err(bad(i, "a slide needs a unit direction (ax, ay)"));
+                }
+                if wrap <= 0.0 {
+                    return Err(bad(i, "a slide needs wrap_m (the pitch) above 0"));
+                }
+            }
+            3 if rate == 0.0 => return Err(bad(i, "a scroll needs a rate (u per metre)")),
+            _ => {}
+        }
+        out.push(frame.map(&[ax, ay, rate, wrap, kind, channel]));
+    }
+    Ok(Some(out))
+}
 
 /// Whether the primitive's `COLOR_0` accessor has an alpha channel (`VEC4`).
 fn prim_colors_have_alpha(prim: &gltf::Primitive<'_>) -> bool {
@@ -1508,6 +1808,10 @@ pub mod writer {
         pub images: Vec<Image>,
         /// `(material, texture)`: the material's `baseColorTexture`.
         pub base_textures: Vec<(usize, usize)>,
+        /// `(material, texture)`: the material's `normalTexture` (WP11.11h: the packed detail image).
+        pub normal_textures: Vec<(usize, usize)>,
+        /// `(image, name)`: the glTF `name` of an image (a detail image is named `sf_detail...`).
+        pub image_names: Vec<(usize, String)>,
         /// `(material, alphaCutoff)`: the material is written `alphaMode` `MASK` (WP11.11g), with the
         /// cutoff when given (glTF's default 0.5 otherwise).
         pub masks: Vec<(usize, Option<f32>)>,
@@ -1529,10 +1833,20 @@ pub mod writer {
 
     /// The `.glb` bytes of `scene`.
     pub fn write(scene: &Scene) -> Vec<u8> {
+        write_with_gear(scene, &[])
+    }
+
+    /// The `.glb` bytes of `scene` with gear data (WP11.11o, `docs/rules/gear_data.md`): for each
+    /// `(node, vertices)` the node's primitive also gets `TEXCOORD_1` = `(ax, ay)`, `TEXCOORD_2` =
+    /// `(rate, wrap_m)` and `TEXCOORD_3` = `(kind, channel)`, one entry per vertex.
+    pub fn write_with_gear(
+        scene: &Scene,
+        gear: &[(usize, Vec<crate::gear::GearVertex>)],
+    ) -> Vec<u8> {
         let mut bin: Vec<u8> = Vec::new();
         let (mut views, mut accessors, mut meshes) = (Vec::new(), Vec::new(), Vec::new());
         let mut nodes_json = Vec::new();
-        for node in &scene.nodes {
+        for (node_index, node) in scene.nodes.iter().enumerate() {
             let mut members = vec![format!("\"name\":\"{}\"", node.name)];
             if let Some(m) = node.matrix {
                 members.push(format!("\"matrix\":[{}]", list(m.map(f))));
@@ -1635,6 +1949,26 @@ pub mod writer {
                     ));
                     attr.push(format!("\"TEXCOORD_0\":{}", accessors.len() - 1));
                 }
+                if let Some((_, g)) = gear.iter().find(|(n, _)| *n == node_index) {
+                    for set in 0..3 {
+                        let offset = bin.len();
+                        for v in g {
+                            for x in &v[set * 2..set * 2 + 2] {
+                                bin.extend_from_slice(&x.to_le_bytes());
+                            }
+                        }
+                        views.push(format!(
+                            "{{\"buffer\":0,\"byteOffset\":{offset},\"byteLength\":{}}}",
+                            g.len() * 8
+                        ));
+                        accessors.push(format!(
+                            "{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC2\"}}",
+                            views.len() - 1,
+                            g.len()
+                        ));
+                        attr.push(format!("\"TEXCOORD_{}\":{}", set + 1, accessors.len() - 1));
+                    }
+                }
                 let offset = bin.len();
                 for i in &p.indices {
                     bin.extend_from_slice(&i.to_le_bytes());
@@ -1672,8 +2006,13 @@ pub mod writer {
                         "{{\"buffer\":0,\"byteOffset\":{offset},\"byteLength\":{}}}",
                         bytes.len()
                     ));
+                    let name = scene
+                        .image_names
+                        .iter()
+                        .find(|(i, _)| *i == images_json.len())
+                        .map_or(String::new(), |(_, n)| format!(",\"name\":\"{n}\""));
                     images_json.push(format!(
-                        "{{\"bufferView\":{},\"mimeType\":\"{mime}\"}}",
+                        "{{\"bufferView\":{},\"mimeType\":\"{mime}\"{name}}}",
                         views.len() - 1
                     ));
                 }
@@ -1695,6 +2034,13 @@ pub mod writer {
                     .map_or(String::new(), |(_, t)| {
                         format!(",\"baseColorTexture\":{{\"index\":{t}}}")
                     });
+                let normal = scene
+                    .normal_textures
+                    .iter()
+                    .find(|(mat, _)| *mat == m)
+                    .map_or(String::new(), |(_, t)| {
+                        format!(",\"normalTexture\":{{\"index\":{t}}}")
+                    });
                 let alpha = if let Some((_, cutoff)) = scene.masks.iter().find(|(mat, _)| *mat == m) {
                     cutoff.map_or(",\"alphaMode\":\"MASK\"".to_string(), |c| {
                         format!(",\"alphaMode\":\"MASK\",\"alphaCutoff\":{}", f(c))
@@ -1705,7 +2051,7 @@ pub mod writer {
                     String::new()
                 };
                 format!(
-                    "{{\"name\":\"{name}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]{tex}}}{alpha}}}",
+                    "{{\"name\":\"{name}\",\"pbrMetallicRoughness\":{{\"baseColorFactor\":[{},{},{},1.0]{tex}}}{normal}{alpha}}}",
                     f(c[0]),
                     f(c[1]),
                     f(c[2])

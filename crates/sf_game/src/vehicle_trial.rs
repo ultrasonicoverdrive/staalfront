@@ -20,3 +20,17 @@ pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
     }
     out
 }
+
+/// `defs` with the roles of `assets/config/gear_trial.ron` drawn with the test models that carry gear data
+/// (WP11.11o, `--gear-trial`), for every faction. A role the file names that does not exist is left out,
+/// with a note on stderr.
+pub fn with_gear_trial(defs: &UnitDefs) -> UnitDefs {
+    let trial = sf_data::gear_trial::GearTrial::embedded();
+    let mut out = defs.clone();
+    for (role, model) in &trial.models {
+        if !out.replace_model(role, Model::Glb(model.clone())) {
+            eprintln!("sf_game: --gear-trial: no role {role}; it is left out");
+        }
+    }
+    out
+}

@@ -64,10 +64,9 @@ the scene of the golden `crates/sf_render/tests/golden/decals_256.png` (not look
 
 ## Gaps
 
-* The atlas of PR #216 (`wp/11.12f-fx-gen`) is not in this branch's history. The game draws the placeholder
-  atlas until it merges; the loader reads that PR's two files unchanged (checked by putting its two files in
-  `assets/fx/` of a scratch copy, which gave the pictures in `docs/screenshots/wp11.11e/real/`; they are not
-  committed here) and `the_manifest_of_the_effect_generator_is_read` parses a manifest in its format.
+* The atlas of PR #216 (`wp/11.12f-fx-gen`) is in `assets/fx/` since the join (J2); the game reads it with no
+  fallback (`runner::scene_look_tests::the_game_reads_the_shipped_decal_atlas_and_smoke_flipbook`). The
+  screenshots of this doc were taken with the placeholder atlas and are not retaken.
 * The decal follows the terrain at 9 points: on a rough slope a bump between them can show through (the extra
   lift hides a few decimetres); a quad is not cut at the edge of the map, and there is no shroud edge treatment
   other than the fog colour and explored alpha.

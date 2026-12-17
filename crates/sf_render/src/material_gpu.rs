@@ -12,10 +12,14 @@ use std::sync::Arc;
 
 use wgpu::util::DeviceExt;
 
+use crate::detail::DetailTexture;
 use crate::texture::BaseTexture;
 
 /// Format of every base-colour texture: sRGB, so sampling returns linear light.
 pub const BASE_COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+
+/// Format of every detail image (WP11.11h): linear, so the normal, roughness and metal sample as stored.
+pub const DETAIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// What the renderer holds in base-colour textures.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -30,7 +34,13 @@ pub struct TextureStats {
     pub bytes: u64,
     /// Mip levels of the most recently uploaded texture (1 for the white texel).
     pub last_mip_levels: u32,
+    /// Bytes of the detail images (WP11.11h) with their full mip chains, on top of `bytes`; the 1x1
+    /// stand-in of the meshes without one is not counted.
+    pub detail_bytes: u64,
 }
+
+/// A material of the cache: its base-colour image, its detail image (if any) and its index.
+type CachedMaterial = (Arc<BaseTexture>, Option<Arc<DetailTexture>>, usize);
 
 pub(crate) struct Materials {
     pub layout: wgpu::BindGroupLayout,
@@ -38,7 +48,13 @@ pub(crate) struct Materials {
     /// Bind group per material; index 0 is white.
     pub groups: Vec<wgpu::BindGroup>,
     /// Content key -> the images with that key and their material index.
-    cache: BTreeMap<u64, Vec<(Arc<BaseTexture>, usize)>>,
+    cache: BTreeMap<u64, Vec<CachedMaterial>>,
+    /// The 1x1 stand-in detail image every material without one binds (its size is how the shader
+    /// tells), made once.
+    none_view: wgpu::TextureView,
+    /// Whether detail images are uploaded (`SurfaceLook::enabled` when the models load); off, every
+    /// material binds the stand-in and the VRAM is not spent.
+    detail_enabled: bool,
     stats: TextureStats,
     /// The stats with only the white texel (what [`Materials::reset`] goes back to).
     white_stats: TextureStats,
@@ -68,20 +84,34 @@ impl Materials {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                // The detail image (WP11.11h): normal x y, roughness, metal.
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
             ],
         });
         let sampler = device.create_sampler(&base_color_sampler());
+        let (none_view, _) = upload_detail(device, queue, &DetailTexture::none());
         let mut materials = Self {
             layout,
             sampler,
             groups: Vec::new(),
             cache: BTreeMap::new(),
+            none_view,
+            detail_enabled: true,
             stats: TextureStats::default(),
             white_stats: TextureStats::default(),
             zero_uvs: zero_buffer(device, 1),
             zero_uv_vertices: 1,
         };
-        let white = materials.material_for(device, queue, Some(&BaseTexture::white()));
+        let white = materials.material_for(device, queue, Some(&BaseTexture::white()), None);
         debug_assert_eq!(white, 0);
         materials.white_stats = materials.stats;
         materials
@@ -95,35 +125,49 @@ impl Materials {
         let white = BaseTexture::white();
         self.cache.retain(|key, _| *key == white.key());
         for list in self.cache.values_mut() {
-            list.retain(|(_, at)| *at == 0);
+            list.retain(|(_, _, at)| *at == 0);
         }
         self.stats = self.white_stats;
     }
 
-    /// The material index of `texture` (`None` = white), uploading it the
+    /// Whether the detail images of the next meshes are uploaded (`SurfaceLook::enabled`); off, a
+    /// mesh's detail image is dropped and it binds the stand-in. Call before the models load.
+    pub fn set_detail_enabled(&mut self, enabled: bool) {
+        self.detail_enabled = enabled;
+    }
+
+    /// The material index of `texture` (`None` = white) with its `detail` image, uploading it the
     /// first time its content is seen.
     pub fn material_for(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         texture: Option<&Arc<BaseTexture>>,
+        detail: Option<&Arc<DetailTexture>>,
     ) -> usize {
         let Some(texture) = texture else {
             return 0;
         };
+        let detail = detail.filter(|_| self.detail_enabled);
         let same = self.cache.entry(texture.key()).or_default();
         // The texels are compared too: equal keys with other content are a new upload.
-        if let Some((_, at)) = same.iter().find(|(t, _)| **t == **texture) {
+        if let Some((_, _, at)) = same
+            .iter()
+            .find(|(t, d, _)| **t == **texture && d.as_ref() == detail)
+        {
             self.stats.cache_hits += 1;
             return *at;
         }
-        let (group, levels) = upload(device, queue, &self.layout, &self.sampler, texture);
+        let uploaded = detail.map(|d| upload_detail(device, queue, d));
+        let view = uploaded.as_ref().map_or(&self.none_view, |(v, _)| v);
+        let (group, levels) = upload(device, queue, &self.layout, &self.sampler, texture, view);
         let at = self.groups.len();
         self.groups.push(group);
-        same.push((texture.clone(), at));
+        same.push((texture.clone(), detail.cloned(), at));
         self.stats.textures += 1;
         self.stats.uploads += 1;
         self.stats.bytes += texture.gpu_bytes();
+        self.stats.detail_bytes += detail.map_or(0, |d| d.gpu_bytes());
         self.stats.last_mip_levels = levels;
         at
     }
@@ -179,6 +223,7 @@ fn upload(
     layout: &wgpu::BindGroupLayout,
     sampler: &wgpu::Sampler,
     texture: &BaseTexture,
+    detail: &wgpu::TextureView,
 ) -> (wgpu::BindGroup, u32) {
     let chain = texture.mip_chain();
     let gpu = device.create_texture(&wgpu::TextureDescriptor {
@@ -229,9 +274,61 @@ fn upload(
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(detail),
+            },
         ],
     });
     (group, chain.len() as u32)
+}
+
+/// Create the detail texture with its full mip chain ([`DetailTexture::mip_chain`], Toksvig).
+fn upload_detail(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    detail: &DetailTexture,
+) -> (wgpu::TextureView, u32) {
+    let chain = detail.mip_chain();
+    let gpu = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("detail"),
+        size: wgpu::Extent3d {
+            width: detail.width(),
+            height: detail.height(),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: chain.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: DETAIL_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (level, mip) in chain.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &gpu,
+                mip_level: level as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &mip.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(mip.width * 4),
+                rows_per_image: Some(mip.height),
+            },
+            wgpu::Extent3d {
+                width: mip.width,
+                height: mip.height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    (
+        gpu.create_view(&wgpu::TextureViewDescriptor::default()),
+        chain.len() as u32,
+    )
 }
 
 #[cfg(test)]

@@ -75,6 +75,15 @@ impl LightState {
         self.look.check_grades(grades)
     }
 
+    /// Use the preset `name` if the file has it (a new match's light); `true` when the light changed.
+    pub fn follow(&mut self, name: &str) -> bool {
+        if self.name == name || self.look.preset(name).is_none() {
+            return false;
+        }
+        self.name = name.to_owned();
+        true
+    }
+
     /// The next preset in file order, wrapping round (the F1 panel's control).
     pub fn cycle(&mut self) {
         self.name = self.look.next_name(&self.name).to_owned();

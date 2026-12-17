@@ -90,8 +90,10 @@ shoulder of the CPU function act on 0..1 as they were tuned.
 ### Grain
 
 Seeded per held film frame: `seed = floor(seconds since the game began * grain_hz)` (`grain_hz` in the
-file, 24), set by `sf_game::grade_state::GradeState::seed` from the window clock; tests leave the seed at 0
-or set it. It never touches `sf_sim`: the clock is the frame clock of the presentation.
+file, 24), set by `sf_game::grade_state::GradeState::frame_seed`: under `--shots` and `--bench` the seconds
+come from the drawn sim tick, so their pictures do not depend on the wall clock; in play from the window
+clock. Pinned by `grade_state::tests::the_grain_of_shots_and_bench_follows_the_tick`; tests
+of the renderer leave the seed at 0 or set it. It never touches `sf_sim`: the clock is the frame clock of the presentation.
 
 ### Checks (tests)
 

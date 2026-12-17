@@ -912,6 +912,37 @@ fn a_faction_model_without_team_or_mask_still_fails_and_a_neutral_one_may_not_ha
     assert!(messages(&r, "team").contains("team mask"));
 }
 
+/// A cutout material (alphaMode MASK, WP11.11g) on a neutral tree: its alpha is coverage, so there is
+/// no team mask, no `team` failure and no `team-mask` finding (sweep fix).
+#[test]
+fn a_cutout_alpha_on_a_neutral_tree_is_no_team_mask() {
+    let m = decor("neutral_tree_pine");
+    let r =
+        Checker::embedded().check_bytes("neutral_tree_pine.glb", &m.cutout_bytes(0, 128, 10, 2));
+    assert!(!r.failed("team"), "{:#?}", r.findings);
+    assert_eq!(messages(&r, "team-mask"), "");
+    assert_eq!(r.facts.mask_share, None);
+    assert!(
+        r.facts
+            .mask_top_share
+            .iter()
+            .all(|s| s.is_none_or(|s| s == 0.0)),
+        "{:?}",
+        r.facts.mask_top_share
+    );
+}
+
+/// A detail image in the `normalTexture` slot (WP11.11h) is read by the engine: no "reads no other
+/// slot" warning, and it counts in the texture budget (sweep fix).
+#[test]
+fn a_detail_image_is_read_and_counts_in_the_texture_budget() {
+    let m = decor("neutral_tree_pine");
+    let r = Checker::embedded().check_bytes("neutral_tree_pine.glb", &m.detail_bytes(0, 64));
+    assert_eq!(messages(&r, "textures"), "", "{:#?}", r.findings);
+    assert_eq!(r.facts.textures, 2, "the base image and the detail image");
+    assert_eq!(r.facts.texture_side, 64);
+}
+
 #[test]
 fn a_faint_alpha_is_no_team_region() {
     // Alpha 200 in every texel: not a team texel (alpha < 128), so the faction model has no

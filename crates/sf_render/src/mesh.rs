@@ -50,6 +50,9 @@ pub struct MeshData {
     /// Empty, or one `[u, v]` per vertex (`v = 0` is the top row of the image).
     pub uvs: Vec<[f32; 2]>,
     pub texture: Option<std::sync::Arc<crate::texture::BaseTexture>>,
+    /// The detail image (WP11.11h): normal x and y, roughness and metal, the size of `texture`; `None`
+    /// for a mesh that is lit as before (Lambert). Only with a `texture`.
+    pub detail: Option<std::sync::Arc<crate::detail::DetailTexture>>,
     /// Skinned meshes (WP11.7e-1): empty for a rigid mesh, or one [`crate::skin::SkinVertex`]
     /// per vertex. A vertex buffer of its own, like `uvs`, so rigid meshes keep their path.
     pub skin: Vec<crate::skin::SkinVertex>,
@@ -62,12 +65,23 @@ pub struct MeshData {
     /// of the part that is not foliage (a `team` one) has cutoff 0: never dropped. A vertex buffer of
     /// its own, like `uvs`, so every other mesh keeps its path. Rigid meshes only.
     pub foliage: Vec<[f32; 2]>,
+    /// Running gear (WP11.11o, `docs/rules/gear_data.md`): empty for an ordinary mesh, or one
+    /// [`crate::gear::GearVertex`] per vertex (`[ax, ay, rate, wrap_m, kind, channel]`, engine axes). A
+    /// mesh with it is drawn by the gear pipeline, which moves the vertices by the instance's phases. A
+    /// vertex buffer of its own (slot 3, locations 13 and 14), like `foliage`, so every other mesh keeps
+    /// its path. Rigid, opaque meshes only.
+    pub gear: Vec<crate::gear::GearVertex>,
 }
 
 impl MeshData {
     /// Whether the mesh is cutout foliage (drawn by the cutout pipeline, WP11.11g).
     pub fn is_cutout(&self) -> bool {
         !self.foliage.is_empty() && self.foliage.len() == self.vertices.len()
+    }
+
+    /// Whether the mesh carries running gear (drawn by the gear pipeline, WP11.11o).
+    pub fn has_gear(&self) -> bool {
+        !self.gear.is_empty() && self.gear.len() == self.vertices.len()
     }
 
     /// Whether the mesh is skinned (drawn by the skinned pipeline).

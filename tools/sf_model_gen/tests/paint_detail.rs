@@ -84,9 +84,8 @@ fn the_glb_has_the_detail_image_as_the_normal_texture_under_the_convention_name(
     assert!(json.contains("\"name\":\"sf_detail_meridian_heavy_tank\""));
     assert!(json.contains("\"baseColorTexture\":{\"index\":0}"));
     assert_eq!(json.matches("\"source\"").count(), 2, "two textures");
-    // An engine without detail support (this branch) loads it and ignores the image: a model with the second
-    // image is still a model. (With support, `sf_render` reads it as `MeshData::detail`; the engine PR of
-    // WP11.11h has the test of that on this very file, run with `--ignored`.)
+    // The base geometry and textures are unchanged by the second image. `sf_render` reads the image as
+    // `MeshData::detail`: `crates/sf_render/tests/detail_asset.rs` checks that on the committed file.
     let model = glb::load_glb(&d.glb, &AxisConvention::ENGINE).expect("the engine loads it");
     let base = glb::load_glb(&d.base.glb, &AxisConvention::ENGINE).unwrap();
     assert_eq!(model.levels.len(), base.levels.len());

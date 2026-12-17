@@ -25,4 +25,24 @@
             "howitzer":      (distance_m: 0.50, back_s: 0.07, return_s: 0.90),
         },
     ),
+    // The running gear (WP11.11o, docs/rules/vehicle_look.md): road wheels, sprockets, idlers, return rollers and
+    // track shoes turn by the distance the vehicle drives (per side, so a pivot turn runs the two sides against
+    // each other), the track band texture scrolls, a harvester's scoop roller turns while it mines. Only models
+    // that carry gear data move (docs/rules/gear_data.md); the others are drawn as they were. `enabled: false`
+    // freezes every phase at 0 (the old picture).
+    gear: (
+        enabled: true,
+        // The coarsest level of detail that is animated (0 = the finest). A model drawn at a coarser level stands still.
+        max_lod: 1,
+        // How fast the gear runs compared with the ground, 0.5 to 2 (1 = it grips: a wheel turns exactly as far as the
+        // vehicle drives).
+        slip: 1.0,
+        // The distance between the two track centre lines as a share of the model's width (0.3 to 1); a pivot turn
+        // runs the two sides against each other by half of it times the turn.
+        default_gauge_share: 0.8,
+        // How many metres of the aux channel the scoop roller runs a second while a harvester mines (0 to 10).
+        scoop_m_s: 3.0,
+        // A unit whose gauge is not that share of its width: unit id -> (gauge_m: 0.5 to 6).
+        by_unit: {},
+    ),
 )

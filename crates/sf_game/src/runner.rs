@@ -32,6 +32,8 @@ mod save;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]
+mod scene_look_tests;
+#[cfg(test)]
 mod terrain_photo_tests;
 #[cfg(test)]
 mod trigger_tests;
@@ -223,7 +225,7 @@ struct BenchRun {
     gpu_enabled: bool,
     /// GPU milliseconds of the scene pass and the grade pass of every measured frame (WP11.11a),
     /// printed at the end; the report file has the frame total only.
-    passes: Vec<(f64, f64, f64)>,
+    passes: Vec<(f64, f64, f64, f64)>,
     /// For every entry of `passes`, the ground decal instances that frame drew (WP11.11e).
     pass_decals: Vec<u32>,
     /// The decal instances drawn by each frame, by the frame number the GPU timer reports it under.
@@ -333,6 +335,8 @@ pub struct Runner {
     anims: crate::anim_book::AnimBook,
     /// Which barrels are sliding back after a shot (WP11.8b).
     recoils: crate::recoil::Recoils,
+    /// How far each unit's running gear has run (WP11.11o).
+    gear: crate::gear_book::GearBook,
     /// The fog version the terrain and the minimap show (WP8.3, WP8.4): uploaded only when it changes.
     fog_applied: crate::fog_view::FogApplied,
     /// When the last snapshot that showed the sim behind its clock arrived:
@@ -549,6 +553,23 @@ fn start_look(
         eprintln!("sf_game: --grade {name}: no such preset in grade_look.ron");
     }
     (grade, light)
+}
+
+/// Take the light of `fresh` (a new match's) and, unless `--grade` pinned the grade, the grade that goes
+/// with it. `true` when the light changed.
+fn follow_light(
+    light: &mut crate::light_state::LightState,
+    grade: &mut crate::grade_state::GradeState,
+    grade_pinned: bool,
+    fresh: &crate::light_state::LightState,
+) -> bool {
+    if !light.follow(fresh.name()) {
+        return false;
+    }
+    if !grade_pinned {
+        grade.choose(light.grade_name());
+    }
+    true
 }
 
 /// The map of the options: a directory, or a generated square of cells.
@@ -825,6 +846,7 @@ impl Runner {
             props,
             anims,
             recoils: crate::recoil::Recoils::embedded(),
+            gear: crate::gear_book::GearBook::with_switch(options.gear),
             terrain_photo: None,
             grade: look.0,
             light: look.1,
@@ -1150,6 +1172,7 @@ impl Runner {
             props,
             anims,
             recoils,
+            gear: _,
             fog_applied,
             behind_seen,
             instancer,
@@ -1243,7 +1266,7 @@ impl Runner {
             failed: _,
             terrain_photo: _,
             grade: _,
-            light: _,
+            light: fresh_light,
             sun_shadows: _,
             msaa: _,
             decals: _,
@@ -1254,6 +1277,25 @@ impl Runner {
             grade_pinned: _,
             gpu_passes: _,
         } = fresh;
+        // A new match started in-process (restart, load, a menu) brings the light of its own mission
+        // file, as `start_look` gave the fresh runner (sweep fix of WP11.11b); the file watch stays.
+        if follow_light(
+            &mut self.light,
+            &mut self.grade,
+            self.grade_pinned,
+            &fresh_light,
+        ) && let Some(renderer) = &mut self.renderer
+        {
+            renderer.set_lighting(self.light.lighting());
+            renderer.set_grade(*self.grade.params());
+        }
+        // The sun shadow follows the light's preset (WP11.11c).
+        let sun = self.sun_shadow();
+        if let Some(renderer) = &mut self.renderer
+            && renderer.sun_shadow() != sun.as_ref()
+        {
+            renderer.set_sun_shadow(sun);
+        }
         // The speed seen belongs to the replay that ends here.
         self.ticks_shown = 0;
         self.map = map;
@@ -1266,14 +1308,16 @@ impl Runner {
         self.props = props;
         self.anims = anims;
         self.recoils = recoils;
+        // A new game starts every wheel at phase 0 (WP11.11o).
+        self.gear.reset();
         self.fog_applied = fog_applied;
         self.behind_seen = behind_seen;
         self.instancer = instancer;
         self.fx = fx;
-        self.mission = mission;
         // A new game starts without the marks and tracks of the last one (WP11.11e).
         self.decals.clear();
         self.decals_filled = false;
+        self.mission = mission;
         self.pack = pack;
         self.looks = looks;
         self.buildings = buildings;
@@ -2917,6 +2961,46 @@ impl Runner {
         };
     }
 
+    /// The running gear of the vehicles (WP11.11o): once a sim tick the book takes the step of every unit
+    /// whose model has gear data (the metres it drove along its facing, the turn, whether it mines), and
+    /// the instancer is given the phases, which it interpolates with the frame's `alpha`. Before the
+    /// frame is built. A paused game shows the same tick, so nothing runs.
+    fn apply_gear(&mut self) {
+        let tick = self.snap.tick().0;
+        self.instancer.set_gear_max_lod(self.gear.look().max_lod);
+        if !self.gear.is_due(tick) {
+            return;
+        }
+        let instancer = &self.instancer;
+        let (snap, looks, look) = (&self.snap, &self.looks, self.gear.look().clone());
+        let steps = snap
+            .views()
+            .iter()
+            .enumerate()
+            .filter(|&(i, v)| {
+                v.has_stats && !snap.is_structure_at(i) && snap.view_shown(i) && {
+                    instancer.shape_has_gear(looks.shape_of(v))
+                }
+            })
+            .map(|(_, v)| {
+                let shape = looks.shape_of(v);
+                let name = looks.roster().and_then(|r| r.name_of(v.kind)).unwrap_or("");
+                let width = instancer.model_width(shape);
+                let motion =
+                    Motion::from_fixed(shape, 0, v.prev_pos, v.pos, v.prev_facing, v.facing);
+                crate::gear_book::GearStep::of(
+                    &motion,
+                    v.id.index(),
+                    v.id.generation(),
+                    look.gauge_m(name, width),
+                    snap.is_mining(v.id),
+                )
+            });
+        self.gear.advance(tick, steps);
+        self.instancer
+            .set_gear_phases(self.gear.phases().iter().copied());
+    }
+
     /// The barrels still sliding back from earlier shots are drawn this far back at `clock` (WP11.8b);
     /// the muzzle anchors the effects ask for follow them. Before the frame is built.
     fn apply_recoils(&mut self, clock: f64) {
@@ -3307,7 +3391,8 @@ impl Runner {
             .iter()
             .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
         {
-            run.passes.push((p.scene_ms, p.post_ms, p.shadow_ms));
+            run.passes
+                .push((p.scene_ms, p.post_ms, p.shadow_ms, p.ao_ms));
             run.pass_decals
                 .push(run.decals_by_frame.remove(n).unwrap_or(0));
             run.pass_smoke
@@ -3515,15 +3600,16 @@ impl Runner {
         if let Some(run) = &self.bench
             && !run.passes.is_empty()
         {
-            let stat = |pick: fn(&(f64, f64, f64)) -> f64| {
+            let stat = |pick: fn(&(f64, f64, f64, f64)) -> f64| {
                 let mut v: Vec<f64> = run.passes.iter().map(pick).collect();
                 v.sort_by(f64::total_cmp);
                 let mean = v.iter().sum::<f64>() / v.len() as f64;
                 (mean, v[((v.len() - 1) as f64 * 0.99) as usize])
             };
-            let (scene, post, shadow) = (stat(|p| p.0), stat(|p| p.1), stat(|p| p.2));
+            let (scene, post, shadow, ao) =
+                (stat(|p| p.0), stat(|p| p.1), stat(|p| p.2), stat(|p| p.3));
             println!(
-                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {})",
+                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms, ao mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {}, surface {}, ao {})",
                 run.passes.len(),
                 shadow.0,
                 shadow.1,
@@ -3531,9 +3617,13 @@ impl Runner {
                 scene.1,
                 post.0,
                 post.1,
+                ao.0,
+                ao.1,
                 self.grade.name(),
                 if self.sun_shadows { "on" } else { "off" },
-                self.msaa
+                self.msaa,
+                if self.options.surface { "on" } else { "off" },
+                if self.options.ao { "on" } else { "off" }
             );
         }
         if let Some(run) = &self.bench
@@ -3677,6 +3767,20 @@ impl App for Runner {
                         .as_ref()
                         .map_or(String::new(), |n| format!(", NOTE: {n}"))
                 );
+                // The surface shading (WP11.11h) before any model is uploaded: off keeps the detail
+                // images out of video memory.
+                let mut surface = *renderer.surface_look();
+                surface.enabled &= self.options.surface;
+                renderer.set_surface_look(surface);
+                // The ambient occlusion (WP11.11i): `--ao off` or `enabled: false` in `ao_look.ron` keeps it out.
+                let ao = sf_data::ao_look::AoLook::embedded();
+                if self.options.ao
+                    && ao.enabled
+                    && let Err(e) = renderer.set_ao(Some(ao))
+                {
+                    eprintln!("sf_game: ambient occlusion: {e}; drawing without it");
+                }
+                renderer.set_ao_debug(self.options.ao_debug);
                 // The icon pictures, once.
                 renderer.set_icon_atlas(&self.icons);
                 self.apply_terrain_photo(&mut renderer);
@@ -3878,6 +3982,7 @@ impl App for Runner {
             });
             let cursor = cursor.filter(|_| !menu_open);
             let clock = self.anims.clock_at(self.snap.tick().0, alpha);
+            self.apply_gear();
             self.apply_recoils(clock);
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
@@ -3990,13 +4095,17 @@ impl App for Runner {
             // counts `run.frame` up after the draw).
             renderer.set_gpu_frame_tag(self.bench.as_ref().map_or(0, |b| u64::from(b.frame)));
             // The grain moves at the rate of the grade file, held for a film frame (WP11.11a).
-            renderer.set_grade_seed(self.grade.seed(now));
-            // The wind of the cutout foliage (WP11.11g): the clock of the run, weaker the farther the
+            // Under `--shots` and `--bench` it follows the drawn tick instead of the wall clock, so
+            // their pictures are reproducible.
+            let fixed = (self.shots.is_some() || self.bench.is_some()).then(|| self.snap.tick().0);
+            renderer.set_grade_seed(self.grade.frame_seed(now, fixed));
+            // The wind of the cutout foliage (WP11.11g): the game clock, weaker the farther the
             // camera (foliage_look.ron, `zoom`). Calm for a scene without foliage: nothing reads it.
-            let time = self.started.map_or(0.0, |s| s.elapsed().as_secs_f64());
-            let wind = sf_render::foliage::WindFrame::new(
+            let wind = foliage_wind(
                 renderer.foliage_look(),
-                time,
+                &self.anims,
+                self.snap.tick().0,
+                alpha,
                 self.camera.zoom() as f32,
             );
             renderer.set_wind(wind);
@@ -4450,6 +4559,14 @@ fn load_roster(
     let defs = if options.vehicle_trial {
         vehicle_defs = crate::vehicle_trial::with_trial(defs);
         &vehicle_defs
+    } else {
+        defs
+    };
+    // `--gear-trial` (WP11.11o): the roles of `gear_trial.ron` are drawn with the test models that carry gear data.
+    let gear_defs;
+    let defs = if options.gear_trial {
+        gear_defs = crate::vehicle_trial::with_gear_trial(defs);
+        &gear_defs
     } else {
         defs
     };
@@ -4986,8 +5103,58 @@ fn terrain_photo_set(
     }
 }
 
+/// The wind of the cutout foliage this frame (WP11.11g): driven by the game clock (the clock of the
+/// units' clips and the decals, `AnimBook::clock_at`), never the wall clock, so a paused game stands
+/// its trees still and `--shots` gives the same picture for the same tick.
+fn foliage_wind(
+    look: &sf_data::foliage_look::FoliageLook,
+    anims: &crate::anim_book::AnimBook,
+    tick: u64,
+    alpha: f32,
+    zoom: f32,
+) -> sf_render::foliage::WindFrame {
+    sf_render::foliage::WindFrame::new(look, anims.clock_at(tick, alpha), zoom)
+}
+
 #[cfg(test)]
 mod tests {
+    /// The wind follows the game clock (sweep fix of WP11.11g): the same tick and alpha (a paused game
+    /// holds both; alpha stays at 1) give the same wind however much wall time passes, and a later tick
+    /// moves it.
+    #[test]
+    fn the_wind_follows_the_game_clock_not_the_wall_clock() {
+        let look = sf_data::foliage_look::FoliageLook::embedded();
+        // The game's own book at 20 ticks a second.
+        let anims = crate::anim_book::new_book(false, None, 1.0 / 20.0);
+        let paused = super::foliage_wind(&look, &anims, 120, 1.0, 0.2);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(super::foliage_wind(&look, &anims, 120, 1.0, 0.2), paused);
+        assert_ne!(super::foliage_wind(&look, &anims, 135, 1.0, 0.2), paused);
+    }
+
+    /// A new match started in-process follows the light of its mission (`replace_scene` calls
+    /// `follow_light` with the fresh runner's light); `--grade` keeps its grade (sweep fix of WP11.11b).
+    #[test]
+    fn a_new_match_in_process_takes_the_light_of_its_mission() {
+        use crate::grade_state::GradeState;
+        use crate::light_state::LightState;
+        let mut light = LightState::embedded(None).unwrap();
+        let mut grade = GradeState::embedded();
+        grade.choose(light.grade_name());
+        assert_eq!((light.name(), grade.name()), ("day", "bleach"));
+        let dusk = LightState::embedded(Some("dusk")).unwrap();
+        assert!(super::follow_light(&mut light, &mut grade, false, &dusk));
+        assert_eq!((light.name(), grade.name()), ("dusk", "dusk"));
+        assert!(
+            !super::follow_light(&mut light, &mut grade, false, &dusk),
+            "no change"
+        );
+        // A pinned grade stays.
+        let day = LightState::embedded(None).unwrap();
+        assert!(super::follow_light(&mut light, &mut grade, true, &day));
+        assert_eq!((light.name(), grade.name()), ("day", "dusk"));
+    }
+
     #[test]
     fn the_sim_thread_records_commands_only_with_record() {
         let parse =

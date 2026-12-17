@@ -1,0 +1,21 @@
+// The dev look entry of the running gear (WP11.11o, docs/rules/gear_data.md). Read by sf_data::gear_trial,
+// compiled into the game, checked when it is parsed. Presentation only: the simulation never sees any of it,
+// no checksum depends on it.
+//
+// `sf_game --gear-trial` draws each role named here with the test model (a pack of models.ron, dir
+// `testpack_gear`, written by `cargo run -p sf_render --example gear_probe`) instead of its set model, for every
+// faction: tracked vehicles with the tank (wheels, sprockets, idlers, shoes, a scrolling band, a scoop roller
+// that turns while a harvester mines), wheeled ones with the truck. Off unless the flag is given; the shipped
+// look of every role is not touched, and no role of unit_defs.ron names these files.
+(
+    models: {
+        "harvester": "testpack_gear/gear_tank.glb",
+        "heavy_tank": "testpack_gear/gear_tank.glb",
+        "light_tank": "testpack_gear/gear_tank.glb",
+        "siege_artillery": "testpack_gear/gear_tank.glb",
+        "light_transport": "testpack_gear/gear_truck.glb",
+        "repair_truck": "testpack_gear/gear_truck.glb",
+        "supply_truck": "testpack_gear/gear_truck.glb",
+        "transport_truck": "testpack_gear/gear_truck.glb",
+    },
+)

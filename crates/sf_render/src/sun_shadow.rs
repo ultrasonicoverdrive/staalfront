@@ -44,6 +44,13 @@ impl SunShadow {
         }
     }
 
+    /// Whether this shadow darkens anything. A strength of 0 is the same as off: the renderer then
+    /// runs no shadow pass and draws the contact blobs at full opacity, as without a sun shadow
+    /// (`docs/rules/shadow_look.md`).
+    pub fn casts(&self) -> bool {
+        self.strength > 0.0
+    }
+
     /// The light a surface receives where the map says it is fully in shadow: the sun's light times
     /// `1 - strength`, the ambient as it is. The CPU copy of `sun_visibility` = 0 in the shaders
     /// (`lit = ambient + sun * diffuse * (1 - strength * (1 - visibility))`).
@@ -57,13 +64,13 @@ impl SunShadow {
 
 /// The contact blobs as they are drawn next to the sun shadow (WP11.11c): with the sun shadow on,
 /// each one's opacity times `blob_factor`; with it off, unchanged (`None` is returned, draw them as
-/// given). `out` is reused.
+/// given). A sun shadow of strength 0 counts as off ([`SunShadow::casts`]). `out` is reused.
 pub fn blobs_under_the_sun<'a>(
     sun: Option<&SunShadow>,
     blobs: &[crate::shadow::ShadowInstance],
     out: &'a mut Vec<crate::shadow::ShadowInstance>,
 ) -> Option<&'a [crate::shadow::ShadowInstance]> {
-    let factor = sun?.map.blob_factor;
+    let factor = sun.filter(|s| s.casts())?.map.blob_factor;
     out.clear();
     out.extend(blobs.iter().map(|b| {
         let mut b = *b;
@@ -183,6 +190,8 @@ pub struct SunShadowGpu {
     /// The caster of cutout foliage (WP11.11g): `vs_cutout` and `fs_cutout_shadow`, so the shadow has
     /// the holes of the leaf cards and sways with them.
     pub cutout: wgpu::RenderPipeline,
+    /// The caster of the running gear (WP11.11o): `vs_gear`, so the shadow of a turning wheel is the wheel's.
+    pub gear: wgpu::RenderPipeline,
 }
 
 /// The shadow map texture and its view (`size` x `size`; a 1 x 1 map stands in while shadows are off).
@@ -228,16 +237,46 @@ pub fn build_caster(
     skinned: bool,
     map: &ShadowMapParams,
 ) -> wgpu::RenderPipeline {
+    let (label, entry) = if skinned {
+        ("sun shadow skinned casters", "vs_skinned")
+    } else {
+        ("sun shadow casters", "vs_main")
+    };
+    build_caster_of(device, layout, module, buffers, (label, entry), map)
+}
+
+/// The caster of the running gear (WP11.11o): `vs_gear` in place of `vs_main`, otherwise the rigid caster.
+pub fn build_gear_caster(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    map: &ShadowMapParams,
+) -> wgpu::RenderPipeline {
+    build_caster_of(
+        device,
+        layout,
+        module,
+        buffers,
+        ("sun shadow gear casters", "vs_gear"),
+        map,
+    )
+}
+
+fn build_caster_of(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    (label, entry): (&str, &str),
+    map: &ShadowMapParams,
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(if skinned {
-            "sun shadow skinned casters"
-        } else {
-            "sun shadow casters"
-        }),
+        label: Some(label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some(if skinned { "vs_skinned" } else { "vs_main" }),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
             buffers,
         },
