@@ -3587,7 +3587,10 @@ impl App for Runner {
             // counts `run.frame` up after the draw).
             renderer.set_gpu_frame_tag(self.bench.as_ref().map_or(0, |b| u64::from(b.frame)));
             // The grain moves at the rate of the grade file, held for a film frame (WP11.11a).
-            renderer.set_grade_seed(self.grade.seed(now));
+            // Under `--shots` and `--bench` it follows the drawn tick instead of the wall clock, so
+            // their pictures are reproducible.
+            let fixed = (self.shots.is_some() || self.bench.is_some()).then(|| self.snap.tick().0);
+            renderer.set_grade_seed(self.grade.frame_seed(now, fixed));
             // The F1 panel shows the GPU time of the passes; the benchmark takes the same list
             // itself, so it is left to it.
             if self.debug.visible() && self.bench.is_none() {

@@ -82,6 +82,18 @@ impl GradeState {
         grain_seed(now.saturating_duration_since(self.born), self.look.grain_hz)
     }
 
+    /// The seed of the grain of a frame: from the drawn sim `tick` when one is given (`--shots` and
+    /// `--bench`, so their pictures do not depend on the wall clock), else from `now` ([`Self::seed`]).
+    pub fn frame_seed(&self, now: Instant, tick: Option<u64>) -> u32 {
+        match tick {
+            Some(t) => grain_seed(
+                Duration::from_secs_f64(t as f64 / f64::from(sf_math::TICKS_PER_SECOND)),
+                self.look.grain_hz,
+            ),
+            None => self.seed(now),
+        }
+    }
+
     /// Watch `path` for changes (debug builds only: a release build embeds the file and never
     /// looks), as the scene shader is watched.
     pub fn watch(&mut self, path: PathBuf) {
@@ -132,6 +144,21 @@ fn mtime(path: &std::path::Path) -> Option<SystemTime> {
 mod tests {
     use super::*;
     use sf_data::grade_look::EMBEDDED_GRADE_LOOK;
+
+    /// Under `--shots` and `--bench` the grain follows the drawn tick, not the wall clock (sweep fix
+    /// of WP11.11a): the same tick gives the same seed at any time, and a later tick a later one.
+    #[test]
+    fn the_grain_of_shots_and_bench_follows_the_tick() {
+        let g = GradeState::embedded();
+        let now = Instant::now();
+        let later = now + Duration::from_secs(7);
+        assert_eq!(g.frame_seed(now, Some(200)), g.frame_seed(later, Some(200)));
+        let hz = g.look.grain_hz;
+        assert_eq!(g.frame_seed(later, Some(200)), 10 * hz, "200 ticks of 20 Hz = 10 s");
+        assert_ne!(g.frame_seed(now, Some(200)), g.frame_seed(now, Some(400)));
+        // Without a tick: the wall clock, as before.
+        assert_eq!(g.frame_seed(later, None), g.seed(later));
+    }
 
     #[test]
     fn the_shipped_game_starts_on_bleach() {
