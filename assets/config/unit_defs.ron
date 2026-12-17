@@ -24,6 +24,11 @@
 // (the models of art set v4 stand in until real art, WP11.6; a role without
 // one uses a primitive shape or an older stand-in, see below).
 //
+// Body sizes of the set v6 land vehicles (WP11.12p, docs/rules/collision.md): `size` is the diameter of the
+// disc that covers the hull of the model from the unit's origin, rounded up to a tenth of a cell. They are no
+// longer placeholders; a model change that moves a hull fails `crates/sf_game/tests/vehicle_body_sizes.rs`.
+// The vessels (gunboat, ferry) keep their placeholder size: a disc cannot cover a boat (known gap).
+//
 // Structures (WP6.1, docs/rules/buildings.md): the optional `building: (function: ...,
 // exit_side: ..., requires: [...])` of a Structure says what it is for (an enum the rules key
 // on), the footprint side where units come out or go in (+x is PosX, the side the art faces; a
@@ -233,7 +238,7 @@
         (
             kind: 11, id: "harvester", factions: [Meridian, Veyran], category: Vehicle,
             cost: 1100, build_seconds: 30, hp: 800, armor: "heavy",
-            movement: "tracked", speed: 1.2, turn_rate: 6, size: 1.5, sight: 4,
+            movement: "tracked", speed: 1.2, turn_rate: 6, size: 2.2, sight: 4,
             flags: (harvests: true),
             model: Glb("testpack_v1/models/grondstofwagen.glb"), strategic_icon: Triangle,
             models: {
@@ -335,7 +340,7 @@
         (
             kind: 19, id: "light_tank", factions: [Meridian, Veyran], category: Vehicle,
             cost: 700, build_seconds: 20, hp: 400, armor: "light",
-            movement: "tracked", speed: 2, turn_rate: 10, turret_rate: 12, size: 1.2, sight: 6,
+            movement: "tracked", speed: 2, turn_rate: 10, turret_rate: 12, size: 1.6, sight: 6,
             weapons: ["cannon"],
             model: Glb("testpack_v1/models/lichte_tank.glb"), strategic_icon: Triangle,
             models: {
@@ -349,7 +354,7 @@
         (
             kind: 20, id: "heavy_tank", factions: [Meridian, Veyran], category: Vehicle,
             cost: 1400, build_seconds: 40, hp: 900, armor: "heavy",
-            movement: "tracked", speed: 1.1, turn_rate: 6, turret_rate: 8, size: 1.5, sight: 7,
+            movement: "tracked", speed: 1.1, turn_rate: 6, turret_rate: 8, size: 2.0, sight: 7,
             weapons: ["twin_cannon"],
             model: Glb("testpack_v1/models/zware_tank.glb"), strategic_icon: Triangle,
             models: {
@@ -363,7 +368,7 @@
         (
             kind: 21, id: "siege_artillery", factions: [Meridian, Veyran], category: Vehicle,
             cost: 1600, build_seconds: 45, hp: 300, armor: "light",
-            movement: "tracked", speed: 1, turn_rate: 5, turret_rate: 6, size: 1.5, sight: 6,
+            movement: "tracked", speed: 1, turn_rate: 5, turret_rate: 6, size: 1.9, sight: 6,
             weapons: ["howitzer"],
             model: Glb("testpack_v1/models/mobiele_artillerie.glb"), strategic_icon: Triangle,
             models: {
@@ -377,7 +382,7 @@
         (
             kind: 22, id: "repair_truck", factions: [Meridian, Veyran], category: Vehicle,
             cost: 800, build_seconds: 25, hp: 350, armor: "light",
-            movement: "wheeled", speed: 1.8, turn_rate: 8, size: 1.3, sight: 5,
+            movement: "wheeled", speed: 1.8, turn_rate: 8, size: 1.7, sight: 5,
             flags: (repair_radius: 2),
             model: Glb("testpack_v1/models/pantserwagen.glb"), strategic_icon: Triangle,
             models: {
@@ -391,7 +396,7 @@
         (
             kind: 23, id: "transport_truck", factions: [Veyran], category: Vehicle,
             cost: 600, build_seconds: 18, hp: 300, armor: "light",
-            movement: "wheeled", speed: 2.2, turn_rate: 8, size: 1.3, sight: 5,
+            movement: "wheeled", speed: 2.2, turn_rate: 8, size: 1.8, sight: 5,
             flags: (transports: 5),
             model: Glb("set_v6/veyran_transport_truck.glb"), strategic_icon: Triangle,
             icon: "transport_truck",
@@ -401,7 +406,7 @@
         (
             kind: 24, id: "light_transport", factions: [Meridian], category: Vehicle,
             cost: 600, build_seconds: 18, hp: 250, armor: "light",
-            movement: "wheeled", speed: 2.5, turn_rate: 10, size: 1.2, sight: 5,
+            movement: "wheeled", speed: 2.5, turn_rate: 10, size: 1.7, sight: 5,
             flags: (transports: 4),
             model: Glb("set_v6/meridian_light_transport.glb"), strategic_icon: Triangle,
             icon: "light_transport",
@@ -411,7 +416,7 @@
         (
             kind: 25, id: "amphibious_transport", factions: [Meridian], category: Vehicle,
             cost: 900, build_seconds: 30, hp: 400, armor: "light",
-            movement: "hover", speed: 1.5, water_speed: 1.2, turn_rate: 6, size: 1.5, sight: 5,
+            movement: "hover", speed: 1.5, water_speed: 1.2, turn_rate: 6, size: 2.0, sight: 5,
             flags: (transports: 5, transports_vehicles: 1),
             model: Glb("set_v6/meridian_amphibious_transport.glb"), strategic_icon: Triangle,
             icon: "amphibious_transport",
@@ -454,7 +459,7 @@
         (
             kind: 29, id: "supply_truck", factions: [Neutral], category: Vehicle,
             hp: 300, armor: "light",
-            movement: "wheeled", speed: 1.2, turn_rate: 8, size: 1.3, sight: 5,
+            movement: "wheeled", speed: 1.2, turn_rate: 8, size: 1.7, sight: 5,
             model: Glb("set_v6/neutral_supply_truck.glb"), strategic_icon: Triangle,
             icon: "supply_truck",
             // placeholder: armor, turn_rate, size, sight. Mission object, not buildable.

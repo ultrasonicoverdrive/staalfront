@@ -222,11 +222,19 @@ fn launch_spread(game: u32, rules_off: bool) -> [u32; 2] {
 /// on NE): 1 to 4 cells, mean 1.7 on SW and 1.6 on NE. With the rules off it is 7 in all 63 launches on SW and 2 to
 /// 5 (mostly 4) on NE.
 const LAUNCH_SPREAD_MAX: u32 = 4;
+// WP11.12p re-pin: the light tank bodies grew from 1.2 to 1.6 cells (unit_defs.ron), so the wave stands wider
+// round the gather cell. Cause measured by putting the old unit_defs.ron back: every old value returns. Old pins:
+// launch spread [2, 1] in games 0 and 4; exit spread, rules on, game 0 [0, -], game 4 [1, -], game 3 [-, 1], rules
+// off [3, -], [-, 4], [-, 4]; legs game 0 (11001, 6, 6, 22, 3, 4) and (11038, 6, 6, 21, 14, 2), game 4 (11001, 6, 6,
+// 25, 14, 4) and (10998, 6, 6, 20, 4, 4). The control is weaker than it was: with the rules on the exit spread is
+// now 1 to 3 cells and with them off 0 to 5, so "rules on" is no longer the better of the two in every game
+// (game 4: on 2, off 0). The pins fix
+// what is measured; the staging rule is not shown to help with bodies of this size (a gap, see docs/progress.md).
 
 #[test]
 fn the_wave_starts_from_one_place_on_both_start_sites() {
     // Pinned exactly for the two games (`[seat 0, seat 1]`): in game 0 seat 0 is on SW, in game 4 on NE.
-    for (game, want) in [(0u32, [2u32, 1]), (4, [2, 1])] {
+    for (game, want) in [(0u32, [4u32, 2]), (4, [2, 2])] {
         let spread = launch_spread(game, false);
         assert_eq!(spread, want, "game {game}");
         for (seat, far) in spread.into_iter().enumerate() {
@@ -300,9 +308,9 @@ type Seats = [Option<u32>; 2];
 /// exit; in games 0 and 4 the north-east seat has none with the rules off). With the rules on: SW 0, NE 1 and 1;
 /// with them off: SW 3 (game 0) and 4 (game 4), NE 4 (game 3).
 const EXIT_SPREAD: [(u32, Seats, Seats); 3] = [
-    (0, [Some(0), None], [Some(3), None]),
-    (4, [Some(1), None], [None, Some(4)]),
-    (3, [None, Some(1)], [None, Some(4)]),
+    (0, [Some(3), None], [None, Some(5)]),
+    (4, [Some(2), None], [Some(0), None]),
+    (3, [Some(1), None], [Some(1), None]),
 ];
 
 #[test]
@@ -439,16 +447,13 @@ const LEGS_ON: [(u32, [LegWant; 2]); 2] = [
     (
         0,
         [
-            (11001, 6, 6, 22, 3, Some(4)),
-            (11038, 6, 6, 21, 14, Some(2)),
+            (10721, 6, 6, 25, 4, Some(4)),
+            (10758, 6, 6, 21, 14, Some(2)),
         ],
     ),
     (
         4,
-        [
-            (11001, 6, 6, 25, 14, Some(4)),
-            (10998, 6, 6, 20, 4, Some(4)),
-        ],
+        [(10841, 6, 6, 31, 8, Some(4)), (10838, 6, 6, 17, 8, Some(4))],
     ),
 ];
 

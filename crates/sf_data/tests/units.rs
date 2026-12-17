@@ -1188,7 +1188,7 @@ fn conversion_is_fixed_point_in_the_sims_units() {
     assert_eq!(tank.cost, Some(700));
     assert_eq!(tank.build_ticks, 400); // 20 s
     assert_eq!(tank.turn_per_tick, 10);
-    assert_eq!(tank.size, Fx::from_ratio(6, 5));
+    assert_eq!(tank.size, Fx::from_ratio(8, 5)); // WP11.12p: 1.6, was 1.2
     assert_eq!(tank.footprint, None);
     let cannon = defs.sim_weapon(tank.weapons[0]).unwrap();
     assert_eq!(cannon.range, Fx::from_int(5));

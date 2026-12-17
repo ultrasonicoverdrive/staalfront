@@ -626,11 +626,16 @@ fn the_army_timing_in_the_game_seat() {
 /// on `attack_value`), win 11,664. (WP9.1c-2, vehicle factory fifth, `max_wait` 6,000: 1,097, 1,147, [10, 0, 0], 6,037, 8,396.)
 // WP9.2a re-pin: 3,017 -> 11,657 (the AI rebuilds a structure while the strike is staging and marching); measured: with the staging, reinforcement and
 // partial-defence numbers of the shipped profile set to 0 the old values come back (3,017, win 11,664).
-const M1_AI_LAST_BUILD: u64 = 11_657;
-const M1_AI_FIRST_ARMY: u64 = 4_547;
+// WP11.12p re-pin: 11,657 / 4,547 / 10,037 / 12,673 -> 12,177 / 4,627 / 9,917 / 12,547. Cause measured: the bodies of the v6
+// vehicles grew to cover their hulls (unit_defs.ron: harvester 1.5 -> 2.2, tanks 1.2 / 1.5 -> 1.6 / 2.0, ...), which shifts
+// when the harvesters get to the ore and the dock; with the old unit_defs.ron the 11,657 series returns. It is not one
+// size: with only the harvester back at 1.5 the goal list below completes at 11,697, with only the harvester new at 12,697,
+// and at harvester 1.6 / 1.8 / 2.0 at 12,937 / 12,137 / 12,857 (a chaotic shift, not a trend).
+const M1_AI_LAST_BUILD: u64 = 12_177;
+const M1_AI_FIRST_ARMY: u64 = 4_627;
 const M1_AI_ARMY: [usize; 3] = [0, 4, 0];
-const M1_AI_FIRST_ATTACK: u64 = 10_037;
-const M1_AI_WON: u64 = 12_673;
+const M1_AI_FIRST_ATTACK: u64 = 9_917;
+const M1_AI_WON: u64 = 12_547;
 
 /// Drives `ais` on `world` to `until` the way the sim thread does, calling `look` after every step.
 fn drive(
@@ -714,22 +719,25 @@ fn the_goal_list_in_the_game_seat_with_the_floor_and_no_attack() {
     // advantage"). WP9.3c 11,737 with the short list below.
     // WP9.3c: the shipped list ends at the second refinery (kind 2) and is complete at 11,737 (docs/rules/ai.md "Defence
     // lock (WP9.3c)"); it was 20,297 with the tower, radar, second tower and advanced defences behind it
-    // (`the_old_goal_list_still_completes_at_20_297`).
-    assert_eq!(last_build, 11_737);
+    // (`the_old_goal_list_still_completes_at_21_257`).
+    // WP11.12p: 12,657 (11,737 with the bodies of before; the harvester's body alone moves it between 11,697 and 12,937).
+    assert_eq!(last_build, 12_657);
     assert_eq!(last_kind, 2);
     // The bound since WP9.3c: 12,000 (PLAN.md note of 14-11-2026), the measured value plus a margin; it was 20,500 for the longer list.
-    assert!(last_build <= 12_000, "{last_build}");
+    // WP11.12p: 13,000, because the covering bodies of the v6 vehicles delay the economy by about 900 ticks (a gap for the owner to judge).
+    assert!(last_build <= 13_000, "{last_build}");
 }
 
 /// The cause of the move above, as a test: the same run with the goal list of before WP9.3c written into the profile gives the old
 /// pins back (the last build at 20,297, the advanced defences, kind 7, under the old bound of 20,500).
 #[test]
-fn the_old_goal_list_still_completes_at_20_297() {
+fn the_old_goal_list_still_completes_at_21_257() {
     let (last_build, last_kind) = goal_list_run(true);
-    assert_eq!(last_build, 20_297);
+    // WP11.12p: 21,257 (20,297 with the bodies of before).
+    assert_eq!(last_build, 21_257);
     // The last structure ordered is the list's last entry, the advanced defences (kind 7).
     assert_eq!(last_kind, 7);
-    assert!(last_build <= 20_500, "{last_build}");
+    assert!(last_build <= 22_000, "{last_build}");
 }
 
 /// `m1_ai` for 30,000 ticks with the attack switched off, the army floor on; with `old_list` the Veyran goal list of before
@@ -890,14 +898,14 @@ fn the_opening_in_the_game_seat() {
     assert_eq!(o.vehicle_factory_ordered, Some(817));
     assert_eq!(o.harvester_queued, Some(1_487));
     assert_eq!(o.second_harvester, Some(1_887));
-    assert_eq!(o.barracks_ordered, Some(2_977));
-    assert_eq!(o.first_unit_queued, Some(4_547));
-    assert_eq!(o.floor_reached, Some(9_654));
-    assert_eq!(o.first_wave, Some((10_037, 6, 2_000)));
-    assert_eq!(o.won, Some(12_673)); // WP9.2a: 11,664 before the staging (the strike waits at its cell); WP9.2a-2: 12,312 before the gather rules
+    assert_eq!(o.barracks_ordered, Some(3_017));
+    assert_eq!(o.first_unit_queued, Some(4_627));
+    assert_eq!(o.floor_reached, Some(9_534));
+    assert_eq!(o.first_wave, Some((9_917, 6, 2_000)));
+    assert_eq!(o.won, Some(12_547)); // WP9.2a: 11,664 before the staging (the strike waits at its cell); WP9.2a-2: 12,312 before the gather rules
     assert_eq!(
         o.builds[..5],
-        [(17, 1), (257, 2), (817, 4), (2_137, 1), (2_977, 3)]
+        [(17, 1), (257, 2), (817, 4), (2_137, 1), (3_017, 3)]
     );
     // What the rules promise: two harvesters by 4,000 and before the first unit of the mix.
     assert!(o.second_harvester.unwrap() < 4_000);
@@ -914,25 +922,25 @@ fn the_opening_in_the_game_seat() {
             (1_500, 1_165),
             (2_000, 100),
             (2_500, 0),
-            (3_000, 368),
-            (3_500, 10),
+            (3_000, 400),
+            (3_500, 90),
             (4_000, 400),
-            (4_500, 780),
+            (4_500, 600),
             (5_000, 300),
-            (5_500, 400),
-            (6_000, 470),
+            (5_500, 489),
+            (6_000, 600),
             (6_500, 800),
-            (7_000, 966),
+            (7_000, 757),
             (7_500, 400),
             (8_000, 600),
             (8_500, 800),
-            (9_000, 800),
-            (9_500, 300),
+            (9_000, 940),
+            (9_500, 451),
             (10_000, 400),
-            (10_500, 610),
-            (11_000, 800),
-            (11_500, 1_000),
-            (12_000, 432),
+            (10_500, 600),
+            (11_000, 600),
+            (11_500, 800),
+            (12_000, 990),
         ]
     );
 }

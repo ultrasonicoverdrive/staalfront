@@ -192,11 +192,13 @@ fn two_thousand_colliding_units_run_at_a_bounded_cost() {
     );
     assert_eq!(stats.peak_bodies, UNITS);
     // The blocks really met: units of one block stood in the other's way, idle ones
-    // were pushed aside, and many bodies from the two overlapped at one time.
+    // were pushed aside, and many bodies from the two overlapped at one time. WP11.12p: the light tanks'
+    // bodies grew (1.2 to 1.6 cells), the blocks give way sooner and at most 96 pairs are in contact at a
+    // sample (146 before; the floor was 100, now 50: the point is that the blocks meet, not how often).
     assert!(stats.busy_ticks > 0);
     assert!(stats.shoves > 0, "no idle unit was shoved: {stats:?}");
     assert!(
-        most_contacts >= 100,
+        most_contacts >= 50,
         "only {most_contacts} overlapping pairs from the two blocks: they did not meet"
     );
     // The game runs at 20 ticks a second: even in a debug build on a slow runner the

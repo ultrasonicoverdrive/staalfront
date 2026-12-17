@@ -179,19 +179,19 @@ mod tests {
                 (
                     "wreck_light_vehicle",
                     "set_v5/neutral_wreck_light_vehicle.glb",
-                    12,
-                    Some(12)
+                    16,
+                    Some(16)
                 ),
                 (
                     "wreck_medium_vehicle",
                     "set_v5/neutral_wreck_medium_vehicle.glb",
-                    13,
-                    Some(13)
+                    18,
+                    Some(18)
                 ),
                 (
                     "wreck_heavy_vehicle",
                     "set_v5/neutral_wreck_heavy_vehicle.glb",
-                    15,
+                    20,
                     None
                 ),
             ]
@@ -228,8 +228,8 @@ mod tests {
     fn a_vehicle_takes_the_first_class_whose_bound_it_fits_and_rubble_the_nearest_area() {
         let w = WreckLooks::shipped();
         assert_eq!(
-            [10, 12, 13, 14, 40].map(|t| w.vehicle_class(t)),
-            [0, 0, 1, 2, 2]
+            [10, 16, 17, 18, 19, 40].map(|t| w.vehicle_class(t)),
+            [0, 0, 1, 1, 2, 2]
         );
         assert_eq!(w.rubble_file(1, 1), "set_v5/neutral_rubble_1x1.glb");
         assert_eq!(w.rubble_file(3, 3), "set_v5/neutral_rubble_2x3.glb"); // 9: 6 and 12 tie, smaller wins
@@ -242,13 +242,13 @@ mod tests {
         let ok = EMBEDDED_WRECK_LOOKS;
         let broken = [
             // Bounds that do not rise.
-            ok.replacen("up_to_tenths: Some(13)", "up_to_tenths: Some(12)", 1),
+            ok.replacen("up_to_tenths: Some(18)", "up_to_tenths: Some(16)", 1),
             // An unbounded class before the last.
-            ok.replacen("up_to_tenths: Some(12)", "up_to_tenths: None", 1),
+            ok.replacen("up_to_tenths: Some(16)", "up_to_tenths: None", 1),
             // A bounded last class.
             ok.replacen("up_to_tenths: None", "up_to_tenths: Some(20)", 1),
             // A zero size.
-            ok.replacen("size_tenths: 15", "size_tenths: 0", 1),
+            ok.replacen("size_tenths: 20", "size_tenths: 0", 1),
             // A footprint twice, and one out of range.
             ok.replacen("footprint: (2, 2)", "footprint: (1, 1)", 1),
             ok.replacen("footprint: (4, 5)", "footprint: (4, 16)", 1),

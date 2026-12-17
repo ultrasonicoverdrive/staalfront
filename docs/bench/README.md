@@ -120,7 +120,7 @@ The simulation's checksum after every 100th tick is in `sim.checksums`. The head
 (`crates/sf_game/tests/bench_scene.rs`, no window, no GPU) pins them, so a run on any machine must show the same list for
 the ticks it reached:
 
-* **`sf_demo --bench --fight`** (M0c): the list `FIGHT` of that test, ending `0x0f215774d484c93a` at tick 1500;
+* **`sf_demo --bench --fight`** (M0c): the list `FIGHT` of that test, ending `0x453c090ba7b0dfa6` at tick 1500;
 * **`sf_demo --bench`** (the plain benchmark, as the game builds it today): the list `PLAIN`, ending
   `0x8e57352fc4bdec7b` at tick 1500.
 
@@ -149,6 +149,8 @@ old run's (`4aaa05dc08dd05ab` in both), only the checksum differs. The crowd's 2
 weapons, so nothing in this scene is a defence. `PLAIN` did not move.
 
 **`FIGHT` re-pinned at WP7.3b** (`0x2b829617a5151fdf` to `0x0f215774d484c93a` at tick 1500). Measured cause: the shipped unit table and building table gained the `ore_silo` record (kind 43), and both digests are hashed every tick in this scene. With the silo record taken out of `unit_defs.ron` the old list is back (the test passes unchanged), and the building-table digest is the old `0x53aeb53ab44157d1` again. The crowd, the skirmish and the simulation did not change; `PLAIN` did not move (it has no unit table).
+
+**`FIGHT` re-pinned at WP11.12p** (`0x0f215774d484c93a` to `0x453c090ba7b0dfa6` at tick 1500; all 15 checkpoints move, the first `0x29d8c41de00ce519` to `0x32744f8261a77cdf`). Measured cause: the `size` of nine v6 vehicle roles in `unit_defs.ron` changed (bodies cover the hulls), which is in the unit-table digest hashed every tick and moves every body. With the old `unit_defs.ron` put back the old list returns; the plain benchmark has no vehicle of those roles and did not move.
 
 **WP6.11 (build speed 3 / 2, sandbox power, silo in the sandbox): `PLAIN` and `FIGHT` did not move.** Measured: with the shipped
 `production.ron` at 3 / 2, with the sandbox's extra power plants and with the silo in the sandbox, `bench_scene.rs` passes unchanged

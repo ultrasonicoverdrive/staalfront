@@ -1,0 +1,355 @@
+//! WP11.12p: the body of a vehicle (a disc of diameter `size`, `docs/rules/collision.md`) matches the hull
+//! of its set v6 model, so settled neighbours do not drive into each other.
+//!
+//! Three things are pinned here:
+//!
+//! * `the_shipped_sizes_are_these`: the `size` of every vehicle of the shipped `unit_defs.ron` as a literal
+//!   (a changed value fails it), and where a disc could not cover the hull (the vessels) it says so;
+//! * `a_land_vehicle_disc_covers_its_hull`: the diameter of the disc is at least the diagonal of the hull
+//!   box measured from the model files (node transforms applied, the barrel left out, as the hull is the
+//!   root part), so two touching discs cannot leave the hulls overlapping, whatever way they face;
+//! * `a_settled_crowd_has_no_overlapping_hulls`: twelve vehicles of each land kind, six coming from the
+//!   west and six from the north (so they face two ways), sent to one point in the real world with the
+//!   shipped unit table; once all have stopped no two hull boxes (oriented by facing) overlap by more
+//!   than `SLACK_M`.
+//!
+//! The hull boxes come from the same loader the game uses (`sf_render::glb::load_glb_file`). The box is the
+//! root part `hull` of the finest level; turret and barrel are children and are not in it.
+//! `HULL_PROBE=1 cargo test -p sf_game --test vehicle_body_sizes -- --nocapture` prints the numbers.
+
+use std::path::{Path, PathBuf};
+
+use sf_data::units::{Category, Model, UnitDefs};
+use sf_math::{Fx, Vec2};
+use sf_render::glam::{Mat4, Vec3};
+use sf_render::glb::{self, AxisConvention};
+use sf_sim::{Command, EntityId, Kind, Order, PlayerId, World, WorldConfig};
+
+/// How deep two hull boxes may reach into each other at rest, in metres. The collision slack is a
+/// thirty-second of a cell (0.125 m) per pair and the push settles to half of it; a quarter of a metre is
+/// twice the slack, and about what a track's skirt hides.
+const SLACK_M: f32 = 0.25;
+const CELL_M: f32 = 4.0;
+/// Ticks a crowd may take to settle.
+const MAX_TICKS: u64 = 8000;
+
+fn assets() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+/// A hull box on the ground: the extent along the facing (x) and across it (z) of the root part, metres.
+#[derive(Copy, Clone, Debug)]
+struct Hull {
+    min: [f32; 2],
+    max: [f32; 2],
+}
+
+impl Hull {
+    fn length(&self) -> f32 {
+        self.max[0] - self.min[0]
+    }
+    fn width(&self) -> f32 {
+        self.max[1] - self.min[1]
+    }
+    /// The diameter of the circle around the box centred on the unit's origin: twice the farthest corner.
+    fn reach_diameter_m(&self) -> f32 {
+        let fx = self.min[0].abs().max(self.max[0].abs());
+        let fz = self.min[1].abs().max(self.max[1].abs());
+        2.0 * (fx * fx + fz * fz).sqrt()
+    }
+}
+
+/// The hull box of a model file: the vertices of the root part of the finest level, node transforms applied.
+fn hull_of(rel: &str) -> Hull {
+    let model = glb::load_glb_file(&assets().join(rel), &AxisConvention::ENGINE)
+        .unwrap_or_else(|e| panic!("{rel}: {e}"));
+    let level = &model.levels[0];
+    let mut world: Vec<Mat4> = Vec::new();
+    for part in &level.parts {
+        world.push(match part.parent {
+            Some(p) => world[p] * part.rest,
+            None => part.rest,
+        });
+    }
+    let (mut min, mut max) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for (i, part) in level.parts.iter().enumerate() {
+        if part.parent.is_some() {
+            continue; // turret and barrel
+        }
+        assert_eq!(part.name, "hull", "{rel}: the root part is the hull");
+        for v in &part.mesh.vertices {
+            let p = world[i].transform_point3(Vec3::from(v.position));
+            min = [min[0].min(p.x), min[1].min(p.z)];
+            max = [max[0].max(p.x), max[1].max(p.z)];
+        }
+    }
+    Hull { min, max }
+}
+
+/// A role of the shipped table that is drawn with set v6: its id, kind, size in thousandths of a cell,
+/// whether it floats, and the union of the hull boxes of its v6 files.
+struct Vehicle {
+    id: String,
+    kind: u16,
+    size_milli: i64,
+    vessel: bool,
+    hull: Hull,
+}
+
+fn vehicles(defs: &UnitDefs) -> Vec<Vehicle> {
+    let mut out = Vec::new();
+    for d in defs.units() {
+        if !matches!(d.category, Category::Vehicle | Category::Vessel) {
+            continue;
+        }
+        let files: Vec<&String> = std::iter::once(&d.model)
+            .chain(d.models.values())
+            .filter_map(|m| match m {
+                Model::Glb(p) if p.starts_with("set_v6/") => Some(p),
+                _ => None,
+            })
+            .collect();
+        if files.is_empty() {
+            continue;
+        }
+        let mut hull = hull_of(files[0]);
+        for f in &files[1..] {
+            let h = hull_of(f);
+            for k in 0..2 {
+                hull.min[k] = hull.min[k].min(h.min[k]);
+                hull.max[k] = hull.max[k].max(h.max[k]);
+            }
+        }
+        out.push(Vehicle {
+            id: d.id.clone(),
+            kind: d.kind,
+            size_milli: d.size.milli(),
+            vessel: d.category == Category::Vessel,
+            hull,
+        });
+    }
+    out
+}
+
+fn defs() -> UnitDefs {
+    let a = assets();
+    UnitDefs::load(&a.join("config"), &a).expect("unit definitions load")
+}
+
+/// The `size`s of the vehicles, in thousandths of a cell, as shipped.
+const SHIPPED_SIZES: [(&str, i64); 11] = [
+    ("harvester", 2200),
+    ("light_tank", 1600),
+    ("heavy_tank", 2000),
+    ("siege_artillery", 1900),
+    ("repair_truck", 1700),
+    ("transport_truck", 1800),
+    ("light_transport", 1700),
+    ("amphibious_transport", 2000),
+    ("gunboat", 1500),
+    ("supply_truck", 1700),
+    ("ferry", 3000),
+];
+
+#[test]
+fn the_shipped_sizes_are_these() {
+    let defs = defs();
+    for (id, milli) in SHIPPED_SIZES {
+        let d = defs.unit(id).unwrap_or_else(|| panic!("{id} is shipped"));
+        assert_eq!(d.size.milli(), milli, "size of {id}");
+    }
+    // Every v6 vehicle of the table is in the list above.
+    for v in vehicles(&defs) {
+        assert!(
+            SHIPPED_SIZES.iter().any(|(id, _)| *id == v.id),
+            "{} is not pinned",
+            v.id
+        );
+    }
+}
+
+#[test]
+fn a_land_vehicle_disc_covers_its_hull() {
+    let defs = defs();
+    let mut seen = 0;
+    for v in vehicles(&defs).iter().filter(|v| !v.vessel) {
+        seen += 1;
+        let disc_m = v.size_milli as f32 / 1000.0 * CELL_M;
+        let need_m = v.hull.reach_diameter_m();
+        if std::env::var_os("HULL_PROBE").is_some() {
+            eprintln!(
+                "{:22} hull {:.2} x {:.2} m, circle {:.2} m = {:.3} cells, size {:.3}",
+                v.id,
+                v.hull.length(),
+                v.hull.width(),
+                need_m,
+                need_m / CELL_M,
+                v.size_milli as f32 / 1000.0
+            );
+        }
+        assert!(
+            disc_m + 0.001 >= need_m,
+            "{}: disc {disc_m:.2} m across, the hull needs {need_m:.2} m",
+            v.id
+        );
+        // And it does not overshoot by more than a tenth of a cell (the data is in tenths).
+        assert!(
+            disc_m <= need_m + 0.1 * CELL_M + 0.001,
+            "{}: disc {disc_m:.2} m is more than 0.1 cell wider than the {need_m:.2} m needed",
+            v.id
+        );
+    }
+    assert_eq!(seen, 9, "nine land vehicle roles wear a set v6 model");
+}
+
+#[test]
+fn the_vessels_are_known_not_to_be_covered() {
+    // A disc cannot cover an 18 m boat of 5 m beam (it would be 4.7 cells across); the vessels keep a body
+    // that is a fraction of their length. This is the gap, written down: if somebody gives the boats a
+    // covering size, or oriented bodies arrive, this test is the place to change.
+    let defs = defs();
+    for v in vehicles(&defs).iter().filter(|v| v.vessel) {
+        let disc_m = v.size_milli as f32 / 1000.0 * CELL_M;
+        assert!(
+            disc_m < v.hull.reach_diameter_m(),
+            "{}: now covered, drop it from the gap",
+            v.id
+        );
+    }
+}
+
+/// Whether the hull boxes of two units overlap, and by how deep: the least overlap over the four axes
+/// (separating axis test), in metres; zero or negative = apart.
+fn depth(a: &(Hull, Vec2, Vec2), b: &(Hull, Vec2, Vec2)) -> f32 {
+    // A box: centre (metres), forward and right unit vectors, half extents.
+    fn frame(u: &(Hull, Vec2, Vec2)) -> ([f32; 2], [f32; 2], [f32; 2], [f32; 2]) {
+        let h = &u.0;
+        let f = [u.2.x.raw() as f32 / 65536.0, u.2.y.raw() as f32 / 65536.0];
+        let r = [-f[1], f[0]];
+        let (cx, cz) = ((h.min[0] + h.max[0]) / 2.0, (h.min[1] + h.max[1]) / 2.0);
+        let px = u.1.x.raw() as f32 / 65536.0 * CELL_M;
+        let py = u.1.y.raw() as f32 / 65536.0 * CELL_M;
+        let centre = [px + f[0] * cx + r[0] * cz, py + f[1] * cx + r[1] * cz];
+        (centre, f, r, [h.length() / 2.0, h.width() / 2.0])
+    }
+    let (ca, fa, ra, ea) = frame(a);
+    let (cb, fb, rb, eb) = frame(b);
+    let mut least = f32::MAX;
+    for axis in [fa, ra, fb, rb] {
+        let dot = |v: [f32; 2]| v[0] * axis[0] + v[1] * axis[1];
+        let radius =
+            |f: [f32; 2], r: [f32; 2], e: [f32; 2]| dot(f).abs() * e[0] + dot(r).abs() * e[1];
+        let dist = dot([cb[0] - ca[0], cb[1] - ca[1]]).abs();
+        least = least.min(radius(fa, ra, ea) + radius(fb, rb, eb) - dist);
+    }
+    least
+}
+
+/// One crowd of twelve of `v`: six from the west and six from the north sent to one point; the deepest
+/// hull-on-hull overlap in metres once all have stopped.
+fn settle_depth(v: &Vehicle, defs: &UnitDefs) -> (f32, u64) {
+    let config = WorldConfig::new(7).with_map_size(64, 64);
+    let world = World::new(config).expect("a plain world");
+    let world = world
+        .with_units(sf_bridge::unit_table(defs).expect("the unit table"))
+        .expect("units before the start");
+    let mut world = sf_game::playfield::with_movement(world, defs);
+    let owner = PlayerId(0);
+    let at = |x: i32, y: i32| Vec2::new(Fx::from_int(x) + Fx::HALF, Fx::from_int(y) + Fx::HALF);
+    let mut spots = Vec::new();
+    for i in 0..6 {
+        spots.push(at(10 + (i % 2) * 3, 28 + (i / 2) * 3));
+        spots.push(at(28 + (i / 2) * 3, 10 + (i % 2) * 3));
+    }
+    for p in spots {
+        world
+            .schedule(
+                world.tick(),
+                owner,
+                Command::SpawnUnit {
+                    kind: Kind(v.kind),
+                    pos: p,
+                    owner,
+                },
+            )
+            .expect("schedule a spawn");
+    }
+    world.step();
+    let ids: Vec<EntityId> = world.snapshot().iter().map(|e| e.id).collect();
+    assert_eq!(ids.len(), 12, "{}: twelve spawned", v.id);
+    let command = sf_game::commands::move_command(&ids, at(32, 32), false).expect("an order");
+    world
+        .schedule(world.tick(), owner, command)
+        .expect("schedule the order");
+    let mut quiet = 0;
+    let mut ticks = 0;
+    while ticks < MAX_TICKS && quiet < 120 {
+        world.step();
+        ticks += 1;
+        let moving = ids.iter().any(|&id| {
+            world
+                .get(id)
+                .is_some_and(|e| e.pos != e.prev_pos || e.facing != e.prev_facing)
+                || matches!(world.order_of(id), Some(Order::Move(_)))
+        });
+        quiet = if moving { 0 } else { quiet + 1 };
+    }
+    let boxes: Vec<(Hull, Vec2, Vec2)> = world
+        .snapshot()
+        .iter()
+        .map(|e| (v.hull, e.pos, e.facing.to_vec2()))
+        .collect();
+    let mut worst = f32::MIN;
+    for i in 0..boxes.len() {
+        for j in i + 1..boxes.len() {
+            worst = worst.max(depth(&boxes[i], &boxes[j]));
+        }
+    }
+    (worst, ticks)
+}
+
+#[test]
+fn a_settled_crowd_has_no_overlapping_hulls() {
+    let defs = defs();
+    let mut bad = Vec::new();
+    for v in vehicles(&defs).iter().filter(|v| !v.vessel) {
+        let (worst, ticks) = settle_depth(v, &defs);
+        if std::env::var_os("HULL_PROBE").is_some() {
+            eprintln!(
+                "{:22} deepest hull overlap {worst:.2} m after {ticks} ticks",
+                v.id
+            );
+        }
+        if worst > SLACK_M {
+            bad.push(format!("{}: {worst:.2} m", v.id));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "hulls overlap by more than {SLACK_M} m in a settled crowd: {bad:?}"
+    );
+}
+
+/// The wreck a vehicle leaves follows its body size (`wrecks.ron`, by tenths of a cell). The bodies grew, so
+/// the bounds moved; each vehicle keeps the class it had (0 light, 1 medium, 2 heavy), but for the light
+/// transport (light at 1.2, medium at 1.7).
+#[test]
+fn every_vehicle_leaves_the_wreck_of_its_class() {
+    let defs = defs();
+    let looks = sf_game::wreck_looks::WreckLooks::shipped();
+    let expect = [
+        ("light_tank", 0),
+        ("light_transport", 1),
+        ("repair_truck", 1),
+        ("supply_truck", 1),
+        ("transport_truck", 1),
+        ("siege_artillery", 2),
+        ("heavy_tank", 2),
+        ("amphibious_transport", 2),
+        ("harvester", 2),
+    ];
+    for (id, class) in expect {
+        let tenths = defs.unit(id).unwrap().size.milli() / 100;
+        assert_eq!(looks.vehicle_class(tenths), class, "{id}");
+    }
+}

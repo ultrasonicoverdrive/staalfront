@@ -20,8 +20,8 @@ steps aside, and in the end asks for a new route. Everything is integer, determi
 ## The body
 
 The body of a unit is a **disc**: its radius is half the `size` of its definition
-(`unit_defs.ron`, "diameter in cells for collision and selection": 0.4 for infantry, 1.2 for a light
-tank, 1.5 for a heavy one). Nothing else is data of the body: a new unit with a `size` has one, no
+(`unit_defs.ron`, "diameter in cells for collision and selection": 0.4 for infantry, 1.6 for a light
+tank, 2.0 for a heavy one since WP11.12p; see "Body sizes of the v6 vehicles"). Nothing else is data of the body: a new unit with a `size` has one, no
 Rust change.
 
 * **Who has one.** A unit made from the unit table, whose movement class terrain restricts (foot,
@@ -41,6 +41,41 @@ Rust change.
 * **A vessel under a bridge is a body on the bridge's cells.** Bridge cells are one layer
   (`movement.md`); a gunboat passing under a bridge while tanks cross it collides with them. The
   sandbox has no vessels; layering is a change of its own (see "Not here").
+
+### Body sizes of the v6 vehicles (WP11.12p)
+
+The disc is centred on the unit's origin and the hull box is not (the harvester's reaches 4.05 m ahead and 3.05 m
+behind), so a disc covers a hull when its diameter is at least twice the distance from the origin to the farthest
+hull corner (the root part `hull`, node transforms applied, turret and barrel left out). Then two touching discs
+cannot leave two hulls overlapping, whatever way each faces. Measured from the files (`HULL_PROBE=1 cargo test -p
+sf_game --test vehicle_body_sizes -- --nocapture`), `size` set to the next tenth of a cell:
+
+| role | hull (m, long x wide) | circle (cells) | size before | size now |
+|---|---|---|---|---|
+| light_tank | 5.40 x 3.04 | 1.554 | 1.2 | 1.6 |
+| heavy_tank | 6.65 x 3.98 | 1.941 | 1.5 | 2.0 |
+| siege_artillery | 6.80 x 3.20 | 1.879 | 1.5 | 1.9 |
+| harvester | 7.10 x 3.40 | 2.196 | 1.5 | 2.2 |
+| repair_truck, supply_truck | 6.11 / 6.06 x 2.54 | 1.687 | 1.3 | 1.7 |
+| transport_truck | 6.28 x 2.80 | 1.751 | 1.3 | 1.8 |
+| light_transport | 5.80 x 2.52 | 1.616 | 1.2 | 1.7 |
+| amphibious_transport | 6.94 x 3.14 | 1.945 | 1.5 | 2.0 |
+
+Nothing but the spacing of vehicles changes: a body is only ever pushed by other bodies, and the terrain
+(1-cell gaps, bridges) is walked by the unit's point, so a vehicle with a bigger disc still goes through the
+same gaps. The price is that tanks sit further apart: side by side two heavy tanks (hull 4 m across) stand 8 m
+apart, because a disc cannot be narrower on the side than it is long. A smaller disc was measured and does not
+hold: the heavy tank at 1.8 leaves hulls 0.31 m inside each other in a settled crowd, at 1.6 0.86 m (before: 1.28 m).
+The mass of a body (the size rounded up to a whole cell) is 2 for every one of these before and after, so who
+gives way to whom is unchanged. The wreck a vehicle leaves follows its size (`wrecks.ron`, bounds moved from 12 / 13 to 16 and
+18 tenths so every role keeps its class, but the light transport: medium now).
+
+**Not covered: the vessels.** The gunboat (18.4 x 5.0 m) and the ferry (22 x 8.9 m) keep 1.5 and 3.0 cells. A disc
+that covers them would be 4.8 and 5.9 cells across, as wide as a river; boats nose to tail overlap. This needs
+oriented bodies in `sf_sim` (a decision of its own) and is pinned as a known gap by
+`the_vessels_are_known_not_to_be_covered`. Pinned: `crates/sf_game/tests/vehicle_body_sizes.rs` (the sizes as
+literals, the covering of every land vehicle measured from the files, a settled crowd of twelve per kind with no
+hull boxes overlapping by more than 0.25 m).
 
 ## One tick
 
