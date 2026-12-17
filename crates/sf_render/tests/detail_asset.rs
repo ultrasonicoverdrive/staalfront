@@ -31,7 +31,10 @@ fn the_painters_detail_test_asset_loads_with_its_detail_image() {
     let (textured, detailed) =
         detailed_parts("source/vehicles_rust/meridian_heavy_tank_v6_detail.glb");
     assert!(textured > 0, "the test asset is textured");
-    assert_eq!(detailed, textured, "every textured part carries the detail image");
+    assert_eq!(
+        detailed, textured,
+        "every textured part carries the detail image"
+    );
     let (textured, detailed) = detailed_parts("set_v6/meridian_heavy_tank.glb");
     assert!(textured > 0);
     assert_eq!(detailed, 0, "the shipped tank has no detail image");

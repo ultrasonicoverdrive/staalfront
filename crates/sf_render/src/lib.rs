@@ -107,9 +107,7 @@ pub use ground::{FlatGround, Ground, TerrainGround};
 pub use icon_atlas::IconAtlas;
 pub use icons::{Blend, IconConfig, IconId, IconShape};
 pub use image::{Rgba8, Tolerance};
-pub use instancing::{
-    DrawnUnit, FallPose, FrameView, GearPhase, InstanceStats, Instancer, Motion,
-};
+pub use instancing::{DrawnUnit, FallPose, FrameView, GearPhase, InstanceStats, Instancer, Motion};
 pub use lod::{LodConfig, TerrainConfig, TerrainStats};
 pub use model::{EyeView, MeshId, ModelLods, ModelSet};
 pub use overlay::OverlayFrame;

@@ -10,7 +10,11 @@ fn a_replaced_scene_hands_its_light_grade_and_sun_shadow_to_the_renderer() {
     let renderer = sf_render::Renderer::headless(64, 64, &sf_render::GpuOptions::software())
         .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
     r.renderer = Some(renderer);
-    assert_ne!(r.light.name(), "overcast", "the sandbox must start in another light");
+    assert_ne!(
+        r.light.name(),
+        "overcast",
+        "the sandbox must start in another light"
+    );
     let line = "--sandbox --light overcast";
     let fresh = runner(line);
     let (want_light, want_shadow) = (fresh.light.lighting(), fresh.light.sun_shadow());
