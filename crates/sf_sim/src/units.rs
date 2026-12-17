@@ -41,6 +41,7 @@ const REACH_DIGEST_TAG: &[u8] = b"sf_sim/units/reach/v1";
 
 /// Written first into the turret digest.
 const TURRET_DIGEST_TAG: &[u8] = b"sf_sim/units/turret/v1";
+const BODY_DIGEST_TAG: &[u8] = b"sf_sim/units/body/v1";
 
 /// The cells a structure covers: `width` along x, `height` along y, both at
 /// least one.
@@ -143,6 +144,11 @@ pub enum UnitTableError {
     NoTurning(Kind),
     /// A footprint has a side of zero cells.
     EmptyFootprint(Kind),
+    /// A collision body is given for a kind the table does not define, or one
+    /// without a movement class.
+    BodyOfUnknownKind(Kind),
+    /// A collision body of zero cells or less.
+    EmptyBody(Kind),
 }
 
 impl fmt::Display for UnitTableError {
@@ -158,6 +164,16 @@ impl fmt::Display for UnitTableError {
             }
             UnitTableError::EmptyFootprint(k) => {
                 write!(f, "kind {} has a footprint with a side of zero cells", k.0)
+            }
+            UnitTableError::BodyOfUnknownKind(k) => {
+                write!(
+                    f,
+                    "a collision body is given for kind {}, which is no mobile kind",
+                    k.0
+                )
+            }
+            UnitTableError::EmptyBody(k) => {
+                write!(f, "kind {} has a collision body of zero cells or less", k.0)
             }
         }
     }
@@ -179,6 +195,12 @@ pub struct UnitTable {
     reach_digest: u64,
     /// Hash of every kind's turret turn rate; zero when empty.
     turret_digest: u64,
+    /// The diameter of every kind's collision body (WP11.12p round 2), in the order
+    /// of `stats`: its `size` unless [`UnitTable::with_bodies`] gave another.
+    bodies: Vec<Fx>,
+    /// Hash of the bodies that differ from the size; zero when none does, so a table
+    /// without bodies hashes as before.
+    body_digest: u64,
 }
 
 impl fmt::Debug for UnitTable {
@@ -232,12 +254,61 @@ impl UnitTable {
                 turret_digest_of(&stats),
             )
         };
+        let bodies = stats.iter().map(|s| s.size).collect();
         Ok(UnitTable {
             stats,
             digest,
             reach_digest,
             turret_digest,
+            bodies,
+            body_digest: 0,
         })
+    }
+
+    /// The table with a collision body of its own for some kinds (WP11.12p round 2,
+    /// `docs/rules/collision.md`): the diameter, in cells, of the disc the crowd pass
+    /// pushes with. It is used for nothing else: reach, hits, splash, sight, guard,
+    /// the slots of formations and arrivals and the mass go by the `size` as before.
+    /// A kind not listed keeps its `size` as its body.
+    pub fn with_bodies(mut self, bodies: &[(Kind, Fx)]) -> Result<UnitTable, UnitTableError> {
+        for &(kind, body) in bodies {
+            let i = self
+                .index_of(kind)
+                .filter(|&i| self.stats[i].movement_class.is_some())
+                .ok_or(UnitTableError::BodyOfUnknownKind(kind))?;
+            if body <= Fx::ZERO {
+                return Err(UnitTableError::EmptyBody(kind));
+            }
+            self.bodies[i] = body;
+        }
+        self.body_digest = if self
+            .stats
+            .iter()
+            .zip(&self.bodies)
+            .all(|(s, &b)| s.size == b)
+        {
+            0
+        } else {
+            let mut h = Fnv1a64::new();
+            h.write_bytes(BODY_DIGEST_TAG);
+            for (s, &b) in self.stats.iter().zip(&self.bodies) {
+                h.write_bytes(&s.kind.0.to_le_bytes());
+                h.write_fx(b);
+            }
+            h.finish()
+        };
+        Ok(self)
+    }
+
+    /// A hash of the collision bodies that differ from the sizes; zero when none does.
+    pub fn body_digest(&self) -> u64 {
+        self.body_digest
+    }
+
+    /// The collision body (diameter in cells) of `kind`; `None` for a kind the table
+    /// does not define.
+    pub fn body_of(&self, kind: Kind) -> Option<Fx> {
+        self.index_of(kind).map(|i| self.bodies[i])
     }
 
     /// True if there are no kinds.
@@ -288,6 +359,11 @@ impl UnitTable {
     /// The entry at a position from [`UnitTable::index_of`].
     pub(crate) fn at(&self, index: usize) -> &UnitStats {
         &self.stats[index]
+    }
+
+    /// The collision body of the kind at `index` (see [`UnitTable::with_bodies`]).
+    pub(crate) fn body_at(&self, index: usize) -> Fx {
+        self.bodies[index]
     }
 }
 
@@ -427,6 +503,67 @@ mod tests {
         assert_ne!(base, changed(|s| s.turn_per_tick += 1));
         assert_ne!(base, changed(|s| s.size = Fx::ONE));
         assert_ne!(base, changed(|s| s.kind = Kind(2)));
+    }
+
+    /// WP11.12p round 2: the collision body is the size unless given, a table without bodies keeps a body
+    /// digest of zero (so its rules hash as before), and a body is refused for a kind that is not a mobile one
+    /// of the table or that is not above zero.
+    #[test]
+    fn a_body_defaults_to_the_size_and_is_checked() {
+        let plain = UnitTable::new(vec![mobile(1), mobile(2)]).unwrap();
+        assert_eq!(plain.body_of(Kind(1)), Some(mobile(1).size));
+        assert_eq!(plain.body_digest(), 0);
+        let same = plain
+            .clone()
+            .with_bodies(&[(Kind(1), mobile(1).size)])
+            .unwrap();
+        assert_eq!(
+            same.body_digest(),
+            0,
+            "a body equal to the size is no body of its own"
+        );
+        let big = plain
+            .clone()
+            .with_bodies(&[(Kind(2), Fx::from_int(2))])
+            .unwrap();
+        assert_eq!(big.body_of(Kind(2)), Some(Fx::from_int(2)));
+        assert_eq!(big.body_of(Kind(1)), Some(mobile(1).size));
+        assert_ne!(big.body_digest(), 0);
+        assert_eq!(
+            big.digest(),
+            plain.digest(),
+            "the stats themselves are unchanged"
+        );
+        let bigger = plain
+            .clone()
+            .with_bodies(&[(Kind(2), Fx::from_int(3))])
+            .unwrap();
+        assert_ne!(big.body_digest(), bigger.body_digest());
+        assert_eq!(
+            plain
+                .clone()
+                .with_bodies(&[(Kind(9), Fx::ONE)])
+                .unwrap_err(),
+            UnitTableError::BodyOfUnknownKind(Kind(9))
+        );
+        assert_eq!(
+            plain
+                .clone()
+                .with_bodies(&[(Kind(1), Fx::ZERO)])
+                .unwrap_err(),
+            UnitTableError::EmptyBody(Kind(1))
+        );
+        let hut = UnitStats {
+            movement_class: None,
+            footprint: Some(Footprint::ONE),
+            size: Fx::ZERO,
+            ..mobile(3)
+        };
+        let with_hut = UnitTable::new(vec![hut]).unwrap();
+        assert_eq!(
+            with_hut.with_bodies(&[(Kind(3), Fx::ONE)]).unwrap_err(),
+            UnitTableError::BodyOfUnknownKind(Kind(3))
+        );
     }
 
     #[test]

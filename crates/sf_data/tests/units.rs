@@ -1188,7 +1188,7 @@ fn conversion_is_fixed_point_in_the_sims_units() {
     assert_eq!(tank.cost, Some(700));
     assert_eq!(tank.build_ticks, 400); // 20 s
     assert_eq!(tank.turn_per_tick, 10);
-    assert_eq!(tank.size, Fx::from_ratio(8, 5)); // WP11.12p: 1.6, was 1.2
+    assert_eq!(tank.size, Fx::from_ratio(6, 5));
     assert_eq!(tank.footprint, None);
     let cannon = defs.sim_weapon(tank.weapons[0]).unwrap();
     assert_eq!(cannon.range, Fx::from_int(5));
@@ -1618,4 +1618,40 @@ fn a_turret_needs_a_movement_class() {
         "{e}"
     );
     assert!(e.line.is_some(), "{e}");
+}
+
+/// WP11.12p round 2: the optional collision `body` of a mobile role is checked like the size (above 0, at most
+/// 16 cells), refused on a structure, and handed to the simulation; without it the body is the size.
+#[test]
+fn a_collision_body_is_checked_and_defaults_to_the_size() {
+    let role = |body: &str| {
+        format!(
+            r#"
+        (
+            kind: 90, id: "wide_tank", factions: [Meridian], category: Vehicle,
+            hp: 20, armor: "heavy", movement: "tracked", speed: 1, turn_rate: 6,
+            size: 1.5, {body} sight: 6, model: Shape(Cone), strategic_icon: Triangle,
+        ),
+"#
+        )
+    };
+    let load = |extra: String| load_with(str::to_string, str::to_string, |t| with_extra(t, &extra));
+    let defs = load(role("body: 2.2,")).expect("a body of 2.2");
+    let sim = defs.sim_unit(90).unwrap();
+    assert_eq!(sim.size, Fx::from_ratio(3, 2));
+    assert_eq!(sim.body, Fx::from_ratio(22, 10));
+    let defs = load(role("")).expect("no body");
+    assert_eq!(defs.sim_unit(90).unwrap().body, Fx::from_ratio(3, 2));
+    for bad in ["body: 0,", "body: 16.5,"] {
+        let e = load(role(bad)).unwrap_err();
+        assert!(
+            e.message.contains("must be above 0 and at most 16"),
+            "{bad}: {e}"
+        );
+    }
+    let e = load_with(str::to_string, str::to_string, |t| {
+        t.replacen("footprint: (", "body: 1, footprint: (", 1)
+    })
+    .unwrap_err();
+    assert!(e.message.contains("not a body"), "{e}");
 }

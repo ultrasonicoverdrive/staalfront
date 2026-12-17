@@ -1359,7 +1359,8 @@ pub(crate) fn layout(
     let heading = (goal - lead_at).facing().unwrap_or(Facing::PLUS_X);
     // The widest body decides the lattice (as the arrival slots are spaced), and the
     // area the bodies need decides how far the group may spread.
-    let spacing_of = |i: usize| crate::path::spacing_for(units.at(e.def[i] as usize).size);
+    // The collision body (WP11.12p round 2), which is the size unless the kind has one of its own.
+    let spacing_of = |i: usize| crate::path::spacing_for(units.body_at(e.def[i] as usize));
     let widest = members
         .iter()
         .map(|&i| spacing_of(i))

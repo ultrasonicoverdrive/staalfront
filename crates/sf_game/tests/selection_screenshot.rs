@@ -399,11 +399,6 @@ fn selected_models_get_rings_and_health_bars_and_the_others_do_not() {
     assert!(checked >= 3, "the camera sees the units: {checked}");
 }
 
-/// How far from the unit's ground point (pixels) a pixel of its ring may lie. WP11.12p: 220, was 150: with the new
-/// body sizes the ring of the first mobile unit reached the edge of the old window (measured 298 px wide, the window
-/// 2 x 150), so the shape test could no longer see the whole loop.
-const NEAR_PX: f32 = 220.0;
-
 /// The ring is a closed loop around the unit and its colour is the own tone.
 #[test]
 fn the_ring_is_green_and_surrounds_the_unit() {
@@ -425,8 +420,8 @@ fn the_ring_is_green_and_surrounds_the_unit() {
         for x in 0..W {
             let (p, q) = (img.pixel(x, y), base.pixel(x, y));
             let (dx, dy) = (x as f32 - c[0], y as f32 - c[1]);
-            if dx.abs() < NEAR_PX
-                && dy.abs() < NEAR_PX
+            if dx.abs() < 150.0
+                && dy.abs() < 150.0
                 && p != q
                 && near(p[0], own.0)
                 && near(p[1], own.1)
@@ -641,11 +636,9 @@ fn clicks_drags_and_double_clicks_pick_through_models_and_icons() {
     // enemy's right by them.
     let first = scene.spawn("light_tank", MERIDIAN, (16, 40));
     let same_a = scene.spawn("light_tank", MERIDIAN, (18, 40));
-    // WP11.12p: three cells from `same_a`, was two, and the enemy one cell further: with the bodies and facings of
-    // the v6 tanks the click on `same_a` went to the tank drawn in front of it.
-    let same_b = scene.spawn("light_tank", MERIDIAN, (18, 43));
+    let same_b = scene.spawn("light_tank", MERIDIAN, (18, 42));
     let far = scene.spawn("light_tank", MERIDIAN, (3, 3));
-    let enemy = scene.spawn("light_tank", VEYRAN, (21, 43));
+    let enemy = scene.spawn("light_tank", VEYRAN, (20, 42));
     let wanted = [first, same_a, same_b];
     let local = Selection::new(LOCAL_PLAYER);
     let size = [W as f32, H as f32];

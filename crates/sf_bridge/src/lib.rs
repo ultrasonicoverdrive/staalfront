@@ -92,7 +92,15 @@ pub fn unit_stats(defs: &UnitDefs) -> Vec<UnitStats> {
 /// simulation's reason if the table is refused (the definitions' own checks
 /// rule that out for any definitions that loaded).
 pub fn unit_table(defs: &UnitDefs) -> Result<UnitTable, String> {
-    UnitTable::new(unit_stats(defs)).map_err(|e| e.to_string())
+    let bodies: Vec<(Kind, sf_math::Fx)> = defs
+        .sim_units()
+        .iter()
+        .filter(|u| u.body != u.size)
+        .map(|u| (Kind(u.kind), u.body))
+        .collect();
+    UnitTable::new(unit_stats(defs))
+        .and_then(|t| t.with_bodies(&bodies))
+        .map_err(|e| e.to_string())
 }
 
 /// The function of a structure, renamed for the simulation.

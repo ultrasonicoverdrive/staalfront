@@ -1830,6 +1830,11 @@ impl World {
         h.write_u64(self.units.digest());
         h.write_u64(self.units.reach_digest());
         h.write_u64(self.units.turret_digest());
+        // The collision bodies (WP11.12p round 2), only when a kind has one apart from its
+        // size, so the rules of a world without them hash as before.
+        if self.units.body_digest() != 0 {
+            h.write_u64(self.units.body_digest());
+        }
         h.write_u64(self.movement.digest());
         h.write_u64(self.arsenal.table.rules_digest());
         h.write_u64(self.buildings.digest());

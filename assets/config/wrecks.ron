@@ -8,14 +8,11 @@
     // The wrecks of vehicles, light to heavy. A vehicle whose body is at most `up_to_tenths` tenths of a
     // cell across leaves that wreck; the last class has no bound and takes everything bigger. The bounds
     // must rise. `size_tenths` is the size of the vehicle the primitive stands in for when the model is
-    // missing. WP11.12p: the bodies of the v6 vehicles grew to cover their hulls (unit_defs.ron: light tank 1.6,
-    // trucks and the light transport 1.7 to 1.8, artillery 1.9, heavy tank and amphibious transport 2.0, harvester 2.2),
-    // so the bounds moved with them: the same roles leave the same class of wreck as before, but for the
-    // light transport (1.2 then, 1.7 now: medium). Art set v5 (WP11.6d, style G; the set v3 wrecks failed the checker's node rule). The boat wreck `set_v5/neutral_wreck_vessel.glb` has no class here: no vessel leaves a wreck yet.
+    // missing. Art set v5 (WP11.6d, style G; the set v3 wrecks failed the checker's node rule). The boat wreck `set_v5/neutral_wreck_vessel.glb` has no class here: no vessel leaves a wreck yet.
     vehicles: [
-        (id: "wreck_light_vehicle", model: "set_v5/neutral_wreck_light_vehicle.glb", size_tenths: 16, up_to_tenths: Some(16)),
-        (id: "wreck_medium_vehicle", model: "set_v5/neutral_wreck_medium_vehicle.glb", size_tenths: 18, up_to_tenths: Some(18)),
-        (id: "wreck_heavy_vehicle", model: "set_v5/neutral_wreck_heavy_vehicle.glb", size_tenths: 20, up_to_tenths: None),
+        (id: "wreck_light_vehicle", model: "set_v5/neutral_wreck_light_vehicle.glb", size_tenths: 12, up_to_tenths: Some(12)),
+        (id: "wreck_medium_vehicle", model: "set_v5/neutral_wreck_medium_vehicle.glb", size_tenths: 13, up_to_tenths: Some(13)),
+        (id: "wreck_heavy_vehicle", model: "set_v5/neutral_wreck_heavy_vehicle.glb", size_tenths: 15, up_to_tenths: None),
     ],
     // The rubble models of art set v5 (WP11.6c) by footprint (cells wide, cells deep). A structure of another
     // footprint takes the nearest by area (the smaller on a tie), scaled to fit its footprint.

@@ -1,10 +1,12 @@
-//! WP11.12p: the body of a vehicle (a disc of diameter `size`, `docs/rules/collision.md`) matches the hull
-//! of its set v6 model, so settled neighbours do not drive into each other.
+//! WP11.12p: the collision body of a vehicle (a disc of diameter `body`, or `size` when it has none,
+//! `docs/rules/collision.md`) matches the hull of its set v6 model, so settled neighbours do not drive into
+//! each other. Round 2 split the body from the `size`: the `size` (reach, hits, splash, sight, mass, slots,
+//! wrecks) is back at its numbers of before, and only the pushing uses `body`.
 //!
 //! Three things are pinned here:
 //!
-//! * `the_shipped_sizes_are_these`: the `size` of every vehicle of the shipped `unit_defs.ron` as a literal
-//!   (a changed value fails it), and where a disc could not cover the hull (the vessels) it says so;
+//! * `the_shipped_sizes_are_these`: the `size` and the `body` of every vehicle of the shipped `unit_defs.ron`
+//!   as literals (a changed value fails it), and where a disc could not cover the hull (the vessels) it says so;
 //! * `a_land_vehicle_disc_covers_its_hull`: the diameter of the disc is at least the diagonal of the hull
 //!   box measured from the model files (node transforms applied, the barrel left out, as the hull is the
 //!   root part), so two touching discs cannot leave the hulls overlapping, whatever way they face;
@@ -91,7 +93,7 @@ fn hull_of(rel: &str) -> Hull {
 struct Vehicle {
     id: String,
     kind: u16,
-    size_milli: i64,
+    body_milli: i64,
     vessel: bool,
     hull: Hull,
 }
@@ -123,7 +125,7 @@ fn vehicles(defs: &UnitDefs) -> Vec<Vehicle> {
         out.push(Vehicle {
             id: d.id.clone(),
             kind: d.kind,
-            size_milli: d.size.milli(),
+            body_milli: d.body.unwrap_or(d.size).milli(),
             vessel: d.category == Category::Vessel,
             hull,
         });
@@ -136,32 +138,43 @@ fn defs() -> UnitDefs {
     UnitDefs::load(&a.join("config"), &a).expect("unit definitions load")
 }
 
-/// The `size`s of the vehicles, in thousandths of a cell, as shipped.
-const SHIPPED_SIZES: [(&str, i64); 11] = [
-    ("harvester", 2200),
-    ("light_tank", 1600),
-    ("heavy_tank", 2000),
-    ("siege_artillery", 1900),
-    ("repair_truck", 1700),
-    ("transport_truck", 1800),
-    ("light_transport", 1700),
-    ("amphibious_transport", 2000),
-    ("gunboat", 1500),
-    ("supply_truck", 1700),
-    ("ferry", 3000),
+/// The `size` and the collision body of the vehicles, in thousandths of a cell, as shipped (the body is the
+/// size where the definition gives none: the vessels).
+const SHIPPED_SIZES: [(&str, i64, i64); 11] = [
+    ("harvester", 1500, 2200),
+    ("light_tank", 1200, 1600),
+    ("heavy_tank", 1500, 2000),
+    ("siege_artillery", 1500, 1900),
+    ("repair_truck", 1300, 1700),
+    ("transport_truck", 1300, 1800),
+    ("light_transport", 1200, 1700),
+    ("amphibious_transport", 1500, 2000),
+    ("gunboat", 1500, 1500),
+    ("supply_truck", 1300, 1700),
+    ("ferry", 3000, 3000),
 ];
 
 #[test]
 fn the_shipped_sizes_are_these() {
     let defs = defs();
-    for (id, milli) in SHIPPED_SIZES {
+    for (id, size, body) in SHIPPED_SIZES {
         let d = defs.unit(id).unwrap_or_else(|| panic!("{id} is shipped"));
-        assert_eq!(d.size.milli(), milli, "size of {id}");
+        assert_eq!(d.size.milli(), size, "size of {id}");
+        assert_eq!(d.body.unwrap_or(d.size).milli(), body, "body of {id}");
+        // And the simulation gets that body, with the size beside it.
+        let sim = defs.sim_unit(d.kind).unwrap();
+        assert_eq!(
+            sim.body,
+            d.body.unwrap_or(d.size).to_fx(),
+            "sim body of {id}"
+        );
+        assert_eq!(sim.size, d.size.to_fx(), "sim size of {id}");
+        assert_ne!(sim.body == sim.size, body != size, "{id}");
     }
     // Every v6 vehicle of the table is in the list above.
     for v in vehicles(&defs) {
         assert!(
-            SHIPPED_SIZES.iter().any(|(id, _)| *id == v.id),
+            SHIPPED_SIZES.iter().any(|(id, _, _)| *id == v.id),
             "{} is not pinned",
             v.id
         );
@@ -174,7 +187,7 @@ fn a_land_vehicle_disc_covers_its_hull() {
     let mut seen = 0;
     for v in vehicles(&defs).iter().filter(|v| !v.vessel) {
         seen += 1;
-        let disc_m = v.size_milli as f32 / 1000.0 * CELL_M;
+        let disc_m = v.body_milli as f32 / 1000.0 * CELL_M;
         let need_m = v.hull.reach_diameter_m();
         if std::env::var_os("HULL_PROBE").is_some() {
             eprintln!(
@@ -184,7 +197,7 @@ fn a_land_vehicle_disc_covers_its_hull() {
                 v.hull.width(),
                 need_m,
                 need_m / CELL_M,
-                v.size_milli as f32 / 1000.0
+                v.body_milli as f32 / 1000.0
             );
         }
         assert!(
@@ -209,7 +222,7 @@ fn the_vessels_are_known_not_to_be_covered() {
     // covering size, or oriented bodies arrive, this test is the place to change.
     let defs = defs();
     for v in vehicles(&defs).iter().filter(|v| v.vessel) {
-        let disc_m = v.size_milli as f32 / 1000.0 * CELL_M;
+        let disc_m = v.body_milli as f32 / 1000.0 * CELL_M;
         assert!(
             disc_m < v.hull.reach_diameter_m(),
             "{}: now covered, drop it from the gap",
@@ -330,16 +343,15 @@ fn a_settled_crowd_has_no_overlapping_hulls() {
     );
 }
 
-/// The wreck a vehicle leaves follows its body size (`wrecks.ron`, by tenths of a cell). The bodies grew, so
-/// the bounds moved; each vehicle keeps the class it had (0 light, 1 medium, 2 heavy), but for the light
-/// transport (light at 1.2, medium at 1.7).
+/// The wreck a vehicle leaves follows its `size` (`wrecks.ron`, by tenths of a cell), not its collision body:
+/// every vehicle keeps the class it had before WP11.12p (0 light, 1 medium, 2 heavy).
 #[test]
 fn every_vehicle_leaves_the_wreck_of_its_class() {
     let defs = defs();
     let looks = sf_game::wreck_looks::WreckLooks::shipped();
     let expect = [
         ("light_tank", 0),
-        ("light_transport", 1),
+        ("light_transport", 0),
         ("repair_truck", 1),
         ("supply_truck", 1),
         ("transport_truck", 1),

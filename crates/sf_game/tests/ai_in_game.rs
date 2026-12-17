@@ -626,16 +626,13 @@ fn the_army_timing_in_the_game_seat() {
 /// on `attack_value`), win 11,664. (WP9.1c-2, vehicle factory fifth, `max_wait` 6,000: 1,097, 1,147, [10, 0, 0], 6,037, 8,396.)
 // WP9.2a re-pin: 3,017 -> 11,657 (the AI rebuilds a structure while the strike is staging and marching); measured: with the staging, reinforcement and
 // partial-defence numbers of the shipped profile set to 0 the old values come back (3,017, win 11,664).
-// WP11.12p re-pin: 11,657 / 4,547 / 10,037 / 12,673 -> 12,177 / 4,627 / 9,917 / 12,547. Cause measured: the bodies of the v6
-// vehicles grew to cover their hulls (unit_defs.ron: harvester 1.5 -> 2.2, tanks 1.2 / 1.5 -> 1.6 / 2.0, ...), which shifts
-// when the harvesters get to the ore and the dock; with the old unit_defs.ron the 11,657 series returns. It is not one
-// size: with only the harvester back at 1.5 the goal list below completes at 11,697, with only the harvester new at 12,697,
-// and at harvester 1.6 / 1.8 / 2.0 at 12,937 / 12,137 / 12,857 (a chaotic shift, not a trend).
-const M1_AI_LAST_BUILD: u64 = 12_177;
+// WP11.12p (collision bodies of the v6 vehicles): 11,657, 4,547, 10,037 and 12,673 with the bodies of before (measured:
+// without the `body` values of unit_defs.ron every old value returns).
+const M1_AI_LAST_BUILD: u64 = 12_537;
 const M1_AI_FIRST_ARMY: u64 = 4_627;
 const M1_AI_ARMY: [usize; 3] = [0, 4, 0];
-const M1_AI_FIRST_ATTACK: u64 = 9_917;
-const M1_AI_WON: u64 = 12_547;
+const M1_AI_FIRST_ATTACK: u64 = 10_477;
+const M1_AI_WON: u64 = 13_177;
 
 /// Drives `ais` on `world` to `until` the way the sim thread does, calling `look` after every step.
 fn drive(
@@ -719,25 +716,26 @@ fn the_goal_list_in_the_game_seat_with_the_floor_and_no_attack() {
     // advantage"). WP9.3c 11,737 with the short list below.
     // WP9.3c: the shipped list ends at the second refinery (kind 2) and is complete at 11,737 (docs/rules/ai.md "Defence
     // lock (WP9.3c)"); it was 20,297 with the tower, radar, second tower and advanced defences behind it
-    // (`the_old_goal_list_still_completes_at_21_257`).
-    // WP11.12p: 12,657 (11,737 with the bodies of before; the harvester's body alone moves it between 11,697 and 12,937).
-    assert_eq!(last_build, 12_657);
+    // (`the_old_goal_list_still_completes_at_20_457`).
+    // WP11.12p: 12,097 with the collision bodies of the v6 vehicles (11,737 without the `body` values, measured).
+    assert_eq!(last_build, 12_097);
     assert_eq!(last_kind, 2);
-    // The bound since WP9.3c: 12,000 (PLAN.md note of 14-11-2026), the measured value plus a margin; it was 20,500 for the longer list.
-    // WP11.12p: 13,000, because the covering bodies of the v6 vehicles delay the economy by about 900 ticks (a gap for the owner to judge).
-    assert!(last_build <= 13_000, "{last_build}");
+    // The bound since WP9.3c: 12,000 (PLAN.md note of 14-11-2026), the measured value plus a margin; it was 20,500 for the
+    // longer list. WP11.12p: 12,200, because the covering collision bodies slow the economy by 360 ticks (a gap for the
+    // owner to judge, docs/progress.md).
+    assert!(last_build <= 12_200, "{last_build}");
 }
 
 /// The cause of the move above, as a test: the same run with the goal list of before WP9.3c written into the profile gives the old
 /// pins back (the last build at 20,297, the advanced defences, kind 7, under the old bound of 20,500).
 #[test]
-fn the_old_goal_list_still_completes_at_21_257() {
+fn the_old_goal_list_still_completes_at_20_457() {
     let (last_build, last_kind) = goal_list_run(true);
-    // WP11.12p: 21,257 (20,297 with the bodies of before).
-    assert_eq!(last_build, 21_257);
+    // WP11.12p: 20,457 with the collision bodies of the v6 vehicles (20,297 without the `body` values, measured).
+    assert_eq!(last_build, 20_457);
     // The last structure ordered is the list's last entry, the advanced defences (kind 7).
     assert_eq!(last_kind, 7);
-    assert!(last_build <= 22_000, "{last_build}");
+    assert!(last_build <= 20_500, "{last_build}");
 }
 
 /// `m1_ai` for 30,000 ticks with the attack switched off, the army floor on; with `old_list` the Veyran goal list of before
@@ -893,16 +891,18 @@ fn opening(attack: bool, ticks: u64) -> Opening {
 /// pinned (they sit near the reserve while the floor spends everything above it).
 #[test]
 fn the_opening_in_the_game_seat() {
-    let o = opening(true, 12_800);
+    let o = opening(true, 13_400);
     println!("{o:#?}");
     assert_eq!(o.vehicle_factory_ordered, Some(817));
     assert_eq!(o.harvester_queued, Some(1_487));
     assert_eq!(o.second_harvester, Some(1_887));
+    // WP11.12p (collision bodies that cover the v6 hulls): barracks 2,977, first unit 4,547, floor 9,654, first wave
+    // 10,037 and win 12,673 with the bodies of before (measured: without the `body` values the old pins all return).
     assert_eq!(o.barracks_ordered, Some(3_017));
     assert_eq!(o.first_unit_queued, Some(4_627));
-    assert_eq!(o.floor_reached, Some(9_534));
-    assert_eq!(o.first_wave, Some((9_917, 6, 2_000)));
-    assert_eq!(o.won, Some(12_547)); // WP9.2a: 11,664 before the staging (the strike waits at its cell); WP9.2a-2: 12,312 before the gather rules
+    assert_eq!(o.floor_reached, Some(10_094));
+    assert_eq!(o.first_wave, Some((10_477, 6, 2_000)));
+    assert_eq!(o.won, Some(13_177)); // WP9.2a: 11,664 before the staging (the strike waits at its cell); WP9.2a-2: 12,312 before the gather rules; 12,673 before WP11.12p
     assert_eq!(
         o.builds[..5],
         [(17, 1), (257, 2), (817, 4), (2_137, 1), (3_017, 3)]
@@ -931,16 +931,16 @@ fn the_opening_in_the_game_seat() {
             (6_000, 600),
             (6_500, 800),
             (7_000, 757),
-            (7_500, 400),
-            (8_000, 600),
-            (8_500, 800),
-            (9_000, 940),
-            (9_500, 451),
-            (10_000, 400),
+            (7_500, 451),
+            (8_000, 400),
+            (8_500, 600),
+            (9_000, 800),
+            (9_500, 495),
+            (10_000, 340),
             (10_500, 600),
             (11_000, 600),
             (11_500, 800),
-            (12_000, 990),
+            (12_000, 1_000),
         ]
     );
 }

@@ -534,11 +534,14 @@ fn shapes_of(units: &UnitTable, movement: &MovementTable) -> Vec<Shape> {
                 return Shape::NONE;
             };
             let flies = movement.has_class(class) && !movement.restricts(class);
-            let radius = s.size.div_int(2);
+            // The collision body (WP11.12p round 2): `size` unless the table gives the kind
+            // a body of its own; the mass stays with the size.
+            let body = units.body_at(k);
+            let radius = body.div_int(2);
             Shape {
                 collides: !flies && radius > Fx::ZERO,
                 radius,
-                small: s.size <= SOFT_SIZE,
+                small: body <= SOFT_SIZE,
                 mass: s.size.ceil_int().clamp(1, 4) as u8,
                 class,
             }

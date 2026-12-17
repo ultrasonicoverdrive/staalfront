@@ -4578,32 +4578,54 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
 * **Gaps.** See `docs/rules/vehicle_kit.md`: amphibious transport and ferry not reworked in round 2; the gunboat still
   long and low.
 
-## Phase 11 - WP11.12p body sizes of the v6 vehicles (17-12-2026)
+## Phase 11 - WP11.12p collision bodies of the v6 vehicles (17-12-2026)
 
-Status: built, in review. Stacked on WP11.12k (#239). `sf_sim` untouched; a data change plus tests.
+Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
 
-* **Cause.** The sim body is a disc of diameter `size`; the v6 hulls are longer than they are wide, so two touching discs
-  left the hull corners inside each other (measured before: settled crowds of 12, hull boxes oriented by facing, deepest
-  overlap 1.1 to 2.4 m for every land vehicle).
-* **What.** `size` of nine land vehicle roles in `assets/config/unit_defs.ron`: the disc now covers the hull from the unit's
-  origin (light tank 1.2 to 1.6, heavy tank 1.5 to 2.0, artillery 1.5 to 1.9, harvester 1.5 to 2.2, repair and supply truck
-  1.3 to 1.7, transport truck 1.3 to 1.8, light transport 1.2 to 1.7, amphibious transport 1.5 to 2.0); the wreck class bounds
-  of `wrecks.ron` moved with them (12 / 13 to 16 / 18 tenths). Table, trade-off and measurements: `docs/rules/collision.md`
-  "Body sizes of the v6 vehicles". After: no hull boxes overlap for any kind (hulls apart by 0.03 to 0.71 m).
-  Smaller discs were tried for the heavy tank and fail: 1.8 leaves 0.31 m, 1.6 0.86 m.
-* **Tests.** `crates/sf_game/tests/vehicle_body_sizes.rs` (sizes as literals, disc covers the hull measured from the glb
-  files, settled crowd of 12 per kind with no hull boxes overlapping by more than 0.25 m, wreck class per role, vessels
-  pinned as a known gap). Mutations: heavy tank back to 1.8, light tank to 1.2, harvester to 1.5: each fails the covering,
-  the pin and the crowd test (0.31 m, 1.12 m, 2.35 m).
-* **Re-pins (cause measured: with the old `unit_defs.ron` the old values return).** `bench_scene` FIGHT (all 15 checkpoints),
-  `ai_in_game` (army timing, opening, goal list 11,737 to 12,657 and its bound 12,000 to 13,000, the old list 20,297 to
-  21,257), `ai_march` (launch and exit spread, staging legs), `repair_rate` (kill ticks), `crowd_perf` (floor 100 to 50 pairs;
-  96 measured, 146 before), `formation_base` (shape bounds, leader pace, far-from-goal), `sf_data/tests/units.rs` (light tank
-  1.6), `wreck_looks.rs` (bounds).
-* **Gaps.** (1) The vessels keep 1.5 and 3.0 cells: a disc cannot cover an 18 m boat; oriented bodies would be a sim decision.
-  (2) The AI economy is slower by about 900 ticks in `m1_ai` (goal list 11,737 to 12,657; the harvester size alone moves it
-  between 11,697 and 12,937: chaotic, not a trend). (3) In `formation_base` one vehicle ends idle at (62.7, 23.1) between the
-  power plants and the silo of the sandbox base (repair truck at goal (90, 10), heavy tank at (100, 40)); with the old bodies
-  all ended within 6 cells; the formation shape in the base is worse (members near slots on the ticks that are not loose: 10 %
-  at goal (90, 10), 72 % before). Not tuned away here. (4) `the_shipped_siege_artillery_has_its_muzzle_raised` fails on the
-  base branch already (1.88 m) and is not touched. Screenshots: `docs/screenshots/wp11.12p/` (before and after, ticks 300 and 600).
+* **Cause.** The collision body is a disc; it was the `size` of the role, and the v6 hulls are longer than wide, so two
+  touching discs left the hull corners inside each other (settled crowds of 12, hull boxes oriented by facing: deepest overlap
+  1.1 to 2.4 m for every land vehicle).
+* **Round 1** raised `size` itself. Review sweep: `size` also sets weapon reach, the hit radius of projectiles, splash,
+  visibility, the guard leash, formation and arrival spacing, the mass (`size` rounded up: the harvester went from 2 to 3), the
+  wreck class and the unit-table digest. That moved balance (`repair_rate` 3 to 4 tanks, `tournament_decided`) beyond the bodies.
+* **Round 2: a collision body apart from the size.** `unit_defs.ron` gets an optional `body` (diameter in cells, above 0 and at
+  most 16, not on structures; `sf_data` checks it, `SimUnitDef::body` is `body` or `size`). The `size` values are back at their
+  numbers of before. `sf_sim::UnitTable::with_bodies` gives kinds a body (`sf_bridge::unit_table` passes those whose body is not
+  the size). The body is used by: the crowd pass (radius and whether a body is small, `crowd.rs` `shapes_of`, so also
+  `World::collision_radius_of`), and the slot spacing of formations (`formation.rs`) and of arrival slots and their spread disc
+  (`path.rs`), because slots spaced for the smaller size put the larger bodies on top of each other. Everything else stays with
+  `size`: reach, hits, splash, sight, guard leash, mass, wrecks, selection, the unit-table digest. The bodies are hashed in the
+  rules hash of a save only when some kind has one (`UnitTable::body_digest`, zero otherwise), so a save made before this PR
+  with the shipped table is refused as made under other rules; worlds without bodies hash as before.
+* **Values** (`body`, cells): light tank 1.6, heavy tank 2.0, siege artillery 1.9, harvester 2.2, repair and supply truck 1.7,
+  transport truck 1.8, light transport 1.7, amphibious transport 2.0. The vessels have none (a disc cannot cover a boat; gap).
+* **Sandbox lanes.** With the wider bodies a Meridian repair truck of `formation_base` stuck for good in the Veyran base, in
+  the 1.5-cell lane between a Veyran power plant and an idle Veyran light tank (0.85 + 0.8 = 1.65 needed; an idle unit of
+  another side does not give way). In a world without weapons `sandbox::schedule` now keeps every unit `unit_lattice - 1` cells
+  from every structure (`unit_lattice`: the widest body of the sandbox's mobile roles rounded up, at least 2; now 3). In a world
+  with weapons it stays one cell: with two a Meridian howitzer came into reach of a neutral technician (seed 1, tick 27).
+* **Tests.** `crates/sf_game/tests/vehicle_body_sizes.rs` (size and body as literals, the body disc covers the hull measured from
+  the glb files, a settled crowd of 12 per kind with no hull boxes overlapping by more than 0.25 m, wreck classes from the size),
+  `sf_sim` `units::tests::a_body_defaults_to_the_size_and_is_checked`,
+  `crowd::tests::a_body_of_its_own_sets_the_radius_and_the_mass_stays_with_the_size`, `sf_data`
+  `a_collision_body_is_checked_and_defaults_to_the_size`, `sandbox::tests::units_leave_a_lane_for_the_widest_body_beside_every_structure`.
+* **Pins back at their old values** (the revert of `size`): `sf_data/tests/units.rs`, `wrecks.ron`, `wreck_looks.rs`,
+  `selection_screenshot`, the first `bench_scene` FIGHT checkpoint, `trigger_missions`, `units`, `weapons_reload`.
+  **Re-pinned, each measured** (with the `body` values taken out of `unit_defs.ron` every old value returns, all files):
+  `tournament_decided` (1,224 to 1,275 and 2,885 to 2,875); `repair_rate` (kill ticks for 2 to 12 tanks 20,451 / 2,051 / 1,131 /
+  806 / 607 / 411 / 251 to 20,410 / 20,451 / 1,971 / 1,091 / 771 / 611 / 364: the wider bodies let fewer light tanks stand in reach
+  of the centre, so three no longer take it down early, the threshold moves from 3 to 4 tanks as in round 1); `crowd_perf` (contact
+  floor 100 to 50, 96 measured, 146 without bodies); `ai_march` (launch and exit spreads, legs; the staging rules no longer show a
+  benefit: exit spread on 1 to 9, off 0 to 2, a gap); `bench_scene` FIGHT checkpoints 200 to 1500 (last `0x85a8c4745daa6b01`); `ai_in_game`
+  goal list 11,737 to 12,097 (bound 12,000 to 12,200), old list 20,297 to 20,457, army timing (last build 12,537, first unit
+  4,627, first wave 10,477, win 13,177), opening (barracks 3,017, floor 10,094, credits; the run is 13,400 ticks now so the win
+  is in it); `formation_base` (below).
+* **formation_base** (members near %, all near when not loose %, worst cells, farthest from goal; bodies of before / round 1 /
+  round 2): (56, 44) 89/61/4.4/2.2, 85/0/7.9/3.1, 89/7/6.1/2.6; (90, 44) 65/11/26.0/2.9, 61/8/22.7/3.5, 35/3/21.3/3.2;
+  (90, 10) 57/72/8.4/2.6, 63/10/24.0/30.5, 49/21/24.7/3.0; (100, 40) 64/7/29.1/3.0, 67/20/21.1/41.8, 41/45/16.9/3.4. Leader pace
+  1.03 / 1.51 / 1.37 (bound 1.15 to 1.40). Every unit ends within 6 cells again; the shape is not restored and the pace bound is
+  wider (gap). The march to (56, 44) is not loose any more, so the loose-pace check skips it. Body-spaced slots without the lane
+  fix: 68/21/9/37 % all near, but two units stuck (33.9 and 42 cells); with size-spaced slots and no lane fix 45/7/0/99 % and
+  three stuck.
+* **Gaps.** The vessels; the formation shape in a base; the AI economy 360 ticks slower in `m1_ai`; the screenshots in
+  `docs/screenshots/wp11.12p/` were taken in round 1 (bodies as now, but `size` and reach then grown too).

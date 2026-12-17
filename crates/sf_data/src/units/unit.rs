@@ -278,9 +278,15 @@ pub struct UnitDef {
     /// class.
     #[serde(default)]
     pub turret_rate: u8,
-    /// Diameter in cells (for collision and selection); not for structures.
+    /// Diameter in cells (for selection, reach, hits, splash, sight, mass, the slots of
+    /// formations and arrivals, wrecks); not for structures.
     #[serde(default)]
     pub size: Decimal,
+    /// Diameter in cells of the collision body, when it is not `size` (WP11.12p round 2,
+    /// `docs/rules/collision.md`): only the pushing of the crowd pass uses it. Not for
+    /// structures; above 0 and at most 16.
+    #[serde(default)]
+    pub body: Option<Decimal>,
     /// Cells covered; structures only, and required for them.
     #[serde(default)]
     pub footprint: Option<Footprint>,
@@ -675,12 +681,20 @@ impl Ctx<'_> {
             if !u.size.is_zero() {
                 return Err(self.here("a Structure has a footprint, not a size"));
             }
+            if u.body.is_some() {
+                return Err(self.here("a Structure has a footprint, not a body"));
+            }
         } else {
             if u.footprint.is_some() {
                 return Err(self.here("only a Structure has a footprint"));
             }
             if u.size.milli() <= 0 || u.size.milli() > 16_000 {
                 return Err(self.here(format!("size {} must be above 0 and at most 16", u.size)));
+            }
+            if let Some(body) = u.body
+                && (body.milli() <= 0 || body.milli() > 16_000)
+            {
+                return Err(self.here(format!("body {body} must be above 0 and at most 16")));
             }
         }
         Ok(())

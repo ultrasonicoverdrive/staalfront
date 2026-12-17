@@ -196,10 +196,22 @@ pub fn schedule(world: &mut World, defs: &UnitDefs) -> Plan {
     let (width, height) = world.map_size();
     let middle = (width as i32 / 2, height as i32 / 2);
     let mut taken = Taken(BTreeSet::new());
+    let armed = !world.weapon_table().is_empty();
+    // The cells within `room` of a structure, where no unit is placed (WP11.12p round 2). In a world
+    // without weapons a group of one side marches through the base of another (`tests/formation_base.rs`),
+    // and the idle units of another side do not give way to it, so a unit leaves a lane for the widest
+    // body between itself and a structure: `unit_lattice - 1` cells. In a world with weapons the sides
+    // fight instead of passing, and the gatherings keep the one cell of before, so that nobody stands
+    // nearer to another side's units than `APART` allows for.
+    let mut near_structures: BTreeSet<(i32, i32)> = BTreeSet::new();
+    let room = if armed { 1 } else { unit_lattice(defs) - 1 };
     let mut plan = Plan::default();
+    // The structures of every side are placed first, so that the units of each side know the rooms
+    // of all of them; the commands still go out side by side, structures then units, as always.
+    let mut placed: Vec<Vec<Command>> = Vec::new();
+    let mut unit_lists = Vec::new();
     for side in &SIDES {
-        let anchor = base_of(side, middle, !world.weapon_table().is_empty());
-        let front = (anchor.0 + side.toward * FRONT, anchor.1 + 2 + FRONT / 3);
+        let anchor = base_of(side, middle, armed);
         let roles = defs.units().iter().filter(|d| belongs_to(d, side));
         // Structures first, so units are placed around them; both in kind order.
         let (mut structures, others): (Vec<&UnitDef>, Vec<&UnitDef>) =
@@ -208,6 +220,7 @@ pub fn schedule(world: &mut World, defs: &UnitDefs) -> Plan {
         if let Some((plant, n)) = extra_plants(defs, side) {
             structures.extend((0..n).map(|_| plant));
         }
+        let mut commands = Vec::new();
         for def in structures {
             let footprint = defs.sim_unit(def.kind).and_then(|u| u.footprint);
             let spot = footprint.and_then(|(w, h)| find_structure(world, &taken, anchor, w, h));
@@ -221,19 +234,26 @@ pub fn schedule(world: &mut World, defs: &UnitDefs) -> Plan {
                     taken.0.insert((x, y));
                 }
             }
-            send(
-                world,
-                side.owner,
-                Command::PlaceStructure {
-                    kind: Kind(def.kind),
-                    cell: Cell::new(cell.0 as u32, cell.1 as u32),
-                    owner: PlayerId(side.owner),
-                },
-            );
+            // And the room a unit keeps from it.
+            for y in cell.1 - room..cell.1 + i32::from(h) + room {
+                for x in cell.0 - room..cell.0 + i32::from(w) + room {
+                    near_structures.insert((x, y));
+                }
+            }
+            commands.push(Command::PlaceStructure {
+                kind: Kind(def.kind),
+                cell: Cell::new(cell.0 as u32, cell.1 as u32),
+                owner: PlayerId(side.owner),
+            });
             plan.structures += 1;
         }
+        placed.push(commands);
+        unit_lists.push((anchor, others));
+    }
+    for ((side, (anchor, others)), mut commands) in SIDES.iter().zip(unit_lists).zip(placed) {
+        let front = (anchor.0 + side.toward * FRONT, anchor.1 + 2 + FRONT / 3);
         for def in others {
-            let Some(cell) = find_unit(world, &taken, front) else {
+            let Some(cell) = find_unit(world, &taken, &near_structures, front, 2) else {
                 plan.skipped += 1;
                 continue;
             };
@@ -242,16 +262,15 @@ pub fn schedule(world: &mut World, defs: &UnitDefs) -> Plan {
                 Fx::from_int(cell.0) + Fx::HALF,
                 Fx::from_int(cell.1) + Fx::HALF,
             );
-            send(
-                world,
-                side.owner,
-                Command::SpawnUnit {
-                    kind: Kind(def.kind),
-                    pos,
-                    owner: PlayerId(side.owner),
-                },
-            );
+            commands.push(Command::SpawnUnit {
+                kind: Kind(def.kind),
+                pos,
+                owner: PlayerId(side.owner),
+            });
             plan.units += 1;
+        }
+        for command in commands {
+            send(world, side.owner, command);
         }
     }
     plan
@@ -359,8 +378,13 @@ pub fn start_harvest(world: &mut World, defs: &UnitDefs) -> Option<HarvestSetup>
     // The harvesters start a few cells east of the refinery, on the lattice of open ground.
     let mut spawned = 0;
     for _ in 0..HARVESTERS {
-        let Some(cell) = find_unit(world, &taken, (rx + i32::from(w) + 5, ry + i32::from(h)))
-        else {
+        let Some(cell) = find_unit(
+            world,
+            &taken,
+            &BTreeSet::new(),
+            (rx + i32::from(w) + 5, ry + i32::from(h)),
+            2,
+        ) else {
             break;
         };
         taken.0.insert(cell);
@@ -418,13 +442,35 @@ fn find_structure(
     (0..64).find_map(|r| ring(near, r).find(|&(x, y)| ok(x, y)))
 }
 
-/// The nearest free cell of open ground on the two-cell lattice of `near`.
-fn find_unit(world: &World, taken: &Taken, near: (i32, i32)) -> Option<(i32, i32)> {
+/// The step, in cells, of the lattice the sandbox places units on: the widest collision body among the mobile
+/// roles of the sides, rounded up to whole cells, and at least two (WP11.12p round 2). Units stand one
+/// step apart and keep `step - 1` cells from every structure, so two of the widest bodies have room
+/// to pass between a unit and a structure, or between two units. With bodies of at most two cells
+/// (before WP11.12p) this is the two-cell lattice and the one cell of room the sandbox always had.
+pub fn unit_lattice(defs: &UnitDefs) -> i32 {
+    defs.units()
+        .iter()
+        .filter(|d| d.category != Category::Structure && SIDES.iter().any(|s| belongs_to(d, s)))
+        .filter_map(|d| defs.sim_unit(d.kind))
+        .map(|u| u.body.ceil_int() as i32)
+        .fold(2, i32::max)
+}
+
+/// The nearest free cell of open ground on the lattice of `step` cells round `near`, not within
+/// the room a unit keeps from a structure.
+fn find_unit(
+    world: &World,
+    taken: &Taken,
+    near_structures: &BTreeSet<(i32, i32)>,
+    near: (i32, i32),
+    step: i32,
+) -> Option<(i32, i32)> {
     (0..64).find_map(|r| {
         ring(near, r).find(|&(x, y)| {
-            (x - near.0) % 2 == 0
-                && (y - near.1) % 2 == 0
+            (x - near.0) % step == 0
+                && (y - near.1) % step == 0
                 && !taken.0.contains(&(x, y))
+                && !near_structures.contains(&(x, y))
                 && open_ground(world, x, y)
         })
     })
@@ -592,6 +638,51 @@ mod tests {
         }
     }
 
+    /// WP11.12p round 2: the lattice of the units follows the widest body of the shipped roles (the
+    /// harvester's 2.2 cells, so three), and in a world without weapons a unit stands so far from every
+    /// structure that the widest body can pass between them: before, a Veyran light tank stood 1.5 cells
+    /// from the edge of a Veyran power plant, and a Meridian repair truck of `tests/formation_base.rs`
+    /// marching through that base stuck in the lane for good (the tank is not its own, so it does not
+    /// give way).
+    #[test]
+    fn units_leave_a_lane_for_the_widest_body_beside_every_structure() {
+        let defs = UnitDefs::embedded();
+        assert_eq!(unit_lattice(&defs), 3);
+        let widest = Fx::from_ratio(11, 10);
+        for seed in [1, 2, 7] {
+            let (mut world, defs) = world_for(256, seed);
+            schedule(&mut world, &defs);
+            world.step();
+            for v in world.snapshot().iter() {
+                let Some(radius) = world.collision_radius_of(v.id) else {
+                    continue;
+                };
+                let (cx, cy) = (v.pos.x.floor_int(), v.pos.y.floor_int());
+                for y in cy - 4..=cy + 4 {
+                    for x in cx - 4..=cx + 4 {
+                        if x < 0 || y < 0 {
+                            continue;
+                        }
+                        if !world.is_occupied(Cell::new(x as u32, y as u32)) {
+                            continue;
+                        }
+                        // The distance from the unit's middle to the nearest point of the cell.
+                        let near = |p: Fx, lo: i64| {
+                            p.clamp(Fx::from_int(lo as i32), Fx::from_int(lo as i32 + 1))
+                        };
+                        let gap = (v.pos - Vec2::new(near(v.pos.x, x), near(v.pos.y, y))).length();
+                        assert!(
+                            gap >= radius + widest,
+                            "seed {seed}: kind {} {:?} is {gap:?} from structure cell ({x}, {y})",
+                            v.kind.0,
+                            v.pos
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// Follow-up of WP6.11: the plain sandbox (no production rules) builds at the shipped build speed,
     /// 3 / 2, like the world with production rules; the `--harvest` sandbox is scaled once, by
     /// `with_production`, not twice.
@@ -716,7 +807,14 @@ mod tests {
         let at = world.cell_of(silo).unwrap();
         let tank = Kind(defs.kind_of("heavy_tank").unwrap());
         for _ in 0..6 {
-            let spot = find_unit(&world, &taken, (at.x as i32 + 5, at.y as i32)).unwrap();
+            let spot = find_unit(
+                &world,
+                &taken,
+                &BTreeSet::new(),
+                (at.x as i32 + 5, at.y as i32),
+                2,
+            )
+            .unwrap();
             taken.0.insert(spot);
             send(
                 &mut world,
