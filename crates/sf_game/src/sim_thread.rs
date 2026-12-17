@@ -668,7 +668,14 @@ struct Shared {
     rejected: Mutex<(u64, Vec<PlacementRejection>)>,
     /// The effects events of every tick, until the main thread takes them (WP5.6a).
     fx: Mutex<FxQueue>,
+    /// The trigger notes of every tick (WP10.3a: messages, camera moves), until the main thread takes
+    /// them; at most [`NOTES_CAP`], the oldest dropped first.
+    notes: Mutex<std::collections::VecDeque<sf_sim::triggers::TriggerNote>>,
 }
+
+/// The most trigger notes the queue holds (WP10.3a). A mission says a few; a long jump with a persistent
+/// message trigger could say one per tick, and then the newest are the ones worth showing.
+pub const NOTES_CAP: usize = 256;
 
 /// A lock that a panic elsewhere does not poison for good: the data behind
 /// every lock here is valid at all times.
@@ -758,6 +765,7 @@ impl SimHandle {
             slow: Mutex::new(Vec::new()),
             rejected: Mutex::new((0, Vec::new())),
             fx: Mutex::new(FxQueue::new()),
+            notes: Mutex::new(std::collections::VecDeque::new()),
         });
         let (tx, rx) = mpsc::channel();
         let period = config.period;
@@ -845,6 +853,13 @@ impl SimHandle {
     /// that is reused.
     pub fn drain_fx(&self, out: &mut Vec<FxEvent>) {
         lock(&self.shared.fx).drain_into(out);
+    }
+
+    /// Moves every trigger note (WP10.3a: `Message`, `CameraTo`) recorded since the last call to the end of
+    /// `out`, in tick order. Each note is delivered once; none is lost to a catch-up pass or a snapshot nobody
+    /// read, apart from the oldest when more than [`NOTES_CAP`] wait.
+    pub fn drain_notes(&self, out: &mut Vec<sf_sim::triggers::TriggerNote>) {
+        out.extend(lock(&self.shared.notes).drain(..));
     }
 
     /// Asks for a save (WP13.1e-2, `docs/rules/save.md` "The save point in the game"). The thread answers between
@@ -1697,6 +1712,10 @@ impl Sim {
         if !self.fx_quiet {
             self.record_fx();
         }
+        let notes = self.world.trigger_notes();
+        if !notes.is_empty() {
+            push_notes(&mut lock(&self.shared.notes), notes);
+        }
         if report.placements_rejected > 0 {
             let mut kept = lock(&self.shared.rejected);
             kept.0 += u64::from(report.placements_rejected);
@@ -1818,8 +1837,41 @@ impl Sim {
     }
 }
 
+/// Appends the notes of a step to the queue of notes the main thread has not taken yet, keeping at
+/// most [`NOTES_CAP`]: the oldest go first (WP10.3a).
+fn push_notes(
+    queue: &mut std::collections::VecDeque<sf_sim::triggers::TriggerNote>,
+    notes: &[sf_sim::triggers::TriggerNote],
+) {
+    queue.extend(notes.iter().copied());
+    let excess = queue.len().saturating_sub(NOTES_CAP);
+    queue.drain(..excess);
+}
+
 #[cfg(test)]
 mod tests {
+    /// The note queue holds at most 256 notes and drops the oldest (WP10.3a): the cap is a literal
+    /// here, so changing it fails this test.
+    #[test]
+    fn the_note_queue_keeps_the_newest_256() {
+        use sf_sim::ids::Tick;
+        use sf_sim::triggers::TriggerNote;
+        assert_eq!(super::NOTES_CAP, 256);
+        let mut q = std::collections::VecDeque::new();
+        let notes: Vec<TriggerNote> = (0..300u16)
+            .map(|text| TriggerNote::Message {
+                tick: Tick(u64::from(text)),
+                text,
+            })
+            .collect();
+        super::push_notes(&mut q, &notes[..200]);
+        assert_eq!(q.len(), 200);
+        super::push_notes(&mut q, &notes[200..]);
+        assert_eq!(q.len(), 256);
+        assert_eq!(q.front(), Some(&notes[44]));
+        assert_eq!(q.back(), Some(&notes[299]));
+    }
+
     use super::*;
 
     fn pace(due: Instant) -> Pace {

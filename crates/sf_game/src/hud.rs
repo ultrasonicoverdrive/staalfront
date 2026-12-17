@@ -124,6 +124,8 @@ pub struct HudStats {
     pub sidebar: Option<crate::sidebar::SidebarModel>,
     /// The lines of a replay (WP13.2b); `None` in a game that is played.
     pub replay: Option<ReplayHud>,
+    /// The mission's messages that stand now, oldest first (WP10.3a, [`crate::mission_notes`]).
+    pub mission_lines: Vec<String>,
 }
 
 pub struct Hud {
@@ -402,6 +404,11 @@ impl Hud {
             &mut self.sidebar,
             self.edge_band,
             self.minimap.is_some(),
+        );
+        crate::mission_notes::draw(
+            ui,
+            &stats.mission_lines,
+            crate::mission_notes::shipped_look(),
         );
         let mut menu_actions = Vec::new();
         if crate::match_view::draw_result(ui, stats.result, crate::commands::LOCAL_PLAYER)
