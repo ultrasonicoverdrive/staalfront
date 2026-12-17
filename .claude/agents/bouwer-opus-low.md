@@ -27,8 +27,10 @@ no `--config` flags (the dev profile in `Cargo.toml` already has them since WP0.
 rebuild everything). Per WP: `cargo fmt -p <touched crates> -- --check`,
 `cargo clippy -p <touched crates and their reverse deps> --all-targets -- -D warnings`, then
 `python -I scripts/pick_tests.py --base <PR base> --run --slot <slot>` plus `--also <crate>/<target>` for every
-GPU or long test the brief names or the WP's look depends on. Paste the picker's selected and SKIPPED lists in
-the PR body. Never run `cargo test --workspace`, a whole crate's GPU or long tier, or sf_headless
+GPU or long test the brief names or the WP's look depends on. When the picker prints "WARNING: render inputs
+changed", either add `--also` for the WP's look targets or write one sentence in the PR body saying why none.
+`--run` starts cargo itself in the slot's target directory (same guard as `scripts/cargo-slot.sh`). Paste the
+picker's selected and SKIPPED lists in the PR body. Never run `cargo test --workspace`, a whole crate's GPU or long tier, or sf_headless
 `save_economy`/`save_game`, unless the brief asks or the picker selects them (it does when their own sources
 or a file they read changed, e.g. `ci.yml` for those two): CI runs them on every PR (Linux) and every join/main push
 (Linux and Windows), and the orchestrator checks those runs in batch. If `SF_TEST_GPU=hardware` was adopted

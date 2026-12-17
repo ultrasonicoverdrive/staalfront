@@ -4488,6 +4488,11 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
   instead of a full local `cargo test`; CI still runs every test. No test, assertion, golden or pin changed.
   Gaps: the `long` tier is set by hand from CI logs (not checked offline); `assets/**` changes still select every
   crate that names `assets`; the slot and picker savings are not measured yet (M2, M4 of the design).
+* **Fix round 1 (sweep of #251).** `--run` starts cargo from Python (quoted `--config` intact on Windows);
+  `content/**`, fixtures and goldens select the targets that read them; the GPU-options guard is `fast` with flags
+  `cpu,scan-tests`; generator `pin` targets follow their generator and `assets/set_vN`; a WARNING when render
+  inputs changed and gpu/look targets are skipped; a `why` column (required for `long`); merge gate in
+  docs/conventions.md.
 
 ### WP11.14a: prop definitions and props file (16-12-2026)
 

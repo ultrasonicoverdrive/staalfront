@@ -54,7 +54,7 @@ last commit, and put the list in your report and the PR body with ✓ or ✗ and
    game (Xvfb + lavapipe) and put a few screenshots with tick labels in
    `docs/screenshots/<wp>/`; say what they show. Headless tests alone are not enough.
 10. **Basics.** `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` on the touched
-    crates and their reverse deps, and `python -I scripts/pick_tests.py --run` green locally (section
+    crates and their reverse deps, and `python -I scripts/pick_tests.py --base <PR base> --run --slot <slot>` green locally (section
     "Local tests"; paste its selected and SKIPPED lists); PLAN §5 rules for `sf_sim` kept; a new rule
     written down in `docs/rules/`. (Since WP0.10 the full suite is CI's job, not the laptop's.)
 11. **Time split.** Minutes spent on (a) cargo build/test/clippy/fmt/scenario runs, (b) waiting
@@ -82,8 +82,10 @@ no `--config` flags (the dev profile in `Cargo.toml` already has them since WP0.
 rebuild everything). Per WP: `cargo fmt -p <touched crates> -- --check`,
 `cargo clippy -p <touched crates and their reverse deps> --all-targets -- -D warnings`, then
 `python -I scripts/pick_tests.py --base <PR base> --run --slot <slot>` plus `--also <crate>/<target>` for every
-GPU or long test the brief names or the WP's look depends on. Paste the picker's selected and SKIPPED lists in
-the PR body. Never run `cargo test --workspace`, a whole crate's GPU or long tier, or sf_headless
+GPU or long test the brief names or the WP's look depends on. When the picker prints "WARNING: render inputs
+changed", either add `--also` for the WP's look targets or write one sentence in the PR body saying why none.
+`--run` starts cargo itself in the slot's target directory (same guard as `scripts/cargo-slot.sh`). Paste the
+picker's selected and SKIPPED lists in the PR body. Never run `cargo test --workspace`, a whole crate's GPU or long tier, or sf_headless
 `save_economy`/`save_game`, unless the brief asks or the picker selects them (it does when their own sources
 or a file they read changed, e.g. `ci.yml` for those two): CI runs them on every PR (Linux) and every join/main push
 (Linux and Windows), and the orchestrator checks those runs in batch. If `SF_TEST_GPU=hardware` was adopted

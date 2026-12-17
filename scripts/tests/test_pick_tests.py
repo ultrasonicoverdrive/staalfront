@@ -8,6 +8,7 @@ one: sf_sim under sf_headless and sf_game, sf_render under sf_game and (dev) sf_
 import io
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -26,7 +27,16 @@ PACKAGES = {
         {"src/lib.rs": "mod rules;", "src/rules.rs": "", "tests/golden.rs": "#[test] fn g() {}"},
         False,
     ),
-    "sf_data": ("crates/sf_data", ["sf_math"], {"src/lib.rs": 'const A: &str = "assets/config";'}, False),
+    "sf_data": (
+        "crates/sf_data",
+        ["sf_math"],
+        {
+            "src/lib.rs": 'const A: &str = "assets/config";\nmod ai;',
+            "src/ai.rs": 'const N: &str = include_str!("../../../tools/sf_headless/tests/fixtures/normal_old.ron");',
+            "tests/buildings.rs": '#[test] fn t() { let _ = format!("content/missions/{m}.md"); }',
+        },
+        False,
+    ),
     "sf_render": (
         "crates/sf_render",
         ["sf_data", "sf_math"],
@@ -35,6 +45,8 @@ PACKAGES = {
             "src/terrain_look.rs": 'const P: &str = "assets/config/terrain_look.ron";',
             "tests/look_data.rs": "#[test] fn t() {}",
             "tests/terrain_look_screenshot.rs": "fn r() { let _ = GpuOptions::software(); }",
+            "tests/gpu_guard.rs": "//! Every test names GpuOptions::software(), never a literal.\n#[test] fn t() {}",
+            "tests/readability.rs": '#[test] fn t() { let _ = "assets/set_v6"; }',
         },
         False,
     ),
@@ -45,7 +57,9 @@ PACKAGES = {
             "src/lib.rs": "",
             "src/main.rs": "fn main() {}",
             "tests/scen.rs": "#[test] fn t() {}",
-            "tests/save_game.rs": "#[test] fn t() {}",
+            "tests/save_game.rs": '#[test] fn t() { let _ = "tests/fixtures/raid.sfsave"; }',
+            "tests/fixtures/raid.sfsave": "",
+            "tests/fixtures/normal_old.ron": "",
         },
         True,
     ),
@@ -77,24 +91,29 @@ PACKAGES = {
             "src/paint/brush.rs": "",
             "tests/paint.rs": "#[test] fn t() {}",
             "tests/shade.rs": "#[test] fn t() {}",
+            "tests/props_v6.rs": '#[test] fn t() { let _ = "assets/set_v6"; }',
         },
         True,
     ),
 }
 
 TABLE = """# comment
-crate\ttarget\ttier\tflags
-sf_sim\tgolden\tfast\t-
-sf_render\tlook_data\tfast\t-
-sf_render\tterrain_look_screenshot\tgpu\t-
-sf_headless\tscen\tfast\t-
-sf_headless\tsave_game\tlong\t-
-sf_game\tsim_thread\tfast\ttiming
-sf_game\tbench_scene\tfast\t-
-sf_game\tfog_screenshot\tgpu\t-
-sf_asset_check\trust_painter\tfast\t-
-sf_model_gen\tpaint\tfast\t-
-sf_model_gen\tshade\tlong\t-
+crate\ttarget\ttier\tflags\twhy
+sf_sim\tgolden\tfast\t-\t-
+sf_data\tbuildings\tfast\t-\t-
+sf_render\tlook_data\tfast\t-\t-
+sf_render\tterrain_look_screenshot\tgpu\t-\t-
+sf_render\tgpu_guard\tfast\tcpu,scan-tests\tsource scan
+sf_render\treadability\tlong\tlook\tslow
+sf_headless\tscen\tfast\t-\t-
+sf_headless\tsave_game\tlong\t-\tslow
+sf_game\tsim_thread\tfast\ttiming\t-
+sf_game\tbench_scene\tfast\t-\t-
+sf_game\tfog_screenshot\tgpu\t-\t-
+sf_asset_check\trust_painter\tfast\t-\t-
+sf_model_gen\tpaint\tfast\t-\t-
+sf_model_gen\tshade\tlong\tpin\tslow
+sf_model_gen\tprops_v6\tlong\tpin\tslow
 """
 
 
@@ -173,6 +192,7 @@ class Selection(FakeWorkspace):
             self.selected(p),
             {
                 "sf_render/look_data",
+                "sf_render/gpu_guard",
                 "sf_game/sim_thread",
                 "sf_game/bench_scene",
                 "sf_asset_check/rust_painter",
@@ -185,10 +205,10 @@ class Selection(FakeWorkspace):
         for t in ("sf_render/terrain_look_screenshot", "sf_game/fog_screenshot", "sf_model_gen/shade"):
             self.assertIn(t, self.skipped(p))
         out = self.output(p)
-        self.assertIn("cargo test --no-fail-fast -j 2 -p sf_render --lib --test look_data", out)
+        self.assertIn("cargo test --no-fail-fast -j 2 -p sf_render --lib --test gpu_guard --test look_data", out)
         self.assertIn("SKIPPED (CI runs them):", out)
         self.assertIn("sf_render/terrain_look_screenshot\tgpu", out)
-        self.assertIn("selected 5 of 11 targets", out)
+        self.assertIn("selected 6 of 15 targets", out)
 
     def test_terrain_colour_with_its_screenshot_named_by_also(self):
         p = self.plan(["crates/sf_render/src/terrain_look.rs"], also=[("sf_render", "terrain_look_screenshot")])
@@ -206,9 +226,9 @@ class Selection(FakeWorkspace):
         p = self.plan(["tools/sf_model_gen/src/paint/brush.rs"])
         self.assertEqual(p["touched"], ["sf_model_gen"])
         self.assertEqual(p["rdeps"], [])
-        self.assertEqual(self.selected(p), {"sf_model_gen/paint"})
-        self.assertIn(("sf_model_gen", ["--lib", "--bins", "--test", "paint"]), p["commands"])
-        self.assertIn("sf_model_gen/shade", self.skipped(p))
+        # The generator's pin targets run with it, although they are tier long (D5).
+        self.assertEqual(self.selected(p), {"sf_model_gen/paint", "sf_model_gen/shade", "sf_model_gen/props_v6"})
+        self.assertEqual(p["reasons"][("sf_model_gen", "shade")], "its generator changed")
 
     def test_sf_sim_rule_change(self):
         p = self.plan(["crates/sf_sim/src/rules.rs"])
@@ -225,11 +245,11 @@ class Selection(FakeWorkspace):
         p = self.plan(["docs/progress.md", "PLAN.md", ".claude/agents/bouwer-sonnet.md", ".github/workflows/ci.yml"])
         self.assertEqual(p["commands"], [])
         self.assertEqual(self.selected(p), set())
-        self.assertEqual(len(p["skipped"]), 11)
+        self.assertEqual(len(p["skipped"]), 15)
         out = self.output(p)
         self.assertIn("no Rust change: nothing to test", out)
         self.assertIn("SKIPPED (CI runs them):", out)
-        self.assertIn("selected 0 of 11 targets", out)
+        self.assertIn("selected 0 of 15 targets", out)
 
     def test_a_doc_file_read_by_a_test_selects_that_test_only(self):
         p = self.plan(["docs/bench/README.md", "docs/progress.md"])
@@ -257,7 +277,9 @@ class Selection(FakeWorkspace):
             self.selected(p),
             {
                 "sf_sim/golden",
+                "sf_data/buildings",
                 "sf_render/look_data",
+                "sf_render/gpu_guard",
                 "sf_headless/scen",
                 "sf_game/sim_thread",
                 "sf_game/bench_scene",
@@ -268,7 +290,8 @@ class Selection(FakeWorkspace):
         self.assertIn("WARNING: unmapped path rustfmt.toml", self.output(p))
 
     def test_cargo_lock_selects_every_crate(self):
-        p = self.plan(["Cargo.lock"])
+        rows, _ = pt.parse_table(TABLE)
+        p = pt.select(self.ws, rows, ["Cargo.lock"], lock_diff='name = "serde"')
         self.assertEqual(set(p["touched"]), set(PACKAGES))
         self.assertEqual(p["warnings"], [])
 
@@ -288,6 +311,62 @@ class Selection(FakeWorkspace):
             ["cargo", "test", "--config", "profile.dev.opt-level=1", "--no-fail-fast", "-j", "2", "-p", "sf_sim", "--lib"],
         )
 
+    # ---- fix round 1 of #251 (sweep defects D1-D7 and the smaller points)
+
+    def test_d2_a_mission_file_selects_the_test_that_builds_its_path(self):
+        p = self.plan(["content/missions/F1-M03.md"])
+        self.assertIn("sf_data", p["touched"])
+        self.assertIn("sf_data/buildings", self.selected(p))
+        self.assertNotIn("no Rust change", self.output(p))
+
+    def test_d3_a_golden_inside_a_package_selects_the_gpu_test_that_reads_its_directory(self):
+        self.write("crates/sf_render/tests/terrain_look_screenshot.rs", 'fn r() { GpuOptions::software(); let _ = "tests/golden"; }')
+        p = self.plan(["crates/sf_render/tests/golden/terrain_256.png"])
+        self.assertIn("sf_render/terrain_look_screenshot", self.selected(p))
+        self.assertEqual(p["reasons"][("sf_render", "terrain_look_screenshot")], "it names a changed file")
+
+    def test_d3_a_fixture_selects_the_long_test_that_names_it(self):
+        p = self.plan(["tools/sf_headless/tests/fixtures/raid.sfsave"])
+        self.assertIn("sf_headless/save_game", self.selected(p))
+
+    def test_d3_a_fixture_read_by_another_crates_lib_touches_that_crate(self):
+        p = self.plan(["tools/sf_headless/tests/fixtures/normal_old.ron"])
+        self.assertIn("sf_data", p["touched"])
+        self.assertIn("sf_data", self.libs(p))
+
+    def test_d4_the_guard_runs_when_any_test_file_changes(self):
+        p = self.plan(["crates/sf_game/tests/sim_thread.rs"])
+        self.assertIn("sf_render/gpu_guard", self.selected(p))
+        self.assertEqual(p["reasons"][("sf_render", "gpu_guard")], "a .rs file under tests/ changed")
+
+    def test_d5_a_generated_asset_selects_the_pin_that_names_its_family(self):
+        p = self.plan(["assets/set_v6/props/crate.glb"])
+        self.assertIn("sf_model_gen/props_v6", self.selected(p))
+        self.assertNotIn("sf_model_gen/shade", self.selected(p))
+
+    def test_d5_an_unnamed_family_selects_every_pin(self):
+        p = self.plan(["assets/set_v9/a.glb"])
+        self.assertTrue({"sf_model_gen/props_v6", "sf_model_gen/shade"} <= self.selected(p))
+
+    def test_d6_render_inputs_warn_with_the_count_and_the_also_hint(self):
+        for path in ("assets/shaders/terrain.wgsl", "assets/config/terrain_look.ron", "crates/sf_render/src/terrain_look.rs"):
+            p = self.plan([path])
+            w = [x for x in p["warnings"] if "render inputs changed" in x]
+            self.assertEqual(len(w), 1, path)
+            self.assertIn("3 gpu/look targets are skipped", w[0])
+            self.assertIn("--also", w[0])
+            self.assertIn("WARNING: render inputs changed", self.output(p))
+
+    def test_d6_a_wgpu_bump_in_cargo_lock_warns(self):
+        rows, _ = pt.parse_table(TABLE)
+        p = pt.select(self.ws, rows, ["Cargo.lock"], lock_diff='-name = "wgpu"\n-version = "24.0.0"')
+        self.assertTrue(any("render inputs changed (Cargo.lock)" in w for w in p["warnings"]))
+
+    def test_d6_no_warning_when_the_look_targets_are_named(self):
+        also = [("sf_render", "terrain_look_screenshot"), ("sf_render", "readability"), ("sf_game", "fog_screenshot")]
+        p = self.plan(["assets/shaders/terrain.wgsl"], also=also)
+        self.assertEqual([x for x in p["warnings"] if "render inputs" in x], [])
+
     def test_an_unknown_also_target_is_an_error(self):
         with self.assertRaises(SystemExit):
             self.plan([], also=[("sf_render", "nope")])
@@ -301,16 +380,16 @@ class Check(FakeWorkspace):
         self.assertEqual(self.check(), [])
 
     def test_a_missing_row_fails(self):
-        out = self.check(TABLE.replace("sf_model_gen\tpaint\tfast\t-\n", ""))
+        out = self.check(TABLE.replace("sf_model_gen\tpaint\tfast\t-\t-\n", ""))
         self.assertEqual(len(out), 1)
         self.assertIn("missing row for sf_model_gen/paint", out[0])
 
     def test_an_extra_row_fails(self):
-        out = self.check(TABLE + "sf_game\tgone\tfast\t-\n")
-        self.assertEqual(out, ["line 14: sf_game/gone is not a test target of the workspace"])
+        out = self.check(TABLE + "sf_game\tgone\tfast\t-\t-\n")
+        self.assertEqual(out, ["line 18: sf_game/gone is not a test target of the workspace"])
 
     def test_a_duplicate_row_fails(self):
-        out = self.check(TABLE + "sf_sim\tgolden\tfast\t-\n")
+        out = self.check(TABLE + "sf_sim\tgolden\tfast\t-\t-\n")
         self.assertIn("listed twice", out[0])
 
     def test_a_gpu_file_tagged_fast_fails(self):
@@ -319,7 +398,7 @@ class Check(FakeWorkspace):
         self.assertIn("uses the GPU", out[0])
 
     def test_a_gpu_marker_in_a_helper_module_counts(self):
-        out = self.check(TABLE.replace("sf_game\tfog_screenshot\tgpu", "sf_game\tfog_screenshot\tlong"))
+        out = self.check(TABLE.replace("sf_game\tfog_screenshot\tgpu", "sf_game\tfog_screenshot\tfast"))
         self.assertIn("uses the GPU", out[0])
 
     def test_a_cpu_file_tagged_gpu_fails(self):
@@ -327,9 +406,9 @@ class Check(FakeWorkspace):
         self.assertIn("no GPU marker", out[0])
 
     def test_the_timing_flag_must_match_elapsed(self):
-        out = self.check(TABLE.replace("sim_thread\tfast\ttiming", "sim_thread\tfast\t-"))
+        out = self.check(TABLE.replace("sim_thread\tfast\ttiming\t", "sim_thread\tfast\t-\t"))
         self.assertIn("no 'timing' flag", out[0])
-        out = self.check(TABLE.replace("sf_headless\tscen\tfast\t-", "sf_headless\tscen\tfast\ttiming"))
+        out = self.check(TABLE.replace("sf_headless\tscen\tfast\t-\t", "sf_headless\tscen\tfast\ttiming\t"))
         self.assertIn("no .elapsed()", out[0])
 
     def test_an_unknown_tier_fails(self):
@@ -341,8 +420,25 @@ class Check(FakeWorkspace):
         out = self.check()
         self.assertEqual(out, ["crates/sf_game/tests/orphan/helper.rs is under tests/ but no test target of sf_game reaches it"])
 
+    def test_d4_the_cpu_flag_exempts_a_marker_in_a_comment(self):
+        out = self.check(TABLE.replace("gpu_guard\tfast\tcpu,scan-tests", "gpu_guard\tfast\tscan-tests"))
+        self.assertEqual(len(out), 1)
+        self.assertIn("sf_render/gpu_guard uses the GPU", out[0])
+
+    def test_d4_the_cpu_flag_needs_a_reason(self):
+        out = self.check(TABLE.replace("cpu,scan-tests\tsource scan", "cpu,scan-tests\t-"))
+        self.assertTrue(any("'cpu' flag needs a reason" in o for o in out))
+
+    def test_a_long_row_without_a_reason_fails(self):
+        out = self.check(TABLE.replace("save_game\tlong\t-\tslow", "save_game\tlong\t-\t-"))
+        self.assertEqual(out, ["line 10: sf_headless/save_game: a long row needs a reason in column 'why'"])
+
+    def test_an_unknown_flag_fails(self):
+        out = self.check(TABLE.replace("tier\tflags", "tier\tflags").replace("shade\tlong\tpin", "shade\tlong\tpinned"))
+        self.assertTrue(any("flag 'pinned'" in o for o in out))
+
     def test_the_main_entry_point_reports_failure(self):
-        self.write("scripts/test-tiers.tsv", TABLE.replace("sf_model_gen\tpaint\tfast\t-\n", ""))
+        self.write("scripts/test-tiers.tsv", TABLE.replace("sf_model_gen\tpaint\tfast\t-\t-\n", ""))
         meta = os.path.join(self.root, "meta.json")
         import json
 
@@ -358,6 +454,91 @@ class Check(FakeWorkspace):
             rc = pt.main(["--metadata", meta, "--root", self.root, "--paths", "docs/a.md"])
         self.assertEqual(rc, 0)
         self.assertIn("no Rust change: nothing to test", buf.getvalue())
+
+
+class Git(unittest.TestCase):
+    """changed_paths and the slot guard on a real (temporary) git repository."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="pick_git_")
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        os.makedirs(os.path.join(self.root, "crates", "a", "src"))
+        with open(os.path.join(self.root, "crates", "a", "src", "x.rs"), "w") as f:
+            f.write("pub fn x() {}\n" * 20)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "base")
+
+    def git(self, *a):
+        return subprocess.run(["git", *a], cwd=self.root, check=True, capture_output=True, text=True).stdout
+
+    def test_s2_a_moved_file_lists_both_paths_and_spaces_survive(self):
+        os.makedirs(os.path.join(self.root, "crates", "b"))
+        self.git("mv", "crates/a/src/x.rs", "crates/b/x.rs")
+        with open(os.path.join(self.root, "my notes.txt"), "w") as f:
+            f.write("n")
+        self.git("commit", "-q", "-am", "move")
+        paths = pt.changed_paths(self.root, "HEAD~1")
+        self.assertIn("crates/a/src/x.rs", paths)
+        self.assertIn("crates/b/x.rs", paths)
+        self.assertIn("my notes.txt", paths)
+
+    def test_d1_run_starts_cargo_directly_with_the_slot_target_dir(self):
+        # No bash in between: a --config value with double quotes reaches cargo unchanged.
+        calls = []
+
+        class Done:
+            returncode = 0
+
+        def fake_run(cmd, **kw):
+            if cmd[0] == "git":
+                return real_run(cmd, **kw)
+            calls.append((cmd, kw))
+            return Done()
+
+        real_run = subprocess.run
+        target_root = os.path.join(self.root, "slots")
+        os.environ["SF_TARGET_ROOT"] = target_root
+        self.addCleanup(os.environ.pop, "SF_TARGET_ROOT", None)
+        pt.subprocess.run = fake_run
+        self.addCleanup(setattr, pt.subprocess, "run", real_run)
+        fw = FakeWorkspace("setUp")
+        fw.setUp()
+        self.addCleanup(fw.doCleanups)
+        real_run(["git", "init", "-q"], cwd=fw.root, check=True)
+        meta = os.path.join(self.root, "meta.json")
+        import json
+
+        with open(meta, "w", encoding="utf-8") as f:
+            json.dump(fw.metadata(), f)
+        flag = 'profile.dev.package."*".opt-level=2'
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = pt.main(["--metadata", meta, "--root", fw.root, "--paths", "crates/sf_sim/src/rules.rs", "--run", "--slot", "a", "--config", flag])
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertTrue(calls)
+        for cmd, kw in calls:
+            self.assertEqual(cmd[0], "cargo")
+            self.assertEqual(cmd[cmd.index("--config") + 1], flag)
+            self.assertIn("-p", cmd)
+            self.assertEqual(kw["env"]["CARGO_TARGET_DIR"], os.path.join(target_root, "a").replace(os.sep, "/"))
+
+    def test_d1_the_slot_guard_touches_once_then_not_again(self):
+        path = os.path.join(self.root, "crates", "a", "src", "x.rs")
+        os.utime(path, (1_000_000, 1_000_000))
+        buf = io.StringIO()
+        target, _ = pt.slot_guard(self.root, "a", target_root=os.path.join(self.root, "slots"), out=buf)
+        self.assertGreater(os.path.getmtime(path), 1_000_000)
+        self.assertIn("touching the tracked files", buf.getvalue())
+        os.utime(path, (1_000_000, 1_000_000))
+        buf = io.StringIO()
+        pt.slot_guard(self.root, "a", target_root=os.path.join(self.root, "slots"), out=buf)
+        self.assertEqual(os.path.getmtime(path), 1_000_000)
+        self.assertIn("same worktree, no touch", buf.getvalue())
+        with self.assertRaises(SystemExit):
+            pt.slot_guard(self.root, "a b", target_root=os.path.join(self.root, "slots"))
 
 
 if __name__ == "__main__":
