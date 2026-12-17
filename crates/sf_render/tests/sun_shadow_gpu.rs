@@ -141,8 +141,9 @@ fn the_terrain_receives_the_sun_shadow() {
     use sf_render::scene::{MeshKind, SceneObject};
     use sf_render::{Camera, CameraConfig};
 
-    let map = Map::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64"))
-        .expect("test map");
+    let map =
+        Map::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64"))
+            .expect("test map");
     let mut cam = Camera::new(
         CameraConfig {
             map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
@@ -261,7 +262,9 @@ fn a_skinned_caster_throws_the_shadow_of_its_pose() {
         drop(&off_jump, &jumping, rest_spot),
         drop(&off_jump, &jumping, jump_spot),
     );
-    println!("rest pose: {r_r:.1} at its spot, {r_j:.1} at the jump spot; jump: {j_r:.1}, {j_j:.1}");
+    println!(
+        "rest pose: {r_r:.1} at its spot, {r_j:.1} at the jump spot; jump: {j_r:.1}, {j_j:.1}"
+    );
     assert!(r_r > 15.0, "the rest pose shadows its spot");
     assert!(r_j.abs() <= 2.0, "the rest pose leaves the jump spot lit");
     assert!(j_j > 15.0, "the jump pose shadows its spot");
