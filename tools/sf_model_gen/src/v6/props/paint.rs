@@ -322,6 +322,8 @@ impl Kind {
             "metal" => Kind::Metal,
             "plain" => Kind::Plain,
             "team" => Kind::Team,
+            "concrete" => Kind::Arch(ArchKind::Concrete),
+            "plate" => Kind::Arch(ArchKind::Plate),
             "card_leaf" => Kind::Card(CardKind::Leaf),
             "card_dry" => Kind::Card(CardKind::Dry),
             "card_needle" => Kind::Card(CardKind::Needle),

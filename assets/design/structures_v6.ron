@@ -10,6 +10,12 @@
     materials: [
         (name: "team", srgb: (176, 174, 168), surface: "team"),
         (name: "st_earth", srgb: (112, 96, 74), surface: "earth"),
+        // The Veyran structures' own (11.12l-1): board-formed concrete (cool grey), riveted plate in grey-blue and a
+        // darker plate for trim and gantries, and the thin muted crimson of their base trim.
+        (name: "st_concrete", srgb: (150, 150, 144), surface: "concrete"),
+        (name: "st_plate", srgb: (98, 110, 124), surface: "plate"),
+        (name: "st_plate_dark", srgb: (68, 78, 90), surface: "plate"),
+        (name: "st_trim", srgb: (126, 54, 50), surface: "plain"),
     ],
     team: (
         // Every state of every structure must land in this band of the top-down view (thousandths, all levels).
@@ -39,15 +45,23 @@
         ruin_cut_permille: 250,
         // A cut wall gets a top this wide (towards the inside), so a broken wall is never paper thin.
         cap_mm: 260,
-        // Soot is vertex colour (COLOR_0 = tone/1000): round a scar of the recipe out to `scar_reach_permille` of its
+        // Soot is painted per texel into the state's own charts (debris and rubble chunks carry it as COLOR_0 = tone/1000): round a scar of the recipe out to `scar_reach_permille` of its
         // radius, and in a band of `break_band_mm` under a break; the darkest char right at the edge.
         soot_permille: 300,
-        char_permille: 160,
-        scar_reach_permille: 1600,
+        char_permille: 110,
+        scar_reach_permille: 2200,
         break_band_mm: 900,
         // Debris chunks round a damaged and a heavily damaged state, per level.
         debris_damaged: (6, 2, 0),
         debris_heavy: (10, 4, 1),
+    ),
+    // The cloth pieces (11.12l-1, src/v6/structures/cloth.rs): a canvas over bays between poles, a cloth thrown over
+    // a stack, a plank hut under a canvas roof, a door flap tied back. Millimetres.
+    cloth: (
+        spans: (bays: (3, 2), bay_mm: (2400, 2600), pole_h_mm: 2700, pole_r_mm: 55, sag_mm: 280, thick_mm: 16, cells: (4, 4)),
+        drape: (stack_mm: (2200, 1500, 1300), off_mm: 110, hem_mm: 140, pleats: 5, pleat_mm: 120, sag_mm: 60, thick_mm: 14, cells: (6, 3)),
+        hut: (len_mm: 5200, width_mm: 3200, wall_mm: 2100, ridge_mm: 3300, eave_mm: 300, sag_mm: 110, door_w_mm: 1100, door_h_mm: 1950),
+        flap: (w_mm: 1100, h_mm: 1950, tie_up_mm: 1100, tie_in_mm: 650, sag_mm: 70, thick_mm: 12, cells: (4, 6)),
     ),
     paint: (
         // The one image the finished model and its four states share (the props painter, its AO and layers).

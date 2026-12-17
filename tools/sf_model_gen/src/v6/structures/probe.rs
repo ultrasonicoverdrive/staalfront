@@ -151,5 +151,6 @@ pub fn build(cx: &Ctx) -> Built {
             ("light_door".into(), [0, 2500, BACK + D / 2 + 200]),
         ],
         scars,
+        hearts: Vec::new(),
     }
 }

@@ -575,6 +575,10 @@ fn the_shipped_file_holds_these_layer_numbers() {
             dirt_mm: 500,
             dirt: [96, 82, 60],
             dirt_depth: 420,
+            fold_cell: 260,
+            fold_len: 1100,
+            fold_height: 420,
+            fold_depth: 300,
         }
     );
     assert_eq!(

@@ -1,7 +1,8 @@
 //! Painting a structure and its states into **one shared image** (WP11.12l-0): the levels of the five files are joined
 //! (a triangle that several states share, the same corners and material, is charted once), charted and painted with
 //! the props painter (its AO, cast against the file a triangle first appears in; the kit's layers; the team mask), and every file gets the same PNG with its own texture
-//! coordinates into it. Soot is the triangle's tone, written as `COLOR_0` (tone / 1000, the engine multiplies it in).
+//! coordinates into it. Soot is painted per texel into the charts a state owns alone; the tone of a debris or rubble chunk is written as
+//! `COLOR_0` (tone / 1000, the engine multiplies it in).
 
 use std::collections::BTreeMap;
 

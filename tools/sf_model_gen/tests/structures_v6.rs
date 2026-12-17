@@ -3,7 +3,7 @@
 //! (literals) and the refusal of a bad file with the field named; on the probe recipe (through the same `derive` and
 //! `paint_set` the set uses): every state's team share in the band at every level, no team panel over the cap, no
 //! state richer than the finished model, the footprint kept, the cut walls capped, the scaffolding and the breaks at
-//! their heights, `light_*` dropped where the power is gone, soot in the vertex colour, and the five files sharing one
+//! their heights, `light_*` dropped where the power is gone, soot painted into the state's own texels (debris tone as vertex colour), and the five files sharing one
 //! image that paints to the same bytes twice.
 
 use sf_model_gen::kit::{Lod, Mesh, Model, PLAIN, Tri};
@@ -61,7 +61,11 @@ fn the_shipped_file_has_these_numbers() {
             .collect::<Vec<_>>(),
         [
             ("team", [176, 174, 168], "team"),
-            ("st_earth", [112, 96, 74], "earth")
+            ("st_earth", [112, 96, 74], "earth"),
+            ("st_concrete", [150, 150, 144], "concrete"),
+            ("st_plate", [98, 110, 124], "plate"),
+            ("st_plate_dark", [68, 78, 90], "plate"),
+            ("st_trim", [126, 54, 50], "plain"),
         ]
     );
     assert_eq!(
@@ -128,8 +132,8 @@ fn the_shipped_file_has_these_numbers() {
             ruin_cut_permille: 250,
             cap_mm: 260,
             soot_permille: 300,
-            char_permille: 160,
-            scar_reach_permille: 1600,
+            char_permille: 110,
+            scar_reach_permille: 2200,
             break_band_mm: 900,
             debris_damaged: (6, 2, 0),
             debris_heavy: (10, 4, 1),
@@ -177,7 +181,7 @@ fn a_bad_file_is_refused_with_the_field_named() {
             "states.ruin_cut_permille",
         ),
         (
-            "char_permille: 160",
+            "char_permille: 110",
             "char_permille: 900",
             "states.char_permille",
         ),
@@ -294,7 +298,7 @@ fn a_cut_wall_gets_a_cap_on_its_outside_only() {
         [2000, 3000, 1200],
         sf_model_gen::kit::Mat(0),
     );
-    let c = clip_capped(&wall, Plane::level(1500), [0, 0, 0], 300, 500);
+    let c = clip_capped(&wall, Plane::level(1500), &[[0, 0, 0]], 300, 500);
     // The outside (+z) and the two ends look away from the centre (two triangles each); the inside (-z) does not.
     assert_eq!(c.caps, 6);
     let (lo, hi) = bounds(&c.mesh.tris);
@@ -579,8 +583,9 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
             rules.push(format!("{} {}", name.trim_end_matches(".glb"), x.rule));
         }
     }
-    // The probe's door step sits 120 mm in the ground (a kit piece); the broken states' LOD2 has fewer rubble chunks;
-    // the scaffolding's own LOD0 covers few mask texels of the shared image at the test's 256 texels (2.7 %).
+    // The probe's door step sits 120 mm in the ground (a kit piece); the scaffolding's own LOD0 covers few mask texels of the shared image at the test's 256 texels (2.7 %).
+    // (l1: the two `lod-size` warnings of l0 are gone: the scaffolding keeps its poles at level 2, so it is as high at
+    // every level, and the heavily damaged state's caps are 400 wide and found from the hull's middle.)
     assert_eq!(
         rules,
         [
@@ -589,12 +594,10 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
             "meridian_barracks_scaffolding team-mask",
             "meridian_barracks_scaffolding ground",
             "meridian_barracks_scaffolding ground",
-            "meridian_barracks_scaffolding lod-size",
             "meridian_barracks_damaged ground",
             "meridian_barracks_damaged ground",
             "meridian_barracks_heavily_damaged ground",
             "meridian_barracks_heavily_damaged ground",
-            "meridian_barracks_heavily_damaged lod-size",
         ]
     );
 }
@@ -619,4 +622,98 @@ fn write_the_probe_set() {
     for (name, glb) in painted.glbs {
         std::fs::write(std::path::Path::new(&dir).join(name), glb).expect("write");
     }
+}
+
+// ---- WP11.12l-1: the l0 defects of the sweep (A3, A4) ----
+
+/// A3: the outside of a wall is found from the middle of its volume, not from the origin. A wall at z = -10400..-10000
+/// of a hut whose middle is at z = -12000 has its outside at +z; the origin as centre (the l0 rule) took -z.
+#[test]
+fn a_wall_off_the_origin_is_capped_on_its_outside() {
+    use sf_model_gen::kit::Mat;
+    use sf_model_gen::v6::kit::plain_box;
+    let wall = plain_box([-2000, 0, -10_400], [2000, 3000, -10_000], Mat(0));
+    // The z range of the cap strips: the upward triangles lying in the plane.
+    let strip_z = |centres: &[[i32; 3]], cap: i32| {
+        let c = clip_capped(&wall, Plane::level(1500), centres, cap, 500);
+        let ts: Vec<Tri> = c
+            .mesh
+            .tris
+            .iter()
+            .filter(|t| t.v.iter().all(|p| p[1] == 1500) && t.normal()[1] > 0)
+            // Only the strips of the two long faces (the end faces' strips run across the wall).
+            .filter(|t| {
+                t.v.iter().map(|p| p[0]).max() > t.v.iter().map(|p| p[0]).min().map(|m| m + 1000)
+            })
+            .copied()
+            .collect();
+        let (lo, hi) = bounds(&ts);
+        (lo[2], hi[2])
+    };
+    // A strip narrower than the wall hangs inwards from the face that got it.
+    assert_eq!(strip_z(&[[0, 0, -12_000]], 150), (-10_150, -10_000));
+    assert_eq!(strip_z(&[[0, 0, 0]], 150), (-10_400, -10_250));
+    // A strip as wide as the wall closes the whole top.
+    assert_eq!(strip_z(&[[0, 0, -12_000]], 400), (-10_400, -10_000));
+    // With several middles the nearest one counts: a second hut's middle at z = -8000 makes -z the outside.
+    assert_eq!(
+        strip_z(&[[0, 0, -12_000], [0, 0, -8000]], 150),
+        (-10_150, -10_000)
+    );
+    assert_eq!(
+        strip_z(&[[0, 0, -8000], [0, 0, 30_000]], 150),
+        (-10_400, -10_250)
+    );
+}
+
+/// A3: a face on the line through the middle (away == 0) ties and is decided by its direction: of two such faces
+/// (the two ends of two walls meeting at the middle) the one looking towards +x caps, the one looking towards -x does not.
+#[test]
+fn a_face_on_the_line_through_the_middle_ties_by_direction() {
+    use sf_model_gen::kit::Mat;
+    use sf_model_gen::v6::kit::plain_box;
+    let caps = |lo: [i32; 3], hi: [i32; 3]| {
+        clip_capped(
+            &plain_box(lo, hi, Mat(0)),
+            Plane::level(1500),
+            &[[0, 0, 0]],
+            150,
+            500,
+        )
+        .caps
+    };
+    // Walls 400 thick centred on z = 0: both long faces look away from the middle (4 triangles), plus the far end.
+    // [0, 4000]: the +x end caps (2), the -x end (on the line, looks -x) does not.
+    assert_eq!(caps([0, 0, -200], [4000, 3000, 200]), 6);
+    // [-4000, 0]: the -x end caps (2), the +x end (on the line, looks +x) caps too (a tie goes to +x).
+    assert_eq!(caps([-4000, 0, -200], [0, 3000, 200]), 8);
+}
+
+/// A3: the cap is never narrower than the kit's wall (400): no open strip is left on a cut wall.
+#[test]
+fn the_cap_covers_the_wall_thickness() {
+    use sf_model_gen::v6::structures::states::cap_width;
+    let f = fixture();
+    let set = setup(&f);
+    assert_eq!(f.c.states.cap_mm, 260);
+    assert_eq!(f.k.d("wall.thick"), 400);
+    assert_eq!(cap_width(&set), 400);
+}
+
+/// A4: the scaffolding keeps four corner poles at level 2, so it is as high at every level.
+#[test]
+fn the_scaffolding_keeps_its_poles_at_level_two() {
+    let f = fixture();
+    let set = setup(&f);
+    let m = derive(&set, State::Scaffolding);
+    let top = |lod: usize| bounds(&tris(&m, lod)).1[1];
+    assert_eq!(top(2), top(0));
+    assert_eq!(top(1), top(0));
+    // Four poles of 60 mm at the corners reach the top at level 2.
+    let steel = f.pal.mat("arch_steel");
+    let high: Vec<Tri> = tris(&m, 2)
+        .into_iter()
+        .filter(|t| t.mat == steel && t.v.iter().any(|p| p[1] == top(2)))
+        .collect();
+    assert!(high.len() >= 4, "{}", high.len());
 }

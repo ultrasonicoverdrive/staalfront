@@ -5,7 +5,7 @@
 //!   with pegs and string lines ([`Foundation::Earthwork`]), survey stripes as team;
 //! - **scaffolding:** the recipe at wear 0 cut level at `scaffold_cut_permille` of its roof level, the cut walls
 //!   capped, a scaffold of poles, ledgers and planks round it (toe boards as team); no lamps yet;
-//! - **damaged:** the recipe at wear 1 (it opens its roofs through `RoofSpec.holes`), soot as vertex colour round its
+//! - **damaged:** the recipe at wear 1 (it opens its roofs through `RoofSpec.holes`), soot painted round its
 //!   scars, debris round the hull;
 //! - **heavily damaged:** the recipe at wear 2 broken off along a slanted plane at `heavy_cut_permille`, the break
 //!   capped and charred, rubble inside, more debris, the `light_*` anchors dropped;
@@ -13,15 +13,18 @@
 //!
 //! Unlike the v5 `stages::derive` this never digs holes into finished geometry (a hole is the recipe's, so tile rows
 //! stay whole), keeps `light_*` anchors where the state keeps power, closes every cut and knows the kit's materials by
-//! name. Soot is the triangle's tone, which the painter writes as `COLOR_0` (tone / 1000).
+//! name. Soot is painted per texel into the state's own charts; the tone of a debris or rubble chunk is written as
+//! `COLOR_0` (tone / 1000).
 
 use crate::kit::{Lod, Mat, Mesh, Model, Node, P, PLAIN, Tri};
 use crate::stages::{chunk, hash};
 use crate::v6::kit::arch_config::ArchConfig;
-use crate::v6::props::geo::block;
+use crate::v6::props::geo::{block, tri};
 
 use super::config::Foundation;
-use super::geom::{Plane, Spot, bounds, centroid, clip_capped, roof_level, team_share};
+use super::geom::{
+    Plane, Spot, bounds, centroid, clip_capped, hull_centre, roof_level, team_share,
+};
 use super::{Built, Config, Ctx, Palette, Structure};
 
 /// A state of a structure.
@@ -339,6 +342,21 @@ fn hull(tris: &[Tri]) -> (P, P) {
     }
 }
 
+/// The middles a cut face looks away from: the recipe's own (`Built::hearts`, one per hut or wing) or, when it gives
+/// none, the middle of the body's hull.
+fn centres(b: &Built) -> Vec<P> {
+    if b.hearts.is_empty() {
+        vec![hull_centre(&b.body.tris)]
+    } else {
+        b.hearts.clone()
+    }
+}
+
+/// The width of a cap: `cap_mm`, and never under the thickness of a kit wall, so no strip of the cut stays open.
+pub fn cap_width(set: &Setup) -> i32 {
+    set.c.states.cap_mm.max(set.k.d("wall.thick"))
+}
+
 fn scaffolding(set: &Setup, lod: Lod) -> Parts {
     let st = &set.c.states;
     let team = set.pal.team();
@@ -347,11 +365,11 @@ fn scaffolding(set: &Setup, lod: Lod) -> Parts {
     let b = set.build_as(lod, 0, true);
     let cut = roof * st.scaffold_cut_permille / 1000;
     let plane = Plane::level(cut);
-    let mut m = clip_capped(&b.body, plane, [0, 0, 0], st.cap_mm, PLAIN).mesh;
+    let mut m = clip_capped(&b.body, plane, &centres(&b), cap_width(set), PLAIN).mesh;
     let mut cands: Vec<Mesh> = b
         .team
         .iter()
-        .map(|c| clip_capped(c, plane, [0, 0, 0], 0, PLAIN).mesh)
+        .map(|c| clip_capped(c, plane, &[], 0, PLAIN).mesh)
         .filter(|c| !c.is_empty())
         .collect();
     let (hx, hz) = set.half();
@@ -362,8 +380,13 @@ fn scaffolding(set: &Setup, lod: Lod) -> Parts {
     let pz1 = (hi[2] + 500).min(hz - 150);
     let top = cut + 1100;
     let (steel, planks) = (set.m("arch_steel"), set.m("arch_planks"));
-    if lod.has(1) {
-        let spacing = if lod.has(0) { 3000 } else { 5000 };
+    {
+        // Level 2 keeps the four corner poles (no spacing short of the whole side), so the scaffold keeps its height.
+        let spacing = match lod.0 {
+            0 => 3000,
+            1 => 5000,
+            _ => i32::MAX / 4,
+        };
         let nx = ((px1 - px0) / spacing).max(1);
         let nz = ((pz1 - pz0) / spacing).max(1);
         let mut poles = Vec::new();
@@ -378,12 +401,16 @@ fn scaffolding(set: &Setup, lod: Lod) -> Parts {
             poles.push((px1, z));
         }
         for (x, z) in poles {
-            m.add(block(
-                [x - 30, 0, z - 30],
-                [x + 30, top, z + 30],
-                steel,
-                PLAIN,
-            ));
+            if lod.has(1) {
+                m.add(block(
+                    [x - 30, 0, z - 30],
+                    [x + 30, top, z + 30],
+                    steel,
+                    PLAIN,
+                ));
+            } else {
+                m.add(pole_cross(x, z, top, steel));
+            }
         }
     }
     let lifts: Vec<i32> = if lod.has(0) {
@@ -448,6 +475,25 @@ fn scaffolding(set: &Setup, lod: Lod) -> Parts {
 }
 
 /// A run of scaffold planks: a box near, its top only from LOD1 on (seen from above).
+/// A pole of the far level: two crossed upright strips 60 mm wide, both sides drawn (8 triangles, not a block's 12).
+fn pole_cross(x: i32, z: i32, top: i32, mat: Mat) -> Mesh {
+    let mut m = Mesh::new();
+    for (a, b) in [([x - 30, z], [x + 30, z]), ([x, z - 30], [x, z + 30])] {
+        let (p, q) = ([a[0], 0, a[1]], [b[0], 0, b[1]]);
+        let (r, s) = ([b[0], top, b[1]], [a[0], top, a[1]]);
+        for out in [1, -1] {
+            let o = if a[0] == b[0] {
+                [out, 0, 0]
+            } else {
+                [0, 0, out]
+            };
+            tri(&mut m, p, q, r, mat, PLAIN, o);
+            tri(&mut m, p, r, s, mat, PLAIN, o);
+        }
+    }
+    m
+}
+
 fn deck(lod: Lod, lo: P, hi: P, mat: Mat) -> Mesh {
     if lod.has(0) {
         return block(lo, hi, mat, PLAIN);
@@ -618,7 +664,7 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
     // The break is measured on the whole building, so it is the same height at every level.
     let whole = set.build(Lod(0), 0);
     let plane = break_plane(set, ruin);
-    let mut m = clip_capped(&b.body, plane, [0, 0, 0], st.cap_mm, PLAIN).mesh;
+    let mut m = clip_capped(&b.body, plane, &centres(&b), cap_width(set), PLAIN).mesh;
     let state = if ruin { State::Ruin } else { State::Heavy };
     burn(&mut m, &spots(set, state), team, burnt);
     // Rubble inside the shell, up to under the break.
@@ -677,7 +723,7 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
         .team
         .iter()
         .filter(|c| !near_any(c, &b.scars, st.scar_reach_permille))
-        .map(|c| clip_capped(c, plane, [0, 0, 0], 0, PLAIN).mesh)
+        .map(|c| clip_capped(c, plane, &[], 0, PLAIN).mesh)
         .filter(|c| {
             !c.is_empty()
                 && c.tris.iter().all(|t| {

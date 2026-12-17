@@ -49,6 +49,12 @@ pub fn centroid(t: &Tri) -> P {
     [0, 1, 2].map(|k| (t.v[0][k] + t.v[1][k] + t.v[2][k]) / 3)
 }
 
+/// The middle of the hull of `tris` on the ground (y = 0); the origin when empty.
+pub fn hull_centre(tris: &[Tri]) -> P {
+    let (lo, hi) = bounds(tris);
+    [(lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2]
+}
+
 /// The bounds of `tris` (`lo`, `hi`); zeros when empty.
 pub fn bounds(tris: &[Tri]) -> (P, P) {
     if tris.is_empty() {
@@ -74,10 +80,11 @@ pub struct Clipped {
 }
 
 /// Cut `mesh` with `plane`: what lies below stays, triangles across it are clipped (the cut polygon fanned out again,
-/// keeping winding, material and tone). Every cut face that looks away from `centre` (the outside of a wall) gets a
+/// keeping winding, material and tone). Every cut face that looks away from the nearest of `centres` (the middle of
+/// each volume of the building: the outside of a wall) gets a
 /// **cap**: a strip `cap` mm wide lying in the plane, towards the inside, in the face's material with tone at most
 /// `cap_tone`, so a broken wall shows a top instead of an open paper-thin edge (11.12l plan: "clip uncapped").
-pub fn clip_capped(mesh: &Mesh, plane: Plane, centre: P, cap: i32, cap_tone: u16) -> Clipped {
+pub fn clip_capped(mesh: &Mesh, plane: Plane, centres: &[P], cap: i32, cap_tone: u16) -> Clipped {
     let mut out = Mesh::new();
     let mut caps = 0;
     for t in &mesh.tris {
@@ -118,7 +125,7 @@ pub fn clip_capped(mesh: &Mesh, plane: Plane, centre: P, cap: i32, cap_tone: u16
             }
         }
         if cut.len() == 2
-            && let Some(c) = cap_strip(t, cut[0], cut[1], plane, centre, cap, cap_tone)
+            && let Some(c) = cap_strip(t, cut[0], cut[1], plane, centres, cap, cap_tone)
         {
             out.add(c);
             caps += 1;
@@ -128,7 +135,15 @@ pub fn clip_capped(mesh: &Mesh, plane: Plane, centre: P, cap: i32, cap_tone: u16
 }
 
 /// The cap of one cut face (see [`clip_capped`]).
-fn cap_strip(t: &Tri, a: P, b: P, plane: Plane, centre: P, cap: i32, tone: u16) -> Option<Mesh> {
+fn cap_strip(
+    t: &Tri,
+    a: P,
+    b: P,
+    plane: Plane,
+    centres: &[P],
+    cap: i32,
+    tone: u16,
+) -> Option<Mesh> {
     let n = t.normal();
     let h = [n[0], n[2]];
     let hl = isqrt(i128::from(h[0]) * i128::from(h[0]) + i128::from(h[1]) * i128::from(h[1]));
@@ -142,9 +157,19 @@ fn cap_strip(t: &Tri, a: P, b: P, plane: Plane, centre: P, cap: i32, tone: u16) 
         return None;
     }
     let mid = [(a[0] + b[0]) / 2, 0, (a[2] + b[2]) / 2];
+    // The nearest volume's middle (a wing or a hut has its own); a face on the line through it ties: of the two faces
+    // of a wall the one looking towards +x (then +z) is the outside, so a pair never gets two caps.
+    let centre = centres
+        .iter()
+        .min_by_key(|c| {
+            let (dx, dz) = (i64::from(mid[0] - c[0]), i64::from(mid[2] - c[2]));
+            dx * dx + dz * dz
+        })
+        .copied()
+        .unwrap_or([0, 0, 0]);
     let away = i128::from(h[0]) * i128::from(mid[0] - centre[0])
         + i128::from(h[1]) * i128::from(mid[2] - centre[2]);
-    if away <= 0 {
+    if away < 0 || (away == 0 && (h[0] < 0 || (h[0] == 0 && h[1] < 0))) {
         return None;
     }
     let o = [

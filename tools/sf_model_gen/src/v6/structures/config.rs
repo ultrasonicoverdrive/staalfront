@@ -76,6 +76,78 @@ pub struct Paint {
     pub side: u32,
 }
 
+/// A canvas sheet spanning bays between poles ([`super::cloth::spans`]).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Spans {
+    /// Bays along x and z, and the size of one bay.
+    pub bays: (i32, i32),
+    pub bay_mm: (i32, i32),
+    pub pole_h_mm: i32,
+    pub pole_r_mm: i32,
+    /// How far the middle of a bay hangs.
+    pub sag_mm: i32,
+    pub thick_mm: i32,
+    /// Cells per bay at level 0 (halved per level).
+    pub cells: (i32, i32),
+}
+
+/// Cloth thrown over a stack of crates ([`super::cloth::draped_stack`]).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Drape {
+    /// The stack under the cloth: width along x, depth along z, height.
+    pub stack_mm: (i32, i32, i32),
+    /// The cloth stands this far off the stack, and hangs to this height above the ground.
+    pub off_mm: i32,
+    pub hem_mm: i32,
+    /// The pleats of a skirt: how many across a side at most and how far they stand out at the hem.
+    pub pleats: i32,
+    pub pleat_mm: i32,
+    pub sag_mm: i32,
+    pub thick_mm: i32,
+    /// Cells per side across the skirt and down it at level 0.
+    pub cells: (i32, i32),
+}
+
+/// A plank hut under a canvas roof ([`super::cloth::canvas_hut`]); the door is in the +x gable.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Hut {
+    pub len_mm: i32,
+    pub width_mm: i32,
+    pub wall_mm: i32,
+    pub ridge_mm: i32,
+    pub eave_mm: i32,
+    pub sag_mm: i32,
+    pub door_w_mm: i32,
+    pub door_h_mm: i32,
+}
+
+/// A door flap ([`super::cloth::flap`]): a canvas sheet hung from a header and tied back to one side.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Flap {
+    pub w_mm: i32,
+    pub h_mm: i32,
+    /// How far the lower inner corner is pulled up and sideways by the tie.
+    pub tie_up_mm: i32,
+    pub tie_in_mm: i32,
+    pub sag_mm: i32,
+    pub thick_mm: i32,
+    pub cells: (i32, i32),
+}
+
+/// The cloth pieces (WP11.12l-1).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Cloth {
+    pub spans: Spans,
+    pub drape: Drape,
+    pub hut: Hut,
+    pub flap: Flap,
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -86,10 +158,11 @@ pub struct Config {
     pub records: Vec<Record>,
     pub states: States,
     pub paint: Paint,
+    pub cloth: Cloth,
 }
 
 /// The surfaces an extra material may name (those of the props painter the structures use).
-pub const SURFACES: [&str; 4] = ["team", "earth", "plain", "metal"];
+pub const SURFACES: [&str; 6] = ["team", "earth", "plain", "metal", "concrete", "plate"];
 
 impl Config {
     /// Parse and check a file.
@@ -152,6 +225,65 @@ impl Config {
             4000,
         );
         within("states.break_band_mm", s.break_band_mm.into(), 0, 3000);
+        let cl = &c.cloth;
+        let (sp, dr, hu, fl) = (&cl.spans, &cl.drape, &cl.hut, &cl.flap);
+        within("cloth.spans.bays.0", sp.bays.0.into(), 1, 6);
+        within("cloth.spans.bays.1", sp.bays.1.into(), 1, 6);
+        within("cloth.spans.bay_mm.0", sp.bay_mm.0.into(), 1200, 5000);
+        within("cloth.spans.bay_mm.1", sp.bay_mm.1.into(), 1200, 5000);
+        within("cloth.spans.pole_h_mm", sp.pole_h_mm.into(), 1500, 5000);
+        within("cloth.spans.pole_r_mm", sp.pole_r_mm.into(), 20, 150);
+        within("cloth.spans.sag_mm", sp.sag_mm.into(), 0, 900);
+        within("cloth.spans.thick_mm", sp.thick_mm.into(), 5, 60);
+        within("cloth.spans.cells.0", sp.cells.0.into(), 2, 12);
+        within("cloth.spans.cells.1", sp.cells.1.into(), 2, 12);
+        within("cloth.drape.stack_mm.0", dr.stack_mm.0.into(), 600, 5000);
+        within("cloth.drape.stack_mm.1", dr.stack_mm.1.into(), 600, 5000);
+        within("cloth.drape.stack_mm.2", dr.stack_mm.2.into(), 400, 3000);
+        within("cloth.drape.off_mm", dr.off_mm.into(), 0, 400);
+        within("cloth.drape.hem_mm", dr.hem_mm.into(), 0, 600);
+        within("cloth.drape.pleats", dr.pleats.into(), 1, 16);
+        within("cloth.drape.pleat_mm", dr.pleat_mm.into(), 0, 400);
+        within("cloth.drape.sag_mm", dr.sag_mm.into(), 0, 400);
+        within("cloth.drape.thick_mm", dr.thick_mm.into(), 5, 60);
+        within("cloth.drape.cells.0", dr.cells.0.into(), 2, 24);
+        within("cloth.drape.cells.1", dr.cells.1.into(), 2, 12);
+        within("cloth.hut.len_mm", hu.len_mm.into(), 2400, 10_000);
+        within("cloth.hut.width_mm", hu.width_mm.into(), 2000, 6000);
+        within("cloth.hut.wall_mm", hu.wall_mm.into(), 1800, 3000);
+        within(
+            "cloth.hut.ridge_mm",
+            hu.ridge_mm.into(),
+            i64::from(hu.wall_mm) + 400,
+            6000,
+        );
+        within("cloth.hut.eave_mm", hu.eave_mm.into(), 0, 800);
+        within("cloth.hut.sag_mm", hu.sag_mm.into(), 0, 400);
+        within("cloth.hut.door_w_mm", hu.door_w_mm.into(), 700, 1600);
+        within(
+            "cloth.hut.door_h_mm",
+            hu.door_h_mm.into(),
+            1700,
+            i64::from(hu.wall_mm) - 100,
+        );
+        within("cloth.flap.w_mm", fl.w_mm.into(), 400, 2000);
+        within("cloth.flap.h_mm", fl.h_mm.into(), 1000, 3000);
+        within(
+            "cloth.flap.tie_up_mm",
+            fl.tie_up_mm.into(),
+            0,
+            i64::from(fl.h_mm) * 3 / 4,
+        );
+        within(
+            "cloth.flap.tie_in_mm",
+            fl.tie_in_mm.into(),
+            0,
+            i64::from(fl.w_mm),
+        );
+        within("cloth.flap.sag_mm", fl.sag_mm.into(), 0, 300);
+        within("cloth.flap.thick_mm", fl.thick_mm.into(), 5, 60);
+        within("cloth.flap.cells.0", fl.cells.0.into(), 2, 12);
+        within("cloth.flap.cells.1", fl.cells.1.into(), 2, 12);
         for (name, d) in [
             ("states.debris_damaged", s.debris_damaged),
             ("states.debris_heavy", s.debris_heavy),

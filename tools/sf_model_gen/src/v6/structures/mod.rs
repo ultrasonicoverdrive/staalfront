@@ -9,6 +9,7 @@
 //! ([`config`]). No structure of the set exists yet (11.12l-2..4 add them), so [`files`] is empty; [`probe`] is the
 //! harness's own test structure.
 
+pub mod cloth;
 pub mod config;
 pub mod geom;
 pub mod paint;
@@ -119,6 +120,9 @@ pub struct Built {
     pub anchors: Vec<(String, P)>,
     /// Where the wear hit: centre and radius of every hole the recipe opened (soot and debris go there).
     pub scars: Vec<(P, i32)>,
+    /// The middle of every volume of the body (a hut, a wing) on the ground: a cut wall's outside looks away from the
+    /// nearest one. Empty: the middle of the body's hull.
+    pub hearts: Vec<P>,
 }
 
 /// One structure: faction, record id of `structures_v6.ron` and the recipe.

@@ -1,5 +1,5 @@
-// The architecture and prop kit of art set v6 (WP11.12i, docs/rules/arch_kit.md): the materials, the seven painter
-// layers (brick, plaster, planks, roof tile, corrugated metal, canvas, hessian), the triangle table of the pieces and the
+// The architecture and prop kit of art set v6 (WP11.12i, docs/rules/arch_kit.md): the materials, the painter
+// layers (brick, plaster, planks, roof tile, corrugated metal, canvas, hessian; concrete and plate from 11.12l-1), the triangle table of the pieces and the
 // reference size of every piece. Read by tools/sf_model_gen (src/v6/kit/arch_config.rs, compiled in) and checked when it
 // loads: a number outside its range, a missing name or an unknown one is refused with the name. tests/arch_kit.rs
 // pins every number. Presentation only: nothing here reaches the simulation.
@@ -68,10 +68,26 @@
         canvas: (
             weave_mm: 6, weave_depth: 120, panel_mm: 900, seam_mm: 8, seam_depth: 340, tone_cell: 700, tone_depth: 140,
             fade_depth: 160, dirt_mm: 500, dirt: (96, 82, 60), dirt_depth: 420,
+            // Folds (11.12l-1): long soft ridges, lit on one flank, dark in the creases.
+            fold_cell: 260, fold_len: 1100, fold_height: 420, fold_depth: 300,
         ),
         hessian: (
             weave_mm: 8, weave_depth: 200, gap_depth: 260, blotch_cell: 900, blotch_from: 520, blotch_a: (70, 78, 46),
             blotch_b: (96, 80, 52), blotch_depth: 820, fray_cell: 60, fray_depth: 240, tone_cell: 500, tone_depth: 150,
+        ),
+        // Board-formed concrete (11.12l-1): the Veyran structures' walls and the foundation slabs.
+        concrete: (
+            panel_mm: 2400, lift_mm: 1200, joint_mm: 10, joint_depth: 420, panel_depth: 90, tone_cell: 1400, tone_depth: 170,
+            tie_pitch_mm: 600, tie_mm: 32, tie_depth: 380, streak_cell: 120, streak_len: 1800, streak_depth: 260,
+            speck_cell: 28, speck_from: 740, speck_depth: 180, damp_mm: 700, damp_depth: 280,
+        ),
+        // Riveted steel plate (11.12l-1): grey-blue Veyran hulls and gantries.
+        plate: (
+            plate_w: 1200, plate_h: 1800, seam_mm: 8, seam_depth: 520, tone_depth: 130,
+            rivet_mm: 22, rivet_pitch_mm: 140, rivet_off_mm: 44, rivet_depth: 360,
+            rust_cell: 300, rust_from: 660, rust_colour: (108, 72, 54), rust_depth: 420,
+            wear_cell: 110, wear_from: 700, wear_colour: (150, 158, 166), wear_depth: 300,
+            streak_cell: 70, streak_len: 1800, streak_depth: 240, dirt_mm: 600, dirt_depth: 300,
         ),
     ),
 

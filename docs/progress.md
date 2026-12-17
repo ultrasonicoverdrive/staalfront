@@ -4855,6 +4855,10 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
 * **Gaps.** No structure of the set yet (`files()` empty, 11.12l-2..4); whether the engine shares five identical
   embedded images is not measured; the checker's texel mask share is per file on the shared image.
 
+### WP11.12l-1: cloth pieces, canvas folds, concrete and plate layers (17-12-2026)
+* **What.** `v6/structures/cloth.rs`: `spans`, `draped_stack`, `canvas_hut`, `flap`; painter: `canvas.fold_*`, new layers
+  `concrete` and `plate`; Veyran materials; soot reach/char re-tuned; the sweep defects of l0 (A2, A3, A4). Rules:
+  `docs/rules/structures_v6.md`. Tests: `tools/sf_model_gen/tests/structures_cloth.rs`, `structures_v6.rs`.
 
 ### WP11.11h notes: normal maps, roughness and metal (17-12-2026)
 Status: built, in review (stacked on WP11.11g). Rules, the glb convention, mutations, measured cost and gaps are in `docs/rules/surface_look.md`.
