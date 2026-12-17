@@ -223,7 +223,7 @@ struct BenchRun {
     gpu_enabled: bool,
     /// GPU milliseconds of the scene pass and the grade pass of every measured frame (WP11.11a),
     /// printed at the end; the report file has the frame total only.
-    passes: Vec<(f64, f64, f64)>,
+    passes: Vec<(f64, f64, f64, f64)>,
     /// For every entry of `passes`, the ground decal instances that frame drew (WP11.11e).
     pass_decals: Vec<u32>,
     /// The decal instances drawn by each frame, by the frame number the GPU timer reports it under.
@@ -3302,7 +3302,8 @@ impl Runner {
             .iter()
             .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
         {
-            run.passes.push((p.scene_ms, p.post_ms, p.shadow_ms));
+            run.passes
+                .push((p.scene_ms, p.post_ms, p.shadow_ms, p.ao_ms));
             run.pass_decals
                 .push(run.decals_by_frame.remove(n).unwrap_or(0));
             run.pass_smoke
@@ -3510,15 +3511,16 @@ impl Runner {
         if let Some(run) = &self.bench
             && !run.passes.is_empty()
         {
-            let stat = |pick: fn(&(f64, f64, f64)) -> f64| {
+            let stat = |pick: fn(&(f64, f64, f64, f64)) -> f64| {
                 let mut v: Vec<f64> = run.passes.iter().map(pick).collect();
                 v.sort_by(f64::total_cmp);
                 let mean = v.iter().sum::<f64>() / v.len() as f64;
                 (mean, v[((v.len() - 1) as f64 * 0.99) as usize])
             };
-            let (scene, post, shadow) = (stat(|p| p.0), stat(|p| p.1), stat(|p| p.2));
+            let (scene, post, shadow, ao) =
+                (stat(|p| p.0), stat(|p| p.1), stat(|p| p.2), stat(|p| p.3));
             println!(
-                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {}, surface {})",
+                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms, ao mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {}, surface {}, ao {})",
                 run.passes.len(),
                 shadow.0,
                 shadow.1,
@@ -3526,10 +3528,13 @@ impl Runner {
                 scene.1,
                 post.0,
                 post.1,
+                ao.0,
+                ao.1,
                 self.grade.name(),
                 if self.sun_shadows { "on" } else { "off" },
                 self.msaa,
-                if self.options.surface { "on" } else { "off" }
+                if self.options.surface { "on" } else { "off" },
+                if self.options.ao { "on" } else { "off" }
             );
         }
         if let Some(run) = &self.bench
@@ -3678,6 +3683,15 @@ impl App for Runner {
                 let mut surface = *renderer.surface_look();
                 surface.enabled &= self.options.surface;
                 renderer.set_surface_look(surface);
+                // The ambient occlusion (WP11.11i): `--ao off` or `enabled: false` in `ao_look.ron` keeps it out.
+                let ao = sf_data::ao_look::AoLook::embedded();
+                if self.options.ao
+                    && ao.enabled
+                    && let Err(e) = renderer.set_ao(Some(ao))
+                {
+                    eprintln!("sf_game: ambient occlusion: {e}; drawing without it");
+                }
+                renderer.set_ao_debug(self.options.ao_debug);
                 // The icon pictures, once.
                 renderer.set_icon_atlas(&self.icons);
                 self.apply_terrain_photo(&mut renderer);

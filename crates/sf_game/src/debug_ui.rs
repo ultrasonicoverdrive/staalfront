@@ -269,8 +269,17 @@ fn frame_time(ui: &mut egui::Ui, data: &PanelData) {
 fn gpu_line(gpu: Option<PassTimes>) -> String {
     match gpu {
         Some(t) => format!(
-            "GPU {:.2} ms: sun shadow {:.2}, scene {:.2}, grade {:.2}",
-            t.frame_ms, t.shadow_ms, t.scene_ms, t.post_ms
+            "GPU {:.2} ms: sun shadow {:.2}, scene {:.2}, grade {:.2}{}",
+            t.frame_ms,
+            t.shadow_ms,
+            t.scene_ms,
+            t.post_ms,
+            // The ambient occlusion (WP11.11i) only while it draws.
+            if t.ao_ms > 0.0 {
+                format!(", ao {:.2}", t.ao_ms)
+            } else {
+                String::new()
+            }
         ),
         None => "GPU: n/a".to_owned(),
     }
@@ -713,6 +722,7 @@ mod tests {
             shadow_ms: 0.5,
             scene_ms: 4.25,
             post_ms: 0.75,
+            ..PassTimes::default()
         };
         assert_eq!(
             gpu_line(Some(t)),

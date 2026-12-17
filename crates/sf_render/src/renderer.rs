@@ -208,6 +208,9 @@ pub struct DrawStats {
     pub smoke_instances: u32,
     /// Draw calls for them: 1 when there are any, else 0 (one call, in a pass of its own).
     pub smoke_draw_calls: u32,
+    /// Passes the ambient occlusion recorded (WP11.11i): depth, occlusion, two blurs and the composite
+    /// ([`crate::ao::PASSES`]); 0 while it is off, and past the zoom where it fades out.
+    pub ao_passes: u32,
 }
 
 impl DrawStats {
@@ -317,6 +320,13 @@ pub struct Renderer {
     smoke: Option<SmokeGpu>,
     smoke_book_layout: wgpu::BindGroupLayout,
     smokes: DynamicInstances,
+    /// The ambient occlusion (WP11.11i): `None` until [`Renderer::set_ao`] gives it a look.
+    ao: Option<crate::ao::AoGpu>,
+    /// Whether this frame records the occlusion passes (decided in `prepare_frame`: the look is on and the
+    /// radius on the nearest ground is wide enough on the screen).
+    ao_active: bool,
+    /// Draw the occlusion alone, as grey, instead of blending it into the picture (tests, debugging).
+    ao_debug: bool,
     /// The contact shadows as given, scaled by `blob_factor` while the sun shadow is on (reused).
     shadow_scratch: Vec<crate::shadow::ShadowInstance>,
     /// The sun shadow in force (WP11.11c); `None` = off, the renderer's default.
@@ -886,6 +896,9 @@ impl Renderer {
             smoke: None,
             smoke_book_layout,
             smokes: DynamicInstances::default(),
+            ao: None,
+            ao_active: false,
+            ao_debug: false,
             shadow_scratch: Vec::new(),
             sun: None,
             sun_gpu: None,
@@ -1139,6 +1152,7 @@ impl Renderer {
         self.msaa_color = msaa_color_texture(&self.gpu.device, width, height, self.samples);
         self.post.resize(&self.gpu.device, (width, height));
         self.rebuild_smoke_depth();
+        self.rebuild_ao();
     }
 
     /// Replace the scene's shader. On a compile or pipeline error the old
@@ -1287,7 +1301,56 @@ impl Renderer {
         }
         self.rebuild_decal_pipeline();
         self.rebuild_smoke_depth();
+        self.rebuild_ao();
         samples
+    }
+
+    /// Turn the ambient occlusion on with this look, or off with `None` or a look with `enabled: false`
+    /// (WP11.11i, `docs/rules/ao_look.md`). Off is the default: every picture is then the one from before
+    /// WP11.11i, bit for bit, and no target is made. A look the GPU cannot take is refused with the reason
+    /// and leaves the old one in place.
+    pub fn set_ao(&mut self, look: Option<sf_data::ao_look::AoLook>) -> Result<(), String> {
+        let Some(look) = look.filter(|l| l.enabled) else {
+            self.ao = None;
+            self.ao_active = false;
+            return Ok(());
+        };
+        let ao = crate::ao::AoGpu::new(
+            &self.gpu.device,
+            HDR_FORMAT,
+            self.size,
+            self.samples > 1,
+            &self.depth_view,
+            &look,
+        )?;
+        self.ao = Some(ao);
+        Ok(())
+    }
+
+    /// The look of the occlusion in force, `None` while it is off.
+    pub fn ao_look(&self) -> Option<&sf_data::ao_look::AoLook> {
+        self.ao.as_ref().map(|a| a.look())
+    }
+
+    /// Video memory of the occlusion's targets in bytes (0 while it is off).
+    pub fn ao_vram_bytes(&self) -> u64 {
+        self.ao.as_ref().map_or(0, |a| a.vram_bytes())
+    }
+
+    /// Draw the occlusion alone, as grey, instead of blending it into the picture (tests, debugging).
+    pub fn set_ao_debug(&mut self, on: bool) {
+        self.ao_debug = on;
+    }
+
+    /// The depth texture was made again (a resize, a new sample count): the occlusion's targets and bind groups
+    /// follow it.
+    fn rebuild_ao(&mut self) {
+        let Some(look) = self.ao.as_ref().map(|a| *a.look()) else {
+            return;
+        };
+        if let Err(e) = self.set_ao(Some(look)) {
+            panic!("embedded shaders ao.wgsl and composite.wgsl are invalid: {e}");
+        }
     }
 
     /// Use this foliage look (WP11.11g): the cutout's alpha to coverage (the pipeline is made again when
@@ -2427,6 +2490,19 @@ impl Renderer {
                 .queue
                 .write_buffer(&smoke.params, 0, bytemuck::bytes_of(&params));
         }
+        // The ambient occlusion (WP11.11i): recorded while the radius on the nearest ground is wide enough on
+        // the screen; its uniform is this frame's camera.
+        self.ao_active = self.ao.as_ref().is_some_and(|ao| {
+            crate::ao::worth_recording(
+                view_proj,
+                self.ground_range.1,
+                ao.look(),
+                self.size.1 as f32,
+            )
+        });
+        if let (true, Some(ao)) = (self.ao_active, &self.ao) {
+            ao.write_params(&self.gpu.queue, view_proj);
+        }
         if let Some(t) = &mut self.terrain {
             let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
             let frustum = Frustum::from_view_proj(view_proj);
@@ -2467,8 +2543,8 @@ impl Renderer {
                 view: &self.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
-                    // The soft smoke reads it after the pass; otherwise it is not kept.
-                    store: if self.smoke_drawn() {
+                    // The soft smoke and the ambient occlusion read it after the pass; otherwise it is not kept.
+                    store: if self.smoke_drawn() || self.ao_active {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -2712,6 +2788,15 @@ impl Renderer {
         let mut stats = pass.finish();
         stats.sun_shadow_draw_calls = sun_stats.sun_shadow_draw_calls;
         stats.sun_shadow_instances = sun_stats.sun_shadow_instances;
+        // Ambient occlusion (WP11.11i): from the scene's depth, then the composite pass over the resolved HDR
+        // target, before the smoke (which it does not darken). Its own two stamps; the scene pass's time
+        // (stamp 2) counts it in and takes it out again.
+        mark(encoder, 4);
+        if let (true, Some(ao)) = (self.ao_active, &self.ao) {
+            stats.ao_passes += ao.record(encoder);
+            stats.ao_passes += ao.record_composite(encoder, self.post.hdr_view(), self.ao_debug);
+        }
+        mark(encoder, 5);
         // Soft smoke (WP11.11f): its own pass over the resolved HDR target, reading the scene's depth, one
         // instanced call, premultiplied alpha. Inside the scene pass's time (stamp 2 comes after it).
         if let (true, Some(smoke), Some(buffer)) =

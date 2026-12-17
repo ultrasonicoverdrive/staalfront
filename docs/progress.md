@@ -4549,3 +4549,13 @@ Status: built, in review (stacked on WP11.11h). Rules, the glb convention (`docs
 * `--gear on|off`, `--gear-trial` (dev look entry: roles of `gear_trial.ron` drawn with the test tank and truck of `assets/testpack_gear/`, written by `cargo run -p sf_render --example gear_probe`); numbers in the `gear` section of `vehicle_look.ron`. New golden `gear_256.png`; no earlier golden moved.
 * Cost: the bench view holds few vehicles; gear on vs off differed by 0.001 ms in the scene pass (inside the spread); VRAM 24 B per gear vertex (tank 80 KB). Not a worst-case measurement.
 * Gaps: no shipped model carries gear data yet (the v6 generator does not write it; another work package edits those files); frames that skip sim ticks lose phase; no shoe arcs; no still-frame proof of recoil beyond WP11.8b's tests.
+
+### WP11.11i notes: screen-space ambient occlusion (17-12-2026)
+
+Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, measured cost and gaps are in `docs/rules/ao_look.md`.
+
+* Half-resolution SSAO from the resolved scene depth (linear depth, 8 spiral taps with noise, depth-aware blur, bilateral upsample composite onto the HDR scene), radius in world metres, faded out where the radius is a few pixels and skipped (no passes, depth not stored) from zoom about 0.76; MSAA 1 and 4.
+* `--ao on|off` (default on), `--ao-debug`; numbers in `assets/config/ao_look.ron`. Off is the old picture bit for bit (test).
+* Cost (GTX 1650, 1600x900, fight bench, 3 alternating runs): ao pass mean about 0.55 ms, p99 about 1.0 ms, inside 0.9 / 1.2 ms; VRAM 2.16 MB half resolution.
+* Readability (11.11b): the tests are unchanged and the new mean-dimming test keeps the three limits down to a uniform factor 0.8; the measured mean over a unit and its ring is 0.97-0.98.
+* Gaps: `sun_relief` of the plan dropped; effects in the scene pass are dimmed too; the effect is subtle in the shipped scene; see the rules doc.

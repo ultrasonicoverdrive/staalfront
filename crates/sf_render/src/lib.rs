@@ -47,8 +47,10 @@
 //! window is passed in as a `wgpu::SurfaceTarget` (e.g. `Arc<winit::Window>`).
 
 pub mod anim;
+pub mod ao;
 pub mod camera;
 pub mod cell_overlay;
+pub mod composite;
 pub mod decal;
 pub mod detail;
 pub mod effects;

@@ -10,6 +10,8 @@ Every asset in this directory needs a line here (PLAN.md section 12.4).
 | `shaders/effect.wgsl` | Written for this project (WP5.6a: the particle and tracer billboards, a soft disc made in the shader, no texture) | Project license (see workspace `Cargo.toml`) |
 | `shaders/decal.wgsl` | Written for this project (WP11.11e: the ground decals, instanced quads draped on the terrain, lit, sun-shadowed and fogged like it, drawn from the decal atlas) | Project license (see workspace `Cargo.toml`) |
 | `shaders/smoke.wgsl` | Written for this project (WP11.11f: soft, lit smoke and dust, instanced billboards drawn after the scene pass, reading the scene's depth, lit by the sun and sky of the light in force) | Project license (see workspace `Cargo.toml`) |
+| `shaders/ao.wgsl` | Written for this project (WP11.11i: screen-space ambient occlusion, the depth, occlusion and blur passes) | Project license (see workspace `Cargo.toml`) |
+| `shaders/composite.wgsl` | Written for this project (WP11.11i: the composite pass over the resolved HDR target, the ambient occlusion first; the haze joins it later) | Project license (see workspace `Cargo.toml`) |
 | `shaders/shadow.wgsl` | Written for this project (WP11.7a: the contact shadow, a soft ellipse decal drawn from instance data, no texture) | Project license (see workspace `Cargo.toml`) |
 | `shaders/post.wgsl` | Written for this project (WP11.11a: the grade pass, a 3D LUT lookup, vignette and grain from our own `grade()` function; sRGB transfer maths and the lowbias32 integer hash are published general maths) | Project license (see workspace `Cargo.toml`) |
 | `shaders/cell_overlay.wgsl` | Written for this project (WP2.4: cell grid overlay) | Project license (see workspace `Cargo.toml`) |
@@ -89,6 +91,7 @@ Every asset in this directory needs a line here (PLAN.md section 12.4).
 | `config/smoke_look.ron` | Written for this project (WP11.11f: the soft smoke: size, density, soft edge, light numbers, the flipbook it names and the placeholder's numbers) | Project license (see workspace `Cargo.toml`) |
 | `config/foliage_look.ron` | Written for this project (WP11.11g: the cutout cutoff range, the wind and its zoom fade) | Project license (see workspace `Cargo.toml`) |
 | `config/decal_look.ron` | Written for this project (WP11.11e: the ground decals: structure aprons, scorch marks, craters and vehicle tracks, their sizes, lifetimes, ring capacities and the placeholder colours) | Project license (see workspace `Cargo.toml`) |
+| `config/ao_look.ron` | Written for this project (WP11.11i: the ambient occlusion: radius, strength, bias, taps, fade, blur and upsample numbers) | Project license (see workspace `Cargo.toml`) |
 | `config/surface_look.ron` | Written for this project (WP11.11h: the surface shading of painted models, normal strength, specular, roughness floor) | Project license (see workspace `Cargo.toml`) |
 | `config/shadow_look.ron` | Written for this project (WP11.7a: the contact shadow under every unit) | Project license (see workspace `Cargo.toml`) |
 | `config/repair.ron` | Written for this project (WP6.6: repair speed and cost, sale time and refund; placeholders) | Project license (see workspace `Cargo.toml`) |
@@ -613,4 +616,5 @@ OTHER DEALINGS IN THE SOFTWARE.
 | `crates/sf_render/tests/golden/surface_detail_msaa4_256.png` | The same plate with the detail image at 4 samples, rendered by the same test (DX12 WARP) | Project license (see workspace `Cargo.toml`) |
 | `../docs/screenshots/wp11.11e/*.jpg` | Screenshots of `sf_game` (`--crowd --fight --vehicle-trial --shots`, ground decals on and off) made for WP11.11e | Project license (see workspace `Cargo.toml`) |
 | `../docs/screenshots/wp11.11h/*.png` | Screenshots of `sf_game` (`--crowd --fight --focus 512,512 --shots`, `--surface on` and `off`, the v6 Meridian heavy tank carrying the detail test asset) made for WP11.11h | Project license (see workspace `Cargo.toml`) |
+| `../docs/screenshots/wp11.11i/*.png` | Screenshots of `sf_game` (`--crowd --fight --focus 512,512 --shots`, `--ao on` and `off`, and `--ao-debug` showing the occlusion alone) made for WP11.11i | Project license (see workspace `Cargo.toml`) |
 | `../docs/screenshots/wp11.11f/**/*.jpg` | Screenshots of `sf_game` (`--fight --vehicle-trial --shots`, soft smoke on and off, `--smoke-full`; `real/` with the PR #216 flipbook) made for WP11.11f | Project license (see workspace `Cargo.toml`) |

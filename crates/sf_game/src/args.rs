@@ -128,6 +128,11 @@ pub struct Options {
     /// `--surface on|off`: the surface shading of models that have a detail image (WP11.11h), on
     /// unless `off` is given; off also keeps the images out of video memory (`surface_look.ron`).
     pub surface: bool,
+    /// `--ao on|off`: the screen-space ambient occlusion (WP11.11i), on unless `off` is given (`ao_look.ron`,
+    /// `enabled`, is the switch of the file); off draws the picture of before, bit for bit.
+    pub ao: bool,
+    /// `--ao-debug`: draw the occlusion alone, as grey, instead of blending it into the picture (looking, tuning).
+    pub ao_debug: bool,
     /// `--gear on|off`: the running gear of vehicles whose models carry gear data (WP11.11o), on
     /// unless `off` is given (`vehicle_look.ron`, `gear.enabled`, is the switch of the file).
     pub gear: bool,
@@ -266,6 +271,8 @@ impl Options {
             shadows: true,
             msaa: DEFAULT_MSAA,
             surface: true,
+            ao: true,
+            ao_debug: false,
             gear: true,
             decals: true,
             decals_full: false,
@@ -482,6 +489,13 @@ impl Options {
                     Some(v) => o
                         .warnings
                         .push(format!("--shadows {v}: expected on or off")),
+                    None => {}
+                },
+                "--ao-debug" => o.ao_debug = true,
+                "--ao" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.ao = true,
+                    Some("off") => o.ao = false,
+                    Some(v) => o.warnings.push(format!("--ao {v}: expected on or off")),
                     None => {}
                 },
                 "--surface" => match value(&mut o.warnings).as_deref() {
@@ -733,6 +747,17 @@ mod tests {
         assert!(parse(Preset::Game, "--gear on").gear);
         let o = parse(Preset::Game, "--gear maybe");
         assert!(o.gear && o.warnings.iter().any(|w| w.contains("--gear")));
+    }
+
+    #[test]
+    fn the_ambient_occlusion_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").ao);
+        assert!(!parse(Preset::Game, "").ao_debug);
+        assert!(parse(Preset::Game, "--ao-debug").ao_debug);
+        assert!(!parse(Preset::Game, "--ao off").ao);
+        assert!(parse(Preset::Game, "--ao on").ao);
+        let o = parse(Preset::Game, "--ao maybe");
+        assert!(o.ao && o.warnings.iter().any(|w| w.contains("--ao")));
     }
 
     #[test]
