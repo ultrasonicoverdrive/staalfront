@@ -126,6 +126,7 @@ pub mod fx_sound;
 pub mod grade_state;
 pub mod hitch;
 pub mod hud;
+pub mod light_state;
 pub mod looks;
 pub mod match_view;
 pub mod matchplay;

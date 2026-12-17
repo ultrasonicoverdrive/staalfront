@@ -17,6 +17,8 @@ struct Globals {
     light_dir: vec4<f32>,
     light_color: vec4<f32>,
     ambient: vec4<f32>,
+    ambient_ground: vec4<f32>,
+    team: vec4<f32>,
 };
 
 struct TerrainParams {
@@ -302,7 +304,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // Flat styles are lit as level ground.
     let n = normalize(mix(normalize(in.normal), vec3<f32>(0.0, 1.0, 0.0), flat_weight));
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
-    let lit = globals.ambient.rgb + globals.light_color.rgb * diffuse;
+    // Hemisphere ambient (WP11.11b), as in scene.wgsl.
+    let hemi = n.y * 0.5 + 0.5;
+    let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
+    let lit = ambient + globals.light_color.rgb * diffuse;
     var color = albedo * lit;
     if (params.fog_on != 0u) {
         // Texel centres are the cell centres, so the bilinear filter ramps across the cell borders;

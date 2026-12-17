@@ -113,6 +113,9 @@ pub struct Options {
     /// `--grade NAME`: start with this preset of `grade_look.ron` instead of its `active` one (the
     /// screenshots of each look, WP11.11a).
     pub grade: Option<String>,
+    /// `--light NAME`: start with this preset of `light_look.ron` instead of the one the match file
+    /// names or the file's `active` one (WP11.11b). The grade follows the light unless `--grade` names one.
+    pub light: Option<String>,
     /// `--fight` (sandbox scene): at the start every armed mobile unit of each side is sent on attack-move
     /// to the other side's base, so the sandbox fights without anyone giving an order (WP5.5): to see
     /// shots, deaths, wrecks and rubble in the viewer. Without it the sides stand still, out of reach.
@@ -229,6 +232,7 @@ impl Options {
             shots_tick: 0,
             shots_zooms: None,
             grade: None,
+            light: None,
             fight: false,
             harvest: false,
             anim_trial: false,
@@ -432,6 +436,7 @@ impl Options {
                     }
                 }
                 "--grade" => o.grade = value(&mut o.warnings),
+                "--light" => o.light = value(&mut o.warnings),
                 "--shots-tick" => {
                     if let Some(v) = value(&mut o.warnings) {
                         match v.parse() {
@@ -636,6 +641,15 @@ mod tests {
         assert_eq!(
             parse(Preset::Game, "--grade dusk").grade.as_deref(),
             Some("dusk")
+        );
+    }
+
+    #[test]
+    fn light_names_a_preset_and_defaults_to_the_match_or_the_file() {
+        assert_eq!(parse(Preset::Game, "").light, None);
+        assert_eq!(
+            parse(Preset::Game, "--light overcast").light.as_deref(),
+            Some("overcast")
         );
     }
 

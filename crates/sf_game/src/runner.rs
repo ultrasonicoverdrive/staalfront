@@ -482,8 +482,49 @@ pub struct Runner {
     terrain_photo: Option<sf_render::terrain_photo::PhotoSet>,
     /// The colour grade in force and its file (WP11.11a); presentation only.
     grade: crate::grade_state::GradeState,
+    /// The light in force and its file (WP11.11b); presentation only.
+    light: crate::light_state::LightState,
+    /// `--grade` named a preset: the light no longer chooses the grade.
+    grade_pinned: bool,
     /// GPU time of the newest finished frame, for the F1 panel (WP11.11a).
     gpu_passes: Option<sf_render::PassTimes>,
+}
+
+/// The light and the grade the game starts with (WP11.11b): the light is the preset `--light` names, or the
+/// match file's (`light`), or the shipped file's `active` one; the grade is the one that light names, unless `--grade`
+/// names a preset. A name that is not there is reported and the shipped default used.
+fn start_look(
+    options: &Options,
+) -> (
+    crate::grade_state::GradeState,
+    crate::light_state::LightState,
+) {
+    let mut grade = crate::grade_state::GradeState::embedded();
+    let mission_light = options.match_file.as_ref().and_then(|named| {
+        let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        crate::matchplay::load(&crate::matchplay::file_path(named.as_deref(), &assets))
+            .ok()
+            .and_then(|def| def.light)
+    });
+    // `--light` wins over the match file, which wins over the file's `active`.
+    let named = options.light.clone().or(mission_light);
+    let light = crate::light_state::LightState::embedded(named.as_deref()).unwrap_or_else(|e| {
+        eprintln!("sf_game: {e}; using the active light");
+        crate::light_state::LightState::embedded(None).expect("the active preset exists")
+    });
+    if !grade.choose(light.grade_name()) {
+        eprintln!(
+            "sf_game: the light \"{}\" names the grade \"{}\", which is not in grade_look.ron",
+            light.name(),
+            light.grade_name()
+        );
+    }
+    if let Some(name) = &options.grade
+        && !grade.choose(name)
+    {
+        eprintln!("sf_game: --grade {name}: no such preset in grade_look.ron");
+    }
+    (grade, light)
 }
 
 /// The map of the options: a directory, or a generated square of cells.
@@ -719,6 +760,7 @@ impl Runner {
             menu.open_start();
         }
         let pending_menu = options.open_menu.filter(|p| menus && *p != Preset::Start);
+        let look = start_look(&options);
         let mut runner = Self {
             started: None,
             report_at: now + Duration::from_secs(1),
@@ -749,15 +791,9 @@ impl Runner {
             anims,
             recoils: crate::recoil::Recoils::embedded(),
             terrain_photo: None,
-            grade: {
-                let mut grade = crate::grade_state::GradeState::embedded();
-                if let Some(name) = &options.grade
-                    && !grade.choose(name)
-                {
-                    eprintln!("sf_game: --grade {name}: no such preset in grade_look.ron");
-                }
-                grade
-            },
+            grade: look.0,
+            light: look.1,
+            grade_pinned: options.grade.is_some(),
             gpu_passes: None,
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
@@ -1164,6 +1200,8 @@ impl Runner {
             failed: _,
             terrain_photo: _,
             grade: _,
+            light: _,
+            grade_pinned: _,
             gpu_passes: _,
         } = fresh;
         // The speed seen belongs to the replay that ends here.
@@ -2399,6 +2437,7 @@ impl Runner {
             ra_play_error: self.ra_play_error.clone(),
             gpu: self.gpu_passes,
             grade: self.grade.name().to_owned(),
+            light: self.light.name().to_owned(),
             storage: self
                 .snap
                 .storage()
@@ -2581,8 +2620,32 @@ impl Runner {
             Some(Err(e)) => eprintln!("sf_game: grade_look.ron rejected, keeping the old one: {e}"),
             None => {}
         }
-        if grade_changed && let Some(renderer) = &mut self.renderer {
-            renderer.set_grade(*self.grade.params());
+        // The light (WP11.11b): the panel's "next light" button and an edit of the file. A new light brings
+        // the grade that goes with it, unless `--grade` named one.
+        let mut light_changed = std::mem::take(&mut self.debug.state.light_next);
+        if light_changed {
+            self.light.cycle();
+            println!("light: {}", self.light.name());
+        }
+        match self.light.poll_reload(Instant::now(), self.grade.look()) {
+            Some(Ok(())) => {
+                println!("light: reloaded light_look.ron ({})", self.light.name());
+                light_changed = true;
+            }
+            Some(Err(e)) => eprintln!("sf_game: light_look.ron rejected, keeping the old one: {e}"),
+            None => {}
+        }
+        if light_changed && !self.grade_pinned && self.grade.choose(self.light.grade_name()) {
+            println!("colour grade: {} (of the light)", self.grade.name());
+            grade_changed = true;
+        }
+        if let Some(renderer) = &mut self.renderer {
+            if grade_changed {
+                renderer.set_grade(*self.grade.params());
+            }
+            if light_changed {
+                renderer.set_lighting(self.light.lighting());
+            }
         }
         let mut camera_changed = None;
         if self.debug.visible() {
@@ -3298,8 +3361,11 @@ impl App for Runner {
                 }
                 renderer.set_scene(&self.scene_markers());
                 renderer.set_grade(*self.grade.params());
+                renderer.set_lighting(self.light.lighting());
                 self.grade
                     .watch(ctx.assets().root().join("config/grade_look.ron"));
+                self.light
+                    .watch(ctx.assets().root().join("config/light_look.ron"));
                 renderer.watch_shader_file(
                     ctx.assets().root().join("shaders/scene.wgsl"),
                     Duration::from_millis(250),

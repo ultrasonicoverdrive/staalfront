@@ -102,6 +102,8 @@ pub struct PanelData {
     pub gpu: Option<PassTimes>,
     /// Name of the colour grade in force (WP11.11a).
     pub grade: String,
+    /// Name of the light in force (WP11.11b).
+    pub light: String,
 }
 
 /// The simulation thread as the F1 panel shows it (WP1.15).
@@ -164,6 +166,9 @@ pub struct PanelState {
     /// The button "next grade" was pressed (WP11.11a): the game takes the next preset of
     /// `grade_look.ron` and clears this.
     pub grade_next: bool,
+    /// The button "next light" was pressed (WP11.11b): the game takes the next preset of
+    /// `light_look.ron` (and the grade that goes with it) and clears this.
+    pub light_next: bool,
 }
 
 impl PanelState {
@@ -177,6 +182,7 @@ impl PanelState {
             ra_play: None,
             unit_display: UnitDisplay::Auto,
             grade_next: false,
+            light_next: false,
         }
     }
 }
@@ -489,6 +495,16 @@ fn camera_controls(ui: &mut egui::Ui, state: &mut PanelState) -> bool {
 
 fn view_toggles(ui: &mut egui::Ui, data: &PanelData, state: &mut PanelState) {
     ui.horizontal(|ui| {
+        ui.label(format!("Light: {}", data.light));
+        if ui
+            .button("next light")
+            .on_hover_text("Cycles through the presets of light_look.ron (sun, ambient, team colour mute) and takes the colour grade each one names. A match file can name its light; otherwise the file's `active` is the one the game starts with.")
+            .clicked()
+        {
+            state.light_next = true;
+        }
+    });
+    ui.horizontal(|ui| {
         ui.label(format!("Colour grade: {}", data.grade));
         if ui
             .button("next")
@@ -659,8 +675,9 @@ mod tests {
     }
 
     #[test]
-    fn the_grade_button_starts_unpressed() {
-        assert!(!PanelState::new(CameraConfig::default()).grade_next);
+    fn the_grade_and_light_buttons_start_unpressed() {
+        let s = PanelState::new(CameraConfig::default());
+        assert!(!s.grade_next && !s.light_next);
     }
 
     fn screen() -> egui::RawInput {

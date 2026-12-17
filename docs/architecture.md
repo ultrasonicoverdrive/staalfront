@@ -1093,3 +1093,17 @@ Screenshots (`--shots`, `capture_next_frame`, `render_to_image_with`) read the f
 the final graded picture. GPU timestamps (`gpu_timer.rs`) are written at the start, after step 1, after step 2
 and at the end; the F1 panel shows scene, grade and whole-frame milliseconds. Rules and numbers:
 `docs/rules/grade_look.md`.
+
+### The light (WP11.11b)
+
+The scene pass is lit by one `Globals` uniform block (`scene::Globals`, 144 bytes since WP11.11b: view-projection,
+direction and colour of the sun, the sky ambient, the ground ambient, and the team-colour mute as `team.x`
+saturation and `team.y` value). `scene.wgsl` (static meshes, rigid and skinned units: the same fragment
+function) and `terrain.wgsl` light a surface with `ambient_ground + (ambient - ambient_ground) * h + sun *
+max(n . to_sun, 0)`, `h = n.y * 0.5 + 0.5`; `Lighting::lit` is the CPU copy that the readability test uses.
+`scene.wgsl` mutes the instance (player) colour in both vertex shaders (`mute_team`), so the world shows the muted
+colour for the team parts and the team-masked texels alike; `icon.wgsl`, the cell overlay and the shadow pass do
+not use the light and keep their own colours. The other shaders still declare the old 112-byte prefix of
+`Globals`, which a bigger buffer satisfies. The light is a preset of `assets/config/light_look.ron`
+(`sf_data::light_look`, rules in `docs/rules/light_look.md`); `Renderer::set_lighting` takes it from the next
+frame on, `Renderer::headless` starts with `Lighting::default()` (the light of every golden).

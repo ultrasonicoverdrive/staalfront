@@ -33,10 +33,16 @@ seeded integer hash of x, y and the seed, never a clock) are per pixel and come 
 
 ## Presets
 
-`neutral` is the identity (within 1/255 on every 8-bit colour of a grid). `bleach`: global
-saturation 0.75, greens x0.55 and -10 degrees, bleach 0.4, slope 1.2 with toe 0.7, vignette 15 %,
-grain 2.5 %. `overcast`: cooler, flatter (slope 1.1), saturation 0.65. `dusk`: warm highlights and
-cool shadows. All are start values to judge on the contact sheets, not final art.
+`neutral` is the identity (within 1/255 on every 8-bit colour of a grid). The three looks were re-tuned in
+WP11.11b because the first numbers (bleach: saturation 0.75, bleach 0.4, slope 1.2) broke the readability
+limits (176 of 3060 cases): `bleach` now has global saturation 0.9, bleach 0.2, slope 1.1 (white point 1.18)
+and a greens band of -5 degrees and x0.75 (softer, so that the LUT stays within 2/255); `overcast`:
+exposure +0.1, saturation 0.9, bleach 0.2, same band; `dusk`: exposure +0.15, temperature 0.2, saturation
+0.9, bleach 0.2, same band. Each goes with a light (`docs/rules/light_look.md`), whose stronger sun carries
+a good part of the separation between units and ground; the grade alone does not pass. Vignette, grain and
+the tints of `dusk` are unchanged. The price is a milder decolourisation: the mean grass saturation (HSV, as
+the readability test measures it with the light) is 0.684 neutral, 0.573 `day`/`bleach`, 0.538 `overcast`,
+0.579 `dusk` (11.11a `bleach`: 0.446, which was unreadable).
 
 ## Guarantees (tests in `sf_render::grade`)
 
@@ -101,6 +107,7 @@ are the same bytes with the grade on and off; a resize makes the HDR target agai
 * Highlights above 1.0 are clamped, see above.
 * Particles are graded with the world; icons are drawn over them (see the architecture note).
 * The LUT error reaches exactly 2/255 on some colours of `bleach`, `overcast` and `dusk` (measured, the
-  limit of the test), so there is no margin; a finer LUT was not tried.
+  limit of the test), so there is no margin; a finer LUT was not tried. With the first WP11.11b numbers
+  (greens band -10 degrees, x0.55) it was 3/255 at a saturated light green, which is why the band is softer.
 * The hot reload of `grade_look.ron` (debug builds, like the scene shader) re-reads the presets, the
   preset in force stays if the new file has it.

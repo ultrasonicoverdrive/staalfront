@@ -28,10 +28,37 @@ pub struct GradeState {
     watch: Option<Watch>,
 }
 
-struct Watch {
+/// A file looked at for a change (debug builds only), shared with the light of WP11.11b.
+pub(crate) struct Watch {
     path: PathBuf,
     seen: Option<SystemTime>,
     next: Instant,
+}
+
+impl Watch {
+    /// Watch `path` from now on (the state of the file now counts as seen).
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self {
+            seen: mtime(&path),
+            path,
+            next: Instant::now() + WATCH_INTERVAL,
+        }
+    }
+
+    /// The text of the file when it changed since the last call (looked at every 250 ms at most).
+    pub(crate) fn changed(&mut self, now: Instant) -> Option<String> {
+        if now < self.next {
+            return None;
+        }
+        self.next = now + WATCH_INTERVAL;
+        let current = mtime(&self.path)?;
+        if self.seen == Some(current) {
+            return None;
+        }
+        let text = std::fs::read_to_string(&self.path).ok()?;
+        self.seen = Some(current);
+        Some(text)
+    }
 }
 
 impl GradeState {
@@ -61,6 +88,11 @@ impl GradeState {
     /// The name of the preset in force.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// All the presets (the light file's grade names are checked against them).
+    pub fn look(&self) -> &GradeLook {
+        &self.look
     }
 
     /// Use the preset `name` (the `--grade` option). `false` for a name that is not there.
@@ -98,11 +130,7 @@ impl GradeState {
     /// looks), as the scene shader is watched.
     pub fn watch(&mut self, path: PathBuf) {
         if cfg!(debug_assertions) {
-            self.watch = Some(Watch {
-                seen: mtime(&path),
-                path,
-                next: Instant::now() + WATCH_INTERVAL,
-            });
+            self.watch = Some(Watch::new(path));
         }
     }
 
@@ -111,17 +139,7 @@ impl GradeState {
     /// `Some(Err(message))` when the new file is refused (the old presets stay), `None` when
     /// nothing changed or nothing is watched.
     pub fn poll_reload(&mut self, now: Instant) -> Option<Result<(), String>> {
-        let watch = self.watch.as_mut()?;
-        if now < watch.next {
-            return None;
-        }
-        watch.next = now + WATCH_INTERVAL;
-        let current = mtime(&watch.path)?;
-        if watch.seen == Some(current) {
-            return None;
-        }
-        let text = std::fs::read_to_string(&watch.path).ok()?;
-        watch.seen = Some(current);
+        let text = self.watch.as_mut()?.changed(now)?;
         Some(self.reload(&text))
     }
 
@@ -136,7 +154,7 @@ impl GradeState {
     }
 }
 
-fn mtime(path: &std::path::Path) -> Option<SystemTime> {
+pub(crate) fn mtime(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
@@ -164,7 +182,7 @@ mod tests {
     fn the_shipped_game_starts_on_bleach() {
         let g = GradeState::embedded();
         assert_eq!(g.name(), "bleach");
-        assert_eq!(g.params().saturation, 0.75);
+        assert_eq!(g.params().saturation, 0.9);
     }
 
     #[test]
@@ -201,10 +219,17 @@ mod tests {
         let mut g = GradeState::embedded();
         g.cycle();
         assert_eq!(g.name(), "overcast");
-        let edited = EMBEDDED_GRADE_LOOK.replacen("saturation: 0.65,", "saturation: 0.5,", 1);
+        // The saturation of the overcast preset (the second "saturation: 0.9," of the file is not the
+        // bleach one: cut the text at the overcast preset).
+        let at = EMBEDDED_GRADE_LOOK.find("name: \"overcast\"").unwrap();
+        let with = |to: &str| {
+            let (head, tail) = EMBEDDED_GRADE_LOOK.split_at(at);
+            format!("{head}{}", tail.replacen("saturation: 0.9,", to, 1))
+        };
+        let edited = with("saturation: 0.5,");
         g.reload(&edited).unwrap();
         assert_eq!((g.name(), g.params().saturation), ("overcast", 0.5));
-        let broken = EMBEDDED_GRADE_LOOK.replacen("saturation: 0.65,", "saturation: 9.0,", 1);
+        let broken = with("saturation: 9.0,");
         assert!(g.reload(&broken).is_err());
         assert_eq!(g.params().saturation, 0.5);
         // The chosen preset is gone from the new file: the file's own choice is used.
