@@ -18,24 +18,24 @@ use sf_render::glb::{self, AxisConvention, LoadedModel};
 const PINS: [(&str, usize, u64); 16] = [
     (
         "meridian_amphibious_transport",
-        411_164,
-        0xfe3a_0206_bf8c_8a76,
+        689_492,
+        0xce43_4ae1_3936_24a3,
     ),
     ("meridian_harvester", 745_036, 0xf688_7e56_1307_d59a),
     ("meridian_heavy_tank", 778_128, 0xda7b_afcd_94ed_9d67),
     ("meridian_light_tank", 738_876, 0x3eac_d243_0c93_fc43),
-    ("meridian_light_transport", 386_068, 0xa7be_67d5_f531_a3b6),
-    ("meridian_repair_truck", 445_620, 0xfe79_b0c4_e466_2619),
+    ("meridian_light_transport", 680_752, 0x1235_d14b_6cb4_ce9e),
+    ("meridian_repair_truck", 681_628, 0x4aa8_a607_cbe5_0b04),
     ("meridian_siege_artillery", 806_032, 0x55d4_5f66_d0a1_1589),
-    ("neutral_ferry", 1_300_916, 0xb614_8412_fb10_0b51),
-    ("neutral_supply_truck", 506_916, 0x11fa_a8ae_d383_cd15),
-    ("veyran_gunboat", 989_112, 0xd1b7_c487_76da_15f4),
+    ("neutral_ferry", 1_078_704, 0xa2d9_c948_9dae_af24),
+    ("neutral_supply_truck", 600_820, 0x77a7_05ab_115f_2a5b),
+    ("veyran_gunboat", 1_221_852, 0xb166_65d2_7e5d_2316),
     ("veyran_harvester", 686_100, 0x2a94_a5c4_9e75_3614),
     ("veyran_heavy_tank", 789_940, 0xda3d_fe4a_61ed_0d68),
     ("veyran_light_tank", 733_336, 0xa77f_ff80_6f35_383e),
-    ("veyran_repair_truck", 429_492, 0x937c_fedb_0f9c_a711),
+    ("veyran_repair_truck", 685_152, 0xc7be_abca_8163_6ca9),
     ("veyran_siege_artillery", 783_272, 0x323a_484a_bb20_d908),
-    ("veyran_transport_truck", 422_712, 0x18b2_54b4_1ee4_f92b),
+    ("veyran_transport_truck", 709_884, 0xa729_0cdf_813d_10ca),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -132,13 +132,17 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
 
 #[test]
 fn two_runs_give_the_same_bytes() {
-    // One small wheeled model painted twice more with the plain config, and one kit model (the Veyran light
+    // One wheeled model and one vessel built twice more the way the set builds them, and one kit model (the Veyran light
     // tank of WP11.12j2) painted twice more the way the set paints it.
-    let stem = "meridian_light_transport";
-    let cfg = Config::shipped().for_model(stem);
-    let again = sf_model_gen::paint::paint_named(model(stem), &cfg, stem);
-    let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
-    assert!(again.glb == first.painted.glb, "{stem}");
+    for stem in ["meridian_light_transport", "veyran_gunboat"] {
+        let again = if stem == "veyran_gunboat" {
+            sf_model_gen::v6::vessels::vehicle(stem)
+        } else {
+            sf_model_gen::v6::wheeled::vehicle(stem)
+        };
+        let first = fresh().iter().find(|v| v.model.stem == stem).unwrap();
+        assert!(again.painted.glb == first.painted.glb, "{stem}");
+    }
     let stem = "veyran_light_tank";
     let (kind, style) = sf_model_gen::v6::tracked::parts_of(stem).unwrap();
     let again = sf_model_gen::v6::tracked::vehicle(kind, style);
@@ -175,7 +179,17 @@ fn every_file_passes_the_checker_with_no_finding_inside_the_vehicle_budget() {
             Some(style) => Some(sf_model_gen::v6::heavy_tank::model(style)),
             // WP11.12j2: the light tanks, the siege artillery and the harvesters are the kit's too.
             None => sf_model_gen::v6::tracked::parts_of(stem)
-                .map(|(kind, style)| sf_model_gen::v6::tracked::model(kind, style)),
+                .map(|(kind, style)| sf_model_gen::v6::tracked::model(kind, style))
+                // WP11.12k: the wheeled vehicles and the vessels too, so every vehicle is the kit's.
+                .or_else(|| {
+                    sf_model_gen::v6::wheeled::parts_of(stem)
+                        .map(|_| sf_model_gen::v6::wheeled::model(stem))
+                })
+                .or_else(|| {
+                    sf_model_gen::v6::vessels::STEMS
+                        .contains(&stem)
+                        .then(|| sf_model_gen::v6::vessels::model(stem))
+                }),
         };
         let want = match kit_model {
             Some(m) => m

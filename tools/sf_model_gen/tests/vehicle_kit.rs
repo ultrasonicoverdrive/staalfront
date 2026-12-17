@@ -651,8 +651,9 @@ fn the_tank_looks_and_the_stem_looks_of_the_file_are_these_numbers() {
     // The painter's looks by stem: a Meridian sand, a Veyran light steel, team faces on the sides are the mask
     // too, and the same wear on both.
     let looks = &k.paint.looks;
-    // The two heavy tanks, then (WP11.12j2) the light tank, the siege artillery and the harvester of each faction.
-    assert_eq!(looks.len(), 8);
+    // The two heavy tanks, then (WP11.12j2) the light tank, the siege artillery and the harvester of each faction,
+    // then (WP11.12k) the eight wheeled vehicles and vessels.
+    assert_eq!(looks.len(), 16);
     assert_eq!(looks[0].stem, "meridian_heavy_tank");
     assert_eq!(
         (looks[0].camo_base, looks[0].camo_tones),
@@ -691,8 +692,9 @@ fn the_painter_takes_the_look_of_the_stem_and_of_no_other() {
     assert_eq!(m.camo.base, [172, 154, 116]);
     assert_eq!(m.team.min_ny, -1000);
     assert!(m.vehicle.as_ref().unwrap().team_wear.is_some());
-    // The faction's camo is what the file says for a stem without a look, and no wear is set.
-    let o = with("meridian_repair_truck");
+    // The faction's camo is what the file says for a stem without a look (every vehicle has one since WP11.12k, so a
+    // building stands for it), and no wear is set.
+    let o = with("meridian_barracks");
     assert_eq!(o.camo.base, faction.camo.base);
     assert_eq!(o.team.min_ny, 300);
     assert!(o.vehicle.as_ref().unwrap().team_wear.is_none());

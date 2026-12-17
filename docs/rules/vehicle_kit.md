@@ -167,3 +167,47 @@ Known gaps of the six: the artillery's gun cannot show its elevation. The cab wi
 accent slot; Veyran: the darkened steel paint, because Veyran's accent is crimson). The model files are the set's
 `unit_defs.ron` roles already (no record changes). The Veyran concept's perforated muffler is simplified. The harvesters have no side band or glacis band (the bin wall and the cab carry stripes instead), the artillery no glacis band (the casemate front has no plate). The two heavy tanks keep a team-mask texel share of 20.1 % (Meridian) and 19.6 % (Veyran), over the checker's new 18 % (a warning, not a failure): their three flank stripes per side are needed to keep the top-down share at 10.5 % and 11.3 %; with two (tried) it fell to 9.5 %. Team stripes across
 the harvester's bin mouth are straps over an open bin, kept inside the 10-18 per cent share.
+
+## The wheeled vehicles and the vessels (WP11.12k)
+
+Eight more models are built from the kit, after the concept images: `v6/wheeled.rs` (six, `Kind::LightTransport`,
+`AmphibiousTransport`, `RepairTruck`, `TransportTruck`, `SupplyTruck`) and `v6/vessels.rs` (the Veyran gunboat and the
+neutral ferry). Same look rules as the tanks: Meridian sand with light blotches, Veyran light steel, thin worn team stripes
+of at most 1.2 m (G-C1: 10-18 % of the top-down view at level 0), tinted glass, brown stowage, and the node tree of the
+set v5 twin (`hull > turret > barrel`; the turret and barrel of the wheeled models and the ferry are empty joints; turret Y
+1000 mm, the amphibious transport 1580, the ferry's deck 1100; the gunboat keeps turret [4000, 1400, 0], barrel
+[800, 300, 0] and muzzle [2700, 0, 0]).
+
+* **Tyres.** `Builder::tyres`: a rubber cylinder with a metal face (a cap of three quarters of the tyre radius, which is
+  what the sheet measure counts as a road wheel), the kit's `tyre_tread` and a hub boss at level 0; 16 corners at level 0,
+  8 at level 1, 4 at level 2. Fenders only in levels 0 and 1. The far level keeps the whip antenna as a thin box
+  (`Builder::whip`), because the checker's `lod-size` rule (10 %) otherwise flags the shrinking bounds.
+* **Neutral colours.** The painter colours a material by the first material of its role name, so a neutral model cannot
+  have a second light paint. The two neutral models therefore use the six base materials only: the wood (planks, crates,
+  the ferry's deck) is the accent slot, a brown on that faction, and the kit's brown stowage meshes are recoloured to it
+  (`Mesh::recoloured`). The neutral models have no player colour at all (as in set v5).
+* **In RON** (`hulls` in `model_paint_vehicle.ron`, by stem; `HullLook`, checked on load): the tyre (radius, width), the
+  outer face of the tyres `z_out`, the axle positions, named dimensions (`dims`: cab, hood, bed, deck, bridge, wheelhouse
+  sizes) and named stripe layouts (`stripes`; every stripe 1 to 1200 mm wide). The gunboat also has its barrel profile,
+  segment count and muzzle anchor (which must equal the barrel's end). Refused on load: a tyre or axle list out of range or
+  not rising, fewer than two axles, tyres on a vessel, a dim or a stem twice, a muzzle without a barrel. The painter's
+  `looks` have a row per stem (16 now).
+* **Pinned.** `tests/wheeled.rs`: the stems, kinds and styles; the node trees and anchors; triangles inside 4000 / 1200 / 300
+  with the numbers as literals; the team share 0.10-0.18 at level 0 and 0.05-0.40 at levels 1 and 2 and stripes of at most
+  1.2 m in every level; every number of every `hulls` row as a literal, and the mapping (a tyre face of the file's size at
+  each axle of the file, found in the model); the kit's tread at level 0 only; tinted glass; the neutral material count; the
+  ferry's house side and ramps; the painter's look per stem; a bad row refused with its field named.
+  `tests/design_sheets.rs`: the eight sheets as literals and what the measure reads off the models.
+  `tests/vehicles.rs`: the eight files (length, FNV-1a), the checker (all eight pass with no finding) and a double build.
+* **Sheets** (`assets/design/sheets/<stem>.ron`, from the concept images by eye): light transport 100 : 44 : 54,
+  amphibious 100 : 45 : 57, repair trucks 100 : 42 : 59, transport truck 100 : 45 : 60, supply truck 100 : 42 : 39, three
+  wheels a side (the supply truck two); gunboat 100 : 27 : 29 with the turret at 220 per mille and the barrel at 150, ferry
+  100 : 40 : 26. Estimates from three-quarter pictures, held to 5 per cent.
+* **Known gaps.** The light-transport bonnet is longer than the concept's short sloped nose; the gunboat's hull is flat (no
+  sheer or flare) and its deck stripes are heavy compared with the concept's diagonal bands; the gunboat's aft gun house is
+  fixed to the hull (only the forward gun is the `turret` node); the ferry's hull sides and ramps are simplified (straight
+  bulwark, no hull curve); the truck hoods are boxier than the concept's rounded ones; the neutral supply truck has no
+  tarp load of its own colour (a neutral model has no second brown). The two heavy tanks fail the checker's `team-mask` rule
+  (20.1 % and 19.6 % of the visible texels against the limit 18 % of G-C1) in `tests/vehicles.rs`
+  `every_file_passes_the_checker...`: they are the tanks of WP11.12h, unchanged here (their files are byte for byte those
+  of the base branch); they need their stripes thinned in the PR that owns them.

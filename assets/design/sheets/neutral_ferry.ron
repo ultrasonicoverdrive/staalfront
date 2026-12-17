@@ -1,0 +1,23 @@
+// Design sheet of the neutral ferry (WP11.12k; the format is described in docs/pipeline/likeness.md).
+// Read by tools/sf_model_gen (src/v6/sheet.rs); tests/design_sheets.rs holds the generated model to it.
+//
+// Written from the concept image factions/neutral/ferry.png (outside the repo) and fitted against the side-by-side render: a barge
+// with raised sides and blunt rounded ends, a wooden deck, a ramp at each end held by chains between two posts, a two-storey
+// wheelhouse on one side with a roof rail and a mast, cargo on the deck. No turret and no barrel are measured and a vessel
+// has no road wheels. The concept is a three-quarter view, so these are estimates good to a few per cent, which is what the
+// +-5 % tolerance holds the model to; the side-by-side picture is the judge of the rest.
+//
+// Lengths are ratios, never millimetres: X is the length, Z the width, Y the height of the body box
+// (the mast is part of the height). Positions are permille of the length from the centre of the box.
+// Tolerance: ratios relative, positions absolute, counts exact.
+(
+    id: "neutral_ferry",
+    concept: "factions/neutral/ferry.png",
+    tolerance_permille: 50,
+    lwh: (100, 40, 26),
+    turret_x_permille: None,
+    barrel_permille: None,
+    road_wheels: None,
+    wheel_x_permille: None,
+    roof_pitch_deg: None,
+)

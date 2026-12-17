@@ -272,6 +272,124 @@ impl UnitLook {
     }
 }
 
+/// The layout of one wheeled vehicle or vessel of WP11.12k, by stem: the tyres, the axles and the numbers the
+/// recipe reads (`dims`, by name), the team stripes (`stripes`, by name; what a name lies on is said in
+/// `v6/wheeled.rs` and `v6/vessels.rs`) and, for the gunboat, the barrel. Every stripe is 1 to 1200 mm wide (G-C1).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct HullLook {
+    pub stem: String,
+    /// Tyre radius and width; `(0, 0)` for a vessel.
+    pub tyre: (i32, i32),
+    /// The outer face of the tyres (half the track), 0 for a vessel.
+    pub z_out: i32,
+    /// The axles' `x`, front last; empty for a vessel.
+    pub axles: Vec<i32>,
+    pub dims: Vec<(String, i32)>,
+    pub stripes: Vec<(String, Vec<(i32, i32)>)>,
+    /// A barrel as in [`UnitLook::barrel`] (the gunboat's); empty for none.
+    pub barrel: Vec<(i32, i32)>,
+    pub barrel_segs: u32,
+    /// The muzzle anchor's `x` from the barrel node (the barrel's end); 0 without a barrel.
+    pub muzzle_x: i32,
+}
+
+impl HullLook {
+    /// A named number of the layout.
+    ///
+    /// # Panics
+    /// When the file has no such name for this stem (a test pins the names).
+    pub fn dim(&self, name: &str) -> i32 {
+        self.dims
+            .iter()
+            .find(|d| d.0 == name)
+            .unwrap_or_else(|| panic!("hulls.{}: no dim `{name}`", self.stem))
+            .1
+    }
+
+    /// The stripes of a named group, `(x0, x1)` each.
+    ///
+    /// # Panics
+    /// When the file has no such group for this stem.
+    pub fn stripes(&self, name: &str) -> &[(i32, i32)] {
+        &self
+            .stripes
+            .iter()
+            .find(|d| d.0 == name)
+            .unwrap_or_else(|| panic!("hulls.{}: no stripes `{name}`", self.stem))
+            .1
+    }
+
+    fn check(&self) -> Result<(), String> {
+        let n = &self.stem;
+        if self.tyre != (0, 0) {
+            within(
+                &format!("hulls.{n}.tyre.0"),
+                i64::from(self.tyre.0),
+                100,
+                1000,
+            )?;
+            within(
+                &format!("hulls.{n}.tyre.1"),
+                i64::from(self.tyre.1),
+                50,
+                800,
+            )?;
+            within(
+                &format!("hulls.{n}.z_out"),
+                i64::from(self.z_out),
+                500,
+                2000,
+            )?;
+            if self.axles.len() < 2 || self.axles.windows(2).any(|w| w[1] <= w[0]) {
+                return Err(format!("hulls.{n}.axles: at least two, rising"));
+            }
+        } else if !self.axles.is_empty() || self.z_out != 0 {
+            return Err(format!("hulls.{n}: a vessel has no tyres, axles or z_out"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (name, _) in &self.dims {
+            if !seen.insert(name.as_str()) {
+                return Err(format!("hulls.{n}.dims: `{name}` twice"));
+            }
+        }
+        for (g, v) in &self.stripes {
+            for (a, b) in v {
+                if b <= a || b - a > 1200 {
+                    return Err(format!(
+                        "hulls.{n}.stripes.{g}: ({a}, {b}) must be 1 to 1200 wide (G-C1)"
+                    ));
+                }
+            }
+        }
+        if self.barrel.is_empty() {
+            if self.muzzle_x != 0 {
+                return Err(format!("hulls.{n}: no barrel, but a muzzle"));
+            }
+        } else {
+            if self.barrel.len() < 2 || self.barrel[0].1 != 0 {
+                return Err(format!(
+                    "hulls.{n}.barrel: at least two points, the first at x 0"
+                ));
+            }
+            if self.barrel.windows(2).any(|w| w[1].1 <= w[0].1) {
+                return Err(format!("hulls.{n}.barrel: x must rise"));
+            }
+            let end = self.barrel.last().map_or(0, |p| p.1);
+            if end != self.muzzle_x {
+                return Err(format!(
+                    "hulls.{n}: barrel end {end}, the muzzle anchor is at {}",
+                    self.muzzle_x
+                ));
+            }
+            if !(self.barrel_segs.is_power_of_two() && (8..=32).contains(&self.barrel_segs)) {
+                return Err(format!("hulls.{n}.barrel_segs: 8, 16 or 32"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -283,6 +401,7 @@ pub struct VehicleConfig {
     pub stowage: Stowage,
     pub tanks: Tanks,
     pub units: Vec<UnitLook>,
+    pub hulls: Vec<HullLook>,
     pub paint: VehicleLayers,
 }
 
@@ -397,6 +516,17 @@ impl VehicleConfig {
             .iter()
             .find(|u| u.stem == stem)
             .unwrap_or_else(|| panic!("model_paint_vehicle.ron has no unit `{stem}`"))
+    }
+
+    /// The layout of a wheeled vehicle or vessel of `hulls` by its stem.
+    ///
+    /// # Panics
+    /// When the file has no such stem (a test pins the list).
+    pub fn hull(&self, stem: &str) -> &HullLook {
+        self.hulls
+            .iter()
+            .find(|u| u.stem == stem)
+            .unwrap_or_else(|| panic!("model_paint_vehicle.ron has no hull `{stem}`"))
     }
 
     /// The level rule of a piece.
@@ -537,6 +667,13 @@ impl VehicleConfig {
                 return Err(format!("units: `{}` twice", u.stem));
             }
             u.check()?;
+        }
+        let mut hulls = std::collections::BTreeSet::new();
+        for h in &self.hulls {
+            if !hulls.insert(h.stem.as_str()) {
+                return Err(format!("hulls: `{}` twice", h.stem));
+            }
+            h.check()?;
         }
         self.paint.check()
     }

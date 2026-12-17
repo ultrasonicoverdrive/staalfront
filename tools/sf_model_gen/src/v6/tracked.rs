@@ -251,7 +251,7 @@ fn body(k: &VehicleConfig, style: Style, lod: Lod, b: &Body) -> Mesh {
 }
 
 /// Reverse every triangle's winding: a solid seen from inside (the inner walls of an open bin).
-fn flipped(mut m: Mesh) -> Mesh {
+pub(super) fn flipped(mut m: Mesh) -> Mesh {
     for t in &mut m.tris {
         t.v.swap(1, 2);
     }
@@ -297,7 +297,7 @@ fn barrel_mesh(k: &VehicleConfig, look: &super::kit::config::UnitLook, lod: Lod)
 
 /// A tinted glass pane: Meridian's accent slot is a dark blue-grey glass; Veyran's accent is crimson, so its panes
 /// are the steel paint darkened to a blue-grey.
-fn pane(style: Style, lo: P, hi: P) -> Mesh {
+pub(super) fn pane(style: Style, lo: P, hi: P) -> Mesh {
     match style {
         Style::Round => plain_box(lo, hi, ACCENT),
         Style::Angular => plain_box(lo, hi, PAINT).toned(520),
@@ -305,7 +305,7 @@ fn pane(style: Style, lo: P, hi: P) -> Mesh {
 }
 
 /// A window facing `+X` on a wall at `x`: a metal frame (level 0) round a glass pane (levels 0 and 1).
-fn window_x(style: Style, lod: Lod, x: i32, y: (i32, i32), z: (i32, i32)) -> Mesh {
+pub(super) fn window_x(style: Style, lod: Lod, x: i32, y: (i32, i32), z: (i32, i32)) -> Mesh {
     let mut m = Mesh::new();
     if lod.has(0) {
         m.add(plain_box(
@@ -321,7 +321,7 @@ fn window_x(style: Style, lod: Lod, x: i32, y: (i32, i32), z: (i32, i32)) -> Mes
 }
 
 /// A window facing `+Z` on a wall at `z` (the right side; mirror it for the left).
-fn window_z(style: Style, lod: Lod, z: i32, x: (i32, i32), y: (i32, i32)) -> Mesh {
+pub(super) fn window_z(style: Style, lod: Lod, z: i32, x: (i32, i32), y: (i32, i32)) -> Mesh {
     let mut m = Mesh::new();
     if lod.has(0) {
         m.add(plain_box(
@@ -337,7 +337,7 @@ fn window_z(style: Style, lod: Lod, z: i32, x: (i32, i32), y: (i32, i32)) -> Mes
 }
 
 /// A tow cable along `X` from `x0` to `x1` with a metal eye at each end. Level 0 only.
-fn cable(lod: Lod, x0: i32, x1: i32, y: i32, z: i32) -> Mesh {
+pub(super) fn cable(lod: Lod, x0: i32, x1: i32, y: i32, z: i32) -> Mesh {
     let mut m = Mesh::new();
     if !lod.has(0) {
         return m;
@@ -397,7 +397,7 @@ pub(super) fn glacis_band(k: &VehicleConfig, lod: Lod, lo: P, hi: P, x: (i32, i3
 }
 
 /// A radiator grille facing `+X` at `x`: a dark plate with `bars` upright bars across `z` +- `hz`. Level 0.
-fn front_grille(lod: Lod, x: i32, y: (i32, i32), hz: i32, bars: i32) -> Mesh {
+pub(super) fn front_grille(lod: Lod, x: i32, y: (i32, i32), hz: i32, bars: i32) -> Mesh {
     let mut m = Mesh::new();
     if !lod.has(0) {
         return m;

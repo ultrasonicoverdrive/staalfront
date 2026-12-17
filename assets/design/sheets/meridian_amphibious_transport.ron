@@ -1,0 +1,21 @@
+// Design sheet of the meridian amphibious transport (WP11.12k; the format is described in docs/pipeline/likeness.md).
+// Read by tools/sf_model_gen (src/v6/sheet.rs); tests/design_sheets.rs holds the generated model to it.
+//
+// Written from the concept image factions/meridian/amphibious_transport.png (outside the repo) and fitted against the side-by-side render:
+// a boat hull on six big tyres (three axles a side): a sloped bow with a splash board, a faceted cab with tinted windows, a roof with a dish and a hatch, an open hold behind it with rails and tanks at the stern. No turret and no barrel are measured. The concept is a three-quarter view, so these are estimates good to a few per cent, which is what the +-5 %
+// tolerance holds the model to; the side-by-side picture is the judge of the rest.
+//
+// Lengths are ratios, never millimetres: X is the length, Z the width, Y the height of the body box
+// (the barrel subtree left out; the antenna mast is part of the height). Positions are permille of the
+// length from the centre of the box. Tolerance: ratios relative, positions absolute, counts exact.
+(
+    id: "meridian_amphibious_transport",
+    concept: "factions/meridian/amphibious_transport.png",
+    tolerance_permille: 50,
+    lwh: (100, 45, 57),
+    turret_x_permille: None,
+    barrel_permille: None,
+    road_wheels: Some(3),
+    wheel_x_permille: Some((-260, 285)),
+    roof_pitch_deg: None,
+)

@@ -1,0 +1,21 @@
+// Design sheet of the veyran repair truck (WP11.12k; the format is described in docs/pipeline/likeness.md).
+// Read by tools/sf_model_gen (src/v6/sheet.rs); tests/design_sheets.rs holds the generated model to it.
+//
+// Written from the concept image factions/veyran/repair_truck.png (outside the repo) and fitted against the side-by-side render:
+// the same truck as the Meridian one with flat facets and a light steel body: a faceted bonnet, a cab with armoured window flaps, the bed, the crane with its hook. Three axles a side. No turret and no barrel are measured. The concept is a three-quarter view, so these are estimates good to a few per cent, which is what the +-5 %
+// tolerance holds the model to; the side-by-side picture is the judge of the rest.
+//
+// Lengths are ratios, never millimetres: X is the length, Z the width, Y the height of the body box
+// (the barrel subtree left out; the antenna mast is part of the height). Positions are permille of the
+// length from the centre of the box. Tolerance: ratios relative, positions absolute, counts exact.
+(
+    id: "veyran_repair_truck",
+    concept: "factions/veyran/repair_truck.png",
+    tolerance_permille: 50,
+    lwh: (100, 42, 59),
+    turret_x_permille: None,
+    barrel_permille: None,
+    road_wheels: Some(3),
+    wheel_x_permille: Some((-340, 265)),
+    roof_pitch_deg: None,
+)
