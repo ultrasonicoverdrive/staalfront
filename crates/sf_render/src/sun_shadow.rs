@@ -183,6 +183,8 @@ pub struct SunShadowGpu {
     /// The caster of cutout foliage (WP11.11g): `vs_cutout` and `fs_cutout_shadow`, so the shadow has
     /// the holes of the leaf cards and sways with them.
     pub cutout: wgpu::RenderPipeline,
+    /// The caster of the running gear (WP11.11o): `vs_gear`, so the shadow of a turning wheel is the wheel's.
+    pub gear: wgpu::RenderPipeline,
 }
 
 /// The shadow map texture and its view (`size` x `size`; a 1 x 1 map stands in while shadows are off).
@@ -228,16 +230,46 @@ pub fn build_caster(
     skinned: bool,
     map: &ShadowMapParams,
 ) -> wgpu::RenderPipeline {
+    let (label, entry) = if skinned {
+        ("sun shadow skinned casters", "vs_skinned")
+    } else {
+        ("sun shadow casters", "vs_main")
+    };
+    build_caster_of(device, layout, module, buffers, (label, entry), map)
+}
+
+/// The caster of the running gear (WP11.11o): `vs_gear` in place of `vs_main`, otherwise the rigid caster.
+pub fn build_gear_caster(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    map: &ShadowMapParams,
+) -> wgpu::RenderPipeline {
+    build_caster_of(
+        device,
+        layout,
+        module,
+        buffers,
+        ("sun shadow gear casters", "vs_gear"),
+        map,
+    )
+}
+
+fn build_caster_of(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+    (label, entry): (&str, &str),
+    map: &ShadowMapParams,
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(if skinned {
-            "sun shadow skinned casters"
-        } else {
-            "sun shadow casters"
-        }),
+        label: Some(label),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module,
-            entry_point: Some(if skinned { "vs_skinned" } else { "vs_main" }),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
             buffers,
         },

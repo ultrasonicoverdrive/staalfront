@@ -22,6 +22,7 @@ pub mod decal_look;
 pub mod effects;
 pub mod fog_look;
 pub mod foliage_look;
+pub mod gear_trial;
 pub mod grade_look;
 pub mod harvest;
 pub mod light_look;

@@ -522,5 +522,17 @@
                 (file: "meridian_heavy_tank.glb", icon: Triangle),
             ],
         ),
+        // The test models of the running gear (WP11.11o, docs/rules/gear_data.md), made by
+        // `cargo run -p sf_render --example gear_probe`. Only `sf_game --gear-trial` draws roles with them
+        // (assets/config/gear_trial.ron); no role of unit_defs.ron names them.
+        "gear_probe": (
+            dir: "testpack_gear",
+            axes: (front: PlusX, up: PlusY, metres_per_unit: 1.0),
+            lod_px: [60.0, 30.0],
+            models: [
+                (file: "gear_tank.glb", icon: Triangle),
+                (file: "gear_truck.glb", icon: Triangle),
+            ],
+        ),
     },
 )

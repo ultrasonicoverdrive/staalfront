@@ -43,3 +43,79 @@ On for every vehicle with a `barrel`, in the shipped game, set v5 included (deci
 * The exhaust cap (`max_sources`) takes the vehicles in slot order, not the nearest to the camera: with more moving vehicles on the screen than the cap, near ones can go without exhaust while far ones have it.
 * The model reach bound (`glb::bounds_of`, culling margins) adds the longest recoil the loader accepts (`MAX_RECOIL_M`, 2.0 m) to every barrel, not the shipped 0.5 m.
 * The recoil clock is the sim clock, so recoil at a very high game speed is as short as the game, not as the wall clock.
+
+# Running gear: wheels, tracks, scoop roller (WP11.11o)
+
+Presentation only: `crates/sf_sim/` and `sf_ai` are untouched; no checksum, golden of an earlier phase or `*.expected` moved. The glb convention
+(attributes, kinds, channels, frames, loader refusals) is in `docs/rules/gear_data.md`. Code: `crates/sf_render/src/gear.rs` (the CPU mirror of the
+shader math), `assets/shaders/scene.wgsl` (`vs_gear`, `instance_model`), `renderer.rs` (gear pipeline, sun-shadow gear caster), `instancing.rs`
+(`GearPhase`, phases in the bottom row of the instance), `crates/sf_game/src/gear_book.rs` (the per-unit phases from motion), `runner.rs`
+(`apply_gear`). Data: the `gear` section of `assets/config/vehicle_look.ron` (switch, `max_lod`, `slip`, gauge, scoop speed) and
+`assets/config/gear_trial.ron` (which roles `--gear-trial` draws with the test models of `assets/testpack_gear/`).
+
+## The rules
+
+| Rule | Pinned by |
+|---|---|
+| A vertex with gear data (kind spin, slide or scroll, channel left, right or aux) is moved in the vertex stage by the phase of its channel; the phases (metres driven by the left side, the right side, the aux channel) ride in the `w` of the first three instance matrix columns. Phase 0 or kind 0 is the model as authored, bit for bit. | `gear_gpu.rs`: `a_gear_mesh_at_phase_0_is_the_model_as_authored`, `a_marker_on_a_wheel_sits_where_the_mirror_says_after_a_quarter_turn`, `left_and_right_counter_rotate_in_a_pivot_turn`, `the_aux_channel_moves_only_the_vertices_on_it`, `a_slide_wraps_at_its_pitch_in_the_shader`, `the_band_scrolls_by_the_phase`; `gear::tests` (CPU mirror) |
+| Forward rolling is clockwise seen from +Z (the top of a wheel goes to the front); the two sides run opposite in a turn on the spot; reverse runs the other way. | `a_marker_on_a_wheel_...`, `left_and_right_counter_rotate_in_a_pivot_turn`, `gear::tests::rolling_forward_takes_the_top_of_the_wheel_to_the_front`, `a_pivot_runs_the_sides_against_each_other` |
+| Every vertex stage of `scene.wgsl` builds its matrix with `instance_model` (bottom row 0 0 0 1), so a phase in an instance of a model without gear data changes nothing (`vs_main`, `vs_skinned`, `vs_cutout`, and the sun-shadow stages that reuse them). | `every_vertex_stage_builds_its_matrix_with_instance_model`, `a_model_without_gear_data_ignores_phases_in_the_bottom_row` |
+| The sun shadow of a gear mesh uses the same vertex stage (`vs_gear`), so a turning wheel's shadow is the wheel's. | `the_sun_shadow_of_a_gear_mesh_follows_the_gear` (compares with the same bar turned by a matrix) |
+| The loader reads `TEXCOORD_1..3` (all three or none), moves the axle with the node and scales it with `metres_per_unit`, and refuses what cannot be drawn. | `the_loader_reads_the_three_sets...`, `the_loader_moves_the_gear_with_the_node_and_the_units_of_the_file`, `the_loader_refuses_what_cannot_be_drawn` in `gear_gpu.rs` |
+| The instancer writes phases only into instances of meshes that carry gear, interpolated with `alpha`, divided by the drawn size of the model (no slip when a model is scaled), only for levels up to `gear.max_lod` (shipped 1), and zero for a unit without phases. | `instancing::gear_tests` (6 tests) |
+| The phases of a unit are the distance driven along its facing (signed) and the turn since the last tick: left = (moved + gauge/2 turn) * slip, right = (moved - gauge/2 turn) * slip; the aux channel advances at `scoop_m_s` while a harvester is in `HarvestStage::Mining`. A reused slot or a different generation starts at 0, a gone unit is forgotten, the phase wraps at 4096 m with prev and cur shifted together, a tick that goes back resets the book. | `gear_book::tests` (11 tests), `gear::tests::the_phase_wraps_at_4096_metres_and_keeps_its_sign`, `instancing::gear_tests::a_step_of_a_motion_...` |
+| Everything tunable is data: `vehicle_look.ron` `gear` is range-checked and pinned (`vehicle_look::tests::the_shipped_look_is_pinned`, `a_broken_look_is_refused`, `the_gauge_is_the_unit_s_own_or_a_share_of_the_width`), `gear_trial.ron` too (`gear_trial::tests`). `--gear on|off` switches it. | `sf_data` tests, `args::tests::the_running_gear_is_on_unless_switched_off` |
+| The shipped test models are what the generator writes. | `the_checked_in_test_models_are_what_the_generator_writes` |
+
+## Mutations (each reverted; the failing tests named)
+
+| Mutation | Fails |
+|---|---|
+| shader: left channel reads the right phase | `a_marker_on_a_wheel...`, `left_and_right_counter_rotate...`, `the_band_scrolls_by_the_phase`, the golden, the shadow test |
+| shader: spin sign dropped | `a_marker_on_a_wheel...`, `left_and_right_counter_rotate...`, `the_aux_channel_moves_only...`, the shadow test |
+| `vs_main` builds its matrix from the raw columns | `every_vertex_stage_builds_its_matrix_with_instance_model`, `a_model_without_gear_data_ignores_phases...`, the golden |
+| renderer: the sun gear caster is not drawn | `the_sun_shadow_of_a_gear_mesh_follows_the_gear` |
+| shader: slide wrap dropped | `a_slide_wraps_at_its_pitch_in_the_shader` (the first draft of the test set did not catch it; this test was added for it) |
+| CPU mirror: slide wrap dropped | `gear::tests::a_slide_wraps_at_the_pitch` |
+| instancer: phases not divided by the model scale | `a_model_drawn_larger_runs_its_gear_slower` |
+| gear book: a reused generation keeps its phase | `gear_book::tests::a_reused_slot_starts_at_phase_0` |
+
+## Cost (release, `sf_game --crowd --fight --focus 512,512 --bench --seconds 12`, one Windows PC with a GPU, not otherwise idle: other agents' cargo builds ran on it at times)
+
+Three alternating rounds of three modes: shipped models (`default`), the test models with the gear off (`--gear-trial --gear off`, phases never written) and on
+(`--gear-trial`). GPU timestamps, means over about 3,000 frames each:
+
+| Mode | scene pass mean (ms), 3 runs | sun shadow mean (ms) | frame ms avg |
+|---|---|---|---|
+| default | 0.951, 0.970, 0.957 (0.959) | 0.125, 0.125, 0.125 | 4.23, 4.17, 3.98 |
+| gear-trial, gear off | 0.965, 0.954, 0.969 (0.963) | 0.145, 0.144, 0.143 | 3.95, 3.89, 3.97 |
+| gear-trial, gear on | 0.957, 0.975, 0.954 (0.962) | 0.143, 0.142, 0.147 | 3.93, 4.29, 4.02 |
+
+Reading: gear on against gear off, same models: the scene pass differs by 0.001 ms and the sun shadow by 0 (inside the spread of three runs, about 0.02 ms).
+Test models against shipped models: scene pass +0.003 ms (noise), sun shadow +0.019 ms (the gear caster and the different meshes cannot be told apart here).
+**The bench camera sees only about 64 models and few of them are vehicles (2,300 triangles); this does not measure a screen full of tanks.** The same alternating
+runs with `--zoom 0.12` gave the same view (the bench camera does not follow `--zoom`), numbers in the same spread; they are not repeated here. The fps
+requirement is checked by the laptop benchmarks M0b/M0c (PLAN section 13), not here.
+
+VRAM: 24 bytes a vertex of a gear part, computed from the shipped test models: the tank 3,332 gear vertices = 79,968 bytes (80 KB), the truck 996 = 23,904 bytes.
+A model without gear data has no gear buffer. No extra draw call: a gear mesh is drawn by its own pipeline in the same draw group.
+
+## Pictures
+
+`docs/screenshots/11.11o/` (see its README): the game with `--gear-trial` at zoom 0.06 and 0.12 at four ticks (hulls turning, wheels with different spoke
+angles, track shoes), the probe tank at phase 0 and at fixed phases, and the v6 heavy tank (from `origin/wp/11.12j-heavy-tank-look`, read into a scratch copy, not
+into this PR) in the fight with `--vehicle-trial`: its twin barrels and muzzle flashes go through the recoil path of WP11.8b unchanged.
+
+## Gaps
+
+* No shipped model carries gear data yet: the set v6 generator does not write it (another work package edits those files). Until it does, only `--gear-trial` and
+  the tests draw gear. The probe models are boxes and discs.
+* The recoil screenshot shows the v6 heavy tank fighting with muzzle flashes; a still frame cannot show how far a barrel has slid back, so there is no
+  new proof of recoil beyond the WP11.8b tests (this PR changes no recoil code).
+* A frame that spans several sim ticks (the sim thread ahead) advances the phases once per drawn snapshot, so a wheel can lose the metres of skipped ticks.
+* The phase wraps every 4,096 m with prev and cur shifted together; a wheel's picture does not jump, a slide's does not either (its own wrap divides the
+  pitch), but a scroll whose `u` repeats do not divide 4,096 m would jump once per 4 km driven.
+* Track shoes in the probe slide on a straight run; a real track that wraps round the sprocket on an arc is not modelled (the slide is along one direction).
+* A unit that leaves the snapshot (fog, death) is forgotten by the book and starts again at phase 0 when it returns (by the book's design; no test of the fog case).
+* The bench numbers above are for a view with few vehicles (see Cost).
+* The `Globals` struct did not change (320 bytes, shader copies in step: the existing test passes).

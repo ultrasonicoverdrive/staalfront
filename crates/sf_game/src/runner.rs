@@ -331,6 +331,8 @@ pub struct Runner {
     anims: crate::anim_book::AnimBook,
     /// Which barrels are sliding back after a shot (WP11.8b).
     recoils: crate::recoil::Recoils,
+    /// How far each unit's running gear has run (WP11.11o).
+    gear: crate::gear_book::GearBook,
     /// The fog version the terrain and the minimap show (WP8.3, WP8.4): uploaded only when it changes.
     fog_applied: crate::fog_view::FogApplied,
     /// When the last snapshot that showed the sim behind its clock arrived:
@@ -815,6 +817,7 @@ impl Runner {
             ghosts,
             anims,
             recoils: crate::recoil::Recoils::embedded(),
+            gear: crate::gear_book::GearBook::with_switch(options.gear),
             terrain_photo: None,
             grade: look.0,
             light: look.1,
@@ -1138,6 +1141,7 @@ impl Runner {
             ghosts,
             anims,
             recoils,
+            gear: _,
             fog_applied,
             behind_seen,
             instancer,
@@ -1252,6 +1256,8 @@ impl Runner {
         self.ghosts = ghosts;
         self.anims = anims;
         self.recoils = recoils;
+        // A new game starts every wheel at phase 0 (WP11.11o).
+        self.gear.reset();
         self.fog_applied = fog_applied;
         self.behind_seen = behind_seen;
         self.instancer = instancer;
@@ -2868,6 +2874,46 @@ impl Runner {
         };
     }
 
+    /// The running gear of the vehicles (WP11.11o): once a sim tick the book takes the step of every unit
+    /// whose model has gear data (the metres it drove along its facing, the turn, whether it mines), and
+    /// the instancer is given the phases, which it interpolates with the frame's `alpha`. Before the
+    /// frame is built. A paused game shows the same tick, so nothing runs.
+    fn apply_gear(&mut self) {
+        let tick = self.snap.tick().0;
+        self.instancer.set_gear_max_lod(self.gear.look().max_lod);
+        if !self.gear.is_due(tick) {
+            return;
+        }
+        let instancer = &self.instancer;
+        let (snap, looks, look) = (&self.snap, &self.looks, self.gear.look().clone());
+        let steps = snap
+            .views()
+            .iter()
+            .enumerate()
+            .filter(|&(i, v)| {
+                v.has_stats && !snap.is_structure_at(i) && snap.view_shown(i) && {
+                    instancer.shape_has_gear(looks.shape_of(v))
+                }
+            })
+            .map(|(_, v)| {
+                let shape = looks.shape_of(v);
+                let name = looks.roster().and_then(|r| r.name_of(v.kind)).unwrap_or("");
+                let width = instancer.model_width(shape);
+                let motion =
+                    Motion::from_fixed(shape, 0, v.prev_pos, v.pos, v.prev_facing, v.facing);
+                crate::gear_book::GearStep::of(
+                    &motion,
+                    v.id.index(),
+                    v.id.generation(),
+                    look.gauge_m(name, width),
+                    snap.is_mining(v.id),
+                )
+            });
+        self.gear.advance(tick, steps);
+        self.instancer
+            .set_gear_phases(self.gear.phases().iter().copied());
+    }
+
     /// The barrels still sliding back from earlier shots are drawn this far back at `clock` (WP11.8b);
     /// the muzzle anchors the effects ask for follow them. Before the frame is built.
     fn apply_recoils(&mut self, clock: f64) {
@@ -3825,6 +3871,7 @@ impl App for Runner {
             });
             let cursor = cursor.filter(|_| !menu_open);
             let clock = self.anims.clock_at(self.snap.tick().0, alpha);
+            self.apply_gear();
             self.apply_recoils(clock);
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
@@ -4394,6 +4441,14 @@ fn load_roster(
     let defs = if options.vehicle_trial {
         vehicle_defs = crate::vehicle_trial::with_trial(defs);
         &vehicle_defs
+    } else {
+        defs
+    };
+    // `--gear-trial` (WP11.11o): the roles of `gear_trial.ron` are drawn with the test models that carry gear data.
+    let gear_defs;
+    let defs = if options.gear_trial {
+        gear_defs = crate::vehicle_trial::with_gear_trial(defs);
+        &gear_defs
     } else {
         defs
     };

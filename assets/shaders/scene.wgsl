@@ -208,9 +208,22 @@ fn dither_threshold(pixel: vec2<f32>) -> f32 {
     return (f32(rank) + 0.5) / 64.0;
 }
 
+// The instance's model matrix with the bottom row (0, 0, 0, 1) (WP11.11o). The `w` of the first three
+// columns carries the gear phases of the instance (see `vs_gear`); no other vertex stage may read them as
+// part of the matrix, so EVERY vertex entry point of this file builds its matrix here. For an instance
+// that has no phases the bottom row already is (0, 0, 0, 1) and this is the same matrix, bit for bit.
+fn instance_model(in: VertexIn) -> mat4x4<f32> {
+    return mat4x4<f32>(
+        vec4<f32>(in.model0.xyz, 0.0),
+        vec4<f32>(in.model1.xyz, 0.0),
+        vec4<f32>(in.model2.xyz, 0.0),
+        vec4<f32>(in.model3.xyz, 1.0),
+    );
+}
+
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
-    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    let model = instance_model(in);
     var out: VertexOut;
     // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
     out.clip = globals.view_proj * model * vec4<f32>(in.position, 1.0);
@@ -363,7 +376,7 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     // written here too). `out` is zero-initialised, so a varying left out is 0:
     // without `out.player` the team-masked texels of a skinned mesh go black
     // (pinned by skinning.rs `a_team_masked_texel_on_a_skinned_mesh_takes_the_player_colour`).
-    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    let model = instance_model(in);
     var out: VertexOut;
     // The same product as before WP11.11c (view_proj * model first), so the goldens keep their bits.
     out.clip = globals.view_proj * model * vec4<f32>(position, 1.0);
@@ -373,6 +386,78 @@ fn vs_skinned(in: VertexIn, skin: SkinIn) -> VertexOut {
     out.color = mix(in.material.rgb, team_colour, in.material.a);
     out.weight = in.color.a;
     out.uv = in.uv;
+    out.team = in.material.a;
+    out.player = team_colour;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Running gear (WP11.11o, docs/rules/gear_data.md, docs/rules/vehicle_look.md): entry point `vs_gear` of
+// the gear pipeline and of the sun shadow's gear caster; the fragment stage is `fs_main`'s. The vertex
+// buffer 3 holds six floats a vertex: (ax, ay, rate, wrap_m) and (kind, channel). The instance's phases
+// (metres driven by the left side, the right side and the aux channel) are the `w` of its first three
+// matrix columns. The CPU copy of this math is sf_render::gear::displace: keep the two in step.
+
+struct GearIn {
+    @location(13) axle: vec4<f32>,
+    @location(14) kind: vec2<f32>,
+};
+
+struct Geared {
+    position: vec3<f32>,
+    normal: vec3<f32>,
+    uv: vec2<f32>,
+};
+
+fn gear_apply(in: VertexIn, g: GearIn) -> Geared {
+    var out = Geared(in.position, in.normal, in.uv);
+    var phase = in.model2.w;
+    if (g.kind.y < 0.5) {
+        phase = in.model0.w;
+    } else if (g.kind.y < 1.5) {
+        phase = in.model1.w;
+    }
+    // Phase 0 (and kind 0) is the model as authored, exactly.
+    if (g.kind.x < 0.5 || phase == 0.0) {
+        return out;
+    }
+    let rate = g.axle.z;
+    let wrap = g.axle.w;
+    if (wrap > 0.0) {
+        phase = phase - wrap * floor(phase / wrap);
+    }
+    if (g.kind.x < 1.5) {
+        // Spin about the axle through (ax, ay), along Z: forward is clockwise seen from +Z.
+        var theta = -phase * rate;
+        if (wrap <= 0.0) {
+            theta = theta - 6.2831855 * floor(theta / 6.2831855 + 0.5);
+        }
+        let s = sin(theta);
+        let c = cos(theta);
+        let d = in.position.xy - g.axle.xy;
+        out.position = vec3<f32>(g.axle.x + c * d.x - s * d.y, g.axle.y + s * d.x + c * d.y, in.position.z);
+        out.normal = vec3<f32>(c * in.normal.x - s * in.normal.y, s * in.normal.x + c * in.normal.y, in.normal.z);
+    } else if (g.kind.x < 2.5) {
+        // Slide along the unit direction (ax, ay) by the phase.
+        out.position = vec3<f32>(in.position.xy + g.axle.xy * phase, in.position.z);
+    } else {
+        out.uv = vec2<f32>(in.uv.x + phase * rate, in.uv.y);
+    }
+    return out;
+}
+
+@vertex
+fn vs_gear(in: VertexIn, gear: GearIn) -> VertexOut {
+    let moved = gear_apply(in, gear);
+    let model = instance_model(in);
+    var out: VertexOut;
+    out.clip = globals.view_proj * model * vec4<f32>(moved.position, 1.0);
+    out.world = (model * vec4<f32>(moved.position, 1.0)).xyz;
+    out.normal = (model * vec4<f32>(moved.normal, 0.0)).xyz;
+    let team_colour = mute_team(in.color.rgb);
+    out.color = mix(in.material.rgb, team_colour, in.material.a);
+    out.weight = in.color.a;
+    out.uv = moved.uv;
     out.team = in.material.a;
     out.player = team_colour;
     return out;
@@ -426,7 +511,7 @@ fn wind_offset(world: vec3<f32>, weight: f32) -> vec3<f32> {
 
 @vertex
 fn vs_cutout(in: VertexIn, foliage: FoliageIn) -> CutoutOut {
-    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    let model = instance_model(in);
     var out: CutoutOut;
     // The model's world position, then the wind on top: the sway is in metres of the world, whatever
     // the instance's scale.

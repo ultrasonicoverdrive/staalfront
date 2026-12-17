@@ -60,6 +60,44 @@ pub struct RecoilTable {
     pub weapons: BTreeMap<String, Recoil>,
 }
 
+/// The track gauge of one unit, when it is not the default share of the model's width.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GaugeOverride {
+    /// Metres between the two track centre lines (what a pivot turn counter-rotates about): 0.5 to 6.
+    pub gauge_m: f32,
+}
+
+/// The running gear of vehicles (WP11.11o, `docs/rules/vehicle_look.md`): wheels, sprockets, idlers,
+/// rollers and track shoes turn by the distance the vehicle drives, the track band scrolls, and a
+/// harvester's scoop roller turns while it mines. Needs a model with gear data
+/// (`docs/rules/gear_data.md`); a model without it is drawn as it always was.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GearLook {
+    /// Off = every phase is 0 and the picture is the one before the package.
+    pub enabled: bool,
+    /// The coarsest level of detail that animates: 0, 1 or 2. A model at a coarser level stands still.
+    pub max_lod: u8,
+    /// How fast the gear runs compared with the ground (1 = no slip), `0.5..=2`.
+    pub slip: f32,
+    /// The track gauge of a unit not in `by_unit`, as a share of the model's width: `0.3..=1`.
+    pub default_gauge_share: f32,
+    /// Metres of the aux channel (the scoop roller) per second while a harvester mines: `0..=10`.
+    pub scoop_m_s: f32,
+    /// By unit id: the track gauge in metres.
+    pub by_unit: BTreeMap<String, GaugeOverride>,
+}
+
+impl GearLook {
+    /// The track gauge of unit `id` whose model is `width_m` wide, metres.
+    pub fn gauge_m(&self, id: &str, width_m: f32) -> f32 {
+        self.by_unit
+            .get(id)
+            .map_or(width_m * self.default_gauge_share, |g| g.gauge_m)
+    }
+}
+
 /// The file as written.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +106,8 @@ pub struct VehicleLook {
     pub pitch_deg: BTreeMap<String, f32>,
     /// What the barrel does after a shot.
     pub recoil: RecoilTable,
+    /// What the running gear does.
+    pub gear: GearLook,
 }
 
 impl VehicleLook {
@@ -96,6 +136,16 @@ impl VehicleLook {
             range(&at("back_s"), r.back_s, 0.01, 1.0)?;
             range(&at("return_s"), r.return_s, 0.05, 3.0)?;
         }
+        let g = &look.gear;
+        if g.max_lod > 2 {
+            return Err(format!("gear.max_lod must be 0 to 2, not {}", g.max_lod));
+        }
+        range("gear.slip", g.slip, 0.5, 2.0)?;
+        range("gear.default_gauge_share", g.default_gauge_share, 0.3, 1.0)?;
+        range("gear.scoop_m_s", g.scoop_m_s, 0.0, 10.0)?;
+        for (unit, o) in &g.by_unit {
+            range(&format!("gear.by_unit.{unit}.gauge_m"), o.gauge_m, 0.5, 6.0)?;
+        }
         Ok(look)
     }
 
@@ -116,6 +166,13 @@ impl VehicleLook {
             if defs.weapon(weapon).is_none() {
                 return Err(format!(
                     "{table} names the unknown weapon \"{weapon}\" (not in weapon_defs.ron)"
+                ));
+            }
+        }
+        for unit in self.gear.by_unit.keys() {
+            if defs.unit(unit).is_none() {
+                return Err(format!(
+                    "gear.by_unit names the unknown unit \"{unit}\" (not in unit_defs.ron)"
                 ));
             }
         }
@@ -182,6 +239,14 @@ mod tests {
         assert_eq!(w["anti_tank_gun"], r(0.30, 0.05, 0.50));
         assert_eq!(w["naval_cannon"], r(0.30, 0.06, 0.55));
         assert_eq!(w["howitzer"], r(0.50, 0.07, 0.90));
+        // The running gear (WP11.11o).
+        let g = &look.gear;
+        assert!(g.enabled);
+        assert_eq!(g.max_lod, 1);
+        assert_eq!(g.slip, 1.0);
+        assert_eq!(g.default_gauge_share, 0.8);
+        assert_eq!(g.scoop_m_s, 3.0);
+        assert_eq!(g.by_unit.len(), 0);
         // Weapons not listed: level, no recoil.
         assert_eq!(look.pitch_deg("cannon"), 0.0);
         assert!(look.recoil("rifle").is_none());
@@ -202,6 +267,27 @@ mod tests {
         assert!(err(bad("distance_m: 0.25", "distance_m: -0.1")).contains("cannon.distance_m"));
         assert!(err(bad("back_s: 0.05", "back_s: 0.0")).contains("back_s"));
         assert!(err(bad("return_s: 0.45", "return_s: 9.0")).contains("cannon.return_s"));
+        assert!(err(bad("max_lod: 1", "max_lod: 3")).contains("gear.max_lod"));
+        assert!(err(bad("slip: 1.0", "slip: 0.1")).contains("gear.slip"));
+        assert!(
+            err(bad("default_gauge_share: 0.8", "default_gauge_share: 1.5"))
+                .contains("gauge_share")
+        );
+        assert!(err(bad("scoop_m_s: 3.0", "scoop_m_s: -1.0")).contains("scoop_m_s"));
+        assert!(
+            err(bad(
+                "by_unit: {}",
+                "by_unit: {\"heavy_tank\": (gauge_m: 9.0)}"
+            ))
+            .contains("heavy_tank.gauge_m")
+        );
+        assert!(
+            bad(
+                "by_unit: {}",
+                "by_unit: {\"heavy_tank\": (gauge_m: 2.0, x: 1)}"
+            )
+            .is_err()
+        );
         assert!(bad("curve: Smooth", "curve: Wavy").is_err());
         assert!(bad("pitch_deg:", "pitch:").is_err());
         assert!(bad("distance_m: 0.25", "distance_m: 0.25, extra: 1").is_err());
@@ -211,6 +297,28 @@ mod tests {
             look.check_against(&UnitDefs::embedded())
                 .unwrap_err()
                 .contains("slingshot")
+        );
+    }
+
+    /// The gauge of a unit: its own number, or the share of the model's width; a unit that is not in
+    /// the file is refused against the definitions.
+    #[test]
+    fn the_gauge_is_the_unit_s_own_or_a_share_of_the_width() {
+        let mut look = VehicleLook::embedded();
+        assert_eq!(look.gear.gauge_m("heavy_tank", 4.0), 3.2);
+        look.gear
+            .by_unit
+            .insert("heavy_tank".into(), GaugeOverride { gauge_m: 2.5 });
+        assert_eq!(look.gear.gauge_m("heavy_tank", 4.0), 2.5);
+        assert_eq!(look.gear.gauge_m("light_tank", 4.0), 3.2);
+        look.check_against(&UnitDefs::embedded()).unwrap();
+        look.gear
+            .by_unit
+            .insert("hovercraft".into(), GaugeOverride { gauge_m: 2.5 });
+        assert!(
+            look.check_against(&UnitDefs::embedded())
+                .unwrap_err()
+                .contains("hovercraft")
         );
     }
 

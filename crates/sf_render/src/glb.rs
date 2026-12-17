@@ -531,6 +531,15 @@ pub fn load_glb(bytes: &[u8], axes: &AxisConvention) -> Result<LoadedModel, GlbE
                 level.parts.len()
             )));
         }
+        if level.parts.iter().any(|p| !p.mesh.gear.is_empty())
+            && (axes.front != Axis::PlusX || axes.up != Axis::PlusY)
+        {
+            return Err(GlbError::Unsupported(format!(
+                "gear data (TEXCOORD_1..3) in a file whose axes are front {:?}, up {:?}: gear data \
+                 is in engine axes (front +X, up +Y, axle +Z), so the file must be authored that way",
+                axes.front, axes.up
+            )));
+        }
         let mut level = level.convert(convert);
         for part in &mut level.parts {
             if !part.mesh.skin.is_empty() {
@@ -1296,6 +1305,14 @@ impl Level {
                 None => None,
                 Some(skin) => Some(read_vertex_skin(&prim, &reader, &skin, positions.len())?),
             };
+            // Running gear (WP11.11o): TEXCOORD_1..3, in the node's frame, moved into the part's.
+            let gear = read_gear(&prim, blob, positions.len(), &m, &part_name)?;
+            if gear.is_some() && (skin.is_some() || cutoff.is_some()) {
+                return Err(GlbError::Unsupported(format!(
+                    "part {part_name}: gear data (TEXCOORD_1..3) on a skinned or cutout \
+                     (alphaMode MASK) mesh; the running gear is rigid and opaque"
+                )));
+            }
             let out = &mut self.parts[at].mesh;
             // One base-colour texture per part (it is one mesh, one bind group). A part that has
             // one may also hold `team` primitives (the shader never textures team colour), but no
@@ -1357,6 +1374,12 @@ impl Level {
                 out.foliage = vec![[0.0; 2]; out.vertices.len()];
             }
             let cutout_part = cutoff.is_some() || !out.foliage.is_empty();
+            // The vertices already in the part (and later ones of a primitive without data) stand still.
+            // (A first primitive with gear data finds the part empty: `gear_part` is then true on `gear` alone.)
+            if gear.is_some() && out.gear.is_empty() {
+                out.gear = vec![crate::gear::NONE; out.vertices.len()];
+            }
+            let gear_part = gear.is_some() || !out.gear.is_empty();
             let textured_part = out.texture.is_some();
             let base = out.vertices.len() as u32;
             for (i, (p, n)) in positions.iter().zip(&normals).enumerate() {
@@ -1387,6 +1410,10 @@ impl Level {
                         (Some(w), Some(c)) => [w[i], c],
                         _ => [0.0; 2],
                     });
+                }
+                if gear_part {
+                    out.gear
+                        .push(gear.as_ref().map_or(crate::gear::NONE, |g| g[i]));
                 }
                 if let Some(skin) = &skin {
                     out.skin.push(skin[i]);
@@ -1425,6 +1452,14 @@ impl Level {
                 .into_iter()
                 .map(|mut p| {
                     p.rest = s * p.rest * s_inv;
+                    // Gear data follows the metres of the file (the rotation was checked to be none).
+                    if !p.mesh.gear.is_empty()
+                        && let Some(frame) = GearFrame::of(&s)
+                    {
+                        for g in &mut p.mesh.gear {
+                            *g = frame.map(g);
+                        }
+                    }
                     for v in &mut p.mesh.vertices {
                         v.position = s.transform_point3(Vec3::from(v.position)).to_array();
                         v.normal = (rot * Vec3::from(v.normal)).to_array();
@@ -1439,6 +1474,134 @@ impl Level {
 /// Default switch sizes between the levels of a glTF chain, in pixels (the
 /// test pack's `screenPixelMin`, the same as `units.ron`).
 pub const DEFAULT_SWITCH_PX: [f32; MAX_LODS - 1] = [60.0, 30.0, 15.0];
+
+/// The part of a transform that matters to gear data (WP11.11o): a transform that keeps the axle along
+/// `Z` and the `XY` plane, with the same scale on both axes. Gear data lives in that plane, so any other
+/// transform (a node turned about `X` or `Y`, a shear) has no honest meaning for it and is refused.
+#[derive(Clone, Copy)]
+struct GearFrame {
+    m: Mat4,
+    /// Scale of the `XY` plane.
+    scale: f32,
+    /// Whether the plane is mirrored (the wheels would turn the other way).
+    mirrored: bool,
+}
+
+impl GearFrame {
+    fn of(m: &Mat4) -> Option<GearFrame> {
+        let (x, y, z) = (m.x_axis, m.y_axis, m.z_axis);
+        let scale = x.truncate().truncate().length();
+        let tol = 1e-4 * scale.max(1e-6);
+        let plane = x.z.abs() <= tol && y.z.abs() <= tol && z.x.abs() <= tol && z.y.abs() <= tol;
+        let uniform = (y.truncate().truncate().length() - scale).abs() <= tol
+            && (x.x * y.x + x.y * y.y).abs() <= tol * scale.max(1.0);
+        (scale > 0.0 && plane && uniform).then(|| GearFrame {
+            m: *m,
+            scale,
+            mirrored: x.x * y.y - x.y * y.x < 0.0,
+        })
+    }
+
+    /// The gear vertex `g` of the frame's source, in its target.
+    fn map(&self, g: &crate::gear::GearVertex) -> crate::gear::GearVertex {
+        let [ax, ay, rate, wrap, kind, channel] = *g;
+        let at = |x: f32, y: f32| self.m.transform_point3(Vec3::new(x, y, 0.0));
+        let along = |x: f32, y: f32| self.m.transform_vector3(Vec3::new(x, y, 0.0));
+        match kind as u32 {
+            1 => {
+                let c = at(ax, ay);
+                let rate = rate / self.scale;
+                let rate = if self.mirrored { -rate } else { rate };
+                [c.x, c.y, rate, wrap * self.scale, kind, channel]
+            }
+            2 => {
+                let d = along(ax, ay).truncate().normalize_or_zero();
+                [d.x, d.y, rate, wrap * self.scale, kind, channel]
+            }
+            3 => [ax, ay, rate / self.scale, wrap * self.scale, kind, channel],
+            _ => crate::gear::NONE,
+        }
+    }
+}
+
+/// The gear data of a primitive (WP11.11o, `docs/rules/gear_data.md`): `TEXCOORD_1` = axle centre or
+/// slide direction `(ax, ay)`, `TEXCOORD_2` = `(rate, wrap_m)`, `TEXCOORD_3` = `(kind, channel)`; all
+/// three or none. Checked per vertex and moved into the part's frame by `m`. `None` without them.
+fn read_gear(
+    prim: &gltf::Primitive<'_>,
+    blob: Option<&[u8]>,
+    count: usize,
+    m: &Mat4,
+    part: &str,
+) -> Result<Option<Vec<crate::gear::GearVertex>>, GlbError> {
+    let reader = prim.reader(|buffer| match buffer.source() {
+        gltf::buffer::Source::Bin => blob,
+        gltf::buffer::Source::Uri(_) => None,
+    });
+    let sets: Vec<Option<Vec<[f32; 2]>>> = (1..=3)
+        .map(|set| reader.read_tex_coords(set).map(|c| c.into_f32().collect()))
+        .collect();
+    if sets.iter().all(Option::is_none) {
+        return Ok(None);
+    }
+    let (Some(a), Some(b), Some(c)) = (&sets[0], &sets[1], &sets[2]) else {
+        return Err(GlbError::Invalid(format!(
+            "part {part}: gear data needs TEXCOORD_1, TEXCOORD_2 and TEXCOORD_3 together"
+        )));
+    };
+    if [a.len(), b.len(), c.len()].iter().any(|&n| n != count) {
+        return Err(GlbError::Invalid(format!(
+            "part {part}: a gear set and POSITION have different counts"
+        )));
+    }
+    let frame = GearFrame::of(m).ok_or_else(|| {
+        GlbError::Unsupported(format!(
+            "part {part}: gear data on a node whose transform turns the axle (only a move, a \
+             turn about Z, a uniform scale and a mirror across Z keep it)"
+        ))
+    })?;
+    let bad = |i: usize, why: &str| {
+        GlbError::Invalid(format!("part {part}: gear data of vertex {i}: {why}"))
+    };
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let ([ax, ay], [rate, wrap], [kind, channel]) = (a[i], b[i], c[i]);
+        if ![ax, ay, rate, wrap, kind, channel]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Err(bad(i, "not finite"));
+        }
+        if kind != kind.round() || !(0.0..=3.0).contains(&kind) {
+            return Err(bad(i, &format!("kind {kind} is not 0, 1, 2 or 3")));
+        }
+        if kind == 0.0 {
+            out.push(crate::gear::NONE);
+            continue;
+        }
+        if channel != channel.round() || !(0.0..=2.0).contains(&channel) {
+            return Err(bad(i, &format!("channel {channel} is not 0, 1 or 2")));
+        }
+        if rate.abs() > 1000.0 || !(0.0..=1000.0).contains(&wrap) {
+            return Err(bad(i, "rate beyond +-1000 or wrap_m outside 0 to 1000"));
+        }
+        match kind as u32 {
+            1 if rate == 0.0 => return Err(bad(i, "a spin needs a rate (1 / radius) above 0")),
+            2 => {
+                if ((ax * ax + ay * ay).sqrt() - 1.0).abs() > 1e-3 {
+                    return Err(bad(i, "a slide needs a unit direction (ax, ay)"));
+                }
+                if wrap <= 0.0 {
+                    return Err(bad(i, "a slide needs wrap_m (the pitch) above 0"));
+                }
+            }
+            3 if rate == 0.0 => return Err(bad(i, "a scroll needs a rate (u per metre)")),
+            _ => {}
+        }
+        out.push(frame.map(&[ax, ay, rate, wrap, kind, channel]));
+    }
+    Ok(Some(out))
+}
 
 /// Whether the primitive's `COLOR_0` accessor has an alpha channel (`VEC4`).
 fn prim_colors_have_alpha(prim: &gltf::Primitive<'_>) -> bool {
@@ -1660,10 +1823,20 @@ pub mod writer {
 
     /// The `.glb` bytes of `scene`.
     pub fn write(scene: &Scene) -> Vec<u8> {
+        write_with_gear(scene, &[])
+    }
+
+    /// The `.glb` bytes of `scene` with gear data (WP11.11o, `docs/rules/gear_data.md`): for each
+    /// `(node, vertices)` the node's primitive also gets `TEXCOORD_1` = `(ax, ay)`, `TEXCOORD_2` =
+    /// `(rate, wrap_m)` and `TEXCOORD_3` = `(kind, channel)`, one entry per vertex.
+    pub fn write_with_gear(
+        scene: &Scene,
+        gear: &[(usize, Vec<crate::gear::GearVertex>)],
+    ) -> Vec<u8> {
         let mut bin: Vec<u8> = Vec::new();
         let (mut views, mut accessors, mut meshes) = (Vec::new(), Vec::new(), Vec::new());
         let mut nodes_json = Vec::new();
-        for node in &scene.nodes {
+        for (node_index, node) in scene.nodes.iter().enumerate() {
             let mut members = vec![format!("\"name\":\"{}\"", node.name)];
             if let Some(m) = node.matrix {
                 members.push(format!("\"matrix\":[{}]", list(m.map(f))));
@@ -1765,6 +1938,26 @@ pub mod writer {
                         uvs.len()
                     ));
                     attr.push(format!("\"TEXCOORD_0\":{}", accessors.len() - 1));
+                }
+                if let Some((_, g)) = gear.iter().find(|(n, _)| *n == node_index) {
+                    for set in 0..3 {
+                        let offset = bin.len();
+                        for v in g {
+                            for x in &v[set * 2..set * 2 + 2] {
+                                bin.extend_from_slice(&x.to_le_bytes());
+                            }
+                        }
+                        views.push(format!(
+                            "{{\"buffer\":0,\"byteOffset\":{offset},\"byteLength\":{}}}",
+                            g.len() * 8
+                        ));
+                        accessors.push(format!(
+                            "{{\"bufferView\":{},\"componentType\":5126,\"count\":{},\"type\":\"VEC2\"}}",
+                            views.len() - 1,
+                            g.len()
+                        ));
+                        attr.push(format!("\"TEXCOORD_{}\":{}", set + 1, accessors.len() - 1));
+                    }
                 }
                 let offset = bin.len();
                 for i in &p.indices {

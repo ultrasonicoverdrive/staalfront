@@ -247,6 +247,18 @@ impl Motion {
         (self.pos[0] - self.prev[0]).hypot(self.pos[1] - self.prev[1])
     }
 
+    /// What the running gear needs of the last tick (WP11.11o): the metres the unit drove along its
+    /// facing (negative = backwards; the facing in the middle of the tick) and the turn it made in
+    /// radians (positive = to the right, the sense of the facings: `+x` towards `+z`).
+    pub fn gear_step(&self) -> (f32, f32) {
+        let turn_steps =
+            f32::from(Facing::new(self.prev_facing).signed_diff(Facing::new(self.facing)));
+        let mid = (f32::from(self.prev_facing) + 0.5 * turn_steps) * (TAU / 256.0);
+        let (s, c) = mid.sin_cos();
+        let (dx, dz) = (self.pos[0] - self.prev[0], self.pos[1] - self.prev[1]);
+        (dx * c + dz * s, turn_steps * (TAU / 256.0))
+    }
+
     /// The same motion with the unit standing where it ended the tick: no movement and no turn over
     /// it, no turret. Where a unit that was destroyed lies down (WP11.7e-2).
     pub fn standing(&self) -> Motion {
@@ -501,6 +513,30 @@ struct Drawn {
     icon_index: u32,
 }
 
+/// The running-gear phases of one unit (WP11.11o): metres driven by its left side, its right side and
+/// its aux channel (the scoop roller) at the end of the previous and of the current tick, in the
+/// world's metres. The instancer interpolates them with the frame's `alpha` like the position, and
+/// writes them into the instances of the unit's meshes that carry gear data
+/// ([`ModelSet::mesh_has_gear`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GearPhase {
+    /// The unit's slot ([`UnitId::index`]).
+    pub slot: u32,
+    pub prev: [f32; 3],
+    pub cur: [f32; 3],
+}
+
+impl GearPhase {
+    /// The phases at fraction `alpha` (clamped to `0..=1`) of the way from the previous to the current
+    /// tick, divided by `scale` (the model's drawn size along its facing: a model drawn twice as large
+    /// turns its wheels half as fast, or they would slip on the ground).
+    pub fn at(&self, alpha: f32, scale: f32) -> [f32; 3] {
+        let a = alpha.clamp(0.0, 1.0);
+        let k = if scale > 0.0 { 1.0 / scale } else { 0.0 };
+        std::array::from_fn(|i| (self.prev[i] * (1.0 - a) + self.cur[i] * a) * k)
+    }
+}
+
 /// A unit of the last frame as it was drawn, for the selection feedback
 /// (WP3.3): where it stands, how it is turned and the box of its model.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -561,6 +597,11 @@ pub struct Instancer {
     /// How far the barrels of some units have slid back this frame, by slot (WP11.8b), sorted by slot.
     /// Empty unless the caller sets it ([`Instancer::set_recoils`]).
     recoils: Vec<(u32, f32)>,
+    /// The gear phases of the units that have any (WP11.11o), ascending by slot. Empty unless the caller
+    /// sets it ([`Instancer::set_gear_phases`]): then every instance has the bottom row (0, 0, 0, 1).
+    gear_phases: Vec<GearPhase>,
+    /// The coarsest level of detail whose meshes get their phases (the rest stands still).
+    gear_max_lod: u8,
     /// The slots of `motions` rise strictly from first to last (true for the game's entities followed by
     /// its wrecks), so [`Instancer::anchor_world`] can search them by halving.
     slots_ascending: bool,
@@ -701,6 +742,8 @@ impl Instancer {
             visible_tiles: Vec::new(),
             aim: None,
             recoils: Vec::new(),
+            gear_phases: Vec::new(),
+            gear_max_lod: (MAX_LODS - 1) as u8,
             slots_ascending: true,
             shadow_look: sf_data::shadow_look::ShadowLook::embedded(),
             shadows: Vec::new(),
@@ -745,12 +788,77 @@ impl Instancer {
         );
     }
 
+    /// Whether any mesh of the model of `shape` (at any level) carries running gear (WP11.11o): the game
+    /// keeps phases for these shapes only.
+    pub fn shape_has_gear(&self, shape: u8) -> bool {
+        self.models
+            .model(shape)
+            .meshes()
+            .any(|mesh| self.models.mesh_has_gear(mesh))
+    }
+
+    /// How wide (across its facing) the model of `shape` is, metres, as the picture scales it:
+    /// the bounds of the model, or the shape's own size for a placeholder. The track gauge of the
+    /// running gear is a share of it.
+    pub fn model_width(&self, shape: u8) -> f32 {
+        self.geom(shape).size[2]
+    }
+
     /// Whether the model of the unit in `slot` has an anchor whose name starts with `prefix`: a count
     /// over the model's few anchors and no pose work, so a caller can ask before
     /// [`Instancer::anchor_world`]. `false` when there is no such unit this tick.
     pub fn has_anchor(&self, slot: u32, prefix: &str) -> bool {
         self.motion_at_slot(slot)
             .is_some_and(|m| self.models.model(m.shape).anchor_count(prefix) > 0)
+    }
+
+    /// The running-gear phases of the units that have any this frame (WP11.11o), in ascending slot
+    /// order. A unit not listed has phase 0 everywhere (its gear stands as authored). Replaces the
+    /// previous list; give an empty one to stop all gear.
+    pub fn set_gear_phases(&mut self, phases: impl IntoIterator<Item = GearPhase>) {
+        self.gear_phases.clear();
+        self.gear_phases.extend(phases);
+        debug_assert!(
+            self.gear_phases.windows(2).all(|w| w[0].slot < w[1].slot),
+            "gear phases must be in ascending slot order"
+        );
+    }
+
+    /// The coarsest level of detail (0 = finest) whose gear moves; a unit drawn coarser stands still.
+    /// Default: every level.
+    pub fn set_gear_max_lod(&mut self, level: u8) {
+        self.gear_max_lod = level;
+    }
+
+    /// The phases of the unit in `slot` at `alpha`, in model metres; zero if it has none.
+    fn gear_of(&self, slot: u32, alpha: f32, scale: f32) -> [f32; 3] {
+        match self.gear_phases.binary_search_by_key(&slot, |g| g.slot) {
+            Ok(i) => self.gear_phases[i].at(alpha, scale),
+            Err(_) => [0.0; 3],
+        }
+    }
+
+    /// `model` with the unit's gear phases in the `w` of its first three columns, when `mesh` carries
+    /// gear data and the level is not too coarse ([`Instancer::set_gear_max_lod`]).
+    fn with_gear(
+        &self,
+        mut model: [[f32; 4]; 4],
+        mesh: MeshId,
+        level: u8,
+        slot: u32,
+        alpha: f32,
+        scale: f32,
+    ) -> [[f32; 4]; 4] {
+        if !self.gear_phases.is_empty()
+            && level <= self.gear_max_lod
+            && self.models.mesh_has_gear(mesh)
+        {
+            let p = self.gear_of(slot, alpha, scale);
+            model[0][3] = p[0];
+            model[1][3] = p[1];
+            model[2][3] = p[2];
+        }
+        model
     }
 
     /// The recoil of the unit in `slot` ([`Instancer::set_recoils`]), metres; 0 if it has none.
@@ -1195,20 +1303,18 @@ impl Instancer {
                     // The alpha is the model weight (1 in play, below 1 only for the
                     // debug display): the fragment shader keeps that share of the pixels.
                     let color = [r, g, b, weight];
-                    let unit = model_matrix(
-                        x,
-                        y,
-                        z,
-                        steps,
-                        scaled(geom.scale, view.scale_for(m.structure)),
-                    );
+                    let drawn_size = scaled(geom.scale, view.scale_for(m.structure));
+                    let unit = model_matrix(x, y, z, steps, drawn_size);
+                    let slot = m.id.index();
                     let parts = chain.parts(level);
                     if parts.is_empty() {
                         let mesh = chain.level(level).mesh;
+                        let model =
+                            self.with_gear(unit, mesh, level, slot, view.alpha, drawn_size[0]);
                         let list = &mut self.lists[mesh.index()];
                         drawn.model_mesh = mesh.0;
                         drawn.model_index = list.len() as u32;
-                        list.push(Instance { model: unit, color });
+                        list.push(Instance { model, color });
                         stats.part_instances += 1;
                         if self.any_skinned {
                             stats.animated += u32::from(push_anim(
@@ -1232,12 +1338,17 @@ impl Instancer {
                             if i > 0 && self.models.mesh_triangles(part.mesh) == 0 {
                                 continue;
                             }
+                            let model = self.with_gear(
+                                world[i].to_cols_array_2d(),
+                                part.mesh,
+                                level,
+                                slot,
+                                view.alpha,
+                                drawn_size[0],
+                            );
                             let list = &mut self.lists[part.mesh.index()];
                             let at = (part.mesh.0, list.len() as u32);
-                            list.push(Instance {
-                                model: world[i].to_cols_array_2d(),
-                                color,
-                            });
+                            list.push(Instance { model, color });
                             if self.any_skinned {
                                 stats.animated += u32::from(push_anim(
                                     &self.skin_clips,
@@ -1719,6 +1830,10 @@ mod frame_tests;
 /// glTF models in the instancer (WP1.10).
 #[cfg(test)]
 mod glb_tests;
+
+/// The running-gear phases in the instances (WP11.11o).
+#[cfg(test)]
+mod gear_tests;
 
 #[cfg(test)]
 mod tests {

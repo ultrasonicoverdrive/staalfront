@@ -512,6 +512,8 @@ pub struct ModelSet {
     extra: Vec<MeshData>,
     /// Triangles of every mesh, built-in kinds first.
     triangles: Vec<u32>,
+    /// Whether each mesh carries running gear (WP11.11o), built-in kinds first.
+    gear: Vec<bool>,
     models: Vec<ModelLods>,
 }
 
@@ -537,10 +539,14 @@ impl ModelSet {
             .into_iter()
             .chain(extra.iter().map(MeshData::triangle_count))
             .collect();
+        let gear = std::iter::repeat_n(false, BUILTIN_MESHES)
+            .chain(extra.iter().map(MeshData::has_gear))
+            .collect();
         Ok(Self {
             revision: NEXT_REVISION.fetch_add(1, Ordering::Relaxed),
             extra,
             triangles,
+            gear,
             models,
         })
     }
@@ -640,6 +646,12 @@ impl ModelSet {
 
     pub fn mesh_triangles(&self, mesh: MeshId) -> u32 {
         self.triangles.get(mesh.index()).copied().unwrap_or(0)
+    }
+
+    /// Whether `mesh` carries running gear (WP11.11o): the instancer then writes the unit's phases into
+    /// its instances.
+    pub fn mesh_has_gear(&self, mesh: MeshId) -> bool {
+        self.gear.get(mesh.index()).copied().unwrap_or(false)
     }
 
     /// The chain of a shape (index wraps around as in `Style::shape`).

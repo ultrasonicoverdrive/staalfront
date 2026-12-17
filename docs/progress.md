@@ -4540,3 +4540,12 @@ Status: built, in review (stacked on WP11.11g). Rules, the glb convention, mutat
 * Painter (separate PR on #237): `paint_named_with_detail` and a test asset on the v6 heavy tank; shipped `set_v6` files unchanged.
 * Cost: scene pass about 0.004 to 0.007 ms (under 1 %) more, 3 alternating runs each on a flight that barely shows detail pixels; worst case not measured. VRAM equals the base image per detail model.
 * Gaps: no cutout or team-material detail; the generators do not write the image yet; dusk sun clips in the LUT.
+
+### WP11.11o notes: vehicle part animation (17-12-2026)
+
+Status: built, in review (stacked on WP11.11h). Rules, the glb convention (`docs/rules/gear_data.md`), mutations, measured cost and gaps are in `docs/rules/vehicle_look.md` (section "Running gear").
+
+* A model may carry per-vertex gear data (`TEXCOORD_1..3`: axle, rate, wrap, kind spin/slide/scroll, channel left/right/aux). A separate vertex stage (`vs_gear`, gear pipeline and sun-shadow caster) spins wheels, sprockets and idlers, slides and wraps track shoes, scrolls the band texture and spins an aux roller; the per-unit phases ride in the unused bottom row of the instance matrix. A model without gear data draws bit for bit as before. The presentation (`gear_book.rs`) derives the phases from unit motion (including the sides running opposite in a turn on the spot) and the aux roller from `HarvestStage::Mining`; `sf_sim` is untouched.
+* `--gear on|off`, `--gear-trial` (dev look entry: roles of `gear_trial.ron` drawn with the test tank and truck of `assets/testpack_gear/`, written by `cargo run -p sf_render --example gear_probe`); numbers in the `gear` section of `vehicle_look.ron`. New golden `gear_256.png`; no earlier golden moved.
+* Cost: the bench view holds few vehicles; gear on vs off differed by 0.001 ms in the scene pass (inside the spread); VRAM 24 B per gear vertex (tank 80 KB). Not a worst-case measurement.
+* Gaps: no shipped model carries gear data yet (the v6 generator does not write it; another work package edits those files); frames that skip sim ticks lose phase; no shoe arcs; no still-frame proof of recoil beyond WP11.8b's tests.

@@ -97,6 +97,9 @@ struct GpuMesh {
     /// Cutout foliage (WP11.11g): the per-vertex `[sway weight, alpha cutoff]` buffer (vertex buffer 3
     /// of the cutout pipeline). `None` = an ordinary mesh.
     foliage: Option<wgpu::Buffer>,
+    /// Running gear (WP11.11o): the per-vertex `[ax, ay, rate, wrap_m, kind, channel]` buffer (vertex
+    /// buffer 3 of the gear pipeline). `None` = a mesh that stands still, drawn by the rigid pipeline.
+    gear: Option<wgpu::Buffer>,
 }
 
 /// What an extra pass drawn on top of the scene needs: the device and queue,
@@ -244,6 +247,8 @@ pub struct Renderer {
     /// baked animation as group 2 and two more vertex buffers.
     skinned_layout: wgpu::PipelineLayout,
     skinned_pipeline: wgpu::RenderPipeline,
+    /// The running gear's pipeline (WP11.11o): `vs_gear` and `fs_main`, the rigid pipeline's state.
+    gear_pipeline: wgpu::RenderPipeline,
     /// The cutout foliage's pipeline (WP11.11g): the same shader file, entry `vs_cutout` and
     /// `fs_cutout` (or `fs_cutout_a2c` with alpha to coverage), two-sided, with the per-vertex sway and
     /// cutoff as vertex buffer 3. The layout is the rigid pipeline's.
@@ -647,6 +652,9 @@ impl Renderer {
             1,
         )
         .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (skinned) is invalid: {e}"));
+        let gear_pipeline =
+            build_gear_pipeline(device, &pipeline_layout, EMBEDDED_SHADER, HDR_FORMAT, 1)
+                .unwrap_or_else(|e| panic!("embedded shader scene.wgsl (gear) is invalid: {e}"));
         let foliage_look = sf_data::foliage_look::FoliageLook::embedded();
         let surface_look = sf_data::surface_look::SurfaceLook::embedded();
         materials.set_detail_enabled(surface_look.enabled);
@@ -831,6 +839,7 @@ impl Renderer {
             pipeline,
             skinned_layout,
             skinned_pipeline,
+            gear_pipeline,
             cutout_pipeline,
             foliage_look,
             surface_look,
@@ -1159,9 +1168,17 @@ impl Renderer {
             self.samples,
             self.foliage_look.cutout.alpha_to_coverage,
         )?;
+        let gear = build_gear_pipeline(
+            &self.gpu.device,
+            &self.pipeline_layout,
+            wgsl,
+            HDR_FORMAT,
+            self.samples,
+        )?;
         self.pipeline = pipeline;
         self.skinned_pipeline = skinned;
         self.cutout_pipeline = cutout;
+        self.gear_pipeline = gear;
         self.scene_wgsl = wgsl.to_string();
         Ok(())
     }
@@ -1242,13 +1259,21 @@ impl Renderer {
                     samples,
                     self.foliage_look.cutout.alpha_to_coverage,
                 )?,
+                build_gear_pipeline(
+                    device,
+                    &self.pipeline_layout,
+                    &self.scene_wgsl,
+                    HDR_FORMAT,
+                    samples,
+                )?,
             ))
         })();
         match rebuilt {
-            Ok((pipeline, skinned, effect, shadow, cutout)) => {
+            Ok((pipeline, skinned, effect, shadow, cutout, gear)) => {
                 self.pipeline = pipeline;
                 self.skinned_pipeline = skinned;
                 self.cutout_pipeline = cutout;
+                self.gear_pipeline = gear;
                 self.effect_pipeline = effect;
                 self.shadow_pipeline = shadow;
             }
@@ -2030,6 +2055,13 @@ impl Renderer {
             &cutout_vertex_buffers(),
             map,
         );
+        let gear = crate::sun_shadow::build_gear_caster(
+            device,
+            &rigid_layout,
+            &module,
+            &gear_vertex_buffers(),
+            map,
+        );
         crate::sun_shadow::SunShadowGpu {
             size: map.size,
             view,
@@ -2039,6 +2071,7 @@ impl Renderer {
             rigid,
             skinned,
             cutout,
+            gear,
         }
     }
 
@@ -2528,7 +2561,11 @@ impl Renderer {
             let mesh = &self.meshes[index];
             // An empty mesh (a glTF part that is only a frame) cannot be bound. Skinned meshes
             // come after, in their own pipeline.
-            if mesh.index_count == 0 || mesh.skin.is_some() || mesh.foliage.is_some() {
+            if mesh.index_count == 0
+                || mesh.skin.is_some()
+                || mesh.foliage.is_some()
+                || mesh.gear.is_some()
+            {
                 continue;
             }
             if mesh.material != bound_material {
@@ -2585,6 +2622,43 @@ impl Renderer {
             pass.set_vertex_buffer(4, anim.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::Skinned, 0..mesh.index_count, 0..slot.count);
+        }
+        // Running gear (WP11.11o): its own pipeline (the vertex stage moves the wheels, shoes and band by the
+        // instance's phases), one draw call per mesh, the rigid state otherwise.
+        let mut gear_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let Some(gear) = &mesh.gear else {
+                continue;
+            };
+            if mesh.index_count == 0 {
+                continue;
+            }
+            if !gear_bound {
+                pass.set_pipeline(&self.gear_pipeline);
+                pass.set_bind_group(0, &self.bind_group);
+                pass.set_bind_group(1, &self.materials.groups[bound_material]);
+                gear_bound = true;
+            }
+            if mesh.material != bound_material {
+                pass.set_bind_group(1, &self.materials.groups[mesh.material]);
+                bound_material = mesh.material;
+            }
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(
+                2,
+                mesh.uvs
+                    .as_ref()
+                    .unwrap_or(&self.materials.zero_uvs)
+                    .slice(..),
+            );
+            pass.set_vertex_buffer(3, gear.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::Units, 0..mesh.index_count, 0..slot.count);
         }
         // Cutout foliage (WP11.11g): its own pipeline (alpha test, both faces, wind), one draw call per
         // mesh. Depth-tested and depth-writing like the rest, so no sorting.
@@ -2759,7 +2833,11 @@ impl Renderer {
                 continue;
             };
             let mesh = &self.meshes[index];
-            if mesh.index_count == 0 || mesh.skin.is_some() || mesh.foliage.is_some() {
+            if mesh.index_count == 0
+                || mesh.skin.is_some()
+                || mesh.foliage.is_some()
+                || mesh.gear.is_some()
+            {
                 continue;
             }
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -2792,6 +2870,32 @@ impl Renderer {
             pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
             pass.set_vertex_buffer(3, skin.slice(..));
             pass.set_vertex_buffer(4, anim.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
+        }
+        // Running gear (WP11.11o): the same vertex stage as the scene's, so the shadow of a turning wheel is
+        // the wheel's.
+        let mut gear_bound = false;
+        for (index, slot) in self.dynamic.iter().enumerate() {
+            let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
+                continue;
+            };
+            let mesh = &self.meshes[index];
+            let Some(gear) = &mesh.gear else {
+                continue;
+            };
+            if mesh.index_count == 0 {
+                continue;
+            }
+            if !gear_bound {
+                pass.set_pipeline(&sun.gear);
+                pass.set_bind_group(0, &sun.light_bind_group);
+                gear_bound = true;
+            }
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(2, uv_slice(mesh, zero_uvs));
+            pass.set_vertex_buffer(3, gear.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw(DrawGroup::SunShadow, 0..mesh.index_count, 0..slot.count);
         }
@@ -3154,11 +3258,20 @@ fn upload_mesh(
             usage: wgpu::BufferUsages::VERTEX,
         })
     });
+    // Running gear (WP11.11o): six floats a vertex, or none.
+    let gear = data.has_gear().then(|| {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("mesh gear"),
+            contents: bytemuck::cast_slice(&data.gear),
+            usage: wgpu::BufferUsages::VERTEX,
+        })
+    });
     GpuMesh {
         uvs,
         material,
         skin: None,
         foliage,
+        gear,
         vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("mesh vertices"),
             contents: bytemuck::cast_slice(&data.vertices),
@@ -3359,6 +3472,23 @@ const FOLIAGE_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayo
     attributes: &FOLIAGE_ATTRS,
 };
 
+/// The per-vertex running gear (WP11.11o): `(ax, ay, rate, wrap_m)` and `(kind, channel)`, a vertex buffer
+/// of its own (slot 3, locations 13 and 14), so [`Vertex`] stays 40 bytes for every other user of it.
+const GEAR_ATTRS: [wgpu::VertexAttribute; 2] =
+    wgpu::vertex_attr_array![13 => Float32x4, 14 => Float32x2];
+const GEAR_LAYOUT: wgpu::VertexBufferLayout<'static> = wgpu::VertexBufferLayout {
+    array_stride: 24,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &GEAR_ATTRS,
+};
+
+/// The vertex buffers of the gear entry points: mesh, instance, uv, gear.
+fn gear_vertex_buffers() -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
+    let mut out = scene_vertex_buffers(false);
+    out.push(Some(GEAR_LAYOUT));
+    out
+}
+
 /// The vertex buffers of the cutout entry points: mesh, instance, uv, foliage.
 fn cutout_vertex_buffers() -> Vec<Option<wgpu::VertexBufferLayout<'static>>> {
     let mut out = scene_vertex_buffers(false);
@@ -3436,6 +3566,26 @@ fn build_cutout_pipeline(
     }
 }
 
+/// The running gear pipeline (WP11.11o): `vs_gear` with the rigid pipeline's fragment stage and state.
+/// Errors come back like [`build_pipeline`]'s.
+fn build_gear_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+    samples: u32,
+) -> Result<wgpu::RenderPipeline, String> {
+    build_pipeline_of(device, layout, wgsl, format, PipelineKind::Gear, samples)
+}
+
+/// Which vertex stage and buffers a scene pipeline has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PipelineKind {
+    Rigid,
+    Skinned,
+    Gear,
+}
+
 /// Compile `wgsl` and build the scene pipeline. Validation errors (WGSL
 /// syntax, types, binding mismatches) come back as `Err` instead of
 /// aborting, so a hot-reload typo cannot crash the game.
@@ -3447,6 +3597,23 @@ fn build_pipeline(
     skinned: bool,
     samples: u32,
 ) -> Result<wgpu::RenderPipeline, String> {
+    let kind = if skinned {
+        PipelineKind::Skinned
+    } else {
+        PipelineKind::Rigid
+    };
+    build_pipeline_of(device, layout, wgsl, format, kind, samples)
+}
+
+fn build_pipeline_of(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+    kind: PipelineKind,
+    samples: u32,
+) -> Result<wgpu::RenderPipeline, String> {
+    let gear = gear_vertex_buffers();
     let mesh_layout = wgpu::VertexBufferLayout {
         array_stride: std::mem::size_of::<Vertex>() as u64,
         step_mode: wgpu::VertexStepMode::Vertex,
@@ -3470,17 +3637,25 @@ fn build_pipeline(
         source: wgpu::ShaderSource::Wgsl(wgsl.into()),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(if skinned {
-            "skinned pipeline"
-        } else {
-            "scene pipeline"
+        label: Some(match kind {
+            PipelineKind::Skinned => "skinned pipeline",
+            PipelineKind::Gear => "gear pipeline",
+            PipelineKind::Rigid => "scene pipeline",
         }),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &module,
-            entry_point: Some(if skinned { "vs_skinned" } else { "vs_main" }),
+            entry_point: Some(match kind {
+                PipelineKind::Skinned => "vs_skinned",
+                PipelineKind::Gear => "vs_gear",
+                PipelineKind::Rigid => "vs_main",
+            }),
             compilation_options: Default::default(),
-            buffers: if skinned { &with_skin[..] } else { &rigid[..] },
+            buffers: match kind {
+                PipelineKind::Skinned => &with_skin[..],
+                PipelineKind::Gear => &gear[..],
+                PipelineKind::Rigid => &rigid[..],
+            },
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
