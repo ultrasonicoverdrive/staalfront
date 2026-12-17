@@ -11,7 +11,7 @@ samples a pixel. Presentation only: the simulation does not know of it.
 | Every pipeline of the scene pass (scene, skinned, effect, contact shadow, terrain, cell grid) is made again for the count; wgpu refuses a draw whose pipeline and attachments differ. A terrain or cell layer made while 4x is on uses it too. | `a_full_frame_is_accepted_at_four_samples`, `a_resize_keeps_the_targets_in_step_at_four_samples`, `skinned_units_are_drawn_at_four_samples_too` |
 | 4 then 1 gives the picture of before bit for bit. | `off_is_the_default_and_four_then_one_is_the_old_picture` |
 | 4x has more in-between colours on the silhouettes, is otherwise the same picture, and matches `tests/golden/msaa4_256.png`. | `four_samples_smooth_the_edges_and_match_the_golden` |
-| Memory at 1080p: 24,883,200 bytes (HDR, depth) off, 124,416,000 on: **+99.5 MB**. | `the_scene_targets_take_the_memory_written_down` |
+| Memory at 1080p: 24,883,200 bytes (HDR, depth) off, 116,121,600 on: **+91.2 MB**. | `the_scene_targets_take_the_memory_written_down` |
 
 ## Measured (GTX 1650 laptop, 1920 x 1080 fullscreen, `--bench --frames 1800`, release, sun shadows on)
 

@@ -20,9 +20,10 @@
 //! are WP10.3. The vocabularies of [`Event`], [`Condition`], [`Action`] and
 //! [`TeamOrder`] are **provisional**: they are the lists PLAN names for those work packages, fixed now so
 //! the editor (WP10.4) has a target, and WP10.3 may change them. WP10.2e brought the parts the trigger
-//! runtime runs (WP10.2, `docs/rules/triggers.md`) to the vocabulary of the simulation; the parts of WP10.3
-//! (teams, `Message`, `SpawnTeam`, `DisbandTeam`, `RevealZone`, `CameraTo`, `Destroy`, `ForceTrigger`,
-//! `TeamAlive`) stay provisional and are refused where the world is built. See `docs/rules/mission.md`.
+//! runtime runs (WP10.2, `docs/rules/triggers.md`) to the vocabulary of the simulation; WP10.3a did the same
+//! for `Message`, `RevealZone { zone, player }`, `CameraTo { zone, player }`, `Destroy` and `ForceTrigger`.
+//! The team parts (teams, `SpawnTeam`, `DisbandTeam`, `TeamAlive`) stay provisional (WP10.3b) and are
+//! refused where the world is built. See `docs/rules/mission.md`.
 //!
 //! The format has no floats: cells, ticks and counts are integers. Every list keeps the order of the
 //! file (players give slots, triggers are evaluated in file order), except the goal lists, whose order
@@ -411,7 +412,8 @@ pub enum Condition {
     },
 }
 
-/// What a trigger does. `Win`, `Lose`, `SetVariable` and `AddVariable` run (WP10.2); the others are WP10.3
+/// What a trigger does. `Win`, `Lose`, `SetVariable` and `AddVariable` run (WP10.2); `Message`,
+/// `RevealZone`, `CameraTo`, `Destroy` and `ForceTrigger` run since WP10.3a; the team actions are WP10.3b
 /// and still provisional.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -459,15 +461,21 @@ pub enum Action {
         /// The amount.
         amount: i32,
     },
-    /// Lift the fog over a zone (WP10.3; who sees it is decided there).
+    /// Lift the shroud over a zone for a player, for good (WP10.3a): the cells become explored and
+    /// show as fog until the player's units see them.
     RevealZone {
         /// A zone.
         zone: String,
+        /// Who sees it (WP10.3a: the format had no player before).
+        player: u8,
     },
-    /// Move the camera to a zone.
+    /// Move the camera of a player to the middle of a zone (WP10.3a). A host effect only: the
+    /// simulation records it and changes nothing.
     CameraTo {
         /// A zone.
         zone: String,
+        /// Whose camera.
+        player: u8,
     },
     /// Destroy a named start object.
     Destroy {
@@ -1109,7 +1117,10 @@ fn check_trigger(at: &str, t: &Trigger, names: &Names) -> Result<(), MissionErro
                 names.variable(&at, variable)?;
                 value_in_range(&at, "amount", *amount)?;
             }
-            Action::RevealZone { zone } | Action::CameraTo { zone } => names.zone(&at, zone)?,
+            Action::RevealZone { zone, player } | Action::CameraTo { zone, player } => {
+                names.zone(&at, zone)?;
+                names.player(&at, "player", *player)?;
+            }
             Action::Destroy { object } => names.object(&at, object)?,
             Action::ForceTrigger { trigger } => names.trigger(&at, trigger)?,
         }

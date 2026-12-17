@@ -189,6 +189,7 @@ fn summary(outcome: &Outcome, scenario_path: &str, host: &Host) -> String {
          initial:    {}\n\
          final:      {}\n\
          {}\
+         {}\
          speed:      {} ticks/s ({} ms)\n",
         outcome.scenario,
         log::hex(outcome.seed),
@@ -208,6 +209,11 @@ fn summary(outcome: &Outcome, scenario_path: &str, host: &Host) -> String {
                 format!("ai {player}:"),
                 log::hex(*digest)
             ))
+            .collect::<String>(),
+        outcome
+            .notes
+            .iter()
+            .map(|n| format!("note:       {}\n", log::note_json(n, &outcome.messages)))
             .collect::<String>(),
         host.ticks_per_second(outcome.ticks),
         host.elapsed_micros / 1_000,
