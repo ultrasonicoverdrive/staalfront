@@ -769,6 +769,21 @@ fn corruptions() -> Vec<Case> {
             let i = of_kind(w, RIFLE);
             w.entities.kills[i] = 900;
         }),
+        // Force fire (WP11.14k): an order at a prop where there are none (sweep K3, in place of the straight
+        // shell with a point target, which force fire made legal).
+        (
+            "an attack on a prop in a world without props",
+            Need::Early,
+            |w| {
+                // Queued behind its current order, so the engagement stays as it is.
+                let i = of_kind(w, RIFLE);
+                assert!(w.entities.queue[i].push_back(Order::AttackProp {
+                    index: 0,
+                    at: p(3, 3),
+                    edge: Fx::ZERO,
+                }));
+            },
+        ),
         // Projectiles.
         (SHOT, Need::Shot(ProjectileKind::Straight), |w| {
             shell_mut(w, ProjectileKind::Straight).weapon = 99

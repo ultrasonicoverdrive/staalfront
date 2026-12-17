@@ -455,6 +455,8 @@ fn a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again() {
         Some(m.shape),
         rig.roster().prop_shape(1, PropPiece::Standing)
     );
+    // The force-fire lookup sees what the picture sees (sweep K2): the tree is still there for a click.
+    assert_eq!(rig.book.prop_at(&rig.snap, at(56, 8)), Some(pine));
     // Long enough for the fall time to be over before anyone sees the tree.
     for _ in 0..30 {
         rig.step();
@@ -475,6 +477,11 @@ fn a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again() {
     assert_eq!(rig.book.seen_of(pine), Some(Seen::Fallen(3)));
     let m = rig.motion_of(pine).unwrap();
     assert_eq!(Some(m.shape), rig.roster().prop_shape(1, PropPiece::Fallen));
+    assert_eq!(
+        rig.book.prop_at(&rig.snap, at(56, 8)),
+        None,
+        "seen down: gone"
+    );
     // Nobody watched it fall (WP11.14j): no animation, no dust.
     assert_eq!((rig.book.falling(), rig.book.landings()), (0, 0));
     assert!(m.fall_at(0.5).is_upright());

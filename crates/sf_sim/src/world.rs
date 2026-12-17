@@ -839,20 +839,24 @@ impl World {
         self.arsenal.splashes = splashes;
     }
 
-    /// Ends the current order of every unit that is force-firing at a prop that is no longer standing
-    /// (WP11.14k): the next order of its queue starts, or it stands idle.
+    /// Drops every force-fire order at a prop that is no longer standing (WP11.14k): first the queued ones, so
+    /// none of them is ever started, then the current one, after which the next order of the queue starts or
+    /// the unit stands idle. Props fall only in the death stage at the end of a tick and this runs before the
+    /// order stage, so no order that is promoted later in the tick can name a fallen prop.
     fn end_fallen_prop_orders(&mut self, tick: Tick) {
         let Some(props) = self.props.as_deref() else {
             return;
         };
+        let fallen = |o: Order| matches!(o, Order::AttackProp { index, .. } if props.aim_of(index as usize).is_none());
         let (pos_min, pos_max) = self.pos_range();
         for i in 0..self.entities.len() {
             if !self.entities.alive[i] {
                 continue;
             }
-            if let Order::AttackProp { index, .. } = self.entities.order[i]
-                && props.aim_of(index as usize).is_none()
-            {
+            if self.entities.queue[i].iter().any(fallen) {
+                self.entities.queue[i].retain(|o| !fallen(o));
+            }
+            if fallen(self.entities.order[i]) {
                 orders::finish(&mut self.entities, i, tick, (pos_min, pos_max));
             }
         }

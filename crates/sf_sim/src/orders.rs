@@ -825,6 +825,17 @@ impl OrderQueue {
     pub(crate) fn clear_all(&mut self) {
         *self = OrderQueue::EMPTY;
     }
+
+    /// Keeps only the orders for which `keep` is true, in their order (WP11.14k: force fire at a prop that fell).
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(Order) -> bool) {
+        let mut kept = OrderQueue::EMPTY;
+        for o in self.iter() {
+            if keep(o) {
+                kept.push_back(o);
+            }
+        }
+        *self = kept;
+    }
 }
 
 #[cfg(test)]

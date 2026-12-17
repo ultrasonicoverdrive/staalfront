@@ -125,7 +125,8 @@ which rule sets the fresh world has, so the reader knows):
   (0 while it stands). 13 bytes a prop. See *WP11.14d: props* below.
 
 Order tags are the checksum's (0 idle, 1 move, 2 attack, 3 attack-move, 4 guard point, 5 guard
-entity, 6 scatter, 7 hold, 8 pursue). Command tags: 0 `Spawn`, 1 `Place`, 2 `SpawnUnit`, 3
+entity, 6 scatter, 7 hold, 8 pursue, and since WP11.14k 9 attack-ground with its point, 10 attack-prop with the prop's
+index `u32`, its aim point and its edge `Fx`; see *WP11.14k: force fire* below). Command tags: 0 `Spawn`, 1 `Place`, 2 `SpawnUnit`, 3
 `PlaceStructure`, 4 `BuildStructure`, 5 `QueueUnit`, 6 `CancelUnit`, 7 `SetRally`, 8 `SetRepeat`, 9
 `Repair`, 10 `Sell`, 11 `Order`, 12 `Stop`, 13 `AimTurret`, 14 `TakeOre`, 15 `Despawn`, 16
 `SetWanderArea`, 17 `MoveTo`; the fields follow in declaration order. The binary command encoding
@@ -502,7 +503,7 @@ tick (the writers are named), and each check has a case in `every_impossible_com
 * **Projectiles** ("a projectile the weapon stage never leaves in flight", `projectiles::reachable`;
   writers `launch`, `fly` and the `fly_*` functions, `Projectiles::insert`/`remove`). The weapon is
   in the table and launches one (not instant); a point target only for a guided one (it gives its
-  entity up); the aim on the map (where a target stood); `1 <= fuse <=` the fuse it was launched with
+  entity up), and since WP11.14k for every kind (a force-fire shot is aimed at a point); the aim on the map (where a target stood); `1 <= fuse <=` the fuse it was launched with
   (`fuse_for(w, span)`; at zero it goes off); the span of a falling shell zero, of the others at most
   width + height; the height (and the height of the tick before) zero for a straight or guided one,
   between zero and the flight height for an arc, above zero and at most the flight height for a
@@ -1981,3 +1982,23 @@ It is the last section, so the step 7 -> 8 appends it empty.
   `tools/sf_headless/tests/save_props.rs` (the four props scenarios through saves every 97 ticks, after every tick of the first 100 ticks in every build and of the
   whole run in release, with the claims "a prop that took damage and stands" and "a prop that fell" asserted in the saved and the restored world),
   and the four props scenarios in `save_game.rs` (through save files) and `save_economy.rs` (`every_ci_scenario_world_saves`).
+
+## WP11.14k: force fire (still format 8)
+
+Two orders were added (`crates/sf_sim/src/orders.rs`, `docs/rules/props.md`): `AttackGround(point)` (tag 9: the point) and
+`AttackProp { index, at, edge }` (tag 10: the prop's place in the props file `u32`, the aim point, the edge `Fx`), in the current order, the
+queued orders and an engagement's order to resume, wherever an order is saved.
+
+* **`FORMAT_VERSION` stays 8.** No section changed its layout: an order is a tag and its fields, and the two tags are new values in the same
+  place. Every save of format 8 written before WP11.14k holds none of them and restores unchanged; an older reader that meets tag 9 or 10 refuses it
+  as an unknown order tag (`Corrupt`), not as a misread. No save file of this format has shipped, so no migration is needed (decision of this WP;
+  a format bump with an empty migration would be the alternative if a shipped save had to be told apart).
+* **Restore check** (after the occupancy grid is rebuilt, `save.rs`): every `AttackProp` in the current order or the queue of a unit names a prop
+  that exists ("an attack on a prop that does not exist"), in a world with props ("an attack on a prop in a world without props"), and while that
+  prop stands its aim and edge are the ones the prop gives (`Props::aim_of`; "an attack on a prop with another aim"). One at a prop that fell is
+  legal in the current order: the world ends it at the start of the next tick (`end_fallen_prop_orders`, which since the sweep fix round of
+  17-12-2026 also drops queued ones first).
+* **Projectiles.** A point target (`Target::Point`) is now legal for every projectile kind, not only a guided one that gave its entity up
+  (`projectiles::reachable`): a force-fire shell flies at a point. The other projectile checks are unchanged.
+* **Tests.** The corruption list of `crates/sf_sim/src/save/combat_tests.rs` lost the case "a straight shell with a point target" (now legal) and
+  gained "an attack on a prop in a world without props"; `tools/sf_headless/tests/save_props.rs` runs `props_force_fire` through saves.

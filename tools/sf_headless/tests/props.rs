@@ -517,3 +517,56 @@ fn the_force_fire_orders_survive_the_record_and_replay_the_same_world() {
     };
     assert_eq!(run(false), run(true));
 }
+
+/// A force-fire order queued at a prop that falls before its turn is dropped (sweep K1, 17-12-2026): it never becomes
+/// the current order and the unit never shoots at the spot; the order behind it starts instead.
+#[test]
+fn a_queued_order_at_a_prop_that_fell_is_dropped_and_the_next_one_starts() {
+    let mut w = world("props_force_fire");
+    for _ in 0..3 {
+        w.step();
+    }
+    // The light tank (slot 1) shoots the pine (prop 0, down at tick 214); behind it the hedge (prop 1, felled by the
+    // siege gun at tick 29) and then the fence (prop 2).
+    let tank = EntityId::new(1, 0);
+    let hedge_aim = match order(&w, 2) {
+        Some(Order::AttackProp { index: 1, at, .. }) => at,
+        other => panic!("the gun shoots the hedge: {other:?}"),
+    };
+    for prop in [1, 2] {
+        w.schedule(
+            w.tick(),
+            PlayerId(0),
+            Command::Order {
+                ids: vec![tank],
+                order: Order::AttackProp {
+                    index: prop,
+                    at: sf_math::Vec2::ZERO,
+                    edge: sf_math::Fx::ZERO,
+                },
+                queued: true,
+            },
+        )
+        .unwrap();
+    }
+    let mut fence_started = false;
+    for _ in 0..400 {
+        w.step();
+        let now = order(&w, 1);
+        assert!(
+            !matches!(now, Some(Order::AttackProp { index: 1, .. })),
+            "tick {}: the fallen hedge became the order",
+            w.tick().0
+        );
+        assert!(
+            !w.shots()
+                .iter()
+                .any(|s| s.attacker == tank && s.point == Some(hedge_aim)),
+            "tick {}: a shot at the fallen hedge",
+            w.tick().0
+        );
+        fence_started |= matches!(now, Some(Order::AttackProp { index: 2, .. }));
+    }
+    assert!(w.prop(1).unwrap().fell.is_some(), "the hedge fell");
+    assert!(fence_started, "the fence was next");
+}
