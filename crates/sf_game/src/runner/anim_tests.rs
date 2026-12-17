@@ -219,7 +219,6 @@ const PAINTED_VEHICLES: [&str; 16] = [
     "veyran_transport_truck",
 ];
 
-
 /// The 40 prop models of art set v6 (WP11.12o: the 13 props and the damage stages of the ten that fall), sorted:
 /// every one carries a texture too, so the textured models of a scene are the vehicles above and these.
 const PAINTED_PROPS: [&str; 40] = [
