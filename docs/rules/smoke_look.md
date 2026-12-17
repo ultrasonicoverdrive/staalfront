@@ -88,6 +88,9 @@ manifest).
   `smoke_puff` entry with no fallback
   (`runner::scene_look_tests::the_game_reads_the_shipped_decal_atlas_and_smoke_flipbook`). One flipbook serves
   all smoke-class effects: `dust_puff` and `explosion_smoke` of that PR are not used yet.
+  No code reads those two entries (only `smoke_look.ron` names a flipbook, and it names `smoke_puff`; checked
+  by grep in join J3). The particle effect `dust_puff` of `effects.ron` and `prop_fx.ron` (`dust_effect`) is a
+  different thing with the same name: a smoke-class particle, drawn with the `smoke_puff` flipbook.
 * Puffs do not cast shadows and are not lit by fog-of-war tint; the runner is not covered by a test (the soft path
   is tested at `FxPlayer`, renderer and shader level; the wiring in `runner.rs` is seen in the screenshots and the
   `bench: smoke` line).

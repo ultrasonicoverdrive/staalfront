@@ -1412,7 +1412,10 @@ fn can_fire_at(
     w: &WeaponStats,
 ) -> bool {
     let between = aim - from;
-    if !in_reach(w, between.length_squared(), edge) {
+    // No contact term (join J3, the merge of WP11.12p into WP11.14k): a point or a prop has no collision
+    // body of a unit, and the arrival of an `AttackGround`/`AttackProp` order measures range plus edge
+    // too (`orders.rs`), so the two agree as before the merge.
+    if !in_reach(w, between.length_squared(), edge, Fx::ZERO) {
         return false;
     }
     let Some(wanted) = between.facing() else {

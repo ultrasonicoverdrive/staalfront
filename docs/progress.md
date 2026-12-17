@@ -4949,3 +4949,20 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
 ### WP0.9 note (16-12-2026)
 
 * **Dev opt-level 1.** `[profile.dev] opt-level = 1` in the root `Cargo.toml` (debug assertions and overflow checks stay on); `save_economy` 1315 s to 171 s on four cores. No pin moved. CI and local timings are in the PR.
+
+### Join J3 note (17-12-2026, `join/look-v2`)
+
+* **`vehicle_trial_look`**: the textured names are split on `neutral_prop_` as in `anim_tests.rs`; the 40 prop
+  names are checked against the model files of `prop_looks.ron` (no third copy of the list).
+* **`terrain_readability`**: `body()` now samples the base-colour texture (nine fixed barycentric points per
+  triangle, nearest texel, team-mask texels left out and the face weighted by its non-team share). From WP11.12b
+  until this fix the test measured the 14 painted v6 vehicles and vessels as white; the old pins were measured on
+  set v5. New guard `every_measured_model_is_measured_by_its_paint` (mutation: dropping the texture factor fails it).
+* **Open, owner decision**: measured with the texture, the painted Meridian vehicles miss the 12 dE body limit on
+  the generated `bridge` ground outside shadow: plain `day` 12 cases (11.29 to 11.99), plain `overcast` 7 cases
+  (11.22 to 11.96), `day` with AO 0.85 35 cases (10.74 to 11.92). Nothing is re-pinned and no limit is changed;
+  the three graded tests (`every_shipped_light_with_its_grade_keeps_the_three_limits`, the AO test and the shadow
+  list) stay red until paint, light or limit is decided.
+* **Merge of WP11.12p (#244)**: conflict only in this file. Semantic conflict: `in_reach` takes the contact term
+  now; `can_fire_at` (force fire on ground and props) passes zero, the same reach as the arrival of those orders.
+  No pin moved (sf_sim and sf_headless all green).

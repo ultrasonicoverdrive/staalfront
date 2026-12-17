@@ -413,7 +413,10 @@ fn every_measured_model_is_measured_by_its_paint() {
             let mean = mean_of(&body(&Lighting::default(), &model, 0, pitch));
             let white = shown(&Lighting::default(), [1.0; 3], [0.0, 1.0, 0.0]);
             let d = de(mean, white);
-            assert!(d > 20.0, "{path}: textured body measures near white (dE {d:.1})");
+            assert!(
+                d > 20.0,
+                "{path}: textured body measures near white (dE {d:.1})"
+            );
         }
     }
     assert_eq!(textured, 14, "the painted vehicles and vessels of set v6");
