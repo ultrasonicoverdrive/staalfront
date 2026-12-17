@@ -551,6 +551,23 @@ fn start_look(
     (grade, light)
 }
 
+/// Take the light of `fresh` (a new match's) and, unless `--grade` pinned the grade, the grade that goes
+/// with it. `true` when the light changed.
+fn follow_light(
+    light: &mut crate::light_state::LightState,
+    grade: &mut crate::grade_state::GradeState,
+    grade_pinned: bool,
+    fresh: &crate::light_state::LightState,
+) -> bool {
+    if !light.follow(fresh.name()) {
+        return false;
+    }
+    if !grade_pinned {
+        grade.choose(light.grade_name());
+    }
+    true
+}
+
 /// The map of the options: a directory, or a generated square of cells.
 pub fn make_map(options: &Options) -> Result<Map, String> {
     // A match brings its own map (WP7.6): the file names it.
@@ -1239,7 +1256,7 @@ impl Runner {
             failed: _,
             terrain_photo: _,
             grade: _,
-            light: _,
+            light: fresh_light,
             sun_shadows: _,
             msaa: _,
             decals: _,
@@ -1250,6 +1267,25 @@ impl Runner {
             grade_pinned: _,
             gpu_passes: _,
         } = fresh;
+        // A new match started in-process (restart, load, a menu) brings the light of its own mission
+        // file, as `start_look` gave the fresh runner (sweep fix of WP11.11b); the file watch stays.
+        if follow_light(
+            &mut self.light,
+            &mut self.grade,
+            self.grade_pinned,
+            &fresh_light,
+        ) && let Some(renderer) = &mut self.renderer
+        {
+            renderer.set_lighting(self.light.lighting());
+            renderer.set_grade(*self.grade.params());
+        }
+        // The sun shadow follows the light's preset (WP11.11c).
+        let sun = self.sun_shadow();
+        if let Some(renderer) = &mut self.renderer
+            && renderer.sun_shadow() != sun.as_ref()
+        {
+            renderer.set_sun_shadow(sun);
+        }
         // The speed seen belongs to the replay that ends here.
         self.ticks_shown = 0;
         self.map = map;
@@ -3998,7 +4034,10 @@ impl App for Runner {
             // counts `run.frame` up after the draw).
             renderer.set_gpu_frame_tag(self.bench.as_ref().map_or(0, |b| u64::from(b.frame)));
             // The grain moves at the rate of the grade file, held for a film frame (WP11.11a).
-            renderer.set_grade_seed(self.grade.seed(now));
+            // Under `--shots` and `--bench` it follows the drawn tick instead of the wall clock, so
+            // their pictures are reproducible.
+            let fixed = (self.shots.is_some() || self.bench.is_some()).then(|| self.snap.tick().0);
+            renderer.set_grade_seed(self.grade.frame_seed(now, fixed));
             // The wind of the cutout foliage (WP11.11g): the game clock, weaker the farther the
             // camera (foliage_look.ron, `zoom`). Calm for a scene without foliage: nothing reads it.
             let wind = foliage_wind(
@@ -5022,12 +5061,35 @@ mod tests {
     #[test]
     fn the_wind_follows_the_game_clock_not_the_wall_clock() {
         let look = sf_data::foliage_look::FoliageLook::embedded();
-        // The game's own book at 15 ticks a second.
-        let anims = crate::anim_book::new_book(false, None, 1.0 / 15.0);
+        // The game's own book at 20 ticks a second.
+        let anims = crate::anim_book::new_book(false, None, 1.0 / 20.0);
         let paused = super::foliage_wind(&look, &anims, 120, 1.0, 0.2);
         std::thread::sleep(std::time::Duration::from_millis(30));
         assert_eq!(super::foliage_wind(&look, &anims, 120, 1.0, 0.2), paused);
         assert_ne!(super::foliage_wind(&look, &anims, 135, 1.0, 0.2), paused);
+    }
+
+    /// A new match started in-process follows the light of its mission (`replace_scene` calls
+    /// `follow_light` with the fresh runner's light); `--grade` keeps its grade (sweep fix of WP11.11b).
+    #[test]
+    fn a_new_match_in_process_takes_the_light_of_its_mission() {
+        use crate::grade_state::GradeState;
+        use crate::light_state::LightState;
+        let mut light = LightState::embedded(None).unwrap();
+        let mut grade = GradeState::embedded();
+        grade.choose(light.grade_name());
+        assert_eq!((light.name(), grade.name()), ("day", "bleach"));
+        let dusk = LightState::embedded(Some("dusk")).unwrap();
+        assert!(super::follow_light(&mut light, &mut grade, false, &dusk));
+        assert_eq!((light.name(), grade.name()), ("dusk", "dusk"));
+        assert!(
+            !super::follow_light(&mut light, &mut grade, false, &dusk),
+            "no change"
+        );
+        // A pinned grade stays.
+        let day = LightState::embedded(None).unwrap();
+        assert!(super::follow_light(&mut light, &mut grade, true, &day));
+        assert_eq!((light.name(), grade.name()), ("day", "dusk"));
     }
 
     #[test]

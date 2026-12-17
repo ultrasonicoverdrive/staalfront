@@ -4485,7 +4485,7 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 Status: built, in review. First step of the gritty, desaturated look the owner asked for on 15-12-2026: judge a colour grade on pictures before any engine change.
 
 * `sf_render::grade` (pure, no GPU), `sf_data::grade_look` and `assets/config/grade_look.ron` (presets `neutral`, `bleach`, `overcast`, `dusk`), the dev tool `tools/sf_look_preview` and the contact sheets in `docs/screenshots/wp11.11a-0/` (columns now, bleach, overcast, dusk; the graded pictures; `stats.txt`). Rules: `docs/rules/grade_look.md`.
-* Measured mean HSV saturation of grass pixels, now to bleach / overcast / dusk: 0.679 to 0.446 / 0.358 / 0.388 (`after_m1_zoom_0.3`); the other sources are in `stats.txt`.
+* Measured mean HSV saturation of grass pixels, now to bleach / overcast / dusk: 0.679 to 0.446 / 0.358 / 0.388 (`after_m1_zoom_0.3`); after the WP11.11b re-tune of bleach, overcast and dusk the sheets and `stats.txt` were made again (0.679 to 0.577 / 0.554 / 0.513); the other sources are in `stats.txt`.
 * Gaps: the values are start values, nobody has judged them yet; 8-bit lit stills have no HDR headroom, so the in-engine result will differ in the highlights; the HUD is graded too; nothing is drawn in the game yet (that is 11.11a).
 
 ### WP11.11a notes: the war grade in the engine (15-12-2026)
