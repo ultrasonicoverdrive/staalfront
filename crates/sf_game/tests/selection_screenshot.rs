@@ -352,10 +352,12 @@ fn selected_models_get_rings_and_health_bars_and_the_others_do_not() {
         .collect();
     assert!(units.len() >= 6, "the sandbox has own units");
     // Look at the first few own units; select the first and the third.
-    // The camera is on the fourth unit (it was the third before WP6.11 re-laid the base: the
-    // denser base puts fewer units round the third in view, and this one shows enough of them).
-    let focus = scene.metres(units[3]);
-    let cam = scene.camera(0.08, focus);
+    // WP11.12p round 3: the sandbox without weapons places its units on a lattice of three cells (the widest
+    // body), so at 0.08 on the fourth unit only one unit was in view; the camera is now half-way between the two
+    // selected units at 0.12 (measured: three units checked).
+    let (a0, b0) = (scene.metres(units[0]), scene.metres(units[2]));
+    let focus = [(a0[0] + b0[0]) / 2.0, (a0[1] + b0[1]) / 2.0];
+    let cam = scene.camera(0.12, focus);
     let none = Selection::new(LOCAL_PLAYER);
     let (base, base_calls) = scene.shoot(&mut r, &cam, &none, None);
     assert_eq!(base_calls, 0, "no selection, nothing for the UI to draw");

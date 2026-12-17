@@ -196,7 +196,9 @@ fn two_thousand_colliding_units_run_at_a_bounded_cost() {
     assert!(stats.busy_ticks > 0);
     assert!(stats.shoves > 0, "no idle unit was shoved: {stats:?}");
     assert!(
-        most_contacts >= 100,
+        // WP11.12p: 50 (was 100): with the collision bodies of the v6 vehicles (wider than their `size`) the two
+        // blocks start further apart for their bodies and 96 pairs overlap at most (146 without the `body` values).
+        most_contacts >= 50,
         "only {most_contacts} overlapping pairs from the two blocks: they did not meet"
     );
     // The game runs at 20 ticks a second: even in a debug build on a slow runner the

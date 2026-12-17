@@ -803,10 +803,15 @@ fn a_structure_shot_up_shows_its_damaged_models_smoke_and_fire() {
             }
         }
         assert!(gone, "it was destroyed");
-        // The plant was the only object with anchors that smoked: the hurt sandbox units have no
-        // `fx_smoke`/`fx_fire` nodes and smoke by the rule. So after its death no puff may start at an
-        // anchor, while the tanks may go on smoking by the rule.
-        let at_anchor = scene.fx.counters().damage_puffs_at_anchor;
+        // After its death no puff may start at the plant's anchors, while the tanks may go on smoking
+        // by the rule. WP11.12p round 4: counted for the plant alone (`FxPlayer::anchor_puffs_of`), as
+        // another structure can be hurt too and smoke at its own anchors (measured in round 3: the Veyran
+        // defence tower beside the Veyran plant, 10 puffs in these 40 ticks).
+        let at_anchor = scene.fx.anchor_puffs_of(plant);
+        assert!(
+            at_anchor > 0,
+            "{faction}: the plant smoked at its anchors while it stood"
+        );
         let spawned = scene.fx.pool_stats().spawned;
         scene.order(enemy, &tanks, away);
         for _ in 0..40 {
@@ -814,7 +819,7 @@ fn a_structure_shot_up_shows_its_damaged_models_smoke_and_fire() {
             assert!(snap.get(plant).is_none(), "the plant stays gone");
         }
         assert_eq!(
-            scene.fx.counters().damage_puffs_at_anchor,
+            scene.fx.anchor_puffs_of(plant),
             at_anchor,
             "{faction}: no damage puff at the dead plant's anchors"
         );

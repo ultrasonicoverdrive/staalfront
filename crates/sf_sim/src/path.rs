@@ -50,6 +50,8 @@ mod route;
 mod slots;
 
 #[cfg(test)]
+mod body_tests;
+#[cfg(test)]
 mod field_tests;
 #[cfg(test)]
 mod tests;
@@ -1301,7 +1303,8 @@ impl Pathing {
         let mut area = Fx::ZERO;
         for &i in started {
             if e.alive[i] && e.def[i] != NO_DEF {
-                area += slots::spacing_for(units.at(e.def[i] as usize).size).square();
+                // The collision body (WP11.12p round 2): the size unless the kind has one of its own.
+                area += slots::spacing_for(units.body_at(e.def[i] as usize)).square();
             }
         }
         let disc = area.mul_div(Fx::from_int(113), Fx::from_int(355)).sqrt();
@@ -1346,7 +1349,7 @@ impl Pathing {
             let stats = |i: usize| units.at(e.def[i] as usize);
             let widest = members
                 .iter()
-                .map(|&i| stats(i).size)
+                .map(|&i| units.body_at(e.def[i] as usize))
                 .max()
                 .unwrap_or(Fx::ONE);
             let speed = members

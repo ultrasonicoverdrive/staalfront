@@ -1847,7 +1847,9 @@ impl World {
     /// assets have the same digest; a save only restores onto a world with the digest it was made
     /// with. The path, flowfield, replan, formation and turning settings (WP13.1b) are in it, and
     /// the numbers of the rule sets WP13.1c saves, every vision rule (WP13.1c-3b) among them. The
-    /// AI profiles are checked by the AI save itself (WP13.1d).
+    /// AI profiles are checked by the AI save itself (WP13.1d). It also holds the collision bodies
+    /// of the unit table (WP11.12p), which the per-tick checksum does not hash as a table: they
+    /// show there only through the positions they push the units to.
     pub fn rules_digest(&self) -> u64 {
         let mut h = Fnv1a64::new();
         h.write_bytes(b"sf-rules-1");
@@ -1861,6 +1863,11 @@ impl World {
         h.write_u64(self.units.digest());
         h.write_u64(self.units.reach_digest());
         h.write_u64(self.units.turret_digest());
+        // The collision bodies (WP11.12p round 2), only when a kind has one apart from its
+        // size, so the rules of a world without them hash as before.
+        if self.units.body_digest() != 0 {
+            h.write_u64(self.units.body_digest());
+        }
         h.write_u64(self.movement.digest());
         h.write_u64(self.arsenal.table.rules_digest());
         h.write_u64(self.buildings.digest());

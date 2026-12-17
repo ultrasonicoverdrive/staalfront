@@ -93,7 +93,7 @@ use crate::orders::{self, GuardTarget, Order, live_slot, radius_of};
 use crate::terrain::{NO_CELL, Occupancy};
 use crate::units::{Footprint, UnitClass, UnitTable};
 use crate::vision::Vision;
-use crate::weapons::Arsenal;
+use crate::weapons::{Arsenal, contact_of, reach_to};
 
 /// Ticks between two scans of a unit unless the settings say otherwise: half a second.
 pub const DEFAULT_SCAN_COOLDOWN: u16 = 10;
@@ -534,10 +534,14 @@ impl Targeting {
                     continue;
                 }
                 let d2 = (near.at - e.pos[i]).length_squared();
-                let Some(pick) = cx
-                    .arsenal
-                    .best_against(def, e.def[j], d2, near.radius, true)
-                else {
+                let Some(pick) = cx.arsenal.best_against(
+                    def,
+                    e.def[j],
+                    d2,
+                    near.radius,
+                    contact_of(e, i, j, cx.units),
+                    true,
+                ) else {
                     continue;
                 };
                 // WP8.2a: with the gate on, only what the scanner's owner can see is picked.
@@ -625,19 +629,24 @@ impl Targeting {
                     continue;
                 }
                 let edge = radius_of(e, j, cx.units);
+                let contact = contact_of(e, i, j, cx.units);
                 let d2 = (e.pos[j] - e.pos[i]).length_squared();
-                let (mode, pick) =
-                    if let Some(pick) = cx.arsenal.best_against(def, e.def[j], d2, edge, true) {
-                        (0, pick)
-                    } else if follow
-                        && let Some(pick) = cx.arsenal.best_against(def, e.def[j], d2, edge, false)
-                        && d2 > (pick.reach + edge).square()
-                        && d2 <= (pick.reach + edge + cx.config.pursuit).square()
-                    {
-                        (1, pick)
-                    } else {
-                        continue;
-                    };
+                let (mode, pick) = if let Some(pick) = cx
+                    .arsenal
+                    .best_against(def, e.def[j], d2, edge, contact, true)
+                {
+                    (0, pick)
+                } else if follow
+                    && let Some(pick) = cx
+                        .arsenal
+                        .best_against(def, e.def[j], d2, edge, contact, false)
+                    && d2 > reach_to(pick.reach, edge, contact).square()
+                    && d2 <= (reach_to(pick.reach, edge, contact) + cx.config.pursuit).square()
+                {
+                    (1, pick)
+                } else {
+                    continue;
+                };
                 let key = key_of(e, j, mode, pick.score, d2);
                 if best.is_none_or(|(b, _, _, _)| key < b) {
                     best = Some((key, j, mode == 1, pick.reach));
@@ -664,21 +673,23 @@ fn check(e: &mut Entities, i: usize, victim: EntityId, cx: &Context<'_>) {
     };
     let eng = e.eng[i];
     let edge = radius_of(e, j, cx.units);
+    let contact = contact_of(e, i, j, cx.units);
+    let reach = reach_to(eng.reach, edge, contact);
     let d2 = (e.pos[j] - e.pos[i]).length_squared();
     let keep = if eng.chase {
         let strayed = (e.pos[i] - eng.anchor).length_squared() > cx.config.pursuit.square();
-        let escaped = d2 > (eng.reach + edge + cx.config.pursuit).square();
+        let escaped = d2 > (reach + cx.config.pursuit).square();
         // In reach but no weapon can fire (inside its minimum range): walking closer will not
         // help, so it lets go instead of standing there for ever.
-        let too_close = d2 <= (eng.reach + edge).square()
+        let too_close = d2 <= reach.square()
             && cx
                 .arsenal
-                .best_against(e.def[i], e.def[j], d2, edge, true)
+                .best_against(e.def[i], e.def[j], d2, edge, contact, true)
                 .is_none();
         !strayed && !escaped && !too_close
     } else {
         cx.arsenal
-            .best_against(e.def[i], e.def[j], d2, edge, true)
+            .best_against(e.def[i], e.def[j], d2, edge, contact, true)
             .is_some()
     };
     if keep {
@@ -708,7 +719,14 @@ fn defence_check(e: &mut Entities, i: usize, cx: &Context<'_>) -> bool {
             .is_some_and(|j| {
                 let d2 = (e.pos[j] - e.pos[i]).length_squared();
                 cx.arsenal
-                    .best_against(e.def[i], e.def[j], d2, radius_of(e, j, cx.units), true)
+                    .best_against(
+                        e.def[i],
+                        e.def[j],
+                        d2,
+                        radius_of(e, j, cx.units),
+                        contact_of(e, i, j, cx.units),
+                        true,
+                    )
                     .is_some()
             });
         if keep {

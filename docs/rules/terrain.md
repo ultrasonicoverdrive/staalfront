@@ -139,6 +139,15 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   to 53.4. For that the empty and the low levels moved off the bridge's dark red-brown. Empty is
   (102, 60, 68), a dusty rose-brown, then (116, 56, 56), (124, 66, 50) and the full ore
   (130, 76, 44). The minimap shades the relief lightly over the colour (at most 18 % either way).
+  **Join J3b (17-12-2026):** the bridge deck in 3D is (88, 40, 30), the same red-brown timber a
+  little lighter; its minimap colour stays (70, 34, 26) through the `minimap` override (within 40 of
+  the deck's texture mean, `the_minimap_colour_stays_near_the_look`), because (88, 40, 30) lies under
+  50 from the ore levels on the minimap. Cause: measured by their texture (J3), the painted Meridian
+  vehicles were 10.7 to 12.0 dE from the old deck under the day and overcast lights (54 cases under
+  the body limit of 12, plain and at the occlusion mean). With the new deck the smallest body dE on
+  the generated bridge is 15.0 (Meridian) and 16.8 (Veyran) over all four lights, plain and at
+  occlusion 0.85, and no case is left on it in a structure's shadow. The photo deck is 2.8 to 4.2 dE
+  from it (it was 3.1 to 4.8).
 
 * **Readability against units** (WP11.6e, `crates/sf_render/tests/terrain_readability.rs`):
   every Meridian and Veyran unit model named in `unit_defs.ron` (27, read from the file; neutral

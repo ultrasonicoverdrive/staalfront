@@ -199,7 +199,7 @@ The choice of refinery and the queue (WP7.5, "Refinery choice and queues" below)
 | `switch_margin` | 100 | Ticks another refinery has to be cheaper by before a driving harvester switches. 0 to 10000. |
 | `recheck_period` | 20 | Ticks between two looks of a driving harvester at the other refineries. 1 to 1000. |
 | `queue_gap` | 3 | Cells to the side of the approach where the queue waits. 0 to 32; 0 leaves queued harvesters where they stand (the rule of WP7.2). |
-| `queue_start`, `queue_step`, `queue_rows` | 1, 2, 8 | The first row of queue spots is `queue_start` cells out from the dock point along the exit side, the rows are `queue_step` cells apart, and from `queue_rows` rows on the places share the last row. 0 to 32, 1 to 8, 1 to 32. |
+| `queue_start`, `queue_step`, `queue_rows` | 1, 2, 8 | The first row of queue spots is `queue_start` cells out from the dock point along the exit side, the rows are `queue_step` cells apart (at least the harvester body rounded up, WP11.12p: 3 with the shipped harvester), and from `queue_rows` rows on the places share the last row. 0 to 32, 1 to 8, 1 to 32. |
 
 Distances are tenths of a cell so that the file holds whole numbers; the simulation turns them into
 fixed point (`Fx::from_ratio(n, 10)`), no floats. Every number is at least 1, a bite no bigger than
@@ -882,6 +882,13 @@ walks to its new spot. The spots lie on both sides of the **approach** (the line
 point along the exit side), `queue_gap` cells to the side, in rows `queue_step` cells apart, the first
 row `queue_start` cells out (shipped 3, 2 and 1: the first row is 3 cells to the side and 1 cell out,
 the next 3 cells out, and so on up to `queue_rows` rows).
+
+**Spaced by the body (WP11.12p round 4).** The step between rows and a side gap other than 0 are at least
+the widest collision body of the harvester kinds, rounded up to whole cells: with the shipped harvester
+(`body` 2.2) the step is 3, not the 2 of `harvest.ron`, so the rows are 1, 4, 7, ... cells out. On the step
+of 2 two queued harvesters on one side stood 2 cells apart, on top of each other: in `harvest_screenshot`
+a granted harvester took 270 ticks to get past the one queued at the next spot, and a leaving harvester
+pushed a queued one 0.4 cells off the approach (`queue_spots_are_spaced_by_the_harvester_body`).
 
 * **Its own side.** A harvester keeps the side it came from when it was queued, so it never crosses the
   approach, and takes the next row after the harvesters ahead of it in the queue on that side

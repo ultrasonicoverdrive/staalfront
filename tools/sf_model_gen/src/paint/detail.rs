@@ -317,7 +317,7 @@ impl Painter {
 
     /// [`Self::detail_image`] on `threads` threads (at least one). Every texel is a function of its own
     /// surface and the chunks are joined in order, so the bytes do not depend on the count
-    /// (`tests/paint_detail.rs` compares one thread with eight).
+    /// (`tests/paint_detail.rs` compares one thread with three and with eight).
     pub fn detail_image_on(&self, layers: &DetailLayers, threads: usize) -> Vec<u8> {
         let threads = threads.max(1);
         let cfg = &self.ctx.cfg;

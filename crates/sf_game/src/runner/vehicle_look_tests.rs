@@ -111,8 +111,9 @@ fn the_shipped_siege_artillery_has_its_muzzle_raised() {
 /// How far the muzzle of the shipped siege artillery rises when its barrel goes up 28 degrees, metres (measured).
 /// Set v6 (WP11.12j2) puts the muzzle anchor 4000 mm from the barrel's pivot (`units.<stem>.muzzle_x` in
 /// `assets/design/model_paint_vehicle.ron`, both factions), and 4.0 m x sin 28 degrees = 1.878 m, the measured rise.
-/// The set v5 models had about 5.5 m pivot to muzzle (2.6 m). The concept does not support 5.5 m: its barrel is
-/// 0.65 of the body length (`barrel_permille: Some(650)` in the design sheets, held to +-5 %), which is the 4 m.
+/// The set v5 models had about 5.5 m pivot to muzzle (2.6 m). The design sheets' barrel share of 0.65 of the body
+/// length (`barrel_permille: Some(650)`, held to +-5 %) measures the whole barrel subtree (about 4.48 m, mantlet
+/// included), not the 4.0 m from the pivot to the muzzle anchor that sets the rise.
 const EXPECTED_RISE_M: f32 = 1.88;
 
 /// A shot the effects show makes the shooter's muzzle anchor slide back along the bore by the weapon's distance at
