@@ -4531,3 +4531,12 @@ Status: built, in review (stacked on WP11.11f). Rules, glb conventions, mutation
 * Cost (GTX 1650, 4,000 trees, GPU timestamps): about 0.1 ms scene pass over opaque, inside the noise of the runs; `--bench` with trees not possible before props exist.
 * Gaps: zoom-aware haze not done; no real foliage asset; mips thin the leaves at distance; runner wiring untested.
 
+### WP11.11h notes: normal maps, roughness and metal (17-12-2026)
+
+Status: built, in review (stacked on WP11.11g). Rules, the glb convention, mutations, measured cost and gaps are in `docs/rules/surface_look.md`.
+
+* A model may carry a detail image (`normalTexture` named `sf_detail*`, RGBA: normal x y, roughness, metal); the scene shader shades it with Lambert times (1 - metal), GGX sun specular and a hemisphere specular, a derivative tangent frame, specular AA and Toksvig mips. `Globals` grew by `eye`, `surface`, `surface2` in all 8 shader copies (a test lists them). A model without the image draws bit for bit as before; no earlier golden moved.
+* `--surface on|off`; numbers in `assets/config/surface_look.ron`.
+* Painter (separate PR on #237): `paint_named_with_detail` and a test asset on the v6 heavy tank; shipped `set_v6` files unchanged.
+* Cost: scene pass about 0.004 to 0.007 ms (under 1 %) more, 3 alternating runs each on a flight that barely shows detail pixels; worst case not measured. VRAM equals the base image per detail model.
+* Gaps: no cutout or team-material detail; the generators do not write the image yet; dusk sun clips in the LUT.
