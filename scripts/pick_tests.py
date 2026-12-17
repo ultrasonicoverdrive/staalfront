@@ -409,8 +409,9 @@ def strip_comments(text):
     return LINE_COMMENT_RE.sub("", text)
 
 
-def cargo_line(package, args, jobs):
-    return ["cargo", "test", "--no-fail-fast", "-j", str(jobs), "-p", package] + args
+def cargo_line(package, args, jobs, configs=()):
+    cfg = [x for c in configs for x in ("--config", c)]
+    return ["cargo", "test"] + cfg + ["--no-fail-fast", "-j", str(jobs), "-p", package] + args
 
 
 def changed_paths(root, base):
@@ -438,7 +439,7 @@ def find_bash():
     return "bash"
 
 
-def print_plan(plan, jobs, out=None):
+def print_plan(plan, jobs, out=None, configs=()):
     out = out or sys.stdout
     w = lambda s="": print(s, file=out)  # noqa: E731
     for n in plan["notes"]:
@@ -452,7 +453,7 @@ def print_plan(plan, jobs, out=None):
     else:
         w("RUN:")
         for p, args in plan["commands"]:
-            w("  " + " ".join(cargo_line(p, args, jobs)))
+            w("  " + " ".join(cargo_line(p, args, jobs, configs)))
         for p, t in plan["selected"]:
             if plan["reasons"][(p, t)] != "fast":
                 w(f"  ({p}/{t}: {plan['reasons'][(p, t)]})")
@@ -471,6 +472,7 @@ def main(argv=None):
     ap.add_argument("--run", action="store_true", help="run the commands through scripts/cargo-slot.sh")
     ap.add_argument("--slot", default=os.environ.get("SF_SLOT", "a"), help="cargo-slot.sh slot (a or b)")
     ap.add_argument("-j", "--jobs", type=int, default=2)
+    ap.add_argument("--config", action="append", default=[], help="passed to cargo as --config (repeatable)")
     ap.add_argument("--metadata", help="read cargo metadata JSON from this file (tests)")
     ap.add_argument("--root", default=None)
     a = ap.parse_args(argv)
@@ -506,18 +508,18 @@ def main(argv=None):
         also.append(tuple(s.split("/", 1)))
     paths = a.paths if a.paths is not None else changed_paths(root, a.base)
     plan = select(ws, rows, paths, also)
-    print_plan(plan, a.jobs)
+    print_plan(plan, a.jobs, configs=a.config)
     if not a.run or not plan["commands"]:
         return 0
     bash = find_bash()
     slot = os.path.join(root, "scripts", "cargo-slot.sh")
     failed = []
     for p, args in plan["commands"]:
-        cmd = [bash, slot, a.slot] + cargo_line(p, args, a.jobs)[1:]
+        cmd = [bash, slot, a.slot] + cargo_line(p, args, a.jobs, a.config)[1:]
         print("+ scripts/cargo-slot.sh " + " ".join(cmd[2:]), flush=True)
         if subprocess.run(cmd, cwd=root).returncode != 0:
-            failed.append(" ".join(cargo_line(p, args, a.jobs)))
-    print_plan(plan, a.jobs)
+            failed.append(" ".join(cargo_line(p, args, a.jobs, a.config)))
+    print_plan(plan, a.jobs, configs=a.config)
     if failed:
         print("FAILED:")
         for f in failed:

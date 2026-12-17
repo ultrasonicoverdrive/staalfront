@@ -81,7 +81,7 @@ Run every cargo command as `scripts/cargo-slot.sh <slot> ...` with the slot the 
 and the `--config` flags the brief gives (the same flags every time in one slot, or it rebuilds everything;
 WP0.11 is to move them into `Cargo.toml`). Per WP: `cargo fmt -p <touched crates> -- --check`,
 `cargo clippy -p <touched crates and their reverse deps> --all-targets -- -D warnings`, then
-`python -I scripts/pick_tests.py --base <PR base> --run --slot <slot>` plus `--also <crate>/<target>` for every
+`python -I scripts/pick_tests.py --base <PR base> --run --slot <slot> --config <each flag>` plus `--also <crate>/<target>` for every
 GPU or long test the brief names or the WP's look depends on. Paste the picker's selected and SKIPPED lists in
 the PR body. Never run `cargo test --workspace`, a whole crate's GPU or long tier, or sf_headless
 `save_economy`/`save_game`, unless the brief asks or the picker selects them (it does when their own sources

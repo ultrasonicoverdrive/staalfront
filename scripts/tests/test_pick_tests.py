@@ -281,6 +281,13 @@ class Selection(FakeWorkspace):
         p = self.plan(["crates/sf_game/tests/common/mod.rs"])
         self.assertIn("sf_game/fog_screenshot", self.selected(p))
 
+    def test_config_flags_reach_the_cargo_line(self):
+        line = pt.cargo_line("sf_sim", ["--lib"], 2, ["profile.dev.opt-level=1"])
+        self.assertEqual(
+            line,
+            ["cargo", "test", "--config", "profile.dev.opt-level=1", "--no-fail-fast", "-j", "2", "-p", "sf_sim", "--lib"],
+        )
+
     def test_an_unknown_also_target_is_an_error(self):
         with self.assertRaises(SystemExit):
             self.plan([], also=[("sf_render", "nope")])
