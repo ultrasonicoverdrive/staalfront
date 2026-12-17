@@ -1,0 +1,699 @@
+//! The states of a v6 structure (WP11.12l-0), made from its recipe by fixed rules (`docs/rules/structures_v6.md`):
+//!
+//! - **finished:** the recipe at wear 0, team candidates switched on until the record's team aim;
+//! - **foundation:** no building: a concrete slab with formwork and rebar ([`Foundation::Slab`]) or a graded earth pad
+//!   with pegs and string lines ([`Foundation::Earthwork`]), survey stripes as team;
+//! - **scaffolding:** the recipe at wear 0 cut level at `scaffold_cut_permille` of its roof level, the cut walls
+//!   capped, a scaffold of poles, ledgers and planks round it (toe boards as team); no lamps yet;
+//! - **damaged:** the recipe at wear 1 (it opens its roofs through `RoofSpec.holes`), soot as vertex colour round its
+//!   scars, debris round the hull;
+//! - **heavily damaged:** the recipe at wear 2 broken off along a slanted plane at `heavy_cut_permille`, the break
+//!   capped and charred, rubble inside, more debris, the `light_*` anchors dropped;
+//! - **ruin** (API only, drawn from 11.14l): as heavily damaged, broken off level and low (`ruin_cut_permille`).
+//!
+//! Unlike the v5 `stages::derive` this never digs holes into finished geometry (a hole is the recipe's, so tile rows
+//! stay whole), keeps `light_*` anchors where the state keeps power, closes every cut and knows the kit's materials by
+//! name. Soot is the triangle's tone, which the painter writes as `COLOR_0` (tone / 1000).
+
+use crate::kit::{Lod, Mat, Mesh, Model, Node, P, PLAIN, Tri};
+use crate::stages::{chunk, hash};
+use crate::v6::kit::arch_config::ArchConfig;
+use crate::v6::props::geo::block;
+
+use super::config::Foundation;
+use super::geom::{Plane, Spot, bounds, centroid, clip_capped, roof_level, team_share};
+use super::{Built, Config, Ctx, Palette, Structure};
+
+/// A state of a structure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum State {
+    Finished,
+    Foundation,
+    Scaffolding,
+    Damaged,
+    Heavy,
+    /// Not written by the set yet (11.14l draws it).
+    Ruin,
+}
+
+impl State {
+    /// The five states that share one image ([`super::paint::paint_set`]), in file order.
+    pub const SHARED: [State; 5] = [
+        State::Finished,
+        State::Foundation,
+        State::Scaffolding,
+        State::Damaged,
+        State::Heavy,
+    ];
+
+    /// The suffix of the file stem (`damage.ron` and the build stages of `art-style.md` §11).
+    pub fn suffix(self) -> &'static str {
+        match self {
+            State::Finished => "",
+            State::Foundation => "_foundation",
+            State::Scaffolding => "_scaffolding",
+            State::Damaged => "_damaged",
+            State::Heavy => "_heavily_damaged",
+            State::Ruin => "_ruin",
+        }
+    }
+
+    /// Whether the state keeps the `light_*` anchors (power on).
+    pub fn keeps_lights(self) -> bool {
+        matches!(self, State::Finished | State::Damaged)
+    }
+}
+
+/// Resolution of the team share raster while fitting.
+pub const FIT_RES: i64 = 200;
+
+/// Switch the candidates on (add them to `body`) one by one until the top-down share of `team` reaches `aim`
+/// (thousandths); returns the share reached. The rest are left out.
+pub fn fit(body: &mut Mesh, cands: Vec<Mesh>, team: Mat, aim: i32) -> i32 {
+    let mut share = team_share(&body.tris, team, FIT_RES);
+    for c in cands {
+        if share >= aim {
+            break;
+        }
+        body.add(c);
+        share = team_share(&body.tris, team, FIT_RES);
+    }
+    share
+}
+
+/// A flat team stripe: its top only (two triangles), 18 mm over `y` (its sides are never seen).
+fn stripe(lo: [i32; 2], hi: [i32; 2], y: i32, team: Mat) -> Mesh {
+    let y = y + 18;
+    let mut m = Mesh::new();
+    m.face(
+        &[
+            [lo[0], y, lo[1]],
+            [hi[0], y, lo[1]],
+            [hi[0], y, hi[1]],
+            [lo[0], y, hi[1]],
+        ],
+        team,
+        [0, 1, 0],
+    );
+    m
+}
+
+/// Order from both ends towards the middle (markings spread over the footprint).
+fn interleave(v: Vec<Mesh>) -> Vec<Mesh> {
+    let mut out = Vec::with_capacity(v.len());
+    let (mut i, mut j) = (0usize, v.len());
+    while i < j {
+        out.push(v[i].clone());
+        i += 1;
+        if i < j {
+            j -= 1;
+            out.push(v[j].clone());
+        }
+    }
+    out
+}
+
+/// What every state of one structure needs to know.
+pub struct Setup<'a> {
+    pub k: &'a ArchConfig,
+    pub c: &'a Config,
+    pub pal: &'a Palette,
+    pub s: &'a Structure,
+}
+
+impl Setup<'_> {
+    fn build(&self, lod: Lod, wear: u8) -> Built {
+        self.build_as(lod, wear, false)
+    }
+
+    fn build_as(&self, lod: Lod, wear: u8, bare: bool) -> Built {
+        (self.s.build)(&Ctx {
+            k: self.k,
+            c: self.c,
+            pal: self.pal,
+            lod,
+            wear,
+            bare,
+        })
+    }
+
+    /// Half sizes of the footprint (x, z) in millimetres.
+    pub fn half(&self) -> (i32, i32) {
+        let r = self.c.record(self.s.record);
+        (
+            r.cells.0 * self.c.cell_mm / 2,
+            r.cells.1 * self.c.cell_mm / 2,
+        )
+    }
+
+    fn aim(&self) -> i32 {
+        self.c.record(self.s.record).team_aim_permille
+    }
+
+    fn seed(&self) -> u32 {
+        self.s
+            .stem()
+            .bytes()
+            .fold(7u32, |h, b| h.wrapping_mul(31) ^ u32::from(b))
+            % 100_000
+    }
+
+    fn m(&self, name: &str) -> Mat {
+        self.pal.mat(name)
+    }
+}
+
+/// The model of `state`.
+pub fn derive(set: &Setup, state: State) -> Model {
+    let stem = format!("{}{}", set.s.stem(), state.suffix());
+    Model::new(&stem, set.pal.materials.clone(), |lod| {
+        let (body, anchors) = level(set, state, lod);
+        let mut n = Node::part("body", [0, 0, 0], body);
+        for (name, at) in anchors {
+            n = n.child(Node::empty(&name, at));
+        }
+        vec![n]
+    })
+}
+
+/// The five shared states of a structure, in [`State::SHARED`] order.
+pub fn derive_all(set: &Setup) -> Vec<Model> {
+    State::SHARED.iter().map(|&s| derive(set, s)).collect()
+}
+
+/// One level of one state: the body and the anchors.
+pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
+    let team = set.pal.team();
+    let (mut body, cands, anchors) = match state {
+        State::Finished => {
+            let b = set.build(lod, 0);
+            (b.body, b.team, b.anchors)
+        }
+        State::Foundation => foundation(set, lod),
+        State::Scaffolding => scaffolding(set, lod),
+        State::Damaged => damaged(set, lod),
+        State::Heavy => broken(set, lod, false),
+        State::Ruin => broken(set, lod, true),
+    };
+    fit(&mut body, cands, team, set.aim());
+    let anchors = anchors
+        .into_iter()
+        .filter(|(n, _)| state.keeps_lights() || !n.starts_with("light_"))
+        .collect();
+    (body, anchors)
+}
+
+type Parts = (Mesh, Vec<Mesh>, Vec<(String, P)>);
+
+fn grounded(anchors: Vec<(String, P)>, y: i32) -> Vec<(String, P)> {
+    anchors
+        .into_iter()
+        .map(|(n, p)| (n, [p[0], p[1].min(y), p[2]]))
+        .collect()
+}
+
+fn foundation(set: &Setup, lod: Lod) -> Parts {
+    let r = set.c.record(set.s.record);
+    let st = &set.c.states;
+    let (hx, hz) = set.half();
+    let (hx, hz) = (hx - st.inset_mm, hz - st.inset_mm);
+    let team = set.pal.team();
+    let mut m = Mesh::new();
+    let y = match r.foundation {
+        Foundation::Slab => {
+            let y = st.slab_mm;
+            m.add(block(
+                [-hx, 0, -hz],
+                [hx, y, hz],
+                set.m("arch_stone"),
+                PLAIN,
+            ));
+            if lod.has(1) {
+                // Formwork boards round the slab, standing a little proud.
+                let (b, pl) = (60, set.m("arch_planks"));
+                for s in [-1, 1] {
+                    m.add(block(
+                        [-hx - b, 0, s * hz - b],
+                        [hx + b, y + 120, s * hz + b],
+                        pl,
+                        PLAIN,
+                    ));
+                    m.add(block(
+                        [s * hx - b, 0, -hz + b],
+                        [s * hx + b, y + 120, hz - b],
+                        pl,
+                        PLAIN,
+                    ));
+                }
+            }
+            if lod.has(0) {
+                // Rebar stubs on a grid.
+                let steel = set.m("arch_steel");
+                let mut x = -hx + 1000;
+                while x < hx - 900 {
+                    let mut z = -hz + 1000;
+                    while z < hz - 900 {
+                        m.add(block(
+                            [x - 20, y, z - 20],
+                            [x + 20, y + 600, z + 20],
+                            steel,
+                            PLAIN,
+                        ));
+                        z += 2000;
+                    }
+                    x += 2000;
+                }
+            }
+            y
+        }
+        Foundation::Earthwork => {
+            let y = st.earthwork_mm;
+            m.add(block([-hx, 0, -hz], [hx, y, hz], set.m("st_earth"), PLAIN));
+            let (peg, rope) = (set.m("arch_timber"), set.m("arch_rope"));
+            if lod.has(1) {
+                // Pegs along the edges, a string line between them.
+                for s in [-1, 1] {
+                    let mut x = -hx;
+                    while x <= hx {
+                        m.add(block(
+                            [x - 30, y, s * hz - 30],
+                            [x + 30, y + 500, s * hz + 30],
+                            peg,
+                            PLAIN,
+                        ));
+                        x += 2000;
+                    }
+                    if lod.has(0) {
+                        m.add(block(
+                            [-hx, y + 420, s * hz - 8],
+                            [hx, y + 436, s * hz + 8],
+                            rope,
+                            PLAIN,
+                        ));
+                        m.add(block(
+                            [s * hx - 8, y + 420, -hz],
+                            [s * hx + 8, y + 436, hz],
+                            rope,
+                            PLAIN,
+                        ));
+                    }
+                }
+            }
+            y
+        }
+    };
+    // Survey stakes on the corners, every level.
+    for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
+        let (x, z) = (sx * (hx + 40), sz * (hz + 40));
+        m.add(block(
+            [x - 40, 0, z - 40],
+            [x + 40, y + 900, z + 40],
+            set.m("arch_timber"),
+            PLAIN,
+        ));
+    }
+    // Setting-out stripes across the pad, in two halves each (team).
+    let mut cands = Vec::new();
+    let mut z = -hz + 600;
+    while z + 260 < hz - 400 {
+        for (a, b) in [(-hx + 400, -150), (150, hx - 400)] {
+            cands.push(stripe([a, z], [b, z + 260], y, team));
+        }
+        z += 1200;
+    }
+    let b = set.build(lod, 0);
+    (m, interleave(cands), grounded(b.anchors, y + 200))
+}
+
+/// The bounds of what stands above the ground (`y > 100`) of `tris`.
+fn hull(tris: &[Tri]) -> (P, P) {
+    let above: Vec<Tri> = tris
+        .iter()
+        .filter(|t| t.v.iter().all(|p| p[1] > 100))
+        .copied()
+        .collect();
+    if above.is_empty() {
+        bounds(tris)
+    } else {
+        bounds(&above)
+    }
+}
+
+fn scaffolding(set: &Setup, lod: Lod) -> Parts {
+    let st = &set.c.states;
+    let team = set.pal.team();
+    // The cut is measured on the finished building, the walls are the bare ones.
+    let roof = roof_level(&set.build(Lod(0), 0).body.tris, 0);
+    let b = set.build_as(lod, 0, true);
+    let cut = roof * st.scaffold_cut_permille / 1000;
+    let plane = Plane::level(cut);
+    let mut m = clip_capped(&b.body, plane, [0, 0, 0], st.cap_mm, PLAIN).mesh;
+    let mut cands: Vec<Mesh> = b
+        .team
+        .iter()
+        .map(|c| clip_capped(c, plane, [0, 0, 0], 0, PLAIN).mesh)
+        .filter(|c| !c.is_empty())
+        .collect();
+    let (hx, hz) = set.half();
+    let (lo, hi) = hull(&b.body.tris);
+    let px0 = (lo[0] - 500).max(-hx + 150);
+    let px1 = (hi[0] + 500).min(hx - 150);
+    let pz0 = (lo[2] - 500).max(-hz + 150);
+    let pz1 = (hi[2] + 500).min(hz - 150);
+    let top = cut + 1100;
+    let (steel, planks) = (set.m("arch_steel"), set.m("arch_planks"));
+    if lod.has(1) {
+        let spacing = if lod.has(0) { 3000 } else { 5000 };
+        let nx = ((px1 - px0) / spacing).max(1);
+        let nz = ((pz1 - pz0) / spacing).max(1);
+        let mut poles = Vec::new();
+        for i in 0..=nx {
+            let x = px0 + (px1 - px0) * i / nx;
+            poles.push((x, pz0));
+            poles.push((x, pz1));
+        }
+        for k in 1..nz {
+            let z = pz0 + (pz1 - pz0) * k / nz;
+            poles.push((px0, z));
+            poles.push((px1, z));
+        }
+        for (x, z) in poles {
+            m.add(block(
+                [x - 30, 0, z - 30],
+                [x + 30, top, z + 30],
+                steel,
+                PLAIN,
+            ));
+        }
+    }
+    let lifts: Vec<i32> = if lod.has(0) {
+        vec![cut / 2, cut]
+    } else {
+        vec![cut]
+    };
+    let mut toes = Vec::new();
+    for &ly in &lifts {
+        for (z, out) in [(pz0, -1), (pz1, 1)] {
+            let zi = z - out * 380;
+            // One ledger under the top lift, near only (the planks of the lower lift rest on the poles' clamps).
+            if lod.has(0) && ly == cut {
+                m.add(block(
+                    [px0, ly - 60, z - 30],
+                    [px1, ly, z + 30],
+                    steel,
+                    PLAIN,
+                ));
+            }
+            m.add(deck(
+                lod,
+                [px0 + 40, ly, z.min(zi)],
+                [px1 - 40, ly + 50, z.max(zi)],
+                planks,
+            ));
+            let (ta, tb) = (z - out * 260, z - out * 40);
+            toes.push(stripe(
+                [px0 + 40, ta.min(tb)],
+                [px1 - 40, ta.max(tb)],
+                ly + 50,
+                team,
+            ));
+        }
+        for (x, out) in [(px0, -1), (px1, 1)] {
+            let xi = x - out * 380;
+            if lod.has(0) && ly == cut {
+                m.add(block(
+                    [x - 30, ly - 60, pz0],
+                    [x + 30, ly, pz1],
+                    steel,
+                    PLAIN,
+                ));
+            }
+            m.add(deck(
+                lod,
+                [x.min(xi), ly, pz0 + 420],
+                [x.max(xi), ly + 50, pz1 - 420],
+                planks,
+            ));
+            let (ta, tb) = (x - out * 260, x - out * 40);
+            toes.push(stripe(
+                [ta.min(tb), pz0 + 420],
+                [ta.max(tb), pz1 - 420],
+                ly + 50,
+                team,
+            ));
+        }
+    }
+    cands.extend(interleave(toes));
+    (m, cands, grounded(b.anchors, cut))
+}
+
+/// A run of scaffold planks: a box near, its top only from LOD1 on (seen from above).
+fn deck(lod: Lod, lo: P, hi: P, mat: Mat) -> Mesh {
+    if lod.has(0) {
+        return block(lo, hi, mat, PLAIN);
+    }
+    let mut m = Mesh::new();
+    let y = hi[1];
+    m.face(
+        &[
+            [lo[0], y, lo[2]],
+            [hi[0], y, lo[2]],
+            [hi[0], y, hi[2]],
+            [lo[0], y, hi[2]],
+        ],
+        mat,
+        [0, 1, 0],
+    );
+    m
+}
+
+/// Team triangles a soot spot touches lose their paint (`burnt`); the darkening itself is painted per texel.
+fn burn(m: &mut Mesh, spots: &[Spot], team: Mat, burnt: Mat) {
+    for t in m.tris.iter_mut().filter(|t| t.mat == team) {
+        if spots.iter().any(|s| s.touches(t)) {
+            t.mat = burnt;
+        }
+    }
+}
+
+/// The break of the heavily damaged state or the ruin.
+fn break_plane(set: &Setup, ruin: bool) -> Plane {
+    let st = &set.c.states;
+    let h = roof_level(&set.build(Lod(0), 0).body.tris, 0);
+    if ruin {
+        Plane::level(h * st.ruin_cut_permille / 1000)
+    } else {
+        let tilt = if hash(set.seed()).is_multiple_of(2) {
+            1
+        } else {
+            -1
+        };
+        Plane::slant(
+            h * st.heavy_cut_permille / 1000,
+            i64::from(st.heavy_rise_permille * tilt),
+            0,
+        )
+    }
+}
+
+/// Where soot darkens `state` (the same at every level): round every scar of its wear out to `scar_reach_permille` of
+/// the scar's radius, char at the centre; and for a break, a band `break_band_mm` deep under it.
+pub fn spots(set: &Setup, state: State) -> Vec<Spot> {
+    let st = &set.c.states;
+    let wear = match state {
+        State::Damaged => 1,
+        State::Heavy | State::Ruin => 2,
+        _ => return Vec::new(),
+    };
+    let mut v: Vec<Spot> = set
+        .build(Lod(0), wear)
+        .scars
+        .iter()
+        .map(|(c, r)| Spot::Ball {
+            c: *c,
+            r: r * st.scar_reach_permille / 1000,
+            tone: st.char_permille,
+        })
+        .collect();
+    if wear == 2 {
+        v.push(Spot::Band {
+            plane: break_plane(set, state == State::Ruin),
+            depth: st.break_band_mm,
+            tone: st.char_permille,
+        });
+    }
+    v
+}
+
+fn near_any(t: &Mesh, scars: &[(P, i32)], reach: i32) -> bool {
+    t.tris.iter().any(|t| {
+        let p = centroid(t);
+        scars.iter().any(|(c, r)| {
+            let rr = i64::from(*r) * i64::from(reach) / 1000;
+            (0..3).map(|k| i64::from(p[k] - c[k]).pow(2)).sum::<i64>() <= rr * rr
+        })
+    })
+}
+
+/// Debris chunks on the ground between the hull and the footprint edge.
+fn debris(set: &Setup, lod: Lod, n: u32, hull: (P, P), seed: u32) -> Mesh {
+    let (hx, hz) = set.half();
+    let (lo, hi) = hull;
+    let mats = [
+        set.m("arch_plaster_dark"),
+        set.m("arch_stone"),
+        set.m("arch_roof_tile_dark"),
+    ];
+    let mut m = Mesh::new();
+    for i in 0..n {
+        let h = hash(seed.wrapping_mul(7).wrapping_add(i)) as i32;
+        let side = i % 4;
+        let along = |a: i32, b: i32| a + (b - a) * h / 1000;
+        let (x, z) = match side {
+            0 => (along(lo[0], hi[0]), (hi[2] + hz) / 2),
+            1 => (along(lo[0], hi[0]), (lo[2] - hz) / 2),
+            2 => ((hi[0] + hx) / 2, along(lo[2], hi[2])),
+            _ => ((lo[0] - hx) / 2, along(lo[2], hi[2])),
+        };
+        let room = match side {
+            0 => hz - hi[2],
+            1 => lo[2] + hz,
+            2 => hx - hi[0],
+            _ => lo[0] + hx,
+        };
+        if room < 700 {
+            continue;
+        }
+        let r = (room / 3).clamp(200, 600);
+        m.add(
+            chunk(
+                [x, 0, z],
+                r,
+                r * 7 / 10,
+                seed.wrapping_add(i),
+                mats[(i % 3) as usize],
+                lod,
+            )
+            .toned(set.c.states.soot_permille),
+        );
+    }
+    m
+}
+
+fn per_level(n: (u32, u32, u32), lod: Lod) -> u32 {
+    match lod.0 {
+        0 => n.0,
+        1 => n.1,
+        _ => n.2,
+    }
+}
+
+fn damaged(set: &Setup, lod: Lod) -> Parts {
+    let st = &set.c.states;
+    let team = set.pal.team();
+    let b = set.build(lod, 1);
+    let mut m = b.body.clone();
+    let burnt = set.m("arch_dark");
+    burn(&mut m, &spots(set, State::Damaged), team, burnt);
+    let cands = b
+        .team
+        .into_iter()
+        .filter(|c| !near_any(c, &b.scars, st.scar_reach_permille))
+        .collect();
+    m.add(debris(
+        set,
+        lod,
+        per_level(st.debris_damaged, lod),
+        hull(&b.body.tris),
+        set.seed(),
+    ));
+    (m, cands, b.anchors)
+}
+
+fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
+    let st = &set.c.states;
+    let team = set.pal.team();
+    let burnt = set.m("arch_dark");
+    let b = set.build(lod, 2);
+    // The break is measured on the whole building, so it is the same height at every level.
+    let whole = set.build(Lod(0), 0);
+    let plane = break_plane(set, ruin);
+    let mut m = clip_capped(&b.body, plane, [0, 0, 0], st.cap_mm, PLAIN).mesh;
+    let state = if ruin { State::Ruin } else { State::Heavy };
+    burn(&mut m, &spots(set, state), team, burnt);
+    // Rubble inside the shell, up to under the break.
+    let (lo, hi) = hull(&whole.body.tris);
+    let mid = [(lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2];
+    let (ix, iz) = ((hi[0] - lo[0]) * 35 / 100, (hi[2] - lo[2]) * 35 / 100);
+    let grid = match lod.0 {
+        0 => 3,
+        1 => 2,
+        _ => 1,
+    };
+    let seed = set.seed();
+    let mats = [
+        set.m("arch_plaster_dark"),
+        set.m("arch_stone"),
+        set.m("arch_roof_tile_dark"),
+    ];
+    let mut planks = Vec::new();
+    for i in 0..grid {
+        for k in 0..grid {
+            let x = mid[0] - ix + 2 * ix * (2 * i + 1) / (2 * grid);
+            let z = mid[2] - iz + 2 * iz * (2 * k + 1) / (2 * grid);
+            let rr = (ix.min(iz) * 3 / (2 * grid)).clamp(400, 2400);
+            let hh = (plane.height_at(x, z)
+                * (30 + hash(seed.wrapping_add((i * 7 + k) as u32)) as i32 / 25)
+                / 100)
+                .clamp(300, plane.height_at(x, z).max(301) - 100);
+            m.add(
+                chunk(
+                    [x, 0, z],
+                    rr,
+                    hh,
+                    seed.wrapping_add(50 + (i * grid + k) as u32),
+                    mats[((i + k) % 3) as usize],
+                    lod,
+                )
+                .toned(st.soot_permille),
+            );
+            // A fallen team board on the heap (a candidate).
+            planks.push(stripe(
+                [x - rr * 4 / 10, z - 130],
+                [x + rr * 4 / 10, z + 130],
+                hh,
+                team,
+            ));
+        }
+    }
+    m.add(debris(
+        set,
+        lod,
+        per_level(st.debris_heavy, lod),
+        (lo, hi),
+        seed ^ 0x99,
+    ));
+    let mut cands: Vec<Mesh> = b
+        .team
+        .iter()
+        .filter(|c| !near_any(c, &b.scars, st.scar_reach_permille))
+        .map(|c| clip_capped(c, plane, [0, 0, 0], 0, PLAIN).mesh)
+        .filter(|c| {
+            !c.is_empty()
+                && c.tris.iter().all(|t| {
+                    let p = centroid(t);
+                    p[1] < plane.height_at(p[0], p[2]) - st.break_band_mm
+                })
+        })
+        .collect();
+    cands.extend(planks);
+    let anchors = b
+        .anchors
+        .into_iter()
+        .map(|(n, p)| {
+            let y = p[1].min(plane.height_at(p[0], p[2]));
+            (n, [p[0], y, p[2]])
+        })
+        .collect();
+    (m, cands, anchors)
+}

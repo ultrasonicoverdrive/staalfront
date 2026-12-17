@@ -1,0 +1,622 @@
+//! WP11.12l-0: the harness of the v6 player structures (`src/v6/structures/`, numbers in
+//! `assets/design/structures_v6.ron`, rules in `docs/rules/structures_v6.md`). Pinned: every number of the file
+//! (literals) and the refusal of a bad file with the field named; on the probe recipe (through the same `derive` and
+//! `paint_set` the set uses): every state's team share in the band at every level, no team panel over the cap, no
+//! state richer than the finished model, the footprint kept, the cut walls capped, the scaffolding and the breaks at
+//! their heights, `light_*` dropped where the power is gone, soot in the vertex colour, and the five files sharing one
+//! image that paints to the same bytes twice.
+
+use sf_model_gen::kit::{Lod, Mesh, Model, PLAIN, Tri};
+use sf_model_gen::v6::kit::arch_config::ArchConfig;
+use sf_model_gen::v6::props::geo::block;
+use sf_model_gen::v6::structures::config::{Foundation, Record, States, TeamRules};
+use sf_model_gen::v6::structures::geom::{
+    Plane, Spot, bounds, clip_capped, panel_width, roof_level, shade_of, team_panels, team_share,
+};
+use sf_model_gen::v6::structures::paint::paint_set;
+use sf_model_gen::v6::structures::probe::PROBE;
+use sf_model_gen::v6::structures::states::{Setup, State, derive, derive_all, spots};
+use sf_model_gen::v6::structures::{Config, Palette};
+
+const RON: &str = include_str!("../../../assets/design/structures_v6.ron");
+
+struct Fixture {
+    k: ArchConfig,
+    c: Config,
+    pal: Palette,
+}
+
+fn fixture() -> Fixture {
+    let k = ArchConfig::shipped();
+    let c = Config::shipped();
+    let pal = Palette::new(&k, &c);
+    Fixture { k, c, pal }
+}
+
+fn setup(f: &Fixture) -> Setup<'_> {
+    Setup {
+        k: &f.k,
+        c: &f.c,
+        pal: &f.pal,
+        s: &PROBE,
+    }
+}
+
+fn all_spots(set: &Setup) -> Vec<Vec<sf_model_gen::v6::structures::geom::Spot>> {
+    State::SHARED.iter().map(|&s| spots(set, s)).collect()
+}
+
+fn tris(m: &Model, lod: usize) -> Vec<Tri> {
+    m.lods[lod].world_tris()
+}
+
+#[test]
+fn the_shipped_file_has_these_numbers() {
+    let c = Config::parse(RON).expect("parses");
+    assert_eq!(c.cell_mm, 4000);
+    assert_eq!(
+        c.materials
+            .iter()
+            .map(|m| (m.name.as_str(), m.srgb, m.surface.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("team", [176, 174, 168], "team"),
+            ("st_earth", [112, 96, 74], "earth")
+        ]
+    );
+    assert_eq!(
+        c.team,
+        TeamRules {
+            band_permille: (100, 300),
+            panel_cap_mm: 1200
+        }
+    );
+    let rec = |kind, id: &str, cells, aim, foundation, tris| Record {
+        kind,
+        id: id.into(),
+        cells,
+        team_aim_permille: aim,
+        foundation,
+        tris,
+    };
+    assert_eq!(
+        c.records,
+        [
+            rec(
+                0,
+                "construction_center",
+                (4, 4),
+                180,
+                Foundation::Slab,
+                (5700, 2000, 420)
+            ),
+            rec(
+                2,
+                "refinery",
+                (3, 4),
+                160,
+                Foundation::Earthwork,
+                (4700, 1700, 400)
+            ),
+            rec(
+                3,
+                "barracks",
+                (2, 3),
+                150,
+                Foundation::Earthwork,
+                (4600, 1700, 400)
+            ),
+            rec(
+                4,
+                "vehicle_factory",
+                (3, 4),
+                160,
+                Foundation::Slab,
+                (4500, 1600, 380)
+            ),
+        ]
+    );
+    assert_eq!(
+        c.states,
+        States {
+            slab_mm: 300,
+            earthwork_mm: 220,
+            inset_mm: 250,
+            scaffold_cut_permille: 600,
+            heavy_cut_permille: 500,
+            heavy_rise_permille: 160,
+            ruin_cut_permille: 250,
+            cap_mm: 260,
+            soot_permille: 300,
+            char_permille: 160,
+            scar_reach_permille: 1600,
+            break_band_mm: 900,
+            debris_damaged: (6, 2, 0),
+            debris_heavy: (10, 4, 1),
+        }
+    );
+    assert_eq!(c.paint.side, 2048);
+}
+
+#[test]
+fn the_records_match_the_footprints_of_unit_defs() {
+    let defs = include_str!("../../../assets/config/unit_defs.ron");
+    for r in &Config::shipped().records {
+        let at = defs
+            .find(&format!("kind: {}, id: \"{}\"", r.kind, r.id))
+            .unwrap_or_else(|| panic!("unit_defs.ron has no kind {} `{}`", r.kind, r.id));
+        let rest = &defs[at..];
+        let fp = rest.find("footprint: (width: ").expect("a footprint");
+        let want = format!("footprint: (width: {}, height: {})", r.cells.0, r.cells.1);
+        assert!(rest[fp..].starts_with(&want), "{}: {want}", r.id);
+    }
+}
+
+#[test]
+fn a_bad_file_is_refused_with_the_field_named() {
+    for (from, to, field) in [
+        ("cell_mm: 4000", "cell_mm: 40", "cell_mm"),
+        (
+            "band_permille: (100, 300)",
+            "band_permille: (100, 90)",
+            "team.band_permille.1",
+        ),
+        (
+            "team_aim_permille: 180",
+            "team_aim_permille: 400",
+            "team_aim_permille",
+        ),
+        (
+            "scaffold_cut_permille: 600",
+            "scaffold_cut_permille: 1600",
+            "states.scaffold_cut_permille",
+        ),
+        (
+            "ruin_cut_permille: 250",
+            "ruin_cut_permille: 700",
+            "states.ruin_cut_permille",
+        ),
+        (
+            "char_permille: 160",
+            "char_permille: 900",
+            "states.char_permille",
+        ),
+        (
+            "debris_heavy: (10, 4, 1)",
+            "debris_heavy: (1, 4, 10)",
+            "states.debris_heavy",
+        ),
+        ("side: 2048", "side: 3000", "paint.side"),
+        ("surface: \"earth\"", "surface: \"lava\"", "surface `lava`"),
+        (
+            "tris: (5700, 2000, 420)",
+            "tris: (9000, 2000, 420)",
+            "construction_center",
+        ),
+    ] {
+        assert!(RON.contains(from), "{from}");
+        let e = Config::parse(&RON.replacen(from, to, 1)).expect_err(field);
+        assert!(e.contains(field), "{field}: {e}");
+    }
+}
+
+#[test]
+fn every_state_keeps_the_team_share_in_the_band_at_every_level() {
+    let f = fixture();
+    let set = setup(&f);
+    let team = f.pal.team();
+    let (lo, hi) = f.c.team.band_permille;
+    for state in [
+        State::Finished,
+        State::Foundation,
+        State::Scaffolding,
+        State::Damaged,
+        State::Heavy,
+        State::Ruin,
+    ] {
+        let m = derive(&set, state);
+        for lod in 0..3 {
+            let s = team_share(&tris(&m, lod), team, 400);
+            assert!(
+                (lo..=hi).contains(&s),
+                "{} LOD{lod}: team {s} per mille",
+                m.stem
+            );
+        }
+    }
+}
+
+#[test]
+fn no_team_panel_is_wider_than_the_cap() {
+    let f = fixture();
+    let set = setup(&f);
+    for m in derive_all(&set) {
+        for lod in 0..3 {
+            for p in team_panels(&tris(&m, lod), f.pal.team()) {
+                let w = panel_width(p);
+                assert!(
+                    w <= f.c.team.panel_cap_mm,
+                    "{} LOD{lod}: a panel {w} mm wide",
+                    m.stem
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_panel_cap_test_sees_a_wide_panel() {
+    let f = fixture();
+    let team = f.pal.team();
+    let wide = block([0, 0, 0], [3000, 20, 1500], team, PLAIN);
+    let w = team_panels(&wide.tris, team)
+        .into_iter()
+        .map(panel_width)
+        .max();
+    assert_eq!(w, Some(1500));
+}
+
+#[test]
+fn no_state_has_more_triangles_than_its_finished_model() {
+    let f = fixture();
+    let all = derive_all(&setup(&f));
+    let fin = all[0].triangles();
+    for m in &all[1..] {
+        for (lod, (n, cap)) in m.triangles().iter().zip(&fin).enumerate() {
+            assert!(n <= cap, "{} LOD{lod}: {n} > {cap}", m.stem);
+        }
+    }
+}
+
+#[test]
+fn every_state_stays_inside_the_footprint() {
+    let f = fixture();
+    let set = setup(&f);
+    let (hx, hz) = set.half();
+    for m in derive_all(&set) {
+        for lod in 0..3 {
+            let (lo, hi) = bounds(&tris(&m, lod));
+            assert!(
+                // The kit sets a door step and plinths up to 200 mm into the ground.
+                lo[0] >= -hx && hi[0] <= hx && lo[2] >= -hz && hi[2] <= hz && lo[1] >= -200,
+                "{} LOD{lod}: {lo:?}..{hi:?} outside {hx} x {hz}",
+                m.stem
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cut_wall_gets_a_cap_on_its_outside_only() {
+    // A wall 400 thick, both faces, cut at half its height.
+    let wall = sf_model_gen::v6::kit::plain_box(
+        [-2000, 0, 800],
+        [2000, 3000, 1200],
+        sf_model_gen::kit::Mat(0),
+    );
+    let c = clip_capped(&wall, Plane::level(1500), [0, 0, 0], 300, 500);
+    // The outside (+z) and the two ends look away from the centre (two triangles each); the inside (-z) does not.
+    assert_eq!(c.caps, 6);
+    let (lo, hi) = bounds(&c.mesh.tris);
+    assert_eq!((lo[1], hi[1]), (0, 1500));
+    let tops: Vec<&Tri> = c
+        .mesh
+        .tris
+        .iter()
+        .filter(|t| t.v.iter().all(|p| p[1] == 1500) && t.normal()[1] > 0)
+        .collect();
+    assert!(!tops.is_empty() && tops.iter().all(|t| t.tone == 500));
+}
+
+#[test]
+fn the_scaffolding_and_the_breaks_stand_at_their_heights() {
+    let f = fixture();
+    let set = setup(&f);
+    let fin = derive(&set, State::Finished);
+    let roof = roof_level(&tris(&fin, 0), 0);
+    let st = &f.c.states;
+    // The building's own walls end at the cut; the scaffold poles stand 1100 above it.
+    let sc = derive(&set, State::Scaffolding);
+    let cut = roof * st.scaffold_cut_permille / 1000;
+    let top = bounds(&tris(&sc, 0)).1[1];
+    assert_eq!(top, cut + 1100, "roof level {roof}");
+    let plaster = f.pal.mat("arch_plaster");
+    assert!(
+        tris(&sc, 0)
+            .iter()
+            .filter(|t| t.mat == plaster)
+            .all(|t| t.v.iter().all(|p| p[1] <= cut))
+    );
+    let ruin = derive(&set, State::Ruin);
+    let rc = roof * st.ruin_cut_permille / 1000;
+    assert!(
+        tris(&ruin, 0)
+            .iter()
+            .filter(|t| t.mat == plaster)
+            .all(|t| t.v.iter().all(|p| p[1] <= rc))
+    );
+    let heavy = derive(&set, State::Heavy);
+    let hc = roof * st.heavy_cut_permille / 1000;
+    let rise = (st.heavy_rise_permille * 3400 / 1000) + 1;
+    assert!(
+        tris(&heavy, 0)
+            .iter()
+            .filter(|t| t.mat == plaster)
+            .all(|t| t.v.iter().all(|p| p[1] <= hc + rise))
+    );
+    // The cut walls are capped in the heavy state and the ruin: plaster faces up at the break.
+    for m in [&sc, &heavy, &ruin] {
+        let caps = tris(m, 0)
+            .iter()
+            .filter(|t| t.mat == plaster && t.normal()[1] > 0 && t.v.iter().all(|p| p[1] > 1000))
+            .count();
+        assert!(caps >= 8, "{}: {caps} capped faces", m.stem);
+    }
+}
+
+#[test]
+fn lights_go_where_the_power_goes() {
+    let f = fixture();
+    let set = setup(&f);
+    for (state, lit) in [
+        (State::Finished, true),
+        (State::Foundation, false),
+        (State::Scaffolding, false),
+        (State::Damaged, true),
+        (State::Heavy, false),
+        (State::Ruin, false),
+    ] {
+        let m = derive(&set, state);
+        for lod in 0..3 {
+            assert_eq!(
+                m.lods[lod].find("light_door").is_some(),
+                lit,
+                "{} LOD{lod}",
+                m.stem
+            );
+            assert!(
+                m.lods[lod].find("fx_smoke_0").is_some(),
+                "{} LOD{lod}",
+                m.stem
+            );
+        }
+    }
+}
+
+#[test]
+fn damage_opens_the_recipes_roof_and_soots_its_scars() {
+    let f = fixture();
+    let set = setup(&f);
+    let tile = f.pal.mat("arch_roof_tile");
+    let fin = derive(&set, State::Finished);
+    let dam = derive(&set, State::Damaged);
+    // Seen from above, less of the roof is tile: the holes show the rafters and the dark underlay.
+    let tile_share = |m: &Model| team_share(&tris(m, 0), tile, 400);
+    assert!(
+        tile_share(&dam) + 20 < tile_share(&fin),
+        "{} vs {}",
+        tile_share(&dam),
+        tile_share(&fin)
+    );
+    // Soot: none on the finished model; round every hole of the damaged one, char at its centre, none at its reach.
+    let st = &f.c.states;
+    assert!(spots(&set, State::Finished).is_empty());
+    let soot = spots(&set, State::Damaged);
+    assert_eq!(soot.len(), 2);
+    for s in &soot {
+        let Spot::Ball { c, r, tone } = *s else {
+            panic!("a ball")
+        };
+        assert_eq!(tone, st.char_permille);
+        assert_eq!(s.shade(c), i32::from(st.char_permille));
+        assert_eq!(shade_of(&soot, [c[0], c[1] + 100_000, c[2]]), 1000);
+        assert_eq!(s.shade([c[0] + r, c[1], c[2]]), 1000);
+    }
+    let touched = tris(&dam, 0)
+        .iter()
+        .filter(|t| t.mat == tile && soot.iter().any(|s| s.touches(t)))
+        .count();
+    assert!(touched >= 10, "{touched} roof triangles sooted");
+    // The broken states darken a band under the break as well.
+    assert!(
+        spots(&set, State::Heavy)
+            .iter()
+            .any(|s| matches!(s, Spot::Band { .. }))
+    );
+}
+
+/// The soot is painted into texels of the state's own triangles: the damaged file's sooted roof is darker in the
+/// shared image than the same roof of the finished file.
+#[test]
+fn soot_is_painted_into_the_damaged_files_own_texels() {
+    let f = fixture();
+    let set = setup(&f);
+    let models = derive_all(&set);
+    let a = paint_set(&models, &all_spots(&set), &f.c, 256);
+    let owned: Vec<usize> = a.index[3][0]
+        .iter()
+        .copied()
+        .filter(|i| !a.index[0][0].contains(i))
+        .collect();
+    assert!(owned.len() >= 10, "{} triangles of its own", owned.len());
+    // The same spots with no darkening (tone 1000) give the same charts and a brighter image.
+    let none: Vec<Vec<Spot>> = all_spots(&set)
+        .into_iter()
+        .map(|v| {
+            v.into_iter()
+                .map(|s| match s {
+                    Spot::Ball { c, r, .. } => Spot::Ball { c, r, tone: 1000 },
+                    Spot::Band { plane, depth, .. } => Spot::Band {
+                        plane,
+                        depth,
+                        tone: 1000,
+                    },
+                })
+                .collect()
+        })
+        .collect();
+    let b = paint_set(&models, &none, &f.c, 256);
+    assert_eq!(a.joined, b.joined);
+    let sum = |png: &[u8]| {
+        image_rgba(png)
+            .chunks(4)
+            .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
+            .sum::<u64>()
+    };
+    assert!(sum(&a.png) < sum(&b.png));
+}
+
+#[test]
+fn the_five_files_share_one_image_and_paint_the_same_twice() {
+    let f = fixture();
+    let set = setup(&f);
+    let models = derive_all(&set);
+    let a = paint_set(&models, &all_spots(&set), &f.c, 256);
+    assert_eq!(a.glbs.len(), 5);
+    assert_eq!(
+        a.glbs.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        [
+            "meridian_barracks.glb",
+            "meridian_barracks_foundation.glb",
+            "meridian_barracks_scaffolding.glb",
+            "meridian_barracks_damaged.glb",
+            "meridian_barracks_heavily_damaged.glb",
+        ]
+    );
+    // One image, embedded byte for byte in every file.
+    for (n, glb) in &a.glbs {
+        assert!(
+            glb.windows(a.png.len()).any(|w| w == a.png.as_slice()),
+            "{n} does not embed the shared image"
+        );
+    }
+    // Shared triangles are charted once: the joined level is smaller than the five summed.
+    for lod in 0..3 {
+        let sum: usize = models.iter().map(|m| m.triangles()[lod]).sum();
+        assert!(a.joined[lod] < sum, "LOD{lod}: {} of {sum}", a.joined[lod]);
+    }
+    // Ambient occlusion: a triangle is occluded by the first file that has it (the foundation's pad by the
+    // foundation alone, never by the rubble of the heavy state).
+    for lod in 0..3 {
+        for (mi, ids) in a.index.iter().enumerate() {
+            for &j in &ids[lod] {
+                assert!(a.scene[lod][j] <= mi, "LOD{lod}: triangle {j} of file {mi}");
+            }
+        }
+    }
+    assert!(a.index[1][0].iter().any(|&j| a.scene[0][j] == 1));
+    // The finished file's triangles are the first of the joined level, in order (a state reuses them).
+    assert_eq!(
+        a.index[0][0],
+        (0..models[0].triangles()[0]).collect::<Vec<_>>()
+    );
+    let b = paint_set(&models, &all_spots(&set), &f.c, 256);
+    assert_eq!(a.png, b.png);
+    assert_eq!(a.glbs, b.glbs);
+}
+
+#[test]
+fn the_team_mask_is_painted_where_the_team_is() {
+    let f = fixture();
+    let models = derive_all(&setup(&f));
+    let a = paint_set(&models[..1], &[Vec::new()], &f.c, 256);
+    let img = image_rgba(&a.png);
+    let masked = img.chunks(4).filter(|p| p[3] == 0).count();
+    let share = masked * 1000 / (img.len() / 4);
+    assert!(share > 0, "no team mask texel");
+    assert!(img.chunks(4).all(|p| p[3] == 0 || p[3] == 255));
+}
+
+fn image_rgba(png: &[u8]) -> Vec<u8> {
+    let d = png::Decoder::new(std::io::Cursor::new(png));
+    let mut r = d.read_info().expect("png");
+    let mut buf = vec![0; r.output_buffer_size().expect("size")];
+    let info = r.next_frame(&mut buf).expect("frame");
+    buf.truncate(info.buffer_size());
+    buf
+}
+
+#[test]
+fn the_share_raster_counts_the_highest_triangle() {
+    let team = sf_model_gen::kit::Mat(9);
+    let floor = block(
+        [0, 0, 0],
+        [4000, 100, 4000],
+        sf_model_gen::kit::Mat(0),
+        PLAIN,
+    );
+    let mut m = Mesh::new();
+    m.add(floor.clone());
+    m.add(block([0, 100, 0], [1000, 120, 4000], team, PLAIN));
+    let s = team_share(&m.tris, team, 400);
+    assert!((245..=255).contains(&s), "{s}");
+    // Under the floor it is hidden.
+    let mut hidden = Mesh::new();
+    hidden.add(floor);
+    hidden.add(block([0, -50, 0], [1000, -30, 4000], team, PLAIN));
+    assert_eq!(team_share(&hidden.tris, team, 400), 0);
+    let _ = Lod(0);
+}
+
+/// The engine's own loader reads every painted file (three levels, the anchors as nodes) and the asset checker passes
+/// it; its findings are listed so a change in them shows here.
+#[test]
+fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
+    use sf_asset_check::{Checker, Status};
+    use sf_render::glb::{AxisConvention, load_glb};
+    let f = fixture();
+    let models = derive_all(&setup(&f));
+    let set = paint_set(&models, &all_spots(&setup(&f)), &f.c, 256);
+    let checker = Checker::embedded();
+    let mut rules = Vec::new();
+    for (name, glb) in &set.glbs {
+        let m = load_glb(glb, &AxisConvention::ENGINE).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(m.levels.len(), 3, "{name}");
+        let r = checker.check_bytes(name, glb);
+        assert_ne!(r.status(), Status::Fail, "{name}: {:#?}", r.findings);
+        for x in &r.findings {
+            assert_eq!(x.severity, sf_asset_check::Severity::Warn, "{name}: {x:?}");
+            rules.push(format!("{} {}", name.trim_end_matches(".glb"), x.rule));
+        }
+    }
+    // The probe's door step sits 120 mm in the ground (a kit piece); the broken states' LOD2 has fewer rubble chunks;
+    // the scaffolding's own LOD0 covers few mask texels of the shared image at the test's 256 texels (2.7 %).
+    assert_eq!(
+        rules,
+        [
+            "meridian_barracks ground",
+            "meridian_barracks ground",
+            "meridian_barracks_scaffolding team-mask",
+            "meridian_barracks_scaffolding ground",
+            "meridian_barracks_scaffolding ground",
+            "meridian_barracks_scaffolding lod-size",
+            "meridian_barracks_damaged ground",
+            "meridian_barracks_damaged ground",
+            "meridian_barracks_heavily_damaged ground",
+            "meridian_barracks_heavily_damaged ground",
+            "meridian_barracks_heavily_damaged lod-size",
+        ]
+    );
+}
+
+/// Writes the painted probe set (and its ruin) into `SF_SAVE_PROBE` for a look in the renderer
+/// (`crates/sf_render/tests/concept_views.rs`); a development aid, not part of the set.
+#[test]
+#[ignore = "writes files: SF_SAVE_PROBE=<dir> cargo test -p sf_model_gen --test structures_v6 -- --ignored"]
+fn write_the_probe_set() {
+    let Ok(dir) = std::env::var("SF_SAVE_PROBE") else {
+        return;
+    };
+    let f = fixture();
+    let set = setup(&f);
+    let mut models = derive_all(&set);
+    models.push(derive(&set, State::Ruin));
+    let mut soot = all_spots(&set);
+    soot.push(spots(&set, State::Ruin));
+    let side = std::env::var("SF_PROBE_SIDE").map_or(1024, |s| s.parse().expect("a side"));
+    let painted = paint_set(&models, &soot, &f.c, side);
+    std::fs::create_dir_all(&dir).expect("dir");
+    for (name, glb) in painted.glbs {
+        std::fs::write(std::path::Path::new(&dir).join(name), glb).expect("write");
+    }
+}

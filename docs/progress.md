@@ -4842,3 +4842,15 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
   long and low.
 ### WP11.12f note (16-12-2026)
 * **`tools/sf_fx_gen` (WP11.12f, branch `wp/11.12f-fx-gen`).** A generator for the effect textures later engine packages need, written to `assets/fx`: a ground decal atlas (3 aprons, 3 scorch marks, 5 craters, a tiling track strip; 1024 x 1024 RGBA8 sRGB, straight alpha, colour bled into the transparent texels), three smoke flipbooks (smoke puff, ground dust, explosion burst; 8 x 8 frames, RGB = baked normal, A = density) and `fx_manifest.ron` (names, rectangles, world sizes in mm, frame grids). All numbers are in `assets/config/fx_gen.ron`. Own integer noise, no floats; every output pinned by length and FNV-1a, 20 tests in `tools/sf_fx_gen/tests/fx.rs`. How to run, channel layout and what WP11.11e / 11.11f must do: `docs/pipeline/fx_gen.md`. Nothing in the game loads the files yet and no existing pin moved. Gaps: judged on contact sheets only (`docs/screenshots/wp11.12f`), not in the engine; value-noise clouds are soft blobs; the PNG pins depend on the `png` encoder version.
+### WP11.12l-0: the state harness of the v6 player structures (17-12-2026)
+* **What.** `tools/sf_model_gen/src/v6/structures/`: a structure is a recipe (level, wear 0/1/2, bare) returning body,
+  team candidates, `fx_`/`light_` anchors and scars; the harness derives finished, foundation (slab or earthwork),
+  scaffolding, damaged, heavily damaged and the ruin (API only); cut walls are capped; soot is painted per texel into
+  the state's own triangles; the finished model and its four states are painted into one shared image (props painter,
+  with a new `team` surface that paints the team mask, a texel shade hook and ambient occlusion per file). Numbers in `assets/design/structures_v6.ron`, rules in `docs/rules/structures_v6.md`.
+* **Tested** on a probe house (`probe.rs`, not part of the set) by `tools/sf_model_gen/tests/structures_v6.rs`: team
+  share in 100-300 per mille for every state and level, no team panel over 1200 mm, no state richer than the finished
+  model, footprint kept, cut and cap heights, lights, soot, shared image byte-identical twice, engine loader and asset
+  checker (warnings only, pinned). Pictures: `docs/screenshots/wp11.12l-0/`.
+* **Gaps.** No structure of the set yet (`files()` empty, 11.12l-2..4); whether the engine shares five identical
+  embedded images is not measured; the checker's texel mask share is per file on the shared image.

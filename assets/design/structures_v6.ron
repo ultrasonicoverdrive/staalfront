@@ -1,0 +1,56 @@
+// The player structures of art set v6 (WP11.12l-0, docs/rules/structures_v6.md): the four records the concept
+// structures replace, the team colour each aims at, how every state is derived from a recipe, and the image of the
+// shared atlas. Read by tools/sf_model_gen/src/v6/structures/config.rs, checked on load and pinned by
+// tools/sf_model_gen/tests/structures_v6.rs. Millimetres (`_mm`) and thousandths (`_permille`) throughout.
+(
+    // One footprint cell in millimetres (sf_math::CELL_METRES is 4 m).
+    cell_mm: 4000,
+    // Materials the structures add to the kit's (model_paint_arch.ron): the name, sRGB and the props painter's
+    // surface. `team` is the player colour: painted as the team mask (alpha 0) over this grey.
+    materials: [
+        (name: "team", srgb: (176, 174, 168), surface: "team"),
+        (name: "st_earth", srgb: (112, 96, 74), surface: "earth"),
+    ],
+    team: (
+        // Every state of every structure must land in this band of the top-down view (thousandths, all levels).
+        band_permille: (100, 300),
+        // No connected team panel is wider than this in its narrower direction (muted team colour, CoH look).
+        panel_cap_mm: 1200,
+    ),
+    // The records (kind of unit_defs.ron), their footprint in cells, the team share the recipe fills to, how the
+    // foundation is laid, and the triangle aim per level (under the kit's building budget 8000/2400/500).
+    records: [
+        (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 180, foundation: Slab, tris: (5700, 2000, 420)),
+        (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 160, foundation: Earthwork, tris: (4700, 1700, 400)),
+        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 150, foundation: Earthwork, tris: (4600, 1700, 400)),
+        (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 160, foundation: Slab, tris: (4500, 1600, 380)),
+    ],
+    states: (
+        // The foundation: a concrete slab or a graded earth pad this high, inset this far from the footprint edge.
+        slab_mm: 300,
+        earthwork_mm: 220,
+        inset_mm: 250,
+        // The scaffolding cuts the finished body at this share of its roof level.
+        scaffold_cut_permille: 600,
+        // The heavily damaged state breaks off along a slanted plane at this share of the roof level, rising this
+        // many mm per metre along x; the ruin (API only, 11.14l) breaks off level at its own share.
+        heavy_cut_permille: 500,
+        heavy_rise_permille: 160,
+        ruin_cut_permille: 250,
+        // A cut wall gets a top this wide (towards the inside), so a broken wall is never paper thin.
+        cap_mm: 260,
+        // Soot is vertex colour (COLOR_0 = tone/1000): round a scar of the recipe out to `scar_reach_permille` of its
+        // radius, and in a band of `break_band_mm` under a break; the darkest char right at the edge.
+        soot_permille: 300,
+        char_permille: 160,
+        scar_reach_permille: 1600,
+        break_band_mm: 900,
+        // Debris chunks round a damaged and a heavily damaged state, per level.
+        debris_damaged: (6, 2, 0),
+        debris_heavy: (10, 4, 1),
+    ),
+    paint: (
+        // The one image the finished model and its four states share (the props painter, its AO and layers).
+        side: 2048,
+    ),
+)
