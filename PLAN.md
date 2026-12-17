@@ -631,6 +631,7 @@ See §9 for the design.
 ### Phase 15 — Content and balance
 - Two factions with ~12 units and ~14 buildings each, own character (not a copy of Allies/Soviets).
 - 8–12 skirmish maps, campaign of 10 missions per faction.
+  - WP15.1a done (12-2026): the second map `m2` (112 x 112, point symmetric, river with two bridges) with `m2_ai` and `m2_duel`, measured in `docs/rules/match.md` "The map m2". Choosing a map in the menu is a later WP15.1b; the other maps are not drawn yet.
 - Balance rounds with headless AI tournaments + own play sessions.
 
 **Milestone M2 — playable alpha:** skirmish against AI on all maps, first 3 campaign missions with cartoon briefings.
@@ -778,6 +779,7 @@ The project lives **only on GitHub**; nothing goes on the home server
 - **Session's cloud container**: Rust (stable) and Mesa lavapipe (software Vulkan, no GPU) are present — enough for building, tests, headless and screenshot tests, **not** for fps measurements.
 - **Laptop (Windows, NVIDIA GTX 1650)** for playing and reviewing, and the reference machine for the fps requirement of M0; possibly also as
   build machine for agents when visual work has to happen locally.
+- **Dev opt-level 1 (WP0.9, 16-12-2026).** `[profile.dev] opt-level = 1` in the root `Cargo.toml`: `save_economy` runs 171 s instead of 1315 s (build 40 s instead of 29 s; opt-level 2 gave 181 s). Debug assertions and overflow checks stay on. sccache in the cloud environment is set up outside the repo. Side effect: `tools/sf_headless/tests/small_stack.rs` (the Windows stack guard of #207) no longer fails when the `scenario::then` boxing is undone, because opt-level 1 merges the stack slots (shown with a scratch `#[inline(always)]`: opt 1 passes, opt 0 overflows), so the guard is weaker; the real risk is lower since no build runs at opt 0. Run it with `CARGO_PROFILE_DEV_OPT_LEVEL=0` when touching the world builders.
 
 ## 14. First steps
 

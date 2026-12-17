@@ -7,6 +7,11 @@
 //! The cause was `Scenario::build` and `scenario::game::configure`: each chained a few dozen `World::with_*` steps
 //! that move the world (about 8 KiB) by value, and a debug frame keeps a slot for every move, about 950 KiB each.
 //! They now go through `scenario::then`, which keeps the world in a box.
+//!
+//! Since WP0.9 the dev and test profile is opt-level 1, where LLVM merges those stack slots: with `then` made
+//! `#[inline(always)]` (a scratch change) this test passes at opt-level 1 but overflows at opt-level 0
+//! (`CARGO_PROFILE_DEV_OPT_LEVEL=0`). So the guard only has teeth in an opt-level 0 build; run it that way
+//! after touching `scenario::then` or the world builders.
 
 mod common;
 

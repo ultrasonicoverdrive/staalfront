@@ -130,6 +130,103 @@ nearby and each way has a neutral one.
 | 0, Meridian | a construction centre on (12, 68); 4000 credits (a power plant 300, a refinery 1200 and a barracks 400 leave 2100 for the first units). |
 | 1, Veyran (the opponent) | a power plant, a refinery, a barracks, a defence tower, a harvester, four riflemen and a light tank around (62..82, 14..31), and since WP7.7 a **construction centre on (72, 14)** (4 by 4: x 72..75, y 14..17) in the middle of the north of its base, behind the tower and the plant as seen from the human's side, clear of every other object and of ore; no credits. It is the last object of the list, so that the slots of the others (1 to 10) stay as they were and what the human builds comes one slot later. |
 
+## The map m2 (WP15.1a)
+
+The second skirmish map, original (no copy of `m1` or of any commercial map). 112 by 112 cells (448 m), flat, one
+material, made by `cargo run -p sf_headless --example gen_map_m2 -- assets/maps/m2` (the layout is written out
+in the example's doc comment; `the_committed_map_is_what_the_generator_draws` draws it again and compares).
+Played with `sf_game --match m2_ai` (human Meridian in the north-west on (12, 10) against the `normal` AI in
+the south-east on (96, 98), 4000 credits each as in `m1_ai`) and measured with
+`sf_headless tournament assets/matches/m2_duel.ron` (both seats `normal`). No unit, weapon, building or profile
+number differs from `m1`; the start menu has no map choice yet (WP15.1b).
+
+**Character.** A river eight cells wide (x 52..59) cuts the whole height of the map in two; nothing on foot or on
+wheels crosses it except on two bridges (a three-cell road, y 28..30 in the north and y 81..83 in the south, bridge
+cells over the water). Each bridge head is a gap of seven cells between two rock blocks, so that an army squeezes
+into the road, and each bank has loose rock blocks so that no march is a straight line. Each base is on its own
+bank in a far corner and has the bridge on its own side as the short way: A (north-west) is nearer the north
+bridge, B (south-east) the south bridge, and the way to the enemy base goes over either of the two.
+
+**Point symmetry.** Every feature is drawn through one function that writes the cell and its half turn
+(180 degrees round the centre: cell (x, y) equals (W-1-x, H-1-y)), so the map is symmetric by construction;
+`every_cell_equals_its_half_turn` checks all 12,544 cells. The two 4 x 4 start footprints are half turns of each other too
+(x 12..15, y 10..13 and x 96..99, y 98..101); the anchor cells are not (the half turn of (12, 10) is (99, 101)).
+
+**Ore.** Each base has two ore discs of radius 3 (29 cells each, 58 per base, counted by
+`each_base_has_two_ore_fields_...`), round (27, 14) and (10, 30) for A and (84, 97) and (101, 81) for B;
+and the contested neutral fields round (40, 56) on the west bank and (71, 55) on the east bank, 29 cells each.
+Totals pinned by `the_layout_is_pinned`: grass 10,970, road 96, water 848, rock 408, ore 174, bridge 48.
+
+**Reachable.** `the_two_start_sites_reach_each_other_...` runs a 4-connected search over the committed map with
+the movement costs of `unit_classes.ron` for `foot`, `wheeled` and `tracked`: A reaches B and back, and still
+does with either bridge closed alone; with both closed the river cuts the map (the control that shows the test
+can fail).
+
+**Measured** (release build, `sf_headless tournament assets/matches/m2_duel.ron --profiles normal,normal`,
+cap 60,000 ticks, 2 x 200 games on seeds 458,758 and 999, i.e. 400 mirror games with the factions and start
+sites on the 8-cycle of the tool, so every seat and faction played from both sites; the machine was busy with
+another build, load average 5 to 6 on 4 cores, which changes the wall time, not the games). Site 0 is the
+north-west one.
+
+| | games | decided | north-west : south-east | north-west share of decided [95 %] | seat 0 won | undecided | median length (decided) |
+|---|---|---|---|---|---|---|---|
+| seed 458,758 | 200 | 190 | 110 : 80 | 57.9 % | 97 | 10 (1 stalemate, 9 capped) | 23,866 ticks |
+| seed 999 | 200 | 179 | 110 : 69 | 61.5 % | 84 | 21 (1 stalemate, 20 capped) | 23,630 ticks |
+| **together** | 400 | 369 | **220 : 149** | **59.6 % [54.5, 64.5]** | 181 | 31 | 23,630 to 23,866 |
+
+Against `m1` (docs/rules/ai.md "WP9.6a", the same profiles, 1,600 games): the south-west : north-east split
+there is 738 : 825, the north-east share 52.8 % [50.3, 55.2], 37 undecided of 1,600. So `m2` is **not** fairer
+for the AI than `m1`: the north-west site wins 59.6 % of the decided games. The map data is symmetric; the games
+are not. **The seat order is cleared by these numbers**: seat 0 won 181 of 369 decided games, 49.1 %, so the
+lean follows the site, not the seat. What is left is the AI's direction rules. The prime suspect (docs/rules/ai.md
+"What decides the rest: the exit side") is `exit_side: PosX` of the refinery and the factories
+(`assets/config/unit_defs.ron`, lines 90, 105, 119 and 176: east for both players). On `m2` that is not the same
+thing for the two sites: A's first ore field (27, 14) lies east of its centre, so a refinery's exit faces open ground
+and the ore, while B's fields lie west and north of its centre (84, 97) and (101, 81), and B's east exits face the map
+edge 12 cells away. Note on the anchors: the cells (12, 10) and (96, 98) are not half turns of each other as cells
+(that is (99, 101)); the 4 x 4 footprints are (x 12..15, y 10..13 against x 96..99, y 98..101).
+
+*Diagnostic rows* (scratch only, nothing of them is committed; release build, 200 mirror games `normal,normal`,
+seed 458,758, cap 60,000, same schedule):
+
+| row | north-west : south-east | north-west share of decided [95 %] | undecided | median length |
+|---|---|---|---|---|
+| shipped `normal` (the row above, this seed) | 110 : 80 | 57.9 % | 10 | 23,866 |
+| the three facing switches on | 147 : 53 | 73.5 % [67.0, 79.1] | 0 | 17,257 |
+| every `exit_side: PosX` turned to `NegX` (west) | 129 : 49 | 72.5 % [65.5, 78.5] | 22 | 25,542 |
+
+So turning the exit side west does **not** make `m2` fair: the lean grows from 57.9 % to 72.5 %. The exit side
+alone is therefore not the explanation (the rules of WP9.6a and the exit side interact, as they did on `m1`). The
+cause stays untraced. This is a measurement, not a gate.
+
+**How to repeat it** (from the repository root, after `cargo build --release -p sf_headless`; the binary is
+`target/release/sf_headless`):
+
+```text
+# the table above: two runs, 200 games each, mirror games of the shipped profile
+sf_headless tournament assets/matches/m2_duel.ron --games 200 --profiles normal,normal --seed 458758
+sf_headless tournament assets/matches/m2_duel.ron --games 200 --profiles normal,normal --seed 999
+# facing switches: a scratch asset directory (symlink the top-level directories of assets/ except ai/, config/,
+# maps/ and matches/, which are copied), in the copy of ai/normal.ron add `placement_facing: true,` after the
+# line `max_queue: 2,` and `gather_facing: true, scout_facing: true,` after `harvester_threat: false,`
+sf_headless tournament <scratch>/matches/m2_duel.ron --assets <scratch> --games 200 --profiles normal,normal --seed 458758
+# exit side west: the same scratch directory without the three switches, with
+# `sed -i 's/exit_side: PosX/exit_side: NegX/g' <scratch>/config/unit_defs.ron`
+```
+
+The scratch directory needs the model files (`set_v5/...`) next to `config/`: without them the tool prints a
+warning and plays on the compiled-in definitions, so the edit would have no effect (this happened in the first
+attempt of the exit-side row; the first result was identical to the baseline until it was noticed).
+
+**Not in the cross-platform checksum job.** `m2` has no pinned scenario and is not in the CI list of "headless
+checksums equal on Linux and Windows"; the shared scenario list is being changed by another WP (10.3a), so it is
+not touched here. What the tests pin is determinism on one machine (the same checksum twice); equality of the
+checksum between Linux and Windows for `m2` is not checked yet.
+
+**Not done.** No map choice in the menu (WP15.1b); no minimap or screenshot of play, only the overview of the
+terrain (`docs/screenshots/wp15.1a/m2_overview_t00000.png`, `crates/sf_game/tests/map_m2_screenshot.rs`, tick 0, no
+unit drawn); the AI on `m2` is the AI of `m1` with nothing tuned.
+
 ## The static opponent
 
 The opponent **does not build, produce or attack**. There is no AI before phase 9, and nothing in this WP
