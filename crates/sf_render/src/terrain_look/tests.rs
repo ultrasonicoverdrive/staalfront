@@ -456,7 +456,14 @@ fn the_shipped_terrain_colours_are_pinned() {
         ("water", [48, 92, 90], 0.12, None, true, true),
         ("rock", [146, 142, 136], 0.30, None, false, false),
         ("ore", [98, 59, 38], 0.18, Some([130, 76, 44]), false, false),
-        ("bridge", [70, 34, 26], 0.10, None, true, false),
+        (
+            "bridge",
+            [88, 40, 30],
+            0.10,
+            Some([70, 34, 26]),
+            true,
+            false,
+        ),
     ];
     for (name, color, contrast, minimap, flat, liquid) in want {
         let l = looks

@@ -934,15 +934,18 @@ fn the_shipped_presets_mute_the_team_colour() {
 /// grade, the models or the textures that adds (or removes) a case fails here and is looked at.
 #[test]
 fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinned_cases() {
+    // Re-pinned in join J3b (17-12-2026) from the measurement by texture (J3) with the bridge deck at
+    // (88, 40, 30): the generated bridge has no case left in shadow (with (70, 34, 26) it had 82 + 45 in day,
+    // 31 neutral, 38 overcast, 49 dusk); every other line is the same with the old and the new deck.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
-        ("neutral", "body mean on water", 1),
-        ("day", "body mean on bridge", 9),
+        ("neutral", "body mean on water", 5),
+        ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 14),
         ("day", "body mean on grass_photo", 15),
-        ("day", "body mean on water", 10),
-        ("day", "close share on bridge", 2),
+        ("day", "body mean on water", 8),
+        ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
         ("day", "close share on grass_photo", 1),
         ("day", "close share on water", 2),
@@ -954,10 +957,14 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [213, 94, 0] on ore3_photo", 1),
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
+        ("overcast", "body mean on bridge_photo", 2),
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
+        ("overcast", "body mean on water", 6),
+        ("dusk", "body mean on bridge_photo", 18),
         ("dusk", "body mean on grass", 4),
         ("dusk", "body mean on grass_photo", 4),
+        ("dusk", "body mean on water", 4),
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
     ];
