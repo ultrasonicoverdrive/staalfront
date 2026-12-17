@@ -348,8 +348,8 @@ fn the_heavy_tanks_keep_the_node_tree_and_anchors_of_set_v5() {
 fn the_heavy_tanks_are_inside_the_triangle_budget_and_pinned() {
     let (b0, b1, b2) = kit().budget;
     let [m, v] = tanks();
-    assert_eq!(m.triangles(), [3968, 1108, 150], "meridian");
-    assert_eq!(v.triangles(), [3918, 1048, 172], "veyran");
+    assert_eq!(m.triangles(), [3944, 1084, 150], "meridian");
+    assert_eq!(v.triangles(), [3894, 1024, 172], "veyran");
     for t in [m.triangles(), v.triangles()] {
         assert!(
             t[0] < b0 as usize && t[1] < b1 as usize && t[2] < b2 as usize,
@@ -622,10 +622,7 @@ fn the_tank_looks_and_the_stem_looks_of_the_file_are_these_numbers() {
     );
     assert_eq!(m.roof_stripes, [(-700, -450), (-250, 0), (200, 450)]);
     assert_eq!(m.flank_stripes, [(-700, -450), (-250, 0), (200, 450)]);
-    assert_eq!(
-        (m.side_band, m.glacis_band),
-        ((-300, 260, 420), (2040, 2260))
-    );
+    assert_eq!((m.side_band, m.glacis_band), ((-300, 0, 420), (2040, 2260)));
     let v = k.tank(false);
     assert_eq!(v.barrel, [(195, 0), (195, 1450), (140, 1530), (140, 2550)]);
     assert_eq!(
@@ -644,10 +641,7 @@ fn the_tank_looks_and_the_stem_looks_of_the_file_are_these_numbers() {
     );
     assert_eq!(v.roof_stripes, [(-700, -450), (-250, 0), (200, 450)]);
     assert_eq!(v.flank_stripes, [(-700, -450), (-250, 0), (200, 450)]);
-    assert_eq!(
-        (v.side_band, v.glacis_band),
-        ((-300, 260, 420), (2040, 2260))
-    );
+    assert_eq!((v.side_band, v.glacis_band), ((-300, 0, 420), (2040, 2260)));
     // The painter's looks by stem: a Meridian sand, a Veyran light steel, team faces on the sides are the mask
     // too, and the same wear on both.
     let looks = &k.paint.looks;
