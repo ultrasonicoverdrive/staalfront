@@ -1,0 +1,15 @@
+// Written by `cargo run -p sf_terrain_gen` from assets/config/terrain_gen.ron: do not edit.
+// albedo: RGBA8 sRGB, RGB = colour, A = height (0 lowest, 255 highest).
+// nr: RGBA8 linear, R = normal along world X, G = normal along world Z (128 + 127 * n, the tile's
+// texel rows run along +Z), B = roughness (0..255 = 0..1), A = metal (0). Level 0 only; tileable.
+(
+    side: 512,
+    tile_mm: 4000,
+    layers: [
+        (name: "grass_green", albedo: "grass_green_albedo.png", nr: "grass_green_nr.png", mean: (74, 90, 25), height_mean: 122, mix_pct: 84),
+        (name: "grass_dry", albedo: "grass_dry_albedo.png", nr: "grass_dry_nr.png", mean: (102, 95, 47), height_mean: 122, mix_pct: 10),
+        (name: "earth_cracked", albedo: "earth_cracked_albedo.png", nr: "earth_cracked_nr.png", mean: (108, 92, 62), height_mean: 126, mix_pct: 3),
+        (name: "mud", albedo: "mud_albedo.png", nr: "mud_nr.png", mean: (59, 50, 36), height_mean: 126, mix_pct: 2),
+        (name: "stone_pebbles", albedo: "stone_pebbles_albedo.png", nr: "stone_pebbles_nr.png", mean: (116, 112, 102), height_mean: 122, mix_pct: 1),
+    ],
+)

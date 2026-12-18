@@ -4879,6 +4879,20 @@ Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, m
 * Readability (11.11b): the tests are unchanged and the new mean-dimming test keeps the three limits down to a uniform factor 0.8; the measured mean over a unit and its ring is 0.97-0.98.
 * Gaps: `sun_relief` of the plan dropped; effects in the scene pass are dimmed too; the effect is subtle in the shipped scene; see the rules doc.
 
+### WP11.12r part r1: generated terrain splat tiles and the rut normal (18-12-2026)
+
+* **New tool `tools/sf_terrain_gen`** (lib + bin, the `sf_fx_gen` pattern, its noise and PNG writer): five
+  tileable splat sets in `assets/terrain/splat/` (`grass_green`, `grass_dry`, `earth_cracked`, `mud`,
+  `stone_pebbles`; 512 px per 4 m; albedo sRGB with the height in alpha, normal/roughness linear) and
+  `splat_manifest.ron`. Config `assets/config/terrain_gen.ron`. No photos or downloads; the CC0 photo tiles
+  stay as they are. Packing: `assets/terrain/splat/README.md`; tool: `docs/pipeline/terrain_gen.md`.
+* **Rut normal** in `sf_fx_gen`: `assets/fx/ground_decals_nrm.png`, the decal atlas's layout with relief on the
+  craters and the track strip; `fx_manifest.ron` gains `normal_file`. The colour atlas and the flipbooks keep
+  their bytes (pins unchanged); the manifest pin moved for the new line only.
+* **Not drawn yet**: 11.11j1 (splat) and 11.11j3 (decal normals) will read the files. 18 tests in
+  `tools/sf_terrain_gen/tests/terrain.rs`, 5 new in `tools/sf_fx_gen/tests/fx.rs`; contact sheets in
+  `docs/screenshots/wp11.12r/`.
+
 ## Phase 11 - WP11.12p collision bodies of the v6 vehicles (17-12-2026)
 
 Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by the join merge b832bf94 (J3, note below). PR #244 itself is still open (base WP11.12k, #239; 18-12-2026).

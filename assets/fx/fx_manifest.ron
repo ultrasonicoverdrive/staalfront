@@ -1,8 +1,10 @@
 // Written by `cargo run -p sf_fx_gen` from assets/config/fx_gen.ron: do not edit.
 // Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.
+// Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.
 (
     decal_atlas: (
         file: "ground_decals.png",
+        normal_file: Some("ground_decals_nrm.png"),
         size: (1024, 1024),
         padding: 4,
         entries: [

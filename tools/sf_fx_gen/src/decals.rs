@@ -5,7 +5,7 @@
 //! No sun direction is baked in (the light changes per mission): the craters only carry a cavity
 //! darkening and a lighter rim, which are the same from every side.
 
-use crate::config::{Config, DecalCfg, DecalKind, DecalsCfg, Palette};
+use crate::config::{Config, DecalCfg, DecalKind, DecalsCfg, NormalsCfg, Palette};
 use crate::image::Image;
 use crate::noise::{Wrap, fbm3, hash, isqrt, lerp, smoothstep};
 
@@ -160,18 +160,25 @@ fn scorch(e: &DecalCfg, p: &Palette) -> Image {
     img
 }
 
+/// The shape of a crater at a texel: (r, coverage, mottle), where r is 0 at the centre and 4096 at
+/// the outer edge of the ejecta. Shared by the colour and the normal atlas.
+fn crater_shape(e: &DecalCfg, fe: &Field, fc: &Field, x: u32, y: u32) -> (i32, i32, i32) {
+    let s = e.size_px.0;
+    let d = radial(x, y, s);
+    let edge = shape_edge(e, fe.at(x, y));
+    let cov = coverage(edge, d, q(e.softness_pct));
+    let m = fc.at(x, y);
+    let r = (d * 4096 / edge.max(1)).clamp(0, 4096);
+    (r, cov, m)
+}
+
 fn crater(e: &DecalCfg, p: &Palette) -> Image {
     let s = e.size_px.0;
     let (fe, fc) = (Field::new(e, 1, false), Field::new(e, 2, false));
     let mut img = Image::new(s, s, [0; 4]);
     for y in 0..s {
         for x in 0..s {
-            let d = radial(x, y, s);
-            let edge = shape_edge(e, fe.at(x, y));
-            let cov = coverage(edge, d, q(e.softness_pct));
-            let m = fc.at(x, y);
-            // r: 0 at the centre, 4096 at the outer edge of the ejecta.
-            let r = (d * 4096 / edge.max(1)).clamp(0, 4096);
+            let (r, cov, m) = crater_shape(e, &fe, &fc, x, y);
             let c0 = rgb(
                 p.crater_floor,
                 smoothstep((r - 1850) * 4096 / 1250),
@@ -207,23 +214,37 @@ fn crater(e: &DecalCfg, p: &Palette) -> Image {
     img
 }
 
+/// The cross-bar profile of a track row: Q12, 4096 on a bar.
+fn track_ridge(e: &DecalCfg, y: u32) -> i32 {
+    let h = e.size_px.1;
+    // Position inside the cross-bar period, 0..=255.
+    let phase = ((y * e.bars * 256) / h) as i32 & 255;
+    smoothstep((120 - (phase - 128).abs()) * 4096 / 60)
+}
+
+/// The band coverage and the kept (not worn away) share of a track texel, both Q12. Shared by the
+/// colour and the normal atlas.
+fn track_cover(e: &DecalCfg, fe: &Field, x: u32, y: u32) -> (i32, i32) {
+    let w = e.size_px.0;
+    let nx = (2 * x as i32 + 1 - w as i32) * 4096 / w as i32;
+    let db = (nx.abs() - q(e.radius_pct)).abs();
+    let cov = coverage(q(e.band_pct), db, q(e.softness_pct));
+    let wear = fe.at(x, y);
+    // Worn spots where the strip is broken up.
+    let keep = smoothstep((wear - 900) * 4096 / 1500);
+    (cov, keep)
+}
+
 /// A strip of two track bands with cross bars; everything is periodic along y.
 fn track(e: &DecalCfg, p: &Palette) -> Image {
     let (w, h) = e.size_px;
     let (fe, fc) = (Field::new(e, 1, true), Field::new(e, 2, true));
     let mut img = Image::new(w, h, [0; 4]);
     for y in 0..h {
-        // Position inside the cross-bar period, 0..=255.
-        let phase = ((y * e.bars * 256) / h) as i32 & 255;
-        let ridge = smoothstep((120 - (phase - 128).abs()) * 4096 / 60);
+        let ridge = track_ridge(e, y);
         for x in 0..w {
-            let nx = (2 * x as i32 + 1 - w as i32) * 4096 / w as i32;
-            let db = (nx.abs() - q(e.radius_pct)).abs();
-            let cov = coverage(q(e.band_pct), db, q(e.softness_pct));
-            let wear = fe.at(x, y);
+            let (cov, keep) = track_cover(e, &fe, x, y);
             let m = fc.at(x, y);
-            // Worn spots where the strip is broken up.
-            let keep = smoothstep((wear - 900) * 4096 / 1500);
             let mut c = rgb(p.track_dark, ridge * 3 / 4 + (m - 2048) / 8, p.track_ridge);
             let g = grain(e.seed, x, y, 4);
             for v in &mut c {
@@ -306,4 +327,134 @@ pub fn build_atlas(config: &Config) -> Atlas {
         row_h = row_h.max(h + 2 * pad);
     }
     Atlas { image, entries }
+}
+
+/// The relief of one entry in tenths of a millimetre (negative = below the ground), or `None` for a
+/// flat kind. Uses the same shape as the colour, so the normal lines up with the picture.
+fn relief(e: &DecalCfg, n: &NormalsCfg) -> Option<Vec<i32>> {
+    let (w, h) = e.size_px;
+    let mut out = vec![0i32; (w * h) as usize];
+    match e.kind {
+        DecalKind::Crater => {
+            let (fe, fc) = (Field::new(e, 1, false), Field::new(e, 2, false));
+            let depth = i64::from(e.world_mm.0 * n.crater_depth_permille / 100);
+            let rim = i64::from(e.world_mm.0 * n.crater_rim_permille / 100);
+            for y in 0..h {
+                for x in 0..w {
+                    let (r, cov, _) = crater_shape(e, &fe, &fc, x, y);
+                    // The bowl: deepest in the middle, up to the ground at the rim.
+                    let bowl = 4096 - smoothstep((r - 900) * 4096 / 2300);
+                    // The rim: up from 2500, highest round 3300, down to the ground at the edge.
+                    let up = smoothstep((r - 2500) * 4096 / 800);
+                    let down = 4096 - smoothstep((r - 3300) * 4096 / 796);
+                    let lip = (up * down) >> 12;
+                    let v = (-depth * i64::from(bowl) + rim * i64::from(lip)) >> 12;
+                    out[(y * w + x) as usize] = ((v * i64::from(cov)) >> 12) as i32;
+                }
+            }
+        }
+        DecalKind::Track => {
+            let fe = Field::new(e, 1, true);
+            let depth = i64::from(n.track_depth_mm * 10);
+            let bar = i64::from(n.track_ridge_mm * 10);
+            for y in 0..h {
+                let ridge = i64::from(track_ridge(e, y));
+                for x in 0..w {
+                    let (cov, keep) = track_cover(e, &fe, x, y);
+                    let v = -depth + ((bar * ridge) >> 12);
+                    let mask = (i64::from(cov) * i64::from(keep)) >> 12;
+                    out[(y * w + x) as usize] = ((v * mask) >> 12) as i32;
+                }
+            }
+        }
+        DecalKind::Apron | DecalKind::Scorch => return None,
+    }
+    Some(out)
+}
+
+/// The flat normal texel without coverage.
+pub const FLAT_NORMAL: [u8; 4] = [128, 128, 255, 0];
+
+/// Encode one normal component, Q12 (4096 = 1), as `128 + 127 * c`, rounded half away from zero.
+pub fn encode_component(c: i64, len: i64) -> u8 {
+    let v = c * 127 * 2 / len.max(1);
+    let v = if v >= 0 { (v + 1) / 2 } else { (v - 1) / 2 };
+    (128 + v).clamp(1, 255) as u8
+}
+
+/// The normal of a height field at (x, y) by a Sobel filter, Q12 components (x, y, z). `h` is in
+/// tenths of a millimetre, `texel_mm10` the texel size in tenths of a millimetre; `wrap_y` repeats
+/// the field along y, otherwise the border texel repeats.
+fn sobel_normal(
+    h: &[i32],
+    w: u32,
+    hh: u32,
+    x: u32,
+    y: u32,
+    texel_mm10: i64,
+    wrap_y: bool,
+) -> [i64; 3] {
+    let at = |dx: i32, dy: i32| -> i64 {
+        let sx = (x as i32 + dx).clamp(0, w as i32 - 1) as u32;
+        let sy = if wrap_y {
+            (y as i32 + dy).rem_euclid(hh as i32) as u32
+        } else {
+            (y as i32 + dy).clamp(0, hh as i32 - 1) as u32
+        };
+        i64::from(h[(sy * w + sx) as usize])
+    };
+    let gx = (at(1, -1) + 2 * at(1, 0) + at(1, 1)) - (at(-1, -1) + 2 * at(-1, 0) + at(-1, 1));
+    let gy = (at(-1, 1) + 2 * at(0, 1) + at(1, 1)) - (at(-1, -1) + 2 * at(0, -1) + at(1, -1));
+    // Sobel spans 8 texel widths of weight: slope = g / (8 * texel).
+    let sx = -gx * 4096 / (8 * texel_mm10);
+    let sy = -gy * 4096 / (8 * texel_mm10);
+    [sx, sy, 4096]
+}
+
+/// The normal atlas: the colour atlas's layout and alpha, RG = normal x (texel column) and y (texel
+/// row), B = 255. Flat `(128, 128, 255)` outside the craters and the track strip.
+pub fn build_normal_atlas(config: &Config, atlas: &Atlas) -> Image {
+    let cfg = &config.decals;
+    let pad = cfg.padding;
+    let mut img = Image::new(atlas.image.w, atlas.image.h, FLAT_NORMAL);
+    for (e, placed) in cfg.entries.iter().zip(&atlas.entries) {
+        let Some(h) = relief(e, &cfg.normals) else {
+            continue;
+        };
+        let (w, hh) = e.size_px;
+        let texel_mm10 = i64::from(e.world_mm.0 * 10 / w).max(1);
+        let tile_y = placed.tile_y;
+        let mut pic = Image::new(w, hh, FLAT_NORMAL);
+        for y in 0..hh {
+            for x in 0..w {
+                let n = sobel_normal(&h, w, hh, x, y, texel_mm10, tile_y);
+                let len = isqrt((n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) as u64) as i64;
+                pic.set(
+                    x,
+                    y,
+                    [
+                        encode_component(n[0], len),
+                        encode_component(n[1], len),
+                        255,
+                        0,
+                    ],
+                );
+            }
+        }
+        img.blit(&pic, placed.x, placed.y);
+        if tile_y {
+            // The padding above and below holds the wrapped rows, as in the colour atlas.
+            for k in 0..pad {
+                for x in 0..w {
+                    img.set(placed.x + x, placed.y - 1 - k, pic.get(x, hh - 1 - k));
+                    img.set(placed.x + x, placed.y + hh + k, pic.get(x, k));
+                }
+            }
+        }
+    }
+    // The alpha is the colour atlas's, so the engine can use one coverage for both.
+    for i in (3..img.rgba.len()).step_by(4) {
+        img.rgba[i] = atlas.image.rgba[i];
+    }
+    img
 }

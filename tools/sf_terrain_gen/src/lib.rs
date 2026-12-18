@@ -1,0 +1,51 @@
+//! `sf_terrain_gen` (WP11.12r): the terrain splat tile sets of `assets/terrain/splat`, made
+//! procedurally and byte for byte the same on every platform (the integer noise of `sf_fx_gen`,
+//! fixed point, no floats, no clock).
+//!
+//! Per layer two square tiles that repeat seamlessly, one tile per `tile_mm` of ground:
+//! * `<layer>_albedo.png`: RGBA8 sRGB, RGB = colour graded onto the layer's mean and contrast,
+//!   A = height (for a height-sharpened blend).
+//! * `<layer>_nr.png`: RGBA8 linear, R, G = normal along world X and Z (Sobel of the same
+//!   height), B = roughness, A = metal (0).
+//! * `splat_manifest.ron`: the layers by name, their files and measured mean colours.
+//!
+//! Every number lives in `assets/config/terrain_gen.ron`. Nothing is downloaded or photographed.
+
+pub mod config;
+pub mod field;
+pub mod layers;
+pub mod manifest;
+pub mod preview;
+pub mod tile;
+
+use config::Config;
+use tile::Tile;
+
+/// Draw every layer of a config, in config order.
+pub fn render(config: &Config) -> Vec<Tile> {
+    config
+        .layers
+        .iter()
+        .map(|l| tile::build(config, l))
+        .collect()
+}
+
+/// The files of `assets/terrain/splat`: (file name, bytes), in a fixed order.
+pub fn files_of(config: &Config, tiles: &[Tile]) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    for t in tiles {
+        out.push((manifest::albedo_file(&t.name), t.albedo.to_png()));
+        out.push((manifest::nr_file(&t.name), t.nr.to_png_linear()));
+    }
+    out.push((
+        "splat_manifest.ron".to_owned(),
+        manifest::to_ron(config, tiles).into_bytes(),
+    ));
+    out
+}
+
+/// The files of the shipped config.
+pub fn files() -> Vec<(String, Vec<u8>)> {
+    let config = Config::shipped();
+    files_of(&config, &render(&config))
+}

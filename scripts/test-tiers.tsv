@@ -307,3 +307,4 @@ sf_model_gen	fast::vehicle_kit	fast	-	-
 sf_model_gen	pins::vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	fast::wheeled	fast	-	-
 sf_fx_gen	fx	fast	-	-
+sf_terrain_gen	terrain	fast	-	-
