@@ -2,8 +2,8 @@
 //! and range-checked when they load (PLAN section 5 rule 6: presentation data is data, not constants).
 //!
 //! * `materials`: the slots of every kit model: name, sRGB and the painter layer that paints the material.
-//! * `layers`: the numbers of the seven painter layers (brick, plaster, planks, roof tile, corrugated metal, canvas,
-//!   hessian), see `kit::arch_paint`.
+//! * `layers`: the numbers of the painter layers (brick, plaster, planks, roof tile, corrugated metal, canvas,
+//!   hessian, and from WP11.12l-1 concrete and plate), see `kit::arch_paint`.
 //! * `pieces`: the level table: per piece the triangles it may have at level 0, 1, 2 (the decor budget, or the building
 //!   budget for the assembled test house).
 //! * `dims`: named whole numbers (millimetres unless the name says otherwise), the reference size of every piece.
@@ -149,6 +149,73 @@ pub struct Canvas {
     pub dirt_mm: i32,
     pub dirt: Rgb,
     pub dirt_depth: i32,
+    /// Folds and creases (WP11.12l-1): noise cells `fold_cell` across the cloth and `fold_len` down it; `fold_height`
+    /// is how strongly a fold's flanks are lit and shaded (per mille), `fold_depth` how dark its creases get. Both 0:
+    /// a flat cloth, as before.
+    pub fold_cell: i32,
+    pub fold_len: i32,
+    pub fold_height: i32,
+    pub fold_depth: i32,
+}
+
+/// Poured concrete in board-formed panels (WP11.12l-1): panel and lift joints, tie holes, tone, rain streaks, specks.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Concrete {
+    /// A panel is `panel_mm` wide and a pour lift `lift_mm` high; the joint between two is `joint_mm` wide.
+    pub panel_mm: i32,
+    pub lift_mm: i32,
+    pub joint_mm: i32,
+    pub joint_depth: i32,
+    /// Tone per panel, and the broad cloud over the whole wall.
+    pub panel_depth: i32,
+    pub tone_cell: i32,
+    pub tone_depth: i32,
+    /// Tie holes on a grid `tie_pitch_mm` apart, `tie_mm` across.
+    pub tie_pitch_mm: i32,
+    pub tie_mm: i32,
+    pub tie_depth: i32,
+    /// Rain streaks down the face: cells `streak_cell` wide and `streak_len` long.
+    pub streak_cell: i32,
+    pub streak_len: i32,
+    pub streak_depth: i32,
+    /// Aggregate specks above `speck_from` of a fine noise.
+    pub speck_cell: i32,
+    pub speck_from: i32,
+    pub speck_depth: i32,
+    pub damp_mm: i32,
+    pub damp_depth: i32,
+}
+
+/// Riveted steel plate (WP11.12l-1): plates with seams, rivet rows, per-plate tone, rust, bright scuffs, rain streaks.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Plate {
+    /// A plate is `plate_w` wide and `plate_h` high; the seam between two is `seam_mm` wide.
+    pub plate_w: i32,
+    pub plate_h: i32,
+    pub seam_mm: i32,
+    pub seam_depth: i32,
+    pub tone_depth: i32,
+    /// Rivets `rivet_mm` across, `rivet_pitch_mm` apart, in a row `rivet_off_mm` inside every seam.
+    pub rivet_mm: i32,
+    pub rivet_pitch_mm: i32,
+    pub rivet_off_mm: i32,
+    pub rivet_depth: i32,
+    pub rust_cell: i32,
+    pub rust_from: i32,
+    pub rust_colour: Rgb,
+    pub rust_depth: i32,
+    /// Bright bare metal where the paint is scuffed.
+    pub wear_cell: i32,
+    pub wear_from: i32,
+    pub wear_colour: Rgb,
+    pub wear_depth: i32,
+    pub streak_cell: i32,
+    pub streak_len: i32,
+    pub streak_depth: i32,
+    pub dirt_mm: i32,
+    pub dirt_depth: i32,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -168,7 +235,7 @@ pub struct Hessian {
     pub tone_depth: i32,
 }
 
-/// The seven painter layers of the kit.
+/// The painter layers of the kit: the seven of WP11.12i and, from WP11.12l-1, concrete and plate.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Layers {
@@ -179,6 +246,8 @@ pub struct Layers {
     pub corrugated: Corrugated,
     pub canvas: Canvas,
     pub hessian: Hessian,
+    pub concrete: Concrete,
+    pub plate: Plate,
 }
 
 /// One range check: `name` of the field, the value, the inclusive range.
@@ -286,6 +355,10 @@ impl Layers {
         c.r("fade_depth", v.fade_depth, 0, 600);
         c.r("dirt_mm", v.dirt_mm, 50, 2000);
         c.r("dirt_depth", v.dirt_depth, 0, 800);
+        c.r("fold_cell", v.fold_cell, 40, 3000);
+        c.r("fold_len", v.fold_len, 40, 4000);
+        c.r("fold_height", v.fold_height, 0, 800);
+        c.r("fold_depth", v.fold_depth, 0, 800);
         let h = &self.hessian;
         let mut c = Chk(&mut e, "hessian");
         c.r("weave_mm", h.weave_mm, 3, 40);
@@ -298,12 +371,54 @@ impl Layers {
         c.r("fray_depth", h.fray_depth, 0, 600);
         c.r("tone_cell", h.tone_cell, 50, 3000);
         c.r("tone_depth", h.tone_depth, 0, 500);
+        let n = &self.concrete;
+        let mut c = Chk(&mut e, "concrete");
+        c.r("panel_mm", n.panel_mm, 600, 6000);
+        c.r("lift_mm", n.lift_mm, 400, 3000);
+        c.r("joint_mm", n.joint_mm, 2, 30);
+        c.r("joint_depth", n.joint_depth, 0, 900);
+        c.r("panel_depth", n.panel_depth, 0, 400);
+        c.r("tone_cell", n.tone_cell, 100, 4000);
+        c.r("tone_depth", n.tone_depth, 0, 500);
+        c.r("tie_pitch_mm", n.tie_pitch_mm, 200, 1500);
+        c.r("tie_mm", n.tie_mm, 8, 80);
+        c.r("tie_depth", n.tie_depth, 0, 800);
+        c.r("streak_cell", n.streak_cell, 10, 800);
+        c.r("streak_len", n.streak_len, 200, 6000);
+        c.r("streak_depth", n.streak_depth, 0, 600);
+        c.r("speck_cell", n.speck_cell, 8, 200);
+        c.r("speck_from", n.speck_from, 500, 990);
+        c.r("speck_depth", n.speck_depth, 0, 500);
+        c.r("damp_mm", n.damp_mm, 50, 2000);
+        c.r("damp_depth", n.damp_depth, 0, 600);
+        let q = &self.plate;
+        let mut c = Chk(&mut e, "plate");
+        c.r("plate_w", q.plate_w, 400, 3000);
+        c.r("plate_h", q.plate_h, 400, 3000);
+        c.r("seam_mm", q.seam_mm, 2, 30);
+        c.r("seam_depth", q.seam_depth, 0, 900);
+        c.r("tone_depth", q.tone_depth, 0, 500);
+        c.r("rivet_mm", q.rivet_mm, 6, 50);
+        c.r("rivet_pitch_mm", q.rivet_pitch_mm, 40, 400);
+        c.r("rivet_off_mm", q.rivet_off_mm, 10, 120);
+        c.r("rivet_depth", q.rivet_depth, 0, 800);
+        c.r("rust_cell", q.rust_cell, 50, 3000);
+        c.r("rust_from", q.rust_from, 300, 950);
+        c.r("rust_depth", q.rust_depth, 0, 1000);
+        c.r("wear_cell", q.wear_cell, 20, 1000);
+        c.r("wear_from", q.wear_from, 400, 950);
+        c.r("wear_depth", q.wear_depth, 0, 800);
+        c.r("streak_cell", q.streak_cell, 10, 800);
+        c.r("streak_len", q.streak_len, 200, 6000);
+        c.r("streak_depth", q.streak_depth, 0, 600);
+        c.r("dirt_mm", q.dirt_mm, 50, 2000);
+        c.r("dirt_depth", q.dirt_depth, 0, 800);
         e
     }
 }
 
 /// The painter layers a material can name.
-pub const LAYER_NAMES: [&str; 9] = [
+pub const LAYER_NAMES: [&str; 11] = [
     "brick",
     "plaster",
     "planks",
@@ -312,6 +427,8 @@ pub const LAYER_NAMES: [&str; 9] = [
     "canvas",
     "hessian",
     "sacking",
+    "concrete",
+    "plate",
     "plain",
 ];
 

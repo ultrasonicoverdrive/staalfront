@@ -162,7 +162,7 @@ Generic data fields that later work packages read. A flag that needs a moving un
 | `fires_at_all` | fires at every faction, its own included |
 
 What the file does **not** carry: the campaign mission that unlocks a role (the campaign
-unlock order is in `content/units.md`; since WP6.1 the building prerequisites are data, the `requires` of the
+unlock order is in `content/units.md`; `assets/campaigns/f1.ron` is the machine form of that table for F1, pinned against it by `crates/sf_data/tests/campaign.rs`; since WP6.1 the building prerequisites are data, the `requires` of the
 `building` block, see [`buildings.md`](buildings.md)),
 and mission logic such as "fires while the uplink is alive". Which faction a role
 belongs to is checked against the tech tree by a test.

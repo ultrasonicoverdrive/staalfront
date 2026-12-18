@@ -136,7 +136,9 @@ WP13.1e use it. All tags are pinned by `command_tags_are_pinned` and `the_header
 ## The rules digest
 
 `World::rules_digest()` hashes (FNV-1a 64) the configuration (seed, size, speed, turn rate), the
-terrain (whether it has a layer and its digest), the unit-table digests (stats, reach, turret), the
+terrain (whether it has a layer and its digest), the unit-table digests (stats, reach, turret, and since
+WP11.12p round 2 the collision bodies, `UnitTable::body_digest`, written only when a kind has a `body` apart from
+its `size`, so a world without them hashes as before), the
 movement table, the weapon table, the building table and its placement digest, who is which faction,
 every collision and formation setting (each struct destructured without `..`, so a new setting is a
 compile error until it is hashed), the path budget, the flowfield threshold and the replan settings,
@@ -190,6 +192,11 @@ setting, another seed; `other_ore_money_or_repair_numbers_are_other_rules`: anot
 amount, another `credits_per_ore`, another sale time; `other_combat_rules_are_refused`: another
 weapon damage or fire arc, another scan cooldown or pursuit reset, another wreck time or wreck
 size, a world without targeting or without destruction).
+The per-tick checksum leaves the collision bodies out: its unit section `U` hashes the table's `digest()`
+(stats and size), not `body_digest()` (`crates/sf_sim/src/checksum.rs`, module doc). Two peers with other bodies
+are told apart by the save's rules digest above and, in a running match, by the checksum as soon as the bodies
+move a unit differently (not before). Adding them to `U` would move every checksum pin of a world with bodies;
+that is left as it is (an open item of the WP11.12p sweeps, written here instead).
 
 ## Errors
 

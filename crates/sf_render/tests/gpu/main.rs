@@ -33,6 +33,7 @@ mod painted_tank_pictures;
 mod screenshot;
 mod set_v5_load;
 mod smoke_gpu;
+mod structure_upload;
 mod sun_shadow_gpu;
 mod surface_gpu;
 mod terrain_lod_screenshot;

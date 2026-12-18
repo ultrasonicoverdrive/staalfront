@@ -1001,3 +1001,72 @@ fn the_team_mask_picture() {
         .unwrap();
     }
 }
+
+/// WP11.12l-3: a glb loaded by its path reads a base-colour image named by a bare `.png` URI from its own folder
+/// (the five states of a structure ship one image); the bytes of the same glb (`load_glb`) still refuse it, and no
+/// URI with a path, a scheme, an escape or another extension is ever read.
+#[test]
+fn a_glb_read_by_path_takes_a_sibling_png_and_nothing_else() {
+    let dir = std::env::temp_dir().join(format!("sf_glb_sibling_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let Image::Embedded {
+        bytes: png_bytes, ..
+    } = quadrant_image()
+    else {
+        unreachable!()
+    };
+    std::fs::write(dir.join("cloth_basecolor.png"), &png_bytes).unwrap();
+    let mut s = textured(quadrant_image());
+    s.images = vec![Image::Uri("cloth_basecolor.png".into())];
+    let path = dir.join("m.glb");
+    std::fs::write(&path, writer::write(&s)).unwrap();
+    let by_path = glb::load_glb_file(&path, &AxisConvention::ENGINE).expect("a sibling png");
+    let embedded = load(&textured(quadrant_image())).unwrap();
+    let tex = |m: &LoadedModel| m.levels[0].parts[0].mesh.texture.clone().unwrap();
+    assert!(
+        *tex(&by_path) == *tex(&embedded),
+        "the same texels as embedded"
+    );
+    let refused = load(&s).unwrap_err().to_string();
+    assert!(
+        refused.contains("external image URI (cloth_basecolor.png)"),
+        "{refused}"
+    );
+    for bad in [
+        "../cloth_basecolor.png",
+        "sub/cloth_basecolor.png",
+        "sub\\cloth_basecolor.png",
+        "C:cloth_basecolor.png",
+        "file:cloth_basecolor.png",
+        "%2e%2e.png",
+        "cloth_basecolor.jpg",
+        ".png",
+        ".hidden.png",
+        "a..png",
+    ] {
+        assert!(glb::sibling_image_name(bad).is_err(), "{bad}");
+        let mut b = textured(quadrant_image());
+        b.images = vec![Image::Uri(bad.into())];
+        let p = dir.join("bad.glb");
+        std::fs::write(&p, writer::write(&b)).unwrap();
+        let e = glb::load_glb_file(&p, &AxisConvention::ENGINE)
+            .unwrap_err()
+            .to_string();
+        // A backslash is not even valid JSON as the test writer puts it: the parser refuses that file first.
+        assert!(
+            e.contains("only a bare `.png` file name")
+                || (bad.contains('\\') && e.contains("not a valid glTF")),
+            "{bad}: {e}"
+        );
+    }
+    assert_eq!(glb::sibling_image_name("a.png").unwrap(), "a.png");
+    // A missing sibling is an I/O error naming the file.
+    let mut gone = textured(quadrant_image());
+    gone.images = vec![Image::Uri("gone.png".into())];
+    std::fs::write(&path, writer::write(&gone)).unwrap();
+    let e = glb::load_glb_file(&path, &AxisConvention::ENGINE)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("gone.png"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

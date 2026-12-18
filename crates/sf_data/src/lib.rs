@@ -19,6 +19,7 @@ pub mod anim_look;
 pub mod ao_look;
 pub mod bloom_look;
 pub mod build_stages;
+pub mod campaign;
 pub mod damage;
 pub mod decal_look;
 pub mod effects;

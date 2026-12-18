@@ -199,15 +199,51 @@ fn trial_role_shapes(r: &Runner) -> (u8, u8) {
     (shape(Faction::Meridian), shape(Faction::Veyran))
 }
 
-/// The 16 vehicle and vessel models of art set v6 (WP11.12b), sorted: every one carries a texture.
-const PAINTED_VEHICLES: [&str; 16] = [
+/// The 16 vehicle and vessel models of art set v6 (WP11.12b) and the Meridian construction center, vehicle factory
+/// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
+/// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
+/// carries a texture.
+const PAINTED_VEHICLES: [&str; 49] = [
     "meridian_amphibious_transport",
+    "meridian_barracks",
+    "meridian_barracks_damaged",
+    "meridian_barracks_foundation",
+    "meridian_barracks_heavily_damaged",
+    "meridian_barracks_scaffolding",
+    "meridian_construction_center",
+    "meridian_construction_center_damaged",
+    "meridian_construction_center_heavily_damaged",
     "meridian_harvester",
     "meridian_heavy_tank",
     "meridian_light_tank",
     "meridian_light_transport",
+    "meridian_ore_silo",
+    "meridian_ore_silo_damaged",
+    "meridian_ore_silo_foundation",
+    "meridian_ore_silo_heavily_damaged",
+    "meridian_ore_silo_scaffolding",
+    "meridian_power_plant",
+    "meridian_power_plant_damaged",
+    "meridian_power_plant_foundation",
+    "meridian_power_plant_heavily_damaged",
+    "meridian_power_plant_scaffolding",
+    "meridian_radar",
+    "meridian_radar_damaged",
+    "meridian_radar_foundation",
+    "meridian_radar_heavily_damaged",
+    "meridian_radar_scaffolding",
+    "meridian_refinery",
+    "meridian_refinery_damaged",
+    "meridian_refinery_foundation",
+    "meridian_refinery_heavily_damaged",
+    "meridian_refinery_scaffolding",
     "meridian_repair_truck",
     "meridian_siege_artillery",
+    "meridian_vehicle_factory",
+    "meridian_vehicle_factory_damaged",
+    "meridian_vehicle_factory_foundation",
+    "meridian_vehicle_factory_heavily_damaged",
+    "meridian_vehicle_factory_scaffolding",
     "neutral_ferry",
     "neutral_supply_truck",
     "veyran_gunboat",
@@ -283,7 +319,7 @@ fn the_default_game_draws_exactly_the_painted_vehicles_textured() {
 fn the_vehicle_trial_draws_the_heavy_tank_with_the_textured_model() {
     let r = runner("--sandbox --vehicle-trial");
     // The trial model replaces both factions' heavy tank (the file of `vehicle_trial.ron`, which is also
-    // named `meridian_heavy_tank`): the painted Veyran heavy tank is gone, the other 15 stay.
+    // named `meridian_heavy_tank`): the painted Veyran heavy tank is gone, the others stay.
     let mut textured = textured_models(&r);
     textured.sort();
     let (props, vehicles): (Vec<_>, Vec<_>) = textured

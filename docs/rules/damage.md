@@ -40,6 +40,9 @@ puffs/s per source), heavily damaged smoke (8/s) and fire (7/s), the entries `da
   structure), 1 m above it, in a disc of 0.4 m. Without an anchor (a model of another kind, or none): above the
   middle of the body at 0.6 of its length (at least 1 m), in a disc of 0.15 of its length (at least 0.3 m)
   (`puffs_start_at_the_anchor_a_little_above_it`, `a_model_without_anchors_gets_the_rule_of_damage_ron`).
+  The player also counts the puffs made at an anchor per entity (`FxPlayer::anchor_puffs`, read by
+  `anchor_puffs_of`; WP11.12p round 4), for `damage_screenshot.rs` only. Nothing in the game reads it and it is
+  never cleared: one map entry per entity that ever smoked at an anchor, kept for the whole match (known gap).
 * **Who.** Structures, and mobile objects of at least `min_body_cells` (1.0) cells; infantry shows nothing
   (`a_damaged_vehicle_smokes_but_infantry_does_not`).
 * **Zoom.** Nothing at strategic zoom, the middle factor (`effects.ron`) at middle zoom, all at close range

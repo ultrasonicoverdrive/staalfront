@@ -239,7 +239,8 @@ PLAN.md).
   form). **Adding a test file** to such a crate: put it in the program directory of its tier, add one line
   `mod <file stem>;` to that `main.rs`, and its row `<crate> <program>::<file stem> <tier> <flags> <why>` to
   `scripts/test-tiers.tsv`; `pick_tests.py --check` fails on a file no target reaches, on a missing row and on a
-  program whose modules have different tiers. A file keeps a `[[test]]` target of its own (a file directly under
+  program whose modules have different tiers, and (WP0.13) on a `#[test]` in a program's `main.rs` (keep the
+  root to `mod` lines; a `mod` line in a block comment or under `#[cfg(any())]` counts as absent). A file keeps a `[[test]]` target of its own (a file directly under
   `tests/` plus a `[[test]]` entry with a comment saying why) when it asserts on wall-clock time (`timing`; a
   shared process would load its timings with the other files' tests), changes process-wide state (a `static`
   its tests write, such as sf_game `sim_thread` and sf_render `parallel_devices`, an environment variable or
@@ -329,9 +330,14 @@ base colour factor per vertex (baked shading, WP11.6a); it must have the `POSITI
 A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::glb`) and
 `sf_asset_check` read it the same way:
 
-- **Embedded PNG only**: the image sits in the GLB `BIN` chunk (a buffer view). An external image
-  URI is refused ("embed the images in the GLB"), so is a JPEG (the workspace has no decoder) and
-  any side above 2048 (`sf_render::texture::MAX_TEXTURE_SIDE`, an engine limit).
+- **PNG, embedded or a sibling file**: the image sits in the GLB `BIN` chunk (a buffer view), or
+  (WP11.12l-3, base colour only) it is a PNG file beside the GLB named by a bare `uri`
+  (`"uri":"<stem>_basecolor.png"`): no path separator, no `..`, `:` or `%`, ending in `.png`
+  (`sf_render::glb::sibling_image_name`). Only a file loaded by its path (`load_glb_file`,
+  `sf_asset_check` on a path) reads it; loaded from bytes (`load_glb`) every image URI is refused
+  ("embed the images in the GLB"). The structures of set v6 use it so the five state files share
+  one image file. A JPEG is refused (the workspace has no decoder), so is any side above 2048
+  (`sf_render::texture::MAX_TEXTURE_SIDE`, an engine limit).
 - **UVs** are `TEXCOORD_0` (a texture on `TEXCOORD_1` is refused), glTF's convention: `v = 0` is the
   top row of the image. Nothing is flipped, in the loader or the shader.
 - **Colour**: the image is sRGB (uploaded as `Rgba8UnormSrgb`, a full mip chain averaged in linear

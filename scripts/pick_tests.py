@@ -20,7 +20,10 @@ row `<program>::<module>`, and the other modules are helpers shared by the progr
 below that says "target" works per unit: a changed module selects that module only (run as
 `--test <program> -- <module>::`), a changed helper or main.rs selects the whole program, and
 `--also crate/<module>` (the old target name), `crate/<program>::<module>` or `crate/<program>`
-all work. --check also fails when one program mixes tiers or holds a `timing` module.
+all work. --check also fails when one program mixes tiers or holds a `timing` module, and when
+the root of a program (its `main.rs`) holds a `#[test]` itself (WP0.13: such a test is in no unit,
+so no row, tier or timing check covers it). A `mod x;` line inside a block comment or under
+`#[cfg(any())]` (compiled out) does not reach `x`.
 
 Which crates count as touched (T) by a changed path:
   - a path under a package directory: that package;
@@ -93,9 +96,14 @@ RENDER_PREFIXES = (
 RENDER_CONFIG_WORDS = ("_look", "paint", "palette")
 GENERATED_RE = re.compile(r"^assets/(set_v\d+)/")
 
-MOD_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", re.M)
+# A `mod name;` line; group 1 holds attributes written on the same line before it.
+MOD_RE = re.compile(
+    r"^\s*((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", re.M
+)
 LINE_COMMENT_RE = re.compile(r"(^|\s)//.*$", re.M)
-PATH_ATTR_RE = re.compile(r'#\[path\s*=\s*"([^"]+)"\]\s*$')
+PATH_ATTR_RE = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
+# `#[cfg(any())]`: an empty `any` is false, so the item is compiled out.
+CFG_OFF_RE = re.compile(r"#\[cfg\(\s*any\(\s*\)\s*\)\]")
 TEST_ATTR_RE = re.compile(r"#\[test\]")
 
 
@@ -169,7 +177,9 @@ class Workspace:
             return None
 
     def child_mods(self, rel, is_root):
-        """`(name, file)` of every `mod name;` line of the file `rel` whose file exists."""
+        """`(name, file)` of every `mod name;` line of the file `rel` whose file exists. A line
+        inside a block comment, or with `#[cfg(any())]` on it or on the attribute lines right
+        above it, is not a module (compiled out)."""
         text = self.read(rel)
         if text is None:
             return []
@@ -180,21 +190,30 @@ class Workspace:
         else:
             child_dir = posix_join(here, base[: -len(".rs")])
         out = []
-        lines = text.splitlines()
+        lines = strip_block_comments(text).splitlines()
         for i, line in enumerate(lines):
             m = MOD_RE.match(line)
             if not m:
                 continue
-            attr = PATH_ATTR_RE.search(lines[i - 1]) if i > 0 else None
+            name = m.group(2)
+            attrs = [m.group(1)]
+            j = i - 1
+            while j >= 0 and lines[j].strip().startswith("#["):
+                attrs.append(lines[j])
+                j -= 1
+            attr_text = "\n".join(attrs)
+            if CFG_OFF_RE.search(attr_text):
+                continue
+            attr = PATH_ATTR_RE.search(attr_text)
             if attr:
-                out.append((m.group(1), posix_norm(posix_join(here, attr.group(1)))))
+                out.append((name, posix_norm(posix_join(here, attr.group(1)))))
                 continue
             for cand in (
-                posix_join(child_dir, m.group(1) + ".rs"),
-                posix_join(child_dir, m.group(1), "mod.rs"),
+                posix_join(child_dir, name + ".rs"),
+                posix_join(child_dir, name, "mod.rs"),
             ):
                 if self.read(cand) is not None:
-                    out.append((m.group(1), cand))
+                    out.append((name, cand))
                     break
         return out
 
@@ -381,6 +400,15 @@ def check(ws, table_text):
     for (crate, prog), ts in sorted(tiers.items()):
         if len(ts) > 1:
             out.append(f"{crate}/{prog}: the modules of one test program must share a tier, found {', '.join(sorted(ts))}")
+    # A `#[test]` in a program's root is in no unit: no row, tier or timing check would cover it.
+    for p, t, src in ws.test_targets():
+        if (p, t) in programs:
+            code = strip_comments(strip_block_comments(ws.read(src) or ""))
+            if TEST_ATTR_RE.search(code):
+                out.append(
+                    f"{src}: the root of the test program {p}/{t} holds a #[test]; move it into a "
+                    "module of the program (a test in the root is in no unit of the table)"
+                )
     out.extend(unreachable_test_files(ws))
     return out
 
@@ -641,6 +669,26 @@ def names_changed_file(ws, sources, files, package=None):
 def strip_comments(text):
     """Rust source without `//` line comments (a doc file named in a comment is not read)."""
     return LINE_COMMENT_RE.sub("", text)
+
+
+def strip_block_comments(text):
+    """Rust source with every `/* ... */` comment (nested ones too) blanked; the newlines inside
+    stay, so line numbers do not move. Strings are not parsed: a `/*` inside a string literal
+    would start a comment here (none in the workspace's test roots)."""
+    out, depth, i, n = [], 0, 0, len(text)
+    while i < n:
+        two = text[i : i + 2]
+        if two == "/*":
+            depth += 1
+            i += 2
+        elif two == "*/" and depth:
+            depth -= 1
+            i += 2
+        else:
+            if depth == 0 or text[i] == "\n":
+                out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def cargo_line(package, args, jobs, configs=()):

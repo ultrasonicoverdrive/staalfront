@@ -74,7 +74,9 @@
     // cells out; place 2 is the same on the other side; places 3 and 4 are the next row, queue_step
     // cells farther out; from queue_rows rows on they share the last row. queue_gap 0 leaves them
     // standing where they were told to wait. queue_gap and queue_start 0 to 32, queue_step 1 to 8,
-    // queue_rows 1 to 32.
+    // queue_rows 1 to 32. The game floors queue_step and a non-zero queue_gap to the widest
+    // harvester body rounded up (WP11.12p): with the shipped harvester (body 2.2) the step is 3,
+    // not 2, so the rows are 1, 4, 7, ... cells out (docs/rules/economy.md, "Spaced by the body").
     queue_gap: 3,
     queue_start: 1,
     queue_step: 2,

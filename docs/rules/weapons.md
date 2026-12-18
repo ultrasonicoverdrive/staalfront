@@ -112,6 +112,12 @@ satchel charge (range 0.5) reached 1.25. With the rule it reaches 1.35. Of the s
 charge is short enough for the rule to matter, and only against the harvester (worked out over every shipped
 `size`/`body` pair: every other pair gives `range + radius >= contact`). Force fire on the ground or on a prop (`Order::AttackGround`, `Order::AttackProp`) does not use the
 rule: it walks to `range + edge` (the prop's edge, 0 for the ground), without the contact term.
+Known gap: the area a unit scans for a target of its own (`best_target`, `crates/sf_sim/src/targeting.rs`) is
+the farthest range of its weapons plus `Arsenal::widest()`, the widest radius of any kind that can be hurt
+(half the `size`, for a structure half the shorter side of its footprint); the contact distance is not in it.
+That is safe with the shipped data only (the satchel charge: 0.5 + 2.0 of a 4 x 5 structure is more than the
+contact 1.35 with the harvester), not by construction: a short weapon against a much wider body
+could be in reach by contact and still lie outside the scan.
 
 ### Mount and arc
 
