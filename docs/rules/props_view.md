@@ -96,8 +96,12 @@ and `posed_matrix`. Tests: `props_view.rs` (the last five), `props_screenshot.rs
   the wreck smoke of `effects.ron` for `rubble_smoke_ticks` after it fell, fading over the last `rubble_fade_fraction`; a house that was already down when the table
   was read (fall tick unknown) does not smoke. Nothing at the strategic zoom, the middle factor at the middle zoom, sources off the screen skipped, at most `max_sources`
   of `damage.ron` in a frame (`prop_smoke_capped` counts the rest). Smoke over a house under fog or shroud is not made.
-* **Soft smoke (WP11.11f) is not in this branch.** The puffs are the existing particles of `effects.ron`; when 11.11f lands they change with the effect entries, not with
-  this code. The crater and scorch decals of WP11.11e are not here either (11.11e is not in this branch).
+* **Soft smoke (WP11.11f).** Written when 11.11f was not yet in the branch; `join/look-v2` has it now. The prop puffs go into the same particle pool as
+  the damage and wreck smoke (`self.pool.spawn` in `fx/props.rs`), and with the soft smoke on (`FxPlayer::set_soft_smoke`) `frame_with` draws every
+  smoke-class particle of that pool as a soft puff (`emit_soft`, `docs/rules/smoke_look.md`), so the prop smoke is soft too; no test pins that for a
+  prop. What it does not have yet: anchors of its own (it starts at the fallback place of `damage.ron`) and the effects of particle v2. That port is
+  folded into WP11.11q2 (effects). The crater and scorch decals of WP11.11e come from fx events only (`decal_feed.rs`): a prop's fall is not one,
+  so a fallen prop leaves no scorch of its own.
 * **Cost.** While any fall is being watched the book makes its motions anew every tick (one pass over all props). Numbers in `docs/progress.md` (WP11.14j).
 * **Not done.** Splinters, leaves and brick chunks (a debris effect needs entries in `effects.ron` and art decisions); crater and scorch decals; a collapse that turns
   to rubble with a dust ring larger than the fall's dust (the ring is the dust burst, one disc); player structures (11.14l).

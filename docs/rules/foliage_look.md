@@ -41,7 +41,7 @@ Scene pass ms, round 0 / round 1: far camera (all 4,000 in view), 1 sample, no s
 
 ## Screenshots
 
-`docs/screenshots/wp11.11g/` (made by `SF_SAVE_SHOTS=... cargo test -p sf_render --test foliage_gpu`, software adapter, 256 px, hand-built tree atlas): `grove_calm_msaa1.png`, `grove_calm_msaa4.png` (wind off, t = 0), `grove_wind_t0.8s_msaa4.png`, `grove_wind_t1.9s_msaa4.png` (shipped wind at 0.8 s and 1.9 s). They show leaf cards with holes, soft edges at 4 samples, and dappled shadows with the holes of the cards.
+`docs/screenshots/wp11.11g/` (made by `SF_SAVE_SHOTS=... cargo test -p sf_render --test gpu -- foliage_gpu::`, software adapter, 256 px, hand-built tree atlas): `grove_calm_msaa1.png`, `grove_calm_msaa4.png` (wind off, t = 0), `grove_wind_t0.8s_msaa4.png`, `grove_wind_t1.9s_msaa4.png` (shipped wind at 0.8 s and 1.9 s). They show leaf cards with holes, soft edges at 4 samples, and dappled shadows with the holes of the cards.
 
 ## Gaps
 

@@ -1,0 +1,310 @@
+# The test tiers of every integration-test target in the workspace (WP0.10).
+# `python -I scripts/pick_tests.py --check` (CI lint) fails when a target or module is missing here, when a
+# row names a target that does not exist, or when a tier or flag does not match the sources.
+# Columns, tab separated:
+#   tier  gpu:  the target's sources (its file and the files it reaches through `mod x;`) name
+#               GpuOptions::software, GpuOptions::test_hardware, Renderer::headless or Gpu::headless.
+#         long: CPU only, and it ran >= 20 s ("finished in") on CI, Windows or Linux, in runs
+#               50167324037 (main, WP10.5a) and 50173203763/50157041182 (join/look-v2).
+#               Not timed by --check (no timing data offline): set it by hand from a CI log, and
+#               --check fails a long row whose column `why` is `-`.
+#         fast: the rest.
+#   flags (comma separated, or `-`):
+#         timing: the sources call `.elapsed()` (a wall-clock measurement; on a busy laptop such a
+#               test is re-run alone once before a failure counts).
+#         cpu:  CPU only although its sources name a GPU marker (in a comment or message); exempt
+#               from the marker check; needs a `why`.
+#         scan-tests: reads every tests/ directory; selected whenever a .rs file under tests/ changes.
+#         pin:  pins what a generator writes; selected when the generator's src/ or a generated
+#               family it names (assets/set_vN) changes, whatever its tier (all pins if none names it).
+#         look: CPU test of the look; counted with the gpu tier in the render-inputs warning.
+#   why   reason for a long row or a cpu flag (required there), else `-`.
+# Test programs (WP0.12): a target whose `main.rs` declares modules with tests (sf_game `gpu` and
+# `logic`, sf_render `gpu` and `cpu`, sf_model_gen `fast` and `pins`) has no row of its own; each of
+# its modules has one, named `<program>::<module>` (the prefix of its test names). --check fails when
+# the modules of one program have different tiers, when a module has the `timing` flag (such a file
+# keeps a `[[test]]` target of its own), and when a file under tests/ is reached by no target.
+# The picker selects modules, and runs part of a program with cargo's name filter `<module>::`.
+# The picker runs only `fast` targets of touched crates by itself; `gpu` and `long` targets run
+# locally when their own sources or a file they name changed, by a flag above, or with `--also crate/target`. CI runs all of them.
+crate	target	tier	flags	why
+sf_math	fx_display	fast	-	-
+sf_math	golden	fast	-	-
+sf_math	props_facing	fast	-	-
+sf_math	props_fx	fast	-	-
+sf_math	props_rng	fast	-	-
+sf_math	props_vec2	fast	-	-
+sf_math	reference_floats	fast	-	-
+sf_sim	armor	fast	-	-
+sf_sim	behavior	fast	-	-
+sf_sim	build_speed	fast	-	-
+sf_sim	collision	fast	-	-
+sf_sim	commands	fast	-	-
+sf_sim	construction	fast	-	-
+sf_sim	defence_cost	fast	timing	-
+sf_sim	defences	fast	-	-
+sf_sim	destruction	fast	-	-
+sf_sim	determinism	fast	-	-
+sf_sim	flowfield	fast	-	-
+sf_sim	formation	fast	-	-
+sf_sim	golden	fast	-	-
+sf_sim	harvest	fast	-	-
+sf_sim	money	fast	-	-
+sf_sim	movement	fast	-	-
+sf_sim	orders	fast	-	-
+sf_sim	ore	fast	timing	-
+sf_sim	outcome	fast	timing	-
+sf_sim	pathing	fast	-	-
+sf_sim	placement	fast	-	-
+sf_sim	power	fast	-	-
+sf_sim	production	fast	-	-
+sf_sim	projectiles	fast	-	-
+sf_sim	replan	fast	-	-
+sf_sim	sight_gate	fast	-	-
+sf_sim	targeting	fast	-	-
+sf_sim	terrain	fast	-	-
+sf_sim	turning	fast	-	-
+sf_sim	units	fast	-	-
+sf_sim	weapons	fast	-	-
+sf_data	armor	fast	-	-
+sf_data	build_picture	fast	-	-
+sf_data	buildings	fast	-	-
+sf_data	campaign	fast	-	-
+sf_data	golden	fast	-	-
+sf_data	harvest	fast	-	-
+sf_data	match_files	fast	-	-
+sf_data	mission_files	fast	-	-
+sf_data	mission_rules	fast	-	-
+sf_data	movement	fast	-	-
+sf_data	ore	fast	-	-
+sf_data	production	fast	-	-
+sf_data	props	fast	-	-
+sf_data	units	fast	-	-
+sf_data	weapons	fast	-	-
+sf_bridge	build_speed	fast	-	-
+sf_bridge	buildings	fast	-	-
+sf_bridge	harvest	fast	-	-
+sf_bridge	income_bonus	fast	-	-
+sf_bridge	match_file	fast	-	-
+sf_bridge	money	fast	-	-
+sf_bridge	ore	fast	-	-
+sf_bridge	placement	fast	-	-
+sf_bridge	power	fast	-	-
+sf_bridge	production	fast	-	-
+sf_bridge	repair	fast	-	-
+sf_bridge	silo	fast	-	-
+sf_bridge	vision	fast	-	-
+sf_ai	fence	fast	-	-
+sf_render	gpu::ao_gpu	gpu	-	-
+sf_render	gpu::bridge_look_pictures	gpu	-	-
+sf_render	gpu::camera_screenshot	gpu	-	-
+sf_render	gpu::concept_views	gpu	-	-
+sf_render	gpu::debug_overlay	gpu	-	-
+sf_render	gpu::decal_gpu	gpu	-	-
+sf_render	cpu::detail_asset	fast	-	-
+sf_render	gpu::foliage_cost	gpu	-	-
+sf_render	gpu::foliage_gpu	gpu	-	-
+sf_render	gpu::gear_gpu	gpu	-	-
+sf_render	cpu::glb_color0	fast	-	-
+sf_render	gpu::glb_screenshot	gpu	-	-
+sf_render	gpu::glb_texture	gpu	-	-
+sf_render	gpu::grade_gpu	gpu	-	-
+sf_render	gpu::haze_gpu	gpu	-	-
+sf_render	gpu::icon_atlas_screenshot	gpu	-	-
+sf_render	icons_screenshot	gpu	timing	-
+sf_render	gpu::instancing_screenshot	gpu	-	-
+sf_render	gpu::light_gpu	gpu	-	-
+sf_render	cpu::makehuman_load	fast	-	-
+sf_render	gpu::msaa_gpu	gpu	-	-
+sf_render	cpu::ore_look	fast	-	-
+sf_render	gpu::painted_tank_pictures	gpu	-	-
+sf_render	painted_vehicle_pictures	gpu	timing	-
+sf_render	parallel_devices	gpu	-	-
+sf_render	cpu::rifleman_clips	fast	-	-
+sf_render	gpu::screenshot	gpu	-	-
+sf_render	cpu::set_v3_load	fast	-	-
+sf_render	cpu::set_v4_load	fast	-	-
+sf_render	gpu::set_v5_load	gpu	-	-
+sf_render	shadow_screenshot	gpu	timing	-
+sf_render	skinning	gpu	timing	-
+sf_render	gpu::smoke_gpu	gpu	-	-
+sf_render	gpu::sun_shadow_gpu	gpu	-	-
+sf_render	gpu::surface_gpu	gpu	-	-
+sf_render	gpu::terrain_lod_screenshot	gpu	-	-
+sf_render	gpu::terrain_photo	gpu	-	-
+sf_render	terrain_readability	long	look	ran >= 20 s on CI in the runs named above
+sf_render	gpu::terrain_screenshot	gpu	-	-
+sf_render	gpu::terrain_types_screenshot	gpu	-	-
+sf_render	test_gpu_options_guard	fast	cpu,scan-tests	source scan of every tests/ dir; names GpuOptions::software only in its doc comment and message
+sf_render	texture_cost	gpu	timing	-
+sf_render	cpu::unit_clips	fast	-	-
+sf_render	cpu::vehicle_spike_load	fast	-	-
+sf_ui	minimap_fog	fast	-	-
+sf_ui	minimap_input	fast	-	-
+sf_ui	minimap_paint	fast	-	-
+sf_ui	minimap_textures	gpu	timing	-
+sf_ui	ui_screenshot	gpu	-	-
+sf_audio	silent	fast	-	-
+sf_audio	test_sound	fast	-	-
+sf_cutscene	briefings	fast	-	-
+sf_cutscene	lipsync	fast	-	-
+sf_cutscene	live_reload	fast	-	-
+sf_cutscene	motion_comic	fast	-	-
+sf_cutscene	player_smoke	fast	-	-
+sf_cutscene	screenshot	gpu	-	-
+sf_cutscene	validation	fast	-	-
+sf_game	logic::ai_in_game	fast	-	-
+sf_game	gpu::ai_screenshot	gpu	-	-
+sf_game	anim_bench	gpu	timing	-
+sf_game	gpu::anim_screenshot	gpu	-	-
+sf_game	logic::anim_trial_look	fast	-	-
+sf_game	announcements	fast	timing	-
+sf_game	gpu::barrel_pitch_screenshot	gpu	-	-
+sf_game	logic::bench_scene	fast	-	-
+sf_game	gpu::build_screenshot	gpu	-	-
+sf_game	logic::construction_snapshot	fast	-	-
+sf_game	gpu::cursor_screenshot	gpu	-	-
+sf_game	gpu::damage_screenshot	gpu	-	-
+sf_game	gpu::defences_screenshot	gpu	-	-
+sf_game	gpu::destruction_screenshot	gpu	-	-
+sf_game	effects_screenshot	gpu	timing	-
+sf_game	gpu::faction_models_screenshot	gpu	-	-
+sf_game	fog_screenshot	gpu	timing	-
+sf_game	logic::force_fire	fast	-	-
+sf_game	gpu::force_fire_screenshot	gpu	-	-
+sf_game	logic::formation_base	fast	-	-
+sf_game	fx_events	fast	timing	-
+sf_game	harvest_minimap_cost	gpu	timing	-
+sf_game	gpu::harvest_screenshot	gpu	-	-
+sf_game	gpu::map_m2_screenshot	gpu	-	-
+sf_game	gpu::match_screenshot	gpu	-	-
+sf_game	gpu::menu_screenshot	gpu	-	-
+sf_game	gpu::money_screenshot	gpu	-	-
+sf_game	logic::money_snapshot	fast	-	-
+sf_game	gpu::ore_screenshot	gpu	-	-
+sf_game	logic::palette_cvd	fast	-	-
+sf_game	logic::placement_ghost	fast	-	-
+sf_game	gpu::placement_screenshot	gpu	-	-
+sf_game	gpu::power_screenshot	gpu	-	-
+sf_game	gpu::production_screenshot	gpu	-	-
+sf_game	logic::props_in_game	fast	-	-
+sf_game	gpu::props_screenshot	gpu	-	-
+sf_game	props_view	fast	timing	-
+sf_game	logic::record_replay	fast	-	-
+sf_game	gpu::repair_screenshot	gpu	-	-
+sf_game	replay_exact	fast	timing	-
+sf_game	gpu::rifleman_screenshot	gpu	-	-
+sf_game	save_sim_thread	fast	timing	-
+sf_game	gpu::selection_screenshot	gpu	-	-
+sf_game	gpu::shadow_screenshot	gpu	-	-
+sf_game	sidebar_cost	fast	timing	-
+sf_game	gpu::sidebar_screenshot	gpu	-	-
+sf_game	gpu::silo_screenshot	gpu	-	-
+sf_game	sim_thread	fast	timing	-
+sf_game	gpu::storage_screenshot	gpu	-	-
+sf_game	logic::storage_snapshot	fast	-	-
+sf_game	logic::trigger_match	fast	-	-
+sf_game	logic::vehicle_body_sizes	fast	-	-
+sf_game	logic::vehicle_trial_look	fast	-	-
+sf_headless	ai_army	fast	-	-
+sf_headless	ai_base	fast	-	-
+sf_headless	ai_bonus	fast	-	-
+sf_headless	ai_counter	fast	-	-
+sf_headless	ai_duel	fast	-	-
+sf_headless	ai_economy	fast	-	-
+sf_headless	ai_escalate	fast	-	-
+sf_headless	ai_facing	fast	-	-
+sf_headless	ai_fog	fast	-	-
+sf_headless	ai_groups	fast	-	-
+sf_headless	ai_launch	fast	-	-
+sf_headless	ai_levels	fast	-	-
+sf_headless	ai_march	fast	-	-
+sf_headless	ai_perf	fast	timing	-
+sf_headless	ai_production	fast	-	-
+sf_headless	ai_rows	fast	-	-
+sf_headless	ai_rules	fast	-	-
+sf_headless	armour_splash	fast	-	-
+sf_headless	bridge_200	fast	-	-
+sf_headless	cli	fast	-	-
+sf_headless	construction	fast	-	-
+sf_headless	crowd_jam	fast	-	-
+sf_headless	crowd_perf	fast	timing	-
+sf_headless	defences	fast	-	-
+sf_headless	destruction	fast	-	-
+sf_headless	flowfield	fast	-	-
+sf_headless	formation_move	fast	-	-
+sf_headless	formation_sweep	fast	-	-
+sf_headless	goal_roles	fast	-	-
+sf_headless	harvest	fast	timing	-
+sf_headless	map_m2	fast	-	-
+sf_headless	match_m1	fast	timing	-
+sf_headless	money	fast	-	-
+sf_headless	orders	fast	-	-
+sf_headless	ore	fast	-	-
+sf_headless	pathing	fast	-	-
+sf_headless	pinned	fast	-	-
+sf_headless	placement	fast	-	-
+sf_headless	power	fast	-	-
+sf_headless	production	fast	-	-
+sf_headless	production_repeat	fast	-	-
+sf_headless	projectiles	fast	-	-
+sf_headless	props	fast	-	-
+sf_headless	props_perf	fast	timing	-
+sf_headless	repair_rate	fast	-	-
+sf_headless	repair_sell	fast	-	-
+sf_headless	replan	fast	-	-
+sf_headless	runner	fast	-	-
+sf_headless	save_ai	fast	-	-
+sf_headless	save_combat	fast	-	-
+sf_headless	save_economy	long	timing	ran >= 20 s on CI in the runs named above
+sf_headless	save_fuzz	fast	-	-
+sf_headless	save_game	long	timing	ran >= 20 s on CI in the runs named above
+sf_headless	save_migrate	fast	-	-
+sf_headless	save_paths	fast	-	-
+sf_headless	save_props	fast	-	-
+sf_headless	save_vision	fast	timing	-
+sf_headless	shipped_roles	fast	-	-
+sf_headless	silo	fast	-	-
+sf_headless	sim_crowd	fast	-	-
+sf_headless	small_stack	fast	-	-
+sf_headless	storage	fast	-	-
+sf_headless	tanks_vs_infantry	fast	-	-
+sf_headless	terrain	fast	-	-
+sf_headless	terrain_costs	fast	-	-
+sf_headless	tick_times	fast	timing	-
+sf_headless	tournament	fast	-	-
+sf_headless	tournament_decided	fast	-	-
+sf_headless	trigger_missions	fast	-	-
+sf_headless	trigger_perf	fast	timing	-
+sf_headless	turning	fast	-	-
+sf_headless	units	fast	-	-
+sf_headless	vision	fast	-	-
+sf_headless	vision_targeting	fast	-	-
+sf_headless	weapons_reload	fast	-	-
+sf_asset_check	cli	fast	-	-
+sf_asset_check	rules	fast	-	-
+sf_asset_check	rust_painter	fast	-	-
+sf_asset_check	set_v3	fast	-	-
+sf_asset_check	set_v4	fast	-	-
+sf_asset_check	skinned	fast	-	-
+sf_asset_check	source_assets	fast	-	-
+sf_asset_check	vehicle_spike	fast	-	-
+sf_sound_gen	generator	fast	-	-
+sf_music_gen	generator	fast	-	-
+sf_voice_gen	generator	fast	-	-
+sf_model_gen	fast::arch_kit	fast	-	-
+sf_model_gen	cutout	gpu	-	-
+sf_model_gen	pins::decor	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::design_sheets	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::far_levels	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::generator	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::models	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	fast::paint	fast	-	-
+sf_model_gen	fast::paint_detail	fast	-	-
+sf_model_gen	pins::props_v6	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::shade	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	fast::tracked	fast	-	-
+sf_model_gen	fast::vehicle_kit	fast	-	-
+sf_model_gen	pins::vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	fast::wheeled	fast	-	-
+sf_fx_gen	fx	fast	-	-

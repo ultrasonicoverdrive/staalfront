@@ -303,8 +303,8 @@ type Seats = [Option<u32>; 2];
 /// The staging-exit spread, pinned exactly per game (`[seat 0, seat 1]`, `None` = that seat's first strike does
 /// not leave a staging cell before tick 20,000). Only one seat of each game gets there, so three games are used:
 /// game 0 (seat 0 on SW), game 4 (seat 0 on NE) and game 3 (seat 1 on NE, the north-east game with a rules-off
-/// exit before WP11.12p). Since WP11.12p (wide collision bodies) the rules on give SW 1 (game 0) and 9 (game 4),
-/// NE 1 and 3; the rules off give SW 1 (game 4) and 2 (game 3), NE 1 (game 0) and 0 (game 3). With wide bodies the
+/// exit before WP11.12p). Since WP11.12p (wide collision bodies) the rules on give SW 1 (game 0), NE 9 (game 4)
+/// and 3 (game 3); the rules off give SW 2 (game 3), NE 1 (game 0), 1 (game 4) and 0 (game 3). With wide bodies the
 /// WP9.2a-2 staging rules no longer make the exit tighter than without them: an open regression, not tuned here.
 const EXIT_SPREAD: [(u32, Seats, Seats); 3] = [
     (0, [Some(1), None], [None, Some(1)]),

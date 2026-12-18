@@ -168,6 +168,10 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   mean, the 5th-percentile texel is at least 8 away, a team stripe (all eight player colours)
   at least 30, and no Meridian or Veyran paint is within 12 of a ground colour. The numbers
   are in the PR and `docs/art-style.md`.
+  For a textured model the body colour of each triangle is the mean of nine nearest-texel samples (the
+  centroids of the triangle cut in three along each edge, `TEXEL_SAMPLES`/`texel_body`), not a full raster of
+  its texels. So a margin of a few tenths of a dE above a limit is not a firm pass; how large that sampling
+  error is has not been measured (a comparison against a full raster on one model is owed).
 
 * **Soft borders.** The terrain shader reads one index texel per gameplay cell (the
   texture array layer and the style bits) and blends the four nearest cell centres.

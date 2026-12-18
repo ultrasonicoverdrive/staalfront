@@ -4480,6 +4480,20 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 
 * **Dev opt-level 1.** `[profile.dev] opt-level = 1` in the root `Cargo.toml` (debug assertions and overflow checks stay on); `save_economy` 1315 s to 171 s on four cores. No pin moved. CI and local timings are in the PR.
 
+### WP0.10 note (18-12-2026)
+
+* **Test tiers and the test picker.** `scripts/test-tiers.tsv` (278 test targets: 199 fast, 11 long, 68 gpu),
+  `scripts/pick_tests.py` (selects the tests a change can break, prints the SKIPPED rest; `--check` in CI lint),
+  `scripts/cargo-slot.sh` (one target directory per builder slot with an mtime guard). Builders run the picker
+  instead of a full local `cargo test`; CI still runs every test. No test, assertion, golden or pin changed.
+  Gaps: the `long` tier is set by hand from CI logs (not checked offline); `assets/**` changes still select every
+  crate that names `assets`; the slot and picker savings are not measured yet (M2, M4 of the design).
+* **Fix round 1 (sweep of #251).** `--run` starts cargo from Python (quoted `--config` intact on Windows);
+  `content/**`, fixtures and goldens select the targets that read them; the GPU-options guard is `fast` with flags
+  `cpu,scan-tests`; generator `pin` targets follow their generator and `assets/set_vN`; a WARNING when render
+  inputs changed and gpu/look targets are skipped; a `why` column (required for `long`); merge gate in
+  docs/conventions.md.
+
 ### WP11.14a: prop definitions and props file (16-12-2026)
 
 * **What was built.** Data only. `sf_data::props` (`PropDefs`, `PropsFile`), `assets/config/prop_defs.ron` (13 kinds), `assets/maps/m1/props_example.ron` (14 props, no mission names it), and the optional `props` field of `MissionDef` (default none, a file name inside the map directory). Rules and every check: `docs/rules/props.md`. Tests: `crates/sf_data/tests/props.rs`.
@@ -4867,7 +4881,7 @@ Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, m
 
 ## Phase 11 - WP11.12p collision bodies of the v6 vehicles (17-12-2026)
 
-Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
+Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by the join merge b832bf94 (J3, note below). PR #244 itself is still open (base WP11.12k, #239; 18-12-2026).
 
 * **Cause.** The collision body is a disc; it was the `size` of the role, and the v6 hulls are longer than wide, so two
   touching discs left the hull corners inside each other (settled crowds of 12, hull boxes oriented by facing: deepest overlap
@@ -4958,6 +4972,9 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
 * **Merge of WP11.12p (#244)**: conflict only in this file. Semantic conflict: `in_reach` takes the contact term
   now; `can_fire_at` (force fire on ground and props) passes zero, the same reach as the arrival of those orders.
   No pin moved (sf_sim and sf_headless all green).
+* **Bisecting:** the merge commit b832bf94 itself does not compile: `can_fire_at` in `crates/sf_sim/src/weapons.rs`
+  still calls `in_reach` with three arguments, the merged #244 gave it a fourth (the contact). The next commit
+  7da8660f adds `Fx::ZERO` there; skip b832bf94 in a `git bisect` (`git bisect skip b832bf94`).
 
 ### Join J3b/J3c note (17-12-2026, `join/look-v2`)
 
@@ -4974,6 +4991,53 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   bridge photo stays on (70, 34, 26)); duplicate rows and notes from conflict resolutions removed; the force-fire
   reach (range plus edge, no contact term) is written in `weapons.md` and on `reach_to`; a `GearBook` test pins
   that the published phase carries the new unit's generation on a reused slot.
+
+### WP0.11 note (18-12-2026)
+
+* **Build and CI speed.** Root `Cargo.toml`: `[profile.dev] debug = "line-tables-only"` and
+  `[profile.dev.package."*"] opt-level = 2, debug = false` (builders pass no `--config` flags any more).
+  Cold `cargo test -p sf_game --tests --no-run` on the laptop: 768 s and 18.6 GB target dir before, 709 s and
+  4.7 GB after (one run each, laptop shared with other builders). CI: cache key holds the root `Cargo.toml`,
+  only pushes save caches, Windows links with `rust-lld.exe` (to be confirmed by the first Windows run).
+* **`SF_TEST_GPU=hardware`** (local opt-in, docs/conventions.md §10): measured on the GTX 1650, the 62 sf_game
+  GPU test targets ran 305 s instead of 1069 s on WARP (-71 %), 73 passed both ways, no hardware-only
+  failure, peak VRAM 428 MiB. Not adopted as the default; that is the owner's decision.
+* `scripts/cargo-slot.sh` and `pick_tests.py --run` set `SF_ASSETS` to the worktree's `assets/`: the slot target
+  dir is outside the worktree, so 132 sf_game tests could not find their assets before.
+
+### WP0.12 note (18-12-2026)
+
+* **Test programs.** sf_game, sf_render and sf_model_gen set `autotests = false` and list their integration
+  tests in `Cargo.toml`: 53 + 43 + 15 test executables became 13 + 10 + 3. Shared programs per tier:
+  sf_game `gpu` (27 files) and `logic` (15), sf_render `gpu` (26) and `cpu` (9), sf_model_gen `fast` (6) and
+  `pins` (8). Kept apart: every `timing` file (11 in sf_game, 5 in sf_render), sf_game `sim_thread` (also a
+  process-wide lock) and sf_render `parallel_devices` (process-wide counters), sf_render `terrain_readability`
+  (long, look) and `test_gpu_options_guard` (cpu, scan-tests), sf_model_gen `cutout` (only gpu file).
+  The test names per crate are the same before and after apart from the `<file>::` prefix (`--list` and
+  `--list --ignored` diffed empty for all three crates). `tests/pins/fixtures.rs` builds `set::all` once per
+  run for shade (3 calls), models, decor, far_levels, vehicles and design_sheets; generator keeps its own runs.
+* **Picker.** `test-tiers.tsv` rows of merged files read `<program>::<file>`; `pick_tests.py` selects per
+  module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
+  accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
+  on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
+
+### WP0.13 note (18-12-2026, join sync)
+
+* **Main into the join.** `origin/main` (#249 campaign format, #261-#264 doc fixes) merged into `join/look-v2`
+  unchanged; one conflict, `assets/LICENSES.md` (both sides appended a row at the same place: both kept). The
+  join's `--check` needs a row for main's new target: `sf_data campaign fast`. `sf_data --test campaign` passes
+  against the join's `unit_defs.ron` (28 tests).
+* **Stale docs (old round R1).** Queue rows of the harvest (`economy.md`, `harvest.ron` comment: step floored to
+  3, rows 1, 4, 7), the floor without bodies (`economy.md`), the target scan without the contact term
+  (`weapons.md`), the exit-spread regression of WP11.12p (`ai.md`, and the seat/site comment of `EXIT_SPREAD`),
+  the collision bodies in the rules digest and not in the checksum (`save.md`), `FxPlayer::anchor_puffs`
+  (`damage.md`), the soft smoke of props (`props_view.md`), the nine-sample readability method (`terrain.md`),
+  the WP11.12p status line and the non-compiling merge b832bf94 for bisecting (this file).
+* **Test commands.** Twelve commands in live docs named test targets that WP0.12 folded into programs; they
+  read `--test <program> -- <file>::` now. Screenshot READMEs keep the old form (history).
+* **Picker.** `--check` fails on a `#[test]` in a program's `main.rs` (it was in no unit, so no row or flag
+  covered it), and a `mod` line inside a block comment or under `#[cfg(any())]` no longer counts as reaching a
+  file. Five picker tests, each caught by a mutation of the rule it pins.
 
 ### WP11.11k notes: distance haze (18-12-2026)
 Status: built, in review (stacked on join/look-v2, after WP11.11i). Rules, pass layout, pins, mutations and measured margins are in `docs/rules/haze_look.md`.

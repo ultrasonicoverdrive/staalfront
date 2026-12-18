@@ -19,7 +19,7 @@ use sf_model_gen::v6::kit::architecture::{
 use sf_model_gen::v6::kit::props::{camo_net, sagging_sheet, sandbag_run, wire_posts};
 use sf_model_gen::v6::props::paint::{self, PaintCfg};
 
-const RON: &str = include_str!("../../../assets/design/model_paint_arch.ron");
+const RON: &str = include_str!("../../../../assets/design/model_paint_arch.ron");
 
 fn k() -> ArchConfig {
     ArchConfig::shipped()

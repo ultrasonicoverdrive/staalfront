@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# The integration tests are listed below (WP0.12); a file under tests/ that is not listed or
+# reached by a `mod` line is not compiled (`scripts/pick_tests.py --check` fails on it).
+autotests = false
 
 [lints]
 workspace = true
@@ -28,3 +31,19 @@ sf_cutscene = { path = "../../crates/sf_cutscene" }
 # The tests judge every generated file with the same checker and engine loader the game uses.
 sf_asset_check = { path = "../sf_asset_check" }
 sf_render = { path = "../../crates/sf_render" }
+
+# Integration tests (WP0.12, docs/conventions.md section 10). Two shared programs, `fast` (tier fast) and `pins` (tier long, flag pin),
+# each a `tests/<program>/main.rs` with one `mod` line per file; a test file that asserts on wall-clock
+# time, uses process-wide state or has its own tier keeps a target of its own (reason per entry).
+[[test]]
+name = "fast"
+path = "tests/fast/main.rs"
+
+[[test]]
+name = "pins"
+path = "tests/pins/main.rs"
+
+# the only gpu-tier file of the crate
+[[test]]
+name = "cutout"
+path = "tests/cutout.rs"

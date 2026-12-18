@@ -880,8 +880,9 @@ sends its harvesters to a new choice at once, as before.
 A harvester that is told `Queued` walks to a **queue spot** and waits there; when the queue moves up it
 walks to its new spot. The spots lie on both sides of the **approach** (the line out from the dock
 point along the exit side), `queue_gap` cells to the side, in rows `queue_step` cells apart, the first
-row `queue_start` cells out (shipped 3, 2 and 1: the first row is 3 cells to the side and 1 cell out,
-the next 3 cells out, and so on up to `queue_rows` rows).
+row `queue_start` cells out (shipped 3, 2 and 1; with the floor of the next paragraph the step is 3 in the
+shipped game, so the first row is 3 cells to the side and 1 cell out, the next 4 cells out, then 7, and so on up
+to `queue_rows` rows).
 
 **Spaced by the body (WP11.12p round 4).** The step between rows and a side gap other than 0 are at least
 the widest collision body of the harvester kinds, rounded up to whole cells: with the shipped harvester
@@ -889,6 +890,10 @@ the widest collision body of the harvester kinds, rounded up to whole cells: wit
 of 2 two queued harvesters on one side stood 2 cells apart, on top of each other: in `harvest_screenshot`
 a granted harvester took 270 ticks to get past the one queued at the next spot, and a leaving harvester
 pushed a queued one 0.4 cells off the approach (`queue_spots_are_spaced_by_the_harvester_body`).
+The floor also holds in a world without collision bodies: a kind without a `body` has its `size` as body
+(`UnitTable::body_at`, `crates/sf_sim/src/units.rs`), so there the step and a non-zero gap are at least the
+harvester's `size` rounded up (2 for the size 1.5 of the shipped harvester; the shipped and frozen files have
+gap 3 and step 2, so the floor does not move them). With no harvester kind at all the floor is 1 cell.
 
 * **Its own side.** A harvester keeps the side it came from when it was queued, so it never crosses the
   approach, and takes the next row after the harvesters ahead of it in the queue on that side

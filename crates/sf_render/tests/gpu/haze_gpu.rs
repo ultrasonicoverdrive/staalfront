@@ -14,7 +14,7 @@
 //! * A unit at the top edge keeps its colour contrast with the ground it stands on.
 //! * Golden `tests/golden/haze_256.png`.
 //!
-//! Regenerate the golden with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test haze_gpu`; the pictures of the PR
+//! Regenerate the golden with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test gpu -- haze_gpu::`; the pictures of the PR
 //! with `SF_SAVE_SHOTS=<dir>`.
 
 use std::path::PathBuf;

@@ -5,7 +5,6 @@
 use sf_model_gen::decor::{self, BURNT_STEEL, CHAR, ORE_NUGGETS, ORE_TONE, PIT, RUST, SOOT, blob};
 use sf_model_gen::kit::{Lod, Mat, Model, at_level};
 use sf_model_gen::palette::Palette;
-use sf_model_gen::set;
 use sf_model_gen::stages::bounds;
 
 fn decor_models() -> Vec<Model> {
@@ -172,7 +171,10 @@ fn the_flora_palette_has_the_pinned_values() {
 /// stages, 2 broadleaf trees), by name.
 #[test]
 fn the_set_holds_the_decor_and_the_wrecks() {
-    let stems: Vec<String> = set::all().into_iter().map(|m| m.stem).collect();
+    let stems: Vec<String> = crate::fixtures::model_set()
+        .iter()
+        .map(|m| m.stem.clone())
+        .collect();
     for want in [
         "neutral_wreck_light_vehicle",
         "neutral_wreck_medium_vehicle",
