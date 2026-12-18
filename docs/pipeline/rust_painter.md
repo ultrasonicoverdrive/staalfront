@@ -10,7 +10,7 @@ names.
 
 ```
 cargo run -p sf_model_gen -- --painted          # writes (or with --check compares) assets/source/vehicles_rust/, prints the numbers
-SF_SAVE_SHOTS=docs/screenshots/wp11.12a cargo test -p sf_render --test painted_tank_pictures -- --ignored   # the pictures
+SF_SAVE_SHOTS=docs/screenshots/wp11.12a cargo test -p sf_render --test gpu -- painted_tank_pictures:: --ignored   # the pictures
 ```
 
 The default run of the generator (set v5, cutscene parts) is unchanged and does not paint.
@@ -271,6 +271,6 @@ byte: `the_base_files_are_the_shipped_ones_byte_for_byte` compares it with a pla
 - **Outside the charts** (gutter, hidden patch): the dilation ring copies the nearest painted texel; the rest is flat
   `(128, 128)`, `outside_rough`, metal 0.
 - **The test asset.** `assets/source/vehicles_rust/meridian_heavy_tank_v6_detail.glb` is the v6 Meridian heavy tank with the detail
-  image: a test asset, no role names it. `SF_UPDATE_DETAIL=1 cargo test -p sf_model_gen --test paint_detail` rewrites it.
+  image: a test asset, no role names it. `SF_UPDATE_DETAIL=1 cargo test -p sf_model_gen --test fast -- paint_detail::` rewrites it.
 - **Gaps.** Only the heavy tank is exercised; the other 15 vehicles have the function but nothing calls it. The heights are not
   the geometry (the colour and the detail agree because both read the same marks, not because the mesh has the rivets).

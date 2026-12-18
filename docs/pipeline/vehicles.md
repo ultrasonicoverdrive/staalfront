@@ -148,8 +148,8 @@ shapes read as a different tank.
 * Not measured: the renderer-side GPU memory (see above), Linux/second PC, the `sf_game` frame
   cost of the textured model.
 * Colour: the in-game light differs from the Cycles renders; judge the look from the screenshots.
-* Rust tests run here: `sf_data`, `sf_render --test vehicle_spike_load`, `sf_asset_check --test
-  vehicle_spike`, `sf_game --test vehicle_trial_look`; the full workspace run is CI's.
+* Rust tests run here: `sf_data`, `sf_render --test cpu -- vehicle_spike_load::`, `sf_asset_check --test
+  vehicle_spike`, `sf_game --test logic -- vehicle_trial_look::`; the full workspace run is CI's.
 
 ## Mutations tried (and which test caught them)
 

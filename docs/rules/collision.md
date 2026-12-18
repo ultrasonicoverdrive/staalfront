@@ -48,7 +48,7 @@ The disc is centred on the unit's origin and the hull box is not (the harvester'
 behind), so a disc covers a hull when its diameter is at least twice the distance from the origin to the farthest
 hull corner (the root part `hull`, node transforms applied, turret and barrel left out). Then two touching discs
 cannot leave two hulls overlapping, whatever way each faces. Measured from the files (`HULL_PROBE=1 cargo test -p
-sf_game --test vehicle_body_sizes -- --nocapture`), `body` set to the next tenth of a cell:
+sf_game --test logic -- vehicle_body_sizes:: --nocapture`), `body` set to the next tenth of a cell:
 
 | role | hull (m, long x wide) | circle (cells) | size | body |
 |---|---|---|---|---|

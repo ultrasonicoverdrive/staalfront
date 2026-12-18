@@ -4881,7 +4881,7 @@ Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, m
 
 ## Phase 11 - WP11.12p collision bodies of the v6 vehicles (17-12-2026)
 
-Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
+Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by the join merge b832bf94 (J3, note below). PR #244 itself is still open (base WP11.12k, #239; 18-12-2026).
 
 * **Cause.** The collision body is a disc; it was the `size` of the role, and the v6 hulls are longer than wide, so two
   touching discs left the hull corners inside each other (settled crowds of 12, hull boxes oriented by facing: deepest overlap
@@ -4972,6 +4972,9 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
 * **Merge of WP11.12p (#244)**: conflict only in this file. Semantic conflict: `in_reach` takes the contact term
   now; `can_fire_at` (force fire on ground and props) passes zero, the same reach as the arrival of those orders.
   No pin moved (sf_sim and sf_headless all green).
+* **Bisecting:** the merge commit b832bf94 itself does not compile: `can_fire_at` in `crates/sf_sim/src/weapons.rs`
+  still calls `in_reach` with three arguments, the merged #244 gave it a fourth (the contact). The next commit
+  7da8660f adds `Fx::ZERO` there; skip b832bf94 in a `git bisect` (`git bisect skip b832bf94`).
 
 ### Join J3b/J3c note (17-12-2026, `join/look-v2`)
 
@@ -5017,3 +5020,21 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
   accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
   on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
+
+### WP0.13 note (18-12-2026, join sync)
+
+* **Main into the join.** `origin/main` (#249 campaign format, #261-#264 doc fixes) merged into `join/look-v2`
+  unchanged; one conflict, `assets/LICENSES.md` (both sides appended a row at the same place: both kept). The
+  join's `--check` needs a row for main's new target: `sf_data campaign fast`. `sf_data --test campaign` passes
+  against the join's `unit_defs.ron` (28 tests).
+* **Stale docs (old round R1).** Queue rows of the harvest (`economy.md`, `harvest.ron` comment: step floored to
+  3, rows 1, 4, 7), the floor without bodies (`economy.md`), the target scan without the contact term
+  (`weapons.md`), the exit-spread regression of WP11.12p (`ai.md`, and the seat/site comment of `EXIT_SPREAD`),
+  the collision bodies in the rules digest and not in the checksum (`save.md`), `FxPlayer::anchor_puffs`
+  (`damage.md`), the soft smoke of props (`props_view.md`), the nine-sample readability method (`terrain.md`),
+  the WP11.12p status line and the non-compiling merge b832bf94 for bisecting (this file).
+* **Test commands.** Twelve commands in live docs named test targets that WP0.12 folded into programs; they
+  read `--test <program> -- <file>::` now. Screenshot READMEs keep the old form (history).
+* **Picker.** `--check` fails on a `#[test]` in a program's `main.rs` (it was in no unit, so no row or flag
+  covered it), and a `mod` line inside a block comment or under `#[cfg(any())]` no longer counts as reaching a
+  file. Five picker tests, each caught by a mutation of the rule it pins.

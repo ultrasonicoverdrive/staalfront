@@ -162,7 +162,7 @@ pair must be at least `MIN_DIFFERING_PIXELS` = 16** (of 196, 8 %). Placeholders
 reach 17 at the closest pair (barracks and power_plant; then 18 for a plain triangle and the
 heavy tank, the heavy tank and the light transport, ...): signs of the triangle and of the
 half-circle are what the 14 px have little room for. The test prints the twelve closest
-pairs (`cargo test -p sf_render --test icon_atlas_screenshot -- --nocapture`). The plain
+pairs (`cargo test -p sf_render --test gpu -- icon_atlas_screenshot:: --nocapture`). The plain
 base shapes are pictures too, so a sign has to differ from the shape it sits in; that is
 why `civilian` is the plain circle and nothing may be "almost empty".
 
@@ -176,7 +176,7 @@ crosshair, bolt in a ring and diagonal stripes did.
 The contact sheet is `docs/screenshots/wp3.6/icons_14px.png` (real size: one column per
 picture, the legend in `icons_14px.txt`, rows are the four player colours, the four blocks
 are the four terrains), and `icons_14px_x4.png` four times as big. Make them again with
-`SF_SAVE_SHOTS=docs/screenshots/wp3.6 cargo test -p sf_render --test icon_atlas_screenshot`.
+`SF_SAVE_SHOTS=docs/screenshots/wp3.6 cargo test -p sf_render --test gpu -- icon_atlas_screenshot::`.
 The terrain colours are flat (the grass and rock materials, sand, a snow white): the
 sheet shows contrast, not the texture of the real terrain. Two more frames in the same folder:
 `role_icons_strategic.png` (a few role icons through the instancer at strategic zoom, the
@@ -194,7 +194,7 @@ two of the units selected).
    what the generator writes, and running the generator would write the placeholder over
    your file. Then `cargo run -p sf_icon_gen -- --check` is quiet again.
 3. Record the licence in `assets/LICENSES.md` (author and licence of the new files).
-4. Run `cargo test -p sf_render --test icon_atlas_screenshot -- --nocapture`: the
+4. Run `cargo test -p sf_render --test gpu -- icon_atlas_screenshot:: --nocapture`: the
    distinguishability test reports the closest pairs with your icon in; make the contact
    sheet and look at it at real size.
 5. A role that should look like another (the decoy) gets an `icons.ron` entry pointing at the
