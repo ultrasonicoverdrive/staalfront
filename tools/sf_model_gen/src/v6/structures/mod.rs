@@ -1,0 +1,211 @@
+//! Set v6, category `structures` (WP11.12l-0): the harness the concept structures are rebuilt on
+//! (`docs/rules/structures_v6.md`). A structure is a **recipe** ([`Structure::build`]): a function of the level of
+//! detail and the **wear** (0 whole, 1 damaged, 2 heavily damaged) that returns its body, its team candidates in the
+//! order they are switched on, its anchors (`fx_*`, `light_*`) and its scars. The harness ([`states`]) makes every
+//! state of it by fixed rules: finished, foundation (slab or earthwork), scaffolding, damaged, heavily damaged, and
+//! the ruin (API only, 11.14l); [`paint`] paints the finished model and its four states into one shared image.
+//!
+//! The records, their footprints and team aims and every rule of the states are `assets/design/structures_v6.ron`
+//! ([`config`]). [`SET`] holds the structures built so far (the Meridian construction center, 11.12l-2; 11.12l-3..4 add the
+//! rest); [`probe`] is the harness's own test structure.
+
+pub mod barracks;
+pub mod cloth;
+pub mod config;
+pub mod construction_center;
+pub mod geom;
+pub mod ore_silo;
+pub mod paint;
+pub mod pieces;
+pub mod power_plant;
+pub mod probe;
+pub mod radar;
+pub mod refinery;
+pub mod states;
+pub mod vehicle_factory;
+pub mod yard;
+
+use crate::kit::{Lod, Mat, Material, Mesh, P};
+use crate::v6::kit::arch_config::ArchConfig;
+
+pub use config::Config;
+
+/// A faction of the structures (Meridian warm and rounded, Veyran cool and angular).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Faction {
+    Meridian,
+    Veyran,
+}
+
+impl Faction {
+    /// The prefix of its file stems.
+    pub fn name(self) -> &'static str {
+        match self {
+            Faction::Meridian => "meridian",
+            Faction::Veyran => "veyran",
+        }
+    }
+}
+
+/// The palette of every structure: the kit's materials (`model_paint_arch.ron`) and then the structures' own
+/// (`structures_v6.ron`), in that order.
+pub struct Palette {
+    pub materials: Vec<Material>,
+    kit_len: usize,
+    extra: Vec<String>,
+}
+
+impl Palette {
+    /// The palette of the kit and the config.
+    pub fn new(k: &ArchConfig, c: &Config) -> Self {
+        let mut materials: Vec<Material> = k
+            .materials
+            .iter()
+            .map(|m| Material {
+                name: m.name.clone(),
+                srgb: m.srgb,
+            })
+            .collect();
+        let kit_len = materials.len();
+        materials.extend(c.materials.iter().map(|m| Material {
+            name: m.name.clone(),
+            srgb: m.srgb,
+        }));
+        Self {
+            materials,
+            kit_len,
+            extra: c.materials.iter().map(|m| m.name.clone()).collect(),
+        }
+    }
+
+    /// The slot of `name` (a kit material or one of the config's).
+    ///
+    /// # Panics
+    /// When there is none.
+    pub fn mat(&self, name: &str) -> Mat {
+        let i = self
+            .materials
+            .iter()
+            .position(|m| m.name == name)
+            .unwrap_or_else(|| panic!("structures: no material `{name}`"));
+        Mat(i as u8)
+    }
+
+    /// The player colour.
+    pub fn team(&self) -> Mat {
+        self.mat(crate::kit::TEAM)
+    }
+
+    /// The config's materials (after the kit's).
+    pub fn extra(&self) -> impl Iterator<Item = (Mat, &str)> {
+        self.extra
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (Mat((self.kit_len + i) as u8), n.as_str()))
+    }
+}
+
+/// What a recipe is given.
+pub struct Ctx<'a> {
+    pub k: &'a ArchConfig,
+    pub c: &'a Config,
+    pub pal: &'a Palette,
+    pub lod: Lod,
+    /// 0 whole, 1 damaged, 2 heavily damaged: the recipe opens its roofs (`RoofSpec.holes`) and breaks its fittings.
+    pub wear: u8,
+    /// Under construction (the scaffolding): the fittings are not in yet (shutters, glass, lamps, chimney pots) and a
+    /// roof is bare rafters; the harness cuts the walls lower down.
+    pub bare: bool,
+}
+
+/// What a recipe returns.
+#[derive(Clone, Debug, Default)]
+pub struct Built {
+    /// The body in model space, no team colour.
+    pub body: Mesh,
+    /// Team candidates in the order the harness switches them on (all `team`); each is one panel.
+    pub team: Vec<Mesh>,
+    /// Anchors: `fx_*` (smoke, fire) and `light_*` (lamps; dropped by the heavily damaged state and the ruin).
+    pub anchors: Vec<(String, P)>,
+    /// Where the wear hit: centre and radius of every hole the recipe opened (soot and debris go there).
+    pub scars: Vec<(P, i32)>,
+    /// The middle of every volume of the body (a hut, a wing) on the ground: a cut wall's outside looks away from the
+    /// nearest one. Empty: the middle of the body's hull.
+    pub hearts: Vec<P>,
+    /// The roof level the scaffolding and the breaks are cut from (mm); `None`: measured on the finished body
+    /// ([`geom::roof_level`], the median height of its upward faces), which lands low when a yard of low things lies round
+    /// the house.
+    pub roof_level: Option<i32>,
+    /// The ground boxes (low and high corner) of the volumes of the body, a house, a wing: the debris of a damaged
+    /// state lies beside them and the rubble of a broken one inside them, never in a yard between. Empty: the hull of
+    /// the body is the one volume.
+    pub volumes: Vec<(P, P)>,
+    /// The height of the ground the structure stands on (an apron): chunks of debris and rubble rest on it.
+    pub ground: i32,
+    /// What stands full height while the walls go up (the scaffolding only, never cut: the steel ribs of a vault, a
+    /// stud frame and its rafters; WP11.12l-3). Empty for a recipe without.
+    pub standing: Mesh,
+    /// The materials of the rubble and debris chunks, in turn (the walls' own: brick, planks, sheet; WP11.12l-3).
+    /// Empty: plaster, stone and tile.
+    pub rubble: Vec<Mat>,
+}
+
+/// One structure: faction, record id of `structures_v6.ron` and the recipe.
+#[derive(Clone, Copy)]
+pub struct Structure {
+    pub faction: Faction,
+    pub record: &'static str,
+    pub build: fn(&Ctx) -> Built,
+}
+
+impl Structure {
+    /// The file stem of the finished model.
+    pub fn stem(&self) -> String {
+        format!("{}_{}", self.faction.name(), self.record)
+    }
+}
+
+/// The structures of the set, in file order: the Meridian construction center (11.12l-2), the vehicle factory and the
+/// barracks (11.12l-3), the refinery (11.12l-4), the power plant, the radar and the ore silo (11.12l-5).
+pub const SET: [Structure; 7] = [
+    construction_center::CONSTRUCTION_CENTER,
+    vehicle_factory::VEHICLE_FACTORY,
+    barracks::BARRACKS,
+    refinery::REFINERY,
+    power_plant::POWER_PLANT,
+    radar::RADAR,
+    ore_silo::ORE_SILO,
+];
+
+/// The five shared states of `s` and the image they are painted into at the config's side.
+pub fn paint_structure(
+    k: &ArchConfig,
+    c: &Config,
+    pal: &Palette,
+    s: &Structure,
+) -> (Vec<crate::kit::Model>, paint::PaintedSet) {
+    let set = states::Setup { k, c, pal, s };
+    let models = states::derive_all(&set);
+    let spots: Vec<_> = states::State::SHARED
+        .iter()
+        .map(|&st| states::spots(&set, st))
+        .collect();
+    let painted = paint::paint_set(&models, &spots, c, c.paint.side);
+    (models, painted)
+}
+
+/// The files of this category: per structure of [`SET`], five glTF files (the finished model and its foundation,
+/// scaffolding, damaged and heavily damaged states, [`states::State::SHARED`]) and the one PNG they all name
+/// (`<stem>_basecolor.png`, written once: WP11.12l-3).
+pub fn files() -> Vec<(String, Vec<u8>)> {
+    let (k, c) = (ArchConfig::shipped(), Config::shipped());
+    let pal = Palette::new(&k, &c);
+    SET.iter()
+        .flat_map(|s| {
+            let p = paint_structure(&k, &c, &pal, s).1;
+            let mut out = p.glbs;
+            out.push((p.png_name, p.png));
+            out
+        })
+        .collect()
+}

@@ -283,7 +283,8 @@
         // Art set v6 (WP11.12b): the vehicles and vessels of set v5 painted by the Rust texture painter
         // (`tools/sf_model_gen --vehicles`, `assets/config/model_paint.ron`): same geometry and file names, a
         // base-colour image per model with the team colour as its alpha mask. The vehicle roles of `unit_defs.ron`
-        // name these files. Since WP11.12o it also holds the 40 map props (`neutral_prop_*.glb`, vertex colour in true
+        // name these files. Since WP11.12l-2 it holds the five states of the Meridian construction center
+        // (`meridian_construction_center*.glb`). Since WP11.12o it also holds the 40 map props (`neutral_prop_*.glb`, vertex colour in true
         // metres, named by `prop_looks.ron`); every other role stays on set v5 (or v3 for infantry).
         "set_v6": (
             dir: "set_v6",
@@ -291,6 +292,41 @@
             lod_px: [60.0, 30.0],
             models: [
                 (file: "meridian_amphibious_transport.glb", icon: Triangle),
+                (file: "meridian_construction_center.glb", icon: Square),
+                (file: "meridian_construction_center_damaged.glb", icon: Square),
+                (file: "meridian_construction_center_foundation.glb", icon: Square),
+                (file: "meridian_construction_center_heavily_damaged.glb", icon: Square),
+                (file: "meridian_construction_center_scaffolding.glb", icon: Square),
+                (file: "meridian_barracks.glb", icon: Square),
+                (file: "meridian_barracks_damaged.glb", icon: Square),
+                (file: "meridian_barracks_foundation.glb", icon: Square),
+                (file: "meridian_barracks_heavily_damaged.glb", icon: Square),
+                (file: "meridian_barracks_scaffolding.glb", icon: Square),
+                (file: "meridian_vehicle_factory.glb", icon: Square),
+                (file: "meridian_vehicle_factory_damaged.glb", icon: Square),
+                (file: "meridian_vehicle_factory_foundation.glb", icon: Square),
+                (file: "meridian_vehicle_factory_heavily_damaged.glb", icon: Square),
+                (file: "meridian_vehicle_factory_scaffolding.glb", icon: Square),
+                (file: "meridian_refinery.glb", icon: Square),
+                (file: "meridian_refinery_damaged.glb", icon: Square),
+                (file: "meridian_refinery_foundation.glb", icon: Square),
+                (file: "meridian_refinery_heavily_damaged.glb", icon: Square),
+                (file: "meridian_refinery_scaffolding.glb", icon: Square),
+                (file: "meridian_power_plant.glb", icon: Square),
+                (file: "meridian_power_plant_damaged.glb", icon: Square),
+                (file: "meridian_power_plant_foundation.glb", icon: Square),
+                (file: "meridian_power_plant_heavily_damaged.glb", icon: Square),
+                (file: "meridian_power_plant_scaffolding.glb", icon: Square),
+                (file: "meridian_radar.glb", icon: Square),
+                (file: "meridian_radar_damaged.glb", icon: Square),
+                (file: "meridian_radar_foundation.glb", icon: Square),
+                (file: "meridian_radar_heavily_damaged.glb", icon: Square),
+                (file: "meridian_radar_scaffolding.glb", icon: Square),
+                (file: "meridian_ore_silo.glb", icon: Square),
+                (file: "meridian_ore_silo_damaged.glb", icon: Square),
+                (file: "meridian_ore_silo_foundation.glb", icon: Square),
+                (file: "meridian_ore_silo_heavily_damaged.glb", icon: Square),
+                (file: "meridian_ore_silo_scaffolding.glb", icon: Square),
                 (file: "meridian_harvester.glb", icon: Triangle),
                 (file: "meridian_heavy_tank.glb", icon: Triangle),
                 (file: "meridian_light_tank.glb", icon: Triangle),

@@ -73,7 +73,7 @@
             flags: (build_radius: 8),
             model: Shape(Cube), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_construction_center.glb"),
+                Meridian: Glb("set_v6/meridian_construction_center.glb"),
                 Veyran: Glb("set_v5/veyran_construction_center.glb"),
             },
             icon: "construction_center",
@@ -86,7 +86,7 @@
             footprint: (width: 2, height: 3), sight: 5,
             model: Glb("testpack_v1/models/energiecentrale.glb"), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_power_plant.glb"),
+                Meridian: Glb("set_v6/meridian_power_plant.glb"),
                 Veyran: Glb("set_v5/veyran_power_plant.glb"),
             },
             icon: "power_plant",
@@ -101,7 +101,7 @@
             flags: (comes_with: "harvester"),
             model: Glb("testpack_v1/models/raffinaderij.glb"), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_refinery.glb"),
+                Meridian: Glb("set_v6/meridian_refinery.glb"),
                 Veyran: Glb("set_v5/veyran_refinery.glb"),
             },
             icon: "refinery",
@@ -115,7 +115,7 @@
             footprint: (width: 2, height: 3), sight: 5,
             model: Shape(Cube), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_barracks.glb"),
+                Meridian: Glb("set_v6/meridian_barracks.glb"),
                 Veyran: Glb("set_v5/veyran_barracks.glb"),
             },
             icon: "barracks",
@@ -129,7 +129,7 @@
             footprint: (width: 3, height: 4), sight: 5,
             model: Glb("testpack_v1/models/voertuigfabriek.glb"), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_vehicle_factory.glb"),
+                Meridian: Glb("set_v6/meridian_vehicle_factory.glb"),
                 Veyran: Glb("set_v5/veyran_vehicle_factory.glb"),
             },
             icon: "vehicle_factory",
@@ -144,7 +144,7 @@
             flags: (minimap: true),
             model: Shape(Cube), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_radar.glb"),
+                Meridian: Glb("set_v6/meridian_radar.glb"),
                 Veyran: Glb("set_v5/veyran_radar.glb"),
             },
             icon: "radar",
@@ -226,7 +226,7 @@
             footprint: (width: 2, height: 2), sight: 4,
             model: Shape(Cube),
             models: {
-                Meridian: Glb("set_v5/meridian_ore_silo.glb"),
+                Meridian: Glb("set_v6/meridian_ore_silo.glb"),
                 Veyran: Glb("set_v5/veyran_ore_silo.glb"),
             },
             strategic_icon: Square,

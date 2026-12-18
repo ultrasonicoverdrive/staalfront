@@ -222,16 +222,30 @@ fn components(tris: &[usize], uv: &[[[i32; 2]; 3]], v: &[[P; 3]]) -> Vec<Comp> {
         }
         i
     }
-    let mut owner: BTreeMap<P, usize> = BTreeMap::new();
+    // Triangles that coincide (the same three corners in any order, so either direction: a shared structure triangle
+    // and its twin charted for one state alone, WP11.12l-2; the corners are sorted before they are compared) are never one component: a copy number keeps their corners apart, so each twin
+    // has its own chart and a texel is painted by one triangle only.
+    let mut seen: BTreeMap<[P; 3], usize> = BTreeMap::new();
+    let copy: Vec<usize> = tris
+        .iter()
+        .map(|&t| {
+            let mut c = v[t];
+            c.sort_unstable();
+            let n = seen.entry(c).or_insert(0);
+            *n += 1;
+            *n - 1
+        })
+        .collect();
+    let mut owner: BTreeMap<(P, usize), usize> = BTreeMap::new();
     for (i, &t) in tris.iter().enumerate() {
         for p in v[t] {
-            if let Some(&j) = owner.get(&p) {
+            if let Some(&j) = owner.get(&(p, copy[i])) {
                 let (a, b) = (find(&mut parent, i), find(&mut parent, j));
                 if a != b {
                     parent[a.max(b)] = a.min(b);
                 }
             } else {
-                owner.insert(p, i);
+                owner.insert((p, copy[i]), i);
             }
         }
     }

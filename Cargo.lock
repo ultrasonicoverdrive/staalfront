@@ -2578,6 +2578,7 @@ dependencies = [
  "serde",
  "sf_asset_check",
  "sf_cutscene",
+ "sf_data",
  "sf_render",
 ]
 

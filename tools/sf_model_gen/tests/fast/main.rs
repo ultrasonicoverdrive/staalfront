@@ -13,6 +13,8 @@
 mod arch_kit;
 mod paint;
 mod paint_detail;
+mod structures_cloth;
+mod structures_v6;
 mod tracked;
 mod vehicle_kit;
 mod wheeled;
