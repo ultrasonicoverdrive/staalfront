@@ -67,5 +67,6 @@ pub use minimap::{
     FOG, Minimap, MinimapFog, MinimapGeometry, MinimapImage, SHROUD, VISIBLE, clip_to_rect,
     fog_states, fogged_color, fov_polygon, fov_quad,
 };
+pub use text::Face;
 pub use theme::{Accent, MaterialKind, TextRole, Theme};
-pub use ui::{AreaResponse, ButtonState, MouseButton, Response, Ui, UiInput};
+pub use ui::{AreaResponse, ButtonState, MouseButton, PlateLabel, Response, Ui, UiInput};

@@ -27,8 +27,9 @@ A column on the right edge of the window, 200 logical pixels wide, scaled with t
    in a world without power rules, where the bar draws a neutral frame saying "Power: no power rules". The bar fills with
    what is used against the larger of made and used, in the low colour when more is used than made (`power_fill`, tested;
    the drawing of both states is `the_credits_the_power_bar_and_the_tabs_are_drawn`; shots in `docs/screenshots/wp6.4/`).
-3. **Four tabs**: Structures, Infantry, Vehicles, Vessels, two by two. The tab shown is lit; a tab with nothing to
-   build has dimmed text but can still be opened.
+3. **Four tabs**: Structures, Infantry, Vehicles, Vessels, two by two. The tabs are steel plates of the UI theme
+   (WP11.17a fix round, `ui_theme.md`): the tab shown carries the accent underline; a tab with nothing to build has the
+   theme's dim label (4.5:1 on steel) but can still be opened.
 4. **A grid of items**, two per row, as many rows as fit. The wheel over the column scrolls it a row at a time
    (the wheel there is not a camera zoom).
 5. **The minimap** stays where it was, bottom right, 200 px wide, under the column (`bottom_reserve_px` is the room
@@ -50,7 +51,7 @@ A third button in the row of Repair and Sell, **Loop** (`sidebar.ron`: `words.re
 (`SidebarModel::repeat`, a `RepeatButton { factory, on }`). A left click sends `SetRepeat { factory, on: !on }`
 (`RepeatButton::click`); a right click does nothing. On the structures tab, and on a unit tab whose factory does not stand, the button is
 dim and silent. It does not depend on the repair rules. A queued item of a repeating factory wears a small **loop sign** at the top left of
-its picture (`words.repeating` at `repeating_px`, 8 px; `Item::repeating`; the same colour as the lit button). The label of that item is centred in
+its picture (`words.repeating` at `repeating_px`, 8 px, drawn at the theme's 12 px floor; `Item::repeating`; colour `tool_active`). The label of that item is centred in
 the picture **below** the sign (`sidebar_view::label_rect`, `loop_sign_rect`), so the sign never covers a letter; the test
 `the_loop_sign_never_covers_the_label_of_its_picture` calls both functions for every label of the shipped catalog at 1280 x 720, 1920 x 1080 and
 800 x 600, scale 0.5 to 2, and checks that the boxes do not meet (at scale 1 and above the label also stays inside the picture; at scale 0.5 the picture is too small for
@@ -69,8 +70,8 @@ rest of the key map; the button is one click). The row is three equal buttons no
 
 ## The Repair and Sell buttons (WP6.6)
 
-A row of two buttons under the power bar, **Repair** and **Sell** (`sidebar.ron`: `tool_height_px`, `tool_labels` and the colours `tool`,
-`tool_hover`, `tool_active`). They are mode buttons: a left click switches the mode on (the button is lit; the other one goes out; a chosen
+A row of two buttons under the power bar, **Repair** and **Sell** (`sidebar.ron`: `tool_height_px`, `tool_labels`; steel plates of the UI theme since the WP11.17a fix round: lit = the
+pressed plate with four corner brackets, dead = hatched). They are mode buttons: a left click switches the mode on (the button is lit; the other one goes out; a chosen
 structure to build is put away), or off when it is the mode that is on; a right click on a button leaves the mode. With a mode on, a left click on
 the player's own structure on the map sends `Repair` or `Sell` and never starts a selection (`a_left_click_in_a_repair_or_sell_mode_starts_no_selection`), and a right click or Esc leaves the mode (`the_right_click_that_leaves_a_repair_or_sell_mode_orders_nothing`, `esc_ends_a_repair_or_sell_mode_before_it_opens_the_pause_menu`; `repair_sell.md`, "The picture";
 `cursor.md`, "Modes"). Rows: the row sits between the power bar and the tabs, so the item grid is 24 and a gap shorter than in WP11.1 (five rows

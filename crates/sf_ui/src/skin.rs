@@ -6,7 +6,7 @@
 //! solid rectangles. Before WP11.17a the skin was a grey rounded square tinted by the vertex colour.
 
 use crate::atlas::{Atlas, AtlasRect};
-use crate::theme::{Material, MaterialKind, Theme, srgb_to_linear};
+use crate::theme::{Material, MaterialKind, Theme};
 
 /// An image in the atlas that stretches by nine-slice.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,6 +14,9 @@ pub struct NineSlice {
     pub rect: AtlasRect,
     /// Width of the non-stretching border in texels (the same on all sides).
     pub border: f32,
+    /// Repeat the edges and the middle at the corners' texel-to-pixel ratio instead of stretching
+    /// them (fix round of WP11.17a: a stretched mottle turns into streaks on a long plate).
+    pub tile: bool,
 }
 
 /// The skin images and a white texel for solid rectangles.
@@ -39,6 +42,7 @@ impl Skin {
             NineSlice {
                 rect,
                 border: m.border_texels as f32,
+                tile: matches!(kind, MaterialKind::Steel | MaterialKind::Canvas),
             }
         });
         Self {
@@ -93,16 +97,36 @@ fn shift(c: u8, by: i32) -> u8 {
 /// the vertex colour by the atlas texel as it is (glyphs and the old skin are coverage and shading):
 /// a plate drawn with a white vertex colour then shows exactly its sRGB colours on the sRGB target
 /// the game draws to, and a grey vertex colour darkens it for the idle, pressed and disabled states.
+///
+/// The conversion is a fixed table ([`SRGB_TO_LINEAR_8`]), not a float power at run time, so the
+/// atlas bytes are the same on every machine too (fix round of WP11.17a).
 pub fn material(m: &Material) -> Vec<u8> {
-    let lin = |v: u8| (srgb_to_linear(v) * 255.0).round() as u8;
+    let lin = |v: u8| SRGB_TO_LINEAR_8[usize::from(v)];
     material_srgb(m)
         .chunks_exact(4)
         .flat_map(|p| [lin(p[0]), lin(p[1]), lin(p[2]), p[3]])
         .collect()
 }
 
+/// An sRGB level to linear light in 8 bits: `round(srgb_to_linear(v) * 255)`, written out so no
+/// float runs when the atlas is built (`the_linear_table_is_the_formula` checks it).
+pub const SRGB_TO_LINEAR_8: [u8; 256] = [
+    0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3,
+    4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 8, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 12,
+    12, 12, 13, 13, 13, 14, 14, 15, 15, 16, 16, 17, 17, 17, 18, 18, 19, 19, 20, 20, 21, 22, 22, 23,
+    23, 24, 24, 25, 25, 26, 27, 27, 28, 29, 29, 30, 30, 31, 32, 32, 33, 34, 35, 35, 36, 37, 37, 38,
+    39, 40, 41, 41, 42, 43, 44, 45, 45, 46, 47, 48, 49, 50, 51, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+    60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 76, 77, 78, 79, 80, 81, 82, 84, 85,
+    86, 87, 88, 90, 91, 92, 93, 95, 96, 97, 99, 100, 101, 103, 104, 105, 107, 108, 109, 111, 112,
+    114, 115, 116, 118, 119, 121, 122, 124, 125, 127, 128, 130, 131, 133, 134, 136, 138, 139, 141,
+    142, 144, 146, 147, 149, 151, 152, 154, 156, 157, 159, 161, 163, 164, 166, 168, 170, 171, 173,
+    175, 177, 179, 181, 183, 184, 186, 188, 190, 192, 194, 196, 198, 200, 202, 204, 206, 208, 210,
+    212, 214, 216, 218, 220, 222, 224, 226, 229, 231, 233, 235, 237, 239, 242, 244, 246, 248, 250,
+    253, 255,
+];
+
 /// A recess lip overrides the bevel (no material has both today; this keeps the recipe defined).
-fn worn_or_lip(m: &Material, _x: u32, y: u32, s: u32) -> bool {
+fn worn_or_lip(m: &Material, y: u32, s: u32) -> bool {
     m.lip && (y >= s - 2 - m.seam_texels || y < m.seam_texels + 2)
 }
 
@@ -156,7 +180,7 @@ pub fn material_srgb(m: &Material) -> Vec<u8> {
                 // The bevel: lit from above, so the top and left band is lighter and the bottom and
                 // right band darker (the clipped corner's diagonal counts as the top).
                 let bevel_edge = m.seam_texels + m.bevel_texels;
-                if m.bevel_texels > 0 && edge < bevel_edge && !worn_or_lip(m, x, y, s) {
+                if m.bevel_texels > 0 && edge < bevel_edge && !worn_or_lip(m, y, s) {
                     let lit = y.min(x) < (s - 1 - y).min(s - 1 - x)
                         || (m.clip_texels > 0 && corner < m.clip_texels + bevel_edge);
                     let up = i32::from(m.bevel_levels);
@@ -176,6 +200,7 @@ pub fn material_srgb(m: &Material) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::srgb_to_linear;
 
     #[test]
     fn skin_packs_into_a_fresh_atlas_with_a_white_texel() {
@@ -184,5 +209,13 @@ mod tests {
         let (x, y) = (skin.white.0 as u32, skin.white.1 as u32);
         assert_eq!(atlas.texel(x, y), [255, 255, 255, 255]);
         assert_eq!(atlas.texel(x - 1, y - 1), [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn the_linear_table_is_the_formula() {
+        for v in 0..=255u8 {
+            let want = (srgb_to_linear(v) * 255.0).round() as u8;
+            assert_eq!(SRGB_TO_LINEAR_8[usize::from(v)], want, "level {v}");
+        }
     }
 }

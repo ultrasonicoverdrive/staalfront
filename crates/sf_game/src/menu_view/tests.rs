@@ -568,3 +568,80 @@ fn no_menu_text_is_under_12_physical_pixels_at_1536_by_864() {
         }
     }
 }
+
+/// Fix round of WP11.17a: on every menu screen, at every UI scale the settings offer, every text
+/// stays inside the panel (a label wider than its plate is cut short, `Ui::fit_label`).
+#[test]
+fn every_text_stays_inside_the_panel_at_every_offered_scale() {
+    for (w, h) in [(1280u32, 720u32), (1536, 864), (1920, 1080)] {
+        for scale in look().ui_scales.iter().copied() {
+            for (name, menu) in screens() {
+                let mut ui = Ui::new(UiConfig {
+                    scale,
+                    ..UiConfig::default()
+                });
+                let real = UiInput::default();
+                begin_frame(&mut ui, real, (w, h), 1.0, true);
+                finish_frame(&mut ui, real, Some(&menu));
+                let model = menu.model(fit(ui.screen(), scale, look())).unwrap();
+                let lay = layout(&model, look(), ui.screen(), scale, &|t: &str| {
+                    ui.measure(t).0
+                });
+                // Scale 2 on a 720 p window may run past the window's height (see
+                // `every_screen_fits_the_window_at_every_scale_the_settings_offer`); the width holds.
+                let tall_enough = !(scale >= 2.0 && h < 1080);
+                assert!(!ui.text_boxes().is_empty());
+                for b in ui.text_boxes() {
+                    let what = format!("{name} at {w}x{h} x{scale}: {b:?} outside {:?}", lay.panel);
+                    assert!(
+                        b.x >= lay.panel.x - 0.5 && b.right() <= lay.panel.right() + 0.5,
+                        "{what}"
+                    );
+                    if tall_enough {
+                        assert!(inside(lay.panel, *b), "{what}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Fix round of WP11.17a: menu titles and headings are drawn in the display face of the theme, and
+/// that face has a glyph of its own for every character the menu look can show (every character of
+/// `menu_look.ron`, in its own case and upper case: a superset of the titles and headings).
+#[test]
+fn the_display_face_covers_every_menu_title_and_heading() {
+    let t = sf_ui::Theme::embedded();
+    assert_eq!(t.type_.title_face, sf_ui::Face::Display);
+    assert_eq!(t.type_.heading_face, sf_ui::Face::Display);
+    let display = sf_ui::text::Font::of(sf_ui::Face::Display);
+    let text = crate::menu_look::EMBEDDED_MENU_LOOK;
+    for ch in text.chars().chain(text.to_uppercase().chars()) {
+        if ch.is_control() {
+            continue;
+        }
+        assert!(display.covers(ch), "{ch:?} ({:#x})", ch as u32);
+    }
+    // The title of the start menu is drawn with the display face: its box is narrower than the same
+    // text in the body face would be.
+    let mut ui = Ui::new(UiConfig::default());
+    let real = UiInput::default();
+    begin_frame(&mut ui, real, (1920, 1080), 1.0, true);
+    let mut m = menu();
+    m.open_start();
+    finish_frame(&mut ui, real, Some(&m));
+    let title = look().words.game_title.to_uppercase();
+    let px = f32::from(look().panel.title_px);
+    let tracking = (px * f32::from(t.type_.heading_tracking_pct) / 100.0).round();
+    let display_w = ui
+        .measure_face(sf_ui::Face::Display, &title, px, tracking)
+        .0;
+    let body_w = ui.measure_face(sf_ui::Face::Body, &title, px, tracking).0;
+    assert!(display_w < body_w);
+    assert!(
+        ui.text_boxes()
+            .iter()
+            .any(|b| (b.w - display_w).abs() < 0.01),
+        "the title box is the display face's"
+    );
+}

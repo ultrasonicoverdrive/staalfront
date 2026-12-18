@@ -1,7 +1,9 @@
 //! Text: font metrics, layout, and the glyph cache backed by the atlas.
 //!
-//! The font is a 52 KB subset of Inter Medium (SIL OFL, see
-//! `assets/LICENSES.md`) embedded in the binary. [`ab_glyph`] gives outlines,
+//! The body face is a 52 KB subset of Inter Medium (SIL OFL, see
+//! `assets/LICENSES.md`) embedded in the binary; the display face for menu
+//! titles and headings is Barlow Condensed SemiBold (SIL OFL, fix round of
+//! WP11.17a), chosen per text role by the theme (`type_.title_face`). [`ab_glyph`] gives outlines,
 //! advances and (legacy `kern` table) kerning; glyphs are rasterized once per
 //! `(char, pixel size)` into the shared [`Atlas`] as white RGBA with the
 //! coverage in alpha, so text is tinted by the vertex color like everything
@@ -19,6 +21,17 @@ use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
 use crate::atlas::{Atlas, AtlasRect};
 
 const FONT_BYTES: &[u8] = include_bytes!("../../../assets/fonts/Inter-Medium-subset.otf");
+const DISPLAY_BYTES: &[u8] = include_bytes!("../../../assets/fonts/BarlowCondensed-SemiBold.ttf");
+
+/// Which of the two embedded faces a text is drawn in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Deserialize)]
+pub enum Face {
+    /// Inter Medium: labels, body text, numbers.
+    #[default]
+    Body,
+    /// Barlow Condensed SemiBold: menu titles and headings.
+    Display,
+}
 
 /// Smallest and largest pixel size that is rasterized.
 const MIN_PX: f32 = 6.0;
@@ -51,9 +64,10 @@ impl LineMetrics {
     }
 }
 
-/// The embedded font.
+/// An embedded font.
 pub struct Font {
     font: FontRef<'static>,
+    face: Face,
 }
 
 impl Default for Font {
@@ -63,9 +77,29 @@ impl Default for Font {
 }
 
 impl Font {
+    /// The body face (Inter Medium).
     pub fn embedded() -> Self {
-        let font = FontRef::try_from_slice(FONT_BYTES).expect("the embedded font is valid");
-        Self { font }
+        Self::of(Face::Body)
+    }
+
+    /// One of the embedded faces.
+    pub fn of(face: Face) -> Self {
+        let bytes = match face {
+            Face::Body => FONT_BYTES,
+            Face::Display => DISPLAY_BYTES,
+        };
+        let font = FontRef::try_from_slice(bytes).expect("the embedded font is valid");
+        Self { font, face }
+    }
+
+    /// Which face this is.
+    pub fn face(&self) -> Face {
+        self.face
+    }
+
+    /// The font maps `ch` to a glyph of its own (not the missing-glyph box).
+    pub fn covers(&self, ch: char) -> bool {
+        self.font.glyph_id(ch).0 != 0
     }
 
     /// `px` is the em size in pixels (the usual meaning of a font size).
@@ -175,11 +209,11 @@ pub struct GlyphSlot {
     pub top: f32,
 }
 
-/// Rasterized glyphs by `(char, pixel size)`. `None` = no outline (space) or
-/// the atlas was full.
+/// Rasterized glyphs by `(face, char, pixel size)`. `None` = no outline (space)
+/// or the atlas was full.
 #[derive(Default)]
 pub struct GlyphCache {
-    slots: HashMap<(char, u16), Option<GlyphSlot>>,
+    slots: HashMap<(Face, char, u16), Option<GlyphSlot>>,
     /// Glyphs that could not be packed (atlas full), for diagnostics.
     pub dropped: u32,
 }
@@ -189,18 +223,21 @@ impl GlyphCache {
     /// rounded to whole pixels (the cache key).
     pub fn get(&mut self, font: &Font, atlas: &mut Atlas, ch: char, px: f32) -> Option<GlyphSlot> {
         let px = px.clamp(MIN_PX, MAX_PX).round();
-        *self.slots.entry((ch, px as u16)).or_insert_with(|| {
-            let raster = font.rasterize(ch, px)?;
-            let rect = atlas.add(raster.w, raster.h, &raster.rgba);
-            if rect.is_none() {
-                self.dropped += 1;
-            }
-            Some(GlyphSlot {
-                rect: rect?,
-                left: raster.left,
-                top: raster.top,
+        *self
+            .slots
+            .entry((font.face, ch, px as u16))
+            .or_insert_with(|| {
+                let raster = font.rasterize(ch, px)?;
+                let rect = atlas.add(raster.w, raster.h, &raster.rgba);
+                if rect.is_none() {
+                    self.dropped += 1;
+                }
+                Some(GlyphSlot {
+                    rect: rect?,
+                    left: raster.left,
+                    top: raster.top,
+                })
             })
-        })
     }
 
     /// Number of distinct glyph sizes cached (spaces included).
@@ -270,6 +307,41 @@ mod tests {
                 "{ch} has an outline"
             );
         }
+    }
+
+    /// Fix round of WP11.17a: the display face covers every character the UI can put in a title
+    /// or heading (printable Basic Latin, the Latin-1 Supplement, the euro sign and the typographic
+    /// apostrophe); `sf_game`'s `the_display_face_covers_every_menu_title_and_heading` checks the
+    /// shipped words.
+    #[test]
+    fn the_display_face_covers_the_ui_s_characters() {
+        let f = Font::of(Face::Display);
+        let mut atlas = Atlas::default();
+        let mut cache = GlyphCache::default();
+        let chars = (0x20u32..0x7f)
+            .chain(0xa1..=0xff)
+            .filter_map(char::from_u32);
+        for ch in chars.chain("€’".chars()) {
+            assert!(f.covers(ch), "{ch:?} ({:#x}) is missing", ch as u32);
+            if !ch.is_whitespace() && ch != '\u{ad}' {
+                assert!(cache.get(&f, &mut atlas, ch, 28.0).is_some(), "{ch:?}");
+            }
+        }
+        assert_eq!(cache.dropped, 0);
+    }
+
+    /// The two faces are cached apart: the same character at the same size is two glyphs.
+    #[test]
+    fn the_faces_are_cached_apart() {
+        let (body, display) = (Font::of(Face::Body), Font::of(Face::Display));
+        let mut atlas = Atlas::default();
+        let mut cache = GlyphCache::default();
+        let a = cache.get(&body, &mut atlas, 'M', 28.0).unwrap();
+        let b = cache.get(&display, &mut atlas, 'M', 28.0).unwrap();
+        assert_ne!(a.rect, b.rect);
+        assert_eq!(cache.len(), 2);
+        // Condensed: narrower than the body face.
+        assert!(display.measure("SETTINGS", 28.0).0 < body.measure("SETTINGS", 28.0).0);
     }
 
     #[test]

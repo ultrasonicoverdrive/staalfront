@@ -351,8 +351,10 @@ pub fn hit(model: &Model, layout: &Layout, x: f32, y: f32) -> Option<Item> {
     found
 }
 
-/// Draws one control: a button with the ring of a current choice and, for a colour choice, its
-/// swatches before the text.
+/// Draws one control: a button (a current choice carries the theme's accent underline in every state
+/// but disabled) and, for a colour choice, its swatches before the text. The square ring round a
+/// current choice went in the fix round of WP11.17a: it showed an accent triangle at the plate's
+/// clipped corner, and the underline already marks the choice (`selected.ring` waits for 11.17c).
 fn control(
     ui: &mut Ui,
     look: &MenuLook,
@@ -362,16 +364,6 @@ fn control(
     clicked: &mut Option<Item>,
 ) {
     let scale = ui.scale();
-    if c.selected {
-        let ring = px(look.selected.ring_px, scale);
-        let outer = Rect::new(
-            rect.x - ring,
-            rect.y - ring,
-            rect.w + 2.0 * ring,
-            rect.h + 2.0 * ring,
-        );
-        ui.fill(outer, color(look.selected.ring));
-    }
     let plain = c.swatches.is_empty();
     let label = if plain { c.text.as_str() } else { "" };
     let response = ui.button_ex(id, rect, label, c.enabled, c.selected);
@@ -443,26 +435,32 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
     );
     ui.panel_rect(p);
 
-    // The title in upper case with the theme's heading spacing (WP11.17a); as written when that
-    // does not fit the panel.
+    // The title in upper case with the theme's heading spacing (WP11.17a), in the theme's title
+    // face (the condensed display face since the fix round); as written when that does not fit the
+    // panel.
     let title_px = f32::from(look.panel.title_px) * scale;
+    let face = ui.theme().type_.title_face;
     let tracking =
         (ui.text_size(title_px) * f32::from(ui.theme().type_.heading_tracking_pct) / 100.0).round();
     let upper = model.title.to_uppercase();
-    let (title, tracking) = if ui.measure_spaced(&upper, title_px, tracking).0 <= lay.title.w {
+    let (title, tracking) = if ui.measure_face(face, &upper, title_px, tracking).0 <= lay.title.w {
         (upper, tracking)
     } else {
         (model.title.clone(), 0.0)
     };
-    let (tw, th) = ui.measure_spaced(&title, title_px, tracking);
-    ui.text_spaced_at(
-        (lay.title.x + (lay.title.w - tw) * 0.5).round(),
-        (lay.title.y + (lay.title.h - th) * 0.5).round(),
+    let (tw, th) = ui.measure_face(face, &title, title_px, tracking);
+    ui.text_face_at(
+        face,
+        (
+            (lay.title.x + (lay.title.w - tw) * 0.5).round(),
+            (lay.title.y + (lay.title.h - th) * 0.5).round(),
+        ),
         &title,
         title_px,
         color(look.panel.title),
         tracking,
     );
+    let heading_face = ui.theme().type_.heading_face;
 
     let mut n = 0;
     let mut next_id = || {
@@ -480,13 +478,17 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
         match row {
             Row::Spacer => {}
             Row::Heading(text) => {
-                let (_, th) = ui.measure(text);
-                ui.text_px_at(
-                    placed.label.x,
-                    placed.label.y + ((placed.label.h - th) * 0.5).round(),
+                let (_, th) = ui.measure_face(heading_face, text, text_px, 0.0);
+                ui.text_face_at(
+                    heading_face,
+                    (
+                        placed.label.x,
+                        placed.label.y + ((placed.label.h - th) * 0.5).round(),
+                    ),
                     text,
                     text_px,
                     color(look.row.heading),
+                    0.0,
                 );
             }
             Row::Note(_) => {

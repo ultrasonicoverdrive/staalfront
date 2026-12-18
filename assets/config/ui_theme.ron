@@ -105,6 +105,9 @@
         ink: (40, 38, 34, 255),
         disabled: (150, 148, 136, 255),
         warning: (220, 170, 70, 255),
+        // A softer label on a live plate: a sidebar tab with nothing to build (checked on steel at
+        // the body contrast, 4.5:1).
+        dim: (182, 180, 166, 255),
     ),
 
     // The faction accent: only on chrome (the hover bar, the selected underline). Never the fill of a
@@ -124,6 +127,11 @@
         heading_tracking_pct: 8,
         label_pad_px: 8,
         min_text_px: 12,
+        // The face of menu titles and of the headings in the settings: `Display` is Barlow
+        // Condensed SemiBold (OFL, `assets/fonts/`), `Body` is Inter Medium, the face of
+        // everything else.
+        title_face: Display,
+        heading_face: Display,
     ),
 
     // The button states. Each state has a mark besides its colour, so no state is told by colour

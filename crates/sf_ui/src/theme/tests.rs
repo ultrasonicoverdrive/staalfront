@@ -101,6 +101,7 @@ fn the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers() {
     assert_eq!(x.hint, Color(196, 192, 176, 255));
     assert_eq!(x.ink, Color(40, 38, 34, 255));
     assert_eq!(x.disabled, Color(150, 148, 136, 255));
+    assert_eq!(x.dim, Color(182, 180, 166, 255));
     assert_eq!(x.warning, Color(220, 170, 70, 255));
     assert_eq!(t.accents.ochre, Color(198, 150, 62, 255));
     assert_eq!(t.accents.crimson, Color(150, 52, 44, 255));
@@ -119,6 +120,10 @@ fn the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers() {
             ty.min_text_px
         ),
         (6, 8, 8, 12)
+    );
+    assert_eq!(
+        (ty.title_face, ty.heading_face),
+        (crate::text::Face::Display, crate::text::Face::Display)
     );
     let st = &t.states;
     assert_eq!(st.idle_shade, Color(236, 236, 236, 255));
@@ -167,7 +172,7 @@ fn the_contrast_function_gives_the_known_wcag_ratios() {
 fn every_text_meets_its_contrast_on_its_material() {
     let t = Theme::embedded();
     let rules = t.contrast_rules();
-    assert_eq!(rules.len(), 8);
+    assert_eq!(rules.len(), 9);
     for rule in rules {
         let got = t.worst_contrast_x100(&rule);
         println!("{rule:?}: {}.{:02}:1", got / 100, got % 100);

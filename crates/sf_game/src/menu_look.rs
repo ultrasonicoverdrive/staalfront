@@ -703,6 +703,42 @@ pub fn fill(text: &str, pairs: &[(&str, &str)]) -> String {
 mod tests {
     use super::*;
 
+    /// WP11.17a fix round: the menus draw their text and frame colours from `menu_look.ron`, the
+    /// contrast check reads them from `ui_theme.ron`. Until 11.17i makes the menus refer to theme
+    /// colours by name, this ties the two so a colour the check never saw cannot be drawn.
+    #[test]
+    fn the_menu_colours_are_the_theme_s() {
+        let l = MenuLook::embedded();
+        let t = sf_ui::Theme::embedded();
+        let rgba = |c: sf_ui::Color| (c.0, c.1, c.2, c.3);
+        assert_eq!(
+            l.panel.title,
+            rgba(t.text.label),
+            "panel.title = text.label"
+        );
+        assert_eq!(
+            l.panel.notice,
+            rgba(t.text.warning),
+            "panel.notice = text.warning"
+        );
+        assert_eq!(l.panel.hint, rgba(t.text.hint), "panel.hint = text.hint");
+        assert_eq!(
+            l.row.heading,
+            rgba(t.text.heading),
+            "row.heading = text.heading"
+        );
+        assert_eq!(
+            l.selected.ring,
+            rgba(t.accents.ochre),
+            "selected.ring = accents.ochre"
+        );
+        assert_eq!(
+            l.panel.border,
+            rgba(t.materials.canvas.dark),
+            "panel.border = the canvas seam"
+        );
+    }
+
     #[test]
     fn the_shipped_look_is_pinned() {
         let l = MenuLook::embedded();

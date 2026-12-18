@@ -93,6 +93,8 @@ pub struct TextColors {
     pub ink: Color,
     pub disabled: Color,
     pub warning: Color,
+    /// A softer label on a live plate (a sidebar tab with nothing to build; still 4.5:1).
+    pub dim: Color,
 }
 
 /// The faction accents (chrome only).
@@ -127,6 +129,9 @@ pub struct TypeRules {
     pub label_pad_px: u16,
     /// The floor of every text size, physical pixels.
     pub min_text_px: u16,
+    /// The face of menu titles and of headings (fix round of WP11.17a: the condensed display face).
+    pub title_face: crate::text::Face,
+    pub heading_face: crate::text::Face,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -286,6 +291,8 @@ impl Theme {
             // Button labels sit anywhere on a plate inside its seam and bevel (small plates put
             // text over the rest of the edge band, the worn part).
             rule(Label, Steel, Inner, l),
+            // The softer label of a live plate (an empty sidebar tab): body contrast.
+            rule(Dim, Steel, Inner, b),
             // Titles and body text inside a panel; the edge band holds the stitched line.
             rule(Label, Canvas, Face, l),
             rule(Body, Canvas, All, b),
@@ -306,6 +313,7 @@ impl Theme {
             TextRole::Hint => self.text.hint,
             TextRole::Ink => self.text.ink,
             TextRole::Warning => self.text.warning,
+            TextRole::Dim => self.text.dim,
         }
     }
 
@@ -353,6 +361,7 @@ pub enum TextRole {
     Hint,
     Ink,
     Warning,
+    Dim,
 }
 
 /// Where on a material text may stand: anywhere, inside the seam and the bevel, or only inside the

@@ -51,19 +51,8 @@ pub struct Words {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Colors {
-    /// A tab.
-    pub tab: Rgba,
-    /// A tab under the cursor.
-    pub tab_hover: Rgba,
-    /// The tab that is shown.
-    pub tab_active: Rgba,
-    /// The text of a tab with nothing to build.
-    pub tab_empty_text: Rgba,
-    /// A Repair or Sell button (WP6.6).
-    pub tool: Rgba,
-    /// A button under the cursor.
-    pub tool_hover: Rgba,
-    /// The button of the mode that is on.
+    /// The loop sign on an item of a repeating factory (WP6.10). The tabs and the mode buttons are
+    /// steel plates of the shared theme (`ui_theme.ron`) since the fix round of WP11.17a.
     pub tool_active: Rgba,
     /// The back of an item.
     pub tile_back: Rgba,
@@ -318,12 +307,6 @@ mod tests {
         assert_eq!(
             look.colors,
             Colors {
-                tab: (62, 66, 52, 255),
-                tab_hover: (80, 84, 68, 255),
-                tab_active: (98, 102, 84, 255),
-                tab_empty_text: (150, 148, 136, 255),
-                tool: (70, 64, 50, 255),
-                tool_hover: (88, 80, 64, 255),
                 tool_active: (214, 196, 140, 255),
                 tile_back: (30, 33, 27, 255),
                 tile_hover: (255, 250, 235, 36),

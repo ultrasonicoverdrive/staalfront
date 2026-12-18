@@ -316,7 +316,8 @@ fn the_palette_choice_draws_both_sets_of_player_colours() {
             );
         }
     }
-    // The choice that is not selected has no ring: the ring colour appears round the selected one only.
+    // The selected choice carries the accent underline (the ring of the same colour until the fix
+    // round of WP11.17a): the accent appears in the selected one.
     let ring = look.selected.ring;
     let ring = [ring.0, ring.1, ring.2];
     let grown = |c: Rect| Rect::new(c.x - 6.0, c.y - 6.0, c.w + 12.0, c.h + 12.0);

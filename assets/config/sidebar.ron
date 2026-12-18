@@ -80,20 +80,14 @@
         repeating: "loop",
     ),
 
-    // The colours are the family of the shared theme (`ui_theme.ron`, WP11.17a): steel tabs and mode
-    // buttons, recess backs, off-white text; the accent of the faction marks the shown tab (a line
-    // under it, drawn by the sidebar); state colours (green, amber,
-    // red) are for progress, power and waiting. The tabs and the mode buttons differ a little (the
-    // pixel tests tell them apart by colour), and the chosen ring is a lighter brass than the accent.
+    // The colours are the family of the shared theme (`ui_theme.ron`, WP11.17a). The tabs and the
+    // mode buttons are steel plates of the theme with its state marks (the shown tab an accent
+    // underline, a mode that is on the pressed plate with corner brackets, a dead one hatched), so
+    // they have no colours here. `text` must equal the theme's `text.body` and `power_back` its
+    // canvas seam (`the_sidebar_colours_are_the_theme_s_and_readable`). State colours (green, amber,
+    // red) are for progress, power and waiting; the chosen ring is a lighter brass than the accent.
     colors: (
-        tab: (62, 66, 52, 255),
-        tab_hover: (80, 84, 68, 255),
-        tab_active: (98, 102, 84, 255),
-        // A tab with nothing to build.
-        tab_empty_text: (150, 148, 136, 255),
-        // The mode buttons: at rest, under the cursor and with the mode on.
-        tool: (70, 64, 50, 255),
-        tool_hover: (88, 80, 64, 255),
+        // The loop sign on an item of a repeating factory (its word is `tile_back`).
         tool_active: (214, 196, 140, 255),
         tile_back: (30, 33, 27, 255),
         tile_hover: (255, 250, 235, 36),
