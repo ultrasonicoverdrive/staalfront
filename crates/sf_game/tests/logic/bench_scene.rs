@@ -260,7 +260,7 @@ fn the_fight_benchmark_has_the_crowd_of_the_plain_one_and_the_skirmish_at_its_si
 /// the same sentence or a missing one fails. (Other places in the README may quote old values on purpose, as history.)
 #[test]
 fn the_readme_quotes_the_pinned_end_values() {
-    let readme = include_str!("../../../docs/bench/README.md");
+    let readme = include_str!("../../../../docs/bench/README.md");
     // Line breaks and runs of spaces in the Markdown source do not matter.
     let text = readme.split_whitespace().collect::<Vec<_>>().join(" ");
     for (name, lead, list) in [

@@ -77,7 +77,7 @@ commit or push rights.
 7. Document every non-obvious game rule in `docs/rules/`.
 
 The reviewer runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-`python -I scripts/pick_tests.py --run --base <PR base>` plus `--also` for the PR's look targets, and reads
+`python -I scripts/pick_tests.py --run --slot r --base <PR base>` (slot `r`, not a builder's) plus `--also` for the PR's look targets, and reads
 CI for the rest (`.claude/agents/reviewer.md`); they must be green, and the WP's acceptance criteria
 demonstrably met.
 
@@ -192,11 +192,20 @@ PLAN.md).
 - **Visual WP:** a screenshot test or a recorded short clip, §5 rule 5. Screenshot
   tests render offscreen to PNG (Linux: Mesa lavapipe; Windows: DX12 WARP), WP1.4.
   Goldens live in `crates/<crate>/tests/golden/`; regenerate after an intended
-  change with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test screenshot`
+  change with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test gpu -- screenshot::`
   and review the PNG in the diff. A missing GPU adapter fails the test.
   `SF_HW_GPU=1` (only `sf_render/tests/terrain_photo.rs`, WP11.10-0) takes the machine's own GPU
   (DX12 on Windows, Vulkan or Metal elsewhere) instead of the software adapter, for a local run where WARP does
   not finish; CI never sets it.
+  `SF_TEST_GPU=hardware` (WP0.11, the local default for gpu-tier runs; measured: no hardware-only failure) makes `GpuOptions::software()` return
+  `GpuOptions::test_hardware()`, so the screenshot tests draw on the machine's own video card. It is ignored
+  (with a printed line) when `CI` is set and panics together with `SF_UPDATE_GOLDEN`: goldens and the measured
+  thresholds stay software-made. A GPU test that fails with it is re-run alone without it; passing on WARP makes
+  it a hardware-only difference, listed as such and never "fixed" by changing a threshold, golden or assertion.
+  CI (lavapipe, WARP) stays the judge. PR pictures (`SF_SAVE_SHOTS`), `SF_SAVE_BACKGROUND` and any threshold
+  measurement are made without it; `GpuOptions::software()` prints a warning when it is set together with
+  `SF_SAVE_SHOTS` or `SF_SAVE_BACKGROUND`. Tools that are not tests (`scene_frames`) use
+  `GpuOptions::software_only()`, which ignores the variable.
   Test GPU options: a test writes no `backends:` literal of its own and never uses `GpuOptions::default()`
   (it includes Vulkan and GL); it uses `GpuOptions::software()` (lavapipe / WARP) first, then
   `GpuOptions::test_hardware()` outside CI. Both use DX12 only on Windows (Vulkan hangs during adapter
@@ -221,6 +230,26 @@ PLAN.md).
   (Linux) and every join/main push (Linux and Windows). CI lint runs `pick_tests.py --check` (table complete,
   no stale rows, `gpu` and `timing` match the sources, a `why` on every `long` row, no unreachable file under
   `tests/`) and the picker's own tests: on Linux for a PR, on Linux and Windows for a push.
+- **Test programs (WP0.12):** sf_game, sf_render and sf_model_gen set `autotests = false` and list their
+  integration tests in `Cargo.toml`. Most test files are modules of a shared program, one per tier:
+  `crates/sf_game/tests/gpu/` and `tests/logic/`, `crates/sf_render/tests/gpu/` and `tests/cpu/`,
+  `tools/sf_model_gen/tests/fast/` and `tests/pins/`, each with a `main.rs` of `mod <file>;` lines. A test is
+  named `<file stem>::<test>`, so the old `cargo test -p sf_render --test screenshot` is now
+  `cargo test -p sf_render --test gpu -- screenshot::` (doc comments inside the moved files still give the old
+  form). **Adding a test file** to such a crate: put it in the program directory of its tier, add one line
+  `mod <file stem>;` to that `main.rs`, and its row `<crate> <program>::<file stem> <tier> <flags> <why>` to
+  `scripts/test-tiers.tsv`; `pick_tests.py --check` fails on a file no target reaches, on a missing row and on a
+  program whose modules have different tiers. A file keeps a `[[test]]` target of its own (a file directly under
+  `tests/` plus a `[[test]]` entry with a comment saying why) when it asserts on wall-clock time (`timing`; a
+  shared process would load its timings with the other files' tests), changes process-wide state (a `static`
+  its tests write, such as sf_game `sim_thread` and sf_render `parallel_devices`, an environment variable or
+  the current directory), or is the only one of its tier and flags (sf_render `terrain_readability` and
+  `test_gpu_options_guard`, sf_model_gen `cutout`). In a shared gpu program the headless renderers of all
+  its files take turns through the one-per-process `HeadlessSlot` (as the tests of one file always did).
+  Shared fixtures go in a helper module without tests (sf_model_gen `tests/pins/fixtures.rs` builds the model
+  set once per run). The picker selects per module: a changed module runs as `--test <program> --
+  <module>::`, a changed `main.rs` or helper runs the whole program, and `--also crate/<file stem>` still
+  works.
 - **Merge gate (WP0.10):** a join branch merges to main only when its latest push is green on Linux and
   Windows in CI (the full set); a PR into a join merges after the review gate and a green PR run (Linux).
 - **Tools:** `proptest` for properties and `insta` for snapshots (PLAN.md §1.0);
@@ -515,7 +544,7 @@ WP11.7f-0; the 7-joint trial rig before).
 - **No cross-fade** yet: a state change is a cut. A later item, with layered upper/lower body clips.
 - **Trial rig**: `assets/dev_anim_v1/trial_rig.glb` is written by
   `sf_render::glb::skinned_writer::trial_figure` (seven joints, 8 boxes, 96 triangles, the four clips;
-  `cargo test -p sf_render --test unit_clips` with `SF_WRITE_TRIAL=1` rewrites it and the test compares
+  `cargo test -p sf_render --test cpu -- unit_clips::` with `SF_WRITE_TRIAL=1` rewrites it and the test compares
   the file with the generator). It has a `team` chest plate. It is in the pack `anim_trial` of
   `models.ron` and in no role of `unit_defs.ron`. Since WP11.7f-0 `--anim-trial` draws the generated
   rifleman below (`trial.model`, pack `anim_rifleman`); the trial rig stays for the engine tests.
@@ -523,7 +552,7 @@ WP11.7f-0; the 7-joint trial rig before).
   `sf_render::glb::rifleman_clips::generate` from `assets/source/makehuman/meridian_rifleman.glb` (never
   changed): the same nodes, skin, meshes and texture, plus a rifle and the four clips `idle` (2.0 s loop),
   `walk` (a **jog**, 0.6 s loop, 18 frames), `fire` (0.4 s, once) and `die` (1.1 s, once, held). `cargo test -p
-  sf_render --test rifleman_clips` with `SF_WRITE_ANIM=1` rewrites the file; the test compares the file
+  sf_render --test cpu -- rifleman_clips::` with `SF_WRITE_ANIM=1` rewrites the file; the test compares the file
   with the generator by value: the JSON is equal (only accessor min/max are cleared), every non-float byte is
   equal (texture, indices, skin integers) and every float is within 1e-5, because the platform maths library
   rounds `sin`/`cos` differently in the last bits (Windows CI). Poses are written as world-space rotations on top of the bind pose

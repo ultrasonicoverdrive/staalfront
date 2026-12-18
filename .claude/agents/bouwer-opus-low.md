@@ -23,20 +23,22 @@ You run one fix round of a work package (WP) from PLAN.md whose PR got `CHANGES 
 ## Local tests (WP0.10, test tiers)
 
 Run every cargo command as `scripts/cargo-slot.sh <slot> ...` with the slot the brief gives (a or b), `-j 2`,
-and the `--config` flags the brief gives (the same flags every time in one slot, or it rebuilds everything;
-WP0.11 is to move them into `Cargo.toml`). Per WP: `cargo fmt -p <touched crates> -- --check`,
+no `--config` flags (the dev profile in `Cargo.toml` already has them since WP0.11; extra flags make a slot
+rebuild everything). Per WP: `cargo fmt -p <touched crates> -- --check`,
 `cargo clippy -p <touched crates and their reverse deps> --all-targets -- -D warnings`, then
-`python -I scripts/pick_tests.py --base <PR base> --run --slot <slot> --config <each flag>` plus `--also <crate>/<target>` for every
+`python -I scripts/pick_tests.py --base <PR base> --run --slot <slot>` plus `--also <crate>/<target>` for every
 GPU or long test the brief names or the WP's look depends on. When the picker prints "WARNING: render inputs
 changed", either add `--also` for the WP's look targets or write one sentence in the PR body saying why none.
 `--run` starts cargo itself in the slot's target directory (same guard as `scripts/cargo-slot.sh`). Paste the
 picker's selected and SKIPPED lists in the PR body. Never run `cargo test --workspace`, a whole crate's GPU or long tier, or sf_headless
 `save_economy`/`save_game`, unless the brief asks or the picker selects them (it does when their own sources
 or a file they read changed, e.g. `ci.yml` for those two): CI runs them on every PR (Linux) and every join/main push
-(Linux and Windows), and the orchestrator checks those runs in batch. If `SF_TEST_GPU=hardware` was adopted
-(WP0.11), use it for the GPU tests you run; a GPU failure there is re-run alone without it before it counts, and
-a hardware-only failure is listed in the PR body as such, never "fixed" by changing a threshold, golden or
-assertion. A failure in a `timing`-flagged test on a busy laptop is re-run alone once before it counts. A change
+(Linux and Windows), and the orchestrator checks those runs in batch. Run the GPU tests with
+`SF_TEST_GPU=hardware` (WP0.11, the local default for gpu-tier runs); a GPU failure there is re-run alone without
+it before it counts, and a hardware-only failure is listed in the PR body under "Hardware-only differences" as
+test name, both adapter lines (`adapter: ...` with and without the variable) and the failing metric, never
+"fixed" by changing a threshold, golden or assertion. PR pictures (`SF_SAVE_SHOTS`), `SF_SAVE_BACKGROUND` and
+any threshold measurement are made WITHOUT `SF_TEST_GPU` (software adapter). A failure in a `timing`-flagged test on a busy laptop is re-run alone once before it counts. A change
 to `sf_sim`, `sf_math`, `sf_bridge` or scenario data also runs the release scenarios the brief names with
 `--expect`. A new test target gets its row in `scripts/test-tiers.tsv` (`python -I scripts/pick_tests.py
 --check` prints the suggested row; CI lint fails without it).

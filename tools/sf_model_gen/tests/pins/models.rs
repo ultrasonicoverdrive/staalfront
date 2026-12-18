@@ -7,14 +7,13 @@
 use std::sync::OnceLock;
 
 use sf_asset_check::{Checker, FileReport};
+use sf_model_gen::files;
 use sf_model_gen::kit::{Lod, Model, TEAM};
 use sf_model_gen::palette::{FactionColours, Palette};
 use sf_model_gen::stages::{STAGE_CEIL_PERMILLE, Stage};
-use sf_model_gen::{files, set};
 
 fn models() -> &'static [Model] {
-    static M: OnceLock<Vec<Model>> = OnceLock::new();
-    M.get_or_init(set::all)
+    crate::fixtures::model_set()
 }
 
 /// The checker's report of every file, in the order of [`models`].
@@ -1094,7 +1093,7 @@ fn the_realistic_palette_keeps_the_factions_apart_and_muted() {
         );
     }
     // Every player colour stays clear of every paint (the stripes must read on any hull).
-    let units = include_str!("../../../assets/config/units.ron");
+    let units = include_str!("../../../../assets/config/units.ron");
     let colours: Vec<[u8; 3]> = units
         .split("srgb: (")
         .skip(1)

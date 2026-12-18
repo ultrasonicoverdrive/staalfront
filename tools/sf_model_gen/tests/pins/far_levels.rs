@@ -2,8 +2,6 @@
 //! the far levels of every file keep the triangle counts they had on main before the round
 //! (bb7f284, WP11.6c), except the two marked rows. A recipe change that moves a far level on purpose updates this table.
 
-use sf_model_gen::set;
-
 /// (stem, LOD1, LOD2) triangles on main bb7f284.
 const FAR: [(&str, usize, usize); 157] = [
     ("meridian_advanced_defences", 976, 208),
@@ -171,7 +169,7 @@ const FAR: [(&str, usize, usize); 157] = [
 fn the_far_levels_are_what_they_were_before_the_shape_round() {
     // WP11.6d added 14 decor and wreck files that were not in the set before the shape round; the
     // 157 older ones are what the table says.
-    let all = set::all();
+    let all = crate::fixtures::model_set().to_vec();
     assert_eq!(all.len(), FAR.len() + sf_model_gen::decor::recipes().len());
     let models: Vec<_> = all
         .into_iter()

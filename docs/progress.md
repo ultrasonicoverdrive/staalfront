@@ -5000,3 +5000,32 @@ Status: built, in review (stacked on join/look-v2, after WP11.11i). Rules, pass 
 Status: built, in review (stacked on WP11.11k). Rules, pins, readability numbers and gaps are in `docs/rules/bloom_look.md`.
 * Emissive target (quarter size) fed by glow-class instances only, depth-tested by hand, blurred over 4 levels, added in the grade pass; no glow in the frame = the old picture bit for bit. `--bloom on|off`. Strength and gain per light preset.
 * Gaps: not hazed; glow behind a smoke puff still blooms; day and overcast have no readability room inside the halo of a glow under the occlusion's mean.
+
+### WP0.11 note (18-12-2026)
+
+* **Build and CI speed.** Root `Cargo.toml`: `[profile.dev] debug = "line-tables-only"` and
+  `[profile.dev.package."*"] opt-level = 2, debug = false` (builders pass no `--config` flags any more).
+  Cold `cargo test -p sf_game --tests --no-run` on the laptop: 768 s and 18.6 GB target dir before, 709 s and
+  4.7 GB after (one run each, laptop shared with other builders). CI: cache key holds the root `Cargo.toml`,
+  only pushes save caches, Windows links with `rust-lld.exe` (to be confirmed by the first Windows run).
+* **`SF_TEST_GPU=hardware`** (local opt-in, docs/conventions.md §10): measured on the GTX 1650, the 62 sf_game
+  GPU test targets ran 305 s instead of 1069 s on WARP (-71 %), 73 passed both ways, no hardware-only
+  failure, peak VRAM 428 MiB. Not adopted as the default; that is the owner's decision.
+* `scripts/cargo-slot.sh` and `pick_tests.py --run` set `SF_ASSETS` to the worktree's `assets/`: the slot target
+  dir is outside the worktree, so 132 sf_game tests could not find their assets before.
+
+### WP0.12 note (18-12-2026)
+
+* **Test programs.** sf_game, sf_render and sf_model_gen set `autotests = false` and list their integration
+  tests in `Cargo.toml`: 53 + 43 + 15 test executables became 13 + 10 + 3. Shared programs per tier:
+  sf_game `gpu` (27 files) and `logic` (15), sf_render `gpu` (26) and `cpu` (9), sf_model_gen `fast` (6) and
+  `pins` (8). Kept apart: every `timing` file (11 in sf_game, 5 in sf_render), sf_game `sim_thread` (also a
+  process-wide lock) and sf_render `parallel_devices` (process-wide counters), sf_render `terrain_readability`
+  (long, look) and `test_gpu_options_guard` (cpu, scan-tests), sf_model_gen `cutout` (only gpu file).
+  The test names per crate are the same before and after apart from the `<file>::` prefix (`--list` and
+  `--list --ignored` diffed empty for all three crates). `tests/pins/fixtures.rs` builds `set::all` once per
+  run for shade (3 calls), models, decor, far_levels, vehicles and design_sheets; generator keeps its own runs.
+* **Picker.** `test-tiers.tsv` rows of merged files read `<program>::<file>`; `pick_tests.py` selects per
+  module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
+  accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
+  on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
