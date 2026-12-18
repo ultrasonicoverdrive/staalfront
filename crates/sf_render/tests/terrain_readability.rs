@@ -1141,7 +1141,7 @@ fn every_shipped_light_keeps_the_three_limits_under_the_ambient_occlusion_at_its
 // the screen's haze (both 0 as shipped). The measurement puts the unit and its ground under those amounts of the
 // worst haze of the screen (the top corner at the nearest zoom, 16:9 and 21:9), plain, under the occlusion's
 // measured mean (`AO_MEASURED_MEAN`, 0.966) and its floor (`AO_MEAN_FLOOR`, 0.85). No limit is lowered. A unit
-// against hazed ground farther away is reported, not held (`the_far_ground_margins_are_reported`).
+// against hazed ground farther away is held by the tiers (`the_readability_tiers_hold_behind_the_silhouette`, WP11.11t).
 
 /// The mean of the occlusion over a unit and the ground round it as `ao_gpu.rs` measures it (0.966 over a unit
 /// and a 0.7 m ring); the floor it is held to is `AO_MEAN_FLOOR`.
@@ -1292,39 +1292,461 @@ fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze_at_21_to_9
     assert!(failing.is_empty(), "{failing:#?}");
 }
 
-/// The report the clear island does not cover: a unit against ground farther away, hazed by the screen's worst
-/// while the unit is not (the unit at the edge of its island, the hazed ground past it). Not a limit (the limits
-/// are a unit against the ground it stands on and directly round it); printed, and the smallest body dE of each light
-/// (plain, 16:9) is pinned within 0.1 so that a colour change cannot move it silently (`docs/rules/haze_look.md`).
-#[test]
-fn the_far_ground_margins_are_reported() {
-    let (worst, _) = worst_screen_haze();
-    let mut smallest = std::collections::BTreeMap::new();
-    for (name, light, look) in shipped_pairs() {
-        for (case, haze) in haze_cases(&name, worst) {
-            let m = graded_margins_hazed(&light, &look, Some(Haze { unit: 0.0, ..haze }));
-            print_margins(&format!("far ground {case}/haze {worst:.3}"), &m);
-            let e = smallest.entry(name.clone()).or_insert(f64::MAX);
-            *e = e.min(m.body_de);
+/// The smallest body dE of a unit (unhazed) against ground with the screen's full haze, per light, plain, over the
+/// eight amounts and both screen ratios of `tier_amounts` (WP11.11t; was 7.26 / 7.38 / 6.74 / 10.68 at the worst
+/// haze of 16:9 alone: dE is not monotone in the amount). Reported, not a tier: no silhouette lies on that ground
+/// (`the_readability_tiers_hold_behind_the_silhouette`).
+const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
+    ("neutral", 6.24),
+    ("day", 5.70),
+    ("overcast", 6.65),
+    ("dusk", 10.24),
+];
+
+// ---------------------------------------------------------------------------------------------
+// WP11.11t steps 7 and 8: the owner's readability tiers (18-12-2026).
+//
+// A unit takes `units.share` of the screen's haze `w` (the mask), the ground inside its island's flat part
+// `w * (1 - clear_strength)`, the ground in the island's fade ring something between that and `w`, and the ground
+// past the island `w`. Which ground lies behind a unit's silhouette on the screen depends on its height, the pitch
+// and the heading; the tiers below are asserted for every ground amount from the island's to the screen's, so
+// whatever ground lies behind the silhouette is covered:
+//
+// * (a) the body mean against the ground of its own island: dE at least 12 (`MIN_MEAN_DE`);
+// * (b) the body mean against ground in the fade ring and past it: dE at least `RING_BODY_DE` (10.5);
+// * (c) no limit within 128 px of a glow (the halo test keeps its own budget there).
+//
+// For speed the body faces and the ground texels are put in histograms of their rendered colour rounded to 1/1023
+// (an error far under one grade level of 1/255) and the body mean is taken per model, level and pitch as above.
+// ---------------------------------------------------------------------------------------------
+
+/// The owner's tier (b): a unit against ground in its island's fade ring or past it.
+const RING_BODY_DE: f64 = 10.5;
+
+/// Rendered colours (sRGB 0..1) with their weights, rounded to 1/1023 and summed.
+type Hist = Vec<([f64; 3], f64)>;
+
+fn hist_of(items: impl Iterator<Item = ([f64; 3], f64)>) -> Hist {
+    let mut m: std::collections::BTreeMap<[u16; 3], f64> = Default::default();
+    for (c, w) in items {
+        *m.entry(c.map(|v| (v.clamp(0.0, 1.0) * 1023.0).round() as u16))
+            .or_default() += w;
+    }
+    m.into_iter()
+        .map(|(k, w)| (k.map(|v| f64::from(v) / 1023.0), w))
+        .collect()
+}
+
+/// Every unit body (model, level, pitch) and every ground of one light, as histograms.
+struct TierScene {
+    bodies: Vec<(String, Hist)>,
+    /// Per body: the smallest island value behind its silhouette (`behind_silhouette`).
+    behind: Vec<f32>,
+    grounds: Vec<(String, Hist)>,
+}
+
+fn tier_scene(light: &Lighting, haze: &sf_data::haze_look::HazeLook) -> TierScene {
+    let classes = unit_classes();
+    let (mut bodies, mut behind) = (Vec::new(), Vec::new());
+    for file in units() {
+        let model = load(&file);
+        for level in 0..model.levels.len() {
+            for (pitch, k) in pitches().into_iter().zip(model_scales()) {
+                let faces = body(light, &model, level, pitch);
+                bodies.push((
+                    format!("{file} lod{level} pitch {:.1}", pitch.to_degrees()),
+                    hist_of(faces.iter().map(|f| (f.colour, f.area))),
+                ));
+                behind.push(behind_silhouette(&model, classes[&file], level, pitch, k, haze));
+            }
         }
     }
-    println!("{smallest:?}");
-    for (name, pinned) in FAR_GROUND_BODY_DE {
-        let got = smallest[name];
-        assert!(
-            (got - pinned).abs() < 0.1,
-            "{name}: {got:.2} against {pinned}"
-        );
+    let grounds = terrains(light)
+        .into_iter()
+        .map(|(name, px)| (name, hist_of(px.iter().step_by(4).map(|p| (*p, 1.0)))))
+        .collect();
+    TierScene {
+        bodies,
+        behind,
+        grounds,
     }
 }
 
-/// The smallest body dE of a unit against far ground at the worst haze of 16:9, per light (measured, WP11.11k-2).
-const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
-    ("neutral", 7.26),
-    ("day", 7.38),
-    ("overcast", 6.74),
-    ("dusk", 10.68),
-];
+/// The shadow class of every unit file of `units()` (by the category in `unit_defs.ron`), as the game gives it.
+fn unit_classes() -> std::collections::BTreeMap<String, sf_render::shadow::ShadowClass> {
+    use sf_render::shadow::ShadowClass;
+    let text = std::fs::read_to_string(assets().join("config/unit_defs.ron")).unwrap();
+    let mut out = std::collections::BTreeMap::new();
+    for record in text.split("kind:").skip(1) {
+        let Some(cat) = record.split("category:").nth(1) else {
+            continue;
+        };
+        let cat = cat.trim_start();
+        let class = if cat.starts_with("Infantry") {
+            ShadowClass::Infantry
+        } else if cat.starts_with("Vessel") {
+            ShadowClass::Vessel
+        } else if cat.starts_with("Vehicle") {
+            ShadowClass::Vehicle
+        } else {
+            continue;
+        };
+        for g in record.split("Glb(\"").skip(1) {
+            out.entry(g.split('"').next().unwrap().to_owned())
+                .or_insert(class);
+        }
+    }
+    out
+}
+
+/// The zooms the readability test stands for (0.30 and 0.12, the order of `pitches()`) and the factor the models
+/// are drawn larger by there (`camera.ron`).
+fn model_scales() -> [f32; 2] {
+    let bands = sf_render::zoom::CameraSettings::embedded().zoom;
+    [0.30, 0.12].map(|z| bands.model_scale(z))
+}
+
+/// WP11.11t step 7: the smallest island value (0 to 1, as a share of `clear_strength`) of the ground the camera sees
+/// right behind the silhouette of `model` at `level`, `pitch` and model scale `k`, over the eight headings of
+/// `body()`. Each vertex of the level (in the unit's frame, the part's rest transforms applied) is pushed down
+/// the camera's ray to the ground: `height / tan(pitch)` away from the camera. The island is the one the game
+/// draws: the contact shadow's half extents of the drawn box (`shadow::half_extents` of the class, bounds times
+/// `k`), centred on the box's middle (`haze_mask::island_value`, the CPU copy of `haze_island.wgsl`).
+fn behind_silhouette(
+    model: &LoadedModel,
+    class: sf_render::shadow::ShadowClass,
+    level: usize,
+    pitch: f64,
+    k: f32,
+    haze: &sf_data::haze_look::HazeLook,
+) -> f32 {
+    let b = glb::bounds_of(model);
+    let footprint = [(b.max.x - b.min.x) * k, (b.max.z - b.min.z) * k];
+    let mid = [0.5 * (b.min.x + b.max.x) * k, 0.5 * (b.min.z + b.max.z) * k];
+    let shadow = sf_data::shadow_look::ShadowLook::embedded();
+    let half = sf_render::shadow::half_extents(&shadow, class, footprint);
+    let parts = &model.levels[level].parts;
+    let to_unit = |i: usize| {
+        let mut m = parts[i].rest;
+        let mut p = parts[i].parent;
+        while let Some(q) = p {
+            m = parts[q].rest * m;
+            p = parts[q].parent;
+        }
+        m
+    };
+    let back = 1.0 / pitch.tan() as f32;
+    let strength = haze.units.clear_strength.max(1e-6);
+    let mut least: f32 = 1.0;
+    for h in 0..HEADINGS {
+        // The camera looks along -z of the world; in the unit's frame turned by the heading that is this way.
+        let (sn, cs) = (std::f32::consts::TAU * h as f32 / HEADINGS as f32).sin_cos();
+        let away = [sn, -cs];
+        for (i, part) in parts.iter().enumerate() {
+            let m = to_unit(i);
+            for v in &part.mesh.vertices {
+                let p = m.transform_point3(Vec3::from_array(v.position)) * k;
+                let ground = [
+                    p.x + away[0] * p.y.max(0.0) * back - mid[0],
+                    p.z + away[1] * p.y.max(0.0) * back - mid[1],
+                ];
+                let v = sf_render::haze_mask::island_value(haze, half, ground) / strength;
+                least = least.min(v);
+            }
+        }
+    }
+    least
+}
+
+/// The graded mean of each histogram under `amount` of the haze `colour` (linear).
+fn hazed_means(
+    look: &GradeParams,
+    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    hists: &[(String, Hist)],
+    colour: [f64; 3],
+    amount: f64,
+) -> Vec<[f64; 3]> {
+    let haze = Haze {
+        amount,
+        unit: amount,
+        colour,
+        add: 0.0,
+    };
+    hists
+        .iter()
+        .map(|(_, h)| {
+            let total: f64 = h.iter().map(|(_, w)| w).sum();
+            let mut sum = [0.0; 3];
+            for (c, w) in h {
+                let g = graded(look, cache, haze.over(*c));
+                for k in 0..3 {
+                    sum[k] += g[k] * w;
+                }
+            }
+            sum.map(|v| v / total)
+        })
+        .collect()
+}
+
+/// The smallest body dE of `scene` with the unit under `unit` and the ground under `ground` of the haze `colour`,
+/// and the case.
+fn smallest_body_de(
+    scene: &TierScene,
+    look: &GradeParams,
+    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    colour: [f64; 3],
+    unit: f64,
+    ground: f64,
+) -> (f64, String) {
+    smallest_body_de_of(scene, look, cache, colour, unit, ground, |_| true)
+}
+
+/// [`smallest_body_de`] over the bodies `which` takes.
+fn smallest_body_de_of(
+    scene: &TierScene,
+    look: &GradeParams,
+    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    colour: [f64; 3],
+    unit: f64,
+    ground: f64,
+    which: impl Fn(usize) -> bool,
+) -> (f64, String) {
+    let b = hazed_means(look, cache, &scene.bodies, colour, unit);
+    let g = hazed_means(look, cache, &scene.grounds, colour, ground);
+    let mut worst = (f64::MAX, String::new());
+    for (i, bm) in b.iter().enumerate() {
+        if !which(i) {
+            continue;
+        }
+        for (j, gm) in g.iter().enumerate() {
+            let d = de(*bm, *gm);
+            if d < worst.0 {
+                worst = (d, format!("{} on {}", scene.bodies[i].0, scene.grounds[j].0));
+            }
+        }
+    }
+    worst
+}
+
+/// The screen hazes the tiers are read at: eight amounts from an eighth of the screen's worst to the worst, at
+/// 16:9 and 21:9 (a unit stands anywhere on the screen, so at any haze up to the worst).
+fn tier_amounts() -> Vec<(String, f64)> {
+    let mut out = Vec::new();
+    for (tag, size) in [("16:9", (1920, 1080)), ("21:9", (2560, 1080))] {
+        let (w, _) = worst_screen_haze_at(size);
+        for k in 1..=8 {
+            out.push((format!("{tag} {k}/8"), f64::from(w) * f64::from(k) / 8.0));
+        }
+    }
+    out
+}
+
+/// The smallest body dE of each tier per light over every case (plain, occlusion mean and floor; both haze colours;
+/// the amounts of `tier_amounts`), with the shipped `haze_look.ron`, the cases under a tier, and the reports.
+#[derive(Default)]
+struct Tiers {
+    /// (a) a unit against the ground of its island's flat part.
+    island: std::collections::BTreeMap<String, (f64, String)>,
+    /// (b) a unit against the ground behind its silhouette where that lies in the fade ring or past the island.
+    ring: std::collections::BTreeMap<String, (f64, String)>,
+    /// How many bodies (model, level, pitch) have ground of the ring behind their silhouette, of how many.
+    in_ring: (usize, usize),
+    /// The smallest island value behind a silhouette, and whose.
+    least_behind: (f32, String),
+    /// Reported, not a tier: a unit against ground with the screen's full haze (ground no unit stands against
+    /// once (b) is vacuous).
+    far: std::collections::BTreeMap<String, (f64, String)>,
+    failing: Vec<String>,
+}
+
+fn keep_least(map: &mut std::collections::BTreeMap<String, (f64, String)>, name: &str, d: f64, why: String) {
+    let e = map.entry(name.to_owned()).or_insert((f64::MAX, String::new()));
+    if d < e.0 {
+        *e = (d, why);
+    }
+}
+
+fn tiers() -> Tiers {
+    tiers_with(&sf_data::haze_look::HazeLook::embedded())
+}
+
+fn tiers_with(haze: &sf_data::haze_look::HazeLook) -> Tiers {
+    let haze = *haze;
+    let units = haze.units;
+    let mut t = Tiers {
+        least_behind: (1.0, String::new()),
+        ..Tiers::default()
+    };
+    let amounts = tier_amounts();
+    for (name, light, look) in shipped_pairs() {
+        let colours = LightLook::embedded().preset(&name).unwrap().haze;
+        let mut cache = std::collections::HashMap::new();
+        for (tag, l) in [
+            ("plain", light),
+            ("ao 0.966", dimmed(&light, AO_MEASURED_MEAN)),
+            ("ao 0.85", dimmed(&light, AO_MEAN_FLOOR)),
+        ] {
+            let scene = tier_scene(&l, &haze);
+            if tag == "plain" && name == "neutral" {
+                t.in_ring = (
+                    scene.behind.iter().filter(|v| **v < 1.0).count(),
+                    scene.behind.len(),
+                );
+                for (i, v) in scene.behind.iter().enumerate() {
+                    if *v < t.least_behind.0 {
+                        t.least_behind = (*v, scene.bodies[i].0.clone());
+                    }
+                }
+            }
+            // The island values behind the silhouettes, rounded down to 1/64 (more haze: the stricter side).
+            let mut steps: Vec<u32> = scene
+                .behind
+                .iter()
+                .filter(|v| **v < 1.0)
+                .map(|v| (v * 64.0).floor() as u32)
+                .collect();
+            steps.sort_unstable();
+            steps.dedup();
+            for (ctag, colour) in [("colour", colours.colour), ("sun_tint", colours.sun_tint)] {
+                let colour = colour.map(f64::from);
+                for (atag, w) in &amounts {
+                    let unit = w * f64::from(units.share);
+                    let strength = f64::from(units.clear_strength);
+                    let island = w * (1.0 - strength);
+                    let case = format!("{name}/{ctag}/{tag}/{atag}");
+                    let (d, why) = smallest_body_de(&scene, &look, &mut cache, colour, unit, island);
+                    keep_least(&mut t.island, &name, d, format!("{case}: {why}"));
+                    if d < MIN_MEAN_DE {
+                        t.failing.push(format!("(a) {case}: {why} {d:.2}"));
+                    }
+                    for step in &steps {
+                        let v = f64::from(*step) / 64.0;
+                        let g = w * (1.0 - v * strength);
+                        let (d, why) = smallest_body_de_of(&scene, &look, &mut cache, colour, unit, g, |i| {
+                            scene.behind[i] < 1.0 && (scene.behind[i] * 64.0).floor() as u32 == *step
+                        });
+                        keep_least(&mut t.ring, &name, d, format!("{case}/ground {g:.3}: {why}"));
+                        if d < RING_BODY_DE {
+                            t.failing.push(format!("(b) {case}/ground {g:.3}: {why} {d:.2}"));
+                        }
+                    }
+                    if tag == "plain" {
+                        let (d, why) = smallest_body_de(&scene, &look, &mut cache, colour, unit, *w);
+                        keep_least(&mut t.far, &name, d, format!("{case}: {why}"));
+                    }
+                }
+            }
+        }
+    }
+    t
+}
+
+/// WP11.11t steps 7 and 8, the owner's tiers (18-12-2026): (a) the body mean against the ground of its own island
+/// at least dE 12, (b) against the ground behind its silhouette where that lies in the island's fade ring or past
+/// it at least 10.5, at every haze a unit can stand in (eight amounts up to the screen's worst, 16:9 and 21:9),
+/// every shipped light with its grade, both haze colours, plain and under the occlusion's mean and floor, every
+/// unit model, level, both pitches, eight headings. (c), no limit within 128 px of a glow, is the halo test's.
+/// The far-ground minimum (a unit against ground with the screen's full haze, plain) is reported and pinned
+/// within 0.1 per light (`FAR_GROUND_BODY_DE`).
+#[test]
+fn the_readability_tiers_hold_behind_the_silhouette() {
+    let t = tiers();
+    println!(
+        "bodies with ring ground behind the silhouette: {} of {}; least island value behind one {:.3} ({})",
+        t.in_ring.0, t.in_ring.1, t.least_behind.0, t.least_behind.1
+    );
+    for (tier, m) in [("(a) island", &t.island), ("(b) ring", &t.ring), ("far ground", &t.far)] {
+        for (name, (d, why)) in m {
+            println!("{tier:10} {name:9}: {d:6.2}  {why}");
+        }
+    }
+    assert!(t.failing.is_empty(), "{:#?}", t.failing);
+    for (name, pinned) in FAR_GROUND_BODY_DE {
+        let got = t.far[name].0;
+        assert!((got - pinned).abs() < 0.1, "far ground {name}: {got:.2} against {pinned}");
+    }
+}
+
+/// A probe for step 8: the island values behind the silhouettes for other island edges, and with `SF_TIERS=1` the
+/// tiers. `SF_ISLAND_PROBE="1.25,1.0,2.5,2.0;1.0,0.5,1.5,1.0"` (flat radii, flat plus_m, outer radii, outer
+/// plus_m). Run by hand.
+#[test]
+#[ignore = "a probe, run by hand"]
+fn probe_the_island() {
+    let Ok(spec) = std::env::var("SF_ISLAND_PROBE") else {
+        return;
+    };
+    let classes = unit_classes();
+    for case in spec.split(';') {
+        let v: Vec<f32> = case.split(',').map(|x| x.parse().unwrap()).collect();
+        let mut haze = sf_data::haze_look::HazeLook::embedded();
+        haze.units.clear_flat.radii = v[0];
+        haze.units.clear_flat.plus_m = v[1];
+        haze.units.clear_outer.radii = v[2];
+        haze.units.clear_outer.plus_m = v[3];
+        let mut least = std::collections::BTreeMap::new();
+        let mut in_ring = 0;
+        let mut n = 0;
+        for file in units() {
+            let model = load(&file);
+            for level in 0..model.levels.len() {
+                for (pitch, k) in pitches().into_iter().zip(model_scales()) {
+                    let b = behind_silhouette(&model, classes[&file], level, pitch, k, &haze);
+                    n += 1;
+                    if b < 1.0 {
+                        in_ring += 1;
+                    }
+                    let e = least.entry(format!("{:?}", classes[&file])).or_insert((1.0_f32, String::new()));
+                    if b < e.0 {
+                        *e = (b, format!("{file} lod{level} pitch {:.1}", pitch.to_degrees()));
+                    }
+                }
+            }
+        }
+        println!("{case}: {in_ring} of {n} in the ring; least {least:?}");
+        if std::env::var_os("SF_TIERS").is_some() {
+            let t = tiers_with(&haze);
+            for (tier, m) in [("(a) island", &t.island), ("(b) ring", &t.ring)] {
+                for (name, (d, why)) in m {
+                    println!("    {tier:10} {name:9}: {d:6.2}  {why}");
+                }
+            }
+            println!("    {} cases under a tier: {:#?}", t.failing.len(), t.failing.iter().take(6).collect::<Vec<_>>());
+        }
+    }
+}
+
+/// A probe for step 8: the smallest body dE with the unit and the ground under fixed haze amounts, per light, plain
+/// and under the occlusion's floor. `SF_TIER_PROBE="0,0;0,0.256;0.02,0.256"` (unit amount, ground amount). Run by
+/// hand.
+#[test]
+#[ignore = "a probe, run by hand"]
+fn probe_the_tiers() {
+    let Ok(spec) = std::env::var("SF_TIER_PROBE") else {
+        return;
+    };
+    let pairs: Vec<(f64, f64)> = spec
+        .split(';')
+        .map(|p| {
+            let v: Vec<f64> = p.split(',').map(|x| x.parse().unwrap()).collect();
+            (v[0], v[1])
+        })
+        .collect();
+    for (name, light, look) in shipped_pairs() {
+        let colours = LightLook::embedded().preset(&name).unwrap().haze;
+        let mut cache = std::collections::HashMap::new();
+        for (tag, l) in [("plain", light), ("ao 0.85", dimmed(&light, AO_MEAN_FLOOR))] {
+            let scene = tier_scene(&l, &sf_data::haze_look::HazeLook::embedded());
+            for (ctag, colour) in [("colour", colours.colour), ("sun_tint", colours.sun_tint)] {
+                for (u, g) in &pairs {
+                    let (d, why) =
+                        smallest_body_de(&scene, &look, &mut cache, colour.map(f64::from), *u, *g);
+                    println!("{name:9} {tag:8} {ctag:8} unit {u:.3} ground {g:.3}: {d:6.2} {why}");
+                }
+            }
+        }
+    }
+}
 
 /// How much haze each shipped light takes before a limit is missed (bisection on the haze amount, plain and
 /// under the occlusion's mean): the margin the shipped numbers are chosen inside. Run by hand with
