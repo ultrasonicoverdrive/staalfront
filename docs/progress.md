@@ -5074,12 +5074,16 @@ Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability w
 
 ### WP11.11t note: engine fixes after the sweep of #259 (18-12-2026)
 
-Status: in review (stacked on WP11.11p). Step 5 of the engine stack's fix plan only.
+Status: in review (stacked on WP11.11p). Steps 5-10 of the engine stack's fix plan.
 * **Structures are hazed in the game** (owner decision 1): the instancer puts structures and objects without a contact
   shadow at the head of each mesh list, the renderer draws them with the mask's static value. Rules and tests:
   `docs/rules/haze_look.md`.
-* **Not done** (steps 6-10 of the plan): islands under the occlusion / after `set_msaa` and resize, the cutout test, the
-  readability tiers behind the silhouette and making them hold, the haze cost against the parent, the decal cut-off.
+* **Round 2 (18-12-2026), steps 6-10.** The island holds under the occlusion and after a live `set_msaa` / `resize`; a cutout
+  tree over an island is hazed. The owner's tiers are asserted behind each unit's silhouette (12 on the island, 10.5 in the fade
+  ring and past it; they hold, the shipped flat part is the least that does). The dark patch round a far unit is **not** fixed: a
+  narrower fade was tried and reverted (sharper edge). Haze cost against `wp/11.11l-bloom`: off -0.04 ms, on +0.27 ms (GPU mean).
+  Tracks and marks are cut by the zoom (`decal_look.ron` `far_at`, `fade_band`). A game test: a damaged structure at the top of the
+  screen is hazed and smokes at its `fx_smoke` anchor. Rules: `haze_look.md`, `decal_look.md`, `dust.md`.
 
 ### WP0.13 note (18-12-2026, join sync)
 
