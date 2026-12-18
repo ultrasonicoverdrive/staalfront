@@ -10,7 +10,7 @@
 
 use sf_data::money_look::MoneyLook;
 use sf_data::sidebar_look::{Rgba, SidebarLook};
-use sf_ui::{Color, Rect, Ui, UiInput};
+use sf_ui::{ButtonState, Color, PlateLabel, Rect, Ui, UiInput};
 
 use crate::money_view;
 use crate::repair_mode::ToolMode;
@@ -100,12 +100,22 @@ fn label_rect(ui: &Ui, look: &SidebarLook, picture: Rect, label: &str, repeating
         area.h = (area.h - sign.h).max(0.0);
     }
     let (w, h) = ui.measure_px(label, f32::from(look.label_px) * ui.scale());
+    // Never above the area: at a very small UI scale the 12 px floor of the theme (WP11.17a) makes
+    // the label taller than the room under the sign, and it then hangs down instead of up into it.
     Rect::new(
         (area.x + (area.w - w) * 0.5).round(),
-        (area.y + (area.h - h) * 0.5).round(),
+        (area.y + (area.h - h) * 0.5).round().max(area.y.ceil()),
         w,
         h,
     )
+}
+
+/// The label box lies wholly inside the picture.
+fn label_fits(picture: Rect, label: Rect) -> bool {
+    label.x >= picture.x
+        && label.right() <= picture.right()
+        && label.y >= picture.y
+        && label.bottom() <= picture.bottom()
 }
 
 /// Text with its box centred in `rect`.
@@ -286,7 +296,23 @@ fn draw_power(ui: &mut Ui, lay: &Layout, model: &SidebarModel, look: &SidebarLoo
     }
 }
 
-/// The Repair and Sell buttons under the power bar (WP6.6): the one of the mode that is on is lit.
+/// The state of a mode button: dead without its rules (or without a factory, for Loop), lit while
+/// its mode is on, hovered, else at rest.
+fn tool_state(live: bool, on: bool, hovered: bool) -> ButtonState {
+    if !live {
+        ButtonState::Disabled
+    } else if on {
+        ButtonState::Lit
+    } else if hovered {
+        ButtonState::Hover
+    } else {
+        ButtonState::Idle
+    }
+}
+
+/// The Repair and Sell buttons under the power bar (WP6.6) and the repeat button (WP6.10): steel
+/// plates of the theme (fix round of WP11.17a); the one whose mode is on is lit (pressed plate and
+/// corner brackets), a dead one is hatched.
 fn draw_tools(
     ui: &mut Ui,
     lay: &Layout,
@@ -294,55 +320,29 @@ fn draw_tools(
     look: &SidebarLook,
     cursor: Option<(f32, f32)>,
 ) {
-    let c = &look.colors;
-    let px = f32::from(look.text_px) * ui.scale();
+    let how = PlateLabel {
+        px: Some(f32::from(look.text_px) * ui.scale()),
+        face: Some(ui.theme().type_.compact_label_face),
+        ..PlateLabel::default()
+    };
+    let over = |r: Rect| cursor.is_some_and(|(x, y)| r.contains(x, y));
     let labels = [&look.tool_labels.0, &look.tool_labels.1];
     for mode in ToolMode::ALL {
         let rect = lay.tools[mode.index()];
         let live = model.tools.is_some();
         let on = model.tools.is_some_and(|t| t.mode == Some(mode));
-        let hovered = live && cursor.is_some_and(|(x, y)| rect.contains(x, y));
-        let back = if on {
-            c.tool_active
-        } else if hovered {
-            c.tool_hover
-        } else {
-            c.tool
-        };
-        ui.fill(rect, color(back));
-        // The lit button is bright, so its text is dark; a dead button has the dim text of an empty tab.
-        let text = if !live {
-            c.tab_empty_text
-        } else if on {
-            c.tile_back
-        } else {
-            c.text
-        };
-        centered(ui, rect, labels[mode.index()], px, color(text));
+        let state = tool_state(live, on, live && over(rect));
+        ui.button_look_ex(rect, labels[mode.index()], state, how);
     }
-    // The repeat button (WP6.10), lit while the factory of the open tab repeats.
     let rect = lay.repeat;
     let live = model.repeat.is_some();
     let on = model.repeat.is_some_and(|r| r.on);
-    let hovered = live && cursor.is_some_and(|(x, y)| rect.contains(x, y));
-    let back = if on {
-        c.tool_active
-    } else if hovered {
-        c.tool_hover
-    } else {
-        c.tool
-    };
-    ui.fill(rect, color(back));
-    let text = if !live {
-        c.tab_empty_text
-    } else if on {
-        c.tile_back
-    } else {
-        c.text
-    };
-    centered(ui, rect, &look.words.repeat, px, color(text));
+    let state = tool_state(live, on, live && over(rect));
+    ui.button_look_ex(rect, &look.words.repeat, state, how);
 }
 
+/// The four tabs: steel plates; the shown one carries the accent underline (also under the
+/// cursor), a tab with nothing to build that is not shown has the theme's dim label.
 fn draw_tabs(
     ui: &mut Ui,
     lay: &Layout,
@@ -351,25 +351,27 @@ fn draw_tabs(
     look: &SidebarLook,
     cursor: Option<(f32, f32)>,
 ) {
-    let c = &look.colors;
     let px = f32::from(look.text_px) * ui.scale();
+    let dim = ui.theme().text.dim;
+    let face = Some(ui.theme().type_.compact_label_face);
     for (i, tab) in Tab::ALL.into_iter().enumerate() {
         let rect = lay.tabs[i];
         let hovered = cursor.is_some_and(|(x, y)| rect.contains(x, y));
-        let back = if tab == shown {
-            c.tab_active
-        } else if hovered {
-            c.tab_hover
+        let is_shown = tab == shown;
+        let state = if hovered {
+            ButtonState::Hover
+        } else if is_shown {
+            ButtonState::Selected
         } else {
-            c.tab
+            ButtonState::Idle
         };
-        ui.fill(rect, color(back));
-        let text_color = if model.counts[i] == 0 && tab != shown {
-            c.tab_empty_text
-        } else {
-            c.text
+        let how = PlateLabel {
+            px: Some(px),
+            color: (model.counts[i] == 0 && !is_shown && !hovered).then_some(dim),
+            selected: is_shown,
+            face,
         };
-        centered(ui, rect, tab.pick(&look.tab_labels), px, color(text_color));
+        ui.button_look_ex(rect, tab.pick(&look.tab_labels), state, how);
     }
 }
 
@@ -427,7 +429,9 @@ fn draw_items(
     }
 }
 
-/// Draws the hint of an empty tab in the item area.
+/// Draws the hint of an empty tab in the item area. It gives way (fix round of WP11.17a) when the
+/// item area is lower than the text (a large UI scale in a low window cuts the column short), and
+/// is cut short with "..." when it is wider than the column.
 fn draw_empty_hint(ui: &mut Ui, lay: &Layout, text: &str, look: &SidebarLook) {
     let px = f32::from(look.small_px) * ui.scale();
     let rect = Rect::new(
@@ -436,7 +440,10 @@ fn draw_empty_hint(ui: &mut Ui, lay: &Layout, text: &str, look: &SidebarLook) {
         lay.area.w,
         lay.tile.1.min(lay.area.h),
     );
-    centered(ui, rect, text, px, color(look.colors.text_dim));
+    let text = ui.shorten(text, px, rect.w);
+    if ui.measure_px(&text, px).1 <= rect.h {
+        centered(ui, rect, &text, px, color(look.colors.text_dim));
+    }
 }
 
 /// The tile's back and, for an item without a build picture (WP11.17h), the coloured tile with the
@@ -451,13 +458,18 @@ fn draw_tile_under(ui: &mut Ui, rect: Rect, item: &Item, pictured: bool, look: &
     let picture = picture_rect(ui, look, rect);
     ui.fill(picture, tile_color(item.picture.color));
     let label = label_rect(ui, look, picture, &item.picture.label, item.repeating);
-    ui.text_px_at(
-        label.x,
-        label.y,
-        &item.picture.label,
-        f32::from(look.label_px) * ui.scale(),
-        color(c.text),
-    );
+    // The label gives way when it does not fit inside the picture (under the loop sign at a small
+    // UI scale, where the 12 px floor makes it taller than the room): the count badge, the price
+    // and the picture still tell the item (fix round of WP11.17a, `docs/rules/ui_theme.md`).
+    if label_fits(picture, label) {
+        ui.text_px_at(
+            label.x,
+            label.y,
+            &item.picture.label,
+            f32::from(look.label_px) * ui.scale(),
+            color(c.text),
+        );
+    }
 }
 
 /// What lies over a tile's picture: the count badge, the loop sign, the strip, the bar, the ring
@@ -524,15 +536,15 @@ fn draw_tile(
         (None, Some(permille)) => Some((format!("{}%", permille / 10), c.text)),
         (None, None) => None,
     };
+    // The words give way to the price when the two do not fit side by side (a narrow tile at a
+    // small UI scale): the bar's colour still tells that the item waits.
+    let price_right = rect.x + pad + ui.measure_px(&item.cost.to_string(), small).0;
     if let Some((text, text_color)) = right_text {
         let (w, _) = ui.measure_px(&text, small);
-        ui.text_px_at(
-            (rect.right() - w - pad).round(),
-            ty,
-            &text,
-            small,
-            color(text_color),
-        );
+        let x = (rect.right() - w - pad).round();
+        if x >= price_right {
+            ui.text_px_at(x, ty, &text, small, color(text_color));
+        }
     }
     // The progress bar along the bottom edge.
     if let Some(permille) = item.progress {

@@ -385,7 +385,7 @@ impl Hud {
         // Top bar: a label and a button.
         let bar_width = top_bar_width(size.width as f32, ui.scale(), stats.sidebar.is_some());
         let bar = ui.panel(Anchor::Top, (0.0, EDGE), (bar_width, 32.0));
-        let text = ui.config().text;
+        let text = ui.theme().text.body;
         ui.text_in(
             bar,
             Anchor::Left,

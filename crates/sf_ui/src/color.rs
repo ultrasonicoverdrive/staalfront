@@ -25,7 +25,9 @@ impl Color {
 }
 
 /// UI settings, loaded from `assets/config/ui.ron` (PLAN.md section 5 rule 6).
-/// Every field has a default, so a RON file may list only what it changes.
+/// Every field has a default, so a RON file may list only what it changes. The colours of panels,
+/// buttons, text and the minimap bed moved to the shared theme in WP11.17a
+/// (`assets/config/ui_theme.ron`, [`crate::theme`]).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
@@ -33,14 +35,6 @@ pub struct UiConfig {
     pub scale: f32,
     /// Default text size in logical pixels.
     pub font_size: f32,
-    pub panel: Color,
-    pub button: Color,
-    pub button_hover: Color,
-    pub button_pressed: Color,
-    pub button_disabled: Color,
-    pub text: Color,
-    pub text_disabled: Color,
-    pub minimap_frame: Color,
     pub fov_frame: Color,
 }
 
@@ -49,14 +43,6 @@ impl Default for UiConfig {
         Self {
             scale: 1.0,
             font_size: 14.0,
-            panel: Color(28, 34, 44, 235),
-            button: Color(60, 96, 150, 255),
-            button_hover: Color(84, 126, 188, 255),
-            button_pressed: Color(38, 64, 108, 255),
-            button_disabled: Color(70, 74, 82, 255),
-            text: Color(236, 240, 246, 255),
-            text_disabled: Color(130, 136, 146, 255),
-            minimap_frame: Color(18, 22, 30, 255),
             fov_frame: Color(255, 255, 255, 235),
         }
     }
@@ -103,7 +89,7 @@ mod tests {
     fn partial_config_keeps_defaults() {
         let c = UiConfig::from_ron_str("(scale: 2.0)").unwrap();
         assert_eq!(c.scale, 2.0);
-        assert_eq!(c.button, UiConfig::default().button);
+        assert_eq!(c.font_size, UiConfig::default().font_size);
     }
 
     #[test]

@@ -317,3 +317,5 @@ sf_model_gen	pins::structures_l4	long	pin	ran 28 s on CI (workspace job of PR #2
 sf_model_gen	pins::structures_l5	long	pin	ran 39 s locally (WP11.12l-5, 18-12-2026); no per-module CI time since WP0.12 (the pins program runs as one; CI run 50252173072, PR #260: the whole workspace test step 15 min 11 s); pins what the generator writes
 sf_model_gen	fast::structures_v6	fast	-	-
 sf_render	gpu::structure_upload	gpu	-	-
+sf_terrain_gen	terrain	fast	-	-
+sf_terrain_gen	tufts	fast	-	-

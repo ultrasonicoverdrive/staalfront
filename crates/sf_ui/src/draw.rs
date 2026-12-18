@@ -181,39 +181,67 @@ impl DrawList {
         );
     }
 
-    /// A nine-slice image stretched over `dst`. `border` is the size of the
-    /// corners on screen in pixels; it shrinks when `dst` is smaller than
-    /// two borders. Nine quads, no gaps.
+    /// A nine-slice image over `dst`. `border` is the size of the corners on
+    /// screen in pixels; it shrinks when `dst` is smaller than two borders.
+    /// Without `ns.tile` the edges and the middle stretch: nine quads. With it
+    /// they repeat whole cells of the middle texels at the corners' own
+    /// texel-to-pixel ratio, the last cell cut short in UV. No gaps either way.
     pub fn nine_slice(&mut self, ns: &NineSlice, dst: Rect, border: f32, color: Color) {
         let b = border.min(dst.w * 0.5).min(dst.h * 0.5).max(0.0);
         let r = ns.rect;
         let tb = ns.border;
-        let xs = [dst.x, dst.x + b, dst.right() - b, dst.right()];
-        let ys = [dst.y, dst.y + b, dst.bottom() - b, dst.bottom()];
-        let us = [
-            r.x as f32,
-            r.x as f32 + tb,
-            (r.x + r.w) as f32 - tb,
-            (r.x + r.w) as f32,
-        ];
-        let vs = [
-            r.y as f32,
-            r.y as f32 + tb,
-            (r.y + r.h) as f32 - tb,
-            (r.y + r.h) as f32,
-        ];
-        for j in 0..3 {
-            for i in 0..3 {
-                let piece = Rect::new(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]);
+        // Pixels per texel of the corners; tiling needs a corner to measure it by.
+        let ratio = if ns.tile && b > 0.0 && tb > 0.0 {
+            Some(b / tb)
+        } else {
+            None
+        };
+        let cols = spans(dst.x, dst.right(), b, r.x as f32, r.w as f32, tb, ratio);
+        let rows = spans(dst.y, dst.bottom(), b, r.y as f32, r.h as f32, tb, ratio);
+        for &(y0, y1, v0, v1) in &rows {
+            for &(x0, x1, u0, u1) in &cols {
                 self.quad(
                     Texture::Atlas,
-                    piece,
-                    [us[i], vs[j], us[i + 1], vs[j + 1]],
+                    Rect::new(x0, y0, x1 - x0, y1 - y0),
+                    [u0, v0, u1, v1],
                     color,
                 );
             }
         }
     }
+}
+
+/// The pieces of one axis of a nine-slice: `(from, to, texel from, texel to)`. The first and last
+/// are the corners; between them one stretched piece, or with `ratio` (pixels per texel) as many
+/// cells of the middle texels as fit, the last one cut short. A tiled cell samples half a texel
+/// inside the middle so bilinear filtering never pulls in the border texels at a cell's edge.
+fn spans(
+    start: f32,
+    end: f32,
+    b: f32,
+    t0: f32,
+    size: f32,
+    tb: f32,
+    ratio: Option<f32>,
+) -> Vec<(f32, f32, f32, f32)> {
+    let (m0, m1) = (t0 + tb, t0 + size - tb);
+    let mut out = vec![(start, start + b, t0, m0)];
+    let (a, z) = (start + b, end - b);
+    match ratio {
+        Some(ratio) if m1 - m0 > 1.0 => {
+            let (c0, c1) = (m0 + 0.5, m1 - 0.5);
+            let cell = (c1 - c0) * ratio;
+            let mut x = a;
+            while x < z - 1e-3 {
+                let x1 = (x + cell).min(z);
+                out.push((x, x1, c0, c0 + (x1 - x) / ratio));
+                x = x1;
+            }
+        }
+        _ => out.push((a, z, m0, m1)),
+    }
+    out.push((z, end, m1, t0 + size));
+    out
 }
 
 /// A drawing handle on a [`DrawList`] for the game's own overlays: solid
@@ -364,6 +392,7 @@ mod tests {
                 h: 16,
             },
             border: 6.0,
+            tile: false,
         };
         let mut d = DrawList::default();
         let dst = Rect::new(10.0, 20.0, 80.0, 40.0);
@@ -397,11 +426,53 @@ mod tests {
                 h: 16,
             },
             border: 6.0,
+            tile: false,
         };
         let mut d = DrawList::default();
         d.nine_slice(&ns, Rect::new(0.0, 0.0, 8.0, 8.0), 6.0, Color::WHITE);
         let max_x = d.vertices.iter().map(|v| v.pos[0]).fold(0.0, f32::max);
         assert!(max_x <= 8.0);
+    }
+
+    /// Fix round of WP11.17a: a tiled nine-slice still covers the destination exactly, without
+    /// overlap, and no quad shows more than the middle texels or a different texel-to-pixel
+    /// ratio than the corners (a stretched mottle became streaks on long plates).
+    #[test]
+    fn a_tiled_nine_slice_repeats_the_middle_at_the_corner_ratio() {
+        let ns = NineSlice {
+            rect: AtlasRect {
+                x: 100,
+                y: 50,
+                w: 64,
+                h: 64,
+            },
+            border: 12.0,
+            tile: true,
+        };
+        let mut d = DrawList::default();
+        let dst = Rect::new(10.0, 20.0, 300.0, 40.0);
+        d.nine_slice(&ns, dst, 10.0, Color::WHITE);
+        let ratio = 10.0 / 12.0;
+        let middle = 64.0 - 2.0 * 12.0;
+        let mut area = 0.0;
+        for q in d.vertices.chunks(4) {
+            let (w, h) = (q[2].pos[0] - q[0].pos[0], q[2].pos[1] - q[0].pos[1]);
+            let (tw, th) = (q[2].uv[0] - q[0].uv[0], q[2].uv[1] - q[0].uv[1]);
+            area += w * h;
+            assert!(tw <= middle + 1e-3 && th <= middle + 1e-3, "{tw} x {th}");
+            assert!(
+                (w - tw * ratio).abs() < 1e-3,
+                "x ratio: {w} px for {tw} texels"
+            );
+            assert!(
+                (h - th * ratio).abs() < 1e-3,
+                "y ratio: {h} px for {th} texels"
+            );
+            assert!(q[0].pos[0] >= dst.x && q[2].pos[0] <= dst.right() + 1e-3);
+        }
+        assert!((area - dst.w * dst.h).abs() < 1e-2, "{area}");
+        // 280 px of middle at 39 texels x 10/12 = 32.5 px a cell: 9 cells, the last one cut.
+        assert_eq!(d.quad_count(), (2 + 9) * 3);
     }
 
     #[test]

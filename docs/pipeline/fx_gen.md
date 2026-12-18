@@ -25,13 +25,16 @@ new table). Output location: `assets/fx/` (no effect texture existed before; the
 | File | Size | Content |
 |---|---|---|
 | `ground_decals.png` | 1024 x 1024 | atlas of 12 decals (3 aprons, 3 scorch marks, 5 craters, 1 track strip) |
+| `ground_decals_nrm.png` | 1024 x 1024 | the decals' normal atlas (WP11.12r): same rectangles, relief on the craters and the track strip |
 | `smoke_puff.png` | 1024 x 1024 | 8 x 8 frames of 128 px, 64 frames, 100 ms each, billowing smoke |
 | `dust_puff.png` | 768 x 768 | 8 x 8 frames of 96 px, 64 frames, 80 ms each, a flat ground dust puff (150 % wide) |
 | `explosion_smoke.png` | 1024 x 1024 | 8 x 8 frames of 128 px, 64 frames, 50 ms each, a burst that starts dense and goes cold |
 | `fx_manifest.ron` | text | every entry by name: pixel rectangle, world size in mm, frame grid, frame count, frame time |
 
 GPU cost, RGBA8 with a full mip chain (a third more than the base level): 5.33 + 5.33 + 3.00 + 5.33 =
-about 19.0 MiB uncompressed. A block-compressed format would cut this to a quarter; nothing here depends on it.
+about 19.0 MiB uncompressed. A block-compressed format would cut this to a quarter; nothing here depends on it. The normal atlas of WP11.12r adds 5.33 MiB: 24.3 MiB
+together. `gpu_byte_cost_is_modest` bounds each term on its own (colour atlas and normal atlas 5.5 MiB each,
+the flipbooks 14 MiB), so a new image adds its own term instead of loosening one total.
 
 The manifest types (`sf_fx_gen::manifest::{Manifest, DecalEntry, FlipbookEntry}`) are what an engine
 package deserialises; `sf_data` has no loader for it yet, because no engine package reads it. The first one
@@ -54,6 +57,30 @@ may move the types into `sf_data`.
   one tile is 3.2 x 6.4 m.
 * `world_mm` is the size on the ground. The engine may scale or rotate a decal; aprons and craters are
   round, so rotation is free.
+
+## Decal normals (`ground_decals_nrm.png`, WP11.12r)
+
+* RGBA8, **linear** (no sRGB tag), the same 1024 x 1024 layout and rectangles as `ground_decals.png`, so the
+  engine samples it with the same UVs. The manifest names it: `decal_atlas.normal_file`
+  (`Some("ground_decals_nrm.png")`; a reader without the field still parses the manifest,
+  `an_older_manifest_reader_still_parses_the_manifest`).
+* R = normal component along the texel columns (+x, right), G = along the texel rows (+y, down), as
+  `128 + 127 * n`; B = 255 (unused); A = the colour atlas's alpha, texel for texel.
+* Flat `(128, 128)` everywhere except the craters and the track strip (`the_normal_atlas_is_flat_outside_the_craters_and_the_track`).
+  The relief comes from the same shape functions as the colour (`crater_shape`, `track_cover`,
+  `track_ridge`), so the bumps line up with the picture: a crater is a bowl 7 % of its diameter deep with a rim
+  1.8 % high (`crater_depth_permille`, `crater_rim_permille`), the bowl's normals lean toward the centre
+  (`the_decal_normals_are_sane_and_bowls_lean_inward`); a track band is a rut 60 mm deep with the cross bars
+  25 mm up in it (`track_depth_mm`, `track_ridge_mm`). The cross bars repeat every 0.4 m (16 per 6.4 m strip,
+  the colour atlas's `bars`; the 11.12r plan said 0.2 m, the existing colour strip wins so the two line up).
+* The track normal repeats along v like the colour (Sobel wrapped along the strip, padding above and below
+  holds the wrapped rows): `the_track_normal_tiles_along_v_and_its_padding_wraps`; rows 0 and h-1 equal the
+  wrapped Sobel and differ from a clamped one (`the_track_normal_wraps_along_v`). The config check makes
+  `bars` divide the strip into periods of at least 4 texels, and the bars repeat exactly and close the loop
+  (`the_track_bars_repeat_and_close_the_loop`).
+* Axes for j3: R = +u (across the strip), G = +v (along, rows down); `n.xz = R' * across + G' * along`
+  in `decal.wgsl` terms. G is rows-down, the opposite of the 11.11h model detail image.
+* Nothing reads it yet (11.11j3 will bend the decal light with it).
 
 ## Flipbooks
 

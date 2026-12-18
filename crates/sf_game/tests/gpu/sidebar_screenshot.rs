@@ -363,10 +363,24 @@ fn the_sidebar_shows_the_state_of_the_game_on_every_tab() {
         count_in(&structures, bar_strip(0), look.colors.bar_waiting, 30),
         0
     );
-    assert!(
-        count_in(&structures, col, look.colors.tab_active, 6) > 500,
-        "the active tab"
-    );
+    // The shown tab carries the accent underline (fix round of WP11.17a: tabs are steel plates of
+    // the theme), the others do not.
+    let accent = sf_ui::Theme::embedded().accents.ochre;
+    let accent = (accent.0, accent.1, accent.2, 255);
+    let strip = |t: Rect| Rect::new(t.x, t.bottom() - 5.0, t.w, 5.0);
+    let tabs = sidebar_layout::layout(
+        Rect::new(0.0, 0.0, W as f32, H as f32),
+        1.0,
+        &look,
+        4.0,
+        true,
+    )
+    .tabs;
+    let shown = count_in(&structures, strip(tabs[0]), accent, 6);
+    assert!(shown > 150, "the underline of the shown tab: {shown} px");
+    for t in &tabs[1..] {
+        assert_eq!(count_in(&structures, strip(*t), accent, 6), 0);
+    }
     // The world is what it was outside the column: the buildings are drawn left of it.
     let world_part = Rect::new(0.0, 0.0, col.x, H as f32);
     assert!(count_in(&structures, world_part, look.colors.tile_back, 6) == 0);
@@ -491,7 +505,7 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     // Repeat off: the button is at rest and the item has no sign.
     let off = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("sidebar_t{t0:05}_repeat_off.png"), &off);
-    assert_eq!(count_in(&off, layout.repeat, lit, 6), 0);
+    assert_eq!(bracket_px(&off, layout.repeat), 0);
     assert_eq!(count_in(&off, picture_corner(0), lit, 6), 0);
 
     scene.command(Command::SetRepeat {
@@ -506,16 +520,14 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     });
     let on = scene.shoot(&mut r, &cam, Tab::Infantry);
     save(&format!("sidebar_t{t1:05}_repeat_on.png"), &on);
-    let button = count_in(&on, layout.repeat, lit, 6);
-    assert!(
-        button > layout.repeat.w as usize * 8,
-        "the button is lit: {button} px"
-    );
+    let button = bracket_px(&on, layout.repeat);
+    assert!(button > 80, "the button is lit: {button} bracket px");
     let sign = count_in(&on, picture_corner(0), lit, 6);
     assert!(sign > 40, "the loop sign on the rifleman: {sign} px");
     // The label is readable and sits below the sign: no letter ink (text colour) in the band under the
     // sign (a label centred in the whole picture has its capitals there), plenty of it further down.
-    let ink = (236, 240, 246, 255);
+    // The text colour of the look (WP11.17a moved it to the theme's off-white).
+    let ink = look.colors.text;
     let slot0 = layout.slot(0);
     let band = Rect::new(slot0.x + 1.0, slot0.y + 1.0, 80.0, 14.0);
     assert_eq!(count_in(&on, band, ink, 40), 0, "label ink under the sign");
@@ -526,5 +538,21 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     assert_eq!(count_in(&on, picture_corner(3), lit, 6), 0);
     // On the structures tab there is no factory to act on: the button is dim again.
     let other = scene.shoot(&mut r, &cam, Tab::Structures);
-    assert_eq!(count_in(&other, layout.repeat, lit, 6), 0);
+    assert_eq!(bracket_px(&other, layout.repeat), 0);
+}
+
+/// The pixels of the theme's corner brackets in the four 8 x 8 corners of `rect`: a mode that is
+/// on is the pressed steel plate with four brackets (fix round of WP11.17a; no accent fill).
+fn bracket_px(img: &Rgba8, rect: Rect) -> usize {
+    let b = sf_ui::Theme::embedded().states.bracket;
+    let s = 8.0;
+    [
+        (rect.x, rect.y),
+        (rect.right() - s, rect.y),
+        (rect.x, rect.bottom() - s),
+        (rect.right() - s, rect.bottom() - s),
+    ]
+    .into_iter()
+    .map(|(x, y)| count_in(img, Rect::new(x, y, s, s), (b.0, b.1, b.2, 255), 6))
+    .sum()
 }

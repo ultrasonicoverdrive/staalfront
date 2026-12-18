@@ -4906,6 +4906,31 @@ Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, m
 * Readability (11.11b): the tests are unchanged and the new mean-dimming test keeps the three limits down to a uniform factor 0.8; the measured mean over a unit and its ring is 0.97-0.98.
 * Gaps: `sun_relief` of the plan dropped; effects in the scene pass are dimmed too; the effect is subtle in the shipped scene; see the rules doc.
 
+### WP11.12r part r1: generated terrain splat tiles and the rut normal (18-12-2026)
+
+* **New tool `tools/sf_terrain_gen`** (lib + bin, the `sf_fx_gen` pattern, its noise and PNG writer): five
+  tileable splat sets in `assets/terrain/splat/` (`grass_green`, `grass_dry`, `earth_cracked`, `mud`,
+  `stone_pebbles`; 512 px per 4 m; albedo sRGB with the height in alpha, normal/roughness linear) and
+  `splat_manifest.ron`. Config `assets/config/terrain_gen.ron`. No photos or downloads; the CC0 photo tiles
+  stay as they are. Packing: `assets/terrain/splat/README.md`; tool: `docs/pipeline/terrain_gen.md`.
+* **Rut normal** in `sf_fx_gen`: `assets/fx/ground_decals_nrm.png`, the decal atlas's layout with relief on the
+  craters and the track strip; `fx_manifest.ron` gains `normal_file`. The colour atlas and the flipbooks keep
+  their bytes (pins unchanged); the manifest pin moved for the new line only.
+* **Not drawn yet**: 11.11j1 (splat) and 11.11j3 (decal normals) will read the files. 18 tests in
+  `tools/sf_terrain_gen/tests/terrain.rs`, 5 new in `tools/sf_fx_gen/tests/fx.rs`; contact sheets in
+  `docs/screenshots/wp11.12r/`.
+* **Fix round 1 (18-12-2026, outcome check of PR #268).** Merged `join/look-v2` (one conflict,
+  `scripts/test-tiers.tsv`). Stone now reads as pebbles at 32 px/m (three pebble sizes of 110/70/45 mm cells,
+  three tints, contact rings, flat tops, relief 25 mm); mud has flat glossy puddles with a crisp shore between
+  clods and no baked rut; earth's plaid gone (plate shade halved, patches 10 % / 0.5 m). New tests: detail at
+  the start zoom (linear-light mips), no needle normals, mud puddles and clods, no tile-sized blotch, exact
+  per-tile repeat of every field, the linear-light check mix and `far_mean` in the manifest (`mix_pct` is a
+  check value only, decision 18-12-2026), track bars and the track normal's wrap (`sf_fx_gen`), the fx GPU
+  cost bounded per term. README: decode and axis conventions for j1 and j3. Grass and fx pins unchanged.
+* **Part r2: tuft atlas** (same branch): `assets/terrain/tufts/tufts.png` (1024 x 512, 8 cells: 3 green,
+  2 dry, 1 mixed, 2 stone clusters) and `tufts_manifest.ron`, tinted from the generated tiles; 13 tests in
+  `tools/sf_terrain_gen/tests/tufts.rs`; sheets `tufts_atlas_sheet.png`, `tufts_cards_sheet.png`.
+
 ## Phase 11 - WP11.12p collision bodies of the v6 vehicles (17-12-2026)
 
 Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by the join merge b832bf94 (J3, note below). PR #244 itself is still open (base WP11.12k, #239; 18-12-2026).
@@ -5065,6 +5090,7 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
 * **Picker.** `--check` fails on a `#[test]` in a program's `main.rs` (it was in no unit, so no row or flag
   covered it), and a `mod` line inside a block comment or under `#[cfg(any())]` no longer counts as reaching a
   file. Five picker tests, each caught by a mutation of the rule it pins.
+
 ### WP11.12l-6 note: the structures' look round (18-12-2026)
 
 * **What changed.** Worn, muted team paint on the seven Meridian structures (`team.paint` in
@@ -5080,6 +5106,24 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
 * **Left.** Under the graded day, overcast and dusk the team dE misses 12 (roof) and 10.5 (shadow); the heavy factory
   and barracks carry little team colour; work anchors on foundations and `fx_fire_crusher` on every refinery state
   (X3); the structures' repo growth. Rules: `docs/rules/structures_v6.md` ("Look round on the set").
+
+### WP11.17a note: the UI theme for menus and HUD (18-12-2026, `wp/11.17a-ui-skin`)
+
+* **Theme.** One file, `assets/config/ui_theme.ron` (`sf_ui::theme`), for menus and HUD: four materials generated in code
+  into the atlas (steel, canvas, paper, recess), text colours, the ochre and crimson accents, the type rules, the marks of
+  the button states. Checked on load, every number pinned. Rules: `docs/rules/ui_theme.md`.
+* **Restyle without moving anything.** Panels are canvas, buttons steel plates with a mark per state, labels upper case
+  and spaced, the minimap bed a recess; `menu_look.ron` and `sidebar.ron` colours retuned. No layout rule or hit rectangle
+  changed; `scripts/menus_e2e.py` is not edited (not run here: it needs Xvfb).
+* **Measured.** UI draw calls of a game-like frame 4 before and after; atlas 1024 wide, 512 KiB for a fresh UI and for that
+  frame; label contrast 7.54:1 (theme check) and 7.64 / 7.53:1 (rendered, idle / hover).
+* **Fix round (18-12-2026).** Menu and sidebar colours tied to the theme by tests, every sidebar text pair at 4.5:1;
+  every text box checked at every offered UI scale (what gives way: labels cut short with "...", state words before
+  the price, a picture label that does not fit, the empty-tab hint); sidebar tabs and Repair/Sell/Loop are steel
+  plates (`ButtonState::Lit`: pressed plate and brackets); steel and canvas tile instead of stretching; the settings
+  ring went (the underline stays under the cursor); the atlas conversion is a fixed table. Display face: Barlow
+  Condensed SemiBold (OFL 1.1) for menu titles and headings, per role in the theme. Rules: `docs/rules/ui_theme.md`.
+
 ### WP11.17h note: build pictures from the roles' own models (18-12-2026)
 
 * **What.** `cargo run -p sf_icon_gen -- --pictures` renders each priced role's own model (47: 22 Meridian, 25
