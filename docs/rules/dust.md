@@ -10,9 +10,12 @@ range-checked on load (`sf_data::effects`).
 * **Drawn on the ground before the models, not as soft puffs after them.** The plan has "smoke class (lit, soft), today's puffs". Built
   that way first, the dust had to stay nearly invisible: the readability limits leave almost no room for a veil over a unit (the day
   light on grass bore a veil of 0.022 over body and ground before the body limit of dE 12 was missed; measured with the soft puffs), and a
-  vehicle in a column drives through its leader's dust. So the dust is drawn as flat discs of the effects pipeline in a draw of its own,
-  after the terrain, the decals and the contact shadows and **before every model** (`Renderer::set_ground_effects`): a unit or a structure
-  covers the dust where it stands and is never under it, however thick the dust is. It reads as dust lying low on the ground.
+  vehicle in a column drives through its leader's dust. So the dust is drawn as flat discs in a draw of its own, after the terrain, the
+  decals and the contact shadows and **before every model** (`Renderer::set_ground_effects`): a unit or a structure covers the dust where
+  it stands and is never under it, however thick the dust is. It reads as dust lying low on the ground. Since the fix round of 18-12-2026
+  a disc really lies on the ground: the effects shader's `vs_ground` lays the quad in the world's x/z plane, `lift_m` above the ground,
+  each corner projected, its size in metres; before, it was the effects' screen-facing quad with the depth of its middle, and the half
+  over nearer ground was hidden by that ground (see "How it is drawn").
 * **Ground types.** The plan names dry earth, sand, grass, road, mud and water. The shipped types are `grass`, `road`, `water`, `rock`,
   `ore`, `bridge`. The `road` is drawn as packed dry earth; the bare ground of the ore field is the only loose earth. So: ore field the
   most (amount 1), **road less (0.7)**, grass little (0.35), water, bare rock and a bridge deck none (any dust on the deck, even at opacity 0.1,
@@ -30,8 +33,10 @@ a level ground gets. With `--dust off` it does nothing. Otherwise, for every vie
 2. it covered at least `min_speed_mps` (0.8 m/s) in the last tick, or turned at least `turn_burst.min_steps_per_tick` (3 of 256) facing
    steps (a pivot, which has no speed);
 3. `snapshot.view_shown`: a unit in the fog or the shroud makes none (the same gate as the exhaust);
-4. on the screen (`cull_margin`), and fewer than `max_sources` (96) vehicles have made dust this frame (the rest are counted in
-   `dust_sources_capped`);
+4. on the screen (`cull_margin`), and ground with dust (amount above 0) under at least one of its two sources: a vehicle on a bridge
+   deck, on rock or on water takes no place under the cap. Of these, at most `max_sources` (96) make dust: when there are more, the ones
+   nearest the middle of the screen (squared pixel distance, ties by entity order, so the same ones every frame while nothing moves);
+   the rest are counted in `dust_sources_capped`. The kept ones make their dust in entity order;
 5. two sources, `rear_share` (0.45) of the model's length behind the middle and `gauge_share` (0.2) of it to each side; the terrain type
    of the 4 m gameplay cell under *each source* (`fx::terrain_under`, the map's layer; outside the map none) picks the amount and the puff;
 6. puffs per second and source = `per_second_at_full` (14) x `min(speed / full_speed_mps, 1)` (full at 8 m/s) x the ground's `amount` x
@@ -51,13 +56,14 @@ of `terrain_types.ron` required, checked by `check_dust_terrain`):
 | grass | 0.35 | 0.55 | 1.6 | 1.4 | 156, 150, 109 |
 | water, rock, bridge | 0 | - | - | - | none |
 
-The puff (`dust_trail`): alpha 0.50 at its peak (the range check allows 0.05 to 0.6), grows 1.3 m/s, rises 0.25 m/s; a disc is at most
-`max_px` (320) pixels across.
+The puff (`dust_trail`): alpha 0.50 at its peak (the range check allows 0.05 to 0.6), grows 1.3 m/s, does not rise (`rise_mps` 0 since
+the fix round: a disc lying on the ground stays on it; it was 0.25); a disc is at most `max_px` (320) pixels across at its middle.
 
-## How it is drawn: four rules, one test each
+## How it is drawn: five rules, one test each
 
 | Rule | Why it holds | Test |
 |---|---|---|
+| **A disc lies on the ground, whole** | `vs_ground`: the quad in the x/z plane, `position_size.w` the diameter in metres (`emit_ground` turns the size, clamped between `limits.min_px` and `max_px` at its middle, back into metres); every corner projected, so every pixel has its own depth | `gpu::haze_gpu::a_dust_disc_is_whole_and_lies_on_the_ground` (one shipped disc on level ground at zoom 0.12: its top and bottom rows within 2 px of the projected far and near edge, height / width within 10 % of the sine of the pitch; measured 107..=151 against 106.4..149.8, 0.750 against 0.721. On the old draw the same disc had 1268 px above its middle row and 234 below) |
 | **A unit is never under the dust** | the discs are drawn before the models | `sf_render gpu::haze_gpu::a_unit_is_never_under_the_dust` (a thick cloud between a unit and the camera: every pixel of the unit is the picture without dust bit for bit) |
 | **Dust does not write the haze mask** | the effects pipeline has an empty write mask on the mask target | `gpu::haze_gpu::the_shipped_dust_does_not_write_the_haze_mask` (beside a unit with its island, the dust is hazed in full) |
 | **Dust is hazed**, like the ground it lies on (smoke: at its own place) | it is in the scene pass; the composite hazes it | `gpu::haze_gpu::a_cloud_of_the_shipped_dust_is_hazed_like_the_ground_it_lies_on` |
@@ -78,12 +84,17 @@ random numbers differ (the dust draws from the same generator), and a frame with
 Dust lives in the one pool of `limits.max_particles` (4096), in a queue of its own that counts in the same budget.
 
 1. Dust is **not made** while the pool holds more than `pool_percent` (40 %, 1638 particles; counted in `dust_refused`). The range check
-   refuses a `pool_percent` at or above the smoke's `smoke_refuse_percent` (75 %).
-2. Other smoke is refused above 75 %, as before.
+   refuses a `pool_percent` at or above the smoke's `smoke_refuse_percent` (75 %). So with 41 % of the pool alive in other particles (a
+   battle) no dust is made at all.
+2. Other smoke is refused while the particles **other than the dust** are more than 75 % of the pool (fix round of 18-12-2026: before,
+   the dust counted, so dust at its 40 % left the smoke 35 %). A smoke particle that would take the whole pool past 75 % pushes out the
+   oldest dust. Dust therefore never keeps smoke (damage, wreck, exhaust, fires) out.
 3. A **full** pool that gets a new particle drops **the oldest dust first**, and only without dust the oldest of the rest.
 
-Also at most `max_sources` (96) vehicles x 2 sources a frame. Pinned by `dust_goes_first_when_the_pool_fills` (39 % makes dust, 41 % none)
-and `sf_render effects::tests::ground_dust_shares_the_budget_and_is_the_first_to_go`.
+Also at most `max_sources` (96) vehicles x 2 sources a frame. Pinned by `dust_goes_first_when_the_pool_fills` (39 % makes dust, 41 % none),
+`sf_render effects::tests::ground_dust_shares_the_budget_and_is_the_first_to_go` (glow) and
+`effects::tests::smoke_keeps_its_room_when_dust_is_in_the_pool` (dust at 40 %, smoke up to 75 % with none refused and the dust dropped
+oldest first, the glow's last 25 % untouched; dust 40 % and glow 40 %: smoke is still made).
 
 ## Readability
 
@@ -95,11 +106,14 @@ No limit was lowered. The owner's tier for dust is the body limit: body dE 12 fo
   light with its grade, every unit model and level, every dusty ground (plain and photo look), at `g` = 0.1, 0.25, 0.45, 0.7 and **1.0**.
   **The worst case tested is therefore a ground that is all dust (opacity 1)**, more than any column makes. Smallest body dE in
   that test: **12.44** (neutral light, grass, opacity 0.1; limit 12). 12 light-and-ground pairs, 5 opacities each.
-* The other two limits (close share 0.5, stripe dE 30) are limits of the bare ground; under dust they are measured and printed by the
-  same test, not held. Measured: the close share is never missed;
-  the stripe limit is missed at dusk only: the yellow stripe (240, 228, 66) on the road from opacity 0.1 (the bare road holds it with
-  30.85 against 30), the stripe (245, 205, 40) on the road from 0.45, and (240, 228, 66) on grass at opacity 1. A unit on its island reads by its body
-  (owner's tier); the team stripe of the yellow player at dusk on a dusty road is the known weak case.
+* The other two limits (close share 0.5, stripe dE 30) are held by the same test under dust, except for a named list of the measured
+  misses (`DUST_MISSES`, 16 cases, each pinned by its value within 0.2 dE; a new miss, a miss gone or a value moved fails; fix round of
+  18-12-2026, before they were printed only). The close share is never missed; the stripe limit is missed at dusk only: the yellow stripe
+  (240, 228, 66) on the road from opacity 0.1 (29.53; the bare road holds it with 30.85 against 30) down to 23.11 at 0.7, the stripe
+  (245, 205, 40) on the road from 0.45 (29.33, 28.89 at 0.7), and (240, 228, 66) on grass at opacity 1 (28.99); plain and photo look
+  alike. A unit on its island reads by its body (owner's tier); the team stripe of the yellow player at dusk on a dusty road is the known
+  weak case, a row for X1's budget table (`wp/11.11s-readability-sum`). The test runs in the plain light (no occlusion, no haze): the
+  sum of the veils is X1's.
 * Gap: the model reads one unit against the mean of its ground; a dust trail is not even, and the sun shadow on dust is not modelled.
 
 ## Rules and pins
@@ -111,14 +125,15 @@ No limit was lowered. The owner's tier for dust is the body limit: body dE 12 fo
 | twice the speed, twice the rate, up to full speed | `dust_grows_with_speed_up_to_the_full_speed` |
 | none on water or rock; ore > road > grass; none on a bridge deck; none off the map; the cell under a source | `the_ground_decides_the_amount`, `the_ground_under_a_source_is_the_cell_of_the_maps_layer` |
 | the colour is the ground's, paled, lit like the ground | `the_colour_is_the_grounds_paled_and_lit_like_the_ground`, `sf_data` `a_puff_is_the_grounds_colour_paled` |
-| `max_sources` holds | `max_sources_holds` |
+| `max_sources` holds; the cap keeps the vehicles nearest the middle, the same ones every frame; a vehicle on ground without dust takes no place | `max_sources_holds`, `the_cap_keeps_the_vehicles_nearest_the_middle_and_the_same_ones_every_frame`, `a_vehicle_on_a_bridge_does_not_use_a_source` |
 | strategic none, middle half | `the_zoom_bands_scale_the_dust` |
 | only units the player sees; none off the screen | `only_vehicles_the_player_sees_throw_dust`, `a_vehicle_off_the_screen_makes_no_dust` |
-| pool share and drop order | `dust_goes_first_when_the_pool_fills`, `ground_dust_shares_the_budget_and_is_the_first_to_go` |
+| pool share and drop order; smoke keeps its room | `dust_goes_first_when_the_pool_fills`, `ground_dust_shares_the_budget_and_is_the_first_to_go`, `smoke_keeps_its_room_when_dust_is_in_the_pool` |
+| a disc lies on the ground, whole | `gpu::haze_gpu::a_dust_disc_is_whole_and_lies_on_the_ground` |
 | a pivot throws a burst | `a_pivot_turn_throws_dust` |
 | class factor; foot, vessel, structure none | `only_vehicles_of_a_dust_class_throw_dust` |
 | behind the vehicle, kicked back, drifts with the wind | `the_dust_starts_behind_and_is_kicked_back` |
-| the disc: alpha curve, own size cap, light, zoom weight; in no other draw | `sf_render effects::tests::ground_dust_is_emitted_only_by_its_own_draw` |
+| the disc: alpha curve, own size cap (in metres since the fix round), light, zoom weight; in no other draw | `sf_render effects::tests::ground_dust_is_emitted_only_by_its_own_draw` |
 | off = old picture; same input same picture; no effect on the checksum | `dust_switched_off_is_the_frame_without_dust`, `a_disabled_dust_changes_nothing`, `the_dust_is_the_same_every_time`, `the_checksum_of_a_world_is_the_same_with_dust_on_and_off` |
 | `--dust`, `--dust-crowd` | `args::tests::the_dust_is_on_unless_switched_off`, `the_crowd_throws_no_dust_unless_asked`; `the_crowd_throws_dust_only_for_the_benchmark` |
 
@@ -152,6 +167,16 @@ Each applied alone, the named tests ran, then `git checkout` (18-12-2026).
 | the ground draw moved to after the models | `a_unit_is_never_under_the_dust` |
 | `pool_percent` 41, road amount 0.71 in the RON | `the_shipped_dust_is_these_numbers`, `the_loader_refuses_a_broken_dust_section` |
 | a bridge deck with amount 0.15 (as first built) | `every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust` (overcast, photo deck: 11.66 and 11.63) |
+
+Fix round of 18-12-2026:
+
+| Mutation | Fails |
+|---|---|
+| the ground dust drawn with `vs_main` (the effects' screen-facing quad) | `a_dust_disc_is_whole_and_lies_on_the_ground` ("the disc is drawn": a quad of a few pixels, the size being metres); the old draw as a whole (pixels and `vs_main`) failed the same test's first version with 1268 px above the middle row and 234 below |
+| smoke refused by the whole pool's count again (`self.len()`) | `smoke_keeps_its_room_when_dust_is_in_the_pool` (dust 40 % and glow 40 %: the smoke is refused) |
+| a vehicle counted without the ground check | `a_vehicle_on_a_bridge_does_not_use_a_source` |
+| the cap keeps the first in entity order (no sort by distance) | `the_cap_keeps_the_vehicles_nearest_the_middle_and_the_same_ones_every_frame` |
+| road `lighten` 0.9 | `every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust` (the road cases of `DUST_MISSES` are gone: the paler dust moves the stripe dE; the test fails on a list that no longer matches) |
 
 The haze rule has no mutation of its own that leaves the mask alone: the dust is hazed because it is in the scene pass, and the test
 asserts that the haze moves the cloud's pixel by at least 6/255 against a tolerance of 2.

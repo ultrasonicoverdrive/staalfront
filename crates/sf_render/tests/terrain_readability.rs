@@ -735,6 +735,9 @@ struct GradedMargins {
     stripe_de: f64,
     /// The cases that miss a threshold: a description and the number of cases it stands for.
     failing: std::collections::BTreeMap<String, usize>,
+    /// The worst value of each case in `failing`: the smallest dE of a body or stripe case, the largest share of a
+    /// close-share case (WP11.11p fix round: the misses under dust are pinned by value).
+    worst: std::collections::BTreeMap<String, f64>,
     checked: usize,
     /// The smallest body mean dE of each unit file on each ground (over its levels and pitches).
     unit_body: std::collections::BTreeMap<(String, String), f64>,
@@ -805,6 +808,7 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
         close_share: 0.0,
         stripe_de: f64::MAX,
         failing: Default::default(),
+        worst: Default::default(),
         checked: 0,
         unit_body: Default::default(),
         grass: (
@@ -833,7 +837,10 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
                     .or_insert(f64::MAX);
                 *u = u.min(d);
                 if d < MIN_MEAN_DE {
-                    *m.failing.entry(format!("body mean on {name}")).or_default() += 1;
+                    let key = format!("body mean on {name}");
+                    let w = m.worst.entry(key.clone()).or_insert(f64::MAX);
+                    *w = w.min(d);
+                    *m.failing.entry(key).or_default() += 1;
                 }
                 let close: f64 = faces
                     .iter()
@@ -843,9 +850,10 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
                     / total;
                 m.close_share = m.close_share.max(close);
                 if close > MAX_CLOSE_SHARE {
-                    *m.failing
-                        .entry(format!("close share on {name}"))
-                        .or_default() += 1;
+                    let key = format!("close share on {name}");
+                    let w = m.worst.entry(key.clone()).or_insert(0.0);
+                    *w = w.max(close);
+                    *m.failing.entry(key).or_default() += 1;
                 }
                 m.checked += 1;
             }
@@ -871,9 +879,10 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
                 let d = de(stripe, *tm);
                 m.stripe_de = m.stripe_de.min(d);
                 if d < MIN_STRIPE_DE {
-                    *m.failing
-                        .entry(format!("stripe {:?} on {name}", [v[0], v[1], v[2]]))
-                        .or_default() += 1;
+                    let key = format!("stripe {:?} on {name}", [v[0], v[1], v[2]]);
+                    let w = m.worst.entry(key.clone()).or_insert(f64::MAX);
+                    *w = w.min(d);
+                    *m.failing.entry(key).or_default() += 1;
                 }
                 m.checked += 1;
             }
@@ -1481,22 +1490,69 @@ fn probe_a_haze() {
 // game multiplies the disc's colour by `Lighting::lit` of straight up). The owner's tier for a unit in its own
 // and its neighbours' dust is the body limit (dE 12 against the ground it stands on): it is held here for every
 // opacity up to 1, a ground that is all dust, which is more than any column can make. The other two limits
-// (close share, stripe) are measured under the dust and printed, not held: they are limits of the bare ground.
+// (close share, stripe) are held under the dust except for the measured misses of `DUST_MISSES` (all at dusk, all
+// the yellow stripes), each pinned by its value: a new miss, a miss gone or a value moved fails.
 // ---------------------------------------------------------------------------------------------
 
 /// The opacities of dust on the ground the test reads at: thin to a ground that is all dust.
 const DUST_OPACITIES: [f64; 5] = [0.1, 0.25, 0.45, 0.7, 1.0];
 
+/// The stripe and close-share cases under dust that miss their limit, measured (WP11.11p fix round), with the
+/// stripe's dE (a stripe case is pinned within 0.2 dE, a close-share case within 0.02). For X1's budget table
+/// (`wp/11.11s-readability-sum`): the road's dust is pale yellow at dusk, near the yellow team colours.
+const DUST_MISSES: &[(&str, f64)] = &[
+    ("dusk, opacity 0.1: stripe [240, 228, 66] on road", 29.53),
+    (
+        "dusk, opacity 0.1: stripe [240, 228, 66] on road_photo",
+        29.41,
+    ),
+    ("dusk, opacity 0.25: stripe [240, 228, 66] on road", 27.19),
+    (
+        "dusk, opacity 0.25: stripe [240, 228, 66] on road_photo",
+        27.21,
+    ),
+    ("dusk, opacity 0.45: stripe [240, 228, 66] on road", 24.66),
+    (
+        "dusk, opacity 0.45: stripe [240, 228, 66] on road_photo",
+        24.63,
+    ),
+    ("dusk, opacity 0.45: stripe [245, 205, 40] on road", 29.33),
+    (
+        "dusk, opacity 0.45: stripe [245, 205, 40] on road_photo",
+        29.30,
+    ),
+    ("dusk, opacity 0.7: stripe [240, 228, 66] on road", 23.11),
+    (
+        "dusk, opacity 0.7: stripe [240, 228, 66] on road_photo",
+        23.12,
+    ),
+    ("dusk, opacity 0.7: stripe [245, 205, 40] on road", 28.89),
+    (
+        "dusk, opacity 0.7: stripe [245, 205, 40] on road_photo",
+        28.90,
+    ),
+    ("dusk, opacity 1: stripe [240, 228, 66] on grass", 28.99),
+    (
+        "dusk, opacity 1: stripe [240, 228, 66] on grass_photo",
+        28.99,
+    ),
+    ("dusk, opacity 1: stripe [240, 228, 66] on road", 24.39),
+    (
+        "dusk, opacity 1: stripe [240, 228, 66] on road_photo",
+        24.39,
+    ),
+];
+
 /// The measurement with the ground of `terrain` under its own dust at opacity `g` (the unit clear): the smallest
 /// body dE of any unit on that ground (its plain and its photo look), the cases of it under the body limit, and
-/// the cases under the other two limits.
+/// the cases under the other two limits with their worst value (dE of a stripe, share of a close-share case).
 fn under_ground_dust(
     light: &Lighting,
     look: &GradeParams,
     dust: &sf_data::effects::Dust,
     terrain: &str,
     g: f64,
-) -> (f64, Vec<String>, Vec<String>) {
+) -> (f64, Vec<String>, Vec<(String, f64)>) {
     let looks = TerrainLooks::embedded();
     let puff = dust
         .puff_colour(terrain, looks.look_for(terrain).color)
@@ -1527,6 +1583,13 @@ fn under_ground_dust(
         .filter(|k| on_here(k))
         .cloned()
         .partition(|k| k.starts_with("body mean"));
+    let under_other = under_other
+        .into_iter()
+        .map(|k| {
+            let v = m.worst[&k];
+            (k, v)
+        })
+        .collect();
     (body, under_body, under_other)
 }
 
@@ -1534,7 +1597,7 @@ fn under_ground_dust(
 fn every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust() {
     let dust = sf_data::effects::Effects::embedded().dust;
     let mut worst = (f64::MAX, String::new());
-    let mut others = std::collections::BTreeSet::new();
+    let mut others = std::collections::BTreeMap::new();
     let mut grounds = 0;
     let mut missed = Vec::new();
     for (name, light, look) in shipped_pairs() {
@@ -1554,8 +1617,8 @@ fn every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust() {
                 if body < worst.0 {
                     worst = (body, format!("{name}, {terrain}, opacity {g}"));
                 }
-                for k in under_other {
-                    others.insert(format!("{name}, opacity {g}: {k}"));
+                for (k, v) in under_other {
+                    others.insert(format!("{name}, opacity {g}: {k}"), v);
                 }
             }
         }
@@ -1569,11 +1632,29 @@ fn every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust() {
         worst.0, worst.1
     );
     println!(
-        "ground dust: cases under the close-share or stripe limit (measured, not held): {}",
+        "ground dust: cases under the close-share or stripe limit: {}",
         others.len()
     );
-    for k in &others {
-        println!("  {k}");
+    for (k, v) in &others {
+        println!("  (\"{k}\", {v:.2}),");
     }
     assert!(missed.is_empty(), "the body limit under dust: {missed:#?}");
+    let pinned: std::collections::BTreeMap<String, f64> = DUST_MISSES
+        .iter()
+        .map(|(k, v)| (k.to_string(), *v))
+        .collect();
+    let new: Vec<_> = others.keys().filter(|k| !pinned.contains_key(*k)).collect();
+    let gone: Vec<_> = pinned.keys().filter(|k| !others.contains_key(*k)).collect();
+    assert!(
+        new.is_empty() && gone.is_empty(),
+        "the stripe and close-share misses under dust: new {new:#?}, gone {gone:#?}"
+    );
+    for (k, v) in &others {
+        let tolerance = if k.contains("close share") { 0.02 } else { 0.2 };
+        assert!(
+            (v - pinned[k]).abs() <= tolerance,
+            "{k}: {v:.3} against the pinned {}",
+            pinned[k]
+        );
+    }
 }

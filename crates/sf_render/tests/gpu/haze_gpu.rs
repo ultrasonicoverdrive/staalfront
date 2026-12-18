@@ -1372,7 +1372,10 @@ fn a_dust_disc_is_whole_and_lies_on_the_ground() {
             (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
         }
     }
-    assert!(above + below >= 200, "the disc is drawn: {above} + {below} px");
+    assert!(
+        above + below >= 200,
+        "the disc is drawn: {above} + {below} px"
+    );
     let eye = sf_render::surface::eye_from_view_proj(vp);
     let sin_pitch = (eye.y - at.y) / (eye - at).length();
     let (wide, high) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);

@@ -18,6 +18,7 @@ mod concept_views;
 mod debug_overlay;
 mod decal_gpu;
 mod dust_cloud;
+mod dust_cost;
 mod foliage_cost;
 mod foliage_gpu;
 mod gear_gpu;

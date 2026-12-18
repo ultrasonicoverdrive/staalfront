@@ -406,7 +406,8 @@ impl ParticlePool {
             if alpha <= 0.0 {
                 continue;
             }
-            let Some(metres) = view.ground_metres(p.pos, p.size_m + p.growth * p.age, max_px) else {
+            let Some(metres) = view.ground_metres(p.pos, p.size_m + p.growth * p.age, max_px)
+            else {
                 continue;
             };
             let mut i = instance(p.pos, metres, p.colour, alpha, false);
@@ -858,7 +859,11 @@ mod tests {
             pool.spawn(&burst(1, glow()));
         }
         assert_eq!(pool.len(), cap);
-        assert_eq!(pool.stats().dropped, dropped, "the glow took no smoke's place");
+        assert_eq!(
+            pool.stats().dropped,
+            dropped,
+            "the glow took no smoke's place"
+        );
         // Past its limit smoke is refused as before.
         assert_eq!(pool.spawn(&burst(1, smoke())), 0);
         // Dust at its 40 % and glow at 40 %: the pool is past the smoke limit, but the smoke is not; smoke is made
