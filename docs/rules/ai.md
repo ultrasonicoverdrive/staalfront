@@ -587,7 +587,7 @@ turn; 2.8 us when no order is sent), army **mean 2.9 us, worst 270 us** (two gat
 ## The army in WP9.1c-2
 
 The attack half of the army manager: threat and defence, the attack timing, the target, marching and finishing, the army floor of production,
-and an AI that is out of play. Code: `crates/sf_ai/src/army.rs` (`watch`, `decide`, `target`, `beside`, `operations_minimal`, `finishing_target`),
+and an AI that is out of play. Code: `crates/sf_ai/src/army.rs` (`watch`, `decide`, `target`, `beside`, `operations`, `finishing_target`),
 `production.rs` (`army_value`, the floor at the holdback), `ai.rs` (`think_with`), `observe.rs` (`Observation::out_of_play`). Tests:
 `tools/sf_headless/tests/ai_army.rs` (scenarios `ai_vs_passive` and `ai_raid`, and every rule on an observation the test builds), the profile
 tests in `crates/sf_data/src/ai_profile/tests.rs`, `crates/sf_ai/src/state.rs` and `ai.rs` (unit tests), `crates/sf_game/tests/ai_in_game.rs`.
@@ -596,7 +596,7 @@ home defend and an attack is called back only for the construction centre; `defe
 structure is no hit.
 
 **The seam.** The rules write `AiState::directive` (`Posture` `Gather` 0, `Attack` 1, `Defend` 2, hashed, and a target cell);
-`army::operations_minimal(state, obs, lens, out, gather, home, budget)` turns it into orders. WP9.2 replaces that function.
+`army::operations(state, obs, lens, out, gather, home, budget)` turns it into orders (WP9.2 replaced `operations_minimal` with it).
 
 ### Threat (A3, every think)
 
@@ -642,7 +642,7 @@ as a 4 x 4 footprint (the building table's anchor); else the nearest structure o
 gathered). The cell marched on is `army::beside`: open ground just outside the footprint, rings 1 to 3, nearest to the gather cell (the first in
 ring, y, x order among equals). A cell under the structure would be a move that never ends. Pinned: `the_target_is_the_known_centre_then_the_start_site_then_any_known_structure`.
 
-**Marching and finishing** (`operations_minimal`), each army turn while an attack is out:
+**Marching and finishing** (`operations`), each army turn while an attack is out:
 * attackers that are `Idle` (and not ordered within `resend_ticks`) farther than `arrive_radius` (6, Chebyshev) from the target cell: **one**
   `AttackMove(target)` with all their ids (an `AttackMove` stops to fight what it meets and marches on; a `Move` never fights);
 * attackers that are `Idle` within `arrive_radius`: **one** `Attack(id)` on the **visible** construction centre of another player nearest to the
