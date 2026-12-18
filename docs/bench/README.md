@@ -154,7 +154,7 @@ weapons, so nothing in this scene is a defence. `PLAIN` did not move.
 
 **WP6.11 (build speed 3 / 2, sandbox power, silo in the sandbox): `PLAIN` and `FIGHT` did not move.** Measured: with the shipped
 `production.ron` at 3 / 2, with the sandbox's extra power plants and with the silo in the sandbox, `bench_scene.rs` passes unchanged
-(`cargo test -p sf_game --test bench_scene`, 6 passed). The scenes do not call `World::with_production` (the build speed is applied
+(`cargo test -p sf_game --test logic -- bench_scene::`, 6 passed). The scenes do not call `World::with_production` (the build speed is applied
 there) and do not use `sandbox::schedule`, so none of the three changes reaches them.
 
 **Re-pinning.** Any WP that moves the world's checksum (for example WP7.2, #78) re-pins `PLAIN` and `FIGHT` in

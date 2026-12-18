@@ -144,6 +144,8 @@ pub fn build(cx: &Ctx) -> Built {
         body,
         team: cands,
         anchors: vec![
+            // The damage prefix on purpose: the probe is no shipped model and stands for a damaged state's smoke;
+            // the shipped chimneys are `fx_chimney_*` (WP11.12l-6).
             (
                 "fx_smoke_0".into(),
                 [-1800, WALL_H + roof.ridge() + 1500, BACK],

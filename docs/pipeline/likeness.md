@@ -6,7 +6,7 @@ packages use; it changes no model. The concept images are **references only** an
 
 ```
 cargo run -p sf_model_gen -- --set v6 --only vehicles [--check]   # vehicles | structures | infantry | props; no --only = all
-SF_SAVE_SHOTS=<dir> [SF_GLB=set_v6/<stem>.glb] cargo test -p sf_render --test concept_views -- --ignored
+SF_SAVE_SHOTS=<dir> [SF_GLB=set_v6/<stem>.glb] cargo test -p sf_render --test gpu -- concept_views:: --ignored
 powershell -File <staalfront-render>/tools/side_by_side/side_by_side.ps1 -Repo . -Faction meridian -Unit heavy_tank
 ```
 

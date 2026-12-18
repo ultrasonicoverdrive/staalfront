@@ -353,9 +353,22 @@ three band patches, tank rings in 8 segments), `radar` (`round_sides`, `radome_t
 - **The share** (`team_share`, top-down raster, the highest triangle per pixel is team) is geometric: the muting does
   not change it, and it counts only what faces up (an upright band adds 0). The band (50, 150) stays. That an upright
   team piece stays on its carrier is now its own test.
-- **Identification**: on every Meridian image every pair of player colours (standard and colour-blind sets) is at
-  least 12 dE (CIE76) apart as the mean blend over the team texels, with the world's strongest mute (measured
-  closest: 12.8, vermilion and reddish purple on the refinery).
+- **Identification** (`fast::structures_v6::every_pair_of_team_colours_stays_apart_on_every_structure`, pinned in
+  `TEAM_DE`): the closest of the 12 pairs inside the two player-colour sets (`units.ron`, colour-blind set; the sets
+  never mix) over the seven Meridian images, per light preset of `light_look.ron` with its grade, CIE76. A mark's colour
+  is the mean of the shader's blend over all team texels of the image (`Lighting::mute_team`), times the light, then
+  `sf_render::grade::grade`: not a rendered pixel; no haze, no bloom, no zoom. Measured 18-12-2026:
+
+  | preset | sun-lit roof | roof in a structure's shadow | upright, out of the sun |
+  |---|---|---|---|
+  | neutral | 14.41 | 11.79 | 8.57 |
+  | day | 10.67 | 8.66 | 5.81 |
+  | overcast | 11.68 | 10.28 | 6.53 |
+  | dusk | 10.94 | 8.57 | 4.53 |
+
+  Without the grade: sun 14.41 / 12.78 / 13.14 / 13.14, shadow 11.79 / 10.72 / 11.91 / 10.89, upright 8.57 / 7.20 /
+  7.99 / 6.29 (neutral / day / overcast / dusk). Every closest pair is on the refinery: vermilion against reddish
+  purple (colour-blind set) or the standard blue against magenta.
 - **Damage anchors**: chimneys are `fx_chimney_*`; the harness gives every damaged state `fx_smoke_scar` (its first
   scar, else the middle of its first volume) and every heavy state `fx_fire_break` when the recipe has none. The game's
   damage smoke takes the first `fx_smoke*` anchor, so it no longer rises from a chimney top. Not yet settled: the work
@@ -373,4 +386,11 @@ three band patches, tank rings in 8 segments), `radar` (`round_sides`, `radome_t
 
 Gaps: the fallen dish still lies steep (a flatter pose does not fit the 2.2 m between the bunker and the footprint's
 edge); the worn paint's undercoat is one colour, not the real surface under each mark; the dE test is a texel mean, not
-a rendered pixel.
+a rendered pixel. Team identification under the graded lights does not reach the floors: 12 on a sun-lit roof holds
+only under `neutral` (day 10.67, overcast 11.68, dusk 10.94), the owner's 10.5 in shadow only under `neutral` (day
+8.66, overcast 10.28, dusk 8.57), and upright marks out of the sun do not tell the colour-blind vermilion from reddish
+purple (day 5.81) nor, under dusk, the standard blue from magenta (4.53). Not retuned here (the marks are dark more
+than muted: the undercoat under the paint); for the l7 look pass and the readability table (X1). The checker sees less
+team from above than the generator's share (worn edge and chips at alpha 128 and up): the finished power plant (level
+2, 4.66 %) and radar (level 0, 4.97 %) fall under its 5 % and carry `team-mask-top`; their numbers are pinned in
+`sf_asset_check` `the_finished_v6_structures_show_their_worn_paint_from_above`.

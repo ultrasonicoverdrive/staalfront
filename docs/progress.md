@@ -5044,3 +5044,19 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
   accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
   on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
+
+### WP11.12l-6 note: the structures' look round (18-12-2026)
+
+* **What changed.** Worn, muted team paint on the seven Meridian structures (`team.paint` in
+  `structures_v6.ron`), fallen team boards on two heaps per shell, power plant / radar / ore silo / refinery look fixes,
+  chimney anchors renamed `fx_chimney_*` so the damage smoke takes the structure's own `fx_smoke*` anchor. All 42
+  structure files regenerated; no other model moved (`pins::props_v6`, `pins::vehicles`, render goldens).
+* **Measured (fix round).** Checker top-down team share, LOD0/1/2: power plant 5.36 / 5.70 / 4.66 %, radar 4.97 /
+  5.32 / 5.79 % (each one level under the checker's 5 %, so both are on the `team-mask-top` list; pinned), the other
+  five 5.1 to 8.5 %. Team-colour dE (closest of 12 pairs, graded, texel mean): sun-lit roof 14.41 / 10.67 / 11.68 /
+  10.94, in shadow 11.79 / 8.66 / 10.28 / 8.57, upright out of the sun 8.57 / 5.81 / 6.53 / 4.53 (neutral / day /
+  overcast / dusk); pinned in `fast::structures_v6`. The ore silo's chute reaches its high end whole (2740 mm near
+  it) and is down when fallen (1296 mm near it, top 1695 mm).
+* **Left.** Under the graded day, overcast and dusk the team dE misses 12 (roof) and 10.5 (shadow); the heavy factory
+  and barracks carry little team colour; work anchors on foundations and `fx_fire_crusher` on every refinery state
+  (X3); the structures' repo growth. Rules: `docs/rules/structures_v6.md` ("Look round on the set").
