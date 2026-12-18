@@ -63,6 +63,16 @@ at both settings: craters and scorch where the shells fell, two track lines behi
 structure with a footprint of 6 cells or more stands in this scene, so there is no apron in the screenshots; an apron is part of
 the scene of the golden `crates/sf_render/tests/golden/decals_256.png` (not looked at separately in the game).
 
+### WP11.11t: the cut by zoom (18-12-2026)
+
+`sf_game --crowd --units 5000 --bench --seconds 20 --haze off --decals-full` (the flight goes to the middle and strategic zooms), release,
+GTX 1650, two rounds each, no `rustc` running. The parent build (`wp/11.11l-bloom`, before the cut) against this branch: frames that drew
+decals 3137 and 3140 of about 3300 against 2237 and 2238 of about 3400, **mean instances a frame 887 and 873 against 44 and 41** (up to
+3072 against 782 and 799). The scene pass mean is the same (0.963, 0.964 against 0.971, 0.960 ms): at the far zooms the pieces are a
+pixel or less and cost little fill, so what the cut saves is the instance upload and the vertex work, not measurable in the scene pass
+on this machine. (The two builds differ by more than the cut: this branch carries the haze mask and the dust; the decal numbers are
+the book's own counts.)
+
 ## Gaps
 
 * The atlas of PR #216 (`wp/11.12f-fx-gen`) is in `assets/fx/` since the join (J2); the game reads it with no
