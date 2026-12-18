@@ -1,0 +1,17 @@
+// Written by `cargo run -p sf_terrain_gen` from assets/config/terrain_gen.ron: do not edit.
+// tufts.png: RGBA8 sRGB, straight alpha, colour bled into the transparent texels. rect: x, y, w, h in
+// texels; root_v: the atlas row of the ground line; sway_top_pct: weight of the top vertices in the sway.
+(
+    file: "tufts.png",
+    size: (1024, 512),
+    cells: [
+        (name: "green_a", kind: Grass, rect: (4, 4, 248, 248), world_mm: (500, 400), root_v: 251, sway_top_pct: 100, coverage_pct: 24),
+        (name: "green_b", kind: Grass, rect: (260, 4, 248, 248), world_mm: (600, 450), root_v: 251, sway_top_pct: 100, coverage_pct: 28),
+        (name: "green_c", kind: Grass, rect: (516, 4, 248, 248), world_mm: (450, 300), root_v: 251, sway_top_pct: 100, coverage_pct: 23),
+        (name: "dry_a", kind: Dry, rect: (772, 4, 248, 248), world_mm: (550, 450), root_v: 251, sway_top_pct: 100, coverage_pct: 22),
+        (name: "dry_b", kind: Dry, rect: (4, 260, 248, 248), world_mm: (700, 500), root_v: 507, sway_top_pct: 100, coverage_pct: 25),
+        (name: "mixed", kind: Grass, rect: (260, 260, 248, 248), world_mm: (600, 400), root_v: 507, sway_top_pct: 100, coverage_pct: 26),
+        (name: "stones_a", kind: Stones, rect: (516, 260, 248, 248), world_mm: (300, 120), root_v: 507, sway_top_pct: 0, coverage_pct: 29),
+        (name: "stones_b", kind: Stones, rect: (772, 260, 248, 248), world_mm: (250, 100), root_v: 507, sway_top_pct: 0, coverage_pct: 15),
+    ],
+)

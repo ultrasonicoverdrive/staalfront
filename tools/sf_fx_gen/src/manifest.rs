@@ -34,6 +34,10 @@ pub struct DecalEntry {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct DecalAtlas {
     pub file: String,
+    /// The normal atlas with the same layout (WP11.12r): RGBA8 linear, RG = normal x (texel
+    /// column) and y (texel row), B = 255, A = the decal alpha.
+    #[serde(default)]
+    pub normal_file: Option<String>,
     pub size: (u32, u32),
     pub padding: u32,
     pub entries: Vec<DecalEntry>,
@@ -64,13 +68,14 @@ pub fn to_ron(config: &Config, atlas: &Atlas) -> String {
     let mut s = String::new();
     s.push_str(
         "// Written by `cargo run -p sf_fx_gen` from assets/config/fx_gen.ron: do not edit.\n\
-         // Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.\n(\n",
+         // Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.\n\
+         // Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.\n(\n",
     );
     let d = &config.decals;
     let _ = writeln!(
         s,
-        "    decal_atlas: (\n        file: \"{}\",\n        size: ({}, {}),\n        padding: {},\n        entries: [",
-        d.file, atlas.image.w, atlas.image.h, d.padding
+        "    decal_atlas: (\n        file: \"{}\",\n        normal_file: Some(\"{}\"),\n        size: ({}, {}),\n        padding: {},\n        entries: [",
+        d.file, d.normals.file, atlas.image.w, atlas.image.h, d.padding
     );
     for e in &atlas.entries {
         let _ = writeln!(

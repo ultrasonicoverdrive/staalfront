@@ -104,12 +104,27 @@ impl Image {
     /// # Panics
     /// Never in practice: it writes to a `Vec`.
     pub fn to_png(&self) -> Vec<u8> {
+        self.encode(true)
+    }
+
+    /// The PNG file of a data image (normals, roughness, height): 8-bit RGBA without the sRGB tag,
+    /// so a viewer and a loader read the bytes as linear values (WP11.12r).
+    ///
+    /// # Panics
+    /// Never in practice: it writes to a `Vec`.
+    pub fn to_png_linear(&self) -> Vec<u8> {
+        self.encode(false)
+    }
+
+    fn encode(&self, srgb: bool) -> Vec<u8> {
         let mut out = Vec::new();
         {
             let mut enc = png::Encoder::new(&mut out, self.w, self.h);
             enc.set_color(png::ColorType::Rgba);
             enc.set_depth(png::BitDepth::Eight);
-            enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+            if srgb {
+                enc.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+            }
             let mut w = enc.write_header().expect("png header");
             w.write_image_data(&self.rgba).expect("png data");
         }
