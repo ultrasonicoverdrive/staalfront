@@ -83,7 +83,7 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 | The shroud is bit for bit the same; explored ground is hazed; the fog copy follows `set_terrain` and `clear_fog` | `fog_explored`, `HazeFog` | `the_shroud_is_the_same_with_the_haze_on_...`, `the_fog_map_of_the_haze_follows_...` |
 | Three states of the composite: haze-only past the occlusion's fade (0 ao passes, 1 haze pass), occlusion only unchanged (the `ao_gpu` goldens), both = the haze alone on flat ground | `renderer.rs draw` | `the_haze_alone_is_recorded_where_the_occlusion_is_not_...`, `with_both_the_haze_on_flat_ground_...`, `ao_gpu.rs` unchanged |
 | A smoke puff is hazed like the ground at its distance, within 2/255 (measured 0.47) | `smoke.wgsl` | `a_smoke_puff_at_a_distance_is_hazed_like_the_ground_at_that_distance` |
-| A unit at the haze of the top corner keeps 95 % of its colour contrast (measured 97 %) | composite | `a_unit_at_the_top_edge_keeps_its_colour_contrast_with_the_ground` |
+| A unit at the haze of the top corner keeps 95 % of its colour contrast (measured 97 %) | composite | `a_unit_in_the_haze_keeps_its_colour_contrast_by_the_haze_it_takes` |
 | The readability limits hold under the worst haze of the screen, for the colour and the sun tint of every light, alone and under the occlusion's mean | `terrain_readability.rs` | `every_shipped_light_keeps_the_three_limits_under_the_distance_haze`; the report of the occlusion floor too: `the_haze_and_the_occlusion_floor_together_are_reported` |
 | Golden | `tests/golden/haze_256.png` | `the_hazed_scene_matches_the_golden` |
 | `--haze on|off` | `sf_game::args` | `the_distance_haze_is_on_unless_switched_off` |
@@ -136,3 +136,12 @@ is at the near zoom; gap).
 * `sky_amount` is shipped 0: no sky is drawn yet; the value is range-checked and drawn on depth-1 pixels (not pinned by a test at a value above 0: gap).
 * The depth is read at MSAA sample 0 (as the occlusion does): a one-pixel fringe at silhouettes can take the haze of the neighbour.
 * The haze-only pass was not timed separately.
+
+## 21:9 (2560 x 1080), reported, not retuned (sweep of PR #253)
+
+`the_haze_and_the_margins_at_21_to_9_are_reported` (prints the numbers; asserts the haze there is more than at 16:9). The top corner of a wide
+screen is farther from the focus: worst haze 0.0521 (at 2.495 focus distances) against 0.0191 at 1920 x 1080. Smallest margins at that haze (limits
+12 / 0.5 / 30), plain and under the occlusion's mean 0.966: neutral 12.4 / 0.33 / 34.8 (11.8 with the sun tint under occlusion); **day 11.5 plain, 11.0
+under occlusion, close share 0.44, stripe 30.5**; **overcast 11.0 plain, 10.6 under occlusion, close share 0.49, stripe 31.5**; dusk 14.0 / 0.18 / 31.4.
+So on a 21:9 screen day and overcast miss the body limit of 12 by up to 1.4 dE and overcast's close share is 0.01 from its limit; no limit was lowered and the
+haze was not retuned: an open decision of the owner. The active test at 16:9 keeps its 10.5 bound as a reported value beside the unchanged limits.

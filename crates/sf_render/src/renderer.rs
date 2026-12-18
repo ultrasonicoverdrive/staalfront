@@ -1409,6 +1409,12 @@ impl Renderer {
             self.haze = None;
             self.haze_look = None;
             self.haze_active = false;
+            // The smoke keys on the uniform: a zeroed one leaves its colour, as before the haze was ever on.
+            self.gpu.queue.write_buffer(
+                &self.haze_params,
+                0,
+                bytemuck::bytes_of(&crate::haze::HazeParams::default()),
+            );
             return Ok(());
         };
         let haze = crate::haze::HazeGpu::new(

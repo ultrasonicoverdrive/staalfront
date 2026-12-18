@@ -1125,9 +1125,14 @@ const AO_MEASURED_MEAN: f32 = 0.966;
 /// The haze at the top corner of the screen of the game camera at `zoom`: its amount (the CPU copy
 /// `sf_render::haze::amount`, ground at height 0) and the distance in focus distances.
 fn top_corner_haze(zoom: f64) -> (f32, f32) {
+    top_corner_haze_at(zoom, (1920, 1080))
+}
+
+/// [`top_corner_haze`] for a screen of `size` pixels.
+fn top_corner_haze_at(zoom: f64, size: (u32, u32)) -> (f32, f32) {
     let cfg = sf_render::zoom::CameraSettings::embedded()
         .camera_config(sf_render::glam::DVec2::new(256.0, 256.0));
-    let mut cam = sf_render::Camera::new(cfg, 1920, 1080);
+    let mut cam = sf_render::Camera::new(cfg, size.0, size.1);
     cam.set_zoom(zoom);
     cam.set_focus(sf_render::glam::DVec2::new(128.0, 128.0));
     let vp = cam.view_proj();
@@ -1152,9 +1157,13 @@ fn top_corner_haze(zoom: f64) -> (f32, f32) {
 
 /// The worst haze over the game camera's zooms (the nearest, the two the readability test stands for).
 fn worst_screen_haze() -> (f32, f32) {
+    worst_screen_haze_at((1920, 1080))
+}
+
+fn worst_screen_haze_at(size: (u32, u32)) -> (f32, f32) {
     [0.0, 0.12, 0.30]
         .into_iter()
-        .map(top_corner_haze)
+        .map(|z| top_corner_haze_at(z, size))
         .fold((0.0, 0.0), |a, b| if b.0 > a.0 { b } else { a })
 }
 
@@ -1216,9 +1225,34 @@ fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze() {
     assert!(failing.is_empty(), "{failing:#?}");
 }
 
+/// The haze and the smallest margins on a 21:9 screen (2560 x 1080): the top corner is farther there, so the haze is
+/// more than on 1920 x 1080. Prints the numbers; asserts only that the haze there is more than at 16:9 and what it is
+/// (the report of the PR). Run with `--nocapture`.
+#[test]
+fn the_haze_and_the_margins_at_21_to_9_are_reported() {
+    let (wide, u) = worst_screen_haze_at((2560, 1080));
+    let (normal, _) = worst_screen_haze();
+    println!(
+        "worst haze on the screen: 21:9 {wide:.4} at {u:.3} focus distances, 16:9 {normal:.4}"
+    );
+    assert!(wide > normal);
+    for (name, light, look) in shipped_pairs() {
+        for (tag, l) in [
+            ("plain", light),
+            ("ao 0.966", dimmed(&light, AO_MEASURED_MEAN)),
+        ] {
+            for (case, haze) in haze_cases(&name, wide) {
+                let m = graded_margins_hazed(&l, &look, Some(haze));
+                print_margins(&format!("21:9 {case}/{tag}/haze {wide:.3}"), &m);
+            }
+        }
+    }
+}
+
 /// The report of the two worst cases together: the haze of the screen corner and the occlusion at its floor of
-/// 0.85. Prints the smallest margins; asserts only the stripe limit and the close share (the body mean misses by
-/// less than a dE in some lights, documented in `docs/rules/haze_look.md`).
+/// 0.85. Prints the smallest margins; asserts the stripe limit, the close share and a body dE above 10.5. The 10.5
+/// is a reported value beside the unchanged limit of 12, not a limit: day and overcast miss 12 here by about a dE
+/// (`docs/rules/haze_look.md`), an open decision of the owner.
 #[test]
 fn the_haze_and_the_occlusion_floor_together_are_reported() {
     let (amount, _) = worst_screen_haze();
@@ -1229,6 +1263,7 @@ fn the_haze_and_the_occlusion_floor_together_are_reported() {
             print_margins(&format!("{case}/ao {AO_MEAN_FLOOR}/haze {amount:.3}"), &m);
             assert!(m.body_de > 10.5, "{case}: {:.2}", m.body_de);
             assert!(m.close_share <= MAX_CLOSE_SHARE, "{case}");
+            assert!(m.stripe_de >= MIN_STRIPE_DE, "{case}: {:.2}", m.stripe_de);
         }
     }
 }
@@ -1275,13 +1310,13 @@ fn the_haze_a_light_takes_before_a_limit_is_missed() {
 // where no glow source is in reach it adds exactly 0 (`bloom_gpu.rs`), so a scene without glow keeps the margins
 // above. Near a glow the halo is a veil, and a veil lowers the dE between a unit and its ground like the haze does.
 // `HALO_BUDGET` is the halo (linear light, every channel, after the worst haze of the screen, no occlusion) that
-// every shipped light still holds the three limits under (measured: neutral 0.0072, day 0.00039, overcast 0.00059,
-// dusk 0.0086); `bloom_gpu.rs`'s `the_halo_beyond_its_reach_is_inside_the_readability_budget` holds the bloom to it
+// every shipped light still holds the three limits under (the bisection gave neutral 0.0072, day 0.00039, overcast
+// 0.00059, dusk 0.0086, but the full test at 0.0003 missed the body limit in day/colour by 0.08 dE, so 0.0002); `bloom_gpu.rs`'s `the_halo_beyond_its_reach_is_inside_the_readability_budget` holds the bloom to it
 // beyond 128 px from a glow. Under the occlusion's mean day and overcast have NO room left for a halo (0.0), the
 // haze has used it: a gap, see `docs/rules/bloom_look.md`.
 
 /// The halo the limits are measured under, linear light per channel.
-const HALO_BUDGET: f64 = 0.0003;
+const HALO_BUDGET: f64 = 0.0002;
 
 /// Every shipped light with its grade keeps the three limits under the worst haze of the screen and the budget
 /// halo of the bloom (plain: under the occlusion's mean there is no room, see above). Prints the smallest margins.

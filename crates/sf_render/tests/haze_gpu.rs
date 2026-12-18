@@ -39,6 +39,11 @@ const TOLERANCE: Tolerance = Tolerance {
 };
 
 fn renderer_of(w: u32, h: u32) -> Renderer {
+    renderer_of_msaa(w, h, 1)
+}
+
+/// A renderer drawing the scene pass with `msaa` samples (the game ships 4).
+fn renderer_of_msaa(w: u32, h: u32, msaa: u32) -> Renderer {
     let mut r = Renderer::headless(w, h, &GpuOptions::software())
         .or_else(|e| {
             if std::env::var_os("CI").is_some() {
@@ -48,6 +53,9 @@ fn renderer_of(w: u32, h: u32) -> Renderer {
         })
         .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
     r.set_background([0, 0, 0]);
+    if msaa > 1 {
+        assert_eq!(r.set_msaa(msaa), msaa, "MSAA {msaa} is supported");
+    }
     r
 }
 
@@ -103,7 +111,17 @@ fn view(target: Vec3, dist: f32, pitch: f32) -> Mat4 {
 /// A renderer of `objects` seen by `vp` (the focus `dist` metres away) with the haze of `haze` (`None`: never
 /// switched on).
 fn scene(objects: &[SceneObject], vp: Mat4, dist: f32, haze: Option<HazeLook>) -> Renderer {
-    let mut r = renderer_of(SIZE, SIZE);
+    scene_msaa(objects, vp, dist, haze, 1)
+}
+
+fn scene_msaa(
+    objects: &[SceneObject],
+    vp: Mat4,
+    dist: f32,
+    haze: Option<HazeLook>,
+    msaa: u32,
+) -> Renderer {
+    let mut r = renderer_of_msaa(SIZE, SIZE, msaa);
     r.set_scene(objects);
     r.set_view_proj(vp);
     r.set_focus_distance(Some(dist));
@@ -182,13 +200,25 @@ fn sun_h() -> Vec2 {
 
 // ---------------------------------------------------------------------------------------------
 
-#[test]
-fn off_is_the_old_picture_bit_for_bit() {
+fn off_check(msaa: u32) {
     let vp = view(Vec3::ZERO, 14.0, 45.0);
     let objects = [ground(), boxed(2.0, -3.0, 1.0, 1.0, 1.0, [0.5, 0.2, 0.2])];
-    let base = render_checked(&mut scene(&objects, vp, 14.0, None));
+    // A smoke puff in the picture too: the smoke keys on the haze uniform, which must be zero again after the haze
+    // was on and off (WP11.11k sweep).
+    let with_puff = |mut r: Renderer| {
+        let smoke_look = SmokeLook::embedded();
+        let book = Flipbook::placeholder(&smoke_look.placeholder);
+        r.set_smoke_flipbook(&book, &smoke_look).unwrap();
+        r.set_smoke(&[SmokeInstance {
+            position_size: [0.0, 1.0, -2.0, 6.0],
+            tint: [0.5, 0.5, 0.5, 1000.0],
+            anim: [5.0, 0.0, 0.0, 0.0],
+        }]);
+        r
+    };
+    let base = render_checked(&mut with_puff(scene_msaa(&objects, vp, 14.0, None, msaa)));
     // No look, a look that is off, switched on and off again.
-    let mut r = scene(&objects, vp, 14.0, None);
+    let mut r = with_puff(scene_msaa(&objects, vp, 14.0, None, msaa));
     r.set_haze(None).unwrap();
     assert!(base.pixels == render_checked(&mut r).pixels, "no look");
     let off = HazeLook::parse(&EMBEDDED_HAZE_LOOK.replacen("enabled: true", "enabled: false", 1))
@@ -231,6 +261,16 @@ fn off_is_the_old_picture_bit_for_bit() {
 }
 
 #[test]
+fn off_is_the_old_picture_bit_for_bit() {
+    off_check(1);
+}
+
+#[test]
+fn off_is_the_old_picture_bit_for_bit_under_msaa_4() {
+    off_check(4);
+}
+
+#[test]
 fn the_picture_up_to_the_first_start_is_unchanged_and_far_ground_is_not() {
     let vp = view(Vec3::ZERO, 14.0, 25.0);
     let off = render_checked(&mut scene(&[ground()], vp, 14.0, None));
@@ -259,10 +299,19 @@ fn the_picture_up_to_the_first_start_is_unchanged_and_far_ground_is_not() {
 
 #[test]
 fn the_haze_grows_up_the_screen_at_a_low_pitch_and_the_gpu_is_the_cpu_copy() {
+    gpu_is_cpu(1);
+}
+
+#[test]
+fn the_gpu_is_the_cpu_copy_under_msaa_4() {
+    gpu_is_cpu(4);
+}
+
+fn gpu_is_cpu(msaa: u32) {
     let (dist, pitch) = (14.0, 25.0);
     let vp = view(Vec3::ZERO, dist, pitch);
-    let off = render_checked(&mut scene(&[ground()], vp, dist, None));
-    let on = render_checked(&mut scene(&[ground()], vp, dist, Some(look())));
+    let off = render_checked(&mut scene_msaa(&[ground()], vp, dist, None, msaa));
+    let on = render_checked(&mut scene_msaa(&[ground()], vp, dist, Some(look()), msaa));
     let (l, c) = (look(), colours());
     let mut last = -1.0_f32;
     let mut worst = 0.0_f32;
@@ -431,7 +480,18 @@ fn shot_with(
     haze: Option<HazeLook>,
     ao: bool,
 ) -> (Rgba8, (u32, u32)) {
-    let mut r = scene(objects, vp, dist, haze);
+    shot_with_msaa(objects, vp, dist, haze, ao, 1)
+}
+
+fn shot_with_msaa(
+    objects: &[SceneObject],
+    vp: Mat4,
+    dist: f32,
+    haze: Option<HazeLook>,
+    ao: bool,
+    msaa: u32,
+) -> (Rgba8, (u32, u32)) {
+    let mut r = scene_msaa(objects, vp, dist, haze, msaa);
     if ao {
         r.set_ao(Some(AoLook::embedded())).unwrap();
     }
@@ -442,11 +502,21 @@ fn shot_with(
 
 #[test]
 fn the_haze_alone_is_recorded_where_the_occlusion_is_not_and_the_occlusion_alone_adds_none() {
+    three_states(1);
+}
+
+#[test]
+fn the_three_states_of_the_composite_under_msaa_4() {
+    three_states(4);
+}
+
+fn three_states(msaa: u32) {
     // Far zoom (300 m at pitch 45, the occlusion's radius is a few pixels): its passes are skipped.
     let far_vp = view(Vec3::ZERO, 300.0, 45.0);
     let near_vp = view(Vec3::ZERO, 14.0, 45.0);
-    let passes =
-        |vp, dist, haze: Option<HazeLook>, ao| shot_with(&[ground()], vp, dist, haze, ao).1;
+    let passes = |vp, dist, haze: Option<HazeLook>, ao| {
+        shot_with_msaa(&[ground()], vp, dist, haze, ao, msaa).1
+    };
     assert_eq!(
         passes(far_vp, 300.0, Some(look()), true),
         (0, 1),
