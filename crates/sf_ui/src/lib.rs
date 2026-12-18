@@ -17,7 +17,8 @@
 //!   it on top of the same draw list later.
 //! * **One pipeline, a few draw calls.** Every primitive is a tinted textured
 //!   quad ([`DrawList`]). Solid rectangles sample a white texel, text samples
-//!   glyph coverage, panels and buttons use a procedural nine-slice skin; all
+//!   glyph coverage, panels and buttons are plates of generated materials
+//!   (WP11.17a, [`theme`]: painted steel, canvas, paper, recess); all
 //!   of that lives in one dynamically packed atlas ([`Atlas`]). The minimap
 //!   is the second texture. [`UiRenderer`] records one pass on top of the
 //!   scene through `sf_render::Renderer::render_with`. The game can also draw
@@ -53,6 +54,7 @@ pub mod layout;
 pub mod minimap;
 pub mod skin;
 pub mod text;
+pub mod theme;
 pub mod ui;
 
 pub use atlas::{Atlas, AtlasRect};
@@ -65,4 +67,5 @@ pub use minimap::{
     FOG, Minimap, MinimapFog, MinimapGeometry, MinimapImage, SHROUD, VISIBLE, clip_to_rect,
     fog_states, fogged_color, fov_polygon, fov_quad,
 };
-pub use ui::{AreaResponse, MouseButton, Response, Ui, UiInput};
+pub use theme::{Accent, MaterialKind, TextRole, Theme};
+pub use ui::{AreaResponse, ButtonState, MouseButton, Response, Ui, UiInput};

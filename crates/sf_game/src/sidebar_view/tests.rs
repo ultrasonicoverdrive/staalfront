@@ -867,3 +867,30 @@ fn the_loop_sign_never_covers_the_label_of_its_picture() {
         .collect();
     assert_eq!(touching_at_ten, want);
 }
+
+/// WP11.17a: no text of the sidebar is drawn under 12 physical pixels at 1536 x 864 (the loop sign was
+/// 8 px before the floor of the theme), on every tab and at every UI scale the settings offer.
+#[test]
+fn no_sidebar_text_is_under_12_physical_pixels_at_1536_by_864() {
+    let f = fixture();
+    let sit = f.situation(Some(1000));
+    for tab in Tab::ALL {
+        let model = f.model(&sit, tab);
+        for scale in [0.75_f32, 1.0, 1.25, 1.5, 2.0] {
+            let mut ui = Ui::new(UiConfig {
+                scale,
+                ..UiConfig::default()
+            });
+            let input = at(10.0, 10.0);
+            ui.begin_frame(input, (1536, 864), 1.0);
+            let mut state = SidebarState {
+                tab,
+                ..SidebarState::default()
+            };
+            let _ = frame(&mut ui, &input, &mut state, &model, &f.setup());
+            ui.end_frame();
+            let smallest = ui.smallest_text_px();
+            assert!(smallest >= 12.0, "{tab:?} at {scale}: {smallest} px");
+        }
+    }
+}

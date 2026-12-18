@@ -99,9 +99,11 @@ fn label_rect(ui: &Ui, look: &SidebarLook, picture: Rect, label: &str, repeating
         area.h = (area.h - sign.h).max(0.0);
     }
     let (w, h) = ui.measure_px(label, f32::from(look.label_px) * ui.scale());
+    // Never above the area: at a very small UI scale the 12 px floor of the theme (WP11.17a) makes
+    // the label taller than the room under the sign, and it then hangs down instead of up into it.
     Rect::new(
         (area.x + (area.w - w) * 0.5).round(),
-        (area.y + (area.h - h) * 0.5).round(),
+        (area.y + (area.h - h) * 0.5).round().max(area.y.ceil()),
         w,
         h,
     )
@@ -349,6 +351,15 @@ fn draw_tabs(
             c.tab
         };
         ui.fill(rect, color(back));
+        if tab == shown {
+            // The shown tab carries the accent of the theme as a line under it (WP11.17a), a mark
+            // besides its lighter colour.
+            let u = (f32::from(ui.theme().states.underline_px) * ui.scale())
+                .round()
+                .max(1.0);
+            let accent = ui.accent_color();
+            ui.fill(Rect::new(rect.x, rect.bottom() - u, rect.w, u), accent);
+        }
         let text_color = if model.counts[i] == 0 && tab != shown {
             c.tab_empty_text
         } else {

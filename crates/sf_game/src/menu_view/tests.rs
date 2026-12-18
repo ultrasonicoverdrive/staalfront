@@ -548,3 +548,23 @@ fn the_key_list_keeps_its_height_from_page_to_page() {
     assert_eq!(first.panel, second.panel);
     assert_eq!(first.footer.len(), second.footer.len());
 }
+
+/// WP11.17a: no text of any menu screen is drawn under 12 physical pixels at 1536 x 864, at every UI
+/// scale the settings offer (the floor of the theme, `Ui::text_size`).
+#[test]
+fn no_menu_text_is_under_12_physical_pixels_at_1536_by_864() {
+    for scale in look().ui_scales.iter().copied() {
+        for (name, menu) in screens() {
+            let mut ui = Ui::new(UiConfig {
+                scale,
+                ..UiConfig::default()
+            });
+            let real = UiInput::default();
+            begin_frame(&mut ui, real, (1536, 864), 1.0, true);
+            finish_frame(&mut ui, real, Some(&menu));
+            let smallest = ui.smallest_text_px();
+            assert!(smallest.is_finite(), "{name}: some text is drawn");
+            assert!(smallest >= 12.0, "{name} at {scale}: {smallest} px");
+        }
+    }
+}

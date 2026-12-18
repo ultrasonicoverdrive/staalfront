@@ -29,8 +29,38 @@ use crate::atlas::Atlas;
 use crate::color::{Color, UiConfig};
 use crate::draw::{DrawList, Layer, Texture, Uv};
 use crate::layout::{Anchor, Rect, place, place_physical};
-use crate::skin::{BORDER, Skin};
+use crate::skin::Skin;
 use crate::text::{Font, GlyphCache};
+use crate::theme::{Accent, MaterialKind, Theme};
+
+/// The look of a button (WP11.17a). Every state has a mark besides its colour
+/// (`docs/rules/ui_theme.md`), so no state is told by colour alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonState {
+    /// No mark.
+    Idle,
+    /// The accent bar at the left edge.
+    Hover,
+    /// A wider bar, the label one pixel down.
+    Pressed,
+    /// Four corner brackets and the bar (keyboard focus; WP11.17c gives it keys).
+    Focus,
+    /// Diagonal hatch strokes at the right end.
+    Disabled,
+    /// An underline in the accent (a current choice, a selected tab).
+    Selected,
+}
+
+impl ButtonState {
+    pub const ALL: [ButtonState; 6] = [
+        ButtonState::Idle,
+        ButtonState::Hover,
+        ButtonState::Pressed,
+        ButtonState::Focus,
+        ButtonState::Disabled,
+        ButtonState::Selected,
+    ];
+}
 
 /// The mouse buttons the UI tracks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +135,11 @@ fn widget_id(name: &str) -> u64 {
 
 pub struct Ui {
     pub(crate) cfg: UiConfig,
+    /// The shared look of menus and HUD (`assets/config/ui_theme.ron`).
+    pub(crate) theme: Theme,
+    accent: Accent,
+    /// The smallest text size drawn this frame, physical pixels (WP11.17a pin).
+    smallest_text: f32,
     pub(crate) font: Font,
     pub(crate) atlas: Atlas,
     glyphs: GlyphCache,
@@ -129,9 +164,13 @@ pub struct Ui {
 impl Ui {
     pub fn new(cfg: UiConfig) -> Self {
         let mut atlas = Atlas::default();
-        let skin = Skin::build(&mut atlas);
+        let theme = Theme::embedded();
+        let skin = Skin::build(&mut atlas, &theme);
         Self {
             cfg,
+            theme,
+            accent: Accent::default(),
+            smallest_text: f32::INFINITY,
             font: Font::embedded(),
             atlas,
             glyphs: GlyphCache::default(),
@@ -152,6 +191,33 @@ impl Ui {
 
     pub fn config(&self) -> &UiConfig {
         &self.cfg
+    }
+
+    /// The shared look (WP11.17a).
+    pub fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    /// The faction accent the chrome wears (neutral = ochre).
+    pub fn set_accent(&mut self, accent: Accent) {
+        self.accent = accent;
+    }
+
+    /// The colour of the current accent.
+    pub fn accent_color(&self) -> Color {
+        self.theme.accents.get(self.accent)
+    }
+
+    /// The smallest text size drawn since [`Ui::begin_frame`], physical pixels (infinite when no
+    /// text was drawn). Never under the theme's `min_text_px`.
+    pub fn smallest_text_px(&self) -> f32 {
+        self.smallest_text
+    }
+
+    /// A text size in physical pixels as it is drawn: whole pixels, never under the floor of the
+    /// theme (`type_.min_text_px`, 12 physical pixels), whatever the UI scale.
+    pub fn text_size(&self, px: f32) -> f32 {
+        px.round().max(f32::from(self.theme.type_.min_text_px))
     }
 
     /// Replace the settings (hot reload); takes effect next frame.
@@ -209,6 +275,7 @@ impl Ui {
         self.list.clear();
         self.under.clear();
         self.blockers.clear();
+        self.smallest_text = f32::INFINITY;
         self.input = input;
         self.scale = self.cfg.effective_scale(dpi);
         self.screen = Rect::new(0.0, 0.0, screen.0 as f32, screen.1 as f32);
@@ -297,12 +364,20 @@ impl Ui {
 
     /// The default text size in physical pixels.
     pub fn text_px(&self) -> f32 {
-        (self.cfg.font_size * self.scale).round()
+        self.text_size(self.cfg.font_size * self.scale)
     }
 
-    /// Size of `text` in physical pixels at `px` physical pixels (em size).
+    /// Size of `text` in physical pixels at `px` physical pixels (em size; the floor of
+    /// [`Ui::text_size`] applies).
     pub fn measure_px(&self, text: &str, px: f32) -> (f32, f32) {
-        self.font.measure(text, px.round())
+        self.font.measure(text, self.text_size(px))
+    }
+
+    /// Size of `text` with `tracking` extra physical pixels after every character but the last.
+    pub fn measure_spaced(&self, text: &str, px: f32, tracking: f32) -> (f32, f32) {
+        let (w, h) = self.font.measure(text, self.text_size(px));
+        let gaps = text.chars().count().saturating_sub(1) as f32;
+        (w + gaps * tracking, h)
     }
 
     /// Size of `text` in physical pixels at the default text size.
@@ -330,12 +405,20 @@ impl Ui {
         self.block(rect);
     }
 
-    /// A panel (nine-slice, tinted with the config color) that blocks input.
+    /// A panel (canvas, WP11.17a) that blocks input.
     pub fn panel_rect(&mut self, rect: Rect) {
         self.block(rect);
-        let border = (BORDER * self.scale).round();
-        let skin = self.skin.panel;
-        self.list.nine_slice(&skin, rect, border, self.cfg.panel);
+        self.plate(rect, MaterialKind::Canvas, Color::WHITE);
+    }
+
+    /// A plate of `kind` stretched over `rect` by nine-slice, multiplied by `shade` (white shows
+    /// the material as it is). Does not block input.
+    pub fn plate(&mut self, rect: Rect, kind: MaterialKind, shade: Color) {
+        let border = (f32::from(self.theme.materials.get(kind).border_px) * self.scale)
+            .round()
+            .max(1.0);
+        let skin = self.skin.material(kind);
+        self.list.nine_slice(&skin, rect, border, shade);
     }
 
     /// A panel of `size` (logical px) anchored in the window.
@@ -353,9 +436,30 @@ impl Ui {
     /// Text with its top-left at `(x, y)` physical pixels, `px` physical
     /// pixels tall (em size).
     pub fn text_px_at(&mut self, x: f32, y: f32, text: &str, px: f32, color: Color) {
-        let px = px.round();
+        self.text_spaced_at(x, y, text, px, color, 0.0);
+    }
+
+    /// [`Ui::text_px_at`] with `tracking` extra physical pixels after every character (letter
+    /// spacing, WP11.17a).
+    pub fn text_spaced_at(
+        &mut self,
+        x: f32,
+        y: f32,
+        text: &str,
+        px: f32,
+        color: Color,
+        tracking: f32,
+    ) {
+        let px = self.text_size(px);
+        if !text.trim().is_empty() {
+            self.smallest_text = self.smallest_text.min(px);
+        }
         let (placed, _) = self.font.layout(text, px);
-        for p in placed {
+        for (i, p) in placed.into_iter().enumerate() {
+            let p = crate::text::PlacedChar {
+                x: p.x + i as f32 * tracking,
+                ..p
+            };
             let Some(slot) = self.glyphs.get(&self.font, &mut self.atlas, p.ch, px) else {
                 continue;
             };
@@ -403,6 +507,19 @@ impl Ui {
 
     /// A button. `id` must be unique among this frame's widgets.
     pub fn button(&mut self, id: &str, rect: Rect, label: &str, enabled: bool) -> Response {
+        self.button_ex(id, rect, label, enabled, false)
+    }
+
+    /// A button that may be the current choice (`selected`: the underline of
+    /// [`ButtonState::Selected`] while it is not hovered or pressed).
+    pub fn button_ex(
+        &mut self,
+        id: &str,
+        rect: Rect,
+        label: &str,
+        enabled: bool,
+        selected: bool,
+    ) -> Response {
         let key = widget_id(id);
         self.block(rect);
         let over = self.input.cursor.is_some_and(|(x, y)| rect.contains(x, y));
@@ -424,38 +541,145 @@ impl Ui {
                 resp.pressed = false;
             }
         }
-        let tint = if !enabled {
-            self.cfg.button_disabled
+        let state = if !enabled {
+            ButtonState::Disabled
         } else if resp.pressed {
-            self.cfg.button_pressed
+            ButtonState::Pressed
         } else if resp.hovered {
-            self.cfg.button_hover
+            ButtonState::Hover
+        } else if selected {
+            ButtonState::Selected
         } else {
-            self.cfg.button
+            ButtonState::Idle
         };
-        let border = (BORDER * self.scale).round();
-        let skin = self.skin.button;
-        self.list.nine_slice(&skin, rect, border, tint);
-        let text_color = if enabled {
-            self.cfg.text
+        self.button_look(rect, label, state);
+        resp
+    }
+
+    /// Draws a button in `state` (WP11.17a): the steel plate at the state's shade, the state's
+    /// mark, and the label. Does not block input; [`Ui::button_ex`] is the widget.
+    pub fn button_look(&mut self, rect: Rect, label: &str, state: ButtonState) {
+        let st = self.theme.states.clone();
+        let shade = match state {
+            ButtonState::Idle | ButtonState::Selected => st.idle_shade,
+            ButtonState::Hover | ButtonState::Focus => st.hover_shade,
+            ButtonState::Pressed => st.pressed_shade,
+            ButtonState::Disabled => st.disabled_shade,
+        };
+        self.plate(rect, MaterialKind::Steel, shade);
+        let px1 = |v: u16| (f32::from(v) * self.scale).round().max(1.0);
+        let white = self.skin.white;
+        let accent = self.accent_color();
+        let seam = px1(1);
+        match state {
+            ButtonState::Idle => {}
+            ButtonState::Hover | ButtonState::Pressed | ButtonState::Focus => {
+                let w = if state == ButtonState::Pressed {
+                    px1(st.pressed_bar_px)
+                } else {
+                    px1(st.bar_px)
+                };
+                self.list.rect(
+                    white,
+                    Rect::new(rect.x + seam, rect.y + seam, w, rect.h - 2.0 * seam),
+                    accent,
+                );
+            }
+            ButtonState::Disabled => {
+                let (t, gap) = (px1(st.hatch_px), px1(st.hatch_gap_px));
+                let inset = (t + seam).ceil();
+                let side = (rect.h - 2.0 * inset).max(0.0);
+                let n = f32::from(st.hatch_strokes);
+                let x0 = rect.right() - inset - side - (n - 1.0) * gap;
+                for i in 0..st.hatch_strokes {
+                    let x = x0 + f32::from(i) * gap;
+                    self.list.line(
+                        white,
+                        (x, rect.bottom() - inset),
+                        (x + side, rect.y + inset),
+                        t,
+                        st.hatch,
+                    );
+                }
+            }
+            ButtonState::Selected => {
+                let u = px1(st.underline_px);
+                self.list.rect(
+                    white,
+                    Rect::new(
+                        rect.x + seam,
+                        rect.bottom() - seam - u,
+                        rect.w - 2.0 * seam,
+                        u,
+                    ),
+                    accent,
+                );
+            }
+        }
+        if state == ButtonState::Focus {
+            let (t, len) = (px1(st.bracket_px), px1(st.bracket_len_px));
+            let len = len.min(rect.w * 0.5).min(rect.h * 0.5);
+            for (cx, cy, sx, sy) in [
+                (rect.x, rect.y, 1.0, 1.0),
+                (rect.right(), rect.y, -1.0, 1.0),
+                (rect.x, rect.bottom(), 1.0, -1.0),
+                (rect.right(), rect.bottom(), -1.0, -1.0),
+            ] {
+                let hx = if sx > 0.0 { cx } else { cx - len };
+                let vy = if sy > 0.0 { cy } else { cy - len };
+                let hy = if sy > 0.0 { cy } else { cy - t };
+                let vx = if sx > 0.0 { cx } else { cx - t };
+                self.list.rect(white, Rect::new(hx, hy, len, t), st.bracket);
+                self.list.rect(white, Rect::new(vx, vy, t, len), st.bracket);
+            }
+        }
+        if label.is_empty() {
+            return;
+        }
+        let text = &self.theme.text;
+        let color = if state == ButtonState::Disabled {
+            text.disabled
+        } else if state == ButtonState::Idle || state == ButtonState::Selected {
+            let a = u16::from(text.label.3) * u16::from(text.label_idle_pct) / 100;
+            text.label.with_alpha(a as u8)
         } else {
-            self.cfg.text_disabled
+            text.label
         };
-        let (tw, th) = self.measure(label);
-        let nudge = if resp.pressed {
+        let px = self.text_px();
+        let (text, tracking) = self.fit_label(label, px, rect.w);
+        let (tw, th) = self.measure_spaced(&text, px, tracking);
+        let nudge = if state == ButtonState::Pressed {
             self.scale.round().max(1.0)
         } else {
             0.0
         };
-        let px = self.text_px();
-        self.text_px_at(
+        self.text_spaced_at(
             (rect.x + (rect.w - tw) * 0.5).round(),
             (rect.y + (rect.h - th) * 0.5).round() + nudge,
-            label,
+            &text,
             px,
-            text_color,
+            color,
+            tracking,
         );
-        resp
+    }
+
+    /// The label as the theme draws it on a plate `width` wide: upper case with letter spacing; when
+    /// that does not fit, upper case without spacing; when that does not fit either, as written.
+    pub fn fit_label(&self, label: &str, px: f32, width: f32) -> (String, f32) {
+        let ty = &self.theme.type_;
+        let room = width - 2.0 * (f32::from(ty.label_pad_px) * self.scale).round();
+        if !ty.label_upper {
+            return (label.to_owned(), 0.0);
+        }
+        let upper = label.to_uppercase();
+        let tracking = (self.text_size(px) * f32::from(ty.label_tracking_pct) / 100.0).round();
+        if self.measure_spaced(&upper, px, tracking).0 <= room {
+            return (upper, tracking);
+        }
+        if self.measure_px(&upper, px).0 <= room {
+            return (upper, 0.0);
+        }
+        (label.to_owned(), 0.0)
     }
 
     /// An invisible interactive area that blocks input and tracks a left
@@ -769,5 +993,133 @@ mod tests {
         assert_eq!(widget_id("a"), widget_id("a"));
         assert_ne!(widget_id("a"), widget_id("b"));
         assert_ne!(widget_id(""), widget_id("a"));
+    }
+
+    /// The quads of a draw list as corner positions (rounded), sorted: the shapes, without colour.
+    fn shapes(list: &DrawList) -> Vec<[i32; 8]> {
+        let mut out: Vec<[i32; 8]> = list
+            .vertices
+            .chunks_exact(4)
+            .map(|q| {
+                let mut a = [0; 8];
+                for (i, v) in q.iter().enumerate() {
+                    a[2 * i] = (v.pos[0] * 4.0).round() as i32;
+                    a[2 * i + 1] = (v.pos[1] * 4.0).round() as i32;
+                }
+                a
+            })
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
+    /// WP11.17a: every button state differs from every other in its shapes, not only in colour
+    /// (a colour-blind player, or a grey screenshot, still tells them apart).
+    #[test]
+    fn every_button_state_has_a_mark_besides_its_colour() {
+        let looks: Vec<(ButtonState, Vec<[i32; 8]>)> = ButtonState::ALL
+            .iter()
+            .map(|&state| {
+                let mut ui = Ui::new(UiConfig::default());
+                ui.begin_frame(UiInput::default(), SCREEN, 1.0);
+                ui.button_look(Rect::new(100.0, 100.0, 300.0, 40.0), "Settings", state);
+                (state, shapes(ui.draw_list()))
+            })
+            .collect();
+        for (i, (a, sa)) in looks.iter().enumerate() {
+            for (b, sb) in &looks[i + 1..] {
+                assert_ne!(sa, sb, "{a:?} and {b:?} differ only in colour");
+            }
+        }
+        // And the widget picks the state's look: a disabled button draws the hatch.
+        let mut ui = Ui::new(UiConfig::default());
+        ui.begin_frame(UiInput::default(), SCREEN, 1.0);
+        ui.button("b", Rect::new(100.0, 100.0, 300.0, 40.0), "Settings", false);
+        let disabled = looks
+            .iter()
+            .find(|(s, _)| *s == ButtonState::Disabled)
+            .unwrap();
+        assert_eq!(shapes(ui.draw_list()), disabled.1);
+        ui.begin_frame(UiInput::default(), SCREEN, 1.0);
+        ui.button_ex(
+            "b",
+            Rect::new(100.0, 100.0, 300.0, 40.0),
+            "Settings",
+            true,
+            true,
+        );
+        let selected = looks
+            .iter()
+            .find(|(s, _)| *s == ButtonState::Selected)
+            .unwrap();
+        assert_eq!(shapes(ui.draw_list()), selected.1);
+    }
+
+    /// WP11.17a: a state's look stays inside the button (no mark spills over a neighbour).
+    #[test]
+    fn every_state_mark_stays_inside_the_button() {
+        let rect = Rect::new(100.0, 100.0, 300.0, 40.0);
+        for state in ButtonState::ALL {
+            let mut ui = Ui::new(UiConfig::default());
+            ui.begin_frame(UiInput::default(), SCREEN, 1.0);
+            ui.button_look(rect, "Settings", state);
+            for v in &ui.draw_list().vertices {
+                let (x, y) = (v.pos[0], v.pos[1]);
+                assert!(
+                    x >= rect.x - 1.0 && x <= rect.right() + 1.0,
+                    "{state:?}: x {x}"
+                );
+                assert!(
+                    y >= rect.y - 1.0 && y <= rect.bottom() + 1.0,
+                    "{state:?}: y {y}"
+                );
+            }
+        }
+    }
+
+    /// WP11.17a: no text is drawn under 12 physical pixels, at any UI scale.
+    #[test]
+    fn no_text_is_drawn_under_the_floor_at_any_scale() {
+        for scale in [0.5_f32, 0.75, 1.0, 1.25, 2.0] {
+            let mut ui = Ui::new(UiConfig {
+                scale,
+                ..UiConfig::default()
+            });
+            ui.begin_frame(UiInput::default(), SCREEN, 1.0);
+            ui.text_px_at(0.0, 0.0, "tiny", 8.0 * scale, Color::WHITE);
+            let r = ui.panel(Anchor::Center, (0.0, 0.0), (200.0, 40.0));
+            ui.text_in(r, Anchor::Left, (4.0, 0.0), "body", Color::WHITE);
+            ui.button("b", Rect::new(0.0, 100.0, 120.0, 30.0), "Go", true);
+            assert!(
+                ui.smallest_text_px() >= 12.0,
+                "scale {scale}: {}",
+                ui.smallest_text_px()
+            );
+            assert!(ui.text_px() >= 12.0);
+            assert_eq!(ui.measure_px("tiny", 6.0), ui.measure_px("tiny", 12.0));
+        }
+        assert_eq!(Theme::embedded().type_.min_text_px, 12);
+    }
+
+    /// WP11.17a: labels are upper case and spaced while they fit, plain when they do not.
+    #[test]
+    fn a_label_is_spaced_upper_case_while_it_fits() {
+        let ui = Ui::new(UiConfig::default());
+        let (text, tracking) = ui.fit_label("Load game", 14.0, 300.0);
+        assert_eq!(text, "LOAD GAME");
+        assert_eq!(tracking, 1.0, "6 % of 14 px, rounded");
+        let (text, tracking) = ui.fit_label("Match against the computer", 14.0, 120.0);
+        assert_eq!(tracking, 0.0);
+        assert_eq!(text, "Match against the computer", "too wide even unspaced");
+    }
+
+    /// WP11.17a: the atlas is 1024 texels wide; a fresh UI (white texel and the four materials)
+    /// starts at 1024 x 128, 512 KiB.
+    #[test]
+    fn the_atlas_is_1024_wide_and_a_fresh_ui_takes_512_kib() {
+        let ui = Ui::new(UiConfig::default());
+        assert_eq!(crate::atlas::WIDTH, 1024);
+        assert_eq!((ui.atlas().width(), ui.atlas().height()), (1024, 128));
+        assert_eq!(ui.atlas().pixels().len(), 512 * 1024);
     }
 }

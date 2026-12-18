@@ -717,9 +717,9 @@ mod tests {
         assert_eq!(
             (p.title, p.notice, p.hint),
             (
-                (236, 240, 246, 255),
-                (255, 200, 110, 255),
-                (170, 178, 190, 255)
+                (232, 228, 214, 255),
+                (220, 170, 70, 255),
+                (196, 192, 176, 255)
             )
         );
         assert_eq!((l.button.width_px, l.button.height_px), (300, 38));
@@ -737,7 +737,7 @@ mod tests {
         assert_eq!(k.fixed_key, "Esc");
         assert_eq!(
             (l.selected.ring_px, l.selected.ring),
-            (2, (240, 200, 90, 255))
+            (2, (198, 150, 62, 255))
         );
         assert_eq!(l.swatch.size_px, 14);
         let r = &l.result_buttons;

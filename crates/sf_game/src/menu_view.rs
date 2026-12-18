@@ -374,7 +374,7 @@ fn control(
     }
     let plain = c.swatches.is_empty();
     let label = if plain { c.text.as_str() } else { "" };
-    let response = ui.button(id, rect, label, c.enabled);
+    let response = ui.button_ex(id, rect, label, c.enabled, c.selected);
     if response.clicked && c.enabled {
         *clicked = Some(c.item);
     }
@@ -403,9 +403,9 @@ fn control(
         let text_px = ui.text_px();
         let (_, th) = ui.measure(&c.text);
         let text_color = if c.enabled {
-            ui.config().text
+            ui.theme().text.label
         } else {
-            ui.config().text_disabled
+            ui.theme().text.disabled
         };
         ui.text_px_at(
             x + gap,
@@ -443,14 +443,25 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
     );
     ui.panel_rect(p);
 
+    // The title in upper case with the theme's heading spacing (WP11.17a); as written when that
+    // does not fit the panel.
     let title_px = f32::from(look.panel.title_px) * scale;
-    let (tw, th) = ui.measure_px(&model.title, title_px);
-    ui.text_px_at(
-        lay.title.x + (lay.title.w - tw) * 0.5,
-        lay.title.y + (lay.title.h - th) * 0.5,
-        &model.title,
+    let tracking =
+        (ui.text_size(title_px) * f32::from(ui.theme().type_.heading_tracking_pct) / 100.0).round();
+    let upper = model.title.to_uppercase();
+    let (title, tracking) = if ui.measure_spaced(&upper, title_px, tracking).0 <= lay.title.w {
+        (upper, tracking)
+    } else {
+        (model.title.clone(), 0.0)
+    };
+    let (tw, th) = ui.measure_spaced(&title, title_px, tracking);
+    ui.text_spaced_at(
+        (lay.title.x + (lay.title.w - tw) * 0.5).round(),
+        (lay.title.y + (lay.title.h - th) * 0.5).round(),
+        &title,
         title_px,
         color(look.panel.title),
+        tracking,
     );
 
     let mut n = 0;
@@ -497,7 +508,7 @@ pub fn frame(ui: &mut Ui, model: &Model, look: &MenuLook) -> Option<Item> {
                     placed.label.y + ((placed.label.h - th) * 0.5).round(),
                     label,
                     text_px,
-                    ui.config().text,
+                    ui.theme().text.body,
                 );
                 for (rect, c) in placed
                     .controls
