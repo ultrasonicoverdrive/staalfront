@@ -27,6 +27,10 @@ pub enum ArchKind {
     Hessian,
     /// Hessian without the camouflage blotches: the sandbags.
     Sacking,
+    /// Board-formed concrete (WP11.12l-1).
+    Concrete,
+    /// Riveted steel plate (WP11.12l-1).
+    Plate,
 }
 
 impl ArchKind {
@@ -41,6 +45,8 @@ impl ArchKind {
             "canvas" => Self::Canvas,
             "hessian" => Self::Hessian,
             "sacking" => Self::Sacking,
+            "concrete" => Self::Concrete,
+            "plate" => Self::Plate,
             _ => return None,
         })
     }
@@ -262,6 +268,25 @@ pub fn surface(
             if u.rem_euclid(v.panel_mm) < v.seam_mm {
                 c = mul(c, 1000 - v.seam_depth);
             }
+            // Folds (WP11.12l-1): a height field of long soft ridges; its slope lights one flank and shades the other,
+            // its low parts are creases. Both numbers 0 leaves the cloth flat.
+            if v.fold_height > 0 || v.fold_depth > 0 {
+                let h = |du: i32| {
+                    fbm(
+                        [u + du, s, 0],
+                        [v.fold_cell, v.fold_len, 1],
+                        2,
+                        seed.wrapping_add(48),
+                    )
+                };
+                let d = (v.fold_cell / 3).max(1);
+                let slope = h(d) - h(-d);
+                c = mul(c, 1000 + slope * v.fold_height / 512);
+                c = mul(
+                    c,
+                    1000 - (1000 - eased(h(0), 300, 600)) * v.fold_depth / 1000,
+                );
+            }
             // The sun bleaches what faces up; mud splashes the foot.
             if n[1] > 0 {
                 c = mix(c, [255, 250, 235], n[1] * v.fade_depth / 1000);
@@ -270,6 +295,74 @@ pub fn surface(
                 c,
                 rgb(v.dirt),
                 (1000 - ramp(p[1], 0, v.dirt_mm)) * v.dirt_depth / 1000,
+            )
+        }
+        ArchKind::Concrete => {
+            let k = &l.concrete;
+            let (pc, pr) = (u.div_euclid(k.panel_mm), s.div_euclid(k.lift_mm));
+            let mut c = mul(base, 1000 + (cell_hash(pc, pr) - 500) * k.panel_depth / 500);
+            let cloud = nz(sq(k.tone_cell), 3, 49);
+            c = mul(c, 1000 + (cloud - 512) * k.tone_depth / 512);
+            // Rain runs down the face and leaves dark streaks.
+            let streak = on_face(k.streak_cell, k.streak_len, 2, 50);
+            c = mul(c, 1000 - eased(streak, 560, 800) * k.streak_depth / 1000);
+            // Aggregate specks.
+            let speck = nz(sq(k.speck_cell), 1, 51);
+            c = mul(
+                c,
+                1000 - eased(speck, k.speck_from, k.speck_from + 60) * k.speck_depth / 1000,
+            );
+            // Tie holes on a grid inside every panel.
+            let (tu, ts) = (
+                u.rem_euclid(k.tie_pitch_mm) - k.tie_pitch_mm / 2,
+                s.rem_euclid(k.tie_pitch_mm) - k.tie_pitch_mm / 2,
+            );
+            let r = k.tie_mm / 2;
+            if tu * tu + ts * ts < r * r {
+                c = mul(c, 1000 - k.tie_depth);
+            }
+            // The joints between panels and pour lifts.
+            if u.rem_euclid(k.panel_mm) < k.joint_mm || s.rem_euclid(k.lift_mm) < k.joint_mm {
+                c = mul(c, 1000 - k.joint_depth);
+            }
+            mul(
+                c,
+                1000 - (1000 - ramp(p[1], 0, k.damp_mm)) * k.damp_depth / 1000,
+            )
+        }
+        ArchKind::Plate => {
+            let q = &l.plate;
+            let (pc, pr) = (u.div_euclid(q.plate_w), s.div_euclid(q.plate_h));
+            let mut c = mul(base, 1000 + (cell_hash(pc, pr) - 500) * q.tone_depth / 500);
+            let patch = nz(sq(q.rust_cell), 3, 52);
+            c = mix(
+                c,
+                rgb(q.rust_colour),
+                eased(patch, q.rust_from, q.rust_from + 110) * q.rust_depth / 1000,
+            );
+            let worn = nz(sq(q.wear_cell), 2, 53);
+            c = mix(
+                c,
+                rgb(q.wear_colour),
+                eased(worn, q.wear_from, q.wear_from + 80) * q.wear_depth / 1000,
+            );
+            let streak = on_face(q.streak_cell, q.streak_len, 2, 54);
+            c = mul(c, 1000 - eased(streak, 560, 800) * q.streak_depth / 1000);
+            // Rivets in a row inside every seam (the pitch along the seam, the row `rivet_off_mm` in from it).
+            let (fu, fs) = (u.rem_euclid(q.plate_w), s.rem_euclid(q.plate_h));
+            let r = q.rivet_mm / 2;
+            let along = |t: i32| (t.rem_euclid(q.rivet_pitch_mm) - q.rivet_pitch_mm / 2).abs();
+            let rivet_v = (fu - q.rivet_off_mm).abs().pow(2) + along(s).pow(2) < r * r;
+            let rivet_h = (fs - q.rivet_off_mm).abs().pow(2) + along(u).pow(2) < r * r;
+            if rivet_v || rivet_h {
+                c = mul(c, 1000 + q.rivet_depth / 2);
+            }
+            if fu < q.seam_mm || fs < q.seam_mm {
+                c = mul(c, 1000 - q.seam_depth);
+            }
+            mul(
+                c,
+                1000 - (1000 - ramp(p[1], 0, q.dirt_mm)) * q.dirt_depth / 1000,
             )
         }
         ArchKind::Hessian | ArchKind::Sacking => {

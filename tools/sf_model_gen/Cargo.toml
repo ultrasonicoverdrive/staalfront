@@ -31,6 +31,9 @@ sf_cutscene = { path = "../../crates/sf_cutscene" }
 # The tests judge every generated file with the same checker and engine loader the game uses.
 sf_asset_check = { path = "../sf_asset_check" }
 sf_render = { path = "../../crates/sf_render" }
+# The team-colour test reads the light and grade presets with the game's own loaders (workspace crate, already
+# in the lockfile through sf_render).
+sf_data = { path = "../../crates/sf_data" }
 
 # Integration tests (WP0.12, docs/conventions.md section 10). Two shared programs, `fast` (tier fast) and `pins` (tier long, flag pin),
 # each a `tests/<program>/main.rs` with one `mod` line per file; a test file that asserts on wall-clock

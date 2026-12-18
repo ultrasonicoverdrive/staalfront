@@ -4852,7 +4852,34 @@ Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
   long and low.
 ### WP11.12f note (16-12-2026)
 * **`tools/sf_fx_gen` (WP11.12f, branch `wp/11.12f-fx-gen`).** A generator for the effect textures later engine packages need, written to `assets/fx`: a ground decal atlas (3 aprons, 3 scorch marks, 5 craters, a tiling track strip; 1024 x 1024 RGBA8 sRGB, straight alpha, colour bled into the transparent texels), three smoke flipbooks (smoke puff, ground dust, explosion burst; 8 x 8 frames, RGB = baked normal, A = density) and `fx_manifest.ron` (names, rectangles, world sizes in mm, frame grids). All numbers are in `assets/config/fx_gen.ron`. Own integer noise, no floats; every output pinned by length and FNV-1a, 20 tests in `tools/sf_fx_gen/tests/fx.rs`. How to run, channel layout and what WP11.11e / 11.11f must do: `docs/pipeline/fx_gen.md`. Nothing in the game loads the files yet and no existing pin moved. Gaps: judged on contact sheets only (`docs/screenshots/wp11.12f`), not in the engine; value-noise clouds are soft blobs; the PNG pins depend on the `png` encoder version.
+### WP11.12l-0: the state harness of the v6 player structures (17-12-2026)
+* **What.** `tools/sf_model_gen/src/v6/structures/`: a structure is a recipe (level, wear 0/1/2, bare) returning body,
+  team candidates, `fx_`/`light_` anchors and scars; the harness derives finished, foundation (slab or earthwork),
+  scaffolding, damaged, heavily damaged and the ruin (API only); cut walls are capped; soot is painted per texel into
+  the state's own triangles; the finished model and its four states are painted into one shared image (props painter,
+  with a new `team` surface that paints the team mask, a texel shade hook and ambient occlusion per file). Numbers in `assets/design/structures_v6.ron`, rules in `docs/rules/structures_v6.md`.
+* **Tested** on a probe house (`probe.rs`, not part of the set) by `tools/sf_model_gen/tests/structures_v6.rs`: team
+  share in 100-300 per mille for every state and level, no team panel over 1200 mm, no state richer than the finished
+  model, footprint kept, cut and cap heights, lights, soot, shared image byte-identical twice, engine loader and asset
+  checker (warnings only, pinned). Pictures: `docs/screenshots/wp11.12l-0/`.
+* **Gaps.** No structure of the set yet (`files()` empty, 11.12l-2..4); whether the engine shares five identical
+  embedded images is not measured; the checker's texel mask share is per file on the shared image.
 
+### WP11.12l-2: the Meridian construction center (17-12-2026)
+* **What.** First real player structure on the l0/l1 harness: `v6/structures/construction_center.rs` and the reusable
+  pieces `pieces.rs` (gantry, mast, dish, tank, machine); five files in `assets/set_v6/` named by `unit_defs.ron` and
+  `models.ron`. Harness: `Built.roof_level/volumes/ground`, AO by the geometry all sharing files have, charts apart for
+  coincident triangles and per owner. Rules, measured numbers and gaps: `docs/rules/structures_v6.md`. Tests:
+  `tools/sf_model_gen/tests/structures_center.rs`, `crates/sf_render/tests/structure_upload.rs`.
+* Five states upload one 2048 image (measured). 22.3 MB of glb. Look gaps are listed in the rules file, not closed.
+* Look round: muted team colour (band 50-150, aim 90; banner, roof tarps, awning bay, thin edge lines; foundation one
+  marker), jagged heavy break inside the shells only (yard uncut), porch, bricks, sandbags, missing tiles, awning,
+  worn earth edges, generator and tank detail, equal ground extent of the five files. 23.1 MB of glb.
+
+### WP11.12l-1: cloth pieces, canvas folds, concrete and plate layers (17-12-2026)
+* **What.** `v6/structures/cloth.rs`: `spans`, `draped_stack`, `canvas_hut`, `flap`; painter: `canvas.fold_*`, new layers
+  `concrete` and `plate`; Veyran materials; soot reach/char re-tuned; the sweep defects of l0 (A2, A3, A4). Rules:
+  `docs/rules/structures_v6.md`. Tests: `tools/sf_model_gen/tests/structures_cloth.rs`, `structures_v6.rs`.
 
 ### WP11.11h notes: normal maps, roughness and metal (17-12-2026)
 Status: built, in review (stacked on WP11.11g). Rules, the glb convention, mutations, measured cost and gaps are in `docs/rules/surface_look.md`.
@@ -5052,3 +5079,18 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
 * **Picker.** `--check` fails on a `#[test]` in a program's `main.rs` (it was in no unit, so no row or flag
   covered it), and a `mod` line inside a block comment or under `#[cfg(any())]` no longer counts as reaching a
   file. Five picker tests, each caught by a mutation of the rule it pins.
+### WP11.12l-6 note: the structures' look round (18-12-2026)
+
+* **What changed.** Worn, muted team paint on the seven Meridian structures (`team.paint` in
+  `structures_v6.ron`), fallen team boards on two heaps per shell, power plant / radar / ore silo / refinery look fixes,
+  chimney anchors renamed `fx_chimney_*` so the damage smoke takes the structure's own `fx_smoke*` anchor. All 42
+  structure files regenerated; no other model moved (`pins::props_v6`, `pins::vehicles`, render goldens).
+* **Measured (fix round).** Checker top-down team share, LOD0/1/2: power plant 5.36 / 5.70 / 4.66 %, radar 4.97 /
+  5.32 / 5.79 % (each one level under the checker's 5 %, so both are on the `team-mask-top` list; pinned), the other
+  five 5.1 to 8.5 %. Team-colour dE (closest of 12 pairs, graded, texel mean): sun-lit roof 14.41 / 10.67 / 11.68 /
+  10.94, in shadow 11.79 / 8.66 / 10.28 / 8.57, upright out of the sun 8.57 / 5.81 / 6.53 / 4.53 (neutral / day /
+  overcast / dusk); pinned in `fast::structures_v6`. The ore silo's chute reaches its high end whole (2740 mm near
+  it) and is down when fallen (1296 mm near it, top 1695 mm).
+* **Left.** Under the graded day, overcast and dusk the team dE misses 12 (roof) and 10.5 (shadow); the heavy factory
+  and barracks carry little team colour; work anchors on foundations and `fx_fire_crusher` on every refinery state
+  (X3); the structures' repo growth. Rules: `docs/rules/structures_v6.md` ("Look round on the set").
