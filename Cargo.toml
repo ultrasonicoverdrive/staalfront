@@ -44,6 +44,17 @@ unsafe_code = "forbid"
 # overflow-checks stay at their dev defaults (on).
 [profile.dev]
 opt-level = 1
+# WP0.11: line tables only (file and line in backtraces and panics, no variable info). Less to
+# write and link per test binary; no test inspects backtraces. Numbers in the WP0.11 PR.
+debug = "line-tables-only"
+
+# WP0.11: every non-workspace crate at opt-level 2 without debug info. Dependencies are built
+# once per target dir, and wgpu/naga/image run faster in every test. The more specific
+# `opt-level = 3` blocks below still win. Debug assertions and overflow checks stay on.
+# This used to be passed as `--config` flags per builder slot; now every build uses it.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
 
 # The model generator bakes ambient occlusion by ray casting (WP11.6a); unoptimised it takes
 # minutes per run, and its pin test runs it in every `cargo test`.
