@@ -39,7 +39,8 @@ Each material has its own seed; the same seed gives the same bytes on every mach
 against the formula by `the_linear_table_is_the_formula`), not a float power at run time. The texels hold **linear light**: the UI shader multiplies the vertex colour by the texel as it is (glyphs are coverage), so a
 plate drawn white shows its sRGB colours on the game's sRGB target and a grey vertex colour darkens it for a state.
 The atlas is **1024 texels wide** (was 512); a fresh UI (white texel and the four materials) is 1024 x 128 = 512 KiB of
-VRAM, and the game-like frame of `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` stays at that size.
+VRAM. Since WP11.17g the game reserves 1024 x 1024 (4 MiB) and the minimap image lives in it (section "One atlas, one
+draw").
 `sf_cutscene` uses the same `atlas::WIDTH` for its text atlas, so that atlas is 1024 wide as well (twice the bytes per
 row of its height; no cutscene test pins it).
 
@@ -147,10 +148,48 @@ picture (about 1.4:1 on yellow; 11.17h replaces the pictures).
 
 ## Draw calls
 
-The restyle adds quads, not textures: everything new samples the one atlas. The UI of a game-like frame (world layer, top
-bar, buttons in each state, a panel column, the minimap with dots and its view frame, a menu panel with buttons over it)
-is **4 draw calls before and after** (`ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned`, measured on the base
-with the same test).
+The restyle added quads, not textures: everything new samples the one atlas. The UI of a game-like frame (world layer,
+top bar, buttons in each state, a panel column, the minimap with dots and its view frame, a menu panel with buttons over
+it) was 4 draw calls before and after WP11.17a; since WP11.17g it is **1** (next section).
+
+## One atlas, one draw (WP11.17g)
+
+* **One atlas.** Everything the UI shows lives in the one RGBA8 atlas, 1024 texels wide: glyphs of both faces, the white
+  texel and the four materials, the cursors, the build pictures (WP11.17h) and the minimap image. The game gives it
+  1024 rows up front (`Hud::new`, `ATLAS_ROWS`; 4 MiB of VRAM) and takes the minimap's slot first, so the atlas never
+  grows during a match and its texture is made once (`hud::tests::the_game_ui_reserves_1024_square`;
+  `gpu::hud_draw_calls` runs 200 more frames with fog updates and checks 1024 x 1024 and no dropped glyph). A fresh `Ui`
+  (cutscenes, unit tests) still starts at 1024 x 128 and grows by doubling up to 2048. A change of the UI scale packs
+  every glyph again at the new size and the packer never frees: after several scale changes the 1024 rows can be passed
+  (the atlas then grows, which is correct but makes the texture again). Not new; the "no growth" pin is for one scale.
+* **The mode per vertex.** A vertex carries `mode` (`Texture::mode`: 0 coverage for glyphs and skin, 1 colour for the
+  cursors, the build pictures and the minimap image; pinned by `draw::tests::coverage_and_colour_quads_share_one_batch`).
+  The atlas is bound once with two views: binding 0 plain, binding 2 the sRGB view on an sRGB target (the plain view on
+  any other). The fragment shader samples both and keeps one by the mode, so the hardware decodes a colour picture
+  before filtering exactly as the second bind group did before; no quad starts a batch.
+* **One range.** `UiRenderer::render` writes the world layer's vertices, then the panels', and moves the panels'
+  indices past the world layer's vertices while copying: one `draw_indexed`, the world layer still under the panels
+  (`ui_screenshot::the_world_layer_is_drawn_under_the_panels`).
+* **The minimap in a slot.** `Ui::reserve_minimap(side)` takes `(side + 2)` square once; `Ui::set_minimap_image` writes
+  the image into it with its edge texels repeated one texel outwards, which gives at the image's border what
+  clamp-to-edge gave on a texture of its own (`minimap::tests::the_slot_repeats_the_image_edge`). Another image that
+  fits reuses the slot. `Ui::minimap` draws it as a colour quad with the slot's origin added to `Minimap::uv`; nothing
+  while the image written last has another size. There is no minimap texture any more (`UiRenderer::set_minimap` and
+  `minimap_textures_created` are gone).
+* **Partial upload.** `Atlas::write` overwrites a rectangle and logs it; the atlas keeps the last 32 changes
+  (`atlas::CHANGE_LOG`). A renderer uploads only the rectangles after the revision it holds, or the whole image when
+  the log does not reach back that far or the atlas grew; any number of renderers on one `Ui` stay right
+  (`ui_screenshot::a_small_change_uploads_only_its_rectangle`). A fog or ore update of the minimap uploads its slot,
+  258 x 258 texels (`minimap_textures::many_fog_updates_allocate_nothing_and_upload_only_the_slot`).
+* **Pins.** Exactly 1 draw call for the game's own frame with the pause menu over it, built through `Hud::frame_from`
+  (the body of `Hud::frame`) and drawn by `Hud::draw_to_image` (`gpu::hud_draw_calls`); 1 for the synthetic game frame
+  (`ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned`, 4 before), the minimap scene and the world-layer
+  scene. The egui debug panels (F1) are their own pass and not counted.
+* **Tiling guards.** A tiled plate whose corners shrank under one pixel stretches instead, and no axis repeats more than
+  `draw::MAX_TILE_CELLS` (160) cells: the cell size follows the corners, which shrink with the shorter side, so a thin
+  plate made hundreds of quads (300 x 1 px: about 555) and a near-zero one thousands
+  (`draw::tests::a_thin_or_huge_tiled_plate_keeps_its_quads_bounded`). Shipped plates are not affected (the 33-quad
+  plate of the tiling test is unchanged). A nine-slice no longer allocates: its spans are an iterator.
 
 ## Tests and mutations
 
@@ -162,7 +201,10 @@ with the same test).
 | material bytes from the seed | `theme::tests::a_material_is_the_same_bytes_for_the_same_seed_and_others_for_another`, `the_material_bytes_are_pinned` | steel seed 1701 to 1702 |
 | every theme number | `theme::tests::the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers`, `bad_numbers_are_refused` | any value changed |
 | atlas width and VRAM | `ui::tests::the_atlas_is_1024_wide_and_a_fresh_ui_takes_512_kib`, `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` | `atlas::WIDTH` back to 512 |
-| draw calls | `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` (4) | not run as a mutation; the count was measured on the base with the same test (4) |
+| draw calls | `gpu::hud_draw_calls` (the game's frame, 1), `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` (1; 4 before WP11.17g) | MUT_DRAW |
+| partial upload | `ui_screenshot::a_small_change_uploads_only_its_rectangle`, `minimap_textures::many_fog_updates_allocate_nothing_and_upload_only_the_slot`, `atlas::tests::the_log_lists_changes_since_a_revision_and_gives_up_when_it_is_too_old` | MUT_UPLOAD |
+| minimap slot edge | `minimap::tests::the_slot_repeats_the_image_edge` | MUT_EDGE |
+| tiling guards | `draw::tests::a_thin_or_huge_tiled_plate_keeps_its_quads_bounded` | MUT_TILE |
 | label under the loop sign | `sidebar_view::tests::the_loop_sign_never_covers_the_label_of_its_picture` | `label_rect` without the `.max(area.y)` |
 | what gives way (fix round) | `sidebar_view::tests::no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale`, `menu_view::tests::every_text_stays_inside_the_panel_at_every_offered_scale`, `ui::tests::a_label_is_spaced_upper_case_while_it_fits` | the label drawn even when it does not fit its picture: fails at UI scale 0.75 |
 | one source of truth (fix round) | `menu_look::tests::the_menu_colours_are_the_theme_s`, `sidebar_view::tests::the_sidebar_colours_are_the_theme_s_and_readable` | `menu_look.ron` `hint` (128, 128, 128); `sidebar.ron` `text_dim` (110, 110, 100) |

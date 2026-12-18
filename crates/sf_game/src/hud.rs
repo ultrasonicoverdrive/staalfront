@@ -27,6 +27,11 @@ use crate::menu::{Item, Menu};
 
 /// Longest side of the baked minimap image in pixels.
 const MINIMAP_BAKE_SIDE: u32 = 256;
+/// Rows the game's UI atlas is given up front (WP11.17g): with the fixed width 1024 a square of
+/// 4 MiB that holds the glyphs, the skin, the cursors, both factions' build pictures and the
+/// minimap's slot. An engine constant (a texture size, not a look); pinned by
+/// `the_game_ui_reserves_1024_square`.
+const ATLAS_ROWS: u32 = 1024;
 /// Margin to the window edges and the minimap size, logical pixels.
 const EDGE: f32 = 6.0;
 const MINIMAP_SIZE: f32 = 200.0;
@@ -202,8 +207,13 @@ fn ui_input(ctx: &Context) -> UiInput {
 impl Hud {
     pub fn new(assets: &Path) -> Self {
         let base_config = load_config(assets);
+        let mut ui = Ui::new(base_config.clone());
+        // One 1024 x 1024 atlas for the whole HUD from the start (WP11.17g), the minimap's slot
+        // taken first: the atlas never grows during a match, so its texture is made once.
+        ui.reserve_atlas_height(ATLAS_ROWS);
+        ui.reserve_minimap(MINIMAP_BAKE_SIDE);
         Self {
-            ui: Ui::new(base_config.clone()),
+            ui,
             gpu: None,
             minimap: None,
             show_dots: true,
@@ -234,7 +244,7 @@ impl Hud {
     /// [`Hud::set_sidebar_pictures`] with the asset root `assets` (asked for only when a faction's
     /// pictures are read). Returns the error to report: on the first failed read of a faction only,
     /// later calls for it choose the coloured tiles without reading again.
-    fn set_sidebar_pictures_from(
+    pub fn set_sidebar_pictures_from(
         &mut self,
         assets: impl FnOnce() -> std::path::PathBuf,
         faction: sf_data::units::Faction,
@@ -318,11 +328,8 @@ impl Hud {
     /// Bake the minimap again, for another map (a new scene, WP11.5a).
     pub fn rebake_minimap(&mut self, renderer: &Renderer, map: &Map) {
         if self.gpu.is_some() {
-            let gpu = renderer.gpu();
             let minimap = Minimap::bake(map, MINIMAP_BAKE_SIDE);
-            if let Some(ui_gpu) = &mut self.gpu {
-                ui_gpu.set_minimap(&gpu.device, &gpu.queue, minimap.image());
-            }
+            self.set_minimap_image(&minimap);
             self.minimap = Some(minimap);
         } else {
             self.attach(renderer, map);
@@ -337,21 +344,31 @@ impl Hud {
     /// Create the GPU side and bake the minimap of `map`.
     pub fn attach(&mut self, renderer: &Renderer, map: &Map) {
         let gpu = &renderer.gpu();
-        let mut ui_gpu = UiRenderer::new(&gpu.device, renderer.color_format());
+        let ui_gpu = UiRenderer::new(&gpu.device, renderer.color_format());
         let minimap = Minimap::bake(map, MINIMAP_BAKE_SIDE);
-        ui_gpu.set_minimap(&gpu.device, &gpu.queue, minimap.image());
+        self.set_minimap_image(&minimap);
         self.gpu = Some(ui_gpu);
         self.minimap = Some(minimap);
+    }
+
+    /// Write the minimap image into its atlas slot (WP11.17g: the renderer uploads only that slot;
+    /// there is no minimap texture). A full atlas is said once on the error stream; the minimap
+    /// then shows only its bed, the dots and the frame.
+    fn set_minimap_image(&mut self, minimap: &Minimap) {
+        if !self.ui.set_minimap_image(minimap.image()) {
+            eprintln!("sf_game: the UI atlas has no room for the minimap image");
+        }
     }
 
     /// Repaint single cells of the minimap (the ore a cell still holds, WP7.1) and upload the
     /// image again if any pixel changed.
     pub fn paint_minimap(&mut self, renderer: &Renderer, map: &Map, cells: &[(u32, u32, [u8; 3])]) {
-        if let (Some(minimap), Some(ui_gpu)) = (&mut self.minimap, &mut self.gpu)
+        let _ = renderer; // Kept for the call sites; the upload happens in `Hud::draw` (WP11.17g).
+        if let (Some(minimap), Some(_)) = (&mut self.minimap, &self.gpu)
             && minimap.paint_cells(map, cells) > 0
+            && !self.ui.set_minimap_image(minimap.image())
         {
-            let gpu = renderer.gpu();
-            ui_gpu.set_minimap(&gpu.device, &gpu.queue, minimap.image());
+            eprintln!("sf_game: the UI atlas has no room for the minimap image");
         }
     }
 
@@ -363,11 +380,12 @@ impl Hud {
         map: &Map,
         fog: Option<(&[u8], sf_ui::MinimapFog)>,
     ) {
-        if let (Some(minimap), Some(ui_gpu)) = (&mut self.minimap, &mut self.gpu)
+        let _ = renderer; // Kept for the call sites; the upload happens in `Hud::draw` (WP11.17g).
+        if let (Some(minimap), Some(_)) = (&mut self.minimap, &self.gpu)
             && minimap.set_fog(map, fog)
+            && !self.ui.set_minimap_image(minimap.image())
         {
-            let gpu = renderer.gpu();
-            ui_gpu.set_minimap(&gpu.device, &gpu.queue, minimap.image());
+            eprintln!("sf_game: the UI atlas has no room for the minimap image");
         }
     }
 
@@ -385,19 +403,41 @@ impl Hud {
         menu: Option<&Menu>,
     ) {
         let size = ctx.size();
-        let real = ui_input(ctx);
-        let ui = &mut self.ui;
-        // With a menu open the game's panels are built blind (the input they get sees nothing).
-        let input = crate::menu_view::begin_frame(
-            ui,
-            real,
+        self.frame_from(
+            ui_input(ctx),
             (size.width, size.height),
             ctx.scale_factor(),
-            menu.is_some(),
+            camera,
+            snap,
+            ghosts,
+            stats,
+            menu,
         );
+    }
+
+    /// [`Hud::frame`] from the window's pointer input, size (physical pixels) and scale factor
+    /// instead of the engine's context (WP11.17g: the full-frame draw-call test builds the game's
+    /// own frame with it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn frame_from(
+        &mut self,
+        real: UiInput,
+        window: (u32, u32),
+        scale_factor: f64,
+        camera: &mut Camera,
+        snap: &SimSnapshot,
+        ghosts: &crate::fog_view::GhostBook,
+        stats: HudStats,
+        menu: Option<&Menu>,
+    ) {
+        let (width, height) = window;
+        let ui = &mut self.ui;
+        // With a menu open the game's panels are built blind (the input they get sees nothing).
+        let input =
+            crate::menu_view::begin_frame(ui, real, (width, height), scale_factor, menu.is_some());
 
         // Top bar: a label and a button.
-        let bar_width = top_bar_width(size.width as f32, ui.scale(), stats.sidebar.is_some());
+        let bar_width = top_bar_width(width as f32, ui.scale(), stats.sidebar.is_some());
         let bar = ui.panel(Anchor::Top, (0.0, EDGE), (bar_width, 32.0));
         let text = ui.theme().text.body;
         ui.text_in(
@@ -502,7 +542,7 @@ impl Hud {
                 (MINIMAP_SIZE, MINIMAP_SIZE),
             );
             let map = minimap.map_size();
-            let fov = fov_polygon(camera, (size.width as f32, size.height as f32), map);
+            let fov = fov_polygon(camera, (width as f32, height as f32), map);
             let palette = &self.dots;
             let ghost_dot = crate::fog_view::shipped_look().ghost_dot;
             let ghost_dot = Color(ghost_dot.0, ghost_dot.1, ghost_dot.2, 255);
@@ -630,6 +670,40 @@ impl Hud {
     /// which clears the list; call it last, before [`Hud::draw`].
     pub fn draw_cursor(&mut self, set: &sf_ui::CursorSet, index: usize, at: (f32, f32)) {
         self.ui.draw_cursor(set, index, at);
+    }
+
+    /// The UI's draw calls in the last [`Hud::draw`] (WP11.17g: 1 whatever the HUD shows).
+    pub fn ui_draw_calls(&self) -> u32 {
+        self.gpu.as_ref().map_or(0, UiRenderer::draw_calls)
+    }
+
+    /// Texels of the UI atlas uploaded by the last [`Hud::draw`] (WP11.17g: the changed rectangles).
+    pub fn ui_uploaded_texels(&self) -> u64 {
+        self.gpu.as_ref().map_or(0, UiRenderer::uploaded_texels)
+    }
+
+    /// The UI's atlas (tests read its size and dump it).
+    pub fn ui_atlas(&self) -> &sf_ui::Atlas {
+        self.ui.atlas()
+    }
+
+    /// Glyphs the UI's atlas had no room for (should stay 0).
+    pub fn ui_dropped_glyphs(&self) -> u32 {
+        self.ui.dropped_glyphs()
+    }
+
+    /// [`Hud::draw`] into an image (a headless renderer; the screenshot tests).
+    pub fn draw_to_image(
+        &mut self,
+        renderer: &mut Renderer,
+    ) -> Result<sf_render::image::Rgba8, RenderError> {
+        match &mut self.gpu {
+            Some(gpu) => {
+                let ui = &mut self.ui;
+                renderer.render_to_image_with(|target| gpu.render(target, ui))
+            }
+            None => renderer.render_to_image_with(|_| {}),
+        }
     }
 
     /// Render the scene and the UI on top.
@@ -800,12 +874,22 @@ mod tests {
         let input = UiInput::default();
         hud.ui.begin_frame(input, (1280, 720), 1.0);
         hud.draw_panels(&input, stats);
-        let list = hud.ui.draw_list();
-        list.batches
-            .iter()
-            .filter(|b| b.texture == sf_ui::Texture::Sprites)
-            .map(|b| (b.end - b.start) as usize / 6)
-            .sum()
+        hud.ui.draw_list().quads_with(sf_ui::Texture::Sprites)
+    }
+
+    /// WP11.17g: the game's UI atlas is 1024 x 1024 from the start, with the minimap's slot taken
+    /// before anything else, so it never grows (and its texture is never made again) in a match.
+    #[test]
+    fn the_game_ui_reserves_1024_square() {
+        assert_eq!(ATLAS_ROWS, 1024);
+        let hud = Hud::new(&assets());
+        let atlas = hud.ui.atlas();
+        assert_eq!((atlas.width(), atlas.height()), (1024, 1024));
+        let slot = hud.ui.minimap_slot().expect("the minimap's slot is taken");
+        assert_eq!(
+            (slot.w, slot.h),
+            (MINIMAP_BAKE_SIDE + 2, MINIMAP_BAKE_SIDE + 2)
+        );
     }
 
     /// WP11.17h fix round: the pictures the runner chooses with `set_sidebar_pictures` reach the

@@ -165,6 +165,12 @@ pub struct Ui {
     /// The display face for titles and headings (fix round of WP11.17a).
     display: Font,
     pub(crate) atlas: Atlas,
+    /// The minimap image's room in the atlas (WP11.17g), with a one-texel edge on every side.
+    pub(crate) minimap_slot: Option<crate::atlas::AtlasRect>,
+    /// Size of the image written into the slot last; `None` until one is.
+    pub(crate) minimap_size: Option<(u32, u32)>,
+    /// The slot's texels being assembled (kept to spare the allocation of a fog update).
+    pub(crate) minimap_scratch: Vec<u8>,
     glyphs: GlyphCache,
     pub(crate) skin: Skin,
     pub(crate) list: DrawList,
@@ -198,6 +204,9 @@ impl Ui {
             font: Font::embedded(),
             display: Font::of(Face::Display),
             atlas,
+            minimap_slot: None,
+            minimap_size: None,
+            minimap_scratch: Vec::new(),
             glyphs: GlyphCache::default(),
             skin,
             list: DrawList::default(),
@@ -291,6 +300,12 @@ impl Ui {
 
     pub fn atlas_mut(&mut self) -> &mut Atlas {
         &mut self.atlas
+    }
+
+    /// Make the atlas `height` rows high now (WP11.17g: the game reserves 1024 x 1024 so the atlas
+    /// never grows, and its texture is never made again, during a match).
+    pub fn reserve_atlas_height(&mut self, height: u32) {
+        self.atlas.reserve_height(height);
     }
 
     /// Glyphs the atlas had no room for (should stay 0).
@@ -564,7 +579,7 @@ impl Ui {
         rect
     }
 
-    /// Any textured quad (the minimap image).
+    /// Any textured quad.
     pub(crate) fn image(&mut self, texture: Texture, rect: Rect, uv: Uv, color: Color) {
         self.list.quad(texture, rect, uv, color);
     }

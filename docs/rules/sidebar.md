@@ -262,8 +262,9 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
   team colour.
 * **Layering and draw calls.** The items are drawn in three passes: the tiles (back, and the coloured tile of an item
   without a picture), then all pictures (one run of the sprite texture), then what lies over them (count badge, loop
-  sign, strip, bar, chosen ring, hover). The pictures add two batches to the frame, not two per item (pinned in the same
-  test).
+  sign, strip, bar, chosen ring, hover). Since WP11.17g a picture costs no batch (the colour mode is per vertex, the
+  whole UI is one draw call, `ui_theme.md`); the passes keep the painter's order (one run of pictures, pinned in the
+  same test).
 * **Stale pictures.** A picture is stale when its model, an image the model names, `recipe.ron`, the light preset, the
   crop of its role or (infantry) its glyph changed after it was made, when a file's bytes are not those the generator
   wrote, or when a file lies in the folder that no picture names; `sf_asset_check --pictures assets` (and its test)
@@ -280,7 +281,8 @@ The sidebar costs the simulation nothing: it reads the snapshot. On the main thr
 the entities of the snapshot (`Situation::read`), builds the items of one tab and a few hundred quads on the UI.
 `crates/sf_game/tests/sidebar_cost.rs` bounds the quads (`the_number_of_quads_is_bounded_and_does_not_grow_with_the_world`:
 the same quad count with 0 and with 5,000 extra entities) and has an `--ignored` timing; the numbers are in
-`docs/progress.md`.
+`docs/progress.md`. The sidebar's quads go into the one draw call of the whole UI (WP11.17g); the vertex is 24 bytes
+(was 20: the colour mode), and a nine-slice plate builds its quads without allocating.
 
 ## Not done, on purpose
 

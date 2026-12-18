@@ -1,6 +1,8 @@
 //! What harvesting costs the picture of the ore (WP7.2), the gap WP7.1 left open: the ore the
 //! harvesters take changes the fill level of cells, and every change the picture shows is an upload
-//! of the minimap (`UiRenderer::set_minimap` makes a new texture and bind group each time).
+//! of the minimap (since WP11.17g: `Ui::set_minimap_image` writes the image into its atlas slot and
+//! the next render uploads that slot, 258 x 258 texels; before WP1.16a each upload also made a
+//! texture and a bind group).
 //!
 //! `harvesting_makes_few_uploads` counts, for a world with `N` harvesters over a few minutes of
 //! game time, in how many ticks some cell crossed a level (each such tick is one upload in the
@@ -147,25 +149,52 @@ fn measure_minimap_upload() {
             ticks / 20
         );
     }
-    let r = Renderer::headless(960, 540, &GpuOptions::software())
+    let mut r = Renderer::headless(960, 540, &GpuOptions::software())
         .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
     println!("adapter: {}", r.adapter_summary());
     let minimap = Minimap::bake(&map, 256);
     let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
-    // Warm up, then time a few hundred uploads.
+    let mut ui = sf_ui::Ui::new(sf_ui::UiConfig::default());
+    ui.reserve_atlas_height(1024);
+    // One frame of an empty UI, with or without writing the minimap image first; returns the texels
+    // the frame uploaded.
+    let mut frame = |r: &mut Renderer, write: bool| {
+        if write {
+            assert!(ui.set_minimap_image(minimap.image()));
+        }
+        ui.begin_frame(sf_ui::UiInput::default(), (960, 540), 1.0);
+        ui.end_frame();
+        r.render_with(|t| ur.render(t, &mut ui)).expect("render");
+        ur.uploaded_texels()
+    };
+    let wait = |r: &Renderer| {
+        let _ = r.gpu().device.poll(sf_render::wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+    };
+    // Warm up, then time a few hundred frames with an upload and as many without.
     for _ in 0..20 {
-        ur.set_minimap(&r.gpu().device, &r.gpu().queue, minimap.image());
+        frame(&mut r, true);
     }
     let n = 400;
-    let started = Instant::now();
-    for _ in 0..n {
-        ur.set_minimap(&r.gpu().device, &r.gpu().queue, minimap.image());
+    let mut texels = 0;
+    let mut times = [0.0_f64; 2];
+    for (i, write) in [true, false].into_iter().enumerate() {
+        wait(&r);
+        let started = Instant::now();
+        for _ in 0..n {
+            texels = texels.max(frame(&mut r, write));
+        }
+        wait(&r);
+        times[i] = started.elapsed().as_secs_f64() * 1e6 / f64::from(n);
     }
-    // Make the queue finish what it was given.
-    let _ = r.gpu().device.poll(sf_render::wgpu::PollType::Wait {
-        submission_index: None,
-        timeout: None,
-    });
-    let per = started.elapsed().as_secs_f64() * 1e6 / f64::from(n);
-    println!("one set_minimap (256 x 256 image): {per:.1} microseconds");
+    println!(
+        "one minimap upload (256 x 256 image, {texels} texels into the atlas slot): a frame with it \
+         {:.1} microseconds, without it {:.1}, so about {:.1} for the upload",
+        times[0],
+        times[1],
+        times[0] - times[1]
+    );
+    assert_eq!(texels, 258 * 258);
 }

@@ -19,11 +19,11 @@
 //! slightly smaller than 1 px per cell in a 200 px panel, where a one-cell
 //! road is still a visible line). A map larger than the requested side is
 //! sampled down. Baking is a few milliseconds for 256 x 256 cells and happens
-//! once, when the map is set; the result is uploaded as a texture by
-//! `UiRenderer::set_minimap`. The terrain is static, so there is no update
-//! rate and the per-frame cost is the same one textured quad as before: call
-//! [`Minimap::bake`] and `set_minimap` again when the terrain changes (terrain
-//! edits, later). A GPU top-down render of the real terrain pass was rejected:
+//! once, when the map is set; the result is written into a slot of the UI
+//! atlas by [`Ui::set_minimap_image`] (WP11.17g; before that it was a texture
+//! of its own), and the renderer uploads only that slot. The per-frame cost
+//! is one textured quad: call [`Minimap::bake`] and `set_minimap_image` again
+//! when the terrain, the fog or the ore changes. A GPU top-down render of the real terrain pass was rejected:
 //! it would tie the minimap to the terrain chunks and LOD of WP1.8 and cost a
 //! depth buffer and a second scene pass for an image that never changes.
 //!
@@ -233,7 +233,7 @@ impl Minimap {
 
     /// Repaint single cells (WP7.1: the ore a cell still holds): each `(x, y, colour)` sets the
     /// pixels that show cell `(x, y)` to `colour` under the same relief shade the bake used.
-    /// The image has to be uploaded again afterwards (`UiRenderer::set_minimap`). Returns the
+    /// The image has to be written again afterwards ([`Ui::set_minimap_image`]). Returns the
     /// number of cells whose pixels changed.
     pub fn paint_cells(&mut self, map: &Map, cells: &[(u32, u32, [u8; 3])]) -> usize {
         let (cw, ch) = map.size_in_cells();
@@ -590,6 +590,68 @@ pub fn clip_to_rect(polygon: &[(f32, f32)], size: (f32, f32)) -> Vec<(f32, f32)>
 }
 
 impl Ui {
+    /// Room in the atlas for a minimap image of at most `side` x `side` texels (WP11.17g), taken
+    /// once: every later image that fits reuses it (the packer cannot free). The slot has a
+    /// one-texel edge on every side, which [`Ui::set_minimap_image`] fills with the image's own
+    /// edge texels, so bilinear sampling at the image's border gives what clamp-to-edge gave on
+    /// the texture of its own. Returns `false` when the atlas has no room.
+    pub fn reserve_minimap(&mut self, side: u32) -> bool {
+        if self
+            .minimap_slot
+            .is_some_and(|s| s.w >= side + 2 && s.h >= side + 2)
+        {
+            return true;
+        }
+        match self.atlas.alloc(side + 2, side + 2) {
+            Some(slot) => {
+                self.minimap_slot = Some(slot);
+                self.minimap_size = None;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The minimap's atlas slot (with its one-texel edge), once reserved.
+    pub fn minimap_slot(&self) -> Option<crate::atlas::AtlasRect> {
+        self.minimap_slot
+    }
+
+    /// Write the minimap image into its atlas slot (reserving one first if there is none, or it is
+    /// too small), with its edge texels repeated one texel outwards. Only the slot's rectangle is
+    /// uploaded by the renderer. Returns `false` when the atlas has no room.
+    pub fn set_minimap_image(&mut self, image: &MinimapImage) -> bool {
+        let (w, h) = (image.width, image.height);
+        if !self.reserve_minimap(w.max(h)) {
+            return false;
+        }
+        let Some(slot) = self.minimap_slot else {
+            return false;
+        };
+        let (ew, eh) = (w + 2, h + 2);
+        let buf = &mut self.minimap_scratch;
+        buf.clear();
+        buf.reserve((ew * eh * 4) as usize);
+        for y in 0..eh {
+            let sy = y.saturating_sub(1).min(h.saturating_sub(1));
+            let row = &image.rgba[(sy * w * 4) as usize..((sy + 1) * w * 4) as usize];
+            buf.extend_from_slice(&row[0..4]);
+            buf.extend_from_slice(row);
+            buf.extend_from_slice(&row[row.len() - 4..]);
+        }
+        let rect = crate::atlas::AtlasRect {
+            x: slot.x,
+            y: slot.y,
+            w: ew,
+            h: eh,
+        };
+        let pixels = std::mem::take(&mut self.minimap_scratch);
+        self.atlas.write(rect, &pixels);
+        self.minimap_scratch = pixels;
+        self.minimap_size = Some((w, h));
+        true
+    }
+
     /// Draw the minimap in `frame` (physical pixels) and handle its input.
     ///
     /// * `fov`: the camera's field of view on the map from [`fov_polygon`]
@@ -612,7 +674,16 @@ impl Ui {
         self.plate(frame, crate::theme::MaterialKind::Recess, Color::WHITE);
         let geom = MinimapGeometry::new(frame.inset(border), minimap.map_size);
         let content = geom.content();
-        self.image(Texture::Minimap, content, minimap.uv(), Color::WHITE);
+        // The image from its atlas slot, read as colour like the cursors (WP11.17g); nothing when
+        // the image written last is not this minimap's size (not written yet).
+        if let (Some(slot), Some(size)) = (self.minimap_slot, self.minimap_size)
+            && size == (minimap.image.width, minimap.image.height)
+        {
+            let (ox, oy) = ((slot.x + 1) as f32, (slot.y + 1) as f32);
+            let uv = minimap.uv();
+            let uv = [uv[0] + ox, uv[1] + oy, uv[2] + ox, uv[3] + oy];
+            self.image(Texture::Sprites, content, uv, Color::WHITE);
+        }
 
         let dot = self.scale().round().max(1.0) * 2.0;
         for ((x, z), color) in units {
@@ -1328,6 +1399,7 @@ mod tests {
             // Click in the middle of the last cell.
             let click_world = ((lx.0 + lx.1) * 0.5, (lz.0 + lz.1) * 0.5);
             let mut ui = Ui::new(UiConfig::default());
+            assert!(ui.set_minimap_image(minimap.image()));
             // Where would the click be: draw once to learn the quad.
             ui.begin_frame(UiInput::default(), SCREEN, 1.0);
             ui.minimap(&minimap, "m", frame, None, []);
@@ -1467,17 +1539,17 @@ mod tests {
         }
     }
 
+    /// The image's quad (the only colour quad of the list), its UV taken back to the image's own
+    /// texels (the slot's origin and edge subtracted).
     fn minimap_quad(ui: &Ui) -> DrawnQuad {
         let list = ui.draw_list();
-        let batch = list
-            .batches
-            .iter()
-            .find(|b| b.texture == Tex::Minimap)
-            .expect("the minimap image is drawn");
-        let vs: Vec<_> = list.indices[batch.start as usize..batch.end as usize]
-            .iter()
-            .map(|&i| list.vertices[i as usize])
+        let quads: Vec<usize> = (0..list.quad_count())
+            .filter(|&i| list.quad_vertices(i)[0].texture() == Tex::Sprites)
             .collect();
+        assert_eq!(quads.len(), 1, "the minimap image is drawn once");
+        let vs = list.quad_vertices(quads[0]);
+        let slot = ui.minimap_slot.expect("a slot");
+        let (ox, oy) = ((slot.x + 1) as f32, (slot.y + 1) as f32);
         let min = |f: fn(&crate::draw::Vertex) -> f32| vs.iter().map(f).fold(f32::MAX, f32::min);
         let max = |f: fn(&crate::draw::Vertex) -> f32| vs.iter().map(f).fold(f32::MIN, f32::max);
         DrawnQuad {
@@ -1488,11 +1560,70 @@ mod tests {
                 max(|v| v.pos[1]),
             ],
             uv: [
-                min(|v| v.uv[0]),
-                min(|v| v.uv[1]),
-                max(|v| v.uv[0]),
-                max(|v| v.uv[1]),
+                min(|v| v.uv[0]) - ox,
+                min(|v| v.uv[1]) - oy,
+                max(|v| v.uv[0]) - ox,
+                max(|v| v.uv[1]) - oy,
             ],
         }
+    }
+
+    /// WP11.17g: the minimap image lives in an atlas slot with its edge texels repeated one texel
+    /// outwards (what clamp-to-edge gave on a texture of its own); a second image of the same size
+    /// or smaller reuses the slot, and only the slot's rectangle is logged for upload.
+    #[test]
+    fn the_slot_repeats_the_image_edge() {
+        let (w, h) = (3_u32, 2_u32);
+        let rgba: Vec<u8> = (0..w * h)
+            .flat_map(|i| [i as u8 * 10, 100 + i as u8, 200, 255])
+            .collect();
+        let image = MinimapImage {
+            width: w,
+            height: h,
+            rgba: rgba.clone(),
+        };
+        let mut ui = Ui::new(UiConfig::default());
+        assert!(ui.reserve_minimap(4));
+        let slot = ui.minimap_slot.unwrap();
+        assert_eq!((slot.w, slot.h), (6, 6));
+        let held = ui.atlas().revision();
+        assert!(ui.set_minimap_image(&image));
+        let atlas = ui.atlas();
+        let at = |x: i32, y: i32| {
+            // Image texel (x, y), clamped like clamp-to-edge.
+            let (cx, cy) = (
+                x.clamp(0, w as i32 - 1) as u32,
+                y.clamp(0, h as i32 - 1) as u32,
+            );
+            let i = ((cy * w + cx) * 4) as usize;
+            [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
+        };
+        for y in -1..=h as i32 {
+            for x in -1..=w as i32 {
+                let tx = (slot.x as i32 + 1 + x) as u32;
+                let ty = (slot.y as i32 + 1 + y) as u32;
+                assert_eq!(atlas.texel(tx, ty), at(x, y), "({x}, {y})");
+            }
+        }
+        let changed: Vec<_> = atlas.changes_since(held).unwrap().collect();
+        assert_eq!(
+            changed,
+            vec![crate::atlas::AtlasRect {
+                x: slot.x,
+                y: slot.y,
+                w: w + 2,
+                h: h + 2
+            }]
+        );
+        // Another image that fits takes the same slot; one that does not takes a new one.
+        assert!(ui.set_minimap_image(&image));
+        assert_eq!(ui.minimap_slot, Some(slot));
+        let big = MinimapImage {
+            width: 8,
+            height: 8,
+            rgba: vec![9; 8 * 8 * 4],
+        };
+        assert!(ui.set_minimap_image(&big));
+        assert_ne!(ui.minimap_slot, Some(slot));
     }
 }

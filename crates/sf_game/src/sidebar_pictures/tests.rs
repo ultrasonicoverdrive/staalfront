@@ -156,7 +156,9 @@ struct Shot {
     texts: Vec<Rect>,
     /// Per shown item: its kind, its tile and its picture well.
     tiles: Vec<(Kind, Rect, Rect)>,
-    batches: Vec<Texture>,
+    /// The runs of quads of one texture mode, in drawing order (WP11.17g: a run no longer costs a
+    /// batch; the runs still show the painter's order of the three passes).
+    runs: Vec<Texture>,
     /// The vertex colours of the quads drawn from the sprites, one per quad.
     sprite_colors: Vec<[u8; 4]>,
     items: usize,
@@ -210,14 +212,16 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
     let list = ui.draw_list();
     let mut sprite_colors = Vec::new();
     let mut colors = Vec::new();
-    for b in &list.batches {
-        for q in (b.start..b.end).step_by(6) {
-            let v = list.indices[q as usize] as usize;
-            if b.texture == Texture::Sprites {
-                sprite_colors.push(list.vertices[v].color);
-            } else {
-                colors.push(list.vertices[v].color);
-            }
+    let mut runs: Vec<Texture> = Vec::new();
+    for q in 0..list.quad_count() {
+        let v = list.quad_vertices(q)[0];
+        if v.texture() == Texture::Sprites {
+            sprite_colors.push(v.color);
+        } else {
+            colors.push(v.color);
+        }
+        if runs.last() != Some(&v.texture()) {
+            runs.push(v.texture());
         }
     }
     let labels = model.items[..items]
@@ -235,7 +239,7 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
         colors,
         texts,
         tiles,
-        batches: list.batches.iter().map(|b| b.texture).collect(),
+        runs,
         sprite_colors,
         items,
         labels,
@@ -244,8 +248,8 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
 
 /// With the pictures, each item's well shows its picture and its tinted mask (two quads) instead of
 /// the coloured tile; the short name moves from the well to the strip (fix round), so no label is
-/// drawn over a picture. The pictures cost two batches in all (one run of sprites between the tiles
-/// and what lies over them), not two per item.
+/// drawn over a picture. The pictures are one run of sprites between the tiles and what lies over
+/// them (they cost no draw call of their own since WP11.17g; before it each run was a batch).
 #[test]
 fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
     let mut ui = Ui::new(UiConfig::default());
@@ -266,13 +270,9 @@ fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
     // (each label fits there whole at this size, so as many glyphs).
     assert!(without.labels > 0);
     assert_eq!(with.quads, without.quads - n + 2 * n);
-    let sprite_runs = with
-        .batches
-        .iter()
-        .filter(|t| **t == Texture::Sprites)
-        .count();
-    assert_eq!(sprite_runs, 1, "{:?}", with.batches);
-    assert_eq!(with.batches.len(), without.batches.len() + 2);
+    let sprite_runs = with.runs.iter().filter(|t| **t == Texture::Sprites).count();
+    assert_eq!(sprite_runs, 1, "{:?}", with.runs);
+    assert_eq!(with.runs.len(), without.runs.len() + 2);
 }
 
 fn meets(a: Rect, b: Rect) -> bool {

@@ -1,5 +1,7 @@
-//! The wgpu side of the UI: one pipeline, the atlas texture, the minimap
-//! texture, and a pass recorded on top of the finished scene.
+//! The wgpu side of the UI: one pipeline, the atlas texture, and a pass
+//! recorded on top of the finished scene with **one draw call** (WP11.17g):
+//! the world layer and the panels in one index range, every quad reading the
+//! one atlas either as coverage or as sRGB colour by its vertex mode.
 //!
 //! Usage per frame (see `sf_game`): build the UI with [`crate::Ui`], then
 //! `renderer.render_with(|target| ui_renderer.render(target, &mut ui))`.
@@ -8,16 +10,15 @@ use bytemuck::{Pod, Zeroable};
 use sf_render::FrameTarget;
 use sf_render::wgpu::{self, util::DeviceExt};
 
-use crate::atlas::WIDTH as ATLAS_WIDTH;
-use crate::draw::{Texture, Vertex};
-use crate::minimap::MinimapImage;
+use crate::atlas::{AtlasRect, WIDTH as ATLAS_WIDTH};
+use crate::draw::Vertex;
 use crate::ui::Ui;
 
 /// The UI shader, embedded at build time.
 pub const EMBEDDED_SHADER: &str = include_str!("../../../assets/shaders/ui.wgsl");
 
-const VERTEX_ATTRS: [wgpu::VertexAttribute; 3] =
-    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4];
+const VERTEX_ATTRS: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Unorm8x4, 3 => Uint8x4];
 
 /// Mirrors `Screen` in `ui.wgsl`.
 #[repr(C)]
@@ -28,14 +29,12 @@ struct ScreenUniform {
     _pad: f32,
 }
 
-/// A texture with its bind group.
+/// The atlas texture with its bind group: the plain view (binding 0, coverage) and the view the
+/// colour pictures are read through (binding 2: sRGB on an sRGB target, so the hardware decodes
+/// before filtering exactly as a texture of its own did; the plain view again on any other target).
 struct Bound {
     texture: wgpu::Texture,
     bind_group: wgpu::BindGroup,
-    /// The same texture read as sRGB colour ([`Texture::Sprites`]); only the
-    /// atlas has one, and only for an sRGB target (any other target takes the
-    /// texels as they are, which is what the plain bind group gives).
-    colour_group: Option<wgpu::BindGroup>,
 }
 
 /// Draws a [`Ui`] into a frame.
@@ -49,8 +48,12 @@ pub struct UiRenderer {
     atlas: Option<Bound>,
     atlas_height: u32,
     atlas_revision: u64,
-    minimap: Option<Bound>,
-    textures_created: u64,
+    /// Texels written to the atlas texture by the last [`UiRenderer::render`].
+    uploaded_texels: u64,
+    /// Rectangles to upload this frame (kept to spare the allocation).
+    upload: Vec<AtlasRect>,
+    /// The panels' indices moved past the world layer's vertices (kept to spare the allocation).
+    merged: Vec<u32>,
     vertices: wgpu::Buffer,
     vertex_capacity: u64,
     indices: wgpu::Buffer,
@@ -106,6 +109,16 @@ impl UiRenderer {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
             ],
@@ -185,8 +198,9 @@ impl UiRenderer {
             atlas: None,
             atlas_height: 0,
             atlas_revision: u64::MAX,
-            minimap: None,
-            textures_created: 0,
+            uploaded_texels: 0,
+            upload: Vec::new(),
+            merged: Vec::new(),
             vertices: buffer(device, wgpu::BufferUsages::VERTEX, 4096),
             vertex_capacity: 4096,
             indices: buffer(device, wgpu::BufferUsages::INDEX, 4096),
@@ -195,123 +209,63 @@ impl UiRenderer {
         }
     }
 
-    /// Textures the minimap upload has created so far (a new picture size makes one; an update of the
-    /// same size makes none).
-    pub fn minimap_textures_created(&self) -> u64 {
-        self.textures_created
-    }
-
-    /// Draw calls of the last [`UiRenderer::render`] (one per texture batch).
+    /// Draw calls of the last [`UiRenderer::render`]: 1 when anything was drawn (WP11.17g), else 0.
     pub fn draw_calls(&self) -> u32 {
         self.draw_calls
     }
 
-    fn bound(
-        &self,
-        device: &wgpu::Device,
-        label: &str,
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-        colour_view: bool,
-    ) -> Bound {
-        // The atlas is data in `Rgba8Unorm`; a second, sRGB view of it lets the
-        // colour pictures of the cursors be decoded by the hardware.
-        let srgb_view = [wgpu::TextureFormat::Rgba8UnormSrgb];
-        let view_formats: &[wgpu::TextureFormat] = if colour_view { &srgb_view } else { &[] };
+    /// Texels written to the atlas texture by the last [`UiRenderer::render`]: the rectangles that
+    /// changed since the frame before, or the whole atlas when it grew or fell behind the log.
+    pub fn uploaded_texels(&self) -> u64 {
+        self.uploaded_texels
+    }
+
+    fn bound(&self, device: &wgpu::Device, height: u32) -> Bound {
+        // The atlas is data in `Rgba8Unorm`; a second, sRGB view of it lets the colour pictures
+        // (cursors, build pictures, the minimap image) be decoded by the hardware.
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
+            label: Some("ui atlas"),
             size: wgpu::Extent3d {
-                width,
+                width: ATLAS_WIDTH,
                 height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format,
+            format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats,
+            view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
         });
-        let group = |view: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout: &self.texture_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            })
-        };
-        let bind_group = group(&texture.create_view(&wgpu::TextureViewDescriptor::default()));
-        let colour_group = (colour_view && self.srgb).then(|| {
-            group(&texture.create_view(&wgpu::TextureViewDescriptor {
+        let plain = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let colour = self.srgb.then(|| {
+            texture.create_view(&wgpu::TextureViewDescriptor {
                 format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
                 ..Default::default()
-            }))
+            })
+        });
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ui atlas"),
+            layout: &self.texture_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&plain),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(colour.as_ref().unwrap_or(&plain)),
+                },
+            ],
         });
         Bound {
             texture,
             bind_group,
-            colour_group,
         }
-    }
-
-    /// Upload the baked terrain image shown by [`Ui::minimap`]. Call again
-    /// when the map changes.
-    pub fn set_minimap(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        image: &MinimapImage,
-    ) {
-        let format = if self.srgb {
-            wgpu::TextureFormat::Rgba8UnormSrgb
-        } else {
-            wgpu::TextureFormat::Rgba8Unorm
-        };
-        // The fog changes the picture about 20 times a second in play: the texture and its bind group
-        // stay when the size does, only the pixels are written again (WP1.16a). The format follows
-        // `self.srgb`, which never changes after the renderer is made.
-        let reuse = self.minimap.take().filter(|b| {
-            let size = b.texture.size();
-            (size.width, size.height) == (image.width, image.height) && b.texture.format() == format
-        });
-        let bound = match reuse {
-            Some(bound) => bound,
-            None => {
-                self.textures_created += 1;
-                self.bound(
-                    device,
-                    "ui minimap",
-                    image.width,
-                    image.height,
-                    format,
-                    false,
-                )
-            }
-        };
-        queue.write_texture(
-            bound.texture.as_image_copy(),
-            &image.rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(image.width * 4),
-                rows_per_image: Some(image.height),
-            },
-            wgpu::Extent3d {
-                width: image.width,
-                height: image.height,
-                depth_or_array_layers: 1,
-            },
-        );
-        self.minimap = Some(bound);
     }
 
     /// Record the UI pass on top of the frame's colour target.
@@ -327,56 +281,83 @@ impl UiRenderer {
             }),
         );
 
-        // Bring the atlas texture up to date: recreate it when the atlas grew,
-        // re-upload it when glyphs were added since the last frame.
-        let atlas_height = ui.atlas().height();
+        // Bring the atlas texture up to date: recreate it when the atlas grew, then upload what
+        // changed since the revision this renderer holds: the logged rectangles, or the whole
+        // image when the log does not reach back that far (WP11.17g).
+        let atlas = ui.atlas();
+        let atlas_height = atlas.height();
         if self.atlas.is_none() || self.atlas_height != atlas_height {
-            self.atlas = Some(self.bound(
-                device,
-                "ui atlas",
-                ATLAS_WIDTH,
-                atlas_height,
-                wgpu::TextureFormat::Rgba8Unorm,
-                true,
-            ));
+            self.atlas = Some(self.bound(device, atlas_height));
             self.atlas_height = atlas_height;
             self.atlas_revision = u64::MAX;
         }
-        if self.atlas_revision != ui.atlas().revision()
-            && let Some(atlas) = &self.atlas
+        self.uploaded_texels = 0;
+        if self.atlas_revision != atlas.revision()
+            && let Some(bound) = &self.atlas
         {
-            queue.write_texture(
-                atlas.texture.as_image_copy(),
-                ui.atlas().pixels(),
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(ATLAS_WIDTH * 4),
-                    rows_per_image: Some(atlas_height),
-                },
-                wgpu::Extent3d {
-                    width: ATLAS_WIDTH,
-                    height: atlas_height,
-                    depth_or_array_layers: 1,
-                },
-            );
-            self.atlas_revision = ui.atlas().revision();
+            self.upload.clear();
+            let whole = AtlasRect {
+                x: 0,
+                y: 0,
+                w: ATLAS_WIDTH,
+                h: atlas_height,
+            };
+            match atlas.changes_since(self.atlas_revision) {
+                Some(changes) => {
+                    for rect in changes {
+                        if !self.upload.contains(&rect) {
+                            self.upload.push(rect);
+                        }
+                    }
+                }
+                None => self.upload.push(whole),
+            }
+            for rect in &self.upload {
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &bound.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: rect.x,
+                            y: rect.y,
+                            z: 0,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    atlas.pixels(),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: u64::from((rect.y * ATLAS_WIDTH + rect.x) * 4),
+                        bytes_per_row: Some(ATLAS_WIDTH * 4),
+                        rows_per_image: Some(rect.h),
+                    },
+                    wgpu::Extent3d {
+                        width: rect.w,
+                        height: rect.h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                self.uploaded_texels += u64::from(rect.w) * u64::from(rect.h);
+            }
+            self.atlas_revision = atlas.revision();
         }
 
         self.draw_calls = 0;
-        // The world layer (under the panels) and the panels share one vertex
-        // buffer and one index buffer: the world layer first, the panels
-        // after it, drawn with a base vertex so their indices need no
-        // rewriting.
+        // The world layer (under the panels) and the panels are one range: the world layer's
+        // vertices first, the panels' after them, and the panels' indices moved past the world
+        // layer's vertices while they are copied. One draw call, painter's order kept.
         let (under, list) = (ui.underlay(), ui.draw_list());
         if list.is_empty() && under.is_empty() {
             return;
         }
+        let shift = under.vertices.len() as u32;
+        self.merged.clear();
+        self.merged.extend_from_slice(&under.indices);
+        self.merged.extend(list.indices.iter().map(|i| i + shift));
         let under_vbytes: &[u8] = bytemuck::cast_slice(&under.vertices);
-        let under_ibytes: &[u8] = bytemuck::cast_slice(&under.indices);
         let list_vbytes: &[u8] = bytemuck::cast_slice(&list.vertices);
-        let list_ibytes: &[u8] = bytemuck::cast_slice(&list.indices);
+        let ibytes: &[u8] = bytemuck::cast_slice(&self.merged);
         let vlen = (under_vbytes.len() + list_vbytes.len()) as u64;
-        let ilen = (under_ibytes.len() + list_ibytes.len()) as u64;
+        let ilen = ibytes.len() as u64;
         if vlen > self.vertex_capacity {
             self.vertex_capacity = vlen.next_power_of_two();
             self.vertices = buffer(device, wgpu::BufferUsages::VERTEX, self.vertex_capacity);
@@ -387,8 +368,7 @@ impl UiRenderer {
         }
         queue.write_buffer(&self.vertices, 0, under_vbytes);
         queue.write_buffer(&self.vertices, under_vbytes.len() as u64, list_vbytes);
-        queue.write_buffer(&self.indices, 0, under_ibytes);
-        queue.write_buffer(&self.indices, under_ibytes.len() as u64, list_ibytes);
+        queue.write_buffer(&self.indices, 0, ibytes);
 
         let mut pass = target
             .encoder
@@ -412,37 +392,12 @@ impl UiRenderer {
         pass.set_bind_group(0, &self.screen_group, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..vlen));
         pass.set_index_buffer(self.indices.slice(..ilen), wgpu::IndexFormat::Uint32);
-        let mut calls = 0;
-        let parts = [
-            (under, 0_i32, 0_u32),
-            (
-                list,
-                under.vertices.len() as i32,
-                under.indices.len() as u32,
-            ),
-        ];
-        for (part, base_vertex, first_index) in parts {
-            for batch in &part.batches {
-                let (bound, colour) = match batch.texture {
-                    Texture::Atlas => (self.atlas.as_ref(), false),
-                    Texture::Sprites => (self.atlas.as_ref(), true),
-                    Texture::Minimap => (self.minimap.as_ref(), false),
-                };
-                let Some(bound) = bound else { continue };
-                let group = match (&bound.colour_group, colour) {
-                    (Some(group), true) => group,
-                    _ => &bound.bind_group,
-                };
-                pass.set_bind_group(1, group, &[]);
-                pass.draw_indexed(
-                    first_index + batch.start..first_index + batch.end,
-                    base_vertex,
-                    0..1,
-                );
-                calls += 1;
-            }
-        }
+        let Some(bound) = &self.atlas else {
+            return;
+        };
+        pass.set_bind_group(1, &bound.bind_group, &[]);
+        pass.draw_indexed(0..self.merged.len() as u32, 0, 0..1);
         drop(pass);
-        self.draw_calls = calls;
+        self.draw_calls = 1;
     }
 }

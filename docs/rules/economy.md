@@ -148,8 +148,9 @@ validation), `sf_ui/tests/minimap_paint.rs`, `sf_game/src/ore_view.rs`,
 back; saved to `docs/screenshots/wp7.1` when `SF_SHOT_DIR` is set).
 
 Not done: the cell grid overlay (`cell_overlay.md`) does not show the amount; a renderer that
-is never given ore levels keeps the plain ore look. The minimap texture is created anew each time
-a cell crosses a level; its cost under a real harvesting load is measured in WP7.2 ("The picture",
+is never given ore levels keeps the plain ore look. The minimap image is written again each time
+a cell crosses a level (since WP11.17g into its slot of the UI atlas, 258 x 258 texels uploaded, no
+texture of its own); its cost under a real harvesting load is measured in WP7.2 ("The picture",
 below).
 
 
@@ -421,8 +422,9 @@ delivered never falls, and rises only by the regrowth (at most 2 a tick).
   from the full look to the bare look and the minimap follows.
 
 **The minimap upload under a real harvesting load** (the gap WP7.1 left): every tick in which some
-cell crossed a fill level is one `UiRenderer::set_minimap`, which makes a new texture and bind
-group. `crates/sf_game/tests/harvest_minimap_cost.rs` counts them in the game's own path
+cell crossed a fill level is one upload of the minimap image (in WP7.2 `UiRenderer::set_minimap`, which
+made a new texture and bind group; since WP11.17g `Ui::set_minimap_image`, which writes the image into its
+atlas slot, and the next frame uploads that slot). `crates/sf_game/tests/harvest_minimap_cost.rs` counts them in the game's own path
 (`SimSnapshot`, `OreView`) for the playfield with the shipped ore and harvest rules, three minutes
 of game time (3600 ticks), and times one upload on the software adapter (Mesa llvmpipe, a CPU):
 
