@@ -227,7 +227,11 @@ pub(crate) enum TestGpuChoice {
 /// and whether `CI` and `SF_UPDATE_GOLDEN` are set. Any value other than
 /// `hardware` keeps the software adapter. CI wins over the golden refusal:
 /// in CI the variable is ignored entirely.
-pub(crate) fn test_gpu_choice(sf_test_gpu: Option<&str>, ci: bool, update_golden: bool) -> TestGpuChoice {
+pub(crate) fn test_gpu_choice(
+    sf_test_gpu: Option<&str>,
+    ci: bool,
+    update_golden: bool,
+) -> TestGpuChoice {
     if sf_test_gpu != Some("hardware") {
         TestGpuChoice::Software
     } else if ci {
@@ -400,8 +404,14 @@ mod tests {
             }
         }
         // `hardware`: CI ignores it, a golden update refuses it, else the own GPU.
-        assert_eq!(c(Some("hardware"), true, false), T::SoftwareCiIgnoresHardware);
-        assert_eq!(c(Some("hardware"), true, true), T::SoftwareCiIgnoresHardware);
+        assert_eq!(
+            c(Some("hardware"), true, false),
+            T::SoftwareCiIgnoresHardware
+        );
+        assert_eq!(
+            c(Some("hardware"), true, true),
+            T::SoftwareCiIgnoresHardware
+        );
         assert_eq!(c(Some("hardware"), false, true), T::RefuseGolden);
         assert_eq!(c(Some("hardware"), false, false), T::Hardware);
     }

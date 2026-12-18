@@ -579,6 +579,7 @@ class Git(unittest.TestCase):
             self.assertEqual(cmd[cmd.index("--config") + 1], flag)
             self.assertIn("-p", cmd)
             self.assertEqual(kw["env"]["CARGO_TARGET_DIR"], os.path.join(target_root, "a").replace(os.sep, "/"))
+            self.assertTrue(kw["env"]["SF_ASSETS"].endswith("/assets"))
 
     def test_d1_the_slot_guard_touches_once_then_not_again(self):
         path = os.path.join(self.root, "crates", "a", "src", "x.rs")

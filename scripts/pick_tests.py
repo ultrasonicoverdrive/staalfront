@@ -670,6 +670,9 @@ def main(argv=None):
         return 0
     target, top = slot_guard(root, a.slot)
     env = dict(os.environ, CARGO_TARGET_DIR=target)
+    # The slot's target dir is outside the worktree, so `assets/` is not found above the test
+    # executable (sf_engine AssetRoot::resolve); point the tests at this worktree's assets.
+    env.setdefault("SF_ASSETS", posix_join(top, "assets"))
     failed = []
     for p, args in plan["commands"]:
         cmd = cargo_line(p, args, a.jobs, a.config)

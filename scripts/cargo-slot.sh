@@ -45,4 +45,7 @@ else
   echo "cargo-slot: slot $slot ($CARGO_TARGET_DIR), same worktree, no touch"
 fi
 cd "$top"
+# The target dir is outside the worktree, so the tests' asset lookup (sf_engine AssetRoot,
+# `assets/` above the executable) would miss; point it at this worktree's assets.
+export SF_ASSETS=${SF_ASSETS:-$top/assets}
 exec cargo "$@"
