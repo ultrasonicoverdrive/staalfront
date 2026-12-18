@@ -5140,3 +5140,12 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
 * **Left.** One tile size (60 x 44) is loaded at every UI scale (upscaled above 1); the current 114 x 38 well
   draws it at 52 x 38. Rifleman, scout and combat engineer look alike at tile size (their models do). Portraits
   (WP11.17j) and the deck (WP11.17i) use the 120 x 88 and 192 x 144 files, not drawn yet.
+* **Fix round (18-12-2026, PR #269, stacked on #267).** Area filter instead of 4 x 4 point samples; the heavy gun
+  team whole (`whole` in the recipe); sizes 60 x 44, 120 x 88 and a 240 x 176 master (192 x 144 dropped); recipe
+  version 2. Staleness also sees the crop, each file's bytes (`pngs`), orphan files and the generator's source (pinned
+  to the version); `gpu_pictures` compares mean colours (within 2). Infantry pictures carry the role's strategic icon
+  bottom left. An idle pictured tile names its item in the strip (text on tile back, 4.5:1); the count badge is 240
+  opaque, not 220, so it stays at 4.5:1 over the brightest picture texel. Wiring tests: the HUD draws the pictures
+  the runner chose, a wrong asset root reports once, a set without one role keeps that tile coloured; one GPU test
+  through the renderer. Full frames as JPG. Left: exact-size drawing at every UI scale (11.17i); the Veyran scout's
+  green coat (model data, 11.13); the harvester's contrast 2.90:1 (floor lowered from 3.0 to 2.8).
