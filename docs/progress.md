@@ -5090,6 +5090,7 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
 * **Picker.** `--check` fails on a `#[test]` in a program's `main.rs` (it was in no unit, so no row or flag
   covered it), and a `mod` line inside a block comment or under `#[cfg(any())]` no longer counts as reaching a
   file. Five picker tests, each caught by a mutation of the rule it pins.
+
 ### WP11.12l-6 note: the structures' look round (18-12-2026)
 
 * **What changed.** Worn, muted team paint on the seven Meridian structures (`team.paint` in
@@ -5105,3 +5106,20 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
 * **Left.** Under the graded day, overcast and dusk the team dE misses 12 (roof) and 10.5 (shadow); the heavy factory
   and barracks carry little team colour; work anchors on foundations and `fx_fire_crusher` on every refinery state
   (X3); the structures' repo growth. Rules: `docs/rules/structures_v6.md` ("Look round on the set").
+
+### WP11.17a note: the UI theme for menus and HUD (18-12-2026, `wp/11.17a-ui-skin`)
+
+* **Theme.** One file, `assets/config/ui_theme.ron` (`sf_ui::theme`), for menus and HUD: four materials generated in code
+  into the atlas (steel, canvas, paper, recess), text colours, the ochre and crimson accents, the type rules, the marks of
+  the button states. Checked on load, every number pinned. Rules: `docs/rules/ui_theme.md`.
+* **Restyle without moving anything.** Panels are canvas, buttons steel plates with a mark per state, labels upper case
+  and spaced, the minimap bed a recess; `menu_look.ron` and `sidebar.ron` colours retuned. No layout rule or hit rectangle
+  changed; `scripts/menus_e2e.py` is not edited (not run here: it needs Xvfb).
+* **Measured.** UI draw calls of a game-like frame 4 before and after; atlas 1024 wide, 512 KiB for a fresh UI and for that
+  frame; label contrast 7.54:1 (theme check) and 7.64 / 7.53:1 (rendered, idle / hover).
+* **Fix round (18-12-2026).** Menu and sidebar colours tied to the theme by tests, every sidebar text pair at 4.5:1;
+  every text box checked at every offered UI scale (what gives way: labels cut short with "...", state words before
+  the price, a picture label that does not fit, the empty-tab hint); sidebar tabs and Repair/Sell/Loop are steel
+  plates (`ButtonState::Lit`: pressed plate and brackets); steel and canvas tile instead of stretching; the settings
+  ring went (the underline stays under the cursor); the atlas conversion is a fixed table. Display face: Barlow
+  Condensed SemiBold (OFL 1.1) for menu titles and headings, per role in the theme. Rules: `docs/rules/ui_theme.md`.

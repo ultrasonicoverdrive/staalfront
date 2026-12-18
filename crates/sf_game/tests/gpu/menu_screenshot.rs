@@ -87,7 +87,6 @@ fn frame_with_menu(r: &mut Renderer, menu: &Menu, scale_setting: f32) -> (Rgba8,
 #[test]
 fn the_pause_menu_dims_the_window_and_the_game_panel_and_draws_its_buttons() {
     let look = MenuLook::embedded();
-    let cfg = UiConfig::default();
     let mut r = renderer();
     // Without a menu: the background and the game's panel as they are.
     let closed = menu();
@@ -118,7 +117,7 @@ fn the_pause_menu_dims_the_window_and_the_game_panel_and_draws_its_buttons() {
     );
     assert!(panel.contains(20.0, 20.0));
 
-    // The buttons are where the layout puts them, in the colour of a button.
+    // The buttons are where the layout puts them, idle steel plates of the theme (WP11.17a).
     let win = Rect::new(0.0, 0.0, W as f32, H as f32);
     let model = open.model(menu_view::fit(win, 1.0, look)).unwrap();
     let lay = menu_view::layout(&model, look, win, 1.0, &|t: &str| t.len() as f32 * 7.0);
@@ -126,27 +125,75 @@ fn the_pause_menu_dims_the_window_and_the_game_panel_and_draws_its_buttons() {
         // A pixel just inside the left edge, clear of the text.
         let p = shot.pixel(b.x as u32 + 8, (b.y + b.h * 0.5) as u32);
         assert!(
-            off(p, rgb(cfg.button)) <= BUTTON_TOLERANCE,
+            off(p, idle_steel()) <= BUTTON_TOLERANCE,
             "button {i}: {p:?}"
         );
-        // And not the hover colour: nothing here is hovered.
-        assert!(
-            off(p, rgb(cfg.button_hover)) > 2 * BUTTON_TOLERANCE,
-            "button {i}: {p:?}"
-        );
+        // And not hovered: no accent bar at its left edge (the mark of hover, WP11.17a).
+        let edge = shot.pixel(b.x as u32 + 2, (b.y + b.h * 0.5) as u32);
+        assert!(off(edge, accent()) > 60, "button {i}: {edge:?}");
     }
-    // Inside the panel, in its corner: its dark blue (the skin shades it), not the dimmed window.
-    let inside = shot.pixel(lay.panel.x as u32 + 12, lay.panel.y as u32 + 12);
+    // Inside the panel, in its corner: the canvas of the theme, not the dimmed window.
+    let inside = shot.pixel(lay.panel.x as u32 + 14, lay.panel.y as u32 + 14);
     assert!(off(inside, dimmed) > 30, "{inside:?} is still the window");
     assert!(
-        inside[2] > inside[0] + 20 && inside[0] < 70,
-        "{inside:?} is not the panel's dark blue (panel {:?})",
-        cfg.panel
+        off(inside, canvas()) <= BUTTON_TOLERANCE,
+        "{inside:?} is not the canvas {:?}",
+        canvas()
     );
 }
 
-/// The skin of a button shades it a little (a button's pixel is near its colour, not exactly it).
+/// The material of a plate varies a little (mottling and wear): a plate's pixel is near its colour, not
+/// exactly it.
 const BUTTON_TOLERANCE: i32 = 32;
+
+fn lin(c: u8) -> f32 {
+    let c = f32::from(c) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn srgb(l: f32) -> u8 {
+    let v = if l <= 0.0031308 {
+        12.92 * l
+    } else {
+        1.055 * l.powf(1.0 / 2.4) - 0.055
+    };
+    (v * 255.0).round() as u8
+}
+
+/// A material colour multiplied by a shade, as the UI shader does (in linear light).
+fn shaded(base: Color, shade: Color) -> [u8; 3] {
+    [
+        srgb(lin(base.0) * lin(shade.0)),
+        srgb(lin(base.1) * lin(shade.1)),
+        srgb(lin(base.2) * lin(shade.2)),
+    ]
+}
+
+/// An idle button: the steel of the theme at the idle shade.
+fn idle_steel() -> [u8; 3] {
+    let t = sf_ui::Theme::embedded();
+    shaded(t.materials.steel.base, t.states.idle_shade)
+}
+
+/// A disabled button over the canvas of a panel: the steel at the disabled shade and alpha.
+fn disabled_steel() -> [u8; 3] {
+    let t = sf_ui::Theme::embedded();
+    let d = t.states.disabled_shade;
+    let plate = shaded(t.materials.steel.base, d);
+    blend(canvas(), Color(plate[0], plate[1], plate[2], d.3))
+}
+
+fn canvas() -> [u8; 3] {
+    rgb(sf_ui::Theme::embedded().materials.canvas.base)
+}
+
+fn accent() -> [u8; 3] {
+    rgb(sf_ui::Theme::embedded().accents.ochre)
+}
 
 /// `over` (straight alpha) drawn over `under` on an sRGB surface: the blend is done in linear light.
 fn blend(under: [u8; 3], over: Color) -> [u8; 3] {
@@ -210,7 +257,7 @@ fn a_decided_match_shows_restart_and_main_menu_under_the_banner() {
     let (left_x, right_x) = (W / 2 - half + 8, W / 2 + u32::from(r.gap_px) / 2 + 8);
     for (name, x) in [("Restart", left_x), ("Main menu", right_x)] {
         let p = shot.pixel(x, y);
-        assert!(off(p, rgb(cfg.button)) <= BUTTON_TOLERANCE, "{name}: {p:?}");
+        assert!(off(p, idle_steel()) <= BUTTON_TOLERANCE, "{name}: {p:?}");
     }
     // Between the two, and above them, the background.
     assert!(
@@ -269,7 +316,8 @@ fn the_palette_choice_draws_both_sets_of_player_colours() {
             );
         }
     }
-    // The choice that is not selected has no ring: the ring colour appears round the selected one only.
+    // The selected choice carries the accent underline (the ring of the same colour until the fix
+    // round of WP11.17a): the accent appears in the selected one.
     let ring = look.selected.ring;
     let ring = [ring.0, ring.1, ring.2];
     let grown = |c: Rect| Rect::new(c.x - 6.0, c.y - 6.0, c.w + 12.0, c.h + 12.0);
@@ -303,7 +351,6 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
     use sf_game::menu_look::FileKind;
     use sf_game::quick_save::{RowInfo, RowStatus, SaveRow};
     let look = MenuLook::embedded();
-    let cfg = UiConfig::default();
     let mut r = renderer();
     let mut m = menu();
     m.open_pause();
@@ -375,32 +422,26 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
     for row in &lay.rows[..2] {
         for rect in &row.controls[2..] {
             let c = p(*rect);
-            assert!(off(c, rgb(cfg.button)) <= BUTTON_TOLERANCE, "{c:?}");
+            assert!(off(c, idle_steel()) <= BUTTON_TOLERANCE, "{c:?}");
         }
     }
     // The last match: "replay only" in the place of Load is greyed out, Watch from start and Delete are live.
     let last = &lay.rows[2];
     let mark = p(last.controls[2]);
-    assert!(
-        off(mark, rgb(cfg.button_disabled)) <= BUTTON_TOLERANCE,
-        "{mark:?}"
-    );
+    assert!(off(mark, disabled_steel()) <= BUTTON_TOLERANCE, "{mark:?}");
     for rect in &last.controls[3..] {
         let c = p(*rect);
-        assert!(off(c, rgb(cfg.button)) <= BUTTON_TOLERANCE, "{c:?}");
+        assert!(off(c, idle_steel()) <= BUTTON_TOLERANCE, "{c:?}");
     }
     // The others: the status in the place of Load is greyed out, Delete is live.
     for row in &lay.rows[3..] {
         let status = p(row.controls[2]);
         assert!(
-            off(status, rgb(cfg.button_disabled)) <= BUTTON_TOLERANCE,
+            off(status, disabled_steel()) <= BUTTON_TOLERANCE,
             "{status:?}"
         );
         let delete = p(row.controls[4]);
-        assert!(
-            off(delete, rgb(cfg.button)) <= BUTTON_TOLERANCE,
-            "{delete:?}"
-        );
+        assert!(off(delete, idle_steel()) <= BUTTON_TOLERANCE, "{delete:?}");
     }
 }
 
@@ -411,7 +452,6 @@ fn the_load_list_draws_live_buttons_and_a_greyed_out_status() {
 fn the_start_menu_greys_out_watch_last_game_without_the_file() {
     use sf_game::menu::Item;
     let look = MenuLook::embedded();
-    let cfg = UiConfig::default();
     let mut r = renderer();
     for (present, file) in [
         (false, "start_menu_no_last_match.png"),
@@ -429,12 +469,12 @@ fn the_start_menu_greys_out_watch_last_game_without_the_file() {
         for (b, shown) in lay.buttons.iter().zip(&model.buttons) {
             let p = shot.pixel(b.x as u32 + 8, (b.y + b.h * 0.5) as u32);
             let want = if shown.item == Item::WatchLast && !present {
-                cfg.button_disabled
+                disabled_steel()
             } else {
-                cfg.button
+                idle_steel()
             };
             assert!(
-                off(p, rgb(want)) <= BUTTON_TOLERANCE,
+                off(p, want) <= BUTTON_TOLERANCE,
                 "{present}: {:?}: {p:?}",
                 shown.item
             );

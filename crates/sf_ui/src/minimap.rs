@@ -608,7 +608,8 @@ impl Ui {
     ) -> Option<(f32, f32)> {
         let resp = self.area(id, frame);
         let border = (2.0 * self.scale()).round().max(1.0);
-        self.fill(frame, self.cfg.minimap_frame);
+        // The bed is the instrument recess of the theme (WP11.17a).
+        self.plate(frame, crate::theme::MaterialKind::Recess, Color::WHITE);
         let geom = MinimapGeometry::new(frame.inset(border), minimap.map_size);
         let content = geom.content();
         self.image(Texture::Minimap, content, minimap.uv(), Color::WHITE);

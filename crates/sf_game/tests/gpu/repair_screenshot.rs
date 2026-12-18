@@ -430,7 +430,6 @@ impl Scene {
 
 #[test]
 fn a_hurt_plant_is_repaired_under_its_sign_with_exact_money_up_to_full_hit_points() {
-    let look = SidebarLook::embedded();
     let sign = sf_data::repair_look::RepairLook::embedded().sign;
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
@@ -467,15 +466,10 @@ fn a_hurt_plant_is_repaired_under_its_sign_with_exact_money_up_to_full_hit_point
         &with_cursor,
     );
     let [repair_button, sell_button] = tools();
-    assert!(count_in(&with_cursor, repair_button, look.colors.tool_active, 6) > 300);
-    assert_eq!(
-        count_in(&with_cursor, sell_button, look.colors.tool_active, 6),
-        0
-    );
-    assert_eq!(
-        count_in(&plain, repair_button, look.colors.tool_active, 6),
-        0
-    );
+    // The button of the mode that is on is lit: its four corner brackets (fix round of WP11.17a).
+    assert!(bracket_px(&with_cursor, repair_button) > 80);
+    assert_eq!(bracket_px(&with_cursor, sell_button), 0);
+    assert_eq!(bracket_px(&plain, repair_button), 0);
     // The cursor is drawn at the plant: the picture around it differs from the one without.
     let differs = (at.1 as u32 - 16..at.1 as u32 + 32)
         .flat_map(|y| (at.0 as u32 - 16..at.0 as u32 + 32).map(move |x| (x, y)))
@@ -579,14 +573,7 @@ fn a_sale_shows_its_bar_growing_and_the_structure_is_gone_with_the_refund_at_the
     );
     let t0 = scene.world.tick().0;
     save(&format!("sell_mode_cursor_t{t0:05}.png"), &cursor);
-    assert!(
-        count_in(
-            &cursor,
-            tools()[1],
-            SidebarLook::embedded().colors.tool_active,
-            6
-        ) > 300
-    );
+    assert!(bracket_px(&cursor, tools()[1]) > 80);
     assert_eq!(
         count_in(&cursor, map_area(), bar.fill, 24),
         0,
@@ -631,4 +618,20 @@ fn a_sale_shows_its_bar_growing_and_the_structure_is_gone_with_the_refund_at_the
     let gone = scene.shoot(&mut r, &cam, None, None, None);
     save(&format!("sold_t{:05}.png", scene.world.tick().0), &gone);
     assert_eq!(count_in(&gone, map_area(), bar.fill, 24), 0);
+}
+
+/// The pixels of the theme's corner brackets in the four 8 x 8 corners of `rect`: a mode that is
+/// on is the pressed steel plate with four brackets (fix round of WP11.17a; no accent fill).
+fn bracket_px(img: &Rgba8, rect: Rect) -> usize {
+    let b = sf_ui::Theme::embedded().states.bracket;
+    let s = 8.0;
+    [
+        (rect.x, rect.y),
+        (rect.right() - s, rect.y),
+        (rect.x, rect.bottom() - s),
+        (rect.right() - s, rect.bottom() - s),
+    ]
+    .into_iter()
+    .map(|(x, y)| count_in(img, Rect::new(x, y, s, s), (b.0, b.1, b.2, 255), 6))
+    .sum()
 }

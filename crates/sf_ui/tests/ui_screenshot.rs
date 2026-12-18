@@ -4,8 +4,8 @@
 //!
 //! No golden image: glyph rasterization and the sRGB/blending path differ a
 //! little between the two software drivers, so the checks are about content
-//! that survives that (ink coverage inside a text box, ordering of button
-//! state colors, the minimap's mean color and the field-of-view frame). Set
+//! that survives that (ink coverage inside a text box, the marks and the
+//! value order of the button states, the contrast of text on its material, the minimap's mean color and the field-of-view frame). Set
 //! `SF_SAVE_SHOTS=<dir>` to write the images for a look.
 //!
 //! Adapter rules as in `sf_render`'s screenshot tests: a software adapter is
@@ -85,54 +85,191 @@ fn button_scene(
     (panel, button)
 }
 
-/// Color of the button face left of the label.
-fn face(img: &Rgba8, button: Rect) -> [u8; 4] {
-    px(img, button.x + 14.0, button.y + button.h * 0.5)
-}
-
+/// WP11.17a: each state of a button shows its mark in the rendered pixels (not only its colour):
+/// hover the accent bar at the left edge, pressed a wider bar, disabled the hatch strokes at the
+/// right end; idle none of them. The plate is lighter on hover and darker when pressed.
 #[test]
-fn button_states_have_distinct_colors() {
+fn button_states_show_their_marks_in_the_pixels() {
     let mut r = renderer();
     let mut ui = Ui::new(UiConfig::default());
+    let theme = sf_ui::Theme::embedded();
+    let accent = theme.accents.ochre;
     let mut shot = |ui: &mut Ui, enabled, cursor, pressed| {
         let (_, b) = button_scene(ui, "Build", enabled, cursor, pressed);
-        let img = shoot(&mut r, ui);
-        (face(&img, b), img)
+        (shoot(&mut r, ui), b)
     };
     let centre = Some((W as f32 / 2.0, H as f32 / 2.0));
-    let (normal, img) = shot(&mut ui, true, Some((5.0, 5.0)), false);
-    save("button_normal.png", &img);
+    let (idle, b) = shot(&mut ui, true, Some((5.0, 5.0)), false);
+    save("button_idle.png", &idle);
     let (hover, _) = shot(&mut ui, true, centre, false);
-    let (pressed, img) = shot(&mut ui, true, centre, true);
-    save("button_pressed.png", &img);
-    let (disabled, img) = shot(&mut ui, false, centre, false);
-    save("button_disabled.png", &img);
-    println!("normal {normal:?} hover {hover:?} pressed {pressed:?} disabled {disabled:?}");
-
-    let sum = |p: [u8; 4]| i32::from(p[0]) + i32::from(p[1]) + i32::from(p[2]);
-    assert!(
-        sum(hover) > sum(normal) + 30,
-        "hover is brighter than normal"
-    );
-    assert!(
-        sum(pressed) + 30 < sum(normal),
-        "pressed is darker than normal"
-    );
-    // The normal button is blue; the disabled one is grey (little spread).
-    assert!(
-        i32::from(normal[2]) > i32::from(normal[0]) + 30,
-        "normal is blue-ish"
-    );
-    let spread = |p: [u8; 4]| {
-        i32::from(p.iter().take(3).max().copied().unwrap())
-            - i32::from(p.iter().take(3).min().copied().unwrap())
+    save("button_hover.png", &hover);
+    let (pressed, _) = shot(&mut ui, true, centre, true);
+    save("button_pressed.png", &pressed);
+    let (disabled, _) = shot(&mut ui, false, centre, false);
+    save("button_disabled.png", &disabled);
+    let near = |p: [u8; 4], c: Color, tol: i32| {
+        (i32::from(p[0]) - i32::from(c.0)).abs()
+            + (i32::from(p[1]) - i32::from(c.1)).abs()
+            + (i32::from(p[2]) - i32::from(c.2)).abs()
+            <= tol
     };
+    let y = b.y + b.h * 0.5;
+    // The bar: 4 px wide from the seam on hover, 6 px when pressed, absent at rest and disabled.
+    assert!(near(px(&hover, b.x + 2.0, y), accent, 12), "hover bar");
     assert!(
-        spread(disabled) < spread(normal) / 2,
-        "disabled is desaturated"
+        !near(px(&hover, b.x + 6.0, y), accent, 40),
+        "hover bar is 4 px"
     );
-    for p in [normal, hover, pressed, disabled] {
-        assert_eq!(p[3], 255);
+    assert!(
+        near(px(&pressed, b.x + 6.0, y), accent, 12),
+        "pressed bar is 6 px"
+    );
+    for img in [&idle, &disabled] {
+        assert!(!near(px(img, b.x + 2.0, y), accent, 40), "no bar");
+    }
+    // The hatch: light strokes in the right end of a disabled button only (the plate there is
+    // dark; the strokes are the theme's `hatch` colour over it).
+    let block = |img: &Rgba8| {
+        let mut n = 0;
+        for yy in (b.y as u32 + 3)..(b.bottom() as u32 - 3) {
+            for xx in (b.right() as u32 - 48)..(b.right() as u32 - 3) {
+                if lum(img.pixel(xx, yy)) > 90 {
+                    n += 1;
+                }
+            }
+        }
+        n
+    };
+    println!(
+        "hatch pixels: disabled {}, idle {}",
+        block(&disabled),
+        block(&idle)
+    );
+    assert!(block(&disabled) > 30, "the hatch of a disabled button");
+    assert_eq!(block(&idle), 0, "no hatch at rest");
+    // The plate's value: hover lighter than idle, pressed darker.
+    let face = |img: &Rgba8| {
+        let p = px(img, b.x + 24.0, b.y + 6.0);
+        i32::from(p[0]) + i32::from(p[1]) + i32::from(p[2])
+    };
+    println!(
+        "face sums: idle {} hover {} pressed {} disabled {}",
+        face(&idle),
+        face(&hover),
+        face(&pressed),
+        face(&disabled)
+    );
+    assert!(face(&hover) > face(&idle), "hover is lighter than idle");
+    assert!(
+        face(&pressed) + 10 < face(&idle),
+        "pressed is darker than idle"
+    );
+}
+
+/// The contrast (WCAG) of two rendered pixels, times 100.
+fn contrast(a: [u8; 4], b: [u8; 4]) -> u32 {
+    let l = |p: [u8; 4]| sf_ui::theme::luminance_srgb(Color(p[0], p[1], p[2], 255));
+    sf_ui::theme::contrast_x100(l(a), l(b))
+}
+
+/// The lightest pixel of `area` (by luminance), skipping `skip`.
+fn lightest(img: &Rgba8, area: Rect, skip: Option<Rect>) -> [u8; 4] {
+    let mut best = [0, 0, 0, 255];
+    let l = |p: [u8; 4]| sf_ui::theme::luminance_srgb(Color(p[0], p[1], p[2], 255));
+    for y in area.y as u32..area.bottom() as u32 {
+        for x in area.x as u32..area.right() as u32 {
+            if skip.is_some_and(|s| s.contains(x as f32 + 0.5, y as f32 + 0.5)) {
+                continue;
+            }
+            let p = img.pixel(x, y);
+            if l(p) > l(best) {
+                best = p;
+            }
+        }
+    }
+    best
+}
+
+/// WP11.17a: contrast measured on the rendered frame. A button label (idle and hover) against the
+/// lightest pixel of its steel plate outside the label, inside the seam and bevel: at least 7:1. A title in the label colour
+/// and body text on a canvas panel against the lightest canvas pixel: 7:1 and 4.5:1.
+#[test]
+fn rendered_text_meets_its_contrast_on_steel_and_canvas() {
+    let mut r = renderer();
+    let mut ui = Ui::new(UiConfig::default());
+    let theme = sf_ui::Theme::embedded();
+    for (cursor, name) in [
+        (Some((5.0, 5.0)), "idle"),
+        (Some((W as f32 / 2.0, H as f32 / 2.0)), "hover"),
+    ] {
+        let (_, b) = button_scene(&mut ui, "Settings", true, cursor, false);
+        let img = shoot(&mut r, &mut ui);
+        let (text, tracking) = ui.fit_label("Settings", ui.text_px(), b.w);
+        let (tw, th) = ui.measure_spaced(&text, ui.text_px(), tracking);
+        let label = Rect::new(
+            (b.x + (b.w - tw) * 0.5).floor() - 1.0,
+            (b.y + (b.h - th) * 0.5).floor() - 1.0,
+            tw + 3.0,
+            th + 3.0,
+        );
+        let ink = lightest(&img, label, None);
+        // The plate outside the label, clear of the bar of the hover mark, inside the seam and the
+        // bevel (the theme's `Inner` region: 4 of 12 border texels drawn 10 px wide, under 4 px).
+        let plate = Rect::new(b.x + 8.0, b.y + 4.0, b.w - 12.0, b.h - 8.0);
+        let back = lightest(&img, plate, Some(label));
+        let c = contrast(ink, back);
+        println!(
+            "{name}: label {ink:?} on steel {back:?}: {}.{:02}:1",
+            c / 100,
+            c % 100
+        );
+        assert!(c >= 700, "{name}: {c}");
+    }
+    ui.begin_frame(UiInput::default(), (W, H), 1.0);
+    let panel = ui.panel(Anchor::Center, (0.0, 0.0), (300.0, 120.0));
+    let title = ui.text_in(
+        panel,
+        Anchor::Top,
+        (0.0, 18.0),
+        "STAALFRONT",
+        theme.text.label,
+    );
+    let body = ui.text_in(
+        panel,
+        Anchor::Bottom,
+        (0.0, 24.0),
+        "Frame cap",
+        theme.text.body,
+    );
+    ui.end_frame();
+    let img = shoot(&mut r, &mut ui);
+    save("text_on_canvas.png", &img);
+    let face = Rect::new(
+        panel.x + 14.0,
+        panel.y + 14.0,
+        panel.w - 28.0,
+        panel.h - 28.0,
+    );
+    for (name, rect, min) in [("title", title, 700), ("body", body, 450)] {
+        let grown = Rect::new(rect.x - 1.0, rect.y - 1.0, rect.w + 2.0, rect.h + 2.0);
+        let ink = lightest(&img, grown, None);
+        let back = lightest(
+            &img,
+            face,
+            Some(Rect::new(
+                panel.x,
+                title.y - 2.0,
+                panel.w,
+                body.bottom() - title.y + 4.0,
+            )),
+        );
+        let c = contrast(ink, back);
+        println!(
+            "{name}: {ink:?} on canvas {back:?}: {}.{:02}:1",
+            c / 100,
+            c % 100
+        );
+        assert!(c >= min, "{name}: {c}");
     }
 }
 
@@ -235,25 +372,23 @@ fn nine_slice_panel_stretches_without_distorting_the_corners() {
     let img = shoot(&mut r, &mut ui);
     save("panels.png", &img);
 
-    // The outer corner pixel is cut by the rounded corner: it shows the clear color.
+    // The corner keeps its size: the dark seam of the canvas (WP11.17a) at the very corner.
     let clear = px(&img, 2.0, 2.0);
-    assert_eq!(
-        px(&img, big.x, big.y),
-        clear,
-        "rounded corner is transparent"
-    );
-    // The stretched middle is uniform along x at a fixed y.
+    let corner = px(&img, big.x, big.y);
+    assert!(lum(corner) < 40, "the seam at the corner {corner:?}");
+    assert_ne!(corner, clear);
+    // The stretched middle is near uniform along x at a fixed y (the canvas mottles a little).
     let y = big.y + 100.0;
     let a = px(&img, big.x + 40.0, y);
     let b = px(&img, big.x + 360.0, y);
     for c in 0..3 {
-        assert!(a[c].abs_diff(b[c]) <= 2, "{a:?} vs {b:?}");
+        assert!(a[c].abs_diff(b[c]) <= 10, "{a:?} vs {b:?}");
     }
     assert_ne!(a, clear, "the panel covers the clear color");
     // The small panel is made of the same pieces: its middle matches the big one's.
     let m = px(&img, small.x + small.w / 2.0, small.y + small.h / 2.0);
     for c in 0..3 {
-        assert!(m[c].abs_diff(a[c]) <= 8, "{m:?} vs {a:?}");
+        assert!(m[c].abs_diff(a[c]) <= 12, "{m:?} vs {a:?}");
     }
 }
 
@@ -550,4 +685,82 @@ fn the_world_layer_is_drawn_under_the_panels() {
         .render_to_image_with(|t| ur.render(t, &mut ui))
         .expect("render");
     assert_eq!(ur.draw_calls(), 1);
+}
+
+/// WP11.17a: the draw calls of a frame like the game's (world layer, a top bar with text and a
+/// button, buttons in every state the widget makes, a panel column, the minimap with dots and its
+/// frame, then a menu panel with buttons over everything). The restyle added quads, not textures:
+/// the count is the same as before it (measured on the base with this same test: 4) and pinned.
+#[test]
+fn the_ui_draw_calls_of_a_game_frame_are_pinned() {
+    let mut r = renderer();
+    let map = generate(128, 128, 1);
+    r.set_terrain(&map);
+    let minimap = Minimap::bake(&map, 256);
+    let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
+    ur.set_minimap(&r.gpu().device, &r.gpu().queue, minimap.image());
+    let mut ui = Ui::new(UiConfig::default());
+    let centre = Some((W as f32 * 0.5, 60.0));
+    ui.begin_frame(input(centre, false), (W, H), 1.0);
+    let bar = ui.panel(Anchor::Top, (0.0, 6.0), (400.0, 32.0));
+    ui.text_in(
+        bar,
+        Anchor::Left,
+        (12.0, 0.0),
+        "12 fps  65 units",
+        Color::WHITE,
+    );
+    let b = ui.place(bar, Anchor::Right, (6.0, 0.0), (110.0, 22.0));
+    ui.button("dots", b, "Dots: on", true);
+    let column = ui.panel(Anchor::TopRight, (6.0, 6.0), (150.0, 160.0));
+    for (i, enabled) in [true, false, true].into_iter().enumerate() {
+        let r = ui.place(
+            column,
+            Anchor::Top,
+            (0.0, 8.0 + 40.0 * i as f32),
+            (130.0, 32.0),
+        );
+        ui.button(&format!("b{i}"), r, "Build", enabled);
+    }
+    let frame = ui.place(ui.screen(), Anchor::BottomRight, (6.0, 6.0), (150.0, 150.0));
+    ui.minimap(
+        &minimap,
+        "minimap",
+        frame,
+        Some(&[(10.0, 10.0), (60.0, 10.0), (60.0, 40.0), (10.0, 40.0)]),
+        vec![((30.0, 30.0), Color(255, 0, 0, 255))],
+    );
+    let menu = ui.panel(Anchor::Center, (0.0, 0.0), (240.0, 200.0));
+    for i in 0..4 {
+        let r = ui.place(
+            menu,
+            Anchor::Top,
+            (0.0, 50.0 + 36.0 * i as f32),
+            (200.0, 30.0),
+        );
+        ui.button(&format!("m{i}"), r, "Resume", i != 2);
+    }
+    ui.end_frame();
+    ui.world_layer()
+        .fill(Rect::new(20.0, 200.0, 40.0, 40.0), Color(250, 20, 20, 255));
+    let img = r
+        .render_to_image_with(|t| ur.render(t, &mut ui))
+        .expect("render");
+    save("draw_calls_game_frame.png", &img);
+    println!(
+        "UI draw calls: {}, atlas {} x {}",
+        ur.draw_calls(),
+        ui.atlas().width(),
+        ui.atlas().height()
+    );
+    assert_eq!(
+        (ui.atlas().width(), ui.atlas().height()),
+        (1024, 128),
+        "1024 x 128 x 4 B = 512 KiB of VRAM"
+    );
+    assert_eq!(
+        ur.draw_calls(),
+        4,
+        "world layer, panels before the minimap, the minimap picture, everything after it"
+    );
 }

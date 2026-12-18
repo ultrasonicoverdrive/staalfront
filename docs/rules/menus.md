@@ -10,6 +10,10 @@ game runs), `sf_ui` (`Ui::set_input`, `Ui::block_rect`) and `sf_render` (`Style:
 `Renderer::set_present`). Data: `assets/config/menu_look.ron`, `assets/config/palette_colour_blind.ron`. Pictures:
 `docs/screenshots/wp11.5a/`. Rules in our own words (clean-room, B5); no Red Alert material or look (B11).
 
+**Look since WP11.17a** (`docs/rules/ui_theme.md`): the panels are canvas, the buttons steel plates with a mark per
+state, labels upper case and spaced, the colours of `menu_look.ron` retuned to the theme. No button moved, no hit
+rectangle changed (`scripts/menus_e2e.py` and the layout pins unchanged).
+
 ## What the player gets
 
 * **The start menu** when `sf_game` starts with no flag that names what to run: **Match** (the M1 match,
