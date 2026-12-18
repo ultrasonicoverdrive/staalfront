@@ -246,6 +246,11 @@ fn shipped_config_is_pinned() {
         ];
         assert_eq!(&got, w, "{}", f.name);
     }
+    // WP11.12r: the decal normal atlas.
+    let n = &c.decals.normals;
+    assert_eq!(n.file, "ground_decals_nrm.png");
+    assert_eq!((n.track_depth_mm, n.track_ridge_mm), (60, 25));
+    assert_eq!((n.crater_depth_permille, n.crater_rim_permille), (70, 18));
     let p = &c.preview;
     assert_eq!((p.ground, p.sky), ([88, 90, 62], [150, 158, 166]));
     assert_eq!((p.light, p.ambient_pct), ((-3, 4, 5), 38));
@@ -287,6 +292,18 @@ fn config_checks_reject_bad_values() {
         .contains("out of range")
     );
     assert!(bad("(\"apron_a\", 20", "(\"nothing\", 20").contains("scene"));
+    // The cross bars must divide the strip into periods of at least 4 texels (WP11.12r).
+    assert!(bad("bars: 16", "bars: 15").contains("bars must divide"));
+    assert!(bad("bars: 16", "bars: 64").contains("bars must divide"));
+    assert!(bad("track_ridge_mm: 25", "track_ridge_mm: 70").contains("normals"));
+    assert!(bad("crater_depth_permille: 70", "crater_depth_permille: 0").contains("normals"));
+    assert!(
+        bad(
+            "file: \"ground_decals_nrm.png\"",
+            "file: \"ground_decals.png\""
+        )
+        .contains("normals")
+    );
 }
 
 // ---------------------------------------------------------------- noise
@@ -344,6 +361,11 @@ fn pins() -> Vec<(String, usize, u64)> {
         r.atlas.image.rgba.len(),
         fnv1a(&r.atlas.image.rgba),
     ));
+    out.push((
+        "normals.rgba".to_owned(),
+        r.normals.rgba.len(),
+        fnv1a(&r.normals.rgba),
+    ));
     for (f, s) in c.flipbooks.iter().zip(&r.sheets) {
         out.push((format!("{}.rgba", f.name), s.rgba.len(), fnv1a(&s.rgba)));
     }
@@ -352,13 +374,15 @@ fn pins() -> Vec<(String, usize, u64)> {
 
 /// (output, byte length, FNV-1a 64), pinned as literals. The `.png` rows depend on the `png`
 /// crate's encoder (Cargo.lock pins it); the `.rgba` rows are the raw pixels.
-const PINS: [(&str, usize, u64); 9] = [
+const PINS: [(&str, usize, u64); 11] = [
     ("ground_decals.png", 630191, 0xef57b1b7b5e893cd),
+    ("ground_decals_nrm.png", 211059, 0xcfaf215bf3654eb3),
     ("smoke_puff.png", 287012, 0x92011f98e35a041e),
     ("dust_puff.png", 121886, 0x78dfbf6b889231bd),
     ("explosion_smoke.png", 350385, 0x0b1958a62ac48c22),
-    ("fx_manifest.ron", 2352, 0x9a7afb2dc80bb017),
+    ("fx_manifest.ron", 2501, 0xa2548bc695faf334),
     ("atlas.rgba", 4194304, 0x5d7a9c8128ee99c8),
+    ("normals.rgba", 4194304, 0xb8bb269973673f18),
     ("smoke_puff.rgba", 4194304, 0xba1b5a293020afe1),
     ("dust_puff.rgba", 2359296, 0x883ccc1214368f74),
     ("explosion_smoke.rgba", 4194304, 0xac03a4b36e74839a),
@@ -821,15 +845,261 @@ fn flipbook_normals_are_not_flat_on_the_cloud() {
 #[test]
 fn gpu_byte_cost_is_modest() {
     let (c, r) = shipped();
-    let mut total = 0u64;
-    let mut images = vec![&r.atlas.image];
-    images.extend(r.sheets.iter());
-    for img in images {
-        assert!(img.w <= 1024 && img.h <= 1024);
-        // RGBA8 with a full mip chain is a third more than the base level.
-        total += u64::from(img.w) * u64::from(img.h) * 4 * 4 / 3;
-    }
-    println!("GPU bytes with mips: {total}");
-    assert!(total <= 24 * 1024 * 1024, "{total}");
+    // RGBA8 with a full mip chain is a third more than the base level.
+    let cost = |imgs: &[&Image]| -> u64 {
+        imgs.iter()
+            .map(|img| {
+                assert!(img.w <= 1024 && img.h <= 1024);
+                u64::from(img.w) * u64::from(img.h) * 4 * 4 / 3
+            })
+            .sum()
+    };
+    let decals = cost(&[&r.atlas.image]);
+    let normals = cost(&[&r.normals]);
+    let sheets: Vec<&Image> = r.sheets.iter().collect();
+    let flipbooks = cost(&sheets);
+    println!("GPU bytes with mips: decals {decals}, normals {normals}, flipbooks {flipbooks}");
+    // Each term has its own bound, so a new image (11.12s) adds its own term instead of loosening
+    // one total: the colour atlas 5.33 MiB, the decal normal atlas 5.33 MiB (WP11.12r), the three
+    // flipbook sheets 13.67 MiB.
+    const MIB: u64 = 1024 * 1024;
+    assert!(decals <= 5 * MIB + MIB / 2, "decals {decals}");
+    assert!(normals <= 5 * MIB + MIB / 2, "normals {normals}");
+    assert!(flipbooks <= 14 * MIB, "flipbooks {flipbooks}");
     assert_eq!(c.flipbooks.len() + 1, 4);
+}
+
+// ---------------------------------------------------------------- decal normals (WP11.12r)
+
+/// A texel's normal as (x, y, z) components in -1..1 times 127.
+fn normal_of(t: [u8; 4]) -> (i32, i32, i32) {
+    let (x, y) = (i32::from(t[0]) - 128, i32::from(t[1]) - 128);
+    let zz = (127 * 127 - x * x - y * y).max(0);
+    (x, y, isqrt(zz as u64) as i32)
+}
+
+#[test]
+fn the_normal_atlas_has_the_layout_and_alpha_of_the_colour_atlas() {
+    let (_, r) = shipped();
+    assert_eq!(
+        (r.normals.w, r.normals.h),
+        (r.atlas.image.w, r.atlas.image.h)
+    );
+    for (i, (n, c)) in r
+        .normals
+        .rgba
+        .chunks_exact(4)
+        .zip(r.atlas.image.rgba.chunks_exact(4))
+        .enumerate()
+    {
+        assert_eq!(n[3], c[3], "alpha of texel {i}");
+        assert_eq!(n[2], 255, "blue of texel {i}");
+    }
+}
+
+#[test]
+fn the_normal_atlas_is_flat_outside_the_craters_and_the_track() {
+    let (c, r) = shipped();
+    let pad = c.decals.padding;
+    let inside = |x: u32, y: u32| -> Option<&sf_fx_gen::decals::Placed> {
+        r.atlas.entries.iter().find(|e| {
+            let tall = if e.tile_y { pad } else { 0 };
+            x >= e.x && x < e.x + e.w && y + tall >= e.y && y < e.y + e.h + tall
+        })
+    };
+    let mut relief = std::collections::BTreeMap::new();
+    for y in 0..r.normals.h {
+        for x in 0..r.normals.w {
+            let t = r.normals.get(x, y);
+            let flat = t[0] == 128 && t[1] == 128;
+            match inside(x, y) {
+                Some(e) if matches!(e.kind, DecalKind::Crater | DecalKind::Track) => {
+                    if !flat {
+                        *relief.entry(e.name.clone()).or_insert(0u32) += 1;
+                    }
+                }
+                _ => assert!(flat, "texel ({x}, {y}) is not flat: {t:?}"),
+            }
+        }
+    }
+    // Every crater and the track strip carry relief on a good part of their area.
+    for e in &r.atlas.entries {
+        if matches!(e.kind, DecalKind::Crater | DecalKind::Track) {
+            let n = relief.get(&e.name).copied().unwrap_or(0);
+            assert!(
+                n * 5 >= e.w * e.h,
+                "{}: only {n} texels with relief",
+                e.name
+            );
+        }
+    }
+}
+
+#[test]
+fn the_track_normal_tiles_along_v_and_its_padding_wraps() {
+    let (_, r) = shipped();
+    let e = r
+        .atlas
+        .entries
+        .iter()
+        .find(|e| e.name == "track_strip")
+        .unwrap();
+    // Row 0 continues row h-1: the rows differ no more than neighbouring rows inside do.
+    let row =
+        |y: u32| -> Vec<[u8; 4]> { (0..e.w).map(|x| r.normals.get(e.x + x, e.y + y)).collect() };
+    // The cross bars repeat every h / bars rows, so a row and the row one bar period further hold
+    // nearly the same normals (only the wear noise differs). That must hold across the seam too:
+    // the pairs that wrap from the end of the strip to its start differ no more than 1.25 times the
+    // pairs inside (plus half a step per texel), in the sum of the R and G differences per row.
+    let c = &shipped().0;
+    let bars = c
+        .decals
+        .entries
+        .iter()
+        .find(|d| d.name == "track_strip")
+        .unwrap()
+        .bars;
+    let period = e.h / bars;
+    let pair = |y: u32| -> u32 {
+        row(y)
+            .iter()
+            .zip(row((y + period) % e.h))
+            .map(|(p, q)| u32::from(p[0].abs_diff(q[0])) + u32::from(p[1].abs_diff(q[1])))
+            .sum()
+    };
+    let inside: Vec<u32> = (0..e.h - period).map(pair).collect();
+    let across: Vec<u32> = (e.h - period..e.h).map(pair).collect();
+    let mean_in = inside.iter().sum::<u32>() / inside.len() as u32;
+    let mean_across = across.iter().sum::<u32>() / across.len() as u32;
+    println!("one bar period apart: inside {mean_in}, across the seam {mean_across} {across:?}");
+    assert!(
+        mean_across <= mean_in * 5 / 4 + e.w / 2,
+        "across the seam {mean_across} > inside {mean_in}"
+    );
+    // The padding above and below holds the wrapped rows, so a filter tap across the seam is right.
+    for x in 0..e.w {
+        assert_eq!(
+            r.normals.get(e.x + x, e.y - 1),
+            r.normals.get(e.x + x, e.y + e.h - 1)
+        );
+        assert_eq!(
+            r.normals.get(e.x + x, e.y + e.h),
+            r.normals.get(e.x + x, e.y)
+        );
+    }
+}
+
+/// The cross bars repeat exactly every `h / bars` rows, and the step from the last row back to
+/// row 0 is no larger than the largest step inside the strip (WP11.12r fix, mutation M10c).
+#[test]
+fn the_track_bars_repeat_and_close_the_loop() {
+    let (c, _) = shipped();
+    let e = c
+        .decals
+        .entries
+        .iter()
+        .find(|d| d.name == "track_strip")
+        .unwrap();
+    let h = e.size_px.1;
+    let period = h / e.bars;
+    assert_eq!(period * e.bars, h);
+    let ridge = |y: u32| sf_fx_gen::decals::track_ridge(e, y % h);
+    for y in 0..h {
+        assert_eq!(ridge(y), ridge(y + period), "row {y}");
+    }
+    let inside = (0..h - 1)
+        .map(|y| (ridge(y + 1) - ridge(y)).abs())
+        .max()
+        .unwrap();
+    let across = (ridge(0) - ridge(h - 1)).abs();
+    println!("largest inside step {inside}, across the loop {across}");
+    assert!(inside > 0, "the strip has no bars");
+    assert!(across <= inside, "across {across} > inside {inside}");
+}
+
+/// The strip's normal is the Sobel of its relief wrapped along v: rows 0 and h-1 in the atlas equal
+/// the wrapped result and differ from the clamped one (WP11.12r fix, mutation M10).
+#[test]
+fn the_track_normal_wraps_along_v() {
+    let (c, r) = shipped();
+    let d = c
+        .decals
+        .entries
+        .iter()
+        .find(|d| d.name == "track_strip")
+        .unwrap();
+    let e = r
+        .atlas
+        .entries
+        .iter()
+        .find(|e| e.name == "track_strip")
+        .unwrap();
+    let relief = sf_fx_gen::decals::relief_of(c, "track_strip").unwrap();
+    let (w, h) = d.size_px;
+    let t10 = i64::from(d.world_mm.0 * 10 / w).max(1);
+    let mut differs = 0;
+    for y in [0, h - 1] {
+        for x in 0..w {
+            let at = r.normals.get(e.x + x, e.y + y);
+            let wrapped = sf_fx_gen::decals::normal_texel(&relief, w, h, x, y, t10, true);
+            let clamped = sf_fx_gen::decals::normal_texel(&relief, w, h, x, y, t10, false);
+            assert_eq!(&at[..3], &wrapped[..3], "texel ({x}, {y})");
+            if wrapped[..2] != clamped[..2] {
+                differs += 1;
+            }
+        }
+    }
+    println!("{differs} edge texels differ between wrapped and clamped");
+    assert!(differs > 0, "the edge rows do not show the wrap");
+}
+
+#[test]
+fn the_decal_normals_are_sane_and_bowls_lean_inward() {
+    let (_, r) = shipped();
+    for t in r.normals.rgba.chunks_exact(4) {
+        let (_, _, z) = normal_of([t[0], t[1], t[2], t[3]]);
+        // z >= 0.3 everywhere (a crater wall is never steeper than about 72 degrees here).
+        assert!(z >= 38, "{t:?}");
+    }
+    // In a crater bowl the ground rises toward the rim, so the normal leans toward the centre:
+    // left of the centre it points right (+x), right of it left; above (+y) it points down.
+    let e = r
+        .atlas
+        .entries
+        .iter()
+        .find(|e| e.name == "crater_large")
+        .unwrap();
+    let (cx, cy) = (e.x + e.w / 2, e.y + e.h / 2);
+    let q = e.w / 5;
+    let left = normal_of(r.normals.get(cx - q, cy)).0;
+    let right = normal_of(r.normals.get(cx + q, cy)).0;
+    let up = normal_of(r.normals.get(cx, cy - q)).1;
+    let down = normal_of(r.normals.get(cx, cy + q)).1;
+    println!("left {left} right {right} up {up} down {down}");
+    assert!(left > 8 && right < -8 && up > 8 && down < -8);
+}
+
+/// A reader that does not know `normal_file` (the decal atlas reader of sf_render has no
+/// `deny_unknown_fields`) still reads the manifest: the field is additive.
+#[test]
+fn an_older_manifest_reader_still_parses_the_manifest() {
+    #[derive(serde::Deserialize)]
+    struct OldAtlas {
+        size: (u32, u32),
+        entries: Vec<ron::Value>,
+    }
+    #[derive(serde::Deserialize)]
+    struct OldManifest {
+        decal_atlas: OldAtlas,
+    }
+    let (c, r) = shipped();
+    let text = sf_fx_gen::manifest::to_ron(c, &r.atlas);
+    let old: OldManifest = ron::from_str(&text).expect("old reader");
+    assert_eq!(old.decal_atlas.size, (1024, 1024));
+    assert_eq!(old.decal_atlas.entries.len(), 12);
+    let new: Manifest = ron::from_str(&text).unwrap();
+    assert_eq!(
+        new.decal_atlas.normal_file.as_deref(),
+        Some("ground_decals_nrm.png")
+    );
 }

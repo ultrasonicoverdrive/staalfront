@@ -83,6 +83,24 @@ pub struct DecalsCfg {
     pub padding: u32,
     pub palette: Palette,
     pub entries: Vec<DecalCfg>,
+    /// The normal atlas next to the colour atlas (WP11.12r).
+    pub normals: NormalsCfg,
+}
+
+/// The decal normal atlas (WP11.12r): same size and rectangles as the colour atlas, RG = normal x
+/// and y in the decal's frame (x = texel column, y = texel row), B = 255, A = the colour atlas's
+/// alpha. Only the craters and the track strip have relief; everything else is flat.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NormalsCfg {
+    pub file: String,
+    /// Depth of a track rut where the band is fully covered, millimetres.
+    pub track_depth_mm: u32,
+    /// Height of a cross bar (tread ridge) above the rut floor, millimetres.
+    pub track_ridge_mm: u32,
+    /// Depth of a crater's bowl and height of its rim, per mille of the crater's diameter.
+    pub crater_depth_permille: u32,
+    pub crater_rim_permille: u32,
 }
 
 /// One flipbook. Percent fields are of half the frame size unless said otherwise.
@@ -185,6 +203,17 @@ impl Config {
         if d.padding > 16 {
             return Err("padding above 16".into());
         }
+        let nm = &d.normals;
+        if nm.file == d.file
+            || nm.track_depth_mm == 0
+            || nm.track_depth_mm > 300
+            || nm.track_ridge_mm > nm.track_depth_mm
+            || nm.crater_depth_permille == 0
+            || nm.crater_depth_permille > 200
+            || nm.crater_rim_permille > nm.crater_depth_permille
+        {
+            return Err("normals: a value is out of range".into());
+        }
         let mut names = BTreeSet::new();
         for e in &d.entries {
             let n = &e.name;
@@ -220,6 +249,13 @@ impl Config {
                 if e.band_pct == 0 || e.bars == 0 || e.bars > 64 {
                     return Err(format!("decal {n}: band_pct or bars out of range"));
                 }
+                // The cross bars must close the loop along v: a whole number of bar periods per
+                // strip, each at least 4 texels long (shorter bars alias in the first mip).
+                if e.size_px.1 % e.bars != 0 || e.size_px.1 / e.bars < 4 {
+                    return Err(format!(
+                        "decal {n}: bars must divide the height into periods of >= 4 texels to tile"
+                    ));
+                }
                 if e.size_px.1 % e.noise_px != 0 {
                     return Err(format!(
                         "decal {n}: height must be a multiple of noise_px to tile"
@@ -231,6 +267,7 @@ impl Config {
         }
         let mut files = BTreeSet::new();
         files.insert(d.file.clone());
+        files.insert(nm.file.clone());
         for f in &self.flipbooks {
             let n = &f.name;
             if !names.insert(n.clone()) || !files.insert(f.file.clone()) {

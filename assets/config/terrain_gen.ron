@@ -1,0 +1,103 @@
+// The numbers of tools/sf_terrain_gen (WP11.12r): the five terrain splat tile sets written to
+// assets/terrain/splat. Read by `sf_terrain_gen::config`, range-checked when it loads and pinned by
+// tools/sf_terrain_gen/tests/terrain.rs. Changing a number changes the tiles: run
+// `cargo run -p sf_terrain_gen` and update the pins.
+//
+// Lengths are millimetres on the ground. Colours are sRGB. Every pattern repeats exactly once per
+// tile (all noise wraps at a whole number of cells per tile). The albedo of a layer is graded onto
+// its `mean` and `contrast` (luma standard deviation) after the pattern is drawn, so `low`, `high`
+// and `patch` only set the hue variation and the pattern between them.
+(
+    // 512 texels per 4 m tile = 128 texels per metre. 1024 is one number away (the same seeds draw
+    // the same pattern at twice the detail); the engine package j1 decides on a screenshot.
+    side: 512,
+    tile_mm: 4000,
+    layers: [
+        // Green grass: blade clumps of 3 to 6 cm in two staggered sizes, thicker in patches of
+        // 0.4 to 0.8 m, dark soil between them. Mean and contrast: the 11.12r plan's table.
+        (name: "grass_green", kind: Grass, seed: 1101,
+         mean: (74, 90, 25), contrast: 13,
+         low: (52, 50, 26), high: (112, 132, 40), patch: (118, 112, 48), patch_pct: 15,
+         patch_mm: 600, feature_mm: 48, feature2_mm: 34, line_mm: 12, density_pct: 72, grain: 6,
+         height: (70, 230), relief_mm: 30, roughness: (217, 242), mix_pct: 84),
+        // Dry grass: the same build, sparser, straw-coloured longer blades over dusty soil.
+        (name: "grass_dry", kind: Grass, seed: 1201,
+         mean: (103, 95, 47), contrast: 13,
+         low: (104, 90, 60), high: (156, 140, 78), patch: (96, 94, 46), patch_pct: 15,
+         patch_mm: 700, feature_mm: 60, feature2_mm: 42, line_mm: 14, density_pct: 50, grain: 6,
+         height: (80, 240), relief_mm: 25, roughness: (230, 255), mix_pct: 10),
+        // Cracked earth: plates of 0.25 to 0.6 m (Voronoi), cracks of 1 to 2 cm, finer sub-cracks.
+        // Patches small and weak (0.5 m, 10 %): larger ones showed as a plaid every 4 m at 32 px/m.
+        (name: "earth_cracked", kind: Cracked, seed: 1301,
+         mean: (108, 92, 62), contrast: 18,
+         low: (48, 38, 28), high: (150, 126, 92), patch: (128, 100, 70), patch_pct: 10,
+         patch_mm: 500, feature_mm: 420, feature2_mm: 150, line_mm: 16, density_pct: 0, grain: 5,
+         height: (20, 200), relief_mm: 12, roughness: (204, 230), mix_pct: 3),
+        // Mud: puddles of 0.4 to 0.6 m with a crisp shore (dark, flat, glossy) in `density_pct` of
+        // the 0.7 m cells, between them clods of 8 to 20 cm (feature2) that are drier and rough. No
+        // rut: ruts are the track decal's (j3). line_mm is not used by mud.
+        (name: "mud", kind: Mud, seed: 1401,
+         mean: (60, 50, 37), contrast: 10,
+         low: (40, 32, 24), high: (92, 78, 58), patch: (70, 62, 42), patch_pct: 10,
+         patch_mm: 1500, feature_mm: 700, feature2_mm: 160, line_mm: 10, density_pct: 100, grain: 3,
+         height: (50, 210), relief_mm: 20, roughness: (89, 153), mix_pct: 2),
+        // Stone and pebbles: three pebble layers of 110, 70 and 45 mm cells (feature_mm and 0.64,
+        // 0.41 of it; pebbles of 2.5 to 10 cm, 1 to 3 screen pixels at 32 px/m), each pebble in one
+        // of the three tints with a dark contact ring in the bed, flat tops; a few stones of 12 to
+        // 20 cm in two loose cell sizes (feature2 and 2/3 of it). line_mm is not used by pebbles.
+        (name: "stone_pebbles", kind: Pebbles, seed: 1501,
+         mean: (116, 112, 102), contrast: 22,
+         low: (70, 66, 60), high: (172, 166, 154), patch: (128, 116, 98), patch_pct: 20,
+         patch_mm: 800, feature_mm: 110, feature2_mm: 450, line_mm: 10, density_pct: 30, grain: 3,
+         height: (45, 245), relief_mm: 25, roughness: (153, 204), mix_pct: 1,
+         // warm grey, cool grey, buff
+         tints: [(176, 166, 150), (150, 153, 156), (186, 166, 128)]),
+    ],
+    // The tuft atlas (r2): assets/terrain/tufts/tufts.png, 4 x 2 cells of 256 texels with 4 clear
+    // texels inside each edge: 3 green, 2 dry, 1 mixed grass tuft, 2 stone clusters (11.11j2's
+    // variants 1..8). Grass: `count` blades of `size_mm` height and `width` texels at the root,
+    // roots spread over `spread_pct` of the half width, tips leaning up to `lean_pct` of the height,
+    // `dry_pct` of them dry; shifted onto the tile mean of grass_green / grass_dry, `lift_pct`
+    // lighter. Stones: `count` stones of `size_mm` width, `width` = height in percent of the width,
+    // in the stone layer's three tints.
+    tufts: (
+        size: (1024, 512), cell: 256, border: 4, lift_pct: 15,
+        cells: [
+            (name: "green_a", kind: Grass, seed: 2101, world_mm: (500, 400), count: 90,
+             size_mm: (150, 340), width: (3, 6), spread_pct: 55, lean_pct: 30, dry_pct: 0),
+            (name: "green_b", kind: Grass, seed: 2102, world_mm: (600, 450), count: 110,
+             size_mm: (180, 400), width: (2, 5), spread_pct: 70, lean_pct: 35, dry_pct: 0),
+            (name: "green_c", kind: Grass, seed: 2103, world_mm: (450, 300), count: 80,
+             size_mm: (100, 260), width: (3, 6), spread_pct: 60, lean_pct: 25, dry_pct: 0),
+            (name: "dry_a", kind: Dry, seed: 2201, world_mm: (550, 450), count: 80,
+             size_mm: (200, 400), width: (2, 5), spread_pct: 60, lean_pct: 40, dry_pct: 100),
+            (name: "dry_b", kind: Dry, seed: 2202, world_mm: (700, 500), count: 100,
+             size_mm: (220, 440), width: (2, 4), spread_pct: 75, lean_pct: 45, dry_pct: 100),
+            (name: "mixed", kind: Grass, seed: 2301, world_mm: (600, 400), count: 100,
+             size_mm: (150, 350), width: (2, 5), spread_pct: 70, lean_pct: 35, dry_pct: 35),
+            (name: "stones_a", kind: Stones, seed: 2401, world_mm: (300, 120), count: 5,
+             size_mm: (50, 120), width: (40, 70), spread_pct: 55, lean_pct: 0, dry_pct: 0),
+            (name: "stones_b", kind: Stones, seed: 2402, world_mm: (250, 100), count: 4,
+             size_mm: (40, 100), width: (40, 75), spread_pct: 50, lean_pct: 0, dry_pct: 0),
+        ],
+    ),
+    // The contact sheets only (docs/screenshots/wp11.12r); never read by the engine.
+    preview: (
+        // A low sun from the upper left, about 25 degrees above the horizon.
+        light: (-80, -40, 42),
+        ambient_pct: 35,
+        // Near and far zoom of the sheets, screen pixels per metre.
+        px_per_m: (64, 32),
+        // The grass type colour of terrain_look.ron, then the faction colours of content/world.md
+        // (approximate values, for judging readability by eye only).
+        swatches: [
+            (name: "grass type", rgb: (81, 84, 27)),
+            (name: "sand", rgb: (150, 130, 95)),
+            (name: "olive", rgb: (85, 90, 55)),
+            (name: "weathered blue", rgb: (80, 95, 110)),
+            (name: "slate", rgb: (90, 96, 104)),
+            (name: "charcoal", rgb: (55, 55, 58)),
+            (name: "muted crimson", rgb: (120, 45, 45)),
+        ],
+    ),
+)

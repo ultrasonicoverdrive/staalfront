@@ -52,6 +52,16 @@
              radius_pct: 50, irregularity_pct: 6, softness_pct: 14, noise_px: 32, octaves: 3, peak_alpha: 235,
              band_pct: 30, bars: 16),
         ],
+        // The normal atlas (WP11.12r): same layout as `file`, RG = normal, B = 255, A = the decal's alpha,
+        // linear. Relief only on the craters (bowl and rim, from the same shape as the colour) and the
+        // track strip (two ruts with the cross bars standing up in them); the rest is flat.
+        normals: (
+            file: "ground_decals_nrm.png",
+            track_depth_mm: 60,
+            track_ridge_mm: 25,
+            crater_depth_permille: 70,
+            crater_rim_permille: 18,
+        ),
     ),
     // 8 x 8 frames each. Layout of a sheet: frame i is at column i % 8, row i / 8.
     // RGB = baked normal (x right, y up, z toward the viewer, 128 = 0), A = density.

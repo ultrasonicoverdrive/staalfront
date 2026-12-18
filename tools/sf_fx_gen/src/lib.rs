@@ -3,6 +3,8 @@
 //!
 //! * `ground_decals.png`: an atlas of building aprons, scorch marks, shell craters and a tileable
 //!   track strip (RGBA8 sRGB, straight alpha, colour bled into the transparent texels).
+//! * `ground_decals_nrm.png` (WP11.12r): the same layout as a linear normal atlas (RG = normal,
+//!   B = 255, A = the decal alpha); relief on the craters and the track strip only.
 //! * `smoke_puff.png`, `dust_puff.png`, `explosion_smoke.png`: flipbook sheets, RGB = baked normal,
 //!   A = density.
 //! * `fx_manifest.ron`: names, rectangles, world sizes and frame grids.
@@ -24,21 +26,31 @@ use image::Image;
 /// Everything the generator draws, before encoding.
 pub struct Rendered {
     pub atlas: Atlas,
+    /// The normal atlas of the decals (WP11.12r).
+    pub normals: Image,
     /// One sheet per flipbook, in config order.
     pub sheets: Vec<Image>,
 }
 
 /// Draw all images of a config.
 pub fn render(config: &Config) -> Rendered {
+    let atlas = decals::build_atlas(config);
     Rendered {
-        atlas: decals::build_atlas(config),
+        normals: decals::build_normal_atlas(config, &atlas),
+        atlas,
         sheets: config.flipbooks.iter().map(flipbook::build_sheet).collect(),
     }
 }
 
 /// The files of `assets/fx`: (file name, bytes), in a fixed order.
 pub fn files_of(config: &Config, r: &Rendered) -> Vec<(String, Vec<u8>)> {
-    let mut out = vec![(config.decals.file.clone(), r.atlas.image.to_png())];
+    let mut out = vec![
+        (config.decals.file.clone(), r.atlas.image.to_png()),
+        (
+            config.decals.normals.file.clone(),
+            r.normals.to_png_linear(),
+        ),
+    ];
     for (f, sheet) in config.flipbooks.iter().zip(&r.sheets) {
         out.push((f.file.clone(), sheet.to_png()));
     }
