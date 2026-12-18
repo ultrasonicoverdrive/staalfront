@@ -596,7 +596,7 @@ home defend and an attack is called back only for the construction centre; `defe
 structure is no hit.
 
 **The seam.** The rules write `AiState::directive` (`Posture` `Gather` 0, `Attack` 1, `Defend` 2, hashed, and a target cell);
-`army::operations(state, obs, lens, out, gather, home, budget)` turns it into orders (WP9.2 replaced `operations_minimal` with it).
+`army::operations(state, obs, lens, out, gather, home, budget)` turns it into orders (WP9.2a replaced `operations_minimal` with it).
 
 ### Threat (A3, every think)
 
