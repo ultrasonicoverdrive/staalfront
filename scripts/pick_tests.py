@@ -75,6 +75,11 @@ RENDER_PREFIXES = (
     "assets/fx/",
     "assets/terrain/",
     "assets/set_v",
+    "crates/sf_cutscene/src/",
+    "tools/sf_model_gen/src/",
+    "assets/icons/",
+    "assets/fonts/",
+    "assets/ui/",
 )
 # Words in an `assets/config/` file name that mark it as presentation data.
 RENDER_CONFIG_WORDS = ("_look", "paint", "palette")
@@ -560,6 +565,18 @@ def changed_paths(root, base):
     return sorted(paths)
 
 
+def assets_env(inherited, top):
+    """SF_ASSETS for a slot run and the line to print: an unset or empty value becomes this
+    worktree's `assets/`; an inherited other value is kept, with a warning (same rule as
+    scripts/cargo-slot.sh)."""
+    own = posix_join(top, "assets")
+    if not inherited:
+        return own, f"SF_ASSETS={own}"
+    if inherited.replace("\\", "/").rstrip("/") != own:
+        return inherited, f"WARNING: SF_ASSETS={inherited} is inherited and is not {own}"
+    return inherited, f"SF_ASSETS={inherited}"
+
+
 def lock_diff_text(root, base):
     mb = git_out(root, "merge-base", "HEAD", base).strip()
     return git_out(root, "diff", mb, "--", "Cargo.lock")
@@ -672,7 +689,10 @@ def main(argv=None):
     env = dict(os.environ, CARGO_TARGET_DIR=target)
     # The slot's target dir is outside the worktree, so `assets/` is not found above the test
     # executable (sf_engine AssetRoot::resolve); point the tests at this worktree's assets.
-    env.setdefault("SF_ASSETS", posix_join(top, "assets"))
+    env["SF_ASSETS"], note = assets_env(os.environ.get("SF_ASSETS"), top)
+    print(note, flush=True)
+    if os.environ.get("SF_TEST_GPU") == "hardware":
+        print("SF_TEST_GPU=hardware is set: GPU tests draw on this machine's video card", flush=True)
     failed = []
     for p, args in plan["commands"]:
         cmd = cargo_line(p, args, a.jobs, a.config)

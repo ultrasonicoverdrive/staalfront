@@ -197,12 +197,15 @@ PLAN.md).
   `SF_HW_GPU=1` (only `sf_render/tests/terrain_photo.rs`, WP11.10-0) takes the machine's own GPU
   (DX12 on Windows, Vulkan or Metal elsewhere) instead of the software adapter, for a local run where WARP does
   not finish; CI never sets it.
-  `SF_TEST_GPU=hardware` (WP0.11, local opt-in for every GPU test) makes `GpuOptions::software()` return
+  `SF_TEST_GPU=hardware` (WP0.11, the local default for gpu-tier runs; measured: no hardware-only failure) makes `GpuOptions::software()` return
   `GpuOptions::test_hardware()`, so the screenshot tests draw on the machine's own video card. It is ignored
   (with a printed line) when `CI` is set and panics together with `SF_UPDATE_GOLDEN`: goldens and the measured
   thresholds stay software-made. A GPU test that fails with it is re-run alone without it; passing on WARP makes
   it a hardware-only difference, listed as such and never "fixed" by changing a threshold, golden or assertion.
-  CI (lavapipe, WARP) stays the judge.
+  CI (lavapipe, WARP) stays the judge. PR pictures (`SF_SAVE_SHOTS`), `SF_SAVE_BACKGROUND` and any threshold
+  measurement are made without it; `GpuOptions::software()` prints a warning when it is set together with
+  `SF_SAVE_SHOTS` or `SF_SAVE_BACKGROUND`. Tools that are not tests (`scene_frames`) use
+  `GpuOptions::software_only()`, which ignores the variable.
   Test GPU options: a test writes no `backends:` literal of its own and never uses `GpuOptions::default()`
   (it includes Vulkan and GL); it uses `GpuOptions::software()` (lavapipe / WARP) first, then
   `GpuOptions::test_hardware()` outside CI. Both use DX12 only on Windows (Vulkan hangs during adapter

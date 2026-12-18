@@ -176,6 +176,12 @@ impl GpuOptions {
             }
             TestGpuChoice::Hardware => {
                 println!("SF_TEST_GPU=hardware: the screenshot tests use the machine's own GPU");
+                if let Some(w) = hardware_picture_warning(
+                    std::env::var_os("SF_SAVE_SHOTS").is_some(),
+                    std::env::var_os("SF_SAVE_BACKGROUND").is_some(),
+                ) {
+                    println!("{w}");
+                }
                 return Self::test_hardware();
             }
             TestGpuChoice::RefuseGolden => panic!(
@@ -183,12 +189,13 @@ impl GpuOptions {
                  software adapter only; unset SF_TEST_GPU"
             ),
         }
-        Self::software_adapter()
+        Self::software_only()
     }
 
     /// The software-adapter options of [`GpuOptions::software`], without the
-    /// `SF_TEST_GPU` switch.
-    fn software_adapter() -> Self {
+    /// `SF_TEST_GPU` switch: for tools that are not tests (e.g. the cutscene
+    /// frame writer), so the variable only steers tests.
+    pub fn software_only() -> Self {
         Self {
             backends: Self::test_backends(),
             power_preference: wgpu::PowerPreference::LowPower,
@@ -241,6 +248,19 @@ pub(crate) fn test_gpu_choice(
     } else {
         TestGpuChoice::Hardware
     }
+}
+
+/// The warning [`GpuOptions::software`] prints on the own GPU when PR pictures
+/// (`SF_SAVE_SHOTS`) or a saved background (`SF_SAVE_BACKGROUND`) are being
+/// written: those, and every threshold measurement, are made on software.
+pub(crate) fn hardware_picture_warning(
+    save_shots: bool,
+    save_background: bool,
+) -> Option<&'static str> {
+    (save_shots || save_background).then_some(
+        "WARNING: SF_TEST_GPU=hardware with SF_SAVE_SHOTS or SF_SAVE_BACKGROUND: PR pictures and \
+         saved backgrounds are made on the software adapter; unset SF_TEST_GPU",
+    )
 }
 
 /// Instance, adapter, device and queue.
@@ -393,7 +413,7 @@ pub(crate) fn trace(step: &str) {
 mod tests {
     #[test]
     fn sf_test_gpu_choice() {
-        use super::{test_gpu_choice as c, TestGpuChoice as T};
+        use super::{TestGpuChoice as T, test_gpu_choice as c};
         // Unset or any other value: software, whatever CI and the golden flag say.
         for ci in [false, true] {
             for gold in [false, true] {
@@ -417,10 +437,19 @@ mod tests {
     }
 
     #[test]
+    fn saving_pictures_on_the_own_gpu_warns() {
+        use super::hardware_picture_warning as w;
+        assert!(w(false, false).is_none());
+        assert!(w(true, false).is_some());
+        assert!(w(false, true).is_some());
+        assert!(w(true, true).is_some());
+    }
+
+    #[test]
     fn software_options_are_the_software_adapter() {
         // The default path of `software()` (no SF_TEST_GPU in the test env):
         // a forced fallback adapter, never the own GPU.
-        let o = GpuOptions::software_adapter();
+        let o = GpuOptions::software_only();
         assert!(o.force_fallback);
         assert!(!GpuOptions::test_hardware().force_fallback);
     }
