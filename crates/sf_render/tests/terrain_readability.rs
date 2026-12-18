@@ -1124,11 +1124,7 @@ const AO_MEASURED_MEAN: f32 = 0.966;
 
 /// The haze at the top corner of the screen of the game camera at `zoom`: its amount (the CPU copy
 /// `sf_render::haze::amount`, ground at height 0) and the distance in focus distances.
-fn top_corner_haze(zoom: f64) -> (f32, f32) {
-    top_corner_haze_at(zoom, (1920, 1080))
-}
-
-/// [`top_corner_haze`] for a screen of `size` pixels.
+/// `size` is the screen in pixels (the game's 16:9 is 1920 x 1080, 21:9 is 2560 x 1080).
 fn top_corner_haze_at(zoom: f64, size: (u32, u32)) -> (f32, f32) {
     let cfg = sf_render::zoom::CameraSettings::embedded()
         .camera_config(sf_render::glam::DVec2::new(256.0, 256.0));

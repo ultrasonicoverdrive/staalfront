@@ -93,7 +93,12 @@ the flash lives. That is the look of bloom; whether the limits apply there is a 
 
 ## Cost
 
-See the PR body (GPU timer, GTX 1650, `bloom_ms` of the bench line). VRAM 2.76 MB at 1920 x 1080.
+GTX 1650 (DX12, release, MSAA 4, 1600 x 900 bench window), `sf_game --crowd --fight --focus 512,512 --light day --bench --frames 700`, three
+alternating runs of bloom on and off, laptop shared with other builds: GPU timer `bloom mean 0.032 / 0.033 ms, p99 0.059 / 0.060 ms` (two of the three
+on-runs were read, the third line was cut off my log) against 0.000 with it off; frame p50 4.72 / 4.37 ms on against 4.66 / 4.36 ms off, p99 7.61 / 7.44
+against 7.21 / 7.23: the difference is inside the run-to-run noise. This flight has few glow instances in view (the mean is over every frame, the chain is only
+recorded in frames with a glow), so a frame full of flashes costs more than the mean; the chain itself is 7 small passes at quarter size and below. Not
+measured: a frame with a large explosion in view. VRAM 2.76 MB at 1920 x 1080.
 
 ## Gaps
 
