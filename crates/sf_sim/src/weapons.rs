@@ -1438,7 +1438,8 @@ pub(crate) fn in_reach(w: &WeaponStats, d2: Fx, edge: Fx, contact: Fx) -> bool {
 /// `contact` when that is farther, the distance at which the two collision bodies touch. A unit
 /// whose body is wider than its size (a harvester, `body` eleven fifths against `size` three halves) keeps a
 /// short-range attacker (a satchel charge, range half a cell) farther off than its range; touching it is
-/// in reach. Arrival, the fire check and target choice all measure with this.
+/// in reach. Arrival, the fire check and target choice all measure with this. Force fire on the ground or a prop
+/// (`Order::AttackGround`, `Order::AttackProp`) does not: it walks to `range + edge` without the contact term.
 pub(crate) fn reach_to(range: Fx, edge: Fx, contact: Fx) -> Fx {
     (range + edge).max(contact)
 }

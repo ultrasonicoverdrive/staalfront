@@ -382,9 +382,6 @@ fn names_of(terrains: &[(String, Vec<[f64; 3]>)]) -> Vec<&str> {
     terrains.iter().map(|(n, _)| n.as_str()).collect()
 }
 
-/// Both factions, every unit model, every level of detail, against every terrain look (and every
-/// fill level of the ore): the mean body colour stands clear of the terrain, and not most of the
-/// body is close to it. The olive of Meridian on the olive grass is the case this guards.
 /// The guard of the J3 fix: every measured model is measured by its paint. A model with a textured
 /// part must show a body that is not white (the colour `body()` measured for the painted v6 vehicles
 /// while it read the vertex colours only), and a measured model with neither a vertex colour off white
@@ -422,6 +419,9 @@ fn every_measured_model_is_measured_by_its_paint() {
     assert_eq!(textured, 14, "the painted vehicles and vessels of set v6");
 }
 
+/// Both factions, every unit model, every level of detail, against every terrain look (and every
+/// fill level of the ore): the mean body colour stands clear of the terrain, and not most of the
+/// body is close to it. The olive of Meridian on the olive grass is the case this guards.
 #[test]
 fn every_unit_reads_against_every_terrain_as_rendered() {
     let terrains = terrains(&Lighting::default());
@@ -736,6 +736,8 @@ struct GradedMargins {
     /// The cases that miss a threshold: a description and the number of cases it stands for.
     failing: std::collections::BTreeMap<String, usize>,
     checked: usize,
+    /// The smallest body mean dE of each unit file on each ground (over its levels and pitches).
+    unit_body: std::collections::BTreeMap<(String, String), f64>,
     /// The graded mean colour (sRGB bytes) of the grass texture and its HSV saturation.
     grass: ([u8; 3], f64),
 }
@@ -761,6 +763,7 @@ fn graded_margins(light: &Lighting, look: &GradeParams) -> GradedMargins {
         stripe_de: f64::MAX,
         failing: Default::default(),
         checked: 0,
+        unit_body: Default::default(),
         grass: (
             grass_mean.map(|v| (v * 255.0).round() as u8),
             f64::from(grass_hsv.1),
@@ -781,6 +784,11 @@ fn graded_margins(light: &Lighting, look: &GradeParams) -> GradedMargins {
             for (name, tm) in &terrains {
                 let d = de(mean, *tm);
                 m.body_de = m.body_de.min(d);
+                let u = m
+                    .unit_body
+                    .entry((file.clone(), name.clone()))
+                    .or_insert(f64::MAX);
+                *u = u.min(d);
                 if d < MIN_MEAN_DE {
                     *m.failing.entry(format!("body mean on {name}")).or_default() += 1;
                 }
@@ -937,10 +945,11 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // Re-pinned in join J3b (17-12-2026) from the measurement by texture (J3) with the bridge deck at
     // (88, 40, 30): the generated bridge has no case left in shadow (with (70, 34, 26) it had 82 + 45 in day,
     // 31 neutral, 38 overcast, 49 dusk); every other line is the same with the old and the new deck.
+    // Re-pinned in join J3c: with the gunboat's camo base at (158, 162, 170) (was (150, 162, 176)) the water lines
+    // shrink, all of them the gunboat's: neutral 5 -> 0, day close share 2 -> 0, overcast 6 -> 2, dusk 4 -> 0.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
-        ("neutral", "body mean on water", 5),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 14),
         ("day", "body mean on grass_photo", 15),
@@ -948,7 +957,6 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
         ("day", "close share on grass_photo", 1),
-        ("day", "close share on water", 2),
         ("day", "stripe [0, 114, 178] on water", 1),
         ("day", "stripe [204, 121, 167] on rock", 1),
         ("day", "stripe [204, 121, 167] on rock_photo", 1),
@@ -960,11 +968,10 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("overcast", "body mean on bridge_photo", 2),
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
-        ("overcast", "body mean on water", 6),
+        ("overcast", "body mean on water", 2),
         ("dusk", "body mean on bridge_photo", 18),
         ("dusk", "body mean on grass", 4),
         ("dusk", "body mean on grass_photo", 4),
-        ("dusk", "body mean on water", 4),
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
     ];
@@ -990,6 +997,27 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         .map(|(p, c, n)| (p.to_string(), c.to_string(), *n))
         .collect();
     assert_eq!(found, want, "the cases under a limit in shadow changed");
+}
+
+/// Join J3c: the gunboat's smallest body dE on every ground in every shipped light, plain and at the occlusion mean,
+/// printed (run with `--nocapture`); its paint was moved until every case is at least 12.5.
+#[test]
+fn the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground() {
+    let mut low = Vec::new();
+    for (name, light, look) in shipped_pairs() {
+        for (tag, l) in [("plain", light), ("ao", dimmed(&light, AO_MEAN_FLOOR))] {
+            let m = graded_margins(&l, &look);
+            for ((unit, ground), d) in &m.unit_body {
+                if unit.contains("veyran_gunboat") {
+                    println!("{name:9} {tag:5} {ground:14} {d:6.2}");
+                    if *d < 12.5 {
+                        low.push(format!("{name} {tag} {ground} {d:.2}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(low.is_empty(), "{low:?}");
 }
 
 /// The light of `light` with the sun and both ambients times `factor`: what the picture looks like where the
@@ -1018,18 +1046,28 @@ const AO_MEAN_FLOOR: f32 = 0.85;
 /// the limits (colours of the whole body against the mean ground) measure.
 #[test]
 fn every_shipped_light_keeps_the_three_limits_under_the_ambient_occlusion_at_its_measured_mean() {
+    // Every light is measured before anything is asserted (join J3c), so one failing light hides no other.
+    let mut failing = Vec::new();
     for (name, light, look) in shipped_pairs() {
         let m = graded_margins(&dimmed(&light, AO_MEAN_FLOOR), &look);
         print_margins(&format!("{name}/ao {AO_MEAN_FLOOR}"), &m);
         assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
-        assert!(m.failing.is_empty(), "{name}: {:?}", m.failing);
-        assert!(
-            m.body_de >= MIN_MEAN_DE
-                && m.close_share <= MAX_CLOSE_SHARE
-                && m.stripe_de >= MIN_STRIPE_DE,
-            "{name}"
-        );
+        for ((unit, ground), d) in &m.unit_body {
+            if *d < MIN_MEAN_DE {
+                failing.push(format!("{name}: {unit} on {ground} body dE {d:.2}"));
+            }
+        }
+        for (case, n) in &m.failing {
+            failing.push(format!("{name}: {case} ({n})"));
+        }
+        if m.close_share > MAX_CLOSE_SHARE || m.stripe_de < MIN_STRIPE_DE {
+            failing.push(format!(
+                "{name}: close share {:.2}, stripe dE {:.1}",
+                m.close_share, m.stripe_de
+            ));
+        }
     }
+    assert!(failing.is_empty(), "{failing:#?}");
     // The dimming does what it should: it darkens (the unit's light is less than without).
     let (_, light, _) = &shipped_pairs()[1];
     assert!(

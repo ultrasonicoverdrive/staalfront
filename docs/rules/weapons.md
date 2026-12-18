@@ -110,7 +110,8 @@ crowd pass holds two bodies at the sum of their radii, and a body wider than the
 of its own range: a demolition team (body 0.5) rests 1.32 cells from a harvester (size 1.5, body 2.2), its
 satchel charge (range 0.5) reached 1.25. With the rule it reaches 1.35. Of the shipped weapons only the satchel
 charge is short enough for the rule to matter, and only against the harvester (worked out over every shipped
-`size`/`body` pair: every other pair gives `range + radius >= contact`).
+`size`/`body` pair: every other pair gives `range + radius >= contact`). Force fire on the ground or on a prop (`Order::AttackGround`, `Order::AttackProp`) does not use the
+rule: it walks to `range + edge` (the prop's edge, 0 for the ground), without the contact term.
 
 ### Mount and arc
 
