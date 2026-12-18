@@ -1,0 +1,640 @@
+//! The build pictures (WP11.17h, `docs/pipeline/hud_pictures.md`, `docs/rules/sidebar.md`): small
+//! pictures of each priced role, rendered by `sf_icon_gen --pictures` from the role's own model (the
+//! glTF file the game draws for that faction) and committed under `assets/ui/pictures/`.
+//!
+//! Two files live there:
+//! - `recipe.ron` ([`Recipe`]): how a picture is made (camera, light, sizes, the post step);
+//! - `pictures.ron` ([`Manifest`]): what was made, one entry per role and faction, with the hash of
+//!   the inputs it was made from ([`input_hash`]).
+//!
+//! A picture is stale when its inputs changed after it was made: the model file, an image the model
+//! names, the recipe or the light preset the recipe names. [`stale_pictures`] says which; the asset
+//! check fails on any, and the fix is one command (`cargo run -p sf_icon_gen -- --pictures`). The
+//! check compares inputs, never a fresh drawing: the GPU adapters do not draw byte-equal pictures
+//! (measured in WP11.17h, see the pipeline page), so a compare with a new render would fail on every
+//! machine that did not make them. It does compare each file's bytes with the hash the generator
+//! wrote ([`Entry::pngs`]), and flags files no entry names ([`orphans`]).
+//!
+//! ```
+//! use sf_data::pictures::{Manifest, Recipe};
+//!
+//! let recipe = Recipe::embedded();
+//! assert!(recipe.sizes.len() >= 1);
+//! let manifest = Manifest::embedded();
+//! assert!(!manifest.pictures.is_empty());
+//! ```
+
+use std::path::Path;
+
+use serde::Deserialize;
+use sf_math::hash::Fnv1a64;
+
+use crate::light_look::LightLook;
+use crate::units::{Category, Faction, Model, UnitDefs};
+
+/// The recipe, compiled in.
+pub const EMBEDDED_RECIPE: &str = include_str!("../../../assets/ui/pictures/recipe.ron");
+/// The manifest, compiled in.
+pub const EMBEDDED_MANIFEST: &str = include_str!("../../../assets/ui/pictures/pictures.ron");
+/// Where the pictures live, relative to `assets/`.
+pub const PICTURE_DIR: &str = "ui/pictures";
+/// The recipe's path, relative to `assets/`.
+pub const RECIPE_FILE: &str = "ui/pictures/recipe.ron";
+/// The manifest's path, relative to `assets/`.
+pub const MANIFEST_FILE: &str = "ui/pictures/pictures.ron";
+
+/// The largest side of a picture, in pixels (a sanity bound of the recipe check, not a look).
+const MAX_SIDE: u16 = 512;
+
+/// The dark rim drawn one pixel out from the picture's alpha edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rim {
+    /// sRGB.
+    pub color: (u8, u8, u8),
+    /// Opacity of the rim where the model next to it is opaque, percent.
+    pub alpha_pct: u8,
+}
+
+/// The soft ground shadow: an ellipse under the model's lowest point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundShadow {
+    /// sRGB.
+    pub color: (u8, u8, u8),
+    /// Opacity in its centre, percent.
+    pub alpha_pct: u8,
+    /// Width of the ellipse in percent of the model's width in the picture.
+    pub width_pct: u8,
+    /// Height of the ellipse in percent of the picture's height.
+    pub height_pct: u8,
+}
+
+/// How a picture is made (`assets/ui/pictures/recipe.ron`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recipe {
+    /// Bumped whenever the generator's code changes what it draws: it is part of every input hash,
+    /// so a new version makes every picture stale.
+    pub version: u32,
+    /// The preset of `light_look.ron` whose colours light the model.
+    pub light: String,
+    /// The way the sun's light travels in the picture, in hundredths (x east, y up, z south as in
+    /// `light_look.ron`): the picture's own sun, so both faces the camera sees are lit whatever the
+    /// preset's sun does on the field. The vertical part below -10.
+    pub sun_direction_pct: (i16, i16, i16),
+    /// The preset's sun and sky times this, percent: the pictures sit on dark wells, so the model is
+    /// lit brighter than on the field (an exposure, before the sRGB encode).
+    pub exposure_pct: u16,
+    /// The camera's turn round the model, degrees from the model's front (+X) towards +Z.
+    pub yaw_deg: i16,
+    /// How far the camera looks down, degrees above the horizon (1..=89).
+    pub pitch_deg: i16,
+    /// The model is drawn at this many times the largest size, then filtered down.
+    pub supersample: u8,
+    /// The sizes written, width and height in pixels; the first is the build tile's.
+    pub sizes: Vec<(u16, u16)>,
+    /// How much of the picture the model (with its shadow) fills on its limiting side, percent.
+    pub fill_pct: u8,
+    /// An infantry role shows only the top of its figure, this many percent of its height (head to
+    /// thigh, standing on the picture's lower edge, no ground shadow): a whole figure is a thin
+    /// sliver in a wide well and the kinds cannot be told apart. 100 = the whole figure.
+    pub infantry_top_pct: u8,
+    /// Infantry roles shown whole all the same (with their ground shadow): a crew whose weapon
+    /// stands beside it on the ground (the heavy gun team), which the cut would take away.
+    pub whole: Vec<String>,
+    /// The side of the role's strategic icon (`icon` in `unit_defs.ron`, `assets/icons/<icon>.png`)
+    /// baked into the bottom-left corner of every infantry picture, percent of the picture's height;
+    /// 0 = none. Rifleman, scout and engineer models look alike at tile size; their signs do not.
+    pub glyph_pct: u8,
+    /// The team colour the picture is drawn with (sRGB, a muted neutral); the game tints the team
+    /// area with the player's colour through the mask.
+    pub team_neutral: (u8, u8, u8),
+    /// A pixel belongs to the team area when the white-team and the black-team drawings differ by
+    /// more than this on some channel (0..=255).
+    pub mask_threshold: u8,
+    /// Saturation kept by the post step, percent (100 = as drawn).
+    pub saturation_pct: u8,
+    /// The rim.
+    pub rim: Rim,
+    /// The ground shadow.
+    pub shadow: GroundShadow,
+}
+
+impl Recipe {
+    /// Reads and checks a recipe. The error says what is wrong.
+    pub fn parse(text: &str) -> Result<Recipe, String> {
+        let r: Recipe = ron::from_str(text).map_err(|e| e.to_string())?;
+        if r.light.is_empty() {
+            return Err("light: name a preset of light_look.ron".into());
+        }
+        if !(-180..=180).contains(&r.yaw_deg) {
+            return Err(format!("yaw_deg {} is not in -180..=180", r.yaw_deg));
+        }
+        if !(1..=89).contains(&r.pitch_deg) {
+            return Err(format!("pitch_deg {} is not in 1..=89", r.pitch_deg));
+        }
+        let (sx, sy, sz) = r.sun_direction_pct;
+        if [sx, sy, sz].iter().any(|v| !(-100..=100).contains(v)) || sy > -10 {
+            return Err(format!(
+                "sun_direction_pct {:?}: each part -100..=100, the vertical one below -10",
+                r.sun_direction_pct
+            ));
+        }
+        if !(50..=400).contains(&r.exposure_pct) {
+            return Err(format!(
+                "exposure_pct {} is not in 50..=400",
+                r.exposure_pct
+            ));
+        }
+        if !(1..=8).contains(&r.supersample) {
+            return Err(format!("supersample {} is not in 1..=8", r.supersample));
+        }
+        if r.sizes.is_empty() {
+            return Err("sizes: at least one".into());
+        }
+        for &(w, h) in &r.sizes {
+            if !(8..=MAX_SIDE).contains(&w) || !(8..=MAX_SIDE).contains(&h) {
+                return Err(format!("size {w}x{h}: each side 8..={MAX_SIDE}"));
+            }
+        }
+        let mut sorted = r.sizes.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        if sorted.len() != r.sizes.len() {
+            return Err("sizes: a size is listed twice".into());
+        }
+        if !(50..=100).contains(&r.fill_pct) {
+            return Err(format!("fill_pct {} is not in 50..=100", r.fill_pct));
+        }
+        if !(30..=100).contains(&r.infantry_top_pct) {
+            return Err(format!(
+                "infantry_top_pct {} is not in 30..=100",
+                r.infantry_top_pct
+            ));
+        }
+        let mut whole = r.whole.clone();
+        whole.sort_unstable();
+        whole.dedup();
+        if whole.len() != r.whole.len() || whole.iter().any(String::is_empty) {
+            return Err("whole: role ids, each once".into());
+        }
+        if r.glyph_pct > 50 {
+            return Err(format!("glyph_pct {} is above 50", r.glyph_pct));
+        }
+        if r.saturation_pct > 100 {
+            return Err(format!("saturation_pct {} is above 100", r.saturation_pct));
+        }
+        if r.rim.alpha_pct > 100 || r.shadow.alpha_pct > 100 {
+            return Err("rim.alpha_pct and shadow.alpha_pct: at most 100".into());
+        }
+        if !(1..=100).contains(&r.shadow.width_pct) || !(1..=50).contains(&r.shadow.height_pct) {
+            return Err("shadow: width_pct 1..=100, height_pct 1..=50".into());
+        }
+        Ok(r)
+    }
+
+    /// The shipped recipe. Panics if it is wrong (a test reads it).
+    pub fn embedded() -> Recipe {
+        Recipe::parse(EMBEDDED_RECIPE).unwrap_or_else(|e| panic!("assets/{RECIPE_FILE}: {e}"))
+    }
+
+    /// The largest size the recipe writes.
+    pub fn largest(&self) -> (u16, u16) {
+        self.sizes
+            .iter()
+            .copied()
+            .max_by_key(|&(w, h)| u32::from(w) * u32::from(h))
+            .unwrap_or((8, 8))
+    }
+
+    /// The size the build tile loads: the first.
+    pub fn tile_size(&self) -> (u16, u16) {
+        self.sizes[0]
+    }
+
+    /// How much of the model's height a picture of `role` (of `category`) keeps, percent: an infantry
+    /// role not listed in [`Recipe::whole`] keeps [`Recipe::infantry_top_pct`], everything else 100.
+    /// Part of the input hash, so a role that changes category or joins `whole` goes stale.
+    pub fn crop_pct(&self, role: &str, category: Category) -> u8 {
+        if category == Category::Infantry && !self.whole.iter().any(|w| w == role) {
+            self.infantry_top_pct
+        } else {
+            100
+        }
+    }
+
+    /// The strategic icon baked into the picture of `w`, relative to `assets/`: an infantry role's
+    /// own icon when [`Recipe::glyph_pct`] is above 0. Its bytes are part of the input hash.
+    pub fn glyph(&self, w: &Wanted) -> Option<String> {
+        if self.glyph_pct == 0 || w.category != Category::Infantry {
+            return None;
+        }
+        w.icon.as_ref().map(|i| format!("icons/{i}.png"))
+    }
+}
+
+/// One picture that was made.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    /// The role id of `unit_defs.ron`.
+    pub role: String,
+    /// The faction whose model it shows.
+    pub faction: Faction,
+    /// The model file, relative to `assets/` (what `UnitDef::model_for` gives for the faction).
+    pub model: String,
+    /// The file stem under `assets/ui/pictures/`; size `w x h` is `<file>_<w>x<h>.png`.
+    pub file: String,
+    /// [`input_hash`] of the inputs it was made from, 16 lower-case hex digits.
+    pub inputs: String,
+    /// [`file_hash`] of each file as the generator wrote it, in the recipe's order of sizes: a file
+    /// changed after it was made (an edit by hand, a copy over it) is found.
+    pub pngs: Vec<String>,
+}
+
+impl Entry {
+    /// The file of size `size`, relative to `assets/ui/pictures/`.
+    pub fn file_of(&self, size: (u16, u16)) -> String {
+        picture_file(&self.file, size)
+    }
+}
+
+/// The file name of stem `stem` at `size`.
+pub fn picture_file(stem: &str, size: (u16, u16)) -> String {
+    format!("{stem}_{}x{}.png", size.0, size.1)
+}
+
+/// What was made (`assets/ui/pictures/pictures.ron`), written by the generator.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    /// The pictures, sorted by role, then faction.
+    pub pictures: Vec<Entry>,
+}
+
+impl Manifest {
+    /// Reads and checks a manifest: plain file stems, every role and faction pair and every stem once,
+    /// hashes of 16 hex digits.
+    pub fn parse(text: &str) -> Result<Manifest, String> {
+        let m: Manifest = ron::from_str(text).map_err(|e| e.to_string())?;
+        let mut keys = Vec::new();
+        let mut stems = Vec::new();
+        for e in &m.pictures {
+            if e.file.is_empty()
+                || e.file.len() > 64
+                || !e
+                    .file
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            {
+                return Err(format!("{}: file {:?} is not a plain stem", e.role, e.file));
+            }
+            if e.inputs.len() != 16
+                || !e
+                    .inputs
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err(format!(
+                    "{}: inputs {:?} is not 16 hex digits",
+                    e.role, e.inputs
+                ));
+            }
+            let hex = |h: &str| {
+                h.len() == 16
+                    && h.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            };
+            if !e.pngs.iter().all(|h| hex(h)) {
+                return Err(format!("{}: a png hash is not 16 hex digits", e.role));
+            }
+            keys.push((e.role.clone(), e.faction));
+            stems.push(e.file.clone());
+        }
+        keys.sort();
+        stems.sort();
+        if let Some(w) = keys.windows(2).find(|w| w[0] == w[1]) {
+            return Err(format!("{} {:?} is listed twice", w[0].0, w[0].1));
+        }
+        if let Some(w) = stems.windows(2).find(|w| w[0] == w[1]) {
+            return Err(format!("file {} is used twice", w[0]));
+        }
+        Ok(m)
+    }
+
+    /// The shipped manifest. Panics if it is wrong (a test reads it).
+    pub fn embedded() -> Manifest {
+        Manifest::parse(EMBEDDED_MANIFEST).unwrap_or_else(|e| panic!("assets/{MANIFEST_FILE}: {e}"))
+    }
+
+    /// The entry of `role` for `faction`.
+    pub fn entry(&self, role: &str, faction: Faction) -> Option<&Entry> {
+        self.pictures
+            .iter()
+            .find(|e| e.role == role && e.faction == faction)
+    }
+}
+
+/// One picture the definitions ask for: a role with a price, a faction that has it (never
+/// [`Faction::Neutral`]), and the model file that faction draws it with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wanted {
+    pub role: String,
+    pub faction: Faction,
+    /// Relative to `assets/`.
+    pub model: String,
+    /// The file stem: `<role>_<faction>`.
+    pub file: String,
+    /// The role's category (infantry is framed closer, [`Recipe::infantry_top_pct`]).
+    pub category: Category,
+    /// The role's strategic icon (`icon` in `unit_defs.ron`), if it names one.
+    pub icon: Option<String>,
+}
+
+/// Every picture the definitions ask for, sorted by role and faction: each priced role, for each of
+/// its factions, whose model for that faction is a glTF file. A role drawn as a placeholder shape has
+/// none and keeps the coloured tile.
+pub fn wanted(defs: &UnitDefs) -> Vec<Wanted> {
+    let mut out = Vec::new();
+    for d in defs.units() {
+        if d.cost.is_none() || d.category == Category::Object {
+            continue;
+        }
+        for &faction in &d.factions {
+            if faction == Faction::Neutral {
+                continue;
+            }
+            if let Model::Glb(rel) = d.model_for(Some(faction)) {
+                out.push(Wanted {
+                    role: d.id.clone(),
+                    faction,
+                    model: rel.clone(),
+                    file: format!("{}_{}", d.id, faction_word(faction)),
+                    category: d.category,
+                    icon: d.icon.clone(),
+                });
+            }
+        }
+    }
+    out.sort_by(|a, b| (&a.role, a.faction).cmp(&(&b.role, b.faction)));
+    out
+}
+
+/// The faction's word in a file stem and in the manifest's comments.
+pub fn faction_word(f: Faction) -> &'static str {
+    match f {
+        Faction::Meridian => "meridian",
+        Faction::Veyran => "veyran",
+        Faction::Neutral => "neutral",
+    }
+}
+
+/// The `uri` of every image a `.glb` names (the sibling base-colour PNGs of WP11.12l-3), in file
+/// order. Read from the JSON chunk; an image embedded in the binary chunk has no `uri` and is part
+/// of the `.glb` bytes already. A file that is not a `.glb` gives none.
+pub fn glb_image_uris(glb: &[u8]) -> Vec<String> {
+    // Header (12 bytes), then the JSON chunk: length (4), type "JSON" (4), the text.
+    if glb.len() < 20 || &glb[0..4] != b"glTF" || &glb[16..20] != b"JSON" {
+        return Vec::new();
+    }
+    let len = u32::from_le_bytes([glb[12], glb[13], glb[14], glb[15]]) as usize;
+    let Some(json) = glb.get(20..20 + len) else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(json);
+    let mut out = Vec::new();
+    let mut rest = &text[..];
+    while let Some(at) = rest.find("\"uri\"") {
+        rest = &rest[at + 5..];
+        let after = rest.trim_start();
+        let Some(after) = after.strip_prefix(':') else {
+            continue;
+        };
+        let after = after.trim_start();
+        let Some(after) = after.strip_prefix('"') else {
+            continue;
+        };
+        if let Some(end) = after.find('"') {
+            out.push(after[..end].to_owned());
+            rest = &after[end..];
+        }
+    }
+    out
+}
+
+/// The hash of everything a picture is made from: the recipe text (line ends as `\n`), the light the
+/// recipe names (its numbers, as text), the crop the role gets ([`Recipe::crop_pct`], which depends on
+/// the role's category in the definitions), the model's path and bytes, and each image it names (name
+/// and bytes, in the order the model names them). 64-bit FNV-1a; every part is preceded by its
+/// length, so no two different inputs run together into the same stream.
+pub fn input_hash(
+    recipe: &str,
+    light: &str,
+    crop_pct: u8,
+    model: &str,
+    glb: &[u8],
+    images: &[(String, Vec<u8>)],
+) -> u64 {
+    let mut h = Fnv1a64::new();
+    let mut part = |bytes: &[u8]| {
+        h.write_u64(bytes.len() as u64);
+        h.write_bytes(bytes);
+    };
+    part(recipe.replace("\r\n", "\n").as_bytes());
+    part(light.as_bytes());
+    part(&[crop_pct]);
+    part(model.as_bytes());
+    part(glb);
+    for (name, bytes) in images {
+        part(name.as_bytes());
+        part(bytes);
+    }
+    h.finish()
+}
+
+/// The light the recipe names, as the text that goes into the hash.
+pub fn light_text(recipe: &Recipe, lights: &LightLook) -> Result<String, String> {
+    lights
+        .preset(&recipe.light)
+        .map(|p| format!("{:?}", p.light))
+        .ok_or_else(|| {
+            format!(
+                "recipe light {:?} is not a preset of light_look.ron",
+                recipe.light
+            )
+        })
+}
+
+/// [`input_hash`] of the files on disk under `assets` for the model `model` (relative to `assets`),
+/// cropped to `crop_pct`, with the glyph file `glyph` (relative to `assets`, [`Recipe::glyph`]) as
+/// one more image after the model's own.
+pub fn input_hash_on_disk(
+    assets: &Path,
+    recipe_text: &str,
+    light: &str,
+    crop_pct: u8,
+    model: &str,
+    glyph: Option<&str>,
+) -> Result<u64, String> {
+    let path = assets.join(model);
+    let glb = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let dir = path.parent().unwrap_or(assets);
+    let mut images = Vec::new();
+    for uri in glb_image_uris(&glb) {
+        let p = dir.join(&uri);
+        let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        images.push((uri, bytes));
+    }
+    if let Some(g) = glyph {
+        let p = assets.join(g);
+        let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        images.push((format!("glyph:{g}"), bytes));
+    }
+    Ok(input_hash(
+        recipe_text,
+        light,
+        crop_pct,
+        model,
+        &glb,
+        &images,
+    ))
+}
+
+/// The 64-bit FNV-1a of a file's bytes, as [`Entry::pngs`] holds it.
+pub fn file_hash(bytes: &[u8]) -> u64 {
+    let mut h = Fnv1a64::new();
+    h.write_bytes(bytes);
+    h.finish()
+}
+
+/// What lies in the pictures' folder `dir` that does not belong there: every file except the recipe,
+/// the manifest and the files of the manifest's entries at the recipe's sizes, one line each, sorted.
+/// A picture left behind by a removed role or a dropped size is found.
+pub fn orphans(dir: &Path, manifest: &Manifest, recipe: &Recipe) -> Vec<String> {
+    let mut known = vec!["recipe.ron".to_owned(), "pictures.ron".to_owned()];
+    for e in &manifest.pictures {
+        known.extend(recipe.sizes.iter().map(|&s| e.file_of(s)));
+    }
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = read
+        .filter_map(Result::ok)
+        .map(|f| f.file_name().to_string_lossy().into_owned())
+        .filter(|name| !known.contains(name))
+        .map(|name| {
+            format!(
+                "{}: a file no picture of pictures.ron is",
+                dir.join(name).display()
+            )
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// The hash as the manifest writes it.
+pub fn hash_text(hash: u64) -> String {
+    format!("{hash:016x}")
+}
+
+/// What is wrong with the committed pictures under `assets`, one line each; empty when they are all
+/// there and fresh. Checked: every [`wanted`] picture has an entry with the same model and file stem;
+/// no entry is for a picture that is not wanted; every entry's inputs hash is that of the files now;
+/// every size of the recipe exists as a file whose bytes are those the generator wrote
+/// ([`Entry::pngs`]); no other file lies in the folder ([`orphans`]). The pixels are not decoded here
+/// (the asset check and the tests of `sf_icon_gen` measure them).
+pub fn stale_pictures(
+    assets: &Path,
+    defs: &UnitDefs,
+    manifest: &Manifest,
+    recipe_text: &str,
+    lights: &LightLook,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let recipe = match Recipe::parse(recipe_text) {
+        Ok(r) => r,
+        Err(e) => return vec![format!("{RECIPE_FILE}: {e}")],
+    };
+    let light = match light_text(&recipe, lights) {
+        Ok(l) => l,
+        Err(e) => return vec![e],
+    };
+    let wanted = wanted(defs);
+    for w in &wanted {
+        match manifest.entry(&w.role, w.faction) {
+            None => problems.push(format!(
+                "{} {:?}: no picture (model {})",
+                w.role, w.faction, w.model
+            )),
+            Some(e) if e.model != w.model || e.file != w.file => problems.push(format!(
+                "{} {:?}: the picture is of {} as {}, the definitions want {} as {}",
+                w.role, w.faction, e.model, e.file, w.model, w.file
+            )),
+            Some(_) => {}
+        }
+    }
+    for e in &manifest.pictures {
+        let Some(w) = wanted
+            .iter()
+            .find(|w| w.role == e.role && w.faction == e.faction)
+        else {
+            problems.push(format!(
+                "{} {:?}: a picture no priced role with a model asks for",
+                e.role, e.faction
+            ));
+            continue;
+        };
+        let crop = recipe.crop_pct(&w.role, w.category);
+        let glyph = recipe.glyph(w);
+        match input_hash_on_disk(
+            assets,
+            recipe_text,
+            &light,
+            crop,
+            &e.model,
+            glyph.as_deref(),
+        ) {
+            Ok(h) if hash_text(h) == e.inputs => {}
+            Ok(h) => problems.push(format!(
+                "{} {:?}: stale (made from inputs {}, they are {} now)",
+                e.role,
+                e.faction,
+                e.inputs,
+                hash_text(h)
+            )),
+            Err(err) => problems.push(format!("{} {:?}: {err}", e.role, e.faction)),
+        }
+        if e.pngs.len() != recipe.sizes.len() {
+            problems.push(format!(
+                "{} {:?}: {} png hashes for {} sizes",
+                e.role,
+                e.faction,
+                e.pngs.len(),
+                recipe.sizes.len()
+            ));
+        }
+        for (i, &size) in recipe.sizes.iter().enumerate() {
+            let p = assets.join(PICTURE_DIR).join(e.file_of(size));
+            match std::fs::read(&p) {
+                Err(_) => problems.push(format!("{}: missing", p.display())),
+                Ok(bytes) => {
+                    let h = hash_text(file_hash(&bytes));
+                    if e.pngs.get(i).is_some_and(|want| *want != h) {
+                        problems.push(format!(
+                            "{}: changed after it was made (bytes {h}, written {})",
+                            p.display(),
+                            e.pngs[i]
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    problems.extend(orphans(&assets.join(PICTURE_DIR), manifest, &recipe));
+    problems
+}
+
+#[cfg(test)]
+mod tests;

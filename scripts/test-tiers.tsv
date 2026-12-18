@@ -281,6 +281,7 @@ sf_headless	vision	fast	-	-
 sf_headless	vision_targeting	fast	-	-
 sf_headless	weapons_reload	fast	-	-
 sf_asset_check	cli	fast	-	-
+sf_asset_check	pictures	fast	-	-
 sf_asset_check	rules	fast	-	-
 sf_asset_check	rust_painter	fast	-	-
 sf_asset_check	set_v3	fast	-	-
@@ -288,6 +289,8 @@ sf_asset_check	set_v4	fast	-	-
 sf_asset_check	skinned	fast	-	-
 sf_asset_check	source_assets	fast	-	-
 sf_asset_check	vehicle_spike	fast	-	-
+sf_icon_gen	gpu_pictures	gpu	-	-
+sf_icon_gen	shipped_pictures	fast	-	-
 sf_sound_gen	generator	fast	-	-
 sf_music_gen	generator	fast	-	-
 sf_voice_gen	generator	fast	-	-

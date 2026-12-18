@@ -15,3 +15,8 @@ workspace = true
 # and sf_data already use (same version, so the lockfile gains no crate).
 [dependencies]
 png = "0.18.1"
+# The build pictures (WP11.17h, `--pictures`): the engine's own loader and renderer draw each role's
+# model offscreen, and the definitions, light presets and picture recipe come from sf_data. Both are
+# workspace crates, so the lockfile gains no crate.
+sf_render = { path = "../../crates/sf_render" }
+sf_data = { path = "../../crates/sf_data" }

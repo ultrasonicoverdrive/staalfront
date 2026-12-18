@@ -16,6 +16,7 @@ use crate::money_view;
 use crate::repair_mode::ToolMode;
 use crate::sidebar::{Action, Button, Item, SidebarModel, Tab, power_fill};
 use crate::sidebar_layout::{self, Hit, Layout};
+use crate::sidebar_pictures::{self, Pictures};
 
 /// The shipped look, read once.
 pub fn shipped_look() -> &'static SidebarLook {
@@ -52,7 +53,7 @@ fn tile_color(c: (u8, u8, u8)) -> Color {
 
 /// The picture of the item whose slot is `tile`: the tile less its inset all round, the strip (price and
 /// state) and the progress bar at the bottom.
-fn picture_rect(ui: &Ui, look: &SidebarLook, tile: Rect) -> Rect {
+pub(crate) fn picture_rect(ui: &Ui, look: &SidebarLook, tile: Rect) -> Rect {
     let scale = ui.scale();
     let small = f32::from(look.small_px) * scale;
     let bar_h = (f32::from(look.bar_height_px) * scale).round().max(1.0);
@@ -163,6 +164,20 @@ pub fn frame(
     model: &SidebarModel,
     setup: &Setup<'_>,
 ) -> Vec<Action> {
+    frame_with_pictures(ui, input, state, model, setup, None)
+}
+
+/// [`frame`], with the build pictures of WP11.17h: an item whose role has a picture in `pictures`
+/// shows it (tinted by the player's colour in its team area) instead of the coloured tile and the
+/// short name. Without `pictures` (or for a role without one) the coloured tile stays.
+pub fn frame_with_pictures(
+    ui: &mut Ui,
+    input: &UiInput,
+    state: &mut SidebarState,
+    model: &SidebarModel,
+    setup: &Setup<'_>,
+    pictures: Option<Pictures<'_>>,
+) -> Vec<Action> {
     let Setup {
         look,
         money,
@@ -196,7 +211,7 @@ pub fn frame(
     draw_power(ui, &lay, model, look);
     draw_tools(ui, &lay, model, look, cursor);
     draw_tabs(ui, &lay, model, state.tab, look, cursor);
-    draw_items(ui, &lay, model, state.scroll, look, cursor);
+    draw_items(ui, &lay, model, state.scroll, look, cursor, pictures);
     if let Some(hint) = &model.empty_hint {
         draw_empty_hint(ui, &lay, hint, look);
     }
@@ -360,6 +375,9 @@ fn draw_tabs(
     }
 }
 
+/// The items in three passes, so the pictures (another texture of the atlas) cost two batches in all
+/// rather than two per item: the tiles (with the coloured tile of an item without a picture), then
+/// the pictures, then what lies over them (badges, signs, the strip, the bar, the ring, the hover).
 fn draw_items(
     ui: &mut Ui,
     lay: &Layout,
@@ -367,19 +385,44 @@ fn draw_items(
     scroll: usize,
     look: &SidebarLook,
     cursor: Option<(f32, f32)>,
+    pictures: Option<Pictures<'_>>,
 ) {
-    for n in 0..lay.visible_slots() {
+    let shown = |n: usize| {
         let index = scroll * lay.columns + n;
-        let Some(item) = model.items.get(index) else {
+        model
+            .items
+            .get(index)
+            .map(|item| (index, item, lay.slot(n)))
+    };
+    let sprite = |item: &Item| pictures.and_then(|p| p.set.sprite(item.kind));
+    for n in 0..lay.visible_slots() {
+        let Some((_, item, rect)) = shown(n) else {
             break;
         };
-        let rect = lay.slot(n);
+        draw_tile_under(ui, rect, item, sprite(item).is_some(), look);
+    }
+    if let Some(p) = pictures {
+        for n in 0..lay.visible_slots() {
+            let Some((_, item, rect)) = shown(n) else {
+                break;
+            };
+            if let Some(s) = sprite(item) {
+                let well = picture_rect(ui, look, rect);
+                sidebar_pictures::draw(ui, well, s, p.set.size(), p.tint);
+            }
+        }
+    }
+    for n in 0..lay.visible_slots() {
+        let Some((index, item, rect)) = shown(n) else {
+            break;
+        };
         let words = model.waiting_words[index].as_deref();
         draw_tile(
             ui,
             rect,
             item,
             words,
+            sprite(item).is_some(),
             model.chosen == Some(item.kind),
             look,
             cursor,
@@ -404,24 +447,14 @@ fn draw_empty_hint(ui: &mut Ui, lay: &Layout, text: &str, look: &SidebarLook) {
     }
 }
 
-fn draw_tile(
-    ui: &mut Ui,
-    rect: Rect,
-    item: &Item,
-    words: Option<&str>,
-    chosen: bool,
-    look: &SidebarLook,
-    cursor: Option<(f32, f32)>,
-) {
+/// The tile's back and, for an item without a build picture (WP11.17h), the coloured tile with the
+/// short name. An item with a picture leaves its well to the picture pass: no colour, no label.
+fn draw_tile_under(ui: &mut Ui, rect: Rect, item: &Item, pictured: bool, look: &SidebarLook) {
     let c = &look.colors;
-    let scale = ui.scale();
-    let small = f32::from(look.small_px) * scale;
-    let bar_h = (f32::from(look.bar_height_px) * scale).round().max(1.0);
-    let strip_h = (small * f32::from(look.strip_pct) / 100.0).round();
-    let inset = (f32::from(look.picture_inset_px) * scale).round();
-    let pad = (f32::from(look.text_pad_px) * scale).round();
-
     ui.fill(rect, color(c.tile_back));
+    if pictured {
+        return;
+    }
     // The picture: a coloured tile with the short name.
     let picture = picture_rect(ui, look, rect);
     ui.fill(picture, tile_color(item.picture.color));
@@ -434,10 +467,34 @@ fn draw_tile(
             label.x,
             label.y,
             &item.picture.label,
-            f32::from(look.label_px) * scale,
+            f32::from(look.label_px) * ui.scale(),
             color(c.text),
         );
     }
+}
+
+/// What lies over a tile's picture: the count badge, the loop sign, the strip, the bar, the ring
+/// and the hover. `pictured`: the well shows a build picture (WP11.17h), which carries no text, so
+/// the strip names the item while it is idle.
+#[allow(clippy::too_many_arguments)]
+fn draw_tile(
+    ui: &mut Ui,
+    rect: Rect,
+    item: &Item,
+    words: Option<&str>,
+    pictured: bool,
+    chosen: bool,
+    look: &SidebarLook,
+    cursor: Option<(f32, f32)>,
+) {
+    let c = &look.colors;
+    let scale = ui.scale();
+    let small = f32::from(look.small_px) * scale;
+    let bar_h = (f32::from(look.bar_height_px) * scale).round().max(1.0);
+    let strip_h = (small * f32::from(look.strip_pct) / 100.0).round();
+    let inset = (f32::from(look.picture_inset_px) * scale).round();
+    let pad = (f32::from(look.text_pad_px) * scale).round();
+    let picture = picture_rect(ui, look, rect);
     // The count of this item that is going up or waits in a queue, top right.
     if item.count > 0 {
         let text = item.count.to_string();
@@ -491,6 +548,18 @@ fn draw_tile(
         let x = (rect.right() - w - pad).round();
         if x >= price_right {
             ui.text_px_at(x, ty, &text, small, color(text_color));
+        }
+    } else if pictured {
+        // An idle item with a picture: its short name on the right of the strip, on the tile's back
+        // (the text colour on `tile_back`, 4.5:1 or more, where a label over a bright picture was
+        // 1.4:1); cut short with "..." when the room right of the price is narrower (fix round of
+        // WP11.17h, `docs/rules/sidebar.md`).
+        let room = rect.right() - pad - (price_right + pad);
+        let label = ui.shorten(&item.picture.label, small, room.max(0.0));
+        if !label.is_empty() {
+            let (w, _) = ui.measure_px(&label, small);
+            let x = (rect.right() - w - pad).round();
+            ui.text_px_at(x, ty, &label, small, color(c.text));
         }
     }
     // The progress bar along the bottom edge.

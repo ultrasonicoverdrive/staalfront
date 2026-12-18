@@ -162,6 +162,7 @@ pub mod selection_view;
 pub mod settings;
 pub mod sidebar;
 pub mod sidebar_layout;
+pub mod sidebar_pictures;
 pub mod sidebar_view;
 pub mod sim_snapshot;
 pub mod sim_thread;

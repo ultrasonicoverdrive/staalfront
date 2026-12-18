@@ -569,6 +569,19 @@ impl Ui {
         self.list.quad(texture, rect, uv, color);
     }
 
+    /// A colour picture packed into the atlas with [`Atlas::add`] (the build pictures, WP11.17h):
+    /// the texels of `at` drawn into `rect` as sRGB colour ([`Texture::Sprites`], like the cursors),
+    /// times `color` (white = as it is; a tint colours it). Does not block input.
+    pub fn sprite(&mut self, rect: Rect, at: crate::atlas::AtlasRect, color: Color) {
+        let uv = [
+            at.x as f32,
+            at.y as f32,
+            (at.x + at.w) as f32,
+            (at.y + at.h) as f32,
+        ];
+        self.list.quad(Texture::Sprites, rect, uv, color);
+    }
+
     // ---- widgets ----
 
     /// A button. `id` must be unique among this frame's widgets.

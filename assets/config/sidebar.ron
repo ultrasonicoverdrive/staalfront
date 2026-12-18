@@ -103,7 +103,9 @@
         bar_waiting: (230, 124, 84, 245),
         // The part that is done while the item advances at less than full speed (low power, WP6.4).
         bar_low: (224, 174, 72, 245),
-        badge_back: (16, 18, 14, 220),
+        // 240, not 220, since the WP11.17h fix round: over the brightest texel of a build picture the
+        // count stays at 4.5:1.
+        badge_back: (16, 18, 14, 240),
         // The power bar: its back, the neutral frame while no power rules exist, the fill and the fill
         // when more power is used than made.
         power_back: (22, 24, 20, 255),

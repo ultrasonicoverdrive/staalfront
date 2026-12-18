@@ -14,6 +14,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use sf_data::light_look::LightLook;
 use sf_data::map::Map;
 use sf_data::money_look::MoneyLook;
 use sf_data::sidebar_look::SidebarLook;
@@ -25,6 +26,7 @@ use sf_game::playfield::{
 use sf_game::roster::Roster;
 use sf_game::sidebar::{self, Catalog, Situation, Tab};
 use sf_game::sidebar_layout;
+use sf_game::sidebar_pictures::{self, Pictures, TilePictures};
 use sf_game::sidebar_view::{self, SidebarState};
 use sf_game::sim_snapshot::SimSnapshot;
 use sf_render::camera::DVec2;
@@ -226,6 +228,24 @@ impl Scene {
 
     /// One frame as `sf_game` draws it: the world and the sidebar showing `tab`.
     fn shoot(&mut self, r: &mut Renderer, cam: &Camera, tab: Tab) -> Rgba8 {
+        self.shoot_with(r, cam, tab, None)
+    }
+
+    /// Player 0's colour as the `day` light mutes it: the tint the runner gives the pictures.
+    fn tint(&self) -> sf_ui::Color {
+        let day = LightLook::embedded().preset("day").unwrap().light;
+        sidebar_pictures::tint(self.instancer.style().srgb(P0.0), &day)
+    }
+
+    /// [`Scene::shoot`], with the Meridian build pictures (WP11.17h) when `pictures` is the tint of
+    /// their team area: loaded into the UI atlas as the HUD does.
+    fn shoot_with(
+        &mut self,
+        r: &mut Renderer,
+        cam: &Camera,
+        tab: Tab,
+        pictures: Option<sf_ui::Color>,
+    ) -> Rgba8 {
         let snap = SimSnapshot::capture(&self.world);
         let vp = cam.view_proj();
         r.set_view_proj(vp);
@@ -240,6 +260,12 @@ impl Scene {
                 ground.height(f64::from(x), f64::from(z)) as f32
             });
         let mut ui = Ui::new(UiConfig::default());
+        let set = pictures.map(|tint| {
+            let assets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+            let set =
+                TilePictures::load(&assets, &self.defs, Faction::Meridian, ui.atlas_mut()).unwrap();
+            (set, tint)
+        });
         let input = UiInput::default();
         ui.begin_frame(input, (W, H), 1.0);
         let sit = Situation::read(&snap, P0, &self.catalog, &[]);
@@ -252,7 +278,10 @@ impl Scene {
             minimap: true,
         };
         let mut state = SidebarState { tab, scroll: 0 };
-        sidebar_view::frame(&mut ui, &input, &mut state, &model, &setup);
+        let pictures = set
+            .as_ref()
+            .map(|(set, tint)| Pictures { set, tint: *tint });
+        sidebar_view::frame_with_pictures(&mut ui, &input, &mut state, &model, &setup, pictures);
         ui.end_frame();
         r.upload_units(&self.instancer);
         let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
@@ -555,4 +584,85 @@ fn bracket_px(img: &Rgba8, rect: Rect) -> usize {
     .into_iter()
     .map(|(x, y)| count_in(img, Rect::new(x, y, s, s), (b.0, b.1, b.2, 255), 6))
     .sum()
+}
+
+/// WP11.17h fix round: the build pictures through the real renderer (the path the game takes,
+/// `frame_with_pictures` with a set in the UI atlas, sprites decoded as sRGB). The structures tab of a
+/// Meridian player: with the pictures the power plant's coloured well is gone, the team areas take the
+/// tint (a frame with another tint differs there, in the wells only), and the world outside the
+/// column is the same pixel for pixel. Set
+/// `SF_SAVE_SHOTS` to keep both frames (`docs/screenshots/wp11.17h/`).
+#[test]
+fn the_sidebar_shows_the_build_pictures_through_the_renderer() {
+    let mut scene = Scene::new();
+    let mut r = renderer(&scene.map);
+    let cam = scene.camera();
+    let col = column();
+    let t = scene.world.tick().0;
+    let tint = scene.tint();
+    let tiles = scene.shoot_with(&mut r, &cam, Tab::Structures, None);
+    let pictures = scene.shoot_with(&mut r, &cam, Tab::Structures, Some(tint));
+    let blue = scene.shoot_with(
+        &mut r,
+        &cam,
+        Tab::Structures,
+        Some(sf_ui::Color(40, 80, 200, 255)),
+    );
+    save(&format!("sidebar_t{t:05}_structures_tiles.png"), &tiles);
+    save(
+        &format!("sidebar_t{t:05}_structures_pictures.png"),
+        &pictures,
+    );
+    let plant = scene
+        .catalog
+        .entry(scene.kind("power_plant"))
+        .unwrap()
+        .clone();
+    let plant_tiles = count_in(&tiles, col, opaque(plant.picture.color), 6);
+    let plant_pictures = count_in(&pictures, col, opaque(plant.picture.color), 6);
+    assert!(plant_tiles > 400, "the coloured well: {plant_tiles} px");
+    assert!(
+        plant_pictures < 40,
+        "the coloured well is gone: {plant_pictures} px"
+    );
+    // The team areas: where the red and the blue tint give different pixels, all of them in the
+    // wells of the shown items (the upper part of a tile, above its strip).
+    let lay = sidebar_layout::layout(
+        Rect::new(0.0, 0.0, W as f32, H as f32),
+        1.0,
+        &SidebarLook::embedded(),
+        4.0,
+        true,
+    );
+    let wells: Vec<Rect> = (0..10)
+        .map(|n| {
+            let t = lay.slot(n);
+            Rect::new(t.x, t.y, t.w, (t.h * 0.7).ceil())
+        })
+        .collect();
+    let mut team = 0;
+    for y in 0..H {
+        for x in 0..W {
+            if pictures.pixel(x, y) != blue.pixel(x, y) {
+                team += 1;
+                assert!(
+                    wells
+                        .iter()
+                        .any(|w| w.contains(x as f32 + 0.5, y as f32 + 0.5)),
+                    "the tint reached {x},{y}, outside the wells"
+                );
+            }
+        }
+    }
+    println!("team area pixels of the shown pictures: {team}");
+    assert!(team > 200, "the team areas take the tint: {team} px");
+    for y in 0..H {
+        for x in 0..col.x as u32 {
+            assert_eq!(
+                tiles.pixel(x, y),
+                pictures.pixel(x, y),
+                "the world at {x},{y}"
+            );
+        }
+    }
 }
