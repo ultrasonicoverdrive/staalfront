@@ -18,12 +18,16 @@ pub struct LayerEntry {
     /// RGBA8 linear: R, G = normal along world X and world Z (`128 + 127 * n`), B = roughness,
     /// A = metal (0, reserved).
     pub nr: String,
-    /// Mean colour of the albedo (sRGB), as measured on the file.
+    /// Mean colour of the albedo (sRGB arithmetic mean of the texels), as measured on the file.
     pub mean: (u8, u8, u8),
+    /// The colour the engine shows far away: the mean in linear light written back as sRGB (the
+    /// mips average in linear light, so past the detail range the tile is this, not `mean`).
+    pub far_mean: (u8, u8, u8),
     /// Mean of the height in the albedo alpha.
     pub height_mean: u8,
-    /// Share in the default grass-family mix, percent (the minimap-mix check).
-    pub mix_pct: u32,
+    /// Share in the check mix, percent: a value the generator's mix test uses, not an engine input
+    /// (11.11j1 sets the shares per map from slope, patch noise and wear).
+    pub check_mix_pct: u32,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -65,7 +69,9 @@ pub fn to_ron(config: &Config, tiles: &[Tile]) -> String {
         "// Written by `cargo run -p sf_terrain_gen` from assets/config/terrain_gen.ron: do not edit.\n\
          // albedo: RGBA8 sRGB, RGB = colour, A = height (0 lowest, 255 highest).\n\
          // nr: RGBA8 linear, R = normal along world X, G = normal along world Z (128 + 127 * n, the tile's\n\
-         // texel rows run along +Z), B = roughness (0..255 = 0..1), A = metal (0). Level 0 only; tileable.\n(\n",
+         // texel rows run along +Z), B = roughness (0..255 = 0..1), A = metal (0). Level 0 only; tileable.\n\
+         // far_mean: the mean in linear light as sRGB (the colour past the detail range). check_mix_pct:\n\
+         // the generator's check mix, not an engine input (11.11j1 sets the shares per map).\n(\n",
     );
     let _ = writeln!(
         s,
@@ -74,15 +80,19 @@ pub fn to_ron(config: &Config, tiles: &[Tile]) -> String {
     );
     for (l, t) in config.layers.iter().zip(tiles) {
         let (m, h) = means(&t.albedo);
+        let f = crate::light::far_mean(&t.albedo);
         let _ = writeln!(
             s,
-            "        (name: \"{}\", albedo: \"{}\", nr: \"{}\", mean: ({}, {}, {}), height_mean: {}, mix_pct: {}),",
+            "        (name: \"{}\", albedo: \"{}\", nr: \"{}\", mean: ({}, {}, {}), far_mean: ({}, {}, {}), height_mean: {}, check_mix_pct: {}),",
             l.name,
             albedo_file(&l.name),
             nr_file(&l.name),
             m[0],
             m[1],
             m[2],
+            f[0],
+            f[1],
+            f[2],
             h,
             l.mix_pct
         );

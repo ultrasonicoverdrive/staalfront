@@ -27,8 +27,12 @@ file layout and packing are in `assets/terrain/splat/README.md`; every number is
    Voronoi cells on a lattice of a whole number of cells per tile, so there is no seam by construction.
    Grass: two staggered sizes of Voronoi clumps, each a dome crossed by blades in a direction of its own.
    Cracked earth: the distance to the Voronoi cell edge (F2 - F1), wobbled by noise, for the cracks and finer
-   sub-cracks. Mud: four-octave noise, wet low spots (glossier), one shallow rut. Pebbles: two staggered
-   Voronoi layers of round pebbles over a gravel bed and a few large stones.
+   sub-cracks, each plate with a light shade of its own. Mud: puddles in Voronoi cells of 0.7 m (a flat water
+   level, dark and glossy, a crisp wobbly shore, the ground rising from it over half a radius) between
+   clods of 8-20 cm that are lighter, drier and raised; no rut (ruts are the track decal's). Pebbles: three
+   Voronoi layers of 110, 70 and 45 mm cells, each pebble flat-topped and tinted by its cell with one of the
+   layer's three `tints`, a dark contact ring in the bed around it; a few stones of 12-20 cm in two loose
+   cell sizes (jitter 90 %, so no rows). Large pebbles matter: at the start zoom one screen pixel is 3-4 cm.
 2. **Grade.** The colours are graded onto the layer's `mean` and `contrast` (luma standard deviation): every
    colour's offset from the mean is scaled by one factor, so the hue variation stays.
 3. **Height** goes to the albedo alpha (`height: (lo, hi)`); the **normal** is the wrapped Sobel slope of the
@@ -45,10 +49,17 @@ zoom, where the mips do the work. The contact sheets show the tiles at 64 px/m (
 ## Checks (`tests/terrain.rs`)
 
 Config pinned as literals and range-checked; every file pinned by length and FNV-1a; deterministic; the
-committed files equal a fresh run; no seam (edge step against the inside steps, per channel, both images);
+committed files equal a fresh run; no seam (edge step against the inside steps, per channel, both images;
+and exactly: every layer's whole pattern and every field size it uses gives the same value one tile on,
+`every_field_repeats_exactly_once_per_tile`, which catches a soft seam the statistical test lets through);
 wrapped and unwrapped Sobel agree inside; mean colour and luma contrast per layer against the 11.12r plan's
-table; under 0.5 % clipped texels; the grass-family mix within 12 RGB of the grass type and at least 50 from
-every other type and ore level (re-reads `terrain_look.ron`); normals with z >= 0.2 and no tilt; height and
+table; under 0.5 % clipped texels; the check mix (linear light, see the README) within 12 RGB of the grass
+type and at least 50 from every other type and ore level (re-reads `terrain_look.ron`); the sRGB-to-linear
+table and the far means pinned; the pattern survives the start zoom (luma std of the linear-light 128 and 64
+texel levels: stone >= 14 and 9, mud >= 7 at 128); no tile-sized blotch (1 m block luma means std <= 1.2);
+no needle normals (mean tilt <= 0.45, z >= 0.5); mud has puddles and clods (>= 15 % water in the lowest fifth
+of the roughness range, flat and >= 6 luma darker; >= 40 % in the top two fifths; clods tilted >= 0.10);
+normals with z >= 0.2 and no tilt; height and
 normal agree on at least 95 % of the sloped texels; height mean 110-150 with a span of at least 100; raised
 features lighter than the low ground; roughness inside the plan's range; the manifest names the files and
 their measured means; the side is one config number (mud at 1024 has the same mean and tiles).
@@ -66,3 +77,8 @@ Repository: 10 PNGs, 6.4 MB together (0.34 to 0.76 MB each). GPU, RGBA8 with a f
   (grass patches, the cracked earth's plate shades); the engine's own large-scale variation and the layer mix
   are meant to break that up.
 * The faction swatches on the contact sheets are approximate colours, for judging by eye only.
+* The sheets' lit panel is diffuse only, so mud's glossy puddles show only as darker spots there; their
+  roughness is checked by `mud_has_puddles_and_clods`, not by eye.
+* The contact sheets are neither pinned nor `--check`ed: rerun `--preview` after any change of the tiles.
+* Fix round 1 measured the sheets' far zoom against the plan targets of the 11.12r outcome check; the
+  thresholds of the new tests are those targets (stone 128-level std lands at exactly 14.0).

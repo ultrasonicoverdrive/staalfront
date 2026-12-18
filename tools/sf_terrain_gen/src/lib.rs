@@ -14,6 +14,7 @@
 pub mod config;
 pub mod field;
 pub mod layers;
+pub mod light;
 pub mod manifest;
 pub mod preview;
 pub mod tile;

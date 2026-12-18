@@ -27,23 +27,31 @@
          patch_mm: 700, feature_mm: 60, feature2_mm: 42, line_mm: 14, density_pct: 50, grain: 6,
          height: (80, 240), relief_mm: 25, roughness: (230, 255), mix_pct: 10),
         // Cracked earth: plates of 0.25 to 0.6 m (Voronoi), cracks of 1 to 2 cm, finer sub-cracks.
+        // Patches small and weak (0.5 m, 10 %): larger ones showed as a plaid every 4 m at 32 px/m.
         (name: "earth_cracked", kind: Cracked, seed: 1301,
          mean: (108, 92, 62), contrast: 18,
-         low: (48, 38, 28), high: (150, 126, 92), patch: (128, 100, 70), patch_pct: 25,
-         patch_mm: 1200, feature_mm: 420, feature2_mm: 150, line_mm: 16, density_pct: 0, grain: 5,
+         low: (48, 38, 28), high: (150, 126, 92), patch: (128, 100, 70), patch_pct: 10,
+         patch_mm: 500, feature_mm: 420, feature2_mm: 150, line_mm: 16, density_pct: 0, grain: 5,
          height: (20, 200), relief_mm: 12, roughness: (204, 230), mix_pct: 3),
-        // Mud: smooth, wet low spots of 0.5 to 1.5 m (a little darker and glossy), one shallow soft rut.
+        // Mud: puddles of 0.4 to 0.6 m with a crisp shore (dark, flat, glossy) in `density_pct` of
+        // the 0.7 m cells, between them clods of 8 to 20 cm (feature2) that are drier and rough. No
+        // rut: ruts are the track decal's (j3). line_mm is not used by mud.
         (name: "mud", kind: Mud, seed: 1401,
-         mean: (60, 50, 37), contrast: 8,
-         low: (40, 32, 24), high: (92, 78, 58), patch: (70, 62, 42), patch_pct: 20,
-         patch_mm: 1500, feature_mm: 1000, feature2_mm: 60, line_mm: 300, density_pct: 30, grain: 3,
-         height: (50, 210), relief_mm: 15, roughness: (89, 153), mix_pct: 2),
-        // Stone and pebbles: pebbles of 2 to 8 cm on a gravel bed, a few stones of 12 to 20 cm.
+         mean: (60, 50, 37), contrast: 10,
+         low: (40, 32, 24), high: (92, 78, 58), patch: (70, 62, 42), patch_pct: 10,
+         patch_mm: 1500, feature_mm: 700, feature2_mm: 160, line_mm: 10, density_pct: 100, grain: 3,
+         height: (50, 210), relief_mm: 20, roughness: (89, 153), mix_pct: 2),
+        // Stone and pebbles: three pebble layers of 110, 70 and 45 mm cells (feature_mm and 0.64,
+        // 0.41 of it; pebbles of 2.5 to 10 cm, 1 to 3 screen pixels at 32 px/m), each pebble in one
+        // of the three tints with a dark contact ring in the bed, flat tops; a few stones of 12 to
+        // 20 cm in two loose cell sizes (feature2 and 2/3 of it). line_mm is not used by pebbles.
         (name: "stone_pebbles", kind: Pebbles, seed: 1501,
          mean: (116, 112, 102), contrast: 22,
-         low: (78, 74, 66), high: (172, 166, 154), patch: (128, 116, 98), patch_pct: 20,
-         patch_mm: 800, feature_mm: 52, feature2_mm: 450, line_mm: 10, density_pct: 30, grain: 6,
-         height: (45, 245), relief_mm: 40, roughness: (153, 204), mix_pct: 1),
+         low: (70, 66, 60), high: (172, 166, 154), patch: (128, 116, 98), patch_pct: 20,
+         patch_mm: 800, feature_mm: 110, feature2_mm: 450, line_mm: 10, density_pct: 30, grain: 3,
+         height: (45, 245), relief_mm: 25, roughness: (153, 204), mix_pct: 1,
+         // warm grey, cool grey, buff
+         tints: [(176, 166, 150), (150, 153, 156), (186, 166, 128)]),
     ],
     // The contact sheets only (docs/screenshots/wp11.12r); never read by the engine.
     preview: (

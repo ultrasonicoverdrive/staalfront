@@ -292,6 +292,9 @@ fn config_checks_reject_bad_values() {
         .contains("out of range")
     );
     assert!(bad("(\"apron_a\", 20", "(\"nothing\", 20").contains("scene"));
+    // The cross bars must divide the strip into periods of at least 4 texels (WP11.12r).
+    assert!(bad("bars: 16", "bars: 15").contains("bars must divide"));
+    assert!(bad("bars: 16", "bars: 64").contains("bars must divide"));
     assert!(bad("track_ridge_mm: 25", "track_ridge_mm: 70").contains("normals"));
     assert!(bad("crater_depth_permille: 70", "crater_depth_permille: 0").contains("normals"));
     assert!(
@@ -842,17 +845,27 @@ fn flipbook_normals_are_not_flat_on_the_cloud() {
 #[test]
 fn gpu_byte_cost_is_modest() {
     let (c, r) = shipped();
-    let mut total = 0u64;
-    let mut images = vec![&r.atlas.image, &r.normals];
-    images.extend(r.sheets.iter());
-    for img in images {
-        assert!(img.w <= 1024 && img.h <= 1024);
-        // RGBA8 with a full mip chain is a third more than the base level.
-        total += u64::from(img.w) * u64::from(img.h) * 4 * 4 / 3;
-    }
-    println!("GPU bytes with mips: {total}");
-    // 19.0 MiB for the colour atlas and the flipbooks plus 5.33 MiB for the normal atlas (WP11.12r).
-    assert!(total <= 25 * 1024 * 1024, "{total}");
+    // RGBA8 with a full mip chain is a third more than the base level.
+    let cost = |imgs: &[&Image]| -> u64 {
+        imgs.iter()
+            .map(|img| {
+                assert!(img.w <= 1024 && img.h <= 1024);
+                u64::from(img.w) * u64::from(img.h) * 4 * 4 / 3
+            })
+            .sum()
+    };
+    let decals = cost(&[&r.atlas.image]);
+    let normals = cost(&[&r.normals]);
+    let sheets: Vec<&Image> = r.sheets.iter().collect();
+    let flipbooks = cost(&sheets);
+    println!("GPU bytes with mips: decals {decals}, normals {normals}, flipbooks {flipbooks}");
+    // Each term has its own bound, so a new image (11.12s) adds its own term instead of loosening
+    // one total: the colour atlas 5.33 MiB, the decal normal atlas 5.33 MiB (WP11.12r), the three
+    // flipbook sheets 13.67 MiB.
+    const MIB: u64 = 1024 * 1024;
+    assert!(decals <= 5 * MIB + MIB / 2, "decals {decals}");
+    assert!(normals <= 5 * MIB + MIB / 2, "normals {normals}");
+    assert!(flipbooks <= 14 * MIB, "flipbooks {flipbooks}");
     assert_eq!(c.flipbooks.len() + 1, 4);
 }
 
@@ -974,6 +987,70 @@ fn the_track_normal_tiles_along_v_and_its_padding_wraps() {
             r.normals.get(e.x + x, e.y)
         );
     }
+}
+
+/// The cross bars repeat exactly every `h / bars` rows, and the step from the last row back to
+/// row 0 is no larger than the largest step inside the strip (WP11.12r fix, mutation M10c).
+#[test]
+fn the_track_bars_repeat_and_close_the_loop() {
+    let (c, _) = shipped();
+    let e = c
+        .decals
+        .entries
+        .iter()
+        .find(|d| d.name == "track_strip")
+        .unwrap();
+    let h = e.size_px.1;
+    let period = h / e.bars;
+    assert_eq!(period * e.bars, h);
+    let ridge = |y: u32| sf_fx_gen::decals::track_ridge(e, y % h);
+    for y in 0..h {
+        assert_eq!(ridge(y), ridge(y + period), "row {y}");
+    }
+    let inside = (0..h - 1)
+        .map(|y| (ridge(y + 1) - ridge(y)).abs())
+        .max()
+        .unwrap();
+    let across = (ridge(0) - ridge(h - 1)).abs();
+    println!("largest inside step {inside}, across the loop {across}");
+    assert!(inside > 0, "the strip has no bars");
+    assert!(across <= inside, "across {across} > inside {inside}");
+}
+
+/// The strip's normal is the Sobel of its relief wrapped along v: rows 0 and h-1 in the atlas equal
+/// the wrapped result and differ from the clamped one (WP11.12r fix, mutation M10).
+#[test]
+fn the_track_normal_wraps_along_v() {
+    let (c, r) = shipped();
+    let d = c
+        .decals
+        .entries
+        .iter()
+        .find(|d| d.name == "track_strip")
+        .unwrap();
+    let e = r
+        .atlas
+        .entries
+        .iter()
+        .find(|e| e.name == "track_strip")
+        .unwrap();
+    let relief = sf_fx_gen::decals::relief_of(c, "track_strip").unwrap();
+    let (w, h) = d.size_px;
+    let t10 = i64::from(d.world_mm.0 * 10 / w).max(1);
+    let mut differs = 0;
+    for y in [0, h - 1] {
+        for x in 0..w {
+            let at = r.normals.get(e.x + x, e.y + y);
+            let wrapped = sf_fx_gen::decals::normal_texel(&relief, w, h, x, y, t10, true);
+            let clamped = sf_fx_gen::decals::normal_texel(&relief, w, h, x, y, t10, false);
+            assert_eq!(&at[..3], &wrapped[..3], "texel ({x}, {y})");
+            if wrapped[..2] != clamped[..2] {
+                differs += 1;
+            }
+        }
+    }
+    println!("{differs} edge texels differ between wrapped and clamped");
+    assert!(differs > 0, "the edge rows do not show the wrap");
 }
 
 #[test]

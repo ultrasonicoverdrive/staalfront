@@ -249,6 +249,13 @@ impl Config {
                 if e.band_pct == 0 || e.bars == 0 || e.bars > 64 {
                     return Err(format!("decal {n}: band_pct or bars out of range"));
                 }
+                // The cross bars must close the loop along v: a whole number of bar periods per
+                // strip, each at least 4 texels long (shorter bars alias in the first mip).
+                if e.size_px.1 % e.bars != 0 || e.size_px.1 / e.bars < 4 {
+                    return Err(format!(
+                        "decal {n}: bars must divide the height into periods of >= 4 texels to tile"
+                    ));
+                }
                 if e.size_px.1 % e.noise_px != 0 {
                     return Err(format!(
                         "decal {n}: height must be a multiple of noise_px to tile"

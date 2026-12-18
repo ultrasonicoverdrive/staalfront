@@ -129,7 +129,11 @@ pub fn build(config: &Config, l: &LayerCfg) -> Tile {
     let mut cols: Vec<[i32; 3]> = pat
         .iter()
         .map(|p| {
-            let base = mix(l.low, l.high, p.tone);
+            let top = match p.tint {
+                0 => l.high,
+                k => l.tints[usize::from(k - 1)],
+            };
+            let base = mix(l.low, top, p.tone);
             let pw = p.patch * l.patch_pct as i32 / 100;
             let pc = [
                 base[0].clamp(0, 255) as u8,

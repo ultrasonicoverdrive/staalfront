@@ -9,6 +9,9 @@ use serde::Deserialize;
 use sf_fx_gen::image::Image;
 use sf_fx_gen::noise::isqrt;
 use sf_terrain_gen::config::{CONFIG_RON, Config, Kind};
+use sf_terrain_gen::field::Grid;
+use sf_terrain_gen::layers::{pebble_cells, sample};
+use sf_terrain_gen::light::{SRGB_TO_LINEAR, downscale_linear, far_mean, to_linear, to_srgb};
 use sf_terrain_gen::manifest::{Manifest, means};
 use sf_terrain_gen::tile::{Tile, luma, sobel};
 use sf_terrain_gen::{files_of, render};
@@ -47,7 +50,7 @@ fn shipped_config_is_pinned() {
         ("grass_green", Kind::Grass, 1101, [74, 90, 25], 13, 84),
         ("grass_dry", Kind::Grass, 1201, [103, 95, 47], 13, 10),
         ("earth_cracked", Kind::Cracked, 1301, [108, 92, 62], 18, 3),
-        ("mud", Kind::Mud, 1401, [60, 50, 37], 8, 2),
+        ("mud", Kind::Mud, 1401, [60, 50, 37], 10, 2),
         ("stone_pebbles", Kind::Pebbles, 1501, [116, 112, 102], 22, 1),
     ];
     assert_eq!(c.layers.len(), want.len());
@@ -69,9 +72,9 @@ fn shipped_config_is_pinned() {
     let colours: [Colours; 5] = [
         ([52, 50, 26], [112, 132, 40], [118, 112, 48], 15),
         ([104, 90, 60], [156, 140, 78], [96, 94, 46], 15),
-        ([48, 38, 28], [150, 126, 92], [128, 100, 70], 25),
-        ([40, 32, 24], [92, 78, 58], [70, 62, 42], 20),
-        ([78, 74, 66], [172, 166, 154], [128, 116, 98], 20),
+        ([48, 38, 28], [150, 126, 92], [128, 100, 70], 10),
+        ([40, 32, 24], [92, 78, 58], [70, 62, 42], 10),
+        ([70, 66, 60], [172, 166, 154], [128, 116, 98], 20),
     ];
     for (l, w) in c.layers.iter().zip(colours) {
         assert_eq!((l.low, l.high, l.patch, l.patch_pct), w, "{}", l.name);
@@ -81,9 +84,9 @@ fn shipped_config_is_pinned() {
     let shape: [Shape; 5] = [
         ([600, 48, 34, 12, 72, 6], (70, 230), 30, (217, 242)),
         ([700, 60, 42, 14, 50, 6], (80, 240), 25, (230, 255)),
-        ([1200, 420, 150, 16, 0, 5], (20, 200), 12, (204, 230)),
-        ([1500, 1000, 60, 300, 30, 3], (50, 210), 15, (89, 153)),
-        ([800, 52, 450, 10, 30, 6], (45, 245), 40, (153, 204)),
+        ([500, 420, 150, 16, 0, 5], (20, 200), 12, (204, 230)),
+        ([1500, 700, 160, 10, 100, 3], (50, 210), 20, (89, 153)),
+        ([800, 110, 450, 10, 30, 3], (45, 245), 25, (153, 204)),
     ];
     for (l, w) in c.layers.iter().zip(shape) {
         let got = (
@@ -101,6 +104,17 @@ fn shipped_config_is_pinned() {
         );
         assert_eq!(got, w, "{}", l.name);
     }
+    let tints: Vec<&[[u8; 3]]> = c.layers.iter().map(|l| l.tints.as_slice()).collect();
+    assert_eq!(
+        tints,
+        [
+            &[][..],
+            &[],
+            &[],
+            &[],
+            &[[176, 166, 150], [150, 153, 156], [186, 166, 128]]
+        ]
+    );
     let p = &c.preview;
     assert_eq!(
         (p.light, p.ambient_pct, p.px_per_m),
@@ -130,6 +144,7 @@ fn config_checks_reject_bad_values() {
     assert!(bad("contrast: 13", "contrast: 0").contains("out of range"));
     assert!(bad("px_per_m: (64, 32)", "px_per_m: (60, 32)").contains("divide"));
     assert!(bad("name: \"mud\"", "name: \"Mud\"").contains("lower case"));
+    assert!(bad("tints: [(176, 166, 150), ", "tints: [").contains("tints"));
 }
 
 // ---------------------------------------------------------------- pins
@@ -162,23 +177,23 @@ const PINS: [(&str, usize, u64); 21] = [
     ("grass_green_nr.png", 704543, 0x0aaf1ec0c6d9f908),
     ("grass_dry_albedo.png", 722074, 0xf7ff5a670d93f355),
     ("grass_dry_nr.png", 628977, 0xfe20d9a8777d9112),
-    ("earth_cracked_albedo.png", 692816, 0x313d452be0d80d89),
+    ("earth_cracked_albedo.png", 691343, 0xbf5ef0566748eabf),
     ("earth_cracked_nr.png", 592802, 0xf5147b64048198d3),
-    ("mud_albedo.png", 515100, 0xb51d86da1378b4e8),
-    ("mud_nr.png", 338184, 0x1988743631633e9f),
-    ("stone_pebbles_albedo.png", 733985, 0x4fa536ef2a30d2ad),
-    ("stone_pebbles_nr.png", 756518, 0xe4d3bb8d7efc676b),
-    ("splat_manifest.ron", 1117, 0x9eee1fab848c4298),
+    ("mud_albedo.png", 564685, 0x927abbd0d415dec9),
+    ("mud_nr.png", 287163, 0x01ea658882a9dcfd),
+    ("stone_pebbles_albedo.png", 714388, 0xe67ab70ff2573797),
+    ("stone_pebbles_nr.png", 639744, 0x5c6b6c57a9c69537),
+    ("splat_manifest.ron", 1454, 0x4b4433f50f319e05),
     ("grass_green_albedo.rgba", 1048576, 0x7be2890feac236a9),
     ("grass_green_nr.rgba", 1048576, 0x27581d739e1da480),
     ("grass_dry_albedo.rgba", 1048576, 0x10743489417a7769),
     ("grass_dry_nr.rgba", 1048576, 0x765a7b97aaa75556),
-    ("earth_cracked_albedo.rgba", 1048576, 0xf4dfa80f3787579b),
+    ("earth_cracked_albedo.rgba", 1048576, 0xf401536c67a3ed89),
     ("earth_cracked_nr.rgba", 1048576, 0xaba02d578efbb202),
-    ("mud_albedo.rgba", 1048576, 0x184550ca3ecea934),
-    ("mud_nr.rgba", 1048576, 0x6810df398cd20991),
-    ("stone_pebbles_albedo.rgba", 1048576, 0xade53df04bc9c62a),
-    ("stone_pebbles_nr.rgba", 1048576, 0x97f33d2bbe1348e1),
+    ("mud_albedo.rgba", 1048576, 0xd6729ee8b7e8ab79),
+    ("mud_nr.rgba", 1048576, 0xd3675e37d270ae96),
+    ("stone_pebbles_albedo.rgba", 1048576, 0x00396d8c2b098d54),
+    ("stone_pebbles_nr.rgba", 1048576, 0x237e10f81d8c1a87),
 ];
 
 #[test]
@@ -425,30 +440,39 @@ fn dist(a: [i64; 3], b: (u8, u8, u8)) -> i64 {
     isqrt(((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) * 100) as u64) as i64
 }
 
-/// The minimap rule the engine package j1 will rely on: the default grass-family mix of the five
-/// layers (shares from the config, means measured on the files) has a mean within 12 RGB of the
-/// grass type colour of `terrain_look.ron` and at least 50 RGB from every other type's minimap
-/// colour, the ore fill levels included.
+/// The check mix (WP11.12r fix, decision 18-12-2026): the minimap draws the grass type in its own
+/// fixed colour from `terrain_look.ron`, not from the splat tiles, so this is no engine rule; it
+/// checks that one plausible grass-family mix (`mix_pct`, a check value; 11.11j1 sets the real
+/// shares per map) still reads as grass. Measured as the engine sees it: the layers' far means
+/// (linear-light means) blended in linear light. The mix is within 12 RGB of the grass type colour
+/// and at least 50 from every other type's minimap colour; the binder is ore level 0.
 #[test]
-fn the_grass_mix_reads_as_the_grass_type_on_the_minimap() {
+fn the_check_mix_reads_as_the_grass_type() {
     let (c, t) = shipped();
     let text = include_str!("../../../assets/config/terrain_look.ron");
     let looks: LookFile = ron::Options::default()
         .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
         .from_str(text)
         .expect("terrain_look.ron");
-    let mut mix = [0i64; 3];
+    let (mut lin, mut arith) = ([0u64; 3], [0i64; 3]);
     for (l, x) in c.layers.iter().zip(t) {
+        let f = far_mean(&x.albedo);
         let (m, _) = means(&x.albedo);
         for k in 0..3 {
-            mix[k] += i64::from(m[k]) * i64::from(l.mix_pct);
+            lin[k] += u64::from(to_linear(f[k])) * u64::from(l.mix_pct);
+            arith[k] += i64::from(m[k]) * i64::from(l.mix_pct);
         }
     }
-    let mix = mix.map(|v| (v + 50) / 100);
+    let mix = lin.map(|v| i64::from(to_srgb(((v + 50) / 100) as u32)));
+    let arith = arith.map(|v| (v + 50) / 100);
     let grass = looks.looks.iter().find(|l| l.terrain == "grass").unwrap();
     assert_eq!(grass.color, (81, 84, 27));
-    let d = dist(mix, grass.minimap.unwrap_or(grass.color));
-    println!("mix {mix:?}: {d}/10 from the grass type");
+    let gc = grass.minimap.unwrap_or(grass.color);
+    let d = dist(mix, gc);
+    println!(
+        "mix in linear light {mix:?}: {d}/10 from the grass type (arithmetic sRGB mix {arith:?}: {}/10)",
+        dist(arith, gc)
+    );
     assert!(d <= 120, "mix {mix:?} is {d}/10 from the grass type");
     let mut others: Vec<(String, (u8, u8, u8))> = looks
         .looks
@@ -462,9 +486,49 @@ fn the_grass_mix_reads_as_the_grass_type_on_the_minimap() {
     assert!(others.len() >= 9);
     for (name, col) in others {
         let d = dist(mix, col);
-        println!("  {name} {col:?}: {d}/10");
+        println!(
+            "  {name} {col:?}: {d}/10 (arithmetic {}/10)",
+            dist(arith, col)
+        );
         assert!(d >= 500, "mix {mix:?} only {d}/10 from {name} {col:?}");
     }
+}
+
+/// The sRGB to linear table against values of the standard formula, and the way back.
+#[test]
+fn the_linear_light_table_is_right() {
+    for (v, want) in [
+        (0u8, 0u32),
+        (1, 20),
+        (64, 3360),
+        (128, 14146),
+        (188, 32957),
+        (255, 65535),
+    ] {
+        assert_eq!(to_linear(v), want, "{v}");
+    }
+    for v in 0..=255u8 {
+        assert_eq!(to_srgb(to_linear(v)), v);
+    }
+    assert!(SRGB_TO_LINEAR.windows(2).all(|w| w[0] < w[1]));
+}
+
+/// The far means of the five layers, pinned (they move with the tiles).
+#[test]
+fn far_means_are_pinned() {
+    let (_, t) = shipped();
+    let got: Vec<(&str, [u8; 3], [u8; 3])> = t
+        .iter()
+        .map(|x| (x.name.as_str(), means(&x.albedo).0, far_mean(&x.albedo)))
+        .collect();
+    println!("{got:?}");
+    for (_, m, f) in &got {
+        // Linear light is never darker than the arithmetic sRGB mean.
+        for k in 0..3 {
+            assert!(f[k] >= m[k] && f[k] - m[k] <= 8, "{got:?}");
+        }
+    }
+    assert_eq!(got, FAR_MEANS);
 }
 
 // ---------------------------------------------------------------- normals and height
@@ -639,7 +703,11 @@ fn manifest_names_the_files_and_their_means() {
             (512, 512, 512, 512)
         );
     }
-    assert_eq!(m.layers.iter().map(|l| l.mix_pct).sum::<u32>(), 100);
+    for (e, x) in m.layers.iter().zip(t) {
+        let f = far_mean(&x.albedo);
+        assert_eq!(e.far_mean, (f[0], f[1], f[2]));
+    }
+    assert_eq!(m.layers.iter().map(|l| l.check_mix_pct).sum::<u32>(), 100);
 }
 
 #[test]
@@ -656,3 +724,217 @@ fn gpu_byte_cost_is_modest() {
     // 10 x 1 MiB x 4/3 = 13.3 MiB.
     assert!(total <= 14 * 1024 * 1024, "{total}");
 }
+
+// ---------------------------------------------------------------- look at game scale (fix round)
+
+/// Luma standard deviation of an image, in 1/10 steps.
+fn luma_std10(img: &Image) -> i64 {
+    let n = (img.rgba.len() / 4) as i64;
+    let l: Vec<i64> = img
+        .rgba
+        .chunks_exact(4)
+        .map(|t| 54 * i64::from(t[0]) + 183 * i64::from(t[1]) + 19 * i64::from(t[2]))
+        .collect();
+    let mean = l.iter().sum::<i64>() / n;
+    let var = l.iter().map(|v| (v - mean) * (v - mean)).sum::<i64>() / n;
+    // l is luma times 256: std * 10 = sqrt(var) * 10 / 256.
+    isqrt(var as u64) as i64 * 10 / 256
+}
+
+/// The pattern must survive the first mips the start zoom samples: luma std of the linear-light
+/// 128 and 64 texel levels (25-30 px/m at the start zoom reads about the 128 level). Stone: at least
+/// 14 and 9; mud at least 7 at 128. The numbers of every layer are printed.
+#[test]
+fn detail_survives_the_start_zoom() {
+    let (_, t) = shipped();
+    for x in t {
+        let l128 = luma_std10(&downscale_linear(&x.albedo, 4));
+        let l64 = luma_std10(&downscale_linear(&x.albedo, 8));
+        println!(
+            "{}: luma std 512 {}, 128 {l128}, 64 {l64} (1/10)",
+            x.name,
+            luma_std10(&x.albedo)
+        );
+        let (min128, min64) = match x.name.as_str() {
+            "stone_pebbles" => (140, 90),
+            "mud" => (70, 0),
+            _ => (0, 0),
+        };
+        assert!(l128 >= min128, "{}: 128 level luma std {l128}/10", x.name);
+        assert!(l64 >= min64, "{}: 64 level luma std {l64}/10", x.name);
+    }
+}
+
+/// Decoded normal: (x, y, z) in 1/127, z rebuilt.
+fn tilt_of(p: &[u8]) -> (i64, i64) {
+    let (nx, ny, nz) = nxyz([p[0], p[1], p[2], p[3]]);
+    // Tilt = length of the xy part, in 1/1000.
+    (isqrt((nx * nx + ny * ny) as u64) as i64 * 1000 / 127, nz)
+}
+
+/// No needles: the mean tilt (length of the normal's xy part) is at most 0.45 and the rebuilt z
+/// at least 0.5 on every texel of every layer.
+#[test]
+fn normals_are_not_needles() {
+    let (_, t) = shipped();
+    for x in t {
+        let n = (x.nr.rgba.len() / 4) as i64;
+        let (mut sum, mut min_z) = (0i64, 127i64);
+        for p in x.nr.rgba.chunks_exact(4) {
+            let (tilt, z) = tilt_of(p);
+            sum += tilt;
+            min_z = min_z.min(z);
+        }
+        println!("{}: mean tilt {}/1000, min z {min_z}/127", x.name, sum / n);
+        assert!(sum / n <= 450, "{}: mean tilt {}/1000", x.name, sum / n);
+        assert!(min_z * 2 >= 127, "{}: z {min_z}/127", x.name);
+    }
+}
+
+/// Mud has puddles and clods: >= 15 % of the texels in the lowest fifth of the roughness range
+/// (water) and >= 40 % in the top two fifths; the water is >= 6 luma darker than the rest and flat
+/// (mean tilt <= 0.03); the clods (the top fifth of the roughness range: drier) have a mean tilt of
+/// at least 0.10.
+#[test]
+fn mud_has_puddles_and_clods() {
+    let (c, t) = shipped();
+    let l = c.layers.iter().find(|l| l.name == "mud").unwrap();
+    let x = tile(t, "mud");
+    let (r0, r1) = (i64::from(l.roughness.0), i64::from(l.roughness.1));
+    let fifth = |b: u8| ((i64::from(b) - r0) * 5 / (r1 - r0 + 1)).clamp(0, 4);
+    let (mut wet, mut dry, mut clod) = (0i64, 0i64, 0i64);
+    let (mut wet_l, mut rest_l, mut wet_t, mut clod_t) = (0i64, 0i64, 0i64, 0i64);
+    for (a, p) in x.albedo.rgba.chunks_exact(4).zip(x.nr.rgba.chunks_exact(4)) {
+        let lu = 54 * i64::from(a[0]) + 183 * i64::from(a[1]) + 19 * i64::from(a[2]);
+        let (tilt, _) = tilt_of(p);
+        let f = fifth(p[2]);
+        if f == 0 {
+            wet += 1;
+            wet_l += lu;
+            wet_t += tilt;
+        } else {
+            rest_l += lu;
+        }
+        if f >= 3 {
+            dry += 1;
+        }
+        if f == 4 {
+            clod += 1;
+            clod_t += tilt;
+        }
+    }
+    let n = (x.nr.rgba.len() / 4) as i64;
+    let rest = n - wet;
+    assert!(wet > 0 && rest > 0 && clod > 0);
+    let darker10 = (rest_l / rest - wet_l / wet) * 10 / 256;
+    println!(
+        "mud: wet {}%, top two fifths {}%, water {darker10}/10 luma darker, water tilt {}/1000, \
+         clod tilt {}/1000 ({}% clod)",
+        wet * 100 / n,
+        dry * 100 / n,
+        wet_t / wet,
+        clod_t / clod,
+        clod * 100 / n
+    );
+    assert!(wet * 100 >= 15 * n, "too little water");
+    assert!(dry * 100 >= 40 * n, "too little dry ground");
+    assert!(darker10 >= 60, "water only {darker10}/10 darker");
+    assert!(wet_t / wet <= 30, "water not flat");
+    assert!(clod_t / clod >= 100, "clods flat");
+}
+
+/// No blotch the size of the tile: the luma means of the 1 m blocks (16 per tile) have a standard
+/// deviation of at most 1.2 for every layer (a large one shows as a plaid every 4 m at 32 px/m).
+#[test]
+fn no_tile_sized_blotch() {
+    let (c, t) = shipped();
+    let block = c.side * 1000 / c.tile_mm;
+    for x in t {
+        let nb = c.side / block;
+        let mut means = Vec::new();
+        for by in 0..nb {
+            for bx in 0..nb {
+                let mut sum = 0i64;
+                for y in 0..block {
+                    for xx in 0..block {
+                        let p = x.albedo.get(bx * block + xx, by * block + y);
+                        sum += 54 * i64::from(p[0]) + 183 * i64::from(p[1]) + 19 * i64::from(p[2]);
+                    }
+                }
+                // Luma in 1/100.
+                means.push(sum * 100 / 256 / i64::from(block * block));
+            }
+        }
+        let m = means.iter().sum::<i64>() / means.len() as i64;
+        let var = means.iter().map(|v| (v - m) * (v - m)).sum::<i64>() / means.len() as i64;
+        let std100 = isqrt(var as u64) as i64;
+        println!("{}: 1 m block luma std {std100}/100", x.name);
+        assert!(std100 <= 120, "{}: 1 m blocks std {std100}/100", x.name);
+    }
+}
+
+/// Every field repeats exactly once per tile, so a seam of any amplitude is caught (the statistical
+/// test above only catches loud ones): each layer's whole pattern at (x + side, y) and (x, y + side)
+/// equals the pattern at (x, y), and so do the raw fields at every size the layers use.
+#[test]
+fn every_field_repeats_exactly_once_per_tile() {
+    let (c, _) = shipped();
+    let g = Grid {
+        side: c.side,
+        tile_mm: c.tile_mm,
+    };
+    let s = c.side;
+    let probes: Vec<(u32, u32)> = (0..300u32)
+        .map(|i| ((i * 97 + 13) % s, (i * 61 + 7) % s))
+        .chain([(0, 0), (s - 1, s - 1), (0, s - 1), (s - 1, 0)])
+        .collect();
+    for l in &c.layers {
+        for &(x, y) in &probes {
+            let here = sample(&g, l, x, y);
+            assert_eq!(
+                here,
+                sample(&g, l, x + s, y),
+                "{} at ({x}, {y}), +x",
+                l.name
+            );
+            assert_eq!(
+                here,
+                sample(&g, l, x, y + s),
+                "{} at ({x}, {y}), +y",
+                l.name
+            );
+        }
+        let mut sizes = vec![l.patch_mm, l.feature_mm, l.feature2_mm];
+        for mm in [l.patch_mm, l.feature_mm, l.feature2_mm] {
+            sizes.extend([
+                mm / 2,
+                mm / 3,
+                mm / 4,
+                mm / 5,
+                mm / 6,
+                mm * 2 / 3,
+                mm * 3 / 4,
+            ]);
+        }
+        sizes.extend(pebble_cells(l));
+        for mm in sizes.into_iter().filter(|&mm| mm > 0) {
+            for &(x, y) in probes.iter().step_by(10) {
+                let f = g.fbm(l.seed, x, y, mm, 3);
+                assert_eq!(f, g.fbm(l.seed, x + s, y, mm, 3), "fbm {mm} mm");
+                assert_eq!(f, g.fbm(l.seed, x, y + s, mm, 3), "fbm {mm} mm");
+                let v = g.voronoi(l.seed, x, y, mm, 90);
+                assert_eq!(v, g.voronoi(l.seed, x + s, y, mm, 90), "voronoi {mm} mm");
+                assert_eq!(v, g.voronoi(l.seed, x, y + s, mm, 90), "voronoi {mm} mm");
+            }
+        }
+    }
+}
+
+/// (layer, arithmetic sRGB mean, far mean = linear-light mean as sRGB).
+const FAR_MEANS: [(&str, [u8; 3], [u8; 3]); 5] = [
+    ("grass_green", [74, 90, 25], [75, 91, 25]),
+    ("grass_dry", [102, 95, 47], [104, 96, 47]),
+    ("earth_cracked", [108, 92, 62], [110, 94, 63]),
+    ("mud", [60, 50, 37], [61, 51, 38]),
+    ("stone_pebbles", [116, 112, 102], [119, 115, 105]),
+];

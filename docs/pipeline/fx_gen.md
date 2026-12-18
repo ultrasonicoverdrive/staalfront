@@ -33,7 +33,8 @@ new table). Output location: `assets/fx/` (no effect texture existed before; the
 
 GPU cost, RGBA8 with a full mip chain (a third more than the base level): 5.33 + 5.33 + 3.00 + 5.33 =
 about 19.0 MiB uncompressed. A block-compressed format would cut this to a quarter; nothing here depends on it. The normal atlas of WP11.12r adds 5.33 MiB: 24.3 MiB
-together (`gpu_byte_cost_is_modest` allows 25).
+together. `gpu_byte_cost_is_modest` bounds each term on its own (colour atlas and normal atlas 5.5 MiB each,
+the flipbooks 14 MiB), so a new image adds its own term instead of loosening one total.
 
 The manifest types (`sf_fx_gen::manifest::{Manifest, DecalEntry, FlipbookEntry}`) are what an engine
 package deserialises; `sf_data` has no loader for it yet, because no engine package reads it. The first one
@@ -73,7 +74,12 @@ may move the types into `sf_data`.
   25 mm up in it (`track_depth_mm`, `track_ridge_mm`). The cross bars repeat every 0.4 m (16 per 6.4 m strip,
   the colour atlas's `bars`; the 11.12r plan said 0.2 m, the existing colour strip wins so the two line up).
 * The track normal repeats along v like the colour (Sobel wrapped along the strip, padding above and below
-  holds the wrapped rows): `the_track_normal_tiles_along_v_and_its_padding_wraps`.
+  holds the wrapped rows): `the_track_normal_tiles_along_v_and_its_padding_wraps`; rows 0 and h-1 equal the
+  wrapped Sobel and differ from a clamped one (`the_track_normal_wraps_along_v`). The config check makes
+  `bars` divide the strip into periods of at least 4 texels, and the bars repeat exactly and close the loop
+  (`the_track_bars_repeat_and_close_the_loop`).
+* Axes for j3: R = +u (across the strip), G = +v (along, rows down); `n.xz = R' * across + G' * along`
+  in `decal.wgsl` terms. G is rows-down, the opposite of the 11.11h model detail image.
 * Nothing reads it yet (11.11j3 will bend the decal light with it).
 
 ## Flipbooks

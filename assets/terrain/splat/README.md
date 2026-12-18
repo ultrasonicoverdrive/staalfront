@@ -7,15 +7,16 @@ photo, download or AI image. Nothing in the game reads these files yet; the engi
 
 ## Files
 
-Five layers, two files each, plus `splat_manifest.ron` (names, files, measured means, mix shares).
+Five layers, two files each, plus `splat_manifest.ron` (names, files, measured `mean` and `far_mean`, the
+check mix shares).
 
 | Layer | Albedo mean (sRGB) | Luma std | Roughness | What it shows |
 |---|---|---|---|---|
 | `grass_green` | (74, 90, 25) | 13 | 0.91-0.95 | blade clumps of 3-6 cm in patches, dark soil between |
 | `grass_dry` | (102, 95, 47) | 13 | 0.96-1.0 | sparser straw-coloured clumps on dusty soil |
-| `earth_cracked` | (108, 92, 62) | 18 | 0.8-0.9 | plates of 0.25-0.6 m, dark cracks of 1-2 cm, finer sub-cracks |
-| `mud` | (59, 50, 36) | 7 | 0.35-0.6 | smooth dark soil; wet low spots show mainly as lower roughness |
-| `stone_pebbles` | (116, 112, 102) | 21 | 0.64-0.78 | pebbles of 2-8 cm on gravel, a few stones of 12-20 cm |
+| `earth_cracked` | (108, 92, 62) | 17 | 0.8-0.9 | plates of 0.25-0.6 m, dark cracks of 1-2 cm, finer sub-cracks |
+| `mud` | (60, 50, 37) | 10 | 0.35-0.6 | puddles of 0.4-0.6 m (flat, dark, glossy, crisp shore) between clods of 8-20 cm |
+| `stone_pebbles` | (116, 112, 102) | 21 | 0.6-0.8 | pebbles of 2.5-10 cm in three tints with contact shadows, a few stones of 12-20 cm |
 
 ## Packing
 
@@ -32,12 +33,37 @@ Five layers, two files each, plus `splat_manifest.ron` (names, files, measured m
   0..1. A = metal, 0 (reserved). The normal is the Sobel slope of the same height as the albedo alpha, scaled
   by the layer's `relief_mm`.
 
-## The grass-family mix
+## Decoding for the engine (11.11j1, 11.11j3)
 
-`mix_pct` in the manifest (84 / 10 / 3 / 2 / 1) is the share of each layer in an average grass cell. The mix
-of the five measured means is (78, 90, 29): 7.0 RGB from the grass type colour (81, 84, 27) of
-`terrain_look.ron` and at least 54.7 RGB from every other type's minimap colour and every ore level, so the
-minimap colour of grass still says what the 3D ground shows (`the_grass_mix_reads_as_the_grass_type_on_the_minimap`).
+* **Splat normals.** `n.x = (R - 128) / 127` along world +X, `n.z = (G - 128) / 127` along world +Z, `n.y`
+  (up) `= sqrt(1 - n.x² - n.z²)`. With UV = world XZ / tile no tangent frame is needed: the world normal is
+  `(n.x, n.y, n.z)` directly. G grows with the texel **rows downward** (v rising = +Z). This is the opposite
+  of the 11.11h model detail image (G = up in the picture, decoded `v / 255 * 2 - 1` by `detail_normal()` in
+  `crates/sf_render/src/detail.rs` and `scene.wgsl`): do not run `_nr` through `detail_normal()`, or the
+  Z slope flips. Decode `(v - 128) / 127` (exact for 1 and 255; `v / 255 * 2 - 1` is off by half a step).
+* **Mips.** The albedo goes through the sRGB chain (average in linear light). The `_nr` tiles must **not**:
+  `BaseTexture::mip_chain` sRGB-decodes RGB. Their packing equals 11.11h's (B roughness, A metal), so
+  `DetailTexture::mip_chain` (renormalise plus Toksvig into roughness) fits as is. Averaged normals shorten:
+  stone and grass lose a quarter to a tenth of their length by mip 2-3, which Toksvig turns into roughness.
+* **Far colour.** Past the detail range the tile is its last mip, the **linear-light** mean: `far_mean` in
+  the manifest (`mean` is the arithmetic sRGB mean and is 1-3 RGB darker).
+* **Decal normals** (`assets/fx/ground_decals_nrm.png`): R = +u (across the strip), G = +v (along the strip,
+  rows down), same sign rule as here. In `decal.wgsl` terms `n.xz = R' * across + G' * along`, with `R'`,
+  `G'` decoded as above.
+* **Repeat.** A 4 m repeat shows over a big flat field whatever the tile holds; the photo tile mode's repeat
+  fix (two offset samples plus a mean correction, `terrain.wgsl`) is what j1 should reuse.
+
+## The check mix (not an engine input)
+
+The minimap draws each terrain type in its own fixed colour from `terrain_look.ron`
+(`TerrainLook::minimap_color`); it does not sample these tiles. So the splat mix is a look matter that
+11.11j1 sets **per map** (slope, patch noise, wear). `check_mix_pct` in the manifest (84 / 10 / 3 / 2 / 1,
+`mix_pct` in the config) is only the generator's check value: one plausible grass-family mix, blended from the
+layers' `far_mean`s in linear light as the engine sees it, gives (80, 91, 32): 8.6 RGB from the grass type
+colour (81, 84, 27) and at least 52.3 RGB from every other type's minimap colour; the binder is ore level 0
+(102, 60, 68) (`the_check_mix_reads_as_the_grass_type`; the arithmetic sRGB mix would be 7.0 / 54.7).
+For j1 the bound to confirm against its code: the far mean of a map's grass area, in linear light, within 20 RGB
+of the grass colour and at least 40 RGB from every other type's minimap colour.
 A baked weight mask (the article-engine-check proposal P1: grass, earth, mud and stone weights in one
 texture) fits these files: dry grass is then a tint or a second grass layer chosen by slow noise, and nothing
 here assumes either.

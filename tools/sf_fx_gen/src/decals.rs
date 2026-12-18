@@ -214,8 +214,9 @@ fn crater(e: &DecalCfg, p: &Palette) -> Image {
     img
 }
 
-/// The cross-bar profile of a track row: Q12, 4096 on a bar.
-fn track_ridge(e: &DecalCfg, y: u32) -> i32 {
+/// The cross-bar profile of a track row: Q12, 4096 on a bar. Repeats every `h / bars` rows (the
+/// config check makes `bars` divide `h`), so the strip closes its loop along v.
+pub fn track_ridge(e: &DecalCfg, y: u32) -> i32 {
     let h = e.size_px.1;
     // Position inside the cross-bar period, 0..=255.
     let phase = ((y * e.bars * 256) / h) as i32 & 255;
@@ -372,6 +373,13 @@ fn relief(e: &DecalCfg, n: &NormalsCfg) -> Option<Vec<i32>> {
     Some(out)
 }
 
+/// The relief of the decal entry `name` of a config, as the normal atlas uses it (tenths of a
+/// millimetre), or `None` for a flat kind or an unknown name. For tests.
+pub fn relief_of(config: &Config, name: &str) -> Option<Vec<i32>> {
+    let e = config.decals.entries.iter().find(|e| e.name == name)?;
+    relief(e, &config.decals.normals)
+}
+
 /// The flat normal texel without coverage.
 pub const FLAT_NORMAL: [u8; 4] = [128, 128, 255, 0];
 
@@ -385,7 +393,7 @@ pub fn encode_component(c: i64, len: i64) -> u8 {
 /// The normal of a height field at (x, y) by a Sobel filter, Q12 components (x, y, z). `h` is in
 /// tenths of a millimetre, `texel_mm10` the texel size in tenths of a millimetre; `wrap_y` repeats
 /// the field along y, otherwise the border texel repeats.
-fn sobel_normal(
+pub fn sobel_normal(
     h: &[i32],
     w: u32,
     hh: u32,
@@ -411,6 +419,27 @@ fn sobel_normal(
     [sx, sy, 4096]
 }
 
+/// One texel of a decal's normal picture: RG = the Sobel normal of `h` at (x, y), B = 255, A = 0
+/// (the atlas copies the colour alpha in afterwards). The arguments are those of [`sobel_normal`].
+pub fn normal_texel(
+    h: &[i32],
+    w: u32,
+    hh: u32,
+    x: u32,
+    y: u32,
+    texel_mm10: i64,
+    wrap_y: bool,
+) -> [u8; 4] {
+    let n = sobel_normal(h, w, hh, x, y, texel_mm10, wrap_y);
+    let len = isqrt((n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) as u64) as i64;
+    [
+        encode_component(n[0], len),
+        encode_component(n[1], len),
+        255,
+        0,
+    ]
+}
+
 /// The normal atlas: the colour atlas's layout and alpha, RG = normal x (texel column) and y (texel
 /// row), B = 255. Flat `(128, 128, 255)` outside the craters and the track strip.
 pub fn build_normal_atlas(config: &Config, atlas: &Atlas) -> Image {
@@ -427,18 +456,7 @@ pub fn build_normal_atlas(config: &Config, atlas: &Atlas) -> Image {
         let mut pic = Image::new(w, hh, FLAT_NORMAL);
         for y in 0..hh {
             for x in 0..w {
-                let n = sobel_normal(&h, w, hh, x, y, texel_mm10, tile_y);
-                let len = isqrt((n[0] * n[0] + n[1] * n[1] + n[2] * n[2]) as u64) as i64;
-                pic.set(
-                    x,
-                    y,
-                    [
-                        encode_component(n[0], len),
-                        encode_component(n[1], len),
-                        255,
-                        0,
-                    ],
-                );
+                pic.set(x, y, normal_texel(&h, w, hh, x, y, texel_mm10, tile_y));
             }
         }
         img.blit(&pic, placed.x, placed.y);

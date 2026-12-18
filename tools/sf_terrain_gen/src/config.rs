@@ -19,7 +19,7 @@ pub enum Kind {
     Grass,
     /// Voronoi plates with dark cracks and finer sub-cracks.
     Cracked,
-    /// Smooth ground with wet low spots and a few soft ruts.
+    /// Puddles with a crisp shore between clods (no ruts: those are the track decal's).
     Mud,
     /// Pebbles on a gravel bed with a few larger stones.
     Pebbles,
@@ -65,9 +65,13 @@ pub struct LayerCfg {
     pub relief_mm: u32,
     /// Roughness range in the normal map's blue channel, 0..=255 for 0..1.
     pub roughness: (u8, u8),
-    /// Share of the layer in the default grass-family mix (percent; the layers add to 100). Only
-    /// the minimap-mix check reads it.
+    /// The check mix: a share of the layer in one grass-family mix (percent; the layers add to 100).
+    /// Not an engine input: 11.11j1 sets the shares per map. Only the mix check of the tests reads it.
     pub mix_pct: u32,
+    /// Pebbles only: the three stone colours a pebble's tint is picked from by its cell (warm grey,
+    /// cool grey, buff), sRGB before the grade. The tuft atlas's stone clusters use them too.
+    #[serde(default)]
+    pub tints: Vec<[u8; 3]>,
 }
 
 /// A named colour square on the contact sheet.
@@ -167,6 +171,10 @@ impl Config {
             }
             if !(1..=200).contains(&l.relief_mm) {
                 return Err(format!("layer {n}: relief_mm not in 1..=200"));
+            }
+            let want_tints = if l.kind == Kind::Pebbles { 3 } else { 0 };
+            if l.tints.len() != want_tints {
+                return Err(format!("layer {n}: {want_tints} tints wanted"));
             }
             mix += l.mix_pct;
         }

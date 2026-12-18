@@ -216,12 +216,15 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 * **Generated splat tiles** (WP11.12r; files only, nothing draws them yet: the engine package 11.11j1 will).
   `assets/terrain/splat/` holds five tileable sets made by `tools/sf_terrain_gen` (no photos):
   `grass_green`, `grass_dry`, `earth_cracked`, `mud`, `stone_pebbles`, 4 m per repeat, albedo with the height
-  in alpha plus a normal/roughness tile (packing: `assets/terrain/splat/README.md`). Rule kept for the
-  minimap: the default grass-family mix of the five (shares 84/10/3/2/1 %, the tiles' measured means) lies
-  within 12 RGB of the grass colour (81, 84, 27) and at least 50 RGB from every other type's minimap colour and
-  every ore level (measured 7.0 and 54.7; `the_grass_mix_reads_as_the_grass_type_on_the_minimap`). The plan's
-  shares (45/25/15/5/10 %) put the mix 26 RGB off the grass colour with the plan's layer colours, so the grass
-  share is high and the green and dry grass means sit at the low-blue edge of the plan's tolerances. Each
+  in alpha plus a normal/roughness tile (packing: `assets/terrain/splat/README.md`). The minimap keeps each
+  type's fixed colour from `terrain_look.ron`; it does not sample the tiles (decision 18-12-2026). The splat
+  mix is set per map by 11.11j1; `mix_pct` (84/10/3/2/1 %) is a check value only: that mix, blended from the
+  tiles' linear-light far means in linear light, lies within 12 RGB of the grass colour (81, 84, 27) and at
+  least 50 RGB from every other type's minimap colour and every ore level (measured 8.6 and 52.3, ore level 0
+  binds; `the_check_mix_reads_as_the_grass_type`). j1 gets a per-map bound instead (far mean of the map's
+  grass area within 20 RGB of the grass colour and at least 40 from every other type), to be confirmed
+  against j1's code. The plan's shares (45/25/15/5/10 %) put the mix 26 RGB off the grass colour, so the
+  green and dry grass means sit at the low-blue edge of the plan's tolerances. Each
   layer's mean and contrast are those of the 11.12r plan table (`layer_means_and_contrast_hit_the_plan_table`).
   Presentation only; no sim data.
 

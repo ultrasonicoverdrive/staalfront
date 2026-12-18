@@ -5,7 +5,7 @@
 use sf_fx_gen::noise::{hash, isqrt, smoothstep};
 
 use crate::config::{Kind, LayerCfg};
-use crate::field::{Grid, texel_hash};
+use crate::field::Grid;
 
 /// One texel of a layer's pattern, Q12.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -18,6 +18,9 @@ pub struct Sample {
     pub patch: i32,
     /// 0 = the low end of the roughness range, 4096 = the high end.
     pub rough: i32,
+    /// 0 = the colour runs from `low` to `high`; k = 1..=3 runs from `low` to the layer's tint k
+    /// (a pebble's own stone colour).
+    pub tint: u8,
 }
 
 /// Directions of grass clumps over a half turn, Q12 (cos, sin).
@@ -90,7 +93,7 @@ fn grass(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
     // The soil between the clumps: low and dark, with a little fine relief.
     let soil = g.fbm(l.seed ^ 0x33, x, y, l.feature2_mm / 2, 2) / 6;
     let height = (soil + h).clamp(0, 4096);
-    let grain = texel_hash(l.seed, x, y);
+    let grain = g.grain(l.seed, x, y);
     let tone = if h > 0 {
         (mul(h, 2600) + mul(b, 1100) + 400 + (grain - 2048) / 8).clamp(0, 4096)
     } else {
@@ -101,6 +104,7 @@ fn grass(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
         tone,
         patch,
         rough: (4096 - h / 2).clamp(0, 4096),
+        tint: 0,
     }
 }
 
@@ -122,11 +126,11 @@ fn cracked(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
     let (e2, _) = crack_distance(g, l, l.seed ^ 0x1F, l.feature2_mm, x, y);
     let sub = (4096 - smoothstep((e2 - half2) * 4096 / half2.max(1))) / 2;
     let fine = g.fbm(l.seed ^ 0x44, x, y, l.feature2_mm / 4, 3);
-    let grain = texel_hash(l.seed, x, y);
+    let grain = g.grain(l.seed, x, y);
     // Plates curl up a little toward their edge; each plate has a shade of its own.
     let curl = smoothstep(4096 - e * 4096 / 96);
     let plate = 2600 + curl / 6 + (fine - 2048) / 3;
-    let shade = ((id >> 8) & 1023) as i32 - 512;
+    let shade = (((id >> 8) & 1023) as i32 - 512) / 2;
     let cut = crack.max(sub);
     let height = mul(plate, 4096 - cut).clamp(0, 4096);
     let tone = (mul(
@@ -139,98 +143,145 @@ fn cracked(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
         tone,
         patch,
         rough: (fine + (grain - 2048) / 4).clamp(0, 4096),
+        tint: 0,
     }
 }
 
 fn mud(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
     let patch = patches(g, l, x, y);
-    let base = g.fbm(l.seed, x, y, l.feature_mm, 4);
-    let fine = g.fbm(l.seed ^ 0x21, x, y, l.feature2_mm, 3);
-    // A soft rut: a band along y whose centre wanders with a noise of y alone.
-    let wander = g.fbm(l.seed ^ 0x65, 0, y, l.patch_mm, 2);
-    let side = i64::from(g.side);
-    let centre = side / 3 + (i64::from(wander) - 2048) * side / 4 / 2048;
-    let off = (i64::from(x) - centre).rem_euclid(side);
-    let dist = off.min(side - off) as i32;
-    let rut_px = (l.line_mm as i64 * side / i64::from(g.tile_mm)).max(2) as i32;
-    let rut = 4096 - smoothstep(dist * 4096 / rut_px);
-    let ground = (base - mul(rut, 350) + (fine - 2048) / 3).clamp(0, 4096);
-    // Puddles: about the lowest `density_pct` of the ground is wet (the noise is centred on 2048
-    // with a spread of roughly 500).
-    let wet_line = 2048 + (q(l.density_pct) - 2048) / 5;
-    let wet = 4096 - smoothstep((ground - wet_line + 250) * 4096 / 500);
-    let grain = texel_hash(l.seed, x, y);
-    // The colour follows the fine texture most: the tile-sized puddle shapes would repeat visibly
-    // every 4 m, so they show mostly in the roughness (wet = glossy) and only a little in colour.
-    let tone = (2048 + (base - 2048) / 8 + (fine - 2048) * 3 / 4 - wet / 25 + (grain - 2048) / 10)
-        .clamp(0, 4096);
+    let base = g.fbm(l.seed, x, y, l.patch_mm, 3);
+    let fine = g.fbm(l.seed ^ 0x21, x, y, l.feature2_mm / 3, 3);
+    let grain = g.grain(l.seed, x, y);
+    // Clods of 8 to 20 cm (cells of `feature2_mm`): low rounded lumps, drier and lighter on top.
+    let c = g.voronoi(l.seed ^ 0x5C, x, y, l.feature2_mm, 80);
+    let clod = if (c.id & 127) < 96 {
+        let rr = 80 + ((c.id >> 8) & 255) as i32 * 48 / 255;
+        smoothstep((rr - c.f1).max(0) * 4096 / rr)
+    } else {
+        0
+    };
+    // Puddles (cells of `feature_mm`, `density_pct` of them hold one): a flat water level with a
+    // crisp, wobbly shore; the ground rises from the water over half a radius.
+    let p = g.voronoi(l.seed ^ 0x7A, x, y, l.feature_mm, 90);
+    let (water, shore) = if ((p.id >> 4) & 4095) as i32 <= q(l.density_pct) {
+        let pr = 60 + ((p.id >> 8) & 255) as i32 * 30 / 255;
+        let wob = (g.fbm(l.seed ^ 0x7B, x, y, l.feature_mm / 4, 3) - 2048) * pr / 3072;
+        let d = p.f1 + wob;
+        (
+            d < pr,
+            smoothstep(((d - pr) * 4096 / (pr / 2)).clamp(0, 4096)),
+        )
+    } else {
+        (false, 4096)
+    };
+    let ground = 1500 + (base - 2048) / 4 + (fine - 2048) / 5 + mul(clod, 2200);
+    if water {
+        return Sample {
+            height: 1100,
+            tone: (1950 + (base - 2048) / 8 + (grain - 2048) / 24).clamp(0, 4096),
+            patch,
+            rough: 0,
+            tint: 0,
+        };
+    }
+    let height = 1100 + mul(shore, ground - 1100);
+    // Wet at the shore (glossy and dark over a texel or two), dry and rough on the clods.
+    let damp = 4096 - smoothstep((shore * 6).min(4096));
+    let tone = 2300 + mul(clod, 1100) + (fine - 2048) / 2 + (grain - 2048) / 8 - mul(damp, 800);
+    let rough = 2700 + mul(clod, 1396) + (fine - 2048) / 12 - mul(damp, 2400);
     Sample {
-        height: ground,
-        tone,
+        height: height.clamp(0, 4096),
+        tone: tone.clamp(0, 4096),
         patch,
-        rough: (4096 - wet + (fine - 2048) / 6).clamp(0, 4096),
+        rough: rough.clamp(0, 4096),
+        tint: 0,
     }
 }
 
-/// A round stone of radius `rr` (Q8) at a Voronoi cell: (dome height, cell id), or None.
-fn stone(c: crate::field::Cell, rr: i32) -> Option<(i32, u32)> {
-    if c.f1 >= rr {
+/// A round stone of radius `rr` (Q8 of a cell) at a Voronoi cell, with its top flattened: the
+/// height profile (Q12, 0 at the rim) or None outside.
+fn flat_dome(f1: i32, rr: i32) -> Option<i32> {
+    if f1 >= rr {
         return None;
     }
     let r2 = i64::from(rr) * i64::from(rr);
-    let d2 = i64::from(c.f1) * i64::from(c.f1);
+    let d2 = i64::from(f1) * i64::from(f1);
     let dome = (isqrt((r2 - d2) as u64) as i64 * 4096 / i64::from(rr)) as i32;
-    Some((dome, c.id))
+    // Clip the dome at 70 %: worn stones have flat tops, not needles.
+    Some(dome.min(2867) * 4096 / 2867)
+}
+
+/// The three pebble sizes of a stone layer: `feature_mm` and about 0.64 and 0.41 of it.
+pub fn pebble_cells(l: &LayerCfg) -> [u32; 3] {
+    [l.feature_mm, l.feature_mm * 7 / 11, l.feature_mm * 9 / 22]
 }
 
 fn pebbles(g: &Grid, l: &LayerCfg, x: u32, y: u32) -> Sample {
     let patch = patches(g, l, x, y);
-    let bed = g.fbm(l.seed ^ 0x11, x, y, l.feature_mm / 3, 2);
-    let grain = texel_hash(l.seed, x, y);
-    let mut height = bed / 5;
-    let mut tone = 700 + (bed - 2048) / 2 + (grain - 2048) / 8;
-    let mut rough = 3600;
-    // Small pebbles: two staggered layers, most cells hold one, 0.5 to 0.9 of a half cell.
-    for (k, mm) in [l.feature_mm, l.feature_mm * 3 / 4].into_iter().enumerate() {
-        let c = g.voronoi(l.seed ^ (k as u32 * 0x3131), x, y, mm, 70);
-        if (c.id & 127) > 108 {
-            continue;
-        }
-        let rr = 64 + ((c.id >> 8) & 255) as i32 * 52 / 255;
-        if let Some((dome, id)) = stone(c, rr) {
-            let h = 900 + mul(dome, 2000 + ((id >> 20) & 511) as i32);
+    let bed = g.fbm(l.seed ^ 0x11, x, y, l.feature_mm / 4, 2);
+    let grain = g.grain(l.seed, x, y);
+    let mut height = bed / 6;
+    let mut tone = 900 + (bed - 2048) / 3 + (grain - 2048) / 12;
+    let mut rough = 3700;
+    let mut tint = 0u8;
+    // The dark contact shadow in the bed just outside a stone.
+    let mut ring = 0;
+    let mut stone = |c: crate::field::Cell, rr: i32, lift: i32, amp: i32, base: i32| {
+        if let Some(top) = flat_dome(c.f1, rr) {
+            let h = lift + mul(top, amp);
             if h > height {
                 height = h;
-                let own = ((id >> 12) & 1023) as i32 * 2;
-                // A darker rim where the pebble meets the bed, lighter and varied on top.
-                tone = 1200 + own + mul(dome, 1300) + (grain - 2048) / 8;
-                rough = 2600 - mul(dome, 1600);
+                let own = ((c.id >> 14) & 1023) as i32 - 512;
+                tone = base + own + mul(top, 900) + (grain - 2048) / 16;
+                rough = 2500 - mul(top, 1500);
+                tint = 1 + ((c.id >> 24) % 3) as u8;
+            }
+        } else {
+            let w = (rr / 3).max(8);
+            if c.f1 < rr + w {
+                ring = ring.max(4096 - (c.f1 - rr) * 4096 / w);
             }
         }
+    };
+    // Three pebble layers of 110, 70 and 45 mm cells; most cells hold a pebble of 0.27 to 0.47 of
+    // the cell in radius, so diameters run from about 2.5 to 10 cm.
+    for (k, mm) in pebble_cells(l).into_iter().enumerate() {
+        let c = g.voronoi(l.seed ^ ((k as u32 + 1) * 0x3131), x, y, mm, 85);
+        if (c.id & 127) > 112 {
+            continue;
+        }
+        let rr = 70 + ((c.id >> 8) & 255) as i32 * 50 / 255;
+        let k = k as i32;
+        stone(c, rr, 1000 - 200 * k, 2300 - 450 * k, 2300 - 150 * k);
     }
-    // A few large stones, 12 to 20 cm, in `density_pct` of the large cells.
-    let c = g.voronoi(l.seed ^ 0x2B, x, y, l.feature2_mm, 60);
-    if ((c.id >> 4) & 4095) as i32 <= q(l.density_pct) {
-        let rr = q8_of(60 + (c.id >> 24) * 40 / 255, l.feature2_mm);
-        let wob = (g.fbm(l.seed ^ 0x2C, x, y, l.feature_mm, 2) - 2048) * rr / 8192;
+    // A few large stones of 12 to 20 cm in `density_pct` of the cells of two sizes, placed loosely
+    // (jitter 90 %) so they show no rows.
+    for (k, mm) in [l.feature2_mm, l.feature2_mm * 2 / 3]
+        .into_iter()
+        .enumerate()
+    {
+        let c = g.voronoi(l.seed ^ (0x2B + k as u32), x, y, mm, 90);
+        if ((c.id >> 4) & 4095) as i32 > q(l.density_pct) {
+            continue;
+        }
+        let rr = q8_of(60 + (c.id >> 24) * 40 / 255, mm);
+        let wob = (g.fbm(l.seed ^ 0x2C, x, y, l.feature_mm / 2, 2) - 2048) * rr / 8192;
         let c2 = crate::field::Cell {
             f1: (c.f1 + wob).max(0),
             ..c
         };
-        if let Some((dome, id)) = stone(c2, rr) {
-            let h = 1800 + mul(dome, 2296);
-            if h > height {
-                height = h;
-                tone = 1800 + ((id >> 12) & 1023) as i32 + mul(dome, 600) + (grain - 2048) / 8;
-                rough = 2000 - mul(dome, 1200);
-            }
-        }
+        stone(c2, rr, 1500, 2300, 2500);
+    }
+    if tint == 0 {
+        tone -= mul(ring, 700);
+        height -= mul(ring, 250);
     }
     Sample {
         height: height.clamp(0, 4096),
         tone: tone.clamp(0, 4096),
         patch,
         rough: rough.clamp(0, 4096),
+        tint,
     }
 }
 

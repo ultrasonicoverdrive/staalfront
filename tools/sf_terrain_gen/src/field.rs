@@ -35,6 +35,12 @@ impl Grid {
         )
     }
 
+    /// The per-texel grain hash of texel (x, y), Q12, repeating once per tile like every field (the
+    /// texel is taken modulo the side, so the same texel of the next tile gets the same grain).
+    pub fn grain(&self, seed: u32, x: u32, y: u32) -> i32 {
+        texel_hash(seed, x % self.side, y % self.side)
+    }
+
     /// The Voronoi cells of features of about `mm` around texel (x, y), repeating once per tile.
     /// `jitter_pct` is how far a cell's point may move from the cell centre (at most 90).
     pub fn voronoi(&self, seed: u32, x: u32, y: u32, mm: u32, jitter_pct: i32) -> Cell {
