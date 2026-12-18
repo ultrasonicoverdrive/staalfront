@@ -123,6 +123,24 @@ fn the_shipped_file_has_these_numbers() {
                 Foundation::Slab,
                 (7000, 2400, 500)
             ),
+            // WP11.12l-5: the power plant, radar and ore silo (the budget of the brief; measured under it).
+            rec(
+                1,
+                "power_plant",
+                (2, 3),
+                90,
+                Foundation::Slab,
+                (8000, 2400, 500)
+            ),
+            rec(5, "radar", (2, 2), 90, Foundation::Slab, (8000, 2400, 500)),
+            rec(
+                43,
+                "ore_silo",
+                (2, 2),
+                90,
+                Foundation::Earthwork,
+                (8000, 2400, 500)
+            ),
         ]
     );
     assert_eq!(

@@ -323,5 +323,8 @@ ranges, indices, every placed piece inside the footprint, roof tarps on the roof
 
 Gaps (l5): literals still in the new recipes (the radar's awning offsets and radiator sizes, the fallen dish's post
 filter, a few anchor offsets in `radar.rs`); the radar dish does not turn (no engine hook); no low-power look; the
-cause of the radar heavy state's `lod-size` warning; image use and texel density of the three images not measured; luminance
+cause of the radar heavy state's `lod-size` warning; seen in `docs/screenshots/wp11.12l-5/` (concept camera, zoom 12 and
+30, five states each): the heavy power plant shows a thin dark arc of the kept cell's vault edge over the broken gable
+(not traced to its piece), the heavy radar keeps its flag on the kept bunker cell and its fallen dish lies steep, the
+team patches read stronger than the concepts' muted marks; image use and texel density of the three images not measured; luminance
 of the heavy states (R4) not measured.
