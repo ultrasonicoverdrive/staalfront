@@ -14,6 +14,14 @@ Local runs test only what the change can break; CI still runs every test on ever
         as `scripts/cargo-slot.sh` (ported here: cargo is started from Python, never through bash,
         so `--config` values with quotes reach cargo intact on Windows).
 
+Test programs (WP0.12): a test target whose root declares modules with `#[test]` functions
+(e.g. sf_game `tests/gpu/main.rs`) is a program; each such module is a unit with its own table
+row `<program>::<module>`, and the other modules are helpers shared by the program. Everything
+below that says "target" works per unit: a changed module selects that module only (run as
+`--test <program> -- <module>::`), a changed helper or main.rs selects the whole program, and
+`--also crate/<module>` (the old target name), `crate/<program>::<module>` or `crate/<program>`
+all work. --check also fails when one program mixes tiers or holds a `timing` module.
+
 Which crates count as touched (T) by a changed path:
   - a path under a package directory: that package;
   - root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`: every package;
@@ -83,6 +91,7 @@ GENERATED_RE = re.compile(r"^assets/(set_v\d+)/")
 MOD_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", re.M)
 LINE_COMMENT_RE = re.compile(r"(^|\s)//.*$", re.M)
 PATH_ATTR_RE = re.compile(r'#\[path\s*=\s*"([^"]+)"\]\s*$')
+TEST_ATTR_RE = re.compile(r"#\[test\]")
 
 
 # ---------------------------------------------------------------- workspace model
@@ -99,6 +108,7 @@ class Workspace:
         self.dir = {}
         self.deps = {}
         self.targets = {}  # package -> list of (kind, name, src relpath)
+        self._units = None
         for p in metadata["packages"]:
             name = p["name"]
             self.packages.append(name)
@@ -153,41 +163,79 @@ class Workspace:
         except OSError:
             return None
 
-    def sources(self, src):
-        """The target's root file and every file it reaches through `mod x;` lines."""
-        seen = []
-        todo = [(src, True)]
-        while todo:
-            rel, is_root = todo.pop()
-            if rel in seen:
+    def child_mods(self, rel, is_root):
+        """`(name, file)` of every `mod name;` line of the file `rel` whose file exists."""
+        text = self.read(rel)
+        if text is None:
+            return []
+        base = os.path.basename(rel)
+        here = os.path.dirname(rel)
+        if is_root or base in ("mod.rs", "lib.rs", "main.rs"):
+            child_dir = here
+        else:
+            child_dir = posix_join(here, base[: -len(".rs")])
+        out = []
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            m = MOD_RE.match(line)
+            if not m:
                 continue
-            text = self.read(rel)
-            if text is None:
+            attr = PATH_ATTR_RE.search(lines[i - 1]) if i > 0 else None
+            if attr:
+                out.append((m.group(1), posix_norm(posix_join(here, attr.group(1)))))
+                continue
+            for cand in (
+                posix_join(child_dir, m.group(1) + ".rs"),
+                posix_join(child_dir, m.group(1), "mod.rs"),
+            ):
+                if self.read(cand) is not None:
+                    out.append((m.group(1), cand))
+                    break
+        return out
+
+    def sources(self, src, is_root=True):
+        """The file `src` and every file it reaches through `mod x;` lines (`src` is a crate root
+        unless `is_root` is false, e.g. a module of a test program)."""
+        seen = []
+        todo = [(src, is_root)]
+        while todo:
+            rel, root = todo.pop()
+            if rel in seen or self.read(rel) is None:
                 continue
             seen.append(rel)
-            base = os.path.basename(rel)
-            here = os.path.dirname(rel)
-            if is_root or base in ("mod.rs", "lib.rs", "main.rs"):
-                child_dir = here
-            else:
-                child_dir = posix_join(here, base[: -len(".rs")])
-            lines = text.splitlines()
-            for i, line in enumerate(lines):
-                m = MOD_RE.match(line)
-                if not m:
-                    continue
-                attr = PATH_ATTR_RE.search(lines[i - 1]) if i > 0 else None
-                if attr:
-                    todo.append((posix_norm(posix_join(here, attr.group(1))), False))
-                    continue
-                for cand in (
-                    posix_join(child_dir, m.group(1) + ".rs"),
-                    posix_join(child_dir, m.group(1), "mod.rs"),
-                ):
-                    if self.read(cand) is not None:
-                        todo.append((cand, False))
-                        break
+            todo.extend((cand, False) for _, cand in self.child_mods(rel, root))
         return sorted(seen)
+
+    def units(self):
+        """The test units, in metadata order: `(package, name, files, target)`.
+
+        A test target whose root declares modules with `#[test]` functions is a test program
+        (WP0.12): each such module is a unit named `<target>::<module>`, with the files that
+        module reaches plus the program's helpers. Its other modules are helpers shared by the program. Any other test target
+        is one unit named like the target, with all its files."""
+        if self._units is None:
+            self._units = []
+            for p, t, src in self.test_targets():
+                mods, helpers = [], []
+                for name, f in self.child_mods(src, True):
+                    files = self.sources(f, False)
+                    if any(TEST_ATTR_RE.search(self.read(x) or "") for x in files):
+                        mods.append((name, files))
+                    else:
+                        helpers.extend(files)
+                if not mods:
+                    self._units.append((p, t, self.sources(src), t))
+                for name, files in mods:
+                    # A module's tests may call the program's helpers (`crate::fixtures`).
+                    self._units.append((p, f"{t}::{name}", sorted(set(files) | set(helpers)), t))
+        return self._units
+
+    def program_files(self, package, target):
+        """Every file of a test target (the root, its helpers and its modules)."""
+        for p, t, src in self.test_targets():
+            if (p, t) == (package, target):
+                return self.sources(src)
+        return []
 
     def package_rs_files(self, package):
         out = []
@@ -269,8 +317,8 @@ def parse_table(text):
     return rows, errors
 
 
-def target_facts(ws, src):
-    text = "".join(ws.read(f) or "" for f in ws.sources(src))
+def target_facts(ws, files):
+    text = "".join(ws.read(f) or "" for f in files)
     gpu = any(m in text for m in GPU_MARKERS)
     timing = TIMING_MARKER in text
     return gpu, timing
@@ -280,7 +328,9 @@ def check(ws, table_text):
     """The list of offences; empty when the table and the workspace agree."""
     rows, errors = parse_table(table_text)
     out = list(errors)
-    actual = {(p, t): src for p, t, src in ws.test_targets()}
+    actual = {(p, u): files for p, u, files, _ in ws.units()}
+    program = {(p, u): t for p, u, _, t in ws.units() if u != t}
+    programs = {(p, t) for (p, _), t in program.items()}
     seen = {}
     for crate, target, tier, flags, _why, n in rows:
         key = (crate, target)
@@ -288,9 +338,20 @@ def check(ws, table_text):
             out.append(f"line {n}: {crate}/{target} is listed twice (also line {seen[key]})")
             continue
         seen[key] = n
+        if key in programs:
+            out.append(
+                f"line {n}: {crate}/{target} is a test program: list each of its modules as "
+                f"{target}::<module> instead"
+            )
+            continue
         if key not in actual:
             out.append(f"line {n}: {crate}/{target} is not a test target of the workspace")
             continue
+        if key in program and "timing" in flags:
+            out.append(
+                f"line {n}: {crate}/{target} asserts on wall-clock time: it needs a [[test]] target "
+                "of its own, not a module of a shared program"
+            )
         gpu, timing = target_facts(ws, actual[key])
         if "cpu" in flags:
             gpu = False
@@ -302,11 +363,19 @@ def check(ws, table_text):
             out.append(f"line {n}: {crate}/{target} calls .elapsed() but has no 'timing' flag")
         if not timing and "timing" in flags:
             out.append(f"line {n}: {crate}/{target} has the 'timing' flag but no .elapsed()")
-    for key, src in actual.items():
+    for key, files in actual.items():
         if key not in seen:
-            gpu, timing = target_facts(ws, src)
+            gpu, timing = target_facts(ws, files)
             row = "\t".join([key[0], key[1], "gpu" if gpu else "fast", "timing" if timing else "-", "-"])
-            out.append(f"missing row for {key[0]}/{key[1]} ({src}); suggested: {row}")
+            out.append(f"missing row for {key[0]}/{key[1]} ({files[0]}); suggested: {row}")
+    # The modules of one program share a tier, so the picker can still leave a whole tier out.
+    tiers = {}
+    for crate, target, tier, _flags, _why, _n in rows:
+        if (crate, target) in program:
+            tiers.setdefault((crate, program[(crate, target)]), set()).add(tier)
+    for (crate, prog), ts in sorted(tiers.items()):
+        if len(ts) > 1:
+            out.append(f"{crate}/{prog}: the modules of one test program must share a tier, found {', '.join(sorted(ts))}")
     out.extend(unreachable_test_files(ws))
     return out
 
@@ -413,7 +482,7 @@ def is_render_input(path, lock_diff):
     return False
 
 
-def pin_reason(ws, p, src, changed):
+def pin_reason(ws, p, files, changed):
     """Why a `pin` target must run: its generator's sources or a generated family it names changed."""
     gen_src = posix_join(ws.dir[p], "src") + "/"
     if any(c.startswith(gen_src) for c in changed):
@@ -421,68 +490,100 @@ def pin_reason(ws, p, src, changed):
     families = sorted({m.group(1) for c in changed for m in [GENERATED_RE.match(c)] if m})
     if not families:
         return None
-    text = "\n".join(ws.read(f) or "" for f in ws.sources(src))
+    text = "\n".join(ws.read(f) or "" for f in files)
     named = [f for f in families if f in text]
     if named:
         return "generated " + ", ".join(named) + " changed"
     return None
 
 
+def resolve_also(ws, also):
+    """`--also crate/x` names a unit (`sf_game/gpu::ai_screenshot` or a standalone target), a test
+    program (all its units), or a bare module of a program (`sf_game/ai_screenshot`, the old target
+    name). Returns the set of units."""
+    units = [(p, u, t) for p, u, _, t in ws.units()]
+    out = set()
+    for a in sorted(also):
+        p, name = a
+        hit = {(q, u) for q, u, t in units if q == p and (u == name or t == name)}
+        if not hit:
+            hit = {(q, u) for q, u, t in units if q == p and u != t and u.split("::", 1)[1] == name}
+        if not hit:
+            raise SystemExit(f"--also {p}/{name}: no such test target or module")
+        out |= hit
+    return out
+
+
 def select(ws, rows, paths, also=(), lock_diff=None):
-    """The plan: per package the cargo arguments, plus the skipped targets and the notes."""
+    """The plan: per package the cargo arguments, plus the skipped units and the notes."""
     tier = {(c, t): (tr, fl) for c, t, tr, fl, _, _ in rows}
     changed = sorted({p.replace("\\", "/") for p in paths})
     touched, notes, warnings = touched_packages(ws, changed)
     rdeps = ws.reverse_deps(touched)
-    also = set(also)
-    known = {(p, t) for p, t, _ in ws.test_targets()}
-    for a in sorted(also):
-        if a not in known:
-            raise SystemExit(f"--also {a[0]}/{a[1]}: no such test target")
+    also = resolve_also(ws, also)
+    units = ws.units()
+    known = {(p, u) for p, u, _, _ in units}
     named_files = [p for p in changed if not p.endswith(".rs")]
     tests_rs = any(p.endswith(".rs") and ("/tests/" in p or p.startswith("tests/")) for p in changed)
-    pins = [(p, t, src) for p, t, src in ws.test_targets() if "pin" in tier.get((p, t), ("fast", ()))[1]]
-    # A generated family no pin target names (e.g. a new set_vN): every pin target runs.
+    pins = [(p, u, files) for p, u, files, _ in units if "pin" in tier.get((p, u), ("fast", ()))[1]]
+    # A generated family no pin unit names (e.g. a new set_vN): every pin unit runs.
     families = {m.group(1) for c in changed for m in [GENERATED_RE.match(c)] if m}
-    unnamed = {
-        f for f in families if not any(f in "\n".join(ws.read(x) or "" for x in ws.sources(s)) for _, _, s in pins)
-    }
+    unnamed = {f for f in families if not any(f in "\n".join(ws.read(x) or "" for x in fs) for _, _, fs in pins)}
+    # A changed file of a program that belongs to none of its units (its main.rs, a shared
+    # fixture) selects every unit of that program.
+    shared_changed = set()
+    for p, t, _ in ws.test_targets():
+        own = {f for q, _, fs, tt in units if (q, tt) == (p, t) for f in fs}
+        if any(f in changed and f not in own for f in ws.program_files(p, t)):
+            shared_changed.add((p, t))
     chosen = set()
     reasons = {}
-    for p, t, src in ws.test_targets():
-        tr, fl = tier.get((p, t), ("fast", ()))
+    for p, u, files, t in units:
+        tr, fl = tier.get((p, u), ("fast", ()))
         why = None
-        if (p, t) in also:
+        if (p, u) in also:
             why = "--also"
-        elif any(f in changed for f in ws.sources(src)):
+        elif any(f in changed for f in files):
             why = "its sources changed"
-        elif names_changed_file(ws, src, named_files, p):
+        elif (p, t) in shared_changed:
+            why = f"a shared file of test program {t} changed"
+        elif names_changed_file(ws, files, named_files, p):
             why = "it names a changed file"
         elif "scan-tests" in fl and tests_rs:
             why = "a .rs file under tests/ changed"
-        elif "pin" in fl and (pin_reason(ws, p, src, changed) or unnamed):
-            why = pin_reason(ws, p, src, changed) or ("generated " + ", ".join(sorted(unnamed)) + " changed")
+        elif "pin" in fl and (pin_reason(ws, p, files, changed) or unnamed):
+            why = pin_reason(ws, p, files, changed) or ("generated " + ", ".join(sorted(unnamed)) + " changed")
         elif tr == "fast" and (p in touched or p in rdeps):
             why = "fast"
         if why:
-            chosen.add((p, t))
-            reasons[(p, t)] = why
+            chosen.add((p, u))
+            reasons[(p, u)] = why
     commands = []
     for p in ws.packages:
         args = []
+        partial = []
         if p in touched or p in rdeps:
             if ws.has_kind(p, "lib"):
                 args.append("--lib")
             if any(k == "bin" for k, _, _ in ws.targets[p]):
                 args.append("--bins")
         for kind, t, _ in ws.targets[p]:
-            if kind == "test" and (p, t) in chosen:
+            if kind != "test":
+                continue
+            mine = [u for q, u, _, tt in units if (q, tt) == (p, t)]
+            picked = [u for u in mine if (p, u) in chosen]
+            if picked and len(picked) == len(mine):
                 args += ["--test", t]
+            elif picked:
+                # Part of a program: cargo's name filter, one `<module>::` per unit (a substring
+                # match, so a module whose name ends in another's may run along; never fewer).
+                partial.append((p, ["--test", t, "--"] + [u.split("::", 1)[1] + "::" for u in picked]))
         if args:
             commands.append((p, args))
+        commands.extend(partial)
         if p in touched and ws.has_kind(p, "lib"):
             commands.append((p, ["--doc"]))
-    skipped = [(p, t, tier.get((p, t), ("fast", ()))[0]) for p, t, _ in ws.test_targets() if (p, t) not in chosen]
+    skipped = [(p, u, tier.get((p, u), ("fast", ()))[0]) for p, u, _, _ in units if (p, u) not in chosen]
     render = [c for c in changed if is_render_input(c, lock_diff)]
     if render:
         look = [
@@ -509,7 +610,7 @@ def select(ws, rows, paths, also=(), lock_diff=None):
     }
 
 
-def names_changed_file(ws, src, files, package=None):
+def names_changed_file(ws, sources, files, package=None):
     """True when the target's sources name a changed non-`.rs` file by its last two path parts
     (e.g. `include_str!("../../../docs/bench/README.md")` names `bench/README.md`), or, for a
     file under `content/` or inside a package, name its directory by its last two parts (a path
@@ -519,7 +620,7 @@ def names_changed_file(ws, src, files, package=None):
     last-two-parts match above and by `packages_naming`."""
     if not files:
         return False
-    text = "\n".join(strip_comments(ws.read(f) or "") for f in ws.sources(src))
+    text = "\n".join(strip_comments(ws.read(f) or "") for f in sources)
     for p in files:
         if "/".join(p.split("/")[-2:]) in text:
             return True
@@ -643,13 +744,13 @@ def main(argv=None):
         return 1
     if a.check:
         offences = check(ws, table_text)
-        n = len(ws.test_targets())
+        n = len(ws.units())
         if offences:
             print(f"{TABLE}: {len(offences)} problem(s):")
             for o in offences:
                 print("  " + o)
             return 1
-        print(f"{TABLE}: ok, {n} test targets, each listed once")
+        print(f"{TABLE}: ok, {n} test targets and program modules, each listed once")
         return 0
     rows, errors = parse_table(table_text)
     if errors:

@@ -53,9 +53,10 @@ fn model(stem: &str) -> Model {
         "veyran_heavy_tank" => {
             sf_model_gen::v6::heavy_tank::model(sf_model_gen::units::Style::Angular)
         }
-        _ => sf_model_gen::set::all()
-            .into_iter()
+        _ => crate::fixtures::model_set()
+            .iter()
             .find(|m| m.stem == stem)
+            .cloned()
             .unwrap_or_else(|| panic!("{stem} is not a model of set v5")),
     }
 }

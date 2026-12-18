@@ -388,7 +388,7 @@ const CRUSH_FLOOR: f32 = 0.004;
 #[test]
 fn no_baked_vertex_crushes_to_black() {
     let mut darkest = (f32::MAX, String::new());
-    for m in sf_model_gen::set::all() {
+    for m in crate::fixtures::model_set() {
         let lin: Vec<[f32; 3]> = m
             .materials
             .iter()
@@ -457,7 +457,7 @@ fn linear_of(m: &sf_model_gen::kit::Model) -> (Vec<[f32; 3]>, Option<u8>) {
 #[test]
 fn the_dust_never_clamps_a_vertex_of_the_dark_slots() {
     let (mut dark, mut all) = (0, 0);
-    for m in sf_model_gen::set::all() {
+    for m in crate::fixtures::model_set() {
         let (lin, team) = linear_of(&m);
         let world = m.lods[0].world_tris();
         let d = clamped(&world, &lin, team, &[3, 4]);
@@ -588,8 +588,8 @@ fn lab_of(srgb: [f64; 3]) -> [f64; 3] {
 /// depend on the renderer). These constants copy `sf_render::scene::Lighting::default`
 /// (crates/sf_render/src/scene.rs) and must follow it when that changes.
 fn lit_hull(stem: &str) -> [f64; 3] {
-    let m = sf_model_gen::set::all()
-        .into_iter()
+    let m = crate::fixtures::model_set()
+        .iter()
         .find(|m| m.stem == stem)
         .unwrap_or_else(|| panic!("no model {stem}"));
     let (lin, team) = linear_of(&m);

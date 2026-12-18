@@ -1,5 +1,5 @@
 # The test tiers of every integration-test target in the workspace (WP0.10).
-# `python -I scripts/pick_tests.py --check` (CI lint) fails when a target is missing here, when a
+# `python -I scripts/pick_tests.py --check` (CI lint) fails when a target or module is missing here, when a
 # row names a target that does not exist, or when a tier or flag does not match the sources.
 # Columns, tab separated:
 #   tier  gpu:  the target's sources (its file and the files it reaches through `mod x;`) name
@@ -19,6 +19,12 @@
 #               family it names (assets/set_vN) changes, whatever its tier (all pins if none names it).
 #         look: CPU test of the look; counted with the gpu tier in the render-inputs warning.
 #   why   reason for a long row or a cpu flag (required there), else `-`.
+# Test programs (WP0.12): a target whose `main.rs` declares modules with tests (sf_game `gpu` and
+# `logic`, sf_render `gpu` and `cpu`, sf_model_gen `fast` and `pins`) has no row of its own; each of
+# its modules has one, named `<program>::<module>` (the prefix of its test names). --check fails when
+# the modules of one program have different tiers, when a module has the `timing` flag (such a file
+# keeps a `[[test]]` target of its own), and when a file under tests/ is reached by no target.
+# The picker selects modules, and runs part of a program with cargo's name filter `<module>::`.
 # The picker runs only `fast` targets of touched crates by itself; `gpu` and `long` targets run
 # locally when their own sources or a file they name changed, by a flag above, or with `--also crate/target`. CI runs all of them.
 crate	target	tier	flags	why
@@ -88,49 +94,49 @@ sf_bridge	repair	fast	-	-
 sf_bridge	silo	fast	-	-
 sf_bridge	vision	fast	-	-
 sf_ai	fence	fast	-	-
-sf_render	ao_gpu	gpu	-	-
-sf_render	bridge_look_pictures	gpu	-	-
-sf_render	camera_screenshot	gpu	-	-
-sf_render	concept_views	gpu	-	-
-sf_render	debug_overlay	gpu	-	-
-sf_render	decal_gpu	gpu	-	-
-sf_render	detail_asset	fast	-	-
-sf_render	foliage_cost	gpu	-	-
-sf_render	foliage_gpu	gpu	-	-
-sf_render	gear_gpu	gpu	-	-
-sf_render	glb_color0	fast	-	-
-sf_render	glb_screenshot	gpu	-	-
-sf_render	glb_texture	gpu	-	-
-sf_render	grade_gpu	gpu	-	-
-sf_render	icon_atlas_screenshot	gpu	-	-
+sf_render	gpu::ao_gpu	gpu	-	-
+sf_render	gpu::bridge_look_pictures	gpu	-	-
+sf_render	gpu::camera_screenshot	gpu	-	-
+sf_render	gpu::concept_views	gpu	-	-
+sf_render	gpu::debug_overlay	gpu	-	-
+sf_render	gpu::decal_gpu	gpu	-	-
+sf_render	cpu::detail_asset	fast	-	-
+sf_render	gpu::foliage_cost	gpu	-	-
+sf_render	gpu::foliage_gpu	gpu	-	-
+sf_render	gpu::gear_gpu	gpu	-	-
+sf_render	cpu::glb_color0	fast	-	-
+sf_render	gpu::glb_screenshot	gpu	-	-
+sf_render	gpu::glb_texture	gpu	-	-
+sf_render	gpu::grade_gpu	gpu	-	-
+sf_render	gpu::icon_atlas_screenshot	gpu	-	-
 sf_render	icons_screenshot	gpu	timing	-
-sf_render	instancing_screenshot	gpu	-	-
-sf_render	light_gpu	gpu	-	-
-sf_render	makehuman_load	fast	-	-
-sf_render	msaa_gpu	gpu	-	-
-sf_render	ore_look	fast	-	-
-sf_render	painted_tank_pictures	gpu	-	-
+sf_render	gpu::instancing_screenshot	gpu	-	-
+sf_render	gpu::light_gpu	gpu	-	-
+sf_render	cpu::makehuman_load	fast	-	-
+sf_render	gpu::msaa_gpu	gpu	-	-
+sf_render	cpu::ore_look	fast	-	-
+sf_render	gpu::painted_tank_pictures	gpu	-	-
 sf_render	painted_vehicle_pictures	gpu	timing	-
 sf_render	parallel_devices	gpu	-	-
-sf_render	rifleman_clips	fast	-	-
-sf_render	screenshot	gpu	-	-
-sf_render	set_v3_load	fast	-	-
-sf_render	set_v4_load	fast	-	-
-sf_render	set_v5_load	gpu	-	-
+sf_render	cpu::rifleman_clips	fast	-	-
+sf_render	gpu::screenshot	gpu	-	-
+sf_render	cpu::set_v3_load	fast	-	-
+sf_render	cpu::set_v4_load	fast	-	-
+sf_render	gpu::set_v5_load	gpu	-	-
 sf_render	shadow_screenshot	gpu	timing	-
 sf_render	skinning	gpu	timing	-
-sf_render	smoke_gpu	gpu	-	-
-sf_render	sun_shadow_gpu	gpu	-	-
-sf_render	surface_gpu	gpu	-	-
-sf_render	terrain_lod_screenshot	gpu	-	-
-sf_render	terrain_photo	gpu	-	-
+sf_render	gpu::smoke_gpu	gpu	-	-
+sf_render	gpu::sun_shadow_gpu	gpu	-	-
+sf_render	gpu::surface_gpu	gpu	-	-
+sf_render	gpu::terrain_lod_screenshot	gpu	-	-
+sf_render	gpu::terrain_photo	gpu	-	-
 sf_render	terrain_readability	long	look	ran >= 20 s on CI in the runs named above
-sf_render	terrain_screenshot	gpu	-	-
-sf_render	terrain_types_screenshot	gpu	-	-
+sf_render	gpu::terrain_screenshot	gpu	-	-
+sf_render	gpu::terrain_types_screenshot	gpu	-	-
 sf_render	test_gpu_options_guard	fast	cpu,scan-tests	source scan of every tests/ dir; names GpuOptions::software only in its doc comment and message
 sf_render	texture_cost	gpu	timing	-
-sf_render	unit_clips	fast	-	-
-sf_render	vehicle_spike_load	fast	-	-
+sf_render	cpu::unit_clips	fast	-	-
+sf_render	cpu::vehicle_spike_load	fast	-	-
 sf_ui	minimap_fog	fast	-	-
 sf_ui	minimap_input	fast	-	-
 sf_ui	minimap_paint	fast	-	-
@@ -145,59 +151,59 @@ sf_cutscene	motion_comic	fast	-	-
 sf_cutscene	player_smoke	fast	-	-
 sf_cutscene	screenshot	gpu	-	-
 sf_cutscene	validation	fast	-	-
-sf_game	ai_in_game	fast	-	-
-sf_game	ai_screenshot	gpu	-	-
+sf_game	logic::ai_in_game	fast	-	-
+sf_game	gpu::ai_screenshot	gpu	-	-
 sf_game	anim_bench	gpu	timing	-
-sf_game	anim_screenshot	gpu	-	-
-sf_game	anim_trial_look	fast	-	-
+sf_game	gpu::anim_screenshot	gpu	-	-
+sf_game	logic::anim_trial_look	fast	-	-
 sf_game	announcements	fast	timing	-
-sf_game	barrel_pitch_screenshot	gpu	-	-
-sf_game	bench_scene	fast	-	-
-sf_game	build_screenshot	gpu	-	-
-sf_game	construction_snapshot	fast	-	-
-sf_game	cursor_screenshot	gpu	-	-
-sf_game	damage_screenshot	gpu	-	-
-sf_game	defences_screenshot	gpu	-	-
-sf_game	destruction_screenshot	gpu	-	-
+sf_game	gpu::barrel_pitch_screenshot	gpu	-	-
+sf_game	logic::bench_scene	fast	-	-
+sf_game	gpu::build_screenshot	gpu	-	-
+sf_game	logic::construction_snapshot	fast	-	-
+sf_game	gpu::cursor_screenshot	gpu	-	-
+sf_game	gpu::damage_screenshot	gpu	-	-
+sf_game	gpu::defences_screenshot	gpu	-	-
+sf_game	gpu::destruction_screenshot	gpu	-	-
 sf_game	effects_screenshot	gpu	timing	-
-sf_game	faction_models_screenshot	gpu	-	-
+sf_game	gpu::faction_models_screenshot	gpu	-	-
 sf_game	fog_screenshot	gpu	timing	-
-sf_game	force_fire	fast	-	-
-sf_game	force_fire_screenshot	gpu	-	-
-sf_game	formation_base	fast	-	-
+sf_game	logic::force_fire	fast	-	-
+sf_game	gpu::force_fire_screenshot	gpu	-	-
+sf_game	logic::formation_base	fast	-	-
 sf_game	fx_events	fast	timing	-
 sf_game	harvest_minimap_cost	gpu	timing	-
-sf_game	harvest_screenshot	gpu	-	-
-sf_game	map_m2_screenshot	gpu	-	-
-sf_game	match_screenshot	gpu	-	-
-sf_game	menu_screenshot	gpu	-	-
-sf_game	money_screenshot	gpu	-	-
-sf_game	money_snapshot	fast	-	-
-sf_game	ore_screenshot	gpu	-	-
-sf_game	palette_cvd	fast	-	-
-sf_game	placement_ghost	fast	-	-
-sf_game	placement_screenshot	gpu	-	-
-sf_game	power_screenshot	gpu	-	-
-sf_game	production_screenshot	gpu	-	-
-sf_game	props_in_game	fast	-	-
-sf_game	props_screenshot	gpu	-	-
+sf_game	gpu::harvest_screenshot	gpu	-	-
+sf_game	gpu::map_m2_screenshot	gpu	-	-
+sf_game	gpu::match_screenshot	gpu	-	-
+sf_game	gpu::menu_screenshot	gpu	-	-
+sf_game	gpu::money_screenshot	gpu	-	-
+sf_game	logic::money_snapshot	fast	-	-
+sf_game	gpu::ore_screenshot	gpu	-	-
+sf_game	logic::palette_cvd	fast	-	-
+sf_game	logic::placement_ghost	fast	-	-
+sf_game	gpu::placement_screenshot	gpu	-	-
+sf_game	gpu::power_screenshot	gpu	-	-
+sf_game	gpu::production_screenshot	gpu	-	-
+sf_game	logic::props_in_game	fast	-	-
+sf_game	gpu::props_screenshot	gpu	-	-
 sf_game	props_view	fast	timing	-
-sf_game	record_replay	fast	-	-
-sf_game	repair_screenshot	gpu	-	-
+sf_game	logic::record_replay	fast	-	-
+sf_game	gpu::repair_screenshot	gpu	-	-
 sf_game	replay_exact	fast	timing	-
-sf_game	rifleman_screenshot	gpu	-	-
+sf_game	gpu::rifleman_screenshot	gpu	-	-
 sf_game	save_sim_thread	fast	timing	-
-sf_game	selection_screenshot	gpu	-	-
-sf_game	shadow_screenshot	gpu	-	-
+sf_game	gpu::selection_screenshot	gpu	-	-
+sf_game	gpu::shadow_screenshot	gpu	-	-
 sf_game	sidebar_cost	fast	timing	-
-sf_game	sidebar_screenshot	gpu	-	-
-sf_game	silo_screenshot	gpu	-	-
+sf_game	gpu::sidebar_screenshot	gpu	-	-
+sf_game	gpu::silo_screenshot	gpu	-	-
 sf_game	sim_thread	fast	timing	-
-sf_game	storage_screenshot	gpu	-	-
-sf_game	storage_snapshot	fast	-	-
-sf_game	trigger_match	fast	-	-
-sf_game	vehicle_body_sizes	fast	-	-
-sf_game	vehicle_trial_look	fast	-	-
+sf_game	gpu::storage_screenshot	gpu	-	-
+sf_game	logic::storage_snapshot	fast	-	-
+sf_game	logic::trigger_match	fast	-	-
+sf_game	logic::vehicle_body_sizes	fast	-	-
+sf_game	logic::vehicle_trial_look	fast	-	-
 sf_headless	ai_army	fast	-	-
 sf_headless	ai_base	fast	-	-
 sf_headless	ai_bonus	fast	-	-
@@ -284,19 +290,19 @@ sf_asset_check	vehicle_spike	fast	-	-
 sf_sound_gen	generator	fast	-	-
 sf_music_gen	generator	fast	-	-
 sf_voice_gen	generator	fast	-	-
-sf_model_gen	arch_kit	fast	-	-
+sf_model_gen	fast::arch_kit	fast	-	-
 sf_model_gen	cutout	gpu	-	-
-sf_model_gen	decor	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
-sf_model_gen	design_sheets	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
-sf_model_gen	far_levels	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
-sf_model_gen	generator	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
-sf_model_gen	models	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
-sf_model_gen	paint	fast	-	-
-sf_model_gen	paint_detail	fast	-	-
-sf_model_gen	props_v6	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
-sf_model_gen	shade	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
-sf_model_gen	tracked	fast	-	-
-sf_model_gen	vehicle_kit	fast	-	-
-sf_model_gen	vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
-sf_model_gen	wheeled	fast	-	-
+sf_model_gen	pins::decor	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::design_sheets	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::far_levels	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::generator	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::models	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	fast::paint	fast	-	-
+sf_model_gen	fast::paint_detail	fast	-	-
+sf_model_gen	pins::props_v6	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	pins::shade	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	fast::tracked	fast	-	-
+sf_model_gen	fast::vehicle_kit	fast	-	-
+sf_model_gen	pins::vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
+sf_model_gen	fast::wheeled	fast	-	-
 sf_fx_gen	fx	fast	-	-

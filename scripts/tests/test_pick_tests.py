@@ -72,6 +72,11 @@ PACKAGES = {
             "tests/bench_scene.rs": '#[test] fn t() { include_str!("../../../docs/bench/README.md"); }',
             "tests/fog_screenshot.rs": "mod common;\n#[test] fn t() { common::r(); }",
             "tests/common/mod.rs": "pub fn r() { Renderer::headless(); }",
+            # A test program (WP0.12): one target, one unit per module with tests.
+            "tests/gpu/main.rs": "//! program\nmod helper;\nmod ai_screenshot;\nmod cursor_screenshot;\n",
+            "tests/gpu/helper.rs": "pub fn r() { Renderer::headless(); }",
+            "tests/gpu/ai_screenshot.rs": "#[test] fn t() { crate::helper::r(); }",
+            "tests/gpu/cursor_screenshot.rs": "#[test] fn t() { Renderer::headless(); }",
         },
         False,
     ),
@@ -110,6 +115,8 @@ sf_headless\tsave_game\tlong\t-\tslow
 sf_game\tsim_thread\tfast\ttiming\t-
 sf_game\tbench_scene\tfast\t-\t-
 sf_game\tfog_screenshot\tgpu\t-\t-
+sf_game\tgpu::ai_screenshot\tgpu\t-\t-
+sf_game\tgpu::cursor_screenshot\tgpu\t-\t-
 sf_asset_check\trust_painter\tfast\t-\t-
 sf_model_gen\tpaint\tfast\t-\t-
 sf_model_gen\tshade\tlong\tpin\tslow
@@ -146,6 +153,8 @@ class FakeWorkspace(unittest.TestCase):
                     targets.append(
                         {"kind": ["test"], "name": parts[1][:-3], "src_path": os.path.join(base, *parts)}
                     )
+                if parts[0] == "tests" and len(parts) == 3 and parts[2] == "main.rs":
+                    targets.append({"kind": ["test"], "name": parts[1], "src_path": os.path.join(base, *parts)})
             pkgs.append(
                 {
                     "name": name,
@@ -208,7 +217,7 @@ class Selection(FakeWorkspace):
         self.assertIn("cargo test --no-fail-fast -j 2 -p sf_render --lib --test gpu_guard --test look_data", out)
         self.assertIn("SKIPPED (CI runs them):", out)
         self.assertIn("sf_render/terrain_look_screenshot\tgpu", out)
-        self.assertIn("selected 6 of 15 targets", out)
+        self.assertIn("selected 6 of 17 targets", out)
 
     def test_terrain_colour_with_its_screenshot_named_by_also(self):
         p = self.plan(["crates/sf_render/src/terrain_look.rs"], also=[("sf_render", "terrain_look_screenshot")])
@@ -245,11 +254,11 @@ class Selection(FakeWorkspace):
         p = self.plan(["docs/progress.md", "PLAN.md", ".claude/agents/bouwer-sonnet.md", ".github/workflows/ci.yml"])
         self.assertEqual(p["commands"], [])
         self.assertEqual(self.selected(p), set())
-        self.assertEqual(len(p["skipped"]), 15)
+        self.assertEqual(len(p["skipped"]), 17)
         out = self.output(p)
         self.assertIn("no Rust change: nothing to test", out)
         self.assertIn("SKIPPED (CI runs them):", out)
-        self.assertIn("selected 0 of 15 targets", out)
+        self.assertIn("selected 0 of 17 targets", out)
 
     def test_a_doc_file_read_by_a_test_selects_that_test_only(self):
         p = self.plan(["docs/bench/README.md", "docs/progress.md"])
@@ -353,7 +362,7 @@ class Selection(FakeWorkspace):
             p = self.plan([path])
             w = [x for x in p["warnings"] if "render inputs changed" in x]
             self.assertEqual(len(w), 1, path)
-            self.assertIn("3 gpu/look targets are skipped", w[0])
+            self.assertIn("5 gpu/look targets are skipped", w[0])
             self.assertIn("--also", w[0])
             self.assertIn("WARNING: render inputs changed", self.output(p))
 
@@ -363,7 +372,7 @@ class Selection(FakeWorkspace):
         self.assertTrue(any("render inputs changed (Cargo.lock)" in w for w in p["warnings"]))
 
     def test_d6_no_warning_when_the_look_targets_are_named(self):
-        also = [("sf_render", "terrain_look_screenshot"), ("sf_render", "readability"), ("sf_game", "fog_screenshot")]
+        also = [("sf_render", "terrain_look_screenshot"), ("sf_render", "readability"), ("sf_game", "fog_screenshot"), ("sf_game", "gpu")]
         p = self.plan(["assets/shaders/terrain.wgsl"], also=also)
         self.assertEqual([x for x in p["warnings"] if "render inputs" in x], [])
 
@@ -408,6 +417,29 @@ class Selection(FakeWorkspace):
         p = pt.select(self.ws, rows, ["Cargo.lock"], lock_diff='-name = "serde"')
         self.assertFalse(any("render inputs changed" in w for w in p["warnings"]))
 
+    def test_p3_a_changed_module_runs_only_that_module_of_its_program(self):
+        p = self.plan(["crates/sf_game/tests/gpu/cursor_screenshot.rs"])
+        self.assertEqual(self.selected(p) & {"sf_game/gpu::ai_screenshot", "sf_game/gpu::cursor_screenshot"}, {"sf_game/gpu::cursor_screenshot"})
+        self.assertIn(("sf_game", ["--test", "gpu", "--", "cursor_screenshot::"]), p["commands"])
+        self.assertIn("sf_game/gpu::ai_screenshot\tgpu", self.output(p))
+
+    def test_p3_a_changed_helper_or_main_runs_the_whole_program(self):
+        for path in ("crates/sf_game/tests/gpu/helper.rs", "crates/sf_game/tests/gpu/main.rs"):
+            p = self.plan([path])
+            self.assertTrue({"sf_game/gpu::ai_screenshot", "sf_game/gpu::cursor_screenshot"} <= self.selected(p), path)
+            args = [a for q, a in p["commands"] if q == "sf_game" and "--lib" in a][0]
+            self.assertIn("gpu", [args[i + 1] for i, a in enumerate(args) if a == "--test"])
+            self.assertFalse(any("--" in a for q, a in p["commands"] if q == "sf_game"), path)
+
+    def test_p3_also_takes_a_module_by_its_old_name_a_unit_or_a_program(self):
+        p = self.plan([], also=[("sf_game", "ai_screenshot")])
+        self.assertEqual(self.selected(p), {"sf_game/gpu::ai_screenshot"})
+        self.assertEqual(p["commands"], [("sf_game", ["--test", "gpu", "--", "ai_screenshot::"])])
+        p = self.plan([], also=[("sf_game", "gpu::cursor_screenshot")])
+        self.assertEqual(self.selected(p), {"sf_game/gpu::cursor_screenshot"})
+        p = self.plan([], also=[("sf_game", "gpu")])
+        self.assertEqual(p["commands"], [("sf_game", ["--test", "gpu"])])
+
     def test_an_unknown_also_target_is_an_error(self):
         with self.assertRaises(SystemExit):
             self.plan([], also=[("sf_render", "nope")])
@@ -427,7 +459,7 @@ class Check(FakeWorkspace):
 
     def test_an_extra_row_fails(self):
         out = self.check(TABLE + "sf_game\tgone\tfast\t-\t-\n")
-        self.assertEqual(out, ["line 18: sf_game/gone is not a test target of the workspace"])
+        self.assertEqual(out, ["line 20: sf_game/gone is not a test target of the workspace"])
 
     def test_a_duplicate_row_fails(self):
         out = self.check(TABLE + "sf_sim\tgolden\tfast\t-\t-\n")
@@ -460,6 +492,36 @@ class Check(FakeWorkspace):
         self.write("crates/sf_game/tests/orphan/helper.rs", "pub fn x() {}")
         out = self.check()
         self.assertEqual(out, ["crates/sf_game/tests/orphan/helper.rs is under tests/ but no test target of sf_game reaches it"])
+
+    def test_p3_a_module_without_a_mod_line_is_unreachable(self):
+        self.write("crates/sf_game/tests/gpu/haze_gpu.rs", "#[test] fn t() { Renderer::headless(); }")
+        out = self.check()
+        self.assertEqual(out, ["crates/sf_game/tests/gpu/haze_gpu.rs is under tests/ but no test target of sf_game reaches it"])
+
+    def test_p3_a_new_module_needs_its_row(self):
+        self.write("crates/sf_game/tests/gpu/main.rs", "mod helper;\nmod ai_screenshot;\nmod cursor_screenshot;\nmod haze_gpu;\n")
+        self.write("crates/sf_game/tests/gpu/haze_gpu.rs", "#[test] fn t() { Renderer::headless(); }")
+        self.ws = self.workspace()
+        out = self.check()
+        self.assertEqual(len(out), 1)
+        self.assertIn("missing row for sf_game/gpu::haze_gpu", out[0])
+        self.assertIn("sf_game\tgpu::haze_gpu\tgpu", out[0])
+
+    def test_p3_a_program_has_no_row_of_its_own(self):
+        out = self.check(TABLE + "sf_game\tgpu\tgpu\t-\t-\n")
+        self.assertEqual(len(out), 1)
+        self.assertIn("sf_game/gpu is a test program", out[0])
+
+    def test_p3_one_program_one_tier(self):
+        out = self.check(TABLE.replace("gpu::cursor_screenshot\tgpu\t-\t-", "gpu::cursor_screenshot\tfast\tcpu\tbecause"))
+        self.assertEqual(out, ["sf_game/gpu: the modules of one test program must share a tier, found fast, gpu"])
+
+    def test_p3_a_timing_module_needs_its_own_target(self):
+        self.write("crates/sf_game/tests/gpu/cursor_screenshot.rs", "#[test] fn t() { Renderer::headless(); x.elapsed(); }")
+        self.ws = self.workspace()
+        out = self.check(TABLE.replace("gpu::cursor_screenshot\tgpu\t-", "gpu::cursor_screenshot\tgpu\ttiming"))
+        self.assertEqual(len(out), 1)
+        self.assertIn("needs a [[test]] target of its own", out[0])
 
     def test_d4_the_cpu_flag_exempts_a_marker_in_a_comment(self):
         out = self.check(TABLE.replace("gpu_guard\tfast\tcpu,scan-tests", "gpu_guard\tfast\tscan-tests"))

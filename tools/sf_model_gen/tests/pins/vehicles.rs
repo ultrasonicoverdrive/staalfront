@@ -65,9 +65,10 @@ fn fresh() -> &'static [Vehicle] {
 fn models() -> &'static [sf_model_gen::kit::Model] {
     static M: OnceLock<Vec<sf_model_gen::kit::Model>> = OnceLock::new();
     M.get_or_init(|| {
-        sf_model_gen::set::all()
-            .into_iter()
+        crate::fixtures::model_set()
+            .iter()
             .filter(|m| VEHICLE_STEMS.contains(&m.stem.as_str()))
+            .cloned()
             .collect()
     })
 }
