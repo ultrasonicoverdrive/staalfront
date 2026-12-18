@@ -254,7 +254,7 @@ pub struct DustGround {
 pub struct Dust {
     /// The file's own switch.
     pub enabled: bool,
-    /// The puff (smoke class, alpha at most 0.25), drawn as a flat disc on the ground before the models. Its
+    /// The puff (smoke class, alpha at most 0.6), drawn as a flat disc on the ground before the models. Its
     /// colour, size and life are replaced per ground.
     pub effect: String,
     /// Puffs per second and source (two per vehicle) at `full_speed_mps` on ground of amount 1, 0 to 30.
@@ -620,7 +620,7 @@ impl Effects {
         if e.glow {
             return err("dust.effect must be smoke class (glow: false)");
         }
-        in_range("dust.effect alpha", e.alpha, 0.05, 0.25)?;
+        in_range("dust.effect alpha", e.alpha, 0.05, 0.6)?;
         in_range("dust.per_second_at_full", d.per_second_at_full, 0.0, 30.0)?;
         in_range("dust.full_speed_mps", d.full_speed_mps, 1.0, 30.0)?;
         in_range("dust.min_speed_mps", d.min_speed_mps, 0.1, 10.0)?;
@@ -869,7 +869,7 @@ mod tests {
             ("damage_smoke",     1,  3.00, 3.2, 1.8,  (40, 38, 36),    0.70, false, 2.6, 0.5, ""),
             ("damage_smoke_structure", 1, 3.50, 6.4, 3.2, (40, 38, 36), 0.70, false, 3.2, 0.8, ""),
             ("dust_puff",        3,  0.80, 1.4, 2.5,  (165, 140, 105), 0.45, false, 0.8, 2.5, "impact.miss"),
-            ("dust_trail",      1,  1.80, 0.9, 1.1,  (150, 130, 100), 0.20, false, 0.25, 0.45, ""),
+            ("dust_trail",      1,  1.80, 0.9, 1.3,  (150, 130, 100), 0.50, false, 0.25, 0.45, ""),
             ("explosion_large",  14, 0.90, 6.0, 10.0, (255, 140, 50),  1.0,  true,  2.0, 9.0, "explosion.large"),
             ("explosion_medium", 9,  0.60, 3.0, 8.0,  (255, 150, 60),  1.0,  true,  1.5, 5.0, "explosion.medium"),
             ("explosion_small",  6,  0.45, 2.2, 7.0,  (255, 160, 70),  1.0,  true,  1.5, 4.0, "explosion.small"),
@@ -1103,7 +1103,7 @@ mod tests {
                 d.min_speed_mps,
                 d.kick_mps
             ),
-            (7.0, 8.0, 0.8, 0.7)
+            (14.0, 8.0, 0.8, 0.7)
         );
         assert_eq!(d.wind_mps, (0.35, 0.15));
         assert_eq!(
@@ -1123,7 +1123,7 @@ mod tests {
             ),
             (96, 40, 0.3, 0.3)
         );
-        assert_eq!(d.max_px, 160.0);
+        assert_eq!(d.max_px, 320.0);
         assert_eq!(
             (d.bench_crowd.class.as_str(), d.bench_crowd.length_m),
             ("tracked", 4.8)
@@ -1137,10 +1137,10 @@ mod tests {
             [("hover", 0.4), ("tracked", 1.0), ("wheeled", 0.9)]
         );
         let want = [
-            ("bridge", 0.15, 0.40, 1.2, 0.7),
-            ("grass", 0.35, 0.40, 1.4, 0.8),
-            ("ore", 1.00, 0.30, 2.4, 1.0),
-            ("road", 0.70, 0.35, 2.2, 1.0),
+            ("bridge", 0.00, 0.00, 1.0, 0.5),
+            ("grass", 0.35, 0.55, 1.6, 1.4),
+            ("ore", 1.00, 0.60, 2.8, 2.0),
+            ("road", 0.70, 0.70, 2.6, 1.8),
             ("rock", 0.00, 0.00, 1.0, 0.5),
             ("water", 0.00, 0.00, 1.0, 0.5),
         ];
@@ -1173,7 +1173,7 @@ mod tests {
             refused("effect: \"dust_trail\",", "effect: \"flash_bullet\",").contains("smoke class")
         );
         assert!(
-            refused("per_second_at_full: 7.0", "per_second_at_full: 60.0")
+            refused("per_second_at_full: 14.0", "per_second_at_full: 60.0")
                 .contains("dust.per_second_at_full")
         );
         assert!(refused("min_speed_mps: 0.8", "min_speed_mps: 9.0").contains("dust.min_speed_mps"));
@@ -1184,15 +1184,15 @@ mod tests {
         assert!(refused("rear_share: 0.45", "rear_share: 1.5").contains("dust.rear_share"));
         assert!(refused("max_sources: 96", "max_sources: 0").contains("dust.max_sources"));
         assert!(refused("pool_percent: 40", "pool_percent: 80").contains("dust.pool_percent"));
-        assert!(refused("max_px: 160.0", "max_px: 4.0").contains("dust.max_px"));
+        assert!(refused("max_px: 320.0", "max_px: 4.0").contains("dust.max_px"));
         assert!(
             refused("\"road\":   (amount: 0.70", "\"road\":   (amount: 3.00")
                 .contains("dust.by_terrain.road.amount")
         );
         assert!(
             refused(
-                "alpha: 0.20, glow: false, rise_mps: 0.25",
-                "alpha: 0.60, glow: false, rise_mps: 0.25"
+                "alpha: 0.50, glow: false, rise_mps: 0.25",
+                "alpha: 0.80, glow: false, rise_mps: 0.25"
             )
             .contains("dust.effect alpha"),
             "the puff stays faint"
@@ -1244,8 +1244,8 @@ mod tests {
     #[test]
     fn a_puff_is_the_grounds_colour_paled() {
         let d = shipped().dust;
-        assert_eq!(d.puff_colour("grass", [81, 84, 27]), Some((136, 132, 87)));
-        assert_eq!(d.puff_colour("road", [180, 146, 92]), Some((193, 166, 121)));
+        assert_eq!(d.puff_colour("grass", [81, 84, 27]), Some((156, 150, 109)));
+        assert_eq!(d.puff_colour("road", [180, 146, 92]), Some((207, 187, 151)));
         assert_eq!(d.puff_colour("water", [48, 92, 90]), Some((48, 92, 90)));
         assert_eq!(d.puff_colour("mud", [1, 2, 3]), None);
     }

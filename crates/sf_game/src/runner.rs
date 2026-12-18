@@ -4387,6 +4387,13 @@ impl App for Runner {
             }
         }
         self.write_record(&exit, None);
+        {
+            let c = self.fx.counters();
+            println!(
+                "summary: dust {} puffs made, {} refused (pool share), {} sources over the cap",
+                c.dust_puffs, c.dust_refused, c.dust_sources_capped
+            );
+        }
         println!("summary: fight sounds {:?}", self.fx_sound.totals());
         println!("summary: announcements {:?}", self.announcer.stats());
         // Summary for the stress test (software rendering: no fps claim).

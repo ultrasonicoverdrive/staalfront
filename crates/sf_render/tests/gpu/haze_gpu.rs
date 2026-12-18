@@ -1185,20 +1185,30 @@ fn the_shipped_dust_does_not_write_the_haze_mask() {
     let (bare, vp, map) = scene(None, None);
     let dist = map_view(&map).1 * 0.5;
     let unit = unit_spot(&map, vp);
-    // 14 m to the side of the unit, on the ground: past the island's outer edge.
-    let at = {
-        let p = unit + Vec3::new(14.0, 0.0, 0.0);
-        Vec3::new(p.x, map.height_at(p.x, p.z) + 0.3, p.z)
-    };
+    // On the ground below the unit in the picture, the first place past the island's outer edge (checked below).
     let half = unit_shadow(&map, unit).shape;
+    let at = (60..240)
+        .step_by(4)
+        .filter_map(|y| terrain_point(&map, vp, 128, y))
+        .find(|p| {
+            sf_render::haze_mask::island_value(
+                &look(),
+                [half[0], half[1]],
+                [p.x - unit.x, p.z - unit.z],
+            ) == 0.0
+        })
+        .expect("a place outside the island is in the picture")
+        + Vec3::new(0.0, 0.3, 0.0);
     assert_eq!(
         sf_render::haze_mask::island_value(
             &look(),
             [half[0], half[1]],
-            [(at.x - unit.x) * 0.5, (at.z - unit.z) * 0.5]
+            [at.x - unit.x, at.z - unit.z]
         ),
         0.0,
-        "the cloud is well outside the unit's island"
+        "the cloud is outside the unit's island: {} m, {} m from it",
+        at.x - unit.x,
+        at.z - unit.z
     );
     let cloud = dust_at(at, vp);
     let (off, ..) = scene(None, Some(&cloud));

@@ -1536,6 +1536,7 @@ fn every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust() {
     let mut worst = (f64::MAX, String::new());
     let mut others = std::collections::BTreeSet::new();
     let mut grounds = 0;
+    let mut missed = Vec::new();
     for (name, light, look) in shipped_pairs() {
         for (terrain, entry) in &dust.by_terrain {
             if entry.amount <= 0.0 {
@@ -1545,10 +1546,11 @@ fn every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust() {
             for g in DUST_OPACITIES {
                 let (body, under_body, under_other) =
                     under_ground_dust(&light, &look, &dust, terrain, g);
-                assert!(
-                    under_body.is_empty() && body >= MIN_MEAN_DE,
-                    "preset {name}, {terrain} under dust at {g}: body dE {body:.2}, {under_body:?}"
-                );
+                if !under_body.is_empty() || body < MIN_MEAN_DE {
+                    missed.push(format!(
+                        "preset {name}, {terrain} under dust at {g}: body dE {body:.2}, {under_body:?}"
+                    ));
+                }
                 if body < worst.0 {
                     worst = (body, format!("{name}, {terrain}, opacity {g}"));
                 }
@@ -1573,4 +1575,5 @@ fn every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust() {
     for k in &others {
         println!("  {k}");
     }
+    assert!(missed.is_empty(), "the body limit under dust: {missed:#?}");
 }

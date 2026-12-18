@@ -49,6 +49,7 @@ whole explosion a soft haze), so they went per light as asked and up once (look 
 | off = old picture (no look, `enabled: false`, on then off; on without glow, with smoke only; strength 0, gain 0) | `bloom_gpu`: `off_is_the_old_picture_bit_for_bit`, `bloom_on_with_nothing_glowing_...`, `the_lights_strength_and_gain_act_and_zero_is_off` |
 | a flash raises the pixel 8 px away, not 200 px away; never darkens | `a_flash_raises_the_pixel_8_pixels_away_...` |
 | smoke never glows (emissive texel exactly 0 under a bright puff) | `a_smoke_class_instance_writes_nothing_into_the_emissive_target` |
+| the ground dust of WP11.11p never carries blend alpha 0 and is not in the emissive draw | `the_shipped_dust_never_carries_blend_alpha_0_and_writes_nothing_into_the_emissive_target` (`docs/rules/dust.md`) |
 | behind a building does not bloom (also MSAA 4) | `a_flash_behind_a_building_does_not_bloom` |
 | a sunlit white wall at dusk adds nothing | `a_sunlit_white_wall_at_dusk_adds_nothing_there_is_no_threshold` |
 | energy within 5 % on every level | `the_energy_is_the_same_on_every_level_within_five_percent` (measured 2.8 %) |

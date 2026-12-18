@@ -408,7 +408,9 @@ fn a_smoke_class_instance_writes_nothing_into_the_emissive_target() {
 /// (`set_ground_effects`) the emissive target under the cloud is exactly zero.
 #[test]
 fn the_shipped_dust_never_carries_blend_alpha_0_and_writes_nothing_into_the_emissive_target() {
-    let objects = [ground()];
+    // No ground object: the dust is drawn before every mesh, so a ground plane drawn as a mesh would cover it
+    // (in the game the ground is the terrain, which is drawn before the dust).
+    let objects: [SceneObject; 0] = [];
     let vp = view(Vec3::ZERO, 14.0, 45.0);
     let at = Vec3::new(3.0, 0.3, 0.0);
     let cloud = super::dust_cloud::cloud(

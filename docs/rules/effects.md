@@ -370,4 +370,4 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
 
 ## Dust behind moving vehicles (WP11.11p)
 
-The `dust` block and the `dust_trail` effect of `effects.ron`; the rules, the pool share, the readability budget and the tests are in `docs/rules/dust.md`.
+The `dust` block and the `dust_trail` effect of `effects.ron`; the rules, the draw order (on the ground, before the models), the pool share and drop order, the readability worst case and the tests are in `docs/rules/dust.md`.

@@ -5031,7 +5031,8 @@ Status: built, in review (stacked on WP11.11k). Rules, pins, readability numbers
   on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
 
 ### WP11.11p notes: dust trails (18-12-2026)
-Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability budget and gaps are in `docs/rules/dust.md`.
-* Two sources behind every moving tracked, wheeled or hover vehicle the player sees; rate by speed, ground and class; colour from the terrain look; `--dust on|off`, off = no call (old picture). Numbers in the `dust` block of `effects.ron`. Dust is refused above 40 % of the shared pool, before smoke (75 %).
-* Readability: measured mean veil over a body in a packed block 0.0149 (budget `dust.body_veil_max` 0.02); `terrain_readability.rs` shows the three limits hold with that veil. Visibility is bounded by that budget: the dust is faint (screenshots in `docs/screenshots/wp11.11p/`).
-* Gaps: the veil test is a model of the picture, not a GPU render; the `--bench` on/off runs (`--dust-crowd`, 5000 units, 40 s, laptop shared with another builder) were noise-dominated (off 15.7 / 16.5 ms p99, on 11.0 / 13.1 ms), so no cost is claimed beyond "not measurable here".
+Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability worst case, cost and gaps are in `docs/rules/dust.md`.
+* Two sources behind every moving tracked, wheeled or hover vehicle the player sees; rate by speed, ground and class; colour from the terrain look, lit like level ground; `--dust on|off`, off = the old picture. Numbers in the `dust` block of `effects.ron`.
+* The dust is drawn as flat discs on the ground before the models (`Renderer::set_ground_effects`), so a unit is never under it; it shares the particle pool (refused above 40 %, smoke above 75 %; a full pool drops the oldest dust first).
+* Differs from the look-v2 plan: not soft smoke puffs over the units (those had to stay under a veil of about 0.02 to keep the body limit, which is invisible); the road is packed earth here, so it gets more dust than grass (ore field 1, road 0.7, grass 0.35; water, rock and a bridge deck none).
+* Gaps: see `docs/rules/dust.md` (stripe and close-share limits are measured, not held, under dust; no flipbook; no anchors).

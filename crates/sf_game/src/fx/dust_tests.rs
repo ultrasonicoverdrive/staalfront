@@ -107,15 +107,15 @@ fn dust_grows_with_speed_up_to_the_full_speed() {
         run(&mut p, &mut snap, &on("ore"), &f, 600) as f64
     };
     let (two, four, eight, sixteen) = (count(25), count(50), count(100), count(200));
-    // 600 frames of 0.05 s = 30 s; two sources, 7 a second at full: 420 at 8 m/s.
-    assert!((eight - 420.0).abs() < 60.0, "full speed: {eight}");
+    // 600 frames of 0.05 s = 30 s; two sources, 14 a second at full: 840 at 8 m/s.
+    assert!((eight - 840.0).abs() < 90.0, "full speed: {eight}");
     assert!((four / two - 2.0).abs() < 0.3, "{two} -> {four}");
     assert!((eight / four - 2.0).abs() < 0.3, "{four} -> {eight}");
     assert!((sixteen / eight - 1.0).abs() < 0.12, "{eight} -> {sixteen}");
 }
 
 /// The ground decides the amount: none on water and on bare rock, the loose earth of the ore field the most, less
-/// on the road (packed earth), little on grass, a thin haze on a bridge; the amounts of the shipped table.
+/// on the road (packed earth), little on grass, none on a bridge deck; the amounts of the shipped table.
 #[test]
 fn the_ground_decides_the_amount() {
     let f = frame(1.0, 200.0);
@@ -127,7 +127,7 @@ fn the_ground_decides_the_amount() {
     assert_eq!(count("water"), 0.0, "none on water");
     assert_eq!(count("rock"), 0.0, "none on bare rock");
     let ore = count("ore");
-    assert!((ore - 420.0).abs() < 60.0, "{ore}");
+    assert!((ore - 840.0).abs() < 90.0, "{ore}");
     let road = count("road");
     assert!((road / ore - 0.7).abs() < 0.08, "road {road} ore {ore}");
     let grass = count("grass");
@@ -137,7 +137,7 @@ fn the_ground_decides_the_amount() {
         "less on the road, little on grass"
     );
     let bridge = count("bridge");
-    assert!(bridge > 0.0 && bridge < grass, "a bridge is a thin haze");
+    assert_eq!(bridge, 0.0, "a bridge deck gives none");
     // No terrain under the unit (outside the map): none.
     let mut p = FxPlayer::embedded();
     let mut snap = tank();
@@ -151,12 +151,12 @@ fn the_colour_is_the_grounds_paled_and_lit_like_the_ground() {
     let p = FxPlayer::embedded();
     let tables = &p.tables.dust;
     let want = [
-        ("grass", Some((136, 132, 87)), 0.35, 1.4, 0.8),
-        ("road", Some((193, 166, 121)), 0.7, 2.2, 1.0),
+        ("grass", Some((156, 150, 109)), 0.35, 1.6, 1.4),
+        ("road", Some((207, 187, 151)), 0.7, 2.6, 1.8),
         ("water", Some((48, 92, 90)), 0.0, 1.0, 0.5),
         ("rock", None, 0.0, 1.0, 0.5),
-        ("ore", None, 1.0, 2.4, 1.0),
-        ("bridge", None, 0.15, 1.2, 0.7),
+        ("ore", None, 1.0, 2.8, 2.0),
+        ("bridge", None, 0.0, 1.0, 0.5),
     ];
     for (name, colour, amount, life, size) in want {
         let (def, a) = tables.ground(id_of(name)).unwrap();
@@ -182,7 +182,7 @@ fn the_colour_is_the_grounds_paled_and_lit_like_the_ground() {
             assert!((f32::from(d) - want).abs() <= 0.51, "{name} channel {i}");
         }
         assert!(!def.glow);
-        assert_eq!(def.alpha, 0.20);
+        assert_eq!(def.alpha, 0.50);
     }
     // The disc the renderer gets: premultiplied, the ground's dust colour in linear light times the light.
     let f = frame(1.0, 200.0);
@@ -213,7 +213,7 @@ fn the_colour_is_the_grounds_paled_and_lit_like_the_ground() {
     };
     let lin = |c: (u8, u8, u8)| [c.0, c.1, c.2].map(sf_render::style::srgb_to_linear);
     let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
-    let (road, grass) = (lin((193, 166, 121)), lin((136, 132, 87)));
+    let (road, grass) = (lin((207, 187, 151)), lin((156, 150, 109)));
     assert!(close(rgb("road", [1.0; 3]), road));
     assert!(close(rgb("grass", [1.0; 3]), grass));
     let dusk = [0.5, 0.4, 0.3];
@@ -651,7 +651,7 @@ fn the_crowd_throws_dust_only_for_the_benchmark() {
 #[test]
 fn dust_never_carries_blend_alpha_0() {
     let f = frame(1.0, 200.0);
-    for name in ["grass", "road", "ore", "bridge"] {
+    for name in ["grass", "road", "ore"] {
         let (def, amount) = FxPlayer::embedded()
             .tables
             .dust
