@@ -70,8 +70,8 @@ The limits are defined on pictures of units and ground. How the bloom keeps off 
    0.119 linear (day) within 8 px of the glow and **0.00002 (day) to 0.00003 (dusk) beyond 128 px from its edge**
    (`the_halo_beyond_its_reach_is_inside_the_readability_budget`; at 96 px 0.0006). A single 64 px glow: 0.0003 at 96 px.
 4. **A halo budget measured against the limits** (`terrain_readability.rs`, halo added equally to unit and ground after the worst haze,
-   bisection): neutral 0.0072, day 0.00039, overcast 0.00059, dusk 0.0086 linear. `HALO_BUDGET` 0.0003 holds under the three limits in every
-   light (`every_shipped_light_keeps_the_three_limits_under_the_haze_and_the_bloom_halo`) and the bloom is at most 0.00003 beyond 128 px.
+   bisection): neutral 0.0072, day 0.00039, overcast 0.00059, dusk 0.0086 linear (the full test at 0.0003 still missed the body limit in day/colour by 0.08 dE, so the budget is lower). `HALO_BUDGET` 0.0002 holds under the three limits in every
+   light (`every_shipped_light_keeps_the_three_limits_under_the_haze_and_the_bloom_halo`) and the bloom is at most 0.00003 beyond 128 px (pinned at 0.0002).
 
 **Gap, stated plainly:** inside the reach (about 100 px of a glow at game zoom) the halo is a veil over units and ground and takes the
 dE between them down, as haze does; there, day and overcast have no room at all under the occlusion's mean (budget 0.0; the haze had already

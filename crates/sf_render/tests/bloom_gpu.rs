@@ -271,13 +271,20 @@ fn maximum(texels: &[[f32; 3]]) -> f32 {
 
 // ---------------------------------------------------------------------------------------------
 
-#[test]
-fn off_is_the_old_picture_bit_for_bit() {
+fn off_check(msaa: u32) {
     let objects = [ground(), boxed(2.0, -3.0, 1.0, 1.0, 1.0, [0.5, 0.2, 0.2])];
     let effects = [glow(Vec3::new(0.0, 0.3, 0.0), 8.0, FLASH)];
-    let base = render_checked(&mut Setup::new(&objects, &effects).build());
+    let base = render_checked(&mut {
+        let mut s = Setup::new(&objects, &effects);
+        s.msaa = msaa;
+        s.build()
+    });
     // No look, a look that is off, switched on and off again.
-    let mut r = Setup::new(&objects, &effects).build();
+    let mut r = {
+        let mut s = Setup::new(&objects, &effects);
+        s.msaa = msaa;
+        s.build()
+    };
     r.set_bloom(None).unwrap();
     assert!(base.pixels == render_checked(&mut r).pixels, "no look");
     let off = BloomLook::parse(&EMBEDDED_BLOOM_LOOK.replacen("enabled: true", "enabled: false", 1))
@@ -295,6 +302,16 @@ fn off_is_the_old_picture_bit_for_bit() {
     assert!(base.pixels == render_checked(&mut r).pixels, "on, then off");
     assert_eq!(r.bloom_vram_bytes(), 0);
     assert_eq!(r.draw_stats().bloom_passes, 0);
+}
+
+#[test]
+fn off_is_the_old_picture_bit_for_bit() {
+    off_check(1);
+}
+
+#[test]
+fn off_is_the_old_picture_bit_for_bit_under_msaa_4() {
+    off_check(4);
 }
 
 #[test]
@@ -753,7 +770,7 @@ fn pictures_for_the_pr() {
 #[test]
 fn the_halo_beyond_its_reach_is_inside_the_readability_budget() {
     // `terrain_readability.rs` HALO_BUDGET: the linear light every shipped light's limits still hold under.
-    const HALO_BUDGET: f32 = 0.0003;
+    const HALO_BUDGET: f32 = 0.0002;
     let vp = view(Vec3::ZERO, 14.0, 45.0);
     let objects = [ground()];
     // An explosion of nine overlapping 50 to 68 px glows: the most light the pool puts in one place.
