@@ -7,13 +7,14 @@
 
 use std::sync::OnceLock;
 
-use sf_model_gen::kit::{Lod, Model, Tri};
+use sf_model_gen::kit::{Lod, Mat, Model, Tri};
 use sf_model_gen::v6::kit::arch_config::{ArchConfig, BUILDING_BUDGET};
 use sf_model_gen::v6::structures::geom::{bounds, panel_width, team_panels, team_share};
 use sf_model_gen::v6::structures::ore_silo::ORE_SILO;
 use sf_model_gen::v6::structures::paint::PaintedSet;
 use sf_model_gen::v6::structures::power_plant::POWER_PLANT;
 use sf_model_gen::v6::structures::radar::RADAR;
+use sf_model_gen::v6::structures::yard::{Belt, conveyor};
 use sf_model_gen::v6::structures::{
     Built, Config, Ctx, Palette, Structure, files, paint_structure,
 };
@@ -942,7 +943,7 @@ fn the_radar_breaks_the_bunker_and_throws_the_dish() {
 }
 
 /// The ore silo's heavy break: the shed is lower than finished; the kept silo keeps its cone, the torn one stands to its
-/// share plus the teeth; the chute's high end is down.
+/// share plus the teeth. The chute's fall is held on the piece in `the_ore_silo_chute_falls_at_its_high_end`.
 #[test]
 fn the_ore_silo_breaks_the_shed_and_tears_one_silo() {
     let f = fixture();
@@ -976,6 +977,54 @@ fn the_ore_silo_breaks_the_shed_and_tears_one_silo() {
     assert!(top_in(&fin, x, z).unwrap() >= legs + h + cone);
 }
 
+/// WP11.12l-6 (fix round): the ore silo's chute (`chute_mm`, low end `a`, high end `b`) reaches its high end whole and
+/// is down there when it has fallen. Held on the piece the silo builds (`yard::conveyor` with the silo's own numbers),
+/// not on the world model: at `b` the shed roof (`roof_level_mm`) stands as high as the chute, so a world probe there
+/// sees the roof.
+#[test]
+fn the_ore_silo_chute_falls_at_its_high_end() {
+    let f = fixture();
+    let o = &f.c.ore_silo;
+    let cv = &f.c.yard.conveyor;
+    let ((ax, ay, az), (bx, by, bz)) = o.chute_mm;
+    let (a, b) = ([ax, ay, az], [bx, by, bz]);
+    let near = |form: Belt, r: i32| -> Option<i32> {
+        conveyor(cv, Lod(0), a, b, form, (Mat(0), Mat(1)))
+            .tris
+            .iter()
+            .flat_map(|t| t.v)
+            .filter(|p| (p[0] - bx).abs() <= r && (p[2] - bz).abs() <= r)
+            .map(|p| p[1])
+            .max()
+    };
+    let whole = near(Belt::Whole, 400).expect("the whole chute has no vertex near its high end");
+    let fallen = near(Belt::Fallen(o.bend_permille), 600).unwrap_or(0);
+    let top = conveyor(
+        cv,
+        Lod(0),
+        a,
+        b,
+        Belt::Fallen(o.bend_permille),
+        (Mat(0), Mat(1)),
+    )
+    .tris
+    .iter()
+    .flat_map(|t| t.v)
+    .map(|p| p[1])
+    .max()
+    .unwrap();
+    eprintln!("chute: whole {whole} near b, fallen {fallen} near b, fallen top {top}");
+    assert!(whole >= by - cv.depth_mm - 100, "{whole}");
+    assert!(
+        fallen <= cv.depth_mm + cv.chord_mm + cv.sag_mm,
+        "the fallen chute stands {fallen} near its high end"
+    );
+    assert!(
+        top <= ay + (by - ay) * o.bend_permille / 1000 + cv.depth_mm + cv.chord_mm,
+        "{top}"
+    );
+}
+
 /// The heavily damaged files per level: the highest point over the volumes at levels 0, 1 and 2 (level 2 breaks level
 /// at the mean of the cells).
 #[test]
@@ -1007,8 +1056,8 @@ fn the_heavy_files_per_level() {
 const HEAVY: [[i32; 3]; 3] = [[1920, 1920, 1198], [3100, 3100, 1797], [1090, 983, 768]];
 
 /// The scaffolding keeps what stands while the walls go up (`Built::standing`): the plant's tank staves and vault frames,
-/// the radar's hut frames and mast stump, the ore silo's staves; each over the harness's cut. The finished builds have
-/// none.
+/// the radar's hut frames and mast stump, the ore silo's staves (asserted over the harness's cut for the
+/// plant's tank only; the silo's staves at their height, the radar's stump at least at its fold). The finished builds have none.
 #[test]
 fn the_scaffolding_shows_the_standing_parts() {
     let f = fixture();

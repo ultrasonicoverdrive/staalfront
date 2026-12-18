@@ -121,9 +121,12 @@ fn no_committed_model_has_a_top_down_mask_finding() {
     // The structure states with the top-down finding (measured 18-12-2026); every finished model and every other model
     // is free of it. The refinery's damaged state is not in the list: its roof tarps and cone rings stay on (67-80);
     // nor is the ore silo's (WP11.12l-5: its cone bands and roof tarps stay on).
-    // WP11.12l-6: the finished power plant and radar are in it as expected, not as a fault: their team marks are worn
-    // paint now, and the soft outline ramp and chips sit at alpha 128 and up, which this checker does not count as team;
-    // the marks themselves did not move (geometric top share 50-150 holds, `pins::structures_l5`).
+    // WP11.12l-6: two finished files are on the list since l6, the power plant and the radar. Their team marks are worn
+    // paint now: the soft outline ramp and the chips sit at alpha 128 and up, which this checker does not count as team,
+    // so one level of each falls just under the checker's 5 % while the geometric top share (50-150 per mille,
+    // `pins::structures_l5`) still holds. Being on this list would hide any further loss, so
+    // `the_finished_v6_structures_show_their_worn_paint_from_above` below holds their numbers (and those of the other
+    // five finished structures).
     top.sort();
     let want_top: Vec<String> = [
         "meridian_barracks_damaged",
@@ -158,6 +161,56 @@ fn no_committed_model_has_a_top_down_mask_finding() {
     .map(|s| format!("set_v6/{s}.glb"))
     .to_vec();
     assert_eq!(top, want_top);
+}
+
+/// WP11.12l-6 (fix round): the team share the checker sees from above on the seven finished Meridian structures, every
+/// level. The worn paint (alpha 56 clean, 86 fully faded) still counts as team; its soft edge and its chips (alpha 128
+/// and up) do not, so the checker sees less than the generator's geometric share. Every level keeps at least 4 %; the
+/// power plant and the radar, the two finished files on the `team-mask-top` list, are held to their measured numbers.
+#[test]
+fn the_finished_v6_structures_show_their_worn_paint_from_above() {
+    let mut shares = Vec::new();
+    for stem in [
+        "construction_center",
+        "refinery",
+        "barracks",
+        "vehicle_factory",
+        "power_plant",
+        "radar",
+        "ore_silo",
+    ] {
+        let r =
+            Checker::embedded().check_path(&assets().join(format!("set_v6/meridian_{stem}.glb")));
+        let top: Vec<f64> = r
+            .facts
+            .mask_top_share
+            .iter()
+            .map(|s| s.unwrap_or_else(|| panic!("{stem}: a level without a top share")))
+            .collect();
+        eprintln!("{stem}: {top:?}");
+        assert_eq!(top.len(), 3, "{stem}");
+        for (n, s) in top.iter().enumerate() {
+            assert!(*s >= 0.040, "{stem} LOD{n}: {s}");
+        }
+        shares.push((stem, top));
+    }
+    // Measured 18-12-2026 (LOD0 / LOD1 / LOD2): the power plant 5.36 / 5.70 / 4.66 % (level 2 under the checker's 5 %),
+    // the radar 4.97 / 5.32 / 5.79 % (level 0 under 5 %). The other five, printed: center 5.5 / 5.3 / 5.1, refinery
+    // 5.2 / 5.5 / 6.4, barracks 8.2 / 8.3 / 5.7, factory 6.8 / 7.1 / 6.8, ore silo 8.1 / 8.2 / 8.5 %.
+    for (stem, pins) in [
+        ("power_plant", [0.0536, 0.0570, 0.0466]),
+        ("radar", [0.0497, 0.0532, 0.0579]),
+    ] {
+        let top = &shares.iter().find(|s| s.0 == stem).unwrap().1;
+        for n in 0..3 {
+            assert!(
+                (top[n] - pins[n]).abs() <= 0.003,
+                "{stem} LOD{n}: {} against {}",
+                top[n],
+                pins[n]
+            );
+        }
+    }
 }
 
 #[test]

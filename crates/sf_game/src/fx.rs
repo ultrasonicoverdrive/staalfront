@@ -2330,7 +2330,10 @@ mod tests {
     /// WP11.12l-6: which anchor of a v6 structure the damage smoke and fire take. The game takes the first anchor
     /// whose name starts with `damage.ron`'s prefix; the chimneys are named `fx_chimney_*`, so on the finished power
     /// plant no anchor matches (the rule of `damage.ron` places the smoke), and each damaged and heavily damaged state
-    /// has its own smoke anchor at the break, the heavy one its fire too, never a chimney.
+    /// has its own smoke anchor at the break, the heavy one its fire too, never a chimney. The test mirrors the
+    /// instancer's "first anchor with the prefix" on level 0 rather than asking the instancer, and for fire it asks only
+    /// that one exists: on the refinery that is `fx_fire_crusher`, an anchor every refinery state carries (see
+    /// `docs/rules/structures_v6.md`, "Damage anchors").
     #[test]
     fn the_damage_fx_takes_the_structures_own_damage_anchor_never_a_chimney() {
         let d = Damage::embedded();

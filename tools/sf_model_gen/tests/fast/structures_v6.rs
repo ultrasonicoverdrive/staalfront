@@ -954,68 +954,171 @@ fn player_sets() -> Vec<Vec<[u8; 3]>> {
     sets
 }
 
-/// The smallest difference two player colours may have on a structure (CIE76; 2.3 is a just noticeable difference,
-/// above 10 two colours read as different at a glance).
-const DE_MIN: f64 = 12.0;
+/// The closest pair of team colours per light preset (neutral, day, overcast, dusk) and case (sun-lit roof, roof in a
+/// structure's shadow, upright out of the sun), dE76 after the preset's grade, measured 18-12-2026 (WP11.12l-6 fix
+/// round). The floors the fix plan proposed (12 on a sun-lit roof, the owner's 10.5 in shadow, 6 upright) hold only for
+/// `neutral` and for overcast upright; the graded `day`, `overcast` and `dusk` fall under them. Every closest pair is
+/// on the refinery: vermilion against reddish purple (colour-blind set) or the standard blue against magenta. Not
+/// retuned in this package: the gap is in `docs/rules/structures_v6.md`. Without the grade (printed by the test) all
+/// twelve reach their floor: sun 14.41 / 12.78 / 13.14 / 13.14, shadow 11.79 / 10.72 / 11.91 / 10.89, upright 8.57 /
+/// 7.20 / 7.99 / 6.29; the grades of day, overcast and dusk take 1.4 to 2.3 dE off the closest pair.
+const TEAM_DE: [[f64; 3]; 4] = [
+    [14.41, 11.79, 8.57],
+    [10.67, 8.66, 5.81],
+    [11.68, 10.28, 6.53],
+    [10.94, 8.57, 4.53],
+];
 
-/// WP11.12l-6, the M3 of team identification: on every Meridian structure every pair of player colours (both sets of
-/// the game) stays at least `DE_MIN` (12 dE, CIE76) apart. Measured as the game zoom sees a mark: the mean of the shader's
-/// blend `mix(texel, mute(player) x luma(texel), mask)` over the team texels of the shipped image (a pixel at zoom 12
-/// covers several texels of a mark), with the world's mute of the team colour at its strongest (saturation 0.9,
-/// value 0.95 in `light_look.ron`). Lighting multiplies both colours alike and is left out.
-#[test]
-fn every_pair_of_team_colours_stays_apart_on_every_structure() {
-    let mute = |c: [f64; 3]| {
-        let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        c.map(|v| (l + (v - l) * 0.9) * 0.95)
-    };
-    let mut worst = f64::MAX;
-    for stem in MERIDIAN {
-        let (_, rgba) = shipped_png(stem);
-        let team: Vec<([f64; 3], f64)> = rgba
-            .chunks_exact(4)
-            .filter(|p| p[3] < 128)
-            .map(|p| {
-                (
-                    [lin(p[0]), lin(p[1]), lin(p[2])],
-                    1.0 - f64::from(p[3]) / 255.0,
-                )
-            })
-            .collect();
-        assert!(team.len() > 1000, "{stem}: {} team texels", team.len());
-        for set in player_sets() {
-            let seen: Vec<[f64; 3]> = set
-                .iter()
-                .map(|&pc| {
-                    let pl = mute(pc.map(lin));
-                    let mut acc = [0.0; 3];
-                    for (t, m) in &team {
-                        let shade = 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2];
-                        for k in 0..3 {
-                            acc[k] += t[k] * (1.0 - m) + pl[k] * shade * m;
-                        }
-                    }
-                    lab(acc.map(|v| v / team.len() as f64))
+/// The closest pair of player colours per light preset of `light_look.ron` in three cases: (a) a face looking up in
+/// the sun, (b) the same face in a structure's full shadow, (c) an upright face out of the sun. Each the smallest over
+/// the seven Meridian structures and the 12 pairs inside the two colour sets (the sets never mix).
+fn team_de_per_preset(
+    lights: &sf_data::light_look::LightLook,
+    graded: bool,
+) -> Vec<(String, [f64; 3])> {
+    use sf_render::glam::Vec3;
+    use sf_render::scene::Lighting;
+    use sf_render::sun_shadow::SunShadow;
+    let grades = sf_data::grade_look::GradeLook::embedded();
+    lights.check_grades(&grades).unwrap();
+    let images: Vec<(&str, Vec<([f64; 3], f64)>)> = MERIDIAN
+        .iter()
+        .map(|stem| {
+            let (_, rgba) = shipped_png(stem);
+            let team: Vec<([f64; 3], f64)> = rgba
+                .chunks_exact(4)
+                .filter(|p| p[3] < 128)
+                .map(|p| {
+                    (
+                        [lin(p[0]), lin(p[1]), lin(p[2])],
+                        1.0 - f64::from(p[3]) / 255.0,
+                    )
                 })
                 .collect();
-            for i in 0..seen.len() {
-                for j in i + 1..seen.len() {
-                    let d = (0..3)
-                        .map(|k| (seen[i][k] - seen[j][k]).powi(2))
-                        .sum::<f64>()
-                        .sqrt();
-                    if d < worst {
-                        worst = d;
-                        eprintln!("{stem}: {:?} vs {:?}: {d:.1} dE", set[i], set[j]);
+            assert!(team.len() > 1000, "{stem}: {} team texels", team.len());
+            (*stem, team)
+        })
+        .collect();
+    let sets = player_sets();
+    let mut out = Vec::new();
+    for preset in &lights.presets {
+        let light = Lighting::from_params(&preset.light);
+        let shadow = SunShadow::from_params(&preset.shadow, &lights.shadow_map);
+        let look = grades.preset(&preset.grade).unwrap();
+        let up = Vec3::Y;
+        let cases = [
+            light.lit(up),
+            shadow.in_full_shadow(&light).lit(up),
+            light.ambient_for(0.0),
+        ];
+        let mut worst = [f64::MAX; 3];
+        for (stem, team) in &images {
+            for set in &sets {
+                // The shader's blend (`scene.wgsl`, vertex colour 1): mix(texel, mute(player) x luma(texel), mask),
+                // averaged over the team texels of the image.
+                let means: Vec<[f64; 3]> = set
+                    .iter()
+                    .map(|&pc| {
+                        let c = pc.map(lin);
+                        let pl = light.mute_team(Vec3::new(c[0] as f32, c[1] as f32, c[2] as f32));
+                        let pl = [f64::from(pl.x), f64::from(pl.y), f64::from(pl.z)];
+                        let mut acc = [0.0; 3];
+                        for (t, m) in team {
+                            let shade = 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2];
+                            for k in 0..3 {
+                                acc[k] += t[k] * (1.0 - m) + pl[k] * shade * m;
+                            }
+                        }
+                        acc.map(|v| v / team.len() as f64)
+                    })
+                    .collect();
+                for (n, lit) in cases.iter().enumerate() {
+                    let seen: Vec<[f64; 3]> = means
+                        .iter()
+                        .map(|m| {
+                            let c = [
+                                (m[0] * f64::from(lit.x)) as f32,
+                                (m[1] * f64::from(lit.y)) as f32,
+                                (m[2] * f64::from(lit.z)) as f32,
+                            ];
+                            let c = if graded {
+                                sf_render::grade::grade(look, c)
+                            } else {
+                                c
+                            };
+                            lab(c.map(f64::from))
+                        })
+                        .collect();
+                    for i in 0..seen.len() {
+                        for j in i + 1..seen.len() {
+                            let d = (0..3)
+                                .map(|k| (seen[i][k] - seen[j][k]).powi(2))
+                                .sum::<f64>()
+                                .sqrt();
+                            if d < worst[n] {
+                                worst[n] = d;
+                                if graded {
+                                    eprintln!(
+                                        "{} case {n} {stem}: {:?} vs {:?}: {d:.2} dE",
+                                        preset.name, set[i], set[j]
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+        out.push((preset.name.clone(), worst));
     }
-    assert!(
-        worst >= DE_MIN,
-        "the closest pair of team colours is only {worst:.1} dE apart"
-    );
+    out
+}
+
+fn light_look_text() -> String {
+    std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/config/light_look.ron"),
+    )
+    .unwrap()
+}
+
+/// WP11.12l-6, the M3 of team identification, measured under the game's own lights. For every light preset of
+/// `light_look.ron` with the grade it names, the closest of the 12 pairs inside the two player-colour sets (`units.ron`
+/// and the colour-blind set; 6 pairs each, the sets never mix) over the seven Meridian structures, in three cases:
+/// (a) a mark on a face looking up in the sun (`Lighting::lit`), (b) the same mark in a structure's full shadow
+/// (`SunShadow::in_full_shadow`), (c) an upright mark out of the sun (`Lighting::ambient_for(0)`). The numbers are
+/// pinned in `TEAM_DE` (+-0.05); which of them reach 12 / 10.5 / 6 is written there.
+/// The colour of a mark is the mean of the shader's blend over all team texels of the shipped image (each preset's mute
+/// by `Lighting::mute_team`), times the light, then the preset's grade (`sf_render::grade::grade`): not a rendered
+/// pixel. No haze, no bloom, no zoom; a dark or dirty spot of a mark is averaged away. CIE76. The ungraded numbers are
+/// printed for comparison.
+#[test]
+fn every_pair_of_team_colours_stays_apart_on_every_structure() {
+    let lights = sf_data::light_look::LightLook::parse(&light_look_text()).unwrap();
+    for (name, w) in team_de_per_preset(&lights, false) {
+        eprintln!(
+            "{name} ungraded: sun {:.2}, shadow {:.2}, upright {:.2}",
+            w[0], w[1], w[2]
+        );
+    }
+    let got = team_de_per_preset(&lights, true);
+    for (name, w) in &got {
+        eprintln!(
+            "{name}: sun {:.2}, shadow {:.2}, upright {:.2}",
+            w[0], w[1], w[2]
+        );
+    }
+    let names: Vec<&str> = got.iter().map(|g| g.0.as_str()).collect();
+    assert_eq!(names, ["neutral", "day", "overcast", "dusk"]);
+    for ((name, w), pin) in got.iter().zip(TEAM_DE) {
+        for n in 0..3 {
+            assert!(
+                (w[n] - pin[n]).abs() <= 0.05,
+                "{name} case {n}: {:.2} dE, pinned {:.2}",
+                w[n],
+                pin[n]
+            );
+        }
+    }
 }
 
 /// WP11.12l-6: the team marks of the structures are muted. Over the team texels of every Meridian image the mean

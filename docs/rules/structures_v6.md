@@ -133,7 +133,7 @@ construction center only (l3: factory and barracks, l4: refinery). Where the pla
   scaffolding) builds only the walls and the apron, so it has edge lines and toe boards, no tarps. The look round also
   gave the house a tiled porch roof on posts, bare brick patches, sandbag walls at the front base, missing tiles on the
   whole roof, worn earth over the apron edges, an awning with crates and a table against the annex, and ribs, a
-  muffler, a filler cap and bands on the generator and the tank (`st_olive` is now a `plate` surface). Anchors: `light_flood_*`, `light_gantry`, `light_door`, `fx_steam_0`, `fx_smoke_0`.
+  muffler, a filler cap and bands on the generator and the tank (`st_olive` is now a `plate` surface). Anchors: `light_flood_*`, `light_gantry`, `light_door`, `fx_steam_0`, `fx_chimney_0` (named `fx_smoke_0` before WP11.12l-6).
 - **Harness additions**: `Built.roof_level` (the recipe's own value when the measured median is wrong: measured 4900,
   the recipe's 4400 puts the scaffolding's cut at 2640 mm, between the ground lintels and the first-floor sills),
   `Built.volumes` (debris and rubble go inside the boxes of the house and the annex, never in the yard) and
@@ -301,7 +301,7 @@ ranges, indices, every placed piece inside the footprint, roof tarps on the roof
   shed with a slab roof and a chute (`yard.conveyor`) from the shed to a silo, a tank, crates, barrels, a floodlight,
   ore dust on the pad. Wear 2: silo `torn_silo` torn open (staves to `torn`), the shed broken, the chute fallen.
   Team: the flag, shed roof tarps, the cone bands, the crate cloth.
-- **Anchors** (pinned in `the_anchors_are_these`): `fx_smoke_i` over the stacks and stove pipes, `fx_steam_i` over the
+- **Anchors** (pinned in `the_anchors_are_these`): `fx_chimney_i` over the stacks and stove pipes (`fx_smoke_i` before WP11.12l-6), `fx_steam_i` over the
   tanks, `fx_fire_tank_i` and `fx_fire_dish` and `fx_smoke_silo_i` in the broken states, `fx_dust_chute`, `light_door`,
   `light_shed`, `light_mast`, `light_flood_i`.
 - **Measured** (tests in `structures_l5.rs`): triangles per state and level in `TRIS` (the most expensive: power
@@ -358,7 +358,11 @@ three band patches, tank rings in 8 segments), `radar` (`round_sides`, `radome_t
   closest: 12.8, vermilion and reddish purple on the refinery).
 - **Damage anchors**: chimneys are `fx_chimney_*`; the harness gives every damaged state `fx_smoke_scar` (its first
   scar, else the middle of its first volume) and every heavy state `fx_fire_break` when the recipe has none. The game's
-  damage smoke takes the first `fx_smoke*` anchor, so it no longer rises from a chimney top.
+  damage smoke takes the first `fx_smoke*` anchor, so it no longer rises from a chimney top. Not yet settled: the work
+  anchors (`fx_chimney_*`, `fx_steam_*`, `fx_dust_chute`) are on the foundations and some scaffoldings too (and
+  `fx_chimney_*` on the heavy power plant and factory), and `fx_fire_crusher` is on every refinery state, the finished
+  one included; today only the heavy state emits fire, but a reader that takes `fx_fire*` as "burning" or a chimney
+  as "working" must look at the state (to be settled in the anchor table, X3).
 - **Fallen team boards** of the heavy states: on the first and last rubble heap of each shell, not on every heap.
 - **Power plant**: wear 2 caves the vault in (no vault; before, `holes_2` took its sheets over the kept cell and its end
   trim stood alone, the thin arc over the gable) and tears tank `torn_tank.0` open (55 % standing), the other holed.
