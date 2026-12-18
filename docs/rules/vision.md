@@ -143,7 +143,7 @@ whose cell is at squared distance 26 from its own cell, though the tower is with
 difference (below, "What the gate would do to the first match"). Units that outreach their sight (siege artillery: reach 10, sight 6;
 the unmanned artillery: reach 12, sight 6) need a spotter by design; that is the point of the gate.
 
-**What the gate would do to the first match** (measured, `what_the_gate_would_do_to_the_first_match`; **not shipped**: the flag was off in
+**What the gate would do to the first match** (measured in WP8.2a by `what_the_gate_would_do_to_the_first_match`, replaced in WP7.7; today `the_gate_parts_the_gated_and_the_ungated_match_at_tick_4692` pins the split at tick 4692 and the ungated decision at tick 6228; **not shipped**: the flag was off in
 `match.ron` then; since WP7.7 it is on and the edge test replaces the cell test, see "Measured to the edge" above). The match is still won, at tick **8067** instead of 5967, with **8 units
 lost** instead of 6. The two worlds part at tick 4282, when a rocket trooper would have picked the opponent's defence tower (the case
 above). Whether to switch the gate on, and whether to give the units a cell more sight or to measure the disc to the edge of the
@@ -283,8 +283,8 @@ Tests (all call production code; `crates/sf_sim/src/vision/tests.rs`, `crates/sf
   `sharing_both_ways_and_in_a_chain_is_not_transitive`, `the_shared_pairs_must_ascend_and_not_name_a_player_twice_in_one_pair`,
   `the_gate_and_the_pairs_are_in_the_hash_only_when_set` (five different rules, five different digests; off and empty equals plain),
   `the_rules_are_handed_back_with_the_gate_and_the_pairs`; `sf_bridge`: `the_gate_flag_reaches_the_rules_and_is_off_in_the_shipped_file`;
-  `sf_data`: the line is optional and read; `match_m1.rs`: `vision_in_the_match_moves_the_pin_by_its_section_only`;
-  `what_the_gate_would_do_to_the_first_match`.
+  `sf_data`: the line is optional and read; `match_m1.rs`: measured in WP8.2a by `vision_in_the_match_moves_the_pin_by_its_section_only`, replaced in WP7.7; today `the_pins_of_the_match_with_the_gate_on_off_and_without_vision` pins `0x4d2b34f903b93f78` (gate off) and `0xdccf390f64809d17` (no vision line);
+  measured in WP8.2a by `what_the_gate_would_do_to_the_first_match`, replaced in WP7.7; today `the_gate_parts_the_gated_and_the_ungated_match_at_tick_4692` pins the split at tick 4692 and the ungated decision at tick 6228.
 * **Sets, not counts**: the tests that said "explored never shrinks" compare the sets (`prev & !now == 0`, per word) and no longer the
   number of cells (`a_unit_that_walks_away_leaves_fog_and_explored_never_shrinks`, `explored_never_shrinks_and_visible_cells_come_and_go`).
 
@@ -307,14 +307,14 @@ Mutations (each applied to the source, the tests run, then reverted with `git ch
 | own objects are not always seen | `own_objects_are_always_seen_even_when_their_own_cell_is_not_in_sight` |
 | a structure is seen only by its anchor cell | `a_structure_is_seen_through_a_cell_that_is_not_its_anchor` (the first version of the tests did **not** catch this one: the seen structure's anchor was in sight; the test was added after the mutation survived) |
 
-| WP8.2a: the gate ignores the flag (always on in a world with vision rules) | 9: `with_the_gate_off_the_same_units_fire_at_once`, `the_final_checksum_is_the_pinned_value` (match), `vision_in_the_match_moves_the_pin_by_its_section_only`, `the_human_wins_in_the_tick_the_last_of_the_opponent_falls`, `the_opponents_tower_fires_in_the_match`, ... |
+| WP8.2a: the gate ignores the flag (always on in a world with vision rules) | 9: `with_the_gate_off_the_same_units_fire_at_once`, `the_final_checksum_is_the_pinned_value` (match), `vision_in_the_match_moves_the_pin_by_its_section_only` (removed in WP7.7), `the_human_wins_in_the_tick_the_last_of_the_opponent_falls` (removed in WP7.7), `the_opponents_tower_fires_in_the_match`, ... |
 | WP8.2a: the gate asks about the target's owner instead of the scanner's | 6: `a_unit_does_not_pick_what_it_cannot_see_until_a_friend_reveals_it`, `a_defence_ignores_an_unseen_target_until_it_is_revealed`, `being_hit_from_the_fog_is_answered_and_an_attack_order_is_not_gated`, ... |
 | WP8.2a: retaliation goes through the gate (the attacker must be visible; the context given the gate) | `being_hit_from_the_fog_is_answered_and_an_attack_order_is_not_gated`, `the_final_checksum_is_the_pinned_value` (**the first version of this mutation changed only one of the two places and survived**: with no gate in the context the check in `return_fire` does nothing; both places are mutated together) |
-| WP8.2a: a structure is seen by its anchor cell only | 5: `a_structure_target_is_seen_through_any_cell_of_its_footprint`, `the_gate_changes_only_what_it_gates`, `what_the_gate_would_do_to_the_first_match`, ... |
+| WP8.2a: a structure is seen by its anchor cell only | 5: `a_structure_target_is_seen_through_any_cell_of_its_footprint`, `the_gate_changes_only_what_it_gates`, `what_the_gate_would_do_to_the_first_match` (removed in WP7.7), ... |
 | WP8.2a: a unit target is "seen" whatever its cell | 5: `a_unit_does_not_pick_what_it_cannot_see_until_a_friend_reveals_it`, `a_defence_ignores_an_unseen_target_until_it_is_revealed`, ... |
 | WP8.2a: shared vision not applied | 7: `a_viewer_sees_what_its_sharer_sees_and_not_the_other_way_round`, `the_viewer_sees_the_sharers_cells_in_fog_and_in_sight`, `a_unit_does_not_pick_what_it_cannot_see_until_a_friend_reveals_it`, ... |
 | WP8.2a: shared vision applied the wrong way (the sharer gets the viewer's cells) | 8: the same, and `sharing_goes_from_the_sharer_to_the_viewer_only` |
-| WP8.2a: the `g` block is written whatever the rules (gate off, no pairs) | `vision_in_the_match_moves_the_pin_by_its_section_only`, `the_final_checksum_is_the_pinned_value` (`match`: the pin of step 0 moves) |
+| WP8.2a: the `g` block is written whatever the rules (gate off, no pairs) | `vision_in_the_match_moves_the_pin_by_its_section_only` (removed in WP7.7), `the_final_checksum_is_the_pinned_value` (`match`: the pin of step 0 moves) |
 | WP8.2a: the hash does not tell `(a, b)` from `(b, a)` | `the_gate_and_the_pairs_are_in_the_hash_only_when_set`, `the_final_checksum_is_the_pinned_value` |
 
 ## Pins
@@ -326,7 +326,7 @@ with `--expect` all pass. The new pin is `vision.expected` (`0x84facee4249aa869`
 
 The first match: `match.expected` moved in WP8.2a from `0x164403a92986654f` to `0x771de0f816275bbc` because the scenario now has
 the vision rules like the game (review finding 1 of #104). Measured cause (release binary): the file with the `vision` line
-gives `0x771de0f816275bbc`, with the line taken out `0x164403a92986654f` again (`vision_in_the_match_moves_the_pin_by_its_section_only`
+gives `0x771de0f816275bbc`, with the line taken out `0x164403a92986654f` again (measured in WP8.2a by `vision_in_the_match_moves_the_pin_by_its_section_only`, replaced in WP7.7; today `the_pins_of_the_match_with_the_gate_on_off_and_without_vision` pins `0x4d2b34f903b93f78` (gate off) and `0xdccf390f64809d17` (no vision line)
 in `match_m1.rs`). The two worlds are the same match in every position and hit point
 (`the_first_match_plays_the_same_with_vision_on`), so the section is the whole difference. `wander_5000`: `0x38d5e3c43358a889`
 without the rules (the pin), `0x6231220a5eaa67d9` with sight 5 and `0x65da61b8f36c30dc` with sight 10.
