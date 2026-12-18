@@ -361,10 +361,11 @@ fn the_triangles_fit_the_aims_and_the_budget() {
     assert_eq!(
         counts,
         [
-            [6380, 2208, 408],
+            // WP11.12l-6: the plant house's eave skirt (16 a level), two hatches (24) and the aerial (12, level 0).
+            [6432, 2248, 408],
             [382, 298, 82],
             [2482, 1504, 386],
-            [6488, 2240, 406],
+            [6540, 2280, 406],
             [6649, 2363, 430]
         ]
     );
@@ -411,10 +412,12 @@ fn the_team_share_and_panels_follow_the_rules() {
     assert_eq!(
         shares,
         [
-            [68, 71, 80],
+            // WP11.12l-6, measured: 68/71 before; 62/65 with the hatches first placed over two roof tarps, 65/68 with them
+            // moved off the tarps: the remaining 3 is the eave skirt over the roof edge's marks.
+            [65, 68, 80],
             [3, 3, 3],
             [25, 41, 46],
-            [67, 71, 80],
+            [65, 68, 80],
             [35, 21, 20]
         ]
     );
@@ -682,31 +685,31 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 #[test]
 fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     const PINS: [(&str, usize, u64); 6] = [
-        ("meridian_refinery.glb", 1_353_612, 0xd2d1_b2a3_7c8b_ff8c),
+        ("meridian_refinery.glb", 1_367_424, 0x7628_a7af_ed1e_9f40),
         (
             "meridian_refinery_foundation.glb",
-            118_012,
-            0xfba2_de77_82db_467d,
+            118_024,
+            0x103d_5578_d43d_3d72,
         ),
         (
             "meridian_refinery_scaffolding.glb",
             659_216,
-            0xb8b2_04cd_3435_0c23,
+            0x22e2_b9c8_c67c_326d,
         ),
         (
             "meridian_refinery_damaged.glb",
-            1_374_184,
-            0x76a5_dcfd_376a_9c72,
+            1_388_164,
+            0xe21f_8d86_f828_f7df,
         ),
         (
             "meridian_refinery_heavily_damaged.glb",
             1_419_944,
-            0xa1a4_21e0_a469_83bb,
+            0xdd01_e888_cfdd_ddfa,
         ),
         (
             "meridian_refinery_basecolor.png",
-            3_089_856,
-            0x2a90_e559_98e4_1237,
+            3_162_204,
+            0xb21e_9283_0b1e_c86e,
         ),
     ];
     let written = files();
@@ -737,7 +740,8 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
             p.joined,
             p.density.map(|d| d.median)
         ),
-        (2048, 853, [10509, 4700, 1024], [26, 26, 26])
+        // WP11.12l-6: the roof furniture charted, fewer fallen boards.
+        (2048, 851, [10561, 4740, 1024], [26, 26, 26])
     );
 }
 
@@ -769,4 +773,33 @@ fn the_heavy_file_breaks_the_same_at_level_one_and_level_at_level_two() {
     // team pieces are cut by the same cells as the body at each level: with the level-0 cells a roof tarp over the kept
     // cell stood at 6290 over the level-2 house (this file the only one that moved).
     assert_eq!(row, [6550, 6550, 3561]);
+}
+
+/// WP11.12l-6 (M3): the refinery's upright team pieces sit on their carriers (the share pin cannot see an upright band:
+/// `team_share` counts what faces up). The finished file's level 0 has team triangles wholly inside each silo's box.
+#[test]
+fn the_team_rings_sit_on_the_silos() {
+    let f = fixture();
+    let team = f.pal.team();
+    let r = &f.c.refinery;
+    let (sr, sh, sl, sc) = r.silo_mm;
+    let tris = world(&painted().0[0], 0);
+    for (i, &(x, z)) in r.silos_mm.iter().enumerate() {
+        let w = sr + sr / 10 + 200;
+        let n = tris
+            .iter()
+            .filter(|t| t.mat == team)
+            .filter(|t| {
+                t.v.iter().all(|p| {
+                    p[0] >= x - w
+                        && p[0] <= x + w
+                        && p[2] >= z - w
+                        && p[2] <= z + w
+                        && p[1] >= sl
+                        && p[1] <= sl + sh + sc
+                })
+            })
+            .count();
+        assert!(n > 0, "silo {i}: no team triangle on it");
+    }
 }

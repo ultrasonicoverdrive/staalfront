@@ -107,6 +107,7 @@ type Key = ([P; 3], u8, u8);
 /// The props painter's settings for an image of `side`, and its config with the structures' surfaces added.
 pub fn configs(c: &super::Config, side: u32) -> (PaintCfg, paint::Config) {
     let mut cfg = PaintCfg::shipped();
+    cfg.team_paint = Some(c.team.paint);
     for m in &c.materials {
         cfg.kinds.push((m.name.clone(), m.surface.clone()));
     }

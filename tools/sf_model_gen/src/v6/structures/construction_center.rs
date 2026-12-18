@@ -625,7 +625,7 @@ pub fn build(cx: &Ctx) -> Built {
         [hs.door_x_mm, dl_y, hz + d / 2 + dl_out],
     ));
     anchors.push((
-        "fx_smoke_0".into(),
+        "fx_chimney_0".into(),
         [hs.chimney_x_mm, wall_h + roof.ridge() + dt.smoke_mm, hz],
     ));
     let mut scars: Vec<(P, i32)> = roof

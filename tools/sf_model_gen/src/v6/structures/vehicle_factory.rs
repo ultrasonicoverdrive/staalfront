@@ -396,7 +396,7 @@ pub fn build(cx: &Ctx) -> Built {
             StackForm::Short(l) => sh - l,
             StackForm::Broken(at, _) => at,
         };
-        anchors.push((format!("fx_smoke_{i}"), [x, top + d.smoke_mm, z]));
+        anchors.push((format!("fx_chimney_{i}"), [x, top + d.smoke_mm, z]));
     }
     // ---- The yard: upright tanks, pipes, the apron and what stands on it.
     if !cx.bare {

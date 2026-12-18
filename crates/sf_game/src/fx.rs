@@ -2326,6 +2326,55 @@ mod tests {
                 .trim()
         );
     }
+
+    /// WP11.12l-6: which anchor of a v6 structure the damage smoke and fire take. The game takes the first anchor
+    /// whose name starts with `damage.ron`'s prefix; the chimneys are named `fx_chimney_*`, so on the finished power
+    /// plant no anchor matches (the rule of `damage.ron` places the smoke), and each damaged and heavily damaged state
+    /// has its own smoke anchor at the break, the heavy one its fire too, never a chimney.
+    #[test]
+    fn the_damage_fx_takes_the_structures_own_damage_anchor_never_a_chimney() {
+        let d = Damage::embedded();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
+        let first = |file: &str, prefix: &str| -> Option<String> {
+            let m = sf_render::glb::load_glb_file(
+                &dir.join(file),
+                &sf_render::glb::AxisConvention::ENGINE,
+            )
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+            m.levels[0]
+                .anchors
+                .iter()
+                .find(|a| a.name.starts_with(prefix))
+                .map(|a| a.name.clone())
+        };
+        let (smoke, fire) = (
+            d.emitters.smoke_anchor.as_str(),
+            d.emitters.fire_anchor.as_str(),
+        );
+        assert_eq!(first("meridian_power_plant.glb", smoke), None);
+        assert_eq!(
+            first("meridian_power_plant.glb", "fx_chimney").as_deref(),
+            Some("fx_chimney_0")
+        );
+        for s in [
+            "construction_center",
+            "refinery",
+            "barracks",
+            "vehicle_factory",
+            "power_plant",
+            "radar",
+            "ore_silo",
+        ] {
+            for state in ["damaged", "heavily_damaged"] {
+                let file = format!("meridian_{s}_{state}.glb");
+                let got = first(&file, smoke).unwrap_or_else(|| panic!("{file}: no smoke anchor"));
+                assert!(!got.contains("chimney"), "{file}: {got}");
+                if state == "heavily_damaged" {
+                    assert!(first(&file, fire).is_some(), "{file}: no fire anchor");
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

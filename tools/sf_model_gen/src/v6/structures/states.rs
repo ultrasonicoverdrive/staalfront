@@ -928,12 +928,41 @@ fn damaged(set: &Setup, lod: Lod) -> Parts {
         b.ground,
         set.seed(),
     ));
+    let vols = volumes(&b);
     let cands = b
         .team
         .into_iter()
         .filter(|c| !near_any(c, &b.scars, st.scar_reach_permille))
         .collect();
-    (m, cands, b.anchors)
+    let anchors = damage_anchors(b.anchors, &b.scars, &vols, false);
+    (m, cands, anchors)
+}
+
+/// The game's damage smoke and fire take the first anchor whose name starts with `fx_smoke` / `fx_fire`
+/// (`damage.ron`, `sf_game::fx`); chimneys are `fx_chimney_*` so they are never taken. A damaged state without its own
+/// smoke anchor gets `fx_smoke_scar` at its first scar (else over the middle of its first volume at half height); a
+/// heavily damaged one also `fx_fire_break` there when it has no fire anchor (WP11.12l-6).
+fn damage_anchors(
+    mut anchors: Vec<(String, P)>,
+    scars: &[(P, i32)],
+    vols: &[(P, P)],
+    heavy: bool,
+) -> Vec<(String, P)> {
+    let at = scars.first().map(|s| s.0).unwrap_or_else(|| {
+        let (lo, hi) = vols[0];
+        [
+            (lo[0] + hi[0]) / 2,
+            (lo[1] + hi[1]) / 2,
+            (lo[2] + hi[2]) / 2,
+        ]
+    });
+    if !anchors.iter().any(|a| a.0.starts_with("fx_smoke")) {
+        anchors.push(("fx_smoke_scar".into(), at));
+    }
+    if heavy && !anchors.iter().any(|a| a.0.starts_with("fx_fire")) {
+        anchors.push(("fx_fire_break".into(), at));
+    }
+    anchors
 }
 
 fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
@@ -989,7 +1018,12 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
                     )
                     .toned(st.soot_permille),
                 );
-                // A fallen team board on the heap (a candidate).
+                // A fallen team board on the first and the last heap of each shell only (a candidate; WP11.12l-6: one
+                // on every heap read as a row of dark blocks each carrying a team patch; one a shell left the
+                // barracks' heavy state under the floor).
+                if (i, k) != (0, 0) && (i, k) != (grid - 1, grid - 1) {
+                    continue;
+                }
                 planks.push(stripe(
                     [x - rr * 4 / 10, z - 130],
                     [x + rr * 4 / 10, z + 130],
@@ -1023,8 +1057,7 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
         })
         .collect();
     cands.extend(planks);
-    let anchors = b
-        .anchors
+    let anchors = damage_anchors(b.anchors, &b.scars, &vols, true)
         .into_iter()
         .map(|(n, p)| {
             let y = break_height(&cells, &vols, p).map_or(p[1], |h| p[1].min(h));

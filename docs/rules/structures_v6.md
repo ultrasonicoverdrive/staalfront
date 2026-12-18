@@ -289,7 +289,7 @@ ranges, indices, every placed piece inside the footprint, roof tarps on the roof
   barriers, an apron with ruts, stain, joints and worn edges, crates under a cloth, barrels, a floodlight. Team: the
   flag, vault tarps and band patches along the vault edge, ring bands on the tanks, barrier stripes, the crate cloth.
   Wear 1: holes in the vault, one stack shortened, a tank holed. Wear 2: the hall broken (vault area left less than
-  half: `the_power_plant_breaks_the_hall_and_wears_the_yard`), a tank torn, the pylon bent (upper part turned), the
+  half: `the_power_plant_breaks_the_hall_and_wears_the_yard`), a tank torn (`torn_tank`, WP11.12l-6; before only holed), the pylon bent (upper part turned), the
   wires gone. Bare: the vault ribs, stack stumps, tank staves and the pylon's lower part (`Built.standing`).
 - **Radar.** A chamfered concrete bunker with buttresses, slits under hoods, a door with a team awning, a hatch and
   ladder, a radome and a dish on a pedestal on its roof; a lattice mast with whips; a plaster hut under a small vault
@@ -328,3 +328,45 @@ cause of the radar heavy state's `lod-size` warning; seen in `docs/screenshots/w
 (not traced to its piece), the heavy radar keeps its flag on the kept bunker cell and its fallen dish lies steep, the
 team patches read stronger than the concepts' muted marks; image use and texel density of the three images not measured; luminance
 of the heavy states (R4) not measured.
+
+## Look round on the set (WP11.12l-6)
+
+Numbers: `team.paint`, `power_plant` (`torn_tank`, `insulator_tip_permille`, `fin_span_permille`, `tank_anchor_mm`,
+three band patches, tank rings in 8 segments), `radar` (`round_sides`, `radome_tip_permille`, `pedestal_tip_permille`,
+`fallen_flag_mm`, `fire_dish_mm`), `ore_silo` (`shed_roof_mm`, `anchor_mm`), `refinery` (`cornice_mm`, `hatches_mm`,
+`antenna_mm`) of `structures_v6.ron`, all checked on load. Tests: `tests/fast/structures_v6.rs`,
+`tests/pins/structures_l5.rs` (`the_l6_numbers_are_these_and_checked`, `the_team_pieces_sit_on_their_carriers`),
+`tests/pins/structures_l4.rs` (`the_team_rings_sit_on_the_silos`), `sf_game` `fx.rs`
+(`the_damage_fx_takes_the_structures_own_damage_anchor_never_a_chimney`).
+
+- **Where the team colour is made.** The game draws a structure's team marks in the shader's team-mask branch
+  (`assets/shaders/scene.wgsl` `fs_main`): `mix(vertex x texel, mute(player) x luma(texel), 1 - alpha)`; the contact
+  sheets are drawn by the same renderer (`sf_render` `concept_views`), the generator has no tint of its own. The
+  world's `mute_team` (`light_look.ron`) serves vehicles and infantry too and is not touched. Before this round the
+  painter wrote alpha 0 over flat grey on every team texel: a flat saturated rectangle.
+- **Worn team paint** (`team.paint`, props painter `TeamPaint`, structures only: the props file has none and the props
+  stay byte for byte): the mask is `strength` (780) on a clean spot, less in faded clouds (`fade_depth` 150 at most),
+  0 in chips (`chip_from`), ramping up over `edge_mm` (45) from the panel's outline (edges no other team triangle
+  shares) jittered by noise; the texel under it is the grey mixed toward a dusty undercoat (`carrier`), dirtied and
+  streaked, and the shader multiplies the player colour by its brightness, so the mark carries the wear. A texel that
+  is not chipped keeps a mask over 500, so the checker still counts it as team (alpha under 128).
+- **The share** (`team_share`, top-down raster, the highest triangle per pixel is team) is geometric: the muting does
+  not change it, and it counts only what faces up (an upright band adds 0). The band (50, 150) stays. That an upright
+  team piece stays on its carrier is now its own test.
+- **Identification**: on every Meridian image every pair of player colours (standard and colour-blind sets) is at
+  least 12 dE (CIE76) apart as the mean blend over the team texels, with the world's strongest mute (measured
+  closest: 12.8, vermilion and reddish purple on the refinery).
+- **Damage anchors**: chimneys are `fx_chimney_*`; the harness gives every damaged state `fx_smoke_scar` (its first
+  scar, else the middle of its first volume) and every heavy state `fx_fire_break` when the recipe has none. The game's
+  damage smoke takes the first `fx_smoke*` anchor, so it no longer rises from a chimney top.
+- **Fallen team boards** of the heavy states: on the first and last rubble heap of each shell, not on every heap.
+- **Power plant**: wear 2 caves the vault in (no vault; before, `holes_2` took its sheets over the kept cell and its end
+  trim stood alone, the thin arc over the gable) and tears tank `torn_tank.0` open (55 % standing), the other holed.
+- **Radar**: the flag falls with the roof at wear 2 (it stood on the kept bunker cell, 2700 + 4500 pole = 7260 at
+  levels 0 and 1, while level 2 cuts that cell to 1797: the `lod-size` warning); the torn cloth lies on the apron.
+- **Ore silo**: the shed has a corrugated mono-pitch roof, not a flat black slab. **Refinery**: the plant house gets a
+  corrugated eave skirt, two roof hatches and an aerial.
+
+Gaps: the fallen dish still lies steep (a flatter pose does not fit the 2.2 m between the bunker and the footprint's
+edge); the worn paint's undercoat is one colour, not the real surface under each mark; the dE test is a texel mean, not
+a rendered pixel.

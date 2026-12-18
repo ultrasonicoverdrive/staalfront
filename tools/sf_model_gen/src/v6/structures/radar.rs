@@ -5,7 +5,7 @@
 //!
 //! The game: `unit_defs.ron` kind 5, footprint 2 x 2, no exit side. Nothing turns the dish: the engine reads only the
 //! `muzzle` and `fx_` anchors of a model and structures have no turning part, so the dish's pose is fixed in the RON.
-//! Anchors: `fx_smoke_<i>` over the hut's pipes, `fx_fire_dish` at the fallen dish, `light_door`, `light_mast`,
+//! Anchors: `fx_chimney_<i>` over the hut's pipes, `fx_fire_dish` at the fallen dish, `light_door`, `light_mast`,
 //! `light_flood_<i>`.
 //!
 //! Wear: 1 holes the hut vault, takes one stove pipe short and the mast's whips; 2 throws the dish off its pedestal onto
@@ -210,7 +210,7 @@ pub fn build(cx: &Ctx) -> Built {
             }
         }
         let (rx, rz, rr, rd, rh) = c.radome_mm;
-        let sides = [12, 8, 6][usize::from(lod.0.min(2))];
+        let sides = c.round_sides[usize::from(lod.0.min(2))];
         body.add(tube(
             [rx, bh, rz],
             [rx, bh + rd, rz],
@@ -224,7 +224,7 @@ pub fn build(cx: &Ctx) -> Built {
             [rx, bh + rd, rz],
             [rx, bh + rd + rh, rz],
             rr,
-            rr / 5,
+            rr * c.radome_tip_permille / 1000,
             sides,
             k.mat("arch_canvas"),
             PLAIN,
@@ -233,12 +233,12 @@ pub fn build(cx: &Ctx) -> Built {
     let (dxx, dzz) = c.dish_at_mm;
     let (pr, ph) = c.pedestal_mm;
     if fit {
-        let sides = [12, 8, 6][usize::from(lod.0.min(2))];
+        let sides = c.round_sides[usize::from(lod.0.min(2))];
         body.add(tube(
             [dxx, bh, dzz],
             [dxx, bh + ph, dzz],
             pr,
-            pr * 8 / 10,
+            pr * c.pedestal_tip_permille / 1000,
             sides,
             steel,
             PLAIN,
@@ -264,7 +264,10 @@ pub fn build(cx: &Ctx) -> Built {
             let (lo, hi) = super::geom::bounds(&m.tris);
             let (fx, fz) = c.fallen_dish_mm;
             let m = m.moved([fx - (lo[0] + hi[0]) / 2, apron_h - lo[1], fz - lo[2]]);
-            anchors.push(("fx_fire_dish".into(), [fx, apron_h + 300, fz + 600]));
+            anchors.push((
+                "fx_fire_dish".into(),
+                [fx, apron_h + c.fire_dish_mm.0, fz + c.fire_dish_mm.1],
+            ));
             scars.push(([dxx, bh + ph, dzz], pr * 2));
             body.add(m);
         }
@@ -396,7 +399,7 @@ pub fn build(cx: &Ctx) -> Built {
                 } else {
                     ph_ / 2
                 };
-                anchors.push((format!("fx_smoke_{i}"), [x, base + top + 300, z]));
+                anchors.push((format!("fx_chimney_{i}"), [x, base + top + 300, z]));
             }
         }
         let (rz, rl, rh, fins) = c.radiator_mm;
@@ -502,9 +505,26 @@ pub fn build(cx: &Ctx) -> Built {
     // band and tarps, the stripes on the bunker front.
     let (fx, fz) = c.flag_mm;
     let fy = if cx.bare { apron_h } else { bh };
-    let (pole, cloth) = flag_pole(&y.flag, lod, cx.wear >= 2, (k.mat("arch_timber"), team));
-    body.add(pole.moved([fx, fy, fz]));
-    let mut cands = vec![cloth.moved([fx, fy, fz])];
+    // WP11.12l-6: the flag stands on the bunker roof, so it falls with it: none at wear 2 (it stood whole over the
+    // rubble, and the coarsest level, which cuts that roof cell lower, made it pop: the `lod-size` warning).
+    let mut cands = Vec::new();
+    if cx.wear < 2 {
+        let (pole, cloth) = flag_pole(&y.flag, lod, false, (k.mat("arch_timber"), team));
+        body.add(pole.moved([fx, fy, fz]));
+        cands.push(cloth.moved([fx, fy, fz]));
+    } else {
+        // The torn flag lies on the apron in front of the bunker (x0, z0, x1, z1), the one team mark of the ruin
+        // besides the harness's fallen boards.
+        let (x0, z0, x1, z1) = c.fallen_flag_mm;
+        let yy = apron_h + c.tarp_lift_mm;
+        let mut m = Mesh::new();
+        m.face(
+            &[[x0, yy, z0], [x1, yy, z0], [x1, yy, z1], [x0, yy, z1]],
+            team,
+            [0, 1, 0],
+        );
+        cands.push(m);
+    }
     if fit {
         for &(x0, z0, x1, z1) in &c.roof_tarps_mm {
             let mut m = Mesh::new();

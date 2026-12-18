@@ -306,7 +306,7 @@ pub fn build(cx: &Ctx) -> Built {
                     PLAIN,
                 ));
                 anchors.push((
-                    format!("fx_smoke_{hi}"),
+                    format!("fx_chimney_{hi}"),
                     [xm + sx, top + ridge + above + d.smoke_mm, zm + sz],
                 ));
             }

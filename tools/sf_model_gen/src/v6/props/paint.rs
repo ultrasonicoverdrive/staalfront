@@ -224,6 +224,90 @@ pub struct PaintCfg {
     pub surfaces: Surfaces,
     /// The leaf cards (round 3): their pictures, cutoff, shade and sway ([`super::leafpaint`]).
     pub cards: Cards,
+    /// Worn team paint (WP11.12l-6): when set, a `team` texel is no longer a full mask over flat grey but a partial
+    /// one over a dirty, streaked undercoat, faded in clouds, chipped and soft at the panel's edge. Never in the props
+    /// file (props keep the full mask, byte for byte); the structures set it from `structures_v6.ron` `team.paint`.
+    #[serde(default)]
+    pub team_paint: Option<TeamPaint>,
+}
+
+/// Worn team paint (WP11.12l-6), all per mille or millimetres. The shader blends `mask = 1 - alpha` of the player
+/// colour (times the texel's brightness) over the texel, so a partial mask leaves the team colour desaturated toward
+/// the surface and carrying its dirt and shading.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TeamPaint {
+    /// The mask on a clean, unfaded spot away from the edge.
+    pub strength: i32,
+    /// The undercoat the paint lies on (sRGB), mixed into the material's grey by `carrier_mix`.
+    pub carrier: Rgb,
+    pub carrier_mix: i32,
+    /// Dirt cloud: cell and depth (darkens the texel, so the team colour too).
+    pub dirt_cell_mm: i32,
+    pub dirt_depth: i32,
+    /// Rain streaks: cell across, length down, how dark.
+    pub streak_cell_mm: i32,
+    pub streak_len_mm: i32,
+    pub streak_depth: i32,
+    /// Faded clouds: cell, noise level where fading starts, how much of the mask goes at most.
+    pub fade_cell_mm: i32,
+    pub fade_from: i32,
+    pub fade_depth: i32,
+    /// Chips: cell, noise level above which the paint is gone (mask 0).
+    pub chip_cell_mm: i32,
+    pub chip_from: i32,
+    /// The soft edge: the mask ramps up over `edge_mm` from the panel's outline, the outline jittered by noise of
+    /// `edge_jitter_mm` (a chipped, uneven edge).
+    pub edge_mm: i32,
+    pub edge_jitter_mm: i32,
+}
+
+impl TeamPaint {
+    /// Range checks.
+    ///
+    /// # Errors
+    /// Text naming the field.
+    pub fn check(&self) -> Result<(), String> {
+        let pm = |n: &str, v: i32, lo: i32| {
+            if (lo..=1000).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!("team.paint.{n} = {v}: must be {lo} to 1000"))
+            }
+        };
+        let mm = |n: &str, v: i32, lo: i32, hi: i32| {
+            if (lo..=hi).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!("team.paint.{n} = {v}: must be {lo} to {hi} mm"))
+            }
+        };
+        // Below 520 an unchipped texel would no longer count as team (alpha 128 and up), above 900 it is flat again.
+        if !(520..=900).contains(&self.strength) {
+            return Err(format!(
+                "team.paint.strength = {}: must be 520 to 900",
+                self.strength
+            ));
+        }
+        pm("carrier_mix", self.carrier_mix, 0)?;
+        pm("dirt_depth", self.dirt_depth, 0)?;
+        pm("streak_depth", self.streak_depth, 0)?;
+        pm("fade_from", self.fade_from, 0)?;
+        pm("fade_depth", self.fade_depth, 0)?;
+        pm("chip_from", self.chip_from, 500)?;
+        mm("dirt_cell_mm", self.dirt_cell_mm, 20, 20_000)?;
+        mm("streak_cell_mm", self.streak_cell_mm, 10, 5_000)?;
+        mm("streak_len_mm", self.streak_len_mm, 10, 20_000)?;
+        mm("fade_cell_mm", self.fade_cell_mm, 20, 20_000)?;
+        mm("chip_cell_mm", self.chip_cell_mm, 5, 2_000)?;
+        mm("edge_mm", self.edge_mm, 0, 400)?;
+        mm("edge_jitter_mm", self.edge_jitter_mm, 0, 400)?;
+        // A fully faded unchipped texel must still count as team on the asset checker's raster (mask above 500).
+        if self.strength * (1000 - self.fade_depth) / 1000 <= 500 {
+            return Err("team.paint: strength x (1 - fade_depth) must stay above 500".into());
+        }
+        Ok(())
+    }
 }
 
 impl PaintCfg {
@@ -355,6 +439,9 @@ pub struct Skin<'a> {
     /// model's LOD0, unless [`bake`] is given [`AoScenes`]).
     bvhs: Vec<Bvh>,
     group: Vec<Vec<usize>>,
+    /// Per level and triangle of a `team` surface: its edges no other team triangle of the level shares (the panel's
+    /// outline, for the soft edge of [`TeamPaint`]). Empty without `team_paint`.
+    outline: Vec<Vec<Vec<[P; 2]>>>,
 }
 
 impl<'a> Skin<'a> {
@@ -365,7 +452,7 @@ impl<'a> Skin<'a> {
         infos: Vec<Vec<TriInfo>>,
         ao: Option<AoScenes>,
     ) -> Self {
-        let kinds = materials
+        let kinds: Vec<Kind> = materials
             .iter()
             .map(|m| {
                 if let Some(k) = cfg.kinds.iter().find(|(n, _)| *n == m.name) {
@@ -393,6 +480,14 @@ impl<'a> Skin<'a> {
             ),
             Some(a) => (a.scenes.iter().map(|s| Bvh::build(s)).collect(), a.group),
         };
+        let outline = if cfg.team_paint.is_some() {
+            levels
+                .iter()
+                .map(|l| team_outline(l, |m| kinds[usize::from(m)] == Kind::Team))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Self {
             cfg,
             kinds,
@@ -401,6 +496,7 @@ impl<'a> Skin<'a> {
             infos,
             bvhs,
             group,
+            outline,
         }
     }
 
@@ -462,8 +558,15 @@ impl<'a> Skin<'a> {
         let c = self.surface(kind, base, pos, info.n, long_axis(&t.v));
         let ao = self.occlusion(self.group[lod][tri], pos, info.n);
         let dark = 1000 - self.cfg.ao.strength * ao / 1000;
-        let c = mul(c, dark);
-        let alpha = if kind == Kind::Team { 0 } else { 255 };
+        let mut c = mul(c, dark);
+        let mut alpha: u8 = if kind == Kind::Team { 0 } else { 255 };
+        if kind == Kind::Team
+            && let Some(tp) = &self.cfg.team_paint
+        {
+            let (rgb_, mask) = self.worn_team(tp, c, lod, tri, pos);
+            c = rgb_;
+            alpha = (255 - (255 * mask + 500) / 1000).clamp(0, 255) as u8;
+        }
         [0, 1, 2]
             .map(|k| c[k].clamp(0, 255) as u8)
             .into_iter()
@@ -471,6 +574,49 @@ impl<'a> Skin<'a> {
             .collect::<Vec<_>>()
             .try_into()
             .unwrap()
+    }
+
+    /// The texel colour and mask (per mille) of a worn team texel ([`TeamPaint`]); `c` is the grey with its AO.
+    fn worn_team(
+        &self,
+        tp: &TeamPaint,
+        c: [i32; 3],
+        lod: usize,
+        tri: usize,
+        p: P,
+    ) -> ([i32; 3], i32) {
+        let seed = self.cfg.seed.wrapping_add(0x7ea3);
+        let nz = |cell: [i32; 3], oct: u32, off: u32| fbm(p, cell, oct, seed.wrapping_add(off));
+        let sq = |v: i32| [v, v, v];
+        let mut c = mix(c, rgb(tp.carrier), tp.carrier_mix);
+        let dirt = nz(sq(tp.dirt_cell_mm), 3, 1);
+        c = mul(c, 1000 - (1023 - dirt) * tp.dirt_depth / 1023);
+        let streak = nz(
+            [tp.streak_cell_mm, tp.streak_len_mm, tp.streak_cell_mm],
+            2,
+            2,
+        );
+        c = mul(c, 1000 - eased(streak, 560, 820) * tp.streak_depth / 1000);
+        let fade = eased(
+            nz(sq(tp.fade_cell_mm), 2, 3),
+            tp.fade_from,
+            tp.fade_from + 250,
+        );
+        let mut mask = tp.strength * (1000 - fade * tp.fade_depth / 1000) / 1000;
+        if nz(sq(tp.chip_cell_mm), 2, 4) > tp.chip_from {
+            mask = 0;
+        }
+        if tp.edge_mm > 0 {
+            let jitter = (nz(sq(tp.edge_jitter_mm.max(5)), 2, 5) - 512) * tp.edge_jitter_mm / 512;
+            let d = self.outline[lod][tri]
+                .iter()
+                .map(|e| seg_dist_mm(p, e[0], e[1]))
+                .fold(i32::MAX, i32::min);
+            if d != i32::MAX {
+                mask = mask * ramp(d + jitter, 0, tp.edge_mm) / 1000;
+            }
+        }
+        (c, mask)
     }
 
     fn surface(&self, kind: Kind, base: [i32; 3], p: P, n: [i32; 3], axis: usize) -> [i32; 3] {
@@ -680,6 +826,46 @@ impl<'a> Skin<'a> {
             Kind::Team => base,
         }
     }
+}
+
+/// Per triangle of `level` whose material `is_team`: its edges no other such triangle shares (corners compared as
+/// points, in either direction). Other triangles get none.
+fn team_outline(level: &FlatLevel, is_team: impl Fn(u8) -> bool) -> Vec<Vec<[P; 2]>> {
+    use std::collections::BTreeMap;
+    let key = |a: P, b: P| if a <= b { (a, b) } else { (b, a) };
+    let mut count: BTreeMap<(P, P), u32> = BTreeMap::new();
+    for t in level.tris.iter().filter(|t| is_team(t.mat.0)) {
+        for k in 0..3 {
+            *count.entry(key(t.v[k], t.v[(k + 1) % 3])).or_default() += 1;
+        }
+    }
+    level
+        .tris
+        .iter()
+        .map(|t| {
+            if !is_team(t.mat.0) {
+                return Vec::new();
+            }
+            (0..3)
+                .map(|k| [t.v[k], t.v[(k + 1) % 3]])
+                .filter(|e| count[&key(e[0], e[1])] == 1)
+                .collect()
+        })
+        .collect()
+}
+
+/// The distance in millimetres from `p` to the segment `a`-`b`.
+fn seg_dist_mm(p: P, a: P, b: P) -> i32 {
+    let d = [0, 1, 2].map(|k| f64::from(b[k] - a[k]));
+    let w = [0, 1, 2].map(|k| f64::from(p[k] - a[k]));
+    let dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let t = if dd > 0.0 {
+        ((w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / dd).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let r = [0, 1, 2].map(|k| w[k] - t * d[k]);
+    (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt() as i32
 }
 
 /// The coordinate axis a triangle's longest edge follows most (0 x, 1 y, 2 z).

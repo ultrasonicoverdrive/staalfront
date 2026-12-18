@@ -252,15 +252,12 @@ fn the_shipped_power_plant_has_these_numbers() {
             1100,
             40,
             250,
-            (720, 300, 16),
+            (720, 300, 8),
             (180, 650, 900, 400),
             (1100, 1000, 1250)
         )
     );
-    assert_eq!(
-        p.band_patches,
-        [(15, 185), (215, 385), (415, 585), (615, 785), (815, 985)]
-    );
+    assert_eq!(p.band_patches, [(60, 260), (400, 600), (740, 940)]);
     assert_eq!(
         (p.holes_1.as_slice(), p.holes_2.as_slice()),
         (
@@ -670,27 +667,30 @@ fn the_triangles_fit_the_aims_and_the_budget() {
     assert_eq!(all, TRIS);
 }
 
+// WP11.12l-6 re-pin, measured: the power plant -4 a level (three vault band patches, not five), heavy -408 at level
+// 0 (no vault, tank 0 torn, fallen boards on two heaps a shell); the radar's heavy state -70 (no flag on the roof, the
+// torn cloth on the apron, fewer boards); the ore silo +2 (the corrugated lean-to and the gable fills for the slab).
 const TRIS: [[[usize; 3]; 5]; 3] = [
     [
-        [4381, 1686, 460],
+        [4377, 1682, 456],
         [418, 202, 82],
         [2441, 1284, 477],
-        [4447, 1682, 428],
-        [5263, 2281, 488],
+        [4443, 1678, 424],
+        [4855, 2301, 472],
     ],
     [
         [3154, 899, 393],
         [346, 202, 82],
         [1253, 669, 386],
         [3182, 897, 381],
-        [3641, 1447, 315],
+        [3571, 1411, 317],
     ],
     [
-        [2858, 796, 266],
+        [2860, 798, 268],
         [334, 250, 82],
         [1292, 664, 304],
-        [3016, 888, 266],
-        [3526, 1220, 358],
+        [3018, 890, 268],
+        [3529, 1223, 358],
     ],
 ];
 
@@ -729,27 +729,31 @@ fn the_team_share_and_panels_follow_the_rules() {
     assert_eq!(all, SHARES);
 }
 
+// WP11.12l-6 re-pin, measured: the power plant -4 finished (three vault band patches, not five) and its heavy state
+// 23 -> 16 at level 0 (the fallen boards); the radar's heavy state 22/18/13 -> 11/16/22 (the flag cloth now lies flat on
+// the apron, the boards on two heaps a shell); the ore silo -1 to -3 (its roof tarps follow the sloped roof, less
+// top-down area).
 const SHARES: [[[i32; 3]; 5]; 3] = [
     [
-        [68, 72, 60],
+        [64, 68, 56],
         [6, 6, 6],
         [28, 34, 45],
-        [40, 42, 30],
-        [23, 13, 5],
+        [35, 38, 25],
+        [16, 6, 5],
     ],
     [
         [65, 71, 77],
         [9, 9, 9],
         [40, 27, 33],
         [47, 52, 57],
-        [22, 18, 13],
+        [11, 16, 22],
     ],
     [
-        [104, 116, 121],
+        [103, 114, 118],
         [9, 9, 9],
         [22, 38, 47],
-        [103, 116, 121],
-        [44, 48, 39],
+        [103, 114, 118],
+        [44, 47, 39],
     ],
 ];
 
@@ -815,7 +819,9 @@ fn the_power_plant_breaks_the_hall_and_wears_the_yard() {
     let p = &f.c.power_plant;
     let (models, _) = painted(0);
     let (fin, heavy) = (world(&models[0], 0), world(&models[4], 0));
-    // The vault over the eave: less than half of it is left (one cell of eight keeps its roof).
+    // The vault over the eave: none of it is left (WP11.12l-6: wear 2 caves it in; before, `holes_2` took its sheets
+    // over the kept cell and its end trim stood alone there, a thin arc over the gable). What is measured over the
+    // eave in the grown box is the stacks' and pipes' (4.5 %).
     let (vf, vh) = (
         area_above(
             &fin,
@@ -831,13 +837,19 @@ fn the_power_plant_breaks_the_hall_and_wears_the_yard() {
         ),
     );
     assert!(
-        vf > 0 && vh * 2 < vf,
+        vf > 0 && vh * 10 < vf,
         "the vault is not broken: {vh} of {vf}"
     );
     let (tr, th, tl) = p.tank_mm;
     let (tx, tz) = p.tanks_mm[0];
-    let tank_top = top_in(&heavy, (tx - tr, tx + tr), (tz - tr, tz + tr)).unwrap();
-    assert!(tank_top >= tl + th, "{tank_top}");
+    // WP11.12l-6: wear 2 tears tank 0 open (`torn_tank`): standing in the finished file to over its cylinder, under
+    // its cylinder's top in the heavy one (the old `>= tl + th` held for the whole tank too).
+    assert_eq!(p.torn_tank.0, 0);
+    let box_ = ((tx - tr, tx + tr), (tz - tr, tz + tr));
+    let whole_top = top_in(&fin, box_.0, box_.1).unwrap();
+    let tank_top = top_in(&heavy, box_.0, box_.1).unwrap();
+    assert!(whole_top >= tl + th, "{whole_top}");
+    assert!(tank_top < tl + th && tank_top > tl, "{tank_top}");
     let (sx, sz) = p.stacks_mm[0];
     let r = p.stack_mm.0 * 2;
     let s_fin = top_in(&fin, (sx - r, sx + r), (sz - r, sz + r)).unwrap();
@@ -921,7 +933,8 @@ fn the_radar_breaks_the_bunker_and_throws_the_dish() {
     let over = |t: &[Tri]| top_in(t, (mx - 300, mx + 300), (mz - 300, mz + 300)).unwrap_or(0);
     let at = r.mast.height_mm * r.fold_permille / 1000;
     assert!(
-        over(&fin) >= r.mast.height_mm && over(&heavy) < at + 300,
+        // WP11.12l-6: and the stump stands (the old check held for no mast at all).
+        over(&fin) >= r.mast.height_mm && over(&heavy) < at + 300 && over(&heavy) >= at - 300,
         "{} {}",
         over(&fin),
         over(&heavy)
@@ -987,7 +1000,11 @@ fn the_heavy_files_per_level() {
     assert_eq!(all, HEAVY);
 }
 
-const HEAVY: [[i32; 3]; 3] = [[4648, 4648, 1198], [7260, 7260, 1797], [2600, 2600, 768]];
+// WP11.12l-6 re-pin, measured: the power plant 4648 -> 1920 (no vault: the old top was its kept arc), the radar 7260 ->
+// 3100 (no flag on the kept bunker cell: the cause of the old `lod-size` warning), the ore silo 2600 -> 1090 / 983 (by reading, not measured apart: the
+// shed's flat slab, kept whole over its first cell, was the old top; the lean-to roof is one sheet across the cells and
+// is cut with them).
+const HEAVY: [[i32; 3]; 3] = [[1920, 1920, 1198], [3100, 3100, 1797], [1090, 983, 768]];
 
 /// The scaffolding keeps what stands while the walls go up (`Built::standing`): the plant's tank staves and vault frames,
 /// the radar's hut frames and mast stump, the ore silo's staves; each over the harness's cut. The finished builds have
@@ -995,7 +1012,7 @@ const HEAVY: [[i32; 3]; 3] = [[4648, 4648, 1198], [7260, 7260, 1797], [2600, 260
 #[test]
 fn the_scaffolding_shows_the_standing_parts() {
     let f = fixture();
-    for (i, s) in ALL.iter().enumerate() {
+    for s in &ALL {
         assert!(
             !built(&f, s, 0, 0, true).standing.is_empty(),
             "{}",
@@ -1006,7 +1023,6 @@ fn the_scaffolding_shows_the_standing_parts() {
             "{}",
             s.record
         );
-        let _ = i;
     }
     let p = &f.c.power_plant;
     let (models, _) = painted(0);
@@ -1058,22 +1074,25 @@ fn the_anchors_are_these() {
     assert_eq!(all, ANCHORS.map(String::from));
 }
 
+// WP11.12l-6: chimneys are `fx_chimney_*` (the game's damage smoke takes the first `fx_smoke*` anchor, so a chimney
+// was the damage smoke); every damaged and heavily damaged state has its own `fx_smoke*` (the harness adds
+// `fx_smoke_scar` at the first scar when the recipe gives none) and every heavy one an `fx_fire*` (`fx_fire_break`).
 const ANCHORS: [&str; 15] = [
-    "meridian_power_plant: fx_smoke_0 fx_smoke_1 fx_steam_0 fx_steam_1 light_door light_flood_0",
-    "meridian_power_plant_foundation: fx_smoke_0 fx_smoke_1 fx_steam_0 fx_steam_1",
-    "meridian_power_plant_scaffolding: fx_smoke_0 fx_smoke_1",
-    "meridian_power_plant_damaged: fx_fire_tank_1 fx_smoke_0 fx_smoke_1 fx_steam_0 light_door light_flood_0",
-    "meridian_power_plant_heavily_damaged: fx_fire_tank_0 fx_fire_tank_1 fx_smoke_0 fx_smoke_1",
-    "meridian_radar: fx_smoke_0 fx_smoke_1 light_door light_flood_0 light_mast",
-    "meridian_radar_foundation: fx_smoke_0 fx_smoke_1",
+    "meridian_power_plant: fx_chimney_0 fx_chimney_1 fx_steam_0 fx_steam_1 light_door light_flood_0",
+    "meridian_power_plant_foundation: fx_chimney_0 fx_chimney_1 fx_steam_0 fx_steam_1",
+    "meridian_power_plant_scaffolding: fx_chimney_0 fx_chimney_1",
+    "meridian_power_plant_damaged: fx_chimney_0 fx_chimney_1 fx_fire_tank_1 fx_smoke_scar fx_steam_0 light_door light_flood_0",
+    "meridian_power_plant_heavily_damaged: fx_chimney_0 fx_chimney_1 fx_fire_tank_0 fx_fire_tank_1 fx_smoke_scar",
+    "meridian_radar: fx_chimney_0 fx_chimney_1 light_door light_flood_0 light_mast",
+    "meridian_radar_foundation: fx_chimney_0 fx_chimney_1",
     "meridian_radar_scaffolding: ",
-    "meridian_radar_damaged: fx_smoke_0 fx_smoke_1 light_door light_flood_0 light_mast",
-    "meridian_radar_heavily_damaged: fx_fire_dish",
+    "meridian_radar_damaged: fx_chimney_0 fx_chimney_1 fx_smoke_scar light_door light_flood_0 light_mast",
+    "meridian_radar_heavily_damaged: fx_fire_dish fx_smoke_scar",
     "meridian_ore_silo: fx_dust_chute light_flood_0 light_shed",
     "meridian_ore_silo_foundation: fx_dust_chute",
     "meridian_ore_silo_scaffolding: ",
-    "meridian_ore_silo_damaged: fx_dust_chute light_flood_0 light_shed",
-    "meridian_ore_silo_heavily_damaged: fx_dust_chute fx_smoke_silo_1",
+    "meridian_ore_silo_damaged: fx_dust_chute fx_smoke_scar light_flood_0 light_shed",
+    "meridian_ore_silo_heavily_damaged: fx_dust_chute fx_fire_break fx_smoke_silo_1",
 ];
 
 /// The rubble of the broken volumes is in their walls' materials.
@@ -1134,7 +1153,11 @@ fn the_engine_loads_the_files_and_the_checker_lists_its_warnings() {
     assert_eq!(rules, WARNINGS.map(String::from).to_vec());
 }
 
-const WARNINGS: [&str; 56] = [
+// WP11.12l-6: the worn paint's chips and soft edges (alpha 128 and up) are not team texels to the checker, so the
+// finished power plant and radar and the radar's damaged state fall under its 5 % top-down share on one more level;
+// the radar's heavy `lod-size` is gone (no flag on the kept roof cell).
+const WARNINGS: [&str; 58] = [
+    "meridian_power_plant team-mask-top",
     "meridian_power_plant team-mask",
     "meridian_power_plant_foundation team-mask-top",
     "meridian_power_plant_foundation team-mask-top",
@@ -1152,6 +1175,7 @@ const WARNINGS: [&str; 56] = [
     "meridian_power_plant_heavily_damaged team-mask-top",
     "meridian_power_plant_heavily_damaged team-mask-top",
     "meridian_power_plant_heavily_damaged team-mask",
+    "meridian_radar team-mask-top",
     "meridian_radar team-mask",
     "meridian_radar_foundation team-mask-top",
     "meridian_radar_foundation team-mask-top",
@@ -1163,12 +1187,12 @@ const WARNINGS: [&str; 56] = [
     "meridian_radar_scaffolding team-mask",
     "meridian_radar_damaged team-mask-top",
     "meridian_radar_damaged team-mask-top",
+    "meridian_radar_damaged team-mask-top",
     "meridian_radar_damaged team-mask",
     "meridian_radar_heavily_damaged team-mask-top",
     "meridian_radar_heavily_damaged team-mask-top",
     "meridian_radar_heavily_damaged team-mask-top",
     "meridian_radar_heavily_damaged team-mask",
-    "meridian_radar_heavily_damaged lod-size",
     "meridian_ore_silo team-mask",
     "meridian_ore_silo ground",
     "meridian_ore_silo ground",
@@ -1226,24 +1250,24 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
 }
 
 const PINS: [&str; 18] = [
-    "meridian_power_plant.glb 983232 0x1c18f1ffc29d2770",
-    "meridian_power_plant_foundation.glb 109144 0xa203f7311afb2eeb",
-    "meridian_power_plant_scaffolding.glb 633888 0x12b2245455468de6",
-    "meridian_power_plant_damaged.glb 987784 0x3a80a01cafd9838c",
-    "meridian_power_plant_heavily_damaged.glb 1208776 0x62894e52d56ae7a1",
-    "meridian_power_plant_basecolor.png 2957335 0x08fd305b7a6124cc",
-    "meridian_radar.glb 670892 0x588ea789023a6a97",
-    "meridian_radar_foundation.glb 97980 0x854f42cd63b5ef6c",
-    "meridian_radar_scaffolding.glb 349396 0xc9a99c74dbc5370a",
-    "meridian_radar_damaged.glb 673040 0x5e3f3e7eec0a4cfd",
-    "meridian_radar_heavily_damaged.glb 813880 0x3f1722d0031fe0c9",
-    "meridian_radar_basecolor.png 2914237 0x4fda76e32cc782b2",
-    "meridian_ore_silo.glb 591672 0xe5d34d2d80e55a10",
-    "meridian_ore_silo_foundation.glb 103268 0x76a7e66b4f87f2a8",
-    "meridian_ore_silo_scaffolding.glb 342196 0x2edb437484cf33a3",
-    "meridian_ore_silo_damaged.glb 629212 0x4c7b714c9cbde2bf",
-    "meridian_ore_silo_heavily_damaged.glb 769216 0x1b1392e4e9d81468",
-    "meridian_ore_silo_basecolor.png 2863746 0xaac2d22cc9588edc",
+    "meridian_power_plant.glb 981444 0xb1ec2a961bd4a75c",
+    "meridian_power_plant_foundation.glb 109156 0x28d8126f9a4bed3b",
+    "meridian_power_plant_scaffolding.glb 633900 0xfb09b0593d24eb29",
+    "meridian_power_plant_damaged.glb 986176 0x6b35f64ce11f7eb7",
+    "meridian_power_plant_heavily_damaged.glb 1148360 0xbe88b006e3e5dbf5",
+    "meridian_power_plant_basecolor.png 3002304 0xf265ebb2dd0c1e7d",
+    "meridian_radar.glb 670904 0xe5219d7530b8dff6",
+    "meridian_radar_foundation.glb 97992 0x312a6c404b6cb0d8",
+    "meridian_radar_scaffolding.glb 349396 0xe63cd2e5d6c468ac",
+    "meridian_radar_damaged.glb 673232 0xaf94db833d959f99",
+    "meridian_radar_heavily_damaged.glb 798460 0x9bc023271e771777",
+    "meridian_radar_basecolor.png 2989983 0xf923234026351a32",
+    "meridian_ore_silo.glb 592572 0xf4e53e8df21bd626",
+    "meridian_ore_silo_foundation.glb 103268 0x560dc19c862c4865",
+    "meridian_ore_silo_scaffolding.glb 342196 0xc98f598a18f08fab",
+    "meridian_ore_silo_damaged.glb 630296 0x6c09b7a3448b86ac",
+    "meridian_ore_silo_heavily_damaged.glb 770304 0xbf5d92fd4d15b289",
+    "meridian_ore_silo_basecolor.png 2990715 0xe4f3b2f10f1ac2b9",
 ];
 
 /// The small numbers that moved out of the factory's, barracks' and refinery's Rust into RON (sweep #252 D4, sweep #255):
@@ -1379,4 +1403,161 @@ fn the_detail_blocks_hold_the_old_literals() {
             1250
         )
     );
+}
+
+/// WP11.12l-6 (M3): the team pieces sit on the pieces that carry them. The share pin cannot see this: `team_share`
+/// counts only what faces up (an upright band adds 0), so a ring band moved off its tank kept the share. Per structure
+/// the finished file's level 0 has team triangles (every corner) inside the box of each carrier: the power plant's
+/// tanks (their ring bands) and barriers (their stripes), the radar's bunker front (its stripes), the ore silo's silos
+/// (their cone rings).
+#[test]
+fn the_team_pieces_sit_on_their_carriers() {
+    let f = fixture();
+    let team = f.pal.team();
+    let in_box = |tris: &[Tri], lo: [i32; 3], hi: [i32; 3]| {
+        tris.iter()
+            .filter(|t| t.mat == team)
+            .filter(|t| {
+                t.v.iter()
+                    .all(|p| (0..3).all(|k| p[k] >= lo[k] && p[k] <= hi[k]))
+            })
+            .count()
+    };
+    let slack = 200;
+    let mut carriers: Vec<(usize, String, [i32; 3], [i32; 3])> = Vec::new();
+    let p = &f.c.power_plant;
+    let (tr, th, tl) = p.tank_mm;
+    for (i, &(x, z)) in p.tanks_mm.iter().enumerate() {
+        let r = tr + slack;
+        carriers.push((
+            0,
+            format!("power_plant tank {i}"),
+            [x - r, tl, z - r],
+            [x + r, tl + th, z + r],
+        ));
+    }
+    for (i, &(x0, z0, x1, z1)) in p.barriers_mm.iter().enumerate() {
+        carriers.push((
+            0,
+            format!("power_plant barrier {i}"),
+            [x0 - slack, 0, z0 - slack],
+            [x1 + slack, 2000, z1 + slack],
+        ));
+    }
+    let r = &f.c.radar;
+    carriers.push((
+        1,
+        "radar bunker front".into(),
+        [r.bunker_x_mm.0, 0, r.bunker_z_mm.1 - slack],
+        [r.bunker_x_mm.1, r.bunker_h_mm, r.bunker_z_mm.1 + slack],
+    ));
+    let o = &f.c.ore_silo;
+    let (sr, sh, sl, sc) = o.silo_mm;
+    for (i, &(x, z)) in o.silos_mm.iter().enumerate() {
+        let r = sr + sr / 10 + slack;
+        carriers.push((
+            2,
+            format!("ore_silo silo {i}"),
+            [x - r, sl, z - r],
+            [x + r, sl + sh + sc, z + r],
+        ));
+    }
+    for (s, name, lo, hi) in &carriers {
+        let tris = world(&painted(*s).0[0], 0);
+        assert!(
+            in_box(&tris, *lo, *hi) > 0,
+            "{name}: no team triangle on it"
+        );
+    }
+}
+
+/// WP11.12l-6: the numbers this round moved into RON or added, as literals, and each one checked on load (a bad value is
+/// refused with its field named).
+#[test]
+fn the_l6_numbers_are_these_and_checked() {
+    let c = Config::shipped();
+    let (p, r, o, rf) = (&c.power_plant, &c.radar, &c.ore_silo, &c.refinery);
+    assert_eq!(
+        (
+            p.insulator_tip_permille,
+            p.fin_span_permille,
+            p.tank_anchor_mm,
+            p.torn_tank
+        ),
+        (700, (100, 900), (600, 200, 300), (0, 550))
+    );
+    assert_eq!(
+        (
+            r.round_sides,
+            r.radome_tip_permille,
+            r.pedestal_tip_permille,
+            r.fallen_flag_mm,
+            r.fire_dish_mm
+        ),
+        ([12, 8, 6], 200, 800, (900, 2500, 1600, 3100), (300, 600))
+    );
+    assert_eq!(
+        (o.shed_roof_mm, o.anchor_mm),
+        ((250, 500), (600, 300, 400, 400, 200))
+    );
+    assert_eq!(
+        (rf.cornice_mm, rf.hatches_mm.as_slice(), rf.antenna_mm),
+        (
+            (350, 600),
+            &[(1700, -2800, 900, 700, 350), (4700, -2900, 700, 700, 300)][..],
+            (1300, -6900, 2600, 40)
+        )
+    );
+    for (from, to, field) in [
+        (
+            "torn_tank: (0, 550)",
+            "torn_tank: (5, 550)",
+            "power_plant.torn_tank.0",
+        ),
+        (
+            "insulator_tip_permille: 700",
+            "insulator_tip_permille: 5000",
+            "power_plant.insulator_tip_permille",
+        ),
+        (
+            "round_sides: (12, 8, 6)",
+            "round_sides: (12, 8, 1)",
+            "radar.round_sides[2]",
+        ),
+        (
+            "fallen_flag_mm: (900, 2500, 1600, 3100)",
+            "fallen_flag_mm: (900, 2500, 9000, 3100)",
+            "radar.fallen_flag_mm.2",
+        ),
+        (
+            "shed_roof_mm: (250, 500)",
+            "shed_roof_mm: (250, 9000)",
+            "ore_silo.shed_roof_mm.1",
+        ),
+        (
+            "anchor_mm: (600, 300, 400, 400, 200)",
+            "anchor_mm: (600, 300, 400, 400, -5)",
+            "ore_silo.anchor_mm.4",
+        ),
+        (
+            "cornice_mm: (350, 600)",
+            "cornice_mm: (350, 4000)",
+            "refinery.cornice_mm.1",
+        ),
+        (
+            "antenna_mm: (1300, -6900, 2600, 40)",
+            "antenna_mm: (1300, -6900, 2600, 0)",
+            "refinery.antenna_mm.3",
+        ),
+        (
+            "hut_tarps: [(-800, 200, 450)",
+            "hut_tarps: [(-800, 200, 1500)",
+            "radar.hut_tarps[0].2",
+        ),
+    ] {
+        assert!(RON.contains(from), "{from}");
+        let bad = RON.replacen(from, to, 1);
+        let err = Config::parse(&bad).expect_err(to);
+        assert!(err.contains(field), "{to}: {err}");
+    }
 }

@@ -19,7 +19,7 @@
 use crate::kit::{Mesh, P, PLAIN};
 use crate::v6::kit::architecture::{Opening, OpeningKind, WallSpec, wall};
 use crate::v6::kit::props::{barrel_pile, camo_net, crate_pile, floodlight_pole, sagging_sheet};
-use crate::v6::props::geo::block;
+use crate::v6::props::geo::{block, tube};
 
 use super::construction_center::lean_to;
 use super::pieces::tank;
@@ -144,6 +144,74 @@ pub fn build(cx: &Ctx) -> Built {
             ] {
                 body.add(block(lo, hi, plaster, PLAIN));
             }
+            // The eave skirt: four sloping corrugated sheets out and down from the roof edge, both faces.
+            let (ov, drop) = c.cornice_mm;
+            let (yt, yl) = (roof_top, roof_top - drop);
+            let skirts = [
+                (
+                    [
+                        [hx0, yt, hz1],
+                        [hx1, yt, hz1],
+                        [hx1 + ov, yl, hz1 + ov],
+                        [hx0 - ov, yl, hz1 + ov],
+                    ],
+                    [0, ov, drop],
+                ),
+                (
+                    [
+                        [hx1, yt, hz0],
+                        [hx0, yt, hz0],
+                        [hx0 - ov, yl, hz0 - ov],
+                        [hx1 + ov, yl, hz0 - ov],
+                    ],
+                    [0, ov, -drop],
+                ),
+                (
+                    [
+                        [hx1, yt, hz1],
+                        [hx1, yt, hz0],
+                        [hx1 + ov, yl, hz0 - ov],
+                        [hx1 + ov, yl, hz1 + ov],
+                    ],
+                    [drop, ov, 0],
+                ),
+                (
+                    [
+                        [hx0, yt, hz0],
+                        [hx0, yt, hz1],
+                        [hx0 - ov, yl, hz1 + ov],
+                        [hx0 - ov, yl, hz0 - ov],
+                    ],
+                    [-drop, ov, 0],
+                ),
+            ];
+            // Not at wear 2: the break takes the roof edge (and the heavy state's level 1 is at the budget).
+            for (q, n) in skirts.into_iter().filter(|_| cx.wear < 2) {
+                body.face(&q, corr, n.map(i64::from));
+                body.face(&[q[3], q[2], q[1], q[0]], corr, n.map(|v| -i64::from(v)));
+            }
+            for &(x, z, w, dd, h) in &c.hatches_mm {
+                if cx.wear < 2 {
+                    body.add(block(
+                        [x - w / 2, roof_top, z - dd / 2],
+                        [x + w / 2, roof_top + h, z + dd / 2],
+                        dark,
+                        PLAIN,
+                    ));
+                }
+            }
+            let (ax, az, ah, ar) = c.antenna_mm;
+            if cx.wear < 2 && lod.0 == 0 {
+                body.add(tube(
+                    [ax, roof_top, az],
+                    [ax, roof_top + ah, az],
+                    ar,
+                    ar * 4 / 10,
+                    4,
+                    steel,
+                    PLAIN,
+                ));
+            }
             let (fx, fz, fs, fh) = c.fan_mm;
             if cx.wear < 2 {
                 body.add(block(
@@ -172,7 +240,7 @@ pub fn build(cx: &Ctx) -> Built {
                 .moved([x, roof_top, z]),
             );
             anchors.push((
-                format!("fx_smoke_{i}"),
+                format!("fx_chimney_{i}"),
                 [x, roof_top + sh + d.smoke_mm.0, z],
             ));
         }

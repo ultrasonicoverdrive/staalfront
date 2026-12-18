@@ -9,6 +9,7 @@
 use sf_model_gen::kit::{Lod, Mesh, Model, PLAIN, Tri};
 use sf_model_gen::v6::kit::arch_config::ArchConfig;
 use sf_model_gen::v6::props::geo::block;
+use sf_model_gen::v6::props::paint::TeamPaint;
 use sf_model_gen::v6::structures::config::{Foundation, Record, States, TeamRules};
 use sf_model_gen::v6::structures::geom::{
     Plane, Spot, bounds, clip_capped, panel_width, roof_level, shade_of, team_panels, team_share,
@@ -76,7 +77,25 @@ fn the_shipped_file_has_these_numbers() {
         TeamRules {
             band_permille: (50, 150),
             floor_permille: 2,
-            panel_cap_mm: 1200
+            panel_cap_mm: 1200,
+            // WP11.12l-6: worn, partial, soft-edged team paint.
+            paint: TeamPaint {
+                strength: 780,
+                carrier: [128, 120, 100],
+                carrier_mix: 450,
+                dirt_cell_mm: 900,
+                dirt_depth: 300,
+                streak_cell_mm: 90,
+                streak_len_mm: 1400,
+                streak_depth: 260,
+                fade_cell_mm: 1100,
+                fade_from: 420,
+                fade_depth: 150,
+                chip_cell_mm: 70,
+                chip_from: 760,
+                edge_mm: 45,
+                edge_jitter_mm: 30,
+            },
         }
     );
     let rec = |kind, id: &str, cells, aim, foundation, tris| Record {
@@ -581,10 +600,15 @@ fn the_team_mask_is_painted_where_the_team_is() {
     let models = derive_all(&setup(&f));
     let a = paint_set(&models[..1], &[Vec::new()], &f.c, 256);
     let img = image_rgba(&a.png);
-    let masked = img.chunks(4).filter(|p| p[3] == 0).count();
+    // WP11.12l-6: the team texels are a partial mask now (worn paint, `team.paint`): alpha under 128 counts as team
+    // (sf_render's TEAM_ALPHA_BELOW), the soft edge and chips lie between.
+    let masked = img.chunks(4).filter(|p| p[3] < 128).count();
     let share = masked * 1000 / (img.len() / 4);
     assert!(share > 0, "no team mask texel");
-    assert!(img.chunks(4).all(|p| p[3] == 0 || p[3] == 255));
+    assert!(
+        img.chunks(4).all(|p| p[3] > 0),
+        "no texel is a full mask any more"
+    );
 }
 
 fn image_rgba(png: &[u8]) -> Vec<u8> {
@@ -827,4 +851,200 @@ fn the_site_numbers_are_these() {
             (700, 40, 700, 450, 300)
         )
     );
+}
+
+/// WP11.12l-6: the worn team paint is checked on load: a strength that would leave a faded texel outside the asset
+/// checker's team count (mask 500 and below), or a flat full mask, is refused.
+#[test]
+fn the_team_paint_is_checked_on_load() {
+    for (from, to) in [
+        ("            strength: 780,", "            strength: 950,"),
+        ("            strength: 780,", "            strength: 560,"),
+        ("            chip_from: 760,", "            chip_from: 300,"),
+        ("            edge_mm: 45,", "            edge_mm: 900,"),
+    ] {
+        assert!(RON.contains(from));
+        let bad = RON.replacen(from, to, 1);
+        let err = Config::parse(&bad).expect_err(to);
+        assert!(err.contains("team.paint"), "{to}: {err}");
+    }
+}
+
+/// The seven Meridian structures whose shared image the team tests read (WP11.12l-6).
+const MERIDIAN: [&str; 7] = [
+    "construction_center",
+    "refinery",
+    "barracks",
+    "vehicle_factory",
+    "power_plant",
+    "radar",
+    "ore_silo",
+];
+
+/// The shipped image of a structure: (width, RGBA).
+fn shipped_png(stem: &str) -> (u32, Vec<u8>) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../assets/set_v6/meridian_{stem}_basecolor.png"));
+    let file = std::fs::File::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut r = png::Decoder::new(std::io::BufReader::new(file))
+        .read_info()
+        .unwrap();
+    let mut buf = vec![0; r.output_buffer_size().unwrap()];
+    let info = r.next_frame(&mut buf).unwrap();
+    assert_eq!(info.color_type, png::ColorType::Rgba, "{stem}");
+    buf.truncate(info.buffer_size());
+    (info.width, buf)
+}
+
+fn lin(c: u8) -> f64 {
+    let c = f64::from(c) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// CIE Lab (D65) of a linear RGB colour.
+fn lab(c: [f64; 3]) -> [f64; 3] {
+    let x = (0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047;
+    let y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let z = (0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883;
+    let f = |t: f64| {
+        if t > 0.008856 {
+            t.cbrt()
+        } else {
+            7.787 * t + 16.0 / 116.0
+        }
+    };
+    [
+        116.0 * f(y) - 16.0,
+        500.0 * (f(x) - f(y)),
+        200.0 * (f(y) - f(z)),
+    ]
+}
+
+/// The player colours of the game: the standard set (`units.ron`) and the colour-blind set, as sRGB.
+fn player_sets() -> Vec<Vec<[u8; 3]>> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/config");
+    let grab = |file: &str, from: &str, to: &str| -> Vec<[u8; 3]> {
+        let text = std::fs::read_to_string(root.join(file)).unwrap();
+        let a = text.find(from).unwrap();
+        let b = a + text[a..].find(to).unwrap();
+        text[a..b]
+            .split("srgb: (")
+            .skip(1)
+            .map(|s| {
+                let v: Vec<u8> = s
+                    .split(')')
+                    .next()
+                    .unwrap()
+                    .split(',')
+                    .map(|n| n.trim().parse().unwrap())
+                    .collect();
+                [v[0], v[1], v[2]]
+            })
+            .collect()
+    };
+    let sets = vec![
+        grab("units.ron", "palette: [", "shapes:"),
+        grab("palette_colour_blind.ron", "players: [", "minimap:"),
+    ];
+    assert!(sets.iter().all(|s| s.len() == 4), "{sets:?}");
+    sets
+}
+
+/// The smallest difference two player colours may have on a structure (CIE76; 2.3 is a just noticeable difference,
+/// above 10 two colours read as different at a glance).
+const DE_MIN: f64 = 12.0;
+
+/// WP11.12l-6, the M3 of team identification: on every Meridian structure every pair of player colours (both sets of
+/// the game) stays at least `DE_MIN` (12 dE, CIE76) apart. Measured as the game zoom sees a mark: the mean of the shader's
+/// blend `mix(texel, mute(player) x luma(texel), mask)` over the team texels of the shipped image (a pixel at zoom 12
+/// covers several texels of a mark), with the world's mute of the team colour at its strongest (saturation 0.9,
+/// value 0.95 in `light_look.ron`). Lighting multiplies both colours alike and is left out.
+#[test]
+fn every_pair_of_team_colours_stays_apart_on_every_structure() {
+    let mute = |c: [f64; 3]| {
+        let l = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        c.map(|v| (l + (v - l) * 0.9) * 0.95)
+    };
+    let mut worst = f64::MAX;
+    for stem in MERIDIAN {
+        let (_, rgba) = shipped_png(stem);
+        let team: Vec<([f64; 3], f64)> = rgba
+            .chunks_exact(4)
+            .filter(|p| p[3] < 128)
+            .map(|p| {
+                (
+                    [lin(p[0]), lin(p[1]), lin(p[2])],
+                    1.0 - f64::from(p[3]) / 255.0,
+                )
+            })
+            .collect();
+        assert!(team.len() > 1000, "{stem}: {} team texels", team.len());
+        for set in player_sets() {
+            let seen: Vec<[f64; 3]> = set
+                .iter()
+                .map(|&pc| {
+                    let pl = mute(pc.map(lin));
+                    let mut acc = [0.0; 3];
+                    for (t, m) in &team {
+                        let shade = 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2];
+                        for k in 0..3 {
+                            acc[k] += t[k] * (1.0 - m) + pl[k] * shade * m;
+                        }
+                    }
+                    lab(acc.map(|v| v / team.len() as f64))
+                })
+                .collect();
+            for i in 0..seen.len() {
+                for j in i + 1..seen.len() {
+                    let d = (0..3)
+                        .map(|k| (seen[i][k] - seen[j][k]).powi(2))
+                        .sum::<f64>()
+                        .sqrt();
+                    if d < worst {
+                        worst = d;
+                        eprintln!("{stem}: {:?} vs {:?}: {d:.1} dE", set[i], set[j]);
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        worst >= DE_MIN,
+        "the closest pair of team colours is only {worst:.1} dE apart"
+    );
+}
+
+/// WP11.12l-6: the team marks of the structures are muted. Over the team texels of every Meridian image the mean
+/// mask lies between 550 and 800 per mille (the old flat mask was 1000 everywhere: a saturated rectangle), some texels
+/// are chipped through to the undercoat or soft at the edge (mask under 500), and the texels under the paint are not
+/// one flat grey (the spread of their brightness, dirt and streaks, is at least 8 levels).
+#[test]
+fn the_team_marks_are_muted_worn_and_soft_edged() {
+    for stem in MERIDIAN {
+        let (_, rgba) = shipped_png(stem);
+        let px: Vec<&[u8]> = rgba.chunks_exact(4).filter(|p| p[3] < 255).collect();
+        let masks: Vec<i64> = px
+            .iter()
+            .map(|p| 1000 - i64::from(p[3]) * 1000 / 255)
+            .collect();
+        let mean = masks.iter().sum::<i64>() / masks.len() as i64;
+        assert!((550..=800).contains(&mean), "{stem}: mean team mask {mean}");
+        let worn = masks.iter().filter(|&&m| m < 500).count() * 1000 / masks.len();
+        assert!(
+            worn >= 20,
+            "{stem}: only {worn} per mille of team texels chipped or soft"
+        );
+        let mut g: Vec<i32> = px
+            .iter()
+            .filter(|p| p[3] < 128)
+            .map(|p| i32::from(p[1]))
+            .collect();
+        g.sort_unstable();
+        let spread = g[g.len() * 9 / 10] - g[g.len() / 10];
+        assert!(spread >= 8, "{stem}: team texels flat (spread {spread})");
+    }
 }

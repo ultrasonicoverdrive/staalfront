@@ -27,6 +27,8 @@ pub struct TeamRules {
     /// Every other state keeps at least this much (a marker) and at most the band's top.
     pub floor_permille: i32,
     pub panel_cap_mm: i32,
+    /// How the team colour is painted: worn, partial, soft-edged (WP11.12l-6, the props painter's [`TeamPaint`]).
+    pub paint: crate::v6::props::paint::TeamPaint,
 }
 
 /// How a foundation is laid.
@@ -719,6 +721,11 @@ pub struct Refinery {
     pub stacks_mm: Vec<(i32, i32)>,
     pub stack_mm: (i32, i32),
     pub fan_mm: (i32, i32, i32, i32),
+    /// The roof furniture of the plant house (WP11.12l-6): eave skirt (overhang, drop), hatches (x, z, width, depth,
+    /// height), the aerial (x, z, height, foot radius; the tip is 4/10 of it).
+    pub cornice_mm: (i32, i32),
+    pub hatches_mm: Vec<(i32, i32, i32, i32, i32)>,
+    pub antenna_mm: (i32, i32, i32, i32),
     /// The lean-to on the house front: x range, z range (from the wall), height at the wall and at the front.
     pub lean_to_mm: ((i32, i32), (i32, i32), (i32, i32)),
     /// The crusher (x, z); the conveyor from (x, y, z) low at the crusher to (x, y, z) high at the silos.
@@ -829,6 +836,9 @@ pub struct PowerPlant {
     pub tanks_mm: Vec<(i32, i32)>,
     pub tank_mm: (i32, i32, i32),
     pub holed_1: Vec<usize>,
+    /// Wear 2 tears this tank open (WP11.12l-6): only `torn_tank.1` per mille of its cylinder stands, rim jagged; the
+    /// other is holed.
+    pub torn_tank: (usize, i32),
     /// The brick stacks (x, z), radius and height; wear 1 takes `stack_loss_mm` off the second; wear 2 breaks the first
     /// at `stack_break_mm`, its top lying `stack_fall` sixty-fourths of a turn from `+x`.
     pub stacks_mm: Vec<(i32, i32)>,
@@ -851,6 +861,12 @@ pub struct PowerPlant {
     pub fins: i32,
     pub fin_mm: (i32, i32),
     pub insulator_mm: (i32, i32, i32),
+    /// WP11.12l-6 (literals to RON): the insulator's tip radius per mille of its foot, the fins' span over the tank
+    /// height (from, to per mille), and a holed tank's hole height (per mille of the tank), its fire anchor's distance
+    /// out of the wall and a whole tank's steam anchor over its dome (mm).
+    pub insulator_tip_permille: i32,
+    pub fin_span_permille: (i32, i32),
+    pub tank_anchor_mm: (i32, i32, i32),
     pub drum_mm: (i32, i32),
     /// Concrete barrier runs (x0, z0, x1, z1) and their height; the wires (from, to; x, y, z) from the pylon's arms.
     pub barriers_mm: Vec<(i32, i32, i32, i32)>,
@@ -897,6 +913,15 @@ pub struct PowerPlant {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Radar {
+    /// WP11.12l-6 (literals to RON): sides of the round parts (pedestal, radome) per level, the radome's tip and the
+    /// pedestal's top radius per mille of their foot.
+    pub round_sides: [u32; 3],
+    /// Where the torn flag lies at wear 2 (x0, z0, x1, z1 on the apron; WP11.12l-6: the flag falls with the roof).
+    pub fallen_flag_mm: (i32, i32, i32, i32),
+    /// The fire anchor over the fallen dish: height over the apron, offset along z.
+    pub fire_dish_mm: (i32, i32),
+    pub radome_tip_permille: i32,
+    pub pedestal_tip_permille: i32,
     /// The bunker: x range, z range, height, the chamfer of its roof edge, the buttresses at its corners (side, height),
     /// the firing slits (x from the middle of the front, width; y range), the slit hoods (depth, height).
     pub bunker_x_mm: (i32, i32),
@@ -999,6 +1024,11 @@ pub struct OreSilo {
     pub shed_h_mm: i32,
     pub wall_mm: i32,
     pub roof_mm: i32,
+    /// The shed's mono-pitch corrugated roof (WP11.12l-6): overhang all round, rise from the front to the back.
+    pub shed_roof_mm: (i32, i32),
+    /// WP11.12l-6 (literals to RON): anchor offsets: smoke over a torn silo's rim, the shed lamp over the opening and
+    /// out of the wall, dust over the chute's foot, the floodlight lamp over its pole.
+    pub anchor_mm: (i32, i32, i32, i32, i32),
     pub opening_mm: (i32, i32),
     pub roof_level_mm: i32,
     pub chute_mm: ((i32, i32, i32), (i32, i32, i32)),
@@ -1175,6 +1205,9 @@ impl Config {
     pub fn parse(text: &str) -> Result<Self, String> {
         let c: Config = ron::from_str(text).map_err(|e| e.to_string())?;
         let mut e = Vec::new();
+        if let Err(m) = c.team.paint.check() {
+            e.push(m);
+        }
         let mut within = |name: &str, v: i64, lo: i64, hi: i64| {
             if !(lo..=hi).contains(&v) {
                 e.push(format!("{name} = {v}: want {lo} to {hi}"));
@@ -1966,6 +1999,17 @@ fn check_l4(c: &Config) -> Vec<String> {
     within("refinery.roof_level_mm", r.roof_level_mm.into(), 2000, 9000);
     within("refinery.torn_permille", r.torn_permille.into(), 200, 900);
     within("refinery.bend_permille", r.bend_permille.into(), 100, 900);
+    // WP11.12l-6: the plant house roof furniture.
+    within("refinery.cornice_mm.0", r.cornice_mm.0.into(), 0, 800);
+    within(
+        "refinery.cornice_mm.1",
+        r.cornice_mm.1.into(),
+        0,
+        i64::from(r.eave_mm) / 4,
+    );
+    within("refinery.hatches_mm count", r.hatches_mm.len() as i64, 0, 4);
+    within("refinery.antenna_mm.2", r.antenna_mm.2.into(), 0, 5000);
+    within("refinery.antenna_mm.3", r.antenna_mm.3.into(), 10, 200);
     within(
         "refinery.hopper_roof_permille",
         r.hopper_roof_permille.into(),
@@ -2134,6 +2178,49 @@ fn check_l5(c: &Config) -> Vec<String> {
         300,
         cap,
     );
+    within(
+        "power_plant.insulator_tip_permille",
+        p.insulator_tip_permille.into(),
+        100,
+        1000,
+    );
+    within(
+        "power_plant.fin_span_permille.0",
+        p.fin_span_permille.0.into(),
+        0,
+        500,
+    );
+    within(
+        "power_plant.fin_span_permille.1",
+        p.fin_span_permille.1.into(),
+        i64::from(p.fin_span_permille.0) + 100,
+        1000,
+    );
+    within(
+        "power_plant.tank_anchor_mm.0",
+        p.tank_anchor_mm.0.into(),
+        100,
+        900,
+    );
+    within(
+        "power_plant.tank_anchor_mm.1",
+        p.tank_anchor_mm.1.into(),
+        0,
+        1000,
+    );
+    within(
+        "power_plant.tank_anchor_mm.2",
+        p.tank_anchor_mm.2.into(),
+        0,
+        2000,
+    );
+    within(
+        "power_plant.torn_tank.0",
+        p.torn_tank.0 as i64,
+        0,
+        p.tanks_mm.len() as i64 - 1,
+    );
+    within("power_plant.torn_tank.1", p.torn_tank.1.into(), 200, 900);
     for (i, h) in p.holed_1.iter().enumerate() {
         within(
             &format!("power_plant.holed_1[{i}]"),
@@ -2206,6 +2293,52 @@ fn check_l5(c: &Config) -> Vec<String> {
     within("radar.tarp_lift_mm", r.tarp_lift_mm.into(), 5, 200);
     within("radar.team_band_mm", r.team_band_mm.into(), 50, cap);
     within("radar.tarp_mm", r.tarp_mm.into(), 200, cap);
+    // WP11.12l-6: the hut tarps are team pieces: on the vault (arc range inside it, z inside the hut).
+    for (i, &(tz, u0, u1)) in r.hut_tarps.iter().enumerate() {
+        within(&format!("radar.hut_tarps[{i}].1"), u0.into(), 0, 999);
+        within(
+            &format!("radar.hut_tarps[{i}].2"),
+            u1.into(),
+            i64::from(u0) + 1,
+            1000,
+        );
+        within(
+            &format!("radar.hut_tarps[{i}].0"),
+            tz.into(),
+            r.hut_z_mm.0.into(),
+            i64::from(r.hut_z_mm.1 - r.tarp_mm),
+        );
+    }
+    for (i, &n) in r.round_sides.iter().enumerate() {
+        within(&format!("radar.round_sides[{i}]"), n.into(), 3, 32);
+    }
+    let (fx0, fz0, fx1, fz1) = r.fallen_flag_mm;
+    within(
+        "radar.fallen_flag_mm.2",
+        fx1.into(),
+        i64::from(fx0) + 100,
+        i64::from(fx0) + cap,
+    );
+    within(
+        "radar.fallen_flag_mm.3",
+        fz1.into(),
+        i64::from(fz0) + 100,
+        i64::from(fz0) + cap,
+    );
+    within("radar.fire_dish_mm.0", r.fire_dish_mm.0.into(), 0, 3000);
+    within("radar.fire_dish_mm.1", r.fire_dish_mm.1.into(), -3000, 3000);
+    within(
+        "radar.radome_tip_permille",
+        r.radome_tip_permille.into(),
+        0,
+        1000,
+    );
+    within(
+        "radar.pedestal_tip_permille",
+        r.pedestal_tip_permille.into(),
+        100,
+        1000,
+    );
     within("radar.stripe_h_mm", r.stripe_h_mm.into(), 50, 400);
     within("radar.awning_mm.0", r.awning_mm.0.into(), 200, cap);
     for (i, t) in r.roof_tarps_mm.iter().enumerate() {
@@ -2281,6 +2414,20 @@ fn check_l5(c: &Config) -> Vec<String> {
     within("ore_silo.bend_permille", o.bend_permille.into(), 100, 900);
     within("ore_silo.shed_h_mm", o.shed_h_mm.into(), 1800, 5000);
     within("ore_silo.roof_level_mm", o.roof_level_mm.into(), 1500, 6000);
+    for (i, v) in [
+        o.anchor_mm.0,
+        o.anchor_mm.1,
+        o.anchor_mm.2,
+        o.anchor_mm.3,
+        o.anchor_mm.4,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        within(&format!("ore_silo.anchor_mm.{i}"), v.into(), 0, 2000);
+    }
+    within("ore_silo.shed_roof_mm.0", o.shed_roof_mm.0.into(), 0, 800);
+    within("ore_silo.shed_roof_mm.1", o.shed_roof_mm.1.into(), 0, 2000);
     within("ore_silo.tarp_lift_mm", o.tarp_lift_mm.into(), 5, 200);
     within("ore_silo.cone_band_mm", o.cone_band_mm.into(), 100, cap);
     within(

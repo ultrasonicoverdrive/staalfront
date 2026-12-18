@@ -297,7 +297,7 @@ fn the_triangles_follow_the_records_aim() {
             [826, 202, 82],
             [1922, 1060, 248],
             [6441, 2236, 471],
-            [6228, 2273, 416],
+            [6226, 2273, 416], // WP11.12l-6: fallen team boards on two heaps a shell (was every heap), 2 triangles fewer
         ]
     );
     for (l, a) in [aim.0, aim.1, aim.2].into_iter().enumerate() {
@@ -465,7 +465,8 @@ fn every_state_keeps_the_team_share_and_panels_of_the_rules() {
             [2, 2, 2],
             [18, 24, 25],
             [52, 54, 46],
-            [24, 20, 25],
+            // WP11.12l-6: 24 -> 22 at level 0: fallen team boards on two heaps a shell, not every heap.
+            [22, 20, 25],
         ]
     );
     // Every candidate is on and the finished model stays under the aim (muted: 6.2 to 7.0 % of the top-down view).
@@ -546,7 +547,7 @@ fn the_wear_opens_the_roof_and_brings_the_yard_down() {
     assert_eq!(
         names(&w0),
         [
-            "fx_smoke_0",
+            "fx_chimney_0",
             "fx_steam_0",
             "light_door",
             "light_flood_0",
@@ -557,20 +558,20 @@ fn the_wear_opens_the_roof_and_brings_the_yard_down() {
     assert_eq!(
         names(&w2),
         [
-            "fx_smoke_0",
+            "fx_chimney_0",
             "fx_steam_0",
             "light_door",
             "light_flood_0",
             "light_gantry"
         ]
     );
-    assert_eq!(names(&bare), ["fx_smoke_0", "light_door"]);
+    assert_eq!(names(&bare), ["fx_chimney_0", "light_door"]);
     // The anchors stand where the things are: the door lamp before the door, the smoke over the chimney.
     let at = |b: &sf_model_gen::v6::structures::Built, n: &str| {
         b.anchors.iter().find(|a| a.0 == n).expect(n).1
     };
     assert_eq!(at(&w0, "light_door"), [-1000, 2500, -2100 + 300]);
-    assert_eq!(at(&w0, "fx_smoke_0")[0], -5600);
+    assert_eq!(at(&w0, "fx_chimney_0")[0], -5600);
     assert_eq!(
         at(&w0, "light_gantry"),
         [4600, 100 + 5600 - 400, 2600 + 200]
@@ -585,7 +586,7 @@ fn the_wear_opens_the_roof_and_brings_the_yard_down() {
                 m.stem
             );
             assert!(
-                m.lods[lod].find("fx_smoke_0").is_some(),
+                m.lods[lod].find("fx_chimney_0").is_some(),
                 "{} LOD{lod}",
                 m.stem
             );
@@ -671,13 +672,13 @@ fn the_set_writes_five_files_that_share_one_2048_image() {
 }
 
 /// Joined triangles and texel density at 2048 texels (measured 17-12-2026 after the look round): the five files join
-/// to 14252 / 5572 / 1145 triangles for the three levels (shared triangles are charted once, so fewer than the sum of the
+/// to 14250 / 5572 / 1145 (WP11.12l-6: 2 fewer, the heavy state's fallen boards) triangles for the three levels (shared triangles are charted once, so fewer than the sum of the
 /// files) and the charted triangles have 22 texels a metre at the median, 20 at the 10th percentile at level 0 (25 and 22 before the look round:
 /// the jagged break, the porch, awning, bricks and dirt share the same 2048 image).
 #[test]
 fn the_joined_levels_and_the_texel_density_at_2048() {
     let (models, p) = painted();
-    assert_eq!(p.joined, [14252, 5572, 1145]);
+    assert_eq!(p.joined, [14250, 5572, 1145]);
     for lod in 0..3 {
         let sum: usize = models.iter().map(|m| m.triangles()[lod]).sum();
         assert!(p.joined[lod] < sum, "LOD{lod}");
@@ -686,7 +687,8 @@ fn the_joined_levels_and_the_texel_density_at_2048() {
         p.density.map(|d| (d.p10, d.median, d.p90)),
         [(20, 22, 22), (21, 22, 22), (19, 22, 22)]
     );
-    assert_eq!(p.density.map(|d| d.charted), [12033, 4743, 1047]);
+    // WP11.12l-6: 2 fewer charted (the heavy state's fallen boards).
+    assert_eq!(p.density.map(|d| d.charted), [12031, 4743, 1047]);
     assert!(p.density[0].hidden < p.density[0].charted / 4);
     // The charts cover 90.2 % of the image: no room to grow without a coarser texel.
     assert_eq!(p.used_permille, 902);
@@ -735,6 +737,9 @@ fn the_engine_loads_the_files_and_the_checker_lists_its_warnings() {
             "meridian_construction_center_scaffolding ground",
             "meridian_construction_center_scaffolding ground",
             "meridian_construction_center_damaged team-mask-top",
+            "meridian_construction_center_damaged team-mask-top",
+            // WP11.12l-6: the worn paint's chips and soft edges (alpha 128 and up) are not team texels to the
+            // checker, so the damaged state's third level falls under its 5 % too.
             "meridian_construction_center_damaged team-mask-top",
             "meridian_construction_center_damaged team-mask",
             "meridian_construction_center_damaged ground",
@@ -822,33 +827,33 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     const PINS: [(&str, usize, u64); 6] = [
         (
             "meridian_construction_center.glb",
-            1_469_764,
-            0xe7c6_a3e4_2ea4_a863,
+            1_469_772,
+            0x46ce_a0cf_b73d_afb5,
         ),
         (
             "meridian_construction_center_foundation.glb",
-            170_100,
-            0xf41e_c03e_4694_bbbb,
+            170_104,
+            0xbfe8_86d5_28ca_0a7d,
         ),
         (
             "meridian_construction_center_scaffolding.glb",
-            487_964,
-            0xbb81_75b7_c8b1_1cd5,
+            487_972,
+            0x63b5_857a_ef82_77c0,
         ),
         (
             "meridian_construction_center_damaged.glb",
-            1_376_504,
-            0x4bfb_f93b_84e5_600d,
+            1_376_696,
+            0x99b8_34f1_5e75_1890,
         ),
         (
             "meridian_construction_center_heavily_damaged.glb",
-            1_341_232,
-            0xe8f0_1ea9_fc47_cb6d,
+            1_341_316,
+            0xe741_1e55_e1ec_288f,
         ),
         (
             "meridian_construction_center_basecolor.png",
-            3_641_249,
-            0xdac9_e81e_df43_6255,
+            3_674_746,
+            0x6a42_215f_281e_ebc9,
         ),
     ];
     let (_, p) = painted();

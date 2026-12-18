@@ -5,7 +5,7 @@
 //! the pieces together.
 //!
 //! The game: `unit_defs.ron` kind 1, footprint 2 x 3, no exit side (nothing leaves it); the sim's low-power state has
-//! no hook in the renderer, so the model carries no powered/unpowered parts. Anchors: `fx_smoke_<i>` over the stacks,
+//! no hook in the renderer, so the model carries no powered/unpowered parts. Anchors: `fx_chimney_<i>` over the stacks,
 //! `fx_steam_<i>` over the tanks, `fx_fire_tank_<i>` on a holed tank, `light_door`, `light_flood_<i>`.
 //!
 //! Wear: 1 holes the vault, hangs the door skewed, holes one tank and takes the top off a stack; 2 opens the vault wide,
@@ -53,7 +53,14 @@ fn transformer(
             let z = -d / 2 + d * (2 * i + 1) / (2 * p.fins.max(1));
             let x0 = s * w / 2;
             let x1 = x0 + s * out;
-            body_fin(&mut m, (x0.min(x1), x0.max(x1)), z, th, h, steel);
+            body_fin(
+                &mut m,
+                (x0.min(x1), x0.max(x1)),
+                z,
+                th,
+                (h, p.fin_span_permille),
+                steel,
+            );
         }
     }
     let (ir, ih, n) = p.insulator_mm;
@@ -64,7 +71,7 @@ fn transformer(
             [x, h, d / 4],
             [x, h + ih, d / 4],
             ir,
-            ir * 7 / 10,
+            ir * p.insulator_tip_permille / 1000,
             sides,
             porcelain,
             PLAIN,
@@ -83,10 +90,17 @@ fn transformer(
     m
 }
 
-fn body_fin(m: &mut Mesh, (x0, x1): (i32, i32), z: i32, th: i32, h: i32, steel: Mat) {
+fn body_fin(
+    m: &mut Mesh,
+    (x0, x1): (i32, i32),
+    z: i32,
+    th: i32,
+    (h, (f0, f1)): (i32, (i32, i32)),
+    steel: Mat,
+) {
     m.add(block(
-        [x0, h / 10, z - th / 2],
-        [x1, h * 9 / 10, z + th / 2],
+        [x0, h * f0 / 1000, z - th / 2],
+        [x1, h * f1 / 1000, z + th / 2],
         steel,
         PLAIN,
     ));
@@ -210,7 +224,7 @@ pub fn build(cx: &Ctx) -> Built {
             [3, 2, 1][usize::from(lod.0.min(2))],
             steel,
         ));
-    } else {
+    } else if cx.wear < 2 {
         body.add(vault_roof(
             &y.vault,
             lod,
@@ -220,6 +234,11 @@ pub fn build(cx: &Ctx) -> Built {
             &holes,
             (corr, dark, Some(brick), steel),
         ));
+    }
+    // WP11.12l-6: wear 2 caves the vault in. Its `holes_2` took every sheet course over the cell the harness keeps
+    // whole, so only the vault's end trim stood there, a thin arc over the gable; now no vault stands, its sheets lie
+    // in the rubble (`Built::rubble`), the holes still mark the soot.
+    if !cx.bare {
         for &(hz0, hz1, hu0, hu1) in &holes {
             let u = (hu0 + hu1) / 2;
             scars.push((
@@ -260,7 +279,7 @@ pub fn build(cx: &Ctx) -> Built {
             StackForm::Short(l) => sh - l,
             StackForm::Broken(at, _) => at,
         };
-        anchors.push((format!("fx_smoke_{i}"), [x, top + 400, z]));
+        anchors.push((format!("fx_chimney_{i}"), [x, top + 400, z]));
     }
     // ---- The cooling tanks: staves while building, holed when damaged.
     let (tr, th, tl) = c.tank_mm;
@@ -281,6 +300,24 @@ pub fn build(cx: &Ctx) -> Built {
             continue;
         }
         let holed = cx.wear >= 2 || (cx.wear == 1 && c.holed_1.contains(&i));
+        if cx.wear >= 2 && i == c.torn_tank.0 {
+            body.add(
+                silo(
+                    &y.silo,
+                    lod,
+                    (tr, th, tl, 0),
+                    SiloForm::Torn(c.torn_tank.1),
+                    false,
+                    &[],
+                    (olive, olive_dark, steel, dark),
+                )
+                .moved([x, 0, z]),
+            );
+            let hy = tl + th * c.torn_tank.1 / 1000;
+            scars.push(([x, hy, z], tr));
+            anchors.push((format!("fx_fire_tank_{i}"), [x, hy, z]));
+            continue;
+        }
         body.add(
             upright_tank(
                 &y.upright,
@@ -293,11 +330,12 @@ pub fn build(cx: &Ctx) -> Built {
         );
         let top = tl + th + y.upright.dome_mm;
         if holed {
-            let hy = tl + th * 6 / 10;
+            let (hole_h, fire_out, _) = c.tank_anchor_mm;
+            let hy = tl + th * hole_h / 1000;
             scars.push(([x, hy, z + tr], tr / 2));
-            anchors.push((format!("fx_fire_tank_{i}"), [x, hy, z + tr + 200]));
+            anchors.push((format!("fx_fire_tank_{i}"), [x, hy, z + tr + fire_out]));
         } else {
-            anchors.push((format!("fx_steam_{i}"), [x, top + 300, z]));
+            anchors.push((format!("fx_steam_{i}"), [x, top + c.tank_anchor_mm.2, z]));
         }
     }
     if !cx.bare {

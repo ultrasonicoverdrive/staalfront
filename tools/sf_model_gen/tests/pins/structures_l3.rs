@@ -422,7 +422,8 @@ fn the_triangles_fit_the_aims_and_the_budget() {
                 [658, 202, 82],
                 [2810, 1530, 420],
                 [6966, 2168, 400],
-                [6543, 2303, 440],
+                // WP11.12l-6: fallen team boards on two heaps a shell, not every heap.
+                [6519, 2295, 440],
             ],
         ),
         (
@@ -432,7 +433,8 @@ fn the_triangles_fit_the_aims_and_the_budget() {
                 [334, 250, 82],
                 [3908, 1846, 438],
                 [5747, 2278, 486],
-                [6033, 2296, 362],
+                // WP11.12l-6: fallen team boards on two heaps a shell, not every heap.
+                [6005, 2288, 362],
             ],
         ),
     ]
@@ -474,14 +476,16 @@ fn the_team_share_and_panels_follow_the_rules() {
             [3, 3, 3],
             [36, 31, 33],
             [44, 52, 36],
-            [26, 23, 11],
+            // WP11.12l-6: the fallen boards were most of the heavy factory's team (two heaps a shell now, not every heap).
+            [6, 11, 11],
         ],
         [
             [93, 97, 67],
             [6, 6, 6],
             [38, 28, 30],
             [39, 44, 26],
-            [19, 15, 12],
+            // WP11.12l-6: the fallen boards (two heaps a shell, not every heap).
+            [4, 7, 12],
         ],
     ]
     .into_iter()
@@ -733,59 +737,59 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     const PINS: [(&str, usize, u64); 12] = [
         (
             "meridian_vehicle_factory.glb",
-            1_444_684,
-            0xd484_dd28_92a0_4d3a,
+            1_444_696,
+            0xa8ca_924b_a0e1_ed28,
         ),
         (
             "meridian_vehicle_factory_foundation.glb",
-            145_020,
-            0xc879_1f11_5525_c1af,
+            145_032,
+            0x7aa7_a973_5add_086c,
         ),
         (
             "meridian_vehicle_factory_scaffolding.glb",
-            717_608,
-            0x5e2b_bbc4_9d58_941c,
+            717_620,
+            0xbd3d_060a_04d4_fc3e,
         ),
         (
             "meridian_vehicle_factory_damaged.glb",
-            1_434_520,
-            0x3fd6_3147_7262_ad46,
+            1_434_720,
+            0xe3ac_b9bc_b4a8_c3f3,
         ),
         (
             "meridian_vehicle_factory_heavily_damaged.glb",
-            1_396_712,
-            0x7b83_b724_c8d7_f03c,
+            1_392_284,
+            0x1540_d35d_08f8_a8cf,
         ),
         (
             "meridian_vehicle_factory_basecolor.png",
-            3_553_979,
-            0xd3d4_ec65_e9f2_0d5b,
+            3_585_655,
+            0xe301_2772_c7dc_a105,
         ),
-        ("meridian_barracks.glb", 1_284_012, 0x3b13_6e14_a9a4_7c0a),
+        ("meridian_barracks.glb", 1_284_024, 0x4d29_691b_eb82_af31),
         (
             "meridian_barracks_foundation.glb",
-            103_432,
-            0x1f38_e48d_5091_bb87,
+            103_444,
+            0x59ac_b6f5_0c59_bf76,
         ),
         (
             "meridian_barracks_scaffolding.glb",
             932_008,
-            0x59cb_8b1d_2ef9_5c46,
+            0xda57_8391_9b87_e042,
         ),
         (
             "meridian_barracks_damaged.glb",
-            1_280_752,
-            0xa212_dfd2_6aa2_1c73,
+            1_280_952,
+            0x988c_15ef_5bd3_c58e,
         ),
         (
             "meridian_barracks_heavily_damaged.glb",
-            1_307_096,
-            0x73a3_1ea1_2815_2739,
+            1_302_080,
+            0x231b_1bc7_e844_c934,
         ),
         (
             "meridian_barracks_basecolor.png",
-            3_209_512,
-            0xa509_8a60_e1e0_3c4f,
+            3_267_996,
+            0x5e54_f567_eafb_c8ce,
         ),
     ];
     let written = files();
@@ -826,8 +830,9 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     assert_eq!(
         measured,
         [
-            (2048, 882, [14191, 5766, 1308], [22, 22, 22]),
-            (2048, 874, [15972, 6762, 1406], [30, 30, 30])
+            // WP11.12l-6: fewer fallen boards in the heavy states (charted triangles and image use).
+            (2048, 881, [14167, 5758, 1308], [22, 22, 22]),
+            (2048, 882, [15944, 6754, 1406], [30, 30, 30])
         ]
     );
 }
@@ -872,6 +877,8 @@ fn the_engine_loads_the_files_and_the_checker_lists_its_warnings() {
         "meridian_vehicle_factory_scaffolding team-mask-top",
         "meridian_vehicle_factory_scaffolding team-mask",
         "meridian_vehicle_factory_damaged team-mask-top",
+        "meridian_vehicle_factory_damaged team-mask-top",
+        // WP11.12l-6: the worn paint's chips and soft edges are not team texels to the checker.
         "meridian_vehicle_factory_damaged team-mask-top",
         "meridian_vehicle_factory_damaged team-mask",
         "meridian_vehicle_factory_heavily_damaged team-mask-top",
@@ -934,9 +941,10 @@ fn the_heavy_files_per_level_of_the_factory_and_the_barracks() {
         }
         got.push(row);
     }
-    // Measured: the factory 5840 / 4200 / 3282 (level 1 stands to the eave, 4200, so the kept cell is not cut; its
-    // vault is gone because the recipe's wear-2 holes take whole sheet courses and level 1 has two courses a hall, by
-    // reading `yard::vault_roof`, not measured apart), the barracks 3838 / 3838 / 2040.
+    // Measured: the factory 5840 / 4200 / 3282 (level 0's 5840 is the top of a bare vault rib: only ribs and two eave
+    // strips stand over the kept cell; level 1 stands to the eave, 4200, so the kept cell is not cut; its vault is
+    // gone because hall 0's `holes_2` hole overlaps every level-1 sheet course, sweep of #258), the barracks 3838 /
+    // 3838 / 2040.
     assert_eq!(got, [[5840, 4200, 3282], [3838, 3838, 2040]]);
     // The factory's level drop, measured: the vault triangles wholly over the eave inside the halls, heavy, per level.
     let c = &f.c.vehicle_factory;
@@ -951,6 +959,17 @@ fn the_heavy_files_per_level_of_the_factory_and_the_barracks() {
         })
         .collect();
     assert!(over[0] > 0 && over[1] == 0, "{over:?}");
+    // The control: the finished model has vault over the eave at level 1, so the heavy state's 0 is the break's doing.
+    let t = world(&models[0], 1);
+    let whole: i64 = c
+        .halls_x_mm
+        .iter()
+        .map(|&x| area_above(&t, x, c.hall_z_mm, c.eave_mm + 1))
+        .sum();
+    assert!(
+        whole > 0,
+        "the finished factory has no vault over the eave at level 1"
+    );
     for r in &got {
         assert!(r[2] < r[0] && r[1] <= r[0], "{r:?}");
     }

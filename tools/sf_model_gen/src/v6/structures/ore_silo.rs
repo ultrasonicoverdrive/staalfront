@@ -16,6 +16,7 @@ use crate::v6::kit::architecture::{Opening, OpeningKind, WallSpec, wall};
 use crate::v6::kit::props::{barrel_pile, crate_pile, floodlight_pole, sagging_sheet};
 use crate::v6::props::geo::block;
 
+use super::construction_center::lean_to;
 use super::pieces::tank;
 use super::yard::{
     Belt, SiloForm, cone_band, conveyor, dirt, flag_pole, flat, pipe_run, silo, stain,
@@ -111,7 +112,7 @@ pub fn build(cx: &Ctx) -> Built {
         }
         if let SiloForm::Torn(keep) = form {
             let top = legs + h * keep / 1000;
-            anchors.push((format!("fx_smoke_silo_{i}"), [x, top + 600, z]));
+            anchors.push((format!("fx_smoke_silo_{i}"), [x, top + c.anchor_mm.0, z]));
             scars.push(([x, top, z], r));
         }
         let (sr, sh, seed) = c.spill_mm;
@@ -185,15 +186,35 @@ pub fn build(cx: &Ctx) -> Built {
             .turned_y(3)
             .moved([sx0 + t / 2, 0, szm]),
     );
-    let roof_top = c.shed_h_mm + c.roof_mm;
+    // WP11.12l-6: a mono-pitch corrugated roof (it was a flat black slab), high at the back, overhanging all round,
+    // the side walls' tops filled up to it.
+    let (ov, rise) = c.shed_roof_mm;
+    let (yb, yf) = (c.shed_h_mm + c.roof_mm + rise, c.shed_h_mm + c.roof_mm);
+    let roof_y = |z: i32| yb + (yf - yb) * (z - (sz0 - ov)) / (sz1 - sz0 + 2 * ov);
     if fit {
-        body.add(block(
-            [sx0, c.shed_h_mm, sz0],
-            [sx1, roof_top, sz1],
-            dark,
-            PLAIN,
+        body.add(lean_to(
+            (sx0 - ov, sx1 + ov),
+            (sz0 - ov, yb),
+            (sz1 + ov, yf),
+            c.roof_mm,
+            k.mat("arch_corrugated"),
         ));
-        anchors.push(("light_shed".into(), [sxm, oh + 300, sz1 + 400]));
+        for (x, o) in [(sx0, -1), (sx1, 1)] {
+            body.face(
+                &[
+                    [x, c.shed_h_mm, sz1],
+                    [x, c.shed_h_mm, sz0],
+                    [x, roof_y(sz0) - c.roof_mm, sz0],
+                    [x, roof_y(sz1) - c.roof_mm, sz1],
+                ],
+                plaster,
+                [o, 0, 0],
+            );
+        }
+        anchors.push((
+            "light_shed".into(),
+            [sxm, oh + c.anchor_mm.1, sz1 + c.anchor_mm.2],
+        ));
         let ((ax, ay, az), (bx, by, bz)) = c.chute_mm;
         let form = match cx.wear {
             0 => Belt::Whole,
@@ -208,7 +229,7 @@ pub fn build(cx: &Ctx) -> Built {
             form,
             (steel, dark),
         ));
-        anchors.push(("fx_dust_chute".into(), [ax, ay + 400, az]));
+        anchors.push(("fx_dust_chute".into(), [ax, ay + c.anchor_mm.3, az]));
     }
     // ---- The pad and the yard.
     body.add(block([ax0, 0, az0], [ax1, apron_h, az1], concrete, PLAIN));
@@ -284,7 +305,7 @@ pub fn build(cx: &Ctx) -> Built {
             }
             anchors.push((
                 format!("light_flood_{i}"),
-                [x, apron_h + k.d("flood.h") + 200, z],
+                [x, apron_h + k.d("flood.h") + c.anchor_mm.4, z],
             ));
         }
     }
@@ -296,9 +317,9 @@ pub fn build(cx: &Ctx) -> Built {
     if fit {
         for &(x0, z0, x1, z1) in &c.roof_tarps_mm {
             let mut m = Mesh::new();
-            let yy = roof_top + c.tarp_lift_mm;
+            let (y0, y1) = (roof_y(z0) + c.tarp_lift_mm, roof_y(z1) + c.tarp_lift_mm);
             m.face(
-                &[[x0, yy, z0], [x1, yy, z0], [x1, yy, z1], [x0, yy, z1]],
+                &[[x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1]],
                 team,
                 [0, 1, 0],
             );
