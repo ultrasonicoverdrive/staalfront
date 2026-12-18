@@ -50,8 +50,9 @@ row of its height; no cutscene test pins it).
 * **Labels** of buttons are upper case with letter spacing of 6 % of the em (`type_.label_tracking_pct`); a spaced label
   that does not fit its plate (less 8 px each side) is drawn unspaced, and if it still does not fit, as written; and
   when even that is wider than the plate, as written but cut short with "..." (`Ui::fit_label`, `Ui::shorten`). On a
-  disabled plate the label is centred left of the hatch when it fits there whole. Menu titles are upper case with 8 %
-  spacing when they fit the panel.
+  disabled plate too narrow for the label and the hatch side by side, the hatch strokes stop short of the label's box,
+  so only their ends past the label show (`ui::tests::the_hatch_never_crosses_the_label`); a label that fills the plate
+  as written can leave no stroke. Menu titles are upper case with 8 % spacing when they fit the panel.
 * **The floor**: no text is drawn under **12 physical pixels**, whatever the UI scale (`type_.min_text_px`,
   `Ui::text_size`); measuring uses the same floor, so a box made for the text still holds it. At UI scale 1.0 every
   text of the menus and the HUD was 12 px or more already, except the sidebar's loop sign (8 px), which now is 12.
@@ -73,7 +74,10 @@ row of its height; no cutscene test pins it).
 * **The display face** (fix round): menu titles and the settings' headings are drawn in **Barlow Condensed SemiBold**
   (SIL OFL 1.1, no reserved font name; `assets/fonts/BarlowCondensed-SemiBold.ttf`, unchanged, 166,692 bytes; licence
   row in `assets/LICENSES.md`). The theme names the face per role (`type_.title_face`, `type_.heading_face`:
-  `Display` or `Body`); everything else stays Inter Medium. Only the SemiBold weight ships (the Bold file was not
+  `Display` or `Body`), and the labels of small plates as well (`type_.compact_label_face`: the sidebar's tabs and
+  mode buttons, where the body face fell back to "Structures" and "Repair" as written beside "INFANTRY";
+  `sidebar_view::tests::the_tab_and_mode_labels_fit_upper_case_in_the_compact_face` at every offered scale); everything
+  else stays Inter Medium. Only the SemiBold weight ships (the Bold file was not
   needed). The glyph cache is keyed by face, so both faces share the one atlas. The face covers printable Basic Latin,
   the Latin-1 Supplement, the euro sign and the typographic apostrophe (`text::tests::the_display_face_covers_the_ui_s_characters`)
   and every character of `menu_look.ron` (`menu_view::tests::the_display_face_covers_every_menu_title_and_heading`).
@@ -94,7 +98,7 @@ against the worst texel of the material it is drawn on, at the plate's brightest
 | body | recess | every texel | 4.5:1 |
 | ink | paper | inside the border (seam and folds are darker) | 4.5:1 |
 
-The shipped values: 7.54, 8.33, 4.69, 6.79, 5.81, 4.99, 4.82 and 5.83 to one. The same rule measured on the rendered
+The shipped values: 7.54, 4.60 (dim, fix round), 8.33, 4.69, 6.79, 5.81, 4.99, 4.82 and 5.83 to one. The same rule measured on the rendered
 frame (`ui_screenshot::rendered_text_meets_its_contrast_on_steel_and_canvas`): an idle label 7.64:1 and a hovered label
 7.53:1 against the lightest pixel of the plate around the label (inside its seam and bevel); a title and body text on canvas 8.61:1. Disabled text
 is exempt (as WCAG exempts disabled controls). Canvas is opaque: a translucent panel would let a bright field behind it
@@ -167,6 +171,7 @@ with the same test).
 | tiled nine-slice (fix round) | `draw::tests::a_tiled_nine_slice_repeats_the_middle_at_the_corner_ratio` | stretch again (`tile` ignored) |
 | atlas bytes without a float (fix round) | `skin::tests::the_linear_table_is_the_formula`, `theme::tests::the_material_bytes_are_pinned` | one table entry off by one |
 | display face (fix round) | `text::tests::the_display_face_covers_the_ui_s_characters`, `the_faces_are_cached_apart`, `menu_view::tests::the_display_face_covers_every_menu_title_and_heading` | the title drawn in the body face |
+| hatch stops at the label (fix round) | `ui::tests::the_hatch_never_crosses_the_label` | the strokes drawn whole |
 
 ## Not in this package
 

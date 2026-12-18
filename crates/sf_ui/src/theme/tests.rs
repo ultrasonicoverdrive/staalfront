@@ -122,8 +122,12 @@ fn the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers() {
         (6, 8, 8, 12)
     );
     assert_eq!(
-        (ty.title_face, ty.heading_face),
-        (crate::text::Face::Display, crate::text::Face::Display)
+        (ty.title_face, ty.heading_face, ty.compact_label_face),
+        (
+            crate::text::Face::Display,
+            crate::text::Face::Display,
+            crate::text::Face::Display
+        )
     );
     let st = &t.states;
     assert_eq!(st.idle_shade, Color(236, 236, 236, 255));

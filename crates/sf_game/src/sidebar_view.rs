@@ -307,6 +307,7 @@ fn draw_tools(
 ) {
     let how = PlateLabel {
         px: Some(f32::from(look.text_px) * ui.scale()),
+        face: Some(ui.theme().type_.compact_label_face),
         ..PlateLabel::default()
     };
     let over = |r: Rect| cursor.is_some_and(|(x, y)| r.contains(x, y));
@@ -337,6 +338,7 @@ fn draw_tabs(
 ) {
     let px = f32::from(look.text_px) * ui.scale();
     let dim = ui.theme().text.dim;
+    let face = Some(ui.theme().type_.compact_label_face);
     for (i, tab) in Tab::ALL.into_iter().enumerate() {
         let rect = lay.tabs[i];
         let hovered = cursor.is_some_and(|(x, y)| rect.contains(x, y));
@@ -352,6 +354,7 @@ fn draw_tabs(
             px: Some(px),
             color: (model.counts[i] == 0 && !is_shown && !hovered).then_some(dim),
             selected: is_shown,
+            face,
         };
         ui.button_look_ex(rect, tab.pick(&look.tab_labels), state, how);
     }

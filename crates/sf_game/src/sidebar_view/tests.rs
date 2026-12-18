@@ -1093,3 +1093,34 @@ fn the_sidebar_colours_are_the_theme_s_and_readable() {
         assert!(got >= need, "{what}: {}.{:02}:1", got / 100, got % 100);
     }
 }
+
+/// Fix round of WP11.17a: the labels of the tabs and the mode buttons are upper case in the theme's
+/// compact face at every offered UI scale (the body face fell back to "Structures" and "Repair" as
+/// written beside "INFANTRY").
+#[test]
+fn the_tab_and_mode_labels_fit_upper_case_in_the_compact_face() {
+    let f = fixture();
+    for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+        let mut ui = Ui::new(UiConfig {
+            scale,
+            ..UiConfig::default()
+        });
+        ui.begin_frame(UiInput::default(), (1280, 720), 1.0);
+        let l = sidebar_layout::layout(ui.screen(), ui.scale(), &f.look, 4.0, true);
+        let face = ui.theme().type_.compact_label_face;
+        let px = f32::from(f.look.text_px) * ui.scale();
+        let labels = [
+            (&f.look.tab_labels.0, l.tabs[0]),
+            (&f.look.tab_labels.1, l.tabs[1]),
+            (&f.look.tab_labels.2, l.tabs[2]),
+            (&f.look.tab_labels.3, l.tabs[3]),
+            (&f.look.tool_labels.0, l.tools[0]),
+            (&f.look.tool_labels.1, l.tools[1]),
+            (&f.look.words.repeat, l.repeat),
+        ];
+        for (label, rect) in labels {
+            let (text, _) = ui.fit_label_in(face, label, px, rect.w);
+            assert_eq!(text, label.to_uppercase(), "x{scale}: {label} in {rect:?}");
+        }
+    }
+}

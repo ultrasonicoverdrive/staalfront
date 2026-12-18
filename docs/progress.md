@@ -5092,4 +5092,9 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
   changed; `scripts/menus_e2e.py` is not edited (not run here: it needs Xvfb).
 * **Measured.** UI draw calls of a game-like frame 4 before and after; atlas 1024 wide, 512 KiB for a fresh UI and for that
   frame; label contrast 7.54:1 (theme check) and 7.64 / 7.53:1 (rendered, idle / hover).
-* **Gap.** No condensed OFL display face (none on the machine or in the repo; not downloaded): Inter stays.
+* **Fix round (18-12-2026).** Menu and sidebar colours tied to the theme by tests, every sidebar text pair at 4.5:1;
+  every text box checked at every offered UI scale (what gives way: labels cut short with "...", state words before
+  the price, a picture label that does not fit, the empty-tab hint); sidebar tabs and Repair/Sell/Loop are steel
+  plates (`ButtonState::Lit`: pressed plate and brackets); steel and canvas tile instead of stretching; the settings
+  ring went (the underline stays under the cursor); the atlas conversion is a fixed table. Display face: Barlow
+  Condensed SemiBold (OFL 1.1) for menu titles and headings, per role in the theme. Rules: `docs/rules/ui_theme.md`.

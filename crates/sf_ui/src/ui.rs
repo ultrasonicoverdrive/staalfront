@@ -76,6 +76,8 @@ pub struct PlateLabel {
     pub color: Option<Color>,
     /// The current choice: its underline shows in every state but Disabled, not only at rest.
     pub selected: bool,
+    /// The face of the label (`None`: the body face).
+    pub face: Option<Face>,
 }
 
 /// The mouse buttons the UI tracks.
@@ -650,8 +652,24 @@ impl Ui {
         let seam = px1(1);
         let underline =
             state == ButtonState::Selected || (how.selected && state != ButtonState::Disabled);
-        // The label is centred left of the hatch of a disabled plate, so the strokes never cross it.
-        let mut label_w = rect.w;
+        // The label first (drawn last): the hatch of a disabled plate stops at its box.
+        let face = how.face.unwrap_or_default();
+        let px = how.px.unwrap_or_else(|| self.text_px());
+        let (text, tracking) = if label.is_empty() {
+            (String::new(), 0.0)
+        } else {
+            self.fit_label_in(face, label, px, rect.w)
+        };
+        let (tw, th) = self.measure_face(face, &text, px, tracking);
+        let nudge = if state == ButtonState::Pressed {
+            self.scale.round().max(1.0)
+        } else {
+            0.0
+        };
+        let at = (
+            (rect.x + (rect.w - tw) * 0.5).round(),
+            (rect.y + (rect.h - th) * 0.5).round() + nudge,
+        );
         match state {
             ButtonState::Idle | ButtonState::Selected | ButtonState::Lit => {}
             ButtonState::Hover | ButtonState::Pressed | ButtonState::Focus => {
@@ -672,16 +690,15 @@ impl Ui {
                 let side = (rect.h - 2.0 * inset).max(0.0);
                 let n = f32::from(st.hatch_strokes);
                 let x0 = rect.right() - inset - side - (n - 1.0) * gap;
-                label_w = (x0 - rect.x).max(0.0);
+                // On a narrow plate the strokes would cross the label: they stop short of its box
+                // (a gap of one stroke width), so only their ends past the label show.
+                let keep_out = (at.0 - t, at.0 + tw + t);
                 for i in 0..st.hatch_strokes {
                     let x = x0 + f32::from(i) * gap;
-                    self.list.line(
-                        white,
-                        (x, rect.bottom() - inset),
-                        (x + side, rect.y + inset),
-                        t,
-                        st.hatch,
-                    );
+                    let (a, b) = ((x, rect.bottom() - inset), (x + side, rect.y + inset));
+                    for (p, q) in outside_x(a, b, keep_out, text.is_empty()) {
+                        self.list.line(white, p, q, t, st.hatch);
+                    }
                 }
             }
         }
@@ -715,47 +732,21 @@ impl Ui {
                 self.list.rect(white, Rect::new(vx, vy, t, len), st.bracket);
             }
         }
-        if label.is_empty() {
+        if text.is_empty() {
             return;
         }
-        let text = &self.theme.text;
+        let colors = &self.theme.text;
         let color = if let Some(c) = how.color {
             c
         } else if state == ButtonState::Disabled {
-            text.disabled
+            colors.disabled
         } else if state == ButtonState::Idle || state == ButtonState::Selected {
-            let a = u16::from(text.label.3) * u16::from(text.label_idle_pct) / 100;
-            text.label.with_alpha(a as u8)
+            let a = u16::from(colors.label.3) * u16::from(colors.label_idle_pct) / 100;
+            colors.label.with_alpha(a as u8)
         } else {
-            text.label
+            colors.label
         };
-        let px = how.px.unwrap_or_else(|| self.text_px());
-        // A disabled plate keeps its label left of the hatch when the label fits there.
-        let full = self.fit_label(label, px, rect.w);
-        let (text, tracking, area_w) = if label_w < rect.w {
-            let left = self.fit_label(label, px, label_w);
-            if left.0.ends_with("...") || left.0.is_empty() {
-                (full.0, full.1, rect.w)
-            } else {
-                (left.0, left.1, label_w)
-            }
-        } else {
-            (full.0, full.1, rect.w)
-        };
-        let (tw, th) = self.measure_spaced(&text, px, tracking);
-        let nudge = if state == ButtonState::Pressed {
-            self.scale.round().max(1.0)
-        } else {
-            0.0
-        };
-        self.text_spaced_at(
-            (rect.x + (area_w - tw) * 0.5).round(),
-            (rect.y + (rect.h - th) * 0.5).round() + nudge,
-            &text,
-            px,
-            color,
-            tracking,
-        );
+        self.text_face_at(face, at, &text, px, color, tracking);
     }
 
     /// The label as the theme draws it on a plate `width` wide: upper case with letter spacing; when
@@ -763,6 +754,11 @@ impl Ui {
     /// when even that is wider than the plate, as written but cut short with "..." so it fits the
     /// plate (empty when not even the dots fit).
     pub fn fit_label(&self, label: &str, px: f32, width: f32) -> (String, f32) {
+        self.fit_label_in(Face::Body, label, px, width)
+    }
+
+    /// [`Ui::fit_label`] measured in `face`.
+    pub fn fit_label_in(&self, face: Face, label: &str, px: f32, width: f32) -> (String, f32) {
         let ty = &self.theme.type_;
         let room = width - 2.0 * (f32::from(ty.label_pad_px) * self.scale).round();
         if !ty.label_upper {
@@ -770,26 +766,32 @@ impl Ui {
         }
         let upper = label.to_uppercase();
         let tracking = (self.text_size(px) * f32::from(ty.label_tracking_pct) / 100.0).round();
-        if self.measure_spaced(&upper, px, tracking).0 <= room {
+        if self.measure_face(face, &upper, px, tracking).0 <= room {
             return (upper, tracking);
         }
-        if self.measure_px(&upper, px).0 <= room {
+        if self.measure_face(face, &upper, px, 0.0).0 <= room {
             return (upper, 0.0);
         }
-        (self.shorten(label, px, width), 0.0)
+        (self.shorten_in(face, label, px, width), 0.0)
     }
 
     /// `text` as written when it is at most `width` wide at `px`, else its longest beginning
     /// followed by "..." that is; empty when not even "..." fits.
     pub fn shorten(&self, text: &str, px: f32, width: f32) -> String {
-        if self.measure_px(text, px).0 <= width {
+        self.shorten_in(Face::Body, text, px, width)
+    }
+
+    /// [`Ui::shorten`] measured in `face`.
+    pub fn shorten_in(&self, face: Face, text: &str, px: f32, width: f32) -> String {
+        let w = |t: &str| self.measure_face(face, t, px, 0.0).0;
+        if w(text) <= width {
             return text.to_owned();
         }
         let chars: Vec<char> = text.chars().collect();
         for n in (0..chars.len()).rev() {
             let head: String = chars[..n].iter().collect();
             let cut = format!("{}...", head.trim_end());
-            if self.measure_px(&cut, px).0 <= width {
+            if w(&cut) <= width {
                 return cut;
             }
         }
@@ -819,6 +821,35 @@ impl Ui {
         }
         resp
     }
+}
+
+/// The parts of the segment `a`-`b` whose x lies outside `keep_out` (`(from, to)`); the whole
+/// segment when `nothing` is to be kept out. A segment along y only is kept or dropped whole.
+fn outside_x(
+    a: (f32, f32),
+    b: (f32, f32),
+    keep_out: (f32, f32),
+    nothing: bool,
+) -> Vec<((f32, f32), (f32, f32))> {
+    if nothing || b.0 <= keep_out.0 || a.0 >= keep_out.1 {
+        return vec![(a, b)];
+    }
+    let dx = b.0 - a.0;
+    if dx.abs() < 1e-3 {
+        return Vec::new();
+    }
+    let at = |x: f32| {
+        let t = ((x - a.0) / dx).clamp(0.0, 1.0);
+        (a.0 + t * dx, a.1 + t * (b.1 - a.1))
+    };
+    let mut out = Vec::new();
+    if a.0 < keep_out.0 {
+        out.push((a, at(keep_out.0)));
+    }
+    if b.0 > keep_out.1 {
+        out.push((at(keep_out.1), b));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -1196,6 +1227,38 @@ mod tests {
             ui.button_ex("go", BTN, "Go", enabled, true);
             assert_eq!(underlines(&ui), want, "{input:?} enabled {enabled}");
             ui.end_frame();
+        }
+    }
+
+    /// Fix round of WP11.17a: on a disabled plate too narrow for label and hatch side by side,
+    /// the hatch strokes stop short of the label's box; on a wide plate they are whole.
+    #[test]
+    fn the_hatch_never_crosses_the_label() {
+        let mut ui = Ui::new(UiConfig::default());
+        for (w, whole) in [(60.0, false), (300.0, true)] {
+            ui.begin_frame(UiInput::default(), SCREEN, 1.0);
+            let rect = Rect::new(100.0, 100.0, w, 24.0);
+            ui.button_look(rect, "Repair", ButtonState::Disabled);
+            let label = ui.text_boxes()[0];
+            let h = ui.theme().states.hatch;
+            let strokes: Vec<_> = ui
+                .draw_list()
+                .vertices
+                .chunks_exact(4)
+                .filter(|q| q[0].color == [h.0, h.1, h.2, h.3])
+                .collect();
+            assert!(!strokes.is_empty(), "{w}: a disabled plate keeps a mark");
+            for q in &strokes {
+                for v in q.iter() {
+                    assert!(
+                        v.pos[0] <= label.x || v.pos[0] >= label.right(),
+                        "{w}: a stroke at x {} crosses the label {label:?}",
+                        v.pos[0]
+                    );
+                }
+            }
+            let n = usize::from(ui.theme().states.hatch_strokes);
+            assert_eq!(strokes.len() == n, whole, "{w}: {} pieces", strokes.len());
         }
     }
 

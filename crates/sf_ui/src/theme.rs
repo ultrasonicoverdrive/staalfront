@@ -132,6 +132,9 @@ pub struct TypeRules {
     /// The face of menu titles and of headings (fix round of WP11.17a: the condensed display face).
     pub title_face: crate::text::Face,
     pub heading_face: crate::text::Face,
+    /// The face of the labels of small plates (the sidebar's tabs and mode buttons), where the
+    /// body face does not fit upper case.
+    pub compact_label_face: crate::text::Face,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]

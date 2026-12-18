@@ -132,6 +132,9 @@
         // everything else.
         title_face: Display,
         heading_face: Display,
+        // The labels of small plates (the sidebar's tabs and mode buttons): the condensed face
+        // keeps them upper case where the body face would fall back to the label as written.
+        compact_label_face: Display,
     ),
 
     // The button states. Each state has a mark besides its colour, so no state is told by colour

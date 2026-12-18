@@ -20,3 +20,24 @@ name and in the HUD's top bar.
   top bar and the sidebar column are canvas, the Dots button steel, the minimap bed the dark recess (the map is still
   shrouded there), the sidebar's tabs and mode buttons in the drab family with the ochre line under the shown tab, the
   text off-white.
+
+## Fix round (18-12-2026), files `r2_*.jpg`
+
+The same way (the real game, `--windowed --resolution 1600x900`, desktop scale 1.2, so the frames are 1920 x 1080; full
+frames as JPG, quality 88). "Before" is the PR head before the fix round (fa05b6cd), "after" this round's head. The tick is
+in the file name and the top bar (runs of one command differ by a few ticks).
+
+* `r2_start_menu_before_t00001.jpg`, `r2_start_menu_after_t00001.jpg` (`--menu start`, `ui_scale: 1.0`): the title is in
+  the display face, Barlow Condensed SemiBold; the plates are tiled, not stretched (the mottle no longer runs into
+  vertical streaks on the wide buttons, the stitched line of the panel stays a short dash); behind the menu the sidebar's
+  tabs and mode buttons are steel plates with upper-case condensed labels, the dead Repair, Sell and Loop hatched only
+  beyond their labels.
+* `r2_hud_before_t00119.jpg`, `r2_hud_after_t00119.jpg` (`--match m1_ai --shots-tick 100 --focus 60,275`, `ui_scale:
+  1.0`): the sidebar's tabs and mode buttons as steel plates, the shown tab with the accent underline, Repair and Sell
+  live, Loop dead (no factory on the structures tab).
+* `r2_sidebar_scale075_before_t00118.jpg`, `r2_sidebar_scale075_after_t00120.jpg`: the same at `ui_scale: 0.75`.
+* `r2_sidebar_scale075_sandbox_before_t00024.jpg`, `r2_sidebar_scale075_sandbox_after_t00027.jpg`: the sandbox (no
+  argument) at `ui_scale: 0.75`, the full grid of ten structures. Before: "Structures", "Repair", "Sell", "Loop" as
+  written beside "Infantry" (all tab and tool labels mixed case there), flat fills. After: all upper case in the compact
+  face, steel plates. The demanding case at 0.75 (a repeating item with a count under the loop sign, a waiting item) is
+  not in a picture; the unit test `no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale` covers it.
