@@ -6,10 +6,13 @@ The simulation (`sf_sim`) never touches the GPU, floats, the clock or I/O.
 
 The full plan, architecture and quality rules are in [PLAN.md](PLAN.md).
 Project status: phases 0 to 9 are done (foundation, engine, playfield, units, movement, combat,
-buildings and power, economy, vision, computer opponent), as is phase 13 (saving); phase 10
-(missions and editor) is under way, phase 14 (multiplayer) is parked.
-`cargo run --release -p sf_game` opens a playable match; see [docs/progress.md](docs/progress.md)
-for the state per phase and [PLAN.md](PLAN.md) §3 for what comes next.
+buildings and power, economy, vision, computer opponent), apart from WP8.2b, which waits for
+elevation in the sim, and the parked or conditional AI items; phase 13 (saving) is done too.
+Phases 10 (missions and editor), 11 (presentation and UI), 12 (cartoon cutscenes) and 15 (content
+and balance) are under way; phase 14 (multiplayer) is parked and phase 16 has not started.
+`cargo run --release -p sf_game` opens the start menu (match, match against the computer,
+sandbox); see [docs/progress.md](docs/progress.md) for the state per phase and [PLAN.md](PLAN.md)
+§3 for what comes next.
 
 ## Build and test
 
