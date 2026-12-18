@@ -1472,24 +1472,31 @@ fn probe_a_haze() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// WP11.11p: the dust behind moving vehicles.
+// WP11.11p: the dust behind moving vehicles (docs/rules/dust.md).
 //
-// A puff is drawn after the composite, over the unit and the ground alike, in the ground's own colour paled
-// (`effects.ron` `dust`, `Dust::puff_colour`, lit like a top face). Over a body it is a veil of the dust colour
-// at the opacity the game measured (`fx::dust_tests`: the mean over the body of a vehicle in the middle of a
-// block of nine, its own and its neighbours' dust), which `dust.body_veil_max` caps. The veil is laid over the
-// unit and over the ground it is read against alike (the same formula as the haze), on the ground the dust is
-// of: the three limits must hold on that ground.
+// The dust is drawn on the ground before the models, so a unit is never under it (`gpu::haze_gpu::
+// a_unit_is_never_under_the_dust`: the unit's pixels are bit for bit the ones without dust). What the dust changes
+// is the ground the unit is read against: at an opacity `g` the ground is `ground * (1 - g) + dust * g`, the dust
+// being the ground's own colour paled (`effects.ron` `dust`, `Dust::puff_colour`) and lit like level ground (the
+// game multiplies the disc's colour by `Lighting::lit` of straight up). The owner's tier for a unit in its own
+// and its neighbours' dust is the body limit (dE 12 against the ground it stands on): it is held here for every
+// opacity up to 1, a ground that is all dust, which is more than any column can make. The other two limits
+// (close share, stripe) are measured under the dust and printed, not held: they are limits of the bare ground.
 // ---------------------------------------------------------------------------------------------
 
-/// The cases of `terrain` that miss a limit with a veil of `veil` of its own dust over unit and ground.
-fn dust_failures(
+/// The opacities of dust on the ground the test reads at: thin to a ground that is all dust.
+const DUST_OPACITIES: [f64; 5] = [0.1, 0.25, 0.45, 0.7, 1.0];
+
+/// The measurement with the ground of `terrain` under its own dust at opacity `g` (the unit clear): the smallest
+/// body dE of any unit on that ground (its plain and its photo look), the cases of it under the body limit, and
+/// the cases under the other two limits.
+fn under_ground_dust(
     light: &Lighting,
     look: &GradeParams,
     dust: &sf_data::effects::Dust,
     terrain: &str,
-    veil: f64,
-) -> Vec<String> {
+    g: f64,
+) -> (f64, Vec<String>, Vec<String>) {
     let looks = TerrainLooks::embedded();
     let puff = dust
         .puff_colour(terrain, looks.look_for(terrain).color)
@@ -1499,60 +1506,71 @@ fn dust_failures(
         light,
         look,
         Some(Haze {
-            amount: veil,
-            unit: veil,
+            amount: g,
+            unit: 0.0,
             colour,
             add: 0.0,
         }),
     );
-    let suffix = format!(" on {terrain}");
-    m.failing
+    // The model lays the veil over every ground; only this ground is under this dust.
+    let here = |name: &str| name == terrain || name.strip_suffix("_photo") == Some(terrain);
+    let on_here = |key: &str| key.rsplit_once(" on ").is_some_and(|(_, name)| here(name));
+    let body = m
+        .unit_body
+        .iter()
+        .filter(|((_, name), _)| here(name))
+        .map(|(_, d)| *d)
+        .fold(f64::MAX, f64::min);
+    let (under_body, under_other): (Vec<String>, Vec<String>) = m
+        .failing
         .keys()
-        .filter(|k| k.ends_with(&suffix))
+        .filter(|k| on_here(k))
         .cloned()
-        .collect()
+        .partition(|k| k.starts_with("body mean"));
+    (body, under_body, under_other)
 }
 
 #[test]
-fn every_shipped_light_keeps_the_three_limits_under_the_dust_veil_budget() {
+fn every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust() {
     let dust = sf_data::effects::Effects::embedded().dust;
-    let veil = f64::from(dust.body_veil_max);
-    assert!(veil > 0.0);
+    let mut worst = (f64::MAX, String::new());
+    let mut others = std::collections::BTreeSet::new();
+    let mut grounds = 0;
     for (name, light, look) in shipped_pairs() {
-        for (terrain, g) in &dust.by_terrain {
-            if g.amount <= 0.0 {
+        for (terrain, entry) in &dust.by_terrain {
+            if entry.amount <= 0.0 {
                 continue;
             }
-            let bad = dust_failures(&light, &look, &dust, terrain, veil);
-            assert!(
-                bad.is_empty(),
-                "preset {name}, dust on {terrain} at a veil of {veil}: {bad:?}"
-            );
-        }
-    }
-}
-
-/// The most veil each shipped light bears on each ground before a limit is missed (by bisection; a probe, run by
-/// hand with `--ignored --nocapture`): the number the budget is set under.
-#[test]
-#[ignore = "a probe, run by hand"]
-fn the_dust_veil_the_limits_bear_report() {
-    let dust = sf_data::effects::Effects::embedded().dust;
-    for (name, light, look) in shipped_pairs() {
-        for (terrain, g) in &dust.by_terrain {
-            if g.amount <= 0.0 {
-                continue;
-            }
-            let (mut lo, mut hi) = (0.0_f64, 0.2_f64);
-            for _ in 0..6 {
-                let mid = 0.5 * (lo + hi);
-                if dust_failures(&light, &look, &dust, terrain, mid).is_empty() {
-                    lo = mid;
-                } else {
-                    hi = mid;
+            grounds += 1;
+            for g in DUST_OPACITIES {
+                let (body, under_body, under_other) =
+                    under_ground_dust(&light, &look, &dust, terrain, g);
+                assert!(
+                    under_body.is_empty() && body >= MIN_MEAN_DE,
+                    "preset {name}, {terrain} under dust at {g}: body dE {body:.2}, {under_body:?}"
+                );
+                if body < worst.0 {
+                    worst = (body, format!("{name}, {terrain}, opacity {g}"));
+                }
+                for k in under_other {
+                    others.insert(format!("{name}, opacity {g}: {k}"));
                 }
             }
-            println!("preset {name:9} dust on {terrain:7}: the limits bear a veil of {lo:.3}");
         }
+    }
+    assert!(
+        grounds >= 12,
+        "every light, at least three dusty grounds: {grounds}"
+    );
+    println!(
+        "ground dust: smallest body dE {:.2} ({}), limit {MIN_MEAN_DE}",
+        worst.0, worst.1
+    );
+    println!(
+        "ground dust: cases under the close-share or stripe limit (measured, not held): {}",
+        others.len()
+    );
+    for k in &others {
+        println!("  {k}");
     }
 }

@@ -1078,3 +1078,211 @@ fn lab_of(c: [u8; 3]) -> [f32; 3] {
     let (fx, fy, fz) = (f(x), f(y), f(z));
     [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
 }
+
+// ---------------------------------------------------------------------------------------------
+// WP11.11p: the dust behind moving vehicles (docs/rules/dust.md). A cloud of the shipped dust (`dust_cloud`, made by
+// the game's own particle pool from `effects.ron`) is drawn with `Renderer::set_ground_effects`: flat discs in the
+// scene pass after the contact shadows and before the models.
+
+/// The dust cloud the tests draw at `at`: 40 discs, 10 m across, at most 64 px on this 256 px picture.
+fn dust_at(at: Vec3, vp: Mat4) -> Vec<sf_render::EffectInstance> {
+    let fov_y = sf_render::CameraConfig::default().fov_y as f32;
+    super::dust_cloud::cloud(at, 40, 10.0, 64.0, vp, [SIZE as f32; 2], fov_y)
+}
+
+/// The pixel a world point is drawn at.
+fn pixel_at(vp: Mat4, p: Vec3) -> (u32, u32) {
+    let c = vp * p.extend(1.0);
+    (
+        ((c.x / c.w * 0.5 + 0.5) * SIZE as f32) as u32,
+        ((0.5 - c.y / c.w * 0.5) * SIZE as f32) as u32,
+    )
+}
+
+/// The worst channel difference, of 255, between the hazed picture `on` at the dust cloud's middle `(px, py)` and
+/// the unhazed picture `off` there blended with the haze of the ground behind that pixel (a disc writes no depth,
+/// so the composite hazes its pixel with the haze of the ground it lies on). `bare` is `off` without the dust.
+fn dust_haze_error(
+    map: &Map,
+    vp: Mat4,
+    dist: f32,
+    (px, py): (u32, u32),
+    [bare, off, on]: [&Rgba8; 3],
+) -> f32 {
+    let l = look();
+    assert!((10..SIZE - 10).contains(&py), "the cloud is in the picture");
+    // The cloud is seen: the pixel is mostly dust, not ground.
+    let seen = (0..3)
+        .map(|ch| (i32::from(off.pixel(px, py)[ch]) - i32::from(bare.pixel(px, py)[ch])).abs())
+        .max()
+        .unwrap();
+    assert!(seen >= 40, "the dust cloud covers its ground: {seen}/255");
+    let eye = sf_render::surface::eye_from_view_proj(vp);
+    let ground = terrain_point(map, vp, px, py).expect("ground behind the cloud");
+    let h = haze::amount(&l, (ground - eye).length(), dist, ground.y);
+    assert!(h > 0.1, "the cloud stands in haze: {h}");
+    let view_h = (Vec2::new(ground.x, ground.z) - Vec2::new(eye.x, eye.z)).normalize_or_zero();
+    let hc = haze::colour(&l, &colours(), view_h, sun_h(), h);
+    let unhazed = rgb_lin(off, px, py);
+    let expect = haze::blend(unhazed, hc, h);
+    // The haze moves this pixel by more than the tolerance, so a cloud left out of the haze fails.
+    let moved = (0..3)
+        .map(|ch| (srgb(expect[ch]) - srgb(unhazed[ch])).abs())
+        .fold(0.0, f32::max);
+    assert!(moved >= 6.0, "the haze is seen on the cloud: {moved}/255");
+    let got = on.pixel(px, py);
+    [expect.x, expect.y, expect.z]
+        .into_iter()
+        .enumerate()
+        .map(|(ch, e)| (srgb(e) - f32::from(got[ch])).abs())
+        .fold(0.0, f32::max)
+}
+
+/// Dust far away takes the haze of the ground it lies on (as smoke takes the haze of its own place).
+#[test]
+fn a_cloud_of_the_shipped_dust_is_hazed_like_the_ground_it_lies_on() {
+    let map = test_map();
+    let (vp, eye_dist) = map_view(&map);
+    let dist = eye_dist * 0.2;
+    let at = terrain_point(&map, vp, 128, 60).expect("on the map") + Vec3::new(0.0, 0.3, 0.0);
+    let cloud = dust_at(at, vp);
+    let shot = |haze: Option<HazeLook>, dust: bool| {
+        let mut r = renderer_of(SIZE, SIZE);
+        r.set_terrain(&map);
+        r.set_view_proj(vp);
+        r.set_focus_distance(Some(dist));
+        r.set_haze_light(colours());
+        r.set_haze(haze).unwrap();
+        if dust {
+            r.set_ground_effects(&cloud);
+        }
+        render_checked(&mut r)
+    };
+    let (bare, off, on) = (
+        shot(None, false),
+        shot(None, true),
+        shot(Some(look()), true),
+    );
+    let worst = dust_haze_error(&map, vp, dist, pixel_at(vp, at), [&bare, &off, &on]);
+    println!("dust cloud: worst channel difference {worst:.2}/255");
+    assert!(worst <= 2.0, "{worst}/255");
+    save("haze_dust_off.png", &off);
+    save("haze_dust_on.png", &on);
+}
+
+/// Dust does not write the haze mask. In a frame whose mask is in use (a unit with its clear island is drawn), a
+/// dust cloud beside the unit, outside its island, is hazed in full: a dust that wrote the mask, as the unit does,
+/// would stand clear of the haze like the unit.
+#[test]
+fn the_shipped_dust_does_not_write_the_haze_mask() {
+    let scene = |haze: Option<HazeLook>, cloud: Option<&[sf_render::EffectInstance]>| {
+        let (mut r, vp, map) = island_scene(1, haze, Round::Unit);
+        if let Some(c) = cloud {
+            r.set_ground_effects(c);
+        }
+        (render_checked(&mut r), vp, map)
+    };
+    let (bare, vp, map) = scene(None, None);
+    let dist = map_view(&map).1 * 0.5;
+    let unit = unit_spot(&map, vp);
+    // 14 m to the side of the unit, on the ground: past the island's outer edge.
+    let at = {
+        let p = unit + Vec3::new(14.0, 0.0, 0.0);
+        Vec3::new(p.x, map.height_at(p.x, p.z) + 0.3, p.z)
+    };
+    let half = unit_shadow(&map, unit).shape;
+    assert_eq!(
+        sf_render::haze_mask::island_value(
+            &look(),
+            [half[0], half[1]],
+            [(at.x - unit.x) * 0.5, (at.z - unit.z) * 0.5]
+        ),
+        0.0,
+        "the cloud is well outside the unit's island"
+    );
+    let cloud = dust_at(at, vp);
+    let (off, ..) = scene(None, Some(&cloud));
+    let (on, ..) = scene(Some(look()), Some(&cloud));
+    let worst = dust_haze_error(&map, vp, dist, pixel_at(vp, at), [&bare, &off, &on]);
+    println!("dust beside a unit: worst channel difference {worst:.2}/255");
+    assert!(worst <= 2.0, "{worst}/255");
+}
+
+/// A unit is never under the dust: the discs are drawn before the models, so with a thick cloud right in front of
+/// a unit (between it and the camera) every pixel of the unit is the picture without dust bit for bit, while the
+/// ground round it is dusty. No contact shadow here, so that "a pixel of the unit" is "a pixel the unit changes".
+#[test]
+fn a_unit_is_never_under_the_dust() {
+    let map = test_map();
+    let (vp, _) = map_view(&map);
+    let spot = terrain_point(&map, vp, 128, 128).expect("the middle of the screen is on the map");
+    let model = Mat4::from_translation(Vec3::new(spot.x, map.height_at(spot.x, spot.z), spot.z))
+        * Mat4::from_scale(Vec3::new(2.0, 1.2, 1.4));
+    let eye = sf_render::surface::eye_from_view_proj(vp);
+    // The cloud's middle: 1.5 m from the unit's middle towards the camera, 0.6 m up (in front of its near face).
+    let towards = (eye - spot).normalize();
+    let at = spot + Vec3::new(0.0, 0.6, 0.0) + towards * 1.5;
+    let fov_y = sf_render::CameraConfig::default().fov_y as f32;
+    let cloud = super::dust_cloud::cloud(at, 40, 6.0, 200.0, vp, [SIZE as f32; 2], fov_y);
+    let shot = |unit: bool, dust: bool| {
+        let mut r = renderer_of(SIZE, SIZE);
+        r.set_terrain(&map);
+        r.set_view_proj(vp);
+        r.set_scene(&[]);
+        if unit {
+            r.set_instances(
+                MeshKind::Cube,
+                &[sf_render::scene::Instance {
+                    model: model.to_cols_array_2d(),
+                    color: [0.60, 0.10, 0.08, 1.0],
+                }],
+            );
+        }
+        if dust {
+            r.set_ground_effects(&cloud);
+        }
+        render_checked(&mut r)
+    };
+    let (empty, unit, dusty_unit, dusty) = (
+        shot(false, false),
+        shot(true, false),
+        shot(true, true),
+        shot(false, true),
+    );
+    let pixels = |img: &Rgba8| -> Vec<[u8; 4]> {
+        img.pixels
+            .chunks_exact(4)
+            .map(|p| [p[0], p[1], p[2], p[3]])
+            .collect()
+    };
+    let (e, u, du, d) = (
+        pixels(&empty),
+        pixels(&unit),
+        pixels(&dusty_unit),
+        pixels(&dusty),
+    );
+    let (mut of_unit, mut covered, mut dusty_ground) = (0, 0, 0);
+    for i in 0..e.len() {
+        if u[i] != e[i] {
+            of_unit += 1;
+            assert_eq!(du[i], u[i], "pixel {i} of the unit is under dust");
+            // Where the dust alone changes the ground here, drawn last it would have changed the unit too.
+            covered += usize::from(d[i] != e[i]);
+        } else if du[i] != u[i] {
+            dusty_ground += 1;
+        }
+    }
+    println!(
+        "unit {of_unit} px, {covered} of them inside the cloud, dusty ground {dusty_ground} px"
+    );
+    assert!(of_unit >= 150, "the unit is in the picture: {of_unit}");
+    assert!(
+        covered * 2 >= of_unit,
+        "the cloud lies over the unit's place: {covered} of {of_unit}"
+    );
+    assert!(
+        dusty_ground >= 300,
+        "the ground round the unit is dusty: {dusty_ground}"
+    );
+    save("dust_unit_clear.png", &dusty_unit);
+}

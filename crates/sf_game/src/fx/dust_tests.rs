@@ -6,7 +6,6 @@ use super::*;
 use sf_data::terrain::TerrainTypes;
 use sf_math::{Facing, Fx, Vec2};
 use sf_render::FlatGround;
-use sf_render::glam::{Mat4, Vec3, Vec4};
 
 const FULL: u32 = 400;
 
@@ -97,14 +96,15 @@ fn a_standing_vehicle_makes_no_dust() {
     );
 }
 
-/// Twice the speed, twice the rate, up to the full speed (8 m/s) and no further.
+/// Twice the speed, twice the rate, up to the full speed (8 m/s) and no further (on the ore field's bare ground,
+/// amount 1).
 #[test]
 fn dust_grows_with_speed_up_to_the_full_speed() {
     let f = frame(1.0, 200.0);
     let count = |step_milli: i64| {
         let mut p = FxPlayer::embedded();
         let mut snap = snapshot(&[("light_tank", 3, 3)], step_milli);
-        run(&mut p, &mut snap, &on("road"), &f, 600) as f64
+        run(&mut p, &mut snap, &on("ore"), &f, 600) as f64
     };
     let (two, four, eight, sixteen) = (count(25), count(50), count(100), count(200));
     // 600 frames of 0.05 s = 30 s; two sources, 7 a second at full: 420 at 8 m/s.
@@ -114,8 +114,8 @@ fn dust_grows_with_speed_up_to_the_full_speed() {
     assert!((sixteen / eight - 1.0).abs() < 0.12, "{eight} -> {sixteen}");
 }
 
-/// The ground decides the amount: none on water, the road (packed earth) the most, grass little; the amounts of
-/// the shipped table.
+/// The ground decides the amount: none on water and on bare rock, the loose earth of the ore field the most, less
+/// on the road (packed earth), little on grass, a thin haze on a bridge; the amounts of the shipped table.
 #[test]
 fn the_ground_decides_the_amount() {
     let f = frame(1.0, 200.0);
@@ -125,41 +125,46 @@ fn the_ground_decides_the_amount() {
         run(&mut p, &mut snap, &on(ground), &f, 600) as f64
     };
     assert_eq!(count("water"), 0.0, "none on water");
+    assert_eq!(count("rock"), 0.0, "none on bare rock");
+    let ore = count("ore");
+    assert!((ore - 420.0).abs() < 60.0, "{ore}");
     let road = count("road");
-    assert!((road - 420.0).abs() < 60.0, "{road}");
+    assert!((road / ore - 0.7).abs() < 0.08, "road {road} ore {ore}");
     let grass = count("grass");
+    assert!((grass / ore - 0.35).abs() < 0.07, "grass {grass} ore {ore}");
     assert!(
-        (grass / road - 0.35).abs() < 0.07,
-        "grass {grass} road {road}"
+        grass < road && road < ore,
+        "less on the road, little on grass"
     );
-    assert!(count("bridge") < grass, "a bridge is a thin haze");
+    let bridge = count("bridge");
+    assert!(bridge > 0.0 && bridge < grass, "a bridge is a thin haze");
     // No terrain under the unit (outside the map): none.
     let mut p = FxPlayer::embedded();
     let mut snap = tank();
     assert_eq!(run(&mut p, &mut snap, &|_, _| None, &f, 100), 0);
 }
 
-/// The colour is the terrain's, taken part of the way to the pale: the shipped numbers, and the puff that reaches
-/// the pass carries them.
+/// The colour is the terrain's, taken part of the way to the pale: the shipped numbers, and the disc that reaches
+/// the renderer carries them, times the light a level ground gets (the effects pipeline does not light).
 #[test]
-fn the_colour_is_the_grounds_paled() {
+fn the_colour_is_the_grounds_paled_and_lit_like_the_ground() {
     let p = FxPlayer::embedded();
     let tables = &p.tables.dust;
     let want = [
-        ("grass", (136, 132, 87), 0.35, 1.0, 0.5),
-        ("road", (193, 166, 121), 1.0, 1.6, 0.65),
-        ("water", (48, 92, 90), 0.0, 1.0, 0.5),
-        ("rock", (0, 0, 0), 0.5, 1.2, 0.55),
-        ("ore", (0, 0, 0), 0.7, 1.4, 0.6),
-        ("bridge", (0, 0, 0), 0.25, 0.9, 0.45),
+        ("grass", Some((136, 132, 87)), 0.35, 1.4, 0.8),
+        ("road", Some((193, 166, 121)), 0.7, 2.2, 1.0),
+        ("water", Some((48, 92, 90)), 0.0, 1.0, 0.5),
+        ("rock", None, 0.0, 1.0, 0.5),
+        ("ore", None, 1.0, 2.4, 1.0),
+        ("bridge", None, 0.15, 1.2, 0.7),
     ];
     for (name, colour, amount, life, size) in want {
         let (def, a) = tables.ground(id_of(name)).unwrap();
         assert_eq!((a, def.life_s, def.size_m), (amount, life, size), "{name}");
-        if colour != (0, 0, 0) {
+        if let Some(colour) = colour {
             assert_eq!(def.colour, colour, "{name}");
         }
-        // The colour is the look's, taken `lighten` towards the pale: never further from the ground than that.
+        // The colour is the look's, taken `lighten` towards the pale.
         let ground = sf_render::terrain_look::TerrainLooks::embedded()
             .look_for(name)
             .color;
@@ -176,21 +181,46 @@ fn the_colour_is_the_grounds_paled() {
             let want = f32::from(g) + (f32::from(q) - f32::from(g)) * lighten;
             assert!((f32::from(d) - want).abs() <= 0.51, "{name} channel {i}");
         }
-        assert_eq!(def.glow, false);
-        assert_eq!(def.alpha, 0.14);
+        assert!(!def.glow);
+        assert_eq!(def.alpha, 0.20);
     }
-    // The puff the pass gets: grass dust and road dust differ and each is its ground's colour in linear light.
+    // The disc the renderer gets: premultiplied, the ground's dust colour in linear light times the light.
     let f = frame(1.0, 200.0);
-    let tint = |ground: &str| {
-        let mut p = soft(FxPlayer::embedded());
+    let rgb = |ground: &str, light: [f32; 3]| {
+        let layer =
+            sf_data::terrain::TerrainLayer::new(64, 64, vec![id_of(ground); 64 * 64]).unwrap();
+        let mut p = FxPlayer::embedded();
         let mut snap = tank();
-        run(&mut p, &mut snap, &on(ground), &f, 30);
-        let t = p.puffs().last().expect("a puff").tint;
-        [t[0], t[1], t[2]]
+        for _ in 0..30 {
+            snap.set_tick_for_test(snap.tick().0 + 1);
+            let f = FxFrame { dt: 0.05, ..f };
+            p.dust_of_frame(
+                &DustInput {
+                    on: true,
+                    crowd: false,
+                    terrain: Some(&layer),
+                    light,
+                },
+                &snap,
+                &FlatGround::default(),
+                &f,
+            );
+            p.frame_with(&snap, &FlatGround::default(), &NoAnchors, &f);
+        }
+        let d = p.ground_dust().last().expect("a disc").color;
+        assert!(d[3] > 0.0);
+        [d[0] / d[3], d[1] / d[3], d[2] / d[3]]
     };
     let lin = |c: (u8, u8, u8)| [c.0, c.1, c.2].map(sf_render::style::srgb_to_linear);
-    assert_eq!(tint("road"), lin((193, 166, 121)));
-    assert_eq!(tint("grass"), lin((136, 132, 87)));
+    let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
+    let (road, grass) = (lin((193, 166, 121)), lin((136, 132, 87)));
+    assert!(close(rgb("road", [1.0; 3]), road));
+    assert!(close(rgb("grass", [1.0; 3]), grass));
+    let dusk = [0.5, 0.4, 0.3];
+    assert!(close(
+        rgb("road", dusk),
+        [road[0] * 0.5, road[1] * 0.4, road[2] * 0.3]
+    ));
 }
 
 /// `max_sources` holds: more vehicles than it, and the rest are skipped and counted.
@@ -336,9 +366,9 @@ fn a_pivot_turn_throws_dust() {
         run(&mut p, &mut snap, &on("road"), &f, 200)
     };
     assert_eq!(turned(2), 0, "below min_steps_per_tick (3)");
-    // 14 a second, two sources, 10 s: 280.
+    // 14 a second, two sources, 10 s, on the road (amount 0.7): 196.
     let n = turned(3);
-    assert!((200..=360).contains(&n), "{n}");
+    assert!((140..=250).contains(&n), "{n}");
 }
 
 /// The movement class decides: tracked 1, wheeled 0.9, hover 0.4; infantry, vessels and structures none.
@@ -370,13 +400,14 @@ fn the_dust_starts_behind_and_is_kicked_back() {
         });
         let mut snap = tank();
         run(&mut p, &mut snap, &on("road"), &f, 40);
-        let xs: Vec<f32> = p.pool.positions().map(|q| q[0]).collect();
+        let xs: Vec<f32> = p.pool.ground_positions().map(|q| q[0]).collect();
         assert!(!xs.is_empty());
         xs.iter().sum::<f32>() / xs.len() as f32
     };
-    // The tank is at cell 3.5: 14 m. The sources are half its length (0.8 of a light tank, 1.2 cells = 4.8 m) behind: 10.16 m.
+    // The tank is at cell 3.5: 14 m. The sources are `rear_share` 0.45 of its length (1.2 cells = 4.8 m) behind:
+    // 11.84 m.
     let still = mean_x(0.0, (0.0, 0.0));
-    assert!((still - 10.16).abs() < 0.3, "{still}");
+    assert!((still - 11.84).abs() < 0.3, "{still}");
     assert!(
         mean_x(0.7, (0.0, 0.0)) < still - 0.2,
         "the kick pushes back"
@@ -406,11 +437,112 @@ fn a_disabled_dust_changes_nothing() {
         );
     }
     assert_eq!(off.counters().dust_puffs, 0);
+    assert_eq!(off.pool.ground_len(), 0);
+    assert!(off.ground_dust().is_empty());
     assert_eq!(
         off.pool.positions().collect::<Vec<_>>(),
         never.pool.positions().collect::<Vec<_>>()
     );
     assert_eq!(off.pool_stats(), never.pool_stats());
+}
+
+/// `--dust off` through the call the runner makes: no puff, and the pool (positions, counters, and so its
+/// generator) is the one of a player the dust was never called on, frame for frame; `--dust on` through the same
+/// call makes dust. The layer is a real one: road under the tank.
+#[test]
+fn dust_switched_off_is_the_frame_without_dust() {
+    let f = frame(1.0, 200.0);
+    let layer = sf_data::terrain::TerrainLayer::new(64, 64, vec![id_of("road"); 64 * 64]).unwrap();
+    let input = |on: bool| DustInput {
+        on,
+        crowd: false,
+        terrain: Some(&layer),
+        light: [1.0; 3],
+    };
+    let mut off = FxPlayer::embedded();
+    let mut never = FxPlayer::embedded();
+    let mut with = FxPlayer::embedded();
+    let (mut a, mut b, mut c) = (tank(), tank(), tank());
+    for _ in 0..40 {
+        let f = FxFrame { dt: 0.05, ..f };
+        for (p, snap, switch) in [
+            (&mut off, &mut a, Some(false)),
+            (&mut never, &mut b, None),
+            (&mut with, &mut c, Some(true)),
+        ] {
+            snap.set_tick_for_test(snap.tick().0 + 1);
+            if let Some(on) = switch {
+                p.dust_of_frame(&input(on), snap, &FlatGround::default(), &f);
+            }
+            p.frame_with(snap, &FlatGround::default(), &NoAnchors, &f);
+        }
+        assert_eq!(
+            off.pool.positions().collect::<Vec<_>>(),
+            never.pool.positions().collect::<Vec<_>>()
+        );
+        assert_eq!(off.instances, never.instances);
+        assert!(off.ground_dust().is_empty(), "nothing for the ground draw");
+    }
+    assert_eq!(off.counters().dust_puffs, 0);
+    assert_eq!(off.counters().dust_discs, 0);
+    assert_eq!(off.pool_stats(), never.pool_stats());
+    // The generator was not drawn from: the next chance is the same on both.
+    assert_eq!(off.pool.chance(0.5), never.pool.chance(0.5));
+    assert!(with.counters().dust_puffs > 0, "on makes dust");
+    assert!(
+        !with.ground_dust().is_empty(),
+        "and hands it to the ground draw"
+    );
+    assert_eq!(
+        with.counters().dust_discs as usize,
+        with.ground_dust().len()
+    );
+}
+
+/// The ground under a point: metres to the 4 m gameplay cell of the map's layer; none outside it or without one.
+#[test]
+fn the_ground_under_a_source_is_the_cell_of_the_maps_layer() {
+    let (grass, road, water) = (id_of("grass"), id_of("road"), id_of("water"));
+    // 3 x 2 cells: grass road water / water grass road.
+    let layer =
+        sf_data::terrain::TerrainLayer::new(3, 2, vec![grass, road, water, water, grass, road])
+            .unwrap();
+    let at = |x: f32, z: f32| terrain_under(Some(&layer), x, z);
+    assert_eq!(at(0.1, 0.1), Some(grass));
+    assert_eq!(at(3.9, 3.9), Some(grass));
+    assert_eq!(at(4.0, 0.0), Some(road));
+    assert_eq!(at(11.9, 3.0), Some(water));
+    assert_eq!(at(0.0, 4.0), Some(water));
+    assert_eq!(at(9.0, 7.9), Some(road));
+    assert_eq!(at(12.0, 1.0), None);
+    assert_eq!(at(1.0, 8.0), None);
+    assert_eq!(at(-0.1, 1.0), None);
+    assert_eq!(at(1.0, -0.1), None);
+    assert_eq!(terrain_under(None, 1.0, 1.0), None);
+    // Through the game's call: a tank on a map of water makes none, on a map of road it does.
+    let f = frame(1.0, 200.0);
+    let count = |id: u8| {
+        let layer = sf_data::terrain::TerrainLayer::new(64, 64, vec![id; 64 * 64]).unwrap();
+        let mut p = FxPlayer::embedded();
+        let mut snap = tank();
+        for _ in 0..100 {
+            snap.set_tick_for_test(snap.tick().0 + 1);
+            p.dust_of_frame(
+                &DustInput {
+                    on: true,
+                    crowd: false,
+                    terrain: Some(&layer),
+                    light: [1.0; 3],
+                },
+                &snap,
+                &FlatGround::default(),
+                &FxFrame { dt: 0.05, ..f },
+            );
+        }
+        p.counters().dust_puffs
+    };
+    assert_eq!(count(water), 0);
+    assert!(count(road) > 0);
 }
 
 /// The same input gives the same picture twice.
@@ -421,7 +553,8 @@ fn the_dust_is_the_same_every_time() {
         let mut p = soft(FxPlayer::embedded());
         let mut snap = snapshot(&[("light_tank", 3, 3), ("repair_truck", 3, 5)], 100);
         run(&mut p, &mut snap, &on("road"), &f, 100);
-        p.puffs().to_vec()
+        assert!(!p.ground_dust().is_empty());
+        p.ground_dust().to_vec()
     };
     assert_eq!(once(), once());
 }
@@ -495,146 +628,13 @@ fn the_checksum_of_a_world_is_the_same_with_dust_on_and_off() {
     assert_eq!(on_, off);
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Readability: the dust over a vehicle's body.
-
-/// The dust opacity over a body disc, mean and peak, seen from `view`: a puff covers a sample when the sample lies
-/// inside its disc across the line of sight and the puff is not behind it (an upper bound: soft edges and the
-/// flipbook's density are not discounted, and a puff just behind the body surface counts).
-fn veil_over(puffs: &[SmokeInstance], view: &Mat4, centre: [f32; 2], radius_m: f32) -> (f32, f32) {
-    // The shader's own numbers: a puff's alpha falls to 0 over `fade_m` in front of the surface behind it, measured
-    // from the puff's front, which stands `thickness` of its radius in front of its middle (`smoke.wgsl`).
-    let soft = SmokeLook::embedded().soft;
-    let to_view = |p: Vec3| {
-        let v = *view * Vec4::new(p.x, p.y, p.z, 1.0);
-        Vec3::new(v.x, v.y, -v.z)
-    };
-    let mut samples = Vec::new();
-    for ring in 0..4 {
-        let r = radius_m * (ring as f32 + 0.5) / 4.0;
-        let n = 6 + 6 * ring;
-        for k in 0..n {
-            let a = std::f32::consts::TAU * (k as f32 + 0.5 * ring as f32) / n as f32;
-            for h in [0.3, 0.9, 1.5] {
-                samples.push(Vec3::new(
-                    centre[0] + r * a.cos(),
-                    h,
-                    centre[1] + r * a.sin(),
-                ));
-            }
-        }
-    }
-    let (mut sum, mut peak) = (0.0, 0.0_f32);
-    for s in &samples {
-        let sv = to_view(*s);
-        let mut clear = 1.0_f32;
-        for p in puffs {
-            let pv = to_view(Vec3::new(
-                p.position_size[0],
-                p.position_size[1],
-                p.position_size[2],
-            ));
-            let radius = p.position_size[3] * 0.5;
-            let lateral = (pv.x - sv.x).hypot(pv.y - sv.y);
-            if lateral >= radius {
-                continue;
-            }
-            // In front of the sample or not at all, and faded by the gap to it.
-            let front = pv.z - soft.thickness * radius;
-            let fade = ((sv.z - front) / soft.fade_m).clamp(0.0, 1.0);
-            // The soft edge of the card: the density falls from the middle out (an upper bound: a flat top
-            // inside 70 % of the radius).
-            let edge = (1.0 - lateral / radius) / 0.3;
-            clear *= 1.0 - p.tint[3].min(1.0) * fade * edge.clamp(0.0, 1.0);
-        }
-        let opacity = 1.0 - clear;
-        sum += opacity;
-        peak = peak.max(opacity);
-    }
-    (sum / samples.len() as f32, peak)
-}
-
-/// A camera at `pitch_deg` looking at `target`, `distance` metres away.
-fn camera(pitch_deg: f32, target: [f32; 3], distance: f32) -> (Mat4, FxFrame) {
-    let pitch = pitch_deg.to_radians();
-    let eye = Vec3::new(target[0], target[1], target[2])
-        + Vec3::new(0.0, pitch.sin(), pitch.cos()) * distance;
-    let view = sf_render::glam::camera::rh::view::look_at_mat4(eye, Vec3::from(target), Vec3::Y);
-    let proj = sf_render::glam::camera::rh::proj::directx::perspective(0.8, 16.0 / 9.0, 0.1, 500.0);
-    let f = FxFrame {
-        view_proj: proj * view,
-        ..frame(1.0, 200.0)
-    };
-    (view, f)
-}
-
-/// The worst case this test measures: nine light tanks in a block, three abreast and three deep, each one body
-/// length (the collision body, 2.2 cells = 8.8 m) from the next so that the ones behind drive through the dust of
-/// the ones ahead, all at full speed on the dustiest ground (the road), seen from 45, 60 and 80 degrees. The
-/// opacity is read over the body disc (2/3 of the model length across, three heights) of the middle tank and of
-/// the one behind it, every frame of the last two seconds of a 6 second run. The mean over the body stays under
-/// `dust.body_veil_max`, which `terrain_readability.rs` proves the three limits hold with.
-#[test]
-fn a_vehicle_in_its_own_and_its_neighbours_dust_keeps_the_body_veil_budget() {
-    let budget = Effects::embedded().dust.body_veil_max;
-    let mut worst = (0.0_f32, 0.0_f32);
-    for pitch in [45.0, 60.0, 80.0] {
-        let mut p = soft(FxPlayer::embedded());
-        let mut items = Vec::new();
-        for row in 0..3 {
-            for col in 0..3 {
-                items.push(("light_tank", 4 + col, 4 + row));
-            }
-        }
-        let mut snap = snapshot(&items, 100);
-        // One collision body (2.2 cells) between the middles, abreast and in line.
-        for (n, v) in snap.views_mut_for_test().iter_mut().enumerate() {
-            let (col, row) = ((n % 3) as i64, (n / 3) as i64);
-            v.pos = Vec2::new(
-                Fx::from_ratio(4500 + 2200 * col, 1000),
-                Fx::from_ratio(4500 + 2200 * row, 1000),
-            );
-            v.prev_pos = v.pos;
-        }
-        let len_m = 1.2 * 4.0;
-        for frame_no in 0..120 {
-            // The block drives on: 0.1 cell a tick (8 m/s), one tick a frame, the camera with it.
-            for v in snap.views_mut_for_test() {
-                v.prev_pos = v.pos;
-                v.pos = Vec2::new(v.pos.x + Fx::from_ratio(100, 1000), v.pos.y);
-            }
-            let middle = vec2_cells_to_metres(snap.views()[4].pos);
-            let (view, f) = camera(pitch, [middle[0], 0.0, middle[1]], 40.0);
-            step(&mut p, &mut snap, &on("road"), &f, 0.05);
-            if frame_no < 80 {
-                continue;
-            }
-            for v in snap.views().iter() {
-                let c = vec2_cells_to_metres(v.pos);
-                let (mean, peak) = veil_over(p.puffs(), &view, c, len_m / 3.0);
-                worst = (worst.0.max(mean), worst.1.max(peak));
-            }
-        }
-    }
-    println!(
-        "dust over a body: mean {:.4}, peak {:.3} (budget {budget})",
-        worst.0, worst.1
-    );
-    assert!(
-        worst.0 <= budget,
-        "mean {} over the budget {budget}",
-        worst.0
-    );
-    assert!(worst.0 > 0.0, "the measurement sees the dust");
-}
-
 /// A placeholder of the crowd scene (no stats) throws dust only under the benchmark switch.
 #[test]
 fn the_crowd_throws_dust_only_for_the_benchmark() {
     let f = frame(1.0, 200.0);
     let count = |crowd: bool| {
         let mut p = FxPlayer::embedded();
-        p.set_dust_crowd(crowd);
+        p.dust_crowd = crowd;
         let (mut views, table) = damaged_views(&[("light_tank", 3, 3, FULL)]);
         views[0].has_stats = false;
         views[0].prev_pos = Vec2::new(views[0].pos.x - Fx::from_ratio(75, 1000), views[0].pos.y);
@@ -645,30 +645,49 @@ fn the_crowd_throws_dust_only_for_the_benchmark() {
     assert!(count(true) > 0);
 }
 
-/// Dust is smoke class in both draws: never the glow class marker (blend alpha 0, the bloom's emissive target takes
-/// only that), and with the soft smoke on it goes to the smoke pass (`puffs`), not to the effects pass at all, so it
-/// writes nothing into the haze mask (which only the unit pipelines write; effects have an empty write mask).
+/// Dust never carries the glow class marker (blend alpha 0: the effects pipeline adds such a colour instead of
+/// blending it, and the bloom takes only that). Every disc of every ground has a blend alpha above 0, with the soft
+/// smoke on and off. `sf_render gpu::bloom_gpu` draws such discs and reads the bloom's emissive target: zero.
 #[test]
-fn dust_is_smoke_class_so_it_never_glows_and_never_writes_the_haze_mask() {
+fn dust_never_carries_blend_alpha_0() {
     let f = frame(1.0, 200.0);
-    let (_, def_alpha) = {
-        let p = FxPlayer::embedded();
-        let (d, _) = p.tables.dust.ground(id_of("road")).unwrap();
-        (d.glow, d.alpha)
-    };
-    assert!(def_alpha > 0.0);
-    assert!(!FxPlayer::embedded().tables.dust.ground(id_of("road")).unwrap().0.glow);
-    // Flat discs: every dust instance has blend alpha above 0.
-    let mut p = FxPlayer::embedded();
-    let mut snap = tank();
-    run(&mut p, &mut snap, &on("road"), &f, 30);
-    assert!(p.pool.len() > 0);
-    assert!(p.instances.iter().all(|i| i.color[3] > 0.0), "no glow-class instance");
-    // Soft smoke: the puffs carry the dust, the effects pass gets none of it.
-    let mut p = soft(FxPlayer::embedded());
-    let mut snap = tank();
-    run(&mut p, &mut snap, &on("road"), &f, 30);
-    assert!(!p.puffs().is_empty());
-    assert!(p.puffs().iter().all(|q| q.tint[3] > 0.0));
-    assert!(p.instances.is_empty(), "dust is not drawn by the effects pass");
+    for name in ["grass", "road", "ore", "bridge"] {
+        let (def, amount) = FxPlayer::embedded()
+            .tables
+            .dust
+            .ground(id_of(name))
+            .unwrap();
+        assert!(!def.glow && def.alpha > 0.0 && amount > 0.0, "{name}");
+        for mut p in [FxPlayer::embedded(), soft(FxPlayer::embedded())] {
+            let mut snap = tank();
+            run(&mut p, &mut snap, &on(name), &f, 60);
+            assert!(!p.ground_dust().is_empty(), "{name}");
+            assert!(
+                p.ground_dust().iter().all(|i| i.color[3] > 0.0),
+                "{name}: no glow-class disc"
+            );
+        }
+    }
+}
+
+/// Dust is drawn by the ground draw only (`Renderer::set_ground_effects`: the effects pipeline, in the scene pass,
+/// before the models), never by the smoke pass or by the effects draw after the models, with the soft smoke on
+/// and off. So it is hazed by the composite like the ground it lies on, it cannot write the haze mask (the effects
+/// pipeline has an empty write mask there), and a unit is never under it. `sf_render gpu::haze_gpu` draws the
+/// shipped dust that way and reads all three.
+#[test]
+fn dust_is_drawn_before_the_models_and_by_no_other_pass() {
+    let f = frame(1.0, 200.0);
+    for mut p in [FxPlayer::embedded(), soft(FxPlayer::embedded())] {
+        let mut snap = tank();
+        run(&mut p, &mut snap, &on("road"), &f, 30);
+        assert!(p.pool.ground_len() > 0);
+        assert_eq!(p.pool.len(), p.pool.ground_len(), "only dust is alive");
+        assert_eq!(p.ground_dust().len(), p.pool.ground_len());
+        assert!(p.puffs().is_empty(), "no dust in the smoke pass");
+        assert!(
+            p.instances.is_empty(),
+            "no dust in the effects draw after the models"
+        );
+    }
 }

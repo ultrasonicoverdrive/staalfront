@@ -104,9 +104,9 @@
         "smoke_wreck":        (count: 1,  life_s: 2.00, size_m: 2.0, growth_mps: 2.0,  colour: (70, 68, 66),    alpha: 0.35, glow: false, rise_mps: 2.0, spread_mps: 0.5, sound: ""),
         // What a moving vehicle gives off at its exhaust anchor (WP11.8b, `exhaust` below): a small grey puff.
         "smoke_exhaust":      (count: 1,  life_s: 0.90, size_m: 0.7, growth_mps: 0.9,  colour: (95, 92, 88),    alpha: 0.30, glow: false, rise_mps: 0.9, spread_mps: 0.3, sound: ""),
-        // What a moving vehicle kicks up behind it (WP11.11p, `dust` below). Soft, low alpha; the colour, size and
-        // life here are the defaults: the `dust` table replaces them by the ground under the unit.
-        "dust_trail":         (count: 1,  life_s: 1.40, size_m: 0.6, growth_mps: 0.35, colour: (150, 130, 100), alpha: 0.14, glow: false, rise_mps: 0.30, spread_mps: 0.35, sound: ""),
+        // What a moving vehicle kicks up behind it (WP11.11p, `dust` below): a low, soft disc on the ground. The
+        // colour, size and life here are the defaults: the `dust` table replaces them by the ground under the unit.
+        "dust_trail":         (count: 1,  life_s: 1.80, size_m: 0.9, growth_mps: 1.1,  colour: (150, 130, 100), alpha: 0.20, glow: false, rise_mps: 0.25, spread_mps: 0.45, sound: ""),
         "trail_smoke":        (count: 1,  life_s: 0.80, size_m: 0.6, growth_mps: 1.5,  colour: (190, 190, 190), alpha: 0.35, glow: false, rise_mps: 0.3, spread_mps: 0.3, sound: ""),
     },
 
@@ -159,11 +159,14 @@
     // `effect` at `per_second_at_full` times the ground's `amount` times the class factor, growing linearly with
     // speed up to `full_speed_mps`. A puff is kicked back against the motion and drifts with `wind_mps`. A tracked
     // vehicle that pivots (`turn_burst`) throws a short burst. None at strategic zoom, half at middle zoom, none
-    // for units the player does not see, none off the screen, at most `max_sources` vehicles a frame. Dust is
-    // refused while the shared pool holds more than `pool_percent` (below `smoke_refuse_percent`: dust goes
-    // first). The colour of a puff is the ground's colour in `terrain_look.ron` taken `lighten` of the way towards
-    // `pale`. Every terrain type has an entry; `amount` 0 is none (water). The shipped game has no separate dirt
-    // type: `road` is the packed dry earth, so it gives the most; grass little; a bridge a thin haze.
+    // for units the player does not see, none off the screen, at most `max_sources` vehicles a frame.
+    // The dust is drawn as flat discs on the ground BEFORE the models, at most `max_px` across: a unit is never
+    // under it (the readability rule). It shares the particle pool: dust is refused while the pool holds more
+    // than `pool_percent` (below `smoke_refuse_percent`), and a full pool drops the oldest dust first.
+    // The colour of a puff is the ground's colour in `terrain_look.ron` taken `lighten` of the way towards
+    // `pale`. Every terrain type has an entry; `amount` 0 is none (water, bare rock). The shipped game has no
+    // loose-earth type of its own: the ore field's bare ground gives the full amount, the road (packed dry
+    // earth) less, grass little, a bridge deck a thin haze.
     dust: (
         enabled: true,
         effect: "dust_trail",
@@ -174,25 +177,25 @@
         wind_mps: (0.35, 0.15),
         lift_m: 0.15,
         radius_m: 0.25,
-        rear_share: 0.8,
-        gauge_share: 0.3,
+        rear_share: 0.45,
+        gauge_share: 0.2,
         turn_burst: (min_steps_per_tick: 3, per_second: 14.0),
         max_sources: 96,
         pool_percent: 40,
+        max_px: 160.0,
         cull_margin: 0.3,
         still_after_s: 0.3,
         classes: { "tracked": 1.0, "wheeled": 0.9, "hover": 0.4 },
+        // `sf_game --dust-crowd` (a benchmark switch): what a placeholder of the crowd scene counts as.
+        bench_crowd: (class: "tracked", length_m: 4.8),
         pale: (218, 204, 176),
-        // The most opacity of dust, averaged over the body of a vehicle in its own and its neighbours' dust. The
-        // game's dust test measures against it; terrain_readability.rs proves the three limits with that much veil.
-        body_veil_max: 0.02,
         by_terrain: {
-            "grass":  (amount: 0.35, lighten: 0.40, life_s: 1.0, size_m: 0.5),
-            "road":   (amount: 1.00, lighten: 0.35, life_s: 1.6, size_m: 0.65),
+            "grass":  (amount: 0.35, lighten: 0.40, life_s: 1.4, size_m: 0.8),
+            "road":   (amount: 0.70, lighten: 0.35, life_s: 2.2, size_m: 1.0),
             "water":  (amount: 0.00, lighten: 0.00, life_s: 1.0, size_m: 0.5),
-            "rock":   (amount: 0.50, lighten: 0.25, life_s: 1.2, size_m: 0.55),
-            "ore":    (amount: 0.70, lighten: 0.30, life_s: 1.4, size_m: 0.6),
-            "bridge": (amount: 0.25, lighten: 0.40, life_s: 0.9, size_m: 0.45),
+            "rock":   (amount: 0.00, lighten: 0.00, life_s: 1.0, size_m: 0.5),
+            "ore":    (amount: 1.00, lighten: 0.30, life_s: 2.4, size_m: 1.0),
+            "bridge": (amount: 0.15, lighten: 0.40, life_s: 1.2, size_m: 0.7),
         },
     ),
 

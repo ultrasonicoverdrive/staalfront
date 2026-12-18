@@ -1,9 +1,9 @@
 //! Dust behind moving vehicles (WP11.11p): presentation only, a sibling of the exhaust. Rules in
 //! `docs/rules/dust.md`.
 //!
-//! The runner calls [`FxPlayer::dust_trails`] once a frame before [`FxPlayer::frame_with`] when `--dust` is on.
-//! With it off the method is never called, so the particle pool's generator is not touched and the picture is
-//! the one without dust bit for bit. The input is the render-side view of the snapshot only: the step each
+//! The runner calls [`FxPlayer::dust_of_frame`] once a frame before [`FxPlayer::frame_with`]. With `--dust off`
+//! it does nothing, so the particle pool's generator is not touched and the picture is the one without dust
+//! bit for bit. The input is the render-side view of the snapshot only: the step each
 //! unit made in the last tick (speed), its facing, its movement class and size (from the definitions), the
 //! terrain type under each source (a lookup the runner gives), and whether the unit is shown to the local
 //! player (`view_shown`: a unit in the fog or the shroud makes none).
@@ -95,23 +95,58 @@ pub fn speed_mps(a: [f32; 2], b: [f32; 2]) -> f32 {
     (b[0] - a[0]).hypot(b[1] - a[1]) * TICKS_PER_SECOND as f32
 }
 
+/// What the runner hands the dust each frame: its two switches and the map's terrain layer.
+pub struct DustInput<'a> {
+    /// `--dust on|off`.
+    pub on: bool,
+    /// `--dust-crowd` (a benchmark switch): units without stats (the placeholders of the crowd scene) throw
+    /// dust as `dust.bench_crowd` says, so a benchmark can measure the dust with thousands of moving units.
+    pub crowd: bool,
+    /// The terrain types of the map's gameplay cells; a map without the layer has no dust.
+    pub terrain: Option<&'a sf_data::terrain::TerrainLayer>,
+    /// The light a level ground gets in the light in force (`Lighting::lit` of straight up): the dust is drawn
+    /// by the effects pipeline, which does not light, so its colour is multiplied by this.
+    pub light: [f32; 3],
+}
+
+/// The terrain type id of the gameplay cell under a point in metres; `None` outside the map.
+pub fn terrain_under(layer: Option<&sf_data::terrain::TerrainLayer>, x: f32, z: f32) -> Option<u8> {
+    if x < 0.0 || z < 0.0 {
+        return None;
+    }
+    layer?.get((x / METRES_PER_CELL) as u32, (z / METRES_PER_CELL) as u32)
+}
+
 impl FxPlayer {
-    /// A benchmark switch (`--dust-crowd`): units without stats (the placeholders of the crowd scene) throw
-    /// dust as tracked vehicles do, so a benchmark can measure the dust with thousands of moving units.
-    pub fn set_dust_crowd(&mut self, on: bool) {
-        self.dust_crowd = on;
+    /// The dust of one frame, as the runner calls it, before [`FxPlayer::frame_with`]. With the switch off
+    /// nothing is done: no puff, no draw from the pool's generator, so the picture is the one without dust
+    /// bit for bit.
+    pub fn dust_of_frame(
+        &mut self,
+        input: &DustInput<'_>,
+        snap: &SimSnapshot,
+        ground: &dyn Ground,
+        f: &FxFrame,
+    ) {
+        if !input.on {
+            return;
+        }
+        self.dust_crowd = input.crowd;
+        self.dust_light = input.light;
+        let terrain = input.terrain;
+        self.dust_trails(snap, ground, &|x, z| terrain_under(terrain, x, z), f);
     }
 
     /// Dust of the moving vehicles of `snap` (WP11.11p). `terrain_at(x, z)` is the terrain type id of the
-    /// gameplay cell under a point in metres (`None` outside the map: no dust). Call it before
-    /// [`FxPlayer::frame_with`], like the props' effects.
+    /// gameplay cell under a point in metres (`None` outside the map: no dust). [`FxPlayer::dust_of_frame`]
+    /// calls it with the map's layer.
     ///
     /// A unit makes dust when its movement class has a factor in `dust.classes`, it covered at least
     /// `min_speed_mps` in the last tick (or turned at least `turn_burst.min_steps_per_tick` facing steps: a pivot),
     /// the local player sees it, it is on the screen, and fewer than `max_sources` vehicles have made dust this
     /// frame. Two sources lie behind it; the ground under each decides the puff and the amount. Nothing at
     /// strategic zoom, the middle factor at middle zoom, nothing while the pool holds more than `pool_percent`.
-    pub fn dust_trails(
+    pub(super) fn dust_trails(
         &mut self,
         snap: &SimSnapshot,
         ground: &dyn Ground,
@@ -147,11 +182,11 @@ impl FxPlayer {
             let unit = if v.has_stats {
                 self.tables.dust.unit(v.kind.0)
             } else {
-                // The crowd of the benchmark (`--dust-crowd`): placeholders count as tracked vehicles of the
-                // length of a light tank, so thousands of moving units run the same path.
+                // The crowd of the benchmark (`--dust-crowd`): placeholders count as `dust.bench_crowd` says, so
+                // thousands of moving units run the same path.
                 self.dust_crowd.then_some(DustUnit {
-                    factor: 1.0,
-                    length_m: 4.8,
+                    factor: d.classes[&d.bench_crowd.class],
+                    length_m: d.bench_crowd.length_m,
                 })
             };
             let Some(unit) = unit else {
@@ -230,22 +265,21 @@ impl FxPlayer {
                 }
                 let sy = ground.height(f64::from(sx), f64::from(sz)) as f32;
                 self.counters.dust_puffs += u64::from(n);
-                self.pool.spawn(&Burst {
-                    position: [sx, sy + d.lift_m, sz],
-                    radius_m: d.radius_m,
-                    count: n,
-                    def,
-                    flash: false,
-                });
-                // The kick: back against the motion, or out from the middle of a pivoting unit.
+                // The kick: back against the motion, or out from the middle of a pivoting unit; and the wind.
                 let away = if moving {
                     [-forward[0], -forward[1]]
                 } else {
                     [sx - px, sz - pz]
                 };
                 let len = away[0].hypot(away[1]).max(1e-4);
-                self.pool.nudge_newest(
-                    n,
+                self.pool.spawn_ground(
+                    &Burst {
+                        position: [sx, sy + d.lift_m, sz],
+                        radius_m: d.radius_m,
+                        count: n,
+                        def,
+                        flash: false,
+                    },
                     [
                         away[0] / len * d.kick_mps + d.wind_mps.0,
                         0.0,

@@ -402,6 +402,53 @@ fn a_smoke_class_instance_writes_nothing_into_the_emissive_target() {
     }
 }
 
+/// WP11.11p: the dust behind moving vehicles never glows. The discs the game's own particle pool makes of the
+/// shipped dust (`dust_cloud`) all carry a blend alpha above 0 (alpha 0 is the glow class marker: such a colour
+/// is added, and only such an instance enters the bloom), and drawn as the game draws them
+/// (`set_ground_effects`) the emissive target under the cloud is exactly zero.
+#[test]
+fn the_shipped_dust_never_carries_blend_alpha_0_and_writes_nothing_into_the_emissive_target() {
+    let objects = [ground()];
+    let vp = view(Vec3::ZERO, 14.0, 45.0);
+    let at = Vec3::new(3.0, 0.3, 0.0);
+    let cloud = super::dust_cloud::cloud(
+        at,
+        40,
+        2.0,
+        200.0,
+        vp,
+        [W as f32, H as f32],
+        45_f32.to_radians(),
+    );
+    assert!(
+        cloud.iter().all(|i| i.color[3] > 0.0),
+        "no dust instance has the glow class marker"
+    );
+    let effects = [glow(Vec3::new(-3.0, 0.3, 0.0), 8.0, FLASH)];
+    let bare = render_checked(&mut Setup::new(&objects, &effects).on().build());
+    let mut r = Setup::new(&objects, &effects).on().build();
+    r.set_ground_effects(&cloud);
+    let with = render_checked(&mut r);
+    let (w, _, texels) = read(&r, r.bloom_gpu().unwrap().down_level(0));
+    let (gx, gy) = pixel_of(vp, Vec3::new(-3.0, 0.3, 0.0));
+    let (sx, sy) = pixel_of(vp, at);
+    let at_px = |x: u32, y: u32| texels[(y / 4 * w + x / 4) as usize];
+    assert!(at_px(gx, gy)[0] > 0.1, "the glow is in the target");
+    // The cloud is seen in the picture, so the zero below is not for want of dust.
+    assert!(
+        (sum(&with, sx, sy) - sum(&bare, sx, sy)).abs() > 60,
+        "the dust is drawn: {} against {}",
+        sum(&with, sx, sy),
+        sum(&bare, sx, sy)
+    );
+    for dy in -3_i32..=3 {
+        for dx in -3_i32..=3 {
+            let p = at_px((sx as i32 + dx * 4) as u32, (sy as i32 + dy * 4) as u32);
+            assert_eq!(p, [0.0; 3], "dust texel ({dx}, {dy})");
+        }
+    }
+}
+
 #[test]
 fn a_flash_behind_a_building_does_not_bloom() {
     // The box stands in front of the flash (towards the camera, which is at +z) and is tall enough to hide it.

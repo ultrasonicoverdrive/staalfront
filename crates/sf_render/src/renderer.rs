@@ -333,6 +333,10 @@ pub struct Renderer {
     effect_bind_group: wgpu::BindGroup,
     effect_buffer: wgpu::Buffer,
     effect_count: u32,
+    /// The ground dust (WP11.11p): flat discs of the effects pipeline in a buffer of their own (made when the
+    /// first dust is set), one draw call after the contact shadows and **before** the models, so a model is
+    /// never under it. Nothing is drawn while it is empty.
+    ground_effects: DynamicInstances,
     /// The contact shadows (WP11.7a): one pipeline, one instance buffer, one draw call, drawn after the
     /// terrain and before the models.
     shadow_pipeline: wgpu::RenderPipeline,
@@ -949,6 +953,7 @@ impl Renderer {
             effect_bind_group,
             effect_buffer,
             effect_count: 0,
+            ground_effects: DynamicInstances::default(),
             shadow_pipeline,
             shadows: DynamicInstances::default(),
             decal: None,
@@ -2045,6 +2050,24 @@ impl Renderer {
         instances.len() - taken
     }
 
+    /// Replace the frame's ground dust (WP11.11p, `docs/rules/dust.md`): smoke-class discs (blend alpha above 0)
+    /// drawn with the effects pipeline in one call after the terrain, the decals and the contact shadows and
+    /// before every model, which therefore covers the dust where it stands: a unit or a structure is never
+    /// under it. They write no depth and leave the haze mask alone, like every effect, and never enter the
+    /// bloom (they are not in the buffer its emissive draw reads). At most [`EFFECT_CAPACITY`] are taken; the
+    /// number cut is returned. An empty slice draws nothing: the picture is the one without dust.
+    pub fn set_ground_effects(&mut self, instances: &[EffectInstance]) -> usize {
+        let taken = instances.len().min(EFFECT_CAPACITY as usize);
+        fill_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.ground_effects,
+            "ground effect instances",
+            &instances[..taken],
+        );
+        instances.len() - taken
+    }
+
     /// Upload everything the instancer built for the frame: the extra model
     /// meshes if the model set changed, every instance list (one draw call
     /// each) and the icons.
@@ -2919,6 +2942,15 @@ impl Renderer {
                 pass.set_pipeline(haze.island_pipeline());
                 pass.draw(DrawGroup::HazeIslands, 0..6, 0..self.shadows.count);
             }
+        }
+        // The ground dust (WP11.11p): after everything that lies on the ground, before every model.
+        if let (Some(buffer), true) = (&self.ground_effects.buffer, self.ground_effects.count > 0) {
+            pass.set_pipeline(&self.effect_pipeline);
+            pass.set_bind_group(0, &self.bind_group);
+            pass.set_bind_group(1, &self.effect_bind_group);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw(DrawGroup::Effects, 0..6, 0..self.ground_effects.count);
         }
         // The static meshes are hazed like the ground: they write 0 into the haze mask (WP11.11k-2).
         pass.set_blend_constant(crate::haze_mask::STATIC_CLEAR);

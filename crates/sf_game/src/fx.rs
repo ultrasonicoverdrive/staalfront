@@ -35,6 +35,7 @@ use crate::sim_snapshot::SimSnapshot;
 use crate::sim_thread::SimHandle;
 
 mod dust;
+pub use dust::{DustInput, terrain_under};
 mod props;
 
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
@@ -170,6 +171,8 @@ pub struct FxCounters {
     pub dust_sources_capped: u64,
     /// Dust puffs made, in all.
     pub dust_puffs: u64,
+    /// Discs of ground dust drawn in the last frame.
+    pub dust_discs: u32,
     /// Dust puffs not made because the shared pool held more than `dust.pool_percent`, in all.
     pub dust_refused: u64,
     /// Events not drawn because the cell they happened on is out of the local player's sight (WP8.3).
@@ -336,6 +339,10 @@ pub struct FxPlayer {
     dust_still_s: f32,
     /// The benchmark's crowd throws dust too (`--dust-crowd`).
     dust_crowd: bool,
+    /// The light a level ground gets, for the dust's colour (`DustInput::light`).
+    dust_light: [f32; 3],
+    /// The flat discs of the ground dust of the last frame (`FxPlayer::ground_dust`).
+    ground: Vec<EffectInstance>,
     /// Damage puffs made at an anchor, per entity (index, generation), for the tests (WP11.12p round 4).
     anchor_puffs: BTreeMap<(u32, u32), u64>,
 }
@@ -386,6 +393,8 @@ impl FxPlayer {
             dust_tick: None,
             dust_still_s: 0.0,
             dust_crowd: false,
+            dust_light: [1.0; 3],
+            ground: Vec::new(),
             anchor_puffs: BTreeMap::new(),
             tables,
         })
@@ -449,6 +458,12 @@ impl FxPlayer {
             .len()
             .saturating_sub(self.counters.tracer_dots as usize);
         (&self.instances, first)
+    }
+
+    /// The flat discs of the ground dust of the last [`frame`](Self::frame) (WP11.11p): what
+    /// `Renderer::set_ground_effects` takes, drawn before the models. Empty with `--dust off`.
+    pub fn ground_dust(&self) -> &[EffectInstance] {
+        &self.ground
     }
 
     /// The soft puffs of the last [`frame`](Self::frame); empty while the smoke is flat.
@@ -566,6 +581,14 @@ impl FxPlayer {
             }
         }
         self.counters.puffs = self.puffs.len() as u32;
+        // The ground dust (WP11.11p): its own list, drawn before the models. Empty while no dust was made.
+        self.pool.emit_ground(
+            &view,
+            self.tables.effects.dust.max_px,
+            self.dust_light,
+            &mut self.ground,
+        );
+        self.counters.dust_discs = self.ground.len() as u32;
         let before = self.instances.len();
         self.tracers(snap, ground, band, dt, &view, f.alpha);
         self.counters.tracer_dots = (self.instances.len() - before) as u32;

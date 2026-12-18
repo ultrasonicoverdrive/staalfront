@@ -14,6 +14,13 @@
 //! while the pool is more than `limits.smoke_refuse_percent` full ([`PoolStats::smoke_refused`]), so that
 //! flashes and explosions keep their room.
 //!
+//! # Ground dust
+//!
+//! The dust behind moving vehicles (WP11.11p, `docs/rules/dust.md`) lives in the same pool and counts in the same
+//! budget, in a queue of its own ([`ParticlePool::spawn_ground`]). It is drawn as flat discs **before** the
+//! models ([`ParticlePool::emit_ground`], [`crate::Renderer::set_ground_effects`]), so a unit is never under
+//! it. When the pool is full the oldest dust goes before anything else does.
+//!
 //! # Zoom
 //!
 //! * Size: a particle is `size` metres across, drawn between `limits.min_px` and `limits.max_px` pixels
@@ -192,6 +199,8 @@ pub struct PoolStats {
 /// The particle pool. See the module documentation.
 pub struct ParticlePool {
     particles: VecDeque<Particle>,
+    /// The ground dust (WP11.11p): the same budget, its own queue, drawn before the models.
+    ground: VecDeque<Particle>,
     capacity: usize,
     smoke_limit: usize,
     rise_jitter: f32,
@@ -205,6 +214,7 @@ impl ParticlePool {
         let capacity = limits.max_particles as usize;
         ParticlePool {
             particles: VecDeque::with_capacity(capacity),
+            ground: VecDeque::new(),
             capacity,
             smoke_limit: capacity * limits.smoke_refuse_percent as usize / 100,
             rise_jitter: limits.rise_jitter,
@@ -216,19 +226,35 @@ impl ParticlePool {
     /// The counters.
     pub fn stats(&self) -> PoolStats {
         PoolStats {
-            alive: self.particles.len() as u32,
+            alive: self.len() as u32,
             ..self.stats
         }
     }
 
-    /// Particles alive.
+    /// Particles alive, the ground dust included.
     pub fn len(&self) -> usize {
-        self.particles.len()
+        self.particles.len() + self.ground.len()
     }
 
     /// Whether no particle is alive.
     pub fn is_empty(&self) -> bool {
-        self.particles.is_empty()
+        self.particles.is_empty() && self.ground.is_empty()
+    }
+
+    /// Particles of ground dust alive (WP11.11p).
+    pub fn ground_len(&self) -> usize {
+        self.ground.len()
+    }
+
+    /// Makes room for one particle in a full pool: the oldest ground dust goes first, then the oldest of the
+    /// rest.
+    fn make_room(&mut self) {
+        if self.len() >= self.capacity {
+            if self.ground.pop_front().is_none() {
+                self.particles.pop_front();
+            }
+            self.stats.dropped += 1;
+        }
     }
 
     /// The pool's size.
@@ -250,9 +276,14 @@ impl ParticlePool {
     }
 
     /// The world positions of the particles alive, oldest first (tests, and anything that wants to know
-    /// where the effects are).
+    /// where the effects are). The ground dust is not among them ([`ParticlePool::ground_positions`]).
     pub fn positions(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
         self.particles.iter().map(|p| p.pos)
+    }
+
+    /// The world positions of the ground dust alive, oldest first.
+    pub fn ground_positions(&self) -> impl Iterator<Item = [f32; 3]> + '_ {
+        self.ground.iter().map(|p| p.pos)
     }
 
     /// Whether a thing that happens with probability `p` (per call) happens now: for rates per second
@@ -268,65 +299,112 @@ impl ParticlePool {
             return 0;
         }
         let d = &burst.def;
-        if !d.glow && self.particles.len() > self.smoke_limit {
+        if !d.glow && self.len() > self.smoke_limit {
             self.stats.smoke_refused += u64::from(burst.count);
             return 0;
         }
         for _ in 0..burst.count {
-            if self.particles.len() >= self.capacity {
-                self.particles.pop_front();
-                self.stats.dropped += 1;
-            }
-            // A point in a disc and a direction from the same two numbers per axis.
-            let angle = self.next_unit() * std::f32::consts::TAU;
-            let r = self.next_unit().sqrt() * burst.radius_m;
-            let (s, c) = angle.sin_cos();
-            let speed = self.next_unit() * d.spread_mps;
-            let angle2 = self.next_unit() * std::f32::consts::TAU;
-            let (s2, c2) = angle2.sin_cos();
-            let lift = 1.0 - 0.5 * self.rise_jitter + self.rise_jitter * self.next_unit();
-            self.particles.push_back(Particle {
-                pos: [
-                    burst.position[0] + c * r,
-                    burst.position[1],
-                    burst.position[2] + s * r,
-                ],
-                vel: [c2 * speed, d.rise_mps * lift, s2 * speed],
-                size_m: d.size_m,
-                growth: d.growth_mps,
-                age: 0.0,
-                life: d.life_s,
-                colour: [d.colour.0, d.colour.1, d.colour.2],
-                flags: (u8::from(d.glow) * GLOW)
-                    | (u8::from(burst.flash) * FLASH)
-                    | (((self.stats.spawned.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as u8) << 2),
-                alpha: d.alpha,
-            });
+            self.make_room();
+            let p = self.particle(burst);
+            self.particles.push_back(p);
             self.stats.spawned += 1;
         }
-        self.stats.peak = self.stats.peak.max(self.particles.len() as u32);
+        self.stats.peak = self.stats.peak.max(self.len() as u32);
         burst.count
     }
 
-    /// Adds `dv` (metres per second) to the velocity of the `n` newest particles: the push a burst gets from
-    /// its source, or the wind that drifts it (WP11.11p). Presentation only.
-    pub fn nudge_newest(&mut self, n: u32, dv: [f32; 3]) {
-        for p in self.particles.iter_mut().rev().take(n as usize) {
-            p.vel[0] += dv[0];
-            p.vel[1] += dv[1];
-            p.vel[2] += dv[2];
+    /// Makes the particles of `burst` as ground dust (WP11.11p): the same particles in the same budget, drawn
+    /// before the models by [`ParticlePool::emit_ground`]. Each gets `push` (metres per second) added to its
+    /// velocity: the kick from its source and the wind. The caller decides whether the pool has room for dust
+    /// (`effects.ron` `dust.pool_percent`); a full pool pushes the oldest dust out. Returns how many were made.
+    pub fn spawn_ground(&mut self, burst: &Burst, push: [f32; 3]) -> u32 {
+        for _ in 0..burst.count {
+            self.make_room();
+            let mut p = self.particle(burst);
+            p.vel[0] += push[0];
+            p.vel[1] += push[1];
+            p.vel[2] += push[2];
+            self.ground.push_back(p);
+            self.stats.spawned += 1;
+        }
+        self.stats.peak = self.stats.peak.max(self.len() as u32);
+        burst.count
+    }
+
+    /// One new particle of `burst`, from the pool's generator.
+    fn particle(&mut self, burst: &Burst) -> Particle {
+        let d = &burst.def;
+        // A point in a disc and a direction from the same two numbers per axis.
+        let angle = self.next_unit() * std::f32::consts::TAU;
+        let r = self.next_unit().sqrt() * burst.radius_m;
+        let (s, c) = angle.sin_cos();
+        let speed = self.next_unit() * d.spread_mps;
+        let angle2 = self.next_unit() * std::f32::consts::TAU;
+        let (s2, c2) = angle2.sin_cos();
+        let lift = 1.0 - 0.5 * self.rise_jitter + self.rise_jitter * self.next_unit();
+        Particle {
+            pos: [
+                burst.position[0] + c * r,
+                burst.position[1],
+                burst.position[2] + s * r,
+            ],
+            vel: [c2 * speed, d.rise_mps * lift, s2 * speed],
+            size_m: d.size_m,
+            growth: d.growth_mps,
+            age: 0.0,
+            life: d.life_s,
+            colour: [d.colour.0, d.colour.1, d.colour.2],
+            flags: (u8::from(d.glow) * GLOW)
+                | (u8::from(burst.flash) * FLASH)
+                | (((self.stats.spawned.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as u8) << 2),
+            alpha: d.alpha,
         }
     }
 
     /// Moves every particle on by `dt` seconds and removes the ones whose time is up.
     pub fn update(&mut self, dt: f32) {
-        self.particles.retain_mut(|p| {
-            p.age += dt;
-            p.pos[0] += p.vel[0] * dt;
-            p.pos[1] += p.vel[1] * dt;
-            p.pos[2] += p.vel[2] * dt;
-            p.age < p.life
-        });
+        for queue in [&mut self.particles, &mut self.ground] {
+            queue.retain_mut(|p| {
+                p.age += dt;
+                p.pos[0] += p.vel[0] * dt;
+                p.pos[1] += p.vel[1] * dt;
+                p.pos[2] += p.vel[2] * dt;
+                p.age < p.life
+            });
+        }
+    }
+
+    /// Writes the flat discs of the ground dust in view into `out` (cleared first), oldest first: what
+    /// [`crate::Renderer::set_ground_effects`] draws before the models. A disc is at most `max_px` across
+    /// (`effects.ron` `dust.max_px`, the dust's own fill bound; the other particles keep `limits.max_px`); its
+    /// colour is the particle's times `light`, the light a level ground gets
+    /// ([`crate::scene::Lighting::lit`] of straight up), because the effects pipeline does not light. The alpha
+    /// follows the smoke's curve and the zoom weight. Returns how many.
+    pub fn emit_ground(
+        &self,
+        view: &EmitView<'_>,
+        max_px: f32,
+        light: [f32; 3],
+        out: &mut Vec<EffectInstance>,
+    ) -> usize {
+        out.clear();
+        for p in &self.ground {
+            let t = (p.age / p.life).clamp(0.0, 1.0);
+            let alpha =
+                p.alpha * (t * view.limits.smoke_fade_in).min(1.0) * (1.0 - t) * view.model_weight;
+            if alpha <= 0.0 {
+                continue;
+            }
+            let Some(px) = view.ground_size(p.pos, p.size_m + p.growth * p.age, max_px) else {
+                continue;
+            };
+            let mut i = instance(p.pos, px, p.colour, alpha, false);
+            i.color[0] *= light[0];
+            i.color[1] *= light[1];
+            i.color[2] *= light[2];
+            out.push(i);
+        }
+        out.len()
     }
 
     /// Writes the instances of the particles in view into `out` (cleared first; no allocation if `out` has
@@ -475,6 +553,22 @@ impl EmitView<'_> {
         } else {
             size_m
         })
+    }
+
+    /// The size in pixels of a disc of ground dust `size_m` across at `pos`: its own size, at least
+    /// `limits.min_px` and at most `max_px`; `None` when it is behind the camera or entirely off the screen.
+    fn ground_size(&self, pos: [f32; 3], size_m: f32, max_px: f32) -> Option<f32> {
+        let clip = self.view_proj * Vec3::from(pos).extend(1.0);
+        if clip.w <= 0.01 {
+            return None;
+        }
+        let px = (size_m * self.focal_px / clip.w).clamp(self.limits.min_px, max_px);
+        let x = (clip.x / clip.w * 0.5 + 0.5) * self.viewport[0];
+        let y = (0.5 - clip.y / clip.w * 0.5) * self.viewport[1];
+        if x < -px || y < -px || x > self.viewport[0] + px || y > self.viewport[1] + px {
+            return None;
+        }
+        Some(px)
     }
 
     /// The size in pixels of something `size_m` across at `pos`, clamped to the limits and to `cap`; `None`
@@ -650,6 +744,112 @@ mod tests {
             1.0,
             "particle 0 went"
         );
+    }
+
+    /// The ground dust (WP11.11p) shares the budget, and in a full pool the oldest dust goes before anything
+    /// else does: 100 discs of dust, the pool filled up with light, then 100 more particles push the 100 discs
+    /// out, oldest first, and no light; only then does the oldest light go.
+    #[test]
+    fn ground_dust_shares_the_budget_and_is_the_first_to_go() {
+        let l = limits();
+        let cap = l.max_particles as usize;
+        let mut pool = ParticlePool::new(&l);
+        for i in 0..100 {
+            pool.spawn_ground(
+                &Burst {
+                    position: [i as f32, 0.0, 10.0],
+                    ..burst(1, smoke())
+                },
+                [0.0; 3],
+            );
+        }
+        assert_eq!((pool.len(), pool.ground_len()), (100, 100));
+        for i in 0..cap - 100 {
+            pool.spawn(&Burst {
+                position: [1000.0 + i as f32, 0.0, 10.0],
+                ..burst(1, glow())
+            });
+        }
+        assert_eq!((pool.len(), pool.stats().dropped), (cap, 0));
+        assert_eq!(
+            pool.stats().alive as usize,
+            cap,
+            "the dust counts in the budget"
+        );
+        // One more: the oldest dust goes, the light stays.
+        pool.spawn(&burst(1, glow()));
+        assert_eq!((pool.len(), pool.ground_len()), (cap, 99));
+        assert_eq!(
+            pool.ground_positions().next().unwrap()[0],
+            1.0,
+            "disc 0 went"
+        );
+        assert_eq!(pool.positions().next().unwrap()[0], 1000.0, "no light went");
+        for _ in 0..99 {
+            pool.spawn(&burst(1, glow()));
+        }
+        assert_eq!((pool.len(), pool.ground_len()), (cap, 0));
+        assert_eq!(pool.positions().next().unwrap()[0], 1000.0);
+        assert_eq!(pool.stats().dropped, 100);
+        // No dust left: now the oldest of the rest goes.
+        pool.spawn(&burst(1, glow()));
+        assert_eq!(pool.positions().next().unwrap()[0], 1001.0);
+        // Dust into a full pool takes the place of the oldest of the rest (there is no dust to drop).
+        pool.spawn_ground(&burst(1, smoke()), [0.0; 3]);
+        assert_eq!((pool.len(), pool.ground_len()), (cap, 1));
+    }
+
+    /// The ground dust is in neither of the other draws, its discs carry the smoke's alpha curve and a blend
+    /// alpha above 0, the light multiplies the colour, the push is added to the velocity, and a disc is at most
+    /// the cap it is given across (not `limits.max_px`).
+    #[test]
+    fn ground_dust_is_emitted_only_by_its_own_draw() {
+        let l = limits();
+        let mut pool = ParticlePool::new(&l);
+        let def = BurstDef {
+            size_m: 4.0,
+            colour: (188, 188, 188),
+            ..smoke()
+        };
+        pool.spawn_ground(&burst(1, def), [2.0, 0.0, 0.0]);
+        pool.update(0.5);
+        assert_eq!(pool.ground_positions().next().unwrap(), [1.0, 0.0, 10.0]);
+        let v = view(&l, 1.0);
+        let (mut out, mut smoke_out) = (Vec::new(), Vec::new());
+        assert_eq!(pool.emit(&v, &mut out), 0);
+        let look = SmokeLook::embedded();
+        assert_eq!(pool.emit_soft(&v, &look, 16, &mut out, &mut smoke_out), 0);
+        assert!(out.is_empty());
+        let mut discs = Vec::new();
+        assert_eq!(pool.emit_ground(&v, 500.0, [1.0; 3], &mut discs), 1);
+        // Half its life: alpha 0.5 * min(0.5 * fade_in, 1) * 0.5.
+        let alpha = 0.5 * (0.5 * l.smoke_fade_in).min(1.0) * 0.5;
+        let c = srgb_to_linear(188);
+        let d = discs[0];
+        assert!((d.color[3] - alpha).abs() < 1e-6 && d.color[3] > 0.0);
+        assert!((d.color[0] - c * alpha).abs() < 1e-6);
+        // 4 m at depth 10: its true size, past `limits.max_px`.
+        let px = 4.0 * v.focal_px / 10.0;
+        assert!(
+            px > l.max_px && (d.size_px - px).abs() < 0.01,
+            "{}",
+            d.size_px
+        );
+        pool.emit_ground(&v, 100.0, [0.5, 0.25, 1.0], &mut discs);
+        assert_eq!(discs[0].size_px, 100.0, "the dust's own cap");
+        assert!((discs[0].color[0] - c * alpha * 0.5).abs() < 1e-6);
+        assert!((discs[0].color[1] - c * alpha * 0.25).abs() < 1e-6);
+        assert_eq!(
+            discs[0].color[3], d.color[3],
+            "the light leaves the alpha alone"
+        );
+        // The zoom weight fades it; strategic zoom (0) draws none.
+        assert_eq!(
+            pool.emit_ground(&view(&l, 0.0), 100.0, [1.0; 3], &mut discs),
+            0
+        );
+        pool.update(1.0);
+        assert_eq!(pool.ground_len(), 0, "past its life it is gone");
     }
 
     #[test]

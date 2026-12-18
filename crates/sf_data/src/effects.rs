@@ -220,6 +220,17 @@ pub struct DustTurn {
     pub per_second: f32,
 }
 
+/// What a placeholder of the benchmark's crowd counts as (`sf_game --dust-crowd`, WP11.11p): the crowd's units
+/// have no role, so the benchmark gives them a movement class and a length.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DustCrowd {
+    /// The movement class whose factor of `dust.classes` they take.
+    pub class: String,
+    /// The length of the model they count as, metres, 1 to 20.
+    pub length_m: f32,
+}
+
 /// How much dust one terrain type gives and what it looks like (WP11.11p).
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -243,7 +254,8 @@ pub struct DustGround {
 pub struct Dust {
     /// The file's own switch.
     pub enabled: bool,
-    /// The puff (smoke class, alpha at most 0.25). Its colour, size and life are replaced per ground.
+    /// The puff (smoke class, alpha at most 0.25), drawn as a flat disc on the ground before the models. Its
+    /// colour, size and life are replaced per ground.
     pub effect: String,
     /// Puffs per second and source (two per vehicle) at `full_speed_mps` on ground of amount 1, 0 to 30.
     pub per_second_at_full: f32,
@@ -270,6 +282,9 @@ pub struct Dust {
     /// Dust is not made while the shared particle pool holds more than this share, 1 to 100 percent. Keep it
     /// below `limits.smoke_refuse_percent`: dust is the first thing dropped under load.
     pub pool_percent: u32,
+    /// A disc of dust is drawn at most this many pixels across, 16 to 512: the dust's own bound on the pixels
+    /// it fills at a close zoom (the other particles keep `limits.max_px`).
+    pub max_px: f32,
     /// A vehicle outside the screen by more than this share of its width or height is skipped, 0 to 2.
     pub cull_margin: f32,
     /// A snapshot that has stood on one tick for longer than this many seconds of frames (a paused game)
@@ -278,12 +293,10 @@ pub struct Dust {
     /// The factor of each movement class that throws dust (`unit_classes.ron` names), 0 to 2. A class not
     /// listed (foot, water) throws none.
     pub classes: BTreeMap<String, f32>,
+    /// The benchmark's crowd (`--dust-crowd`); the game itself never reads it.
+    pub bench_crowd: DustCrowd,
     /// The colour dust is paled towards, sRGB.
     pub pale: (u8, u8, u8),
-    /// The most dust opacity, averaged over the body of a vehicle in its own and its neighbours' dust, that
-    /// the readability limits allow, 0 to 0.2. `sf_game`'s dust test measures against it and
-    /// `terrain_readability.rs` proves the three limits hold with that much veil on unit and ground.
-    pub body_veil_max: f32,
     /// By terrain type name (`terrain_types.ron`): every type has an entry.
     pub by_terrain: BTreeMap<String, DustGround>,
 }
@@ -641,12 +654,24 @@ impl Effects {
                 "dust.pool_percent must be below limits.smoke_refuse_percent: dust goes first",
             );
         }
-        in_range("dust.body_veil_max", d.body_veil_max, 0.0, 0.2)?;
+        in_range("dust.max_px", d.max_px, 16.0, 512.0)?;
         in_range("dust.cull_margin", d.cull_margin, 0.0, 2.0)?;
         in_range("dust.still_after_s", d.still_after_s, 0.05, 5.0)?;
         for (class, f) in &d.classes {
             in_range(&format!("dust.classes.{class}"), *f, 0.0, 2.0)?;
         }
+        if !d.classes.contains_key(&d.bench_crowd.class) {
+            return err(format!(
+                "dust.bench_crowd.class \"{}\" is not in dust.classes",
+                d.bench_crowd.class
+            ));
+        }
+        in_range(
+            "dust.bench_crowd.length_m",
+            d.bench_crowd.length_m,
+            1.0,
+            20.0,
+        )?;
         for (name, g) in &d.by_terrain {
             let at = |field: &str| format!("dust.by_terrain.{name}.{field}");
             in_range(&at("amount"), g.amount, 0.0, 2.0)?;
@@ -844,7 +869,7 @@ mod tests {
             ("damage_smoke",     1,  3.00, 3.2, 1.8,  (40, 38, 36),    0.70, false, 2.6, 0.5, ""),
             ("damage_smoke_structure", 1, 3.50, 6.4, 3.2, (40, 38, 36), 0.70, false, 3.2, 0.8, ""),
             ("dust_puff",        3,  0.80, 1.4, 2.5,  (165, 140, 105), 0.45, false, 0.8, 2.5, "impact.miss"),
-            ("dust_trail",      1,  1.40, 0.6, 0.35, (150, 130, 100), 0.14, false, 0.30, 0.35, ""),
+            ("dust_trail",      1,  1.80, 0.9, 1.1,  (150, 130, 100), 0.20, false, 0.25, 0.45, ""),
             ("explosion_large",  14, 0.90, 6.0, 10.0, (255, 140, 50),  1.0,  true,  2.0, 9.0, "explosion.large"),
             ("explosion_medium", 9,  0.60, 3.0, 8.0,  (255, 150, 60),  1.0,  true,  1.5, 5.0, "explosion.medium"),
             ("explosion_small",  6,  0.45, 2.2, 7.0,  (255, 160, 70),  1.0,  true,  1.5, 4.0, "explosion.small"),
@@ -1083,7 +1108,7 @@ mod tests {
         assert_eq!(d.wind_mps, (0.35, 0.15));
         assert_eq!(
             (d.lift_m, d.radius_m, d.rear_share, d.gauge_share),
-            (0.15, 0.25, 0.8, 0.3)
+            (0.15, 0.25, 0.45, 0.2)
         );
         assert_eq!(
             (d.turn_burst.min_steps_per_tick, d.turn_burst.per_second),
@@ -1098,8 +1123,12 @@ mod tests {
             ),
             (96, 40, 0.3, 0.3)
         );
+        assert_eq!(d.max_px, 160.0);
+        assert_eq!(
+            (d.bench_crowd.class.as_str(), d.bench_crowd.length_m),
+            ("tracked", 4.8)
+        );
         assert_eq!(d.pale, (218, 204, 176));
-        assert_eq!(d.body_veil_max, 0.02);
         assert_eq!(
             d.classes
                 .iter()
@@ -1108,11 +1137,11 @@ mod tests {
             [("hover", 0.4), ("tracked", 1.0), ("wheeled", 0.9)]
         );
         let want = [
-            ("bridge", 0.25, 0.40, 0.9, 0.45),
-            ("grass", 0.35, 0.40, 1.0, 0.5),
-            ("ore", 0.70, 0.30, 1.4, 0.6),
-            ("road", 1.00, 0.35, 1.6, 0.65),
-            ("rock", 0.50, 0.25, 1.2, 0.55),
+            ("bridge", 0.15, 0.40, 1.2, 0.7),
+            ("grass", 0.35, 0.40, 1.4, 0.8),
+            ("ore", 1.00, 0.30, 2.4, 1.0),
+            ("road", 0.70, 0.35, 2.2, 1.0),
+            ("rock", 0.00, 0.00, 1.0, 0.5),
             ("water", 0.00, 0.00, 1.0, 0.5),
         ];
         assert_eq!(d.by_terrain.len(), want.len());
@@ -1124,6 +1153,10 @@ mod tests {
                 "{name}"
             );
         }
+        // Less on the road than on loose earth, little on grass, none on water or rock.
+        let amount = |name: &str| d.by_terrain[name].amount;
+        assert!(amount("road") < amount("ore") && amount("grass") < amount("road"));
+        assert_eq!((amount("water"), amount("rock")), (0.0, 0.0));
         // Dust goes first: its share of the pool is below the smoke's.
         assert!(d.pool_percent < shipped().limits.smoke_refuse_percent);
     }
@@ -1148,20 +1181,27 @@ mod tests {
         assert!(
             refused("wind_mps: (0.35, 0.15)", "wind_mps: (9.0, 0.0)").contains("dust.wind_mps")
         );
-        assert!(refused("rear_share: 0.8", "rear_share: 1.5").contains("dust.rear_share"));
+        assert!(refused("rear_share: 0.45", "rear_share: 1.5").contains("dust.rear_share"));
         assert!(refused("max_sources: 96", "max_sources: 0").contains("dust.max_sources"));
         assert!(refused("pool_percent: 40", "pool_percent: 80").contains("dust.pool_percent"));
+        assert!(refused("max_px: 160.0", "max_px: 4.0").contains("dust.max_px"));
         assert!(
-            refused("body_veil_max: 0.02", "body_veil_max: 0.9").contains("dust.body_veil_max")
-        );
-        assert!(
-            refused("\"road\":   (amount: 1.00", "\"road\":   (amount: 3.00")
+            refused("\"road\":   (amount: 0.70", "\"road\":   (amount: 3.00")
                 .contains("dust.by_terrain.road.amount")
         );
         assert!(
-            refused("alpha: 0.14", "alpha: 0.60").contains("dust.effect alpha"),
+            refused(
+                "alpha: 0.20, glow: false, rise_mps: 0.25",
+                "alpha: 0.60, glow: false, rise_mps: 0.25"
+            )
+            .contains("dust.effect alpha"),
             "the puff stays faint"
         );
+        assert!(
+            refused("class: \"tracked\", length_m", "class: \"foot\", length_m")
+                .contains("dust.bench_crowd.class")
+        );
+        assert!(refused("length_m: 4.8", "length_m: 40.0").contains("dust.bench_crowd.length_m"));
         assert!(refused("dust: (", "dust: (extra: 1, ").contains("extra"));
     }
 
