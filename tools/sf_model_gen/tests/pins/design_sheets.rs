@@ -214,7 +214,17 @@ fn the_v6_categories_are_these_names_and_the_stubs_are_empty() {
         err.contains("vehicles, structures, infantry, props"),
         "{err}"
     );
-    assert!(Category::Structures.files().is_empty());
+    // WP11.12l-2: the structures have their first files, the Meridian construction center's five states.
+    let st: Vec<String> = Category::Structures
+        .files()
+        .into_iter()
+        .map(|f| f.0)
+        .collect();
+    // Since WP11.12l-3 one image beside each structure's five glb files; four structures since WP11.12l-4 (the
+    // count was left at 5 by l3, which red-failed this test).
+    // Seven since WP11.12l-5.
+    assert_eq!(st.len(), 7 * 6);
+    assert_eq!(st[0], "meridian_construction_center.glb");
     assert!(Category::Infantry.files().is_empty());
     // WP11.12o: the props have their files (tests/props_v6.rs pins them).
     assert_eq!(Category::Props.files().len(), 40);

@@ -776,6 +776,17 @@ fn every_role_is_wired_to_its_art_set() {
         ("veyran", "repair_truck"),
     ];
     let infantry = ["rifleman", "rocket_trooper", "engineer", "scout"];
+    // WP11.12l-2: the first player structure of set v6, a role of one faction (the Veyran one stays set v5).
+    let v6_pairs = [
+        ("meridian", "construction_center"),
+        ("meridian", "vehicle_factory"),
+        ("meridian", "barracks"),
+        ("meridian", "refinery"),
+        // WP11.12l-5: the power plant, the radar and the ore silo.
+        ("meridian", "power_plant"),
+        ("meridian", "radar"),
+        ("meridian", "ore_silo"),
+    ];
     // The role of both factions that are vehicles: set v6, the painted twins of the set v5 files.
     let v6_roles = [
         "harvester",
@@ -822,7 +833,7 @@ fn every_role_is_wired_to_its_art_set() {
             // WP11.12b: the vehicles are the painted set v6 (same file names as set v5).
             if infantry.contains(&id) {
                 "set_v3"
-            } else if v6_roles.contains(&id) {
+            } else if v6_roles.contains(&id) || v6_pairs.contains(&(faction, id)) {
                 "set_v6"
             } else if v5_pairs.contains(&(faction, id)) || structure.contains(&id) {
                 "set_v5"
@@ -921,10 +932,14 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.12b: 16 of those files are the painted vehicles of set v6 (10 files of the five roles of
     // both factions, the transport truck, the light and amphibious transport, the gunboat, the
     // supply truck and the ferry); the heavy gun team stays on set v5.
-    assert_eq!(counted[3], 10 + 6, "the set v6 files");
+    // WP11.12l-2: and the Meridian construction center (1 more; it leaves the v5 count, which names it as a pair).
+    // WP11.12l-3: and the Meridian vehicle factory and barracks (2 more, out of the v5 count likewise).
+    // WP11.12l-4: and the Meridian refinery (1 more, out of the v5 count likewise).
+    // WP11.12l-5: and the Meridian power plant, radar and ore silo (3 more, out of the v5 count likewise).
+    assert_eq!(counted[3], 10 + 6 + 1 + 2 + 1 + 3, "the set v6 files");
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16,
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3,
         "the set v5 files"
     );
 }

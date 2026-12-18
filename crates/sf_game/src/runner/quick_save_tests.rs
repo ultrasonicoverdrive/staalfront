@@ -1281,7 +1281,15 @@ fn a_save_made_when_the_match_is_decided_loads_with_the_result_at_once() {
     let at = r.sim.latest().tick();
     // Asked for directly: what the frame before the banner would have done.
     r.request_file(Kind::Quick);
-    settle(&mut r);
+    // The write must have succeeded here, not show up later as a missing file at the load.
+    let done = settle(&mut r);
+    assert!(
+        matches!(done.as_slice(), [Ok(_)]),
+        "one save written: {:?}",
+        done.iter()
+            .map(|d| d.as_ref().map(|_| ()))
+            .collect::<Vec<_>>()
+    );
     assert_eq!(
         r.quick_save(),
         Err(words().save_over.clone()),

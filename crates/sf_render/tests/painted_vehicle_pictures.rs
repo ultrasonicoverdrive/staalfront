@@ -158,12 +158,18 @@ fn sf_stems() -> Vec<String> {
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "glb"))
-        // The map props of WP11.12o live in the same folder; they are not vehicles.
+        // The map props of WP11.12o and the construction center of WP11.12l-2 live in the same folder; they are
+        // not vehicles.
         .filter(|p| {
-            !p.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("neutral_prop_")
+            let n = p.file_name().unwrap().to_string_lossy();
+            !n.starts_with("neutral_prop_")
+                && !n.starts_with("meridian_construction_center")
+                && !n.starts_with("meridian_vehicle_factory")
+                && !n.starts_with("meridian_barracks")
+                && !n.starts_with("meridian_refinery")
+                && !n.starts_with("meridian_power_plant")
+                && !n.starts_with("meridian_radar")
+                && !n.starts_with("meridian_ore_silo")
         })
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();

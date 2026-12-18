@@ -8,7 +8,7 @@
 
 use serde::Deserialize;
 
-use crate::kit::{Model, P};
+use crate::kit::{Material, Model, P};
 use crate::paint::bvh::Bvh;
 use crate::paint::charts::{Atlas, FlatLevel, FlatTri, rasterise};
 use crate::paint::layers::{TriInfo, tri_infos};
@@ -224,6 +224,90 @@ pub struct PaintCfg {
     pub surfaces: Surfaces,
     /// The leaf cards (round 3): their pictures, cutoff, shade and sway ([`super::leafpaint`]).
     pub cards: Cards,
+    /// Worn team paint (WP11.12l-6): when set, a `team` texel is no longer a full mask over flat grey but a partial
+    /// one over a dirty, streaked undercoat, faded in clouds, chipped and soft at the panel's edge. Never in the props
+    /// file (props keep the full mask, byte for byte); the structures set it from `structures_v6.ron` `team.paint`.
+    #[serde(default)]
+    pub team_paint: Option<TeamPaint>,
+}
+
+/// Worn team paint (WP11.12l-6), all per mille or millimetres. The shader blends `mask = 1 - alpha` of the player
+/// colour (times the texel's brightness) over the texel, so a partial mask leaves the team colour desaturated toward
+/// the surface and carrying its dirt and shading.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TeamPaint {
+    /// The mask on a clean, unfaded spot away from the edge.
+    pub strength: i32,
+    /// The undercoat the paint lies on (sRGB), mixed into the material's grey by `carrier_mix`.
+    pub carrier: Rgb,
+    pub carrier_mix: i32,
+    /// Dirt cloud: cell and depth (darkens the texel, so the team colour too).
+    pub dirt_cell_mm: i32,
+    pub dirt_depth: i32,
+    /// Rain streaks: cell across, length down, how dark.
+    pub streak_cell_mm: i32,
+    pub streak_len_mm: i32,
+    pub streak_depth: i32,
+    /// Faded clouds: cell, noise level where fading starts, how much of the mask goes at most.
+    pub fade_cell_mm: i32,
+    pub fade_from: i32,
+    pub fade_depth: i32,
+    /// Chips: cell, noise level above which the paint is gone (mask 0).
+    pub chip_cell_mm: i32,
+    pub chip_from: i32,
+    /// The soft edge: the mask ramps up over `edge_mm` from the panel's outline, the outline jittered by noise of
+    /// `edge_jitter_mm` (a chipped, uneven edge).
+    pub edge_mm: i32,
+    pub edge_jitter_mm: i32,
+}
+
+impl TeamPaint {
+    /// Range checks.
+    ///
+    /// # Errors
+    /// Text naming the field.
+    pub fn check(&self) -> Result<(), String> {
+        let pm = |n: &str, v: i32, lo: i32| {
+            if (lo..=1000).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!("team.paint.{n} = {v}: must be {lo} to 1000"))
+            }
+        };
+        let mm = |n: &str, v: i32, lo: i32, hi: i32| {
+            if (lo..=hi).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!("team.paint.{n} = {v}: must be {lo} to {hi} mm"))
+            }
+        };
+        // Below 520 an unchipped texel would no longer count as team (alpha 128 and up), above 900 it is flat again.
+        if !(520..=900).contains(&self.strength) {
+            return Err(format!(
+                "team.paint.strength = {}: must be 520 to 900",
+                self.strength
+            ));
+        }
+        pm("carrier_mix", self.carrier_mix, 0)?;
+        pm("dirt_depth", self.dirt_depth, 0)?;
+        pm("streak_depth", self.streak_depth, 0)?;
+        pm("fade_from", self.fade_from, 0)?;
+        pm("fade_depth", self.fade_depth, 0)?;
+        pm("chip_from", self.chip_from, 500)?;
+        mm("dirt_cell_mm", self.dirt_cell_mm, 20, 20_000)?;
+        mm("streak_cell_mm", self.streak_cell_mm, 10, 5_000)?;
+        mm("streak_len_mm", self.streak_len_mm, 10, 20_000)?;
+        mm("fade_cell_mm", self.fade_cell_mm, 20, 20_000)?;
+        mm("chip_cell_mm", self.chip_cell_mm, 5, 2_000)?;
+        mm("edge_mm", self.edge_mm, 0, 400)?;
+        mm("edge_jitter_mm", self.edge_jitter_mm, 0, 400)?;
+        // A fully faded unchipped texel must still count as team on the asset checker's raster (mask above 500).
+        if self.strength * (1000 - self.fade_depth) / 1000 <= 500 {
+            return Err("team.paint: strength x (1 - fade_depth) must stay above 500".into());
+        }
+        Ok(())
+    }
 }
 
 impl PaintCfg {
@@ -299,6 +383,8 @@ enum Kind {
     Card(CardKind),
     /// A material of the architecture and prop kit (WP11.12i), painted by `v6::kit::arch_paint`.
     Arch(ArchKind),
+    /// The player colour of a structure (WP11.12l-0): the team mask, alpha 0 over the material's grey (with AO).
+    Team,
 }
 
 impl Kind {
@@ -319,6 +405,9 @@ impl Kind {
             "brick" => Kind::Brick,
             "metal" => Kind::Metal,
             "plain" => Kind::Plain,
+            "team" => Kind::Team,
+            "concrete" => Kind::Arch(ArchKind::Concrete),
+            "plate" => Kind::Arch(ArchKind::Plate),
             "card_leaf" => Kind::Card(CardKind::Leaf),
             "card_dry" => Kind::Card(CardKind::Dry),
             "card_needle" => Kind::Card(CardKind::Needle),
@@ -346,18 +435,24 @@ pub struct Skin<'a> {
     base: Vec<[i32; 3]>,
     levels: Vec<FlatLevel>,
     infos: Vec<Vec<TriInfo>>,
-    bvh: Bvh,
+    /// The scenes ambient occlusion is cast against, and per level and triangle the one it uses (one scene, the
+    /// model's LOD0, unless [`bake`] is given [`AoScenes`]).
+    bvhs: Vec<Bvh>,
+    group: Vec<Vec<usize>>,
+    /// Per level and triangle of a `team` surface: its edges no other team triangle of the level shares (the panel's
+    /// outline, for the soft edge of [`TeamPaint`]). Empty without `team_paint`.
+    outline: Vec<Vec<Vec<[P; 2]>>>,
 }
 
 impl<'a> Skin<'a> {
     fn new(
-        model: &Model,
+        materials: &[Material],
         cfg: &'a PaintCfg,
         levels: Vec<FlatLevel>,
         infos: Vec<Vec<TriInfo>>,
+        ao: Option<AoScenes>,
     ) -> Self {
-        let kinds = model
-            .materials
+        let kinds: Vec<Kind> = materials
             .iter()
             .map(|m| {
                 if let Some(k) = cfg.kinds.iter().find(|(n, _)| *n == m.name) {
@@ -376,21 +471,37 @@ impl<'a> Skin<'a> {
                 ArchKind::from_name(&row.layer).map_or(Kind::Plain, Kind::Arch)
             })
             .collect();
-        let base = model.materials.iter().map(|m| rgb(m.srgb)).collect();
+        let base = materials.iter().map(|m| rgb(m.srgb)).collect();
         let tris: Vec<[P; 3]> = levels[0].tris.iter().map(|t| t.v).collect();
-        let bvh = Bvh::build(&tris);
+        let (bvhs, group) = match ao {
+            None => (
+                vec![Bvh::build(&tris)],
+                levels.iter().map(|l| vec![0; l.tris.len()]).collect(),
+            ),
+            Some(a) => (a.scenes.iter().map(|s| Bvh::build(s)).collect(), a.group),
+        };
+        let outline = if cfg.team_paint.is_some() {
+            levels
+                .iter()
+                .map(|l| team_outline(l, |m| kinds[usize::from(m)] == Kind::Team))
+                .collect()
+        } else {
+            Vec::new()
+        };
         Self {
             cfg,
             kinds,
             base,
             levels,
             infos,
-            bvh,
+            bvhs,
+            group,
+            outline,
         }
     }
 
     /// Ambient occlusion per mille (0 open, 1000 shut) at `pos` on a surface with unit normal `n` (per mille).
-    fn occlusion(&self, pos: P, n: [i32; 3]) -> i32 {
+    fn occlusion(&self, scene: usize, pos: P, n: [i32; 3]) -> i32 {
         let a = &self.cfg.ao;
         let nf = {
             let f = n.map(|c| c as f32);
@@ -420,7 +531,7 @@ impl<'a> Skin<'a> {
         let mut sum = 0i64;
         let mut rays = 1;
         let mut cast = |d: [f32; 3]| {
-            if let Some(h) = self.bvh.nearest(o, d, 0.0, reach) {
+            if let Some(h) = self.bvhs[scene].nearest(o, d, 0.0, reach) {
                 sum += ((reach - h) * 1000.0 / reach) as i64;
             }
         };
@@ -445,16 +556,67 @@ impl<'a> Skin<'a> {
         let kind = self.kinds[usize::from(t.mat.0)];
         let base = self.base[usize::from(t.mat.0)];
         let c = self.surface(kind, base, pos, info.n, long_axis(&t.v));
-        let ao = self.occlusion(pos, info.n);
+        let ao = self.occlusion(self.group[lod][tri], pos, info.n);
         let dark = 1000 - self.cfg.ao.strength * ao / 1000;
-        let c = mul(c, dark);
+        let mut c = mul(c, dark);
+        let mut alpha: u8 = if kind == Kind::Team { 0 } else { 255 };
+        if kind == Kind::Team
+            && let Some(tp) = &self.cfg.team_paint
+        {
+            let (rgb_, mask) = self.worn_team(tp, c, lod, tri, pos);
+            c = rgb_;
+            alpha = (255 - (255 * mask + 500) / 1000).clamp(0, 255) as u8;
+        }
         [0, 1, 2]
             .map(|k| c[k].clamp(0, 255) as u8)
             .into_iter()
-            .chain([255])
+            .chain([alpha])
             .collect::<Vec<_>>()
             .try_into()
             .unwrap()
+    }
+
+    /// The texel colour and mask (per mille) of a worn team texel ([`TeamPaint`]); `c` is the grey with its AO.
+    fn worn_team(
+        &self,
+        tp: &TeamPaint,
+        c: [i32; 3],
+        lod: usize,
+        tri: usize,
+        p: P,
+    ) -> ([i32; 3], i32) {
+        let seed = self.cfg.seed.wrapping_add(0x7ea3);
+        let nz = |cell: [i32; 3], oct: u32, off: u32| fbm(p, cell, oct, seed.wrapping_add(off));
+        let sq = |v: i32| [v, v, v];
+        let mut c = mix(c, rgb(tp.carrier), tp.carrier_mix);
+        let dirt = nz(sq(tp.dirt_cell_mm), 3, 1);
+        c = mul(c, 1000 - (1023 - dirt) * tp.dirt_depth / 1023);
+        let streak = nz(
+            [tp.streak_cell_mm, tp.streak_len_mm, tp.streak_cell_mm],
+            2,
+            2,
+        );
+        c = mul(c, 1000 - eased(streak, 560, 820) * tp.streak_depth / 1000);
+        let fade = eased(
+            nz(sq(tp.fade_cell_mm), 2, 3),
+            tp.fade_from,
+            tp.fade_from + 250,
+        );
+        let mut mask = tp.strength * (1000 - fade * tp.fade_depth / 1000) / 1000;
+        if nz(sq(tp.chip_cell_mm), 2, 4) > tp.chip_from {
+            mask = 0;
+        }
+        if tp.edge_mm > 0 {
+            let jitter = (nz(sq(tp.edge_jitter_mm.max(5)), 2, 5) - 512) * tp.edge_jitter_mm / 512;
+            let d = self.outline[lod][tri]
+                .iter()
+                .map(|e| seg_dist_mm(p, e[0], e[1]))
+                .fold(i32::MAX, i32::min);
+            if d != i32::MAX {
+                mask = mask * ramp(d + jitter, 0, tp.edge_mm) / 1000;
+            }
+        }
+        (c, mask)
     }
 
     fn surface(&self, kind: Kind, base: [i32; 3], p: P, n: [i32; 3], axis: usize) -> [i32; 3] {
@@ -661,8 +823,49 @@ impl<'a> Skin<'a> {
             Kind::Arch(a) => arch_paint::surface(ArchConfig::shipped_layers(), seed, a, base, p, n),
             // Never charted (`paint` takes the cards out first).
             Kind::Card(_) => base,
+            Kind::Team => base,
         }
     }
+}
+
+/// Per triangle of `level` whose material `is_team`: its edges no other such triangle shares (corners compared as
+/// points, in either direction). Other triangles get none.
+fn team_outline(level: &FlatLevel, is_team: impl Fn(u8) -> bool) -> Vec<Vec<[P; 2]>> {
+    use std::collections::BTreeMap;
+    let key = |a: P, b: P| if a <= b { (a, b) } else { (b, a) };
+    let mut count: BTreeMap<(P, P), u32> = BTreeMap::new();
+    for t in level.tris.iter().filter(|t| is_team(t.mat.0)) {
+        for k in 0..3 {
+            *count.entry(key(t.v[k], t.v[(k + 1) % 3])).or_default() += 1;
+        }
+    }
+    level
+        .tris
+        .iter()
+        .map(|t| {
+            if !is_team(t.mat.0) {
+                return Vec::new();
+            }
+            (0..3)
+                .map(|k| [t.v[k], t.v[(k + 1) % 3]])
+                .filter(|e| count[&key(e[0], e[1])] == 1)
+                .collect()
+        })
+        .collect()
+}
+
+/// The distance in millimetres from `p` to the segment `a`-`b`.
+fn seg_dist_mm(p: P, a: P, b: P) -> i32 {
+    let d = [0, 1, 2].map(|k| f64::from(b[k] - a[k]));
+    let w = [0, 1, 2].map(|k| f64::from(p[k] - a[k]));
+    let dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+    let t = if dd > 0.0 {
+        ((w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / dd).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let r = [0, 1, 2].map(|k| w[k] - t * d[k]);
+    (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt() as i32
 }
 
 /// The coordinate axis a triangle's longest edge follows most (0 x, 1 y, 2 z).
@@ -760,109 +963,16 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
         })
         .collect();
     let cell = if foliage { side / cfg.cards.cells } else { 0 };
-    let infos: Vec<Vec<TriInfo>> = levels.iter().map(|l| tri_infos(l, &pc)).collect();
-    let atlas = Atlas::build_below(&levels, &pc, cell);
-    let texels = rasterise(&levels, &atlas);
-    let skin = Skin::new(model, cfg, levels, infos);
-    let s = side as usize;
-    let todo: Vec<usize> = (0..s * s).filter(|&i| texels[i].is_some()).collect();
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
-    let chunk = todo.len().div_ceil(threads).max(1);
-    let skin_ref = &skin;
-    let texels_ref = &texels;
-    let parts: Vec<Vec<[u8; 4]>> = std::thread::scope(|sc| {
-        let handles: Vec<_> = todo
-            .chunks(chunk)
-            .map(|ids| {
-                sc.spawn(move || {
-                    ids.iter()
-                        .map(|&i| {
-                            let t = texels_ref[i].expect("covered");
-                            skin_ref.colour(usize::from(t.lod), t.tri as usize, t.pos)
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|h| h.join().expect("a painter thread panicked"))
-            .collect()
-    });
-    let mut rgba = vec![0u8; s * s * 4];
-    let mut covered = vec![false; s * s];
-    for (&i, px) in todo.iter().zip(parts.iter().flatten()) {
-        rgba[i * 4..i * 4 + 4].copy_from_slice(px);
-        covered[i] = true;
-    }
-    // Dilate so mips and bilinear taps at a chart edge never read black.
-    let mut reached = covered.clone();
-    for _ in 0..cfg.sides.dilate_steps {
-        let mut next = rgba.clone();
-        let mut next_reached = reached.clone();
-        for y in 0..s {
-            for x in 0..s {
-                if reached[y * s + x] {
-                    continue;
-                }
-                let (mut acc, mut n) = ([0i32; 3], 0);
-                for dy in -1i32..=1 {
-                    for dx in -1i32..=1 {
-                        let (nx, ny) = (x as i32 + dx, y as i32 + dy);
-                        if (dx, dy) == (0, 0)
-                            || nx < 0
-                            || ny < 0
-                            || nx >= s as i32
-                            || ny >= s as i32
-                        {
-                            continue;
-                        }
-                        let j = ny as usize * s + nx as usize;
-                        if reached[j] {
-                            for k in 0..3 {
-                                acc[k] += i32::from(rgba[j * 4 + k]);
-                            }
-                            n += 1;
-                        }
-                    }
-                }
-                if n > 0 {
-                    for k in 0..3 {
-                        next[(y * s + x) * 4 + k] = ((acc[k] * 2 + n) / (2 * n)) as u8;
-                    }
-                    next_reached[y * s + x] = true;
-                }
-            }
-        }
-        rgba = next;
-        reached = next_reached;
-    }
-    let n = covered.iter().filter(|&&c| c).count().max(1) as i64;
-    let mean: [u8; 3] = [0, 1, 2].map(|k| {
-        let sum: i64 = (0..s * s)
-            .filter(|&i| covered[i])
-            .map(|i| i64::from(rgba[i * 4 + k]))
-            .sum();
-        ((sum * 2 + n) / (2 * n)) as u8
-    });
-    for i in 0..s * s {
-        if !reached[i] {
-            rgba[i * 4..i * 4 + 3].copy_from_slice(&mean);
-        }
-        rgba[i * 4 + 3] = 255;
-    }
-    let hp = cfg.sides.hidden_patch as usize;
-    for y in s - hp..s {
-        for x in s - hp..s {
-            let i = (y * s + x) * 4;
-            rgba[i..i + 3].copy_from_slice(&cfg.sides.hidden_colour);
-        }
-    }
+    let Baked {
+        atlas,
+        mut rgba,
+        levels,
+    } = bake(&model.materials, levels, cfg, &pc, cell, None, None);
     if !foliage {
         let png = out::png_bytes(side, &rgba);
         let glb = out::glb_bytes_crease(
             &model.stem,
-            &skin.levels,
+            &levels,
             &atlas,
             &png,
             cfg.crease_cos_permille as f32 / 1000.0,
@@ -892,7 +1002,7 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
             let x0 = (slot as u32 * per + v) as usize * cs;
             for y in 0..cs {
                 for x in 0..cs {
-                    let i = (y * s + x0 + x) * 4;
+                    let i = (y * side as usize + x0 + x) * 4;
                     rgba[i..i + 4].copy_from_slice(&pic[y * cs + x]);
                 }
             }
@@ -989,9 +1099,156 @@ pub fn paint(model: &Model, cfg: &PaintCfg) -> Painted {
         &uv_of,
         Some(&colour),
         &alpha,
-        &png,
+        out::ImageSrc::Embed(&png),
         cfg.crease_cos_permille as f32 / 1000.0,
         None,
     );
     Painted { glb, png, side }
+}
+
+/// An image painted from flattened levels: the atlas, the RGBA texels and the levels it was made for.
+pub struct Baked {
+    pub atlas: Atlas,
+    pub rgba: Vec<u8>,
+    pub levels: Vec<FlatLevel>,
+}
+
+/// Several scenes to cast ambient occlusion against (a structure's states painted into one image: a texel is occluded
+/// only by the state it belongs to): the triangles of each scene, and per level and triangle of the painted levels the
+/// scene it uses.
+pub struct AoScenes {
+    pub scenes: Vec<Vec<[P; 3]>>,
+    pub group: Vec<Vec<usize>>,
+}
+
+/// A darkening of the texel at `pos` of triangle `tri` of level `lod`, per mille (1000 leaves it).
+pub type Shade<'a> = &'a (dyn Fn(usize, usize, P) -> i32 + Sync);
+
+/// Chart, pack, rasterise and paint `levels` (their triangles in the slots of `materials`) into one image of
+/// `pc.side`, the first `cell` rows kept free; dilated, the hidden patch filled. Texels of a `team` surface keep alpha
+/// 0 (the team mask); every other texel is opaque. `shade`, if given, darkens texels (soot of a structure's state).
+pub fn bake(
+    materials: &[Material],
+    levels: Vec<FlatLevel>,
+    cfg: &PaintCfg,
+    pc: &paint::Config,
+    cell: u32,
+    shade: Option<Shade>,
+    ao: Option<AoScenes>,
+) -> Baked {
+    let infos: Vec<Vec<TriInfo>> = levels.iter().map(|l| tri_infos(l, pc)).collect();
+    let atlas = Atlas::build_below(&levels, pc, cell);
+    let texels = rasterise(&levels, &atlas);
+    let skin = Skin::new(materials, cfg, levels, infos, ao);
+    let s = pc.side as usize;
+    let todo: Vec<usize> = (0..s * s).filter(|&i| texels[i].is_some()).collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let chunk = todo.len().div_ceil(threads).max(1);
+    let skin_ref = &skin;
+    let texels_ref = &texels;
+    let parts: Vec<Vec<[u8; 4]>> = std::thread::scope(|sc| {
+        let handles: Vec<_> = todo
+            .chunks(chunk)
+            .map(|ids| {
+                sc.spawn(move || {
+                    ids.iter()
+                        .map(|&i| {
+                            let t = texels_ref[i].expect("covered");
+                            let (lod, tri) = (usize::from(t.lod), t.tri as usize);
+                            let mut c = skin_ref.colour(lod, tri, t.pos);
+                            if let Some(f) = shade {
+                                let k = f(lod, tri, t.pos).clamp(0, 1000);
+                                for ch in &mut c[..3] {
+                                    *ch = (i32::from(*ch) * k / 1000) as u8;
+                                }
+                            }
+                            c
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("a painter thread panicked"))
+            .collect()
+    });
+    let mut rgba = vec![0u8; s * s * 4];
+    let mut covered = vec![false; s * s];
+    for (&i, px) in todo.iter().zip(parts.iter().flatten()) {
+        rgba[i * 4..i * 4 + 4].copy_from_slice(px);
+        covered[i] = true;
+    }
+    // Dilate so mips and bilinear taps at a chart edge never read black.
+    let mut reached = covered.clone();
+    for _ in 0..cfg.sides.dilate_steps {
+        let mut next = rgba.clone();
+        let mut next_reached = reached.clone();
+        for y in 0..s {
+            for x in 0..s {
+                if reached[y * s + x] {
+                    continue;
+                }
+                let (mut acc, mut n) = ([0i32; 3], 0);
+                for dy in -1i32..=1 {
+                    for dx in -1i32..=1 {
+                        let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                        if (dx, dy) == (0, 0)
+                            || nx < 0
+                            || ny < 0
+                            || nx >= s as i32
+                            || ny >= s as i32
+                        {
+                            continue;
+                        }
+                        let j = ny as usize * s + nx as usize;
+                        if reached[j] {
+                            for k in 0..3 {
+                                acc[k] += i32::from(rgba[j * 4 + k]);
+                            }
+                            n += 1;
+                        }
+                    }
+                }
+                if n > 0 {
+                    for k in 0..3 {
+                        next[(y * s + x) * 4 + k] = ((acc[k] * 2 + n) / (2 * n)) as u8;
+                    }
+                    next_reached[y * s + x] = true;
+                }
+            }
+        }
+        rgba = next;
+        reached = next_reached;
+    }
+    let n = covered.iter().filter(|&&c| c).count().max(1) as i64;
+    let mean: [u8; 3] = [0, 1, 2].map(|k| {
+        let sum: i64 = (0..s * s)
+            .filter(|&i| covered[i])
+            .map(|i| i64::from(rgba[i * 4 + k]))
+            .sum();
+        ((sum * 2 + n) / (2 * n)) as u8
+    });
+    for i in 0..s * s {
+        if !reached[i] {
+            rgba[i * 4..i * 4 + 3].copy_from_slice(&mean);
+        }
+        // A covered texel keeps the alpha its surface gave (0 is the team mask); every other one is opaque.
+        if !covered[i] {
+            rgba[i * 4 + 3] = 255;
+        }
+    }
+    let hp = cfg.sides.hidden_patch as usize;
+    for y in s - hp..s {
+        for x in s - hp..s {
+            let i = (y * s + x) * 4;
+            rgba[i..i + 3].copy_from_slice(&cfg.sides.hidden_colour);
+        }
+    }
+    let levels = skin.levels;
+    Baked {
+        atlas,
+        rgba,
+        levels,
+    }
 }

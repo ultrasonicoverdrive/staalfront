@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! SF_SAVE_SHOTS=<dir> [SF_GLB=set_v6/veyran_heavy_tank.glb] \
-//!   cargo test -p sf_render --test concept_views -- --ignored
+//!   cargo test -p sf_render --test gpu -- concept_views:: --ignored
 //! ```
 //!
 //! writes `<stem>_concept.png`, `<stem>_zoom_012.png` and `<stem>_zoom_030.png` into `<dir>`. `SF_GLB`
