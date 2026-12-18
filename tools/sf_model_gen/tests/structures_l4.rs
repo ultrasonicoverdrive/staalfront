@@ -365,7 +365,7 @@ fn the_triangles_fit_the_aims_and_the_budget() {
             [382, 298, 82],
             [2482, 1504, 386],
             [6488, 2240, 406],
-            [6649, 2363, 419]
+            [6649, 2363, 430]
         ]
     );
     for (l, a) in [aim.0, aim.1, aim.2].into_iter().enumerate() {
@@ -415,7 +415,7 @@ fn the_team_share_and_panels_follow_the_rules() {
             [3, 3, 3],
             [25, 41, 46],
             [67, 71, 80],
-            [35, 21, 23]
+            [35, 21, 20]
         ]
     );
 }
@@ -700,8 +700,8 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         ),
         (
             "meridian_refinery_heavily_damaged.glb",
-            1_418_296,
-            0x14f9_86da_1d11_58d8,
+            1_419_944,
+            0xa1a4_21e0_a469_83bb,
         ),
         (
             "meridian_refinery_basecolor.png",
@@ -737,6 +737,36 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
             p.joined,
             p.density.map(|d| d.median)
         ),
-        (2048, 853, [10509, 4700, 1031], [26, 26, 26])
+        (2048, 853, [10509, 4700, 1024], [26, 26, 26])
     );
+}
+
+/// The heavily damaged file per level: the highest point inside the plant house at levels 0, 1 and 2. Level 1 breaks
+/// as level 0; level 2 breaks the house level at the mean of its cells (`states::coarse`), the kept cell too.
+#[test]
+fn the_heavy_file_breaks_the_same_at_level_one_and_level_at_level_two() {
+    let f = fixture();
+    let r = &f.c.refinery;
+    let (models, _) = painted();
+    let row: Vec<i32> = (0..3)
+        .map(|lod| {
+            world(&models[4], lod)
+                .iter()
+                .filter(|t| {
+                    t.v.iter().all(|p| {
+                        p[0] > r.house_x_mm.0
+                            && p[0] < r.house_x_mm.1
+                            && p[2] > r.house_z_mm.0
+                            && p[2] < r.house_z_mm.1
+                    })
+                })
+                .flat_map(|t| t.v.iter().map(|p| p[1]))
+                .max()
+                .unwrap()
+        })
+        .collect();
+    // Measured: 6550 at levels 0 and 1 (the kept cell's parapet), 3561 at level 2 (the mean). Since WP11.12l-4 the
+    // team pieces are cut by the same cells as the body at each level: with the level-0 cells a roof tarp over the kept
+    // cell stood at 6290 over the level-2 house (this file the only one that moved).
+    assert_eq!(row, [6550, 6550, 3561]);
 }

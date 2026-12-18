@@ -74,6 +74,34 @@ pub struct States {
     pub break_soot_permille: u16,
     pub debris_damaged: (u32, u32, u32),
     pub debris_heavy: (u32, u32, u32),
+    /// The building going up or broken down carries the record's aim divided by this (WP11.12l-4: was `/ 4` in code).
+    pub build_aim_div: i32,
+    /// The foundation's site furniture and the corner marks (WP11.12l-4: moved out of `states.rs`, files unchanged).
+    pub site: Site,
+}
+
+/// The foundation's site furniture and the corner marks. Millimetres.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Site {
+    /// Every state's corner marks: side, height over the ground.
+    pub corner_mark_mm: (i32, i32),
+    /// A slab's formwork boards: half thickness, how far over the slab.
+    pub formwork_mm: (i32, i32),
+    /// A slab's rebar stubs: first from the edge, last short of it, pitch, half size, height.
+    pub rebar_mm: (i32, i32, i32, i32, i32),
+    /// An earth pad's edge pegs (half size, height, pitch) and string line (bottom, top, half thickness).
+    pub pegs_mm: (i32, i32, i32),
+    pub line_mm: (i32, i32, i32),
+    /// The corner survey stakes: out from the pad, half size, height over it.
+    pub stakes_mm: (i32, i32, i32),
+    /// The setting-out strings across the pad: at these shares of the half depth (per mille), inset from the sides,
+    /// peg height, string bottom and top.
+    pub strings_permille: (i32, i32, i32),
+    pub strings_mm: (i32, i32, i32, i32),
+    /// The team marker board by the front left corner: inset, stake half size, stake height, board half width and
+    /// half depth.
+    pub marker_mm: (i32, i32, i32, i32, i32),
 }
 
 /// The image.
@@ -303,6 +331,61 @@ pub struct Center {
     pub table_at_mm: (i32, i32),
     /// The worn earth over the apron edge: how far it reaches in and out.
     pub dirt_mm: (i32, i32),
+    /// The rest of the recipe's numbers (WP11.12l-4: moved out of `construction_center.rs`, the files unchanged).
+    pub detail: CenterDetail,
+}
+
+/// A roof hole of the center: slope (1 front, -1 back), x range from the house middle, tile rows.
+pub type RoofHole = (i32, i32, i32, i32, i32);
+
+/// The construction center's detail numbers (WP11.12l-4). Millimetres from the house middle unless said.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CenterDetail {
+    /// The roof holes at wear 0 (level 0 only), 1 and 2.
+    pub holes_mm: (Vec<RoofHole>, Vec<RoofHole>, Vec<RoofHole>),
+    /// The first floor's sills over the ground floor's.
+    pub upper_mm: i32,
+    /// Front windows (x, floor 0 or 1, shutters 0 or 1); back windows (x, first floor); the annex front window and
+    /// door (x from the annex middle).
+    pub front_windows: Vec<(i32, i32, i32)>,
+    pub back_windows_x_mm: Vec<i32>,
+    pub annex_window_x_mm: i32,
+    pub annex_door_x_mm: i32,
+    /// The roof runs this much longer than the house; the chimney sits this far under the ridge; the dormers stand at
+    /// this share of the slope from the ridge, this far down.
+    pub roof_over_mm: i32,
+    pub chimney_drop_mm: i32,
+    pub dormer_permille: i32,
+    pub dormer_drop_mm: i32,
+    /// The porch roof's thickness; its posts (inset, half width, from the front, to the front).
+    pub porch_thick_mm: i32,
+    pub porch_post_mm: (i32, i32, i32, i32),
+    /// The annex roof's overhang; its sandbag parapet (shorter than the annex by, set back by).
+    pub annex_over_mm: i32,
+    pub parapet_mm: (i32, i32),
+    /// Apron stripes lie this far over the apron.
+    pub stripe_lift_mm: i32,
+    /// The banner's hang (out at the top, mid and hem) and its pole (overhang, half thickness, depth).
+    pub banner_out_mm: (i32, i32, i32),
+    pub banner_pole_mm: (i32, i32, i32),
+    /// The awning's sag (level 0 and 1 rows lift, level-0 extra), sheet thickness, team lift, pole half width.
+    pub awning_sag_mm: (i32, i32),
+    pub awning_thick_mm: i32,
+    pub awning_team_lift_mm: i32,
+    pub awning_pole_mm: i32,
+    /// The table: half length, top under and over, half depth, the legs (x, z from the middle, half size).
+    pub table_mm: (i32, i32, i32, i32),
+    pub table_legs_mm: (i32, i32, i32),
+    /// Anchors: the door light (height, out), the chimney smoke over the ridge, the gantry light under its top, the
+    /// steam (share of the machine width: numerator, denominator; divisor of its depth; over the pipe).
+    pub door_light_mm: (i32, i32),
+    pub smoke_mm: i32,
+    pub gantry_light_mm: i32,
+    pub steam_mm: (i32, i32, i32, i32),
+    /// The soot of wear 2 round the front's ground-floor windows (x) and the door (height: share of the door).
+    pub soot_windows_x_mm: Vec<i32>,
+    pub soot_door: (i32, i32),
 }
 
 /// The awning against the annex: a canvas on poles sloping from the wall to the yard, in bays (one of them team).
@@ -762,6 +845,44 @@ impl Config {
         within("team.panel_cap_mm", c.team.panel_cap_mm.into(), 200, 4000);
         let s = &c.states;
         within("states.slab_mm", s.slab_mm.into(), 50, 1000);
+        within("states.build_aim_div", s.build_aim_div.into(), 1, 10);
+        within(
+            "states.site.corner_mark_mm.0",
+            s.site.corner_mark_mm.0.into(),
+            50,
+            2000,
+        );
+        within(
+            "states.site.rebar_mm.2",
+            s.site.rebar_mm.2.into(),
+            300,
+            10_000,
+        );
+        within(
+            "states.site.pegs_mm.2",
+            s.site.pegs_mm.2.into(),
+            300,
+            10_000,
+        );
+        let dt = &c.construction_center.detail;
+        within(
+            "construction_center.detail.soot_door.1",
+            dt.soot_door.1.into(),
+            1,
+            100,
+        );
+        within(
+            "construction_center.detail.steam_mm.1",
+            dt.steam_mm.1.into(),
+            1,
+            100,
+        );
+        within(
+            "construction_center.detail.steam_mm.2",
+            dt.steam_mm.2.into(),
+            1,
+            100,
+        );
         within("states.earthwork_mm", s.earthwork_mm.into(), 50, 1000);
         within("states.inset_mm", s.inset_mm.into(), 0, 1500);
         within(

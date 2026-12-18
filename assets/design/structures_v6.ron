@@ -64,6 +64,20 @@
         // Debris chunks round a damaged and a heavily damaged state, per level.
         debris_damaged: (6, 2, 0),
         debris_heavy: (10, 4, 1),
+        // A building going up or broken down carries the aim divided by this (the yard's edge lines or a marker).
+        build_aim_div: 4,
+        // The foundation's site furniture and every state's corner marks (11.12l-4: moved out of states.rs).
+        site: (
+            corner_mark_mm: (300, 4),
+            formwork_mm: (60, 120),
+            rebar_mm: (1000, 900, 2000, 20, 600),
+            pegs_mm: (30, 500, 2000),
+            line_mm: (420, 436, 8),
+            stakes_mm: (40, 40, 900),
+            strings_permille: (-400, 100, 600),
+            strings_mm: (300, 450, 380, 396),
+            marker_mm: (700, 40, 700, 450, 300),
+        ),
     ),
     // The cloth pieces (11.12l-1, src/v6/structures/cloth.rs): a canvas over bays between poles, a cloth thrown over
     // a stack, a plank hut under a canvas roof, a door flap tied back. Millimetres.
@@ -141,6 +155,44 @@
         bricks_mm: [(-4500, 250, 650, 900), (2400, 300, 550, 800), (850, 3300, 1200, 650), (-2500, 2500, 600, 500)],
         // Worn earth over the apron edge: how far it reaches onto the apron and out past it.
         dirt_mm: (450, 380),
+        // The recipe's remaining numbers (11.12l-4: moved out of construction_center.rs, the files unchanged): roof
+        // holes per wear (slope, x range, tile rows), floors and windows, roof, porch, annex, banner, awning, table,
+        // anchors and the soot of wear 2.
+        detail: (
+            holes_mm: (
+                [(1, 1300, 1800, 2, 4), (-1, 2200, 2700, 5, 7)],
+                [(1, 1500, 3100, 0, 4), (-1, -3600, -2200, 3, 7)],
+                [(1, -4600, -1500, 0, 9), (1, 800, 4400, 2, 8), (-1, -4600, 4600, 0, 9)],
+            ),
+            upper_mm: 1900,
+            front_windows: [(-3300, 0, 1), (-1500, 0, 0), (3500, 0, 1), (-3300, 1, 1), (100, 1, 0), (3500, 1, 1)],
+            back_windows_x_mm: [-2500, 2500],
+            annex_window_x_mm: -900,
+            annex_door_x_mm: 900,
+            roof_over_mm: 400,
+            chimney_drop_mm: 500,
+            dormer_permille: 560,
+            dormer_drop_mm: 120,
+            porch_thick_mm: 90,
+            porch_post_mm: (80, 60, 180, 60),
+            annex_over_mm: 150,
+            parapet_mm: (1000, 100),
+            stripe_lift_mm: 18,
+            banner_out_mm: (50, 90, 170),
+            banner_pole_mm: (120, 30, 80),
+            awning_sag_mm: (90, 50),
+            awning_thick_mm: 14,
+            awning_team_lift_mm: 12,
+            awning_pole_mm: 50,
+            table_mm: (700, 720, 780, 400),
+            table_legs_mm: (620, 330, 40),
+            door_light_mm: (2500, 300),
+            smoke_mm: 1500,
+            gantry_light_mm: 400,
+            steam_mm: (3, 10, 6, 200),
+            soot_windows_x_mm: [-3300, -1500, 3500],
+            soot_door: (2, 3),
+        ),
     ),
     // The shared yard pieces of the vehicle factory and the barracks (11.12l-3, src/v6/structures/yard.rs). Millimetres;
     // a triple is per level. Own frames, standing on y = 0.

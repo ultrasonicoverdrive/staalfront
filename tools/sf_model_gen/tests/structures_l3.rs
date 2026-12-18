@@ -408,8 +408,9 @@ fn a_bad_yard_factory_or_barracks_number_is_refused_with_the_field_named() {
     }
 }
 
-/// Triangles per state and level (measured 18-12-2026), every state under the finished one, the finished model under
-/// the record's aim and the kit's building budget.
+/// Triangles per state and level (measured 18-12-2026), every state under the record's aim and the kit's building
+/// budget. (Not every state is under the finished one: the barracks' heavy state and the damaged and heavy states at
+/// level 1 pass it; the aims are set by the most expensive state.)
 #[test]
 fn the_triangles_fit_the_aims_and_the_budget() {
     let f = fixture();
@@ -562,9 +563,50 @@ fn the_heavy_break_leaves_the_yard_pieces_whole() {
         .max()
         .unwrap();
     assert!(tank_top >= c.tank_mm.1 + c.tank_mm.2, "{tank_top}");
-    // The halls are broken: nothing of them stands at the finished crown.
-    let (_, hi) = bounds(&heavy);
-    assert!(hi[1] < c.stack_mm.1, "{hi:?}");
+    // The halls are broken: nothing inside their volumes stands at the finished crown (sweep #252 D2: the old bound,
+    // the stack's height, held whether or not they broke).
+    let inside = |t: &&Tri| {
+        c.halls_x_mm.iter().any(|&(x0, x1)| {
+            t.v.iter()
+                .all(|p| p[0] > x0 && p[0] < x1 && p[2] > c.hall_z_mm.0 && p[2] < c.hall_z_mm.1)
+        })
+    };
+    let halls = heavy
+        .iter()
+        .filter(inside)
+        .flat_map(|t| t.v.iter().map(|p| p[1]))
+        .max()
+        .unwrap();
+    assert!(halls < c.eave_mm + c.rise_mm, "{halls}");
+    // The first stack is broken: its stump stands to the break and its teeth, its top lies on the ground.
+    let (x0, z0) = c.stacks_mm[0];
+    // (Over vertices: the harness splits the stump's long faces where the soot chart of the break band starts.)
+    let stump = heavy
+        .iter()
+        .flat_map(|t| t.v)
+        .filter(|p| (p[0] - x0).abs() < 700 && (p[2] - z0).abs() < 700)
+        .map(|p| p[1])
+        .max()
+        .unwrap();
+    assert!(
+        stump >= c.stack_break_mm && stump <= c.stack_break_mm + 500,
+        "{stump}"
+    );
+    // A barracks yard piece: the telegraph pole (outside the huts) keeps its length, tilted, while the huts
+    // break under their eaves.
+    let b = &f.c.barracks;
+    let (bm, _) = painted(1);
+    let bh = world(&bm[4], 0);
+    let (px, pz, ph) = b.pole_mm;
+    let pole = bh
+        .iter()
+        .flat_map(|t| t.v)
+        .filter(|p| (p[0] - px).abs() < 3000 && (p[2] - pz).abs() < 3000)
+        .map(|p| p[1])
+        .max()
+        .unwrap();
+    // Tilted by `pole_tilt` sixty-fourths (22.5 degrees): its top at about cos 22.5 of its height, over every hut.
+    assert!(pole >= ph * 85 / 100, "{pole}");
 }
 
 /// The scaffolding keeps what the recipe stands up full height (`Built::standing`): the factory's steel ribs reach the
@@ -580,8 +622,17 @@ fn the_scaffolding_shows_the_standing_ribs_and_studs() {
     ] {
         let (models, _) = painted(i);
         let tris = world(&models[2], 0);
+        // Only inside the halls' or huts' boxes (the flag pole of 4500 stands outside them; sweep #252 D1).
+        let s = [VEHICLE_FACTORY, BARRACKS][i];
+        let boxes = built(&f, &s, 0, 0, false).volumes;
         let top = tris
             .iter()
+            .filter(|t| {
+                boxes.iter().any(|(lo, hi)| {
+                    t.v.iter()
+                        .all(|p| p[0] >= lo[0] && p[0] <= hi[0] && p[2] >= lo[2] && p[2] <= hi[2])
+                })
+            })
             .flat_map(|t| t.v.iter().map(|p| p[1]))
             .max()
             .unwrap();
@@ -590,7 +641,6 @@ fn the_scaffolding_shows_the_standing_ribs_and_studs() {
             "{}: {top}",
             models[2].stem
         );
-        let s = [VEHICLE_FACTORY, BARRACKS][i];
         assert!(!built(&f, &s, 0, 0, true).standing.is_empty());
         assert!(built(&f, &s, 0, 0, false).standing.is_empty());
     }
@@ -768,4 +818,113 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
             (2048, 874, [15972, 6762, 1406], [30, 30, 30])
         ]
     );
+}
+
+/// The engine loads the ten files and the checker passes them: no rule fails, the warnings are these (sweep #252 D6,
+/// the center's test for the factory and the barracks).
+#[test]
+fn the_engine_loads_the_files_and_the_checker_lists_its_warnings() {
+    use sf_asset_check::{Checker, Severity, Status};
+    use sf_render::glb::{AxisConvention, load_glb_in};
+    let checker = Checker::embedded();
+    let mut rules = Vec::new();
+    for i in 0..2 {
+        let (_, p) = painted(i);
+        let dir = std::env::temp_dir().join(format!("sf_l3_{i}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(&p.png_name), &p.png).unwrap();
+        for (name, glb) in &p.glbs {
+            let m = load_glb_in(glb, &AxisConvention::ENGINE, Some(&dir))
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            assert_eq!(m.levels.len(), 3, "{name}");
+            let r = checker.check_bytes_in(name, glb, Some(&dir));
+            assert_ne!(r.status(), Status::Fail, "{name}: {:#?}", r.findings);
+            for x in &r.findings {
+                assert_eq!(x.severity, Severity::Warn, "{name}: {x:?}");
+                rules.push(format!("{} {}", name.trim_end_matches(".glb"), x.rule));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // Measured 18-12-2026: the shared image's mask under 3 % (`team-mask`), the build and broken states under the 5 %
+    // top-down share (`team-mask-top`), the broken factory's fallen sheets and stack top a little in the ground
+    // (`ground`), the broken barracks' levels closer in size than the checker likes (`lod-size`).
+    let want: Vec<String> = [
+        "meridian_vehicle_factory team-mask",
+        "meridian_vehicle_factory_foundation team-mask-top",
+        "meridian_vehicle_factory_foundation team-mask-top",
+        "meridian_vehicle_factory_foundation team-mask-top",
+        "meridian_vehicle_factory_foundation team-mask",
+        "meridian_vehicle_factory_scaffolding team-mask-top",
+        "meridian_vehicle_factory_scaffolding team-mask-top",
+        "meridian_vehicle_factory_scaffolding team-mask-top",
+        "meridian_vehicle_factory_scaffolding team-mask",
+        "meridian_vehicle_factory_damaged team-mask-top",
+        "meridian_vehicle_factory_damaged team-mask-top",
+        "meridian_vehicle_factory_damaged team-mask",
+        "meridian_vehicle_factory_heavily_damaged team-mask-top",
+        "meridian_vehicle_factory_heavily_damaged team-mask-top",
+        "meridian_vehicle_factory_heavily_damaged team-mask-top",
+        "meridian_vehicle_factory_heavily_damaged team-mask",
+        "meridian_vehicle_factory_heavily_damaged ground",
+        "meridian_vehicle_factory_heavily_damaged ground",
+        "meridian_vehicle_factory_heavily_damaged ground",
+        "meridian_barracks team-mask",
+        "meridian_barracks_foundation team-mask-top",
+        "meridian_barracks_foundation team-mask-top",
+        "meridian_barracks_foundation team-mask-top",
+        "meridian_barracks_foundation team-mask",
+        "meridian_barracks_scaffolding team-mask-top",
+        "meridian_barracks_scaffolding team-mask-top",
+        "meridian_barracks_scaffolding team-mask-top",
+        "meridian_barracks_scaffolding team-mask",
+        "meridian_barracks_damaged team-mask-top",
+        "meridian_barracks_damaged team-mask-top",
+        "meridian_barracks_damaged team-mask-top",
+        "meridian_barracks_damaged team-mask",
+        "meridian_barracks_heavily_damaged team-mask-top",
+        "meridian_barracks_heavily_damaged team-mask-top",
+        "meridian_barracks_heavily_damaged team-mask-top",
+        "meridian_barracks_heavily_damaged team-mask",
+        "meridian_barracks_heavily_damaged lod-size",
+        "meridian_barracks_heavily_damaged lod-size",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(rules, want);
+}
+
+/// The heavily damaged files per level (sweep #252 D9): the highest point inside the volumes at levels 0, 1 and 2.
+/// Level 1 breaks as level 0 (the same cells, the cell that keeps its roof included); level 2 breaks every volume
+/// level at the mean of its cells (`states::coarse`), the kept cell too, so it lies under level 0.
+#[test]
+fn the_heavy_files_break_the_same_at_level_one_and_level_at_level_two() {
+    let f = fixture();
+    let mut got = Vec::new();
+    for (i, s) in [VEHICLE_FACTORY, BARRACKS].iter().enumerate() {
+        let vols = built(&f, s, 0, 2, false).volumes;
+        let (models, _) = painted(i);
+        let mut row = [0; 3];
+        for (lod, r) in row.iter_mut().enumerate() {
+            *r = world(&models[4], lod)
+                .iter()
+                .filter(|t| {
+                    vols.iter().any(|(lo, hi)| {
+                        t.v.iter()
+                            .all(|p| p[0] > lo[0] && p[0] < hi[0] && p[2] > lo[2] && p[2] < hi[2])
+                    })
+                })
+                .flat_map(|t| t.v.iter().map(|p| p[1]))
+                .max()
+                .unwrap();
+        }
+        got.push(row);
+    }
+    // Measured: the factory 5840 / 4200 / 3282 (level 1 stands to the eave, 4200, so the kept cell is not cut; its
+    // vault is gone because the recipe's wear-2 holes take whole sheet courses and level 1 has two courses a hall, by
+    // reading `yard::vault_roof`, not measured apart), the barracks 3838 / 3838 / 2040.
+    assert_eq!(got, [[5840, 4200, 3282], [3838, 3838, 2040]]);
+    for r in &got {
+        assert!(r[2] < r[0] && r[1] <= r[0], "{r:?}");
+    }
 }

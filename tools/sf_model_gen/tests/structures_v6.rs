@@ -143,6 +143,9 @@ fn the_shipped_file_has_these_numbers() {
             break_soot_permille: 520,
             debris_damaged: (6, 2, 0),
             debris_heavy: (10, 4, 1),
+            // Pinned by `the_site_numbers_are_these`.
+            build_aim_div: c.states.build_aim_div,
+            site: c.states.site,
         }
     );
     assert_eq!(c.paint.side, 2048);
@@ -781,4 +784,29 @@ fn the_scaffolding_keeps_its_poles_at_level_two() {
         .filter(|t| t.mat == steel && t.v.iter().any(|p| p[1] == top(2)))
         .collect();
     assert!(high.len() >= 4, "{}", high.len());
+}
+
+/// WP11.12l-4: the harness's foundation furniture, corner marks and build-state aim divisor moved out of `states.rs`
+/// (the files did not move), pinned as literals.
+#[test]
+fn the_site_numbers_are_these() {
+    let s = Config::parse(RON).expect("parses").states;
+    assert_eq!(s.build_aim_div, 4);
+    let t = &s.site;
+    assert_eq!(
+        (t.corner_mark_mm, t.formwork_mm, t.rebar_mm),
+        ((300, 4), (60, 120), (1000, 900, 2000, 20, 600))
+    );
+    assert_eq!(
+        (t.pegs_mm, t.line_mm, t.stakes_mm),
+        ((30, 500, 2000), (420, 436, 8), (40, 40, 900))
+    );
+    assert_eq!(
+        (t.strings_permille, t.strings_mm, t.marker_mm),
+        (
+            (-400, 100, 600),
+            (300, 450, 380, 396),
+            (700, 40, 700, 450, 300)
+        )
+    );
 }

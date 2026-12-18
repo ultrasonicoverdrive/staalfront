@@ -6,12 +6,19 @@ use sf_render::glb::{AxisConvention, LoadedModel, load_glb_file};
 use sf_render::texture;
 use sf_render::{GpuOptions, Renderer};
 
-const FILES: [&str; 5] = [
-    "meridian_construction_center.glb",
-    "meridian_construction_center_foundation.glb",
-    "meridian_construction_center_scaffolding.glb",
-    "meridian_construction_center_damaged.glb",
-    "meridian_construction_center_heavily_damaged.glb",
+/// Every v6 structure (WP11.12l-4: the factory, barracks and refinery too, sweep #252 D8).
+const STEMS: [&str; 4] = [
+    "meridian_construction_center",
+    "meridian_vehicle_factory",
+    "meridian_barracks",
+    "meridian_refinery",
+];
+const STATES: [&str; 5] = [
+    "",
+    "_foundation",
+    "_scaffolding",
+    "_damaged",
+    "_heavily_damaged",
 ];
 
 fn load(name: &str) -> LoadedModel {
@@ -42,29 +49,36 @@ fn renderer() -> Renderer {
     r
 }
 
-/// One file, then all five: the byte count and the number of uploads are those of one image, 2048 x 2048 with its mips.
+/// One file, then all five, for every structure: the byte count and the number of uploads are those of one image,
+/// 2048 x 2048 with its mips (4 x 2048^2 x 4/3, 22,369,620 bytes of VRAM a structure).
 #[test]
 fn five_states_of_the_construction_center_upload_one_image() {
-    let models: Vec<LoadedModel> = FILES.iter().map(|f| load(f)).collect();
     let image = (0..=11).map(|l| (2048u64 >> l).max(1).pow(2)).sum::<u64>() * 4;
-    let one = texture::texture_bytes(&meshes(&models[0]));
-    let all: Vec<_> = models.iter().flat_map(meshes).collect();
-    assert_eq!(one, image, "one file: the 2048 image and its mips");
-    assert_eq!(
-        texture::texture_bytes(&all),
-        image,
-        "five files: the same image once"
-    );
+    assert_eq!(image, 22_369_620);
+    for stem in STEMS {
+        let models: Vec<LoadedModel> = STATES
+            .iter()
+            .map(|s| load(&format!("{stem}{s}.glb")))
+            .collect();
+        let one = texture::texture_bytes(&meshes(&models[0]));
+        let all: Vec<_> = models.iter().flat_map(meshes).collect();
+        assert_eq!(one, image, "{stem}: one file: the 2048 image and its mips");
+        assert_eq!(
+            texture::texture_bytes(&all),
+            image,
+            "{stem}: five files: the same image once"
+        );
 
-    let mut r = renderer();
-    let white = r.texture_stats();
-    r.set_model_meshes(&all);
-    let s = r.texture_stats();
-    assert_eq!(
-        s.uploads,
-        white.uploads + 1,
-        "five states, one upload: {s:?}"
-    );
-    assert_eq!(s.bytes, white.bytes + image, "{s:?}");
-    assert!(s.cache_hits >= 1, "{s:?}");
+        let mut r = renderer();
+        let white = r.texture_stats();
+        r.set_model_meshes(&all);
+        let s = r.texture_stats();
+        assert_eq!(
+            s.uploads,
+            white.uploads + 1,
+            "{stem}: five states, one upload: {s:?}"
+        );
+        assert_eq!(s.bytes, white.bytes + image, "{stem}: {s:?}");
+        assert!(s.cache_hits >= 1, "{stem}: {s:?}");
+    }
 }

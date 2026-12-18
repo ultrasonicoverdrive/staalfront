@@ -203,10 +203,18 @@ the most expensive measured state (not always the finished model: the barracks' 
   8.12 MB per structure (glbs and image).
 - The heavy break stays inside the halls and huts (`Built.volumes`): the second stack keeps its height minus
   `stack_loss_mm`, the upright tanks keep theirs.
+- **Level drops of the broken states** (sweep #252 D9; pinned by triangle counts and
+  `the_heavy_files_break_the_same_at_level_one_and_level_at_level_two`): the broken factory keeps its lying tank and
+  pipe runs at level 0 only, drops crates and barrels from level 1 and the generator at level 2; the broken barracks
+  drops porch, steps, gun, crates and barrels at level 1 and takes the far sandbag ring. The harness breaks level 1 with
+  the same cells as level 0 (the cell that keeps its roof included) and level 2 every volume level at the mean of its
+  cells (`states::coarse`), the kept cell too: measured highest point inside the volumes factory 5840 / 4200 / 3282
+  (level 1 stands to the eave: the kept cell is not cut, its vault courses are gone with the wear-2 holes), barracks
+  3838 / 3838 / 2040, refinery 6550 / 6550 / 3561.
 - **Probe re-pin**: the probe stands on the barracks record, so the aim change adds a `team-mask` warning on its
   damaged state (measured: aim 100 gives the old list).
 
-Gaps: the center's literals are still in `construction_center.rs` (not moved); luminance against the sheets (R4) is not
+Gaps: the center's literals moved to RON in WP11.12l-4; the factory's and barracks' recipe literals listed by sweep #252 D4 are still in `vehicle_factory.rs` and `barracks.rs` (see the WP11.12l-4 PR); luminance against the sheets (R4) is not
 measured; the barracks' finished team share at level 1 (97) is above its aim of 90 (inside the 50-150 band).
 
 ## The Meridian refinery (WP11.12l-4)
@@ -243,10 +251,20 @@ load by `check_l4`, pinned as literals in `tools/sf_model_gen/tests/structures_l
   2; the silo legs become one block and lose their ring beam at level 2, the crusher a plinth and its drum; a broken
   refinery at level 1 drops the heap's side chunks, the floodlight poles and the lean-to posts.
 - **Measured** (tests in `structures_l4.rs`): triangles finished 6380/2208/408, foundation 382/298/82, scaffolding
-  2482/1504/386, damaged 6488/2240/406, heavy 6649/2363/419; ground extent 12 x 16 m in every state and level; the 2048
+  2482/1504/386, damaged 6488/2240/406, heavy 6649/2363/430; ground extent 12 x 16 m in every state and level; the 2048
   image 85.3 % used, median 26 texels a metre; six files 8.01 MB. Checker: no rule fails; the warnings are pinned
   (`team-mask` on the shared image, `team-mask-top` on the foundation, scaffolding and heavy states, `ground` for the
   kit door step).
+
+- **Harness fix** (`states::broken`): the team candidates are cut by the cells the body is cut with at that level
+  (before: always the level-0 cells, so at level 2 a roof tarp over the kept cell stood at 6290 mm over a house broken
+  level at 3561, floating). Measured: of the 24 structure files only `meridian_refinery_heavily_damaged.glb` moved (the
+  generator rewrote the others byte-equal); the center, factory and barracks have no team piece over a kept cell.
+- **Numbers moved to RON** (sweep #252 D4 and the gap of l2): the center's remaining recipe literals (`detail`: roof
+  holes, windows, floors, roof, porch, annex, banner, awning, table, anchors, soot) and the harness's foundation
+  furniture, corner marks and build-state aim divisor (`states.site`, `states.build_aim_div`); every file byte-equal
+  after the move (the generator rewrote all 24 unchanged), pinned by `the_center_detail_numbers_are_these` and
+  `the_site_numbers_are_these`.
 
 Gaps (refinery): the harness's earthwork foundation has no silo footings or dug hopper pit (the sheet asked them: a
 harness hook would change the other structures' foundations); the conveyor is a straight box truss in a plane of

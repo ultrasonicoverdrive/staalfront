@@ -29,25 +29,23 @@ pub const CONSTRUCTION_CENTER: Structure = Structure {
     build,
 };
 
-/// The roof holes of each wear (along x from the house's middle), none at 0.
-fn holes(wear: u8) -> Vec<Hole> {
-    let h = |side, x0, x1, r0, r1| Hole {
-        side,
-        x0,
-        x1,
-        r0,
-        r1,
+/// The roof holes of each wear (along x from the house's middle; `detail.holes_mm`): at 0 a few missing tiles on a
+/// whole roof (rafters show), away from the tarps and dormers.
+fn holes(d: &super::config::CenterDetail, wear: u8) -> Vec<Hole> {
+    let list = match wear {
+        0 => &d.holes_mm.0,
+        1 => &d.holes_mm.1,
+        _ => &d.holes_mm.2,
     };
-    match wear {
-        // A few missing tiles on a whole roof (rafters show), away from the tarps and dormers.
-        0 => vec![h(1, 1300, 1800, 2, 4), h(-1, 2200, 2700, 5, 7)],
-        1 => vec![h(1, 1500, 3100, 0, 4), h(-1, -3600, -2200, 3, 7)],
-        _ => vec![
-            h(1, -4600, -1500, 0, 9),
-            h(1, 800, 4400, 2, 8),
-            h(-1, -4600, 4600, 0, 9),
-        ],
-    }
+    list.iter()
+        .map(|&(side, x0, x1, r0, r1)| Hole {
+            side,
+            x0,
+            x1,
+            r0,
+            r1,
+        })
+        .collect()
 }
 
 /// The centre of a hole on the roof (model space) and its radius.
@@ -105,6 +103,7 @@ fn slope_panel(
 /// hem, on a timber pole (level 0).
 fn banner(
     k: &crate::v6::kit::arch_config::ArchConfig,
+    d: &super::config::CenterDetail,
     lod: crate::kit::Lod,
     (x, w, top, drop): (i32, i32, i32, i32),
     z: i32,
@@ -112,7 +111,8 @@ fn banner(
 ) -> Mesh {
     let mut m = Mesh::new();
     let (mid, hem) = (top - drop / 2, top - drop);
-    for (y0, y1, o0, o1) in [(top, mid, 50, 90), (mid, hem, 90, 170)] {
+    let (oa, ob, oc) = d.banner_out_mm;
+    for (y0, y1, o0, o1) in [(top, mid, oa, ob), (mid, hem, ob, oc)] {
         m.face(
             &[
                 [x, y0, z + o0],
@@ -125,9 +125,10 @@ fn banner(
         );
     }
     if lod.0 == 0 {
+        let (po, ph, pd) = d.banner_pole_mm;
         m.add(block(
-            [x - 120, top - 30, z],
-            [x + w + 120, top + 30, z + 80],
+            [x - po, top - ph, z],
+            [x + w + po, top + ph, z + pd],
             k.mat("arch_timber"),
             PLAIN,
         ));
@@ -181,9 +182,9 @@ pub fn lean_to(
     m
 }
 
-/// A flat team stripe on the apron.
-fn stripe(r: (i32, i32, i32, i32), y: i32, team: crate::kit::Mat) -> Mesh {
-    let y = y + 18;
+/// A flat team stripe on the apron, `lift` over it.
+fn stripe(r: (i32, i32, i32, i32), y: i32, lift: i32, team: crate::kit::Mat) -> Mesh {
+    let y = y + lift;
     let mut m = Mesh::new();
     m.face(
         &[[r.0, y, r.1], [r.2, y, r.1], [r.2, y, r.3], [r.0, y, r.3]],
@@ -197,7 +198,7 @@ fn stripe(r: (i32, i32, i32, i32), y: i32, team: crate::kit::Mat) -> Mesh {
 pub fn build(cx: &Ctx) -> Built {
     let (k, lod) = (cx.k, cx.lod);
     let (c, p) = (&cx.c.construction_center, &cx.c.pieces);
-    let (hs, an) = (&c.house, &c.annex);
+    let (hs, an, dt) = (&c.house, &c.annex, &c.detail);
     let t = k.d("wall.thick");
     let fit = !cx.bare && cx.wear == 0;
     let (l, d, wall_h) = (hs.len_mm, hs.depth_mm, hs.wall_mm);
@@ -210,7 +211,7 @@ pub fn build(cx: &Ctx) -> Built {
         h: k.d("window.h"),
         shutters: shutters && fit,
     };
-    let (g0, g1) = (k.d("window.sill"), k.d("window.sill") + 1900);
+    let (g0, g1) = (k.d("window.sill"), k.d("window.sill") + dt.upper_mm);
     let spec = |len: i32, h: i32, finish: &'static str, openings: Vec<Opening>| WallSpec {
         len,
         h,
@@ -229,25 +230,25 @@ pub fn build(cx: &Ctx) -> Built {
     let mut body = Mesh::new();
     // ---- The farmhouse --------------------------------------------------------------------------------------------
     let door_x = hs.door_x_mm - hx;
-    let front = spec(
-        l,
-        wall_h,
-        "arch_plaster",
-        vec![
-            win(-3300, g0, true),
-            win(-1500, g0, false),
-            win(3500, g0, true),
-            door(door_x),
-            win(-3300, g1, true),
-            win(100, g1, false),
-            win(3500, g1, true),
-        ],
-    );
+    // The ground floor's windows, the door, then the first floor's (the kit cuts them in this order).
+    let floor = |f: i32| {
+        dt.front_windows
+            .iter()
+            .filter(move |w| w.1 == f)
+            .map(|&(x, f, s)| win(x, if f == 0 { g0 } else { g1 }, s == 1))
+    };
+    let mut fronts: Vec<Opening> = floor(0).collect();
+    fronts.push(door(door_x));
+    fronts.extend(floor(1));
+    let front = spec(l, wall_h, "arch_plaster", fronts);
     let back = spec(
         l,
         wall_h,
         "arch_plaster",
-        vec![win(-2500, g1, false), win(2500, g1, false)],
+        dt.back_windows_x_mm
+            .iter()
+            .map(|&x| win(x, g1, false))
+            .collect(),
     );
     let end = |upper_only: bool| {
         let mut o = vec![win(0, g1, true)];
@@ -281,13 +282,13 @@ pub fn build(cx: &Ctx) -> Built {
         [hx + l / 2 - t / 2, 0, hz],
     ));
     let mut roof = RoofSpec::reference(k, Covering::Tile);
-    roof.len = l + 400;
+    roof.len = l + dt.roof_over_mm;
     roof.span = d;
     // The missing tiles of a whole roof are a level-0 detail.
     roof.holes = if cx.bare || (cx.wear == 0 && lod.0 > 0) {
         Vec::new()
     } else {
-        holes(cx.wear)
+        holes(dt, cx.wear)
     };
     if !cx.bare {
         body.add(pitched_roof(k, lod, &roof).moved([hx, wall_h, hz]));
@@ -295,12 +296,12 @@ pub fn build(cx: &Ctx) -> Built {
             body.add(
                 chimney(k, lod, k.d("chimney.w"), k.d("chimney.d"), k.d("chimney.h")).moved([
                     hs.chimney_x_mm,
-                    wall_h + roof.ridge() - 500,
+                    wall_h + roof.ridge() - dt.chimney_drop_mm,
                     hz,
                 ]),
             );
             if lod.0 <= 1 {
-                let (zs, ys) = roof.at(560);
+                let (zs, ys) = roof.at(dt.dormer_permille);
                 for x in [hs.dormers_mm.0, hs.dormers_mm.1] {
                     body.add(
                         dormer(
@@ -310,7 +311,11 @@ pub fn build(cx: &Ctx) -> Built {
                             k.d("dormer.h"),
                             k.d("dormer.depth"),
                         )
-                        .moved([x, wall_h + ys - 120, hz + zs]),
+                        .moved([
+                            x,
+                            wall_h + ys - dt.dormer_drop_mm,
+                            hz + zs,
+                        ]),
                     );
                 }
             }
@@ -324,14 +329,15 @@ pub fn build(cx: &Ctx) -> Built {
             px,
             (face_z, py0),
             (face_z + pd, py1),
-            90,
+            dt.porch_thick_mm,
             k.mat("arch_roof_tile"),
         ));
         if lod.0 == 0 {
-            for x in [px.0 + 80, px.1 - 80] {
+            let (pi, pw2, pf, pt) = dt.porch_post_mm;
+            for x in [px.0 + pi, px.1 - pi] {
                 body.add(block(
-                    [x - 60, 0, face_z + pd - 180],
-                    [x + 60, py1 - 90, face_z + pd - 60],
+                    [x - pw2, 0, face_z + pd - pf],
+                    [x + pw2, py1 - dt.porch_thick_mm, face_z + pd - pt],
                     k.mat("arch_timber"),
                     PLAIN,
                 ));
@@ -344,7 +350,10 @@ pub fn build(cx: &Ctx) -> Built {
         an.len_mm,
         an.wall_mm,
         "arch_brick",
-        vec![win(-900, g0, true), door(900)],
+        vec![
+            win(dt.annex_window_x_mm, g0, true),
+            door(dt.annex_door_x_mm),
+        ],
     );
     let aback = spec(an.len_mm, an.wall_mm, "arch_brick", Vec::new());
     let aend = spec(
@@ -368,16 +377,22 @@ pub fn build(cx: &Ctx) -> Built {
     if !cx.bare {
         body.add(block(
             [ax - an.len_mm / 2, an.wall_mm, az - an.depth_mm / 2],
-            [ax + an.len_mm / 2 + 150, top, az + an.depth_mm / 2 + 150],
+            [
+                ax + an.len_mm / 2 + dt.annex_over_mm,
+                top,
+                az + an.depth_mm / 2 + dt.annex_over_mm,
+            ],
             k.mat("arch_stone"),
             PLAIN,
         ));
         if lod.0 <= 1 {
-            body.add(sandbag_run(k, lod, an.len_mm - 1000, an.courses).moved([
-                ax,
-                top,
-                az + an.depth_mm / 2 - 100,
-            ]));
+            body.add(
+                sandbag_run(k, lod, an.len_mm - dt.parapet_mm.0, an.courses).moved([
+                    ax,
+                    top,
+                    az + an.depth_mm / 2 - dt.parapet_mm.1,
+                ]),
+            );
         }
         if lod.0 <= 1 {
             body.add(dish(k, &p.dish, lod).moved([c.dish_at_mm.0, top, c.dish_at_mm.1]));
@@ -494,11 +509,21 @@ pub fn build(cx: &Ctx) -> Built {
                     [xa, aw.y_mm.1, aw.z_mm.1],
                 ];
                 let sheet = |mats| {
-                    sagging_sheet(corners, n, (90, if lod.0 == 0 { 50 } else { 0 }), 14, mats)
+                    sagging_sheet(
+                        corners,
+                        n,
+                        (
+                            dt.awning_sag_mm.0,
+                            if lod.0 == 0 { dt.awning_sag_mm.1 } else { 0 },
+                        ),
+                        dt.awning_thick_mm,
+                        mats,
+                    )
                 };
                 if i == aw.team_bay {
                     body.add(sheet(canvas));
-                    awning_team = Some(sheet((team, canvas.1)).moved([0, 12, 0]));
+                    awning_team =
+                        Some(sheet((team, canvas.1)).moved([0, dt.awning_team_lift_mm, 0]));
                 } else {
                     body.add(sheet(canvas));
                 }
@@ -508,26 +533,29 @@ pub fn build(cx: &Ctx) -> Built {
                     continue;
                 }
                 let x = aw.x_mm.0 + i * bay;
+                let q = dt.awning_pole_mm;
                 body.add(block(
-                    [x - 50, apron_h, aw.z_mm.1 - 50],
-                    [x + 50, aw.y_mm.1, aw.z_mm.1 + 50],
+                    [x - q, apron_h, aw.z_mm.1 - q],
+                    [x + q, aw.y_mm.1, aw.z_mm.1 + q],
                     k.mat("arch_timber"),
                     PLAIN,
                 ));
             }
             if lod.0 == 0 {
                 let (tx, tz) = c.table_at_mm;
+                let (tl, tb, tt, td) = dt.table_mm;
                 body.add(block(
-                    [tx - 700, apron_h + 720, tz - 400],
-                    [tx + 700, apron_h + 780, tz + 400],
+                    [tx - tl, apron_h + tb, tz - td],
+                    [tx + tl, apron_h + tt, tz + td],
                     k.mat("arch_planks"),
                     PLAIN,
                 ));
+                let (gx, gz, gw) = dt.table_legs_mm;
                 for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
-                    let (lx, lz) = (tx + sx * 620, tz + sz * 330);
+                    let (lx, lz) = (tx + sx * gx, tz + sz * gz);
                     body.add(block(
-                        [lx - 40, apron_h, lz - 40],
-                        [lx + 40, apron_h + 720, lz + 40],
+                        [lx - gw, apron_h, lz - gw],
+                        [lx + gw, apron_h + tb, lz + gw],
                         k.mat("arch_timber"),
                         PLAIN,
                     ));
@@ -544,14 +572,19 @@ pub fn build(cx: &Ctx) -> Built {
         }
         anchors.push((
             "light_gantry".into(),
-            [gx, apron_h + p.gantry.height_mm - 400, gz + c.trolley_z_mm],
+            [
+                gx,
+                apron_h + p.gantry.height_mm - dt.gantry_light_mm,
+                gz + c.trolley_z_mm,
+            ],
         ));
+        let (sn, sd, sz, sl) = dt.steam_mm;
         anchors.push((
             "fx_steam_0".into(),
             [
-                c.machine_at_mm.0 - p.machine.size_mm.0 * 3 / 10,
-                apron_h + p.machine.skid_mm + p.machine.size_mm.1 + p.machine.pipe_mm.0 + 200,
-                c.machine_at_mm.1 - p.machine.size_mm.2 / 6,
+                c.machine_at_mm.0 - p.machine.size_mm.0 * sn / sd,
+                apron_h + p.machine.skid_mm + p.machine.size_mm.1 + p.machine.pipe_mm.0 + sl,
+                c.machine_at_mm.1 - p.machine.size_mm.2 / sz,
             ],
         ));
     }
@@ -559,7 +592,7 @@ pub fn build(cx: &Ctx) -> Built {
     // roof tarps (front slope, then back), the awning's team bay, then thin worn edge lines on the apron (so a
     // building under construction has a little too).
     if !cx.bare {
-        team_cands.push(banner(k, lod, c.banner_mm, face_z, team));
+        team_cands.push(banner(k, dt, lod, c.banner_mm, face_z, team));
         let slopes = c
             .tarps_x_mm
             .iter()
@@ -581,11 +614,19 @@ pub fn build(cx: &Ctx) -> Built {
         }
         team_cands.extend(awning_team);
     }
-    team_cands.extend(c.stripes_mm.iter().map(|&r| stripe(r, apron_h, team)));
-    anchors.push(("light_door".into(), [hs.door_x_mm, 2500, hz + d / 2 + 300]));
+    team_cands.extend(
+        c.stripes_mm
+            .iter()
+            .map(|&r| stripe(r, apron_h, dt.stripe_lift_mm, team)),
+    );
+    let (dl_y, dl_out) = dt.door_light_mm;
+    anchors.push((
+        "light_door".into(),
+        [hs.door_x_mm, dl_y, hz + d / 2 + dl_out],
+    ));
     anchors.push((
         "fx_smoke_0".into(),
-        [hs.chimney_x_mm, wall_h + roof.ridge() + 1500, hz],
+        [hs.chimney_x_mm, wall_h + roof.ridge() + dt.smoke_mm, hz],
     ));
     let mut scars: Vec<(P, i32)> = roof
         .holes
@@ -595,12 +636,13 @@ pub fn build(cx: &Ctx) -> Built {
     if cx.wear >= 2 {
         // Fire came out of the openings: soot round the ground-floor windows and the door of the front.
         let (wh, ww) = (k.d("window.h"), k.d("window.w"));
-        for (x, y) in [
-            (-3300, g0 + wh / 2),
-            (-1500, g0 + wh / 2),
-            (3500, g0 + wh / 2),
-            (door_x, k.d("door.h") * 2 / 3),
-        ] {
+        let (dn, dd) = dt.soot_door;
+        let spots = dt
+            .soot_windows_x_mm
+            .iter()
+            .map(|&x| (x, g0 + wh / 2))
+            .chain([(door_x, k.d("door.h") * dn / dd)]);
+        for (x, y) in spots {
             scars.push(([hx + x, y, face_z], ww));
         }
     }

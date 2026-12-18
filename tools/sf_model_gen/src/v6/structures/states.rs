@@ -209,7 +209,7 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
     // of it (the yard's edge lines or a marker, not a field of boards).
     let aim = match state {
         State::Finished | State::Damaged => set.aim(),
-        _ => set.aim() / 4,
+        _ => set.aim() / set.c.states.build_aim_div,
     };
     fit(&mut body, cands, team, aim);
     body.add(corner_marks(set));
@@ -224,12 +224,13 @@ pub fn level(set: &Setup, state: State, lod: Lod) -> (Mesh, Vec<(String, P)>) {
 /// same ground extent and the game fits all of them to the footprint at the same scale.
 pub fn corner_marks(set: &Setup) -> Mesh {
     let (hx, hz) = set.half();
+    let (side, h) = set.c.states.site.corner_mark_mm;
     let mut m = Mesh::new();
     for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
         let (x, z) = (sx * hx, sz * hz);
-        let (x1, z1) = (x - sx * 300, z - sz * 300);
+        let (x1, z1) = (x - sx * side, z - sz * side);
         m.face(
-            &[[x, 4, z], [x1, 4, z], [x1, 4, z1], [x, 4, z1]],
+            &[[x, h, z], [x1, h, z], [x1, h, z1], [x, h, z1]],
             set.m("st_earth"),
             [0, 1, 0],
         );
@@ -249,6 +250,7 @@ fn grounded(anchors: Vec<(String, P)>, y: i32) -> Vec<(String, P)> {
 fn foundation(set: &Setup, lod: Lod) -> Parts {
     let r = set.c.record(set.s.record);
     let st = &set.c.states;
+    let si = &st.site;
     let (hx, hz) = set.half();
     let (hx, hz) = (hx - st.inset_mm, hz - st.inset_mm);
     let team = set.pal.team();
@@ -264,17 +266,17 @@ fn foundation(set: &Setup, lod: Lod) -> Parts {
             ));
             if lod.has(1) {
                 // Formwork boards round the slab, standing a little proud.
-                let (b, pl) = (60, set.m("arch_planks"));
+                let (b, pl) = (si.formwork_mm.0, set.m("arch_planks"));
                 for s in [-1, 1] {
                     m.add(block(
                         [-hx - b, 0, s * hz - b],
-                        [hx + b, y + 120, s * hz + b],
+                        [hx + b, y + si.formwork_mm.1, s * hz + b],
                         pl,
                         PLAIN,
                     ));
                     m.add(block(
                         [s * hx - b, 0, -hz + b],
-                        [s * hx + b, y + 120, hz - b],
+                        [s * hx + b, y + si.formwork_mm.1, hz - b],
                         pl,
                         PLAIN,
                     ));
@@ -283,19 +285,20 @@ fn foundation(set: &Setup, lod: Lod) -> Parts {
             if lod.has(0) {
                 // Rebar stubs on a grid.
                 let steel = set.m("arch_steel");
-                let mut x = -hx + 1000;
-                while x < hx - 900 {
-                    let mut z = -hz + 1000;
-                    while z < hz - 900 {
+                let (first, short, pitch, half, high) = si.rebar_mm;
+                let mut x = -hx + first;
+                while x < hx - short {
+                    let mut z = -hz + first;
+                    while z < hz - short {
                         m.add(block(
-                            [x - 20, y, z - 20],
-                            [x + 20, y + 600, z + 20],
+                            [x - half, y, z - half],
+                            [x + half, y + high, z + half],
                             steel,
                             PLAIN,
                         ));
-                        z += 2000;
+                        z += pitch;
                     }
-                    x += 2000;
+                    x += pitch;
                 }
             }
             y
@@ -306,27 +309,29 @@ fn foundation(set: &Setup, lod: Lod) -> Parts {
             let (peg, rope) = (set.m("arch_timber"), set.m("arch_rope"));
             if lod.has(1) {
                 // Pegs along the edges, a string line between them.
+                let (ph, pt, pp) = si.pegs_mm;
+                let (l0, l1, lt) = si.line_mm;
                 for s in [-1, 1] {
                     let mut x = -hx;
                     while x <= hx {
                         m.add(block(
-                            [x - 30, y, s * hz - 30],
-                            [x + 30, y + 500, s * hz + 30],
+                            [x - ph, y, s * hz - ph],
+                            [x + ph, y + pt, s * hz + ph],
                             peg,
                             PLAIN,
                         ));
-                        x += 2000;
+                        x += pp;
                     }
                     if lod.has(0) {
                         m.add(block(
-                            [-hx, y + 420, s * hz - 8],
-                            [hx, y + 436, s * hz + 8],
+                            [-hx, y + l0, s * hz - lt],
+                            [hx, y + l1, s * hz + lt],
                             rope,
                             PLAIN,
                         ));
                         m.add(block(
-                            [s * hx - 8, y + 420, -hz],
-                            [s * hx + 8, y + 436, hz],
+                            [s * hx - lt, y + l0, -hz],
+                            [s * hx + lt, y + l1, hz],
                             rope,
                             PLAIN,
                         ));
@@ -337,11 +342,12 @@ fn foundation(set: &Setup, lod: Lod) -> Parts {
         }
     };
     // Survey stakes on the corners, every level.
+    let (so, sw, sh) = si.stakes_mm;
     for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
-        let (x, z) = (sx * (hx + 40), sz * (hz + 40));
+        let (x, z) = (sx * (hx + so), sz * (hz + so));
         m.add(block(
-            [x - 40, 0, z - 40],
-            [x + 40, y + 900, z + 40],
+            [x - sw, 0, z - sw],
+            [x + sw, y + sh, z + sw],
             set.m("arch_timber"),
             PLAIN,
         ));
@@ -350,36 +356,41 @@ fn foundation(set: &Setup, lod: Lod) -> Parts {
     // a stake by the front left corner.
     if lod.has(1) {
         let (peg, rope) = (set.m("arch_timber"), set.m("arch_rope"));
-        for z in [-hz * 4 / 10, hz / 10, hz * 6 / 10] {
-            for x in [-hx + 300, hx - 300] {
+        let (za, zb, zc) = si.strings_permille;
+        let (inset, high, s0, s1) = si.strings_mm;
+        let (ph, _, _) = si.pegs_mm;
+        let lt = si.line_mm.2;
+        for z in [hz * za / 1000, hz * zb / 1000, hz * zc / 1000] {
+            for x in [-hx + inset, hx - inset] {
                 m.add(block(
-                    [x - 30, y, z - 30],
-                    [x + 30, y + 450, z + 30],
+                    [x - ph, y, z - ph],
+                    [x + ph, y + high, z + ph],
                     peg,
                     PLAIN,
                 ));
             }
             if lod.has(0) {
                 m.add(block(
-                    [-hx + 300, y + 380, z - 8],
-                    [hx - 300, y + 396, z + 8],
+                    [-hx + inset, y + s0, z - lt],
+                    [hx - inset, y + s1, z + lt],
                     rope,
                     PLAIN,
                 ));
             }
         }
     }
-    let marker = (-hx + 700, hz - 700);
+    let (mi, mw, mh, bw, bd) = si.marker_mm;
+    let marker = (-hx + mi, hz - mi);
     m.add(block(
-        [marker.0 - 40, 0, marker.1 - 40],
-        [marker.0 + 40, y + 700, marker.1 + 40],
+        [marker.0 - mw, 0, marker.1 - mw],
+        [marker.0 + mw, y + mh, marker.1 + mw],
         set.m("arch_timber"),
         PLAIN,
     ));
     let cands = vec![stripe(
-        [marker.0 - 450, marker.1 - 300],
-        [marker.0 + 450, marker.1 + 300],
-        y + 700,
+        [marker.0 - bw, marker.1 - bd],
+        [marker.0 + bw, marker.1 + bd],
+        y + mh,
         team,
     )];
     let b = set.build(lod, 0);
@@ -1000,12 +1011,14 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
         .team
         .iter()
         .filter(|c| !near_any(c, &b.scars, st.scar_reach_permille))
-        .map(|c| apply_break(c, &cells, &vols, &[], 0))
+        // Cut as the body is at this level (WP11.12l-4: with the level-0 cells a team piece over the kept cell stood
+        // on at level 2 over a body broken level, floating).
+        .map(|c| apply_break(c, &cut_cells, &vols, &[], 0))
         .filter(|c| {
             !c.is_empty()
                 && c.tris.iter().all(|t| {
                     let p = centroid(t);
-                    break_height(&cells, &vols, p).is_none_or(|h| p[1] < h - st.break_band_mm)
+                    break_height(&cut_cells, &vols, p).is_none_or(|h| p[1] < h - st.break_band_mm)
                 })
         })
         .collect();

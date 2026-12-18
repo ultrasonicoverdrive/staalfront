@@ -188,6 +188,8 @@ fn the_shipped_pieces_and_layout_have_these_numbers() {
                 (-2500, 2500, 600, 500),
             ],
             dirt_mm: (450, 380),
+            // Pinned by `the_center_detail_numbers_are_these`.
+            detail: c.construction_center.detail.clone(),
         }
     );
     let r = c.record("construction_center");
@@ -910,4 +912,86 @@ fn every_state_has_the_footprint_as_its_ground_extent() {
             );
         }
     }
+}
+
+/// WP11.12l-4: the recipe's remaining numbers moved out of `construction_center.rs` into `detail` (the files did not
+/// move: the hash pins above), pinned as literals.
+#[test]
+fn the_center_detail_numbers_are_these() {
+    let d = &Config::shipped().construction_center.detail;
+    assert_eq!(
+        d.holes_mm,
+        (
+            vec![(1, 1300, 1800, 2, 4), (-1, 2200, 2700, 5, 7)],
+            vec![(1, 1500, 3100, 0, 4), (-1, -3600, -2200, 3, 7)],
+            vec![
+                (1, -4600, -1500, 0, 9),
+                (1, 800, 4400, 2, 8),
+                (-1, -4600, 4600, 0, 9)
+            ],
+        )
+    );
+    assert_eq!(d.upper_mm, 1900);
+    assert_eq!(
+        d.front_windows,
+        [
+            (-3300, 0, 1),
+            (-1500, 0, 0),
+            (3500, 0, 1),
+            (-3300, 1, 1),
+            (100, 1, 0),
+            (3500, 1, 1)
+        ]
+    );
+    assert_eq!(
+        (
+            d.back_windows_x_mm.as_slice(),
+            d.annex_window_x_mm,
+            d.annex_door_x_mm
+        ),
+        (&[-2500, 2500][..], -900, 900)
+    );
+    assert_eq!(
+        (
+            d.roof_over_mm,
+            d.chimney_drop_mm,
+            d.dormer_permille,
+            d.dormer_drop_mm
+        ),
+        (400, 500, 560, 120)
+    );
+    assert_eq!(
+        (
+            d.porch_thick_mm,
+            d.porch_post_mm,
+            d.annex_over_mm,
+            d.parapet_mm
+        ),
+        (90, (80, 60, 180, 60), 150, (1000, 100))
+    );
+    assert_eq!(
+        (d.stripe_lift_mm, d.banner_out_mm, d.banner_pole_mm),
+        (18, (50, 90, 170), (120, 30, 80))
+    );
+    assert_eq!(
+        (
+            d.awning_sag_mm,
+            d.awning_thick_mm,
+            d.awning_team_lift_mm,
+            d.awning_pole_mm
+        ),
+        ((90, 50), 14, 12, 50)
+    );
+    assert_eq!(
+        (d.table_mm, d.table_legs_mm),
+        ((700, 720, 780, 400), (620, 330, 40))
+    );
+    assert_eq!(
+        (d.door_light_mm, d.smoke_mm, d.gantry_light_mm, d.steam_mm),
+        ((2500, 300), 1500, 400, (3, 10, 6, 200))
+    );
+    assert_eq!(
+        (d.soot_windows_x_mm.as_slice(), d.soot_door),
+        (&[-3300, -1500, 3500][..], (2, 3))
+    );
 }
