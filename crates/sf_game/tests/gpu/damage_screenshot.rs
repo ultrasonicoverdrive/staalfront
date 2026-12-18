@@ -949,3 +949,79 @@ fn a_burning_tank_burns_smaller_than_the_burning_building_beside_it() {
         "the building's fire is clearly bigger ({building} against {vehicle})"
     );
 }
+
+/// WP11.11t (improvement plan I5, the game test the engine stack's first round left): a damaged structure at the
+/// top of the screen, through the game's own path (`Instancer`, `upload_units`, the damage stage model, the
+/// effects with the instancer's anchors), is hazed like the ground round it (the haze of `haze_look.ron` with the
+/// `day` colours, the focus at the camera's distance as the game sets it), and its damage smoke still starts at its
+/// `fx_smoke` anchor and is drawn over it.
+#[test]
+fn a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor() {
+    let mut scene = Scene::new();
+    let mut r = renderer(&scene.map);
+    let (owner, enemy) = (MERIDIAN, VEYRAN);
+    let plant = scene.place_plant(owner);
+    let v = scene.world.get(plant).unwrap();
+    let [px, pz] = sf_math::render_bridge::vec2_cells_to_metres(v.pos);
+    let zoom = CameraConfig::default().start_zoom;
+    // The focus moved towards the camera until the plant's middle is in the top fifth of the screen.
+    let ground = scene.ground.clone();
+    let top = |cam: &Camera| {
+        let y = ground.height(f64::from(px), f64::from(pz)) as f32;
+        project_px(&cam.view_proj(), [px, y, pz].into(), [W as f32, H as f32]).map(|p| p.0[1])
+    };
+    let cam = (0..60)
+        .map(|k| scene.camera(zoom, [px, pz + k as f32 * 2.0]))
+        .find(|c| top(c).is_some_and(|y| y < H as f32 * 0.2))
+        .expect("a focus that puts the plant at the top of the screen");
+    let tanks = scene.attackers(enemy, plant);
+    run_to_stage(&mut scene, &cam, plant, Stage::Damaged);
+    scene.order(
+        enemy,
+        &tanks,
+        Order::Move(Vec2::new(
+            sf_math::Fx::from_int(CELLS as i32 - 4),
+            sf_math::Fx::from_int(CELLS as i32 - 4),
+        )),
+    );
+    let mut last = Vec::new();
+    for _ in 0..50 {
+        let (snap, fx) = scene.tick(&cam);
+        assert_eq!(scene.stage_of(&snap, plant), Stage::Damaged, "it holds");
+        last = fx;
+    }
+    let tick = scene.world.tick().0;
+    r.set_focus_distance(Some(cam.distance() as f32));
+    r.set_haze_light(
+        sf_data::light_look::LightLook::embedded()
+            .preset("day")
+            .unwrap()
+            .haze,
+    );
+    let off = scene.shoot(&mut r, &cam, &[]);
+    r.set_haze(Some(sf_data::haze_look::HazeLook::embedded()))
+        .expect("the haze is taken");
+    let on = scene.shoot(&mut r, &cam, &[]);
+    let on_fx = scene.shoot(&mut r, &cam, &last);
+    save(&format!("haze_power_plant_top_off_tick{tick}.png"), &off);
+    save(&format!("haze_power_plant_top_on_tick{tick}.png"), &on_fx);
+    let body = scene.crop(&cam, plant, 6.0);
+    let area = ((body[2] - body[0] + 1) * (body[3] - body[1] + 1)) as usize;
+    let hazed = changed(&off, &on, body);
+    let at = scene
+        .anchor_px(&cam, plant, "fx_smoke")
+        .expect("the damaged model has fx_smoke_0");
+    let smoke = changed(&on, &on_fx, around(at, 120.0));
+    println!(
+        "plant at y {:.0} of {H}: {hazed} of {area} px of its box hazed, smoke near fx_smoke {smoke} px",
+        top(&cam).unwrap()
+    );
+    // The box is the structure and the ground round it. Measured: 8901 of 11700 (0.76; the darkest pixels change by
+    // less than the 24 levels `changed` counts); with the structure drawn with the units' clear (the mutation
+    // `slot.hazed = 0`) its own pixels stay as they were: see docs/rules/haze_look.md.
+    assert!(
+        hazed as f32 > 0.65 * area as f32,
+        "the structure is not hazed: {hazed} of {area}"
+    );
+    assert!(smoke > 50, "the smoke at the anchor is drawn: {smoke}");
+}

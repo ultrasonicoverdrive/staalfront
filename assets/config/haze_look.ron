@@ -31,13 +31,10 @@
     // (`clear_strength`) inside the ellipse `clear_flat`, fading to nothing at `clear_outer`. Each edge is
     // `radii` times the contact shadow's half extents plus `plus_m` metres on each axis. Inside the flat part the
     // picture is the one without haze bit for bit, so a unit reads against the ground it stands on as without it.
-    // WP11.11t: the flat part is the least that keeps the ground behind every unit's silhouette clear (the tiers
-    // of terrain_readability.rs; a smaller one puts that ground in the fade); the fade was narrowed from
-    // (2.5, 2.0) so that a far unit's clear patch is no larger than it must be (it read as a dark blot).
     units: (
         share: 0.0,
         clear_flat: (radii: 1.25, plus_m: 1.0),
-        clear_outer: (radii: 1.5, plus_m: 1.5),
+        clear_outer: (radii: 2.5, plus_m: 2.0),
         clear_strength: 1.0,
     ),
 )

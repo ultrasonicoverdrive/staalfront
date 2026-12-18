@@ -44,8 +44,8 @@ fn the_shipped_look_is_pinned() {
                 plus_m: 1.0
             },
             clear_outer: IslandEdge {
-                radii: 1.5,
-                plus_m: 1.5
+                radii: 2.5,
+                plus_m: 2.0
             },
             clear_strength: 1.0,
         }
@@ -76,15 +76,15 @@ fn a_broken_look_is_refused_with_the_name_of_the_number() {
     assert!(bad("share: 0.0", "share: 1.1").contains("units.share"));
     assert!(bad("clear_strength: 1.0", "clear_strength: 1.2").contains("units.clear_strength"));
     assert!(bad("radii: 1.25", "radii: 0.5").contains("units.clear_flat.radii"));
-    assert!(bad("radii: 1.5", "radii: 7.0").contains("units.clear_outer.radii"));
+    assert!(bad("radii: 2.5", "radii: 7.0").contains("units.clear_outer.radii"));
     assert!(bad("plus_m: 1.0", "plus_m: -1.0").contains("units.clear_flat.plus_m"));
-    assert!(bad("plus_m: 1.5", "plus_m: 9.0").contains("units.clear_outer.plus_m"));
+    assert!(bad("plus_m: 2.0", "plus_m: 9.0").contains("units.clear_outer.plus_m"));
     // The fade must lie outside the flat part.
-    assert!(bad("radii: 1.5", "radii: 1.0").contains("larger than units.clear_flat"));
-    assert!(bad("plus_m: 1.5", "plus_m: 0.5").contains("larger than units.clear_flat"));
+    assert!(bad("radii: 2.5", "radii: 1.0").contains("larger than units.clear_flat"));
+    assert!(bad("plus_m: 2.0", "plus_m: 0.5").contains("larger than units.clear_flat"));
     assert!(
         bad(
-            "clear_outer: (radii: 1.5, plus_m: 1.5)",
+            "clear_outer: (radii: 2.5, plus_m: 2.0)",
             "clear_outer: (radii: 1.25, plus_m: 1.0)"
         )
         .contains("larger than units.clear_flat")
@@ -119,9 +119,9 @@ fn every_number_is_inside_its_range_at_both_ends() {
         ),
         ("clear_strength: 1.0", "clear_strength: 0.0"),
         ("radii: 1.25", "radii: 1.0"),
-        ("radii: 1.5", "radii: 6.0"),
+        ("radii: 2.5", "radii: 6.0"),
         ("plus_m: 1.0", "plus_m: 0.0"),
-        ("plus_m: 1.5", "plus_m: 8.0"),
+        ("plus_m: 2.0", "plus_m: 8.0"),
     ] {
         assert!(good.contains(from), "{from}");
         HazeLook::parse(&good.replacen(from, to, 1)).unwrap_or_else(|e| panic!("{to}: {e}"));

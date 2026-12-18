@@ -76,7 +76,7 @@ is reported below.
   sample (`haze_mask::tests::the_mask_costs_one_byte_a_sample_and_the_resolve`; `Renderer::haze_mask_vram_bytes`). Frame cost: below.
 
 Numbers (`haze_look.ron`): `near: (start: 1.0, reach: 1.0, max: 0.35)` (was `(1.5, 3.0, 0.04)`; `far` unchanged); `units: (share: 0.0,
-clear_flat: (radii: 1.25, plus_m: 1.0), clear_outer: (radii: 2.5, plus_m: 2.0), clear_strength: 1.0)`, range-checked (share and strength
+clear_flat: (radii: 1.25, plus_m: 1.0), clear_outer: (radii: 1.5, plus_m: 1.5), clear_strength: 1.0)`, range-checked (share and strength
 0..1, radii 1..6, plus_m 0..8, outer at least flat on both numbers and larger on one). Colours (`light_look.ron`, linear, an air colour
 now that the readability limits are not in the way): neutral (0.28, 0.31, 0.36) / sun (0.36, 0.33, 0.28), day (0.30, 0.34, 0.40) /
 (0.38, 0.35, 0.30), overcast (0.30, 0.31, 0.33) / (0.32, 0.32, 0.32), dusk (0.32, 0.24, 0.20) / (0.40, 0.24, 0.14) (the design gave the
@@ -133,12 +133,16 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 | A smoke puff is hazed like the ground at its distance, within 2/255 (measured 0.47) | `smoke.wgsl` | `a_smoke_puff_at_a_distance_is_hazed_like_the_ground_at_that_distance` |
 | The ground dust of WP11.11p (flat discs in the scene pass, before the models) is hazed like the ground it lies on and does not write the mask; a unit is never under it | `renderer.rs` (`set_ground_effects`) | `a_cloud_of_the_shipped_dust_is_hazed_like_the_ground_it_lies_on`, `the_shipped_dust_does_not_write_the_haze_mask`, `a_unit_is_never_under_the_dust` (`docs/rules/dust.md`) |
 | A static box at a light haze (0.033) keeps 95 % of its colour contrast (measured 97.3 %) | composite | `a_unit_in_the_haze_keeps_its_colour_contrast_by_the_haze_it_takes` |
-| The readability limits hold for a unit and its ground in the clear island at the worst haze of the screen, every light, both colours, plain, occlusion mean and floor, 16:9 and 21:9 | `terrain_readability.rs` | `every_shipped_light_keeps_the_three_limits_under_the_distance_haze`, `..._at_21_to_9`; far ground reported and pinned: `the_far_ground_margins_are_reported` |
+| The readability limits hold for a unit and its ground in the clear island at the worst haze of the screen, every light, both colours, plain, occlusion mean and floor, 16:9 and 21:9 | `terrain_readability.rs` | `every_shipped_light_keeps_the_three_limits_under_the_distance_haze`, `..._at_21_to_9` |
+| WP11.11t: the owner's tiers: (a) body dE 12 against the island's ground, (b) 10.5 against the ground behind the silhouette where it lies in the fade ring or past the island, at eight hazes up to the screen's worst, 16:9 and 21:9, every light, both colours, plain / ao 0.966 / ao 0.85, every unit model, level, pitch and 8 headings; (c) none within 128 px of a glow (the halo test). Far ground (full haze) reported and pinned within 0.1 per light | `terrain_readability.rs` (`behind_silhouette`, `tiers`) | `the_readability_tiers_hold_behind_the_silhouette` |
+| WP11.11t: the island holds under the occlusion (`fs_both`), MSAA 1 and 4, and after `set_msaa(4)` and `resize` on a renderer that had drawn | mask, composite, `Renderer::set_msaa` / `resize` | `the_island_holds_under_the_occlusion`, `the_island_holds_after_set_msaa_and_resize_on_a_live_renderer` |
+| WP11.11t: a cutout tree over a unit's island is hazed (MSAA 1: 1518 of 1518 tree pixels change, MSAA 4: 1573 of 1573) | `fs_cutout`, `fs_cutout_a2c` | `a_tree_over_an_island_is_hazed` |
 | WP11.11k-2: the `units` block is RON, range-checked, outer larger than flat | `haze_look.ron`, `sf_data::haze_look::Units` | `the_shipped_look_is_pinned`, `a_broken_look_is_refused_...`, `every_number_is_inside_its_range_...` |
 | WP11.11k-2: the island's shape (flat, smoothstep, 0 past the outer edge); the five pipeline constants are the RON numbers and named in the shader; the blends; the mask's memory | `haze_mask.rs`, `haze_island.wgsl` | `haze_mask::tests::*` |
 | WP11.11k-2: a unit and its ground inside the flat part are the haze-off picture bit for bit; past the outer edge the hazed picture without the unit bit for bit (no halo larger than the island) and hazed; MSAA 1 and 4 | mask, island, composite | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
 | WP11.11k-2: a static mesh on an island is hazed (68 % of its and its shadow's pixels change); the `set_scene` path | blend constant `STATIC_CLEAR` | `a_structure_on_an_island_is_hazed_and_a_unit_is_not` |
 | WP11.11t: through `Instancer` and `upload_units` a structure and a shadowless object are hazed, a unit of the same model on the same spot is not (none of its pixels change) | `Instancer::mesh_hazed`, the split draw | `a_structure_is_hazed_through_the_instancer_and_a_unit_is_not` |
+| WP11.11t: in the game's path (sandbox, damage stage model, `Instancer`, `upload_units`, the effects with the instancer's anchors) a damaged power plant at the top of the screen (y 100 of 540, start zoom) is hazed like its ground (8901 of 11700 px of its box change, asserted over 0.65) and its smoke is drawn at its `fx_smoke` anchor (184 px within 120 px of it, asserted over 50) | the whole frame | `sf_game gpu::damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor` |
 | WP11.11t: the hazed instances head their list, counted, and every drawn record points at its own instance | the build's partition | `instancing::tests::hazed_instances_come_first_and_the_records_follow_them` |
 | WP11.11k-2: the islands are one instanced draw (50 shadows: 1 call, 50 instances) while the haze is on, none while off | `renderer.rs draw`, `DrawStats::haze_island_*` | `the_islands_are_one_draw_call_while_the_haze_is_on` |
 | WP11.11k-2: visible at the game camera (zoom 0.12, 1920 x 1080: dE 11.4 top edge, 7.4 top third); bottom rows unchanged | `haze_look.ron` `near` | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
@@ -164,7 +168,31 @@ replaced by these asserts: every limit holds.
 
 (The same at 16:9 and 21:9: the unit and its ground take no haze at either.)
 
-**Far ground, reported, not held** (`the_far_ground_margins_are_reported`, the smallest body dE per light pinned within 0.1): a unit
+**WP11.11t: the tiers** (owner, 18-12-2026; `the_readability_tiers_hold_behind_the_silhouette`). The ground the camera sees right behind
+a unit is not the ground it stands on: each vertex of the model is pushed down the camera's ray (`height / tan(pitch)` away from the
+camera, the model scale of the zoom applied) and the island's value there is read (`behind_silhouette`). With the shipped island 9 of
+162 bodies (model, level, pitch) have any such ground in the fade ring, the least value 0.994 (rocket trooper, pitch 46.4). Smallest
+body dE per tier (over the eight hazes, both ratios, both colours, plain / ao 0.966 / ao 0.85):
+
+| Light | (a) island, limit 12 | (b) ring behind the silhouette, limit 10.5 | far ground (reported) |
+|---|---|---|---|
+| neutral | 14.36 | 17.09 | 6.24 |
+| day | 12.16 | 15.60 | 5.70 |
+| overcast | 12.49 | 15.52 | 6.65 |
+| dusk | 14.32 | 18.08 | 10.24 |
+
+The flat part cannot be smaller: `(1.0, 1.0)` puts 66 bodies' ground in the ring (least 0.88), `(1.0, 0.5)` 131 (least 0.40); and a
+unit cannot take haze itself: at `share` 0.04 (unit and island 0.01) the day light under the occlusion floor is 11.31, under 12.
+**The dark patch round a far unit (owner's remark on the first round's picture) is not fixed.** Tried: the fade narrowed from `(2.5,
+2.0)` to `(1.5, 1.5)` (the tiers hold with it: least value behind a silhouette 0.956, (b) at least 14.15); in the game picture the patch
+is smaller but its edge is sharper, so it reads more as a blot, not less
+(`docs/screenshots/wp11.11t/island_fade_old_tick102_narrowed_tick59_off_tick59_crop.jpg`: shipped fade, narrowed fade, haze off). Reverted
+to `(2.5, 2.0)`. The patch is the flat part, which the tiers need as long as the island is an ellipse centred on the footprint; what is
+left (not built): an island pushed up-screen by the unit's height (`height / tan(pitch)`, the plan's second remedy: one float in the
+island instance, `haze_island.wgsl`, `haze_mask::island_value`, `shadow.rs`) so that its flat part hugs the silhouette's ground and can
+be smaller, or a weaker haze where units stand (`near.max`; the tiers do not limit it while every silhouette's ground is clear).
+
+**Far ground, reported, not held** (before WP11.11t: `the_far_ground_margins_are_reported`; now the far column of the table above, pinned within 0.1): a unit
 (unhazed) against ground hazed by the screen's worst at 16:9 (0.256), plain: neutral 7.26, day 7.38, overcast 6.74, dusk 10.68 (with the
 haze colour; with the sun tint 10.5 to 10.9, overcast 7.7); 6 to 23 of 3060 cases are under 12 and the close share reaches 0.62. This is the
 contrast of a unit at the edge of its island against the hazed ground beyond it: the island's fade lies between them.
@@ -185,6 +213,13 @@ smallest body dE under island haze and halo is 12.54 (day, colour, ao 0.966)
 | WP11.11k-2: `STATIC_CLEAR` 1.0 (statics clear) | `a_structure_on_an_island_is_hazed_and_a_unit_is_not` |
 | WP11.11t: the count of hazed instances ignored (every instance drawn with the units' value) | `a_structure_is_hazed_through_the_instancer_and_a_unit_is_not` |
 | WP11.11t: the records not moved with their instances | `hazed_instances_come_first_and_the_records_follow_them` |
+| WP11.11t: the hazed count ignored (`slot.hazed = 0`), in the game test | `a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor` (2326 of 11700, 0.20) |
+| WP11.11t: `fs_both` reads a mask of 0 (its own copy of `haze_of` with `unmasked = 1`) | `the_island_holds_under_the_occlusion`, `the_island_holds_after_set_msaa_and_resize_on_a_live_renderer` (the AO cases) |
+| WP11.11t: `set_msaa` does not rebuild the occlusion's and the haze's bind groups (old mask view kept) | `the_island_holds_after_set_msaa_and_resize_on_a_live_renderer` (a wgpu validation error: the old view has the old sample count) |
+| WP11.11t: `fs_cutout` writes 1 / `fs_cutout_a2c` writes 1 | `a_tree_over_an_island_is_hazed` (each alone) |
+| WP11.11t: dusk haze colour (0.6, 0.3, 0.1) | `the_readability_tiers_hold_behind_the_silhouette` by the far-ground pin only (dusk 11.68 against 10.24): the tiers do not see the haze's colour while the unit and every silhouette's ground are clear |
+| WP11.11t: `clear_flat.plus_m` 0 | `the_readability_tiers_hold_behind_the_silhouette`, tier (b) (smallest 6.51, neutral, engineer on grass) |
+| WP11.11t: `near.max` 0.6 | not by the tiers (the same reason as the colour; the far-ground minimum stays within 0.1); by `sf_data` `the_shipped_look_is_pinned` and the haze value literals |
 | WP11.11k-2: island flat radius halved in `haze_island.wgsl` | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
 | WP11.11k-2: the mask ignored in `haze_of` (`unmasked = 1`) | the same two |
 | WP11.11k-2: `near.max` back to 0.04 | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
@@ -208,16 +243,28 @@ during the six runs). GPU frame (`gpu_ms`) mean / p99: off 1.961, 1.960, 1.957 /
 3.48, 3.47 ms: **the haze with mask and islands costs about 0.34 ms mean, 0.54 ms p99** at this size (the WP11.11k haze alone at 1600 x 900
 was 0.09 ms; the difference contains the larger screen, the mask resolve and the 76 island quads; not split further, gap). Whole frame
 mean: off 4.65, 4.65, 4.60; on 4.90, 4.90, 4.93 ms. Draw calls 44 off, 45 on (the one island call). VRAM of the mask: 10.4 MB at this size.
-The cost of the second target while the haze is **off** (the target is there but neither resolved nor stored) was not measured against
-the parent branch (gap).
+**WP11.11t (owner decision 5: 0.34 ms accepted once off-against-parent is under 0.1 ms), 18-12-2026.** Release builds of the parent
+`wp/11.11l-bloom` (955ae818, no mask) and of this branch, `sf_game --crowd --units 5000 --bench --seconds 20`, three rounds of parent
+`--haze off`, tip `--haze off`, tip `--haze on`, GTX 1650, DX12, MSAA 4, the default window; no `rustc` ran during any of the nine runs.
+GPU frame (`bench.json` `gpu_ms`) mean / p99:
+
+| | run 1 | run 2 | run 3 | mean of means |
+|---|---|---|---|---|
+| parent, haze off | 1.995 / 3.10 | 1.953 / 3.11 | 2.002 / 3.13 | 1.983 |
+| tip, haze off | 1.988 / 3.13 | 1.939 / 3.09 | 1.914 / 3.09 | 1.947 |
+| tip, haze on | 2.263 / 3.46 | 2.212 / 3.45 | 2.180 / 3.46 | 2.218 |
+
+**Off against the parent: -0.04 ms** (inside the run-to-run spread of 0.05 to 0.07 ms; the mask target that is attached but neither
+resolved nor stored costs nothing measurable), under 0.1. **On against off: +0.27 ms** mean (p99 +0.37), inside the accepted 0.34.
+Composite pass alone: 0.26 off, 0.36 on; scene pass 0.95 to 0.97 off, 1.12 to 1.14 on (the mask written by every pipeline).
 
 ## Pictures of WP11.11t
 
 `docs/screenshots/wp11.11t/base_day_haze_{on,off}_zoom0.35_tick102.jpg`: `sf_game --sandbox --fight --light day --haze on|off --shots
 DIR --shots-zooms 0.35 --shots-tick 40 --focus 560,500`, release, GTX 1650, the same tick (102). In the far third the yellow pads, the
 derrick and the grey buildings are paler with the haze on, like the ground round them (structures are hazed); a unit there keeps a
-darker, unhazed patch of ground round it (its island), which reads as a dark blot at this zoom (the tiers of step 7 / 8 of the fix plan,
-not done in this branch).
+darker, unhazed patch of ground round it (its island), which reads as a dark blot at this zoom (see "The tiers" above for the
+fade that was tried and reverted).
 
 ## Gaps
 
