@@ -1016,12 +1016,12 @@ fn the_ore_silo_chute_falls_at_its_high_end() {
     eprintln!("chute: whole {whole} near b, fallen {fallen} near b, fallen top {top}");
     assert!(whole >= by - cv.depth_mm - 100, "{whole}");
     assert!(
-        fallen <= cv.depth_mm + cv.chord_mm + cv.sag_mm,
-        "the fallen chute stands {fallen} near its high end"
-    );
-    assert!(
         top <= ay + (by - ay) * o.bend_permille / 1000 + cv.depth_mm + cv.chord_mm,
         "{top}"
+    );
+    assert!(
+        fallen <= cv.depth_mm + cv.chord_mm + cv.sag_mm,
+        "the fallen chute stands {fallen} near its high end"
     );
 }
 
