@@ -77,10 +77,11 @@ fn each_sprite_holds_its_own_roles_picture() {
 }
 
 /// The atlas room the pictures take: two sprites of 60 x 44 (with their 1 px margin 62 x 46) per
-/// picture, 47 pictures for both factions: 268,088 texels, 1,072,352 bytes at RGBA8. In a fresh
-/// atlas both sets fit at most 1024 rows (2 MiB of VRAM at the atlas's 512 width, `sf_ui::atlas`);
-/// the game loads one faction at a time (the local player's), a second only when a match with the
-/// other faction starts.
+/// picture, 47 pictures for both factions: 268,088 texels, 1,072,352 bytes at RGBA8. The rows are
+/// measured and pinned exactly (fix round; the atlas is 1024 wide since WP11.17a, `sf_ui::atlas`): a
+/// fresh atlas has 128, Meridian's set makes it 256, both 512 (2 MiB of VRAM). In the game (the skin
+/// and the 24 cursors fill 128 rows) one faction's set makes 512 rows; the game loads one faction at
+/// a time (the local player's), a second only when a match with the other faction starts.
 #[test]
 fn the_atlas_room_of_the_pictures_is_pinned() {
     let mut atlas = Atlas::default();
@@ -95,12 +96,9 @@ fn the_atlas_room_of_the_pictures_is_pinned() {
     assert_eq!(texels, 268_088);
     assert_eq!(texels * 4, 1_072_352);
     let vram = |h: u32| u64::from(sf_ui::atlas::WIDTH) * u64::from(h) * 4;
-    assert!(atlas.height() <= 1024, "rows {}", atlas.height());
-    assert!(
-        vram(atlas.height()) <= 4 << 20,
-        "{} bytes",
-        vram(atlas.height())
-    );
+    assert_eq!(sf_ui::atlas::WIDTH, 1024);
+    assert_eq!((before, after_one, atlas.height()), (128, 256, 512));
+    assert_eq!(vram(atlas.height()), 2 << 20);
     println!(
         "atlas rows: {before} empty, {after_one} with Meridian, {} with both; {} bytes",
         atlas.height(),
@@ -115,7 +113,7 @@ fn the_atlas_room_of_the_pictures_is_pinned() {
     println!(
         "game atlas rows: {with_cursors} with the skin and cursors, {game} with Veyran's pictures"
     );
-    assert!(game <= 1024, "rows {game}");
+    assert_eq!((with_cursors, game), (128, 512));
 }
 
 /// The team area takes the player's colour as the world's light mutes it (`Lighting::mute_team`):
@@ -152,6 +150,12 @@ fn the_picture_fits_its_well() {
 
 struct Shot {
     quads: usize,
+    /// The first vertex colour of every quad that is not a sprite.
+    colors: Vec<[u8; 4]>,
+    /// The boxes of the texts drawn.
+    texts: Vec<Rect>,
+    /// Per shown item: its kind, its tile and its picture well.
+    tiles: Vec<(Kind, Rect, Rect)>,
     batches: Vec<Texture>,
     /// The vertex colours of the quads drawn from the sprites, one per quad.
     sprite_colors: Vec<[u8; 4]>,
@@ -190,18 +194,32 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
         Some(p) => frame_with_pictures(&mut ui, &input, &mut state, &model, &setup, Some(p)),
         None => frame(&mut ui, &input, &mut state, &model, &setup),
     };
+    let texts = ui.text_boxes().to_vec();
+    let lay = crate::sidebar_layout::layout(ui.screen(), 1.0, &look, 4.0, true);
+    let items = model.items.len().min(lay.visible_slots());
+    let tiles = (0..items)
+        .map(|n| {
+            let tile = lay.slot(n);
+            (
+                model.items[n].kind,
+                tile,
+                crate::sidebar_view::picture_rect(&ui, &look, tile),
+            )
+        })
+        .collect();
     let list = ui.draw_list();
     let mut sprite_colors = Vec::new();
+    let mut colors = Vec::new();
     for b in &list.batches {
-        if b.texture == Texture::Sprites {
-            for q in (b.start..b.end).step_by(6) {
-                let v = list.indices[q as usize] as usize;
+        for q in (b.start..b.end).step_by(6) {
+            let v = list.indices[q as usize] as usize;
+            if b.texture == Texture::Sprites {
                 sprite_colors.push(list.vertices[v].color);
+            } else {
+                colors.push(list.vertices[v].color);
             }
         }
     }
-    let lay = crate::sidebar_layout::layout(ui.screen(), 1.0, &look, 4.0, true);
-    let items = model.items.len().min(lay.visible_slots());
     let labels = model.items[..items]
         .iter()
         .map(|i| {
@@ -214,6 +232,9 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
         .sum();
     Shot {
         quads: list.quad_count(),
+        colors,
+        texts,
+        tiles,
         batches: list.batches.iter().map(|b| b.texture).collect(),
         sprite_colors,
         items,
@@ -222,8 +243,9 @@ fn shot(pictures: Option<Pictures<'_>>) -> Shot {
 }
 
 /// With the pictures, each item's well shows its picture and its tinted mask (two quads) instead of
-/// the coloured tile and the short name: no label is drawn over a picture. The pictures cost two
-/// batches in all (one run of sprites between the tiles and what lies over them), not two per item.
+/// the coloured tile; the short name moves from the well to the strip (fix round), so no label is
+/// drawn over a picture. The pictures cost two batches in all (one run of sprites between the tiles
+/// and what lies over them), not two per item.
 #[test]
 fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
     let mut ui = Ui::new(UiConfig::default());
@@ -240,8 +262,10 @@ fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
         assert_eq!(pair[0], Color::WHITE.to_array());
         assert_eq!(pair[1], tint.to_array());
     }
-    // The well fill and the label's glyphs are gone, the two sprite quads came.
-    assert_eq!(with.quads, without.quads - n - without.labels + 2 * n);
+    // The well fill is gone, the two sprite quads came; the label's glyphs are drawn in the strip
+    // (each label fits there whole at this size, so as many glyphs).
+    assert!(without.labels > 0);
+    assert_eq!(with.quads, without.quads - n + 2 * n);
     let sprite_runs = with
         .batches
         .iter()
@@ -249,4 +273,94 @@ fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
         .count();
     assert_eq!(sprite_runs, 1, "{:?}", with.batches);
     assert_eq!(with.batches.len(), without.batches.len() + 2);
+}
+
+fn meets(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
+/// Fix round of WP11.17h: an idle item with a picture names itself in the strip, right of the
+/// price, on the tile's back; no text lies over a picture. Without pictures the name stays in the
+/// coloured well and the strip has only the price.
+#[test]
+fn every_pictured_tile_names_its_item() {
+    let mut ui = Ui::new(UiConfig::default());
+    let set = load(Faction::Meridian, ui.atlas_mut());
+    let with = shot(Some(Pictures {
+        set: &set,
+        tint: Color(191, 47, 47, 255),
+    }));
+    let without = shot(None);
+    assert_eq!(with.tiles.len(), 10);
+    for (kind, tile, well) in &with.tiles {
+        let strip: Vec<&Rect> = with
+            .texts
+            .iter()
+            .filter(|b| tile.contains(b.x, b.y) && b.y >= well.bottom())
+            .collect();
+        // The price on the left, the name on the right, apart.
+        assert_eq!(strip.len(), 2, "{kind:?}: {strip:?}");
+        let (price, name) = (strip[0], strip[1]);
+        assert!(price.right() < name.x, "{kind:?}: {price:?} {name:?}");
+        assert!(name.right() <= tile.right() && name.right() > tile.right() - 8.0);
+        assert!(
+            with.texts.iter().all(|b| !meets(*b, *well)),
+            "{kind:?}: a text over the picture"
+        );
+    }
+    for (kind, tile, well) in &without.tiles {
+        let strip = without
+            .texts
+            .iter()
+            .filter(|b| tile.contains(b.x, b.y) && b.y >= well.bottom())
+            .count();
+        assert_eq!(strip, 1, "{kind:?}: only the price");
+    }
+}
+
+/// A set without one role's picture (a picture missing from the manifest) draws that item as before:
+/// its coloured well with its name in it; the others show their pictures.
+#[test]
+fn a_set_without_one_role_draws_that_tile_coloured_with_its_label() {
+    let defs = UnitDefs::embedded();
+    let mut manifest = Manifest::embedded();
+    manifest
+        .pictures
+        .retain(|e| !(e.role == "power_plant" && e.faction == Faction::Meridian));
+    let mut ui = Ui::new(UiConfig::default());
+    let set = TilePictures::load_from(
+        &assets(),
+        &manifest,
+        &Recipe::embedded(),
+        &defs,
+        Faction::Meridian,
+        ui.atlas_mut(),
+    )
+    .unwrap();
+    let plant = Kind(defs.kind_of("power_plant").unwrap());
+    assert!(set.sprite(plant).is_none());
+    let with = shot(Some(Pictures {
+        set: &set,
+        tint: Color(191, 47, 47, 255),
+    }));
+    let n = with.tiles.len();
+    assert_eq!(with.sprite_colors.len(), 2 * (n - 1));
+    let look = SidebarLook::embedded();
+    let catalog = Catalog::build(&defs, Faction::Meridian, &look, sf_sim::BuildSpeed::FULL);
+    let c = catalog
+        .entries()
+        .iter()
+        .find(|e| e.kind == plant)
+        .unwrap()
+        .picture
+        .color;
+    assert!(
+        with.colors.contains(&[c.0, c.1, c.2, 255]),
+        "the power plant's coloured well"
+    );
+    let (_, _, well) = with.tiles.iter().find(|(k, _, _)| *k == plant).unwrap();
+    assert!(
+        with.texts.iter().any(|b| meets(*b, *well)),
+        "the power plant's name in its well"
+    );
 }

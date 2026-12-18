@@ -53,7 +53,7 @@ fn tile_color(c: (u8, u8, u8)) -> Color {
 
 /// The picture of the item whose slot is `tile`: the tile less its inset all round, the strip (price and
 /// state) and the progress bar at the bottom.
-fn picture_rect(ui: &Ui, look: &SidebarLook, tile: Rect) -> Rect {
+pub(crate) fn picture_rect(ui: &Ui, look: &SidebarLook, tile: Rect) -> Rect {
     let scale = ui.scale();
     let small = f32::from(look.small_px) * scale;
     let bar_h = (f32::from(look.bar_height_px) * scale).round().max(1.0);
@@ -422,6 +422,7 @@ fn draw_items(
             rect,
             item,
             words,
+            sprite(item).is_some(),
             model.chosen == Some(item.kind),
             look,
             cursor,
@@ -473,12 +474,15 @@ fn draw_tile_under(ui: &mut Ui, rect: Rect, item: &Item, pictured: bool, look: &
 }
 
 /// What lies over a tile's picture: the count badge, the loop sign, the strip, the bar, the ring
-/// and the hover.
+/// and the hover. `pictured`: the well shows a build picture (WP11.17h), which carries no text, so
+/// the strip names the item while it is idle.
+#[allow(clippy::too_many_arguments)]
 fn draw_tile(
     ui: &mut Ui,
     rect: Rect,
     item: &Item,
     words: Option<&str>,
+    pictured: bool,
     chosen: bool,
     look: &SidebarLook,
     cursor: Option<(f32, f32)>,
@@ -544,6 +548,18 @@ fn draw_tile(
         let x = (rect.right() - w - pad).round();
         if x >= price_right {
             ui.text_px_at(x, ty, &text, small, color(text_color));
+        }
+    } else if pictured {
+        // An idle item with a picture: its short name on the right of the strip, on the tile's back
+        // (the text colour on `tile_back`, 4.5:1 or more, where a label over a bright picture was
+        // 1.4:1); cut short with "..." when the room right of the price is narrower (fix round of
+        // WP11.17h, `docs/rules/sidebar.md`).
+        let room = rect.right() - pad - (price_right + pad);
+        let label = ui.shorten(&item.picture.label, small, room.max(0.0));
+        if !label.is_empty() {
+            let (w, _) = ui.measure_px(&label, small);
+            let x = (rect.right() - w - pad).round();
+            ui.text_px_at(x, ty, &label, small, color(c.text));
         }
     }
     // The progress bar along the bottom edge.

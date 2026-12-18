@@ -318,7 +318,7 @@ mod tests {
                 bar_back: (12, 13, 11, 190),
                 bar_waiting: (230, 124, 84, 245),
                 bar_low: (224, 174, 72, 245),
-                badge_back: (16, 18, 14, 220),
+                badge_back: (16, 18, 14, 240),
                 power_back: (22, 24, 20, 255),
                 power_neutral: (90, 92, 78, 255),
                 power_fill: (128, 196, 116, 255),

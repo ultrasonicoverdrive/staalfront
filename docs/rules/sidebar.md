@@ -137,7 +137,10 @@ needs no code change). Roles without a picture follow after those that have one,
 
 Everything is read from the snapshot of the simulation; nothing is counted in the presentation.
 
-* The **picture** (a coloured tile with the short name), the **price** in credits (bottom left).
+* The **picture** (the role's rendered picture, or a coloured tile with the short name, below), the **price** in
+  credits (bottom left). An item with a rendered picture names itself in the strip instead: its short name on the
+  right of the price line while nothing else stands there (idle), cut short with "..." when the room is narrower
+  (`every_pictured_tile_names_its_item`).
 * **In progress:** a bar along the bottom edge of the tile, as long as the progress in thousandths
   (`the_progress_bar_is_as_long_as_the_progress_and_turns_to_the_waiting_colour`), and the percentage on the right
   of the price line.
@@ -245,7 +248,14 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
 * **Where.** In the item's picture well, at its own size times the UI scale at most, smaller when the well is smaller,
   the aspect kept, centred on whole pixels (`sidebar_pictures::picture_rect`, pinned by `the_picture_fits_its_well`).
   The well is not filled with the role's colour and **no label is drawn over a picture**
-  (`the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles`).
+  (`the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles`): over a bright picture a label read at about 1.4:1.
+  The short name stands in the strip instead, right of the price, in `text` on `tile_back` (4.5:1 or more, the pair
+  of `the_sidebar_colours_are_the_theme_s_and_readable`), while the item is idle; the percentage or the words of a
+  waiting item take its place (fix round of WP11.17h, `every_pictured_tile_names_its_item`; with the pictures
+  `no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale` runs too).
+* **Infantry glyph.** An infantry picture carries its role's strategic icon (`icon`, `assets/icons/`) in its
+  bottom-left corner: rifleman, scout and engineer models look alike at tile size, their signs do not
+  (`an_infantry_picture_carries_its_role_glyph`).
 * **Team colour.** The picture is drawn with a muted neutral team colour; its mask is drawn over it times the local
   player's colour as the world's light mutes it (`sidebar_pictures::tint`, `Lighting::mute_team` of the match's light
   preset), so the tile shows the model as it will stand on the field. Chrome (tabs, ring, hover) never takes the
@@ -254,8 +264,15 @@ picture (a role drawn as a placeholder shape; none today) or when the pictures c
   without a picture), then all pictures (one run of the sprite texture), then what lies over them (count badge, loop
   sign, strip, bar, chosen ring, hover). The pictures add two batches to the frame, not two per item (pinned in the same
   test).
-* **Stale pictures.** A picture is stale when its model, an image the model names, `recipe.ron` or the light preset
-  changed after it was made; `sf_asset_check --pictures assets` (and its test) fails then. The fix is the one command.
+* **Stale pictures.** A picture is stale when its model, an image the model names, `recipe.ron`, the light preset, the
+  crop of its role or (infantry) its glyph changed after it was made, when a file's bytes are not those the generator
+  wrote, or when a file lies in the folder that no picture names; `sf_asset_check --pictures assets` (and its test)
+  fails then. The fix is the one command. Any edit of the `day` preset, `recipe.ron` or a model makes the pictures
+  stale (`the_committed_pictures_are_fresh` turns red in whichever lane made it).
+* **Loading.** `Hud::set_sidebar_pictures` reads a faction's pictures once; a faction whose files cannot be read keeps
+  the coloured tiles and is reported once (`a_wrong_asset_root_keeps_the_tiles_and_reports_once`); the chosen set
+  reaches the sidebar the HUD draws (`the_hud_draws_the_pictures_it_was_given`); a set without one role draws that
+  item's coloured tile with its name (`a_set_without_one_role_draws_that_tile_coloured_with_its_label`).
 
 ## Performance
 
@@ -270,7 +287,7 @@ the same quad count with 0 and with 5,000 extra entities) and has an `--ignored`
 Click sounds (audio is another work package) (menus and settings exist since
 WP11.5a: `menus.md`; the UI scale of the settings multiplies everything here, the sidebar keeps out of the edge band at every
 scale it offers, and while a menu is open the sidebar is built blind: no hover, no click); a hand-made picture (the pictures are rendered from the models since WP11.17h);
-a tooltip with the full name and the build time (the tile shows the short name and the price); hotkeys for the tabs;
+a tooltip with the full name and the build time (WP11.17j; the tile shows the short name and the price); hotkeys for the tabs;
 a rally-point button (the rally point is set by right-click since WP6.9, `production.md`); showing the other factories' queues (an item shows its primary factory's queue only); a
 second queue for structures (a structure is placed at once and goes up where it stands, WP6.2/WP6.3); a faction
 other than the local seat's (the catalog is built for the faction of `LOCAL_PLAYER`).

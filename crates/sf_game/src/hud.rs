@@ -225,14 +225,29 @@ impl Hud {
     /// root); later calls only choose. A faction whose pictures cannot be read keeps the coloured
     /// tiles, said once on stderr.
     pub fn set_sidebar_pictures(&mut self, faction: sf_data::units::Faction, tint: Color) {
+        let root = || sf_engine::AssetRoot::resolve().root().to_path_buf();
+        if let Some(e) = self.set_sidebar_pictures_from(root, faction, tint) {
+            eprintln!("sf_game: build pictures of {faction:?}: {e}; the coloured tiles stay");
+        }
+    }
+
+    /// [`Hud::set_sidebar_pictures`] with the asset root `assets` (asked for only when a faction's
+    /// pictures are read). Returns the error to report: on the first failed read of a faction only,
+    /// later calls for it choose the coloured tiles without reading again.
+    fn set_sidebar_pictures_from(
+        &mut self,
+        assets: impl FnOnce() -> std::path::PathBuf,
+        faction: sf_data::units::Faction,
+        tint: Color,
+    ) -> Option<String> {
+        let mut report = None;
         let at = match self.pictures.iter().position(|p| p.faction() == faction) {
             Some(i) => Some(i),
             None if self.pictures_failed.contains(&faction) => None,
             None => {
-                let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
                 let defs = sf_data::units::UnitDefs::embedded();
                 match crate::sidebar_pictures::TilePictures::load(
-                    &assets,
+                    &assets(),
                     &defs,
                     faction,
                     self.ui.atlas_mut(),
@@ -242,9 +257,7 @@ impl Hud {
                         Some(self.pictures.len() - 1)
                     }
                     Err(e) => {
-                        eprintln!(
-                            "sf_game: build pictures of {faction:?}: {e}; the coloured tiles stay"
-                        );
+                        report = Some(e);
                         self.pictures_failed.push(faction);
                         None
                     }
@@ -252,6 +265,7 @@ impl Hud {
             }
         };
         self.active_pictures = at.map(|i| (i, tint));
+        report
     }
 
     /// The build pictures the sidebar draws now, if any.
@@ -449,20 +463,8 @@ impl Hud {
             let at = strip(ui, bar_width);
             ui.text_in(at, Anchor::Left, (12.0, 0.0), line, text);
         }
-        let pictures = self.active_pictures.and_then(|(i, tint)| {
-            self.pictures
-                .get(i)
-                .map(|set| crate::sidebar_pictures::Pictures { set, tint })
-        });
-        self.sidebar_actions = draw_panels(
-            ui,
-            &input,
-            &stats,
-            &mut self.sidebar,
-            self.edge_band,
-            self.minimap.is_some(),
-            pictures,
-        );
+        self.draw_panels(&input, &stats);
+        let ui = &mut self.ui;
         crate::mission_notes::draw(
             ui,
             &stats.mission_lines,
@@ -597,6 +599,25 @@ impl Hud {
     /// [`Hud::frame`], which clears it.
     pub fn world_layer(&mut self) -> sf_ui::Layer<'_> {
         self.ui.world_layer()
+    }
+
+    /// The panels below the top bar ([`draw_panels`]) with the build pictures chosen by
+    /// [`Hud::set_sidebar_pictures`]; keeps what the sidebar's clicks asked for.
+    fn draw_panels(&mut self, input: &UiInput, stats: &HudStats) {
+        let pictures = self.active_pictures.and_then(|(i, tint)| {
+            self.pictures
+                .get(i)
+                .map(|set| crate::sidebar_pictures::Pictures { set, tint })
+        });
+        self.sidebar_actions = draw_panels(
+            &mut self.ui,
+            input,
+            stats,
+            &mut self.sidebar,
+            self.edge_band,
+            self.minimap.is_some(),
+            pictures,
+        );
     }
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
@@ -735,6 +756,97 @@ mod tests {
         assert_eq!(top_bar_width(1280.0, 1.5, false), 520.0);
         // A window too narrow for it does not make it vanish.
         assert_eq!(top_bar_width(1280.0, 2.0, true), 300.0);
+    }
+
+    fn assets() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+    }
+
+    /// The structures tab of a Meridian player with everything standing, as the HUD gets it.
+    fn sidebar_stats() -> HudStats {
+        let defs = sf_data::units::UnitDefs::embedded();
+        let look = crate::sidebar_view::shipped_look();
+        let catalog = crate::sidebar::Catalog::build(
+            &defs,
+            sf_data::units::Faction::Meridian,
+            look,
+            sf_sim::BuildSpeed::FULL,
+        );
+        let mut standing: Vec<sf_sim::Kind> = catalog.entries().iter().map(|e| e.kind).collect();
+        standing.push(sf_sim::Kind(defs.kind_of("construction_center").unwrap()));
+        standing.sort();
+        let sit = crate::sidebar::Situation {
+            standing,
+            anchor: true,
+            credits: Some(10_000),
+            ..crate::sidebar::Situation::default()
+        };
+        let model = crate::sidebar::model(
+            &catalog,
+            &sit,
+            crate::sidebar::Tab::Structures,
+            None,
+            None,
+            look,
+        );
+        HudStats {
+            sidebar: Some(model),
+            ..HudStats::default()
+        }
+    }
+
+    /// The quads drawn from the sprites (the pictures and their masks) by the HUD's panels.
+    fn sprite_quads(hud: &mut Hud, stats: &HudStats) -> usize {
+        let input = UiInput::default();
+        hud.ui.begin_frame(input, (1280, 720), 1.0);
+        hud.draw_panels(&input, stats);
+        let list = hud.ui.draw_list();
+        list.batches
+            .iter()
+            .filter(|b| b.texture == sf_ui::Texture::Sprites)
+            .map(|b| (b.end - b.start) as usize / 6)
+            .sum()
+    }
+
+    /// WP11.17h fix round: the pictures the runner chooses with `set_sidebar_pictures` reach the
+    /// sidebar the HUD draws: two sprite quads (the picture and its tinted mask) per shown item; none
+    /// before a set is chosen.
+    #[test]
+    fn the_hud_draws_the_pictures_it_was_given() {
+        let stats = sidebar_stats();
+        let shown = stats.sidebar.as_ref().unwrap().items.len().min(10);
+        let mut hud = Hud::new(&assets());
+        assert_eq!(sprite_quads(&mut hud, &stats), 0);
+        let report = hud.set_sidebar_pictures_from(
+            assets,
+            sf_data::units::Faction::Meridian,
+            Color(191, 47, 47, 255),
+        );
+        assert_eq!(report, None);
+        assert!(hud.sidebar_pictures().is_some());
+        assert_eq!(shown, 10);
+        assert_eq!(sprite_quads(&mut hud, &stats), 2 * shown);
+    }
+
+    /// A faction whose pictures cannot be read (a wrong asset root) keeps the coloured tiles, and
+    /// the failure is reported once, not every frame; the root is not looked for again.
+    #[test]
+    fn a_wrong_asset_root_keeps_the_tiles_and_reports_once() {
+        let stats = sidebar_stats();
+        let mut hud = Hud::new(&assets());
+        let bad = || std::env::temp_dir().join("sf_game_no_assets_here");
+        let tint = Color(191, 47, 47, 255);
+        let faction = sf_data::units::Faction::Meridian;
+        let first = hud.set_sidebar_pictures_from(bad, faction, tint);
+        assert!(
+            first.is_some_and(|e| e.contains("60x44")),
+            "the file is named"
+        );
+        let again =
+            hud.set_sidebar_pictures_from(|| panic!("the root is asked for again"), faction, tint);
+        assert_eq!(again, None);
+        assert!(hud.sidebar_pictures().is_none());
+        assert_eq!(sprite_quads(&mut hud, &stats), 0);
     }
 
     /// The merge of 7460c3b drew the production readout twice (a darker panel, text drawn over
