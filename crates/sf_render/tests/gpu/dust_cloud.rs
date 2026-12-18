@@ -68,9 +68,11 @@ pub fn cloud(
     pool.emit_soft(&view, &look, 16, &mut rest, &mut soft);
     assert!(rest.is_empty() && soft.is_empty(), "nor in the smoke pass");
     let mut discs = Vec::new();
+    // No fill budget here: these tests are of the drawing rules, every disc of the cloud is drawn (the budget has
+    // its own test, `effects::tests::the_ground_dust_keeps_to_its_fill_budget_and_drops_the_oldest`).
     let limits = sf_render::effects::GroundDustLimits {
         max_px,
-        max_fill_screens: 16.0,
+        max_fill_screens: f32::INFINITY,
     };
     pool.emit_ground(&view, limits, [1.0; 3], &mut discs);
     assert_eq!(discs.len(), count as usize, "every disc is in view");
