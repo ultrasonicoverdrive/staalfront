@@ -17,6 +17,7 @@ pub mod geom;
 pub mod paint;
 pub mod pieces;
 pub mod probe;
+pub mod refinery;
 pub mod states;
 pub mod vehicle_factory;
 pub mod yard;
@@ -162,11 +163,12 @@ impl Structure {
 }
 
 /// The structures of the set, in file order: the Meridian construction center (11.12l-2), the vehicle factory and the
-/// barracks (11.12l-3); 11.12l-4 adds the refinery.
-pub const SET: [Structure; 3] = [
+/// barracks (11.12l-3), the refinery (11.12l-4).
+pub const SET: [Structure; 4] = [
     construction_center::CONSTRUCTION_CENTER,
     vehicle_factory::VEHICLE_FACTORY,
     barracks::BARRACKS,
+    refinery::REFINERY,
 ];
 
 /// The five shared states of `s` and the image they are painted into at the config's side.

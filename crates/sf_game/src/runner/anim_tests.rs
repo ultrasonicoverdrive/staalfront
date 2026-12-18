@@ -200,10 +200,10 @@ fn trial_role_shapes(r: &Runner) -> (u8, u8) {
 }
 
 /// The 16 vehicle and vessel models of art set v6 (WP11.12b) and the Meridian construction center, vehicle factory
-/// and barracks with their two damage stages each (WP11.12l-2 and l-3), and the foundation and scaffolding of the
-/// factory and barracks (built on the field; the deployed center has no build stages in the list), sorted: every one
+/// barracks and refinery with their two damage stages each (WP11.12l-2, l-3, l-4), and the foundation and scaffolding
+/// of the factory, barracks and refinery (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_VEHICLES: [&str; 29] = [
+const PAINTED_VEHICLES: [&str; 34] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -217,6 +217,11 @@ const PAINTED_VEHICLES: [&str; 29] = [
     "meridian_heavy_tank",
     "meridian_light_tank",
     "meridian_light_transport",
+    "meridian_refinery",
+    "meridian_refinery_damaged",
+    "meridian_refinery_foundation",
+    "meridian_refinery_heavily_damaged",
+    "meridian_refinery_scaffolding",
     "meridian_repair_truck",
     "meridian_siege_artillery",
     "meridian_vehicle_factory",

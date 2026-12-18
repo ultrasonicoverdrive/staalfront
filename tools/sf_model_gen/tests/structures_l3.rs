@@ -727,13 +727,14 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         ),
     ];
     let written = files();
-    assert_eq!(written.len(), 18);
+    // Six files a structure: the center, these two, the refinery (WP11.12l-4).
+    assert_eq!(written.len(), 24);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
-    let got: Vec<(String, usize, u64)> = written[6..]
+    let got: Vec<(String, usize, u64)> = written[6..18]
         .iter()
         .map(|(n, b)| (n.clone(), b.len(), fnv1a(b)))
         .collect();
-    for (name, bytes) in &written[6..] {
+    for (name, bytes) in &written[6..18] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(
             &committed == bytes,

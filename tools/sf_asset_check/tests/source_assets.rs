@@ -31,26 +31,16 @@ fn no_committed_model_has_a_top_down_mask_finding() {
     assert!(files.len() > 390, "{} files", files.len());
     let checker = Checker::embedded();
     let mut masked = Vec::new();
+    let mut top: Vec<String> = Vec::new();
     for f in &files {
         let r = checker.check_path(f);
-        // The build and damage states of a v6 structure carry little team on purpose (a marker on a foundation, a
-        // few boards: docs/rules/structures_v6.md, Team colour); their finished model is held to the rule.
-        let stage = f.file_stem().is_some_and(|s| {
-            let s = s.to_string_lossy();
-            [
-                "meridian_construction_center_",
-                "meridian_vehicle_factory_",
-                "meridian_barracks_",
-            ]
-            .iter()
-            .any(|p| s.starts_with(p))
-        });
-        assert!(
-            stage || !r.has("team-mask-top"),
-            "{}: {:#?}",
-            f.display(),
-            r.findings
-        );
+        // The build and broken states of a v6 structure carry little team on purpose (a marker on a foundation, a few
+        // boards: docs/rules/structures_v6.md, Team colour): the files that have the finding are listed exactly below,
+        // so a state that starts or stops having it shows (WP11.12l-4, in place of a name prefix).
+        if r.has("team-mask-top") {
+            let rel = f.strip_prefix(assets()).unwrap();
+            top.push(rel.to_string_lossy().replace('\\', "/"));
+        }
         if r.facts.mask_share.is_some() {
             // The path under assets/: set v6 repeats the file names of set v5 and `source/`.
             let rel = f.strip_prefix(assets()).unwrap();
@@ -101,11 +91,40 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_barracks_scaffolding",
         "meridian_barracks_damaged",
         "meridian_barracks_heavily_damaged",
+        // The refinery (WP11.12l-4), the same way.
+        "meridian_refinery",
+        "meridian_refinery_foundation",
+        "meridian_refinery_scaffolding",
+        "meridian_refinery_damaged",
+        "meridian_refinery_heavily_damaged",
     ] {
         want.push(format!("set_v6/{stem}.glb"));
     }
     want.sort();
     assert_eq!(masked, want);
+    // The structure states with the top-down finding (measured 18-12-2026); every finished model and every other model
+    // is free of it. The refinery's damaged state is not in the list: its roof tarps and cone rings stay on (67-80).
+    top.sort();
+    let want_top: Vec<String> = [
+        "meridian_barracks_damaged",
+        "meridian_barracks_foundation",
+        "meridian_barracks_heavily_damaged",
+        "meridian_barracks_scaffolding",
+        "meridian_construction_center_damaged",
+        "meridian_construction_center_foundation",
+        "meridian_construction_center_heavily_damaged",
+        "meridian_construction_center_scaffolding",
+        "meridian_refinery_foundation",
+        "meridian_refinery_heavily_damaged",
+        "meridian_refinery_scaffolding",
+        "meridian_vehicle_factory_damaged",
+        "meridian_vehicle_factory_foundation",
+        "meridian_vehicle_factory_heavily_damaged",
+        "meridian_vehicle_factory_scaffolding",
+    ]
+    .map(|s| format!("set_v6/{s}.glb"))
+    .to_vec();
+    assert_eq!(top, want_top);
 }
 
 #[test]

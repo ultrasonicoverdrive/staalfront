@@ -781,6 +781,7 @@ fn every_role_is_wired_to_its_art_set() {
         ("meridian", "construction_center"),
         ("meridian", "vehicle_factory"),
         ("meridian", "barracks"),
+        ("meridian", "refinery"),
     ];
     // The role of both factions that are vehicles: set v6, the painted twins of the set v5 files.
     let v6_roles = [
@@ -929,10 +930,11 @@ fn every_role_is_wired_to_its_art_set() {
     // supply truck and the ferry); the heavy gun team stays on set v5.
     // WP11.12l-2: and the Meridian construction center (1 more; it leaves the v5 count, which names it as a pair).
     // WP11.12l-3: and the Meridian vehicle factory and barracks (2 more, out of the v5 count likewise).
-    assert_eq!(counted[3], 10 + 6 + 1 + 2, "the set v6 files");
+    // WP11.12l-4: and the Meridian refinery (1 more, out of the v5 count likewise).
+    assert_eq!(counted[3], 10 + 6 + 1 + 2 + 1, "the set v6 files");
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2,
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1,
         "the set v5 files"
     );
 }

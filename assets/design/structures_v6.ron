@@ -34,7 +34,7 @@
     // foundation is laid, and the triangle aim per level (under the kit's building budget 8000/2400/500).
     records: [
         (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 90, foundation: Slab, tris: (7000, 2400, 500)),
-        (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 100, foundation: Earthwork, tris: (4700, 1700, 400)),
+        (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 90, foundation: Earthwork, tris: (6700, 2400, 450)),
         (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 90, foundation: Earthwork, tris: (6100, 2400, 500)),
         (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 85, foundation: Slab, tris: (7000, 2400, 500)),
     ],
@@ -163,6 +163,16 @@
         ring: (courses: 3, runs: 6),
         duck: (slat_mm: 260, w_mm: 700),
         wire: (sag_mm: 600, w_mm: 18, segs: 6),
+        // The refinery's pieces (11.12l-4): a silo (sides per level, legs, leg size, ring beam, ladder and walkway
+        // width, the staves going up: count and share of the height, the torn rim: teeth and their height), a belt
+        // conveyor in a box truss (width, depth, chord radius, panel, roller pitch, a torn belt's sag), a crusher (frame
+        // w/d/h, post, drum radius and length, flywheel radius and thickness, motor w/h/d) and a dumping hopper (wall,
+        // the lip over the ramp, ramp rail height, rib pitch, ore chunks spilt on the ramp and their size).
+        silo: (sides: (16, 8, 6), legs: 6, leg_mm: 220, ring_mm: 300, ladder_mm: 420, walkway_mm: 900, staves: 12,
+               staves_permille: 600, teeth: 7, tooth_mm: 1400),
+        conveyor: (w_mm: 900, depth_mm: 700, chord_mm: 45, panel_mm: 1400, roller_mm: 600, sag_mm: 900),
+        crusher: (frame_mm: (2600, 2400, 3000), post_mm: 220, drum_mm: (1100, 1800), wheel_mm: (900, 160), motor_mm: (900, 900, 1300)),
+        hopper: (wall_mm: 300, lip_mm: 250, rail_mm: 700, rib_mm: 450, spill: 6, chunk_mm: 260),
     ),
     // The Meridian vehicle factory (11.12l-3, src/v6/structures/vehicle_factory.rs): two brick halls side by side under
     // corrugated barrel vaults, roller doors in the front gables (+z), a front yard. Millimetres, model space.
@@ -273,6 +283,68 @@
         board_mm: (900, 300),
         roof_tarps: [(0, -1, -3200, 300, 750), (1, 1, 1600, 250, 700), (0, 1, -600, 250, 700), (1, -1, -1000, 300, 750)],
         roof_tarp_mm: 1100,
+    ),
+    // The Meridian refinery (11.12l-4, src/v6/structures/refinery.rs): two silos at the back left, the two-storey plant
+    // house at the back right with its lean-to, a crusher and a conveyor up to the silos, the dumping hopper on the
+    // harvester's dock row (the sim docks at the cell next to the middle of the +x side: model z +2000), its ramp down
+    // to the +x edge. Millimetres, model space, front +z.
+    refinery: (
+        silos_mm: [(-4200, -5400), (-1300, -5400)],
+        silo_mm: (1300, 6400, 1300, 800),
+        ladder_silo: 0,
+        house_x_mm: (1000, 5300),
+        house_z_mm: (-7200, -2200),
+        eave_mm: 6000,
+        storey_mm: 3000,
+        plinth_mm: 900,
+        parapet_mm: 300,
+        roof_mm: 250,
+        windows_x_mm: [-1500, 0, 1500],
+        door_x_mm: 1500,
+        // The scaffolding cuts at 60 %: 3600, over the ground-floor lintels, under the upper sills.
+        roof_level_mm: 6000,
+        stacks_mm: [(1800, -6500), (2700, -6500)],
+        stack_mm: (250, 2200),
+        fan_mm: (4400, -4200, 1100, 600),
+        lean_to_mm: ((2600, 5300), (-2200, -600), (3400, 2600)),
+        crusher_mm: (-1800, 1700),
+        conveyor_mm: ((-1800, 3700, 900), (-1800, 8600, -4100)),
+        hopper_x_mm: (1000, 3700),
+        hopper_z_mm: (400, 3600),
+        hopper_h_mm: 2600,
+        // The ramp: its top at the lip, its width (the harvester is 3 m wide).
+        ramp_mm: (1300, 3000),
+        hopper_roof_permille: 350,
+        heap_mm: (-500, 5200, 1300, 900),
+        tanks_mm: [(-4800, 2600, 1), (3900, 6900, 0)],
+        pipes_mm: [
+            [(-200, 1500, -5400), (1000, 1500, -5400)],
+            [(-1800, 2400, 300), (-1800, 2400, -1200), (1000, 2400, -1200), (1000, 2400, -2200)],
+        ],
+        crates_mm: [(-4300, 6600)],
+        barrels_mm: [(-2600, 7200), (1600, 7300)],
+        net_mm: (-4300, 6400, 3000, 2400, 2100),
+        floods_mm: [(-5100, -1000), (4900, 5600)],
+        flag_mm: (4700, -2600),
+        apron_mm: ((-3200, 6000), (-1600, 7500), 100),
+        ruts_mm: (1700, 380, 780),
+        dust_mm: [(4600, 2000, 1300), (2300, 4600, 900), (-1500, 3600, 800)],
+        dust_tone: 900,
+        joints_mm: (3000, 40, 840),
+        dirt_mm: (450, 380),
+        // The team, muted and small: the flag on the roof, tarps on the flat roof, the silo cone rings, the hopper
+        // roof's edge, the cloth over the crates.
+        roof_tarps_mm: [(1300, -5900, 2400, -3700), (4400, -7000, 5200, -5100), (2800, -3300, 3900, -2500), (2900, -6000, 3800, -4800)],
+        tarp_lift_mm: 40,
+        cone_band_mm: 450,
+        cone_band_segs: 16,
+        hopper_band_mm: 250,
+        cloth_mm: (1100, 1000),
+        silo_holes: [(1, 20, 3800, 900, 1300), (1, 28, 1600, 600, 700)],
+        torn_permille: 600,
+        lost_stack: 1,
+        lean_hole_mm: (3700, 4500),
+        bend_permille: 450,
     ),
     paint: (
         // The one image the finished model and its four states share (the props painter, its AO and layers).

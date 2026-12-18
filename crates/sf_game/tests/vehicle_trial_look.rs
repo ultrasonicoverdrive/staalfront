@@ -52,6 +52,7 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
             "meridian_construction_center",
             "meridian_vehicle_factory",
             "meridian_barracks",
+            "meridian_refinery",
         ]
         .iter()
         .any(|p| n.starts_with(p))
@@ -69,6 +70,11 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
             "meridian_construction_center",
             "meridian_construction_center_damaged",
             "meridian_construction_center_heavily_damaged",
+            "meridian_refinery",
+            "meridian_refinery_damaged",
+            "meridian_refinery_foundation",
+            "meridian_refinery_heavily_damaged",
+            "meridian_refinery_scaffolding",
             "meridian_vehicle_factory",
             "meridian_vehicle_factory_damaged",
             "meridian_vehicle_factory_foundation",

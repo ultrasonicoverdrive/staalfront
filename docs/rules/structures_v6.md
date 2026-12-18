@@ -47,10 +47,14 @@ written as `COLOR_0` = tone / 1000 (`soot_permille`); the engine multiplies it i
 
 ## Team colour
 
-- Each record has an aim (`team_aim_permille`, 90-100); the finished model of every structure, at every level, must land
-  in `team.band_permille` (50-150) of the top-down view (highest triangle per pixel). Every other state keeps at least
-  `team.floor_permille` (2: one marker on a foundation) and at most the band's top; the fit fills the finished and the
-  damaged state to the aim, the others to a quarter of it. (Re-pinned in the 11.12l-2 look round, decision Tijmen: muted
+- Each record has an aim (`team_aim_permille`, 85-90: the factory 85, because its vault tarps and bands reach 81-84
+  and the aim was set just over what its candidates give; the others 90); the finished model of every structure, at
+  every level, must land in `team.band_permille` (50-150) of the top-down view (highest triangle per pixel). Every
+  other state keeps at least `team.floor_permille` (2: one marker on a foundation) and at most the band's top. The fit
+  switches candidates on for the finished and the damaged state until the aim, for the others until a quarter of it;
+  it stops early when the candidates run out, which they do for every damaged state (measured damaged shares: center
+  52/54/46, factory 44/52/36, barracks 39/44/26, refinery 67/71/80: wear drops tarps, vault bands and the cloths) and
+  for the refinery's finished model (68/71/80 under its aim 90). (Re-pinned in the 11.12l-2 look round, decision Tijmen: muted
   team colour, a modest share; the old band 100-300 with aims 150-180 forced large saturated panels.)
 - Every state file carries four small flat earth marks on the footprint's corners (`states::corner_marks`), so all five
   have the same ground extent and the game fits them to the footprint at the same scale.
@@ -168,7 +172,9 @@ Numbers: `yard`, `vehicle_factory` and `barracks` of `structures_v6.ron` (all RO
 pinned as literals in `tools/sf_model_gen/tests/structures_l3.rs`), the material `st_olive_dark`, the records
 `vehicle_factory` (aim 100 -> 85, tris 4500/1600/380 -> 7000/2400/500) and `barracks` (aim 100 -> 90, tris
 4600/1700/400 -> 6100/2400/500). The tris records were guesses from before the kit; the new values sit just above
-the measured finished models and under the kit budget 8000/2400/500. Code: `v6/structures/yard.rs` (shared),
+the most expensive measured state (not always the finished model: the barracks' 6100 is set by its heavy state at
+6033, and the damaged and heavy states of both pass the finished one at level 1) and under the kit budget
+8000/2400/500. Code: `v6/structures/yard.rs` (shared),
 `vehicle_factory.rs`, `barracks.rs`.
 
 - **Yard pieces** (shared, `yard`): `vault_roof` (barrel vault of sheets with laps and holes cut per wear),
@@ -202,3 +208,47 @@ the measured finished models and under the kit budget 8000/2400/500. Code: `v6/s
 
 Gaps: the center's literals are still in `construction_center.rs` (not moved); luminance against the sheets (R4) is not
 measured; the barracks' finished team share at level 1 (97) is above its aim of 90 (inside the 50-150 band).
+
+## The Meridian refinery (WP11.12l-4)
+
+Numbers: `yard.silo`, `yard.conveyor`, `yard.crusher`, `yard.hopper` and `refinery` of `structures_v6.ron` (checked on
+load by `check_l4`, pinned as literals in `tools/sf_model_gen/tests/structures_l4.rs`); the record `refinery` (aim 100
+-> 90, tris 4700/1700/400 -> 6700/2400/450, just over the most expensive measured state). Code: the new pieces in
+`v6/structures/yard.rs` (`silo`, `cone_band`, `conveyor`, `crusher`, `hopper_ramp`), the recipe `refinery.rs`.
+
+- **The dock.** The sim's refinery (kind 2) has `exit_side: PosX`; `sf_sim::harvest` docks a harvester at the middle
+  of `placement::exit_cell`, the cell next to the middle of the `+x` side: for the 3 x 4 footprint model (8000, 2000)
+  (sim y is model z, docs/architecture.md section 5). The hopper is centred on z 2000 (`check_l4` refuses another
+  centre) and its steel ramp runs down from the lip to the ground at the footprint's `+x` edge on that row, ruts on the
+  apron leading to it (`the_dock_ramp_meets_the_harvesters_dock_row`). The sheet's guess of the ramp side was right; its
+  hopper z range (2000..5400) was not on the dock row and was moved to 400..3600.
+- **Body.** Two pale concrete silos with cone roofs on six legs and a ring beam, a ladder and a walkway; the two-storey
+  plaster plant house on a brick plinth with a flat dark roof, parapet, two steel stacks and a fan box, a corrugated
+  lean-to on its front; a crusher (frame, drum, flywheel, motor, chute) and a belt conveyor in a box truss from it up to
+  the silos on a trestle; the concrete hopper with ore in it, a part roof and the ramp with rails, ribs and spilt ore;
+  an ore heap, two lying tanks, pipe runs, crates under a camo net, barrels and floodlights on a concrete apron with
+  ruts, ore dust (the blue-grey `st_plate_dark`: a new `st_ore` material would renumber the palette and move every
+  structure's files), joints and worn earth edges.
+- **Team** (aim 90, measured 68/71/80, all candidates on): the flag on the house roof, four roof tarps, a worn ring of
+  eight painted segments at the foot of each silo cone (drawn on the level-0 cone at every level, so the coarser cones
+  lie under it and the team charts are shared), the hopper roof's front edge, the cloth over the crates.
+- **Wear.** 1: tears in silo 2 with ore at its foot, the belt hanging under the truss, one roof stack gone, a hole in
+  the lean-to roof. 2: silo 2 torn open (60 % stands, a jagged rim of seven teeth, dark inside), the conveyor bent down
+  with its high end on the ground, both stacks, the walkway, the fan, the camo net and one floodlight gone. The harness
+  breaks only the plant house (`Built.volumes`); the silos, conveyor, crusher and hopper keep their own forms
+  (`the_heavy_break_leaves_the_yard_pieces_whole`: silo 1 whole with its cone, silo 2 at its kept share, the hopper
+  unchanged, less than half the roof slab left, the conveyor's high end down). Bare: the house walls cut by the
+  harness, the hopper, the crusher frame; the silos as legs, ring beams and staves to 60 % (`Built.standing`).
+- **Level drops** (budget 2400 at level 1, 500 at level 2): the barrels are level 0 only; the lying tanks go at level
+  2; the silo legs become one block and lose their ring beam at level 2, the crusher a plinth and its drum; a broken
+  refinery at level 1 drops the heap's side chunks, the floodlight poles and the lean-to posts.
+- **Measured** (tests in `structures_l4.rs`): triangles finished 6380/2208/408, foundation 382/298/82, scaffolding
+  2482/1504/386, damaged 6488/2240/406, heavy 6649/2363/419; ground extent 12 x 16 m in every state and level; the 2048
+  image 85.3 % used, median 26 texels a metre; six files 8.01 MB. Checker: no rule fails; the warnings are pinned
+  (`team-mask` on the shared image, `team-mask-top` on the foundation, scaffolding and heavy states, `ground` for the
+  kit door step).
+
+Gaps (refinery): the harness's earthwork foundation has no silo footings or dug hopper pit (the sheet asked them: a
+harness hook would change the other structures' foundations); the conveyor is a straight box truss in a plane of
+constant x; the pipes are two plain runs; the house break keeps one cell's roof by the harness rule; luminance of the
+heavy state (R4) not measured.

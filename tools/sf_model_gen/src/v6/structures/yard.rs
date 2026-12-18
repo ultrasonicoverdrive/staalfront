@@ -2,7 +2,8 @@
 //! needs them: a corrugated barrel vault (whole with holes, or its bare steel ribs for the scaffolding), a roller door,
 //! a round brick stack (whole, short, broken with its top lying), an upright tank on legs, a pipe run, a hoist beam, a
 //! flag on a pole (the default team carrier), a ring of sandbags, a duckboard walk, a sagging wire, ruts and stains on
-//! an apron and a worn earth edge. Same rules as [`super::pieces`]: a function of the config and a [`Lod`], kit
+//! an apron and a worn earth edge; since WP11.12l-4 the refinery's silo, belt conveyor, crusher and dumping hopper with
+//! its dock ramp (shared with the ore silo to come). Same rules as [`super::pieces`]: a function of the config and a [`Lod`], kit
 //! materials only, a coarser form at every level. Every number is the `yard` section of
 //! `assets/design/structures_v6.ron` or an argument from a recipe's own block.
 
@@ -11,7 +12,10 @@ use crate::v6::kit::arch_config::ArchConfig;
 use crate::v6::kit::props::sandbag_run;
 use crate::v6::props::geo::{block, tri, tube, turned};
 
-use super::config::{Duck, Flag, Hoist, Pipe, Ring, Roller, Stack, Upright, Vault, Wire};
+use super::config::{
+    Conveyor, Crusher, Duck, Flag, Hoist, Hopper, Pipe, Ring, Roller, Silo, Stack, Upright, Vault,
+    Wire,
+};
 
 fn per_level<T: Copy>(t: (T, T, T), lod: Lod) -> T {
     match lod.0 {
@@ -738,4 +742,631 @@ pub fn log_stack(lod: Lod, len: i32, n: i32, mat: Mat) -> Mesh {
         ));
     }
     m
+}
+
+/// How a silo stands (WP11.12l-4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SiloForm {
+    Whole,
+    /// Torn open: only this share (per mille) of the cylinder stands, its rim jagged, no cone, dark inside.
+    Torn(i32),
+    /// Going up (the scaffolding): legs, the ring beam and bare staves with two hoops.
+    Staves,
+}
+
+/// A silo of radius `r`, a cylinder `h` high on `legs` mm of legs with a ring beam, a cone roof `cone` high
+/// overhanging by a tenth of the radius, a darker band at mid height and (level 0, `ladder`) a caged ladder up its `+z`
+/// side. `holes` are dark tears in its side (angle in sixty-fourths from `+x`, height of the middle, width, height).
+#[allow(clippy::too_many_arguments)]
+pub fn silo(
+    s: &Silo,
+    lod: Lod,
+    (r, h, legs, cone): (i32, i32, i32, i32),
+    form: SiloForm,
+    ladder: bool,
+    holes: &[(i32, i32, i32, i32)],
+    (paint, band, steel, dark): (Mat, Mat, Mat, Mat),
+) -> Mesh {
+    let mut m = Mesh::new();
+    let sides = per_level(s.sides, lod);
+    let l = s.leg_mm / 2;
+    // Seen from far the legs are one dark block and the ring beam goes; at level 1 four legs.
+    let n = match lod.0 {
+        0 => s.legs.max(3),
+        1 => 4,
+        _ => 0,
+    };
+    if n == 0 {
+        m.add(block(
+            [-r / 2, 0, -r / 2],
+            [r / 2, legs, r / 2],
+            steel,
+            PLAIN,
+        ));
+    }
+    for i in 0..n {
+        let p = crate::kit::on_circle(r * 8 / 10, i * 64 / n + 64 / (2 * n), 64);
+        m.add(block(
+            [p[0] - l, 0, p[1] - l],
+            [p[0] + l, legs, p[1] + l],
+            steel,
+            PLAIN,
+        ));
+    }
+    if lod.0 < 2 {
+        m.add(tube(
+            [0, legs - s.ring_mm, 0],
+            [0, legs, 0],
+            r + 40,
+            r + 40,
+            sides,
+            steel,
+            PLAIN,
+        ));
+    }
+    if form == SiloForm::Staves {
+        let top = legs + h * s.staves_permille / 1000;
+        let staves = match lod.0 {
+            0 => s.staves,
+            1 => s.staves / 2,
+            _ => 4,
+        };
+        for i in 0..staves.max(4) {
+            let p = crate::kit::on_circle(r, i * 64 / staves.max(4), 64);
+            m.add(block(
+                [p[0] - 40, legs, p[1] - 40],
+                [p[0] + 40, top, p[1] + 40],
+                steel,
+                PLAIN,
+            ));
+        }
+        for y in [(legs + top) / 2, top].into_iter().filter(|_| lod.0 < 2) {
+            // Down from the top: the open end up, so a hoop is a ring, not a lid.
+            m.add(tube(
+                [0, y, 0],
+                [0, y - 80, 0],
+                r + 30,
+                r + 30,
+                sides,
+                steel,
+                PLAIN,
+            ));
+        }
+        return m;
+    }
+    let top = match form {
+        SiloForm::Torn(keep) => legs + h * keep / 1000,
+        _ => legs + h,
+    };
+    if lod.0 == 0 && form == SiloForm::Whole {
+        let (b0, b1) = (legs + h * 45 / 100, legs + h * 52 / 100);
+        m.add(tube([0, legs, 0], [0, b0, 0], r, r, sides, paint, PLAIN));
+        m.add(tube(
+            [0, b0, 0],
+            [0, b1, 0],
+            r + 6,
+            r + 6,
+            sides,
+            band,
+            PLAIN,
+        ));
+        m.add(tube([0, b1, 0], [0, top, 0], r, r, sides, paint, PLAIN));
+    } else if let SiloForm::Torn(_) = form {
+        // Open at the top (the tube's open end), closed below; dark inside under the rim.
+        m.add(tube([0, top, 0], [0, legs, 0], r, r, sides, paint, PLAIN));
+        let inner: Vec<P> = (0..16)
+            .map(|i| {
+                let p = crate::kit::on_circle(r - 30, i * 4, 64);
+                [p[0], top - 600, p[1]]
+            })
+            .collect();
+        m.face(&inner, dark, [0, 1, 0]);
+        if lod.0 < 2 {
+            for i in 0..s.teeth {
+                let a = i * 64 / s.teeth.max(1);
+                let hh =
+                    s.tooth_mm * (300 + crate::stages::hash(97 + i as u32) as i32 * 7 / 10) / 1000;
+                let p = crate::kit::on_circle(r - 40, a, 64);
+                m.add(block(
+                    [p[0] - 160, top - 20, p[1] - 160],
+                    [p[0] + 160, top + hh, p[1] + 160],
+                    paint,
+                    PLAIN,
+                ));
+            }
+        }
+    } else {
+        m.add(tube([0, legs, 0], [0, top, 0], r, r, sides, paint, PLAIN));
+    }
+    if form == SiloForm::Whole {
+        m.add(tube(
+            [0, top, 0],
+            [0, top + cone, 0],
+            r + r / 10,
+            r / 6,
+            sides,
+            paint,
+            PLAIN,
+        ));
+        if lod.0 < 2 {
+            m.add(block(
+                [-140, top + cone - 40, -140],
+                [140, top + cone + 160, 140],
+                steel,
+                PLAIN,
+            ));
+        }
+    }
+    for &(a, y, w, hh) in holes.iter().filter(|_| lod.0 < 2) {
+        let c = crate::kit::on_circle(r + 12, a, 64);
+        let t = crate::kit::on_circle(w / 2, a + 16, 64);
+        let q = [
+            [c[0] - t[0], legs + y - hh / 2, c[1] - t[1]],
+            [c[0] + t[0], legs + y - hh / 2, c[1] + t[1]],
+            [c[0] + t[0], legs + y + hh / 2, c[1] + t[1]],
+            [c[0] - t[0], legs + y + hh / 2, c[1] - t[1]],
+        ];
+        m.face(&q, dark, [i64::from(c[0]), 0, i64::from(c[1])]);
+    }
+    if ladder && lod.0 == 0 {
+        let lw = s.ladder_mm / 2;
+        for sx in [-1, 1] {
+            m.add(block(
+                [sx * lw - 25, 300, r + 60],
+                [sx * lw + 25, top + 300, r + 110],
+                steel,
+                PLAIN,
+            ));
+        }
+        let mut y = 600;
+        while y < top {
+            m.add(block([-lw, y, r + 60], [lw, y + 40, r + 110], steel, PLAIN));
+            y += 450;
+        }
+    }
+    m
+}
+
+/// The worn team ring at the foot of a silo's cone: `segs` pieces round it, every other one painted, `w` mm in from the
+/// eave, lifted `lift` over the cone. Always drawn on the level-0 cone (`sides.0`), so a coarser cone lies under it and
+/// the team charts are the same at every level. One team candidate (its pieces never touch).
+pub fn cone_band(
+    s: &Silo,
+    (r, top, cone): (i32, i32, i32),
+    (w, segs, lift): (i32, i32, i32),
+    team: Mat,
+) -> Mesh {
+    let mut m = Mesh::new();
+    let r0 = r + r / 10;
+    let tip = r / 6;
+    let y_at = |rho: i32| top + cone * (r0 - rho) / (r0 - tip).max(1) + lift;
+    let sides = s.sides.0 as i32;
+    let segs = segs.max(2);
+    for i in (0..segs).step_by(2) {
+        let (a0, a1) = (i * 64 / segs, (i + 1) * 64 / segs);
+        // Corners on the cone's level-0 facets: the angles snap to its vertices.
+        let snap = |a: i32| a * sides / 64 * 64 / sides;
+        let (a0, a1) = (snap(a0), snap(a1).max(snap(a0) + 64 / sides));
+        let p = |a: i32, rho: i32| {
+            let c = crate::kit::on_circle(rho, a, 64);
+            [c[0], y_at(rho), c[1]]
+        };
+        let ri = r0 - w;
+        let mid = crate::kit::on_circle(1000, (a0 + a1) / 2, 64);
+        let out = [
+            i64::from(mid[0]) * i64::from(cone),
+            i64::from(r0 - tip) * 1000,
+            i64::from(mid[1]) * i64::from(cone),
+        ];
+        let mut a = a0;
+        while a < a1 {
+            let b = (a + 64 / sides).min(a1);
+            m.face(&[p(a, r0), p(b, r0), p(b, ri), p(a, ri)], team, out);
+            a = b;
+        }
+    }
+    m
+}
+
+/// How a conveyor stands (WP11.12l-4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Belt {
+    Whole,
+    /// The belt torn loose and hanging under the truss.
+    Hanging,
+    /// Collapsed: the truss kept to this share of its run (per mille from the low end), the rest bent down to the
+    /// ground.
+    Fallen(i32),
+}
+
+/// One straight box truss from `a` to `b` (its top chords `w` apart across x, the bottom chords `depth` under them),
+/// verticals and diagonals every `panel_mm` (level 0), the belt on top (sagging `sag` under the truss when torn).
+fn truss(c: &Conveyor, lod: Lod, a: P, b: P, sag: i32, (steel, belt): (Mat, Mat)) -> Mesh {
+    let mut m = Mesh::new();
+    let hw = c.w_mm / 2;
+    let off = |p: P, dx: i32, dy: i32| [p[0] + dx, p[1] + dy, p[2]];
+    let sides = if lod.0 == 0 { 4 } else { 3 };
+    let chords: &[(i32, i32)] = if lod.0 >= 2 {
+        &[(-1, 0), (1, 0)]
+    } else {
+        &[(-1, 0), (1, 0), (-1, 1), (1, 1)]
+    };
+    for &(sx, low) in chords {
+        let (dx, dy) = (sx * hw, -low * c.depth_mm);
+        m.add(tube(
+            off(a, dx, dy),
+            off(b, dx, dy),
+            c.chord_mm,
+            c.chord_mm,
+            sides,
+            steel,
+            PLAIN,
+        ));
+    }
+    let len = {
+        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let l2 = i64::from(d[0]).pow(2) + i64::from(d[1]).pow(2) + i64::from(d[2]).pow(2);
+        l2.isqrt() as i32
+    };
+    let at = |t: i32| {
+        [
+            a[0] + (b[0] - a[0]) * t / 1000,
+            a[1] + (b[1] - a[1]) * t / 1000,
+            a[2] + (b[2] - a[2]) * t / 1000,
+        ]
+    };
+    if lod.0 == 0 {
+        let panels = (len / c.panel_mm).max(1);
+        for i in 0..=panels {
+            let p = at(1000 * i / panels);
+            for sx in [-1, 1] {
+                m.add(tube(
+                    off(p, sx * hw, -c.depth_mm),
+                    off(p, sx * hw, 0),
+                    c.chord_mm * 6 / 10,
+                    c.chord_mm * 6 / 10,
+                    3,
+                    steel,
+                    PLAIN,
+                ));
+                if i < panels {
+                    let q = at(1000 * (i + 1) / panels);
+                    m.add(tube(
+                        off(p, sx * hw, -c.depth_mm),
+                        off(q, sx * hw, 0),
+                        c.chord_mm * 6 / 10,
+                        c.chord_mm * 6 / 10,
+                        3,
+                        steel,
+                        PLAIN,
+                    ));
+                }
+            }
+        }
+    }
+    // The belt: strips between the top chords (or hanging under the truss), toned like rubber.
+    let n = if lod.0 == 0 { 6 } else { 2 };
+    let bw = hw * 8 / 10;
+    for i in 0..n {
+        let (ta, tb) = (1000 * i / n, 1000 * (i + 1) / n);
+        let drop = |t: i32| sag * 4 * t / 1000 * (1000 - t) / 1000;
+        let (pa, pb) = (at(ta), at(tb));
+        let (ya, yb) = (pa[1] + 40 - drop(ta), pb[1] + 40 - drop(tb));
+        let q = [
+            [pa[0] - bw, ya, pa[2]],
+            [pa[0] + bw, ya, pa[2]],
+            [pb[0] + bw, yb, pb[2]],
+            [pb[0] - bw, yb, pb[2]],
+        ];
+        let up = [
+            0,
+            i64::from((pb[2] - pa[2]).abs()),
+            i64::from(ya - yb) * (pb[2] - pa[2]).signum() as i64,
+        ];
+        let up = if up == [0, 0, 0] { [0, 1, 0] } else { up };
+        m.face(&q, belt, up);
+        m.face(&q, belt, [-up[0], -up[1], -up[2]]);
+    }
+    m
+}
+
+/// A belt conveyor in a box truss from `a` (the low end, at the crusher) to `b` (the high end, at the silos), on a
+/// trestle at its middle (level 0 and 1). The run lies in a plane of constant x.
+pub fn conveyor(c: &Conveyor, lod: Lod, a: P, b: P, form: Belt, (steel, belt): (Mat, Mat)) -> Mesh {
+    let mut m = Mesh::new();
+    match form {
+        Belt::Whole | Belt::Hanging => {
+            let sag = if form == Belt::Hanging { c.sag_mm } else { 0 };
+            m.add(truss(c, lod, a, b, sag, (steel, belt)));
+            if lod.0 < 2 {
+                let mid = [
+                    (a[0] + b[0]) / 2,
+                    (a[1] + b[1]) / 2 - c.depth_mm,
+                    (a[2] + b[2]) / 2,
+                ];
+                let hw = c.w_mm / 2;
+                for sx in [-1, 1] {
+                    m.add(tube(
+                        [mid[0] + sx * (hw + 500), 0, mid[2]],
+                        [mid[0] + sx * hw, mid[1], mid[2]],
+                        c.chord_mm * 3 / 2,
+                        c.chord_mm * 3 / 2,
+                        4,
+                        steel,
+                        PLAIN,
+                    ));
+                }
+            }
+        }
+        Belt::Fallen(keep) => {
+            let k = [
+                a[0] + (b[0] - a[0]) * keep / 1000,
+                a[1] + (b[1] - a[1]) * keep / 1000,
+                a[2] + (b[2] - a[2]) * keep / 1000,
+            ];
+            let end = [b[0], c.depth_mm + c.chord_mm, b[2]];
+            m.add(truss(c, lod, a, k, 0, (steel, belt)));
+            m.add(truss(c, lod, k, end, c.sag_mm / 2, (steel, belt)));
+        }
+    }
+    m
+}
+
+/// A crusher: a steel frame (`frame_mm` wide along x, deep along z, high) on `post_mm` posts, the drum across it along
+/// z, the flywheel on its `+z` end, the motor beside it on `+x` and a feed chute on top (level 0). `bare`: the frame
+/// only (going up).
+pub fn crusher(c: &Crusher, lod: Lod, bare: bool, (steel, drum, dark): (Mat, Mat, Mat)) -> Mesh {
+    let mut m = Mesh::new();
+    let (w, d, h) = c.frame_mm;
+    let (hw, hd, p) = (w / 2, d / 2, c.post_mm / 2);
+    if lod.0 >= 2 {
+        // Seen from far: the frame's two side beams on a low plinth and the drum.
+        m.add(block([-hw, 0, -hd], [hw, h / 3, hd], steel, PLAIN));
+        if !bare {
+            let (r, len) = c.drum_mm;
+            m.add(tube(
+                [0, h * 55 / 100, -len / 2],
+                [0, h * 55 / 100, len / 2],
+                r,
+                r,
+                6,
+                drum,
+                PLAIN,
+            ));
+        }
+        return m;
+    }
+    for (sx, sz) in [(-1, -1), (-1, 1), (1, -1), (1, 1)] {
+        let (x, z) = (sx * (hw - p), sz * (hd - p));
+        m.add(block([x - p, 0, z - p], [x + p, h, z + p], steel, PLAIN));
+    }
+    for sx in [-1, 1] {
+        let x = sx * (hw - p);
+        m.add(block([x - p, h - 2 * p, -hd], [x + p, h, hd], steel, PLAIN));
+    }
+    if lod.0 < 2 {
+        for sz in [-1, 1] {
+            let z = sz * (hd - p);
+            m.add(block([-hw, h - 2 * p, z - p], [hw, h, z + p], steel, PLAIN));
+        }
+    }
+    if bare {
+        return m;
+    }
+    let sides = match lod.0 {
+        0 => 12,
+        1 => 8,
+        _ => 6,
+    };
+    let (r, len) = c.drum_mm;
+    let y = h * 55 / 100;
+    m.add(tube(
+        [0, y, -len / 2],
+        [0, y, len / 2],
+        r,
+        r,
+        sides,
+        drum,
+        PLAIN,
+    ));
+    let (wr, wt) = c.wheel_mm;
+    m.add(tube(
+        [0, y, len / 2 + 60],
+        [0, y, len / 2 + 60 + wt],
+        wr,
+        wr,
+        sides,
+        steel,
+        PLAIN,
+    ));
+    let (mw, mh, md) = c.motor_mm;
+    m.add(block(
+        [hw + 100, 0, len / 2 - md],
+        [hw + 100 + mw, mh, len / 2],
+        drum,
+        PLAIN,
+    ));
+    if lod.0 == 0 {
+        // The feed chute: a box opening upward over the drum, dark inside.
+        m.add(block(
+            [-r * 6 / 10, h, -r * 6 / 10],
+            [r * 6 / 10, h + 500, -r * 4 / 10],
+            steel,
+            PLAIN,
+        ));
+        m.add(block(
+            [-r * 6 / 10, h, r * 4 / 10],
+            [r * 6 / 10, h + 500, r * 6 / 10],
+            steel,
+            PLAIN,
+        ));
+        m.add(block(
+            [-r * 4 / 10, h + 10, -r * 4 / 10],
+            [r * 4 / 10, h + 30, r * 4 / 10],
+            dark,
+            PLAIN,
+        ));
+    }
+    m
+}
+
+/// A dumping hopper over `x0..x1`, `z0..z1`, `h` high (concrete walls `wall_mm` thick, the `+x` wall low, `lip_mm` over the ramp: the lip the
+/// harvester tips over), ore in it, a corrugated roof over the `-x` share `roof` per mille on two posts, and the steel
+/// dock ramp from the lip (`top` high, `w` wide, centred on z) down to the ground at `end_x`, with side rails, cross
+/// ribs (level 0) and ore spilt on it. Returns the hopper and the roof's front edge strip `band` deep (its team
+/// candidate).
+#[allow(clippy::too_many_arguments)]
+pub fn hopper_ramp(
+    hp: &Hopper,
+    lod: Lod,
+    ((x0, x1), (z0, z1), h): ((i32, i32), (i32, i32), i32),
+    (top, w, end_x): (i32, i32, i32),
+    (roof, band): (i32, i32),
+    (concrete, dark, steel, corr, ore): (Mat, Mat, Mat, Mat, Mat),
+    team: Mat,
+) -> (Mesh, Mesh) {
+    let mut m = Mesh::new();
+    let t = hp.wall_mm;
+    m.add(block([x0, 0, z0], [x0 + t, h, z1], concrete, PLAIN));
+    m.add(block([x0, 0, z0], [x1, h, z0 + t], concrete, PLAIN));
+    m.add(block([x0, 0, z1 - t], [x1, h, z1], concrete, PLAIN));
+    m.add(block(
+        [x1 - t, 0, z0],
+        [x1, top + hp.lip_mm, z1],
+        concrete,
+        PLAIN,
+    ));
+    // The ore in the pit, heaped towards the lip, the pit dark round it.
+    if lod.0 < 2 {
+        m.add(block(
+            [x0 + t, 0, z0 + t],
+            [x1 - t, h * 4 / 10, z1 - t],
+            dark,
+            PLAIN,
+        ));
+    }
+    let ore_y = h * 4 / 10;
+    let (cx, cz) = ((x0 + x1) / 2, (z0 + z1) / 2);
+    m.face(
+        &[
+            [x0 + t, ore_y + 20, z0 + t],
+            [x1 - t, ore_y + 20, z0 + t],
+            [x1 - t, ore_y + 20, z1 - t],
+            [x0 + t, ore_y + 20, z1 - t],
+        ],
+        ore,
+        [0, 1, 0],
+    );
+    if lod.0 < 2 {
+        let n = if lod.0 == 0 { 7 } else { 3 };
+        for i in 0..n {
+            let hsh = crate::stages::hash(211 + i as u32) as i32;
+            let x = x0 + t + 300 + (x1 - x0 - 2 * t - 600) * hsh / 1000;
+            let z = z0
+                + t
+                + 300
+                + (z1 - z0 - 2 * t - 600) * crate::stages::hash(307 + i as u32) as i32 / 1000;
+            m.add(crate::stages::chunk(
+                [x, ore_y, z],
+                260 + hsh / 4,
+                220,
+                13 + i as u32,
+                ore,
+                lod,
+            ));
+        }
+    }
+    // The ramp: a plate from the lip down to the ground, its side rails and ribs.
+    let (za, zb) = (cz - w / 2, cz + w / 2);
+    let slope = |x: i32| top * (end_x - x) / (end_x - x1).max(1);
+    let up = [i64::from(top), i64::from(end_x - x1), 0];
+    let plate = |dy: i32| {
+        [
+            [x1, top + dy, za],
+            [end_x, dy.max(10), za],
+            [end_x, dy.max(10), zb],
+            [x1, top + dy, zb],
+        ]
+    };
+    m.face(&plate(0), steel, up);
+    if lod.0 < 2 {
+        for z in [za, zb] {
+            m.add(tube(
+                [x1, top + hp.rail_mm, z],
+                [end_x - 60, hp.rail_mm, z],
+                40,
+                40,
+                4,
+                steel,
+                PLAIN,
+            ));
+            m.face(
+                &[[x1, top, z], [end_x, 0, z], [end_x, 10, z], [x1, 0, z]],
+                steel,
+                [0, 0, i64::from(z - cz)],
+            );
+        }
+    }
+    if lod.0 == 0 {
+        let mut x = x1 + hp.rib_mm / 2;
+        while x < end_x - 100 {
+            m.add(block(
+                [x - 30, slope(x), za + 60],
+                [x + 30, slope(x) + 40, zb - 60],
+                steel,
+                PLAIN,
+            ));
+            x += hp.rib_mm;
+        }
+    }
+    if lod.0 < 2 {
+        for i in 0..hp.spill.max(0) {
+            let hsh = crate::stages::hash(401 + i as u32) as i32;
+            let x = x1 + 200 + (end_x - x1 - 400) * hsh / 1000;
+            let z = za + 200 + (w - 400) * crate::stages::hash(503 + i as u32) as i32 / 1000;
+            m.add(crate::stages::chunk(
+                [x, slope(x), z],
+                hp.chunk_mm,
+                hp.chunk_mm * 6 / 10,
+                31 + i as u32,
+                ore,
+                lod,
+            ));
+        }
+    }
+    // The roof over the -x share: corrugated, sloping to the front (+z), on two posts at the front corners.
+    let rx1 = x0 + (x1 - x0) * roof / 1000;
+    let (ry0, ry1) = (h + 1300, h + 900);
+    m.add(super::construction_center::lean_to(
+        (x0 - 150, rx1),
+        (z0 - 150, ry0),
+        (z1 + 150, ry1),
+        80,
+        corr,
+    ));
+    if lod.0 < 2 {
+        for z in [z0 - 50, z1 + 50] {
+            m.add(block(
+                [rx1 - 160, h, z - 60],
+                [rx1 - 40, h + 1100, z + 60],
+                steel,
+                PLAIN,
+            ));
+        }
+    }
+    let y_at = |z: i32| ry0 + (ry1 - ry0) * (z - (z0 - 150)) / (z1 - z0 + 300);
+    let mut b = Mesh::new();
+    let zf = z1 + 150;
+    b.face(
+        &[
+            [x0 - 150, y_at(zf - band) + 25, zf - band],
+            [rx1, y_at(zf - band) + 25, zf - band],
+            [rx1, y_at(zf) + 25, zf],
+            [x0 - 150, y_at(zf) + 25, zf],
+        ],
+        team,
+        [0, i64::from(z1 - z0 + 300), i64::from(ry0 - ry1)],
+    );
+    let _ = cx;
+    (m, b)
 }

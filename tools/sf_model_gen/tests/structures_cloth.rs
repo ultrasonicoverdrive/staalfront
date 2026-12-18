@@ -493,7 +493,7 @@ fn the_flap_is_tied_back_and_the_hut_has_its_door() {
 /// is the same twice.
 #[test]
 fn the_pieces_paint_and_load() {
-    use sf_render::glb::{AxisConvention, load_glb};
+    use sf_render::glb::AxisConvention;
     let f = f();
     let models: Vec<Model> = PIECES
         .iter()
@@ -508,10 +508,16 @@ fn the_pieces_paint_and_load() {
     let b = paint_set(&models, &spots, &f.c, 256);
     assert_eq!(a.png, b.png);
     assert_eq!(a.glbs, b.glbs);
+    // Since WP11.12l-3 the files name their image beside them: load them from a folder that holds it.
+    let dir = std::env::temp_dir().join(format!("sf_cloth_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&a.png_name), &a.png).unwrap();
     for (name, glb) in &a.glbs {
-        let m = load_glb(glb, &AxisConvention::ENGINE).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let m = sf_render::glb::load_glb_in(glb, &AxisConvention::ENGINE, Some(&dir))
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
         assert_eq!(m.levels.len(), 3, "{name}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Writes the pieces and a swatch of the two new layers, painted through `paint_set`, into `SF_SAVE_CLOTH` for a look

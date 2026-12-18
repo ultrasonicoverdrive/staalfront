@@ -101,7 +101,7 @@
             flags: (comes_with: "harvester"),
             model: Glb("testpack_v1/models/raffinaderij.glb"), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_refinery.glb"),
+                Meridian: Glb("set_v6/meridian_refinery.glb"),
                 Veyran: Glb("set_v5/veyran_refinery.glb"),
             },
             icon: "refinery",

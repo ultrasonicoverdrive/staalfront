@@ -102,9 +102,10 @@ fn the_shipped_file_has_these_numbers() {
                 2,
                 "refinery",
                 (3, 4),
-                100,
+                // WP11.12l-4: the real refinery (the aim its candidates run short of; the triangles measured plus room).
+                90,
                 Foundation::Earthwork,
-                (4700, 1700, 400)
+                (6700, 2400, 450)
             ),
             rec(
                 3,

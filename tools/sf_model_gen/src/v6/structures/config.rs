@@ -333,6 +333,67 @@ pub struct Yard {
     pub ring: Ring,
     pub duck: Duck,
     pub wire: Wire,
+    /// The refinery's pieces (WP11.12l-4), shared with the ore silo to come.
+    pub silo: Silo,
+    pub conveyor: Conveyor,
+    pub crusher: Crusher,
+    pub hopper: Hopper,
+}
+
+/// A silo (WP11.12l-4): sides per level, legs per silo, leg size, ring beam depth, the ladder's width, the walkway's
+/// width, the staves of a silo going up (count, how far up its height, per mille), the jagged rim of a torn one (teeth,
+/// tooth height).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Silo {
+    pub sides: (u32, u32, u32),
+    pub legs: i32,
+    pub leg_mm: i32,
+    pub ring_mm: i32,
+    pub ladder_mm: i32,
+    pub walkway_mm: i32,
+    pub staves: i32,
+    pub staves_permille: i32,
+    pub teeth: i32,
+    pub tooth_mm: i32,
+}
+
+/// An inclined belt conveyor in a box truss (WP11.12l-4): truss width and depth, chord radius, panel length (a
+/// vertical and a diagonal each), roller pitch, how far a hanging belt sags.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Conveyor {
+    pub w_mm: i32,
+    pub depth_mm: i32,
+    pub chord_mm: i32,
+    pub panel_mm: i32,
+    pub roller_mm: i32,
+    pub sag_mm: i32,
+}
+
+/// A crusher (WP11.12l-4): its frame (width along x, depth along z, height), post size, the drum (radius, length along
+/// z), the flywheel (radius, thickness), the motor (width, height, depth).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Crusher {
+    pub frame_mm: (i32, i32, i32),
+    pub post_mm: i32,
+    pub drum_mm: (i32, i32),
+    pub wheel_mm: (i32, i32),
+    pub motor_mm: (i32, i32, i32),
+}
+
+/// A dumping hopper with its dock ramp (WP11.12l-4): wall thickness, the low wall on the ramp side, the ramp's side
+/// rails (height), the ramp's cross ribs (pitch), the ore spill on the ramp (chunks, chunk size).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Hopper {
+    pub wall_mm: i32,
+    pub lip_mm: i32,
+    pub rail_mm: i32,
+    pub rib_mm: i32,
+    pub spill: i32,
+    pub chunk_mm: i32,
 }
 
 /// A corrugated barrel vault: arc segments per level, sheet length along the vault, rib spacing and radius, sheet
@@ -507,6 +568,82 @@ pub struct Factory {
     pub fallen_mm: Vec<(i32, i32, i32, i32, i32, i32)>,
 }
 
+/// The Meridian refinery (WP11.12l-4, [`super::refinery`]). Model space, millimetres, front `+z`, the harvester's dock
+/// on `+x` (the sim's exit side `PosX`: the dock point is the cell next to the middle of the `+x` side, z `+2000`).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Refinery {
+    /// The silos (x, z), radius, cylinder height, leg height, cone height; which carries the ladder; the walkway's
+    /// height over the cylinders' top.
+    pub silos_mm: Vec<(i32, i32)>,
+    pub silo_mm: (i32, i32, i32, i32),
+    pub ladder_silo: usize,
+    /// The plant house: x range, z range, eave (two storeys of `storey_mm`), brick plinth, parapet, flat roof slab,
+    /// windows (x from the house middle, both storeys of the front), the door (x from the middle), roof level.
+    pub house_x_mm: (i32, i32),
+    pub house_z_mm: (i32, i32),
+    pub eave_mm: i32,
+    pub storey_mm: i32,
+    pub plinth_mm: i32,
+    pub parapet_mm: i32,
+    pub roof_mm: i32,
+    pub windows_x_mm: Vec<i32>,
+    pub door_x_mm: i32,
+    pub roof_level_mm: i32,
+    /// The steel stacks on the roof (x, z), radius and height over the roof; the fan box (x, z, side, height).
+    pub stacks_mm: Vec<(i32, i32)>,
+    pub stack_mm: (i32, i32),
+    pub fan_mm: (i32, i32, i32, i32),
+    /// The lean-to on the house front: x range, z range (from the wall), height at the wall and at the front.
+    pub lean_to_mm: ((i32, i32), (i32, i32), (i32, i32)),
+    /// The crusher (x, z); the conveyor from (x, y, z) low at the crusher to (x, y, z) high at the silos.
+    pub crusher_mm: (i32, i32),
+    pub conveyor_mm: ((i32, i32, i32), (i32, i32, i32)),
+    /// The hopper: x range, z range (centred on the dock row), height; the ramp from its `+x` wall down to the
+    /// footprint edge: top height, width; the share of the hopper under a roof (from `-x`, per mille).
+    pub hopper_x_mm: (i32, i32),
+    pub hopper_z_mm: (i32, i32),
+    pub hopper_h_mm: i32,
+    pub ramp_mm: (i32, i32),
+    pub hopper_roof_permille: i32,
+    /// The ore heap (x, z, radius, height), lying tanks (x, z, along z: 1), pipe runs (points x, y, z), crate piles,
+    /// barrel piles, the camo net (x, z, width, depth, height), floodlight poles, the flag (x, z on the house roof).
+    pub heap_mm: (i32, i32, i32, i32),
+    pub tanks_mm: Vec<(i32, i32, u8)>,
+    pub pipes_mm: Vec<Vec<(i32, i32, i32)>>,
+    pub crates_mm: Vec<(i32, i32)>,
+    pub barrels_mm: Vec<(i32, i32)>,
+    pub net_mm: (i32, i32, i32, i32, i32),
+    pub floods_mm: Vec<(i32, i32)>,
+    pub flag_mm: (i32, i32),
+    /// The apron (x range, z range, height), the tyre ruts up to the ramp (gap, width, tone), ore dust (x, z, radius),
+    /// its tone, the panel joints (pitch, width, tone), the worn earth over its edge.
+    pub apron_mm: ((i32, i32), (i32, i32), i32),
+    pub ruts_mm: (i32, i32, u16),
+    pub dust_mm: Vec<(i32, i32, i32)>,
+    pub dust_tone: u16,
+    pub joints_mm: (i32, i32, u16),
+    pub dirt_mm: (i32, i32),
+    /// The team, in this order until the aim: the flag, tarps on the flat roof (x0, z0, x1, z1), the worn ring band at
+    /// the foot of each silo cone (width along the slope, segments of the ring, of which every other is painted), the
+    /// band on the hopper roof's edge (depth), the cloth over the first crate pile (width, depth).
+    pub roof_tarps_mm: Vec<(i32, i32, i32, i32)>,
+    pub tarp_lift_mm: i32,
+    pub cone_band_mm: i32,
+    pub cone_band_segs: i32,
+    pub hopper_band_mm: i32,
+    pub cloth_mm: (i32, i32),
+    /// Wear: the holes in the silos at wear 1 (silo, angle in sixty-fourths from `+x`, height of the middle, width,
+    /// height), the share of silo 2 left standing at wear 2, the stack lost at wear 1, the hole in the lean-to roof
+    /// (x range), how far the collapsed conveyor's high end comes down to (the ground), the bend (per mille of the
+    /// run from the low end).
+    pub silo_holes: Vec<(usize, i32, i32, i32, i32)>,
+    pub torn_permille: i32,
+    pub lost_stack: usize,
+    pub lean_hole_mm: (i32, i32),
+    pub bend_permille: i32,
+}
+
 /// One plank hut of the barracks: x range, z range (door in the `+z` gable).
 pub type HutBox = (i32, i32, i32, i32);
 
@@ -593,6 +730,7 @@ pub struct Config {
     pub yard: Yard,
     pub vehicle_factory: Factory,
     pub barracks: Barracks,
+    pub refinery: Refinery,
 }
 
 /// The surfaces an extra material may name (those of the props painter the structures use).
@@ -1011,6 +1149,7 @@ impl Config {
         }
         e.extend(off);
         e.extend(check_l3(&c));
+        e.extend(check_l4(&c));
         if e.is_empty() {
             Ok(c)
         } else {
@@ -1282,5 +1421,175 @@ fn check_l3(c: &Config) -> Vec<String> {
     {
         inside("barracks", "a placed piece", x, z);
     }
+    e
+}
+
+/// The checks of the refinery and its pieces (WP11.12l-4): ranges, list lengths, every team piece under the panel cap,
+/// the hopper on the dock row, everything placed inside the footprint.
+fn check_l4(c: &Config) -> Vec<String> {
+    let mut e = Vec::new();
+    let mut extra: Vec<String> = Vec::new();
+    let mut within = |name: &str, v: i64, lo: i64, hi: i64| {
+        if !(lo..=hi).contains(&v) {
+            e.push(format!("{name} = {v}: want {lo} to {hi}"));
+        }
+    };
+    let cap = i64::from(c.team.panel_cap_mm);
+    let y = &c.yard;
+    for (n, v) in [
+        ("0", y.silo.sides.0),
+        ("1", y.silo.sides.1),
+        ("2", y.silo.sides.2),
+    ] {
+        within(&format!("yard.silo.sides.{n}"), v.into(), 4, 32);
+        // The cone band snaps to the level-0 facets in sixty-fourths of a turn.
+        if n == "0" && 64 % v != 0 {
+            within(&format!("yard.silo.sides.{n} divides 64"), v.into(), 0, -1);
+        }
+    }
+    within("yard.silo.legs", y.silo.legs.into(), 3, 12);
+    within("yard.silo.staves", y.silo.staves.into(), 4, 32);
+    within(
+        "yard.silo.staves_permille",
+        y.silo.staves_permille.into(),
+        200,
+        900,
+    );
+    within("yard.silo.teeth", y.silo.teeth.into(), 0, 16);
+    within("yard.conveyor.w_mm", y.conveyor.w_mm.into(), 300, 3000);
+    within(
+        "yard.conveyor.panel_mm",
+        y.conveyor.panel_mm.into(),
+        300,
+        5000,
+    );
+    within(
+        "yard.crusher.drum_mm.0",
+        y.crusher.drum_mm.0.into(),
+        200,
+        3000,
+    );
+    within("yard.hopper.wall_mm", y.hopper.wall_mm.into(), 100, 1000);
+    within("yard.hopper.rib_mm", y.hopper.rib_mm.into(), 150, 2000);
+    within("yard.hopper.spill", y.hopper.spill.into(), 0, 20);
+    let r = &c.refinery;
+    within("refinery.silos_mm count", r.silos_mm.len() as i64, 2, 2);
+    within(
+        "refinery.ladder_silo",
+        r.ladder_silo as i64,
+        0,
+        r.silos_mm.len() as i64 - 1,
+    );
+    within(
+        "refinery.lost_stack",
+        r.lost_stack as i64,
+        0,
+        r.stacks_mm.len() as i64 - 1,
+    );
+    within("refinery.eave_mm", r.eave_mm.into(), 3000, 9000);
+    within(
+        "refinery.storey_mm",
+        r.storey_mm.into(),
+        2400,
+        i64::from(r.eave_mm) - 1500,
+    );
+    within("refinery.roof_level_mm", r.roof_level_mm.into(), 2000, 9000);
+    within("refinery.torn_permille", r.torn_permille.into(), 200, 900);
+    within("refinery.bend_permille", r.bend_permille.into(), 100, 900);
+    within(
+        "refinery.hopper_roof_permille",
+        r.hopper_roof_permille.into(),
+        0,
+        1000,
+    );
+    within(
+        "refinery.ramp_mm.0",
+        r.ramp_mm.0.into(),
+        300,
+        i64::from(r.hopper_h_mm),
+    );
+    within("refinery.tarp_lift_mm", r.tarp_lift_mm.into(), 5, 200);
+    within("refinery.hopper_band_mm", r.hopper_band_mm.into(), 50, 400);
+    within("refinery.cone_band_mm", r.cone_band_mm.into(), 100, cap);
+    within(
+        "refinery.cone_band_segs",
+        r.cone_band_segs.into(),
+        4,
+        i64::from(y.silo.sides.0),
+    );
+    within(
+        "refinery.cloth_mm narrower side",
+        r.cloth_mm.0.min(r.cloth_mm.1).into(),
+        300,
+        cap,
+    );
+    for (i, t) in r.roof_tarps_mm.iter().enumerate() {
+        within(
+            &format!("refinery.roof_tarps_mm[{i}] narrower side"),
+            (t.2 - t.0).min(t.3 - t.1).into(),
+            200,
+            cap,
+        );
+        let on = t.0 >= r.house_x_mm.0
+            && t.2 <= r.house_x_mm.1
+            && t.1 >= r.house_z_mm.0
+            && t.3 <= r.house_z_mm.1;
+        if !on {
+            extra.push(format!("refinery.roof_tarps_mm[{i}] leaves the roof"));
+        }
+    }
+    for (i, h) in r.silo_holes.iter().enumerate() {
+        if h.0 >= r.silos_mm.len() {
+            extra.push(format!(
+                "refinery.silo_holes[{i}] silo = {}: no such silo",
+                h.0
+            ));
+        }
+    }
+    // The hopper sits on the dock row: the sim docks at the cell next to the middle of the +x side (exit side PosX),
+    // whose middle is half a cell past the footprint's middle along z for an even height.
+    if let Some(rec) = c.records.iter().find(|x| x.id == "refinery") {
+        let dock_z = if rec.cells.1 % 2 == 0 {
+            c.cell_mm / 2
+        } else {
+            0
+        };
+        let (z0, z1) = r.hopper_z_mm;
+        if (z0 + z1) / 2 != dock_z || z1 - z0 < r.ramp_mm.1 {
+            extra.push(format!(
+                "refinery.hopper_z_mm = ({z0}, {z1}): must be centred on the dock row z {dock_z} and hold the ramp"
+            ));
+        }
+        let (hx, hz) = (rec.cells.0 * c.cell_mm / 2, rec.cells.1 * c.cell_mm / 2);
+        let mut inside = |name: &str, x: i32, z: i32| {
+            if x.abs() > hx || z.abs() > hz {
+                extra.push(format!("refinery.{name} = ({x}, {z}) leaves the footprint"));
+            }
+        };
+        let (sr, ..) = r.silo_mm;
+        for &(x, z) in &r.silos_mm {
+            inside("silos_mm", x - sr, z - sr);
+            inside("silos_mm", x + sr, z + sr);
+        }
+        inside("house", r.house_x_mm.0, r.house_z_mm.0);
+        inside("house", r.house_x_mm.1, r.house_z_mm.1);
+        inside("apron_mm", r.apron_mm.0.0, r.apron_mm.1.0);
+        inside("apron_mm", r.apron_mm.0.1, r.apron_mm.1.1);
+        inside("hopper", r.hopper_x_mm.1, r.hopper_z_mm.1);
+        for &(x, z) in r
+            .crates_mm
+            .iter()
+            .chain(&r.barrels_mm)
+            .chain(&r.floods_mm)
+            .chain(&r.stacks_mm)
+            .chain([&r.flag_mm, &r.crusher_mm, &(r.heap_mm.0, r.heap_mm.1)])
+        {
+            inside("a placed piece", x, z);
+        }
+        for &(x, z, _) in &r.tanks_mm {
+            inside("tanks_mm", x, z);
+        }
+    }
+    e.extend(extra);
     e
 }
