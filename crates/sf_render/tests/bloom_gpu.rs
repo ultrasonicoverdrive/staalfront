@@ -547,7 +547,14 @@ fn the_shares_scale_each_source_and_a_grown_quad_keeps_its_light() {
     };
     let small = dot(1.0, 0.5);
     let big = dot(4.0, 0.5);
-    println!("1 px dot {small:.4}, 4 px dot {big:.4}");
+    // A 24 px dot is not grown (it is past 12 px): against the grown 4 px dot its light is the area, 36 times.
+    let large = dot(24.0, 0.5);
+    println!("1 px dot {small:.4}, 4 px dot {big:.4}, 24 px dot {large:.4}");
+    assert!(
+        (large / big / 36.0 - 1.0).abs() < 0.2,
+        "a grown dot keeps the light of its own area: {}",
+        large / big
+    );
     assert!(small > 0.0, "a dot of one pixel does not vanish");
     assert!(
         (big / small / 16.0 - 1.0).abs() < 0.2,
@@ -769,24 +776,35 @@ fn pictures_for_the_pr() {
 
 #[test]
 fn the_halo_beyond_its_reach_is_inside_the_readability_budget() {
-    // `terrain_readability.rs` HALO_BUDGET: the linear light every shipped light's limits still hold under.
-    const HALO_BUDGET: f32 = 0.0002;
+    // `sf_render::bloom::HALO_BUDGET`: the linear light every shipped light's limits still hold under
+    // (`terrain_readability.rs` reads the same constant).
+    const HALO_BUDGET: f32 = sf_render::bloom::HALO_BUDGET;
+    // The most light the pool puts in one place: `effects.ron` `explosion_large` has 14 particles, capped at
+    // 64 px; all 14 at the cap, overlapping. And two such explosions side by side.
+    let explosion = |cx: f32| {
+        (0..14).map(move |i| {
+            let a = i as f32 * 0.45;
+            glow(
+                Vec3::new(
+                    cx + a.cos() * 1.2,
+                    1.0 + (i % 3) as f32 * 0.5,
+                    -1.0 + a.sin() * 1.2,
+                ),
+                64.0,
+                [1.0, 0.55, 0.2],
+            )
+        })
+    };
+    let one: Vec<EffectInstance> = explosion(-5.0).collect();
+    let two: Vec<EffectInstance> = explosion(-5.0).chain(explosion(-3.0)).collect();
+    for (label, effects) in [("one explosion", one), ("two explosions", two)] {
+        halo_case(label, &effects, HALO_BUDGET);
+    }
+}
+
+fn halo_case(label: &str, effects: &[EffectInstance], budget: f32) {
     let vp = view(Vec3::ZERO, 14.0, 45.0);
     let objects = [ground()];
-    // An explosion of nine overlapping 50 to 68 px glows: the most light the pool puts in one place.
-    let mut effects = Vec::new();
-    for i in 0..9 {
-        let a = i as f32 * 0.7;
-        effects.push(glow(
-            Vec3::new(
-                -5.0 + a.cos() * 1.2,
-                1.0 + (i % 3) as f32 * 0.5,
-                -1.0 + a.sin() * 1.2,
-            ),
-            50.0 + (i % 4) as f32 * 6.0,
-            [1.0, 0.55, 0.2],
-        ));
-    }
     let discs: Vec<(f32, f32, f32)> = effects
         .iter()
         .map(|g| {
@@ -796,7 +814,7 @@ fn the_halo_beyond_its_reach_is_inside_the_readability_budget() {
         .collect();
     for name in ["neutral", "day", "overcast", "dusk"] {
         let l = light_of(name);
-        let mut s = Setup::new(&objects, &effects).on();
+        let mut s = Setup::new(&objects, effects).on();
         s.light = l;
         let mut r = s.build();
         render_checked(&mut r);
@@ -817,9 +835,46 @@ fn the_halo_beyond_its_reach_is_inside_the_readability_budget() {
             }
         }
         println!(
-            "{name}: halo within 128 px of a glow up to {worst_near:.5}, beyond it {worst_far:.6}"
+            "{label}, {name}: halo within 128 px of a glow up to {worst_near:.5}, beyond it {worst_far:.6}"
         );
-        assert!(worst_near > 0.05, "{name}: the halo is there");
-        assert!(worst_far <= HALO_BUDGET, "{name}: {worst_far}");
+        assert!(worst_near > 0.05, "{label}, {name}: the halo is there");
+        assert!(worst_far <= budget, "{label}, {name}: {worst_far}");
     }
+}
+
+/// No glow is the old picture bit for bit also with everything else on: MSAA 4, the haze, the occlusion, a graded
+/// look and a soft smoke puff (sweep of PR 257).
+#[test]
+fn no_glow_is_the_old_picture_with_msaa_haze_occlusion_grade_and_smoke() {
+    let objects = [ground(), boxed(2.0, -3.0, 1.0, 1.0, 1.0, [0.9, 0.9, 0.9])];
+    let shot = |bloom: bool| {
+        let mut s = Setup::new(&objects, &[]);
+        s.msaa = 4;
+        if bloom {
+            s = s.on();
+        }
+        let mut r = s.build();
+        let grades = sf_data::grade_look::GradeLook::embedded();
+        r.set_grade(*grades.preset("bleach").unwrap());
+        r.set_focus_distance(Some(6.0));
+        r.set_haze_light(LightLook::embedded().preset("day").unwrap().haze);
+        r.set_haze(Some(sf_data::haze_look::HazeLook::embedded()))
+            .unwrap();
+        r.set_ao(Some(sf_data::ao_look::AoLook::embedded())).unwrap();
+        let smoke_look = sf_data::smoke_look::SmokeLook::embedded();
+        let book = sf_render::smoke::Flipbook::placeholder(&smoke_look.placeholder);
+        r.set_smoke_flipbook(&book, &smoke_look).unwrap();
+        r.set_smoke(&[sf_render::smoke::SmokeInstance {
+            position_size: [0.0, 1.0, -2.0, 6.0],
+            tint: [0.5, 0.5, 0.5, 1000.0],
+            anim: [5.0, 0.0, 0.0, 0.0],
+        }]);
+        let img = render_checked(&mut r);
+        (img, r.draw_stats())
+    };
+    let (base, _) = shot(false);
+    let (on, stats) = shot(true);
+    assert_eq!(stats.bloom_passes, 0);
+    assert!(stats.ao_passes > 0, "the occlusion is recorded");
+    assert!(base.pixels == on.pixels, "{} pixels differ", differing(&base, &on));
 }

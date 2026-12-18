@@ -77,3 +77,19 @@ fn the_renderers_default_light_is_the_neutral_presets_bloom() {
         .bloom;
     assert_eq!(crate::renderer::DEFAULT_BLOOM_LIGHT, n);
 }
+
+/// `fs_emissive` stands each target pixel for a `DOWNSCALE` x `DOWNSCALE` block of the screen: its base pixel is
+/// `* DOWNSCALE` and its four depth taps are the middles of the block's quarters (`DOWNSCALE / 4 + DOWNSCALE / 2 * i`).
+#[test]
+fn the_emissive_shader_uses_the_same_downscale() {
+    let text = include_str!("../../../../assets/shaders/effect.wgsl").replace("\r\n", "\n");
+    assert!(
+        text.contains(&format!("floor(in.clip.xy)) * {DOWNSCALE};")),
+        "the base pixel is * {DOWNSCALE}"
+    );
+    let (q, h) = (DOWNSCALE / 4, DOWNSCALE / 2);
+    assert!(
+        text.contains(&format!("vec2<i32>({q} + {h} * (i & 1), {q} + {h} * (i >> 1))")),
+        "the taps are the middles of the quarters"
+    );
+}

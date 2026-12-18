@@ -31,8 +31,13 @@ pub const BLOOM_SHADER: &str = include_str!("../../../assets/shaders/bloom.wgsl"
 /// The format of every level.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// The emissive target is this many times smaller than the screen in each direction.
+/// The emissive target is this many times smaller than the screen in each direction. `fs_emissive` in `effect.wgsl`
+/// writes it out as a literal (the `* 4` of its base pixel and its tap offsets): a test compares.
 pub const DOWNSCALE: u32 = 4;
+
+/// The halo the readability limits are measured under (`terrain_readability.rs`): linear light per channel that every
+/// shipped light still holds the three limits under; `bloom_gpu.rs` holds the bloom to it beyond 128 px of a glow.
+pub const HALO_BUDGET: f32 = 0.0002;
 
 /// What a batch of glow instances is, for its `share` in `bloom_look.ron`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
