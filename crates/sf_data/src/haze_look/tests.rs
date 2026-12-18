@@ -83,8 +83,11 @@ fn a_broken_look_is_refused_with_the_name_of_the_number() {
     assert!(bad("radii: 2.5", "radii: 1.0").contains("larger than units.clear_flat"));
     assert!(bad("plus_m: 2.0", "plus_m: 0.5").contains("larger than units.clear_flat"));
     assert!(
-        bad("clear_outer: (radii: 2.5, plus_m: 2.0)", "clear_outer: (radii: 1.25, plus_m: 1.0)")
-            .contains("larger than units.clear_flat")
+        bad(
+            "clear_outer: (radii: 2.5, plus_m: 2.0)",
+            "clear_outer: (radii: 1.25, plus_m: 1.0)"
+        )
+        .contains("larger than units.clear_flat")
     );
     // A field that is not there is not a typo that passes.
     assert!(
@@ -110,7 +113,10 @@ fn every_number_is_inside_its_range_at_both_ends() {
         ("power: 4.0", "power: 1.0"),
         ("power: 4.0", "power: 32.0"),
         ("sky_amount: 0.0", "sky_amount: 1.0"),
-        ("share: 0.0,\n        clear_flat", "share: 1.0,\n        clear_flat"),
+        (
+            "share: 0.0,\n        clear_flat",
+            "share: 1.0,\n        clear_flat",
+        ),
         ("clear_strength: 1.0", "clear_strength: 0.0"),
         ("radii: 1.25", "radii: 1.0"),
         ("radii: 2.5", "radii: 6.0"),

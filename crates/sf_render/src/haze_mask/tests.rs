@@ -59,7 +59,10 @@ fn the_blends_of_the_mask_are_these() {
     assert_eq!(UNIT_BLEND.color.dst_factor, wgpu::BlendFactor::Zero);
     // Islands: the larger of the two.
     assert_eq!(ISLAND_BLEND.color.operation, wgpu::BlendOperation::Max);
-    assert_eq!(untouched_target().unwrap().write_mask, wgpu::ColorWrites::empty());
+    assert_eq!(
+        untouched_target().unwrap().write_mask,
+        wgpu::ColorWrites::empty()
+    );
     assert_eq!(STATIC_CLEAR, 0.0);
     assert_eq!(unit_clear(Some(&look())), 1.0);
     assert_eq!(unit_clear(None), 1.0);

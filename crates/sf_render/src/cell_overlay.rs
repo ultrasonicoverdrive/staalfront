@@ -323,10 +323,10 @@ fn build_pipeline(
             compilation_options: Default::default(),
             targets: &[
                 Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::COLOR,
-            }),
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                }),
                 crate::haze_mask::untouched_target(),
             ],
         }),

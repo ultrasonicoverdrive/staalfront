@@ -805,7 +805,8 @@ enum Round {
 /// The contact shadow of the test unit (the production `shadow::make`).
 fn unit_shadow(map: &Map, at: Vec3) -> sf_render::shadow::ShadowInstance {
     let look = sf_data::shadow_look::ShadowLook::embedded();
-    let half = sf_render::shadow::half_extents(&look, sf_render::shadow::ShadowClass::Vehicle, [2.0, 1.4]);
+    let half =
+        sf_render::shadow::half_extents(&look, sf_render::shadow::ShadowClass::Vehicle, [2.0, 1.4]);
     let corners = sf_render::shadow::CORNERS
         .map(|[a, c]| map.height_at(at.x + a * half[0], at.z + c * half[1]));
     sf_render::shadow::make(
@@ -921,11 +922,19 @@ fn island_exact(msaa: u32) {
             }
         }
     }
-    println!("MSAA {msaa}: {unit} unit, {flat} flat, {beyond} beyond pixels, {hazed} of them hazed");
+    println!(
+        "MSAA {msaa}: {unit} unit, {flat} flat, {beyond} beyond pixels, {hazed} of them hazed"
+    );
     save(&format!("haze_island_msaa{msaa}_on.png"), &on);
     save(&format!("haze_island_msaa{msaa}_off.png"), &off);
-    assert!(unit > 300 && flat > 300 && beyond > 10_000, "{unit} {flat} {beyond}");
-    assert!(hazed * 2 > beyond, "the ground past the island is hazed: {hazed}");
+    assert!(
+        unit > 300 && flat > 300 && beyond > 10_000,
+        "{unit} {flat} {beyond}"
+    );
+    assert!(
+        hazed * 2 > beyond,
+        "the ground past the island is hazed: {hazed}"
+    );
 }
 
 /// The unit and the ground inside the island's flat part are the haze-off picture bit for bit; outside the outer
@@ -1033,7 +1042,11 @@ fn the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom() {
     // every row from 900 down. The sides of the rows between the centre and row 889 are farther than the focus (off
     // the axis) and take a little haze: the design's "nothing below the centre" holds for the centre column only.
     for y in h / 2 + 1..h {
-        assert_eq!(off.pixel(w / 2, y), on.pixel(w / 2, y), "centre column ({y})");
+        assert_eq!(
+            off.pixel(w / 2, y),
+            on.pixel(w / 2, y),
+            "centre column ({y})"
+        );
     }
     let changed: Vec<(u32, u32)> = (900..h)
         .flat_map(|y| (0..w).map(move |x| (x, y)))

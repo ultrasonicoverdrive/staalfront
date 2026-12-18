@@ -256,8 +256,8 @@ fn the_shipped_haze_colours_are_pinned_and_range_checked() {
     assert_eq!(
         h("dusk"),
         HazeColours {
-            colour: [0.20, 0.15, 0.14],
-            sun_tint: [0.22, 0.13, 0.08]
+            colour: [0.32, 0.24, 0.20],
+            sun_tint: [0.40, 0.24, 0.14]
         }
     );
     let good = EMBEDDED_LIGHT_LOOK;
@@ -268,8 +268,8 @@ fn the_shipped_haze_colours_are_pinned_and_range_checked() {
             "haze.colour[1]",
         ),
         (
-            "sun_tint: (0.22, 0.13, 0.08)",
-            "sun_tint: (0.22, 0.13, -0.2)",
+            "sun_tint: (0.40, 0.24, 0.14)",
+            "sun_tint: (0.40, 0.24, -0.2)",
             "haze.sun_tint[2]",
         ),
     ] {
@@ -279,7 +279,7 @@ fn the_shipped_haze_colours_are_pinned_and_range_checked() {
     }
     // A preset without the haze is refused (the field is not optional).
     assert!(
-        LightLook::parse(&good.replacen("haze: (colour: (0.09", "hazy: (colour: (0.09", 1))
+        LightLook::parse(&good.replacen("haze: (colour: (0.28", "hazy: (colour: (0.28", 1))
             .is_err()
     );
 }

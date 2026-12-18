@@ -209,10 +209,10 @@ pub(crate) fn build_pipeline(
             compilation_options: Default::default(),
             targets: &[
                 Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
                 crate::haze_mask::untouched_target(),
             ],
         }),

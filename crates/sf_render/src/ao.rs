@@ -348,15 +348,7 @@ impl AoGpu {
         haze: &crate::haze::HazeBindings,
     ) -> Result<AoGpu, String> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let built = Self::build(
-            device,
-            hdr_format,
-            size,
-            multisampled,
-            depth,
-            look,
-            haze,
-        );
+        let built = Self::build(device, hdr_format, size, multisampled, depth, look, haze);
         match pollster::block_on(scope.pop()) {
             Some(e) => Err(e.to_string()),
             None => Ok(built),

@@ -102,7 +102,7 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.6, softness: 1.5),
-            haze: (colour: (0.20, 0.15, 0.14), sun_tint: (0.22, 0.13, 0.08)),
+            haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
             bloom: (strength: 1.0, gain: 3.0),
         ),
     ],

@@ -2819,33 +2819,34 @@ impl Renderer {
             label: Some("scene"),
             color_attachments: &[
                 Some(wgpu::RenderPassColorAttachment {
-                view: self.msaa_color.as_ref().unwrap_or(self.post.hdr_view()),
-                depth_slice: None,
-                resolve_target: self.msaa_color.as_ref().map(|_| self.post.hdr_view()),
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(self.background),
-                    // Multisampled: only the resolve is kept.
-                    store: if self.msaa_color.is_some() {
-                        wgpu::StoreOp::Discard
-                    } else {
-                        wgpu::StoreOp::Store
+                    view: self.msaa_color.as_ref().unwrap_or(self.post.hdr_view()),
+                    depth_slice: None,
+                    resolve_target: self.msaa_color.as_ref().map(|_| self.post.hdr_view()),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.background),
+                        // Multisampled: only the resolve is kept.
+                        store: if self.msaa_color.is_some() {
+                            wgpu::StoreOp::Discard
+                        } else {
+                            wgpu::StoreOp::Store
+                        },
                     },
-                },
-            }),
-            // The haze mask (WP11.11k-2): cleared to 0 (hazed); resolved and kept only while the haze is on.
-            Some(wgpu::RenderPassColorAttachment {
-                view: self.haze_mask.target(),
-                depth_slice: None,
-                resolve_target: self.haze_mask.resolve().filter(|_| self.haze_active),
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: if self.haze_active && self.haze_mask.resolve().is_none() {
-                        wgpu::StoreOp::Store
-                    } else {
-                        wgpu::StoreOp::Discard
+                }),
+                // The haze mask (WP11.11k-2): cleared to 0 (hazed); resolved and kept only while the haze is on.
+                Some(wgpu::RenderPassColorAttachment {
+                    view: self.haze_mask.target(),
+                    depth_slice: None,
+                    resolve_target: self.haze_mask.resolve().filter(|_| self.haze_active),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: if self.haze_active && self.haze_mask.resolve().is_none() {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
                     },
-                },
-            })],
+                }),
+            ],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth_view,
                 depth_ops: Some(wgpu::Operations {
@@ -4011,10 +4012,10 @@ fn build_cutout_pipeline(
             compilation_options: Default::default(),
             targets: &[
                 Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
+                    format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
                 crate::haze_mask::cutout_target(),
             ],
         }),
@@ -4141,10 +4142,10 @@ fn build_pipeline_of(
             compilation_options: Default::default(),
             targets: &[
                 Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
+                    format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
                 crate::haze_mask::unit_target(),
             ],
         }),
@@ -4346,10 +4347,10 @@ fn build_effect_pipeline(
             compilation_options: Default::default(),
             targets: &[
                 Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            }),
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
                 crate::haze_mask::untouched_target(),
             ],
         }),

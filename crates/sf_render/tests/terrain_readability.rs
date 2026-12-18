@@ -1302,16 +1302,19 @@ fn the_far_ground_margins_are_reported() {
     println!("{smallest:?}");
     for (name, pinned) in FAR_GROUND_BODY_DE {
         let got = smallest[name];
-        assert!((got - pinned).abs() < 0.1, "{name}: {got:.2} against {pinned}");
+        assert!(
+            (got - pinned).abs() < 0.1,
+            "{name}: {got:.2} against {pinned}"
+        );
     }
 }
 
 /// The smallest body dE of a unit against far ground at the worst haze of 16:9, per light (measured, WP11.11k-2).
 const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
-    ("neutral", 0.0),
-    ("day", 0.0),
-    ("overcast", 0.0),
-    ("dusk", 0.0),
+    ("neutral", 7.26),
+    ("day", 7.38),
+    ("overcast", 6.74),
+    ("dusk", 10.68),
 ];
 
 /// How much haze each shipped light takes before a limit is missed (bisection on the haze amount, plain and
