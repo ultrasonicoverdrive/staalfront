@@ -1,0 +1,36 @@
+// Bloom (WP11.11l, docs/rules/bloom_look.md): light that spills round what glows. Read by
+// sf_data::bloom_look, which refuses a value outside its range. How strong the bloom is in a light
+// (`strength`, `gain`) belongs to the light: they are per preset in light_look.ron
+// (`bloom: (strength, gain)`), because a dusk flash and a noon flash are not the same picture.
+//
+// What glows is drawn into a quarter-resolution target of its own (only instances of the glow class:
+// smoke never), tested against the scene's depth by hand, blurred down `levels` steps and up again, and added to
+// the picture in the grade pass, before the clamp and the LUT. There is no brightness threshold: nothing
+// but a glow source enters the target, so a lit white wall adds nothing.
+(
+    // Off draws the picture of before, bit for bit (also `--bloom off`).
+    enabled: true,
+    // Levels of the blur chain (the emissive target is level 0): 2..6. More levels, a wider halo.
+    levels: 4,
+    // How much of each level's glow is taken from the wider levels below it: 0 keeps only the sharp
+    // glow, 1 only the widest. 0..1.
+    scatter: 0.6,
+    // The first downsample damps a group of taps by 1 / (1 + luma / karis_knee) (a Karis average): a texel
+    // far brighter than the knee cannot flicker the whole halo, one at a tenth of it is left as it is. 0.5..64.
+    karis_knee: 4.0,
+    // The least side of a glow quad in bloom pixels (4 full pixels each), 0.5..4: a tracer dot of one
+    // pixel would flicker in and out of a quarter-resolution target without it (its disc is smaller than
+    // the grid it is drawn on). A quad that is grown takes the colour it needs to keep its light (the
+    // area ratio), so the energy is the same.
+    min_px: 3.0,
+    // How much of each source's light goes into the bloom, 0..1. Only `particles` and `tracers` have a
+    // caller in WP11.11l (the glow particles and the tracer dots of effects.ron); `flames` (the fire
+    // sprites of 11.11q), `lamps` and `cones` (11.11r) are read, range-checked and pinned for those packages.
+    shares: (
+        particles: 1.0,
+        tracers: 0.5,
+        flames: 1.0,
+        lamps: 1.0,
+        cones: 0.5,
+    ),
+)

@@ -140,6 +140,13 @@ pub const DEFAULT_HAZE_LIGHT: sf_data::light_look::HazeColours = sf_data::light_
     sun_tint: [0.20, 0.18, 0.15],
 };
 
+/// The bloom's strength and gain before [`Renderer::set_bloom_light`]: those of the `neutral` light preset (a test
+/// compares).
+pub const DEFAULT_BLOOM_LIGHT: sf_data::light_look::BloomLight = sf_data::light_look::BloomLight {
+    strength: 0.8,
+    gain: 2.5,
+};
+
 /// A per-frame instance buffer for one mesh kind (grows, never shrinks).
 #[derive(Default)]
 struct DynamicInstances {
@@ -221,6 +228,9 @@ pub struct DrawStats {
     /// not recorded (it is off, or the zoom is past its fade); 0 otherwise (with the occlusion the haze rides on
     /// its composite pass and adds none).
     pub haze_passes: u32,
+    /// Passes the bloom recorded (WP11.11l): the emissive pass and every step of its chain
+    /// ([`crate::bloom::BloomGpu::passes`]); 0 while it is off and while no glow source is in the frame.
+    pub bloom_passes: u32,
 }
 
 impl DrawStats {
@@ -349,6 +359,18 @@ pub struct Renderer {
     haze_active: bool,
     /// The eye-to-focus distance the game gives (`None`: the view axis against the ground decides).
     focus_m: Option<f32>,
+    /// The bloom (WP11.11l): `None` until [`Renderer::set_bloom`] gives it a look.
+    bloom: Option<crate::bloom::BloomGpu>,
+    bloom_look: Option<sf_data::bloom_look::BloomLook>,
+    bloom_light: sf_data::light_look::BloomLight,
+    /// Whether this frame records the bloom: a look is in force, the light gives it strength and gain, and the
+    /// effect buffer holds a glow instance.
+    bloom_active: bool,
+    /// Glow-class instances in the effect buffer (blend alpha 0 and some light).
+    glow_count: u32,
+    /// The index of the first tracer dot in the effect buffer; the instances before it are particles.
+    first_tracer: u32,
+    effect_layout: wgpu::BindGroupLayout,
     /// The contact shadows as given, scaled by `blob_factor` while the sun shadow is on (reused).
     shadow_scratch: Vec<crate::shadow::ShadowInstance>,
     /// The sun shadow in force (WP11.11c); `None` = off, the renderer's default.
@@ -935,6 +957,13 @@ impl Renderer {
             haze_light: DEFAULT_HAZE_LIGHT,
             haze_active: false,
             focus_m: None,
+            bloom: None,
+            bloom_look: None,
+            bloom_light: DEFAULT_BLOOM_LIGHT,
+            bloom_active: false,
+            glow_count: 0,
+            first_tracer: 0,
+            effect_layout,
             shadow_scratch: Vec::new(),
             sun: None,
             sun_gpu: None,
@@ -1090,6 +1119,8 @@ impl Renderer {
             })
             .collect();
         self.post.upload(&self.gpu.queue, &texels);
+        // A picture is graded as it is: no bloom is added to it (WP11.11l).
+        self.post.set_bloom_strength(0.0);
         self.post
             .write_uniform(&self.gpu.queue, &self.grade, self.grade_seed);
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1190,6 +1221,7 @@ impl Renderer {
         self.rebuild_smoke_depth();
         self.rebuild_ao();
         self.rebuild_haze();
+        self.rebuild_bloom();
     }
 
     /// Replace the scene's shader. On a compile or pipeline error the old
@@ -1340,6 +1372,7 @@ impl Renderer {
         self.rebuild_smoke_depth();
         self.rebuild_ao();
         self.rebuild_haze();
+        self.rebuild_bloom();
         samples
     }
 
@@ -1407,6 +1440,66 @@ impl Renderer {
     /// used.
     pub fn set_focus_distance(&mut self, metres: Option<f32>) {
         self.focus_m = metres.filter(|m| m.is_finite() && *m > 0.0);
+    }
+
+    /// Turn the bloom on with this look, or off with `None` or a look with `enabled: false` (WP11.11l,
+    /// `docs/rules/bloom_look.md`). Off is the default: every picture is then the one from before WP11.11l, bit for
+    /// bit, and no target is made. A look the GPU cannot take is refused with the reason and leaves the old one in
+    /// place. The strength and the gain come from [`Renderer::set_bloom_light`].
+    pub fn set_bloom(
+        &mut self,
+        look: Option<sf_data::bloom_look::BloomLook>,
+    ) -> Result<(), String> {
+        let Some(look) = look.filter(|l| l.enabled) else {
+            self.bloom = None;
+            self.bloom_look = None;
+            self.bloom_active = false;
+            self.post.set_bloom(&self.gpu.device, None, 0.0);
+            return Ok(());
+        };
+        let bloom = crate::bloom::BloomGpu::new(
+            &self.gpu.device,
+            self.size,
+            self.samples > 1,
+            &self.depth_view,
+            [&self.globals_layout, &self.effect_layout],
+            &look,
+        )?;
+        self.post
+            .set_bloom(&self.gpu.device, Some(bloom.result()), 0.0);
+        self.bloom = Some(bloom);
+        self.bloom_look = Some(look);
+        Ok(())
+    }
+
+    /// The look of the bloom in force, `None` while it is off.
+    pub fn bloom_look(&self) -> Option<&sf_data::bloom_look::BloomLook> {
+        self.bloom_look.as_ref()
+    }
+
+    /// The strength and gain of the bloom in the light now in force (the preset's `bloom` of `light_look.ron`).
+    pub fn set_bloom_light(&mut self, light: sf_data::light_look::BloomLight) {
+        self.bloom_light = light;
+    }
+
+    /// Video memory of the bloom's targets in bytes (0 while it is off).
+    pub fn bloom_vram_bytes(&self) -> u64 {
+        self.bloom.as_ref().map_or(0, |b| b.vram_bytes())
+    }
+
+    /// The bloom's targets, for the tests that read them back (`None` while it is off).
+    pub fn bloom_gpu(&self) -> Option<&crate::bloom::BloomGpu> {
+        self.bloom.as_ref()
+    }
+
+    /// Made again with the depth texture (a resize, a new sample count).
+    fn rebuild_bloom(&mut self) {
+        let Some(look) = self.bloom_look else {
+            return;
+        };
+        if let Err(e) = self.set_bloom(Some(look)) {
+            panic!("embedded shader bloom.wgsl or effect.wgsl (emissive) is invalid: {e}");
+        }
     }
 
     /// Made again with the depth texture (a resize, a new sample count) and the fog map.
@@ -1893,8 +1986,24 @@ impl Renderer {
     /// taken; the rest are cut off and the number cut is returned (the game keeps its budget under it, so it
     /// is zero). Allocates nothing.
     pub fn set_effects(&mut self, instances: &[EffectInstance]) -> usize {
+        self.set_effects_with_tracers(instances, instances.len())
+    }
+
+    /// [`Renderer::set_effects`] where the instances from index `first_tracer` on are tracer dots (the bloom gives
+    /// them their own share, `bloom_look.ron`); the ones before are particles.
+    pub fn set_effects_with_tracers(
+        &mut self,
+        instances: &[EffectInstance],
+        first_tracer: usize,
+    ) -> usize {
         let taken = instances.len().min(EFFECT_CAPACITY as usize);
         self.effect_count = taken as u32;
+        self.first_tracer = first_tracer.min(taken) as u32;
+        // Glow class: blend alpha 0 and some light (what `vs_emissive` lets into the bloom).
+        self.glow_count = instances[..taken]
+            .iter()
+            .filter(|i| i.color[3] == 0.0 && i.color[..3].iter().any(|c| *c > 0.0))
+            .count() as u32;
         if taken > 0 {
             self.gpu.queue.write_buffer(
                 &self.effect_buffer,
@@ -2590,6 +2699,20 @@ impl Renderer {
         self.gpu
             .queue
             .write_buffer(&self.icon_params, 0, bytemuck::bytes_of(&icon));
+        // The bloom (WP11.11l): recorded while a glow source is in the effect buffer; without one the grade pass
+        // adds nothing (strength 0) and reads nothing of it.
+        self.bloom_active = self.bloom.is_some()
+            && self.glow_count > 0
+            && self.bloom_light.strength > 0.0
+            && self.bloom_light.gain > 0.0;
+        if let (true, Some(bloom)) = (self.bloom_active, &self.bloom) {
+            bloom.write_params(&self.gpu.queue, &self.bloom_light);
+        }
+        self.post.set_bloom_strength(if self.bloom_active {
+            self.bloom_light.strength
+        } else {
+            0.0
+        });
         // The grade pass: the look's per-pixel numbers and this frame's grain seed.
         self.post
             .write_uniform(&self.gpu.queue, &self.grade, self.grade_seed);
@@ -2682,7 +2805,11 @@ impl Renderer {
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     // The soft smoke and the ambient occlusion read it after the pass; otherwise it is not kept.
-                    store: if self.smoke_drawn() || self.ao_active || self.haze_active {
+                    store: if self.smoke_drawn()
+                        || self.ao_active
+                        || self.haze_active
+                        || self.bloom_active
+                    {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -2980,6 +3107,30 @@ impl Renderer {
             stats.smoke_draw_calls += drawn.smoke_draw_calls;
             stats.smoke_instances += drawn.smoke_instances;
         }
+        // Bloom (WP11.11l): the glow of the effect buffer into its own target, blurred; the grade pass adds it.
+        // Its two stamps are always written, together when it is not recorded; the scene pass's time takes it out.
+        mark(encoder, 7);
+        if let (true, Some(bloom)) = (self.bloom_active, &self.bloom) {
+            let split = self.first_tracer;
+            stats.bloom_passes += bloom.record(
+                encoder,
+                &self.bind_group,
+                &self.effect_bind_group,
+                &[
+                    crate::bloom::EmissiveBatch {
+                        buffer: &self.effect_buffer,
+                        instances: 0..split,
+                        source: crate::bloom::Source::Particles,
+                    },
+                    crate::bloom::EmissiveBatch {
+                        buffer: &self.effect_buffer,
+                        instances: split..self.effect_count,
+                        source: crate::bloom::Source::Tracers,
+                    },
+                ],
+            );
+        }
+        mark(encoder, 8);
         mark(encoder, 2);
         self.post.record(encoder, color);
         mark(encoder, 3);
@@ -4062,7 +4213,7 @@ fn build_icon_pipeline(
 }
 
 /// An effect instance: world position with the side in pixels, premultiplied colour.
-const EFFECT_ATTRS: [wgpu::VertexAttribute; 2] =
+pub(crate) const EFFECT_ATTRS: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
 
 /// The particle pipeline: instance data only (the quad's corners come from the vertex index), premultiplied
@@ -4078,7 +4229,8 @@ fn build_effect_pipeline(
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("effect.wgsl"),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+        // The shader also has the bloom's entry points, which read the scene's depth (the token's type).
+        source: wgpu::ShaderSource::Wgsl(crate::ao::shader_source(wgsl, samples > 1).into()),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("effect pipeline"),

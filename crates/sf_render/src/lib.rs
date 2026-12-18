@@ -48,6 +48,7 @@
 
 pub mod anim;
 pub mod ao;
+pub mod bloom;
 pub mod camera;
 pub mod cell_overlay;
 pub mod composite;

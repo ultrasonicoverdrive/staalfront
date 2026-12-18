@@ -283,3 +283,64 @@ fn the_shipped_haze_colours_are_pinned_and_range_checked() {
             .is_err()
     );
 }
+
+#[test]
+fn the_shipped_bloom_of_every_light_is_pinned_and_range_checked() {
+    let look = LightLook::embedded();
+    let b = |n: &str| look.preset(n).unwrap().bloom;
+    assert_eq!(
+        b("neutral"),
+        BloomLight {
+            strength: 0.8,
+            gain: 2.5
+        }
+    );
+    assert_eq!(
+        b("day"),
+        BloomLight {
+            strength: 0.8,
+            gain: 2.5
+        }
+    );
+    assert_eq!(
+        b("overcast"),
+        BloomLight {
+            strength: 0.6,
+            gain: 2.5
+        }
+    );
+    assert_eq!(
+        b("dusk"),
+        BloomLight {
+            strength: 1.0,
+            gain: 3.0
+        }
+    );
+    let good = EMBEDDED_LIGHT_LOOK;
+    for (from, to, words) in [
+        (
+            "bloom: (strength: 1.0, gain: 3.0)",
+            "bloom: (strength: 2.5, gain: 3.0)",
+            "bloom.strength",
+        ),
+        (
+            "bloom: (strength: 1.0, gain: 3.0)",
+            "bloom: (strength: 1.0, gain: 9.0)",
+            "bloom.gain",
+        ),
+        (
+            "bloom: (strength: 1.0, gain: 3.0)",
+            "bloom: (strength: -0.1, gain: 3.0)",
+            "bloom.strength",
+        ),
+    ] {
+        assert!(good.contains(from), "{from}");
+        let e = LightLook::parse(&good.replacen(from, to, 1)).unwrap_err();
+        assert!(e.contains("preset \"dusk\"") && e.contains(words), "{e}");
+    }
+    // A preset without the bloom is refused (the field is not optional).
+    assert!(
+        LightLook::parse(&good.replacen("bloom: (strength: 1.0", "bloomy: (strength: 1.0", 1))
+            .is_err()
+    );
+}

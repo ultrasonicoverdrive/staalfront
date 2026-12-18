@@ -101,6 +101,8 @@ pub struct PostUniform {
     /// 0 = copy the scene as it is (the neutral look), 1 = graded.
     pub mode: u32,
     pub lut_size: f32,
+    /// The bloom's strength in the first lane (WP11.11l), 0 in the rest: 0 adds nothing and reads nothing.
+    pub bloom: [f32; 4],
 }
 
 impl PostUniform {
@@ -114,6 +116,7 @@ impl PostUniform {
             size: [size.0 as f32, size.1 as f32],
             mode: u32::from(!look.is_neutral()),
             lut_size: LUT_SIZE as f32,
+            bloom: [0.0; 4],
         }
     }
 }
@@ -134,6 +137,12 @@ pub struct PostPass {
     generation: u32,
     /// The look the LUT holds (`None` = nothing baked yet).
     baked: Option<GradeParams>,
+    /// The blurred glow the pass adds (WP11.11l): the bloom's result, or a 1 x 1 black texel before there is one.
+    bloom_view: wgpu::TextureView,
+    /// The black texel for the time without a bloom.
+    no_bloom: wgpu::TextureView,
+    /// The strength it is added with; 0 = the pass does not read it.
+    bloom_strength: f32,
 }
 
 impl PostPass {
@@ -180,6 +189,16 @@ impl PostPass {
                     binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
             ],
@@ -248,7 +267,32 @@ impl PostPass {
             ..Default::default()
         });
         let (hdr, hdr_view) = hdr_texture(device, size);
-        let bind_group = bind_group(device, &layout, &uniform, &hdr_view, &lut_view, &sampler);
+        // Textures start zeroed: one black texel.
+        let no_bloom = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("no bloom"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: crate::bloom::FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = bind_group(
+            device,
+            &layout,
+            &uniform,
+            &hdr_view,
+            &lut_view,
+            &sampler,
+            &no_bloom,
+        );
         Self {
             pipeline,
             layout,
@@ -262,6 +306,9 @@ impl PostPass {
             size,
             generation: 1,
             baked: None,
+            bloom_view: no_bloom.clone(),
+            no_bloom,
+            bloom_strength: 0.0,
         }
     }
 
@@ -280,8 +327,35 @@ impl PostPass {
             &self.hdr_view,
             &self.lut_view,
             &self.sampler,
+            &self.bloom_view,
         );
         self.generation += 1;
+    }
+
+    /// Add `view` (the bloom's result) with `strength` from the next frame on, or nothing (`None`: the black texel
+    /// again, strength 0). Binds the view, so call it again whenever the bloom made new targets.
+    pub fn set_bloom(
+        &mut self,
+        device: &wgpu::Device,
+        view: Option<&wgpu::TextureView>,
+        strength: f32,
+    ) {
+        self.bloom_view = view.unwrap_or(&self.no_bloom).clone();
+        self.bind_group = bind_group(
+            device,
+            &self.layout,
+            &self.uniform,
+            &self.hdr_view,
+            &self.lut_view,
+            &self.sampler,
+            &self.bloom_view,
+        );
+        self.bloom_strength = strength;
+    }
+
+    /// The strength of this frame's bloom: 0 for a frame without glow (the pass then reads nothing of it).
+    pub fn set_bloom_strength(&mut self, strength: f32) {
+        self.bloom_strength = strength;
     }
 
     /// Size of the HDR target in pixels.
@@ -351,11 +425,9 @@ impl PostPass {
 
     /// The uniform of this frame: the look's per-pixel numbers and the grain seed.
     pub fn write_uniform(&self, queue: &wgpu::Queue, look: &GradeParams, seed: u32) {
-        queue.write_buffer(
-            &self.uniform,
-            0,
-            bytemuck::bytes_of(&PostUniform::new(look, self.size, seed)),
-        );
+        let mut uniform = PostUniform::new(look, self.size, seed);
+        uniform.bloom[0] = self.bloom_strength;
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
     }
 
     /// Record the pass: the HDR target graded into `color` (every pixel is written).
@@ -413,6 +485,7 @@ fn bind_group(
     hdr: &wgpu::TextureView,
     lut: &wgpu::TextureView,
     sampler: &wgpu::Sampler,
+    bloom: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("post bind group"),
@@ -433,6 +506,10 @@ fn bind_group(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(bloom),
             },
         ],
     })
@@ -498,8 +575,8 @@ mod tests {
     }
 
     #[test]
-    fn the_uniform_is_32_bytes_and_the_neutral_look_copies() {
-        assert_eq!(std::mem::size_of::<PostUniform>(), 32);
+    fn the_uniform_is_48_bytes_and_the_neutral_look_copies() {
+        assert_eq!(std::mem::size_of::<PostUniform>(), 48);
         let looks = GradeLook::embedded();
         assert_eq!(
             PostUniform::new(looks.preset("neutral").unwrap(), (64, 32), 7).mode,
@@ -509,5 +586,7 @@ mod tests {
         assert_eq!((u.mode, u.seed, u.size), (1, 7, [64.0, 32.0]));
         assert_eq!((u.vignette, u.vignette_start, u.grain), (0.15, 0.5, 0.025));
         assert_eq!(u.lut_size, 33.0);
+        // No bloom unless the renderer says so (WP11.11l).
+        assert_eq!(u.bloom, [0.0; 4]);
     }
 }

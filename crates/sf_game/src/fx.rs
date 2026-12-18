@@ -421,6 +421,16 @@ impl FxPlayer {
         self.soft.is_some()
     }
 
+    /// The particles and tracer dots of the last [`frame`](Self::frame) and the index of the first tracer dot (the
+    /// instances before it are particles): what the renderer takes.
+    pub fn instances_and_first_tracer(&self) -> (&[EffectInstance], usize) {
+        let first = self
+            .instances
+            .len()
+            .saturating_sub(self.counters.tracer_dots as usize);
+        (&self.instances, first)
+    }
+
     /// The soft puffs of the last [`frame`](Self::frame); empty while the smoke is flat.
     pub fn puffs(&self) -> &[SmokeInstance] {
         &self.puffs

@@ -22,12 +22,16 @@ struct Post {
     mode: u32,
     // Number of LUT nodes per axis, as a float.
     lut_size: f32,
+    // The bloom (WP11.11l): its strength in x (0 = nothing is added and the bloom texture is not read), 0 in the rest.
+    bloom: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> post: Post;
 @group(0) @binding(1) var hdr: texture_2d<f32>;
 @group(0) @binding(2) var lut: texture_3d<f32>;
 @group(0) @binding(3) var lut_sampler: sampler;
+// The blurred glow (sf_render::bloom, a quarter of the screen's size), or a 1 x 1 black texel while the bloom is off.
+@group(0) @binding(4) var bloom_tex: texture_2d<f32>;
 
 @vertex
 fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -72,7 +76,12 @@ fn grain_at(pixel: vec2<u32>) -> f32 {
 @fragment
 fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let pixel = vec2<u32>(frag.xy);
-    let scene = textureLoad(hdr, vec2<i32>(pixel), 0).rgb;
+    var scene = textureLoad(hdr, vec2<i32>(pixel), 0).rgb;
+    if post.bloom.x > 0.0 {
+        // Light that spills round what glows, added in linear light before the clamp and the LUT (WP11.11l).
+        let at = (vec2<f32>(pixel) + vec2<f32>(0.5)) / post.size;
+        scene = scene + textureSampleLevel(bloom_tex, lut_sampler, at, 0.0).rgb * post.bloom.x;
+    }
     if post.mode == 0u {
         return vec4<f32>(scene, 1.0);
     }

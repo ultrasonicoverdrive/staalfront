@@ -89,6 +89,7 @@ sf_bridge	silo	fast	-	-
 sf_bridge	vision	fast	-	-
 sf_ai	fence	fast	-	-
 sf_render	ao_gpu	gpu	-	-
+sf_render	bloom_gpu	gpu	-	-
 sf_render	bridge_look_pictures	gpu	-	-
 sf_render	camera_screenshot	gpu	-	-
 sf_render	concept_views	gpu	-	-
@@ -102,6 +103,7 @@ sf_render	glb_color0	fast	-	-
 sf_render	glb_screenshot	gpu	-	-
 sf_render	glb_texture	gpu	-	-
 sf_render	grade_gpu	gpu	-	-
+sf_render	haze_gpu	gpu	-	-
 sf_render	icon_atlas_screenshot	gpu	-	-
 sf_render	icons_screenshot	gpu	timing	-
 sf_render	instancing_screenshot	gpu	-	-

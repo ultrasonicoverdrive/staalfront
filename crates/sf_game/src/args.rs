@@ -136,6 +136,9 @@ pub struct Options {
     /// `--haze on|off`: the distance haze (WP11.11k), on unless `off` is given (`haze_look.ron`, `enabled`, is the
     /// switch of the file); off draws the picture of before, bit for bit.
     pub haze: bool,
+    /// `--bloom on|off`: the bloom round glowing things (WP11.11l), on unless `off` is given (`bloom_look.ron`,
+    /// `enabled`, is the switch of the file); off draws the picture of before, bit for bit.
+    pub bloom: bool,
     /// `--gear on|off`: the running gear of vehicles whose models carry gear data (WP11.11o), on
     /// unless `off` is given (`vehicle_look.ron`, `gear.enabled`, is the switch of the file).
     pub gear: bool,
@@ -277,6 +280,7 @@ impl Options {
             ao: true,
             ao_debug: false,
             haze: true,
+            bloom: true,
             gear: true,
             decals: true,
             decals_full: false,
@@ -499,6 +503,12 @@ impl Options {
                     Some("on") => o.haze = true,
                     Some("off") => o.haze = false,
                     Some(v) => o.warnings.push(format!("--haze {v}: expected on or off")),
+                    None => {}
+                },
+                "--bloom" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.bloom = true,
+                    Some("off") => o.bloom = false,
+                    Some(v) => o.warnings.push(format!("--bloom {v}: expected on or off")),
                     None => {}
                 },
                 "--ao-debug" => o.ao_debug = true,
@@ -768,6 +778,15 @@ mod tests {
         assert!(parse(Preset::Game, "--ao on").ao);
         let o = parse(Preset::Game, "--ao maybe");
         assert!(o.ao && o.warnings.iter().any(|w| w.contains("--ao")));
+    }
+
+    #[test]
+    fn the_bloom_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").bloom);
+        assert!(!parse(Preset::Game, "--bloom off").bloom);
+        assert!(parse(Preset::Game, "--bloom on").bloom);
+        let o = parse(Preset::Game, "--bloom maybe");
+        assert!(o.bloom && o.warnings.iter().any(|w| w.contains("--bloom")));
     }
 
     #[test]

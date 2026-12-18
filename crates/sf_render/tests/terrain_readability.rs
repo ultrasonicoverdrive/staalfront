@@ -753,6 +753,9 @@ struct Haze {
     amount: f64,
     /// Linear RGB.
     colour: [f64; 3],
+    /// WP11.11l: linear light the bloom adds to every channel after the haze (the same to the unit and to the
+    /// ground behind it: a glow's halo is a veil over both); 0 = no bloom.
+    add: f64,
 }
 
 impl Haze {
@@ -761,7 +764,8 @@ impl Haze {
         let mut out = [0.0; 3];
         for i in 0..3 {
             let lin = srgb_to_lin(c[i].clamp(0.0, 1.0));
-            out[i] = lin_to_srgb(lin * (1.0 - self.amount) + self.colour[i] * self.amount);
+            out[i] =
+                lin_to_srgb(lin * (1.0 - self.amount) + self.colour[i] * self.amount + self.add);
         }
         out
     }
@@ -1165,6 +1169,7 @@ fn haze_cases(name: &str, amount: f32) -> Vec<(String, Haze)> {
                 Haze {
                     amount: f64::from(amount),
                     colour: rgb.map(f64::from),
+                    add: 0.0,
                 },
             )
         })
@@ -1264,6 +1269,90 @@ fn the_haze_a_light_takes_before_a_limit_is_missed() {
     }
 }
 
+// WP11.11l: the same limits with the bloom's halo over the haze.
+//
+// The bloom adds light, equal for a unit and the ground behind it, round a glow source (`docs/rules/bloom_look.md`):
+// where no glow source is in reach it adds exactly 0 (`bloom_gpu.rs`), so a scene without glow keeps the margins
+// above. Near a glow the halo is a veil, and a veil lowers the dE between a unit and its ground like the haze does.
+// `HALO_BUDGET` is the halo (linear light, every channel, after the worst haze of the screen, no occlusion) that
+// every shipped light still holds the three limits under (measured: neutral 0.0072, day 0.00039, overcast 0.00059,
+// dusk 0.0086); `bloom_gpu.rs`'s `the_halo_beyond_its_reach_is_inside_the_readability_budget` holds the bloom to it
+// beyond 128 px from a glow. Under the occlusion's mean day and overcast have NO room left for a halo (0.0), the
+// haze has used it: a gap, see `docs/rules/bloom_look.md`.
+
+/// The halo the limits are measured under, linear light per channel.
+const HALO_BUDGET: f64 = 0.0003;
+
+/// Every shipped light with its grade keeps the three limits under the worst haze of the screen and the budget
+/// halo of the bloom (plain: under the occlusion's mean there is no room, see above). Prints the smallest margins.
+#[test]
+fn every_shipped_light_keeps_the_three_limits_under_the_haze_and_the_bloom_halo() {
+    let (amount, _) = worst_screen_haze();
+    let mut failing = Vec::new();
+    let mut smallest = (f64::MAX, String::new());
+    for (name, light, look) in shipped_pairs() {
+        for (tag, l) in [("plain", light)] {
+            for (case, mut haze) in haze_cases(&name, amount) {
+                haze.add = HALO_BUDGET;
+                let m = graded_margins_hazed(&l, &look, Some(haze));
+                print_margins(
+                    &format!("{case}/{tag}/haze {amount:.3}/halo {HALO_BUDGET}"),
+                    &m,
+                );
+                if m.body_de < smallest.0 {
+                    smallest = (m.body_de, format!("{case}/{tag}"));
+                }
+                if !m.failing.is_empty()
+                    || m.close_share > MAX_CLOSE_SHARE
+                    || m.stripe_de < MIN_STRIPE_DE
+                {
+                    failing.push(format!("{case}/{tag}: {:?}", m.failing));
+                }
+            }
+        }
+    }
+    println!(
+        "smallest body dE under haze and halo: {:.2} ({})",
+        smallest.0, smallest.1
+    );
+    assert!(failing.is_empty(), "{failing:#?}");
+}
+
+/// How much halo each shipped light takes after the worst haze before a limit is missed (bisection on the halo,
+/// plain and under the occlusion's mean). Run by hand with
+/// `cargo test -p sf_render --test terrain_readability the_halo_a_light_takes -- --ignored --nocapture`.
+#[test]
+#[ignore = "a measurement, minutes in a debug build; the numbers are in docs/rules/bloom_look.md"]
+fn the_halo_a_light_takes_before_a_limit_is_missed() {
+    let (amount, _) = worst_screen_haze();
+    for (name, light, look) in shipped_pairs() {
+        for (tag, l) in [
+            ("plain", light),
+            ("ao 0.966", dimmed(&light, AO_MEASURED_MEAN)),
+        ] {
+            let mut allowed = f64::MAX;
+            for (case, haze) in haze_cases(&name, amount) {
+                let (mut lo, mut hi) = (0.0_f64, 0.05_f64);
+                for _ in 0..8 {
+                    let mid = (lo + hi) * 0.5;
+                    let m = graded_margins_hazed(&l, &look, Some(Haze { add: mid, ..haze }));
+                    let ok = m.failing.is_empty()
+                        && m.close_share <= MAX_CLOSE_SHARE
+                        && m.stripe_de >= MIN_STRIPE_DE;
+                    if ok {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                println!("{case:20} {tag:8}: limits hold up to a halo of {lo:.5}");
+                allowed = allowed.min(lo);
+            }
+            println!("{name:9} {tag:8}: {allowed:.5}");
+        }
+    }
+}
+
 /// A probe for choosing haze colours: `SF_HAZE_PROBE="day:0.02:0.14,0.16,0.19;dusk:..."` (preset, amount, linear
 /// colour), printing the margins plain and under the occlusion's measured mean. Run by hand.
 #[test]
@@ -1278,6 +1367,7 @@ fn probe_a_haze() {
         let haze = Haze {
             amount: parts[1].parse().unwrap(),
             colour: [colour[0], colour[1], colour[2]],
+            add: parts.get(3).map_or(0.0, |v| v.parse().unwrap()),
         };
         let (_, light, look) = shipped_pairs()
             .into_iter()

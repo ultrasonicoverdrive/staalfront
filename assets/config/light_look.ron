@@ -27,6 +27,10 @@
 // light of the scene before the grade: `colour` away from the sun, `sun_tint` where the camera looks towards
 // it (0..2 each). The shape of the haze (how far, how thick) is haze_look.ron.
 //
+// bloom (WP11.11l, docs/rules/bloom_look.md): how strong the bloom is in this light: `gain` (0..8) times the
+// glow that is drawn into the bloom target, `strength` (0..2) times the blurred result that is added to
+// the picture. The shape of the bloom (levels, scatter, shares) is bloom_look.ron.
+//
 // `neutral` is today's light before the hemisphere (the renderer's default, pinned by a test).
 // A mission names its preset with `light: Some("...")` in its file; without one `active` is used.
 (
@@ -54,6 +58,7 @@
             ),
             shadow: (strength: 0.6, softness: 1.0),
             haze: (colour: (0.12, 0.14, 0.18), sun_tint: (0.20, 0.18, 0.15)),
+            bloom: (strength: 0.8, gain: 2.5),
         ),
         (
             name: "day",
@@ -68,6 +73,7 @@
             ),
             shadow: (strength: 0.6, softness: 1.0),
             haze: (colour: (0.12, 0.14, 0.18), sun_tint: (0.16, 0.14, 0.12)),
+            bloom: (strength: 0.8, gain: 2.5),
         ),
         (
             name: "overcast",
@@ -82,6 +88,7 @@
             ),
             shadow: (strength: 0.35, softness: 3.0),
             haze: (colour: (0.14, 0.15, 0.17), sun_tint: (0.17, 0.17, 0.17)),
+            bloom: (strength: 0.6, gain: 2.5),
         ),
         (
             name: "dusk",
@@ -96,6 +103,7 @@
             ),
             shadow: (strength: 0.6, softness: 1.5),
             haze: (colour: (0.09, 0.09, 0.13), sun_tint: (0.22, 0.13, 0.08)),
+            bloom: (strength: 1.0, gain: 3.0),
         ),
     ],
 )
