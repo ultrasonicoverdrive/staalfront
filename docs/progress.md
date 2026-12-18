@@ -5072,6 +5072,15 @@ Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability w
   16 stripe misses at dusk pinned by value (`DUST_MISSES`); a fill budget (`dust.max_fill_screens` 1.0) took the close
   dust from 1.25 / 0.77 ms (worst / typical, GTX 1650) to 0.05 / 0.09 ms (`gpu::dust_cost`). Details: `docs/rules/dust.md`.
 
+### WP11.11t note: engine fixes after the sweep of #259 (18-12-2026)
+
+Status: in review (stacked on WP11.11p). Step 5 of the engine stack's fix plan only.
+* **Structures are hazed in the game** (owner decision 1): the instancer puts structures and objects without a contact
+  shadow at the head of each mesh list, the renderer draws them with the mask's static value. Rules and tests:
+  `docs/rules/haze_look.md`.
+* **Not done** (steps 6-10 of the plan): islands under the occlusion / after `set_msaa` and resize, the cutout test, the
+  readability tiers behind the silhouette and making them hold, the haze cost against the parent, the decal cut-off.
+
 ### WP0.13 note (18-12-2026, join sync)
 
 * **Main into the join.** `origin/main` (#249 campaign format, #261-#264 doc fixes) merged into `join/look-v2`

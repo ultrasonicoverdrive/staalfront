@@ -211,6 +211,14 @@ mean: off 4.65, 4.65, 4.60; on 4.90, 4.90, 4.93 ms. Draw calls 44 off, 45 on (th
 The cost of the second target while the haze is **off** (the target is there but neither resolved nor stored) was not measured against
 the parent branch (gap).
 
+## Pictures of WP11.11t
+
+`docs/screenshots/wp11.11t/base_day_haze_{on,off}_zoom0.35_tick102.jpg`: `sf_game --sandbox --fight --light day --haze on|off --shots
+DIR --shots-zooms 0.35 --shots-tick 40 --focus 560,500`, release, GTX 1650, the same tick (102). In the far third the yellow pads, the
+derrick and the grey buildings are paler with the haze on, like the ground round them (structures are hazed); a unit there keeps a
+darker, unhazed patch of ground round it (its island), which reads as a dark blot at this zoom (the tiers of step 7 / 8 of the fix plan,
+not done in this branch).
+
 ## Gaps
 
 * WP11.11k-2: islands come from the contact shadows: a unit without one (`ShadowClass::None`, or `shadow_look.ron` `enabled: false`) has
