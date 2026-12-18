@@ -78,10 +78,14 @@ pub struct Crater {
 }
 
 /// The ring of scorch marks and craters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Marks {
     pub capacity: u32,
+    /// WP11.11t: the zoom (0 nearest, 1 farthest) past which no mark is drawn, `0.0..=1.0`; 1 = never cut.
+    pub far_at: f32,
+    /// The zooms before `far_at` over which a mark's opacity falls to nothing, `0.01..=1.0`.
+    pub fade_band: f32,
 }
 
 /// The tracks of vehicles.
@@ -96,6 +100,10 @@ pub struct Tracks {
     pub lifetime_s: f32,
     pub fade_s: f32,
     pub max_gap_m: f32,
+    /// WP11.11t: the zoom (0 nearest, 1 farthest) past which no track piece is drawn, `0.0..=1.0`; 1 = never cut.
+    pub far_at: f32,
+    /// The zooms before `far_at` over which a piece's opacity falls to nothing, `0.01..=1.0`.
+    pub fade_band: f32,
 }
 
 /// The ground decals: on or off, the atlas, and the rules per kind.
@@ -160,6 +168,8 @@ impl DecalLook {
         range("crater.lifetime_s", c.lifetime_s, 1.0, 3600.0)?;
         range("crater.fade_s", c.fade_s, 0.0, c.lifetime_s)?;
         count("marks.capacity", look.marks.capacity, 1, MAX_RING)?;
+        range("marks.far_at", look.marks.far_at, 0.0, 1.0)?;
+        range("marks.fade_band", look.marks.fade_band, 0.01, 1.0)?;
         let t = look.tracks;
         count("tracks.capacity", t.capacity, 1, MAX_RING)?;
         range("tracks.segment_m", t.segment_m, 0.25, 8.0)?;
@@ -168,6 +178,8 @@ impl DecalLook {
         range("tracks.lifetime_s", t.lifetime_s, 1.0, 3600.0)?;
         range("tracks.fade_s", t.fade_s, 0.0, t.lifetime_s)?;
         range("tracks.max_gap_m", t.max_gap_m, t.segment_m, 64.0)?;
+        range("tracks.far_at", t.far_at, 0.0, 1.0)?;
+        range("tracks.fade_band", t.fade_band, 0.01, 1.0)?;
         Ok(look)
     }
 
@@ -233,7 +245,14 @@ mod tests {
                 fade_s: 40.0
             }
         );
-        assert_eq!(look.marks, Marks { capacity: 256 });
+        assert_eq!(
+            look.marks,
+            Marks {
+                capacity: 256,
+                far_at: 0.8,
+                fade_band: 0.15
+            }
+        );
         assert_eq!(
             look.tracks,
             Tracks {
@@ -243,7 +262,9 @@ mod tests {
                 opacity: 0.80,
                 lifetime_s: 45.0,
                 fade_s: 20.0,
-                max_gap_m: 6.0
+                max_gap_m: 6.0,
+                far_at: 0.6,
+                fade_band: 0.15
             }
         );
     }

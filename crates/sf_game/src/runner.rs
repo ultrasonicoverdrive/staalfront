@@ -3140,6 +3140,8 @@ impl Runner {
         }
         self.fill_decals_for_bench(clock);
         let frustum = sf_render::frustum::Frustum::from_view_proj(self.camera.view_proj());
+        // WP11.11t: tracks and marks are cut by the zoom (`decal_look.ron` `far_at`).
+        self.decals.book_mut().set_zoom(self.camera.zoom() as f32);
         let looks = &self.looks;
         let instances = self.decals.frame(
             &self.snap,
