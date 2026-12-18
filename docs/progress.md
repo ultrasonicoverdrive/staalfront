@@ -4988,3 +4988,16 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   bridge photo stays on (70, 34, 26)); duplicate rows and notes from conflict resolutions removed; the force-fire
   reach (range plus edge, no contact term) is written in `weapons.md` and on `reach_to`; a `GearBook` test pins
   that the published phase carries the new unit's generation on a reused slot.
+
+### WP0.11 note (18-12-2026)
+
+* **Build and CI speed.** Root `Cargo.toml`: `[profile.dev] debug = "line-tables-only"` and
+  `[profile.dev.package."*"] opt-level = 2, debug = false` (builders pass no `--config` flags any more).
+  Cold `cargo test -p sf_game --tests --no-run` on the laptop: 768 s and 18.6 GB target dir before, 709 s and
+  4.7 GB after (one run each, laptop shared with other builders). CI: cache key holds the root `Cargo.toml`,
+  only pushes save caches, Windows links with `rust-lld.exe` (to be confirmed by the first Windows run).
+* **`SF_TEST_GPU=hardware`** (local opt-in, docs/conventions.md §10): measured on the GTX 1650, the 62 sf_game
+  GPU test targets ran 305 s instead of 1069 s on WARP (-71 %), 73 passed both ways, no hardware-only
+  failure, peak VRAM 428 MiB. Not adopted as the default; that is the owner's decision.
+* `scripts/cargo-slot.sh` and `pick_tests.py --run` set `SF_ASSETS` to the worktree's `assets/`: the slot target
+  dir is outside the worktree, so 132 sf_game tests could not find their assets before.
