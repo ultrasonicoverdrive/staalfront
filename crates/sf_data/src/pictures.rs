@@ -10,9 +10,10 @@
 //! A picture is stale when its inputs changed after it was made: the model file, an image the model
 //! names, the recipe or the light preset the recipe names. [`stale_pictures`] says which; the asset
 //! check fails on any, and the fix is one command (`cargo run -p sf_icon_gen -- --pictures`). The
-//! check compares inputs, never the picture bytes: the GPU adapters do not draw byte-equal pictures
-//! (measured in WP11.17h, see the pipeline page), so a byte compare would fail on every machine that
-//! did not make them.
+//! check compares inputs, never a fresh drawing: the GPU adapters do not draw byte-equal pictures
+//! (measured in WP11.17h, see the pipeline page), so a compare with a new render would fail on every
+//! machine that did not make them. It does compare each file's bytes with the hash the generator
+//! wrote ([`Entry::pngs`]), and flags files no entry names ([`orphans`]).
 //!
 //! ```
 //! use sf_data::pictures::{Manifest, Recipe};
@@ -99,6 +100,13 @@ pub struct Recipe {
     /// thigh, standing on the picture's lower edge, no ground shadow): a whole figure is a thin
     /// sliver in a wide well and the kinds cannot be told apart. 100 = the whole figure.
     pub infantry_top_pct: u8,
+    /// Infantry roles shown whole all the same (with their ground shadow): a crew whose weapon
+    /// stands beside it on the ground (the heavy gun team), which the cut would take away.
+    pub whole: Vec<String>,
+    /// The side of the role's strategic icon (`icon` in `unit_defs.ron`, `assets/icons/<icon>.png`)
+    /// baked into the bottom-left corner of every infantry picture, percent of the picture's height;
+    /// 0 = none. Rifleman, scout and engineer models look alike at tile size; their signs do not.
+    pub glyph_pct: u8,
     /// The team colour the picture is drawn with (sRGB, a muted neutral); the game tints the team
     /// area with the player's colour through the mask.
     pub team_neutral: (u8, u8, u8),
@@ -165,6 +173,15 @@ impl Recipe {
                 r.infantry_top_pct
             ));
         }
+        let mut whole = r.whole.clone();
+        whole.sort_unstable();
+        whole.dedup();
+        if whole.len() != r.whole.len() || whole.iter().any(String::is_empty) {
+            return Err("whole: role ids, each once".into());
+        }
+        if r.glyph_pct > 50 {
+            return Err(format!("glyph_pct {} is above 50", r.glyph_pct));
+        }
         if r.saturation_pct > 100 {
             return Err(format!("saturation_pct {} is above 100", r.saturation_pct));
         }
@@ -195,6 +212,26 @@ impl Recipe {
     pub fn tile_size(&self) -> (u16, u16) {
         self.sizes[0]
     }
+
+    /// How much of the model's height a picture of `role` (of `category`) keeps, percent: an infantry
+    /// role not listed in [`Recipe::whole`] keeps [`Recipe::infantry_top_pct`], everything else 100.
+    /// Part of the input hash, so a role that changes category or joins `whole` goes stale.
+    pub fn crop_pct(&self, role: &str, category: Category) -> u8 {
+        if category == Category::Infantry && !self.whole.iter().any(|w| w == role) {
+            self.infantry_top_pct
+        } else {
+            100
+        }
+    }
+
+    /// The strategic icon baked into the picture of `w`, relative to `assets/`: an infantry role's
+    /// own icon when [`Recipe::glyph_pct`] is above 0. Its bytes are part of the input hash.
+    pub fn glyph(&self, w: &Wanted) -> Option<String> {
+        if self.glyph_pct == 0 || w.category != Category::Infantry {
+            return None;
+        }
+        w.icon.as_ref().map(|i| format!("icons/{i}.png"))
+    }
 }
 
 /// One picture that was made.
@@ -211,6 +248,9 @@ pub struct Entry {
     pub file: String,
     /// [`input_hash`] of the inputs it was made from, 16 lower-case hex digits.
     pub inputs: String,
+    /// [`file_hash`] of each file as the generator wrote it, in the recipe's order of sizes: a file
+    /// changed after it was made (an edit by hand, a copy over it) is found.
+    pub pngs: Vec<String>,
 }
 
 impl Entry {
@@ -261,6 +301,14 @@ impl Manifest {
                     e.role, e.inputs
                 ));
             }
+            let hex = |h: &str| {
+                h.len() == 16
+                    && h.bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            };
+            if !e.pngs.iter().all(|h| hex(h)) {
+                return Err(format!("{}: a png hash is not 16 hex digits", e.role));
+            }
             keys.push((e.role.clone(), e.faction));
             stems.push(e.file.clone());
         }
@@ -300,6 +348,8 @@ pub struct Wanted {
     pub file: String,
     /// The role's category (infantry is framed closer, [`Recipe::infantry_top_pct`]).
     pub category: Category,
+    /// The role's strategic icon (`icon` in `unit_defs.ron`), if it names one.
+    pub icon: Option<String>,
 }
 
 /// Every picture the definitions ask for, sorted by role and faction: each priced role, for each of
@@ -322,6 +372,7 @@ pub fn wanted(defs: &UnitDefs) -> Vec<Wanted> {
                     model: rel.clone(),
                     file: format!("{}_{}", d.id, faction_word(faction)),
                     category: d.category,
+                    icon: d.icon.clone(),
                 });
             }
         }
@@ -373,12 +424,14 @@ pub fn glb_image_uris(glb: &[u8]) -> Vec<String> {
 }
 
 /// The hash of everything a picture is made from: the recipe text (line ends as `\n`), the light the
-/// recipe names (its numbers, as text), the model's path and bytes, and each image it names (name and
-/// bytes, in the order the model names them). 64-bit FNV-1a; every part is preceded by its length,
-/// so no two different inputs run together into the same stream.
+/// recipe names (its numbers, as text), the crop the role gets ([`Recipe::crop_pct`], which depends on
+/// the role's category in the definitions), the model's path and bytes, and each image it names (name
+/// and bytes, in the order the model names them). 64-bit FNV-1a; every part is preceded by its
+/// length, so no two different inputs run together into the same stream.
 pub fn input_hash(
     recipe: &str,
     light: &str,
+    crop_pct: u8,
     model: &str,
     glb: &[u8],
     images: &[(String, Vec<u8>)],
@@ -390,6 +443,7 @@ pub fn input_hash(
     };
     part(recipe.replace("\r\n", "\n").as_bytes());
     part(light.as_bytes());
+    part(&[crop_pct]);
     part(model.as_bytes());
     part(glb);
     for (name, bytes) in images {
@@ -412,12 +466,16 @@ pub fn light_text(recipe: &Recipe, lights: &LightLook) -> Result<String, String>
         })
 }
 
-/// [`input_hash`] of the files on disk under `assets` for the model `model` (relative to `assets`).
+/// [`input_hash`] of the files on disk under `assets` for the model `model` (relative to `assets`),
+/// cropped to `crop_pct`, with the glyph file `glyph` (relative to `assets`, [`Recipe::glyph`]) as
+/// one more image after the model's own.
 pub fn input_hash_on_disk(
     assets: &Path,
     recipe_text: &str,
     light: &str,
+    crop_pct: u8,
     model: &str,
+    glyph: Option<&str>,
 ) -> Result<u64, String> {
     let path = assets.join(model);
     let glb = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -428,7 +486,52 @@ pub fn input_hash_on_disk(
         let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
         images.push((uri, bytes));
     }
-    Ok(input_hash(recipe_text, light, model, &glb, &images))
+    if let Some(g) = glyph {
+        let p = assets.join(g);
+        let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        images.push((format!("glyph:{g}"), bytes));
+    }
+    Ok(input_hash(
+        recipe_text,
+        light,
+        crop_pct,
+        model,
+        &glb,
+        &images,
+    ))
+}
+
+/// The 64-bit FNV-1a of a file's bytes, as [`Entry::pngs`] holds it.
+pub fn file_hash(bytes: &[u8]) -> u64 {
+    let mut h = Fnv1a64::new();
+    h.write_bytes(bytes);
+    h.finish()
+}
+
+/// What lies in the pictures' folder `dir` that does not belong there: every file except the recipe,
+/// the manifest and the files of the manifest's entries at the recipe's sizes, one line each, sorted.
+/// A picture left behind by a removed role or a dropped size is found.
+pub fn orphans(dir: &Path, manifest: &Manifest, recipe: &Recipe) -> Vec<String> {
+    let mut known = vec!["recipe.ron".to_owned(), "pictures.ron".to_owned()];
+    for e in &manifest.pictures {
+        known.extend(recipe.sizes.iter().map(|&s| e.file_of(s)));
+    }
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = read
+        .filter_map(Result::ok)
+        .map(|f| f.file_name().to_string_lossy().into_owned())
+        .filter(|name| !known.contains(name))
+        .map(|name| {
+            format!(
+                "{}: a file no picture of pictures.ron is",
+                dir.join(name).display()
+            )
+        })
+        .collect();
+    out.sort();
+    out
 }
 
 /// The hash as the manifest writes it.
@@ -439,8 +542,9 @@ pub fn hash_text(hash: u64) -> String {
 /// What is wrong with the committed pictures under `assets`, one line each; empty when they are all
 /// there and fresh. Checked: every [`wanted`] picture has an entry with the same model and file stem;
 /// no entry is for a picture that is not wanted; every entry's inputs hash is that of the files now;
-/// every size of the recipe exists as a file. The pixels are not opened here (the asset check and
-/// the tests of `sf_icon_gen` measure them).
+/// every size of the recipe exists as a file whose bytes are those the generator wrote
+/// ([`Entry::pngs`]); no other file lies in the folder ([`orphans`]). The pixels are not decoded here
+/// (the asset check and the tests of `sf_icon_gen` measure them).
 pub fn stale_pictures(
     assets: &Path,
     defs: &UnitDefs,
@@ -472,17 +576,26 @@ pub fn stale_pictures(
         }
     }
     for e in &manifest.pictures {
-        if !wanted
+        let Some(w) = wanted
             .iter()
-            .any(|w| w.role == e.role && w.faction == e.faction)
-        {
+            .find(|w| w.role == e.role && w.faction == e.faction)
+        else {
             problems.push(format!(
                 "{} {:?}: a picture no priced role with a model asks for",
                 e.role, e.faction
             ));
             continue;
-        }
-        match input_hash_on_disk(assets, recipe_text, &light, &e.model) {
+        };
+        let crop = recipe.crop_pct(&w.role, w.category);
+        let glyph = recipe.glyph(w);
+        match input_hash_on_disk(
+            assets,
+            recipe_text,
+            &light,
+            crop,
+            &e.model,
+            glyph.as_deref(),
+        ) {
             Ok(h) if hash_text(h) == e.inputs => {}
             Ok(h) => problems.push(format!(
                 "{} {:?}: stale (made from inputs {}, they are {} now)",
@@ -493,13 +606,33 @@ pub fn stale_pictures(
             )),
             Err(err) => problems.push(format!("{} {:?}: {err}", e.role, e.faction)),
         }
-        for &size in &recipe.sizes {
+        if e.pngs.len() != recipe.sizes.len() {
+            problems.push(format!(
+                "{} {:?}: {} png hashes for {} sizes",
+                e.role,
+                e.faction,
+                e.pngs.len(),
+                recipe.sizes.len()
+            ));
+        }
+        for (i, &size) in recipe.sizes.iter().enumerate() {
             let p = assets.join(PICTURE_DIR).join(e.file_of(size));
-            if !p.is_file() {
-                problems.push(format!("{}: missing", p.display()));
+            match std::fs::read(&p) {
+                Err(_) => problems.push(format!("{}: missing", p.display())),
+                Ok(bytes) => {
+                    let h = hash_text(file_hash(&bytes));
+                    if e.pngs.get(i).is_some_and(|want| *want != h) {
+                        problems.push(format!(
+                            "{}: changed after it was made (bytes {h}, written {})",
+                            p.display(),
+                            e.pngs[i]
+                        ));
+                    }
+                }
             }
         }
     }
+    problems.extend(orphans(&assets.join(PICTURE_DIR), manifest, &recipe));
     problems
 }
 

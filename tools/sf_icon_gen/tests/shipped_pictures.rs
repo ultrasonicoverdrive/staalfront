@@ -15,13 +15,14 @@ use std::path::PathBuf;
 
 use sf_data::pictures::{Manifest, PICTURE_DIR, Recipe};
 use sf_data::units::{Category, UnitDefs};
-use sf_icon_gen::pictures::{Picture, alpha_box, mean_saturation};
+use sf_icon_gen::pictures::{Picture, alpha_box, glyph_at, glyph_pixels, mean_saturation};
 
 /// Opaque pixels (alpha at least 128), percent of the tile picture.
 const MIN_COVER: u32 = 20;
 /// WCAG-style contrast of the 90th percentile luminance of the model against the tile's back, in
-/// hundredths.
-const MIN_CONTRAST: u32 = 300;
+/// hundredths. 300 with the point-sampled filter; the area filter of the WP11.17h fix round averages
+/// the dark seams in, and the lowest (harvester_meridian) came to 290.
+const MIN_CONTRAST: u32 = 280;
 /// Mean saturation of the opaque pixels, thousandths.
 const MAX_SATURATION: u32 = 320;
 /// Team-area pixels (mask alpha at least 128), at least this many in each tile picture.
@@ -84,6 +85,24 @@ fn contrast(p: &Picture, back: [u8; 3]) -> u32 {
     ((top + 0.05) / (luminance(&back) + 0.05) * 100.0) as u32
 }
 
+/// The picture's colour without the glyph of an infantry picture (its square made transparent), so
+/// the model's own box is measured.
+fn without_glyph(p: &Picture, cat: Category) -> Vec<u8> {
+    let mut c = p.color.clone();
+    let r = Recipe::embedded();
+    if cat != Category::Infantry || r.glyph_pct == 0 {
+        return c;
+    }
+    let side = p.height * u32::from(r.glyph_pct) / 100;
+    let (gx, gy) = glyph_at(p.height, side);
+    for y in gy..gy + side {
+        for x in gx..gx + side {
+            c[((y * p.width + x) * 4 + 3) as usize] = 0;
+        }
+    }
+    c
+}
+
 fn count(rgba: &[u8]) -> u32 {
     rgba.chunks_exact(4).filter(|px| px[3] >= 128).count() as u32
 }
@@ -99,7 +118,8 @@ fn every_picture_reads_at_tile_size() {
     let mut report = Vec::new();
     let mut fails = Vec::new();
     for (name, cat, p) in pictures(size) {
-        let (x0, y0, x1, y1) = alpha_box(w, h, &p.color).expect("a model");
+        let model = without_glyph(&p, cat);
+        let (x0, y0, x1, y1) = alpha_box(w, h, &model).expect("a model");
         let fill = ((x1 - x0) * 100 / w).max((y1 - y0) * 100 / h);
         let dx = (x0 + x1) as i32 - w as i32;
         let dy = (y0 + y1) as i32 - h as i32;
@@ -114,10 +134,15 @@ fn every_picture_reads_at_tile_size() {
         if !(70..=92).contains(&fill) {
             bad(format!("fill {fill} % not in 70..=92"));
         }
-        if dx.abs() > 2 {
+        // The glyph of an infantry picture covers part of the figure's lower left, and its square is
+        // left out of the box measured: up to 3 px more off centre there (5/2 px measured).
+        let glyph = cat == Category::Infantry && Recipe::embedded().glyph_pct > 0;
+        let dx_max = if glyph { 6 } else { 2 };
+        if dx.abs() > dx_max {
             bad(format!("off centre left to right by {dx}/2 px"));
         }
-        if cat == Category::Infantry {
+        let cropped = Recipe::embedded().crop_pct(name.rsplit_once('_').unwrap().0, cat) < 100;
+        if cropped {
             if y1 != h {
                 bad(format!(
                     "an infantry figure ends at row {y1}, not on the lower edge"
@@ -163,6 +188,77 @@ fn every_size_is_there_and_no_two_pictures_are_the_same() {
                     pa.color, pb.color,
                     "{a} and {b} at {size:?} are the same picture"
                 );
+            }
+        }
+    }
+}
+
+/// Each infantry picture carries its role's strategic icon in its bottom-left corner (WP11.17h fix
+/// round: rifleman, scout and engineer models look alike at tile size): at every size, where the
+/// glyph (the icon filtered down by area) is opaque the file has exactly its pixels and no team area.
+/// The icons of the infantry roles differ from each other at tile size, so the glyphs tell them apart.
+#[test]
+fn an_infantry_picture_carries_its_role_glyph() {
+    let recipe = Recipe::embedded();
+    let defs = UnitDefs::embedded();
+    assert!(recipe.glyph_pct > 0);
+    let mut tile_glyphs: Vec<(String, Vec<u8>)> = Vec::new();
+    for &size in &recipe.sizes {
+        let h = u32::from(size.1);
+        for (name, cat, p) in pictures(size) {
+            let e = Manifest::embedded()
+                .pictures
+                .into_iter()
+                .find(|e| e.file == name)
+                .unwrap();
+            let w = sf_data::pictures::wanted(&defs)
+                .into_iter()
+                .find(|w| w.file == name)
+                .unwrap();
+            let Some(glyph) = recipe.glyph(&w) else {
+                assert_ne!(cat, Category::Infantry, "{name}: infantry without a glyph");
+                continue;
+            };
+            let icon = sf_render::image::read_png(&assets().join(&glyph)).unwrap();
+            let (side, g) = glyph_pixels(&icon.pixels, icon.width, h, recipe.glyph_pct);
+            let (gx, gy) = glyph_at(h, side);
+            let mut opaque = 0;
+            for y in 0..side {
+                for x in 0..side {
+                    let s = ((y * side + x) * 4) as usize;
+                    if g[s + 3] != 255 {
+                        continue;
+                    }
+                    opaque += 1;
+                    let at = (((gy + y) * p.width + gx + x) * 4) as usize;
+                    assert_eq!(
+                        &p.color[at..at + 4],
+                        &g[s..s + 4],
+                        "{name} {size:?} at {x},{y}"
+                    );
+                    assert_eq!(
+                        p.mask[at + 3],
+                        0,
+                        "{name} {size:?}: team area over the glyph"
+                    );
+                }
+            }
+            assert!(
+                opaque > side * side / 4,
+                "{name} {size:?}: {opaque} opaque glyph px"
+            );
+            if size == recipe.tile_size() {
+                tile_glyphs.push((e.role.clone(), g));
+            }
+        }
+    }
+    tile_glyphs.sort();
+    tile_glyphs.dedup();
+    assert!(tile_glyphs.len() >= 8, "{}", tile_glyphs.len());
+    for (i, (a, ga)) in tile_glyphs.iter().enumerate() {
+        for (b, gb) in &tile_glyphs[i + 1..] {
+            if a != b {
+                assert_ne!(ga, gb, "{a} and {b} have the same glyph");
             }
         }
     }

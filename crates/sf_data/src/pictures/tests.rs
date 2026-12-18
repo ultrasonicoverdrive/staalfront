@@ -7,15 +7,17 @@ fn assets() -> std::path::PathBuf {
 #[test]
 fn the_shipped_recipe_is_pinned() {
     let r = Recipe::embedded();
-    assert_eq!(r.version, 1);
+    assert_eq!(r.version, 2);
     assert_eq!(r.light, "day");
     assert_eq!(r.sun_direction_pct, (-30, -80, 60));
     assert_eq!(r.exposure_pct, 180);
     assert_eq!(r.infantry_top_pct, 58);
     assert_eq!((r.yaw_deg, r.pitch_deg, r.supersample), (-40, 32, 4));
-    assert_eq!(r.sizes, vec![(60, 44), (120, 88), (192, 144)]);
+    assert_eq!(r.sizes, vec![(60, 44), (120, 88), (240, 176)]);
     assert_eq!(r.tile_size(), (60, 44));
-    assert_eq!(r.largest(), (192, 144));
+    assert_eq!(r.largest(), (240, 176));
+    assert_eq!(r.whole, vec!["heavy_gun_team".to_owned()]);
+    assert_eq!(r.glyph_pct, 32);
     assert_eq!(r.fill_pct, 86);
     assert_eq!(r.team_neutral, (128, 128, 120));
     assert_eq!(r.mask_threshold, 6);
@@ -63,6 +65,12 @@ fn a_broken_recipe_is_refused() {
             "infantry_top_pct: 10",
             "infantry_top_pct",
         ),
+        ("glyph_pct: 32", "glyph_pct: 51", "glyph_pct"),
+        (
+            "whole: [\"heavy_gun_team\"]",
+            "whole: [\"heavy_gun_team\", \"heavy_gun_team\"]",
+            "whole",
+        ),
     ] {
         let bad = good.replacen(from, to, 1);
         assert_ne!(bad, good, "{from} is in the shipped recipe");
@@ -73,7 +81,7 @@ fn a_broken_recipe_is_refused() {
 
 fn entry(role: &str, file: &str, inputs: &str) -> String {
     format!(
-        "(role: \"{role}\", faction: Meridian, model: \"m.glb\", file: \"{file}\", inputs: \"{inputs}\")"
+        "(role: \"{role}\", faction: Meridian, model: \"m.glb\", file: \"{file}\", inputs: \"{inputs}\", pngs: [\"{inputs}\"])"
     )
 }
 
@@ -90,6 +98,9 @@ fn a_broken_manifest_is_refused() {
             .unwrap_err()
             .contains("used twice")
     );
+    let bad_png =
+        wrap(&[entry("a", "a", h).replace("pngs: [\"0123456789abcdef\"]", "pngs: [\"x\"]")]);
+    assert!(Manifest::parse(&bad_png).unwrap_err().contains("png hash"));
     let bad_hash = wrap(&[entry("a", "a", "0123")]);
     assert!(Manifest::parse(&bad_hash).unwrap_err().contains("hex"));
     let upper = wrap(&[entry("a", "a", "0123456789ABCDEF")]);
@@ -103,26 +114,27 @@ fn a_broken_manifest_is_refused() {
 #[test]
 fn the_input_hash_is_pinned_and_sees_every_input() {
     let img = vec![("t.png".to_owned(), vec![1u8, 2, 3])];
-    let base = input_hash("recipe", "light", "set/m.glb", b"glb", &img);
-    assert_eq!(hash_text(base), "00d380d2b9ecdd0f", "{base:016x}");
+    let base = input_hash("recipe", "light", 100, "set/m.glb", b"glb", &img);
+    assert_eq!(hash_text(base), "5794f11bc6da3d44", "{base:016x}");
     assert_eq!(
-        input_hash("recipe", "light", "set/m.glb", b"glb", &img),
+        input_hash("recipe", "light", 100, "set/m.glb", b"glb", &img),
         base
     );
     // The recipe's line ends do not count (a Windows checkout).
     assert_eq!(
-        input_hash("a\nb", "light", "m", b"g", &[]),
-        input_hash("a\r\nb", "light", "m", b"g", &[])
+        input_hash("a\nb", "light", 100, "m", b"g", &[]),
+        input_hash("a\r\nb", "light", 100, "m", b"g", &[])
     );
     let moved = [
-        input_hash("recipe2", "light", "set/m.glb", b"glb", &img),
-        input_hash("recipe", "light2", "set/m.glb", b"glb", &img),
-        input_hash("recipe", "light", "set/n.glb", b"glb", &img),
-        input_hash("recipe", "light", "set/m.glb", b"glb2", &img),
-        input_hash("recipe", "light", "set/m.glb", b"glb", &[]),
+        input_hash("recipe2", "light", 100, "set/m.glb", b"glb", &img),
+        input_hash("recipe", "light2", 100, "set/m.glb", b"glb", &img),
+        input_hash("recipe", "light", 100, "set/n.glb", b"glb", &img),
+        input_hash("recipe", "light", 100, "set/m.glb", b"glb2", &img),
+        input_hash("recipe", "light", 100, "set/m.glb", b"glb", &[]),
         input_hash(
             "recipe",
             "light",
+            100,
             "set/m.glb",
             b"glb",
             &[("t.png".to_owned(), vec![1, 2, 4])],
@@ -130,12 +142,15 @@ fn the_input_hash_is_pinned_and_sees_every_input() {
         input_hash(
             "recipe",
             "light",
+            100,
             "set/m.glb",
             b"glb",
             &[("u.png".to_owned(), vec![1, 2, 3])],
         ),
+        // The crop: a role that changes category, or joins `whole`, is drawn differently.
+        input_hash("recipe", "light", 58, "set/m.glb", b"glb", &img),
         // Parts do not run together: moving a byte from one part to the next changes the hash.
-        input_hash("recip", "elight", "set/m.glb", b"glb", &img),
+        input_hash("recip", "elight", 100, "set/m.glb", b"glb", &img),
     ];
     for (i, h) in moved.iter().enumerate() {
         assert_ne!(*h, base, "change {i} left the hash alone");
@@ -222,8 +237,16 @@ fn a_stale_or_missing_picture_is_found() {
     let mut gone = manifest.clone();
     let lost = gone.pictures.remove(0);
     let p = stale_pictures(&assets(), &defs, &gone, EMBEDDED_RECIPE, &lights());
-    assert_eq!(p.len(), 1, "{p:#?}");
+    // Its entry is missing, and its files lie in the folder without one (one per size).
+    let sizes = Recipe::embedded().sizes.len();
+    assert_eq!(p.len(), 1 + sizes, "{p:#?}");
     assert!(p[0].contains("no picture") && p[0].contains(&lost.role));
+    assert!(
+        p[1..]
+            .iter()
+            .all(|l| l.contains("no picture of pictures.ron") && l.contains(&lost.file)),
+        "{p:#?}"
+    );
 
     let mut wrong = manifest.clone();
     wrong.pictures[0].file = "something_else".into();
@@ -232,4 +255,78 @@ fn a_stale_or_missing_picture_is_found() {
         p.iter().any(|l| l.contains("the definitions want")),
         "{p:#?}"
     );
+}
+
+/// A role listed in `whole` keeps its whole model although it is infantry; the other infantry roles
+/// are cut, every other category is whole. Each listed role is an infantry role of the definitions.
+#[test]
+fn a_role_listed_whole_is_not_cropped() {
+    let r = Recipe::embedded();
+    let defs = UnitDefs::embedded();
+    assert_eq!(r.crop_pct("heavy_gun_team", Category::Infantry), 100);
+    assert_eq!(
+        r.crop_pct("rifleman", Category::Infantry),
+        r.infantry_top_pct
+    );
+    assert_eq!(r.crop_pct("light_tank", Category::Vehicle), 100);
+    for role in &r.whole {
+        let d = defs.units().iter().find(|d| &d.id == role).unwrap();
+        assert_eq!(d.category, Category::Infantry, "{role}");
+    }
+    // The crop is part of each picture's hash: listing a role whole makes its pictures stale.
+    let more = EMBEDDED_RECIPE.replacen(
+        "whole: [\"heavy_gun_team\"]",
+        "whole: [\"heavy_gun_team\", \"rifleman\"]",
+        1,
+    );
+    let r2 = Recipe::parse(&more).unwrap();
+    assert_eq!(r2.crop_pct("rifleman", Category::Infantry), 100);
+}
+
+/// A picture file whose bytes changed after the generator wrote it is found (an edit by hand, a copy
+/// over it), and so is a missing hash.
+#[test]
+fn a_changed_png_is_found() {
+    let defs = UnitDefs::embedded();
+    let mut one = Manifest::embedded();
+    one.pictures[5].pngs[1] = "0000000000000000".into();
+    let p = stale_pictures(&assets(), &defs, &one, EMBEDDED_RECIPE, &lights());
+    assert_eq!(p.len(), 1, "{p:#?}");
+    assert!(
+        p[0].contains("changed after it was made") && p[0].contains(&one.pictures[5].file),
+        "{p:#?}"
+    );
+    let mut short = Manifest::embedded();
+    short.pictures[0].pngs.pop();
+    let p = stale_pictures(&assets(), &defs, &short, EMBEDDED_RECIPE, &lights());
+    assert!(p.iter().any(|l| l.contains("png hashes")), "{p:#?}");
+}
+
+/// A file in the pictures' folder that no entry at a size of the recipe names is found: a size the
+/// recipe dropped, a role that went.
+#[test]
+fn an_orphan_file_is_found() {
+    let dir = std::env::temp_dir().join(format!("sf_data_orphans_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let recipe = Recipe::embedded();
+    let m = Manifest::parse(
+        "(pictures: [(role: \"a\", faction: Meridian, model: \"m.glb\", file: \"a_meridian\", \
+         inputs: \"0123456789abcdef\", pngs: [])])",
+    )
+    .unwrap();
+    for name in ["recipe.ron", "pictures.ron"] {
+        std::fs::write(dir.join(name), b"x").unwrap();
+    }
+    for &size in &recipe.sizes {
+        std::fs::write(dir.join(m.pictures[0].file_of(size)), b"x").unwrap();
+    }
+    assert!(orphans(&dir, &m, &recipe).is_empty());
+    std::fs::write(dir.join("a_meridian_192x144.png"), b"x").unwrap();
+    std::fs::write(dir.join("gone_veyran_60x44.png"), b"x").unwrap();
+    let o = orphans(&dir, &m, &recipe);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(o.len(), 2, "{o:#?}");
+    assert!(o[0].contains("a_meridian_192x144.png"), "{o:#?}");
+    assert!(o[1].contains("gone_veyran_60x44.png"), "{o:#?}");
 }

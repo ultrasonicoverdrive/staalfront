@@ -280,9 +280,31 @@ pub fn alpha_box(width: u32, height: u32, rgba: &[u8]) -> Option<(u32, u32, u32,
     (x0 < x1).then_some((x0, y0, x1, y1))
 }
 
+/// For each output pixel `0..out` along one axis, the source pixels (relative to the box's start)
+/// it covers and by how much: the box of `len` source pixels is laid over `out` output pixels; in
+/// units of `1 / out` of a source pixel, output pixel `o` spans `o len .. (o + 1) len` and source
+/// pixel `i` spans `i out .. (i + 1) out`, and the weight is their overlap. The weights of one output
+/// pixel add up to `len`.
+fn area_weights(len: u32, out: u32) -> Vec<Vec<(u32, u64)>> {
+    let (len, out) = (u64::from(len), u64::from(out));
+    (0..out)
+        .map(|o| {
+            let (lo, hi) = (o * len, (o + 1) * len);
+            (lo / out..hi.div_ceil(out))
+                .filter_map(|i| {
+                    let w = hi.min((i + 1) * out).saturating_sub(lo.max(i * out));
+                    (w > 0).then_some((i as u32, w))
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Filters the source box `src` of `img` into a `out_w x out_h` area placed at `(ox, oy)` of the
-/// output (`width x height`), averaging premultiplied colour over 4 x 4 sample points per output
-/// pixel. Integer arithmetic only; positions in 1/1024 of a source pixel.
+/// output (`width x height`): each output pixel is the area average of the source pixels it covers
+/// (a box filter with exact fractional edges), colour averaged premultiplied by alpha. Integer
+/// arithmetic only; every source pixel counts (a point-sampled filter read about 16 of the 200 under
+/// each tile pixel and aliased fine patterns, WP11.17h fix round).
 #[allow(clippy::too_many_arguments)]
 fn resample(
     img: &[[u8; 4]],
@@ -292,40 +314,33 @@ fn resample(
     height: u32,
     (ox, oy, out_w, out_h): (u32, u32, u32, u32),
 ) -> Vec<u8> {
-    const SUB: u64 = 4;
-    const FIX: u64 = 1024;
     let (sx0, sy0, sx1, sy1) = src;
-    let (sw, sh) = (u64::from(sx1 - sx0), u64::from(sy1 - sy0));
+    let wx = area_weights(sx1 - sx0, out_w);
+    let wy = area_weights(sy1 - sy0, out_h);
+    let total = u64::from(sx1 - sx0) * u64::from(sy1 - sy0);
     let mut out = vec![0u8; (width * height * 4) as usize];
-    for y in 0..out_h {
-        for x in 0..out_w {
+    for (y, row_w) in wy.iter().enumerate() {
+        for (x, col_w) in wx.iter().enumerate() {
             let mut acc = [0u64; 4];
-            for j in 0..SUB {
-                for i in 0..SUB {
-                    // The sample's position in the output area, in 1/(2 SUB) pixels, mapped to the source.
-                    let fx = (u64::from(x) * 2 * SUB + 2 * i + 1) * sw * FIX
-                        / (u64::from(out_w) * 2 * SUB);
-                    let fy = (u64::from(y) * 2 * SUB + 2 * j + 1) * sh * FIX
-                        / (u64::from(out_h) * 2 * SUB);
-                    let px = u64::from(sx0) + fx / FIX;
-                    let py = u64::from(sy0) + fy / FIX;
-                    let p = img[(py * u64::from(img_w) + px) as usize];
-                    let a = u64::from(p[3]);
-                    acc[0] += u64::from(p[0]) * a;
-                    acc[1] += u64::from(p[1]) * a;
-                    acc[2] += u64::from(p[2]) * a;
-                    acc[3] += a;
+            for &(j, wj) in row_w {
+                let row = (u64::from(sy0 + j)) * u64::from(img_w);
+                for &(i, wi) in col_w {
+                    let p = img[(row + u64::from(sx0 + i)) as usize];
+                    let aw = u64::from(p[3]) * wi * wj;
+                    acc[0] += u64::from(p[0]) * aw;
+                    acc[1] += u64::from(p[1]) * aw;
+                    acc[2] += u64::from(p[2]) * aw;
+                    acc[3] += aw;
                 }
             }
-            let at = (((oy + y) * width + ox + x) * 4) as usize;
-            let n = SUB * SUB;
+            let at = (((oy + y as u32) * width + ox + x as u32) * 4) as usize;
             let half = acc[3] / 2;
             for c in 0..3 {
                 if let Some(v) = (acc[c] + half).checked_div(acc[3]) {
                     out[at + c] = v as u8;
                 }
             }
-            out[at + 3] = ((acc[3] + n / 2) / n) as u8;
+            out[at + 3] = ((acc[3] + total / 2) / total) as u8;
         }
     }
     out
@@ -472,6 +487,60 @@ pub fn finish(
     })
 }
 
+/// The glyph of a picture `height` pixels high: the strategic icon `icon` (`side x side` straight
+/// RGBA, the 64 x 64 of `assets/icons`) filtered down by area to `height * pct / 100` pixels square.
+/// `(side, rgba)`.
+pub fn glyph_pixels(icon: &[u8], icon_side: u32, height: u32, pct: u8) -> (u32, Vec<u8>) {
+    let side = (height * u32::from(pct) / 100).max(1);
+    let img: Vec<[u8; 4]> = icon
+        .chunks_exact(4)
+        .map(|p| [p[0], p[1], p[2], p[3]])
+        .collect();
+    let out = resample(
+        &img,
+        icon_side,
+        (0, 0, icon_side, icon_side),
+        side,
+        side,
+        (0, 0, side, side),
+    );
+    (side, out)
+}
+
+/// Where the glyph of a `width x height` picture lies: its top-left corner, one pixel per 44 of
+/// height in from the bottom-left corner.
+pub fn glyph_at(height: u32, side: u32) -> (u32, u32) {
+    let pad = (height / 44).max(1);
+    (pad, height.saturating_sub(side + pad))
+}
+
+/// Bakes the role's strategic icon into the bottom-left corner of `pic` (WP11.17h fix round): the
+/// glyph over the picture, and the team mask cleared under it (so the player's tint does not lie
+/// over the sign). See [`glyph_pixels`].
+pub fn bake_glyph(pic: &mut Picture, icon: &[u8], icon_side: u32, pct: u8) {
+    let (side, g) = glyph_pixels(icon, icon_side, pic.height, pct);
+    let (gx, gy) = glyph_at(pic.height, side);
+    for y in 0..side.min(pic.height - gy) {
+        for x in 0..side.min(pic.width - gx) {
+            let s = ((y * side + x) * 4) as usize;
+            let top = [g[s], g[s + 1], g[s + 2], g[s + 3]];
+            if top[3] == 0 {
+                continue;
+            }
+            let at = (((gy + y) * pic.width + gx + x) * 4) as usize;
+            let under = [
+                pic.color[at],
+                pic.color[at + 1],
+                pic.color[at + 2],
+                pic.color[at + 3],
+            ];
+            pic.color[at..at + 4].copy_from_slice(&over(top, under));
+            let keep = 255 - u32::from(top[3]);
+            pic.mask[at + 3] = (u32::from(pic.mask[at + 3]) * keep / 255) as u8;
+        }
+    }
+}
+
 /// Mean HSV-style saturation of the opaque-enough pixels (alpha at least 128), in 1/1000:
 /// `(max - min) / max` per pixel.
 pub fn mean_saturation(rgba: &[u8]) -> u32 {
@@ -543,18 +612,40 @@ pub fn generate(
         .map_err(|e| format!("{}: {e:?}", w.model))?;
         let drawn = draw(&mut renderer, &model, &recipe, lighting).map_err(|e| e.to_string())?;
         let mut files = Vec::new();
+        let top = recipe.crop_pct(&w.role, w.category);
+        let glyph = recipe.glyph(&w);
+        let icon = match &glyph {
+            Some(g) => {
+                let img =
+                    sf_render::image::read_png(&assets.join(g)).map_err(|e| format!("{g}: {e}"))?;
+                if img.width != img.height {
+                    return Err(format!("{g}: not square"));
+                }
+                Some(img)
+            }
+            None => None,
+        };
         for &(sw, sh) in &recipe.sizes {
-            let top = if w.category == sf_data::units::Category::Infantry {
-                recipe.infantry_top_pct
-            } else {
-                100
-            };
-            let pic = finish(&drawn, &recipe, u32::from(sw), u32::from(sh), top)
+            let mut pic = finish(&drawn, &recipe, u32::from(sw), u32::from(sh), top)
                 .ok_or_else(|| format!("{}: nothing drawn", w.model))?;
+            if let Some(img) = &icon {
+                bake_glyph(&mut pic, &img.pixels, img.width, recipe.glyph_pct);
+            }
             let png = sf_render::texture::encode_png(pic.width, pic.height * 2, &pic.stacked());
             files.push((p::picture_file(&w.file, (sw, sh)), png, pic));
         }
-        let hash = p::input_hash_on_disk(assets, &recipe_text, &light, &w.model)?;
+        let hash = p::input_hash_on_disk(
+            assets,
+            &recipe_text,
+            &light,
+            top,
+            &w.model,
+            glyph.as_deref(),
+        )?;
+        let pngs = files
+            .iter()
+            .map(|(_, png, _)| p::hash_text(p::file_hash(png)))
+            .collect();
         out.push(Made {
             entry: p::Entry {
                 role: w.role,
@@ -562,6 +653,7 @@ pub fn generate(
                 model: w.model,
                 file: w.file,
                 inputs: p::hash_text(hash),
+                pngs,
             },
             files,
         });
@@ -574,13 +666,20 @@ pub fn manifest_text(entries: &[sf_data::pictures::Entry]) -> String {
     let mut s = String::from(
         "// The build pictures (WP11.17h, docs/pipeline/hud_pictures.md). Written by\n\
          // `cargo run -p sf_icon_gen -- --pictures`; do not edit by hand. `inputs` is the hash of what the\n\
-         // picture was made from (the model, the images it names, recipe.ron and the light preset):\n\
-         // sf_asset_check fails when it no longer matches the files.\n(\n    pictures: [\n",
+         // picture was made from (the model, the images it names, recipe.ron, the light preset and the\n\
+         // crop); `pngs` the hash of each file as written, in the recipe's order of sizes:\n\
+         // sf_asset_check fails when either no longer matches the files.\n(\n    pictures: [\n",
     );
     for e in entries {
+        let pngs: Vec<String> = e.pngs.iter().map(|h| format!("\"{h}\"")).collect();
         s.push_str(&format!(
-            "        (role: \"{}\", faction: {:?}, model: \"{}\", file: \"{}\", inputs: \"{}\"),\n",
-            e.role, e.faction, e.model, e.file, e.inputs
+            "        (role: \"{}\", faction: {:?}, model: \"{}\", file: \"{}\", inputs: \"{}\", pngs: [{}]),\n",
+            e.role,
+            e.faction,
+            e.model,
+            e.file,
+            e.inputs,
+            pngs.join(", ")
         ));
     }
     s.push_str("    ],\n)\n");

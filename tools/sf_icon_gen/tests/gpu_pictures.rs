@@ -3,13 +3,35 @@
 //! post step relies on. The pixels are not compared with the committed file byte for byte: adapters
 //! do not draw the same bytes (WARP against the laptop's GPU: 3.4 to 3.9 % of the pixels differ, by up
 //! to 109 in a channel; `docs/pipeline/hud_pictures.md`). The model's place in the picture is
-//! compared, within a pixel: it is the same model from the same camera on any adapter.
+//! compared, within a pixel: it is the same model from the same camera on any adapter; and so is the
+//! mean colour of its opaque pixels, within `MEAN_TOL` per channel (a lighting or material change
+//! that keeps the outline moves it).
 
 use std::path::PathBuf;
 
 use sf_data::pictures::{Manifest, PICTURE_DIR, Recipe};
 use sf_icon_gen::pictures::{Picture, alpha_box, generate};
 use sf_render::GpuOptions;
+
+/// The largest difference of the mean of one channel over the opaque pixels between a picture drawn
+/// here and the committed one, in sRGB levels. Measured (fix round of WP11.17h, at every size of
+/// `light_tank_meridian` and `rocket_trooper_veyran`): WARP against the committed WARP files 0, the
+/// laptop's GPU (a GTX 1650) against them 0 as well (the per-pixel differences between adapters
+/// average out); lavapipe is CI's, printed in its log. An exposure 10 % lower (180 to 162) moves the
+/// means by 4, which this catches.
+const MEAN_TOL: u32 = 2;
+
+/// Mean of each colour channel over the pixels with alpha at least 128, in sRGB levels.
+fn mean_rgb(rgba: &[u8]) -> [u32; 3] {
+    let (mut sum, mut n) = ([0u64; 3], 0u64);
+    for p in rgba.chunks_exact(4).filter(|p| p[3] >= 128) {
+        for c in 0..3 {
+            sum[c] += u64::from(p[c]);
+        }
+        n += 1;
+    }
+    sum.map(|v| (v + n / 2).checked_div(n).unwrap_or(0) as u32)
+}
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
@@ -31,8 +53,14 @@ fn committed(stem: &str, size: (u16, u16)) -> Picture {
 #[test]
 fn a_model_is_drawn_on_a_transparent_background_where_the_committed_picture_has_it() {
     let recipe = Recipe::embedded();
+    let adapter = if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
+        GpuOptions::test_hardware()
+    } else {
+        GpuOptions::software()
+    };
+    let mut worst = 0;
     for stem in ["light_tank_meridian", "rocket_trooper_veyran"] {
-        let made = generate(&assets(), &GpuOptions::software(), Some(stem))
+        let made = generate(&assets(), &adapter, Some(stem))
             .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE or a broken model: {e}"));
         assert_eq!(made.len(), 1, "{stem}");
         for (i, &size) in recipe.sizes.iter().enumerate() {
@@ -63,6 +91,15 @@ fn a_model_is_drawn_on_a_transparent_background_where_the_committed_picture_has_
                 off.iter().all(|&d| d <= tol),
                 "{stem} {size:?}: drawn box {drawn:?}, committed {shipped:?}"
             );
+            let (a, b) = (mean_rgb(&p.color), mean_rgb(&committed(stem, size).color));
+            let d = (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap();
+            println!("{stem} {size:?}: mean rgb drawn {a:?}, committed {b:?}, off {d}");
+            worst = worst.max(d);
+            assert!(
+                d <= MEAN_TOL,
+                "{stem} {size:?}: mean colour {a:?}, committed {b:?} (off {d} > {MEAN_TOL})"
+            );
         }
     }
+    println!("largest mean colour difference: {worst}");
 }
