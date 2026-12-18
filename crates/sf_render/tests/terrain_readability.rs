@@ -1512,6 +1512,19 @@ fn smallest_body_de_of(
     which: impl Fn(usize) -> bool,
 ) -> (f64, String) {
     let b = hazed_means(look, cache, &scene.bodies, colour, unit);
+    smallest_of_means(scene, look, cache, colour, &b, ground, which)
+}
+
+/// [`smallest_body_de_of`] with the bodies' means `b` given (they do not depend on the ground's haze).
+fn smallest_of_means(
+    scene: &TierScene,
+    look: &GradeParams,
+    cache: &mut std::collections::HashMap<[u8; 3], [f64; 3]>,
+    colour: [f64; 3],
+    b: &[[f64; 3]],
+    ground: f64,
+    which: impl Fn(usize) -> bool,
+) -> (f64, String) {
     let g = hazed_means(look, cache, &scene.grounds, colour, ground);
     let mut worst = (f64::MAX, String::new());
     for (i, bm) in b.iter().enumerate() {
@@ -1614,7 +1627,9 @@ fn tiers_with(haze: &sf_data::haze_look::HazeLook) -> Tiers {
                     let strength = f64::from(units.clear_strength);
                     let island = w * (1.0 - strength);
                     let case = format!("{name}/{ctag}/{tag}/{atag}");
-                    let (d, why) = smallest_body_de(&scene, &look, &mut cache, colour, unit, island);
+                    let means = hazed_means(&look, &mut cache, &scene.bodies, colour, unit);
+                    let (d, why) =
+                        smallest_of_means(&scene, &look, &mut cache, colour, &means, island, |_| true);
                     keep_least(&mut t.island, &name, d, format!("{case}: {why}"));
                     if d < MIN_MEAN_DE {
                         t.failing.push(format!("(a) {case}: {why} {d:.2}"));
@@ -1622,7 +1637,7 @@ fn tiers_with(haze: &sf_data::haze_look::HazeLook) -> Tiers {
                     for step in &steps {
                         let v = f64::from(*step) / 64.0;
                         let g = w * (1.0 - v * strength);
-                        let (d, why) = smallest_body_de_of(&scene, &look, &mut cache, colour, unit, g, |i| {
+                        let (d, why) = smallest_of_means(&scene, &look, &mut cache, colour, &means, g, |i| {
                             scene.behind[i] < 1.0 && (scene.behind[i] * 64.0).floor() as u32 == *step
                         });
                         keep_least(&mut t.ring, &name, d, format!("{case}/ground {g:.3}: {why}"));
@@ -1631,7 +1646,8 @@ fn tiers_with(haze: &sf_data::haze_look::HazeLook) -> Tiers {
                         }
                     }
                     if tag == "plain" {
-                        let (d, why) = smallest_body_de(&scene, &look, &mut cache, colour, unit, *w);
+                        let (d, why) =
+                            smallest_of_means(&scene, &look, &mut cache, colour, &means, *w, |_| true);
                         keep_least(&mut t.far, &name, d, format!("{case}: {why}"));
                     }
                 }
