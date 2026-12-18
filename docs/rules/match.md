@@ -317,11 +317,11 @@ first version; the game's banner shows whatever tick the game decides.
 **Vision (WP8.1, WP8.2a).** The game turns vision on in a match (`matchplay::configure`); since WP8.2a the scenario has the same
 rules (`vision: Some((legacy_sight_milli: 5000))`), so there is no longer a difference between the pinned match and the played one.
 `match.expected` moved from `0x164403a92986654f` to `0x771de0f816275bbc` for the section `v` alone (measured: with the line taken
-out the old value comes back, `vision_in_the_match_moves_the_pin_by_its_section_only`; the game is the same game tick by tick,
+out the old value comes back, measured in WP8.2a by `vision_in_the_match_moves_the_pin_by_its_section_only`, replaced in WP7.7; today `the_pins_of_the_match_with_the_gate_on_off_and_without_vision` pins `0x4d2b34f903b93f78` (gate off) and `0xdccf390f64809d17` (no vision line); the game is the same game tick by tick,
 `the_first_match_plays_the_same_with_vision_on`). The targeting gate of WP8.2a is off in the match until the match has been played
 and decided (`vision.md`). *(Shipped on since WP7.7, see below.)* Measured by WP8.2a: with the gate on the match is still won, at tick 8067 instead of 5967, with 8 units
 lost instead of 6 (a rocket trooper whose sight equals its reach does not pick the opponent's tower at the limit of its reach; the
-worlds part at tick 4282, `what_the_gate_would_do_to_the_first_match`).
+worlds part at tick 4282, measured in WP8.2a by `what_the_gate_would_do_to_the_first_match`, replaced in WP7.7; today `the_gate_parts_the_gated_and_the_ungated_match_at_tick_4692` pins the split at tick 4692 and the ungated decision at tick 6228).
 
 **The construction-centre rule and the gate (WP7.7).** Tijmen played M1 on 08-11-2026 and won; two decisions came out of it
 and are built together because both move the pinned `match` scenario. (1) The loss rule above. (2) `acquire_needs_sight` is on

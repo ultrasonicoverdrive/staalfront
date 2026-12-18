@@ -9,6 +9,10 @@
 | [`red-alert-analysis.md`](red-alert-analysis.md) | Functional analysis of the Red Alert source code. Source material only; clean-room (B5): ideas, never code. |
 | [`mission-inspiration.md`](mission-inspiration.md) | Groundwork for phase 10 (missions and editor) and phase 15 (content). Clean-room. |
 | [`cutscene-format.md`](cutscene-format.md) | The scene format for cartoon cutscenes (WP12.1), its player (WP12.2) and the live preview (WP12.6): layers, rigs, poses, timeline events, validation, the Fountain importer, the `play_scene` viewer and its keys, the live preview while writing (`--watch`, WP12.6), and how the demo briefing was directed, with the part and pose names an artist must keep (WP12.5). For writers, artists and the player implementer. |
+| [`cutscene-inspiration.md`](cutscene-inspiration.md) | Groundwork for phase 12 (cartoon cutscenes): ideas from Red Alert's cutscenes. Clean-room. |
+| [`art-style.md`](art-style.md) | Art style set v5 (WP11.6a): the rules every generated model and cutscene part follows. |
+| [`pipeline/`](pipeline/) | How the asset pipelines work: Blender kit, MakeHuman, terrain, vehicles. |
+| [`bench/`](bench/README.md) | Benchmark results (JSON/RON) of the engine and the game. |
 | [`rules/`](rules/README.md) | Game rules (PLAN.md §5 rule 7). |
 | [`progress.md`](progress.md) | Report after each phase. |
 

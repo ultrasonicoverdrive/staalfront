@@ -69,6 +69,7 @@ sf_sim	weapons	fast	-	-
 sf_data	armor	fast	-	-
 sf_data	build_picture	fast	-	-
 sf_data	buildings	fast	-	-
+sf_data	campaign	fast	-	-
 sf_data	golden	fast	-	-
 sf_data	harvest	fast	-	-
 sf_data	match_files	fast	-	-
