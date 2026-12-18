@@ -274,7 +274,23 @@ pub(crate) fn fog_entries(map: u32, sampler: u32) -> [wgpu::BindGroupLayoutEntry
     ]
 }
 
-/// Bind group entries of the haze uniform, the fog map and its sampler at the given bindings.
+/// What the composite passes read of the haze besides the depth: its uniform, the fog map and the haze mask of the
+/// scene pass (WP11.11k-2, [`crate::haze_mask`]). One struct, so the constructors take one argument for them.
+#[derive(Clone, Copy)]
+pub struct HazeBindings<'a> {
+    pub params: &'a wgpu::Buffer,
+    pub fog: &'a HazeFog,
+    /// The resolved (single-sample) haze mask.
+    pub mask: &'a wgpu::TextureView,
+}
+
+/// The bind group layout entries of the fog map, its sampler (5, 6) and the haze mask (7).
+pub(crate) fn haze_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
+    let [map, sampler] = fog_entries(5, 6);
+    [map, sampler, crate::ao::load_entry(7)]
+}
+
+/// Bind group entries of the haze uniform, the fog map and its sampler at the given bindings (the smoke's).
 pub(crate) fn haze_resources<'a>(
     params: &'a wgpu::Buffer,
     fog: &'a HazeFog,
@@ -296,31 +312,65 @@ pub(crate) fn haze_resources<'a>(
     ]
 }
 
+/// Bind group entries of the composite passes: the haze uniform (4), the fog map (5), its sampler (6) and the
+/// mask (7).
+pub(crate) fn composite_resources<'a>(haze: &HazeBindings<'a>) -> [wgpu::BindGroupEntry<'a>; 4] {
+    let [params, map, sampler] = haze_resources(haze.params, haze.fog, (4, 5, 6));
+    [
+        params,
+        map,
+        sampler,
+        wgpu::BindGroupEntry {
+            binding: 7,
+            resource: wgpu::BindingResource::TextureView(haze.mask),
+        },
+    ]
+}
+
 /// The haze-only pipeline of the composite pass: used where the occlusion is not recorded (it is off, or the
 /// zoom is past its fade), reading the depth, the haze uniform and the fog map only.
 pub struct HazeGpu {
     look: HazeLook,
     pipeline: wgpu::RenderPipeline,
     group: wgpu::BindGroup,
+    /// The clear islands of the scene pass (WP11.11k-2, [`crate::haze_mask`]).
+    island: wgpu::RenderPipeline,
 }
 
 impl HazeGpu {
-    /// The pass for a scene drawn with `multisampled` depth or not. An invalid shader or pipeline comes back as
-    /// the reason.
-    pub fn new(
+    /// The pass for a scene drawn with `samples` samples, and the island pipeline of its scene pass (`island_layout`:
+    /// the scene's globals at group 0). An invalid shader or pipeline comes back as the reason.
+    pub(crate) fn new(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
-        multisampled: bool,
-        params: &wgpu::Buffer,
-        fog: &HazeFog,
+        samples: u32,
+        haze: &HazeBindings,
         depth: &wgpu::TextureView,
         look: &HazeLook,
+        island_layout: &wgpu::PipelineLayout,
     ) -> Result<HazeGpu, String> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let built = Self::build(device, hdr_format, multisampled, params, fog, depth, look);
-        match pollster::block_on(scope.pop()) {
-            Some(e) => Err(e.to_string()),
-            None => Ok(built),
+        let built = Self::build(device, hdr_format, samples > 1, haze, depth);
+        let island = crate::haze_mask::build_island_pipeline(
+            device,
+            island_layout,
+            hdr_format,
+            crate::renderer::DEPTH_FORMAT,
+            samples,
+            look,
+        );
+        match (pollster::block_on(scope.pop()), island) {
+            (Some(e), _) => Err(e.to_string()),
+            (None, Err(e)) => Err(e),
+            (None, Ok(island)) => {
+                let (pipeline, group) = built;
+                Ok(HazeGpu {
+                    look: *look,
+                    pipeline,
+                    group,
+                    island,
+                })
+            }
         }
     }
 
@@ -328,18 +378,16 @@ impl HazeGpu {
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
         multisampled: bool,
-        params: &wgpu::Buffer,
-        fog: &HazeFog,
+        haze: &HazeBindings,
         depth: &wgpu::TextureView,
-        look: &HazeLook,
-    ) -> HazeGpu {
+    ) -> (wgpu::RenderPipeline, wgpu::BindGroup) {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("composite.wgsl (haze only)"),
             source: wgpu::ShaderSource::Wgsl(
                 shader_source(crate::composite::COMPOSITE_SHADER, multisampled).into(),
             ),
         });
-        let [fog_map, fog_sampler] = fog_entries(5, 6);
+        let [fog_map, fog_sampler, mask] = haze_entries();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("haze layout"),
             entries: &[
@@ -347,6 +395,7 @@ impl HazeGpu {
                 uniform_entry(4),
                 fog_map,
                 fog_sampler,
+                mask,
             ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -354,10 +403,9 @@ impl HazeGpu {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let [haze, map, sampler] = haze_resources(params, fog, (4, 5, 6));
-        HazeGpu {
-            look: *look,
-            pipeline: fullscreen_pipeline(
+        let [params, map, sampler, mask] = composite_resources(haze);
+        (
+            fullscreen_pipeline(
                 device,
                 "haze",
                 &pl,
@@ -366,7 +414,7 @@ impl HazeGpu {
                 hdr_format,
                 Some(crate::composite::BLEND),
             ),
-            group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("haze"),
                 layout: &layout,
                 entries: &[
@@ -374,12 +422,18 @@ impl HazeGpu {
                         binding: 1,
                         resource: wgpu::BindingResource::TextureView(depth),
                     },
-                    haze,
+                    params,
                     map,
                     sampler,
+                    mask,
                 ],
             }),
-        }
+        )
+    }
+
+    /// The pipeline of the clear islands.
+    pub(crate) fn island_pipeline(&self) -> &wgpu::RenderPipeline {
+        &self.island
     }
 
     pub fn look(&self) -> &HazeLook {

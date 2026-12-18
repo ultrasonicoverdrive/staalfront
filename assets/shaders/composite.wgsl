@@ -20,6 +20,9 @@
 // The scene's depth is multisampled when the scene is: the token `DEPTH_TEXTURE_TYPE` is replaced as in ao.wgsl,
 // and sample 0 is read.
 //
+// The haze mask (WP11.11k-2): the amount is times `1 - mask`, so the units and the clear islands round them keep
+// the picture without haze (bit for bit where the mask is 1).
+//
 // Keep `AoParams` in step with ao.wgsl, and `HazeParams`, `haze_amount`, `fog_explored` and `haze_colour` in step
 // with smoke.wgsl (tests compare the texts).
 
@@ -61,6 +64,8 @@ const FAR: f32 = 1.0e9;
 @group(0) @binding(4) var<uniform> haze: HazeParams;
 @group(0) @binding(5) var fog_map: texture_2d<f32>;
 @group(0) @binding(6) var fog_sampler: sampler;
+// The haze mask of the scene pass (WP11.11k-2, `sf_render::haze_mask`), resolved: 1 = keep clear of the haze.
+@group(0) @binding(7) var haze_mask: texture_2d<f32>;
 
 @vertex
 fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -165,8 +170,8 @@ fn world_at(px: vec2<i32>, z: f32) -> vec3<f32> {
     return p.xyz / p.w;
 }
 
-// The haze of pixel `px`: its amount (the explored factor in) and colour. A pixel with nothing drawn takes
-// `sky_amount` of the colour.
+// The haze of pixel `px`: its amount (the explored factor and what the mask leaves in) and colour. A pixel with
+// nothing drawn takes `sky_amount` of the colour.
 fn haze_of(px: vec2<i32>) -> vec4<f32> {
     let z = textureLoad(scene_depth, px, 0);
     if z >= 1.0 {
@@ -174,7 +179,8 @@ fn haze_of(px: vec2<i32>) -> vec4<f32> {
         return vec4<f32>(haze_colour(far, haze.colour.w), haze.colour.w);
     }
     let world = world_at(px, z);
-    let amount = haze_amount(world) * fog_explored(world);
+    let unmasked = 1.0 - textureLoad(haze_mask, px, 0).r;
+    let amount = haze_amount(world) * fog_explored(world) * unmasked;
     return vec4<f32>(haze_colour(world, amount), amount);
 }
 

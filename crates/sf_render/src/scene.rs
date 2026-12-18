@@ -515,6 +515,10 @@ mod tests {
                 "shadow",
                 include_str!("../../../assets/shaders/shadow.wgsl"),
             ),
+            (
+                "haze_island",
+                include_str!("../../../assets/shaders/haze_island.wgsl"),
+            ),
         ];
         for (name, text) in full {
             assert_eq!(

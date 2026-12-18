@@ -656,8 +656,9 @@ fn a_smoke_puff_at_a_distance_is_hazed_like_the_ground_at_that_distance() {
 #[test]
 fn a_unit_in_the_haze_keeps_its_colour_contrast_by_the_haze_it_takes() {
     // A team-red box on the grass at the top of the screen. The haze takes a share `h` of the difference between
-    // the unit and the ground (both move towards one colour): the contrast left is `1 - h` of it, and at the haze
-    // of the nearest zoom's top corner (0.019) that is within 2 % (the byte rounding of the picture).
+    // the unit and the ground (both move towards one colour): the contrast left is `1 - h` of it; at a light haze
+    // (under 0.04) that is within 5 %. The box is a static mesh, hazed like a structure (WP11.11k-2: units are not,
+    // `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`).
     let vp = view(Vec3::ZERO, 14.0, 45.0);
     let (x, z) = (0.0, -9.5);
     let objects = [ground(), boxed(x, z, 1.6, 0.8, 1.6, [0.60, 0.10, 0.08])];
@@ -676,8 +677,8 @@ fn a_unit_in_the_haze_keeps_its_colour_contrast_by_the_haze_it_takes() {
     let off = render_checked(&mut scene(&objects, vp, 14.0, None));
     let before = contrast(&off);
     assert!(before > 0.05, "the box is seen: {before}");
-    // The focus given 0.8 and 0.35 of the camera's: the haze at the unit is about the corner's, and a heavy one.
-    for (focus, heavy) in [(11.2, false), (4.9, true)] {
+    // The focus given 1.4 and 0.35 of the camera's: a light haze at the box (u about 1.1), and a heavy one.
+    for (focus, heavy) in [(19.5, false), (4.9, true)] {
         let on = render_checked(&mut scene(&objects, vp, focus, Some(look())));
         let h = haze::amount(&look(), (Vec3::new(x, 0.8, z) - eye).length(), focus, 0.8);
         let kept = contrast(&on) / before;
@@ -739,4 +740,328 @@ fn the_hazed_scene_matches_the_golden() {
     let img = render_checked(&mut r);
     save("haze_golden.png", &img);
     golden("haze_256.png", &img);
+}
+
+// ---------------------------------------------------------------------------------------------
+// WP11.11k-2: the haze mask and the clear islands round units (docs/rules/haze_look.md).
+//
+// A unit (a cube drawn as a unit, with its contact shadow) stands on the test64 terrain near the top of the screen of
+// the game camera at its nearest zoom, where the shipped haze is about 0.2. Each pixel is put on the ground by
+// marching its ray over the map's heights, and the island's value there is the CPU copy `haze_mask::island_value`.
+
+/// The world point of pixel `(x, y)` on the terrain of `map`, by marching the ray over the heights.
+fn terrain_point(map: &Map, vp: Mat4, x: u32, y: u32) -> Option<Vec3> {
+    let inv = vp.inverse();
+    let at = |z: f32| {
+        let p = inv
+            * glam::Vec4::new(
+                (x as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0,
+                1.0 - (y as f32 + 0.5) / SIZE as f32 * 2.0,
+                z,
+                1.0,
+            );
+        p.truncate() / p.w
+    };
+    let eye = sf_render::surface::eye_from_view_proj(vp);
+    let dir = (at(1.0) - eye).normalize();
+    let above = |t: f32| {
+        let p = eye + dir * t;
+        p.y - map.height_at(p.x, p.z)
+    };
+    let mut t = 0.0;
+    while t < 400.0 {
+        if above(t + 0.5) < 0.0 {
+            let (mut lo, mut hi) = (t, t + 0.5);
+            for _ in 0..24 {
+                let mid = 0.5 * (lo + hi);
+                if above(mid) < 0.0 {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            return Some(eye + dir * hi);
+        }
+        t += 0.5;
+    }
+    None
+}
+
+/// Where the test unit stands: the ground under pixel (128, 40), near the top edge.
+/// (The picture: `SF_SAVE_SHOTS=<dir>`, `haze_island_msaa1_on.png`.)
+fn unit_spot(map: &Map, vp: Mat4) -> Vec3 {
+    terrain_point(map, vp, 128, 40).expect("the top of the screen is on the map")
+}
+
+/// What is drawn round the test unit: nothing, the unit (a 2.0 x 1.2 x 1.4 cube in the units' pipeline with its
+/// contact shadow), or its contact shadow and a static box of the same size in place of the unit.
+#[derive(Clone, Copy, PartialEq)]
+enum Round {
+    Nothing,
+    Unit,
+    StaticBox,
+}
+
+/// The contact shadow of the test unit (the production `shadow::make`).
+fn unit_shadow(map: &Map, at: Vec3) -> sf_render::shadow::ShadowInstance {
+    let look = sf_data::shadow_look::ShadowLook::embedded();
+    let half = sf_render::shadow::half_extents(&look, sf_render::shadow::ShadowClass::Vehicle, [2.0, 1.4]);
+    let corners = sf_render::shadow::CORNERS
+        .map(|[a, c]| map.height_at(at.x + a * half[0], at.z + c * half[1]));
+    sf_render::shadow::make(
+        &look,
+        &sf_render::shadow::ShadowSpec {
+            class: sf_render::shadow::ShadowClass::Vehicle,
+            centre: [at.x, map.height_at(at.x, at.z), at.z],
+            steps: 0.0,
+            footprint: [2.0, 1.4],
+            corners,
+            weight: 1.0,
+        },
+    )
+    .expect("shadows are on")
+}
+
+fn island_scene(msaa: u32, haze: Option<HazeLook>, round: Round) -> (Renderer, Mat4, Map) {
+    let map = test_map();
+    let (vp, dist) = map_view(&map);
+    let mut r = renderer_of_msaa(SIZE, SIZE, msaa);
+    r.set_terrain(&map);
+    r.set_view_proj(vp);
+    // The focus given at half the camera's, so that the whole picture is in a heavy haze (the camera of this map is
+    // steeper than the game's).
+    r.set_focus_distance(Some(dist * 0.5));
+    r.set_haze_light(colours());
+    let at = unit_spot(&map, vp);
+    let model = Mat4::from_translation(Vec3::new(at.x, map.height_at(at.x, at.z), at.z))
+        * Mat4::from_scale(Vec3::new(2.0, 1.2, 1.4));
+    match round {
+        Round::Nothing => {}
+        Round::Unit => {
+            r.set_instances(
+                MeshKind::Cube,
+                &[sf_render::scene::Instance {
+                    model: model.to_cols_array_2d(),
+                    color: [0.60, 0.10, 0.08, 1.0],
+                }],
+            );
+            r.set_shadows(&[unit_shadow(&map, at)]);
+        }
+        Round::StaticBox => {
+            r.set_scene(&[SceneObject {
+                mesh: MeshKind::Cube,
+                transform: model,
+                color: [0.60, 0.10, 0.08],
+            }]);
+            r.set_shadows(&[unit_shadow(&map, at)]);
+        }
+    }
+    if round != Round::StaticBox {
+        r.set_scene(&[]);
+    }
+    if haze.is_some() {
+        r.set_haze(haze).unwrap();
+    }
+    (r, vp, map)
+}
+
+/// The island's value at the ground of every pixel (`None` off the map), at `scale` times the distance from the
+/// unit (a margin: 1.25 asks for pixels well inside the flat part, 0.75 for pixels well outside the outer edge).
+fn island_at(map: &Map, vp: Mat4, points: &[Option<Vec3>], scale: f32) -> Vec<Option<f32>> {
+    let at = unit_spot(map, vp);
+    let half = unit_shadow(map, at).shape;
+    points
+        .iter()
+        .map(|p| {
+            let p = (*p)?;
+            Some(sf_render::haze_mask::island_value(
+                &look(),
+                [half[0], half[1]],
+                [(p.x - at.x) * scale, (p.z - at.z) * scale],
+            ))
+        })
+        .collect()
+}
+
+fn island_exact(msaa: u32) {
+    let (off, vp, map) = {
+        let (mut r, vp, map) = island_scene(msaa, None, Round::Unit);
+        (render_checked(&mut r), vp, map)
+    };
+    let empty_off = render_checked(&mut island_scene(msaa, None, Round::Nothing).0);
+    let on = render_checked(&mut island_scene(msaa, Some(look()), Round::Unit).0);
+    let empty_on = render_checked(&mut island_scene(msaa, Some(look()), Round::Nothing).0);
+    let points: Vec<Option<Vec3>> = (0..SIZE * SIZE)
+        .map(|i| terrain_point(&map, vp, i % SIZE, i / SIZE))
+        .collect();
+    // The island lies on the plane of the contact shadow's corners, not on every bump of the terrain under it, so
+    // a pixel is put in the flat part or past the outer edge with a margin of 25 % of its distance.
+    let inside = island_at(&map, vp, &points, 1.25);
+    let outside = island_at(&map, vp, &points, 0.75);
+    let (mut unit, mut flat, mut beyond, mut hazed) = (0, 0, 0, 0);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let i = (y * SIZE + x) as usize;
+            let is_unit = off.pixel(x, y) != empty_off.pixel(x, y);
+            if is_unit {
+                // Every pixel of the unit (its body, and the contact shadow under it) is the haze-off picture.
+                assert_eq!(on.pixel(x, y), off.pixel(x, y), "unit ({x}, {y})");
+                unit += 1;
+            } else if inside[i] == Some(1.0) {
+                // The ground inside the flat part: the haze-off picture.
+                assert_eq!(on.pixel(x, y), off.pixel(x, y), "flat ({x}, {y})");
+                flat += 1;
+            } else if outside[i] == Some(0.0) {
+                // Outside the island: no clear halo, the hazed picture without the unit.
+                assert_eq!(on.pixel(x, y), empty_on.pixel(x, y), "beyond ({x}, {y})");
+                beyond += 1;
+                if on.pixel(x, y) != off.pixel(x, y) {
+                    hazed += 1;
+                }
+            }
+        }
+    }
+    println!("MSAA {msaa}: {unit} unit, {flat} flat, {beyond} beyond pixels, {hazed} of them hazed");
+    save(&format!("haze_island_msaa{msaa}_on.png"), &on);
+    save(&format!("haze_island_msaa{msaa}_off.png"), &off);
+    assert!(unit > 300 && flat > 300 && beyond > 10_000, "{unit} {flat} {beyond}");
+    assert!(hazed * 2 > beyond, "the ground past the island is hazed: {hazed}");
+}
+
+/// The unit and the ground inside the island's flat part are the haze-off picture bit for bit; outside the outer
+/// edge the picture is the hazed one without the unit bit for bit (no clear halo larger than the island), and hazed.
+#[test]
+fn the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit() {
+    island_exact(1);
+}
+
+/// The same under MSAA 4: the mask's resolve leaves no hazy fringe on the unit's edges and no clear halo.
+#[test]
+fn the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit_under_msaa_4() {
+    island_exact(4);
+}
+
+/// A static mesh (a structure) on an island is hazed: it writes 0 into the mask; the ground round it stays clear.
+#[test]
+fn a_structure_on_an_island_is_hazed_and_a_unit_is_not() {
+    // One renderer alive at a time (two devices at once can stall the hardware adapter).
+    let off = render_checked(&mut island_scene(1, None, Round::StaticBox).0);
+    let empty_off = render_checked(&mut island_scene(1, None, Round::Nothing).0);
+    let on = render_checked(&mut island_scene(1, Some(look()), Round::StaticBox).0);
+    let (mut body, mut hazed) = (0, 0);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            // The box's own pixels (the contact shadow is the same in both pictures).
+            let with_shadow_only = off.pixel(x, y) != empty_off.pixel(x, y);
+            if with_shadow_only {
+                body += 1;
+                if on.pixel(x, y) != off.pixel(x, y) {
+                    hazed += 1;
+                }
+            }
+        }
+    }
+    println!("{hazed} of {body} pixels of the box and its shadow are hazed");
+    // The shadow lies inside the flat part (clear), the box's faces are hazed: most of the pixels.
+    assert!(body > 300 && hazed * 2 > body, "{hazed} of {body}");
+}
+
+/// The islands are one instanced draw call while the haze is on (none while it is off), one instance per contact
+/// shadow; the haze-only and composite states are unchanged.
+#[test]
+fn the_islands_are_one_draw_call_while_the_haze_is_on() {
+    let (mut r, _, map) = island_scene(1, Some(look()), Round::Unit);
+    let at = unit_spot(&map, map_view(&map).0);
+    let many: Vec<_> = (0..50)
+        .map(|i| unit_shadow(&map, at + Vec3::new(i as f32 * 0.3, 0.0, 0.0)))
+        .collect();
+    r.set_shadows(&many);
+    render_checked(&mut r);
+    let s = r.draw_stats();
+    assert_eq!((s.haze_island_draw_calls, s.haze_island_instances), (1, 50));
+    assert_eq!(s.shadow_draw_calls, 1);
+    r.set_haze(None).unwrap();
+    render_checked(&mut r);
+    let s = r.draw_stats();
+    assert_eq!((s.haze_island_draw_calls, s.haze_island_instances), (0, 0));
+}
+
+/// The haze is visible at the game camera: at zoom 0.12, 1920 x 1080, day light, flat ground without units, the
+/// Lab dE between haze on and off is at least 7 at the top edge and at least 4 in the middle of the top third
+/// (measured 11.4 and 7.4; the renderer's neutral grade); the centre column below the centre and the rows from 900 down
+/// are the same bit for bit.
+#[test]
+fn the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom() {
+    let (w, h) = (1920, 1080);
+    let cfg = sf_render::zoom::CameraSettings::embedded()
+        .camera_config(sf_render::camera::DVec2::new(512.0, 512.0));
+    let mut cam = sf_render::Camera::new(cfg, w, h);
+    cam.set_zoom(0.12);
+    cam.set_focus(sf_render::camera::DVec2::new(256.0, 256.0));
+    let day = LightLook::embedded().preset("day").unwrap().clone();
+    let shot = |haze: bool| {
+        let mut r = renderer_of_msaa(w, h, 1);
+        r.set_scene(&[ground()]);
+        r.set_view_proj(cam.view_proj());
+        // The focus where the view axis meets this ground (y = 0), as the game's is where it meets its terrain.
+        r.set_focus_distance(haze::focus_from_ground(cam.view_proj(), 0.0));
+        r.set_haze_light(day.haze);
+        if haze {
+            r.set_haze(Some(look())).unwrap();
+        }
+        render_checked(&mut r)
+    };
+    let (off, on) = (shot(false), shot(true));
+    let lab = |img: &Rgba8, x: u32, y: u32| {
+        let p = img.pixel(x, y);
+        lab_of([p[0], p[1], p[2]])
+    };
+    let de_row = |y: u32| {
+        (0..8)
+            .map(|i| {
+                let x = 120 + i * 240;
+                let (a, b) = (lab(&off, x, y), lab(&on, x, y));
+                ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    let (top, third) = (de_row(2), de_row(h / 6));
+    println!("dE at the top edge {top:.2}, in the middle of the top third {third:.2}");
+    assert!(top >= 7.0, "{top}");
+    assert!(third >= 4.0, "{third}");
+    // Below the centre the haze is 0 where the ground is nearer than the focus: the column through the centre, and
+    // every row from 900 down. The sides of the rows between the centre and row 889 are farther than the focus (off
+    // the axis) and take a little haze: the design's "nothing below the centre" holds for the centre column only.
+    for y in h / 2 + 1..h {
+        assert_eq!(off.pixel(w / 2, y), on.pixel(w / 2, y), "centre column ({y})");
+    }
+    let changed: Vec<(u32, u32)> = (900..h)
+        .flat_map(|y| (0..w).map(move |x| (x, y)))
+        .filter(|&(x, y)| off.pixel(x, y) != on.pixel(x, y))
+        .collect();
+    assert!(
+        changed.is_empty(),
+        "{} pixels from row 900 down change, the first {:?}",
+        changed.len(),
+        changed.first()
+    );
+    save("haze_visible_zoom012_off.png", &off);
+    save("haze_visible_zoom012_on.png", &on);
+}
+
+/// CIE Lab of an sRGB byte colour (D65).
+fn lab_of(c: [u8; 3]) -> [f32; 3] {
+    let l = c.map(lin);
+    let x = (0.4124 * l[0] + 0.3576 * l[1] + 0.1805 * l[2]) / 0.95047;
+    let y = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+    let z = (0.0193 * l[0] + 0.1192 * l[1] + 0.9505 * l[2]) / 1.08883;
+    let f = |t: f32| {
+        if t > 0.008856 {
+            t.cbrt()
+        } else {
+            7.787 * t + 16.0 / 116.0
+        }
+    };
+    let (fx, fy, fz) = (f(x), f(y), f(z));
+    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
 }

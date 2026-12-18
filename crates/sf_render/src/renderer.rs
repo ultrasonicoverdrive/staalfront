@@ -49,7 +49,7 @@ pub const EFFECT_CAPACITY: u32 = 8192;
 /// 2 and 8 are not offered, so the setting is a switch and the matrix of looks stays small.
 pub const MSAA_SAMPLES: [u32; 2] = [1, 4];
 
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Format of the offscreen target (sRGB, so shader output is linear light).
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Linear-light clear color (a muted sky blue).
@@ -136,8 +136,8 @@ struct SmokeGpu {
 
 /// The haze colours before [`Renderer::set_haze_light`]: those of the `neutral` light preset (a test compares).
 pub const DEFAULT_HAZE_LIGHT: sf_data::light_look::HazeColours = sf_data::light_look::HazeColours {
-    colour: [0.12, 0.14, 0.18],
-    sun_tint: [0.20, 0.18, 0.15],
+    colour: [0.28, 0.31, 0.36],
+    sun_tint: [0.36, 0.33, 0.28],
 };
 
 /// The bloom's strength and gain before [`Renderer::set_bloom_light`]: those of the `neutral` light preset (a test
@@ -231,6 +231,11 @@ pub struct DrawStats {
     /// Passes the bloom recorded (WP11.11l): the emissive pass and every step of its chain
     /// ([`crate::bloom::BloomGpu::passes`]); 0 while it is off and while no glow source is in the frame.
     pub bloom_passes: u32,
+    /// Draw calls of the haze's clear islands (WP11.11k-2): 1 while the haze is on and a unit has a contact
+    /// shadow, else 0.
+    pub haze_island_draw_calls: u32,
+    /// Clear islands drawn: one per contact shadow while the haze is on.
+    pub haze_island_instances: u32,
 }
 
 impl DrawStats {
@@ -245,6 +250,7 @@ impl DrawStats {
             + self.sun_shadow_draw_calls
             + self.decal_draw_calls
             + self.smoke_draw_calls
+            + self.haze_island_draw_calls
     }
 }
 
@@ -258,6 +264,8 @@ pub struct Renderer {
     samples: u32,
     /// The multisampled colour target of the scene pass, resolved into the HDR target; `None` at 1.
     msaa_color: Option<wgpu::TextureView>,
+    /// The haze mask (WP11.11k-2): the second colour target of the scene pass, always there.
+    haze_mask: crate::haze_mask::HazeMask,
     depth_view: wgpu::TextureView,
     /// The scene shader in force (the embedded one unless [`Renderer::reload_shader`] replaced it), so
     /// the pipelines can be made again for another sample count.
@@ -884,6 +892,7 @@ impl Renderer {
         let (instances, draws) = upload_scene(device, &test_scene());
         let depth_view = depth_texture(device, size.0, size.1, 1);
         let post = PostPass::new(device, format, size);
+        let haze_mask = crate::haze_mask::HazeMask::new(device, size, 1);
 
         Self {
             gpu,
@@ -892,6 +901,7 @@ impl Renderer {
             size,
             samples: 1,
             msaa_color: None,
+            haze_mask,
             depth_view,
             scene_wgsl: EMBEDDED_SHADER.to_string(),
             effect_pipeline_layout,
@@ -1217,6 +1227,7 @@ impl Renderer {
         }
         self.depth_view = depth_texture(&self.gpu.device, width, height, self.samples);
         self.msaa_color = msaa_color_texture(&self.gpu.device, width, height, self.samples);
+        self.haze_mask = crate::haze_mask::HazeMask::new(&self.gpu.device, self.size, self.samples);
         self.post.resize(&self.gpu.device, (width, height));
         self.rebuild_smoke_depth();
         self.rebuild_ao();
@@ -1301,6 +1312,7 @@ impl Renderer {
         let (width, height) = self.size;
         self.depth_view = depth_texture(device, width, height, samples);
         self.msaa_color = msaa_color_texture(device, width, height, samples);
+        self.haze_mask = crate::haze_mask::HazeMask::new(device, self.size, samples);
         let rebuilt = (|| -> Result<_, String> {
             Ok((
                 build_pipeline(
@@ -1393,8 +1405,7 @@ impl Renderer {
             self.samples > 1,
             &self.depth_view,
             &look,
-            &self.haze_params,
-            &self.haze_fog,
+            &self.haze_bindings(),
         )?;
         self.ao = Some(ao);
         Ok(())
@@ -1420,15 +1431,29 @@ impl Renderer {
         let haze = crate::haze::HazeGpu::new(
             &self.gpu.device,
             HDR_FORMAT,
-            self.samples > 1,
-            &self.haze_params,
-            &self.haze_fog,
+            self.samples,
+            &self.haze_bindings(),
             &self.depth_view,
             &look,
+            &self.shadow_layout,
         )?;
         self.haze = Some(haze);
         self.haze_look = Some(look);
         Ok(())
+    }
+
+    /// What the composite passes read of the haze besides the depth.
+    fn haze_bindings(&self) -> crate::haze::HazeBindings<'_> {
+        crate::haze::HazeBindings {
+            params: &self.haze_params,
+            fog: &self.haze_fog,
+            mask: self.haze_mask.resolved(),
+        }
+    }
+
+    /// Video memory of the haze mask in bytes (WP11.11k-2; always there, the second target of the scene pass).
+    pub fn haze_mask_vram_bytes(&self) -> u64 {
+        self.haze_mask.vram_bytes()
     }
 
     /// The look of the haze in force, `None` while it is off.
@@ -2792,7 +2817,8 @@ impl Renderer {
         mark(encoder, 1);
         let mut pass = CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
                 view: self.msaa_color.as_ref().unwrap_or(self.post.hdr_view()),
                 depth_slice: None,
                 resolve_target: self.msaa_color.as_ref().map(|_| self.post.hdr_view()),
@@ -2803,6 +2829,20 @@ impl Renderer {
                         wgpu::StoreOp::Discard
                     } else {
                         wgpu::StoreOp::Store
+                    },
+                },
+            }),
+            // The haze mask (WP11.11k-2): cleared to 0 (hazed); resolved and kept only while the haze is on.
+            Some(wgpu::RenderPassColorAttachment {
+                view: self.haze_mask.target(),
+                depth_slice: None,
+                resolve_target: self.haze_mask.resolve().filter(|_| self.haze_active),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: if self.haze_active && self.haze_mask.resolve().is_none() {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
                     },
                 },
             })],
@@ -2872,7 +2912,15 @@ impl Renderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw(DrawGroup::Shadows, 0..6, 0..self.shadows.count);
+            // The clear islands of the haze (WP11.11k-2): one quad per contact shadow, one instanced call, into
+            // the haze mask only. Only while the haze is on.
+            if let (true, Some(haze)) = (self.haze_active, &self.haze) {
+                pass.set_pipeline(haze.island_pipeline());
+                pass.draw(DrawGroup::HazeIslands, 0..6, 0..self.shadows.count);
+            }
         }
+        // The static meshes are hazed like the ground: they write 0 into the haze mask (WP11.11k-2).
+        pass.set_blend_constant(crate::haze_mask::STATIC_CLEAR);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group);
         // Group 1 is the material (WP11.7b): rebound only when the next mesh has another one, so a
@@ -2900,7 +2948,9 @@ impl Renderer {
                 pass.draw(DrawGroup::Scene, 0..mesh.index_count, range.clone());
             }
         }
-        // Units: one buffer and one draw call per mesh kind.
+        // Units: one buffer and one draw call per mesh kind. They (and the skinned and gear units) write
+        // `1 - units.share` into the haze mask (WP11.11k-2).
+        pass.set_blend_constant(crate::haze_mask::unit_clear(self.haze_look.as_ref()));
         for (index, slot) in self.dynamic.iter().enumerate() {
             let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
                 continue;
@@ -3349,6 +3399,8 @@ enum DrawGroup {
     Smoke,
     /// Cutout foliage (WP11.11g): counted as units too.
     Cutout,
+    /// The clear islands of the haze (WP11.11k-2).
+    HazeIslands,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -3370,6 +3422,16 @@ impl<'a> CountedPass<'a> {
 
     fn set_pipeline(&mut self, pipeline: &wgpu::RenderPipeline) {
         self.pass.set_pipeline(pipeline);
+    }
+
+    /// The blend constant, the same in every channel.
+    fn set_blend_constant(&mut self, value: f64) {
+        self.pass.set_blend_constant(wgpu::Color {
+            r: value,
+            g: value,
+            b: value,
+            a: value,
+        });
     }
 
     fn set_bind_group(&mut self, index: u32, group: &wgpu::BindGroup) {
@@ -3441,6 +3503,10 @@ impl<'a> CountedPass<'a> {
             DrawGroup::Smoke => {
                 s.smoke_draw_calls += 1;
                 s.smoke_instances += n;
+            }
+            DrawGroup::HazeIslands => {
+                s.haze_island_draw_calls += 1;
+                s.haze_island_instances += n;
             }
         }
     }
@@ -3943,11 +4009,14 @@ fn build_cutout_pipeline(
                 "fs_cutout"
             }),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
+            targets: &[
+                Some(wgpu::ColorTargetState {
                 format,
                 blend: Some(wgpu::BlendState::REPLACE),
                 write_mask: wgpu::ColorWrites::ALL,
-            })],
+            }),
+                crate::haze_mask::cutout_target(),
+            ],
         }),
         multiview_mask: None,
         cache: None,
@@ -4070,11 +4139,14 @@ fn build_pipeline_of(
             module: &module,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
+            targets: &[
+                Some(wgpu::ColorTargetState {
                 format,
                 blend: Some(wgpu::BlendState::REPLACE),
                 write_mask: wgpu::ColorWrites::ALL,
-            })],
+            }),
+                crate::haze_mask::unit_target(),
+            ],
         }),
         multiview_mask: None,
         cache: None,
@@ -4272,11 +4344,14 @@ fn build_effect_pipeline(
             module: &module,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
+            targets: &[
+                Some(wgpu::ColorTargetState {
                 format,
                 blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
-            })],
+            }),
+                crate::haze_mask::untouched_target(),
+            ],
         }),
         multiview_mask: None,
         cache: None,

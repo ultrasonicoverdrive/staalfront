@@ -337,8 +337,7 @@ pub struct AoGpu {
 impl AoGpu {
     /// The occlusion for a screen of `size` whose scene was drawn with `multisampled` depth, reading `depth`.
     /// An invalid shader or pipeline comes back as the reason.
-    // One more argument each for the haze's uniform and its fog map (WP11.11k): plain handles of the renderer.
-    #[allow(clippy::too_many_arguments)]
+    /// `haze` is what the composite reads of the haze (WP11.11k, WP11.11k-2).
     pub fn new(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
@@ -346,8 +345,7 @@ impl AoGpu {
         multisampled: bool,
         depth: &wgpu::TextureView,
         look: &AoLook,
-        haze: &wgpu::Buffer,
-        fog: &crate::haze::HazeFog,
+        haze: &crate::haze::HazeBindings,
     ) -> Result<AoGpu, String> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let built = Self::build(
@@ -358,7 +356,6 @@ impl AoGpu {
             depth,
             look,
             haze,
-            fog,
         );
         match pollster::block_on(scope.pop()) {
             Some(e) => Err(e.to_string()),
@@ -366,7 +363,6 @@ impl AoGpu {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn build(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
@@ -374,8 +370,7 @@ impl AoGpu {
         multisampled: bool,
         depth: &wgpu::TextureView,
         look: &AoLook,
-        haze: &wgpu::Buffer,
-        fog: &crate::haze::HazeFog,
+        haze: &crate::haze::HazeBindings,
     ) -> AoGpu {
         let ao = ao_size(size, look.half_res);
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -456,11 +451,8 @@ impl AoGpu {
                 hdr_format,
                 multisampled,
                 &params,
-                depth,
-                &lin,
-                &ao_a,
+                [depth, &lin, &ao_a],
                 haze,
-                fog,
             ),
             params,
             lin,

@@ -235,36 +235,36 @@ fn the_shipped_haze_colours_are_pinned_and_range_checked() {
     assert_eq!(
         h("neutral"),
         HazeColours {
-            colour: [0.12, 0.14, 0.18],
-            sun_tint: [0.20, 0.18, 0.15]
+            colour: [0.28, 0.31, 0.36],
+            sun_tint: [0.36, 0.33, 0.28]
         }
     );
     assert_eq!(
         h("day"),
         HazeColours {
-            colour: [0.12, 0.14, 0.18],
-            sun_tint: [0.16, 0.14, 0.12]
+            colour: [0.30, 0.34, 0.40],
+            sun_tint: [0.38, 0.35, 0.30]
         }
     );
     assert_eq!(
         h("overcast"),
         HazeColours {
-            colour: [0.14, 0.15, 0.17],
-            sun_tint: [0.17, 0.17, 0.17]
+            colour: [0.30, 0.31, 0.33],
+            sun_tint: [0.32, 0.32, 0.32]
         }
     );
     assert_eq!(
         h("dusk"),
         HazeColours {
-            colour: [0.09, 0.09, 0.13],
+            colour: [0.20, 0.15, 0.14],
             sun_tint: [0.22, 0.13, 0.08]
         }
     );
     let good = EMBEDDED_LIGHT_LOOK;
     for (from, to, words) in [
         (
-            "haze: (colour: (0.12, 0.14, 0.18), sun_tint: (0.16",
-            "haze: (colour: (0.12, 2.5, 0.18), sun_tint: (0.16",
+            "haze: (colour: (0.30, 0.34, 0.40), sun_tint: (0.38",
+            "haze: (colour: (0.30, 2.5, 0.40), sun_tint: (0.38",
             "haze.colour[1]",
         ),
         (

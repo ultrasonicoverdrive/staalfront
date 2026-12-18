@@ -57,7 +57,7 @@
                 team_value: 1.0,
             ),
             shadow: (strength: 0.6, softness: 1.0),
-            haze: (colour: (0.12, 0.14, 0.18), sun_tint: (0.20, 0.18, 0.15)),
+            haze: (colour: (0.28, 0.31, 0.36), sun_tint: (0.36, 0.33, 0.28)),
             bloom: (strength: 0.8, gain: 2.5),
         ),
         (
@@ -72,7 +72,7 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.6, softness: 1.0),
-            haze: (colour: (0.12, 0.14, 0.18), sun_tint: (0.16, 0.14, 0.12)),
+            haze: (colour: (0.30, 0.34, 0.40), sun_tint: (0.38, 0.35, 0.30)),
             bloom: (strength: 0.8, gain: 2.5),
         ),
         (
@@ -87,7 +87,7 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.35, softness: 3.0),
-            haze: (colour: (0.14, 0.15, 0.17), sun_tint: (0.17, 0.17, 0.17)),
+            haze: (colour: (0.30, 0.31, 0.33), sun_tint: (0.32, 0.32, 0.32)),
             bloom: (strength: 0.6, gain: 2.5),
         ),
         (
@@ -102,7 +102,7 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.6, softness: 1.5),
-            haze: (colour: (0.09, 0.09, 0.13), sun_tint: (0.22, 0.13, 0.08)),
+            haze: (colour: (0.20, 0.15, 0.14), sun_tint: (0.22, 0.13, 0.08)),
             bloom: (strength: 1.0, gain: 3.0),
         ),
     ],

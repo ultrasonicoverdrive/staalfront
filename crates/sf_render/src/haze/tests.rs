@@ -88,8 +88,8 @@ fn the_haze_functions_are_the_same_text_in_the_composite_and_in_the_smoke() {
 #[test]
 fn nothing_is_hazed_up_to_the_start_and_it_grows_towards_the_caps() {
     let l = look();
-    // Under the first start (1.5 focus distances): nothing, at any height.
-    for u in [0.0, 0.5, 1.0, 1.5] {
+    // Up to the first start (1 focus distance, the screen's centre): nothing, at any height.
+    for u in [0.0, 0.5, 0.9, 1.0] {
         assert_eq!(amount(&l, u * 40.0, 40.0, 0.0), 0.0, "u {u}");
         assert_eq!(amount(&l, u * 40.0, 40.0, 30.0), 0.0, "u {u}");
     }
@@ -109,15 +109,19 @@ fn nothing_is_hazed_up_to_the_start_and_it_grows_towards_the_caps() {
 
 #[test]
 fn the_shipped_numbers_give_these_values_at_the_distances_of_a_game_view() {
-    // Pinned as literals: u = 1.85 (the top edge of the nearest zoom, pitch 45), 2.235 (its top corner at
-    // 1920 x 1080: the place the readability limits are measured at), 3.0, 8.0 (a camera at pitch 25).
+    // Pinned as literals (WP11.11k-2): u = 1.0 (the screen's centre), 1.16 / 1.41 / 1.79 (zoom 0.12: the top-third
+    // line, the middle of the top third, the top edge), 2.235 (the top corner of the nearest zoom at 1920 x 1080),
+    // 2.495 (the same at 2560 x 1080), 3.0, 8.0 (a camera at pitch 25).
     let l = look();
     let at = |u: f32| amount(&l, u * 50.0, 50.0, 0.0);
-    assert!((at(1.5) - 0.0).abs() < 1e-9, "{}", at(1.5));
-    assert!((at(1.85) - 0.0044).abs() < 5e-4, "{}", at(1.85));
-    assert!((at(2.235) - 0.0191).abs() < 5e-4, "{}", at(2.235));
-    assert!((at(3.0) - 0.1100).abs() < 5e-4, "{}", at(3.0));
-    assert!((at(8.0) - 0.4060).abs() < 5e-4, "{}", at(8.0));
+    assert!((at(1.0) - 0.0).abs() < 1e-9, "{}", at(1.0));
+    assert!((at(1.16) - 0.0517).abs() < 5e-4, "{}", at(1.16));
+    assert!((at(1.41) - 0.1177).abs() < 5e-4, "{}", at(1.41));
+    assert!((at(1.79) - 0.1912).abs() < 5e-4, "{}", at(1.79));
+    assert!((at(2.235) - 0.2561).abs() < 5e-4, "{}", at(2.235));
+    assert!((at(2.495) - 0.3016).abs() < 5e-4, "{}", at(2.495));
+    assert!((at(3.0) - 0.3694).abs() < 5e-4, "{}", at(3.0));
+    assert!((at(8.0) - 0.5995).abs() < 5e-4, "{}", at(8.0));
 }
 
 #[test]
@@ -163,12 +167,12 @@ fn each_layer_adds_its_part_and_they_combine_as_two_filters() {
         reach: 2.0,
         max: 0.0,
     };
-    // Three focus distances out: past both starts (1.5 and 2.15), where the far layer is the thicker one.
+    // Three focus distances out: past both starts (1.0 and 2.15).
     let (d, f) = (150.0, 50.0);
     let both = amount(&l, d, f, 0.0);
     let near_only = amount(&HazeLook { far: none, ..l }, d, f, 0.0);
     let far_only = amount(&HazeLook { near: none, ..l }, d, f, 0.0);
-    assert!(near_only > 0.0 && far_only > near_only && both > far_only);
+    assert!(near_only > 0.0 && far_only > 0.0 && both > near_only && both > far_only);
     // 1 - (1 - a)(1 - b).
     assert!((both - (1.0 - (1.0 - near_only) * (1.0 - far_only))).abs() < 1e-6);
 }
@@ -239,7 +243,7 @@ fn the_uniform_carries_the_look_the_colours_the_camera_and_the_focus() {
         [1.0, 0.25, 0.5, 0.0],
         (256, 128),
     );
-    assert_eq!(p.near, [1.5, 3.0, 0.04, 0.0]);
+    assert_eq!(p.near, [1.0, 1.0, 0.35, 0.0]);
     assert_eq!(p.far, [2.15, 4.0, 0.5, 0.0]);
     assert_eq!(p.height, [60.0, 0.6, 0.5, 4.0]);
     assert_eq!(p.colour, [0.12, 0.14, 0.18, 0.0]);

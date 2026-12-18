@@ -7,7 +7,7 @@ use crate::ao::{
     depth_entry, fullscreen_pipeline, load_entry, run_pass, shader_source, uniform_entry,
     view_entry,
 };
-use crate::haze::{HazeFog, fog_entries, haze_resources};
+use crate::haze::{HazeBindings, composite_resources, haze_entries};
 
 /// The composite shader. The token [`crate::ao::DEPTH_TOKEN`] stands for the type of the depth texture.
 pub const COMPOSITE_SHADER: &str = include_str!("../../../assets/shaders/composite.wgsl");
@@ -36,24 +36,21 @@ pub struct CompositeGpu {
 }
 
 impl CompositeGpu {
-    // One more argument each for the haze's uniform and its fog map (WP11.11k): plain handles of the renderer.
-    #[allow(clippy::too_many_arguments)]
+    /// `views` are the scene's depth, the occlusion's linear depth and the occlusion.
     pub(crate) fn new(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
         multisampled: bool,
         params: &wgpu::Buffer,
-        depth: &wgpu::TextureView,
-        lin: &wgpu::TextureView,
-        ao: &wgpu::TextureView,
-        haze: &wgpu::Buffer,
-        fog: &HazeFog,
+        views: [&wgpu::TextureView; 3],
+        haze: &HazeBindings,
     ) -> CompositeGpu {
+        let [depth, lin, ao] = views;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("composite.wgsl"),
             source: wgpu::ShaderSource::Wgsl(shader_source(COMPOSITE_SHADER, multisampled).into()),
         });
-        let [fog_map, fog_sampler] = fog_entries(5, 6);
+        let [fog_map, fog_sampler, mask] = haze_entries();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("composite layout"),
             entries: &[
@@ -64,9 +61,10 @@ impl CompositeGpu {
                 uniform_entry(4),
                 fog_map,
                 fog_sampler,
+                mask,
             ],
         });
-        let [haze_params, fog_view, fog_sampler_resource] = haze_resources(haze, fog, (4, 5, 6));
+        let [haze_params, fog_view, fog_sampler_resource, mask_view] = composite_resources(haze);
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("composite pipeline layout"),
             bind_group_layouts: &[Some(&layout)],
@@ -114,6 +112,7 @@ impl CompositeGpu {
                     haze_params,
                     fog_view,
                     fog_sampler_resource,
+                    mask_view,
                 ],
             }),
         }

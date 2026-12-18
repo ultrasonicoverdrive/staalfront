@@ -46,6 +46,33 @@ pub struct SunGlow {
     pub power: f32,
 }
 
+/// One edge of the clear island round a unit (WP11.11k-2): an ellipse of `radii` times the contact shadow's half
+/// extents plus `plus_m` metres on each axis.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IslandEdge {
+    /// Times the contact shadow's half extents, `1.0..=6.0`.
+    pub radii: f32,
+    /// Metres added on each axis, `0.0..=8.0`.
+    pub plus_m: f32,
+}
+
+/// How the haze leaves units clear (WP11.11k-2, `docs/rules/haze_look.md`): the units write "clear" into the haze
+/// mask, and one ground quad per unit (the clear island) clears the ground round it, flat out to `clear_flat` and
+/// fading to nothing at `clear_outer`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Units {
+    /// The share of the haze a unit's own pixels take, `0.0..=1.0` (0: none).
+    pub share: f32,
+    /// Where the island is fully clear.
+    pub clear_flat: IslandEdge,
+    /// Where it has faded to nothing; larger than `clear_flat` on both numbers, on one of them strictly.
+    pub clear_outer: IslandEdge,
+    /// How clear the island is inside `clear_flat`, `0.0..=1.0` (1: no haze there at all).
+    pub clear_strength: f32,
+}
+
 /// The look of the distance haze.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,6 +84,8 @@ pub struct HazeLook {
     pub sun_glow: SunGlow,
     /// `0.0..=1.0`: the share of the haze colour a pixel with nothing drawn takes.
     pub sky_amount: f32,
+    /// What the units leave clear (WP11.11k-2).
+    pub units: Units,
 }
 
 fn range(name: &str, v: f32, lo: f32, hi: f32) -> Result<(), String> {
@@ -86,6 +115,22 @@ impl HazeLook {
         range("sun_glow.amount", look.sun_glow.amount, 0.0, 1.0)?;
         range("sun_glow.power", look.sun_glow.power, 1.0, 32.0)?;
         range("sky_amount", look.sky_amount, 0.0, 1.0)?;
+        let u = &look.units;
+        range("units.share", u.share, 0.0, 1.0)?;
+        range("units.clear_strength", u.clear_strength, 0.0, 1.0)?;
+        for (name, e) in [("clear_flat", u.clear_flat), ("clear_outer", u.clear_outer)] {
+            range(&format!("units.{name}.radii"), e.radii, 1.0, 6.0)?;
+            range(&format!("units.{name}.plus_m"), e.plus_m, 0.0, 8.0)?;
+        }
+        if u.clear_outer.radii < u.clear_flat.radii
+            || u.clear_outer.plus_m < u.clear_flat.plus_m
+            || u.clear_outer == u.clear_flat
+        {
+            return Err(
+                "units.clear_outer must be larger than units.clear_flat (both numbers at least as large, one larger)"
+                    .into(),
+            );
+        }
         Ok(look)
     }
 

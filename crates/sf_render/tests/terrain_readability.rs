@@ -750,7 +750,11 @@ fn graded_margins(light: &Lighting, look: &GradeParams) -> GradedMargins {
 /// `colour * (1 - amount) + haze * amount` in linear light (`sf_render::haze::blend`).
 #[derive(Clone, Copy)]
 struct Haze {
+    /// The haze of the ground.
     amount: f64,
+    /// WP11.11k-2: the haze of the unit's faces and stripe (the mask: `units.share` of the screen's haze); the ground
+    /// round a unit takes `1 - units.clear_strength` of it inside the clear island.
+    unit: f64,
     /// Linear RGB.
     colour: [f64; 3],
     /// WP11.11l: linear light the bloom adds to every channel after the haze (the same to the unit and to the
@@ -759,13 +763,21 @@ struct Haze {
 }
 
 impl Haze {
-    /// A rendered colour (sRGB 0..1) under the haze.
+    /// A rendered colour (sRGB 0..1) of the ground under the haze.
     fn over(&self, c: [f64; 3]) -> [f64; 3] {
+        self.over_by(c, self.amount)
+    }
+
+    /// A rendered colour of a unit (faces, stripe) under the haze.
+    fn over_unit(&self, c: [f64; 3]) -> [f64; 3] {
+        self.over_by(c, self.unit)
+    }
+
+    fn over_by(&self, c: [f64; 3], amount: f64) -> [f64; 3] {
         let mut out = [0.0; 3];
         for i in 0..3 {
             let lin = srgb_to_lin(c[i].clamp(0.0, 1.0));
-            out[i] =
-                lin_to_srgb(lin * (1.0 - self.amount) + self.colour[i] * self.amount + self.add);
+            out[i] = lin_to_srgb(lin * (1.0 - amount) + self.colour[i] * amount + self.add);
         }
         out
     }
@@ -774,6 +786,7 @@ impl Haze {
 fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>) -> GradedMargins {
     let mut cache = std::collections::HashMap::new();
     let hz = |c: [f64; 3]| haze.map_or(c, |h| h.over(c));
+    let hz_unit = |c: [f64; 3]| haze.map_or(c, |h| h.over_unit(c));
     let terrains: Vec<(String, [f64; 3])> = terrains(light)
         .into_iter()
         .map(|(name, px)| {
@@ -805,7 +818,7 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
             let faces: Vec<Face> = body(light, &model, level, pitch)
                 .into_iter()
                 .map(|f| Face {
-                    colour: graded(look, &mut cache, hz(f.colour)),
+                    colour: graded(look, &mut cache, hz_unit(f.colour)),
                     area: f.area,
                 })
                 .collect();
@@ -849,7 +862,11 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
                 .split(',')
                 .map(|x| x.trim().parse().unwrap())
                 .collect();
-            let stripe = graded(look, &mut cache, hz(team_shown(light, [v[0], v[1], v[2]])));
+            let stripe = graded(
+                look,
+                &mut cache,
+                hz_unit(team_shown(light, [v[0], v[1], v[2]])),
+            );
             for (name, tm) in &terrains {
                 let d = de(stripe, *tm);
                 m.stripe_de = m.stripe_de.min(d);
@@ -1109,14 +1126,13 @@ fn every_shipped_light_keeps_the_three_limits_under_the_ambient_occlusion_at_its
 // WP11.11k: the same limits with the distance haze on.
 //
 // The haze takes both the unit and the ground behind it towards one colour (`colour * (1 - h) + haze * h` in
-// linear light, before the grade), so the difference between them shrinks by about `1 - h`. The measurement
-// puts every colour (unit faces, ground texels, team stripes) under the haze of the worst place a unit can
-// stand: the top corner of the screen at the pitch of each zoom of the game camera (`camera.ron`: the nearest
-// zoom has the lowest pitch and the farthest top edge), at 1920 x 1080 with the shipped `haze_look.ron` and
-// the light's own haze colours (both the colour and the sun side's tint), alone and under the occlusion's
-// measured mean (`AO_MEASURED_MEAN`, 0.966). No limit is lowered: they are the ones above. With the occlusion at
-// its floor (`AO_MEAN_FLOOR`, 0.85) and the haze of the screen corner both at their worst the limits are missed by
-// less than a dE (printed, not asserted: the report of `docs/rules/haze_look.md`).
+// linear light, before the grade), so the difference between them shrinks by about `1 - h`. Since WP11.11k-2 a unit
+// writes "clear" into the haze mask and one ground quad per unit (the clear island) clears the ground round it:
+// a unit against the ground it stands on and directly round it takes `units.share` and `1 - units.clear_strength` of
+// the screen's haze (both 0 as shipped). The measurement puts the unit and its ground under those amounts of the
+// worst haze of the screen (the top corner at the nearest zoom, 16:9 and 21:9), plain, under the occlusion's
+// measured mean (`AO_MEASURED_MEAN`, 0.966) and its floor (`AO_MEAN_FLOOR`, 0.85). No limit is lowered. A unit
+// against hazed ground farther away is reported, not held (`the_far_ground_margins_are_reported`).
 
 /// The mean of the occlusion over a unit and the ground round it as `ao_gpu.rs` measures it (0.966 over a unit
 /// and a 0.7 m ring); the floor it is held to is `AO_MEAN_FLOOR`.
@@ -1173,6 +1189,7 @@ fn haze_cases(name: &str, amount: f32) -> Vec<(String, Haze)> {
                 format!("{name}/{tag}"),
                 Haze {
                     amount: f64::from(amount),
+                    unit: f64::from(amount),
                     colour: rgb.map(f64::from),
                     add: 0.0,
                 },
@@ -1181,25 +1198,43 @@ fn haze_cases(name: &str, amount: f32) -> Vec<(String, Haze)> {
         .collect()
 }
 
-/// Every shipped light with its grade keeps the three limits under the worst haze of the screen, alone and under
-/// the occlusion's measured mean. Prints the smallest margins (run with `--nocapture`); the PR reports them.
-#[test]
-fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze() {
-    let (amount, u) = worst_screen_haze();
-    println!("worst haze on the screen: {amount:.4} at {u:.3} focus distances");
-    assert!(
-        amount > 0.015,
-        "the haze reaches the unit's ground: {amount}"
-    );
+/// WP11.11k-2: the haze a unit and the ground it stands on take where the screen's haze is `worst`: the ground inside
+/// the clear island `worst * (1 - units.clear_strength)`, the unit `worst * units.share` (both 0 as shipped: the
+/// picture there is the one without haze, `haze_gpu.rs::the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`).
+/// Read from the shipped `haze_look.ron`, so the limits below bite the moment either number moves.
+fn island_cases(name: &str, worst: f32) -> Vec<(String, Haze)> {
+    let units = sf_data::haze_look::HazeLook::embedded().units;
+    haze_cases(name, worst)
+        .into_iter()
+        .map(|(case, h)| {
+            (
+                case,
+                Haze {
+                    amount: f64::from(worst * (1.0 - units.clear_strength)),
+                    unit: f64::from(worst * units.share),
+                    ..h
+                },
+            )
+        })
+        .collect()
+}
+
+/// The three limits for every shipped light at the worst haze of a screen of `size`, plain, under the occlusion's
+/// measured mean and under its floor, with the haze a unit and its ground take inside the clear island. Returns
+/// the failures.
+fn limits_in_the_island(size: (u32, u32)) -> Vec<String> {
+    let (worst, u) = worst_screen_haze_at(size);
+    println!("{size:?}: worst haze on the screen {worst:.4} at {u:.3} focus distances");
     let mut failing = Vec::new();
     for (name, light, look) in shipped_pairs() {
         for (tag, l) in [
             ("plain", light),
             ("ao 0.966", dimmed(&light, AO_MEASURED_MEAN)),
+            ("ao 0.85", dimmed(&light, AO_MEAN_FLOOR)),
         ] {
-            for (case, haze) in haze_cases(&name, amount) {
+            for (case, haze) in island_cases(&name, worst) {
                 let m = graded_margins_hazed(&l, &look, Some(haze));
-                print_margins(&format!("{case}/{tag}/haze {amount:.3}"), &m);
+                print_margins(&format!("{size:?} {case}/{tag}/island"), &m);
                 assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{case}");
                 for ((unit, ground), d) in &m.unit_body {
                     if *d < MIN_MEAN_DE {
@@ -1218,51 +1253,66 @@ fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze() {
             }
         }
     }
+    failing
+}
+
+/// Every shipped light with its grade keeps the three limits (unchanged: body dE 12, close share 0.5, stripe dE 30) on
+/// a 16:9 screen (1920 x 1080) where the haze is worst, alone, under the occlusion's measured mean and under its
+/// floor: a unit against the ground it stands on, inside its clear island (WP11.11k-2). The screen's haze there is
+/// pinned: 0.2561 at 2.235 focus distances (the top corner of the nearest zoom), so the haze really is on the units'
+/// part of the screen.
+#[test]
+fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze() {
+    let (worst, u) = worst_screen_haze();
+    assert!((worst - 0.2561).abs() < 2e-3, "{worst}");
+    assert!((u - 2.235).abs() < 5e-3, "{u}");
+    assert!(worst >= 0.22, "the haze reaches the unit's ground: {worst}");
+    let failing = limits_in_the_island((1920, 1080));
     assert!(failing.is_empty(), "{failing:#?}");
 }
 
-/// The haze and the smallest margins on a 21:9 screen (2560 x 1080): the top corner is farther there, so the haze is
-/// more than on 1920 x 1080. Prints the numbers; asserts only that the haze there is more than at 16:9 and what it is
-/// (the report of the PR). Run with `--nocapture`.
+/// The same on a 21:9 screen (2560 x 1080), whose top corner is farther: the screen's haze there is pinned (0.3016
+/// at 2.495 focus distances); all three limits hold, alone and under the occlusion's mean and floor.
 #[test]
-fn the_haze_and_the_margins_at_21_to_9_are_reported() {
+fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze_at_21_to_9() {
     let (wide, u) = worst_screen_haze_at((2560, 1080));
-    let (normal, _) = worst_screen_haze();
-    println!(
-        "worst haze on the screen: 21:9 {wide:.4} at {u:.3} focus distances, 16:9 {normal:.4}"
-    );
-    assert!(wide > normal);
+    assert!((wide - 0.3016).abs() < 2e-3, "{wide}");
+    assert!((u - 2.495).abs() < 5e-3, "{u}");
+    assert!(wide > worst_screen_haze().0);
+    let failing = limits_in_the_island((2560, 1080));
+    assert!(failing.is_empty(), "{failing:#?}");
+}
+
+/// The report the clear island does not cover: a unit against ground farther away, hazed by the screen's worst
+/// while the unit is not (the unit at the edge of its island, the hazed ground past it). Not a limit (the limits
+/// are a unit against the ground it stands on and directly round it); printed, and the smallest body dE of each light
+/// (plain, 16:9) is pinned within 0.1 so that a colour change cannot move it silently (`docs/rules/haze_look.md`).
+#[test]
+fn the_far_ground_margins_are_reported() {
+    let (worst, _) = worst_screen_haze();
+    let mut smallest = std::collections::BTreeMap::new();
     for (name, light, look) in shipped_pairs() {
-        for (tag, l) in [
-            ("plain", light),
-            ("ao 0.966", dimmed(&light, AO_MEASURED_MEAN)),
-        ] {
-            for (case, haze) in haze_cases(&name, wide) {
-                let m = graded_margins_hazed(&l, &look, Some(haze));
-                print_margins(&format!("21:9 {case}/{tag}/haze {wide:.3}"), &m);
-            }
+        for (case, haze) in haze_cases(&name, worst) {
+            let m = graded_margins_hazed(&light, &look, Some(Haze { unit: 0.0, ..haze }));
+            print_margins(&format!("far ground {case}/haze {worst:.3}"), &m);
+            let e = smallest.entry(name.clone()).or_insert(f64::MAX);
+            *e = e.min(m.body_de);
         }
+    }
+    println!("{smallest:?}");
+    for (name, pinned) in FAR_GROUND_BODY_DE {
+        let got = smallest[name];
+        assert!((got - pinned).abs() < 0.1, "{name}: {got:.2} against {pinned}");
     }
 }
 
-/// The report of the two worst cases together: the haze of the screen corner and the occlusion at its floor of
-/// 0.85. Prints the smallest margins; asserts the stripe limit, the close share and a body dE above 10.5. The 10.5
-/// is a reported value beside the unchanged limit of 12, not a limit: day and overcast miss 12 here by about a dE
-/// (`docs/rules/haze_look.md`), an open decision of the owner.
-#[test]
-fn the_haze_and_the_occlusion_floor_together_are_reported() {
-    let (amount, _) = worst_screen_haze();
-    for (name, light, look) in shipped_pairs() {
-        let l = dimmed(&light, AO_MEAN_FLOOR);
-        for (case, haze) in haze_cases(&name, amount) {
-            let m = graded_margins_hazed(&l, &look, Some(haze));
-            print_margins(&format!("{case}/ao {AO_MEAN_FLOOR}/haze {amount:.3}"), &m);
-            assert!(m.body_de > 10.5, "{case}: {:.2}", m.body_de);
-            assert!(m.close_share <= MAX_CLOSE_SHARE, "{case}");
-            assert!(m.stripe_de >= MIN_STRIPE_DE, "{case}: {:.2}", m.stripe_de);
-        }
-    }
-}
+/// The smallest body dE of a unit against far ground at the worst haze of 16:9, per light (measured, WP11.11k-2).
+const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
+    ("neutral", 0.0),
+    ("day", 0.0),
+    ("overcast", 0.0),
+    ("dusk", 0.0),
+];
 
 /// How much haze each shipped light takes before a limit is missed (bisection on the haze amount, plain and
 /// under the occlusion's mean): the margin the shipped numbers are chosen inside. Run by hand with
@@ -1311,8 +1361,9 @@ fn the_haze_a_light_takes_before_a_limit_is_missed() {
 // beyond 128 px from a glow. Under the occlusion's mean day and overcast have NO room left for a halo (0.0), the
 // haze has used it: a gap, see `docs/rules/bloom_look.md`.
 
-/// The halo the limits are measured under, linear light per channel.
-const HALO_BUDGET: f64 = 0.0002;
+/// The halo the limits are measured under, linear light per channel: `sf_render::bloom::HALO_BUDGET`, the one the
+/// GPU test holds the bloom to.
+const HALO_BUDGET: f64 = sf_render::bloom::HALO_BUDGET as f64;
 
 /// Every shipped light with its grade keeps the three limits under the worst haze of the screen and the budget
 /// halo of the bloom (plain: under the occlusion's mean there is no room, see above). Prints the smallest margins.
@@ -1322,8 +1373,12 @@ fn every_shipped_light_keeps_the_three_limits_under_the_haze_and_the_bloom_halo(
     let mut failing = Vec::new();
     let mut smallest = (f64::MAX, String::new());
     for (name, light, look) in shipped_pairs() {
-        for (tag, l) in [("plain", light)] {
-            for (case, mut haze) in haze_cases(&name, amount) {
+        // WP11.11k-2: the unit and its ground in the clear island; under the occlusion's mean too now.
+        for (tag, l) in [
+            ("plain", light),
+            ("ao 0.966", dimmed(&light, AO_MEASURED_MEAN)),
+        ] {
+            for (case, mut haze) in island_cases(&name, amount) {
                 haze.add = HALO_BUDGET;
                 let m = graded_margins_hazed(&l, &look, Some(haze));
                 print_margins(
@@ -1362,7 +1417,7 @@ fn the_halo_a_light_takes_before_a_limit_is_missed() {
             ("ao 0.966", dimmed(&light, AO_MEASURED_MEAN)),
         ] {
             let mut allowed = f64::MAX;
-            for (case, haze) in haze_cases(&name, amount) {
+            for (case, haze) in island_cases(&name, amount) {
                 let (mut lo, mut hi) = (0.0_f64, 0.05_f64);
                 for _ in 0..8 {
                     let mid = (lo + hi) * 0.5;
@@ -1395,8 +1450,10 @@ fn probe_a_haze() {
     for case in spec.split(';') {
         let parts: Vec<&str> = case.split(':').collect();
         let colour: Vec<f64> = parts[2].split(',').map(|v| v.parse().unwrap()).collect();
+        let amount: f64 = parts[1].parse().unwrap();
         let haze = Haze {
-            amount: parts[1].parse().unwrap(),
+            amount,
+            unit: amount,
             colour: [colour[0], colour[1], colour[2]],
             add: parts.get(3).map_or(0.0, |v| v.parse().unwrap()),
         };

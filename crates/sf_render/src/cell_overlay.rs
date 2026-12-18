@@ -321,11 +321,14 @@ fn build_pipeline(
             module,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
+            targets: &[
+                Some(wgpu::ColorTargetState {
                 format,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::COLOR,
-            })],
+            }),
+                crate::haze_mask::untouched_target(),
+            ],
         }),
         multiview_mask: None,
         cache: None,

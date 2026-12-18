@@ -10,9 +10,10 @@
 (
     // Off draws the picture of before, bit for bit (also `--haze off`).
     enabled: true,
-    // The first layer: starts at 1.5 focus distances (the top edge of the nearest zoom is at 1.85 and its
-    // corner at 2.2), rises slowly and stays low.
-    near: (start: 1.5, reach: 3.0, max: 0.04),
+    // The first layer: starts at the focus (the screen's centre; nothing below it is hazed) and rises to about
+    // 0.19 at the top edge of zoom 0.12 and 0.26 in the top corner of the nearest zoom (WP11.11k-2). The units
+    // and the ground round them stay clear (`units` below), so the readability limits are not in its way.
+    near: (start: 1.0, reach: 1.0, max: 0.35),
     // The second layer: starts just before the top corner of the nearest game zoom (2.235 focus distances at
     // 1920 x 1080) and takes over beyond it: the camera of the game never looks that far, a low camera does.
     // The numbers are chosen inside what the readability limits allow there (docs/rules/haze_look.md).
@@ -25,4 +26,15 @@
     sun_glow: (amount: 0.5, power: 4.0),
     // How much of the haze colour the pixels with nothing drawn take (0 leaves the background as it is).
     sky_amount: 0.0,
+    // WP11.11k-2: what the haze leaves clear. The units write "clear" into the haze mask (their pixels take
+    // `share` of the haze), and one ground quad per unit, the clear island, clears the ground round it: fully
+    // (`clear_strength`) inside the ellipse `clear_flat`, fading to nothing at `clear_outer`. Each edge is
+    // `radii` times the contact shadow's half extents plus `plus_m` metres on each axis. Inside the flat part the
+    // picture is the one without haze bit for bit, so a unit reads against the ground it stands on as without it.
+    units: (
+        share: 0.0,
+        clear_flat: (radii: 1.25, plus_m: 1.0),
+        clear_outer: (radii: 2.5, plus_m: 2.0),
+        clear_strength: 1.0,
+    ),
 )
