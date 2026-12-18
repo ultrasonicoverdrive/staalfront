@@ -16,7 +16,7 @@ use sf_model_gen::v6::structures::vehicle_factory::VEHICLE_FACTORY;
 use sf_model_gen::v6::structures::yard::{self, StackForm};
 use sf_model_gen::v6::structures::{Config, Ctx, Palette, Structure, files, paint_structure};
 
-const RON: &str = include_str!("../../../assets/design/structures_v6.ron");
+const RON: &str = include_str!("../../../../assets/design/structures_v6.ron");
 
 struct Fixture {
     k: ArchConfig,

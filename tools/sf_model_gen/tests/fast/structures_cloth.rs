@@ -13,7 +13,7 @@ use sf_model_gen::v6::structures::geom::bounds;
 use sf_model_gen::v6::structures::paint::paint_set;
 use sf_model_gen::v6::structures::{Config, Palette};
 
-const RON: &str = include_str!("../../../assets/design/structures_v6.ron");
+const RON: &str = include_str!("../../../../assets/design/structures_v6.ron");
 const WALL_N: [i32; 3] = [0, 0, 1000];
 
 fn lum(c: [i32; 3]) -> i32 {

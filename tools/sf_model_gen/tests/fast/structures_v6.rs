@@ -18,7 +18,7 @@ use sf_model_gen::v6::structures::probe::PROBE;
 use sf_model_gen::v6::structures::states::{Setup, State, derive, derive_all, spots};
 use sf_model_gen::v6::structures::{Config, Palette};
 
-const RON: &str = include_str!("../../../assets/design/structures_v6.ron");
+const RON: &str = include_str!("../../../../assets/design/structures_v6.ron");
 
 struct Fixture {
     k: ArchConfig,
@@ -171,7 +171,7 @@ fn the_shipped_file_has_these_numbers() {
 
 #[test]
 fn the_records_match_the_footprints_of_unit_defs() {
-    let defs = include_str!("../../../assets/config/unit_defs.ron");
+    let defs = include_str!("../../../../assets/config/unit_defs.ron");
     for r in &Config::shipped().records {
         let at = defs
             .find(&format!("kind: {}, id: \"{}\"", r.kind, r.id))

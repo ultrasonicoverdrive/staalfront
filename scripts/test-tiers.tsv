@@ -306,10 +306,10 @@ sf_model_gen	fast::vehicle_kit	fast	-	-
 sf_model_gen	pins::vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	fast::wheeled	fast	-	-
 sf_fx_gen	fx	fast	-	-
-sf_model_gen	structures_center	long	pin	ran 31 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
-sf_model_gen	structures_cloth	fast	-	-
-sf_model_gen	structures_l3	long	pin	ran 32 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
-sf_model_gen	structures_l4	long	pin	ran 28 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
-sf_model_gen	structures_l5	long	pin	ran 39 s locally (WP11.12l-5, 18-12-2026; no CI timing yet); pins what the generator writes
-sf_model_gen	structures_v6	fast	-	-
-sf_render	structure_upload	gpu	-	-
+sf_model_gen	pins::structures_center	long	pin	ran 31 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
+sf_model_gen	fast::structures_cloth	fast	-	-
+sf_model_gen	pins::structures_l3	long	pin	ran 32 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
+sf_model_gen	pins::structures_l4	long	pin	ran 28 s on CI (workspace job of PR #255, run 50204241831); pins what the generator writes
+sf_model_gen	pins::structures_l5	long	pin	ran 39 s locally (WP11.12l-5, 18-12-2026; no CI timing yet); pins what the generator writes
+sf_model_gen	fast::structures_v6	fast	-	-
+sf_render	gpu::structure_upload	gpu	-	-

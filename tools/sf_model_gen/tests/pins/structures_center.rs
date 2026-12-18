@@ -23,7 +23,7 @@ use sf_model_gen::v6::structures::pieces::{self, Crane};
 use sf_model_gen::v6::structures::states::Setup;
 use sf_model_gen::v6::structures::{Config, Ctx, Palette, cloth, files, paint_structure};
 
-const RON: &str = include_str!("../../../assets/design/structures_v6.ron");
+const RON: &str = include_str!("../../../../assets/design/structures_v6.ron");
 
 struct Fixture {
     k: ArchConfig,

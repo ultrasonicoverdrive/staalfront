@@ -16,7 +16,7 @@ use sf_model_gen::v6::structures::refinery::REFINERY;
 use sf_model_gen::v6::structures::yard::{self, Belt, SiloForm};
 use sf_model_gen::v6::structures::{Config, Ctx, Palette, files, paint_structure};
 
-const RON: &str = include_str!("../../../assets/design/structures_v6.ron");
+const RON: &str = include_str!("../../../../assets/design/structures_v6.ron");
 
 struct Fixture {
     k: ArchConfig,
