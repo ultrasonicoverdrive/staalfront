@@ -4,11 +4,12 @@
 //! here is only a preview; the engine lights the tiles with the mission's sun.
 
 use sf_fx_gen::image::Image;
-use sf_fx_gen::noise::isqrt;
+use sf_fx_gen::noise::{hash, isqrt};
 
 use crate::config::Config;
 use crate::manifest::means;
 use crate::tile::Tile;
+use crate::tufts::Atlas;
 
 const GAP: u32 = 8;
 const BG: [u8; 4] = [24, 24, 24, 255];
@@ -157,8 +158,86 @@ fn all_sheet(config: &Config, tiles: &[Tile]) -> Image {
     out
 }
 
+/// A part of `img` (x, y, w, h) shrunk to `dw` x `dh` by area averaging with premultiplied alpha.
+fn resample(img: &Image, r: (u32, u32, u32, u32), dw: u32, dh: u32) -> Image {
+    let mut out = Image::new(dw, dh, [0; 4]);
+    for oy in 0..dh {
+        let (y0, y1) = (oy * r.3 / dh, ((oy + 1) * r.3 / dh).max(oy * r.3 / dh + 1));
+        for ox in 0..dw {
+            let (x0, x1) = (ox * r.2 / dw, ((ox + 1) * r.2 / dw).max(ox * r.2 / dw + 1));
+            let (mut c, mut a, mut n) = ([0u64; 3], 0u64, 0u64);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let p = img.get(r.0 + x, r.1 + y);
+                    for k in 0..3 {
+                        c[k] += u64::from(p[k]) * u64::from(p[3]);
+                    }
+                    a += u64::from(p[3]);
+                    n += 1;
+                }
+            }
+            if a > 0 {
+                let rgb = c.map(|v| (v / a) as u8);
+                out.set(ox, oy, [rgb[0], rgb[1], rgb[2], ((a + n / 2) / n) as u8]);
+            }
+        }
+    }
+    out
+}
+
+/// The tuft atlas over mid-grey.
+fn tuft_atlas_sheet(atlas: &Atlas) -> Image {
+    let mut out = Image::new(atlas.image.w, atlas.image.h, [128, 128, 128, 255]);
+    out.over(&atlas.image, 0, 0);
+    out
+}
+
+/// Tuft cards at their world size scattered over the `grass_green` tile, at the near and the far
+/// zoom of the sheets (back to front, row by row).
+fn tuft_cards_sheet(config: &Config, tiles: &[Tile], atlas: &Atlas) -> Image {
+    let p = &config.preview;
+    let ground = tiles
+        .iter()
+        .find(|t| t.name == "grass_green")
+        .unwrap_or(&tiles[0]);
+    let colour = opaque(&ground.albedo);
+    let (pw, ph) = (512u32, 384u32);
+    let mut out = Image::new(2 * pw + GAP, ph, BG);
+    for (k, ppm) in [p.px_per_m.0, p.px_per_m.1].into_iter().enumerate() {
+        let mut panel = repeat(&colour.downscale(factor(config, ppm)), pw, ph, 0, 0);
+        // A card every 0.25 m on average, jittered.
+        let step = (ppm / 4).max(4);
+        let mut row = 0i32;
+        let mut y = step / 2;
+        while y < ph + step {
+            let mut x = 0;
+            while x < pw {
+                let h = hash(4242, x as i32, row, 0);
+                if h.is_multiple_of(3) {
+                    let ci = ((h >> 8) % atlas.cells.len() as u32) as usize;
+                    // Stones rarer than grass.
+                    let c = &atlas.cells[ci];
+                    let cfg = &config.tufts.cells[ci];
+                    if c.sway_top_pct > 0 || (h >> 16).is_multiple_of(3) {
+                        let dw = (cfg.world_mm.0 * ppm / 1000).max(2);
+                        let dh = (cfg.world_mm.1 * ppm / 1000).max(2);
+                        let card = resample(&atlas.image, c.rect, dw, dh);
+                        let jx = ((h >> 20) % step) as i32;
+                        panel.over(&card, x as i32 + jx - dw as i32 / 2, y as i32 - dh as i32);
+                    }
+                }
+                x += step;
+            }
+            y += step;
+            row += 1;
+        }
+        out.blit(&panel, k as u32 * (pw + GAP), 0);
+    }
+    out
+}
+
 /// The preview files: (file name, PNG bytes).
-pub fn files(config: &Config, tiles: &[Tile]) -> Vec<(String, Vec<u8>)> {
+pub fn files(config: &Config, tiles: &[Tile], atlas: &Atlas) -> Vec<(String, Vec<u8>)> {
     let mut out: Vec<(String, Vec<u8>)> = tiles
         .iter()
         .map(|t| {
@@ -171,6 +250,14 @@ pub fn files(config: &Config, tiles: &[Tile]) -> Vec<(String, Vec<u8>)> {
     out.push((
         "all_layers_sheet.png".to_owned(),
         all_sheet(config, tiles).to_png(),
+    ));
+    out.push((
+        "tufts_atlas_sheet.png".to_owned(),
+        tuft_atlas_sheet(atlas).to_png(),
+    ));
+    out.push((
+        "tufts_cards_sheet.png".to_owned(),
+        tuft_cards_sheet(config, tiles, atlas).to_png(),
     ));
     out
 }

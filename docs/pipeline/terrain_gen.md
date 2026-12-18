@@ -2,7 +2,8 @@
 
 `tools/sf_terrain_gen` writes the five splat tile sets the terrain splat package (11.11j1) will sample:
 `grass_green`, `grass_dry`, `earth_cracked`, `mud`, `stone_pebbles`, each as an albedo (height in alpha) and a
-normal/roughness tile. Same build as `sf_fx_gen` (WP11.12f), whose integer noise, image type and PNG writer
+normal/roughness tile; and (part r2) the tuft card atlas 11.11j2 will scatter (`assets/terrain/tufts/`,
+packing in its README). Same build as `sf_fx_gen` (WP11.12f), whose integer noise, image type and PNG writer
 it uses: no floats, no clock in the library, fixed seeds, byte-equal reruns. Nothing downloaded,
 photographed or AI-made; the CC0 photo tiles of `assets/terrain/*.png` and `tools/terrain/build_tiles.py`
 are a separate mode and are not touched.
@@ -10,8 +11,8 @@ are a separate mode and are not touched.
 ## Run
 
 ```
-cargo run -p sf_terrain_gen                     # writes assets/terrain/splat/*
-cargo run -p sf_terrain_gen -- --check          # exit 1 when a file is missing or out of date
+cargo run -p sf_terrain_gen                     # writes assets/terrain/splat/* and assets/terrain/tufts/*
+cargo run -p sf_terrain_gen -- --check          # exit 1 when a file of either is missing or out of date
 cargo run -p sf_terrain_gen -- --preview docs/screenshots/wp11.12r   # also the contact sheets
 cargo test -p sf_terrain_gen
 ```
@@ -37,6 +38,21 @@ file layout and packing are in `assets/terrain/splat/README.md`; every number is
    colour's offset from the mean is scaled by one factor, so the hue variation stays.
 3. **Height** goes to the albedo alpha (`height: (lo, hi)`); the **normal** is the wrapped Sobel slope of the
    same height times `relief_mm`; **roughness** maps into `roughness: (lo, hi)`.
+
+## Tufts (`src/tufts.rs`, part r2)
+
+Eight cells of 256 texels (4 x 2) with a 4 texel clear border: three green, two dry, one mixed grass tuft,
+two stone clusters. A blade is a tapered curve in Q8 texels (root, height, outward lean, a bend that puts the
+lean in its upper part, root width 2-6 texels, a point at the tip), coverage from the distance to its centre
+line (a one-texel soft edge), drawn in index order with straight-alpha "over"; dark at the root, light at
+the tip, each blade its own shade. Then the cell's opaque texels are shifted onto the target colour: the
+ground tile's measured mean, `lift_pct` lighter. Stones are half-ellipse domes on the ground line in the stone
+layer's tints. Transparent texels take the cell's mean colour. Tests in `tests/tufts.rs`: config pinned and
+range-checked, atlas and manifest pinned and equal to the committed files, manifest rects against the atlas
+(inside, apart, coverage measured), coverage 20-45 % grass and 10-30 % stones, nothing within the border of a
+cell edge, roots on the ground line and a clear top row, no black bleed, green and dry tufts within 10 RGB of
+their target, GPU cost under 2.7 MiB, coverage through plain box mips printed and its floor at the 32 texel
+level pinned (18 %).
 
 ## Scale at the game camera
 

@@ -8,6 +8,7 @@
 //! * `<layer>_nr.png`: RGBA8 linear, R, G = normal along world X and Z (Sobel of the same
 //!   height), B = roughness, A = metal (0).
 //! * `splat_manifest.ron`: the layers by name, their files and measured mean colours.
+//! * `assets/terrain/tufts/tufts.png` and `tufts_manifest.ron` (r2): the tuft card atlas.
 //!
 //! Every number lives in `assets/config/terrain_gen.ron`. Nothing is downloaded or photographed.
 
@@ -18,6 +19,7 @@ pub mod light;
 pub mod manifest;
 pub mod preview;
 pub mod tile;
+pub mod tufts;
 
 use config::Config;
 use tile::Tile;
@@ -49,4 +51,23 @@ pub fn files_of(config: &Config, tiles: &[Tile]) -> Vec<(String, Vec<u8>)> {
 pub fn files() -> Vec<(String, Vec<u8>)> {
     let config = Config::shipped();
     files_of(&config, &render(&config))
+}
+
+/// The tuft atlas of a config, tinted from its rendered tiles.
+pub fn render_tufts(config: &Config, tiles: &[Tile]) -> tufts::Atlas {
+    tufts::build(config, &tufts::tints(config, tiles))
+}
+
+/// Every output under `assets/terrain`: (path relative to it, bytes): `splat/...` then `tufts/...`.
+pub fn all_files(config: &Config, tiles: &[Tile], atlas: &tufts::Atlas) -> Vec<(String, Vec<u8>)> {
+    let mut out: Vec<(String, Vec<u8>)> = files_of(config, tiles)
+        .into_iter()
+        .map(|(n, b)| (format!("splat/{n}"), b))
+        .collect();
+    out.extend(
+        tufts::files_of(config, atlas)
+            .into_iter()
+            .map(|(n, b)| (format!("tufts/{n}"), b)),
+    );
+    out
 }

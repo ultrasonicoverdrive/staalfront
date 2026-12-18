@@ -53,6 +53,34 @@
          // warm grey, cool grey, buff
          tints: [(176, 166, 150), (150, 153, 156), (186, 166, 128)]),
     ],
+    // The tuft atlas (r2): assets/terrain/tufts/tufts.png, 4 x 2 cells of 256 texels with 4 clear
+    // texels inside each edge: 3 green, 2 dry, 1 mixed grass tuft, 2 stone clusters (11.11j2's
+    // variants 1..8). Grass: `count` blades of `size_mm` height and `width` texels at the root,
+    // roots spread over `spread_pct` of the half width, tips leaning up to `lean_pct` of the height,
+    // `dry_pct` of them dry; shifted onto the tile mean of grass_green / grass_dry, `lift_pct`
+    // lighter. Stones: `count` stones of `size_mm` width, `width` = height in percent of the width,
+    // in the stone layer's three tints.
+    tufts: (
+        size: (1024, 512), cell: 256, border: 4, lift_pct: 15,
+        cells: [
+            (name: "green_a", kind: Grass, seed: 2101, world_mm: (500, 400), count: 90,
+             size_mm: (150, 340), width: (3, 6), spread_pct: 55, lean_pct: 30, dry_pct: 0),
+            (name: "green_b", kind: Grass, seed: 2102, world_mm: (600, 450), count: 110,
+             size_mm: (180, 400), width: (2, 5), spread_pct: 70, lean_pct: 35, dry_pct: 0),
+            (name: "green_c", kind: Grass, seed: 2103, world_mm: (450, 300), count: 80,
+             size_mm: (100, 260), width: (3, 6), spread_pct: 60, lean_pct: 25, dry_pct: 0),
+            (name: "dry_a", kind: Dry, seed: 2201, world_mm: (550, 450), count: 80,
+             size_mm: (200, 400), width: (2, 5), spread_pct: 60, lean_pct: 40, dry_pct: 100),
+            (name: "dry_b", kind: Dry, seed: 2202, world_mm: (700, 500), count: 100,
+             size_mm: (220, 440), width: (2, 4), spread_pct: 75, lean_pct: 45, dry_pct: 100),
+            (name: "mixed", kind: Grass, seed: 2301, world_mm: (600, 400), count: 100,
+             size_mm: (150, 350), width: (2, 5), spread_pct: 70, lean_pct: 35, dry_pct: 35),
+            (name: "stones_a", kind: Stones, seed: 2401, world_mm: (300, 120), count: 5,
+             size_mm: (50, 120), width: (40, 70), spread_pct: 55, lean_pct: 0, dry_pct: 0),
+            (name: "stones_b", kind: Stones, seed: 2402, world_mm: (250, 100), count: 4,
+             size_mm: (40, 100), width: (40, 75), spread_pct: 50, lean_pct: 0, dry_pct: 0),
+        ],
+    ),
     // The contact sheets only (docs/screenshots/wp11.12r); never read by the engine.
     preview: (
         // A low sun from the upper left, about 25 degrees above the horizon.

@@ -4919,6 +4919,17 @@ Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, m
 * **Not drawn yet**: 11.11j1 (splat) and 11.11j3 (decal normals) will read the files. 18 tests in
   `tools/sf_terrain_gen/tests/terrain.rs`, 5 new in `tools/sf_fx_gen/tests/fx.rs`; contact sheets in
   `docs/screenshots/wp11.12r/`.
+* **Fix round 1 (18-12-2026, outcome check of PR #268).** Merged `join/look-v2` (one conflict,
+  `scripts/test-tiers.tsv`). Stone now reads as pebbles at 32 px/m (three pebble sizes of 110/70/45 mm cells,
+  three tints, contact rings, flat tops, relief 25 mm); mud has flat glossy puddles with a crisp shore between
+  clods and no baked rut; earth's plaid gone (plate shade halved, patches 10 % / 0.5 m). New tests: detail at
+  the start zoom (linear-light mips), no needle normals, mud puddles and clods, no tile-sized blotch, exact
+  per-tile repeat of every field, the linear-light check mix and `far_mean` in the manifest (`mix_pct` is a
+  check value only, decision 18-12-2026), track bars and the track normal's wrap (`sf_fx_gen`), the fx GPU
+  cost bounded per term. README: decode and axis conventions for j1 and j3. Grass and fx pins unchanged.
+* **Part r2: tuft atlas** (same branch): `assets/terrain/tufts/tufts.png` (1024 x 512, 8 cells: 3 green,
+  2 dry, 1 mixed, 2 stone clusters) and `tufts_manifest.ron`, tinted from the generated tiles; 13 tests in
+  `tools/sf_terrain_gen/tests/tufts.rs`; sheets `tufts_atlas_sheet.png`, `tufts_cards_sheet.png`.
 
 ## Phase 11 - WP11.12p collision bodies of the v6 vehicles (17-12-2026)
 

@@ -74,6 +74,57 @@ pub struct LayerCfg {
     pub tints: Vec<[u8; 3]>,
 }
 
+/// What a tuft cell holds.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum TuftKind {
+    /// Green blades (some dry ones when `dry_pct` > 0: the mixed cell).
+    Grass,
+    /// Straw-coloured blades.
+    Dry,
+    /// A small cluster of stones.
+    Stones,
+}
+
+/// One cell of the tuft atlas (WP11.12r r2). Lengths on the ground are millimetres.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TuftCellCfg {
+    pub name: String,
+    pub kind: TuftKind,
+    pub seed: u32,
+    /// The card's size in the world, width x height, millimetres (the inner rect of the cell).
+    pub world_mm: (u32, u32),
+    /// Blades or stones in the cell.
+    pub count: u32,
+    /// Grass: blade height range; stones: stone width range; millimetres.
+    pub size_mm: (u32, u32),
+    /// Grass: blade width at the root, texels (the tip is a point); stones: height as a percent of
+    /// the width.
+    pub width: (u32, u32),
+    /// How far the roots (or stones) spread from the middle, percent of the half width.
+    pub spread_pct: u32,
+    /// Grass: the largest lean of a blade tip, percent of its height (0 for stones).
+    pub lean_pct: u32,
+    /// Grass: share of the blades in the dry colour (the mixed cell), percent.
+    pub dry_pct: u32,
+}
+
+/// The tuft atlas (WP11.12r r2): cards the engine package 11.11j2 scatters over grass.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TuftsCfg {
+    /// Atlas size, texels (columns x rows of `cell` texels).
+    pub size: (u32, u32),
+    /// Side of a square cell, texels.
+    pub cell: u32,
+    /// Clear texels inside each cell's edge (so bilinear and mip taps do not reach a neighbour).
+    pub border: u32,
+    /// How much lighter than the ground's tile mean the blades are, percent of luma (tips catch
+    /// the light).
+    pub lift_pct: u32,
+    pub cells: Vec<TuftCellCfg>,
+}
+
 /// A named colour square on the contact sheet.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -103,6 +154,7 @@ pub struct Config {
     /// Ground covered by one tile, millimetres per side.
     pub tile_mm: u32,
     pub layers: Vec<LayerCfg>,
+    pub tufts: TuftsCfg,
     pub preview: PreviewCfg,
 }
 
@@ -181,6 +233,7 @@ impl Config {
         if self.layers.is_empty() || mix != 100 {
             return Err(format!("mix_pct of the layers adds to {mix}, not 100"));
         }
+        self.validate_tufts()?;
         let p = &self.preview;
         if p.ambient_pct > 100 || p.light.2 <= 0 {
             return Err("preview: ambient_pct above 100 or the light below the horizon".into());
@@ -192,6 +245,57 @@ impl Config {
                     "preview: {ppm} px/m does not divide the {} texel tile",
                     self.side
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_tufts(&self) -> Result<(), String> {
+        let t = &self.tufts;
+        if t.cell == 0
+            || !t.size.0.is_multiple_of(t.cell)
+            || !t.size.1.is_multiple_of(t.cell)
+            || t.size.0 > 2048
+        {
+            return Err("tufts: size must be whole cells, at most 2048 wide".into());
+        }
+        if t.border < 2 || 4 * t.border >= t.cell || t.lift_pct > 50 {
+            return Err("tufts: border or lift_pct out of range".into());
+        }
+        let slots = (t.size.0 / t.cell) * (t.size.1 / t.cell);
+        if t.cells.is_empty() || t.cells.len() as u32 > slots {
+            return Err(format!("tufts: {} cells for {slots} slots", t.cells.len()));
+        }
+        for layer in ["grass_green", "grass_dry", "stone_pebbles"] {
+            if !self.layers.iter().any(|l| l.name == layer) {
+                return Err(format!("tufts: the tints need layer {layer}"));
+            }
+        }
+        let mut names = BTreeSet::new();
+        for c in &t.cells {
+            let n = &c.name;
+            if !names.insert(n.clone()) {
+                return Err(format!("tuft {n}: name twice"));
+            }
+            let (w, h) = c.world_mm;
+            if !(50..=2000).contains(&w) || !(50..=2000).contains(&h) {
+                return Err(format!("tuft {n}: world_mm out of range"));
+            }
+            // The tallest blade (or widest stone) must stay off the top row and the sides.
+            let reach = if c.kind == TuftKind::Stones { w } else { h };
+            if c.size_mm.0 == 0 || c.size_mm.0 > c.size_mm.1 || c.size_mm.1 * 10 > reach * 9 {
+                return Err(format!("tuft {n}: size_mm out of range"));
+            }
+            if c.width.0 == 0 || c.width.0 > c.width.1 || c.width.1 > 100 {
+                return Err(format!("tuft {n}: width out of range"));
+            }
+            if c.count == 0
+                || c.count > 400
+                || c.spread_pct > 90
+                || c.lean_pct > 60
+                || c.dry_pct > 100
+            {
+                return Err(format!("tuft {n}: a value is out of range"));
             }
         }
         Ok(())

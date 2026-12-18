@@ -315,3 +315,4 @@ sf_model_gen	pins::structures_l5	long	pin	ran 39 s locally (WP11.12l-5, 18-12-20
 sf_model_gen	fast::structures_v6	fast	-	-
 sf_render	gpu::structure_upload	gpu	-	-
 sf_terrain_gen	terrain	fast	-	-
+sf_terrain_gen	tufts	fast	-	-
