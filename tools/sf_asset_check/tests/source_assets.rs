@@ -121,6 +121,9 @@ fn no_committed_model_has_a_top_down_mask_finding() {
     // The structure states with the top-down finding (measured 18-12-2026); every finished model and every other model
     // is free of it. The refinery's damaged state is not in the list: its roof tarps and cone rings stay on (67-80);
     // nor is the ore silo's (WP11.12l-5: its cone bands and roof tarps stay on).
+    // WP11.12l-6: the finished power plant and radar are in it as expected, not as a fault: their team marks are worn
+    // paint now, and the soft outline ramp and chips sit at alpha 128 and up, which this checker does not count as team;
+    // the marks themselves did not move (geometric top share 50-150 holds, `pins::structures_l5`).
     top.sort();
     let want_top: Vec<String> = [
         "meridian_barracks_damaged",
@@ -134,10 +137,12 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_ore_silo_foundation",
         "meridian_ore_silo_heavily_damaged",
         "meridian_ore_silo_scaffolding",
+        "meridian_power_plant",
         "meridian_power_plant_damaged",
         "meridian_power_plant_foundation",
         "meridian_power_plant_heavily_damaged",
         "meridian_power_plant_scaffolding",
+        "meridian_radar",
         "meridian_radar_damaged",
         "meridian_radar_foundation",
         "meridian_radar_heavily_damaged",

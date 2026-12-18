@@ -523,7 +523,7 @@ fn the_pieces_paint_and_load() {
 /// Writes the pieces and a swatch of the two new layers, painted through `paint_set`, into `SF_SAVE_CLOTH` for a look
 /// in the renderer (`crates/sf_render/tests/concept_views.rs`); a development aid, not part of the set.
 #[test]
-#[ignore = "writes files: SF_SAVE_CLOTH=<dir> cargo test -p sf_model_gen --test structures_cloth -- --ignored"]
+#[ignore = "writes files: SF_SAVE_CLOTH=<dir> cargo test -p sf_model_gen --test fast -- structures_cloth:: --ignored"]
 fn write_the_cloth_pieces() {
     use sf_model_gen::v6::props::geo::block;
     let Ok(dir) = std::env::var("SF_SAVE_CLOTH") else {

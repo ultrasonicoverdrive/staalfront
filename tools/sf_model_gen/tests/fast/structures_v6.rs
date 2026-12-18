@@ -715,7 +715,7 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
 /// Writes the painted probe set (and its ruin) into `SF_SAVE_PROBE` for a look in the renderer
 /// (`crates/sf_render/tests/concept_views.rs`); a development aid, not part of the set.
 #[test]
-#[ignore = "writes files: SF_SAVE_PROBE=<dir> cargo test -p sf_model_gen --test structures_v6 -- --ignored"]
+#[ignore = "writes files: SF_SAVE_PROBE=<dir> cargo test -p sf_model_gen --test fast -- structures_v6:: --ignored"]
 fn write_the_probe_set() {
     let Ok(dir) = std::env::var("SF_SAVE_PROBE") else {
         return;
