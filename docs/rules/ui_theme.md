@@ -201,10 +201,10 @@ it) was 4 draw calls before and after WP11.17a; since WP11.17g it is **1** (next
 | material bytes from the seed | `theme::tests::a_material_is_the_same_bytes_for_the_same_seed_and_others_for_another`, `the_material_bytes_are_pinned` | steel seed 1701 to 1702 |
 | every theme number | `theme::tests::the_shipped_theme_parses_passes_its_checks_and_holds_its_numbers`, `bad_numbers_are_refused` | any value changed |
 | atlas width and VRAM | `ui::tests::the_atlas_is_1024_wide_and_a_fresh_ui_takes_512_kib`, `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` | `atlas::WIDTH` back to 512 |
-| draw calls | `gpu::hud_draw_calls` (the game's frame, 1), `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` (1; 4 before WP11.17g) | MUT_DRAW |
-| partial upload | `ui_screenshot::a_small_change_uploads_only_its_rectangle`, `minimap_textures::many_fog_updates_allocate_nothing_and_upload_only_the_slot`, `atlas::tests::the_log_lists_changes_since_a_revision_and_gives_up_when_it_is_too_old` | MUT_UPLOAD |
-| minimap slot edge | `minimap::tests::the_slot_repeats_the_image_edge` | MUT_EDGE |
-| tiling guards | `draw::tests::a_thin_or_huge_tiled_plate_keeps_its_quads_bounded` | MUT_TILE |
+| draw calls | `gpu::hud_draw_calls` (the game's frame, 1), `ui_screenshot::the_ui_draw_calls_of_a_game_frame_are_pinned` (1; 4 before WP11.17g) | the world layer and the panels drawn as two ranges: both `ui_screenshot` pins and `gpu::hud_draw_calls` fail; the panels' indices not moved past the world layer: `the_world_layer_is_drawn_under_the_panels` fails (the panels' last quad is missing) |
+| partial upload | `ui_screenshot::a_small_change_uploads_only_its_rectangle`, `minimap_textures::many_fog_updates_allocate_nothing_and_upload_only_the_slot`, `atlas::tests::the_log_lists_changes_since_a_revision_and_gives_up_when_it_is_too_old` | every change uploads the whole atlas: `a_small_change_uploads_only_its_rectangle` and `minimap_textures` fail |
+| minimap slot edge | `minimap::tests::the_slot_repeats_the_image_edge` | the left edge of the slot left transparent |
+| tiling guards | `draw::tests::a_thin_or_huge_tiled_plate_keeps_its_quads_bounded` | corners under a pixel tile again (`b > 0` instead of `b >= 1`) |
 | label under the loop sign | `sidebar_view::tests::the_loop_sign_never_covers_the_label_of_its_picture` | `label_rect` without the `.max(area.y)` |
 | what gives way (fix round) | `sidebar_view::tests::no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale`, `menu_view::tests::every_text_stays_inside_the_panel_at_every_offered_scale`, `ui::tests::a_label_is_spaced_upper_case_while_it_fits` | the label drawn even when it does not fit its picture: fails at UI scale 0.75 |
 | one source of truth (fix round) | `menu_look::tests::the_menu_colours_are_the_theme_s`, `sidebar_view::tests::the_sidebar_colours_are_the_theme_s_and_readable` | `menu_look.ron` `hint` (128, 128, 128); `sidebar.ron` `text_dim` (110, 110, 100) |
