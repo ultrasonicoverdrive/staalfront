@@ -174,6 +174,43 @@ orders, path and movement systems. Without one it stays on its
 spot. The free harvester gets no rally order (it finds its ore by itself). The point must be on the map
 (`OffMap`) and the sender's own factory. A rally point stays when the queue is empty.
 
+## States (WP0.105)
+
+One factory, from the first item to the last. The hashed state is the item list, `done`, `rally` and `repeat`
+(`Factory`, `crates/sf_sim/src/production.rs:445-458`). `FactoryStatus` (`production.rs:417-432`) is worked out each tick and
+is not hashed. Bare line numbers below are `production.rs`. Announcements are made in a match only (`announcements.md`).
+
+| State | Trigger | Result | Feedback to the player |
+|---|---|---|---|
+| any, factory stands | `QueueUnit` accepted (`queue_unit`, `:725-757`) | The item goes to the back. Nothing is paid yet. | `Training` (`crates/sf_game/src/announce.rs:318-325,353`); the count on the sidebar item. |
+| any | `QueueUnit` refused: `NoSuchFactory`, `NotYours`, `NotAFactory`, `NotStanding` (`production_factory`, `:700-723`); `UnknownUnit`, `WrongFactory`, `NoFaction`, `WrongFaction`, `MissingPrerequisite`, `QueueFull` at `queue_limit` 5 (`:731-750`; `assets/config/production.ron:10`) | Nothing changes. Listed in `World::production_rejections` (`:626-628`). | **None.** `sf_game` never reads `production_rejections`; the sim thread keeps only placement refusals (`crates/sf_game/src/sim_thread.rs:1737-1743`). Gap; WP11.2e will change this. |
+| `Idle` | the queue is empty (`:911-913`) | Nothing. | No word on the item. |
+| any to `NotStanding` | the factory is under construction, at zero hit points, or being sold (`:915-917`; `is_standing`, `placement.rs:448-452`) | The queue is kept; nothing advances and nothing is paid. | No word: `sidebar.rs:581` maps it to none. |
+| `Building` | each tick: the prerequisites stand, the speed is above 0, the tick is paid (`:933-954`) | `done` rises by the speed in thousandths; the tick's share of the price leaves the store. A world without money rules builds for free (`:945`). | Progress on the sidebar item. |
+| `Building` to `WaitingForMoney` | the owner cannot pay the tick (`:942-947`) | Nothing is paid, no progress. It tries again every tick. | Sidebar word "no credits" (`sidebar.rs:577,600`; `assets/config/sidebar.ron:70`); `InsufficientFunds` when the wait starts (`announce.rs:255-256,282-284,359-362`). |
+| `Building` to `MissingPrerequisite(k)` | a structure the front unit needs no longer stands (`:933-935`) | Holds. What was paid stays in the item. Goes on when it stands again. | Sidebar "needs" and the name (`sidebar.rs:580,603`; `sidebar.ron:75`); `OnHold` (`announce.rs:249-254,334-341`). |
+| `Building` to `Stopped` | the production speed is 0 (`:937-940`) | Holds. Cannot happen with the shipped floor of 250: `speed_for` never goes below it (`power.rs:80-86`; `assets/config/power.ron:11`). | Sidebar word "stopped" (`sidebar.rs:579,602`; `sidebar.ron:72`). |
+| `Building` to `WaitingForExit` | `done` reaches the total (`:929-931,950-951`) | Pass 2 looks for a free spot in the same tick. | None of its own; see the next two rows. |
+| `WaitingForExit` to `Building` or `Idle` | a free spot within `exit_radius` 4 (`:960-967`, `put_on_the_map` `:1025-1039`; `production.ron:15`) | The unit is spawned, the item removed, `done` back to 0. With repeat on, a copy goes to the back (`:976-991`). A move order to the rally point (`:997,1007-1018`). | `UnitReady` (`announce.rs:317,351`). |
+| `WaitingForExit` stays | no free spot, no exit side, or the entity limit (`put_on_the_map`, `:1025-1039`) | The queue holds; nothing more is paid. | Sidebar "exit blocked" (`sidebar.rs:578,601`; `sidebar.ron:71`); `OnHold`. |
+| any | `CancelUnit` on place 0 (`cancel_unit`, `:759-790`) | The item is removed and `done` set to 0. All that was paid for it comes back into the store, even above its capacity, and off the spent statistic (`refund`, `:1103-1110`). | `Cancelled` (`announce.rs:326-333,355`). |
+| any | `CancelUnit` on a later place | The item is removed. No refund: nothing was paid. | `Cancelled`. |
+| any | `CancelUnit` refused: an empty place, the free harvester, no record (`:765-777`), or a refusal of `production_factory` | Nothing changes. `NothingToCancel` (or the factory reason) is listed. | **None.** Gap; WP11.2e will change this. |
+| any | `SetRepeat` (`:812-827`) | The flag is set or cleared. | The Loop button is lit while the factory repeats; a loop sign on each queued item (`sidebar.md`, "The loop button"). |
+| any | `SetRally` (`:792-807`) | The rally cell is set or cleared. Off the map: refused `OffMap`. | The rally flag; the line while the factory is selected (WP6.9 below). The game sends nothing off the map (NoGo cursor). |
+| any | the factory is gone: destroyed, sold or removed (`:904`) | The record is dropped at the next production tick. The queue and the paid progress are lost, no refund (`:12-16`; `a_destroyed_factory_loses_its_queue_and_nothing_is_refunded`). | Destroyed: `StructureLost` (`announce.rs:388-413`). Sold: `StructureSold` when the sale starts; nothing when it ends. |
+| free harvester | a refinery completes (`:894-901`) | It enters the queue as a free item, goes straight to `WaitingForExit` (`:919-921`) and takes no rally point (`:997`). | `UnitReady`. |
+
+**Interrupt.** A power shortage lowers the speed for every state that advances (`:937,942`; `power.md`).
+
+**Not verified by a test:** that the paid part of the front item is lost when the factory is **sold**. The code drops the
+record when the slot is gone (`:904`), and `a_structure_being_sold_gives_no_power_no_prerequisite_and_builds_nothing`
+(`crates/sf_sim/src/repair/tests.rs:646`) shows only that a factory being sold accepts no `QueueUnit`.
+
+**Not verified: `Cancelled` at a repeating factory.** `announcements.md` ("Not done and gaps") says a cancel at a factory
+that repeats is not seen. `changes` (`announce.rs:326-355`) counts items taken out against units that came out, so a cancel
+with no unit out in the same step looks like it would be heard. No test settles it.
+
 ## Checksum (section `Y`)
 
 **WP6.11:** after `queue_limit` and `exit_radius`, the build speed in lowest terms (two `u32`, 3 and 2) is written
