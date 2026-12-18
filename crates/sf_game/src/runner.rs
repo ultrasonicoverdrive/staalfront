@@ -210,6 +210,9 @@ const SHOTS: [(&str, f64, bool); 3] = [
     ("whole_map", 1.0, false),
 ];
 
+/// One frame's GPU pass times: scene, grade, sun shadow, occlusion, composite, bloom (ms).
+type PassRow = (f64, f64, f64, f64, f64, f64);
+
 /// State of the benchmark flight.
 struct BenchRun {
     opts: BenchOptions,
@@ -225,7 +228,7 @@ struct BenchRun {
     gpu_enabled: bool,
     /// GPU milliseconds of the scene pass and the grade pass of every measured frame (WP11.11a),
     /// printed at the end; the report file has the frame total only.
-    passes: Vec<(f64, f64, f64, f64, f64, f64)>,
+    passes: Vec<PassRow>,
     /// For every entry of `passes`, the ground decal instances that frame drew (WP11.11e).
     pass_decals: Vec<u32>,
     /// The decal instances drawn by each frame, by the frame number the GPU timer reports it under.
@@ -3396,8 +3399,7 @@ impl Runner {
             .iter()
             .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
         {
-            run.passes
-                .push((
+            run.passes.push((
                 p.scene_ms,
                 p.post_ms,
                 p.shadow_ms,
@@ -3612,7 +3614,7 @@ impl Runner {
         if let Some(run) = &self.bench
             && !run.passes.is_empty()
         {
-            let stat = |pick: fn(&(f64, f64, f64, f64, f64, f64)) -> f64| {
+            let stat = |pick: fn(&PassRow) -> f64| {
                 let mut v: Vec<f64> = run.passes.iter().map(pick).collect();
                 v.sort_by(f64::total_cmp);
                 let mean = v.iter().sum::<f64>() / v.len() as f64;

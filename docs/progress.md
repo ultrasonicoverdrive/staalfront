@@ -4995,3 +4995,8 @@ Status: built, in review (stacked on join/look-v2, after WP11.11i). Rules, pass 
 * Numbers in `assets/config/haze_look.ron`; colours per light preset in `light_look.ron` (`haze`). Distances are in focus distances, so every zoom looks the same.
 * Readability limits left almost no room: the shipped haze is 0.019 at the worst place a unit can stand (top corner, nearest zoom), and 0 to 2 % on the screen at the game's pitches. The haze is a real effect only at lower cameras, the horizon and far map edges. Smallest body dE with it: see the rules doc; under the occlusion's floor of 0.85 the day and overcast lights are already under 12 (11.1 to 11.7), reported only.
 * Gaps: nearly invisible at game pitch by design; bloom not hazed; `sky_amount` shipped 0; depth sample 0 under MSAA; swapping the near and far layer is not detectable (the two layers combine symmetrically).
+
+### WP11.11l notes: bloom (18-12-2026)
+Status: built, in review (stacked on WP11.11k). Rules, pins, readability numbers and gaps are in `docs/rules/bloom_look.md`.
+* Emissive target (quarter size) fed by glow-class instances only, depth-tested by hand, blurred over 4 levels, added in the grade pass; no glow in the frame = the old picture bit for bit. `--bloom on|off`. Strength and gain per light preset.
+* Gaps: not hazed; glow behind a smoke puff still blooms; day and overcast have no readability room inside the halo of a glow under the occlusion's mean.

@@ -285,13 +285,7 @@ impl PostPass {
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = bind_group(
-            device,
-            &layout,
-            &uniform,
-            &hdr_view,
-            &lut_view,
-            &sampler,
-            &no_bloom,
+            device, &layout, &uniform, &hdr_view, &lut_view, &sampler, &no_bloom,
         );
         Self {
             pipeline,

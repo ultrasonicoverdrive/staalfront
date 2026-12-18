@@ -1,0 +1,104 @@
+# Bloom (WP11.11l, presentation only)
+
+Light that spills round what glows: muzzle flashes, fire, explosions, tracers. Nothing here reads or writes `sf_sim`; no checksum
+depends on it. `--bloom on|off` (default on) and `enabled` in `assets/config/bloom_look.ron`; off draws the old picture bit for bit.
+How strong it is belongs to the light: `bloom: (strength, gain)` per preset in `light_look.ron` (so it is per mission, like the grade).
+
+## What it does
+
+1. **Emissive target.** `bloom::BloomGpu::record` draws batches of glow instances (`EmissiveBatch`: buffer, range, `Source`) into a
+   quarter-size `Rgba16Float` target (`effect.wgsl`: `vs_emissive`, `fs_emissive`, additive). This is the shared service: WP11.11l has
+   one caller (the effect buffer: particles, and tracer dots from `first_tracer` on); the flames of 11.11q and the lamps and cones of
+   11.11r add batches with their own `Source` and share, not a redesign.
+2. **Only glow enters.** `vs_emissive` drops every instance with blend alpha above 0 (smoke class); nothing is thresholded, so a lit
+   white wall adds nothing. A quad is at least `min_px` bloom pixels (12 full pixels shipped) and keeps its light by area (a one-pixel
+   tracer dot would otherwise flicker in and out of the grid).
+3. **Depth test by hand.** `fs_emissive` reads four taps of the scene's depth (sample 0 under MSAA) under the target pixel: a flash behind a
+   building does not bloom.
+4. **Chain.** 4 levels (`levels`): 13-tap downsample (Karis average on the first step, knee `karis_knee`), then back up with a 3x3 tent,
+   each level taking `scatter` of the wider ones (`bloom.wgsl`). Filter weights add up to 1: the mean is the same on every level.
+5. **Added in the grade pass** (`post.wgsl`): `scene + bloom * strength` in linear light, before the clamp and the LUT, after the
+   composite and the smoke. Bloom is **not hazed** and not occluded by smoke puffs (the target is tested against the scene depth only):
+   gaps, below. With no glow source in the frame the chain is not recorded and strength 0 is written, so the picture is bit for bit the
+   old one.
+
+## Order of bloom and haze
+
+As the plan says: the haze acts in the composite pass on the scene (glow particles are hazed there, right for a far flash); the bloom is
+added later in the grade pass and is not hazed. At the game's cameras the haze is 0 to 2 %, so a far flash's halo is not noticeably
+too strong; for a low camera (mission `CameraTo`) a flash at haze 0.4 would keep its full halo. Not done: scaling the emissive by `1 - haze`.
+
+## Numbers
+
+| File | Values | Range |
+|---|---|---|
+| `bloom_look.ron` | `enabled`, `levels` 4, `scatter` 0.6, `karis_knee` 4.0, `min_px` 3.0, `shares` (particles 1, tracers 0.5, flames 1, lamps 1, cones 0.5) | levels 2..6, scatter 0..1, karis_knee 0.5..64, min_px 0.5..4, shares 0..1 |
+| `light_look.ron` `bloom` | neutral (0.8, 2.5), day (0.8, 2.5), overcast (0.6, 2.5), dusk (1.0, 3.0) as (strength, gain) | strength 0..2, gain 0..8 |
+
+The plan had global `strength` 0.6 and `gain` 2.0; first looked at, they were faint (a 28 px bullet flash left a sum of 14/765 at 8 px, a
+whole explosion a soft haze), so they went per light as asked and up once (look pictures: `docs/screenshots/wp11.11l/`). `karis_knee` and
+`min_px` are RON, not constants: they tune what is seen. `flames`, `lamps`, `cones` have no caller yet; they are read, range-checked and pinned.
+
+## Pins
+
+| Rule | Pinned by |
+|---|---|
+| shipped numbers and their ranges (both ends), unknown fields refused | `bloom_look::tests::*`, `light_look::tests::the_shipped_bloom_of_every_light_is_pinned_and_range_checked` |
+| renderer default light = the neutral preset | `bloom::tests::the_renderers_default_light_is_the_neutral_presets_bloom` |
+| uniforms 16 / 32 / 48 bytes; level sizes; 2.8 MB at 1080p; emissive parameters | `bloom::tests::*`, `grade_gpu::tests::the_uniform_is_48_bytes_...` |
+| off = old picture (no look, `enabled: false`, on then off; on without glow, with smoke only; strength 0, gain 0) | `bloom_gpu`: `off_is_the_old_picture_bit_for_bit`, `bloom_on_with_nothing_glowing_...`, `the_lights_strength_and_gain_act_and_zero_is_off` |
+| a flash raises the pixel 8 px away, not 200 px away; never darkens | `a_flash_raises_the_pixel_8_pixels_away_...` |
+| smoke never glows (emissive texel exactly 0 under a bright puff) | `a_smoke_class_instance_writes_nothing_into_the_emissive_target` |
+| behind a building does not bloom (also MSAA 4) | `a_flash_behind_a_building_does_not_bloom` |
+| a sunlit white wall at dusk adds nothing | `a_sunlit_white_wall_at_dusk_adds_nothing_there_is_no_threshold` |
+| energy within 5 % on every level | `the_energy_is_the_same_on_every_level_within_five_percent` (measured 2.8 %) |
+| a hot pixel is tamed (496 to 3.8; 72 without the average) | `one_hot_pixel_does_not_light_the_chain_the_karis_average` |
+| shares per source; a grown quad keeps its light | `the_shares_scale_each_source_and_a_grown_quad_keeps_its_light` (0.5000; 1 px dot x16 = 4 px dot) |
+| the `grade_image` preview runs with bloom 0 | `the_grade_image_preview_runs_with_the_bloom_at_zero` |
+| resize, MSAA switch | `it_survives_a_resize_and_works_under_msaa` |
+| golden | `tests/golden/bloom_256.png`, `the_bloomed_scene_matches_the_golden` |
+| `--bloom on|off` | `sf_game::args::tests::the_bloom_is_on_unless_switched_off` |
+
+## Readability (limits unchanged: body dE 12, close share 0.5, stripe dE 30)
+
+The limits are defined on pictures of units and ground. How the bloom keeps off unit bodies:
+
+1. **No glow source in the frame: exactly zero** (bit for bit, tests above); the readability margins of the haze doc stand as they are
+   (smallest 0.1 dE, day and overcast under the occlusion's mean).
+2. **Smoke and lit surfaces never enter** (no threshold, glow class only).
+3. **It does not reach far:** for the largest light the pool puts in one place (an explosion of nine 50 to 68 px glows) the halo is
+   0.119 linear (day) within 8 px of the glow and **0.00002 (day) to 0.00003 (dusk) beyond 128 px from its edge**
+   (`the_halo_beyond_its_reach_is_inside_the_readability_budget`; at 96 px 0.0006). A single 64 px glow: 0.0003 at 96 px.
+4. **A halo budget measured against the limits** (`terrain_readability.rs`, halo added equally to unit and ground after the worst haze,
+   bisection): neutral 0.0072, day 0.00039, overcast 0.00059, dusk 0.0086 linear. `HALO_BUDGET` 0.0003 holds under the three limits in every
+   light (`every_shipped_light_keeps_the_three_limits_under_the_haze_and_the_bloom_halo`) and the bloom is at most 0.00003 beyond 128 px.
+
+**Gap, stated plainly:** inside the reach (about 100 px of a glow at game zoom) the halo is a veil over units and ground and takes the
+dE between them down, as haze does; there, day and overcast have no room at all under the occlusion's mean (budget 0.0; the haze had already
+used the 0.1 dE), plain day 0.0004. So a unit standing in the halo of a fresh explosion can read under dE 12 for the few tenths of a second
+the flash lives. That is the look of bloom; whether the limits apply there is a decision for the owner, not taken here. No limit was lowered.
+
+## Mutations (each reverted)
+
+| Mutation | Fails (`bloom_gpu` unless named) |
+|---|---|
+| no depth test in `fs_emissive` | `a_flash_behind_a_building_does_not_bloom` |
+| no Karis damping (knee huge) | `one_hot_pixel_does_not_light_the_chain_the_karis_average` |
+| up chain in the wrong order (level 0 first) | six tests: `a_flash_behind_...`, `a_flash_raises_...`, `it_survives_a_resize_...`, `the_energy_is_the_same_...`, `the_halo_beyond_its_reach_...`, `the_lights_strength_and_gain_act_...` |
+| smoke-class instance let into `vs_emissive` | `a_smoke_class_instance_writes_nothing_into_the_emissive_target` |
+| tracer batch uses the particle slot | `the_shares_scale_each_source_and_a_grown_quad_keeps_its_light` |
+| `grade_image` keeps the frame's strength | `the_grade_image_preview_runs_with_the_bloom_at_zero` |
+| chain recorded without a glow source | `bloom_on_with_nothing_glowing_records_nothing_and_is_the_old_picture` |
+| `min_px` ignored | `one_hot_pixel_...`, `the_shares_scale_each_source_and_a_grown_quad_keeps_its_light` |
+
+## Cost
+
+See the PR body (GPU timer, GTX 1650, `bloom_ms` of the bench line). VRAM 2.76 MB at 1920 x 1080.
+
+## Gaps
+
+* Bloom is not hazed (see above) and not hidden by smoke puffs in front of a glow (the target is tested against the scene depth only).
+* Sun glints on surfaces do not bloom (there is no threshold; plan verdict). Only glow-class effect instances do.
+* `flames`, `lamps`, `cones` have no caller (11.11q, 11.11r).
+* The Karis average takes about 8 % of the energy of a texel of 0.7 on the first step and more above (knee 4); halos of very bright cores are a little weaker.
+* Day and overcast: no halo room under the occlusion's mean (above).

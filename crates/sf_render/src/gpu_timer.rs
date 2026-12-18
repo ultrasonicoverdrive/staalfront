@@ -183,8 +183,10 @@ impl GpuTimer {
                         PassTimes {
                             frame_ms: ms(start, end),
                             shadow_ms: ms(start, word(1)),
-                            scene_ms: (ms(word(1), word(2)) - ms(word(4), word(5)) - ms(word(7), word(8)))
-                                .max(0.0),
+                            scene_ms: (ms(word(1), word(2))
+                                - ms(word(4), word(5))
+                                - ms(word(7), word(8)))
+                            .max(0.0),
                             post_ms: ms(word(2), word(3)),
                             ao_ms: ms(word(4), word(5)),
                             composite_ms: ms(word(6), word(5)),
