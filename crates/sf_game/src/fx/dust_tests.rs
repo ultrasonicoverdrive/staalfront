@@ -152,7 +152,7 @@ fn the_colour_is_the_grounds_paled_and_lit_like_the_ground() {
     let tables = &p.tables.dust;
     let want = [
         ("grass", Some((156, 150, 109)), 0.35, 1.6, 1.4),
-        ("road", Some((207, 187, 151)), 0.7, 2.6, 1.8),
+        ("road", Some((212, 195, 163)), 0.7, 3.6, 2.2),
         ("water", Some((48, 92, 90)), 0.0, 1.0, 0.5),
         ("rock", None, 0.0, 1.0, 0.5),
         ("ore", None, 1.0, 2.8, 2.0),
@@ -182,7 +182,7 @@ fn the_colour_is_the_grounds_paled_and_lit_like_the_ground() {
             assert!((f32::from(d) - want).abs() <= 0.51, "{name} channel {i}");
         }
         assert!(!def.glow);
-        assert_eq!(def.alpha, 0.50);
+        assert_eq!(def.alpha, 0.60);
     }
     // The disc the renderer gets: premultiplied, the ground's dust colour in linear light times the light.
     let f = frame(1.0, 200.0);
@@ -213,7 +213,7 @@ fn the_colour_is_the_grounds_paled_and_lit_like_the_ground() {
     };
     let lin = |c: (u8, u8, u8)| [c.0, c.1, c.2].map(sf_render::style::srgb_to_linear);
     let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
-    let (road, grass) = (lin((207, 187, 151)), lin((156, 150, 109)));
+    let (road, grass) = (lin((212, 195, 163)), lin((156, 150, 109)));
     assert!(close(rgb("road", [1.0; 3]), road));
     assert!(close(rgb("grass", [1.0; 3]), grass));
     let dusk = [0.5, 0.4, 0.3];

@@ -1990,49 +1990,45 @@ fn probe_a_haze() {
 /// The opacities of dust on the ground the test reads at: thin to a ground that is all dust.
 const DUST_OPACITIES: [f64; 5] = [0.1, 0.25, 0.45, 0.7, 1.0];
 
-/// The stripe and close-share cases under dust that miss their limit, measured (WP11.11p fix round), with the
+/// The stripe and close-share cases under dust that miss their limit, measured (WP11.11p fix round; re-pinned in
+/// WP11.11t round 2 after the road's dust was made paler: two cases at opacity 0.7 are gone), with the
 /// stripe's dE (a stripe case is pinned within 0.2 dE, a close-share case within 0.02). For X1's budget table
 /// (`wp/11.11s-readability-sum`): the road's dust is pale yellow at dusk, near the yellow team colours.
 const DUST_MISSES: &[(&str, f64)] = &[
-    ("dusk, opacity 0.1: stripe [240, 228, 66] on road", 29.53),
+    ("dusk, opacity 0.1: stripe [240, 228, 66] on road", 29.10),
     (
         "dusk, opacity 0.1: stripe [240, 228, 66] on road_photo",
-        29.41,
+        29.10,
     ),
-    ("dusk, opacity 0.25: stripe [240, 228, 66] on road", 27.19),
+    ("dusk, opacity 0.25: stripe [240, 228, 66] on road", 26.53),
     (
         "dusk, opacity 0.25: stripe [240, 228, 66] on road_photo",
-        27.21,
+        26.56,
     ),
-    ("dusk, opacity 0.45: stripe [240, 228, 66] on road", 24.66),
+    ("dusk, opacity 0.45: stripe [240, 228, 66] on road", 24.03),
     (
         "dusk, opacity 0.45: stripe [240, 228, 66] on road_photo",
-        24.63,
+        24.15,
     ),
-    ("dusk, opacity 0.45: stripe [245, 205, 40] on road", 29.33),
+    ("dusk, opacity 0.45: stripe [245, 205, 40] on road", 29.27),
     (
         "dusk, opacity 0.45: stripe [245, 205, 40] on road_photo",
-        29.30,
+        29.38,
     ),
-    ("dusk, opacity 0.7: stripe [240, 228, 66] on road", 23.11),
+    ("dusk, opacity 0.7: stripe [240, 228, 66] on road", 24.23),
     (
         "dusk, opacity 0.7: stripe [240, 228, 66] on road_photo",
-        23.12,
-    ),
-    ("dusk, opacity 0.7: stripe [245, 205, 40] on road", 28.89),
-    (
-        "dusk, opacity 0.7: stripe [245, 205, 40] on road_photo",
-        28.90,
+        24.27,
     ),
     ("dusk, opacity 1: stripe [240, 228, 66] on grass", 28.99),
     (
         "dusk, opacity 1: stripe [240, 228, 66] on grass_photo",
         28.99,
     ),
-    ("dusk, opacity 1: stripe [240, 228, 66] on road", 24.39),
+    ("dusk, opacity 1: stripe [240, 228, 66] on road", 28.21),
     (
         "dusk, opacity 1: stripe [240, 228, 66] on road_photo",
-        24.39,
+        28.21,
     ),
 ];
 

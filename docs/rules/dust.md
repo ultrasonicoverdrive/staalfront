@@ -52,11 +52,11 @@ of `terrain_types.ron` required, checked by `check_dust_terrain`):
 | Type | amount | lighten | life s | size m | puff colour (sRGB, unlit) |
 |---|---|---|---|---|---|
 | ore (loose bare earth) | 1.00 | 0.60 | 2.8 | 2.0 | 170, 146, 121 |
-| road (packed earth) | 0.70 | 0.70 | 2.6 | 1.8 | 207, 187, 151 |
+| road (packed earth) | 0.70 | 0.85 | 3.6 | 2.2 | 212, 195, 163 |
 | grass | 0.35 | 0.55 | 1.6 | 1.4 | 156, 150, 109 |
 | water, rock, bridge | 0 | - | - | - | none |
 
-The puff (`dust_trail`): alpha 0.50 at its peak (the range check allows 0.05 to 0.6), grows 1.3 m/s, does not rise (`rise_mps` 0 since
+The puff (`dust_trail`): alpha 0.60 at its peak (the range check allows 0.05 to 0.6; it was 0.50 until the look change of WP11.11t round 2, see Pictures), grows 1.3 m/s, does not rise (`rise_mps` 0 since
 the fix round: a disc lying on the ground stays on it; it was 0.25); a disc is at most `max_px` (320) pixels across at its middle.
 
 ## How it is drawn: five rules, one test each
@@ -233,6 +233,26 @@ decision D6 keeps road 0.7 above grass 0.35). The one look check of this round: 
 16 screens shows the same patches, so the budget (above) is not what makes them faint at this zoom; no look number was changed
 (the readability pins of the dust hold for the shipped opacities). The column-on-a-road replay of the first round is not in the
 repo, so these pictures replace its sixteen.
+
+### WP11.11t round 2: the road's dust raised (18-12-2026)
+
+Asked: a clear trail behind a column on a road at zoom 0.25, day and dusk, inside every bound. Changed in `effects.ron` only:
+`dust_trail` alpha 0.50 to **0.60**, road `lighten` 0.70 to **0.85** (puff colour (207, 187, 151) to (212, 195, 163)), `life_s` 2.6 to
+**3.6**, `size_m` 1.8 to **2.2**; the road's `amount` stays 0.70 (it must stay under the ore's, `the_shipped_dust_is_these_numbers`, and
+0.9 put the pivot burst over its pinned 140 to 250). Pairs at the same tick, the old numbers (this branch's build before the change) and
+the new: `docs/screenshots/wp11.11t/road_day_dust_{before,after}_zoom0.25_tick220.jpg`, `road_dusk_dust_{before,after}_zoom0.25_tick219.jpg`
+(`sf_game --sandbox --fight --light day|dusk --dust on --shots DIR --shots-zooms 0.25 --shots-tick 200 --focus 525,520`, release, GTX
+1650, 1600 x 900). Read honestly: more pale discs show behind the second tank and the artillery than before, but it is **still not a
+clear trail**. What stops it: the loader's range check of the dust effect's alpha, **at most 0.6** (`in_range("dust.effect alpha", ..,
+0.05, 0.6)` in `sf_data::effects`, code, not RON), now used to its end; the asked look would need about 0.85 (tried: refused by the
+loader). The colour has little room too: the road (180, 146, 92) and `pale` (218, 204, 176, shared by every ground) are close, so at
+`lighten` 1.0 the puff would be (218, 204, 176), 6 to 13 levels paler than now. The readability bounds are not what stops it: the body
+limit holds with the same margin (smallest 12.44, neutral on grass at opacity 0.1; the road is not the smallest), `max_fill_screens` is
+unchanged (1.0), two stripe misses at dusk are gone (opacity 0.7, the orange stripe on the road) and the other twelve moved by at most
+0.66 dE (re-pinned, `DUST_MISSES`). The cost bench (`gpu::dust_cost::what_the_ground_dust_costs`, release, same machine) with the new
+numbers: worst 75 drawn, 0.7 screens, GPU on - off **0.047 ms** (was 0.049); typical road at zoom 0.12: 1400 discs alive (was 1000, the
+longer life), 100 drawn, 0.7 screens, **0.076 ms** (was 0.086); road at zoom 0: 68 drawn, **0.042 ms** (was 0.058). `max_fill_screens`
+caps the fill, so the longer, larger puffs cost nothing more; the budget (0.1 typical, 0.5 worst) holds.
 
 ## Gaps
 

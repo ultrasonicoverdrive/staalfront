@@ -874,7 +874,7 @@ mod tests {
             ("damage_smoke",     1,  3.00, 3.2, 1.8,  (40, 38, 36),    0.70, false, 2.6, 0.5, ""),
             ("damage_smoke_structure", 1, 3.50, 6.4, 3.2, (40, 38, 36), 0.70, false, 3.2, 0.8, ""),
             ("dust_puff",        3,  0.80, 1.4, 2.5,  (165, 140, 105), 0.45, false, 0.8, 2.5, "impact.miss"),
-            ("dust_trail",      1,  1.80, 0.9, 1.3,  (150, 130, 100), 0.50, false, 0.0,  0.45, ""),
+            ("dust_trail",      1,  1.80, 0.9, 1.3,  (150, 130, 100), 0.60, false, 0.0,  0.45, ""),
             ("explosion_large",  14, 0.90, 6.0, 10.0, (255, 140, 50),  1.0,  true,  2.0, 9.0, "explosion.large"),
             ("explosion_medium", 9,  0.60, 3.0, 8.0,  (255, 150, 60),  1.0,  true,  1.5, 5.0, "explosion.medium"),
             ("explosion_small",  6,  0.45, 2.2, 7.0,  (255, 160, 70),  1.0,  true,  1.5, 4.0, "explosion.small"),
@@ -1146,7 +1146,7 @@ mod tests {
             ("bridge", 0.00, 0.00, 1.0, 0.5),
             ("grass", 0.35, 0.55, 1.6, 1.4),
             ("ore", 1.00, 0.60, 2.8, 2.0),
-            ("road", 0.70, 0.70, 2.6, 1.8),
+            ("road", 0.70, 0.85, 3.6, 2.2),
             ("rock", 0.00, 0.00, 1.0, 0.5),
             ("water", 0.00, 0.00, 1.0, 0.5),
         ];
@@ -1205,7 +1205,7 @@ mod tests {
         );
         assert!(
             refused(
-                "alpha: 0.50, glow: false, rise_mps: 0.0, ",
+                "alpha: 0.60, glow: false, rise_mps: 0.0, ",
                 "alpha: 0.80, glow: false, rise_mps: 0.0, "
             )
             .contains("dust.effect alpha"),
@@ -1259,7 +1259,7 @@ mod tests {
     fn a_puff_is_the_grounds_colour_paled() {
         let d = shipped().dust;
         assert_eq!(d.puff_colour("grass", [81, 84, 27]), Some((156, 150, 109)));
-        assert_eq!(d.puff_colour("road", [180, 146, 92]), Some((207, 187, 151)));
+        assert_eq!(d.puff_colour("road", [180, 146, 92]), Some((212, 195, 163)));
         assert_eq!(d.puff_colour("water", [48, 92, 90]), Some((48, 92, 90)));
         assert_eq!(d.puff_colour("mud", [1, 2, 3]), None);
     }
