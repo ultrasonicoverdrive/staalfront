@@ -385,6 +385,11 @@ class Selection(FakeWorkspace):
             "assets/fx/smoke.png",
             "assets/terrain/grass.png",
             "assets/set_v6/props/crate.glb",
+            "crates/sf_cutscene/src/lib.rs",
+            "tools/sf_model_gen/src/lib.rs",
+            "assets/icons/tank.png",
+            "assets/fonts/body.ttf",
+            "assets/ui/frame.png",
         ):
             p = self.plan([path])
             self.assertTrue(any("render inputs changed" in x for x in p["warnings"]), path)
@@ -642,6 +647,15 @@ class Git(unittest.TestCase):
             self.assertIn("-p", cmd)
             self.assertEqual(kw["env"]["CARGO_TARGET_DIR"], os.path.join(target_root, "a").replace(os.sep, "/"))
             self.assertTrue(kw["env"]["SF_ASSETS"].endswith("/assets"))
+
+    def test_sf_assets_for_a_slot_run(self):
+        own = "C:/w/assets"
+        self.assertEqual(pt.assets_env(None, "C:/w"), (own, "SF_ASSETS=" + own))
+        self.assertEqual(pt.assets_env("", "C:/w"), (own, "SF_ASSETS=" + own))
+        self.assertEqual(pt.assets_env(own + "/", "C:/w")[1], "SF_ASSETS=" + own + "/")
+        v, note = pt.assets_env("D:/other/assets", "C:/w")
+        self.assertEqual(v, "D:/other/assets")
+        self.assertTrue(note.startswith("WARNING:"))
 
     def test_d1_the_slot_guard_touches_once_then_not_again(self):
         path = os.path.join(self.root, "crates", "a", "src", "x.rs")

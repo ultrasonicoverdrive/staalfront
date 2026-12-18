@@ -47,5 +47,14 @@ fi
 cd "$top"
 # The target dir is outside the worktree, so the tests' asset lookup (sf_engine AssetRoot,
 # `assets/` above the executable) would miss; point it at this worktree's assets.
-export SF_ASSETS=${SF_ASSETS:-$top/assets}
+# An unset or empty value becomes this worktree's assets; another inherited value is kept
+# with a warning (same rule as assets_env in scripts/pick_tests.py).
+if [ -z "${SF_ASSETS:-}" ]; then
+  export SF_ASSETS="$top/assets"
+  echo "cargo-slot: SF_ASSETS=$SF_ASSETS"
+elif [ "${SF_ASSETS%/}" != "$top/assets" ]; then
+  echo "cargo-slot: WARNING: SF_ASSETS=$SF_ASSETS is inherited and is not $top/assets"
+else
+  echo "cargo-slot: SF_ASSETS=$SF_ASSETS"
+fi
 exec cargo "$@"

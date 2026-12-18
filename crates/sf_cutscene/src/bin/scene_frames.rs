@@ -117,7 +117,7 @@ fn parse() -> Result<Args, String> {
 }
 
 fn open_renderer(w: u32, h: u32) -> Result<Renderer, String> {
-    Renderer::headless(w, h, &GpuOptions::software())
+    Renderer::headless(w, h, &GpuOptions::software_only())
         .or_else(|_| Renderer::headless(w, h, &GpuOptions::test_hardware()))
         .map_err(|e| format!("no graphics adapter: {e}"))
 }
@@ -168,5 +168,17 @@ fn main() -> ExitCode {
             eprintln!("scene_frames: {e}");
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// WP0.11: `SF_TEST_GPU` steers tests only; this tool asks for the
+    /// software adapter without that switch.
+    #[test]
+    fn the_frame_writer_does_not_follow_sf_test_gpu() {
+        let src = include_str!("scene_frames.rs");
+        assert!(!src.contains(concat!("GpuOptions::", "software()")));
+        assert!(src.contains(concat!("GpuOptions::", "software_only()")));
     }
 }
