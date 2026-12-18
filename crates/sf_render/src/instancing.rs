@@ -678,6 +678,10 @@ pub struct Instancer {
     ground: (f32, f32),
     /// One list per mesh of the model set (a mesh kind at a level of detail).
     lists: Vec<Vec<Instance>>,
+    /// Per mesh: whether each instance of `lists` is hazed like the ground (WP11.11t: a structure or an object
+    /// without a contact shadow), and how many hazed instances head the list once the build has put them first.
+    hazed: Vec<Vec<bool>>,
+    hazed_counts: Vec<u32>,
     icons: Vec<IconInstance>,
     /// Last level of each entity slot, for the hysteresis.
     lod_state: Vec<u8>,
@@ -815,6 +819,8 @@ impl Instancer {
             lod_hysteresis: style.lod_settings().hysteresis,
             icon_config: *style.icons(),
             lists: vec![Vec::new(); models.mesh_count()],
+            hazed: vec![Vec::new(); models.mesh_count()],
+            hazed_counts: vec![0; models.mesh_count()],
             any_skinned: skin_clips.iter().any(Option::is_some),
             skin_clips,
             anim_lists: vec![Vec::new(); models.mesh_count()],
@@ -1159,6 +1165,8 @@ impl Instancer {
     /// of the style that is in use (indices wrap around).
     pub fn set_models(&mut self, models: ModelSet) {
         self.lists = vec![Vec::new(); models.mesh_count()];
+        self.hazed = vec![Vec::new(); models.mesh_count()];
+        self.hazed_counts = vec![0; models.mesh_count()];
         self.anim_lists = vec![Vec::new(); models.mesh_count()];
         self.skin_clips = skin_clips_of(&models);
         self.any_skinned = self.skin_clips.iter().any(Option::is_some);
@@ -1343,6 +1351,9 @@ impl Instancer {
         for list in &mut self.lists {
             list.clear();
         }
+        for list in &mut self.hazed {
+            list.clear();
+        }
         if self.any_skinned {
             for list in &mut self.anim_lists {
                 list.clear();
@@ -1427,6 +1438,9 @@ impl Instancer {
                     // The alpha is the model weight (1 in play, below 1 only for the
                     // debug display): the fragment shader keeps that share of the pixels.
                     let color = [r, g, b, weight];
+                    // Hazed like the ground (WP11.11t): a structure, or an object without a contact shadow
+                    // and so without a clear island of the haze (an ore field).
+                    let hazed = m.structure || m.shadow_class == ShadowClass::None;
                     let drawn_size = scaled(geom.scale, view.scale_for(m.structure));
                     let unit = posed_matrix(x, y, z, steps, drawn_size, m.fall_at(view.alpha));
                     let slot = m.id.index();
@@ -1439,6 +1453,7 @@ impl Instancer {
                         drawn.model_mesh = mesh.0;
                         drawn.model_index = list.len() as u32;
                         list.push(Instance { model, color });
+                        self.hazed[mesh.index()].push(hazed);
                         stats.part_instances += 1;
                         if self.any_skinned {
                             stats.animated += u32::from(push_anim(
@@ -1473,6 +1488,7 @@ impl Instancer {
                             let list = &mut self.lists[part.mesh.index()];
                             let at = (part.mesh.0, list.len() as u32);
                             list.push(Instance { model, color });
+                            self.hazed[part.mesh.index()].push(hazed);
                             if self.any_skinned {
                                 stats.animated += u32::from(push_anim(
                                     &self.skin_clips,
@@ -1554,6 +1570,7 @@ impl Instancer {
                 end: self.records.len() as u32,
             });
         }
+        self.put_hazed_first();
         for (mesh, list) in self.lists.iter().enumerate() {
             if !list.is_empty() {
                 stats.model_draw_calls += 1;
@@ -1570,6 +1587,62 @@ impl Instancer {
         });
         self.stats = stats;
         stats
+    }
+
+    /// Puts the hazed instances of every mesh list first (WP11.11t), keeping the order within each group, and
+    /// moves their clips and the drawn records' indices with them; counts them in `hazed_counts`. A list
+    /// of one kind only is left as it is.
+    fn put_hazed_first(&mut self) {
+        for mesh in 0..self.lists.len() {
+            let flags = &self.hazed[mesh];
+            let n = flags.iter().filter(|&&h| h).count();
+            self.hazed_counts[mesh] = n as u32;
+            if n == 0 || n == flags.len() {
+                continue;
+            }
+            let mut new_of = Vec::with_capacity(flags.len());
+            let (mut head, mut tail) = (0u32, n as u32);
+            for &h in flags {
+                let at = if h { &mut head } else { &mut tail };
+                new_of.push(*at);
+                *at += 1;
+            }
+            let list = &self.lists[mesh];
+            let mut sorted = vec![list[0]; list.len()];
+            for (i, inst) in list.iter().enumerate() {
+                sorted[new_of[i] as usize] = *inst;
+            }
+            self.lists[mesh] = sorted;
+            let anims = &self.anim_lists[mesh];
+            if anims.len() == new_of.len() {
+                let mut sorted = anims.clone();
+                for (i, a) in anims.iter().enumerate() {
+                    sorted[new_of[i] as usize] = *a;
+                }
+                self.anim_lists[mesh] = sorted;
+            }
+            let mesh_id = mesh as u16;
+            for r in &mut self.records {
+                if r.model_mesh == mesh_id && r.model_index != NO_INSTANCE {
+                    r.model_index = new_of[r.model_index as usize];
+                }
+                for (m, i) in r.extra.iter_mut().take(usize::from(r.extra_parts)) {
+                    if *m == mesh_id && *i != NO_INSTANCE {
+                        *i = new_of[*i as usize];
+                    }
+                }
+            }
+            let flags = &mut self.hazed[mesh];
+            flags.clear();
+            flags.extend((0..new_of.len()).map(|i| i < n));
+        }
+    }
+
+    /// How many instances at the head of [`Instancer::mesh_instances`] for `mesh` are hazed like the ground
+    /// (WP11.11t): the structures and the objects without a contact shadow, put first by the build. The
+    /// renderer draws them with the haze mask's static value, the rest as units.
+    pub fn mesh_hazed(&self, mesh: MeshId) -> u32 {
+        self.hazed_counts.get(mesh.index()).copied().unwrap_or(0)
     }
 
     /// The instances of the last build for one mesh kind at its finest
@@ -2268,6 +2341,59 @@ mod tests {
             wrongly_dropped > 0,
             "the relief case does not exercise the height range"
         );
+    }
+
+    /// WP11.11t: the structures and the shadowless objects head their mesh list, counted by `mesh_hazed`, in
+    /// their order of before within each group; every drawn record still points at its own instance (the
+    /// highlight and the pick go through those indices).
+    #[test]
+    fn hazed_instances_come_first_and_the_records_follow_them() {
+        let motions: Vec<Motion> = crowd(24, 64.0)
+            .into_iter()
+            .enumerate()
+            .map(|(i, m)| match i % 4 {
+                1 => m.with_structure(true),
+                2 => m.with_shadow_class(ShadowClass::None),
+                _ => m,
+            })
+            .collect();
+        let hazed_of: Vec<bool> = motions
+            .iter()
+            .map(|m| m.structure || m.shadow_class == ShadowClass::None)
+            .collect();
+        let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
+        inst.set_height_range(0.0, 6.0);
+        inst.update_tick(motions.clone());
+        let cam = camera(1.0, (32.0, 32.0), 64.0);
+        inst.build(&Frustum::from_view_proj(cam.view_proj()), 0.0, |_, _| 0.0);
+        let mut total_hazed = 0;
+        for kind in [MeshKind::Cube, MeshKind::Cylinder, MeshKind::Cone] {
+            let id = MeshId::of(kind);
+            let list = inst.mesh_instances(id);
+            let n = inst.mesh_hazed(id) as usize;
+            // Where the hazed motions stand: the first `n` instances are those, the rest are not.
+            let hazed_at = |x: f32, z: f32| {
+                motions
+                    .iter()
+                    .zip(&hazed_of)
+                    .any(|(m, &h)| h && m.at(0.0).0 == [x, z])
+            };
+            assert!(n > 0 && n < list.len(), "{kind:?}: {n} of {}", list.len());
+            for (k, i) in list.iter().enumerate() {
+                assert_eq!(
+                    hazed_at(i.model[3][0], i.model[3][2]),
+                    k < n,
+                    "{kind:?} {k}"
+                );
+            }
+            total_hazed += n;
+        }
+        assert_eq!(total_hazed, 12);
+        for rec in &inst.records {
+            let at = inst.lists[usize::from(rec.model_mesh)][rec.model_index as usize].model[3];
+            assert_eq!([at[0], at[2]], [rec.pos[0], rec.pos[2]]);
+        }
+        assert_eq!(inst.records.len(), 24);
     }
 
     #[test]

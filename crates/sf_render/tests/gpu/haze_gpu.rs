@@ -975,6 +975,87 @@ fn a_structure_on_an_island_is_hazed_and_a_unit_is_not() {
     assert!(body > 300 && hazed * 2 > body, "{hazed} of {body}");
 }
 
+/// The picture of the island scene's map with one object drawn through the game's path (`Instancer` and
+/// `Renderer::upload_units`) at the test unit's spot: `"unit"`, the same model marked as a `"structure"`, or as an
+/// object without a contact shadow (`"shadowless"`, an ore field's class); `None`, no object.
+fn instanced_scene(haze: Option<HazeLook>, object: Option<&str>) -> Rgba8 {
+    use sf_math::render_bridge::metres_to_cells;
+    use sf_render::{Frustum, Instancer, Motion, Style, UnitId};
+    let map = test_map();
+    let (vp, dist) = map_view(&map);
+    let mut r = renderer_of_msaa(SIZE, SIZE, 1);
+    r.set_terrain(&map);
+    r.set_view_proj(vp);
+    r.set_focus_distance(Some(dist * 0.5));
+    r.set_haze_light(colours());
+    r.set_scene(&[]);
+    let at = unit_spot(&map, vp);
+    let mut inst = Instancer::new(Style::embedded(), (map.width() as f32, map.height() as f32));
+    let p = sf_math::Vec2::new(metres_to_cells(at.x), metres_to_cells(at.z));
+    let motions: Vec<Motion> = object
+        .map(|o| {
+            let m =
+                Motion::from_fixed(0, 0, p, p, sf_math::Facing::new(0), sf_math::Facing::new(0))
+                    .with_id(UnitId::from_parts(1, 0));
+            match o {
+                "structure" => m.with_structure(true),
+                "shadowless" => m.with_shadow_class(sf_render::shadow::ShadowClass::None),
+                _ => m,
+            }
+        })
+        .into_iter()
+        .collect();
+    inst.update_tick(motions);
+    inst.build(&Frustum::from_view_proj(vp), 0.0, |x, z| {
+        map.height_at(x, z)
+    });
+    r.upload_units(&inst);
+    if haze.is_some() {
+        r.set_haze(haze).unwrap();
+    }
+    render_checked(&mut r)
+}
+
+/// WP11.11t (owner decision of 18-12-2026, buildings are hazed): through the game's own path (`Instancer`,
+/// `upload_units`) a structure and an object without a contact shadow are drawn hazed, a unit of the same model on
+/// the same spot is not (it keeps the clear of its island). The pixels of the object and its contact shadow are
+/// those that differ from the picture without it. (`a_structure_on_an_island_is_hazed_and_a_unit_is_not` is the
+/// `set_scene` path of the static meshes.)
+#[test]
+fn a_structure_is_hazed_through_the_instancer_and_a_unit_is_not() {
+    let empty = instanced_scene(None, None);
+    let mut shares = Vec::new();
+    for object in ["unit", "structure", "shadowless"] {
+        let off = instanced_scene(None, Some(object));
+        let on = instanced_scene(Some(look()), Some(object));
+        let (mut body, mut hazed) = (0, 0);
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                if off.pixel(x, y) != empty.pixel(x, y) {
+                    body += 1;
+                    if on.pixel(x, y) != off.pixel(x, y) {
+                        hazed += 1;
+                    }
+                }
+            }
+        }
+        println!("{object}: {hazed} of {body} pixels hazed");
+        assert!(body > 100, "{object}: only {body} pixels drawn");
+        shares.push(hazed as f32 / body as f32);
+    }
+    assert_eq!(shares[0], 0.0, "the unit is hazed");
+    assert!(
+        shares[1] > 0.5,
+        "the structure is not hazed: {:.3}",
+        shares[1]
+    );
+    assert!(
+        shares[2] > 0.9,
+        "the shadowless object is not hazed: {:.3}",
+        shares[2]
+    );
+}
+
 /// The islands are one instanced draw call while the haze is on (none while it is off), one instance per contact
 /// shadow; the haze-only and composite states are unchanged.
 #[test]

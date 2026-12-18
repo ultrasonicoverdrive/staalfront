@@ -55,6 +55,11 @@ is reported below.
 * **Who writes it.** Terrain, cell overlay, decals, contact shadows and effects have the target with an empty write mask and no shader
   output. The rigid, skinned and gear pipelines write `1 * blend constant` (`haze_mask::UNIT_BLEND`): the renderer sets the constant to
   `STATIC_CLEAR` (0) before the static meshes (structures, props are hazed like the ground) and to `1 - units.share` before the units.
+  In the game the structures are not static meshes but instances of the unit lists (`Instancer`): there the build puts the
+  structures and the objects without a contact shadow (`ShadowClass::None`, an ore field) at the head of each mesh list, counts
+  them (`Instancer::mesh_hazed`), and the renderer draws that head with `STATIC_CLEAR` and the rest with the units' value (WP11.11t,
+  owner decision of 18-12-2026: buildings are hazed). A mesh list with both kinds costs one draw call more. Wrecks and crates keep
+  their contact shadow and so their island; they are drawn as units.
   Cutout foliage writes 0 itself (`fs_cutout`, `fs_cutout_a2c`): a tree is hazed. (The design had the cutout through the blend constant
   too; a constant output is the same and needs no state.)
 * **The clear island.** One ground quad per contact shadow (`haze_island.wgsl`, the `ShadowInstance` buffer, one instanced draw right
@@ -132,7 +137,9 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 | WP11.11k-2: the `units` block is RON, range-checked, outer larger than flat | `haze_look.ron`, `sf_data::haze_look::Units` | `the_shipped_look_is_pinned`, `a_broken_look_is_refused_...`, `every_number_is_inside_its_range_...` |
 | WP11.11k-2: the island's shape (flat, smoothstep, 0 past the outer edge); the five pipeline constants are the RON numbers and named in the shader; the blends; the mask's memory | `haze_mask.rs`, `haze_island.wgsl` | `haze_mask::tests::*` |
 | WP11.11k-2: a unit and its ground inside the flat part are the haze-off picture bit for bit; past the outer edge the hazed picture without the unit bit for bit (no halo larger than the island) and hazed; MSAA 1 and 4 | mask, island, composite | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
-| WP11.11k-2: a static mesh on an island is hazed (68 % of its and its shadow's pixels change) | blend constant `STATIC_CLEAR` | `a_structure_on_an_island_is_hazed_and_a_unit_is_not` |
+| WP11.11k-2: a static mesh on an island is hazed (68 % of its and its shadow's pixels change); the `set_scene` path | blend constant `STATIC_CLEAR` | `a_structure_on_an_island_is_hazed_and_a_unit_is_not` |
+| WP11.11t: through `Instancer` and `upload_units` a structure and a shadowless object are hazed, a unit of the same model on the same spot is not (none of its pixels change) | `Instancer::mesh_hazed`, the split draw | `a_structure_is_hazed_through_the_instancer_and_a_unit_is_not` |
+| WP11.11t: the hazed instances head their list, counted, and every drawn record points at its own instance | the build's partition | `instancing::tests::hazed_instances_come_first_and_the_records_follow_them` |
 | WP11.11k-2: the islands are one instanced draw (50 shadows: 1 call, 50 instances) while the haze is on, none while off | `renderer.rs draw`, `DrawStats::haze_island_*` | `the_islands_are_one_draw_call_while_the_haze_is_on` |
 | WP11.11k-2: visible at the game camera (zoom 0.12, 1920 x 1080: dE 11.4 top edge, 7.4 top third); bottom rows unchanged | `haze_look.ron` `near` | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
 | Golden | `tests/golden/haze_256.png` | `the_hazed_scene_matches_the_golden` |
@@ -176,6 +183,8 @@ smallest body dE under island haze and halo is 12.54 (day, colour, ao 0.966)
 | far layer packed as the near layer in `HazeParams` | `a_smoke_puff_...`, `a_unit_in_the_haze_...`, `the_haze_grows_up_the_screen_...` |
 | occlusion passes recorded past their fade zoom | `the_haze_alone_is_recorded_where_the_occlusion_is_not_...` |
 | WP11.11k-2: `STATIC_CLEAR` 1.0 (statics clear) | `a_structure_on_an_island_is_hazed_and_a_unit_is_not` |
+| WP11.11t: the count of hazed instances ignored (every instance drawn with the units' value) | `a_structure_is_hazed_through_the_instancer_and_a_unit_is_not` |
+| WP11.11t: the records not moved with their instances | `hazed_instances_come_first_and_the_records_follow_them` |
 | WP11.11k-2: island flat radius halved in `haze_island.wgsl` | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
 | WP11.11k-2: the mask ignored in `haze_of` (`unmasked = 1`) | the same two |
 | WP11.11k-2: `near.max` back to 0.04 | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |

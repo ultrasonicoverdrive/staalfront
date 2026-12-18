@@ -153,6 +153,10 @@ struct DynamicInstances {
     buffer: Option<wgpu::Buffer>,
     capacity: u64,
     count: u32,
+    /// The first `hazed` instances of a model slot are hazed like the ground: they write
+    /// [`crate::haze_mask::STATIC_CLEAR`] into the haze mask, the rest the units' value (WP11.11t: structures
+    /// and objects without a contact shadow, [`Instancer::mesh_hazed`]). 0 for every other buffer.
+    hazed: u32,
 }
 
 /// Draw-call counters of the last rendered frame, for the debug panel.
@@ -1893,7 +1897,7 @@ impl Renderer {
     /// [`Renderer::set_model_meshes`]. An id that is not in the table is
     /// ignored.
     pub fn set_mesh_instances(&mut self, mesh: MeshId, instances: &[Instance]) {
-        self.fill_mesh_instances(mesh, instances);
+        self.fill_mesh_instances(mesh, instances, 0);
         // A skinned mesh's instances start in the rest pose until
         // [`Renderer::set_mesh_animation`] gives them their clips.
         if self
@@ -1906,7 +1910,8 @@ impl Renderer {
     }
 
     /// The instance buffer of one mesh, without touching its animation buffer.
-    fn fill_mesh_instances(&mut self, mesh: MeshId, instances: &[Instance]) {
+    /// The instances of one model slot; the first `hazed` of them are hazed like the ground (WP11.11t).
+    fn fill_mesh_instances(&mut self, mesh: MeshId, instances: &[Instance], hazed: u32) {
         if let Some(slot) = self.dynamic.get_mut(mesh.index()) {
             fill_instances(
                 &self.gpu,
@@ -1915,6 +1920,7 @@ impl Renderer {
                 "unit instances",
                 instances,
             );
+            slot.hazed = hazed.min(slot.count);
         }
     }
 
@@ -2095,7 +2101,9 @@ impl Renderer {
         self.sync_models(units);
         for id in 0..units.models().mesh_count() {
             let id = MeshId(id as u16);
-            self.fill_mesh_instances(id, units.mesh_instances(id));
+            // Structures and objects without a contact shadow come first in their list and are hazed
+            // (WP11.11t, owner decision of 18-12-2026: buildings are hazed).
+            self.fill_mesh_instances(id, units.mesh_instances(id), units.mesh_hazed(id));
             // A skinned mesh has a clip and a time per instance (WP11.7e-2), set in one fill with
             // its instances; a rigid one has none.
             if units.any_skinned()
@@ -3002,8 +3010,10 @@ impl Renderer {
             }
         }
         // Units: one buffer and one draw call per mesh kind. They (and the skinned and gear units) write
-        // `1 - units.share` into the haze mask (WP11.11k-2).
-        pass.set_blend_constant(crate::haze_mask::unit_clear(self.haze_look.as_ref()));
+        // `1 - units.share` into the haze mask (WP11.11k-2); the structures and shadowless objects at the head of
+        // a list (`hazed`) write 0, like the ground (WP11.11t): one more draw call for a list that has both.
+        let unit_clear = crate::haze_mask::unit_clear(self.haze_look.as_ref());
+        pass.set_blend_constant(unit_clear);
         for (index, slot) in self.dynamic.iter().enumerate() {
             let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
                 continue;
@@ -3032,7 +3042,13 @@ impl Renderer {
                     .slice(..),
             );
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw(DrawGroup::Units, 0..mesh.index_count, 0..slot.count);
+            draw_hazed_first(
+                &mut pass,
+                DrawGroup::Units,
+                mesh.index_count,
+                slot,
+                unit_clear,
+            );
         }
         // Skinned units (WP11.7e-1): their own pipeline, still one draw call per mesh.
         let mut skinned_bound = false;
@@ -3071,7 +3087,13 @@ impl Renderer {
             pass.set_vertex_buffer(3, skin.slice(..));
             pass.set_vertex_buffer(4, anim.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw(DrawGroup::Skinned, 0..mesh.index_count, 0..slot.count);
+            draw_hazed_first(
+                &mut pass,
+                DrawGroup::Skinned,
+                mesh.index_count,
+                slot,
+                unit_clear,
+            );
         }
         // Running gear (WP11.11o): its own pipeline (the vertex stage moves the wheels, shoes and band by the
         // instance's phases), one draw call per mesh, the rigid state otherwise.
@@ -3108,7 +3130,13 @@ impl Renderer {
             );
             pass.set_vertex_buffer(3, gear.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw(DrawGroup::Units, 0..mesh.index_count, 0..slot.count);
+            draw_hazed_first(
+                &mut pass,
+                DrawGroup::Units,
+                mesh.index_count,
+                slot,
+                unit_clear,
+            );
         }
         // Cutout foliage (WP11.11g): its own pipeline (alpha test, both faces, wind), one draw call per
         // mesh. Depth-tested and depth-writing like the rest, so no sorting.
@@ -3850,6 +3878,27 @@ fn reserve_instances(
 }
 
 /// Write `items` into a growing per-frame instance buffer and set its count.
+/// One model slot's draw (WP11.11t): its first `slot.hazed` instances with the blend constant
+/// [`crate::haze_mask::STATIC_CLEAR`] (hazed like the ground), the rest with `unit_clear`, which is the constant
+/// in force before and after. A slot with only one kind is one draw call, as before.
+fn draw_hazed_first(
+    pass: &mut CountedPass<'_>,
+    group: DrawGroup,
+    index_count: u32,
+    slot: &DynamicInstances,
+    unit_clear: f64,
+) {
+    let hazed = slot.hazed.min(slot.count);
+    if hazed > 0 {
+        pass.set_blend_constant(crate::haze_mask::STATIC_CLEAR);
+        pass.draw(group, 0..index_count, 0..hazed);
+        pass.set_blend_constant(unit_clear);
+    }
+    if hazed < slot.count {
+        pass.draw(group, 0..index_count, hazed..slot.count);
+    }
+}
+
 fn fill_instances<T: bytemuck::Pod>(
     gpu: &Gpu,
     allocs: &mut AllocStats,
