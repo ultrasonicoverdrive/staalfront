@@ -93,9 +93,13 @@ No limit was lowered. The owner's tier for dust is the body limit: body dE 12 fo
 * The ground it is read against becomes `ground * (1 - g) + dust * g` at a dust opacity `g`.
   `terrain_readability::every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust` holds the body limit for every shipped
   light with its grade, every unit model and level, every dusty ground (plain and photo look), at `g` = 0.1, 0.25, 0.45, 0.7 and **1.0**.
-  **The worst case tested is therefore a ground that is all dust (opacity 1)**, more than any column makes. READABILITY_NUMBERS
+  **The worst case tested is therefore a ground that is all dust (opacity 1)**, more than any column makes. Smallest body dE in
+  that test: **12.44** (neutral light, grass, opacity 0.1; limit 12). 12 light-and-ground pairs, 5 opacities each.
 * The other two limits (close share 0.5, stripe dE 30) are limits of the bare ground; under dust they are measured and printed by the
-  same test, not held. READABILITY_OTHERS
+  same test, not held. Measured: the close share is never missed;
+  the stripe limit is missed at dusk only: the yellow stripe (240, 228, 66) on the road from opacity 0.1 (the bare road holds it with
+  30.85 against 30), the stripe (245, 205, 40) on the road from 0.45, and (240, 228, 66) on grass at opacity 1. A unit on its island reads by its body
+  (owner's tier); the team stripe of the yellow player at dusk on a dusty road is the known weak case.
 * Gap: the model reads one unit against the mean of its ground; a dust trail is not even, and the sun shadow on dust is not modelled.
 
 ## Rules and pins
@@ -123,15 +127,59 @@ No limit was lowered. The owner's tier for dust is the body limit: body dE 12 fo
 
 ## Mutations (each reverted)
 
-MUTATIONS
+Each applied alone, the named tests ran, then `git checkout` (18-12-2026).
+
+| Mutation | Fails |
+|---|---|
+| the speed gate takes any speed above 0 | `a_standing_vehicle_makes_no_dust` |
+| the visibility check removed | `only_vehicles_the_player_sees_throw_dust` |
+| `max_sources` not applied | `max_sources_holds` |
+| `--dust off` ignored in `dust_of_frame` | `dust_switched_off_is_the_frame_without_dust` |
+| the light ignored (1, 1, 1) | `the_colour_is_the_grounds_paled_and_lit_like_the_ground` |
+| `terrain_under` reads (z, x) | `the_ground_under_a_source_is_the_cell_of_the_maps_layer` |
+| the pool share not applied (limit = capacity) | `dust_goes_first_when_the_pool_fills` |
+| the ground's `amount` left out of the rate | `the_ground_decides_the_amount`, `a_pivot_turn_throws_dust`, `dust_goes_first_when_the_pool_fills` |
+| a ground of amount 0 gives 0.2 | `the_ground_decides_the_amount`, `the_ground_under_a_source_is_the_cell_of_the_maps_layer` |
+| middle zoom at full density | `the_zoom_bands_scale_the_dust` |
+| the on-screen check always true | `a_vehicle_off_the_screen_makes_no_dust` |
+| the kick turned round | `the_dust_starts_behind_and_is_kicked_back` |
+| the crowd throws dust without the switch | `the_crowd_throws_dust_only_for_the_benchmark` |
+| the crowd's factor doubled | `the_crowd_throws_dust_only_for_the_benchmark` (crowd 884, tank 429) |
+| every class factor 1 | `only_vehicles_of_a_dust_class_throw_dust` |
+| a full pool drops the other particles first | `sf_render` `ground_dust_shares_the_budget_and_is_the_first_to_go` |
+| `emit_ground` marks its discs glow (blend alpha 0) | `ground_dust_is_emitted_only_by_its_own_draw`; gpu: `the_shipped_dust_never_carries_blend_alpha_0_...`, and the two haze tests |
+| the effects pipeline writes 1 into the haze mask | `the_shipped_dust_does_not_write_the_haze_mask` (13.98/255), `a_cloud_of_the_shipped_dust_is_hazed_like_the_ground_it_lies_on` (45.86/255) |
+| the ground draw moved to after the models | `a_unit_is_never_under_the_dust` |
+| `pool_percent` 41, road amount 0.71 in the RON | `the_shipped_dust_is_these_numbers`, `the_loader_refuses_a_broken_dust_section` |
+| a bridge deck with amount 0.15 (as first built) | `every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust` (overcast, photo deck: 11.66 and 11.63) |
+
+The haze rule has no mutation of its own that leaves the mask alone: the dust is hazed because it is in the scene pass, and the test
+asserts that the haze moves the cloud's pixel by at least 6/255 against a tolerance of 2.
 
 ## Cost
 
-COST
+`sf_game --crowd --units 5000 --bench --seconds 20 --dust-crowd --dust on|off` (release, GTX 1650, DX12, the benchmark's camera flight,
+alternating off/on, four pairs, no other build running on the laptop at the time):
+
+| | frames in 20 s | frame ms p50 | p95 | p99 | cpu p99 | gpu p99 |
+|---|---|---|---|---|---|---|
+| off | 4049, 3692, 3879, 3939 | 5.32, 5.75, 5.76, 5.67 | 7.33, 7.79, 7.45, 7.33 | 8.04, 8.95, 8.14, 7.98 | 7.80, 8.75, 7.95, 7.77 | 3.91, 3.95, 3.92, 3.94 |
+| on | 3668, 3634, 3597, 3711 | 5.60, 5.74, 5.74, 5.73 | 7.30, 7.51, 7.54, 7.32 | 8.00, 8.19, 8.19, 7.89 | 7.82, 8.00, 7.97, 7.67 | 3.91, 3.88, 3.88, 3.92 |
+
+The percentiles do not tell on from off. The frame counts do: a mean frame of 5.14 ms off and 5.48 ms on, 0.3 ms more with dust, with
+one off run (3692) inside the on runs' range; so at most about 0.3 ms a frame with 5000 moving units, not shown to be zero. Each on run
+made about 3900 puffs and counted about 3.8 million vehicle-frames over `max_sources`: the cap, not the pool share (0 refused), bounds the
+work. The flight is mostly at middle and strategic zoom; a close view of 96 sources on loose earth (the pool's 40 % of dust, 1638 discs
+in one more draw call) was not benchmarked. These are relative timings on one laptop, not the fps requirement of PLAN section 13.
 
 ## Pictures
 
-`docs/screenshots/wp11.11p/`: PICTURES
+`docs/screenshots/wp11.11p/` (the game itself, `sf_game --match ... --replay ... --shots`, GTX 1650; the tick is in the file name and
+in the picture): a column of six light tanks driving east, on a map with a road band and on a map of grass, in the `day` and the `dusk`
+light, `--dust on` and `--dust off`, at zoom 0.22 (close) and 0.4 (middle band, half the dust). `road_*_on_zoom0.22_*`: pale puffs lie
+along the track marks behind each tank and round its tail, the tank itself is clean. `grass_*_on_*`: fewer, smaller, greener puffs. At
+zoom 0.4 the dust is a faint paler line. The game ran at about 6 frames a second while the pictures were taken (the frame step is capped
+at 0.1 s), so the puffs are fewer and more in clumps than in play. The scratch map and replay are not in the repo.
 
 ## Gaps
 

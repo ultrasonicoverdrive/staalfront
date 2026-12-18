@@ -632,17 +632,23 @@ fn the_checksum_of_a_world_is_the_same_with_dust_on_and_off() {
 #[test]
 fn the_crowd_throws_dust_only_for_the_benchmark() {
     let f = frame(1.0, 200.0);
-    let count = |crowd: bool| {
+    let count = |crowd: bool, has_stats: bool| {
         let mut p = FxPlayer::embedded();
         p.dust_crowd = crowd;
         let (mut views, table) = damaged_views(&[("light_tank", 3, 3, FULL)]);
-        views[0].has_stats = false;
+        views[0].has_stats = has_stats;
         views[0].prev_pos = Vec2::new(views[0].pos.x - Fx::from_ratio(75, 1000), views[0].pos.y);
         let mut snap = SimSnapshot::of_views(views, table);
-        run(&mut p, &mut snap, &on("road"), &f, 100)
+        run(&mut p, &mut snap, &on("road"), &f, 600)
     };
-    assert_eq!(count(false), 0);
-    assert!(count(true) > 0);
+    assert_eq!(count(false, false), 0);
+    // As much as the class of `dust.bench_crowd` (tracked, the light tank's own class) at the same speed.
+    let (crowd, tank) = (count(true, false) as f64, count(false, true) as f64);
+    assert!(tank > 100.0, "{tank}");
+    assert!(
+        (crowd / tank - 1.0).abs() < 0.1,
+        "crowd {crowd} tank {tank}"
+    );
 }
 
 /// Dust never carries the glow class marker (blend alpha 0: the effects pipeline adds such a colour instead of
