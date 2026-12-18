@@ -664,6 +664,10 @@ fn the_world_layer_is_drawn_under_the_panels() {
     let mut ui = Ui::new(UiConfig::default());
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     let panel = ui.panel(Anchor::Center, (0.0, 0.0), (300.0, 120.0));
+    // The panels' last quad, a mark of its own: drawn where it is only when the panels' indices
+    // are moved past the world layer's vertices (WP11.17g, one range).
+    let mark = Rect::new(10.0, 10.0, 20.0, 20.0);
+    ui.fill(mark, Color(20, 250, 20, 255));
     ui.end_frame();
     // The fill is built after the panel, as the game does, and covers both
     // the panel and the clear color beside it.
@@ -688,6 +692,8 @@ fn the_world_layer_is_drawn_under_the_panels() {
         !(i[0] > 200 && i[1] < 80),
         "the panel hides the fill under it: {i:?}"
     );
+    let m = px(&img, mark.x + 10.0, mark.y + 10.0);
+    assert!(m[1] > 200 && m[0] < 80, "the panels' last quad is drawn: {m:?}");
     assert_eq!(
         ur.draw_calls(),
         1,
