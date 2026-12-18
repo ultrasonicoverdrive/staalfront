@@ -143,7 +143,7 @@ whose cell is at squared distance 26 from its own cell, though the tower is with
 difference (below, "What the gate would do to the first match"). Units that outreach their sight (siege artillery: reach 10, sight 6;
 the unmanned artillery: reach 12, sight 6) need a spotter by design; that is the point of the gate.
 
-**What the gate would do to the first match** (measured, measured in WP8.2a by `what_the_gate_would_do_to_the_first_match`, replaced in WP7.7; today `the_gate_parts_the_gated_and_the_ungated_match_at_tick_4692` pins the split at tick 4692 and the ungated decision at tick 6228; **not shipped**: the flag was off in
+**What the gate would do to the first match** (measured in WP8.2a by `what_the_gate_would_do_to_the_first_match`, replaced in WP7.7; today `the_gate_parts_the_gated_and_the_ungated_match_at_tick_4692` pins the split at tick 4692 and the ungated decision at tick 6228; **not shipped**: the flag was off in
 `match.ron` then; since WP7.7 it is on and the edge test replaces the cell test, see "Measured to the edge" above). The match is still won, at tick **8067** instead of 5967, with **8 units
 lost** instead of 6. The two worlds part at tick 4282, when a rocket trooper would have picked the opponent's defence tower (the case
 above). Whether to switch the gate on, and whether to give the units a cell more sight or to measure the disc to the edge of the
@@ -307,7 +307,7 @@ Mutations (each applied to the source, the tests run, then reverted with `git ch
 | own objects are not always seen | `own_objects_are_always_seen_even_when_their_own_cell_is_not_in_sight` |
 | a structure is seen only by its anchor cell | `a_structure_is_seen_through_a_cell_that_is_not_its_anchor` (the first version of the tests did **not** catch this one: the seen structure's anchor was in sight; the test was added after the mutation survived) |
 
-| WP8.2a: the gate ignores the flag (always on in a world with vision rules) | 9: `with_the_gate_off_the_same_units_fire_at_once`, `the_final_checksum_is_the_pinned_value` (match), `vision_in_the_match_moves_the_pin_by_its_section_only` (removed in WP7.7), `the_human_wins_in_the_tick_the_last_of_the_opponent_falls`, `the_opponents_tower_fires_in_the_match`, ... |
+| WP8.2a: the gate ignores the flag (always on in a world with vision rules) | 9: `with_the_gate_off_the_same_units_fire_at_once`, `the_final_checksum_is_the_pinned_value` (match), `vision_in_the_match_moves_the_pin_by_its_section_only` (removed in WP7.7), `the_human_wins_in_the_tick_the_last_of_the_opponent_falls` (removed in WP7.7), `the_opponents_tower_fires_in_the_match`, ... |
 | WP8.2a: the gate asks about the target's owner instead of the scanner's | 6: `a_unit_does_not_pick_what_it_cannot_see_until_a_friend_reveals_it`, `a_defence_ignores_an_unseen_target_until_it_is_revealed`, `being_hit_from_the_fog_is_answered_and_an_attack_order_is_not_gated`, ... |
 | WP8.2a: retaliation goes through the gate (the attacker must be visible; the context given the gate) | `being_hit_from_the_fog_is_answered_and_an_attack_order_is_not_gated`, `the_final_checksum_is_the_pinned_value` (**the first version of this mutation changed only one of the two places and survived**: with no gate in the context the check in `return_fire` does nothing; both places are mutated together) |
 | WP8.2a: a structure is seen by its anchor cell only | 5: `a_structure_target_is_seen_through_any_cell_of_its_footprint`, `the_gate_changes_only_what_it_gates`, `what_the_gate_would_do_to_the_first_match` (removed in WP7.7), ... |
