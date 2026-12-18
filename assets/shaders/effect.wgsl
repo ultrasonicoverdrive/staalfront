@@ -75,6 +75,30 @@ fn vs_main(in: VertexIn) -> VertexOut {
     return out;
 }
 
+// The ground dust (WP11.11p, docs/rules/dust.md): the same instance, but `position_size.w` is the disc's diameter in
+// metres and the quad lies flat in the world's x/z plane round the centre, each corner projected on its own, so the
+// disc is the ground's ellipse and every part of it has its own depth (a screen-facing quad with the depth of its
+// centre hides the half of it that lies over nearer ground). `local` and `radius` are in centimetres, so that
+// `fs_main`'s least radius of half a unit does not shrink a disc.
+@vertex
+fn vs_ground(in: VertexIn) -> VertexOut {
+    var corners = array<vec2<f32>, 4>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(1.0, -1.0),
+        vec2<f32>(1.0, 1.0),
+        vec2<f32>(-1.0, 1.0),
+    );
+    let corner = corners[in.vertex];
+    let radius_m = in.position_size.w * 0.5;
+    let world = in.position_size.xyz + vec3<f32>(corner.x * radius_m, 0.0, corner.y * radius_m);
+    var out: VertexOut;
+    out.clip = globals.view_proj * vec4<f32>(world, 1.0);
+    out.color = in.color;
+    out.radius = radius_m * 100.0;
+    out.local = corner * out.radius;
+    return out;
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     // 1 in the middle, 0 at the radius, smooth in between; a pixel of antialiasing at the edge.

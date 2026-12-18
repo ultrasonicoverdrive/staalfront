@@ -18,6 +18,21 @@ struct DustUnit {
     length_m: f32,
 }
 
+/// A vehicle that makes dust this frame, before the cap (`max_sources`) picks which do.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DustSource {
+    /// Index of the view in the snapshot.
+    index: usize,
+    /// Squared distance in pixels from the middle of the screen: the cap keeps the nearest.
+    from_middle: f32,
+    unit: DustUnit,
+    /// Where it stands this frame (interpolated), metres.
+    at: [f32; 2],
+    forward: [f32; 2],
+    speed: f32,
+    moving: bool,
+}
+
 /// `effects.ron`'s `dust` resolved against the definitions and the terrain types once.
 pub(super) struct DustTables {
     /// By kind number; `None` for a role whose movement class throws no dust (infantry, vessels, structures).
@@ -178,6 +193,22 @@ impl FxPlayer {
         let pool_limit = self.pool.capacity() * d.pool_percent as usize / 100;
         let (w, h) = (f.viewport[0], f.viewport[1]);
         let turn_steps = d.turn_burst.min_steps_per_tick;
+        let (rear, gauge) = (d.rear_share, d.gauge_share);
+        // Ground with dust under one of the two sources of a vehicle at `at`, facing `forward`.
+        let dusty = |tables: &DustTables, unit: &DustUnit, at: [f32; 2], forward: [f32; 2]| {
+            let right = [-forward[1], forward[0]];
+            [-1.0_f32, 1.0].into_iter().any(|side| {
+                let sx = at[0] - forward[0] * rear * unit.length_m
+                    + right[0] * side * gauge * unit.length_m;
+                let sz = at[1] - forward[1] * rear * unit.length_m
+                    + right[1] * side * gauge * unit.length_m;
+                terrain_at(sx, sz)
+                    .and_then(|id| tables.ground(id))
+                    .is_some_and(|(_, amount)| amount > 0.0)
+            })
+        };
+        let mut sources = std::mem::take(&mut self.dust_sources);
+        sources.clear();
         for (i, v) in snap.views().iter().enumerate() {
             let unit = if v.has_stats {
                 self.tables.dust.unit(v.kind.0)
@@ -208,35 +239,68 @@ impl FxPlayer {
             let k = f.alpha.clamp(0.0, 1.0);
             let (px, pz) = (ax + (bx - ax) * k, az + (bz - az) * k);
             let py = ground.height(f64::from(px), f64::from(pz)) as f32;
-            let on_screen = sf_render::pick::project_px(
+            let Some((p, _)) = sf_render::pick::project_px(
                 &f.view_proj,
                 sf_render::glam::Vec3::new(px, py, pz),
                 f.viewport,
-            )
-            .is_some_and(|(p, _)| {
-                p[0] >= -d.cull_margin * w
-                    && p[0] <= w * (1.0 + d.cull_margin)
-                    && p[1] >= -d.cull_margin * h
-                    && p[1] <= h * (1.0 + d.cull_margin)
-            });
+            ) else {
+                continue;
+            };
+            let on_screen = p[0] >= -d.cull_margin * w
+                && p[0] <= w * (1.0 + d.cull_margin)
+                && p[1] >= -d.cull_margin * h
+                && p[1] <= h * (1.0 + d.cull_margin);
             if !on_screen {
                 continue;
             }
-            if self.counters.dust_sources >= d.max_sources {
-                self.counters.dust_sources_capped += 1;
+            let fv = v.facing.to_vec2();
+            let forward = [
+                sf_math::render_bridge::fx_to_f32(fv.x),
+                sf_math::render_bridge::fx_to_f32(fv.y),
+            ];
+            // A vehicle on a bridge deck, on rock or on water makes no dust and takes no place under the cap.
+            if !dusty(&self.tables.dust, &unit, [px, pz], forward) {
                 continue;
             }
+            let (dx, dy) = (p[0] - 0.5 * w, p[1] - 0.5 * h);
+            sources.push(DustSource {
+                index: i,
+                from_middle: dx * dx + dy * dy,
+                unit,
+                at: [px, pz],
+                forward,
+                speed,
+                moving,
+            });
+        }
+        // The cap keeps the vehicles nearest the middle of the screen (ties by entity order: a total order, so
+        // the same ones every frame while nothing moves); then they make their dust in entity order.
+        let cap = d.max_sources as usize;
+        if sources.len() > cap {
+            sources.sort_by(|a, b| {
+                a.from_middle
+                    .total_cmp(&b.from_middle)
+                    .then(a.index.cmp(&b.index))
+            });
+            self.counters.dust_sources_capped += (sources.len() - cap) as u64;
+            sources.truncate(cap);
+            sources.sort_by_key(|s| s.index);
+        }
+        for src in &sources {
+            let DustSource {
+                unit,
+                at: [px, pz],
+                forward,
+                speed,
+                moving,
+                ..
+            } = *src;
             self.counters.dust_sources += 1;
             let rate = if moving {
                 d.per_second_at_full * (speed / d.full_speed_mps).min(1.0)
             } else {
                 d.turn_burst.per_second
             };
-            let fv = v.facing.to_vec2();
-            let forward = [
-                sf_math::render_bridge::fx_to_f32(fv.x),
-                sf_math::render_bridge::fx_to_f32(fv.y),
-            ];
             let right = [-forward[1], forward[0]];
             for side in [-1.0_f32, 1.0] {
                 let sx = px - forward[0] * d.rear_share * unit.length_m
@@ -288,5 +352,14 @@ impl FxPlayer {
                 );
             }
         }
+        self.dust_sources = sources;
+    }
+}
+
+#[cfg(test)]
+impl FxPlayer {
+    /// The snapshot indices of the vehicles that made dust in the last frame, in entity order.
+    pub(super) fn dust_kept(&self) -> Vec<usize> {
+        self.dust_sources.iter().map(|s| s.index).collect()
     }
 }

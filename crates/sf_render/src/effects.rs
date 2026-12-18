@@ -47,7 +47,8 @@ use crate::style::srgb_to_linear;
 pub struct EffectInstance {
     /// World position of the centre, metres.
     pub position: [f32; 3],
-    /// Side of the quad on the screen, physical pixels (already clamped, [`size_px`]).
+    /// Side of the quad on the screen, physical pixels (already clamped, [`size_px`]). For the ground dust
+    /// ([`ParticlePool::emit_ground`]) the disc's diameter on the ground in metres instead.
     pub size_px: f32,
     /// Premultiplied linear colour: rgb times alpha, and the blend alpha. A glowing particle has blend alpha 0
     /// (the pipeline adds its colour), smoke has its alpha.
@@ -246,13 +247,14 @@ impl ParticlePool {
         self.ground.len()
     }
 
-    /// Makes room for one particle in a full pool: the oldest ground dust goes first, then the oldest of the
-    /// rest.
-    fn make_room(&mut self) {
-        if self.len() >= self.capacity {
-            if self.ground.pop_front().is_none() {
-                self.particles.pop_front();
-            }
+    /// Makes room for one particle: once the pool holds `limit` particles the oldest ground dust goes; a full
+    /// pool without dust drops the oldest of the rest. Glow and dust pass the capacity as `limit`; smoke passes
+    /// its own limit (`smoke_refuse_percent`), so dust never takes the room the smoke has below that limit.
+    fn make_room(&mut self, limit: usize) {
+        if self.len() >= limit.min(self.capacity) && self.ground.pop_front().is_some() {
+            self.stats.dropped += 1;
+        } else if self.len() >= self.capacity {
+            self.particles.pop_front();
             self.stats.dropped += 1;
         }
     }
@@ -292,19 +294,26 @@ impl ParticlePool {
         self.next_unit() < p
     }
 
-    /// Makes the particles of `burst`. A smoke-class burst is refused while the pool is more than the smoke
-    /// limit full; a full pool pushes its oldest particles out. Returns how many were made.
+    /// Makes the particles of `burst`. A smoke-class burst is refused while the particles other than the ground
+    /// dust are more than the smoke limit; below it, a smoke particle that would take the pool past the limit
+    /// pushes the oldest ground dust out (WP11.11p fix round: dust never keeps smoke out). A full pool pushes
+    /// its oldest particles out, dust first. Returns how many were made.
     pub fn spawn(&mut self, burst: &Burst) -> u32 {
         if burst.count == 0 {
             return 0;
         }
         let d = &burst.def;
-        if !d.glow && self.len() > self.smoke_limit {
+        if !d.glow && self.particles.len() > self.smoke_limit {
             self.stats.smoke_refused += u64::from(burst.count);
             return 0;
         }
+        let limit = if d.glow {
+            self.capacity
+        } else {
+            self.smoke_limit
+        };
         for _ in 0..burst.count {
-            self.make_room();
+            self.make_room(limit);
             let p = self.particle(burst);
             self.particles.push_back(p);
             self.stats.spawned += 1;
@@ -319,7 +328,7 @@ impl ParticlePool {
     /// (`effects.ron` `dust.pool_percent`); a full pool pushes the oldest dust out. Returns how many were made.
     pub fn spawn_ground(&mut self, burst: &Burst, push: [f32; 3]) -> u32 {
         for _ in 0..burst.count {
-            self.make_room();
+            self.make_room(self.capacity);
             let mut p = self.particle(burst);
             p.vel[0] += push[0];
             p.vel[1] += push[1];
@@ -375,7 +384,9 @@ impl ParticlePool {
     }
 
     /// Writes the flat discs of the ground dust in view into `out` (cleared first), oldest first: what
-    /// [`crate::Renderer::set_ground_effects`] draws before the models. A disc is at most `max_px` across
+    /// [`crate::Renderer::set_ground_effects`] draws before the models, lying on the ground. The fourth number
+    /// of `position_size` is the disc's diameter in metres (not pixels, as for the other effects). A disc is at
+    /// most `max_px` across
     /// (`effects.ron` `dust.max_px`, the dust's own fill bound; the other particles keep `limits.max_px`); its
     /// colour is the particle's times `light`, the light a level ground gets
     /// ([`crate::scene::Lighting::lit`] of straight up), because the effects pipeline does not light. The alpha
@@ -395,10 +406,10 @@ impl ParticlePool {
             if alpha <= 0.0 {
                 continue;
             }
-            let Some(px) = view.ground_size(p.pos, p.size_m + p.growth * p.age, max_px) else {
+            let Some(metres) = view.ground_metres(p.pos, p.size_m + p.growth * p.age, max_px) else {
                 continue;
             };
-            let mut i = instance(p.pos, px, p.colour, alpha, false);
+            let mut i = instance(p.pos, metres, p.colour, alpha, false);
             i.color[0] *= light[0];
             i.color[1] *= light[1];
             i.color[2] *= light[2];
@@ -555,9 +566,10 @@ impl EmitView<'_> {
         })
     }
 
-    /// The size in pixels of a disc of ground dust `size_m` across at `pos`: its own size, at least
-    /// `limits.min_px` and at most `max_px`; `None` when it is behind the camera or entirely off the screen.
-    fn ground_size(&self, pos: [f32; 3], size_m: f32, max_px: f32) -> Option<f32> {
+    /// The diameter in metres of a disc of ground dust `size_m` across at `pos`: its own size, but at least
+    /// `limits.min_px` and at most `max_px` across on the screen (measured at its middle); `None` when it is
+    /// behind the camera or entirely off the screen.
+    fn ground_metres(&self, pos: [f32; 3], size_m: f32, max_px: f32) -> Option<f32> {
         let clip = self.view_proj * Vec3::from(pos).extend(1.0);
         if clip.w <= 0.01 {
             return None;
@@ -568,7 +580,8 @@ impl EmitView<'_> {
         if x < -px || y < -px || x > self.viewport[0] + px || y > self.viewport[1] + px {
             return None;
         }
-        Some(px)
+        // Back to metres: the disc is laid on the ground by `vs_ground`, at the clamped size across.
+        Some(px * clip.w / self.focal_px)
     }
 
     /// The size in pixels of something `size_m` across at `pos`, clamped to the limits and to `cap`; `None`
@@ -799,6 +812,70 @@ mod tests {
         assert_eq!((pool.len(), pool.ground_len()), (cap, 1));
     }
 
+    /// Dust holding its 40 % share does not keep smoke out (WP11.11p fix round): smoke is refused by the count
+    /// of the particles that are not dust, and a smoke particle that would take the pool past the smoke limit
+    /// pushes the oldest dust out. So smoke gets its full 75 %, the dust goes oldest first, and the glow still
+    /// has the last 25 %.
+    #[test]
+    fn smoke_keeps_its_room_when_dust_is_in_the_pool() {
+        let l = limits();
+        let cap = l.max_particles as usize;
+        let smoke_limit = cap * l.smoke_refuse_percent as usize / 100;
+        let dust = cap * 40 / 100;
+        let mut pool = ParticlePool::new(&l);
+        for i in 0..dust {
+            pool.spawn_ground(
+                &Burst {
+                    position: [i as f32, 0.0, 10.0],
+                    ..burst(1, smoke())
+                },
+                [0.0; 3],
+            );
+        }
+        assert_eq!(pool.ground_len(), dust);
+        let mut made = 0;
+        for i in 0..smoke_limit {
+            made += pool.spawn(&Burst {
+                position: [10_000.0 + i as f32, 0.0, 10.0],
+                ..burst(1, smoke())
+            });
+            if pool.len() == smoke_limit && pool.ground_len() > 0 {
+                // From here on each smoke particle takes the place of the oldest dust.
+                let gone = dust - pool.ground_len();
+                assert_eq!(
+                    pool.ground_positions().next().unwrap()[0],
+                    gone as f32,
+                    "the oldest dust went first"
+                );
+            }
+        }
+        assert_eq!(made as usize, smoke_limit, "no smoke refused");
+        assert_eq!(pool.stats().smoke_refused, 0);
+        assert_eq!((pool.len(), pool.ground_len()), (smoke_limit, 0));
+        // The glow still has its quarter: nothing is dropped until the pool is full.
+        let dropped = pool.stats().dropped;
+        for _ in 0..cap - smoke_limit {
+            pool.spawn(&burst(1, glow()));
+        }
+        assert_eq!(pool.len(), cap);
+        assert_eq!(pool.stats().dropped, dropped, "the glow took no smoke's place");
+        // Past its limit smoke is refused as before.
+        assert_eq!(pool.spawn(&burst(1, smoke())), 0);
+        // Dust at its 40 % and glow at 40 %: the pool is past the smoke limit, but the smoke is not; smoke is made
+        // and takes the place of the oldest dust.
+        let mut pool = ParticlePool::new(&l);
+        for _ in 0..dust {
+            pool.spawn_ground(&burst(1, smoke()), [0.0; 3]);
+        }
+        for _ in 0..dust {
+            pool.spawn(&burst(1, glow()));
+        }
+        assert!(pool.len() > smoke_limit);
+        assert_eq!(pool.spawn(&burst(1, smoke())), 1, "smoke beside dust");
+        assert_eq!(pool.stats().smoke_refused, 0);
+        assert_eq!((pool.len(), pool.ground_len()), (2 * dust, dust - 1));
+    }
+
     /// The ground dust is in neither of the other draws, its discs carry the smoke's alpha curve and a blend
     /// alpha above 0, the light multiplies the colour, the push is added to the velocity, and a disc is at most
     /// the cap it is given across (not `limits.max_px`).
@@ -828,15 +905,17 @@ mod tests {
         let d = discs[0];
         assert!((d.color[3] - alpha).abs() < 1e-6 && d.color[3] > 0.0);
         assert!((d.color[0] - c * alpha).abs() < 1e-6);
-        // 4 m at depth 10: its true size, past `limits.max_px`.
+        // 4 m at depth 10: its true size, past `limits.max_px` on the screen. For the ground dust the instance's
+        // size is the diameter in metres (`vs_ground` lays it on the ground).
         let px = 4.0 * v.focal_px / 10.0;
-        assert!(
-            px > l.max_px && (d.size_px - px).abs() < 0.01,
-            "{}",
-            d.size_px
-        );
+        assert!(px > l.max_px);
+        assert!((d.size_px - 4.0).abs() < 1e-4, "{} m", d.size_px);
         pool.emit_ground(&v, 100.0, [0.5, 0.25, 1.0], &mut discs);
-        assert_eq!(discs[0].size_px, 100.0, "the dust's own cap");
+        assert!(
+            (discs[0].size_px - 100.0 * 10.0 / v.focal_px).abs() < 1e-4,
+            "the dust's own cap, 100 px at depth 10: {} m",
+            discs[0].size_px
+        );
         assert!((discs[0].color[0] - c * alpha * 0.5).abs() < 1e-6);
         assert!((discs[0].color[1] - c * alpha * 0.25).abs() < 1e-6);
         assert_eq!(

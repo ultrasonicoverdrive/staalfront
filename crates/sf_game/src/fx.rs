@@ -343,6 +343,8 @@ pub struct FxPlayer {
     dust_light: [f32; 3],
     /// The flat discs of the ground dust of the last frame (`FxPlayer::ground_dust`).
     ground: Vec<EffectInstance>,
+    /// The vehicles that make dust this frame, before the cap (kept to reuse its room).
+    dust_sources: Vec<dust::DustSource>,
     /// Damage puffs made at an anchor, per entity (index, generation), for the tests (WP11.12p round 4).
     anchor_puffs: BTreeMap<(u32, u32), u64>,
 }
@@ -395,6 +397,7 @@ impl FxPlayer {
             dust_crowd: false,
             dust_light: [1.0; 3],
             ground: Vec::new(),
+            dust_sources: Vec::new(),
             anchor_puffs: BTreeMap::new(),
             tables,
         })

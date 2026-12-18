@@ -1296,3 +1296,113 @@ fn a_unit_is_never_under_the_dust() {
     );
     save("dust_unit_clear.png", &dusty_unit);
 }
+
+/// The test map with every height 0: level ground.
+fn flat_test_map() -> Map {
+    let map = test_map();
+    let flat = Map::from_parts(
+        map.width(),
+        map.height(),
+        map.height_scale(),
+        map.materials().to_vec(),
+        vec![0; map.heights().len()],
+        map.cells().to_vec(),
+    )
+    .expect("flat copy");
+    match map.terrain() {
+        Some(t) => flat
+            .with_terrain(t.clone(), &sf_data::terrain::TerrainTypes::embedded())
+            .expect("terrain on the flat copy"),
+        None => flat,
+    }
+}
+
+/// A disc of dust is a disc lying on the ground (WP11.11p fix round): one disc of the shipped dust on level ground,
+/// `lift_m` above it as the game puts it, seen at the game's pitch (zoom 0.12). Drawn, it is the ground's ellipse:
+/// its top and bottom rows are where the disc's far and near edge project (within 2 px, at the radius its drawn
+/// width shows), and it is as high on the screen as it is wide times the sine of the angle the camera looks down
+/// at it (within 10 %). A screen-facing quad with the depth of its middle fails both: the half of it that lies
+/// over nearer ground is behind that ground (measured on the old draw: 1268 px above the middle row, 234 below).
+/// The near half is larger than the far half on the screen (perspective), so the test does not ask for as many
+/// pixels above the middle as below it.
+#[test]
+fn a_dust_disc_is_whole_and_lies_on_the_ground() {
+    let map = flat_test_map();
+    let cfg = sf_render::CameraConfig {
+        map_size: sf_render::camera::DVec2::new(f64::from(map.width()), f64::from(map.height())),
+        ..sf_render::CameraConfig::default()
+    };
+    let mut c = sf_render::Camera::new(cfg, SIZE, SIZE);
+    c.set_zoom(0.12);
+    c.set_focus(sf_render::camera::DVec2::new(32.0, 32.0));
+    let vp = c.view_proj();
+    let lift = sf_data::effects::Effects::embedded().dust.lift_m;
+    let ground = terrain_point(&map, vp, SIZE / 2, SIZE / 2).expect("the middle is on the map");
+    let at = ground + Vec3::new(0.0, lift, 0.0);
+    let fov_y = sf_render::CameraConfig::default().fov_y as f32;
+    let disc = super::dust_cloud::cloud(at, 1, 4.0, 400.0, vp, [SIZE as f32; 2], fov_y);
+    let shot = |dust: bool| {
+        let mut r = renderer_of(SIZE, SIZE);
+        r.set_terrain(&map);
+        r.set_view_proj(vp);
+        if dust {
+            r.set_ground_effects(&disc);
+        }
+        render_checked(&mut r)
+    };
+    let (bare, dusty) = (shot(false), shot(true));
+    let (cx, cy) = pixel_at(vp, at);
+    let (mut above, mut below) = (0u32, 0u32);
+    let (mut x0, mut x1, mut y0, mut y1) = (u32::MAX, 0, u32::MAX, 0);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let (a, b) = (bare.pixel(x, y), dusty.pixel(x, y));
+            let d = (0..3)
+                .map(|ch| (i32::from(a[ch]) - i32::from(b[ch])).abs())
+                .max()
+                .unwrap();
+            if d < 4 {
+                continue;
+            }
+            match y.cmp(&cy) {
+                std::cmp::Ordering::Less => above += 1,
+                std::cmp::Ordering::Greater => below += 1,
+                std::cmp::Ordering::Equal => {}
+            }
+            (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
+        }
+    }
+    assert!(above + below >= 200, "the disc is drawn: {above} + {below} px");
+    let eye = sf_render::surface::eye_from_view_proj(vp);
+    let sin_pitch = (eye.y - at.y) / (eye - at).length();
+    let (wide, high) = ((x1 - x0 + 1) as f32, (y1 - y0 + 1) as f32);
+    // Where the disc's edge projects, at the radius its drawn width shows (the soft edge is cut at the same share
+    // of the radius in every direction).
+    let toward = Vec3::new(eye.x - at.x, 0.0, eye.z - at.z).normalize();
+    let right = Vec3::new(-toward.z, 0.0, toward.x);
+    let row = |p: Vec3| {
+        let c = vp * p.extend(1.0);
+        (0.5 - c.y / c.w * 0.5) * SIZE as f32
+    };
+    let col = |p: Vec3| {
+        let c = vp * p.extend(1.0);
+        (c.x / c.w * 0.5 + 0.5) * SIZE as f32
+    };
+    let full = 2.0; // the test's disc, 4 m across
+    let k = wide / (col(at + right * full) - col(at - right * full)).abs();
+    let (top, bottom) = (row(at - toward * full * k), row(at + toward * full * k));
+    println!(
+        "dust disc at ({cx}, {cy}): {above} px above, {below} below; {wide} x {high} px, height / width {:.3} \
+         against sin(pitch) {sin_pitch:.3}; rows {y0}..={y1} against the projected edge {top:.1}..{bottom:.1}",
+        high / wide
+    );
+    save("dust_disc_on_the_ground.png", &dusty);
+    assert!(
+        (y0 as f32 - top).abs() <= 2.0 && (y1 as f32 - bottom).abs() <= 2.0,
+        "the disc is whole: rows {y0}..={y1} against {top:.1}..{bottom:.1}"
+    );
+    assert!(
+        (high / wide / sin_pitch - 1.0).abs() <= 0.10,
+        "the disc lies on the ground: {high} / {wide} against {sin_pitch}"
+    );
+}

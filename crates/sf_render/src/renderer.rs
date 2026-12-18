@@ -329,6 +329,8 @@ pub struct Renderer {
     /// The particles and tracers (WP5.6a): one pipeline, one buffer made once at [`EFFECT_CAPACITY`]
     /// instances, one draw call, drawn after the units and the icons.
     effect_pipeline: wgpu::RenderPipeline,
+    /// The ground dust's pipeline (`vs_ground`, WP11.11p).
+    ground_effect_pipeline: wgpu::RenderPipeline,
     effect_params: wgpu::Buffer,
     effect_bind_group: wgpu::BindGroup,
     effect_buffer: wgpu::Buffer,
@@ -848,6 +850,14 @@ impl Renderer {
             1,
         )
         .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
+        let ground_effect_pipeline = build_ground_effect_pipeline(
+            device,
+            &effect_pipeline_layout,
+            EFFECT_SHADER,
+            HDR_FORMAT,
+            1,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
         let effect_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("effect instances"),
             size: u64::from(EFFECT_CAPACITY) * std::mem::size_of::<EffectInstance>() as u64,
@@ -949,6 +959,7 @@ impl Renderer {
             icon_sizes: IconConfig::default().params(1.0),
             icons: DynamicInstances::default(),
             effect_pipeline,
+            ground_effect_pipeline,
             effect_params,
             effect_bind_group,
             effect_buffer,
@@ -1343,6 +1354,13 @@ impl Renderer {
                     HDR_FORMAT,
                     samples,
                 )?,
+                build_ground_effect_pipeline(
+                    device,
+                    &self.effect_pipeline_layout,
+                    EFFECT_SHADER,
+                    HDR_FORMAT,
+                    samples,
+                )?,
                 crate::shadow::build_pipeline(
                     device,
                     &self.shadow_layout,
@@ -1369,7 +1387,8 @@ impl Renderer {
             ))
         })();
         match rebuilt {
-            Ok((pipeline, skinned, effect, shadow, cutout, gear)) => {
+            Ok((pipeline, skinned, effect, ground_effect, shadow, cutout, gear)) => {
+                self.ground_effect_pipeline = ground_effect;
                 self.pipeline = pipeline;
                 self.skinned_pipeline = skinned;
                 self.cutout_pipeline = cutout;
@@ -2051,7 +2070,8 @@ impl Renderer {
     }
 
     /// Replace the frame's ground dust (WP11.11p, `docs/rules/dust.md`): smoke-class discs (blend alpha above 0)
-    /// drawn with the effects pipeline in one call after the terrain, the decals and the contact shadows and
+    /// lying flat on the ground, `position_size[3]` their diameter in metres ([`crate::ParticlePool::emit_ground`]),
+    /// drawn with the effects shader's `vs_ground` in one call after the terrain, the decals and the contact shadows and
     /// before every model, which therefore covers the dust where it stands: a unit or a structure is never
     /// under it. They write no depth and leave the haze mask alone, like every effect, and never enter the
     /// bloom (they are not in the buffer its emissive draw reads). At most [`EFFECT_CAPACITY`] are taken; the
@@ -2945,7 +2965,7 @@ impl Renderer {
         }
         // The ground dust (WP11.11p): after everything that lies on the ground, before every model.
         if let (Some(buffer), true) = (&self.ground_effects.buffer, self.ground_effects.count > 0) {
-            pass.set_pipeline(&self.effect_pipeline);
+            pass.set_pipeline(&self.ground_effect_pipeline);
             pass.set_bind_group(0, &self.bind_group);
             pass.set_bind_group(1, &self.effect_bind_group);
             pass.set_vertex_buffer(0, buffer.slice(..));
@@ -4337,6 +4357,29 @@ fn build_effect_pipeline(
     format: wgpu::TextureFormat,
     samples: u32,
 ) -> Result<wgpu::RenderPipeline, String> {
+    build_effect_pipeline_from(device, layout, wgsl, format, samples, "vs_main")
+}
+
+/// The pipeline of the ground dust (WP11.11p): the effect pipeline with `vs_ground`, discs lying flat on the
+/// ground in metres; the same targets, blending and depth test.
+fn build_ground_effect_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+    samples: u32,
+) -> Result<wgpu::RenderPipeline, String> {
+    build_effect_pipeline_from(device, layout, wgsl, format, samples, "vs_ground")
+}
+
+fn build_effect_pipeline_from(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+    samples: u32,
+    vertex_entry: &str,
+) -> Result<wgpu::RenderPipeline, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("effect.wgsl"),
@@ -4348,7 +4391,7 @@ fn build_effect_pipeline(
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &module,
-            entry_point: Some("vs_main"),
+            entry_point: Some(vertex_entry),
             compilation_options: Default::default(),
             buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<EffectInstance>() as u64,

@@ -238,6 +238,50 @@ fn max_sources_holds() {
     assert_eq!(c.dust_sources_capped, 10 * 15);
 }
 
+/// Over the cap, the vehicles nearest the middle of the screen keep the dust, the same ones every frame; not the
+/// first in entity order (WP11.11p fix round). The camera of `frame` looks at cell (3, 3).
+#[test]
+fn the_cap_keeps_the_vehicles_nearest_the_middle_and_the_same_ones_every_frame() {
+    let f = frame(1.0, 200.0);
+    let mut p = with(|d| d.max_sources = 3);
+    // Entities 0 to 2 at the sides of the view, 3 to 5 round its middle.
+    let items = [
+        ("light_tank", -1, 2),
+        ("light_tank", 8, 2),
+        ("light_tank", 8, 5),
+        ("light_tank", 3, 3),
+        ("light_tank", 3, 4),
+        ("light_tank", 4, 3),
+    ];
+    let mut snap = snapshot(&items, 100);
+    for frame_no in 0..5 {
+        step(&mut p, &mut snap, &on("road"), &f, 0.05);
+        assert_eq!(p.dust_kept(), vec![3, 4, 5], "frame {frame_no}");
+        assert_eq!(p.counters().dust_sources, 3);
+    }
+    assert_eq!(p.counters().dust_sources_capped, 5 * 3);
+    // Under the cap every one makes dust, in entity order.
+    let mut p = with(|d| d.max_sources = 6);
+    step(&mut p, &mut snap, &on("road"), &f, 0.05);
+    assert_eq!(p.dust_kept(), vec![0, 1, 2, 3, 4, 5]);
+}
+
+/// A vehicle whose two sources are both on ground without dust (a bridge deck) takes no place under the cap: with
+/// room for one source, the tank on the bridge nearest the middle leaves it to the one on the road.
+#[test]
+fn a_vehicle_on_a_bridge_does_not_use_a_source() {
+    let f = frame(1.0, 200.0);
+    let (bridge, road) = (id_of("bridge"), id_of("road"));
+    let terrain = move |x: f32, _z: f32| Some(if x < 20.0 { bridge } else { road });
+    let mut p = with(|d| d.max_sources = 1);
+    let mut snap = snapshot(&[("light_tank", 3, 3), ("light_tank", 7, 3)], 100);
+    let puffs = run(&mut p, &mut snap, &terrain, &f, 40);
+    assert!(puffs > 0, "the tank on the road makes dust");
+    assert_eq!(p.dust_kept(), vec![1]);
+    assert_eq!(p.counters().dust_sources, 1);
+    assert_eq!(p.counters().dust_sources_capped, 0);
+}
+
 /// Strategic zoom: none. Middle zoom: half.
 #[test]
 fn the_zoom_bands_scale_the_dust() {
