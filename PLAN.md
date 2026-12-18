@@ -5,7 +5,7 @@ close-up to the whole map and cartoon cutscenes. Inspired by the game rules of
 Command & Conquer: Red Alert, without its name, world, units or media.*
 
 Drawn up 14-10-2026. Source: `docs/red-alert-analysis.md` (functional analysis of
-the EA source code). Execution: Sonnet 5 agents at effort medium, [xhigh] work packages on Opus at effort low, fix rounds on Opus at effort low (see §12; fix rounds since 24-10-2026, [xhigh] since 25-10-2026).
+the EA source code). Execution: see §12.
 
 ---
 
@@ -20,7 +20,7 @@ the EA source code). Execution: Sonnet 5 agents at effort medium, [xhigh] work p
 | B5 | License of the source-code reference | **Clean-room**: use only the functional analysis, never read-and-retype EA code | EA code is GPL; copying it verbatim makes Staalfront GPL. Own name, units, graphics, music are mandatory (trademark). Exception for original audio: B11. Since 26-10-2026 `onderzoeker` and `reviewer` may check single facts against EA/OpenRA sources and pass them on in their own words, never text, tables or code; a builder never reads those sources and may write a single checked fact into the repo, but never a list or table taken over as a whole or in its structure (docs/conventions.md §8). |
 | B6 | Where it is built | **GitHub + cloud agents + laptop**, never on the home server (see §13) | The home server runs live services and has no room (RAM, GPU) for a Rust game build. |
 | B7 | Target platform v1 | Windows + Linux desktop. Web and macOS later. | Mouse + keyboard; an RTS on a phone is a different game. |
-| B8 | Language of the game | **English** (menus, UI texts, voices, subtitles); all game texts in language files, not in code | Decision Tijmen 14-10-2026. Language files keep translating possible later. |
+| B8 | Language of the game | **English** (menus, UI texts, voices, subtitles); ~~all game texts in language files, not in code~~ | Decision Tijmen 14-10-2026. ~~Language files keep translating possible later.~~ Struck 18-12-2026 (Tijmen): no language files until a translation is wanted; words live in the look files (`assets/config/*.ron`), not in code. |
 | B9 | Language of code and documentation | **English**: code, comments, docs, commit messages, PRs | Decision Tijmen 14-10-2026. |
 | B10 | Reference hardware | **Windows laptop with NVIDIA GTX 1650**, 1920×1080 | Decision Tijmen 14-10-2026, card corrected 15-10-2026 (the laptop has a GTX 1650, not a 1050). The fps requirements apply on this card; VRAM budget 2 GB kept (headroom below the 1650's 4 GB). |
 | B11 | Original Red Alert audio (sound effects, voices and music) | **Optional, loaded at runtime from the player's own Red Alert files** (like OpenRA); never in the repo, a release or a CI artifact | Decision Tijmen 14-10-2026; music included by decision Tijmen 28-10-2026. EA released the code, not the media; the 2008 freeware download does not allow redistribution. Reading the player's own copy keeps the repo clean. Staalfront always works without it (CC0 sounds are the default; music falls back to the default music: CC0, or silence if there is none). See WP11.7 and WP11.4. |
@@ -50,7 +50,7 @@ objects. Hence separate, stable building blocks:
 | Audio | `kira` | Mixing, positional, transitions for dynamic music. |
 | Data | `serde` + `ron` | Readable game data. |
 | Cartoon video fallback | deferred (WP12.4); when picked up: `rav1d` + a Matroska demuxer + libopus, benchmarked against VP9 on the reference laptop | Research 17-10-2026: an `ffmpeg` process means shipping an LGPL binary and installer work; no clip exists yet. |
-| Tests | `proptest`, `insta` (snapshots) | Properties and regressions. |
+| Tests | `proptest` (in `sf_math` and `sf_cutscene`) | Properties; regressions are pinned by checksums, golden PNGs and literals, not by a snapshot crate (`insta` was planned, no manifest lists it; removed 18-12-2026). |
 
 ### 1.1 Cargo workspace
 
@@ -81,7 +81,9 @@ staalfront/
 │  ├─ sf_sound_gen  generates the CC0 fight sounds (assets/audio/sfx) deterministically
 │  ├─ sf_music_gen  catalog and verifier for the own music tracks (assets/audio/music)
 │  ├─ sf_voice_gen  filters the Piper renders into the unit voices (assets/audio/voice)
-│  └─ sf_model_gen  generates the vertex-colour GLB models of assets/set_v5
+│  ├─ sf_model_gen  generates the vertex-colour GLB models of assets/set_v5
+│  ├─ sf_look_preview  applies the colour grades of grade_look.ron to screenshots, writes contact sheets (WP11.11a-0)
+│  └─ sf_fx_gen    generates the effect textures of assets/fx (decal atlas, smoke and dust flipbooks; WP11.12f)
 ├─ assets/  docs/
 ```
 
@@ -189,10 +191,17 @@ the engine demo (milestone M0) demonstrably runs does phase 2 begin.
 - WP0.1 Workspace with all crates (empty), `cargo fmt`/`clippy`/`test` green, GitHub Actions (Linux + Windows), lint that rejects `f32`/`f64` and `HashMap`/`HashSet` in `sf_sim`.
 - WP0.2 **[xhigh]** `sf_math`: fixed-point type, vectors, angles (256 directions), deterministic RNG; property tests (proptest) and a test proving that the same sequence is bit-identical on Linux and Windows.
 - WP0.3 `docs/`: architecture, conventions for agents (see §12), the analysis as source.
+- WP0.9 Dev profile opt-level 1 (see §13). Merged to main 16-12-2026 (#235).
+- WP0.10 Test tiers (`scripts/test-tiers.tsv`), the test picker (`scripts/pick_tests.py`, `--check` in CI lint), per-slot target dirs (`scripts/cargo-slot.sh`) and the merge gate (`docs/conventions.md` §10). On `join/look-v2` 18-12-2026 (#251).
+- WP0.11 Build and CI speed (dev profile debug and dependency opt-level, CI cache key, `rust-lld` on Windows) and the local opt-in `SF_TEST_GPU=hardware`. On `join/look-v2` 18-12-2026 (#254, stacked).
+- WP0.12 Shared test programs for sf_game, sf_render and sf_model_gen (`autotests = false`, one program per tier). On `join/look-v2` 18-12-2026 (#256, stacked).
+- WP0.13 Join sync: main into `join/look-v2`, stale docs of round R1, the picker's root check. On `join/look-v2` 18-12-2026 (#265).
+- WP0.14 Playable invariants as headless tests. Planned (18-12-2026), no branch yet.
+- WP0.15 Three guards: clock and I/O patterns for `sf_sim` in the determinism script, every scenario in the CI list and `pinned.rs`, a licence line for every asset file. Planned (18-12-2026), no branch yet.
 
 **Done when:** CI green on two OSes; `sf_math` bit-identical on Linux and Windows.
 
-_Note 08-12-2026 (decision Tijmen, CI layout): a pull request runs the lint and the workspace tests on Linux only, split over five parallel test groups (`ci.yml` job `test`); a push to main runs them on Linux and Windows. The headless scenarios and the Linux/Windows checksum comparison still run on both systems for every pull request. Reason: a PR waited 1.5–3 hours for the serial `cargo test --workspace` (about 74 min on Linux, 96 min on Windows for PR #190). A Windows-only failure in the workspace tests now shows on main after the merge and is fixed in the next night._
+_Note 08-12-2026 (decision Tijmen, CI layout): a pull request runs the lint and the workspace tests on Linux only, split over five parallel test groups (`ci.yml` job `test`); a push to a join (`join/**`) or to main runs them on Linux and Windows; the headless scenarios and the Linux/Windows checksum comparison run on both systems for every pull request. Reason: a PR waited 1.5–3 hours for the serial `cargo test --workspace` (about 74 min on Linux, 96 min on Windows for PR #190). A Windows-only failure in the workspace tests now shows on main after the merge and is fixed in the next night._
 
 ### Phase 1 — Engine
 A thin, own engine (§1.0) with everything the game will need later, tested
@@ -294,6 +303,7 @@ _Note 27-10-2026: WP5.6 ("visual effects: muzzle flash, impact, explosions, smok
 - WP6.8 Damage display: damaged and heavily damaged model, smoke, fire.
 - WP6.9 Controls for production buildings: a rally point by right-click and a sidebar tab that follows the selected factory (UI only, no `sf_sim` change).
 - WP6.10 Repeat toggle ("herhaalknop") per factory: a finished item goes to the back of the queue (sim: a command, hashed state; no existing scenario is re-pinned, the flag hashes only while it is on, one new scenario `production_repeat`).
+- WP6.12 Cancel a structure under construction (decision Tijmen 18-12-2026): a new command `CancelStructure`, entered in Sell mode by a click on the scaffold, refunds in full what was paid so far; placement stays accepted without money. Planned, no branch yet.
 
 _Note 11-11-2026 (WP6.10, decision Tijmen 10-11-2026, details by the orchestrator under his rule that his proposal holds if he does not answer): a per-factory repeat toggle, default off. With repeat on, a finished unit goes back at the end of that factory's queue at zero progress, through the checks of a new `QueueUnit` (requirements, queue limit, which stays 5: the finished item leaves before its copy goes in). Money has no new rule: items pay per tick and wait in `WaitingForMoney`; repeat does not switch itself off without money. The free harvester is never repeated; a cancelled item does not come back; turning repeat off lets the queue run out. `SetRepeat { factory, on }` (tag 18) is refused for anything that is not the sender's own standing factory (refusals of `SetRally`, no new kind); `repeat` is hashed with the rally point of each factory. UI: a loop button in the sidebar row next to repair/sell, for the primary factory of the open tab and lit when on; a repeating factory shows a small loop sign on its queue item. No key._
 
@@ -574,6 +584,7 @@ _Note 15-12-2026 (WP10.3a, orchestrator decision): **WP10.3 is split.** **10.3a*
 ### Phase 11 — Presentation and UI
 - WP11.1 Sidebar à la classic RTS: build tabs, queue, money, power bar. The build menu needs its own picture field in `unit_defs.ron`, separate from `icon` (since WP3.6 `icon` is the name of the strategic map icon). *Brought forward before M1 by decision of the orchestrator, 01-11-2026: M1 is "the first moment to really play", and the WP6.5 debug keys (U, I, O, G) are not a way to play. It needs production (WP6.5) and is stacked on it; power (WP6.4) is not built yet, so the power bar is a hook that shows a neutral bar until WP6.4 fills it (WP6.4 has since filled it, `docs/rules/sidebar.md`).*
 - WP11.2 Voice responses on selecting, moving, attacking (analysis §15), with a brake against spam. *Brought forward after the M1 play (Tijmen, 08-11-2026): next after WP7.7, see the queue under M1.* *15-11-2026 (Tijmen): **WP11.2b** gives the three events a voice without Red Alert files: three English lines of our own per event, spoken by the Piper voice en_US-joe-medium (CC0 dataset; chosen by Tijmen by ear from joe and norman) and passed through our walkie-talkie filter in `tools/sf_voice_gen`, bank variants picked per play; `--ra-audio` still wins. `docs/rules/voices.md` section 3a.* *16-11-2026 (Tijmen, 15-11-2026: "bouw dat in"): **WP11.2c** adds 19 status announcements ("Unit ready", "Base under attack", "Power low", ... ) in the same Piper joe voice and filter, raised in the presentation only from the snapshot, the shown effects events and the sim's refusals, for the local player, with a brake (one at a time, a repeat gap per event, 20 s for an attack) and one voice channel shared with the unit voices; a mapped Red Alert line wins with `--ra-audio`. `docs/rules/announcements.md`.* *17-11-2026 (Tijmen, 16-11-2026: "maak van de stem meer variaties ... voor beide zijde andere stem", previews approved "Goed, bouw in", "Ja, cori"): **WP11.2d** gives `unit.select` nine lines (six new joe lines) and the Veyran side its own voice, the Piper voice en_GB-cori-high (LibriVox, public domain) through the same filter, in the bank events `unit.<kind>.veyran`; the voice follows the faction of the leading (lowest id) unit, Neutral is silent, `--ra-audio` still wins for both sides, the announcements stay joe. Presentation only. `docs/rules/voices.md` section 3c.*
+  - WP11.2e Feedback for a refused queue command (queue full, nothing to cancel; decision Tijmen 18-12-2026): a line in the top-bar refusal and a generated two-tone signal (event `announce.refused`), the words in `production_look.ron`. Planned, no branch yet.
 - WP11.3 Sound: positional, volume by zoom (farther away = quieter and less).
   *WP11.3b (decision of the orchestrator, 11-11-2026, under Tijmen's rule "your proposal holds if I do not answer"): CC0 fight sounds so the shipped game is not silent in a fight without the player's Red Alert files. Source: **generated by our own tool in the repo** (`tools/sf_sound_gen`, integer maths, seeded noise, filters and sweeps; the files are committed, a test checks they match a fresh run), not downloaded packs: no network dependency, no third-party licence, reproducible. A downloaded CC0 pack stays the fallback only if a generated sound proves unusable. Every fight event of `bank.ron` gets a sound, also the four Red Alert has none for; with `--ra-audio` the Red Alert sound still wins where `ra_mapping.ron` maps one. Volumes are set so a 20-tank fight is not louder than the music at the default settings (changed in WP11.3c); all new files together stay under 2 MB.*
   *WP11.3c (16-11-2026, Tijmen compared the CC0 sounds with the Red Alert originals: "geluid alles duidelijk zwakker. meer power er in", and the unit destroyed, demolition fire, bullet impact, precision impact, miss impact and bullet fire sounds "moeten heel anders"): every fight sound gets a sub thump, a harder transient, soft saturation, echoes and a higher bank volume (0.5 to 1.0, was 0.125 to 0.35); six sounds are redesigned with three variants each (`unit.destroyed.infantry` with a synthesised pain cry, `weapon.fire.demolition`, `impact.bullet`, `impact.precision`, `impact.miss`, `weapon.fire.bullet`); the cue limiter looks back in time (`positional.max_load_gain`, a floor, protected priorities) and a master limiter on the main track (`limiter` in `audio.ron`) stops clipping of fight + music + voices; the voices and announcements are raised to 0.95; the loudness rule against the music is now about the steady-state RMS (at least twice the old and at most 1.8 times the music's) instead of peak against peak; this rule replaces WP11.3b's "not louder than the music"; Tijmen confirmed it on 18-11-2026 ("ja en mag 5db hoger zijn"). Details and measurements: `docs/rules/audio.md` section 3c. Tijmen listened to the release build of PR #157 on 18-11-2026 and said "Ja, merge".*
@@ -596,6 +607,12 @@ _Note 15-12-2026 (WP10.3a, orchestrator decision): **WP10.3 is split.** **10.3a*
   *WP11.8a (02-12-2026): shared `tools/blender_kit` (GLB, PNG, raster, mesh and paint modules extracted from `tools/vehicles`; the three Blender tools use it, outputs byte-identical), the design-sheet schema and validator, the texture register `tools/blender_kit/textures.json`, and in `sf_asset_check` the rule `team-mask-top` (team mask seen from above, 5-40 %); `docs/pipeline/blender_kit.md`.*
   *WP11.8b (02-12-2026, Tijmen: "pak op hier"; he allowed engine extensions where needed for the photoreal route): engine side of the vehicles, render and presentation only, `sf_sim` and `sf_ai` untouched. A fixed barrel pitch per weapon and a barrel recoil after a shot (numbers in the new `assets/config/vehicle_look.ron`), exhaust smoke at an `fx_exhaust*` anchor of a moving vehicle (the `exhaust` section of `effects.ron`). On in the shipped game: the howitzer is drawn raised and cannons slide back; exhaust needs a model with the anchor (set v5 has none). Rules and gaps: `docs/rules/vehicle_look.md`, `docs/conventions.md` section 12. Open for 11.8a/d: the `fx_exhaust` node in the tank source; track UV scroll and wheels stay 11.8c.*
 - WP11.7 Original Red Alert audio (B11), optional, in `sf_audio`: reader for `.mix` archives (including Red Alert's encrypted headers: RSA-wrapped Blowfish key) and decoder for `.aud` (Westwood ADPCM and IMA ADPCM) to PCM; a mapping file in RON from Red Alert sound names to Staalfront sound-bank events; setting "Use original Red Alert audio" with the path to the player's install or freeware download. Missing or unknown files fall back to the CC0 sounds without error. Tests use only fixtures generated in the test itself (own encoder), never real Red Alert files; CI never needs them.
+- WP11.11 Look v2, engine (15-12 to 18-12-2026). On `join/look-v2`: a-0 grade preview, a the war grade, b light as data and muted team colour, c sun shadow map, d MSAA 4x, e ground decals, f lit soft smoke, g cutout foliage and wind, h normal maps, roughness and metal plus the painter's detail image, i SSAO, o vehicle part animation. PR open, not on the base (18-12-2026): k distance haze (#253), k-2 haze mask (#259), l bloom (#257), p dust trails (#266). Notes in `docs/progress.md`.
+- WP11.12 Set v6, models (15-12 to 18-12-2026). On `join/look-v2`: a Rust texture painter, b every vehicle painted, f `tools/sf_fx_gen`, g likeness harness, h vehicle kit, i architecture and prop kit, j and j2 tanks, light tank, artillery and harvester, k wheeled vehicles and vessels, l-0 to l-6 the Meridian player structures, o prop models, p collision bodies of the v6 vehicles. PR open, not on the base: r terrain tiles (#268, 18-12-2026).
+- WP11.13 Infantry v6: own skeleton and lofted bodies, soldier kit and painter, gear for every role, a procedural clip library, cross-fade and upper-body layer in the engine, the roles in the game (packages a to g; plan of 17-12-2026). Planned, no branch yet.
+- WP11.14 Props (16-12-2026). On `join/look-v2`: a definitions and props file, b props in the simulation, c crushing, d saving and loading (save format 8), e props in the game (PR #229 closed 17-12-2026, the work went on in the j/k branch), i props drawn, j fall, dust and smoke, k force fire on props and ground with Ctrl.
+- WP11.16 Test opt-level: PR #236 closed 17-12-2026 (owner: WP0.9 had put opt-level 1 on main; no further gain measured). WP11.16b CI runs every test binary (`fail-fast: false`): on `join/look-v2` 17-12-2026, PR #246 to main open.
+- WP11.17 HUD. PR open, not on the base (18-12-2026): a one UI theme for menus and HUD (#267), h build pictures rendered from each role's own model (#269).
 
 ### Phase 12 — Cartoon cutscenes
 See §9 for the design.
@@ -640,6 +657,8 @@ See §9 for the design.
 - 8–12 skirmish maps, campaign of 10 missions per faction.
   - WP15.1a done (12-2026): the second map `m2` (112 x 112, point symmetric, river with two bridges) with `m2_ai` and `m2_duel`, measured in `docs/rules/match.md` "The map m2". Choosing a map in the menu is a later WP15.1b; the other maps are not drawn yet.
 - Balance rounds with headless AI tournaments + own play sessions.
+  - WP15.2a Refinery storage 2000 to 4000 and the defence cutoff from any shortage to 700 permille power (decisions Tijmen 18-12-2026; data edits plus re-pins). Planned, no branch yet.
+  - WP15.2b Economy probe (headless) and a budget doc, run before and after WP15.2a; the ore amount is decided from its two tables. Planned, no branch yet.
 
 **Milestone M2 — playable alpha:** skirmish against AI on all maps, first 3 campaign missions with cartoon briefings.
 
@@ -665,11 +684,11 @@ alongside the system they belong to; editor (WP10.4) alongside F8–F9.
 ## 5. Quality rules (apply to every WP)
 
 1. No world mutation outside the sim tick. UI issues commands.
-2. No `f32`/`f64` in `sf_sim`; only `sf_math` types. CI checks this with a lint.
-3. No `HashMap` iteration order in the sim (not deterministic) — `BTreeMap` or sorted vectors.
+2. No `f32`/`f64` in `sf_sim`, `sf_math` or `sf_ai`; only `sf_math` types (`sf_math` keeps one float file at the render boundary, `render_bridge.rs`). No clock and no I/O in `sf_sim` or `sf_ai`. CI checks this with a lint (`scripts/check-sim-determinism.sh`; the clock and I/O patterns cover `sf_ai` today, `sf_sim` with WP0.15).
+3. No `HashMap` iteration order in the sim, `sf_math` or `sf_ai` (not deterministic) — `BTreeMap` or sorted vectors; the same script rejects `HashMap`/`HashSet` there.
 4. Every gameplay WP delivers a headless scenario that pins down the behavior (checksum regression).
 5. Every visual WP delivers a screenshot test or a recorded short clip.
-6. Game data in RON, not in code; adding a new unit = no Rust change.
+6. Game data in RON, not in code; adding a new unit = no Rust change. Tests pin shipped numbers with literals; that is not a game-code change.
 7. Document every non-obvious game rule in `docs/rules/`.
 
 ---
@@ -734,32 +753,26 @@ Record the license per asset in `assets/LICENSES.md` — from the first file onw
 ## 12. Execution with agents
 
 ### 12.1 Agent type
-Two building agents, both in the repo (they travel to every environment):
+The agent files in the repo (`.claude/agents/*.md`, they travel to every environment) and `docs/conventions.md` §3 are the source for what each agent does: its instructions, done-checklist and tools. The model and effort are set per call by the orchestrator (the Agent tool's per-call `model` and `effort`); the rule in force (decision Tijmen 18-12-2026):
 
-- `.claude/agents/bouwer-sonnet.md` — model `sonnet`, effort `medium` (since 24-10-2026, with a done-checklist in the file): the default for every WP. The hard ones marked **[xhigh]** in §3 (determinism, simulation core, terrain LOD seams, picking/LOD, pathfinding, AI, full-state serialization, lockstep) use the same agent, started with the Agent tool's per-call `model: opus` and effort `low`, so they keep the same build instructions and done-checklist (since 25-10-2026).
-- `.claude/agents/bouwer-opus-low.md` — model `opus`, effort `low` in the file (renamed from `bouwer-opus-medium` on 14-11-2026, decision Tijmen): every fix round after a review asks for changes, started with the Agent tool's per-call effort set to `low` (since 24-10-2026). It works on the WP's existing branch and pushes to the existing PR.
+- **Build:** `.claude/agents/bouwer-sonnet.md` builds one work package in its own git worktree/branch and opens a PR, on Opus at effort medium. The **[xhigh]** marks in §3 still flag the hard ones (determinism, simulation core, terrain LOD seams, picking/LOD, pathfinding, AI, full-state serialization, lockstep).
+- **Fix round:** `.claude/agents/bouwer-opus-low.md` fixes the findings after `CHANGES REQUESTED` on the WP's existing branch and PR, on Opus at effort medium.
+- **Plans and checks:** `.claude/agents/onderzoeker.md`, read-only, on Fable at effort low: writes the build plan before a WP starts, checks the outcome (the sweep before the first review, §12.2) and writes the fix plan for a fix round; also research questions (crates, APIs, algorithms, asset licenses).
+- **Review:** `.claude/agents/reviewer.md`, read-only, on Opus at effort high: the review gate per PR (§12.2 step 4).
 
-Decision Tijmen 17-10-2026, second change that day (Sonnet medium/xhigh from
-14-10-2026, then Opus low/medium earlier on 17-10-2026); fix rounds changed by
-decision Tijmen 21-10-2026; build effort, checklist and fix-round effort changed by decision Tijmen 24-10-2026; [xhigh] WPs on Opus low by decision Tijmen 25-10-2026. `bouwer-sonnet` builds one work package in its own git
-worktree/branch and opens a PR; `bouwer-opus-low` continues that branch and PR.
+The supporting agents have no edit, commit or push rights. The model lines in the agent files' headers, in `docs/conventions.md` §3 and in `CLAUDE.md` are brought in line with this rule in a separate PR (WP0.107) that Tijmen reads himself.
 
-Two supporting agents, both model `opus`, both read-only (no edit, commit or push):
-
-- `.claude/agents/reviewer.md` — effort `medium`: the review gate per PR (§12.2 step 4).
-- `.claude/agents/onderzoeker.md` — effort `low`: research questions (crates, APIs, algorithms, asset licenses); does not review.
-
-Decision Tijmen 14-10-2026.
+History: Sonnet medium/xhigh from 14-10-2026, `reviewer` on Opus medium and `onderzoeker` on Opus low from the same day; Opus low/medium, then Sonnet high, on 17-10-2026; fix rounds changed 21-10-2026; build on Sonnet medium with the done-checklist and fix rounds on Opus low 24-10-2026; [xhigh] WPs on Opus low 25-10-2026; `bouwer-opus-medium` renamed `bouwer-opus-low` 14-11-2026; the rule above 18-12-2026.
 
 ### 12.2 Workflow per work package
 1. Orchestrator (main session) starts an agent with: WP number, the acceptance criteria from this plan, relevant `docs/`.
-2. Agent works on branch `wp/<number>-<name>`, writes tests first where possible, runs `cargo fmt`, `clippy -D warnings`, `cargo test`, headless scenarios.
-3. Agent opens a PR with: what was done, how it was tested, what was deliberately not done.
+2. Agent works on branch `wp/<number>-<name>`, writes tests first where possible, runs `cargo fmt`, `clippy -D warnings`, `python -I scripts/pick_tests.py --run` with `--also` for the WP's targets, headless scenarios; never `cargo test --workspace` (the cargo commands go through `scripts/cargo-slot.sh`, `docs/conventions.md` §10).
+3. Agent opens a PR with: what was done, how it was tested, what was deliberately not done. Before its first review every PR gets a read-only sweep by `onderzoeker` (§12.1): every rule the PR changes, every place that uses it and whether a test pins it, claims without proof, likely review findings. Concrete defects go back to the builder before the review; the rest goes into the reviewer's brief (decision Tijmen 11-11-2026).
 4. Review gate: the `reviewer` agent checks out the PR, runs the checks itself, assesses it against the WP's acceptance criteria, §5 and §12.4, and posts `APPROVE` or `CHANGES REQUESTED` as a PR comment. The orchestrator merges only after `APPROVE`; on `CHANGES REQUESTED` a fix round of `bouwer-opus-low` (§12.1) fixes the findings on the same branch and the reviewer reviews again.
 5. After each phase: short playable build + report in `docs/progress.md`.
 
 ### 12.3 Parallelism
-Normally 3-4 agents at a time, 5 at most (decision Tijmen 22-10-2026; was 3), only on WPs without overlap in crates (see §4).
+At most two builders on the laptop and one agent that does not load it (read-only or cloud), decision Tijmen 17-12-2026 (was 3-4, 5 at most, 22-10-2026), only on WPs without overlap in crates (see §4).
 Work packages that change `sf_sim` (and with it the shared `crates/sf_sim/src/checksum.rs`, `crates/sf_sim/src/world.rs`, `crates/sf_sim/src/lib.rs` and the
 scenario lists in `.github/workflows/ci.yml` and `tools/sf_headless/tests/pinned.rs`) are built one after another, not in parallel; the other slots go to work in other crates, reviews
 and research (decision Tijmen 27-10-2026: on 27-10 four merge rounds between parallel sf_sim WPs cost about 380k tokens).
@@ -778,11 +791,15 @@ Conflicts in `Cargo.lock`/shared types are resolved by the orchestrator.
 The project lives **only on GitHub**; nothing goes on the home server
 (live services, no GPU, too little RAM).
 
-- **Cloud agents** (Claude Code remote, linked to the GitHub repo) build,
-  test headless and open PRs.
-- **GitHub Actions** checks every PR on Linux and Windows (fmt, clippy,
-  tests, determinism checksums, screenshot test via Mesa lavapipe) and delivers
-  a playable build per PR as an artifact.
+- **Builds run on the laptop** in slots: every builder runs its cargo commands through
+  `scripts/cargo-slot.sh` (one target directory per slot, `docs/conventions.md` §10), at most
+  two builders at a time (§12.3). Cloud agents (Claude Code remote, linked to the GitHub repo)
+  take work that does not load the laptop.
+- **GitHub Actions** (fmt, clippy, the determinism lint, tests, determinism checksums, screenshot
+  tests via Mesa lavapipe and WARP): a PR runs lint and the workspace tests on Linux; a push to a
+  join or to main runs them on Linux and Windows; the headless scenarios and the checksum
+  comparison run on both systems for every PR. CI uploads the smoke screenshots and the benchmark
+  JSON as artifacts, and the headless logs; no playable build per PR.
 - **Session's cloud container**: Rust (stable) and Mesa lavapipe (software Vulkan, no GPU) are present — enough for building, tests, headless and screenshot tests, **not** for fps measurements.
 - **Laptop (Windows, NVIDIA GTX 1650)** for playing and reviewing, and the reference machine for the fps requirement of M0; possibly also as
   build machine for agents when visual work has to happen locally.
