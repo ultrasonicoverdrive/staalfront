@@ -5066,6 +5066,11 @@ Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability w
 * The dust is drawn as flat discs on the ground before the models (`Renderer::set_ground_effects`), so a unit is never under it; it shares the particle pool (refused above 40 %, smoke above 75 %; a full pool drops the oldest dust first).
 * Differs from the look-v2 plan: not soft smoke puffs over the units (those had to stay under a veil of about 0.02 to keep the body limit, which is invisible); the road is packed earth here, so it gets more dust than grass (ore field 1, road 0.7, grass 0.35; water, rock and a bridge deck none).
 * Gaps: see `docs/rules/dust.md` (stripe and close-share limits are measured, not held, under dust; no flipbook; no anchors).
+* **Fix round 1 (18-12-2026, the engine stack's fix plan).** The discs lie flat in the world (`vs_ground`; the old
+  billboard was cut in half by the ground), their size is in metres; smoke keeps its 75 % when dust fills the pool;
+  the source cap keeps the vehicles nearest the middle of the view and skips sources on ground without dust; rise 0; the
+  16 stripe misses at dusk pinned by value (`DUST_MISSES`); a fill budget (`dust.max_fill_screens` 1.0) took the close
+  dust from 1.25 / 0.77 ms (worst / typical, GTX 1650) to 0.05 / 0.09 ms (`gpu::dust_cost`). Details: `docs/rules/dust.md`.
 
 ### WP0.13 note (18-12-2026, join sync)
 

@@ -222,12 +222,17 @@ times of a frame drawn and read back are printed too, but they vary by more than
 
 ## Pictures
 
-`docs/screenshots/wp11.11p/` (the game itself, `sf_game --match ... --replay ... --shots`, GTX 1650; the tick is in the file name and
-in the picture): a column of six light tanks driving east, on a map with a road band and on a map of grass, in the `day` and the `dusk`
-light, `--dust on` and `--dust off`, at zoom 0.22 (close) and 0.4 (middle band, half the dust). `road_*_on_zoom0.22_*`: pale puffs lie
-along the track marks behind each tank and round its tail, the tank itself is clean. `grass_*_on_*`: fewer, smaller, greener puffs. At
-zoom 0.4 the dust is a faint paler line. The game ran at about 6 frames a second while the pictures were taken (the frame step is capped
-at 0.1 s), so the puffs are fewer and more in clumps than in play. The scratch map and replay are not in the repo.
+`docs/screenshots/wp11.11p/` (fix round of 18-12-2026; the game itself, release, GTX 1650, 1600 x 900): `sf_game --sandbox
+--fight --light day|dusk --dust on|off --shots DIR --shots-zooms 0.25 --shots-tick N --focus X,Z`, each pair on and off **at the same
+tick** (the run was repeated until the two ticks matched; the tick is in the file name and the picture). `road_*`: the blue column
+crossing the road band (focus 525,520, tick 228 by day, 232 at dusk); `grass_*`: a red tank driving over grass towards the water
+(focus 498,506, ticks 161 and 160). Dust on: pale flat patches on the ground behind the moving tanks (by day on the road most
+clearly behind the second tank), nothing on the tanks; on grass hardly anything. Read honestly, the dust is faint in this
+scene: the tanks of the fight stop to fire and a standing vehicle makes none, and grass gets half the road's amount (owner
+decision D6 keeps road 0.7 above grass 0.35). The one look check of this round: the same road shot with the fill budget raised to
+16 screens shows the same patches, so the budget (above) is not what makes them faint at this zoom; no look number was changed
+(the readability pins of the dust hold for the shipped opacities). The column-on-a-road replay of the first round is not in the
+repo, so these pictures replace its sixteen.
 
 ## Gaps
 
