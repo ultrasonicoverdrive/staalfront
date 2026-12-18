@@ -981,7 +981,9 @@ fn team_de_per_preset(
     use sf_render::sun_shadow::SunShadow;
     let grades = sf_data::grade_look::GradeLook::embedded();
     lights.check_grades(&grades).unwrap();
-    let images: Vec<(&str, Vec<([f64; 3], f64)>)> = MERIDIAN
+    // Per structure: its team texels as (linear colour, mask).
+    type Texels = Vec<([f64; 3], f64)>;
+    let images: Vec<(&str, Texels)> = MERIDIAN
         .iter()
         .map(|stem| {
             let (_, rgba) = shipped_png(stem);
