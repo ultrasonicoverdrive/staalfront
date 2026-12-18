@@ -710,16 +710,16 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
         ),
     ];
     let written = files();
-    assert_eq!(written.len(), 24);
+    assert_eq!(written.len(), 42);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
-    for (name, bytes) in &written[18..] {
+    for (name, bytes) in &written[18..24] {
         let committed = std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(
             &committed == bytes,
             "{name}: the committed file differs from a fresh run"
         );
     }
-    let got: Vec<(String, usize, u64)> = written[18..]
+    let got: Vec<(String, usize, u64)> = written[18..24]
         .iter()
         .map(|(n, b)| (n.clone(), b.len(), fnv1a(b)))
         .collect();

@@ -782,6 +782,10 @@ fn every_role_is_wired_to_its_art_set() {
         ("meridian", "vehicle_factory"),
         ("meridian", "barracks"),
         ("meridian", "refinery"),
+        // WP11.12l-5: the power plant, the radar and the ore silo.
+        ("meridian", "power_plant"),
+        ("meridian", "radar"),
+        ("meridian", "ore_silo"),
     ];
     // The role of both factions that are vehicles: set v6, the painted twins of the set v5 files.
     let v6_roles = [
@@ -931,10 +935,11 @@ fn every_role_is_wired_to_its_art_set() {
     // WP11.12l-2: and the Meridian construction center (1 more; it leaves the v5 count, which names it as a pair).
     // WP11.12l-3: and the Meridian vehicle factory and barracks (2 more, out of the v5 count likewise).
     // WP11.12l-4: and the Meridian refinery (1 more, out of the v5 count likewise).
-    assert_eq!(counted[3], 10 + 6 + 1 + 2 + 1, "the set v6 files");
+    // WP11.12l-5: and the Meridian power plant, radar and ore silo (3 more, out of the v5 count likewise).
+    assert_eq!(counted[3], 10 + 6 + 1 + 2 + 1 + 3, "the set v6 files");
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1,
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2 - 1 - 3,
         "the set v5 files"
     );
 }

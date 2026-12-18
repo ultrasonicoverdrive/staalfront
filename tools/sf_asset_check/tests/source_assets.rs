@@ -97,13 +97,30 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_refinery_scaffolding",
         "meridian_refinery_damaged",
         "meridian_refinery_heavily_damaged",
+        // The power plant, the radar and the ore silo (WP11.12l-5), the same way.
+        "meridian_power_plant",
+        "meridian_power_plant_foundation",
+        "meridian_power_plant_scaffolding",
+        "meridian_power_plant_damaged",
+        "meridian_power_plant_heavily_damaged",
+        "meridian_radar",
+        "meridian_radar_foundation",
+        "meridian_radar_scaffolding",
+        "meridian_radar_damaged",
+        "meridian_radar_heavily_damaged",
+        "meridian_ore_silo",
+        "meridian_ore_silo_foundation",
+        "meridian_ore_silo_scaffolding",
+        "meridian_ore_silo_damaged",
+        "meridian_ore_silo_heavily_damaged",
     ] {
         want.push(format!("set_v6/{stem}.glb"));
     }
     want.sort();
     assert_eq!(masked, want);
     // The structure states with the top-down finding (measured 18-12-2026); every finished model and every other model
-    // is free of it. The refinery's damaged state is not in the list: its roof tarps and cone rings stay on (67-80).
+    // is free of it. The refinery's damaged state is not in the list: its roof tarps and cone rings stay on (67-80);
+    // nor is the ore silo's (WP11.12l-5: its cone bands and roof tarps stay on).
     top.sort();
     let want_top: Vec<String> = [
         "meridian_barracks_damaged",
@@ -114,6 +131,17 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_construction_center_foundation",
         "meridian_construction_center_heavily_damaged",
         "meridian_construction_center_scaffolding",
+        "meridian_ore_silo_foundation",
+        "meridian_ore_silo_heavily_damaged",
+        "meridian_ore_silo_scaffolding",
+        "meridian_power_plant_damaged",
+        "meridian_power_plant_foundation",
+        "meridian_power_plant_heavily_damaged",
+        "meridian_power_plant_scaffolding",
+        "meridian_radar_damaged",
+        "meridian_radar_foundation",
+        "meridian_radar_heavily_damaged",
+        "meridian_radar_scaffolding",
         "meridian_refinery_foundation",
         "meridian_refinery_heavily_damaged",
         "meridian_refinery_scaffolding",

@@ -200,10 +200,10 @@ fn trial_role_shapes(r: &Runner) -> (u8, u8) {
 }
 
 /// The 16 vehicle and vessel models of art set v6 (WP11.12b) and the Meridian construction center, vehicle factory
-/// barracks and refinery with their two damage stages each (WP11.12l-2, l-3, l-4), and the foundation and scaffolding
-/// of the factory, barracks and refinery (built on the field; the deployed center has no build stages in the list), sorted: every one
+/// barracks, refinery, power plant, radar and ore silo with their two damage stages each (WP11.12l-2 to l-5), and the
+/// foundation and scaffolding of all but the center (built on the field; the deployed center has no build stages in the list), sorted: every one
 /// carries a texture.
-const PAINTED_VEHICLES: [&str; 34] = [
+const PAINTED_VEHICLES: [&str; 49] = [
     "meridian_amphibious_transport",
     "meridian_barracks",
     "meridian_barracks_damaged",
@@ -217,6 +217,21 @@ const PAINTED_VEHICLES: [&str; 34] = [
     "meridian_heavy_tank",
     "meridian_light_tank",
     "meridian_light_transport",
+    "meridian_ore_silo",
+    "meridian_ore_silo_damaged",
+    "meridian_ore_silo_foundation",
+    "meridian_ore_silo_heavily_damaged",
+    "meridian_ore_silo_scaffolding",
+    "meridian_power_plant",
+    "meridian_power_plant_damaged",
+    "meridian_power_plant_foundation",
+    "meridian_power_plant_heavily_damaged",
+    "meridian_power_plant_scaffolding",
+    "meridian_radar",
+    "meridian_radar_damaged",
+    "meridian_radar_foundation",
+    "meridian_radar_heavily_damaged",
+    "meridian_radar_scaffolding",
     "meridian_refinery",
     "meridian_refinery_damaged",
     "meridian_refinery_foundation",

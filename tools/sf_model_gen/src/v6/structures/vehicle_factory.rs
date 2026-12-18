@@ -68,7 +68,7 @@ fn gable_wall(
 /// level: a coarser vault lies under that polyline, so the strip stays on the sheets, and the strip is the same at
 /// every level, so the coarser levels' team triangles take the level-0 team charts (measured: following the coarser
 /// vault instead, the checker saw 2.5 % team top-down at level 1, under its 5 %).
-fn vault_strip(
+pub fn vault_strip(
     (x0, x1): (i32, i32),
     (u0, u1): (i32, i32),
     (z0, z1): (i32, i32),
@@ -117,6 +117,7 @@ pub fn build(cx: &Ctx) -> Built {
     let (brick, steel, dark) = (k.mat("arch_brick"), k.mat("arch_steel"), k.mat("arch_dark"));
     let (corr, plaster) = (k.mat("arch_corrugated"), k.mat("arch_plaster_dark"));
     let (olive, olive_dark) = (pal.mat("st_olive"), pal.mat("st_olive_dark"));
+    let d = &c.detail;
     let (z0, z1) = c.hall_z_mm;
     let t = c.wall_mm;
     let len = z1 - z0;
@@ -198,7 +199,7 @@ pub fn build(cx: &Ctx) -> Built {
         let (pw, pp) = c.pilaster_mm;
         for x in [x0, x1 - pw].into_iter().filter(|_| lod.0 < 2) {
             body.add(block(
-                [x, 0, z1 - 10],
+                [x, 0, z1 - d.pilaster_in_mm],
                 [x + pw, c.eave_mm, z1 + pp],
                 brick,
                 PLAIN,
@@ -227,9 +228,10 @@ pub fn build(cx: &Ctx) -> Built {
             });
             if open > 0 && lod.0 == 0 && cx.wear < 2 {
                 // A hull standing inside the open door (the lit interior's tenant).
+                let (hw, back, front, hh) = d.hull_mm;
                 body.add(block(
-                    [xm - 1300, 0, z1 - 4200],
-                    [xm + 1300, 1700, z1 - 900],
+                    [xm - hw, 0, z1 - back],
+                    [xm + hw, hh, z1 - front],
                     olive_dark,
                     PLAIN,
                 ));
@@ -245,7 +247,7 @@ pub fn build(cx: &Ctx) -> Built {
             }
             anchors.push((
                 format!("light_door_{hi}"),
-                [xm, c.door_mm.1 + 300, z1 + 400],
+                [xm, c.door_mm.1 + d.light_mm.0, z1 + d.light_mm.1],
             ));
         }
         // ---- The vault: sheets with their holes, gables, the plaster band, the vent box.
@@ -263,7 +265,7 @@ pub fn build(cx: &Ctx) -> Built {
                 (x0 + t / 2, x1 - t / 2),
                 (z0, z1),
                 (c.eave_mm, c.rise_mm),
-                [4, 2, 1][usize::from(lod.0.min(2))],
+                [d.ribs.0, d.ribs.1, d.ribs.2][usize::from(lod.0.min(2))],
                 steel,
             ));
         } else {
@@ -291,24 +293,25 @@ pub fn build(cx: &Ctx) -> Built {
                 // The plaster band under the vault's front edge (a curved strip on the gable face).
                 for i in 0..segs {
                     let (ua, ub) = (1000 * i / segs, 1000 * (i + 1) / segs);
-                    let p = |u: i32, d: i32| {
+                    let p = |u: i32, dy: i32| {
                         [
                             vx.0 + (vx.1 - vx.0) * u / 1000,
-                            c.eave_mm + arc_y(c.rise_mm, u) - d,
-                            z1 + 25,
+                            c.eave_mm + arc_y(c.rise_mm, u) - dy,
+                            z1 + d.band_mm.1,
                         ]
                     };
-                    let (a, b) = (p(ua, 60), p(ub, 60));
-                    let (cc, d) = (p(ub, 60 + c.band_mm), p(ua, 60 + c.band_mm));
+                    let drop = d.band_mm.0;
+                    let (a, b) = (p(ua, drop), p(ub, drop));
+                    let (cc, dd) = (p(ub, drop + c.band_mm), p(ua, drop + c.band_mm));
                     tri(&mut body, a, b, cc, plaster, PLAIN, [0, 0, 1]);
-                    tri(&mut body, a, cc, d, plaster, PLAIN, [0, 0, 1]);
+                    tri(&mut body, a, cc, dd, plaster, PLAIN, [0, 0, 1]);
                 }
             }
             if cx.wear < 2 && lod.0 <= 1 {
                 let (vw, vh, vl) = c.vent_mm;
                 let top = c.eave_mm + c.rise_mm;
                 body.add(block(
-                    [xm - vw / 2, top - 60, zmid - vl / 2],
+                    [xm - vw / 2, top - d.vent_sink_mm, zmid - vl / 2],
                     [xm + vw / 2, top + vh, zmid + vl / 2],
                     corr,
                     PLAIN,
@@ -316,10 +319,10 @@ pub fn build(cx: &Ctx) -> Built {
             }
             // Team: the worn band along the vault's front edge, in five patches (worn through between them; each
             // under the panel cap, which a band rising the whole vault would not be).
-            for p in 0..5 {
+            for &(u0, u1) in &d.band_patches {
                 team_cands.push(vault_strip(
                     vx,
-                    (p * 200 + 15, p * 200 + 185),
+                    (u0, u1),
                     (vz.1 - c.team_band_mm, vz.1),
                     (c.eave_mm, c.rise_mm, c.tarp_lift_mm / 2),
                     y.vault.segs.0,
@@ -335,8 +338,12 @@ pub fn build(cx: &Ctx) -> Built {
             Mesh::new()
         } else {
             block(
-                [gx0 - 60, c.gutter_mm, z0 - c.overhang_mm],
-                [gx1 + 60, c.gutter_mm + 260, z1 + c.overhang_mm],
+                [gx0 - d.gutter_mm.0, c.gutter_mm, z0 - c.overhang_mm],
+                [
+                    gx1 + d.gutter_mm.0,
+                    c.gutter_mm + d.gutter_mm.1,
+                    z1 + c.overhang_mm,
+                ],
                 steel,
                 PLAIN,
             )
@@ -365,7 +372,7 @@ pub fn build(cx: &Ctx) -> Built {
     let (sr, sh) = c.stack_mm;
     for (i, &(x, z)) in c.stacks_mm.iter().enumerate() {
         let form = if cx.bare {
-            StackForm::Short(sh * 6 / 10)
+            StackForm::Short(sh * d.bare_stack_permille / 1000)
         } else {
             match (cx.wear, i) {
                 (1, 1) => StackForm::Short(c.stack_loss_mm),
@@ -389,7 +396,7 @@ pub fn build(cx: &Ctx) -> Built {
             StackForm::Short(l) => sh - l,
             StackForm::Broken(at, _) => at,
         };
-        anchors.push((format!("fx_smoke_{i}"), [x, top + 400, z]));
+        anchors.push((format!("fx_smoke_{i}"), [x, top + d.smoke_mm, z]));
     }
     // ---- The yard: upright tanks, pipes, the apron and what stands on it.
     if !cx.bare {
@@ -430,21 +437,28 @@ pub fn build(cx: &Ctx) -> Built {
                 let x = xm + s * gap / 2;
                 body.add(flat(
                     (x - rw / 2, az0, x + rw / 2, az1),
-                    apron_h + 6,
+                    apron_h + d.lifts_mm.0,
                     concrete,
                     tone,
                 ));
             }
         }
         let (ox, oz, or, ot) = c.oil_mm;
-        body.add(stain(ox, oz, or, apron_h + 8, (concrete, ot), 71));
+        body.add(stain(
+            ox,
+            oz,
+            or,
+            apron_h + d.lifts_mm.1,
+            (concrete, ot),
+            d.oil_seed,
+        ));
         if lod.0 == 0 {
             let (pitch, jw, jt) = c.joints_mm;
             let mut x = ax0 + pitch;
             while x < ax1 {
                 body.add(flat(
                     (x - jw / 2, az0, x + jw / 2, az1),
-                    apron_h + 4,
+                    apron_h + d.lifts_mm.2,
                     concrete,
                     jt,
                 ));
@@ -458,7 +472,7 @@ pub fn build(cx: &Ctx) -> Built {
                 c.dirt_mm,
                 apron_h,
                 earth,
-                13,
+                d.dirt_seeds.0,
             ));
             body.add(dirt(
                 (ax0, az0),
@@ -467,7 +481,7 @@ pub fn build(cx: &Ctx) -> Built {
                 c.dirt_mm,
                 apron_h,
                 earth,
-                29,
+                d.dirt_seeds.1,
             ));
             body.add(dirt(
                 (ax1, az0),
@@ -476,7 +490,7 @@ pub fn build(cx: &Ctx) -> Built {
                 c.dirt_mm,
                 apron_h,
                 earth,
-                41,
+                d.dirt_seeds.2,
             ));
         }
     }
@@ -499,7 +513,7 @@ pub fn build(cx: &Ctx) -> Built {
                     .moved([mx, apron_h, mz]),
             );
         }
-        anchors.push(("fx_steam_0".into(), [mx, apron_h + 2400, mz]));
+        anchors.push(("fx_steam_0".into(), [mx, apron_h + d.steam_mm, mz]));
         if lod.0 <= 1 && !far_broken {
             for &(x, z) in &c.crates_mm {
                 body.add(crate_pile(k, lod).moved([x, apron_h, z]));
@@ -511,15 +525,16 @@ pub fn build(cx: &Ctx) -> Built {
         if lod.0 == 0 {
             // A loose track run lying on the apron: links on two runners.
             let (tx, tz, tlen) = c.track_mm;
+            let (lw, lh, ll, pitch) = d.link_mm;
             let mut z = tz - tlen / 2;
             while z < tz + tlen / 2 {
                 body.add(block(
-                    [tx - 260, apron_h, z],
-                    [tx + 260, apron_h + 70, z + 150],
+                    [tx - lw, apron_h, z],
+                    [tx + lw, apron_h + lh, z + ll],
                     steel,
                     PLAIN,
                 ));
-                z += 190;
+                z += pitch;
             }
         }
         let floods = if cx.wear >= 2 { 1 } else { c.floods_mm.len() };
@@ -530,7 +545,7 @@ pub fn build(cx: &Ctx) -> Built {
             }
             anchors.push((
                 format!("light_flood_{i}"),
-                [x, apron_h + k.d("flood.h") + 200, z],
+                [x, apron_h + k.d("flood.h") + d.flood_light_mm, z],
             ));
         }
     }
@@ -556,19 +571,19 @@ pub fn build(cx: &Ctx) -> Built {
         if let Some(&(x, z)) = c.crates_mm.first()
             && lod.0 <= 1
         {
-            let (w, d) = c.cloth_mm;
-            let h = 1250;
+            let (w, dd) = c.cloth_mm;
+            let h = d.cloth_h_mm;
             let corners = [
-                [x - w / 2, apron_h + h, z - d / 2],
-                [x + w / 2, apron_h + h, z - d / 2],
-                [x + w / 2, apron_h + h, z + d / 2],
-                [x - w / 2, apron_h + h, z + d / 2],
+                [x - w / 2, apron_h + h, z - dd / 2],
+                [x + w / 2, apron_h + h, z - dd / 2],
+                [x + w / 2, apron_h + h, z + dd / 2],
+                [x - w / 2, apron_h + h, z + dd / 2],
             ];
             cands.push(sagging_sheet(
                 corners,
-                (2, 2),
-                (60, 40),
-                14,
+                y.sheet.grid,
+                y.sheet.sag_mm,
+                y.sheet.thick_mm,
                 (team, k.mat("arch_canvas_dark")),
             ));
         }

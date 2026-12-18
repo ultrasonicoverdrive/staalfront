@@ -578,6 +578,18 @@ fn the_heavy_break_leaves_the_yard_pieces_whole() {
         .max()
         .unwrap();
     assert!(halls < c.eave_mm + c.rise_mm, "{halls}");
+    // And the vaults themselves are mostly gone (sweep #255 item 1: the bound above holds for a whole vault too, whose
+    // crown is the eave plus the rise less the sheet's sag): less than half of the top-down area over the eave inside
+    // the halls is left of the finished vaults.
+    let fin = world(&models[0], 0);
+    let over_eave = |tris: &[Tri]| -> i64 {
+        c.halls_x_mm
+            .iter()
+            .map(|&x| area_above(tris, x, c.hall_z_mm, c.eave_mm))
+            .sum()
+    };
+    let (rf, rh) = (over_eave(&fin), over_eave(&heavy));
+    assert!(rf > 0 && rh * 2 < rf, "finished {rf}, heavy {rh}");
     // The first stack is broken: its stump stands to the break and its teeth, its top lies on the ground.
     let (x0, z0) = c.stacks_mm[0];
     // (Over vertices: the harness splits the stump's long faces where the soot chart of the break band starts.)
@@ -778,7 +790,7 @@ fn the_committed_files_are_what_a_fresh_run_writes_and_are_pinned() {
     ];
     let written = files();
     // Six files a structure: the center, these two, the refinery (WP11.12l-4).
-    assert_eq!(written.len(), 24);
+    assert_eq!(written.len(), 42);
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
     let got: Vec<(String, usize, u64)> = written[6..18]
         .iter()
@@ -895,10 +907,12 @@ fn the_engine_loads_the_files_and_the_checker_lists_its_warnings() {
 }
 
 /// The heavily damaged files per level (sweep #252 D9): the highest point inside the volumes at levels 0, 1 and 2.
-/// Level 1 breaks as level 0 (the same cells, the cell that keeps its roof included); level 2 breaks every volume
+/// The barracks' level 1 breaks as level 0 (the same cells, the cell that keeps its roof included); the factory's level
+/// 1 has no vault over the eave left at all (measured below, sweep #255 item 3: kept as a documented level drop, the
+/// level-1 vault has two sheet courses a hall and the wear-2 holes take whole courses); level 2 breaks every volume
 /// level at the mean of its cells (`states::coarse`), the kept cell too, so it lies under level 0.
 #[test]
-fn the_heavy_files_break_the_same_at_level_one_and_level_at_level_two() {
+fn the_heavy_files_per_level_of_the_factory_and_the_barracks() {
     let f = fixture();
     let mut got = Vec::new();
     for (i, s) in [VEHICLE_FACTORY, BARRACKS].iter().enumerate() {
@@ -924,7 +938,37 @@ fn the_heavy_files_break_the_same_at_level_one_and_level_at_level_two() {
     // vault is gone because the recipe's wear-2 holes take whole sheet courses and level 1 has two courses a hall, by
     // reading `yard::vault_roof`, not measured apart), the barracks 3838 / 3838 / 2040.
     assert_eq!(got, [[5840, 4200, 3282], [3838, 3838, 2040]]);
+    // The factory's level drop, measured: the vault triangles wholly over the eave inside the halls, heavy, per level.
+    let c = &f.c.vehicle_factory;
+    let (models, _) = painted(0);
+    let over: Vec<i64> = (0..2)
+        .map(|lod| {
+            let t = world(&models[4], lod);
+            c.halls_x_mm
+                .iter()
+                .map(|&x| area_above(&t, x, c.hall_z_mm, c.eave_mm + 1))
+                .sum()
+        })
+        .collect();
+    assert!(over[0] > 0 && over[1] == 0, "{over:?}");
     for r in &got {
         assert!(r[2] < r[0] && r[1] <= r[0], "{r:?}");
     }
+}
+
+/// The top-down area (mm^2) of the triangles lying wholly over `y` and wholly inside the box `x0..x1`, `z0..z1`: what
+/// is left of a roof.
+fn area_above(tris: &[Tri], (x0, x1): (i32, i32), (z0, z1): (i32, i32), y: i32) -> i64 {
+    tris.iter()
+        .filter(|t| {
+            t.v.iter()
+                .all(|p| p[1] >= y && p[0] >= x0 && p[0] <= x1 && p[2] >= z0 && p[2] <= z1)
+        })
+        .map(|t| {
+            let (a, b, c) = (t.v[0], t.v[1], t.v[2]);
+            let (ux, uz) = (i64::from(b[0] - a[0]), i64::from(b[2] - a[2]));
+            let (vx, vz) = (i64::from(c[0] - a[0]), i64::from(c[2] - a[2]));
+            (ux * vz - uz * vx).abs()
+        })
+        .sum()
 }

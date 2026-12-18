@@ -101,17 +101,19 @@ fn roof_tarp(
     m
 }
 
-/// The stud frame of a plank wall going up: posts every `pitch` along `len` (x, centred), `h` high, a top plate.
-fn studs(len: i32, h: i32, pitch: i32, timber: Mat) -> Mesh {
+/// The stud frame of a plank wall going up: posts every `pitch` along `len` (x, centred), `h` high, a top plate; `s` is
+/// (stud half side, plate height, plate half depth).
+fn studs(len: i32, h: i32, pitch: i32, s: (i32, i32, i32), timber: Mat) -> Mesh {
     let mut m = Mesh::new();
     let n = (len / pitch).max(1);
+    let (sh, ph, pd) = s;
     for i in 0..=n {
         let x = -len / 2 + len * i / n;
-        m.add(block([x - 45, 0, -45], [x + 45, h, 45], timber, PLAIN));
+        m.add(block([x - sh, 0, -sh], [x + sh, h, sh], timber, PLAIN));
     }
     m.add(block(
-        [-len / 2, h - 90, -50],
-        [len / 2, h, 50],
+        [-len / 2, h - ph, -pd],
+        [len / 2, h, pd],
         timber,
         PLAIN,
     ));
@@ -131,6 +133,7 @@ pub fn build(cx: &Ctx) -> Built {
         k.mat("arch_stone"),
     );
     let old = k.mat("arch_planks_old");
+    let d = &c.detail;
     let fit = !cx.bare;
     let t = c.wall_mm;
     let mut body = Mesh::new();
@@ -207,13 +210,13 @@ pub fn build(cx: &Ctx) -> Built {
         if cx.bare {
             // The stud frames along the sides and the bare rafters, standing full height (not cut).
             let pitch = match lod.0 {
-                0 => 600,
-                1 => 1200,
+                0 => d.stud_pitch_mm.0,
+                1 => d.stud_pitch_mm.1,
                 _ => l,
             };
             for (q, x) in [(3u8, x0 + t / 2), (1, x1 - t / 2)] {
                 standing.add(
-                    studs(l - 2 * t, c.eave_mm, pitch, timber)
+                    studs(l - 2 * t, c.eave_mm, pitch, d.stud_mm, timber)
                         .turned_y(q)
                         .moved([x, c.sill_mm, zm]),
                 );
@@ -226,8 +229,8 @@ pub fn build(cx: &Ctx) -> Built {
                         standing.add(tube(
                             [xm + s * (w / 2 + c.overhang_mm), top + roof.eave_y(), z],
                             [xm, top + ridge, z],
-                            50,
-                            50,
+                            d.rafter_mm,
+                            d.rafter_mm,
                             4,
                             timber,
                             PLAIN,
@@ -260,14 +263,15 @@ pub fn build(cx: &Ctx) -> Built {
                     (xm - pw / 2, xm + pw / 2),
                     (face, py0),
                     (face + pd, py1),
-                    80,
+                    d.porch_mm.0,
                     corr,
                 ));
                 if lod.0 == 0 {
-                    for x in [xm - pw / 2 + 80, xm + pw / 2 - 80] {
+                    let (_, inset, half, (zb, zf), drop) = d.porch_mm;
+                    for x in [xm - pw / 2 + inset, xm + pw / 2 - inset] {
                         body.add(block(
-                            [x - 50, 0, face + pd - 150],
-                            [x + 50, py1 - 80, face + pd - 50],
+                            [x - half, 0, face + pd - zb],
+                            [x + half, py1 - drop, face + pd - zf],
                             timber,
                             PLAIN,
                         ));
@@ -293,38 +297,53 @@ pub fn build(cx: &Ctx) -> Built {
                     [xm + sx, top + ridge + above, zm + sz],
                     r,
                     r,
-                    if lod.0 == 0 { 8 } else { 4 },
+                    if lod.0 == 0 {
+                        d.stove_sides.0
+                    } else {
+                        d.stove_sides.1
+                    },
                     dark,
                     PLAIN,
                 ));
                 anchors.push((
                     format!("fx_smoke_{hi}"),
-                    [xm + sx, top + ridge + above + 300, zm + sz],
+                    [xm + sx, top + ridge + above + d.smoke_mm, zm + sz],
                 ));
             }
             anchors.push((
                 format!("light_door_{hi}"),
-                [xm, c.sill_mm + c.door_mm.1 + 300, face + 300],
+                [
+                    xm,
+                    c.sill_mm + c.door_mm.1 + d.light_mm.0,
+                    face + d.light_mm.1,
+                ],
             ));
             // Team: roof tarps on this hut's slopes, a board over the door.
             for &(th, side, x, a, b) in &c.roof_tarps {
                 if th == hi {
                     roof_cands.push(
-                        roof_tarp(&roof, (x, c.roof_tarp_mm, side), (a, b), 60, team)
-                            .turned_y(1)
-                            .moved([xm, top, zm]),
+                        roof_tarp(
+                            &roof,
+                            (x, c.roof_tarp_mm, side),
+                            (a, b),
+                            d.tarp_lift_mm,
+                            team,
+                        )
+                        .turned_y(1)
+                        .moved([xm, top, zm]),
                     );
                 }
             }
             let (bw, bh) = c.board_mm;
-            let by = c.sill_mm + c.door_mm.1 + 80;
+            let (over, off) = d.board_mm;
+            let by = c.sill_mm + c.door_mm.1 + over;
             let mut board = Mesh::new();
             board.face(
                 &[
-                    [xm - bw / 2, by, face + 15],
-                    [xm + bw / 2, by, face + 15],
-                    [xm + bw / 2, by + bh, face + 15],
-                    [xm - bw / 2, by + bh, face + 15],
+                    [xm - bw / 2, by, face + off],
+                    [xm + bw / 2, by, face + off],
+                    [xm + bw / 2, by + bh, face + off],
+                    [xm - bw / 2, by + bh, face + off],
                 ],
                 team,
                 [0, 0, 1],
@@ -358,14 +377,17 @@ pub fn build(cx: &Ctx) -> Built {
                 sagging_sheet(
                     corners,
                     grid,
-                    (y.flag.fold_mm * 4, if lod.0 == 0 { 40 } else { 0 }),
-                    14,
+                    (
+                        y.flag.fold_mm * 4,
+                        if lod.0 == 0 { d.tarp_hem_mm } else { 0 },
+                    ),
+                    y.sheet.thick_mm,
                     m,
                 )
             };
             body.add(sheet(canvas));
             if c.tarp_team_bays.contains(&i) {
-                tarp_cands.push(sheet((team, canvas.1)).moved([0, 12, 0]));
+                tarp_cands.push(sheet((team, canvas.1)).moved([0, d.sheet_lift_mm, 0]));
             }
         }
     }
@@ -380,7 +402,12 @@ pub fn build(cx: &Ctx) -> Built {
             }
             let earth = pal.mat("st_earth");
             for &(x, z, rx, rz) in &c.mud_mm {
-                body.add(flat((x - rx, z - rz, x + rx, z + rz), 6, earth, 780));
+                body.add(flat(
+                    (x - rx, z - rz, x + rx, z + rz),
+                    d.mud.0,
+                    earth,
+                    d.mud.1,
+                ));
             }
             let (lx, lz, ll, ln) = c.logs_mm;
             body.add(log_stack(lod, ll, ln, k.mat("arch_timber")).moved([lx, 0, lz]));
@@ -396,23 +423,23 @@ pub fn build(cx: &Ctx) -> Built {
         let ring_h = k.d("sandbag.h") * y.ring.courses;
         if lod.0 == 0 || (lod.0 == 1 && cx.wear < 2) {
             body.add(block(
-                [nx - 80, 0, nz - 80],
-                [nx + 80, ring_h - 100, nz + 80],
+                [nx - d.gun_mm.0, 0, nz - d.gun_mm.0],
+                [nx + d.gun_mm.0, ring_h - d.gun_mm.1, nz + d.gun_mm.0],
                 k.mat("arch_steel"),
                 PLAIN,
             ));
             body.add(tube(
                 [nx, ring_h, nz],
                 [nx, ring_h, nz + nr],
-                30,
-                30,
+                d.gun_mm.2,
+                d.gun_mm.2,
                 4,
                 k.mat("arch_steel"),
                 PLAIN,
             ));
         }
         let (cw, cd) = c.nest_cloth_mm;
-        let ch = ring_h + 40;
+        let ch = ring_h + d.nest_cloth_lift_mm;
         let nest_cloth = sagging_sheet(
             [
                 [nx - cw / 2, ch, nz - nr - cd / 3],
@@ -420,9 +447,9 @@ pub fn build(cx: &Ctx) -> Built {
                 [nx + cw / 2, ch, nz - nr + cd * 2 / 3],
                 [nx - cw / 2, ch, nz - nr + cd * 2 / 3],
             ],
-            (2, 2),
-            (60, 30),
-            14,
+            y.sheet.grid,
+            d.nest_cloth_sag_mm,
+            y.sheet.thick_mm,
             (team, k.mat("arch_canvas_dark")),
         );
         for &(x, z, len, q) in c.sandbags_mm.iter().filter(|_| loose) {
@@ -436,27 +463,27 @@ pub fn build(cx: &Ctx) -> Built {
         if cx.wear < 2 && lod.0 <= 1 {
             let (axx, az) = c.antenna_mm;
             let roof = roof_of(k, c, 1, 0, lod, false);
-            let base = top + roof.ridge() * 4 / 10;
+            let base = top + roof.ridge() * d.antenna_mm.0 / 1000;
             body.add(tube(
                 [axx, base, az],
                 [axx, base + c.whip_mm, az],
-                25,
-                12,
+                d.antenna_mm.1,
+                d.antenna_mm.2,
                 4,
                 k.mat("arch_steel"),
                 PLAIN,
             ));
-            let mut d = cx.c.pieces.dish;
-            d.depth_mm = d.depth_mm * c.dish_mm / d.radius_mm.max(1);
-            d.arm_mm = c.dish_mm;
-            d.radius_mm = c.dish_mm;
-            body.add(dish(k, &d, lod).moved([axx, base, az + 200]));
+            let mut dd = cx.c.pieces.dish;
+            dd.depth_mm = dd.depth_mm * c.dish_mm / dd.radius_mm.max(1);
+            dd.arm_mm = c.dish_mm;
+            dd.radius_mm = c.dish_mm;
+            body.add(dish(k, &dd, lod).moved([axx, base, az + d.antenna_mm.3]));
         }
         // The telegraph pole and its wires to the second hut's back gable and away.
         let (px, pz, ph) = c.pole_mm;
         let pole = telegraph_pole(k, lod, ph).turned_y(1);
         let pole = if cx.wear >= 2 {
-            turned(pole, [0, 0, 0], 8, c.pole_tilt)
+            turned(pole, [0, 0, 0], d.pole_turn, c.pole_tilt)
         } else {
             pole
         };
@@ -468,7 +495,7 @@ pub fn build(cx: &Ctx) -> Built {
                 body.add(wire(
                     &y.wire,
                     lod,
-                    [px, ph - 300, pz],
+                    [px, ph - d.wire_drop_mm, pz],
                     [wx, wy, wz],
                     k.mat("arch_wire"),
                 ));
@@ -485,7 +512,10 @@ pub fn build(cx: &Ctx) -> Built {
         let floods = if cx.wear >= 2 { 0 } else { c.floods_mm.len() };
         for (i, &(x, z)) in c.floods_mm.iter().enumerate().take(floods) {
             body.add(floodlight_pole(k, lod, k.d("flood.h")).moved([x, 0, z]));
-            anchors.push((format!("light_flood_{i}"), [x, k.d("flood.h") + 200, z]));
+            anchors.push((
+                format!("light_flood_{i}"),
+                [x, k.d("flood.h") + d.flood_light_mm, z],
+            ));
         }
         // Team order: the flag, the roof tarps, the tarp's team bays, the nest cloth, the door boards.
         let (fx, fz) = c.flag_mm;

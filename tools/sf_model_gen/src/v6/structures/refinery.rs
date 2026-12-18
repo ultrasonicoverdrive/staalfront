@@ -40,6 +40,7 @@ pub const REFINERY: Structure = Structure {
 pub fn build(cx: &Ctx) -> Built {
     let (k, lod) = (cx.k, cx.lod);
     let (c, y) = (&cx.c.refinery, &cx.c.yard);
+    let d = &c.detail;
     let pal = cx.pal;
     let team = pal.team();
     let (steel, dark, corr) = (
@@ -115,8 +116,12 @@ pub fn build(cx: &Ctx) -> Built {
     if lod.0 < 2 {
         // The brick plinth, a little proud of the plaster all round.
         body.add(block(
-            [hx0 - 40, 0, hz0 - 40],
-            [hx1 + 40, c.plinth_mm, hz1 + 40],
+            [hx0 - d.plinth_proud_mm, 0, hz0 - d.plinth_proud_mm],
+            [
+                hx1 + d.plinth_proud_mm,
+                c.plinth_mm,
+                hz1 + d.plinth_proud_mm,
+            ],
             brick,
             PLAIN,
         ));
@@ -130,12 +135,12 @@ pub fn build(cx: &Ctx) -> Built {
             PLAIN,
         ));
         if lod.0 < 2 {
-            let p = c.parapet_mm;
+            let (p, pw) = (c.parapet_mm, d.parapet_w_mm);
             for (lo, hi) in [
-                ([hx0, roof_top, hz0], [hx1, roof_top + p, hz0 + 200]),
-                ([hx0, roof_top, hz1 - 200], [hx1, roof_top + p, hz1]),
-                ([hx0, roof_top, hz0], [hx0 + 200, roof_top + p, hz1]),
-                ([hx1 - 200, roof_top, hz0], [hx1, roof_top + p, hz1]),
+                ([hx0, roof_top, hz0], [hx1, roof_top + p, hz0 + pw]),
+                ([hx0, roof_top, hz1 - pw], [hx1, roof_top + p, hz1]),
+                ([hx0, roof_top, hz0], [hx0 + pw, roof_top + p, hz1]),
+                ([hx1 - pw, roof_top, hz0], [hx1, roof_top + p, hz1]),
             ] {
                 body.add(block(lo, hi, plaster, PLAIN));
             }
@@ -166,7 +171,10 @@ pub fn build(cx: &Ctx) -> Built {
                 )
                 .moved([x, roof_top, z]),
             );
-            anchors.push((format!("fx_smoke_{i}"), [x, roof_top + sh + 400, z]));
+            anchors.push((
+                format!("fx_smoke_{i}"),
+                [x, roof_top + sh + d.smoke_mm.0, z],
+            ));
         }
         // The lean-to on the house front, its corrugated roof holed when damaged.
         let ((lx0, lx1), (lz0, lz1), (ly0, ly1)) = c.lean_to_mm;
@@ -178,13 +186,14 @@ pub fn build(cx: &Ctx) -> Built {
             vec![(lx0, lx1)]
         };
         for (a, b) in pieces {
-            body.add(lean_to((a, b), (lz0, ly0), (lz1, ly1), 80, corr));
+            body.add(lean_to((a, b), (lz0, ly0), (lz1, ly1), d.lean_mm.0, corr));
         }
         if lod.0 == 0 || (lod.0 == 1 && cx.wear < 2) {
-            for x in [lx0 + 100, lx1 - 100] {
+            let (_, inset, half, (zb, zf), drop) = d.lean_mm;
+            for x in [lx0 + inset, lx1 - inset] {
                 body.add(block(
-                    [x - 60, 0, lz1 - 160],
-                    [x + 60, ly1 - 80, lz1 - 40],
+                    [x - half, 0, lz1 - zb],
+                    [x + half, ly1 - drop, lz1 - zf],
                     steel,
                     PLAIN,
                 ));
@@ -192,7 +201,11 @@ pub fn build(cx: &Ctx) -> Built {
         }
         anchors.push((
             "light_door".into(),
-            [hx0 + hl / 2 + c.door_x_mm, k.d("door.h") + 300, hz1 + 400],
+            [
+                hx0 + hl / 2 + c.door_x_mm,
+                k.d("door.h") + d.light_mm.0,
+                hz1 + d.light_mm.1,
+            ],
         ));
     }
     // ---- The silos with their walkway and ladder.
@@ -237,17 +250,18 @@ pub fn build(cx: &Ctx) -> Built {
         if let SiloForm::Torn(keep) = form {
             anchors.push((
                 format!("fx_smoke_silo_{i}"),
-                [x, legs + h * keep / 1000 + 600, z],
+                [x, legs + h * keep / 1000 + d.smoke_mm.1, z],
             ));
         }
         if !holes.is_empty() && lod.0 < 2 {
             // Ore run out at the foot under the tear.
-            let p = crate::kit::on_circle(r + 700, holes[0].0, 64);
+            let (sr, sh, seed) = d.spill_mm;
+            let p = crate::kit::on_circle(r + sr, holes[0].0, 64);
             body.add(crate::stages::chunk(
                 [x + p[0], apron_h, z + p[1]],
-                700,
-                350,
-                71 + i as u32,
+                sr,
+                sh,
+                seed + i as u32,
                 ore,
                 lod,
             ));
@@ -258,18 +272,20 @@ pub fn build(cx: &Ctx) -> Built {
         let (a, b) = (c.silos_mm[0], c.silos_mm[1]);
         let wy = legs + h;
         let ww = y.silo.walkway_mm / 2;
+        let (inr, (under, over), (rail, rail_h)) = d.walkway;
+        let inr = r * inr / 1000;
         if cx.wear < 2 {
             body.add(block(
-                [a.0 + r * 6 / 10, wy - 60, a.1 - ww],
-                [b.0 - r * 6 / 10, wy + 20, b.1 + ww],
+                [a.0 + inr, wy - under, a.1 - ww],
+                [b.0 - inr, wy + over, b.1 + ww],
                 steel,
                 PLAIN,
             ));
             if lod.0 == 0 {
                 for zz in [a.1 - ww, b.1 + ww] {
                     body.add(block(
-                        [a.0 + r * 6 / 10, wy + 20, zz - 20],
-                        [b.0 - r * 6 / 10, wy + 1000, zz + 20],
+                        [a.0 + inr, wy + over, zz - rail],
+                        [b.0 - inr, wy + rail_h, zz + rail],
                         steel,
                         PLAIN,
                     ));
@@ -319,14 +335,15 @@ pub fn build(cx: &Ctx) -> Built {
         let (ex, ez, er, eh) = c.heap_mm;
         // A broken yard seen from further keeps the heap's core only (the jagged house costs the triangles).
         if lod.0 == 0 || (lod.0 == 1 && cx.wear < 2) {
-            let n = if lod.0 == 0 { 6 } else { 3 };
+            let ((n0, n1), ring, (cr, ch), (seed, _)) = d.heap;
+            let n = if lod.0 == 0 { n0 } else { n1 };
             for i in 0..n {
-                let p = crate::kit::on_circle(er * 5 / 10, i * 64 / n, 64);
+                let p = crate::kit::on_circle(er * ring / 1000, i * 64 / n, 64);
                 body.add(crate::stages::chunk(
                     [ex + p[0], apron_h, ez + p[1]],
-                    er * 6 / 10,
-                    eh * 7 / 10,
-                    120 + i as u32,
+                    er * cr / 1000,
+                    eh * ch / 1000,
+                    seed + i as u32,
                     ore,
                     lod,
                 ));
@@ -336,7 +353,7 @@ pub fn build(cx: &Ctx) -> Built {
             [ex, apron_h, ez],
             er,
             eh,
-            119,
+            d.heap.3.1,
             ore,
             lod,
         ));
@@ -350,7 +367,7 @@ pub fn build(cx: &Ctx) -> Built {
             let z = zc + s * gap / 2;
             body.add(flat(
                 (c.hopper_x_mm.1, z - rw / 2, ax1, z + rw / 2),
-                apron_h + 6,
+                apron_h + d.lifts_mm.0,
                 concrete,
                 tone,
             ));
@@ -360,9 +377,9 @@ pub fn build(cx: &Ctx) -> Built {
                 x,
                 z,
                 rr,
-                apron_h + 8,
+                apron_h + d.lifts_mm.1,
                 (ore, c.dust_tone),
-                83 + i as u32,
+                d.dust_seed + i as u32,
             ));
         }
         if lod.0 == 0 {
@@ -371,17 +388,18 @@ pub fn build(cx: &Ctx) -> Built {
             while z < az1 {
                 body.add(flat(
                     (ax0, z - jw / 2, ax1, z + jw / 2),
-                    apron_h + 4,
+                    apron_h + d.lifts_mm.2,
                     concrete,
                     jt,
                 ));
                 z += pitch;
             }
             let earth = pal.mat("st_earth");
+            let (s0, s1, s2) = d.dirt_seeds;
             for (a, b, o, seed) in [
-                ((ax0, az1), (ax1, az1), (0, 1), 17),
-                ((ax0, az0), (ax0, az1), (-1, 0), 31),
-                ((ax0, az0), (ax1, az0), (0, -1), 43),
+                ((ax0, az1), (ax1, az1), (0, 1), s0),
+                ((ax0, az0), (ax0, az1), (-1, 0), s1),
+                ((ax0, az0), (ax1, az0), (0, -1), s2),
             ] {
                 body.add(dirt(a, b, o, c.dirt_mm, apron_h, earth, seed));
             }
@@ -423,7 +441,7 @@ pub fn build(cx: &Ctx) -> Built {
             }
             anchors.push((
                 format!("light_flood_{i}"),
-                [x, apron_h + k.d("flood.h") + 200, z],
+                [x, apron_h + k.d("flood.h") + d.flood_light_mm, z],
             ));
         }
     }
@@ -463,19 +481,19 @@ pub fn build(cx: &Ctx) -> Built {
         if let Some(&(x, z)) = c.crates_mm.first()
             && lod.0 <= 1
         {
-            let (w, d) = c.cloth_mm;
-            let hh = 1250;
+            let (w, dd) = c.cloth_mm;
+            let hh = d.cloth_h_mm;
             let corners = [
-                [x - w / 2, apron_h + hh, z - d / 2],
-                [x + w / 2, apron_h + hh, z - d / 2],
-                [x + w / 2, apron_h + hh, z + d / 2],
-                [x - w / 2, apron_h + hh, z + d / 2],
+                [x - w / 2, apron_h + hh, z - dd / 2],
+                [x + w / 2, apron_h + hh, z - dd / 2],
+                [x + w / 2, apron_h + hh, z + dd / 2],
+                [x - w / 2, apron_h + hh, z + dd / 2],
             ];
             cands.push(sagging_sheet(
                 corners,
-                (2, 2),
-                (60, 40),
-                14,
+                y.sheet.grid,
+                y.sheet.sag_mm,
+                y.sheet.thick_mm,
                 (team, k.mat("arch_canvas_dark")),
             ));
         }

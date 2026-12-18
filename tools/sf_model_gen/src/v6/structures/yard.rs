@@ -1370,3 +1370,36 @@ pub fn hopper_ramp(
     let _ = cx;
     (m, b)
 }
+
+/// A worn painted ring round an upright cylinder of radius `r` (WP11.12l-5): `segs` pieces from `y0` to `y1`, every
+/// other one painted, `lift` mm outside the cylinder. Drawn at sixty-fourths of a turn whatever the level, so it lies
+/// outside every level's coarser cylinder and the team charts are the same at every level. One team candidate.
+pub fn ring_band(r: i32, (y0, y1): (i32, i32), (segs, lift): (i32, i32), team: Mat) -> Mesh {
+    let mut m = Mesh::new();
+    let rr = r + lift;
+    let segs = segs.max(2);
+    for i in (0..segs).step_by(2) {
+        let (a0, a1) = (i * 64 / segs, (i + 1) * 64 / segs);
+        let mut a = a0;
+        while a < a1 {
+            let b = (a + 2).min(a1);
+            let (p, q) = (
+                crate::kit::on_circle(rr, a, 64),
+                crate::kit::on_circle(rr, b, 64),
+            );
+            let mid = crate::kit::on_circle(1000, (a + b) / 2, 64);
+            m.face(
+                &[
+                    [p[0], y0, p[1]],
+                    [q[0], y0, q[1]],
+                    [q[0], y1, q[1]],
+                    [p[0], y1, p[1]],
+                ],
+                team,
+                [i64::from(mid[0]), 0, i64::from(mid[1])],
+            );
+            a = b;
+        }
+    }
+    m
+}

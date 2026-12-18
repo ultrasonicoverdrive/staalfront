@@ -1,17 +1,23 @@
-//! WP11.12l-2: the five states of the Meridian construction center share one 2048 image, and the engine uploads it
-//! once. WP11.12l-3: the image is one PNG file beside the five glb files, which name it by URI. The shipped files are loaded by the engine's own loader and drawn through the renderer's own texture cache
+//! WP11.12l-2: the five states of a Meridian structure share one 2048 image, and the engine uploads it once (first the
+//! construction center; since WP11.12l-5 every structure of set v6, seven). WP11.12l-3: the image is one PNG file
+//! beside the five glb files, which name it by URI. The shipped files are loaded by the engine's own loader and drawn
+//! through the renderer's own texture cache
 //! (`Renderer::set_model_meshes`), the same path the game takes for a structure and its states.
 
 use sf_render::glb::{AxisConvention, LoadedModel, load_glb_file};
 use sf_render::texture;
 use sf_render::{GpuOptions, Renderer};
 
-/// Every v6 structure (WP11.12l-4: the factory, barracks and refinery too, sweep #252 D8).
-const STEMS: [&str; 4] = [
+/// Every v6 structure (WP11.12l-4: the factory, barracks and refinery too, sweep #252 D8; WP11.12l-5: the power plant,
+/// radar and ore silo).
+const STEMS: [&str; 7] = [
     "meridian_construction_center",
     "meridian_vehicle_factory",
     "meridian_barracks",
     "meridian_refinery",
+    "meridian_power_plant",
+    "meridian_radar",
+    "meridian_ore_silo",
 ];
 const STATES: [&str; 5] = [
     "",
@@ -52,7 +58,7 @@ fn renderer() -> Renderer {
 /// One file, then all five, for every structure: the byte count and the number of uploads are those of one image,
 /// 2048 x 2048 with its mips (4 x 2048^2 x 4/3, 22,369,620 bytes of VRAM a structure).
 #[test]
-fn five_states_of_the_construction_center_upload_one_image() {
+fn the_five_states_of_every_structure_upload_one_image() {
     let image = (0..=11).map(|l| (2048u64 >> l).max(1).pow(2)).sum::<u64>() * 4;
     assert_eq!(image, 22_369_620);
     for stem in STEMS {

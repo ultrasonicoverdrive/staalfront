@@ -490,7 +490,8 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // 16 vehicles, the 40 props of WP11.12o and the 5 states of the construction center (WP11.12l-2), the vehicle factory
     // and the barracks (WP11.12l-3).
     // and the refinery (WP11.12l-4).
-    assert_eq!(pack.set.models().len(), 16 + 40 + 5 + 5 + 5 + 5);
+    // and the power plant, radar and ore silo (WP11.12l-5).
+    assert_eq!(pack.set.models().len(), 16 + 40 + 5 + 5 + 5 + 5 + 15);
 }
 
 #[test]
@@ -506,7 +507,13 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     }
     // (and the Meridian construction center of WP11.12l-2, the 17th name, the vehicle factory and barracks of
     // WP11.12l-3)
-    assert_eq!(defs.matches("set_v6/").count(), 20);
+    assert_eq!(defs.matches("set_v6/").count(), 23);
+    for s in ["power_plant", "radar", "ore_silo"] {
+        assert!(
+            defs.contains(&format!("Glb(\"set_v6/meridian_{s}.glb\")")),
+            "{s}"
+        );
+    }
     assert!(defs.contains("Glb(\"set_v6/meridian_refinery.glb\")"));
     assert!(defs.contains("Glb(\"set_v6/meridian_construction_center.glb\")"));
     assert!(defs.contains("Glb(\"set_v6/meridian_vehicle_factory.glb\")"));
@@ -524,6 +531,9 @@ fn is_prop_or_structure(name: &str) -> bool {
         "meridian_vehicle_factory",
         "meridian_barracks",
         "meridian_refinery",
+        "meridian_power_plant",
+        "meridian_radar",
+        "meridian_ore_silo",
     ]
     .iter()
     .any(|p| name.starts_with(p))

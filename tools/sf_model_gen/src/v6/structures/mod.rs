@@ -14,9 +14,12 @@ pub mod cloth;
 pub mod config;
 pub mod construction_center;
 pub mod geom;
+pub mod ore_silo;
 pub mod paint;
 pub mod pieces;
+pub mod power_plant;
 pub mod probe;
+pub mod radar;
 pub mod refinery;
 pub mod states;
 pub mod vehicle_factory;
@@ -163,12 +166,15 @@ impl Structure {
 }
 
 /// The structures of the set, in file order: the Meridian construction center (11.12l-2), the vehicle factory and the
-/// barracks (11.12l-3), the refinery (11.12l-4).
-pub const SET: [Structure; 4] = [
+/// barracks (11.12l-3), the refinery (11.12l-4), the power plant, the radar and the ore silo (11.12l-5).
+pub const SET: [Structure; 7] = [
     construction_center::CONSTRUCTION_CENTER,
     vehicle_factory::VEHICLE_FACTORY,
     barracks::BARRACKS,
     refinery::REFINERY,
+    power_plant::POWER_PLANT,
+    radar::RADAR,
+    ore_silo::ORE_SILO,
 ];
 
 /// The five shared states of `s` and the image they are painted into at the config's side.

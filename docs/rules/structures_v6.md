@@ -270,3 +270,58 @@ Gaps (refinery): the harness's earthwork foundation has no silo footings or dug 
 harness hook would change the other structures' foundations); the conveyor is a straight box truss in a plane of
 constant x; the pipes are two plain runs; the house break keeps one cell's roof by the harness rule; luminance of the
 heavy state (R4) not measured.
+
+## The Meridian power plant, radar and ore silo (WP11.12l-5)
+
+Numbers: `power_plant`, `radar`, `ore_silo` and `yard.sheet` of `structures_v6.ron` (checked on load by `check_l5`:
+ranges, indices, every placed piece inside the footprint, roof tarps on the roof; pinned as literals in
+`tools/sf_model_gen/tests/structures_l5.rs`); the records `power_plant` (kind 1, 2 x 3), `radar` (kind 5, 2 x 2) and
+`ore_silo` (kind 43, 2 x 2), aim 90, tris 8000/2400/500. Code: the recipes `power_plant.rs`, `radar.rs`,
+`ore_silo.rs`; new shared piece `yard::ring_band`; `vehicle_factory::vault_strip` made public for the power plant.
+
+- **Game data, checked** (`assets/config/unit_defs.ron`): none of the three has an `exit_side`, nothing docks at
+  them, so no model point has to meet a sim cell. The power plant has `function: PowerPlant`; nothing in the renderer
+  reacts to low power, so no lights-off state is modelled. The ore silo is storage only (no function). The engine
+  reads only `muzzle` and `fx_` anchor prefixes (`sf_render::glb`), and nothing rotates the radar dish: the dish is a
+  fixed mesh, its spin is a gap.
+- **Power plant.** A brick hall under a corrugated barrel vault with a roller door; two upright cooling tanks and two
+  brick stacks behind it, pipes, a lattice pylon with arms and wires, a transformer with fins and insulators behind
+  barriers, an apron with ruts, stain, joints and worn edges, crates under a cloth, barrels, a floodlight. Team: the
+  flag, vault tarps and band patches along the vault edge, ring bands on the tanks, barrier stripes, the crate cloth.
+  Wear 1: holes in the vault, one stack shortened, a tank holed. Wear 2: the hall broken (vault area left less than
+  half: `the_power_plant_breaks_the_hall_and_wears_the_yard`), a tank torn, the pylon bent (upper part turned), the
+  wires gone. Bare: the vault ribs, stack stumps, tank staves and the pylon's lower part (`Built.standing`).
+- **Radar.** A chamfered concrete bunker with buttresses, slits under hoods, a door with a team awning, a hatch and
+  ladder, a radome and a dish on a pedestal on its roof; a lattice mast with whips; a plaster hut under a small vault
+  with stove pipes, a radiator and a cable run; sandbag walls. Wear 2: the dish lies in the yard in front of the bunker
+  (`fallen_dish_mm`, tilt and turn in RON; its lowest point on the apron, wholly past the bunker's break reach, so the
+  harness does not cut it), the pedestal bare, the mast folded (upper part, whips shortened so nothing goes under the
+  ground). Team: the flag, roof tarps, the awning, hut band patches and tarps, bunker stripes.
+- **Ore silo.** Two refinery silos (`yard.silo`) with a walkway and rail between their tops and a top pipe, a plaster
+  shed with a slab roof and a chute (`yard.conveyor`) from the shed to a silo, a tank, crates, barrels, a floodlight,
+  ore dust on the pad. Wear 2: silo `torn_silo` torn open (staves to `torn`), the shed broken, the chute fallen.
+  Team: the flag, shed roof tarps, the cone bands, the crate cloth.
+- **Anchors** (pinned in `the_anchors_are_these`): `fx_smoke_i` over the stacks and stove pipes, `fx_steam_i` over the
+  tanks, `fx_fire_tank_i` and `fx_fire_dish` and `fx_smoke_silo_i` in the broken states, `fx_dust_chute`, `light_door`,
+  `light_shed`, `light_mast`, `light_flood_i`.
+- **Measured** (tests in `structures_l5.rs`): triangles per state and level in `TRIS` (the most expensive: power
+  plant heavy 5263/2281/488, all under 8000/2400/500); team shares per mille in `SHARES` (finished 68/65/104 at level
+  0, all in 50..150); ground extent 8 x 12 m (power plant) and 8 x 8 m in every state and level; the heavy state's
+  highest point inside the volumes per level in `HEAVY` (radar 7260 at levels 0 and 1 is the flag on the kept cell).
+  Checker: no rule fails; the warnings are pinned (`team-mask` under 3 % of the texels on every image, `team-mask-top`
+  on the build and broken states, `ground` on the ore silo for kit pieces a little in the ground (as the refinery),
+  `lod-size` on the radar's heavy state: its level 2 bounds differ from level 0's; the cause is not measured apart).
+- **Numbers moved to RON** (sweep #252 D4 and sweep #255 item 2): the factory's, barracks' and refinery's remaining
+  recipe literals (`detail` blocks: hull, pilasters, plaster band, vent, band patches, gutter, frames, anchors, lifts,
+  seeds, track links, cloth height; studs, porch, stove, board, mud, gun, nest cloth, antenna, wires, pole; plinth,
+  parapet, lean-to, spill, walkway, heap, dust) and the shared crate-cloth sheet (`yard.sheet`, the barracks' nest
+  keeps its own sag in `nest_cloth_sag_mm`). Every existing file byte-equal: the l3 and l4 hash pins pass unchanged;
+  the literals are pinned in `the_detail_blocks_hold_the_old_literals`.
+- **Factory level drop** (sweep #255 item 3): the heavy factory has no vault over the eave left at level 1 (measured
+  area 0 against more than 0 at level 0, pinned in `the_heavy_files_per_level_of_the_factory_and_the_barracks`); kept as
+  a documented drop, the files not moved.
+
+Gaps (l5): literals still in the new recipes (the radar's awning offsets and radiator sizes, the fallen dish's post
+filter, a few anchor offsets in `radar.rs`); the radar dish does not turn (no engine hook); no low-power look; the
+cause of the radar heavy state's `lod-size` warning; image use and texel density of the three images not measured; luminance
+of the heavy states (R4) not measured.
