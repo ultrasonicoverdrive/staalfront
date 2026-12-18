@@ -155,5 +155,7 @@ pub fn build(cx: &Ctx) -> Built {
         roof_level: None,
         volumes: Vec::new(),
         ground: 0,
+        standing: Mesh::new(),
+        rubble: Vec::new(),
     }
 }

@@ -9,6 +9,7 @@
 //! ([`config`]). [`SET`] holds the structures built so far (the Meridian construction center, 11.12l-2; 11.12l-3..4 add the
 //! rest); [`probe`] is the harness's own test structure.
 
+pub mod barracks;
 pub mod cloth;
 pub mod config;
 pub mod construction_center;
@@ -17,6 +18,8 @@ pub mod paint;
 pub mod pieces;
 pub mod probe;
 pub mod states;
+pub mod vehicle_factory;
+pub mod yard;
 
 use crate::kit::{Lod, Mat, Material, Mesh, P};
 use crate::v6::kit::arch_config::ArchConfig;
@@ -135,6 +138,12 @@ pub struct Built {
     pub volumes: Vec<(P, P)>,
     /// The height of the ground the structure stands on (an apron): chunks of debris and rubble rest on it.
     pub ground: i32,
+    /// What stands full height while the walls go up (the scaffolding only, never cut: the steel ribs of a vault, a
+    /// stud frame and its rafters; WP11.12l-3). Empty for a recipe without.
+    pub standing: Mesh,
+    /// The materials of the rubble and debris chunks, in turn (the walls' own: brick, planks, sheet; WP11.12l-3).
+    /// Empty: plaster, stone and tile.
+    pub rubble: Vec<Mat>,
 }
 
 /// One structure: faction, record id of `structures_v6.ron` and the recipe.
@@ -152,9 +161,13 @@ impl Structure {
     }
 }
 
-/// The structures of the set, in file order: the Meridian construction center (11.12l-2); 11.12l-3 adds the vehicle
-/// factory and the barracks, 11.12l-4 the refinery.
-pub const SET: [Structure; 1] = [construction_center::CONSTRUCTION_CENTER];
+/// The structures of the set, in file order: the Meridian construction center (11.12l-2), the vehicle factory and the
+/// barracks (11.12l-3); 11.12l-4 adds the refinery.
+pub const SET: [Structure; 3] = [
+    construction_center::CONSTRUCTION_CENTER,
+    vehicle_factory::VEHICLE_FACTORY,
+    barracks::BARRACKS,
+];
 
 /// The five shared states of `s` and the image they are painted into at the config's side.
 pub fn paint_structure(

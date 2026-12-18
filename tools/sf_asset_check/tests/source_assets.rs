@@ -37,7 +37,13 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         // few boards: docs/rules/structures_v6.md, Team colour); their finished model is held to the rule.
         let stage = f.file_stem().is_some_and(|s| {
             let s = s.to_string_lossy();
-            s.starts_with("meridian_construction_center_")
+            [
+                "meridian_construction_center_",
+                "meridian_vehicle_factory_",
+                "meridian_barracks_",
+            ]
+            .iter()
+            .any(|p| s.starts_with(p))
         });
         assert!(
             stage || !r.has("team-mask-top"),
@@ -84,6 +90,17 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_construction_center_scaffolding",
         "meridian_construction_center_damaged",
         "meridian_construction_center_heavily_damaged",
+        // The vehicle factory and the barracks (WP11.12l-3), the same way.
+        "meridian_vehicle_factory",
+        "meridian_vehicle_factory_foundation",
+        "meridian_vehicle_factory_scaffolding",
+        "meridian_vehicle_factory_damaged",
+        "meridian_vehicle_factory_heavily_damaged",
+        "meridian_barracks",
+        "meridian_barracks_foundation",
+        "meridian_barracks_scaffolding",
+        "meridian_barracks_damaged",
+        "meridian_barracks_heavily_damaged",
     ] {
         want.push(format!("set_v6/{stem}.glb"));
     }

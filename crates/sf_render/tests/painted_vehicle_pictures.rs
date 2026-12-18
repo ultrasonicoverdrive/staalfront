@@ -162,7 +162,10 @@ fn sf_stems() -> Vec<String> {
         // not vehicles.
         .filter(|p| {
             let n = p.file_name().unwrap().to_string_lossy();
-            !n.starts_with("neutral_prop_") && !n.starts_with("meridian_construction_center")
+            !n.starts_with("neutral_prop_")
+                && !n.starts_with("meridian_construction_center")
+                && !n.starts_with("meridian_vehicle_factory")
+                && !n.starts_with("meridian_barracks")
         })
         .map(|p| p.file_stem().unwrap().to_string_lossy().into_owned())
         .collect();

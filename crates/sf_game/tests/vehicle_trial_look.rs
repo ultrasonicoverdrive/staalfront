@@ -47,15 +47,33 @@ fn without_the_flag_the_textured_models_are_the_painted_vehicles_and_props_of_se
     // `runner::anim_tests::the_default_game_draws_exactly_the_painted_vehicles_textured`; their names are
     // checked against the model files of `prop_looks.ron` instead of a third copy of the list.
     // The construction center's states (WP11.12l-2) are structures, not vehicles: split off as in anim_tests.
-    let (centre, names): (Vec<&str>, Vec<&str>) = names
+    let (centre, names): (Vec<&str>, Vec<&str>) = names.iter().partition(|n| {
+        [
+            "meridian_construction_center",
+            "meridian_vehicle_factory",
+            "meridian_barracks",
+        ]
         .iter()
-        .partition(|n| n.starts_with("meridian_construction_center"));
+        .any(|p| n.starts_with(p))
+    });
+    // The vehicle factory and the barracks (WP11.12l-3) are built on the field, so the pack also holds their
+    // foundation and scaffolding; the construction center is deployed and has no build stages.
     assert_eq!(
         centre,
         [
+            "meridian_barracks",
+            "meridian_barracks_damaged",
+            "meridian_barracks_foundation",
+            "meridian_barracks_heavily_damaged",
+            "meridian_barracks_scaffolding",
             "meridian_construction_center",
             "meridian_construction_center_damaged",
             "meridian_construction_center_heavily_damaged",
+            "meridian_vehicle_factory",
+            "meridian_vehicle_factory_damaged",
+            "meridian_vehicle_factory_foundation",
+            "meridian_vehicle_factory_heavily_damaged",
+            "meridian_vehicle_factory_scaffolding",
         ]
     );
     let (props, vehicles): (Vec<&str>, Vec<&str>) =

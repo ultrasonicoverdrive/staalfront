@@ -318,6 +318,265 @@ pub struct Awning {
     pub y_mm: (i32, i32),
 }
 
+/// The shared yard pieces of the factory and the barracks (WP11.12l-3, [`super::yard`]). Millimetres; a triple is per
+/// level.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Yard {
+    pub vault: Vault,
+    pub roller: Roller,
+    pub stack: Stack,
+    pub upright: Upright,
+    pub pipe: Pipe,
+    pub hoist: Hoist,
+    pub flag: Flag,
+    pub ring: Ring,
+    pub duck: Duck,
+    pub wire: Wire,
+}
+
+/// A corrugated barrel vault: arc segments per level, sheet length along the vault, rib spacing and radius, sheet
+/// thickness, the steps of the corrugation shading (every other sheet row toned).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Vault {
+    pub segs: (i32, i32, i32),
+    pub sheet_mm: i32,
+    pub rib_mm: i32,
+    pub rib_r_mm: i32,
+    pub thick_mm: i32,
+    /// Tone of every other sheet course (the laps read as bands), per mille.
+    pub lap_tone: u16,
+}
+
+/// A roller door: slat height, guide rail width, roll box height.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Roller {
+    pub slat_mm: i32,
+    pub rail_mm: i32,
+    pub box_mm: i32,
+}
+
+/// A round brick stack: sides per level, the dark cap band, the plinth height.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Stack {
+    pub sides: (u32, u32, u32),
+    pub cap_mm: i32,
+    pub plinth_mm: i32,
+}
+
+/// An upright tank on legs: sides per level, leg size, dome height, ladder width.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Upright {
+    pub sides: (u32, u32, u32),
+    pub leg_mm: i32,
+    pub dome_mm: i32,
+    pub ladder_mm: i32,
+}
+
+/// A pipe run: radius and flange radius.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Pipe {
+    pub r_mm: i32,
+    pub flange_mm: i32,
+}
+
+/// A hoist beam over a door: beam width and height, chain length, hook size.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Hoist {
+    pub beam_mm: (i32, i32),
+    pub chain_mm: i32,
+    pub hook_mm: i32,
+}
+
+/// A flag on a pole: pole height and radius, the cloth (width, drop), its folds and how far they stand out.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Flag {
+    pub pole_mm: i32,
+    pub pole_r_mm: i32,
+    pub cloth_mm: (i32, i32),
+    pub folds: i32,
+    pub fold_mm: i32,
+}
+
+/// A ring of sandbags: courses and runs round the circle (at level 0).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Ring {
+    pub courses: i32,
+    pub runs: i32,
+}
+
+/// A duckboard walk: slat pitch and width.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Duck {
+    pub slat_mm: i32,
+    pub w_mm: i32,
+}
+
+/// A sagging wire: sag, ribbon width, segments.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Wire {
+    pub sag_mm: i32,
+    pub w_mm: i32,
+    pub segs: i32,
+}
+
+/// A hole in a vault (hall, z range, arc range per mille of the span from the -x side).
+pub type VaultHole = (usize, i32, i32, i32, i32);
+
+/// The Meridian vehicle factory (WP11.12l-3, [`super::vehicle_factory`]). Model space, millimetres, front `+z`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Factory {
+    /// The x range of each hall, their shared z range, wall thickness, eave height, vault rise, vault overhang, the
+    /// valley gutter's height.
+    pub halls_x_mm: Vec<(i32, i32)>,
+    pub hall_z_mm: (i32, i32),
+    pub wall_mm: i32,
+    pub eave_mm: i32,
+    pub rise_mm: i32,
+    pub overhang_mm: i32,
+    pub gutter_mm: i32,
+    pub roof_level_mm: i32,
+    /// The roller door in each front gable (width, height) and how far each is open (per mille).
+    pub door_mm: (i32, i32),
+    pub door_open_permille: Vec<i32>,
+    /// How far the damaged state's door hangs skewed at one end.
+    pub door_skew_mm: i32,
+    /// Windows of the outer side walls: z from the hall middle, size, sill.
+    pub windows_z_mm: Vec<i32>,
+    pub window_mm: (i32, i32),
+    pub sill_mm: i32,
+    /// Pilasters at the gable corners (width, how far proud), the plaster band under the vault edge (height).
+    pub pilaster_mm: (i32, i32),
+    pub band_mm: i32,
+    /// The hoist beam over each door: how far out, its height.
+    pub hoist_mm: (i32, i32),
+    /// The ridge vent box on each vault: width, height, length.
+    pub vent_mm: (i32, i32, i32),
+    /// The stacks behind hall A: positions, radius and height; wear 1 takes this much off the second, wear 2 breaks
+    /// the first at this height and lays its top across the yard behind.
+    pub stacks_mm: Vec<(i32, i32)>,
+    pub stack_mm: (i32, i32),
+    pub stack_loss_mm: i32,
+    pub stack_break_mm: i32,
+    /// Which way the broken top lies (sixty-fourths of a turn from `+x`).
+    pub stack_fall: i32,
+    /// The upright tanks: positions, radius, height, leg height; wear 2 tilts the first (sixty-fourths of a turn).
+    pub tanks_mm: Vec<(i32, i32)>,
+    pub tank_mm: (i32, i32, i32),
+    pub tank_tilt: i32,
+    /// Pipe runs (points x, y, z).
+    pub pipes_mm: Vec<Vec<(i32, i32, i32)>>,
+    /// The lying tank (along z), the generator (along z), crate piles, barrel piles, the loose track run (x, z, length
+    /// along z), floodlight poles, the flag.
+    pub lying_tank_mm: (i32, i32),
+    pub machine_mm: (i32, i32),
+    pub crates_mm: Vec<(i32, i32)>,
+    pub barrels_mm: Vec<(i32, i32)>,
+    pub track_mm: (i32, i32, i32),
+    pub floods_mm: Vec<(i32, i32)>,
+    pub flag_mm: (i32, i32),
+    /// The apron (x range, z range, height), the tyre ruts out of each door (gap between the two, width, tone), the
+    /// oil stain (x, z, radius, tone), the panel joints (pitch, width, tone), the worn earth over its edge.
+    pub apron_mm: ((i32, i32), (i32, i32), i32),
+    pub ruts_mm: (i32, i32, u16),
+    pub oil_mm: (i32, i32, i32, u16),
+    pub joints_mm: (i32, i32, u16),
+    pub dirt_mm: (i32, i32),
+    /// The team, in this order until the aim: the flag, tarps on the vaults (hall, z of the near edge, arc range per
+    /// mille; `tarp_mm` long along z, lifted `tarp_lift_mm`), the worn band along each vault's front edge (`team_band_mm`
+    /// deep), the cloth over the first crate pile (width, depth).
+    pub tarps: Vec<(usize, i32, i32, i32)>,
+    pub tarp_mm: i32,
+    pub tarp_lift_mm: i32,
+    pub team_band_mm: i32,
+    pub cloth_mm: (i32, i32),
+    /// The holes of wear 1 and wear 2 and the sheets that fell into the halls at wear 2 (x0, y0, x1, y1, z, width).
+    pub holes_1: Vec<VaultHole>,
+    pub holes_2: Vec<VaultHole>,
+    pub fallen_mm: Vec<(i32, i32, i32, i32, i32, i32)>,
+}
+
+/// One plank hut of the barracks: x range, z range (door in the `+z` gable).
+pub type HutBox = (i32, i32, i32, i32);
+
+/// The Meridian barracks (WP11.12l-3, [`super::barracks`]): two plank huts offset along z, a tarp between them.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Barracks {
+    pub huts_mm: Vec<HutBox>,
+    /// The plank material of each hut.
+    pub planks: Vec<String>,
+    /// Plank wall thickness, wall height over the sill, the stone sill's height, roof pitch (rise per mille of the
+    /// run), eave overhang, roof overhang at the gables, the roof level the cuts use.
+    pub wall_mm: i32,
+    pub eave_mm: i32,
+    pub sill_mm: i32,
+    pub pitch: i32,
+    pub overhang_mm: i32,
+    pub gable_mm: i32,
+    pub roof_level_mm: i32,
+    /// The door (width, height), the porch over it (width, depth, height at the wall, at the front), the steps
+    /// (count, tread, rise, width).
+    pub door_mm: (i32, i32),
+    pub porch_mm: (i32, i32, i32, i32),
+    pub steps_mm: (i32, i32, i32, i32),
+    /// Windows a side (along z from the hut middle), size, sill over the floor.
+    pub windows_z_mm: Vec<i32>,
+    pub window_mm: (i32, i32),
+    pub window_sill_mm: i32,
+    /// The stove pipe of each hut (x, z from its middle), radius, height over the ridge.
+    pub stoves_mm: Vec<(i32, i32)>,
+    pub stove_mm: (i32, i32),
+    /// Roof holes per wear: (hut, side, from, to along the ridge from the hut middle, first row, last row).
+    pub holes_0: Vec<(usize, i32, i32, i32, i32, i32)>,
+    pub holes_1: Vec<(usize, i32, i32, i32, i32, i32)>,
+    pub holes_2: Vec<(usize, i32, i32, i32, i32, i32)>,
+    /// The tarp between the huts: x range, z range, height at both edges, bays along z, the team bays.
+    pub tarp_x_mm: (i32, i32),
+    pub tarp_z_mm: (i32, i32),
+    pub tarp_y_mm: i32,
+    pub tarp_bays: i32,
+    pub tarp_team_bays: Vec<i32>,
+    /// Sandbag runs (x, z, length, quarter turns) and the MG nest (x, z, radius, gap in sixty-fourths), with the team
+    /// cloth over it (width, depth).
+    pub sandbags_mm: Vec<(i32, i32, i32, u8)>,
+    pub nest_mm: (i32, i32, i32, i32),
+    pub nest_cloth_mm: (i32, i32),
+    /// The roof antenna on the second hut (x, z), its whip height, the dish radius.
+    pub antenna_mm: (i32, i32),
+    pub whip_mm: i32,
+    pub dish_mm: i32,
+    /// The telegraph pole (x, z, height) and the points its wires run to (x, y, z); wear 2 tilts it (sixty-fourths).
+    pub pole_mm: (i32, i32, i32),
+    pub wires_mm: Vec<(i32, i32, i32)>,
+    pub pole_tilt: i32,
+    /// Duckboard walks (x, z, length, quarter turns), the log stack (x, z, length, logs), crate and barrel piles, a
+    /// floodlight, the flag, mud patches (x, z, half sizes).
+    pub ducks_mm: Vec<(i32, i32, i32, u8)>,
+    pub logs_mm: (i32, i32, i32, i32),
+    pub crates_mm: Vec<(i32, i32)>,
+    pub barrels_mm: Vec<(i32, i32)>,
+    pub floods_mm: Vec<(i32, i32)>,
+    pub flag_mm: (i32, i32),
+    pub mud_mm: Vec<(i32, i32, i32, i32)>,
+    /// Team boards over the doors (width, height) and roof tarps (hut, side, x along the ridge, slope range per mille;
+    /// `roof_tarp_mm` wide).
+    pub board_mm: (i32, i32),
+    pub roof_tarps: Vec<(usize, i32, i32, i32, i32)>,
+    pub roof_tarp_mm: i32,
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -331,6 +590,9 @@ pub struct Config {
     pub cloth: Cloth,
     pub pieces: Pieces,
     pub construction_center: Center,
+    pub yard: Yard,
+    pub vehicle_factory: Factory,
+    pub barracks: Barracks,
 }
 
 /// The surfaces an extra material may name (those of the props painter the structures use).
@@ -748,6 +1010,7 @@ impl Config {
             }
         }
         e.extend(off);
+        e.extend(check_l3(&c));
         if e.is_empty() {
             Ok(c)
         } else {
@@ -774,4 +1037,250 @@ impl Config {
             .find(|r| r.id == id)
             .unwrap_or_else(|| panic!("structures_v6.ron: no record `{id}`"))
     }
+}
+
+/// The checks of the yard pieces, the vehicle factory and the barracks (WP11.12l-3): ranges, list lengths, every team
+/// piece under the panel cap, everything placed inside its record's footprint.
+fn check_l3(c: &Config) -> Vec<String> {
+    let mut e = Vec::new();
+    let mut within = |name: &str, v: i64, lo: i64, hi: i64| {
+        if !(lo..=hi).contains(&v) {
+            e.push(format!("{name} = {v}: want {lo} to {hi}"));
+        }
+    };
+    let cap = i64::from(c.team.panel_cap_mm);
+    let y = &c.yard;
+    within("yard.vault.segs.0", y.vault.segs.0.into(), 4, 16);
+    within(
+        "yard.vault.segs.1",
+        y.vault.segs.1.into(),
+        2,
+        y.vault.segs.0.into(),
+    );
+    within(
+        "yard.vault.segs.2",
+        y.vault.segs.2.into(),
+        2,
+        y.vault.segs.1.into(),
+    );
+    within("yard.vault.sheet_mm", y.vault.sheet_mm.into(), 600, 4000);
+    within("yard.vault.rib_mm", y.vault.rib_mm.into(), 600, 6000);
+    within("yard.vault.thick_mm", y.vault.thick_mm.into(), 10, 200);
+    within("yard.vault.lap_tone", y.vault.lap_tone.into(), 500, 1000);
+    within("yard.roller.slat_mm", y.roller.slat_mm.into(), 80, 600);
+    within("yard.stack.cap_mm", y.stack.cap_mm.into(), 100, 3000);
+    within("yard.stack.plinth_mm", y.stack.plinth_mm.into(), 0, 2000);
+    within("yard.upright.dome_mm", y.upright.dome_mm.into(), 0, 2000);
+    within("yard.pipe.r_mm", y.pipe.r_mm.into(), 20, 400);
+    within("yard.hoist.chain_mm", y.hoist.chain_mm.into(), 200, 3000);
+    within("yard.flag.pole_mm", y.flag.pole_mm.into(), 2000, 9000);
+    within(
+        "yard.flag.cloth_mm narrower side",
+        y.flag.cloth_mm.0.min(y.flag.cloth_mm.1).into(),
+        200,
+        cap,
+    );
+    within("yard.flag.folds", y.flag.folds.into(), 0, 6);
+    within("yard.ring.courses", y.ring.courses.into(), 1, 5);
+    within("yard.ring.runs", y.ring.runs.into(), 3, 12);
+    within("yard.duck.slat_mm", y.duck.slat_mm.into(), 120, 600);
+    within("yard.wire.segs", y.wire.segs.into(), 1, 16);
+    let f = &c.vehicle_factory;
+    within(
+        "vehicle_factory.halls_x_mm count",
+        f.halls_x_mm.len() as i64,
+        2,
+        2,
+    );
+    within(
+        "vehicle_factory.door_open_permille count",
+        f.door_open_permille.len() as i64,
+        f.halls_x_mm.len() as i64,
+        f.halls_x_mm.len() as i64,
+    );
+    for (i, o) in f.door_open_permille.iter().enumerate() {
+        within(
+            &format!("vehicle_factory.door_open_permille[{i}]"),
+            (*o).into(),
+            0,
+            900,
+        );
+    }
+    within("vehicle_factory.eave_mm", f.eave_mm.into(), 2500, 7000);
+    within("vehicle_factory.rise_mm", f.rise_mm.into(), 500, 4000);
+    within(
+        "vehicle_factory.roof_level_mm",
+        f.roof_level_mm.into(),
+        2000,
+        8000,
+    );
+    within(
+        "vehicle_factory.door_mm.1",
+        f.door_mm.1.into(),
+        2000,
+        i64::from(f.eave_mm) - 300,
+    );
+    within("vehicle_factory.tarp_mm", f.tarp_mm.into(), 300, cap);
+    within(
+        "vehicle_factory.team_band_mm",
+        f.team_band_mm.into(),
+        50,
+        400,
+    );
+    within(
+        "vehicle_factory.cloth_mm narrower side",
+        f.cloth_mm.0.min(f.cloth_mm.1).into(),
+        300,
+        cap,
+    );
+    for (i, t) in f.tarps.iter().enumerate() {
+        within(
+            &format!("vehicle_factory.tarps[{i}] hall"),
+            t.0 as i64,
+            0,
+            f.halls_x_mm.len() as i64 - 1,
+        );
+        within(
+            &format!("vehicle_factory.tarps[{i}] arc"),
+            (t.3 - t.2).into(),
+            100,
+            600,
+        );
+    }
+    for (i, h) in f.holes_1.iter().chain(&f.holes_2).enumerate() {
+        within(
+            &format!("vehicle_factory.holes[{i}] hall"),
+            h.0 as i64,
+            0,
+            f.halls_x_mm.len() as i64 - 1,
+        );
+    }
+    let b = &c.barracks;
+    let n = b.huts_mm.len() as i64;
+    within("barracks.huts_mm count", n, 2, 2);
+    within("barracks.planks count", b.planks.len() as i64, n, n);
+    within("barracks.stoves_mm count", b.stoves_mm.len() as i64, n, n);
+    for (i, p) in b.planks.iter().enumerate() {
+        if p != "arch_planks" && p != "arch_planks_old" {
+            e.push(format!(
+                "barracks.planks[{i}] = `{p}`: arch_planks or arch_planks_old"
+            ));
+        }
+    }
+    let mut within = |name: &str, v: i64, lo: i64, hi: i64| {
+        if !(lo..=hi).contains(&v) {
+            e.push(format!("{name} = {v}: want {lo} to {hi}"));
+        }
+    };
+    within("barracks.pitch", b.pitch.into(), 200, 1200);
+    within("barracks.eave_mm", b.eave_mm.into(), 1800, 4000);
+    within("barracks.roof_level_mm", b.roof_level_mm.into(), 1500, 6000);
+    within(
+        "barracks.door_mm.1",
+        b.door_mm.1.into(),
+        1600,
+        i64::from(b.eave_mm) - 200,
+    );
+    within("barracks.tarp_bays", b.tarp_bays.into(), 1, 6);
+    for (i, t) in b.tarp_team_bays.iter().enumerate() {
+        within(
+            &format!("barracks.tarp_team_bays[{i}]"),
+            (*t).into(),
+            0,
+            i64::from(b.tarp_bays) - 1,
+        );
+    }
+    within(
+        "barracks tarp width",
+        (b.tarp_x_mm.1 - b.tarp_x_mm.0).into(),
+        300,
+        cap,
+    );
+    within("barracks.roof_tarp_mm", b.roof_tarp_mm.into(), 300, cap);
+    within(
+        "barracks.nest_cloth_mm narrower side",
+        b.nest_cloth_mm.0.min(b.nest_cloth_mm.1).into(),
+        300,
+        cap,
+    );
+    within("barracks.board_mm.1", b.board_mm.1.into(), 100, cap);
+    for (i, t) in b.roof_tarps.iter().enumerate() {
+        within(
+            &format!("barracks.roof_tarps[{i}] hut"),
+            t.0 as i64,
+            0,
+            n - 1,
+        );
+        within(
+            &format!("barracks.roof_tarps[{i}] slope"),
+            (t.4 - t.3).into(),
+            100,
+            1000,
+        );
+    }
+    for (i, h) in b
+        .holes_0
+        .iter()
+        .chain(&b.holes_1)
+        .chain(&b.holes_2)
+        .enumerate()
+    {
+        within(&format!("barracks.holes[{i}] hut"), h.0 as i64, 0, n - 1);
+    }
+    // Everything stands inside its record's footprint.
+    let mut inside = |rec: &str, name: &str, x: i32, z: i32| {
+        if let Some(r) = c.records.iter().find(|r| r.id == rec) {
+            let (hx, hz) = (r.cells.0 * c.cell_mm / 2, r.cells.1 * c.cell_mm / 2);
+            if x.abs() > hx || z.abs() > hz {
+                e.push(format!("{rec}.{name} = ({x}, {z}) leaves the footprint"));
+            }
+        }
+    };
+    let vf = "vehicle_factory";
+    for &(x0, x1) in &f.halls_x_mm {
+        inside(
+            vf,
+            "halls_x_mm",
+            x0 - f.overhang_mm,
+            f.hall_z_mm.0 - f.overhang_mm,
+        );
+        inside(
+            vf,
+            "halls_x_mm",
+            x1 + f.overhang_mm,
+            f.hall_z_mm.1 + f.overhang_mm,
+        );
+    }
+    inside(vf, "apron_mm", f.apron_mm.0.0, f.apron_mm.1.0);
+    inside(vf, "apron_mm", f.apron_mm.0.1, f.apron_mm.1.1);
+    for &(x, z) in f
+        .stacks_mm
+        .iter()
+        .chain(&f.tanks_mm)
+        .chain(&f.crates_mm)
+        .chain(&f.barrels_mm)
+        .chain(&f.floods_mm)
+        .chain([&f.lying_tank_mm, &f.machine_mm, &f.flag_mm])
+    {
+        inside(vf, "a placed piece", x, z);
+    }
+    for &(x0, x1, z0, z1) in &b.huts_mm {
+        inside("barracks", "huts_mm", x0 - b.overhang_mm, z0 - b.gable_mm);
+        inside("barracks", "huts_mm", x1 + b.overhang_mm, z1 + b.gable_mm);
+    }
+    for &(x, z) in b
+        .crates_mm
+        .iter()
+        .chain(&b.barrels_mm)
+        .chain(&b.floods_mm)
+        .chain([
+            &b.flag_mm,
+            &b.antenna_mm,
+            &(b.pole_mm.0, b.pole_mm.1),
+            &(b.nest_mm.0, b.nest_mm.1),
+        ])
+    {
+        inside("barracks", "a placed piece", x, z);
+    }
+    e
 }

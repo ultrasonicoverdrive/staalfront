@@ -529,6 +529,8 @@ fn scaffolding(set: &Setup, lod: Lod) -> Parts {
         }
     }
     cands.extend(interleave(toes));
+    // What the recipe stands up full height while the walls go up (ribs, studs, rafters): never cut.
+    m.add(b.standing.clone());
     (m, cands, grounded(b.anchors, cut))
 }
 
@@ -836,11 +838,7 @@ fn in_other(vols: &[(P, P)], skip: usize, x: i32, z: i32, r: i32) -> bool {
 /// of each in turn); a chunk is never put inside another volume.
 fn debris(set: &Setup, lod: Lod, n: u32, vols: &[(P, P)], ground: i32, seed: u32) -> Mesh {
     let (hx, hz) = set.half();
-    let mats = [
-        set.m("arch_plaster_dark"),
-        set.m("arch_stone"),
-        set.m("arch_roof_tile_dark"),
-    ];
+    let mats = rubble_mats(set);
     let mut m = Mesh::new();
     for i in 0..n {
         let vi = i as usize % vols.len();
@@ -873,13 +871,27 @@ fn debris(set: &Setup, lod: Lod, n: u32, vols: &[(P, P)], ground: i32, seed: u32
                 r,
                 r * 7 / 10,
                 seed.wrapping_add(i),
-                mats[(i % 3) as usize],
+                mats[i as usize % mats.len()],
                 lod,
             )
             .toned(set.c.states.soot_permille),
         );
     }
     m
+}
+
+/// The materials of rubble and debris chunks: the recipe's own (`Built::rubble`), else plaster, stone and tile.
+fn rubble_mats(set: &Setup) -> Vec<Mat> {
+    let own = set.build(Lod(0), 0).rubble;
+    if own.is_empty() {
+        vec![
+            set.m("arch_plaster_dark"),
+            set.m("arch_stone"),
+            set.m("arch_roof_tile_dark"),
+        ]
+    } else {
+        own
+    }
 }
 
 fn per_level(n: (u32, u32, u32), lod: Lod) -> u32 {
@@ -941,11 +953,7 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
         _ => 1,
     };
     let seed = set.seed();
-    let mats = [
-        set.m("arch_plaster_dark"),
-        set.m("arch_stone"),
-        set.m("arch_roof_tile_dark"),
-    ];
+    let mats = rubble_mats(set);
     let mut planks = Vec::new();
     for (vi, (lo, hi)) in vols.iter().enumerate() {
         let mid = [(lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2];
@@ -965,7 +973,7 @@ fn broken(set: &Setup, lod: Lod, ruin: bool) -> Parts {
                         rr,
                         hh,
                         sv.wrapping_add(50 + (i * grid + k) as u32),
-                        mats[((i + k) % 3) as usize],
+                        mats[(i + k) as usize % mats.len()],
                         lod,
                     )
                     .toned(st.soot_permille),

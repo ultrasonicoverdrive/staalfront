@@ -67,6 +67,8 @@ fn the_shipped_file_has_these_numbers() {
             ("st_plate_dark", [68, 78, 90], "plate"),
             ("st_trim", [126, 54, 50], "plain"),
             ("st_olive", [88, 94, 70], "plate"),
+            // WP11.12l-3: the factory's dark olive for its machines and stacks' bands.
+            ("st_olive_dark", [64, 70, 52], "plate"),
         ]
     );
     assert_eq!(
@@ -108,17 +110,17 @@ fn the_shipped_file_has_these_numbers() {
                 3,
                 "barracks",
                 (2, 3),
-                100,
+                90,
                 Foundation::Earthwork,
-                (4600, 1700, 400)
+                (6100, 2400, 500)
             ),
             rec(
                 4,
                 "vehicle_factory",
                 (3, 4),
-                100,
+                85,
                 Foundation::Slab,
-                (4500, 1600, 380)
+                (7000, 2400, 500)
             ),
         ]
     );
@@ -632,6 +634,9 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
     // 11.12l-2 look round: the muted team rule (aim 100, build and damage states a quarter of it) puts the shared
     // image's mask under the checker's 3 % (`team-mask`) and the build and broken states under its 5 % top-down share
     // (`team-mask-top`) on purpose.
+    // 11.12l-3: the barracks record's aim went from 100 to 90 (the real barracks' sheet); the probe stands on that
+    // record, so its damaged state's mask drops under 3 % too (`meridian_barracks_damaged team-mask`; measured: aim
+    // 100 gives the old list).
     assert_eq!(
         rules,
         [
@@ -648,6 +653,7 @@ fn the_engine_loads_the_painted_set_and_the_checker_passes_it() {
             "meridian_barracks_scaffolding team-mask",
             "meridian_barracks_scaffolding ground",
             "meridian_barracks_scaffolding ground",
+            "meridian_barracks_damaged team-mask",
             "meridian_barracks_damaged ground",
             "meridian_barracks_damaged ground",
             "meridian_barracks_heavily_damaged team-mask-top",

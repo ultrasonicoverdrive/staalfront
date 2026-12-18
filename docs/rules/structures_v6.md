@@ -161,3 +161,44 @@ no big surface here); the heavily damaged house is nearly black (the soot band a
 straight capped slabs and the debris are v5-style chunks; the tarps are flat panels lifted off the slope, not cloth; the
 foundation state has the harness's many setting-out stripes; the generator and the tank are olive blocks without
 markings; the concrete apron still has visible rain streaks (depth 260 -> 150).
+
+## The Meridian vehicle factory and barracks (WP11.12l-3)
+
+Numbers: `yard`, `vehicle_factory` and `barracks` of `structures_v6.ron` (all RON, checked on load by `check_l3`,
+pinned as literals in `tools/sf_model_gen/tests/structures_l3.rs`), the material `st_olive_dark`, the records
+`vehicle_factory` (aim 100 -> 85, tris 4500/1600/380 -> 7000/2400/500) and `barracks` (aim 100 -> 90, tris
+4600/1700/400 -> 6100/2400/500). The tris records were guesses from before the kit; the new values sit just above
+the measured finished models and under the kit budget 8000/2400/500. Code: `v6/structures/yard.rs` (shared),
+`vehicle_factory.rs`, `barracks.rs`.
+
+- **Yard pieces** (shared, `yard`): `vault_roof` (barrel vault of sheets with laps and holes cut per wear),
+  `vault_ribs`, `roller_door` (slats, open per wear), `stack` (whole, short, or broken with the top lying beside),
+  `upright_tank` (legs, dome, ladder), `pipe_run` (flanged), `hoist_beam`, `flag_pole` (pole and team cloth with
+  folds), `sandbag_ring`, `duckboard`, `wire` (sagging), `flat`, `stain`, `dirt`, `log_stack`. Level 2 merges legs and
+  drops plinths, caps and loose parts.
+- **Vehicle factory**: two brick halls with barrel-vault roofs, a valley gutter, roller doors (one half open), windows,
+  pilasters, hoists; behind them two stacks, two upright tanks and pipe runs; in front a concrete apron with ruts, oil
+  and joints, a generator, a lying tank, crates, barrels, floodlights. Team, muted (85 aim, measured 81/84/82 permille):
+  the flag, six vault tarps and a worn band in five patches along each vault front edge (each patch under the panel
+  cap). The tarps and bands follow the level-0 vault polyline at every level (a coarser vault lies under it, and
+  the same strip at every level takes the level-0 team charts; following the coarser vault, the checker saw 2.5 % team
+  top-down at level 1, under its 5 %). Wear 1 opens vault holes and the door; wear 2 drops sheets into the halls and breaks the first stack.
+- **Barracks**: two offset plank huts on sills with corrugated roofs and plank gables, porches, steps, stove pipes, a
+  canvas tarp between the huts, an MG nest (sandbag ring, gun), a roof antenna with a small dish, a telegraph pole with
+  wires, duckboards, mud, logs, crates, barrels and a floodlight. Team (90 aim, measured 93/97/67): the flag, four roof
+  tarps, two of the three tarp bays, the nest cloth. A broken barracks seen from mid range drops its porch, steps,
+  loose runs and piles and takes the far sandbag ring, to stay under 2400 triangles.
+- **Harness additions**: `Built.standing` (what the scaffolding keeps whole above the cut: the factory's steel ribs and
+  the barracks' studs and rafters) and `Built.rubble` (the debris and rubble materials of a broken state: brick, sheet
+  and stone for the factory, planks for the barracks; the center keeps the default plaster, stone and tile).
+- **Measured** (tests in `structures_l3.rs`): triangles factory 6982/2188/432 finished, heavy 6543/2303/440; barracks
+  5813/2228/492, heavy 6033/2296/362; ground extent 12 x 16 m (factory) and 8 x 12 m (barracks) in every state and
+  level (corner marks); 2048 images with 88.2 % and 87.4 % used, median 22 and 30 texels a metre; files 8.69 MB and
+  8.12 MB per structure (glbs and image).
+- The heavy break stays inside the halls and huts (`Built.volumes`): the second stack keeps its height minus
+  `stack_loss_mm`, the upright tanks keep theirs.
+- **Probe re-pin**: the probe stands on the barracks record, so the aim change adds a `team-mask` warning on its
+  damaged state (measured: aim 100 gives the old list).
+
+Gaps: the center's literals are still in `construction_center.rs` (not moved); luminance against the sheets (R4) is not
+measured; the barracks' finished team share at level 1 (97) is above its aim of 90 (inside the 50-150 band).

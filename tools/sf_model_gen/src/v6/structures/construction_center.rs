@@ -19,6 +19,7 @@ use crate::v6::props::geo::block;
 
 use super::cloth::draped_stack;
 use super::pieces::{Crane, dish, gantry, machine, mast, tank};
+use super::yard::dirt;
 use super::{Built, Ctx, Faction, Structure};
 
 /// The construction center on its record.
@@ -134,8 +135,9 @@ fn banner(
     m
 }
 
-/// A lean-to slab of `mat` from the wall edge (`y0` at `z0`) to the front edge (`y1` at `z1`), `x0..x1`, `thick` deep.
-fn lean_to(
+/// A lean-to slab of `mat` from the wall edge (`y0` at `z0`) to the front edge (`y1` at `z1`), `x0..x1`, `thick` deep
+/// (also the barracks' porch roofs).
+pub fn lean_to(
     x: (i32, i32),
     (z0, y0): (i32, i32),
     (z1, y1): (i32, i32),
@@ -175,58 +177,6 @@ fn lean_to(
             mat,
             [o, 0, 0],
         );
-    }
-    m
-}
-
-/// A worn earth edge over the apron border `a -> b` (along x or z): flat quads from `inward` mm onto the apron down
-/// to the ground `outward` mm past it, every run a little different (hashed), gaps between.
-fn dirt(
-    a: (i32, i32),
-    b: (i32, i32),
-    out: (i32, i32),
-    (inward, outward): (i32, i32),
-    y: i32,
-    mat: crate::kit::Mat,
-    seed: u32,
-) -> Mesh {
-    let mut m = Mesh::new();
-    let len = (b.0 - a.0).abs() + (b.1 - a.1).abs();
-    let (dx, dz) = ((b.0 - a.0).signum(), (b.1 - a.1).signum());
-    let mut at = 0;
-    let mut i = 0u32;
-    while at < len {
-        let h = crate::stages::hash(seed.wrapping_add(i)) as i32;
-        let run = (1400 + h * 2).min(len - at);
-        let (i0, o0) = (
-            inward * (500 + h / 2) / 1000,
-            outward * (600 + h * 2 / 5) / 1000,
-        );
-        let p = |t: i32, d: i32, yy: i32| [a.0 + dx * t + out.0 * d, yy, a.1 + dz * t + out.1 * d];
-        // Flat on the apron to just past its edge, then down to the ground.
-        let (i1, o1) = (i0 * 7 / 10, o0 * 8 / 10);
-        m.face(
-            &[
-                p(at, -i0, y + 8),
-                p(at + run, -i1, y + 8),
-                p(at + run, 60, y + 8),
-                p(at, 60, y + 8),
-            ],
-            mat,
-            [0, 1, 0],
-        );
-        m.face(
-            &[
-                p(at, 60, y + 8),
-                p(at + run, 60, y + 8),
-                p(at + run, o1, 6),
-                p(at, o0, 6),
-            ],
-            mat,
-            [0, 1, 0],
-        );
-        at += run + 60 + h / 8;
-        i += 1;
     }
     m
 }
@@ -672,5 +622,7 @@ pub fn build(cx: &Ctx) -> Built {
             ),
         ],
         ground: apron_h,
+        standing: Mesh::new(),
+        rubble: Vec::new(),
     }
 }

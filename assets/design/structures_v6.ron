@@ -18,6 +18,8 @@
         (name: "st_trim", srgb: (126, 54, 50), surface: "plain"),
         // The Meridian construction center's (11.12l-2): the olive paint of the fuel tank and the generator.
         (name: "st_olive", srgb: (88, 94, 70), surface: "plate"),
+        // The vehicle factory's (11.12l-3): the darker olive of the stencil bands on its tanks and of the hull inside.
+        (name: "st_olive_dark", srgb: (64, 70, 52), surface: "plate"),
     ],
     team: (
         // The finished model of every structure must land in this band of the top-down view (thousandths, all
@@ -33,8 +35,8 @@
     records: [
         (kind: 0, id: "construction_center", cells: (4, 4), team_aim_permille: 90, foundation: Slab, tris: (7000, 2400, 500)),
         (kind: 2, id: "refinery", cells: (3, 4), team_aim_permille: 100, foundation: Earthwork, tris: (4700, 1700, 400)),
-        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 100, foundation: Earthwork, tris: (4600, 1700, 400)),
-        (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 100, foundation: Slab, tris: (4500, 1600, 380)),
+        (kind: 3, id: "barracks", cells: (2, 3), team_aim_permille: 90, foundation: Earthwork, tris: (6100, 2400, 500)),
+        (kind: 4, id: "vehicle_factory", cells: (3, 4), team_aim_permille: 85, foundation: Slab, tris: (7000, 2400, 500)),
     ],
     states: (
         // The foundation: a concrete slab or a graded earth pad this high, inset this far from the footprint edge.
@@ -139,6 +141,138 @@
         bricks_mm: [(-4500, 250, 650, 900), (2400, 300, 550, 800), (850, 3300, 1200, 650), (-2500, 2500, 600, 500)],
         // Worn earth over the apron edge: how far it reaches onto the apron and out past it.
         dirt_mm: (450, 380),
+    ),
+    // The shared yard pieces of the vehicle factory and the barracks (11.12l-3, src/v6/structures/yard.rs). Millimetres;
+    // a triple is per level. Own frames, standing on y = 0.
+    yard: (
+        // A corrugated barrel vault: arc segments, sheet course length along the vault, rib pitch and radius, sheet
+        // thickness, the tone of every other course (the laps read as bands).
+        vault: (segs: (10, 5, 3), sheet_mm: 1800, rib_mm: 2400, rib_r_mm: 60, thick_mm: 60, lap_tone: 900),
+        // A roller door: slat height, guide rails, the roll box over it.
+        roller: (slat_mm: 250, rail_mm: 140, box_mm: 420),
+        // A round brick stack: sides per level, the sooty cap band, the plinth.
+        stack: (sides: (8, 6, 4), cap_mm: 900, plinth_mm: 700),
+        // An upright tank on four legs: sides per level, leg size, dome height, ladder width.
+        upright: (sides: (12, 8, 6), leg_mm: 140, dome_mm: 450, ladder_mm: 420),
+        pipe: (r_mm: 80, flange_mm: 130),
+        // The hoist beam over a door: I-beam width and height, chain length, hook size.
+        hoist: (beam_mm: (300, 200), chain_mm: 1300, hook_mm: 220),
+        // The flag: pole height and radius, cloth width and drop, folds and how far they stand out (the default team
+        // carrier).
+        flag: (pole_mm: 4500, pole_r_mm: 50, cloth_mm: (1000, 650), folds: 2, fold_mm: 70),
+        ring: (courses: 3, runs: 6),
+        duck: (slat_mm: 260, w_mm: 700),
+        wire: (sag_mm: 600, w_mm: 18, segs: 6),
+    ),
+    // The Meridian vehicle factory (11.12l-3, src/v6/structures/vehicle_factory.rs): two brick halls side by side under
+    // corrugated barrel vaults, roller doors in the front gables (+z), a front yard. Millimetres, model space.
+    vehicle_factory: (
+        // The halls (x ranges, the shared z range), wall thickness, eave, vault rise and overhang, the valley gutter,
+        // the roof level the scaffolding (60 %: 2880, under the door heads at 3400) and the breaks are cut from.
+        halls_x_mm: [(-5400, -200), (200, 5400)],
+        hall_z_mm: (-5600, 4000),
+        wall_mm: 360,
+        eave_mm: 4200,
+        rise_mm: 1700,
+        overhang_mm: 250,
+        gutter_mm: 3900,
+        roof_level_mm: 4800,
+        // The roller doors (width, height), how far each is open, the damaged state's skew.
+        door_mm: (3600, 3400),
+        door_open_permille: [0, 550],
+        door_skew_mm: 380,
+        // Windows of the two outer side walls (z from the hall middle), size, sill.
+        windows_z_mm: [-3300, -1100, 1100, 3300],
+        window_mm: (1200, 900),
+        sill_mm: 1800,
+        pilaster_mm: (500, 120),
+        band_mm: 300,
+        hoist_mm: (2400, 3750),
+        vent_mm: (600, 400, 5200),
+        // Two brick stacks behind hall A; the damaged state loses a top, the broken one breaks the first.
+        stacks_mm: [(-4100, -7000), (-1900, -7300)],
+        stack_mm: (450, 9000),
+        stack_loss_mm: 1500,
+        stack_break_mm: 4000,
+        stack_fall: 60,
+        // Two upright tanks behind hall B (radius, height, legs); the broken state tilts the first.
+        tanks_mm: [(2500, -7000), (4600, -6900)],
+        tank_mm: (850, 3000, 900),
+        tank_tilt: 3,
+        pipes_mm: [
+            [(2500, 2400, -6150), (2500, 2400, -5600)],
+            [(4600, 1600, -6050), (4600, 1600, -5800), (5700, 1600, -5800), (5700, 4300, -5800), (5700, 4300, -3800), (5300, 4300, -3800)],
+        ],
+        lying_tank_mm: (5000, 6000),
+        machine_mm: (-5000, 6200),
+        crates_mm: [(-500, 5200)],
+        barrels_mm: [(-500, 7200), (3900, 7400)],
+        track_mm: (450, 6100, 2600),
+        floods_mm: [(-5300, 7300), (4600, 4350)],
+        flag_mm: (-5600, 4400),
+        apron_mm: ((-5600, 5600), (4000, 7600), 100),
+        ruts_mm: (1100, 320, 780),
+        oil_mm: (1500, 6100, 650, 560),
+        joints_mm: (3000, 40, 840),
+        dirt_mm: (450, 380),
+        // The team, muted and small: the flag, tarps patched on the vaults (hall, near z, arc range), the worn band
+        // along each vault's front edge, the cloth over the crate pile.
+        tarps: [(0, -3600, 180, 470), (1, -1200, 530, 820), (0, 900, 560, 840), (1, 2200, 160, 440), (0, -1700, 560, 820), (1, 400, 140, 420)],
+        tarp_mm: 1100,
+        tarp_lift_mm: 70,
+        team_band_mm: 250,
+        cloth_mm: (1100, 1000),
+        holes_1: [(0, -2200, -800, 220, 480), (1, 400, 1800, 540, 820), (1, -4200, -3200, 180, 420)],
+        holes_2: [(0, -4600, 3600, 120, 880), (1, -1200, 3600, 500, 900), (1, -4200, -2400, 150, 450)],
+        fallen_mm: [(-5000, 300, -2600, 2900, -1800, 1800), (-3000, 2600, -800, 200, 1200, 1800)],
+    ),
+    // The Meridian barracks (11.12l-3, src/v6/structures/barracks.rs): two plank huts under corrugated roofs, offset
+    // along z, a tarp slung between them, a sandbag MG nest, a roof antenna, a telegraph pole. Millimetres, model space.
+    barracks: (
+        huts_mm: [(-3400, -700, -5300, 3000), (700, 3400, -4000, 4400)],
+        planks: ["arch_planks_old", "arch_planks"],
+        wall_mm: 120,
+        eave_mm: 2500,
+        sill_mm: 450,
+        pitch: 577,
+        overhang_mm: 300,
+        gable_mm: 300,
+        roof_level_mm: 3300,
+        door_mm: (1000, 2000),
+        porch_mm: (1400, 900, 2600, 2350),
+        steps_mm: (3, 300, 150, 1100),
+        windows_z_mm: [-3000, -1000, 1000, 3000],
+        window_mm: (800, 900),
+        window_sill_mm: 900,
+        stoves_mm: [(500, -1800), (-500, 1500)],
+        stove_mm: (100, 900),
+        holes_0: [(0, 1, 1200, 2200, 0, 3), (1, -1, -2600, -1600, 0, 3)],
+        holes_1: [(0, 1, 800, 2600, 0, 6), (0, -1, -3000, -1600, 0, 6), (1, 1, -1000, 800, 0, 6)],
+        holes_2: [(0, 1, -3600, 3600, 0, 9), (0, -1, -1000, 3600, 0, 9), (1, -1, -3800, 0, 0, 9)],
+        tarp_x_mm: (-430, 430),
+        tarp_z_mm: (-3600, 2700),
+        tarp_y_mm: 2810,
+        tarp_bays: 3,
+        tarp_team_bays: [0, 1],
+        sandbags_mm: [(1350, 5600, 1000, 0), (3150, 5600, 900, 0)],
+        nest_mm: (-2300, 4900, 950, 10),
+        nest_cloth_mm: (1000, 800),
+        antenna_mm: (2700, -2600),
+        whip_mm: 3000,
+        dish_mm: 450,
+        pole_mm: (3150, -5500, 6500),
+        wires_mm: [(2100, 3600, -4000), (-3800, 5200, -5900)],
+        pole_tilt: 4,
+        ducks_mm: [(0, -1000, 5200, 1), (-2100, 3500, 1000, 1), (2100, 4900, 900, 1)],
+        logs_mm: (3300, 5500, 1100, 6),
+        crates_mm: [(2400, -4850)],
+        barrels_mm: [(1500, -5300)],
+        floods_mm: [(-300, -5300)],
+        flag_mm: (0, 5300),
+        mud_mm: [(0, 4800, 1400, 900), (-2100, -5700, 1200, 300), (2400, 5600, 700, 350)],
+        board_mm: (900, 300),
+        roof_tarps: [(0, -1, -3200, 300, 750), (1, 1, 1600, 250, 700), (0, 1, -600, 250, 700), (1, -1, -1000, 300, 750)],
+        roof_tarp_mm: 1100,
     ),
     paint: (
         // The one image the finished model and its four states share (the props painter, its AO and layers).

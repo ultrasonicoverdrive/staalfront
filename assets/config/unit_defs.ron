@@ -115,7 +115,7 @@
             footprint: (width: 2, height: 3), sight: 5,
             model: Shape(Cube), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_barracks.glb"),
+                Meridian: Glb("set_v6/meridian_barracks.glb"),
                 Veyran: Glb("set_v5/veyran_barracks.glb"),
             },
             icon: "barracks",
@@ -129,7 +129,7 @@
             footprint: (width: 3, height: 4), sight: 5,
             model: Glb("testpack_v1/models/voertuigfabriek.glb"), strategic_icon: Square,
             models: {
-                Meridian: Glb("set_v5/meridian_vehicle_factory.glb"),
+                Meridian: Glb("set_v6/meridian_vehicle_factory.glb"),
                 Veyran: Glb("set_v5/veyran_vehicle_factory.glb"),
             },
             icon: "vehicle_factory",

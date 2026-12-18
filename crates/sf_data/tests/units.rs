@@ -777,7 +777,11 @@ fn every_role_is_wired_to_its_art_set() {
     ];
     let infantry = ["rifleman", "rocket_trooper", "engineer", "scout"];
     // WP11.12l-2: the first player structure of set v6, a role of one faction (the Veyran one stays set v5).
-    let v6_pairs = [("meridian", "construction_center")];
+    let v6_pairs = [
+        ("meridian", "construction_center"),
+        ("meridian", "vehicle_factory"),
+        ("meridian", "barracks"),
+    ];
     // The role of both factions that are vehicles: set v6, the painted twins of the set v5 files.
     let v6_roles = [
         "harvester",
@@ -924,10 +928,11 @@ fn every_role_is_wired_to_its_art_set() {
     // both factions, the transport truck, the light and amphibious transport, the gunboat, the
     // supply truck and the ferry); the heavy gun team stays on set v5.
     // WP11.12l-2: and the Meridian construction center (1 more; it leaves the v5 count, which names it as a pair).
-    assert_eq!(counted[3], 10 + 6 + 1, "the set v6 files");
+    // WP11.12l-3: and the Meridian vehicle factory and barracks (2 more, out of the v5 count likewise).
+    assert_eq!(counted[3], 10 + 6 + 1 + 2, "the set v6 files");
     assert_eq!(
         counted[2],
-        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1,
+        v5_pairs.len() + 7 + 15 + 2 + 11 + 1 - 16 - 1 - 2,
         "the set v5 files"
     );
 }
