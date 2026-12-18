@@ -5080,3 +5080,19 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
 * **Left.** Under the graded day, overcast and dusk the team dE misses 12 (roof) and 10.5 (shadow); the heavy factory
   and barracks carry little team colour; work anchors on foundations and `fx_fire_crusher` on every refinery state
   (X3); the structures' repo growth. Rules: `docs/rules/structures_v6.md` ("Look round on the set").
+### WP11.17h note: build pictures from the roles' own models (18-12-2026)
+
+* **What.** `cargo run -p sf_icon_gen -- --pictures` renders each priced role's own model (47: 22 Meridian, 25
+  Veyran) offscreen with the engine's renderer and a fixed recipe (`assets/ui/pictures/recipe.ron`), and writes
+  `assets/ui/pictures/<role>_<faction>_<w>x<h>.png` (60 x 44, 120 x 88, 192 x 144; picture over team mask) and
+  `pictures.ron`. The sidebar draws the tile size of the local faction's pictures (team area in the player's muted
+  colour) instead of the coloured tile and short name; `build_picture` stays as the fallback and the order.
+  Pipeline: `docs/pipeline/hud_pictures.md`; rule: `docs/rules/sidebar.md` ("The rendered picture").
+* **Measured.** Transparent background: yes, by drawing on black and on white (equal pixels are the model). Byte
+  stability across adapters: no (WARP against the laptop GPU, 3.4 to 3.9 % of pixels differ, up to 109 in a
+  channel; same adapter twice: equal), so staleness compares the inputs' hash (`sf_asset_check --pictures`). At tile
+  size: fill 79 to 88 %, opaque cover at least 23 %, contrast of the brightest tenth against the tile back at least
+  3.19:1, team area at least 16 px. Game atlas 128 to 512 rows with one faction's pictures (1 MiB of VRAM).
+* **Left.** One tile size (60 x 44) is loaded at every UI scale (upscaled above 1); the current 114 x 38 well
+  draws it at 52 x 38. Rifleman, scout and combat engineer look alike at tile size (their models do). Portraits
+  (WP11.17j) and the deck (WP11.17i) use the 120 x 88 and 192 x 144 files, not drawn yet.

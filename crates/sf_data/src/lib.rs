@@ -36,6 +36,7 @@ pub mod money;
 pub mod money_look;
 pub mod movement;
 pub mod ore;
+pub mod pictures;
 pub mod power;
 pub mod production;
 pub mod production_look;

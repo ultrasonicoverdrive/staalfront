@@ -1,0 +1,661 @@
+//! The build pictures (WP11.17h, `docs/pipeline/hud_pictures.md`): each priced role's own model,
+//! drawn offscreen by the engine's renderer and finished by a post step in integer arithmetic.
+//!
+//! The GPU part ([`draw`]) loads the model with the engine's loader, places its parts as the game
+//! does at rest, points a fixed three-quarter orthographic camera at it, lights it with the recipe's
+//! preset of `light_look.ron`, and draws it four times: on a black and on a white background (the
+//! pixels that are equal in both are the model's, so the background comes out transparent without
+//! any alpha in the pipeline) and with a white and a black team colour (where those differ is the
+//! team area, the mask). The post step ([`finish`]) has no GPU and no floats: it crops to the
+//! model, filters it down into the picture with the recipe's fill, keeps `saturation_pct` of the
+//! saturation, adds the soft ground shadow and the one-pixel dark rim. Its output depends only on
+//! the drawn bytes, so the same drawing always gives the same file; different adapters do not draw
+//! the same bytes (see the pipeline page), which is why staleness is judged by the inputs' hash.
+//!
+//! One file per size holds the picture on top and its team mask under it (`w x 2h`): rgb of the mask
+//! is the light on the team area as drawn with a white team colour, its alpha the team coverage. The
+//! game draws the picture, then the mask tinted with the player's muted colour over it.
+
+use sf_data::pictures::Recipe;
+use sf_render::glam::{Mat4, Vec3};
+use sf_render::glb::LoadedModel;
+use sf_render::model::{BUILTIN_MESHES, MeshId};
+use sf_render::scene::{Instance, Lighting};
+use sf_render::{RenderError, Renderer};
+
+/// A drawing of one model at the render size: four RGBA8 images of the same view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Drawn {
+    pub width: u32,
+    pub height: u32,
+    /// Neutral team colour, black background.
+    pub on_black: Vec<u8>,
+    /// Neutral team colour, white background.
+    pub on_white: Vec<u8>,
+    /// White team colour, black background.
+    pub team_white: Vec<u8>,
+    /// Black team colour, black background.
+    pub team_black: Vec<u8>,
+}
+
+/// A finished picture: straight (not premultiplied) sRGB RGBA8, `width x height`, and its mask of
+/// the same size.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub color: Vec<u8>,
+    pub mask: Vec<u8>,
+}
+
+impl Picture {
+    /// The file's pixels: the picture on top, the mask under it (`width x 2 height`).
+    pub fn stacked(&self) -> Vec<u8> {
+        let mut out = self.color.clone();
+        out.extend_from_slice(&self.mask);
+        out
+    }
+
+    /// Splits a stacked image (`width x 2 height`) back into picture and mask.
+    pub fn from_stacked(width: u32, height2: u32, rgba: &[u8]) -> Option<Picture> {
+        if !height2.is_multiple_of(2) || rgba.len() != (width * height2 * 4) as usize {
+            return None;
+        }
+        let half = (width * height2 / 2 * 4) as usize;
+        Some(Picture {
+            width,
+            height: height2 / 2,
+            color: rgba[..half].to_vec(),
+            mask: rgba[half..].to_vec(),
+        })
+    }
+}
+
+/// The render size of a recipe: its largest picture times the supersampling.
+pub fn render_size(recipe: &Recipe) -> (u32, u32) {
+    let (w, h) = recipe.largest();
+    let k = u32::from(recipe.supersample);
+    (u32::from(w) * k, u32::from(h) * k)
+}
+
+/// The parts of level 0 of `model` with their transforms in the model's frame (the rest pose: a
+/// turret straight ahead), parents before children as the loader keeps them.
+fn rest_parts(model: &LoadedModel) -> Vec<(usize, Mat4)> {
+    let Some(level) = model.levels.first() else {
+        return Vec::new();
+    };
+    let mut world: Vec<Mat4> = Vec::with_capacity(level.parts.len());
+    for part in &level.parts {
+        let parent = part
+            .parent
+            .and_then(|p| world.get(p).copied())
+            .unwrap_or(Mat4::IDENTITY);
+        world.push(parent * part.rest);
+    }
+    world.into_iter().enumerate().collect()
+}
+
+/// The view-projection that frames `model` from the recipe's three-quarter view into a target of
+/// `aspect` (width / height): orthographic, fitted to the model's vertices with a small margin.
+pub fn camera(model: &LoadedModel, recipe: &Recipe, aspect: f32) -> Option<Mat4> {
+    let level = model.levels.first()?;
+    let parts = rest_parts(model);
+    let (yaw, pitch) = (
+        f32::from(recipe.yaw_deg).to_radians(),
+        f32::from(recipe.pitch_deg).to_radians(),
+    );
+    let dir = Vec3::new(
+        yaw.cos() * pitch.cos(),
+        pitch.sin(),
+        yaw.sin() * pitch.cos(),
+    );
+    let mut lo = Vec3::splat(f32::MAX);
+    let mut hi = Vec3::splat(f32::MIN);
+    for &(i, m) in &parts {
+        for v in &level.parts[i].mesh.vertices {
+            let p = m.transform_point3(Vec3::from_array(v.position));
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+    }
+    if lo.x > hi.x {
+        return None;
+    }
+    let centre = (lo + hi) * 0.5;
+    let reach = (hi - lo).length().max(0.01);
+    let view = sf_render::glam::camera::rh::view::look_at_mat4(
+        centre + dir * reach * 2.0,
+        centre,
+        Vec3::Y,
+    );
+    let (mut vlo, mut vhi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    for &(i, m) in &parts {
+        for v in &level.parts[i].mesh.vertices {
+            let p = view.transform_point3(m.transform_point3(Vec3::from_array(v.position)));
+            vlo = vlo.min(p);
+            vhi = vhi.max(p);
+        }
+    }
+    // A margin of 4 % so no vertex touches the edge; the post step crops to the model anyway.
+    let mut half_w = (vhi.x - vlo.x) * 0.52;
+    let mut half_h = (vhi.y - vlo.y) * 0.52;
+    if half_w / half_h.max(1e-6) > aspect {
+        half_h = half_w / aspect;
+    } else {
+        half_w = half_h * aspect;
+    }
+    let (cx, cy) = ((vlo.x + vhi.x) * 0.5, (vlo.y + vhi.y) * 0.5);
+    // View space looks down -Z: the model lies between -vhi.z and -vlo.z in front of the eye.
+    let near = (-vhi.z - reach * 0.1).max(0.001);
+    let far = -vlo.z + reach * 0.1;
+    let proj = sf_render::glam::camera::rh::proj::directx::orthographic(
+        cx - half_w,
+        cx + half_w,
+        cy - half_h,
+        cy + half_h,
+        near,
+        far,
+    );
+    Some(proj * view)
+}
+
+/// An sRGB byte as linear light.
+fn linear(c: u8) -> f32 {
+    let c = f32::from(c) / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Draws `model` four times on `renderer` (a headless renderer of [`render_size`]): see [`Drawn`].
+pub fn draw(
+    renderer: &mut Renderer,
+    model: &LoadedModel,
+    recipe: &Recipe,
+    lighting: Lighting,
+) -> Result<Drawn, RenderError> {
+    let (width, height) = renderer.size();
+    let view_proj = camera(model, recipe, width as f32 / height as f32)
+        .ok_or_else(|| RenderError::Readback("the model has no vertices".into()))?;
+    let parts = rest_parts(model);
+    let meshes: Vec<_> = model.levels[0]
+        .parts
+        .iter()
+        .map(|p| p.mesh.clone())
+        .collect();
+    renderer.set_scene(&[]);
+    renderer.set_lighting(lighting);
+    renderer.set_model_meshes(&meshes);
+    renderer.set_view_proj(view_proj);
+    let neutral = {
+        let (r, g, b) = recipe.team_neutral;
+        [linear(r), linear(g), linear(b), 1.0]
+    };
+    let mut shot = |team: [f32; 4], background: [u8; 3]| -> Result<Vec<u8>, RenderError> {
+        renderer.set_background(background);
+        for &(i, m) in &parts {
+            renderer.set_mesh_instances(
+                MeshId((BUILTIN_MESHES + i) as u16),
+                &[Instance {
+                    model: m.to_cols_array_2d(),
+                    color: team,
+                }],
+            );
+        }
+        Ok(renderer.render_to_image()?.pixels)
+    };
+    let on_black = shot(neutral, [0, 0, 0])?;
+    let on_white = shot(neutral, [255, 255, 255])?;
+    let team_white = shot([1.0; 4], [0, 0, 0])?;
+    let team_black = shot([0.0, 0.0, 0.0, 1.0], [0, 0, 0])?;
+    Ok(Drawn {
+        width,
+        height,
+        on_black,
+        on_white,
+        team_white,
+        team_black,
+    })
+}
+
+/// Per render pixel: alpha 0 or 255 (the model covers it), the colour, and the team mask (0 or 255)
+/// with the white-team colour.
+struct Layers {
+    width: u32,
+    height: u32,
+    /// Straight RGBA of the model, alpha 0 or 255.
+    color: Vec<[u8; 4]>,
+    /// RGB of the white-team drawing, alpha 255 where the team area is.
+    mask: Vec<[u8; 4]>,
+}
+
+fn layers(d: &Drawn, threshold: u8) -> Layers {
+    let n = (d.width * d.height) as usize;
+    let mut color = Vec::with_capacity(n);
+    let mut mask = Vec::with_capacity(n);
+    for i in 0..n {
+        let at = i * 4;
+        let k = &d.on_black[at..at + 3];
+        let w = &d.on_white[at..at + 3];
+        // The background changes every pixel it shows through (black against white); the model's
+        // pixels do not depend on it.
+        let covered = k == w;
+        color.push(if covered {
+            [k[0], k[1], k[2], 255]
+        } else {
+            [0, 0, 0, 0]
+        });
+        let tw = &d.team_white[at..at + 3];
+        let tb = &d.team_black[at..at + 3];
+        let team = covered && (0..3).any(|c| tw[c].abs_diff(tb[c]) > threshold);
+        mask.push(if team {
+            [tw[0], tw[1], tw[2], 255]
+        } else {
+            [0, 0, 0, 0]
+        });
+    }
+    Layers {
+        width: d.width,
+        height: d.height,
+        color,
+        mask,
+    }
+}
+
+/// The box of the pixels with alpha above 0: `(x0, y0, x1, y1)`, ends exclusive.
+pub fn alpha_box(width: u32, height: u32, rgba: &[u8]) -> Option<(u32, u32, u32, u32)> {
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0, 0);
+    for y in 0..height {
+        for x in 0..width {
+            if rgba[((y * width + x) * 4 + 3) as usize] > 0 {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x + 1);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    (x0 < x1).then_some((x0, y0, x1, y1))
+}
+
+/// Filters the source box `src` of `img` into a `out_w x out_h` area placed at `(ox, oy)` of the
+/// output (`width x height`), averaging premultiplied colour over 4 x 4 sample points per output
+/// pixel. Integer arithmetic only; positions in 1/1024 of a source pixel.
+#[allow(clippy::too_many_arguments)]
+fn resample(
+    img: &[[u8; 4]],
+    img_w: u32,
+    src: (u32, u32, u32, u32),
+    width: u32,
+    height: u32,
+    (ox, oy, out_w, out_h): (u32, u32, u32, u32),
+) -> Vec<u8> {
+    const SUB: u64 = 4;
+    const FIX: u64 = 1024;
+    let (sx0, sy0, sx1, sy1) = src;
+    let (sw, sh) = (u64::from(sx1 - sx0), u64::from(sy1 - sy0));
+    let mut out = vec![0u8; (width * height * 4) as usize];
+    for y in 0..out_h {
+        for x in 0..out_w {
+            let mut acc = [0u64; 4];
+            for j in 0..SUB {
+                for i in 0..SUB {
+                    // The sample's position in the output area, in 1/(2 SUB) pixels, mapped to the source.
+                    let fx = (u64::from(x) * 2 * SUB + 2 * i + 1) * sw * FIX
+                        / (u64::from(out_w) * 2 * SUB);
+                    let fy = (u64::from(y) * 2 * SUB + 2 * j + 1) * sh * FIX
+                        / (u64::from(out_h) * 2 * SUB);
+                    let px = u64::from(sx0) + fx / FIX;
+                    let py = u64::from(sy0) + fy / FIX;
+                    let p = img[(py * u64::from(img_w) + px) as usize];
+                    let a = u64::from(p[3]);
+                    acc[0] += u64::from(p[0]) * a;
+                    acc[1] += u64::from(p[1]) * a;
+                    acc[2] += u64::from(p[2]) * a;
+                    acc[3] += a;
+                }
+            }
+            let at = (((oy + y) * width + ox + x) * 4) as usize;
+            let n = SUB * SUB;
+            let half = acc[3] / 2;
+            for c in 0..3 {
+                if let Some(v) = (acc[c] + half).checked_div(acc[3]) {
+                    out[at + c] = v as u8;
+                }
+            }
+            out[at + 3] = ((acc[3] + n / 2) / n) as u8;
+        }
+    }
+    out
+}
+
+/// Keeps `pct` percent of each pixel's saturation: the colour moves towards its luma
+/// (`(77 r + 150 g + 29 b) / 256`).
+pub fn desaturate(rgba: &mut [u8], pct: u8) {
+    let k = i32::from(pct);
+    for p in rgba.chunks_exact_mut(4) {
+        let l = (77 * i32::from(p[0]) + 150 * i32::from(p[1]) + 29 * i32::from(p[2]) + 128) >> 8;
+        for c in p.iter_mut().take(3) {
+            let v = l + (i32::from(*c) - l) * k / 100;
+            *c = v.clamp(0, 255) as u8;
+        }
+    }
+}
+
+/// `top` over `bottom`, straight alpha, integer.
+fn over(top: [u8; 4], bottom: [u8; 4]) -> [u8; 4] {
+    let ta = u32::from(top[3]);
+    let ba = u32::from(bottom[3]) * (255 - ta) / 255;
+    let a = ta + ba;
+    if a == 0 {
+        return [0; 4];
+    }
+    let mut out = [0u8; 4];
+    for c in 0..3 {
+        out[c] = ((u32::from(top[c]) * ta + u32::from(bottom[c]) * ba + a / 2) / a) as u8;
+    }
+    out[3] = a as u8;
+    out
+}
+
+/// Under the model: the rim (the model's alpha grown by one pixel, 8 neighbours, in the rim colour)
+/// and under that the ground shadow (an ellipse centred under the model's lowest row, `box` the
+/// model's alpha box in the picture). Straight RGBA in place.
+pub fn rim_and_shadow(width: u32, height: u32, rgba: &mut [u8], recipe: &Recipe, shadow: bool) {
+    let Some((x0, _y0, x1, y1)) = alpha_box(width, height, rgba) else {
+        return;
+    };
+    let src = rgba.to_vec();
+    let alpha = |x: i64, y: i64| -> u32 {
+        if x < 0 || y < 0 || x >= i64::from(width) || y >= i64::from(height) {
+            0
+        } else {
+            u32::from(src[((y as u32 * width + x as u32) * 4 + 3) as usize])
+        }
+    };
+    let (rc, ra) = (recipe.rim.color, u32::from(recipe.rim.alpha_pct));
+    let sh = &recipe.shadow;
+    // The ellipse: centre under the model's middle, at its lowest row; radii in pixels times 2 so
+    // the centre may fall between pixels.
+    let cx2 = i64::from(x0 + x1);
+    let cy2 = i64::from(y1) * 2 - 2;
+    let rx2 = (i64::from(x1 - x0) * i64::from(sh.width_pct) / 100).max(2);
+    let ry2 = (i64::from(height) * 2 * i64::from(sh.height_pct) / 100 / 2).max(2);
+    for y in 0..height {
+        for x in 0..width {
+            let (xi, yi) = (i64::from(x), i64::from(y));
+            let mut grown = 0;
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    grown = grown.max(alpha(xi + dx, yi + dy));
+                }
+            }
+            let rim = [rc.0, rc.1, rc.2, (grown * ra / 100) as u8];
+            // Shadow strength: 1 at the centre, 0 on the ellipse, quadratic in between (in 1/4096).
+            let ex = (xi * 2 + 1 - cx2) * 4096 / rx2;
+            let ey = (yi * 2 + 1 - cy2) * 4096 / ry2;
+            let d = (ex * ex + ey * ey) / 4096;
+            let s = if shadow && d < 4096 {
+                let f = 4096 - d;
+                (f * f / 4096 * i64::from(sh.alpha_pct) * 255 / 100 / 4096) as u8
+            } else {
+                0
+            };
+            let shadow = [sh.color.0, sh.color.1, sh.color.2, s];
+            let at = ((y * width + x) * 4) as usize;
+            let model = [src[at], src[at + 1], src[at + 2], src[at + 3]];
+            let p = over(model, over(rim, shadow));
+            rgba[at..at + 4].copy_from_slice(&p);
+        }
+    }
+}
+
+/// The post step: the model of `drawn` as a `width x height` picture with its mask. `top_pct` below
+/// 100 keeps only that top part of the model (infantry, [`Recipe::infantry_top_pct`]), standing on
+/// the picture's lower edge, without the ground shadow. `None` when the drawing shows no model.
+pub fn finish(
+    drawn: &Drawn,
+    recipe: &Recipe,
+    width: u32,
+    height: u32,
+    top_pct: u8,
+) -> Option<Picture> {
+    let l = layers(drawn, recipe.mask_threshold);
+    let flat: Vec<u8> = l.color.iter().flatten().copied().collect();
+    let (x0, y0, x1, mut y1) = alpha_box(l.width, l.height, &flat)?;
+    let cropped = top_pct < 100;
+    let (x0, x1) = if cropped {
+        y1 = y0 + ((y1 - y0) * u32::from(top_pct) / 100).max(1);
+        // The box of what is left: arms or a weapon may reach wider than the cut part.
+        let rows = &flat[(y0 * l.width * 4) as usize..(y1 * l.width * 4) as usize];
+        let (a, _, b, _) = alpha_box(l.width, y1 - y0, rows)?;
+        (a, b)
+    } else {
+        (x0, x1)
+    };
+    // Room for the shadow under the model: its half height below the lowest row.
+    let shadow_room = if cropped {
+        0
+    } else {
+        u64::from(height) * u64::from(recipe.shadow.height_pct) / 100 / 2
+    };
+    let fill = u64::from(recipe.fill_pct);
+    let (bw, bh) = (u64::from(x1 - x0), u64::from(y1 - y0));
+    let avail_w = u64::from(width) * fill / 100;
+    let avail_h = (u64::from(height) * fill / 100)
+        .saturating_sub(shadow_room)
+        .max(1);
+    // Scale = min(avail_w / bw, avail_h / bh), kept as the side that limits.
+    let (out_w, out_h) = if avail_w * bh <= avail_h * bw {
+        (avail_w, (bh * avail_w / bw).max(1))
+    } else {
+        ((bw * avail_h / bh).max(1), avail_h)
+    };
+    let ox = (u64::from(width) - out_w) / 2;
+    let oy = if cropped {
+        u64::from(height) - out_h
+    } else {
+        (u64::from(height) - out_h - shadow_room) / 2
+    };
+    let area = (ox as u32, oy as u32, out_w as u32, out_h as u32);
+    let mut color = resample(&l.color, l.width, (x0, y0, x1, y1), width, height, area);
+    let mask = resample(&l.mask, l.width, (x0, y0, x1, y1), width, height, area);
+    desaturate(&mut color, recipe.saturation_pct);
+    rim_and_shadow(width, height, &mut color, recipe, !cropped);
+    Some(Picture {
+        width,
+        height,
+        color,
+        mask,
+    })
+}
+
+/// Mean HSV-style saturation of the opaque-enough pixels (alpha at least 128), in 1/1000:
+/// `(max - min) / max` per pixel.
+pub fn mean_saturation(rgba: &[u8]) -> u32 {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for p in rgba.chunks_exact(4) {
+        if p[3] < 128 {
+            continue;
+        }
+        let mx = u64::from(p[0].max(p[1]).max(p[2]));
+        let mn = u64::from(p[0].min(p[1]).min(p[2]));
+        sum += ((mx - mn) * 1000).checked_div(mx).unwrap_or(0);
+        n += 1;
+    }
+    sum.checked_div(n).unwrap_or(0) as u32
+}
+
+/// The light of the pictures: the colours of the recipe's preset times its exposure, its own sun
+/// direction.
+pub fn picture_lighting(recipe: &Recipe, preset: &sf_data::light_look::LightParams) -> Lighting {
+    let mut l = Lighting::from_params(preset);
+    let (x, y, z) = recipe.sun_direction_pct;
+    l.direction = Vec3::new(f32::from(x), f32::from(y), f32::from(z)) / 100.0;
+    let k = f32::from(recipe.exposure_pct) / 100.0;
+    l.color *= k;
+    l.ambient *= k;
+    l.ambient_ground *= k;
+    l
+}
+
+/// One generated picture: its manifest entry and the PNG bytes of each size of the recipe.
+#[derive(Clone, Debug)]
+pub struct Made {
+    pub entry: sf_data::pictures::Entry,
+    /// `(file name, png bytes, picture)` per size, in the recipe's order.
+    pub files: Vec<(String, Vec<u8>, Picture)>,
+}
+
+/// Renders every picture the shipped definitions ask for, from the files under `assets`, with the
+/// recipe and light presets on disk there. `adapter` chooses the GPU.
+pub fn generate(
+    assets: &std::path::Path,
+    adapter: &sf_render::GpuOptions,
+    only: Option<&str>,
+) -> Result<Vec<Made>, String> {
+    use sf_data::pictures as p;
+    let recipe_text = std::fs::read_to_string(assets.join(p::RECIPE_FILE))
+        .map_err(|e| format!("{}: {e}", p::RECIPE_FILE))?;
+    let recipe = Recipe::parse(&recipe_text).map_err(|e| format!("{}: {e}", p::RECIPE_FILE))?;
+    let lights_text = std::fs::read_to_string(assets.join("config/light_look.ron"))
+        .map_err(|e| format!("light_look.ron: {e}"))?;
+    let lights = sf_data::light_look::LightLook::parse(&lights_text)?;
+    let light = p::light_text(&recipe, &lights)?;
+    let preset = lights.preset(&recipe.light).expect("light_text found it");
+    let lighting = picture_lighting(&recipe, &preset.light);
+    let defs = sf_data::units::UnitDefs::load(&assets.join("config"), assets)
+        .map_err(|e| e.to_string())?;
+    let (rw, rh) = render_size(&recipe);
+    let mut renderer = Renderer::headless(rw, rh, adapter).map_err(|e| e.to_string())?;
+    println!("adapter: {}", renderer.adapter_summary());
+    let mut out = Vec::new();
+    for w in p::wanted(&defs) {
+        if only.is_some_and(|o| o != w.file) {
+            continue;
+        }
+        let model = sf_render::glb::load_glb_file(
+            &assets.join(&w.model),
+            &sf_render::glb::AxisConvention::ENGINE,
+        )
+        .map_err(|e| format!("{}: {e:?}", w.model))?;
+        let drawn = draw(&mut renderer, &model, &recipe, lighting).map_err(|e| e.to_string())?;
+        let mut files = Vec::new();
+        for &(sw, sh) in &recipe.sizes {
+            let top = if w.category == sf_data::units::Category::Infantry {
+                recipe.infantry_top_pct
+            } else {
+                100
+            };
+            let pic = finish(&drawn, &recipe, u32::from(sw), u32::from(sh), top)
+                .ok_or_else(|| format!("{}: nothing drawn", w.model))?;
+            let png = sf_render::texture::encode_png(pic.width, pic.height * 2, &pic.stacked());
+            files.push((p::picture_file(&w.file, (sw, sh)), png, pic));
+        }
+        let hash = p::input_hash_on_disk(assets, &recipe_text, &light, &w.model)?;
+        out.push(Made {
+            entry: p::Entry {
+                role: w.role,
+                faction: w.faction,
+                model: w.model,
+                file: w.file,
+                inputs: p::hash_text(hash),
+            },
+            files,
+        });
+    }
+    Ok(out)
+}
+
+/// The text of `pictures.ron` for `entries`.
+pub fn manifest_text(entries: &[sf_data::pictures::Entry]) -> String {
+    let mut s = String::from(
+        "// The build pictures (WP11.17h, docs/pipeline/hud_pictures.md). Written by\n\
+         // `cargo run -p sf_icon_gen -- --pictures`; do not edit by hand. `inputs` is the hash of what the\n\
+         // picture was made from (the model, the images it names, recipe.ron and the light preset):\n\
+         // sf_asset_check fails when it no longer matches the files.\n(\n    pictures: [\n",
+    );
+    for e in entries {
+        s.push_str(&format!(
+            "        (role: \"{}\", faction: {:?}, model: \"{}\", file: \"{}\", inputs: \"{}\"),\n",
+            e.role, e.faction, e.model, e.file, e.inputs
+        ));
+    }
+    s.push_str("    ],\n)\n");
+    s
+}
+
+/// `top` over an opaque `bottom`, both sRGB bytes, blended in linear light as the UI does on an sRGB
+/// target.
+fn over_opaque(top: [u8; 4], bottom: [u8; 3]) -> [u8; 3] {
+    let a = f32::from(top[3]) / 255.0;
+    let mut out = [0u8; 3];
+    for c in 0..3 {
+        let v = linear(top[c]) * a + linear(bottom[c]) * (1.0 - a);
+        out[c] = sf_render::grade::linear_to_srgb8(v);
+    }
+    out
+}
+
+/// A picture as a tile shows it: on `well` (sRGB), its mask times `tint` (sRGB) over it.
+pub fn composite(p: &Picture, well: [u8; 3], tint: [u8; 3]) -> Vec<[u8; 3]> {
+    (0..(p.width * p.height) as usize)
+        .map(|i| {
+            let c = &p.color[i * 4..i * 4 + 4];
+            let m = &p.mask[i * 4..i * 4 + 4];
+            let base = over_opaque([c[0], c[1], c[2], c[3]], well);
+            let tinted: [u8; 3] = std::array::from_fn(|k| {
+                sf_render::grade::linear_to_srgb8(linear(m[k]) * linear(tint[k]))
+            });
+            over_opaque([tinted[0], tinted[1], tinted[2], m[3]], base)
+        })
+        .collect()
+}
+
+/// The contact sheet of `pictures` (name, picture): per picture the tile size at 1:1 and the same
+/// pixels at 4 times (each pixel a 4 x 4 block), on `well`, the team area in `tint`; four per row.
+/// Returns width, height and RGBA.
+pub fn contact_sheet(
+    pictures: &[(String, Picture)],
+    well: [u8; 3],
+    tint: [u8; 3],
+) -> (u32, u32, Vec<u8>) {
+    const GAP: u32 = 8;
+    const PER_ROW: u32 = 4;
+    let (pw, ph) = pictures
+        .first()
+        .map_or((60, 44), |(_, p)| (p.width, p.height));
+    let cell_w = GAP + pw + GAP + 4 * pw + GAP;
+    let cell_h = GAP + 4 * ph + GAP;
+    let rows = (pictures.len() as u32).div_ceil(PER_ROW).max(1);
+    let (w, h) = (cell_w * PER_ROW, cell_h * rows);
+    let back = [44u8, 44, 40];
+    let mut rgba: Vec<u8> = (0..w * h)
+        .flat_map(|_| [back[0], back[1], back[2], 255])
+        .collect();
+    let mut put = |x: u32, y: u32, c: [u8; 3]| {
+        let at = ((y * w + x) * 4) as usize;
+        rgba[at..at + 3].copy_from_slice(&c);
+    };
+    for (n, (_, p)) in pictures.iter().enumerate() {
+        let (cx, cy) = ((n as u32 % PER_ROW) * cell_w, (n as u32 / PER_ROW) * cell_h);
+        let px = composite(p, well, tint);
+        for y in 0..p.height {
+            for x in 0..p.width {
+                let c = px[(y * p.width + x) as usize];
+                put(cx + GAP + x, cy + GAP + y, c);
+                for dy in 0..4 {
+                    for dx in 0..4 {
+                        put(cx + 2 * GAP + pw + x * 4 + dx, cy + GAP + y * 4 + dy, c);
+                    }
+                }
+            }
+        }
+    }
+    (w, h, rgba)
+}
+
+#[cfg(test)]
+mod tests;

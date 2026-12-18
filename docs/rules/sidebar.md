@@ -230,6 +230,32 @@ touched). A role without one gets the default picture of its tab (`sidebar.ron`,
 (`a_role_without_a_picture_gets_the_default_of_its_tab_and_comes_last`). Every shipped role with a price has a picture
 (`every_shipped_role_with_a_price_has_a_picture_of_its_own`). Tests of the checks: `crates/sf_data/tests/build_picture.rs`.
 
+## The rendered picture (WP11.17h)
+
+Since WP11.17h a tile shows a **picture of the role's own model** (the `.glb` its faction draws it with), made by
+`cargo run -p sf_icon_gen -- --pictures` and committed under `assets/ui/pictures/` (how: `docs/pipeline/hud_pictures.md`).
+`build_picture` stays: its `order` places the item, and its colour and label are the **fallback** for a role without a
+picture (a role drawn as a placeholder shape; none today) or when the pictures cannot be read (said once on stderr).
+
+* **Which picture.** The local player's faction's: every priced role, for each of its factions whose model for that
+  faction is a glTF file, has one (`sf_data::pictures::wanted`, 22 Meridian, 25 Veyran;
+  `sidebar_pictures::tests::every_buildable_role_with_a_model_has_its_picture`). The game loads the tile size
+  (60 x 44, the first size of `recipe.ron`) of that faction into the UI atlas once (`Hud::set_sidebar_pictures`).
+* **Where.** In the item's picture well, at its own size times the UI scale at most, smaller when the well is smaller,
+  the aspect kept, centred on whole pixels (`sidebar_pictures::picture_rect`, pinned by `the_picture_fits_its_well`).
+  The well is not filled with the role's colour and **no label is drawn over a picture**
+  (`the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles`).
+* **Team colour.** The picture is drawn with a muted neutral team colour; its mask is drawn over it times the local
+  player's colour as the world's light mutes it (`sidebar_pictures::tint`, `Lighting::mute_team` of the match's light
+  preset), so the tile shows the model as it will stand on the field. Chrome (tabs, ring, hover) never takes the
+  team colour.
+* **Layering and draw calls.** The items are drawn in three passes: the tiles (back, and the coloured tile of an item
+  without a picture), then all pictures (one run of the sprite texture), then what lies over them (count badge, loop
+  sign, strip, bar, chosen ring, hover). The pictures add two batches to the frame, not two per item (pinned in the same
+  test).
+* **Stale pictures.** A picture is stale when its model, an image the model names, `recipe.ron` or the light preset
+  changed after it was made; `sf_asset_check --pictures assets` (and its test) fails then. The fix is the one command.
+
 ## Performance
 
 The sidebar costs the simulation nothing: it reads the snapshot. On the main thread each frame it does one pass over
@@ -242,7 +268,7 @@ the same quad count with 0 and with 5,000 extra entities) and has an `--ignored`
 
 Click sounds (audio is another work package) (menus and settings exist since
 WP11.5a: `menus.md`; the UI scale of the settings multiplies everything here, the sidebar keeps out of the edge band at every
-scale it offers, and while a menu is open the sidebar is built blind: no hover, no click); an icon picture instead of the coloured tile (art, WP11.6);
+scale it offers, and while a menu is open the sidebar is built blind: no hover, no click); a hand-made picture (the pictures are rendered from the models since WP11.17h);
 a tooltip with the full name and the build time (the tile shows the short name and the price); hotkeys for the tabs;
 a rally-point button (the rally point is set by right-click since WP6.9, `production.md`); showing the other factories' queues (an item shows its primary factory's queue only); a
 second queue for structures (a structure is placed at once and goes up where it stands, WP6.2/WP6.3); a faction

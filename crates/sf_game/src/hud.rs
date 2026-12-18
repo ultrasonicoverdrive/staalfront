@@ -146,6 +146,12 @@ pub struct Hud {
     dots: Option<Vec<Color>>,
     /// What the menu's clicks asked for in the last frame; the runner takes them.
     menu_actions: Vec<Item>,
+    /// The build pictures packed into the atlas so far, one set per faction (WP11.17h).
+    pictures: Vec<crate::sidebar_pictures::TilePictures>,
+    /// Factions whose pictures could not be loaded (said once; their coloured tiles stay).
+    pictures_failed: Vec<sf_data::units::Faction>,
+    /// The set the sidebar draws (an index of `pictures`) and the tint of its team area.
+    active_pictures: Option<(usize, Color)>,
 }
 
 /// `assets/config/ui.ron`, or the defaults when it is missing or broken.
@@ -208,7 +214,53 @@ impl Hud {
             user_scale: 1.0,
             dots: None,
             menu_actions: Vec::new(),
+            pictures: Vec::new(),
+            pictures_failed: Vec::new(),
+            active_pictures: None,
         }
+    }
+
+    /// The sidebar shows the build pictures of `faction` (WP11.17h), their team area tinted `tint`.
+    /// The first call for a faction packs its pictures into the UI atlas (read from the asset
+    /// root); later calls only choose. A faction whose pictures cannot be read keeps the coloured
+    /// tiles, said once on stderr.
+    pub fn set_sidebar_pictures(&mut self, faction: sf_data::units::Faction, tint: Color) {
+        let at = match self.pictures.iter().position(|p| p.faction() == faction) {
+            Some(i) => Some(i),
+            None if self.pictures_failed.contains(&faction) => None,
+            None => {
+                let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+                let defs = sf_data::units::UnitDefs::embedded();
+                match crate::sidebar_pictures::TilePictures::load(
+                    &assets,
+                    &defs,
+                    faction,
+                    self.ui.atlas_mut(),
+                ) {
+                    Ok(set) => {
+                        self.pictures.push(set);
+                        Some(self.pictures.len() - 1)
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "sf_game: build pictures of {faction:?}: {e}; the coloured tiles stay"
+                        );
+                        self.pictures_failed.push(faction);
+                        None
+                    }
+                }
+            }
+        };
+        self.active_pictures = at.map(|i| (i, tint));
+    }
+
+    /// The build pictures the sidebar draws now, if any.
+    pub fn sidebar_pictures(&self) -> Option<crate::sidebar_pictures::Pictures<'_>> {
+        self.active_pictures.and_then(|(i, tint)| {
+            self.pictures
+                .get(i)
+                .map(|set| crate::sidebar_pictures::Pictures { set, tint })
+        })
     }
 
     /// Re-read `ui.ron` (hot reload).
@@ -397,6 +449,11 @@ impl Hud {
             let at = strip(ui, bar_width);
             ui.text_in(at, Anchor::Left, (12.0, 0.0), line, text);
         }
+        let pictures = self.active_pictures.and_then(|(i, tint)| {
+            self.pictures
+                .get(i)
+                .map(|set| crate::sidebar_pictures::Pictures { set, tint })
+        });
         self.sidebar_actions = draw_panels(
             ui,
             &input,
@@ -404,6 +461,7 @@ impl Hud {
             &mut self.sidebar,
             self.edge_band,
             self.minimap.is_some(),
+            pictures,
         );
         crate::mission_notes::draw(
             ui,
@@ -575,6 +633,7 @@ fn draw_panels(
     sidebar: &mut crate::sidebar_view::SidebarState,
     edge_band_px: f32,
     minimap: bool,
+    pictures: Option<crate::sidebar_pictures::Pictures<'_>>,
 ) -> Vec<crate::sidebar::Action> {
     let mut actions = Vec::new();
     match &stats.sidebar {
@@ -585,7 +644,9 @@ fn draw_panels(
                 edge_band_px,
                 minimap,
             };
-            actions = crate::sidebar_view::frame(ui, input, sidebar, model, &setup);
+            actions = crate::sidebar_view::frame_with_pictures(
+                ui, input, sidebar, model, &setup, pictures,
+            );
         }
         None => {
             if let Some(money) = &stats.money {
@@ -641,7 +702,7 @@ mod tests {
             );
         } else {
             let mut state = crate::sidebar_view::SidebarState::default();
-            draw_panels(&mut ui, &input, stats, &mut state, 4.0, false);
+            draw_panels(&mut ui, &input, stats, &mut state, 4.0, false, None);
         }
         ui.draw_list().quad_count()
     }

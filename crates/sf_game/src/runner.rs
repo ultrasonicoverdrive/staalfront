@@ -3920,6 +3920,13 @@ impl App for Runner {
         if let Some((x, z)) = mission_camera {
             self.camera.set_focus(DVec2::new(x, z));
         }
+        // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
+        // the world's light mutes it. Loaded into the atlas once per faction.
+        if self.catalog.is_some() {
+            let player = self.instancer.style().srgb(commands::LOCAL_PLAYER.0);
+            let tint = crate::sidebar_pictures::tint(player, self.light.params());
+            self.hud.set_sidebar_pictures(local_faction(), tint);
+        }
         let stats = HudStats {
             fps: self.fps_shown,
             units: self.snap.shown_count() as u32,

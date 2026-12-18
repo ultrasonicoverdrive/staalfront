@@ -2550,6 +2550,8 @@ name = "sf_icon_gen"
 version = "0.1.0"
 dependencies = [
  "png",
+ "sf_data",
+ "sf_render",
 ]
 
 [[package]]
