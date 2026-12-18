@@ -1,6 +1,6 @@
 //! Playable invariants on the shipped data (WP0.14, `docs/rules/match.md`, "Playable invariants").
 //!
-//! The pinned scenarios run on frozen copies of the definitions (`assets/scenarios/*_defs/`), so an edit of the
+//! The pinned scenarios run on frozen copies of the definitions (the `_defs` directories under `assets/scenarios`), so an edit of the
 //! shipped data cannot fail them. These tests run on the shipped definitions, the shipped config and the shipped
 //! match files and maps, and they are driven by the data: the roles, the tech tree and the seats come from the
 //! files, so a new role or a new match file is covered with no edit here. Nothing is pinned to a tick or a
@@ -132,7 +132,7 @@ fn a_shipped_match_can_be_won() {
                 });
             }
         }
-        if g.world.tick().0 % 20 == 0 && g.world.is_alive(target) {
+        if g.world.tick().0.is_multiple_of(20) && g.world.is_alive(target) {
             let goal = center(&g.world, target);
             let idle: Vec<(EntityId, Vec2)> = g
                 .world

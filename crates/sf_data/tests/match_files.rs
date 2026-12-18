@@ -320,7 +320,7 @@ fn the_roles_are_checked_against_the_definitions() {
     assert!(check(&object("power_plant", 8, 6)).is_ok());
 }
 
-/// WP0.14: every seat of every shipped match file (`assets/matches/*.ron`) that does not start with a harvester dock
+/// WP0.14: every seat of every shipped match file (every `.ron` file under `assets/matches`) that does not start with a harvester dock
 /// can pay for the opening: the cheapest power plant and the cheapest harvester dock of its faction, by the shipped
 /// definitions. Driven by the data: a new match file or a new price is covered with no edit here.
 #[test]

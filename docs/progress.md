@@ -5123,3 +5123,19 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
   plates (`ButtonState::Lit`: pressed plate and brackets); steel and canvas tile instead of stretching; the settings
   ring went (the underline stays under the cursor); the atlas conversion is a fixed table. Display face: Barlow
   Condensed SemiBold (OFL 1.1) for menu titles and headings, per role in the theme. Rules: `docs/rules/ui_theme.md`.
+
+### WP0.14 note: playable invariants on shipped data (18-12-2026, `wp/0.14-playable-invariants`)
+
+* **What.** Tests only, no `sf_sim` source, no checksum or golden moved. `tools/sf_headless/tests/playable.rs` (new,
+  tier `fast`) and its helper `tests/common/shipped.rs`: the game's world from the shipped definitions, config, match
+  files and maps, the shipped AIs, and a seat driver that reacts to state. `the_opening_is_affordable_in_every_shipped_match`
+  in `crates/sf_data/tests/match_files.rs`. Rules and the mutation table: `docs/rules/match.md`, "Playable invariants".
+* **Measured.** `m1` won by the driver at tick 5,014; `m1_ai` lost by an idle seat at 12,236; every structure of both
+  factions stands (Meridian by 4,083, Veyran by 4,310); every unit with a price comes out (Meridian 12 by 4,448, Veyran
+  15 by 4,048, the gunboat from a shore shipyard at 2,875). The whole file runs in about 2 to 4 s.
+* **Finding (not fixed here).** `every_seat_can_earn_from_its_start_state` fails in all 11 seats with credits: 2,500
+  credits after plant and refinery against a store of 2,000, the harvester holds its 200 in `Unloading`, 0 delivered
+  in 6,000 ticks. Ignored with the reason `WP15.2a: refinery storage 4000`; with `storage: 4000` (scratch, reverted)
+  all 11 pass.
+* **Known gap seen again.** A shipyard on a site whose exit is not water is accepted and its gunboat waits for the
+  exit for good (`buildings.md`, `needs_water` is not checked). The tests put the shipyard on the shore.
