@@ -91,8 +91,8 @@ the new one while showing the old shape.
   change of the generator's code fails it until someone decides whether to bump, regenerate and re-pin.
 * The GPU test `sf_icon_gen --test gpu_pictures` draws two models afresh (light tank, rocket trooper) and
   compares with the committed files where the model sits (within a pixel or so) and the mean colour of its
-  opaque pixels (within 2 sRGB levels per channel). Measured: WARP and the laptop's GTX 1650 both 0 off;
-  lavapipe (CI) prints its value in the log; an exposure 10 % lower moves the means by 4. A change of the
+  opaque pixels (within 2 sRGB levels per channel). Measured: WARP, the laptop's GTX 1650 and CI's lavapipe
+  all 0 off (CI run of 7354c8d6); an exposure 10 % lower moves the means by 4. A change of the
   renderer's shaders that keeps outline and mean colour is still not caught.
 * Any edit of the `day` preset, `recipe.ron` or a model makes the pictures stale, and
   `the_committed_pictures_are_fresh` (in `sf_data` and `sf_asset_check`) turns red in whichever lane made it:

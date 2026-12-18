@@ -16,8 +16,8 @@ use sf_render::GpuOptions;
 /// The largest difference of the mean of one channel over the opaque pixels between a picture drawn
 /// here and the committed one, in sRGB levels. Measured (fix round of WP11.17h, at every size of
 /// `light_tank_meridian` and `rocket_trooper_veyran`): WARP against the committed WARP files 0, the
-/// laptop's GPU (a GTX 1650) against them 0 as well (the per-pixel differences between adapters
-/// average out); lavapipe is CI's, printed in its log. An exposure 10 % lower (180 to 162) moves the
+/// laptop's GPU (a GTX 1650) against them 0 as well, and CI's lavapipe 0 too (the per-pixel
+/// differences between adapters average out). An exposure 10 % lower (180 to 162) moves the
 /// means by 4, which this catches.
 const MEAN_TOL: u32 = 2;
 
