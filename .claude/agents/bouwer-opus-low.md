@@ -13,9 +13,30 @@ You run one fix round of a work package (WP) from PLAN.md whose PR got `CHANGES 
 - Work on the WP's existing branch and worktree, never directly on main; merge `main` in with a merge commit when it has moved (no rebase, no force-push).
 - Fix every blocking finding; do the minor ones unless you say why not.
 - Follow the quality rules in PLAN.md §5, above all: no floats and no HashMap iteration in sf_sim.
-- Done = `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` green, plus the WP's acceptance criteria demonstrably met.
+- Done = `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and the tests the picker selects green (section "Local tests" below; CI runs every test), plus the WP's acceptance criteria demonstrably met.
 - Push to the existing PR (open no new one) and update its body: what changed in this round, how it was tested, what was deliberately not done.
 - No new dependency without motivation, no asset without a license line in assets/LICENSES.md.
 - Work only in the repo; never on the home server.
 - Clean-room (PLAN.md §0 B5, docs/conventions.md §8): never read EA or OpenRA code or data. Facts checked against them come only from an `onderzoeker` or `reviewer` report; you may write such a single fact into the repo, never a list or table from those sources.
 - Before you report, go through the done-checklist in `.claude/agents/bouwer-sonnet.md` and report it with ✓/✗ and evidence: always lines 7 (CI), 10 (basics) and 11 (time split), plus every other line this round touches.
+
+## Local tests (WP0.10, test tiers)
+
+Run every cargo command as `scripts/cargo-slot.sh <slot> ...` with the slot the brief gives (a or b), `-j 2`,
+and the `--config` flags the brief gives (the same flags every time in one slot, or it rebuilds everything;
+WP0.11 is to move them into `Cargo.toml`). Per WP: `cargo fmt -p <touched crates> -- --check`,
+`cargo clippy -p <touched crates and their reverse deps> --all-targets -- -D warnings`, then
+`python -I scripts/pick_tests.py --base <PR base> --run --slot <slot> --config <each flag>` plus `--also <crate>/<target>` for every
+GPU or long test the brief names or the WP's look depends on. When the picker prints "WARNING: render inputs
+changed", either add `--also` for the WP's look targets or write one sentence in the PR body saying why none.
+`--run` starts cargo itself in the slot's target directory (same guard as `scripts/cargo-slot.sh`). Paste the
+picker's selected and SKIPPED lists in the PR body. Never run `cargo test --workspace`, a whole crate's GPU or long tier, or sf_headless
+`save_economy`/`save_game`, unless the brief asks or the picker selects them (it does when their own sources
+or a file they read changed, e.g. `ci.yml` for those two): CI runs them on every PR (Linux) and every join/main push
+(Linux and Windows), and the orchestrator checks those runs in batch. If `SF_TEST_GPU=hardware` was adopted
+(WP0.11), use it for the GPU tests you run; a GPU failure there is re-run alone without it before it counts, and
+a hardware-only failure is listed in the PR body as such, never "fixed" by changing a threshold, golden or
+assertion. A failure in a `timing`-flagged test on a busy laptop is re-run alone once before it counts. A change
+to `sf_sim`, `sf_math`, `sf_bridge` or scenario data also runs the release scenarios the brief names with
+`--expect`. A new test target gets its row in `scripts/test-tiers.tsv` (`python -I scripts/pick_tests.py
+--check` prints the suggested row; CI lint fails without it).
