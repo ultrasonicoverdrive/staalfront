@@ -5029,3 +5029,9 @@ Status: built, in review (stacked on WP11.11k). Rules, pins, readability numbers
   module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
   accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
   on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
+
+### WP11.11p notes: dust trails (18-12-2026)
+Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability budget and gaps are in `docs/rules/dust.md`.
+* Two sources behind every moving tracked, wheeled or hover vehicle the player sees; rate by speed, ground and class; colour from the terrain look; `--dust on|off`, off = no call (old picture). Numbers in the `dust` block of `effects.ron`. Dust is refused above 40 % of the shared pool, before smoke (75 %).
+* Readability: measured mean veil over a body in a packed block 0.0149 (budget `dust.body_veil_max` 0.02); `terrain_readability.rs` shows the three limits hold with that veil. Visibility is bounded by that budget: the dust is faint (screenshots in `docs/screenshots/wp11.11p/`).
+* Gaps: the veil test is a model of the picture, not a GPU render; the `--bench` on/off runs (`--dust-crowd`, 5000 units, 40 s, laptop shared with another builder) were noise-dominated (off 15.7 / 16.5 ms p99, on 11.0 / 13.1 ms), so no cost is claimed beyond "not measurable here".

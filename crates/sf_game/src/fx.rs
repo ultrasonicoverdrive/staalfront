@@ -34,6 +34,7 @@ use crate::fx_events::{FxEvent, FxKind, NO_SHOOTER};
 use crate::sim_snapshot::SimSnapshot;
 use crate::sim_thread::SimHandle;
 
+mod dust;
 mod props;
 
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
@@ -163,6 +164,14 @@ pub struct FxCounters {
     pub exhaust_sources_capped: u64,
     /// Exhaust puffs made, in all.
     pub exhaust_puffs: u64,
+    /// Vehicles that threw dust in the last frame (WP11.11p).
+    pub dust_sources: u32,
+    /// Vehicles skipped for being past `dust.max_sources` in a frame, in all.
+    pub dust_sources_capped: u64,
+    /// Dust puffs made, in all.
+    pub dust_puffs: u64,
+    /// Dust puffs not made because the shared pool held more than `dust.pool_percent`, in all.
+    pub dust_refused: u64,
     /// Events not drawn because the cell they happened on is out of the local player's sight (WP8.3).
     /// The audio still gets them (`FxPlayer::shown`): sounds of hidden events are an open question.
     pub hidden: u64,
@@ -194,6 +203,7 @@ struct Tables {
     wreck_smoke: usize,
     exhaust: usize,
     trail: [Vec<usize>; 4],
+    dust: dust::DustTables,
 }
 
 impl Tables {
@@ -230,6 +240,7 @@ impl Tables {
             splash[k] = w.splash_radius.to_fx() != sf_math::Fx::ZERO;
         }
         let t = &effects.tracers;
+        let dust = dust::DustTables::new(&effects, defs)?;
         let trail = [&t.straight, &t.arc, &t.guided, &t.falling].map(|t| resolve(&t.trail));
         Ok(Tables {
             miss: resolve(&effects.miss),
@@ -240,6 +251,7 @@ impl Tables {
             wreck_smoke: index[effects.wreck_smoke.effect.as_str()],
             exhaust: index[effects.exhaust.effect.as_str()],
             trail,
+            dust,
             bursts,
             fire,
             impact,
@@ -319,6 +331,11 @@ pub struct FxPlayer {
     /// puff for ever without it.
     exhaust_tick: Option<u64>,
     exhaust_still_s: f32,
+    /// The same for the dust (WP11.11p).
+    dust_tick: Option<u64>,
+    dust_still_s: f32,
+    /// The benchmark's crowd throws dust too (`--dust-crowd`).
+    dust_crowd: bool,
     /// Damage puffs made at an anchor, per entity (index, generation), for the tests (WP11.12p round 4).
     anchor_puffs: BTreeMap<(u32, u32), u64>,
 }
@@ -366,6 +383,9 @@ impl FxPlayer {
             damage_puffs,
             exhaust_tick: None,
             exhaust_still_s: 0.0,
+            dust_tick: None,
+            dust_still_s: 0.0,
+            dust_crowd: false,
             anchor_puffs: BTreeMap::new(),
             tables,
         })
@@ -2338,6 +2358,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod dust_tests;
 #[cfg(test)]
 mod exhaust_tests;
 #[cfg(test)]

@@ -139,6 +139,12 @@ pub struct Options {
     /// `--bloom on|off`: the bloom round glowing things (WP11.11l), on unless `off` is given (`bloom_look.ron`,
     /// `enabled`, is the switch of the file); off draws the picture of before, bit for bit.
     pub bloom: bool,
+    /// `--dust on|off`: the dust behind moving vehicles (WP11.11p), on unless `off` is given (`effects.ron`,
+    /// `dust.enabled`, is the switch of the file); off draws the picture of before, bit for bit.
+    pub dust: bool,
+    /// `--dust-crowd` (a benchmark switch): the placeholder units of the crowd scene throw dust as tracked vehicles
+    /// do, so `--bench` measures the dust with thousands of moving units.
+    pub dust_crowd: bool,
     /// `--gear on|off`: the running gear of vehicles whose models carry gear data (WP11.11o), on
     /// unless `off` is given (`vehicle_look.ron`, `gear.enabled`, is the switch of the file).
     pub gear: bool,
@@ -281,6 +287,8 @@ impl Options {
             ao_debug: false,
             haze: true,
             bloom: true,
+            dust: true,
+            dust_crowd: false,
             gear: true,
             decals: true,
             decals_full: false,
@@ -511,6 +519,13 @@ impl Options {
                     Some(v) => o.warnings.push(format!("--bloom {v}: expected on or off")),
                     None => {}
                 },
+                "--dust" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.dust = true,
+                    Some("off") => o.dust = false,
+                    Some(v) => o.warnings.push(format!("--dust {v}: expected on or off")),
+                    None => {}
+                },
+                "--dust-crowd" => o.dust_crowd = true,
                 "--ao-debug" => o.ao_debug = true,
                 "--ao" => match value(&mut o.warnings).as_deref() {
                     Some("on") => o.ao = true,
@@ -778,6 +793,21 @@ mod tests {
         assert!(parse(Preset::Game, "--ao on").ao);
         let o = parse(Preset::Game, "--ao maybe");
         assert!(o.ao && o.warnings.iter().any(|w| w.contains("--ao")));
+    }
+
+    #[test]
+    fn the_dust_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").dust);
+        assert!(!parse(Preset::Game, "--dust off").dust);
+        assert!(parse(Preset::Game, "--dust on").dust);
+        let o = parse(Preset::Game, "--dust maybe");
+        assert!(o.dust && o.warnings.iter().any(|w| w.contains("--dust")));
+    }
+
+    #[test]
+    fn the_crowd_throws_no_dust_unless_asked() {
+        assert!(!parse(Preset::Game, "").dust_crowd);
+        assert!(parse(Preset::Game, "--dust-crowd").dust_crowd);
     }
 
     #[test]

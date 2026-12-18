@@ -1470,3 +1470,89 @@ fn probe_a_haze() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// WP11.11p: the dust behind moving vehicles.
+//
+// A puff is drawn after the composite, over the unit and the ground alike, in the ground's own colour paled
+// (`effects.ron` `dust`, `Dust::puff_colour`, lit like a top face). Over a body it is a veil of the dust colour
+// at the opacity the game measured (`fx::dust_tests`: the mean over the body of a vehicle in the middle of a
+// block of nine, its own and its neighbours' dust), which `dust.body_veil_max` caps. The veil is laid over the
+// unit and over the ground it is read against alike (the same formula as the haze), on the ground the dust is
+// of: the three limits must hold on that ground.
+// ---------------------------------------------------------------------------------------------
+
+/// The cases of `terrain` that miss a limit with a veil of `veil` of its own dust over unit and ground.
+fn dust_failures(
+    light: &Lighting,
+    look: &GradeParams,
+    dust: &sf_data::effects::Dust,
+    terrain: &str,
+    veil: f64,
+) -> Vec<String> {
+    let looks = TerrainLooks::embedded();
+    let puff = dust
+        .puff_colour(terrain, looks.look_for(terrain).color)
+        .unwrap();
+    let colour = render_srgb8(light, [puff.0, puff.1, puff.2]).map(srgb_to_lin);
+    let m = graded_margins_hazed(
+        light,
+        look,
+        Some(Haze {
+            amount: veil,
+            unit: veil,
+            colour,
+            add: 0.0,
+        }),
+    );
+    let suffix = format!(" on {terrain}");
+    m.failing
+        .keys()
+        .filter(|k| k.ends_with(&suffix))
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn every_shipped_light_keeps_the_three_limits_under_the_dust_veil_budget() {
+    let dust = sf_data::effects::Effects::embedded().dust;
+    let veil = f64::from(dust.body_veil_max);
+    assert!(veil > 0.0);
+    for (name, light, look) in shipped_pairs() {
+        for (terrain, g) in &dust.by_terrain {
+            if g.amount <= 0.0 {
+                continue;
+            }
+            let bad = dust_failures(&light, &look, &dust, terrain, veil);
+            assert!(
+                bad.is_empty(),
+                "preset {name}, dust on {terrain} at a veil of {veil}: {bad:?}"
+            );
+        }
+    }
+}
+
+/// The most veil each shipped light bears on each ground before a limit is missed (by bisection; a probe, run by
+/// hand with `--ignored --nocapture`): the number the budget is set under.
+#[test]
+#[ignore = "a probe, run by hand"]
+fn the_dust_veil_the_limits_bear_report() {
+    let dust = sf_data::effects::Effects::embedded().dust;
+    for (name, light, look) in shipped_pairs() {
+        for (terrain, g) in &dust.by_terrain {
+            if g.amount <= 0.0 {
+                continue;
+            }
+            let (mut lo, mut hi) = (0.0_f64, 0.2_f64);
+            for _ in 0..6 {
+                let mid = 0.5 * (lo + hi);
+                if dust_failures(&light, &look, &dust, terrain, mid).is_empty() {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            println!("preset {name:9} dust on {terrain:7}: the limits bear a veil of {lo:.3}");
+        }
+    }
+}

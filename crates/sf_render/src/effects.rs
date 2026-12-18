@@ -308,6 +308,16 @@ impl ParticlePool {
         burst.count
     }
 
+    /// Adds `dv` (metres per second) to the velocity of the `n` newest particles: the push a burst gets from
+    /// its source, or the wind that drifts it (WP11.11p). Presentation only.
+    pub fn nudge_newest(&mut self, n: u32, dv: [f32; 3]) {
+        for p in self.particles.iter_mut().rev().take(n as usize) {
+            p.vel[0] += dv[0];
+            p.vel[1] += dv[1];
+            p.vel[2] += dv[2];
+        }
+    }
+
     /// Moves every particle on by `dt` seconds and removes the ones whose time is up.
     pub fn update(&mut self, dt: f32) {
         self.particles.retain_mut(|p| {

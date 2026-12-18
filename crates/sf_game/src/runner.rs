@@ -3178,6 +3178,21 @@ impl Runner {
         };
         // The dust of the props that landed and the smoke of the burning houses (WP11.14j).
         self.fx.prop_effects(&mut self.props, &*self.ground, &frame);
+        // The dust behind moving vehicles (WP11.11p): `--dust off` never calls it, so the pool's generator is
+        // not touched and the picture is the one without dust.
+        if self.options.dust {
+            self.fx.set_dust_crowd(self.options.dust_crowd);
+            let map = &self.map;
+            let terrain_at = |x: f32, z: f32| -> Option<u8> {
+                if x < 0.0 || z < 0.0 {
+                    return None;
+                }
+                let cell = sf_math::render_bridge::METRES_PER_CELL;
+                map.terrain()?.get((x / cell) as u32, (z / cell) as u32)
+            };
+            self.fx
+                .dust_trails(&self.snap, &*self.ground, &terrain_at, &frame);
+        }
         let anchors = DrawnAnchors {
             instancer: &self.instancer,
             ground: &*self.ground,

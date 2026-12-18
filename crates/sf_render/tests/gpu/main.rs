@@ -11,6 +11,7 @@
 //! target in the crate's `Cargo.toml` instead (docs/conventions.md section 10).
 
 mod ao_gpu;
+mod bloom_gpu;
 mod bridge_look_pictures;
 mod camera_screenshot;
 mod concept_views;
@@ -18,7 +19,6 @@ mod debug_overlay;
 mod decal_gpu;
 mod foliage_cost;
 mod foliage_gpu;
-mod bloom_gpu;
 mod gear_gpu;
 mod glb_screenshot;
 mod glb_texture;
