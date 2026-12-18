@@ -89,7 +89,9 @@ fn the_emissive_shader_uses_the_same_downscale() {
     );
     let (q, h) = (DOWNSCALE / 4, DOWNSCALE / 2);
     assert!(
-        text.contains(&format!("vec2<i32>({q} + {h} * (i & 1), {q} + {h} * (i >> 1))")),
+        text.contains(&format!(
+            "vec2<i32>({q} + {h} * (i & 1), {q} + {h} * (i >> 1))"
+        )),
         "the taps are the middles of the quarters"
     );
 }

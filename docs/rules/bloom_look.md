@@ -72,6 +72,14 @@ The limits are defined on pictures of units and ground. How the bloom keeps off 
 4. **A halo budget measured against the limits** (`terrain_readability.rs`, halo added equally to unit and ground after the worst haze,
    bisection): neutral 0.0072, day 0.00039, overcast 0.00059, dusk 0.0086 linear (the full test at 0.0003 still missed the body limit in day/colour by 0.08 dE, so the budget is lower). `HALO_BUDGET` 0.0002 holds under the three limits in every
    light (`every_shipped_light_keeps_the_three_limits_under_the_haze_and_the_bloom_halo`) and the bloom is at most 0.00003 beyond 128 px (pinned at 0.0002).
+   Since the WP11.11l sweep (in the WP11.11k-2 branch): the reach test puts 14 glows of 64 px in one explosion and also two explosions
+   side by side (`halo_case`); beyond 128 px the halo is at most 0.000031 (one, day), 0.000045 (one, dusk), 0.000036 (two, dusk), all
+   under the one shared `sf_render::bloom::HALO_BUDGET` (0.0002), which the readability test reads too. With the haze mask of WP11.11k-2
+   the halo budget is checked against a unit and its island ground, plain and under the occlusion's mean 0.966: it holds at 0.0002,
+   smallest body dE 12.54 (day, colour, ao 0.966). A 24 px dot carries about 36 times the light of the grown 4 px dot
+   (`the_shares_scale_each_source_and_a_grown_quad_keeps_its_light`, within 20 %); `DOWNSCALE` is tied to the literals in `effect.wgsl`
+   (`bloom::tests::the_emissive_shader_uses_the_same_downscale`); no glow is the old picture bit for bit also with MSAA 4, haze,
+   occlusion, the "bleach" grade and a smoke puff (`no_glow_is_the_old_picture_with_msaa_haze_occlusion_grade_and_smoke`).
 
 **Gap, stated plainly:** inside the reach (about 100 px of a glow at game zoom) the halo is a veil over units and ground and takes the
 dE between them down, as haze does; there, day and overcast have no room at all under the occlusion's mean (budget 0.0; the haze had already
@@ -106,4 +114,4 @@ measured: a frame with a large explosion in view. VRAM 2.76 MB at 1920 x 1080.
 * Sun glints on surfaces do not bloom (there is no threshold; plan verdict). Only glow-class effect instances do.
 * `flames`, `lamps`, `cones` have no caller (11.11q, 11.11r).
 * The Karis average takes about 8 % of the energy of a texel of 0.7 on the first step and more above (knee 4); halos of very bright cores are a little weaker.
-* Day and overcast: no halo room under the occlusion's mean (above).
+* Day and overcast: no halo room under the occlusion's mean without the haze mask (above); with the mask of WP11.11k-2 the budget 0.0002 holds there.

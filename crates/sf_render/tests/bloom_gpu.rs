@@ -860,7 +860,8 @@ fn no_glow_is_the_old_picture_with_msaa_haze_occlusion_grade_and_smoke() {
         r.set_haze_light(LightLook::embedded().preset("day").unwrap().haze);
         r.set_haze(Some(sf_data::haze_look::HazeLook::embedded()))
             .unwrap();
-        r.set_ao(Some(sf_data::ao_look::AoLook::embedded())).unwrap();
+        r.set_ao(Some(sf_data::ao_look::AoLook::embedded()))
+            .unwrap();
         let smoke_look = sf_data::smoke_look::SmokeLook::embedded();
         let book = sf_render::smoke::Flipbook::placeholder(&smoke_look.placeholder);
         r.set_smoke_flipbook(&book, &smoke_look).unwrap();
@@ -876,5 +877,9 @@ fn no_glow_is_the_old_picture_with_msaa_haze_occlusion_grade_and_smoke() {
     let (on, stats) = shot(true);
     assert_eq!(stats.bloom_passes, 0);
     assert!(stats.ao_passes > 0, "the occlusion is recorded");
-    assert!(base.pixels == on.pixels, "{} pixels differ", differing(&base, &on));
+    assert!(
+        base.pixels == on.pixels,
+        "{} pixels differ",
+        differing(&base, &on)
+    );
 }
