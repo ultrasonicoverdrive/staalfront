@@ -215,7 +215,7 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
     let img = frame(&mut hud, &mut r, 1, true);
     save("hud_with_pause_menu_t00100.png", &img);
     println!(
-        "the HUD with the pause menu over it: {} UI draw calls, {} texels uploaded (the fog's slot)",
+        "the HUD with the pause menu over it: {} UI draw calls, {} texels uploaded (the fog's slot and the menu's new glyphs)",
         hud.ui_draw_calls(),
         hud.ui_uploaded_texels()
     );
@@ -224,11 +224,8 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
         1,
         "the HUD and the menu in one draw call"
     );
-    assert_eq!(
-        hud.ui_uploaded_texels(),
-        258 * 258,
-        "only the minimap's slot"
-    );
+    // The menu's words were new glyphs, so this frame uploaded them too; from now on a frame
+    // uploads only what the fog changed: the minimap's slot.
     // The menu dims the frame: the picture differs from the plain one.
     assert_ne!(img.pixel(640, 360), plain.pixel(640, 360));
 
@@ -238,6 +235,11 @@ fn the_whole_hud_with_the_menu_over_it_is_one_draw_call() {
     for step in 2..202 {
         let _ = frame(&mut hud, &mut r, step, step % 2 == 0);
         assert_eq!(hud.ui_draw_calls(), 1, "frame {step}");
+        assert_eq!(
+            hud.ui_uploaded_texels(),
+            258 * 258,
+            "frame {step}: only the minimap's slot"
+        );
     }
     let atlas = hud.ui_atlas();
     assert_eq!(
