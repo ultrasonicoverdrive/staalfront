@@ -800,6 +800,8 @@ enum Round {
     Nothing,
     Unit,
     StaticBox,
+    /// The unit, and a cutout tree card (3 x 3 m, facing the camera) standing on its spot over it.
+    UnitAndTree,
 }
 
 /// The contact shadow of the test unit (the production `shadow::make`).
@@ -823,10 +825,43 @@ fn unit_shadow(map: &Map, at: Vec3) -> sf_render::shadow::ShadowInstance {
     .expect("shadows are on")
 }
 
+/// How the renderer of the island scene is made (WP11.11t step 6): its samples, the occlusion on (the composite's
+/// `fs_both` reads the mask), and whether the samples or the size were changed on a live renderer that had drawn
+/// a picture already (`set_msaa` and `resize` make the mask anew; every pass reading it must see the new one).
+#[derive(Clone, Copy, Debug)]
+struct Setup {
+    msaa: u32,
+    ao: bool,
+    /// Made with one sample, drawn once, then `set_msaa(msaa)`.
+    live_msaa: bool,
+    /// Made at 160 x 120, drawn once, then `resize(SIZE, SIZE)`.
+    resized: bool,
+}
+
+impl Setup {
+    fn plain(msaa: u32) -> Self {
+        Setup {
+            msaa,
+            ao: false,
+            live_msaa: false,
+            resized: false,
+        }
+    }
+}
+
 fn island_scene(msaa: u32, haze: Option<HazeLook>, round: Round) -> (Renderer, Mat4, Map) {
+    island_scene_with(Setup::plain(msaa), haze, round)
+}
+
+fn island_scene_with(setup: Setup, haze: Option<HazeLook>, round: Round) -> (Renderer, Mat4, Map) {
     let map = test_map();
     let (vp, dist) = map_view(&map);
-    let mut r = renderer_of_msaa(SIZE, SIZE, msaa);
+    let (w, h) = if setup.resized {
+        (160, 120)
+    } else {
+        (SIZE, SIZE)
+    };
+    let mut r = renderer_of_msaa(w, h, if setup.live_msaa { 1 } else { setup.msaa });
     r.set_terrain(&map);
     r.set_view_proj(vp);
     // The focus given at half the camera's, so that the whole picture is in a heavy haze (the camera of this map is
@@ -838,7 +873,7 @@ fn island_scene(msaa: u32, haze: Option<HazeLook>, round: Round) -> (Renderer, M
         * Mat4::from_scale(Vec3::new(2.0, 1.2, 1.4));
     match round {
         Round::Nothing => {}
-        Round::Unit => {
+        Round::Unit | Round::UnitAndTree => {
             r.set_instances(
                 MeshKind::Cube,
                 &[sf_render::scene::Instance {
@@ -860,8 +895,24 @@ fn island_scene(msaa: u32, haze: Option<HazeLook>, round: Round) -> (Renderer, M
     if round != Round::StaticBox {
         r.set_scene(&[]);
     }
+    if round == Round::UnitAndTree {
+        put_tree(&mut r, vp, Vec3::new(at.x, map.height_at(at.x, at.z), at.z));
+    }
+    if setup.ao {
+        r.set_ao(Some(AoLook::embedded())).unwrap();
+    }
     if haze.is_some() {
         r.set_haze(haze).unwrap();
+    }
+    if setup.live_msaa || setup.resized {
+        // A picture first, so that every pass has made its bind groups with the old targets.
+        render_checked(&mut r);
+        if setup.resized {
+            r.resize(SIZE, SIZE);
+        }
+        if setup.live_msaa {
+            assert_eq!(r.set_msaa(setup.msaa), setup.msaa, "{setup:?}");
+        }
     }
     (r, vp, map)
 }
@@ -885,13 +936,31 @@ fn island_at(map: &Map, vp: Mat4, points: &[Option<Vec3>], scale: f32) -> Vec<Op
 }
 
 fn island_exact(msaa: u32) {
+    island_exact_with(Setup::plain(msaa));
+}
+
+fn island_exact_with(setup: Setup) {
+    let msaa = setup.msaa;
     let (off, vp, map) = {
-        let (mut r, vp, map) = island_scene(msaa, None, Round::Unit);
+        let (mut r, vp, map) = island_scene_with(setup, None, Round::Unit);
         (render_checked(&mut r), vp, map)
     };
-    let empty_off = render_checked(&mut island_scene(msaa, None, Round::Nothing).0);
-    let on = render_checked(&mut island_scene(msaa, Some(look()), Round::Unit).0);
-    let empty_on = render_checked(&mut island_scene(msaa, Some(look()), Round::Nothing).0);
+    let empty_off = render_checked(&mut island_scene_with(setup, None, Round::Nothing).0);
+    let on = {
+        let mut r = island_scene_with(setup, Some(look()), Round::Unit).0;
+        let img = render_checked(&mut r);
+        let s = r.draw_stats();
+        if setup.ao {
+            // The occlusion's passes ran, so the haze rode on the composite (`fs_both`), not on a pass of its own.
+            assert_eq!(
+                (s.ao_passes, s.haze_passes),
+                (sf_render::ao::PASSES, 0),
+                "{setup:?}"
+            );
+        }
+        img
+    };
+    let empty_on = render_checked(&mut island_scene_with(setup, Some(look()), Round::Nothing).0);
     let points: Vec<Option<Vec3>> = (0..SIZE * SIZE)
         .map(|i| terrain_point(&map, vp, i % SIZE, i / SIZE))
         .collect();
@@ -922,11 +991,11 @@ fn island_exact(msaa: u32) {
             }
         }
     }
-    println!(
-        "MSAA {msaa}: {unit} unit, {flat} flat, {beyond} beyond pixels, {hazed} of them hazed"
-    );
-    save(&format!("haze_island_msaa{msaa}_on.png"), &on);
-    save(&format!("haze_island_msaa{msaa}_off.png"), &off);
+    println!("{setup:?}: {unit} unit, {flat} flat, {beyond} beyond pixels, {hazed} of them hazed");
+    if !setup.ao && !setup.live_msaa && !setup.resized {
+        save(&format!("haze_island_msaa{msaa}_on.png"), &on);
+        save(&format!("haze_island_msaa{msaa}_off.png"), &off);
+    }
     assert!(
         unit > 300 && flat > 300 && beyond > 10_000,
         "{unit} {flat} {beyond}"
@@ -948,6 +1017,146 @@ fn the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit() {
 #[test]
 fn the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit_under_msaa_4() {
     island_exact(4);
+}
+
+/// A cutout card (alpha mode `MASK`, one leaf-green texture, opaque but for its outer corners), loaded like a
+/// tree's GLB and drawn through the cutout pipeline at `at`, 3 x 3 m, turned to face the camera of `vp`.
+fn put_tree(r: &mut Renderer, vp: Mat4, at: Vec3) {
+    use sf_render::glb::writer::{self, Image, Node, Prim, Scene};
+    use sf_render::model::{BUILTIN_MESHES, MeshId};
+    let mut rgba = Vec::new();
+    for y in 0..32_i32 {
+        for x in 0..32_i32 {
+            let corner = (x - 16).abs() + (y - 16).abs() > 28;
+            rgba.extend_from_slice(&[40, 150, 40, if corner { 0 } else { 255 }]);
+        }
+    }
+    let corners = [(-1.0, 0.0), (1.0, 0.0), (1.0, 2.0), (-1.0, 2.0)];
+    let prim = Prim {
+        positions: corners.iter().map(|&(s, t)| [s, t, 0.0]).collect(),
+        normals: vec![[0.0, 0.0, 1.0]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        material: 0,
+        uvs: Some(
+            corners
+                .iter()
+                .map(|&(s, t)| [(s + 1.0) / 2.0, 1.0 - t / 2.0])
+                .collect(),
+        ),
+        ..Prim::default()
+    };
+    let node = |name: &str, children: Vec<usize>, prim: Option<Prim>| Node {
+        name: name.into(),
+        children,
+        prim,
+        ..Node::default()
+    };
+    let scene = Scene {
+        materials: vec![("leaves".into(), [1.0; 3])],
+        nodes: vec![
+            node("tree_LOD0", vec![1], None),
+            node("leaf_LOD0", vec![2], None),
+            node("leaf_mesh_LOD0", vec![], Some(prim)),
+        ],
+        roots: vec![0],
+        version: "2.0".into(),
+        images: vec![Image::Embedded {
+            bytes: sf_render::texture::encode_png(32, 32, &rgba),
+            mime: "image/png".into(),
+        }],
+        base_textures: vec![(0, 0)],
+        masks: vec![(0, Some(0.5))],
+        ..Scene::default()
+    };
+    let model = sf_render::glb::load_glb(
+        &writer::write(&scene),
+        &sf_render::glb::AxisConvention::ENGINE,
+    )
+    .expect("the card loads");
+    assert!(model.levels[0].parts[0].mesh.is_cutout());
+    let set = sf_render::glb::model_set(
+        std::slice::from_ref(&model),
+        &sf_render::glb::DEFAULT_SWITCH_PX,
+    )
+    .expect("one model");
+    r.set_model_meshes(set.extra_meshes());
+    let eye = sf_render::surface::eye_from_view_proj(vp);
+    let yaw = (eye.x - at.x).atan2(eye.z - at.z);
+    let m = Mat4::from_translation(at)
+        * Mat4::from_rotation_y(yaw)
+        * Mat4::from_scale(Vec3::splat(1.5));
+    r.set_mesh_instances(
+        MeshId(BUILTIN_MESHES as u16),
+        &[sf_render::scene::Instance {
+            model: m.to_cols_array_2d(),
+            color: [1.0; 4],
+        }],
+    );
+}
+
+/// WP11.11t step 6 (sweep-259 defect 4): a cutout tree over a unit's island writes the static 0 into the mask, so
+/// it is hazed like a structure, with one sample (`fs_cutout`) and with four (`fs_cutout_a2c`). The tree's pixels
+/// are those that differ, with the haze off, from the picture of the unit alone.
+#[test]
+fn a_tree_over_an_island_is_hazed() {
+    for msaa in [1, 4] {
+        let unit_off = render_checked(&mut island_scene(msaa, None, Round::Unit).0);
+        let (tree_off, tree_on, cutout_calls) = {
+            let off = render_checked(&mut island_scene(msaa, None, Round::UnitAndTree).0);
+            let mut r = island_scene(msaa, Some(look()), Round::UnitAndTree).0;
+            let on = render_checked(&mut r);
+            (off, on, r.draw_stats().cutout_draw_calls)
+        };
+        assert_eq!(cutout_calls, 1, "the card is drawn as a cutout");
+        let (mut tree, mut hazed) = (0, 0);
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                if tree_off.pixel(x, y) != unit_off.pixel(x, y) {
+                    tree += 1;
+                    if tree_on.pixel(x, y) != tree_off.pixel(x, y) {
+                        hazed += 1;
+                    }
+                }
+            }
+        }
+        println!("MSAA {msaa}: {hazed} of {tree} tree pixels hazed");
+        assert!(tree > 300, "MSAA {msaa}: only {tree} tree pixels");
+        assert!(
+            hazed as f32 > 0.95 * tree as f32,
+            "MSAA {msaa}: the tree keeps the island's clear: {hazed} of {tree} hazed"
+        );
+    }
+}
+
+/// WP11.11t step 6: the island holds with the occlusion on (the haze rides on the composite's `fs_both`), with
+/// one sample and with four.
+#[test]
+fn the_island_holds_under_the_occlusion() {
+    for msaa in [1, 4] {
+        island_exact_with(Setup {
+            ao: true,
+            ..Setup::plain(msaa)
+        });
+    }
+}
+
+/// WP11.11t step 6: the island holds after `set_msaa(4)` and after `resize` on a renderer that had drawn a picture
+/// already, with and without the occlusion (a pass that kept a view of the old mask would read a dead texture or
+/// the wrong size).
+#[test]
+fn the_island_holds_after_set_msaa_and_resize_on_a_live_renderer() {
+    for ao in [false, true] {
+        island_exact_with(Setup {
+            ao,
+            live_msaa: true,
+            ..Setup::plain(4)
+        });
+        island_exact_with(Setup {
+            ao,
+            resized: true,
+            ..Setup::plain(1)
+        });
+    }
 }
 
 /// A static mesh (a structure) on an island is hazed: it writes 0 into the mask; the ground round it stays clear.
