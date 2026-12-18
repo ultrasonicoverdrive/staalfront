@@ -300,3 +300,9 @@ sf_model_gen	vehicle_kit	fast	-	-
 sf_model_gen	vehicles	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	wheeled	fast	-	-
 sf_fx_gen	fx	fast	-	-
+sf_model_gen	structures_center	long	pin	ran >= 20 s locally (WP11.12l-4, 18-12-2026; no CI timing yet); pins what the generator writes
+sf_model_gen	structures_cloth	fast	-	-
+sf_model_gen	structures_l3	long	pin	ran >= 20 s locally (WP11.12l-4, 18-12-2026; no CI timing yet); pins what the generator writes
+sf_model_gen	structures_l4	long	pin	ran >= 20 s locally (WP11.12l-4, 18-12-2026; no CI timing yet); pins what the generator writes
+sf_model_gen	structures_v6	fast	-	-
+sf_render	structure_upload	gpu	-	-
