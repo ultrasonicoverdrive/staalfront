@@ -1,11 +1,11 @@
 //! What the ground dust costs the GPU (WP11.11p fix round, a measurement, not a test that can fail): the scene
 //! pass of a 1920 x 1080 picture at the game's nearest zoom (MSAA 4, as shipped) over level ground, with and
-//! without the dust of a column, alternating, four pairs of 120 frames each (the renderer's own timestamps,
-//! [`Renderer::enable_gpu_timing`]). Two cases (look-v2 plan section 6: 0.1 ms typical, 0.5 ms worst):
+//! without the dust of a column, alternating, six pairs: the GPU frame time (median of 400 frames, the renderer's
+//! own timestamps, [`Renderer::enable_gpu_timing`]) and the wall-clock time of a frame drawn and read back. Cases (look-v2 plan section 6: 0.1 ms typical, 0.5 ms worst):
 //!
 //! * **worst**: 40 tracked vehicles at full speed on loose earth (`ore`, amount 1, the biggest and longest-lived
 //!   puff), all on the screen: the dust fills its 40 % of the pool (1,638 discs).
-//! * **typical**: 20 tracked vehicles at full speed on the road (amount 0.7).
+//! * **typical**: 20 tracked vehicles at full speed on the road (amount 0.7), at zoom 0.12 and at the nearest zoom.
 //!
 //! The dust is made by the pool the game uses (`ParticlePool::spawn_ground`, `update`, `emit_ground`) with the
 //! shipped numbers of `effects.ron`; the sources are laid out here (the game's `FxPlayer::dust_trails` lives in
@@ -23,9 +23,9 @@ use sf_render::{EffectInstance, EmitView, GpuOptions, ParticlePool, Renderer};
 
 const W: u32 = 1920;
 const H: u32 = 1080;
-const FRAMES: usize = 120;
-const WARM_UP: usize = 20;
-const PAIRS: usize = 4;
+const FRAMES: usize = 400;
+const WARM_UP: usize = 60;
+const PAIRS: usize = 6;
 
 /// The test map, every height 0.
 fn flat_map() -> Map {
@@ -105,19 +105,29 @@ fn column_dust(
         pool.update(dt);
     }
     let mut discs = Vec::new();
-    pool.emit_ground(view, d.max_px, [1.0; 3], &mut discs);
+    let limits = sf_render::effects::GroundDustLimits {
+        max_px: d.max_px,
+        max_fill_screens: if std::env::var_os("SF_DUST_NO_FILL_BUDGET").is_some() {
+            16.0
+        } else {
+            d.max_fill_screens
+        },
+    };
+    pool.emit_ground(view, limits, [1.0; 3], &mut discs);
     (discs, pool.ground_len())
 }
 
-/// Mean scene-pass ms of the frames after the warm-up.
-fn scene_ms(r: &mut Renderer) -> f64 {
-    let mut scene = Vec::new();
+/// The GPU frame ms (median of the frames after the warm-up, the renderer's timestamps) and the wall-clock ms of
+/// one frame drawn and read back (`render_to_image`, the mean of `FRAMES / 10`: the read-back waits for the GPU,
+/// so it sees the whole frame whatever the timestamps catch).
+fn frame_ms(r: &mut Renderer) -> (f64, f64) {
+    let mut gpu = Vec::new();
     for i in 0..(FRAMES + WARM_UP) {
         r.set_gpu_frame_tag(i as u64);
         r.render().unwrap();
         for (tag, t) in r.take_gpu_pass_times() {
             if tag as usize >= WARM_UP {
-                scene.push(t.scene_ms);
+                gpu.push(t.frame_ms);
             }
         }
     }
@@ -125,11 +135,24 @@ fn scene_ms(r: &mut Renderer) -> f64 {
         r.render().unwrap();
         for (tag, t) in r.take_gpu_pass_times() {
             if tag as usize >= WARM_UP {
-                scene.push(t.scene_ms);
+                gpu.push(t.frame_ms);
             }
         }
     }
-    scene.iter().sum::<f64>() / scene.len().max(1) as f64
+    gpu.sort_by(f64::total_cmp);
+    let n = FRAMES / 10;
+    r.render_to_image().unwrap();
+    // A measurement that asserts nothing (the test is ignored and run by hand), so a wall clock is fine here.
+    let start = std::time::Instant::now();
+    for _ in 0..n {
+        r.render_to_image().unwrap();
+    }
+    let wall = std::time::Instant::now()
+        .duration_since(start)
+        .as_secs_f64()
+        * 1000.0
+        / n as f64;
+    (gpu[gpu.len() / 2], wall)
 }
 
 #[test]
@@ -147,31 +170,34 @@ fn what_the_ground_dust_costs() {
     r.set_msaa(4);
     let map = flat_map();
     r.set_terrain(&map);
-    let cfg = sf_render::CameraConfig {
-        map_size: sf_render::camera::DVec2::new(f64::from(map.width()), f64::from(map.height())),
-        ..sf_render::CameraConfig::default()
-    };
-    let mut c = sf_render::Camera::new(cfg, W, H);
-    c.set_zoom(0.0);
-    c.set_focus(sf_render::camera::DVec2::new(32.0, 32.0));
-    let vp = c.view_proj();
-    r.set_view_proj(vp);
-    let effects = Effects::embedded();
-    let view = EmitView {
-        view_proj: vp,
-        focal_px: 0.5 * H as f32 / (0.5 * sf_render::CameraConfig::default().fov_y as f32).tan(),
-        viewport: [W as f32, H as f32],
-        model_weight: 1.0,
-        icon_px: 24.0,
-        limits: &effects.limits,
-    };
-    let centre = Vec3::new(32.0, 0.0, 32.0);
-    let eye = sf_render::surface::eye_from_view_proj(vp);
-    let sin_pitch = (eye.y - centre.y) / (eye - centre).length();
-    println!(
-        "{W}x{H}, MSAA 4, zoom 0, {FRAMES} frames after {WARM_UP} warm-up, scene pass ms, off/on alternating"
+    // The game's camera (`camera.ron`: 12 m at the nearest zoom, pitch 45 degrees there, fov 45 degrees).
+    let cfg = sf_render::zoom::CameraSettings::embedded().camera_config(
+        sf_render::camera::DVec2::new(f64::from(map.width()), f64::from(map.height())),
     );
-    for (name, terrain, vehicles) in [("worst", "ore", 40), ("typical", "road", 20)] {
+    let fov_y = cfg.fov_y as f32;
+    let effects = Effects::embedded();
+    let centre = Vec3::new(32.0, 0.0, 32.0);
+    println!("{W}x{H}, MSAA 4, {FRAMES} frames after {WARM_UP} warm-up, off/on alternating");
+    for (name, terrain, vehicles, zoom) in [
+        ("worst", "ore", 40, 0.0),
+        ("typical", "road", 20, 0.12),
+        ("typical at the nearest zoom", "road", 20, 0.0),
+    ] {
+        let mut c = sf_render::Camera::new(cfg, W, H);
+        c.set_zoom(zoom);
+        c.set_focus(sf_render::camera::DVec2::new(32.0, 32.0));
+        let vp = c.view_proj();
+        r.set_view_proj(vp);
+        let view = EmitView {
+            view_proj: vp,
+            focal_px: 0.5 * H as f32 / (0.5 * fov_y).tan(),
+            viewport: [W as f32, H as f32],
+            model_weight: 1.0,
+            icon_px: 24.0,
+            limits: &effects.limits,
+        };
+        let eye = sf_render::surface::eye_from_view_proj(vp);
+        let sin_pitch = (eye.y - centre.y) / (eye - centre).length();
         let (discs, alive) = column_dust(terrain, vehicles, centre, &view);
         // The screen area of the discs (an ellipse of the disc's width times the sine of the pitch).
         let area: f64 = discs
@@ -183,23 +209,59 @@ fn what_the_ground_dust_costs() {
             })
             .sum();
         println!(
-            "{name}: {vehicles} vehicles on {terrain}, {alive} discs alive, {} drawn, {:.1} screens of disc area",
+            "{name}: {vehicles} vehicles on {terrain}, zoom {zoom}, {alive} discs alive, {} drawn, {:.1} screens of disc area",
             discs.len(),
             area / f64::from(W * H)
         );
+        // The dust is in the picture: the share of the pixels it changes.
+        r.set_ground_effects(&[]);
+        let bare = r.render_to_image().unwrap();
+        r.set_ground_effects(&discs);
+        let dusty = r.render_to_image().unwrap();
+        let changed = bare
+            .pixels
+            .chunks_exact(4)
+            .zip(dusty.pixels.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        println!(
+            "  the dust changes {:.1} % of the pixels",
+            100.0 * changed as f64 / f64::from(W * H)
+        );
+        if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            sf_render::image::write_png(
+                &dir.join(format!("dust_cost_{}.png", name.replace(' ', "_"))),
+                &dusty,
+            )
+            .unwrap();
+        }
         let (mut off, mut on) = (Vec::new(), Vec::new());
         for _ in 0..PAIRS {
             r.set_ground_effects(&[]);
-            off.push(scene_ms(&mut r));
+            off.push(frame_ms(&mut r));
             r.set_ground_effects(&discs);
-            on.push(scene_ms(&mut r));
+            on.push(frame_ms(&mut r));
         }
-        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        let mean = |v: &[(f64, f64)], k: usize| {
+            v.iter()
+                .map(|t| if k == 0 { t.0 } else { t.1 })
+                .sum::<f64>()
+                / v.len() as f64
+        };
+        let show = |v: &[(f64, f64)]| {
+            v.iter()
+                .map(|t| format!("{:.3}/{:.2}", t.0, t.1))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
         println!(
-            "  off {:?}\n  on  {:?}\n  on - off {:.3} ms",
-            off.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>(),
-            on.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>(),
-            mean(&on) - mean(&off)
+            "  gpu/wall off {}\n  gpu/wall on  {}\n  on - off: gpu {:.3} ms, wall {:.3} ms",
+            show(&off),
+            show(&on),
+            mean(&on, 0) - mean(&off, 0),
+            mean(&on, 1) - mean(&off, 1)
         );
     }
 }

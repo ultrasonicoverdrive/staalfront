@@ -285,6 +285,10 @@ pub struct Dust {
     /// A disc of dust is drawn at most this many pixels across, 16 to 512: the dust's own bound on the pixels
     /// it fills at a close zoom (the other particles keep `limits.max_px`).
     pub max_px: f32,
+    /// The discs of one frame cover at most this many screens (summed disc area over the viewport's), 0.1 to
+    /// 16: the dust's bound on what it costs the GPU (WP11.11p fix round). The newest discs are kept, the
+    /// oldest (the faintest) go first.
+    pub max_fill_screens: f32,
     /// A vehicle outside the screen by more than this share of its width or height is skipped, 0 to 2.
     pub cull_margin: f32,
     /// A snapshot that has stood on one tick for longer than this many seconds of frames (a paused game)
@@ -655,6 +659,7 @@ impl Effects {
             );
         }
         in_range("dust.max_px", d.max_px, 16.0, 512.0)?;
+        in_range("dust.max_fill_screens", d.max_fill_screens, 0.1, 16.0)?;
         in_range("dust.cull_margin", d.cull_margin, 0.0, 2.0)?;
         in_range("dust.still_after_s", d.still_after_s, 0.05, 5.0)?;
         for (class, f) in &d.classes {
@@ -1124,6 +1129,7 @@ mod tests {
             (96, 40, 0.3, 0.3)
         );
         assert_eq!(d.max_px, 320.0);
+        assert_eq!(d.max_fill_screens, 1.0);
         assert_eq!(
             (d.bench_crowd.class.as_str(), d.bench_crowd.length_m),
             ("tracked", 4.8)
@@ -1185,6 +1191,14 @@ mod tests {
         assert!(refused("max_sources: 96", "max_sources: 0").contains("dust.max_sources"));
         assert!(refused("pool_percent: 40", "pool_percent: 80").contains("dust.pool_percent"));
         assert!(refused("max_px: 320.0", "max_px: 4.0").contains("dust.max_px"));
+        assert!(
+            refused("max_fill_screens: 1.0", "max_fill_screens: 0.05")
+                .contains("dust.max_fill_screens")
+        );
+        assert!(
+            refused("max_fill_screens: 1.0", "max_fill_screens: 17.0")
+                .contains("dust.max_fill_screens")
+        );
         assert!(
             refused("\"road\":   (amount: 0.70", "\"road\":   (amount: 3.00")
                 .contains("dust.by_terrain.road.amount")

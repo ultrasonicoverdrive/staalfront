@@ -25,7 +25,8 @@ use sf_data::units::UnitDefs;
 use sf_math::render_bridge::{METRES_PER_CELL, cells_to_metres, vec2_cells_to_metres};
 use sf_render::Ground;
 use sf_render::effects::{
-    Burst, BurstDef, EffectInstance, EmitView, ParticlePool, ZoomBand, tracer_dots,
+    Burst, BurstDef, EffectInstance, EmitView, GroundDustLimits, ParticlePool, ZoomBand,
+    tracer_dots,
 };
 use sf_render::smoke::SmokeInstance;
 use sf_sim::ProjectileKind;
@@ -587,7 +588,10 @@ impl FxPlayer {
         // The ground dust (WP11.11p): its own list, drawn before the models. Empty while no dust was made.
         self.pool.emit_ground(
             &view,
-            self.tables.effects.dust.max_px,
+            GroundDustLimits {
+                max_px: self.tables.effects.dust.max_px,
+                max_fill_screens: self.tables.effects.dust.max_fill_screens,
+            },
             self.dust_light,
             &mut self.ground,
         );

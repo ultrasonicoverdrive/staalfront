@@ -184,6 +184,8 @@
         max_sources: 96,
         pool_percent: 40,
         max_px: 320.0,
+        // The discs of a frame cover at most this many screens of area together; the oldest go first.
+        max_fill_screens: 1.0,
         cull_margin: 0.3,
         still_after_s: 0.3,
         classes: { "tracked": 1.0, "wheeled": 0.9, "hover": 0.4 },

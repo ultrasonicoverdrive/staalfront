@@ -68,7 +68,11 @@ pub fn cloud(
     pool.emit_soft(&view, &look, 16, &mut rest, &mut soft);
     assert!(rest.is_empty() && soft.is_empty(), "nor in the smoke pass");
     let mut discs = Vec::new();
-    pool.emit_ground(&view, max_px, [1.0; 3], &mut discs);
+    let limits = sf_render::effects::GroundDustLimits {
+        max_px,
+        max_fill_screens: 16.0,
+    };
+    pool.emit_ground(&view, limits, [1.0; 3], &mut discs);
     assert_eq!(discs.len(), count as usize, "every disc is in view");
     discs
 }

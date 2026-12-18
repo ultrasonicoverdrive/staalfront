@@ -55,6 +55,14 @@ pub struct EffectInstance {
     pub color: [f32; 4],
 }
 
+/// The ground dust's own bounds on what it fills (`effects.ron` `dust`): a disc at most `max_px` across, all
+/// discs of a frame together at most `max_fill_screens` screens of area.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundDustLimits {
+    pub max_px: f32,
+    pub max_fill_screens: f32,
+}
+
 /// How close the camera is, for the density and the fade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ZoomBand {
@@ -390,32 +398,43 @@ impl ParticlePool {
     /// (`effects.ron` `dust.max_px`, the dust's own fill bound; the other particles keep `limits.max_px`); its
     /// colour is the particle's times `light`, the light a level ground gets
     /// ([`crate::scene::Lighting::lit`] of straight up), because the effects pipeline does not light. The alpha
-    /// follows the smoke's curve and the zoom weight. Returns how many.
+    /// follows the smoke's curve and the zoom weight. The discs together cover at most
+    /// `limits.max_fill_screens` screens (the area of each counted as a round disc of its width at its middle,
+    /// an upper bound of its ellipse): taken from the newest back, so the oldest (the faintest) go first; the
+    /// list is oldest first all the same. Returns how many.
     pub fn emit_ground(
         &self,
         view: &EmitView<'_>,
-        max_px: f32,
+        limits: GroundDustLimits,
         light: [f32; 3],
         out: &mut Vec<EffectInstance>,
     ) -> usize {
         out.clear();
-        for p in &self.ground {
+        let max_px = limits.max_px;
+        let budget = limits.max_fill_screens * view.viewport[0] * view.viewport[1];
+        let mut filled = 0.0_f32;
+        for p in self.ground.iter().rev() {
             let t = (p.age / p.life).clamp(0.0, 1.0);
             let alpha =
                 p.alpha * (t * view.limits.smoke_fade_in).min(1.0) * (1.0 - t) * view.model_weight;
             if alpha <= 0.0 {
                 continue;
             }
-            let Some(metres) = view.ground_metres(p.pos, p.size_m + p.growth * p.age, max_px)
+            let Some((metres, px)) = view.ground_metres(p.pos, p.size_m + p.growth * p.age, max_px)
             else {
                 continue;
             };
+            filled += std::f32::consts::FRAC_PI_4 * px * px;
+            if filled > budget {
+                break;
+            }
             let mut i = instance(p.pos, metres, p.colour, alpha, false);
             i.color[0] *= light[0];
             i.color[1] *= light[1];
             i.color[2] *= light[2];
             out.push(i);
         }
+        out.reverse();
         out.len()
     }
 
@@ -567,10 +586,11 @@ impl EmitView<'_> {
         })
     }
 
-    /// The diameter in metres of a disc of ground dust `size_m` across at `pos`: its own size, but at least
+    /// The diameter in metres (and in pixels at its middle) of a disc of ground dust `size_m` across at `pos`:
+    /// its own size, but at least
     /// `limits.min_px` and at most `max_px` across on the screen (measured at its middle); `None` when it is
     /// behind the camera or entirely off the screen.
-    fn ground_metres(&self, pos: [f32; 3], size_m: f32, max_px: f32) -> Option<f32> {
+    fn ground_metres(&self, pos: [f32; 3], size_m: f32, max_px: f32) -> Option<(f32, f32)> {
         let clip = self.view_proj * Vec3::from(pos).extend(1.0);
         if clip.w <= 0.01 {
             return None;
@@ -582,7 +602,7 @@ impl EmitView<'_> {
             return None;
         }
         // Back to metres: the disc is laid on the ground by `vs_ground`, at the clamped size across.
-        Some(px * clip.w / self.focal_px)
+        Some((px * clip.w / self.focal_px, px))
     }
 
     /// The size in pixels of something `size_m` across at `pos`, clamped to the limits and to `cap`; `None`
@@ -677,6 +697,14 @@ mod tests {
             glow: false,
             alpha: 0.5,
             ..glow()
+        }
+    }
+
+    /// The ground dust's limits with a disc cap of `max_px` and a fill budget that does not bind.
+    fn ground(max_px: f32) -> GroundDustLimits {
+        GroundDustLimits {
+            max_px,
+            max_fill_screens: 16.0,
         }
     }
 
@@ -881,6 +909,50 @@ mod tests {
         assert_eq!((pool.len(), pool.ground_len()), (2 * dust, dust - 1));
     }
 
+    /// The discs of a frame cover at most `max_fill_screens` screens together (WP11.11p fix round, the dust's
+    /// bound on its GPU cost): the newest are kept, the oldest go, and the list stays oldest first.
+    #[test]
+    fn the_ground_dust_keeps_to_its_fill_budget_and_drops_the_oldest() {
+        let l = limits();
+        let v = view(&l, 1.0);
+        let mut pool = ParticlePool::new(&l);
+        // 40 discs of 2 m at depth 10, 0.25 m apart along x: each about 120 px across.
+        for i in 0..40 {
+            pool.spawn_ground(
+                &Burst {
+                    position: [-5.0 + 0.25 * i as f32, 0.0, 10.0],
+                    ..burst(
+                        1,
+                        BurstDef {
+                            size_m: 2.0,
+                            ..smoke()
+                        },
+                    )
+                },
+                [0.0; 3],
+            );
+        }
+        pool.update(0.25);
+        let mut all = Vec::new();
+        assert_eq!(pool.emit_ground(&v, ground(320.0), [1.0; 3], &mut all), 40);
+        let px = 2.0 * v.focal_px / 10.0;
+        let screens = 40.0 * std::f32::consts::FRAC_PI_4 * px * px / (960.0 * 540.0);
+        assert!(screens > 0.5, "the unbounded discs fill {screens} screens");
+        let budget = GroundDustLimits {
+            max_px: 320.0,
+            max_fill_screens: 0.25,
+        };
+        let mut kept = Vec::new();
+        let n = pool.emit_ground(&v, budget, [1.0; 3], &mut kept);
+        let expect = (0.25 * 960.0 * 540.0 / (std::f32::consts::FRAC_PI_4 * px * px)) as usize;
+        assert!(
+            n > 0 && n.abs_diff(expect) <= 1,
+            "{n} discs kept, {expect} fit"
+        );
+        // The newest, oldest first: the last `n` of the full list.
+        assert_eq!(kept.as_slice(), &all[40 - n..]);
+    }
+
     /// The ground dust is in neither of the other draws, its discs carry the smoke's alpha curve and a blend
     /// alpha above 0, the light multiplies the colour, the push is added to the velocity, and a disc is at most
     /// the cap it is given across (not `limits.max_px`).
@@ -903,7 +975,7 @@ mod tests {
         assert_eq!(pool.emit_soft(&v, &look, 16, &mut out, &mut smoke_out), 0);
         assert!(out.is_empty());
         let mut discs = Vec::new();
-        assert_eq!(pool.emit_ground(&v, 500.0, [1.0; 3], &mut discs), 1);
+        assert_eq!(pool.emit_ground(&v, ground(500.0), [1.0; 3], &mut discs), 1);
         // Half its life: alpha 0.5 * min(0.5 * fade_in, 1) * 0.5.
         let alpha = 0.5 * (0.5 * l.smoke_fade_in).min(1.0) * 0.5;
         let c = srgb_to_linear(188);
@@ -915,7 +987,7 @@ mod tests {
         let px = 4.0 * v.focal_px / 10.0;
         assert!(px > l.max_px);
         assert!((d.size_px - 4.0).abs() < 1e-4, "{} m", d.size_px);
-        pool.emit_ground(&v, 100.0, [0.5, 0.25, 1.0], &mut discs);
+        pool.emit_ground(&v, ground(100.0), [0.5, 0.25, 1.0], &mut discs);
         assert!(
             (discs[0].size_px - 100.0 * 10.0 / v.focal_px).abs() < 1e-4,
             "the dust's own cap, 100 px at depth 10: {} m",
@@ -929,7 +1001,7 @@ mod tests {
         );
         // The zoom weight fades it; strategic zoom (0) draws none.
         assert_eq!(
-            pool.emit_ground(&view(&l, 0.0), 100.0, [1.0; 3], &mut discs),
+            pool.emit_ground(&view(&l, 0.0), ground(100.0), [1.0; 3], &mut discs),
             0
         );
         pool.update(1.0);

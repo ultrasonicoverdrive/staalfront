@@ -197,6 +197,29 @@ made about 3900 puffs and counted about 3.8 million vehicle-frames over `max_sou
 work. The flight is mostly at middle and strategic zoom; a close view of 96 sources on loose earth (the pool's 40 % of dust, 1638 discs
 in one more draw call) was not benchmarked. These are relative timings on one laptop, not the fps requirement of PLAN section 13.
 
+### The close views against the budget (fix round of 18-12-2026)
+
+The plan's budget (look-v2 section 6) is 0.1 ms typical and 0.5 ms worst. The crowd flight above measures neither, so a measurement of
+its own: `sf_render gpu::dust_cost` (ignored, run by hand: `cargo test --release -p sf_render --test gpu -- dust_cost --ignored
+--nocapture`). 1920 x 1080, MSAA 4, the game's camera (`camera.ron`), level ground; the dust of a column made by the game's pool calls
+with the shipped numbers (two sources a vehicle at full speed, the pool's 40 % kept), drawn and not drawn, six alternating pairs; GPU
+frame time = median of 400 frames by the renderer's timestamps. GTX 1650, DX12; no other build ran on the laptop during the runs (no
+`rustc` process before or after).
+
+| case | discs alive | without a fill budget: drawn, screens of disc area, GPU on - off | with `max_fill_screens` 1.0 (shipped): drawn, screens, GPU on - off |
+|---|---|---|---|
+| worst: 40 tracked vehicles on loose earth (`ore`), zoom 0 | 1639 | 852, 18.9, **1.25 ms** | 75, 0.7, **0.049 ms** |
+| typical: 20 on the road, zoom 0.12 | 1000 | 669, 8.7, **0.77 ms** | 133, 0.7, **0.086 ms** |
+| 20 on the road, zoom 0 | 1000 | 488, 8.2, **0.46 ms** | 87, 0.7, **0.058 ms** |
+
+(Screens of disc area: the ellipses each disc covers, summed, over the screen's area; the budget counts a disc as round, an upper
+bound, so 1.0 of budget is about 0.7 of ellipse.) Without a bound the dust was over both budgets: it is a fill cost of about 0.07 to
+0.09 ms a screen of discs at this resolution, and a column's discs overlap many deep. So `dust.max_fill_screens` (new, 0.1 to 16,
+shipped 1.0): `emit_ground` takes the discs from the newest back and stops when their summed area passes the budget, so the oldest (the
+faintest, the largest) go first (`effects::tests::the_ground_dust_keeps_to_its_fill_budget_and_drops_the_oldest`; mutation: the budget
+ignored fails it). The price is a shorter visible trail at a close zoom when many vehicles move at once; see the pictures. The wall-clock
+times of a frame drawn and read back are printed too, but they vary by more than the dust costs (5.7 to 9.2 ms).
+
 ## Pictures
 
 `docs/screenshots/wp11.11p/` (the game itself, `sf_game --match ... --replay ... --shots`, GTX 1650; the tick is in the file name and
