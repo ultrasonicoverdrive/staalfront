@@ -225,7 +225,7 @@ struct BenchRun {
     gpu_enabled: bool,
     /// GPU milliseconds of the scene pass and the grade pass of every measured frame (WP11.11a),
     /// printed at the end; the report file has the frame total only.
-    passes: Vec<(f64, f64, f64, f64)>,
+    passes: Vec<(f64, f64, f64, f64, f64)>,
     /// For every entry of `passes`, the ground decal instances that frame drew (WP11.11e).
     pass_decals: Vec<u32>,
     /// The decal instances drawn by each frame, by the frame number the GPU timer reports it under.
@@ -1287,6 +1287,7 @@ impl Runner {
         ) && let Some(renderer) = &mut self.renderer
         {
             renderer.set_lighting(self.light.lighting());
+            renderer.set_haze_light(self.light.haze_colours());
             renderer.set_grade(*self.grade.params());
         }
         // The sun shadow follows the light's preset (WP11.11c).
@@ -2806,6 +2807,7 @@ impl Runner {
             }
             if light_changed {
                 renderer.set_lighting(self.light.lighting());
+                renderer.set_haze_light(self.light.haze_colours());
             }
             if light_changed || shadows_switched {
                 renderer.set_sun_shadow(sun_shadow);
@@ -3392,7 +3394,7 @@ impl Runner {
             .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
         {
             run.passes
-                .push((p.scene_ms, p.post_ms, p.shadow_ms, p.ao_ms));
+                .push((p.scene_ms, p.post_ms, p.shadow_ms, p.ao_ms, p.composite_ms));
             run.pass_decals
                 .push(run.decals_by_frame.remove(n).unwrap_or(0));
             run.pass_smoke
@@ -3600,16 +3602,21 @@ impl Runner {
         if let Some(run) = &self.bench
             && !run.passes.is_empty()
         {
-            let stat = |pick: fn(&(f64, f64, f64, f64)) -> f64| {
+            let stat = |pick: fn(&(f64, f64, f64, f64, f64)) -> f64| {
                 let mut v: Vec<f64> = run.passes.iter().map(pick).collect();
                 v.sort_by(f64::total_cmp);
                 let mean = v.iter().sum::<f64>() / v.len() as f64;
                 (mean, v[((v.len() - 1) as f64 * 0.99) as usize])
             };
-            let (scene, post, shadow, ao) =
-                (stat(|p| p.0), stat(|p| p.1), stat(|p| p.2), stat(|p| p.3));
+            let (scene, post, shadow, ao, composite) = (
+                stat(|p| p.0),
+                stat(|p| p.1),
+                stat(|p| p.2),
+                stat(|p| p.3),
+                stat(|p| p.4),
+            );
             println!(
-                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms, ao mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {}, surface {}, ao {})",
+                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms, ao mean {:.3} p99 {:.3} ms (of which the composite pass mean {:.3} p99 {:.3} ms) (grade preset {}, sun shadows {}, msaa {}, surface {}, ao {}, haze {})",
                 run.passes.len(),
                 shadow.0,
                 shadow.1,
@@ -3619,11 +3626,14 @@ impl Runner {
                 post.1,
                 ao.0,
                 ao.1,
+                composite.0,
+                composite.1,
                 self.grade.name(),
                 if self.sun_shadows { "on" } else { "off" },
                 self.msaa,
                 if self.options.surface { "on" } else { "off" },
-                if self.options.ao { "on" } else { "off" }
+                if self.options.ao { "on" } else { "off" },
+                if self.options.haze { "on" } else { "off" }
             );
         }
         if let Some(run) = &self.bench
@@ -3781,6 +3791,14 @@ impl App for Runner {
                     eprintln!("sf_game: ambient occlusion: {e}; drawing without it");
                 }
                 renderer.set_ao_debug(self.options.ao_debug);
+                // The distance haze (WP11.11k): `--haze off` or `enabled: false` in `haze_look.ron` keeps it out.
+                let haze = sf_data::haze_look::HazeLook::embedded();
+                if self.options.haze
+                    && haze.enabled
+                    && let Err(e) = renderer.set_haze(Some(haze))
+                {
+                    eprintln!("sf_game: distance haze: {e}; drawing without it");
+                }
                 // The icon pictures, once.
                 renderer.set_icon_atlas(&self.icons);
                 self.apply_terrain_photo(&mut renderer);
@@ -3800,6 +3818,7 @@ impl App for Runner {
                 renderer.set_scene(&self.scene_markers());
                 renderer.set_grade(*self.grade.params());
                 renderer.set_lighting(self.light.lighting());
+                renderer.set_haze_light(self.light.haze_colours());
                 renderer.set_sun_shadow(self.sun_shadow());
                 self.msaa = renderer.set_msaa(self.msaa);
                 self.grade
@@ -3971,6 +3990,8 @@ impl App for Runner {
             let view_proj = self.camera.view_proj();
             if let Some(renderer) = &mut self.renderer {
                 renderer.set_view_proj(view_proj);
+                // The haze is measured in focus distances: the eye to the point the camera looks at.
+                renderer.set_focus_distance(Some(self.camera.distance() as f32));
             }
             // The cursor, unless the UI, an F1 panel or a menu has it.
             let blocked = self.hud.pointer_over_ui() || self.debug.pointer_over_panel();

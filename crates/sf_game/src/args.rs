@@ -133,6 +133,9 @@ pub struct Options {
     pub ao: bool,
     /// `--ao-debug`: draw the occlusion alone, as grey, instead of blending it into the picture (looking, tuning).
     pub ao_debug: bool,
+    /// `--haze on|off`: the distance haze (WP11.11k), on unless `off` is given (`haze_look.ron`, `enabled`, is the
+    /// switch of the file); off draws the picture of before, bit for bit.
+    pub haze: bool,
     /// `--gear on|off`: the running gear of vehicles whose models carry gear data (WP11.11o), on
     /// unless `off` is given (`vehicle_look.ron`, `gear.enabled`, is the switch of the file).
     pub gear: bool,
@@ -273,6 +276,7 @@ impl Options {
             surface: true,
             ao: true,
             ao_debug: false,
+            haze: true,
             gear: true,
             decals: true,
             decals_full: false,
@@ -489,6 +493,12 @@ impl Options {
                     Some(v) => o
                         .warnings
                         .push(format!("--shadows {v}: expected on or off")),
+                    None => {}
+                },
+                "--haze" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.haze = true,
+                    Some("off") => o.haze = false,
+                    Some(v) => o.warnings.push(format!("--haze {v}: expected on or off")),
                     None => {}
                 },
                 "--ao-debug" => o.ao_debug = true,
@@ -758,6 +768,15 @@ mod tests {
         assert!(parse(Preset::Game, "--ao on").ao);
         let o = parse(Preset::Game, "--ao maybe");
         assert!(o.ao && o.warnings.iter().any(|w| w.contains("--ao")));
+    }
+
+    #[test]
+    fn the_distance_haze_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").haze);
+        assert!(!parse(Preset::Game, "--haze off").haze);
+        assert!(parse(Preset::Game, "--haze on").haze);
+        let o = parse(Preset::Game, "--haze maybe");
+        assert!(o.haze && o.warnings.iter().any(|w| w.contains("--haze")));
     }
 
     #[test]

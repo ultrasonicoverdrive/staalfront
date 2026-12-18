@@ -227,3 +227,59 @@ fn sun_shadow_numbers_out_of_range_are_refused() {
     let e = bad("softness: 3.0", "softness: 0.25");
     assert!(e.contains("overcast") && e.contains("softness"), "{e}");
 }
+
+#[test]
+fn the_shipped_haze_colours_are_pinned_and_range_checked() {
+    let look = LightLook::embedded();
+    let h = |n: &str| look.preset(n).unwrap().haze;
+    assert_eq!(
+        h("neutral"),
+        HazeColours {
+            colour: [0.12, 0.14, 0.18],
+            sun_tint: [0.20, 0.18, 0.15]
+        }
+    );
+    assert_eq!(
+        h("day"),
+        HazeColours {
+            colour: [0.12, 0.14, 0.18],
+            sun_tint: [0.16, 0.14, 0.12]
+        }
+    );
+    assert_eq!(
+        h("overcast"),
+        HazeColours {
+            colour: [0.14, 0.15, 0.17],
+            sun_tint: [0.17, 0.17, 0.17]
+        }
+    );
+    assert_eq!(
+        h("dusk"),
+        HazeColours {
+            colour: [0.09, 0.09, 0.13],
+            sun_tint: [0.22, 0.13, 0.08]
+        }
+    );
+    let good = EMBEDDED_LIGHT_LOOK;
+    for (from, to, words) in [
+        (
+            "haze: (colour: (0.12, 0.14, 0.18), sun_tint: (0.16",
+            "haze: (colour: (0.12, 2.5, 0.18), sun_tint: (0.16",
+            "haze.colour[1]",
+        ),
+        (
+            "sun_tint: (0.22, 0.13, 0.08)",
+            "sun_tint: (0.22, 0.13, -0.2)",
+            "haze.sun_tint[2]",
+        ),
+    ] {
+        assert!(good.contains(from), "{from}");
+        let e = LightLook::parse(&good.replacen(from, to, 1)).unwrap_err();
+        assert!(e.contains("preset \"") && e.contains(words), "{e}");
+    }
+    // A preset without the haze is refused (the field is not optional).
+    assert!(
+        LightLook::parse(&good.replacen("haze: (colour: (0.09", "hazy: (colour: (0.09", 1))
+            .is_err()
+    );
+}

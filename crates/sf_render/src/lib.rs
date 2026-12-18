@@ -64,6 +64,7 @@ pub mod gpu_timer;
 pub mod grade;
 pub mod grade_gpu;
 pub mod ground;
+pub mod haze;
 pub mod icon_atlas;
 pub mod icons;
 pub mod image;

@@ -52,6 +52,32 @@ pub struct LightPreset {
     pub light: LightParams,
     /// The sun shadow of this light (WP11.11c): how dark and how soft.
     pub shadow: ShadowParams,
+    /// The colours of the distance haze in this light (WP11.11k).
+    pub haze: HazeColours,
+}
+
+/// The colours of the distance haze of one light preset (WP11.11k, `docs/rules/haze_look.md`). Linear RGB,
+/// each channel `0.0..=2.0`, in the light of the scene before the grade: the haze takes `colour` where the
+/// camera looks away from the sun and `sun_tint` where it looks towards it (`haze_look.ron`'s `sun_glow`).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HazeColours {
+    pub colour: [f32; 3],
+    pub sun_tint: [f32; 3],
+}
+
+impl HazeColours {
+    /// Checks every channel against its range. The error names the field.
+    pub fn check(&self) -> Result<(), String> {
+        for (name, c) in [("colour", &self.colour), ("sun_tint", &self.sun_tint)] {
+            for (i, v) in c.iter().enumerate() {
+                if !(0.0..=2.0).contains(v) {
+                    return Err(format!("haze.{name}[{i}] must be 0 to 2, not {v}"));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The sun shadow of one light preset (WP11.11c, `docs/rules/shadow_look.md`).
@@ -210,6 +236,7 @@ impl LightLook {
             p.light
                 .check()
                 .and_then(|()| p.shadow.check())
+                .and_then(|()| p.haze.check())
                 .map_err(|e| format!("preset \"{}\": {e}", p.name))?;
         }
         if look.preset("neutral").is_none() {

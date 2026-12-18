@@ -4974,3 +4974,10 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   bridge photo stays on (70, 34, 26)); duplicate rows and notes from conflict resolutions removed; the force-fire
   reach (range plus edge, no contact term) is written in `weapons.md` and on `reach_to`; a `GearBook` test pins
   that the published phase carries the new unit's generation on a reused slot.
+
+### WP11.11k notes: distance haze (18-12-2026)
+Status: built, in review (stacked on join/look-v2, after WP11.11i). Rules, pass layout, pins, mutations and measured margins are in `docs/rules/haze_look.md`.
+* One composite-pass haze (`fs_both` with the occlusion, `fs_haze_only` where the occlusion is not recorded), world position rebuilt from depth; per-puff haze in `smoke.wgsl`; the explored map of the haze is its own copy so the shroud stays bit for bit. `--haze on|off` (default on); off is the old picture bit for bit (test).
+* Numbers in `assets/config/haze_look.ron`; colours per light preset in `light_look.ron` (`haze`). Distances are in focus distances, so every zoom looks the same.
+* Readability limits left almost no room: the shipped haze is 0.019 at the worst place a unit can stand (top corner, nearest zoom), and 0 to 2 % on the screen at the game's pitches. The haze is a real effect only at lower cameras, the horizon and far map edges. Smallest body dE with it: see the rules doc; under the occlusion's floor of 0.85 the day and overcast lights are already under 12 (11.1 to 11.7), reported only.
+* Gaps: nearly invisible at game pitch by design; bloom not hazed; `sky_amount` shipped 0; depth sample 0 under MSAA; swapping the near and far layer is not detectable (the two layers combine symmetrically).

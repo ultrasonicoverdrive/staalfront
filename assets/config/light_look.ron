@@ -23,6 +23,10 @@
 //   extent_step     the map's side in metres is rounded up to a multiple of this (1..64)
 //   blob_factor     opacity factor of the contact blobs under units while the sun shadow is on (0..1)
 //
+// haze (WP11.11k, docs/rules/haze_look.md): the colours of the distance haze in this light, linear RGB in the
+// light of the scene before the grade: `colour` away from the sun, `sun_tint` where the camera looks towards
+// it (0..2 each). The shape of the haze (how far, how thick) is haze_look.ron.
+//
 // `neutral` is today's light before the hemisphere (the renderer's default, pinned by a test).
 // A mission names its preset with `light: Some("...")` in its file; without one `active` is used.
 (
@@ -49,6 +53,7 @@
                 team_value: 1.0,
             ),
             shadow: (strength: 0.6, softness: 1.0),
+            haze: (colour: (0.12, 0.14, 0.18), sun_tint: (0.20, 0.18, 0.15)),
         ),
         (
             name: "day",
@@ -62,6 +67,7 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.6, softness: 1.0),
+            haze: (colour: (0.12, 0.14, 0.18), sun_tint: (0.16, 0.14, 0.12)),
         ),
         (
             name: "overcast",
@@ -75,6 +81,7 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.35, softness: 3.0),
+            haze: (colour: (0.14, 0.15, 0.17), sun_tint: (0.17, 0.17, 0.17)),
         ),
         (
             name: "dusk",
@@ -88,6 +95,7 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.6, softness: 1.5),
+            haze: (colour: (0.09, 0.09, 0.13), sun_tint: (0.22, 0.13, 0.08)),
         ),
     ],
 )

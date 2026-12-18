@@ -1,8 +1,9 @@
 //! GPU frame time from timestamp queries (WP1.14, `sf_demo --bench`).
 //!
-//! Seven timestamps are written per frame (WP11.11a, WP11.11c): at the start, after the sun shadow pass
+//! Eight timestamps are written per frame (WP11.11a, WP11.11c, WP11.11k): at the start, after the sun shadow pass
 //! (written also when there is none), after the scene pass, after the grade pass, round the ambient
-//! occlusion (WP11.11i: two, always written, together when it is off) and at the end (UI
+//! occlusion (WP11.11i: two, always written, together when it is off; WP11.11k: a third in between, at the start of
+//! the composite pass) and at the end (UI
 //! and overlay passes included). They are resolved into a buffer, copied into one of a
 //! few read-back buffers and mapped without waiting: the result of a frame
 //! shows up two or three frames later, when [`GpuTimer::poll`] finds the
@@ -35,8 +36,8 @@ struct Slot {
 }
 
 /// Number of timestamps per frame: start, after the sun shadow pass, after the scene pass, after the
-/// grade pass, before and after the ambient occlusion (WP11.11i), end.
-const STAMPS: u32 = 7;
+/// grade pass, before and after the ambient occlusion (WP11.11i), before its composite pass (WP11.11k), end.
+const STAMPS: u32 = 8;
 const BYTES: u64 = STAMPS as u64 * 8;
 
 /// GPU time of one frame and of its two main passes, in milliseconds.
@@ -54,6 +55,9 @@ pub struct PassTimes {
     /// The ambient occlusion (WP11.11i): its four passes and the composite; about 0 while it is off or past
     /// the zoom where it fades out. Not part of `scene_ms`.
     pub ao_ms: f64,
+    /// The composite pass alone (WP11.11k: the occlusion's blend and the distance haze, or the haze alone), the
+    /// last part of `ao_ms`; about 0 while neither is recorded.
+    pub composite_ms: f64,
 }
 
 /// Measures the GPU time of whole frames.
@@ -116,7 +120,7 @@ impl GpuTimer {
     }
 
     /// Write timestamp `index` (1 = after the sun shadow pass, 2 = after the scene pass, 3 = after the
-    /// grade pass, 4 and 5 = round the ambient occlusion) of a frame that
+    /// grade pass, 4 and 5 = round the ambient occlusion, 6 = its composite pass) of a frame that
     /// [`Self::begin`] gave a slot.
     pub fn mark(&self, encoder: &mut wgpu::CommandEncoder, index: u32) {
         debug_assert!((1..STAMPS - 1).contains(&index));
@@ -166,7 +170,7 @@ impl GpuTimer {
                     b.copy_from_slice(&range[i * 8..i * 8 + 8]);
                     u64::from_le_bytes(b)
                 };
-                let (start, end) = (word(0), word(6));
+                let (start, end) = (word(0), word(STAMPS as usize - 1));
                 let ms =
                     |a: u64, b: u64| b.saturating_sub(a) as f64 * f64::from(self.period_ns) / 1e6;
                 if end > start {
@@ -178,6 +182,7 @@ impl GpuTimer {
                             scene_ms: (ms(word(1), word(2)) - ms(word(4), word(5))).max(0.0),
                             post_ms: ms(word(2), word(3)),
                             ao_ms: ms(word(4), word(5)),
+                            composite_ms: ms(word(6), word(5)),
                         },
                     ));
                 }

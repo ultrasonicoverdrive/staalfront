@@ -134,6 +134,12 @@ struct SmokeGpu {
     pipeline: wgpu::RenderPipeline,
 }
 
+/// The haze colours before [`Renderer::set_haze_light`]: those of the `neutral` light preset (a test compares).
+pub const DEFAULT_HAZE_LIGHT: sf_data::light_look::HazeColours = sf_data::light_look::HazeColours {
+    colour: [0.12, 0.14, 0.18],
+    sun_tint: [0.20, 0.18, 0.15],
+};
+
 /// A per-frame instance buffer for one mesh kind (grows, never shrinks).
 #[derive(Default)]
 struct DynamicInstances {
@@ -211,6 +217,10 @@ pub struct DrawStats {
     /// Passes the ambient occlusion recorded (WP11.11i): depth, occlusion, two blurs and the composite
     /// ([`crate::ao::PASSES`]); 0 while it is off, and past the zoom where it fades out.
     pub ao_passes: u32,
+    /// Passes the distance haze recorded alone (WP11.11k): 1 where the haze is on and the occlusion's passes are
+    /// not recorded (it is off, or the zoom is past its fade); 0 otherwise (with the occlusion the haze rides on
+    /// its composite pass and adds none).
+    pub haze_passes: u32,
 }
 
 impl DrawStats {
@@ -327,6 +337,18 @@ pub struct Renderer {
     ao_active: bool,
     /// Draw the occlusion alone, as grey, instead of blending it into the picture (tests, debugging).
     ao_debug: bool,
+    /// The distance haze (WP11.11k): `None` until [`Renderer::set_haze`] gives it a look. Its uniform and its copy
+    /// of the fog map are always there (the smoke and the composite bind them); the uniform stays zero, so the
+    /// smoke leaves its colour, while the haze is off.
+    haze: Option<crate::haze::HazeGpu>,
+    haze_look: Option<sf_data::haze_look::HazeLook>,
+    haze_params: wgpu::Buffer,
+    haze_fog: crate::haze::HazeFog,
+    haze_light: sf_data::light_look::HazeColours,
+    /// Whether this frame hazes (a look is in force and the camera has a focus).
+    haze_active: bool,
+    /// The eye-to-focus distance the game gives (`None`: the view axis against the ground decides).
+    focus_m: Option<f32>,
     /// The contact shadows as given, scaled by `blob_factor` while the sun shadow is on (reused).
     shadow_scratch: Vec<crate::shadow::ShadowInstance>,
     /// The sun shadow in force (WP11.11c); `None` = off, the renderer's default.
@@ -815,6 +837,13 @@ impl Renderer {
         .unwrap_or_else(|e| panic!("embedded shader shadow.wgsl is invalid: {e}"));
 
         let decal_layout = crate::decal::atlas_layout(device);
+        let haze_params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("haze params"),
+            size: std::mem::size_of::<crate::haze::HazeParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let haze_fog = crate::haze::HazeFog::new(device, (1, 1));
         let smoke_book_layout = crate::smoke::book_layout(device);
 
         let meshes = MeshKind::ALL
@@ -899,6 +928,13 @@ impl Renderer {
             ao: None,
             ao_active: false,
             ao_debug: false,
+            haze: None,
+            haze_look: None,
+            haze_params,
+            haze_fog,
+            haze_light: DEFAULT_HAZE_LIGHT,
+            haze_active: false,
+            focus_m: None,
             shadow_scratch: Vec::new(),
             sun: None,
             sun_gpu: None,
@@ -1153,6 +1189,7 @@ impl Renderer {
         self.post.resize(&self.gpu.device, (width, height));
         self.rebuild_smoke_depth();
         self.rebuild_ao();
+        self.rebuild_haze();
     }
 
     /// Replace the scene's shader. On a compile or pipeline error the old
@@ -1302,6 +1339,7 @@ impl Renderer {
         self.rebuild_decal_pipeline();
         self.rebuild_smoke_depth();
         self.rebuild_ao();
+        self.rebuild_haze();
         samples
     }
 
@@ -1322,9 +1360,63 @@ impl Renderer {
             self.samples > 1,
             &self.depth_view,
             &look,
+            &self.haze_params,
+            &self.haze_fog,
         )?;
         self.ao = Some(ao);
         Ok(())
+    }
+
+    /// Turn the distance haze on with this look, or off with `None` or a look with `enabled: false`
+    /// (WP11.11k, `docs/rules/haze_look.md`). Off is the default: every picture is then the one from before
+    /// WP11.11k, bit for bit. A look the GPU cannot take is refused with the reason and leaves the old one in
+    /// place. The colours come from [`Renderer::set_haze_light`], the focus from [`Renderer::set_focus_distance`].
+    pub fn set_haze(&mut self, look: Option<sf_data::haze_look::HazeLook>) -> Result<(), String> {
+        let Some(look) = look.filter(|l| l.enabled) else {
+            self.haze = None;
+            self.haze_look = None;
+            self.haze_active = false;
+            return Ok(());
+        };
+        let haze = crate::haze::HazeGpu::new(
+            &self.gpu.device,
+            HDR_FORMAT,
+            self.samples > 1,
+            &self.haze_params,
+            &self.haze_fog,
+            &self.depth_view,
+            &look,
+        )?;
+        self.haze = Some(haze);
+        self.haze_look = Some(look);
+        Ok(())
+    }
+
+    /// The look of the haze in force, `None` while it is off.
+    pub fn haze_look(&self) -> Option<&sf_data::haze_look::HazeLook> {
+        self.haze_look.as_ref()
+    }
+
+    /// The colours of the haze in the light now in force (the preset's `haze` of `light_look.ron`).
+    pub fn set_haze_light(&mut self, colours: sf_data::light_look::HazeColours) {
+        self.haze_light = colours;
+    }
+
+    /// The distance from the eye to the point the camera looks at, in metres: the unit the haze is measured in.
+    /// Without one (`None`, the default) the point where the view axis meets the middle of the map's heights is
+    /// used.
+    pub fn set_focus_distance(&mut self, metres: Option<f32>) {
+        self.focus_m = metres.filter(|m| m.is_finite() && *m > 0.0);
+    }
+
+    /// Made again with the depth texture (a resize, a new sample count) and the fog map.
+    fn rebuild_haze(&mut self) {
+        let Some(look) = self.haze_look else {
+            return;
+        };
+        if let Err(e) = self.set_haze(Some(look)) {
+            panic!("embedded shader composite.wgsl (haze) is invalid: {e}");
+        }
     }
 
     /// The look of the occlusion in force, `None` while it is off.
@@ -1944,7 +2036,13 @@ impl Renderer {
         )?;
         let multisampled = self.samples > 1;
         let depth_layout = crate::smoke::depth_layout(device, multisampled);
-        let depth_group = crate::smoke::depth_group(device, &depth_layout, &self.depth_view);
+        let depth_group = crate::smoke::depth_group(
+            device,
+            &depth_layout,
+            &self.depth_view,
+            &self.haze_params,
+            &self.haze_fog,
+        );
         let pipeline = self.smoke_pipeline(&depth_layout, multisampled)?;
         self.smoke = Some(SmokeGpu {
             look: look.clone(),
@@ -1993,7 +2091,13 @@ impl Renderer {
         let pipeline = self
             .smoke_pipeline(&depth_layout, multisampled)
             .unwrap_or_else(|e| panic!("embedded shader smoke.wgsl is invalid: {e}"));
-        let depth_group = crate::smoke::depth_group(device, &depth_layout, &self.depth_view);
+        let depth_group = crate::smoke::depth_group(
+            device,
+            &depth_layout,
+            &self.depth_view,
+            &self.haze_params,
+            &self.haze_fog,
+        );
         if let Some(s) = &mut self.smoke {
             s.depth_layout = depth_layout;
             s.depth_group = depth_group;
@@ -2226,10 +2330,15 @@ impl Renderer {
         texels: &[u8],
         shading: crate::terrain_gpu::FogShading,
     ) -> bool {
-        match &mut self.terrain {
+        let taken = match &mut self.terrain {
             Some(t) => t.set_fog(&self.gpu.queue, size, texels, shading),
             None => false,
+        };
+        // The haze reads its own copy of the explored map (WP11.11k).
+        if taken && size == self.haze_fog.size() {
+            self.haze_fog.write(&self.gpu.queue, texels);
         }
+        taken
     }
 
     /// Takes the fog of war off the terrain: it is drawn as it was before WP8.3 (a world without
@@ -2238,6 +2347,7 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.clear_fog(&self.gpu.queue);
         }
+        self.haze_fog.clear();
     }
 
     /// Whether the terrain shows the fog of war now.
@@ -2368,6 +2478,11 @@ impl Renderer {
         }
         self.ground_range = ground_range(map);
         self.rebuild_decal_pipeline();
+        // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
+        self.haze_fog = crate::haze::HazeFog::new(&self.gpu.device, map.size_in_cells());
+        self.rebuild_smoke_depth();
+        self.rebuild_ao();
+        self.rebuild_haze();
     }
 
     /// The level of detail settings in use (`None` without terrain).
@@ -2406,6 +2521,7 @@ impl Renderer {
     /// Remove the terrain.
     pub fn clear_terrain(&mut self) {
         self.terrain = None;
+        self.haze_fog.clear();
     }
 
     /// Number of terrain chunks (0 without terrain); the visible ones are
@@ -2503,6 +2619,28 @@ impl Renderer {
         if let (true, Some(ao)) = (self.ao_active, &self.ao) {
             ao.write_params(&self.gpu.queue, view_proj);
         }
+        // The distance haze (WP11.11k): its uniform is this frame's camera, the light's colours and the focus.
+        // Written while a look is in force only: until then the buffer is zero and the smoke keeps its colour.
+        self.haze_active = false;
+        if let Some(look) = &self.haze_look {
+            let focus = self.focus_m.or_else(|| {
+                let (lo, hi) = self.ground_range;
+                crate::haze::focus_from_ground(view_proj, (lo + hi) * 0.5)
+            });
+            let params = crate::haze::HazeParams::new(
+                view_proj,
+                look,
+                &self.haze_light,
+                self.lighting.direction,
+                focus,
+                self.haze_fog.vector(),
+                self.size,
+            );
+            self.gpu
+                .queue
+                .write_buffer(&self.haze_params, 0, bytemuck::bytes_of(&params));
+            self.haze_active = focus.is_some();
+        }
         if let Some(t) = &mut self.terrain {
             let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
             let frustum = Frustum::from_view_proj(view_proj);
@@ -2544,7 +2682,7 @@ impl Renderer {
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     // The soft smoke and the ambient occlusion read it after the pass; otherwise it is not kept.
-                    store: if self.smoke_drawn() || self.ao_active {
+                    store: if self.smoke_drawn() || self.ao_active || self.haze_active {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -2794,7 +2932,19 @@ impl Renderer {
         mark(encoder, 4);
         if let (true, Some(ao)) = (self.ao_active, &self.ao) {
             stats.ao_passes += ao.record(encoder);
-            stats.ao_passes += ao.record_composite(encoder, self.post.hdr_view(), self.ao_debug);
+            mark(encoder, 6);
+            stats.ao_passes += ao.record_composite(
+                encoder,
+                self.post.hdr_view(),
+                self.ao_debug,
+                self.haze_active,
+            );
+        } else if let (true, Some(haze)) = (self.haze_active, &self.haze) {
+            // Past the occlusion's fade zoom (or without it): the haze alone, no occlusion pass is recorded.
+            mark(encoder, 6);
+            stats.haze_passes += haze.record(encoder, self.post.hdr_view());
+        } else {
+            mark(encoder, 6);
         }
         mark(encoder, 5);
         // Soft smoke (WP11.11f): its own pass over the resolved HDR target, reading the scene's depth, one
