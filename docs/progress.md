@@ -5001,3 +5001,19 @@ Status: built, in review (fix round 2). Stacked on WP11.12k (#239).
   failure, peak VRAM 428 MiB. Not adopted as the default; that is the owner's decision.
 * `scripts/cargo-slot.sh` and `pick_tests.py --run` set `SF_ASSETS` to the worktree's `assets/`: the slot target
   dir is outside the worktree, so 132 sf_game tests could not find their assets before.
+
+### WP0.12 note (18-12-2026)
+
+* **Test programs.** sf_game, sf_render and sf_model_gen set `autotests = false` and list their integration
+  tests in `Cargo.toml`: 53 + 43 + 15 test executables became 13 + 10 + 3. Shared programs per tier:
+  sf_game `gpu` (27 files) and `logic` (15), sf_render `gpu` (26) and `cpu` (9), sf_model_gen `fast` (6) and
+  `pins` (8). Kept apart: every `timing` file (11 in sf_game, 5 in sf_render), sf_game `sim_thread` (also a
+  process-wide lock) and sf_render `parallel_devices` (process-wide counters), sf_render `terrain_readability`
+  (long, look) and `test_gpu_options_guard` (cpu, scan-tests), sf_model_gen `cutout` (only gpu file).
+  The test names per crate are the same before and after apart from the `<file>::` prefix (`--list` and
+  `--list --ignored` diffed empty for all three crates). `tests/pins/fixtures.rs` builds `set::all` once per
+  run for shade (3 calls), models, decor, far_levels, vehicles and design_sheets; generator keeps its own runs.
+* **Picker.** `test-tiers.tsv` rows of merged files read `<program>::<file>`; `pick_tests.py` selects per
+  module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
+  accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
+  on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".

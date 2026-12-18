@@ -458,7 +458,7 @@ fn linear_of(m: &sf_model_gen::kit::Model) -> (Vec<[f32; 3]>, Option<u8>) {
 fn the_dust_never_clamps_a_vertex_of_the_dark_slots() {
     let (mut dark, mut all) = (0, 0);
     for m in crate::fixtures::model_set() {
-        let (lin, team) = linear_of(&m);
+        let (lin, team) = linear_of(m);
         let world = m.lods[0].world_tris();
         let d = clamped(&world, &lin, team, &[3, 4]);
         let a = clamped(&world, &lin, team, &[0, 1, 2, 3, 4, 5]);
@@ -592,7 +592,7 @@ fn lit_hull(stem: &str) -> [f64; 3] {
         .iter()
         .find(|m| m.stem == stem)
         .unwrap_or_else(|| panic!("no model {stem}"));
-    let (lin, team) = linear_of(&m);
+    let (lin, team) = linear_of(m);
     let world = m.lods[0].world_tris();
     let baked = bake_team(&world, &lin, team);
     let d = {
