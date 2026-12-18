@@ -512,6 +512,68 @@ class Check(FakeWorkspace):
         self.assertIn("missing row for sf_game/gpu::haze_gpu", out[0])
         self.assertIn("sf_game\tgpu::haze_gpu\tgpu", out[0])
 
+    def test_wp013_a_test_in_a_program_root_fails(self):
+        # Sweep-256 probe D: a `#[test]` in main.rs is in no unit, so no row checks it.
+        self.write(
+            "crates/sf_game/tests/gpu/main.rs",
+            "//! program, no #[test] in a comment counts\nmod helper;\nmod ai_screenshot;\nmod cursor_screenshot;\n#[test] fn root() {}\n",
+        )
+        self.ws = self.workspace()
+        out = self.check()
+        self.assertEqual(len(out), 1)
+        self.assertIn("crates/sf_game/tests/gpu/main.rs", out[0])
+        self.assertIn("root of the test program sf_game/gpu holds a #[test]", out[0])
+
+    def test_wp013_a_comment_naming_test_in_a_program_root_is_fine(self):
+        self.write(
+            "crates/sf_game/tests/gpu/main.rs",
+            "//! no #[test] here\n/* #[test] */\nmod helper;\nmod ai_screenshot;\nmod cursor_screenshot;\n",
+        )
+        self.ws = self.workspace()
+        self.assertEqual(self.check(), [])
+
+    def test_wp013_a_helper_with_a_test_makes_the_root_test_fail(self):
+        # Sweep-256 probe C: a standalone target whose helper gains a test becomes a program;
+        # the root's own test then has no row and must be reported.
+        self.write("crates/sf_game/tests/common/mod.rs", "pub fn r() { Renderer::headless(); }\n#[test] fn h() {}")
+        self.ws = self.workspace()
+        table = TABLE.replace("sf_game\tfog_screenshot\tgpu\t-\t-\n", "sf_game\tfog_screenshot::common\tgpu\t-\t-\n")
+        out = self.check(table)
+        self.assertEqual(len(out), 1)
+        self.assertIn("root of the test program sf_game/fog_screenshot holds a #[test]", out[0])
+
+    def test_wp013_a_commented_out_mod_line_reaches_nothing(self):
+        # Sweep-256 probes A/B: a `mod` line in a block comment or under #[cfg(any())] is compiled out.
+        for main in (
+            "mod helper;\nmod ai_screenshot;\n/* taken out:\nmod cursor_screenshot;\n*/\n",
+            "mod helper;\nmod ai_screenshot;\n#[cfg(any())]\nmod cursor_screenshot;\n",
+            "mod helper;\nmod ai_screenshot;\n#[cfg(any())] mod cursor_screenshot;\n",
+            "mod helper;\nmod ai_screenshot;\n#[cfg(any())]\n#[path = \"cursor_screenshot.rs\"]\nmod cursor;\n",
+        ):
+            with self.subTest(main=main):
+                self.write("crates/sf_game/tests/gpu/main.rs", main)
+                self.ws = self.workspace()
+                out = self.check()
+                self.assertIn(
+                    "crates/sf_game/tests/gpu/cursor_screenshot.rs is under tests/ but no test target of sf_game reaches it",
+                    out,
+                )
+                self.assertIn("line 15: sf_game/gpu::cursor_screenshot is not a test target of the workspace", out)
+
+    def test_wp013_a_live_mod_line_with_attributes_still_counts(self):
+        self.write(
+            "crates/sf_game/tests/gpu/main.rs",
+            "mod helper;\nmod ai_screenshot;\n#[cfg(test)]\n#[path = \"cursor_screenshot.rs\"]\nmod cursor_screenshot;\n",
+        )
+        self.ws = self.workspace()
+        self.assertEqual(self.check(), [])
+        self.write(
+            "crates/sf_game/tests/gpu/main.rs",
+            "mod helper;\nmod ai_screenshot;\n#[allow(dead_code)] mod cursor_screenshot;\n",
+        )
+        self.ws = self.workspace()
+        self.assertEqual(self.check(), [])
+
     def test_p3_a_program_has_no_row_of_its_own(self):
         out = self.check(TABLE + "sf_game\tgpu\tgpu\t-\t-\n")
         self.assertEqual(len(out), 1)

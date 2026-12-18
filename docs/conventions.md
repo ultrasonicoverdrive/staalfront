@@ -239,7 +239,8 @@ PLAN.md).
   form). **Adding a test file** to such a crate: put it in the program directory of its tier, add one line
   `mod <file stem>;` to that `main.rs`, and its row `<crate> <program>::<file stem> <tier> <flags> <why>` to
   `scripts/test-tiers.tsv`; `pick_tests.py --check` fails on a file no target reaches, on a missing row and on a
-  program whose modules have different tiers. A file keeps a `[[test]]` target of its own (a file directly under
+  program whose modules have different tiers, and (WP0.13) on a `#[test]` in a program's `main.rs` (keep the
+  root to `mod` lines; a `mod` line in a block comment or under `#[cfg(any())]` counts as absent). A file keeps a `[[test]]` target of its own (a file directly under
   `tests/` plus a `[[test]]` entry with a comment saying why) when it asserts on wall-clock time (`timing`; a
   shared process would load its timings with the other files' tests), changes process-wide state (a `static`
   its tests write, such as sf_game `sim_thread` and sf_render `parallel_devices`, an environment variable or
