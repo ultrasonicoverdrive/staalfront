@@ -771,6 +771,13 @@ pub struct Refinery {
     pub detail: RefineryDetail,
 }
 
+/// The ore heap's chunks: (count at level 0, at level 1), ring per mille of the heap radius, (chunk radius, height)
+/// per mille, (first seed of the ring, the core's seed).
+pub type Heap = ((i32, i32), i32, (i32, i32), (u32, u32));
+
+/// A wire between two points (mm).
+pub type WireRun = ((i32, i32, i32), (i32, i32, i32));
+
 /// The small numbers of the refinery's recipe (WP11.12l-5): how far the brick plinth stands proud, the parapet's width,
 /// the smoke over a roof stack and over a torn silo, the lean-to (roof thickness, post inset, post half side, post z back
 /// and front from its edge, post top under the roof), the door light (up, out), the ore run out of a tear (radius and
@@ -788,7 +795,7 @@ pub struct RefineryDetail {
     pub light_mm: (i32, i32),
     pub spill_mm: (i32, i32, u32),
     pub walkway: (i32, (i32, i32), (i32, i32)),
-    pub heap: ((i32, i32), i32, (i32, i32), (u32, u32)),
+    pub heap: Heap,
     pub lifts_mm: (i32, i32, i32),
     pub dust_seed: u32,
     pub dirt_seeds: (u32, u32, u32),
@@ -848,7 +855,7 @@ pub struct PowerPlant {
     /// Concrete barrier runs (x0, z0, x1, z1) and their height; the wires (from, to; x, y, z) from the pylon's arms.
     pub barriers_mm: Vec<(i32, i32, i32, i32)>,
     pub barrier_h_mm: i32,
-    pub wires_mm: Vec<((i32, i32, i32), (i32, i32, i32))>,
+    pub wires_mm: Vec<WireRun>,
     /// Pipe runs (points), crate and barrel piles, floodlights, the flag.
     pub pipes_mm: Vec<Vec<(i32, i32, i32)>>,
     pub crates_mm: Vec<(i32, i32)>,

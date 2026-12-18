@@ -76,7 +76,7 @@ fn transformer(
         [dl / 2, h + dr, -d / 4],
         dr,
         dr,
-        sides as u32,
+        sides,
         paint,
         PLAIN,
     ));

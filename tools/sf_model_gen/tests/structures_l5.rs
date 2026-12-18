@@ -793,8 +793,11 @@ fn area_above(tris: &[Tri], (x0, x1): (i32, i32), (z0, z1): (i32, i32), y: i32) 
         .sum()
 }
 
+/// A box seen from above: (x0, x1), (z0, z1) in mm.
+type Plan = ((i32, i32), (i32, i32));
+
 /// The highest point over the volume boxes (shrunk by `inset`) per state file at level 0.
-fn top_over(tris: &[Tri], vols: &[((i32, i32), (i32, i32))], inset: i32) -> i32 {
+fn top_over(tris: &[Tri], vols: &[Plan], inset: i32) -> i32 {
     vols.iter()
         .filter_map(|&((x0, x1), (z0, z1))| {
             top_in(tris, (x0 + inset, x1 - inset), (z0 + inset, z1 - inset))
@@ -968,7 +971,7 @@ fn the_heavy_files_per_level() {
     let p = &f.c.power_plant;
     let r = &f.c.radar;
     let o = &f.c.ore_silo;
-    let vols: [Vec<((i32, i32), (i32, i32))>; 3] = [
+    let vols: [Vec<Plan>; 3] = [
         vec![(p.hall_x_mm, p.hall_z_mm)],
         vec![(r.bunker_x_mm, r.bunker_z_mm), (r.hut_x_mm, r.hut_z_mm)],
         vec![(o.shed_x_mm, o.shed_z_mm)],
