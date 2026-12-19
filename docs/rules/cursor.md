@@ -186,8 +186,8 @@ panels (`Ui::draw_cursor`), so it is above everything the UI shows, and it needs
 allocation (the list keeps its capacity; `drawing_cursors_does_not_allocate_...` checks it).
 The pictures live in the UI atlas, read as **colour** (`Texture::Sprites`): the GPU decodes
 their sRGB texels through an sRGB view of the atlas texture, while the glyphs and the skin stay
-coverage and shading. The quad is one draw call however many cursors a frame has (just the one
-in the game).
+coverage and shading. Since WP11.17g the colour reading is a mode carried by the quad's vertices
+(`ui_theme.md`, "One atlas, one draw"), so the cursor is part of the UI's one draw call.
 
 * **Size scales with the UI scale** (`ui.ron` scale times the DPI factor): the picture is
   `size_px * scale` pixels and its corner snaps to a whole pixel, so a 1:1 picture keeps its
@@ -254,7 +254,7 @@ every zoom. I was the first wish but is `ProduceCycle`.
   Frames: `docs/screenshots/wp3.5/` (`cursors-over-terrain.png`, and the move cursor at UI scale
   1 and 2: `cursor-ui-scale-1-and-2.png` real size, `-x4` enlarged).
 * `crates/sf_ui/src/cursor.rs`: loading, refusing a broken set, the hotspot and the scale, one
-  quad last and in its own batch, no allocation.
+  quad last with the colour mode (WP11.17g; its own batch before), no allocation.
 * `crates/sf_engine/src/input.rs`: `Edges`, and the attack-move binding.
 * `tools/sf_icon_gen/src/cursors.rs`: determinism, outline, borders, hotspots and that the
   committed files are what the generator writes.

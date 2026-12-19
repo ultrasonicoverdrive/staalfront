@@ -375,9 +375,11 @@ fn draw_tabs(
     }
 }
 
-/// The items in three passes, so the pictures (another texture of the atlas) cost two batches in all
-/// rather than two per item: the tiles (with the coloured tile of an item without a picture), then
+/// The items in three passes: the tiles (with the coloured tile of an item without a picture), then
 /// the pictures, then what lies over them (badges, signs, the strip, the bar, the ring, the hover).
+/// WP11.17h split them so the pictures cost two batches rather than two per item; since WP11.17g a
+/// picture costs no batch at all (the mode is per vertex), and the passes only keep the painter's
+/// order. WP11.17i rewrites this drawing.
 fn draw_items(
     ui: &mut Ui,
     lay: &Layout,

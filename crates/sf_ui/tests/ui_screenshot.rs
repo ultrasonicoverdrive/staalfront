@@ -361,6 +361,13 @@ fn diacritics_add_ink_above_the_letter() {
     );
 }
 
+/// How far two points of the canvas's tiled middle may differ per channel (the mottle), and the
+/// small panel's middle from the big one's. Measured once in WP11.17g on WARP: 1 and 2 levels
+/// (the test prints both, so a lavapipe run shows its own); the bounds are those plus 2. They were
+/// 10 and 12 before, not measured.
+const MOTTLE_ALONG_X: u8 = 3;
+const MOTTLE_SMALL_BIG: u8 = 4;
+
 #[test]
 fn nine_slice_panel_stretches_without_distorting_the_corners() {
     let mut r = renderer();
@@ -381,14 +388,20 @@ fn nine_slice_panel_stretches_without_distorting_the_corners() {
     let y = big.y + 100.0;
     let a = px(&img, big.x + 40.0, y);
     let b = px(&img, big.x + 360.0, y);
+    let m = px(&img, small.x + small.w / 2.0, small.y + small.h / 2.0);
+    let most = |p: [u8; 4], q: [u8; 4]| (0..3).map(|c| p[c].abs_diff(q[c])).max().unwrap_or(0);
+    println!(
+        "nine-slice middles: along x {} levels, small against big {} levels",
+        most(a, b),
+        most(m, a)
+    );
     for c in 0..3 {
-        assert!(a[c].abs_diff(b[c]) <= 10, "{a:?} vs {b:?}");
+        assert!(a[c].abs_diff(b[c]) <= MOTTLE_ALONG_X, "{a:?} vs {b:?}");
     }
     assert_ne!(a, clear, "the panel covers the clear color");
     // The small panel is made of the same pieces: its middle matches the big one's.
-    let m = px(&img, small.x + small.w / 2.0, small.y + small.h / 2.0);
     for c in 0..3 {
-        assert!(m[c].abs_diff(a[c]) <= 12, "{m:?} vs {a:?}");
+        assert!(m[c].abs_diff(a[c]) <= MOTTLE_SMALL_BIG, "{m:?} vs {a:?}");
     }
 }
 
@@ -448,9 +461,9 @@ fn minimap_scene_of(map: sf_data::map::Map, with_overlays: bool, panel: f32) -> 
 
     let minimap = Minimap::bake(&map, 256);
     let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
-    ur.set_minimap(&r.gpu().device, &r.gpu().queue, minimap.image());
 
     let mut ui = Ui::new(UiConfig::default());
+    assert!(ui.set_minimap_image(minimap.image()));
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     let frame = ui.place(
         ui.screen(),
@@ -478,10 +491,10 @@ fn minimap_scene_of(map: sf_data::map::Map, with_overlays: bool, panel: f32) -> 
     let img = r
         .render_to_image_with(|t| ur.render(t, &mut ui))
         .expect("render");
-    assert!(
-        ur.draw_calls() <= 3,
-        "frame, minimap image, dots and lines: {} draw calls",
-        ur.draw_calls()
+    assert_eq!(
+        ur.draw_calls(),
+        1,
+        "frame, minimap image, dots and lines in one draw (WP11.17g)"
     );
     let geom = MinimapGeometry::new(frame.inset(2.0), (mw, mh));
     MinimapScene {
@@ -644,13 +657,17 @@ fn minimap_draws_unit_dots_and_the_field_of_view_frame() {
 /// The world layer (WP3.3: the game's selection rings, bars and drag
 /// rectangle) is drawn under the panels: a solid fill that runs under a
 /// panel is hidden by it, outside the panel it shows in its own colour, and
-/// both are one draw call each.
+/// both together are one draw call (WP11.17g; two before).
 #[test]
 fn the_world_layer_is_drawn_under_the_panels() {
     let mut r = renderer();
     let mut ui = Ui::new(UiConfig::default());
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     let panel = ui.panel(Anchor::Center, (0.0, 0.0), (300.0, 120.0));
+    // The panels' last quad, a mark of its own: drawn where it is only when the panels' indices
+    // are moved past the world layer's vertices (WP11.17g, one range).
+    let mark = Rect::new(10.0, 10.0, 20.0, 20.0);
+    ui.fill(mark, Color(20, 250, 20, 255));
     ui.end_frame();
     // The fill is built after the panel, as the game does, and covers both
     // the panel and the clear color beside it.
@@ -675,7 +692,16 @@ fn the_world_layer_is_drawn_under_the_panels() {
         !(i[0] > 200 && i[1] < 80),
         "the panel hides the fill under it: {i:?}"
     );
-    assert_eq!(ur.draw_calls(), 2, "the world layer and the panels");
+    let m = px(&img, mark.x + 10.0, mark.y + 10.0);
+    assert!(
+        m[1] > 200 && m[0] < 80,
+        "the panels' last quad is drawn: {m:?}"
+    );
+    assert_eq!(
+        ur.draw_calls(),
+        1,
+        "the world layer and the panels in one range"
+    );
     // With only a world layer there is one call.
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     ui.end_frame();
@@ -689,8 +715,9 @@ fn the_world_layer_is_drawn_under_the_panels() {
 
 /// WP11.17a: the draw calls of a frame like the game's (world layer, a top bar with text and a
 /// button, buttons in every state the widget makes, a panel column, the minimap with dots and its
-/// frame, then a menu panel with buttons over everything). The restyle added quads, not textures:
-/// the count is the same as before it (measured on the base with this same test: 4) and pinned.
+/// frame, then a menu panel with buttons over everything). 4 before WP11.17g (world layer, panels
+/// before the minimap, the minimap picture, everything after it); 1 since: one atlas, the mode per
+/// vertex, one range.
 #[test]
 fn the_ui_draw_calls_of_a_game_frame_are_pinned() {
     let mut r = renderer();
@@ -698,8 +725,8 @@ fn the_ui_draw_calls_of_a_game_frame_are_pinned() {
     r.set_terrain(&map);
     let minimap = Minimap::bake(&map, 256);
     let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
-    ur.set_minimap(&r.gpu().device, &r.gpu().queue, minimap.image());
     let mut ui = Ui::new(UiConfig::default());
+    assert!(ui.set_minimap_image(minimap.image()));
     let centre = Some((W as f32 * 0.5, 60.0));
     ui.begin_frame(input(centre, false), (W, H), 1.0);
     let bar = ui.panel(Anchor::Top, (0.0, 6.0), (400.0, 32.0));
@@ -753,14 +780,64 @@ fn the_ui_draw_calls_of_a_game_frame_are_pinned() {
         ui.atlas().width(),
         ui.atlas().height()
     );
+    // The minimap's slot (258 x 258 with its edge) grows a fresh atlas from 128 to 512 rows; the
+    // game reserves 1024 up front (`Hud::new`). Before WP11.17g: 1024 x 128 and a texture of its own.
     assert_eq!(
         (ui.atlas().width(), ui.atlas().height()),
-        (1024, 128),
-        "1024 x 128 x 4 B = 512 KiB of VRAM"
+        (1024, 512),
+        "1024 x 512 x 4 B = 2 MiB of VRAM"
     );
+    assert_eq!(ur.draw_calls(), 1, "the whole frame in one draw");
+}
+
+/// WP11.17g: the renderer uploads only the rectangles that changed since the revision it holds;
+/// a second renderer on the same `Ui` (made later, or behind) still sees every change, and one
+/// that fell off the change log uploads the whole atlas. The pixels prove the upload.
+#[test]
+fn a_small_change_uploads_only_its_rectangle() {
+    let mut r = renderer();
+    let mut ui = Ui::new(UiConfig::default());
+    let spot = ui.atlas_mut().alloc(8, 8).expect("room");
+    let whole = u64::from(ui.atlas().width() * ui.atlas().height());
+    let paint = |ui: &mut Ui, rgba: [u8; 4]| ui.atlas_mut().write(spot, &rgba.repeat(64));
+    let at = Rect::new(100.0, 100.0, 40.0, 40.0);
+    let frame = |r: &mut Renderer, ui: &mut Ui, ur: &mut UiRenderer| {
+        ui.begin_frame(UiInput::default(), (W, H), 1.0);
+        ui.sprite(at, spot, Color::WHITE);
+        ui.end_frame();
+        let img = r
+            .render_to_image_with(|t| ur.render(t, ui))
+            .expect("render");
+        (ur.uploaded_texels(), px(&img, 120.0, 120.0))
+    };
+    let mut a = UiRenderer::new(&r.gpu().device, r.color_format());
+    paint(&mut ui, [255, 0, 0, 255]);
+    let (texels, p) = frame(&mut r, &mut ui, &mut a);
+    assert_eq!(texels, whole, "a new renderer uploads the whole atlas");
+    assert!(p[0] > 200 && p[1] < 40, "red: {p:?}");
+    let (texels, _) = frame(&mut r, &mut ui, &mut a);
+    assert_eq!(texels, 0, "nothing changed");
+    paint(&mut ui, [0, 255, 0, 255]);
+    let (texels, p) = frame(&mut r, &mut ui, &mut a);
+    assert_eq!(texels, 64, "only the 8 x 8 rectangle");
+    assert!(p[1] > 200 && p[0] < 40, "green: {p:?}");
+    // A second renderer made now uploads everything once, then follows the log like the first.
+    let mut b = UiRenderer::new(&r.gpu().device, r.color_format());
+    assert_eq!(frame(&mut r, &mut ui, &mut b).0, whole);
+    paint(&mut ui, [0, 0, 255, 255]);
+    let (ta, pa) = frame(&mut r, &mut ui, &mut a);
+    let (tb, pb) = frame(&mut r, &mut ui, &mut b);
     assert_eq!(
-        ur.draw_calls(),
-        4,
-        "world layer, panels before the minimap, the minimap picture, everything after it"
+        (ta, tb),
+        (64, 64),
+        "each renderer uploads the change it has not seen"
     );
+    assert!(pa[2] > 200 && pb[2] > 200, "blue in both: {pa:?} {pb:?}");
+    // Renderer b falls behind by more than the log holds: it uploads the whole atlas.
+    for i in 0..=sf_ui::atlas::CHANGE_LOG as u8 {
+        paint(&mut ui, [i, 255 - i, 9, 255]);
+        let _ = frame(&mut r, &mut ui, &mut a);
+    }
+    let (tb, _) = frame(&mut r, &mut ui, &mut b);
+    assert_eq!(tb, whole, "behind the log: the whole atlas");
 }

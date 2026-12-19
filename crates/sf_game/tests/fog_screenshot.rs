@@ -570,6 +570,7 @@ fn the_ghost_of_the_refinery_the_scout_left_behind_is_drawn_and_goes_when_the_pl
         "no dot of the other side except ghosts: {dots:?}"
     );
     let mut ui = Ui::new(UiConfig::default());
+    assert!(ui.set_minimap_image(minimap.image()));
     ui.begin_frame(UiInput::default(), (W, H), 1.0);
     let frame = Rect::new(W as f32 - 296.0, H as f32 - 296.0, 280.0, 280.0);
     let geom_map = minimap.map_size();
@@ -587,7 +588,6 @@ fn the_ghost_of_the_refinery_the_scout_left_behind_is_drawn_and_goes_when_the_pl
     ui.minimap(&minimap, "minimap", frame, None, units);
     ui.end_frame();
     let mut ur = UiRenderer::new(&r.gpu().device, r.color_format());
-    ur.set_minimap(&r.gpu().device, &r.gpu().queue, minimap.image());
     let with_map = r
         .render_to_image_with(|t| ur.render(t, &mut ui))
         .expect("render");

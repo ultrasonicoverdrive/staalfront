@@ -5186,3 +5186,23 @@ Status: in review (stacked on WP11.11p). Steps 5-10 of the engine stack's fix pl
   the runner chose, a wrong asset root reports once, a set without one role keeps that tile coloured; one GPU test
   through the renderer. Full frames as JPG. Left: exact-size drawing at every UI scale (11.17i); the Veyran scout's
   green coat (model data, 11.13); the harvester's contrast 2.90:1 (floor lowered from 3.0 to 2.8).
+
+### WP11.17g note: the HUD in one draw from one atlas (18-12-2026, `wp/11.17g-ui-one-draw`)
+
+* **What.** The whole UI of a frame (world layer, panels, sidebar with the build pictures, minimap, menu, cursor) is
+  one draw call from one 1024-wide atlas. A vertex carries a mode (coverage or colour); the atlas is bound once with a
+  plain and an sRGB view and the shader picks one per vertex. World layer and panels are one index range. The minimap
+  image lives in an atlas slot (258 x 258 with a repeated edge) instead of a texture of its own. The atlas logs changed
+  rectangles and the renderer uploads only those. The game reserves 1024 x 1024 up front. A tiled nine-slice no longer
+  blows up on thin plates (stretch under 1 px corners, at most 160 cells an axis) and no longer allocates. Rules:
+  `docs/rules/ui_theme.md` ("One atlas, one draw").
+* **Measured.** UI draw calls in the real game (`--match m1_ai`, with and without the pause menu): 5 before, 1 after.
+  The test pictures of `sf_ui/ui_screenshot`, `gpu::{cursor,selection,sidebar,menu,match,money,production}_screenshot`
+  and `fog_screenshot` are byte-equal before and after on WARP, except two minimap pictures that differ by 1 level
+  (the partial-cell map, 4,855 pixels; the fog minimap, 248 pixels): the minimap's UVs are now divided by 1024 instead
+  of 256. A fog update uploads 66,564 texels (was the minimap's whole texture plus, for any atlas change, the whole
+  atlas). `sidebar_cost` (dev profile, three alternating runs, machine about 37 % busy with another build): 441 quads
+  before and after; the sidebar's UI build 70.5 to 73.0 us before, 66.0 to 75.5 us after: no change measurable.
+* **Left.** The two minimap pictures 1 level off (above). The `ui_screenshot` mottle bounds were measured on WARP only
+  (1 and 2 levels; bounds 3 and 4, were 10 and 12); the test prints the values, so a lavapipe run shows its own. A UI
+  scale change packs every glyph again and can pass the 1024 rows (not new).
