@@ -693,7 +693,10 @@ fn the_world_layer_is_drawn_under_the_panels() {
         "the panel hides the fill under it: {i:?}"
     );
     let m = px(&img, mark.x + 10.0, mark.y + 10.0);
-    assert!(m[1] > 200 && m[0] < 80, "the panels' last quad is drawn: {m:?}");
+    assert!(
+        m[1] > 200 && m[0] < 80,
+        "the panels' last quad is drawn: {m:?}"
+    );
     assert_eq!(
         ur.draw_calls(),
         1,

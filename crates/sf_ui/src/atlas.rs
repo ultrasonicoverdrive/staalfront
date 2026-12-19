@@ -367,6 +367,7 @@ mod tests {
 
     #[test]
     fn the_log_lists_changes_since_a_revision_and_gives_up_when_it_is_too_old() {
+        assert_eq!(CHANGE_LOG, 32, "the length of the change log is pinned");
         let mut a = Atlas::with_limits(256, 256);
         let r = a.alloc(2, 2).unwrap();
         let px = [1, 2, 3, 4].repeat(4);

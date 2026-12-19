@@ -563,6 +563,10 @@ mod tests {
     /// destination exactly.
     #[test]
     fn a_thin_or_huge_tiled_plate_keeps_its_quads_bounded() {
+        assert_eq!(
+            MAX_TILE_CELLS, 160,
+            "the cap on tiled cells per axis is pinned"
+        );
         let ns = NineSlice {
             rect: AtlasRect {
                 x: 100,
