@@ -13,6 +13,7 @@
 | [`art-style.md`](art-style.md) | Art style set v5 (WP11.6a): the rules every generated model and cutscene part follows. |
 | [`pipeline/`](pipeline/) | How the asset pipelines work: Blender kit, MakeHuman, terrain, vehicles. |
 | [`bench/`](bench/README.md) | Benchmark results (JSON/RON) of the engine and the game. |
+| [`handover/`](handover/2026-12-18/HANDOVER.md) | Hand-over of the look-v2 programme (18-12-2026): state, open PRs, queue, and the build plans and checks in `notes/`. |
 | [`rules/`](rules/README.md) | Game rules (PLAN.md §5 rule 7). |
 | [`progress.md`](progress.md) | Report after each phase. |
 
