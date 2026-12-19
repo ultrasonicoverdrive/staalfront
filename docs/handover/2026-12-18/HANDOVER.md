@@ -1,52 +1,74 @@
-# Hand-over, look-v2 programme (18-12-2026, 24:00)
+# Hand-over, look-v2 programme (18-12-2026, updated 19-12 after the merge into main)
 
 Written so a new chat can carry on without the old one. The build plans,
 fix plans, sweeps and checks are in [`notes/`](notes/) (54 files, copied as
 they were; they are working papers, not rules). Where a note and the code
 differ, the code wins.
 
-## 0. Latest state (19-12-2026, about 03:00) — read this first
+## 0. Latest state (19-12-2026, morning) — read this first
 
-The owner asked on 19-12: review everything built so far on Opus high and
-put it on `main`, unless that cannot be done yet.
+**Everything built so far is in `main`** (merge commit `f9876e36`, PR #276,
+19-12-2026). `join/look-v2` equals `main` at that point. Sections 3 and 4
+below describe the night before the merge and are history now; sections 2,
+5, 6, 7 and 8 still hold.
 
-- **Everything finished is now in `join/look-v2`**: the engine stack
-  (#253, #257, #259, #266, #272), #269, #273, #274, #270, #271, #275.
-  Sections 3 to 5 below describe the state before these merges; the PR
-  table is still right about heads and content.
-- **The history of `join/look-v2` and of `wp/0.108-handover-notes` was
-  rewritten once** (force-push, owner's yes on 19-12) to take local paths
-  and session ids out of these notes. The code trees did not change.
-  Fetch with `git fetch origin` and reset any local copy of the join.
-- **CI of the join's head: read it once**,
-  `gh run list --branch join/look-v2 --limit 1`. A push cancels the
-  running CI of the push before it, so do not push to the join while a
-  run you need is going.
-- **The final review on Opus high** ran as three read-only `reviewer`
-  agents on `origin/main...origin/join/look-v2`:
-  A engine; B sim, data, destruction, saves, tests, CI; C content tools,
-  assets, UI, game runner, docs. B and C found no code blocker; both wait
-  only for a green CI run on Linux and Windows. Their reports are
-  `notes/final-review-B.md` and `notes/final-review-C.md`. If
-  `notes/final-review-A.md` is missing, run review A (engine) again.
-- **Next steps:**
-  1. Read review A. Every `blocker` goes to one fix round on Opus medium,
-     branch `wp/0.109-final-review-fixes` from the join, PR against the
-     join. The `should` items of B and C that are cheap go in the same
-     round: `PLAN.md` lines on WP0.14 and WP11.17, the `sf_ui` crate doc,
-     the rule index in `docs/rules/README.md`.
-  2. Fable low re-sweep of the fix round; merge it into the join.
-  3. The join's latest push green on Linux and Windows.
-  4. Open one PR `join/look-v2` into `main`, title "look-v2: engine,
-     content, destruction, HUD (join into main)"; merge it as a merge
-     commit (owner's decision; no squash, no rebase).
-  5. After that: close the stacked PRs that the join contained, then carry
-     on with the queue in section 5 from item 3 (11.17i).
-- The repository is public. Never commit local paths, session ids or
-  anything about the owner's machine.
-- Not built yet, so not part of this merge: Veyran structures, infantry
-  11.13, the HUD deck 11.17i and later HUD/menu packages, rules packages
-  B, C, D, E, G.
+- **Final review (Opus high, three readers):** no code blocker. Reports:
+  `notes/final-review-A.md` (engine), `-B.md` (sim, data, destruction,
+  tests, CI), `-C.md` (content tools, assets, UI, runner, docs). CI on the
+  PR was green on Linux and Windows (24 checks).
+- **All stacked work-package PRs are closed** (their commits are in
+  `main`). Their branches still exist on origin.
+- **The repository is public.** Never commit local paths, session ids or
+  anything about the owner's machine. PR #275's page still shows the first,
+  uncleaned version of these notes; the owner chose to leave that.
+- **A push to a branch cancels that branch's running CI.** Do not push to a
+  branch while a run you need is going.
+
+### Where to go on
+
+New work branches from `main` again, one work package per branch
+`wp/<number>-<name>`, PR against `main`, with the cycle of section 2
+(Opus medium builds, Fable low plans and checks, review gate before merge).
+The owner's "review as late as possible" applied to the look-v2 join; ask
+him once whether the next batch collects in a new join branch or goes PR by
+PR into `main`.
+
+1. **Follow-up fixes from the final review** (one small PR,
+   `wp/0.109-final-review-fixes`), all `should` or `nit`:
+   - A2: a GPU test of the split hazed draw (structure and unit of the same
+     mesh in one frame).
+   - A3: the dust disc on slopes (lay it on the terrain or add a
+     slope-scaled depth bias; add a sloped test map).
+   - A4: rename the two readability tests that compute at haze 0.
+   - A5, A6: `BloomGpu::new` refuses `levels < 2`; `msaa_supported` checks
+     the mask format.
+   - B2: a test that the scan radius covers the contact distance for every
+     shipped pair. B5: force fire inside minimum range. B6: the ignored
+     `save_props` test runs nowhere.
+   - C4: `PLAN.md` lines 199 and 615 (WP0.14 and WP11.17 are merged; add
+     11.17g; add `sf_terrain_gen` to the tree). C6, C7: `sf_ui` crate doc
+     and atlas doc. C9: theme loader accepts `min_text_px` 10. C10: rule
+     index in `docs/rules/README.md`.
+2. **Repo size** (C3): the tree grew by about 290 MB, 183 MB of it
+   screenshots. Use JPG for new pictures; ask the owner before any history
+   rewrite of `main`.
+3. **11.17i** `wp/11.17i-hud-deck` (14 h), plan `notes/buildplan-11.17g-i.md`
+   plus the carry-over points in section 5 item 3.
+4. **Rules packages** from `notes/buildplan-rules-A-H.md`: E 15.2b economy
+   probe, G 0.15 guards, C 11.2e refusal feedback, B 6.12 cancel
+   construction (alone; touches `sf_sim`), D 15.2a storage 4000 and defence
+   cutoff 700 (turns on the ignored earn test of WP0.14).
+5. **Engine open points** (section 6): the unhazed blot round far units
+   (see also A7: islands are not depth tested), the dust alpha cap, the
+   128 px glow tier test; X2 VRAM ledger with radar and ore silo back to
+   1024 (C5); AI exit spread tuning (B3).
+6. Then the rest of section 5 from item 6 on: Veyran structures, neutral
+   objects, infantry 11.13, the HUD and menu packages, one picture of a
+   whole base.
+
+### Still open with the owner
+
+Section 7, plus: whether the next batch uses a join branch again.
 
 ## 1. Goal
 
