@@ -20,17 +20,24 @@ use std::collections::BTreeMap;
 
 use sf_data::damage::{Damage, Stage};
 use sf_data::effects::{EffectDef, Effects, EffectsError, Limits};
+use sf_data::smoke_look::SmokeLook;
 use sf_data::units::UnitDefs;
 use sf_math::render_bridge::{METRES_PER_CELL, cells_to_metres, vec2_cells_to_metres};
 use sf_render::Ground;
 use sf_render::effects::{
-    Burst, BurstDef, EffectInstance, EmitView, ParticlePool, ZoomBand, tracer_dots,
+    Burst, BurstDef, EffectInstance, EmitView, GroundDustLimits, ParticlePool, ZoomBand,
+    tracer_dots,
 };
+use sf_render::smoke::SmokeInstance;
 use sf_sim::ProjectileKind;
 
 use crate::fx_events::{FxEvent, FxKind, NO_SHOOTER};
 use crate::sim_snapshot::SimSnapshot;
 use crate::sim_thread::SimHandle;
+
+mod dust;
+pub use dust::{DustInput, terrain_under};
+mod props;
 
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
 const MAX_DT: f32 = 0.1;
@@ -135,6 +142,8 @@ pub struct FxCounters {
     pub tracer_dots_dropped: u64,
     /// Instances in the last frame (particles and tracer dots).
     pub instances: u32,
+    /// Soft smoke puffs in the last frame (WP11.11f), not counted in `instances`.
+    pub puffs: u32,
     /// Tracer dots among them.
     pub tracer_dots: u32,
     /// Flashes that started at a muzzle anchor of the model (WP5.6b).
@@ -157,9 +166,27 @@ pub struct FxCounters {
     pub exhaust_sources_capped: u64,
     /// Exhaust puffs made, in all.
     pub exhaust_puffs: u64,
+    /// Vehicles that threw dust in the last frame (WP11.11p).
+    pub dust_sources: u32,
+    /// Vehicles skipped for being past `dust.max_sources` in a frame, in all.
+    pub dust_sources_capped: u64,
+    /// Dust puffs made, in all.
+    pub dust_puffs: u64,
+    /// Discs of ground dust drawn in the last frame.
+    pub dust_discs: u32,
+    /// Dust puffs not made because the shared pool held more than `dust.pool_percent`, in all.
+    pub dust_refused: u64,
     /// Events not drawn because the cell they happened on is out of the local player's sight (WP8.3).
     /// The audio still gets them (`FxPlayer::shown`): sounds of hidden events are an open question.
     pub hidden: u64,
+    /// Dust puffs of props that landed (WP11.14j), in all.
+    pub prop_dust_puffs: u64,
+    /// Smoke and fire puffs of burning houses and their rubble, in all.
+    pub prop_smoke_puffs: u64,
+    /// Smoking props in the last frame.
+    pub prop_smoke_sources: u32,
+    /// Smoking props skipped for being past `max_sources` in a frame, in all.
+    pub prop_smoke_capped: u64,
 }
 
 /// `effects.ron` resolved against the definitions: names are numbers, links are lists of numbers.
@@ -180,6 +207,7 @@ struct Tables {
     wreck_smoke: usize,
     exhaust: usize,
     trail: [Vec<usize>; 4],
+    dust: dust::DustTables,
 }
 
 impl Tables {
@@ -216,6 +244,7 @@ impl Tables {
             splash[k] = w.splash_radius.to_fx() != sf_math::Fx::ZERO;
         }
         let t = &effects.tracers;
+        let dust = dust::DustTables::new(&effects, defs)?;
         let trail = [&t.straight, &t.arc, &t.guided, &t.falling].map(|t| resolve(&t.trail));
         Ok(Tables {
             miss: resolve(&effects.miss),
@@ -226,6 +255,7 @@ impl Tables {
             wreck_smoke: index[effects.wreck_smoke.effect.as_str()],
             exhaust: index[effects.exhaust.effect.as_str()],
             trail,
+            dust,
             bursts,
             fire,
             impact,
@@ -285,6 +315,12 @@ pub struct FxPlayer {
     /// The events the last [`frame`](FxPlayer::frame) showed (not the expired ones): what the audio plays.
     shown_now: Vec<FxEvent>,
     instances: Vec<EffectInstance>,
+    /// The soft smoke (WP11.11f): the look and the flipbook's frame count while it is on, and the puffs of
+    /// the last frame. Off (`None`): the smoke-class particles are flat discs in `instances`, as before.
+    soft: Option<(SmokeLook, u32)>,
+    puffs: Vec<SmokeInstance>,
+    /// `bench_fill_smoke` has been called.
+    bench_filled: bool,
     counters: FxCounters,
     /// How many shots each `(shooter slot, weapon slot)` has had shown: a burst alternates between the
     /// model's muzzles by it.
@@ -299,6 +335,19 @@ pub struct FxPlayer {
     /// puff for ever without it.
     exhaust_tick: Option<u64>,
     exhaust_still_s: f32,
+    /// The same for the dust (WP11.11p).
+    dust_tick: Option<u64>,
+    dust_still_s: f32,
+    /// The benchmark's crowd throws dust too (`--dust-crowd`).
+    dust_crowd: bool,
+    /// The light a level ground gets, for the dust's colour (`DustInput::light`).
+    dust_light: [f32; 3],
+    /// The flat discs of the ground dust of the last frame (`FxPlayer::ground_dust`).
+    ground: Vec<EffectInstance>,
+    /// The vehicles that make dust this frame, before the cap (kept to reuse its room).
+    dust_sources: Vec<dust::DustSource>,
+    /// Damage puffs made at an anchor, per entity (index, generation), for the tests (WP11.12p round 4).
+    anchor_puffs: BTreeMap<(u32, u32), u64>,
 }
 
 impl FxPlayer {
@@ -335,19 +384,109 @@ impl FxPlayer {
             ready: Vec::with_capacity(crate::fx_events::FX_QUEUE_CAP),
             shown_now: Vec::with_capacity(crate::fx_events::FX_QUEUE_CAP),
             instances: Vec::with_capacity((l.max_particles + l.max_tracer_dots) as usize),
+            soft: None,
+            puffs: Vec::with_capacity(l.max_particles as usize),
+            bench_filled: false,
             counters: FxCounters::default(),
             shots_shown: BTreeMap::new(),
             damage,
             damage_puffs,
             exhaust_tick: None,
             exhaust_still_s: 0.0,
+            dust_tick: None,
+            dust_still_s: 0.0,
+            dust_crowd: false,
+            dust_light: [1.0; 3],
+            ground: Vec::new(),
+            dust_sources: Vec::new(),
+            anchor_puffs: BTreeMap::new(),
             tables,
         })
+    }
+
+    /// Draws the smoke-class particles as soft puffs ([`FxPlayer::puffs`]) of a flipbook with `frames`
+    /// frames, or with `None` as flat discs again (WP11.11f).
+    pub fn set_soft_smoke(&mut self, soft: Option<(SmokeLook, u32)>) {
+        self.soft = soft;
+        self.puffs.clear();
+    }
+
+    /// A benchmark switch (`--smoke-full`, WP11.11f): fills the pool with `target` smoke particles in a disc
+    /// of `radius_m` round `centre`, once, aged so that they are at full alpha and live for an hour. Returns
+    /// how many were made (0 when it was done already). Presentation only.
+    pub fn bench_fill_smoke(&mut self, centre: [f32; 3], radius_m: f32, target: usize) -> usize {
+        if self.bench_filled {
+            return 0;
+        }
+        self.bench_filled = true;
+        let def = BurstDef {
+            life_s: 3600.0,
+            size_m: 3.0,
+            growth_mps: 0.0,
+            colour: (150, 150, 150),
+            alpha: 0.5,
+            glow: false,
+            rise_mps: 0.0,
+            spread_mps: 0.0,
+        };
+        let mut made = 0;
+        while made < target {
+            let count = (target - made).min(64) as u32;
+            let n = self.pool.spawn(&Burst {
+                position: centre,
+                radius_m,
+                count,
+                def,
+                flash: false,
+            }) as usize;
+            if n == 0 {
+                break;
+            }
+            made += n;
+        }
+        // Past the fade-in (an eighth of the life), so they start at their full alpha.
+        self.pool.update(500.0);
+        made
+    }
+
+    /// Whether the smoke is soft now.
+    pub fn soft_smoke(&self) -> bool {
+        self.soft.is_some()
+    }
+
+    /// The particles and tracer dots of the last [`frame`](Self::frame) and the index of the first tracer dot (the
+    /// instances before it are particles): what the renderer takes.
+    pub fn instances_and_first_tracer(&self) -> (&[EffectInstance], usize) {
+        let first = self
+            .instances
+            .len()
+            .saturating_sub(self.counters.tracer_dots as usize);
+        (&self.instances, first)
+    }
+
+    /// The flat discs of the ground dust of the last [`frame`](Self::frame) (WP11.11p): what
+    /// `Renderer::set_ground_effects` takes, drawn before the models. Empty with `--dust off`.
+    pub fn ground_dust(&self) -> &[EffectInstance] {
+        &self.ground
+    }
+
+    /// The soft puffs of the last [`frame`](Self::frame); empty while the smoke is flat.
+    pub fn puffs(&self) -> &[SmokeInstance] {
+        &self.puffs
     }
 
     /// The budgets and zoom rules.
     pub fn limits(&self) -> &Limits {
         &self.tables.effects.limits
+    }
+
+    /// Damage puffs made at an `fx_*` anchor of the entity `id`, in all (the part of
+    /// [`FxCounters::damage_puffs_at_anchor`] that one entity made).
+    pub fn anchor_puffs_of(&self, id: sf_sim::EntityId) -> u64 {
+        self.anchor_puffs
+            .get(&(id.index(), id.generation()))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// The counters of the effects.
@@ -435,7 +574,28 @@ impl FxPlayer {
             icon_px: f.icon_px,
             limits: &limits,
         };
-        self.pool.emit(&view, &mut self.instances);
+        match &self.soft {
+            Some((look, frames)) => {
+                self.pool
+                    .emit_soft(&view, look, *frames, &mut self.instances, &mut self.puffs);
+            }
+            None => {
+                self.pool.emit(&view, &mut self.instances);
+                self.puffs.clear();
+            }
+        }
+        self.counters.puffs = self.puffs.len() as u32;
+        // The ground dust (WP11.11p): its own list, drawn before the models. Empty while no dust was made.
+        self.pool.emit_ground(
+            &view,
+            GroundDustLimits {
+                max_px: self.tables.effects.dust.max_px,
+                max_fill_screens: self.tables.effects.dust.max_fill_screens,
+            },
+            self.dust_light,
+            &mut self.ground,
+        );
+        self.counters.dust_discs = self.ground.len() as u32;
         let before = self.instances.len();
         self.tracers(snap, ground, band, dt, &view, f.alpha);
         self.counters.tracer_dots = (self.instances.len() - before) as u32;
@@ -742,6 +902,10 @@ impl FxPlayer {
                 let (position, radius_m) = match anchors.anchor(slot, prefix, 0, f.alpha) {
                     Some(p) => {
                         self.counters.damage_puffs_at_anchor += u64::from(n);
+                        *self
+                            .anchor_puffs
+                            .entry((v.id.index(), v.id.generation()))
+                            .or_insert(0) += u64::from(n);
                         (
                             [p[0], p[1] + d.emitters.anchor_lift_m, p[2]],
                             d.emitters.anchor_radius_m,
@@ -2222,7 +2386,63 @@ mod tests {
                 .trim()
         );
     }
+
+    /// WP11.12l-6: which anchor of a v6 structure the damage smoke and fire take. The game takes the first anchor
+    /// whose name starts with `damage.ron`'s prefix; the chimneys are named `fx_chimney_*`, so on the finished power
+    /// plant no anchor matches (the rule of `damage.ron` places the smoke), and each damaged and heavily damaged state
+    /// has its own smoke anchor at the break, the heavy one its fire too, never a chimney. The test mirrors the
+    /// instancer's "first anchor with the prefix" on level 0 rather than asking the instancer, and for fire it asks only
+    /// that one exists: on the refinery that is `fx_fire_crusher`, an anchor every refinery state carries (see
+    /// `docs/rules/structures_v6.md`, "Damage anchors").
+    #[test]
+    fn the_damage_fx_takes_the_structures_own_damage_anchor_never_a_chimney() {
+        let d = Damage::embedded();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/set_v6");
+        let first = |file: &str, prefix: &str| -> Option<String> {
+            let m = sf_render::glb::load_glb_file(
+                &dir.join(file),
+                &sf_render::glb::AxisConvention::ENGINE,
+            )
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+            m.levels[0]
+                .anchors
+                .iter()
+                .find(|a| a.name.starts_with(prefix))
+                .map(|a| a.name.clone())
+        };
+        let (smoke, fire) = (
+            d.emitters.smoke_anchor.as_str(),
+            d.emitters.fire_anchor.as_str(),
+        );
+        assert_eq!(first("meridian_power_plant.glb", smoke), None);
+        assert_eq!(
+            first("meridian_power_plant.glb", "fx_chimney").as_deref(),
+            Some("fx_chimney_0")
+        );
+        for s in [
+            "construction_center",
+            "refinery",
+            "barracks",
+            "vehicle_factory",
+            "power_plant",
+            "radar",
+            "ore_silo",
+        ] {
+            for state in ["damaged", "heavily_damaged"] {
+                let file = format!("meridian_{s}_{state}.glb");
+                let got = first(&file, smoke).unwrap_or_else(|| panic!("{file}: no smoke anchor"));
+                assert!(!got.contains("chimney"), "{file}: {got}");
+                if state == "heavily_damaged" {
+                    assert!(first(&file, fire).is_some(), "{file}: no fire anchor");
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
+mod dust_tests;
+#[cfg(test)]
 mod exhaust_tests;
+#[cfg(test)]
+mod smoke_tests;

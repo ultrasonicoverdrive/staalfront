@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn drawing_a_cursor_adds_one_quad_last_in_its_own_batch_and_blocks_nothing() {
+    fn drawing_a_cursor_adds_one_colour_quad_last_and_blocks_nothing() {
         let dir = scratch("draw");
         write_png(&dir.join("a.png"), 32, [255, 0, 0, 255]);
         write_png(&dir.join("b.png"), 32, [0, 255, 0, 255]);
@@ -349,20 +349,29 @@ mod tests {
         let quads = ui.draw_list().quad_count();
         ui.draw_cursor(&set, 1, (30.0, 20.0));
         assert_eq!(ui.draw_list().quad_count(), quads + 1);
-        // It is the last thing in the list (over the panel), in a batch of
-        // its own: the colours of a sprite are read as sRGB data.
+        // It is the last thing in the list (over the panel), in the same one batch (WP11.17g):
+        // its vertices carry the colour mode, so the colours of a sprite are read as sRGB data.
         let list = ui.draw_list();
-        assert_eq!(list.batches.len(), 2);
-        assert_eq!(list.batches[0].texture, Texture::Atlas);
-        assert_eq!(list.batches[1].texture, Texture::Sprites);
+        let kinds: Vec<Texture> = list.quad_textures().collect();
+        assert_eq!(kinds.last(), Some(&Texture::Sprites));
+        assert!(
+            kinds[..kinds.len() - 1]
+                .iter()
+                .all(|t| *t == Texture::Atlas)
+        );
+        assert!(
+            list.vertices[list.vertices.len() - 4..]
+                .iter()
+                .all(|v| v.mode == [1, 0, 0, 0])
+        );
         let r = set.sprite(1).unwrap().rect;
         assert_eq!(
             list.vertices[list.vertices.len() - 4].uv,
             [r.x as f32, r.y as f32]
         );
-        // Another cursor joins that batch.
+        // Another cursor is one more colour quad.
         ui.draw_cursor(&set, 0, (60.0, 20.0));
-        assert_eq!(ui.draw_list().batches.len(), 2);
+        assert_eq!(ui.draw_list().quads_with(Texture::Sprites), 2);
         assert_eq!(ui.draw_list().quad_count(), quads + 2);
         // It blocks no input: the same frame's blockers are unchanged.
         assert!(!ui.blocks_pointer_at(600.0, 500.0));
@@ -409,7 +418,7 @@ mod tests {
         let dir =
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/ui/cursors");
         let set = CursorSet::load(&dir, &mut Atlas::default()).unwrap();
-        assert_eq!(set.len(), 26);
+        assert_eq!(set.len(), 28);
         assert!(set.index_of("select").is_some());
         assert_eq!(set.size_px(), 32.0);
     }

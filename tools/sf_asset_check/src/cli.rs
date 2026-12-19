@@ -17,6 +17,12 @@ const HELP: &str = "\
 sf_asset_check: checks .glb models against the art brief.
 
 usage: sf_asset_check [options] <path>...
+       sf_asset_check --pictures <assets dir>
+
+  --pictures <dir>  the build pictures (WP11.17h) under <dir>/ui/pictures: every priced role with
+                    a model has one, made from the inputs that are there now (the hash in
+                    pictures.ron); a stale one fails, the fix is
+                    `cargo run -p sf_icon_gen -- --pictures`
 
   <path>            a .glb file, or a folder (its .glb files, not recursive)
   -q, --quiet       only print files that have findings
@@ -53,6 +59,13 @@ pub fn run_cli(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> u8 
             }
             "-q" | "--quiet" => quiet = true,
             "--deny-warnings" => deny_warnings = true,
+            "--pictures" => {
+                let Some(dir) = it.next() else {
+                    let _ = writeln!(err, "sf_asset_check: --pictures needs the assets folder");
+                    return EXIT_USAGE;
+                };
+                return check_pictures(Path::new(dir), out, err);
+            }
             "--format" => match it.next().map(String::as_str) {
                 Some("text") => markdown = false,
                 Some("markdown") => markdown = true,
@@ -122,5 +135,58 @@ fn expand(path: &Path) -> Result<Vec<PathBuf>, String> {
         Ok(vec![path.to_path_buf()])
     } else {
         Err(format!("{} is neither a file nor a folder", path.display()))
+    }
+}
+
+/// `--pictures <assets>`: whether the committed build pictures are all there and fresh
+/// (`sf_data::pictures::stale_pictures`), with the definitions, light presets, recipe and manifest
+/// read from that folder.
+fn check_pictures(assets: &Path, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    use sf_data::pictures::{MANIFEST_FILE, Manifest, RECIPE_FILE, stale_pictures};
+    let read = |rel: &str| std::fs::read_to_string(assets.join(rel));
+    let (recipe, manifest, lights) = match (
+        read(RECIPE_FILE),
+        read(MANIFEST_FILE),
+        read("config/light_look.ron"),
+    ) {
+        (Ok(r), Ok(m), Ok(l)) => (r, m, l),
+        (r, m, l) => {
+            let e = [r.err(), m.err(), l.err()].into_iter().flatten().next();
+            let _ = writeln!(err, "sf_asset_check: {}: {e:?}", assets.display());
+            return EXIT_USAGE;
+        }
+    };
+    let parsed = Manifest::parse(&manifest)
+        .map_err(|e| format!("{MANIFEST_FILE}: {e}"))
+        .and_then(|m| {
+            sf_data::light_look::LightLook::parse(&lights)
+                .map(|l| (m, l))
+                .map_err(|e| format!("light_look.ron: {e}"))
+        })
+        .and_then(|(m, l)| {
+            sf_data::units::UnitDefs::load(&assets.join("config"), assets)
+                .map(|d| (m, l, d))
+                .map_err(|e| e.to_string())
+        });
+    let (manifest, lights, defs) = match parsed {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = writeln!(out, "FAIL pictures: {e}");
+            return EXIT_FAILED;
+        }
+    };
+    let problems = stale_pictures(assets, &defs, &manifest, &recipe, &lights);
+    if problems.is_empty() {
+        let _ = writeln!(out, "ok   pictures: {} fresh", manifest.pictures.len());
+        EXIT_OK
+    } else {
+        for p in &problems {
+            let _ = writeln!(out, "FAIL pictures: {p}");
+        }
+        let _ = writeln!(
+            out,
+            "fix: cargo run -p sf_icon_gen -- --pictures (then commit assets/ui/pictures)"
+        );
+        EXIT_FAILED
     }
 }

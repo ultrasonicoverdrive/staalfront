@@ -1,0 +1,108 @@
+//! The manifest `fx_manifest.ron` written next to the images: every atlas entry and flipbook by
+//! name, so the engine reads data and not code constants. The types here are what an engine
+//! package deserialises (no matching loader pattern exists yet in `sf_data`; the first engine
+//! package that reads it may move these types there).
+
+use std::fmt::Write as _;
+
+use serde::Deserialize;
+
+use crate::config::{Config, DecalKind, FlipKind};
+use crate::decals::Atlas;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Rect {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct DecalEntry {
+    pub name: String,
+    pub kind: DecalKind,
+    /// Texels of the entry, without padding.
+    pub rect: Rect,
+    /// Size on the ground in millimetres.
+    pub world_mm: (u32, u32),
+    /// True when the entry repeats seamlessly along its height (the engine wraps `v` inside the
+    /// rectangle; the padding above and below holds the wrapped texels for filtering).
+    pub tile_y: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct DecalAtlas {
+    pub file: String,
+    /// The normal atlas with the same layout (WP11.12r): RGBA8 linear, RG = normal x (texel
+    /// column) and y (texel row), B = 255, A = the decal alpha.
+    #[serde(default)]
+    pub normal_file: Option<String>,
+    pub size: (u32, u32),
+    pub padding: u32,
+    pub entries: Vec<DecalEntry>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct FlipbookEntry {
+    pub name: String,
+    pub kind: FlipKind,
+    pub file: String,
+    pub size: (u32, u32),
+    pub frame_px: u32,
+    /// Columns and rows; frame `i` is at column `i % cols`, row `i / cols`.
+    pub grid: (u32, u32),
+    pub frames: u32,
+    pub frame_ms: u32,
+    pub world_mm: (u32, u32),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Manifest {
+    pub decal_atlas: DecalAtlas,
+    pub flipbooks: Vec<FlipbookEntry>,
+}
+
+/// The manifest as RON text, written by hand so the bytes are fixed.
+pub fn to_ron(config: &Config, atlas: &Atlas) -> String {
+    let mut s = String::new();
+    s.push_str(
+        "// Written by `cargo run -p sf_fx_gen` from assets/config/fx_gen.ron: do not edit.\n\
+         // Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.\n\
+         // Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.\n(\n",
+    );
+    let d = &config.decals;
+    let _ = writeln!(
+        s,
+        "    decal_atlas: (\n        file: \"{}\",\n        normal_file: Some(\"{}\"),\n        size: ({}, {}),\n        padding: {},\n        entries: [",
+        d.file, d.normals.file, atlas.image.w, atlas.image.h, d.padding
+    );
+    for e in &atlas.entries {
+        let _ = writeln!(
+            s,
+            "            (name: \"{}\", kind: {:?}, rect: (x: {}, y: {}, w: {}, h: {}), world_mm: ({}, {}), tile_y: {}),",
+            e.name, e.kind, e.x, e.y, e.w, e.h, e.world_mm.0, e.world_mm.1, e.tile_y
+        );
+    }
+    s.push_str("        ],\n    ),\n    flipbooks: [\n");
+    for f in &config.flipbooks {
+        let _ = writeln!(
+            s,
+            "        (name: \"{}\", kind: {:?}, file: \"{}\", size: ({}, {}), frame_px: {}, grid: ({}, {}), frames: {}, frame_ms: {}, world_mm: ({}, {})),",
+            f.name,
+            f.kind,
+            f.file,
+            f.grid.0 * f.frame_px,
+            f.grid.1 * f.frame_px,
+            f.frame_px,
+            f.grid.0,
+            f.grid.1,
+            f.frames,
+            f.frame_ms,
+            f.world_mm.0,
+            f.world_mm.1
+        );
+    }
+    s.push_str("    ],\n)\n");
+    s
+}

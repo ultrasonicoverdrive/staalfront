@@ -1,0 +1,50 @@
+// The ground decals (WP11.11e, docs/rules/decal_look.md): structure aprons, scorch marks, craters and
+// vehicle tracks drawn on the terrain, lit and sun-shadowed like it. Read by sf_data::decal_look,
+// compiled into the game, range-checked when parsed and pinned by its tests. Presentation only: the
+// simulation does not know of them and no checksum depends on this file.
+//
+// Lengths are metres, times seconds of game time (the animation clock: it stands still while the game
+// is paused), opacities 0 to 1.
+(
+    // Off: nothing is built, uploaded or drawn (the pictures are the ones of before WP11.11e).
+    enabled: true,
+    // Metres a decal floats above the terrain under it, and more for every metre it is across: a decal
+    // is laid on the terrain at the 3 x 3 points of its quad, so a bump of the ground between them would
+    // stand through a flat decal; the extra lift covers bumps of a few decimetres on a big one (a 5 m crater
+    // floats 0.13 m, a 14 m apron 0.31 m; from the game's camera that is no more than a pixel or two).
+    lift: 0.03,
+    lift_per_m: 0.02,
+    // The atlas the engine reads (PNG and manifest of tools/sf_fx_gen, paths under the assets folder).
+    // None, or a file that is missing or wrong, gives the placeholder atlas drawn by the engine from the
+    // colours below.
+    atlas: Some((png: "fx/ground_decals.png", manifest: "fx/fx_manifest.ron")),
+    // The colours of the placeholder atlas (sRGB bytes): muted and earthy, nothing saturates.
+    placeholder: (
+        apron: (104, 94, 76),
+        scorch: (30, 28, 26),
+        crater_floor: (46, 40, 33),
+        crater_rim: (120, 106, 86),
+        track: (54, 47, 38),
+    ),
+    // A pad under a structure: every structure whose footprint covers at least `min_cells` cells, the
+    // footprint grown by `margin_m` on every side.
+    apron: (min_cells: 6, margin_m: 1.2, opacity: 0.90),
+    // A scorch mark where a unit or structure is destroyed: its size is the body's longer side times
+    // `size_factor`, kept between `min_m` and `max_m`; a body smaller than `min_body_m` leaves none.
+    // The mark lives `lifetime_s` and fades over its last `fade_s`.
+    scorch: (min_body_m: 1.5, size_factor: 1.3, min_m: 2.0, max_m: 7.0, opacity: 0.90, lifetime_s: 90.0, fade_s: 25.0),
+    // A crater where a splash goes off (the weapon's splash radius at least `min_splash_m`) or a
+    // structure is destroyed (`structure_m` across): size is the splash radius times `size_factor`,
+    // kept between `min_m` and `max_m`.
+    crater: (min_splash_m: 2.0, size_factor: 0.9, min_m: 1.8, max_m: 6.0, structure_m: 6.0, opacity: 0.95, lifetime_s: 180.0, fade_s: 40.0),
+    // Scorch marks and craters share one ring of `capacity` marks: when it is full the oldest is
+    // overwritten. WP11.11t: past the zoom `far_at` (0 nearest, 1 farthest; 1 = never) none is drawn, and over the
+    // `fade_band` of zoom before it its opacity falls to nothing (a mark is a pixel or two there and costs a quad).
+    marks: (capacity: 256, far_at: 0.8, fade_band: 0.15),
+    // The tracks of vehicles: a segment of `segment_m` for every `segment_m` a vehicle drives, `width_m`
+    // across, in one ring of `capacity` segments (the oldest is overwritten when it is full). A segment
+    // lives `lifetime_s` and fades over its last `fade_s`. A vehicle that jumps further than `max_gap_m`
+    // between two frames (it was teleported, or came out of the fog) starts a new line. WP11.11t: `far_at` and
+    // `fade_band` as for the marks: a track piece is less than a pixel wide well before the farthest zoom.
+    tracks: (capacity: 3072, segment_m: 1.2, width_m: 1.7, opacity: 0.80, lifetime_s: 45.0, fade_s: 20.0, max_gap_m: 6.0, far_at: 0.6, fade_band: 0.15),
+)

@@ -230,6 +230,21 @@ pub(crate) fn launch(
     }
 }
 
+/// A new projectile for a force-fire shot (WP11.14k) from `origin` at the ground point `aim`: it flies there
+/// and goes off, whatever stands in its way.
+pub(crate) fn launch_at_point(
+    w: &WeaponStats,
+    owner: EntityId,
+    player: PlayerId,
+    origin: Vec2,
+    pointing: Facing,
+    aim: Vec2,
+) -> Projectile {
+    let mut p = launch(w, owner, player, origin, pointing, owner, aim);
+    p.target = Target::Point;
+    p
+}
+
 /// The point on the segment `a` to `b` that is closest to `c`.
 fn closest_on_segment(a: Vec2, b: Vec2, c: Vec2) -> Vec2 {
     let d = b - a;
@@ -474,13 +489,8 @@ fn reachable(p: &Projectile, w: &WeaponStats, map: (u32, u32)) -> bool {
     } else {
         p.span >= Fx::ZERO && p.span <= max_x + max_y
     };
-    let target = match p.target {
-        Target::Entity(_) => true,
-        Target::Point => w.projectile == ProjectileKind::Guided,
-    };
-    target
-        && span
-        && places
+    // A point target: a guided shell that gave its entity up, or a force-fire shot (WP11.14k).
+    span && places
         && heights(p.height)
         && heights(p.prev_height)
         && within(p.aim, Fx::ZERO)

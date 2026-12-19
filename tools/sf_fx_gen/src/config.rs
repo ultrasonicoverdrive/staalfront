@@ -1,0 +1,330 @@
+//! The generator's numbers, read from `assets/config/fx_gen.ron` (compiled in, so a run does not
+//! depend on the working directory) and range-checked when they load (PLAN §5 rule 6: presentation
+//! data lives in RON).
+
+use std::collections::BTreeSet;
+
+use serde::Deserialize;
+
+/// The shipped config file.
+pub const CONFIG_RON: &str = include_str!("../../../assets/config/fx_gen.ron");
+
+/// Largest image either output kind may have, in texels per side.
+pub const MAX_SIDE: u32 = 1024;
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum DecalKind {
+    Apron,
+    Scorch,
+    Crater,
+    Track,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub enum FlipKind {
+    Smoke,
+    Dust,
+    Burst,
+}
+
+/// Colours of the decals (sRGB), muted and earthy.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Palette {
+    pub apron_dry: [u8; 3],
+    pub apron_mud: [u8; 3],
+    pub scorch_core: [u8; 3],
+    pub scorch_edge: [u8; 3],
+    pub crater_floor: [u8; 3],
+    pub crater_slope: [u8; 3],
+    pub crater_rim: [u8; 3],
+    pub crater_ejecta: [u8; 3],
+    pub track_dark: [u8; 3],
+    pub track_ridge: [u8; 3],
+    /// Colour of atlas texels no entry covers (alpha 0), so that mips never blend with black.
+    pub atlas_bleed: [u8; 3],
+}
+
+/// One decal of the atlas. Percent fields are of the entry's half size.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DecalCfg {
+    pub name: String,
+    pub kind: DecalKind,
+    /// Width and height in texels.
+    pub size_px: (u32, u32),
+    /// The size the decal covers on the ground, in millimetres.
+    pub world_mm: (u32, u32),
+    pub seed: u32,
+    /// Outer extent of the shape (track: distance of a track band's centre from the strip centre).
+    pub radius_pct: u32,
+    /// Largest outward or inward move of the edge by noise.
+    pub irregularity_pct: u32,
+    /// Width of the soft edge.
+    pub softness_pct: u32,
+    /// Size of one noise feature in texels.
+    pub noise_px: u32,
+    pub octaves: u32,
+    /// Highest alpha, 0..=255.
+    pub peak_alpha: u32,
+    /// Track only: half width of one band, and the cross bars per tile.
+    #[serde(default)]
+    pub band_pct: u32,
+    #[serde(default)]
+    pub bars: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DecalsCfg {
+    pub file: String,
+    pub atlas_size: u32,
+    /// Texels kept free (and bled) around every entry.
+    pub padding: u32,
+    pub palette: Palette,
+    pub entries: Vec<DecalCfg>,
+    /// The normal atlas next to the colour atlas (WP11.12r).
+    pub normals: NormalsCfg,
+}
+
+/// The decal normal atlas (WP11.12r): same size and rectangles as the colour atlas, RG = normal x
+/// and y in the decal's frame (x = texel column, y = texel row), B = 255, A = the colour atlas's
+/// alpha. Only the craters and the track strip have relief; everything else is flat.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct NormalsCfg {
+    pub file: String,
+    /// Depth of a track rut where the band is fully covered, millimetres.
+    pub track_depth_mm: u32,
+    /// Height of a cross bar (tread ridge) above the rut floor, millimetres.
+    pub track_ridge_mm: u32,
+    /// Depth of a crater's bowl and height of its rim, per mille of the crater's diameter.
+    pub crater_depth_permille: u32,
+    pub crater_rim_permille: u32,
+}
+
+/// One flipbook. Percent fields are of half the frame size unless said otherwise.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FlipbookCfg {
+    pub name: String,
+    pub kind: FlipKind,
+    pub file: String,
+    pub frame_px: u32,
+    /// Columns and rows of the sheet.
+    pub grid: (u32, u32),
+    pub frames: u32,
+    /// Time one frame is shown, for the engine (milliseconds).
+    pub frame_ms: u32,
+    pub world_mm: (u32, u32),
+    pub seed: u32,
+    pub noise_px: u32,
+    pub octaves: u32,
+    pub radius_start_pct: u32,
+    pub radius_end_pct: u32,
+    /// Width of the cloud against its height, 100 = round.
+    pub aspect_pct: u32,
+    /// Centre height at the first and the last frame (positive = down in the picture).
+    pub center_y_start_pct: i32,
+    pub center_y_end_pct: i32,
+    pub irregularity_pct: u32,
+    pub softness_pct: u32,
+    /// Share of the density that does not depend on the texture noise.
+    pub core_pct: u32,
+    /// The texture noise below `tex_lo_pct` counts as 0 and above `tex_hi_pct` as 1.
+    pub tex_lo_pct: u32,
+    pub tex_hi_pct: u32,
+    /// Lattice cells per frame the noise drifts up, and the time axis advances.
+    pub flow_pct: u32,
+    pub evolve_pct: u32,
+    /// Strength of the baked normal.
+    pub bump_pct: u32,
+    pub peak_alpha: u32,
+    /// Share of the life spent fading in and out.
+    pub fade_in_pct: u32,
+    pub fade_out_pct: u32,
+    /// Largest mean change of alpha between neighbouring frames, in 1/255 (checked by a test).
+    pub max_frame_delta: u32,
+}
+
+/// Only used by the preview pictures, never by the engine.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewCfg {
+    pub ground: [u8; 3],
+    pub sky: [u8; 3],
+    /// Light direction (x right, y up, z toward the viewer), any length.
+    pub light: (i32, i32, i32),
+    pub ambient_pct: u32,
+    pub smoke_tint: [u8; 3],
+    pub dust_tint: [u8; 3],
+    pub burst_hot: [u8; 3],
+    pub burst_cold: [u8; 3],
+    /// Every n-th flipbook frame goes on the contact sheet, at this size per frame.
+    pub frame_step: u32,
+    pub frame_view_px: u32,
+    /// Placement of decals on the contact sheet scene: (entry name, x, y, repeats down).
+    pub scene: Vec<(String, i32, i32, u32)>,
+    pub scene_size: (u32, u32),
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub decals: DecalsCfg,
+    pub flipbooks: Vec<FlipbookCfg>,
+    pub preview: PreviewCfg,
+}
+
+impl Config {
+    /// Parse and range-check a config.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let c: Config = ron::from_str(text).map_err(|e| e.to_string())?;
+        c.validate()?;
+        Ok(c)
+    }
+
+    /// The shipped config.
+    ///
+    /// # Panics
+    /// When the shipped file does not parse or fails its checks (a test pins it).
+    pub fn shipped() -> Self {
+        Self::parse(CONFIG_RON).expect("assets/config/fx_gen.ron")
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let d = &self.decals;
+        if !(64..=MAX_SIDE).contains(&d.atlas_size) {
+            return Err(format!(
+                "atlas_size {} not in 64..={MAX_SIDE}",
+                d.atlas_size
+            ));
+        }
+        if d.padding > 16 {
+            return Err("padding above 16".into());
+        }
+        let nm = &d.normals;
+        if nm.file == d.file
+            || nm.track_depth_mm == 0
+            || nm.track_depth_mm > 300
+            || nm.track_ridge_mm > nm.track_depth_mm
+            || nm.crater_depth_permille == 0
+            || nm.crater_depth_permille > 200
+            || nm.crater_rim_permille > nm.crater_depth_permille
+        {
+            return Err("normals: a value is out of range".into());
+        }
+        let mut names = BTreeSet::new();
+        for e in &d.entries {
+            let n = &e.name;
+            if !names.insert(n.clone()) {
+                return Err(format!("decal {n} twice"));
+            }
+            let (w, h) = e.size_px;
+            if !(16..=d.atlas_size).contains(&w) || !(16..=d.atlas_size).contains(&h) {
+                return Err(format!("decal {n}: size {w}x{h} out of range"));
+            }
+            if e.world_mm.0 == 0 || e.world_mm.1 == 0 || e.world_mm.0 > 100_000 {
+                return Err(format!("decal {n}: world_mm out of range"));
+            }
+            if !(4..=256).contains(&e.noise_px) || !(1..=6).contains(&e.octaves) {
+                return Err(format!("decal {n}: noise_px or octaves out of range"));
+            }
+            if e.peak_alpha == 0 || e.peak_alpha > 255 {
+                return Err(format!("decal {n}: peak_alpha not in 1..=255"));
+            }
+            if e.softness_pct == 0 || e.softness_pct > 60 {
+                return Err(format!("decal {n}: softness_pct not in 1..=60"));
+            }
+            // The shape must stay off the entry's border so that entries do not bleed.
+            let reach = if e.kind == DecalKind::Track {
+                e.radius_pct + e.band_pct
+            } else {
+                e.radius_pct
+            };
+            if e.irregularity_pct > 40 || reach + e.irregularity_pct > 97 {
+                return Err(format!("decal {n}: shape reaches the border"));
+            }
+            if e.kind == DecalKind::Track {
+                if e.band_pct == 0 || e.bars == 0 || e.bars > 64 {
+                    return Err(format!("decal {n}: band_pct or bars out of range"));
+                }
+                // The cross bars must close the loop along v: a whole number of bar periods per
+                // strip, each at least 4 texels long (shorter bars alias in the first mip).
+                if e.size_px.1 % e.bars != 0 || e.size_px.1 / e.bars < 4 {
+                    return Err(format!(
+                        "decal {n}: bars must divide the height into periods of >= 4 texels to tile"
+                    ));
+                }
+                if e.size_px.1 % e.noise_px != 0 {
+                    return Err(format!(
+                        "decal {n}: height must be a multiple of noise_px to tile"
+                    ));
+                }
+            } else if e.size_px.0 != e.size_px.1 {
+                return Err(format!("decal {n}: not square"));
+            }
+        }
+        let mut files = BTreeSet::new();
+        files.insert(d.file.clone());
+        files.insert(nm.file.clone());
+        for f in &self.flipbooks {
+            let n = &f.name;
+            if !names.insert(n.clone()) || !files.insert(f.file.clone()) {
+                return Err(format!("flipbook {n}: name or file twice"));
+            }
+            if !(16..=MAX_SIDE).contains(&f.frame_px)
+                || f.grid.0 == 0
+                || f.grid.1 == 0
+                || f.frame_px * f.grid.0 > MAX_SIDE
+                || f.frame_px * f.grid.1 > MAX_SIDE
+            {
+                return Err(format!("flipbook {n}: sheet larger than {MAX_SIDE}"));
+            }
+            if f.frames < 2 || f.frames > f.grid.0 * f.grid.1 {
+                return Err(format!("flipbook {n}: frames not in 2..=grid cells"));
+            }
+            if !(4..=256).contains(&f.noise_px) || !(1..=6).contains(&f.octaves) {
+                return Err(format!("flipbook {n}: noise_px or octaves out of range"));
+            }
+            if f.radius_start_pct == 0 || f.radius_end_pct == 0 {
+                return Err(format!("flipbook {n}: zero radius"));
+            }
+            if !(25..=400).contains(&f.aspect_pct)
+                || f.irregularity_pct > 60
+                || f.softness_pct == 0
+                || f.softness_pct > 100
+                || f.core_pct > 100
+                || f.tex_lo_pct >= f.tex_hi_pct
+                || f.tex_hi_pct > 100
+                || f.fade_in_pct > 100
+                || f.fade_out_pct > 100
+                || f.peak_alpha == 0
+                || f.peak_alpha > 255
+                || f.frame_ms == 0
+                || f.world_mm.0 == 0
+                || f.world_mm.1 == 0
+                || f.flow_pct > 400
+                || f.evolve_pct > 400
+                || f.bump_pct > 1000
+                || f.center_y_start_pct.abs() > 100
+                || f.center_y_end_pct.abs() > 100
+            {
+                return Err(format!("flipbook {n}: a value is out of range"));
+            }
+        }
+        let p = &self.preview;
+        if p.frame_step == 0 || !(16..=256).contains(&p.frame_view_px) || p.ambient_pct > 100 {
+            return Err("preview: frame_step, frame_view_px or ambient_pct out of range".into());
+        }
+        if p.scene_size.0 > 2048 || p.scene_size.1 > 2048 {
+            return Err("preview: scene larger than 2048".into());
+        }
+        for (name, _, _, _) in &p.scene {
+            if !d.entries.iter().any(|e| &e.name == name) {
+                return Err(format!("preview scene: no decal {name}"));
+            }
+        }
+        Ok(())
+    }
+}

@@ -198,6 +198,8 @@ pub enum ConfigError {
     Match,
     /// The trigger rules were given twice or after the start (WP10.2a).
     Triggers,
+    /// The props were refused (WP11.14b).
+    Props(crate::props::PropsError),
     /// The trigger rules have a `Win` or `Lose` action but the world has no match rules (WP10.2d).
     TriggerVerdictNoMatch,
     /// A `Win` or `Lose` action names a player that does not take part in the match (WP10.2d).
@@ -218,6 +220,9 @@ pub enum ConfigError {
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let ConfigError::Props(e) = self {
+            return write!(f, "the props were refused: {e}");
+        }
         if let ConfigError::TriggerVerdictPlayer(p) = self {
             return write!(
                 f,
@@ -310,6 +315,8 @@ impl fmt::Display for ConfigError {
             }
             // Written with the player above.
             ConfigError::TriggerVerdictPlayer(_) => "",
+            // Written with the reason above.
+            ConfigError::Props(_) => "",
             ConfigError::Harvest => {
                 "the harvest rules must be given before the world starts, after the unit and building tables, \
                  with valid numbers and mobile harvester kinds"
@@ -435,6 +442,9 @@ pub struct World {
     /// The mission triggers: their rules and state (WP10.2a). `None` for a world that was given no
     /// trigger rules: no stage, no section.
     pub(crate) triggers: Option<Box<crate::triggers::Triggers>>,
+    /// The map props (WP11.14b): their rules and state. `None` for a world given none: no section, nothing
+    /// blocks, nothing is hurt.
+    pub(crate) props: Option<Box<crate::props::Props>>,
     /// Who is which faction, and the builds refused in the last tick (WP6.2).
     pub(crate) placement: PlacementState,
     /// The structures that became complete in the last tick (WP6.3); replaced by every step.
@@ -712,6 +722,178 @@ impl World {
         Ok(self)
     }
 
+    /// The same world with map props (WP11.14b, `docs/rules/props.md`): every prop is placed, its cells
+    /// marked with what it keeps out, and the route planner is rebuilt round them. Before the world starts,
+    /// once; every footprint on the map and no two sharing a cell ([`ConfigError::Props`] otherwise).
+    /// Blocking needs a terrain layer and a movement table, as for structures.
+    pub fn with_props(mut self, rules: crate::props::PropRules) -> Result<World, ConfigError> {
+        if self.tick != Tick::ZERO
+            || self.entities.len() != 0
+            || !self.queue.is_empty()
+            || self.props.is_some()
+        {
+            return Err(ConfigError::Props(crate::props::PropsError::AfterStart));
+        }
+        let props = crate::props::Props::new(rules, self.config.width, self.config.height)
+            .map_err(ConfigError::Props)?;
+        props.mark_occupancy(&mut self.occupancy);
+        self.props = Some(Box::new(props));
+        let replan = self.pathing.replan_config();
+        self.pathing = Pathing::build(
+            &self.terrain,
+            &self.movement,
+            &self.occupancy,
+            self.pathing.budget(),
+            self.pathing.flowfield_threshold(),
+        );
+        self.pathing.set_replan(replan);
+        Ok(self)
+    }
+
+    /// How many props the world has (standing or fallen); zero without props.
+    pub fn prop_count(&self) -> usize {
+        self.props.as_ref().map_or(0, |p| p.len())
+    }
+
+    /// The prop at `index` (its place in the props file), if there is one.
+    pub fn prop(&self, index: u32) -> Option<crate::props::PropView> {
+        let p = self.props.as_ref()?;
+        ((index as usize) < p.len()).then(|| p.view(index as usize))
+    }
+
+    /// What happened to the props in the last tick, for the renderer (not hashed); `None` without props.
+    pub fn prop_report(&self) -> Option<&crate::props::PropReport> {
+        self.props.as_ref().map(|p| p.report())
+    }
+
+    /// Whether a standing prop keeps movement class `class` out of `cell` (WP11.14b): the class is bound by
+    /// the ground and the prop blocks it. False without props.
+    pub fn prop_blocks(&self, class: u16, cell: Cell) -> bool {
+        self.occupancy
+            .index(cell)
+            .is_some_and(|i| self.occupancy.prop_blocks(i, class))
+            && self.movement.restricts(class)
+    }
+
+    /// Whether a standing prop keeps movement class `class` out of `cell` even if the class crushes it
+    /// (WP11.14c): where a unit of that class may not be made.
+    pub(crate) fn prop_keeps_out(&self, class: u16, cell: Cell) -> bool {
+        self.occupancy
+            .index(cell)
+            .is_some_and(|i| self.occupancy.prop_keeps_out(i, class))
+            && self.movement.restricts(class)
+    }
+
+    /// Whether a standing prop on `cell` blocks anything (WP11.14b): no structure can be placed
+    /// there, and placement shows the cell as built over. False without props and off the map.
+    pub fn prop_stands_on(&self, cell: Cell) -> bool {
+        self.occupancy
+            .index(cell)
+            .is_some_and(|i| self.occupancy.prop_blocks_any(i))
+    }
+
+    /// The damage of the tick on the props, after the weapon stage (WP11.14b, WP11.14c): the splash, and
+    /// every unit that ends the tick on a prop its class crushes, in slot order.
+    fn splash_props(&mut self, tick: Tick) {
+        let splashes = std::mem::take(&mut self.arsenal.splashes);
+        if let Some(p) = self.props.as_deref_mut() {
+            let mut crushers = Vec::new();
+            if p.crushes() {
+                let e = &self.entities;
+                let (width, height) = (self.config.width, self.config.height);
+                for i in 0..e.len() {
+                    if !e.alive[i] || e.def[i] == crate::entities::NO_DEF {
+                        continue;
+                    }
+                    let Some(class) = self.units.at(e.def[i] as usize).movement_class else {
+                        continue;
+                    };
+                    let (x, y) = e.pos[i].cell();
+                    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+                        continue;
+                    };
+                    if x >= width || y >= height {
+                        continue;
+                    }
+                    // Only a unit on a cell with a prop its class crushes (the grid knows).
+                    let cell = Cell::new(x, y);
+                    if self
+                        .occupancy
+                        .index(cell)
+                        .and_then(|at| self.occupancy.prop_crush_speed(at, class))
+                        .is_none()
+                    {
+                        continue;
+                    }
+                    crushers.push(crate::props::Crusher {
+                        shooter: EntityId::new(i as u32, e.generation[i]),
+                        player: e.owner[i],
+                        class,
+                        cell,
+                        facing: e.facing[i],
+                    });
+                }
+            }
+            p.settle(tick, &splashes, &crushers);
+        }
+        self.arsenal.splashes = splashes;
+    }
+
+    /// Drops every force-fire order at a prop that is no longer standing (WP11.14k): first the queued ones, so
+    /// none of them is ever started, then the current one, after which the next order of the queue starts or
+    /// the unit stands idle. Props fall only in the death stage at the end of a tick and this runs before the
+    /// order stage, so no order that is promoted later in the tick can name a fallen prop.
+    fn end_fallen_prop_orders(&mut self, tick: Tick) {
+        let Some(props) = self.props.as_deref() else {
+            return;
+        };
+        let fallen = |o: Order| matches!(o, Order::AttackProp { index, .. } if props.aim_of(index as usize).is_none());
+        let (pos_min, pos_max) = self.pos_range();
+        for i in 0..self.entities.len() {
+            if !self.entities.alive[i] {
+                continue;
+            }
+            if self.entities.queue[i].iter().any(fallen) {
+                self.entities.queue[i].retain(|o| !fallen(o));
+            }
+            if fallen(self.entities.order[i]) {
+                orders::finish(&mut self.entities, i, tick, (pos_min, pos_max));
+            }
+        }
+    }
+
+    /// The death stage of the props (WP11.14b): the props at zero fall, their cells block nothing any more
+    /// and the route planner refreshes them.
+    pub(crate) fn reap_props(&mut self, tick: Tick) {
+        let Some(mut props) = self.props.take() else {
+            return;
+        };
+        let entities = &self.entities;
+        let falls = props.reap(tick, |id| {
+            let i = id.index() as usize;
+            (entities.alive.get(i).copied().unwrap_or(false)
+                && entities.generation[i] == id.generation())
+            .then(|| entities.pos[i])
+        });
+        for fall in &falls {
+            let cells = props.cells_of(fall.index as usize);
+            for &cell in &cells {
+                if let Some(index) = self.occupancy.index(cell) {
+                    self.occupancy
+                        .set_prop_block(index, crate::props::PropBlocks::None);
+                    self.occupancy.set_prop_crush(index, 0);
+                }
+            }
+            self.pathing.refresh_cells(
+                &self.terrain,
+                &self.movement,
+                &self.occupancy,
+                cells.into_iter(),
+            );
+        }
+        self.props = Some(props);
+    }
+
     /// The same world with other collision settings (WP4.4,
     /// `docs/rules/collision.md`): whether bodies collide at all, how many ticks a
     /// blocked unit waits before it detours, how many without progress make it
@@ -881,6 +1063,7 @@ impl World {
             vision: None,
             outcome: None,
             triggers: None,
+            props: None,
             placement: PlacementState::default(),
             completions: Vec::new(),
             targeting: Targeting::default(),
@@ -1280,8 +1463,8 @@ impl World {
         self.crowd.stats
     }
 
-    /// The radius of the body of entity `id`, in cells: half the `size` of its
-    /// definition. `None` for an entity that is not a unit of the table or whose
+    /// The radius of the collision body of entity `id`, in cells: half the `body` of
+    /// its definition, or half its `size` when it has no body of its own. `None` for an entity that is not a unit of the table or whose
     /// kind does not collide (aircraft, structures, objects).
     pub fn collision_radius_of(&self, id: EntityId) -> Option<Fx> {
         let i = self.live_index(id)?;
@@ -1580,6 +1763,9 @@ impl World {
             self.harvest = Some(harvest);
         }
 
+        // A force-fire order at a prop that has fallen ends (WP11.14k), before the units walk.
+        self.end_fallen_prop_orders(tick);
+
         // The path service first: it gives the requests of units that asked
         // earlier their routes (within the budget), going round the slots.
         self.pathing.serve(&mut self.entities, &self.units);
@@ -1648,7 +1834,9 @@ impl World {
             aim.is_some(),
             self.destruction.config.is_some(),
         );
-        // What the weapons took to zero is destroyed now, after all the damage of the tick is in (WP5.5).
+        // The splash of the tick on the props (WP11.14b), then what the weapons took to zero is destroyed,
+        // after all the damage of the tick is in (WP5.5); the props fall first, in `reap`.
+        self.splash_props(tick);
         self.reap(tick);
         // The mission triggers, after the dead have gone and before the outcome (WP10.2a).
         self.run_triggers(tick);
@@ -1956,7 +2144,10 @@ impl World {
             Vec::with_capacity(usize::from(footprint.width) * usize::from(footprint.height));
         for cell in footprint_cells(anchor, footprint) {
             let index = self.occupancy.index(cell)?;
-            if !self.terrain.flags_at(cell)?.buildable || self.occupancy.slot_at(index).is_some() {
+            if !self.terrain.flags_at(cell)?.buildable
+                || self.occupancy.slot_at(index).is_some()
+                || self.occupancy.prop_blocks_any(index)
+            {
                 return None;
             }
             indices.push(index);
@@ -2009,7 +2200,7 @@ impl World {
             return None;
         }
         if let Some(class) = stats.movement_class
-            && !self.passable(class, cell)
+            && (!self.passable(class, cell) || self.prop_keeps_out(class, cell))
         {
             return None;
         }
@@ -2077,6 +2268,14 @@ impl World {
                     && self.live_index(victim).is_some()
                     && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
             }
+            // Force fire (WP11.14k): a unit with a weapon; a prop only while it stands.
+            Order::AttackGround(_) => {
+                orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
+            }
+            Order::AttackProp { index, at, edge } => {
+                self.props.as_deref().and_then(|p| p.aim_of(index as usize)) == Some((at, edge))
+                    && orders::weapon_range_of(&self.entities, i, &self.units) > Fx::ZERO
+            }
         }
     }
 
@@ -2105,6 +2304,17 @@ impl World {
                     Order::AttackMove(p) => Order::AttackMove(p.clamp(pos_min, pos_max)),
                     Order::Guard(GuardTarget::Point(p)) => {
                         Order::Guard(GuardTarget::Point(p.clamp(pos_min, pos_max)))
+                    }
+                    Order::AttackGround(p) => Order::AttackGround(p.clamp(pos_min, pos_max)),
+                    // The aim comes from the prop, never from the sender (WP11.14k): a prop that is gone, an
+                    // indestructible one or an index past the end changes nothing.
+                    Order::AttackProp { index, .. } => {
+                        let Some((at, edge)) =
+                            self.props.as_deref().and_then(|p| p.aim_of(index as usize))
+                        else {
+                            return false;
+                        };
+                        Order::AttackProp { index, at, edge }
                     }
                     other => other,
                 };

@@ -148,8 +148,9 @@ validation), `sf_ui/tests/minimap_paint.rs`, `sf_game/src/ore_view.rs`,
 back; saved to `docs/screenshots/wp7.1` when `SF_SHOT_DIR` is set).
 
 Not done: the cell grid overlay (`cell_overlay.md`) does not show the amount; a renderer that
-is never given ore levels keeps the plain ore look. The minimap texture is created anew each time
-a cell crosses a level; its cost under a real harvesting load is measured in WP7.2 ("The picture",
+is never given ore levels keeps the plain ore look. The minimap image is written again each time
+a cell crosses a level (since WP11.17g into its slot of the UI atlas, 258 x 258 texels uploaded, no
+texture of its own); its cost under a real harvesting load is measured in WP7.2 ("The picture",
 below).
 
 
@@ -199,7 +200,7 @@ The choice of refinery and the queue (WP7.5, "Refinery choice and queues" below)
 | `switch_margin` | 100 | Ticks another refinery has to be cheaper by before a driving harvester switches. 0 to 10000. |
 | `recheck_period` | 20 | Ticks between two looks of a driving harvester at the other refineries. 1 to 1000. |
 | `queue_gap` | 3 | Cells to the side of the approach where the queue waits. 0 to 32; 0 leaves queued harvesters where they stand (the rule of WP7.2). |
-| `queue_start`, `queue_step`, `queue_rows` | 1, 2, 8 | The first row of queue spots is `queue_start` cells out from the dock point along the exit side, the rows are `queue_step` cells apart, and from `queue_rows` rows on the places share the last row. 0 to 32, 1 to 8, 1 to 32. |
+| `queue_start`, `queue_step`, `queue_rows` | 1, 2, 8 | The first row of queue spots is `queue_start` cells out from the dock point along the exit side, the rows are `queue_step` cells apart (at least the harvester body rounded up, WP11.12p: 3 with the shipped harvester), and from `queue_rows` rows on the places share the last row. 0 to 32, 1 to 8, 1 to 32. |
 
 Distances are tenths of a cell so that the file holds whole numbers; the simulation turns them into
 fixed point (`Fx::from_ratio(n, 10)`), no floats. Every number is at least 1, a bite no bigger than
@@ -211,18 +212,22 @@ for now.
 
 ### The loop
 
-| Stage (`HarvestStage`) | What the harvester does | Leaves it when |
-|---|---|---|
-| `Searching` | Looks for ore (below). Never seen for more than a tick: the search runs in the same turn. | It finds a cell: `ToOre`. None, load 0: `Parked`. None, some load: back to the refinery. Full: back to the refinery. |
-| `ToOre` | Drives to the middle of its claimed cell. | Within 1 cell of the middle (it stops there, whatever is left of its walk): `Mining`. Its walk ended short: asks for a new route; after 3 tries it skips that cell and searches. The cell is empty: searches. |
-| `Mining` | Takes a bite every `mine_period` ticks (`min(mine_amount, room, what the cell holds)`). | Full, or the cell is empty. Pushed more than 2.5 cells from the middle: `ToOre` again. |
-| `ToRefinery` | Drives to the dock point of the standing refinery with the lowest expected wait (below); at `call_range` it sends its request. Until then it looks at the other refineries again every `recheck_period` ticks. | Granted: `Granted`. Queued: `Queued`. |
-| `Queued` | Walks to its queue spot beside the approach and waits there (below); walks on when the queue moves up. | The dock grants it the bay. |
-| `Granted` | Drives into the bay. | Within 2 cells of the dock point: sends `Arrived`, `Unloading`. |
-| `Unloading` | Sits in the bay while the dock takes the load off in bites. | `Released`: back to the search, in the same turn. |
-| `Parked` | Stands 4 cells out from its refinery along the exit side (spread sideways by `slot % 5`, so that they do not stand on one spot), and looks again every `retry_period`. | The next search. |
-| `NoRefinery` | Holds its load where it stands, and looks for a standing refinery every `retry_period`. | One stands. |
-| `Manual` | Obeys a player order that was not a field. | The order ends: back to the search. |
+| Stage (`HarvestStage`) | What the harvester does | Leaves it when | Feedback to the player |
+|---|---|---|---|
+| `Searching` | Looks for ore (below). Never seen for more than a tick: the search runs in the same turn. | It finds a cell: `ToOre`. None, load 0: `Parked`. None, some load: back to the refinery. Full: back to the refinery. | None: it lasts no tick. |
+| `ToOre` | Drives to the middle of its claimed cell. | Within 1 cell of the middle (it stops there, whatever is left of its walk): `Mining`. Its walk ended short: asks for a new route; after 3 tries it skips that cell and searches. The cell is empty: searches. | It drives; the cargo bar under it shows the load (`cargo_view.rs`). |
+| `Mining` | Takes a bite every `mine_period` ticks (`min(mine_amount, room, what the cell holds)`). | Full, or the cell is empty. Pushed more than 2.5 cells from the middle: `ToOre` again. | The cargo bar fills; the scoop roller turns (`SimSnapshot` mining flag, WP11.11o). |
+| `ToRefinery` | Drives to the dock point of the standing refinery with the lowest expected wait (below); at `call_range` it sends its request. Until then it looks at the other refineries again every `recheck_period` ticks. | Granted: `Granted`. Queued: `Queued`. | It drives; the cargo bar is full or part full. |
+| `Queued` | Walks to its queue spot beside the approach and waits there (below); walks on when the queue moves up. | The dock grants it the bay. | It stands beside the approach. No word, no sound. |
+| `Granted` | Drives into the bay. | Within 2 cells of the dock point: sends `Arrived`, `Unloading`. | It drives into the bay. |
+| `Unloading` | Sits in the bay while the dock takes the load off in bites. | `Released`: back to the search, in the same turn. | The cargo bar shrinks in bites; the credits and the store's fill bar rise (`storage_view`). With a full store it stays in the bay holding its load: the full bar; `StorageFull` when the store becomes full (`announcements.md`). |
+| `Parked` | Stands 4 cells out from its refinery along the exit side (spread sideways by `slot % 5`, so that they do not stand on one spot), and looks again every `retry_period`. | The next search. | It stands near the refinery. No word, no sound. |
+| `NoRefinery` | Holds its load where it stands, and looks for a standing refinery every `retry_period`. | One stands. | It stands with its load. No word, no sound. |
+| `Manual` | Obeys a player order that was not a field. | The order ends: back to the search. | The order's unit voice and cursor (`orders.md`). |
+| any stage, a player order | The player gives the harvester an order mid-cycle (cases below). A `Move` to an ore cell while not full: it searches from that cell and lets go of its dock (`Cancel`). Any other order: `Manual`. `Stop` ends the walk and it goes back to work at once. | As in the cases below. | A move voice for `Move` and `Guard`, none for `Stop` or hold (`unit_voice::order_voice`, `crates/sf_game/src/unit_voice.rs:114-130`). Nothing says it went back to work. |
+
+In every stage a harvester that loses hit points raises `HarvesterUnderAttack` (`crates/sf_game/src/announce.rs:342-357`),
+and its loss `UnitLost`. The feedback column (WP0.105) was checked against the code, not by a test.
 
 **The dock point** is the middle of the exit cell of the refinery (`buildings.md`, "The exit":
 for `PosX` the cell next to the middle of the east side). The harvester drives to it and unloads
@@ -421,8 +426,9 @@ delivered never falls, and rises only by the regrowth (at most 2 a tick).
   from the full look to the bare look and the minimap follows.
 
 **The minimap upload under a real harvesting load** (the gap WP7.1 left): every tick in which some
-cell crossed a fill level is one `UiRenderer::set_minimap`, which makes a new texture and bind
-group. `crates/sf_game/tests/harvest_minimap_cost.rs` counts them in the game's own path
+cell crossed a fill level is one upload of the minimap image (in WP7.2 `UiRenderer::set_minimap`, which
+made a new texture and bind group; since WP11.17g `Ui::set_minimap_image`, which writes the image into its
+atlas slot, and the next frame uploads that slot). `crates/sf_game/tests/harvest_minimap_cost.rs` counts them in the game's own path
 (`SimSnapshot`, `OreView`) for the playfield with the shipped ore and harvest rules, three minutes
 of game time (3600 ticks), and times one upload on the software adapter (Mesa llvmpipe, a CPU):
 
@@ -880,8 +886,20 @@ sends its harvesters to a new choice at once, as before.
 A harvester that is told `Queued` walks to a **queue spot** and waits there; when the queue moves up it
 walks to its new spot. The spots lie on both sides of the **approach** (the line out from the dock
 point along the exit side), `queue_gap` cells to the side, in rows `queue_step` cells apart, the first
-row `queue_start` cells out (shipped 3, 2 and 1: the first row is 3 cells to the side and 1 cell out,
-the next 3 cells out, and so on up to `queue_rows` rows).
+row `queue_start` cells out (shipped 3, 2 and 1; with the floor of the next paragraph the step is 3 in the
+shipped game, so the first row is 3 cells to the side and 1 cell out, the next 4 cells out, then 7, and so on up
+to `queue_rows` rows).
+
+**Spaced by the body (WP11.12p round 4).** The step between rows and a side gap other than 0 are at least
+the widest collision body of the harvester kinds, rounded up to whole cells: with the shipped harvester
+(`body` 2.2) the step is 3, not the 2 of `harvest.ron`, so the rows are 1, 4, 7, ... cells out. On the step
+of 2 two queued harvesters on one side stood 2 cells apart, on top of each other: in `harvest_screenshot`
+a granted harvester took 270 ticks to get past the one queued at the next spot, and a leaving harvester
+pushed a queued one 0.4 cells off the approach (`queue_spots_are_spaced_by_the_harvester_body`).
+The floor also holds in a world without collision bodies: a kind without a `body` has its `size` as body
+(`UnitTable::body_at`, `crates/sf_sim/src/units.rs`), so there the step and a non-zero gap are at least the
+harvester's `size` rounded up (2 for the size 1.5 of the shipped harvester; the shipped and frozen files have
+gap 3 and step 2, so the floor does not move them). With no harvester kind at all the floor is 1 cell.
 
 * **Its own side.** A harvester keeps the side it came from when it was queued, so it never crosses the
   approach, and takes the next row after the harvesters ahead of it in the queue on that side

@@ -32,6 +32,8 @@ mod save;
 #[cfg(test)]
 mod save_tests;
 #[cfg(test)]
+mod scene_look_tests;
+#[cfg(test)]
 mod terrain_photo_tests;
 #[cfg(test)]
 mod trigger_tests;
@@ -208,6 +210,9 @@ const SHOTS: [(&str, f64, bool); 3] = [
     ("whole_map", 1.0, false),
 ];
 
+/// One frame's GPU pass times: scene, grade, sun shadow, occlusion, composite, bloom (ms).
+type PassRow = (f64, f64, f64, f64, f64, f64);
+
 /// State of the benchmark flight.
 struct BenchRun {
     opts: BenchOptions,
@@ -221,6 +226,16 @@ struct BenchRun {
     /// Why there are no GPU times, if there are none.
     gpu_note: Option<String>,
     gpu_enabled: bool,
+    /// GPU milliseconds of the scene pass and the grade pass of every measured frame (WP11.11a),
+    /// printed at the end; the report file has the frame total only.
+    passes: Vec<PassRow>,
+    /// For every entry of `passes`, the ground decal instances that frame drew (WP11.11e).
+    pass_decals: Vec<u32>,
+    /// The decal instances drawn by each frame, by the frame number the GPU timer reports it under.
+    decals_by_frame: std::collections::BTreeMap<u64, u32>,
+    /// For every entry of `passes`, the soft smoke puffs that frame drew (WP11.11f), and by frame number.
+    pass_smoke: Vec<u32>,
+    smoke_by_frame: std::collections::BTreeMap<u64, u32>,
     allocs_seen: u64,
     /// The sim thread's counters when the warm-up ended: the report's sim
     /// numbers cover the measured flight only.
@@ -317,10 +332,14 @@ pub struct Runner {
     ore_view: crate::ore_view::OreView,
     /// The structures of the other side last seen, drawn while their cells are fog (WP8.3).
     ghosts: crate::fog_view::GhostBook,
+    /// The map props and what was last seen of each (WP11.14i); empty in a world without props.
+    props: crate::prop_view::PropBook,
     /// Which clip each skinned unit plays (WP11.7e-2); does nothing while no model is skinned.
     anims: crate::anim_book::AnimBook,
     /// Which barrels are sliding back after a shot (WP11.8b).
     recoils: crate::recoil::Recoils,
+    /// How far each unit's running gear has run (WP11.11o).
+    gear: crate::gear_book::GearBook,
     /// The fog version the terrain and the minimap show (WP8.3, WP8.4): uploaded only when it changes.
     fog_applied: crate::fog_view::FogApplied,
     /// When the last snapshot that showed the sim behind its clock arrived:
@@ -477,6 +496,83 @@ pub struct Runner {
     /// The photo tiles last handed to the renderer for a scene (`--terrain-photo`, WP11.10-0);
     /// `None` when none were (the default game). Kept so the runner tests can see the decision.
     terrain_photo: Option<sf_render::terrain_photo::PhotoSet>,
+    /// The colour grade in force and its file (WP11.11a); presentation only.
+    grade: crate::grade_state::GradeState,
+    /// The light in force and its file (WP11.11b); presentation only.
+    light: crate::light_state::LightState,
+    /// The sun shadow map is on (WP11.11c): `--shadows`, switched by the F1 panel.
+    sun_shadows: bool,
+    /// Samples a pixel of the scene pass (WP11.11d): `--msaa`, switched by the F1 panel.
+    msaa: u32,
+    /// The ground decals (WP11.11e): aprons, scorch marks, craters, tracks; presentation only.
+    decals: crate::decal_feed::DecalFeed,
+    /// Why the decal atlas is the placeholder, said once at the start (WP11.11e).
+    decal_note: Option<String>,
+    /// `--decals-full` laid its tracks already (a benchmark switch, WP11.11e).
+    decals_filled: bool,
+    /// The soft smoke (WP11.11f): the look and the flipbook while it is on (`--smoke off` or `enabled:
+    /// false` in the look: `None`, and the smoke is flat discs).
+    smoke: Option<(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
+    /// Why the flipbook is the placeholder, said once at the start.
+    smoke_note: Option<String>,
+    /// `--grade` named a preset: the light no longer chooses the grade.
+    grade_pinned: bool,
+    /// GPU time of the newest finished frame, for the F1 panel (WP11.11a).
+    gpu_passes: Option<sf_render::PassTimes>,
+}
+
+/// The light and the grade the game starts with (WP11.11b): the light is the preset `--light` names, or the
+/// match file's (`light`), or the shipped file's `active` one; the grade is the one that light names, unless `--grade`
+/// names a preset. A name that is not there is reported and the shipped default used.
+fn start_look(
+    options: &Options,
+) -> (
+    crate::grade_state::GradeState,
+    crate::light_state::LightState,
+) {
+    let mut grade = crate::grade_state::GradeState::embedded();
+    let mission_light = options.match_file.as_ref().and_then(|named| {
+        let assets = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        crate::matchplay::load(&crate::matchplay::file_path(named.as_deref(), &assets))
+            .ok()
+            .and_then(|def| def.light)
+    });
+    // `--light` wins over the match file, which wins over the file's `active`.
+    let named = options.light.clone().or(mission_light);
+    let light = crate::light_state::LightState::embedded(named.as_deref()).unwrap_or_else(|e| {
+        eprintln!("sf_game: {e}; using the active light");
+        crate::light_state::LightState::embedded(None).expect("the active preset exists")
+    });
+    if !grade.choose(light.grade_name()) {
+        eprintln!(
+            "sf_game: the light \"{}\" names the grade \"{}\", which is not in grade_look.ron",
+            light.name(),
+            light.grade_name()
+        );
+    }
+    if let Some(name) = &options.grade
+        && !grade.choose(name)
+    {
+        eprintln!("sf_game: --grade {name}: no such preset in grade_look.ron");
+    }
+    (grade, light)
+}
+
+/// Take the light of `fresh` (a new match's) and, unless `--grade` pinned the grade, the grade that goes
+/// with it. `true` when the light changed.
+fn follow_light(
+    light: &mut crate::light_state::LightState,
+    grade: &mut crate::grade_state::GradeState,
+    grade_pinned: bool,
+    fresh: &crate::light_state::LightState,
+) -> bool {
+    if !light.follow(fresh.name()) {
+        return false;
+    }
+    if !grade_pinned {
+        grade.choose(light.grade_name());
+    }
+    true
 }
 
 /// The map of the options: a directory, or a generated square of cells.
@@ -632,7 +728,11 @@ impl Runner {
         if pack.is_some() || looks.roster().is_some_and(|r| r.pack().is_some()) {
             instancer.set_aim(Some([0.5 * map_metres.0, 0.5 * map_metres.1]));
         }
-        instancer.update_tick(motions_of(&looks, &snap));
+        // The map props (WP11.14i): the whole table once, as the sim thread was made with it.
+        let mut props = crate::prop_view::PropBook::new();
+        take_props(&sim, &mut props);
+        props.update(&snap, &looks);
+        instancer.update_tick(motions_of(&looks, &snap).chain(props.motions().iter().copied()));
         let camera_settings = sf_render::CameraSettings::embedded();
         let ground = Arc::new(TerrainGround::new(&map));
         instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
@@ -648,6 +748,11 @@ impl Runner {
             done: false,
             gpu_note: None,
             gpu_enabled: false,
+            passes: Vec::new(),
+            pass_decals: Vec::new(),
+            decals_by_frame: std::collections::BTreeMap::new(),
+            pass_smoke: Vec::new(),
+            smoke_by_frame: std::collections::BTreeMap::new(),
             allocs_seen: 0,
             sim_base: SimCounters::default(),
         });
@@ -689,6 +794,8 @@ impl Runner {
             crate::fog_view::GhostBook::restored(h.ghosts)
         });
         let assets_root = sf_engine::AssetRoot::resolve().root().to_path_buf();
+        let decals = Self::make_decals(&options, &assets_root);
+        let (smoke, smoke_note) = Self::make_smoke(&options, &assets_root);
         let mut hud = Hud::new(&assets_root);
         // The game cursor belongs to the sandbox, the scene with selection and
         // orders; the benchmark and the engine demo's crowd show none.
@@ -711,6 +818,7 @@ impl Runner {
             menu.open_start();
         }
         let pending_menu = options.open_menu.filter(|p| menus && *p != Preset::Start);
+        let look = start_look(&options);
         let mut runner = Self {
             started: None,
             report_at: now + Duration::from_secs(1),
@@ -738,13 +846,26 @@ impl Runner {
                 &sf_render::terrain_look::TerrainLooks::embedded(),
             ),
             ghosts,
+            props,
             anims,
             recoils: crate::recoil::Recoils::embedded(),
+            gear: crate::gear_book::GearBook::with_switch(options.gear),
             terrain_photo: None,
+            grade: look.0,
+            light: look.1,
+            sun_shadows: options.shadows,
+            msaa: options.msaa,
+            decals: decals.0,
+            decal_note: decals.1,
+            decals_filled: false,
+            fx: Self::make_fx(smoke.as_ref()),
+            smoke,
+            smoke_note,
+            grade_pinned: options.grade.is_some(),
+            gpu_passes: None,
             fog_applied: crate::fog_view::FogApplied::default(),
             behind_seen: None,
             instancer,
-            fx: FxPlayer::embedded(),
             mission: crate::mission_notes::MissionView::new(mission),
             fx_sound: FxSound::new(&AudioConfig::embedded()),
             unit_voices: UnitVoices::new(AudioConfig::embedded().voices),
@@ -1051,8 +1172,10 @@ impl Runner {
             cells_tick,
             ore_view,
             ghosts,
+            props,
             anims,
             recoils,
+            gear: _,
             fog_applied,
             behind_seen,
             instancer,
@@ -1145,7 +1268,39 @@ impl Runner {
             pending_menu: _,
             failed: _,
             terrain_photo: _,
+            grade: _,
+            light: fresh_light,
+            sun_shadows: _,
+            msaa: _,
+            decals: _,
+            decal_note: _,
+            decals_filled: _,
+            smoke: _,
+            smoke_note: _,
+            grade_pinned: _,
+            gpu_passes: _,
         } = fresh;
+        // A new match started in-process (restart, load, a menu) brings the light of its own mission
+        // file, as `start_look` gave the fresh runner (sweep fix of WP11.11b); the file watch stays.
+        if follow_light(
+            &mut self.light,
+            &mut self.grade,
+            self.grade_pinned,
+            &fresh_light,
+        ) && let Some(renderer) = &mut self.renderer
+        {
+            renderer.set_lighting(self.light.lighting());
+            renderer.set_haze_light(self.light.haze_colours());
+            renderer.set_bloom_light(self.light.bloom_light());
+            renderer.set_grade(*self.grade.params());
+        }
+        // The sun shadow follows the light's preset (WP11.11c).
+        let sun = self.sun_shadow();
+        if let Some(renderer) = &mut self.renderer
+            && renderer.sun_shadow() != sun.as_ref()
+        {
+            renderer.set_sun_shadow(sun);
+        }
         // The speed seen belongs to the replay that ends here.
         self.ticks_shown = 0;
         self.map = map;
@@ -1155,12 +1310,18 @@ impl Runner {
         self.ore_view = ore_view;
         // A new game remembers no ghosts and has shown no fog yet (WP8.3).
         self.ghosts = ghosts;
+        self.props = props;
         self.anims = anims;
         self.recoils = recoils;
+        // A new game starts every wheel at phase 0 (WP11.11o).
+        self.gear.reset();
         self.fog_applied = fog_applied;
         self.behind_seen = behind_seen;
         self.instancer = instancer;
         self.fx = fx;
+        // A new game starts without the marks and tracks of the last one (WP11.11e).
+        self.decals.clear();
+        self.decals_filled = false;
         self.mission = mission;
         self.pack = pack;
         self.looks = looks;
@@ -1321,6 +1482,8 @@ impl Runner {
         }
         renderer.set_terrain(&self.map);
         renderer.set_terrain_lod(self.lod);
+        self.hand_decal_atlas(&mut renderer);
+        self.hand_smoke_flipbook(&mut renderer);
         if let Some(layer) = self.cell_layer.take() {
             renderer.set_cell_layer(layer);
         }
@@ -1481,6 +1644,8 @@ fn order_text(order: sf_sim::Order, world: &SimSnapshot) -> String {
         Order::Scatter => "scatter".to_owned(),
         Order::HoldPosition => "hold position".to_owned(),
         Order::Pursue(id) => format!("engage {}", id_text(id)),
+        Order::AttackGround(p) => format!("force fire at {}", point(p)),
+        Order::AttackProp { index, .. } => format!("force fire at prop {index}"),
     }
 }
 
@@ -1547,8 +1712,38 @@ pub fn scene_motions<'a>(
     snap: &'a SimSnapshot,
     ghosts: &'a crate::fog_view::GhostBook,
 ) -> impl Iterator<Item = Motion> + 'a {
+    scene_motions_with(looks, snap, ghosts, None)
+}
+
+/// [`scene_motions`] and then the map props the local player has seen (WP11.14i), each under its own slot
+/// ([`crate::looks::PROP_SLOT_BASE`] and up), which no entity, wreck or ghost has. `None`: a scene without props.
+pub fn scene_motions_with<'a>(
+    looks: &'a Looks,
+    snap: &'a SimSnapshot,
+    ghosts: &'a crate::fog_view::GhostBook,
+    props: Option<&'a crate::prop_view::PropBook>,
+) -> impl Iterator<Item = Motion> + 'a {
+    scene_motions_plain(looks, snap, ghosts)
+        .chain(props.into_iter().flat_map(|p| p.motions().iter().copied()))
+}
+
+fn scene_motions_plain<'a>(
+    looks: &'a Looks,
+    snap: &'a SimSnapshot,
+    ghosts: &'a crate::fog_view::GhostBook,
+) -> impl Iterator<Item = Motion> + 'a {
     let first = crate::looks::first_wreck_slot(snap) + snap.wrecks().len() as u32;
     motions_of(looks, snap).chain(ghosts.motions(snap, first))
+}
+
+/// Moves what the sim thread filed about the map props into `book`: the whole table when there is a new one, then
+/// the events (WP11.14i).
+pub fn take_props(sim: &SimHandle, book: &mut crate::prop_view::PropBook) {
+    let update = sim.drain_props();
+    if let Some(table) = &update.table {
+        book.install(table);
+    }
+    book.apply(&update.events);
 }
 
 impl Runner {
@@ -1757,14 +1952,14 @@ impl Runner {
                         .ground_point(DVec2::new(f64::from(x), f64::from(y)))
                 })
                 .map(|g| vec2_metres_to_cells([g.x as f32, g.y as f32])),
+            prop: None,
             edges: ctx.actions().edges(),
         };
-        self.cursor_kind = cursor::cursor_context(
-            &self.snap,
-            &self.selection,
-            &self.hover,
-            Modifiers::from_actions(ctx.actions()),
-        );
+        // The prop under the mouse is looked up only while force fire is held (WP11.14k): a scan of the props.
+        let modifiers = Modifiers::from_actions(ctx.actions());
+        self.hover.look_up_prop(&self.snap, &self.props, modifiers);
+        self.cursor_kind =
+            cursor::cursor_context(&self.snap, &self.selection, &self.hover, modifiers);
         // A mode of the sidebar shows what a click will do (WP6.6): the spanner or the coin over a
         // structure it can act on, the forbidden sign elsewhere; the scroll arrows of the screen
         // edge still win, as in every row of `cursor.md`.
@@ -2351,6 +2546,11 @@ impl Runner {
         self.camera.set_viewport(self.viewport.0, self.viewport.1);
     }
 
+    /// The sun shadow to draw (WP11.11c): the one of the light in force, or `None` when switched off.
+    fn sun_shadow(&self) -> Option<sf_render::sun_shadow::SunShadow> {
+        self.sun_shadows.then(|| self.light.sun_shadow())
+    }
+
     /// What the F1 panels show this frame.
     fn panel_data(&self, ctx: &Context) -> PanelData {
         let stats = ctx.frame_stats();
@@ -2377,6 +2577,11 @@ impl Runner {
                 .as_ref()
                 .and_then(AudioSystem::original_audio_catalog),
             ra_play_error: self.ra_play_error.clone(),
+            gpu: self.gpu_passes,
+            grade: self.grade.name().to_owned(),
+            light: self.light.name().to_owned(),
+            sun_shadows: self.sun_shadows,
+            msaa: self.msaa,
             storage: self
                 .snap
                 .storage()
@@ -2412,12 +2617,14 @@ impl Runner {
         // metres and bucketed by map tile.
         let started = Instant::now();
         self.ghosts.update(&self.snap, &self.looks);
+        take_props(&self.sim, &mut self.props);
+        self.props.update(&self.snap, &self.looks);
         let looks = &self.looks;
         // The skinned units' animation state (WP11.7e-2) reads the same motions on their way in.
         let clock = self.anims.clock_at(self.snap.tick().0, 0.0);
         self.anims.feed_deaths(
             &mut self.instancer,
-            scene_motions(looks, &self.snap, &self.ghosts),
+            scene_motions_with(looks, &self.snap, &self.ghosts, Some(&self.props)),
             deaths_for_feed(view_only, self.snap.deaths()),
             clock,
         );
@@ -2540,6 +2747,75 @@ impl Runner {
             println!("debug panels: {}", if visible { "on" } else { "off" });
             if !visible && let Some(renderer) = &mut self.renderer {
                 renderer.clear_overlay();
+            }
+        }
+        // The colour grade (WP11.11a): the panel's "next" button and an edit of the file.
+        let mut grade_changed = std::mem::take(&mut self.debug.state.grade_next);
+        if grade_changed {
+            self.grade.cycle();
+            println!("colour grade: {}", self.grade.name());
+        }
+        match self.grade.poll_reload(Instant::now()) {
+            Some(Ok(())) => {
+                println!(
+                    "colour grade: reloaded grade_look.ron ({})",
+                    self.grade.name()
+                );
+                grade_changed = true;
+            }
+            Some(Err(e)) => eprintln!("sf_game: grade_look.ron rejected, keeping the old one: {e}"),
+            None => {}
+        }
+        // The light (WP11.11b): the panel's "next light" button and an edit of the file. A new light brings
+        // the grade that goes with it, unless `--grade` named one.
+        let mut light_changed = std::mem::take(&mut self.debug.state.light_next);
+        if light_changed {
+            self.light.cycle();
+            println!("light: {}", self.light.name());
+        }
+        match self.light.poll_reload(Instant::now(), self.grade.look()) {
+            Some(Ok(())) => {
+                println!("light: reloaded light_look.ron ({})", self.light.name());
+                light_changed = true;
+            }
+            Some(Err(e)) => eprintln!("sf_game: light_look.ron rejected, keeping the old one: {e}"),
+            None => {}
+        }
+        if light_changed && !self.grade_pinned && self.grade.choose(self.light.grade_name()) {
+            println!("colour grade: {} (of the light)", self.grade.name());
+            grade_changed = true;
+        }
+        // The sun shadow (WP11.11c): the panel's switch.
+        let shadows_switched = std::mem::take(&mut self.debug.state.shadows_toggle);
+        if shadows_switched {
+            self.sun_shadows = !self.sun_shadows;
+            println!(
+                "sun shadows: {}",
+                if self.sun_shadows { "on" } else { "off" }
+            );
+        }
+        let sun_shadow = self.sun_shadow();
+        // MSAA (WP11.11d): the panel's switch between off and 4x.
+        let msaa_switched = std::mem::take(&mut self.debug.state.msaa_toggle);
+        if msaa_switched {
+            self.msaa = if self.msaa > 1 { 1 } else { 4 };
+        }
+        if let Some(renderer) = &mut self.renderer {
+            if msaa_switched {
+                // An adapter that cannot do the count answers with the one in force.
+                self.msaa = renderer.set_msaa(self.msaa);
+                println!("msaa: {}", self.msaa);
+            }
+            if grade_changed {
+                renderer.set_grade(*self.grade.params());
+            }
+            if light_changed {
+                renderer.set_lighting(self.light.lighting());
+                renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_bloom_light(self.light.bloom_light());
+            }
+            if light_changed || shadows_switched {
+                renderer.set_sun_shadow(sun_shadow);
             }
         }
         let mut camera_changed = None;
@@ -2692,6 +2968,46 @@ impl Runner {
         };
     }
 
+    /// The running gear of the vehicles (WP11.11o): once a sim tick the book takes the step of every unit
+    /// whose model has gear data (the metres it drove along its facing, the turn, whether it mines), and
+    /// the instancer is given the phases, which it interpolates with the frame's `alpha`. Before the
+    /// frame is built. A paused game shows the same tick, so nothing runs.
+    fn apply_gear(&mut self) {
+        let tick = self.snap.tick().0;
+        self.instancer.set_gear_max_lod(self.gear.look().max_lod);
+        if !self.gear.is_due(tick) {
+            return;
+        }
+        let instancer = &self.instancer;
+        let (snap, looks, look) = (&self.snap, &self.looks, self.gear.look().clone());
+        let steps = snap
+            .views()
+            .iter()
+            .enumerate()
+            .filter(|&(i, v)| {
+                v.has_stats && !snap.is_structure_at(i) && snap.view_shown(i) && {
+                    instancer.shape_has_gear(looks.shape_of(v))
+                }
+            })
+            .map(|(_, v)| {
+                let shape = looks.shape_of(v);
+                let name = looks.roster().and_then(|r| r.name_of(v.kind)).unwrap_or("");
+                let width = instancer.model_width(shape);
+                let motion =
+                    Motion::from_fixed(shape, 0, v.prev_pos, v.pos, v.prev_facing, v.facing);
+                crate::gear_book::GearStep::of(
+                    &motion,
+                    v.id.index(),
+                    v.id.generation(),
+                    look.gauge_m(name, width),
+                    snap.is_mining(v.id),
+                )
+            });
+        self.gear.advance(tick, steps);
+        self.instancer
+            .set_gear_phases(self.gear.phases().iter().copied());
+    }
+
     /// The barrels still sliding back from earlier shots are drawn this far back at `clock` (WP11.8b);
     /// the muzzle anchors the effects ask for follow them. Before the frame is built.
     fn apply_recoils(&mut self, clock: f64) {
@@ -2716,6 +3032,131 @@ impl Runner {
         );
     }
 
+    /// The decals of a new game: the look of `decal_look.ron` (off with `--decals off`), the atlas of
+    /// the files it names or the placeholder, and why it is the placeholder when a file was named
+    /// (WP11.11e). `--decals-full` makes the tracks last an hour so that a benchmark keeps them full.
+    fn make_decals(
+        options: &Options,
+        assets: &std::path::Path,
+    ) -> (crate::decal_feed::DecalFeed, Option<String>) {
+        let mut look = sf_data::decal_look::DecalLook::embedded();
+        look.enabled = look.enabled && options.decals;
+        if options.decals_full {
+            look.tracks.lifetime_s = 3600.0;
+            look.tracks.fade_s = 0.0;
+        }
+        let (atlas, why) = sf_render::decal::DecalAtlas::load(&look, assets);
+        (crate::decal_feed::DecalFeed::new(&look, &atlas), why)
+    }
+
+    /// The soft smoke of a new game (WP11.11f): the look of `smoke_look.ron` (off with `--smoke off`) and the
+    /// flipbook it names under the assets, or the placeholder and the reason. `None` when it is off.
+    fn make_smoke(
+        options: &Options,
+        assets: &std::path::Path,
+    ) -> (
+        Option<(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
+        Option<String>,
+    ) {
+        let look = sf_data::smoke_look::SmokeLook::embedded();
+        if !(look.enabled && options.smoke) {
+            return (None, None);
+        }
+        let (book, why) = sf_render::smoke::Flipbook::load(&look, assets);
+        (Some((look, book)), why)
+    }
+
+    /// The effects player of a new game: with the soft smoke when there is one.
+    fn make_fx(
+        smoke: Option<&(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
+    ) -> FxPlayer {
+        let mut fx = FxPlayer::embedded();
+        fx.set_soft_smoke(smoke.map(|(look, book)| (look.clone(), book.frames)));
+        fx
+    }
+
+    /// Hands the renderer the smoke flipbook (WP11.11f): the first time and for every new renderer scene.
+    /// A flipbook the GPU does not take turns the smoke back into flat discs, so none is lost.
+    fn hand_smoke_flipbook(&mut self, renderer: &mut sf_render::renderer::Renderer) {
+        let Some((look, book)) = &self.smoke else {
+            return;
+        };
+        if let Err(e) = renderer.set_smoke_flipbook(book, look) {
+            eprintln!("sf_game: smoke flipbook: {e}; the smoke is flat");
+            self.smoke = None;
+            self.fx.set_soft_smoke(None);
+        }
+    }
+
+    /// Hands the renderer the decal atlas (WP11.11e): the first time and for every new renderer scene.
+    fn hand_decal_atlas(&self, renderer: &mut sf_render::renderer::Renderer) {
+        if !self.decals.book().look().enabled {
+            return;
+        }
+        if let Err(e) = renderer.set_decal_atlas(self.decals.atlas()) {
+            eprintln!("sf_game: decal atlas: {e}; no ground decals");
+        }
+    }
+
+    /// `--decals-full` (a benchmark switch): lays tracks until the ring is full, in a block round the middle
+    /// of the map, laid at game time `clock`, so that a measurement has the whole ring on the ground (a run
+    /// longer than the tracks' lifetime sees them fade). Once.
+    fn fill_decals_for_bench(&mut self, clock: f64) {
+        if !self.options.decals_full || self.decals_filled {
+            return;
+        }
+        self.decals_filled = true;
+        let (w, h) = (
+            f32::from(self.map.width() as u16),
+            f32::from(self.map.height() as u16),
+        );
+        let capacity = self.decals.book().look().tracks.capacity;
+        let step = self.decals.book().look().tracks.segment_m * 1.1;
+        let (x0, z0) = (w * 0.5 - 24.0, h * 0.5 - 30.0);
+        let mut line = 0u32;
+        while self.decals.book().tracks().len() < capacity as usize && line < 4096 {
+            let key = 1_000_000 + line;
+            let z = z0 + (line % 75) as f32 * 0.8;
+            for k in 0..=40 {
+                let x = x0 + k as f32 * step;
+                self.decals
+                    .book_mut()
+                    .follow(key, [x, z], clock, &*self.ground);
+            }
+            line += 1;
+        }
+        println!(
+            "decals: {} track pieces laid for the benchmark",
+            self.decals.book().tracks().len()
+        );
+    }
+
+    /// This frame's ground decals (WP11.11e): the events the effects showed, the structures and the
+    /// vehicles of the snapshot, at game time `clock`; the live ones go to the renderer. After
+    /// `build_effects` (its events), before the upload.
+    fn build_decals(&mut self, alpha: f32, clock: f64) {
+        if !self.decals.book().look().enabled {
+            return;
+        }
+        self.fill_decals_for_bench(clock);
+        let frustum = sf_render::frustum::Frustum::from_view_proj(self.camera.view_proj());
+        // WP11.11t: tracks and marks are cut by the zoom (`decal_look.ron` `far_at`).
+        self.decals.book_mut().set_zoom(self.camera.zoom() as f32);
+        let looks = &self.looks;
+        let instances = self.decals.frame(
+            &self.snap,
+            &*self.ground,
+            self.fx.shown(),
+            alpha,
+            clock,
+            &|v| crate::decal_feed::leaves_tracks(looks, v),
+            Some(&frustum),
+        );
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_decals(instances);
+        }
+    }
+
     /// This frame's particles and tracers (WP5.6a): the events the sim thread queued since the last
     /// frame, the wrecks and the projectiles of the snapshot, at the zoom `build_units` just chose,
     /// handed to the renderer.
@@ -2737,16 +3178,48 @@ impl Runner {
             dt,
             alpha,
         };
+        // The dust of the props that landed and the smoke of the burning houses (WP11.14j).
+        self.fx.prop_effects(&mut self.props, &*self.ground, &frame);
+        // The dust behind moving vehicles (WP11.11p): with `--dust off` nothing is done, so the pool's generator
+        // is not touched and the picture is the one without dust.
+        self.fx.dust_of_frame(
+            &crate::fx::DustInput {
+                on: self.options.dust,
+                crowd: self.options.dust_crowd,
+                terrain: self.map.terrain(),
+                light: self
+                    .light
+                    .lighting()
+                    .lit(sf_render::glam::Vec3::Y)
+                    .to_array(),
+            },
+            &self.snap,
+            &*self.ground,
+            &frame,
+        );
         let anchors = DrawnAnchors {
             instancer: &self.instancer,
             ground: &*self.ground,
             first_wreck_slot: crate::looks::first_wreck_slot(&self.snap),
         };
-        let instances = self
-            .fx
+        if self.options.smoke_full {
+            let (cx, cz) = (
+                f32::from(self.map.width() as u16) * 0.5,
+                f32::from(self.map.height() as u16) * 0.5,
+            );
+            let y = self.ground.height(f64::from(cx), f64::from(cz)) as f32 + 2.0;
+            if self.fx.bench_fill_smoke([cx, y, cz], 28.0, 1500) > 0 {
+                println!("smoke: 1500 puffs placed for the benchmark");
+            }
+        }
+        self.fx
             .frame_with(&self.snap, &*self.ground, &anchors, &frame);
         if let Some(renderer) = &mut self.renderer {
-            renderer.set_effects(instances);
+            // The tracer dots are the last of the instances (their own share in the bloom).
+            let (instances, first_tracer) = self.fx.instances_and_first_tracer();
+            renderer.set_effects_with_tracers(instances, first_tracer);
+            renderer.set_ground_effects(self.fx.ground_dust());
+            renderer.set_smoke(self.fx.puffs());
         }
     }
 
@@ -2935,8 +3408,30 @@ impl Runner {
         let Some(renderer) = &mut self.renderer else {
             return;
         };
+        run.decals_by_frame
+            .insert(u64::from(run.frame), renderer.draw_stats().decal_instances);
+        run.smoke_by_frame
+            .insert(u64::from(run.frame), renderer.draw_stats().smoke_instances);
         run.frame += 1;
-        let gpu = renderer.take_gpu_frame_times();
+        let passes = renderer.take_gpu_pass_times();
+        let gpu: Vec<(u64, f64)> = passes.iter().map(|(n, p)| (*n, p.frame_ms)).collect();
+        for (n, p) in passes
+            .iter()
+            .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
+        {
+            run.passes.push((
+                p.scene_ms,
+                p.post_ms,
+                p.shadow_ms,
+                p.ao_ms,
+                p.composite_ms,
+                p.bloom_ms,
+            ));
+            run.pass_decals
+                .push(run.decals_by_frame.remove(n).unwrap_or(0));
+            run.pass_smoke
+                .push(run.smoke_by_frame.remove(n).unwrap_or(0));
+        }
         // The sim runs on its own thread: its time is not part of the frame's
         // CPU time, only reported next to it (the ticks that finished since the
         // last frame).
@@ -3136,6 +3631,105 @@ impl Runner {
                 report.hitches.count,
             );
         }
+        if let Some(run) = &self.bench
+            && !run.passes.is_empty()
+        {
+            let stat = |pick: fn(&PassRow) -> f64| {
+                let mut v: Vec<f64> = run.passes.iter().map(pick).collect();
+                v.sort_by(f64::total_cmp);
+                let mean = v.iter().sum::<f64>() / v.len() as f64;
+                (mean, v[((v.len() - 1) as f64 * 0.99) as usize])
+            };
+            let (scene, post, shadow, ao, composite, bloom) = (
+                stat(|p| p.0),
+                stat(|p| p.1),
+                stat(|p| p.2),
+                stat(|p| p.3),
+                stat(|p| p.4),
+                stat(|p| p.5),
+            );
+            println!(
+                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms, ao mean {:.3} p99 {:.3} ms (of which the composite pass mean {:.3} p99 {:.3} ms), bloom mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {}, surface {}, ao {}, haze {}, bloom {})",
+                run.passes.len(),
+                shadow.0,
+                shadow.1,
+                scene.0,
+                scene.1,
+                post.0,
+                post.1,
+                ao.0,
+                ao.1,
+                composite.0,
+                composite.1,
+                bloom.0,
+                bloom.1,
+                self.grade.name(),
+                if self.sun_shadows { "on" } else { "off" },
+                self.msaa,
+                if self.options.surface { "on" } else { "off" },
+                if self.options.ao { "on" } else { "off" },
+                if self.options.haze { "on" } else { "off" },
+                if self.options.bloom { "on" } else { "off" }
+            );
+        }
+        if let Some(run) = &self.bench
+            && run.pass_decals.len() == run.passes.len()
+            && run.pass_decals.iter().any(|d| *d > 0)
+        {
+            let mean = |with: bool| {
+                let v: Vec<f64> = run
+                    .passes
+                    .iter()
+                    .zip(&run.pass_decals)
+                    .filter(|(_, d)| (**d > 0) == with)
+                    .map(|(p, _)| p.0)
+                    .collect();
+                (v.len(), v.iter().sum::<f64>() / v.len().max(1) as f64)
+            };
+            let drawn: Vec<u32> = run.pass_decals.iter().copied().filter(|d| *d > 0).collect();
+            let (with, without) = (mean(true), mean(false));
+            println!(
+                "bench: decals: {} of {} frames drew decals (up to {}, mean {:.0} instances); scene pass mean {:.3} ms with them, {:.3} ms without ({} frames)",
+                with.0,
+                run.passes.len(),
+                drawn.iter().max().copied().unwrap_or(0),
+                drawn.iter().map(|d| f64::from(*d)).sum::<f64>() / drawn.len().max(1) as f64,
+                with.1,
+                without.1,
+                without.0
+            );
+        }
+        if let Some(run) = &self.bench
+            && run.pass_smoke.len() == run.passes.len()
+        {
+            let mean = |with: bool| {
+                let v: Vec<f64> = run
+                    .passes
+                    .iter()
+                    .zip(&run.pass_smoke)
+                    .filter(|(_, d)| (**d > 0) == with)
+                    .map(|(p, _)| p.0)
+                    .collect();
+                (v.len(), v.iter().sum::<f64>() / v.len().max(1) as f64)
+            };
+            let drawn: Vec<u32> = run.pass_smoke.iter().copied().filter(|d| *d > 0).collect();
+            let (with, without) = (mean(true), mean(false));
+            println!(
+                "bench: smoke ({}): {} of {} frames drew puffs (up to {}, mean {:.0}); scene pass mean {:.3} ms with them, {:.3} ms without ({} frames)",
+                if self.smoke.is_some() {
+                    "soft"
+                } else {
+                    "off: flat discs"
+                },
+                with.0,
+                run.passes.len(),
+                drawn.iter().max().copied().unwrap_or(0),
+                drawn.iter().map(|d| f64::from(*d)).sum::<f64>() / drawn.len().max(1) as f64,
+                with.1,
+                without.1,
+                without.0
+            );
+        }
         for caveat in &report.criterion.caveats {
             println!("bench: note: {caveat}");
         }
@@ -3219,15 +3813,63 @@ impl App for Runner {
                         .as_ref()
                         .map_or(String::new(), |n| format!(", NOTE: {n}"))
                 );
+                // The surface shading (WP11.11h) before any model is uploaded: off keeps the detail
+                // images out of video memory.
+                let mut surface = *renderer.surface_look();
+                surface.enabled &= self.options.surface;
+                renderer.set_surface_look(surface);
+                // The ambient occlusion (WP11.11i): `--ao off` or `enabled: false` in `ao_look.ron` keeps it out.
+                let ao = sf_data::ao_look::AoLook::embedded();
+                if self.options.ao
+                    && ao.enabled
+                    && let Err(e) = renderer.set_ao(Some(ao))
+                {
+                    eprintln!("sf_game: ambient occlusion: {e}; drawing without it");
+                }
+                renderer.set_ao_debug(self.options.ao_debug);
+                // The distance haze (WP11.11k): `--haze off` or `enabled: false` in `haze_look.ron` keeps it out.
+                let haze = sf_data::haze_look::HazeLook::embedded();
+                if self.options.haze
+                    && haze.enabled
+                    && let Err(e) = renderer.set_haze(Some(haze))
+                {
+                    eprintln!("sf_game: distance haze: {e}; drawing without it");
+                }
+                // The bloom (WP11.11l): `--bloom off` or `enabled: false` in `bloom_look.ron` keeps it out.
+                let bloom = sf_data::bloom_look::BloomLook::embedded();
+                if self.options.bloom
+                    && bloom.enabled
+                    && let Err(e) = renderer.set_bloom(Some(bloom))
+                {
+                    eprintln!("sf_game: bloom: {e}; drawing without it");
+                }
                 // The icon pictures, once.
                 renderer.set_icon_atlas(&self.icons);
                 self.apply_terrain_photo(&mut renderer);
                 renderer.set_terrain(&self.map);
                 renderer.set_terrain_lod(self.lod);
+                if let Some(why) = &self.decal_note {
+                    println!("decals: {why}; drawing the placeholder atlas");
+                }
+                self.hand_decal_atlas(&mut renderer);
+                if let Some(why) = &self.smoke_note {
+                    println!("smoke: {why}; drawing the placeholder flipbook");
+                }
+                self.hand_smoke_flipbook(&mut renderer);
                 if let Some(layer) = self.cell_layer.take() {
                     renderer.set_cell_layer(layer);
                 }
                 renderer.set_scene(&self.scene_markers());
+                renderer.set_grade(*self.grade.params());
+                renderer.set_lighting(self.light.lighting());
+                renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_bloom_light(self.light.bloom_light());
+                renderer.set_sun_shadow(self.sun_shadow());
+                self.msaa = renderer.set_msaa(self.msaa);
+                self.grade
+                    .watch(ctx.assets().root().join("config/grade_look.ron"));
+                self.light
+                    .watch(ctx.assets().root().join("config/light_look.ron"));
                 renderer.watch_shader_file(
                     ctx.assets().root().join("shaders/scene.wgsl"),
                     Duration::from_millis(250),
@@ -3342,6 +3984,13 @@ impl App for Runner {
         if let Some((x, z)) = mission_camera {
             self.camera.set_focus(DVec2::new(x, z));
         }
+        // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
+        // the world's light mutes it. Loaded into the atlas once per faction.
+        if self.catalog.is_some() {
+            let player = self.instancer.style().srgb(commands::LOCAL_PLAYER.0);
+            let tint = crate::sidebar_pictures::tint(player, self.light.params());
+            self.hud.set_sidebar_pictures(local_faction(), tint);
+        }
         let stats = HudStats {
             fps: self.fps_shown,
             units: self.snap.shown_count() as u32,
@@ -3393,6 +4042,8 @@ impl App for Runner {
             let view_proj = self.camera.view_proj();
             if let Some(renderer) = &mut self.renderer {
                 renderer.set_view_proj(view_proj);
+                // The haze is measured in focus distances: the eye to the point the camera looks at.
+                renderer.set_focus_distance(Some(self.camera.distance() as f32));
             }
             // The cursor, unless the UI, an F1 panel or a menu has it.
             let blocked = self.hud.pointer_over_ui() || self.debug.pointer_over_panel();
@@ -3404,9 +4055,11 @@ impl App for Runner {
             });
             let cursor = cursor.filter(|_| !menu_open);
             let clock = self.anims.clock_at(self.snap.tick().0, alpha);
+            self.apply_gear();
             self.apply_recoils(clock);
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
+            self.build_decals(alpha, clock);
             // The shots this frame showed start their shooters' `fire` clips (WP11.7e-2) and their recoil.
             self.anims.on_fire(self.fx.shown(), clock);
             self.note_recoils(clock);
@@ -3514,6 +4167,29 @@ impl App for Runner {
             // lets the benchmark credit it to this frame (`bench_after_render`
             // counts `run.frame` up after the draw).
             renderer.set_gpu_frame_tag(self.bench.as_ref().map_or(0, |b| u64::from(b.frame)));
+            // The grain moves at the rate of the grade file, held for a film frame (WP11.11a).
+            // Under `--shots` and `--bench` it follows the drawn tick instead of the wall clock, so
+            // their pictures are reproducible.
+            let fixed = (self.shots.is_some() || self.bench.is_some()).then(|| self.snap.tick().0);
+            renderer.set_grade_seed(self.grade.frame_seed(now, fixed));
+            // The wind of the cutout foliage (WP11.11g): the game clock, weaker the farther the
+            // camera (foliage_look.ron, `zoom`). Calm for a scene without foliage: nothing reads it.
+            let wind = foliage_wind(
+                renderer.foliage_look(),
+                &self.anims,
+                self.snap.tick().0,
+                alpha,
+                self.camera.zoom() as f32,
+            );
+            renderer.set_wind(wind);
+            // The F1 panel shows the GPU time of the passes; the benchmark takes the same list
+            // itself, so it is left to it.
+            if self.debug.visible() && self.bench.is_none() {
+                renderer.enable_gpu_timing();
+                if let Some((_, times)) = renderer.take_gpu_pass_times().pop() {
+                    self.gpu_passes = Some(times);
+                }
+            }
             let drawing = Instant::now();
             let drawn = self.hud.draw(renderer);
             let drew = Instant::now();
@@ -3720,6 +4396,13 @@ impl App for Runner {
             }
         }
         self.write_record(&exit, None);
+        {
+            let c = self.fx.counters();
+            println!(
+                "summary: dust {} puffs made, {} refused (pool share), {} sources over the cap",
+                c.dust_puffs, c.dust_refused, c.dust_sources_capped
+            );
+        }
         println!("summary: fight sounds {:?}", self.fx_sound.totals());
         println!("summary: announcements {:?}", self.announcer.stats());
         // Summary for the stress test (software rendering: no fps claim).
@@ -3959,6 +4642,14 @@ fn load_roster(
     } else {
         defs
     };
+    // `--gear-trial` (WP11.11o): the roles of `gear_trial.ron` are drawn with the test models that carry gear data.
+    let gear_defs;
+    let defs = if options.gear_trial {
+        gear_defs = crate::vehicle_trial::with_gear_trial(defs);
+        &gear_defs
+    } else {
+        defs
+    };
     let roster =
         Roster::build(defs, style, icons, assets, &models_ron, use_models).unwrap_or_else(|e| {
             eprintln!("sf_game: {e}; roles are drawn as shapes");
@@ -4167,6 +4858,8 @@ fn match_fresh(
         None => def.clone(),
     };
     world = crate::matchplay::configure(world, &played, &defs)?;
+    // The map props the mission names (WP11.14i); none without a props file.
+    world = crate::matchplay::with_props(world, &played, &defs, &assets)?;
     let roster = load_roster(options, &defs, style, icons, &assets);
     // The computer opponents (WP9.1d). A replay feeds the commands of a file into the game, the AI's
     // included, so the AIs stay silent then: they would play on top of the log.
@@ -4490,8 +5183,58 @@ fn terrain_photo_set(
     }
 }
 
+/// The wind of the cutout foliage this frame (WP11.11g): driven by the game clock (the clock of the
+/// units' clips and the decals, `AnimBook::clock_at`), never the wall clock, so a paused game stands
+/// its trees still and `--shots` gives the same picture for the same tick.
+fn foliage_wind(
+    look: &sf_data::foliage_look::FoliageLook,
+    anims: &crate::anim_book::AnimBook,
+    tick: u64,
+    alpha: f32,
+    zoom: f32,
+) -> sf_render::foliage::WindFrame {
+    sf_render::foliage::WindFrame::new(look, anims.clock_at(tick, alpha), zoom)
+}
+
 #[cfg(test)]
 mod tests {
+    /// The wind follows the game clock (sweep fix of WP11.11g): the same tick and alpha (a paused game
+    /// holds both; alpha stays at 1) give the same wind however much wall time passes, and a later tick
+    /// moves it.
+    #[test]
+    fn the_wind_follows_the_game_clock_not_the_wall_clock() {
+        let look = sf_data::foliage_look::FoliageLook::embedded();
+        // The game's own book at 20 ticks a second.
+        let anims = crate::anim_book::new_book(false, None, 1.0 / 20.0);
+        let paused = super::foliage_wind(&look, &anims, 120, 1.0, 0.2);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(super::foliage_wind(&look, &anims, 120, 1.0, 0.2), paused);
+        assert_ne!(super::foliage_wind(&look, &anims, 135, 1.0, 0.2), paused);
+    }
+
+    /// A new match started in-process follows the light of its mission (`replace_scene` calls
+    /// `follow_light` with the fresh runner's light); `--grade` keeps its grade (sweep fix of WP11.11b).
+    #[test]
+    fn a_new_match_in_process_takes_the_light_of_its_mission() {
+        use crate::grade_state::GradeState;
+        use crate::light_state::LightState;
+        let mut light = LightState::embedded(None).unwrap();
+        let mut grade = GradeState::embedded();
+        grade.choose(light.grade_name());
+        assert_eq!((light.name(), grade.name()), ("day", "bleach"));
+        let dusk = LightState::embedded(Some("dusk")).unwrap();
+        assert!(super::follow_light(&mut light, &mut grade, false, &dusk));
+        assert_eq!((light.name(), grade.name()), ("dusk", "dusk"));
+        assert!(
+            !super::follow_light(&mut light, &mut grade, false, &dusk),
+            "no change"
+        );
+        // A pinned grade stays.
+        let day = LightState::embedded(None).unwrap();
+        assert!(super::follow_light(&mut light, &mut grade, true, &day));
+        assert_eq!((light.name(), grade.name()), ("day", "dusk"));
+    }
+
     #[test]
     fn the_sim_thread_records_commands_only_with_record() {
         let parse =

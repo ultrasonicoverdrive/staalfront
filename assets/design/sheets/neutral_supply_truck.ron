@@ -1,0 +1,21 @@
+// Design sheet of the neutral supply truck (WP11.12k; the format is described in docs/pipeline/likeness.md).
+// Read by tools/sf_model_gen (src/v6/sheet.rs); tests/design_sheets.rs holds the generated model to it.
+//
+// Written from the concept image factions/neutral/supply_truck.png (outside the repo) and fitted against the side-by-side render:
+// a two-axle stake-body lorry: a rounded bonnet with a vertical grille and fender headlights, a cab, a wooden bed with three planks a side and its load (a crate, a tarp, drums). Two axles a side (the rear tyres are single and wide). No turret and no barrel are measured. The concept is a three-quarter view, so these are estimates good to a few per cent, which is what the +-5 %
+// tolerance holds the model to; the side-by-side picture is the judge of the rest.
+//
+// Lengths are ratios, never millimetres: X is the length, Z the width, Y the height of the body box
+// (the barrel subtree left out; the antenna mast is part of the height). Positions are permille of the
+// length from the centre of the box. Tolerance: ratios relative, positions absolute, counts exact.
+(
+    id: "neutral_supply_truck",
+    concept: "factions/neutral/supply_truck.png",
+    tolerance_permille: 50,
+    lwh: (100, 42, 39),
+    turret_x_permille: None,
+    barrel_permille: None,
+    road_wheels: Some(2),
+    wheel_x_permille: Some((-245, 275)),
+    roof_pitch_deg: None,
+)

@@ -508,11 +508,12 @@ fn sweep_in_every_build() {
 
 /// The mutant counts of the sample, measured and pinned: up to four cut points of every non-empty section (the
 /// non-empty sections of the world, the two AIs, the file's `I`, `A`, `L`, `H`), four flips of each non-empty world and file section
-/// and sixteen of each AI, one swap per neighbouring pair (15 world, 3 file; 14 world before WP10.2c added the
-/// empty section `T`, which has no cut or flip but makes one more pair with `V`).
+/// and sixteen of each AI, one swap per neighbouring pair (16 world, 3 file; 15 world before WP11.14d added the
+/// empty section `p` and 14 before WP10.2c added the empty section `T`, each of which has no cut or flip but makes
+/// one more pair with the section before it).
 const SAMPLE_CUTS: u64 = 79;
 const SAMPLE_FLIPS: u64 = 92;
-const SAMPLE_SWAPS: u64 = 15 + 3;
+const SAMPLE_SWAPS: u64 = 16 + 3;
 
 /// A restore check of the world is reached by the sample's own path: a world save whose tick cannot advance
 /// is refused (removing `World::restore`'s tick check fails this), and the unmutated save runs.

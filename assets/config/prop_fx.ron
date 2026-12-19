@@ -1,0 +1,34 @@
+// How map props fall and burn (WP11.14j, docs/rules/props_view.md). Read by sf_game::prop_fx, compiled into the game
+// like prop_looks.ron, checked when it is parsed and against prop_defs.ron and effects.ron (every id is a kind that
+// can be destroyed; every effect name exists). Presentation only: nothing here reaches the simulation.
+//
+// `falls`: what the local player sees when it watches a prop fall. The standing model is drawn for `ticks` sim
+// ticks (20 a second) between the tick the prop fell and the moment it lies as what it left:
+//   Tip   the model tips about its foot toward the direction it fell in, up to `tip_degrees`, faster and faster
+//         (angle = tip_degrees * p * p for p the share of the fall gone by); a tree, a fence post.
+//   Sink  the model sinks `sink_m` metres into the ground the same way; a house, a wall.
+// When it has landed, `dust_count` puffs of the effect `dust_effect` (effects.ron) go up in a disc of
+// `dust_radius_m` round the middle of its footprint. A destructible kind with no entry falls at once, with no dust. A
+// fall the picture did not watch (out of sight, a loaded game) is not played: the prop lies at once.
+//
+// `burning`: kinds that smoke while they stand damaged (the rates, stages and puffs of damage.ron, the ones a
+// structure has) and while the rubble they left lies: `rubble_smoke_ticks` ticks after they fell, `rubble_per_second`
+// puffs a second of the wreck-smoke effect of effects.ron, fading out over the last `rubble_fade_fraction`.
+(
+    dust_effect: "dust_puff",
+    falls: [
+        (id: "sapling", style: Tip, ticks: 12, tip_degrees: 90.0, sink_m: 0.0, dust_count: 2, dust_radius_m: 0.8),
+        (id: "pine", style: Tip, ticks: 24, tip_degrees: 90.0, sink_m: 0.0, dust_count: 6, dust_radius_m: 2.0),
+        (id: "broadleaf", style: Tip, ticks: 22, tip_degrees: 90.0, sink_m: 0.0, dust_count: 6, dust_radius_m: 2.0),
+        (id: "hedge", style: Sink, ticks: 8, tip_degrees: 0.0, sink_m: 0.8, dust_count: 2, dust_radius_m: 1.0),
+        (id: "fence", style: Tip, ticks: 8, tip_degrees: 90.0, sink_m: 0.0, dust_count: 2, dust_radius_m: 1.0),
+        (id: "sandbag_wall", style: Sink, ticks: 8, tip_degrees: 0.0, sink_m: 1.0, dust_count: 3, dust_radius_m: 1.2),
+        (id: "stone_wall", style: Sink, ticks: 12, tip_degrees: 0.0, sink_m: 2.0, dust_count: 4, dust_radius_m: 1.6),
+        (id: "house_small", style: Sink, ticks: 30, tip_degrees: 0.0, sink_m: 4.0, dust_count: 14, dust_radius_m: 4.0),
+        (id: "house_large", style: Sink, ticks: 36, tip_degrees: 0.0, sink_m: 4.5, dust_count: 20, dust_radius_m: 5.5),
+    ],
+    burning: [
+        (id: "house_small", rubble_smoke_ticks: 400, rubble_per_second: 3.0, rubble_fade_fraction: 0.4),
+        (id: "house_large", rubble_smoke_ticks: 600, rubble_per_second: 5.0, rubble_fade_fraction: 0.4),
+    ],
+)

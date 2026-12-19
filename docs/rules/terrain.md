@@ -139,6 +139,23 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   to 53.4. For that the empty and the low levels moved off the bridge's dark red-brown. Empty is
   (102, 60, 68), a dusty rose-brown, then (116, 56, 56), (124, 66, 50) and the full ore
   (130, 76, 44). The minimap shades the relief lightly over the colour (at most 18 % either way).
+  **Join J3b (17-12-2026):** the bridge deck in 3D is (88, 40, 30), the same red-brown timber a
+  little lighter; its minimap colour stays (70, 34, 26) through the `minimap` override (within 40 of
+  the deck's texture mean, `the_minimap_colour_stays_near_the_look`), because (88, 40, 30) lies under
+  50 from the ore levels on the minimap. Cause: measured by their texture (J3), the painted Meridian
+  vehicles were 10.7 to 12.0 dE from the old deck under the day and overcast lights (54 cases under
+  the body limit of 12, plain and at the occlusion mean). With the new deck the smallest body dE on
+  the generated bridge is 15.0 (Meridian) and 16.8 (Veyran) over all four lights, plain and at
+  occlusion 0.85, and no case is left on it in a structure's shadow. The photo deck is 2.8 to 4.2 dE
+  from it (it was 3.1 to 4.8).
+  **Join J3c (17-12-2026):** the last case under the body limit was the Veyran gunboat on water
+  (overcast at occlusion 0.85: 11.96; day at 0.85: 12.41). The water tone and the limits stay; only the
+  gunboat's camo base moved, from (150, 162, 176) to (158, 162, 170), a warmer Veyran grey
+  (`assets/design/model_paint_vehicle.ron`). Measured on its smallest body dE on water, worst light:
+  lighter (162, 174, 188) made it worse (11.82); warmer (156, 162, 172) 12.47, (158, 162, 170) 12.71,
+  (160, 162, 168) 12.86. With (158, 162, 170) every gunboat case on every ground in every shipped light,
+  plain and at 0.85, is at least 12.5 (`the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground`),
+  and no other set v6 file changed.
 
 * **Readability against units** (WP11.6e, `crates/sf_render/tests/terrain_readability.rs`):
   every Meridian and Veyran unit model named in `unit_defs.ron` (27, read from the file; neutral
@@ -151,6 +168,10 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   mean, the 5th-percentile texel is at least 8 away, a team stripe (all eight player colours)
   at least 30, and no Meridian or Veyran paint is within 12 of a ground colour. The numbers
   are in the PR and `docs/art-style.md`.
+  For a textured model the body colour of each triangle is the mean of nine nearest-texel samples (the
+  centroids of the triangle cut in three along each edge, `TEXEL_SAMPLES`/`texel_body`), not a full raster of
+  its texels. So a margin of a few tenths of a dE above a limit is not a firm pass; how large that sampling
+  error is has not been measured (a comparison against a full raster on one model is owed).
 
 * **Soft borders.** The terrain shader reads one index texel per gameplay cell (the
   texture array layer and the style bits) and blends the four nearest cell centres.
@@ -192,6 +213,20 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   sources; each one's mean is graded onto the colour of its type in `terrain_look.ron` (so the minimap colour
   stays, and the within-40 rule holds with distance 0). The tiles are in a second texture array; without the
   switch the shader takes the old path. The picture was measured bit-identical once on a DX12 adapter against origin/main (not a committed test); the existing golden screenshot tests, which CI runs on the software adapter, show the off path within their tolerance (measured max channel 0), and the committed guard is a unit test that no set means photo_on = 0 and no layer mapped. Presentation only; no sim data.
+* **Generated splat tiles** (WP11.12r; files only, nothing draws them yet: the engine package 11.11j1 will).
+  `assets/terrain/splat/` holds five tileable sets made by `tools/sf_terrain_gen` (no photos):
+  `grass_green`, `grass_dry`, `earth_cracked`, `mud`, `stone_pebbles`, 4 m per repeat, albedo with the height
+  in alpha plus a normal/roughness tile (packing: `assets/terrain/splat/README.md`). The minimap keeps each
+  type's fixed colour from `terrain_look.ron`; it does not sample the tiles (decision 18-12-2026). The splat
+  mix is set per map by 11.11j1; `mix_pct` (84/10/3/2/1 %) is a check value only: that mix, blended from the
+  tiles' linear-light far means in linear light, lies within 12 RGB of the grass colour (81, 84, 27) and at
+  least 50 RGB from every other type's minimap colour and every ore level (measured 8.6 and 52.3, ore level 0
+  binds; `the_check_mix_reads_as_the_grass_type`). j1 gets a per-map bound instead (far mean of the map's
+  grass area within 20 RGB of the grass colour and at least 40 from every other type), to be confirmed
+  against j1's code. The plan's shares (45/25/15/5/10 %) put the mix 26 RGB off the grass colour, so the
+  green and dry grass means sit at the low-blue edge of the plan's tolerances. Each
+  layer's mean and contrast are those of the 11.12r plan table (`layer_means_and_contrast_hit_the_plan_table`).
+  Presentation only; no sim data.
 
 ## Occupancy
 

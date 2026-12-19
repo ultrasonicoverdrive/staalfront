@@ -1,7 +1,7 @@
 //! Collisions and local avoidance (WP4.4).
 //!
-//! Units have a body: a disc whose radius is half the `size` of their definition
-//! ([`Shape`]). After every unit has taken the step its order asked for
+//! Units have a body: a disc whose radius is half the `body` of their definition, or half
+//! its `size` when it has no body of its own (WP11.12p, [`Shape`]). After every unit has taken the step its order asked for
 //! ([`behavior::advance_all`](crate::behavior)), the **crowd pass** ([`Crowd::resolve`])
 //! pushes the bodies that overlap apart, steers units that meet head-on to the same
 //! side, and notices units that make no progress. The rules, the numbers and the
@@ -534,11 +534,14 @@ fn shapes_of(units: &UnitTable, movement: &MovementTable) -> Vec<Shape> {
                 return Shape::NONE;
             };
             let flies = movement.has_class(class) && !movement.restricts(class);
-            let radius = s.size.div_int(2);
+            // The collision body (WP11.12p round 2): `size` unless the table gives the kind
+            // a body of its own; the mass stays with the size.
+            let body = units.body_at(k);
+            let radius = body.div_int(2);
             Shape {
                 collides: !flies && radius > Fx::ZERO,
                 radius,
-                small: s.size <= SOFT_SIZE,
+                small: body <= SOFT_SIZE,
                 mass: s.size.ceil_int().clamp(1, 4) as u8,
                 class,
             }

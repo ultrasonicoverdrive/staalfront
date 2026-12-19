@@ -1,0 +1,445 @@
+// The vehicle kit of set v6 (WP11.12h): the numbers of the pieces (running gear, armour plates, stowage), the
+// per-piece level-of-detail table, the triangle budget, and the painter layers that only vehicles get
+// (rivets, weld seams, track links). Read by tools/sf_model_gen (src/v6/kit/config.rs) and checked when it
+// loads; tests/vehicle_kit.rs pins every number. Presentation data lives here, not in Rust (PLAN section 5
+// rule 6); what stays in the recipes (src/v6/heavy_tank.rs) is where a piece sits on a hull.
+//
+// All lengths in millimetres, the model frame of the kit: X forward, Y up, Z to the vehicle's right.
+(
+    // Triangles one vehicle may have at level 0, 1 and 2 (the checker's vehicle class, PLAN 5).
+    budget: (4000, 1200, 300),
+
+    // The per-piece level table. A piece is built in every level up to `last_level` (0 = only the full
+    // model); `segs` is the number of corners of its round parts at level 0 (a power of two), halved per
+    // level down to 4; 0 = the piece has no round part.
+    pieces: [
+        (name: "road_wheel", last_level: 1, segs: 16),
+        (name: "sprocket", last_level: 1, segs: 16),
+        (name: "idler", last_level: 1, segs: 16),
+        (name: "return_roller", last_level: 0, segs: 8),
+        (name: "track_run", last_level: 2, segs: 0),
+        (name: "track_shoe", last_level: 0, segs: 0),
+        (name: "tyre_tread", last_level: 0, segs: 0),
+        (name: "armour_plate", last_level: 2, segs: 0),
+        (name: "cut_plate", last_level: 1, segs: 0),
+        (name: "sloped_plate", last_level: 1, segs: 0),
+        (name: "skirt_panel", last_level: 1, segs: 0),
+        (name: "cast_turret", last_level: 2, segs: 0),
+        (name: "mantlet", last_level: 1, segs: 0),
+        (name: "muzzle_brake", last_level: 0, segs: 8),
+        (name: "headlight", last_level: 0, segs: 0),
+        (name: "grille", last_level: 0, segs: 0),
+        (name: "crate", last_level: 1, segs: 0),
+        (name: "jerrycan", last_level: 0, segs: 0),
+        (name: "bedroll", last_level: 1, segs: 8),
+        (name: "drum", last_level: 1, segs: 16),
+        (name: "tarp", last_level: 1, segs: 0),
+        (name: "spare_links", last_level: 0, segs: 0),
+        (name: "tool", last_level: 0, segs: 0),
+        (name: "pintle_mg", last_level: 0, segs: 4),
+        (name: "antenna", last_level: 1, segs: 4),
+        (name: "dish", last_level: 0, segs: 8),
+        (name: "smoke_discharger", last_level: 0, segs: 4),
+        (name: "exhaust", last_level: 1, segs: 8),
+        (name: "cupola", last_level: 1, segs: 16),
+    ],
+
+    gear: (
+        // A road wheel: tyre (rubber) with a flat metal face; `rim_mm` is the width of the tyre's
+        // side wall, the hub a small boss on the face.
+        road_wheel: (radius_mm: 385, width_mm: 140, rim_mm: 90, hub_radius_mm: 120, hub_height_mm: 40),
+        // The drive sprocket: a dished disc with `teeth` triangular teeth `tooth_mm` high.
+        sprocket: (radius_mm: 420, width_mm: 140, dish_mm: 40, teeth: 16, tooth_mm: 60),
+        idler: (radius_mm: 380, width_mm: 120),
+        return_roller: (radius_mm: 120, width_mm: 100),
+        // The track band and its shoes (every second link): `shoe_pitch_mm` along the top run, `sag_mm`
+        // the dip of the top run midway, `arc_shoes` per end.
+        track: (thickness_mm: 55, shoe_tone: 700, shoe_mm: 40, shoe_len_mm: 300, shoe_pitch_mm: 460, sag_mm: 50, arc_shoes: 2),
+        tyre_tread: (ribs: 16, rib_mm: 28),
+    ),
+
+    plates: (
+        // The bevel of armour plates, widened by the level rule of the kit (Lod::bevel).
+        bevel_mm: 30,
+        skirt_mm: 24,
+        skirt_gap_mm: 16,
+        // A headlight's housing (x, y, z) and the width of an engine grille's bars.
+        headlight_mm: (110, 100, 170),
+        grille_bar_mm: 40,
+    ),
+
+    stowage: (
+        jerrycan: (180, 440, 340),
+        crate_box: (760, 380, 520),
+        bedroll: (170, 900),
+        drum: (300, 1300),
+        tarp_mm: 40,
+        spare_link_mm: (360, 40, 260),
+        // Antenna radius, dish radius, a smoke tube (radius, length), exhaust pipe radius, the commander's
+        // cupola (radius, height), the pintle machine gun (barrel radius, barrel length), a shovel (length, blade).
+        antenna_mm: 14,
+        dish_mm: 240,
+        tube_mm: (50, 380),
+        pipe_mm: 70,
+        cupola_mm: (290, 130),
+        mg_mm: (26, 700),
+        tool_mm: (800, 220),
+    ),
+
+    // The look of the two heavy tanks (WP11.12j), by faction: the barrel (a profile of (radius, x from the
+    // breech), the corners of its round part at level 0 and the muzzle brake (radius, length): the brake ends at
+    // x 2870 with a 20 mm lip, so `x_last + brake length + 20` = 2870 keeps the muzzle anchors), and the team
+    // stripes: `deck_stripes` are (x0, x1) across the hull deck of half width `deck_half_z`, `roof_stripes`
+    // across the turret roof of half width `roof_half_z`, `flank_stripes` (x0, x1) on each turret wall.
+    tanks: (
+        meridian: (
+            barrel: [(120, 0), (120, 1200), (150, 1260), (150, 2550)],
+            barrel_segs: 16,
+            brake: (120, 300),
+            deck_half_z: 1750,
+            deck_stripes: [(-2750, -2500), (-2350, -2100), (1250, 1500)],
+            roof_half_z: 610,
+            roof_stripes: [(-700, -450), (-250, 0), (200, 450)],
+            flank_stripes: [(-700, -450), (-250, 0), (200, 450)],
+            side_band: (-300, 0, 420),
+            glacis_band: (2040, 2260),
+        ),
+        veyran: (
+            barrel: [(195, 0), (195, 1450), (140, 1530), (140, 2550)],
+            barrel_segs: 8,
+            brake: (140, 300),
+            deck_half_z: 1750,
+            deck_stripes: [(-2750, -2500), (-2350, -2100), (1250, 1500)],
+            roof_half_z: 680,
+            roof_stripes: [(-700, -450), (-250, 0), (200, 450)],
+            flank_stripes: [(-700, -450), (-250, 0), (200, 450)],
+            side_band: (-300, 0, 420),
+            glacis_band: (2040, 2260),
+        ),
+    ),
+
+    // The look of the other tracked vehicles (WP11.12j2), by stem: how big their running gear is next to the
+    // kit's (permille), the barrel (a profile of (radius, x from the breech); the muzzle brake (radius, length) or
+    // (0, 0); the muzzle anchor's x, which must be barrel end plus brake plus 20 mm lip, or the barrel end when
+    // there is no brake) and the team stripes as (x0, x1) bands, none wider than 1.2 m (G-C1). Light tank: deck
+    // stripes across the hull deck (half width `deck_half_z`), roof stripes across the turret roof, flank stripes
+    // down the turret walls. Siege artillery: across the rear deck, across the casemate roof, down the casemate
+    // walls. Harvester: across the bin's mouth, across the cab roof (x under 1650) and the bonnet (x from 1650),
+    // down the bin's walls.
+    units: [
+        (
+            stem: "meridian_light_tank",
+            gear_permille: 800,
+            barrel: [(110, 0), (110, 1100), (128, 1160), (128, 2110)],
+            barrel_segs: 16,
+            brake: (100, 170),
+            muzzle_x: 2300,
+            deck_half_z: 1350,
+            deck_stripes: [(-2400, -2150)],
+            roof_half_z: 400,
+            roof_stripes: [(-520, -270), (-120, 130), (280, 530)],
+            flank_stripes: [(-520, -270), (280, 530)],
+            side_band: (-200, 260, 240),
+            glacis_band: (1750, 2000),
+        ),
+        (
+            stem: "veyran_light_tank",
+            gear_permille: 800,
+            barrel: [(150, 0), (150, 1200), (115, 1280), (115, 2300)],
+            barrel_segs: 8,
+            brake: (0, 0),
+            muzzle_x: 2300,
+            deck_half_z: 1350,
+            deck_stripes: [(-2400, -2150)],
+            roof_half_z: 560,
+            roof_stripes: [(-600, -350), (-200, 50), (200, 450)],
+            flank_stripes: [(-600, -350), (200, 450)],
+            side_band: (-200, 260, 240),
+            glacis_band: (1750, 2000),
+        ),
+        (
+            stem: "meridian_siege_artillery",
+            gear_permille: 700,
+            barrel: [(250, 0), (250, 1100), (165, 1160), (165, 3000), (205, 3060), (205, 3700)],
+            barrel_segs: 16,
+            brake: (230, 280),
+            muzzle_x: 4000,
+            deck_half_z: 1450,
+            deck_stripes: [(-2700, -2450), (-1900, -1650)],
+            roof_half_z: 800,
+            roof_stripes: [(700, 950), (1150, 1400), (1600, 1850)],
+            flank_stripes: [(700, 950), (1150, 1400), (1600, 1850)],
+            side_band: (-300, 260, 300),
+            glacis_band: (0, 0),
+        ),
+        (
+            stem: "veyran_siege_artillery",
+            gear_permille: 700,
+            barrel: [(260, 0), (260, 1100), (185, 1160), (185, 3100), (215, 3160), (215, 3700)],
+            barrel_segs: 8,
+            brake: (240, 280),
+            muzzle_x: 4000,
+            deck_half_z: 1450,
+            deck_stripes: [(-2700, -2450), (-1900, -1650)],
+            roof_half_z: 800,
+            roof_stripes: [(700, 950), (1150, 1400), (1600, 1850)],
+            flank_stripes: [(700, 950), (1150, 1400), (1600, 1850)],
+            side_band: (-300, 260, 300),
+            glacis_band: (0, 0),
+        ),
+        (
+            stem: "meridian_harvester",
+            gear_permille: 600,
+            barrel: [],
+            barrel_segs: 8,
+            brake: (0, 0),
+            muzzle_x: 0,
+            deck_half_z: 1550,
+            deck_stripes: [(-2100, -1850), (-1500, -1250)],
+            roof_half_z: 800,
+            roof_stripes: [(850, 1100), (1250, 1500), (1950, 2200), (2400, 2650)],
+            flank_stripes: [(-1600, -1350)],
+            side_band: (0, 0, 0),
+            glacis_band: (0, 0),
+        ),
+        (
+            stem: "veyran_harvester",
+            gear_permille: 600,
+            barrel: [],
+            barrel_segs: 8,
+            brake: (0, 0),
+            muzzle_x: 0,
+            deck_half_z: 1550,
+            deck_stripes: [(-2100, -1850), (-1500, -1250)],
+            roof_half_z: 700,
+            roof_stripes: [(500, 750), (900, 1150), (1950, 2200), (2250, 2480)],
+            flank_stripes: [(-1600, -1350)],
+            side_band: (0, 0, 0),
+            glacis_band: (0, 0),
+        ),
+    ],
+
+    // The layout of the wheeled vehicles and the vessels (WP11.12k), by stem: the tyres (radius, width), the outer
+    // face of the tyres, the axles (x, front last), the numbers the recipes read by name (`dims`: heights, the ends
+    // of the body, the cab) and the team stripes by name (`stripes`: (x0, x1) bands, none wider than 1.2 m, G-C1; what
+    // a group lies on is said in `v6/wheeled.rs` and `v6/vessels.rs`). The gunboat has a barrel (profile of (radius,
+    // x from the breech); its end is the muzzle anchor's x). Every length in millimetres.
+    hulls: [
+        (
+            stem: "meridian_light_transport",
+            tyre: (500, 300),
+            z_out: 1150,
+            axles: [-1800, -700, 1700],
+            dims: [("deck", 1000), ("cab_roof", 2150), ("back", -2750), ("nose", 2800), ("belt_low", 1300), ("belt_high", 1700), ("hood_front", 2560), ("screen_base", 1550), ("screen_top", 1150), ("low_half", 820), ("belt_half", 1100), ("roof_half", 900), ("cab_back", -300), ("ring_x", 350)],
+            stripes: [("bonnet", [(1750, 1900), (2050, 2200)]), ("roof", [(800, 950)]), ("floor", [(-2300, -2100), (-1500, -1300)]), ("side", [(-520, -340)]), ("cab_side", [(-260, -180)])],
+            barrel: [],
+            barrel_segs: 8,
+            muzzle_x: 0,
+        ),
+        (
+            stem: "meridian_amphibious_transport",
+            tyre: (520, 380),
+            z_out: 1500,
+            axles: [-1900, 0, 1900],
+            dims: [("stern", -3300), ("bow", 3350), ("rim", 1500), ("hull_half_z", 1250), ("cab_back", 100), ("cab_front", 2650), ("cab_roof", 2600), ("roof_half_z", 600)],
+            stripes: [("bow", [(2750, 3050)]), ("roof", [(500, 800)]), ("hold", [(-2900, -2600), (-1700, -1400), (-500, -200)]), ("cab_side", [(450, 750)]), ("hull_side", [(-1900, -1600)])],
+            barrel: [],
+            barrel_segs: 8,
+            muzzle_x: 0,
+        ),
+        (
+            stem: "meridian_repair_truck",
+            tyre: (500, 380),
+            z_out: 1200,
+            axles: [-2000, -850, 1700],
+            dims: [("back", -2900), ("front", 2950), ("cab_back", 200), ("cab_front", 1500), ("deck", 1000), ("cab_roof", 2300), ("hood_top", 1700)],
+            stripes: [("hood", [(1800, 2050), (2250, 2500)]), ("roof", [(350, 600), (800, 1050)]), ("cab_side", [(300, 600)]), ("boom", [(450, 700), (950, 1200)]), ("bed", [(-2200, -1950), (-1600, -1350)])],
+            barrel: [],
+            barrel_segs: 8,
+            muzzle_x: 0,
+        ),
+        (
+            stem: "veyran_repair_truck",
+            tyre: (500, 380),
+            z_out: 1200,
+            axles: [-2000, -850, 1700],
+            dims: [("back", -2900), ("front", 2950), ("cab_back", 200), ("cab_front", 1500), ("deck", 1000), ("cab_roof", 2300), ("hood_top", 1700)],
+            stripes: [("hood", [(1800, 2050), (2250, 2500)]), ("roof", [(350, 600), (800, 1050)]), ("cab_side", [(300, 600)]), ("boom", [(450, 700), (950, 1200)]), ("bed", [(-2200, -1950), (-1600, -1350)])],
+            barrel: [],
+            barrel_segs: 8,
+            muzzle_x: 0,
+        ),
+        (
+            stem: "veyran_transport_truck",
+            tyre: (500, 380),
+            z_out: 1200,
+            axles: [-2000, -900, 1700],
+            dims: [("back", -2900), ("front", 2950), ("cab_back", 400), ("cab_front", 1550), ("deck", 1000), ("cab_roof", 2300), ("hood_top", 1700), ("box_top", 2650)],
+            stripes: [("side", [(-1900, -1600)]), ("hood", [(1800, 2100), (2300, 2600)]), ("box", [(-2650, -2350), (-1250, -950)]), ("cab_side", [(550, 850)])],
+            barrel: [],
+            barrel_segs: 8,
+            muzzle_x: 0,
+        ),
+        (
+            stem: "neutral_supply_truck",
+            tyre: (500, 380),
+            z_out: 1200,
+            axles: [-1400, 1750],
+            dims: [("back", -2850), ("front", 2950), ("cab_back", 200), ("cab_front", 1450), ("deck", 1000), ("cab_roof", 2300), ("hood_top", 1650), ("board_top", 1850), ("bed_half_z", 1000)],
+            stripes: [],
+            barrel: [],
+            barrel_segs: 8,
+            muzzle_x: 0,
+        ),
+        (
+            stem: "veyran_gunboat",
+            tyre: (0, 0),
+            z_out: 0,
+            axles: [],
+            dims: [("deck", 1400), ("deck_half_z", 2450), ("stern_x", -9000), ("bridge_x", -300), ("mast_h", 1450), ("aft_x", -2500), ("fc_x", 4900), ("fc_h", 650), ("rake", 400), ("bulwark_h", 250), ("house_back", 3000), ("house_front", 1100), ("house_half_z", 1950), ("house_h", 1100), ("bridge_dx", 200), ("bridge_h", 850)],
+            stripes: [("deck", [(-8700, -8400), (-8100, -7800), (-5800, -5500), (-5200, -4900), (2200, 2500), (2900, 3200)]), ("bow", [(6000, 6300), (6700, 7000)]), ("bridge", [(-400, -150), (50, 300)]), ("house", [(-2300, -2050), (-1700, -1450)]), ("turret", [(-500, -250), (0, 250)]), ("side", [(-7600, -7340), (2600, 2860)])],
+            barrel: [(140, 0), (140, 1700), (180, 1760), (180, 2200), (140, 2260), (140, 2700)],
+            barrel_segs: 8,
+            muzzle_x: 2700,
+        ),
+        (
+            stem: "neutral_ferry",
+            tyre: (0, 0),
+            z_out: 0,
+            axles: [],
+            dims: [("deck", 1100), ("bulwark_top", 1800), ("half_x", 10500), ("half_z", 4450), ("house_z", 2800), ("house_hx", 2500), ("house_hz", 1400), ("house_h", 1700), ("bridge_hx", 1700), ("bridge_hz", 1150), ("bridge_h", 1000)],
+            stripes: [],
+            barrel: [],
+            barrel_segs: 8,
+            muzzle_x: 0,
+        ),
+    ],
+
+    // The painter layers only the kit's vehicles get (sf_model_gen::paint::config::VehicleLayers).
+    // rivets: a row inset from every hard edge longer than `min_edge_mm`; weld: a bead along such an edge,
+    // with a ripple every `pitch_mm`; links: dark gaps and a lighter pin across the band every `pitch_mm`
+    // on the triangles of the track band (the kit's `tone` of the band).
+    paint: (
+        rivets: (inset_mm: 60, spacing_mm: 150, radius_mm: 16, min_edge_mm: 600, strength: 750, light: (156, 146, 124), dark: (28, 24, 18)),
+        weld: (width_mm: 20, pitch_mm: 44, min_edge_mm: 600, strength: 420, colour: (40, 36, 30)),
+        // The look of single models by stem (WP11.12j): the camouflage base and tones (Meridian a sand with
+        // light blotches, Veyran a light steel blue-grey, as in the concept art), whether team faces on the
+        // sides are the mask too (`team_min_ny` -1000), and the wear of the mask: a dirty darkening where a noise
+        // passes `from` and chips along hard edges that show steel.
+        looks: [
+            (
+                stem: "meridian_heavy_tank",
+                camo_base: (172, 154, 116),
+                camo_tones: ((0, 0, 0), (-30, -26, -22), (34, 30, 24)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "veyran_heavy_tank",
+                camo_base: (150, 162, 176),
+                camo_tones: ((0, 0, 0), (-22, -20, -16), (16, 14, 12)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "meridian_light_tank",
+                camo_base: (172, 154, 116),
+                camo_tones: ((0, 0, 0), (-30, -26, -22), (34, 30, 24)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "veyran_light_tank",
+                camo_base: (150, 162, 176),
+                camo_tones: ((0, 0, 0), (-22, -20, -16), (16, 14, 12)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "meridian_siege_artillery",
+                camo_base: (172, 154, 116),
+                camo_tones: ((0, 0, 0), (-30, -26, -22), (34, 30, 24)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "veyran_siege_artillery",
+                camo_base: (150, 162, 176),
+                camo_tones: ((0, 0, 0), (-22, -20, -16), (16, 14, 12)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "meridian_harvester",
+                camo_base: (172, 154, 116),
+                camo_tones: ((0, 0, 0), (-30, -26, -22), (34, 30, 24)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "veyran_harvester",
+                camo_base: (150, 162, 176),
+                camo_tones: ((0, 0, 0), (-22, -20, -16), (16, 14, 12)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "meridian_light_transport",
+                camo_base: (172, 154, 116),
+                camo_tones: ((0, 0, 0), (-30, -26, -22), (34, 30, 24)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "meridian_amphibious_transport",
+                camo_base: (172, 154, 116),
+                camo_tones: ((0, 0, 0), (-30, -26, -22), (34, 30, 24)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "meridian_repair_truck",
+                camo_base: (172, 154, 116),
+                camo_tones: ((0, 0, 0), (-30, -26, -22), (34, 30, 24)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "veyran_repair_truck",
+                camo_base: (150, 162, 176),
+                camo_tones: ((0, 0, 0), (-22, -20, -16), (16, 14, 12)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "veyran_transport_truck",
+                camo_base: (150, 162, 176),
+                camo_tones: ((0, 0, 0), (-22, -20, -16), (16, 14, 12)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "veyran_gunboat",
+                camo_base: (158, 162, 170),
+                camo_tones: ((0, 0, 0), (-22, -20, -16), (16, 14, 12)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "neutral_supply_truck",
+                camo_base: (176, 178, 170),
+                camo_tones: ((0, 0, 0), (-26, -24, -22), (18, 16, 14)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+            (
+                stem: "neutral_ferry",
+                camo_base: (176, 178, 170),
+                camo_tones: ((0, 0, 0), (-26, -24, -22), (18, 16, 14)),
+                team_min_ny: -1000,
+                team_wear: (cell_mm: 420, from: 300, ramp: 300, strength: 700, dark: (84, 84, 84), chip_mm: 50, chip_from: 640, chip_cell_mm: 170),
+            ),
+        ],
+        links: (tone: 820, pitch_mm: 230, gap_mm: 36, pin_mm: 22, strength: 700, pin_strength: 350, colour: (14, 12, 10), pin_colour: (120, 112, 98)),
+    ),
+)

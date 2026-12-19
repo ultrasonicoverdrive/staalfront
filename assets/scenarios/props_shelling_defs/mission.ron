@@ -1,0 +1,40 @@
+// The mission of the scenario `props_shelling` (WP11.14b, docs/rules/props.md): two of player 0's siege
+// guns shell player 1's units among trees, a hedge, a fence, a house and a rock. It names the props file
+// `props.ron` next to it. Slots: 0 player 0's construction centre, 1 and 2 its siege guns, 3 its rifleman,
+// 4 its light tank; 5 player 1's construction centre, 6 and 7 its riflemen, 8 its light tank, 9 its rifleman on a hedge
+// (its second light tank, on a hedge, is refused).
+(
+    name: "props_shelling",
+    map: "m1",
+    seed: 1114,
+    props: Some("props.ron"),
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (12, 68)),
+                (role: "siege_artillery", cell: (64, 80)),
+                (role: "siege_artillery", cell: (64, 86)),
+                (role: "rifleman", cell: (68, 92)),
+                (role: "light_tank", cell: (68, 95)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (72, 14)),
+                (role: "rifleman", cell: (73, 80)),
+                (role: "rifleman", cell: (73, 83)),
+                (role: "light_tank", cell: (73, 86)),
+                // Refused: a tank cannot be made on a hedge (it blocks vehicles).
+                (role: "light_tank", cell: (66, 90)),
+                // Made (slot 9): a rifleman can stand on a hedge.
+                (role: "rifleman", cell: (67, 90)),
+            ],
+        ),
+    ],
+)

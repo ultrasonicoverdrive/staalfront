@@ -1,0 +1,43 @@
+// Foliage (WP11.11g, docs/rules/foliage_look.md): the cutout (alpha-tested) leaf cards and the wind that
+// sways them. Read by sf_data::foliage_look, compiled into the game, range-checked when parsed and pinned
+// by its tests. Presentation only: the simulation does not know of it and no checksum depends on this file.
+//
+// Lengths are metres, frequencies hertz, angles degrees, shares plain numbers.
+(
+    // The cutout material (glTF alphaMode MASK). A model's alphaCutoff must lie in this range, or the
+    // loader refuses the file: a cutoff near 0 keeps every faint texel (a halo round the leaves), near 1
+    // eats the leaves.
+    cutout: (
+        cutoff_min: 0.05,
+        cutoff_max: 0.95,
+        // At MSAA 4 the leaf edge is anti-aliased with alpha to coverage instead of a hard discard (at 1
+        // sample the discard is the only test). Off: the discard at every sample count.
+        alpha_to_coverage: true,
+    ),
+    // The wind: one direction and strength for the whole map. A vertex moves by `strength_m` times its
+    // sway weight (COLOR_0 alpha of the glTF, 0 = rigid, 1 = the tip) at the wind's strongest.
+    wind: (
+        // On: the vertices of the foliage sway. Off: they stand still (the cutout is still drawn).
+        enabled: true,
+        // Where the wind blows to, degrees in the ground plane: 0 = along +x, 90 = along +z.
+        direction_deg: 25.0,
+        // The most a tip (weight 1) is pushed downwind, metres, 0 to 2.
+        strength_m: 0.14,
+        // The sway: how often the whole stand leans and returns, hertz.
+        sway_hz: 0.35,
+        // A wave that travels downwind: one wavelength is this many metres, so a field of trees leans in
+        // ripples and not all at once.
+        wavelength_m: 18.0,
+        // Gusts: slower swells on top. `gust_share` is how much of the push they take (0 = none).
+        gust_hz: 0.06,
+        gust_share: 0.5,
+        // Sideways flutter of the tips across the wind, as a share of the push.
+        flutter: 0.3,
+        // A tip that is pushed also sinks by this share of the push (the branch bends, it does not slide).
+        droop: 0.25,
+    ),
+    // The wind weakens when the camera is far: leaves a few pixels big would only shimmer. The camera zoom
+    // runs 0 (close) to 1 (the farthest): full wind up to `full_until`, then a smooth ramp down to
+    // `far_share` of the strength at `far_at` and beyond.
+    zoom: (full_until: 0.35, far_at: 0.9, far_share: 0.1),
+)

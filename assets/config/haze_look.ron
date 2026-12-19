@@ -1,0 +1,40 @@
+// Distance haze (WP11.11k, docs/rules/haze_look.md): air that takes colour from what is far from the camera.
+// Read by sf_data::haze_look, which refuses a value outside its range. The colour of the haze and of its
+// sun side belong to the light: they are per preset in light_look.ron (`haze: (colour, sun_tint)`).
+//
+// Distances are in focus-distance units: the distance from the eye to the point the camera looks at is 1,
+// so the picture looks the same at every zoom (the farthest zoom has a larger focus distance, and its
+// pitch is steeper, so the whole screen is near 1).
+// The haze of a point is `1 - (1 - near) * (1 - far)`, each layer `max * (1 - exp(-(d - start) / reach))`
+// from `start` on, 0 before; then times the height term and times how explored the cell under it is.
+(
+    // Off draws the picture of before, bit for bit (also `--haze off`).
+    enabled: true,
+    // The first layer: starts at the focus (the screen's centre; nothing below it is hazed) and rises to about
+    // 0.19 at the top edge of zoom 0.12 and 0.26 in the top corner of the nearest zoom (WP11.11k-2). The units
+    // and the ground round them stay clear (`units` below), so the readability limits are not in its way.
+    near: (start: 1.0, reach: 1.0, max: 0.35),
+    // The second layer: starts just before the top corner of the nearest game zoom (2.235 focus distances at
+    // 1920 x 1080) and takes over beyond it: the camera of the game never looks that far, a low camera does.
+    // The numbers are chosen inside what the readability limits allow there (docs/rules/haze_look.md).
+    far: (start: 2.15, reach: 4.0, max: 0.5),
+    // Height term: `(1 - share) + share * exp(-height / falloff_m)`: the haze is thicker low down, so a
+    // tower or a ridge stands out of it. share 0 = the same at every height.
+    height: (falloff_m: 60.0, share: 0.6),
+    // The haze takes the sun side's tint where the camera looks towards the sun (horizontally):
+    // `amount * max(cos, 0) ^ power` of the way from the haze colour to `sun_tint`.
+    sun_glow: (amount: 0.5, power: 4.0),
+    // How much of the haze colour the pixels with nothing drawn take (0 leaves the background as it is).
+    sky_amount: 0.0,
+    // WP11.11k-2: what the haze leaves clear. The units write "clear" into the haze mask (their pixels take
+    // `share` of the haze), and one ground quad per unit, the clear island, clears the ground round it: fully
+    // (`clear_strength`) inside the ellipse `clear_flat`, fading to nothing at `clear_outer`. Each edge is
+    // `radii` times the contact shadow's half extents plus `plus_m` metres on each axis. Inside the flat part the
+    // picture is the one without haze bit for bit, so a unit reads against the ground it stands on as without it.
+    units: (
+        share: 0.0,
+        clear_flat: (radii: 1.25, plus_m: 1.0),
+        clear_outer: (radii: 2.5, plus_m: 2.0),
+        clear_strength: 1.0,
+    ),
+)

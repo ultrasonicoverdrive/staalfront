@@ -1,0 +1,30 @@
+// The mission of the scenario `props_force_fire` (WP11.14k, docs/rules/props.md): player 0's light tank, siege gun and
+// rifleman force-fire at props; player 1 only holds the other side of the map. Slots: 0 the construction
+// centre of player 0, 1 its light tank, 2 its siege gun, 3 its rifleman, 4 the construction centre of player 1.
+(
+    name: "props_force_fire",
+    map: "m1",
+    seed: 1116,
+    props: Some("props.ron"),
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (12, 68)),
+                (role: "light_tank", cell: (62, 84)),
+                (role: "siege_artillery", cell: (62, 90)),
+                (role: "rifleman", cell: (66, 78)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (72, 14)),
+            ],
+        ),
+    ],
+)

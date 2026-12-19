@@ -1,7 +1,10 @@
 //! GPU frame time from timestamp queries (WP1.14, `sf_demo --bench`).
 //!
-//! Two timestamps bracket all the commands of one frame (scene, UI and
-//! overlay passes). They are resolved into a buffer, copied into one of a
+//! Ten timestamps are written per frame (WP11.11a, WP11.11c, WP11.11k, WP11.11l): at the start, after the sun shadow pass
+//! (written also when there is none), after the scene pass, after the grade pass, round the ambient
+//! occlusion (WP11.11i: two, always written, together when it is off; WP11.11k: a third in between, at the start of
+//! the composite pass) and at the end (UI
+//! and overlay passes included). They are resolved into a buffer, copied into one of a
 //! few read-back buffers and mapped without waiting: the result of a frame
 //! shows up two or three frames later, when [`GpuTimer::poll`] finds the
 //! mapping done. Nothing here ever blocks on the GPU, so measuring does not
@@ -32,6 +35,35 @@ struct Slot {
     tag: u64,
 }
 
+/// Number of timestamps per frame: start, after the sun shadow pass, after the scene pass, after the
+/// grade pass, before and after the ambient occlusion (WP11.11i), before its composite pass (WP11.11k), round the bloom
+/// (WP11.11l: two, always written, together when it is off), end.
+const STAMPS: u32 = 10;
+const BYTES: u64 = STAMPS as u64 * 8;
+
+/// GPU time of one frame and of its two main passes, in milliseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PassTimes {
+    /// Start to end of the frame's commands (scene, grade, icons, UI, overlay).
+    pub frame_ms: f64,
+    /// Start to the end of the sun shadow pass (WP11.11c): that pass and whatever was recorded before
+    /// it in the frame (the overlay's buffer uploads); about 0 while the sun shadow is off.
+    pub shadow_ms: f64,
+    /// The scene pass (from the end of the sun shadow pass).
+    pub scene_ms: f64,
+    /// The grade pass (the full-screen pass from the HDR target to the frame).
+    pub post_ms: f64,
+    /// The ambient occlusion (WP11.11i): its four passes and the composite; about 0 while it is off or past
+    /// the zoom where it fades out. Not part of `scene_ms`.
+    pub ao_ms: f64,
+    /// The composite pass alone (WP11.11k: the occlusion's blend and the distance haze, or the haze alone), the
+    /// last part of `ao_ms`; about 0 while neither is recorded.
+    pub composite_ms: f64,
+    /// The bloom (WP11.11l): the emissive pass and its chain; about 0 while it is off or while nothing glows.
+    /// Not part of `scene_ms`.
+    pub bloom_ms: f64,
+}
+
 /// Measures the GPU time of whole frames.
 pub struct GpuTimer {
     queries: wgpu::QuerySet,
@@ -41,7 +73,7 @@ pub struct GpuTimer {
     period_ns: f32,
     /// Finished measurements: the tag of the frame and its GPU time in
     /// milliseconds, oldest first.
-    done: Vec<(u64, f64)>,
+    done: Vec<(u64, PassTimes)>,
 }
 
 impl GpuTimer {
@@ -54,11 +86,11 @@ impl GpuTimer {
         let queries = device.create_query_set(&wgpu::QuerySetDescriptor {
             label: Some("frame timestamps"),
             ty: wgpu::QueryType::Timestamp,
-            count: 2,
+            count: STAMPS,
         });
         let resolve = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("timestamp resolve"),
-            size: 16,
+            size: BYTES,
             usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
@@ -66,7 +98,7 @@ impl GpuTimer {
             .map(|_| Slot {
                 buffer: device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("timestamp readback"),
-                    size: 16,
+                    size: BYTES,
                     usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                     mapped_at_creation: false,
                 }),
@@ -91,11 +123,19 @@ impl GpuTimer {
         Some(slot)
     }
 
+    /// Write timestamp `index` (1 = after the sun shadow pass, 2 = after the scene pass, 3 = after the
+    /// grade pass, 4 and 5 = round the ambient occlusion, 6 = its composite pass, 7 and 8 = round the bloom) of a frame that
+    /// [`Self::begin`] gave a slot.
+    pub fn mark(&self, encoder: &mut wgpu::CommandEncoder, index: u32) {
+        debug_assert!((1..STAMPS - 1).contains(&index));
+        encoder.write_timestamp(&self.queries, index);
+    }
+
     /// Write the end timestamp and queue the copy into the slot's buffer.
     pub fn end(&mut self, encoder: &mut wgpu::CommandEncoder, slot: usize) {
-        encoder.write_timestamp(&self.queries, 1);
-        encoder.resolve_query_set(&self.queries, 0..2, &self.resolve, 0);
-        encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.slots[slot].buffer, 0, 16);
+        encoder.write_timestamp(&self.queries, STAMPS - 1);
+        encoder.resolve_query_set(&self.queries, 0..STAMPS, &self.resolve, 0);
+        encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.slots[slot].buffer, 0, BYTES);
     }
 
     /// Start mapping the slot's buffer; call after the frame was submitted.
@@ -134,11 +174,24 @@ impl GpuTimer {
                     b.copy_from_slice(&range[i * 8..i * 8 + 8]);
                     u64::from_le_bytes(b)
                 };
-                let (start, end) = (word(0), word(1));
+                let (start, end) = (word(0), word(STAMPS as usize - 1));
+                let ms =
+                    |a: u64, b: u64| b.saturating_sub(a) as f64 * f64::from(self.period_ns) / 1e6;
                 if end > start {
                     self.done.push((
                         slot.tag,
-                        (end - start) as f64 * f64::from(self.period_ns) / 1e6,
+                        PassTimes {
+                            frame_ms: ms(start, end),
+                            shadow_ms: ms(start, word(1)),
+                            scene_ms: (ms(word(1), word(2))
+                                - ms(word(4), word(5))
+                                - ms(word(7), word(8)))
+                            .max(0.0),
+                            post_ms: ms(word(2), word(3)),
+                            ao_ms: ms(word(4), word(5)),
+                            composite_ms: ms(word(6), word(5)),
+                            bloom_ms: ms(word(7), word(8)),
+                        },
                     ));
                 }
                 drop(range);
@@ -151,6 +204,14 @@ impl GpuTimer {
     /// The measurements finished since the last call: the tag given to
     /// [`Self::submitted`] for the frame, and its GPU time in milliseconds.
     pub fn take(&mut self) -> Vec<(u64, f64)> {
+        self.take_passes()
+            .into_iter()
+            .map(|(tag, t)| (tag, t.frame_ms))
+            .collect()
+    }
+
+    /// Like [`Self::take`], with the time of the scene and grade passes as well.
+    pub fn take_passes(&mut self) -> Vec<(u64, PassTimes)> {
         std::mem::take(&mut self.done)
     }
 }

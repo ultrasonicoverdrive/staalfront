@@ -703,6 +703,42 @@ pub fn fill(text: &str, pairs: &[(&str, &str)]) -> String {
 mod tests {
     use super::*;
 
+    /// WP11.17a fix round: the menus draw their text and frame colours from `menu_look.ron`, the
+    /// contrast check reads them from `ui_theme.ron`. Until 11.17i makes the menus refer to theme
+    /// colours by name, this ties the two so a colour the check never saw cannot be drawn.
+    #[test]
+    fn the_menu_colours_are_the_theme_s() {
+        let l = MenuLook::embedded();
+        let t = sf_ui::Theme::embedded();
+        let rgba = |c: sf_ui::Color| (c.0, c.1, c.2, c.3);
+        assert_eq!(
+            l.panel.title,
+            rgba(t.text.label),
+            "panel.title = text.label"
+        );
+        assert_eq!(
+            l.panel.notice,
+            rgba(t.text.warning),
+            "panel.notice = text.warning"
+        );
+        assert_eq!(l.panel.hint, rgba(t.text.hint), "panel.hint = text.hint");
+        assert_eq!(
+            l.row.heading,
+            rgba(t.text.heading),
+            "row.heading = text.heading"
+        );
+        assert_eq!(
+            l.selected.ring,
+            rgba(t.accents.ochre),
+            "selected.ring = accents.ochre"
+        );
+        assert_eq!(
+            l.panel.border,
+            rgba(t.materials.canvas.dark),
+            "panel.border = the canvas seam"
+        );
+    }
+
     #[test]
     fn the_shipped_look_is_pinned() {
         let l = MenuLook::embedded();
@@ -717,9 +753,9 @@ mod tests {
         assert_eq!(
             (p.title, p.notice, p.hint),
             (
-                (236, 240, 246, 255),
-                (255, 200, 110, 255),
-                (170, 178, 190, 255)
+                (232, 228, 214, 255),
+                (220, 170, 70, 255),
+                (196, 192, 176, 255)
             )
         );
         assert_eq!((l.button.width_px, l.button.height_px), (300, 38));
@@ -737,7 +773,7 @@ mod tests {
         assert_eq!(k.fixed_key, "Esc");
         assert_eq!(
             (l.selected.ring_px, l.selected.ring),
-            (2, (240, 200, 90, 255))
+            (2, (198, 150, 62, 255))
         );
         assert_eq!(l.swatch.size_px, 14);
         let r = &l.result_buttons;
@@ -775,7 +811,7 @@ mod tests {
             ]
         );
         let rows: usize = l.key_groups.iter().map(|g| g.rows.len()).sum();
-        assert_eq!(rows, 41);
+        assert_eq!(rows, 42);
         // The replay's viewer (WP13.2b): the jumps, the names of the speeds in the order of `Speed::ALL`, the
         // verdict and its words.
         let r = &l.replay;

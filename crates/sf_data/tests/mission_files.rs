@@ -33,11 +33,11 @@ fn read(path: &Path) -> String {
 
 #[test]
 fn the_files_to_compare_are_all_there() {
-    // 5 shipped match files (m1, m1_ai, m1_duel, and m2_ai, m2_duel from WP15.1a) and 15 frozen copies (11 at the time of WP10.1a, plus ai_bounce and ai_harvest_raid from WP9.3a-1, plus ai_vs_passive_easy and _hard from WP9.4a); a vanished file must not make the
+    // 7 shipped match files (m1, m1_ai, m1_duel, the props demo of WP11.14i, m1_props of WP11.14e, and m2_ai, m2_duel from WP15.1a) and 15 frozen copies (11 at the time of WP10.1a, plus ai_bounce and ai_harvest_raid from WP9.3a-1, plus ai_vs_passive_easy and _hard from WP9.4a); a vanished file must not make the
     // equality test below pass on nothing.
     let files = match_files();
     let frozen = files.iter().filter(|p| p.ends_with("match.ron")).count();
-    assert_eq!(files.len() - frozen, 5, "assets/matches/*.ron");
+    assert_eq!(files.len() - frozen, 7, "assets/matches/*.ron");
     assert_eq!(frozen, 15, "assets/scenarios/*_defs/match.ron");
 }
 
@@ -70,7 +70,15 @@ fn every_shipped_and_frozen_match_file_loads_as_a_mission_with_the_defaults() {
 #[test]
 fn the_shipped_match_files_pass_the_mission_check() {
     let defs = UnitDefs::embedded();
-    for name in ["m1", "m1_ai", "m1_duel", "m2_ai", "m2_duel"] {
+    for name in [
+        "m1",
+        "m1_ai",
+        "m1_duel",
+        "m2_ai",
+        "m2_duel",
+        "props_demo",
+        "m1_props",
+    ] {
         let text = read(&repo().join(format!("assets/matches/{name}.ron")));
         let new = MissionDef::from_ron(&text).unwrap();
         let map = Map::load(&repo().join("assets/maps").join(&new.map)).unwrap();

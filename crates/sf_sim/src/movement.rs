@@ -392,8 +392,9 @@ fn digest_of(entries: &[Entry]) -> u64 {
 pub(crate) struct Ground<'a> {
     pub terrain: &'a Terrain,
     pub movement: &'a MovementTable,
-    /// The structures. With it, a cell a structure covers is impassable for
-    /// every class that terrain restricts (the classes that are routed);
+    /// The structures and the props (WP11.14b). With it, a cell a structure
+    /// covers is impassable for every class that terrain restricts (the classes
+    /// that are routed), and so is a cell a standing prop keeps that class out of;
     /// aircraft fly over. `None` where the caller asks about the terrain alone.
     pub occupancy: Option<&'a Occupancy>,
 }
@@ -408,16 +409,26 @@ impl Ground<'_> {
         if !self.terrain.has_layer() {
             return Cost::OPEN;
         }
+        let mut crush = None;
         if let Some(occupancy) = self.occupancy
-            && occupancy
-                .index(cell)
-                .is_some_and(|i| occupancy.slot_at(i).is_some())
+            && let Some(i) = occupancy.index(cell)
             && self.movement.restricts(class)
         {
-            return Cost::Impassable;
+            if occupancy.slot_at(i).is_some() || occupancy.prop_blocks(i, class) {
+                return Cost::Impassable;
+            }
+            crush = occupancy.prop_crush_speed(i, class);
         }
         match self.movement.get(class, id) {
             None => Cost::OPEN,
+            // A prop the class crushes (WP11.14c) slows it down: the terrain's speed times the prop's.
+            Some(Some(Cost::Speed(p))) => match crush {
+                Some(c) => Cost::Speed(
+                    u16::try_from((u32::from(p) * u32::from(c)).div_ceil(1000).max(1))
+                        .unwrap_or(u16::MAX),
+                ),
+                None => Cost::Speed(p),
+            },
             Some(Some(cost)) => cost,
             // A class that lists no cost for a type of the map: the world
             // refuses such a table when it takes it, so this cannot be reached

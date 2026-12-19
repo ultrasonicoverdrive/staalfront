@@ -113,6 +113,29 @@ pub struct Motion {
     /// A unit that lies dying (WP11.7e-2): drawn and shadowed, but never picked, highlighted or
     /// drawn as an icon.
     inert: bool,
+    /// A model that never turns into an icon (WP11.14i, map props): drawn and picked as a model while
+    /// models are drawn, left out of the icon band, the icon picking and the icon part of a drag.
+    no_icon: bool,
+    /// How far the model has tipped and sunk, previous and current tick (WP11.14j): a falling tree or a
+    /// house going down. Zero for everything that stands.
+    fall: (FallPose, FallPose),
+}
+
+/// How far a model that falls has gone (WP11.14j, map props): tipped over about its foot and sunk into the
+/// ground. Presentation only; the default is a model that stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FallPose {
+    /// Radians the top has tipped toward the facing (0 = upright, a quarter turn = lying along the facing).
+    pub tilt: f32,
+    /// Metres the model has sunk below the ground.
+    pub sink: f32,
+}
+
+impl FallPose {
+    /// Whether this is a model that stands.
+    pub fn is_upright(&self) -> bool {
+        self.tilt == 0.0 && self.sink == 0.0
+    }
 }
 
 impl Motion {
@@ -141,7 +164,38 @@ impl Motion {
             structure: false,
             shadow_class: ShadowClass::default(),
             inert: false,
+            no_icon: false,
+            fall: (FallPose::default(), FallPose::default()),
         }
+    }
+
+    /// The same motion with the pose of a model that is falling, at the end of the previous and of the current
+    /// tick (WP11.14j); the instancer interpolates between them with the position.
+    pub fn with_fall(mut self, prev: FallPose, now: FallPose) -> Self {
+        self.fall = (prev, now);
+        self
+    }
+
+    /// The fall pose at fraction `alpha` of the way from the previous to the current tick.
+    pub fn fall_at(&self, alpha: f32) -> FallPose {
+        let a = alpha.clamp(0.0, 1.0);
+        let (p, c) = self.fall;
+        FallPose {
+            tilt: p.tilt * (1.0 - a) + c.tilt * a,
+            sink: p.sink * (1.0 - a) + c.sink * a,
+        }
+    }
+
+    /// The same motion marked as a model that is never drawn as an icon (WP11.14i: a tree or a wall is
+    /// no strategic symbol). It is still picked as a model.
+    pub fn with_no_icon(mut self, no_icon: bool) -> Self {
+        self.no_icon = no_icon;
+        self
+    }
+
+    /// Whether this motion never becomes an icon ([`Motion::with_no_icon`]).
+    pub fn has_no_icon(&self) -> bool {
+        self.no_icon
     }
 
     /// The same motion marked inert (or not): a model only, which the picking, the hover highlight
@@ -247,6 +301,18 @@ impl Motion {
         (self.pos[0] - self.prev[0]).hypot(self.pos[1] - self.prev[1])
     }
 
+    /// What the running gear needs of the last tick (WP11.11o): the metres the unit drove along its
+    /// facing (negative = backwards; the facing in the middle of the tick) and the turn it made in
+    /// radians (positive = to the right, the sense of the facings: `+x` towards `+z`).
+    pub fn gear_step(&self) -> (f32, f32) {
+        let turn_steps =
+            f32::from(Facing::new(self.prev_facing).signed_diff(Facing::new(self.facing)));
+        let mid = (f32::from(self.prev_facing) + 0.5 * turn_steps) * (TAU / 256.0);
+        let (s, c) = mid.sin_cos();
+        let (dx, dz) = (self.pos[0] - self.prev[0], self.pos[1] - self.prev[1]);
+        (dx * c + dz * s, turn_steps * (TAU / 256.0))
+    }
+
     /// The same motion with the unit standing where it ended the tick: no movement and no turn over
     /// it, no turret. Where a unit that was destroyed lies down (WP11.7e-2).
     pub fn standing(&self) -> Motion {
@@ -275,6 +341,26 @@ pub fn model_matrix(x: f32, y: f32, z: f32, steps: f32, size: [f32; 3]) -> [[f32
         [-s * size[2], 0.0, c * size[2], 0.0],
         [x, y, z, 1.0],
     ]
+}
+
+/// [`model_matrix`] for a model in the fall pose `pose` (WP11.14j): the same matrix for a model that stands; else the
+/// model tipped about its foot toward its facing and sunk, and then scaled (the tip is a rotation, so it comes before
+/// the scale).
+pub fn posed_matrix(
+    x: f32,
+    y: f32,
+    z: f32,
+    steps: f32,
+    size: [f32; 3],
+    pose: FallPose,
+) -> [[f32; 4]; 4] {
+    if pose.is_upright() {
+        return model_matrix(x, y, z, steps, size);
+    }
+    let placed = Mat4::from_cols_array_2d(&model_matrix(x, y - pose.sink, z, steps, [1.0; 3]));
+    // About the model's own across axis: +y turns toward +x, the facing.
+    (placed * Mat4::from_rotation_z(-pose.tilt) * Mat4::from_scale(Vec3::from(size)))
+        .to_cols_array_2d()
 }
 
 /// `size` times the presentation scale `factor`.
@@ -490,6 +576,8 @@ struct Drawn {
     structure: bool,
     /// Left out of the picking ([`Motion::with_inert`]).
     inert: bool,
+    /// Never an icon ([`Motion::with_no_icon`]).
+    no_icon: bool,
     /// The mesh list and the index in it of the unit's model instance (its
     /// first part).
     model_mesh: u16,
@@ -499,6 +587,49 @@ struct Drawn {
     extra_parts: u8,
     /// Index in the icon list.
     icon_index: u32,
+}
+
+/// The running-gear phases of one unit (WP11.11o): metres driven by its left side, its right side and
+/// its aux channel (the scoop roller) at the end of the previous and of the current tick, in the
+/// world's metres. The instancer interpolates them with the frame's `alpha` like the position, and
+/// writes them into the instances of the unit's meshes that carry gear data
+/// ([`ModelSet::mesh_has_gear`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GearPhase {
+    /// The unit's slot ([`UnitId::index`]).
+    pub slot: u32,
+    /// The generation of the unit in that slot ([`UnitId::generation`]): a slot a new unit took
+    /// starts over instead of inheriting the drawn phases of the dead one.
+    pub generation: u32,
+    pub prev: [f32; 3],
+    pub cur: [f32; 3],
+}
+
+impl GearPhase {
+    /// The phases drawn at fraction `alpha` (clamped to `0..=1`) of the way through the current tick:
+    /// `base` (the drawn phases at the end of the previous tick, in the model's own metres) plus this
+    /// tick's step so far divided by `scale` (the model's drawn size along its facing: a model drawn
+    /// twice as large turns its wheels half as fast, or they would slip on the ground). Only the step
+    /// is divided, never the phase driven so far: a zoom that changes `scale` does not turn the wheels
+    /// of a vehicle that stands still.
+    pub fn at(&self, base: [f32; 3], alpha: f32, scale: f32) -> [f32; 3] {
+        let a = alpha.clamp(0.0, 1.0);
+        let k = if scale > 0.0 { 1.0 / scale } else { 0.0 };
+        std::array::from_fn(|i| base[i] + (self.cur[i] - self.prev[i]) * a * k)
+    }
+
+    /// The drawn phases at the end of this tick, from `base` at its start, at `scale`.
+    fn end(&self, base: [f32; 3], scale: f32) -> [f32; 3] {
+        self.at(base, 1.0, scale).map(crate::gear::wrap_phase)
+    }
+}
+
+/// The drawn state of one unit's gear next to its [`GearPhase`]: the drawn phases at the start of the
+/// tick and the scale it was last drawn at (a `Cell`: the frame build reads the instancer shared).
+#[derive(Clone, Debug)]
+struct GearDrawn {
+    base: [f32; 3],
+    scale: std::cell::Cell<f32>,
 }
 
 /// A unit of the last frame as it was drawn, for the selection feedback
@@ -547,6 +678,10 @@ pub struct Instancer {
     ground: (f32, f32),
     /// One list per mesh of the model set (a mesh kind at a level of detail).
     lists: Vec<Vec<Instance>>,
+    /// Per mesh: whether each instance of `lists` is hazed like the ground (WP11.11t: a structure or an object
+    /// without a contact shadow), and how many hazed instances head the list once the build has put them first.
+    hazed: Vec<Vec<bool>>,
+    hazed_counts: Vec<u32>,
     icons: Vec<IconInstance>,
     /// Last level of each entity slot, for the hysteresis.
     lod_state: Vec<u8>,
@@ -561,6 +696,13 @@ pub struct Instancer {
     /// How far the barrels of some units have slid back this frame, by slot (WP11.8b), sorted by slot.
     /// Empty unless the caller sets it ([`Instancer::set_recoils`]).
     recoils: Vec<(u32, f32)>,
+    /// The gear phases of the units that have any (WP11.11o), ascending by slot. Empty unless the caller
+    /// sets it ([`Instancer::set_gear_phases`]): then every instance has the bottom row (0, 0, 0, 1).
+    gear_phases: Vec<GearPhase>,
+    /// By index of `gear_phases`: where each unit's drawn phases stand (see [`GearPhase::at`]).
+    gear_drawn: Vec<GearDrawn>,
+    /// The coarsest level of detail whose meshes get their phases (the rest stands still).
+    gear_max_lod: u8,
     /// The slots of `motions` rise strictly from first to last (true for the game's entities followed by
     /// its wrecks), so [`Instancer::anchor_world`] can search them by halving.
     slots_ascending: bool,
@@ -677,6 +819,8 @@ impl Instancer {
             lod_hysteresis: style.lod_settings().hysteresis,
             icon_config: *style.icons(),
             lists: vec![Vec::new(); models.mesh_count()],
+            hazed: vec![Vec::new(); models.mesh_count()],
+            hazed_counts: vec![0; models.mesh_count()],
             any_skinned: skin_clips.iter().any(Option::is_some),
             skin_clips,
             anim_lists: vec![Vec::new(); models.mesh_count()],
@@ -701,6 +845,9 @@ impl Instancer {
             visible_tiles: Vec::new(),
             aim: None,
             recoils: Vec::new(),
+            gear_phases: Vec::new(),
+            gear_drawn: Vec::new(),
+            gear_max_lod: (MAX_LODS - 1) as u8,
             slots_ascending: true,
             shadow_look: sf_data::shadow_look::ShadowLook::embedded(),
             shadows: Vec::new(),
@@ -745,12 +892,102 @@ impl Instancer {
         );
     }
 
+    /// Whether any mesh of the model of `shape` (at any level) carries running gear (WP11.11o): the game
+    /// keeps phases for these shapes only.
+    pub fn shape_has_gear(&self, shape: u8) -> bool {
+        self.models
+            .model(shape)
+            .meshes()
+            .any(|mesh| self.models.mesh_has_gear(mesh))
+    }
+
+    /// How wide (across its facing) the model of `shape` is, metres, as the picture scales it:
+    /// the bounds of the model, or the shape's own size for a placeholder. The track gauge of the
+    /// running gear is a share of it.
+    pub fn model_width(&self, shape: u8) -> f32 {
+        self.geom(shape).size[2]
+    }
+
     /// Whether the model of the unit in `slot` has an anchor whose name starts with `prefix`: a count
     /// over the model's few anchors and no pose work, so a caller can ask before
     /// [`Instancer::anchor_world`]. `false` when there is no such unit this tick.
     pub fn has_anchor(&self, slot: u32, prefix: &str) -> bool {
         self.motion_at_slot(slot)
             .is_some_and(|m| self.models.model(m.shape).anchor_count(prefix) > 0)
+    }
+
+    /// The running-gear phases of the units that have any this frame (WP11.11o), in ascending slot
+    /// order. A unit not listed has phase 0 everywhere (its gear stands as authored). Replaces the
+    /// previous list; give an empty one to stop all gear.
+    ///
+    /// Called once per tick: the drawn phases of a unit move on by the step of the tick that ended, at the
+    /// scale it was last drawn at; a unit seen for the first time (or a new unit in a reused slot) starts at its phases at scale 1.
+    pub fn set_gear_phases(&mut self, phases: impl IntoIterator<Item = GearPhase>) {
+        let (old, old_drawn) = (
+            std::mem::take(&mut self.gear_phases),
+            std::mem::take(&mut self.gear_drawn),
+        );
+        self.gear_phases.extend(phases);
+        debug_assert!(
+            self.gear_phases.windows(2).all(|w| w[0].slot < w[1].slot),
+            "gear phases must be in ascending slot order"
+        );
+        self.gear_drawn.extend(self.gear_phases.iter().map(|g| {
+            match old.binary_search_by_key(&g.slot, |o| o.slot) {
+                Ok(i) if old[i].generation == g.generation => {
+                    let scale = old_drawn[i].scale.get();
+                    GearDrawn {
+                        base: old[i].end(old_drawn[i].base, scale),
+                        scale: std::cell::Cell::new(scale),
+                    }
+                }
+                _ => GearDrawn {
+                    base: g.prev,
+                    scale: std::cell::Cell::new(1.0),
+                },
+            }
+        }));
+    }
+
+    /// The coarsest level of detail (0 = finest) whose gear moves; a unit drawn coarser stands still.
+    /// Default: every level.
+    pub fn set_gear_max_lod(&mut self, level: u8) {
+        self.gear_max_lod = level;
+    }
+
+    /// The phases of the unit in `slot` at `alpha`, in model metres; zero if it has none.
+    fn gear_of(&self, slot: u32, alpha: f32, scale: f32) -> [f32; 3] {
+        match self.gear_phases.binary_search_by_key(&slot, |g| g.slot) {
+            Ok(i) => {
+                let drawn = &self.gear_drawn[i];
+                drawn.scale.set(scale);
+                self.gear_phases[i].at(drawn.base, alpha, scale)
+            }
+            Err(_) => [0.0; 3],
+        }
+    }
+
+    /// `model` with the unit's gear phases in the `w` of its first three columns, when `mesh` carries
+    /// gear data and the level is not too coarse ([`Instancer::set_gear_max_lod`]).
+    fn with_gear(
+        &self,
+        mut model: [[f32; 4]; 4],
+        mesh: MeshId,
+        level: u8,
+        slot: u32,
+        alpha: f32,
+        scale: f32,
+    ) -> [[f32; 4]; 4] {
+        if !self.gear_phases.is_empty()
+            && level <= self.gear_max_lod
+            && self.models.mesh_has_gear(mesh)
+        {
+            let p = self.gear_of(slot, alpha, scale);
+            model[0][3] = p[0];
+            model[1][3] = p[1];
+            model[2][3] = p[2];
+        }
+        model
     }
 
     /// The recoil of the unit in `slot` ([`Instancer::set_recoils`]), metres; 0 if it has none.
@@ -928,6 +1165,8 @@ impl Instancer {
     /// of the style that is in use (indices wrap around).
     pub fn set_models(&mut self, models: ModelSet) {
         self.lists = vec![Vec::new(); models.mesh_count()];
+        self.hazed = vec![Vec::new(); models.mesh_count()];
+        self.hazed_counts = vec![0; models.mesh_count()];
         self.anim_lists = vec![Vec::new(); models.mesh_count()];
         self.skin_clips = skin_clips_of(&models);
         self.any_skinned = self.skin_clips.iter().any(Option::is_some);
@@ -1112,6 +1351,9 @@ impl Instancer {
         for list in &mut self.lists {
             list.clear();
         }
+        for list in &mut self.hazed {
+            list.clear();
+        }
         if self.any_skinned {
             for list in &mut self.anim_lists {
                 list.clear();
@@ -1165,6 +1407,7 @@ impl Instancer {
                     shape: m.shape,
                     structure: m.structure,
                     inert: m.inert,
+                    no_icon: m.no_icon,
                     model_mesh: 0,
                     model_index: NO_INSTANCE,
                     extra: [(0, NO_INSTANCE); MAX_PARTS - 1],
@@ -1195,20 +1438,22 @@ impl Instancer {
                     // The alpha is the model weight (1 in play, below 1 only for the
                     // debug display): the fragment shader keeps that share of the pixels.
                     let color = [r, g, b, weight];
-                    let unit = model_matrix(
-                        x,
-                        y,
-                        z,
-                        steps,
-                        scaled(geom.scale, view.scale_for(m.structure)),
-                    );
+                    // Hazed like the ground (WP11.11t): a structure, or an object without a contact shadow
+                    // and so without a clear island of the haze (an ore field).
+                    let hazed = m.structure || m.shadow_class == ShadowClass::None;
+                    let drawn_size = scaled(geom.scale, view.scale_for(m.structure));
+                    let unit = posed_matrix(x, y, z, steps, drawn_size, m.fall_at(view.alpha));
+                    let slot = m.id.index();
                     let parts = chain.parts(level);
                     if parts.is_empty() {
                         let mesh = chain.level(level).mesh;
+                        let model =
+                            self.with_gear(unit, mesh, level, slot, view.alpha, drawn_size[0]);
                         let list = &mut self.lists[mesh.index()];
                         drawn.model_mesh = mesh.0;
                         drawn.model_index = list.len() as u32;
-                        list.push(Instance { model: unit, color });
+                        list.push(Instance { model, color });
+                        self.hazed[mesh.index()].push(hazed);
                         stats.part_instances += 1;
                         if self.any_skinned {
                             stats.animated += u32::from(push_anim(
@@ -1232,12 +1477,18 @@ impl Instancer {
                             if i > 0 && self.models.mesh_triangles(part.mesh) == 0 {
                                 continue;
                             }
+                            let model = self.with_gear(
+                                world[i].to_cols_array_2d(),
+                                part.mesh,
+                                level,
+                                slot,
+                                view.alpha,
+                                drawn_size[0],
+                            );
                             let list = &mut self.lists[part.mesh.index()];
                             let at = (part.mesh.0, list.len() as u32);
-                            list.push(Instance {
-                                model: world[i].to_cols_array_2d(),
-                                color,
-                            });
+                            list.push(Instance { model, color });
+                            self.hazed[part.mesh.index()].push(hazed);
                             if self.any_skinned {
                                 stats.animated += u32::from(push_anim(
                                     &self.skin_clips,
@@ -1299,7 +1550,7 @@ impl Instancer {
                         }
                     }
                 }
-                if icons_on && !m.inert {
+                if icons_on && !m.inert && !m.no_icon {
                     drawn.icon_index = self.icons.len() as u32;
                     self.icons.push(IconInstance::new(
                         [x, y + lift, z],
@@ -1319,6 +1570,7 @@ impl Instancer {
                 end: self.records.len() as u32,
             });
         }
+        self.put_hazed_first();
         for (mesh, list) in self.lists.iter().enumerate() {
             if !list.is_empty() {
                 stats.model_draw_calls += 1;
@@ -1335,6 +1587,62 @@ impl Instancer {
         });
         self.stats = stats;
         stats
+    }
+
+    /// Puts the hazed instances of every mesh list first (WP11.11t), keeping the order within each group, and
+    /// moves their clips and the drawn records' indices with them; counts them in `hazed_counts`. A list
+    /// of one kind only is left as it is.
+    fn put_hazed_first(&mut self) {
+        for mesh in 0..self.lists.len() {
+            let flags = &self.hazed[mesh];
+            let n = flags.iter().filter(|&&h| h).count();
+            self.hazed_counts[mesh] = n as u32;
+            if n == 0 || n == flags.len() {
+                continue;
+            }
+            let mut new_of = Vec::with_capacity(flags.len());
+            let (mut head, mut tail) = (0u32, n as u32);
+            for &h in flags {
+                let at = if h { &mut head } else { &mut tail };
+                new_of.push(*at);
+                *at += 1;
+            }
+            let list = &self.lists[mesh];
+            let mut sorted = vec![list[0]; list.len()];
+            for (i, inst) in list.iter().enumerate() {
+                sorted[new_of[i] as usize] = *inst;
+            }
+            self.lists[mesh] = sorted;
+            let anims = &self.anim_lists[mesh];
+            if anims.len() == new_of.len() {
+                let mut sorted = anims.clone();
+                for (i, a) in anims.iter().enumerate() {
+                    sorted[new_of[i] as usize] = *a;
+                }
+                self.anim_lists[mesh] = sorted;
+            }
+            let mesh_id = mesh as u16;
+            for r in &mut self.records {
+                if r.model_mesh == mesh_id && r.model_index != NO_INSTANCE {
+                    r.model_index = new_of[r.model_index as usize];
+                }
+                for (m, i) in r.extra.iter_mut().take(usize::from(r.extra_parts)) {
+                    if *m == mesh_id && *i != NO_INSTANCE {
+                        *i = new_of[*i as usize];
+                    }
+                }
+            }
+            let flags = &mut self.hazed[mesh];
+            flags.clear();
+            flags.extend((0..new_of.len()).map(|i| i < n));
+        }
+    }
+
+    /// How many instances at the head of [`Instancer::mesh_instances`] for `mesh` are hazed like the ground
+    /// (WP11.11t): the structures and the objects without a contact shadow, put first by the build. The
+    /// renderer draws them with the haze mask's static value, the rest as units.
+    pub fn mesh_hazed(&self, mesh: MeshId) -> u32 {
+        self.hazed_counts.get(mesh.index()).copied().unwrap_or(0)
     }
 
     /// The instances of the last build for one mesh kind at its finest
@@ -1516,7 +1824,7 @@ impl Instancer {
             for (r, rec) in
                 (vt.start..vt.end).zip(&self.records[vt.start as usize..vt.end as usize])
             {
-                if rec.inert {
+                if rec.inert || rec.no_icon {
                     continue;
                 }
                 let anchor = Vec3::new(rec.pos[0], rec.pos[1] + lift, rec.pos[2]);
@@ -1576,6 +1884,8 @@ impl Instancer {
                     size,
                     click_px,
                 )
+            } else if rec.no_icon {
+                false
             } else {
                 let anchor = Vec3::new(rec.pos[0], rec.pos[1] + lift, rec.pos[2]);
                 project_px(&query.view_proj, anchor, query.viewport).is_some_and(|(px, _)| {
@@ -1720,6 +2030,10 @@ mod frame_tests;
 #[cfg(test)]
 mod glb_tests;
 
+/// The running-gear phases in the instances (WP11.11o).
+#[cfg(test)]
+mod gear_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1787,6 +2101,58 @@ mod tests {
         assert!((col(m64, 0) - Vec3::new(0.0, 0.0, 2.0)).length() < 1e-5);
         // A proper rotation: the across axis turns with it.
         assert!((col(m64, 2) - Vec3::new(-1.0, 0.0, 0.0)).length() < 1e-5);
+    }
+
+    /// A model that falls (WP11.14j): upright it is the plain matrix; tipped a quarter turn its up axis lies along the
+    /// facing, its foot stays put, a sink moves it down, and the size scales along the tipped axes.
+    #[test]
+    fn a_posed_matrix_tips_about_the_foot_toward_the_facing_and_sinks() {
+        let col = |m: [[f32; 4]; 4], i: usize| Vec3::new(m[i][0], m[i][1], m[i][2]);
+        let size = [1.0, 6.0, 1.0];
+        assert_eq!(
+            posed_matrix(1.0, 2.0, 3.0, 64.0, size, FallPose::default()),
+            model_matrix(1.0, 2.0, 3.0, 64.0, size)
+        );
+        // Facing 64 = +z. A quarter turn: the 6 m tall model's up axis points along +z, 6 m long.
+        let quarter = FallPose {
+            tilt: std::f32::consts::FRAC_PI_2,
+            sink: 0.0,
+        };
+        let m = posed_matrix(1.0, 2.0, 3.0, 64.0, size, quarter);
+        assert!(
+            (col(m, 1) - Vec3::new(0.0, 0.0, 6.0)).length() < 1e-4,
+            "{m:?}"
+        );
+        assert_eq!(m[3], [1.0, 2.0, 3.0, 1.0], "the foot stays where it was");
+        let sunk = posed_matrix(
+            1.0,
+            2.0,
+            3.0,
+            0.0,
+            size,
+            FallPose {
+                tilt: 0.0,
+                sink: 1.5,
+            },
+        );
+        assert_eq!(sunk[3], [1.0, 0.5, 3.0, 1.0]);
+        // The pose is interpolated with the position.
+        let moving =
+            Motion::from_fixed(0, 0, Vec2::ZERO, Vec2::ZERO, Facing::new(0), Facing::new(0))
+                .with_fall(
+                    FallPose::default(),
+                    FallPose {
+                        tilt: 1.0,
+                        sink: 2.0,
+                    },
+                );
+        assert_eq!(
+            moving.fall_at(0.5),
+            FallPose {
+                tilt: 0.5,
+                sink: 1.0
+            }
+        );
     }
 
     /// A deterministic spread of `n` entities on a `side` x `side` m map.
@@ -1975,6 +2341,59 @@ mod tests {
             wrongly_dropped > 0,
             "the relief case does not exercise the height range"
         );
+    }
+
+    /// WP11.11t: the structures and the shadowless objects head their mesh list, counted by `mesh_hazed`, in
+    /// their order of before within each group; every drawn record still points at its own instance (the
+    /// highlight and the pick go through those indices).
+    #[test]
+    fn hazed_instances_come_first_and_the_records_follow_them() {
+        let motions: Vec<Motion> = crowd(24, 64.0)
+            .into_iter()
+            .enumerate()
+            .map(|(i, m)| match i % 4 {
+                1 => m.with_structure(true),
+                2 => m.with_shadow_class(ShadowClass::None),
+                _ => m,
+            })
+            .collect();
+        let hazed_of: Vec<bool> = motions
+            .iter()
+            .map(|m| m.structure || m.shadow_class == ShadowClass::None)
+            .collect();
+        let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
+        inst.set_height_range(0.0, 6.0);
+        inst.update_tick(motions.clone());
+        let cam = camera(1.0, (32.0, 32.0), 64.0);
+        inst.build(&Frustum::from_view_proj(cam.view_proj()), 0.0, |_, _| 0.0);
+        let mut total_hazed = 0;
+        for kind in [MeshKind::Cube, MeshKind::Cylinder, MeshKind::Cone] {
+            let id = MeshId::of(kind);
+            let list = inst.mesh_instances(id);
+            let n = inst.mesh_hazed(id) as usize;
+            // Where the hazed motions stand: the first `n` instances are those, the rest are not.
+            let hazed_at = |x: f32, z: f32| {
+                motions
+                    .iter()
+                    .zip(&hazed_of)
+                    .any(|(m, &h)| h && m.at(0.0).0 == [x, z])
+            };
+            assert!(n > 0 && n < list.len(), "{kind:?}: {n} of {}", list.len());
+            for (k, i) in list.iter().enumerate() {
+                assert_eq!(
+                    hazed_at(i.model[3][0], i.model[3][2]),
+                    k < n,
+                    "{kind:?} {k}"
+                );
+            }
+            total_hazed += n;
+        }
+        assert_eq!(total_hazed, 12);
+        for rec in &inst.records {
+            let at = inst.lists[usize::from(rec.model_mesh)][rec.model_index as usize].model[3];
+            assert_eq!([at[0], at[2]], [rec.pos[0], rec.pos[2]]);
+        }
+        assert_eq!(inst.records.len(), 24);
     }
 
     #[test]

@@ -374,6 +374,67 @@ fn quads_in(ui: &Ui, color: [u8; 4]) -> Vec<Rect> {
         .collect()
 }
 
+fn arr(c: Color) -> [u8; 4] {
+    [c.0, c.1, c.2, c.3]
+}
+
+/// Every quad of the draw list as a rectangle with its colour.
+fn quad_rects(ui: &Ui) -> Vec<(Rect, [u8; 4])> {
+    ui.draw_list()
+        .vertices
+        .chunks_exact(4)
+        .map(|q| {
+            (
+                Rect::new(
+                    q[0].pos[0],
+                    q[0].pos[1],
+                    q[2].pos[0] - q[0].pos[0],
+                    q[2].pos[1] - q[0].pos[1],
+                ),
+                q[0].color,
+            )
+        })
+        .collect()
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.01
+}
+
+/// The shade a steel plate over `rect` is drawn at: the vertex colour of the nine-slice quad at the
+/// plate's top-left corner (fix round of WP11.17a: tabs and mode buttons are plates of the theme).
+fn plate_shade_at(ui: &Ui, rect: Rect) -> Option<[u8; 4]> {
+    quad_rects(ui)
+        .into_iter()
+        .find(|(r, _)| near(r.x, rect.x) && near(r.y, rect.y))
+        .map(|(_, c)| c)
+}
+
+/// How many bracket strokes of the theme sit in the corners of `rect` (eight for a lit mode).
+fn brackets_at(ui: &Ui, rect: Rect) -> usize {
+    let bracket = arr(ui.theme().states.bracket);
+    quad_rects(ui)
+        .into_iter()
+        .filter(|(r, c)| {
+            *c == bracket
+                && (near(r.x, rect.x) || near(r.right(), rect.right()))
+                && (near(r.y, rect.y) || near(r.bottom(), rect.bottom()))
+        })
+        .count()
+}
+
+/// The accent underline of a shown tab along the bottom of `rect`.
+fn underline_at(ui: &Ui, rect: Rect) -> bool {
+    let accent = arr(ui.accent_color());
+    let seam = ui.scale().round().max(1.0);
+    quad_rects(ui).into_iter().any(|(r, c)| {
+        c == accent
+            && near(r.x, rect.x + seam)
+            && near(r.bottom(), rect.bottom() - seam)
+            && near(r.w, rect.w - 2.0 * seam)
+    })
+}
+
 #[test]
 fn every_item_is_drawn_with_the_colour_of_its_own_picture() {
     let f = fixture();
@@ -504,12 +565,11 @@ fn the_credits_the_power_bar_and_the_tabs_are_drawn() {
     let mut state = SidebarState::default();
     let l = lay(&f, SIZE);
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    // The active tab is lit, the others not.
-    assert_eq!(
-        quads_in(&out.ui, color_array(f.look.colors.tab_active)),
-        [l.tabs[0]]
-    );
-    assert_eq!(quads_in(&out.ui, color_array(f.look.colors.tab)).len(), 3);
+    // The shown tab carries the accent underline, the others not; all four are steel plates.
+    for (i, tab) in l.tabs.iter().enumerate() {
+        assert_eq!(underline_at(&out.ui, *tab), i == 0, "tab {i}");
+        assert!(plate_shade_at(&out.ui, *tab).is_some(), "tab {i}");
+    }
     // No power rules: the neutral frame (four strokes), no fill.
     assert_eq!(
         quads_in(&out.ui, color_array(f.look.colors.power_neutral)).len(),
@@ -658,8 +718,15 @@ fn the_button_of_the_mode_that_is_on_is_lit_and_the_others_are_not() {
     let base = f.model(&f.situation(Some(1000)), Tab::Structures);
     let l = lay(&f, SIZE);
     let mut state = SidebarState::default();
-    let c = &f.look.colors;
-    let lit = |ui: &Ui| quads_in(ui, color_array(c.tool_active));
+    let st = sf_ui::Theme::embedded().states;
+    let buttons = [l.tools[0], l.tools[1], l.repeat];
+    // A lit mode is the pressed plate with the four corner brackets (no accent fill).
+    let lit = |ui: &Ui| -> Vec<Rect> {
+        buttons
+            .into_iter()
+            .filter(|r| brackets_at(ui, *r) == 8)
+            .collect()
+    };
     // No mode: both at rest.
     let out = run(
         &f,
@@ -669,10 +736,18 @@ fn the_button_of_the_mode_that_is_on_is_lit_and_the_others_are_not() {
         SIZE,
     );
     assert!(lit(&out.ui).is_empty());
-    // (The repeat button is dim on the structures tab, which has no factory: also at rest.)
     assert_eq!(
-        quads_in(&out.ui, color_array(c.tool)),
-        [l.tools[0], l.tools[1], l.repeat]
+        plate_shade_at(&out.ui, l.tools[0]),
+        Some(arr(st.idle_shade))
+    );
+    assert_eq!(
+        plate_shade_at(&out.ui, l.tools[1]),
+        Some(arr(st.idle_shade))
+    );
+    // (The repeat button is dead on the structures tab, which has no factory: hatched.)
+    assert_eq!(
+        plate_shade_at(&out.ui, l.repeat),
+        Some(arr(st.disabled_shade))
     );
     // Sell on: the second button is lit, the first at rest.
     let out = run(
@@ -684,8 +759,12 @@ fn the_button_of_the_mode_that_is_on_is_lit_and_the_others_are_not() {
     );
     assert_eq!(lit(&out.ui), [l.tools[1]]);
     assert_eq!(
-        quads_in(&out.ui, color_array(c.tool)),
-        [l.tools[0], l.repeat]
+        plate_shade_at(&out.ui, l.tools[1]),
+        Some(arr(st.pressed_shade))
+    );
+    assert_eq!(
+        plate_shade_at(&out.ui, l.tools[0]),
+        Some(arr(st.idle_shade))
     );
     // Repair on: the first.
     let out = run(
@@ -761,18 +840,21 @@ fn a_left_press_on_the_repeat_button_flips_the_repeat_of_the_factory_of_the_open
 fn the_repeat_button_is_lit_while_the_factory_repeats() {
     let f = fixture();
     let l = lay(&f, SIZE);
-    let c = &f.look.colors;
+    let idle = arr(sf_ui::Theme::embedded().states.idle_shade);
     let mut state = SidebarState::default();
     let mut model = f.model(&f.situation(Some(1000)), Tab::Infantry);
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    assert!(quads_in(&out.ui, color_array(c.tool_active)).is_empty());
-    assert!(quads_in(&out.ui, color_array(c.tool)).contains(&l.repeat));
+    assert_eq!(brackets_at(&out.ui, l.repeat), 0);
+    assert_eq!(plate_shade_at(&out.ui, l.repeat), Some(idle));
     model.repeat = Some(crate::sidebar::RepeatButton {
         factory: BARRACKS_SLOT,
         on: true,
     });
     let out = run(&f, &mut state, &model, at(10.0, 10.0), SIZE);
-    assert_eq!(quads_in(&out.ui, color_array(c.tool_active)), [l.repeat]);
+    assert_eq!(brackets_at(&out.ui, l.repeat), 8);
+    // The accent is never the fill of the control: no quad in the old lit colour covers it.
+    let c = &f.look.colors;
+    assert!(quads_in(&out.ui, color_array(c.tool_active)).is_empty());
 }
 
 #[test]
@@ -866,4 +948,233 @@ fn the_loop_sign_never_covers_the_label_of_its_picture() {
         .map(String::from)
         .collect();
     assert_eq!(touching_at_ten, want);
+}
+
+/// WP11.17a: no text of the sidebar is drawn under 12 physical pixels at 1536 x 864 (the loop sign was
+/// 8 px before the floor of the theme), on every tab and at every UI scale the settings offer.
+#[test]
+fn no_sidebar_text_is_under_12_physical_pixels_at_1536_by_864() {
+    let f = fixture();
+    let sit = f.situation(Some(1000));
+    for tab in Tab::ALL {
+        let model = f.model(&sit, tab);
+        for scale in [0.75_f32, 1.0, 1.25, 1.5, 2.0] {
+            let mut ui = Ui::new(UiConfig {
+                scale,
+                ..UiConfig::default()
+            });
+            let input = at(10.0, 10.0);
+            ui.begin_frame(input, (1536, 864), 1.0);
+            let mut state = SidebarState {
+                tab,
+                ..SidebarState::default()
+            };
+            let _ = frame(&mut ui, &input, &mut state, &model, &f.setup());
+            ui.end_frame();
+            let smallest = ui.smallest_text_px();
+            assert!(smallest >= 12.0, "{tab:?} at {scale}: {smallest} px");
+        }
+    }
+}
+
+/// Fix round of WP11.17a: at every UI scale the settings offer, on every tab, with a repeating item
+/// that has a count, an item that waits and one that is under way, no two texts of the sidebar meet
+/// and none leaves the column (the 12 px floor makes text larger than the boxes made for it at 0.75;
+/// what gives way is written in `docs/rules/ui_theme.md`). With the build pictures (WP11.17h) too,
+/// where an idle item's name stands in the strip right of its price.
+#[test]
+fn no_two_texts_meet_and_none_leaves_the_column_at_every_offered_scale() {
+    let f = fixture();
+    let sit = f.situation(Some(1000));
+    for (size, pictured) in [
+        ((1280u32, 720u32), false),
+        ((1920, 1080), false),
+        ((1280, 720), true),
+        ((1920, 1080), true),
+    ] {
+        for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+            for tab in Tab::ALL {
+                let mut model = f.model(&sit, tab);
+                if let Some(item) = model.items.get_mut(0) {
+                    item.repeating = true;
+                    item.count = 3;
+                    item.progress = Some(400);
+                }
+                if model.items.len() > 1 {
+                    model.items[1].progress = Some(750);
+                    model.items[1].waiting = Some(Waiting::Credits);
+                    model.waiting_words[1] = Some(f.look.words.waiting_credits.clone());
+                }
+                let mut ui = Ui::new(UiConfig {
+                    scale,
+                    ..UiConfig::default()
+                });
+                let set = pictured.then(|| {
+                    crate::sidebar_pictures::TilePictures::load(
+                        &assets(),
+                        &f.defs,
+                        Faction::Meridian,
+                        ui.atlas_mut(),
+                    )
+                    .unwrap()
+                });
+                let pictures = set.as_ref().map(|set| crate::sidebar_pictures::Pictures {
+                    set,
+                    tint: Color(191, 47, 47, 255),
+                });
+                let input = at(10.0, 10.0);
+                ui.begin_frame(input, size, 1.0);
+                let mut state = SidebarState {
+                    tab,
+                    ..SidebarState::default()
+                };
+                let _ =
+                    frame_with_pictures(&mut ui, &input, &mut state, &model, &f.setup(), pictures);
+                let l = sidebar_layout::layout(ui.screen(), ui.scale(), &f.look, 4.0, true);
+                let boxes = ui.text_boxes().to_vec();
+                assert!(!boxes.is_empty());
+                let what = format!("{tab:?} at {size:?} x{scale}, pictures {pictured}");
+                for b in &boxes {
+                    assert!(
+                        b.x >= l.column.x
+                            && b.right() <= l.column.right()
+                            && b.y >= l.column.y
+                            && b.bottom() <= l.column.bottom(),
+                        "{what}: {b:?} leaves the column {:?}",
+                        l.column
+                    );
+                }
+                for (i, a) in boxes.iter().enumerate() {
+                    for b in &boxes[i + 1..] {
+                        assert!(!meets(*a, *b), "{what}: {a:?} meets {b:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The WCAG luminance of `fg` laid over `back` (alpha blended in linear light, as the frame does).
+fn over(fg: (u8, u8, u8, u8), back: f32) -> f32 {
+    let a = f32::from(fg.3) / 255.0;
+    sf_ui::theme::luminance_srgb(Color(fg.0, fg.1, fg.2, 255)) * a + back * (1.0 - a)
+}
+
+fn lum(c: (u8, u8, u8, u8)) -> f32 {
+    sf_ui::theme::luminance_srgb(Color(c.0, c.1, c.2, 255))
+}
+
+fn assets() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+/// Fix round of WP11.17a: the sidebar draws its colours from `sidebar.ron`, the contrast check of the
+/// theme reads `ui_theme.ron`. Until 11.17i makes the sidebar refer to theme colours by name, this ties
+/// the shared ones together and checks every text pair the sidebar draws against the theme's numbers
+/// (body text 4.5:1).
+#[test]
+fn the_sidebar_colours_are_the_theme_s_and_readable() {
+    let f = fixture();
+    let t = sf_ui::Theme::embedded();
+    let c = &f.look.colors;
+    let rgba = |x: Color| (x.0, x.1, x.2, x.3);
+    assert_eq!(c.text, rgba(t.text.body), "colors.text = text.body");
+    assert_eq!(
+        c.power_back,
+        rgba(t.materials.canvas.dark),
+        "power_back = the canvas seam"
+    );
+    let need = u32::from(t.contrast.body_x100);
+    // The brightest picture any item of any tab shows (the count badge is translucent over it).
+    let sit = f.situation(Some(1000));
+    let brightest_picture = Tab::ALL
+        .into_iter()
+        .flat_map(|tab| f.model(&sit, tab).items)
+        .map(|i| lum((i.picture.color.0, i.picture.color.1, i.picture.color.2, 255)))
+        .fold(0.0f32, f32::max);
+    // With the build pictures (WP11.17h) the badge lies over a picture: its brightest texel of
+    // either faction's set (the glyph of an infantry picture is white).
+    let brightest_texel = [Faction::Meridian, Faction::Veyran]
+        .into_iter()
+        .flat_map(|faction| {
+            let mut atlas = sf_ui::Atlas::default();
+            let set = crate::sidebar_pictures::TilePictures::load(
+                &assets(),
+                &f.defs,
+                faction,
+                &mut atlas,
+            )
+            .unwrap();
+            let kinds: Vec<Kind> = f.defs.units().iter().map(|d| Kind(d.kind)).collect();
+            kinds
+                .into_iter()
+                .filter_map(|k| set.sprite(k))
+                .flat_map(|s| {
+                    let r = s.color;
+                    (r.y..r.y + r.h)
+                        .flat_map(move |y| (r.x..r.x + r.w).map(move |x| (x, y)))
+                        .map(|(x, y)| atlas.texel(x, y))
+                        .filter(|t| t[3] >= 128)
+                        .map(|t| lum((t[0], t[1], t[2], 255)))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
+        .fold(0.0f32, f32::max);
+    let badge = over(c.badge_back, brightest_picture.max(brightest_texel));
+    let canvas = lum(rgba(t.materials.canvas.base));
+    let mut pairs: Vec<(&str, f32, f32)> = vec![
+        // Also the name of an idle pictured item, in the strip (WP11.17h fix round).
+        ("text on tile_back", lum(c.text), lum(c.tile_back)),
+        ("text on the count badge", lum(c.text), badge),
+        ("text_dim on tile_back", lum(c.text_dim), lum(c.tile_back)),
+        ("text_dim on power_back", lum(c.text_dim), lum(c.power_back)),
+        ("text_dim on canvas", lum(c.text_dim), canvas),
+        ("warn on tile_back", lum(c.warn), lum(c.tile_back)),
+        (
+            "tile_back on the loop sign",
+            lum(c.tile_back),
+            lum(c.tool_active),
+        ),
+        ("text on power_back", lum(c.text), lum(c.power_back)),
+    ];
+    for (credits, waiting) in [(1000, false), (0, false), (1000, true)] {
+        let fg = crate::money_view::readout_color(&f.money, credits, waiting);
+        pairs.push(("credits on power_back", lum(rgba(fg)), lum(c.power_back)));
+    }
+    for (what, a, b) in pairs {
+        let got = sf_ui::theme::contrast_x100(a, b);
+        assert!(got >= need, "{what}: {}.{:02}:1", got / 100, got % 100);
+    }
+}
+
+/// Fix round of WP11.17a: the labels of the tabs and the mode buttons are upper case in the theme's
+/// compact face at every offered UI scale (the body face fell back to "Structures" and "Repair" as
+/// written beside "INFANTRY").
+#[test]
+fn the_tab_and_mode_labels_fit_upper_case_in_the_compact_face() {
+    let f = fixture();
+    for &scale in &crate::menu_look::MenuLook::embedded().ui_scales {
+        let mut ui = Ui::new(UiConfig {
+            scale,
+            ..UiConfig::default()
+        });
+        ui.begin_frame(UiInput::default(), (1280, 720), 1.0);
+        let l = sidebar_layout::layout(ui.screen(), ui.scale(), &f.look, 4.0, true);
+        let face = ui.theme().type_.compact_label_face;
+        let px = f32::from(f.look.text_px) * ui.scale();
+        let labels = [
+            (&f.look.tab_labels.0, l.tabs[0]),
+            (&f.look.tab_labels.1, l.tabs[1]),
+            (&f.look.tab_labels.2, l.tabs[2]),
+            (&f.look.tab_labels.3, l.tabs[3]),
+            (&f.look.tool_labels.0, l.tools[0]),
+            (&f.look.tool_labels.1, l.tools[1]),
+            (&f.look.words.repeat, l.repeat),
+        ];
+        for (label, rect) in labels {
+            let (text, _) = ui.fit_label_in(face, label, px, rect.w);
+            assert_eq!(text, label.to_uppercase(), "x{scale}: {label} in {rect:?}");
+        }
+    }
 }

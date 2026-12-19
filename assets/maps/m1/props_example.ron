@@ -1,0 +1,22 @@
+// An example props file (WP11.14a) for the map m1 (96x96 cells in the headers' sense: any cell below 96 is on it).
+// No shipped mission names it yet (a mission names a props file with its `props` field); WP11.14g places
+// props on the maps for real. `def` is an id from assets/config/prop_defs.ron, `cell` the top-left cell of the
+// footprint, `facing` steps of 256 (default 0).
+(
+    props: [
+        (def: "pine", cell: (10, 10)),
+        (def: "pine", cell: (11, 10), facing: 64),
+        (def: "broadleaf", cell: (12, 10)),
+        (def: "sapling", cell: (10, 11)),
+        (def: "hedge", cell: (14, 20)),
+        (def: "hedge", cell: (15, 20)),
+        (def: "fence", cell: (16, 20)),
+        (def: "sandbag_wall", cell: (20, 30)),
+        (def: "stone_wall", cell: (22, 30)),
+        (def: "house_small", cell: (30, 40)),
+        (def: "house_large", cell: (34, 40), facing: 128),
+        (def: "rock_large", cell: (40, 50)),
+        (def: "cliff", cell: (44, 50)),
+        (def: "tank_trap", cell: (46, 52)),
+    ],
+)

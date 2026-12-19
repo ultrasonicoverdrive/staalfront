@@ -2500,6 +2500,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_fx_gen"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "ron",
+ "serde",
+]
+
+[[package]]
 name = "sf_game"
 version = "0.1.0"
 dependencies = [
@@ -2541,6 +2550,17 @@ name = "sf_icon_gen"
 version = "0.1.0"
 dependencies = [
  "png",
+ "sf_data",
+ "sf_render",
+]
+
+[[package]]
+name = "sf_look_preview"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "sf_data",
+ "sf_render",
 ]
 
 [[package]]
@@ -2555,10 +2575,12 @@ dependencies = [
 name = "sf_model_gen"
 version = "0.1.0"
 dependencies = [
+ "png",
  "ron",
  "serde",
  "sf_asset_check",
  "sf_cutscene",
+ "sf_data",
  "sf_render",
 ]
 
@@ -2611,6 +2633,15 @@ dependencies = [
 [[package]]
 name = "sf_sound_gen"
 version = "0.1.0"
+
+[[package]]
+name = "sf_terrain_gen"
+version = "0.1.0"
+dependencies = [
+ "ron",
+ "serde",
+ "sf_fx_gen",
+]
 
 [[package]]
 name = "sf_thread_cpu"

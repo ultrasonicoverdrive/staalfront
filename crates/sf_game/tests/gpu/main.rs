@@ -1,0 +1,40 @@
+//! Test program `gpu` of sf_game (WP0.12): the sf_game tests that render (tier `gpu`) and are not timed.
+//! One executable instead of one per file, so the crate builds, links and starts fewer programs.
+//!
+//! Every file in this directory is one module; its tests are named `<file stem>::<test>`.
+//! To add a test file: put it in this directory and add one line `mod <file stem>;` below (sorted),
+//! plus its row `sf_game gpu::<file stem> <tier> <flags> <why>` (tab separated) in
+//! `scripts/test-tiers.tsv`. A file without a `mod` line is never compiled, and
+//! `python -I scripts/pick_tests.py --check` (CI lint) fails on it.
+//! A file that asserts on wall-clock time (`.elapsed()`), changes process-wide state (a `static`,
+//! an environment variable, the current directory) or has another tier gets its own `[[test]]`
+//! target in the crate's `Cargo.toml` instead (docs/conventions.md section 10).
+
+mod ai_screenshot;
+mod anim_screenshot;
+mod barrel_pitch_screenshot;
+mod build_screenshot;
+mod cursor_screenshot;
+mod damage_screenshot;
+mod defences_screenshot;
+mod destruction_screenshot;
+mod faction_models_screenshot;
+mod force_fire_screenshot;
+mod harvest_screenshot;
+mod hud_draw_calls;
+mod map_m2_screenshot;
+mod match_screenshot;
+mod menu_screenshot;
+mod money_screenshot;
+mod ore_screenshot;
+mod placement_screenshot;
+mod power_screenshot;
+mod production_screenshot;
+mod props_screenshot;
+mod repair_screenshot;
+mod rifleman_screenshot;
+mod selection_screenshot;
+mod shadow_screenshot;
+mod sidebar_screenshot;
+mod silo_screenshot;
+mod storage_screenshot;

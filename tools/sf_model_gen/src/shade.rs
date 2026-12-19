@@ -141,6 +141,12 @@ pub fn unit_normal(t: &Tri) -> V {
 /// flat triangle, smoothed over the lathed triangles that share the corner within [`CREASE_DEG`]
 /// for a lathed one. The sums run in triangle order, so the result is the same everywhere.
 pub fn corner_normals(tris: &[Tri]) -> Vec<[V; 3]> {
+    corner_normals_crease(tris, CREASE_COS)
+}
+
+/// [`corner_normals`] with another crease: lathed triangles whose normals are within `crease_cos` of each other are
+/// smoothed together (the map props use a wide one so a clump of foliage lights as one rounded mass).
+pub fn corner_normals_crease(tris: &[Tri], crease_cos: f32) -> Vec<[V; 3]> {
     let flat: Vec<V> = tris.iter().map(unit_normal).collect();
     let mut at: std::collections::BTreeMap<[i32; 3], Vec<usize>> = Default::default();
     for (i, t) in tris.iter().enumerate().filter(|(_, t)| t.lathed) {
@@ -160,7 +166,7 @@ pub fn corner_normals(tris: &[Tri]) -> Vec<[V; 3]> {
                 // corner.
                 let mut seen: Vec<V> = Vec::new();
                 for &j in &at[&p] {
-                    if dot(flat[i], flat[j]) >= CREASE_COS
+                    if dot(flat[i], flat[j]) >= crease_cos
                         && seen.iter().all(|s| dot(*s, flat[j]) < SAME_FACET_COS)
                     {
                         seen.push(flat[j]);

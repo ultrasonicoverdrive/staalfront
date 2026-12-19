@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# The integration tests are listed below (WP0.12); a file under tests/ that is not listed or
+# reached by a `mod` line is not compiled (`scripts/pick_tests.py --check` fails on it).
+autotests = false
 
 [lints]
 workspace = true
@@ -56,3 +59,69 @@ serde_json = "1"
 # assets/config/wrecks.ron (WP5.5, how wrecks and rubble are drawn) is parsed here. ron 0.12 is already
 # in the lockfile (sf_data and sf_render use it); no new crate is added.
 ron = "0.12"
+
+# Integration tests (WP0.12, docs/conventions.md section 10). Two shared programs, `gpu` (tier gpu) and `logic` (tier fast),
+# each a `tests/<program>/main.rs` with one `mod` line per file; a test file that asserts on wall-clock
+# time, uses process-wide state or has its own tier keeps a target of its own (reason per entry).
+[[test]]
+name = "gpu"
+path = "tests/gpu/main.rs"
+
+[[test]]
+name = "logic"
+path = "tests/logic/main.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "anim_bench"
+path = "tests/anim_bench.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "announcements"
+path = "tests/announcements.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "effects_screenshot"
+path = "tests/effects_screenshot.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "fog_screenshot"
+path = "tests/fog_screenshot.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "fx_events"
+path = "tests/fx_events.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "harvest_minimap_cost"
+path = "tests/harvest_minimap_cost.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "props_view"
+path = "tests/props_view.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "replay_exact"
+path = "tests/replay_exact.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "save_sim_thread"
+path = "tests/save_sim_thread.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "sidebar_cost"
+path = "tests/sidebar_cost.rs"
+
+# timing, and a process-wide `static` lock its tests take
+[[test]]
+name = "sim_thread"
+path = "tests/sim_thread.rs"

@@ -15,6 +15,7 @@ members = [
     "crates/sf_thread_cpu",
     "crates/sf_game",
     "tools/sf_editor",
+    "tools/sf_look_preview",
     "tools/sf_headless",
     "tools/sf_demo",
     "tools/sf_ra_extract",
@@ -24,6 +25,8 @@ members = [
     "tools/sf_music_gen",
     "tools/sf_voice_gen",
     "tools/sf_model_gen",
+    "tools/sf_fx_gen",
+    "tools/sf_terrain_gen",
 ]
 
 [workspace.package]
@@ -42,10 +45,31 @@ unsafe_code = "forbid"
 # overflow-checks stay at their dev defaults (on).
 [profile.dev]
 opt-level = 1
+# WP0.11: line tables only (file and line in backtraces and panics, no variable info). Less to
+# write and link per test binary; no test inspects backtraces. Numbers in the WP0.11 PR.
+debug = "line-tables-only"
+
+# WP0.11: every non-workspace crate at opt-level 2 without debug info. Dependencies are built
+# once per target dir, and wgpu/naga/image run faster in every test. The more specific
+# `opt-level = 3` blocks below still win. Debug assertions and overflow checks stay on.
+# This used to be passed as `--config` flags per builder slot; now every build uses it.
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
 
 # The model generator bakes ambient occlusion by ray casting (WP11.6a); unoptimised it takes
 # minutes per run, and its pin test runs it in every `cargo test`.
 [profile.dev.package.sf_model_gen]
+opt-level = 3
+
+# The effect texture generator (WP11.12f) fills about 6 million texels with integer noise; its
+# pin test runs it in every `cargo test`, and unoptimised it is many times slower.
+[profile.dev.package.sf_fx_gen]
+opt-level = 3
+
+# The terrain tile generator (WP11.12r) fills five 512 x 512 tiles with Voronoi cells and value
+# noise; its pin test runs it, and unoptimised it is many times slower (same reason as above).
+[profile.dev.package.sf_terrain_gen]
 opt-level = 3
 
 # Symphonia Vorbis decoding of 2-minute 44.1 kHz stereo Ogg tracks runs during `cargo test`

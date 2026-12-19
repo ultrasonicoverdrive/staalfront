@@ -26,6 +26,7 @@
 //! | `OrderMove` | right-click | the order the cursor shows ([`right_click`]): move, attack-move, attack or guard; with factories selected also their rally point ([`rally_clicks`]) |
 //! | `OrderQueue` | shift (held) | the order is queued behind the unit's orders |
 //! | `OrderAttackMove` | F (held) | a right-click on the ground attack-moves |
+//! | `OrderForceFire` | ctrl (held) | a right-click on the ground shoots at the spot (`Order::AttackGround`), on a prop that stands at the prop (`Order::AttackProp`) |
 //! | `OrderStop` | C | `Stop` |
 //! | `OrderScatter` | X | `Order::Scatter` |
 //! | `OrderHold` | H | `Order::HoldPosition` |

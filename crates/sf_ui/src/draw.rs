@@ -1,11 +1,12 @@
 //! The draw list: everything the UI draws in a frame as one vertex/index
-//! buffer plus a few batches.
+//! buffer, drawn with **one draw call** (WP11.17g).
 //!
 //! Every primitive is a textured quad; a solid rectangle samples the white
-//! texel of the atlas. Quads are appended in painter's order and consecutive
-//! quads with the same texture merge into one batch, so a frame is normally
-//! two draw calls: the atlas (panels, text, buttons, lines) and, if a minimap
-//! is shown, the minimap texture.
+//! texel of the atlas. Quads are appended in painter's order. Everything the UI
+//! shows lives in the one atlas (glyphs, skin, cursors, build pictures and the
+//! minimap image), and how a quad reads its texels travels with the quad: the
+//! vertex carries a mode ([`Texture`]), so no quad starts a new batch and
+//! `UiRenderer` draws the whole list (world layer and panels) at once.
 //!
 //! UV coordinates are in texels; the shader divides by the texture size, so
 //! quads recorded before the atlas grew stay valid.
@@ -16,35 +17,49 @@ use crate::color::Color;
 use crate::layout::Rect;
 use crate::skin::NineSlice;
 
-/// Which texture a batch samples.
+/// How a quad reads the atlas: its vertices carry it as [`Vertex::mode`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Texture {
-    /// Glyphs and skin.
+    /// Glyphs and skin: coverage and shading, tinted by the vertex colour, never decoded.
     Atlas,
-    /// The same atlas, read as **colour pictures** (WP3.5, the cursors): their
-    /// texels are sRGB colours, decoded to linear light by the GPU when the
-    /// target is an sRGB format. The glyphs and the skin are coverage and
-    /// shading, tinted by the vertex colour, and must not be decoded.
+    /// The same atlas, read as **colour pictures** (WP3.5 the cursors, WP11.17h the build
+    /// pictures, WP11.17g the minimap image): their texels are sRGB colours, decoded to linear
+    /// light by the GPU (through an sRGB view of the atlas, before filtering) when the target is
+    /// an sRGB format.
     Sprites,
-    /// The baked terrain image of the minimap.
-    Minimap,
 }
 
-/// One UI vertex: position in window pixels, UV in texels, sRGB color.
+impl Texture {
+    /// The value of `mode[0]` in a vertex; the shader reads it (`ui.wgsl`). Pinned by a test.
+    pub const fn mode(self) -> u8 {
+        match self {
+            Texture::Atlas => 0,
+            Texture::Sprites => 1,
+        }
+    }
+}
+
+/// One UI vertex: position in window pixels, UV in texels, sRGB color, and
+/// how the atlas is read (`mode[0]` = [`Texture::mode`]; the other three bytes
+/// are padding and zero).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Vertex {
     pub pos: [f32; 2],
     pub uv: [f32; 2],
     pub color: [u8; 4],
+    pub mode: [u8; 4],
 }
 
-/// A run of indices drawn with one texture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Batch {
-    pub texture: Texture,
-    pub start: u32,
-    pub end: u32,
+impl Vertex {
+    /// How this vertex reads the atlas.
+    pub fn texture(&self) -> Texture {
+        if self.mode[0] == Texture::Sprites.mode() {
+            Texture::Sprites
+        } else {
+            Texture::Atlas
+        }
+    }
 }
 
 /// UV rectangle in texels: `[u0, v0, u1, v1]`.
@@ -54,14 +69,12 @@ pub type Uv = [f32; 4];
 pub struct DrawList {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
-    pub batches: Vec<Batch>,
 }
 
 impl DrawList {
     pub fn clear(&mut self) {
         self.vertices.clear();
         self.indices.clear();
-        self.batches.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -73,16 +86,19 @@ impl DrawList {
         self.indices.len() / 6
     }
 
-    fn batch(&mut self, texture: Texture) {
-        let end = self.indices.len() as u32;
-        match self.batches.last_mut() {
-            Some(b) if b.texture == texture => b.end = end,
-            _ => self.batches.push(Batch {
-                texture,
-                start: end - 6,
-                end,
-            }),
-        }
+    /// The vertices of quad `i` (top-left, top-right, bottom-right, bottom-left), in drawing order.
+    pub fn quad_vertices(&self, i: usize) -> &[Vertex] {
+        &self.vertices[i * 4..i * 4 + 4]
+    }
+
+    /// The texture mode of every quad, in drawing order.
+    pub fn quad_textures(&self) -> impl Iterator<Item = Texture> + '_ {
+        self.vertices.chunks_exact(4).map(|q| q[0].texture())
+    }
+
+    /// Quads drawn with `texture`.
+    pub fn quads_with(&self, texture: Texture) -> usize {
+        self.quad_textures().filter(|t| *t == texture).count()
     }
 
     /// An axis-aligned quad.
@@ -113,16 +129,17 @@ impl DrawList {
             (p[2], [uv[2], uv[3]]),
             (p[3], [uv[0], uv[3]]),
         ];
+        let mode = [texture.mode(), 0, 0, 0];
         for ((x, y), uv) in corners {
             self.vertices.push(Vertex {
                 pos: [x, y],
                 uv,
                 color: c,
+                mode,
             });
         }
         self.indices
             .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-        self.batch(texture);
     }
 
     /// A solid rectangle (samples the white texel at `white`).
@@ -181,37 +198,132 @@ impl DrawList {
         );
     }
 
-    /// A nine-slice image stretched over `dst`. `border` is the size of the
-    /// corners on screen in pixels; it shrinks when `dst` is smaller than
-    /// two borders. Nine quads, no gaps.
+    /// A nine-slice image over `dst`. `border` is the size of the corners on
+    /// screen in pixels; it shrinks when `dst` is smaller than two borders.
+    /// Without `ns.tile` the edges and the middle stretch: nine quads. With it
+    /// they repeat whole cells of the middle texels at the corners' own
+    /// texel-to-pixel ratio, the last cell cut short in UV. No gaps either way.
+    /// A plate whose corners shrank under one pixel stretches instead (WP11.17g:
+    /// the cell size follows the corners, so a very thin plate would make
+    /// hundreds of quads), and no axis has more than [`MAX_TILE_CELLS`] cells.
     pub fn nine_slice(&mut self, ns: &NineSlice, dst: Rect, border: f32, color: Color) {
         let b = border.min(dst.w * 0.5).min(dst.h * 0.5).max(0.0);
         let r = ns.rect;
         let tb = ns.border;
-        let xs = [dst.x, dst.x + b, dst.right() - b, dst.right()];
-        let ys = [dst.y, dst.y + b, dst.bottom() - b, dst.bottom()];
-        let us = [
-            r.x as f32,
-            r.x as f32 + tb,
-            (r.x + r.w) as f32 - tb,
-            (r.x + r.w) as f32,
-        ];
-        let vs = [
-            r.y as f32,
-            r.y as f32 + tb,
-            (r.y + r.h) as f32 - tb,
-            (r.y + r.h) as f32,
-        ];
-        for j in 0..3 {
-            for i in 0..3 {
-                let piece = Rect::new(xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j]);
+        // Pixels per texel of the corners; tiling needs a corner of at least a pixel to measure it by.
+        let ratio = if ns.tile && b >= 1.0 && tb > 0.0 {
+            Some(b / tb)
+        } else {
+            None
+        };
+        let rows = Spans::new(dst.y, dst.bottom(), b, r.y as f32, r.h as f32, tb, ratio);
+        for (y0, y1, v0, v1) in rows {
+            let cols = Spans::new(dst.x, dst.right(), b, r.x as f32, r.w as f32, tb, ratio);
+            for (x0, x1, u0, u1) in cols {
                 self.quad(
                     Texture::Atlas,
-                    piece,
-                    [us[i], vs[j], us[i + 1], vs[j + 1]],
+                    Rect::new(x0, y0, x1 - x0, y1 - y0),
+                    [u0, v0, u1, v1],
                     color,
                 );
             }
+        }
+    }
+}
+
+/// Most cells a tiled nine-slice repeats along one axis. An engine guard, not a look: it bounds the
+/// quads of one plate (a 3440 px wide plate at UI scale 0.75 has about 141 cells of the shipped
+/// steel; beyond the cap the cells grow a little instead of multiplying). Pinned by
+/// `a_thin_or_huge_tiled_plate_keeps_its_quads_bounded`.
+pub const MAX_TILE_CELLS: u32 = 160;
+
+/// The pieces of one axis of a nine-slice: `(from, to, texel from, texel to)`. The first and last
+/// are the corners; between them one stretched piece, or with `ratio` (pixels per texel) as many
+/// cells of the middle texels as fit, the last one cut short. A tiled cell samples half a texel
+/// inside the middle so bilinear filtering never pulls in the border texels at a cell's edge.
+/// An iterator, so a plate costs no allocation (WP11.17g).
+#[derive(Clone, Copy, Debug)]
+struct Spans {
+    /// 0 = first corner, 1 = the middle, 2 = the last corner, 3 = done.
+    part: u8,
+    start: f32,
+    end: f32,
+    b: f32,
+    t0: f32,
+    size: f32,
+    tb: f32,
+    /// Tiled middle: the first and last middle texel centres, the cell size in pixels and the
+    /// pixels per texel; `None` stretches.
+    tile: Option<(f32, f32, f32)>,
+    /// Where the next middle cell starts.
+    x: f32,
+}
+
+impl Spans {
+    fn new(start: f32, end: f32, b: f32, t0: f32, size: f32, tb: f32, ratio: Option<f32>) -> Self {
+        let (m0, m1) = (t0 + tb, t0 + size - tb);
+        let (a, z) = (start + b, end - b);
+        let tile = match ratio {
+            Some(ratio) if m1 - m0 > 1.0 => {
+                let (c0, c1) = (m0 + 0.5, m1 - 0.5);
+                let cell = (c1 - c0) * ratio;
+                // Bounded count: past the cap the cells grow (the ratio gives way), they never
+                // multiply.
+                let least = (z - a) / MAX_TILE_CELLS as f32;
+                if cell >= least {
+                    Some((c0, cell, ratio))
+                } else {
+                    Some((c0, least, least / (c1 - c0)))
+                }
+            }
+            _ => None,
+        };
+        Self {
+            part: 0,
+            start,
+            end,
+            b,
+            t0,
+            size,
+            tb,
+            tile,
+            x: a,
+        }
+    }
+}
+
+impl Iterator for Spans {
+    type Item = (f32, f32, f32, f32);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (m0, m1) = (self.t0 + self.tb, self.t0 + self.size - self.tb);
+        let (a, z) = (self.start + self.b, self.end - self.b);
+        match self.part {
+            0 => {
+                self.part = 1;
+                Some((self.start, a, self.t0, m0))
+            }
+            1 => match self.tile {
+                Some((c0, cell, ratio)) if self.x < z - 1e-3 => {
+                    let x = self.x;
+                    let x1 = (x + cell).min(z);
+                    self.x = x1;
+                    Some((x, x1, c0, c0 + (x1 - x) / ratio))
+                }
+                Some(_) => {
+                    self.part = 3;
+                    Some((z, self.end, m1, self.t0 + self.size))
+                }
+                None => {
+                    self.part = 2;
+                    Some((a, z, m0, m1))
+                }
+            },
+            2 => {
+                self.part = 3;
+                Some((z, self.end, m1, self.t0 + self.size))
+            }
+            _ => None,
         }
     }
 }
@@ -306,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn rect_makes_one_quad_and_merges_batches() {
+    fn rect_makes_one_quad() {
         let mut d = DrawList::default();
         d.rect(WHITE, Rect::new(0.0, 0.0, 10.0, 10.0), Color::WHITE);
         d.rect(WHITE, Rect::new(20.0, 0.0, 10.0, 10.0), Color::WHITE);
@@ -314,35 +426,33 @@ mod tests {
             (d.vertices.len(), d.indices.len(), d.quad_count()),
             (8, 12, 2)
         );
-        assert_eq!(
-            d.batches,
-            vec![Batch {
-                texture: Texture::Atlas,
-                start: 0,
-                end: 12
-            }]
-        );
+        assert_eq!(d.quads_with(Texture::Atlas), 2);
     }
 
+    /// WP11.17g: the mode travels with the quad, so coverage and colour quads share one list (one
+    /// draw call) in painter's order. The mode values are what `ui.wgsl` compares with.
     #[test]
-    fn texture_change_starts_a_new_batch_and_order_is_kept() {
+    fn coverage_and_colour_quads_share_one_batch() {
+        assert_eq!((Texture::Atlas.mode(), Texture::Sprites.mode()), (0, 1));
+        assert_eq!(std::mem::size_of::<Vertex>(), 24);
         let mut d = DrawList::default();
         let r = Rect::new(0.0, 0.0, 4.0, 4.0);
         d.rect(WHITE, r, Color::WHITE);
-        d.quad(Texture::Minimap, r, [0.0, 0.0, 8.0, 8.0], Color::WHITE);
+        d.quad(Texture::Sprites, r, [0.0, 0.0, 8.0, 8.0], Color::WHITE);
         d.rect(WHITE, r, Color::WHITE);
-        let kinds: Vec<_> = d
-            .batches
-            .iter()
-            .map(|b| (b.texture, b.start, b.end))
-            .collect();
+        let kinds: Vec<_> = d.quad_textures().collect();
         assert_eq!(
             kinds,
-            vec![
-                (Texture::Atlas, 0, 6),
-                (Texture::Minimap, 6, 12),
-                (Texture::Atlas, 12, 18)
-            ]
+            vec![Texture::Atlas, Texture::Sprites, Texture::Atlas]
+        );
+        let modes: Vec<[u8; 4]> = d.vertices.iter().map(|v| v.mode).collect();
+        assert_eq!(modes[0..4], [[0, 0, 0, 0]; 4]);
+        assert_eq!(modes[4..8], [[1, 0, 0, 0]; 4]);
+        assert_eq!(modes[8..12], [[0, 0, 0, 0]; 4]);
+        // One run of indices covers them all, in order.
+        assert_eq!(
+            d.indices,
+            vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11]
         );
     }
 
@@ -364,6 +474,7 @@ mod tests {
                 h: 16,
             },
             border: 6.0,
+            tile: false,
         };
         let mut d = DrawList::default();
         let dst = Rect::new(10.0, 20.0, 80.0, 40.0);
@@ -397,11 +508,113 @@ mod tests {
                 h: 16,
             },
             border: 6.0,
+            tile: false,
         };
         let mut d = DrawList::default();
         d.nine_slice(&ns, Rect::new(0.0, 0.0, 8.0, 8.0), 6.0, Color::WHITE);
         let max_x = d.vertices.iter().map(|v| v.pos[0]).fold(0.0, f32::max);
         assert!(max_x <= 8.0);
+    }
+
+    /// Fix round of WP11.17a: a tiled nine-slice still covers the destination exactly, without
+    /// overlap, and no quad shows more than the middle texels or a different texel-to-pixel
+    /// ratio than the corners (a stretched mottle became streaks on long plates).
+    #[test]
+    fn a_tiled_nine_slice_repeats_the_middle_at_the_corner_ratio() {
+        let ns = NineSlice {
+            rect: AtlasRect {
+                x: 100,
+                y: 50,
+                w: 64,
+                h: 64,
+            },
+            border: 12.0,
+            tile: true,
+        };
+        let mut d = DrawList::default();
+        let dst = Rect::new(10.0, 20.0, 300.0, 40.0);
+        d.nine_slice(&ns, dst, 10.0, Color::WHITE);
+        let ratio = 10.0 / 12.0;
+        let middle = 64.0 - 2.0 * 12.0;
+        let mut area = 0.0;
+        for q in d.vertices.chunks(4) {
+            let (w, h) = (q[2].pos[0] - q[0].pos[0], q[2].pos[1] - q[0].pos[1]);
+            let (tw, th) = (q[2].uv[0] - q[0].uv[0], q[2].uv[1] - q[0].uv[1]);
+            area += w * h;
+            assert!(tw <= middle + 1e-3 && th <= middle + 1e-3, "{tw} x {th}");
+            assert!(
+                (w - tw * ratio).abs() < 1e-3,
+                "x ratio: {w} px for {tw} texels"
+            );
+            assert!(
+                (h - th * ratio).abs() < 1e-3,
+                "y ratio: {h} px for {th} texels"
+            );
+            assert!(q[0].pos[0] >= dst.x && q[2].pos[0] <= dst.right() + 1e-3);
+        }
+        assert!((area - dst.w * dst.h).abs() < 1e-2, "{area}");
+        // 280 px of middle at 39 texels x 10/12 = 32.5 px a cell: 9 cells, the last one cut.
+        assert_eq!(d.quad_count(), (2 + 9) * 3);
+    }
+
+    /// WP11.17g (re-sweep of #267, 5a): the cell size follows the corners, which shrink with the
+    /// shorter side, so a thin tiled plate made hundreds to thousands of quads. Corners under a
+    /// pixel stretch; any other plate has at most `MAX_TILE_CELLS` cells per axis. Both cover the
+    /// destination exactly.
+    #[test]
+    fn a_thin_or_huge_tiled_plate_keeps_its_quads_bounded() {
+        assert_eq!(
+            MAX_TILE_CELLS, 160,
+            "the cap on tiled cells per axis is pinned"
+        );
+        let ns = NineSlice {
+            rect: AtlasRect {
+                x: 100,
+                y: 50,
+                w: 64,
+                h: 64,
+            },
+            border: 12.0,
+            tile: true,
+        };
+        let cap = MAX_TILE_CELLS as usize;
+        for (dst, most) in [
+            // Under a pixel high: stretched, nine quads (was about 555, and 18,000 x 3 at 0.01).
+            (Rect::new(0.0, 0.0, 300.0, 1.0), 9),
+            (Rect::new(0.0, 0.0, 300.0, 0.01), 9),
+            // Two pixels high: corners of one pixel, cells of 3.25 px: 92 cells x 3 rows.
+            (Rect::new(0.0, 0.0, 300.0, 2.0), 94 * 3),
+            // A huge plate with thin corners: capped per axis.
+            (Rect::new(0.0, 0.0, 20_000.0, 2.0), (cap + 2) * 3),
+            (
+                Rect::new(0.0, 0.0, 20_000.0, 20_000.0),
+                (cap + 2) * (cap + 2),
+            ),
+        ] {
+            let mut d = DrawList::default();
+            d.nine_slice(&ns, dst, 10.0, Color::WHITE);
+            assert!(
+                d.quad_count() <= most,
+                "{dst:?}: {} quads, at most {most}",
+                d.quad_count()
+            );
+            let area: f64 = d
+                .vertices
+                .chunks(4)
+                .map(|q| {
+                    f64::from(q[2].pos[0] - q[0].pos[0]) * f64::from(q[2].pos[1] - q[0].pos[1])
+                })
+                .sum();
+            let want = f64::from(dst.w) * f64::from(dst.h);
+            assert!(
+                (area - want).abs() <= want * 1e-4,
+                "{dst:?}: {area} of {want}"
+            );
+        }
+        // The plate of the tiled test above is untouched by the guards (33 quads).
+        let mut d = DrawList::default();
+        d.nine_slice(&ns, Rect::new(10.0, 20.0, 300.0, 40.0), 10.0, Color::WHITE);
+        assert_eq!(d.quad_count(), 33);
     }
 
     #[test]

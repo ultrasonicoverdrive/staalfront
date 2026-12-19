@@ -1,0 +1,109 @@
+// The light of the world (WP11.11b, docs/rules/light_look.md). Read by sf_data::light_look, applied by
+// sf_render::scene::Lighting and the shaders scene.wgsl (static meshes, rigid and skinned units) and
+// terrain.wgsl, checked when it is parsed. Presentation only: no checksum depends on this file.
+//
+//   sun_direction   the way the sun's light travels (from the sun into the scene), x east, y up, z south
+//   sun_color       colour and strength of the sun, linear RGB
+//   sky, ground     hemisphere ambient, linear RGB: a surface facing up gets `sky`, one facing down
+//                   gets `ground`, one in between the blend by the up-component of its normal
+//   team_saturation, team_value
+//                   how the team colour of units and buildings in the world is muted (1 and 1 = the
+//                   colour of the player as it is). Icons, the HUD and the minimap keep full colours.
+//   grade           the preset of grade_look.ron that goes with this light
+//   shadow          the sun shadow of this light (WP11.11c): `strength` is the share of the sun's light
+//                   a fully shadowed surface loses (0..1; the ambient stays), `softness` the spacing of
+//                   the 3 x 3 filter taps in shadow-map texels (0.5..4, larger = softer edge)
+//
+// shadow_map (WP11.11c, one for every preset; docs/rules/shadow_look.md):
+//   size            side of the square depth map, texels (512, 1024, 2048 or 4096)
+//   depth_bias      constant depth bias of the casters, smallest depth steps (0..10000)
+//   slope_bias      depth bias per unit of depth slope of the casters (0..8)
+//   normal_offset   a receiver is moved this many shadow texels along its normal before the lookup (0..4)
+//   caster_height   metres above the highest receiver a caster may stand (1..200)
+//   extent_step     the map's side in metres is rounded up to a multiple of this (1..64)
+//   blob_factor     opacity factor of the contact blobs under units while the sun shadow is on (0..1)
+//
+// haze (WP11.11k, docs/rules/haze_look.md): the colours of the distance haze in this light, linear RGB in the
+// light of the scene before the grade: `colour` away from the sun, `sun_tint` where the camera looks towards
+// it (0..2 each). The shape of the haze (how far, how thick) is haze_look.ron.
+//
+// bloom (WP11.11l, docs/rules/bloom_look.md): how strong the bloom is in this light: `gain` (0..8) times the
+// glow that is drawn into the bloom target, `strength` (0..2) times the blurred result that is added to
+// the picture. The shape of the bloom (levels, scatter, shares) is bloom_look.ron.
+//
+// `neutral` is today's light before the hemisphere (the renderer's default, pinned by a test).
+// A mission names its preset with `light: Some("...")` in its file; without one `active` is used.
+(
+    active: "day",
+    shadow_map: (
+        size: 2048,
+        depth_bias: 2,
+        slope_bias: 2.0,
+        normal_offset: 1.5,
+        caster_height: 40.0,
+        extent_step: 16.0,
+        blob_factor: 0.5,
+    ),
+    presets: [
+        (
+            name: "neutral",
+            grade: "neutral",
+            light: (
+                sun_direction: (0.5, -0.8, 0.4),
+                sun_color: (0.85, 0.82, 0.75),
+                sky: (0.22, 0.25, 0.30),
+                ground: (0.22, 0.25, 0.30),
+                team_saturation: 1.0,
+                team_value: 1.0,
+            ),
+            shadow: (strength: 0.6, softness: 1.0),
+            haze: (colour: (0.28, 0.31, 0.36), sun_tint: (0.36, 0.33, 0.28)),
+            bloom: (strength: 0.8, gain: 2.5),
+        ),
+        (
+            name: "day",
+            grade: "bleach",
+            light: (
+                sun_direction: (0.5, -0.8, 0.4),
+                sun_color: (1.0, 0.95, 0.87),
+                sky: (0.22, 0.25, 0.30),
+                ground: (0.12, 0.11, 0.10),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+            shadow: (strength: 0.6, softness: 1.0),
+            haze: (colour: (0.30, 0.34, 0.40), sun_tint: (0.38, 0.35, 0.30)),
+            bloom: (strength: 0.8, gain: 2.5),
+        ),
+        (
+            name: "overcast",
+            grade: "overcast",
+            light: (
+                sun_direction: (0.3, -0.9, 0.3),
+                sun_color: (0.78, 0.81, 0.83),
+                sky: (0.30, 0.33, 0.38),
+                ground: (0.16, 0.16, 0.15),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+            shadow: (strength: 0.35, softness: 3.0),
+            haze: (colour: (0.30, 0.31, 0.33), sun_tint: (0.32, 0.32, 0.32)),
+            bloom: (strength: 0.6, gain: 2.5),
+        ),
+        (
+            name: "dusk",
+            grade: "dusk",
+            light: (
+                sun_direction: (0.8, -0.9, 0.3),
+                sun_color: (1.9, 1.5, 1.1),
+                sky: (0.16, 0.19, 0.28),
+                ground: (0.10, 0.09, 0.09),
+                team_saturation: 0.9,
+                team_value: 0.95,
+            ),
+            shadow: (strength: 0.6, softness: 1.5),
+            haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
+            bloom: (strength: 1.0, gain: 3.0),
+        ),
+    ],
+)

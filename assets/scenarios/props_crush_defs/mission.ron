@@ -1,0 +1,32 @@
+// The mission of the scenario `props_crush` (WP11.14c, docs/rules/props.md): vehicles drive through lanes of
+// props. Slots: 0 player 0's construction centre, 1 and 2 its light tanks, 3 its repair truck (wheeled), 4 its
+// rifleman, 5 its second repair truck; 6 player 1's construction centre. The props are in `props.ron` next to this file.
+(
+    name: "props_crush",
+    map: "m1",
+    seed: 1115,
+    props: Some("props.ron"),
+    players: [
+        (
+            id: 0,
+            faction: Meridian,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (12, 68)),
+                (role: "light_tank", cell: (60, 95)),
+                (role: "light_tank", cell: (66, 95)),
+                (role: "repair_truck", cell: (72, 95)),
+                (role: "rifleman", cell: (78, 95)),
+                (role: "repair_truck", cell: (84, 95)),
+            ],
+        ),
+        (
+            id: 1,
+            faction: Veyran,
+            credits: 0,
+            objects: [
+                (role: "construction_center", cell: (72, 14)),
+            ],
+        ),
+    ],
+)

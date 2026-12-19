@@ -88,11 +88,16 @@ pub enum CursorKind {
     Rally,
     /// Over one of the selected factories: a right-click clears its rally point (WP6.9).
     RallyClear,
+    /// The force-fire modifier over the ground, with an armed unit selected: a right-click shoots at the spot
+    /// (WP11.14k).
+    ForceFire,
+    /// The same over a prop that stands and can be hurt: a right-click shoots at the prop (WP11.14k).
+    ForceFireProp,
 }
 
 impl CursorKind {
     /// Every cursor, in the order of the files (`tools/sf_icon_gen`).
-    pub const ALL: [CursorKind; 26] = [
+    pub const ALL: [CursorKind; 28] = [
         CursorKind::Select,
         CursorKind::Inspect,
         CursorKind::Move,
@@ -119,6 +124,8 @@ impl CursorKind {
         CursorKind::Place,
         CursorKind::Rally,
         CursorKind::RallyClear,
+        CursorKind::ForceFire,
+        CursorKind::ForceFireProp,
     ];
 
     /// The name in `cursors.ron` and the file stem of the picture.
@@ -150,6 +157,8 @@ impl CursorKind {
             CursorKind::Place => "place",
             CursorKind::Rally => "rally",
             CursorKind::RallyClear => "rally_clear",
+            CursorKind::ForceFire => "force_fire",
+            CursorKind::ForceFireProp => "force_fire_prop",
         }
     }
 
@@ -205,6 +214,8 @@ pub struct Modifiers {
     pub queue: bool,
     /// A right-click on the ground attack-moves instead of moving.
     pub attack_move: bool,
+    /// A right-click on the ground or a prop is force fire (WP11.14k).
+    pub force_fire: bool,
 }
 
 impl Modifiers {
@@ -213,6 +224,7 @@ impl Modifiers {
         Self {
             queue: actions.held(sf_engine::Action::OrderQueue),
             attack_move: actions.held(sf_engine::Action::OrderAttackMove),
+            force_fire: actions.held(sf_engine::Action::OrderForceFire),
         }
     }
 }
@@ -228,11 +240,28 @@ pub struct Hover {
     /// The ground point under the mouse in cells (`Camera::ground_point`);
     /// `None` over the UI, over the sky and outside the window.
     pub point: Option<Vec2>,
+    /// The prop that stands under `point` and can be hurt (its index): [`crate::prop_view::PropBook::prop_at`]. Looked up by
+    /// the runner only while the force-fire modifier is held (WP11.14k); `None` otherwise.
+    pub prop: Option<u32>,
     /// The screen edges the mouse is scrolling.
     pub edges: Edges,
 }
 
 impl Hover {
+    /// Looks up the prop under the mouse (WP11.14k), only while the force-fire modifier is held: a scan of the
+    /// props that a frame without it never pays. The runner calls it after it has made the hover.
+    pub fn look_up_prop(
+        &mut self,
+        world: &SimSnapshot,
+        props: &crate::prop_view::PropBook,
+        modifiers: Modifiers,
+    ) {
+        self.prop = match self.point {
+            Some(point) if modifiers.force_fire => props.prop_at(world, point),
+            _ => None,
+        };
+    }
+
     /// The middle of `cell`, with nothing on it: a convenience for tests.
     pub fn ground(cell: Cell) -> Self {
         Self {
@@ -347,7 +376,10 @@ pub fn cursor_context(
         Some((_, Relation::Enemy)) if armed => return CursorKind::Attack,
         // A unit cannot guard itself: the only selected unit under the mouse
         // is ground like any other.
-        Some((_, Relation::Own)) if mobile > u32::from(hovered_among_them) => {
+        // (Not with force fire held: then an own unit is only a spot to shoot at, row 6a.)
+        Some((_, Relation::Own))
+            if mobile > u32::from(hovered_among_them) && !(modifiers.force_fire && armed) =>
+        {
             return CursorKind::Guard;
         }
         _ => {}
@@ -359,6 +391,15 @@ pub fn cursor_context(
     let Some(cell) = world.cell_at(point) else {
         return CursorKind::NoGo;
     };
+    // Force fire (WP11.14k): an armed unit shoots at a spot or a prop wherever it is; the ground need not be
+    // enterable (a shell crosses a river).
+    if modifiers.force_fire && armed {
+        return if hover.prop.is_some() {
+            CursorKind::ForceFireProp
+        } else {
+            CursorKind::ForceFire
+        };
+    }
     // A unit without a movement class (none of the orderable ones) could go
     // anywhere on the map; the cell is on the map here.
     let can_go = selection.orderable_iter(world).any(|id| {
@@ -387,6 +428,13 @@ pub fn order_for(kind: CursorKind, hover: &Hover) -> Option<Order> {
         CursorKind::AttackMove => hover.point.map(Order::AttackMove),
         CursorKind::Attack => hover.entity.map(Order::Attack),
         CursorKind::Guard => hover.entity.map(|id| Order::Guard(GuardTarget::Entity(id))),
+        CursorKind::ForceFire => hover.point.map(Order::AttackGround),
+        // The sim gives the order its aim from the prop (`World` command `Order`); the sender's is ignored.
+        CursorKind::ForceFireProp => hover.prop.map(|index| Order::AttackProp {
+            index,
+            at: Vec2::ZERO,
+            edge: sf_math::Fx::ZERO,
+        }),
         CursorKind::Select
         | CursorKind::Inspect
         | CursorKind::NoGo
@@ -419,7 +467,11 @@ pub fn is_queued(kind: CursorKind, modifiers: Modifiers) -> bool {
         || (modifiers.queue
             && matches!(
                 kind,
-                CursorKind::Attack | CursorKind::AttackMove | CursorKind::Guard
+                CursorKind::Attack
+                    | CursorKind::AttackMove
+                    | CursorKind::Guard
+                    | CursorKind::ForceFire
+                    | CursorKind::ForceFireProp
             ))
 }
 

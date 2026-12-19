@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::FRAC_1_SQRT_2;
 
 pub mod cursors;
+pub mod pictures;
 
 /// Side of an icon image in texels.
 pub const SIDE: usize = 64;

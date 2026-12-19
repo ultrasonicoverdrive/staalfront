@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# The integration tests are listed below (WP0.12); a file under tests/ that is not listed or
+# reached by a `mod` line is not compiled (`scripts/pick_tests.py --check` fails on it).
+autotests = false
 
 [lints]
 workspace = true
@@ -37,3 +40,54 @@ ron = "0.12"
 egui = { version = "0.36.2", default-features = false, features = ["default_fonts"] }
 egui-wgpu = { version = "0.36.2", default-features = false }
 gltf = { version = "1.4.1", default-features = false, features = ["names", "utils"] }
+
+# Integration tests (WP0.12, docs/conventions.md section 10). Two shared programs, `gpu` (tier gpu) and `cpu` (tier fast),
+# each a `tests/<program>/main.rs` with one `mod` line per file; a test file that asserts on wall-clock
+# time, uses process-wide state or has its own tier keeps a target of its own (reason per entry).
+[[test]]
+name = "cpu"
+path = "tests/cpu/main.rs"
+
+[[test]]
+name = "gpu"
+path = "tests/gpu/main.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "icons_screenshot"
+path = "tests/icons_screenshot.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "painted_vehicle_pictures"
+path = "tests/painted_vehicle_pictures.rs"
+
+# counts the renderers alive in process-wide statics: needs a process of its own
+[[test]]
+name = "parallel_devices"
+path = "tests/parallel_devices.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "shadow_screenshot"
+path = "tests/shadow_screenshot.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "skinning"
+path = "tests/skinning.rs"
+
+# tier long, flag look
+[[test]]
+name = "terrain_readability"
+path = "tests/terrain_readability.rs"
+
+# flags cpu and scan-tests
+[[test]]
+name = "test_gpu_options_guard"
+path = "tests/test_gpu_options_guard.rs"
+
+# timing: asserts on .elapsed()
+[[test]]
+name = "texture_cost"
+path = "tests/texture_cost.rs"

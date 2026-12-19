@@ -4479,3 +4479,746 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 ### WP0.9 note (16-12-2026)
 
 * **Dev opt-level 1.** `[profile.dev] opt-level = 1` in the root `Cargo.toml` (debug assertions and overflow checks stay on); `save_economy` 1315 s to 171 s on four cores. No pin moved. CI and local timings are in the PR.
+
+### WP0.10 note (18-12-2026)
+
+* **Test tiers and the test picker.** `scripts/test-tiers.tsv` (278 test targets: 199 fast, 11 long, 68 gpu),
+  `scripts/pick_tests.py` (selects the tests a change can break, prints the SKIPPED rest; `--check` in CI lint),
+  `scripts/cargo-slot.sh` (one target directory per builder slot with an mtime guard). Builders run the picker
+  instead of a full local `cargo test`; CI still runs every test. No test, assertion, golden or pin changed.
+  Gaps: the `long` tier is set by hand from CI logs (not checked offline); `assets/**` changes still select every
+  crate that names `assets`; the slot and picker savings are not measured yet (M2, M4 of the design).
+* **Fix round 1 (sweep of #251).** `--run` starts cargo from Python (quoted `--config` intact on Windows);
+  `content/**`, fixtures and goldens select the targets that read them; the GPU-options guard is `fast` with flags
+  `cpu,scan-tests`; generator `pin` targets follow their generator and `assets/set_vN`; a WARNING when render
+  inputs changed and gpu/look targets are skipped; a `why` column (required for `long`); merge gate in
+  docs/conventions.md.
+
+### WP11.14a: prop definitions and props file (16-12-2026)
+
+* **What was built.** Data only. `sf_data::props` (`PropDefs`, `PropsFile`), `assets/config/prop_defs.ron` (13 kinds), `assets/maps/m1/props_example.ron` (14 props, no mission names it), and the optional `props` field of `MissionDef` (default none, a file name inside the map directory). Rules and every check: `docs/rules/props.md`. Tests: `crates/sf_data/tests/props.rs`.
+* **Not done / gaps.** Nothing in `sf_sim`, `sf_bridge` or `sf_game` reads any of it (WP11.14b onward); no mission references a props file; hit points and percentages are placeholders; no cross-check of a props file against a map's terrain (water, ore) yet.
+
+### WP11.14b: props in the simulation (16-12-2026)
+
+* **What was built.** `sf_sim::props` and `World::with_props`: blocking per cell (`None`/`Vehicles`/`All`, infantry classes from the
+  new `infantry_classes` of `prop_defs.ron`), placement and spawn refused on blocking props, splash damage through a per-cell index
+  with the props' own percentages, the fall at `reap` in 16 directions from the killer (kill-credit order, else an index hash),
+  freed cells with a refreshed route planner, the per-tick `PropReport`, checksum section `p` only with props, save refused with
+  `Unsupported("props")`. `sf_bridge::prop_rules`; the scenario runner loads props when the mission names a file. New pinned
+  scenarios `props_shelling` and `props_order`; `props_perf.rs`. No existing `.expected` or golden moved. Rules:
+  `docs/rules/props.md`.
+* **Gaps.** `sf_game` does not load or draw props; no crushing (11.14c) or saving (11.14d); props are hurt only by splash;
+  formations treat foot and tracked as one family even where a `Vehicles` prop parts them.
+
+### WP11.14c: crushing props (16-12-2026)
+
+* **What was built.** Props can say who crushes them and how: `crush_speed_permille` and `crush_damage` next to `crushable_by` in
+  `prop_defs.ron` (checked in `sf_data`, mapped in `sf_bridge::prop_rules`). In the sim a crushable prop is passable for its classes at a lower
+  speed (`Ground::cost`, so routes weigh it), a unit standing on it takes `crush_damage` per tick off it, and at zero it falls the way the unit faces
+  (killer = the crusher). New pinned scenarios `props_crush` and `props_crush_order` (reversed props file). Rules: `docs/rules/props.md`.
+* **Moved pins (deliberate).** `props_shelling` and `props_order`: the crush rules are in the digest and the tank now drives through the hedge row.
+  Measured: with `crushable_by` removed from a scratch copy of their `prop_defs.ron`, both give the old values back. No golden or earlier scenario pin moved.
+* **Gaps.** No weight classes (class decides); a unit that clips a corner may leave a prop damaged; saving is 11.14d; the game does not load props.
+
+### WP11.14d: saving and loading props (16-12-2026)
+
+* **What was built.** Save format 8: a new last section `p` with, per prop, hit points, fall direction and fall tick (13 bytes a prop); the props'
+  rules digest enters the header's rules digest only in a world with props; restore rebuilds what is derived (the touched list, the occupancy marks through
+  `Props::mark_occupancy`, which `World::with_props` uses too) and refuses states that cannot be (`Corrupt`, seven own cases); a path job saved the tick
+  a prop fell is one epoch behind per fallen prop (`Props::fell_in`). `migrate` got the step 7 -> 8 (empty section `p`) and chains it after 6 -> 7. The
+  four props scenarios now save and restore like every other CI scenario (`NOT_SAVED_YET` and the `Unsupported("props")` exceptions are gone). Rules:
+  `docs/rules/save.md` ("WP11.14d: props"), `docs/rules/props.md`.
+* **Moved pins (deliberate, measured).** The format version word 7 -> 8, the section count 16 -> 17 and the empty section `p`: the pinned save file of `ai_raid`
+  at tick 970 (55,301 bytes, `0x1a3c_ef48_9de9_23fe`) is now 55,306 bytes, `0xe32a_5e8b_0287_658e`. Cause: this build's file with `p` taken off the world, the
+  count 17 -> 16 and the world format 8 -> 7 (world header and the copy in `I`), hashed again, gives the old pin back
+  (`the_v7_pin_comes_back_when_the_props_section_and_the_version_are_taken_off`). No `.expected`, no `golden.rs` constant moved; the rules digest of a world
+  without props did not move (the migrated v6 world equals the v8 world byte for byte, header included).
+* **Not here.** Force fire (Ctrl) is 11.14k, not in this row. The game still does not load, save or draw props. A prop's last `PropReport` is not saved (a restored
+  world starts with an empty one, like the other reports).
+
+### WP11.14i: props drawn (16-12-2026)
+
+* **What was built.** The game loads the props file a mission names (`matchplay::with_props`) and draws the props. Nothing in the snapshot: the sim thread hands over
+  the whole table once (`prop_events::table_of`, again after a replay jump) and then, per tick, one newest event per changed prop in a coalescing queue
+  that drops nothing (`PropQueue`; the effects queue `FxQueue` is capped and drops). `PropBook` draws each prop as the local player last saw it (fog keeps a
+  tree standing until its cell is seen again), the damage stage from `damage.ron`, a fallen prop as what it left along its fall direction, with ids at
+  `1 << 20` and up (outside the entity range) and no icon (`Motion::with_no_icon` in `sf_render`). Looks in `assets/config/prop_looks.ron` (v5 files and boxes;
+  no new asset file). Demo match `props_demo` (55 props). Rules: `docs/rules/props_view.md`.
+* **Measured.** Release build, one laptop-class machine busy with other builders' cargo runs, 4,000 props, mean of 5 alternating runs of the same test
+  `nothing_is_rebuilt_while_nothing_changes_and_the_cost_is_measured`: an idle `PropBook::update` 4 ns; one changed prop 76 us (rebuilds the motion list of all props);
+  the instancer's `update_tick` per sim tick 72 us with the props against 0.5 us without. Debug build of the same: 9.35 ms, 1.12 ms vs 7.6 us. These are relative
+  timings, not an fps claim (PLAN §13: the laptop benchmarks decide).
+* **Mutations (each reverted).** Fog branch no longer keeps what was seen -> `a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again` and
+  `props_in_sight_are_drawn_...`; queue keeps the first instead of the newest event -> `prop_events::tests::a_prop_keeps_its_newest_event_and_nothing_is_dropped`; fall step
+  halved -> `a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell`; icons for props again -> `a_no_icon_motion_is_a_model_and_never_an_icon`;
+  `PROP_SLOT_BASE` inside the entity range -> `props_in_sight_are_drawn_...`.
+* **Pins.** None moved: nothing in `sf_sim`, no `.expected`, no `golden.rs`. The roster's missing-model test now also counts the prop models' warnings.
+* **Gaps.** v5 has no damaged prop models, so a hurt prop looks whole until it falls; the pine uses the broadleaf model; no fall animation, dust or smoke (11.14j); at the
+  strategic (icon) zoom props are not drawn; props are not on the minimap; props on the real maps (11.14g); v6 looks (11.12o). Seen only in the headless renderer
+  (screenshots in `docs/screenshots/wp11.14i/`), not in a game window.
+
+### WP11.14j: fall, dust and smoke for props (16-12-2026)
+
+* **Consolidation first.** #229 (`wp/11.14e-props-in-game`) and #231 (`wp/11.14i-props-drawn`) both made the game load and draw props. Merged `origin/wp/11.14e-props-in-game` with
+  the strategy `ours` (the design of #231 stays: `PropBook`, `prop_events`, `PropQueue`, last-seen under fog, damage stages, `matchplay::with_props`). Kept from #229: the match
+  `assets/matches/m1_props.ron` and the props file `assets/maps/m1/props_m1.ron` (26 props, one of every kind round the human's base), their licence line, the two tests that
+  read them (`crates/sf_game/tests/props_in_game.rs`: loads 26 props with the right kinds and blocking, a save of it restores onto the fresh match; written again against `with_props`),
+  and the shipped-match counts in `crates/sf_data/tests/mission_files.rs` (5 shipped matches, `m1_props` passes the mission check). Dropped as duplicates of #231: `SimSnapshot::props()` and
+  `prop_shown` (the snapshot carries no props in #231), `matchplay::prop_rules` and `with_props(world, Option<PropRules>)` (#231 has `with_props(world, def, defs, assets)`),
+  the placeholder `prop_looks.ron`/`prop_looks.rs`/`roster.rs`/`looks.rs`/`runner.rs` changes (#231's looks and PropBook replace them), #229's rules text and screenshots, and the
+  comment change in `sf_data/src/mission.rs`.
+* **What was built.** A tree or a wall that the local player sees go down is played: the standing model tips about its foot toward the fall direction (trees, fence) or sinks (hedge, walls,
+  houses) for the kind's `ticks`, speeding up, and then lies as what it left; the landing raises dust. A house the local player sees that stands damaged gives off the structure smoke and
+  fire of `damage.ron`; its rubble smokes for a time. All numbers in `assets/config/prop_fx.ron` (checked, pinned). `sf_render` got `Motion::with_fall` / `FallPose` / `posed_matrix` (pose
+  interpolated with alpha, a model that stands uses the old matrix); `PropBook` keeps the fall state, the landings and the smoke sources; `FxPlayer::prop_effects` (`fx/props.rs`) spawns the
+  particles. Rules: `docs/rules/props_view.md`, section "Fall, dust and smoke". Screenshots: `docs/screenshots/wp11.14j/` (`fall_*` are three trees at ticks 2, 9, 15, 21, 27, 31 of the match
+  `props_demo`, fall started at tick 1; `house_before.png` and `house_smoke_t00031.png` a house at the heavy stage with fire and smoke; headless renderer, Windows WARP adapter).
+* **Soft smoke (11.11f) and decals (11.11e) are not in this branch**, so the puffs are the existing particles of `effects.ron` (`dust_puff`, `damage_smoke_structure`, `damage_fire_structure`,
+  `smoke_wreck`); the crater and scorch decals are not done. Splinters, leaves and brick chunks are not done.
+* **Tests.** `sf_render` lib 348 passed; `sf_data` `mission_files` 4 passed; `sf_game` lib 827 passed and 1 failed: `prop_looks::tests::a_broken_prop_looks_file_is_refused`, which replaces
+  multi-line text of the embedded `prop_looks.ron` with `\n` patterns and so fails on a Windows checkout with `core.autocrlf=true` (this working tree has CRLF); the file and the test are #231's and
+  untouched here, CI checks out with LF. `props_view` 17, `props_in_game` 2, `props_screenshot` 3 passed. Not run: `cargo test --workspace` (the brief says CI does the full run).
+* **Pins.** Nothing moved: no change in `sf_sim`, no `.expected`, no `golden.rs`, no `*_defs/` copy. The only counts that moved are the number of shipped match files (4 -> 5, `m1_props`).
+* **Mutations (each reverted).** Ease `p*p` -> `p`: `prop_fx::tests::a_fall_starts_upright_ends_whole_and_speeds_up`. The fall-time limit removed: `a_house_sinks_and_a_fall_that_is_over_is_not_played`
+  and `a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again`. Landings not cleared when taken: `a_tree_seen_falling_tips_over_its_fall_time_then_lies_and_lands_once` and
+  `a_landing_raises_the_dust_of_the_file_through_the_game_s_effect_player`. Smoke without the sight check: `a_house_in_the_fog_does_not_smoke_until_it_is_seen_again`. Tip rotation sign flipped:
+  `instancing::tests::a_posed_matrix_tips_about_the_foot_toward_the_facing_and_sinks`. A tipping tree not turned the way it falls: `a_tree_seen_falling_tips_over_its_fall_time_then_lies_and_lands_once`.
+* **Cost (debug build, a machine busy with other builders' cargo runs, so only an order of magnitude).** While a fall is watched the book makes the motions anew every tick (one pass over all
+  props): test `two_hundred_falling_trees_fit_the_particle_pool` (4,000 props, 200 falling at once) printed: the book update while they fall took 3.6 ms the first tick and 14.5 ms at worst (debug; the pass also makes 4,000 motions). A tick with no fall costs one integer compare (`active`): the idle `update` of 4,000 props measured 40 us in the first version of this WP (it scanned the fall list every tick) and 39 ns after the counter, the same test, same machine, one run each. One changed prop: 3.5 ms (debug, busy machine); the instancer's `update_tick` per sim tick with the props 2.65 ms against 15 us without (mean of 5 alternating runs).
+  200 landings are 1,200 puffs of the 4,096 pool, none dropped. These are not alternating before/after pairs against #231 (it has no fall to compare with; its idle path is unchanged but for the
+  counter compare) and not an fps claim (PLAN section 13: the laptop benchmarks decide).
+* **Gaps.** A fall is only played when the local player sees the prop at the moment it goes down (or within its fall time, from the event tick); the AI and the minimap do not see it. Props are
+  still not drawn in the icon zoom. The tipped tree is the whole standing model (its crown and trunk tip together), so the lying trunk that replaces it is a different, smaller picture; with the
+  v6 models (11.12o) a `top` part could tip alone. A house that is already down when a game is loaded does not smoke (its fall tick is not saved). Not run in a game window: the pictures are the
+  headless renderer's.
+* **11.14k needs a rebase** (force fire, built on #229): `PropBook`, `prop_events` and the snapshot differ from #229's `SimSnapshot::props()`; the prop id of a pick is `prop_view::prop_index_of`.
+
+### WP11.12o: realistic v6 prop models (16-12-2026)
+
+* **What was built.** 40 models `assets/set_v6/neutral_prop_*.glb` for the 13 prop kinds (standing, damaged, heavily damaged, and fallen for the 9 destructible kinds; the pine has its own
+  model), generated by `cargo run -p sf_model_gen -- --set v6 --only props` (`tools/sf_model_gen/src/v6/props/`) from `assets/design/props_v6.ron` (every size, table and colour; checked when
+  it loads, pinned as literals by `tools/sf_model_gen/tests/props_v6.rs`). `prop_looks.ron` names them (new field `natural_size`: the models are in true metres and are not fitted to the
+  footprint, `roster.rs` `prop_fit`). Rules and numbers: `docs/rules/props_v6.md`. This branch merges #230 (`wp/11.12j-heavy-tank-look`, for the `--set v6` stub) and is based on #232.
+* **Look.** Stylised low-poly with baked shade, a first likeness of the concept sheet (outside the repo), not a painting: `docs/screenshots/wp11.12o/models_sheet_render_only.png` (nine models,
+  concept camera); the side-by-side with the concept is outside the repo (`staalfront-render/concept/factions/neutral/side_by_side_props_v6_sheet.png`). In the game (headless renderer, WARP):
+  `props_demo_t00001_base.png` (tick 1: oaks, pines, saplings, a hedge row near the base), `props_shelling_t00001/00120/00240/00600.png` (ticks 1, 120, 240, 600: shelled props fall; at 600
+  fallen pines with splinters, a hedge, rubble, a house, a rock), `fall_*` and `house_*` (the 11.14j scenes with the new models). The m1_props match was not photographed (same code path as props_demo).
+* **Triangles** (level 0 / 1 / 2, measured by the checker): oak 1456 / 414 / 102, pine 1309 / 318 / 138, hedge 1164 / 423 / 50, stone wall 746 / 390 / 24, sandbag wall 1110 / 90 / 48 -> see
+  `BOXES` in `props_v6.rs` for all 40. For comparison set v5 used one broadleaf model of 494 / 114 / 46 for every tree: a v6 tree has 2.6 to 3 times the triangles at every level. 4,000 pines
+  at the same level are 5.2 M / 1.3 M / 0.55 M triangles (v5: 2.0 M / 0.46 M / 0.18 M). That is a real cost and **not measured on a GPU** (the container and CI cannot; the laptop benchmarks M0b/M0c
+  must). The instancer still draws one instance per prop and the picture book does not read the model, so only the triangle load should move (the 4,000-prop cost test was not re-run for numbers here).
+* **Checker.** The role `prop` is decor (budget 1500 / 500 / 150); decor may declare 12 materials instead of 6 (`MAX_MATERIALS_DECOR`), and a prop model declares only the materials it uses
+  (at most 11). All 40 files have no `Fail`; 34 warnings remain (11 `ground`: a small model rests up to 0.3 m off the ground in a coarse level or 0.1 m under it, 23 `lod-size`: the foliage of
+  a coarse level is grown on purpose), pinned by `every_file_passes_the_checker_with_only_the_known_warnings`.
+* **Gaps.** No texture; the fallen oak's root plate is a dark spiky disc, not a root ball; leaves are clumps; the rocks, cliff and tank trap have no damaged models (they cannot be destroyed);
+  no in-game photograph of `m1_props`; the performance cost above is a calculation, not a measurement; the 34 warnings.
+* **Pins.** No move in `sf_sim`, `golden.rs` or `assets/scenarios/*.expected`; no `*_defs/` copy touched. The counts that moved: the `set_v6` pack lists 56 files (16 + 40), `tests/vehicles.rs`
+  and `painted_vehicle_pictures.rs` skip the props, `design_sheets.rs` says `Category::Props` has 40 files, `rules.rs` (decor 12 materials, a wreck still 6).
+
+Round 2 (17-12-2026): the 40 models are now painted with a texture instead of vertex colour, by
+`tools/sf_model_gen/src/v6/props/paint.rs` (own layers, numbers in `assets/design/props_paint_v6.ron`, reusing the vehicle
+painter's charts, rasteriser and GLB writer). Layers: bark grooves and lichen, leaf and needle noise, stone tone, cracks
+and moss, fence grain, sandbag weave and folds, earth, grass, plaster, roof, brick, rust, plus ambient occlusion by rays.
+Foliage clumps get smoothed normals (`crease_cos_permille` 250). Measured: 40 files, 21.05 MB together, images 256 to 1024;
+the oak has 1408/418/122 triangles per level (budget 1500/480/140 in `props_v6.ron`, pinned in `props_v6.rs`). The
+checker has 0 Fail and 32 warnings (6 ground, 26 lod-size), down from 34. Fence: 3 rails on one side. Fallen oak: flat soil
+root plate with thinner strands. Snapped pine: ring of pale torn boards on a taller stump. Gaps, written down: the model
+renderer has no alpha test, so there are no leaf cards and the crowns still read as rounded clumps with visible facets
+close up (the smoothing is only partly visible in the side-by-side); the fallen oak root plate is still a dark disc with
+spikes at the zoom of the side-by-side; the pine tiers do not droop like the concept; the GPU cost of 40 more textures was
+not measured (the container has no GPU timing).
+
+Round 3 (17-12-2026): real foliage with cutout leaf cards. The branch first merges `wp/11.11g-foliage` (PR #238, the
+renderer stack 11.11a-g with cutout materials and wind). The oak, sapling, pine and hedge (16 files) are now leaf cards
+painted by the Rust painter into four cells at the top of each atlas (`v6/props/cards.rs`, `leafpaint.rs`, numbers in
+`props_v6.ron` and the `cards` part of `props_paint_v6.ron`): crossed cards round branch clusters with a dark core in the
+oak's and sapling's crowns, drooping needle-card branches round a dark core cone per pine tier, a dense card shell on the
+hedge; one material `MASK`, cutoff 0.45, `COLOR_0` rgb a baked crown shade and alpha the sway weight (trunk 0, boughs
+partial, leaf tips 1; fallen crowns 0.45 at most). Damaged trees turn 35 / 65 % of their cards dry. The fallen trees keep
+their cards; the fallen oak's root plate is a thin earthen disc with thin hanging root strands; the snapped pine's break,
+splinters and the lying top's end are a new pale wood. Triangles (level 0 / 1 / 2): oak 1180 / 340 / 138, pine
+1089 / 318 / 132, hedge 750 / 335 / 60, sapling 318 / 110 / 40, all in budget. Only the 16 foliage files moved: the other
+24 are byte for byte the round-2 files (git shows no change to them after a fresh run), so their pins in `props_v6.rs` did
+not move. 40 files, 19.6 MB. `sf_asset_check` no longer reads the alpha of a cutout texture as a team mask (without that
+change the 16 files fail `team`); checker: 0 Fail, 33 warnings (6 ground, 27 lod-size).
+Tests: `the_engine_loads_trees_and_hedges_as_cutout_foliage_with_sway` (the engine's own loader), `the_cards_stay_inside_their_cells`,
+`the_card_pictures_have_holes_and_leaf_coloured_transparent_texels`, `the_card_numbers_are_pinned`,
+`a_broken_card_file_is_refused`. Mutations: picture border left opaque -> `the_card_pictures_...` fails; checker reads
+cutout alpha as team mask again -> `every_file_passes_the_checker_...` fails. Pictures: `docs/screenshots/wp11.12o/props_demo_t00001_base_round3.png`
+(tick 1: oaks, pines and saplings with cut-out leaves), `props_shelling_t00001_round3.png`, `props_shelling_t00600_round3.png`
+(tick 600: snapped pines with pale breaks and their lying needle tops, a damaged oak with dry leaves); the side-by-side
+with the concept is outside the repo (`side_by_side_props_v6_round3.png`). Cost, `foliage_cost` with `SF_FOLIAGE_GLB` =
+the real oak (4,000 oaks, all at level 0 since the test instances one mesh; GTX 1650, dev profile opt-level 1, other
+builds may have been running): scene pass, far camera, 1 sample, no shadow: cutout 12.40 / 10.28 ms vs the same model
+opaque 12.43 / 10.26 ms (rounds 0 / 1); 4 samples 8.29 vs 8.25 ms. The cutout adds nothing measurable over opaque, but
+4,000 level-0 oaks cost about 10 to 12 ms (the toy trees of 11.11g: 0.2 to 0.4 ms), so the levels of detail must carry a
+real forest. Most other cells of the run read 0 (timestamps lost under load) and the run ended in a wgpu out-of-memory
+after 29 of 32 cells (the test uploads the model again per cell); not a game measurement. Gaps: the crowns are still
+darker and airier than the concept; leaf pictures are simple lobed ovals and the variants look alike; flat card
+normals; the wind was not seen moving in a game window; no `--bench` with props.
+
+## Phase 11 — WP11.12a Rust texture painter in `sf_model_gen` (15-12-2026)
+
+Status: built, in review. Not in PLAN.md yet (proposed wording is in the PR body). Tools, one new asset folder and tests only; no `sf_sim`, `sf_game`, `sf_render` source, `unit_defs.ron`, `assets/set_v5` file or pin touched.
+
+* **What.** `tools/sf_model_gen/src/paint/` (`charts`, `bvh`, `layers`, `noise`, `out`, `config`) paints a kit model: UV charts per node and direction shared by the three levels, a shelf packer, an own BVH for occlusion rays per texel, paint layers as pure functions of the position on the model, the team colour as the alpha mask of the PNG, PNG and GLB with `TEXCOORD_0`. Numbers in `assets/config/model_paint.ron`. How it works, the measured numbers and the limits: `docs/pipeline/rust_painter.md`.
+* **Proof.** `cargo run -p sf_model_gen -- --painted` writes `assets/source/vehicles_rust/meridian_heavy_tank_painted.glb` (and its atlas PNG): the Meridian heavy tank of set v5 geometry (1,936 / 476 / 132 triangles), 512 px, 30.4 texels/m, 189 charts, 38 % of the image covered, GLB 459,532 bytes, PNG 192,440, about 2.1 s on this PC, 1,398,100 GPU bytes by the engine's counter. `sf_asset_check` passes it with no finding (mask 5.2 % of the visible texels, 22-24 % from above). Pictures against set v5 and the Blender tank: `docs/screenshots/wp11.12a/`.
+* **Tests.** `tools/sf_model_gen/tests/paint.rs` (23 tests: config pinned and range-checked, two runs and the committed file byte-identical and pinned by FNV-1a, no texel outside the charts below alpha 255 checked with the engine loader, same chart in every level, seams agree across charts, quarter-turn invariance and four equally bright sides, each paint layer, literals of the numbers that enter the files), `tools/sf_asset_check/tests/rust_painter.rs`, and the expected list of `source_assets.rs` gained the new file.
+* **Round 2 (16-12-2026, owner's G3 look check: too pale, too light green, too clean).** `model_paint.ron` retuned and the layer code extended: the camouflage has its own `base` (a dull olive khaki) instead of the palette's sand, wider tones; `grade` takes the second paint down; `grime` (warped 4-octave noise, heavier on verticals) and `drip` (streaks below hatch lids) are new; stronger streaks, chips, dust, mud (to 800 mm) and occlusion; the team mask grows 65 mm round a stripe (`team.grow_mm`) and its grey is never shaded below 92 % (`team.light_floor`). One rasteriser bug found and fixed: a chart taller than wide was cut at its width (the two long deck bars lost half their texels: covered texels 99,801 -> 103,251). New proof tank: GLB 489,696 bytes, PNG 222,604; mask 17.7 % of the visible texels, 37.2-38.6 % from above (checker limit 40 %, so the grow could not go wider). Before/after numbers, mutations and pictures: PR #213 and `docs/screenshots/wp11.12a/`.
+* **Gaps.** Procedural only: no rust or dirt photographs (the visible gap at close zoom, see the doc); mask edges are hard; the mask is still paler than set v5's stripes at 45 px (round 2 raised it; see the doc); atlas efficiency is 38 % covered; the inner-face hiding rule is the tank's. Decision gate for the owner: is the Rust paint close enough to the Blender tank to texture the whole set this way (WP11.12b-d)?
+
+## Phase 11 � WP11.12b every vehicle painted, set v6 (16-12-2026)
+
+Status: built, in review (owner batches the review). Not in PLAN.md (proposed wording is in the PR body). Based on WP11.12a (#213); `sf_sim` and every scenario checksum untouched.
+
+* **What.** `cargo run -p sf_model_gen -- --vehicles` paints the 16 vehicles and vessels of set v5 with the Rust painter into `assets/set_v6/` (same file names, same geometry, anchors and parts; a base-colour image each, the team colour as its alpha mask, none on the two neutral models). `model_paint.ron` gained per-faction camouflage and grade and per-kind rules (image side, hidden inner track faces, mask growth), read by `Config::for_model`; the tank-only inner-face rule is now per kind.
+* **In the game.** A new pack `set_v6` in `models.ron`; the 16 vehicle roles of `unit_defs.ron` name `set_v6/` files. Nothing frozen moved: the simulation does not read `model`, no scenario file names set v5, set v5 and its pins are untouched. Look: the round-2 look the owner passed at G3, Meridian unchanged, Veyran steel blue-grey, neutral worn olive.
+* **Numbers.** All 16 pass `sf_asset_check` with no finding inside the 4000 / 1200 / 300 budget; 14 are 512 px, the gunboat and ferry 1024 px; GPU texture bytes 30,758,208 (1.5 % of 2 GB). Loading the 16 files: +80 ms (8.5 to 86 ms, release). Details, the table, pictures (`docs/screenshots/wp11.12b/`) and the bench in `docs/pipeline/rust_painter.md`.
+* **Tests.** `tools/sf_model_gen/tests/vehicles.rs` (11): files equal a fresh run and pinned by length and FNV-1a, checker with no finding, the set v5 geometry and anchors, GPU bytes, per-faction and per-kind config, hidden faces by kind, the pack and the roles. `sf_data` `units.rs` and `sf_asset_check` `source_assets.rs` follow the move.
+* **Gaps.** No extra Company-of-Heroes weathering pass (the approved numbers are kept); Veyran only a little cooler than neutral in the atlas; faint stripes at game size as on the proof tank; infantry, wrecks and structures not painted; the vehicles suite takes about 80 s in the debug profile (the checker and the painting of 16 files).
+
+## Phase 11 — WP11.12g likeness harness and set v6 skeleton (16-12-2026)
+
+Status: built, in review. Not in PLAN.md (proposed wording is in the PR body). Stacked on WP11.12b (#220); no model, `unit_defs.ron` or scenario file changes.
+
+* **What.** `cargo run -p sf_model_gen -- --set v6 --only <vehicles|structures|infantry|props>` (`src/v6/`): vehicles write the same 16 files as `--vehicles` (`--set v6 --only vehicles --check` exits 0 on the committed `assets/set_v6`), the other three are empty stubs. `assets/design/views.ron` (concept camera 800 x 450, game zooms 0.12 and 0.30) and `crates/sf_render/tests/concept_views.rs` (ignored tool plus one ordinary test through the same function). Design sheets `assets/design/sheets/*.ron` for the Meridian and Veyran heavy tank with a measure that reads the ratios, turret, barrel and road-wheel positions off the generated model (`tests/design_sheets.rs`, 7 tests). Decision G-C1 in `docs/art-style.md` section 3. Details: `docs/pipeline/likeness.md`.
+* **Gaps.** The two sheets are the baseline of today's model (5 road wheels), not the concept; roof pitch is not measurable yet; the side-by-side script lives outside the repo.
+
+## Phase 11 - WP11.12h vehicle kit v6 (16-12-2026)
+
+Status: built, in review. Stacked on WP11.12g (#223). Not in PLAN.md. `sf_sim` untouched.
+
+* **What.** A vehicle kit in `tools/sf_model_gen/src/v6/kit/` (running gear, armour plates, stowage; 29 pieces with a per-piece
+  level table), its numbers and the painter layers (rivets, weld beads, track links) in `assets/design/model_paint_vehicle.ron`,
+  and the Meridian and Veyran heavy tanks rebuilt from it (`v6/heavy_tank.rs`) after the concept images: six road wheels a side,
+  dished sprocket, idler, skirt panels, a cast (Meridian) or faceted (Veyran) turret with mantlet, twin cannon with muzzle brakes,
+  stowage, antennas and dish. The design sheets of both tanks were edited from the concept first. Rules and pins:
+  `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3940 / 950 / 110 triangles, Veyran 3886 / 886 / 120 (budget 4000 / 1200 / 300). One of each piece:
+  1652 / 398 / 34. The two `set_v6` heavy-tank files are re-pinned (length and FNV-1a): the cause is the new recipe and the new
+  layers, nothing else (the other 14 files are byte for byte unchanged; `--vehicles` rewrites only these two).
+* **Gaps.** The tank pictures are a first look against the concepts, not the owner's look gate (that is WP11.12j); the colours of
+  stowage are the palette's, not the concept's browns; the tyre tread is in the table but on no tank yet; the vehicle
+  `unit_defs.ron` records still name the set v5 heavy tanks (WP11.12j).
+
+## Phase 11 - WP11.12j heavy-tank look, round 1 (16-12-2026)
+
+Status: built, in review (the owner's look gate). Stacked on WP11.12h (#226). `sf_sim` untouched.
+
+* **What.** The owner looked at the side-by-sides of #226 and asked for the tanks to come closer to the concept: taller hulls
+  with a sloped glacis, a faceted Veyran turret of eight sides, brown stowage (a `stowage` colour per faction in
+  `model_palette.ron`, a seventh material on the heavy tanks only), a barrel of its own for each faction, and larger team
+  panels (turret flanks, wider roof frame and deck panels) inside G-C1. Details and pins: `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3908 / 970 / 110 triangles, Veyran 3786 / 950 / 132 (budget 4000 / 1200 / 300). Sheets: height 48 / 47
+  per cent of the length (was 42 / 41), the rest of the sheet unchanged. The two `set_v6` heavy-tank files are re-pinned; the
+  other 14 files are byte for byte unchanged.
+* **Gaps.** Round 1: the picture is closer, not final (see the known gaps in `docs/rules/vehicle_kit.md`). The rest of the
+  tanks of WP11.12j (light, SPG, harvester) are not started.
+
+### WP11.12j round 2 (16-12-2026)
+
+* **What.** The coordinator's look judgement of the Meridian side-by-side: a turret about 57 per cent of the hull (a six-ring
+  cast dome; Veyran five rings of eight facets), the wheels and track free under a fender lip with skirts only on the upper
+  side, thin worn team stripes (deck, roof, flanks) instead of slabs, a sand Meridian and a light steel Veyran base colour,
+  big rear drums, crates on the turret bustle and the fenders, antennas at the rear. Barrel profiles, stripe layout and the
+  stem looks of the painter are in `model_paint_vehicle.ron`. Details: `docs/rules/vehicle_kit.md`.
+* **Numbers.** Meridian 3978 / 1076 / 132 triangles, Veyran 3928 / 1016 / 154. Sheets: width 60, height 49 / 48. The two
+  `set_v6` heavy-tank files are re-pinned (798,560 and 799,260 bytes); the other 14 are byte for byte unchanged.
+* **Gaps.** See the known gaps in `docs/rules/vehicle_kit.md`.
+### WP11.11a-0 notes: grade preview (15-12-2026)
+
+Status: built, in review. First step of the gritty, desaturated look the owner asked for on 15-12-2026: judge a colour grade on pictures before any engine change.
+
+* `sf_render::grade` (pure, no GPU), `sf_data::grade_look` and `assets/config/grade_look.ron` (presets `neutral`, `bleach`, `overcast`, `dusk`), the dev tool `tools/sf_look_preview` and the contact sheets in `docs/screenshots/wp11.11a-0/` (columns now, bleach, overcast, dusk; the graded pictures; `stats.txt`). Rules: `docs/rules/grade_look.md`.
+* Measured mean HSV saturation of grass pixels, now to bleach / overcast / dusk: 0.679 to 0.446 / 0.358 / 0.388 (`after_m1_zoom_0.3`); after the WP11.11b re-tune of bleach, overcast and dusk the sheets and `stats.txt` were made again (0.679 to 0.577 / 0.554 / 0.513); the other sources are in `stats.txt`.
+* Gaps: the values are start values, nobody has judged them yet; 8-bit lit stills have no HDR headroom, so the in-engine result will differ in the highlights; the HUD is graded too; nothing is drawn in the game yet (that is 11.11a).
+
+### WP11.11a notes: the war grade in the engine (15-12-2026)
+
+Status: built, in review (stacked on WP11.11a-0, PR #211). Details and measured numbers are in the PR body; rules in `docs/rules/grade_look.md`, frame structure in `docs/architecture.md` section 20.
+
+* Scene pass now draws into an `Rgba16Float` HDR target; a full-screen pass (`assets/shaders/post.wgsl`) applies a 33^3 LUT baked from `grade()`, the vignette and the grain; icons, the `sf_ui` hook and egui come after it. `Look::neutral` (`GradeParams::NEUTRAL`) is the renderer default and a plain copy.
+* `grade_look.ron` got `active` (shipped `bleach`) and `grain_hz`; the F1 panel has a "next" grade button and a GPU line (scene, grade, frame); `--grade NAME` for screenshots; debug builds reload the file.
+* Gaps: highlights above 1.0 are clamped before the LUT; a particle flash is now under an icon at strategic zoom; the F1 GPU line needs timestamp queries; one laptop run only for the performance numbers.
+
+### WP11.11b notes: light as data, hemisphere ambient, muted team colour (16-12-2026)
+
+Status: built, in review (stacked on WP11.11a, PR #215). Details and measured numbers are in the PR body; rules in `docs/rules/light_look.md` (new) and `docs/rules/grade_look.md`, frame structure in `docs/architecture.md` section 20.
+
+* `assets/config/light_look.ron` (`sf_data::light_look`): presets `neutral`, `day`, `overcast`, `dusk` with sun direction and colour, sky and ground ambient, world team-colour saturation and value, and the grade each goes with. `scene.wgsl` and `terrain.wgsl` blend the ambient by the up-component of the normal; `scene.wgsl` mutes the player colour. Renderer default and `neutral` are today's light (the 13 older goldens pass untouched). A mission names its light with the optional `MissionDef::light`; `--light NAME`; "next light" in the F1 panel; debug builds reload the file.
+* Readability: with the shipped light, grade and muted team colour every case of `terrain_readability.rs` holds the three limits (0 of 3060 for each of the four presets, no exception list). To get there the numbers of `bleach`, `overcast` and `dusk` in `grade_look.ron` changed (global saturation 0.75/0.65/0.78 to 0.9, bleach 0.4/0.2/0.3 to 0.2, softer greens band) and `grade_bleach_320.png` was re-pinned. The look is milder than the first 11.11a numbers; grass saturation 0.684 neutral, 0.573 day, 0.538 overcast, 0.579 dusk.
+* Gaps: the team colour is muted only by 0.9 saturation and 0.95 value (more fails the stripe limit); team parts still have no baked occlusion, so their shading comes from the sun and the hemisphere only; the margins of the day look (body 12.6 against 12) and of the stripes (30.9 against 30) are thin; the LUT error stays at the 2/255 limit with no margin; shadows are 11.11c.
+
+### WP11.11c notes: sun shadow map (16-12-2026)
+
+Status: built, in review (stacked on WP11.11b, PR #217). Details and measured numbers are in the PR body; rules in `docs/rules/shadow_look.md` (new section), frame structure in `docs/architecture.md` section 20.
+
+* One 2048 depth map from the sun of the light preset, fitted to the camera footprint, side in 16 m steps, centre snapped to whole texels; casters are the static meshes and the rigid and skinned units of the frame (vertex stages of `scene.wgsl`), receivers terrain and every mesh with a 3 x 3 comparison filter. Only the sun is shadowed; the hemisphere ambient stays. Numbers in `light_look.ron` (`shadow_map`, `shadow` per preset; overcast weak and soft). Contact blobs stay at half opacity while the map is on.
+* Renderer default off (the 13 older goldens untouched); the game turns it on; `--shadows off` and the F1 panel switch it. New golden `sun_shadow_256.png`. GPU timer has a fifth stamp; `--bench` and the F1 line show the sun shadow pass.
+* Measured on the GTX 1650 laptop at 1080p (another builder compiling at the start): sun shadow pass 0.12 ms mean (fight) and 0.14 ms (5,000-unit crowd), the scene pass 0.15 ms more for the sampling; frame p99 within run-to-run noise.
+* Gaps: readability in full shadow misses the limits in 5/62/2/10 of 3060 cases (neutral/day/overcast/dusk), pinned as an exception list, not fixed; no terrain self-shadowing; no culling of casters against the light (what the camera culls casts nothing); one map without cascades (texel 0.03 m at zoom 0.15, 0.07 m at 0.3, 0.19 m at 0.5, 0.74 m at 0.75).
+
+### WP11.11d notes: MSAA 4x as a setting (16-12-2026)
+
+Status: built, in review (stacked on WP11.11c). Rules, tests and the measured cost are in `docs/rules/msaa.md`.
+
+* Scene pass at 1 or 4 samples; multisampled colour and depth, resolved into the HDR target before the grade; all scene-pass pipelines are made again on a change; shadow, grade and icon passes stay single-sample. Renderer default 1 (older goldens untouched), game default 4 (`--msaa 1|4`, F1 panel switch). New golden `msaa4_256.png`.
+* GTX 1650, 1080p: scene pass +0.25 to 0.30 ms mean, frame p99 +0.4 to 0.5 ms, VRAM +91.2 MB.
+* Gaps: the 5,000-unit M0 flight and the lavapipe/CI frame time were not measured with 4x; the default lives in `args.rs` (like `--shadows`), not in the saved settings file; mutation checks done for the resolve, skinned, effect and terrain pipelines, not for the cell grid and contact-shadow pipelines; the shader reload in debug builds keeps the sample count but was not tested with 4x.
+
+### WP11.11e notes: ground decals (16-12-2026)
+
+Status: built, in review (stacked on WP11.11d). Rules, tests, numbers and gaps are in `docs/rules/decal_look.md`.
+
+* One instanced decal pass inside the scene pass, after terrain and cell overlay, before contact shadows and units: structure aprons, scorch marks and craters from the fx events the player sees, and vehicle tracks in a capped ring (3,072 pieces; the oldest is overwritten; they fade). Lit and sun-shadowed like terrain, fog and explored alpha applied, pipeline made again with MSAA. All numbers in `assets/config/decal_look.ron`, range-checked and pinned.
+* `sf_sim` is unchanged; no earlier golden moved. New golden `decals_256.png`.
+* Gaps: the decal atlas of PR #216 is not in this branch, so the game draws a placeholder atlas until it merges (the loader reads that PR's files; checked in a scratch copy); the 9-point drape; no saved marks.
+
+### WP11.11f notes: lit soft smoke (16-12-2026)
+
+Status: built, in review (stacked on WP11.11e). Rules, tests, measured cost, screenshots and gaps are in `docs/rules/smoke_look.md`.
+
+* The smoke-class particles of `effects.ron` are drawn as soft puffs of a flipbook in a pass of their own after the scene pass: they read the scene's depth (1 or 4 samples) and fade where they meet the ground or a model, and the sun and sky of the light in force light them (the flipbook's baked normals). One instanced call; the lights (flash, fire, tracer) stay in the scene pass. All numbers in `assets/config/smoke_look.ron`, range-checked and pinned. `--smoke on|off`, benchmark switch `--smoke-full`.
+* `sf_sim` is unchanged; no earlier golden moved (all `sf_render` tests passed unchanged). New golden `smoke_256.png`.
+* Cost on the GTX 1650: the shipped fight bench cannot tell soft from flat; 1,500 big puffs cost +0.57 ms of scene pass mean (+5 ms GPU p99).
+* Gaps: the flipbook of PR #216 is not in this branch (placeholder drawn; the loader reads its `smoke_puff` entry, checked in a scratch copy); puffs are not sorted and draw over glowing effects whatever their distance; depth is read at sample 0 at 4x; the runner wiring has no test of its own.
+
+### WP11.11g notes: cutout foliage and wind (17-12-2026)
+
+Status: built, in review (stacked on WP11.11f). Rules, glb conventions, mutation checks, measured cost and gaps are in `docs/rules/foliage_look.md`.
+
+* glb `alphaMode: MASK` + `alphaCutoff` on textured materials load as cutout parts; `COLOR_0` alpha is the sway weight. A two-sided cutout pipeline (discard, or alpha to coverage at 4 samples) and cutout sun-shadow casters; a zoom-aware wind (`foliage_look.ron`, `Renderer::set_wind`) moves vertices by weight. New goldens `foliage_msaa1_256.png`, `foliage_msaa4_256.png`; no earlier golden moved.
+* Cost (GTX 1650, 4,000 trees, GPU timestamps): about 0.1 ms scene pass over opaque, inside the noise of the runs; `--bench` with trees not possible before props exist.
+* Gaps: zoom-aware haze not done; no real foliage asset; mips thin the leaves at distance; runner wiring untested.
+
+
+### WP11.12i notes: architecture and prop kit v6 (17-12-2026)
+
+Status: built, in review (stacked on WP11.12o, PR #234). Rules, piece table with triangles, mutation checks and gaps are in `docs/rules/arch_kit.md`.
+
+* `tools/sf_model_gen/src/v6/kit/{architecture,props}.rs`: 20 pieces (roofs with holes, chimney, dormer, walls with openings, barn doors, timber frame, sandbag run, camo net, tent, tarp, wire posts, crate/pallet/drum piles, floodlight pole, lattice mast, telegraph pole), all inside the decor budget; the assembled test house is 5394 / 1790 / 364 triangles. Seven painter layers (`arch_paint.rs`), numbers in `assets/design/model_paint_arch.ron`, range-checked on load.
+* Nothing shipped changed: the 40 prop files of WP11.12o and the vehicles are byte for byte as before (`props_v6.rs`, `paint.rs`, `vehicle_kit.rs` pass unchanged). `sf_sim` untouched.
+* Gaps: no cutout piece (opaque net and canvas, no barbs), no damage states for walls, the test house is a demonstration; see the rules file.
+### WP11.14k: force fire on props with ctrl (16-12-2026)
+* **What was built.** Sim: orders `AttackGround(point)` (tag 9) and `AttackProp { index, at, edge }` (tag 10); a shot at a point (instant weapons go off there, projectiles fly there
+  with a point target, turrets turn to it); a shot aimed at a point that goes off there hurts the standing prop under it even without a splash; the world fills the aim of a prop
+  order from the prop and refuses an unhurtable or missing one; the order ends when the prop fell; save/restore of both orders. Game: action `OrderForceFire` (ctrl, held, shared with
+  `GroupAssign`), cursors `ForceFire` and `ForceFireProp` (two new PNGs), `Hover::look_up_prop`, `PropBook::prop_at`. Headless: `OrderAttackGround`, `OrderAttackProp`, `ExactOrder`
+  variants. New pinned scenario `props_force_fire` (also through the save runs). Rules: `docs/rules/props.md` ("Force fire"), `orders.md`, `cursor.md`.
+* **Pins.** Every earlier `.expected`, `golden.rs` constant and save pin is unchanged (`props_shelling`, `props_order`, `props_crush*` re-run in this branch). New: `props_force_fire`.
+  Deliberately changed test, not a pin: the save corruption case "a straight shell with a point target" is removed (a point target is now legal for every projectile kind).
+* **Gaps.** No friendly-fire warning; the AI never force fires; a point shot has no direct victim, so a weapon without a splash does not hurt units under the point; no sound or
+  effect for the prop being hit beyond the existing shot and impact events (WP11.14j).
+## Phase 11 - WP11.12j2 light tank, siege artillery and harvester rebuilt (17-12-2026)
+Status: built, in review. Stacked on WP11.12j (#230, the heavy tank look). `sf_sim` untouched.
+* **What.** The other three tracked vehicles of WP11.12j, both factions, from the vehicle kit with the look the heavy tank
+  set (sand and light steel, free road wheels under a fender lip, brown stowage, thin worn team stripes): light tank,
+  siege artillery, harvester (`tools/sf_model_gen/src/v6/tracked.rs`). Gear sizes, barrel profiles and stripe layouts are in
+  `model_paint_vehicle.ron` (`units`), six design sheets, painter looks for the six stems. Details and pins:
+  `docs/rules/vehicle_kit.md`, pictures `docs/screenshots/wp11.12j2/`.
+* **Numbers.** Triangles 3174 / 882 / 98 and 3062 / 814 / 122 (light tanks), 3284 / 976 / 206 and 3206 / 886 / 182
+  (artillery), 2608 / 842 / 128 and 2576 / 810 / 140 (harvesters), budget 4000 / 1200 / 300. Team share 0.211 to 0.234.
+  Six `set_v6` files are re-pinned (cause: the new recipes, measured by `--set v6 --only vehicles`, which rewrote exactly
+  these six files; the other 10 files, the heavy tanks included, are byte for byte unchanged).
+* **Gaps.** The Meridian harvester of the concept is a wheeled half-track truck; here it is tracked (WP11.12k). The sheets are
+  estimates from three-quarter pictures. Other gaps in `docs/rules/vehicle_kit.md`.
+- WP11.12j2 round 2 (17-12-2026): thinner team stripes (350 mm), bigger cast-dome light-tank turret with bustle stowage and glacis, siege artillery with raised mount, side shields, recoil cylinders, muzzle brake and toothed spade, Meridian harvester as a half-track truck with the kit's tyre tread, tinted glass windows, detail on all six. Gap: the 20 / 25 per cent mask windows keep the stripes dense.
+
+## Phase 11 - WP11.12k wheeled vehicles and vessels rebuilt (17-12-2026)
+
+Status: built, in review. Stacked on WP11.12j2 (#237). `sf_sim` untouched.
+
+* **What.** The six wheeled vehicles (light transport, amphibious transport, both repair trucks, Veyran transport truck,
+  neutral supply truck) and the two vessels (Veyran gunboat, neutral ferry) from the vehicle kit, with the look of the tanks
+  (`tools/sf_model_gen/src/v6/wheeled.rs`, `vessels.rs`; numbers in `model_paint_vehicle.ron` `hulls`; eight design sheets).
+  Details, pins and gaps: `docs/rules/vehicle_kit.md`, pictures `docs/screenshots/wp11.12k/`.
+* **Numbers.** Triangles (levels 0 / 1 / 2): 3320 / 824 / 264, 3544 / 784 / 150, 3464 / 774 / 274, 3444 / 754 / 286,
+  3538 / 890 / 216, 2640 / 568 / 180, 2462 / 574 / 96, 2356 / 576 / 260, budget 4000 / 1200 / 300. Team share at level 0
+  0.143, 0.155, 0.118, 0.114, 0.150 and 0.112 (gunboat); none on the neutral models. Eight `set_v6` files re-pinned; the other
+  eight files are unchanged.
+* **Round 2.** Light transport rebuilt as the concept's armoured APC, gunboat with a raked bow, forecastle sheer, flared
+  deckhouse, bridge and aft gun on the house; rounded hood crowns on the repair and supply trucks, a faceted narrow hood on
+  the transport truck. Triangles now 3116 / 646 / 248 (light transport), 3510 / 796 / 284 and 3456 / 766 / 286 (repair
+  trucks), 3550 / 902 / 216 (transport truck), 2686 / 590 / 190 (supply truck), 2332 / 654 / 152 (gunboat); team share
+  0.102 (light transport), 0.107 and 0.104 (repair trucks), 0.134 (transport truck), 0.110 (gunboat). The heavy tanks pass
+  the checker since the WP11.12j2 fix round (merged in).
+* **G-C1 on the painted mask (fix round 17-12-2026).** `tests/vehicles.rs` now holds every masked kit vehicle's shipped
+  team mask to 10-18 % of the top-down view of LOD0. Before: amphibious transport 24.2 %, transport truck 20.9 %, gunboat
+  9.8 %. Now 17.4 % (one roof and two hold stripes fewer), 16.6 % (one box stripe fewer) and 11.0 % (a deck stripe
+  `(-8100, -7800)` more); the others 14.0 to 17.1 %. Triangles of those three now 3514 / 774 / 150, 3540 / 892 / 216 and
+  2342 / 654 / 152; three `set_v6` files re-pinned for it.
+* **Gaps.** See `docs/rules/vehicle_kit.md`: amphibious transport and ferry not reworked in round 2; the gunboat still
+  long and low.
+### WP11.12f note (16-12-2026)
+* **`tools/sf_fx_gen` (WP11.12f, branch `wp/11.12f-fx-gen`).** A generator for the effect textures later engine packages need, written to `assets/fx`: a ground decal atlas (3 aprons, 3 scorch marks, 5 craters, a tiling track strip; 1024 x 1024 RGBA8 sRGB, straight alpha, colour bled into the transparent texels), three smoke flipbooks (smoke puff, ground dust, explosion burst; 8 x 8 frames, RGB = baked normal, A = density) and `fx_manifest.ron` (names, rectangles, world sizes in mm, frame grids). All numbers are in `assets/config/fx_gen.ron`. Own integer noise, no floats; every output pinned by length and FNV-1a, 20 tests in `tools/sf_fx_gen/tests/fx.rs`. How to run, channel layout and what WP11.11e / 11.11f must do: `docs/pipeline/fx_gen.md`. Nothing in the game loads the files yet and no existing pin moved. Gaps: judged on contact sheets only (`docs/screenshots/wp11.12f`), not in the engine; value-noise clouds are soft blobs; the PNG pins depend on the `png` encoder version.
+### WP11.12l-0: the state harness of the v6 player structures (17-12-2026)
+* **What.** `tools/sf_model_gen/src/v6/structures/`: a structure is a recipe (level, wear 0/1/2, bare) returning body,
+  team candidates, `fx_`/`light_` anchors and scars; the harness derives finished, foundation (slab or earthwork),
+  scaffolding, damaged, heavily damaged and the ruin (API only); cut walls are capped; soot is painted per texel into
+  the state's own triangles; the finished model and its four states are painted into one shared image (props painter,
+  with a new `team` surface that paints the team mask, a texel shade hook and ambient occlusion per file). Numbers in `assets/design/structures_v6.ron`, rules in `docs/rules/structures_v6.md`.
+* **Tested** on a probe house (`probe.rs`, not part of the set) by `tools/sf_model_gen/tests/structures_v6.rs`: team
+  share in 100-300 per mille for every state and level, no team panel over 1200 mm, no state richer than the finished
+  model, footprint kept, cut and cap heights, lights, soot, shared image byte-identical twice, engine loader and asset
+  checker (warnings only, pinned). Pictures: `docs/screenshots/wp11.12l-0/`.
+* **Gaps.** No structure of the set yet (`files()` empty, 11.12l-2..4); whether the engine shares five identical
+  embedded images is not measured; the checker's texel mask share is per file on the shared image.
+
+### WP11.12l-2: the Meridian construction center (17-12-2026)
+* **What.** First real player structure on the l0/l1 harness: `v6/structures/construction_center.rs` and the reusable
+  pieces `pieces.rs` (gantry, mast, dish, tank, machine); five files in `assets/set_v6/` named by `unit_defs.ron` and
+  `models.ron`. Harness: `Built.roof_level/volumes/ground`, AO by the geometry all sharing files have, charts apart for
+  coincident triangles and per owner. Rules, measured numbers and gaps: `docs/rules/structures_v6.md`. Tests:
+  `tools/sf_model_gen/tests/structures_center.rs`, `crates/sf_render/tests/structure_upload.rs`.
+* Five states upload one 2048 image (measured). 22.3 MB of glb. Look gaps are listed in the rules file, not closed.
+* Look round: muted team colour (band 50-150, aim 90; banner, roof tarps, awning bay, thin edge lines; foundation one
+  marker), jagged heavy break inside the shells only (yard uncut), porch, bricks, sandbags, missing tiles, awning,
+  worn earth edges, generator and tank detail, equal ground extent of the five files. 23.1 MB of glb.
+
+### WP11.12l-1: cloth pieces, canvas folds, concrete and plate layers (17-12-2026)
+* **What.** `v6/structures/cloth.rs`: `spans`, `draped_stack`, `canvas_hut`, `flap`; painter: `canvas.fold_*`, new layers
+  `concrete` and `plate`; Veyran materials; soot reach/char re-tuned; the sweep defects of l0 (A2, A3, A4). Rules:
+  `docs/rules/structures_v6.md`. Tests: `tools/sf_model_gen/tests/structures_cloth.rs`, `structures_v6.rs`.
+
+### WP11.11h notes: normal maps, roughness and metal (17-12-2026)
+Status: built, in review (stacked on WP11.11g). Rules, the glb convention, mutations, measured cost and gaps are in `docs/rules/surface_look.md`.
+* A model may carry a detail image (`normalTexture` named `sf_detail*`, RGBA: normal x y, roughness, metal); the scene shader shades it with Lambert times (1 - metal), GGX sun specular and a hemisphere specular, a derivative tangent frame, specular AA and Toksvig mips. `Globals` grew by `eye`, `surface`, `surface2` in all 8 shader copies (a test lists them). A model without the image draws bit for bit as before; no earlier golden moved.
+* `--surface on|off`; numbers in `assets/config/surface_look.ron`.
+* Painter (separate PR on #237): `paint_named_with_detail` and a test asset on the v6 heavy tank; shipped `set_v6` files unchanged.
+* Cost: scene pass about 0.004 to 0.007 ms (under 1 %) more, 3 alternating runs each on a flight that barely shows detail pixels; worst case not measured. VRAM equals the base image per detail model.
+* Gaps: no cutout or team-material detail; the generators do not write the image yet; dusk sun clips in the LUT.
+
+
+### WP11.11o notes: vehicle part animation (17-12-2026)
+Status: built, in review (stacked on WP11.11h). Rules, the glb convention (`docs/rules/gear_data.md`), mutations, measured cost and gaps are in `docs/rules/vehicle_look.md` (section "Running gear").
+* A model may carry per-vertex gear data (`TEXCOORD_1..3`: axle, rate, wrap, kind spin/slide/scroll, channel left/right/aux). A separate vertex stage (`vs_gear`, gear pipeline and sun-shadow caster) spins wheels, sprockets and idlers, slides and wraps track shoes, scrolls the band texture and spins an aux roller; the per-unit phases ride in the unused bottom row of the instance matrix. A model without gear data draws bit for bit as before. The presentation (`gear_book.rs`) derives the phases from unit motion (including the sides running opposite in a turn on the spot) and the aux roller from `HarvestStage::Mining`; `sf_sim` is untouched.
+* `--gear on|off`, `--gear-trial` (dev look entry: roles of `gear_trial.ron` drawn with the test tank and truck of `assets/testpack_gear/`, written by `cargo run -p sf_render --example gear_probe`); numbers in the `gear` section of `vehicle_look.ron`. New golden `gear_256.png`; no earlier golden moved.
+* Cost: the bench view holds few vehicles; gear on vs off differed by 0.001 ms in the scene pass (inside the spread); VRAM 24 B per gear vertex (tank 80 KB). Not a worst-case measurement.
+* Gaps: no shipped model carries gear data yet (the v6 generator does not write it; another work package edits those files); frames that skip sim ticks lose phase; no shoe arcs; no still-frame proof of recoil beyond WP11.8b's tests.
+
+
+### WP11.11i notes: screen-space ambient occlusion (17-12-2026)
+Status: built, in review (stacked on WP11.11o). Rules, pass layout, mutations, measured cost and gaps are in `docs/rules/ao_look.md`.
+* Half-resolution SSAO from the resolved scene depth (linear depth, 8 spiral taps with noise, depth-aware blur, bilateral upsample composite onto the HDR scene), radius in world metres, faded out where the radius is a few pixels and skipped (no passes, depth not stored) from zoom about 0.76; MSAA 1 and 4.
+* `--ao on|off` (default on), `--ao-debug`; numbers in `assets/config/ao_look.ron`. Off is the old picture bit for bit (test).
+* Cost (GTX 1650, 1600x900, fight bench, 3 alternating runs): ao pass mean about 0.55 ms, p99 about 1.0 ms, inside 0.9 / 1.2 ms; VRAM 2.16 MB half resolution.
+* Readability (11.11b): the tests are unchanged and the new mean-dimming test keeps the three limits down to a uniform factor 0.8; the measured mean over a unit and its ring is 0.97-0.98.
+* Gaps: `sun_relief` of the plan dropped; effects in the scene pass are dimmed too; the effect is subtle in the shipped scene; see the rules doc.
+
+### WP11.12r part r1: generated terrain splat tiles and the rut normal (18-12-2026)
+
+* **New tool `tools/sf_terrain_gen`** (lib + bin, the `sf_fx_gen` pattern, its noise and PNG writer): five
+  tileable splat sets in `assets/terrain/splat/` (`grass_green`, `grass_dry`, `earth_cracked`, `mud`,
+  `stone_pebbles`; 512 px per 4 m; albedo sRGB with the height in alpha, normal/roughness linear) and
+  `splat_manifest.ron`. Config `assets/config/terrain_gen.ron`. No photos or downloads; the CC0 photo tiles
+  stay as they are. Packing: `assets/terrain/splat/README.md`; tool: `docs/pipeline/terrain_gen.md`.
+* **Rut normal** in `sf_fx_gen`: `assets/fx/ground_decals_nrm.png`, the decal atlas's layout with relief on the
+  craters and the track strip; `fx_manifest.ron` gains `normal_file`. The colour atlas and the flipbooks keep
+  their bytes (pins unchanged); the manifest pin moved for the new line only.
+* **Not drawn yet**: 11.11j1 (splat) and 11.11j3 (decal normals) will read the files. 18 tests in
+  `tools/sf_terrain_gen/tests/terrain.rs`, 5 new in `tools/sf_fx_gen/tests/fx.rs`; contact sheets in
+  `docs/screenshots/wp11.12r/`.
+* **Fix round 1 (18-12-2026, outcome check of PR #268).** Merged `join/look-v2` (one conflict,
+  `scripts/test-tiers.tsv`). Stone now reads as pebbles at 32 px/m (three pebble sizes of 110/70/45 mm cells,
+  three tints, contact rings, flat tops, relief 25 mm); mud has flat glossy puddles with a crisp shore between
+  clods and no baked rut; earth's plaid gone (plate shade halved, patches 10 % / 0.5 m). New tests: detail at
+  the start zoom (linear-light mips), no needle normals, mud puddles and clods, no tile-sized blotch, exact
+  per-tile repeat of every field, the linear-light check mix and `far_mean` in the manifest (`mix_pct` is a
+  check value only, decision 18-12-2026), track bars and the track normal's wrap (`sf_fx_gen`), the fx GPU
+  cost bounded per term. README: decode and axis conventions for j1 and j3. Grass and fx pins unchanged.
+* **Part r2: tuft atlas** (same branch): `assets/terrain/tufts/tufts.png` (1024 x 512, 8 cells: 3 green,
+  2 dry, 1 mixed, 2 stone clusters) and `tufts_manifest.ron`, tinted from the generated tiles; 13 tests in
+  `tools/sf_terrain_gen/tests/tufts.rs`; sheets `tufts_atlas_sheet.png`, `tufts_cards_sheet.png`.
+
+## Phase 11 - WP11.12p collision bodies of the v6 vehicles (17-12-2026)
+
+Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by the join merge b832bf94 (J3, note below). PR #244 itself is still open (base WP11.12k, #239; 18-12-2026).
+
+* **Cause.** The collision body is a disc; it was the `size` of the role, and the v6 hulls are longer than wide, so two
+  touching discs left the hull corners inside each other (settled crowds of 12, hull boxes oriented by facing: deepest overlap
+  1.1 to 2.4 m for every land vehicle).
+* **Round 1** raised `size` itself. Review sweep: `size` also sets weapon reach, the hit radius of projectiles, splash,
+  visibility, the guard leash, formation and arrival spacing, the mass (`size` rounded up: the harvester went from 2 to 3), the
+  wreck class and the unit-table digest. That moved balance (`repair_rate` 3 to 4 tanks, `tournament_decided`) beyond the bodies.
+* **Round 2: a collision body apart from the size.** `unit_defs.ron` gets an optional `body` (diameter in cells, above 0 and at
+  most 16, not on structures; `sf_data` checks it, `SimUnitDef::body` is `body` or `size`). The `size` values are back at their
+  numbers of before. `sf_sim::UnitTable::with_bodies` gives kinds a body (`sf_bridge::unit_table` passes those whose body is not
+  the size). The body is used by: the crowd pass (radius and whether a body is small, `crowd.rs` `shapes_of`, so also
+  `World::collision_radius_of`), and the slot spacing of formations (`formation.rs`) and of arrival slots and their spread disc
+  (`path.rs`), because slots spaced for the smaller size put the larger bodies on top of each other. Everything else stays with
+  `size`: reach, hits, splash, sight, guard leash, mass, wrecks, selection, the unit-table digest. The bodies are hashed in the
+  rules hash of a save only when some kind has one (`UnitTable::body_digest`, zero otherwise), so a save made before this PR
+  with the shipped table is refused as made under other rules; worlds without bodies hash as before.
+* **Values** (`body`, cells): light tank 1.6, heavy tank 2.0, siege artillery 1.9, harvester 2.2, repair and supply truck 1.7,
+  transport truck 1.8, light transport 1.7, amphibious transport 2.0. The vessels have none (a disc cannot cover a boat; gap).
+* **Sandbox lanes.** With the wider bodies a Meridian repair truck of `formation_base` stuck for good in the Veyran base, in
+  the 1.5-cell lane between a Veyran power plant and an idle Veyran light tank (0.85 + 0.8 = 1.65 needed; an idle unit of
+  another side does not give way). In a world without weapons `sandbox::schedule` now keeps every unit `unit_lattice - 1` cells
+  from every structure (`unit_lattice`: the widest body of the sandbox's mobile roles rounded up, at least 2; now 3). In a world
+  with weapons it stays one cell: with two a Meridian howitzer came into reach of a neutral technician (seed 1, tick 27).
+* **Tests.** `crates/sf_game/tests/vehicle_body_sizes.rs` (size and body as literals, the body disc covers the hull measured from
+  the glb files, a settled crowd of 12 per kind with no hull boxes overlapping by more than 0.25 m, wreck classes from the size),
+  `sf_sim` `units::tests::a_body_defaults_to_the_size_and_is_checked`,
+  `crowd::tests::a_body_of_its_own_sets_the_radius_and_the_mass_stays_with_the_size`, `sf_data`
+  `a_collision_body_is_checked_and_defaults_to_the_size`, `sandbox::tests::units_leave_a_lane_for_the_widest_body_beside_every_structure`.
+* **Pins back at their old values** (the revert of `size`): `sf_data/tests/units.rs`, `wrecks.ron`, `wreck_looks.rs`,
+  `selection_screenshot`, the first `bench_scene` FIGHT checkpoint, `trigger_missions`, `units`, `weapons_reload`.
+  **Re-pinned, each measured** (with the `body` values taken out of `unit_defs.ron` every old value returns, all files):
+  `tournament_decided` (1,224 to 1,275 and 2,885 to 2,875); `repair_rate` (kill ticks for 2 to 12 tanks 20,451 / 2,051 / 1,131 /
+  806 / 607 / 411 / 251 to 20,410 / 20,451 / 1,971 / 1,091 / 771 / 611 / 364: the wider bodies let fewer light tanks stand in reach
+  of the centre, so three no longer take it down early, the threshold moves from 3 to 4 tanks as in round 1); `crowd_perf` (contact
+  floor 100 to 50, 96 measured, 146 without bodies); `ai_march` (launch and exit spreads, legs; the staging rules no longer show a
+  benefit: exit spread on 1 to 9, off 0 to 2, a gap); `bench_scene` FIGHT checkpoints 200 to 1500 (last `0x85a8c4745daa6b01`); `ai_in_game`
+  goal list 11,737 to 12,097 (bound 12,000 to 12,200), old list 20,297 to 20,457, army timing (last build 12,537, first unit
+  4,627, first wave 10,477, win 13,177), opening (barracks 3,017, floor 10,094, credits; the run is 13,400 ticks now so the win
+  is in it); `formation_base` (below).
+* **formation_base** (members near %, all near when not loose %, worst cells, farthest from goal; bodies of before / round 1 /
+  round 2): (56, 44) 89/61/4.4/2.2, 85/0/7.9/3.1, 89/7/6.1/2.6; (90, 44) 65/11/26.0/2.9, 61/8/22.7/3.5, 35/3/21.3/3.2;
+  (90, 10) 57/72/8.4/2.6, 63/10/24.0/30.5, 49/21/24.7/3.0; (100, 40) 64/7/29.1/3.0, 67/20/21.1/41.8, 41/45/16.9/3.4. Leader pace
+  1.03 / 1.51 / 1.37 (bound 1.15 to 1.40). Every unit ends within 6 cells again; the shape is not restored and the pace bound is
+  wider (gap). The march to (56, 44) is not loose any more, so the loose-pace check skips it. Body-spaced slots without the lane
+  fix: 68/21/9/37 % all near, but two units stuck (33.9 and 42 cells); with size-spaced slots and no lane fix 45/7/0/99 % and
+  three stuck.
+* **Gaps.** The vessels; the formation shape in a base; the AI economy 360 ticks slower in `m1_ai`; the screenshots in
+  `docs/screenshots/wp11.12p/` were taken in round 1 (bodies as now, but `size` and reach then grown too).
+* **Round 3 (17-12-2026).** The body spaces the formation lattice and the arrival slots too (comments corrected), pinned in
+  `crates/sf_sim/src/path/body_tests.rs` with the disc of a group and the rules digest. The per-tick checksum does not hash the
+  bodies (documented; they show through the positions), the save and replay rules digest does. The sandbox without weapons puts
+  its units on the lattice of the widest body (3 cells) and no unit within `step - 1` cells of another of any side:
+  `formation_base` members near 97/53/51/73 %, leader pace 0.90/1.15/1.10/1.00 (bound back to 1.20). `ai_screenshot`'s third
+  picture at 12,900 (wave leaves 10,477, won 13,177). `damage_screenshot`: the Veyran defence tower beside the Veyran plant is
+  hurt by the Meridian tanks and smokes at its own anchors (10 puffs after the plant died); the test allows puffs while another
+  structure is damaged. **Open regressions:** a demolition team gets to 1.32 cells of a harvester (body 2.2) and its satchel
+  reaches 1.25 (0.5 to the `size` edge), so it can no longer hurt a harvester (pinned in `vehicle_body_sizes.rs`; the heavy tank,
+  1.22, is still reached). Smallest fix proposed: measure a weapon's reach to the edge of the body when the body is wider than
+  the size. With wide bodies the WP9.2a-2 staging rules give a worse exit spread than with them off (`ai_march.rs`). The repair
+  truck's `repair_radius` is read by nothing in the sim, so there is no field repair to test. Owner decision (Tijmen,
+  17-12-2026): the `m1_ai` goal-list bound of 12,200 is accepted (measured 12,097).
+* **Round 4 (17-12-2026).** **Contact rule** (decision of the orchestrator after the sweep): a weapon also reaches a target
+  whose collision body touches the shooter's (`weapons::reach_to`, used at the arrival of an attack or chase, the fire check
+  and target choice; the minimum range is unchanged). The demolition team rests 1.32 cells from a harvester, the contact
+  distance is 1.35, so its satchel charge hurts a harvester again (`vehicle_body_sizes.rs`); of the shipped weapons only the
+  satchel against the harvester is changed by it. **Queue spots spaced by the body:** the step between rows and a side gap
+  other than 0 are at least the widest harvester body rounded up (3 with 2.2; `harvest.ron` says 2). On the step of 2 a granted
+  harvester took 270 ticks to get past the one queued at the next spot and a leaving one pushed a queued one 0.4 cells off the
+  approach (`harvest_screenshot` was red on CI). With the old rule (`queue_gap: 0`) the queue gets two long, not three, over 9000
+  ticks; the test waits for two there. `damage_screenshot` counts anchor puffs for the dead plant alone
+  (`FxPlayer::anchor_puffs_of`), so the check runs in both passes. `save_sim_thread`: with the bodies the harvester dies on
+  tick 1122 instead of 1121, a tick on which the plant's repair is not waiting for money; the test now starts the tank on the
+  first of a few ticks that gives a save with every report. The `replay_tests`/`save_tests` race on one scratch folder is gone.
+
+### Join J3 note (17-12-2026, `join/look-v2`)
+
+* **`vehicle_trial_look`**: the textured names are split on `neutral_prop_` as in `anim_tests.rs`; the 40 prop
+  names are checked against the model files of `prop_looks.ron` (no third copy of the list).
+* **`terrain_readability`**: `body()` now samples the base-colour texture (nine fixed barycentric points per
+  triangle, nearest texel, team-mask texels left out and the face weighted by its non-team share). From WP11.12b
+  until this fix the test measured the 14 painted v6 vehicles and vessels as white; the old pins were measured on
+  set v5. New guard `every_measured_model_is_measured_by_its_paint` (mutation: dropping the texture factor fails it).
+* **Open, owner decision**: measured with the texture, the painted Meridian vehicles miss the 12 dE body limit on
+  the generated `bridge` ground outside shadow: plain `day` 12 cases (11.29 to 11.99), plain `overcast` 7 cases
+  (11.22 to 11.96), `day` with AO 0.85 35 cases (10.74 to 11.92). Nothing is re-pinned and no limit is changed;
+  the three graded tests (`every_shipped_light_with_its_grade_keeps_the_three_limits`, the AO test and the shadow
+  list) stay red until paint, light or limit is decided.
+* **Merge of WP11.12p (#244)**: conflict only in this file. Semantic conflict: `in_reach` takes the contact term
+  now; `can_fire_at` (force fire on ground and props) passes zero, the same reach as the arrival of those orders.
+  No pin moved (sf_sim and sf_headless all green).
+* **Bisecting:** the merge commit b832bf94 itself does not compile: `can_fire_at` in `crates/sf_sim/src/weapons.rs`
+  still calls `in_reach` with three arguments, the merged #244 gave it a fourth (the contact). The next commit
+  7da8660f adds `Fx::ZERO` there; skip b832bf94 in a `git bisect` (`git bisect skip b832bf94`).
+
+### Join J3b/J3c note (17-12-2026, `join/look-v2`)
+
+* **J3b**: the generated bridge deck in 3D is (88, 40, 30), its minimap stays (70, 34, 26); the Meridian bridge
+  cases are gone (`docs/rules/terrain.md`). Left red after J3b: the AO test, on one case (gunboat on water).
+* **J3c**: only the Veyran gunboat's camo base moved, (150, 162, 176) -> (158, 162, 170); smallest gunboat body
+  dE on water now 12.71 (overcast at AO 0.85), every gunboat case >= 12.5. Pins moved for this alone: the gunboat
+  file pin in `tools/sf_model_gen/tests/vehicles.rs`, its look in `wheeled.rs`, and the shadow exception list
+  (water lines only; `docs/rules/shadow_look.md` counts now 4/88/6/28). Every other set v6 file is byte-equal.
+  The AO test collects every failing case (per unit and ground) before it asserts. All three graded tests green.
+* **Team share band (`wheeled.rs`)**: J3 had lowered the LOD0 lower bound 0.10 -> 0.08 with no cause written.
+  Measured in J3c: the wheeled and vessel shares are 0.101 to 0.123 (gunboat 0.123), so the bound is back at 0.10.
+* **Sweep fixes**: `build_tiles.py` grades a photo tile onto the look's `minimap` override when there is one (the
+  bridge photo stays on (70, 34, 26)); duplicate rows and notes from conflict resolutions removed; the force-fire
+  reach (range plus edge, no contact term) is written in `weapons.md` and on `reach_to`; a `GearBook` test pins
+  that the published phase carries the new unit's generation on a reused slot.
+
+### WP11.11k notes: distance haze (18-12-2026)
+Status: built, in review (stacked on join/look-v2, after WP11.11i). Rules, pass layout, pins, mutations and measured margins are in `docs/rules/haze_look.md`.
+* One composite-pass haze (`fs_both` with the occlusion, `fs_haze_only` where the occlusion is not recorded), world position rebuilt from depth; per-puff haze in `smoke.wgsl`; the explored map of the haze is its own copy so the shroud stays bit for bit. `--haze on|off` (default on); off is the old picture bit for bit (test).
+* Numbers in `assets/config/haze_look.ron`; colours per light preset in `light_look.ron` (`haze`). Distances are in focus distances, so every zoom looks the same.
+* Readability limits left almost no room: the shipped haze is 0.019 at the worst place a unit can stand (top corner, nearest zoom), and 0 to 2 % on the screen at the game's pitches. The haze is a real effect only at lower cameras, the horizon and far map edges. Smallest body dE with it: see the rules doc; under the occlusion's floor of 0.85 the day and overcast lights are already under 12 (11.1 to 11.7), reported only.
+* Gaps: nearly invisible at game pitch by design; bloom not hazed; `sky_amount` shipped 0; depth sample 0 under MSAA; swapping the near and far layer is not detectable (the two layers combine symmetrically).
+
+### WP11.11l notes: bloom (18-12-2026)
+Status: built, in review (stacked on WP11.11k). Rules, pins, readability numbers and gaps are in `docs/rules/bloom_look.md`.
+* Emissive target (quarter size) fed by glow-class instances only, depth-tested by hand, blurred over 4 levels, added in the grade pass; no glow in the frame = the old picture bit for bit. `--bloom on|off`. Strength and gain per light preset.
+* Gaps: not hazed; glow behind a smoke puff still blooms; day and overcast have no readability room inside the halo of a glow under the occlusion's mean.
+
+### WP0.11 note (18-12-2026)
+
+* **Build and CI speed.** Root `Cargo.toml`: `[profile.dev] debug = "line-tables-only"` and
+  `[profile.dev.package."*"] opt-level = 2, debug = false` (builders pass no `--config` flags any more).
+  Cold `cargo test -p sf_game --tests --no-run` on the laptop: 768 s and 18.6 GB target dir before, 709 s and
+  4.7 GB after (one run each, laptop shared with other builders). CI: cache key holds the root `Cargo.toml`,
+  only pushes save caches, Windows links with `rust-lld.exe` (to be confirmed by the first Windows run).
+* **`SF_TEST_GPU=hardware`** (local opt-in, docs/conventions.md §10): measured on the GTX 1650, the 62 sf_game
+  GPU test targets ran 305 s instead of 1069 s on WARP (-71 %), 73 passed both ways, no hardware-only
+  failure, peak VRAM 428 MiB. Not adopted as the default; that is the owner's decision.
+* `scripts/cargo-slot.sh` and `pick_tests.py --run` set `SF_ASSETS` to the worktree's `assets/`: the slot target
+  dir is outside the worktree, so 132 sf_game tests could not find their assets before.
+
+### WP0.12 note (18-12-2026)
+
+* **Test programs.** sf_game, sf_render and sf_model_gen set `autotests = false` and list their integration
+  tests in `Cargo.toml`: 53 + 43 + 15 test executables became 13 + 10 + 3. Shared programs per tier:
+  sf_game `gpu` (27 files) and `logic` (15), sf_render `gpu` (26) and `cpu` (9), sf_model_gen `fast` (6) and
+  `pins` (8). Kept apart: every `timing` file (11 in sf_game, 5 in sf_render), sf_game `sim_thread` (also a
+  process-wide lock) and sf_render `parallel_devices` (process-wide counters), sf_render `terrain_readability`
+  (long, look) and `test_gpu_options_guard` (cpu, scan-tests), sf_model_gen `cutout` (only gpu file).
+  The test names per crate are the same before and after apart from the `<file>::` prefix (`--list` and
+  `--list --ignored` diffed empty for all three crates). `tests/pins/fixtures.rs` builds `set::all` once per
+  run for shade (3 calls), models, decor, far_levels, vehicles and design_sheets; generator keeps its own runs.
+* **Picker.** `test-tiers.tsv` rows of merged files read `<program>::<file>`; `pick_tests.py` selects per
+  module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
+  accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
+  on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
+
+### WP11.11p notes: dust trails (18-12-2026)
+Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability worst case, cost and gaps are in `docs/rules/dust.md`.
+* Two sources behind every moving tracked, wheeled or hover vehicle the player sees; rate by speed, ground and class; colour from the terrain look, lit like level ground; `--dust on|off`, off = the old picture. Numbers in the `dust` block of `effects.ron`.
+* The dust is drawn as flat discs on the ground before the models (`Renderer::set_ground_effects`), so a unit is never under it; it shares the particle pool (refused above 40 %, smoke above 75 %; a full pool drops the oldest dust first).
+* Differs from the look-v2 plan: not soft smoke puffs over the units (those had to stay under a veil of about 0.02 to keep the body limit, which is invisible); the road is packed earth here, so it gets more dust than grass (ore field 1, road 0.7, grass 0.35; water, rock and a bridge deck none).
+* Gaps: see `docs/rules/dust.md` (stripe and close-share limits are measured, not held, under dust; no flipbook; no anchors).
+* **Fix round 1 (18-12-2026, the engine stack's fix plan).** The discs lie flat in the world (`vs_ground`; the old
+  billboard was cut in half by the ground), their size is in metres; smoke keeps its 75 % when dust fills the pool;
+  the source cap keeps the vehicles nearest the middle of the view and skips sources on ground without dust; rise 0; the
+  16 stripe misses at dusk pinned by value (`DUST_MISSES`); a fill budget (`dust.max_fill_screens` 1.0) took the close
+  dust from 1.25 / 0.77 ms (worst / typical, GTX 1650) to 0.05 / 0.09 ms (`gpu::dust_cost`). Details: `docs/rules/dust.md`.
+
+### WP11.11t note: engine fixes after the sweep of #259 (18-12-2026)
+
+Status: in review (stacked on WP11.11p). Steps 5-10 of the engine stack's fix plan.
+* **Structures are hazed in the game** (owner decision 1): the instancer puts structures and objects without a contact
+  shadow at the head of each mesh list, the renderer draws them with the mask's static value. Rules and tests:
+  `docs/rules/haze_look.md`.
+* **Round 2 (18-12-2026), steps 6-10.** The island holds under the occlusion and after a live `set_msaa` / `resize`; a cutout
+  tree over an island is hazed. The owner's tiers are asserted behind each unit's silhouette (12 on the island, 10.5 in the fade
+  ring and past it; they hold, the shipped flat part is the least that does). The dark patch round a far unit is **not** fixed: a
+  narrower fade was tried and reverted (sharper edge). Haze cost against `wp/11.11l-bloom`: off -0.04 ms, on +0.27 ms (GPU mean).
+  Tracks and marks are cut by the zoom (`decal_look.ron` `far_at`, `fade_band`). A game test: a damaged structure at the top of the
+  screen is hazed and smokes at its `fx_smoke` anchor. Rules: `haze_look.md`, `decal_look.md`, `dust.md`.
+
+### WP0.13 note (18-12-2026, join sync)
+
+* **Main into the join.** `origin/main` (#249 campaign format, #261-#264 doc fixes) merged into `join/look-v2`
+  unchanged; one conflict, `assets/LICENSES.md` (both sides appended a row at the same place: both kept). The
+  join's `--check` needs a row for main's new target: `sf_data campaign fast`. `sf_data --test campaign` passes
+  against the join's `unit_defs.ron` (28 tests).
+* **Stale docs (old round R1).** Queue rows of the harvest (`economy.md`, `harvest.ron` comment: step floored to
+  3, rows 1, 4, 7), the floor without bodies (`economy.md`), the target scan without the contact term
+  (`weapons.md`), the exit-spread regression of WP11.12p (`ai.md`, and the seat/site comment of `EXIT_SPREAD`),
+  the collision bodies in the rules digest and not in the checksum (`save.md`), `FxPlayer::anchor_puffs`
+  (`damage.md`), the soft smoke of props (`props_view.md`), the nine-sample readability method (`terrain.md`),
+  the WP11.12p status line and the non-compiling merge b832bf94 for bisecting (this file).
+* **Test commands.** Twelve commands in live docs named test targets that WP0.12 folded into programs; they
+  read `--test <program> -- <file>::` now. Screenshot READMEs keep the old form (history).
+* **Picker.** `--check` fails on a `#[test]` in a program's `main.rs` (it was in no unit, so no row or flag
+  covered it), and a `mod` line inside a block comment or under `#[cfg(any())]` no longer counts as reaching a
+  file. Five picker tests, each caught by a mutation of the rule it pins.
+
+### WP11.12l-6 note: the structures' look round (18-12-2026)
+
+* **What changed.** Worn, muted team paint on the seven Meridian structures (`team.paint` in
+  `structures_v6.ron`), fallen team boards on two heaps per shell, power plant / radar / ore silo / refinery look fixes,
+  chimney anchors renamed `fx_chimney_*` so the damage smoke takes the structure's own `fx_smoke*` anchor. All 42
+  structure files regenerated; no other model moved (`pins::props_v6`, `pins::vehicles`, render goldens).
+* **Measured (fix round).** Checker top-down team share, LOD0/1/2: power plant 5.36 / 5.70 / 4.66 %, radar 4.97 /
+  5.32 / 5.79 % (each one level under the checker's 5 %, so both are on the `team-mask-top` list; pinned), the other
+  five 5.1 to 8.5 %. Team-colour dE (closest of 12 pairs, graded, texel mean): sun-lit roof 14.41 / 10.67 / 11.68 /
+  10.94, in shadow 11.79 / 8.66 / 10.28 / 8.57, upright out of the sun 8.57 / 5.81 / 6.53 / 4.53 (neutral / day /
+  overcast / dusk); pinned in `fast::structures_v6`. The ore silo's chute reaches its high end whole (2740 mm near
+  it) and is down when fallen (1296 mm near it, top 1695 mm).
+* **Left.** Under the graded day, overcast and dusk the team dE misses 12 (roof) and 10.5 (shadow); the heavy factory
+  and barracks carry little team colour; work anchors on foundations and `fx_fire_crusher` on every refinery state
+  (X3); the structures' repo growth. Rules: `docs/rules/structures_v6.md` ("Look round on the set").
+
+### WP11.17a note: the UI theme for menus and HUD (18-12-2026, `wp/11.17a-ui-skin`)
+
+* **Theme.** One file, `assets/config/ui_theme.ron` (`sf_ui::theme`), for menus and HUD: four materials generated in code
+  into the atlas (steel, canvas, paper, recess), text colours, the ochre and crimson accents, the type rules, the marks of
+  the button states. Checked on load, every number pinned. Rules: `docs/rules/ui_theme.md`.
+* **Restyle without moving anything.** Panels are canvas, buttons steel plates with a mark per state, labels upper case
+  and spaced, the minimap bed a recess; `menu_look.ron` and `sidebar.ron` colours retuned. No layout rule or hit rectangle
+  changed; `scripts/menus_e2e.py` is not edited (not run here: it needs Xvfb).
+* **Measured.** UI draw calls of a game-like frame 4 before and after; atlas 1024 wide, 512 KiB for a fresh UI and for that
+  frame; label contrast 7.54:1 (theme check) and 7.64 / 7.53:1 (rendered, idle / hover).
+* **Fix round (18-12-2026).** Menu and sidebar colours tied to the theme by tests, every sidebar text pair at 4.5:1;
+  every text box checked at every offered UI scale (what gives way: labels cut short with "...", state words before
+  the price, a picture label that does not fit, the empty-tab hint); sidebar tabs and Repair/Sell/Loop are steel
+  plates (`ButtonState::Lit`: pressed plate and brackets); steel and canvas tile instead of stretching; the settings
+  ring went (the underline stays under the cursor); the atlas conversion is a fixed table. Display face: Barlow
+  Condensed SemiBold (OFL 1.1) for menu titles and headings, per role in the theme. Rules: `docs/rules/ui_theme.md`.
+
+### WP11.17h note: build pictures from the roles' own models (18-12-2026)
+
+* **What.** `cargo run -p sf_icon_gen -- --pictures` renders each priced role's own model (47: 22 Meridian, 25
+  Veyran) offscreen with the engine's renderer and a fixed recipe (`assets/ui/pictures/recipe.ron`), and writes
+  `assets/ui/pictures/<role>_<faction>_<w>x<h>.png` (60 x 44, 120 x 88, 192 x 144; picture over team mask) and
+  `pictures.ron`. The sidebar draws the tile size of the local faction's pictures (team area in the player's muted
+  colour) instead of the coloured tile and short name; `build_picture` stays as the fallback and the order.
+  Pipeline: `docs/pipeline/hud_pictures.md`; rule: `docs/rules/sidebar.md` ("The rendered picture").
+* **Measured.** Transparent background: yes, by drawing on black and on white (equal pixels are the model). Byte
+  stability across adapters: no (WARP against the laptop GPU, 3.4 to 3.9 % of pixels differ, up to 109 in a
+  channel; same adapter twice: equal), so staleness compares the inputs' hash (`sf_asset_check --pictures`). At tile
+  size: fill 79 to 88 %, opaque cover at least 23 %, contrast of the brightest tenth against the tile back at least
+  3.19:1, team area at least 16 px. Game atlas 128 to 512 rows with one faction's pictures (1 MiB of VRAM).
+* **Left.** One tile size (60 x 44) is loaded at every UI scale (upscaled above 1); the current 114 x 38 well
+  draws it at 52 x 38. Rifleman, scout and combat engineer look alike at tile size (their models do). Portraits
+  (WP11.17j) and the deck (WP11.17i) use the 120 x 88 and 192 x 144 files, not drawn yet.
+* **Fix round (18-12-2026, PR #269, stacked on #267).** Area filter instead of 4 x 4 point samples; the heavy gun
+  team whole (`whole` in the recipe); sizes 60 x 44, 120 x 88 and a 240 x 176 master (192 x 144 dropped); recipe
+  version 2. Staleness also sees the crop, each file's bytes (`pngs`), orphan files and the generator's source (pinned
+  to the version); `gpu_pictures` compares mean colours (within 2). Infantry pictures carry the role's strategic icon
+  bottom left. An idle pictured tile names its item in the strip (text on tile back, 4.5:1); the count badge is 240
+  opaque, not 220, so it stays at 4.5:1 over the brightest picture texel. Wiring tests: the HUD draws the pictures
+  the runner chose, a wrong asset root reports once, a set without one role keeps that tile coloured; one GPU test
+  through the renderer. Full frames as JPG. Left: exact-size drawing at every UI scale (11.17i); the Veyran scout's
+  green coat (model data, 11.13); the harvester's contrast 2.90:1 (floor lowered from 3.0 to 2.8).
+
+### WP11.17g note: the HUD in one draw from one atlas (18-12-2026, `wp/11.17g-ui-one-draw`)
+
+* **What.** The whole UI of a frame (world layer, panels, sidebar with the build pictures, minimap, menu, cursor) is
+  one draw call from one 1024-wide atlas. A vertex carries a mode (coverage or colour); the atlas is bound once with a
+  plain and an sRGB view and the shader picks one per vertex. World layer and panels are one index range. The minimap
+  image lives in an atlas slot (258 x 258 with a repeated edge) instead of a texture of its own. The atlas logs changed
+  rectangles and the renderer uploads only those. The game reserves 1024 x 1024 up front. A tiled nine-slice no longer
+  blows up on thin plates (stretch under 1 px corners, at most 160 cells an axis) and no longer allocates. Rules:
+  `docs/rules/ui_theme.md` ("One atlas, one draw").
+* **Measured.** UI draw calls in the real game (`--match m1_ai`, with and without the pause menu): 5 before, 1 after.
+  The test pictures of `sf_ui/ui_screenshot`, `gpu::{cursor,selection,sidebar,menu,match,money,production}_screenshot`
+  and `fog_screenshot` are byte-equal before and after on WARP, except two minimap pictures that differ by 1 level
+  (the partial-cell map, 4,855 pixels; the fog minimap, 248 pixels): the minimap's UVs are now divided by 1024 instead
+  of 256. A fog update uploads 66,564 texels (was the minimap's whole texture plus, for any atlas change, the whole
+  atlas). `sidebar_cost` (dev profile, three alternating runs, machine about 37 % busy with another build): 441 quads
+  before and after; the sidebar's UI build 70.5 to 73.0 us before, 66.0 to 75.5 us after: no change measurable.
+* **Left.** The two minimap pictures 1 level off (above). The `ui_screenshot` mottle bounds were measured on WARP only
+  (1 and 2 levels; bounds 3 and 4, were 10 and 12); the test prints the values, so a lavapipe run shows its own. A UI
+  scale change packs every glyph again and can pass the 1024 rows (not new).
+
+### WP0.14 note: playable invariants on shipped data (18-12-2026, `wp/0.14-playable-invariants`)
+
+* **What.** Tests only, no `sf_sim` source, no checksum or golden moved. `tools/sf_headless/tests/playable.rs` (new,
+  tier `fast`) and its helper `tests/common/shipped.rs`: the game's world from the shipped definitions, config, match
+  files and maps, the shipped AIs, and a seat driver that reacts to state. `the_opening_is_affordable_in_every_shipped_match`
+  in `crates/sf_data/tests/match_files.rs`. Rules and the mutation table: `docs/rules/match.md`, "Playable invariants".
+* **Measured.** `m1` won by the driver at tick 5,014; `m1_ai` lost by an idle seat at 12,236; every structure of both
+  factions stands (Meridian by 4,083, Veyran by 4,310); every unit with a price comes out (Meridian 12 by 4,448, Veyran
+  15 by 4,048, the gunboat from a shore shipyard at 2,875). The whole file runs in about 2 to 4 s.
+* **Finding (not fixed here).** `every_seat_can_earn_from_its_start_state` fails in all 11 seats with credits: 2,500
+  credits after plant and refinery against a store of 2,000, the harvester holds its 200 in `Unloading`, 0 delivered
+  in 6,000 ticks. Ignored with the reason `WP15.2a: refinery storage 4000`; with `storage: 4000` (scratch, reverted)
+  all 11 pass.
+* **Known gap seen again.** A shipyard on a site whose exit is not water is accepted and its gunboat waits for the
+  exit for good (`buildings.md`, `needs_water` is not checked). The tests put the shipyard on the shore.

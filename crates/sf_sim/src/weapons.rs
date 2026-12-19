@@ -618,6 +618,9 @@ pub struct Shot {
     /// (WP5.5) must not be read from it**, nor from the order of [`Shot`]s or [`Impact`]s in a tick, which
     /// follows the slots. Credit has to be settled from the set of the tick's hits.
     pub hp_after: u32,
+    /// Where it was aimed when it was a force-fire shot at the ground or at a prop (WP11.14k): then `target` is the
+    /// attacker itself and `hp_after` its own hit points. `None` for a shot at an entity.
+    pub point: Option<Vec2>,
 }
 
 /// A projectile that went off: where, why, and the entity it counted as a direct hit on, if any.
@@ -675,6 +678,9 @@ pub(crate) struct Arsenal {
     /// Every piece of damage of the last tick with its shooter, for the kill credit of
     /// [`crate::destruction`] (WP5.5). Filled only in a world with destruction; derived, not hashed.
     pub hurt: Vec<crate::destruction::Hurt>,
+    /// Every detonation of the last tick with a splash radius, in the order of the hits, for the props
+    /// (WP11.14b). Derived, not hashed.
+    pub splashes: Vec<crate::props::SplashPoint>,
 }
 
 /// The spatial index of a splash's victims (the crowd pass's grid, built here from whatever can be hurt)
@@ -714,6 +720,7 @@ impl Arsenal {
             impacts: _,
             attacks: _,
             hurt: _,
+            splashes: _,
         } = self;
         projectiles.save(w)
     }
@@ -787,6 +794,7 @@ impl Arsenal {
             impacts: Vec::new(),
             attacks: Vec::new(),
             hurt: Vec::new(),
+            splashes: Vec::new(),
         })
     }
 
@@ -829,7 +837,8 @@ impl Arsenal {
 
     /// The weapon of the unit kind at table position `def` that does the most against the unit
     /// kind at `target_def`, standing `d2` (squared, middle to middle) from it with `edge` the
-    /// radius of the target. A weapon that does nothing to it (zero percent) is never chosen. With
+    /// radius of the target and `contact` the distance at which the two collision bodies touch
+    /// (see [`reach_to`]). A weapon that does nothing to it (zero percent) is never chosen. With
     /// `in_reach_only` only a weapon that could fire at it now counts (within its range and not within
     /// its minimum range, both measured to the edge, as [`can_fire`] does); without, the distance is
     /// ignored. The first of equally good weapons in slot order wins.
@@ -839,12 +848,13 @@ impl Arsenal {
         target_def: u32,
         d2: Fx,
         edge: Fx,
+        contact: Fx,
         in_reach_only: bool,
     ) -> Option<Pick> {
         let mut best: Option<Pick> = None;
         for w in self.weapons_of(def) {
             let percent = self.percent(w, target_def);
-            if percent == 0 || (in_reach_only && !in_reach(w, d2, edge)) {
+            if percent == 0 || (in_reach_only && !in_reach(w, d2, edge, contact)) {
                 continue;
             }
             let score = weapon_score(w, percent);
@@ -922,6 +932,9 @@ struct Hit {
     /// The direct victim's slot.
     victim: Option<usize>,
     kind: HitKind,
+    /// It was aimed at a point (force fire, WP11.14k): a prop under that point takes the weapon's damage even
+    /// without a splash.
+    point: bool,
 }
 
 /// What a hit did, for the reports: the damage to the direct victim after the armor, and how many others
@@ -1026,6 +1039,7 @@ pub(crate) fn update_all(
     arsenal.impacts.clear();
     arsenal.attacks.clear();
     arsenal.hurt.clear();
+    arsenal.splashes.clear();
     if arsenal.is_empty() {
         return;
     }
@@ -1040,6 +1054,7 @@ pub(crate) fn update_all(
         impacts,
         attacks,
         hurt: hurt_list,
+        splashes,
     } = arsenal;
     let mut hits: Vec<Hit> = Vec::new();
     let mut spent: Vec<u32> = Vec::new();
@@ -1070,6 +1085,7 @@ pub(crate) fn update_all(
                 at: burst.at,
                 victim: burst.victim,
                 kind: HitKind::Projectile(burst.cause),
+                point: p.target == projectiles::Target::Point,
             });
         }
     }
@@ -1091,6 +1107,7 @@ pub(crate) fn update_all(
         // The victim of an attack order, or the target the unit chose itself (WP5.4, `Pursue`). A unit
         // that chose its target does not fire a weapon that does nothing to it (zero percent in the
         // armor table); an attack order fires all weapons that can reach, as before.
+        let forced = e.order[i].force_aim();
         let (victim, chosen) = match e.order[i] {
             Order::Attack(id) => (live_slot(e, id).filter(|&j| j != i), false),
             Order::Pursue(id) => (live_slot(e, id).filter(|&j| j != i), true),
@@ -1112,6 +1129,58 @@ pub(crate) fn update_all(
             let state = &mut e.weapon[i][s];
             state.wait = state.wait.saturating_sub(1);
             if state.wait > 0 {
+                continue;
+            }
+            // Force fire at the ground or a prop (WP11.14k): a point, not an entity.
+            if let Some((aim, edge)) = forced {
+                let pointing = pointing_of(e, i, weapon);
+                if !can_fire_at(e.pos[i], aim, edge, pointing, weapon) {
+                    let state = &mut e.weapon[i][s];
+                    if state.burst_left > 0 {
+                        state.burst_left = 0;
+                        state.wait = weapon.tail_ticks();
+                    }
+                    continue;
+                }
+                let state = &mut e.weapon[i][s];
+                let left = if state.burst_left > 0 {
+                    state.burst_left
+                } else {
+                    weapon.burst
+                };
+                let remaining = left - 1;
+                state.burst_left = remaining;
+                state.wait = if remaining > 0 {
+                    weapon.burst_delay_ticks
+                } else {
+                    weapon.tail_ticks()
+                };
+                let owner = EntityId::new(i as u32, e.generation[i]);
+                if weapon.projectile == ProjectileKind::Instant {
+                    hits.push(Hit {
+                        weapon: at as usize,
+                        owner,
+                        player: e.owner[i],
+                        at: aim,
+                        victim: None,
+                        kind: HitKind::Instant,
+                        point: true,
+                    });
+                } else {
+                    launches.push(projectiles::launch_at_point(
+                        weapon, owner, e.owner[i], e.pos[i], pointing, aim,
+                    ));
+                }
+                shots.push(Shot {
+                    tick,
+                    attacker: owner,
+                    target: owner,
+                    weapon: weapon.kind,
+                    slot: s as u8,
+                    damage: weapon.damage,
+                    hp_after: 0,
+                    point: Some(aim),
+                });
                 continue;
             }
             let Some(j) = victim.filter(|&j| {
@@ -1156,6 +1225,7 @@ pub(crate) fn update_all(
                     at: e.pos[j],
                     victim: Some(j),
                     kind: HitKind::Instant,
+                    point: false,
                 });
             } else {
                 let pointing = match weapon.mount {
@@ -1174,6 +1244,7 @@ pub(crate) fn update_all(
                 slot: s as u8,
                 damage: weapon.damage,
                 hp_after: 0,
+                point: None,
             });
         }
     }
@@ -1213,6 +1284,31 @@ pub(crate) fn update_all(
             widest: *widest,
         };
         for hit in &hits {
+            let w = &table.weapons[hit.weapon];
+            if !w.splash_radius.is_zero() {
+                splashes.push(crate::props::SplashPoint {
+                    at: hit.at,
+                    damage: w.damage,
+                    damage_type: w.damage_type,
+                    radius: w.splash_radius,
+                    inner: w.splash_inner,
+                    shooter: hit.owner,
+                    player: hit.player,
+                });
+            }
+            // A shot aimed at a point that went off there hurts a prop under it even without a splash
+            // (WP11.14k): a small circle of the size of a projectile, at full strength.
+            else if hit.point && !matches!(hit.kind, HitKind::Projectile(ImpactCause::Fuse)) {
+                splashes.push(crate::props::SplashPoint {
+                    at: hit.at,
+                    damage: w.damage,
+                    damage_type: w.damage_type,
+                    radius: projectiles::HIT_SLACK,
+                    inner: projectiles::HIT_SLACK,
+                    shooter: hit.owner,
+                    player: hit.player,
+                });
+            }
             let from = damage.len();
             dealt.push(damage_of(
                 &blast,
@@ -1284,7 +1380,7 @@ fn can_fire(e: &Entities, units: &UnitTable, i: usize, j: usize, w: &WeaponStats
     let between = e.pos[j] - e.pos[i];
     let d2 = between.length_squared();
     let edge = radius_of(e, j, units);
-    if !in_reach(w, d2, edge) {
+    if !in_reach(w, d2, edge, contact_of(e, i, j, units)) {
         return false;
     }
     // On top of each other there is no direction: it counts as aimed.
@@ -1298,12 +1394,74 @@ fn can_fire(e: &Entities, units: &UnitTable, i: usize, j: usize, w: &WeaponStats
     pointing.abs_diff(wanted) <= w.fire_arc
 }
 
+/// The way the weapon of unit `i` points: the hull for a hull mount, the turret otherwise.
+fn pointing_of(e: &Entities, i: usize, w: &WeaponStats) -> sf_math::Facing {
+    match w.mount {
+        Mount::Hull => e.facing[i],
+        Mount::Turret => e.turret[i],
+    }
+}
+
+/// Whether a weapon at `from`, pointing along `pointing`, may fire at the point `aim` whose edge is `edge`
+/// (zero for the ground, half the footprint for a prop; WP11.14k): in reach and aimed, as [`can_fire`].
+fn can_fire_at(
+    from: Vec2,
+    aim: Vec2,
+    edge: Fx,
+    pointing: sf_math::Facing,
+    w: &WeaponStats,
+) -> bool {
+    let between = aim - from;
+    // No contact term (join J3, the merge of WP11.12p into WP11.14k): a point or a prop has no collision
+    // body of a unit, and the arrival of an `AttackGround`/`AttackProp` order measures range plus edge
+    // too (`orders.rs`), so the two agree as before the merge.
+    if !in_reach(w, between.length_squared(), edge, Fx::ZERO) {
+        return false;
+    }
+    let Some(wanted) = between.facing() else {
+        return true;
+    };
+    pointing.abs_diff(wanted) <= w.fire_arc
+}
+
 /// Whether a target whose middle is `d2` (squared) away and whose edge is `edge` from its middle is
-/// within the reach of weapon `w`: not farther than `range` and not nearer than `min_range`, both to the
-/// edge (the test by which an attack order counts as arrived).
-pub(crate) fn in_reach(w: &WeaponStats, d2: Fx, edge: Fx) -> bool {
-    d2 <= (w.range + edge).square()
+/// within the reach of weapon `w`: not farther than [`reach_to`] (the range to the edge, or the
+/// distance at which the two collision bodies touch, `contact`) and not nearer than `min_range` to
+/// the edge (the test by which an attack order counts as arrived).
+pub(crate) fn in_reach(w: &WeaponStats, d2: Fx, edge: Fx, contact: Fx) -> bool {
+    d2 <= reach_to(w.range, edge, contact).square()
         && (w.min_range.is_zero() || d2 >= (w.min_range + edge).square())
+}
+
+/// The contact rule (WP11.12p round 4): how far from the middle of a target a weapon of range
+/// `range` reaches, middle to middle: its range plus the target's `edge` (half its `size`), or
+/// `contact` when that is farther, the distance at which the two collision bodies touch. A unit
+/// whose body is wider than its size (a harvester, `body` eleven fifths against `size` three halves) keeps a
+/// short-range attacker (a satchel charge, range half a cell) farther off than its range; touching it is
+/// in reach. Arrival, the fire check and target choice all measure with this. Force fire on the ground or a prop
+/// (`Order::AttackGround`, `Order::AttackProp`) does not: it walks to `range + edge` without the contact term.
+pub(crate) fn reach_to(range: Fx, edge: Fx, contact: Fx) -> Fx {
+    (range + edge).max(contact)
+}
+
+/// Half the collision body of the kind at table position `def`, for the contact rule: half its
+/// `body` for a mobile kind, zero for a structure, an object or an entity of no kind.
+pub(crate) fn body_radius_of_def(units: &UnitTable, def: u32) -> Fx {
+    if def == NO_DEF {
+        return Fx::ZERO;
+    }
+    let k = def as usize;
+    if units.at(k).class() == crate::units::UnitClass::Mobile {
+        units.body_at(k).div_int(2)
+    } else {
+        Fx::ZERO
+    }
+}
+
+/// The distance, middle to middle, at which the collision bodies of entities `i` and `j` touch
+/// (the sum of their body radii, [`body_radius_of_def`]).
+pub(crate) fn contact_of(e: &Entities, i: usize, j: usize, units: &UnitTable) -> Fx {
+    body_radius_of_def(units, e.def[i]) + body_radius_of_def(units, e.def[j])
 }
 
 #[cfg(test)]

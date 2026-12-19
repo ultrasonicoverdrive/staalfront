@@ -27,6 +27,10 @@
 //! `done`, `pending`, `levels`, `since` and `fired`, and whether the stage has evaluated. Empty in a
 //! world without trigger rules.
 //!
+//! Then (WP11.14d, format 8) `p` the props: per prop its hit points, the direction it fell in and the tick it
+//! fell. Empty in a world without props. It is the last section, so a v7 save is migrated by appending it
+//! empty; it is read first on restore (the path service needs how many props fell in the last tick).
+//!
 //! # Gates
 //!
 //! None is left (WP13.1c-3b saved vision, the last): every world saves. [`SaveError::Unsupported`]
@@ -64,7 +68,7 @@ pub const MAGIC: [u8; 4] = *b"SFSV";
 /// The layout of the bytes after the magic. Raised whenever that layout changes; an older save is
 /// brought to this one by [`migrate`] (from [`OLDEST_FORMAT`]) and refused by [`World::restore`]
 /// with [`SaveError::Version`].
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 8;
 
 const SECTION_WORLD: u8 = b'W';
 const SECTION_ENTITIES: u8 = b'E';
@@ -82,11 +86,12 @@ const SECTION_POWER: u8 = b'I';
 const SECTION_OUTCOME: u8 = b'G';
 const SECTION_VISION: u8 = b'V';
 const SECTION_TRIGGERS: u8 = b'T';
+const SECTION_PROPS: u8 = b'p';
 /// The sections of this format, in file order. `D` comes before `P`: the path service's restore
 /// check of the job's epoch counts the rubble of the last tick (WP13.1c-1). `O` comes before `H`:
 /// a harvester's claimed cell must be an ore field. The sections of a rule set the world does not
 /// have are empty (the rules digest says which it has).
-const SECTIONS: [u8; 16] = [
+const SECTIONS: [u8; 17] = [
     SECTION_WORLD,
     SECTION_ENTITIES,
     SECTION_QUEUE,
@@ -103,6 +108,7 @@ const SECTIONS: [u8; 16] = [
     SECTION_OUTCOME,
     SECTION_VISION,
     SECTION_TRIGGERS,
+    SECTION_PROPS,
 ];
 
 /// What a world holds of the sections WP13.1b saves: for tests that save in the middle of a run
@@ -223,6 +229,10 @@ pub struct SaveContents {
     pub fog: bool,
     /// A viewer sees a cell only through a player that shares with it.
     pub shared_seen: bool,
+    /// Props that ever took damage (WP11.14d); a fallen one counts.
+    pub props_hurt: u32,
+    /// Props that fell.
+    pub props_fell: u32,
 }
 
 impl World {
@@ -288,6 +298,8 @@ impl World {
                 || !self.arsenal.attacks.is_empty()
                 || !self.arsenal.hurt.is_empty(),
             job_behind: self.pathing.job_behind(),
+            props_hurt: self.props.as_deref().map_or(0, |p| p.counts().0),
+            props_fell: self.props.as_deref().map_or(0, |p| p.counts().1),
             ..self.economy_contents()
         }
     }
@@ -797,6 +809,16 @@ pub(crate) fn put_order(w: &mut ByteWriter, o: Order) {
             w.u8(8);
             put_id(w, id);
         }
+        Order::AttackGround(p) => {
+            w.u8(9);
+            put_vec2(w, p);
+        }
+        Order::AttackProp { index, at, edge } => {
+            w.u8(10);
+            w.u32(index);
+            put_vec2(w, at);
+            put_fx(w, edge);
+        }
     }
 }
 
@@ -811,6 +833,12 @@ pub(crate) fn get_order(r: &mut ByteReader<'_>) -> SaveResult<Order> {
         6 => Order::Scatter,
         7 => Order::HoldPosition,
         8 => Order::Pursue(get_id(r)?),
+        9 => Order::AttackGround(get_vec2(r)?),
+        10 => Order::AttackProp {
+            index: r.u32()?,
+            at: get_vec2(r)?,
+            edge: get_fx(r)?,
+        },
         _ => return Err(SaveError::Corrupt("unknown order")),
     })
 }
@@ -819,6 +847,8 @@ pub(crate) fn get_order(r: &mut ByteReader<'_>) -> SaveResult<Order> {
 pub(crate) fn order_point(o: Order) -> Option<Vec2> {
     match o {
         Order::Move(p) | Order::AttackMove(p) | Order::Guard(GuardTarget::Point(p)) => Some(p),
+        Order::AttackGround(p) => Some(p),
+        Order::AttackProp { at, .. } => Some(at),
         _ => None,
     }
 }
@@ -1775,6 +1805,7 @@ fn check_crowd(c: &CrowdState, l: &CrowdLimits, inside: &impl Fn(Vec2) -> bool) 
 
 /// Refuses a world whose subsystem state outside the entity columns is not its tick-0 state.
 fn check_unsaved_sections(w: &World) -> SaveResult<()> {
+    // The props are saved (WP11.14d, section `p`); their fields are named in `Props::save`.
     // The arsenal, the destruction and the targeting are saved (WP13.1c-1); their fields are named
     // in `Arsenal::save_parts`, `Destruction::save` and `Targeting::has_state`.
     if w.targeting.has_state() {
@@ -1816,7 +1847,9 @@ impl World {
     /// assets have the same digest; a save only restores onto a world with the digest it was made
     /// with. The path, flowfield, replan, formation and turning settings (WP13.1b) are in it, and
     /// the numbers of the rule sets WP13.1c saves, every vision rule (WP13.1c-3b) among them. The
-    /// AI profiles are checked by the AI save itself (WP13.1d).
+    /// AI profiles are checked by the AI save itself (WP13.1d). It also holds the collision bodies
+    /// of the unit table (WP11.12p), which the per-tick checksum does not hash as a table: they
+    /// show there only through the positions they push the units to.
     pub fn rules_digest(&self) -> u64 {
         let mut h = Fnv1a64::new();
         h.write_bytes(b"sf-rules-1");
@@ -1830,6 +1863,11 @@ impl World {
         h.write_u64(self.units.digest());
         h.write_u64(self.units.reach_digest());
         h.write_u64(self.units.turret_digest());
+        // The collision bodies (WP11.12p round 2), only when a kind has one apart from its
+        // size, so the rules of a world without them hash as before.
+        if self.units.body_digest() != 0 {
+            h.write_u64(self.units.body_digest());
+        }
         h.write_u64(self.movement.digest());
         h.write_u64(self.arsenal.table.rules_digest());
         h.write_u64(self.buildings.digest());
@@ -2000,6 +2038,13 @@ impl World {
             h.write_bytes(b"triggers");
             h.write_u64(t.digest);
         }
+        // The props (WP11.14d): the digest of the kinds, the infantry classes, the crush rules and every
+        // placement, only when the world has props, so a world without them keeps the digest it had in
+        // format 7, byte for byte (WP13.3b-2 migrates a v7 save by appending the empty section `p`).
+        if let Some(p) = self.props.as_deref() {
+            h.write_bytes(b"props");
+            h.write_u64(p.digest());
+        }
         h.finish()
     }
 
@@ -2082,6 +2127,9 @@ impl World {
             // Not saved: a restored world starts a new history at its tick.
             history: _,
             history_base: _,
+            // Saved in section `p` (WP11.14d); the rules in the rules digest (only when the world has
+            // them), the occupancy marks rebuilt from the state. Fields named in `Props::save`.
+            props,
         } = self;
         check_unsaved_sections(self)?;
 
@@ -2139,6 +2187,10 @@ impl World {
             Some(t) => triggers::save(s, t),
             None => Ok(()),
         })?;
+        w.section(SECTION_PROPS, |s| match props.as_deref() {
+            Some(p) => p.save(s),
+            None => Ok(()),
+        })?;
         Ok(w.finish())
     }
 
@@ -2179,6 +2231,25 @@ impl World {
         world.tick = tick;
         world.history_base = tick;
 
+        // WP11.14d: the props section is the last one of the file, but the path service's restore below needs
+        // how many props fell in the last tick (each moved its epoch), so it is read ahead from a copy of the
+        // reader; the walk below then steps over it. A world without props has it empty.
+        let mut ahead = r.clone();
+        for &tag in &SECTIONS[..SECTIONS.len() - 1] {
+            ahead.section(tag)?;
+        }
+        let mut s = ahead.section(SECTION_PROPS)?;
+        let props_lag = match world.props.as_deref_mut() {
+            Some(p) => {
+                p.restore(&mut s, tick)?;
+                tick.0
+                    .checked_sub(1)
+                    .map_or(0, |last| p.fell_in(Tick(last)))
+            }
+            None => 0,
+        };
+        s.end()?;
+
         let mut s = r.section(SECTION_WORLD)?;
         world.spawn_serial = s.u64()?;
         let n = s.count(4)?;
@@ -2213,7 +2284,7 @@ impl World {
         let lag = match tick.0.checked_sub(1) {
             Some(last) => world.destruction.rubble_born(Tick(last)),
             None => 0,
-        };
+        } + props_lag;
         let bounds = world
             .pathing
             .bounds(&world.entities, world.config.width, world.config.height);
@@ -2276,6 +2347,8 @@ impl World {
             triggers::restore(&mut s, t, tick, &world.entities)?;
         }
         s.end()?;
+        // Read ahead above.
+        r.section(SECTION_PROPS)?;
         r.end()?;
 
         // The free list: distinct free slots, and every free slot not on it retired for good.
@@ -2330,6 +2403,35 @@ fn rebuild_occupancy(world: &mut World) -> SaveResult<()> {
             };
             if !occupancy.claim(index, i as u32) {
                 return Err(SaveError::Corrupt("two structures on one cell"));
+            }
+        }
+    }
+    // The props mark their own layer of the grid, from their restored state (WP11.14d).
+    if let Some(p) = world.props.as_deref() {
+        p.mark_occupancy(&mut occupancy);
+    }
+    // A force-fire order at a prop (WP11.14k) names a prop that stands and carries the aim it was given.
+    for i in 0..world.entities.len() {
+        for o in core::iter::once(world.entities.order[i]).chain(world.entities.queue[i].iter()) {
+            if let Order::AttackProp { index, at, edge } = o {
+                // One at a prop that fell is legal (the current one ends at the start of the next tick); a standing prop
+                // must give the aim the order carries.
+                let Some(p) = world.props.as_deref() else {
+                    return Err(SaveError::Corrupt(
+                        "an attack on a prop in a world without props",
+                    ));
+                };
+                if index as usize >= p.len() {
+                    return Err(SaveError::Corrupt(
+                        "an attack on a prop that does not exist",
+                    ));
+                }
+                let standing = p.aim_of(index as usize);
+                if let Some(aim) = standing
+                    && aim != (at, edge)
+                {
+                    return Err(SaveError::Corrupt("an attack on a prop with another aim"));
+                }
             }
         }
     }

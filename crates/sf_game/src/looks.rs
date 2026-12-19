@@ -29,16 +29,33 @@ pub const WRECK_COLOUR: u8 = 4;
 /// colour, its sRGB the `ghost_colour` of `assets/config/fog_look.ron`, added by [`with_wreck_colour`].
 pub const GHOST_COLOUR: u8 = 5;
 
-/// `style` with the wreck colour added at index [`WRECK_COLOUR`] and the ghost colour (WP8.3) after it at [`GHOST_COLOUR`]. Every style the game draws units with goes
+/// The palette entry of the first colour of `assets/config/prop_looks.ron` (WP11.14i): the entry after the
+/// ghost colour. The colour of a prop box is this plus its place in the file's palette.
+pub const PROP_COLOUR_BASE: u8 = 6;
+
+/// The slot of the id of the first prop (WP11.14i): [`sf_sim::MAX_ENTITIES`], so a slot from here names no
+/// entity, whatever the world holds. A prop's slot is this plus its index in the props file, which is stable for
+/// the whole game (the instancer keeps one level of detail per slot).
+pub const PROP_SLOT_BASE: u32 = sf_sim::MAX_ENTITIES;
+
+/// The generation the picture gives the id of a prop; the slot keeps it apart from every entity.
+pub const PROP_GENERATION: u32 = u32::MAX - 2;
+
+/// `style` with the wreck colour added at index [`WRECK_COLOUR`], the ghost colour (WP8.3) after it at [`GHOST_COLOUR`]
+/// and the box colours of the props (WP11.14i) from [`PROP_COLOUR_BASE`] on. Every style the game draws units with goes
 /// through it (the runner's placeholder style, the screenshot tests'). A palette that already has more than the
 /// four player colours is left alone: the colour would not be at the index the wrecks use.
 pub fn with_wreck_colour(style: Style) -> Style {
     if style.color_count() == usize::from(WRECK_COLOUR) {
         let (r, g, b) = crate::wreck_looks::WreckLooks::shipped().colour;
         let ghost = sf_data::fog_look::FogLook::embedded().ghost_colour;
-        style
+        let mut style = style
             .with_colour("wreck", [r, g, b])
-            .with_colour("ghost", [ghost.0, ghost.1, ghost.2])
+            .with_colour("ghost", [ghost.0, ghost.1, ghost.2]);
+        for (name, (r, g, b)) in &crate::prop_looks::PropLooks::shipped().palette {
+            style = style.with_colour(name, [*r, *g, *b]);
+        }
+        style
     } else {
         style
     }

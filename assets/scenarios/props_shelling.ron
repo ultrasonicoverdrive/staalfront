@@ -1,0 +1,31 @@
+// Props in the simulation (WP11.14b, docs/rules/props.md) on the map m1. The mission (props_shelling_defs/
+// mission.ron) names the props file props_shelling_defs/props.ron, so the world is given props. Two siege guns
+// of player 0 shell player 1's two riflemen and a light tank, which stand among trees, a house, a rock, a
+// hedge, fences and a stone wall: the splash hurts the props (by their own percentages, not the armor
+// table) and the ones it takes to zero fall away from the gun that killed them; the rock never falls. Player
+// 0's rifleman walks north through a hedge row (infantry pass a prop that blocks vehicles) and its light
+// tank is ordered to the same place (it goes round). A build on a pine is refused (placements_rejected).
+// tools/sf_headless/tests/props.rs asserts all of it. The checksum has section `p`.
+//
+// `unit_defs` names a FROZEN copy of the definitions (`props_shelling_defs`, the unit, weapon and class
+// files copied from `trigger_actions_defs`, `prop_defs.ron` from assets/config).
+Scenario(
+    name: "props_shelling",
+    seed: 1114,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("props_shelling_defs"),
+    match_file: Some("mission.ron"),
+    buildings: true,
+    combat: true,
+    destruction: true,
+    ticks: 600,
+    commands: [
+        (tick: 1, player: 0, command: OrderAttack(ids: [Id(1, 0)], target: (6, 0))),
+        (tick: 1, player: 0, command: OrderAttack(ids: [Id(2, 0)], target: (8, 0))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(3, 0)], target: (68, 87))),
+        (tick: 1, player: 0, command: OrderMove(ids: [Id(4, 0)], target: (68, 86))),
+        (tick: 5, command: PlaceStructure(kind: 1, owner: 0, cell: (20, 66))),
+        (tick: 200, player: 0, command: OrderAttack(ids: [Id(1, 0)], target: (7, 0))),
+    ],
+)

@@ -1,0 +1,31 @@
+// The props of the scenario `props_crush` (WP11.14c). Index: what it is for. Four lanes, x 60, 66, 72 and 78; the
+// units start at y 95 and go to y 84.
+(
+    props: [
+        // 0..=2, lane x 60 (a light tank): sandbag wall, fence and sapling, all crushed by tracks.
+        // 3..=7 and 8, lane x 66 (a light tank): a row of five hedges it crushes (a detour would be longer), then a
+        // pine it has to go round. 9..=13 and 14..=18, lane x 72 (a repair truck, wheeled): a row of fences it
+        // crushes. 14..=18, lane x 84 (a second repair truck): a row of sandbag walls it cannot cross and goes
+        // round. 19, lane x 78 (a rifleman): a hedge it walks through and does not break.
+        (def: "sandbag_wall", cell: (60, 90)),
+        (def: "fence", cell: (60, 88)),
+        (def: "sapling", cell: (60, 86)),
+        (def: "hedge", cell: (64, 90)),
+        (def: "hedge", cell: (65, 90)),
+        (def: "hedge", cell: (66, 90)),
+        (def: "hedge", cell: (67, 90)),
+        (def: "hedge", cell: (68, 90)),
+        (def: "pine", cell: (66, 88)),
+        (def: "fence", cell: (70, 90)),
+        (def: "fence", cell: (71, 90)),
+        (def: "fence", cell: (72, 90)),
+        (def: "fence", cell: (73, 90)),
+        (def: "fence", cell: (74, 90)),
+        (def: "sandbag_wall", cell: (82, 90)),
+        (def: "sandbag_wall", cell: (83, 90)),
+        (def: "sandbag_wall", cell: (84, 90)),
+        (def: "sandbag_wall", cell: (85, 90)),
+        (def: "sandbag_wall", cell: (86, 90)),
+        (def: "hedge", cell: (78, 90)),
+    ],
+)

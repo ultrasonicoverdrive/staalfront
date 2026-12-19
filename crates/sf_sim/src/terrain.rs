@@ -325,6 +325,16 @@ pub struct Occupancy {
     slots: Box<[u32]>,
     /// How many cells are occupied.
     count: u32,
+    /// What a standing prop keeps out of each cell (WP11.14b, `crate::props::PropBlocks` as a byte);
+    /// empty in a world without props.
+    prop_block: Box<[u8]>,
+    /// The movement classes a prop that blocks vehicles lets through, ascending.
+    infantry: Vec<u16>,
+    /// Per cell: the crush rule of the standing prop on it (WP11.14c), `0` for none, else `1 +` the
+    /// position in `crush_rules`; empty in a world without props.
+    prop_crush: Box<[u16]>,
+    /// Per prop kind position: the classes that crush it, ascending, and their speed on it in thousandths.
+    crush_rules: Vec<(Vec<u16>, u16)>,
 }
 
 impl fmt::Debug for Occupancy {
@@ -344,6 +354,64 @@ impl Occupancy {
             height,
             slots: vec![NO_OCCUPANT; width as usize * height as usize].into_boxed_slice(),
             count: 0,
+            prop_block: Box::default(),
+            infantry: Vec::new(),
+            prop_crush: Box::default(),
+            crush_rules: Vec::new(),
+        }
+    }
+
+    /// Gives the grid a prop layer (WP11.14b): every cell blocks nothing until [`Occupancy::set_prop_block`].
+    pub(crate) fn with_prop_layer(&mut self, infantry: &[u16], crush_rules: Vec<(Vec<u16>, u16)>) {
+        self.prop_block = vec![0; self.slots.len()].into_boxed_slice();
+        self.prop_crush = vec![0; self.slots.len()].into_boxed_slice();
+        self.infantry = infantry.to_vec();
+        self.crush_rules = crush_rules;
+    }
+
+    /// Sets the crush rule (`0` none) of the prop on the cell at `index`.
+    pub(crate) fn set_prop_crush(&mut self, index: u32, rule: u16) {
+        if let Some(c) = self.prop_crush.get_mut(index as usize) {
+            *c = rule;
+        }
+    }
+
+    /// The speed in thousandths of a crusher of `class` on the prop standing on the cell at `index`;
+    /// `None` when no standing prop there is crushed by that class.
+    pub(crate) fn prop_crush_speed(&self, index: u32, class: u16) -> Option<u16> {
+        let rule = usize::from(*self.prop_crush.get(index as usize)?);
+        let (classes, speed) = self.crush_rules.get(rule.checked_sub(1)?)?;
+        classes.binary_search(&class).is_ok().then_some(*speed)
+    }
+
+    /// Sets what the prop on the cell at `index` keeps out.
+    pub(crate) fn set_prop_block(&mut self, index: u32, blocks: crate::props::PropBlocks) {
+        if let Some(b) = self.prop_block.get_mut(index as usize) {
+            *b = blocks as u8;
+        }
+    }
+
+    /// Whether a standing prop blocks anything on the cell at `index`.
+    pub(crate) fn prop_blocks_any(&self, index: u32) -> bool {
+        self.prop_block.get(index as usize).is_some_and(|&b| b != 0)
+    }
+
+    /// Whether a standing prop keeps movement class `class` out of the cell at `index`: `All` keeps
+    /// every class out, `Vehicles` every class but the infantry ones. Whether the class is bound by the
+    /// ground at all is the caller's question (`Ground::cost`).
+    pub(crate) fn prop_blocks(&self, index: u32, class: u16) -> bool {
+        self.prop_keeps_out(index, class) && self.prop_crush_speed(index, class).is_none()
+    }
+
+    /// Whether a standing prop keeps `class` out of the cell at `index` unless the class crushes it:
+    /// where a unit may not be made (WP11.14c).
+    pub(crate) fn prop_keeps_out(&self, index: u32, class: u16) -> bool {
+        match self.prop_block.get(index as usize) {
+            None | Some(0) => false,
+            Some(&b) if b == crate::props::PropBlocks::Vehicles as u8 => {
+                self.infantry.binary_search(&class).is_err()
+            }
+            Some(_) => true,
         }
     }
 

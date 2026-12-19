@@ -77,6 +77,8 @@ impl Harvest {
             // Derived from the kinds and the unit and building tables (both in the digest).
             harvester_def: _,
             dock_def: _,
+            // Derived from the kinds and the unit table's bodies (in the digest).
+            body_cells: _,
             // State (section `H`).
             units: _,
             docks: _,
@@ -189,6 +191,7 @@ impl Harvest {
             kinds: _,
             harvester_def: _,
             dock_def: _,
+            body_cells: _,
             units,
             docks,
             // Derived: the inverse of the claimed cells of the bound harvesters.

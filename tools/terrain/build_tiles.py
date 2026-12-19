@@ -124,8 +124,13 @@ def relief_shade(height, amount):
 
 
 def look_color(name):
+    """The colour a photo tile is graded onto: the look's `minimap` override when it names one (join J3c: the
+    bridge's 3D `color` was lifted to (88, 40, 30), the photo deck stays graded onto (70, 34, 26)), else `color`."""
     text = open(os.path.join(REPO, "assets", "config", "terrain_look.ron")).read()
-    m = re.search(r'terrain:\s*"%s",\s*color:\s*\((\d+),\s*(\d+),\s*(\d+)\)' % name, text)
+    start = re.search(r'terrain:\s*"%s",' % name, text).end()
+    block = text[start:].split("terrain:")[0]
+    mm = re.search(r'minimap:\s*\((\d+),\s*(\d+),\s*(\d+)\)', block)
+    m = mm or re.search(r'color:\s*\((\d+),\s*(\d+),\s*(\d+)\)', block)
     return np.array([int(v) for v in m.groups()], dtype=np.float64)
 
 

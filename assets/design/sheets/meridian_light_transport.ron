@@ -1,0 +1,21 @@
+// Design sheet of the meridian light transport (WP11.12k; the format is described in docs/pipeline/likeness.md).
+// Read by tools/sf_model_gen (src/v6/sheet.rs); tests/design_sheets.rs holds the generated model to it.
+//
+// Written from the concept image factions/meridian/light_transport.png (outside the repo) and fitted against the side-by-side render:
+// a six-wheeled armoured open-top carrier: a long louvred bonnet with a bumper, a short cab with two sloped windscreen panes and a door, an open troop tub behind it with a roll hoop, a machine gun on a ring over the cab and a tall whip antenna. Three axles a side; the antenna is part of the height. No turret and no barrel are measured (the empty `turret` node is the set v5 joint). The concept is a three-quarter view, so these are estimates good to a few per cent, which is what the +-5 %
+// tolerance holds the model to; the side-by-side picture is the judge of the rest.
+//
+// Lengths are ratios, never millimetres: X is the length, Z the width, Y the height of the body box
+// (the barrel subtree left out; the antenna mast is part of the height). Positions are permille of the
+// length from the centre of the box. Tolerance: ratios relative, positions absolute, counts exact.
+(
+    id: "meridian_light_transport",
+    concept: "factions/meridian/light_transport.png",
+    tolerance_permille: 50,
+    lwh: (100, 44, 54),
+    turret_x_permille: None,
+    barrel_permille: None,
+    road_wheels: Some(3),
+    wheel_x_permille: Some((-310, 280)),
+    roof_pitch_deg: None,
+)

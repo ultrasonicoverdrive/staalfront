@@ -1,0 +1,26 @@
+// The props of `props_crush` in the reverse order (WP11.14c): index n here is index 19 - n there. The index of a
+// prop is its identity, so the checksum differs, but what happens does not.
+(
+    props: [
+        (def: "hedge", cell: (78, 90)),
+        (def: "sandbag_wall", cell: (86, 90)),
+        (def: "sandbag_wall", cell: (85, 90)),
+        (def: "sandbag_wall", cell: (84, 90)),
+        (def: "sandbag_wall", cell: (83, 90)),
+        (def: "sandbag_wall", cell: (82, 90)),
+        (def: "fence", cell: (74, 90)),
+        (def: "fence", cell: (73, 90)),
+        (def: "fence", cell: (72, 90)),
+        (def: "fence", cell: (71, 90)),
+        (def: "fence", cell: (70, 90)),
+        (def: "pine", cell: (66, 88)),
+        (def: "hedge", cell: (68, 90)),
+        (def: "hedge", cell: (67, 90)),
+        (def: "hedge", cell: (66, 90)),
+        (def: "hedge", cell: (65, 90)),
+        (def: "hedge", cell: (64, 90)),
+        (def: "sapling", cell: (60, 86)),
+        (def: "fence", cell: (60, 88)),
+        (def: "sandbag_wall", cell: (60, 90)),
+    ],
+)

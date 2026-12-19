@@ -1,0 +1,25 @@
+// The props of the scenario `props_order` (WP11.14b): the props of `props_shelling_defs/props.ron` in the
+// reverse order, so every index differs. tools/sf_headless/tests/props.rs checks that the game plays the same:
+// every prop (found by its cell) ends with the same hit points, falls in the same tick and the same
+// direction, and every unit is where it is in `props_shelling` at every tick.
+(
+    props: [
+        (def: "pine", cell: (20, 66)),
+        (def: "tank_trap", cell: (30, 60)),
+        (def: "hedge", cell: (70, 90)),
+        (def: "hedge", cell: (69, 90)),
+        (def: "hedge", cell: (68, 90)),
+        (def: "hedge", cell: (67, 90)),
+        (def: "hedge", cell: (66, 90)),
+        (def: "stone_wall", cell: (73, 85)),
+        (def: "fence", cell: (73, 87)),
+        (def: "fence", cell: (74, 86)),
+        (def: "hedge", cell: (72, 86)),
+        (def: "rock_large", cell: (71, 82)),
+        (def: "house_small", cell: (74, 82), facing: 64),
+        (def: "sapling", cell: (73, 81)),
+        (def: "broadleaf", cell: (73, 79)),
+        (def: "pine", cell: (74, 80)),
+        (def: "pine", cell: (72, 80)),
+    ],
+)

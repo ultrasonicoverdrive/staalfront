@@ -1,0 +1,41 @@
+// Soft, lit smoke and dust (WP11.11f, docs/rules/smoke_look.md): the smoke-class particles of effects.ron
+// (everything that is not `glow`: muzzle smoke, wreck and damage smoke, exhaust, dust) are drawn as soft
+// puffs of a flipbook instead of flat discs. A puff fades out where it meets the ground or a model (it reads
+// the scene's depth), and is lit by the sun and the sky of the active light preset (light_look.ron).
+// Read by sf_data::smoke_look, compiled into the game, range-checked when parsed and pinned by its tests.
+// Presentation only: the simulation does not know of them and no checksum depends on this file.
+//
+// Lengths are metres, speeds radians per second, factors plain numbers.
+(
+    // Off: the smoke-class particles are drawn the old way (flat discs, effect.wgsl); nothing is built,
+    // uploaded or drawn by the soft pipeline and the picture is the one of before WP11.11f.
+    enabled: true,
+    // The flipbook the engine reads: PNG and manifest of tools/sf_fx_gen (paths under the assets folder) and
+    // the name of the entry of the manifest's `flipbooks` (RGB = baked normal, A = density). None, or a file
+    // that is missing or wrong, gives the placeholder flipbook drawn by the engine from the numbers below.
+    atlas: Some((png: "fx/smoke_puff.png", manifest: "fx/fx_manifest.ron", flipbook: "smoke_puff")),
+    // The placeholder flipbook: `grid` x `grid` frames of `frame_px` pixels, lumpy clouds that grow and thin
+    // out over the frames; `seed` changes the lumps.
+    placeholder: (grid: 4, frame_px: 64, seed: 7),
+    // A puff is drawn `size_scale` times the effect's `size_m` across (the effect's size is the radius of the
+    // flat disc it replaces, the puff's edge is soft and fades inside it).
+    size_scale: 1.6,
+    // The flipbook's density times this is the puff's alpha (before the effect's own alpha), capped at 1.
+    density_gain: 1.5,
+    // The most a puff is across on the screen (physical pixels): a camera close to a puff draws it smaller
+    // than its size in metres, which bounds the fill cost of smoke that fills the screen (measured in
+    // docs/rules/smoke_look.md).
+    max_px: 320.0,
+    // Soft edge: a puff's alpha falls to 0 over `fade_m` metres in front of the surface behind it (the depth
+    // buffer), measured from the puff's front, which stands `thickness` of its radius in front of its middle
+    // plane (0 = a flat card, 1 = a ball).
+    soft: (fade_m: 1.2, thickness: 0.6),
+    // Light: the sun's colour times `sun`, the sky and ground ambient times `ambient`, `wrap` lets the sun
+    // reach round the puff's dark side (0 = hard Lambert, 1 = flat), `scatter` adds the sun's light through
+    // the puff when the camera looks towards the sun; `shadowed` lets the sun shadow map darken a puff that
+    // stands in a shadow.
+    light: (sun: 1.0, ambient: 1.0, wrap: 0.45, scatter: 0.35, shadowed: true),
+    // A puff turns by a fixed angle from its seed and drifts `spin_rad_s` times its age on top; the flipbook
+    // frames run over its life and two frames are blended when `frame_blend` is true.
+    motion: (spin_rad_s: 0.3, frame_blend: true),
+)

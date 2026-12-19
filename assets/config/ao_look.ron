@@ -1,0 +1,30 @@
+// Screen-space ambient occlusion (WP11.11i, docs/rules/ao_look.md): contact darkening under units, in
+// building corners and at the feet of trees, from the scene's depth. Numbers are read by
+// sf_data::ao_look, which refuses a value outside its range.
+(
+    // Off draws the picture of before, bit for bit (also `--ao off`).
+    enabled: true,
+    // How far an occluder may stand from a point and still darken it, in world metres (0.1..3).
+    radius_m: 0.7,
+    // How dark the deepest corner gets: the darkening is `1 - strength * occlusion` (0..2).
+    strength: 1.0,
+    // Height above a point's own surface under which a neighbour does not count, metres (0..0.2): keeps
+    // flat ground and slopes from darkening themselves.
+    bias_m: 0.03,
+    // Taps a pixel: 4, 8, 12 or 16.
+    samples: 8,
+    // The most the radius is across on the screen, in pixels (8..128): a camera close to the ground
+    // would otherwise sample far and slowly.
+    max_radius_px: 48.0,
+    // The radius' size on the screen, in pixels (0.5..16), at which the darkening starts to fade out
+    // (`from`) and is gone (`to`); `from` is bigger than `to`. Past that zoom the passes are not recorded.
+    fade_px: (from: 4.0, to: 1.5),
+    // How strongly the blur refuses a neighbour whose depth is off the surface it sits on (0..64): the
+    // weight is `exp(-(sharpness * metres off)^2)`.
+    blur_sharpness: 12.0,
+    // The depth difference, in pixel footprints (0.5..16), under which the upsample takes a half
+    // resolution neighbour as the same surface.
+    upsample_footprints: 3.0,
+    // Work at half resolution (the cost plan) or full.
+    half_res: true,
+)

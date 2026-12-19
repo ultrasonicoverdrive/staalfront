@@ -126,10 +126,12 @@ impl Scene {
 const SHIFT: Modifiers = Modifiers {
     queue: true,
     attack_move: false,
+    force_fire: false,
 };
 const FIGHT: Modifiers = Modifiers {
     queue: false,
     attack_move: true,
+    force_fire: false,
 };
 
 fn nobody() -> Selection {
@@ -228,6 +230,7 @@ fn over_open_ground_the_cursor_is_move_queue_or_attack_move() {
     let both = Modifiers {
         queue: true,
         attack_move: true,
+        force_fire: false,
     };
     assert_eq!(s.with(&sel, &ground, both), CursorKind::AttackMove);
     assert!(is_queued(CursorKind::AttackMove, both));
@@ -625,6 +628,10 @@ fn placeholders_never_come_out_of_the_context_and_never_order() {
         Hover::ground(LAND),
         Hover::ground(RIVER),
         Hover::ground(CLIFF),
+        Hover {
+            prop: Some(3),
+            ..Hover::ground(LAND)
+        },
         Hover::over(tank, LAND),
         Hover::over(rifle, LAND),
         Hover::over(plant, Cell::new(5, 30)),
@@ -636,8 +643,14 @@ fn placeholders_never_come_out_of_the_context_and_never_order() {
     for sel in &selections {
         for hover in &hovers {
             for queue in [false, true] {
-                for attack_move in [false, true] {
-                    let mods = Modifiers { queue, attack_move };
+                for (attack_move, force_fire) in
+                    [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    let mods = Modifiers {
+                        queue,
+                        attack_move,
+                        force_fire,
+                    };
                     let kind = s.with(sel, hover, mods);
                     assert!(!kind.is_placeholder(), "{kind:?} for {hover:?} {mods:?}");
                     seen.insert(kind.index());
@@ -695,6 +708,14 @@ fn a_right_click_gives_exactly_the_order_the_cursor_shows() {
         Hover::default(),
         Hover::ground(LAND),
         Hover::ground(RIVER),
+        Hover {
+            prop: Some(3),
+            ..Hover::ground(LAND)
+        },
+        Hover {
+            prop: Some(3),
+            ..Hover::ground(RIVER)
+        },
         Hover::over(tank, LAND),
         Hover::over(rifle, LAND),
         Hover::over(plant, Cell::new(5, 30)),
@@ -712,8 +733,14 @@ fn a_right_click_gives_exactly_the_order_the_cursor_shows() {
     for sel in &selections {
         for hover in &hovers {
             for queue in [false, true] {
-                for attack_move in [false, true] {
-                    let mods = Modifiers { queue, attack_move };
+                for (attack_move, force_fire) in
+                    [(false, false), (true, false), (false, true), (true, true)]
+                {
+                    let mods = Modifiers {
+                        queue,
+                        attack_move,
+                        force_fire,
+                    };
                     let kind = s.with(sel, hover, mods);
                     let command = commands::right_click(&s.snap(), sel, hover, mods);
                     let expected = order_for(kind, hover);
@@ -839,4 +866,49 @@ fn a_set_that_lacks_a_cursor_is_refused_by_name() {
         "{err}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn force_fire_wins_over_guard_and_the_terrain_but_not_over_attacking_an_enemy() {
+    let mut s = Scene::new();
+    let rifle = s.unit("rifleman", MERIDIAN, 10, 12);
+    let tank = s.unit("light_tank", MERIDIAN, 12, 12);
+    let enemy = s.unit("rifleman", VEYRAN, 50, 10);
+    let sel = s.drag(&[rifle, tank]);
+    let force = Modifiers {
+        force_fire: true,
+        ..Modifiers::default()
+    };
+    // Over one of ours: guard without the modifier, a spot to shoot at with it.
+    let own = Hover::over(tank, LAND);
+    assert_eq!(s.cursor(&sel, &own), CursorKind::Guard);
+    assert_eq!(s.with(&sel, &own, force), CursorKind::ForceFire);
+    // Over the river nobody can enter: no-go, but a shell crosses it.
+    let river = Hover::ground(RIVER);
+    assert_eq!(s.cursor(&sel, &river), CursorKind::NoGo);
+    assert_eq!(s.with(&sel, &river, force), CursorKind::ForceFire);
+    // Over an enemy the attack stays an attack.
+    assert_eq!(
+        s.with(&sel, &Hover::over(enemy, Cell::new(50, 10)), force),
+        CursorKind::Attack
+    );
+    // A prop under the mouse gives the prop cursor, and the order names it.
+    let prop = Hover {
+        prop: Some(7),
+        ..Hover::ground(LAND)
+    };
+    assert_eq!(s.with(&sel, &prop, force), CursorKind::ForceFireProp);
+    assert!(matches!(
+        order_for(CursorKind::ForceFireProp, &prop),
+        Some(Order::AttackProp { index: 7, .. })
+    ));
+    // The sky: nothing to shoot at.
+    assert_eq!(s.with(&sel, &Hover::default(), force), CursorKind::Select);
+    // With nothing armed selected the modifier changes nothing.
+    let engineer = s.unit("engineer", MERIDIAN, 14, 12);
+    let unarmed = s.drag(&[engineer]);
+    assert_eq!(
+        s.with(&unarmed, &Hover::ground(LAND), force),
+        CursorKind::Move
+    );
 }

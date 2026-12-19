@@ -62,7 +62,7 @@ fn the_default_game_raises_the_howitzer_and_nothing_else() {
     assert!(raised > 0, "the sandbox has siege artillery");
 }
 
-/// The raised howitzer, as the shipped model draws it: the muzzle anchor of a real siege artillery (both factions' set v5
+/// The raised howitzer, as the shipped model draws it: the muzzle anchor of a real siege artillery (both factions' set v6
 /// models) is higher with the pitch of the look than level, by about the barrel's length times the sine of 28 degrees,
 /// and not moved sideways.
 #[test]
@@ -109,7 +109,12 @@ fn the_shipped_siege_artillery_has_its_muzzle_raised() {
 }
 
 /// How far the muzzle of the shipped siege artillery rises when its barrel goes up 28 degrees, metres (measured).
-const EXPECTED_RISE_M: f32 = 2.6;
+/// Set v6 (WP11.12j2) puts the muzzle anchor 4000 mm from the barrel's pivot (`units.<stem>.muzzle_x` in
+/// `assets/design/model_paint_vehicle.ron`, both factions), and 4.0 m x sin 28 degrees = 1.878 m, the measured rise.
+/// The set v5 models had about 5.5 m pivot to muzzle (2.6 m). The design sheets' barrel share of 0.65 of the body
+/// length (`barrel_permille: Some(650)`, held to +-5 %) measures the whole barrel subtree (about 4.48 m, mantlet
+/// included), not the 4.0 m from the pivot to the muzzle anchor that sets the rise.
+const EXPECTED_RISE_M: f32 = 1.88;
 
 /// A shot the effects show makes the shooter's muzzle anchor slide back along the bore by the weapon's distance at
 /// the peak of the curve, and come home by its end; a rifle shot moves nothing. Through `fx.frame_with` and the two

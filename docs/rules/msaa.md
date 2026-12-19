@@ -1,0 +1,27 @@
+# MSAA 4x on the scene pass (WP11.11d)
+
+The scene pass (terrain, cell grid, models, skinned models, contact shadows, particles) can draw with 4
+samples a pixel. Presentation only: the simulation does not know of it.
+
+| Rule | Pinned by |
+|---|---|
+| The setting is 1 (off) or 4. Other counts, or a count the adapter cannot render for `Rgba16Float` and `Depth32Float`, leave it at 1. | `only_one_and_four_are_offered` |
+| The renderer's own default is 1, so the 14 older goldens are untouched; the game starts at 4 (`--msaa 1\|4`, `DEFAULT_MSAA`), and the F1 panel switches between off and 4x. | `off_is_the_default_and_four_then_one_is_the_old_picture`, `msaa_takes_one_or_four` |
+| At 4 the depth buffer and a colour target of the pass have 4 samples and resolve into the single-sample HDR target before the grade pass; the sun shadow, grade and icon passes stay single-sample. | `the_targets_of_the_scene_pass_agree_on_the_sample_count` |
+| Every pipeline of the scene pass (scene, skinned, effect, contact shadow, terrain, cell grid) is made again for the count; wgpu refuses a draw whose pipeline and attachments differ. A terrain or cell layer made while 4x is on uses it too. | `a_full_frame_is_accepted_at_four_samples`, `a_resize_keeps_the_targets_in_step_at_four_samples`, `skinned_units_are_drawn_at_four_samples_too` |
+| 4 then 1 gives the picture of before bit for bit. | `off_is_the_default_and_four_then_one_is_the_old_picture` |
+| 4x has more in-between colours on the silhouettes, is otherwise the same picture, and matches `tests/golden/msaa4_256.png`. | `four_samples_smooth_the_edges_and_match_the_golden` |
+| Memory at 1080p: 24,883,200 bytes (HDR, depth) off, 116,121,600 on: **+91.2 MB**. | `the_scene_targets_take_the_memory_written_down` |
+
+## Measured (GTX 1650 laptop, 1920 x 1080 fullscreen, `--bench --frames 1800`, release, sun shadows on)
+
+Runs alternated off, 4x, off, 4x; the machine was otherwise idle (mains power, no other GPU work).
+
+| Scene | scene pass mean / p99 ms (off -> 4x) | frame p99 ms (off -> 4x) | GPU p99 ms |
+|---|---|---|---|
+| sandbox, 64 units | 0.505 / 0.969 -> 0.763 / 1.470 (second pair 0.504 / 0.963 -> 0.755 / 1.468) | 5.57 -> 5.96 (5.49 -> 5.97) | 1.44 -> 1.93 (1.43 -> 1.93) |
+| `--crowd` | 0.524 / 0.930 -> 0.827 / 1.549 (0.523 / 0.928 -> 0.824 / 1.590) | 5.38 -> 5.79 (5.49 -> 6.03) | 1.29 -> 1.90 (1.29 -> 1.95) |
+
+So 4x costs about 0.25 to 0.30 ms mean (0.5 to 0.65 ms p99) in the scene pass and 0.4 to 0.5 ms in the frame p99, far under
+the 16.7 ms budget; that is the reason for the default of 4. The grade pass p99 moved between runs of the same setting
+(0.22 and 0.41 ms), so it is not attributed to MSAA. The 5,000-unit M0 flight was not run with this change.

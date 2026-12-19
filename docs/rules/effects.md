@@ -124,6 +124,9 @@ soft disc (no texture, no asset). Depth is tested against the scene, not written
 * **Drawn after the icons, not before** (the design said before). Found in the screenshot test: the wreck that lies where
   a unit died has an icon at strategic zoom, and the icon covered the death flash. Effects are the last thing in the scene
   pass (before the egui overlay). Glow over an icon is no problem.
+  **Changed by WP11.11a:** the icons are now drawn after the grade pass, on the final picture, so they lie over the
+  effects of the scene pass again: at strategic zoom a wreck's icon covers the part of the death flash under it, the rest
+  of the flash shows round it. Pinned by `the_icon_lies_over_the_death_flash` (`grade_gpu.rs`).
 * Not sorted back to front: with premultiplied alpha the order of glow and smoke is hardly visible; sort only if a
   screenshot shows a problem (none did).
 
@@ -341,7 +344,7 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
   (`the_plain_benchmark_without_ore_is_the_world_m0_recorded`). Nothing of WP5.6b moved it (`git diff origin/main -- crates/sf_sim`
   is empty; the plain scene is built by the same calls in the same order as before). The brief of this WP said the old value
   still held; it had moved before this WP, and the test now says why.
-* The fight's list ends at `0x0f215774d484c93a` since WP7.3b (the ore silo, `docs/bench/README.md`; it ended at `0x2b829617a5151fdf` after WP6.7 and `0x568d257d092daa7b` before; `docs/bench/README.md` has the cause). In the twin the fight makes 143 to 536 shots, 66 to 267 hits and 6 to 44 deaths
+* The fight's list ends at `0x85a8c4745daa6b01` since WP11.12p (the collision bodies of the v6 vehicles), at `0x0f215774d484c93a` since WP7.3b (the ore silo, `docs/bench/README.md`; it ended at `0x2b829617a5151fdf` after WP6.7 and `0x568d257d092daa7b` before; `docs/bench/README.md` has the cause). In the twin the fight makes 143 to 536 shots, 66 to 267 hits and 6 to 44 deaths
   per hundred ticks and at most 32 events in one tick: a light load next to the design's 100 to 500 events a tick for 5,000 units
   all fighting, which this does not try to be (the cap and the pool have headroom: 45 s flight on lavapipe, 7,075 events, pool
   peak 1,513 of 4,096, nothing dropped).
@@ -364,3 +367,7 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
   strategic zoom shows it as a small orange dot on the dark icon (`docs/screenshots/wp5.6a/test_t0194_strategic_death_flash.jpg`).
 * The queue's cap was not flooded in a running game; the counter's plumbing from the sim thread to the F1 panel is by
   construction (`SimCounters::fx_dropped`) and the panel line is tested (`the_panel_shows_the_effects_counters`).
+
+## Dust behind moving vehicles (WP11.11p)
+
+The `dust` block and the `dust_trail` effect of `effects.ron`; the rules, the draw order (on the ground, before the models), the pool share and drop order, the readability worst case and the tests are in `docs/rules/dust.md`.

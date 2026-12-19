@@ -16,13 +16,15 @@
         pad_px: 18,
         gap_px: 8,
         border_px: 2,
-        border: (96, 140, 200, 255),
+        // The colours are the family of the shared theme (`ui_theme.ron`, WP11.17a): a dark seam
+        // round the canvas panel, off-white title, amber notice.
+        border: (22, 24, 20, 255),
         title_px: 28,
-        title: (236, 240, 246, 255),
+        title: (232, 228, 214, 255),
         // The line under the key list (a refused key, or what to press) and under the sound page.
         notice_height_px: 22,
-        notice: (255, 200, 110, 255),
-        hint: (170, 178, 190, 255),
+        notice: (220, 170, 70, 255),
+        hint: (196, 192, 176, 255),
     ),
     // The buttons of the start menu and the pause menu.
     button: (
@@ -38,7 +40,7 @@
         height_px: 28,
         label_px: 170,
         gap_px: 6,
-        heading: (150, 190, 240, 255),
+        heading: (222, 206, 160, 255),
     ),
     // The line of buttons under the settings.
     footer: (
@@ -58,12 +60,12 @@
     // The button that is the current choice has a ring in this colour.
     selected: (
         ring_px: 2,
-        ring: (240, 200, 90, 255),
+        ring: (198, 150, 62, 255),
     ),
     // A small square of a player colour in the palette choice.
     swatch: (
         size_px: 14,
-        outline: (20, 24, 30, 255),
+        outline: (22, 24, 20, 255),
     ),
     // After the match is decided: Restart and Main menu under the banner.
     result_buttons: (
@@ -151,6 +153,7 @@
             (action: OrderScatter, label: "Scatter"),
             (action: OrderHold, label: "Hold position"),
             (action: OrderAttackMove, label: "Attack-move (hold)"),
+            (action: OrderForceFire, label: "Force fire on ground or prop (hold)"),
             (action: OrderQueue, label: "Queue orders (hold)"),
         ]),
         (title: "Building and production", rows: [

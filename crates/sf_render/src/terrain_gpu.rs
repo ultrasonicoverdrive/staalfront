@@ -85,6 +85,11 @@ const FLAG_LOD_TINT: u32 = 1;
 /// Everything `Renderer::set_terrain` creates.
 pub struct TerrainGpu {
     pub pipeline: wgpu::RenderPipeline,
+    /// Kept so the pipeline can be made again for another sample count.
+    pipeline_layout: wgpu::PipelineLayout,
+    /// The layout of `bind_group` (group 1 of the terrain pipeline), which the decal pipeline (WP11.11e)
+    /// shares for the fog texture and parameters.
+    pub(crate) layout: wgpu::BindGroupLayout,
     pub bind_group: wgpu::BindGroup,
     /// All chunks at all levels (see [`terrain::PackedTerrain`]).
     pub vertices: wgpu::Buffer,
@@ -112,6 +117,18 @@ pub struct TerrainGpu {
 }
 
 impl TerrainGpu {
+    /// Make the pipeline again for a scene pass with `samples` samples a pixel.
+    pub fn set_samples(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        samples: u32,
+    ) {
+        self.pipeline =
+            build_pipeline(device, &self.pipeline_layout, format, depth_format, samples);
+    }
+
     /// Shows `texels` (`2 * width * height` bytes, red explored, green visible; see [`crate::fog`]) as
     /// the fog of war with `shading`. Cheap enough to call when the picture of what is seen changed. A
     /// size other than the terrain's is refused (returns false) and leaves the fog as it was.
@@ -307,12 +324,78 @@ fn photo_mapping(
     (layer, inv_tile, on)
 }
 
+/// The terrain pipeline for a scene pass with `samples` samples a pixel (see `Renderer::set_msaa`).
+fn build_pipeline(
+    device: &wgpu::Device,
+    pipeline_layout: &wgpu::PipelineLayout,
+    format: wgpu::TextureFormat,
+    depth_format: wgpu::TextureFormat,
+    samples: u32,
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("terrain.wgsl"),
+        source: wgpu::ShaderSource::Wgsl(EMBEDDED_TERRAIN_SHADER.into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("terrain pipeline"),
+        layout: Some(pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<TerrainVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &VERTEX_ATTRS,
+            })],
+        },
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            // Back faces are culled: the surface faces up and the skirts face
+            // outward. A skirt that covers a gap is the higher chunk's, seen
+            // from the lower side, which is its front (tested by rendering the
+            // seams from both sides).
+            cull_mode: Some(wgpu::Face::Back),
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count: samples,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                crate::haze_mask::untouched_target(),
+            ],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)] // the formats and the sample count of the scene pass travel together
 pub fn build(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     globals_layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
     depth_format: wgpu::TextureFormat,
+    samples: u32,
     source: &TerrainSource<'_>,
     config: &TerrainConfig,
 ) -> TerrainGpu {
@@ -661,56 +744,11 @@ pub fn build(
         bind_group_layouts: &[Some(globals_layout), Some(&layout)],
         immediate_size: 0,
     });
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("terrain.wgsl"),
-        source: wgpu::ShaderSource::Wgsl(EMBEDDED_TERRAIN_SHADER.into()),
-    });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("terrain pipeline"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_main"),
-            compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<TerrainVertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &VERTEX_ATTRS,
-            })],
-        },
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Ccw,
-            // Back faces are culled: the surface faces up and the skirts face
-            // outward. A skirt that covers a gap is the higher chunk's, seen
-            // from the lower side, which is its front (tested by rendering the
-            // seams from both sides).
-            cull_mode: Some(wgpu::Face::Back),
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: depth_format,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_main"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    });
+    let pipeline = build_pipeline(device, &pipeline_layout, format, depth_format, samples);
     TerrainGpu {
         pipeline,
+        pipeline_layout,
+        layout,
         bind_group,
         vertices,
         indices,

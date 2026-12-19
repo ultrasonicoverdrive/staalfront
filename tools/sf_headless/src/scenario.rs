@@ -286,6 +286,11 @@ pub struct Scenario {
     /// log. Not part of the file.
     #[serde(skip)]
     pub match_messages: Vec<String>,
+    /// The props of the match file read as a mission (WP11.14b, `sf_bridge::prop_rules`): `None` when the
+    /// mission names no props file, else the rules or the refusal, which [`Scenario::build_world`] reports.
+    /// The props file and `prop_defs.ron` are read from the `unit_defs` directory. Not part of the file.
+    #[serde(skip)]
+    pub match_props: Option<Result<sf_sim::props::PropRules, String>>,
 
     /// Computer opponents (WP9.1a, `docs/rules/ai.md`): `(player: 0, profile: "normal.ron", seed: 1)` makes
     /// player 0 an AI that thinks before every step the runner takes (`run::run`) and schedules its
@@ -753,6 +758,27 @@ pub enum Action {
         ids: Vec<IdSpec>,
         /// The cell `(x, y)`, inside the map.
         target: (i32, i32),
+        /// Append to the queue instead of replacing the orders.
+        #[serde(default)]
+        queued: bool,
+    },
+    /// `Command::Order` with `Order::AttackGround` (WP11.14k): force fire at the middle of the cell `target`.
+    OrderAttackGround {
+        /// The units.
+        ids: Vec<IdSpec>,
+        /// The cell `(x, y)`, inside the map.
+        target: (i32, i32),
+        /// Append to the queue instead of replacing the orders.
+        #[serde(default)]
+        queued: bool,
+    },
+    /// `Command::Order` with `Order::AttackProp` (WP11.14k): force fire at the prop `prop` (its place in the props
+    /// file). The world gives the order its aim; a prop that is gone or cannot be hurt makes the command do nothing.
+    OrderAttackProp {
+        /// The units.
+        ids: Vec<IdSpec>,
+        /// The prop, by its index.
+        prop: u32,
         /// Append to the queue instead of replacing the orders.
         #[serde(default)]
         queued: bool,
@@ -1261,6 +1287,7 @@ impl Scenario {
             .check(&defs, (self.map.width, self.map.height))
             .map_err(|e| invalid(e.to_string()))?;
         self.match_commands = sf_bridge::match_commands(&mission, &defs).map_err(invalid)?;
+        let defs_for_props = &defs;
         self.match_goals = Some(sf_bridge::mission_rules(&mission, &defs).map(|rules| {
             rules
                 .players()
@@ -1276,6 +1303,24 @@ impl Scenario {
         self.match_triggers = Some(sf_bridge::mission_triggers(&mission, &defs));
         self.match_object_names = sf_bridge::mission_object_names(&mission);
         self.match_messages = sf_bridge::mission_messages(&mission);
+        // The props load only when the mission names a props file (WP11.14b).
+        self.match_props = mission.props.as_ref().map(|name| {
+            let read = |file: &str| {
+                std::fs::read_to_string(scenarios.join(dir).join(file))
+                    .map_err(|e| format!("props: {file}: {e}"))
+            };
+            let defs = sf_data::props::PropDefs::parse(&read("prop_defs.ron")?)
+                .map_err(|e| format!("props: prop_defs.ron: {e}"))?;
+            let file = sf_data::props::PropsFile::from_ron(&read(name)?)
+                .map_err(|e| format!("props: {name}: {e}"))?;
+            sf_bridge::prop_rules(
+                &defs,
+                &file,
+                defs_for_props,
+                (self.map.width, self.map.height),
+            )
+            .map_err(|e| format!("props: {name}: {e}"))
+        });
         self.match_def = Some(mission);
         Ok(())
     }
@@ -1785,6 +1830,7 @@ impl Scenario {
                 }
                 Action::OrderMove { ids, target, .. }
                 | Action::OrderAttackMove { ids, target, .. }
+                | Action::OrderAttackGround { ids, target, .. }
                 | Action::OrderGuardPoint { ids, target, .. } => {
                     id_problems(&at, ids, &mut p);
                     if map_ok
@@ -1798,6 +1844,9 @@ impl Scenario {
                             target.0, target.1
                         ));
                     }
+                }
+                Action::OrderAttackProp { ids, .. } => {
+                    id_problems(&at, ids, &mut p);
                 }
                 Action::OrderAttack { ids, target, .. }
                 | Action::OrderGuardEntity { ids, target, .. } => {
@@ -2153,6 +2202,11 @@ impl Scenario {
             {
                 world = then(world, |w| w.with_triggers(rules))?;
             }
+            // The props (WP11.14b), only when the mission names a props file.
+            if let Some(props) = &self.match_props {
+                let rules = props.clone().map_err(ScenarioError::Sim)?;
+                world = then(world, |w| w.with_props(rules))?;
+            }
         }
         let mut world = *world;
         if !schedule {
@@ -2214,6 +2268,23 @@ impl Scenario {
                     queued,
                 } => {
                     let order = Order::AttackMove(cell_middle(*target));
+                    schedule_order(&mut world, tick, player, ids, order, *queued)?;
+                }
+                Action::OrderAttackGround {
+                    ids,
+                    target,
+                    queued,
+                } => {
+                    let order = Order::AttackGround(cell_middle(*target));
+                    schedule_order(&mut world, tick, player, ids, order, *queued)?;
+                }
+                Action::OrderAttackProp { ids, prop, queued } => {
+                    // The aim is the world's to fill in; the sender's is ignored.
+                    let order = Order::AttackProp {
+                        index: *prop,
+                        at: Vec2::ZERO,
+                        edge: Fx::ZERO,
+                    };
                     schedule_order(&mut world, tick, player, ids, order, *queued)?;
                 }
                 Action::OrderAttack {

@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# The integration tests are listed below (WP0.12); a file under tests/ that is not listed or
+# reached by a `mod` line is not compiled (`scripts/pick_tests.py --check` fails on it).
+autotests = false
 
 [lints]
 workspace = true
@@ -16,6 +19,9 @@ workspace = true
 # The palette lives in `assets/config/model_palette.ron` (presentation data in RON, PLAN §5 rule 6);
 # the same versions as the rest of the workspace.
 ron = "0.12"
+# The painted model's base-colour PNG (WP11.12a): the encoder the other tools use, pure Rust, so the bytes
+# are the same on every platform; no new crate enters the lockfile.
+png = "0.18.1"
 serde = { version = "1", features = ["derive"] }
 # The restyled cutscene parts (WP11.6a) take the rig's part names, shapes and colours from the
 # shipped briefing through the cutscene crate's own loader, so they cannot drift from the scene.
@@ -25,3 +31,22 @@ sf_cutscene = { path = "../../crates/sf_cutscene" }
 # The tests judge every generated file with the same checker and engine loader the game uses.
 sf_asset_check = { path = "../sf_asset_check" }
 sf_render = { path = "../../crates/sf_render" }
+# The team-colour test reads the light and grade presets with the game's own loaders (workspace crate, already
+# in the lockfile through sf_render).
+sf_data = { path = "../../crates/sf_data" }
+
+# Integration tests (WP0.12, docs/conventions.md section 10). Two shared programs, `fast` (tier fast) and `pins` (tier long, flag pin),
+# each a `tests/<program>/main.rs` with one `mod` line per file; a test file that asserts on wall-clock
+# time, uses process-wide state or has its own tier keeps a target of its own (reason per entry).
+[[test]]
+name = "fast"
+path = "tests/fast/main.rs"
+
+[[test]]
+name = "pins"
+path = "tests/pins/main.rs"
+
+# the only gpu-tier file of the crate
+[[test]]
+name = "cutout"
+path = "tests/cutout.rs"

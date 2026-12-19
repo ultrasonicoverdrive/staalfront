@@ -1509,3 +1509,43 @@ fn a_unit_whose_drawn_box_reaches_into_the_view_is_not_culled_with_its_tile() {
         "at x {gone} the drawn box is still in view"
     );
 }
+
+// ---------------------------------------------------------------------------
+// A model that is never an icon (WP11.14i, map props)
+// ---------------------------------------------------------------------------
+
+/// A prop is drawn and picked as a model but has no icon: not in the icon band, not under the cursor there, not in
+/// a drag rectangle there.
+#[test]
+fn a_no_icon_motion_is_a_model_and_never_an_icon() {
+    let plain = still(0, 0, 1, (120.0, 128.0));
+    let prop = still(0, 0, 2, (136.0, 128.0)).with_no_icon(true);
+    assert!(prop.has_no_icon() && !plain.has_no_icon());
+    let mut inst = instancer(&[plain, prop]);
+    let cam = camera(1.0, (128.0, 128.0));
+    // Models: both are drawn and both are picked.
+    let s = build(&mut inst, &cam, 0.0, Blend::MODELS, 1.0, flat);
+    assert_eq!((s.models, s.icons), (2, 0));
+    let hit = |inst: &Instancer, p: (f32, f32)| {
+        let q = query_over(&cam, Vec3::new(p.0, 0.5, p.1), 0.0, 0.0);
+        inst.pick(&q).map(|h| h.id)
+    };
+    // The cursor over a unit's middle picks the unit only where a model stands (a prop at 136, 128).
+    assert!(hit(&inst, (136.0, 128.0)).is_some(), "the model is picked");
+    // Icons: one icon, the plain unit's; the prop is not picked as an icon and not found in a drag.
+    let s = build(&mut inst, &cam, 0.0, Blend::ICONS, 1.0, flat);
+    assert_eq!((s.models, s.icons), (0, 1));
+    assert_eq!(inst.icon_instances().len(), 1);
+    let c = icon_centre(&cam, &inst, (136.0, 128.0), 1.0);
+    assert!(inst.pick(&query_at_px(&cam, c)).is_none(), "no icon to hit");
+    let c = icon_centre(&cam, &inst, (120.0, 128.0), 1.0);
+    assert_eq!(
+        inst.pick(&query_at_px(&cam, c)).map(|h| h.id),
+        Some(UnitId::from_parts(1, 0))
+    );
+    assert_eq!(
+        found(&inst, &cam, ScreenRect::viewport([W, H])),
+        vec![UnitId::from_parts(1, 0)],
+        "a drag over the whole screen in the icon band finds the unit and not the prop"
+    );
+}

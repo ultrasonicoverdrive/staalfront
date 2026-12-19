@@ -354,6 +354,7 @@ What is wired (the structures from art set v4, `assets/set_v4`, which replaced s
   has 19.0 % team colour in LOD0 where the checker asks 20 %: a finding, not a load error
   (`sf_asset_check` set v3 test), and the figure stays.
 * **Not on set v5 or v3:** nothing; every vehicle, vessel and infantry role has a real model.
+* **WP11.12b (set v6):** the 16 vehicle and vessel files that set v5 had (the harvester, light tank, heavy tank, siege artillery and repair truck of both factions, the Veyran transport truck, the Meridian light and amphibious transport, the Veyran gunboat, the neutral supply truck and ferry) are now `set_v6/<same name>.glb`: the same geometry painted by the Rust painter (`docs/pipeline/rust_painter.md`). `unit_defs.ron` names them; the files in `set_v5` stay. The heavy gun team, the wrecks and every structure stay on set v5.
 
 The file names of v4 are `<faction>_<role>.glb`, so a role of both factions has two. The
 damage and construction states of a structure (`_damaged`, `_heavily_damaged`, `_foundation`,

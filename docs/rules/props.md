@@ -1,0 +1,161 @@
+# Map props (WP11.14a)
+
+Decision of the owner (16-12-2026): everything on the map can be shot to pieces except rocks, cliffs and tank traps. WP11.14a is the
+**data**: the kinds, the file that places them and every check; WP11.14b puts them in the simulation (below). No existing checksum,
+golden or scenario pin depends on them (the weapon digest does not move because the multipliers are not in the armor table, and a
+world gets props only when its mission names a props file).
+
+Code: `crates/sf_data/src/props.rs`. Data: `assets/config/prop_defs.ron`, `assets/maps/m1/props_example.ron`. Tests:
+`crates/sf_data/tests/props.rs`.
+
+## Kinds (`prop_defs.ron`)
+
+| Field | Rule |
+|---|---|
+| `kind`, `id` | Permanent number and name, unique; a removed kind goes in `retired` and its number is not reused. `id`: 1 to 32 lower-case letters, digits or `_`. |
+| `durability` | `Indestructible`, or `Hp(1..=20000)`. |
+| `footprint` | (width, height), each 1 to 8 cells, anchored at the top-left cell, not turned with the facing. |
+| `blocks` | `None`, `Vehicles` (infantry can enter) or `All`, for every cell of the footprint: **a standing tree blocks its own cell**, a forest blocks per tree. |
+| `crushable_by` | Movement classes that drive over it and crush it (WP11.14c: see below). Only for a destructible prop that blocks something; each class once; the name must be a movement class of `unit_classes.ron` ([`PropDefs::check`]). Shipped: tanks (`tracked`) crush sapling, hedge, fence and sandbag wall; wheeled vehicles also the fence. |
+| `damage_percent` | Percent (0 to 1000) of a hit that goes through, per damage type name. A destructible prop lists **every** damage type of `unit_classes.ron` once; an indestructible one lists none. Kept out of the armor table on purpose: a new armor type moves the weapon digest of every world with weapons (`armour.md`). |
+| `leaves` | `Stump`, `Broken` or `Rubble` for a destructible prop (not `Nothing`); `Nothing` for an indestructible one. What is left **blocks nothing** (a fallen trunk does not block, like a wreck), so there is no field for it. |
+
+An indestructible prop with leaves, multipliers or crushing is refused, so data cannot say "indestructible" and "crushable" at once.
+
+## Props file and the mission
+
+A props file is `(props: [(def: "<id>", cell: (x, y), facing: <0..=255, default 0>), ...])`, at most 20,000 props. Order is kept (the index is
+the identity later). `PropsFile::check(defs, map_cells)` refuses an unknown `def`, a footprint that leaves the map (every cell, no overflow)
+and two props that share a cell, naming `props[i]`.
+
+`MissionDef.props: Option<String>` (default none): a file name ending in `.ron` inside the map's directory (`..`, `/`, drive prefixes and
+device names refused, as for the map's own files). The mission format of a shipped mission is unchanged.
+
+## Shipped values
+
+Hit points and percentages are placeholders for the balance rounds. The kinds, footprints, blocking, crushing and leaves are pinned against
+literals by `shipped_definitions_are_pinned`; the decision above by `the_decision_of_16_12_2026_holds_in_the_shipped_data`.
+
+`infantry_classes` (top level of `prop_defs.ron`, WP11.14b): the movement classes, by name, that walk through a prop that blocks
+`Vehicles`; each once, each a movement class of `unit_classes.ron`. Shipped: `["foot"]`. Empty would keep every ground class out.
+
+## In the simulation (WP11.14b)
+
+Code: `crates/sf_sim/src/props.rs` (rules, state, splash, fall, section `p`), the blocking mark in `terrain.rs` (`Occupancy`) and
+`movement.rs` (`Ground::cost`), `World::with_props` and the hooks in `world.rs`, the props' death in `destruction.rs` (`reap`), the
+splash points in `weapons.rs`. The bridge is `sf_bridge::prop_rules`. Tests: `crates/sf_sim/src/props/tests.rs`,
+`tools/sf_headless/tests/props.rs` (scenarios `props_shelling` and `props_order`), `tools/sf_headless/tests/props_perf.rs`.
+
+* **Loading.** A world gets props only through `World::with_props`, before it starts and once. The scenario runner gives them only
+  when the mission names a props file (`MissionDef.props`); the props file and `prop_defs.ron` are read from the scenario's
+  `unit_defs` directory. The game loads them when the mission names a file (`matchplay::with_props`, WP11.14i) and draws them (`props_view.md`). A prop's index is its place in the file.
+* **Blocking.** Every cell of a standing prop's footprint is marked `None`, `Vehicles` or `All` in the occupancy grid. `Ground::cost`
+  (movement, routes, flowfields) treats a marked cell as impassable for a class that terrain restricts when the mark is `All`, or
+  `Vehicles` and the class is not an infantry class. Aircraft fly over. Like structures, this needs a terrain layer and a movement
+  table. A structure (`Place`, `PlaceStructure`) is refused on a cell with any mark other than `None`; a unit (`SpawnUnit`) is
+  refused on a cell its class may not enter. Placement (`placement.rs`) shows such a prop cell as `CellVerdict::Structure`, so the
+  preview and `BuildStructure` give the same reason (`Occupied`, not `EntityLimit`); a factory exit on such a cell is not usable.
+  This is a design choice: a prop reads as "built over", not as a new verdict. A factory delivers its unit on the first cell
+  of the exit search where a unit of its class may be made, props included (`free_spot`; since WP11.14c a prop the
+  class crushes counts too, as for `SpawnUnit`).
+* **Damage.** Only splash: for each detonation with a splash radius, every standing destructible prop whose footprint (the
+  rectangle) is nearer than the radius takes `damage x percent(damage type) x falloff`, with the falloff of units (full up to
+  `splash_inner`, then straight down to nothing at `splash_radius`) measured from the blast to the nearest point of the footprint,
+  rounded once (`armor::scaled_damage`). A damage type the kind does not list does nothing. All of it is summed per prop and taken
+  off once, after the units' damage of the tick. Friendly fire does not matter: a prop belongs to nobody. Props are not targets.
+* **Death.** First thing in the death stage (`reap`), with or without destruction settings: a destructible standing prop at zero
+  falls. The killer is the shooter with the most splash on it this tick, ties by where it stands (north first, then west), then by
+  player and id: `destruction::credit_key`, the kill-credit order, with every shooter counted. It falls in the direction from the
+  killer to the middle of its footprint, rounded to 16 steps (step 0 is `+x`, step 4 is `+y`, half way rounds up). If the killer is
+  gone, or stands on the middle, it falls in `mix64(index ^ 0x5052_4F50_4641_4C4C) % 16`. Its cells lose their mark, the route
+  planner refreshes their sectors (the epoch moves) and what it leaves blocks nothing.
+* **Checksum.** Section `p`, last, only in a world with props: the digest of the rules (kinds, infantry classes, every placement in
+  order), the number of props, then every prop that ever took damage, by index: hit points, fall direction (255 standing) and the
+  tick it fell. A world without props hashes exactly as before (no pinned value moved).
+* **Report.** `World::prop_report()`: the props the splash hurt this tick (index, damage) and those that fell (index, direction,
+  killer, leaves). Not hashed. `World::prop(i)` gives the state of one prop.
+* **Save.** Since WP11.14d (save format 8) a world with props saves in section `p`; see `docs/rules/save.md`, "WP11.14d: props". (WP11.14b and
+  WP11.14c refused it with `SaveError::Unsupported("props")`.)
+* **Not here.** A direct hit on a prop is force fire (WP11.14k, below). (The game loads and draws props since WP11.14i: `props_view.md`.)
+
+## Crushing (WP11.14c)
+
+Code: `crates/sf_sim/src/props.rs` (`PropKind` crush fields, `Props::settle`, `Crusher`), `terrain.rs` (`Occupancy` crush layer),
+`movement.rs` (`Ground::cost`), `World::splash_props`, `sf_bridge::prop_rules`. Data: `crush_speed_permille` and `crush_damage` in
+`prop_defs.ron` (`crates/sf_data/src/props.rs`). Tests: `crates/sf_sim/src/props/tests.rs` (crush part), `crates/sf_data/tests/props.rs`,
+`tools/sf_headless/tests/props.rs` (scenarios `props_crush` and `props_crush_order`).
+
+| Field | Rule |
+|---|---|
+| `crush_speed_permille` | Only with `crushable_by`. `1..=1000`, left out = 1000. The speed of a crusher, in thousandths of its own, in every cell of the prop while it stands. |
+| `crush_damage` | Only with `crushable_by`. `1..=20000`, left out = 20000 (destroyed on the first tick). The hit points every crusher on the prop takes off per tick. |
+
+Shipped (placeholders for balance): sapling 700 / 20, hedge 800 / 20, fence 900 / 15, sandbag wall 600 / 25: two to four ticks.
+
+* **Passable.** A standing prop is passable for the classes in its `crushable_by` (whatever it blocks), at the terrain's speed times the prop's.
+  The occupancy marks the cell with the kind's crush rule; `Ground::cost` reads it, so movement, routes and flowfields see a speed lower than
+  open ground, not a wall. A route weighs it: a short detour round one hedge can be cheaper than driving through, a row of them is not. Other
+  classes meet the prop as before. A unit still may not be *made* on such a cell (`prop_keeps_out`), and a structure still may not be placed on it.
+* **Crushing.** After the weapon stage, in slot order, every live unit whose position is in the cell of a standing prop its movement class
+  crushes takes `crush_damage` hit points off that prop. This sums with the splash of the tick, once per prop, and is hashed the same way (the prop
+  is in section `p` once it took damage). The prop is not a target and nothing hits back. A unit that only clips a corner can leave a prop damaged
+  and standing; a vehicle that stands still on one keeps crushing.
+* **Fall.** At zero, in `reap` like any prop. The killer is chosen as ever (`credit_key`); when it is a crusher, the prop falls the way the
+  crusher *faces* (hull facing, 16 steps, step 12 is `-y`); the facing is hashed state, unlike the position of the tick before, so a restored game
+  falls the same way. A prop brought down by splash falls away from the gun as in 11.14b. Cells and epoch as in 11.14b.
+* **Checksum.** The digest of the rules gets the crush rules (kinds, classes, speed, damage) appended **only when some kind is crushable**, so a rule set
+  with none hashes as in 11.14b. Section `p` has no new content: a crushed prop is a damaged one.
+* **Moved pins.** `props_shelling` `0x5717cf4bf8f0a280` -> `0xbb8ad05821567ba1` and `props_order` `0xb12a89233942ddd6` -> `0xa6aa8a3b1edb003c`. Cause, measured:
+  their frozen `prop_defs.ron` copies already listed `crushable_by` (11.14a data), which now means something (and the digest has the rules). A scratch copy with
+  the `crushable_by` lists removed gives the old values back for both. The light tank of `props_shelling` now drives through the hedge row instead of round
+  it. No other pin moved.
+* **Not here.** Aircraft are not crushers (they fly over). No weight classes: the unit class decides. No crush by structures. Props in the game, the
+  look of a crushed prop are other packages. Saving came with 11.14d.
+
+## Saving (WP11.14d)
+
+Section `p` of a world save (format 8) holds, per prop, its hit points, fall direction and fall tick. Nothing in the rules of this file changed: no pin of a
+props scenario moved, the checksum section `p` is the same. What is rebuilt on restore (cell index, touched list, the occupancy marks, the route graphs) and what is
+refused is in `docs/rules/save.md`, "WP11.14d: props". A prop that fell frees its cells for good: a restored world marks them free (`Props::mark_occupancy`
+reads the fall state), and a restored crush rule is the kind's only for a prop that stands.
+
+## Force fire (WP11.14k)
+
+Decision G-D1 of the owner: the force-fire key is Ctrl. Props are still never targets of their own accord: the units' target choice
+(`targeting`) never picks one, attack-move ignores them. Only an order of the player shoots at one.
+
+Code: `crates/sf_sim/src/orders.rs` (`Order::AttackGround`, `Order::AttackProp`, `Order::force_aim`), `weapons.rs` (the shot at a point, the
+direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point target for every kind), `turret.rs`, `world.rs`
+(`Command::Order` fills the aim, `end_fallen_prop_orders`), `props.rs` (`Props::aim_of`), `save.rs` (tags 9 and 10, restore checks);
+`tools/sf_headless` (`OrderAttackGround`, `OrderAttackProp`, `ExactOrder`); in the game `sf_engine` `Action::OrderForceFire`, `cursor.rs`
+(`ForceFire`, `ForceFireProp`, `Hover::look_up_prop`), `prop_view.rs` (`PropBook::prop_at`), `commands.rs`. Data: `assets/config/input.ron`,
+`assets/ui/cursors/force_fire*.png` (written by `sf_icon_gen --cursors`). Tests: `tools/sf_headless/tests/props.rs` (`props_force_fire`),
+`save_props.rs`, `crates/sf_game/tests/force_fire.rs`, `cursor/tests.rs`.
+
+| Order | Hash tag | Rule |
+|---|---|---|
+| `AttackGround(point)` | 9 | Goes until the point is within the first weapon's reach, faces it, and fires every weapon that reaches, again and again. A point is clamped into the map. Never ends by itself (a new order or a stop does, like a hold). |
+| `AttackProp { index, at, edge }` | 10 | The same at the middle `at` of the footprint of prop `index`, with the reach measured to `edge` = half the longer side of the footprint (as an attack on a structure measures to its edge). Ends, at the start of the tick after the prop fell, with the next order of the queue or idle. |
+
+* **The aim is the prop's.** `at` and `edge` in the command are ignored: `Command::Order` overwrites them from `Props::aim_of(index)`. A prop that is
+  not standing, cannot be hurt (rock, cliff, tank trap) or does not exist makes the command change nothing (counted as ignored). A unit without a weapon takes
+  neither order; a structure takes no order at all.
+* **The shot.** A point shot is a normal weapon shot aimed at the point: an `Instant` weapon goes off there at once; a projectile flies there with a point
+  target (a straight shell no longer stops at an entity on the way: it goes off at the point, as a missed straight shell does) and goes off. The turret
+  turns to the point. The shot report (`Shot`) names the shooter as `target` and carries the point in `Shot::point`; there is no direct victim, the
+  impact report has `victim: None`.
+* **Damage to props.** A weapon with a splash does what it did (splash at the point, section "In the simulation"). A shot aimed at a point that goes off there
+  (not on its fuse) also hurts the standing prop under that point **without** a splash: a circle of `HIT_SLACK` (a quarter cell) at full strength, so
+  every weapon hurts a prop by its own percentage of the damage type (a bullet 40 percent of a fence). A guided rocket that lost its target and lands on a
+  prop counts the same. Units under the point are not hurt by a weapon without a splash (there is no victim).
+* **Save.** Orders 9 and 10 are in the order encoding (the format version does not move: no old file holds them). Restore refuses a prop order in a world without
+  props, an index past the end, and, for a prop that stands, an `at`/`edge` that is not the prop's aim. A current order at a prop that fell in the tick
+  before the save is legal (it ends at the start of the next tick). A point target on a projectile is legal for every kind (it was only for a guided one).
+* **Checksum.** The order hash gets the two tags; a world that never gets these orders hashes as before (no pinned value moved).
+* **Game.** Ctrl (`OrderForceFire`, held, shared with `GroupAssign`: that one is read with a number key) with at least one armed unit selected: over an enemy
+  the cursor and the order stay Attack; over anything else on the map (also water, cliff and an own unit) the cursor is `ForceFire` (a crosshair with a
+  square) and a right-click gives `AttackGround(point)`, and over a standing destructible prop (`PropBook::prop_at`: every cell of the footprint, only
+  props the player has explored) `ForceFireProp` (the same in a frame) and `AttackProp(index)`. Shift queues it. The prop is looked up only while Ctrl is held.
+* **Gaps.** No friendly-fire warning. A force-fire order has no cursor over the UI. The AI never force fires (11.14h). No prop is a target of the units' own target
+  choice. A `Shot` at a point has no fx impact for an instant weapon in the picture's list of events until the fx lane reads `Shot::point` (the game
+  draws the muzzle fire; the spot of an instant shot at a prop is drawn by the prop's own fall/damage later).

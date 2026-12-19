@@ -9,7 +9,7 @@ use std::path::Path;
 
 use glam::Vec3;
 use sf_data::units::UnitDefs;
-use sf_render::glb::{AxisConvention, LoadedModel, load_glb};
+use sf_render::glb::{AxisConvention, LoadedModel, load_glb_in};
 use sf_render::texture::BaseTexture;
 
 use crate::class::{
@@ -24,13 +24,18 @@ use crate::raster::{top_down, top_down_mask};
 pub const LODS: usize = 3;
 /// At most this many materials per model.
 pub const MAX_MATERIALS: usize = 6;
+/// Decor (WP11.12o: the map props of set v6, vertex-coloured, several greens, barks, stones and roof colours) may
+/// carry twice as many. A model declares only the materials a triangle uses.
+pub const MAX_MATERIALS_DECOR: usize = 12;
 /// The `team` material covers this share of the top-down visible area of LOD0.
 pub const TEAM_SHARE: (f64, f64) = (0.20, 0.40);
 /// The team mask in a base-colour texture (WP11.7c) covers this share of the texels the UVs
 /// actually use. A documented start value, not final (`docs/art-style.md`): below 3 % the
-/// player colour is a speck at game distance, above 25 % the texture is mostly flat player
-/// colour and the uniform loses its own look.
-pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.25);
+/// player colour is a speck at game distance, above 18 % the texture is mostly flat player
+/// colour and the uniform loses its own look. The upper edge was 25 % until the gate change G-C1 of
+/// 17-12-2026 (`docs/art-style.md`): the concepts show a muted team colour, about 8-15 % of the top-down
+/// view, so the likeness vehicles aim at 10-18 %.
+pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.18);
 /// The team mask as the game camera sees it (WP11.8a): the share of the top-down view of a LOD
 /// whose texel is a team texel. The texel share above says how much of the image is mask; this says
 /// whether the mask is on surfaces that face up, where the player sees it. A documented start value,
@@ -40,6 +45,9 @@ pub const TEAM_MASK_SHARE: (f64, f64) = (0.03, 0.25);
 /// from the game camera even if the texture is full of mask; above 40 % (the top of the `team`
 /// material's range) the unit is mostly flat player colour. The measured models sit at 10.6 % (the
 /// MakeHuman soldier) and 13.5 % (the spike tank) of LOD0.
+/// G-C1 (17-12-2026) holds the set v6 vehicles to 10-18 % of LOD0 in `tools/sf_model_gen/tests/vehicles.rs`, not
+/// here: the band is for every masked asset, and the WP11.12a painted tank (37 %) and the `dev_anim_v1` rifleman (9.2 %)
+/// sit outside 10-18 %.
 pub const TEAM_MASK_TOP_SHARE: (f64, f64) = (0.05, 0.40);
 
 /// Whether a top-down mask share is inside [`TEAM_MASK_TOP_SHARE`], the edges included.
@@ -212,7 +220,7 @@ impl Checker {
             |n| n.to_string_lossy().into(),
         );
         match std::fs::read(path) {
-            Ok(bytes) => self.check_bytes(&file, &bytes),
+            Ok(bytes) => self.check_bytes_in(&file, &bytes, path.parent()),
             Err(e) => {
                 let mut report = FileReport::new(&file);
                 report.fail("io", format!("cannot read {}: {e}", path.display()));
@@ -223,12 +231,19 @@ impl Checker {
 
     /// Check the bytes of a file called `file_name`.
     pub fn check_bytes(&self, file_name: &str, bytes: &[u8]) -> FileReport {
+        self.check_bytes_in(file_name, bytes, None)
+    }
+
+    /// Check the bytes of a file called `file_name` that lies in `dir`: an external base-colour image (a bare `.png`
+    /// name, `sf_render::glb::sibling_image_name`) is read from there as the engine's `load_glb_file` does
+    /// (WP11.12l-3). `None` refuses every image URI, as [`Self::check_bytes`].
+    pub fn check_bytes_in(&self, file_name: &str, bytes: &[u8], dir: Option<&Path>) -> FileReport {
         let mut run = Run {
             report: FileReport::new(file_name),
             name: None,
             classified: None,
         };
-        run.go(&self.defs, file_name, bytes);
+        run.go(&self.defs, file_name, bytes, dir);
         run.report
     }
 }
@@ -240,7 +255,7 @@ struct Run {
 }
 
 impl Run {
-    fn go(&mut self, defs: &UnitDefs, file_name: &str, bytes: &[u8]) {
+    fn go(&mut self, defs: &UnitDefs, file_name: &str, bytes: &[u8], dir: Option<&Path>) {
         self.name_and_class(defs, file_name);
         let doc = match inspect(bytes) {
             Ok(doc) => doc,
@@ -254,7 +269,7 @@ impl Run {
             self.lod_structure(&roots);
         }
         self.materials(&doc);
-        let model = match load_glb(bytes, &AxisConvention::ENGINE) {
+        let model = match load_glb_in(bytes, &AxisConvention::ENGINE, dir) {
             Ok(model) => Some(model),
             Err(e) => {
                 self.report
@@ -402,11 +417,13 @@ impl Run {
     fn materials(&mut self, doc: &DocInfo) {
         let count = doc.materials.len() + usize::from(doc.unmaterialed_primitive);
         self.report.facts.materials = count;
-        if count > MAX_MATERIALS {
-            self.report.fail(
-                "materials",
-                format!("{count} materials, at most {MAX_MATERIALS}"),
-            );
+        let most = match self.classified.as_ref().map(|c| c.class) {
+            Some(Class::Decor) => MAX_MATERIALS_DECOR,
+            _ => MAX_MATERIALS,
+        };
+        if count > most {
+            self.report
+                .fail("materials", format!("{count} materials, at most {most}"));
         }
         if doc.unmaterialed_primitive {
             self.report.warn(
@@ -440,6 +457,16 @@ impl Run {
                 }
             }
         }
+        // The detail images (WP11.11h: normal, roughness, metal; the base image's size) are textures
+        // too: they count in the number and their side in the side budget.
+        let mut details: Vec<&sf_render::detail::DetailTexture> = Vec::new();
+        for part in model.levels.iter().flat_map(|l| &l.parts) {
+            if let Some(d) = part.mesh.detail.as_deref()
+                && !details.contains(&d)
+            {
+                details.push(d);
+            }
+        }
         // The baked animation of a skinned model is a texture too (one per model, shared by its
         // levels): it counts in the number and its longer side in the side budget.
         let baked = model
@@ -458,19 +485,20 @@ impl Run {
         let side = seen
             .iter()
             .map(|t| t.width().max(t.height()))
+            .chain(details.iter().map(|d| d.width().max(d.height())))
             .chain(baked_side)
             .max();
-        let count = seen.len() + usize::from(baked.is_some());
+        let count = seen.len() + details.len() + usize::from(baked.is_some());
         self.report.facts.textures = count;
         self.report.facts.texture_side = side.unwrap_or(0);
         // Counted on the file's image indices, not on the decoded content: two identical images
         // that are both base colour are not "unused".
-        if doc.images > doc.base_color_images {
+        if doc.images > doc.read_images {
             self.report.warn(
                 "textures",
                 format!(
-                    "{} images, {} used as base colour; the engine reads no other texture slot yet",
-                    doc.images, doc.base_color_images
+                    "{} images, {} used as base colour or detail image (normalTexture); the engine reads no other texture slot",
+                    doc.images, doc.read_images
                 ),
             );
         }
@@ -492,6 +520,21 @@ impl Run {
                         "a {}x{} texture; the {} budget is {}x{}",
                         t.width(),
                         t.height(),
+                        class.name(),
+                        budget.max_side,
+                        budget.max_side
+                    ),
+                );
+            }
+        }
+        for d in &details {
+            if d.width().max(d.height()) > budget.max_side {
+                self.report.fail(
+                    "textures",
+                    format!(
+                        "a {}x{} detail image; the {} budget is {}x{}",
+                        d.width(),
+                        d.height(),
                         class.name(),
                         budget.max_side,
                         budget.max_side
@@ -536,7 +579,8 @@ impl Run {
     /// [`TEAM_MASK_SHARE`]. "Visible" = the texels covered by the UVs of a LOD0 triangle (a
     /// texel under several triangles counts once; team vertices carry zero UVs, so their
     /// triangles are degenerate and add no coverage); a masked texture no LOD0 part uses counts all its texels. The mask is the alpha channel of the base-colour image, so it adds nothing
-    /// to the texture budget: `textures` already counts those bytes.
+    /// to the texture budget: `textures` already counts those bytes. A cutout part (alphaMode
+    /// MASK, WP11.11g) is left out: its alpha is coverage, not a team mask.
     fn team_mask(&mut self, model: &LoadedModel) {
         let Some(level0) = model.levels.first() else {
             return;
@@ -544,7 +588,7 @@ impl Run {
         let mut masked: Vec<&BaseTexture> = Vec::new();
         let mut faint = false;
         for level in &model.levels {
-            for part in &level.parts {
+            for part in level.parts.iter().filter(|p| !p.mesh.is_cutout()) {
                 if let Some(t) = part.mesh.texture.as_deref() {
                     faint |= t.has_alpha() && !t.has_mask();
                     if t.has_mask() && !masked.contains(&t) {
@@ -568,7 +612,7 @@ impl Run {
         for t in masked {
             let (w, h) = (t.width() as usize, t.height() as usize);
             let mut covered = vec![false; w * h];
-            for part in &level0.parts {
+            for part in level0.parts.iter().filter(|p| !p.mesh.is_cutout()) {
                 if part.mesh.texture.as_deref() == Some(t) {
                     cover_uv_triangles(&part.mesh, w, h, &mut covered);
                 }

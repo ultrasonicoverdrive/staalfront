@@ -1,0 +1,26 @@
+// The camera views of the likeness harness (WP11.12g, docs/pipeline/likeness.md). Read by
+// crates/sf_render/tests/concept_views.rs. A model is drawn at the concept view (to lay beside the concept
+// image) and at the two game zooms (to see what the player sees).
+//
+// Angles in degrees, sizes in pixels, colours sRGB bytes. The concept images are 800 px wide with a flat
+// neutral grey ground, the model seen from the front-left, a little above.
+(
+    concept: (
+        // Seen from the front, turned towards the vehicle's left side. The vehicle's front is +X, its left -Z.
+        // 0 = straight on the front, 35 = three quarters.
+        azimuth_left_deg: 35.0,
+        // Angle of the eye above the horizon.
+        elevation_deg: 30.0,
+        fov_y_deg: 30.0,
+        // Eye distance in units of the model's bounding-box diagonal, so every vehicle fills the frame alike.
+        distance_in_diagonals: 1.5,
+        background: (128, 128, 128),
+        size: (800, 450),
+    ),
+    // The game camera (sf_render::Camera with the shipped camera.ron) at these zoom values, looking at the
+    // model standing on flat ground, 0 = closest, 1 = the whole map.
+    game: [
+        (name: "zoom_012", zoom: 0.12, size: (1280, 720)),
+        (name: "zoom_030", zoom: 0.30, size: (1280, 720)),
+    ],
+)

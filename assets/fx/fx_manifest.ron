@@ -1,0 +1,30 @@
+// Written by `cargo run -p sf_fx_gen` from assets/config/fx_gen.ron: do not edit.
+// Decals: RGBA8 sRGB, straight alpha. Flipbooks: RGB = baked normal, A = density.
+// Decal normals (normal_file): RGBA8 linear, RG = normal x and y, B = 255, A = the decal alpha.
+(
+    decal_atlas: (
+        file: "ground_decals.png",
+        normal_file: Some("ground_decals_nrm.png"),
+        size: (1024, 1024),
+        padding: 4,
+        entries: [
+            (name: "apron_a", kind: Apron, rect: (x: 4, y: 4, w: 256, h: 256), world_mm: (12000, 12000), tile_y: false),
+            (name: "apron_b", kind: Apron, rect: (x: 268, y: 4, w: 256, h: 256), world_mm: (12000, 12000), tile_y: false),
+            (name: "apron_c", kind: Apron, rect: (x: 532, y: 4, w: 256, h: 256), world_mm: (12000, 12000), tile_y: false),
+            (name: "scorch_a", kind: Scorch, rect: (x: 796, y: 4, w: 128, h: 128), world_mm: (3600, 3600), tile_y: false),
+            (name: "scorch_b", kind: Scorch, rect: (x: 4, y: 268, w: 128, h: 128), world_mm: (3600, 3600), tile_y: false),
+            (name: "scorch_c", kind: Scorch, rect: (x: 140, y: 268, w: 128, h: 128), world_mm: (3600, 3600), tile_y: false),
+            (name: "crater_small_a", kind: Crater, rect: (x: 276, y: 268, w: 128, h: 128), world_mm: (2400, 2400), tile_y: false),
+            (name: "crater_small_b", kind: Crater, rect: (x: 412, y: 268, w: 128, h: 128), world_mm: (2400, 2400), tile_y: false),
+            (name: "crater_medium_a", kind: Crater, rect: (x: 548, y: 268, w: 192, h: 192), world_mm: (4000, 4000), tile_y: false),
+            (name: "crater_medium_b", kind: Crater, rect: (x: 748, y: 268, w: 192, h: 192), world_mm: (4000, 4000), tile_y: false),
+            (name: "crater_large", kind: Crater, rect: (x: 4, y: 468, w: 256, h: 256), world_mm: (6000, 6000), tile_y: false),
+            (name: "track_strip", kind: Track, rect: (x: 268, y: 468, w: 64, h: 128), world_mm: (3200, 6400), tile_y: true),
+        ],
+    ),
+    flipbooks: [
+        (name: "smoke_puff", kind: Smoke, file: "smoke_puff.png", size: (1024, 1024), frame_px: 128, grid: (8, 8), frames: 64, frame_ms: 100, world_mm: (4000, 4000)),
+        (name: "dust_puff", kind: Dust, file: "dust_puff.png", size: (768, 768), frame_px: 96, grid: (8, 8), frames: 64, frame_ms: 80, world_mm: (5000, 5000)),
+        (name: "explosion_smoke", kind: Burst, file: "explosion_smoke.png", size: (1024, 1024), frame_px: 128, grid: (8, 8), frames: 64, frame_ms: 50, world_mm: (6000, 6000)),
+    ],
+)

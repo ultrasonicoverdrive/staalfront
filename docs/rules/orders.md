@@ -13,18 +13,25 @@ hashed in the checksum and independent of the click that made them.
 
 ## The orders
 
-| Order | The unit... | Ends when |
-|---|---|---|
-| `Idle` | has no order: it is what a unit has when nothing was ordered, and `Stop` puts it there. In a world with targeting (WP5.4, [`targeting.md`](targeting.md)) an idle unit picks a target in reach and returns fire, following an attacker a little way. | never by itself; any other order replaces it |
-| `HoldPosition` | stands still **on purpose** and never moves, not to chase and not to get closer. In a world with targeting it fires from where it stands at what it picks in reach, and never moves. | never by itself; a queued order behind it waits (an idle unit would start it at once) until the hold is replaced or stopped |
-| `Move(point)` | goes to the point | it is within `ARRIVE_TOLERANCE` (an eighth of a cell, half a metre) of the point |
-| `Attack(entity)` | goes toward the entity until it is within the reach of its first weapon, then stands and turns to face it (a unit with a turret turns the turret, from the tick of the order, and leaves the hull; `turning.md`) | the target is gone: dead, despawned, or an id whose slot now holds another entity (generation check) |
-| `AttackMove(point)` | goes to the point; in a world with targeting it stops to fight what it meets in reach and marches on when that is over (WP5.4) | it is within `ARRIVE_TOLERANCE` of the point |
-| `Guard(point)` | goes to the point and stays; walks back if it is ever moved off | never by itself: a queued order behind it waits until the guard is replaced or stopped |
-| `Guard(entity)` | follows the entity and stays near it | the entity is gone |
-| `Scatter` | takes a short step in a deterministic direction | it is a `Move` as soon as it starts (below) |
-| `Pursue(entity)` | what an `Attack` does, on a target the unit **chose itself** (WP5.4): it is the unit's own order, a player cannot give it (the command is ignored), and the order the unit had is kept and begun again when this one ends | the target is gone, at zero hit points, or (for a unit that may not follow it) out of reach |
-| `Stop` (a command) | clears the current order and the queue; the unit stands where it is, idle (a wandering placeholder stops wandering too) | not an order: the unit is `Idle` afterwards |
+| Order | Trigger in the game | The unit... | Ends when | Feedback to the player |
+|---|---|---|---|---|
+| `Idle` | a unit that was given nothing; `Stop` puts it there | has no order: it is what a unit has when nothing was ordered, and `Stop` puts it there. In a world with targeting (WP5.4, [`targeting.md`](targeting.md)) an idle unit picks a target in reach and returns fire, following an attacker a little way. | never by itself; any other order replaces it | none |
+| `HoldPosition` | H (`OrderHold`) | stands still **on purpose** and never moves, not to chase and not to get closer. In a world with targeting it fires from where it stands at what it picks in reach, and never moves. | never by itself; a queued order behind it waits (an idle unit would start it at once) until the hold is replaced or stopped | none: `order_voice` gives no voice for it |
+| `Move(point)` | right click on the ground (Move cursor); with shift held, queued (Queue cursor) | goes to the point | it is within `ARRIVE_TOLERANCE` (an eighth of a cell, half a metre) of the point | Move or Queue cursor before the click; the move voice |
+| `Attack(entity)` | right click on an enemy with an armed unit selected (Attack cursor) | goes toward the entity until it is within the reach of its first weapon, then stands and turns to face it (a unit with a turret turns the turret, from the tick of the order, and leaves the hull; `turning.md`) | the target is gone: dead, despawned, or an id whose slot now holds another entity (generation check) | Attack cursor; the attack voice |
+| `AttackMove(point)` | F held and right click on the ground (AttackMove cursor) | goes to the point; in a world with targeting it stops to fight what it meets in reach and marches on when that is over (WP5.4) | it is within `ARRIVE_TOLERANCE` of the point | AttackMove cursor; the attack voice |
+| `Guard(point)` | none: no cursor makes it (`cursor::order_for`); scenario files only | goes to the point and stays; walks back if it is ever moved off | never by itself: a queued order behind it waits until the guard is replaced or stopped | none in the game |
+| `Guard(entity)` | right click on one of ours (Guard cursor) | follows the entity and stays near it | the entity is gone | Guard cursor; the move voice |
+| `Scatter` | X (`OrderScatter`) | takes a short step in a deterministic direction | it is a `Move` as soon as it starts (below) | none: no voice |
+| `Pursue(entity)` | none: the unit chooses it itself | what an `Attack` does, on a target the unit **chose itself** (WP5.4): it is the unit's own order, a player cannot give it (the command is ignored), and the order the unit had is kept and begun again when this one ends | the target is gone, at zero hit points, or (for a unit that may not follow it) out of reach | none |
+| `Stop` (a command) | C (`OrderStop`) | clears the current order and the queue; the unit stands where it is, idle (a wandering placeholder stops wandering too) | not an order: the unit is `Idle` afterwards | none: no voice |
+
+Triggers and feedback (WP0.105, checked against the code, not by a test): the keys are the defaults of
+`assets/config/input.ron`; the cursor is `cursor.md`; the voice is `unit_voice::order_voice`
+(`crates/sf_game/src/unit_voice.rs:114-130`: a move voice for `Move` and `Guard`, an attack voice for `Attack`,
+`AttackMove` and force fire (`Pursue` is mapped too, but no player sends it), none for `Idle`, `HoldPosition`, `Scatter` and `Stop`). No mark is drawn on the ground
+where a unit was sent (none found in `crates/sf_game/src`). Force fire (`AttackGround`, `AttackProp`, ctrl held and a
+right click) is in `props.md`, "Force fire".
 
 A point is in cells (`Fx::ONE` = 4 m, B12) and is clamped into the map when the command
 runs. In a scenario file and in the game a point is the middle of a cell.
@@ -44,6 +51,9 @@ when it:
 * is ordered to `Guard` itself or a gone entity;
 * is given `Order::Idle`: that is not an order to give, use `Stop`;
 * is given a queued order while its queue is full.
+
+**Feedback for a skipped unit: none.** Nothing tells the player. The game sends most of these not at all: the cursor
+shows Select, Inspect or NoGo and the click sends nothing (`cursor.md`). A full queue (8) refuses the append silently.
 
 Ownership is **not** checked here ("whether a player may command an entity is a game
 rule", `command.rs`); the game only ever commands the local player's own units, and the
@@ -268,13 +278,14 @@ there, and the runner asks the action, never a key.
 | `OrderMove` | right-click | the order the cursor shows (WP3.5, `docs/rules/cursor.md`): `Order::Move` on the ground, `Attack` on an enemy, `Guard` on one of your own, `AttackMove` with the modifier |
 | `OrderQueue` | shift, held | queues the order, scatter or hold instead of replacing the orders |
 | `OrderAttackMove` | F, held | a right-click on the ground attack-moves (WP3.5) |
+| `OrderForceFire` | ctrl, held | a right-click on the ground or a prop shoots at it (WP11.14k): `AttackGround`, `AttackProp` (`docs/rules/props.md`, "Force fire") |
 | `OrderStop` | C | `Stop` |
 | `OrderScatter` | X | `Order::Scatter` |
 | `OrderHold` | H | `Order::HoldPosition` |
 
 The camera keeps WASD, the arrow keys and the screen edge, so stop is not on S (a test of
 the engine checks that no key or button is bound to two actions, except the shift of
-`OrderQueue` and `SelectAdd`). The orders go to the selected own mobile units
+`OrderQueue` and `SelectAdd` and the ctrl of `GroupAssign` and `OrderForceFire`). The orders go to the selected own mobile units
 (`Selection::orderable`, `docs/rules/selection.md`; the temporary F2 select-all is gone). The top bar shows how
 many units are selected; the F1 panel shows the order of the hovered unit. Right-click picks what
 the cursor shows (WP3.5): `cursor_context` decides the cursor and the order from the same inputs,

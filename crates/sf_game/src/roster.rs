@@ -69,6 +69,7 @@ use sf_render::style::Shape;
 use sf_render::{IconAtlas, IconId, IconShape, ModelSet, Style};
 use sf_sim::{Kind, WreckKind, WreckView};
 
+use crate::prop_looks::{Look, PropLooks, PropPiece};
 use crate::sandbox;
 use crate::wreck_looks::WreckLooks;
 
@@ -128,6 +129,9 @@ pub struct Roster {
     /// What destruction leaves (WP5.5): the looks of the wrecks of vehicles by their size and of rubble by
     /// footprint, under reserved kind numbers. Not roles: they are not in [`Roster::looks`].
     wreck_looks: BTreeMap<u16, RoleLook>,
+    /// How map props are drawn (WP11.14i): the look of every piece of every prop kind (`prop_looks.ron`),
+    /// by the kind number of `prop_defs.ron` (which overlaps the role numbers, so they are kept apart).
+    prop_looks: BTreeMap<(u16, PropPiece), RoleLook>,
     /// The size variants appended after the style's own shapes, with the shape
     /// whose level-of-detail chain each keeps.
     variants: Vec<(u8, Shape)>,
@@ -454,6 +458,32 @@ impl Roster {
         stages: &BuildStages,
         damage: &Damage,
     ) -> Result<Roster, String> {
+        Roster::build_full_props(
+            defs,
+            base,
+            icons,
+            assets,
+            models_ron,
+            use_models,
+            stages,
+            damage,
+            PropLooks::shipped(),
+        )
+    }
+
+    /// [`Roster::build_full`] with the looks of the map props given too (a test with a table of its own).
+    #[allow(clippy::too_many_arguments)]
+    pub fn build_full_props(
+        defs: &UnitDefs,
+        base: &Style,
+        icons: &IconAtlas,
+        assets: &Path,
+        models_ron: &str,
+        use_models: bool,
+        stages: &BuildStages,
+        damage: &Damage,
+        prop_data: &PropLooks,
+    ) -> Result<Roster, String> {
         let mut loader = Loader {
             assets,
             models_ron,
@@ -597,6 +627,59 @@ impl Roster {
             sources.insert((kind.0, None), source);
             extra_names.insert(kind.0, id);
         }
+        // Map props (WP11.14i): each kind standing (and in the damage stages that have a model file) and fallen.
+        let mut prop_sources: BTreeMap<(u16, PropPiece), (String, Source)> = BTreeMap::new();
+        {
+            let prop_defs = sf_data::props::PropDefs::embedded();
+            for look in &prop_data.looks {
+                let Some(def) = prop_defs.get(&look.id) else {
+                    continue;
+                };
+                let one = |loader: &mut Loader<'_>, piece: &Look| -> Source {
+                    let role = RoleCtx {
+                        id: &look.id,
+                        size: sf_math::Fx::ZERO,
+                        // A model made in true metres is not scaled to the footprint (WP11.12o).
+                        footprint: prop_fit(def.footprint, piece),
+                        shape: IconShape::Square,
+                        icon: wreck_icon,
+                    };
+                    piece
+                        .model
+                        .as_ref()
+                        .and_then(|file| {
+                            loader.source(&role, None, &Model::Glb(file.clone()), base)
+                        })
+                        .unwrap_or_else(|| prop_box(def.footprint, piece.height_tenths, base))
+                };
+                let standing = one(&mut loader, &look.standing);
+                prop_sources.insert((def.kind, PropPiece::Standing), (look.id.clone(), standing));
+                if let Some(file) = &look.standing.model {
+                    for stage in DamageStage::DAMAGED {
+                        let role = RoleCtx {
+                            id: &look.id,
+                            size: sf_math::Fx::ZERO,
+                            footprint: prop_fit(def.footprint, &look.standing),
+                            shape: IconShape::Square,
+                            icon: wreck_icon,
+                        };
+                        let model = Model::Glb(file.clone());
+                        if let Some(source) =
+                            loader.damage_source(&role, None, &model, base, damage, stage)
+                        {
+                            prop_sources.insert(
+                                (def.kind, PropPiece::of_stage(stage)),
+                                (look.id.clone(), source),
+                            );
+                        }
+                    }
+                }
+                if let Some(fallen) = &look.fallen {
+                    let source = one(&mut loader, fallen);
+                    prop_sources.insert((def.kind, PropPiece::Fallen), (look.id.clone(), source));
+                }
+            }
+        }
         let Loader {
             models,
             entries,
@@ -614,6 +697,7 @@ impl Roster {
             .iter()
             .map(|(_, source)| source)
             .chain(stage_sources.values())
+            .chain(prop_sources.values().map(|(_, source)| source))
         {
             if let Source::Placeholder {
                 base: chain,
@@ -673,6 +757,23 @@ impl Roster {
                     faction_looks.insert((kind, faction), look);
                 }
             }
+        }
+
+        // The looks of the map props.
+        let mut prop_looks = BTreeMap::new();
+        for ((kind, piece), (id, source)) in &prop_sources {
+            let (shape, model) = match source {
+                Source::Placeholder { .. } => (base_count + variant_at[source], false),
+                Source::Model(i) => (model_base + i, true),
+            };
+            prop_looks.insert(
+                (*kind, *piece),
+                RoleLook {
+                    id: id.clone(),
+                    shape: shape as u8,
+                    model,
+                },
+            );
         }
 
         // The stage looks, by role and look, in the order of the stages.
@@ -746,6 +847,7 @@ impl Roster {
             shadow_classes,
             barrel_pitches,
             wreck_looks,
+            prop_looks,
             faction_looks,
             variants,
             pack,
@@ -755,6 +857,18 @@ impl Roster {
             damage: damage.clone(),
             warnings,
         })
+    }
+
+    /// The shape a piece of the prop kind `kind` (its number in `prop_defs.ron`) is drawn as (WP11.14i), if the
+    /// kind has that piece: every kind has [`PropPiece::Standing`], a destructible one [`PropPiece::Fallen`], and a
+    /// damaged piece exists only where the model file with the stage's suffix does.
+    pub fn prop_shape(&self, kind: u16, piece: PropPiece) -> Option<u8> {
+        self.prop_looks.get(&(kind, piece)).map(|l| l.shape)
+    }
+
+    /// Every prop look, in kind and piece order (the F1 panel and the tests).
+    pub fn prop_looks(&self) -> impl Iterator<Item = ((u16, PropPiece), &RoleLook)> {
+        self.prop_looks.iter().map(|(k, l)| (*k, l))
     }
 
     /// The pitch the barrel of the role `kind` is drawn at (WP11.8b), radians above level: 0 for a role whose
@@ -957,6 +1071,32 @@ fn placeholder(
     }
 }
 
+/// The footprint a prop's model is scaled to fit: its kind's, or none for a model made in true metres (`natural_size`
+/// of `prop_looks.ron`, WP11.12o), which keeps its size.
+pub(crate) fn prop_fit(footprint: (u8, u8), look: &Look) -> Option<(u8, u8)> {
+    (!look.natural_size).then_some(footprint)
+}
+
+/// The box a prop is drawn as without a model (WP11.14i): its footprint, `height_tenths` tenths of a metre
+/// high, on the cube's chain.
+fn prop_box(footprint: (u8, u8), height_tenths: i64, base: &Style) -> Source {
+    let chain = base
+        .shapes()
+        .iter()
+        .position(|s| s.mesh == mesh_of(ModelShape::Cube))
+        .unwrap_or(0);
+    let size = [
+        f32::from(footprint.0) * METRES_PER_CELL,
+        height_tenths as f32 / 10.0,
+        f32::from(footprint.1) * METRES_PER_CELL,
+    ];
+    Source::Placeholder {
+        base: chain as u8,
+        icon: IconId::default(),
+        size_mm: size.map(mm),
+    }
+}
+
 /// The kind numbers of the looks of what destruction leaves: above any role (the definitions keep
 /// kind numbers well below `MAX_UNIT_KIND`).
 const FIRST_WRECK_KIND: u16 = 0xFE00;
@@ -1107,7 +1247,7 @@ mod tests {
                 "testpack_v1/models/verdedigingstoren.glb",
             )
             .replace(
-                "set_v5/veyran_transport_truck.glb",
+                "set_v6/veyran_transport_truck.glb",
                 "testpack_v1/models/pantserwagen.glb",
             )
         });
@@ -1208,10 +1348,49 @@ mod tests {
                     .map(|m| (format!("{m:?}"), d.footprint.map(|f| (f.width, f.height))))
             })
             .collect::<std::collections::BTreeSet<_>>();
-        // Plus one for each look of what destruction leaves (WP5.5), whose models are missing too.
+        // Plus one for each look of what destruction leaves (WP5.5), whose models are missing too, and for each
+        // model of a map prop (WP11.14i) at its footprint; a file asked for at one footprint twice warns once.
+        let wrecks = WreckLooks::shipped();
+        let wreck_keys = wrecks
+            .vehicles
+            .iter()
+            .map(|v| (format!("{:?}", Model::Glb(v.model.clone())), None))
+            .chain(
+                defs.units()
+                    .iter()
+                    .filter(|d| d.category == Category::Structure)
+                    .filter_map(|d| defs.sim_unit(d.kind).and_then(|u| u.footprint))
+                    .map(|(w, h)| {
+                        (
+                            format!("{:?}", Model::Glb(wrecks.rubble_file(w, h).to_owned())),
+                            Some((w, h)),
+                        )
+                    }),
+            );
+        let prop_defs = sf_data::props::PropDefs::embedded();
+        let prop_keys = PropLooks::shipped().looks.iter().flat_map(|l| {
+            let footprint = prop_defs.get(&l.id).map(|d| d.footprint);
+            std::iter::once(&l.standing)
+                .chain(l.fallen.as_ref())
+                .filter_map(move |p| {
+                    p.model.clone().map(|m| {
+                        (
+                            format!("{:?}", Model::Glb(m)),
+                            footprint.and_then(|f| prop_fit(f, p)),
+                        )
+                    })
+                })
+        });
+        let all_keys: std::collections::BTreeSet<_> = glb_files
+            .iter()
+            .cloned()
+            .chain(wreck_keys)
+            .chain(prop_keys)
+            .collect();
+        assert!(all_keys.len() > glb_files.len() + roster.wreck_looks().count());
         assert_eq!(
             roster.warnings.len(),
-            glb_files.len() + roster.wreck_looks().count(),
+            all_keys.len(),
             "{:?}",
             roster.warnings
         );
@@ -1599,6 +1778,38 @@ mod tests {
     /// The contact shadow's class (WP11.7a) comes from the role's category, as the motion the game
     /// draws carries it: infantry, vessel, and every other category as a vehicle. The literals pin the
     /// mapping; the check through `runner::motion_of` is the wiring the picture uses.
+    /// WP11.11e: only the vehicles leave tracks, through the function the game hands the decal feed.
+    #[test]
+    fn only_vehicles_leave_tracks() {
+        let (defs, roster) = built(false);
+        let looks = crate::looks::Looks::Roster {
+            roster: Box::new(roster),
+            crowd: crate::population::Population::new(None),
+        };
+        let items: Vec<_> = [
+            "harvester",
+            "light_tank",
+            "rifleman",
+            "gunboat",
+            "ore_field",
+            "evidence_crate",
+        ]
+        .iter()
+        .map(|r| (*r, 0, 10, 10, 100))
+        .collect();
+        let (views, _) = crate::sim_snapshot::SimSnapshot::test_views(&items);
+        let leaves: Vec<bool> = views
+            .iter()
+            .map(|v| crate::decal_feed::leaves_tracks(&looks, v))
+            .collect();
+        assert_eq!(
+            leaves,
+            // The crate has hit points and so the class of a vehicle; it never moves.
+            [true, true, false, false, false, true]
+        );
+        let _ = defs;
+    }
+
     #[test]
     fn every_role_has_the_shadow_class_of_its_category() {
         use sf_render::ShadowClass as C;
@@ -1818,6 +2029,23 @@ mod tests {
         assert_eq!([scaffolding[0], scaffolding[2]], [8.0, 12.0]);
         assert!((foundation[1] - 0.4).abs() < 0.01, "{foundation:?}");
         assert!((scaffolding[1] - 2.75).abs() < 0.01, "{scaffolding:?}");
+    }
+
+    /// WP11.12o: a prop model made in true metres is not fitted to its footprint; a set v5 one still is. Every
+    /// model the shipped `prop_looks.ron` names is of the first kind (a mutation of `prop_fit` fails this).
+    #[test]
+    fn a_natural_size_prop_model_is_not_fitted_to_the_footprint() {
+        let look = |natural_size| Look {
+            model: Some("set_v6/neutral_prop_pine.glb".into()),
+            height_tenths: 80,
+            colour: "foliage".into(),
+            natural_size,
+        };
+        assert_eq!(prop_fit((3, 2), &look(false)), Some((3, 2)));
+        assert_eq!(prop_fit((3, 2), &look(true)), None);
+        for l in &crate::prop_looks::PropLooks::shipped().looks {
+            assert!(l.standing.natural_size, "{}", l.id);
+        }
     }
 
     /// WP11.6c removed the set v4 fallback of WP11.6a: a set v5 state file that does not exist is no state

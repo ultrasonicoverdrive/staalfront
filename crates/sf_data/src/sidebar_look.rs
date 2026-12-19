@@ -51,19 +51,8 @@ pub struct Words {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Colors {
-    /// A tab.
-    pub tab: Rgba,
-    /// A tab under the cursor.
-    pub tab_hover: Rgba,
-    /// The tab that is shown.
-    pub tab_active: Rgba,
-    /// The text of a tab with nothing to build.
-    pub tab_empty_text: Rgba,
-    /// A Repair or Sell button (WP6.6).
-    pub tool: Rgba,
-    /// A button under the cursor.
-    pub tool_hover: Rgba,
-    /// The button of the mode that is on.
+    /// The loop sign on an item of a repeating factory (WP6.10). The tabs and the mode buttons are
+    /// steel plates of the shared theme (`ui_theme.ron`) since the fix round of WP11.17a.
     pub tool_active: Rgba,
     /// The back of an item.
     pub tile_back: Rgba,
@@ -318,28 +307,22 @@ mod tests {
         assert_eq!(
             look.colors,
             Colors {
-                tab: (46, 58, 80, 255),
-                tab_hover: (64, 82, 116, 255),
-                tab_active: (92, 126, 184, 255),
-                tab_empty_text: (130, 136, 146, 255),
-                tool: (62, 52, 40, 255),
-                tool_hover: (92, 76, 54, 255),
-                tool_active: (214, 164, 60, 255),
-                tile_back: (20, 24, 32, 255),
-                tile_hover: (255, 255, 255, 40),
-                tile_chosen: (255, 220, 90, 255),
-                text: (236, 240, 246, 255),
-                text_dim: (170, 176, 188, 255),
-                warn: (255, 110, 80, 255),
-                bar_fill: (90, 200, 255, 235),
-                bar_back: (10, 14, 20, 190),
-                bar_waiting: (255, 110, 80, 245),
-                bar_low: (255, 180, 70, 245),
-                badge_back: (10, 14, 20, 220),
-                power_back: (16, 20, 28, 255),
-                power_neutral: (70, 76, 88, 255),
-                power_fill: (120, 220, 120, 255),
-                power_low: (255, 110, 80, 255),
+                tool_active: (214, 196, 140, 255),
+                tile_back: (30, 33, 27, 255),
+                tile_hover: (255, 250, 235, 36),
+                tile_chosen: (222, 182, 96, 255),
+                text: (232, 228, 214, 255),
+                text_dim: (186, 182, 166, 255),
+                warn: (230, 124, 84, 255),
+                bar_fill: (128, 196, 116, 235),
+                bar_back: (12, 13, 11, 190),
+                bar_waiting: (230, 124, 84, 245),
+                bar_low: (224, 174, 72, 245),
+                badge_back: (16, 18, 14, 240),
+                power_back: (22, 24, 20, 255),
+                power_neutral: (90, 92, 78, 255),
+                power_fill: (128, 196, 116, 255),
+                power_low: (230, 124, 84, 255),
             }
         );
     }

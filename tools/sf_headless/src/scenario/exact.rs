@@ -66,6 +66,8 @@ pub enum ExactOrder {
     GuardEntity((u32, u32)),
     Scatter,
     Pursue((u32, u32)),
+    AttackGround(RawPos),
+    AttackProp { index: u32, at: RawPos, edge: i64 },
 }
 
 impl ExactOrder {
@@ -81,6 +83,12 @@ impl ExactOrder {
             Order::Guard(GuardTarget::Entity(e)) => ExactOrder::GuardEntity(id(e)),
             Order::Scatter => ExactOrder::Scatter,
             Order::Pursue(e) => ExactOrder::Pursue(id(e)),
+            Order::AttackGround(p) => ExactOrder::AttackGround(pos(p)),
+            Order::AttackProp { index, at, edge } => ExactOrder::AttackProp {
+                index,
+                at: pos(at),
+                edge: edge.raw(),
+            },
         }
     }
 
@@ -96,6 +104,12 @@ impl ExactOrder {
             ExactOrder::GuardEntity(e) => Order::Guard(GuardTarget::Entity(entity(e))),
             ExactOrder::Scatter => Order::Scatter,
             ExactOrder::Pursue(e) => Order::Pursue(entity(e)),
+            ExactOrder::AttackGround(p) => Order::AttackGround(vec2(p)),
+            ExactOrder::AttackProp { index, at, edge } => Order::AttackProp {
+                index,
+                at: vec2(at),
+                edge: Fx::from_raw(edge),
+            },
         }
     }
 }

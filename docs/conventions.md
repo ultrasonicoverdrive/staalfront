@@ -11,11 +11,14 @@ CLAUDE.md or an agent file.
 ## 1. Language and naming (B8, B9)
 
 - Code, comments, docs, commit messages and PRs are in **English** (B9).
-- All game text (menus, UI, voices, subtitles) is **English** and lives in
-  language files, not in code (B8).
+- All game text (menus, UI, voices, subtitles) is **English** (B8). The language
+  files of B8 are struck (Tijmen, 18-12-2026): no language files until a
+  translation is wanted; words live in the look files (`assets/config/*.ron`),
+  not in code.
 - Crates use the `sf_` prefix (PLAN.md §1.1).
-- Branches: `wp/<number>-<name>` (PLAN.md §12.2, CLAUDE.md), for example
-  `wp/0.3-docs`.
+- Branches: work packages use `wp/<number>-<name>` (PLAN.md §12.2, CLAUDE.md), for
+  example `wp/0.3-docs`; other prefixes on the remote (`agents/`, `assets/`,
+  `claude/`, `content/`, `docs/`, `fix/`, `plan/`, `tools/`) are historical. Join branches are `join/<name>`.
 - Further naming rules: not covered by PLAN.md.
 
 ## 2. Work package flow (PLAN.md §12.2)
@@ -24,8 +27,8 @@ CLAUDE.md or an agent file.
    acceptance criteria from PLAN.md and the relevant `docs/`.
 2. One work package per branch `wp/<number>-<name>`, always via PR
    (CLAUDE.md). The agent works in its own git worktree/branch, writes tests
-   first where possible, and runs `cargo fmt`, `clippy -D warnings`, `cargo test`
-   and headless scenarios.
+   first where possible, and runs `cargo fmt`, `clippy -D warnings`, the tests
+   `scripts/pick_tests.py` selects (section 4, "Test tiers") and headless scenarios.
 3. The agent opens a PR with: **what was done, how it was tested, what was
    deliberately not done.**
 4. **Review gate:** the `reviewer` agent checks out the PR, runs the checks itself,
@@ -35,8 +38,8 @@ CLAUDE.md or an agent file.
    (§3) fixes the findings on the same branch and the reviewer reviews again.
 5. After each phase: a short playable build and a report in `docs/progress.md`.
 
-Parallelism (§12.3): normally 3-4 agents at a time, 5 at most (decision Tijmen 22-10-2026), only on WPs without overlap in
-crates. Work packages that change `sf_sim` (and with it `crates/sf_sim/src/checksum.rs`, `crates/sf_sim/src/world.rs`,
+Parallelism (§12.3): at most two builders on the laptop and one agent that does not load it (read-only or cloud),
+decision Tijmen 17-12-2026, only on WPs without overlap in crates. Work packages that change `sf_sim` (and with it `crates/sf_sim/src/checksum.rs`, `crates/sf_sim/src/world.rs`,
 `crates/sf_sim/src/lib.rs` and the scenario lists in `.github/workflows/ci.yml` and `tools/sf_headless/tests/pinned.rs`)
 are built one after another, not in parallel (decision Tijmen 27-10-2026). Conflicts in `Cargo.lock` or shared types are
 resolved by the orchestrator.
@@ -76,9 +79,10 @@ commit or push rights.
 6. Game data in RON, not in code; adding a new unit means no Rust change.
 7. Document every non-obvious game rule in `docs/rules/`.
 
-The reviewer runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
-and `cargo test` (`.claude/agents/reviewer.md`); they must be green, and the WP's
-acceptance criteria demonstrably met.
+The reviewer runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+`python -I scripts/pick_tests.py --run --slot r --base <PR base>` (slot `r`, not a builder's) plus `--also` for the PR's look targets, and reads
+CI for the rest (`.claude/agents/reviewer.md`); they must be green, and the WP's acceptance criteria
+demonstrably met.
 
 ## 5. Determinism in `sf_sim`
 
@@ -191,11 +195,20 @@ PLAN.md).
 - **Visual WP:** a screenshot test or a recorded short clip, §5 rule 5. Screenshot
   tests render offscreen to PNG (Linux: Mesa lavapipe; Windows: DX12 WARP), WP1.4.
   Goldens live in `crates/<crate>/tests/golden/`; regenerate after an intended
-  change with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test screenshot`
+  change with `SF_UPDATE_GOLDEN=1 cargo test -p sf_render --test gpu -- screenshot::`
   and review the PNG in the diff. A missing GPU adapter fails the test.
   `SF_HW_GPU=1` (only `sf_render/tests/terrain_photo.rs`, WP11.10-0) takes the machine's own GPU
   (DX12 on Windows, Vulkan or Metal elsewhere) instead of the software adapter, for a local run where WARP does
   not finish; CI never sets it.
+  `SF_TEST_GPU=hardware` (WP0.11, the local default for gpu-tier runs; measured: no hardware-only failure) makes `GpuOptions::software()` return
+  `GpuOptions::test_hardware()`, so the screenshot tests draw on the machine's own video card. It is ignored
+  (with a printed line) when `CI` is set and panics together with `SF_UPDATE_GOLDEN`: goldens and the measured
+  thresholds stay software-made. A GPU test that fails with it is re-run alone without it; passing on WARP makes
+  it a hardware-only difference, listed as such and never "fixed" by changing a threshold, golden or assertion.
+  CI (lavapipe, WARP) stays the judge. PR pictures (`SF_SAVE_SHOTS`), `SF_SAVE_BACKGROUND` and any threshold
+  measurement are made without it; `GpuOptions::software()` prints a warning when it is set together with
+  `SF_SAVE_SHOTS` or `SF_SAVE_BACKGROUND`. Tools that are not tests (`scene_frames`) use
+  `GpuOptions::software_only()`, which ignores the variable.
   Test GPU options: a test writes no `backends:` literal of its own and never uses `GpuOptions::default()`
   (it includes Vulkan and GL); it uses `GpuOptions::software()` (lavapipe / WARP) first, then
   `GpuOptions::test_hardware()` outside CI. Both use DX12 only on Windows (Vulkan hangs during adapter
@@ -204,9 +217,50 @@ PLAN.md).
   before regenerating goldens, and check the printed adapter line.
   `sf_render/tests/test_gpu_options_guard.rs` fails if a test source names `Backends::`, `GpuOptions::default()`
   or a `GpuOptions { .. }` literal.
-- **Tools:** `proptest` for properties and `insta` for snapshots (PLAN.md §1.0);
-  property tests for `sf_math` (WP0.2).
-- **Cross-OS:** CI checks every PR on Linux and Windows (§13).
+- **Test tiers (WP0.10):** `scripts/test-tiers.tsv` lists every integration-test target of the workspace
+  with its tier (`fast`, `long` = CPU and >= 20 s on CI, `gpu` = renders through the headless renderer) and a
+  `timing` flag (`.elapsed()` in its sources). Locally a builder runs `python -I scripts/pick_tests.py --run`,
+  which runs the lib, bin and `fast` tests of the touched crates and of the crates that depend on them, the doc
+  tests of the touched crates, every target whose own sources changed and every `--also crate/target`, and
+  prints the SKIPPED rest, with a WARNING when render inputs (shaders, `*_look.ron`, `sf_render/src`, a wgpu
+  bump) changed and gpu or `look` targets are skipped: then the builder adds `--also` for the WP's look targets
+  or says in the PR body in one sentence why none. Table flags `cpu`, `scan-tests`, `pin` and `look` and the
+  `why` column are explained in the table's header. `--run` (and `scripts/cargo-slot.sh` for other cargo
+  commands) keeps one target directory per builder slot and touches the worktree's files when the slot was last
+  used by another worktree (cargo judges freshness by mtime). A slot directory grows with every worktree
+  that used it (cargo keys workspace crates by path): delete `C:/sf-target/<slot>` when no builder is using it
+  and it passes about 30 GB, or at the end of a join. Builders run the pick; CI runs the full set on every PR
+  (Linux) and every join/main push (Linux and Windows). CI lint runs `pick_tests.py --check` (table complete,
+  no stale rows, `gpu` and `timing` match the sources, a `why` on every `long` row, no unreachable file under
+  `tests/`) and the picker's own tests: on Linux for a PR, on Linux and Windows for a push.
+- **Test programs (WP0.12):** sf_game, sf_render and sf_model_gen set `autotests = false` and list their
+  integration tests in `Cargo.toml`. Most test files are modules of a shared program, one per tier:
+  `crates/sf_game/tests/gpu/` and `tests/logic/`, `crates/sf_render/tests/gpu/` and `tests/cpu/`,
+  `tools/sf_model_gen/tests/fast/` and `tests/pins/`, each with a `main.rs` of `mod <file>;` lines. A test is
+  named `<file stem>::<test>`, so the old `cargo test -p sf_render --test screenshot` is now
+  `cargo test -p sf_render --test gpu -- screenshot::` (doc comments inside the moved files still give the old
+  form). **Adding a test file** to such a crate: put it in the program directory of its tier, add one line
+  `mod <file stem>;` to that `main.rs`, and its row `<crate> <program>::<file stem> <tier> <flags> <why>` to
+  `scripts/test-tiers.tsv`; `pick_tests.py --check` fails on a file no target reaches, on a missing row and on a
+  program whose modules have different tiers, and (WP0.13) on a `#[test]` in a program's `main.rs` (keep the
+  root to `mod` lines; a `mod` line in a block comment or under `#[cfg(any())]` counts as absent). A file keeps a `[[test]]` target of its own (a file directly under
+  `tests/` plus a `[[test]]` entry with a comment saying why) when it asserts on wall-clock time (`timing`; a
+  shared process would load its timings with the other files' tests), changes process-wide state (a `static`
+  its tests write, such as sf_game `sim_thread` and sf_render `parallel_devices`, an environment variable or
+  the current directory), or is the only one of its tier and flags (sf_render `terrain_readability` and
+  `test_gpu_options_guard`, sf_model_gen `cutout`). In a shared gpu program the headless renderers of all
+  its files take turns through the one-per-process `HeadlessSlot` (as the tests of one file always did).
+  Shared fixtures go in a helper module without tests (sf_model_gen `tests/pins/fixtures.rs` builds the model
+  set once per run). The picker selects per module: a changed module runs as `--test <program> --
+  <module>::`, a changed `main.rs` or helper runs the whole program, and `--also crate/<file stem>` still
+  works.
+- **Merge gate (WP0.10):** a join branch merges to main only when its latest push is green on Linux and
+  Windows in CI (the full set); a PR into a join merges after the review gate and a green PR run (Linux).
+- **Tools:** `proptest` for properties (PLAN.md §1.0; used in `sf_math` and
+  `sf_cutscene`); property tests for `sf_math` (WP0.2). No snapshot crate.
+- **Cross-OS:** a PR runs lint and the workspace tests on Linux; a push to a join or to
+  main runs them on Linux and Windows; the headless scenarios and the checksum
+  comparison run on both systems for every PR (§13).
 - **Performance:** the cloud container and CI cannot measure fps (§13); the fps
   requirement is measured on the reference laptop (B10, §2.4).
 
@@ -281,9 +335,14 @@ base colour factor per vertex (baked shading, WP11.6a); it must have the `POSITI
 A material may carry a glTF `baseColorTexture`. The engine loader (`sf_render::glb`) and
 `sf_asset_check` read it the same way:
 
-- **Embedded PNG only**: the image sits in the GLB `BIN` chunk (a buffer view). An external image
-  URI is refused ("embed the images in the GLB"), so is a JPEG (the workspace has no decoder) and
-  any side above 2048 (`sf_render::texture::MAX_TEXTURE_SIDE`, an engine limit).
+- **PNG, embedded or a sibling file**: the image sits in the GLB `BIN` chunk (a buffer view), or
+  (WP11.12l-3, base colour only) it is a PNG file beside the GLB named by a bare `uri`
+  (`"uri":"<stem>_basecolor.png"`): no path separator, no `..`, `:` or `%`, ending in `.png`
+  (`sf_render::glb::sibling_image_name`). Only a file loaded by its path (`load_glb_file`,
+  `sf_asset_check` on a path) reads it; loaded from bytes (`load_glb`) every image URI is refused
+  ("embed the images in the GLB"). The structures of set v6 use it so the five state files share
+  one image file. A JPEG is refused (the workspace has no decoder), so is any side above 2048
+  (`sf_render::texture::MAX_TEXTURE_SIDE`, an engine limit).
 - **UVs** are `TEXCOORD_0` (a texture on `TEXCOORD_1` is refused), glTF's convention: `v = 0` is the
   top row of the image. Nothing is flipped, in the loader or the shader.
 - **Colour**: the image is sRGB (uploaded as `Rgba8UnormSrgb`, a full mip chain averaged in linear
@@ -325,10 +384,12 @@ vehicle stripe) while the rest keeps its painting.
   **grey scale in the RGB channels**: white = the full player colour, mid grey 188 (sRGB) = half
   the brightness, folds and dirt painted dark stay visible; the hue of the paint is ignored. Team
   vertices (the `team` material) never read the mask and stay bit-identical.
-- **Loader**: an image with any alpha below 255 on a material whose `alphaMode` is `BLEND` or
-  `MASK` is refused ("set alphaMode to OPAQUE": the file would say transparency and team mask at
-  once; Blender writes `OPAQUE` unless the material blends). An opaque image on a blending
-  material loads as before. A PNG with **tRNS** transparency (colour key or palette alpha) is
+- **Loader**: an image with any alpha below 255 on a material whose `alphaMode` is `BLEND` is
+  refused ("set alphaMode to OPAQUE (the team mask) or MASK (cutout foliage)": the file would say
+  transparency and team mask at once; Blender writes `OPAQUE` unless the material blends). On a
+  material with `alphaMode` `MASK` the alpha is **cutout coverage, not a team mask** (WP11.11g,
+  `docs/rules/foliage_look.md`); `sf_asset_check` leaves such a part out of the team-mask measure.
+  An opaque image on a blending material loads as before. A PNG with **tRNS** transparency (colour key or palette alpha) is
   refused with a message: it would silently become a mask after decoding, so save an RGBA PNG on
   purpose. The shader blends by the exact alpha; a *team texel* is one with alpha below 128
   (`texture::TEAM_ALPHA_BELOW`), and only an image with at least one team texel counts as having a
@@ -494,7 +555,7 @@ WP11.7f-0; the 7-joint trial rig before).
 - **No cross-fade** yet: a state change is a cut. A later item, with layered upper/lower body clips.
 - **Trial rig**: `assets/dev_anim_v1/trial_rig.glb` is written by
   `sf_render::glb::skinned_writer::trial_figure` (seven joints, 8 boxes, 96 triangles, the four clips;
-  `cargo test -p sf_render --test unit_clips` with `SF_WRITE_TRIAL=1` rewrites it and the test compares
+  `cargo test -p sf_render --test cpu -- unit_clips::` with `SF_WRITE_TRIAL=1` rewrites it and the test compares
   the file with the generator). It has a `team` chest plate. It is in the pack `anim_trial` of
   `models.ron` and in no role of `unit_defs.ron`. Since WP11.7f-0 `--anim-trial` draws the generated
   rifleman below (`trial.model`, pack `anim_rifleman`); the trial rig stays for the engine tests.
@@ -502,7 +563,7 @@ WP11.7f-0; the 7-joint trial rig before).
   `sf_render::glb::rifleman_clips::generate` from `assets/source/makehuman/meridian_rifleman.glb` (never
   changed): the same nodes, skin, meshes and texture, plus a rifle and the four clips `idle` (2.0 s loop),
   `walk` (a **jog**, 0.6 s loop, 18 frames), `fire` (0.4 s, once) and `die` (1.1 s, once, held). `cargo test -p
-  sf_render --test rifleman_clips` with `SF_WRITE_ANIM=1` rewrites the file; the test compares the file
+  sf_render --test cpu -- rifleman_clips::` with `SF_WRITE_ANIM=1` rewrites the file; the test compares the file
   with the generator by value: the JSON is equal (only accessor min/max are cleared), every non-float byte is
   equal (texture, indices, skin integers) and every float is within 1e-5, because the platform maths library
   rounds `sin`/`cos` differently in the last bits (Windows CI). Poses are written as world-space rotations on top of the bind pose

@@ -19,7 +19,7 @@
 //! | pending commands | their count and each one in execution order: tick, player, and every field of the command |
 //! | terrain (`T`), only with a terrain layer | the terrain's digest: size, type definitions and the type of every cell, hashed once when the world is made |
 //! | occupancy (`O`), only while a cell is occupied | the number of occupied cells, then for each in ascending cell order: the cell index, the occupant's slot and its generation |
-//! | units (`U`), only with a unit table | the table's digest (every kind with its hit points, movement class, speed, turn rate, size and footprint), then the number of entities made from it and for each, in slot order: the slot and its current hit points |
+//! | units (`U`), only with a unit table | the table's digest (every kind with its hit points, movement class, speed, turn rate, size and footprint; not the collision bodies of WP11.12p, which only the rules digest of a save holds), then the number of entities made from it and for each, in slot order: the slot and its current hit points |
 //! | orders (`D`), only while some entity has an order or a queue | the table's weapon reach digest, then the number of such entities and for each, in slot order: the slot, its current order, the guard's walk switch and its queued orders (WP3.4) |
 //! | movement (`M`), only with a terrain layer, a movement table **and** a live entity made from the unit table that has a movement class | the table's digest: every movement class with its cost on every terrain type (WP4.1) |
 //! | paths (`P`), only while the world has pathfinding and some live entity has a route | the path budget and the epoch of the graphs, the job in flight, and for each entity with a route, in slot order: its state, flags, cells, ring of waypoints and portal path (WP4.2) |
@@ -42,7 +42,8 @@
 //! | power (`I`), only in a world given power rules | the two tuning numbers, then for each player that makes or uses power, ascending: made and used as counted at the start of the last step (WP6.4) |
 //! | repair (`r`), only while some structure repairs or is being sold | the four numbers of the rules, then each such structure in slot order: the slot, whether it repairs and the ticks of its sale still to go (WP6.6). |
 //! | vision (`v`), only in a world given vision rules | the legacy sight and the sight of every kind, then for each player that has had an object, ascending: its disc count, a running sum of `(index + 1) * count` over the cells, the number of visible cells and a mixed sum of their indices, the number of explored cells and a mixed sum of theirs (WP8.1). Kept up to date per change, so it costs the same whatever the map size |
-//! | triggers (`t`), only in a world given trigger rules | the tag `sf_sim/triggers/v1`, one digest of the rules (zones, named objects, variables with start values; per trigger the lifetime, events, conditions and actions), the variables, then per trigger in file order: done and pending, the event levels, the tick it was armed and how often it fired (WP10.2a), then the bound ids of the named objects and the flag that the stage has evaluated (WP10.2b). It is the last section |
+//! | triggers (`t`), only in a world given trigger rules | the tag `sf_sim/triggers/v1`, one digest of the rules (zones, named objects, variables with start values; per trigger the lifetime, events, conditions and actions), the variables, then per trigger in file order: done and pending, the event levels, the tick it was armed and how often it fired (WP10.2a), then the bound ids of the named objects and the flag that the stage has evaluated (WP10.2b) |
+//! | props (`p`), only in a world given props | the digest of the prop rules (kinds, infantry classes, every placement), the number of props, then every prop that ever took damage in index order: index, hit points, fall direction (255 standing) and the tick it fell (WP11.14b). It is the last section |
 //!
 //! Every variable-length part is preceded by its length and every section by a
 //! tag byte, so two different states cannot produce the same byte stream.
@@ -221,6 +222,7 @@ const SECTION_POWER: u8 = b'I';
 const SECTION_REPAIR: u8 = b'r';
 const SECTION_VISION: u8 = b'v';
 const SECTION_TRIGGERS: u8 = b't';
+const SECTION_PROPS: u8 = b'p';
 
 pub(crate) fn len64(n: usize) -> u64 {
     u64::try_from(n).unwrap_or(u64::MAX)
@@ -715,6 +717,13 @@ impl World {
         if let Some(triggers) = &self.triggers {
             h.write_u8(SECTION_TRIGGERS);
             triggers.write_hash(&mut h);
+        }
+
+        // Props (`p`, WP11.14b): the digest of the rules and placements, then every prop that ever took
+        // damage. After `t`, and only in a world given props: every world without them hashes as before.
+        if let Some(props) = &self.props {
+            h.write_u8(SECTION_PROPS);
+            props.write_hash(&mut h);
         }
 
         h.finish()

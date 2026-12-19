@@ -80,36 +80,37 @@
         repeating: "loop",
     ),
 
+    // The colours are the family of the shared theme (`ui_theme.ron`, WP11.17a). The tabs and the
+    // mode buttons are steel plates of the theme with its state marks (the shown tab an accent
+    // underline, a mode that is on the pressed plate with corner brackets, a dead one hatched), so
+    // they have no colours here. `text` must equal the theme's `text.body` and `power_back` its
+    // canvas seam (`the_sidebar_colours_are_the_theme_s_and_readable`). State colours (green, amber,
+    // red) are for progress, power and waiting; the chosen ring is a lighter brass than the accent.
     colors: (
-        tab: (46, 58, 80, 255),
-        tab_hover: (64, 82, 116, 255),
-        tab_active: (92, 126, 184, 255),
-        // A tab with nothing to build.
-        tab_empty_text: (130, 136, 146, 255),
-        // The mode buttons: at rest, under the cursor and with the mode on.
-        tool: (62, 52, 40, 255),
-        tool_hover: (92, 76, 54, 255),
-        tool_active: (214, 164, 60, 255),
-        tile_back: (20, 24, 32, 255),
-        tile_hover: (255, 255, 255, 40),
-        // The ring round the structure that is chosen to be placed.
-        tile_chosen: (255, 220, 90, 255),
-        text: (236, 240, 246, 255),
-        text_dim: (170, 176, 188, 255),
+        // The loop sign on an item of a repeating factory (its word is `tile_back`).
+        tool_active: (214, 196, 140, 255),
+        tile_back: (30, 33, 27, 255),
+        tile_hover: (255, 250, 235, 36),
+        // The ring round the structure that is chosen to be placed (a light brass, beside the accent).
+        tile_chosen: (222, 182, 96, 255),
+        text: (232, 228, 214, 255),
+        text_dim: (186, 182, 166, 255),
         // The price of an item the player cannot pay now, and the state words of a waiting item.
-        warn: (255, 110, 80, 255),
+        warn: (230, 124, 84, 255),
         // The progress bar: the part that is done, its back, and the part while the item waits.
-        bar_fill: (90, 200, 255, 235),
-        bar_back: (10, 14, 20, 190),
-        bar_waiting: (255, 110, 80, 245),
+        bar_fill: (128, 196, 116, 235),
+        bar_back: (12, 13, 11, 190),
+        bar_waiting: (230, 124, 84, 245),
         // The part that is done while the item advances at less than full speed (low power, WP6.4).
-        bar_low: (255, 180, 70, 245),
-        badge_back: (10, 14, 20, 220),
+        bar_low: (224, 174, 72, 245),
+        // 240, not 220, since the WP11.17h fix round: over the brightest texel of a build picture the
+        // count stays at 4.5:1.
+        badge_back: (16, 18, 14, 240),
         // The power bar: its back, the neutral frame while no power rules exist, the fill and the fill
         // when more power is used than made.
-        power_back: (16, 20, 28, 255),
-        power_neutral: (70, 76, 88, 255),
-        power_fill: (120, 220, 120, 255),
-        power_low: (255, 110, 80, 255),
+        power_back: (22, 24, 20, 255),
+        power_neutral: (90, 92, 78, 255),
+        power_fill: (128, 196, 116, 255),
+        power_low: (230, 124, 84, 255),
     ),
 )

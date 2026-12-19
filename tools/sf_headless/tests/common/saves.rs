@@ -89,6 +89,11 @@ pub const FOG: Claim = ("fog (explored, not visible)", |c| c.fog);
 pub const SHARED: Claim = ("a cell seen only through shared vision", |c| c.shared_seen);
 pub const TWO_PICTURES: Claim = ("two players with a picture", |c| c.vision_players >= 2);
 
+pub const PROP_HURT: Claim = ("a prop that took damage and stands", |c| {
+    c.props_hurt > c.props_fell
+});
+pub const PROP_FELL: Claim = ("a prop that fell", |c| c.props_fell > 0);
+
 /// The claims whose state is a report of the last tick: derived, empty in a restored world, so
 /// asserted in the saved world only.
 const DERIVED: [&str; 2] = [REPORTS.0, ECONOMY_REPORTS.0];

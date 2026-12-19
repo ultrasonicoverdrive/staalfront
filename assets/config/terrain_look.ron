@@ -95,12 +95,17 @@
             minimap: (130, 76, 44),
         ),
         (
-            // A deck: flat, with planks across the tile.
+            // A deck: flat, with planks across the tile. Join J3b (17-12-2026): lifted from (70, 34, 26) to
+            // (88, 40, 30), the same red-brown timber a little lighter (2.8 to 4.2 dE from the photo deck under the shipped lights),
+            // because the painted Meridian vehicles measured 10.7 to 12.0 dE against the darker deck, under
+            // the body limit of 12 (tests/terrain_readability.rs; docs/rules/terrain.md). The minimap keeps
+            // the old colour: the lighter one is under 50 from the ore levels there.
             terrain: "bridge",
-            color: (70, 34, 26),
+            color: (88, 40, 30),
             contrast: 0.10,
             pattern: Planks(count: 8),
             flat: true,
+            minimap: (70, 34, 26),
         ),
     ],
 )

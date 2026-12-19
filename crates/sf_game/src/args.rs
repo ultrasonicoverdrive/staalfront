@@ -47,6 +47,9 @@ pub const DEFAULT_MAP_CELLS: u32 = 256;
 pub const DEMO_PACK: &str = "testpack";
 /// Length of the benchmark flight in seconds.
 pub const DEFAULT_BENCH_SECONDS: f64 = 75.0;
+/// Samples a pixel of the scene pass when `--msaa` is not given (WP11.11d); see `docs/rules/msaa.md`
+/// for the measurement behind it. A start-up default of a setting, like `--shadows`, not a look.
+pub const DEFAULT_MSAA: u32 = 4;
 /// The reference resolution of the benchmark (PLAN.md B10).
 pub const BENCH_RESOLUTION: (u32, u32) = (1920, 1080);
 
@@ -110,6 +113,52 @@ pub struct Options {
     /// `--shots-zooms 0.1,0.45,1`: take the screenshots of `--shots` at these camera zooms (0 = closest,
     /// 1 = farthest) instead of the three standard ones; the files are named `zoom_<z>.png`.
     pub shots_zooms: Option<Vec<f64>>,
+    /// `--grade NAME`: start with this preset of `grade_look.ron` instead of its `active` one (the
+    /// screenshots of each look, WP11.11a).
+    pub grade: Option<String>,
+    /// `--light NAME`: start with this preset of `light_look.ron` instead of the one the match file
+    /// names or the file's `active` one (WP11.11b). The grade follows the light unless `--grade` names one.
+    pub light: Option<String>,
+    /// `--shadows on|off`: the sun shadow map (WP11.11c); on unless `off` is given. The F1 panel
+    /// switches it too.
+    pub shadows: bool,
+    /// `--msaa 1|4`: samples a pixel of the scene pass (WP11.11d): 1 is off. The F1 panel switches it
+    /// too; an adapter that cannot do 4 stays at 1.
+    pub msaa: u32,
+    /// `--surface on|off`: the surface shading of models that have a detail image (WP11.11h), on
+    /// unless `off` is given; off also keeps the images out of video memory (`surface_look.ron`).
+    pub surface: bool,
+    /// `--ao on|off`: the screen-space ambient occlusion (WP11.11i), on unless `off` is given (`ao_look.ron`,
+    /// `enabled`, is the switch of the file); off draws the picture of before, bit for bit.
+    pub ao: bool,
+    /// `--ao-debug`: draw the occlusion alone, as grey, instead of blending it into the picture (looking, tuning).
+    pub ao_debug: bool,
+    /// `--haze on|off`: the distance haze (WP11.11k), on unless `off` is given (`haze_look.ron`, `enabled`, is the
+    /// switch of the file); off draws the picture of before, bit for bit.
+    pub haze: bool,
+    /// `--bloom on|off`: the bloom round glowing things (WP11.11l), on unless `off` is given (`bloom_look.ron`,
+    /// `enabled`, is the switch of the file); off draws the picture of before, bit for bit.
+    pub bloom: bool,
+    /// `--dust on|off`: the dust behind moving vehicles (WP11.11p), on unless `off` is given (`effects.ron`,
+    /// `dust.enabled`, is the switch of the file); off draws the picture of before, bit for bit.
+    pub dust: bool,
+    /// `--dust-crowd` (a benchmark switch): the placeholder units of the crowd scene throw dust as tracked vehicles
+    /// do, so `--bench` measures the dust with thousands of moving units.
+    pub dust_crowd: bool,
+    /// `--gear on|off`: the running gear of vehicles whose models carry gear data (WP11.11o), on
+    /// unless `off` is given (`vehicle_look.ron`, `gear.enabled`, is the switch of the file).
+    pub gear: bool,
+    /// `--decals on|off`: the ground decals (WP11.11e), on unless `off` is given.
+    pub decals: bool,
+    /// `--decals-full` (a benchmark switch): lays the whole track ring at the start and keeps it for an
+    /// hour, so that `--bench` measures the full buffer.
+    pub decals_full: bool,
+    /// `--smoke on|off`: the soft, lit smoke (WP11.11f), on unless `off` is given; off draws the smoke-class
+    /// particles as the flat discs of before.
+    pub smoke: bool,
+    /// `--smoke-full` (a benchmark switch): fills the particle pool with smoke in a block round the middle of
+    /// the map at the start and keeps it for an hour, so that `--bench` measures a full smoke load.
+    pub smoke_full: bool,
     /// `--fight` (sandbox scene): at the start every armed mobile unit of each side is sent on attack-move
     /// to the other side's base, so the sandbox fights without anyone giving an order (WP5.5): to see
     /// shots, deaths, wrecks and rubble in the viewer. Without it the sides stand still, out of reach.
@@ -133,6 +182,10 @@ pub struct Options {
     /// (the heavy tank) is drawn with the Blender-made model of `assets/source/vehicles/`. Presentation
     /// only; off, every role looks as it did.
     pub vehicle_trial: bool,
+    /// `--gear-trial` (WP11.11o, dev look entry): the roles of `assets/config/gear_trial.ron` are drawn with
+    /// the test models of `assets/testpack_gear/` that carry running-gear data. Presentation only; off, every
+    /// role looks as it did.
+    pub gear_trial: bool,
     /// `--match [FILE]` (WP7.6): play the match of `FILE` (`assets/matches/m1.ron` when no file follows):
     /// its map, its players, their credits and starting objects, against a static opponent or, since WP9.1d,
     /// the computer opponent the file gives a player (`FILE` may be a bare name: `m1_ai` is
@@ -225,11 +278,28 @@ impl Options {
             shots: None,
             shots_tick: 0,
             shots_zooms: None,
+            grade: None,
+            light: None,
+            shadows: true,
+            msaa: DEFAULT_MSAA,
+            surface: true,
+            ao: true,
+            ao_debug: false,
+            haze: true,
+            bloom: true,
+            dust: true,
+            dust_crowd: false,
+            gear: true,
+            decals: true,
+            decals_full: false,
+            smoke: true,
+            smoke_full: false,
             fight: false,
             harvest: false,
             anim_trial: false,
             terrain_photo: false,
             vehicle_trial: false,
+            gear_trial: false,
             match_file: None,
             ai_level: None,
             ai_refused: None,
@@ -427,6 +497,76 @@ impl Options {
                         }
                     }
                 }
+                "--grade" => o.grade = value(&mut o.warnings),
+                "--light" => o.light = value(&mut o.warnings),
+                "--shadows" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.shadows = true,
+                    Some("off") => o.shadows = false,
+                    Some(v) => o
+                        .warnings
+                        .push(format!("--shadows {v}: expected on or off")),
+                    None => {}
+                },
+                "--haze" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.haze = true,
+                    Some("off") => o.haze = false,
+                    Some(v) => o.warnings.push(format!("--haze {v}: expected on or off")),
+                    None => {}
+                },
+                "--bloom" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.bloom = true,
+                    Some("off") => o.bloom = false,
+                    Some(v) => o.warnings.push(format!("--bloom {v}: expected on or off")),
+                    None => {}
+                },
+                "--dust" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.dust = true,
+                    Some("off") => o.dust = false,
+                    Some(v) => o.warnings.push(format!("--dust {v}: expected on or off")),
+                    None => {}
+                },
+                "--dust-crowd" => o.dust_crowd = true,
+                "--ao-debug" => o.ao_debug = true,
+                "--ao" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.ao = true,
+                    Some("off") => o.ao = false,
+                    Some(v) => o.warnings.push(format!("--ao {v}: expected on or off")),
+                    None => {}
+                },
+                "--surface" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.surface = true,
+                    Some("off") => o.surface = false,
+                    Some(v) => o
+                        .warnings
+                        .push(format!("--surface {v}: expected on or off")),
+                    None => {}
+                },
+                "--gear" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.gear = true,
+                    Some("off") => o.gear = false,
+                    Some(v) => o.warnings.push(format!("--gear {v}: expected on or off")),
+                    None => {}
+                },
+                "--decals" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.decals = true,
+                    Some("off") => o.decals = false,
+                    Some(v) => o.warnings.push(format!("--decals {v}: expected on or off")),
+                    None => {}
+                },
+                "--decals-full" => o.decals_full = true,
+                "--smoke-full" => o.smoke_full = true,
+                "--smoke" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.smoke = true,
+                    Some("off") => o.smoke = false,
+                    Some(v) => o.warnings.push(format!("--smoke {v}: expected on or off")),
+                    None => {}
+                },
+                "--msaa" => match value(&mut o.warnings).as_deref() {
+                    Some("1") => o.msaa = 1,
+                    Some("4") => o.msaa = 4,
+                    Some(v) => o.warnings.push(format!("--msaa {v}: expected 1 or 4")),
+                    None => {}
+                },
                 "--shots-tick" => {
                     if let Some(v) = value(&mut o.warnings) {
                         match v.parse() {
@@ -446,6 +586,7 @@ impl Options {
                 "--anim-trial" => o.anim_trial = true,
                 "--terrain-photo" => o.terrain_photo = true,
                 "--vehicle-trial" => o.vehicle_trial = true,
+                "--gear-trial" => o.gear_trial = true,
                 "--windowed" => {
                     o.screen = ScreenMode::Windowed;
                     screen_given = true;
@@ -623,6 +764,127 @@ mod tests {
 
     fn parse(preset: Preset, line: &str) -> Options {
         Options::parse(preset, line.split_whitespace().map(str::to_owned))
+    }
+
+    #[test]
+    fn grade_names_a_preset_and_defaults_to_the_file() {
+        assert_eq!(parse(Preset::Game, "").grade, None);
+        assert_eq!(
+            parse(Preset::Game, "--grade dusk").grade.as_deref(),
+            Some("dusk")
+        );
+    }
+
+    #[test]
+    fn the_running_gear_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").gear);
+        assert!(!parse(Preset::Game, "--gear off").gear);
+        assert!(parse(Preset::Game, "--gear on").gear);
+        let o = parse(Preset::Game, "--gear maybe");
+        assert!(o.gear && o.warnings.iter().any(|w| w.contains("--gear")));
+    }
+
+    #[test]
+    fn the_ambient_occlusion_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").ao);
+        assert!(!parse(Preset::Game, "").ao_debug);
+        assert!(parse(Preset::Game, "--ao-debug").ao_debug);
+        assert!(!parse(Preset::Game, "--ao off").ao);
+        assert!(parse(Preset::Game, "--ao on").ao);
+        let o = parse(Preset::Game, "--ao maybe");
+        assert!(o.ao && o.warnings.iter().any(|w| w.contains("--ao")));
+    }
+
+    #[test]
+    fn the_dust_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").dust);
+        assert!(!parse(Preset::Game, "--dust off").dust);
+        assert!(parse(Preset::Game, "--dust on").dust);
+        let o = parse(Preset::Game, "--dust maybe");
+        assert!(o.dust && o.warnings.iter().any(|w| w.contains("--dust")));
+    }
+
+    #[test]
+    fn the_crowd_throws_no_dust_unless_asked() {
+        assert!(!parse(Preset::Game, "").dust_crowd);
+        assert!(parse(Preset::Game, "--dust-crowd").dust_crowd);
+    }
+
+    #[test]
+    fn the_bloom_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").bloom);
+        assert!(!parse(Preset::Game, "--bloom off").bloom);
+        assert!(parse(Preset::Game, "--bloom on").bloom);
+        let o = parse(Preset::Game, "--bloom maybe");
+        assert!(o.bloom && o.warnings.iter().any(|w| w.contains("--bloom")));
+    }
+
+    #[test]
+    fn the_distance_haze_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").haze);
+        assert!(!parse(Preset::Game, "--haze off").haze);
+        assert!(parse(Preset::Game, "--haze on").haze);
+        let o = parse(Preset::Game, "--haze maybe");
+        assert!(o.haze && o.warnings.iter().any(|w| w.contains("--haze")));
+    }
+
+    #[test]
+    fn the_surface_shading_is_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").surface);
+        assert!(!parse(Preset::Game, "--surface off").surface);
+        assert!(parse(Preset::Game, "--surface on").surface);
+        let o = parse(Preset::Game, "--surface maybe");
+        assert!(o.surface && o.warnings.iter().any(|w| w.contains("--surface")));
+    }
+
+    #[test]
+    fn shadows_are_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").shadows);
+        assert!(!parse(Preset::Game, "--shadows off").shadows);
+        assert!(parse(Preset::Game, "--shadows on").shadows);
+        let o = parse(Preset::Game, "--shadows maybe");
+        assert!(o.shadows && o.warnings.iter().any(|w| w.contains("--shadows")));
+    }
+
+    #[test]
+    fn smoke_is_soft_unless_switched_off() {
+        assert!(parse(Preset::Game, "").smoke);
+        assert!(!parse(Preset::Game, "--smoke off").smoke);
+        assert!(parse(Preset::Game, "--smoke on").smoke);
+        assert!(!parse(Preset::Game, "").smoke_full);
+        assert!(parse(Preset::Game, "--smoke-full").smoke_full);
+        let o = parse(Preset::Game, "--smoke maybe");
+        assert!(o.smoke && o.warnings.iter().any(|w| w.contains("--smoke")));
+    }
+
+    #[test]
+    fn decals_are_on_unless_switched_off() {
+        assert!(parse(Preset::Game, "").decals);
+        assert!(!parse(Preset::Game, "").decals_full);
+        assert!(!parse(Preset::Game, "--decals off").decals);
+        assert!(parse(Preset::Game, "--decals on").decals);
+        assert!(parse(Preset::Game, "--decals-full").decals_full);
+        let o = parse(Preset::Game, "--decals maybe");
+        assert!(o.decals && o.warnings.iter().any(|w| w.contains("--decals")));
+    }
+
+    #[test]
+    fn msaa_takes_one_or_four() {
+        assert_eq!(DEFAULT_MSAA, 4, "measured in docs/rules/msaa.md");
+        assert_eq!(parse(Preset::Game, "").msaa, 4);
+        assert_eq!(parse(Preset::Game, "--msaa 1").msaa, 1);
+        assert_eq!(parse(Preset::Game, "--msaa 4").msaa, 4);
+        let o = parse(Preset::Game, "--msaa 2");
+        assert!(o.msaa == DEFAULT_MSAA && o.warnings.iter().any(|w| w.contains("--msaa")));
+    }
+
+    #[test]
+    fn light_names_a_preset_and_defaults_to_the_match_or_the_file() {
+        assert_eq!(parse(Preset::Game, "").light, None);
+        assert_eq!(
+            parse(Preset::Game, "--light overcast").light.as_deref(),
+            Some("overcast")
+        );
     }
 
     #[test]
@@ -1003,6 +1265,19 @@ mod tests {
             parse(Preset::Game, "").menu
         );
         assert!(parse(Preset::Game, "--anim-trial").anim_trial);
+    }
+
+    #[test]
+    fn the_gear_trial_flag_is_off_by_default_and_is_not_a_scene_flag() {
+        assert!(!parse(Preset::Game, "").gear_trial);
+        assert!(!parse(Preset::Game, "--match").gear_trial);
+        let o = parse(Preset::Game, "--crowd --fight --gear-trial");
+        assert!(o.gear_trial && o.fight);
+        // It changes the look of a scene, it does not pick one.
+        assert_eq!(
+            parse(Preset::Game, "--gear-trial").menu,
+            parse(Preset::Game, "").menu
+        );
     }
 
     #[test]
