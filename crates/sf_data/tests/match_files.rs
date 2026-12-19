@@ -319,3 +319,55 @@ fn the_roles_are_checked_against_the_definitions() {
     );
     assert!(check(&object("power_plant", 8, 6)).is_ok());
 }
+
+/// WP0.14: every seat of every shipped match file (every `.ron` file under `assets/matches`) that does not start with a harvester dock
+/// can pay for the opening: the cheapest power plant and the cheapest harvester dock of its faction, by the shipped
+/// definitions. Driven by the data: a new match file or a new price is covered with no edit here.
+#[test]
+fn the_opening_is_affordable_in_every_shipped_match() {
+    use sf_data::units::BuildingFunction;
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let defs = UnitDefs::load(&assets.join("config"), &assets).unwrap();
+    let cheapest = |function: BuildingFunction, faction: Faction| {
+        defs.sim_buildings()
+            .iter()
+            .filter(|b| b.function == function && b.factions & faction.bit() != 0)
+            .filter_map(|b| b.cost)
+            .min()
+            .map(u64::from)
+    };
+    let mut files: Vec<_> = std::fs::read_dir(assets.join("matches"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "ron"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty());
+    let mut checked = 0;
+    for file in &files {
+        let m = MissionDef::from_ron(&std::fs::read_to_string(file).unwrap()).unwrap();
+        for p in &m.players {
+            let has_dock = p.objects.iter().any(|o| {
+                defs.kind_of(&o.role)
+                    .and_then(|k| defs.sim_building(k))
+                    .is_some_and(|b| b.function == BuildingFunction::HarvesterDock)
+            });
+            if has_dock {
+                continue;
+            }
+            let plant = cheapest(BuildingFunction::PowerPlant, p.faction).expect("a power plant");
+            let dock = cheapest(BuildingFunction::HarvesterDock, p.faction).expect("a dock");
+            assert!(
+                p.credits >= plant + dock,
+                "{}: player {} starts with {} credits, the opening costs {plant} + {dock}",
+                file.display(),
+                p.id,
+                p.credits
+            );
+            checked += 1;
+        }
+    }
+    // The shipped files have eleven such seats today (m1, m1_props and props_demo one each, the four duels and AI
+    // matches two each); fewer means a file was not read.
+    assert!(checked >= 11, "{checked} seats checked");
+}

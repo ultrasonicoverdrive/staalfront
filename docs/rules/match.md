@@ -407,6 +407,52 @@ Not covered by a test: the one line in `Hud::frame` that calls `match_view::draw
 runner that copies the snapshot's result into `HudStats` (both need the window's `Context`); the screenshot
 test calls the same `draw_result` and the snapshot test the same `match_result`.
 
+## Playable invariants (WP0.14)
+
+The pinned scenarios above run on frozen copies of the definitions, so an edit of the shipped data cannot fail them.
+`tools/sf_headless/tests/playable.rs` runs on the **shipped** definitions, config, match files and maps, through the
+game's own world (`GameSpec`, `render_recording`, `Scenario::build_world`) and the shipped AIs (`sf_ai::match_ais`).
+The tests are driven by the data (roles, tech tree, match files), so a new role or match file needs no edit, and they
+pin no tick and no checksum: only a game that can no longer be won, lost, earned in or built up fails.
+
+The seat driver (`tools/sf_headless/tests/common/shipped.rs`) reacts to state, never to a tick number: when nothing of
+its own is going up and the credits cover the price, it puts up the next structure of a walk over `requires`
+(prerequisites first), a power plant first when the power left would go below zero, on the site nearest its
+construction centre that `World::preview_placement` accepts with one free cell round it. A vessel factory's site
+must have its exit cell on water (the placement rule does not ask that, see `buildings.md`); the driver reserves it on
+the first tick.
+
+| Test | Asserts | Measured (18-12-2026, `optimized + debuginfo` test profile) |
+|---|---|---|
+| `a_shipped_match_can_be_won` | `m1`, seat 0 driven: the walk to a harvester dock and an infantry factory, the two cheapest armed infantry kinds on repeat, waves of 10 idle units attack-move to the opponent's construction centre, a unit idle within 10 cells attacks it. `Verdict::Won(0)` within 20,000 ticks. | won at tick 5,014, one wave |
+| `a_shipped_match_can_be_lost` | `m1_ai`, seat 0 does nothing, the shipped normal AI plays seat 1: `Verdict::Won(1)` within 20,000 ticks. | lost at tick 12,236 |
+| `every_seat_can_earn_from_its_start_state` | every seat with credits of every file in `assets/matches`: a power plant and a refinery and nothing else, then ore delivered and credits above the lowest point after the build, within 6,000 ticks. | **ignored, fails on the shipped data** (below) |
+| `every_buildable_structure_of_each_faction_goes_up` | each faction, a scratch match on the shipped `m1` map with the centre at a shore site found from the map: every structure with a price is accepted (no refusal) and stands within 20,000 ticks. | Meridian 4,083 ticks, Veyran 4,310 ticks, 12 structures each (3 plants) |
+| `every_producible_unit_of_each_faction_comes_out` | the same setup: every unit with a price is queued at a factory of its kind once its requirements stand and comes out of that factory (`World::produced`) within 40,000 ticks; no factory waits for its exit at the end. | Meridian 12 units by 4,448, Veyran 15 by 4,048 (gunboat at 2,875) |
+| `the_opening_is_affordable_in_every_shipped_match` (`crates/sf_data/tests/match_files.rs`) | every seat that does not start with a harvester dock has credits for the cheapest power plant plus the cheapest harvester dock of its faction. | 11 seats, all 4,000 against 1,500 |
+
+**The earn test fails on the shipped data.** In all 11 seats the plant and the refinery stand at tick 737 with 2,500
+credits left against a storage capacity of 2,000 (one refinery); the free harvester comes back with 200 and stays in
+`Unloading` with its load, so nothing is delivered (0) in 6,000 ticks. Measured causes, each in a scratch copy and
+reverted: `m1.ron` credits 3,000 (1,500 left) and the `m1` seat delivers at 1,332 while the other ten still fail;
+refinery `storage: 4000` and all 11 seats deliver (passed at 1,326 to 1,713). The test is marked
+`#[ignore = "WP15.2a: refinery storage 4000"]`; WP15.2a removes the ignore.
+
+Mutations, each in the worktree, run, and reverted with `git checkout`:
+
+| Mutation | Tests that fail |
+|---|---|
+| `m1.ron` seat 0 credits 4,000 to 1,000 | `the_opening_is_affordable_in_every_shipped_match`, `the_shipped_first_match_is_pinned` (sf_data); `a_shipped_match_can_be_won`, the earn test (with `--include-ignored`) |
+| `ai/normal.ron` `first_attack_tick` 2,400 to 30,000 | `a_shipped_match_can_be_lost` |
+| the opponent's construction centre deleted from `m1.ron` | `a_shipped_match_can_be_won` (the match file is refused when the world is made) |
+| shipyard footprint 4 x 5 to 12 x 12 | `every_buildable_structure_of_each_faction_goes_up`, `every_producible_unit_of_each_faction_comes_out` (no shore site) |
+| `sf_sim` `put_on_the_map` never finds a free spot (a blocked exit, in the game's code) | `every_producible_unit_of_each_faction_comes_out` (harvester and rifleman `WaitingForExit`), `a_shipped_match_can_be_won`, `a_shipped_match_can_be_lost` |
+| the driver's shore demand dropped (the shipyard on any site the rule accepts) | `every_producible_unit_of_each_faction_comes_out`: Veyran gunboat `WaitingForExit` |
+
+Not caught: a gunboat given `movement: "tracked"` still comes out (onto the land next to the exit), so the tests do
+not check that a vessel ends up on water. A cross-faction prerequisite (`requires` naming a Meridian-only structure
+on a shared role) is refused when the definitions load, before any of these tests can see it.
+
 ## Measured
 
 Release, same machine (4 cores, shared with other jobs: load average 1 to 4 during the runs), alternating runs.

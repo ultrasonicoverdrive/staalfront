@@ -247,6 +247,7 @@ sf_headless	ore	fast	-	-
 sf_headless	pathing	fast	-	-
 sf_headless	pinned	fast	-	-
 sf_headless	placement	fast	-	-
+sf_headless	playable	fast	-	-
 sf_headless	power	fast	-	-
 sf_headless	production	fast	-	-
 sf_headless	production_repeat	fast	-	-
