@@ -212,18 +212,22 @@ for now.
 
 ### The loop
 
-| Stage (`HarvestStage`) | What the harvester does | Leaves it when |
-|---|---|---|
-| `Searching` | Looks for ore (below). Never seen for more than a tick: the search runs in the same turn. | It finds a cell: `ToOre`. None, load 0: `Parked`. None, some load: back to the refinery. Full: back to the refinery. |
-| `ToOre` | Drives to the middle of its claimed cell. | Within 1 cell of the middle (it stops there, whatever is left of its walk): `Mining`. Its walk ended short: asks for a new route; after 3 tries it skips that cell and searches. The cell is empty: searches. |
-| `Mining` | Takes a bite every `mine_period` ticks (`min(mine_amount, room, what the cell holds)`). | Full, or the cell is empty. Pushed more than 2.5 cells from the middle: `ToOre` again. |
-| `ToRefinery` | Drives to the dock point of the standing refinery with the lowest expected wait (below); at `call_range` it sends its request. Until then it looks at the other refineries again every `recheck_period` ticks. | Granted: `Granted`. Queued: `Queued`. |
-| `Queued` | Walks to its queue spot beside the approach and waits there (below); walks on when the queue moves up. | The dock grants it the bay. |
-| `Granted` | Drives into the bay. | Within 2 cells of the dock point: sends `Arrived`, `Unloading`. |
-| `Unloading` | Sits in the bay while the dock takes the load off in bites. | `Released`: back to the search, in the same turn. |
-| `Parked` | Stands 4 cells out from its refinery along the exit side (spread sideways by `slot % 5`, so that they do not stand on one spot), and looks again every `retry_period`. | The next search. |
-| `NoRefinery` | Holds its load where it stands, and looks for a standing refinery every `retry_period`. | One stands. |
-| `Manual` | Obeys a player order that was not a field. | The order ends: back to the search. |
+| Stage (`HarvestStage`) | What the harvester does | Leaves it when | Feedback to the player |
+|---|---|---|---|
+| `Searching` | Looks for ore (below). Never seen for more than a tick: the search runs in the same turn. | It finds a cell: `ToOre`. None, load 0: `Parked`. None, some load: back to the refinery. Full: back to the refinery. | None: it lasts no tick. |
+| `ToOre` | Drives to the middle of its claimed cell. | Within 1 cell of the middle (it stops there, whatever is left of its walk): `Mining`. Its walk ended short: asks for a new route; after 3 tries it skips that cell and searches. The cell is empty: searches. | It drives; the cargo bar under it shows the load (`cargo_view.rs`). |
+| `Mining` | Takes a bite every `mine_period` ticks (`min(mine_amount, room, what the cell holds)`). | Full, or the cell is empty. Pushed more than 2.5 cells from the middle: `ToOre` again. | The cargo bar fills; the scoop roller turns (`SimSnapshot` mining flag, WP11.11o). |
+| `ToRefinery` | Drives to the dock point of the standing refinery with the lowest expected wait (below); at `call_range` it sends its request. Until then it looks at the other refineries again every `recheck_period` ticks. | Granted: `Granted`. Queued: `Queued`. | It drives; the cargo bar is full or part full. |
+| `Queued` | Walks to its queue spot beside the approach and waits there (below); walks on when the queue moves up. | The dock grants it the bay. | It stands beside the approach. No word, no sound. |
+| `Granted` | Drives into the bay. | Within 2 cells of the dock point: sends `Arrived`, `Unloading`. | It drives into the bay. |
+| `Unloading` | Sits in the bay while the dock takes the load off in bites. | `Released`: back to the search, in the same turn. | The cargo bar shrinks in bites; the credits and the store's fill bar rise (`storage_view`). With a full store it stays in the bay holding its load: the full bar; `StorageFull` when the store becomes full (`announcements.md`). |
+| `Parked` | Stands 4 cells out from its refinery along the exit side (spread sideways by `slot % 5`, so that they do not stand on one spot), and looks again every `retry_period`. | The next search. | It stands near the refinery. No word, no sound. |
+| `NoRefinery` | Holds its load where it stands, and looks for a standing refinery every `retry_period`. | One stands. | It stands with its load. No word, no sound. |
+| `Manual` | Obeys a player order that was not a field. | The order ends: back to the search. | The order's unit voice and cursor (`orders.md`). |
+| any stage, a player order | The player gives the harvester an order mid-cycle (cases below). A `Move` to an ore cell while not full: it searches from that cell and lets go of its dock (`Cancel`). Any other order: `Manual`. `Stop` ends the walk and it goes back to work at once. | As in the cases below. | A move voice for `Move` and `Guard`, none for `Stop` or hold (`unit_voice::order_voice`, `crates/sf_game/src/unit_voice.rs:114-130`). Nothing says it went back to work. |
+
+In every stage a harvester that loses hit points raises `HarvesterUnderAttack` (`crates/sf_game/src/announce.rs:342-357`),
+and its loss `UnitLost`. The feedback column (WP0.105) was checked against the code, not by a test.
 
 **The dock point** is the middle of the exit cell of the refinery (`buildings.md`, "The exit":
 for `PosX` the cell next to the middle of the east side). The harvester drives to it and unloads

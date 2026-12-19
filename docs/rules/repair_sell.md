@@ -49,6 +49,29 @@ An anchor, a refinery, every other structure may be repaired and sold: there is 
 should be allowed to sell the construction centre is a design question for the playtest; as the rule stands it can, and
 selling the last structure defeats a player, below.)
 
+## States (WP0.105)
+
+The states of one structure for these two processes. Two columns hold them: `repairing` and `sell_left`
+(`crates/sf_sim/src/repair.rs`, bare line numbers below). The whole life of a structure, from the ghost on, is
+[`structure_lifecycle.md`](structure_lifecycle.md). Announcements are made in a match only (`announcements.md`).
+
+| State | Trigger | Result | Feedback to the player |
+|---|---|---|---|
+| standing | `Repair { on: true }` on a hurt structure that is not repairing (`:340-355`) | `repairing` is set: it is **repairing**. | `Repairing` (`crates/sf_game/src/announce.rs:371-374`); the repair sign (`repair_view.rs:82-98`). |
+| standing | `Sell` (`:365-373`) | `sell_left` = `sell_ticks`: it is **selling**. | `StructureSold` (`announce.rs:367-370`); the sale bar (`repair_view.rs:99`). |
+| repairing | a tick that power allows and that is paid (`:433-464`) | Gains `hp_per_tick`. A structure without a price repairs for free. | The sign; the hit points rise. |
+| repairing to **waiting** | the owner cannot pay the tick (`:453-458`) | The flag stays; no hit points, nothing paid; it tries every tick. `RepairStatus::WaitingForMoney` (`:120-127`). | The sign in its warning colours (`repair_view.rs:91`). No announcement. |
+| waiting to repairing | the owner can pay again | Goes on. | The sign's own colours. |
+| repairing or waiting to standing | full hit points (`:437-439,461-463`), `Repair { on: false }` (`:356-361`), no longer standing (`:437`) | The flag is cleared. | The sign is gone. |
+| repairing or waiting to selling | `Sell` (`:368`) | The flag is cleared, the sale starts. | As `Sell` above. |
+| selling | `Repair` or `Sell` (`:331-333`) | Refused `BeingSold`. A sale cannot be cancelled. | None in the sim; the modes offer nothing on it (`repair_mode.rs:76-82`). |
+| selling to **gone** | `sell_ticks` pass (`:419-423`) | Removed (`World::despawn`); the refund by hit points into the store (`:467-497`). | The credits rise. No announcement, no `StructureLost`. |
+| any to gone | destroyed | Removed; no refund; a repair or a sale goes with the slot. | `StructureLost` (`announce.rs:388-413`). |
+| under construction | `Repair` or `Sell` (`:328-330`) | Refused `UnderConstruction`. It cannot be cancelled either (WP6.12 will change this). | None in the sim; the modes offer nothing on it (`repair_mode.rs:76-82`). |
+
+**Refusals give no feedback.** `World::repair_rejections` is not read by `sf_game`; the modes avoid most refusals by
+offering nothing (the NoGo cursor) where the simulation would refuse.
+
 ## Repair
 
 While the flag is set the structure gains `hp_per_tick` hit points per tick and its owner pays per tick.

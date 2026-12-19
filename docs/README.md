@@ -14,6 +14,7 @@
 | [`pipeline/`](pipeline/) | How the asset pipelines work: Blender kit, MakeHuman, terrain, vehicles. |
 | [`bench/`](bench/README.md) | Benchmark results (JSON/RON) of the engine and the game. |
 | [`rules/`](rules/README.md) | Game rules (PLAN.md §5 rule 7). |
+| [`playtests/`](playtests/README.md) | How the owner judges pictures and play: the look-gate yes/no table, the fixed shot list, the match playtest table, help levels H1 to H3, and a template per session (WP0.105). |
 | [`progress.md`](progress.md) | Report after each phase. |
 
 Read first: `PLAN.md` §1 (architecture) and §5 (quality rules), then
