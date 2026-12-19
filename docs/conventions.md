@@ -11,11 +11,14 @@ CLAUDE.md or an agent file.
 ## 1. Language and naming (B8, B9)
 
 - Code, comments, docs, commit messages and PRs are in **English** (B9).
-- All game text (menus, UI, voices, subtitles) is **English** and lives in
-  language files, not in code (B8).
+- All game text (menus, UI, voices, subtitles) is **English** (B8). The language
+  files of B8 are struck (Tijmen, 18-12-2026): no language files until a
+  translation is wanted; words live in the look files (`assets/config/*.ron`),
+  not in code.
 - Crates use the `sf_` prefix (PLAN.md §1.1).
-- Branches: `wp/<number>-<name>` (PLAN.md §12.2, CLAUDE.md), for example
-  `wp/0.3-docs`.
+- Branches: work packages use `wp/<number>-<name>` (PLAN.md §12.2, CLAUDE.md), for
+  example `wp/0.3-docs`; other prefixes on the remote (`agents/`, `assets/`,
+  `claude/`, `content/`, `docs/`, `fix/`, `plan/`, `tools/`) are historical. Join branches are `join/<name>`.
 - Further naming rules: not covered by PLAN.md.
 
 ## 2. Work package flow (PLAN.md §12.2)
@@ -35,8 +38,8 @@ CLAUDE.md or an agent file.
    (§3) fixes the findings on the same branch and the reviewer reviews again.
 5. After each phase: a short playable build and a report in `docs/progress.md`.
 
-Parallelism (§12.3): normally 3-4 agents at a time, 5 at most (decision Tijmen 22-10-2026), only on WPs without overlap in
-crates. Work packages that change `sf_sim` (and with it `crates/sf_sim/src/checksum.rs`, `crates/sf_sim/src/world.rs`,
+Parallelism (§12.3): at most two builders on the laptop and one agent that does not load it (read-only or cloud),
+decision Tijmen 17-12-2026, only on WPs without overlap in crates. Work packages that change `sf_sim` (and with it `crates/sf_sim/src/checksum.rs`, `crates/sf_sim/src/world.rs`,
 `crates/sf_sim/src/lib.rs` and the scenario lists in `.github/workflows/ci.yml` and `tools/sf_headless/tests/pinned.rs`)
 are built one after another, not in parallel (decision Tijmen 27-10-2026). Conflicts in `Cargo.lock` or shared types are
 resolved by the orchestrator.
@@ -253,9 +256,11 @@ PLAN.md).
   works.
 - **Merge gate (WP0.10):** a join branch merges to main only when its latest push is green on Linux and
   Windows in CI (the full set); a PR into a join merges after the review gate and a green PR run (Linux).
-- **Tools:** `proptest` for properties and `insta` for snapshots (PLAN.md §1.0);
-  property tests for `sf_math` (WP0.2).
-- **Cross-OS:** CI checks every PR on Linux and Windows (§13).
+- **Tools:** `proptest` for properties (PLAN.md §1.0; used in `sf_math` and
+  `sf_cutscene`); property tests for `sf_math` (WP0.2). No snapshot crate.
+- **Cross-OS:** a PR runs lint and the workspace tests on Linux; a push to a join or to
+  main runs them on Linux and Windows; the headless scenarios and the checksum
+  comparison run on both systems for every PR (§13).
 - **Performance:** the cloud container and CI cannot measure fps (§13); the fps
   requirement is measured on the reference laptop (B10, §2.4).
 
