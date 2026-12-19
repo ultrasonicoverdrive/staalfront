@@ -104,6 +104,9 @@
         "smoke_wreck":        (count: 1,  life_s: 2.00, size_m: 2.0, growth_mps: 2.0,  colour: (70, 68, 66),    alpha: 0.35, glow: false, rise_mps: 2.0, spread_mps: 0.5, sound: ""),
         // What a moving vehicle gives off at its exhaust anchor (WP11.8b, `exhaust` below): a small grey puff.
         "smoke_exhaust":      (count: 1,  life_s: 0.90, size_m: 0.7, growth_mps: 0.9,  colour: (95, 92, 88),    alpha: 0.30, glow: false, rise_mps: 0.9, spread_mps: 0.3, sound: ""),
+        // What a moving vehicle kicks up behind it (WP11.11p, `dust` below): a low, soft disc on the ground. The
+        // colour, size and life here are the defaults: the `dust` table replaces them by the ground under the unit.
+        "dust_trail":         (count: 1,  life_s: 1.80, size_m: 0.9, growth_mps: 1.3,  colour: (150, 130, 100), alpha: 0.60, glow: false, rise_mps: 0.0,  spread_mps: 0.45, sound: ""),
         "trail_smoke":        (count: 1,  life_s: 0.80, size_m: 0.6, growth_mps: 1.5,  colour: (190, 190, 190), alpha: 0.35, glow: false, rise_mps: 0.3, spread_mps: 0.3, sound: ""),
     },
 
@@ -149,6 +152,55 @@
     // vehicles off the screen are skipped. A model without the anchor gives off nothing (set v5 has none).
     // Nothing at strategic zoom, the middle factor of `limits` at middle zoom.
     exhaust: (effect: "smoke_exhaust", anchor: "fx_exhaust", per_second: 6.0, min_speed_mps: 0.3, lift_m: 0.1, radius_m: 0.1, max_sources: 128, cull_margin: 0.3, still_after_s: 0.3),
+
+    // Dust behind moving vehicles (WP11.11p, docs/rules/dust.md). Presentation only, from the speed of the unit in
+    // the snapshot, the terrain type under it, and its movement class: two sources per vehicle at the rear of the
+    // model (`rear_share` of its length behind the middle, `gauge_share` of its length to each side), puffs of
+    // `effect` at `per_second_at_full` times the ground's `amount` times the class factor, growing linearly with
+    // speed up to `full_speed_mps`. A puff is kicked back against the motion and drifts with `wind_mps`. A tracked
+    // vehicle that pivots (`turn_burst`) throws a short burst. None at strategic zoom, half at middle zoom, none
+    // for units the player does not see, none off the screen, at most `max_sources` vehicles a frame.
+    // The dust is drawn as flat discs on the ground BEFORE the models, at most `max_px` across: a unit is never
+    // under it (the readability rule). It shares the particle pool: dust is refused while the pool holds more
+    // than `pool_percent` (below `smoke_refuse_percent`), and a full pool drops the oldest dust first.
+    // The colour of a puff is the ground's colour in `terrain_look.ron` taken `lighten` of the way towards
+    // `pale`. Every terrain type has an entry; `amount` 0 is none (water, bare rock, a bridge
+    // deck: any dust on the deck takes a unit under the body limit of the readability test). The shipped game
+    // has no loose-earth type of its own: the ore field's bare ground gives the full amount, the road (packed
+    // dry earth) less, grass little.
+    dust: (
+        enabled: true,
+        effect: "dust_trail",
+        per_second_at_full: 14.0,
+        full_speed_mps: 8.0,
+        min_speed_mps: 0.8,
+        kick_mps: 0.7,
+        wind_mps: (0.35, 0.15),
+        lift_m: 0.15,
+        radius_m: 0.25,
+        rear_share: 0.45,
+        gauge_share: 0.2,
+        turn_burst: (min_steps_per_tick: 3, per_second: 14.0),
+        max_sources: 96,
+        pool_percent: 40,
+        max_px: 320.0,
+        // The discs of a frame cover at most this many screens of area together; the oldest go first.
+        max_fill_screens: 1.0,
+        cull_margin: 0.3,
+        still_after_s: 0.3,
+        classes: { "tracked": 1.0, "wheeled": 0.9, "hover": 0.4 },
+        // `sf_game --dust-crowd` (a benchmark switch): what a placeholder of the crowd scene counts as.
+        bench_crowd: (class: "tracked", length_m: 4.8),
+        pale: (218, 204, 176),
+        by_terrain: {
+            "grass":  (amount: 0.35, lighten: 0.55, life_s: 1.6, size_m: 1.4),
+            "road":   (amount: 0.70, lighten: 0.85, life_s: 3.6, size_m: 2.2),
+            "water":  (amount: 0.00, lighten: 0.00, life_s: 1.0, size_m: 0.5),
+            "rock":   (amount: 0.00, lighten: 0.00, life_s: 1.0, size_m: 0.5),
+            "ore":    (amount: 1.00, lighten: 0.60, life_s: 2.8, size_m: 2.0),
+            "bridge": (amount: 0.00, lighten: 0.00, life_s: 1.0, size_m: 0.5),
+        },
+    ),
 
     // How a projectile in flight is drawn, by the way it flies: `dots` glowing dots `spacing_m` apart behind
     // its head, and a `trail` of puffs at `trail_per_s` per second.

@@ -23,6 +23,14 @@
 //   extent_step     the map's side in metres is rounded up to a multiple of this (1..64)
 //   blob_factor     opacity factor of the contact blobs under units while the sun shadow is on (0..1)
 //
+// haze (WP11.11k, docs/rules/haze_look.md): the colours of the distance haze in this light, linear RGB in the
+// light of the scene before the grade: `colour` away from the sun, `sun_tint` where the camera looks towards
+// it (0..2 each). The shape of the haze (how far, how thick) is haze_look.ron.
+//
+// bloom (WP11.11l, docs/rules/bloom_look.md): how strong the bloom is in this light: `gain` (0..8) times the
+// glow that is drawn into the bloom target, `strength` (0..2) times the blurred result that is added to
+// the picture. The shape of the bloom (levels, scatter, shares) is bloom_look.ron.
+//
 // `neutral` is today's light before the hemisphere (the renderer's default, pinned by a test).
 // A mission names its preset with `light: Some("...")` in its file; without one `active` is used.
 (
@@ -49,6 +57,8 @@
                 team_value: 1.0,
             ),
             shadow: (strength: 0.6, softness: 1.0),
+            haze: (colour: (0.28, 0.31, 0.36), sun_tint: (0.36, 0.33, 0.28)),
+            bloom: (strength: 0.8, gain: 2.5),
         ),
         (
             name: "day",
@@ -62,6 +72,8 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.6, softness: 1.0),
+            haze: (colour: (0.30, 0.34, 0.40), sun_tint: (0.38, 0.35, 0.30)),
+            bloom: (strength: 0.8, gain: 2.5),
         ),
         (
             name: "overcast",
@@ -75,6 +87,8 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.35, softness: 3.0),
+            haze: (colour: (0.30, 0.31, 0.33), sun_tint: (0.32, 0.32, 0.32)),
+            bloom: (strength: 0.6, gain: 2.5),
         ),
         (
             name: "dusk",
@@ -88,6 +102,8 @@
                 team_value: 0.95,
             ),
             shadow: (strength: 0.6, softness: 1.5),
+            haze: (colour: (0.32, 0.24, 0.20), sun_tint: (0.40, 0.24, 0.14)),
+            bloom: (strength: 1.0, gain: 3.0),
         ),
     ],
 )

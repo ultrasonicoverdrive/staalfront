@@ -55,6 +55,16 @@ impl LightState {
         Lighting::from_params(self.params())
     }
 
+    /// The colours of the distance haze in the light in force (WP11.11k).
+    pub fn haze_colours(&self) -> sf_data::light_look::HazeColours {
+        self.preset().haze
+    }
+
+    /// The strength and gain of the bloom in the light in force (WP11.11l).
+    pub fn bloom_light(&self) -> sf_data::light_look::BloomLight {
+        self.preset().bloom
+    }
+
     /// The sun shadow of the light in force with the file's map settings (WP11.11c).
     pub fn sun_shadow(&self) -> sf_render::sun_shadow::SunShadow {
         sf_render::sun_shadow::SunShadow::from_params(&self.preset().shadow, &self.look.shadow_map)

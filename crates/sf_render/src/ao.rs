@@ -7,7 +7,7 @@
 //!    depth's neighbours, `R8Unorm`,
 //! 3. `fs_blur_x`, `fs_blur_y`: a depth-aware blur in two halves,
 //! 4. the composite pass ([`crate::composite`]): at full size over the resolved HDR target, blended as
-//!    `dst * a`; this is the pass the distance haze (WP11.11k) will ride on.
+//!    `dst * a`; the distance haze (WP11.11k, [`crate::haze`]) rides on this pass.
 //!
 //! The numbers are `assets/config/ao_look.ron` ([`sf_data::ao_look`]). The radius is in world metres, so on the
 //! screen it follows the zoom; where it is only a few pixels across the darkening fades out and, when no pixel
@@ -337,6 +337,7 @@ pub struct AoGpu {
 impl AoGpu {
     /// The occlusion for a screen of `size` whose scene was drawn with `multisampled` depth, reading `depth`.
     /// An invalid shader or pipeline comes back as the reason.
+    /// `haze` is what the composite reads of the haze (WP11.11k, WP11.11k-2).
     pub fn new(
         device: &wgpu::Device,
         hdr_format: wgpu::TextureFormat,
@@ -344,9 +345,10 @@ impl AoGpu {
         multisampled: bool,
         depth: &wgpu::TextureView,
         look: &AoLook,
+        haze: &crate::haze::HazeBindings,
     ) -> Result<AoGpu, String> {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let built = Self::build(device, hdr_format, size, multisampled, depth, look);
+        let built = Self::build(device, hdr_format, size, multisampled, depth, look, haze);
         match pollster::block_on(scope.pop()) {
             Some(e) => Err(e.to_string()),
             None => Ok(built),
@@ -360,6 +362,7 @@ impl AoGpu {
         multisampled: bool,
         depth: &wgpu::TextureView,
         look: &AoLook,
+        haze: &crate::haze::HazeBindings,
     ) -> AoGpu {
         let ao = ao_size(size, look.half_res);
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -440,9 +443,8 @@ impl AoGpu {
                 hdr_format,
                 multisampled,
                 &params,
-                depth,
-                &lin,
-                &ao_a,
+                [depth, &lin, &ao_a],
+                haze,
             ),
             params,
             lin,
@@ -504,14 +506,16 @@ impl AoGpu {
         4
     }
 
-    /// Records the composite pass over `hdr`; with `debug` the occlusion replaces the picture as grey. Returns 1.
+    /// Records the composite pass over `hdr`, with the distance haze when `haze`; with `debug` the occlusion
+    /// replaces the picture as grey. Returns 1.
     pub fn record_composite(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hdr: &wgpu::TextureView,
         debug: bool,
+        haze: bool,
     ) -> u32 {
-        self.composite.record(encoder, hdr, debug);
+        self.composite.record(encoder, hdr, debug, haze);
         1
     }
 

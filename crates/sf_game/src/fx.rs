@@ -25,7 +25,8 @@ use sf_data::units::UnitDefs;
 use sf_math::render_bridge::{METRES_PER_CELL, cells_to_metres, vec2_cells_to_metres};
 use sf_render::Ground;
 use sf_render::effects::{
-    Burst, BurstDef, EffectInstance, EmitView, ParticlePool, ZoomBand, tracer_dots,
+    Burst, BurstDef, EffectInstance, EmitView, GroundDustLimits, ParticlePool, ZoomBand,
+    tracer_dots,
 };
 use sf_render::smoke::SmokeInstance;
 use sf_sim::ProjectileKind;
@@ -34,6 +35,8 @@ use crate::fx_events::{FxEvent, FxKind, NO_SHOOTER};
 use crate::sim_snapshot::SimSnapshot;
 use crate::sim_thread::SimHandle;
 
+mod dust;
+pub use dust::{DustInput, terrain_under};
 mod props;
 
 /// The longest frame time the particles are moved by, seconds (a stall does not fling them across the map).
@@ -163,6 +166,16 @@ pub struct FxCounters {
     pub exhaust_sources_capped: u64,
     /// Exhaust puffs made, in all.
     pub exhaust_puffs: u64,
+    /// Vehicles that threw dust in the last frame (WP11.11p).
+    pub dust_sources: u32,
+    /// Vehicles skipped for being past `dust.max_sources` in a frame, in all.
+    pub dust_sources_capped: u64,
+    /// Dust puffs made, in all.
+    pub dust_puffs: u64,
+    /// Discs of ground dust drawn in the last frame.
+    pub dust_discs: u32,
+    /// Dust puffs not made because the shared pool held more than `dust.pool_percent`, in all.
+    pub dust_refused: u64,
     /// Events not drawn because the cell they happened on is out of the local player's sight (WP8.3).
     /// The audio still gets them (`FxPlayer::shown`): sounds of hidden events are an open question.
     pub hidden: u64,
@@ -194,6 +207,7 @@ struct Tables {
     wreck_smoke: usize,
     exhaust: usize,
     trail: [Vec<usize>; 4],
+    dust: dust::DustTables,
 }
 
 impl Tables {
@@ -230,6 +244,7 @@ impl Tables {
             splash[k] = w.splash_radius.to_fx() != sf_math::Fx::ZERO;
         }
         let t = &effects.tracers;
+        let dust = dust::DustTables::new(&effects, defs)?;
         let trail = [&t.straight, &t.arc, &t.guided, &t.falling].map(|t| resolve(&t.trail));
         Ok(Tables {
             miss: resolve(&effects.miss),
@@ -240,6 +255,7 @@ impl Tables {
             wreck_smoke: index[effects.wreck_smoke.effect.as_str()],
             exhaust: index[effects.exhaust.effect.as_str()],
             trail,
+            dust,
             bursts,
             fire,
             impact,
@@ -319,6 +335,17 @@ pub struct FxPlayer {
     /// puff for ever without it.
     exhaust_tick: Option<u64>,
     exhaust_still_s: f32,
+    /// The same for the dust (WP11.11p).
+    dust_tick: Option<u64>,
+    dust_still_s: f32,
+    /// The benchmark's crowd throws dust too (`--dust-crowd`).
+    dust_crowd: bool,
+    /// The light a level ground gets, for the dust's colour (`DustInput::light`).
+    dust_light: [f32; 3],
+    /// The flat discs of the ground dust of the last frame (`FxPlayer::ground_dust`).
+    ground: Vec<EffectInstance>,
+    /// The vehicles that make dust this frame, before the cap (kept to reuse its room).
+    dust_sources: Vec<dust::DustSource>,
     /// Damage puffs made at an anchor, per entity (index, generation), for the tests (WP11.12p round 4).
     anchor_puffs: BTreeMap<(u32, u32), u64>,
 }
@@ -366,6 +393,12 @@ impl FxPlayer {
             damage_puffs,
             exhaust_tick: None,
             exhaust_still_s: 0.0,
+            dust_tick: None,
+            dust_still_s: 0.0,
+            dust_crowd: false,
+            dust_light: [1.0; 3],
+            ground: Vec::new(),
+            dust_sources: Vec::new(),
             anchor_puffs: BTreeMap::new(),
             tables,
         })
@@ -419,6 +452,22 @@ impl FxPlayer {
     /// Whether the smoke is soft now.
     pub fn soft_smoke(&self) -> bool {
         self.soft.is_some()
+    }
+
+    /// The particles and tracer dots of the last [`frame`](Self::frame) and the index of the first tracer dot (the
+    /// instances before it are particles): what the renderer takes.
+    pub fn instances_and_first_tracer(&self) -> (&[EffectInstance], usize) {
+        let first = self
+            .instances
+            .len()
+            .saturating_sub(self.counters.tracer_dots as usize);
+        (&self.instances, first)
+    }
+
+    /// The flat discs of the ground dust of the last [`frame`](Self::frame) (WP11.11p): what
+    /// `Renderer::set_ground_effects` takes, drawn before the models. Empty with `--dust off`.
+    pub fn ground_dust(&self) -> &[EffectInstance] {
+        &self.ground
     }
 
     /// The soft puffs of the last [`frame`](Self::frame); empty while the smoke is flat.
@@ -536,6 +585,17 @@ impl FxPlayer {
             }
         }
         self.counters.puffs = self.puffs.len() as u32;
+        // The ground dust (WP11.11p): its own list, drawn before the models. Empty while no dust was made.
+        self.pool.emit_ground(
+            &view,
+            GroundDustLimits {
+                max_px: self.tables.effects.dust.max_px,
+                max_fill_screens: self.tables.effects.dust.max_fill_screens,
+            },
+            self.dust_light,
+            &mut self.ground,
+        );
+        self.counters.dust_discs = self.ground.len() as u32;
         let before = self.instances.len();
         self.tracers(snap, ground, band, dt, &view, f.alpha);
         self.counters.tracer_dots = (self.instances.len() - before) as u32;
@@ -2380,6 +2440,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod dust_tests;
 #[cfg(test)]
 mod exhaust_tests;
 #[cfg(test)]

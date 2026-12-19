@@ -9,6 +9,8 @@
 // * Lit: the flipbook's normal is turned into the world (card axes from the camera) and lit by the preset's
 //   sun (wrapped round the dark side, shadowed by the sun shadow map when the look says so), the sky and
 //   ground ambient, and a little sun light through the puff when the camera looks towards the sun.
+// * Hazed (WP11.11k): the colour of a puff goes towards the haze colour by the haze at its middle, the function of
+//   composite.wgsl; a puff over far ground then looks like that ground.
 // * Output is premultiplied alpha (One, OneMinusSrcAlpha).
 //
 // The depth texture is multisampled when the scene is (MSAA 4): this file is used with the token
@@ -62,6 +64,28 @@ struct SmokeParams {
     extra: vec4<f32>,
 };
 
+// Keep in step with `sf_render::haze::HazeParams` and composite.wgsl.
+struct HazeParams {
+    inv_view_proj: mat4x4<f32>,
+    // The eye in the world and the focus distance in metres.
+    eye: vec4<f32>,
+    // The layers: start, reach, max (focus distances), 0.
+    near: vec4<f32>,
+    far: vec4<f32>,
+    // Height falloff (m), height share, sun glow amount, sun glow power.
+    height: vec4<f32>,
+    // The haze colour (linear) and the share of it a pixel with nothing drawn takes.
+    colour: vec4<f32>,
+    // The sun side's colour and 1 when the haze is on this frame.
+    sun_tint: vec4<f32>,
+    // The horizontal unit vector towards the sun (x, z).
+    sun: vec4<f32>,
+    // 1 when the fog map is read, 1 / (cell metres * width), 1 / (cell metres * height).
+    fog: vec4<f32>,
+    // The screen's size in pixels.
+    size: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(0) @binding(1) var sun_shadow_map: texture_depth_2d;
 @group(0) @binding(2) var sun_shadow_sampler: sampler_comparison;
@@ -71,6 +95,42 @@ struct SmokeParams {
 @group(1) @binding(2) var flipbook_sampler: sampler;
 
 @group(2) @binding(0) var scene_depth: DEPTH_TEXTURE_TYPE;
+@group(2) @binding(1) var<uniform> haze: HazeParams;
+@group(2) @binding(2) var fog_map: texture_2d<f32>;
+@group(2) @binding(3) var fog_sampler: sampler;
+
+// The haze between the eye and `world` (before the explored factor): the same function as composite.wgsl and
+// `sf_render::haze::amount`.
+fn haze_amount(world: vec3<f32>) -> f32 {
+    let u = distance(world, haze.eye.xyz) / haze.eye.w;
+    let near = haze.near.z * (1.0 - exp(-max(u - haze.near.x, 0.0) / haze.near.y));
+    let far = haze.far.z * (1.0 - exp(-max(u - haze.far.x, 0.0) / haze.far.y));
+    let along = 1.0 - (1.0 - near) * (1.0 - far);
+    let low = (1.0 - haze.height.y) + haze.height.y * exp(-max(world.y, 0.0) / haze.height.x);
+    return along * low;
+}
+
+// How explored the cell under `world` is: the terrain shader's smoothstep of the red channel, 1 without a fog map.
+fn fog_explored(world: vec3<f32>) -> f32 {
+    if (haze.fog.x < 0.5) {
+        return 1.0;
+    }
+    let seen = textureSampleLevel(fog_map, fog_sampler, world.xz * haze.fog.yz, 0.0).r;
+    return smoothstep(0.0, 1.0, seen);
+}
+
+// The colour of the haze at `world`, seen from the eye, with `amount` of haze there: the sun side's tint
+// where the horizontal view direction and the sun agree.
+fn haze_colour(world: vec3<f32>, amount: f32) -> vec3<f32> {
+    let to = world.xz - haze.eye.xz;
+    let len = length(to);
+    var toward = 0.0;
+    if (len > 1e-6) {
+        toward = max(dot(to / len, haze.sun.xy), 0.0);
+    }
+    let g = clamp(haze.height.z * pow(toward, haze.height.w) * min(amount, 1.0), 0.0, 1.0);
+    return mix(haze.colour.rgb, haze.sun_tint.rgb, g);
+}
 
 // Same function as terrain.wgsl, scene.wgsl and decal.wgsl: keep in step (a test compares the texts).
 fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
@@ -203,6 +263,12 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let light = globals.light_color.rgb * (params.light.x * diffuse * shadow)
         + sky * params.light.y
         + globals.light_color.rgb * (params.light.w * toward * shadow);
-    let colour = in.tint.rgb * light;
+    var colour = in.tint.rgb * light;
+    // The haze (WP11.11k): the puff takes the haze of its middle, as the ground at that distance and height does;
+    // what is behind it was hazed by the composite pass.
+    if (haze.sun_tint.w > 0.5) {
+        let amount = haze_amount(in.centre.xyz) * fog_explored(in.centre.xyz);
+        colour = mix(colour, haze_colour(in.centre.xyz, amount), amount);
+    }
     return vec4<f32>(colour * alpha, alpha);
 }

@@ -418,20 +418,27 @@ pub(crate) fn book_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// The layout of group 2: the scene's depth, multisampled or not.
+/// The layout of group 2: the scene's depth, multisampled or not, then the haze (WP11.11k): its uniform, the
+/// fog map and the map's sampler.
 pub(crate) fn depth_layout(device: &wgpu::Device, multisampled: bool) -> wgpu::BindGroupLayout {
+    let [fog_map, fog_sampler] = crate::haze::fog_entries(2, 3);
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("smoke depth layout"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled,
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled,
+                },
+                count: None,
             },
-            count: None,
-        }],
+            crate::ao::uniform_entry(1),
+            fog_map,
+            fog_sampler,
+        ],
     })
 }
 
@@ -513,19 +520,27 @@ pub(crate) fn book_group(
     }))
 }
 
-/// The bind group of group 2 over the scene's depth view.
+/// The bind group of group 2 over the scene's depth view and the haze's uniform and fog map.
 pub(crate) fn depth_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     depth: &wgpu::TextureView,
+    haze: &wgpu::Buffer,
+    fog: &crate::haze::HazeFog,
 ) -> wgpu::BindGroup {
+    let [params, map, sampler] = crate::haze::haze_resources(haze, fog, (1, 2, 3));
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("smoke depth bind group"),
         layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(depth),
-        }],
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(depth),
+            },
+            params,
+            map,
+            sampler,
+        ],
     })
 }
 

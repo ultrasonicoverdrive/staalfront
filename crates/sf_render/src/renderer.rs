@@ -49,7 +49,7 @@ pub const EFFECT_CAPACITY: u32 = 8192;
 /// 2 and 8 are not offered, so the setting is a switch and the matrix of looks stays small.
 pub const MSAA_SAMPLES: [u32; 2] = [1, 4];
 
-const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Format of the offscreen target (sRGB, so shader output is linear light).
 const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Linear-light clear color (a muted sky blue).
@@ -134,12 +134,29 @@ struct SmokeGpu {
     pipeline: wgpu::RenderPipeline,
 }
 
+/// The haze colours before [`Renderer::set_haze_light`]: those of the `neutral` light preset (a test compares).
+pub const DEFAULT_HAZE_LIGHT: sf_data::light_look::HazeColours = sf_data::light_look::HazeColours {
+    colour: [0.28, 0.31, 0.36],
+    sun_tint: [0.36, 0.33, 0.28],
+};
+
+/// The bloom's strength and gain before [`Renderer::set_bloom_light`]: those of the `neutral` light preset (a test
+/// compares).
+pub const DEFAULT_BLOOM_LIGHT: sf_data::light_look::BloomLight = sf_data::light_look::BloomLight {
+    strength: 0.8,
+    gain: 2.5,
+};
+
 /// A per-frame instance buffer for one mesh kind (grows, never shrinks).
 #[derive(Default)]
 struct DynamicInstances {
     buffer: Option<wgpu::Buffer>,
     capacity: u64,
     count: u32,
+    /// The first `hazed` instances of a model slot are hazed like the ground: they write
+    /// [`crate::haze_mask::STATIC_CLEAR`] into the haze mask, the rest the units' value (WP11.11t: structures
+    /// and objects without a contact shadow, [`Instancer::mesh_hazed`]). 0 for every other buffer.
+    hazed: u32,
 }
 
 /// Draw-call counters of the last rendered frame, for the debug panel.
@@ -211,6 +228,18 @@ pub struct DrawStats {
     /// Passes the ambient occlusion recorded (WP11.11i): depth, occlusion, two blurs and the composite
     /// ([`crate::ao::PASSES`]); 0 while it is off, and past the zoom where it fades out.
     pub ao_passes: u32,
+    /// Passes the distance haze recorded alone (WP11.11k): 1 where the haze is on and the occlusion's passes are
+    /// not recorded (it is off, or the zoom is past its fade); 0 otherwise (with the occlusion the haze rides on
+    /// its composite pass and adds none).
+    pub haze_passes: u32,
+    /// Passes the bloom recorded (WP11.11l): the emissive pass and every step of its chain
+    /// ([`crate::bloom::BloomGpu::passes`]); 0 while it is off and while no glow source is in the frame.
+    pub bloom_passes: u32,
+    /// Draw calls of the haze's clear islands (WP11.11k-2): 1 while the haze is on and a unit has a contact
+    /// shadow, else 0.
+    pub haze_island_draw_calls: u32,
+    /// Clear islands drawn: one per contact shadow while the haze is on.
+    pub haze_island_instances: u32,
 }
 
 impl DrawStats {
@@ -225,6 +254,7 @@ impl DrawStats {
             + self.sun_shadow_draw_calls
             + self.decal_draw_calls
             + self.smoke_draw_calls
+            + self.haze_island_draw_calls
     }
 }
 
@@ -238,6 +268,8 @@ pub struct Renderer {
     samples: u32,
     /// The multisampled colour target of the scene pass, resolved into the HDR target; `None` at 1.
     msaa_color: Option<wgpu::TextureView>,
+    /// The haze mask (WP11.11k-2): the second colour target of the scene pass, always there.
+    haze_mask: crate::haze_mask::HazeMask,
     depth_view: wgpu::TextureView,
     /// The scene shader in force (the embedded one unless [`Renderer::reload_shader`] replaced it), so
     /// the pipelines can be made again for another sample count.
@@ -301,10 +333,16 @@ pub struct Renderer {
     /// The particles and tracers (WP5.6a): one pipeline, one buffer made once at [`EFFECT_CAPACITY`]
     /// instances, one draw call, drawn after the units and the icons.
     effect_pipeline: wgpu::RenderPipeline,
+    /// The ground dust's pipeline (`vs_ground`, WP11.11p).
+    ground_effect_pipeline: wgpu::RenderPipeline,
     effect_params: wgpu::Buffer,
     effect_bind_group: wgpu::BindGroup,
     effect_buffer: wgpu::Buffer,
     effect_count: u32,
+    /// The ground dust (WP11.11p): flat discs of the effects pipeline in a buffer of their own (made when the
+    /// first dust is set), one draw call after the contact shadows and **before** the models, so a model is
+    /// never under it. Nothing is drawn while it is empty.
+    ground_effects: DynamicInstances,
     /// The contact shadows (WP11.7a): one pipeline, one instance buffer, one draw call, drawn after the
     /// terrain and before the models.
     shadow_pipeline: wgpu::RenderPipeline,
@@ -327,6 +365,30 @@ pub struct Renderer {
     ao_active: bool,
     /// Draw the occlusion alone, as grey, instead of blending it into the picture (tests, debugging).
     ao_debug: bool,
+    /// The distance haze (WP11.11k): `None` until [`Renderer::set_haze`] gives it a look. Its uniform and its copy
+    /// of the fog map are always there (the smoke and the composite bind them); the uniform stays zero, so the
+    /// smoke leaves its colour, while the haze is off.
+    haze: Option<crate::haze::HazeGpu>,
+    haze_look: Option<sf_data::haze_look::HazeLook>,
+    haze_params: wgpu::Buffer,
+    haze_fog: crate::haze::HazeFog,
+    haze_light: sf_data::light_look::HazeColours,
+    /// Whether this frame hazes (a look is in force and the camera has a focus).
+    haze_active: bool,
+    /// The eye-to-focus distance the game gives (`None`: the view axis against the ground decides).
+    focus_m: Option<f32>,
+    /// The bloom (WP11.11l): `None` until [`Renderer::set_bloom`] gives it a look.
+    bloom: Option<crate::bloom::BloomGpu>,
+    bloom_look: Option<sf_data::bloom_look::BloomLook>,
+    bloom_light: sf_data::light_look::BloomLight,
+    /// Whether this frame records the bloom: a look is in force, the light gives it strength and gain, and the
+    /// effect buffer holds a glow instance.
+    bloom_active: bool,
+    /// Glow-class instances in the effect buffer (blend alpha 0 and some light).
+    glow_count: u32,
+    /// The index of the first tracer dot in the effect buffer; the instances before it are particles.
+    first_tracer: u32,
+    effect_layout: wgpu::BindGroupLayout,
     /// The contact shadows as given, scaled by `blob_factor` while the sun shadow is on (reused).
     shadow_scratch: Vec<crate::shadow::ShadowInstance>,
     /// The sun shadow in force (WP11.11c); `None` = off, the renderer's default.
@@ -792,6 +854,14 @@ impl Renderer {
             1,
         )
         .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
+        let ground_effect_pipeline = build_ground_effect_pipeline(
+            device,
+            &effect_pipeline_layout,
+            EFFECT_SHADER,
+            HDR_FORMAT,
+            1,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader effect.wgsl is invalid: {e}"));
         let effect_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("effect instances"),
             size: u64::from(EFFECT_CAPACITY) * std::mem::size_of::<EffectInstance>() as u64,
@@ -815,6 +885,13 @@ impl Renderer {
         .unwrap_or_else(|e| panic!("embedded shader shadow.wgsl is invalid: {e}"));
 
         let decal_layout = crate::decal::atlas_layout(device);
+        let haze_params = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("haze params"),
+            size: std::mem::size_of::<crate::haze::HazeParams>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let haze_fog = crate::haze::HazeFog::new(device, (1, 1));
         let smoke_book_layout = crate::smoke::book_layout(device);
 
         let meshes = MeshKind::ALL
@@ -833,6 +910,7 @@ impl Renderer {
         let (instances, draws) = upload_scene(device, &test_scene());
         let depth_view = depth_texture(device, size.0, size.1, 1);
         let post = PostPass::new(device, format, size);
+        let haze_mask = crate::haze_mask::HazeMask::new(device, size, 1);
 
         Self {
             gpu,
@@ -841,6 +919,7 @@ impl Renderer {
             size,
             samples: 1,
             msaa_color: None,
+            haze_mask,
             depth_view,
             scene_wgsl: EMBEDDED_SHADER.to_string(),
             effect_pipeline_layout,
@@ -884,10 +963,12 @@ impl Renderer {
             icon_sizes: IconConfig::default().params(1.0),
             icons: DynamicInstances::default(),
             effect_pipeline,
+            ground_effect_pipeline,
             effect_params,
             effect_bind_group,
             effect_buffer,
             effect_count: 0,
+            ground_effects: DynamicInstances::default(),
             shadow_pipeline,
             shadows: DynamicInstances::default(),
             decal: None,
@@ -899,6 +980,20 @@ impl Renderer {
             ao: None,
             ao_active: false,
             ao_debug: false,
+            haze: None,
+            haze_look: None,
+            haze_params,
+            haze_fog,
+            haze_light: DEFAULT_HAZE_LIGHT,
+            haze_active: false,
+            focus_m: None,
+            bloom: None,
+            bloom_look: None,
+            bloom_light: DEFAULT_BLOOM_LIGHT,
+            bloom_active: false,
+            glow_count: 0,
+            first_tracer: 0,
+            effect_layout,
             shadow_scratch: Vec::new(),
             sun: None,
             sun_gpu: None,
@@ -1054,6 +1149,8 @@ impl Renderer {
             })
             .collect();
         self.post.upload(&self.gpu.queue, &texels);
+        // A picture is graded as it is: no bloom is added to it (WP11.11l).
+        self.post.set_bloom_strength(0.0);
         self.post
             .write_uniform(&self.gpu.queue, &self.grade, self.grade_seed);
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1150,9 +1247,12 @@ impl Renderer {
         }
         self.depth_view = depth_texture(&self.gpu.device, width, height, self.samples);
         self.msaa_color = msaa_color_texture(&self.gpu.device, width, height, self.samples);
+        self.haze_mask = crate::haze_mask::HazeMask::new(&self.gpu.device, self.size, self.samples);
         self.post.resize(&self.gpu.device, (width, height));
         self.rebuild_smoke_depth();
         self.rebuild_ao();
+        self.rebuild_haze();
+        self.rebuild_bloom();
     }
 
     /// Replace the scene's shader. On a compile or pipeline error the old
@@ -1232,6 +1332,7 @@ impl Renderer {
         let (width, height) = self.size;
         self.depth_view = depth_texture(device, width, height, samples);
         self.msaa_color = msaa_color_texture(device, width, height, samples);
+        self.haze_mask = crate::haze_mask::HazeMask::new(device, self.size, samples);
         let rebuilt = (|| -> Result<_, String> {
             Ok((
                 build_pipeline(
@@ -1251,6 +1352,13 @@ impl Renderer {
                     samples,
                 )?,
                 build_effect_pipeline(
+                    device,
+                    &self.effect_pipeline_layout,
+                    EFFECT_SHADER,
+                    HDR_FORMAT,
+                    samples,
+                )?,
+                build_ground_effect_pipeline(
                     device,
                     &self.effect_pipeline_layout,
                     EFFECT_SHADER,
@@ -1283,7 +1391,8 @@ impl Renderer {
             ))
         })();
         match rebuilt {
-            Ok((pipeline, skinned, effect, shadow, cutout, gear)) => {
+            Ok((pipeline, skinned, effect, ground_effect, shadow, cutout, gear)) => {
+                self.ground_effect_pipeline = ground_effect;
                 self.pipeline = pipeline;
                 self.skinned_pipeline = skinned;
                 self.cutout_pipeline = cutout;
@@ -1302,6 +1411,8 @@ impl Renderer {
         self.rebuild_decal_pipeline();
         self.rebuild_smoke_depth();
         self.rebuild_ao();
+        self.rebuild_haze();
+        self.rebuild_bloom();
         samples
     }
 
@@ -1322,9 +1433,142 @@ impl Renderer {
             self.samples > 1,
             &self.depth_view,
             &look,
+            &self.haze_bindings(),
         )?;
         self.ao = Some(ao);
         Ok(())
+    }
+
+    /// Turn the distance haze on with this look, or off with `None` or a look with `enabled: false`
+    /// (WP11.11k, `docs/rules/haze_look.md`). Off is the default: every picture is then the one from before
+    /// WP11.11k, bit for bit. A look the GPU cannot take is refused with the reason and leaves the old one in
+    /// place. The colours come from [`Renderer::set_haze_light`], the focus from [`Renderer::set_focus_distance`].
+    pub fn set_haze(&mut self, look: Option<sf_data::haze_look::HazeLook>) -> Result<(), String> {
+        let Some(look) = look.filter(|l| l.enabled) else {
+            self.haze = None;
+            self.haze_look = None;
+            self.haze_active = false;
+            // The smoke keys on the uniform: a zeroed one leaves its colour, as before the haze was ever on.
+            self.gpu.queue.write_buffer(
+                &self.haze_params,
+                0,
+                bytemuck::bytes_of(&crate::haze::HazeParams::default()),
+            );
+            return Ok(());
+        };
+        let haze = crate::haze::HazeGpu::new(
+            &self.gpu.device,
+            HDR_FORMAT,
+            self.samples,
+            &self.haze_bindings(),
+            &self.depth_view,
+            &look,
+            &self.shadow_layout,
+        )?;
+        self.haze = Some(haze);
+        self.haze_look = Some(look);
+        Ok(())
+    }
+
+    /// What the composite passes read of the haze besides the depth.
+    fn haze_bindings(&self) -> crate::haze::HazeBindings<'_> {
+        crate::haze::HazeBindings {
+            params: &self.haze_params,
+            fog: &self.haze_fog,
+            mask: self.haze_mask.resolved(),
+        }
+    }
+
+    /// Video memory of the haze mask in bytes (WP11.11k-2; always there, the second target of the scene pass).
+    pub fn haze_mask_vram_bytes(&self) -> u64 {
+        self.haze_mask.vram_bytes()
+    }
+
+    /// The look of the haze in force, `None` while it is off.
+    pub fn haze_look(&self) -> Option<&sf_data::haze_look::HazeLook> {
+        self.haze_look.as_ref()
+    }
+
+    /// The colours of the haze in the light now in force (the preset's `haze` of `light_look.ron`).
+    pub fn set_haze_light(&mut self, colours: sf_data::light_look::HazeColours) {
+        self.haze_light = colours;
+    }
+
+    /// The distance from the eye to the point the camera looks at, in metres: the unit the haze is measured in.
+    /// Without one (`None`, the default) the point where the view axis meets the middle of the map's heights is
+    /// used.
+    pub fn set_focus_distance(&mut self, metres: Option<f32>) {
+        self.focus_m = metres.filter(|m| m.is_finite() && *m > 0.0);
+    }
+
+    /// Turn the bloom on with this look, or off with `None` or a look with `enabled: false` (WP11.11l,
+    /// `docs/rules/bloom_look.md`). Off is the default: every picture is then the one from before WP11.11l, bit for
+    /// bit, and no target is made. A look the GPU cannot take is refused with the reason and leaves the old one in
+    /// place. The strength and the gain come from [`Renderer::set_bloom_light`].
+    pub fn set_bloom(
+        &mut self,
+        look: Option<sf_data::bloom_look::BloomLook>,
+    ) -> Result<(), String> {
+        let Some(look) = look.filter(|l| l.enabled) else {
+            self.bloom = None;
+            self.bloom_look = None;
+            self.bloom_active = false;
+            self.post.set_bloom(&self.gpu.device, None, 0.0);
+            return Ok(());
+        };
+        let bloom = crate::bloom::BloomGpu::new(
+            &self.gpu.device,
+            self.size,
+            self.samples > 1,
+            &self.depth_view,
+            [&self.globals_layout, &self.effect_layout],
+            &look,
+        )?;
+        self.post
+            .set_bloom(&self.gpu.device, Some(bloom.result()), 0.0);
+        self.bloom = Some(bloom);
+        self.bloom_look = Some(look);
+        Ok(())
+    }
+
+    /// The look of the bloom in force, `None` while it is off.
+    pub fn bloom_look(&self) -> Option<&sf_data::bloom_look::BloomLook> {
+        self.bloom_look.as_ref()
+    }
+
+    /// The strength and gain of the bloom in the light now in force (the preset's `bloom` of `light_look.ron`).
+    pub fn set_bloom_light(&mut self, light: sf_data::light_look::BloomLight) {
+        self.bloom_light = light;
+    }
+
+    /// Video memory of the bloom's targets in bytes (0 while it is off).
+    pub fn bloom_vram_bytes(&self) -> u64 {
+        self.bloom.as_ref().map_or(0, |b| b.vram_bytes())
+    }
+
+    /// The bloom's targets, for the tests that read them back (`None` while it is off).
+    pub fn bloom_gpu(&self) -> Option<&crate::bloom::BloomGpu> {
+        self.bloom.as_ref()
+    }
+
+    /// Made again with the depth texture (a resize, a new sample count).
+    fn rebuild_bloom(&mut self) {
+        let Some(look) = self.bloom_look else {
+            return;
+        };
+        if let Err(e) = self.set_bloom(Some(look)) {
+            panic!("embedded shader bloom.wgsl or effect.wgsl (emissive) is invalid: {e}");
+        }
+    }
+
+    /// Made again with the depth texture (a resize, a new sample count) and the fog map.
+    fn rebuild_haze(&mut self) {
+        let Some(look) = self.haze_look else {
+            return;
+        };
+        if let Err(e) = self.set_haze(Some(look)) {
+            panic!("embedded shader composite.wgsl (haze) is invalid: {e}");
+        }
     }
 
     /// The look of the occlusion in force, `None` while it is off.
@@ -1653,7 +1897,7 @@ impl Renderer {
     /// [`Renderer::set_model_meshes`]. An id that is not in the table is
     /// ignored.
     pub fn set_mesh_instances(&mut self, mesh: MeshId, instances: &[Instance]) {
-        self.fill_mesh_instances(mesh, instances);
+        self.fill_mesh_instances(mesh, instances, 0);
         // A skinned mesh's instances start in the rest pose until
         // [`Renderer::set_mesh_animation`] gives them their clips.
         if self
@@ -1666,7 +1910,8 @@ impl Renderer {
     }
 
     /// The instance buffer of one mesh, without touching its animation buffer.
-    fn fill_mesh_instances(&mut self, mesh: MeshId, instances: &[Instance]) {
+    /// The instances of one model slot; the first `hazed` of them are hazed like the ground (WP11.11t).
+    fn fill_mesh_instances(&mut self, mesh: MeshId, instances: &[Instance], hazed: u32) {
         if let Some(slot) = self.dynamic.get_mut(mesh.index()) {
             fill_instances(
                 &self.gpu,
@@ -1675,6 +1920,7 @@ impl Renderer {
                 "unit instances",
                 instances,
             );
+            slot.hazed = hazed.min(slot.count);
         }
     }
 
@@ -1801,8 +2047,24 @@ impl Renderer {
     /// taken; the rest are cut off and the number cut is returned (the game keeps its budget under it, so it
     /// is zero). Allocates nothing.
     pub fn set_effects(&mut self, instances: &[EffectInstance]) -> usize {
+        self.set_effects_with_tracers(instances, instances.len())
+    }
+
+    /// [`Renderer::set_effects`] where the instances from index `first_tracer` on are tracer dots (the bloom gives
+    /// them their own share, `bloom_look.ron`); the ones before are particles.
+    pub fn set_effects_with_tracers(
+        &mut self,
+        instances: &[EffectInstance],
+        first_tracer: usize,
+    ) -> usize {
         let taken = instances.len().min(EFFECT_CAPACITY as usize);
         self.effect_count = taken as u32;
+        self.first_tracer = first_tracer.min(taken) as u32;
+        // Glow class: blend alpha 0 and some light (what `vs_emissive` lets into the bloom).
+        self.glow_count = instances[..taken]
+            .iter()
+            .filter(|i| i.color[3] == 0.0 && i.color[..3].iter().any(|c| *c > 0.0))
+            .count() as u32;
         if taken > 0 {
             self.gpu.queue.write_buffer(
                 &self.effect_buffer,
@@ -1813,6 +2075,25 @@ impl Renderer {
         instances.len() - taken
     }
 
+    /// Replace the frame's ground dust (WP11.11p, `docs/rules/dust.md`): smoke-class discs (blend alpha above 0)
+    /// lying flat on the ground, `position_size[3]` their diameter in metres ([`crate::ParticlePool::emit_ground`]),
+    /// drawn with the effects shader's `vs_ground` in one call after the terrain, the decals and the contact shadows and
+    /// before every model, which therefore covers the dust where it stands: a unit or a structure is never
+    /// under it. They write no depth and leave the haze mask alone, like every effect, and never enter the
+    /// bloom (they are not in the buffer its emissive draw reads). At most [`EFFECT_CAPACITY`] are taken; the
+    /// number cut is returned. An empty slice draws nothing: the picture is the one without dust.
+    pub fn set_ground_effects(&mut self, instances: &[EffectInstance]) -> usize {
+        let taken = instances.len().min(EFFECT_CAPACITY as usize);
+        fill_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.ground_effects,
+            "ground effect instances",
+            &instances[..taken],
+        );
+        instances.len() - taken
+    }
+
     /// Upload everything the instancer built for the frame: the extra model
     /// meshes if the model set changed, every instance list (one draw call
     /// each) and the icons.
@@ -1820,7 +2101,9 @@ impl Renderer {
         self.sync_models(units);
         for id in 0..units.models().mesh_count() {
             let id = MeshId(id as u16);
-            self.fill_mesh_instances(id, units.mesh_instances(id));
+            // Structures and objects without a contact shadow come first in their list and are hazed
+            // (WP11.11t, owner decision of 18-12-2026: buildings are hazed).
+            self.fill_mesh_instances(id, units.mesh_instances(id), units.mesh_hazed(id));
             // A skinned mesh has a clip and a time per instance (WP11.7e-2), set in one fill with
             // its instances; a rigid one has none.
             if units.any_skinned()
@@ -1944,7 +2227,13 @@ impl Renderer {
         )?;
         let multisampled = self.samples > 1;
         let depth_layout = crate::smoke::depth_layout(device, multisampled);
-        let depth_group = crate::smoke::depth_group(device, &depth_layout, &self.depth_view);
+        let depth_group = crate::smoke::depth_group(
+            device,
+            &depth_layout,
+            &self.depth_view,
+            &self.haze_params,
+            &self.haze_fog,
+        );
         let pipeline = self.smoke_pipeline(&depth_layout, multisampled)?;
         self.smoke = Some(SmokeGpu {
             look: look.clone(),
@@ -1993,7 +2282,13 @@ impl Renderer {
         let pipeline = self
             .smoke_pipeline(&depth_layout, multisampled)
             .unwrap_or_else(|e| panic!("embedded shader smoke.wgsl is invalid: {e}"));
-        let depth_group = crate::smoke::depth_group(device, &depth_layout, &self.depth_view);
+        let depth_group = crate::smoke::depth_group(
+            device,
+            &depth_layout,
+            &self.depth_view,
+            &self.haze_params,
+            &self.haze_fog,
+        );
         if let Some(s) = &mut self.smoke {
             s.depth_layout = depth_layout;
             s.depth_group = depth_group;
@@ -2226,10 +2521,15 @@ impl Renderer {
         texels: &[u8],
         shading: crate::terrain_gpu::FogShading,
     ) -> bool {
-        match &mut self.terrain {
+        let taken = match &mut self.terrain {
             Some(t) => t.set_fog(&self.gpu.queue, size, texels, shading),
             None => false,
+        };
+        // The haze reads its own copy of the explored map (WP11.11k).
+        if taken && size == self.haze_fog.size() {
+            self.haze_fog.write(&self.gpu.queue, texels);
         }
+        taken
     }
 
     /// Takes the fog of war off the terrain: it is drawn as it was before WP8.3 (a world without
@@ -2238,6 +2538,7 @@ impl Renderer {
         if let Some(t) = &mut self.terrain {
             t.clear_fog(&self.gpu.queue);
         }
+        self.haze_fog.clear();
     }
 
     /// Whether the terrain shows the fog of war now.
@@ -2368,6 +2669,11 @@ impl Renderer {
         }
         self.ground_range = ground_range(map);
         self.rebuild_decal_pipeline();
+        // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
+        self.haze_fog = crate::haze::HazeFog::new(&self.gpu.device, map.size_in_cells());
+        self.rebuild_smoke_depth();
+        self.rebuild_ao();
+        self.rebuild_haze();
     }
 
     /// The level of detail settings in use (`None` without terrain).
@@ -2406,6 +2712,7 @@ impl Renderer {
     /// Remove the terrain.
     pub fn clear_terrain(&mut self) {
         self.terrain = None;
+        self.haze_fog.clear();
     }
 
     /// Number of terrain chunks (0 without terrain); the visible ones are
@@ -2474,6 +2781,20 @@ impl Renderer {
         self.gpu
             .queue
             .write_buffer(&self.icon_params, 0, bytemuck::bytes_of(&icon));
+        // The bloom (WP11.11l): recorded while a glow source is in the effect buffer; without one the grade pass
+        // adds nothing (strength 0) and reads nothing of it.
+        self.bloom_active = self.bloom.is_some()
+            && self.glow_count > 0
+            && self.bloom_light.strength > 0.0
+            && self.bloom_light.gain > 0.0;
+        if let (true, Some(bloom)) = (self.bloom_active, &self.bloom) {
+            bloom.write_params(&self.gpu.queue, &self.bloom_light);
+        }
+        self.post.set_bloom_strength(if self.bloom_active {
+            self.bloom_light.strength
+        } else {
+            0.0
+        });
         // The grade pass: the look's per-pixel numbers and this frame's grain seed.
         self.post
             .write_uniform(&self.gpu.queue, &self.grade, self.grade_seed);
@@ -2503,6 +2824,28 @@ impl Renderer {
         if let (true, Some(ao)) = (self.ao_active, &self.ao) {
             ao.write_params(&self.gpu.queue, view_proj);
         }
+        // The distance haze (WP11.11k): its uniform is this frame's camera, the light's colours and the focus.
+        // Written while a look is in force only: until then the buffer is zero and the smoke keeps its colour.
+        self.haze_active = false;
+        if let Some(look) = &self.haze_look {
+            let focus = self.focus_m.or_else(|| {
+                let (lo, hi) = self.ground_range;
+                crate::haze::focus_from_ground(view_proj, (lo + hi) * 0.5)
+            });
+            let params = crate::haze::HazeParams::new(
+                view_proj,
+                look,
+                &self.haze_light,
+                self.lighting.direction,
+                focus,
+                self.haze_fog.vector(),
+                self.size,
+            );
+            self.gpu
+                .queue
+                .write_buffer(&self.haze_params, 0, bytemuck::bytes_of(&params));
+            self.haze_active = focus.is_some();
+        }
         if let Some(t) = &mut self.terrain {
             let view = LodView::from_view_proj(view_proj, self.size.1 as f32);
             let frustum = Frustum::from_view_proj(view_proj);
@@ -2525,26 +2868,46 @@ impl Renderer {
         mark(encoder, 1);
         let mut pass = CountedPass::new(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: self.msaa_color.as_ref().unwrap_or(self.post.hdr_view()),
-                depth_slice: None,
-                resolve_target: self.msaa_color.as_ref().map(|_| self.post.hdr_view()),
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(self.background),
-                    // Multisampled: only the resolve is kept.
-                    store: if self.msaa_color.is_some() {
-                        wgpu::StoreOp::Discard
-                    } else {
-                        wgpu::StoreOp::Store
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: self.msaa_color.as_ref().unwrap_or(self.post.hdr_view()),
+                    depth_slice: None,
+                    resolve_target: self.msaa_color.as_ref().map(|_| self.post.hdr_view()),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.background),
+                        // Multisampled: only the resolve is kept.
+                        store: if self.msaa_color.is_some() {
+                            wgpu::StoreOp::Discard
+                        } else {
+                            wgpu::StoreOp::Store
+                        },
                     },
-                },
-            })],
+                }),
+                // The haze mask (WP11.11k-2): cleared to 0 (hazed); resolved and kept only while the haze is on.
+                Some(wgpu::RenderPassColorAttachment {
+                    view: self.haze_mask.target(),
+                    depth_slice: None,
+                    resolve_target: self.haze_mask.resolve().filter(|_| self.haze_active),
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: if self.haze_active && self.haze_mask.resolve().is_none() {
+                            wgpu::StoreOp::Store
+                        } else {
+                            wgpu::StoreOp::Discard
+                        },
+                    },
+                }),
+            ],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: &self.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(1.0),
                     // The soft smoke and the ambient occlusion read it after the pass; otherwise it is not kept.
-                    store: if self.smoke_drawn() || self.ao_active {
+                    store: if self.smoke_drawn()
+                        || self.ao_active
+                        || self.haze_active
+                        || self.bloom_active
+                    {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -2601,7 +2964,24 @@ impl Renderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw(DrawGroup::Shadows, 0..6, 0..self.shadows.count);
+            // The clear islands of the haze (WP11.11k-2): one quad per contact shadow, one instanced call, into
+            // the haze mask only. Only while the haze is on.
+            if let (true, Some(haze)) = (self.haze_active, &self.haze) {
+                pass.set_pipeline(haze.island_pipeline());
+                pass.draw(DrawGroup::HazeIslands, 0..6, 0..self.shadows.count);
+            }
         }
+        // The ground dust (WP11.11p): after everything that lies on the ground, before every model.
+        if let (Some(buffer), true) = (&self.ground_effects.buffer, self.ground_effects.count > 0) {
+            pass.set_pipeline(&self.ground_effect_pipeline);
+            pass.set_bind_group(0, &self.bind_group);
+            pass.set_bind_group(1, &self.effect_bind_group);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw(DrawGroup::Effects, 0..6, 0..self.ground_effects.count);
+        }
+        // The static meshes are hazed like the ground: they write 0 into the haze mask (WP11.11k-2).
+        pass.set_blend_constant(crate::haze_mask::STATIC_CLEAR);
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group);
         // Group 1 is the material (WP11.7b): rebound only when the next mesh has another one, so a
@@ -2629,7 +3009,11 @@ impl Renderer {
                 pass.draw(DrawGroup::Scene, 0..mesh.index_count, range.clone());
             }
         }
-        // Units: one buffer and one draw call per mesh kind.
+        // Units: one buffer and one draw call per mesh kind. They (and the skinned and gear units) write
+        // `1 - units.share` into the haze mask (WP11.11k-2); the structures and shadowless objects at the head of
+        // a list (`hazed`) write 0, like the ground (WP11.11t): one more draw call for a list that has both.
+        let unit_clear = crate::haze_mask::unit_clear(self.haze_look.as_ref());
+        pass.set_blend_constant(unit_clear);
         for (index, slot) in self.dynamic.iter().enumerate() {
             let (Some(buffer), true) = (&slot.buffer, slot.count > 0) else {
                 continue;
@@ -2658,7 +3042,13 @@ impl Renderer {
                     .slice(..),
             );
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw(DrawGroup::Units, 0..mesh.index_count, 0..slot.count);
+            draw_hazed_first(
+                &mut pass,
+                DrawGroup::Units,
+                mesh.index_count,
+                slot,
+                unit_clear,
+            );
         }
         // Skinned units (WP11.7e-1): their own pipeline, still one draw call per mesh.
         let mut skinned_bound = false;
@@ -2697,7 +3087,13 @@ impl Renderer {
             pass.set_vertex_buffer(3, skin.slice(..));
             pass.set_vertex_buffer(4, anim.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw(DrawGroup::Skinned, 0..mesh.index_count, 0..slot.count);
+            draw_hazed_first(
+                &mut pass,
+                DrawGroup::Skinned,
+                mesh.index_count,
+                slot,
+                unit_clear,
+            );
         }
         // Running gear (WP11.11o): its own pipeline (the vertex stage moves the wheels, shoes and band by the
         // instance's phases), one draw call per mesh, the rigid state otherwise.
@@ -2734,7 +3130,13 @@ impl Renderer {
             );
             pass.set_vertex_buffer(3, gear.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw(DrawGroup::Units, 0..mesh.index_count, 0..slot.count);
+            draw_hazed_first(
+                &mut pass,
+                DrawGroup::Units,
+                mesh.index_count,
+                slot,
+                unit_clear,
+            );
         }
         // Cutout foliage (WP11.11g): its own pipeline (alpha test, both faces, wind), one draw call per
         // mesh. Depth-tested and depth-writing like the rest, so no sorting.
@@ -2794,7 +3196,19 @@ impl Renderer {
         mark(encoder, 4);
         if let (true, Some(ao)) = (self.ao_active, &self.ao) {
             stats.ao_passes += ao.record(encoder);
-            stats.ao_passes += ao.record_composite(encoder, self.post.hdr_view(), self.ao_debug);
+            mark(encoder, 6);
+            stats.ao_passes += ao.record_composite(
+                encoder,
+                self.post.hdr_view(),
+                self.ao_debug,
+                self.haze_active,
+            );
+        } else if let (true, Some(haze)) = (self.haze_active, &self.haze) {
+            // Past the occlusion's fade zoom (or without it): the haze alone, no occlusion pass is recorded.
+            mark(encoder, 6);
+            stats.haze_passes += haze.record(encoder, self.post.hdr_view());
+        } else {
+            mark(encoder, 6);
         }
         mark(encoder, 5);
         // Soft smoke (WP11.11f): its own pass over the resolved HDR target, reading the scene's depth, one
@@ -2830,6 +3244,30 @@ impl Renderer {
             stats.smoke_draw_calls += drawn.smoke_draw_calls;
             stats.smoke_instances += drawn.smoke_instances;
         }
+        // Bloom (WP11.11l): the glow of the effect buffer into its own target, blurred; the grade pass adds it.
+        // Its two stamps are always written, together when it is not recorded; the scene pass's time takes it out.
+        mark(encoder, 7);
+        if let (true, Some(bloom)) = (self.bloom_active, &self.bloom) {
+            let split = self.first_tracer;
+            stats.bloom_passes += bloom.record(
+                encoder,
+                &self.bind_group,
+                &self.effect_bind_group,
+                &[
+                    crate::bloom::EmissiveBatch {
+                        buffer: &self.effect_buffer,
+                        instances: 0..split,
+                        source: crate::bloom::Source::Particles,
+                    },
+                    crate::bloom::EmissiveBatch {
+                        buffer: &self.effect_buffer,
+                        instances: split..self.effect_count,
+                        source: crate::bloom::Source::Tracers,
+                    },
+                ],
+            );
+        }
+        mark(encoder, 8);
         mark(encoder, 2);
         self.post.record(encoder, color);
         mark(encoder, 3);
@@ -3042,6 +3480,8 @@ enum DrawGroup {
     Smoke,
     /// Cutout foliage (WP11.11g): counted as units too.
     Cutout,
+    /// The clear islands of the haze (WP11.11k-2).
+    HazeIslands,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -3063,6 +3503,16 @@ impl<'a> CountedPass<'a> {
 
     fn set_pipeline(&mut self, pipeline: &wgpu::RenderPipeline) {
         self.pass.set_pipeline(pipeline);
+    }
+
+    /// The blend constant, the same in every channel.
+    fn set_blend_constant(&mut self, value: f64) {
+        self.pass.set_blend_constant(wgpu::Color {
+            r: value,
+            g: value,
+            b: value,
+            a: value,
+        });
     }
 
     fn set_bind_group(&mut self, index: u32, group: &wgpu::BindGroup) {
@@ -3134,6 +3584,10 @@ impl<'a> CountedPass<'a> {
             DrawGroup::Smoke => {
                 s.smoke_draw_calls += 1;
                 s.smoke_instances += n;
+            }
+            DrawGroup::HazeIslands => {
+                s.haze_island_draw_calls += 1;
+                s.haze_island_instances += n;
             }
         }
     }
@@ -3424,6 +3878,27 @@ fn reserve_instances(
 }
 
 /// Write `items` into a growing per-frame instance buffer and set its count.
+/// One model slot's draw (WP11.11t): its first `slot.hazed` instances with the blend constant
+/// [`crate::haze_mask::STATIC_CLEAR`] (hazed like the ground), the rest with `unit_clear`, which is the constant
+/// in force before and after. A slot with only one kind is one draw call, as before.
+fn draw_hazed_first(
+    pass: &mut CountedPass<'_>,
+    group: DrawGroup,
+    index_count: u32,
+    slot: &DynamicInstances,
+    unit_clear: f64,
+) {
+    let hazed = slot.hazed.min(slot.count);
+    if hazed > 0 {
+        pass.set_blend_constant(crate::haze_mask::STATIC_CLEAR);
+        pass.draw(group, 0..index_count, 0..hazed);
+        pass.set_blend_constant(unit_clear);
+    }
+    if hazed < slot.count {
+        pass.draw(group, 0..index_count, hazed..slot.count);
+    }
+}
+
 fn fill_instances<T: bytemuck::Pod>(
     gpu: &Gpu,
     allocs: &mut AllocStats,
@@ -3636,11 +4111,14 @@ fn build_cutout_pipeline(
                 "fs_cutout"
             }),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                crate::haze_mask::cutout_target(),
+            ],
         }),
         multiview_mask: None,
         cache: None,
@@ -3763,11 +4241,14 @@ fn build_pipeline_of(
             module: &module,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::REPLACE),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                crate::haze_mask::unit_target(),
+            ],
         }),
         multiview_mask: None,
         cache: None,
@@ -3912,7 +4393,7 @@ fn build_icon_pipeline(
 }
 
 /// An effect instance: world position with the side in pixels, premultiplied colour.
-const EFFECT_ATTRS: [wgpu::VertexAttribute; 2] =
+pub(crate) const EFFECT_ATTRS: [wgpu::VertexAttribute; 2] =
     wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
 
 /// The particle pipeline: instance data only (the quad's corners come from the vertex index), premultiplied
@@ -3925,17 +4406,41 @@ fn build_effect_pipeline(
     format: wgpu::TextureFormat,
     samples: u32,
 ) -> Result<wgpu::RenderPipeline, String> {
+    build_effect_pipeline_from(device, layout, wgsl, format, samples, "vs_main")
+}
+
+/// The pipeline of the ground dust (WP11.11p): the effect pipeline with `vs_ground`, discs lying flat on the
+/// ground in metres; the same targets, blending and depth test.
+fn build_ground_effect_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+    samples: u32,
+) -> Result<wgpu::RenderPipeline, String> {
+    build_effect_pipeline_from(device, layout, wgsl, format, samples, "vs_ground")
+}
+
+fn build_effect_pipeline_from(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+    samples: u32,
+    vertex_entry: &str,
+) -> Result<wgpu::RenderPipeline, String> {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("effect.wgsl"),
-        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+        // The shader also has the bloom's entry points, which read the scene's depth (the token's type).
+        source: wgpu::ShaderSource::Wgsl(crate::ao::shader_source(wgsl, samples > 1).into()),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("effect pipeline"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &module,
-            entry_point: Some("vs_main"),
+            entry_point: Some(vertex_entry),
             compilation_options: Default::default(),
             buffers: &[Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<EffectInstance>() as u64,
@@ -3964,11 +4469,14 @@ fn build_effect_pipeline(
             module: &module,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                crate::haze_mask::untouched_target(),
+            ],
         }),
         multiview_mask: None,
         cache: None,

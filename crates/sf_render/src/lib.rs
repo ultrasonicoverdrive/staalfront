@@ -48,6 +48,7 @@
 
 pub mod anim;
 pub mod ao;
+pub mod bloom;
 pub mod camera;
 pub mod cell_overlay;
 pub mod composite;
@@ -64,6 +65,8 @@ pub mod gpu_timer;
 pub mod grade;
 pub mod grade_gpu;
 pub mod ground;
+pub mod haze;
+pub mod haze_mask;
 pub mod icon_atlas;
 pub mod icons;
 pub mod image;

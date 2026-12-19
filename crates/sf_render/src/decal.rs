@@ -130,6 +130,16 @@ pub fn fade(age_s: f32, lifetime_s: f32, fade_s: f32) -> f32 {
     }
 }
 
+/// WP11.11t: the share of a track piece's or a mark's opacity at the camera's `zoom` (0 nearest, 1 farthest): 1 up
+/// to `far_at - fade_band`, falling linearly to 0 at `far_at`, 0 past it. `far_at` 1 never cuts (the list of before,
+/// bit for bit).
+pub fn zoom_fade(far_at: f32, fade_band: f32, zoom: f32) -> f32 {
+    if far_at >= 1.0 {
+        return 1.0;
+    }
+    ((far_at - zoom) / fade_band).clamp(0.0, 1.0)
+}
+
 /// The size of the scorch mark of a body `body_m` long, or `None` when the body is too small.
 pub fn scorch_size(look: &DecalLook, body_m: f32) -> Option<f32> {
     let s = look.scorch;
@@ -266,6 +276,8 @@ pub struct DecalBook {
     instances: Vec<DecalInstance>,
     counter: u32,
     stats: BookStats,
+    /// The camera's zoom of [`DecalBook::set_zoom`].
+    zoom: f32,
 }
 
 fn kind_slot(kind: DecalKind) -> usize {
@@ -297,6 +309,7 @@ impl DecalBook {
             instances: Vec::new(),
             counter: 0,
             stats: BookStats::default(),
+            zoom: 0.0,
         }
     }
 
@@ -486,6 +499,12 @@ impl DecalBook {
         self.look.tracks.width_m * h as f32 / w as f32
     }
 
+    /// The camera's zoom (0 nearest, 1 farthest) the next [`DecalBook::build`] cuts the tracks and marks at
+    /// (`tracks.far_at`, `marks.far_at`, WP11.11t). 0 until set: nothing is cut.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom;
+    }
+
     /// The live decals at game time `now`: aprons, then tracks, then scorch marks and craters (oldest
     /// first, so a newer one lies over an older one). With `cull`, those outside the view are left out.
     /// Valid until the next call.
@@ -553,8 +572,16 @@ impl DecalBook {
         }
         let track_uv = self.uv[self.by_kind[kind_slot(DecalKind::Track)][0] as usize];
         let t = look.tracks;
-        for s in self.tracks.iter() {
-            let k = fade(((now - s.born) as f32).max(0.0), t.lifetime_s, t.fade_s);
+        let track_zoom = zoom_fade(t.far_at, t.fade_band, self.zoom);
+        let mark_zoom = zoom_fade(look.marks.far_at, look.marks.fade_band, self.zoom);
+        // Past `far_at` the ring is not walked at all.
+        let tracks = if track_zoom > 0.0 {
+            self.tracks.len()
+        } else {
+            0
+        };
+        for s in self.tracks.iter().take(tracks) {
+            let k = track_zoom * fade(((now - s.born) as f32).max(0.0), t.lifetime_s, t.fade_s);
             push(
                 s.pos,
                 s.base_y,
@@ -567,7 +594,8 @@ impl DecalBook {
                 track_uv,
             );
         }
-        for m in self.marks.iter() {
+        let marks = if mark_zoom > 0.0 { self.marks.len() } else { 0 };
+        for m in self.marks.iter().take(marks) {
             let (opacity, lifetime, fade_s) = match m.kind {
                 DecalKind::Crater => (
                     look.crater.opacity,
@@ -580,7 +608,7 @@ impl DecalBook {
                     look.scorch.fade_s,
                 ),
             };
-            let k = fade(((now - m.born) as f32).max(0.0), lifetime, fade_s);
+            let k = mark_zoom * fade(((now - m.born) as f32).max(0.0), lifetime, fade_s);
             push(
                 m.pos,
                 m.base_y,
@@ -756,11 +784,14 @@ pub(crate) fn build_pipeline(
             module: &module,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                crate::haze_mask::untouched_target(),
+            ],
         }),
         multiview_mask: None,
         cache: None,

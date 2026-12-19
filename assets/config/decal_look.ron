@@ -38,11 +38,13 @@
     // kept between `min_m` and `max_m`.
     crater: (min_splash_m: 2.0, size_factor: 0.9, min_m: 1.8, max_m: 6.0, structure_m: 6.0, opacity: 0.95, lifetime_s: 180.0, fade_s: 40.0),
     // Scorch marks and craters share one ring of `capacity` marks: when it is full the oldest is
-    // overwritten.
-    marks: (capacity: 256),
+    // overwritten. WP11.11t: past the zoom `far_at` (0 nearest, 1 farthest; 1 = never) none is drawn, and over the
+    // `fade_band` of zoom before it its opacity falls to nothing (a mark is a pixel or two there and costs a quad).
+    marks: (capacity: 256, far_at: 0.8, fade_band: 0.15),
     // The tracks of vehicles: a segment of `segment_m` for every `segment_m` a vehicle drives, `width_m`
     // across, in one ring of `capacity` segments (the oldest is overwritten when it is full). A segment
     // lives `lifetime_s` and fades over its last `fade_s`. A vehicle that jumps further than `max_gap_m`
-    // between two frames (it was teleported, or came out of the fog) starts a new line.
-    tracks: (capacity: 3072, segment_m: 1.2, width_m: 1.7, opacity: 0.80, lifetime_s: 45.0, fade_s: 20.0, max_gap_m: 6.0),
+    // between two frames (it was teleported, or came out of the fog) starts a new line. WP11.11t: `far_at` and
+    // `fade_band` as for the marks: a track piece is less than a pixel wide well before the farthest zoom.
+    tracks: (capacity: 3072, segment_m: 1.2, width_m: 1.7, opacity: 0.80, lifetime_s: 45.0, fade_s: 20.0, max_gap_m: 6.0, far_at: 0.6, fade_band: 0.15),
 )

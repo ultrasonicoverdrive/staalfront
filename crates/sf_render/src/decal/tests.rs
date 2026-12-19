@@ -696,3 +696,118 @@ fn a_bigger_decal_floats_higher() {
     assert!((y[2] - want(6.0)).abs() < 1e-6, "{y:?}");
     assert!(y[2] > y[1] && y[1] > y[0], "{y:?}");
 }
+
+/// A book with an apron, a track of 4 pieces and a scorch mark and a crater, as `look` gives them.
+fn cut_scene(look: &DecalLook) -> DecalBook {
+    let mut b = book_of(look);
+    b.begin_aprons();
+    b.apron(7, [0.0, 0.0], [6.0, 6.0], &FLAT);
+    for i in 0..5 {
+        b.follow(1, [i as f32 * 1.3, 20.0], 1.0, &FLAT);
+    }
+    b.add_scorch([10.0, 10.0], 3.0, 1.0, &FLAT);
+    b.add_crater([20.0, 10.0], 4.0, 1.0, &FLAT);
+    b
+}
+
+/// WP11.11t (P3): past `tracks.far_at` no track piece is drawn and past `marks.far_at` no mark; the apron stays at
+/// every zoom. Before `far_at - fade_band` nothing changes.
+#[test]
+fn past_far_at_no_track_or_mark_is_drawn_and_the_apron_stays() {
+    let l = look();
+    let (t, m) = (l.tracks, l.marks);
+    assert!(
+        t.far_at < 1.0 && m.far_at < 1.0 && t.far_at < m.far_at,
+        "{t:?} {m:?}"
+    );
+    let mut b = cut_scene(&l);
+    let near = b.build(2.0, None).to_vec();
+    assert_eq!(near.len(), 1 + 4 + 2);
+    let count = |b: &mut DecalBook, zoom: f32| {
+        b.set_zoom(zoom);
+        b.build(2.0, None).len()
+    };
+    assert_eq!(
+        count(&mut b, t.far_at - t.fade_band),
+        7,
+        "all at the band's start"
+    );
+    assert_eq!(
+        count(&mut b, t.far_at + 0.001),
+        1 + 2,
+        "no track past far_at"
+    );
+    assert_eq!(
+        count(&mut b, m.far_at + 0.001),
+        1,
+        "only the apron past both"
+    );
+    assert_eq!(count(&mut b, 1.0), 1);
+    b.set_zoom(1.0);
+    assert_eq!(
+        b.build(2.0, None)[0].centre[3],
+        l.apron.opacity,
+        "the apron keeps its opacity"
+    );
+}
+
+/// In the band before `far_at` the opacity of a track piece and of a mark falls with the zoom, never rising, from
+/// the full one to nothing.
+#[test]
+fn in_the_fade_band_the_opacity_falls_with_the_zoom() {
+    let l = look();
+    let mut b = cut_scene(&l);
+    let mut last = (f32::MAX, f32::MAX);
+    for step in 0..=40 {
+        let zoom = step as f32 / 40.0;
+        b.set_zoom(zoom);
+        let inst = b.build(2.0, None).to_vec();
+        // The apron first, then the tracks, then the marks.
+        let track = inst
+            .get(1)
+            .filter(|_| inst.len() > 3)
+            .map_or(0.0, |i| i.centre[3]);
+        let mark = inst
+            .last()
+            .filter(|_| inst.len() > 1)
+            .map_or(0.0, |i| i.centre[3]);
+        assert!(
+            track <= last.0 && mark <= last.1,
+            "zoom {zoom}: {track} {mark} after {last:?}"
+        );
+        last = (track, mark);
+        if zoom <= l.tracks.far_at - l.tracks.fade_band {
+            assert_eq!(track, l.tracks.opacity, "zoom {zoom}");
+        }
+    }
+    assert_eq!(last, (0.0, 0.0));
+    let mid = l.tracks.far_at - l.tracks.fade_band / 2.0;
+    assert!((zoom_fade(l.tracks.far_at, l.tracks.fade_band, mid) - 0.5).abs() < 1e-5);
+}
+
+/// `far_at: 1` is the instance list of before bit for bit at every zoom.
+#[test]
+fn far_at_one_is_the_old_list_bit_for_bit() {
+    let l = look_with(
+        "far_at: 0.6, fade_band: 0.15",
+        "far_at: 1.0, fade_band: 0.15",
+    );
+    let l = DecalLook {
+        marks: sf_data::decal_look::Marks {
+            far_at: 1.0,
+            ..l.marks
+        },
+        ..l
+    };
+    let mut b = cut_scene(&l);
+    let old = b.build(2.0, None).to_vec();
+    for zoom in [0.0, 0.3, 0.7, 0.95, 1.0] {
+        b.set_zoom(zoom);
+        let now = b.build(2.0, None).to_vec();
+        assert_eq!(
+            bytemuck::cast_slice::<DecalInstance, u8>(&now),
+            bytemuck::cast_slice::<DecalInstance, u8>(&old),
+            "zoom {zoom}"
+        );
+    }
+}

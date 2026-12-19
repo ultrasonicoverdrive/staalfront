@@ -96,12 +96,14 @@ sf_bridge	silo	fast	-	-
 sf_bridge	vision	fast	-	-
 sf_ai	fence	fast	-	-
 sf_render	gpu::ao_gpu	gpu	-	-
+sf_render	gpu::bloom_gpu	gpu	-	-
 sf_render	gpu::bridge_look_pictures	gpu	-	-
 sf_render	gpu::camera_screenshot	gpu	-	-
 sf_render	gpu::concept_views	gpu	-	-
 sf_render	gpu::debug_overlay	gpu	-	-
 sf_render	gpu::decal_gpu	gpu	-	-
 sf_render	cpu::detail_asset	fast	-	-
+sf_render	gpu::dust_cost	gpu	-	-
 sf_render	gpu::foliage_cost	gpu	-	-
 sf_render	gpu::foliage_gpu	gpu	-	-
 sf_render	gpu::gear_gpu	gpu	-	-
@@ -109,6 +111,7 @@ sf_render	cpu::glb_color0	fast	-	-
 sf_render	gpu::glb_screenshot	gpu	-	-
 sf_render	gpu::glb_texture	gpu	-	-
 sf_render	gpu::grade_gpu	gpu	-	-
+sf_render	gpu::haze_gpu	gpu	-	-
 sf_render	gpu::icon_atlas_screenshot	gpu	-	-
 sf_render	icons_screenshot	gpu	timing	-
 sf_render	gpu::instancing_screenshot	gpu	-	-

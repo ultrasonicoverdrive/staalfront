@@ -22,6 +22,7 @@ All numbers are in `assets/config/decal_look.ron` (`sf_data::decal_look`, range-
 | All decals are one draw call (instanced, alpha blended, depth test `LessEqual`, no depth write, depth bias -2 / -1) and change only their own part of the picture; a unit in front covers one. | `the_decals_are_one_call_and_change_only_their_part_of_the_picture`, `a_unit_in_front_covers_the_decal` |
 | Lit like terrain: a scorch mark is darker than the ground it lies on and goes through the same sun and shadow code (`sun_visibility`), fog colour and the explored alpha. | `a_scorch_mark_is_darker_than_the_ground_and_lit_like_it` |
 | MSAA: the pipeline is made again for the sample count (`set_msaa`, a new terrain, a new atlas); 4 then 1 gives the picture of 1 bit for bit. Setting the atlas before or after the terrain gives the same picture. | `decals_are_accepted_at_four_samples_and_four_then_one_is_the_old_picture`, `the_order_of_setting_up_does_not_matter` |
+| WP11.11t (P3): tracks and marks are cut by the camera's zoom (0 nearest, 1 farthest): past `far_at` none is built (the ring is not walked), over the `fade_band` before it the opacity falls linearly to 0, never rising; `far_at` 1 never cuts (the list of before, bit for bit at every zoom). Aprons stay at every zoom. Shipped: tracks `far_at` 0.6, marks 0.8, both bands 0.15; range-checked (`far_at` 0..1, `fade_band` 0.01..1). The game hands the zoom to the book each frame (`DecalBook::set_zoom`); 0 until set, so the GPU tests, the golden and the near-zoom game shots do not move. Mutation: the band ignored (a step at `far_at`) fails `in_the_fade_band_the_opacity_falls_with_the_zoom`. | `past_far_at_no_track_or_mark_is_drawn_and_the_apron_stays`, `in_the_fade_band_the_opacity_falls_with_the_zoom`, `far_at_one_is_the_old_list_bit_for_bit`, `the_shipped_look_is_pinned` (sf_data) |
 | The picture with decals is `tests/golden/decals_256.png`. The 14 older goldens are untouched (they have no decals: the renderer draws none until it is given some). | `the_scene_with_decals_matches_the_golden` |
 | The atlas is the PNG and manifest of `tools/sf_fx_gen` (`decal_atlas`: entries with a kind, a rect, a size in mm and `tile_y` for strips; `flipbooks` is ignored); a manifest that does not fit the picture is refused with the reason; if it is missing or wrong the engine draws a placeholder atlas from the colours of the file (hash pinned) and says why on start. | `the_manifest_of_the_effect_generator_is_read`, `a_manifest_that_does_not_fit_the_picture_is_refused_with_the_reason`, `load_falls_back_to_the_placeholder_and_says_why`, `the_placeholder_atlas_has_every_kind_and_is_the_same_everywhere`, `the_placeholder_strip_wraps_and_its_padding_keeps_a_colour` |
 
@@ -61,6 +62,16 @@ Screenshots (`docs/screenshots/wp11.11e/`, `--fight --vehicle-trial`, placeholde
 at both settings: craters and scorch where the shells fell, two track lines behind the blue tank, none behind the infantry. No
 structure with a footprint of 6 cells or more stands in this scene, so there is no apron in the screenshots; an apron is part of
 the scene of the golden `crates/sf_render/tests/golden/decals_256.png` (not looked at separately in the game).
+
+### WP11.11t: the cut by zoom (18-12-2026)
+
+`sf_game --crowd --units 5000 --bench --seconds 20 --haze off --decals-full` (the flight goes to the middle and strategic zooms), release,
+GTX 1650, two rounds each, no `rustc` running. The parent build (`wp/11.11l-bloom`, before the cut) against this branch: frames that drew
+decals 3137 and 3140 of about 3300 against 2237 and 2238 of about 3400, **mean instances a frame 887 and 873 against 44 and 41** (up to
+3072 against 782 and 799). The scene pass mean is the same (0.963, 0.964 against 0.971, 0.960 ms): at the far zooms the pieces are a
+pixel or less and cost little fill, so what the cut saves is the instance upload and the vertex work, not measurable in the scene pass
+on this machine. (The two builds differ by more than the cut: this branch carries the haze mask and the dust; the decal numbers are
+the book's own counts.)
 
 ## Gaps
 

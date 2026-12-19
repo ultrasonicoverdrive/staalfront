@@ -249,8 +249,21 @@ fn vs_main(in: VertexIn) -> VertexOut {
     return out;
 }
 
+// What the scene's fragment stages write (WP11.11k-2): the colour, and the haze mask (`sf_render::haze_mask`):
+// 1 = keep clear of the haze. The rigid, skinned and gear pipelines blend the mask by the blend constant (0 for
+// the static meshes, `1 - units.share` of haze_look.ron for the units); the cutout foliage writes 0.
+struct SceneOut {
+    @location(0) colour: vec4<f32>,
+    @location(1) clear: f32,
+};
+
 @fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+fn fs_main(in: VertexOut) -> SceneOut {
+    return SceneOut(scene_colour(in), 1.0);
+}
+
+// The colour of `fs_main`.
+fn scene_colour(in: VertexOut) -> vec4<f32> {
     // Sampled before the discard below, in uniform control flow (implicit
     // derivatives for the mip level).
     let sample = textureSample(base_color, base_sampler, in.uv);
@@ -568,19 +581,19 @@ fn cutout_colour(in: CutoutOut, sample: vec4<f32>, front: bool) -> vec4<f32> {
 }
 
 @fragment
-fn fs_cutout(in: CutoutOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_cutout(in: CutoutOut, @builtin(front_facing) front: bool) -> SceneOut {
     let sample = textureSample(base_color, base_sampler, in.uv);
     if (sample.a < in.cutoff) {
         discard;
     }
-    return cutout_colour(in, sample, front);
+    return SceneOut(cutout_colour(in, sample, front), 0.0);
 }
 
 // Alpha to coverage: no discard, the coverage of the sample is the alpha the fragment writes, sharpened
 // to the width of one pixel so that the edge is anti-aliased and not blurred. A vertex with cutoff 0
 // (not foliage) is covered whole.
 @fragment
-fn fs_cutout_a2c(in: CutoutOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_cutout_a2c(in: CutoutOut, @builtin(front_facing) front: bool) -> SceneOut {
     let sample = textureSample(base_color, base_sampler, in.uv);
     var c = cutout_colour(in, sample, front);
     let width = max(fwidth(sample.a), 1.0 / 256.0);
@@ -589,7 +602,7 @@ fn fs_cutout_a2c(in: CutoutOut, @builtin(front_facing) front: bool) -> @location
         coverage = 1.0;
     }
     c.a = coverage;
-    return c;
+    return SceneOut(c, 0.0);
 }
 
 // The sun shadow pass: the same test (a hard one: the shadow map is one sample), no colour.

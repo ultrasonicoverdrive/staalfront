@@ -210,6 +210,9 @@ const SHOTS: [(&str, f64, bool); 3] = [
     ("whole_map", 1.0, false),
 ];
 
+/// One frame's GPU pass times: scene, grade, sun shadow, occlusion, composite, bloom (ms).
+type PassRow = (f64, f64, f64, f64, f64, f64);
+
 /// State of the benchmark flight.
 struct BenchRun {
     opts: BenchOptions,
@@ -225,7 +228,7 @@ struct BenchRun {
     gpu_enabled: bool,
     /// GPU milliseconds of the scene pass and the grade pass of every measured frame (WP11.11a),
     /// printed at the end; the report file has the frame total only.
-    passes: Vec<(f64, f64, f64, f64)>,
+    passes: Vec<PassRow>,
     /// For every entry of `passes`, the ground decal instances that frame drew (WP11.11e).
     pass_decals: Vec<u32>,
     /// The decal instances drawn by each frame, by the frame number the GPU timer reports it under.
@@ -1287,6 +1290,8 @@ impl Runner {
         ) && let Some(renderer) = &mut self.renderer
         {
             renderer.set_lighting(self.light.lighting());
+            renderer.set_haze_light(self.light.haze_colours());
+            renderer.set_bloom_light(self.light.bloom_light());
             renderer.set_grade(*self.grade.params());
         }
         // The sun shadow follows the light's preset (WP11.11c).
@@ -2806,6 +2811,8 @@ impl Runner {
             }
             if light_changed {
                 renderer.set_lighting(self.light.lighting());
+                renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_bloom_light(self.light.bloom_light());
             }
             if light_changed || shadows_switched {
                 renderer.set_sun_shadow(sun_shadow);
@@ -3133,6 +3140,8 @@ impl Runner {
         }
         self.fill_decals_for_bench(clock);
         let frustum = sf_render::frustum::Frustum::from_view_proj(self.camera.view_proj());
+        // WP11.11t: tracks and marks are cut by the zoom (`decal_look.ron` `far_at`).
+        self.decals.book_mut().set_zoom(self.camera.zoom() as f32);
         let looks = &self.looks;
         let instances = self.decals.frame(
             &self.snap,
@@ -3171,6 +3180,23 @@ impl Runner {
         };
         // The dust of the props that landed and the smoke of the burning houses (WP11.14j).
         self.fx.prop_effects(&mut self.props, &*self.ground, &frame);
+        // The dust behind moving vehicles (WP11.11p): with `--dust off` nothing is done, so the pool's generator
+        // is not touched and the picture is the one without dust.
+        self.fx.dust_of_frame(
+            &crate::fx::DustInput {
+                on: self.options.dust,
+                crowd: self.options.dust_crowd,
+                terrain: self.map.terrain(),
+                light: self
+                    .light
+                    .lighting()
+                    .lit(sf_render::glam::Vec3::Y)
+                    .to_array(),
+            },
+            &self.snap,
+            &*self.ground,
+            &frame,
+        );
         let anchors = DrawnAnchors {
             instancer: &self.instancer,
             ground: &*self.ground,
@@ -3186,11 +3212,13 @@ impl Runner {
                 println!("smoke: 1500 puffs placed for the benchmark");
             }
         }
-        let instances = self
-            .fx
+        self.fx
             .frame_with(&self.snap, &*self.ground, &anchors, &frame);
         if let Some(renderer) = &mut self.renderer {
-            renderer.set_effects(instances);
+            // The tracer dots are the last of the instances (their own share in the bloom).
+            let (instances, first_tracer) = self.fx.instances_and_first_tracer();
+            renderer.set_effects_with_tracers(instances, first_tracer);
+            renderer.set_ground_effects(self.fx.ground_dust());
             renderer.set_smoke(self.fx.puffs());
         }
     }
@@ -3391,8 +3419,14 @@ impl Runner {
             .iter()
             .filter(|(n, _)| *n > u64::from(bench::WARMUP_FRAMES))
         {
-            run.passes
-                .push((p.scene_ms, p.post_ms, p.shadow_ms, p.ao_ms));
+            run.passes.push((
+                p.scene_ms,
+                p.post_ms,
+                p.shadow_ms,
+                p.ao_ms,
+                p.composite_ms,
+                p.bloom_ms,
+            ));
             run.pass_decals
                 .push(run.decals_by_frame.remove(n).unwrap_or(0));
             run.pass_smoke
@@ -3600,16 +3634,22 @@ impl Runner {
         if let Some(run) = &self.bench
             && !run.passes.is_empty()
         {
-            let stat = |pick: fn(&(f64, f64, f64, f64)) -> f64| {
+            let stat = |pick: fn(&PassRow) -> f64| {
                 let mut v: Vec<f64> = run.passes.iter().map(pick).collect();
                 v.sort_by(f64::total_cmp);
                 let mean = v.iter().sum::<f64>() / v.len() as f64;
                 (mean, v[((v.len() - 1) as f64 * 0.99) as usize])
             };
-            let (scene, post, shadow, ao) =
-                (stat(|p| p.0), stat(|p| p.1), stat(|p| p.2), stat(|p| p.3));
+            let (scene, post, shadow, ao, composite, bloom) = (
+                stat(|p| p.0),
+                stat(|p| p.1),
+                stat(|p| p.2),
+                stat(|p| p.3),
+                stat(|p| p.4),
+                stat(|p| p.5),
+            );
             println!(
-                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms, ao mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {}, surface {}, ao {})",
+                "bench: GPU passes over {} frames: sun shadow mean {:.3} p99 {:.3} ms, scene mean {:.3} p99 {:.3} ms, grade mean {:.3} p99 {:.3} ms, ao mean {:.3} p99 {:.3} ms (of which the composite pass mean {:.3} p99 {:.3} ms), bloom mean {:.3} p99 {:.3} ms (grade preset {}, sun shadows {}, msaa {}, surface {}, ao {}, haze {}, bloom {})",
                 run.passes.len(),
                 shadow.0,
                 shadow.1,
@@ -3619,11 +3659,17 @@ impl Runner {
                 post.1,
                 ao.0,
                 ao.1,
+                composite.0,
+                composite.1,
+                bloom.0,
+                bloom.1,
                 self.grade.name(),
                 if self.sun_shadows { "on" } else { "off" },
                 self.msaa,
                 if self.options.surface { "on" } else { "off" },
-                if self.options.ao { "on" } else { "off" }
+                if self.options.ao { "on" } else { "off" },
+                if self.options.haze { "on" } else { "off" },
+                if self.options.bloom { "on" } else { "off" }
             );
         }
         if let Some(run) = &self.bench
@@ -3781,6 +3827,22 @@ impl App for Runner {
                     eprintln!("sf_game: ambient occlusion: {e}; drawing without it");
                 }
                 renderer.set_ao_debug(self.options.ao_debug);
+                // The distance haze (WP11.11k): `--haze off` or `enabled: false` in `haze_look.ron` keeps it out.
+                let haze = sf_data::haze_look::HazeLook::embedded();
+                if self.options.haze
+                    && haze.enabled
+                    && let Err(e) = renderer.set_haze(Some(haze))
+                {
+                    eprintln!("sf_game: distance haze: {e}; drawing without it");
+                }
+                // The bloom (WP11.11l): `--bloom off` or `enabled: false` in `bloom_look.ron` keeps it out.
+                let bloom = sf_data::bloom_look::BloomLook::embedded();
+                if self.options.bloom
+                    && bloom.enabled
+                    && let Err(e) = renderer.set_bloom(Some(bloom))
+                {
+                    eprintln!("sf_game: bloom: {e}; drawing without it");
+                }
                 // The icon pictures, once.
                 renderer.set_icon_atlas(&self.icons);
                 self.apply_terrain_photo(&mut renderer);
@@ -3800,6 +3862,8 @@ impl App for Runner {
                 renderer.set_scene(&self.scene_markers());
                 renderer.set_grade(*self.grade.params());
                 renderer.set_lighting(self.light.lighting());
+                renderer.set_haze_light(self.light.haze_colours());
+                renderer.set_bloom_light(self.light.bloom_light());
                 renderer.set_sun_shadow(self.sun_shadow());
                 self.msaa = renderer.set_msaa(self.msaa);
                 self.grade
@@ -3978,6 +4042,8 @@ impl App for Runner {
             let view_proj = self.camera.view_proj();
             if let Some(renderer) = &mut self.renderer {
                 renderer.set_view_proj(view_proj);
+                // The haze is measured in focus distances: the eye to the point the camera looks at.
+                renderer.set_focus_distance(Some(self.camera.distance() as f32));
             }
             // The cursor, unless the UI, an F1 panel or a menu has it.
             let blocked = self.hud.pointer_over_ui() || self.debug.pointer_over_panel();
@@ -4330,6 +4396,13 @@ impl App for Runner {
             }
         }
         self.write_record(&exit, None);
+        {
+            let c = self.fx.counters();
+            println!(
+                "summary: dust {} puffs made, {} refused (pool share), {} sources over the cap",
+                c.dust_puffs, c.dust_refused, c.dust_sources_capped
+            );
+        }
         println!("summary: fight sounds {:?}", self.fx_sound.totals());
         println!("summary: announcements {:?}", self.announcer.stats());
         // Summary for the stress test (software rendering: no fps claim).

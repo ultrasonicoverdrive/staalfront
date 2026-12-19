@@ -52,6 +52,62 @@ pub struct LightPreset {
     pub light: LightParams,
     /// The sun shadow of this light (WP11.11c): how dark and how soft.
     pub shadow: ShadowParams,
+    /// The colours of the distance haze in this light (WP11.11k).
+    pub haze: HazeColours,
+    /// How strong the bloom is in this light (WP11.11l).
+    pub bloom: BloomLight,
+}
+
+/// The bloom of one light preset (WP11.11l, `docs/rules/bloom_look.md`): `gain` times the glow written into the
+/// emissive target, `strength` times the blurred result added to the picture. The shape of the bloom (levels,
+/// scatter, shares) is `bloom_look.ron`.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BloomLight {
+    /// `0.0..=2.0`.
+    pub strength: f32,
+    /// `0.0..=8.0`.
+    pub gain: f32,
+}
+
+impl BloomLight {
+    /// Checks both numbers against their ranges. The error names the field.
+    pub fn check(&self) -> Result<(), String> {
+        if !self.strength.is_finite() || !(0.0..=2.0).contains(&self.strength) {
+            return Err(format!(
+                "bloom.strength must be 0 to 2, not {}",
+                self.strength
+            ));
+        }
+        if !self.gain.is_finite() || !(0.0..=8.0).contains(&self.gain) {
+            return Err(format!("bloom.gain must be 0 to 8, not {}", self.gain));
+        }
+        Ok(())
+    }
+}
+
+/// The colours of the distance haze of one light preset (WP11.11k, `docs/rules/haze_look.md`). Linear RGB,
+/// each channel `0.0..=2.0`, in the light of the scene before the grade: the haze takes `colour` where the
+/// camera looks away from the sun and `sun_tint` where it looks towards it (`haze_look.ron`'s `sun_glow`).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HazeColours {
+    pub colour: [f32; 3],
+    pub sun_tint: [f32; 3],
+}
+
+impl HazeColours {
+    /// Checks every channel against its range. The error names the field.
+    pub fn check(&self) -> Result<(), String> {
+        for (name, c) in [("colour", &self.colour), ("sun_tint", &self.sun_tint)] {
+            for (i, v) in c.iter().enumerate() {
+                if !(0.0..=2.0).contains(v) {
+                    return Err(format!("haze.{name}[{i}] must be 0 to 2, not {v}"));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The sun shadow of one light preset (WP11.11c, `docs/rules/shadow_look.md`).
@@ -210,6 +266,8 @@ impl LightLook {
             p.light
                 .check()
                 .and_then(|()| p.shadow.check())
+                .and_then(|()| p.haze.check())
+                .and_then(|()| p.bloom.check())
                 .map_err(|e| format!("preset \"{}\": {e}", p.name))?;
         }
         if look.preset("neutral").is_none() {

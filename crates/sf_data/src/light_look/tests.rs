@@ -227,3 +227,120 @@ fn sun_shadow_numbers_out_of_range_are_refused() {
     let e = bad("softness: 3.0", "softness: 0.25");
     assert!(e.contains("overcast") && e.contains("softness"), "{e}");
 }
+
+#[test]
+fn the_shipped_haze_colours_are_pinned_and_range_checked() {
+    let look = LightLook::embedded();
+    let h = |n: &str| look.preset(n).unwrap().haze;
+    assert_eq!(
+        h("neutral"),
+        HazeColours {
+            colour: [0.28, 0.31, 0.36],
+            sun_tint: [0.36, 0.33, 0.28]
+        }
+    );
+    assert_eq!(
+        h("day"),
+        HazeColours {
+            colour: [0.30, 0.34, 0.40],
+            sun_tint: [0.38, 0.35, 0.30]
+        }
+    );
+    assert_eq!(
+        h("overcast"),
+        HazeColours {
+            colour: [0.30, 0.31, 0.33],
+            sun_tint: [0.32, 0.32, 0.32]
+        }
+    );
+    assert_eq!(
+        h("dusk"),
+        HazeColours {
+            colour: [0.32, 0.24, 0.20],
+            sun_tint: [0.40, 0.24, 0.14]
+        }
+    );
+    let good = EMBEDDED_LIGHT_LOOK;
+    for (from, to, words) in [
+        (
+            "haze: (colour: (0.30, 0.34, 0.40), sun_tint: (0.38",
+            "haze: (colour: (0.30, 2.5, 0.40), sun_tint: (0.38",
+            "haze.colour[1]",
+        ),
+        (
+            "sun_tint: (0.40, 0.24, 0.14)",
+            "sun_tint: (0.40, 0.24, -0.2)",
+            "haze.sun_tint[2]",
+        ),
+    ] {
+        assert!(good.contains(from), "{from}");
+        let e = LightLook::parse(&good.replacen(from, to, 1)).unwrap_err();
+        assert!(e.contains("preset \"") && e.contains(words), "{e}");
+    }
+    // A preset without the haze is refused (the field is not optional).
+    assert!(
+        LightLook::parse(&good.replacen("haze: (colour: (0.28", "hazy: (colour: (0.28", 1))
+            .is_err()
+    );
+}
+
+#[test]
+fn the_shipped_bloom_of_every_light_is_pinned_and_range_checked() {
+    let look = LightLook::embedded();
+    let b = |n: &str| look.preset(n).unwrap().bloom;
+    assert_eq!(
+        b("neutral"),
+        BloomLight {
+            strength: 0.8,
+            gain: 2.5
+        }
+    );
+    assert_eq!(
+        b("day"),
+        BloomLight {
+            strength: 0.8,
+            gain: 2.5
+        }
+    );
+    assert_eq!(
+        b("overcast"),
+        BloomLight {
+            strength: 0.6,
+            gain: 2.5
+        }
+    );
+    assert_eq!(
+        b("dusk"),
+        BloomLight {
+            strength: 1.0,
+            gain: 3.0
+        }
+    );
+    let good = EMBEDDED_LIGHT_LOOK;
+    for (from, to, words) in [
+        (
+            "bloom: (strength: 1.0, gain: 3.0)",
+            "bloom: (strength: 2.5, gain: 3.0)",
+            "bloom.strength",
+        ),
+        (
+            "bloom: (strength: 1.0, gain: 3.0)",
+            "bloom: (strength: 1.0, gain: 9.0)",
+            "bloom.gain",
+        ),
+        (
+            "bloom: (strength: 1.0, gain: 3.0)",
+            "bloom: (strength: -0.1, gain: 3.0)",
+            "bloom.strength",
+        ),
+    ] {
+        assert!(good.contains(from), "{from}");
+        let e = LightLook::parse(&good.replacen(from, to, 1)).unwrap_err();
+        assert!(e.contains("preset \"dusk\"") && e.contains(words), "{e}");
+    }
+    // A preset without the bloom is refused (the field is not optional).
+    assert!(
+        LightLook::parse(&good.replacen("bloom: (strength: 1.0", "bloomy: (strength: 1.0", 1))
+            .is_err()
+    );
+}

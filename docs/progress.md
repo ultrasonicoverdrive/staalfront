@@ -5044,6 +5044,18 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
   reach (range plus edge, no contact term) is written in `weapons.md` and on `reach_to`; a `GearBook` test pins
   that the published phase carries the new unit's generation on a reused slot.
 
+### WP11.11k notes: distance haze (18-12-2026)
+Status: built, in review (stacked on join/look-v2, after WP11.11i). Rules, pass layout, pins, mutations and measured margins are in `docs/rules/haze_look.md`.
+* One composite-pass haze (`fs_both` with the occlusion, `fs_haze_only` where the occlusion is not recorded), world position rebuilt from depth; per-puff haze in `smoke.wgsl`; the explored map of the haze is its own copy so the shroud stays bit for bit. `--haze on|off` (default on); off is the old picture bit for bit (test).
+* Numbers in `assets/config/haze_look.ron`; colours per light preset in `light_look.ron` (`haze`). Distances are in focus distances, so every zoom looks the same.
+* Readability limits left almost no room: the shipped haze is 0.019 at the worst place a unit can stand (top corner, nearest zoom), and 0 to 2 % on the screen at the game's pitches. The haze is a real effect only at lower cameras, the horizon and far map edges. Smallest body dE with it: see the rules doc; under the occlusion's floor of 0.85 the day and overcast lights are already under 12 (11.1 to 11.7), reported only.
+* Gaps: nearly invisible at game pitch by design; bloom not hazed; `sky_amount` shipped 0; depth sample 0 under MSAA; swapping the near and far layer is not detectable (the two layers combine symmetrically).
+
+### WP11.11l notes: bloom (18-12-2026)
+Status: built, in review (stacked on WP11.11k). Rules, pins, readability numbers and gaps are in `docs/rules/bloom_look.md`.
+* Emissive target (quarter size) fed by glow-class instances only, depth-tested by hand, blurred over 4 levels, added in the grade pass; no glow in the frame = the old picture bit for bit. `--bloom on|off`. Strength and gain per light preset.
+* Gaps: not hazed; glow behind a smoke puff still blooms; day and overcast have no readability room inside the halo of a glow under the occlusion's mean.
+
 ### WP0.11 note (18-12-2026)
 
 * **Build and CI speed.** Root `Cargo.toml`: `[profile.dev] debug = "line-tables-only"` and
@@ -5072,6 +5084,31 @@ Status: built (four rounds, the last 5fce215d); merged into `join/look-v2` by th
   module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
   accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
   on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
+
+### WP11.11p notes: dust trails (18-12-2026)
+Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability worst case, cost and gaps are in `docs/rules/dust.md`.
+* Two sources behind every moving tracked, wheeled or hover vehicle the player sees; rate by speed, ground and class; colour from the terrain look, lit like level ground; `--dust on|off`, off = the old picture. Numbers in the `dust` block of `effects.ron`.
+* The dust is drawn as flat discs on the ground before the models (`Renderer::set_ground_effects`), so a unit is never under it; it shares the particle pool (refused above 40 %, smoke above 75 %; a full pool drops the oldest dust first).
+* Differs from the look-v2 plan: not soft smoke puffs over the units (those had to stay under a veil of about 0.02 to keep the body limit, which is invisible); the road is packed earth here, so it gets more dust than grass (ore field 1, road 0.7, grass 0.35; water, rock and a bridge deck none).
+* Gaps: see `docs/rules/dust.md` (stripe and close-share limits are measured, not held, under dust; no flipbook; no anchors).
+* **Fix round 1 (18-12-2026, the engine stack's fix plan).** The discs lie flat in the world (`vs_ground`; the old
+  billboard was cut in half by the ground), their size is in metres; smoke keeps its 75 % when dust fills the pool;
+  the source cap keeps the vehicles nearest the middle of the view and skips sources on ground without dust; rise 0; the
+  16 stripe misses at dusk pinned by value (`DUST_MISSES`); a fill budget (`dust.max_fill_screens` 1.0) took the close
+  dust from 1.25 / 0.77 ms (worst / typical, GTX 1650) to 0.05 / 0.09 ms (`gpu::dust_cost`). Details: `docs/rules/dust.md`.
+
+### WP11.11t note: engine fixes after the sweep of #259 (18-12-2026)
+
+Status: in review (stacked on WP11.11p). Steps 5-10 of the engine stack's fix plan.
+* **Structures are hazed in the game** (owner decision 1): the instancer puts structures and objects without a contact
+  shadow at the head of each mesh list, the renderer draws them with the mask's static value. Rules and tests:
+  `docs/rules/haze_look.md`.
+* **Round 2 (18-12-2026), steps 6-10.** The island holds under the occlusion and after a live `set_msaa` / `resize`; a cutout
+  tree over an island is hazed. The owner's tiers are asserted behind each unit's silhouette (12 on the island, 10.5 in the fade
+  ring and past it; they hold, the shipped flat part is the least that does). The dark patch round a far unit is **not** fixed: a
+  narrower fade was tried and reverted (sharper edge). Haze cost against `wp/11.11l-bloom`: off -0.04 ms, on +0.27 ms (GPU mean).
+  Tracks and marks are cut by the zoom (`decal_look.ron` `far_at`, `fade_band`). A game test: a damaged structure at the top of the
+  screen is hazed and smokes at its `fx_smoke` anchor. Rules: `haze_look.md`, `decal_look.md`, `dust.md`.
 
 ### WP0.13 note (18-12-2026, join sync)
 

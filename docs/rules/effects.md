@@ -367,3 +367,7 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
   strategic zoom shows it as a small orange dot on the dark icon (`docs/screenshots/wp5.6a/test_t0194_strategic_death_flash.jpg`).
 * The queue's cap was not flooded in a running game; the counter's plumbing from the sim thread to the F1 panel is by
   construction (`SimCounters::fx_dropped`) and the panel line is tested (`the_panel_shows_the_effects_counters`).
+
+## Dust behind moving vehicles (WP11.11p)
+
+The `dust` block and the `dust_trail` effect of `effects.ron`; the rules, the draw order (on the ground, before the models), the pool share and drop order, the readability worst case and the tests are in `docs/rules/dust.md`.
