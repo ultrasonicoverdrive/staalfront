@@ -92,7 +92,7 @@ as a merge commit.
 ## 3. State of `join/look-v2`
 
 Head `7d97a1b2` (merge of PR #269, pushed 19-12 00:10). CI on that push
-was not read yet. The push before it, `370f1be6`, was green on Linux and
+is green (read 01:20). The push before it, `370f1be6`, was green on Linux and
 Windows.
 
 In the join: the old engine, content and destruction lanes up to join
@@ -117,13 +117,13 @@ CI as read once at 00:05 on 19-12. "9/9" means all nine checks green.
 | #266 | `wp/11.11p-dust-trails` | #259 | `5a878788` | 9/9 | Dust trails; fix steps 0–4 | Fable re-sweep, then merge the stack | `fixplan-engine-stack.md` |
 | #272 | `wp/11.11t-engine-fixes` | #266 | `914dbdfd` | 9/9 | Fix steps 5–10: structures hazed, tiers test, decal zoom cut, road dust | Fable re-sweep. Two unsolved points, see §6 | `fixplan-engine-stack.md` |
 | #269 | `wp/11.17h-hud-pictures` | join | `7726e8f2` | 9/9 | 47 build pictures, fix round, re-sweep says merge | **Merged into the join** at `7d97a1b2`; later-round items in the note | `fixplan-269-hud-pictures.md`, `resweep-269-fix1.md` |
-| #273 | `wp/11.17g-ui-one-draw` | #269 | `a0d4ecd3` | 6 green, 1 red, 2 running | Whole UI in one draw call, atlas 1024, tiling guard, pin `hud_draw_calls == 1` | Builder still running: picker run, two literal pins, PR body. Read the red check. Then Fable check | `buildplan-11.17g-i.md` |
-| #274 | `wp/0.14-playable-invariants` | join | `e18730ef` | 3 green, 6 running | Tests on shipped data: win, lose, every structure, every unit, both factions. Earn test ignored until storage is 4000 (all 11 seats fail at 2000) | Builder finished at 00:50 (local picker run: all passed, 160 targets). Fable check next. Gaps: no test checks that a vessel ends up on water; a shipyard whose exit is not on water is accepted (known, `docs/rules/buildings.md`) | `buildplan-rules-A-H.md` (package A) |
+| #273 | `wp/11.17g-ui-one-draw` | #269 | `8868fe1f` | all pending at 01:20 on the new head | Whole UI in one draw call (real game 5 to 1), atlas 1024 with the minimap in a slot, partial upload, tiling guard, pin `hud_draw_calls == 1`; local picker 5,296 passed, 0 failed | Builder finished at 01:17. Fable check next. Gaps: two minimap pictures 1 level off; an ore repaint uploads the whole slot. The builder force-pushed once (with lease) to add commit trailers, before the PR existed | `buildplan-11.17g-i.md` |
+| #274 | `wp/0.14-playable-invariants` | join | `e18730ef` | 9/9 | Tests on shipped data: win, lose, every structure, every unit, both factions. Earn test ignored until storage is 4000 (all 11 seats fail at 2000) | Builder finished at 00:50 (local picker run: all passed, 160 targets). Fable check next. Gaps: no test checks that a vessel ends up on water; a shipyard whose exit is not on water is accepted (known, `docs/rules/buildings.md`) | `buildplan-rules-A-H.md` (package A) |
 | #270 | `wp/0.105-state-tables` | join | `46ec6867` | 9/9 | State tables, playtest papers (docs) | Fable check or merge | `buildplan-rules-A-H.md` (F) |
 | #271 | `wp/0.106-plan-paperwork` | join | `0f990aae` | 9/9 | `PLAN.md` and conventions brought to today's practice | Owner reads the seven `CLAUDE.md` proposals at the end of the body; merge | `buildplan-rules-A-H.md` (H) |
 
-The two builders were asked for a snapshot at midnight and carry on until
-their package is done. Their final heads may be newer than this table.
+Both builders finished after midnight (00:50 and 01:17); the table shows
+their final heads. Nothing is running.
 
 ### Older lanes (content is already in the join through join rounds)
 
@@ -146,7 +146,7 @@ Notes: `look-v2-plan.md`, `engine-upgrades-plan.md`,
 
 ## 5. Queue, in order
 
-1. Read CI of the join at `7d97a1b2`, of #273 and of #274.
+1. Read CI of #273 (the join and #274 are green).
 2. Fable check of #273 and of #274 when their builders are done; fix
    rounds; merge.
 3. 11.17i `wp/11.17i-hud-deck` (14 h), stacked on #273. Carry over from
