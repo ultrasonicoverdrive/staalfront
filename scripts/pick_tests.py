@@ -64,6 +64,11 @@ import re
 import subprocess
 import sys
 
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from cargo_slot import assets_env, git_out, posix_join, slot_guard  # noqa: E402
+
 TABLE = "scripts/test-tiers.tsv"
 TIERS = ("fast", "long", "gpu")
 FLAGS = ("timing", "cpu", "scan-tests", "pin", "look")
@@ -276,10 +281,6 @@ def _rel(path, root):
     return os.path.relpath(os.path.abspath(path), os.path.abspath(root)).replace(os.sep, "/")
 
 
-def posix_join(*parts):
-    return "/".join(p for p in parts if p)
-
-
 def posix_norm(path):
     out = []
     for part in path.split("/"):
@@ -446,20 +447,67 @@ def packages_with(ws, needle, include_tests=False):
 
 
 def assets_packages(ws):
-    return packages_with(ws, "assets", include_tests=True)
+    """Packages whose comment-stripped Rust sources contain `assets`."""
+    out = []
+    for p in ws.packages:
+        for f in ws.package_rs_files(p):
+            if "assets" in strip_comments(strip_block_comments(ws.read(f) or "")):
+                out.append(p)
+                break
+    return out
+
+
+def packages_naming_key(ws, key, include_tests=False):
+    """Packages whose comment-stripped Rust sources contain `key`."""
+    out = []
+    for p in ws.packages:
+        tests_dir = posix_join(ws.dir[p], "tests") + "/"
+        for f in ws.package_rs_files(p):
+            if not include_tests and f.startswith(tests_dir):
+                continue
+            if key in strip_comments(strip_block_comments(ws.read(f) or "")):
+                out.append(p)
+                break
+    return out
 
 
 def packages_naming(ws, path):
     """Packages whose sources outside `tests/` name the file by its last two path parts."""
     key = "/".join(path.split("/")[-2:])
-    out = []
-    for p in ws.packages:
-        tests_dir = posix_join(ws.dir[p], "tests") + "/"
-        for f in ws.package_rs_files(p):
-            if not f.startswith(tests_dir) and key in strip_comments(ws.read(f) or ""):
-                out.append(p)
-                break
-    return out
+    return packages_naming_key(ws, key, include_tests=False)
+
+
+ASSET_DIR_ROUTES = (
+    ("assets/terrain/", ("sf_render", "sf_terrain_gen")),
+    ("assets/scenarios/", ("sf_headless",)),
+    ("assets/audio/", ("sf_audio", "sf_game")),
+)
+
+
+def _route_asset_path(ws, path, fallback_assets_users):
+    """Route an `assets/` path selectively before falling back to `assets_packages(ws)`."""
+    if path.startswith("assets/shaders/"):
+        name = os.path.basename(path)
+        hits = packages_naming_key(ws, name, include_tests=False)
+        if not hits:
+            hits = [p for p in ("sf_render",) if p in ws.packages]
+        return hits, f"{path}: shader routed to {', '.join(hits) or 'none'}", fallback_assets_users
+    for prefix, pkgs in ASSET_DIR_ROUTES:
+        if path.startswith(prefix):
+            hits = [p for p in pkgs if p in ws.packages]
+            return hits, f"{path}: {prefix} routed to {', '.join(hits) or 'none'}", fallback_assets_users
+    if path.startswith("assets/config/"):
+        hits = packages_naming(ws, path)
+        if not hits:
+            name = os.path.basename(path)
+            if name:
+                hits = packages_naming_key(ws, name, include_tests=False)
+        if hits:
+            return hits, f"{path}: config named in {', '.join(hits)}", fallback_assets_users
+    if fallback_assets_users is None:
+        fallback_assets_users = assets_packages(ws)
+    note = f"assets/ changed: packages whose sources name 'assets': " + ", ".join(fallback_assets_users)
+    return fallback_assets_users, note, fallback_assets_users
 
 
 def touched_packages(ws, paths):
@@ -482,10 +530,10 @@ def touched_packages(ws, paths):
             touched.update(ws.packages)
             notes.append(f"{path}: build setup, every package")
         elif path.startswith("assets/"):
-            if assets_users is None:
-                assets_users = assets_packages(ws)
-                notes.append("assets/ changed: packages whose sources name 'assets': " + ", ".join(assets_users))
-            touched.update(assets_users)
+            hits, note, assets_users = _route_asset_path(ws, path, assets_users)
+            if note not in notes:
+                notes.append(note)
+            touched.update(hits)
         elif path.startswith("content/"):
             # Read at run time, often through a built path (`format!("content/missions/{m}.md")`).
             if content_users is None:
@@ -696,10 +744,6 @@ def cargo_line(package, args, jobs, configs=()):
     return ["cargo", "test"] + cfg + ["--no-fail-fast", "-j", str(jobs), "-p", package] + args
 
 
-def git_out(root, *a):
-    return subprocess.run(["git", *a], cwd=root, check=True, capture_output=True).stdout.decode("utf-8")
-
-
 def changed_paths(root, base):
     """Changed paths since the merge base with `base`, plus uncommitted and untracked files. No
     rename detection (a file moved out of crate A touches A too), NUL-separated (spaces)."""
@@ -714,49 +758,9 @@ def changed_paths(root, base):
     return sorted(paths)
 
 
-def assets_env(inherited, top):
-    """SF_ASSETS for a slot run and the line to print: an unset or empty value becomes this
-    worktree's `assets/`; an inherited other value is kept, with a warning (same rule as
-    scripts/cargo-slot.sh)."""
-    own = posix_join(top, "assets")
-    if not inherited:
-        return own, f"SF_ASSETS={own}"
-    if inherited.replace("\\", "/").rstrip("/") != own:
-        return inherited, f"WARNING: SF_ASSETS={inherited} is inherited and is not {own}"
-    return inherited, f"SF_ASSETS={inherited}"
-
-
 def lock_diff_text(root, base):
     mb = git_out(root, "merge-base", "HEAD", base).strip()
     return git_out(root, "diff", mb, "--", "Cargo.lock")
-
-
-def slot_guard(root, slot, target_root=None, out=None):
-    """Python port of the guard in scripts/cargo-slot.sh: the slot's target directory, and when its
-    marker names another worktree, touch every tracked file first (cargo judges freshness by
-    mtime). Returns the target directory."""
-    out = out or sys.stdout
-    if not slot or re.search(r"[^A-Za-z0-9_-]", slot):
-        raise SystemExit(f"cargo-slot: bad slot name '{slot}'")
-    top = git_out(root, "rev-parse", "--show-toplevel").strip()
-    target_root = target_root or os.environ.get("SF_TARGET_ROOT", "C:/sf-target")
-    target = posix_join(target_root.replace("\\", "/").rstrip("/"), slot)
-    os.makedirs(target, exist_ok=True)
-    marker = os.path.join(target, ".sf-worktree")
-    last = ""
-    if os.path.exists(marker):
-        with open(marker, encoding="utf-8") as f:
-            last = f.read()
-    if last != top:
-        print(f"cargo-slot: slot {slot} ({target}) last used by '{last or 'nothing'}': touching the tracked files of {top}", file=out)
-        for rel in git_out(top, "ls-files", "-z").split("\0"):
-            if rel and os.path.exists(os.path.join(top, rel)):
-                os.utime(os.path.join(top, rel), None)
-        with open(marker, "w", encoding="utf-8", newline="") as f:
-            f.write(top)
-    else:
-        print(f"cargo-slot: slot {slot} ({target}), same worktree, no touch", file=out)
-    return target, top
 
 
 def print_plan(plan, jobs, out=None, configs=()):
@@ -786,7 +790,7 @@ def print_plan(plan, jobs, out=None, configs=()):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="check the table against the workspace")
-    ap.add_argument("--base", default="origin/join/look-v2", help="the PR's base branch")
+    ap.add_argument("--base", default="origin/main", help="the PR's base branch")
     ap.add_argument("--also", action="append", default=[], metavar="CRATE/TARGET")
     ap.add_argument("--paths", nargs="*", help="use these changed paths instead of git")
     ap.add_argument("--run", action="store_true", help="run the commands in the slot's target directory")
