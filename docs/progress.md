@@ -1,9 +1,9 @@
 # Progress
 
-One entry per phase, written when the phase ends (PLAN.md §12.2 step 5): a short
+One entry per phase, written when the phase ends (PLAN.md Â§12.2 step 5): a short
 report and a pointer to the playable build.
 
-## Phase 0 — Foundation
+## Phase 0 â€” Foundation
 
 Status: done.
 
@@ -11,7 +11,7 @@ Status: done.
 - WP0.2 `sf_math`: done (PR #5, daccd6a)
 - WP0.3 `docs/`: done (PR #3, 995da1c)
 
-Done when (PLAN.md §3): CI green on two OSes; `sf_math` bit-identical on Linux and Windows.
+Done when (PLAN.md Â§3): CI green on two OSes; `sf_math` bit-identical on Linux and Windows.
 
 Report: the workspace with all crates builds, and CI (fmt, clippy, tests, the
 determinism lint) runs on Linux and Windows for every merged PR. `sf_math` ships
@@ -19,7 +19,7 @@ fixed-point `Fx` (Q47.16), `Vec2`, 256 facings and a PCG32 generator; its golden
 hashes (`crates/sf_math/tests/golden.rs`) pass with identical values on Linux and
 Windows, in debug and in release. No playable build yet (phase 0 has no gameplay).
 
-## Phase 1 — Engine
+## Phase 1 â€” Engine
 
 Status: done. M0 is met: Tijmen's laptop run of 22-10-2026 gave a p99 frame time of 3.9 ms (`docs/bench/m0-2026-10-22.json`).
 
@@ -40,7 +40,7 @@ Status: done. M0 is met: Tijmen's laptop run of 22-10-2026 gave a p99 frame time
 - WP1.15 The simulation on its own thread (an engine follow-up, not a numbered WP in PLAN.md; see
   "WP1.15 notes" below): done (PR #53)
 
-Done when: milestone M0 (engine demo), the list under "Done when" in PLAN.md §3, phase 1.
+Done when: milestone M0 (engine demo), the list under "Done when" in PLAN.md Â§3, phase 1.
 
 M0 status:
 - Headless 10,000 ticks with 5,000 wanderers, checksum equal on Linux and
@@ -77,7 +77,7 @@ M0 status:
 
 Report: _see "Phase 1 report" below._
 
-## Phase 2 — Playfield
+## Phase 2 â€” Playfield
 
 Status: in progress. WP2.1 is done (PR #39). WP2.2 to WP2.4 (what is drawn from the terrain
 types) are next: the M0 laptop benchmark is met (22-10-2026), and M0b re-runs it after WP2.4. Phase 3 and the start of phase 4 were built on WP2.1 meanwhile.
@@ -91,7 +91,7 @@ types) are next: the M0 laptop benchmark is met (22-10-2026), and M0b re-runs it
 
 M0b status (23-10-2026): M0b becomes due once WP2.2-2.4 are on main; then the laptop re-run (`cargo run --release -p sf_demo -- --bench`, GTX 1650, p99 <= 16.7 ms) is due from Tijmen. Met (31-10-2026): the plain run of 28-10-2026, p99 3.993 ms, counts as M0b by Tijmen's decision (`docs/bench/README.md`, "M0b and M0c result").
 
-Done when (PLAN.md §3): a 256 x 256 cell playfield loads in sim and presentation;
+Done when (PLAN.md Â§3): a 256 x 256 cell playfield loads in sim and presentation;
 headless test checks terrain types and occupancy per cell. The headless half is met
 (`terrain_256`, `tools/sf_headless/tests/terrain.rs`); the presentation half waits for
 WP2.2 to WP2.4.
@@ -209,7 +209,7 @@ rebuild, upload or draw; the layer, texture and pipeline are built at start-up, 
 Screenshots: `docs/screenshots/wp2.4/`.
 Cost, lavapipe 1280x720 sandbox (reviewer's measurement, two runs each, noisy machine): frame p50 112.5/90.3 ms off, about the same with the grid lines only, 111.0/119.5 ms on; p99 220.8/188.1 ms off, 282.9/279.9 ms on. So about +10-35 % on average and +20-30 % at p99. Expected on a GTX 1650 at 1080p: one extra pass of ~2 M fragments with one texel fetch, under 0.3 ms. Occupancy rebuild: a 256x256 compare per tick, sub-millisecond.
 
-## Phase 3 — Units, selection and commands
+## Phase 3 â€” Units, selection and commands
 
 Status: done (2026-10-18). All six work packages are merged; the report is below the notes.
 
@@ -299,7 +299,7 @@ Not numbered work packages, merged in the same days:
   v3 model, Meridian and Veyran each with their own. Vehicles, buildings and decor are
   not wired.
 
-Done when (PLAN.md §3): you select and move units at any zoom; commands are sim commands
+Done when (PLAN.md Â§3): you select and move units at any zoom; commands are sim commands
 and thus reproducible in headless. **Met.**
 - Select at any zoom: click, rectangle and double-click pick through the model box close
   up and through the icon quad zoomed out (PR #44 tests the real picking at both zooms).
@@ -351,9 +351,9 @@ Known gaps (owner in brackets):
   demo, not the sandbox. Icon drawing costs a few percent more frame time on lavapipe
   (+3 % frame, +4 % GPU, within noise); on the card it is estimated far below 0.1 ms.
 
-## Phase 4 — Movement and routes
+## Phase 4 â€” Movement and routes
 
-Status: the work packages 4.1–4.5, 4.4b, 4.6, 4.6b and 4.7 are in. The "done when" of PLAN.md (200 units across
+Status: the work packages 4.1â€“4.5, 4.4b, 4.6, 4.6b and 4.7 are in. The "done when" of PLAN.md (200 units across
 a bridge: all arrive, none stuck, at most 1 % beyond 1.3 times the packing radius, overlap within a quarter
 of a cell on the way and a sixteenth at the end) holds in `bridge_200` (formations on, a crowd above the limit makes none), for every wheeled
 turning radius the review swept and for all 112 variants of `sweep_of_variants`; `bridge_200` is a crowd and
@@ -427,7 +427,7 @@ the limit is 19. See "Phase 4 close-out" below the notes of WP4.7 for the open i
   in each other are parted, no slot is taken that the unit cannot walk to, and the whole sweep of 112
   variants is clean), `docs/rules/collision.md`,
   `docs/rules/turning.md`: done
-- WP4.7 Replan on a blocked route or a disappeared target, destination ≠ route (`sf_sim::path::replan`,
+- WP4.7 Replan on a blocked route or a disappeared target, destination â‰  route (`sf_sim::path::replan`,
   `path`, `crowd`, `orders`: a unit that is stuck after its sidesteps asks for a new route through the
   budgeted request path with the cells of the bodies that stand still near it (a unit on hold, an enemy
   with no order) blocked **for that request only** (the grid is shut for the slices of its job and opened
@@ -1098,7 +1098,7 @@ Open follow-ups, carried over:
    `open_ground` also treats the edge of the map as an obstacle for the loose rule (the wait rule ignores it): a
    formation along the edge of the map is loose all the way.
 
-## Phase 5 — Combat
+## Phase 5 â€” Combat
 
 Status: WP5.1 to WP5.5 are in; WP5.6 is split (27-10-2026) into WP5.6a and WP5.6b (muzzle anchors in the glb loader, `sf_demo --bench --fight`, #80), both in (see "WP5.6b notes"). M0c is met: the laptop runs of 28-10-2026 gave a p99 frame time of 4.42 and 4.35 ms with the fight and a `sim.tick_ms` p99 of 3.2 ms (`docs/bench/README.md`, "M0b and M0c result"; `docs/bench/m0c-2026-10-28-*.json`).
 
@@ -1927,7 +1927,7 @@ footprint (`units.md`); a footprint decision, not an art one. The whole pack, wi
 and the decor, is `sf_game --crowd --models set_v4` (the sandbox draws its roles through the roster
 and does not read `--models`).
 
-## Phase 6 — Buildings, building and power
+## Phase 6 â€” Buildings, building and power
 
 Status: WP6.1, WP6.2, WP6.3 and WP6.8 are in; WP6.5 is in (PR #96, built before WP6.4 by the orchestrator's decision of 31-10-2026); WP6.4 (power) is merged (PR #99); WP6.7 (defensive buildings) is merged (PR #100, see "WP6.7 notes"); WP6.6 (repair and sell) is built and in review, based on main (see "WP6.6 notes"); every WP of the phase is then built. The tech tree in `docs/rules/buildings.md` was approved by Tijmen on 30-10-2026 (costs, times and power stay placeholders).
 
@@ -2097,7 +2097,7 @@ Status: WP6.1, WP6.2, WP6.3 and WP6.8 are in; WP6.5 is in (PR #96, built before 
   it as the last option (`content/units.md`: "Meridian only as a buildable structure", the 8 are network-supplied
   mission objects); what Tijmen still decides is that WP6.2 then checks `factions` only when building.
 
-## Phase 7 — Economy
+## Phase 7 â€” Economy
 
 Status: done (2026-10-31), with WP7.6 added on 01-11-2026 (the M1 match, in review; see "WP7.6 notes"). WP7.1 to WP7.5 are merged (#75, #78, #89, #90, #92); WP7.3b (the silo) is built with a proposed place in the tree and waits for Tijmen to confirm it (see "WP7.3b notes"). The report is below the notes. Milestone M1 is not reached yet (see the report).
 
@@ -2641,7 +2641,7 @@ Branch `wp/11.2-voices`. The player's own units answer when selected, told to mo
   (needs the player's Red Alert files and a sound device); the three mapped names are the WP11.7 defaults, variant not
   chosen by ear. One voice per action, not per unit type.
 
-## Phase 8 — Vision
+## Phase 8 â€” Vision
 
 Status: WP8.1 (shroud and fog of war per player, in the sim, no behaviour; #104) and WP8.2a (the targeting gate behind a flag that is
 **off**, structure sight, the shared-vision hook; #105) are merged; WP8.3 and WP8.4 (the look of shroud and fog, ghosts, hiding what is
@@ -3032,7 +3032,7 @@ WP9.1c-2". Nothing in `crates/sf_sim/` changed; no pin of an earlier phase moved
   over 40,000 ticks with no enemy known, at most one order per army turn there; nothing after the match is decided. Cost (release, this container,
   load average 0.4 to 1.0): `ai_vs_passive` 0.42 us per AI per tick, worst think 94 us; the step of the launch tick 874 us against a mean step of 20 us
   (the simulation plans the wave's `AttackMove`); one army turn with 200 riflemen 24 us at the launch, 28 us on the march (45 and 48 us before the
-  attackers' list was searched by bisection; with 50: 7.7 → 6.6 us).
+  attackers' list was searched by bisection; with 50: 7.7 â†’ 6.6 us).
 - **Fix round 1 (sweep of PR #129).** The centre recall now turns a marching wave (`recalled`); the army floor ends at `max_wait` before the
   first attack; an attack ends when its target stops losing hit points for `attack_patience`; a defeated AI stops while the match goes on (three
   players); new tests for the defence cell, its fence, the finishing `Attack` on the real world, the owner filter. Measured: the money around the
@@ -3218,7 +3218,7 @@ fixed, delete the entry in the same PR.
     system held the event loop, suspect 3, which the done-when excepts). Every swap-chain acquire gave a normal image (timeout,
     occluded, outdated, lost, suboptimal all 0). Instance buffers grew in 41 frames to 67 buffers (274,432 bytes), upload lap
     at most 0.51 ms: suspect 1 is ruled out on the laptop too. The minimap fog uploads cost avg 0.27, p99 0.46, max 1.53 ms
-    (787 uploads). The CPU clock cost 54.9 ms over 22,877 calls (2.4 µs a frame).
+    (787 uploads). The CPU clock cost 54.9 ms over 22,877 calls (2.4 Âµs a frame).
     **The play was shorter than the one of 10-11.** It stopped at tick 6887 (the window stayed open some 37 s longer). On
     10-11 the 885 ms frame (tick ~7476), the 1,628 ms frame (~7896), the 804 ms decode (~7926 to 7942) and the seconds with
     a p99 of 122 to 163 ms (7945 to 8003) all came after that tick, so this run says nothing about that part of a match.
@@ -3452,7 +3452,7 @@ What it does not settle:
   near the strike's staging cell or middle cell), G4 partial defence (`threat_value`, `defenders`), chunked march commands (at most `gather_group` ids, only with the WP9.2a rules on), the timing jitter (`draw_jitter`, once per launch, applied to `attack_value` and `max_wait`). New profile numbers all default to off. The digest keeps its old layout when none is set, so no earlier AI digest, checksum or `.expected` moved
   (the old base-state pin returns with the numbers off: `the_digest_of_the_base_state_with_the_numbers_of_wp9_2a_off_is_the_old_pin`). `the_digest_of_the_base_state_is_pinned` moved to `0x8383_758e_5b5e_90e6` (the shipped profile's staging, reinforcement and defence numbers and the group state).
   New: scenario `ai_raid_guard` (a frozen variant profile with the guard on, in the CI list), `tests/ai_groups.rs`, `tests/ai_duel.rs` (the frozen `normal_old` fixture, a profile per seat, the command rate), `AiRecord::commands` and `::profile` in the tournament record, cases in `ai_perf.rs`.
-* **Fix round 1 (13-11-2026, after #132 merged).** Main 48aed03 merged (merge commit; no pin moved by it). The tournament alternates the start sites too (an 8-cycle, `sites_swapped`; wins per site in the table and JSON). Off really means old behaviour: chunking and the floor of 1 on the jittered values apply only with the WP9.2a rules / the jitter on. The survivors of an ended attack stay in a `Returning` group until every one got its `Move` home. The profile check refuses `stage_patience` ≥ `attack_patience` with staging on. The command-rate ceiling is 2.3 per 1,000 ticks (measured 1.71 × 1.3). New tests with a mutation each; a long `ai_raid_guard` run with a raid on the centre while the strike is out (defence call and recall, no lost unit).
+* **Fix round 1 (13-11-2026, after #132 merged).** Main 48aed03 merged (merge commit; no pin moved by it). The tournament alternates the start sites too (an 8-cycle, `sites_swapped`; wins per site in the table and JSON). Off really means old behaviour: chunking and the floor of 1 on the jittered values apply only with the WP9.2a rules / the jitter on. The survivors of an ended attack stay in a `Returning` group until every one got its `Move` home. The profile check refuses `stage_patience` â‰¥ `attack_patience` with staging on. The command-rate ceiling is 2.3 per 1,000 ticks (measured 1.71 Ã— 1.3). New tests with a mutation each; a long `ai_raid_guard` run with a raid on the centre while the strike is out (defence call and recall, no lost unit).
 * **Measured on main (repair rate 1), sites alternating.** 96-game duels against the old profile: the control 13 : 13; the memo's numbers 1 : 2; any guard 25 to 37.5 % of 3 to 14 decided; staging + reinforcement + defence with patience 600 72.7 %; **shipped (guard 0, patience 1800, jitter 0) 82.9 % (34 : 7; seat 0 16 : 5, seat 1 18 : 2; south-west site 31 : 1, north-east 3 : 6)**. `m1_duel` shipped: 76 decided, seats 38 : 38, sites SW 74 : NE 2, coarse 91 / 98. Jitter 0 / 100 / 200: 76 / 56 / 51 decided, 91 / 75 / 73 coarse. `ai_vs_passive` wins at 15,908 of 16,000 (13,839 off): the wave leaves the staging cell strung out and loses 4 of 6 on the way.
 * **Gaps.** The guard is off in shipped play, so the "Known gap" stays open; the start-site advantage (the new profile wins 3 of 9 decided games from NE) is WP9.2a-2; the `ai_vs_passive` margin is 92 ticks; the stuck rule is unchanged and no case was looked for beyond the runs.
 
@@ -3521,15 +3521,15 @@ What it does not settle:
 
 * **Built.** In `sf_sim::triggers`: zones (`Zone`, at most 64, both corners included, checked in `TriggerRules::new`, which now takes `zones, objects, variables, triggers`), the event `EnterZone { zone, player }` (a live unit of the player in the zone by the cell of its position; a per-cell mask `ZoneGrid` derived from the rules), named objects (`NamedObject`, at most 256, bound in tick 0 right after the command loop; `World::unbound_objects()`, `World::trigger_object()`), the events `Destroyed`, `AllDestroyed` (reuses `World::answers(Question::Anything)` of `outcome.rs` through `World::owns_anything`; scans only when `World::note_loss`/`note_gain` set `changed`, and at the first evaluation), `Built { player, kind }` (momentary, from `completions` and `produced()`), and the condition `ObjectStanding`. New state: `bound` and `evaluated`, both hashed. Nits of the #189 review: A (the rules are hashed as one stored digest), B (test), C (docs), E (the long comment in `checksum.rs` rewrapped); D stays for WP10.2e.
 * **Pins.** The one literal pin of a world with triggers moved once, 0x22a1_1b93_b86d_0dff to 0x9dad_d67b_faf2_c27a; with the stored digest, the zone and object counts and the `bound`/`evaluated` bytes switched off the old value came back. The two pins of worlds without triggers (0xcfa7393f9997d8ae, 0xa8b6a0bd38b5661e) and all 49 CI `.expected` did not move.
-* **Tests.** 32 new tests in `crates/sf_sim/src/triggers/tests/world_events.rs`; 31 mutations, each failing a named test, and one equivalent mutant (`find_unit` without the `alive` check: a freed slot is cleared, so it cannot match); list in the PR. Perf test `tools/sf_headless/tests/trigger_perf.rs`: 1000 units, 16 zones, 64 triggers, 1500 ticks, two worlds stepped alternately. Stage cost (with the hash of its state) per tick, release, load average about 11: plain per-unit zone pass 53 µs; with `ZoneGrid` the difference of the means over ten runs lies between -33 and 62 µs (the noise of a 5000 µs tick exceeds the stage cost), and the median of the per-tick differences over four runs (load about 8) between 7.4 and 14.5 µs; budget 20 µs, assert 200 µs (release only). The CI machine cannot confirm the budget more precisely; PLAN §13 laptop benchmarks decide.
+* **Tests.** 32 new tests in `crates/sf_sim/src/triggers/tests/world_events.rs`; 31 mutations, each failing a named test, and one equivalent mutant (`find_unit` without the `alive` check: a freed slot is cleared, so it cannot match); list in the PR. Perf test `tools/sf_headless/tests/trigger_perf.rs`: 1000 units, 16 zones, 64 triggers, 1500 ticks, two worlds stepped alternately. Stage cost (with the hash of its state) per tick, release, load average about 11: plain per-unit zone pass 53 Âµs; with `ZoneGrid` the difference of the means over ten runs lies between -33 and 62 Âµs (the noise of a 5000 Âµs tick exceeds the stage cost), and the median of the per-tick differences over four runs (load about 8) between 7.4 and 14.5 Âµs; budget 20 Âµs, assert 200 Âµs (release only). The CI machine cannot confirm the budget more precisely; PLAN Â§13 laptop benchmarks decide.
 * **After the review sweep.** `AllDestroyed` now looks in every tick where what the players own changed (`World::note_loss`: a removal or the start of a sale, which also sets `outcome.dirty`; `World::note_gain`: a created entity or a completed structure), so the Sell tick is the firing tick (as for `NothingLeft`) and the level is never stale after a gain. `Built` is lost in ticks where the stage does not run (documented in `docs/rules/triggers.md`).
-* **Fix round 1 (review of #193).** The perf test keeps the units still and spawns or despawns a unit every tick (so `AllDestroyed` looks every tick), and asserts that both worlds end equal. Six release runs, 5000 ticks, load 5.6-6.3: mean tick without triggers 162-175 µs, mean stage cost 17.3, 20.5, 21.4, 15.7, 15.1, 15.1 µs (mean 17.5 µs), median per-tick difference 15.0-16.5 µs; budget a mean of 20 µs, assert 200 µs. New test `all_destroyed_fires_in_the_tick_of_the_nothing_left_defeat` (sale, despawn, killed HQ, killed unit). The earlier "median" figures above are superseded.
+* **Fix round 1 (review of #193).** The perf test keeps the units still and spawns or despawns a unit every tick (so `AllDestroyed` looks every tick), and asserts that both worlds end equal. Six release runs, 5000 ticks, load 5.6-6.3: mean tick without triggers 162-175 Âµs, mean stage cost 17.3, 20.5, 21.4, 15.7, 15.1, 15.1 Âµs (mean 17.5 Âµs), median per-tick difference 15.0-16.5 Âµs; budget a mean of 20 Âµs, assert 200 Âµs. New test `all_destroyed_fires_in_the_tick_of_the_nothing_left_defeat` (sale, despawn, killed HQ, killed unit). The earlier "median" figures above are superseded.
 * **Not done / gaps.** The save section (10.2c; the gate `Unsupported("triggers")` stays), `Win`/`Lose` (10.2d), the bridge and the scenarios (10.2e: `mission_triggers` must also refuse players that are not in the mission, nit D). Objects must be made by commands of tick 0. `Built` is not fired in the perf test (nothing is built there); it is tested for a completed structure and a produced unit in the unit tests. No screenshots: nothing the player sees changes.
 
 
 ### WP10.2a notes: the trigger core in the simulation (05-12-2026)
 
-* **Built.** `sf_sim::triggers`: `TriggerRules::new` (checks every index and range: 256 triggers, 1 to 16 events, 16 conditions, 16 actions, 256 variables, values within ±1,000,000), the state (`variables`; per trigger `done`, `pending`, `levels`, `since`, `fired`), `World::with_triggers` (after the match rules, before the start), the stage `run_triggers` between `reap` and `evaluate_match` (not before the match begun, not after the result), edge plus latch, events `Always`, `Time`, `MoneyAtLeast`, `PowerShortage`, conditions `VariableIs`/`AtLeast`/`AtMost`, `MoneyAtLeast`, actions `SetVariable` and `AddVariable` (clamped). Checksum section `t` only in a world with trigger rules; `World::save` refuses such a world with `Unsupported("triggers")`. Rules: `docs/rules/triggers.md`.
+* **Built.** `sf_sim::triggers`: `TriggerRules::new` (checks every index and range: 256 triggers, 1 to 16 events, 16 conditions, 16 actions, 256 variables, values within Â±1,000,000), the state (`variables`; per trigger `done`, `pending`, `levels`, `since`, `fired`), `World::with_triggers` (after the match rules, before the start), the stage `run_triggers` between `reap` and `evaluate_match` (not before the match begun, not after the result), edge plus latch, events `Always`, `Time`, `MoneyAtLeast`, `PowerShortage`, conditions `VariableIs`/`AtLeast`/`AtMost`, `MoneyAtLeast`, actions `SetVariable` and `AddVariable` (clamped). Checksum section `t` only in a world with trigger rules; `World::save` refuses such a world with `Unsupported("triggers")`. Rules: `docs/rules/triggers.md`.
 * **Pins.** None moved: a world without trigger rules writes no section `t`. `worlds_without_triggers_hash_as_before` pins two literals that were also run on origin/main 0e684a7 (same values); all 49 CI scenarios pass `--expect` unchanged.
 * **Tests.** 17 tests in `crates/sf_sim/src/triggers/tests.rs`; 24 + 3 mutations (three single-term mutants of the bound-object check in fix round 1), each failing a named test (list in the PR).
 * **Not done / gaps.** Zones, named objects, `Destroyed`, `AllDestroyed`, `Built` and the perf test (10.2b); the save section (10.2c); `Win`/`Lose` (10.2d); the bridge and the scenarios (10.2e). No release perf test: a world without triggers pays one `Option` test per step (argued, not measured).
@@ -3738,7 +3738,7 @@ What it does not settle:
 * **Why.** Tijmen 15-11-2026: "the models are still blocky". A shape round in the generator before
   11.6d (decor and wrecks), 11.6e (terrain) and the style F engine WP. Kit level only; every model
   is regenerated, no recipe was edited by hand.
-* **Kit.** Smooth normals on turned surfaces (`shade::corner_normals`, crease 40°, distinct facet
+* **Kit.** Smooth normals on turned surfaces (`shade::corner_normals`, crease 40Â°, distinct facet
   normals averaged per shared corner; the highlight and the downward term read the corner normal),
   no facet variation on turned triangles; the bevel rule (`kit::auto_bevel`: boxes of 240 mm and up
   get 8 % of their smallest side, 20-120 mm, closed boxes on their bottom edges too, LOD0 only);
@@ -4176,7 +4176,7 @@ First step of the photoreal route (Tijmen, 28-11-2026; `PLAN.md` Phase 11, WP11.
 
 * **What was built.** A soft dark ellipse on the ground under each unit drawn as a model, one instanced draw for all of them (`DrawStats::shadow_draw_calls`). `sf_render::shadow` (the rule that makes an instance, the pipeline), `assets/shaders/shadow.wgsl`, one instance per unit made in `Instancer::build_frame`, a class per unit (`Motion::with_shadow_class`, set by `sf_game` from the role's category: infantry, vessel, everything else a vehicle), `assets/config/shadow_look.ron` (on/off, colour, lift, least radius, opacity, softness and size factor per class; every value pinned in `sf_data::shadow_look`). Rules and the slope behaviour: `docs/rules/shadow_look.md`. Pictures: `docs/screenshots/wp11.7a/`.
 * **Behaviour measured.** Ellipse size = the model's drawn bounds times the class factor (`the_size_follows_the_bounds_the_class_and_the_model_scale`, and in pixels `the_size_follows_the_footprint_and_the_facing_turns_it`); turned with the facing; centred on the middle of the model's box; the four corners on the terrain under them (a first version tilted one plane through the centre and lost half its ellipse under a rise, which the pixel test caught); none for structures; none for a unit the player does not see (`a_unit_the_player_does_not_see_has_no_shadow`); never lightens a pixel and is drawn before the models, which write depth (the test asserts `lighter == 0` and the counts, not model pixel equality) (`the_army_at_the_rally_point_stands_on_its_shadows_at_three_zooms`).
-* **Cost (release, test map, alternating five rounds, container shared with two other builds, so noisy; ranges are min-max over the five rounds).** `Instancer::build` (five terrain samples per unit), shadows off -> on: 200 units 12.0-15.0 us -> 47.7-51.3 us (per round 3.4 to 4.0 times, +36 us); 500 units 30.1-70.7 us -> 137.1-261.8 us (per round 2.9 to 8.7 times, +0.1 to +0.2 ms, a small share of a 16 ms frame). `upload_units`: 200 units 2.8-10.3 us -> 5.2-6.7 us; 500 units 5.3-11.6 us -> 9.6-43.5 us. Whole offscreen frame on the software adapter: 200 units 25.7-40.0 ms -> 27.9-32.6 ms; 500 units 33.2-41.5 ms -> 40.3-48.9 ms. **The frame figures are noise, not a cost**: lavapipe rasterises on the CPU, the ranges overlap, and at 200 units the 'on' range even lies below the 'off' one at the top. Only the `build` figures are a clean signal. The bench samples `map.height_at` (the heightmap), not the game's `TerrainGround::height` (f64), so the real per-sample cost may differ. The real GPU cost and the fps requirement (PLAN §13) are not measured here; the laptop benchmarks M0b/M0c check them. Reproduce: `cargo test --release -p sf_render --test shadow_screenshot what_the_shadows_cost -- --ignored --nocapture`.
+* **Cost (release, test map, alternating five rounds, container shared with two other builds, so noisy; ranges are min-max over the five rounds).** `Instancer::build` (five terrain samples per unit), shadows off -> on: 200 units 12.0-15.0 us -> 47.7-51.3 us (per round 3.4 to 4.0 times, +36 us); 500 units 30.1-70.7 us -> 137.1-261.8 us (per round 2.9 to 8.7 times, +0.1 to +0.2 ms, a small share of a 16 ms frame). `upload_units`: 200 units 2.8-10.3 us -> 5.2-6.7 us; 500 units 5.3-11.6 us -> 9.6-43.5 us. Whole offscreen frame on the software adapter: 200 units 25.7-40.0 ms -> 27.9-32.6 ms; 500 units 33.2-41.5 ms -> 40.3-48.9 ms. **The frame figures are noise, not a cost**: lavapipe rasterises on the CPU, the ranges overlap, and at 200 units the 'on' range even lies below the 'off' one at the top. Only the `build` figures are a clean signal. The bench samples `map.height_at` (the heightmap), not the game's `TerrainGround::height` (f64), so the real per-sample cost may differ. The real GPU cost and the fps requirement (PLAN Â§13) are not measured here; the laptop benchmarks M0b/M0c check them. Reproduce: `cargo test --release -p sf_render --test shadow_screenshot what_the_shadows_cost -- --ignored --nocapture`.
 * **Pins.** One golden moved: `crates/sf_render/tests/golden/glb_testpack_close_320.png` (shadows now under the test pack's units: ratio 0.0861 of the pixels differ, largest channel step 76); with `enabled: false` in the look the old golden matches with ratio 0.0000 and step 0, so the shadow is the whole cause. Re-pinned. `icons_screenshot::the_icon_overlay_blends_over_the_model_and_never_takes_a_model_pixel` counts model pixels against the empty ground, so it switches the shadows off for its instancer (comment in the test). No other test in `sf_data`, `sf_render` or `sf_game` moved; `sf_sim/tests/golden.rs`, every `assets/scenarios/*.expected` (release `--expect`, all 48 CI scenarios) and `scripts/check-sim-determinism.sh` are unchanged and pass.
 * **Not done / gaps.** No shadow maps or light direction (a later WP), no structure shadows, no ambient occlusion on the models. No picture of a vessel (the `match` scenario has none; the class and the numbers are tested, the look on water is not seen). Infantry have no sway in the engine, so the blob stays under the unit's ground point; a hip-following offset waits for skinned walks (WP11.7e). The decal is flat between its four corners, so it can sink a little into a rise or float over a dip inside one ellipse. Culling grows a tile by the model footprint only; a shadow reaches about 2.2 times further, so a shadow at the frustum edge can pop in a moment after its model (see `docs/rules/shadow_look.md`). At the farthest zoom the effect is tens of pixels.
 
@@ -4202,7 +4202,7 @@ First engine step of the photoreal route (Tijmen 28-11-2026). No existing model 
 * **Cost** (`tests/texture_cost.rs`, ignored, release, lavapipe 64x64, one draw per mesh of set v5, mean of 200
   frames, load 2.5-6 from other agents' builds; alternating after/before/after, last two rounds each):
   200 draws 14.8-15.2 / 12.1-14.3 / 12.9-13.8 ms, 500 draws 37.2-38.7 / 35.3-35.7 / 32.7-34.3 ms. The difference is
-  inside the noise of a busy container; not an fps statement (PLAN §13). The same file has a textured case
+  inside the noise of a busy container; not an fps statement (PLAN Â§13). The same file has a textured case
   (every mesh one of eight 64x64 textures in turn, so a bind-group switch per draw; this part cannot run on
   main): load 7.6-8.1, rounds 1-4, untextured 200 draws 11.8-13.6 / 500 draws 37.1-40.5 ms against textured
   14.3-18.8 / 44.7-49.2 ms. That difference includes the texture sampling of the software rasteriser, not only
@@ -4309,7 +4309,7 @@ Second engine step of the photoreal route (Tijmen 28-11-2026). No existing model
 
 Engine part of the walking figures (Tijmen 28-11-2026, "Makehuman"); 11.7e-2 puts clips on unit states. Render side only: nothing in `crates/sf_sim/`, `sf_ai` or any unit number changed; no shipped model is skinned yet, so the game looks the same.
 
-* **Built.** `sf_render::skin` (limits, `SkinVertex`, `AnimInstance`, `BakedAnimation`, `bake`, `skin_point` = the CPU copy of the shader, `Animator::pose`), `skin_gpu.rs` (the baked texture per model as group 2, vertex buffers 3 and 4), loader support in `glb.rs` (one skin, LINEAR/STEP clips baked at 30 fps into an `Rgba32Float` texture, row 0 the rest pose, three texels a joint), `vs_skinned` in `scene.wgsl` (linear blend skinning with matrices, blend of two neighbouring frames, loop to frame 0) and a skinned pipeline beside the rigid one (`Renderer::set_mesh_animation`, `animation_stats`, `DrawStats::skinned_*`). Bounds hold every baked frame. Rules: `docs/conventions.md` §12.
+* **Built.** `sf_render::skin` (limits, `SkinVertex`, `AnimInstance`, `BakedAnimation`, `bake`, `skin_point` = the CPU copy of the shader, `Animator::pose`), `skin_gpu.rs` (the baked texture per model as group 2, vertex buffers 3 and 4), loader support in `glb.rs` (one skin, LINEAR/STEP clips baked at 30 fps into an `Rgba32Float` texture, row 0 the rest pose, three texels a joint), `vs_skinned` in `scene.wgsl` (linear blend skinning with matrices, blend of two neighbouring frames, loop to frame 0) and a skinned pipeline beside the rigid one (`Renderer::set_mesh_animation`, `animation_stats`, `DrawStats::skinned_*`). Bounds hold every baked frame. Rules: `docs/conventions.md` Â§12.
 * **Tests.** `crates/sf_render/tests/skinning.rs` (13 + one ignored measurement), `src/skin/tests.rs` (6), `tools/sf_asset_check/tests/skinned.rs` (2). Every existing golden and screenshot test unchanged; 48 CI scenarios pass `--expect` in release; determinism lint ok.
 * **Cost.** 500 skinned bars in one draw on lavapipe 128x128: 3.9-5.4 ms per frame against 2.3-3.0 ms for the same mesh rigid (five alternating rounds, load 8-9). GPU timer: timestamps enabled but no results offscreen, so no GPU figure. Baked texture of the test bar 4,608 B (4,896 B after fix round 1); a 64-joint model with 60 s of clips about 5.5 MB. Frame build (`what_the_shadows_cost`, 200/500 units) branch/main/branch: build and upload ranges overlap (noise on a shared container).
 * **Fix round 1 (29-11-2026).** A clip has `frames + 1` rows, the last its last key, so a one-shot clip ends on it (`Animator::pose(.., false)` holds `pos = frames`); joint matrices must be rotation x uniform scale (mirror, non-uniform scale and shear refused), which keeps the normals and the bounds exact; `reserve_units` reserves the animation buffers too (not covered by a test). New tests in `skinning.rs`: two-joint blend (CPU and GPU), normals after a turn (GPU), the skinned node's transform ignored and the root's kept, joint order from the skin list, a non-engine axis convention, bounds with a scaled joint, the refusals (non-uniform scale, mirror, a second skin, a skinned level root). The test bar's texture is now 6 x 51 texels, 4,896 B. A skinned mesh cannot be a static scene object: `SceneObject` takes a built-in `MeshKind`, never skinned.
@@ -4326,7 +4326,7 @@ Skinned unit models play the clip that fits what the unit does; render side only
 * **Quaternius Universal Animation Library**: UAL 1 (Standard, v3.0, 16-06-2026) and UAL 2 (Standard) from quaternius.itch.io (the free "Standard" zip through the page's own download button), licence file "CC0 1.0 Universal", the pages say CC0. Not used: both have one mannequin of 65 joints (limit 64) and 13,744 triangles in two meshes (budget 1,500); no rifle clips (UAL 1 has `Pistol_Idle_Loop`, `Pistol_Shoot`, `Walk_Loop`, `Death01`; UAL 2 has none for guns). Nothing from the download is in the repo.
 * **Gaps.** No cross-fade; one clip drives the whole body, so a shot while walking stops the legs. One stride speed for all skinned models. The dying unit is not hidden by fog and cannot be selected; `SimSnapshot::deaths` is lossy, so a death can still vanish without the animation. Vehicles keep their wreck path and get no die clip. The roster's real infantry (11.7f) and the MakeHuman soldier (PR #176): a rig with the names `idle`, `walk`, `fire`, `die` would work as is; whether the MakeHuman rig can carry such clips was not checked. Not tested on a real window, only offscreen.
 
-**WP11.7e-2 fix round 0 (30-11-2026).** After a read-only sweep: (1) with no skinned model the game does no animation work (`feed_deaths` only hands the motions over, the frame carries no clock, `on_fire` returns at once); (2) the bench has the default-path column and ranges (above); (3) conventions §12 now says there is no game-speed setting and the clock is wall time while the sim keeps up, and the pause test runs through `interpolation_alpha`; (4) a corpse is inert (`Motion::with_inert`: no pick, highlight, rectangle or icon), keeps its shadow, and its id follows the highest slot so no per-slot table grows; (5) a shot is matched to the unit in its slot by player and place; (6) runner-level tests (`runner/anim_tests.rs`): default game does no work, trial look tracks units, a restart gets a new book, a load starts with nothing dying; (7) mutation pins, (8) a stale comment. Mutations tried and caught: no `self.anims = anims` (`a_new_scene_starts_with_a_book_of_its_own`), no `e.seen` check (`a_death_note_for_a_unit_that_is_still_there_is_ignored`), `pose` matching the slot only (`a_slot_taken_by_a_newer_unit_is_not_the_old_one`), `--anim-trial` not parsed (`the_anim_trial_flag_is_off_by_default_and_is_not_a_scene_flag`), unseen units kept in the book (`a_shot_of_a_unit_that_is_not_seen_or_not_there_starts_nothing`), a corpse not inert (two pick/icon tests), the inactive path still reading (`with_no_skinned_model_the_book_reads_nothing`).
+**WP11.7e-2 fix round 0 (30-11-2026).** After a read-only sweep: (1) with no skinned model the game does no animation work (`feed_deaths` only hands the motions over, the frame carries no clock, `on_fire` returns at once); (2) the bench has the default-path column and ranges (above); (3) conventions Â§12 now says there is no game-speed setting and the clock is wall time while the sim keeps up, and the pause test runs through `interpolation_alpha`; (4) a corpse is inert (`Motion::with_inert`: no pick, highlight, rectangle or icon), keeps its shadow, and its id follows the highest slot so no per-slot table grows; (5) a shot is matched to the unit in its slot by player and place; (6) runner-level tests (`runner/anim_tests.rs`): default game does no work, trial look tracks units, a restart gets a new book, a load starts with nothing dying; (7) mutation pins, (8) a stale comment. Mutations tried and caught: no `self.anims = anims` (`a_new_scene_starts_with_a_book_of_its_own`), no `e.seen` check (`a_death_note_for_a_unit_that_is_still_there_is_ignored`), `pose` matching the slot only (`a_slot_taken_by_a_newer_unit_is_not_the_old_one`), `--anim-trial` not parsed (`the_anim_trial_flag_is_off_by_default_and_is_not_a_scene_flag`), unseen units kept in the book (`a_shot_of_a_unit_that_is_not_seen_or_not_there_starts_nothing`), a corpse not inert (two pick/icon tests), the inactive path still reading (`with_no_skinned_model_the_book_reads_nothing`).
 
 ### WP11.8-0 notes: vehicle pipeline spike, one tank (01-12-2026)
 
@@ -4429,7 +4429,7 @@ The level `unfair`: hard's profile (`assets/ai/unfair.ron`, only the name differ
 * **No pin moved.** Bonus 0 leaves the world as it was: `crates/sf_sim/tests/golden.rs`, the sf_sim tests and every `assets/scenarios/*.expected` unchanged (all 51 CI scenarios with `--expect` in release, below). New pins: the table (`sf_data` `the_shipped_table_is_pinned`), the unfair profile digest `0x2b08_7120_2644_9d7e` (`sf_ai`), the 250 per player in `sf_bridge/tests/income_bonus.rs` and in the host tests.
 * **Tests.** `sf_data` `ai_bonus` (2), `the_unfair_profile_is_the_hard_profile_under_another_name`; `sf_bridge/tests/income_bonus.rs` (3); `sf_headless/tests/ai_bonus.rs` (3: a record at a level, `--profiles` with swapped sites, save/load/replay/resume with the refusals both ways); `sf_game` `the_unfair_level_gives_the_computer_player_its_income_bonus`, `a_match_is_built_on_a_small_stack` (the 1 MiB guard of the follow-up of #207, `Runner::build` and `matchplay::configure`), `tests/record_replay.rs` `a_record_of_the_unfair_level_replays_with_its_income_bonus`, `tests/menu_screenshot.rs` `the_start_menu_shows_the_unfair_level` (picture in `docs/screenshots/wp9.4b-2/`; the full game under Xvfb could not be run, no `libxkbcommon-x11`); the replay and loaded-game record tests no longer share a scratch folder name (a flake with a name filter); the menu, level-list and `--ai` tests now name four levels.
 * **Follow-ups of #204 taken along.** The bound of `a_full_store_overshoots_by_at_most_one_bite_of_bonus` is the ceiling (140, was 139); the clamp comment at `harvest.rs` was already in. Nit 5 stays a gap: the `entities.len() != 0` refusal of `with_income_bonus` (`money.rs`) is covered only through the tick check.
-* **Gaps.** 100 permille is worse than no bonus (31.1 %); cause from the reviewer's measurement of 15-12-2026 (seed 777, 2 × 96 games per value, a scratch copy that logs the first-launch tick): at 0 permille the unfair seat from SW launches first in 7 of 96 games and wins 71 of 96; at 100 permille it launches first in 94 of 96 and wins 31 of 96; credits earned by tick 10,000 rise only on the unfair seat (9,060 and 9,220 against 8,600). So the dip is a launch-timing effect: the bonus makes the unfair seat launch first, and the first launcher loses the first clash (WP9.3b-0). It is not a wrong-player bug. Nobody has played the level; `sf_game --replay RECORD` taking the level of `--ai` was closed in the review of #210 (the record's `game.ai_level`, a contradicting `--ai` refused); the mirror of the unfair level was not run; the sf_game small-stack test covers the world build, not the window.
+* **Gaps.** 100 permille is worse than no bonus (31.1 %); cause from the reviewer's measurement of 15-12-2026 (seed 777, 2 Ã— 96 games per value, a scratch copy that logs the first-launch tick): at 0 permille the unfair seat from SW launches first in 7 of 96 games and wins 71 of 96; at 100 permille it launches first in 94 of 96 and wins 31 of 96; credits earned by tick 10,000 rise only on the unfair seat (9,060 and 9,220 against 8,600). So the dip is a launch-timing effect: the bonus makes the unfair seat launch first, and the first launcher loses the first clash (WP9.3b-0). It is not a wrong-player bug. Nobody has played the level; `sf_game --replay RECORD` taking the level of `--ai` was closed in the review of #210 (the record's `game.ai_level`, a contradicting `--ai` refused); the mirror of the unfair level was not run; the sf_game small-stack test covers the world build, not the window.
 
 ### WP11.7f-0 notes: clips and a rifle for the MakeHuman rifleman (10-12-2026)
 
@@ -4441,7 +4441,7 @@ Render and asset side only: no `sf_sim`, checksum, `.expected` or save change; n
 * **Tests.** `sf_render/tests/rifleman_clips.rs` (12, plus the ignored dev tool `dump_for_the_viewer`), `sf_data` `anim_look`, `sf_game` `anim_book` (stride per shape), `anim_trial_look`, `rifleman_screenshot.rs` (pixels at the default zoom and close up; images in `docs/screenshots/wp11.7f-0/`).
 * **Gaps.** The figure walks, fires and dies only under `--anim-trial`; fire/walk are cuts (no cross-fade, no layered clips); LOD0 (the full rifle) holds from the start zoom (19.2 px/m) in, LOD1 (a box for the rifle, 6 triangles) only further out; the checker's `lod-size` warning stays; dying bodies are not tested against terrain slope.
 
-## Phase 12 — WP12.7-0 motion comic trial (open, awaiting Tijmen's verdict on the style)
+## Phase 12 â€” WP12.7-0 motion comic trial (open, awaiting Tijmen's verdict on the style)
 
 Status: built, not merged.
 
@@ -4548,7 +4548,7 @@ Status: built, in review. Assets, one test and tools only; no `sf_sim`, `sf_game
 * **Measured.** Release build, one laptop-class machine busy with other builders' cargo runs, 4,000 props, mean of 5 alternating runs of the same test
   `nothing_is_rebuilt_while_nothing_changes_and_the_cost_is_measured`: an idle `PropBook::update` 4 ns; one changed prop 76 us (rebuilds the motion list of all props);
   the instancer's `update_tick` per sim tick 72 us with the props against 0.5 us without. Debug build of the same: 9.35 ms, 1.12 ms vs 7.6 us. These are relative
-  timings, not an fps claim (PLAN §13: the laptop benchmarks decide).
+  timings, not an fps claim (PLAN Â§13: the laptop benchmarks decide).
 * **Mutations (each reverted).** Fog branch no longer keeps what was seen -> `a_tree_that_falls_out_of_sight_stands_until_its_cell_is_seen_again` and
   `props_in_sight_are_drawn_...`; queue keeps the first instead of the newest event -> `prop_events::tests::a_prop_keeps_its_newest_event_and_nothing_is_dropped`; fall step
   halved -> `a_prop_takes_the_stage_of_its_hit_points_and_a_fallen_one_lies_where_it_fell`; icons for props again -> `a_no_icon_motion_is_a_model_and_never_an_icon`;
@@ -4658,7 +4658,7 @@ after 29 of 32 cells (the test uploads the model again per cell); not a game mea
 darker and airier than the concept; leaf pictures are simple lobed ovals and the variants look alike; flat card
 normals; the wind was not seen moving in a game window; no `--bench` with props.
 
-## Phase 11 — WP11.12a Rust texture painter in `sf_model_gen` (15-12-2026)
+## Phase 11 â€” WP11.12a Rust texture painter in `sf_model_gen` (15-12-2026)
 
 Status: built, in review. Not in PLAN.md yet (proposed wording is in the PR body). Tools, one new asset folder and tests only; no `sf_sim`, `sf_game`, `sf_render` source, `unit_defs.ron`, `assets/set_v5` file or pin touched.
 
@@ -4668,7 +4668,7 @@ Status: built, in review. Not in PLAN.md yet (proposed wording is in the PR body
 * **Round 2 (16-12-2026, owner's G3 look check: too pale, too light green, too clean).** `model_paint.ron` retuned and the layer code extended: the camouflage has its own `base` (a dull olive khaki) instead of the palette's sand, wider tones; `grade` takes the second paint down; `grime` (warped 4-octave noise, heavier on verticals) and `drip` (streaks below hatch lids) are new; stronger streaks, chips, dust, mud (to 800 mm) and occlusion; the team mask grows 65 mm round a stripe (`team.grow_mm`) and its grey is never shaded below 92 % (`team.light_floor`). One rasteriser bug found and fixed: a chart taller than wide was cut at its width (the two long deck bars lost half their texels: covered texels 99,801 -> 103,251). New proof tank: GLB 489,696 bytes, PNG 222,604; mask 17.7 % of the visible texels, 37.2-38.6 % from above (checker limit 40 %, so the grow could not go wider). Before/after numbers, mutations and pictures: PR #213 and `docs/screenshots/wp11.12a/`.
 * **Gaps.** Procedural only: no rust or dirt photographs (the visible gap at close zoom, see the doc); mask edges are hard; the mask is still paler than set v5's stripes at 45 px (round 2 raised it; see the doc); atlas efficiency is 38 % covered; the inner-face hiding rule is the tank's. Decision gate for the owner: is the Rust paint close enough to the Blender tank to texture the whole set this way (WP11.12b-d)?
 
-## Phase 11 � WP11.12b every vehicle painted, set v6 (16-12-2026)
+## Phase 11 — WP11.12b every vehicle painted, set v6 (16-12-2026)
 
 Status: built, in review (owner batches the review). Not in PLAN.md (proposed wording is in the PR body). Based on WP11.12a (#213); `sf_sim` and every scenario checksum untouched.
 
@@ -4678,7 +4678,7 @@ Status: built, in review (owner batches the review). Not in PLAN.md (proposed wo
 * **Tests.** `tools/sf_model_gen/tests/vehicles.rs` (11): files equal a fresh run and pinned by length and FNV-1a, checker with no finding, the set v5 geometry and anchors, GPU bytes, per-faction and per-kind config, hidden faces by kind, the pack and the roles. `sf_data` `units.rs` and `sf_asset_check` `source_assets.rs` follow the move.
 * **Gaps.** No extra Company-of-Heroes weathering pass (the approved numbers are kept); Veyran only a little cooler than neutral in the atlas; faint stripes at game size as on the proof tank; infantry, wrecks and structures not painted; the vehicles suite takes about 80 s in the debug profile (the checker and the painting of 16 files).
 
-## Phase 11 — WP11.12g likeness harness and set v6 skeleton (16-12-2026)
+## Phase 11 â€” WP11.12g likeness harness and set v6 skeleton (16-12-2026)
 
 Status: built, in review. Not in PLAN.md (proposed wording is in the PR body). Stacked on WP11.12b (#220); no model, `unit_defs.ron` or scenario file changes.
 
@@ -5063,7 +5063,7 @@ Status: built, in review (stacked on WP11.11k). Rules, pins, readability numbers
   Cold `cargo test -p sf_game --tests --no-run` on the laptop: 768 s and 18.6 GB target dir before, 709 s and
   4.7 GB after (one run each, laptop shared with other builders). CI: cache key holds the root `Cargo.toml`,
   only pushes save caches, Windows links with `rust-lld.exe` (to be confirmed by the first Windows run).
-* **`SF_TEST_GPU=hardware`** (local opt-in, docs/conventions.md §10): measured on the GTX 1650, the 62 sf_game
+* **`SF_TEST_GPU=hardware`** (local opt-in, docs/conventions.md Â§10): measured on the GTX 1650, the 62 sf_game
   GPU test targets ran 305 s instead of 1069 s on WARP (-71 %), 73 passed both ways, no hardware-only
   failure, peak VRAM 428 MiB. Not adopted as the default; that is the owner's decision.
 * `scripts/cargo-slot.sh` and `pick_tests.py --run` set `SF_ASSETS` to the worktree's `assets/`: the slot target
@@ -5083,7 +5083,7 @@ Status: built, in review (stacked on WP11.11k). Rules, pins, readability numbers
 * **Picker.** `test-tiers.tsv` rows of merged files read `<program>::<file>`; `pick_tests.py` selects per
   module (`--test <program> -- <file>::`), runs a whole program when its `main.rs` or a helper changes,
   accepts the old file name in `--also`, and `--check` fails on a program row, on mixed tiers in a program and
-  on a `timing` module. How to add a test file: docs/conventions.md §10 "Test programs".
+  on a `timing` module. How to add a test file: docs/conventions.md Â§10 "Test programs".
 
 ### WP11.11p notes: dust trails (18-12-2026)
 Status: built, in review (stacked on WP11.11k-2). Rules, pins, the readability worst case, cost and gaps are in `docs/rules/dust.md`.
@@ -5222,3 +5222,21 @@ Status: in review (stacked on WP11.11p). Steps 5-10 of the engine stack's fix pl
   all 11 pass.
 * **Known gap seen again.** A shipyard on a site whose exit is not water is accepted and its gunboat waits for the
   exit for good (`buildings.md`, `needs_water` is not checked). The tests put the shipyard on the shore.
+
+### WP11.11j0 note: grass-family terrain weight mask (20-12-2026, `wp/11.11j0-terrain-weights`)
+
+* **What.** Added `sf_data::terrain_weights` (`assets/config/terrain_weights.ron`, compiled in with
+  `include_str!`), turning a loaded `Map`, `TerrainTypes` and `TerrainWeights` into an RGBA8 weight mask at
+  1 texel per metre (`[dry, earth, mud, stone]`, `grass_green` is the remainder). Integer and hash maths only
+  after converting `height_scale` to millimetres (`scale_mm`). Rules and j1/j2 reader contract in
+  `docs/rules/terrain.md` ("Weight mask of the grass family"). Not wired into `sf_render` or `sf_game` yet
+  (WP11.11j1 calls `generate` in `Renderer::set_terrain_with`). No `sf_sim` edits; no existing golden moved.
+* **Measured pins (`crates/sf_data/tests/terrain_weights.rs`).**
+  `gen64_seed1`: `0x93edeaf9ae80e20b`, `[735, 105, 59, 68, 31]`;
+  `gen64_seed7`: `0x71c2e9dab8a0bb77`, `[735, 104, 61, 66, 31]`;
+  `test64`: `0x4c10cf0b122303f3`, `[458, 66, 205, 152, 116]`;
+  `m1`: `0x54b3d5f0c0377987`, `[788, 127, 45, 37, 0]`;
+  `m2`: `0x9cdc8fd25d554bfc`, `[743, 124, 49, 82, 0]`.
+* **Timing.** Release `time_the_largest_map` on `generate_cells(256, 256, 1)` (1024 m): **525.96 ms**
+  (`0xca5f3b22b690ec31`, `[797, 114, 43, 24, 19]`), above the 50 ms guide; reported for j1 without blind
+  optimisation. False-colour check PNGs written to `docs/screenshots/wp11.11j0/`.

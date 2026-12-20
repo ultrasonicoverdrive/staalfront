@@ -382,6 +382,16 @@ fn the_weights_never_pass_255_and_stone_goes_first() {
         saw_full_stone,
         "expected at least one steep stone texel on 64-cell map"
     );
+
+    // Direct check with both steep slope (stone = 255) and a road cell (dry > 0):
+    // stone must still take all 255 and leave dry/earth/mud at 0.
+    let road_id = types.id_of("road").unwrap();
+    let terrain = TerrainLayer::new(2, 2, vec![road_id; 4]).unwrap();
+    let steep = ramp_map(8, 8, 65.535, 800, false)
+        .with_terrain(terrain, types)
+        .unwrap();
+    let mask_steep = generate(&steep, types, &rules);
+    assert_eq!(mask_steep.texel(4, 4), [0, 0, 0, 255]);
 }
 
 #[test]
