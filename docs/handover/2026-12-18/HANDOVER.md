@@ -66,6 +66,46 @@ PR into `main`.
    objects, infantry 11.13, the HUD and menu packages, one picture of a
    whole base.
 
+### Assignment: quick wins from the Bevy and Fyrox research (20-12-2026)
+
+The owner asked for research into ideas from Bevy 0.20.1 and Fyrox 1.0.1
+(ideas only, no code copied, no engine switch) and for the quick wins to be
+set as an assignment. Full reports: `notes/ideas-bevy.md`,
+`notes/ideas-fyrox.md`. **Build these five first, before item 3 below
+(11.17i) unless the owner says otherwise.** Each is one work package on
+Opus medium, with the usual cycle (Fable low check and fix plan, fix round,
+review gate, PR against `main`).
+
+| # | WP and branch | What | Hours | Done when | Plan |
+|---|---|---|---|---|---|
+| 1 | WP1.17 `wp/1.17-look-hot-reload` | Debug builds reload the look files while the game runs: haze, bloom, AO, smoke, decal, surface, foliage, light (which also pushes haze colours, bloom light, sun shadow and grade), the dust block of `effects.ron`, `anim_look.ron`. One route table in `sf_game`; the grade and light pollers move onto it; a debounce; a refused file keeps the old look and prints the reason. **Also fixes a defect:** the game never calls `poll_shader_reload`, so shader reload is dead in the game. Sim data (`unit_defs`, `weapon_defs`, `sim.ron`, maps) is never reloaded. No watcher under `--shots`, `--bench` or tests | 6 | A test shows every `assets/config/*_look.ron` has a route or a "restart needed" entry; a bad file keeps the old look; sim files are never routed; no watcher under `--shots`; mutation: remove the shader poll call and a test fails; `docs/rules/hot_reload.md` | `ideas-bevy.md` §1, `ideas-fyrox.md` extra 7 |
+| 2 | WP11.11q0 `wp/11.11q0-particle-curves` | Optional `alpha_curve` and `size_curve` per effect (up to four linear keys; absent = today's shape, so shipped effects stay bit-identical); a plateau for `dust_trail` so the trail reads without raising the 0.6 cap; one stable back-to-front sort of smoke instances by view depth. Closes two open points of section 6 (faint dust, unsorted smoke) | 6 | Tests: old effects unchanged; near puff over far puff (GPU); equal depth keeps order; mutation: drop the sort. Re-pin `dust_trail` only. A dust picture, looked at | `ideas-fyrox.md` §3, `ideas-bevy.md` §2 (smoke sort) |
+| 3 | WP11.11j0 `wp/11.11j0-terrain-weights` | CPU generator of an RGBA8 terrain weight mask (1 texel per metre) from map data: slope, sim terrain type, distance to roads, water and ore, integer seeded noise. No shader, no GPU golden. Input for j1 and j2 | 4–5 | The mask bytes are pinned per test map; rules doc; integer and hash maths only | `ideas-fyrox.md` §2 |
+| 4 | WP1.18 `wp/1.18-gizmos` | World-space debug lines: a per-frame buffer and one instanced line pipeline in `sf_render` (in the MSAA and resize rebuild lists); F1 toggles, off by default, never under `--shots`: weapon range, footprints, contact radius, haze islands, sun-shadow fit, culled tiles. Fed from the snapshot and the instancer only, never from `sf_sim` | 7 | CPU test of segments and a ground circle on a slope; GPU test that a line lands on the expected pixel at 1x and 4x; with all toggles off every golden is unchanged | `ideas-bevy.md` §3 |
+| 5 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans replace the fixed stamp slots; smoke, icons, UI and the overlay get their own span; a 120-frame store with average and p99; one F1 table of GPU spans and CPU laps; `PassTimes` stays as a view so the bench output does not change | 6 | Spans nest and close; a missing GPU feature shows "n/a"; bench output unchanged | `ideas-bevy.md` §4 |
+
+Order and slots: 1 first (it makes tuning 2 fast). 3 touches no renderer
+file and may run on the second laptop slot beside 1 or 2. 1, 2, 4 and 5 all
+edit `crates/sf_render/src/renderer.rs` or `debug_ui.rs`, so run them one
+after the other, never two at once. About 30 hours together.
+
+Not quick wins, but decided by the research:
+- **11.13d (amended):** stateless cross-fade that can be interrupted, a
+  transition table with a "via" clip in `anim_look.ron`, dual-quaternion
+  rows, upper-body mixes baked offline in 11.13e; no runtime mask. Clip
+  marks as WP11.13h after 11.13f.
+- **11.11j1 (amended):** reads the j0 mask; height blend also at borders
+  between sim terrain types.
+- **Later:** WP1.21 buffer viewer (haze mask, AO, bloom, shadow map,
+  depth); WP1.22 split `renderer.rs` by feature (only when no other engine
+  package runs; all GPU goldens must stay bit-identical); texture and model
+  hot reload; WP11.11u `cull_px` and per-model `lod_px` (after a bench shows
+  props matter).
+- **Not taken:** Bevy's ECS, schedules, render world, render graph and
+  async asset server; Fyrox's editor, scene graph, per-layer terrain passes,
+  stateful animation machine and per-system particle sort. Reasons are in
+  the two reports.
+
 ### Still open with the owner
 
 Section 7, plus: whether the next batch uses a join branch again.
