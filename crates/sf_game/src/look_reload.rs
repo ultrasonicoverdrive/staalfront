@@ -536,7 +536,10 @@ mod tests {
             1,
         );
         let res = looks.take(Target::Gizmos, &text);
-        assert!(res.is_ok(), "an edited debug_look.ron within range should parse");
+        assert!(
+            res.is_ok(),
+            "an edited debug_look.ron within range should parse"
+        );
         assert_eq!(looks.gizmos.gizmos.max_lines, 20000);
         assert_eq!(looks.haze, before_haze);
         assert_eq!(looks.shadow, before_shadow);
