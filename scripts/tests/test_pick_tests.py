@@ -226,8 +226,8 @@ class Selection(FakeWorkspace):
 
     def test_terrain_colour_in_the_ron_file_selects_the_crates_that_name_assets(self):
         p = self.plan(["assets/config/terrain_look.ron"])
-        self.assertEqual(p["touched"], ["sf_data", "sf_render", "sf_model_gen"])
-        self.assertTrue(any("assets/ changed" in n and "sf_render" in n for n in p["notes"]))
+        self.assertEqual(p["touched"], ["sf_render"])
+        self.assertTrue(any("terrain_look.ron" in n and "sf_render" in n for n in p["notes"]))
         self.assertIn("sf_render/look_data", self.selected(p))
         self.assertNotIn("sf_render/terrain_look_screenshot", self.selected(p))
 
@@ -725,7 +725,7 @@ class Git(unittest.TestCase):
         buf = io.StringIO()
         target, _ = pt.slot_guard(self.root, "a", target_root=os.path.join(self.root, "slots"), out=buf)
         self.assertGreater(os.path.getmtime(path), 1_000_000)
-        self.assertIn("touching the tracked files", buf.getvalue())
+        self.assertIn("all tracked build inputs", buf.getvalue())
         os.utime(path, (1_000_000, 1_000_000))
         buf = io.StringIO()
         pt.slot_guard(self.root, "a", target_root=os.path.join(self.root, "slots"), out=buf)

@@ -28,7 +28,7 @@ so no row, tier or timing check covers it). A `mod x;` line inside a block comme
 Which crates count as touched (T) by a changed path:
   - a path under a package directory: that package;
   - root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`: every package;
-  - `assets/**`: every package whose Rust sources contain the string `assets` (printed);
+  - `assets/**`: selectively routed — `assets/shaders/` to packages whose non-test sources name the shader file (else `sf_render`), `assets/terrain/` to `sf_render` and `sf_terrain_gen`, `assets/scenarios/` to `sf_headless`, `assets/audio/` to `sf_audio` and `sf_game`, and `assets/config/` to packages whose non-test sources name the file (by last two path parts or basename); any other `assets/` path (or unmatched `assets/config/` file) falls back to every package whose Rust sources contain the string `assets` (printed);
   - `content/**`: every package whose Rust sources (tests included) contain `content/` (printed);
   - a non-`.rs` file inside a package: that package, plus every package whose sources outside
     `tests/` name it by its last two path parts;

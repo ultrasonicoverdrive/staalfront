@@ -8,12 +8,14 @@ The target directory is $SF_TARGET_ROOT/<slot> (default root C:/sf-target), so a
 keeps its compiled dependencies from one work package to the next instead of starting a cold
 target directory per worktree. One slot is used by one builder at a time, never by two at once.
 
-Stale-build guard: cargo decides whether a workspace crate is fresh by file mtimes. When the
-slot's `.sf-worktree` marker names another worktree, we touch only build-input paths
-(`crates/`, `tools/`, `assets/shaders/`, `assets/config/`, `Cargo.toml`, `Cargo.lock`) intersected
-with `git diff --name-only <last_sha> HEAD` plus dirty/untracked files under those prefixes
-(falling back to all tracked build-input files if `<last_sha>` is unknown/missing/invalid).
-Non-build assets (PNGs, GLBs, OGGs, docs, screenshots) are never touched.
+Stale-build guard: cargo decides whether a workspace crate is fresh by file mtimes. The slot's
+`.sf-worktree` marker records `<worktree_path>\n<HEAD_sha>\n<dirty>` on every run (where `<dirty>`
+is `1` if any build-input file is modified or untracked, else `0`). When the marker names another
+worktree, we touch only build-input paths (`crates/`, `tools/`, `assets/shaders/`, `assets/config/`,
+`Cargo.toml`, `Cargo.lock`) intersected with `git diff --name-only <last_sha> HEAD` plus
+dirty/untracked files under those prefixes — falling back to all tracked build-input files if
+`<last_sha>` is unknown/missing/invalid, `<dirty>` is `1`, or the marker is missing/legacy
+(1-line or 2-line). Non-build assets (PNGs, GLBs, OGGs, docs, screenshots) are never touched.
 """
 
 import os
@@ -43,13 +45,38 @@ def is_build_input(path):
 
 
 def parse_marker(text):
-    """Parse `.sf-worktree` marker content: `<worktree_path>\\n<HEAD_sha>` or legacy single-line."""
+    """Parse `.sf-worktree` marker content: `<worktree_path>\\n<HEAD_sha>\\n<dirty>`.
+    Returns `(top, sha, dirty)` where missing/legacy 1- or 2-line markers report `dirty=True`."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
-        return "", ""
+        return "", "", True
     if len(lines) == 1:
-        return lines[0], ""
-    return lines[0], lines[1]
+        return lines[0], "", True
+    if len(lines) == 2:
+        return lines[0], lines[1], True
+    return lines[0], lines[1], lines[2] != "0"
+
+
+def _head_sha(top):
+    """Return HEAD commit SHA, or empty string on an unborn branch."""
+    res = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=top, capture_output=True)
+    if res.returncode != 0:
+        return ""
+    return res.stdout.decode("utf-8").strip()
+
+
+def is_dirty_build_inputs(top):
+    """Return True if HEAD is unborn or any build-input file is modified or untracked."""
+    if not _head_sha(top):
+        return True
+    for args in (
+        ("diff", "--name-only", "--no-renames", "-z", "HEAD"),
+        ("ls-files", "-o", "--exclude-standard", "-z"),
+    ):
+        for path in git_out(top, *args).split("\0"):
+            if path and is_build_input(path):
+                return True
+    return False
 
 
 def _valid_commit(top, sha):
@@ -120,18 +147,19 @@ def slot_guard(root, slot, target_root=None, out=None, check_size=True):
     if not slot or re.search(r"[^A-Za-z0-9_-]", slot):
         raise SystemExit(f"cargo-slot: bad slot name '{slot}'")
     top = git_out(root, "rev-parse", "--show-toplevel").strip()
-    head_sha = git_out(top, "rev-parse", "HEAD").strip()
+    head_sha = _head_sha(top)
     target_root = target_root or os.environ.get("SF_TARGET_ROOT", "C:/sf-target")
     target = posix_join(target_root.replace("\\", "/").rstrip("/"), slot)
     os.makedirs(target, exist_ok=True)
     marker = os.path.join(target, ".sf-worktree")
-    last_top, last_sha = "", ""
+    last_top, last_sha, last_dirty = "", "", True
     if os.path.exists(marker):
         with open(marker, encoding="utf-8") as f:
-            last_top, last_sha = parse_marker(f.read())
+            last_top, last_sha, last_dirty = parse_marker(f.read())
     if last_top != top:
-        to_touch = build_input_paths_to_touch(top, last_sha)
-        reason = f"diff from {last_sha[:8]}" if _valid_commit(top, last_sha) else "all tracked build inputs"
+        use_diff = (not last_dirty) and _valid_commit(top, last_sha)
+        to_touch = build_input_paths_to_touch(top, last_sha if use_diff else "")
+        reason = f"diff from {last_sha[:8]}" if use_diff else "all tracked build inputs"
         print(
             f"cargo-slot: slot {slot} ({target}) last used by '{last_top or 'nothing'}': "
             f"touching {len(to_touch)} build-input file(s) ({reason})",
@@ -141,10 +169,11 @@ def slot_guard(root, slot, target_root=None, out=None, check_size=True):
             full = os.path.join(top, rel)
             if os.path.exists(full):
                 os.utime(full, None)
-        with open(marker, "w", encoding="utf-8", newline="\n") as f:
-            f.write(f"{top}\n{head_sha}")
     else:
         print(f"cargo-slot: slot {slot} ({target}), same worktree, no touch", file=out)
+    dirty = "1" if is_dirty_build_inputs(top) else "0"
+    with open(marker, "w", encoding="utf-8", newline="\n") as f:
+        f.write(f"{top}\n{head_sha}\n{dirty}")
     if check_size:
         _check_slot_size(target, slot, out)
     return target, top

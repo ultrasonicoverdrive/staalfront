@@ -9,7 +9,7 @@ import tempfile
 import time
 import unittest
 
-SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if SCRIPTS not in sys.path:
     sys.path.insert(0, SCRIPTS)
 
@@ -142,7 +142,8 @@ class SelectiveAssetsRoutingTests(unittest.TestCase):
 
 class DefaultBaseTests(unittest.TestCase):
     def test_default_base_is_origin_main(self):
-        src = open(os.path.join(SCRIPTS, "pick_tests.py"), encoding="utf-8").read()
+        with open(os.path.join(SCRIPTS, "pick_tests.py"), encoding="utf-8") as f:
+            src = f.read()
         self.assertIn('default="origin/main"', src)
         self.assertNotIn('default="origin/join/look-v2"', src)
 
@@ -184,7 +185,7 @@ class CargoSlotTests(unittest.TestCase):
             slot_dir = os.path.join(target_root, "a")
             os.makedirs(slot_dir, exist_ok=True)
             with open(os.path.join(slot_dir, ".sf-worktree"), "w", encoding="utf-8") as f:
-                f.write(f"/some/other/worktree\n{sha1}")
+                f.write(f"/some/other/worktree\n{sha1}\n0")
 
             buf = io.StringIO()
             cargo_slot.slot_guard(repo, "a", target_root=target_root, out=buf, check_size=False)
@@ -194,9 +195,10 @@ class CargoSlotTests(unittest.TestCase):
             self.assertAlmostEqual(os.path.getmtime(os.path.join(repo, "assets/icons/foo.png")), old_mtime, delta=1)
 
             with open(os.path.join(slot_dir, ".sf-worktree"), encoding="utf-8") as f:
-                saved_top, saved_sha = cargo_slot.parse_marker(f.read())
+                saved_top, saved_sha, saved_dirty = cargo_slot.parse_marker(f.read())
             self.assertTrue(saved_top)
             self.assertEqual(saved_sha, _git(repo, "rev-parse", "HEAD"))
+            self.assertFalse(saved_dirty)
 
     def test_legacy_single_line_marker_works_safely(self):
         with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as target_root:
@@ -210,6 +212,100 @@ class CargoSlotTests(unittest.TestCase):
             cargo_slot.slot_guard(repo, "a", target_root=target_root, out=buf, check_size=False)
             self.assertIn("touching", buf.getvalue())
             self.assertIn("all tracked build inputs", buf.getvalue())
+
+    def test_legacy_two_line_marker_falls_back_to_all_build_inputs(self):
+        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as target_root:
+            sha1 = self._init_repo(repo)
+            slot_dir = os.path.join(target_root, "a")
+            os.makedirs(slot_dir, exist_ok=True)
+            with open(os.path.join(slot_dir, ".sf-worktree"), "w", encoding="utf-8") as f:
+                f.write(f"/legacy/worktree/path\n{sha1}")
+
+            old_mtime = time.time() - 3600
+            lib_rs = os.path.join(repo, "crates/a/src/lib.rs")
+            os.utime(lib_rs, (old_mtime, old_mtime))
+
+            buf = io.StringIO()
+            cargo_slot.slot_guard(repo, "a", target_root=target_root, out=buf, check_size=False)
+            self.assertIn("all tracked build inputs", buf.getvalue())
+            self.assertGreater(os.path.getmtime(lib_rs), old_mtime + 10)
+
+    def test_dirty_worktree_switch_at_same_commit_touches_all_build_inputs(self):
+        with tempfile.TemporaryDirectory() as wt1, tempfile.TemporaryDirectory() as wt2, tempfile.TemporaryDirectory() as target_root:
+            c1 = self._init_repo(wt1)
+            _git(wt1, "worktree", "add", "--detach", wt2, c1)
+            try:
+                # Dirty a build-input file in wt1 without committing.
+                with open(os.path.join(wt1, "crates/a/src/lib.rs"), "w", encoding="utf-8") as f:
+                    f.write("pub fn a() { let _ = 42; }\n")
+
+                buf1 = io.StringIO()
+                cargo_slot.slot_guard(wt1, "a", target_root=target_root, out=buf1, check_size=False)
+
+                marker = os.path.join(target_root, "a", ".sf-worktree")
+                with open(marker, encoding="utf-8") as f:
+                    _, saved_sha, saved_dirty = cargo_slot.parse_marker(f.read())
+                self.assertEqual(saved_sha, c1)
+                self.assertTrue(saved_dirty)
+
+                # Switch to clean wt2 at the exact same commit C1.
+                old_mtime = time.time() - 3600
+                wt2_lib = os.path.join(wt2, "crates/a/src/lib.rs")
+                os.utime(wt2_lib, (old_mtime, old_mtime))
+
+                buf2 = io.StringIO()
+                cargo_slot.slot_guard(wt2, "a", target_root=target_root, out=buf2, check_size=False)
+                self.assertIn("all tracked build inputs", buf2.getvalue())
+                self.assertGreater(os.path.getmtime(wt2_lib), old_mtime + 10)
+            finally:
+                subprocess.run(["git", "worktree", "remove", "--force", wt2], cwd=wt1, capture_output=True)
+
+    def test_same_worktree_updates_marker_sha_after_commit(self):
+        with tempfile.TemporaryDirectory() as wt1, tempfile.TemporaryDirectory() as wt2, tempfile.TemporaryDirectory() as target_root:
+            self._init_repo(wt1)
+            foo_rel = "crates/a/src/foo.rs"
+            with open(os.path.join(wt1, foo_rel), "w", encoding="utf-8") as f:
+                f.write("pub fn foo() { let _ = 1; }\n")
+            _git(wt1, "add", foo_rel)
+            _git(wt1, "commit", "-m", "add foo.rs")
+            c1 = _git(wt1, "rev-parse", "HEAD")
+
+            _git(wt1, "worktree", "add", "--detach", wt2, c1)
+            try:
+                # First run in wt1 at C1.
+                cargo_slot.slot_guard(wt1, "a", target_root=target_root, out=io.StringIO(), check_size=False)
+
+                # Commit C2 in wt1 modifying foo.rs and run again on the same slot.
+                with open(os.path.join(wt1, foo_rel), "w", encoding="utf-8") as f:
+                    f.write("pub fn foo() { let _ = 2; }\n")
+                _git(wt1, "add", foo_rel)
+                _git(wt1, "commit", "-m", "update foo.rs")
+                c2 = _git(wt1, "rev-parse", "HEAD")
+
+                buf_same = io.StringIO()
+                cargo_slot.slot_guard(wt1, "a", target_root=target_root, out=buf_same, check_size=False)
+                self.assertIn("same worktree, no touch", buf_same.getvalue())
+
+                marker = os.path.join(target_root, "a", ".sf-worktree")
+                with open(marker, encoding="utf-8") as f:
+                    _, saved_sha, saved_dirty = cargo_slot.parse_marker(f.read())
+                self.assertEqual(saved_sha, c2)
+                self.assertFalse(saved_dirty)
+
+                # Switch to wt2 at C1: foo.rs must be touched and lib.rs must remain untouched.
+                old_mtime = time.time() - 3600
+                wt2_foo = os.path.join(wt2, foo_rel)
+                wt2_lib = os.path.join(wt2, "crates/a/src/lib.rs")
+                os.utime(wt2_foo, (old_mtime, old_mtime))
+                os.utime(wt2_lib, (old_mtime, old_mtime))
+
+                buf2 = io.StringIO()
+                cargo_slot.slot_guard(wt2, "a", target_root=target_root, out=buf2, check_size=False)
+                self.assertIn(f"diff from {c2[:8]}", buf2.getvalue())
+                self.assertGreater(os.path.getmtime(wt2_foo), old_mtime + 10)
+                self.assertAlmostEqual(os.path.getmtime(wt2_lib), old_mtime, delta=1)
+            finally:
+                subprocess.run(["git", "worktree", "remove", "--force", wt2], cwd=wt1, capture_output=True)
 
 
 if __name__ == "__main__":
