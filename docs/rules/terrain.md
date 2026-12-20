@@ -228,6 +228,73 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   layer's mean and contrast are those of the 11.12r plan table (`layer_means_and_contrast_hit_the_plan_table`).
   Presentation only; no sim data.
 
+## Weight mask of the grass family (WP11.11j0)
+
+`sf_data::terrain_weights::generate` turns a loaded `Map`, `TerrainTypes` and `TerrainWeights`
+(`assets/config/terrain_weights.ron`, compiled in via `TerrainWeights::embedded()`) into an RGBA8
+weight mask at 1 texel per metre (`width = map.width()`, `height = map.height()`, rows along `+z`).
+It is a pure CPU function and is not yet called by the game or renderer (WP11.11j1 wires it in).
+
+### Channels
+
+| Channel | Layer | Meaning |
+|---|---|---|
+| R | `grass_dry` | Dry grass weight (0..=255) |
+| G | `earth_cracked` | Cracked earth weight (0..=255) |
+| B | `mud` | Mud weight (0..=255) |
+| A | `stone_pebbles` | Stone/pebbles weight (0..=255) |
+| remainder | `grass_green` | `255 - (R + G + B + A)` |
+
+The mask is computed for every texel, including road, water, rock and ore cells, so bilinear
+filtering never produces a green rim at a border. Which cells use the mask is the reader's rule.
+
+### Rules (shipped `assets/config/terrain_weights.ron`)
+
+After converting `map.height_scale()` once to integer millimetres (`scale_mm`), everything uses
+integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
+
+* **Seed:** `20261220` (no per-map seed in the map format).
+* **Slope (stone):** `from_permille: 450`, `to_permille: 700`, `max: 255`. Flat shipped maps
+  (`m1`, `m2`) have stone share 0.
+* **Bands (distance to 4 m gameplay cells, rounded corners):**
+  * near `["road"]` -> `EarthCracked`, `reach_dm: 30`, `max: 200`
+  * near `["road"]` -> `GrassDry`, `reach_dm: 80`, `max: 150`
+  * near `["water"]` -> `Mud`, `reach_dm: 60`, `max: 230`
+  * near `["ore"]` -> `EarthCracked`, `reach_dm: 50`, `max: 180`
+* **Patches (two-octave value noise, fixed-point smoothstep):**
+  * `GrassDry`: `period_m: 28`, `620..740` permille, `max: 210`, `salt: 1`
+  * `EarthCracked`: `period_m: 17`, `720..800` permille, `max: 170`, `salt: 2`
+  * `Mud`: `period_m: 23`, `780..860` permille, `max: 120`, `salt: 3`
+* **Per layer:** maximum across its sources.
+* **Sum rule (fixed priority):** `stone`, then `mud`, then `earth`, then `dry`; each clamped to
+  `left` (starting at 255). `green` is the remainder.
+* **Not an input:** ore fill level (dynamic sim state), vehicle wear (j1/j3), fog of war.
+
+### Measured pins (`crates/sf_data/tests/terrain_weights.rs`)
+
+| Map | FNV-1a | Shares permille `[green, dry, earth, mud, stone]` |
+|---|---|---|
+| `generate_cells(64, 64, 1)` | `0x93edeaf9ae80e20b` | `[735, 105, 59, 68, 31]` |
+| `generate_cells(64, 64, 7)` | `0x71c2e9dab8a0bb77` | `[735, 104, 61, 66, 31]` |
+| `assets/maps/test64` | `0x4c10cf0b122303f3` | `[458, 66, 205, 152, 116]` |
+| `assets/maps/m1` | `0x54b3d5f0c0377987` | `[788, 127, 45, 37, 0]` |
+| `assets/maps/m2` | `0x9cdc8fd25d554bfc` | `[743, 124, 49, 82, 0]` |
+
+Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **525.96 ms** (exceeds the 50 ms
+guide; reported for j1 without blind optimisation).
+
+### How j1 and j2 read it
+
+* **j1 upload:** call `generate(map, &types, &TerrainWeights::embedded())` in
+  `Renderer::set_terrain_with`; upload `bytes()` as linear `Rgba8Unorm`, with box mips, linear
+  filter, clamp to edge (4 bytes/m² + 1/3 for mips).
+* **j1 shader:** sample at `world_xz / vec2(width, height)`, `green = 1 - (r + g + b + a)`,
+  skip layers under 0.02, height-blend using albedo alpha where the index texel is in the grass
+  family. Wear map stays a separate R8 stamped by j3.
+* **j2 tufts:** use `leading(x, z)` at scatter time on the CPU (`GrassDry` -> dry tufts,
+  `GrassGreen` -> green tufts, none for earth/mud/stone).
+* **Minimap/far colour:** `shares()` combined with `splat_manifest.ron` `far_mean`.
+
 ## Occupancy
 
 Every cell has at most one **occupant**, an entity. Only structures occupy cells;
