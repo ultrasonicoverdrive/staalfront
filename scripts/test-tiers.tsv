@@ -71,6 +71,7 @@ sf_data	build_picture	fast	-	-
 sf_data	buildings	fast	-	-
 sf_data	campaign	fast	-	-
 sf_data	golden	fast	-	-
+sf_data	terrain_weights	fast	timing	-
 sf_data	harvest	fast	-	-
 sf_data	match_files	fast	-	-
 sf_data	mission_files	fast	-	-
