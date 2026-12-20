@@ -22,6 +22,7 @@ pub mod build_stages;
 pub mod campaign;
 pub mod curve;
 pub mod damage;
+pub mod debug_look;
 pub mod decal_look;
 pub mod effects;
 pub mod fog_look;

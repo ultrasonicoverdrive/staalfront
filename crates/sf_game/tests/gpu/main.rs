@@ -20,6 +20,7 @@ mod defences_screenshot;
 mod destruction_screenshot;
 mod faction_models_screenshot;
 mod force_fire_screenshot;
+mod gizmo_pictures;
 mod harvest_screenshot;
 mod hud_draw_calls;
 mod look_reload;

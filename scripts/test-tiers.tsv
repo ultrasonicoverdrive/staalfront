@@ -108,6 +108,7 @@ sf_render	gpu::dust_cost	gpu	-	-
 sf_render	gpu::foliage_cost	gpu	-	-
 sf_render	gpu::foliage_gpu	gpu	-	-
 sf_render	gpu::gear_gpu	gpu	-	-
+sf_render	gpu::gizmo_gpu	gpu	-	-
 sf_render	cpu::glb_color0	fast	-	-
 sf_render	gpu::glb_screenshot	gpu	-	-
 sf_render	gpu::glb_texture	gpu	-	-
@@ -176,6 +177,7 @@ sf_game	gpu::faction_models_screenshot	gpu	-	-
 sf_game	fog_screenshot	gpu	timing	-
 sf_game	logic::force_fire	fast	-	-
 sf_game	gpu::force_fire_screenshot	gpu	-	-
+sf_game	gpu::gizmo_pictures	gpu	-	-
 sf_game	logic::formation_base	fast	-	-
 sf_game	fx_events	fast	timing	-
 sf_game	harvest_minimap_cost	gpu	timing	-

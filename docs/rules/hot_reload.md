@@ -10,7 +10,7 @@ A refused file (parse or validation error) keeps the previous look in memory and
 
 ## Route table
 
-### Reloaded files (10 look files + 4 config files)
+### Reloaded files (11 look files + 4 config files)
 
 | File | Action |
 |---|---|
@@ -24,6 +24,7 @@ A refused file (parse or validation error) keeps the previous look in memory and
 | `surface_look.ron` | Reloads surface look via `Renderer::set_surface_look` (`--surface off` wins). **Note:** `enabled` only affects models loaded later. |
 | `foliage_look.ron` | Reloads foliage look via `Renderer::set_foliage_look` |
 | `shadow_look.ron` | Reloads shadow look via `Renderer::set_shadow_look` |
+| `debug_look.ron` | Reloads the debug gizmo lines' limits and colours (WP1.18, `debug_gizmos.md`); read fresh every frame by `debug_gizmos::fill`, nothing pushed to the renderer on reload itself |
 | `effects.ron` | Parses the whole file and reloads **only the `dust` block** via `FxPlayer::set_dust`; `limits` and the particle pool are untouched |
 | `units.ron` | Existing `reload_style` path |
 | `ui.ron` | Existing `hud.reload_config` path |

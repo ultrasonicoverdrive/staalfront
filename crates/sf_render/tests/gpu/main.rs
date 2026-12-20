@@ -22,6 +22,7 @@ mod dust_cost;
 mod foliage_cost;
 mod foliage_gpu;
 mod gear_gpu;
+mod gizmo_gpu;
 mod glb_screenshot;
 mod glb_texture;
 mod grade_gpu;

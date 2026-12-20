@@ -179,6 +179,9 @@ pub struct PanelState {
     /// The button that switches MSAA between off and 4x (WP11.11d) was pressed: the game switches it
     /// and clears this.
     pub msaa_toggle: bool,
+    /// The six "Debug lines" checkboxes (WP1.18, `docs/rules/debug_gizmos.md`): world-space debug
+    /// lines, all off by default.
+    pub gizmos: crate::debug_gizmos::GizmoToggles,
 }
 
 impl PanelState {
@@ -195,6 +198,7 @@ impl PanelState {
             light_next: false,
             shadows_toggle: false,
             msaa_toggle: false,
+            gizmos: crate::debug_gizmos::GizmoToggles::default(),
         }
     }
 }
@@ -578,6 +582,23 @@ fn view_toggles(ui: &mut egui::Ui, data: &PanelData, state: &mut PanelState) {
         ui.radio_value(&mut state.unit_display, UnitDisplay::Models, "models");
         ui.radio_value(&mut state.unit_display, UnitDisplay::Icons, "icons");
     });
+    CollapsingHeader::new("Debug lines")
+        .default_open(true)
+        .show(ui, |ui| {
+            let g = &mut state.gizmos;
+            ui.checkbox(&mut g.weapon_range, "Weapon range")
+                .on_hover_text("A circle on the ground at each armed unit's weapon range (debug_look.ron: weapon_range colour).");
+            ui.checkbox(&mut g.body_radius, "Body radius")
+                .on_hover_text("A circle at half the body size `UnitStats::size` gives each unit (debug_look.ron: body colour).");
+            ui.checkbox(&mut g.footprints, "Footprints")
+                .on_hover_text("An outline on the ground over the cells each structure covers (debug_look.ron: footprint colour).");
+            ui.checkbox(&mut g.haze_islands, "Haze islands")
+                .on_hover_text("An outline approximating the haze's clear island round each unit's contact shadow (debug_look.ron: haze_island colour).");
+            ui.checkbox(&mut g.sun_fit, "Sun fit")
+                .on_hover_text("The sun shadow map's fitted box and the camera footprint it was fitted to, one frame behind the picture (debug_look.ron: sun_fit colour).");
+            ui.checkbox(&mut g.terrain_tiles, "Terrain tiles")
+                .on_hover_text("A box per terrain chunk, drawn chunks coloured by level, culled ones in their own colour (debug_look.ron: tile_drawn, tile_culled).");
+        });
 }
 
 /// Run one egui pass for `input` and tessellate it. Returns the frame to
@@ -889,11 +910,59 @@ mod tests {
             "pan speed",
             "pitch zoomed in (deg)",
             "Reset camera",
+            "Debug lines",
+            "Weapon range",
+            "Body radius",
+            "Footprints",
+            "Haze islands",
+            "Sun fit",
+            "Terrain tiles",
         ] {
             assert!(has(needle), "missing {needle:?} in {all:?}");
         }
         // Only mesh kinds that exist are listed.
         assert!(has("Cube") && has("Cone") && !has("Pyramid"));
+    }
+
+    #[test]
+    fn the_gizmo_toggles_start_off() {
+        let state = PanelState::new(CameraConfig::default());
+        let g = state.gizmos;
+        assert!(!g.weapon_range);
+        assert!(!g.body_radius);
+        assert!(!g.footprints);
+        assert!(!g.haze_islands);
+        assert!(!g.sun_fit);
+        assert!(!g.terrain_tiles);
+    }
+
+    #[test]
+    fn the_six_gizmo_checkboxes_are_in_the_view_section() {
+        let ctx = egui::Context::default();
+        let mut state = PanelState::new(CameraConfig::default());
+        let (texts, _) = pass(&ctx, &sample_data(), &mut state);
+        let view_index = texts.iter().position(|t| t == "View").expect("View header");
+        let debug_index = texts
+            .iter()
+            .position(|t| t == "Debug lines")
+            .expect("Debug lines header");
+        assert!(
+            debug_index > view_index,
+            "Debug lines must be inside the View window"
+        );
+        for needle in [
+            "Weapon range",
+            "Body radius",
+            "Footprints",
+            "Haze islands",
+            "Sun fit",
+            "Terrain tiles",
+        ] {
+            assert!(
+                texts.iter().any(|t| t == needle),
+                "missing {needle:?} in {texts:?}"
+            );
+        }
     }
 
     #[test]

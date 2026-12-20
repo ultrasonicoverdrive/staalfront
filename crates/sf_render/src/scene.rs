@@ -489,8 +489,8 @@ mod tests {
             "the member list is the Rust struct"
         );
         // The four shaders that read the sun shadow, the wind or the eye carry the whole struct; the
-        // four that read only the first four members (the light) carry that prefix, which a bigger
-        // uniform buffer satisfies. Every one of the eight is listed, so a ninth shader with a copy
+        // six that read only the first four members (the light) carry that prefix, which a bigger
+        // uniform buffer satisfies. Every one of the ten is listed, so an eleventh shader with a copy
         // has to be added here.
         let full = [
             ("scene", include_str!("../../../assets/shaders/scene.wgsl")),
@@ -519,6 +519,7 @@ mod tests {
                 "haze_island",
                 include_str!("../../../assets/shaders/haze_island.wgsl"),
             ),
+            ("gizmo", include_str!("../../../assets/shaders/gizmo.wgsl")),
         ];
         for (name, text) in full {
             assert_eq!(
