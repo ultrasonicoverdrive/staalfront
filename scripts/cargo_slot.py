@@ -11,10 +11,10 @@ target directory per worktree. One slot is used by one builder at a time, never 
 Stale-build guard: cargo decides whether a workspace crate is fresh by file mtimes. The slot's
 `.sf-worktree` marker records `<worktree_path>\n<HEAD_sha>\n<dirty>` on every run (where `<dirty>`
 is `1` if any build-input file is modified or untracked, else `0`). When the marker names another
-worktree, we touch only build-input paths (`crates/`, `tools/`, `assets/shaders/`, `assets/config/`,
-`Cargo.toml`, `Cargo.lock`) intersected with `git diff --name-only <last_sha> HEAD` plus
-dirty/untracked files under those prefixes — falling back to all tracked build-input files if
-`<last_sha>` is unknown/missing/invalid, `<dirty>` is `1`, or the marker is missing/legacy
+worktree, we touch only build-input paths (see `BUILD_INPUT_PREFIXES` and `BUILD_INPUT_FILES`)
+intersected with `git diff --name-only <last_sha> HEAD` plus dirty/untracked files under those
+prefixes — falling back to all tracked and untracked build-input files if `<last_sha>` is
+unknown/missing/invalid, `<dirty>` is `1`, `HEAD` is unborn, or the marker is missing/legacy
 (1-line or 2-line). Non-build assets (PNGs, GLBs, OGGs, docs, screenshots) are never touched.
 """
 
@@ -24,8 +24,25 @@ import subprocess
 import sys
 import time
 
-BUILD_INPUT_PREFIXES = ("crates/", "tools/", "assets/shaders/", "assets/config/")
-BUILD_INPUT_FILES = ("Cargo.toml", "Cargo.lock")
+BUILD_INPUT_PREFIXES = (
+    "crates/",
+    "tools/",
+    "assets/shaders/",
+    "assets/config/",
+    "assets/matches/",
+    "assets/campaigns/",
+    "assets/ai/",
+    "assets/fonts/",
+    ".cargo/",
+)
+BUILD_INPUT_FILES = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "assets/ui/pictures/recipe.ron",
+    "assets/ui/pictures/pictures.ron",
+    "docs/bench/README.md",
+)
 SLOT_WARN_BYTES = 25 * 1024 * 1024 * 1024  # 25 GB
 SIZE_CHECK_MAX_FILES = 50_000
 SIZE_CHECK_MAX_SECONDS = 2.0
@@ -47,7 +64,9 @@ def is_build_input(path):
 def parse_marker(text):
     """Parse `.sf-worktree` marker content: `<worktree_path>\\n<HEAD_sha>\\n<dirty>`.
     Returns `(top, sha, dirty)` where missing/legacy 1- or 2-line markers report `dirty=True`."""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    lines = [line.strip() for line in text.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
     if not lines:
         return "", "", True
     if len(lines) == 1:
@@ -92,7 +111,7 @@ def _valid_commit(top, sha):
 
 def build_input_paths_to_touch(top, last_sha):
     """Return sorted relative build-input paths to touch when switching worktrees."""
-    if _valid_commit(top, last_sha):
+    if _head_sha(top) and _valid_commit(top, last_sha):
         paths = set()
         for args in (
             ("diff", "--name-only", "--no-renames", "-z", last_sha, "HEAD"),
@@ -101,9 +120,14 @@ def build_input_paths_to_touch(top, last_sha):
         ):
             paths.update(x for x in git_out(top, *args).split("\0") if x)
         return sorted(p for p in paths if is_build_input(p))
-    # Fallback: all tracked files under build-input prefixes/files.
-    all_tracked = [x for x in git_out(top, "ls-files", "-z").split("\0") if x]
-    return sorted(p for p in all_tracked if is_build_input(p))
+    # Fallback: all tracked and untracked (non-ignored) build-input files.
+    paths = set()
+    for args in (
+        ("ls-files", "-z"),
+        ("ls-files", "-o", "--exclude-standard", "-z"),
+    ):
+        paths.update(x for x in git_out(top, *args).split("\0") if x)
+    return sorted(p for p in paths if is_build_input(p))
 
 
 def _check_slot_size(target, slot, out):
@@ -120,13 +144,14 @@ def _check_slot_size(target, slot, out):
                 total += os.path.getsize(os.path.join(dirpath, name))
             except OSError:
                 continue
-    if total > SLOT_WARN_BYTES:
-        gb = total / (1024 * 1024 * 1024)
-        print(
-            f"cargo-slot: WARNING: slot {slot} ({target}) is {gb:.1f} GB (> 25 GB); "
-            "consider pruning stale artifacts",
-            file=out,
-        )
+            if total > SLOT_WARN_BYTES:
+                gb = total / (1024 * 1024 * 1024)
+                print(
+                    f"cargo-slot: WARNING: slot {slot} ({target}) is > {gb:.1f} GB (> 25 GB); "
+                    "consider pruning stale artifacts",
+                    file=out,
+                )
+                return
 
 
 def assets_env(inherited, top):
@@ -148,7 +173,7 @@ def slot_guard(root, slot, target_root=None, out=None, check_size=True):
         raise SystemExit(f"cargo-slot: bad slot name '{slot}'")
     top = git_out(root, "rev-parse", "--show-toplevel").strip()
     head_sha = _head_sha(top)
-    target_root = target_root or os.environ.get("SF_TARGET_ROOT", "C:/sf-target")
+    target_root = target_root or os.environ.get("SF_TARGET_ROOT") or "C:/sf-target"
     target = posix_join(target_root.replace("\\", "/").rstrip("/"), slot)
     os.makedirs(target, exist_ok=True)
     marker = os.path.join(target, ".sf-worktree")
@@ -157,7 +182,7 @@ def slot_guard(root, slot, target_root=None, out=None, check_size=True):
         with open(marker, encoding="utf-8") as f:
             last_top, last_sha, last_dirty = parse_marker(f.read())
     if last_top != top:
-        use_diff = (not last_dirty) and _valid_commit(top, last_sha)
+        use_diff = (not last_dirty) and bool(head_sha) and _valid_commit(top, last_sha)
         to_touch = build_input_paths_to_touch(top, last_sha if use_diff else "")
         reason = f"diff from {last_sha[:8]}" if use_diff else "all tracked build inputs"
         print(

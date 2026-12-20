@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if SCRIPTS not in sys.path:
@@ -86,17 +87,35 @@ class SelectiveAssetsRoutingTests(unittest.TestCase):
             )
             self.assertEqual(touched, {"sf_data"})
 
-    def test_scenarios_routes_to_sf_headless(self):
+    def test_scenarios_routes_to_sf_headless_and_match_ron_adds_sf_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             ws = _make_fake_ws(
                 tmp,
                 {
                     "crates/sf_sim/src/lib.rs": 'pub const A: &str = "assets";\n',
                     "crates/sf_headless/src/lib.rs": 'pub const A: &str = "assets";\n',
+                    "crates/sf_data/src/lib.rs": 'pub const A: &str = "assets";\n',
                 },
             )
             touched, _, _ = pick_tests.touched_packages(ws, ["assets/scenarios/foo.ron"])
             self.assertEqual(touched, {"sf_headless"})
+            touched_match, _, _ = pick_tests.touched_packages(
+                ws, ["assets/scenarios/demo/match.ron"]
+            )
+            self.assertEqual(touched_match, {"sf_headless", "sf_data"})
+
+    def test_config_unions_path_and_basename_matches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = _make_fake_ws(
+                tmp,
+                {
+                    "crates/crate_a/src/lib.rs": 'pub const A: &str = "config/foo.ron";\n',
+                    "crates/crate_b/src/lib.rs": 'pub const B: &str = "foo.ron";\n',
+                    "crates/sf_sim/src/lib.rs": 'pub const R: &str = "assets";\n',
+                },
+            )
+            touched, _, _ = pick_tests.touched_packages(ws, ["assets/config/foo.ron"])
+            self.assertEqual(touched, {"crate_a", "crate_b"})
 
     def test_shaders_routes_to_naming_crate_not_sf_sim(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,18 +131,31 @@ class SelectiveAssetsRoutingTests(unittest.TestCase):
             self.assertEqual(touched, {"sf_ui"})
             self.assertNotIn("sf_sim", touched)
 
-    def test_audio_routes_to_sf_audio_and_sf_game(self):
+    def test_audio_routes_by_subdirectory(self):
         with tempfile.TemporaryDirectory() as tmp:
             ws = _make_fake_ws(
                 tmp,
                 {
                     "crates/sf_sim/src/lib.rs": 'pub const A: &str = "assets";\n',
-                    "crates/sf_audio/src/lib.rs": 'pub fn a() {}\n',
-                    "crates/sf_game/src/lib.rs": 'pub fn g() {}\n',
+                    "crates/sf_audio/src/lib.rs": "pub fn a() {}\n",
+                    "crates/sf_game/src/lib.rs": "pub fn g() {}\n",
+                    "crates/sf_sound_gen/src/lib.rs": "pub fn s() {}\n",
+                    "crates/sf_music_gen/src/lib.rs": "pub fn m() {}\n",
+                    "crates/sf_voice_gen/src/lib.rs": "pub fn v() {}\n",
+                    "crates/sf_cutscene/src/lib.rs": "pub fn c() {}\n",
                 },
             )
-            touched, _, _ = pick_tests.touched_packages(ws, ["assets/audio/bank.ron"])
-            self.assertEqual(touched, {"sf_audio", "sf_game"})
+            cases = (
+                ("assets/audio/sfx/boom.ogg", {"sf_audio", "sf_game", "sf_sound_gen"}),
+                ("assets/audio/music/theme.ogg", {"sf_audio", "sf_game", "sf_music_gen"}),
+                ("assets/audio/voice/briefing/m1.ogg", {"sf_audio", "sf_game", "sf_cutscene"}),
+                ("assets/audio/voice/unit/ok.ogg", {"sf_audio", "sf_game", "sf_voice_gen"}),
+                ("assets/audio/bank.ron", {"sf_audio", "sf_game", "sf_music_gen"}),
+            )
+            for path, expected in cases:
+                with self.subTest(path=path):
+                    touched, _, _ = pick_tests.touched_packages(ws, [path])
+                    self.assertEqual(touched, expected)
 
     def test_unknown_asset_falls_back_to_assets_packages(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -142,10 +174,18 @@ class SelectiveAssetsRoutingTests(unittest.TestCase):
 
 class DefaultBaseTests(unittest.TestCase):
     def test_default_base_is_origin_main(self):
-        with open(os.path.join(SCRIPTS, "pick_tests.py"), encoding="utf-8") as f:
-            src = f.read()
-        self.assertIn('default="origin/main"', src)
-        self.assertNotIn('default="origin/join/look-v2"', src)
+        captured = {}
+        orig_parse = pick_tests.argparse.ArgumentParser.parse_args
+
+        def spy_parse(self, *args, **kwargs):
+            ns = orig_parse(self, *args, **kwargs)
+            captured["base"] = ns.base
+            raise SystemExit(0)
+
+        with mock.patch.object(pick_tests.argparse.ArgumentParser, "parse_args", spy_parse):
+            with self.assertRaises(SystemExit):
+                pick_tests.main([])
+        self.assertEqual(captured.get("base"), "origin/main")
 
 
 class CargoSlotTests(unittest.TestCase):
@@ -208,10 +248,15 @@ class CargoSlotTests(unittest.TestCase):
             with open(os.path.join(slot_dir, ".sf-worktree"), "w", encoding="utf-8") as f:
                 f.write("/legacy/worktree/path")
 
+            old_mtime = time.time() - 3600
+            lib_rs = os.path.join(repo, "crates/a/src/lib.rs")
+            os.utime(lib_rs, (old_mtime, old_mtime))
+
             buf = io.StringIO()
             cargo_slot.slot_guard(repo, "a", target_root=target_root, out=buf, check_size=False)
             self.assertIn("touching", buf.getvalue())
             self.assertIn("all tracked build inputs", buf.getvalue())
+            self.assertGreater(os.path.getmtime(lib_rs), old_mtime + 10)
 
     def test_legacy_two_line_marker_falls_back_to_all_build_inputs(self):
         with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as target_root:
@@ -306,6 +351,93 @@ class CargoSlotTests(unittest.TestCase):
                 self.assertAlmostEqual(os.path.getmtime(wt2_lib), old_mtime, delta=1)
             finally:
                 subprocess.run(["git", "worktree", "remove", "--force", wt2], cwd=wt1, capture_output=True)
+
+    def test_embedded_asset_marks_dirty_and_is_touched_on_diff_switch(self):
+        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as target_root:
+            sha1 = self._init_repo(repo)
+            m1_rel = "assets/matches/m1.ron"
+            m1_full = os.path.join(repo, m1_rel)
+            os.makedirs(os.path.dirname(m1_full), exist_ok=True)
+            with open(m1_full, "w", encoding="utf-8") as f:
+                f.write("(match: 1)\n")
+            _git(repo, "add", m1_rel)
+            _git(repo, "commit", "-m", "add embedded match")
+
+            # Modifying the embedded asset marks dirty=1.
+            with open(m1_full, "w", encoding="utf-8") as f:
+                f.write("(match: 2)\n")
+            self.assertTrue(cargo_slot.is_dirty_build_inputs(repo))
+
+            _git(repo, "add", m1_rel)
+            _git(repo, "commit", "-m", "update embedded match")
+            self.assertFalse(cargo_slot.is_dirty_build_inputs(repo))
+
+            old_mtime = time.time() - 3600
+            os.utime(m1_full, (old_mtime, old_mtime))
+
+            slot_dir = os.path.join(target_root, "a")
+            os.makedirs(slot_dir, exist_ok=True)
+            with open(os.path.join(slot_dir, ".sf-worktree"), "w", encoding="utf-8") as f:
+                f.write(f"/some/other/worktree\n{sha1}\n0")
+
+            buf = io.StringIO()
+            cargo_slot.slot_guard(repo, "a", target_root=target_root, out=buf, check_size=False)
+            self.assertIn(f"diff from {sha1[:8]}", buf.getvalue())
+            self.assertGreater(os.path.getmtime(m1_full), old_mtime + 10)
+
+    def test_parse_marker_preserves_internal_empty_lines(self):
+        self.assertEqual(cargo_slot.parse_marker("/wt\n\n1"), ("/wt", "", True))
+        self.assertEqual(cargo_slot.parse_marker("/wt\n\n0"), ("/wt", "", False))
+        self.assertEqual(cargo_slot.parse_marker("/wt\nabc1234\n\n"), ("/wt", "abc1234", True))
+        self.assertEqual(cargo_slot.parse_marker("/wt\n"), ("/wt", "", True))
+        self.assertEqual(cargo_slot.parse_marker("\n\n"), ("", "", True))
+
+    def test_unborn_head_marker_and_switch_from_clean_commit(self):
+        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as orphan, tempfile.TemporaryDirectory() as target_root:
+            sha1 = self._init_repo(repo)
+            # Run on clean committed repo first.
+            cargo_slot.slot_guard(repo, "a", target_root=target_root, out=io.StringIO(), check_size=False)
+            marker = os.path.join(target_root, "a", ".sf-worktree")
+            with open(marker, encoding="utf-8") as f:
+                _, saved_sha, saved_dirty = cargo_slot.parse_marker(f.read())
+            self.assertEqual(saved_sha, sha1)
+            self.assertFalse(saved_dirty)
+
+            # Create an orphan (unborn HEAD) repo with a tracked and an untracked build input.
+            _git(orphan, "init")
+            _git(orphan, "config", "user.email", "test@example.com")
+            _git(orphan, "config", "user.name", "Test")
+            untracked_rel = "crates/u/src/lib.rs"
+            untracked_full = os.path.join(orphan, untracked_rel)
+            os.makedirs(os.path.dirname(untracked_full), exist_ok=True)
+            with open(untracked_full, "w", encoding="utf-8") as f:
+                f.write("pub fn u() {}\n")
+            old_mtime = time.time() - 3600
+            os.utime(untracked_full, (old_mtime, old_mtime))
+
+            buf = io.StringIO()
+            cargo_slot.slot_guard(orphan, "a", target_root=target_root, out=buf, check_size=False)
+            self.assertIn("all tracked build inputs", buf.getvalue())
+            self.assertGreater(os.path.getmtime(untracked_full), old_mtime + 10)
+
+            with open(marker, encoding="utf-8") as f:
+                raw = f.read()
+            saved_top, saved_sha, saved_dirty = cargo_slot.parse_marker(raw)
+            self.assertTrue(saved_top)
+            self.assertEqual(saved_sha, "")
+            self.assertTrue(saved_dirty)
+
+    def test_check_slot_size_warns_before_file_limit(self):
+        with tempfile.TemporaryDirectory() as target:
+            for name, size in (("a.bin", 1024), ("b.bin", 1024)):
+                with open(os.path.join(target, name), "wb") as f:
+                    f.write(b"\0" * size)
+            buf = io.StringIO()
+            with mock.patch.object(cargo_slot, "SLOT_WARN_BYTES", 512), mock.patch.object(
+                cargo_slot, "SIZE_CHECK_MAX_FILES", 1
+            ):
+                cargo_slot._check_slot_size(target, "a", buf)
+            self.assertIn("WARNING: slot a", buf.getvalue())
 
 
 if __name__ == "__main__":

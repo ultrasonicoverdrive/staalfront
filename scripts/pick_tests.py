@@ -10,9 +10,9 @@ Local runs test only what the change can break; CI still runs every test on ever
         every `.rs` file under a `tests/` directory belongs to a test target.
     python -I scripts/pick_tests.py [--base REF] [--also crate/target ...] [--run --slot a]
         Prints one `cargo test` line per crate, then every target it does NOT run (SKIPPED).
-        `--run` runs those lines in the slot's target directory, with the same stale-build guard
-        as `scripts/cargo-slot.sh` (ported here: cargo is started from Python, never through bash,
-        so `--config` values with quotes reach cargo intact on Windows).
+        `--run` runs those lines in the slot's target directory, sharing `slot_guard` from
+        `scripts/cargo_slot.py` (cargo is started from Python, never through bash, so `--config`
+        values with quotes reach cargo intact on Windows).
 
 Test programs (WP0.12): a test target whose root declares modules with `#[test]` functions
 (e.g. sf_game `tests/gpu/main.rs`) is a program; each such module is a unit with its own table
@@ -28,7 +28,7 @@ so no row, tier or timing check covers it). A `mod x;` line inside a block comme
 Which crates count as touched (T) by a changed path:
   - a path under a package directory: that package;
   - root `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`: every package;
-  - `assets/**`: selectively routed — `assets/shaders/` to packages whose non-test sources name the shader file (else `sf_render`), `assets/terrain/` to `sf_render` and `sf_terrain_gen`, `assets/scenarios/` to `sf_headless`, `assets/audio/` to `sf_audio` and `sf_game`, and `assets/config/` to packages whose non-test sources name the file (by last two path parts or basename); any other `assets/` path (or unmatched `assets/config/` file) falls back to every package whose Rust sources contain the string `assets` (printed);
+  - `assets/**`: selectively routed — `assets/shaders/` to packages whose non-test sources name the shader file (else `sf_render`), `assets/terrain/` to `sf_render` and `sf_terrain_gen`, `assets/scenarios/` to `sf_headless` (plus `sf_data` for `*/match.ron`), `assets/audio/` by subdir (`sfx/` -> `sf_audio`, `sf_game`, `sf_sound_gen`; `music/` -> `sf_audio`, `sf_game`, `sf_music_gen`; `voice/briefing/` -> `sf_audio`, `sf_game`, `sf_cutscene`; `voice/` -> `sf_audio`, `sf_game`, `sf_voice_gen`; other -> `sf_audio`, `sf_game`, `sf_music_gen`), and `assets/config/` to the union of packages whose non-test sources name the file by last two path parts or basename; any other `assets/` path (or unmatched `assets/config/` file) falls back to every package whose Rust sources contain the string `assets` (printed);
   - `content/**`: every package whose Rust sources (tests included) contain `content/` (printed);
   - a non-`.rs` file inside a package: that package, plus every package whose sources outside
     `tests/` name it by its last two path parts;
@@ -479,8 +479,11 @@ def packages_naming(ws, path):
 
 ASSET_DIR_ROUTES = (
     ("assets/terrain/", ("sf_render", "sf_terrain_gen")),
-    ("assets/scenarios/", ("sf_headless",)),
-    ("assets/audio/", ("sf_audio", "sf_game")),
+    ("assets/audio/sfx/", ("sf_audio", "sf_game", "sf_sound_gen")),
+    ("assets/audio/music/", ("sf_audio", "sf_game", "sf_music_gen")),
+    ("assets/audio/voice/briefing/", ("sf_audio", "sf_game", "sf_cutscene")),
+    ("assets/audio/voice/", ("sf_audio", "sf_game", "sf_voice_gen")),
+    ("assets/audio/", ("sf_audio", "sf_game", "sf_music_gen")),
 )
 
 
@@ -492,16 +495,20 @@ def _route_asset_path(ws, path, fallback_assets_users):
         if not hits:
             hits = [p for p in ("sf_render",) if p in ws.packages]
         return hits, f"{path}: shader routed to {', '.join(hits) or 'none'}", fallback_assets_users
+    if path.startswith("assets/scenarios/"):
+        pkgs = ("sf_headless", "sf_data") if path.endswith("/match.ron") else ("sf_headless",)
+        hits = [p for p in pkgs if p in ws.packages]
+        return hits, f"{path}: assets/scenarios/ routed to {', '.join(hits) or 'none'}", fallback_assets_users
     for prefix, pkgs in ASSET_DIR_ROUTES:
         if path.startswith(prefix):
             hits = [p for p in pkgs if p in ws.packages]
             return hits, f"{path}: {prefix} routed to {', '.join(hits) or 'none'}", fallback_assets_users
     if path.startswith("assets/config/"):
-        hits = packages_naming(ws, path)
-        if not hits:
-            name = os.path.basename(path)
-            if name:
-                hits = packages_naming_key(ws, name, include_tests=False)
+        hit_set = set(packages_naming(ws, path))
+        name = os.path.basename(path)
+        if name:
+            hit_set.update(packages_naming_key(ws, name, include_tests=False))
+        hits = [p for p in ws.packages if p in hit_set]
         if hits:
             return hits, f"{path}: config named in {', '.join(hits)}", fallback_assets_users
     if fallback_assets_users is None:
