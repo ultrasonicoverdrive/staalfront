@@ -247,7 +247,6 @@ pub fn apply_to_renderer(
         Change::Haze(look) => {
             if options.haze && look.enabled {
                 renderer.set_haze(Some(*look))?;
-                renderer.set_haze_light(light.haze_colours());
             } else {
                 renderer.set_haze(None)?;
             }

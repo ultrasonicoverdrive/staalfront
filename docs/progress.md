@@ -5222,3 +5222,21 @@ Status: in review (stacked on WP11.11p). Steps 5-10 of the engine stack's fix pl
   all 11 pass.
 * **Known gap seen again.** A shipyard on a site whose exit is not water is accepted and its gunboat waits for the
   exit for good (`buildings.md`, `needs_water` is not checked). The tests put the shipyard on the shore.
+
+### WP1.17 note: debug look hot-reload (`wp/1.17-look-hot-reload`)
+
+* **What.** One route table (`sf_game::look_reload::ROUTES`) covers all 22 `*_look.ron` files under `assets/config/`
+  (10 reloaded live, 12 marked restart-needed with a one-line reason), plus `effects.ron` (dust block only),
+  `units.ron`, `ui.ron` and `input.ron`. Files outside `assets/config/` and sim/map/scenario files are never routed.
+  The debug RON watcher (`sf_engine::assets`) debounces event bursts with a 300 ms quiet window (`QUIET_MS = 300`) and
+  is gated by `watch_allowed(shots, bench)` so `--shots` and `--bench` never start file or shader watchers.
+  Reload failures keep the previously applied look in place. `FxPlayer::set_dust` swaps only the `dust` block of
+  `effects.ron` while leaving the rest of the effects table intact. Rules: `docs/rules/hot_reload.md`.
+* **Shader poll guard.** `sf_render::tests::gpu::screenshot::a_frame_polls_the_watched_shader` pins that
+  `Renderer::render_with` calls `poll_shader_reload()` every frame (guarding against accidental removal).
+* **GPU equivalence test.** `sf_game::tests::gpu::look_reload::a_reloaded_look_draws_as_a_fresh_start_does` renders a
+  scene with a ground plane, box, low-pitch camera and glow particle, and checks for each of haze, bloom and AO that
+  reloading a visibly distinct look changes the pixels (`assert_ne!`) and matches a fresh renderer started with that
+  look bit-for-bit (`assert_eq!`).
+* **Left.** The 12 restart-needed look files log their reason once when changed rather than reloading live. Release
+  builds compile out the watcher.
