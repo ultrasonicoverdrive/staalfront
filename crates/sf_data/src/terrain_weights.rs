@@ -440,7 +440,7 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
     } else {
         rules.bands.iter().map(|b| b.reach_dm).max().unwrap_or(0)
     };
-    let search_radius_cells = (max_reach_dm + 39) / 40;
+    let search_radius_cells = max_reach_dm.div_ceil(40);
 
     let compiled_patches: Vec<CompiledPatch> = rules
         .patches

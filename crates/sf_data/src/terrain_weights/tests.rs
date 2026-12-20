@@ -288,7 +288,7 @@ fn a_band_is_full_on_its_cell_and_falls_to_nothing_at_its_reach() {
     let road_id = types.id_of("road").unwrap();
     // 5 x 4 gameplay cells = 20 x 16 m (non-square to catch (z, x) indexing bugs).
     let mut ids = vec![0u8; 5 * 4];
-    ids[1 * 5 + 2] = road_id; // cell (2, 1): x in [8, 12), z in [4, 8)
+    ids[5 + 2] = road_id; // cell (2, 1): x in [8, 12), z in [4, 8)
     let terrain = TerrainLayer::new(5, 4, ids).unwrap();
     let map = flat_map(20, 16, 0.0).with_terrain(terrain, types).unwrap();
     let rules = TerrainWeights {
@@ -320,7 +320,7 @@ fn a_band_is_round_at_a_corner() {
     let types = &TerrainTypes::embedded();
     let road_id = types.id_of("road").unwrap();
     let mut ids = vec![0u8; 4 * 4];
-    ids[1 * 4 + 1] = road_id; // cell (1, 1): x in [4, 8), z in [4, 8)
+    ids[4 + 1] = road_id; // cell (1, 1): x in [4, 8), z in [4, 8)
     let terrain = TerrainLayer::new(4, 4, ids).unwrap();
     let map = flat_map(16, 16, 0.0).with_terrain(terrain, types).unwrap();
     let rules = TerrainWeights {
