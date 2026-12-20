@@ -143,7 +143,7 @@ No limit was lowered. The owner's tier for dust is the body limit: body dE 12 fo
 | a pivot throws a burst | `a_pivot_turn_throws_dust` |
 | class factor; foot, vessel, structure none | `only_vehicles_of_a_dust_class_throw_dust` |
 | behind the vehicle, kicked back, drifts with the wind | `the_dust_starts_behind_and_is_kicked_back` |
-| the disc: alpha curve, own size cap (in metres since the fix round), light, zoom weight; in no other draw | `sf_render effects::tests::ground_dust_is_emitted_only_by_its_own_draw` |
+| the disc: alpha curve, own size cap (in metres since the fix round), light, zoom weight; in no other draw | `sf_render effects::tests::ground_dust_is_emitted_only_by_its_own_draw`, `sf_data effects::tests::the_shipped_dust_curve_is_these_keys`, `sf_render effects::tests::an_alpha_curve_replaces_the_tent`, `sf_game fx::dust_tests::the_games_dust_carries_the_shipped_curve` |
 | off = old picture; same input same picture; no effect on the checksum | `dust_switched_off_is_the_frame_without_dust`, `a_disabled_dust_changes_nothing`, `the_dust_is_the_same_every_time`, `the_checksum_of_a_world_is_the_same_with_dust_on_and_off` |
 | `--dust`, `--dust-crowd` | `args::tests::the_dust_is_on_unless_switched_off`, `the_crowd_throws_no_dust_unless_asked`; `the_crowd_throws_dust_only_for_the_benchmark` |
 
@@ -187,6 +187,17 @@ Fix round of 18-12-2026:
 | a vehicle counted without the ground check | `a_vehicle_on_a_bridge_does_not_use_a_source` |
 | the cap keeps the first in entity order (no sort by distance) | `the_cap_keeps_the_vehicles_nearest_the_middle_and_the_same_ones_every_frame` |
 | road `lighten` 0.9 | `every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust` (the road cases of `DUST_MISSES` are gone: the paler dust moves the stripe dE; the test fails on a list that no longer matches) |
+
+WP11.11q0 (`alpha_curve` plateau A):
+
+| Mutation | Fails |
+|---|---|
+| `life_alpha` ignores the curve | `an_alpha_curve_replaces_the_tent`, `the_games_dust_carries_the_shipped_curve` |
+| `None` branch uses `fade_in = 10.0` | `effects_without_curves_keep_the_alpha_and_size_of_before` |
+| `From<&EffectDef>` drops shape | `the_games_dust_carries_the_shipped_curve` |
+| `eval` returns left key's value | `a_curve_is_linear_between_its_keys` |
+| "largest value is 1.0" check removed | `the_loader_refuses_a_broken_effect_curve` |
+| plateau key `0.6 -> 0.7` in `effects.ron` | `the_shipped_dust_curve_is_these_keys` |
 
 The haze rule has no mutation of its own that leaves the mask alone: the dust is hazed because it is in the scene pass, and the test
 asserts that the haze moves the cloud's pixel by at least 6/255 against a tolerance of 2.
@@ -263,6 +274,7 @@ unchanged (1.0), two stripe misses at dusk are gone (opacity 0.7, the orange str
 numbers: worst 75 drawn, 0.7 screens, GPU on - off **0.047 ms** (was 0.049); typical road at zoom 0.12: 1400 discs alive (was 1000, the
 longer life), 100 drawn, 0.7 screens, **0.076 ms** (was 0.086); road at zoom 0: 68 drawn, **0.042 ms** (was 0.058). `max_fill_screens`
 caps the fill, so the longer, larger puffs cost nothing more; the budget (0.1 typical, 0.5 worst) holds.
+See also WP11.11q0: `dust_trail` now carries plateau A `alpha_curve: [(0.0, 0.0), (0.08, 1.0), (0.6, 1.0), (1.0, 0.0)]` (`docs/rules/effects.md`, `docs/screenshots/wp11.11q0/`).
 
 ## Gaps
 

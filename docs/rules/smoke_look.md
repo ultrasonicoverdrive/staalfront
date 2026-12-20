@@ -13,7 +13,7 @@ when parsed, compiled in).
 | Rule | Pinned by |
 |---|---|
 | The file is read and range-checked (grid 1 to 8, frame 8 to 256 px, scale, density, fade, thickness, sun, ambient, wrap, scatter, spin; an unknown field or a NaN is refused). The shipped values: `sort` true, `size_scale` 1.6, `density_gain` 1.5, soft `fade_m` 1.2 and `thickness` 0.6, light `sun` 1.0, `ambient` 1.0, `wrap` 0.45, `scatter` 0.35, shadowed, `spin_rad_s` 0.3, frame blend on, placeholder 4 x 4 frames of 64 px. | `the_shipped_look_is_pinned`, `a_broken_look_is_refused`, `no_atlas_is_allowed` (sf_data) |
-| A smoke-class particle (not `glow`, not a death flash) becomes a puff: world position, diameter `(size + growth x age) x size_scale` metres (not clamped in pixels), linear tint, alpha `effect alpha x smoke curve x zoom weight x density_gain`, the flipbook frame running over its life, an angle from a seed of its serial plus `spin_rad_s x age`. Glowing particles, flashes and tracers are the instances they were, bit for bit. A puff off the screen or behind the camera is left out; at the strategic zoom (weight 0) there are none. | `emit_soft_sends_the_smoke_class_to_the_puffs_and_leaves_the_rest_as_before`, `a_puff_is_the_effects_numbers_times_the_look`, `a_puff_keeps_its_size_in_metres_and_is_left_out_off_screen_or_behind_the_camera` (sf_render); `soft_smoke_takes_the_smoke_class_and_leaves_the_light` (sf_game) |
+| A smoke-class particle (not `glow`, not a death flash) becomes a puff: world position, diameter `(size + growth x age) x size_scale` metres (not clamped in pixels), linear tint, alpha `effect alpha x smoke curve x zoom weight x density_gain` (using optional `alpha_curve` / `size_curve` from `effects.ron`, see `docs/rules/effects.md`), the flipbook frame running over its life, an angle from a seed of its serial plus `spin_rad_s x age`. Glowing particles, flashes and tracers are the instances they were, bit for bit. A puff off the screen or behind the camera is left out; at the strategic zoom (weight 0) there are none. | `emit_soft_sends_the_smoke_class_to_the_puffs_and_leaves_the_rest_as_before`, `a_puff_is_the_effects_numbers_times_the_look`, `a_puff_keeps_its_size_in_metres_and_is_left_out_off_screen_or_behind_the_camera` (sf_render); `soft_smoke_takes_the_smoke_class_and_leaves_the_light` (sf_game) |
 | Sorting (`sort: true`): in `FxPlayer::frame_with`, right after `emit_soft`, puffs are sorted back to front by clip `w = view_proj.row(3).dot(pos.extend(1.0))` (larger `w` first; equal `w` keeps input/age order) via `sf_render::smoke::sort_back_to_front`, with a reusable `SortScratch` (no allocation after the first frame, NaN-safe). `Renderer::set_smoke` stays a plain copy. | `puffs_are_sorted_far_to_near`, `puffs_at_equal_depth_keep_their_order`, `sorting_does_not_allocate_after_the_first_frame`, `a_near_puff_is_drawn_over_a_far_puff_whatever_the_buffer_order` (sf_render); `the_games_puffs_are_sorted_far_to_near` (sf_game) |
 | Off (`--smoke off`, `enabled: false`) draws the smoke-class particles as flat discs as before: no puff is built, uploaded or drawn. A flipbook the GPU does not take turns the smoke flat again. | `flat_smoke_is_the_default_and_makes_no_puffs`, `turning_it_off_gives_the_discs_again`, `smoke_is_soft_unless_switched_off` (args), `nothing_changes_without_smoke` (GPU) |
 | The puffs are one instanced draw call in a pass of their own after the scene pass (premultiplied alpha, into the resolved single-sample HDR target, no depth attachment), and change only their part of the picture. The scene pass stores its depth only in a frame that has puffs. | `the_puffs_are_one_call_and_change_only_their_part_of_the_picture`, `nothing_changes_without_smoke` |
@@ -67,6 +67,16 @@ cap, 1.15 and 2.65 ms without it; the worst frames (a camera close to many puffs
 cost of overdraw, in a scene with about 700 times the smoke of the fight bench; it is within the 16.7 ms budget but it is the
 cost to watch, and `max_px` and `size_scale` are the levers. The CPU side (building and uploading 1,500 puffs, 72 KB) is the
 rest of the frame p99 rise. The 5,000-unit flight, a real heavy fight and the CI/lavapipe frame time were not run with smoke.
+
+**Back-to-front sort cost (WP11.11q0):** `sf_game --fight --bench --smoke-full`, release, 3 alternating pairs (`sort: true` vs `sort: false` in `smoke_look.ron`, ~16,200 frames/run, up to 1,540 puffs, mean 1,271 in ~6,680 frames):
+
+| Pair | `sort: true` cpu p99 (frame p99, gpu p99) | `sort: false` cpu p99 (frame p99, gpu p99) | `on - off` cpu p99 |
+|---|---|---|---|
+| 1 | 9.80 ms (9.95, 9.63) | 9.90 ms (10.08, 9.88) | -0.10 ms |
+| 2 | 9.83 ms (9.99, 9.77) | 9.92 ms (10.09, 9.90) | -0.09 ms |
+| 3 | 9.85 ms (10.00, 9.79) | 9.87 ms (10.05, 9.89) | -0.02 ms |
+
+Sorting adds no measurable CPU p99 cost at 1,500+ puffs (zero allocation after the first frame).
 
 ## Screenshots
 

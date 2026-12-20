@@ -1544,7 +1544,14 @@ mod tests {
                 let mut out = Vec::new();
                 pool.emit(&v, &mut out);
                 if old_alpha > 0.0 {
-                    assert_eq!(out[0].color[3], old_alpha, "{name} emit alpha at t={t}");
+                    let c = [bdef.colour.0, bdef.colour.1, bdef.colour.2].map(srgb_to_linear);
+                    let want_color = [
+                        c[0] * old_alpha,
+                        c[1] * old_alpha,
+                        c[2] * old_alpha,
+                        if bdef.glow { 0.0 } else { old_alpha },
+                    ];
+                    assert_eq!(out[0].color, want_color, "{name} emit color at t={t}");
                     let want_px = v.size_for([0.0, 0.0, 10.0], old_size, l.max_px).unwrap().0;
                     assert_eq!(out[0].size_px, want_px, "{name} emit size at t={t}");
                 }
@@ -1688,8 +1695,10 @@ mod tests {
             ..base_def
         };
         let mut b1 = burst(1, base_def);
+        b1.position = [0.0, 0.0, 100.0];
         b1.flash = true;
         let mut b2 = burst(1, curved_def);
+        b2.position = [0.0, 0.0, 100.0];
         b2.flash = true;
         let mut p1 = ParticlePool::new(&l);
         p1.spawn(&b1);
@@ -1708,7 +1717,7 @@ mod tests {
         let l = limits();
         let mut pool = ParticlePool::new(&l);
         let shape = LifeShape {
-            alpha: Some(Curve::new(&[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)]).unwrap()),
+            alpha: Some(Curve::new(&[(0.0, 0.0), (0.95, 1.0), (1.0, 0.0)]).unwrap()),
             size: None,
         };
         let def = BurstDef { shape, ..smoke() };
@@ -1719,7 +1728,7 @@ mod tests {
         assert_eq!(pool.particles[1].shape, 1);
 
         for i in 1..255 {
-            let peak = 0.05 + (i as f32) / 300.0;
+            let peak = 0.01 + (i as f32) / 300.0;
             let s = LifeShape {
                 alpha: Some(Curve::new(&[(0.0, 0.0), (peak, 1.0), (1.0, 0.0)]).unwrap()),
                 size: None,
@@ -1733,5 +1742,35 @@ mod tests {
             size: None,
         };
         assert_eq!(pool.intern_shape(overflow), 0);
+
+        // A 256th distinct curved burst spawned into the full table falls back to shape 0 (tent alpha).
+        let overflow_def = BurstDef {
+            life_s: 1.0,
+            alpha: 0.6,
+            shape: overflow,
+            ..smoke()
+        };
+        let mut full_pool = ParticlePool::new(&l);
+        for i in 0..255 {
+            let peak = 0.01 + (i as f32) / 300.0;
+            let s = LifeShape {
+                alpha: Some(Curve::new(&[(0.0, 0.0), (peak, 1.0), (1.0, 0.0)]).unwrap()),
+                size: None,
+            };
+            full_pool.intern_shape(s);
+        }
+        full_pool.spawn(&burst(1, overflow_def));
+        assert_eq!(full_pool.particles[0].shape, 0);
+        full_pool.update(0.5);
+        let (mut out, mut puffs) = (Vec::new(), Vec::new());
+        let look = SmokeLook::embedded();
+        full_pool.emit_soft(&view(&l, 1.0), &look, 16, &mut out, &mut puffs);
+        // Tent alpha at t=0.5 is 0.6 * (1.0 - 0.5) = 0.30, NOT the overflow curve (~0.505).
+        let want = overflow_def.alpha * 0.5 * look.density_gain;
+        assert!(
+            (puffs[0].tint[3] - want).abs() < 1e-5,
+            "expected fallback tent alpha {want}, got {}",
+            puffs[0].tint[3]
+        );
     }
 }

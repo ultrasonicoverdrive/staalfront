@@ -393,19 +393,35 @@ fn puffs_are_sorted_far_to_near() {
 #[test]
 fn puffs_at_equal_depth_keep_their_order() {
     let vp = test_view_proj();
-    let mut puffs = vec![
-        puff_at([-2.0, 0.0, 10.0], 1.0),
-        puff_at([2.0, 0.0, 10.0], 2.0),
-        puff_at([0.0, -2.0, 10.0], 3.0),
-        puff_at([0.0, 2.0, 10.0], 4.0),
-    ];
+    // Mix far/near puffs in with 40 equal-depth puffs so an unstable sort without a tie-break
+    // scrambles the z=10 group during partitioning.
+    let mut puffs = Vec::with_capacity(48);
+    for i in 0..40 {
+        if i % 5 == 0 {
+            puffs.push(puff_at(
+                [0.0, 0.0, if i % 10 == 0 { 5.0 } else { 15.0 }],
+                100.0 + i as f32,
+            ));
+        }
+        let x = (i as f32) - 20.0;
+        puffs.push(puff_at([x, 0.0, 10.0], (i + 1) as f32));
+    }
+    let expected: Vec<f32> = (1..=40).map(|i| i as f32).collect();
     let mut scratch = SortScratch::default();
     sort_back_to_front(&mut puffs, vp, &mut scratch);
-    let seeds: Vec<f32> = puffs.iter().map(|p| p.anim[2]).collect();
-    assert_eq!(seeds, vec![1.0, 2.0, 3.0, 4.0]);
+    let mid_seeds: Vec<f32> = puffs
+        .iter()
+        .filter(|p| p.position_size[2] == 10.0)
+        .map(|p| p.anim[2])
+        .collect();
+    assert_eq!(mid_seeds, expected);
     sort_back_to_front(&mut puffs, vp, &mut scratch);
-    let seeds2: Vec<f32> = puffs.iter().map(|p| p.anim[2]).collect();
-    assert_eq!(seeds2, vec![1.0, 2.0, 3.0, 4.0]);
+    let mid_seeds2: Vec<f32> = puffs
+        .iter()
+        .filter(|p| p.position_size[2] == 10.0)
+        .map(|p| p.anim[2])
+        .collect();
+    assert_eq!(mid_seeds2, expected);
 }
 
 #[test]
@@ -439,4 +455,19 @@ fn sorting_does_not_allocate_after_the_first_frame() {
         puff_at([f32::NAN, 0.0, 10.0], 2.0),
     ];
     sort_back_to_front(&mut nan_puffs, vp, &mut scratch);
+
+    // Growing from 3 to 10 puffs reserves enough capacity in one step and stays stable afterwards.
+    let mut bigger: Vec<SmokeInstance> = (0..10)
+        .map(|i| puff_at([0.0, 0.0, (10 - i) as f32], i as f32))
+        .collect();
+    sort_back_to_front(&mut bigger, vp, &mut scratch);
+    assert!(scratch.keys.capacity() >= 10);
+    assert!(bigger.capacity() >= 10);
+    let bigger_keys_ptr = scratch.keys.as_ptr();
+    let bigger_out_ptr = scratch.out.as_ptr();
+    let bigger_puffs_ptr = bigger.as_ptr();
+    sort_back_to_front(&mut bigger, vp, &mut scratch);
+    assert_eq!(scratch.keys.as_ptr(), bigger_keys_ptr);
+    assert_eq!(scratch.out.as_ptr(), bigger_puffs_ptr);
+    assert_eq!(bigger.as_ptr(), bigger_out_ptr);
 }

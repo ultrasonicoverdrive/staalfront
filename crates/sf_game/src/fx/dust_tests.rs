@@ -763,9 +763,9 @@ fn the_games_dust_carries_the_shipped_curve() {
         .iter()
         .map(|i| i.color[3])
         .fold(0.0_f32, f32::max);
-    // With plateau A, at t=0.3 alpha is 0.60 * 1.0 = 0.60 (not 0.60 * 0.7 = 0.42).
+    // With plateau A, t = 0.314..=0.439 is still inside the 0.08..=0.6 plateau, so alpha is 0.60 * 1.0 = 0.60.
     assert!(
-        alpha > 0.55,
-        "expected dust alpha on plateau (~0.60), got {alpha}"
+        (alpha - 0.60).abs() < 1e-5,
+        "expected dust alpha on plateau (0.60), got {alpha}"
     );
 }

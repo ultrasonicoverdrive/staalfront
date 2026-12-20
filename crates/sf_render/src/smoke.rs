@@ -107,12 +107,8 @@ pub fn sort_back_to_front(
     let row = view_proj.row(3);
     scratch.keys.clear();
     scratch.out.clear();
-    scratch
-        .keys
-        .reserve(puffs.len().saturating_sub(scratch.keys.capacity()));
-    scratch
-        .out
-        .reserve(puffs.len().saturating_sub(scratch.out.capacity()));
+    scratch.keys.reserve(puffs.len());
+    scratch.out.reserve(puffs.len());
     for (i, p) in puffs.iter().enumerate() {
         let pos = Vec3::new(p.position_size[0], p.position_size[1], p.position_size[2]);
         let w = row.dot(pos.extend(1.0));

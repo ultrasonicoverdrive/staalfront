@@ -2494,7 +2494,11 @@ mod tests {
         let snap = SimSnapshot::blank();
 
         // Sorted (shipped look has sort: true)
-        let smoke_def = BurstDef::from(&Effects::embedded().effects["damage_smoke"]);
+        let smoke_def = BurstDef {
+            spread_mps: 0.0,
+            rise_mps: 0.0,
+            ..BurstDef::from(&Effects::embedded().effects["damage_smoke"])
+        };
         let puff = |z: f32| Burst {
             position: [0.0, 0.0, z],
             radius_m: 0.0,
@@ -2517,10 +2521,7 @@ mod tests {
                 row.dot(v.extend(1.0))
             })
             .collect();
-        assert_eq!(ws.len(), 3);
-        for pair in ws.windows(2) {
-            assert!(pair[0] >= pair[1], "not sorted far to near: {ws:?}");
-        }
+        assert_eq!(ws, vec![18.0, 10.0, 6.0]);
 
         // Unsorted (sort: false keeps pool order)
         let mut fx_unsorted = FxPlayer::embedded();
@@ -2542,9 +2543,7 @@ mod tests {
                 row.dot(v.extend(1.0))
             })
             .collect();
-        assert_eq!(ws_off.len(), 3);
-        // First spawned was at z=6 (nearest), so unsorted is NOT sorted far-to-near.
-        assert!(ws_off[0] < ws_off[1], "expected pool order, got {ws_off:?}");
+        assert_eq!(ws_off, vec![6.0, 18.0, 10.0]);
     }
 }
 

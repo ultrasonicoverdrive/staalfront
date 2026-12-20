@@ -608,12 +608,12 @@ fn write_crossing_columns_pictures() {
 
     let size = 512u32;
     let map = test_map();
-    let vp = map_camera(&map, size, size).view_proj();
-    let (right, up, f) = {
-        let (r, u, f) = camera_axes(vp);
-        (r, u, f)
-    };
-    let mid = ground_at(&map, 32.0, 32.0, 6.0);
+    let mut cam = map_camera(&map, size, size);
+    cam.set_zoom(0.55);
+    cam.set_focus(DVec2::new(32.0, 12.0));
+    let vp = cam.view_proj();
+    let (right, up, f) = camera_axes(vp);
+    let mid = ground_at(&map, 32.0, 12.0, 5.0);
     let mut puffs = Vec::new();
     for i in 0..8 {
         let s = (i as f32 - 3.5) * 2.2;
