@@ -849,7 +849,7 @@ fn a_single_muzzle_tank_with_its_turret_turned_flashes_at_the_barrel() {
 #[test]
 #[ignore = "a measurement, run by hand: cargo test --release -p sf_game --test effects_screenshot -- --ignored --nocapture"]
 fn what_the_effects_cost() {
-    use sf_render::effects::{Burst, BurstDef, EmitView, ParticlePool, tracer_dots};
+    use sf_render::effects::{Burst, BurstDef, EmitView, LifeShape, ParticlePool, tracer_dots};
     use std::time::Instant;
     let mut scene = Scene::new();
     let mut r = renderer(&scene.map);
@@ -875,6 +875,7 @@ fn what_the_effects_cost() {
         glow: true,
         rise_mps: 0.0,
         spread_mps: 0.0,
+        shape: LifeShape::default(),
     };
     for i in 0..limits.max_particles {
         let (a, b) = ((i % 64) as f32, (i / 64) as f32);

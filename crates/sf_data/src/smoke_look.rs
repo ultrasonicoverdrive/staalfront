@@ -74,6 +74,8 @@ pub struct Motion {
 #[serde(deny_unknown_fields)]
 pub struct SmokeLook {
     pub enabled: bool,
+    /// Sort soft smoke puffs back to front by view depth before upload.
+    pub sort: bool,
     pub atlas: Option<FlipbookFiles>,
     pub placeholder: Placeholder,
     /// Puff diameter over the effect's `size_m`, `0.25..=8.0`.
@@ -136,6 +138,7 @@ mod tests {
     fn the_shipped_look_is_pinned() {
         let look = SmokeLook::embedded();
         assert!(look.enabled);
+        assert!(look.sort);
         assert_eq!(
             look.atlas,
             Some(FlipbookFiles {

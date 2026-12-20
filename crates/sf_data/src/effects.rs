@@ -12,6 +12,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
+use crate::curve::Curve;
 use crate::units::UnitDefs;
 
 /// The shipped file, compiled in.
@@ -127,6 +128,12 @@ pub struct EffectDef {
     pub spread_mps: f32,
     /// The audio event name; empty = silent.
     pub sound: String,
+    /// Optional factor on `alpha` over normalised life `0..=1` (replaces the tent/fade; ignored by flashes).
+    #[serde(default)]
+    pub alpha_curve: Option<Curve>,
+    /// Optional factor on `size_m + growth_mps * age` over normalised life `0..=1` (ignored by flashes).
+    #[serde(default)]
+    pub size_curve: Option<Curve>,
 }
 
 /// The effects of a damage type.
@@ -498,6 +505,28 @@ impl Effects {
             in_range(&at("alpha"), e.alpha, 0.01, 1.0)?;
             in_range(&at("rise_mps"), e.rise_mps, -50.0, 50.0)?;
             in_range(&at("spread_mps"), e.spread_mps, 0.0, 50.0)?;
+            if let Some(c) = e.alpha_curve {
+                c.check_values(&at("alpha_curve"), 0.0, 1.0)
+                    .map_err(EffectsError)?;
+                if c.max() != 1.0 {
+                    return err(format!(
+                        "{} largest value is {}, must be 1.0",
+                        at("alpha_curve"),
+                        c.max()
+                    ));
+                }
+                if c.keys()[c.keys().len() - 1].1 != 0.0 {
+                    return err(format!(
+                        "{} last value is {}, must be 0.0",
+                        at("alpha_curve"),
+                        c.keys()[c.keys().len() - 1].1
+                    ));
+                }
+            }
+            if let Some(c) = e.size_curve {
+                c.check_values(&at("size_curve"), 0.1, 4.0)
+                    .map_err(EffectsError)?;
+            }
             if !e.sound.is_empty() {
                 if !is_event_name(&e.sound) {
                     return err(format!(
@@ -625,6 +654,14 @@ impl Effects {
             return err("dust.effect must be smoke class (glow: false)");
         }
         in_range("dust.effect alpha", e.alpha, 0.05, 0.6)?;
+        if let Some(c) = e.alpha_curve {
+            let mean_alpha = e.alpha * c.mean();
+            if mean_alpha > 0.5 {
+                return err(format!(
+                    "dust.effect mean alpha is {mean_alpha:.4}, must be at most 0.5"
+                ));
+            }
+        }
         in_range("dust.per_second_at_full", d.per_second_at_full, 0.0, 30.0)?;
         in_range("dust.full_speed_mps", d.full_speed_mps, 1.0, 30.0)?;
         in_range("dust.min_speed_mps", d.min_speed_mps, 0.1, 10.0)?;
@@ -1101,6 +1138,12 @@ mod tests {
         let d = shipped().dust;
         assert!(d.enabled);
         assert_eq!(d.effect, "dust_trail");
+        let dust_def = &shipped().effects[&d.effect];
+        assert_eq!(
+            dust_def.alpha_curve.unwrap().keys(),
+            &[(0.0, 0.0), (0.08, 1.0), (0.6, 1.0), (1.0, 0.0)]
+        );
+        assert_eq!(dust_def.size_curve, None);
         assert_eq!(
             (
                 d.per_second_at_full,
@@ -1316,5 +1359,83 @@ mod tests {
         let e = Effects::from_ron(&wrong).expect("valid on its own");
         let msg = e.check_against(&defs).expect_err("mortar is no weapon").0;
         assert!(msg.contains("\"mortar\""), "{msg}");
+    }
+
+    #[test]
+    fn only_the_dust_trail_carries_a_curve() {
+        let e = shipped();
+        for (name, def) in &e.effects {
+            if name == "dust_trail" {
+                continue;
+            }
+            assert_eq!(def.alpha_curve, None, "{name} should have no alpha_curve");
+            assert_eq!(def.size_curve, None, "{name} should have no size_curve");
+        }
+    }
+
+    #[test]
+    fn the_shipped_dust_curve_is_these_keys() {
+        let e = shipped();
+        let def = &e.effects["dust_trail"];
+        let c = def.alpha_curve.expect("dust_trail has alpha_curve");
+        assert_eq!(c.keys(), &[(0.0, 0.0), (0.08, 1.0), (0.6, 1.0), (1.0, 0.0)]);
+        assert_eq!(def.size_curve, None);
+        assert!((def.alpha * c.mean() - 0.456).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_loader_refuses_a_broken_effect_curve() {
+        let bad = |from: &str, to: &str| {
+            assert!(EMBEDDED_EFFECTS.contains(from), "{from}");
+            Effects::from_ron(&EMBEDDED_EFFECTS.replacen(from, to, 1))
+                .expect_err("should be refused")
+                .0
+        };
+        let dust_curve = "alpha_curve: Some([(0.0, 0.0), (0.08, 1.0), (0.6, 1.0), (1.0, 0.0)])";
+        assert!(
+            bad(
+                dust_curve,
+                "alpha_curve: Some([(0.0, 0.0), (0.5, 1.2), (1.0, 0.0)])"
+            )
+            .contains("alpha_curve")
+        );
+        assert!(
+            bad(
+                dust_curve,
+                "alpha_curve: Some([(0.0, 0.0), (0.5, 0.9), (1.0, 0.0)])"
+            )
+            .contains("largest value")
+        );
+        assert!(
+            bad(
+                dust_curve,
+                "alpha_curve: Some([(0.0, 0.0), (0.5, 1.0), (1.0, 0.2)])"
+            )
+            .contains("last value")
+        );
+        assert!(
+            bad(dust_curve, "size_curve: Some([(0.0, 0.05), (1.0, 1.0)])").contains("size_curve")
+        );
+        assert!(
+            bad(dust_curve, "size_curve: Some([(0.0, 1.0), (1.0, 5.0)])").contains("size_curve")
+        );
+        assert!(
+            bad(dust_curve, "unknown_curve: Some([(0.0, 1.0), (1.0, 0.0)])")
+                .contains("unknown_curve")
+        );
+    }
+
+    #[test]
+    fn the_dust_mean_alpha_is_bounded() {
+        let dust_curve = "alpha_curve: Some([(0.0, 0.0), (0.08, 1.0), (0.6, 1.0), (1.0, 0.0)])";
+        let text = EMBEDDED_EFFECTS.replacen(
+            dust_curve,
+            "alpha_curve: Some([(0.0, 0.0), (0.02, 1.0), (0.98, 1.0), (1.0, 0.0)])",
+            1,
+        );
+        let msg = Effects::from_ron(&text)
+            .expect_err("mean alpha > 0.5 should be refused")
+            .0;
+        assert!(msg.contains("mean alpha"), "{msg}");
     }
 }

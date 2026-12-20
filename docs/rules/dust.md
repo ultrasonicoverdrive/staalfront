@@ -56,8 +56,18 @@ of `terrain_types.ron` required, checked by `check_dust_terrain`):
 | grass | 0.35 | 0.55 | 1.6 | 1.4 | 156, 150, 109 |
 | water, rock, bridge | 0 | - | - | - | none |
 
-The puff (`dust_trail`): alpha 0.60 at its peak (the range check allows 0.05 to 0.6; it was 0.50 until the look change of WP11.11t round 2, see Pictures), grows 1.3 m/s, does not rise (`rise_mps` 0 since
+The puff (`dust_trail`): alpha 0.60 at its peak (the range check allows 0.05 to 0.6; it was 0.50 until the look change of WP11.11t round 2, see Pictures), with plateau alpha curve `[(0.0, 0.0), (0.08, 1.0), (0.6, 1.0), (1.0, 0.0)]` (WP11.11q0: mean factor 0.760 vs 0.440 for the old tent; `alpha * alpha_curve.mean()` is bounded at `<= 0.5`, and A gives 0.456), grows 1.3 m/s, does not rise (`rise_mps` 0 since
 the fix round: a disc lying on the ground stays on it; it was 0.25); a disc is at most `max_px` (320) pixels across at its middle.
+
+Trail opacity model (WP11.11q0, one source at 5 m/s on centre line, smoothstep disc, no spread/wind/fill budget):
+
+| Ground | Old tent mean / max | Plateau A mean / max |
+|---|---|---|
+| road (life 3.6 s) | 0.49 / 0.64 | 0.74 / 0.88 |
+| ore (life 2.8 s) | 0.56 / 0.72 | 0.80 / 0.92 |
+| grass (life 1.6 s) | 0.17 / 0.23 | 0.30 / 0.40 |
+
+The readability test (`every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust`) checks fixed ground opacities up to 1.0 and does not read the effect's curve, so body dE 12.44 and `DUST_MISSES` are unchanged. The known weak case (yellow stripe on a dusty road at dusk) sits at high opacity more often, as X1 tracks.
 
 ## How it is drawn: five rules, one test each
 

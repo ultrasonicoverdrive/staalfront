@@ -89,6 +89,44 @@ pub fn depth_terms(view_proj: Mat4) -> (f32, f32) {
     (a, b)
 }
 
+/// Reusable scratch buffers for [`sort_back_to_front`]; avoids allocating after the first frame.
+#[derive(Default)]
+pub struct SortScratch {
+    keys: Vec<(f32, u32)>,
+    out: Vec<SmokeInstance>,
+}
+
+/// Sorts soft smoke puffs back to front (largest clip `w` first) using `view_proj`.
+/// Equal depths keep their input order. Does not allocate after `scratch` has grown once,
+/// and does not panic on `NaN` positions.
+pub fn sort_back_to_front(
+    puffs: &mut Vec<SmokeInstance>,
+    view_proj: Mat4,
+    scratch: &mut SortScratch,
+) {
+    let row = view_proj.row(3);
+    scratch.keys.clear();
+    scratch.out.clear();
+    scratch
+        .keys
+        .reserve(puffs.len().saturating_sub(scratch.keys.capacity()));
+    scratch
+        .out
+        .reserve(puffs.len().saturating_sub(scratch.out.capacity()));
+    for (i, p) in puffs.iter().enumerate() {
+        let pos = Vec3::new(p.position_size[0], p.position_size[1], p.position_size[2]);
+        let w = row.dot(pos.extend(1.0));
+        scratch.keys.push((w, i as u32));
+    }
+    scratch
+        .keys
+        .sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    for &(_, i) in &scratch.keys {
+        scratch.out.push(puffs[i as usize]);
+    }
+    std::mem::swap(puffs, &mut scratch.out);
+}
+
 /// The size and grid of a flipbook (what the shader needs of it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BookShape {

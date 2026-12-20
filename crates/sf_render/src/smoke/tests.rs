@@ -352,3 +352,91 @@ fn load_falls_back_to_the_placeholder_and_says_why() {
     assert!(why.is_none(), "{why:?}");
     assert_eq!((b.width, b.frames), (64, 16));
 }
+
+fn test_view_proj() -> Mat4 {
+    Mat4::from_rows(Vec4::X, Vec4::Y, Vec4::Z, Vec4::Z)
+}
+
+fn puff_at(pos: [f32; 3], seed: f32) -> SmokeInstance {
+    SmokeInstance {
+        position_size: [pos[0], pos[1], pos[2], 2.0],
+        tint: [1.0, 1.0, 1.0, 1.0],
+        anim: [0.0, 0.0, seed, 0.0],
+    }
+}
+
+#[test]
+fn puffs_are_sorted_far_to_near() {
+    let vp = test_view_proj();
+    let row = vp.row(3);
+    let mut puffs = vec![
+        puff_at([0.0, 0.0, 5.0], 1.0),
+        puff_at([0.0, 0.0, 20.0], 2.0),
+        puff_at([0.0, 0.0, 2.0], 3.0),
+        puff_at([0.0, 0.0, 15.0], 4.0),
+        puff_at([0.0, 0.0, 8.0], 5.0),
+    ];
+    let mut scratch = SortScratch::default();
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    let ws: Vec<f32> = puffs
+        .iter()
+        .map(|p| {
+            let v = Vec3::new(p.position_size[0], p.position_size[1], p.position_size[2]);
+            row.dot(v.extend(1.0))
+        })
+        .collect();
+    for pair in ws.windows(2) {
+        assert!(pair[0] >= pair[1], "not far to near: {ws:?}");
+    }
+}
+
+#[test]
+fn puffs_at_equal_depth_keep_their_order() {
+    let vp = test_view_proj();
+    let mut puffs = vec![
+        puff_at([-2.0, 0.0, 10.0], 1.0),
+        puff_at([2.0, 0.0, 10.0], 2.0),
+        puff_at([0.0, -2.0, 10.0], 3.0),
+        puff_at([0.0, 2.0, 10.0], 4.0),
+    ];
+    let mut scratch = SortScratch::default();
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    let seeds: Vec<f32> = puffs.iter().map(|p| p.anim[2]).collect();
+    assert_eq!(seeds, vec![1.0, 2.0, 3.0, 4.0]);
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    let seeds2: Vec<f32> = puffs.iter().map(|p| p.anim[2]).collect();
+    assert_eq!(seeds2, vec![1.0, 2.0, 3.0, 4.0]);
+}
+
+#[test]
+fn sorting_does_not_allocate_after_the_first_frame() {
+    let vp = test_view_proj();
+    let mut puffs = vec![
+        puff_at([0.0, 0.0, 5.0], 1.0),
+        puff_at([0.0, 0.0, 12.0], 2.0),
+        puff_at([0.0, 0.0, 8.0], 3.0),
+    ];
+    let mut scratch = SortScratch::default();
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    let keys_cap = scratch.keys.capacity();
+    let keys_ptr = scratch.keys.as_ptr();
+    let out_cap = scratch.out.capacity();
+    let out_ptr = scratch.out.as_ptr();
+    let puffs_cap = puffs.capacity();
+    let puffs_ptr = puffs.as_ptr();
+
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    assert_eq!(scratch.keys.capacity(), keys_cap);
+    assert_eq!(scratch.keys.as_ptr(), keys_ptr);
+    // puffs and out were swapped, so out now holds the old puffs buffer
+    assert_eq!(scratch.out.capacity(), puffs_cap);
+    assert_eq!(scratch.out.as_ptr(), puffs_ptr);
+    assert_eq!(puffs.capacity(), out_cap);
+    assert_eq!(puffs.as_ptr(), out_ptr);
+
+    let mut nan_puffs = vec![
+        puff_at([0.0, 0.0, 5.0], 1.0),
+        puff_at([f32::NAN, 0.0, 10.0], 2.0),
+    ];
+    sort_back_to_front(&mut nan_puffs, vp, &mut scratch);
+}

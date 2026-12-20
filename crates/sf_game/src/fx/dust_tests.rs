@@ -741,3 +741,31 @@ fn dust_is_drawn_before_the_models_and_by_no_other_pass() {
         );
     }
 }
+
+#[test]
+fn the_games_dust_carries_the_shipped_curve() {
+    let mut p = FxPlayer::embedded();
+    let f = frame(1.0, 200.0);
+    let mut snap = tank();
+    let road = on("road");
+    // Spawn dust on road and age it to 30% of its road life (3.6 s * 0.3 = 1.08 s).
+    run(&mut p, &mut snap, &road, &f, 10);
+    let still = SimSnapshot::blank();
+    let dt = 3.6 * 0.3;
+    let f_age = FxFrame {
+        dt: 0.0,
+        ..frame(1.0, 200.0)
+    };
+    p.pool.update(dt);
+    p.frame(&still, &FlatGround { y: 0.0 }, &f_age);
+    let alpha = p
+        .ground_dust()
+        .iter()
+        .map(|i| i.color[3])
+        .fold(0.0_f32, f32::max);
+    // With plateau A, at t=0.3 alpha is 0.60 * 1.0 = 0.60 (not 0.60 * 0.7 = 0.42).
+    assert!(
+        alpha > 0.55,
+        "expected dust alpha on plateau (~0.60), got {alpha}"
+    );
+}

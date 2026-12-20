@@ -25,10 +25,10 @@ use sf_data::units::UnitDefs;
 use sf_math::render_bridge::{METRES_PER_CELL, cells_to_metres, vec2_cells_to_metres};
 use sf_render::Ground;
 use sf_render::effects::{
-    Burst, BurstDef, EffectInstance, EmitView, GroundDustLimits, ParticlePool, ZoomBand,
+    Burst, BurstDef, EffectInstance, EmitView, GroundDustLimits, LifeShape, ParticlePool, ZoomBand,
     tracer_dots,
 };
-use sf_render::smoke::SmokeInstance;
+use sf_render::smoke::{SmokeInstance, SortScratch, sort_back_to_front};
 use sf_sim::ProjectileKind;
 
 use crate::fx_events::{FxEvent, FxKind, NO_SHOOTER};
@@ -319,6 +319,7 @@ pub struct FxPlayer {
     /// the last frame. Off (`None`): the smoke-class particles are flat discs in `instances`, as before.
     soft: Option<(SmokeLook, u32)>,
     puffs: Vec<SmokeInstance>,
+    sort_scratch: SortScratch,
     /// `bench_fill_smoke` has been called.
     bench_filled: bool,
     counters: FxCounters,
@@ -386,6 +387,7 @@ impl FxPlayer {
             instances: Vec::with_capacity((l.max_particles + l.max_tracer_dots) as usize),
             soft: None,
             puffs: Vec::with_capacity(l.max_particles as usize),
+            sort_scratch: SortScratch::default(),
             bench_filled: false,
             counters: FxCounters::default(),
             shots_shown: BTreeMap::new(),
@@ -437,6 +439,7 @@ impl FxPlayer {
             glow: false,
             rise_mps: 0.0,
             spread_mps: 0.0,
+            shape: LifeShape::default(),
         };
         let mut made = 0;
         while made < target {
@@ -587,6 +590,9 @@ impl FxPlayer {
             Some((look, frames)) => {
                 self.pool
                     .emit_soft(&view, look, *frames, &mut self.instances, &mut self.puffs);
+                if look.sort {
+                    sort_back_to_front(&mut self.puffs, f.view_proj, &mut self.sort_scratch);
+                }
             }
             None => {
                 self.pool.emit(&view, &mut self.instances);
@@ -2468,6 +2474,77 @@ mod tests {
         assert_eq!(fx.tables.dust.ground(0).unwrap().0.size_m, new_grass_size);
         assert_eq!(fx.limits().max_particles, before_limits.max_particles);
         assert_eq!(fx.pool.len(), before_count);
+    }
+
+    #[test]
+    fn the_games_puffs_are_sorted_far_to_near() {
+        use sf_render::glam::{Mat4, Vec4};
+        let vp = Mat4::from_rows(Vec4::X, Vec4::Y, Vec4::Z, Vec4::Z);
+        let row = vp.row(3);
+        let f = FxFrame {
+            view_proj: vp,
+            focal_px: 500.0,
+            viewport: [800.0, 600.0],
+            model_weight: 1.0,
+            reference_px: 200.0,
+            icon_px: 32.0,
+            dt: 0.0,
+            alpha: 0.0,
+        };
+        let snap = SimSnapshot::blank();
+
+        // Sorted (shipped look has sort: true)
+        let smoke_def = BurstDef::from(&Effects::embedded().effects["damage_smoke"]);
+        let puff = |z: f32| Burst {
+            position: [0.0, 0.0, z],
+            radius_m: 0.0,
+            count: 1,
+            flash: false,
+            def: smoke_def,
+        };
+        let mut fx_sorted = FxPlayer::embedded();
+        fx_sorted.set_soft_smoke(Some((SmokeLook::embedded(), 16)));
+        fx_sorted.pool.spawn(&puff(6.0));
+        fx_sorted.pool.spawn(&puff(18.0));
+        fx_sorted.pool.spawn(&puff(10.0));
+        fx_sorted.pool.update(0.5);
+        fx_sorted.frame(&snap, &FlatGround { y: 0.0 }, &f);
+        let ws: Vec<f32> = fx_sorted
+            .puffs()
+            .iter()
+            .map(|p| {
+                let v = Vec3::new(p.position_size[0], p.position_size[1], p.position_size[2]);
+                row.dot(v.extend(1.0))
+            })
+            .collect();
+        assert_eq!(ws.len(), 3);
+        for pair in ws.windows(2) {
+            assert!(pair[0] >= pair[1], "not sorted far to near: {ws:?}");
+        }
+
+        // Unsorted (sort: false keeps pool order)
+        let mut fx_unsorted = FxPlayer::embedded();
+        let look_off = SmokeLook {
+            sort: false,
+            ..SmokeLook::embedded()
+        };
+        fx_unsorted.set_soft_smoke(Some((look_off, 16)));
+        fx_unsorted.pool.spawn(&puff(6.0));
+        fx_unsorted.pool.spawn(&puff(18.0));
+        fx_unsorted.pool.spawn(&puff(10.0));
+        fx_unsorted.pool.update(0.5);
+        fx_unsorted.frame(&snap, &FlatGround { y: 0.0 }, &f);
+        let ws_off: Vec<f32> = fx_unsorted
+            .puffs()
+            .iter()
+            .map(|p| {
+                let v = Vec3::new(p.position_size[0], p.position_size[1], p.position_size[2]);
+                row.dot(v.extend(1.0))
+            })
+            .collect();
+        assert_eq!(ws_off.len(), 3);
+        // First spawned was at z=6 (nearest), so unsorted is NOT sorted far-to-near.
+        assert!(ws_off[0] < ws_off[1], "expected pool order, got {ws_off:?}");
     }
 }
 
