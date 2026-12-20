@@ -2147,3 +2147,111 @@ fn every_unit_keeps_the_body_limit_on_ground_under_any_amount_of_its_dust() {
         );
     }
 }
+
+/// WP11.11j1: confirms the per-map far-mean bound of `docs/rules/terrain.md` — the linear-light
+/// blend of the splat layers' `far_mean`s over each map's grass cells lies within 20 RGB of the
+/// grass minimap colour (81, 84, 27) and at least 40 RGB from every other type's minimap colour
+/// and every ore fill level.
+#[test]
+fn splat_far_mean_of_grass_areas_stays_within_bounds() {
+    use sf_data::terrain::TerrainTypes;
+    use sf_data::terrain_weights::{TerrainWeights, generate};
+    use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet, srgb_to_linear};
+
+    let lin_to_srgb_u8 = |l: f32| -> f64 {
+        let l = l.clamp(0.0, 1.0);
+        let c = if l <= 0.003_130_8 {
+            12.92 * l
+        } else {
+            1.055 * l.powf(1.0 / 2.4) - 0.055
+        };
+        f64::from(c) * 255.0
+    };
+    let rgb_dist = |a: [f64; 3], b: [u8; 3]| -> f64 {
+        ((a[0] - f64::from(b[0])).powi(2)
+            + (a[1] - f64::from(b[1])).powi(2)
+            + (a[2] - f64::from(b[2])).powi(2))
+        .sqrt()
+    };
+
+    let set = SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).expect("splat set");
+    let types = TerrainTypes::embedded();
+    let looks = TerrainLooks::embedded();
+    let rules = TerrainWeights::embedded();
+    let grass_id = types.id_of("grass").expect("grass id");
+    let grass_rgb = looks.look_for("grass").minimap_color();
+
+    let mut others: Vec<(String, [u8; 3])> = Vec::new();
+    for t in types.iter() {
+        if t.name != "grass" {
+            others.push((t.name.clone(), looks.look_for(&t.name).minimap_color()));
+        }
+    }
+    if let Some(res) = looks.resource() {
+        for (i, lvl) in res.levels.iter().enumerate() {
+            others.push((format!("ore_level_{i}"), lvl.minimap));
+        }
+    }
+
+    let maps = [
+        (
+            "m1",
+            sf_data::map::Map::load(&assets().join("maps/m1")).unwrap(),
+        ),
+        (
+            "m2",
+            sf_data::map::Map::load(&assets().join("maps/m2")).unwrap(),
+        ),
+        (
+            "gen64_seed1",
+            sf_data::map::generate::generate_cells(64, 64, 1),
+        ),
+    ];
+    for (label, map) in &maps {
+        let mask = generate(map, &types, &rules);
+        let terrain = map.terrain().expect("terrain layer");
+        let mut sums = [0.0f64; 5];
+        let mut count = 0u64;
+        for z in 0..map.height() {
+            for x in 0..map.width() {
+                if terrain.get(x / 4, z / 4) != Some(grass_id) {
+                    continue;
+                }
+                let [dry, earth, mud, stone] = mask.texel(x, z);
+                let green = mask.green(x, z);
+                sums[0] += f64::from(green) / 255.0;
+                sums[1] += f64::from(dry) / 255.0;
+                sums[2] += f64::from(earth) / 255.0;
+                sums[3] += f64::from(mud) / 255.0;
+                sums[4] += f64::from(stone) / 255.0;
+                count += 1;
+            }
+        }
+        assert!(count > 0, "{label}: no grass texels");
+        let mut lin = [0.0f32; 3];
+        for (i, s) in sums.iter().enumerate() {
+            let w = (*s / count as f64) as f32;
+            let fm = set.layers[i].far_mean_srgb;
+            lin[0] += w * srgb_to_linear(fm[0]);
+            lin[1] += w * srgb_to_linear(fm[1]);
+            lin[2] += w * srgb_to_linear(fm[2]);
+        }
+        let srgb = lin.map(lin_to_srgb_u8);
+        let d_grass = rgb_dist(srgb, grass_rgb);
+        println!(
+            "splat far mean {label}: sRGB ({:.1}, {:.1}, {:.1}), dist to grass = {d_grass:.1}",
+            srgb[0], srgb[1], srgb[2]
+        );
+        assert!(
+            d_grass <= 20.0,
+            "{label}: grass far mean {srgb:?} is {d_grass:.1} RGB from grass {grass_rgb:?} (limit 20)"
+        );
+        for (other_name, other_rgb) in &others {
+            let d = rgb_dist(srgb, *other_rgb);
+            assert!(
+                d >= 40.0,
+                "{label}: grass far mean {srgb:?} is only {d:.1} RGB from {other_name} {other_rgb:?} (limit 40)"
+            );
+        }
+    }
+}

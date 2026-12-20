@@ -137,6 +137,7 @@ sf_render	gpu::terrain_lod_screenshot	gpu	-	-
 sf_render	gpu::terrain_photo	gpu	-	-
 sf_render	terrain_readability	long	look	ran >= 20 s on CI in the runs named above
 sf_render	gpu::terrain_screenshot	gpu	-	-
+sf_render	gpu::terrain_splat_gpu	gpu	-	-
 sf_render	gpu::terrain_types_screenshot	gpu	-	-
 sf_render	test_gpu_options_guard	fast	cpu,scan-tests	source scan of every tests/ dir; names GpuOptions::software only in its doc comment and message
 sf_render	texture_cost	gpu	timing	-

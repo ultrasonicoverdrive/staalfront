@@ -5258,3 +5258,37 @@ Status: in review (stacked on WP11.11p). Steps 5-10 of the engine stack's fix pl
   look bit-for-bit (`assert_eq!`).
 * **Left.** The 12 restart-needed look files log their reason once when changed rather than reloading live. Release
   builds compile out the watcher.
+
+## WP11.11j1 notes (20-12-2026) — terrain splatting, wear map, height blend & PBR-lite specular
+
+Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, checksums, and existing goldens untouched).
+
+* **j0 speedup (`crates/sf_data/src/terrain_weights.rs`).** Added a `[bool; 256]` active-band-id skip before the
+  distance-to-band `isqrt` loop. Release `time_the_largest_map` (256x256 cells / 1024 m) dropped from **514.80 ms**
+  to **180.40 ms** (2.85x faster) with identical FNV `0xca5f3b22b690ec31` and shares `[797, 114, 43, 24, 19]`; all five
+  pinned map hashes remain bit-identical.
+* **Look & loader (`terrain_look.rs`, `terrain_splat.rs`, `wear.rs`).** Added optional `SplatLook`/`SplatRepeat` and
+  the shipped `splat` block in `assets/config/terrain_look.ron` (`family: ["grass"]` validated against
+  `TerrainTypes`). Created `SplatSet` (5-layer j0 order, `IMPLICIT_SOME` manifest parse, exact `(v - 128.0) / 127.0`
+  decode and `128 + 127 * n` encode in `nr_mip_chain` reusing `detail::toksvig_roughness`, rectangular linear floor-box
+  `rgba8_linear_mips` guaranteeing `R+G+B+A <= 255` at every mip, CPU mirror of Mishkinis height blend) and `WearMap`
+  (`R8Unorm`, 1 mip, zero-filled at load, dirty-rect upload ready for WP11.11j3).
+* **GPU layout & shaders (`terrain_gpu.rs`, `renderer.rs`, `terrain.wgsl`, `decal.wgsl`).** Preserved group 1 bindings
+  `0..6` and `TerrainParams` offsets `0..256`; added bindings `7..11` (`splat_albedo`, `splat_nr`, `splat_weights`,
+  `wear_map`, `splat_mask_sampler`) and grew `TerrainParams` to 416 bytes (synced verbatim into `decal.wgsl`). Copied
+  `sun_specular` and `env_specular` verbatim from `scene.wgsl` (source-equality tested). Used world-aligned tangent
+  frame with `+X / +Z` (rows downward) normal signs, orthographic-safe `detail_fade`, Mishkinis height blend on active
+  grass sublayers and grass-adjacent sim-type borders (keeping `flat_weight`/`liquid_weight` on the smooth `w4` ramp so
+  shoreline foam stays continuous), repeat break-up on the dominant layer, and fade to linear `far_mean`.
+* **Switch, precedence & VRAM.** Added `sf_game --splat on|off` (default `on`, honouring `splat.enabled`, mutually
+  exclusive with `--terrain-photo` where photo wins). `Renderer` defaults to `terrain_splat: None` (0 CPU calls to j0,
+  13 B dummy textures). VRAM ledger: 20,621,980 B (1024 m), 14,396,060 B (256 m), 13 B dummies (off).
+* **Readability far-mean bound (`tests/terrain_readability.rs`).** Confirmed linear-light `far_mean` blend over grass
+  cells is within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other minimap/ore colours: `m1`
+  `(80.8, 91.4, 31.0)` (8.4 RGB), `m2` `(80.9, 91.1, 31.3)` (8.3 RGB), `gen64_seed1` `(80.1, 90.7, 31.4)` (8.1 RGB).
+* **Release benchmarks (1920x1080 MSAA 4x, GTX 1650 DX12, 3 alternating `--sandbox --fight --bench --frames 300`
+  pairs, 0 hitches > 25 ms).** Mean `--splat off` vs `on`: frame p50 `4.13 -> 4.20 ms`, frame p99 `7.89 -> 8.82 ms`,
+  CPU p99 `7.69 -> 8.64 ms`, GPU p99 `3.48 -> 5.09 ms`, scene pass mean `0.970 -> 1.662 ms` / p99 `1.924 -> 3.519 ms`.
+* **Screenshots & goldens.** Six 1600x900 JPGs in `docs/screenshots/wp11.11j1/` (`splat_{off,on}_day_{close,wide}.jpg`,
+  `splat_{off,on}_dusk.jpg`) plus two software-adapter goldens (`terrain_splat_close_320.png`,
+  `terrain_splat_far_320.png`). All 13 mutations (M1-M13) killed.

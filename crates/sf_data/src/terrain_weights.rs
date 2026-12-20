@@ -441,6 +441,12 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
         rules.bands.iter().map(|b| b.reach_dm).max().unwrap_or(0)
     };
     let search_radius_cells = max_reach_dm.div_ceil(40);
+    let mut band_active = [false; 256];
+    for band in &compiled_bands {
+        for &id in &band.ids {
+            band_active[usize::from(id)] = true;
+        }
+    }
 
     let compiled_patches: Vec<CompiledPatch> = rules
         .patches
@@ -514,6 +520,9 @@ pub fn generate(map: &Map, types: &TerrainTypes, rules: &TerrainWeights) -> Weig
                         let Some(id) = terrain.get(cx, cz) else {
                             continue;
                         };
+                        if !band_active[usize::from(id)] {
+                            continue;
+                        }
                         let c_x0 = 8 * cx;
                         let c_x1 = c_x0 + 8;
                         let dx = if cx_hm < c_x0 {

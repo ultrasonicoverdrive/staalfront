@@ -65,6 +65,32 @@ struct TerrainParams {
     photo_layer: [[i32; 4]; 4],
     /// Per terrain layer: 1 / world size of one repeat of its photo tile in metres.
     photo_inv_tile: [[f32; 4]; 4],
+    /// Terrain splat (WP11.11j1): 0 = off (exact pre-j1 path), 1 = active. Offset 256.
+    splat_on: u32,
+    /// Bitmask over terrain-array layer indices belonging to `splat.family`.
+    splat_family_mask: u32,
+    /// `1.0 / splat.tile_m`.
+    splat_inv_tile: f32,
+    /// Mishkinis height-blend sharpness window.
+    splat_height_sharpness: f32,
+    /// Weight mask and wear map dimensions in metres (texels).
+    splat_mask_w: f32,
+    splat_mask_h: f32,
+    splat_normal_strength: f32,
+    splat_specular: f32,
+    splat_ambient_specular: f32,
+    splat_min_roughness: f32,
+    splat_specular_aa: f32,
+    splat_wear_mud_start: f32,
+    splat_detail_from_m: f32,
+    splat_detail_until_m: f32,
+    splat_far_scale: f32,
+    splat_far_amount: f32,
+    splat_vary_freq: f32,
+    splat_vary_amount: f32,
+    splat_pad: [f32; 2],
+    /// Per splat sublayer: linear `far_mean` in `.xyz` and `height_mean / 255.0` in `.w`. Offset 336.
+    splat_far_mean: [[f32; 4]; 5],
 }
 
 /// What the terrain shader needs besides the fog texture (WP8.3): the look of `fog_look.ron` as linear
@@ -112,6 +138,10 @@ pub struct TerrainGpu {
     fog_texture: wgpu::Texture,
     fog_size: (u32, u32),
     fog: Option<FogShading>,
+    /// Per-metre runtime wear map (WP11.11j1, WP11.11j3); 1x1 dummy when splatting is off.
+    wear_map: crate::wear::WearMap,
+    /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (13 B dummies when off).
+    splat_bytes: u64,
     /// The debug view last written, so a fog change rewrites the uniform with it.
     current_flags: crate::renderer::DebugView,
 }
@@ -264,6 +294,29 @@ impl TerrainGpu {
         self.current_flags = view;
         self.write_params(queue, view);
     }
+
+    /// Exact GPU bytes allocated for splat textures, weight mask mips and wear map.
+    pub fn splat_bytes(&self) -> u64 {
+        self.splat_bytes
+    }
+
+    /// Upload a dirty rectangle into the terrain wear map.
+    pub fn write_wear_rect(
+        &mut self,
+        queue: &wgpu::Queue,
+        x: u32,
+        y: u32,
+        w: u32,
+        h: u32,
+        data: &[u8],
+    ) {
+        self.wear_map.write_rect(queue, x, y, w, h, data);
+    }
+
+    /// Fill the terrain wear map with a uniform byte value (`0..=255`).
+    pub fn fill_wear(&mut self, queue: &wgpu::Queue, value: u8) {
+        self.wear_map.fill(queue, value);
+    }
 }
 
 /// What a terrain is built from: the map, the table of terrain types its layer
@@ -274,6 +327,12 @@ pub struct TerrainSource<'a> {
     pub looks: &'a TerrainLooks,
     /// Photo tiles for some types (WP11.10-0), or none.
     pub photo: Option<&'a crate::terrain_photo::PhotoSet>,
+    /// Grass-family splat tiles (WP11.11j1), or none.
+    pub splat: Option<&'a crate::terrain_splat::SplatSet>,
+    /// Optional override for `looks.splat()` (used by GPU tests).
+    pub splat_look: Option<&'a crate::terrain_look::SplatLook>,
+    /// Optional override for j0's generated weight mask (used by GPU tests).
+    pub splat_weights: Option<&'a sf_data::terrain_weights::WeightMask>,
 }
 
 /// Which photo layer each terrain layer uses (`-1` = the generated look), 1 / the tile size of each, and
@@ -404,6 +463,9 @@ pub fn build(
         types,
         looks,
         photo,
+        splat,
+        splat_look,
+        splat_weights,
     } = *source;
     // Chunk meshes of all levels in one vertex and one index buffer.
     let mesh = terrain::build_mesh_with(
@@ -606,6 +668,228 @@ pub fn build(
         ..Default::default()
     });
 
+    // Grass-family terrain splat (WP11.11j1). Photo mode takes precedence (`photo_on` disables splat).
+    // Only generate j0 weights and allocate real GPU textures when splat is active.
+    let eff_splat_look = splat_look.or_else(|| looks.splat());
+    let splat_family_mask = if let Some(sl) = eff_splat_look {
+        let mut mask = 0u32;
+        for (i, t) in types.iter().enumerate() {
+            if i < 32 && sl.family.iter().any(|name| name == &t.name) {
+                mask |= 1u32 << i;
+            }
+        }
+        mask
+    } else {
+        0
+    };
+    let splat_active = splat
+        .filter(|_| !photo_on && map.terrain().is_some() && splat_family_mask != 0)
+        .zip(eff_splat_look);
+
+    let (splat_albedo_tex, splat_nr_tex, splat_weights_tex, wear_map, splat_bytes, splat_mask_size) =
+        if let Some((set, _)) = splat_active {
+            let side = set.side;
+            let mips = set.mip_count();
+            let array_desc = |label, format| wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: side,
+                    height: side,
+                    depth_or_array_layers: crate::terrain_splat::SPLAT_LAYERS as u32,
+                },
+                mip_level_count: mips,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            };
+            let albedo_tex = device.create_texture(&array_desc(
+                "terrain splat albedo",
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+            ));
+            let nr_tex = device.create_texture(&array_desc(
+                "terrain splat nr",
+                wgpu::TextureFormat::Rgba8Unorm,
+            ));
+            for (layer_idx, layer) in set.layers.iter().enumerate() {
+                for (mip_idx, level) in layer.albedo.mip_chain().iter().enumerate() {
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &albedo_tex,
+                            mip_level: mip_idx as u32,
+                            origin: wgpu::Origin3d {
+                                x: 0,
+                                y: 0,
+                                z: layer_idx as u32,
+                            },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        &level.rgba,
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(level.width * 4),
+                            rows_per_image: Some(level.height),
+                        },
+                        wgpu::Extent3d {
+                            width: level.width,
+                            height: level.height,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+                for (mip_idx, level) in crate::terrain_splat::nr_mip_chain(&layer.nr)
+                    .iter()
+                    .enumerate()
+                {
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &nr_tex,
+                            mip_level: mip_idx as u32,
+                            origin: wgpu::Origin3d {
+                                x: 0,
+                                y: 0,
+                                z: layer_idx as u32,
+                            },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        &level.rgba,
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(level.width * 4),
+                            rows_per_image: Some(level.height),
+                        },
+                        wgpu::Extent3d {
+                            width: level.width,
+                            height: level.height,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+            }
+
+            let owned_mask;
+            let mask = match splat_weights {
+                Some(m) => m,
+                None => {
+                    owned_mask = sf_data::terrain_weights::generate(
+                        map,
+                        types,
+                        &sf_data::terrain_weights::TerrainWeights::embedded(),
+                    );
+                    &owned_mask
+                }
+            };
+            let mask_mips =
+                crate::terrain_splat::rgba8_linear_mips(mask.width(), mask.height(), mask.bytes());
+            let weights_tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("terrain splat weights"),
+                size: wgpu::Extent3d {
+                    width: mask.width(),
+                    height: mask.height(),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: mask_mips.len() as u32,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let mut weights_bytes = 0u64;
+            for (mip_idx, level) in mask_mips.iter().enumerate() {
+                weights_bytes += level.rgba.len() as u64;
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &weights_tex,
+                        mip_level: mip_idx as u32,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &level.rgba,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(level.width * 4),
+                        rows_per_image: Some(level.height),
+                    },
+                    wgpu::Extent3d {
+                        width: level.width,
+                        height: level.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+
+            let wear = crate::wear::WearMap::new(device, mask.width(), mask.height());
+            let total = set.gpu_bytes() + weights_bytes + wear.gpu_bytes();
+            (
+                albedo_tex,
+                nr_tex,
+                weights_tex,
+                wear,
+                total,
+                (mask.width() as f32, mask.height() as f32),
+            )
+        } else {
+            let dummy_array = |label, format| {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                })
+            };
+            let albedo_tex = dummy_array(
+                "terrain splat albedo dummy",
+                wgpu::TextureFormat::Rgba8UnormSrgb,
+            );
+            let nr_tex = dummy_array("terrain splat nr dummy", wgpu::TextureFormat::Rgba8Unorm);
+            let weights_tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("terrain splat weights dummy"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let wear = crate::wear::WearMap::dummy(device);
+            // 4 B (albedo 1x1x1) + 4 B (nr 1x1x1) + 4 B (weights 1x1) + 1 B (wear 1x1) = 13 B.
+            (albedo_tex, nr_tex, weights_tex, wear, 13, (1.0, 1.0))
+        };
+
+    let splat_albedo_view = splat_albedo_tex.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    let splat_nr_view = splat_nr_tex.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    let splat_weights_view = splat_weights_tex.create_view(&wgpu::TextureViewDescriptor::default());
+    let splat_mask_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("terrain splat mask sampler"),
+        address_mode_u: wgpu::AddressMode::ClampToEdge,
+        address_mode_v: wgpu::AddressMode::ClampToEdge,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        ..Default::default()
+    });
+
     let base_params = TerrainParams {
         index_size: [surface.size.0 as i32, surface.size.1 as i32],
         tile_meters: TILE_METERS,
@@ -638,6 +922,30 @@ pub fn build(
         _pad2: [0.0; 2],
         photo_layer,
         photo_inv_tile,
+        splat_on: u32::from(splat_active.is_some()),
+        splat_family_mask: if splat_active.is_some() {
+            splat_family_mask
+        } else {
+            0
+        },
+        splat_inv_tile: splat_active.map_or(0.0, |(set, _)| 1.0 / set.tile_m),
+        splat_height_sharpness: splat_active.map_or(0.15, |(_, sl)| sl.height_sharpness),
+        splat_mask_w: splat_mask_size.0,
+        splat_mask_h: splat_mask_size.1,
+        splat_normal_strength: splat_active.map_or(0.0, |(_, sl)| sl.normal_strength),
+        splat_specular: splat_active.map_or(0.0, |(_, sl)| sl.specular),
+        splat_ambient_specular: splat_active.map_or(0.0, |(_, sl)| sl.ambient_specular),
+        splat_min_roughness: splat_active.map_or(0.25, |(_, sl)| sl.min_roughness),
+        splat_specular_aa: splat_active.map_or(0.0, |(_, sl)| sl.specular_aa),
+        splat_wear_mud_start: splat_active.map_or(0.45, |(_, sl)| sl.wear_mud_start),
+        splat_detail_from_m: splat_active.map_or(120.0, |(_, sl)| sl.detail_from_m),
+        splat_detail_until_m: splat_active.map_or(320.0, |(_, sl)| sl.detail_until_m),
+        splat_far_scale: splat_active.map_or(1.0, |(_, sl)| sl.repeat.far_scale),
+        splat_far_amount: splat_active.map_or(0.0, |(_, sl)| sl.repeat.far_amount),
+        splat_vary_freq: splat_active.map_or(0.0, |(_, sl)| 1.0 / sl.repeat.vary_cell_m),
+        splat_vary_amount: splat_active.map_or(0.0, |(_, sl)| sl.repeat.vary_amount),
+        splat_pad: [0.0; 2],
+        splat_far_mean: splat_active.map_or([[0.0; 4]; 5], |(set, _)| set.far_mean_linear),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("terrain params"),
@@ -702,6 +1010,42 @@ pub fn build(
                     multisampled: false,
                 },
             ),
+            entry(
+                7,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                8,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                9,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                10,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+            ),
+            entry(
+                11,
+                wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            ),
         ],
     });
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -736,6 +1080,26 @@ pub fn build(
                 binding: 6,
                 resource: wgpu::BindingResource::TextureView(&photo_view),
             },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::TextureView(&splat_albedo_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::TextureView(&splat_nr_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 9,
+                resource: wgpu::BindingResource::TextureView(&splat_weights_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 10,
+                resource: wgpu::BindingResource::TextureView(wear_map.view()),
+            },
+            wgpu::BindGroupEntry {
+                binding: 11,
+                resource: wgpu::BindingResource::Sampler(&splat_mask_sampler),
+            },
         ],
     });
 
@@ -764,6 +1128,8 @@ pub fn build(
         fog_texture,
         fog_size: (fog_extent.width, fog_extent.height),
         fog: None,
+        wear_map,
+        splat_bytes,
         current_flags: crate::renderer::DebugView::default(),
     }
 }
@@ -827,9 +1193,11 @@ mod photo_tests {
     /// sides are pinned: the Rust offsets, and the last two members of the WGSL struct.
     #[test]
     fn the_params_struct_has_the_layout_of_the_shader() {
-        assert_eq!(std::mem::size_of::<TerrainParams>(), 128 + 64 + 64);
+        assert_eq!(std::mem::size_of::<TerrainParams>(), 416);
         assert_eq!(std::mem::offset_of!(TerrainParams, photo_layer), 128);
         assert_eq!(std::mem::offset_of!(TerrainParams, photo_inv_tile), 192);
+        assert_eq!(std::mem::offset_of!(TerrainParams, splat_on), 256);
+        assert_eq!(std::mem::offset_of!(TerrainParams, splat_far_mean), 336);
         let wgsl = include_str!("../../../assets/shaders/terrain.wgsl");
         let start = wgsl.find("struct TerrainParams").unwrap();
         let body = &wgsl[start..start + wgsl[start..].find("};").unwrap()];
@@ -839,7 +1207,27 @@ mod photo_tests {
             .filter(|l| !l.is_empty() && !l.starts_with("//") && l.contains(':'))
             .collect();
         let n = members.len();
-        assert_eq!(members[n - 2], "photo_layer: array<vec4<i32>, 4>,");
-        assert_eq!(members[n - 1], "photo_inv_tile: array<vec4<f32>, 4>,");
+        assert_eq!(members[n - 1], "splat_far_mean: array<vec4<f32>, 5>,");
+        assert_eq!(members[n - 2], "splat_pad1: f32,");
+    }
+
+    #[test]
+    fn terrain_brdf_functions_match_scene_wgsl_verbatim() {
+        let plain = |s: &str| s.replace("\r\n", "\n");
+        let fn_text = |wgsl: &str, name: &str| {
+            let at = wgsl.find(&format!("fn {name}(")).expect(name);
+            let end = wgsl[at..].find("\n}").expect("fn end");
+            wgsl[at..at + end + 2].to_owned()
+        };
+        let scene = plain(include_str!("../../../assets/shaders/scene.wgsl"));
+        let terrain = plain(include_str!("../../../assets/shaders/terrain.wgsl"));
+        assert_eq!(
+            fn_text(&terrain, "sun_specular"),
+            fn_text(&scene, "sun_specular")
+        );
+        assert_eq!(
+            fn_text(&terrain, "env_specular"),
+            fn_text(&scene, "env_specular")
+        );
     }
 }

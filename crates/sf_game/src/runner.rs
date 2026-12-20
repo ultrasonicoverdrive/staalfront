@@ -496,6 +496,8 @@ pub struct Runner {
     /// The photo tiles last handed to the renderer for a scene (`--terrain-photo`, WP11.10-0);
     /// `None` when none were (the default game). Kept so the runner tests can see the decision.
     terrain_photo: Option<sf_render::terrain_photo::PhotoSet>,
+    /// The splat tiles last handed to the renderer for a scene (`--splat`, WP11.11j1).
+    terrain_splat: Option<sf_render::terrain_splat::SplatSet>,
     /// The colour grade in force and its file (WP11.11a); presentation only.
     grade: crate::grade_state::GradeState,
     reload_looks: crate::look_reload::Looks,
@@ -854,6 +856,7 @@ impl Runner {
             recoils: crate::recoil::Recoils::embedded(),
             gear: crate::gear_book::GearBook::with_switch(options.gear),
             terrain_photo: None,
+            terrain_splat: None,
             grade: look.0,
             reload_looks,
             pending_looks: Vec::new(),
@@ -1273,6 +1276,7 @@ impl Runner {
             pending_menu: _,
             failed: _,
             terrain_photo: _,
+            terrain_splat: _,
             grade: _,
             light: fresh_light,
             sun_shadows: _,
@@ -1464,15 +1468,15 @@ impl Runner {
     /// and the generated look stays.
     fn apply_terrain_photo(&mut self, renderer: &mut sf_render::renderer::Renderer) {
         self.decide_terrain_photo();
-        if let Some(set) = &self.terrain_photo {
-            renderer.set_terrain_photo(Some(set.clone()));
-        }
+        renderer.set_terrain_photo(self.terrain_photo.clone());
+        renderer.set_terrain_splat(self.terrain_splat.clone());
     }
 
     /// The renderer-free half of [`Self::apply_terrain_photo`]: makes the decision for this scene.
     fn decide_terrain_photo(&mut self) {
         let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
         self.terrain_photo = terrain_photo_set(&self.options, &root);
+        self.terrain_splat = terrain_splat_set(&self.options, &root);
     }
 
     /// Gives the renderer and the minimap the scene that was just swapped in (the same steps as
@@ -1484,9 +1488,8 @@ impl Runner {
         let Some(mut renderer) = self.renderer.take() else {
             return;
         };
-        if let Some(set) = &self.terrain_photo {
-            renderer.set_terrain_photo(Some(set.clone()));
-        }
+        renderer.set_terrain_photo(self.terrain_photo.clone());
+        renderer.set_terrain_splat(self.terrain_splat.clone());
         renderer.set_terrain(&self.map);
         renderer.set_terrain_lod(self.lod);
         self.hand_decal_atlas(&mut renderer);
@@ -5281,6 +5284,30 @@ fn terrain_photo_set(
         Ok(set) => Some(set),
         Err(e) => {
             eprintln!("sf_game: --terrain-photo: {e}; the generated terrain stays");
+            None
+        }
+    }
+}
+
+/// Which splat tiles a scene hands the renderer (`--splat`, WP11.11j1): `None` when `--splat off`,
+/// when `--terrain-photo` is active (photo wins), or when `terrain_look.ron` `splat.enabled` is
+/// false. On a load error, reports it and falls back to the generated terrain.
+fn terrain_splat_set(
+    options: &Options,
+    asset_root: &std::path::Path,
+) -> Option<sf_render::terrain_splat::SplatSet> {
+    if !options.splat || options.terrain_photo {
+        return None;
+    }
+    let looks = sf_render::terrain_look::TerrainLooks::embedded();
+    let splat_look = looks.splat()?;
+    if !splat_look.enabled {
+        return None;
+    }
+    match sf_render::terrain_splat::SplatSet::load(asset_root, &splat_look.manifest) {
+        Ok(set) => Some(set),
+        Err(e) => {
+            eprintln!("sf_game: --splat: {e}; the generated terrain stays");
             None
         }
     }

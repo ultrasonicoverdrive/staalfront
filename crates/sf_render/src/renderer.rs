@@ -306,6 +306,12 @@ pub struct Renderer {
     terrain: Option<crate::terrain_gpu::TerrainGpu>,
     /// Photo tiles for the next `set_terrain` (WP11.10-0, a dev switch); `None` = the generated look.
     terrain_photo: Option<crate::terrain_photo::PhotoSet>,
+    /// Grass-family splat tiles for the next `set_terrain` (WP11.11j1); `None` = off (test default).
+    terrain_splat: Option<crate::terrain_splat::SplatSet>,
+    /// Optional override for `TerrainLooks::splat()` (GPU tests).
+    terrain_splat_look: Option<crate::terrain_look::SplatLook>,
+    /// Optional override for j0's weight mask (GPU tests).
+    terrain_splat_weights: Option<sf_data::terrain_weights::WeightMask>,
     meshes: Vec<GpuMesh>,
     /// Base-colour textures and their bind groups (WP11.7b), group 1 of the scene pipeline.
     materials: crate::material_gpu::Materials,
@@ -944,6 +950,9 @@ impl Renderer {
             globals_layout: bind_group_layout,
             terrain: None,
             terrain_photo: None,
+            terrain_splat: None,
+            terrain_splat_look: None,
+            terrain_splat_weights: None,
             meshes,
             materials,
             instances,
@@ -2641,6 +2650,48 @@ impl Renderer {
         self.terrain_photo = photo;
     }
 
+    /// Grass-family splat tiles for the terrain that the next [`Renderer::set_terrain`] builds
+    /// (WP11.11j1); `None` disables splatting and leaves existing GPU tests bit-identical.
+    /// If photo tiles are also active, photo mode wins (`splat_on = 0`).
+    pub fn set_terrain_splat(&mut self, splat: Option<crate::terrain_splat::SplatSet>) {
+        self.terrain_splat = splat;
+    }
+
+    /// Override `terrain_look.ron`'s `splat` settings for the next [`Renderer::set_terrain`] (tests).
+    #[doc(hidden)]
+    pub fn set_terrain_splat_look(&mut self, look: Option<crate::terrain_look::SplatLook>) {
+        self.terrain_splat_look = look;
+    }
+
+    /// Override j0's generated weight mask for the next [`Renderer::set_terrain`] (tests).
+    #[doc(hidden)]
+    pub fn set_terrain_splat_weights(
+        &mut self,
+        mask: Option<sf_data::terrain_weights::WeightMask>,
+    ) {
+        self.terrain_splat_weights = mask;
+    }
+
+    /// Exact GPU bytes allocated for splat textures, weight mask mips and wear map.
+    /// Returns 13 (dummy textures) when terrain exists and splatting is off, or 0 without terrain.
+    pub fn terrain_splat_bytes(&self) -> u64 {
+        self.terrain.as_ref().map_or(0, |t| t.splat_bytes())
+    }
+
+    /// Upload a dirty rectangle (`w * h` bytes, row-major) into the terrain wear map.
+    pub fn write_terrain_wear_rect(&mut self, x: u32, y: u32, w: u32, h: u32, data: &[u8]) {
+        if let Some(t) = &mut self.terrain {
+            t.write_wear_rect(&self.gpu.queue, x, y, w, h, data);
+        }
+    }
+
+    /// Fill the entire terrain wear map with a uniform byte value (`0..=255`).
+    pub fn fill_terrain_wear(&mut self, value: u8) {
+        if let Some(t) = &mut self.terrain {
+            t.fill_wear(&self.gpu.queue, value);
+        }
+    }
+
     /// Like [`Renderer::set_terrain`] with explicit settings.
     pub fn set_terrain_with(&mut self, map: &sf_data::map::Map, config: &TerrainConfig) {
         // The map was checked against the shipped table when it was loaded
@@ -2661,6 +2712,9 @@ impl Renderer {
                 types: &types,
                 looks: &looks,
                 photo: self.terrain_photo.as_ref(),
+                splat: self.terrain_splat.as_ref(),
+                splat_look: self.terrain_splat_look.as_ref(),
+                splat_weights: self.terrain_splat_weights.as_ref(),
             },
             config,
         ));

@@ -58,3 +58,15 @@ fn a_new_scene_hands_the_set_again() {
     d.attach_scene();
     assert_eq!(terrains(&d), None);
 }
+
+#[test]
+fn splat_is_on_by_default_off_when_requested_and_disabled_by_photo() {
+    let d = runner("--sandbox");
+    assert!(terrain_splat_set(&d.options, &asset_root()).is_some());
+    let off = runner("--sandbox --splat off");
+    assert!(terrain_splat_set(&off.options, &asset_root()).is_none());
+    let photo = runner("--sandbox --terrain-photo");
+    assert!(terrain_splat_set(&photo.options, &asset_root()).is_none());
+    let both = runner("--sandbox --terrain-photo --splat on");
+    assert!(terrain_splat_set(&both.options, &asset_root()).is_none());
+}

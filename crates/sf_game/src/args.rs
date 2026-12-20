@@ -178,6 +178,10 @@ pub struct Options {
     /// names (grass, road, rock, bridge and the four ore fill levels since WP11.10a) are drawn from the
     /// photo tiles. Presentation only; off, the terrain is drawn as it was.
     pub terrain_photo: bool,
+    /// `--splat on|off` (WP11.11j1): grass-family splat tiles, height blend, normal mapping and
+    /// specular shading, on unless `off` is given or `terrain_look.ron` `splat.enabled` is false.
+    /// Mutually exclusive with `--terrain-photo` (photo wins).
+    pub splat: bool,
     /// `--vehicle-trial` (WP11.8-0, dev look entry): the role named by `assets/config/vehicle_trial.ron`
     /// (the heavy tank) is drawn with the Blender-made model of `assets/source/vehicles/`. Presentation
     /// only; off, every role looks as it did.
@@ -298,6 +302,7 @@ impl Options {
             harvest: false,
             anim_trial: false,
             terrain_photo: false,
+            splat: true,
             vehicle_trial: false,
             gear_trial: false,
             match_file: None,
@@ -585,6 +590,12 @@ impl Options {
                 }
                 "--anim-trial" => o.anim_trial = true,
                 "--terrain-photo" => o.terrain_photo = true,
+                "--splat" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.splat = true,
+                    Some("off") => o.splat = false,
+                    Some(v) => o.warnings.push(format!("--splat {v}: expected on or off")),
+                    None => {}
+                },
                 "--vehicle-trial" => o.vehicle_trial = true,
                 "--gear-trial" => o.gear_trial = true,
                 "--windowed" => {
@@ -1251,6 +1262,15 @@ mod tests {
             parse(Preset::Game, "--terrain-photo").menu,
             parse(Preset::Game, "").menu
         );
+    }
+
+    #[test]
+    fn the_splat_flag_is_on_by_default_and_accepts_on_or_off() {
+        assert!(parse(Preset::Game, "").splat);
+        assert!(parse(Preset::Game, "--splat on").splat);
+        assert!(!parse(Preset::Game, "--splat off").splat);
+        let o = parse(Preset::Game, "--splat maybe");
+        assert!(o.splat && o.warnings.iter().any(|w| w.contains("--splat")));
     }
 
     #[test]
