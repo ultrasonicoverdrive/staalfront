@@ -10,6 +10,8 @@
     // Off: the smoke-class particles are drawn the old way (flat discs, effect.wgsl); nothing is built,
     // uploaded or drawn by the soft pipeline and the picture is the one of before WP11.11f.
     enabled: true,
+    // Sort soft smoke puffs back to front by view depth (ties keep pool order) before upload.
+    sort: true,
     // The flipbook the engine reads: PNG and manifest of tools/sf_fx_gen (paths under the assets folder) and
     // the name of the entry of the manifest's `flipbooks` (RGB = baked normal, A = density). None, or a file
     // that is missing or wrong, gives the placeholder flipbook drawn by the engine from the numbers below.

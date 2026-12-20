@@ -352,3 +352,122 @@ fn load_falls_back_to_the_placeholder_and_says_why() {
     assert!(why.is_none(), "{why:?}");
     assert_eq!((b.width, b.frames), (64, 16));
 }
+
+fn test_view_proj() -> Mat4 {
+    Mat4::from_rows(Vec4::X, Vec4::Y, Vec4::Z, Vec4::Z)
+}
+
+fn puff_at(pos: [f32; 3], seed: f32) -> SmokeInstance {
+    SmokeInstance {
+        position_size: [pos[0], pos[1], pos[2], 2.0],
+        tint: [1.0, 1.0, 1.0, 1.0],
+        anim: [0.0, 0.0, seed, 0.0],
+    }
+}
+
+#[test]
+fn puffs_are_sorted_far_to_near() {
+    let vp = test_view_proj();
+    let row = vp.row(3);
+    let mut puffs = vec![
+        puff_at([0.0, 0.0, 5.0], 1.0),
+        puff_at([0.0, 0.0, 20.0], 2.0),
+        puff_at([0.0, 0.0, 2.0], 3.0),
+        puff_at([0.0, 0.0, 15.0], 4.0),
+        puff_at([0.0, 0.0, 8.0], 5.0),
+    ];
+    let mut scratch = SortScratch::default();
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    let ws: Vec<f32> = puffs
+        .iter()
+        .map(|p| {
+            let v = Vec3::new(p.position_size[0], p.position_size[1], p.position_size[2]);
+            row.dot(v.extend(1.0))
+        })
+        .collect();
+    for pair in ws.windows(2) {
+        assert!(pair[0] >= pair[1], "not far to near: {ws:?}");
+    }
+}
+
+#[test]
+fn puffs_at_equal_depth_keep_their_order() {
+    let vp = test_view_proj();
+    // Mix far/near puffs in with 40 equal-depth puffs so an unstable sort without a tie-break
+    // scrambles the z=10 group during partitioning.
+    let mut puffs = Vec::with_capacity(48);
+    for i in 0..40 {
+        if i % 5 == 0 {
+            puffs.push(puff_at(
+                [0.0, 0.0, if i % 10 == 0 { 5.0 } else { 15.0 }],
+                100.0 + i as f32,
+            ));
+        }
+        let x = (i as f32) - 20.0;
+        puffs.push(puff_at([x, 0.0, 10.0], (i + 1) as f32));
+    }
+    let expected: Vec<f32> = (1..=40).map(|i| i as f32).collect();
+    let mut scratch = SortScratch::default();
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    let mid_seeds: Vec<f32> = puffs
+        .iter()
+        .filter(|p| p.position_size[2] == 10.0)
+        .map(|p| p.anim[2])
+        .collect();
+    assert_eq!(mid_seeds, expected);
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    let mid_seeds2: Vec<f32> = puffs
+        .iter()
+        .filter(|p| p.position_size[2] == 10.0)
+        .map(|p| p.anim[2])
+        .collect();
+    assert_eq!(mid_seeds2, expected);
+}
+
+#[test]
+fn sorting_does_not_allocate_after_the_first_frame() {
+    let vp = test_view_proj();
+    let mut puffs = vec![
+        puff_at([0.0, 0.0, 5.0], 1.0),
+        puff_at([0.0, 0.0, 12.0], 2.0),
+        puff_at([0.0, 0.0, 8.0], 3.0),
+    ];
+    let mut scratch = SortScratch::default();
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    let keys_cap = scratch.keys.capacity();
+    let keys_ptr = scratch.keys.as_ptr();
+    let out_cap = scratch.out.capacity();
+    let out_ptr = scratch.out.as_ptr();
+    let puffs_cap = puffs.capacity();
+    let puffs_ptr = puffs.as_ptr();
+
+    sort_back_to_front(&mut puffs, vp, &mut scratch);
+    assert_eq!(scratch.keys.capacity(), keys_cap);
+    assert_eq!(scratch.keys.as_ptr(), keys_ptr);
+    // puffs and out were swapped, so out now holds the old puffs buffer
+    assert_eq!(scratch.out.capacity(), puffs_cap);
+    assert_eq!(scratch.out.as_ptr(), puffs_ptr);
+    assert_eq!(puffs.capacity(), out_cap);
+    assert_eq!(puffs.as_ptr(), out_ptr);
+
+    let mut nan_puffs = vec![
+        puff_at([0.0, 0.0, 5.0], 1.0),
+        puff_at([f32::NAN, 0.0, 10.0], 2.0),
+    ];
+    sort_back_to_front(&mut nan_puffs, vp, &mut scratch);
+
+    // Growing from 3 to 10 puffs reserves enough capacity in one step and stays stable afterwards.
+    let mut bigger: Vec<SmokeInstance> = (0..10)
+        .map(|i| puff_at([0.0, 0.0, (10 - i) as f32], i as f32))
+        .collect();
+    sort_back_to_front(&mut bigger, vp, &mut scratch);
+    assert!(scratch.keys.capacity() >= 10);
+    assert!(bigger.capacity() >= 10);
+    let bigger_keys_ptr = scratch.keys.as_ptr();
+    let bigger_out_ptr = scratch.out.as_ptr();
+    let bigger_puffs_ptr = bigger.as_ptr();
+    sort_back_to_front(&mut bigger, vp, &mut scratch);
+    assert_eq!(scratch.keys.as_ptr(), bigger_keys_ptr);
+    assert_eq!(scratch.out.as_ptr(), bigger_puffs_ptr);
+    assert_eq!(bigger.as_ptr(), bigger_out_ptr);
+}

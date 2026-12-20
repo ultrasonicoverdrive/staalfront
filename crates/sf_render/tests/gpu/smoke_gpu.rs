@@ -546,3 +546,116 @@ fn day() -> SunShadow {
     let look = sf_data::light_look::LightLook::embedded();
     SunShadow::from_params(&look.preset("day").unwrap().shadow, &look.shadow_map)
 }
+
+#[test]
+fn a_near_puff_is_drawn_over_a_far_puff_whatever_the_buffer_order() {
+    use sf_render::smoke::{SortScratch, sort_back_to_front};
+
+    let map = test_map();
+    let vp = map_camera(&map, SIZE, SIZE).view_proj();
+    let f = forward(&map);
+    let mid = ground_at(&map, 32.0, 32.0, 6.0);
+    let (px, py) = pixel_of(&map, mid);
+
+    let near = SmokeInstance {
+        position_size: [mid.x - f.x * 2.0, mid.y - f.y * 2.0, mid.z - f.z * 2.0, 8.0],
+        tint: [0.95, 0.90, 0.80, 0.85],
+        anim: [0.0, 0.0, 0.25, 0.0],
+    };
+    let far = SmokeInstance {
+        position_size: [mid.x + f.x * 2.0, mid.y + f.y * 2.0, mid.z + f.z * 2.0, 8.0],
+        tint: [0.10, 0.12, 0.14, 0.85],
+        anim: [0.0, 0.0, 0.75, 0.0],
+    };
+
+    let mut r = renderer();
+    scene(&mut r, &map);
+
+    let mut scratch = SortScratch::default();
+    let mut order_a = vec![far, near];
+    sort_back_to_front(&mut order_a, vp, &mut scratch);
+    r.set_smoke(&order_a);
+    let img_a = render_checked(&mut r);
+
+    let mut order_b = vec![near, far];
+    sort_back_to_front(&mut order_b, vp, &mut scratch);
+    r.set_smoke(&order_b);
+    let img_b = render_checked(&mut r);
+
+    assert_eq!(
+        img_a.pixels, img_b.pixels,
+        "sorted [far, near] and [near, far] must be byte-equal"
+    );
+
+    let unsorted = vec![near, far];
+    r.set_smoke(&unsorted);
+    let img_u = render_checked(&mut r);
+
+    let pa = img_a.pixel(px, py);
+    let pu = img_u.pixel(px, py);
+    let near_luma = luma(&img_a, px, py);
+    let unsorted_luma = luma(&img_u, px, py);
+    assert!(
+        near_luma > unsorted_luma + 8.0,
+        "expected near pale puff on top: sorted={pa:?} ({near_luma:.1}) vs unsorted={pu:?} ({unsorted_luma:.1})"
+    );
+}
+
+#[test]
+#[ignore]
+fn write_crossing_columns_pictures() {
+    use sf_render::smoke::{SortScratch, sort_back_to_front};
+
+    let size = 512u32;
+    let map = test_map();
+    let mut cam = map_camera(&map, size, size);
+    cam.set_zoom(0.55);
+    cam.set_focus(DVec2::new(32.0, 12.0));
+    let vp = cam.view_proj();
+    let (right, up, f) = camera_axes(vp);
+    let mid = ground_at(&map, 32.0, 12.0, 5.0);
+    let mut puffs = Vec::new();
+    for i in 0..8 {
+        let s = (i as f32 - 3.5) * 2.2;
+        // Pale near column (top-left to bottom-right)
+        let p_near = mid - f * 3.0 + right * (s * 0.7) + up * (-s * 0.7);
+        puffs.push(SmokeInstance {
+            position_size: [p_near.x, p_near.y, p_near.z, 5.0],
+            tint: [0.92, 0.88, 0.80, 0.90],
+            anim: [(i as f32) * 1.5, 0.0, 0.1 + (i as f32) * 0.07, 0.0],
+        });
+        // Dark far column (bottom-left to top-right)
+        let p_far = mid + f * 3.0 + right * (s * 0.7) + up * (s * 0.7);
+        puffs.push(SmokeInstance {
+            position_size: [p_far.x, p_far.y, p_far.z, 5.0],
+            tint: [0.10, 0.11, 0.13, 0.90],
+            anim: [(i as f32) * 1.5, 0.0, 0.2 + (i as f32) * 0.07, 0.0],
+        });
+    }
+    // Interleave so unsorted puts far over near at crossing
+    let mut unsorted = Vec::with_capacity(puffs.len());
+    for pair in puffs.chunks_exact(2) {
+        unsorted.push(pair[0]); // near first
+        unsorted.push(pair[1]); // far second (drawn on top when unsorted)
+    }
+
+    let mut r = renderer_of(size, size);
+    r.set_terrain(&map);
+    r.set_view_proj(vp);
+    r.set_smoke_flipbook(&book(), &look()).expect("flipbook");
+
+    let out_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/screenshots/wp11.11q0");
+    std::fs::create_dir_all(&out_dir).expect("mkdir");
+
+    r.set_smoke(&unsorted);
+    let img_u = render_checked(&mut r);
+    image::write_png(&out_dir.join("smoke_crossing_unsorted.png"), &img_u).expect("write unsorted");
+
+    let mut sorted = unsorted.clone();
+    let mut scratch = SortScratch::default();
+    sort_back_to_front(&mut sorted, vp, &mut scratch);
+    r.set_smoke(&sorted);
+    let img_s = render_checked(&mut r);
+    image::write_png(&out_dir.join("smoke_crossing_sorted.png"), &img_s).expect("write sorted");
+}
