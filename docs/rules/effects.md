@@ -65,7 +65,7 @@ seconds, speeds metres per second.
 | `limits` | `max_particles` 4096 (the pool), `max_tracer_dots` 2048, `min_px` 2 and `max_px` 64 (the size on the screen), `middle_below_px` 60, `middle_factor` 0.5, `smoke_refuse_percent` 75, `strategic_flash_alpha` 0.6, `max_event_age_ticks` 40; the curve shapes `rise_jitter` 0.4 (rise times 0.8 to 1.2), `smoke_fade_in` 8 (smoke comes in over the first eighth of its life), `flash_hold` 0.5 (a death flash holds over the first half), `tracer_taper` 0.6 (the last dot is 0.4 of the head). Pool and dots together must fit the GPU buffer (8192 instances; a test keeps `EFFECT_CAPACITY` and `MAX_INSTANCES` equal). |
 | `muzzle` | where a flash starts **when the model has no muzzle anchor** (section 5; a model with one uses it): `reach_fraction` 0.5 of the body length out, at least `min_reach_m` 0.8, `height_fraction` 0.22 of the body length up. |
 | `placement` | `hit_height_m` 0.6 (a hit, a death and wreck smoke start this high), `death_lift_m` 0.5 (WP5.6b, a review observation of WP5.6a: a death bursts this much higher than that, so the blast of a body starts above the wreck it leaves; test `a_death_bursts_a_little_higher_than_a_hit`, which also shows a hit is not lifted), `projectile_lift_m` 1.0 (a projectile on the ground is drawn this high), burst radius `impact_radius_fraction` 0.5 / `death_radius_fraction` 0.4 of the size, at least `min_burst_radius_m` 0.3. |
-| `effects` | 23 named bursts: `count`, `life_s`, `size_m`, `growth_mps`, `colour` (sRGB), `alpha`, `glow`, `rise_mps`, `spread_mps`, `sound`. `glow: true` is additive light; `false` is the **smoke class**. |
+| `effects` | 29 named bursts: `count`, `life_s`, `size_m`, `growth_mps`, `colour` (sRGB), `alpha`, `glow`, `rise_mps`, `spread_mps`, `sound`, plus optional `alpha_curve` and `size_curve` (`sf_data::curve::Curve`, 2 to 4 linear keys over normalised life `0.0..=1.0`; presentation only, never reaches `sf_sim`). `glow: true` is additive light; `false` is the **smoke class**. Absent curves keep the exact original shape (`(t * smoke_fade_in).min(1.0) * (1.0 - t)` for smoke, `1.0 - t` for glow, `size_m + growth_mps * age` for size). Flash particles ignore both curves. `alpha_curve` values must be in `0.0..=1.0` with largest value `1.0` and last value `0.0`; `size_curve` values must be in `0.1..=4.0`. |
 | `by_damage_type` | per damage type of `unit_classes.ron`: the `fire` and `impact` lists. Every damage type has one. |
 | `by_weapon` | per weapon **id** of `weapon_defs.ron`: a `fire` and/or `impact` list that replaces the damage type's (an empty list keeps it). Shipped: `howitzer` fires `flash_howitzer`. |
 | `miss` | what a projectile that went off on nothing makes (dust). |
@@ -84,7 +84,7 @@ its range (count 1 to 64, life 0.01 to 10 s, size 0.05 to 50 m, alpha above 0, `
 and no two effects share one.
 
 **Every number is pinned** by a test: `the_shipped_limits_are_these_numbers` (which also pins `placement`, `death_lift_m` included), `every_shipped_effect_is_these_numbers`
-(all 23 effects, field by field, sorted by name, so an effect added or removed fails it),
+(all 29 effects, field by field, sorted by name, so an effect added or removed fails it),
 `the_links_and_the_rest_are_these_numbers` (the damage-type links, the override, the miss, the deaths, the wreck smoke,
 the four tracers) and `every_shipped_weapon_resolves_to_a_fire_and_an_impact_effect` (all 15 shipped weapons).
 
@@ -105,7 +105,7 @@ Test: `the_event_names_follow_the_scheme` pins every name and checks that each s
 
 ## 4. The particles and how they are drawn
 
-**The pool** (`sf_render::effects::ParticlePool`): one ring of at most 4096 particles, 48 bytes each, made once. A burst
+**The pool** (`sf_render::effects::ParticlePool`): one ring of at most 4096 particles, 52 bytes each, made once. A burst
 into a full pool pushes the **oldest** out (`dropped`); a smoke-class burst is **refused** while the pool is more than 75 %
 full (`smoke_refused`), so flashes and explosions keep their room. Particles move on their own (a rise and a sideways
 speed), grow, and fade: light linearly, smoke in fast and out slowly. The generator is the pool's own (presentation only).
@@ -362,7 +362,7 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
 * The effects do not follow a unit that moves after the shot (a flash stays where it was made, at the muzzle of the pose
   of the frame that showed it).
 * Only the `dust` block of `effects.ron` hot-reloads in debug builds (`docs/rules/hot_reload.md`); `limits` and the particle
-  pool do not reload. No sorting of the blended particles; no distinct tracer colour per player; a wreck does not fade.
+  pool do not reload. No sorting of the flat blended particles (`effect.wgsl`); soft smoke puffs are sorted back to front (see `docs/rules/smoke_look.md`). No distinct tracer colour per player; a wreck does not fade.
 * **The strategic death flash is small by design** (an icon's size at most, drawn over the wreck's icon): a screenshot at
   strategic zoom shows it as a small orange dot on the dark icon (`docs/screenshots/wp5.6a/test_t0194_strategic_death_flash.jpg`).
 * The queue's cap was not flooded in a running game; the counter's plumbing from the sim thread to the F1 panel is by

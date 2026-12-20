@@ -35,6 +35,7 @@ use std::collections::VecDeque;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
+use sf_data::curve::Curve;
 use sf_data::effects::{EffectDef, Limits, Tracer};
 use sf_data::smoke_look::SmokeLook;
 
@@ -127,6 +128,15 @@ pub struct Burst {
     pub flash: bool,
 }
 
+/// Optional life curves of an effect (WP11.11q0). Ignored by flash particles.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LifeShape {
+    /// Factor on `alpha` over normalised life `0..=1`, replacing the tent/fade.
+    pub alpha: Option<Curve>,
+    /// Factor on `size_m + growth_mps * age` over normalised life `0..=1`.
+    pub size: Option<Curve>,
+}
+
 /// What a particle of a burst looks like and does (an [`EffectDef`] without its name).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BurstDef {
@@ -146,6 +156,8 @@ pub struct BurstDef {
     pub rise_mps: f32,
     /// Metres per second sideways, up to.
     pub spread_mps: f32,
+    /// Optional life curves (alpha and size).
+    pub shape: LifeShape,
 }
 
 impl From<&EffectDef> for BurstDef {
@@ -159,11 +171,15 @@ impl From<&EffectDef> for BurstDef {
             glow: e.glow,
             rise_mps: e.rise_mps,
             spread_mps: e.spread_mps,
+            shape: LifeShape {
+                alpha: e.alpha_curve,
+                size: e.size_curve,
+            },
         }
     }
 }
 
-/// One particle: 48 bytes.
+/// One particle: 52 bytes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Particle {
     pos: [f32; 3],
@@ -175,9 +191,11 @@ struct Particle {
     colour: [u8; 3],
     /// Bit 0: glow. Bit 1: death flash. Bits 2 to 7: a number `0..=63` from the particle's serial, for
     /// the soft smoke's turn (WP11.11f; [`Particle::seed`]). It does not come from the pool's generator,
-    /// so the other particles' numbers are the ones they were, and the particle stays 48 bytes.
+    /// so the other particles' numbers are the ones they were.
     flags: u8,
     alpha: f32,
+    /// Index into `ParticlePool::shapes` plus 1; `0` means no curves (`LifeShape::default()`).
+    shape: u8,
 }
 
 impl Particle {
@@ -215,6 +233,25 @@ pub struct ParticlePool {
     rise_jitter: f32,
     rng: u64,
     stats: PoolStats,
+    shapes: Vec<LifeShape>,
+}
+
+fn life_alpha(shape: Option<&LifeShape>, glow: bool, t: f32, fade_in: f32) -> f32 {
+    if let Some(c) = shape.and_then(|s| s.alpha.as_ref()) {
+        c.eval(t)
+    } else if glow {
+        1.0 - t
+    } else {
+        (t * fade_in).min(1.0) * (1.0 - t)
+    }
+}
+
+fn life_size(shape: Option<&LifeShape>, p: &Particle, t: f32) -> f32 {
+    let base = p.size_m + p.growth * p.age;
+    match shape.and_then(|s| s.size.as_ref()) {
+        Some(c) => base * c.eval(t),
+        None => base,
+    }
 }
 
 impl ParticlePool {
@@ -229,6 +266,29 @@ impl ParticlePool {
             rise_jitter: limits.rise_jitter,
             rng: 0x9E37_79B9_7F4A_7C15,
             stats: PoolStats::default(),
+            shapes: Vec::new(),
+        }
+    }
+
+    fn intern_shape(&mut self, shape: LifeShape) -> u8 {
+        if shape == LifeShape::default() {
+            return 0;
+        }
+        if let Some(i) = self.shapes.iter().position(|s| *s == shape) {
+            return (i + 1) as u8;
+        }
+        if self.shapes.len() >= 255 {
+            return 0;
+        }
+        self.shapes.push(shape);
+        self.shapes.len() as u8
+    }
+
+    fn shape_of(&self, index: u8) -> Option<&LifeShape> {
+        if index == 0 {
+            None
+        } else {
+            self.shapes.get((index - 1) as usize)
         }
     }
 
@@ -359,6 +419,7 @@ impl ParticlePool {
         let angle2 = self.next_unit() * std::f32::consts::TAU;
         let (s2, c2) = angle2.sin_cos();
         let lift = 1.0 - 0.5 * self.rise_jitter + self.rise_jitter * self.next_unit();
+        let shape = self.intern_shape(d.shape);
         Particle {
             pos: [
                 burst.position[0] + c * r,
@@ -375,6 +436,7 @@ impl ParticlePool {
                 | (u8::from(burst.flash) * FLASH)
                 | (((self.stats.spawned.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58) as u8) << 2),
             alpha: d.alpha,
+            shape,
         }
     }
 
@@ -415,12 +477,13 @@ impl ParticlePool {
         let mut filled = 0.0_f32;
         for p in self.ground.iter().rev() {
             let t = (p.age / p.life).clamp(0.0, 1.0);
-            let alpha =
-                p.alpha * (t * view.limits.smoke_fade_in).min(1.0) * (1.0 - t) * view.model_weight;
+            let shape = self.shape_of(p.shape);
+            let curve = life_alpha(shape, false, t, view.limits.smoke_fade_in);
+            let alpha = p.alpha * curve * view.model_weight;
             if alpha <= 0.0 {
                 continue;
             }
-            let Some((metres, px)) = view.ground_metres(p.pos, p.size_m + p.growth * p.age, max_px)
+            let Some((metres, px)) = view.ground_metres(p.pos, life_size(shape, p, t), max_px)
             else {
                 continue;
             };
@@ -472,12 +535,9 @@ impl ParticlePool {
         for p in &self.particles {
             let t = (p.age / p.life).clamp(0.0, 1.0);
             let flash = p.flags & FLASH != 0;
+            let shape = self.shape_of(p.shape);
             // The alpha over the particle's life: light fades out; smoke comes in fast and goes slowly.
-            let curve = if p.flags & GLOW != 0 {
-                1.0 - t
-            } else {
-                (t * view.limits.smoke_fade_in).min(1.0) * (1.0 - t)
-            };
+            let curve = life_alpha(shape, p.flags & GLOW != 0, t, view.limits.smoke_fade_in);
             let (alpha, size_cap) = if flash {
                 // Held at the strategic alpha for the first half, then it goes (so its peak is the number
                 // in the file), and never bigger than an icon.
@@ -497,7 +557,7 @@ impl ParticlePool {
                 continue;
             }
             if let (Some((look, frames)), false, false) = (soft, flash, p.flags & GLOW != 0) {
-                let metres = (p.size_m + p.growth * p.age) * look.size_scale;
+                let metres = life_size(shape, p, t) * look.size_scale;
                 if let Some(diameter) = view.puff_size(p.pos, metres, look.max_px) {
                     let c = p.colour.map(srgb_to_linear);
                     let seed = p.seed();
@@ -514,7 +574,12 @@ impl ParticlePool {
                 }
                 continue;
             }
-            let Some(mut px) = view.size_for(p.pos, p.size_m + p.growth * p.age, size_cap) else {
+            let size = if flash {
+                p.size_m + p.growth * p.age
+            } else {
+                life_size(shape, p, t)
+            };
+            let Some(mut px) = view.size_for(p.pos, size, size_cap) else {
                 continue;
             };
             if flash {
@@ -689,6 +754,7 @@ mod tests {
             glow: true,
             rise_mps: 0.0,
             spread_mps: 0.0,
+            shape: LifeShape::default(),
         }
     }
 
@@ -1232,7 +1298,7 @@ mod tests {
         assert_eq!(out.capacity(), cap, "no reallocation");
         assert_eq!(out.len(), 4096);
         assert_eq!(std::mem::size_of::<EffectInstance>(), 32);
-        assert_eq!(std::mem::size_of::<Particle>(), 48);
+        assert_eq!(std::mem::size_of::<Particle>(), 52);
     }
 
     #[test]
@@ -1439,5 +1505,272 @@ mod tests {
         };
         pool.emit_soft(&v, &tight, 16, &mut rest, &mut puffs);
         assert!((puffs[0].position_size[3] * v.focal_px / 10.0 - 100.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn effects_without_curves_keep_the_alpha_and_size_of_before() {
+        let e = Effects::embedded();
+        let l = &e.limits;
+        let look = SmokeLook::embedded();
+        let v = view(l, 0.8);
+        let ground_limits = GroundDustLimits {
+            max_px: 4096.0,
+            max_fill_screens: 100.0,
+        };
+        for (name, def) in &e.effects {
+            if name == "dust_trail" {
+                continue;
+            }
+            let bdef = BurstDef {
+                spread_mps: 0.0,
+                rise_mps: 0.0,
+                ..BurstDef::from(def)
+            };
+            for &t in &[0.03_f32, 0.125, 0.3, 0.5, 0.9] {
+                let age = bdef.life_s * t;
+                let t_clamped = (age / bdef.life_s).clamp(0.0, 1.0);
+                let old_curve = if bdef.glow {
+                    1.0 - t_clamped
+                } else {
+                    (t_clamped * l.smoke_fade_in).min(1.0) * (1.0 - t_clamped)
+                };
+                let old_alpha = bdef.alpha * old_curve * v.model_weight;
+                let old_size = bdef.size_m + bdef.growth_mps * age;
+
+                // emit
+                let mut pool = ParticlePool::new(l);
+                pool.spawn(&burst(1, bdef));
+                pool.update(age);
+                let mut out = Vec::new();
+                pool.emit(&v, &mut out);
+                if old_alpha > 0.0 {
+                    let c = [bdef.colour.0, bdef.colour.1, bdef.colour.2].map(srgb_to_linear);
+                    let want_color = [
+                        c[0] * old_alpha,
+                        c[1] * old_alpha,
+                        c[2] * old_alpha,
+                        if bdef.glow { 0.0 } else { old_alpha },
+                    ];
+                    assert_eq!(out[0].color, want_color, "{name} emit color at t={t}");
+                    let want_px = v.size_for([0.0, 0.0, 10.0], old_size, l.max_px).unwrap().0;
+                    assert_eq!(out[0].size_px, want_px, "{name} emit size at t={t}");
+                }
+
+                // emit_soft (smoke class only)
+                if !bdef.glow {
+                    let mut puffs = Vec::new();
+                    pool.emit_soft(&v, &look, 16, &mut out, &mut puffs);
+                    if old_alpha > 0.0 {
+                        assert_eq!(
+                            puffs[0].tint[3],
+                            old_alpha * look.density_gain,
+                            "{name} emit_soft alpha at t={t}"
+                        );
+                        let want_d = v
+                            .puff_size([0.0, 0.0, 10.0], old_size * look.size_scale, look.max_px)
+                            .unwrap();
+                        assert_eq!(
+                            puffs[0].position_size[3], want_d,
+                            "{name} emit_soft size at t={t}"
+                        );
+                    }
+                }
+
+                // emit_ground
+                let mut gpool = ParticlePool::new(l);
+                gpool.spawn_ground(&burst(1, bdef), [0.0; 3]);
+                gpool.update(age);
+                let mut gout = Vec::new();
+                gpool.emit_ground(&v, ground_limits, [1.0; 3], &mut gout);
+                let old_g_alpha = bdef.alpha
+                    * (t_clamped * l.smoke_fade_in).min(1.0)
+                    * (1.0 - t_clamped)
+                    * v.model_weight;
+                if old_g_alpha > 0.0 {
+                    assert_eq!(
+                        gout[0].color[3], old_g_alpha,
+                        "{name} emit_ground alpha at t={t}"
+                    );
+                    let want_m = v
+                        .ground_metres([0.0, 0.0, 10.0], old_size, ground_limits.max_px)
+                        .unwrap()
+                        .0;
+                    assert_eq!(gout[0].size_px, want_m, "{name} emit_ground size at t={t}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_alpha_curve_replaces_the_tent() {
+        let l = limits();
+        let look = SmokeLook::embedded();
+        let v = view(&l, 1.0);
+        let curve = Curve::new(&[(0.0, 0.0), (0.08, 1.0), (0.6, 1.0), (1.0, 0.0)]).unwrap();
+        let def = BurstDef {
+            life_s: 1.0,
+            alpha: 0.6,
+            shape: LifeShape {
+                alpha: Some(curve),
+                size: None,
+            },
+            ..smoke()
+        };
+        let ground_limits = GroundDustLimits {
+            max_px: 4096.0,
+            max_fill_screens: 100.0,
+        };
+        for (t, factor) in [(0.04_f32, 0.5_f32), (0.3, 1.0), (0.8, 0.5)] {
+            let mut pool = ParticlePool::new(&l);
+            pool.spawn_ground(&burst(1, def), [0.0; 3]);
+            pool.update(t);
+            let mut gout = Vec::new();
+            pool.emit_ground(&v, ground_limits, [1.0; 3], &mut gout);
+            assert!(
+                (gout[0].color[3] - def.alpha * factor).abs() < 1e-5,
+                "ground t={t}: got {}",
+                gout[0].color[3]
+            );
+
+            let mut spool = ParticlePool::new(&l);
+            spool.spawn(&burst(1, def));
+            spool.update(t);
+            let (mut out, mut puffs) = (Vec::new(), Vec::new());
+            spool.emit_soft(&v, &look, 16, &mut out, &mut puffs);
+            assert!(
+                (puffs[0].tint[3] - def.alpha * factor * look.density_gain).abs() < 1e-5,
+                "soft t={t}: got {}",
+                puffs[0].tint[3]
+            );
+        }
+    }
+
+    #[test]
+    fn a_size_curve_scales_the_size() {
+        let l = limits();
+        let look = SmokeLook::embedded();
+        let v = view(&l, 1.0);
+        let size_curve = Curve::new(&[(0.0, 1.0), (1.0, 2.0)]).unwrap();
+        let base_def = BurstDef {
+            life_s: 1.0,
+            size_m: 1.0,
+            growth_mps: 2.0,
+            ..smoke()
+        };
+        let curved_def = BurstDef {
+            shape: LifeShape {
+                alpha: None,
+                size: Some(size_curve),
+            },
+            ..base_def
+        };
+        let mut p_base = ParticlePool::new(&l);
+        p_base.spawn(&burst(1, base_def));
+        p_base.update(0.5);
+        let mut p_curved = ParticlePool::new(&l);
+        p_curved.spawn(&burst(1, curved_def));
+        p_curved.update(0.5);
+        let (mut out, mut puffs_base, mut puffs_curved) = (Vec::new(), Vec::new(), Vec::new());
+        p_base.emit_soft(&v, &look, 16, &mut out, &mut puffs_base);
+        p_curved.emit_soft(&v, &look, 16, &mut out, &mut puffs_curved);
+        let ratio = puffs_curved[0].position_size[3] / puffs_base[0].position_size[3];
+        assert!((ratio - 1.5).abs() < 1e-5, "ratio={ratio}");
+    }
+
+    #[test]
+    fn a_flash_ignores_the_curves() {
+        let l = limits();
+        let v = view(&l, 0.5);
+        let base_def = BurstDef {
+            life_s: 1.0,
+            size_m: 1.0,
+            growth_mps: 2.0,
+            ..glow()
+        };
+        let curved_def = BurstDef {
+            shape: LifeShape {
+                alpha: Some(Curve::new(&[(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)]).unwrap()),
+                size: Some(Curve::new(&[(0.0, 0.5), (1.0, 3.0)]).unwrap()),
+            },
+            ..base_def
+        };
+        let mut b1 = burst(1, base_def);
+        b1.position = [0.0, 0.0, 100.0];
+        b1.flash = true;
+        let mut b2 = burst(1, curved_def);
+        b2.position = [0.0, 0.0, 100.0];
+        b2.flash = true;
+        let mut p1 = ParticlePool::new(&l);
+        p1.spawn(&b1);
+        p1.update(0.25);
+        let mut p2 = ParticlePool::new(&l);
+        p2.spawn(&b2);
+        p2.update(0.25);
+        let (mut o1, mut o2) = (Vec::new(), Vec::new());
+        p1.emit(&v, &mut o1);
+        p2.emit(&v, &mut o2);
+        assert_eq!(o1, o2);
+    }
+
+    #[test]
+    fn equal_shapes_share_one_slot_and_a_full_table_falls_back() {
+        let l = limits();
+        let mut pool = ParticlePool::new(&l);
+        let shape = LifeShape {
+            alpha: Some(Curve::new(&[(0.0, 0.0), (0.95, 1.0), (1.0, 0.0)]).unwrap()),
+            size: None,
+        };
+        let def = BurstDef { shape, ..smoke() };
+        pool.spawn(&burst(1, def));
+        pool.spawn(&burst(1, def));
+        assert_eq!(pool.shapes.len(), 1);
+        assert_eq!(pool.particles[0].shape, 1);
+        assert_eq!(pool.particles[1].shape, 1);
+
+        for i in 1..255 {
+            let peak = 0.01 + (i as f32) / 300.0;
+            let s = LifeShape {
+                alpha: Some(Curve::new(&[(0.0, 0.0), (peak, 1.0), (1.0, 0.0)]).unwrap()),
+                size: None,
+            };
+            let idx = pool.intern_shape(s);
+            assert_eq!(idx, (i + 1) as u8);
+        }
+        assert_eq!(pool.shapes.len(), 255);
+        let overflow = LifeShape {
+            alpha: Some(Curve::new(&[(0.0, 0.0), (0.99, 1.0), (1.0, 0.0)]).unwrap()),
+            size: None,
+        };
+        assert_eq!(pool.intern_shape(overflow), 0);
+
+        // A 256th distinct curved burst spawned into the full table falls back to shape 0 (tent alpha).
+        let overflow_def = BurstDef {
+            life_s: 1.0,
+            alpha: 0.6,
+            shape: overflow,
+            ..smoke()
+        };
+        let mut full_pool = ParticlePool::new(&l);
+        for i in 0..255 {
+            let peak = 0.01 + (i as f32) / 300.0;
+            let s = LifeShape {
+                alpha: Some(Curve::new(&[(0.0, 0.0), (peak, 1.0), (1.0, 0.0)]).unwrap()),
+                size: None,
+            };
+            full_pool.intern_shape(s);
+        }
+        full_pool.spawn(&burst(1, overflow_def));
+        assert_eq!(full_pool.particles[0].shape, 0);
+        full_pool.update(0.5);
+        let (mut out, mut puffs) = (Vec::new(), Vec::new());
+        let look = SmokeLook::embedded();
+        full_pool.emit_soft(&view(&l, 1.0), &look, 16, &mut out, &mut puffs);
+        // Tent alpha at t=0.5 is 0.6 * (1.0 - 0.5) = 0.30, NOT the overflow curve (~0.505).
+        let want = overflow_def.alpha * 0.5 * look.density_gain;
+        assert!(
+            (puffs[0].tint[3] - want).abs() < 1e-5,
+            "expected fallback tent alpha {want}, got {}",
+            puffs[0].tint[3]
+        );
     }
 }

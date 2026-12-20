@@ -5259,6 +5259,32 @@ Status: in review (stacked on WP11.11p). Steps 5-10 of the engine stack's fix pl
 * **Left.** The 12 restart-needed look files log their reason once when changed rather than reloading live. Release
   builds compile out the watcher.
 
+### WP11.11q0: particle curves and back-to-front smoke sort
+
+* **What.** Added shared presentation curve type `sf_data::curve::Curve` (2 to 4 linear keys over `0.0..=1.0`,
+  `f32`, never reaches `sf_sim`). Added optional `alpha_curve` and `size_curve` on `EffectDef` with range validation in
+  `Effects::check` (`alpha_curve` in `0.0..=1.0`, max == `1.0`, last == `0.0`; `size_curve` in `0.1..=4.0`) and a
+  mean-alpha bound in `check_dust` (`alpha * alpha_curve.mean() <= 0.5`). Added `LifeShape` and `BurstDef.shape` in
+  `sf_render::effects`, shape interning on `ParticlePool` (`Particle.shape: u8`, `size_of::<Particle>()` 48 -> 52),
+  and `life_alpha`/`life_size` helpers preserving exact original `None` expressions. Flash particles ignore both curves.
+  Added plateau A `[(0.0, 0.0), (0.08, 1.0), (0.6, 1.0), (1.0, 0.0)]` to `dust_trail` in `assets/config/effects.ron`.
+  Added `sort: bool` to `SmokeLook` (`sort: true` in `assets/config/smoke_look.ron`) and `SortScratch` +
+  `sort_back_to_front` in `sf_render::smoke` (stable by clip `w`, NaN-safe, zero allocation after first frame, fixed
+  `reserve(puffs.len())` after `clear()`), called from `FxPlayer::frame_with` right after `emit_soft`.
+* **Verification.** `sf_data` lib (240/240), `sf_render` lib (506 passed, 0 failed, 1 ignored), `terrain_readability`
+  (18 passed, 0 failed, 5 ignored), `sf_render` GPU `smoke_gpu` (11/11), `haze_gpu` (28/28), `bloom_gpu` (18/18),
+  `sf_game` targeted lib (`the_games_puffs_are_sorted_far_to_near`, `the_games_dust_carries_the_shipped_curve` 2/2),
+  `effects_screenshot` (3/3), `fx_events` (5/5), `fmt --check`, `clippy -D warnings`, and `pick_tests.py --check` all
+  passed. All 12 mutation checks (11 build-plan mutations + flash size separately) killed their named tests and were
+  reverted cleanly.
+* **Pictures & Bench.** `docs/screenshots/wp11.11q0/`: `smoke_crossing_sorted.png` (117,749 B),
+  `smoke_crossing_unsorted.png` (117,804 B), `dust_after_day.jpg` (339,532 B), `dust_after_dusk.jpg` (364,373 B),
+  `dust_before_day.jpg` (339,555 B), `dust_before_dusk.jpg` (364,392 B). Three alternating `--fight --bench
+  --smoke-full` pairs (`sort: true` vs `sort: false`): cpu p99 `9.80 vs 9.90`, `9.83 vs 9.92`, `9.85 vs 9.87` ms (no
+  measurable sort cost). Zero edits to `sf_sim`, `sf_bridge`, `golden/`, `assets/LICENSES.md`, `scripts/test-tiers.tsv`,
+  or `Cargo.toml`/`Cargo.lock`.
+* **Left.** Ready for orchestrator visual inspection of the 6 screenshots before push/PR.
+
 ## WP11.11j1 notes (20-12-2026) — terrain splatting, wear map, height blend & PBR-lite specular
 
 Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, checksums, and existing goldens untouched).
