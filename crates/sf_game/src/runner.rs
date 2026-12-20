@@ -498,6 +498,8 @@ pub struct Runner {
     terrain_photo: Option<sf_render::terrain_photo::PhotoSet>,
     /// The colour grade in force and its file (WP11.11a); presentation only.
     grade: crate::grade_state::GradeState,
+    reload_looks: crate::look_reload::Looks,
+    pending_looks: Vec<(crate::look_reload::Target, std::path::PathBuf)>,
     /// The light in force and its file (WP11.11b); presentation only.
     light: crate::light_state::LightState,
     /// The sun shadow map is on (WP11.11c): `--shadows`, switched by the F1 panel.
@@ -852,6 +854,8 @@ impl Runner {
             gear: crate::gear_book::GearBook::with_switch(options.gear),
             terrain_photo: None,
             grade: look.0,
+            reload_looks: crate::look_reload::Looks::embedded(),
+            pending_looks: Vec::new(),
             light: look.1,
             sun_shadows: options.shadows,
             msaa: options.msaa,
@@ -1279,6 +1283,8 @@ impl Runner {
             smoke_note: _,
             grade_pinned: _,
             gpu_passes: _,
+            reload_looks: _,
+            pending_looks: _,
         } = fresh;
         // A new match started in-process (restart, load, a menu) brings the light of its own mission
         // file, as `start_look` gave the fresh runner (sweep fix of WP11.11b); the file watch stays.
@@ -2749,37 +2755,127 @@ impl Runner {
                 renderer.clear_overlay();
             }
         }
-        // The colour grade (WP11.11a): the panel's "next" button and an edit of the file.
+        // The colour grade (WP11.11a) and light (WP11.11b): panel buttons and pending hot-reloads (WP1.17).
         let mut grade_changed = std::mem::take(&mut self.debug.state.grade_next);
         if grade_changed {
             self.grade.cycle();
             println!("colour grade: {}", self.grade.name());
         }
-        match self.grade.poll_reload(Instant::now()) {
-            Some(Ok(())) => {
-                println!(
-                    "colour grade: reloaded grade_look.ron ({})",
-                    self.grade.name()
-                );
-                grade_changed = true;
-            }
-            Some(Err(e)) => eprintln!("sf_game: grade_look.ron rejected, keeping the old one: {e}"),
-            None => {}
-        }
-        // The light (WP11.11b): the panel's "next light" button and an edit of the file. A new light brings
-        // the grade that goes with it, unless `--grade` named one.
         let mut light_changed = std::mem::take(&mut self.debug.state.light_next);
         if light_changed {
             self.light.cycle();
             println!("light: {}", self.light.name());
         }
-        match self.light.poll_reload(Instant::now(), self.grade.look()) {
-            Some(Ok(())) => {
-                println!("light: reloaded light_look.ron ({})", self.light.name());
-                light_changed = true;
+        let pending = std::mem::take(&mut self.pending_looks);
+        for (target, path) in pending {
+            use crate::look_reload::{Change, Target};
+            let text = match std::fs::read_to_string(&path) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("sf_game: cannot read {}: {e}", path.display());
+                    continue;
+                }
+            };
+            match target {
+                Target::Grade => match self.grade.reload(&text) {
+                    Ok(()) => {
+                        println!(
+                            "colour grade: reloaded grade_look.ron ({})",
+                            self.grade.name()
+                        );
+                        grade_changed = true;
+                    }
+                    Err(e) => {
+                        eprintln!("sf_game: grade_look.ron rejected, keeping the old one: {e}")
+                    }
+                },
+                Target::Light => match self.light.reload(&text, self.grade.look()) {
+                    Ok(()) => {
+                        println!("light: reloaded light_look.ron ({})", self.light.name());
+                        light_changed = true;
+                    }
+                    Err(e) => {
+                        eprintln!("sf_game: light_look.ron rejected, keeping the old one: {e}")
+                    }
+                },
+                other => match self.reload_looks.take(other, &text) {
+                    Ok(Change::EffectsDust(effects)) => match self.fx.set_dust(&effects) {
+                        Ok(()) => {
+                            println!("effects.ron: only the dust block reloads");
+                        }
+                        Err(e) => eprintln!("sf_game: effects.ron dust rejected: {e}"),
+                    },
+                    Ok(Change::Smoke(look)) => {
+                        let assets = path
+                            .parent()
+                            .and_then(|p| p.parent())
+                            .map(std::path::Path::to_path_buf)
+                            .unwrap_or_default();
+                        if look.enabled && self.options.smoke {
+                            let (book, why) = sf_render::smoke::Flipbook::load(&look, &assets);
+                            self.fx.set_soft_smoke(Some((look.clone(), book.frames)));
+                            self.smoke = Some((look, book));
+                            self.smoke_note = why;
+                        } else {
+                            self.fx.set_soft_smoke(None);
+                            self.smoke = None;
+                            self.smoke_note = None;
+                        }
+                        if let Some(mut renderer) = self.renderer.take() {
+                            self.hand_smoke_flipbook(&mut renderer);
+                            self.renderer = Some(renderer);
+                        }
+                        println!("look reloaded: {}", path.display());
+                    }
+                    Ok(Change::Decal(mut look)) => {
+                        let assets = path
+                            .parent()
+                            .and_then(|p| p.parent())
+                            .map(std::path::Path::to_path_buf)
+                            .unwrap_or_default();
+                        look.enabled = look.enabled && self.options.decals;
+                        if self.options.decals_full {
+                            look.tracks.lifetime_s = 3600.0;
+                            look.tracks.fade_s = 0.0;
+                        }
+                        let (atlas, why) = sf_render::decal::DecalAtlas::load(&look, &assets);
+                        self.decals = crate::decal_feed::DecalFeed::new(&look, &atlas);
+                        self.decal_note = why;
+                        if let Some(mut renderer) = self.renderer.take() {
+                            self.hand_decal_atlas(&mut renderer);
+                            self.renderer = Some(renderer);
+                        }
+                        println!("look reloaded: {} (ground decals cleared)", path.display());
+                    }
+                    Ok(Change::Shadow(look)) => {
+                        self.instancer.set_shadow_look(look);
+                        println!("look reloaded: {}", path.display());
+                    }
+                    Ok(change) => {
+                        if let Some(renderer) = &mut self.renderer
+                            && let Err(e) = crate::look_reload::apply_to_renderer(
+                                &change,
+                                renderer,
+                                &self.light,
+                                &self.options,
+                            )
+                        {
+                            eprintln!(
+                                "sf_game: {} rejected by renderer, keeping old: {e}",
+                                path.display()
+                            );
+                            continue;
+                        }
+                        println!("look reloaded: {}", path.display());
+                    }
+                    Err(e) => {
+                        eprintln!(
+                            "sf_game: {} rejected, keeping the old one: {e}",
+                            path.display()
+                        )
+                    }
+                },
             }
-            Some(Err(e)) => eprintln!("sf_game: light_look.ron rejected, keeping the old one: {e}"),
-            None => {}
         }
         if light_changed && !self.grade_pinned && self.grade.choose(self.light.grade_name()) {
             println!("colour grade: {} (of the light)", self.grade.name());
@@ -3819,7 +3915,7 @@ impl App for Runner {
                 surface.enabled &= self.options.surface;
                 renderer.set_surface_look(surface);
                 // The ambient occlusion (WP11.11i): `--ao off` or `enabled: false` in `ao_look.ron` keeps it out.
-                let ao = sf_data::ao_look::AoLook::embedded();
+                let ao = self.reload_looks.ao;
                 if self.options.ao
                     && ao.enabled
                     && let Err(e) = renderer.set_ao(Some(ao))
@@ -3828,7 +3924,7 @@ impl App for Runner {
                 }
                 renderer.set_ao_debug(self.options.ao_debug);
                 // The distance haze (WP11.11k): `--haze off` or `enabled: false` in `haze_look.ron` keeps it out.
-                let haze = sf_data::haze_look::HazeLook::embedded();
+                let haze = self.reload_looks.haze;
                 if self.options.haze
                     && haze.enabled
                     && let Err(e) = renderer.set_haze(Some(haze))
@@ -3836,7 +3932,7 @@ impl App for Runner {
                     eprintln!("sf_game: distance haze: {e}; drawing without it");
                 }
                 // The bloom (WP11.11l): `--bloom off` or `enabled: false` in `bloom_look.ron` keeps it out.
-                let bloom = sf_data::bloom_look::BloomLook::embedded();
+                let bloom = self.reload_looks.bloom;
                 if self.options.bloom
                     && bloom.enabled
                     && let Err(e) = renderer.set_bloom(Some(bloom))
@@ -3866,14 +3962,15 @@ impl App for Runner {
                 renderer.set_bloom_light(self.light.bloom_light());
                 renderer.set_sun_shadow(self.sun_shadow());
                 self.msaa = renderer.set_msaa(self.msaa);
-                self.grade
-                    .watch(ctx.assets().root().join("config/grade_look.ron"));
-                self.light
-                    .watch(ctx.assets().root().join("config/light_look.ron"));
-                renderer.watch_shader_file(
-                    ctx.assets().root().join("shaders/scene.wgsl"),
-                    Duration::from_millis(250),
-                );
+                if crate::look_reload::watch_allowed(
+                    self.options.shots.is_some(),
+                    self.options.bench.is_some(),
+                ) {
+                    renderer.watch_shader_file(
+                        ctx.assets().root().join("shaders/scene.wgsl"),
+                        Duration::from_millis(250),
+                    );
+                }
                 if self.options.reserve {
                     let started = Instant::now();
                     renderer.reserve_units(&self.instancer);
@@ -4345,13 +4442,24 @@ impl App for Runner {
         if let Some(audio) = &mut self.audio {
             audio.on_asset_changed(path);
         }
-        self.reload_style(ctx, path);
-        if path.file_name().is_some_and(|n| n == "ui.ron") {
-            self.hud.reload_config(ctx.assets().root());
-        }
-        // The engine has read input.ron again; the player's own keys go back over it (WP11.5a).
-        if path.file_name().is_some_and(|n| n == "input.ron") {
-            self.reload_shipped_keys(ctx);
+        match crate::look_reload::route_for(ctx.assets().root(), path) {
+            Some(crate::look_reload::Route::Reload(crate::look_reload::Target::Units)) => {
+                self.reload_style(ctx, path);
+            }
+            Some(crate::look_reload::Route::Reload(crate::look_reload::Target::Ui)) => {
+                self.hud.reload_config(ctx.assets().root());
+            }
+            Some(crate::look_reload::Route::Reload(crate::look_reload::Target::Input)) => {
+                // The engine has read input.ron again; the player's own keys go back over it (WP11.5a).
+                self.reload_shipped_keys(ctx);
+            }
+            Some(crate::look_reload::Route::Reload(target)) => {
+                self.pending_looks.push((*target, path.to_path_buf()));
+            }
+            Some(crate::look_reload::Route::Restart(reason)) => {
+                println!("restart needed: {} ({reason})", path.display());
+            }
+            None => {}
         }
         println!("asset changed: {}", path.display());
     }

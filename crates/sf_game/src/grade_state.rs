@@ -5,13 +5,9 @@
 //!
 //! The renderer does the grading ([`sf_render::Renderer::set_grade`]); this holds the choice.
 
-use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use sf_data::grade_look::{GradeLook, GradeParams};
-
-/// How often the file is looked at for a change (debug builds only), as the shader watch does.
-const WATCH_INTERVAL: Duration = Duration::from_millis(250);
 
 /// The grain seed of a moment: the number of whole film frames since the game began, at `hz`
 /// frames a second. The same seed is held for a film frame, so the grain moves at that rate
@@ -25,40 +21,6 @@ pub struct GradeState {
     look: GradeLook,
     name: String,
     born: Instant,
-    watch: Option<Watch>,
-}
-
-/// A file looked at for a change (debug builds only), shared with the light of WP11.11b.
-pub(crate) struct Watch {
-    path: PathBuf,
-    seen: Option<SystemTime>,
-    next: Instant,
-}
-
-impl Watch {
-    /// Watch `path` from now on (the state of the file now counts as seen).
-    pub(crate) fn new(path: PathBuf) -> Self {
-        Self {
-            seen: mtime(&path),
-            path,
-            next: Instant::now() + WATCH_INTERVAL,
-        }
-    }
-
-    /// The text of the file when it changed since the last call (looked at every 250 ms at most).
-    pub(crate) fn changed(&mut self, now: Instant) -> Option<String> {
-        if now < self.next {
-            return None;
-        }
-        self.next = now + WATCH_INTERVAL;
-        let current = mtime(&self.path)?;
-        if self.seen == Some(current) {
-            return None;
-        }
-        let text = std::fs::read_to_string(&self.path).ok()?;
-        self.seen = Some(current);
-        Some(text)
-    }
 }
 
 impl GradeState {
@@ -74,7 +36,6 @@ impl GradeState {
             look,
             name,
             born: Instant::now(),
-            watch: None,
         }
     }
 
@@ -126,24 +87,8 @@ impl GradeState {
         }
     }
 
-    /// Watch `path` for changes (debug builds only: a release build embeds the file and never
-    /// looks), as the scene shader is watched.
-    pub fn watch(&mut self, path: PathBuf) {
-        if cfg!(debug_assertions) {
-            self.watch = Some(Watch::new(path));
-        }
-    }
-
-    /// Reads the file again when it changed. `Some(Ok(()))` after a good reload (the preset in
-    /// force stays when the new file still has it, otherwise the file's active one is used),
-    /// `Some(Err(message))` when the new file is refused (the old presets stay), `None` when
-    /// nothing changed or nothing is watched.
-    pub fn poll_reload(&mut self, now: Instant) -> Option<Result<(), String>> {
-        let text = self.watch.as_mut()?.changed(now)?;
-        Some(self.reload(&text))
-    }
-
-    /// Replaces the presets by those of `text` (see [`Self::poll_reload`]).
+    /// Replaces the presets by those of `text`. The preset in force stays when the new file still
+    /// has it, otherwise the file's active one is used.
     pub fn reload(&mut self, text: &str) -> Result<(), String> {
         let look = GradeLook::parse(text)?;
         if look.preset(&self.name).is_none() {
@@ -152,10 +97,6 @@ impl GradeState {
         self.look = look;
         Ok(())
     }
-}
-
-pub(crate) fn mtime(path: &std::path::Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 #[cfg(test)]

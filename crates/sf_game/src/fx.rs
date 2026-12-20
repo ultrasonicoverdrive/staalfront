@@ -411,6 +411,15 @@ impl FxPlayer {
         self.puffs.clear();
     }
 
+    /// Reloads only the `dust` block from `effects` (WP1.17), rebuilding the dust tables
+    /// against the shipped unit definitions. `limits` and the particle pool are untouched.
+    pub fn set_dust(&mut self, effects: &Effects) -> Result<(), EffectsError> {
+        let dust = dust::DustTables::new(effects, &UnitDefs::embedded())?;
+        self.tables.effects.dust = effects.dust.clone();
+        self.tables.dust = dust;
+        Ok(())
+    }
+
     /// A benchmark switch (`--smoke-full`, WP11.11f): fills the pool with `target` smoke particles in a disc
     /// of `radius_m` round `centre`, once, aged so that they are at full alpha and live for an hour. Returns
     /// how many were made (0 when it was done already). Presentation only.
@@ -2437,6 +2446,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_dust_block_reloads_and_the_rest_of_effects_stays() {
+        let mut fx = FxPlayer::embedded();
+        let before_limits = fx.limits().clone();
+        let before_max_px = fx.tables.effects.dust.max_px;
+        let before_count = fx.pool.len();
+
+        let mut next = Effects::embedded();
+        next.dust.max_px = before_max_px + 7.5;
+        next.limits.max_particles = before_limits.max_particles + 123;
+
+        fx.set_dust(&next).unwrap();
+        assert_eq!(fx.tables.effects.dust.max_px, before_max_px + 7.5);
+        assert_eq!(fx.limits().max_particles, before_limits.max_particles);
+        assert_eq!(fx.pool.len(), before_count);
     }
 }
 
