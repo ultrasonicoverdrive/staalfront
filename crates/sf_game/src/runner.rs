@@ -2858,6 +2858,12 @@ impl Runner {
                         self.instancer.set_shadow_look(look);
                         println!("look reloaded: {}", path.display());
                     }
+                    Ok(Change::Gizmos(look)) => {
+                        // The CPU buffer's capacity follows the reloaded `max_lines` at once, not
+                        // only on the next frame it happens to clear and refill at the new size.
+                        self.gizmos.cap = look.gizmos.max_lines as usize;
+                        println!("look reloaded: {}", path.display());
+                    }
                     Ok(change) => {
                         if let Some(renderer) = &mut self.renderer
                             && let Err(e) = crate::look_reload::apply_to_renderer(

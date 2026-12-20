@@ -9,11 +9,11 @@ every existing GPU golden stays untouched).
 
 | Toggle | Colour (`debug_look.ron`) | What it shows | Source |
 |---|---|---|---|
-| Weapon range | `weapon_range` | A ground circle at each armed unit's weapon range | `UnitStats::weapon_range` (cells, `sf_data::render_bridge::cells_to_metres`) |
+| Weapon range | `weapon_range` | A ground circle at each armed unit's weapon range | `UnitStats::weapon_range` (cells, `sf_math::render_bridge::cells_to_metres`) |
 | Body radius | `body` | A ground circle at half each unit's body size | `UnitStats::size` (cells), halved |
 | Footprints | `footprint` | A ground rectangle over the cells each structure covers | `SimSnapshot::plinths` |
 | Haze islands | `haze_island` | An outline near each unit's haze clear island | `Instancer::shadow_instances` (the contact shadow's own rotated rectangle; approximate, see below) |
-| Sun fit | `sun_fit` | The sun shadow map's fitted box (12 edges) and the camera footprint it was fitted to (4 edges) | `Renderer::sun_light_frame`, `sun_shadow::footprint` |
+| Sun fit | `sun_fit` | The sun shadow map's fitted box (12 edges) and the camera footprint it was fitted to (4 edges) | `Renderer::sun_light_frame`, `sun_shadow::footprint` (the footprint edges use the ground range's high point, `ground.1`, so they can float a little above hilly terrain) |
 | Terrain tiles | `tile_drawn` / `tile_culled` | A box per terrain chunk: drawn chunks in `tile_drawn`, culled ones in `tile_culled` | `Renderer::terrain_chunk_boxes` |
 
 `crates/sf_game/src/debug_gizmos.rs`: `GizmoToggles` (the six booleans, `Default` is all off),

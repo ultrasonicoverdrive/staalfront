@@ -198,6 +198,10 @@ fn a_line_leaves_the_haze_mask_alone() {
     let look = HazeLook::embedded();
     let colours = LightLook::embedded().preset("day").unwrap().haze;
     r.set_haze_light(colours);
+    // A gizmo-free picture first (haze off), to find the line's own pixel below: at the computed
+    // row the one-pixel line can land a row off (R1), and comparing a ground pixel by mistake would
+    // make this test pass whatever the mask does.
+    let base = render_checked(&mut r);
     let line_y = 0.2_f32;
     r.set_gizmos(&[line_at(line_y)], 0.0005);
     let raw = render_checked(&mut r);
@@ -207,10 +211,11 @@ fn a_line_leaves_the_haze_mask_alone() {
     let vp = view();
     let world = Vec3::new(0.0, line_y, 0.0);
     let c = vp * world.extend(1.0);
-    let (px, py) = (
-        ((c.x / c.w * 0.5 + 0.5) * SIZE as f32) as u32,
-        ((0.5 - c.y / c.w * 0.5) * SIZE as f32) as u32,
-    );
+    let px = ((c.x / c.w * 0.5 + 0.5) * SIZE as f32) as u32;
+    let py = ((0.5 - c.y / c.w * 0.5) * SIZE as f32) as u32;
+    let ly = (py.saturating_sub(1)..=(py + 1).min(SIZE - 1))
+        .find(|&y| raw.pixel(px, y) != base.pixel(px, y))
+        .unwrap_or_else(|| panic!("no line pixel found near column {px}, row {py}"));
     let eye = sf_render::surface::eye_from_view_proj(vp);
     let dist = (world - eye).length();
     let h = sf_render::haze::amount(&look, dist, focus, world.y);
@@ -218,8 +223,8 @@ fn a_line_leaves_the_haze_mask_alone() {
     let view_h = Vec2::new(world.x, world.z) - Vec2::new(eye.x, eye.z);
     let sun_h = sf_render::haze::sun_horizontal(Vec3::new(0.5, -0.8, 0.4));
     let hc = sf_render::haze::colour(&look, &colours, view_h.normalize_or_zero(), sun_h, h);
-    let expect = sf_render::haze::blend(rgb_lin(&raw, px, py), hc, h);
-    let got = hazed.pixel(px, py);
+    let expect = sf_render::haze::blend(rgb_lin(&raw, px, ly), hc, h);
+    let got = hazed.pixel(px, ly);
     let worst = [expect.x, expect.y, expect.z]
         .into_iter()
         .enumerate()

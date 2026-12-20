@@ -526,6 +526,27 @@ mod tests {
     }
 
     #[test]
+    fn a_good_gizmos_file_replaces_only_its_own_look() {
+        let mut looks = Looks::embedded();
+        let before_haze = looks.haze;
+        let before_shadow = looks.shadow;
+        let text = sf_data::debug_look::EMBEDDED_DEBUG_LOOK.replacen(
+            "max_lines: 16384",
+            "max_lines: 20000",
+            1,
+        );
+        let res = looks.take(Target::Gizmos, &text);
+        assert!(res.is_ok(), "an edited debug_look.ron within range should parse");
+        assert_eq!(looks.gizmos.gizmos.max_lines, 20000);
+        assert_eq!(looks.haze, before_haze);
+        assert_eq!(looks.shadow, before_shadow);
+        match res.unwrap() {
+            Change::Gizmos(look) => assert_eq!(look.gizmos.max_lines, 20000),
+            _ => panic!("expected Change::Gizmos"),
+        }
+    }
+
+    #[test]
     fn no_watcher_under_shots_or_bench() {
         assert!(watch_allowed(false, false));
         assert!(!watch_allowed(true, false));

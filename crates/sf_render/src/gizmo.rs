@@ -106,8 +106,9 @@ impl Gizmos {
         }
     }
 
-    /// The 12 edges of the clip-space cube (`-1..=1` in x, y and z) carried into the world by
-    /// `inverse_view_proj`: the frustum of the matrix `inverse_view_proj` inverts.
+    /// The 12 edges of the clip-space cube (`-1..=1` in x and y, WebGPU's `0.0..=1.0` depth in z)
+    /// carried into the world by `inverse_view_proj`: the frustum of the matrix `inverse_view_proj`
+    /// inverts.
     pub fn clip_box(&mut self, inverse_view_proj: Mat4, colour: [f32; 4]) {
         let ndc: [[f32; 3]; 8] = [
             [-1.0, -1.0, 0.0],
@@ -123,6 +124,9 @@ impl Gizmos {
             .iter()
             .map(|&[x, y, z]| {
                 let p = inverse_view_proj * Vec4::new(x, y, z, 1.0);
+                if p.w.abs() < 1e-6 {
+                    return [0.0, 0.0, 0.0];
+                }
                 let p = p.truncate() / p.w;
                 [p.x, p.y, p.z]
             })
@@ -249,10 +253,8 @@ pub(crate) fn build_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: &module,
             entry_point: Some("fs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &constants,
-                ..Default::default()
-            },
+            // `DEPTH_PULL` is read only in `vs_main`; `fs_main` needs no override constants.
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[
                 Some(wgpu::ColorTargetState {
                     format,

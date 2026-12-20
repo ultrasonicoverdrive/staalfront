@@ -94,13 +94,16 @@ fn scene() -> (Map, Arc<TerrainGround>, World, Looks, Instancer) {
 }
 
 /// One picture: builds the frame at `zoom`, fills the gizmos `toggles` ask for, hands them to the
-/// renderer and returns the rendered picture. `haze` turns the haze on; `sun` turns the sun shadow on.
+/// renderer and returns the rendered picture. `haze` turns the haze on; `sun` turns the sun shadow on;
+/// `focus` is the camera's focus in metres, the map's centre when `None`.
+#[allow(clippy::too_many_arguments)]
 fn picture(
     toggles: GizmoToggles,
     zoom: f64,
     haze: bool,
     sun: bool,
     msaa: u32,
+    focus: Option<[f32; 2]>,
 ) -> (Rgba8, sf_render::gizmo::Gizmos) {
     let (map, ground, world, looks, mut instancer) = scene();
     let snap = SimSnapshot::capture(&world);
@@ -113,10 +116,8 @@ fn picture(
     let mut cam = Camera::new(cfg, W, H);
     cam.set_ground(ground.clone());
     cam.set_zoom(zoom);
-    cam.set_focus(DVec2::new(
-        f64::from(map.width()) * 0.5,
-        f64::from(map.height()) * 0.5,
-    ));
+    let focus = focus.unwrap_or([map.width() as f32 * 0.5, map.height() as f32 * 0.5]);
+    cam.set_focus(DVec2::new(f64::from(focus[0]), f64::from(focus[1])));
     let vp = cam.view_proj();
     let blend = sf_render::CameraSettings::embedded()
         .zoom
@@ -171,6 +172,24 @@ fn picture(
     (img, gizmos)
 }
 
+/// Where a unit with a contact shadow stands, in metres (the sandbox's own units, not structures):
+/// `scene()` is deterministic (a fixed seed), so a second build finds the same spot the picture's own
+/// `scene()` call will draw. Used to frame `haze_islands.jpg` on units close enough to tell their
+/// island outlines apart, rather than the map's centre (which can land between the two bases, on
+/// empty ground).
+fn first_unit_focus_metres() -> [f32; 2] {
+    let (_, _, world, _, _) = scene();
+    let snap = SimSnapshot::capture(&world);
+    let view = snap
+        .views()
+        .iter()
+        .enumerate()
+        .find(|&(i, v)| v.has_stats && !snap.is_structure_at(i))
+        .map(|(_, v)| *v)
+        .expect("the sandbox has at least one mobile unit");
+    sf_math::render_bridge::vec2_cells_to_metres(view.pos)
+}
+
 fn save(name: &str, img: &Rgba8) {
     let dir = assets().join("..").join("docs/screenshots/wp1.18");
     std::fs::create_dir_all(&dir).expect("screenshot directory");
@@ -186,7 +205,7 @@ fn ranges_and_footprints() {
         footprints: true,
         ..GizmoToggles::default()
     };
-    let (img, gizmos) = picture(toggles, 0.4, false, false, 1);
+    let (img, gizmos) = picture(toggles, 0.4, false, false, 1, None);
     assert!(
         !gizmos.lines.is_empty(),
         "the sandbox has armed units and structures"
@@ -201,7 +220,10 @@ fn haze_islands() {
         haze_islands: true,
         ..GizmoToggles::default()
     };
-    let (img, gizmos) = picture(toggles, 0.35, true, false, 1);
+    // Framed close on a unit cluster (not the map's centre, which can land on empty ground between
+    // the two bases): close enough that several distinct island outlines are clearly visible.
+    let focus = first_unit_focus_metres();
+    let (img, gizmos) = picture(toggles, 0.12, true, false, 1, Some(focus));
     assert!(
         !gizmos.lines.is_empty(),
         "the sandbox has units with contact shadows"
@@ -217,7 +239,7 @@ fn sun_fit() {
         ..GizmoToggles::default()
     };
     // A far zoom, so the light's fitted box and the camera footprint are both well inside the picture.
-    let (img, gizmos) = picture(toggles, 0.95, false, true, 1);
+    let (img, gizmos) = picture(toggles, 0.95, false, true, 1, None);
     assert_eq!(gizmos.lines.len(), 16, "12 box edges + 4 footprint edges");
     save("sun_fit.jpg", &img);
 }
@@ -229,9 +251,9 @@ fn line_1x_4x() {
         weapon_range: true,
         ..GizmoToggles::default()
     };
-    let (base, _) = picture(GizmoToggles::default(), 0.4, false, false, 1);
-    let (img1, _) = picture(toggles, 0.4, false, false, 1);
-    let (img4, _) = picture(toggles, 0.4, false, false, 4);
+    let (base, _) = picture(GizmoToggles::default(), 0.4, false, false, 1, None);
+    let (img1, _) = picture(toggles, 0.4, false, false, 1, None);
+    let (img4, _) = picture(toggles, 0.4, false, false, 4, None);
     // Crop around the middle of a gizmo line's own pixels (found against the gizmo-off picture), 1x
     // beside 4x, so a line's edge is compared directly.
     let (cw, ch) = (160u32, 160u32);
@@ -549,8 +571,8 @@ fn write_jpg(path: &Path, img: &Rgba8) {
         out.extend_from_slice(&[0xFF, 0xDB]);
         be16(&mut out, 67);
         out.push(id);
-        for &v in table.iter() {
-            out.push(v.min(255) as u8);
+        for &idx in &ZIGZAG {
+            out.push(table[idx].min(255) as u8);
         }
     }
     out.extend_from_slice(&[0xFF, 0xC0]);

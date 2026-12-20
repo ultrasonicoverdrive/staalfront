@@ -597,7 +597,7 @@ fn view_toggles(ui: &mut egui::Ui, data: &PanelData, state: &mut PanelState) {
             ui.checkbox(&mut g.sun_fit, "Sun fit")
                 .on_hover_text("The sun shadow map's fitted box and the camera footprint it was fitted to, one frame behind the picture (debug_look.ron: sun_fit colour).");
             ui.checkbox(&mut g.terrain_tiles, "Terrain tiles")
-                .on_hover_text("A box per terrain chunk, drawn chunks coloured by level, culled ones in their own colour (debug_look.ron: tile_drawn, tile_culled).");
+                .on_hover_text("A box per terrain chunk: drawn chunks in tile_drawn, culled ones in tile_culled (debug_look.ron).");
         });
 }
 
@@ -950,6 +950,7 @@ mod tests {
             debug_index > view_index,
             "Debug lines must be inside the View window"
         );
+        let after_debug = &texts[debug_index + 1..];
         for needle in [
             "Weapon range",
             "Body radius",
@@ -959,8 +960,8 @@ mod tests {
             "Terrain tiles",
         ] {
             assert!(
-                texts.iter().any(|t| t == needle),
-                "missing {needle:?} in {texts:?}"
+                after_debug.iter().any(|t| t == needle),
+                "missing {needle:?} after \"Debug lines\" in {texts:?}"
             );
         }
     }
