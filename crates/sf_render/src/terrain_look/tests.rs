@@ -491,3 +491,56 @@ fn the_shipped_terrain_colours_are_pinned() {
     assert_eq!(looks.get("water").unwrap().pattern, Pattern::Ripples);
     assert_eq!(looks.get("rock").unwrap().pattern, Pattern::Cracks);
 }
+
+/// WP11.11j1: the shipped `splat` block in `terrain_look.ron` is pinned.
+#[test]
+fn the_shipped_splat_look_is_pinned() {
+    let (types, looks) = shipped();
+    let s = looks.splat().expect("shipped terrain_look.ron has splat");
+    assert!(s.enabled);
+    assert_eq!(s.manifest, "terrain/splat/splat_manifest.ron");
+    assert_eq!(s.family, vec!["grass"]);
+    assert_eq!(s.height_sharpness, 0.15);
+    assert_eq!(s.normal_strength, 1.0);
+    assert_eq!(s.specular, 1.0);
+    assert_eq!(s.ambient_specular, 0.5);
+    assert_eq!(s.min_roughness, 0.25);
+    assert_eq!(s.specular_aa, 0.5);
+    assert_eq!(s.detail_from_m, 120.0);
+    assert_eq!(s.detail_until_m, 320.0);
+    assert_eq!(s.wear_mud_start, 0.45);
+    assert_eq!(
+        s.repeat,
+        SplatRepeat {
+            far_scale: 0.137,
+            far_amount: 0.45,
+            vary_cell_m: 24.0,
+            vary_amount: 0.08,
+        }
+    );
+    // Bit 0 is `grass` in terrain_types.ron.
+    assert_eq!(looks.splat_family_mask(&types), 1);
+    assert!(looks.check_names(&types).is_ok());
+}
+
+#[test]
+fn splat_look_validation_rejects_bad_values_and_names() {
+    let types = TerrainTypes::embedded();
+    let bad = |from: &str, to: &str| {
+        let text = EMBEDDED_TERRAIN_LOOK.replacen(from, to, 1);
+        assert_ne!(text, EMBEDDED_TERRAIN_LOOK, "pattern not found: {from}");
+        TerrainLooks::from_ron(&text)
+    };
+    assert!(bad("height_sharpness: 0.15", "height_sharpness: 0.0").is_err());
+    assert!(bad("height_sharpness: 0.15", "height_sharpness: 1.5").is_err());
+    assert!(bad("detail_until_m: 320.0", "detail_until_m: 100.0").is_err());
+    assert!(bad("wear_mud_start: 0.45", "wear_mud_start: 1.0").is_err());
+    assert!(bad("min_roughness: 0.25", "min_roughness: 0.01").is_err());
+    assert!(bad("far_scale: 0.137", "far_scale: 0.0").is_err());
+    assert!(bad("vary_cell_m: 24.0", "vary_cell_m: 0.0").is_err());
+    assert!(bad("terrain/splat/splat_manifest.ron", "../bad.ron").is_err());
+    assert!(bad(r#"family: ["grass"]"#, "family: []").is_err());
+    assert!(bad(r#"family: ["grass"]"#, r#"family: ["grass", "grass"]"#).is_err());
+    let unknown = bad(r#"family: ["grass"]"#, r#"family: ["swamp"]"#).unwrap();
+    assert!(unknown.check_names(&types).is_err());
+}

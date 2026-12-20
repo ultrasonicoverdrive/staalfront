@@ -195,7 +195,7 @@ fn sun_specular(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, a2: f32, f0: vec3<f32>
 
 // The reflection of the hemisphere light without a cubemap: the sky/ground blend at the reflected
 // direction times the analytic environment BRDF (Karis 2014, the mobile fit).
-fn env_specular(n: vec3<f32>, v: vec3<f32>, rough: f32, f0: vec3<f32>) -> vec3<f32> {
+fn env_specular(n: vec3<f32>, v: vec3<f32>, rough: f32, f0: vec3<f32>, ambient_spec: f32) -> vec3<f32> {
     let nv = max(dot(n, v), 1e-4);
     let r = reflect(-v, n);
     let hemi = r.y * 0.5 + 0.5;
@@ -205,7 +205,7 @@ fn env_specular(n: vec3<f32>, v: vec3<f32>, rough: f32, f0: vec3<f32>) -> vec3<f
     let q = rough * c0 + c1;
     let a004 = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y;
     let ab = vec2<f32>(-1.04, 1.04) * a004 + q.zw;
-    return sky * (f0 * ab.x + vec3<f32>(ab.y)) * globals.surface.z;
+    return sky * (f0 * ab.x + vec3<f32>(ab.y)) * ambient_spec;
 }
 
 // Threshold of the pixel in the 8x8 Bayer ordering, in (0, 1). The same
@@ -332,7 +332,7 @@ fn surface_colour(in: VertexOut, n: vec3<f32>, albedo: vec3<f32>, detail: vec4<f
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
     let body = albedo * (1.0 - metal) * (ambient + sun * diffuse);
     let highlight = sun * sun_specular(ns, v, l, a2, f0) * globals.surface.y;
-    return body + highlight + env_specular(ns, v, sqrt(sqrt(a2)), f0);
+    return body + highlight + env_specular(ns, v, sqrt(sqrt(a2)), f0, globals.surface.z);
 }
 
 // ---------------------------------------------------------------------------

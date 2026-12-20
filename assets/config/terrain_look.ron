@@ -108,4 +108,25 @@
             minimap: (70, 34, 26),
         ),
     ],
+    // Grass-family terrain splat settings (WP11.11j1, docs/rules/terrain.md).
+    splat: (
+        enabled: true,
+        manifest: "terrain/splat/splat_manifest.ron",
+        family: ["grass"],
+        height_sharpness: 0.15,
+        normal_strength: 1.0,
+        specular: 1.0,
+        ambient_specular: 0.5,
+        min_roughness: 0.25,
+        specular_aa: 0.5,
+        detail_from_m: 120.0,
+        detail_until_m: 320.0,
+        wear_mud_start: 0.45,
+        repeat: (
+            far_scale: 0.137,
+            far_amount: 0.45,
+            vary_cell_m: 24.0,
+            vary_amount: 0.08,
+        ),
+    ),
 )

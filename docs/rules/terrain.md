@@ -213,7 +213,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   sources; each one's mean is graded onto the colour of its type in `terrain_look.ron` (so the minimap colour
   stays, and the within-40 rule holds with distance 0). The tiles are in a second texture array; without the
   switch the shader takes the old path. The picture was measured bit-identical once on a DX12 adapter against origin/main (not a committed test); the existing golden screenshot tests, which CI runs on the software adapter, show the off path within their tolerance (measured max channel 0), and the committed guard is a unit test that no set means photo_on = 0 and no layer mapped. Presentation only; no sim data.
-* **Generated splat tiles** (WP11.12r; files only, nothing draws them yet: the engine package 11.11j1 will).
+* **Generated splat tiles** (WP11.12r, wired by WP11.11j1 behind `--splat on|off`, default `on` when enabled in `terrain_look.ron`).
   `assets/terrain/splat/` holds five tileable sets made by `tools/sf_terrain_gen` (no photos):
   `grass_green`, `grass_dry`, `earth_cracked`, `mud`, `stone_pebbles`, 4 m per repeat, albedo with the height
   in alpha plus a normal/roughness tile (packing: `assets/terrain/splat/README.md`). The minimap keeps each
@@ -233,7 +233,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 `sf_data::terrain_weights::generate` turns a loaded `Map`, `TerrainTypes` and `TerrainWeights`
 (`assets/config/terrain_weights.ron`, compiled in via `TerrainWeights::embedded()`) into an RGBA8
 weight mask at 1 texel per metre (`width = map.width()`, `height = map.height()`, rows along `+z`).
-It is a pure CPU function and is not yet called by the game or renderer (WP11.11j1 wires it in).
+It is a pure CPU function called by `Renderer` when terrain splatting is enabled (WP11.11j1).
 
 ### Channels
 
@@ -280,8 +280,9 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
 | `assets/maps/m1` | `0x54b3d5f0c0377987` | `[788, 127, 45, 37, 0]` |
 | `assets/maps/m2` | `0x9cdc8fd25d554bfc` | `[743, 124, 49, 82, 0]` |
 
-Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **525.96 ms** (exceeds the 50 ms
-guide; reported for j1 without blind optimisation).
+Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **180.40 ms** (down from 514.80 ms
+before WP11.11j1's `[bool; 256]` active-band-id skip; same FNV `0xca5f3b22b690ec31` and shares
+`[797, 114, 43, 24, 19]`).
 
 ### Validation ranges (`crates/sf_data/src/terrain_weights.rs`)
 
@@ -322,6 +323,42 @@ guide; reported for j1 without blind optimisation).
 * **j2 tufts:** use `leading(x, z)` at scatter time on the CPU (`GrassDry` -> dry tufts,
   `GrassGreen` -> green tufts, none for earth/mud/stone).
 * **Minimap/far colour:** `shares()` combined with `splat_manifest.ron` `far_mean`.
+
+## Terrain splatting (WP11.11j1)
+
+Presentation only (`sf_sim` and checksums untouched). Loads the 5 committed 512 px splat sets
+(`assets/terrain/splat/splat_manifest.ron`) via `sf_render::terrain_splat::SplatSet`, consumes
+j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separate zero-filled
+`R8Unorm` wear map (`sf_render::wear::WearMap`, 1 mip, dirty-rect upload ready for WP11.11j3).
+
+* **Config (`assets/config/terrain_look.ron` `splat`):** `enabled: true`, `family: ["grass"]`,
+  `height_sharpness: 0.15`, `normal_strength: 1.0`, `specular: 1.0`, `ambient_specular: 0.5`,
+  `min_roughness: 0.25`, `specular_aa: 0.5`, `detail_from_m: 120.0`, `detail_until_m: 320.0`,
+  `wear_mud_start: 0.45`, `repeat: (far_scale: 0.137, far_amount: 0.45, vary_cell_m: 24.0, vary_amount: 0.08)`.
+* **Normal encoding & mips:** splat `_nr` images store `R = +X`, `G = +Z` (texel rows downward) as
+  `128 + 127 * n`. `nr_mip_chain` decodes with exact `(v - 128.0) / 127.0` (no `+1/255` bias),
+  averages 3D normals, re-encodes with `128 + 127 * n`, and writes `detail::toksvig_roughness` into
+  B. Weight mask mips (`rgba8_linear_mips`) use rectangular linear floor-box averaging so
+  `R + G + B + A <= 255` holds strictly at every mip.
+* **Bindings & uniform:** group 1 bindings `0..6` stay unchanged (`decal.wgsl` compatibility).
+  Bindings `7..11` carry `splat_albedo`, `splat_nr`, `splat_weights`, `wear_map`, and
+  `splat_mask_sampler` (`ClampToEdge`, linear mag/min/mip). `TerrainParams` grew from 256 to 416 B
+  (offsets `0..256` unchanged; copied verbatim into `decal.wgsl`). `sun_specular` and `env_specular`
+  are copied verbatim from `scene.wgsl`.
+* **Blending & borders:** Mishkinis height blend (`WEIGHT_EPS = 0.02`, `RAMP_TOP = 0.08`) runs on
+  active grass-family sublayers and on sim-type borders touching a `splat.family` cell; `flat_weight`
+  and `liquid_weight` stay on the smooth `w4` border ramp so shoreline foam remains continuous.
+  Non-grass interiors and non-grass-to-non-grass borders keep their existing textures and linear
+  ramp.
+* **Switch & precedence:** `sf_game --splat on|off` defaults to `on` (honouring `splat.enabled`) and
+  is mutually exclusive with `--terrain-photo` (photo wins, `splat_on = 0`). `Renderer` defaults to
+  `terrain_splat: None` so existing GPU tests stay bit-identical and pay 0 CPU for j0.
+* **VRAM ledger:** 20,621,980 B (19.67 MiB) on 1024 m maps; 14,396,060 B (13.73 MiB) on 256 m maps;
+  13 B dummies when off.
+* **Confirmed per-map far-mean bound (`terrain_readability.rs`):** linear-light blend of `far_mean`
+  over grass cells sits within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other
+  minimap and ore-level colours: `m1` `(80.8, 91.4, 31.0)` (8.4 RGB), `m2` `(80.9, 91.1, 31.3)`
+  (8.3 RGB), `gen64_seed1` `(80.1, 90.7, 31.4)` (8.1 RGB).
 
 ## Occupancy
 

@@ -1,4 +1,4 @@
-// Terrain shader (WP1.7, WP1.8, WP2.2): one vertex grid per chunk and level
+// Terrain shader (WP1.7, WP1.8, WP2.2, WP11.11j1): one vertex grid per chunk and level
 // of detail, material per cell.
 // The cell index is a texture (Rg8Uint, one texel per gameplay cell of 4 m, or
 // per 1 m sample on a map without terrain types): red = layer of the material
@@ -7,9 +7,14 @@
 // border (so a cell stays pure in its middle), the border wobbles a little so a
 // staircase of cells does not look like a chessboard, and where all four cells
 // agree it takes a single texture sample. Materials live in a texture array and
-// are sampled with world-space UVs. Lighting as in scene.wgsl: one directional
-// light + ambient, Lambert; a flat style (water, a bridge deck) is lit as
-// level ground, and a liquid gets a light line along its shore.
+// are sampled with world-space UVs. With terrain splatting enabled (WP11.11j1),
+// grass-family cells sample the 5-layer albedo/height + normal/roughness arrays
+// weighted by the per-metre mask and runtime wear map, using Mishkinis height
+// blending across sublayers and grouped sim-type borders, fading to linear
+// `far_mean` and smooth ramps at distance. Lighting as in scene.wgsl: one
+// directional light + hemisphere ambient, Lambert (plus GGX/env specular on
+// close-up splat ground); a flat style (water, a bridge deck) is lit as level
+// ground, and a liquid gets a light line along its shore.
 
 struct Globals {
     view_proj: mat4x4<f32>,
@@ -87,6 +92,28 @@ struct TerrainParams {
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
+    // Terrain splat (WP11.11j1). splat_on = 0 leaves the picture bit-identical to before j1.
+    splat_on: u32,
+    splat_family_mask: u32,
+    splat_inv_tile: f32,
+    splat_height_sharpness: f32,
+    splat_mask_w: f32,
+    splat_mask_h: f32,
+    splat_normal_strength: f32,
+    splat_specular: f32,
+    splat_ambient_specular: f32,
+    splat_min_roughness: f32,
+    splat_specular_aa: f32,
+    splat_wear_mud_start: f32,
+    splat_detail_from_m: f32,
+    splat_detail_until_m: f32,
+    splat_far_scale: f32,
+    splat_far_amount: f32,
+    splat_vary_freq: f32,
+    splat_vary_amount: f32,
+    splat_pad0: f32,
+    splat_pad1: f32,
+    splat_far_mean: array<vec4<f32>, 5>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -128,6 +155,12 @@ fn sun_visibility(world: vec3<f32>, n: vec3<f32>) -> f32 {
 @group(1) @binding(5) var fog_sampler: sampler;
 // Photo tiles (WP11.10-0), one layer per tile; a 1 x 1 dummy when there are none.
 @group(1) @binding(6) var photo_tiles: texture_2d_array<f32>;
+// Terrain splat arrays, weight mask, wear map and mask sampler (WP11.11j1).
+@group(1) @binding(7) var splat_albedo: texture_2d_array<f32>;
+@group(1) @binding(8) var splat_nr: texture_2d_array<f32>;
+@group(1) @binding(9) var splat_weights: texture_2d<f32>;
+@group(1) @binding(10) var wear_map: texture_2d<f32>;
+@group(1) @binding(11) var splat_mask_sampler: sampler;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -268,6 +301,202 @@ fn grid_lines(p: vec2<f32>, period: f32, px: f32) -> f32 {
     return coverage * fade;
 }
 
+// The sun's GGX highlight: D (GGX) x V (Smith height-correlated, Hammon's approximation) x F
+// (Schlick) x (n . l), with `a2` = alpha^2, alpha = roughness^2. Times the sun colour and the
+// shadow by the caller.
+fn sun_specular(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, a2: f32, f0: vec3<f32>) -> vec3<f32> {
+    let nl = dot(n, l);
+    if (nl <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let nv = max(dot(n, v), 1e-4);
+    let h = normalize(l + v);
+    let nh = clamp(dot(n, h), 0.0, 1.0);
+    let vh = clamp(dot(v, h), 0.0, 1.0);
+    let alpha = sqrt(a2);
+    let dd = nh * nh * (a2 - 1.0) + 1.0;
+    let ndf = a2 / (3.14159265 * dd * dd);
+    let vis = 0.5 / (2.0 * nl * nv * (1.0 - alpha) + (nl + nv) * alpha);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
+    return fresnel * (ndf * vis * nl);
+}
+
+// The reflection of the hemisphere light without a cubemap: the sky/ground blend at the reflected
+// direction times the analytic environment BRDF (Karis 2014, the mobile fit).
+fn env_specular(n: vec3<f32>, v: vec3<f32>, rough: f32, f0: vec3<f32>, ambient_spec: f32) -> vec3<f32> {
+    let nv = max(dot(n, v), 1e-4);
+    let r = reflect(-v, n);
+    let hemi = r.y * 0.5 + 0.5;
+    let sky = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
+    let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let q = rough * c0 + c1;
+    let a004 = min(q.x * q.x, exp2(-9.28 * nv)) * q.x + q.y;
+    let ab = vec2<f32>(-1.04, 1.04) * a004 + q.zw;
+    return sky * (f0 * ab.x + vec3<f32>(ab.y)) * ambient_spec;
+}
+
+const SPLAT_WEIGHT_EPS: f32 = 0.02;
+const SPLAT_RAMP_TOP: f32 = 0.08;
+
+fn is_splat_family(layer: u32) -> bool {
+    return layer < 32u && (params.splat_family_mask & (1u << layer)) != 0u;
+}
+
+struct SplatEval {
+    albedo: vec3<f32>,
+    nxz: vec2<f32>,
+    rough: f32,
+    height: f32,
+    detail_fade: f32,
+};
+
+fn eval_splat(
+    world_xz: vec2<f32>,
+    world: vec3<f32>,
+    dpx: vec2<f32>,
+    dpy: vec2<f32>,
+) -> SplatEval {
+    let mask_size = vec2<f32>(params.splat_mask_w, params.splat_mask_h);
+    let mask_uv = world_xz / mask_size;
+    let mask = textureSampleGrad(splat_weights, splat_mask_sampler, mask_uv, dpx / mask_size, dpy / mask_size);
+    let green = max(1.0 - (mask.r + mask.g + mask.b + mask.a), 0.0);
+    var w5 = array<f32, 5>(green, mask.r, mask.g, mask.b, mask.a);
+
+    let wear = textureSampleLevel(wear_map, splat_mask_sampler, mask_uv, 0.0).r;
+    if (wear > 0.0) {
+        let mud_t = smoothstep(params.splat_wear_mud_start, 1.0, wear);
+        let earth_t = clamp(wear / max(params.splat_wear_mud_start, 0.01), 0.0, 1.0);
+        let strip = (w5[0] + w5[1]) * earth_t;
+        w5[0] = w5[0] * (1.0 - earth_t);
+        w5[1] = w5[1] * (1.0 - earth_t);
+        w5[2] = w5[2] + strip;
+        w5[0] = w5[0] * (1.0 - mud_t);
+        w5[1] = w5[1] * (1.0 - mud_t);
+        w5[2] = w5[2] * (1.0 - mud_t);
+        w5[3] = w5[3] * (1.0 - mud_t) + mud_t;
+        w5[4] = w5[4] * (1.0 - mud_t);
+    }
+
+    var detail_fade = 0.0;
+    if (dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
+        let dist = length(world - globals.eye.xyz);
+        detail_fade = smoothstep(params.splat_detail_from_m, params.splat_detail_until_m, dist);
+    }
+
+    var far_alb = vec3<f32>(0.0);
+    var fh = 0.0;
+    for (var i = 0; i < 5; i = i + 1) {
+        far_alb = far_alb + params.splat_far_mean[i].rgb * w5[i];
+        fh = fh + params.splat_far_mean[i].w * w5[i];
+    }
+
+    var out: SplatEval;
+    out.detail_fade = detail_fade;
+    if (detail_fade >= 1.0) {
+        out.albedo = far_alb;
+        out.nxz = vec2<f32>(0.0, 0.0);
+        out.rough = 1.0;
+        out.height = fh;
+        return out;
+    }
+
+    let suv = world_xz * params.splat_inv_tile;
+    let sddx = dpx * params.splat_inv_tile;
+    let sddy = dpy * params.splat_inv_tile;
+
+    var cols: array<vec3<f32>, 5>;
+    var heights: array<f32, 5>;
+    var scores: array<f32, 5>;
+    var max_score = -1e9;
+    var dom = 0;
+    var dom_w = -1.0;
+
+    for (var i = 0; i < 5; i = i + 1) {
+        cols[i] = vec3<f32>(0.0);
+        heights[i] = 0.0;
+        scores[i] = -1e9;
+        if (w5[i] >= SPLAT_WEIGHT_EPS) {
+            let a = textureSampleGrad(splat_albedo, material_sampler, suv, i, sddx, sddy);
+            cols[i] = a.rgb;
+            heights[i] = a.a;
+            let hr = clamp((w5[i] - SPLAT_WEIGHT_EPS) / (SPLAT_RAMP_TOP - SPLAT_WEIGHT_EPS), 0.0, 1.0);
+            let s = a.a * hr + w5[i];
+            scores[i] = s;
+            if (s > max_score) {
+                max_score = s;
+            }
+            if (w5[i] > dom_w) {
+                dom_w = w5[i];
+                dom = i;
+            }
+        }
+    }
+
+    if (dom_w >= 0.0 && params.splat_far_amount > 0.0) {
+        let fs = params.splat_far_scale;
+        let f = textureSampleGrad(
+            splat_albedo, material_sampler, suv * fs + vec2<f32>(0.37, 0.61), dom,
+            sddx * fs, sddy * fs,
+        ).rgb;
+        let mean = params.splat_far_mean[dom].rgb;
+        let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+        let ratio = dot(f, lw) / max(dot(mean, lw), 0.002);
+        cols[dom] = cols[dom] * mix(1.0, ratio, params.splat_far_amount);
+    }
+
+    let ma = max_score - params.splat_height_sharpness;
+    var bsum = 0.0;
+    var bw: array<f32, 5>;
+    for (var i = 0; i < 5; i = i + 1) {
+        if (w5[i] >= SPLAT_WEIGHT_EPS) {
+            let b = max(scores[i] - ma, 0.0);
+            bw[i] = b;
+            bsum = bsum + b;
+        } else {
+            bw[i] = 0.0;
+        }
+    }
+    var det_alb = vec3<f32>(0.0);
+    var det_nxz = vec2<f32>(0.0);
+    var det_rough = 0.0;
+    var det_h = 0.0;
+    if (bsum > 0.0) {
+        let inv_b = 1.0 / bsum;
+        for (var i = 0; i < 5; i = i + 1) {
+            if (bw[i] > 0.0) {
+                let k = bw[i] * inv_b;
+                det_alb = det_alb + cols[i] * k;
+                det_h = det_h + heights[i] * k;
+                // Deferred fetch: hoisted sddx/sddy keep explicit gradients valid in non-uniform flow.
+                let nr = textureSampleGrad(splat_nr, material_sampler, suv, i, sddx, sddy);
+                // Splat _nr stores R = +X, G = +Z (rows downward) as 128 + 127 * n.
+                let nxz = vec2<f32>(
+                    (nr.r * 255.0 - 128.0) / 127.0,
+                    (nr.g * 255.0 - 128.0) / 127.0,
+                );
+                det_nxz = det_nxz + nxz * k;
+                det_rough = det_rough + nr.b * k;
+            }
+        }
+    } else {
+        det_alb = far_alb;
+        det_rough = 1.0;
+        det_h = 0.5;
+    }
+
+    if (params.splat_vary_amount > 0.0) {
+        let v = value_noise(world_xz * params.splat_vary_freq) * 2.0 - 1.0;
+        det_alb = det_alb * (1.0 + params.splat_vary_amount * v);
+    }
+
+    out.albedo = mix(det_alb, far_alb, detail_fade);
+    out.nxz = det_nxz * (1.0 - detail_fade);
+    out.rough = mix(det_rough, 1.0, detail_fade);
+    out.height = mix(det_h, fh, detail_fade);
+    return out;
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let uv = in.world_xz / params.tile_meters;
@@ -277,6 +506,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let ddy = dpdy(uv);
     let dpx = dpdx(in.world_xz);
     let dpy = dpdy(in.world_xz);
+    let world = vec3<f32>(in.world_xz.x, in.world_y, in.world_xz.y);
     // Index texel centres sit at integer + 0.5; the four nearest are blended.
     let q = in.world_xz / params.index_meters - vec2<f32>(0.5, 0.5);
     let footprint = max(fwidth(q.x), fwidth(q.y));
@@ -289,9 +519,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var albedo: vec3<f32>;
     var flat_weight: f32;
     var liquid_weight: f32;
+    var splat_weight = 0.0;
+    var splat_nxz = vec2<f32>(0.0, 0.0);
+    var splat_rough = 1.0;
+    var splat_fade = 1.0;
     if (all(c00 == c10) && all(c00 == c01) && all(c00 == c11)) {
         // Inside a uniform stretch: one sample, no weights.
-        albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
+        if (params.splat_on != 0u && is_splat_family(c00.x)) {
+            let s = eval_splat(in.world_xz, world, dpx, dpy);
+            albedo = s.albedo;
+            splat_weight = 1.0;
+            splat_nxz = s.nxz;
+            splat_rough = s.rough;
+            splat_fade = s.detail_fade;
+        } else {
+            albedo = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
+        }
         flat_weight = f32(c00.y & 1u);
         liquid_weight = f32((c00.y >> 1u) & 1u);
     } else {
@@ -314,20 +557,93 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         // a pixel so the border does not alias when zoomed out.
         let r = clamp(max(params.ramp, 0.5 * footprint), 0.001, 0.5);
         let w = smoothstep(vec2<f32>(0.5 - r, 0.5 - r), vec2<f32>(0.5 + r, 0.5 + r), f);
-        let t00 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
-        let t10 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy);
-        let t01 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy);
-        let t11 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy);
-        albedo = mix(mix(t00, t10, w.x), mix(t01, t11, w.x), w.y);
+        let w4 = vec4<f32>(
+            (1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y),
+            (1.0 - w.x) * w.y, w.x * w.y);
         let flat4 = vec4<f32>(f32(c00.y & 1u), f32(c10.y & 1u), f32(c01.y & 1u), f32(c11.y & 1u));
         let liquid4 = vec4<f32>(
             f32((c00.y >> 1u) & 1u), f32((c10.y >> 1u) & 1u),
             f32((c01.y >> 1u) & 1u), f32((c11.y >> 1u) & 1u));
-        let w4 = vec4<f32>(
-            (1.0 - w.x) * (1.0 - w.y), w.x * (1.0 - w.y),
-            (1.0 - w.x) * w.y, w.x * w.y);
-        flat_weight = dot(w4, flat4);
-        liquid_weight = dot(w4, liquid4);
+
+        let fam00 = params.splat_on != 0u && is_splat_family(c00.x);
+        let fam10 = params.splat_on != 0u && is_splat_family(c10.x);
+        let fam01 = params.splat_on != 0u && is_splat_family(c01.x);
+        let fam11 = params.splat_on != 0u && is_splat_family(c11.x);
+        if (fam00 || fam10 || fam01 || fam11) {
+            let s_eval = eval_splat(in.world_xz, world, dpx, dpy);
+            // Group matching materials (all grass-family corners together, and duplicate
+            // non-grass layer IDs together) BEFORE Mishkinis scoring so a 3-vs-1 border
+            // uses summed weights rather than letting the lone corner outscore three splits.
+            // Unrolled pairwise merge avoids dynamic-indexed local arrays (FXC register spills).
+            let m01 = (fam00 && fam10) || (!fam00 && !fam10 && c00.x == c10.x);
+            let m02 = (fam00 && fam01) || (!fam00 && !fam01 && c00.x == c01.x);
+            let m03 = (fam00 && fam11) || (!fam00 && !fam11 && c00.x == c11.x);
+            let m12 = !m01 && ((fam10 && fam01) || (!fam10 && !fam01 && c10.x == c01.x));
+            let m13 = !m01 && ((fam10 && fam11) || (!fam10 && !fam11 && c10.x == c11.x));
+            let m23 = !m02 && !m12 && ((fam01 && fam11) || (!fam01 && !fam11 && c01.x == c11.x));
+
+            let gw = vec4<f32>(
+                w4.x + select(0.0, w4.y, m01) + select(0.0, w4.z, m02) + select(0.0, w4.w, m03),
+                select(w4.y + select(0.0, w4.z, m12) + select(0.0, w4.w, m13), 0.0, m01),
+                select(w4.z + select(0.0, w4.w, m23), 0.0, m02 || m12),
+                select(w4.w, 0.0, m03 || m13 || m23),
+            );
+
+            var t0 = vec3<f32>(0.0);
+            var t1 = vec3<f32>(0.0);
+            var t2 = vec3<f32>(0.0);
+            var t3 = vec3<f32>(0.0);
+            if (gw.x > 0.0) {
+                if (fam00) { t0 = s_eval.albedo; } else { t0 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy); }
+            }
+            if (gw.y > 0.0) {
+                if (fam10) { t1 = s_eval.albedo; } else { t1 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy); }
+            }
+            if (gw.z > 0.0) {
+                if (fam01) { t2 = s_eval.albedo; } else { t2 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy); }
+            }
+            if (gw.w > 0.0) {
+                if (fam11) { t3 = s_eval.albedo; } else { t3 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy); }
+            }
+
+            let hs = vec4<f32>(
+                select(0.5, s_eval.height, fam00),
+                select(0.5, s_eval.height, fam10),
+                select(0.5, s_eval.height, fam01),
+                select(0.5, s_eval.height, fam11),
+            );
+            let hr = clamp((gw - vec4<f32>(SPLAT_WEIGHT_EPS)) / (SPLAT_RAMP_TOP - SPLAT_WEIGHT_EPS), vec4<f32>(0.0), vec4<f32>(1.0));
+            let g_on = gw >= vec4<f32>(SPLAT_WEIGHT_EPS);
+            let sc = select(vec4<f32>(-1e9), hs * hr + gw, g_on);
+            let ms = max(max(sc.x, sc.y), max(sc.z, sc.w));
+            let ma = ms - params.splat_height_sharpness;
+            var bw4 = select(vec4<f32>(0.0), max(sc - vec4<f32>(ma), vec4<f32>(0.0)), g_on);
+            let bsum = bw4.x + bw4.y + bw4.z + bw4.w;
+            if (bsum > 0.0) {
+                bw4 = bw4 / bsum;
+            } else {
+                bw4 = gw;
+            }
+            // Relax height-blended borders back to the smooth ramp as detail fades at far zoom.
+            let bw4_eff = mix(bw4, gw, s_eval.detail_fade);
+            albedo = t0 * bw4_eff.x + t1 * bw4_eff.y + t2 * bw4_eff.z + t3 * bw4_eff.w;
+            // Keep flat/liquid weights on the smooth border ramp so shore foam stays continuous.
+            flat_weight = dot(w4, flat4);
+            liquid_weight = dot(w4, liquid4);
+            let fam_vec = vec4<f32>(f32(fam00), f32(fam10), f32(fam01), f32(fam11));
+            splat_weight = dot(bw4_eff, fam_vec);
+            splat_nxz = s_eval.nxz * splat_weight;
+            splat_rough = mix(1.0, s_eval.rough, splat_weight);
+            splat_fade = s_eval.detail_fade;
+        } else {
+            let t00 = sample_layer(in.world_xz, uv, i32(c00.x), ddx, ddy, dpx, dpy);
+            let t10 = sample_layer(in.world_xz, uv, i32(c10.x), ddx, ddy, dpx, dpy);
+            let t01 = sample_layer(in.world_xz, uv, i32(c01.x), ddx, ddy, dpx, dpy);
+            let t11 = sample_layer(in.world_xz, uv, i32(c11.x), ddx, ddy, dpx, dpy);
+            albedo = mix(mix(t00, t10, w.x), mix(t01, t11, w.x), w.y);
+            flat_weight = dot(w4, flat4);
+            liquid_weight = dot(w4, liquid4);
+        }
     }
     // A light line where a liquid meets something else: strongest where the
     // liquid and the rest weigh the same.
@@ -348,14 +664,42 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
 
     // Flat styles are lit as level ground.
-    let n = normalize(mix(normalize(in.normal), vec3<f32>(0.0, 1.0, 0.0), flat_weight));
+    let gn = normalize(mix(normalize(in.normal), vec3<f32>(0.0, 1.0, 0.0), flat_weight));
+    var n = gn;
+    if (params.splat_on != 0u && splat_weight > 0.0) {
+        let s_nx = splat_nxz.x * params.splat_normal_strength;
+        let s_nz = splat_nxz.y * params.splat_normal_strength;
+        let s_len2 = s_nx * s_nx + s_nz * s_nz;
+        let s_scale = select(1.0, inverseSqrt(s_len2), s_len2 > 0.99);
+        let nx = s_nx * s_scale;
+        let nz = s_nz * s_scale;
+        let ny = sqrt(max(1.0 - nx * nx - nz * nz, 0.0));
+        let tx = normalize(vec3<f32>(gn.y, -gn.x, 0.0));
+        let tz = normalize(cross(tx, gn));
+        n = normalize(tx * nx + gn * ny + tz * nz);
+    }
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
     // Hemisphere ambient (WP11.11b), as in scene.wgsl.
     let hemi = n.y * 0.5 + 0.5;
     let ambient = globals.ambient_ground.rgb + (globals.ambient.rgb - globals.ambient_ground.rgb) * hemi;
-    let world = vec3<f32>(in.world_xz.x, in.world_y, in.world_xz.y);
-    let lit = ambient + globals.light_color.rgb * (diffuse * sun_visibility(world, n));
+    let sun_vis = sun_visibility(world, n);
+    let lit = ambient + globals.light_color.rgb * (diffuse * sun_vis);
     var color = albedo * lit;
+    // Compute screen-space normal derivatives in uniform control flow for specular AA.
+    let dnx = dpdx(n);
+    let dny = dpdy(n);
+    if (params.splat_on != 0u && splat_weight > 0.0 && splat_fade < 1.0 && dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
+        let v = normalize(globals.eye.xyz - world);
+        let rough = max(splat_rough, params.splat_min_roughness);
+        let f0 = vec3<f32>(0.04);
+        let var_n = clamp(params.splat_specular_aa * (dot(dnx, dnx) + dot(dny, dny)), 0.0, 0.25);
+        let alpha = rough * rough;
+        let a2 = clamp(alpha * alpha + var_n, 0.0001, 1.0);
+        let spec_sun = sun_specular(n, v, globals.light_dir.xyz, a2, f0)
+            * globals.light_color.rgb * sun_vis * params.splat_specular;
+        let spec_env = env_specular(n, v, rough, f0, params.splat_ambient_specular);
+        color = color + (spec_sun + spec_env) * (1.0 - splat_fade) * splat_weight;
+    }
     if (params.fog_on != 0u) {
         // Texel centres are the cell centres, so the bilinear filter ramps across the cell borders;
         // the smoothstep rounds the ends of the ramp. Shroud is where nothing was explored, fog where

@@ -131,6 +131,52 @@ impl ResourceLooks {
     }
 }
 
+/// Repeat break-up settings for the terrain splat shader (WP11.11j1).
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplatRepeat {
+    /// Frequency factor of the second offset sample (`(0, 1]`).
+    pub far_scale: f32,
+    /// Modulation strength of the second sample (`0..=1`).
+    pub far_amount: f32,
+    /// Lattice spacing of the slow colour variation noise, in metres (`> 0`).
+    pub vary_cell_m: f32,
+    /// Slow colour variation strength (`0..=1`).
+    pub vary_amount: f32,
+}
+
+/// Settings for the grass-family terrain splat system (WP11.11j1).
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplatLook {
+    /// Whether the splat system is enabled by default.
+    pub enabled: bool,
+    /// Path to `splat_manifest.ron`, relative to the asset root.
+    pub manifest: String,
+    /// Terrain type names (from `terrain_types.ron`) that use the grass-family weight mask.
+    pub family: Vec<String>,
+    /// Mishkinis height-blend sharpness window (`0.01..=1.0`).
+    pub height_sharpness: f32,
+    /// World-space normal perturbation strength (`0.0..=2.0`).
+    pub normal_strength: f32,
+    /// Sun GGX specular multiplier (`0.0..=2.0`).
+    pub specular: f32,
+    /// Hemisphere environment specular multiplier (`0.0..=2.0`).
+    pub ambient_specular: f32,
+    /// Minimum roughness floor (`0.04..=1.0`).
+    pub min_roughness: f32,
+    /// Specular anti-aliasing strength (`0.0..=2.0`).
+    pub specular_aa: f32,
+    /// Distance (m) where detail begins fading to the per-layer linear `far_mean`.
+    pub detail_from_m: f32,
+    /// Distance (m) where detail has fully faded to `far_mean`.
+    pub detail_until_m: f32,
+    /// Wear level where grass starts transitioning strongly into mud (`(0, 1)`).
+    pub wear_mud_start: f32,
+    /// Repeat break-up parameters for the dominant layer.
+    pub repeat: SplatRepeat,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LookFile {
@@ -138,6 +184,8 @@ struct LookFile {
     looks: Vec<TerrainLook>,
     #[serde(default)]
     resource: Option<ResourceLooks>,
+    #[serde(default)]
+    splat: Option<SplatLook>,
 }
 
 /// Why a looks file was refused.
@@ -158,6 +206,7 @@ pub struct TerrainLooks {
     pub edge: Edge,
     looks: Vec<TerrainLook>,
     resource: Option<ResourceLooks>,
+    splat: Option<SplatLook>,
 }
 
 impl TerrainLooks {
@@ -225,16 +274,41 @@ impl TerrainLooks {
                 )));
             }
         }
+        if let Some(s) = &file.splat {
+            validate_splat(s)?;
+        }
         Ok(Self {
             edge: e,
             looks: file.looks,
             resource: file.resource,
+            splat: file.splat,
         })
     }
 
     /// The fill levels of the resource terrain type, if the file has them.
     pub fn resource(&self) -> Option<&ResourceLooks> {
         self.resource.as_ref()
+    }
+
+    /// The terrain splat settings, if the file has them.
+    pub fn splat(&self) -> Option<&SplatLook> {
+        self.splat.as_ref()
+    }
+
+    /// Bitmask over terrain-array layer indices (in `types.iter()` order) belonging to
+    /// `splat.family`. Bit `i` is set when layer `i`'s terrain type name is listed in
+    /// `splat.family`. Returns 0 when there is no `splat` block.
+    pub fn splat_family_mask(&self, types: &TerrainTypes) -> u32 {
+        let Some(s) = &self.splat else {
+            return 0;
+        };
+        let mut mask = 0u32;
+        for (i, t) in types.iter().enumerate() {
+            if i < 32 && s.family.iter().any(|name| name == &t.name) {
+                mask |= 1u32 << i;
+            }
+        }
+        mask
     }
 
     /// Every entry names a type of `types`: a misspelt name would silently
@@ -244,6 +318,13 @@ impl TerrainLooks {
             && types.id_of(&r.terrain).is_none()
         {
             return Err(LookError(format!("{}: no such terrain type", r.terrain)));
+        }
+        if let Some(s) = &self.splat
+            && let Some(bad) = s.family.iter().find(|n| types.id_of(n).is_none())
+        {
+            return Err(LookError(format!(
+                "splat.family: {bad}: no such terrain type"
+            )));
         }
         match self
             .looks
@@ -510,6 +591,79 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
         shore_amount: edge.shore_amount,
         resource,
     }
+}
+
+fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
+    if s.manifest.is_empty()
+        || s.manifest.contains("..")
+        || std::path::Path::new(&s.manifest).is_absolute()
+    {
+        return Err(LookError(
+            "splat.manifest must be a non-empty relative path without '..'".into(),
+        ));
+    }
+    if s.family.is_empty() {
+        return Err(LookError("splat.family must not be empty".into()));
+    }
+    for (i, name) in s.family.iter().enumerate() {
+        if s.family[..i].iter().any(|o| o == name) {
+            return Err(LookError(format!("splat.family repeats '{name}'")));
+        }
+    }
+    let in_range = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
+    if !in_range(s.height_sharpness, 0.01, 1.0) {
+        return Err(LookError(
+            "splat.height_sharpness must be 0.01..=1.0".into(),
+        ));
+    }
+    if !in_range(s.normal_strength, 0.0, 2.0) {
+        return Err(LookError("splat.normal_strength must be 0.0..=2.0".into()));
+    }
+    if !in_range(s.specular, 0.0, 2.0) {
+        return Err(LookError("splat.specular must be 0.0..=2.0".into()));
+    }
+    if !in_range(s.ambient_specular, 0.0, 2.0) {
+        return Err(LookError("splat.ambient_specular must be 0.0..=2.0".into()));
+    }
+    if !in_range(s.min_roughness, 0.04, 1.0) {
+        return Err(LookError("splat.min_roughness must be 0.04..=1.0".into()));
+    }
+    if !in_range(s.specular_aa, 0.0, 2.0) {
+        return Err(LookError("splat.specular_aa must be 0.0..=2.0".into()));
+    }
+    if !(s.detail_from_m.is_finite() && s.detail_from_m >= 0.0) {
+        return Err(LookError(
+            "splat.detail_from_m must be finite and >= 0".into(),
+        ));
+    }
+    if !(s.detail_until_m.is_finite() && s.detail_until_m > s.detail_from_m) {
+        return Err(LookError(
+            "splat.detail_until_m must be finite and > detail_from_m".into(),
+        ));
+    }
+    if !(s.wear_mud_start.is_finite() && s.wear_mud_start > 0.0 && s.wear_mud_start < 1.0) {
+        return Err(LookError("splat.wear_mud_start must be in (0, 1)".into()));
+    }
+    let r = s.repeat;
+    if !(r.far_scale.is_finite() && r.far_scale > 0.0 && r.far_scale <= 1.0) {
+        return Err(LookError("splat.repeat.far_scale must be in (0, 1]".into()));
+    }
+    if !in_range(r.far_amount, 0.0, 1.0) {
+        return Err(LookError(
+            "splat.repeat.far_amount must be 0.0..=1.0".into(),
+        ));
+    }
+    if !(r.vary_cell_m.is_finite() && r.vary_cell_m > 0.0) {
+        return Err(LookError(
+            "splat.repeat.vary_cell_m must be finite and > 0".into(),
+        ));
+    }
+    if !in_range(r.vary_amount, 0.0, 1.0) {
+        return Err(LookError(
+            "splat.repeat.vary_amount must be 0.0..=1.0".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

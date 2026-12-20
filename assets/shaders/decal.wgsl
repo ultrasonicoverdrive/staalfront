@@ -97,6 +97,28 @@ struct TerrainParams {
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
+    // Terrain splat (WP11.11j1). splat_on = 0 leaves the picture bit-identical to before j1.
+    splat_on: u32,
+    splat_family_mask: u32,
+    splat_inv_tile: f32,
+    splat_height_sharpness: f32,
+    splat_mask_w: f32,
+    splat_mask_h: f32,
+    splat_normal_strength: f32,
+    splat_specular: f32,
+    splat_ambient_specular: f32,
+    splat_min_roughness: f32,
+    splat_specular_aa: f32,
+    splat_wear_mud_start: f32,
+    splat_detail_from_m: f32,
+    splat_detail_until_m: f32,
+    splat_far_scale: f32,
+    splat_far_amount: f32,
+    splat_vary_freq: f32,
+    splat_vary_amount: f32,
+    splat_pad0: f32,
+    splat_pad1: f32,
+    splat_far_mean: array<vec4<f32>, 5>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
