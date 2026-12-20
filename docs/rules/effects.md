@@ -361,8 +361,8 @@ lavapipe: the plain benchmark's checkpoints 100 to 400 and the fight's 100 to 30
   is in neither list is not drawn (`fx_unresolved`).
 * The effects do not follow a unit that moves after the shot (a flash stays where it was made, at the muzzle of the pose
   of the frame that showed it).
-* No hot reload of `effects.ron`; no sorting of the blended particles; no distinct tracer colour per player; a wreck does
-  not fade.
+* Only the `dust` block of `effects.ron` hot-reloads in debug builds (`docs/rules/hot_reload.md`); `limits` and the particle
+  pool do not reload. No sorting of the blended particles; no distinct tracer colour per player; a wreck does not fade.
 * **The strategic death flash is small by design** (an icon's size at most, drawn over the wreck's icon): a screenshot at
   strategic zoom shows it as a small orange dot on the dark icon (`docs/screenshots/wp5.6a/test_t0194_strategic_death_flash.jpg`).
 * The queue's cap was not flooded in a running game; the counter's plumbing from the sim thread to the F1 panel is by

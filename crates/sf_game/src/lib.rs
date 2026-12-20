@@ -129,6 +129,7 @@ pub mod grade_state;
 pub mod hitch;
 pub mod hud;
 pub mod light_state;
+pub mod look_reload;
 pub mod looks;
 pub mod match_view;
 pub mod matchplay;
@@ -283,6 +284,7 @@ pub fn run(preset: Preset) -> i32 {
         title: format!("Staalfront ({name})"),
         frame_cap_hz: options.frame_cap,
         screen_mode: options.screen,
+        hot_reload: look_reload::watch_allowed(options.shots.is_some(), options.bench.is_some()),
         ..EngineConfig::default()
     };
     let failed = Arc::new(AtomicBool::new(false));

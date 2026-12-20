@@ -229,6 +229,7 @@ with placeholders. Engine crates know no game rules: no "tank", no
 
 *Demo*
 - WP1.14 `sf_demo` — the engine demo: generated 256×256-cell map (1,024 m, B12) with relief; introduces the one sim→render scale constant (4 m per cell) and a terrain of 4 samples per cell side, replacing the current cell = metre assumption in `sf_game` (map size passed to the sim, `render_bridge`, instancing, debug-UI grid labels); 5,000 wandering placeholder units (3 mesh kinds, 4 player colors, a few glTF test models), minimap, egui panels, sound on clicks. Benchmark mode `--bench`: fixed camera flight from close-up to full overview and back, writes frame times (p50/p95/p99) and the sim checksum to JSON. In CI: runs on lavapipe/WARP as a smoke test with screenshots at three zoom levels (no fps requirement, that hardware is software).
+- WP1.17 `look-hot-reload` — debug-only hot-reload of look files (`docs/rules/hot_reload.md`): 300 ms debounce in `sf_engine`, `EngineConfig.hot_reload` gated off under `--shots`/`--bench`, one route table in `sf_game::look_reload` covering all 22 `*_look.ron` files (10 reload + 12 restart needed with reasons), dust-only `effects.ron` reload, pins the `scene.wgsl` shader poll with a test and stops it under `--shots` and `--bench`.
 
 **Order and parallelism:** WP1.1 and WP1.2 first (parallel). Then three tracks
 side by side: *sim* (1.3), *presentation* (1.4 → 1.5 → 1.6 → 1.7 → 1.8 →

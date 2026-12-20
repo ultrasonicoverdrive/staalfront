@@ -657,8 +657,7 @@ PLAN.md §2.2 and §2.3 in code. Three CPU modules in `sf_render` (`model`, `ico
   `model_draw_calls`, `icon_draw_calls`); `DrawStats` (`dynamic_triangles`,
   `icon_instances`, `icon_draw_calls`), counted in `CountedPass::draw` like the rest.
   Models of a single-level shape count as level 0.
-- **Not hot-reloaded:** `icon.wgsl` (the scene shader is). `units.ron` is, in debug
-  builds, and rebuilds the model set.
+- **Not hot-reloaded:** `icon.wgsl` (the scene shader is, pinned by `a_frame_polls_the_watched_shader` and off under `--shots`/`--bench`). `units.ron` and the 10 look files listed in `docs/rules/hot_reload.md` hot-reload in debug builds.
 
 ## 15. glTF models (WP1.10)
 

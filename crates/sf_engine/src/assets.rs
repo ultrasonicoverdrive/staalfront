@@ -80,16 +80,57 @@ pub use hot::HotReload;
 /// builds contain no watcher code.
 #[cfg(debug_assertions)]
 mod hot {
-    use std::collections::BTreeSet;
+    use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
     use std::sync::mpsc::{Receiver, channel};
+    use std::time::Instant;
 
     use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
+
+    /// Quiet window before a changed file is delivered, in milliseconds.
+    /// This is a tool timing for the file watcher (not a game look), chosen
+    /// so an editor's burst of temp/truncate/write events becomes one reload.
+    pub const QUIET_MS: u64 = 300;
+
+    /// Pure debounce state: a path is delivered once `quiet_ms` have elapsed
+    /// since the most recent event for that path.
+    pub struct Debounce {
+        quiet_ms: u64,
+        pending: BTreeMap<PathBuf, u64>,
+    }
+
+    impl Debounce {
+        pub fn new(quiet_ms: u64) -> Self {
+            Self {
+                quiet_ms,
+                pending: BTreeMap::new(),
+            }
+        }
+
+        pub fn note(&mut self, path: PathBuf, now_ms: u64) {
+            self.pending.insert(path, now_ms);
+        }
+
+        pub fn ready(&mut self, now_ms: u64) -> Vec<PathBuf> {
+            let mut out = Vec::new();
+            self.pending.retain(|path, last| {
+                if now_ms.saturating_sub(*last) >= self.quiet_ms {
+                    out.push(path.clone());
+                    false
+                } else {
+                    true
+                }
+            });
+            out
+        }
+    }
 
     pub struct HotReload {
         // Held to keep the watcher alive.
         _watcher: RecommendedWatcher,
         rx: Receiver<notify::Result<notify::Event>>,
+        debounce: Debounce,
+        epoch: Instant,
     }
 
     impl HotReload {
@@ -101,20 +142,27 @@ mod hot {
             Ok(Self {
                 _watcher: watcher,
                 rx,
+                debounce: Debounce::new(QUIET_MS),
+                epoch: Instant::now(),
             })
         }
 
-        /// Changed `.ron` files since the last call (deduplicated, sorted).
-        pub fn poll(&self) -> Vec<PathBuf> {
-            let mut changed = BTreeSet::new();
+        /// Changed `.ron` files that have been quiet for [`QUIET_MS`]
+        /// (deduplicated, sorted).
+        pub fn poll(&mut self) -> Vec<PathBuf> {
+            let now_ms = self.epoch.elapsed().as_millis() as u64;
             while let Ok(ev) = self.rx.try_recv() {
                 let Ok(ev) = ev else { continue };
                 if !matches!(ev.kind, EventKind::Create(_) | EventKind::Modify(_)) {
                     continue;
                 }
-                changed.extend(ev.paths.into_iter().filter(|p| is_ron(p)));
+                for p in ev.paths {
+                    if is_ron(&p) {
+                        self.debounce.note(p, now_ms);
+                    }
+                }
             }
-            changed.into_iter().collect()
+            self.debounce.ready(now_ms)
         }
     }
 
@@ -125,7 +173,7 @@ mod hot {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         #[test]
         fn is_ron_filters_by_extension() {
@@ -135,12 +183,37 @@ mod hot {
         }
 
         #[test]
+        fn a_burst_of_events_is_delivered_once_after_the_quiet_time() {
+            let mut d = Debounce::new(QUIET_MS);
+            let p = PathBuf::from("assets/config/haze_look.ron");
+            d.note(p.clone(), 100);
+            d.note(p.clone(), 120);
+            d.note(p.clone(), 150);
+            assert!(d.ready(150).is_empty());
+            assert!(d.ready(449).is_empty());
+            assert_eq!(d.ready(450), vec![p]);
+            assert!(d.ready(1000).is_empty());
+        }
+
+        #[test]
+        fn a_file_still_changing_is_held_back() {
+            let mut d = Debounce::new(QUIET_MS);
+            let p = PathBuf::from("assets/config/bloom_look.ron");
+            d.note(p.clone(), 0);
+            assert!(d.ready(200).is_empty());
+            d.note(p.clone(), 250);
+            assert!(d.ready(400).is_empty());
+            assert!(d.ready(549).is_empty());
+            assert_eq!(d.ready(550), vec![p]);
+        }
+
+        #[test]
         fn detects_a_changed_ron_file() {
             let dir = std::env::temp_dir().join(format!("sf_engine_hot_{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let file = dir.join("x.ron");
             std::fs::write(&file, "()").unwrap();
-            let hot = HotReload::new(&dir).unwrap();
+            let mut hot = HotReload::new(&dir).unwrap();
             std::fs::write(&file, "(1)").unwrap();
             std::fs::write(dir.join("ignored.txt"), "x").unwrap();
 

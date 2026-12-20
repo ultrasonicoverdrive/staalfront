@@ -295,3 +295,30 @@ fn shader_file_watcher_hot_reload() {
 
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[cfg(debug_assertions)]
+#[test]
+fn a_frame_polls_the_watched_shader() {
+    use std::time::Duration;
+    let dir = std::env::temp_dir().join(format!("sf_render_frame_poll_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("scene.wgsl");
+    std::fs::write(&file, sf_render::EMBEDDED_SHADER).unwrap();
+
+    let mut r = renderer(64, 64);
+    r.watch_shader_file(file.clone(), Duration::ZERO);
+    let original = r.render_to_image().unwrap();
+
+    let magenta = sf_render::EMBEDDED_SHADER.replace(
+        "return vec4<f32>(albedo * lit, 1.0);",
+        "return vec4<f32>(1.0, 0.0, 1.0, 1.0);",
+    );
+    std::thread::sleep(Duration::from_millis(1100));
+    std::fs::write(&file, &magenta).unwrap();
+
+    // Calling render() must poll the watched shader; render_to_image() does not.
+    r.render().unwrap();
+    let after = r.render_to_image().unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert_ne!(after, original, "render() did not poll the watched shader");
+}

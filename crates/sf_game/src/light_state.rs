@@ -6,20 +6,14 @@
 //! preset also names the colour grade that goes with it ([`LightState::grade_name`]); the runner
 //! puts that grade in force when the light changes, unless `--grade` named one.
 
-use std::path::PathBuf;
-use std::time::Instant;
-
 use sf_data::grade_look::GradeLook;
 use sf_data::light_look::{LightLook, LightParams};
 use sf_render::scene::Lighting;
-
-use crate::grade_state::Watch;
 
 /// The presets, the one in force and the file they came from.
 pub struct LightState {
     look: LightLook,
     name: String,
-    watch: Option<Watch>,
 }
 
 impl LightState {
@@ -32,11 +26,7 @@ impl LightState {
     /// `look` with the light of a mission (see [`Self::embedded`]).
     pub fn new(look: LightLook, mission_light: Option<&str>) -> Result<Self, String> {
         let name = look.for_mission(mission_light)?.name.clone();
-        Ok(Self {
-            look,
-            name,
-            watch: None,
-        })
+        Ok(Self { look, name })
     }
 
     fn preset(&self) -> &sf_data::light_look::LightPreset {
@@ -97,21 +87,6 @@ impl LightState {
     /// The next preset in file order, wrapping round (the F1 panel's control).
     pub fn cycle(&mut self) {
         self.name = self.look.next_name(&self.name).to_owned();
-    }
-
-    /// Watch `path` for changes (debug builds only), as the grade file is watched.
-    pub fn watch(&mut self, path: PathBuf) {
-        if cfg!(debug_assertions) {
-            self.watch = Some(Watch::new(path));
-        }
-    }
-
-    /// Reads the file again when it changed. `Some(Ok(()))` after a good reload, `Some(Err(message))`
-    /// when the new file is refused (the old presets stay), `None` when nothing changed. `grades` is
-    /// the grade file in force: a light that names a grade it lacks is refused.
-    pub fn poll_reload(&mut self, now: Instant, grades: &GradeLook) -> Option<Result<(), String>> {
-        let text = self.watch.as_mut()?.changed(now)?;
-        Some(self.reload(&text, grades))
     }
 
     /// Replaces the presets by those of `text`; the preset in force stays when the new file still has

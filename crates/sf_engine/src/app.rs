@@ -32,6 +32,9 @@ pub struct EngineConfig {
     /// it. Until WP1.4 a blank window therefore spins a core; use a cap for
     /// smoke tests.
     pub frame_cap_hz: Option<u32>,
+    /// Whether to start the debug RON file watcher under the asset root.
+    /// Defaults to `true` (ignored in release builds).
+    pub hot_reload: bool,
 }
 
 impl Default for EngineConfig {
@@ -41,6 +44,7 @@ impl Default for EngineConfig {
             size: (1280, 720),
             screen_mode: ScreenMode::Windowed,
             frame_cap_hz: None,
+            hot_reload: true,
         }
     }
 }
@@ -383,7 +387,9 @@ impl<A: App> Handler<A> {
 
     #[cfg(debug_assertions)]
     fn poll_hot_reload(&mut self) {
-        let Some(hot) = &self.hot else { return };
+        let Some(hot) = self.hot.as_mut() else {
+            return;
+        };
         let changed = hot.poll();
         if changed.is_empty() {
             return;
@@ -441,6 +447,23 @@ fn withhold(consumed: bool, state: ElementState) -> bool {
 }
 
 #[cfg(debug_assertions)]
+fn start_hot_reload(config: &EngineConfig, root: &Path) -> Option<crate::assets::HotReload> {
+    if !config.hot_reload {
+        return None;
+    }
+    match crate::assets::HotReload::new(root) {
+        Ok(h) => Some(h),
+        Err(e) => {
+            eprintln!(
+                "sf_engine: hot-reload off, cannot watch {}: {e}",
+                root.display()
+            );
+            None
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
 fn canonical(p: &Path) -> std::path::PathBuf {
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
@@ -470,13 +493,7 @@ impl<A: App> ApplicationHandler for Handler<A> {
 
         #[cfg(debug_assertions)]
         {
-            match crate::assets::HotReload::new(self.assets.root()) {
-                Ok(h) => self.hot = Some(h),
-                Err(e) => eprintln!(
-                    "sf_engine: hot-reload off, cannot watch {}: {e}",
-                    self.assets.root().display()
-                ),
-            }
+            self.hot = start_hot_reload(&self.config, self.assets.root());
         }
 
         self.resized();
@@ -612,5 +629,21 @@ mod tests {
         // The panel opens and consumes the release: it must still pass.
         feed_key(&mut input, true, ElementState::Released);
         assert!(!input.key_down(winit::keyboard::KeyCode::KeyW));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn hot_reload_off_starts_no_watcher() {
+        let dir = std::env::temp_dir().join(format!("sf_engine_cfg_hot_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let off = EngineConfig {
+            hot_reload: false,
+            ..EngineConfig::default()
+        };
+        assert!(start_hot_reload(&off, &dir).is_none());
+        let on = EngineConfig::default();
+        assert!(on.hot_reload);
+        assert!(start_hot_reload(&on, &dir).is_some());
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -180,6 +180,7 @@ sf_game	fx_events	fast	timing	-
 sf_game	harvest_minimap_cost	gpu	timing	-
 sf_game	gpu::harvest_screenshot	gpu	-	-
 sf_game	gpu::hud_draw_calls	gpu	-	-
+sf_game	gpu::look_reload	gpu	-	-
 sf_game	gpu::map_m2_screenshot	gpu	-	-
 sf_game	gpu::match_screenshot	gpu	-	-
 sf_game	gpu::menu_screenshot	gpu	-	-

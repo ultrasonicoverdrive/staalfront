@@ -111,5 +111,5 @@ are the same bytes with the grade on and off; a resize makes the HDR target agai
 * The LUT error reaches exactly 2/255 on some colours of `bleach`, `overcast` and `dusk` (measured, the
   limit of the test), so there is no margin; a finer LUT was not tried. With the first WP11.11b numbers
   (greens band -10 degrees, x0.55) it was 3/255 at a saturated light green, which is why the band is softer.
-* The hot reload of `grade_look.ron` (debug builds, like the scene shader) re-reads the presets, the
-  preset in force stays if the new file has it.
+* The hot reload of `grade_look.ron` (debug builds, routed through `sf_game::look_reload`; see `docs/rules/hot_reload.md`)
+  re-reads the presets, and the preset in force stays if the new file has it.
