@@ -78,7 +78,7 @@ pub const ROUTES: &[(&str, Route)] = &[
     ),
     (
         "match_look.ron",
-        Route::Restart("match rules and end conditions are read when a match begins"),
+        Route::Restart("match result banner look is built once at start"),
     ),
     (
         "menu_look.ron",
@@ -86,7 +86,7 @@ pub const ROUTES: &[(&str, Route)] = &[
     ),
     (
         "mission_look.ron",
-        Route::Restart("mission setup is read when a mission starts"),
+        Route::Restart("mission message panel look is built once at start"),
     ),
     (
         "money_look.ron",
@@ -305,10 +305,17 @@ mod tests {
                 "missing route entry for {name}"
             );
         }
-        for (entry, _) in ROUTES {
+        let root = assets_dir();
+        for (entry, route) in ROUTES {
+            let path = config_dir.join(entry);
             assert!(
-                config_dir.join(entry).exists(),
+                path.exists(),
                 "ROUTES entry {entry} does not exist in assets/config/"
+            );
+            assert_eq!(
+                route_for(&root, &path),
+                Some(route),
+                "route_for failed to resolve {entry}"
             );
         }
     }
@@ -370,19 +377,67 @@ mod tests {
 
     #[test]
     fn a_refused_file_keeps_the_old_look() {
-        let cases: &[(Target, &str)] = &[
-            (Target::Haze, "HazeLook(enabled: true, start_m: -1.0)"),
-            (Target::Bloom, "BloomLook(enabled: true, threshold: -5.0)"),
-            (Target::Ao, "AoLook(enabled: true, radius_m: -1.0)"),
-            (Target::Smoke, "SmokeLook(enabled: true, frames: 0)"),
-            (Target::Decal, "DecalLook(enabled: true, max_decals: 0)"),
+        let cases: [(Target, String); 9] = [
+            (
+                Target::Haze,
+                sf_data::haze_look::EMBEDDED_HAZE_LOOK.replacen(
+                    "sky_amount: 0.0",
+                    "sky_amount: 2.0",
+                    1,
+                ),
+            ),
+            (
+                Target::Bloom,
+                sf_data::bloom_look::EMBEDDED_BLOOM_LOOK.replacen("levels: 4", "levels: 9", 1),
+            ),
+            (
+                Target::Ao,
+                sf_data::ao_look::EMBEDDED_AO_LOOK.replacen("radius_m: 0.7", "radius_m: 9.0", 1),
+            ),
+            (
+                Target::Smoke,
+                sf_data::smoke_look::EMBEDDED_SMOKE_LOOK.replacen(
+                    "size_scale: 1.6",
+                    "size_scale: 0.0",
+                    1,
+                ),
+            ),
+            (
+                Target::Decal,
+                sf_data::decal_look::EMBEDDED_DECAL_LOOK.replacen(
+                    "capacity: 3072",
+                    "capacity: 0",
+                    1,
+                ),
+            ),
             (
                 Target::Surface,
-                "SurfaceLook(enabled: true, strength: -1.0)",
+                sf_data::surface_look::EMBEDDED_SURFACE_LOOK.replacen(
+                    "normal_strength: 1.0",
+                    "normal_strength: 2.5",
+                    1,
+                ),
             ),
-            (Target::Foliage, "FoliageLook(bad_field: 1)"),
-            (Target::Shadow, "ShadowLook(bad_field: 1)"),
-            (Target::EffectsDust, "Effects(bad_field: 1)"),
+            (
+                Target::Foliage,
+                sf_data::foliage_look::EMBEDDED_FOLIAGE_LOOK.replacen(
+                    "strength_m: 0.14",
+                    "strength_m: 5.0",
+                    1,
+                ),
+            ),
+            (
+                Target::Shadow,
+                sf_data::shadow_look::EMBEDDED_SHADOW_LOOK.replacen(
+                    "min_radius: 0.3",
+                    "min_radius: -1.0",
+                    1,
+                ),
+            ),
+            (
+                Target::EffectsDust,
+                sf_data::effects::EMBEDDED_EFFECTS.replacen("max_px: 320.0", "max_px: 4.0", 1),
+            ),
         ];
         let mut looks = Looks::embedded();
         let before_haze = looks.haze;
@@ -393,10 +448,11 @@ mod tests {
         let before_surface = looks.surface;
         let before_foliage = looks.foliage;
         let before_shadow = looks.shadow;
-        let before_dust_px = looks.dust.dust.max_px;
+        let before_dust = looks.dust.dust.clone();
 
-        for (target, bad) in cases {
-            assert!(looks.take(*target, bad).is_err(), "{target:?} should fail");
+        for (target, bad) in &cases {
+            let err = looks.take(*target, bad);
+            assert!(err.is_err(), "{target:?} should fail range validation");
         }
 
         assert_eq!(looks.haze, before_haze);
@@ -407,17 +463,38 @@ mod tests {
         assert_eq!(looks.surface, before_surface);
         assert_eq!(looks.foliage, before_foliage);
         assert_eq!(looks.shadow, before_shadow);
-        assert_eq!(looks.dust.dust.max_px, before_dust_px);
+        assert_eq!(looks.dust.dust, before_dust);
     }
 
     #[test]
     fn a_good_file_replaces_only_its_own_look() {
         let mut looks = Looks::embedded();
+        let before_haze = looks.haze;
         let before_bloom = looks.bloom;
-        let text = sf_data::haze_look::EMBEDDED_HAZE_LOOK;
-        let res = looks.take(Target::Haze, text);
-        assert!(res.is_ok(), "embedded haze_look should parse");
+        let before_ao = looks.ao;
+        let before_smoke = looks.smoke.clone();
+        let before_decal = looks.decal.clone();
+        let before_surface = looks.surface;
+        let before_foliage = looks.foliage;
+        let before_shadow = looks.shadow;
+        let before_dust = looks.dust.dust.clone();
+        let text = sf_data::haze_look::EMBEDDED_HAZE_LOOK.replacen(
+            "sky_amount: 0.0",
+            "sky_amount: 0.5",
+            1,
+        );
+        let res = looks.take(Target::Haze, &text);
+        assert!(res.is_ok(), "mutated embedded haze_look should parse");
+        assert_eq!(looks.haze.sky_amount, 0.5);
+        assert_ne!(looks.haze, before_haze);
         assert_eq!(looks.bloom, before_bloom);
+        assert_eq!(looks.ao, before_ao);
+        assert_eq!(looks.smoke, before_smoke);
+        assert_eq!(looks.decal, before_decal);
+        assert_eq!(looks.surface, before_surface);
+        assert_eq!(looks.foliage, before_foliage);
+        assert_eq!(looks.shadow, before_shadow);
+        assert_eq!(looks.dust.dust, before_dust);
     }
 
     #[test]

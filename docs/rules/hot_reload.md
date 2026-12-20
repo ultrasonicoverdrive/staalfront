@@ -16,7 +16,7 @@ A refused file (parse or validation error) keeps the previous look in memory and
 |---|---|
 | `grade_look.ron` | Reloads colour grade presets via `GradeState::reload` |
 | `light_look.ron` | Reloads light presets via `LightState::reload` (re-pushes lighting, haze colours, bloom light, sun shadow, and linked grade unless `--grade` pinned it) |
-| `haze_look.ron` | Reloads distance haze via `Renderer::set_haze`, re-pushes `set_haze_light` (`--haze off` wins) |
+| `haze_look.ron` | Reloads distance haze via `Renderer::set_haze` (`Renderer` keeps `haze_light`; `--haze off` wins) |
 | `bloom_look.ron` | Reloads bloom via `Renderer::set_bloom`, re-pushes `set_bloom_light` (`--bloom off` wins) |
 | `ao_look.ron` | Reloads ambient occlusion via `Renderer::set_ao` (`--ao off` wins) |
 | `smoke_look.ron` | Reloads soft smoke flipbook and updates `FxPlayer::set_soft_smoke` (`--smoke off` wins) |
@@ -37,9 +37,9 @@ Editing one of these prints `restart needed: <path> (<reason>)`:
 |---|---|
 | `anim_look.ron` | Animation book is built once at start; reloading may reset clip state |
 | `fog_look.ron` | Fog parameters are baked into the fog renderer at start |
-| `match_look.ron` | Match rules and end conditions are read when a match begins |
+| `match_look.ron` | Match result banner look is built once at start |
 | `menu_look.ron` | Menu layout is built once at start |
-| `mission_look.ron` | Mission setup is read when a mission starts |
+| `mission_look.ron` | Mission message panel look is built once at start |
 | `money_look.ron` | Economy HUD settings are built once at start |
 | `production_look.ron` | Production sidebar settings are built once at start |
 | `repair_look.ron` | Repair overlay settings are built once at start |

@@ -796,8 +796,9 @@ impl Runner {
             crate::fog_view::GhostBook::restored(h.ghosts)
         });
         let assets_root = sf_engine::AssetRoot::resolve().root().to_path_buf();
-        let decals = Self::make_decals(&options, &assets_root);
-        let (smoke, smoke_note) = Self::make_smoke(&options, &assets_root);
+        let reload_looks = crate::look_reload::Looks::embedded();
+        let decals = Self::make_decals(&reload_looks.decal, &options, &assets_root);
+        let (smoke, smoke_note) = Self::make_smoke(&reload_looks.smoke, &options, &assets_root);
         let mut hud = Hud::new(&assets_root);
         // The game cursor belongs to the sandbox, the scene with selection and
         // orders; the benchmark and the engine demo's crowd show none.
@@ -854,7 +855,7 @@ impl Runner {
             gear: crate::gear_book::GearBook::with_switch(options.gear),
             terrain_photo: None,
             grade: look.0,
-            reload_looks: crate::look_reload::Looks::embedded(),
+            reload_looks,
             pending_looks: Vec::new(),
             light: look.1,
             sun_shadows: options.shadows,
@@ -2806,13 +2807,9 @@ impl Runner {
                         Err(e) => eprintln!("sf_game: effects.ron dust rejected: {e}"),
                     },
                     Ok(Change::Smoke(look)) => {
-                        let assets = path
-                            .parent()
-                            .and_then(|p| p.parent())
-                            .map(std::path::Path::to_path_buf)
-                            .unwrap_or_default();
+                        let assets = ctx.assets().root();
                         if look.enabled && self.options.smoke {
-                            let (book, why) = sf_render::smoke::Flipbook::load(&look, &assets);
+                            let (book, why) = sf_render::smoke::Flipbook::load(&look, assets);
                             self.fx.set_soft_smoke(Some((look.clone(), book.frames)));
                             self.smoke = Some((look, book));
                             self.smoke_note = why;
@@ -2828,17 +2825,13 @@ impl Runner {
                         println!("look reloaded: {}", path.display());
                     }
                     Ok(Change::Decal(mut look)) => {
-                        let assets = path
-                            .parent()
-                            .and_then(|p| p.parent())
-                            .map(std::path::Path::to_path_buf)
-                            .unwrap_or_default();
+                        let assets = ctx.assets().root();
                         look.enabled = look.enabled && self.options.decals;
                         if self.options.decals_full {
                             look.tracks.lifetime_s = 3600.0;
                             look.tracks.fade_s = 0.0;
                         }
-                        let (atlas, why) = sf_render::decal::DecalAtlas::load(&look, &assets);
+                        let (atlas, why) = sf_render::decal::DecalAtlas::load(&look, assets);
                         self.decals = crate::decal_feed::DecalFeed::new(&look, &atlas);
                         self.decal_note = why;
                         if let Some(mut renderer) = self.renderer.take() {
@@ -3132,10 +3125,11 @@ impl Runner {
     /// the files it names or the placeholder, and why it is the placeholder when a file was named
     /// (WP11.11e). `--decals-full` makes the tracks last an hour so that a benchmark keeps them full.
     fn make_decals(
+        base: &sf_data::decal_look::DecalLook,
         options: &Options,
         assets: &std::path::Path,
     ) -> (crate::decal_feed::DecalFeed, Option<String>) {
-        let mut look = sf_data::decal_look::DecalLook::embedded();
+        let mut look = base.clone();
         look.enabled = look.enabled && options.decals;
         if options.decals_full {
             look.tracks.lifetime_s = 3600.0;
@@ -3148,13 +3142,14 @@ impl Runner {
     /// The soft smoke of a new game (WP11.11f): the look of `smoke_look.ron` (off with `--smoke off`) and the
     /// flipbook it names under the assets, or the placeholder and the reason. `None` when it is off.
     fn make_smoke(
+        base: &sf_data::smoke_look::SmokeLook,
         options: &Options,
         assets: &std::path::Path,
     ) -> (
         Option<(sf_data::smoke_look::SmokeLook, sf_render::smoke::Flipbook)>,
         Option<String>,
     ) {
-        let look = sf_data::smoke_look::SmokeLook::embedded();
+        let look = base.clone();
         if !(look.enabled && options.smoke) {
             return (None, None);
         }
@@ -3911,7 +3906,7 @@ impl App for Runner {
                 );
                 // The surface shading (WP11.11h) before any model is uploaded: off keeps the detail
                 // images out of video memory.
-                let mut surface = *renderer.surface_look();
+                let mut surface = self.reload_looks.surface;
                 surface.enabled &= self.options.surface;
                 renderer.set_surface_look(surface);
                 // The ambient occlusion (WP11.11i): `--ao off` or `enabled: false` in `ao_look.ron` keeps it out.

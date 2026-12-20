@@ -2451,16 +2451,21 @@ mod tests {
     #[test]
     fn the_dust_block_reloads_and_the_rest_of_effects_stays() {
         let mut fx = FxPlayer::embedded();
+        assert!(fx.bench_fill_smoke([0.0, 0.0, 0.0], 1.0, 4) > 0);
         let before_limits = fx.limits().clone();
         let before_max_px = fx.tables.effects.dust.max_px;
+        let before_grass_size = fx.tables.dust.ground(0).unwrap().0.size_m;
         let before_count = fx.pool.len();
 
         let mut next = Effects::embedded();
         next.dust.max_px = before_max_px + 7.5;
+        let new_grass_size = before_grass_size + 1.25;
+        next.dust.by_terrain.get_mut("grass").unwrap().size_m = new_grass_size;
         next.limits.max_particles = before_limits.max_particles + 123;
 
         fx.set_dust(&next).unwrap();
         assert_eq!(fx.tables.effects.dust.max_px, before_max_px + 7.5);
+        assert_eq!(fx.tables.dust.ground(0).unwrap().0.size_m, new_grass_size);
         assert_eq!(fx.limits().max_particles, before_limits.max_particles);
         assert_eq!(fx.pool.len(), before_count);
     }
