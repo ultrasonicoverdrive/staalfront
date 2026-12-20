@@ -283,6 +283,34 @@ integer and hash maths only (`Fnv1a64` -> PCG32 `Rng`, `u64::isqrt`):
 Release timing on a 1024 m map (`generate_cells(256, 256, 1)`): **525.96 ms** (exceeds the 50 ms
 guide; reported for j1 without blind optimisation).
 
+### Validation ranges (`crates/sf_data/src/terrain_weights.rs`)
+
+`deny_unknown_fields` is set on every struct:
+
+| Key | Range |
+|---|---|
+| `seed` | any `u32` |
+| `slope.from_permille`, `to_permille` | `0..=4000`, `from < to` |
+| `slope.max`, `bands[].max`, `patches[].max` | `0..=255` |
+| `bands` | 0..=8 entries; `near` 1..=6 unique names; `layer` not `GrassGreen` and not `StonePebbles`; `reach_dm` `5..=160` |
+| `patches` | 0..=8 entries; `layer` not `GrassGreen`; `period_m` `4..=256`; `from_permille`/`to_permille` `0..=1000`, `from < to`; `salt` unique |
+| `check_against(types)` | every `near` name is a known terrain type |
+
+### Mutations verified (plan §8)
+
+| Mutation | Test that fails |
+|---|---|
+| Slope uses only `gx` | `the_slope_reads_both_axes` |
+| Slope bounds swapped | `flat_ground_has_no_stone_and_steep_ground_is_all_stone` |
+| Band distance uses Chebyshev (`max(dx, dz)`) | `a_band_is_round_at_a_corner` |
+| Band reach read as metres, not decimetres | `a_band_is_full_on_its_cell_and_falls_to_nothing_at_its_reach` |
+| Terrain layer read as `(z, x)` | `the_m2_mask_is_pinned` |
+| Sum rule takes dry first | `the_weights_never_pass_255_and_stone_goes_first` (strengthened with steep-slope + road-band texel) |
+| Seed left out of hash | `patches_follow_the_seed` |
+| Channels G and B swapped | `a_band_is_full_on_its_cell_and_falls_to_nothing_at_its_reach` |
+| `reach_dm` of water band 60 -> 61 in RON | `the_shipped_rules_are_these_numbers` |
+| An `f32` multiply added in patch code | `the_generator_uses_no_float_after_the_scale` |
+
 ### How j1 and j2 read it
 
 * **j1 upload:** call `generate(map, &types, &TerrainWeights::embedded())` in
@@ -339,6 +367,9 @@ the occupancy cell by cell in ascending order. See `sf_sim::checksum`.
 
 * `crates/sf_data` (`map/terrain_tests.rs`, `tests/golden.rs`): loading, validation,
   file name safety, the generator's layer and its pinned hashes.
+* `crates/sf_data` (`terrain_weights/tests.rs`, `tests/terrain_weights.rs`): weight-mask
+  validation ranges, integer-only check, slope/band/patch/sum rules, five pinned map hashes
+  and shares, ignored timing probe and false-colour picture writer.
 * `crates/sf_sim/tests/terrain.rs`: queries, `Place` rules, despawn and slot reuse,
   wanderers unchanged by terrain, the checksum sections.
 * `crates/sf_render` (`terrain_look/tests.rs`, `tests/terrain_types_screenshot.rs`): the
