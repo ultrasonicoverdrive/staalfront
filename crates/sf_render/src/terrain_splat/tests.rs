@@ -35,8 +35,24 @@ fn manifest_rejects_bad_order_count_and_paths() {
     assert!(SplatManifest::from_ron(&swapped).is_err());
     let bad_path = shipped.replacen("grass_green_albedo.png", "../grass_green_albedo.png", 1);
     assert!(SplatManifest::from_ron(&bad_path).is_err());
+    let abs_path = shipped.replacen("grass_green_albedo.png", "/grass_green_albedo.png", 1);
+    assert!(SplatManifest::from_ron(&abs_path).is_err());
+    #[cfg(windows)]
+    {
+        let drive_rel = shipped.replacen("grass_green_albedo.png", "C:grass_green_albedo.png", 1);
+        assert!(SplatManifest::from_ron(&drive_rel).is_err());
+    }
     let bad_side = shipped.replacen("side: 512", "side: 300", 1);
     assert!(SplatManifest::from_ron(&bad_side).is_err());
+    let zero_tile = shipped.replacen("tile_mm: 4000", "tile_mm: 0", 1);
+    assert!(SplatManifest::from_ron(&zero_tile).is_err());
+    // Drop the last layer entry so layers.len() != 5.
+    let mut parsed: SplatManifest = ron::Options::default()
+        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
+        .from_str(&shipped)
+        .unwrap();
+    parsed.layers.pop();
+    assert!(parsed.validate().is_err());
 }
 
 #[test]
@@ -109,6 +125,20 @@ fn rectangular_linear_mips_preserve_sum_at_most_255() {
     assert_eq!(mips.len(), 4);
     assert_eq!((mips[3].width, mips[3].height), (1, 1));
     assert_eq!(mips[3].rgba, [40, 50, 60, 70]);
+
+    // Odd dimensions (5x3) downsample via floor 2x2 blocks down to 1x1 without overflowing 255.
+    let odd = [10u8, 20, 30, 195].repeat(5 * 3);
+    let mips = rgba8_linear_mips(5, 3, &odd);
+    assert_eq!(mips.len(), 3);
+    assert_eq!((mips[0].width, mips[0].height), (5, 3));
+    assert_eq!((mips[1].width, mips[1].height), (2, 1));
+    assert_eq!((mips[2].width, mips[2].height), (1, 1));
+    for level in &mips {
+        for px in level.rgba.chunks_exact(4) {
+            let sum: u32 = px.iter().map(|&c| u32::from(c)).sum();
+            assert!(sum <= 255, "odd mip sum overflowed 255: {px:?} ({sum})");
+        }
+    }
 }
 
 #[test]

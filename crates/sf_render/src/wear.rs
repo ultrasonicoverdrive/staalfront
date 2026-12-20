@@ -59,23 +59,13 @@ impl WearMap {
         if w == 0 || h == 0 {
             return;
         }
-        assert!(
-            x.saturating_add(w) <= self.width && y.saturating_add(h) <= self.height,
-            "wear write_rect out of bounds: ({x}, {y}) + ({w}, {h}) > ({}, {})",
-            self.width,
-            self.height
+        write_rect_into(
+            &mut self.data,
+            (self.width, self.height),
+            (x, y),
+            (w, h),
+            patch,
         );
-        assert_eq!(
-            patch.len(),
-            (w as usize) * (h as usize),
-            "wear write_rect byte length mismatch"
-        );
-        for row in 0..h {
-            let dst_start = ((y + row) as usize) * (self.width as usize) + (x as usize);
-            let src_start = (row as usize) * (w as usize);
-            self.data[dst_start..dst_start + w as usize]
-                .copy_from_slice(&patch[src_start..src_start + w as usize]);
-        }
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.texture,
@@ -130,5 +120,70 @@ impl WearMap {
 
     pub fn gpu_bytes(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
+    }
+}
+
+fn write_rect_into(
+    dst: &mut [u8],
+    size: (u32, u32),
+    origin: (u32, u32),
+    rect: (u32, u32),
+    patch: &[u8],
+) {
+    let (width, height) = size;
+    let (x, y) = origin;
+    let (w, h) = rect;
+    if w == 0 || h == 0 {
+        return;
+    }
+    assert!(
+        x.saturating_add(w) <= width && y.saturating_add(h) <= height,
+        "wear write_rect out of bounds: ({x}, {y}) + ({w}, {h}) > ({width}, {height})"
+    );
+    assert_eq!(
+        patch.len(),
+        (w as usize) * (h as usize),
+        "wear write_rect byte length mismatch"
+    );
+    for row in 0..h {
+        let dst_start = ((y + row) as usize) * (width as usize) + (x as usize);
+        let src_start = (row as usize) * (w as usize);
+        dst[dst_start..dst_start + w as usize]
+            .copy_from_slice(&patch[src_start..src_start + w as usize]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_rect_into;
+
+    #[test]
+    fn write_rect_updates_exact_cells_at_row_stride() {
+        let (width, height) = (6u32, 4u32);
+        let mut buf = vec![0u8; (width * height) as usize];
+        // Non-square 3x2 patch at (2, 1) with distinct row-major values.
+        let patch = [11u8, 12, 13, 21, 22, 23];
+        write_rect_into(&mut buf, (width, height), (2, 1), (3, 2), &patch);
+        let expected = [
+            0, 0, 0, 0, 0, 0, // row 0
+            0, 0, 11, 12, 13, 0, // row 1
+            0, 0, 21, 22, 23, 0, // row 2
+            0, 0, 0, 0, 0, 0, // row 3
+        ];
+        assert_eq!(buf, expected);
+    }
+
+    #[test]
+    #[should_panic(expected = "out of bounds")]
+    fn write_rect_rejects_out_of_bounds() {
+        let mut buf = vec![0u8; 6 * 4];
+        write_rect_into(&mut buf, (6, 4), (4, 1), (3, 2), &[1u8; 6]);
+    }
+
+    #[test]
+    #[should_panic(expected = "byte length mismatch")]
+    fn write_rect_rejects_wrong_length() {
+        let mut buf = vec![0u8; 6 * 4];
+        write_rect_into(&mut buf, (6, 4), (1, 1), (3, 2), &[1u8; 5]);
     }
 }

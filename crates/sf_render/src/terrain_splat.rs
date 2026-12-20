@@ -12,7 +12,7 @@
 //! Never run splat `_nr` through `detail::decode_normal` or `DetailTexture::mip_chain`;
 //! use [`decode_nr_normal`] and [`nr_mip_chain`] (which reuses `detail::toksvig_roughness`).
 
-use std::path::Path;
+use std::path::{Component, Path};
 use std::sync::Arc;
 
 use serde::Deserialize;
@@ -109,9 +109,13 @@ impl SplatManifest {
 }
 
 fn check_rel_path(path: &str, label: &str) -> Result<(), String> {
-    if path.is_empty() || path.contains("..") || Path::new(path).is_absolute() {
+    if path.is_empty()
+        || !Path::new(path)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+    {
         return Err(format!(
-            "splat manifest: {label} path '{path}' must be relative without '..'"
+            "splat manifest: {label} path '{path}' must be relative with normal components only"
         ));
     }
     Ok(())
@@ -368,7 +372,9 @@ fn downsample_nr(src: &MipLevel) -> MipLevel {
 /// Full rectangular linear box-filtered mip chain for an RGBA8 weight mask.
 ///
 /// Uses floor division (`sum / count`) so `R + G + B + A <= 255` is strictly preserved
-/// at every mip level without rounding overflow.
+/// at every mip level without rounding overflow. On odd dimensions, each mip takes
+/// `floor(dim / 2)` output texels sampled from disjoint `2x2` blocks (the trailing odd
+/// row/column is dropped rather than filtered).
 pub fn rgba8_linear_mips(width: u32, height: u32, rgba: &[u8]) -> Vec<MipLevel> {
     assert_eq!(
         rgba.len(),

@@ -400,6 +400,66 @@ fn sim_type_border_follows_splat_height() {
     );
 }
 
+/// Regression for grouped border height blending: at a 3-grass + 1-road corner with equal
+/// heights (`0.5`), the summed grass weight (0.64) must beat the lone road corner (0.36)
+/// rather than letting road outscore three split grass corners.
+#[test]
+fn three_grass_one_road_corner_groups_grass_weight() {
+    let side = 32u32;
+    let mut ids = vec![0u8; 16];
+    ids[2 * 4 + 2] = 1; // Only cell (2, 2) is road; the other 15 cells are grass.
+    let map = flat_map(4, 4, ids);
+    let weights = WeightMask::from_raw(16, 16, vec![0; 16 * 16 * 4]);
+    let mut look = base_look();
+    look.specular = 0.0;
+    look.ambient_specular = 0.0;
+    let vp = top_down_persp(W, H, 8.0, 8.0, 6.0);
+    // Equal height 128 (~0.502) matching road's 0.5 height.
+    let layers: [SplatLayer; SPLAT_LAYERS] = [
+        solid_layer(LAYER_NAMES[0], side, [20, 180, 20], 128, 240),
+        solid_layer(LAYER_NAMES[1], side, [20, 180, 20], 128, 240),
+        solid_layer(LAYER_NAMES[2], side, [20, 180, 20], 128, 240),
+        solid_layer(LAYER_NAMES[3], side, [20, 180, 20], 128, 240),
+        solid_layer(LAYER_NAMES[4], side, [20, 180, 20], 128, 240),
+    ];
+    let img = render_splat(
+        &map,
+        synth_set(side, 4.0, layers),
+        look,
+        Some(weights),
+        flat_lighting(Vec3::new(0.0, 1.0, 0.0)),
+        vp,
+    );
+    // Check the road-side corner around the shared vertex (8, 8):
+    // at height 6m, fov 60deg, 1m = 17.32 px. Over x,z in [8.0..8.87] (where the road cell begins),
+    // also sample the full ramp neighbourhood [6.85..9.15] so the assertion is robust to border wobble.
+    let mut grass_px = 0u32;
+    let mut total_px = 0u32;
+    for y in (H / 2 - 20)..(H / 2 + 20) {
+        for x in (W / 2 - 20)..(W / 2 + 20) {
+            let p = img.pixel(x, y);
+            if p[1] > p[0].saturating_add(40) {
+                grass_px += 1;
+            }
+            total_px += 1;
+        }
+    }
+    let grass_frac = f64::from(grass_px) / f64::from(total_px);
+    let corner = mean_rgb(&img, W / 2 - 20, H / 2 - 20, W / 2 + 20, H / 2 + 20);
+    // Also check pure road cell interior (10, 10) is actually road and not overridden by grass.
+    let road_interior = mean_rgb(&img, 110, 90, 125, 105);
+    assert!(
+        road_interior[0] > road_interior[1] + 10.0,
+        "road cell interior must stay road: {road_interior:?}"
+    );
+    // With grouped height-blend, grass wins whenever w_road < 0.5 (measured 0.685, G-R=99.5).
+    // With the ungrouped per-corner bug, road eats further in (measured 0.665, G-R=95.2).
+    assert!(
+        grass_frac > 0.675 && corner[1] > corner[0] + 97.5,
+        "grouped 3-grass vs 1-road corner at equal height must favour grass: frac={grass_frac:.3} corner={corner:?}"
+    );
+}
+
 /// M6: wear == 1.0 makes grass draw pure mud everywhere; write_rect updates only the stamped patch.
 #[test]
 fn uniform_wear_of_one_is_mud_everywhere() {
@@ -425,6 +485,26 @@ fn uniform_wear_of_one_is_mud_everywhere() {
     let clean = r.render_to_image().unwrap();
     let cm = mean_rgb(&clean, 40, 30, 120, 90);
     assert!(cm[1] > cm[0] + 60.0, "clean grass should be green: {cm:?}");
+
+    // Stamp a non-square sub-rect (x=0..8, y=0..10 on the 16x16 m map) to verify row stride and bounds.
+    let (rx, ry, rw, rh) = (0u32, 0u32, 8u32, 10u32);
+    r.write_terrain_wear_rect(rx, ry, rw, rh, &vec![255u8; (rw * rh) as usize]);
+    let patch = r.render_to_image().unwrap();
+    let stamped = mean_rgb(&patch, 25, 25, 65, 60);
+    let unstamped_right = mean_rgb(&patch, 95, 25, 135, 60);
+    let unstamped_bottom = mean_rgb(&patch, 25, 100, 65, 116);
+    assert!(
+        stamped[0] > 120.0 && stamped[2] > 120.0 && stamped[1] < 50.0,
+        "stamped non-square wear rect must render mud: {stamped:?}"
+    );
+    assert!(
+        unstamped_right[1] > unstamped_right[0] + 60.0,
+        "right of wear rect must remain green: {unstamped_right:?}"
+    );
+    assert!(
+        unstamped_bottom[1] > unstamped_bottom[0] + 60.0,
+        "below wear rect must remain green: {unstamped_bottom:?}"
+    );
 
     r.fill_terrain_wear(255);
     let worn = r.render_to_image().unwrap();
@@ -547,6 +627,7 @@ fn splat_off_uses_dummy_vram_and_on_matches_budget() {
 
 /// M10 (bit-identity): disabling splat produces the exact same pixels as a fresh renderer and
 /// matches the procedural grass colour (never sampling the 1x1 black dummy arrays).
+/// Note: dummy splat textures are 13 B total (1x1 placeholders), not 0 B.
 #[test]
 fn splat_off_is_bit_identical_and_uses_zero_vram() {
     let ids = vec![0; 16];

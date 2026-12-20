@@ -5287,8 +5287,21 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   cells is within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other minimap/ore colours: `m1`
   `(80.8, 91.4, 31.0)` (8.4 RGB), `m2` `(80.9, 91.1, 31.3)` (8.3 RGB), `gen64_seed1` `(80.1, 90.7, 31.4)` (8.1 RGB).
 * **Release benchmarks (1920x1080 MSAA 4x, GTX 1650 DX12, 3 alternating `--sandbox --fight --bench --frames 300`
-  pairs, 0 hitches > 25 ms).** Mean `--splat off` vs `on`: frame p50 `4.13 -> 4.20 ms`, frame p99 `7.89 -> 8.82 ms`,
-  CPU p99 `7.69 -> 8.64 ms`, GPU p99 `3.48 -> 5.09 ms`, scene pass mean `0.970 -> 1.662 ms` / p99 `1.924 -> 3.519 ms`.
+  pairs, 0 hitches > 25 ms).** Mean `--splat off` vs `on`: frame p50 `4.15 -> 4.24 ms` (`+0.09`), frame p99
+  `7.97 -> 9.03 ms` (`+1.06`), CPU p99 `7.76 -> 8.84 ms` (`+1.08`), GPU p99 `3.58 -> 5.41 ms` (`+1.83`), scene pass
+  mean `1.036 -> 1.776 ms` (`+0.740`) / p99 `2.031 -> 3.890 ms` (`+1.859`). (Initial pre-fix baseline: GPU p99
+  `3.48 -> 5.09 ms`, scene mean `0.970 -> 1.662 ms`; replacing the first nested border-grouping loop with an unrolled
+  pairwise `vec4<f32>` merge recovered `0.81 ms` GPU p99 / `0.355 ms` scene mean by eliminating DX12/FXC local-array
+  register spills.)
+* **Fix round (20-12-2026).** Parameterized `env_specular(..., ambient_spec: f32)` in both `scene.wgsl` and
+  `terrain.wgsl` so terrain reads `params.splat_ambient_specular` without double-multiplying `globals.surface.z`
+  (keeping `surface_gpu` goldens bit-identical). Grouped matching grass-family and duplicate non-grass corners before
+  Mishkinis border scoring (unrolled pairwise merge, verified by `three_grass_one_road_corner_groups_grass_weight`).
+  Relaxed `bw4` back to `gw` with `detail_fade` to remove far-zoom border aliasing, smoothed `out.height` with
+  `mix(det_h, fh, detail_fade)`, and deferred `splat_nr` fetches behind `if (bw[i] > 0.0)` with hoisted gradients. Added
+  non-square `write_terrain_wear_rect` GPU assertion and `wear.rs` CPU mirror tests, odd-dim/manifest validation unit
+  tests in `terrain_splat/tests.rs`, `Component::Normal` check in `check_rel_path`, and updated `docs/rules/terrain.md`.
 * **Screenshots & goldens.** Six 1600x900 JPGs in `docs/screenshots/wp11.11j1/` (`splat_{off,on}_day_{close,wide}.jpg`,
-  `splat_{off,on}_dusk.jpg`) plus two software-adapter goldens (`terrain_splat_close_320.png`,
-  `terrain_splat_far_320.png`). All 13 mutations (M1-M13) killed.
+  `splat_{off,on}_dusk.jpg`; `--splat on` re-captured after the shader fixes) plus two regenerated software-adapter
+  goldens (`terrain_splat_close_320.png`, `terrain_splat_far_320.png`). All 13 mutations (M1-M13) plus border-grouping
+  regression killed.

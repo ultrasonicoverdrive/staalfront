@@ -213,7 +213,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   sources; each one's mean is graded onto the colour of its type in `terrain_look.ron` (so the minimap colour
   stays, and the within-40 rule holds with distance 0). The tiles are in a second texture array; without the
   switch the shader takes the old path. The picture was measured bit-identical once on a DX12 adapter against origin/main (not a committed test); the existing golden screenshot tests, which CI runs on the software adapter, show the off path within their tolerance (measured max channel 0), and the committed guard is a unit test that no set means photo_on = 0 and no layer mapped. Presentation only; no sim data.
-* **Generated splat tiles** (WP11.12r; files only, nothing draws them yet: the engine package 11.11j1 will).
+* **Generated splat tiles** (WP11.12r, wired by WP11.11j1 behind `--splat on|off`, default `on` when enabled in `terrain_look.ron`).
   `assets/terrain/splat/` holds five tileable sets made by `tools/sf_terrain_gen` (no photos):
   `grass_green`, `grass_dry`, `earth_cracked`, `mud`, `stone_pebbles`, 4 m per repeat, albedo with the height
   in alpha plus a normal/roughness tile (packing: `assets/terrain/splat/README.md`). The minimap keeps each
@@ -233,7 +233,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
 `sf_data::terrain_weights::generate` turns a loaded `Map`, `TerrainTypes` and `TerrainWeights`
 (`assets/config/terrain_weights.ron`, compiled in via `TerrainWeights::embedded()`) into an RGBA8
 weight mask at 1 texel per metre (`width = map.width()`, `height = map.height()`, rows along `+z`).
-It is a pure CPU function and is not yet called by the game or renderer (WP11.11j1 wires it in).
+It is a pure CPU function called by `Renderer` when terrain splatting is enabled (WP11.11j1).
 
 ### Channels
 
