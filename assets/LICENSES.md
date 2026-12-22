@@ -10,6 +10,7 @@ Every asset in this directory needs a line here (PLAN.md section 12.4).
 | `shaders/terrain.wgsl` | Written for this project | Project license (see workspace `Cargo.toml`) |
 | `shaders/effect.wgsl` | Written for this project (WP5.6a: the particle and tracer billboards, a soft disc made in the shader, no texture) | Project license (see workspace `Cargo.toml`) |
 | `shaders/decal.wgsl` | Written for this project (WP11.11e: the ground decals, instanced quads draped on the terrain, lit, sun-shadowed and fogged like it, drawn from the decal atlas) | Project license (see workspace `Cargo.toml`) |
+| `shaders/tufts.wgsl` | Written for this project (WP11.11j2: the grass tufts, two crossed cards an instance, lit, sun-shadowed and fogged like the terrain, drawn from the tuft atlas) | Project license (see workspace `Cargo.toml`) |
 | `shaders/smoke.wgsl` | Written for this project (WP11.11f: soft, lit smoke and dust, instanced billboards drawn after the scene pass, reading the scene's depth, lit by the sun and sky of the light in force) | Project license (see workspace `Cargo.toml`) |
 | `shaders/ao.wgsl` | Written for this project (WP11.11i: screen-space ambient occlusion, the depth, occlusion and blur passes) | Project license (see workspace `Cargo.toml`) |
 | `shaders/composite.wgsl` | Written for this project (WP11.11i: the composite pass over the resolved HDR target: the ambient occlusion, and since WP11.11k the distance haze) | Project license (see workspace `Cargo.toml`) |

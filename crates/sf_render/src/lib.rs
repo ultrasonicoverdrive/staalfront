@@ -97,6 +97,7 @@ pub mod terrain_photo;
 pub mod terrain_splat;
 pub mod texture;
 pub mod tufts;
+mod tufts_gpu;
 pub mod wear;
 pub mod zoom;
 pub use terrain_gpu::FogShading;

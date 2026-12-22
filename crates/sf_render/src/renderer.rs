@@ -245,6 +245,10 @@ pub struct DrawStats {
     pub gizmo_draw_calls: u32,
     /// Line segments drawn by that call.
     pub gizmo_instances: u32,
+    /// Draw calls of the grass tufts (WP11.11j2): one per run of neighbouring chunks, 0 past their fade.
+    pub tuft_draw_calls: u32,
+    /// Tufts in those calls, hidden and faded ones included.
+    pub tuft_instances: u32,
 }
 
 impl DrawStats {
@@ -261,6 +265,7 @@ impl DrawStats {
             + self.smoke_draw_calls
             + self.haze_island_draw_calls
             + self.gizmo_draw_calls
+            + self.tuft_draw_calls
     }
 }
 
@@ -318,6 +323,14 @@ pub struct Renderer {
     terrain_splat_look: Option<crate::terrain_look::SplatLook>,
     /// Optional override for j0's weight mask (GPU tests).
     terrain_splat_weights: Option<sf_data::terrain_weights::WeightMask>,
+    /// Grass tuft atlas for the next `set_terrain` (WP11.11j2); `None` = off (test default).
+    terrain_tufts: Option<crate::tufts::TuftSet>,
+    /// Optional override for `TerrainLooks::tufts()` (GPU tests).
+    terrain_tuft_look: Option<crate::terrain_look::TuftLook>,
+    /// Where no tuft is drawn (structures), kept over a new terrain.
+    tuft_blockers: Vec<crate::tufts::TuftBlocker>,
+    /// The tufts of the terrain in force; `None` without a set, without the splat, or with no tuft.
+    tufts: Option<crate::tufts_gpu::TuftsGpu>,
     meshes: Vec<GpuMesh>,
     /// Base-colour textures and their bind groups (WP11.7b), group 1 of the scene pipeline.
     materials: crate::material_gpu::Materials,
@@ -996,6 +1009,10 @@ impl Renderer {
             terrain_splat: None,
             terrain_splat_look: None,
             terrain_splat_weights: None,
+            terrain_tufts: None,
+            terrain_tuft_look: None,
+            tuft_blockers: Vec::new(),
+            tufts: None,
             meshes,
             materials,
             instances,
@@ -1477,6 +1494,7 @@ impl Renderer {
             o.set_samples(device, HDR_FORMAT, DEPTH_FORMAT, samples);
         }
         self.rebuild_decal_pipeline();
+        self.rebuild_tuft_pipeline();
         self.rebuild_smoke_depth();
         self.rebuild_ao();
         self.rebuild_haze();
@@ -1681,6 +1699,7 @@ impl Renderer {
                 look.cutout.alpha_to_coverage,
             )
             .unwrap_or_else(|e| panic!("the cutout pipeline is invalid: {e}"));
+            self.rebuild_tuft_pipeline();
         }
     }
 
@@ -2765,6 +2784,89 @@ impl Renderer {
         self.terrain_splat_weights = mask;
     }
 
+    /// The grass tuft atlas for the terrain that the next [`Renderer::set_terrain`] builds (WP11.11j2);
+    /// `None`, the default, draws no tufts. They need the splat's weight mask: without an active splat
+    /// ([`Renderer::set_terrain_splat`]) there are none either.
+    pub fn set_terrain_tufts(&mut self, tufts: Option<crate::tufts::TuftSet>) {
+        self.terrain_tufts = tufts;
+    }
+
+    /// Override `terrain_look.ron`'s `tufts` settings for the next [`Renderer::set_terrain`] (tests).
+    #[doc(hidden)]
+    pub fn set_terrain_tuft_look(&mut self, look: Option<crate::terrain_look::TuftLook>) {
+        self.terrain_tuft_look = look;
+    }
+
+    /// Draw no tuft whose root stands in one of these rectangles (the structures the player sees). The
+    /// list replaces the one before; the same list again costs a compare, a change rewrites the
+    /// instances of the chunks it touches. Kept when the terrain is built again.
+    pub fn set_tuft_blockers(&mut self, blockers: &[crate::tufts::TuftBlocker]) {
+        if self.tuft_blockers == blockers {
+            return;
+        }
+        self.tuft_blockers = blockers.to_vec();
+        if let Some(t) = &mut self.tufts {
+            t.set_blockers(&self.gpu.queue, blockers);
+        }
+    }
+
+    /// GPU bytes of the tuft atlas (with mips) and the instance buffer; 0 without tufts.
+    pub fn terrain_tuft_bytes(&self) -> u64 {
+        self.tufts.as_ref().map_or(0, |t| t.gpu_bytes())
+    }
+
+    /// Tufts on the map in force, hidden ones included; 0 without tufts.
+    pub fn terrain_tuft_count(&self) -> usize {
+        self.tufts.as_ref().map_or(0, |t| t.count())
+    }
+
+    /// Scatter and upload the tufts of the terrain just built.
+    fn build_tufts(
+        &mut self,
+        map: &sf_data::map::Map,
+        types: &sf_data::terrain::TerrainTypes,
+        looks: &crate::terrain_look::TerrainLooks,
+    ) {
+        self.tufts = None;
+        let look = self.terrain_tuft_look.as_ref().or_else(|| looks.tufts());
+        let splat = self.terrain_splat_look.as_ref().or_else(|| looks.splat());
+        let mask = self.terrain.as_ref().and_then(|t| t.weights.as_ref());
+        let (Some(set), Some(look), Some(splat), Some(mask)) =
+            (&self.terrain_tufts, look, splat, mask)
+        else {
+            return;
+        };
+        let mut field =
+            crate::tufts::TuftField::scatter(map, types, &splat.family, mask, look, set);
+        if field.instances().is_empty() {
+            return;
+        }
+        field.set_blockers(&self.tuft_blockers);
+        self.tufts = Some(crate::tufts_gpu::TuftsGpu::new(
+            &self.gpu.device,
+            &self.gpu.queue,
+            field,
+            look,
+            set,
+        ));
+        self.rebuild_tuft_pipeline();
+    }
+
+    /// Make the tuft pipeline again (a new terrain, a new sample count, alpha to coverage switched).
+    fn rebuild_tuft_pipeline(&mut self) {
+        let (Some(tufts), Some(t)) = (&mut self.tufts, &self.terrain) else {
+            return;
+        };
+        tufts.rebuild_pipeline(
+            &self.gpu.device,
+            [&self.globals_layout, &t.layout],
+            HDR_FORMAT,
+            DEPTH_FORMAT,
+            self.samples,
+            self.foliage_look.cutout.alpha_to_coverage,
+        );
+    }
+
     /// Exact GPU bytes allocated for splat textures, weight mask mips and wear map.
     /// Returns 13 (dummy textures) when terrain exists and splatting is off, or 0 without terrain.
     pub fn terrain_splat_bytes(&self) -> u64 {
@@ -2816,6 +2918,7 @@ impl Renderer {
         }
         self.ground_range = ground_range(map);
         self.rebuild_decal_pipeline();
+        self.build_tufts(map, &types, &looks);
         // The haze's copy of the explored map has the terrain's size (WP11.11k); what binds it follows.
         self.haze_fog = crate::haze::HazeFog::new(&self.gpu.device, map.size_in_cells());
         self.rebuild_smoke_depth();
@@ -2865,6 +2968,7 @@ impl Renderer {
     /// Remove the terrain.
     pub fn clear_terrain(&mut self) {
         self.terrain = None;
+        self.tufts = None;
         self.haze_fog.clear();
     }
 
@@ -3023,6 +3127,10 @@ impl Renderer {
             let frustum = Frustum::from_view_proj(view_proj);
             t.planner
                 .select(&view, &frustum, &t.config.lod, t.level_override.as_deref());
+            if let Some(tufts) = &mut self.tufts {
+                let eye = crate::surface::eye_from_view_proj(view_proj);
+                tufts.select(&frustum, (eye != glam::Vec3::ZERO).then_some(eye));
+            }
         }
     }
 
@@ -3126,6 +3234,25 @@ impl Renderer {
                     0..crate::decal::INDICES.len() as u32,
                     0..self.decals.count,
                 );
+            }
+            // Grass tufts (WP11.11j2): ground too, over the decals and under the contact shadows. Nothing
+            // is bound where no chunk is near enough.
+            if let Some(tufts) = self.tufts.as_ref().filter(|t| !t.draws().is_empty())
+                && let Some(pipeline) = tufts.pipeline()
+            {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &self.bind_group);
+                pass.set_bind_group(1, &t.bind_group);
+                pass.set_bind_group(2, tufts.bind_group());
+                pass.set_vertex_buffer(0, tufts.instances().slice(..));
+                pass.set_index_buffer(tufts.indices().slice(..), wgpu::IndexFormat::Uint16);
+                for range in tufts.draws() {
+                    pass.draw(
+                        DrawGroup::Tufts,
+                        0..crate::tufts_gpu::INDICES.len() as u32,
+                        range.clone(),
+                    );
+                }
             }
         }
         // Contact shadows (WP11.7a): one instanced quad each, straight alpha, depth tested against the
@@ -3665,6 +3792,8 @@ enum DrawGroup {
     HazeIslands,
     /// Debug gizmo lines (WP1.18).
     Gizmos,
+    /// Grass tufts (WP11.11j2).
+    Tufts,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -3775,6 +3904,10 @@ impl<'a> CountedPass<'a> {
             DrawGroup::Gizmos => {
                 s.gizmo_draw_calls += 1;
                 s.gizmo_instances += n;
+            }
+            DrawGroup::Tufts => {
+                s.tuft_draw_calls += 1;
+                s.tuft_instances += n;
             }
         }
     }

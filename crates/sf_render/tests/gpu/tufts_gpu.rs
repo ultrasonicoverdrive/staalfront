@@ -1,0 +1,583 @@
+//! WP11.11j2: the grass tufts on the GPU, on a flat 64 x 48 m grass map with solid ground layers.
+//!
+//! * Off is the picture of before, bit for bit; without the splat there are no tufts.
+//! * A tuft is ground: gone in the shroud, dimmed in the fog, hazed like the ground and clear on a unit's
+//!   island; it is gone on worn ground, in a structure's rectangle and past the fade.
+//! * Goldens `tests/golden/tufts_msaa1_256.png` and `tufts_msaa4_256.png`.
+//!
+//! All tests share one device (making one costs more than a picture); each picture sets every setting it
+//! depends on. Regenerate the goldens on the software adapter (no `SF_TEST_GPU=hardware`) with
+//! `SF_UPDATE_GOLDEN=1`.
+
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+use glam::{Mat4, Vec2, Vec3};
+use sf_data::foliage_look::FoliageLook;
+use sf_data::haze_look::HazeLook;
+use sf_data::light_look::LightLook;
+use sf_data::map::Map;
+use sf_data::terrain::{TerrainLayer, TerrainTypes};
+use sf_data::terrain_weights::WeightMask;
+use sf_render::detail::DetailTexture;
+use sf_render::foliage::WindFrame;
+use sf_render::haze;
+use sf_render::image::{Rgba8, Tolerance, compare, read_png, write_png};
+use sf_render::scene::Lighting;
+use sf_render::shadow::ShadowInstance;
+use sf_render::terrain_look::{TerrainLooks, TuftLook};
+use sf_render::terrain_splat::{LAYER_NAMES, SPLAT_LAYERS, SplatLayer, SplatSet, srgb_to_linear};
+use sf_render::texture::BaseTexture;
+use sf_render::tufts::{TuftBlocker, TuftSet};
+use sf_render::{FogShading, GpuOptions, Renderer};
+
+const SIZE: u32 = 256;
+/// The map, metres. Not square: a swapped `(x, z)` shows.
+const MAP: (u32, u32) = (64, 48);
+/// What the camera looks at, and from how far.
+const FOCUS: Vec3 = Vec3::new(32.0, 0.0, 24.0);
+const NEAR_M: f32 = 10.0;
+
+const TOLERANCE: Tolerance = Tolerance {
+    channel: 16,
+    max_ratio: 0.03,
+};
+
+const FOG: FogShading = FogShading {
+    dim: 0.5,
+    tint: [0.1, 0.1, 0.12],
+    shroud: [0.02, 0.02, 0.03],
+};
+
+fn crate_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The tuft atlas the game ships.
+static TUFTS: LazyLock<TuftSet> = LazyLock::new(|| {
+    let assets = crate_dir().join("../../assets");
+    TuftSet::load(&assets, "terrain/tufts/tufts_manifest.ron").expect("the shipped atlas")
+});
+
+/// Five ground layers of one colour each (the `far_mean` of the shipped ones).
+static GROUND: LazyLock<SplatSet> = LazyLock::new(|| {
+    let shipped = [
+        [75, 91, 25],
+        [104, 96, 47],
+        [110, 94, 63],
+        [61, 51, 38],
+        [119, 115, 105],
+    ];
+    let layers: [SplatLayer; SPLAT_LAYERS] = std::array::from_fn(|i| {
+        let [r, g, b] = shipped[i];
+        SplatLayer {
+            name: LAYER_NAMES[i].to_owned(),
+            albedo: Arc::new(BaseTexture::from_rgba(8, 8, [r, g, b, 128].repeat(64)).unwrap()),
+            nr: Arc::new(DetailTexture::from_rgba(8, 8, [128, 128, 240, 0].repeat(64)).unwrap()),
+            far_mean_srgb: shipped[i],
+            height_mean: 128,
+        }
+    });
+    let far = shipped.map(|[r, g, b]| {
+        [
+            srgb_to_linear(r),
+            srgb_to_linear(g),
+            srgb_to_linear(b),
+            128.0 / 255.0,
+        ]
+    });
+    SplatSet::from_textures(8, 4.0, layers, far).unwrap()
+});
+
+fn map() -> Map {
+    let (w, h) = MAP;
+    Map::from_parts(
+        w,
+        h,
+        64.0,
+        vec!["grass".into(), "sand".into()],
+        vec![0; ((w + 1) * (h + 1)) as usize],
+        vec![0; (w * h) as usize],
+    )
+    .unwrap()
+    .with_terrain(
+        TerrainLayer::new(w / 4, h / 4, vec![0; (w * h / 16) as usize]).unwrap(),
+        &TerrainTypes::embedded(),
+    )
+    .unwrap()
+}
+
+/// Green in the west, green and dry in the middle, dry in the east; mud in the north, stone in the south.
+fn weights() -> WeightMask {
+    let (w, h) = MAP;
+    let texel = |x: u32, z: u32| match (x, z) {
+        (_, ..21) => [0, 0, 220, 0],
+        (_, 25..) => [0, 0, 0, 220],
+        (..31, _) => [0, 0, 0, 0],
+        (31..33, _) => [60, 0, 0, 0],
+        _ => [220, 0, 0, 0],
+    };
+    let raw = (0..h).flat_map(|z| (0..w).flat_map(move |x| texel(x, z)));
+    WeightMask::from_raw(w, h, raw.collect())
+}
+
+/// One picture: every setting that can differ between two of them.
+#[derive(Clone)]
+struct Shot {
+    tufts: bool,
+    splat: bool,
+    msaa: u32,
+    dist: f32,
+    /// Explored and visible, over the whole map.
+    fog: Option<(bool, bool)>,
+    haze: bool,
+    /// A unit's contact shadow (and so its island in the haze) at the focus.
+    unit: bool,
+    wear: Option<Rect>,
+    blockers: Vec<TuftBlocker>,
+    wind: WindFrame,
+    look: Option<TuftLook>,
+}
+
+/// `x0, z0, x1, z1`, metres.
+type Rect = [u32; 4];
+
+const WHOLE: Rect = [0, 0, MAP.0, MAP.1];
+
+/// The shot with tufts, nothing else on.
+fn on() -> Shot {
+    Shot {
+        tufts: true,
+        splat: true,
+        msaa: 1,
+        dist: NEAR_M,
+        fog: None,
+        haze: false,
+        unit: false,
+        wear: None,
+        blockers: Vec::new(),
+        wind: WindFrame::CALM,
+        look: None,
+    }
+}
+
+/// The same shot without tufts.
+fn without(shot: &Shot) -> Shot {
+    Shot {
+        tufts: false,
+        ..shot.clone()
+    }
+}
+
+/// What a shot gives: the picture, the draw calls and instances of the tufts, their GPU bytes.
+struct Taken {
+    image: Rgba8,
+    draws: u32,
+    instances: u32,
+    bytes: u64,
+}
+
+static RENDERER: Mutex<Option<Renderer>> = Mutex::new(None);
+
+fn new_renderer() -> Renderer {
+    if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
+        return Renderer::headless(SIZE, SIZE, &GpuOptions::test_hardware()).expect("hardware GPU");
+    }
+    Renderer::headless(SIZE, SIZE, &GpuOptions::software())
+        .or_else(|e| {
+            if std::env::var_os("CI").is_some() {
+                return Err(e);
+            }
+            Renderer::headless(SIZE, SIZE, &GpuOptions::test_hardware())
+        })
+        .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"))
+}
+
+fn view(dist: f32) -> Mat4 {
+    let pitch = 50f32.to_radians();
+    let eye = FOCUS + Vec3::new(0.0, pitch.sin(), pitch.cos()) * dist;
+    let proj = glam::camera::rh::proj::directx::perspective(45f32.to_radians(), 1.0, 0.5, 600.0);
+    proj * glam::camera::rh::view::look_at_mat4(eye, FOCUS, Vec3::Y)
+}
+
+fn unit_shadow() -> ShadowInstance {
+    use sf_render::shadow::{ShadowClass, ShadowSpec, make};
+    make(
+        &sf_data::shadow_look::ShadowLook::embedded(),
+        &ShadowSpec {
+            class: ShadowClass::Vehicle,
+            centre: FOCUS.to_array(),
+            steps: 0.0,
+            footprint: [2.0, 1.4],
+            corners: [0.0; 4],
+            weight: 1.0,
+        },
+    )
+    .expect("shadows are on")
+}
+
+fn take(shot: &Shot) -> Taken {
+    let mut guard = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+    let r = guard.get_or_insert_with(new_renderer);
+    let scope = r
+        .gpu()
+        .device
+        .push_error_scope(sf_render::wgpu::ErrorFilter::Validation);
+    assert_eq!(r.set_msaa(shot.msaa), shot.msaa);
+    r.set_scene(&[]);
+    r.set_lighting(Lighting::default());
+    r.set_wind(shot.wind);
+    r.set_terrain_splat(shot.splat.then(|| GROUND.clone()));
+    r.set_terrain_splat_weights(Some(weights()));
+    r.set_terrain_tufts(shot.tufts.then(|| TUFTS.clone()));
+    r.set_terrain_tuft_look(shot.look.clone());
+    r.set_terrain(&map());
+    r.set_tuft_blockers(&shot.blockers);
+    if let Some([x0, z0, x1, z1]) = shot.wear {
+        let worn = vec![255; ((x1 - x0) * (z1 - z0)) as usize];
+        r.write_terrain_wear_rect(x0, z0, x1 - x0, z1 - z0, &worn);
+    }
+    if let Some((explored, visible)) = shot.fog {
+        let (w, h) = r.fog_size().unwrap();
+        let words = |on: bool| vec![if on { u64::MAX } else { 0 }; (w * h).div_ceil(64) as usize];
+        let texels = sf_render::fog::texels(w, h, &words(visible), &words(explored), 0);
+        assert!(r.set_fog((w, h), &texels, FOG));
+    }
+    r.set_view_proj(view(shot.dist));
+    let units = if shot.unit {
+        vec![unit_shadow()]
+    } else {
+        Vec::new()
+    };
+    r.set_shadows(&units);
+    // The focus given short, so that all of the picture is in a clear haze.
+    r.set_focus_distance(Some(shot.dist * 0.5));
+    r.set_haze_light(LightLook::embedded().preset("day").unwrap().haze);
+    r.set_haze(shot.haze.then(HazeLook::embedded)).unwrap();
+    let image = r.render_to_image().expect("render");
+    if let Some(e) = pollster::block_on(scope.pop()) {
+        panic!("wgpu validation error: {e}");
+    }
+    let stats = r.draw_stats();
+    Taken {
+        image,
+        draws: stats.tuft_draw_calls,
+        instances: stats.tuft_instances,
+        bytes: r.terrain_tuft_bytes(),
+    }
+}
+
+/// The plain shot, and the same without tufts: most tests compare with them.
+static ON: LazyLock<Taken> = LazyLock::new(|| take(&on()));
+static OFF: LazyLock<Taken> = LazyLock::new(|| take(&without(&on())));
+
+/// Per pixel: whether the two pictures differ.
+fn differs(a: &Rgba8, b: &Rgba8) -> Vec<bool> {
+    let pairs = a.pixels.chunks_exact(4).zip(b.pixels.chunks_exact(4));
+    pairs.map(|(p, q)| p != q).collect()
+}
+
+fn count(of: &[bool]) -> usize {
+    of.iter().filter(|&&d| d).count()
+}
+
+/// The point of the ground at pixel `i` of a picture from [`view`].
+fn ground_at(dist: f32, i: usize) -> Vec3 {
+    let inv = view(dist).inverse();
+    let (x, y) = (i as u32 % SIZE, i as u32 / SIZE);
+    let ndc = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) / SIZE as f32 * 2.0 - Vec2::ONE;
+    let at = |z: f32| inv.project_point3(Vec3::new(ndc.x, -ndc.y, z));
+    let (a, b) = (at(0.0), at(1.0));
+    a + (b - a) * (-a.y / (b.y - a.y))
+}
+
+fn linear(img: &Rgba8, i: usize) -> Vec3 {
+    let p = &img.pixels[i * 4..i * 4 + 3];
+    Vec3::new(
+        srgb_to_linear(p[0]),
+        srgb_to_linear(p[1]),
+        srgb_to_linear(p[2]),
+    )
+}
+
+/// The largest channel difference between pixel `i` and a linear colour, in 1/255 of sRGB.
+fn off_by(img: &Rgba8, i: usize, want: Vec3) -> f32 {
+    let srgb = |l: f32| {
+        255.0
+            * if l <= 0.003_130_8 {
+                12.92 * l
+            } else {
+                1.055 * l.powf(1.0 / 2.4) - 0.055
+            }
+    };
+    (0..3)
+        .map(|c| (srgb(want[c]) - f32::from(img.pixels[i * 4 + c])).abs())
+        .fold(0.0, f32::max)
+}
+
+#[test]
+fn tufts_off_is_bit_identical() {
+    let off = &*OFF;
+    assert_eq!((off.draws, off.instances, off.bytes), (0, 0, 0));
+    let with = &*ON;
+    assert!(with.draws > 0 && with.instances > 100);
+    assert!(with.bytes > 2_796_192, "the atlas and the instances");
+    assert!(take(&without(&on())).image.pixels == off.image.pixels);
+    // Without the splat there is no weight mask, and so no tuft.
+    let bare = Shot {
+        splat: false,
+        ..on()
+    };
+    let plain = take(&bare);
+    assert_eq!((plain.draws, plain.bytes), (0, 0));
+    assert!(plain.image.pixels == take(&without(&bare)).image.pixels);
+}
+
+#[test]
+fn every_ground_but_mud_shows_its_tufts() {
+    // The stone clusters are few and a hand wide: all the density there is, so that some are in view.
+    let mut look = TerrainLooks::embedded().tufts().unwrap().clone();
+    look.per_m2 = 4.0;
+    look.density.stones_on_stone = 1.0;
+    let shot = Shot {
+        look: Some(look),
+        ..on()
+    };
+    let changed = differs(&take(&shot).image, &take(&without(&shot)).image);
+    let shown = |on: &dyn Fn(Vec3) -> bool| {
+        let here = |i: &usize| changed[*i] && on(ground_at(NEAR_M, *i));
+        (0..changed.len()).filter(here).count()
+    };
+    let green = shown(&|p| p.x < 31.0 && (21.5..24.5).contains(&p.z));
+    let dry = shown(&|p| p.x > 33.0 && (21.5..24.5).contains(&p.z));
+    let stone = shown(&|p| p.z > 25.5);
+    println!("tuft pixels: {green} on green, {dry} on dry, {stone} on stone");
+    assert!(
+        green > 1000 && dry > 1000 && stone > 60,
+        "{green} {dry} {stone}"
+    );
+    // Away from the edge, which a tuft may lean over.
+    assert_eq!(shown(&|p| p.z < 20.0), 0, "on mud");
+}
+
+#[test]
+fn tufts_goldens_match_on_the_software_adapter() {
+    if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
+        println!("the goldens belong to the software adapter: skipped on hardware");
+        return;
+    }
+    for msaa in [1, 4] {
+        let got = take(&Shot { msaa, ..on() }).image;
+        let path = crate_dir().join(format!("tests/golden/tufts_msaa{msaa}_256.png"));
+        if std::env::var_os("SF_UPDATE_GOLDEN").is_some() {
+            write_png(&path, &got).expect("save golden");
+            continue;
+        }
+        let want = read_png(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let diff = compare(&got, &want, TOLERANCE.channel).expect("size match");
+        assert!(
+            diff.within(TOLERANCE),
+            "msaa {msaa}: max channel {}, ratio {:.4}",
+            diff.max_channel,
+            diff.ratio()
+        );
+    }
+}
+
+#[test]
+fn no_tuft_is_visible_in_the_shroud() {
+    for msaa in [1, 4] {
+        let shot = Shot {
+            fog: Some((false, false)),
+            msaa,
+            ..on()
+        };
+        let with = take(&shot);
+        assert!(with.instances > 100);
+        let off = take(&without(&shot));
+        let n = count(&differs(&with.image, &off.image));
+        assert_eq!(n, 0, "msaa {msaa}: pixels with a tuft in the shroud");
+    }
+}
+
+#[test]
+fn fogged_tufts_are_dimmed_like_the_ground() {
+    let seen = &ON.image;
+    let bare = &OFF.image;
+    let fogged = take(&Shot {
+        fog: Some((true, false)),
+        ..on()
+    })
+    .image;
+    let mut worst = 0.0f32;
+    for (i, _) in differs(seen, bare).iter().enumerate().filter(|d| *d.1) {
+        let want = linear(seen, i).lerp(Vec3::from_array(FOG.tint), FOG.dim);
+        worst = worst.max(off_by(&fogged, i, want));
+    }
+    assert!(worst <= 2.0, "{worst}/255 from the fog's own mix");
+}
+
+#[test]
+fn a_tuft_on_an_island_is_as_clear_as_the_ground() {
+    let shot = Shot { unit: true, ..on() };
+    let clear = take(&shot).image;
+    let tufted = differs(&clear, &take(&without(&shot)).image);
+    let hazed = take(&Shot { haze: true, ..shot }).image;
+    let changed = differs(&clear, &hazed);
+    let half = unit_shadow().shape;
+    let (mut tufts, mut outside) = (0, 0);
+    for i in 0..changed.len() {
+        let p = ground_at(NEAR_M, i);
+        // A quarter further out than the pixel is: well inside the flat part of the island.
+        let at = [(p.x - FOCUS.x) * 1.25, (p.z - FOCUS.z) * 1.25];
+        let look = HazeLook::embedded();
+        if sf_render::haze_mask::island_value(&look, [half[0], half[1]], at) >= 1.0 {
+            assert!(!changed[i], "hazed on the island at {p}");
+            tufts += usize::from(tufted[i]);
+        } else {
+            outside += usize::from(changed[i]);
+        }
+    }
+    assert!(tufts > 300, "{tufts} tuft pixels on the island");
+    assert!(outside > 10_000, "{outside} hazed pixels round it");
+}
+
+#[test]
+fn a_tuft_outside_an_island_is_hazed_like_the_ground() {
+    let clear = &ON.image;
+    let tufted = differs(clear, &OFF.image);
+    let hazed = take(&Shot { haze: true, ..on() }).image;
+    let look = HazeLook::embedded();
+    let colours = LightLook::embedded().preset("day").unwrap().haze;
+    let sun = haze::sun_horizontal(Lighting::default().direction);
+    let eye = sf_render::surface::eye_from_view_proj(view(NEAR_M));
+    let (mut worst, mut least) = (0.0f32, 1.0f32);
+    for (i, _) in tufted.iter().enumerate().filter(|t| *t.1) {
+        let p = ground_at(NEAR_M, i);
+        let amount = haze::amount(&look, p.distance(eye), NEAR_M * 0.5, 0.0);
+        let along = (Vec2::new(p.x, p.z) - Vec2::new(eye.x, eye.z)).normalize();
+        let colour = haze::colour(&look, &colours, along, sun, amount);
+        let want = haze::blend(linear(clear, i), colour, amount);
+        worst = worst.max(off_by(&hazed, i, want));
+        least = least.min(amount);
+    }
+    // A blade is up to 0.6 m above the ground behind it, so a little nearer.
+    assert!(worst <= 4.0, "{worst}/255 from the ground's haze");
+    assert!(least > 0.1, "the haze must show: {least}");
+}
+
+/// Inside `rect` (1 m from its edges, for the blades that lean over them) `cleared` is the picture
+/// without tufts, and elsewhere it has them still.
+fn assert_cleared([x0, z0, x1, z1]: Rect, cleared: &Rgba8, off: &Rgba8, all: &Rgba8) {
+    let (left, before) = (differs(cleared, off), differs(all, off));
+    let (mut gone, mut kept) = (0, 0);
+    for i in 0..left.len() {
+        let p = ground_at(NEAR_M, i);
+        let inside = |m: f32| {
+            (x0 as f32 + m..=x1 as f32 - m).contains(&p.x)
+                && (z0 as f32 + m..=z1 as f32 - m).contains(&p.z)
+        };
+        if inside(1.0) {
+            assert!(!left[i], "a tuft at {p}");
+            gone += usize::from(before[i]);
+        } else if !inside(-1.0) {
+            assert_eq!(left[i], before[i], "only the rectangle changes: {p}");
+            kept += usize::from(left[i]);
+        }
+    }
+    assert!(gone > 150 && kept > 200, "{gone} gone, {kept} kept");
+}
+
+#[test]
+fn worn_ground_shows_no_tufts() {
+    let whole = Shot {
+        wear: Some(WHOLE),
+        ..on()
+    };
+    let worn = take(&whole);
+    assert!(worn.instances > 100, "drawn, but as points");
+    assert!(worn.image.pixels == take(&without(&whole)).image.pixels);
+    // A worn rectangle clears its own tufts, not those at the same place with x and z swapped.
+    let rect = [31, 22, 35, 26];
+    let some = Shot {
+        wear: Some(rect),
+        ..on()
+    };
+    let (with, bare) = (take(&some).image, take(&without(&some)).image);
+    let (all, off) = (&ON.image, &OFF.image);
+    // The wear changes the ground too, so compare each with its own ground.
+    let (left, before) = (differs(&with, &bare), differs(all, off));
+    let (mut gone, mut kept) = (0, 0);
+    for i in 0..left.len() {
+        let p = ground_at(NEAR_M, i);
+        if (32.0..34.0).contains(&p.x) && (23.0..25.0).contains(&p.z) {
+            assert!(!left[i], "a tuft on worn ground at {p}");
+            gone += usize::from(before[i]);
+        } else {
+            kept += usize::from(left[i]);
+        }
+    }
+    assert!(gone > 150 && kept > 200, "{gone} gone, {kept} kept");
+}
+
+#[test]
+fn a_blocker_clears_its_rectangle() {
+    let rect = [29, 21, 34, 26];
+    let blocked = Shot {
+        blockers: vec![TuftBlocker {
+            min: [29.0, 21.0],
+            max: [34.0, 26.0],
+        }],
+        ..on()
+    };
+    let (all, off) = (&ON.image, &OFF.image);
+    assert_cleared(rect, &take(&blocked).image, off, all);
+}
+
+#[test]
+fn past_the_fade_nothing_is_drawn() {
+    let far = Shot {
+        dist: 190.0,
+        ..on()
+    };
+    let with = take(&far);
+    assert_eq!((with.draws, with.instances), (0, 0));
+    assert!(with.bytes > 0, "the tufts are there");
+    assert!(with.image.pixels == take(&without(&far)).image.pixels);
+}
+
+#[test]
+fn the_drawn_cap_holds() {
+    let mut look = TerrainLooks::embedded().tufts().unwrap().clone();
+    look.chunk_m = 8;
+    look.max_drawn = 400;
+    for dist in [20.0, 40.0, 60.0] {
+        let all = take(&Shot { dist, ..on() }).instances;
+        let capped = take(&Shot {
+            dist,
+            look: Some(look.clone()),
+            ..on()
+        });
+        let n = capped.instances;
+        assert!(
+            all > 400 && (200..=400).contains(&n),
+            "{dist} m: {n} of {all}"
+        );
+    }
+}
+
+#[test]
+fn tufts_take_the_wind() {
+    let blown = |time_s: f64| {
+        take(&Shot {
+            wind: WindFrame::new(&FoliageLook::embedded(), time_s, 0.0),
+            ..on()
+        })
+        .image
+    };
+    let calm = &ON.image;
+    assert!(calm.pixels == take(&on()).image.pixels);
+    let (a, b) = (blown(0.4), blown(1.3));
+    assert!(count(&differs(&a, &b)) > 1000);
+    assert!(count(&differs(&a, calm)) > 1000);
+}

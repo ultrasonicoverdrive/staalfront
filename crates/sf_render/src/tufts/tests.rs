@@ -164,7 +164,13 @@ fn the_same_map_gives_the_same_tufts() {
     other.seed += 1;
     assert_ne!(a.instances(), scatter(&map, &mask, &other).instances());
     let got = (a.instances().len(), fnv(&a));
-    assert_eq!(got, (51_932, 0x1c7e_9bff_4a1f_3fc8), "got ({}, {:#x})", got.0, got.1);
+    assert_eq!(
+        got,
+        (51_932, 0x1c7e_9bff_4a1f_3fc8),
+        "got ({}, {:#x})",
+        got.0,
+        got.1
+    );
 }
 
 #[test]
