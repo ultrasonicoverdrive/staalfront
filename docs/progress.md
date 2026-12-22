@@ -5481,4 +5481,4 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Found while building.** Among obstacles the first free direction changes as the unit goes, and it went to and fro for ever; it now keeps to
   the spot it chose until it is there. A body on the spot counted as an arrival of a plain move; a step back does not take that.
 * **Open.** `Order::Attack` does not step back. Found by a throwaway run over random maps and not of this WP: on 1 map of 6,000 the route search
-  never ends (the route stays `Wanted`), also for a plain `Move`.
+  never ends (the route stays `Wanted`), also for a plain `Move`: WP4.2b fixes one cause; that map was not run again.
