@@ -72,7 +72,7 @@ class CiAptInstall(unittest.TestCase):
         self.mirrors = os.path.join(self.etc, "apt-mirrors.txt")
         with open(self.mirrors, "w", encoding="utf-8", newline="\n") as f:
             f.write("http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n")
-        # Some runners have no mirror list but an EC2 mirror in the sources.
+        # Some runners have an EC2 mirror (seen in the mirror list); here in the other file.
         os.mkdir(os.path.join(self.etc, "sources.list.d"))
         self.sources = os.path.join(self.etc, "sources.list.d", "ubuntu.sources")
         with open(self.sources, "w", encoding="utf-8", newline="\n") as f:
