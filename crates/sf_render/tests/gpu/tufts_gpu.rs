@@ -767,12 +767,9 @@ fn no_tuft_covers_a_model() {
             .image,
         );
         let (mut covered, mut seen) = (0, 0);
-        for i in 0..model.len() {
-            if model[i] {
-                seen += 1;
-                covered +=
-                    usize::from(with.pixels[i * 4..i * 4 + 4] != off.pixels[i * 4..i * 4 + 4]);
-            }
+        for i in (0..model.len()).filter(|&i| model[i]) {
+            seen += 1;
+            covered += usize::from(with.pixels[i * 4..i * 4 + 4] != off.pixels[i * 4..i * 4 + 4]);
         }
         assert!(seen > 1500, "msaa {msaa}: the box: {seen} pixels");
         assert!(count(&in_grass) > 1000, "the grass is there");
