@@ -762,6 +762,7 @@ fn step_back_spot(
 
 /// Runs one tick of the current order of unit `i`, which has
 /// `Behavior::Ordered`. `m` is the unit's own motion.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     e: &mut Entities,
     i: usize,
