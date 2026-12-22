@@ -1320,7 +1320,10 @@ impl Renderer {
                 .flags
                 .sample_count_supported(samples)
         };
-        MSAA_SAMPLES.contains(&samples) && ok(HDR_FORMAT) && ok(DEPTH_FORMAT)
+        MSAA_SAMPLES.contains(&samples)
+            && ok(HDR_FORMAT)
+            && ok(DEPTH_FORMAT)
+            && ok(crate::haze_mask::MASK_FORMAT)
     }
 
     /// Draw the scene pass with `samples` samples a pixel (1 = off, 4), resolved into the HDR target

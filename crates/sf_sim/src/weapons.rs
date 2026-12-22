@@ -829,10 +829,17 @@ impl Arsenal {
         )
     }
 
-    /// The widest radius of any kind that can be hurt: how far beyond a distance the middle of a
-    /// victim can lie while its edge is inside it.
-    pub fn widest(&self) -> Fx {
-        self.widest
+    /// Half the side of the square, middle on the shooter, in which the unit kind at table position
+    /// `def` scans for a target of its own (`targeting.rs`, `best_target`): its farthest range plus
+    /// the widest radius of any kind that can be hurt (how far beyond a distance the middle of a victim
+    /// can lie while its edge is inside it). The contact distance is not part of it (`docs/rules/weapons.md`).
+    pub(crate) fn scan_reach(&self, def: u32) -> Fx {
+        let farthest = self
+            .weapons_of(def)
+            .map(|w| w.range)
+            .max()
+            .unwrap_or(Fx::ZERO);
+        farthest + self.widest
     }
 
     /// The weapon of the unit kind at table position `def` that does the most against the unit
@@ -1456,6 +1463,37 @@ pub(crate) fn body_radius_of_def(units: &UnitTable, def: u32) -> Fx {
     } else {
         Fx::ZERO
     }
+}
+
+/// Every pair (shooter kind, target kind) whose collision bodies touch farther apart than the shooter's
+/// scan for a target of its own reaches ([`Arsenal::scan_reach`]): such a shooter could stand touching the
+/// target, in reach by the contact rule ([`reach_to`]), and never pick it on its own. Pairs where no weapon
+/// of the shooter hurts the target (zero percent) are left out. Ascending by table position; empty means
+/// the scan covers the contact distance for every pair. Pure: for a test over the shipped tables.
+pub fn scan_shortfalls(
+    table: WeaponTable,
+    units: &UnitTable,
+) -> Result<Vec<(Kind, Kind)>, WeaponsError> {
+    let arsenal = Arsenal::new(table, units)?;
+    let mut out = Vec::new();
+    for a in 0..units.len() as u32 {
+        if !arsenal.is_armed(a) {
+            continue;
+        }
+        let scan = arsenal.scan_reach(a);
+        for t in 0..units.len() as u32 {
+            if units.at(t as usize).hp == 0
+                || !arsenal.weapons_of(a).any(|w| arsenal.percent(w, t) > 0)
+            {
+                continue;
+            }
+            let contact = body_radius_of_def(units, a) + body_radius_of_def(units, t);
+            if contact > scan {
+                out.push((units.at(a as usize).kind, units.at(t as usize).kind));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The distance, middle to middle, at which the collision bodies of entities `i` and `j` touch

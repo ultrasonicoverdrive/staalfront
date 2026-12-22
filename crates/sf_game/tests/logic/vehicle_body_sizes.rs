@@ -452,3 +452,16 @@ fn a_satchel_charge_reaches_a_heavy_tank_and_a_harvester() {
         "the satchel reaches the harvester it touches"
     );
 }
+
+/// WP0.109 (final review B2): a unit scans for a target of its own within its farthest range plus the widest
+/// radius of any kind (`sf_sim` `Arsenal::scan_reach`); the contact distance of the contact rule is not in it
+/// (`docs/rules/weapons.md`). Over every shipped shooter and target kind (where a weapon hurts it), the scan
+/// covers the contact distance, so no unit can stand touching a target it would hit and never pick it.
+#[test]
+fn the_target_scan_covers_the_contact_distance_for_every_shipped_pair() {
+    let defs = defs();
+    let units = sf_bridge::unit_table(&defs).expect("the unit table");
+    let weapons = sf_bridge::weapon_table(&defs).expect("the weapon table");
+    let short = sf_sim::scan_shortfalls(weapons, &units).expect("the shipped arsenal");
+    assert!(short.is_empty(), "scan shorter than contact: {short:?}");
+}
