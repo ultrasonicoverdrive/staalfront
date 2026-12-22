@@ -550,3 +550,414 @@ fn planning_twice_gives_the_same_route() {
     let b = p.plan(FOOT, mid(1, 1), mid(37, 40));
     assert_eq!(a, b);
 }
+
+// ---- WP4.2b: a leg over a border is cut at its last entry ----
+
+/// A map of 20 by 12 cells. Sector A holds columns 0 to 15, sector B columns 16
+/// to 19 (the sector side is 16). Column 17 is rock for rows 0 to 9, so the
+/// cells of column 16 for rows 0 to 8 form a pocket on B's side of the border
+/// that only opens to A. The goal at (18, 10) lies in B behind it, reached
+/// through the opening on the last two rows. Rock on row 4 at columns 14 and 15
+/// and at (16, 9) shuts the pocket off from the row below and makes the run of
+/// border cells on rows 0 to 3 a shortcut the portal graph prices high.
+fn pocket_rows() -> Vec<String> {
+    let mut rows = vec![vec![b'.'; 20]; 12];
+    for row in rows.iter_mut().take(10) {
+        row[17] = b'#';
+    }
+    rows[4][14] = b'#';
+    rows[4][15] = b'#';
+    rows[9][16] = b'#';
+    rows.into_iter()
+        .map(|r| String::from_utf8(r).unwrap())
+        .collect()
+}
+
+/// Runs one fresh job (a unit at `from`, goal `to`) with `slice` nodes a call;
+/// returns the route and the progress the job ended with.
+fn run_job(t: &Terrain, from: (u32, u32), to: (u32, u32), slice: u32) -> (Route, Progress) {
+    let p = pathing_for(t);
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    let mut work = Work::new(g.sectors.count());
+    let mut route = Route::IDLE;
+    route.state = RouteState::Wanted;
+    route.want = g.grid.index(to.0, to.1);
+    route.ticket = 1;
+    let mut job = Job::new(0, 1, 0, Mode::Fresh, 0, mid(from.0, from.1), &route);
+    for _ in 0..10_000 {
+        let mut rem = slice;
+        match job.run(g, &mut work, &mut route, &mut rem, 0) {
+            Progress::Yield => {}
+            other => return (route, other),
+        }
+    }
+    panic!("the job never ended");
+}
+
+fn pocket_terrain() -> Terrain {
+    let rows = pocket_rows();
+    let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+    terrain(&refs)
+}
+
+#[test]
+fn a_shortcut_through_a_dead_end_pocket_does_not_stall_the_route() {
+    let t = pocket_terrain();
+    let (route, progress) = run_job(&t, (15, 3), (18, 10), u32::MAX);
+    assert_eq!(progress, Progress::Done, "the job asked for a replan");
+    assert!(route.ring_len() > 0 && !route.unreachable);
+    let p = pathing_for(&t);
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    assert!(route.complete, "the route is not complete");
+    assert_eq!(route.ring_back(), Some(g.grid.index(18, 10)));
+}
+
+/// What driving routes to their end showed.
+#[derive(Default, Debug)]
+struct Sweep {
+    tried: u32,
+    /// Jobs that asked for a replan.
+    replans: u32,
+    /// Jobs that ended with the frontier across a border whose portals are still
+    /// on the path: the ring filled up in a dip into the far sector.
+    dips: u32,
+    /// Routes that did not end within `DRIVE_JOBS` jobs.
+    endless: u32,
+}
+
+const DRIVE_JOBS: u32 = 60;
+
+/// Serves the route from `from` to `to` as `Pathing` does, the unit walking the
+/// ring down to the refill mark between two jobs; a replan starts afresh from
+/// the cell the unit is in.
+fn drive(p: &Pathing, from: (u32, u32), to: (u32, u32), cautious: bool, seen: &mut Sweep) {
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    let mut work = Work::new(g.sectors.count());
+    let mut route = Route::IDLE;
+    route.state = RouteState::Wanted;
+    route.want = g.grid.index(to.0, to.1);
+    route.ticket = 1;
+    route.cautious = cautious;
+    let mut at = from;
+    let mut mode = Mode::Fresh;
+    seen.tried += 1;
+    for _ in 0..DRIVE_JOBS {
+        let mut job = Job::new(0, 1, 0, mode, 0, mid(at.0, at.1), &route);
+        let mut rem = u32::MAX;
+        match job.run(g, &mut work, &mut route, &mut rem, 0) {
+            Progress::Done => {}
+            Progress::Replan => {
+                seen.replans += 1;
+                route.clear_plan();
+                route.state = RouteState::Wanted;
+                mode = Mode::Fresh;
+                continue;
+            }
+            other => panic!("a whole budget and no overlay, yet {other:?}"),
+        }
+        if route.complete {
+            assert_eq!(route.ring_back().unwrap_or(route.goal), route.goal);
+            return;
+        }
+        seen.dips += u32::from(in_a_dip(g, &route));
+        while route.ring_len() > route::REFILL_AT {
+            at = g.grid.xy(route.ring_pop_front().unwrap());
+        }
+        mode = if route.truncated && route.abs_len() == 0 {
+            Mode::Continue
+        } else {
+            Mode::Refill
+        };
+    }
+    seen.endless += 1;
+}
+
+/// The frontier lies in the sector of the second portal of the path, with the
+/// first, on the other side of the border, not passed.
+fn in_a_dip(g: &ClassGraph, route: &Route) -> bool {
+    let (x, y) = g.grid.xy(route.frontier);
+    let here = g.sectors.of_cell(x, y);
+    match (route.abs_get(0), route.abs_get(1)) {
+        (Some(n), Some(m)) => graph::node_sector(n) != here && graph::node_sector(m) == here,
+        _ => false,
+    }
+}
+
+/// Drives routes on random maps with a rocky seam at the sector border.
+fn border_sweep(maps: u32) -> Sweep {
+    let mut s: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = move |n: u32| {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s % u64::from(n)) as u32
+    };
+    let mut seen = Sweep::default();
+    for _ in 0..maps {
+        let mut rows = vec![vec![b'.'; 36]; 20];
+        for row in rows.iter_mut() {
+            for (x, c) in row.iter_mut().enumerate() {
+                // A wall one cell into sector B with a few gaps, rocky cells
+                // around it: pockets on B's side of the border.
+                let odds = match x {
+                    17 => 80,
+                    13..=16 | 18 => 30,
+                    _ => 5,
+                };
+                if next(100) < odds {
+                    *c = b'#';
+                }
+            }
+        }
+        let rows: Vec<String> = rows
+            .into_iter()
+            .map(|r| String::from_utf8(r).unwrap())
+            .collect();
+        let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+        let p = pathing_for(&terrain(&refs));
+        for _ in 0..25 {
+            let (fx, fy) = (8 + next(8), next(20));
+            let (tx, ty) = (16 + next(20), next(20));
+            let open = |x: u32, y: u32| rows[y as usize].as_bytes()[x as usize] == b'.';
+            if !open(fx, fy) || !open(tx, ty) {
+                continue;
+            }
+            drive(&p, (fx, fy), (tx, ty), false, &mut seen);
+            drive(&p, (fx, fy), (tx, ty), true, &mut seen);
+        }
+    }
+    seen
+}
+
+#[test]
+fn no_job_asks_for_a_replan_on_random_border_maps() {
+    let seen = border_sweep(40);
+    assert!(seen.tried > 800, "{seen:?}");
+    assert_eq!((seen.replans, seen.endless), (0, 0), "{seen:?}");
+}
+
+/// Drives routes on random maps with a long pocket: three columns of sector B
+/// beside a block of rock in A, open to A above and below the block and walled
+/// off from the rest of B, with `odds` percent of loose rock. The way through
+/// the pocket is long enough to fill the ring in it.
+fn long_pocket_sweep(maps: u32, odds: u32, cautious: bool) -> Sweep {
+    let mut s: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = move |n: u32| {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s % u64::from(n)) as u32
+    };
+    let mut seen = Sweep::default();
+    for _ in 0..maps {
+        let block = (13 - next(8), 4, 9 + next(3));
+        let rows: Vec<String> = (0..16_u32)
+            .map(|y| {
+                (0..24_u32)
+                    .map(|x| {
+                        let wall = (x == 19 && y <= 13) || ((16..19).contains(&x) && y == 13);
+                        let rock = (block.0..16).contains(&x) && (block.1..=block.2).contains(&y);
+                        if wall || rock || next(100) < odds {
+                            '#'
+                        } else {
+                            '.'
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+        let p = pathing_for(&terrain(&refs));
+        for _ in 0..4 {
+            let (from, to) = ((8 + next(8), next(4)), (20 + next(4), 14 + next(2)));
+            let open = |(x, y): (u32, u32)| rows[y as usize].as_bytes()[x as usize] == b'.';
+            if open(from) && open(to) {
+                drive(&p, from, to, cautious, &mut seen);
+            }
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_ring_that_fills_in_a_long_pocket_asks_for_no_replan() {
+    for (odds, cautious) in [(0, true), (10, true), (20, false)] {
+        let seen = long_pocket_sweep(400, odds, cautious);
+        assert!(seen.dips > 0, "{odds} {cautious} {seen:?}");
+        assert_eq!((seen.replans, seen.endless), (0, 0), "{seen:?}");
+    }
+}
+
+#[test]
+fn a_leg_over_a_border_is_cut_where_it_enters_the_far_sector() {
+    // Open ground over six sectors: the job stops after its three legs, each
+    // over a border, so its frontier is the cell where the third one is cut and
+    // not the portal that leg was searched to.
+    let row = ".".repeat(96);
+    let t = terrain(&[row.as_str(); 16]);
+    let (route, progress) = run_job(&t, (8, 8), (90, 8), u32::MAX);
+    assert_eq!(progress, Progress::Done);
+    assert!(!route.complete);
+    assert_eq!(route.frontier % 96, 48, "the first column of sector 3");
+    assert_eq!(route.ring_back(), Some(route.frontier));
+}
+
+#[test]
+fn a_ring_that_fills_in_a_dip_goes_on_from_there() {
+    // The pocket map, a cautious route with six waypoints on the ring that ends
+    // at (15, 3): there is room for two cells, and both lie in the pocket.
+    let t = pocket_terrain();
+    let p = pathing_for(&t);
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    let cell = |x, y| g.grid.index(x, y);
+    let portal = |sector: u32, c: u32| {
+        let slots = g.sector[sector as usize].portal;
+        graph::node(sector, slots.iter().position(|&q| q == c).unwrap())
+    };
+    let mut route = Route::IDLE;
+    route.state = RouteState::Active;
+    route.ticket = 1;
+    route.cautious = true;
+    (route.want, route.goal) = (cell(18, 10), cell(18, 10));
+    assert!(route.abs_push(portal(0, cell(15, 10))) && route.abs_push(portal(1, cell(16, 10))));
+    for x in 10..=15 {
+        assert!(route.ring_push(cell(x, 3)));
+    }
+    route.frontier = cell(15, 3);
+    let mut work = Work::new(g.sectors.count());
+    let mut refill = |route: &mut Route| {
+        let mut job = Job::new(0, 1, 0, Mode::Refill, 0, mid(10, 3), route);
+        job.run(g, &mut work, route, &mut { u32::MAX }, 0)
+    };
+    assert_eq!(refill(&mut route), Progress::Done);
+    assert_eq!(
+        route.frontier,
+        cell(16, 4),
+        "the ring is full in the pocket"
+    );
+    assert!(in_a_dip(g, &route));
+    while route.ring_len() > route::REFILL_AT {
+        route.ring_pop_front();
+    }
+    assert_eq!(refill(&mut route), Progress::Done, "no replan");
+    let ring: Vec<(u32, u32)> = (0..route.ring_len())
+        .map(|k| g.grid.xy(route.ring_get(k).unwrap()))
+        .collect();
+    assert_eq!(ring[..3], [(16, 3), (16, 4), (16, 5)], "{ring:?}");
+    while route.ring_len() > route::REFILL_AT {
+        route.ring_pop_front();
+    }
+    assert_eq!(refill(&mut route), Progress::Done);
+    assert!(route.complete);
+    assert_eq!(route.ring_back(), Some(cell(18, 10)));
+}
+
+#[test]
+fn a_leg_that_goes_on_past_its_last_entry_passes_the_portals() {
+    // Open ground: from (20, 8) in B the way to the goal never leaves B again,
+    // though both portals of the border are still on the path. (A tie between
+    // two ways of one cost can end a dip like this.)
+    let row = ".".repeat(32);
+    let t = terrain(&[row.as_str(); 16]);
+    let p = pathing_for(&t);
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    let slot = |s: usize, x: u32| {
+        let on = |&q: &u32| q != graph::NO_PORTAL && g.grid.xy(q).0 == x;
+        g.sector[s].portal.iter().position(on).unwrap()
+    };
+    let mut route = Route::IDLE;
+    route.state = RouteState::Active;
+    route.ticket = 1;
+    route.goal = g.grid.index(28, 8);
+    route.want = route.goal;
+    assert!(route.abs_push(graph::node(0, slot(0, 15))));
+    assert!(route.abs_push(graph::node(1, slot(1, 16))));
+    route.frontier = g.grid.index(20, 8);
+    assert!(route.ring_push(route.frontier) && in_a_dip(g, &route));
+    let mut work = Work::new(g.sectors.count());
+    let mut job = Job::new(0, 1, 0, Mode::Refill, 0, mid(20, 8), &route);
+    let progress = job.run(g, &mut work, &mut route, &mut { u32::MAX }, 0);
+    assert_eq!(progress, Progress::Done);
+    assert!(route.complete && route.abs_len() == 0);
+    assert_eq!(route.ring_back(), Some(route.goal));
+}
+
+#[test]
+fn the_pocket_route_comes_out_in_the_near_sector() {
+    let t = pocket_terrain();
+    let (route, progress) = run_job(&t, (15, 3), (18, 10), u32::MAX);
+    assert_eq!(progress, Progress::Done);
+    let p = pathing_for(&t);
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    // The corners of the walk: into the pocket, back into A, over to the goal.
+    // (Where the leg is cut does not show here: the last leg smooths it away.)
+    let ring: Vec<(u32, u32)> = (0..route.ring_len())
+        .map(|k| g.grid.xy(route.ring_get(k).unwrap()))
+        .collect();
+    assert_eq!(ring, [(16, 3), (16, 7), (15, 8), (15, 10), (18, 10)]);
+}
+
+#[test]
+fn the_dead_end_route_is_the_same_whatever_the_budget() {
+    let t = pocket_terrain();
+    let (whole, _) = run_job(&t, (15, 3), (18, 10), u32::MAX);
+    let (small, small_end) = run_job(&t, (15, 3), (18, 10), MIN_NODE_BUDGET);
+    let (tiny, tiny_end) = run_job(&t, (15, 3), (18, 10), 61);
+    assert_eq!(small_end, Progress::Done);
+    assert_eq!(tiny_end, Progress::Done);
+    assert_eq!(whole, small);
+    assert_eq!(whole, tiny);
+}
+
+#[test]
+fn a_move_through_the_pocket_arrives() {
+    use crate::ids::{EntityId, Kind, PlayerId};
+    use crate::orders::Order;
+    use crate::units::{UnitStats, UnitTable};
+    use crate::world::{World, WorldConfig};
+    const SOLDIER: Kind = Kind(1);
+    let units = UnitTable::new(vec![UnitStats {
+        kind: SOLDIER,
+        hp: 100,
+        movement_class: Some(FOOT),
+        speed_per_tick: Fx::from_ratio(1, 4),
+        turn_per_tick: 255,
+        size: Fx::from_ratio(4, 10),
+        footprint: None,
+        weapon_range: Fx::ZERO,
+        turret_per_tick: 0,
+    }])
+    .unwrap();
+    let mut w = World::with_terrain(WorldConfig::new(3).with_map_size(20, 12), pocket_terrain())
+        .unwrap()
+        .with_units(units)
+        .unwrap()
+        .with_movement(movement())
+        .unwrap();
+    w.schedule(
+        w.tick(),
+        PlayerId(0),
+        crate::Command::SpawnUnit {
+            kind: SOLDIER,
+            pos: mid(15, 3),
+            owner: PlayerId(0),
+        },
+    )
+    .unwrap();
+    w.step();
+    w.schedule(
+        w.tick(),
+        PlayerId(0),
+        crate::Command::Order {
+            ids: vec![EntityId::new(0, 0)],
+            order: Order::Move(mid(18, 10)),
+            queued: false,
+        },
+    )
+    .unwrap();
+    for _ in 0..200 {
+        w.step();
+    }
+    assert_eq!(w.path_stats().waiting, 0);
+    assert_eq!(w.entities.pos[0], mid(18, 10));
+}
