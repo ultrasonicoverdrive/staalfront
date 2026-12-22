@@ -199,7 +199,7 @@ the engine demo (milestone M0) demonstrably runs does phase 2 begin.
 - WP0.13 Join sync: main into `join/look-v2`, stale docs of round R1, the picker's root check. On `join/look-v2` 18-12-2026 (#265).
 - WP0.14 Playable invariants as headless tests (shipped data). Merged via `join/look-v2` (#274, joined into main with #276).
 - WP0.15 Three guards: clock and I/O patterns for `sf_sim` in the determinism script, every scenario in the CI list and `pinned.rs`, a licence line for every asset file. Planned (18-12-2026), no branch yet.
-- WP0.109 Findings of the final reviews of `join/look-v2`: tests for the split hazed draw and the scan reach, bloom level and mask format checks, rule index. PR #286 to main open (22-12-2026). Open: the dust disc on slopes (A3, needs a design) and force fire inside the minimum range (B5, owner's decision). Notes in `docs/progress.md`.
+- WP0.109 Findings of the final reviews of `join/look-v2`: tests for the split hazed draw and the scan reach, bloom level and mask format checks, rule index. PR #286 to main open (22-12-2026). Open: the dust disc on slopes (A3, needs a design). Force fire inside the minimum range (B5) is WP5.7. Notes in `docs/progress.md`.
 - WP0.114 Faster tests, in three PRs (build plan `docs/handover/2026-12-18/notes/buildplan-0.114-test-speed.md`). **A** (`wp/0.114-test-speed`): the CI test job cut in ten groups, `scripts/check_ci_groups.py`, `scripts/ci_times.py` and `pick_tests.py --budget`; no Rust. **B** (test fixtures: models loaded once, one renderer per setup) and **C** (renderer start order) follow.
 
 **Done when:** CI green on two OSes; `sf_math` bit-identical on Linux and Windows.
@@ -293,6 +293,7 @@ _Note: this replaces "≤ 1 % outside 5 cells (20 m)" by the orchestrator decisi
 - WP5.5 Destruction: free up cells, wrecks/rubble, effects.
 - WP5.6a Visual effects, part one: an effects event queue (lossless, sim thread to picture), a particle pool and one instanced pipeline, `assets/config/effects.ron` (muzzle flash, impact, explosions, smoke by damage type and weapon id), zoom behaviour (pixel clamp, fade with the icon cross-fade, fewer particles at middle zoom, a death flash kept at strategic zoom) and projectile tracers. Presentation only: `sf_sim` is not touched.
 - WP5.6b Visual effects, part two: muzzle and fx anchors in the glb loader (the flash starts at the model's muzzle node) and `sf_demo --bench --fight` (the combat scene for the M0c benchmark).
+- WP5.7 Force fire at a point or prop inside the minimum range of the first weapon: the unit steps back until it can fire (owner's decision 22-12-2026). Rule in `docs/rules/props.md`, "Step back".
 
 _Note 27-10-2026: WP5.6 ("visual effects: muzzle flash, impact, explosions, smoke (particles), scale with zoom") is split into WP5.6a and WP5.6b. Decided by the orchestrator with Tijmen's approval. Part one needs nothing from the model loader and can be built and tested on the finished combat; part two needs the loader and the benchmark scene. The M0c benchmark (below) runs after WP5.6b._
 
