@@ -56,7 +56,7 @@ impl Gizmos {
     /// An empty buffer with room for `cap` lines before it starts dropping.
     pub fn new(cap: usize) -> Self {
         Self {
-            lines: Vec::with_capacity(cap.min(4096)),
+            lines: Vec::new(),
             cap,
             dropped: 0,
         }
@@ -276,6 +276,13 @@ pub(crate) fn build_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fresh_buffer_reserves_nothing() {
+        let g = Gizmos::new(65_536);
+        assert_eq!(g.lines.capacity(), 0);
+        assert_eq!(g.cap, 65_536);
+    }
 
     #[test]
     fn the_instance_is_48_bytes() {

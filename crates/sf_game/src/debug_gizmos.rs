@@ -295,6 +295,8 @@ mod tests {
         let centre = [10.5 * METRES_PER_CELL, 10.5 * METRES_PER_CELL];
         // light_tank's size is 1.2 cells; the radius is half of that, in metres.
         let radius = 1.2 * METRES_PER_CELL * 0.5;
+        let segments = DebugLook::embedded().gizmos.circle_segments as usize;
+        assert_eq!(out.lines.len(), segments);
         for line in &out.lines {
             for p in [line.a, line.b] {
                 let dist = ((p[0] - centre[0]).powi(2) + (p[2] - centre[1]).powi(2)).sqrt();
@@ -316,11 +318,27 @@ mod tests {
         assert_eq!(out.lines.len(), 4);
         let min = [3.0 * METRES_PER_CELL, 3.0 * METRES_PER_CELL];
         let max = [5.0 * METRES_PER_CELL, 6.0 * METRES_PER_CELL];
+        let corners = [
+            [min[0], min[1]],
+            [max[0], min[1]],
+            [max[0], max[1]],
+            [min[0], max[1]],
+        ];
+        let near =
+            |p: [f32; 4], c: [f32; 2]| (p[0] - c[0]).abs() < 1e-3 && (p[2] - c[1]).abs() < 1e-3;
         for line in &out.lines {
             for p in [line.a, line.b] {
-                assert!(p[0] >= min[0] - 1e-3 && p[0] <= max[0] + 1e-3);
-                assert!(p[2] >= min[1] - 1e-3 && p[2] <= max[1] + 1e-3);
+                assert!(
+                    corners.iter().any(|&c| near(p, c)),
+                    "{p:?} is not a footprint corner"
+                );
             }
+        }
+        for c in corners {
+            assert!(
+                out.lines.iter().any(|l| near(l.a, c)) && out.lines.iter().any(|l| near(l.b, c)),
+                "corner {c:?} is missing"
+            );
         }
     }
 

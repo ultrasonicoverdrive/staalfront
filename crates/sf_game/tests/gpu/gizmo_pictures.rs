@@ -191,6 +191,10 @@ fn first_unit_focus_metres() -> [f32; 2] {
 }
 
 fn save(name: &str, img: &Rgba8) {
+    // Pictures are written only when asked for, as the plan says (`SF_SAVE_SHOTS=1`).
+    if std::env::var_os("SF_SAVE_SHOTS").is_none() {
+        return;
+    }
     let dir = assets().join("..").join("docs/screenshots/wp1.18");
     std::fs::create_dir_all(&dir).expect("screenshot directory");
     write_jpg(&dir.join(name), img);
