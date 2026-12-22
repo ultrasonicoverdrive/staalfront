@@ -1241,7 +1241,7 @@ fn instanced_scene_of(haze: Option<HazeLook>, objects: &[(&str, f32)]) -> Rgba8 
 /// fails one of the two asserts.
 #[test]
 fn a_unit_and_a_structure_of_one_mesh_in_one_frame_are_split_by_the_haze() {
-    const APART: f32 = 8.0;
+    const APART: f32 = 3.0;
     let empty = instanced_scene_of(None, &[]);
     let unit_only = instanced_scene_of(None, &[("unit", 0.0)]);
     let structure_only = instanced_scene_of(None, &[("structure", APART)]);
