@@ -7,6 +7,7 @@ use std::path::Path;
 
 use sf_data::ao_look::AoLook;
 use sf_data::bloom_look::BloomLook;
+use sf_data::debug_look::DebugLook;
 use sf_data::decal_look::DecalLook;
 use sf_data::effects::Effects;
 use sf_data::foliage_look::FoliageLook;
@@ -34,6 +35,9 @@ pub enum Target {
     Shadow,
     /// Only the `dust` block of `effects.ron` reloads.
     EffectsDust,
+    /// `debug_look.ron` (WP1.18): the gizmo lines' CPU limits and colours; read fresh every frame by
+    /// `debug_gizmos::fill`, nothing to push to the renderer here.
+    Gizmos,
     /// Handled by the existing `reload_style` path.
     Units,
     /// Handled by the existing `hud.reload_config` path.
@@ -51,7 +55,7 @@ pub enum Route {
 
 /// Every routed file directly under `assets/config/`.
 pub const ROUTES: &[(&str, Route)] = &[
-    // Reloaded look files (10)
+    // Reloaded look files (11)
     ("grade_look.ron", Route::Reload(Target::Grade)),
     ("light_look.ron", Route::Reload(Target::Light)),
     ("haze_look.ron", Route::Reload(Target::Haze)),
@@ -62,6 +66,7 @@ pub const ROUTES: &[(&str, Route)] = &[
     ("surface_look.ron", Route::Reload(Target::Surface)),
     ("foliage_look.ron", Route::Reload(Target::Foliage)),
     ("shadow_look.ron", Route::Reload(Target::Shadow)),
+    ("debug_look.ron", Route::Reload(Target::Gizmos)),
     // Other reloaded config files
     ("effects.ron", Route::Reload(Target::EffectsDust)),
     ("units.ron", Route::Reload(Target::Units)),
@@ -150,6 +155,7 @@ pub struct Looks {
     pub foliage: FoliageLook,
     pub shadow: ShadowLook,
     pub dust: Effects,
+    pub gizmos: DebugLook,
 }
 
 impl Looks {
@@ -164,6 +170,7 @@ impl Looks {
             foliage: FoliageLook::embedded(),
             shadow: ShadowLook::embedded(),
             dust: Effects::embedded(),
+            gizmos: DebugLook::embedded(),
         }
     }
 
@@ -215,6 +222,11 @@ impl Looks {
                 self.dust.dust = effects.dust.clone();
                 Ok(Change::EffectsDust(Box::new(effects)))
             }
+            Target::Gizmos => {
+                let look = DebugLook::parse(text)?;
+                self.gizmos = look;
+                Ok(Change::Gizmos(look))
+            }
             Target::Grade | Target::Light | Target::Units | Target::Ui | Target::Input => {
                 Err(format!("{target:?} is handled by its own reload path"))
             }
@@ -233,6 +245,7 @@ pub enum Change {
     Foliage(FoliageLook),
     Shadow(ShadowLook),
     EffectsDust(Box<Effects>),
+    Gizmos(DebugLook),
 }
 
 /// Applies a renderer-side [`Change`], honouring `--haze off`, `--bloom off`,
@@ -275,6 +288,8 @@ pub fn apply_to_renderer(
             renderer.set_foliage_look(*look);
         }
         Change::Shadow(_) | Change::Smoke(_) | Change::Decal(_) | Change::EffectsDust(_) => {}
+        // Read fresh from `looks.gizmos` by `debug_gizmos::fill` every frame; nothing to push here.
+        Change::Gizmos(_) => {}
     }
     Ok(())
 }
@@ -330,6 +345,7 @@ mod tests {
         let mut expected = vec![
             "ao_look.ron",
             "bloom_look.ron",
+            "debug_look.ron",
             "decal_look.ron",
             "effects.ron",
             "foliage_look.ron",
@@ -377,7 +393,7 @@ mod tests {
 
     #[test]
     fn a_refused_file_keeps_the_old_look() {
-        let cases: [(Target, String); 9] = [
+        let cases: [(Target, String); 10] = [
             (
                 Target::Haze,
                 sf_data::haze_look::EMBEDDED_HAZE_LOOK.replacen(
@@ -438,6 +454,14 @@ mod tests {
                 Target::EffectsDust,
                 sf_data::effects::EMBEDDED_EFFECTS.replacen("max_px: 320.0", "max_px: 4.0", 1),
             ),
+            (
+                Target::Gizmos,
+                sf_data::debug_look::EMBEDDED_DEBUG_LOOK.replacen(
+                    "max_lines: 16384",
+                    "max_lines: 100",
+                    1,
+                ),
+            ),
         ];
         let mut looks = Looks::embedded();
         let before_haze = looks.haze;
@@ -449,6 +473,7 @@ mod tests {
         let before_foliage = looks.foliage;
         let before_shadow = looks.shadow;
         let before_dust = looks.dust.dust.clone();
+        let before_gizmos = looks.gizmos;
 
         for (target, bad) in &cases {
             let err = looks.take(*target, bad);
@@ -464,6 +489,7 @@ mod tests {
         assert_eq!(looks.foliage, before_foliage);
         assert_eq!(looks.shadow, before_shadow);
         assert_eq!(looks.dust.dust, before_dust);
+        assert_eq!(looks.gizmos, before_gizmos);
     }
 
     #[test]
@@ -478,6 +504,7 @@ mod tests {
         let before_foliage = looks.foliage;
         let before_shadow = looks.shadow;
         let before_dust = looks.dust.dust.clone();
+        let before_gizmos = looks.gizmos;
         let text = sf_data::haze_look::EMBEDDED_HAZE_LOOK.replacen(
             "sky_amount: 0.0",
             "sky_amount: 0.5",
@@ -495,6 +522,31 @@ mod tests {
         assert_eq!(looks.foliage, before_foliage);
         assert_eq!(looks.shadow, before_shadow);
         assert_eq!(looks.dust.dust, before_dust);
+        assert_eq!(looks.gizmos, before_gizmos);
+    }
+
+    #[test]
+    fn a_good_gizmos_file_replaces_only_its_own_look() {
+        let mut looks = Looks::embedded();
+        let before_haze = looks.haze;
+        let before_shadow = looks.shadow;
+        let text = sf_data::debug_look::EMBEDDED_DEBUG_LOOK.replacen(
+            "max_lines: 16384",
+            "max_lines: 20000",
+            1,
+        );
+        let res = looks.take(Target::Gizmos, &text);
+        assert!(
+            res.is_ok(),
+            "an edited debug_look.ron within range should parse"
+        );
+        assert_eq!(looks.gizmos.gizmos.max_lines, 20000);
+        assert_eq!(looks.haze, before_haze);
+        assert_eq!(looks.shadow, before_shadow);
+        match res.unwrap() {
+            Change::Gizmos(look) => assert_eq!(look.gizmos.max_lines, 20000),
+            _ => panic!("expected Change::Gizmos"),
+        }
     }
 
     #[test]

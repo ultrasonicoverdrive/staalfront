@@ -5332,6 +5332,80 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   goldens (`terrain_splat_close_320.png`, `terrain_splat_far_320.png`). All 13 mutations (M1-M13) plus border-grouping
   regression killed.
 
+### WP1.18 note: debug gizmo lines (`wp/1.18-gizmos`)
+
+* **What.** Six F1 panel toggles ("Debug lines"), all off by default: weapon range and body radius
+  circles on units, footprint outlines on structures, an approximate outline per haze island, the sun
+  shadow's fitted box plus the camera footprint it was fitted to, and terrain chunk boxes coloured by
+  level or culled. `sf_render::gizmo::Gizmos` is the CPU line buffer (`GizmoLine`, 48 bytes: two
+  endpoints and a straight-alpha linear colour); `sf_game::debug_gizmos::fill` reads the current
+  snapshot, the renderer's last frame (`Renderer::sun_light_frame`, `Renderer::terrain_chunk_boxes`,
+  `Renderer::ground_range`, `Instancer::shadow_instances`) and `debug_look.ron`, and the runner clears,
+  fills and hands the buffer to the new `Renderer::set_gizmos` right before `hud.draw`, sending one
+  empty list when the last toggle turns off so the picture goes back to bit-identical. Drawn last in
+  the scene pass through a new `DrawGroup::Gizmos` (one line-list pipeline, one 2-index buffer, so the
+  renderer's single `draw_indexed` call-site test still holds): straight alpha into the HDR target, the
+  haze mask left untouched, depth tested (`LessEqual`) but never written, no pipeline depth bias (not
+  allowed on line topologies) so the shader pulls clip depth by `depth_pull` and the game lifts every
+  line `lift_m` world metres, both from the new `debug_look.ron` (hot-reloaded, `Target::Gizmos`,
+  shared with 1.19's planned `timing` block). Rules: `docs/rules/debug_gizmos.md`.
+* **Known gap, written down on purpose.** The haze island outline is the contact shadow's own rotated
+  rectangle, not the softened superellipse `haze_island.wgsl` actually draws a little outside it:
+  enough to see which unit an island belongs to, not pixel-exact. Culled terrain tiles only appear once
+  the frustum has tested them this session (no frozen culling camera yet).
+* **GPU test fix during review.** The first draft of `gizmo_gpu.rs` held two `Renderer::headless`
+  instances alive on one thread inside several tests, which stalls GPU test adapters; rewritten to one
+  `Renderer` per test, rendering the gizmo-off picture before `set_gizmos` adds the line. The haze-mask
+  test was strengthened from "far rows are untouched" (which cannot tell a mask write from none, since
+  a wrongly-drawn mask value only ever changes the line's own pixels) to a quantitative check: the CPU
+  copy of the haze blend formula at the line's own world point must match the rendered pixel within
+  2/255, catching a mask genuinely marked as a clear island there. A one-pixel line also lands a row off
+  on some adapters (R1 of the build plan); every single-row presence check now tolerates `row - 1..=row
+  + 1`, not only the "untouched far away" checks.
+* **Pictures.** Four JPGs in `docs/screenshots/wp1.18/` (`ranges_footprints.jpg`, `haze_islands.jpg`,
+  `sun_fit.jpg`, `line_1x_4x.jpg`), written by an ignored `sf_game` test on the software adapter. No
+  image crate is a workspace dependency, so the writer carries its own small baseline JPEG encoder
+  (4:4:4, the standard Annex K quantisation and Huffman tables, quality scaled up from the textbook
+  quality-50 tables): a one-pixel debug line is exactly the high-frequency detail the unscaled tables
+  blur away almost entirely.
+* **Mutations.** All 8 from the build plan killed their named test, one at a time, each restored before
+  the next: the gizmo pipeline missing from `set_msaa`'s rebuild (a sample-count mismatch panic),
+  `Always` depth compare, the mask target actually written to (needed both the pipeline's target state
+  and a shader that outputs a second location, since an unwritten declared target is zero either way
+  and the baseline "static clear" blend constant is already zero — a same-value mutation the first
+  attempt missed until the test was made quantitative), drawing with an empty buffer, a ground circle's
+  height read at the centre only, a weapon-range radius without the cell-size conversion, `active`
+  ignoring `--shots`, and a toggle defaulting to on.
+
+### WP1.18 fix round: review findings
+
+* **Hot-reload `max_lines` at once.** `Change::Gizmos` previously did nothing in the runner (correct
+  for every other field, since `fill` reads `debug_look.ron`'s colours and `lift_m`/`depth_pull` fresh
+  every frame anyway), but the CPU buffer's capacity (`Gizmos::cap`) is set once at start-up and was
+  never updated on a reload. Added a dedicated match arm that sets it at once, plus a positive reload
+  test (`a_good_gizmos_file_replaces_only_its_own_look`) pinning that an edited `debug_look.ron`
+  replaces `looks.gizmos` (including `max_lines`) without touching any other look.
+* **`a_line_leaves_the_haze_mask_alone` was not exercising what it claimed.** It checked only that rows
+  away from the line were untouched, which cannot tell a mask write from none (such a write only ever
+  changes the line's own pixels). Strengthened it: render a gizmo-free picture first, find the line's
+  actual pixel against it (within the row's R1 tolerance, since a one-pixel line can land a row off),
+  and compare the CPU copy of the haze blend formula there. Re-ran the "mask written" mutation against
+  the stronger test: still fails it correctly.
+* **JPEG `DQT` segment was in the wrong scan order.** The quantisation tables must be written in
+  zigzag order (how a decoder reads them against the zigzag-ordered coefficients), not the natural
+  row-major order the textbook tables are usually printed in; fixed, and all 4 pictures regenerated.
+* **`haze_islands.jpg` showed no island outlines.** The camera focused the map's exact centre, which
+  can land on empty ground between the two bases; reframed on an actual unit with a contact shadow
+  (found from the snapshot, `scene()` being deterministic), close enough that the outline is clearly
+  visible.
+* Small accuracy fixes: `docs/rules/debug_gizmos.md`'s `cells_to_metres` path
+  (`sf_math::render_bridge`, not `sf_data::`) and a note that the sun-fit footprint uses the ground
+  range's high point; the terrain-tiles hover text; `the_six_gizmo_checkboxes_are_in_the_view_section`
+  now asserts the six labels after the "Debug lines" header, not merely present anywhere in the panel;
+  `architecture.md`'s look-file count; an `assets/LICENSES.md` row for the 4 JPGs;
+  `gizmo.rs`'s `clip_box` doc comment (WebGPU's `0.0..=1.0` clip depth, not `-1..=1`), a degenerate-`w`
+  guard, and dropping the unused override constant from the fragment stage's compilation options.
+
 ### WP0.109 note: findings of the final reviews (22-12-2026, `wp/0.109-final-review-fixes`)
 
 * **What.** The should and nit findings of the three final reviews (A render, B simulation, C docs and UI) of `join/look-v2`,

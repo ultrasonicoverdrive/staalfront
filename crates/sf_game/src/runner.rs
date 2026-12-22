@@ -502,6 +502,12 @@ pub struct Runner {
     grade: crate::grade_state::GradeState,
     reload_looks: crate::look_reload::Looks,
     pending_looks: Vec<(crate::look_reload::Target, std::path::PathBuf)>,
+    /// The frame's debug gizmo lines (WP1.18, `docs/rules/debug_gizmos.md`): cleared and refilled
+    /// every frame the panel's toggles ask for them.
+    gizmos: sf_render::gizmo::Gizmos,
+    /// Whether the gizmos were filled last frame, so the frame every toggle turns off still sends an
+    /// empty list once (`Renderer::set_gizmos`, so the picture goes back to bit-identical).
+    gizmos_were_active: bool,
     /// The light in force and its file (WP11.11b); presentation only.
     light: crate::light_state::LightState,
     /// The sun shadow map is on (WP11.11c): `--shadows`, switched by the F1 panel.
@@ -799,6 +805,7 @@ impl Runner {
         });
         let assets_root = sf_engine::AssetRoot::resolve().root().to_path_buf();
         let reload_looks = crate::look_reload::Looks::embedded();
+        let gizmos = sf_render::gizmo::Gizmos::new(reload_looks.gizmos.gizmos.max_lines as usize);
         let decals = Self::make_decals(&reload_looks.decal, &options, &assets_root);
         let (smoke, smoke_note) = Self::make_smoke(&reload_looks.smoke, &options, &assets_root);
         let mut hud = Hud::new(&assets_root);
@@ -860,6 +867,8 @@ impl Runner {
             grade: look.0,
             reload_looks,
             pending_looks: Vec::new(),
+            gizmos,
+            gizmos_were_active: false,
             light: look.1,
             sun_shadows: options.shadows,
             msaa: options.msaa,
@@ -1290,6 +1299,8 @@ impl Runner {
             gpu_passes: _,
             reload_looks: _,
             pending_looks: _,
+            gizmos: _,
+            gizmos_were_active: _,
         } = fresh;
         // A new match started in-process (restart, load, a menu) brings the light of its own mission
         // file, as `start_look` gave the fresh runner (sweep fix of WP11.11b); the file watch stays.
@@ -2847,6 +2858,12 @@ impl Runner {
                         self.instancer.set_shadow_look(look);
                         println!("look reloaded: {}", path.display());
                     }
+                    Ok(Change::Gizmos(look)) => {
+                        // The CPU buffer's capacity follows the reloaded `max_lines` at once, not
+                        // only on the next frame it happens to clear and refill at the new size.
+                        self.gizmos.cap = look.gizmos.max_lines as usize;
+                        println!("look reloaded: {}", path.display());
+                    }
                     Ok(change) => {
                         if let Some(renderer) = &mut self.renderer
                             && let Err(e) = crate::look_reload::apply_to_renderer(
@@ -4284,6 +4301,38 @@ impl App for Runner {
                 if let Some((_, times)) = renderer.take_gpu_pass_times().pop() {
                     self.gpu_passes = Some(times);
                 }
+            }
+            // Debug gizmo lines (WP1.18, `docs/rules/debug_gizmos.md`): cleared and refilled every
+            // frame a toggle is on, handed to the renderer last so the HUD draws over them; an empty
+            // list is sent once when the last toggle turns off, so the picture goes back to the one
+            // from before this package, bit for bit.
+            let gizmo_toggles = self.debug.state.gizmos;
+            let gizmos_active = crate::debug_gizmos::active(
+                &gizmo_toggles,
+                self.shots.is_some(),
+                self.bench.is_some(),
+            );
+            let depth_pull = self.reload_looks.gizmos.gizmos.depth_pull;
+            if gizmos_active {
+                self.gizmos.clear();
+                crate::debug_gizmos::fill(
+                    &mut self.gizmos,
+                    &gizmo_toggles,
+                    &self.reload_looks.gizmos,
+                    &self.snap,
+                    alpha,
+                    &self.map,
+                    self.camera.view_proj(),
+                    renderer.ground_range(),
+                    self.instancer.shadow_instances(),
+                    renderer.sun_light_frame(),
+                    &renderer.terrain_chunk_boxes(),
+                );
+                renderer.set_gizmos(&self.gizmos.lines, depth_pull);
+                self.gizmos_were_active = true;
+            } else if self.gizmos_were_active {
+                renderer.set_gizmos(&[], depth_pull);
+                self.gizmos_were_active = false;
             }
             let drawing = Instant::now();
             let drawn = self.hud.draw(renderer);

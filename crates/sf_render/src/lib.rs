@@ -59,6 +59,7 @@ pub mod fog;
 pub mod foliage;
 pub mod frustum;
 pub mod gear;
+pub mod gizmo;
 pub mod glb;
 pub mod gpu;
 pub mod gpu_timer;
