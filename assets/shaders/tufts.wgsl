@@ -248,8 +248,10 @@ fn seen_at(world: vec3<f32>) -> vec2<f32> {
 }
 
 // The colour of a tuft: pulled to the mean of the ground it stands on, lit as level ground, dimmed where
-// it is explored but not visible.
-fn tuft_colour(in: VertexOut, texel: vec3<f32>, visible: f32) -> vec3<f32> {
+// it is explored but not visible, and going to the shroud's colour with the ground under it. (Taking the
+// alpha down instead, as a decal does, would leave bright specks along the edge of the shroud: the ground
+// is mixed already.)
+fn tuft_colour(in: VertexOut, texel: vec3<f32>, seen: vec2<f32>) -> vec3<f32> {
     let pull = max(tuft.look.y, in.fade);
     let albedo = mix(texel, params.splat_far_mean[in.ground].rgb, pull);
     let n = vec3<f32>(0.0, 1.0, 0.0);
@@ -263,31 +265,31 @@ fn tuft_colour(in: VertexOut, texel: vec3<f32>, visible: f32) -> vec3<f32> {
         return color;
     }
     let fogged = mix(color, vec3<f32>(params.tint_r, params.tint_g, params.tint_b), params.fog_dim);
-    return mix(fogged, color, visible);
+    let shroud = vec3<f32>(params.shroud_r, params.shroud_g, params.shroud_b);
+    return mix(shroud, mix(fogged, color, seen.y), seen.x);
 }
 
-// One sample a pixel: a hard cut, also where the shroud begins; the colour goes to the shroud's with
-// the ground under it, which alpha cannot do here.
+// One sample a pixel: a hard cut. Nothing at all is drawn in the shroud.
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(tufts, tuft_sampler, in.uv, in.picture);
     let seen = seen_at(in.world);
-    if (texel.a < tuft.look.x || seen.x < tuft.look.x) {
+    if (texel.a < tuft.look.x || seen.x <= 0.0) {
         discard;
     }
-    let color = tuft_colour(in, texel.rgb, seen.y);
-    let shroud = vec3<f32>(params.shroud_r, params.shroud_g, params.shroud_b);
-    return vec4<f32>(mix(shroud, color, seen.x), 1.0);
+    return vec4<f32>(tuft_colour(in, texel.rgb, seen), 1.0);
 }
 
-// Alpha to coverage: the edge sharpened to a pixel as in scene.wgsl `fs_cutout_a2c`; fading and the
-// shroud take coverage away.
+// Alpha to coverage: the edge sharpened to a pixel as in scene.wgsl `fs_cutout_a2c`; fading takes
+// coverage away.
 @fragment
 fn fs_a2c(in: VertexOut) -> @location(0) vec4<f32> {
     let texel = textureSample(tufts, tuft_sampler, in.uv, in.picture);
     let seen = seen_at(in.world);
     let width = max(fwidth(texel.a), 1.0 / 256.0);
+    if (seen.x <= 0.0) {
+        discard;
+    }
     let edge = clamp((texel.a - tuft.look.x) / width + 0.5, 0.0, 1.0);
-    let coverage = edge * (1.0 - in.fade) * seen.x;
-    return vec4<f32>(tuft_colour(in, texel.rgb, seen.y), coverage);
+    return vec4<f32>(tuft_colour(in, texel.rgb, seen), edge * (1.0 - in.fade));
 }

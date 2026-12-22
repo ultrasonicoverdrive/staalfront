@@ -197,6 +197,17 @@ fn no_tuft_stands_off_the_grass_family() {
                 }
             }
         }
+        // Without the clear border the rule that a cell is grass must hold alone.
+        let mut close = look();
+        close.border_clear_m = 0.0;
+        for i in scatter(&map, &own_mask(&map), &close).instances() {
+            let cell = ((i.root[0] / 4.0) as u32, (i.root[2] / 4.0) as u32);
+            assert_eq!(
+                terrain.get(cell.0, cell.1),
+                Some(0),
+                "{name}: off the grass"
+            );
+        }
     }
 }
 

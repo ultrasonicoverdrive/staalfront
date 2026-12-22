@@ -128,8 +128,7 @@ struct Shot {
     splat: bool,
     msaa: u32,
     dist: f32,
-    /// Explored and visible, over the whole map.
-    fog: Option<(bool, bool)>,
+    fog: Option<Fog>,
     haze: bool,
     /// A unit's contact shadow (and so its island in the haze) at the focus.
     unit: bool,
@@ -137,6 +136,16 @@ struct Shot {
     blockers: Vec<TuftBlocker>,
     wind: WindFrame,
     look: Option<TuftLook>,
+}
+
+/// The fog of war over the map.
+#[derive(Clone, Copy, PartialEq)]
+enum Fog {
+    Shroud,
+    /// Explored, not visible.
+    Explored,
+    /// The shroud in the east with its soft edge through the picture, and no other fog.
+    Edge,
 }
 
 /// `x0, z0, x1, z1`, metres.
@@ -237,10 +246,22 @@ fn take(shot: &Shot) -> Taken {
         let worn = vec![255; ((x1 - x0) * (z1 - z0)) as usize];
         r.write_terrain_wear_rect(x0, z0, x1 - x0, z1 - z0, &worn);
     }
-    if let Some((explored, visible)) = shot.fog {
+    if let Some(fog) = shot.fog {
         let (w, h) = r.fog_size().unwrap();
-        let words = |on: bool| vec![if on { u64::MAX } else { 0 }; (w * h).div_ceil(64) as usize];
-        let texels = sf_render::fog::texels(w, h, &words(visible), &words(explored), 0);
+        let words = |on: &dyn Fn(u32) -> bool| {
+            let mut words = vec![0u64; (w * h).div_ceil(64) as usize];
+            for i in (0..w * h).filter(|i| on(i % w)) {
+                words[i as usize / 64] |= 1 << (i % 64);
+            }
+            words
+        };
+        let explored = words(&|x| match fog {
+            Fog::Shroud => false,
+            Fog::Explored => true,
+            Fog::Edge => x < 8,
+        });
+        let visible = words(&|_| fog == Fog::Edge);
+        let texels = sf_render::fog::texels(w, h, &visible, &explored, 1);
         assert!(r.set_fog((w, h), &texels, FOG));
     }
     r.set_view_proj(view(shot.dist));
@@ -388,7 +409,7 @@ fn tufts_goldens_match_on_the_software_adapter() {
 fn no_tuft_is_visible_in_the_shroud() {
     for msaa in [1, 4] {
         let shot = Shot {
-            fog: Some((false, false)),
+            fog: Some(Fog::Shroud),
             msaa,
             ..on()
         };
@@ -405,7 +426,7 @@ fn fogged_tufts_are_dimmed_like_the_ground() {
     let seen = &ON.image;
     let bare = &OFF.image;
     let fogged = take(&Shot {
-        fog: Some((true, false)),
+        fog: Some(Fog::Explored),
         ..on()
     })
     .image;
@@ -415,6 +436,32 @@ fn fogged_tufts_are_dimmed_like_the_ground() {
         worst = worst.max(off_by(&fogged, i, want));
     }
     assert!(worst <= 2.0, "{worst}/255 from the fog's own mix");
+}
+
+/// Along the edge of the shroud a tuft goes dark by the same share as the ground round it.
+#[test]
+fn tufts_at_the_edge_of_the_shroud_darken_with_the_ground() {
+    for msaa in [1, 4] {
+        let clear = Shot { msaa, ..on() };
+        let edge = Shot {
+            fog: Some(Fog::Edge),
+            ..clear.clone()
+        };
+        let (seen, bare) = (take(&clear).image, take(&without(&clear)).image);
+        let (with, ground) = (take(&edge).image, take(&without(&edge)).image);
+        let shroud = Vec3::from_array(FOG.shroud);
+        let (mut worst, mut half) = (0.0f32, 0);
+        for (i, _) in differs(&seen, &bare).iter().enumerate().filter(|d| *d.1) {
+            // The share that is explored, from the ground's green channel.
+            let share = (linear(&ground, i).y - shroud.y) / (linear(&bare, i).y - shroud.y);
+            worst = worst.max(off_by(&with, i, shroud.lerp(linear(&seen, i), share)));
+            half += usize::from((0.2..0.8).contains(&share));
+        }
+        println!("msaa {msaa}: {half} tuft pixels in the edge, worst {worst:.1}/255");
+        assert!(half > 100, "{half} tuft pixels in the edge");
+        // A blade leans a little past the ground it hides, where the edge is a little further on.
+        assert!(worst <= 6.0, "msaa {msaa}: {worst}/255");
+    }
 }
 
 #[test]
