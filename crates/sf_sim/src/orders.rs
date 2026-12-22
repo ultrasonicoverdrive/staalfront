@@ -18,6 +18,7 @@
 //! | [`Order::AttackMove`] | goes to a point and, in a world with targeting (WP5.4), stops to fight what it meets in reach on the way | it is within [`ARRIVE_TOLERANCE`] of the point |
 //! | [`Order::Guard`] | goes to a point and stays there, or follows an entity and stays near it | a point guard never ends by itself; an entity guard ends when the entity is gone |
 //! | [`Order::Scatter`] | takes a short step in a deterministic direction | it is within [`ARRIVE_TOLERANCE`] of the spot |
+//! | [`Order::AttackGround`], [`Order::AttackProp`] | goes toward a point (or a prop) until it is within its first weapon's reach and fires at it; inside that weapon's minimum range it first steps back (WP5.7) | a point never ends by itself, a prop when it has fallen; both when there is no spot to step back to, or none the unit can reach |
 //! | [`Order::Pursue`] | what an `Attack` does, on a target the unit chose itself (WP5.4); a player cannot give it | the target is gone, at zero hit points or (for a unit that may not follow) out of reach; the unit then goes back to the order it had |
 //!
 //! `Scatter` is a *command-time* order: when it becomes current it is replaced
@@ -126,11 +127,12 @@ use crate::entities::{Entities, NO_DEF};
 use crate::formation::{self, Member};
 use crate::ids::{EntityId, Tick};
 use crate::movement::Ground;
-use crate::path::{Aim, Pathing, Steer};
+use crate::path::{Aim, Pathing, RouteState, Steer};
 use crate::targeting;
 use crate::turning::{self, Turning};
 use crate::turret;
 use crate::units::{UnitClass, UnitStats, UnitTable};
+use crate::weapons::{self, Arsenal};
 use crate::world::mix64;
 
 /// How many orders wait behind the current one. A queue append beyond it is
@@ -355,6 +357,9 @@ pub fn scatter_offset(id: EntityId, tick: Tick) -> Vec2 {
 /// Where the current order of unit `i` wants the unit to be: the point of a move, an
 /// attack-move or a guard of a point, the live position of the entity of an attack or
 /// a guard of an entity; `None` for an order that does not walk, or whose entity is gone.
+/// For a force-fire order this is the point fired at, also while the unit steps back from
+/// it (WP5.7): where it walks then is what its route was asked for
+/// ([`Pathing::route_want`]).
 pub(crate) fn destination_of(e: &Entities, i: usize) -> Option<Vec2> {
     match e.order[i] {
         Order::Move(p) | Order::AttackMove(p) | Order::Guard(GuardTarget::Point(p)) => Some(p),
@@ -558,7 +563,7 @@ fn go_to(
         // route kept the unit steers on after it at once, and asks again for a route only
         // when the target has moved far from where the route was asked for, once in the
         // cooldown.
-        if stop_at <= ARRIVE_TOLERANCE {
+        if goes_to_the_spot_itself(stop_at) {
             e.route.reset(i);
         }
         e.crowd[i].home = at_slot.map(|_| destination);
@@ -572,7 +577,7 @@ fn go_to(
     // it is as near the point as its slot is, plus the same: the crowd has filled
     // the ground between. Only for a plain move, not for a reach.
     if m.crowd_wait > 0
-        && stop_at <= ARRIVE_TOLERANCE
+        && goes_to_the_spot_itself(stop_at)
         && e.crowd[i].quiet >= m.crowd_wait
         && e.crowd[i].idle_hit
     {
@@ -664,13 +669,163 @@ fn go_to(
     }
 }
 
+/// How far beyond the minimum range a unit that steps back heads (WP5.7), in cells: half a cell, or half the
+/// band between minimum range and range when that is less.
+const STEP_BACK_MARGIN: Fx = Fx::HALF;
+
+/// `stop_at` of a step back: just over [`ARRIVE_TOLERANCE`], so that [`go_to`] does not count a unit that a
+/// crowd holds up short of its spot as arrived (it would stand there, still too close to fire). It goes
+/// round, asks for another route and in the end gives the order up, like a walk into reach.
+const STEP_BACK_TOLERANCE: Fx = Fx::from_raw(ARRIVE_TOLERANCE.raw() + 1);
+const _: () = assert!(!goes_to_the_spot_itself(STEP_BACK_TOLERANCE));
+
+/// Whether a walk that stops at `stop_at` goes to the spot itself (a move, an attack-move, a guard of a point)
+/// and not into reach of something. Only such a walk drops its route when it arrives, and only such a walk
+/// may end early in a crowd that stands on the spot.
+const fn goes_to_the_spot_itself(stop_at: Fx) -> bool {
+    stop_at.raw() <= ARRIVE_TOLERANCE.raw()
+}
+
+/// How far the middle of a cell may be from the distance of a step back for the cell to hold its spot: just over
+/// half the diagonal of a cell, so that no cell with a spot in it is refused. The cell of the point itself then
+/// passes for one only when the spot is less than one and a half cells from the point.
+const HELD_SPOT_SLACK: Fx = Fx::from_raw(Fx::ONE.raw() / 4 * 3);
+
+/// The directions a step back tries, in facing steps from the line that leads straight away from the point.
+const STEP_BACK_TURNS: [i32; 6] = [32, -32, 64, -64, 96, -96];
+
+/// Whether unit `i`, on a force-fire order at `at` (`edge` from its middle to its edge), has to step back
+/// before it can fire (WP5.7, `docs/rules/props.md`): the point is inside the minimum range of its first
+/// weapon, no weapon reaches the point from here, and the unit can move. Then the distance from the point to
+/// go to.
+pub(crate) fn step_back_radius(
+    e: &Entities,
+    i: usize,
+    at: Vec2,
+    edge: Fx,
+    m: &Motion,
+    arsenal: &Arsenal,
+) -> Option<Fx> {
+    let def = e.def[i];
+    if def == NO_DEF || arsenal.is_empty() || m.step.is_zero() {
+        return None;
+    }
+    let first = arsenal.weapons_of(def).next()?;
+    let d2 = (at - e.pos[i]).length_squared();
+    // The other half of the minimum range test of `weapons::in_reach`: a unit that stops being too close here
+    // can fire in the same tick.
+    if first.min_range.is_zero()
+        || d2 >= (first.min_range + edge).square()
+        || arsenal
+            .weapons_of(def)
+            .any(|w| weapons::in_reach(w, d2, edge, Fx::ZERO))
+    {
+        return None;
+    }
+    let band = (first.range - first.min_range).div_int(2);
+    Some(first.min_range + edge + STEP_BACK_MARGIN.min(band))
+}
+
+/// Whether `spot` lies on the map in a cell a unit with the motion `m` may stand in.
+fn may_stand(spot: Vec2, m: &Motion, ground: &Ground<'_>) -> bool {
+    // Off the map there is no cell, for a unit without a movement class as well.
+    ground.cell_at(spot).is_some_and(|cell| {
+        m.class
+            .is_none_or(|class| ground.cost(class, cell).is_passable())
+    })
+}
+
+/// The spot unit `i` is stepping back to already: in the cell its route was asked for, about `r` from the point
+/// `at`. `None` without a route, for a route that leads elsewhere (to the point itself, from before the unit was
+/// too close) and when that cell has been shut.
+///
+/// It is made from that cell alone, so it stays the same until the unit is there. The free directions of
+/// [`step_back_spot`] shift as the unit goes, and one that was shut can open on the other side: a unit that chose
+/// again would go to and fro, one that walks to a fixed spot gets there.
+fn held_spot(
+    e: &Entities,
+    i: usize,
+    at: Vec2,
+    r: Fx,
+    m: &Motion,
+    ground: &Ground<'_>,
+) -> Option<Vec2> {
+    let route = &e.route[i];
+    if route.state == RouteState::Idle {
+        return None;
+    }
+    let width = ground.terrain.width();
+    let corner = Vec2::from_ints((route.want % width) as i32, (route.want / width) as i32);
+    let toward = corner + Vec2::splat(Fx::HALF) - at;
+    if (toward.length() - r).abs() > HELD_SPOT_SLACK {
+        return None;
+    }
+    // Kept in the cell: the next one may be shut. A cell with a spot at `r` in it loses less than a sixth of
+    // a cell of the distance by that, which the margin covers.
+    let last = Vec2::splat(Fx::from_raw(Fx::ONE.raw() - 1));
+    let spot = (at + toward.with_length(r)).clamp(corner, corner + last);
+    may_stand(spot, m, ground).then_some(spot)
+}
+
+/// Where unit `i` steps back to when it is not on its way yet, `r` from the point `at`: straight away from the
+/// point, else the first of [`STEP_BACK_TURNS`] the unit may stand on. `None` when it may on none.
+pub(crate) fn step_back_spot(
+    e: &Entities,
+    i: usize,
+    at: Vec2,
+    r: Fx,
+    m: &Motion,
+    ground: &Ground<'_>,
+) -> Option<Vec2> {
+    let away = e.pos[i] - at;
+    let ray = if away.is_zero() {
+        Vec2::from_facing(e.facing[i], r)
+    } else {
+        away.with_length(r)
+    };
+    [0].iter()
+        .chain(&STEP_BACK_TURNS)
+        .map(|&turn: &i32| at + ray.rotate(Facing::new(turn.rem_euclid(256) as u8)))
+        .find(|&spot| may_stand(spot, m, ground))
+}
+
+/// One tick of the step back of unit `i` to `r` from the point `at`. False when there is nowhere to go: no spot
+/// is free, or the terrain cuts the spot off and the unit stands at the end of its way, still too close.
+fn step_back(
+    e: &mut Entities,
+    i: usize,
+    at: Vec2,
+    r: Fx,
+    m: &Motion,
+    ground: &Ground<'_>,
+    path: &mut Pathing,
+) -> bool {
+    let spot = if let Some(spot) = held_spot(e, i, at, r, m, ground) {
+        spot
+    } else {
+        // Any route it has leads the wrong way.
+        e.route[i].reset();
+        let Some(spot) = step_back_spot(e, i, at, r, m, ground) else {
+            return false;
+        };
+        spot
+    };
+    go_to(e, i, spot, STEP_BACK_TOLERANCE, m, ground, path);
+    // `unreachable` is the answer of the terrain. A search that fails on the bodies in the way strands the route
+    // without it, and the stuck rule goes on from there.
+    let route = &e.route[i];
+    !(route.state == RouteState::Stranded && route.unreachable)
+}
+
 /// Runs one tick of the current order of unit `i`, which has
 /// `Behavior::Ordered`. `m` is the unit's own motion.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn run(
     e: &mut Entities,
     i: usize,
     m: &Motion,
     units: &UnitTable,
+    arsenal: &Arsenal,
     ground: &Ground<'_>,
     path: &mut Pathing,
     tick: Tick,
@@ -766,6 +921,14 @@ pub(crate) fn run(
             let Some((at, edge)) = e.order[i].force_aim() else {
                 return;
             };
+            if let Some(r) = step_back_radius(e, i, at, edge, m, arsenal) {
+                if !step_back(e, i, at, r, m, ground, path) {
+                    // Nowhere to go: the order ends and is reported as one given up.
+                    finish(e, i, tick, bounds);
+                    e.crowd[i].gave_up_at = Some(tick);
+                }
+                return;
+            }
             let reach = weapon_range_of(e, i, units) + edge;
             if go_to(e, i, at, reach, m, ground, path)
                 && let Some(wanted) = (at - e.pos[i]).facing()

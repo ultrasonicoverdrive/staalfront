@@ -311,7 +311,7 @@ WP5.6.
 * **Structures choosing targets** (defence towers, emplacements): WP6.7, done, see [`defences.md`](defences.md): the scan
   and the key are shared, the target is the structure's `turret_target` and not an order. Still not done for structures:
   return fire, following, and garrisoning.
-* **Firing at the ground**, and backing away from a target inside the minimum range.
+* **Backing away from a target inside the minimum range.** Only a force-fire order at the ground or a prop does (WP5.7, [`props.md`](props.md)).
 * **Threat-based priorities** (shoot what is shooting at you first, focus fire, retreat): the AI of WP9.3 gives
   commands for those; here a unit prefers what its weapon does most to, and the nearest.
 * **Seeing before shooting** (WP8.2a): done, behind a switch that is **off** everywhere it ships: see "The sight gate" above and

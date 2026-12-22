@@ -5419,9 +5419,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **UI and docs.** The theme loader refuses a text floor below 12 px; every rule file is in the index of `docs/rules/README.md`.
 * **Open, A3.** A dust disc is a level quad around one height, so on a slope one side sinks into the terrain and the other
   floats. It needs a design first (a height per corner, or a bias from the slope).
-* **Open, B5 (owner's decision).** Force fire at a point inside the minimum range of all the unit's weapons: the unit stands with the
-  order and fires nothing until a new order. To choose: keep it, walk out to the minimum range, or refuse the order. Today's
-  behaviour is pinned by a test and written down in `docs/rules/props.md`, "Gaps".
+* **B5** (force fire inside the minimum range): decided and built in WP5.7, below.
 
 ### WP0.114 note, PR A: CI groups and the picker's budget (22-12-2026, `wp/0.114-test-speed`)
 
@@ -5451,3 +5449,16 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   the look numbers were retuned for it, the occlusion was not touched. The stone clusters are a hand wide and
   hardly show.
 * **Pictures.** `docs/screenshots/wp11.11j2/` (ten JPGs). Goldens `tufts_msaa1_256.png`, `tufts_msaa4_256.png`.
+
+### WP5.7 note: force fire inside the minimum range steps back (22-12-2026, `wp/5.7-force-fire-step-back`)
+
+* **What.** A unit on `AttackGround` or `AttackProp` whose point is inside the minimum range of its first weapon, with no other weapon
+  that reaches it, moves away until it can fire (`docs/rules/props.md`, "Step back"). With no spot to go to, or one the terrain cuts off, the
+  order ends as given up.
+  In the shipped data only the siege artillery is affected.
+* **Scenario.** `step_back` pins two siege guns on m1 (one straight back, one along a cliff) on Linux and Windows.
+* **State.** None added: the rule reads the position, the order and the route. No save, checksum field or `.expected` file moved.
+* **Found while building.** Among obstacles the first free direction changes as the unit goes, and it went to and fro for ever; it now keeps to
+  the spot it chose until it is there. A body on the spot counted as an arrival of a plain move; a step back does not take that.
+* **Open.** `Order::Attack` does not step back. Found by a throwaway run over random maps and not of this WP: on 1 map of 6,000 the route search
+  never ends (the route stays `Wanted`), also for a plain `Move`.
