@@ -134,7 +134,7 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
 
 | Order | Hash tag | Rule |
 |---|---|---|
-| `AttackGround(point)` | 9 | Goes until the point is within the first weapon's reach, faces it, and fires every weapon that reaches, again and again. A point is clamped into the map. Never ends by itself (a new order or a stop does, like a hold). |
+| `AttackGround(point)` | 9 | Goes until the point is within the first weapon's reach, faces it, and fires every weapon that reaches, again and again. A point is clamped into the map. Never ends by itself (a new order or a stop does, like a hold). A point inside the minimum range: see "Step back". |
 | `AttackProp { index, at, edge }` | 10 | The same at the middle `at` of the footprint of prop `index`, with the reach measured to `edge` = half the longer side of the footprint (as an attack on a structure measures to its edge). Ends, at the start of the tick after the prop fell, with the next order of the queue or idle. |
 
 * **The aim is the prop's.** `at` and `edge` in the command are ignored: `Command::Order` overwrites them from `Props::aim_of(index)`. A prop that is
@@ -156,11 +156,18 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
   the cursor and the order stay Attack; over anything else on the map (also water, cliff and an own unit) the cursor is `ForceFire` (a crosshair with a
   square) and a right-click gives `AttackGround(point)`, and over a standing destructible prop (`PropBook::prop_at`: every cell of the footprint, only
   props the player has explored) `ForceFireProp` (the same in a frame) and `AttackProp(index)`. Shift queues it. The prop is looked up only while Ctrl is held.
-* **Gaps.** Force fire at a point inside the minimum range of the first weapon (WP0.109, final review B5): the order counts as arrived
-  (reach is `range + edge` of that first weapon), but the fire check is per weapon: no weapon whose minimum range covers the point
-  fires. A unit whose weapons all do stands with the order and fires nothing until a new order; a second weapon that reaches the
-  point and has no such minimum range does fire. This rule does not say to walk out or to refuse it; today's behaviour is pinned by
-  `crates/sf_sim/src/weapons/tests.rs::force_fire_inside_the_minimum_range_stands_and_never_fires_today` and the choice is open.
+* **Step back (WP5.7, owner's decision 22-12-2026).** A unit with a force-fire order (ground or prop) whose point lies inside the
+  minimum range of its first weapon, and that has no weapon that reaches the point from where it stands, moves away until the point is
+  at the minimum range, then fires. It heads for a spot on the line from the point through the unit, at minimum range plus edge plus
+  half a cell (or half the band between minimum range and range, if that is less). If that spot is off the map or on ground the unit
+  cannot stand on, it tries the same distance turned 45, 90 and 135 degrees, each first in the direction facings count (from +x toward
+  +y), then the other way, and keeps to the spot it chose until the straight way is free (else it can go to and fro between two spots). With
+  no spot the order ends as an order given up (the next queued order starts). A unit standing exactly on the point drives the way it faces. A
+  unit that cannot move stands as before. A body that stands on the spot does not count as an arrival. No state, save field or checksum field was added.
+  Pinned in `crates/sf_sim/src/weapons/tests.rs`.
+* **Gaps.** A spot that is free but cut off leaves the unit standing at the nearest cell it can reach, too close to fire, with its order. A band
+  between minimum range and range narrower than a quarter cell is not handled. `Order::Attack` inside the minimum range still stands and
+  does not fire (`an_attack_order_inside_the_minimum_range_still_stands`); stepping back there is an open option.
   No friendly-fire warning. A force-fire order has no cursor over the UI. The AI never force fires (11.14h). No prop is a target of the units' own target
   choice. A `Shot` at a point has no fx impact for an instant weapon in the picture's list of events until the fx lane reads `Shot::point` (the game
   draws the muzzle fire; the spot of an instant shot at a prop is drawn by the prop's own fall/damage later).

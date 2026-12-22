@@ -1783,6 +1783,7 @@ impl World {
             &mut self.entities,
             &motion,
             &self.units,
+            &self.arsenal,
             &ground,
             &mut self.pathing,
             tick,
@@ -1901,7 +1902,7 @@ impl World {
         }
     }
 
-    fn motion(&self) -> Motion {
+    pub(crate) fn motion(&self) -> Motion {
         let step = per_tick(self.config.speed);
         let (pos_min, pos_max) = self.pos_range();
         Motion {

@@ -367,68 +367,367 @@ fn scan_shortfalls_reports_a_body_wider_than_the_scan() {
     );
 }
 
-/// WP0.109 (final review B5): force fire at a point inside the weapon's minimum range. `docs/rules/props.md`
-/// says the unit "goes until the point is within the first weapon's reach ... and fires every weapon that
-/// reaches"; it does not say what happens inside the minimum range. Today's behaviour, pinned here and written
-/// down as an open gap in `props.md`: the order counts as arrived (reach is `range + edge`), no weapon can fire
-/// (`min_range`), so the unit stands with the order for ever and fires nothing.
-#[test]
-fn force_fire_inside_the_minimum_range_stands_and_never_fires_today() {
+// ---- stepping back from a point inside the minimum range (WP5.7, `docs/rules/props.md`) ----------------------
+
+const FOOT: u16 = 0;
+const OTHER_GUN: u16 = 4;
+const FENCE: u16 = 1;
+
+/// The gun of these tests: minimum range 2, range 4, so a step back heads for 2 1/2 from the point.
+fn mortar() -> WeaponStats {
+    WeaponStats {
+        min_range: Fx::from_int(2),
+        ..stats()
+    }
+}
+
+/// `x` and `y` in quarter cells.
+fn quarters(x: i64, y: i64) -> Vec2 {
+    Vec2::new(Fx::from_ratio(x, 4), Fx::from_ratio(y, 4))
+}
+
+/// A 32x32 world with one kind of unit that carries `weapons` (the first of range 4) and may not enter the
+/// cells for which `water` is true, and a fence in the cells `fences`.
+fn mortar_world(
+    weapons: Vec<WeaponStats>,
+    water: impl Fn(u32, u32) -> bool,
+    fences: &[(u32, u32)],
+) -> World {
+    use crate::movement::{ClassCosts, Cost, MovementTable};
+    use crate::props::{PropBlocks, PropKind, PropLeaves, PropPlacement, PropRules};
+    use crate::terrain::{Cell, Terrain, TerrainDef, TerrainFlags, TerrainId};
+    let (grass, sea) = (TerrainId(0), TerrainId(1));
+    let layer: Vec<u8> = (0..32 * 32)
+        .map(|c| u8::from(water(c % 32, c / 32)))
+        .collect();
+    let defs = [grass, sea].map(|id| TerrainDef {
+        id,
+        flags: TerrainFlags::OPEN,
+    });
+    let movement = MovementTable::new(vec![ClassCosts {
+        class: FOOT,
+        costs: vec![(grass, Cost::OPEN), (sea, Cost::Impassable)],
+    }])
+    .unwrap();
     let unit = unit_stats(GUNNER, Fx::ONE, Fx::from_int(4));
-    let mut gun = stats();
-    gun.min_range = Fx::from_int(2);
-    let table = WeaponTable::new(
-        vec![gun],
-        vec![Loadout {
-            unit: GUNNER,
-            weapons: vec![GUN],
-        }],
+    let loadout = Loadout {
+        unit: GUNNER,
+        weapons: weapons.iter().map(|w| w.kind).collect(),
+    };
+    let w = World::with_terrain(
+        WorldConfig::new(1).with_map_size(32, 32),
+        Terrain::from_layer(32, 32, &layer, &defs).unwrap(),
     )
+    .unwrap()
+    .with_movement(movement)
+    .unwrap()
+    .with_units(UnitTable::new(vec![unit]).unwrap())
+    .unwrap()
+    .with_weapons(WeaponTable::new(weapons, vec![loadout]).unwrap())
     .unwrap();
-    let mut w = World::new(WorldConfig::new(1).with_map_size(32, 32))
-        .unwrap()
-        .with_units(UnitTable::new(vec![unit]).unwrap())
-        .unwrap()
-        .with_weapons(table)
-        .unwrap();
-    let i = spawn(&mut w);
-    let id = w.snapshot().iter().next().unwrap().id;
-    let start = w.entities.pos[i];
-    let point = Vec2::from_ints(6, 5);
-    let tick = w.tick();
-    w.schedule(
-        tick,
-        PlayerId(0),
-        crate::Command::Order {
-            ids: vec![id],
-            order: Order::AttackGround(point),
-            queued: false,
-        },
-    )
-    .unwrap();
-    let mut shots = 0;
-    for _ in 0..200 {
-        shots += w.step().shots;
+    if fences.is_empty() {
+        return w;
     }
-    assert_eq!(shots, 0, "nothing fires inside the minimum range");
-    assert_eq!(w.entities.pos[i], start, "the unit does not walk out");
+    let kind = PropKind {
+        kind: FENCE,
+        hp: 1000,
+        footprint: (1, 1),
+        blocks: PropBlocks::All,
+        damage_percent: vec![(0, 100)],
+        leaves: PropLeaves::Stump,
+        crushable_by: Vec::new(),
+        crush_speed_permille: 1000,
+        crush_damage: 0,
+    };
+    let placed = fences
+        .iter()
+        .map(|&(x, y)| PropPlacement {
+            kind: FENCE,
+            cell: Cell::new(x, y),
+            facing: sf_math::Facing::default(),
+        })
+        .collect();
+    w.with_props(PropRules::new(vec![kind], vec![FOOT], placed).unwrap())
+        .unwrap()
+}
+
+/// The open field: one mortar, no water, no props.
+fn open_field() -> World {
+    mortar_world(vec![mortar()], |_, _| false, &[])
+}
+
+/// Spawns a gunner of `owner` at `pos` and returns its slot.
+fn put(w: &mut World, owner: u8, pos: Vec2) -> usize {
+    let spawn = crate::Command::SpawnUnit {
+        kind: GUNNER,
+        pos,
+        owner: PlayerId(owner),
+    };
+    w.schedule(w.tick(), PlayerId(owner), spawn).unwrap();
+    w.step();
+    assert_eq!(w.entities.pos[w.slot_count() - 1], pos);
+    w.slot_count() - 1
+}
+
+fn id_of(w: &World, i: usize) -> crate::EntityId {
+    crate::EntityId::new(i as u32, w.entities.generation[i])
+}
+
+fn give(w: &mut World, i: usize, order: Order, queued: bool) {
+    let command = crate::Command::Order {
+        ids: vec![id_of(w, i)],
+        order,
+        queued,
+    };
+    let owner = w.entities.owner[i];
+    w.schedule(w.tick(), owner, command).unwrap();
+}
+
+/// Steps `n` ticks and counts the shots.
+fn shots_in(w: &mut World, n: u32) -> u32 {
+    (0..n).map(|_| w.step().shots).sum()
+}
+
+fn distance(w: &World, i: usize, to: Vec2) -> Fx {
+    (w.entities.pos[i] - to).length()
+}
+
+/// The end of a step back that worked: it fired, stands outside the minimum range and has its order still.
+fn assert_stepped_back(w: &World, i: usize, point: Vec2, shots: u32) {
+    let d = distance(w, i, point);
+    assert!(shots > 0, "it fires (at {:?})", w.entities.pos[i]);
+    assert!(
+        d >= Fx::from_int(2) && d <= Fx::from_ratio(21, 8),
+        "distance {d:?}"
+    );
     assert_eq!(w.entities.order[i], Order::AttackGround(point));
-    // Control: the same order at a point between the minimum range and the range fires.
-    let far = Vec2::from_ints(8, 5);
-    let tick = w.tick();
-    w.schedule(
-        tick,
-        PlayerId(0),
-        crate::Command::Order {
-            ids: vec![id],
-            order: Order::AttackGround(far),
-            queued: false,
-        },
-    )
-    .unwrap();
-    let mut shots = 0;
-    for _ in 0..200 {
-        shots += w.step().shots;
+    assert_eq!(w.gave_up_at(id_of(w, i)), None);
+}
+
+#[test]
+fn force_fire_inside_the_minimum_range_steps_back_and_fires() {
+    let mut w = open_field();
+    let i = put(&mut w, 0, quarters(40, 42));
+    let point = quarters(44, 42);
+    give(&mut w, i, Order::AttackGround(point), false);
+    let shots = shots_in(&mut w, 100);
+    assert_stepped_back(&w, i, point, shots);
+    // Straight away from the point: it was west of it and is west of it, on the same line.
+    let pos = w.entities.pos[i];
+    assert!(pos.x < quarters(40, 0).x, "west of where it stood: {pos:?}");
+    assert!(
+        (pos.y - point.y).abs() <= Fx::from_ratio(1, 4),
+        "same line: {pos:?}"
+    );
+    // And there it stays: no drift to the spot it headed for, no walk back.
+    assert!(shots_in(&mut w, 100) > 0);
+    assert_eq!(w.entities.pos[i], pos);
+}
+
+#[test]
+fn at_exactly_the_minimum_range_the_unit_fires_from_where_it_stands() {
+    let mut w = open_field();
+    let start = quarters(40, 42);
+    let i = put(&mut w, 0, start);
+    let point = quarters(48, 42);
+    give(&mut w, i, Order::AttackGround(point), false);
+    assert!(shots_in(&mut w, 60) > 0);
+    assert_eq!(w.entities.pos[i], start);
+}
+
+/// The aim point is half a cell beyond the minimum range, or half of the band when the band is narrow.
+#[test]
+fn the_spot_is_a_margin_beyond_the_minimum_range() {
+    let mut narrow = mortar();
+    narrow.min_range = Fx::from_ratio(7, 2);
+    for (gun, want) in [
+        (mortar(), Fx::from_ratio(5, 2)),
+        (narrow, Fx::from_ratio(15, 4)),
+    ] {
+        let mut w = mortar_world(vec![gun], |_, _| false, &[]);
+        let i = put(&mut w, 0, quarters(60, 42));
+        let point = quarters(64, 42);
+        let m = w.motion().of_entity(w.entities.def[i], &w.units);
+        let r = crate::orders::step_back_radius(&w.entities, i, point, Fx::ZERO, &m, &w.arsenal);
+        assert_eq!(r, Some(want));
+        // A unit that cannot move has nowhere to step back to.
+        let m = crate::behavior::Motion {
+            step: Fx::ZERO,
+            ..m
+        };
+        let r = crate::orders::step_back_radius(&w.entities, i, point, Fx::ZERO, &m, &w.arsenal);
+        assert_eq!(r, None);
     }
-    assert!(shots > 0, "a point beyond the minimum range is fired at");
+}
+
+#[test]
+fn a_second_weapon_that_reaches_means_no_step_back() {
+    let other = WeaponStats {
+        kind: OTHER_GUN,
+        ..stats()
+    };
+    let mut w = mortar_world(vec![mortar(), other], |_, _| false, &[]);
+    let start = quarters(40, 42);
+    let i = put(&mut w, 0, start);
+    give(&mut w, i, Order::AttackGround(quarters(44, 42)), false);
+    assert!(shots_in(&mut w, 60) > 0, "the second weapon fires");
+    assert_eq!(w.entities.pos[i], start);
+}
+
+#[test]
+fn a_second_weapon_out_of_range_still_steps_back() {
+    let other = WeaponStats {
+        kind: OTHER_GUN,
+        range: Fx::ONE,
+        ..stats()
+    };
+    let mut w = mortar_world(vec![mortar(), other], |_, _| false, &[]);
+    let i = put(&mut w, 0, quarters(40, 42));
+    let point = quarters(46, 42);
+    give(&mut w, i, Order::AttackGround(point), false);
+    let shots = shots_in(&mut w, 100);
+    assert_stepped_back(&w, i, point, shots);
+}
+
+#[test]
+fn a_unit_on_the_point_steps_along_its_facing() {
+    let mut w = open_field();
+    let point = quarters(42, 42);
+    let i = put(&mut w, 0, point);
+    w.entities.facing[i] = sf_math::Facing::new(64);
+    give(&mut w, i, Order::AttackGround(point), false);
+    let shots = shots_in(&mut w, 100);
+    assert_stepped_back(&w, i, point, shots);
+    assert!(w.entities.pos[i].y > quarters(0, 48).y, "along +y");
+}
+
+/// Water from column 11 to the west: straight back and 45 degrees to either side are shut, so the unit goes
+/// along the shore, first to the side of the positive turn (toward smaller y for a unit west of its point).
+#[test]
+fn a_blocked_ray_takes_the_next_direction() {
+    let mut w = mortar_world(vec![mortar()], |x, _| x <= 11, &[]);
+    let i = put(&mut w, 0, quarters(50, 42));
+    let point = quarters(54, 42);
+    give(&mut w, i, Order::AttackGround(point), false);
+    let shots = shots_in(&mut w, 150);
+    assert_stepped_back(&w, i, point, shots);
+    assert!(w.entities.pos[i].y < quarters(0, 38).y);
+}
+
+/// Six shut cells (cut down from a random map) round which the first free direction changes as the unit goes:
+/// without keeping to the spot it chose it goes to and fro for ever.
+#[test]
+fn a_unit_among_obstacles_keeps_to_the_spot_it_chose() {
+    let shut = [(14, 14), (14, 16), (17, 16), (15, 17), (16, 18), (19, 18)];
+    let mut gun = mortar();
+    gun.min_range = Fx::from_int(3);
+    let mut w = mortar_world(vec![gun], |x, y| shut.contains(&(x, y)), &[]);
+    let i = put(&mut w, 0, quarters(66, 66));
+    let point = quarters(72, 61);
+    give(&mut w, i, Order::AttackGround(point), false);
+    assert!(
+        shots_in(&mut w, 150) > 0,
+        "still walking at {:?}",
+        w.entities.pos[i]
+    );
+}
+
+/// In the corner of the map only the spots 135 degrees off are on it.
+#[test]
+fn at_the_map_corner_the_step_back_stays_inside_the_map() {
+    let mut w = open_field();
+    let i = put(&mut w, 0, quarters(3, 3));
+    let point = quarters(4, 4);
+    give(&mut w, i, Order::AttackGround(point), false);
+    let shots = shots_in(&mut w, 150);
+    assert_stepped_back(&w, i, point, shots);
+}
+
+#[test]
+fn with_no_free_spot_the_order_ends_and_is_reported() {
+    let island = |x: u32, y: u32| !((10..=11).contains(&x) && (10..=11).contains(&y));
+    let mut w = mortar_world(vec![mortar()], island, &[]);
+    let start = quarters(42, 42);
+    let i = put(&mut w, 0, start);
+    let id = id_of(&w, i);
+    let force = Order::AttackGround(quarters(44, 44));
+    give(&mut w, i, force, false);
+    let tick = w.tick();
+    w.step();
+    assert_eq!(w.entities.order[i], Order::Idle);
+    assert_eq!(w.gave_up_at(id), Some(tick));
+    assert_eq!(w.entities.pos[i], start);
+    // With an order behind it: that one starts.
+    let next = quarters(46, 42);
+    give(&mut w, i, force, false);
+    give(&mut w, i, Order::Move(next), true);
+    w.step();
+    assert_eq!(w.entities.order[i], Order::Move(next));
+    assert!(w.gave_up_at(id).is_some());
+    assert_eq!(shots_in(&mut w, 60), 0);
+    assert!(distance(&w, i, next) <= crate::orders::ARRIVE_TOLERANCE);
+}
+
+/// A unit held up by friends that stand still near its destination counts a plain move as arrived; a step back
+/// does not, or it would stand too close to fire. The state the crowd pass leaves is set by hand.
+#[test]
+fn a_crowd_near_the_spot_does_not_end_the_step_back_short() {
+    let mut w = open_field();
+    let i = put(&mut w, 0, quarters(50, 42));
+    give(&mut w, i, Order::AttackGround(quarters(54, 42)), false);
+    shots_in(&mut w, 4);
+    assert!(w.entities.target[i].is_some(), "under way");
+    w.entities.crowd[i].quiet = crate::CollisionConfig::DEFAULT.wait_ticks;
+    w.entities.crowd[i].idle_hit = true;
+    w.step();
+    assert!(w.entities.target[i].is_some(), "still under way");
+}
+
+#[test]
+fn force_fire_on_a_prop_inside_the_minimum_range_steps_back() {
+    let mut w = mortar_world(vec![mortar()], |_, _| false, &[(12, 10)]);
+    let i = put(&mut w, 0, quarters(46, 42));
+    let (at, edge) = w.props.as_deref().unwrap().aim_of(0).unwrap();
+    let order = Order::AttackProp { index: 0, at, edge };
+    give(&mut w, i, order, false);
+    assert!(shots_in(&mut w, 100) > 0);
+    assert!(distance(&w, i, at) >= Fx::from_int(2) + edge);
+    assert_eq!(w.entities.order[i], order);
+}
+
+/// Not in WP5.7: an attack order on a unit inside the minimum range stands and does not fire.
+#[test]
+fn an_attack_order_inside_the_minimum_range_still_stands() {
+    let mut w = open_field();
+    let start = quarters(40, 42);
+    let i = put(&mut w, 0, start);
+    let victim = put(&mut w, 1, quarters(45, 42));
+    let order = Order::Attack(id_of(&w, victim));
+    give(&mut w, i, order, false);
+    assert_eq!(shots_in(&mut w, 100), 0);
+    assert_eq!(w.entities.pos[i], start);
+    assert_eq!(w.entities.order[i], order);
+}
+
+#[test]
+fn a_step_back_repeats_and_goes_on_the_same_from_a_save() {
+    let start = || {
+        let mut w = open_field();
+        let i = put(&mut w, 0, quarters(40, 42));
+        give(&mut w, i, Order::AttackGround(quarters(44, 42)), false);
+        shots_in(&mut w, 8);
+        // Under way: it has moved and is still too close.
+        assert_ne!(w.entities.pos[i], quarters(40, 42));
+        assert!(distance(&w, i, quarters(44, 42)) < Fx::from_int(2));
+        w
+    };
+    let (mut a, mut b) = (start(), start());
+    let mut c = World::restore(open_field(), &a.save().unwrap()).unwrap();
+    for _ in 0..80 {
+        a.step();
+        b.step();
+        c.step();
+        assert_eq!(a.checksum(), b.checksum());
+        assert_eq!(a.checksum(), c.checksum());
+    }
 }

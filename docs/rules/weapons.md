@@ -99,7 +99,8 @@ the `size` of a unit and half the shorter side of the footprint of a structure, 
 `Order::Attack` walks to (`orders.md`). The condition is `distance <= range + radius`, which is
 exactly the test by which an attack order counts as arrived, so a unit that has stopped in reach can
 fire. The minimum range is `distance >= min_range + radius`. A unit that is too close to fire does
-not back away (and since WP5.4 it does not pick a target that close either: [`targeting.md`](targeting.md)).
+not back away (and since WP5.4 it does not pick a target that close either: [`targeting.md`](targeting.md)),
+except on a force-fire order (WP5.7: [`props.md`](props.md), "Step back").
 
 **The contact rule (WP11.12p round 4).** A weapon also reaches a target whose collision body touches the
 shooter's: in reach when `distance <= range + radius` **or** `distance <= (body_a + body_t) / 2`, the halves of
