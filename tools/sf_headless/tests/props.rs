@@ -570,3 +570,62 @@ fn a_queued_order_at_a_prop_that_fell_is_dropped_and_the_next_one_starts() {
     assert!(w.prop(1).unwrap().fell.is_some(), "the hedge fell");
     assert!(fence_started, "the fence was next");
 }
+
+/// WP5.7 with the shipped numbers: the siege artillery, the one unit the step back is for (slow, tracked, turns its
+/// hull before it drives), ordered to fire at a point one cell in front of it.
+#[test]
+fn force_fire_too_close_makes_the_shipped_siege_artillery_step_back_and_fire() {
+    use sf_data::movement::MovementCosts;
+    use sf_data::terrain::TerrainTypes;
+    use sf_data::units::UnitDefs;
+    use sf_math::{Fx, Vec2};
+    const MAP: u32 = 32;
+    let defs = UnitDefs::embedded();
+    let gun = defs
+        .units()
+        .iter()
+        .find(|u| u.id == "siege_artillery")
+        .unwrap()
+        .kind;
+    let types = TerrainTypes::embedded();
+    let costs = MovementCosts::from_defs(&defs, &types).unwrap();
+    let layer = vec![0_u8; (MAP * MAP) as usize];
+    let terrain = sf_bridge::terrain_defs(&types, &costs);
+    let mut w = World::with_terrain(
+        sf_sim::WorldConfig::new(1).with_map_size(MAP, MAP),
+        sf_sim::Terrain::from_layer(MAP, MAP, &layer, &terrain).unwrap(),
+    )
+    .unwrap()
+    .with_units(sf_bridge::unit_table(&defs).unwrap())
+    .unwrap()
+    .with_movement(sf_bridge::movement_table(&costs).unwrap())
+    .unwrap()
+    .with_weapons(sf_bridge::weapon_table(&defs).unwrap())
+    .unwrap();
+    let owner = PlayerId(0);
+    let spawn = Command::SpawnUnit {
+        kind: sf_sim::Kind(gun),
+        pos: Vec2::from_ints(16, 16),
+        owner,
+    };
+    w.schedule(w.tick(), owner, spawn).unwrap();
+    w.step();
+    let id = EntityId::new(0, 0);
+    // In front of the gun: it has to turn its hull right round first.
+    let point = w.get(id).unwrap().pos + Vec2::from_facing(w.get(id).unwrap().facing, Fx::ONE);
+    let order = Order::AttackGround(point);
+    let force = Command::Order {
+        ids: vec![id],
+        order,
+        queued: false,
+    };
+    w.schedule(w.tick(), owner, force).unwrap();
+    let first_shot = (0..200).find(|_| w.step().shots > 0);
+    assert!(first_shot.is_some(), "no shot in 200 ticks");
+    let away = (w.get(id).unwrap().pos - point).length();
+    assert!(
+        away >= Fx::from_int(3) && away <= Fx::from_int(4),
+        "{away:?}"
+    );
+    assert_eq!(w.order_of(id), Some(order));
+}

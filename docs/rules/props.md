@@ -134,7 +134,7 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
 
 | Order | Hash tag | Rule |
 |---|---|---|
-| `AttackGround(point)` | 9 | Goes until the point is within the first weapon's reach, faces it, and fires every weapon that reaches, again and again. A point is clamped into the map. Never ends by itself (a new order or a stop does, like a hold). A point inside the minimum range: see "Step back". |
+| `AttackGround(point)` | 9 | Goes until the point is within the first weapon's reach, faces it, and fires every weapon that reaches, again and again. A point is clamped into the map. Does not end by itself (a new order or a stop ends it, like a hold), with one exception: a point inside the minimum range when the unit cannot step back, see "Step back". |
 | `AttackProp { index, at, edge }` | 10 | The same at the middle `at` of the footprint of prop `index`, with the reach measured to `edge` = half the longer side of the footprint (as an attack on a structure measures to its edge). Ends, at the start of the tick after the prop fell, with the next order of the queue or idle. |
 
 * **The aim is the prop's.** `at` and `edge` in the command are ignored: `Command::Order` overwrites them from `Props::aim_of(index)`. A prop that is
@@ -161,12 +161,15 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
   at the minimum range, then fires. It heads for a spot on the line from the point through the unit, at minimum range plus edge plus
   half a cell (or half the band between minimum range and range, if that is less). If that spot is off the map or on ground the unit
   cannot stand on, it tries the same distance turned 45, 90 and 135 degrees, each first in the direction facings count (from +x toward
-  +y), then the other way, and keeps to the spot it chose until the straight way is free (else it can go to and fro between two spots). With
-  no spot the order ends as an order given up (the next queued order starts). A unit standing exactly on the point drives the way it faces. A
+  +y), then the other way. It keeps to the spot it chose, made from the cell its route was asked for, until it is there: the free directions
+  change as it goes, and a unit that chose again would go to and fro. It chooses again only when that cell is shut meanwhile. With no
+  spot, or with one the terrain (structures and props included) cuts off once the unit stands at the end of the way toward it, the order ends as
+  an order given up (the next queued order starts); it does not try the other directions then. Bodies in the way do not end it at once: the
+  stuck rule of [`orders.md`](orders.md) does, after its new routes. A unit standing exactly on the point drives the way it faces. A
   unit that cannot move stands as before. A body that stands on the spot does not count as an arrival. No state, save field or checksum field was added.
-  Pinned in `crates/sf_sim/src/weapons/tests.rs`.
-* **Gaps.** A spot that is free but cut off leaves the unit standing at the nearest cell it can reach, too close to fire, with its order. A band
-  between minimum range and range narrower than a quarter cell is not handled. `Order::Attack` inside the minimum range still stands and
+  Pinned in `crates/sf_sim/src/weapons/tests.rs`; with the shipped siege artillery in `tools/sf_headless/tests/props.rs`.
+* **Gaps.** A band between minimum range and range narrower than half a cell is not handled. A unit that got out of the minimum range on the way to a
+  spot it cannot reach, and is shoved back in, gives the order up instead of trying again. `Order::Attack` inside the minimum range still stands and
   does not fire (`an_attack_order_inside_the_minimum_range_still_stands`); stepping back there is an open option.
   No friendly-fire warning. A force-fire order has no cursor over the UI. The AI never force fires (11.14h). No prop is a target of the units' own target
   choice. A `Shot` at a point has no fx impact for an instant weapon in the picture's list of events until the fx lane reads `Shot::point` (the game

@@ -5439,9 +5439,11 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 ### WP5.7 note: force fire inside the minimum range steps back (22-12-2026, `wp/5.7-force-fire-step-back`)
 
 * **What.** A unit on `AttackGround` or `AttackProp` whose point is inside the minimum range of its first weapon, with no other weapon
-  that reaches it, moves away until it can fire (`docs/rules/props.md`, "Step back"). With no spot to go to the order ends as given up.
+  that reaches it, moves away until it can fire (`docs/rules/props.md`, "Step back"). With no spot to go to, or one the terrain cuts off, the
+  order ends as given up.
   In the shipped data only the siege artillery is affected.
 * **State.** None added: the rule reads the position, the order and the route. No save, checksum field or `.expected` file moved.
 * **Found while building.** Among obstacles the first free direction changes as the unit goes, and it went to and fro for ever; it now keeps to
-  the spot its route leads to. A body on the spot counted as an arrival of a plain move; a step back does not take that.
-* **Open.** A spot that is free but cut off leaves the unit standing too close. `Order::Attack` does not step back.
+  the spot it chose until it is there. A body on the spot counted as an arrival of a plain move; a step back does not take that.
+* **Open.** `Order::Attack` does not step back. Found by a throwaway run over random maps and not of this WP: on 1 map of 6,000 the route search
+  never ends (the route stays `Wanted`), also for a plain `Move`.

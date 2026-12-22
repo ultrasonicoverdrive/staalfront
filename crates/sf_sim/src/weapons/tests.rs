@@ -614,22 +614,121 @@ fn a_blocked_ray_takes_the_next_direction() {
     assert!(w.entities.pos[i].y < quarters(0, 38).y);
 }
 
-/// Six shut cells (cut down from a random map) round which the first free direction changes as the unit goes:
-/// without keeping to the spot it chose it goes to and fro for ever.
-#[test]
-fn a_unit_among_obstacles_keeps_to_the_spot_it_chose() {
+/// Six shut cells (cut down from a random map) round which the first free direction changes as the unit goes.
+fn obstacle_field() -> World {
     let shut = [(14, 14), (14, 16), (17, 16), (15, 17), (16, 18), (19, 18)];
     let mut gun = mortar();
     gun.min_range = Fx::from_int(3);
-    let mut w = mortar_world(vec![gun], |x, y| shut.contains(&(x, y)), &[]);
+    mortar_world(vec![gun], |x, y| shut.contains(&(x, y)), &[])
+}
+
+/// Without keeping to the spot it chose the unit goes to and fro for ever. The way straight back opens and shuts
+/// here; the cell it goes to is the same from the first tick to the last.
+#[test]
+fn a_unit_among_obstacles_keeps_to_the_spot_it_chose() {
+    let mut w = obstacle_field();
     let i = put(&mut w, 0, quarters(66, 66));
     let point = quarters(72, 61);
     give(&mut w, i, Order::AttackGround(point), false);
-    assert!(
-        shots_in(&mut w, 150) > 0,
-        "still walking at {:?}",
-        w.entities.pos[i]
-    );
+    w.step();
+    let want = w.entities.route[i].want;
+    let mut straight = Vec::new();
+    for _ in 0..150 {
+        let ray = (w.entities.pos[i] - point).with_length(Fx::from_ratio(7, 2));
+        straight.push(w.passable(FOOT, w.cell_at(point + ray).unwrap()));
+        if w.step().shots > 0 {
+            break;
+        }
+        assert_eq!(w.entities.route[i].want, want);
+    }
+    assert!(distance(&w, i, point) >= Fx::from_int(3), "it got there");
+    straight.dedup();
+    assert!(straight.len() >= 3, "opens and shuts: {straight:?}");
+}
+
+/// The spot is in cell (14, 15), but the line through the middle of that cell meets the same distance in the shut
+/// cell next to it: the unit stays with a spot in the cell its route leads to.
+#[test]
+fn the_held_spot_stays_in_the_cell_the_route_leads_to() {
+    let mut gun = mortar();
+    gun.min_range = Fx::from_int(3);
+    let mut w = mortar_world(vec![gun], |x, y| (x, y) == (15, 15), &[]);
+    let i = put(&mut w, 0, quarters(54, 59));
+    let point = quarters(49, 55);
+    give(&mut w, i, Order::AttackGround(point), false);
+    assert!(shots_in(&mut w, 100) > 0, "at {:?}", w.entities.pos[i]);
+    assert!(distance(&w, i, point) >= Fx::from_int(3));
+}
+
+/// The straight spot lies across a strip of water: the unit cannot get there, and the order ends as given up.
+#[test]
+fn a_spot_cut_off_by_water_ends_the_order_and_the_queue_goes_on() {
+    let mut gun = mortar();
+    gun.min_range = Fx::from_int(3);
+    let mut w = mortar_world(vec![gun], |x, _| x == 11, &[]);
+    let i = put(&mut w, 0, quarters(50, 42));
+    let next = quarters(58, 50);
+    give(&mut w, i, Order::AttackGround(quarters(54, 42)), false);
+    give(&mut w, i, Order::Move(next), true);
+    assert_eq!(shots_in(&mut w, 100), 0);
+    assert!(w.gave_up_at(id_of(&w, i)).is_some());
+    assert_eq!(w.entities.order[i], Order::Idle);
+    assert!(distance(&w, i, next) <= crate::orders::ARRIVE_TOLERANCE);
+}
+
+/// A unit that is shoved too close while it still holds the route it came by, which leads to the point: it is not
+/// followed. With the point in a shut cell that route is marked unreachable, which is not the answer for the spot.
+#[test]
+fn a_route_to_the_point_is_not_used_for_the_step_back() {
+    for shut in [false, true] {
+        let mut w = mortar_world(vec![mortar()], |x, y| shut && (x, y) == (13, 10), &[]);
+        let i = put(&mut w, 0, quarters(30, 42));
+        let point = quarters(54, 42);
+        give(&mut w, i, Order::AttackGround(point), false);
+        assert!(shots_in(&mut w, 60) > 0, "in reach");
+        assert_eq!(w.entities.route[i].unreachable, shut);
+        w.entities.pos[i] = quarters(50, 42);
+        shots_in(&mut w, 60);
+        let shots = shots_in(&mut w, 40);
+        assert_stepped_back(&w, i, point, shots);
+    }
+}
+
+/// An enemy stands on the spot at the end of a corridor. The stuck unit's new route goes round the bodies near it,
+/// and leaves the cell it is going to open: that of the spot, not that of the point it walks away from.
+#[test]
+fn the_overlay_of_a_stuck_step_back_leaves_its_spot_open() {
+    let mut w = mortar_world(vec![mortar()], |_, y| y != 10, &[]);
+    let i = put(&mut w, 0, quarters(50, 42));
+    put(&mut w, 1, quarters(45, 42));
+    give(&mut w, i, Order::AttackGround(quarters(55, 42)), false);
+    shots_in(&mut w, 60);
+    let want = w.entities.route[i].want;
+    assert_eq!(want, 10 * 32 + 11);
+    // One tick before it asks for another route.
+    let config = crate::CollisionConfig::DEFAULT;
+    w.entities.crowd[i].attempts = config.stuck_attempts;
+    w.entities.crowd[i].quiet = config.stuck_ticks - 1;
+    w.entities.crowd[i].cool = 0;
+    w.step();
+    let overlay = &w.entities.route[i].overlay;
+    assert!(!overlay.is_empty(), "it asked");
+    assert!(!overlay.contains(want), "{:?}", overlay.cells());
+}
+
+/// A unit of the table that moves has a class; for one without, the map edge counts all the same.
+#[test]
+fn a_spot_off_the_map_is_none_for_a_unit_without_a_class() {
+    let mut w = open_field();
+    let i = put(&mut w, 0, quarters(3, 3));
+    let m = crate::behavior::Motion {
+        class: None,
+        ..w.motion().of_entity(w.entities.def[i], &w.units)
+    };
+    let r = Fx::from_ratio(5, 2);
+    let spot =
+        crate::orders::step_back_spot(&w.entities, i, quarters(4, 4), r, &m, &w.ground()).unwrap();
+    assert!(w.cell_at(spot).is_some(), "{spot:?}");
 }
 
 /// In the corner of the map only the spots 135 degrees off are on it.
@@ -709,25 +808,33 @@ fn an_attack_order_inside_the_minimum_range_still_stands() {
     assert_eq!(w.entities.order[i], order);
 }
 
+/// The straight way back, and a spot that is held because the straight way is shut: the held one comes from the route.
 #[test]
 fn a_step_back_repeats_and_goes_on_the_same_from_a_save() {
-    let start = || {
-        let mut w = open_field();
-        let i = put(&mut w, 0, quarters(40, 42));
-        give(&mut w, i, Order::AttackGround(quarters(44, 42)), false);
-        shots_in(&mut w, 8);
-        // Under way: it has moved and is still too close.
-        assert_ne!(w.entities.pos[i], quarters(40, 42));
-        assert!(distance(&w, i, quarters(44, 42)) < Fx::from_int(2));
-        w
-    };
-    let (mut a, mut b) = (start(), start());
-    let mut c = World::restore(open_field(), &a.save().unwrap()).unwrap();
-    for _ in 0..80 {
-        a.step();
-        b.step();
-        c.step();
-        assert_eq!(a.checksum(), b.checksum());
-        assert_eq!(a.checksum(), c.checksum());
+    type Case = (fn() -> World, Vec2, Vec2, u32, i32);
+    let cases: [Case; 2] = [
+        (open_field, quarters(40, 42), quarters(44, 42), 8, 2),
+        (obstacle_field, quarters(66, 66), quarters(72, 61), 12, 3),
+    ];
+    for (fresh, from, point, ticks, min) in cases {
+        let start = || {
+            let mut w = fresh();
+            let i = put(&mut w, 0, from);
+            give(&mut w, i, Order::AttackGround(point), false);
+            shots_in(&mut w, ticks);
+            // Under way: it has moved and is still too close.
+            assert_ne!(w.entities.pos[i], from);
+            assert!(distance(&w, i, point) < Fx::from_int(min));
+            w
+        };
+        let (mut a, mut b) = (start(), start());
+        let mut c = World::restore(fresh(), &a.save().unwrap()).unwrap();
+        for _ in 0..80 {
+            a.step();
+            b.step();
+            c.step();
+            assert_eq!(a.checksum(), b.checksum());
+            assert_eq!(a.checksum(), c.checksum());
+        }
     }
 }

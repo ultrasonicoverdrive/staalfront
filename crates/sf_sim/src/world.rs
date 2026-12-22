@@ -1894,7 +1894,7 @@ impl World {
 
     // ---- internals --------------------------------------------------------
 
-    fn ground(&self) -> Ground<'_> {
+    pub(crate) fn ground(&self) -> Ground<'_> {
         Ground {
             terrain: &self.terrain,
             movement: &self.movement,
