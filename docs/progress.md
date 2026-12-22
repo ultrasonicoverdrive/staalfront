@@ -5458,9 +5458,11 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   against 102 ms), `runner::terrain_sets` as one pure function. New numbers in `terrain_look.ron` `tufts`.
 * **Re-pinned.** The 64-cell hash (86,550 / 0x1653_3afe_2f34_3ccc -> 102,504 / 0x1300_1073_7a8c_ee28; the
   one-generator change alone moves every tuft: the #288 numbers on the new generator give 86,442 tufts, a different
-  hash), `tufts_msaa1_256.png`, `tufts_msaa4_256.png`, the shipped tuft numbers, `TUFT_DE`. Nothing else moved.
-* **Not done.** The rifleman on cracked earth (own package), lazy per-chunk scatter, a GTX 1650 measurement, a
-  rifle squad in the units picture (boxes of the sandbox stand in). Rules, counts, cost: `docs/rules/terrain.md`
+  hash; the fix round did not move it), `tufts_msaa1_256.png`, `tufts_msaa4_256.png`, the shipped tuft numbers, `TUFT_DE`. Nothing else moved.
+* **Fix round.** Every tuft has its own tone (`vary_light`, `vary_hue`), a darker foot (`height_light`) and sharper mips
+  (`mip_bias`); the heights are read from the map; tests for the number of workers, a slope and a map of borders. The
+  pictures show a rifle squad, a tank and a barracks.
+* **Not done.** The rifleman on cracked earth (own package), lazy per-chunk scatter, a GTX 1650 measurement. Rules, counts, cost: `docs/rules/terrain.md`
   "Grass tufts". Pictures: `docs/screenshots/wp11.11j2b/`.
 
 ### WP5.7 note: force fire inside the minimum range steps back (22-12-2026, `wp/5.7-force-fire-step-back`)

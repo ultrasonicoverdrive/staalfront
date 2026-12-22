@@ -382,6 +382,9 @@ The block `tufts` of `assets/config/terrain_look.ron`:
 | `cutoff` | 0.5 | 0.05..=0.95 | alpha cut |
 | `ground_blend` | 0.25 | 0..=1 | pull of the colour to the `far_mean` of the ground under it |
 | `lean` | 0.5 | 0..=0.8 | how far the card leans back from the eye, as a share of the eye's elevation over the root |
+| `vary_light`, `vary_hue` | 0.18, 0.08 | 0..=0.3 each | how far the tone of one tuft goes from its picture: lighter or darker, yellower or bluer |
+| `height_light` | 0.35 | 0..=0.6 | the tip is this share lighter than the picture, the foot this share darker |
+| `mip_bias` | -1.0 | -2..=0 | shift of the mip level: under 0 the blades stay sharp on a small card |
 | `bare_from`, `bare_until` | 0.08, 0.30 | 0..=1, from < until | bare share (earth + mud + stone weight over 255) where grass tufts start to thin and where none are left |
 | `fade_from_m`, `fade_until_m` | 55, 110 | 5..=400, from < until | distance from the eye |
 | `wear_from`, `wear_cut` | 0.15, 0.45 | 0..=1, from < cut | wear where a tuft shrinks and is gone |
@@ -416,6 +419,14 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   (CPU copy `tufts::card_axes`); without an eye (orthographic) or straight above the root it stands upright at its
   yaw. Yaw bit 0 mirrors the picture. At pitch 80 the leaned card shows 3,028 pixels against 972 of an upright one
   (`tufts_show_their_face_from_above`, at least 1.8 times).
+* **Tone.** The colour of the picture is taken times the tuft's own tone (`tuft_tone`, CPU copy `tufts::tone`), an
+  integer hash of the yaw, size and fade bits it has already, and times `1 + height_light * (2 h - 1)` at height `h`
+  of the card; then it is pulled to the ground, so the tone fades with distance. No instance bytes, no change to the
+  scatter (`every_tuft_has_its_own_tone`, `a_tuft_is_darkest_at_its_foot`). With `mip_bias` -1 neighbouring pixels of
+  the tufts of a 256-pixel test picture differ by half as much again (`the_mip_bias_keeps_the_blades`: 0.056
+  against 0.038). Whether that shimmers while the camera moves was not judged: the pictures are stills.
+* **Low walls and tufts.** A tuft rooted in front of a low wall, a sandbag or a track does not stand before it:
+  where the two overlap on the screen the model covers the tuft (it is drawn later, and tested against the ground).
 * **Bare ground.** For a metre whose leading layer is green or dry the density is times
   `1 - smoothstep(bare_from, bare_until, (earth + mud + stone) / 255)`. Stones keep their own density
   (`grass_tufts_thin_out_towards_bare_ground`). Where the splat shows a layer that is not the leading weight (its
@@ -425,9 +436,10 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   apron margin grows back. Documented, not changed.
 * **The decision** of which sets a scene hands over is `runner::terrain_sets` (a pure function of the options),
   tested without a runner by `tufts_follow_the_splat_decision`.
-* **Readability** (`terrain_readability.rs`, without the ambient occlusion): the six grass tufts are within dE 5.3
-  to 6.0 of their ground (`TUFT_DE`, each at least 0.3 nearer than with `ground_blend` 0), and the tufts move the
-  mean of a ground by at most dE 1.9 (an upper bound with one card turned to the eye, `1 / sin(pitch)` of its
+* **Readability** (`terrain_readability.rs`, without the ambient occlusion): the six grass tufts are within dE 3.1
+  to 4.7 of their ground (`TUFT_DE`, each at least 0.3 nearer than with `ground_blend` 0), the tone farthest from
+  the ground that a tuft can have is within 7.7 (the limit of 8 holds for it too), and the grass tufts move the
+  mean of a ground by at most dE 1.4 (an upper bound with one card turned to the eye, `1 / sin(pitch)` of its
   ground area). No body that is over the limit of 12 on the bare ground falls under it. On **bare cracked earth**
   the Meridian rifleman is under the body limit of 12 (10.4, 11.3 and 11.9), pinned in `BARE_EARTH_MISSES`; every
   other body on every other ground layer is over it. That is not fixed here (the ground colour is a separate
@@ -436,21 +448,27 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   102,504, a generated 1024 m map 600,000 (the cap: large maps are sparser, 0.6 a square metre against 2.5 wanted;
   scattering per chunk on demand would fix that and is a package of its own). Atlas 2,796,192 B with mips plus 16 B
   a tuft: 7.6 MB on `m1`, 12.4 MB at the cap. The scatter (`what_the_scatter_costs`, release, once per map)
-  takes 8 ms on `m1`, 10 ms on `m2` and 31 ms on the 1024 m map on this machine (several cores, one job a chunk
-  in order, so the result does not depend on the cores); the serial path took 76 ms on the 1024 m map. Before
-  (#288, `per_m2` 2.0, one thread): 13.5, 17.9 and 101.8 ms.
+  takes 8 ms on `m1`, 9 ms on `m2` and 24 to 28 ms on the 1024 m map with 12 workers; the 1024 m map takes 39 to
+  44 ms with 4 and 95 to 111 ms with one (an earlier session measured 76 ms: only times of one session compare).
+  The result is the same for any number of workers (`the_scatter_is_the_same_for_any_number_of_workers`). The heights
+  are read from the map (`ground::map_height`) and not from a copy: three alternating runs give 95 against 99 ms with
+  one worker and 24 against 29 ms with 12. Before (#288, `per_m2` 2.0, one thread): 13.5, 17.9 and 101.8 ms.
 * **The early cut.** A count pass sums the density over the family's metres; if that is more than `max_total`, a
   candidate whose rank is at or over `1.1 * max_total / expected` of the range is dropped right after its rank
   draw. The exact `thin` still runs on the rest, so the cap and the equal chance hold
-  (`the_early_cut_keeps_the_tufts_of_the_full_thin`). With fewer than 10 % spare candidates (a map that is mostly
-  border) it ends just under the cap.
+  (`the_early_cut_keeps_the_tufts_of_the_full_thin`). The count does not know the clear
+  border: where that takes a share `b` of the candidates away and the map would still be over the cap, it ends at
+  about `1.1 * (1 - b)` of `max_total`, so under it once `b` is over 9 %. On strips of grass two cells wide (`b` 50 %)
+  that is 56 % of the cap (`a_map_of_borders_ends_under_the_cap`); there is no lower bound. The generated 1024 m map
+  ends at the cap exactly.
 * **Cost.** scene pass at 1920 x 1080 on `m1` (`gpu::tufts_cost`, laptop GPU, release, same session, rounds 0 to 2
   alike), eye 20 / 60 / 100 m from the ground: #288 +0.13 / +0.10 / +0.03 ms at 1 sample and +0.20 / +0.21 /
-  +0.03 at 4; now +0.10 / +0.08 / +0.03 and +0.15 / +0.16 / +0.03; 2 or 3 draw calls, 4,635 to 24,309 tufts. Not
+  +0.03 at 4; now +0.11 / +0.08 / +0.03 and +0.18 / +0.16 / +0.04; 2 or 3 draw calls, 4,635 to 24,309 tufts. Not
   measured: a GTX 1650.
 * **The numbers.** The #288 numbers were retuned for the card: `per_m2` 2.5, size 0.7 to 1.1, `ground_blend` 0.25
   (0.1 had fought the occlusion), `lean` 0.5, `bare_from` 0.08, `bare_until` 0.30, `max_total` 600,000. The
-  start numbers of the plan passed every stop criterion on the first round, so none was tuned.
+  start numbers of the plan passed every stop criterion on the first round; the fix round added the tone and the mip
+  bias because close up the tufts read as flat dabs of one colour, and left those numbers.
 * **Mutations verified by running:** see the table of the pull request of WP11.11j2b (depth write on, `lean` not
   read, card not turned, `ground_blend` 0 and ignored, bare factor dropped or on stones, early-cut margin 0.9, seed
   out of the hash, `terrain_sets` without the splat). Of #288: the fog tint dropped; the shroud mix dropped; the
