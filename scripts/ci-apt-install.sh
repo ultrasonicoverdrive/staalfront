@@ -35,6 +35,19 @@ ETC=${CI_APT_ETC:-/etc/apt}
 # No pty: dpkg then stays in the process group that `timeout` signals and cannot outlive apt.
 APT=(-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 -o Dpkg::Use-Pty=0)
 
+# `timeout -k` alone is not enough: on the runner its KILL reached the command and not the command's
+# children (run 51198058185), and a dpkg that lives on keeps apt's lock. `set -m` gives the job a
+# process group of its own, and what is left of that group is killed when the command failed.
+# shellcheck disable=SC2016
+GROUP_TIMEOUT='
+  set -m
+  timeout -k "$1" "$2" "${@:3}" </dev/null &
+  wait $!
+  code=$?
+  [ "$code" = 0 ] || kill -KILL -- "-$!" 2>/dev/null
+  exit "$code"
+'
+
 SECONDS=0 # bash counts from here
 
 # until_second <end> <command>...: run as root, cut at <end> or at the end of the budget.
@@ -47,7 +60,7 @@ until_second() {
     echo "apt: no time left for: $*"
     return 124
   fi
-  sudo timeout -k "$KILL" "$((end - SECONDS))" "$@"
+  sudo bash -c "$GROUP_TIMEOUT" ci-apt "$KILL" "$((end - SECONDS))" "$@"
 }
 
 # The runner's mirror is azure.archive.ubuntu.com on most runners, <region>.ec2.archive.ubuntu.com
