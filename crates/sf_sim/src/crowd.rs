@@ -1524,7 +1524,12 @@ impl Work<'_, '_> {
     /// blocked (WP4.7, `path/replan.rs`). Empty when none is near, or the unit has no
     /// destination.
     fn overlay_for(&self, e: &Entities, path: &Pathing, u: usize, class: u16) -> Overlay {
-        let Some(dest) = orders::destination_of(e, u) else {
+        // A unit that steps back from the point of its force-fire order walks away from it.
+        let dest = match e.order[u] {
+            Order::AttackGround(_) | Order::AttackProp { .. } => path.route_want(e, u, class),
+            _ => orders::destination_of(e, u),
+        };
+        let Some(dest) = dest else {
             return Overlay::EMPTY;
         };
         let me = self.bodies[u];
