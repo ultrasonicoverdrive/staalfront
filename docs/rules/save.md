@@ -1986,8 +1986,8 @@ It is the last section, so the step 7 -> 8 appends it empty.
   with no hit points left (it falls in the tick they run out); a byte after the last prop; a non-empty section in a world without props.
 * **Tests.** `crates/sf_sim/src/props/tests.rs` (`a_saved_world_comes_back_exactly_and_goes_on_the_same`, `the_props_section_is_a_count_and_thirteen_bytes_a_prop`,
   `a_props_section_that_cannot_be_true_is_refused`, `a_world_without_props_wants_the_props_section_empty`, `a_save_only_restores_onto_the_same_props`),
-  `tools/sf_headless/tests/save_props.rs` (the four props scenarios through saves every 97 ticks, after every tick of the first 100 ticks in every build and of the
-  whole run in release, with the claims "a prop that took damage and stands" and "a prop that fell" asserted in the saved and the restored world),
+  `tools/sf_headless/tests/save_props.rs` (the four props scenarios through saves every 97 ticks, after every tick of the first 100 ticks in every build (the
+  ignored whole-run every-tick test ran in no CI job and was removed in WP0.109), with the claims "a prop that took damage and stands" and "a prop that fell" asserted in the saved and the restored world),
   and the four props scenarios in `save_game.rs` (through save files) and `save_economy.rs` (`every_ci_scenario_world_saves`).
 
 ## WP11.14k: force fire (still format 8)

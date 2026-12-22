@@ -441,7 +441,7 @@ pub use units::{Footprint, UnitClass, UnitStats, UnitTable, UnitTableError};
 pub use vision::{MAX_DISCS_PER_PLAYER, MAX_SIGHT_MILLI, Mask, Visibility, VisionRules};
 pub use weapons::{
     ALL_ROUND, Impact, Loadout, MAX_WEAPON_SLOTS, Mount, ProjectileKind, Shot, WeaponStats,
-    WeaponTable, WeaponsError,
+    WeaponTable, WeaponsError, scan_shortfalls,
 };
 pub use world::{
     ConfigError, DEFAULT_MAP_SIDE, DEFAULT_SPEED, DEFAULT_TURN_PER_TICK, MAX_ENTITIES,

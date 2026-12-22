@@ -1269,9 +1269,11 @@ fn limits_in_the_island(size: (u32, u32)) -> Vec<String> {
 /// a 16:9 screen (1920 x 1080) where the haze is worst, alone, under the occlusion's measured mean and under its
 /// floor: a unit against the ground it stands on, inside its clear island (WP11.11k-2). The screen's haze there is
 /// pinned: 0.2561 at 2.235 focus distances (the top corner of the nearest zoom), so the haze really is on the units'
-/// part of the screen.
+/// part of the screen. With the shipped `clear_strength` 1.0 and `share` 0.0 the unit and its ground are evaluated
+/// at haze 0 (hence the name): the haze colours, `near` and `far` cannot fail this test, only the pin above. The
+/// check of the haze outside the island is `the_readability_tiers_hold_behind_the_silhouette`.
 #[test]
-fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze() {
+fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0() {
     let (worst, u) = worst_screen_haze();
     assert!((worst - 0.2561).abs() < 2e-3, "{worst}");
     assert!((u - 2.235).abs() < 5e-3, "{u}");
@@ -1283,7 +1285,7 @@ fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze() {
 /// The same on a 21:9 screen (2560 x 1080), whose top corner is farther: the screen's haze there is pinned (0.3016
 /// at 2.495 focus distances); all three limits hold, alone and under the occlusion's mean and floor.
 #[test]
-fn every_shipped_light_keeps_the_three_limits_under_the_distance_haze_at_21_to_9() {
+fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_to_9() {
     let (wide, u) = worst_screen_haze_at((2560, 1080));
     assert!((wide - 0.3016).abs() < 2e-3, "{wide}");
     assert!((u - 2.495).abs() < 5e-3, "{u}");
