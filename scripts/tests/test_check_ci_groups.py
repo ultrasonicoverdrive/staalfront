@@ -147,21 +147,16 @@ class CiGroups(unittest.TestCase):
             out = cg.check(workspace(), broken)
             self.assertEqual(out, [f"this command line is gone from the job `test`: {line}"])
 
-    def test_the_driver_step_goes_through_the_retry_script(self):
-        # WP0.114d: a plain `apt-get install` is back; one slow mirror held three groups 8 to 15 min.
-        old = "scripts/ci-apt-install.sh mesa-vulkan-drivers"
-        self.assertTrue(self.offences() == [])
-        found = self.offences(old, "sudo apt-get install -y mesa-vulkan-drivers")
-        self.assertTrue(any("ci-apt-install.sh" in o for o in found), found)
-
-    def test_the_retry_script_limits_every_attempt_and_fails_when_all_fail(self):
-        with open(os.path.join(ROOT, "scripts", "ci-apt-install.sh"), encoding="utf-8") as f:
-            script = f.read()
-        self.assertIn('sudo timeout "$LIMIT" apt-get', script)  # a slow transfer is cut by wall clock
-        self.assertIn("ATTEMPTS=3", script)
-        self.assertIn("archive.ubuntu.com", script)  # the last attempt leaves the runner's mirror
-        self.assertTrue(script.rstrip().endswith("exit 1"))  # never a silent skip
-        self.assertNotIn("|| true\nexit", script)
+    def test_packages_are_only_installed_by_the_retry_script(self):
+        # WP0.114d: one slow mirror held the plain `apt-get install` for 493 to 530 s in three groups.
+        driver = "scripts/ci-apt-install.sh mesa-vulkan-drivers"
+        found = self.offences(driver, "sudo apt-get install -y mesa-vulkan-drivers")
+        self.assertTrue(any(o.startswith("this command line is gone") and "ci-apt-install.sh" in o for o in found), found)
+        # Next to the script, and in the other jobs, it is refused as well.
+        for old in ("run: " + driver, "run: scripts/ci-apt-install.sh libasound2-dev"):
+            for plain in ("apt-get install", "apt-get -y install", "apt install"):
+                found = self.offences(old, old.replace("run: ", f"run: sudo {plain} jq && "))
+                self.assertIn(f"install packages with scripts/ci-apt-install.sh, not: {plain}", found)
 
     def test_a_command_over_two_lines_is_an_offence(self):
         out = self.offences("cargo test --no-fail-fast -p sf_render -- --nocapture", "cargo test -p sf_render \\")

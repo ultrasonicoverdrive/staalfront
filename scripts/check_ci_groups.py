@@ -10,7 +10,8 @@ that does not exist, when a group has no step or a step names a group that does 
 a cache family has no or two groups that save it. So that a group cannot lose its tests on one
 system or stop counting, it also refuses any step condition but `matrix.group == 'x'` (several with
 `||`, with or without `!cancelled()`) and the `runner.os == 'Linux'` of the driver step, a condition
-on the whole job, `continue-on-error` and a matrix `exclude`. The release and smoke commands, which
+on the whole job, `continue-on-error` and a matrix `exclude`. It refuses an `apt-get install` in any
+job: `scripts/ci-apt-install.sh` does that. The release and smoke commands, which
 no target count covers, must stand in the job word for word (`REQUIRED`). Two groups may share a target only as `-- X` and
 `-- --skip X` with the same X. `--release` commands run a target a second time in another profile
 and are not counted. Standard library only, so the workflow is read by its layout, not as YAML: a
@@ -41,6 +42,8 @@ FORBIDDEN = (
     (re.compile(r"^\s*exclude:.*$", re.M), "a matrix exclude"),
     (re.compile(r"^    if:.*$", re.M), "a condition on the whole job"),
 )
+# WP0.114d: packages come in through the script with a time budget, in every job.
+APT_INSTALL_RE = re.compile(r"\bapt(?:-get)?[ \t](?:[^\n;&|]*[ \t])?install\b")
 # Command lines that prove something no other check sees. An intended change edits this list too.
 REQUIRED = (
     "scripts/ci-apt-install.sh mesa-vulkan-drivers libasound2-dev xvfb libxkbcommon-x11-0",
@@ -182,6 +185,8 @@ def check(ws, text):
         return [f"{WORKFLOW}: the job `test` has no `group: [...]` line"]
     groups = [g.strip() for g in m.group(1).split(",")]
     out = [f"{what} is not allowed in the job `test`: {m.group().strip()}" for r, what in FORBIDDEN for m in r.finditer(job)]
+    commands = re.sub(r"^\s*#.*\n", "", text, flags=re.M)
+    out += [f"install packages with scripts/ci-apt-install.sh, not: {m.group()}" for m in APT_INSTALL_RE.finditer(commands)]
     runs, used, lines = {}, set(), set()
     for in_groups, script, cond in steps(job):
         driver = cond == DRIVER_CONDITION and "cargo" not in script

@@ -63,6 +63,7 @@ use crate::orders;
 use crate::path::Pathing;
 use crate::turning::{self, Mover, TurnMode, Turning};
 use crate::units::UnitTable;
+use crate::weapons::Arsenal;
 
 /// What an entity does each tick.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -207,6 +208,7 @@ pub(crate) fn advance_all(
     e: &mut Entities,
     world_motion: &Motion,
     units: &UnitTable,
+    arsenal: &Arsenal,
     ground: &Ground<'_>,
     path: &mut Pathing,
     tick: Tick,
@@ -256,7 +258,7 @@ pub(crate) fn advance_all(
                 c.walking = false;
                 c.refused = false;
                 c.stranded = false;
-                orders::run(e, i, m, units, ground, path, tick);
+                orders::run(e, i, m, units, arsenal, ground, path, tick);
             }
         }
     }

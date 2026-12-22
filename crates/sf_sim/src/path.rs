@@ -1168,6 +1168,14 @@ impl Pathing {
         self.scan = true;
     }
 
+    /// The middle of the cell unit `i` of class `class` asked its route for; `None` without
+    /// a route or a graph.
+    pub fn route_want(&self, e: &Entities, i: usize, class: u16) -> Option<Vec2> {
+        let route = &e.route[i];
+        let g = &self.graphs[self.graph_index(class)?];
+        (route.state != RouteState::Idle).then(|| Pathing::centre_of(g, route.want))
+    }
+
     /// The overlay for a stuck unit of class `class` standing at `from` that is going to
     /// `to`: the cells the bodies in `blockers` (their middle and radius) fill, with the
     /// unit's own radius and a margin of clearance added, up to [`OVERLAY_CAP`] of them,
