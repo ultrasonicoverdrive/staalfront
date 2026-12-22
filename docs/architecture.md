@@ -550,6 +550,14 @@ config (`Camera::with_config`: same focus, pivot height, zoom, viewport and
 ground, so picking stays on the terrain; the velocity resets). Saving the
 tuned values to RON is not done yet.
 
+**Debug lines** (WP1.18, `docs/rules/debug_gizmos.md`): a "Debug lines" group of six checkboxes in
+the *Camera & view* window (weapon range, body radius, footprints, haze islands, sun fit, terrain
+tiles), all off by default. World-space lines, filled fresh every frame into `sf_render::gizmo::Gizmos`
+by `sf_game::debug_gizmos::fill` and handed to `Renderer::set_gizmos`, drawn last in the scene pass,
+depth tested against the real depth, the haze mask left untouched. Numbers and colours in
+`debug_look.ron` (hot-reloaded). With every toggle off the picture is the one from before this
+package, bit for bit.
+
 ## 13. Player-facing UI (WP1.12)
 
 `sf_ui` is the in-game UI; `egui` stays for debug panels and tools. Details are in
@@ -657,7 +665,7 @@ PLAN.md §2.2 and §2.3 in code. Three CPU modules in `sf_render` (`model`, `ico
   `model_draw_calls`, `icon_draw_calls`); `DrawStats` (`dynamic_triangles`,
   `icon_instances`, `icon_draw_calls`), counted in `CountedPass::draw` like the rest.
   Models of a single-level shape count as level 0.
-- **Not hot-reloaded:** `icon.wgsl` (the scene shader is, pinned by `a_frame_polls_the_watched_shader` and off under `--shots`/`--bench`). `units.ron` and the 10 look files listed in `docs/rules/hot_reload.md` hot-reload in debug builds.
+- **Not hot-reloaded:** `icon.wgsl` (the scene shader is, pinned by `a_frame_polls_the_watched_shader` and off under `--shots`/`--bench`). `units.ron` and the 11 look files listed in `docs/rules/hot_reload.md` hot-reload in debug builds.
 
 ## 15. glTF models (WP1.10)
 

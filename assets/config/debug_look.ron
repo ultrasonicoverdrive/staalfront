@@ -1,0 +1,24 @@
+// Debug gizmo lines (WP1.18, docs/rules/debug_gizmos.md): world-space lines drawn in the scene pass
+// behind the F1 panel's "Debug lines" toggles, all off by default. Shared with 1.19's `timing` block
+// (one debug file). Hot-reloaded in debug builds (crates/sf_game/src/look_reload.rs).
+(
+    gizmos: (
+        // The CPU buffer's capacity; a frame that would need more drops the rest and counts them.
+        max_lines: 16384,
+        // Segments of a weapon range or body radius circle.
+        circle_segments: 32,
+        // World metres the lines are lifted above the ground, so they do not z-fight with it.
+        lift_m: 0.10,
+        // Clip-space depth pulled toward the camera (a fraction of clip.w): WebGPU allows no pipeline
+        // depth bias on line topologies, so this is the gizmo shader's own bias instead.
+        depth_pull: 0.0005,
+        // Seven distinct colours (linear RGB, straight alpha), one per category.
+        weapon_range: (1.0, 0.25, 0.25, 0.85),
+        footprint: (0.2, 0.85, 0.9, 0.85),
+        body: (0.95, 0.9, 0.2, 0.85),
+        haze_island: (0.25, 0.9, 0.35, 0.75),
+        sun_fit: (1.0, 0.55, 0.05, 0.9),
+        tile_drawn: (0.3, 0.55, 1.0, 0.6),
+        tile_culled: (0.85, 0.2, 0.85, 0.6),
+    ),
+)

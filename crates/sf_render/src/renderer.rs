@@ -240,6 +240,11 @@ pub struct DrawStats {
     pub haze_island_draw_calls: u32,
     /// Clear islands drawn: one per contact shadow while the haze is on.
     pub haze_island_instances: u32,
+    /// Draw calls of the debug gizmo lines (WP1.18): 1 while the buffer is not empty, else 0 (no bind,
+    /// no draw with nothing to show).
+    pub gizmo_draw_calls: u32,
+    /// Line segments drawn by that call.
+    pub gizmo_instances: u32,
 }
 
 impl DrawStats {
@@ -255,6 +260,7 @@ impl DrawStats {
             + self.decal_draw_calls
             + self.smoke_draw_calls
             + self.haze_island_draw_calls
+            + self.gizmo_draw_calls
     }
 }
 
@@ -408,6 +414,18 @@ pub struct Renderer {
     light_layout: wgpu::BindGroupLayout,
     /// The lowest and highest ground height of the terrain (metres), for fitting the map.
     ground_range: (f32, f32),
+    /// Where the sun's shadow map was fitted this frame (WP1.18: [`Renderer::sun_light_frame`]); `None`
+    /// while the sun shadow is off. One frame behind the picture it fits, like the shadow map itself.
+    sun_light_frame: Option<crate::sun_shadow::LightFrame>,
+    /// Debug gizmo lines (WP1.18): one pipeline, one growing instance buffer, drawn last in the scene
+    /// pass. The 2-index buffer (`0, 1`) that picks `a` or `b` per vertex.
+    gizmo_layout: wgpu::PipelineLayout,
+    gizmo_pipeline: wgpu::RenderPipeline,
+    gizmo_indices: wgpu::Buffer,
+    gizmos: DynamicInstances,
+    /// The `depth_pull` the gizmo pipeline was last built with; it is an override constant, so the
+    /// pipeline is only rebuilt when this changes (debug_look.ron reloading, or never).
+    gizmo_depth_pull: f32,
     camera: PlaceholderCamera,
     /// When set, replaces the placeholder camera (see [`Renderer::set_view_proj`]).
     view_proj: Option<Mat4>,
@@ -900,6 +918,31 @@ impl Renderer {
         let haze_fog = crate::haze::HazeFog::new(device, (1, 1));
         let smoke_book_layout = crate::smoke::book_layout(device);
 
+        // Debug gizmo lines (WP1.18): their own small layout (globals only, no material), line-list
+        // topology, built with the shipped `depth_pull` so the first frame already has one in case the
+        // panel's toggles turn gizmos on before any look ever reloads.
+        let gizmo_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gizmo pipeline layout"),
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
+        });
+        let gizmo_depth_pull = sf_data::debug_look::DebugLook::embedded().gizmos.depth_pull;
+        let gizmo_pipeline = crate::gizmo::build_pipeline(
+            device,
+            &gizmo_layout,
+            crate::gizmo::GIZMO_SHADER,
+            HDR_FORMAT,
+            DEPTH_FORMAT,
+            1,
+            gizmo_depth_pull,
+        )
+        .unwrap_or_else(|e| panic!("embedded shader gizmo.wgsl is invalid: {e}"));
+        let gizmo_indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("gizmo line indices"),
+            contents: bytemuck::cast_slice(&[0_u16, 1]),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+
         let meshes = MeshKind::ALL
             .iter()
             .map(|kind| {
@@ -1010,6 +1053,12 @@ impl Renderer {
             sun_sampler,
             light_layout,
             ground_range: (0.0, 0.0),
+            sun_light_frame: None,
+            gizmo_layout,
+            gizmo_pipeline,
+            gizmo_indices,
+            gizmos: DynamicInstances::default(),
+            gizmo_depth_pull,
             camera,
             view_proj: None,
             lighting,
@@ -1397,10 +1446,19 @@ impl Renderer {
                     HDR_FORMAT,
                     samples,
                 )?,
+                crate::gizmo::build_pipeline(
+                    device,
+                    &self.gizmo_layout,
+                    crate::gizmo::GIZMO_SHADER,
+                    HDR_FORMAT,
+                    DEPTH_FORMAT,
+                    samples,
+                    self.gizmo_depth_pull,
+                )?,
             ))
         })();
         match rebuilt {
-            Ok((pipeline, skinned, effect, ground_effect, shadow, cutout, gear)) => {
+            Ok((pipeline, skinned, effect, ground_effect, shadow, cutout, gear, gizmo)) => {
                 self.ground_effect_pipeline = ground_effect;
                 self.pipeline = pipeline;
                 self.skinned_pipeline = skinned;
@@ -1408,6 +1466,7 @@ impl Renderer {
                 self.gear_pipeline = gear;
                 self.effect_pipeline = effect;
                 self.shadow_pipeline = shadow;
+                self.gizmo_pipeline = gizmo;
             }
             Err(e) => panic!("the scene pipelines at {samples} samples are invalid: {e}"),
         }
@@ -2051,6 +2110,33 @@ impl Renderer {
         );
     }
 
+    /// Replace the frame's debug gizmo lines (WP1.18, `docs/rules/debug_gizmos.md`): one instance
+    /// buffer, drawn last in the scene pass. An empty slice binds nothing and draws nothing. The
+    /// pipeline is rebuilt only when `depth_pull` (from `debug_look.ron`) changed, since it is an
+    /// override constant of the shader.
+    pub fn set_gizmos(&mut self, lines: &[crate::gizmo::GizmoLine], depth_pull: f32) {
+        if depth_pull != self.gizmo_depth_pull {
+            self.gizmo_depth_pull = depth_pull;
+            self.gizmo_pipeline = crate::gizmo::build_pipeline(
+                &self.gpu.device,
+                &self.gizmo_layout,
+                crate::gizmo::GIZMO_SHADER,
+                HDR_FORMAT,
+                DEPTH_FORMAT,
+                self.samples,
+                depth_pull,
+            )
+            .unwrap_or_else(|e| panic!("embedded shader gizmo.wgsl is invalid: {e}"));
+        }
+        fill_instances(
+            &self.gpu,
+            &mut self.allocs,
+            &mut self.gizmos,
+            "gizmo lines",
+            lines,
+        );
+    }
+
     /// Replace the frame's particles and tracer dots (WP5.6a): copied into the buffer that was made at
     /// start-up, drawn in one call after the units and the icons. At most [`EFFECT_CAPACITY`] are
     /// taken; the rest are cut off and the number cut is returned (the game keeps its budget under it, so it
@@ -2354,6 +2440,13 @@ impl Renderer {
     /// The sun shadow in force (`None` = off).
     pub fn sun_shadow(&self) -> Option<&crate::sun_shadow::SunShadow> {
         self.sun.as_ref()
+    }
+
+    /// Where the sun's shadow map was fitted on the last frame (WP1.18: the gizmo sun fit box and
+    /// camera footprint); `None` while the sun shadow is off. One frame behind the picture it fits,
+    /// like the shadow map itself.
+    pub fn sun_light_frame(&self) -> Option<crate::sun_shadow::LightFrame> {
+        self.sun_light_frame
     }
 
     fn build_sun_gpu(
@@ -2754,6 +2847,12 @@ impl Renderer {
         }
     }
 
+    /// The lowest and highest ground height of the terrain (metres), both 0.0 without terrain
+    /// (WP1.18: the gizmo camera footprint uses the same range the sun shadow was fitted with).
+    pub fn ground_range(&self) -> (f32, f32) {
+        self.ground_range
+    }
+
     /// Terrain counters of the last frame (all zero without terrain or before
     /// the first frame).
     pub fn terrain_stats(&self) -> TerrainStats {
@@ -2773,6 +2872,23 @@ impl Renderer {
     /// drawn each frame, see [`Renderer::terrain_stats`].
     pub fn terrain_chunk_count(&self) -> usize {
         self.terrain.as_ref().map_or(0, |t| t.planner.chunk_count())
+    }
+
+    /// Every terrain chunk's box and its last selection: `Some(level)` for a chunk that was drawn,
+    /// `None` for one the frustum culled (WP1.18, the terrain tile gizmos). Empty without terrain or
+    /// before the first frame.
+    pub fn terrain_chunk_boxes(&self) -> Vec<(crate::frustum::Aabb, Option<u8>)> {
+        let Some(t) = &self.terrain else {
+            return Vec::new();
+        };
+        let levels = &t.planner.selection().level;
+        (0..t.planner.chunk_count())
+            .map(|i| {
+                let level = levels.get(i).copied().unwrap_or(crate::lod::NOT_DRAWN);
+                let level = (level != crate::lod::NOT_DRAWN).then_some(level);
+                (*t.planner.chunk_aabb(i), level)
+            })
+            .collect()
     }
 
     /// Upload the overlay's buffers; returns command buffers its paint
@@ -2802,6 +2918,7 @@ impl Renderer {
         globals.eye = crate::surface::eye_field(view_proj, &self.surface_look);
         (globals.surface, globals.surface2) = crate::surface::surface_fields(&self.surface_look);
         // The sun shadow (WP11.11c): fit the map to this view and give both passes the light's matrix.
+        self.sun_light_frame = None;
         if let (Some(sun), Some(gpu)) = (&self.sun, &self.sun_gpu) {
             let frame = crate::sun_shadow::fit(
                 view_proj,
@@ -2809,6 +2926,7 @@ impl Renderer {
                 self.ground_range,
                 &sun.map,
             );
+            self.sun_light_frame = Some(frame);
             let mut light = Globals::new(frame.view_proj, &self.lighting);
             // The shadow of a leaf sways with the leaf.
             light.wind = self.wind.wind;
@@ -3241,6 +3359,15 @@ impl Renderer {
             pass.set_index_buffer(self.icon_indices.slice(..), wgpu::IndexFormat::Uint16);
             pass.draw(DrawGroup::Effects, 0..6, 0..self.effect_count);
         }
+        // Debug gizmo lines (WP1.18), last of all: an empty buffer binds nothing and draws nothing, so
+        // every picture with every toggle off is the one from before this package, bit for bit.
+        if let (Some(buffer), true) = (&self.gizmos.buffer, self.gizmos.count > 0) {
+            pass.set_pipeline(&self.gizmo_pipeline);
+            pass.set_bind_group(0, &self.bind_group);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_index_buffer(self.gizmo_indices.slice(..), wgpu::IndexFormat::Uint16);
+            pass.draw(DrawGroup::Gizmos, 0..2, 0..self.gizmos.count);
+        }
         let mut stats = pass.finish();
         stats.sun_shadow_draw_calls = sun_stats.sun_shadow_draw_calls;
         stats.sun_shadow_instances = sun_stats.sun_shadow_instances;
@@ -3536,6 +3663,8 @@ enum DrawGroup {
     Cutout,
     /// The clear islands of the haze (WP11.11k-2).
     HazeIslands,
+    /// Debug gizmo lines (WP1.18).
+    Gizmos,
 }
 
 /// A render pass whose only way to draw is [`CountedPass::draw`], which
@@ -3642,6 +3771,10 @@ impl<'a> CountedPass<'a> {
             DrawGroup::HazeIslands => {
                 s.haze_island_draw_calls += 1;
                 s.haze_island_instances += n;
+            }
+            DrawGroup::Gizmos => {
+                s.gizmo_draw_calls += 1;
+                s.gizmo_instances += n;
             }
         }
     }
