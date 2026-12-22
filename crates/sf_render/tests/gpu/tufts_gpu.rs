@@ -675,9 +675,14 @@ fn tufts_take_the_wind() {
 
 /// A box on the ground at the focus, `w` wide, `h` high, `d` deep.
 fn boxed(w: f32, h: f32, d: f32) -> SceneObject {
+    boxed_at(FOCUS.x, FOCUS.z, w, h, d)
+}
+
+/// A box on the ground at `(x, z)`.
+fn boxed_at(x: f32, z: f32, w: f32, h: f32, d: f32) -> SceneObject {
     SceneObject {
         mesh: MeshKind::Cube,
-        transform: Mat4::from_translation(Vec3::new(FOCUS.x, 0.0, FOCUS.z))
+        transform: Mat4::from_translation(Vec3::new(x, 0.0, z))
             * Mat4::from_scale(Vec3::new(w, h, d)),
         color: [0.5, 0.45, 0.4],
     }
@@ -728,7 +733,8 @@ fn no_tuft_covers_a_model() {
     for msaa in [1, 4] {
         let shot = Shot {
             msaa,
-            objects: vec![boxed(3.0, 1.5, 3.0)],
+            // On the green: a metre of grass in front of its face (the focus has stones there).
+            objects: vec![boxed_at(29.5, 22.8, 2.5, 1.5, 2.0)],
             ..on()
         };
         let with = take(&shot).image;

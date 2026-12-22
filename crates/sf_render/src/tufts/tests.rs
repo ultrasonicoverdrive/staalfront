@@ -505,3 +505,17 @@ fn the_parallel_map_keeps_the_order_of_its_jobs() {
         );
     }
 }
+
+#[test]
+fn the_card_follows_an_eye_to_the_side() {
+    let root = Vec3::new(3.0, 1.0, 4.0);
+    // 3 m east and 4 m south on the ground, 5 m up: elevation 45 degrees.
+    let (right, up) = card_axes(Some(root + Vec3::new(3.0, 5.0, 4.0)), root, 0.5, 0.3);
+    assert!(
+        (right - Vec3::new(0.8, 0.0, -0.6)).length() < 1e-5,
+        "{right:?}"
+    );
+    let tilt = 0.5 * std::f32::consts::FRAC_PI_4;
+    let want = Vec3::new(-0.6 * tilt.sin(), tilt.cos(), -0.8 * tilt.sin());
+    assert!((up - want).length() < 1e-5, "{up:?}");
+}

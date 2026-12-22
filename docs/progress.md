@@ -5451,3 +5451,16 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   the look numbers were retuned for it, the occlusion was not touched. The stone clusters are a hand wide and
   hardly show.
 * **Pictures.** `docs/screenshots/wp11.11j2/` (ten JPGs). Goldens `tufts_msaa1_256.png`, `tufts_msaa4_256.png`.
+
+### WP11.11j2b note: tuft look (`wp/11.11j2b-tuft-look`)
+
+* **What.** Tufts write no depth (the occlusion, haze and smoke see the ground under them; models always cover
+  them), one card turned to the eye and leaned back (`lean`), grass thins out on bare ground (`bare_from`,
+  `bare_until`), one generator a metre with an early cut, the scatter in parallel chunks (31 ms on a 1024 m map
+  against 102 ms), `runner::terrain_sets` as one pure function. New numbers in `terrain_look.ron` `tufts`.
+* **Re-pinned.** The 64-cell hash (86,550 / 0x1653_3afe_2f34_3ccc -> 102,504 / 0x1300_1073_7a8c_ee28; the
+  one-generator change alone moves every tuft: the #288 numbers on the new generator give 86,442 tufts, a different
+  hash), `tufts_msaa1_256.png`, `tufts_msaa4_256.png`, the shipped tuft numbers, `TUFT_DE`. Nothing else moved.
+* **Not done.** The rifleman on cracked earth (own package), lazy per-chunk scatter, a GTX 1650 measurement, a
+  rifle squad in the units picture (boxes of the sandbox stand in). Rules, counts, cost: `docs/rules/terrain.md`
+  "Grass tufts". Pictures: `docs/screenshots/wp11.11j2b/`.
