@@ -138,7 +138,16 @@ pub fn vram_bytes(full: (u32, u32), levels: u32) -> u64 {
             })
             .sum()
     };
-    sum(levels) + sum(levels - 1)
+    sum(levels) + sum(levels.saturating_sub(1))
+}
+
+/// The chain needs a down and an up level: fewer than 2 levels has no up chain to build. The loader already
+/// refuses this (`sf_data` bloom_look), but a hand-built look must come back as an error, not a panic.
+pub fn check_levels(levels: u32) -> Result<(), String> {
+    if levels < 2 {
+        return Err(format!("bloom levels {levels} below 2: no up chain"));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -185,6 +194,7 @@ impl BloomGpu {
         layouts: [&wgpu::BindGroupLayout; 2],
         look: &BloomLook,
     ) -> Result<BloomGpu, String> {
+        check_levels(look.levels)?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let built = Self::build(device, size, multisampled, depth, layouts, look);
         match pollster::block_on(scope.pop()) {

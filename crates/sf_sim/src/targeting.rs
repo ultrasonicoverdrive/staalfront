@@ -515,13 +515,7 @@ impl Targeting {
     /// The best target in reach of entity `i`, with the reach of the weapon that picked it.
     fn best_target(&mut self, e: &Entities, i: usize, cx: &Context<'_>) -> Option<(usize, Fx)> {
         let def = e.def[i];
-        let farthest = cx
-            .arsenal
-            .weapons_of(def)
-            .map(|w| w.range)
-            .max()
-            .unwrap_or(Fx::ZERO);
-        let around = Vec2::splat(farthest + cx.arsenal.widest());
+        let around = Vec2::splat(cx.arsenal.scan_reach(def));
         let mut best: Option<(Key, usize, Fx)> = None;
         for stretch in self
             .scratch

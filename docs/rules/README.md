@@ -57,6 +57,26 @@ Phases 0 and 1 contain no gameplay; game rules start in phase 2 (PLAN.md §3).
 | [`structure_lifecycle.md`](structure_lifecycle.md) | One table for the life of a built structure, from the ghost to gone: trigger, result and what the player sees or hears in each state, with links to `buildings.md`, `construction.md`, `economy.md` and `repair_sell.md`. Adds no rule. Keeps the gaps visible: a structure under construction cannot be cancelled (WP6.12 will change this), a sale cannot be cancelled. | WP0.105 |
 | [`hot_reload.md`](hot_reload.md) | Debug-only hot-reload of look files under `assets/config/`: 300 ms debounce, the single route table (11 look files + 4 config files reload, 12 look files report restart needed with reasons, sim/map/scenario files never routed), `watch_allowed` under `--shots`/`--bench`, dust-only `effects.ron` reload, decal reload clears ground decals, shader poll pinned and guarded. | WP1.17 |
 | [`debug_gizmos.md`](debug_gizmos.md) | World-space debug lines behind six F1 panel toggles, all off by default: weapon range, body radius, footprints, haze islands (approximate), sun fit, terrain tiles; depth tested, drawn last in the scene pass, the haze mask left untouched; numbers in `debug_look.ron`; the gaps (approximate island, no frozen culling camera). | WP1.18 |
+| [`hitch_log.md`](hitch_log.md) | The hitch log and the command record: what a long frame is made of, measured in the game. | WP1.16a |
+| [`mission.md`](mission.md) | The mission file: the match file plus goals per player, zones, variables, teams and triggers. | WP10.1a |
+| [`triggers.md`](triggers.md) | Triggers in the simulation: the runtime of a mission's triggers in `sf_sim::triggers`. | WP10.2a, WP10.2b, WP10.2e, WP10.3a |
+| [`light_look.md`](light_look.md) | The light of the world (`light_look.ron`), presentation only. | WP11.11b |
+| [`msaa.md`](msaa.md) | MSAA 4x on the scene pass, presentation only. | WP11.11d |
+| [`decal_look.md`](decal_look.md) | Ground decals: aprons, scorch marks, craters and tracks drawn on the terrain. | WP11.11e |
+| [`smoke_look.md`](smoke_look.md) | Soft, lit smoke and dust puffs from a flipbook. | WP11.11f |
+| [`ao_look.md`](ao_look.md) | Screen-space ambient occlusion, presentation only. | WP11.11i |
+| [`haze_look.md`](haze_look.md) | Distance haze with a height term, sun-side tint and the clear island round units, presentation only. | WP11.11k, WP11.11k-2 |
+| [`bloom_look.md`](bloom_look.md) | Bloom round what glows, presentation only. | WP11.11l |
+| [`gear_data.md`](gear_data.md) | Gear data in a glb: what a model must say for its running gear to move. | WP11.11o |
+| [`dust.md`](dust.md) | Dust behind moving vehicles, presentation only. | WP11.11p |
+| [`structures_v6.md`](structures_v6.md) | The v6 player structures: the state harness, presentation only. | WP11.12l-0 |
+
+The content pipelines (generators and asset tools, not game rules) are documented in
+[`docs/pipeline/`](../pipeline/): [`blender_kit.md`](../pipeline/blender_kit.md),
+[`fx_gen.md`](../pipeline/fx_gen.md), [`hud_pictures.md`](../pipeline/hud_pictures.md),
+[`likeness.md`](../pipeline/likeness.md), [`makehuman.md`](../pipeline/makehuman.md),
+[`rust_painter.md`](../pipeline/rust_painter.md), [`terrain.md`](../pipeline/terrain.md),
+[`terrain_gen.md`](../pipeline/terrain_gen.md), [`vehicles.md`](../pipeline/vehicles.md).
 
 > **Proposal (not decided):** layout of this directory. One markdown file per rule
 > area (for example movement, armor and damage, power, economy, vision). Per rule:

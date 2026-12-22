@@ -131,8 +131,9 @@ pub struct Atlas {
     /// `WIDTH * packer.height()` RGBA8 texels.
     pixels: Vec<u8>,
     revision: u64,
-    /// The last [`CHANGE_LOG`] changes: the revision each one made and its rectangle (with the
-    /// margin for a packed bitmap: it is transparent, but never written before).
+    /// The last [`CHANGE_LOG`] changes: the revision each one made and the rectangle
+    /// [`Atlas::write`] wrote, without the margin (the margin stays transparent from the start,
+    /// so it never needs an upload of its own).
     log: std::collections::VecDeque<(u64, AtlasRect)>,
     /// The first revision of the current height: a change from before it (the image grew)
     /// cannot be uploaded in parts.

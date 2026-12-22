@@ -24,6 +24,15 @@ fn the_video_memory_is_about_two_and_three_quarter_megabytes_at_1080p() {
 }
 
 #[test]
+fn fewer_than_two_levels_is_refused_not_a_panic() {
+    assert!(check_levels(0).is_err());
+    assert!(check_levels(1).is_err());
+    assert!(check_levels(2).is_ok());
+    // vram_bytes does not underflow for a refused count.
+    assert_eq!(vram_bytes((64, 64), 0), 0);
+}
+
+#[test]
 fn the_uniforms_are_the_size_the_shaders_read() {
     assert_eq!(std::mem::size_of::<EmissiveParams>(), 16);
     assert_eq!(std::mem::size_of::<StepParams>(), 32);

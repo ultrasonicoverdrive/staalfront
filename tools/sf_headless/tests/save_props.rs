@@ -8,7 +8,8 @@
 //! claim holds and asserts it there, in the world and the restored one.
 //!
 //! The every-tick runs (a save after every tick) are here for every build over the first 100 ticks of each
-//! scenario, and in full as an ignored test for release (`docs/rules/save.md` gives the time).
+//! scenario; the first falls of every scenario come before tick 100. WP0.109 removed the ignored whole-run
+//! every-tick test: no CI job runs ignored tests, so it checked nothing automatically.
 
 mod common;
 
@@ -58,15 +59,4 @@ scenario_tests! {
     props_crush_continues_through_saves, props_crush_restores_after_every_tick_at_first => "props_crush",
     props_crush_order_continues_through_saves, props_crush_order_restores_after_every_tick_at_first => "props_crush_order",
     props_force_fire_continues_through_saves, props_force_fire_restores_after_every_tick_at_first => "props_force_fire",
-}
-
-/// A save after every tick of every props scenario, to the end and its pin: every save restores, every resave is
-/// the save. Slow in a debug build; run in release.
-#[test]
-#[ignore = "every tick of five scenarios: run in release"]
-fn every_props_scenario_restores_after_every_tick() {
-    for (name, claims) in SCENARIOS {
-        let last = run_through_saves(name, 1, claims).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(last, expected(name), "{name}");
-    }
 }

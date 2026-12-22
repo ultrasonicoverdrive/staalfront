@@ -133,7 +133,7 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 | A smoke puff is hazed like the ground at its distance, within 2/255 (measured 0.47) | `smoke.wgsl` | `a_smoke_puff_at_a_distance_is_hazed_like_the_ground_at_that_distance` |
 | The ground dust of WP11.11p (flat discs in the scene pass, before the models) is hazed like the ground it lies on and does not write the mask; a unit is never under it | `renderer.rs` (`set_ground_effects`) | `a_cloud_of_the_shipped_dust_is_hazed_like_the_ground_it_lies_on`, `the_shipped_dust_does_not_write_the_haze_mask`, `a_unit_is_never_under_the_dust` (`docs/rules/dust.md`) |
 | A static box at a light haze (0.033) keeps 95 % of its colour contrast (measured 97.3 %) | composite | `a_unit_in_the_haze_keeps_its_colour_contrast_by_the_haze_it_takes` |
-| The readability limits hold for a unit and its ground in the clear island at the worst haze of the screen, every light, both colours, plain, occlusion mean and floor, 16:9 and 21:9 | `terrain_readability.rs` | `every_shipped_light_keeps_the_three_limits_under_the_distance_haze`, `..._at_21_to_9` |
+| The readability limits hold for a unit and its ground in the clear island at the worst haze of the screen, every light, both colours, plain, occlusion mean and floor, 16:9 and 21:9 | `terrain_readability.rs` | `every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0`, `..._at_21_to_9` |
 | WP11.11t: the owner's tiers: (a) body dE 12 against the island's ground, (b) 10.5 against the ground behind the silhouette where it lies in the fade ring or past the island, at eight hazes up to the screen's worst, 16:9 and 21:9, every light, both colours, plain / ao 0.966 / ao 0.85, every unit model, level, pitch and 8 headings; (c) none within 128 px of a glow (the halo test). Far ground (full haze) reported and pinned within 0.1 per light | `terrain_readability.rs` (`behind_silhouette`, `tiers`) | `the_readability_tiers_hold_behind_the_silhouette` |
 | WP11.11t: the island holds under the occlusion (`fs_both`), MSAA 1 and 4, and after `set_msaa(4)` and `resize` on a renderer that had drawn | mask, composite, `Renderer::set_msaa` / `resize` | `the_island_holds_under_the_occlusion`, `the_island_holds_after_set_msaa_and_resize_on_a_live_renderer` |
 | WP11.11t: a cutout tree over a unit's island is hazed (MSAA 1: 1518 of 1518 tree pixels change, MSAA 4: 1573 of 1573) | `fs_cutout`, `fs_cutout_a2c` | `a_tree_over_an_island_is_hazed` |
@@ -154,7 +154,7 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 
 With the mask a unit and the ground in its island take `worst * units.share` and `worst * (1 - clear_strength)` of the screen's worst
 haze: 0 and 0 as shipped, so the margins are the ones without haze. Asserted (no exception list) for every light, both haze colours,
-plain, under the occlusion's measured mean 0.966 and its floor 0.85, at 16:9 (`every_shipped_light_keeps_the_three_limits_under_the_distance_haze`,
+plain, under the occlusion's measured mean 0.966 and its floor 0.85, at 16:9 (`every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0`,
 worst haze pinned 0.2561 at 2.235 focus distances, at least 0.22) and at 21:9 (`..._at_21_to_9`, worst 0.3016 at 2.495). The two report
 tests of WP11.11k (`the_haze_and_the_occlusion_floor_together_are_reported`, `the_haze_and_the_margins_at_21_to_9_are_reported`) are
 replaced by these asserts: every limit holds.
@@ -223,7 +223,7 @@ smallest body dE under island haze and halo is 12.54 (day, colour, ao 0.966)
 | WP11.11k-2: island flat radius halved in `haze_island.wgsl` | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
 | WP11.11k-2: the mask ignored in `haze_of` (`unmasked = 1`) | the same two |
 | WP11.11k-2: `near.max` back to 0.04 | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
-| WP11.11k-2: `units.clear_strength` 0.6 in `haze_look.ron` | `terrain_readability::every_shipped_light_keeps_the_three_limits_under_the_distance_haze` (24 to 80 of 3060 cases under a limit per light and case, neutral and day measured) |
+| WP11.11k-2: `units.clear_strength` 0.6 in `haze_look.ron` | `terrain_readability::every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0` (24 to 80 of 3060 cases under a limit per light and case, neutral and day measured) |
 | swapping near and far in the formula | not detectable: the two layers combine symmetrically, so only the values of the two layers matter; the pins are on the values |
 
 ## Cost (GTX 1650, 1600 x 900, MSAA 4, `--crowd --fight --focus 512,512 --bench --frames 700`, three alternating runs, laptop shared with another builder's compiles)

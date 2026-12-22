@@ -29,18 +29,23 @@ fn stats() -> WeaponStats {
     }
 }
 
-fn world() -> World {
-    let unit = UnitStats {
-        kind: GUNNER,
+/// A mobile unit kind of these tests; the fields that differ between them are the arguments.
+fn unit_stats(kind: Kind, size: Fx, weapon_range: Fx) -> UnitStats {
+    UnitStats {
+        kind,
         hp: 50,
         movement_class: Some(0),
         speed_per_tick: Fx::from_ratio(1, 10),
         turn_per_tick: 16,
-        size: Fx::ONE,
+        size,
         footprint: None,
-        weapon_range: Fx::from_int(4),
+        weapon_range,
         turret_per_tick: 0,
-    };
+    }
+}
+
+fn world() -> World {
+    let unit = unit_stats(GUNNER, Fx::ONE, Fx::from_int(4));
     let table = WeaponTable::new(
         vec![stats()],
         vec![Loadout {
@@ -325,4 +330,105 @@ fn every_weapon_loadout_and_armor_field_is_in_the_rules_digest() {
     assert_ne!(t.rules_digest(), base.rules_digest(), "armor percent");
     let a = t.armor().unwrap();
     assert_eq!(a.rules_digest(), a.digest());
+}
+
+/// WP0.109 (final review B2): `scan_shortfalls` finds a shooter whose scan (range + widest radius) is shorter
+/// than the contact distance of its body and the target's, and finds none once the scan covers it.
+#[test]
+fn scan_shortfalls_reports_a_body_wider_than_the_scan() {
+    let wide = Kind(2);
+    let short = || {
+        let mut w = stats();
+        w.range = Fx::HALF;
+        WeaponTable::new(
+            vec![w],
+            vec![Loadout {
+                unit: GUNNER,
+                weapons: vec![GUN],
+            }],
+        )
+        .unwrap()
+    };
+    let units = |body: Fx| {
+        UnitTable::new(vec![
+            unit_stats(GUNNER, Fx::ONE, Fx::HALF),
+            unit_stats(wide, Fx::ONE, Fx::ZERO),
+        ])
+        .unwrap()
+        .with_bodies(&[(wide, body)])
+        .unwrap()
+    };
+    // In half cells: scan 1 + widest 1 = 2 in all; contact with a body of side 2 is 1 + 1: covered (the gunner too).
+    assert_eq!(scan_shortfalls(short(), &units(Fx::ONE)), Ok(vec![]));
+    // A body of side 4: contact 1 + 2 = 3 > 2, the gunner would never pick it on its own.
+    assert_eq!(
+        scan_shortfalls(short(), &units(Fx::from_int(2))),
+        Ok(vec![(GUNNER, wide)])
+    );
+}
+
+/// WP0.109 (final review B5): force fire at a point inside the weapon's minimum range. `docs/rules/props.md`
+/// says the unit "goes until the point is within the first weapon's reach ... and fires every weapon that
+/// reaches"; it does not say what happens inside the minimum range. Today's behaviour, pinned here and written
+/// down as an open gap in `props.md`: the order counts as arrived (reach is `range + edge`), no weapon can fire
+/// (`min_range`), so the unit stands with the order for ever and fires nothing.
+#[test]
+fn force_fire_inside_the_minimum_range_stands_and_never_fires_today() {
+    let unit = unit_stats(GUNNER, Fx::ONE, Fx::from_int(4));
+    let mut gun = stats();
+    gun.min_range = Fx::from_int(2);
+    let table = WeaponTable::new(
+        vec![gun],
+        vec![Loadout {
+            unit: GUNNER,
+            weapons: vec![GUN],
+        }],
+    )
+    .unwrap();
+    let mut w = World::new(WorldConfig::new(1).with_map_size(32, 32))
+        .unwrap()
+        .with_units(UnitTable::new(vec![unit]).unwrap())
+        .unwrap()
+        .with_weapons(table)
+        .unwrap();
+    let i = spawn(&mut w);
+    let id = w.snapshot().iter().next().unwrap().id;
+    let start = w.entities.pos[i];
+    let point = Vec2::from_ints(6, 5);
+    let tick = w.tick();
+    w.schedule(
+        tick,
+        PlayerId(0),
+        crate::Command::Order {
+            ids: vec![id],
+            order: Order::AttackGround(point),
+            queued: false,
+        },
+    )
+    .unwrap();
+    let mut shots = 0;
+    for _ in 0..200 {
+        shots += w.step().shots;
+    }
+    assert_eq!(shots, 0, "nothing fires inside the minimum range");
+    assert_eq!(w.entities.pos[i], start, "the unit does not walk out");
+    assert_eq!(w.entities.order[i], Order::AttackGround(point));
+    // Control: the same order at a point between the minimum range and the range fires.
+    let far = Vec2::from_ints(8, 5);
+    let tick = w.tick();
+    w.schedule(
+        tick,
+        PlayerId(0),
+        crate::Command::Order {
+            ids: vec![id],
+            order: Order::AttackGround(far),
+            queued: false,
+        },
+    )
+    .unwrap();
+    let mut shots = 0;
+    for _ in 0..200 {
+        shots += w.step().shots;
+    }
+    assert!(shots > 0, "a point beyond the minimum range is fired at");
 }

@@ -83,7 +83,8 @@ staalfront/
 │  ├─ sf_voice_gen  filters the Piper renders into the unit voices (assets/audio/voice)
 │  ├─ sf_model_gen  generates the vertex-colour GLB models of assets/set_v5
 │  ├─ sf_look_preview  applies the colour grades of grade_look.ron to screenshots, writes contact sheets (WP11.11a-0)
-│  └─ sf_fx_gen    generates the effect textures of assets/fx (decal atlas, smoke and dust flipbooks; WP11.12f)
+│  ├─ sf_fx_gen    generates the effect textures of assets/fx (decal atlas, smoke and dust flipbooks; WP11.12f)
+│  └─ sf_terrain_gen  generates the terrain splat tiles and the tuft atlas of assets/terrain (WP11.12r)
 ├─ assets/  docs/
 ```
 
@@ -196,9 +197,10 @@ the engine demo (milestone M0) demonstrably runs does phase 2 begin.
 - WP0.11 Build and CI speed (dev profile debug and dependency opt-level, CI cache key, `rust-lld` on Windows) and the local opt-in `SF_TEST_GPU=hardware`. On `join/look-v2` 18-12-2026 (#254, stacked).
 - WP0.12 Shared test programs for sf_game, sf_render and sf_model_gen (`autotests = false`, one program per tier). On `join/look-v2` 18-12-2026 (#256, stacked).
 - WP0.13 Join sync: main into `join/look-v2`, stale docs of round R1, the picker's root check. On `join/look-v2` 18-12-2026 (#265).
-- WP0.14 Playable invariants as headless tests. Planned (18-12-2026), no branch yet.
+- WP0.14 Playable invariants as headless tests (shipped data). Merged via `join/look-v2` (#274, joined into main with #276).
 - WP0.15 Three guards: clock and I/O patterns for `sf_sim` in the determinism script, every scenario in the CI list and `pinned.rs`, a licence line for every asset file. Planned (18-12-2026), no branch yet.
-- WP0.114 Faster tests, in three PRs (build plan `docs/handover/2026-12-18/notes/buildplan-0.114-test-speed.md`). **A** (`wp/0.114-test-speed`): the CI test job cut in ten groups, `scripts/check_ci_groups.py`, `scripts/ci_times.py` and `pick_tests.py --budget`; no Rust. **B** (test fixtures: models loaded once, one renderer per setup) and **C** (renderer start order) follow after WP0.109.
+- WP0.109 Findings of the final reviews of `join/look-v2`: tests for the split hazed draw and the scan reach, bloom level and mask format checks, rule index. PR #286 to main open (22-12-2026). Open: the dust disc on slopes (A3, needs a design) and force fire inside the minimum range (B5, owner's decision). Notes in `docs/progress.md`.
+- WP0.114 Faster tests, in three PRs (build plan `docs/handover/2026-12-18/notes/buildplan-0.114-test-speed.md`). **A** (`wp/0.114-test-speed`): the CI test job cut in ten groups, `scripts/check_ci_groups.py`, `scripts/ci_times.py` and `pick_tests.py --budget`; no Rust. **B** (test fixtures: models loaded once, one renderer per setup) and **C** (renderer start order) follow.
 
 **Done when:** CI green on two OSes; `sf_math` bit-identical on Linux and Windows.
 
@@ -613,11 +615,11 @@ _Note 15-12-2026 (WP10.3a, orchestrator decision): **WP10.3 is split.** **10.3a*
   *WP11.8b (02-12-2026, Tijmen: "pak op hier"; he allowed engine extensions where needed for the photoreal route): engine side of the vehicles, render and presentation only, `sf_sim` and `sf_ai` untouched. A fixed barrel pitch per weapon and a barrel recoil after a shot (numbers in the new `assets/config/vehicle_look.ron`), exhaust smoke at an `fx_exhaust*` anchor of a moving vehicle (the `exhaust` section of `effects.ron`). On in the shipped game: the howitzer is drawn raised and cannons slide back; exhaust needs a model with the anchor (set v5 has none). Rules and gaps: `docs/rules/vehicle_look.md`, `docs/conventions.md` section 12. Open for 11.8a/d: the `fx_exhaust` node in the tank source; track UV scroll and wheels stay 11.8c.*
 - WP11.7 Original Red Alert audio (B11), optional, in `sf_audio`: reader for `.mix` archives (including Red Alert's encrypted headers: RSA-wrapped Blowfish key) and decoder for `.aud` (Westwood ADPCM and IMA ADPCM) to PCM; a mapping file in RON from Red Alert sound names to Staalfront sound-bank events; setting "Use original Red Alert audio" with the path to the player's install or freeware download. Missing or unknown files fall back to the CC0 sounds without error. Tests use only fixtures generated in the test itself (own encoder), never real Red Alert files; CI never needs them.
 - WP11.11 Look v2, engine (15-12 to 18-12-2026). On `join/look-v2`: a-0 grade preview, a the war grade, b light as data and muted team colour, c sun shadow map, d MSAA 4x, e ground decals, f lit soft smoke, g cutout foliage and wind, h normal maps, roughness and metal plus the painter's detail image, i SSAO, o vehicle part animation. PR open, not on the base (18-12-2026): k distance haze (#253), k-2 haze mask (#259), l bloom (#257), p dust trails (#266). Notes in `docs/progress.md`.
-- WP11.12 Set v6, models (15-12 to 18-12-2026). On `join/look-v2`: a Rust texture painter, b every vehicle painted, f `tools/sf_fx_gen`, g likeness harness, h vehicle kit, i architecture and prop kit, j and j2 tanks, light tank, artillery and harvester, k wheeled vehicles and vessels, l-0 to l-6 the Meridian player structures, o prop models, p collision bodies of the v6 vehicles. PR open, not on the base: r terrain tiles (#268, 18-12-2026).
+- WP11.12 Set v6, models (15-12 to 18-12-2026). On `join/look-v2`: a Rust texture painter, b every vehicle painted, f `tools/sf_fx_gen`, g likeness harness, h vehicle kit, i architecture and prop kit, j and j2 tanks, light tank, artillery and harvester, k wheeled vehicles and vessels, l-0 to l-6 the Meridian player structures, o prop models, p collision bodies of the v6 vehicles. r terrain tiles (#268, merged).
 - WP11.13 Infantry v6: own skeleton and lofted bodies, soldier kit and painter, gear for every role, a procedural clip library, cross-fade and upper-body layer in the engine, the roles in the game (packages a to g; plan of 17-12-2026). Planned, no branch yet.
 - WP11.14 Props (16-12-2026). On `join/look-v2`: a definitions and props file, b props in the simulation, c crushing, d saving and loading (save format 8), e props in the game (PR #229 closed 17-12-2026, the work went on in the j/k branch), i props drawn, j fall, dust and smoke, k force fire on props and ground with Ctrl.
 - WP11.16 Test opt-level: PR #236 closed 17-12-2026 (owner: WP0.9 had put opt-level 1 on main; no further gain measured). WP11.16b CI runs every test binary (`fail-fast: false`): on `join/look-v2` 17-12-2026, PR #246 to main open.
-- WP11.17 HUD. PR open, not on the base (18-12-2026): a one UI theme for menus and HUD (#267), h build pictures rendered from each role's own model (#269).
+- WP11.17 HUD. Merged via `join/look-v2` (main with #276): a one UI theme for menus and HUD (#267), h build pictures rendered from each role's own model (#269), g the whole HUD in one draw call from one atlas (#273).
 
 ### Phase 12 — Cartoon cutscenes
 See §9 for the design.
