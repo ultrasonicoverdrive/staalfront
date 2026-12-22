@@ -140,6 +140,9 @@ pub struct TerrainGpu {
     fog: Option<FogShading>,
     /// Per-metre runtime wear map (WP11.11j1, WP11.11j3); 1x1 dummy when splatting is off.
     wear_map: crate::wear::WearMap,
+    /// The weight mask the splat was built from; `None` while splatting is off. The tufts are scattered
+    /// from it (WP11.11j2).
+    pub weights: Option<sf_data::terrain_weights::WeightMask>,
     /// Exact GPU bytes allocated for splat arrays, weight mask mips and wear map (13 B dummies when off).
     splat_bytes: u64,
     /// The debug view last written, so a fog change rewrites the uniform with it.
@@ -686,6 +689,7 @@ pub fn build(
         .filter(|_| !photo_on && map.terrain().is_some() && splat_family_mask != 0)
         .zip(eff_splat_look);
 
+    let mut weights = None;
     let (splat_albedo_tex, splat_nr_tex, splat_weights_tex, wear_map, splat_bytes, splat_mask_size) =
         if let Some((set, _)) = splat_active {
             let side = set.side;
@@ -768,18 +772,13 @@ pub fn build(
                 }
             }
 
-            let owned_mask;
-            let mask = match splat_weights {
-                Some(m) => m,
-                None => {
-                    owned_mask = sf_data::terrain_weights::generate(
-                        map,
-                        types,
-                        &sf_data::terrain_weights::TerrainWeights::embedded(),
-                    );
-                    &owned_mask
-                }
-            };
+            let mask = splat_weights.cloned().unwrap_or_else(|| {
+                sf_data::terrain_weights::generate(
+                    map,
+                    types,
+                    &sf_data::terrain_weights::TerrainWeights::embedded(),
+                )
+            });
             let mask_mips =
                 crate::terrain_splat::rgba8_linear_mips(mask.width(), mask.height(), mask.bytes());
             let weights_tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -822,14 +821,9 @@ pub fn build(
 
             let wear = crate::wear::WearMap::new(device, mask.width(), mask.height());
             let total = set.gpu_bytes() + weights_bytes + wear.gpu_bytes();
-            (
-                albedo_tex,
-                nr_tex,
-                weights_tex,
-                wear,
-                total,
-                (mask.width() as f32, mask.height() as f32),
-            )
+            let mask_size = (mask.width() as f32, mask.height() as f32);
+            weights = Some(mask);
+            (albedo_tex, nr_tex, weights_tex, wear, total, mask_size)
         } else {
             let dummy_array = |label, format| {
                 device.create_texture(&wgpu::TextureDescriptor {
@@ -1034,14 +1028,18 @@ pub fn build(
                     multisampled: false,
                 },
             ),
-            entry(
-                10,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-            ),
+            // The wear map: the tufts' vertex stage reads it too (WP11.11j2).
+            wgpu::BindGroupLayoutEntry {
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ..entry(
+                    10,
+                    wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                )
+            },
             entry(
                 11,
                 wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
@@ -1129,6 +1127,7 @@ pub fn build(
         fog_size: (fog_extent.width, fog_extent.height),
         fog: None,
         wear_map,
+        weights,
         splat_bytes,
         current_flags: crate::renderer::DebugView::default(),
     }

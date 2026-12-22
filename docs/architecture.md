@@ -1085,7 +1085,7 @@ Rules, formats and measurements: [`rules/ai.md`](rules/ai.md). The shape, in sho
 One frame of `sf_render::Renderer::draw` is four steps, in this order:
 
 1. **Scene pass** into the HDR target (`Rgba16Float`, linear light, same size as the surface, made again on a
-   resize: `Renderer::hdr_target` shows size and generation): terrain, cell overlay, ground decals (WP11.11e: `decal.wgsl`, one instanced draw, `docs/rules/decal_look.md`), contact shadows, static
+   resize: `Renderer::hdr_target` shows size and generation): terrain, cell overlay, ground decals (WP11.11e: `decal.wgsl`, one instanced draw, `docs/rules/decal_look.md`), grass tufts (WP11.11j2: `tufts.wgsl`, one instanced draw per run of near chunks, `docs/rules/terrain.md`), contact shadows, static
    meshes, rigid and skinned units, glowing particles and tracers. Depth is `Depth32Float`, stored `Discard`
    (`Store` in a frame that has soft smoke). All pipelines of this pass are built for `HDR_FORMAT`.
    **Smoke pass** (WP11.11f, only with soft smoke puffs): its own single-sample pass over the resolved HDR target,

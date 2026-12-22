@@ -498,6 +498,8 @@ pub struct Runner {
     terrain_photo: Option<sf_render::terrain_photo::PhotoSet>,
     /// The splat tiles last handed to the renderer for a scene (`--splat`, WP11.11j1).
     terrain_splat: Option<sf_render::terrain_splat::SplatSet>,
+    /// The grass tufts last handed to the renderer for a scene (`--tufts`, WP11.11j2).
+    terrain_tufts: Option<sf_render::tufts::TuftSet>,
     /// The colour grade in force and its file (WP11.11a); presentation only.
     grade: crate::grade_state::GradeState,
     reload_looks: crate::look_reload::Looks,
@@ -864,6 +866,7 @@ impl Runner {
             gear: crate::gear_book::GearBook::with_switch(options.gear),
             terrain_photo: None,
             terrain_splat: None,
+            terrain_tufts: None,
             grade: look.0,
             reload_looks,
             pending_looks: Vec::new(),
@@ -1286,6 +1289,7 @@ impl Runner {
             failed: _,
             terrain_photo: _,
             terrain_splat: _,
+            terrain_tufts: _,
             grade: _,
             light: fresh_light,
             sun_shadows: _,
@@ -1481,6 +1485,7 @@ impl Runner {
         self.decide_terrain_photo();
         renderer.set_terrain_photo(self.terrain_photo.clone());
         renderer.set_terrain_splat(self.terrain_splat.clone());
+        renderer.set_terrain_tufts(self.terrain_tufts.clone());
     }
 
     /// The renderer-free half of [`Self::apply_terrain_photo`]: makes the decision for this scene.
@@ -1488,6 +1493,7 @@ impl Runner {
         let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
         self.terrain_photo = terrain_photo_set(&self.options, &root);
         self.terrain_splat = terrain_splat_set(&self.options, &root);
+        self.terrain_tufts = terrain_tuft_set(&self.options, &root, self.terrain_splat.is_some());
     }
 
     /// Gives the renderer and the minimap the scene that was just swapped in (the same steps as
@@ -1501,6 +1507,7 @@ impl Runner {
         };
         renderer.set_terrain_photo(self.terrain_photo.clone());
         renderer.set_terrain_splat(self.terrain_splat.clone());
+        renderer.set_terrain_tufts(self.terrain_tufts.clone());
         renderer.set_terrain(&self.map);
         renderer.set_terrain_lod(self.lod);
         self.hand_decal_atlas(&mut renderer);
@@ -3268,6 +3275,16 @@ impl Runner {
         }
     }
 
+    /// No grass tuft stands in a structure the player sees (WP11.11j2).
+    fn clear_tufts_under_structures(&mut self) {
+        if self.terrain_tufts.is_none() {
+            return;
+        }
+        if let Some(renderer) = &mut self.renderer {
+            renderer.set_tuft_blockers(self.decals.tuft_blockers(&self.snap));
+        }
+    }
+
     /// This frame's particles and tracers (WP5.6a): the events the sim thread queued since the last
     /// frame, the wrecks and the projectiles of the snapshot, at the zoom `build_units` just chose,
     /// handed to the renderer.
@@ -4172,6 +4189,7 @@ impl App for Runner {
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
             self.build_decals(alpha, clock);
+            self.clear_tufts_under_structures();
             // The shots this frame showed start their shooters' `fire` clips (WP11.7e-2) and their recoil.
             self.anims.on_fire(self.fx.shown(), clock);
             self.note_recoils(clock);
@@ -5357,6 +5375,28 @@ fn terrain_splat_set(
         Ok(set) => Some(set),
         Err(e) => {
             eprintln!("sf_game: --splat: {e}; the generated terrain stays");
+            None
+        }
+    }
+}
+
+/// Which grass tufts a scene hands the renderer (`--tufts`, WP11.11j2): `None` without the splat (the tufts
+/// are scattered from its weight mask), with `--tufts off`, or when `terrain_look.ron` `tufts.enabled` is
+/// false. On a load error, reports it and draws none.
+fn terrain_tuft_set(
+    options: &Options,
+    asset_root: &std::path::Path,
+    splat: bool,
+) -> Option<sf_render::tufts::TuftSet> {
+    if !options.tufts || !splat {
+        return None;
+    }
+    let looks = sf_render::terrain_look::TerrainLooks::embedded();
+    let look = looks.tufts().filter(|t| t.enabled)?;
+    match sf_render::tufts::TuftSet::load(asset_root, &look.manifest) {
+        Ok(set) => Some(set),
+        Err(e) => {
+            eprintln!("sf_game: --tufts: {e}; no grass tufts");
             None
         }
     }

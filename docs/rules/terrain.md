@@ -320,8 +320,7 @@ before WP11.11j1's `[bool; 256]` active-band-id skip; same FNV `0xca5f3b22b690ec
 * **j1 shader:** sample at `world_xz / vec2(width, height)`, `green = 1 - (r + g + b + a)`,
   skip layers under 0.02, height-blend using albedo alpha where the index texel is in the grass
   family. Wear map stays a separate R8 stamped by j3.
-* **j2 tufts:** use `leading(x, z)` at scatter time on the CPU (`GrassDry` -> dry tufts,
-  `GrassGreen` -> green tufts, none for earth/mud/stone).
+* **j2 tufts:** `leading(x, z)` at scatter time on the CPU picks the kind of tuft: see "Grass tufts" below.
 * **Minimap/far colour:** `shares()` combined with `splat_manifest.ron` `far_mean`.
 
 ## Terrain splatting (WP11.11j1)
@@ -359,6 +358,70 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
   over grass cells sits within 20 RGB of grass `(81, 84, 27)` and at least 40 RGB from all other
   minimap and ore-level colours: `m1` `(80.8, 91.4, 31.0)` (8.4 RGB), `m2` `(80.9, 91.1, 31.3)`
   (8.3 RGB), `gen64_seed1` `(80.1, 90.7, 31.4)` (8.1 RGB).
+
+## Grass tufts (WP11.11j2)
+
+Presentation only. Small tufts of grass and clusters of stones on the grass family, scattered once per map on the
+CPU (`sf_render::tufts`), drawn as two crossed cards an instance (`tufts_gpu`, `assets/shaders/tufts.wgsl`) from
+the atlas `assets/terrain/tufts/`. They need the splat's weight mask: no splat (`--splat off`, `--terrain-photo`,
+a map without terrain types), no tufts. Switch: `sf_game --tufts on|off`, on by default, honouring
+`tufts.enabled`. `Renderer` itself has none until `set_terrain_tufts`.
+
+The block `tufts` of `assets/config/terrain_look.ron`:
+
+| Key | Shipped | Range | Meaning |
+|---|---|---|---|
+| `enabled` | `true` | | the switch of the file |
+| `manifest` | `terrain/tufts/tufts_manifest.ron` | relative path | the atlas |
+| `seed` | 20261222 | any `u32` | of the scatter |
+| `per_m2` | 2.0 | 0..=4 | tufts per square metre at density 1 |
+| `density` | green 1.0, dry 0.7, stones_on_earth 0.15, stones_on_stone 0.3 | 0..=1 each | share of `per_m2` by leading layer |
+| `mixed_from` | 48 | 1..=255 | dry weight from which green ground gets the `mixed` tuft |
+| `border_clear_m` | 2.0 | 0..=8 | no root nearer than this to a cell of another type |
+| `scale_min`, `scale_max` | 1.0, 1.5 | 0.25..=2, min <= max | size, times the manifest's `world_mm` |
+| `cutoff` | 0.5 | 0.05..=0.95 | alpha cut |
+| `ground_blend` | 0.1 | 0..=1 | pull of the colour to the `far_mean` of the ground under it |
+| `fade_from_m`, `fade_until_m` | 55, 110 | 5..=400, from < until | distance from the eye |
+| `wear_from`, `wear_cut` | 0.15, 0.45 | 0..=1, from < cut | wear where a tuft shrinks and is gone |
+| `chunk_m` | 32 | power of two, 8..=128 | square that is culled and drawn as a whole |
+| `max_drawn` | 48000 | 0..=60000 | instances in a frame; whole chunks are left out, farthest first |
+| `max_total` | 400000 | 0..=1000000 | instances on a map; thinned evenly by a hash |
+
+* **Scatter.** For every metre of a family cell the leading layer of the weight mask gives kind and density:
+  green -> `green_a..c` (or `mixed`), dry -> `dry_a..b`, cracked earth and pebbles -> `stones_a..b`, mud -> none.
+  Place, picture, yaw, size and fade order come from an integer hash of `(seed, x, z, k)`; the same map always
+  gives the same tufts. An instance is 16 bytes and the whole map is one buffer.
+* **A tuft is ground.** It is lit as level ground (normal straight up) with the terrain's sun shadow; it is
+  dimmed in the fog of war, darkens with the ground along the shroud's edge and is not drawn in the shroud; it leaves the haze mask alone (`docs/rules/haze_look.md`); it
+  shrinks and is gone on worn ground (the wear map, read in the vertex stage).
+* **Distance.** Between `fade_from_m` and `fade_until_m` a tuft drops out once the fade passes its own hash, and
+  those left shrink and take the ground's mean colour. Past it nothing is drawn, not even an empty call. An
+  orthographic view has no eye and does not fade.
+* **Structures.** `Renderer::set_tuft_blockers` hides the tufts in the footprint of every structure the player
+  **sees**, grown by `apron.margin_m` of `decal_look.ron` (`DecalFeed::tuft_blockers`). One that is not seen hides
+  nothing: a bare patch would give it away. Units do not remove tufts.
+* **Edges.** With 4 samples the alpha becomes coverage, with 1 it is cut at `cutoff`. Every mip down to 8 texels
+  keeps the share of opaque texels of the full picture (`guarded_mips`).
+* **Readability** (`terrain_readability.rs`, without the ambient occlusion): a grass tuft is within dE 8 of its
+  ground (measured 6.3 to 7.0), and the tufts move the mean of a ground by at most dE 3.1 (an upper bound). No
+  body that is over the limit of 12 on the bare ground falls under it. Found on the way, not caused by the tufts: on **bare
+  cracked earth** the Meridian rifleman is under the body limit of 12 (10.4, 11.3 and 11.9), pinned in
+  `BARE_EARTH_MISSES`; every other body on every other ground layer is over it.
+* **Counts and memory.** `m1` 248,190 tufts, `m2` 312,986, the generated 64-cell map (seed 1) 86,550, a generated
+  1024 m map 400,000 (the cap: large maps are sparser). Atlas 2,796,192 B with mips plus 16 B a tuft: 6.8 MB on
+  `m1`, 9.2 MB at the cap. The scatter takes 11 ms on `m1` and 78 ms on the 1024 m map (release, once per map;
+  measured at `per_m2` 1.2).
+* **Cost.** scene pass at 1920 x 1080 on `m1` (`gpu::tufts_cost`, laptop GPU), eye 20 / 60 / 100 m from the ground:
+  +0.14 / +0.11 / +0.04 ms at 1 sample, +0.21 / +0.20 / +0.05 ms at 4; 2 or 3 draw calls, 4,107 to 20,949 tufts.
+* **The numbers and the ambient occlusion.** The plan's numbers (`per_m2` 1.2, size 0.8 to 1.2, `ground_blend`
+  0.35) were retuned on pictures: the tufts took the colour of their ground so well that only their occlusion
+  showed, as dark dots. The occlusion reads the tufts' depth and still makes them darker than the ground they are
+  meant to be lighter than (`docs/screenshots/wp11.11j2/tufts_ao_on_off.jpg`): open, an occlusion that leaves the
+  tufts out, or tufts without depth.
+* **Mutations verified by running:** the fog tint dropped; the shroud mix dropped; the haze mask written "keep clear"; the wear
+  read dropped, and read at `(z, x)`; no distance test; `max_drawn` and `max_total` not checked; the family check and
+  the clear border dropped; blockers from all structures. Not caught: `ground_blend` 0 (its dE stays under 8), and
+  the cutouts' haze target, which writes the 0 that is there already (the islands come after).
 
 ## Occupancy
 

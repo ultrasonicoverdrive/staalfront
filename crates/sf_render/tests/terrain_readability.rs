@@ -2257,3 +2257,132 @@ fn splat_far_mean_of_grass_areas_stays_within_bounds() {
         }
     }
 }
+
+/// A picture of the tuft atlas on the ground it stands on (WP11.11j2), as rendered in `light`.
+struct Tufted {
+    /// The splat layer and the picture.
+    name: String,
+    /// The ground bare, the tuft itself, and the two mixed by how much of the screen the tufts cover.
+    bare: [f64; 3],
+    tuft: [f64; 3],
+    mixed: [f64; 3],
+}
+
+/// Every pair of ground layer and tuft that the scatter makes, with the shipped numbers. The share of the
+/// screen is an upper bound at the flattest pitch of the readability views: every card at its largest size,
+/// none behind another, two cards at right angles (together at most `sqrt(2)` of one that faces the camera).
+fn tufted_grounds(light: &Lighting) -> Vec<Tufted> {
+    use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest};
+
+    let text = std::fs::read_to_string(assets().join(SPLAT_MANIFEST_PATH)).unwrap();
+    let splat = SplatManifest::from_ron(&text).unwrap();
+    let looks = TerrainLooks::embedded();
+    let look = looks.tufts().expect("the shipped tufts");
+    let set = sf_render::tufts::TuftSet::load(&assets(), &look.manifest).unwrap();
+    let d = look.density;
+    let up = [0.0, 1.0, 0.0];
+    let mut out = Vec::new();
+    for (layer, cells, density) in [
+        (0, 0..3, d.green),
+        (0, 5..6, d.green),
+        (1, 3..5, d.dry),
+        (2, 6..8, d.stones_on_earth),
+        (4, 6..8, d.stones_on_stone),
+    ] {
+        let far = splat.layers[layer]
+            .far_mean
+            .map(|c| srgb_to_lin(f64::from(c) / 255.0));
+        for cell in &set.cells[cells] {
+            // The mean of the opaque texels, in linear light.
+            let mut sum = [0.0; 3];
+            let mut n = 0.0;
+            for p in cell.picture.rgba().chunks_exact(4).filter(|p| p[3] >= 128) {
+                for k in 0..3 {
+                    sum[k] += srgb_to_lin(f64::from(p[k]) / 255.0);
+                }
+                n += 1.0;
+            }
+            let [u0, v0, u1, v1] = cell.uv.map(f64::from);
+            let card = (u1 - u0) * (v1 - v0) * 65536.0;
+            let pull = f64::from(look.ground_blend);
+            let tuft = std::array::from_fn(|k| sum[k] / n * (1.0 - pull) + far[k] * pull);
+            let share = f64::from(look.per_m2 * density * look.scale_max * look.scale_max)
+                * f64::from(cell.size_m[0] * cell.size_m[1])
+                * (n / card)
+                * std::f64::consts::SQRT_2
+                / pitches().into_iter().fold(f64::MAX, f64::min).tan();
+            let mixed = std::array::from_fn(|k| far[k] + (tuft[k] - far[k]) * share.min(1.0));
+            out.push(Tufted {
+                name: format!("{} on {}", cell.name, splat.layers[layer].name),
+                bare: shown(light, far, up),
+                tuft: shown(light, tuft, up),
+                mixed: shown(light, mixed, up),
+            });
+        }
+    }
+    out
+}
+
+/// The most a grass tuft may differ from its ground.
+const MAX_TUFT_DE: f64 = 8.0;
+
+/// WP11.11j2: a tuft belongs to its ground, so that grassland reads as one surface. The stone clusters are
+/// things on the ground, not the ground, and are only printed.
+#[test]
+fn a_tuft_is_close_to_the_ground_it_stands_on() {
+    let mut grass = 0;
+    for t in tufted_grounds(&Lighting::default()) {
+        let d = de(t.tuft, t.bare);
+        println!("{}: dE {d:.1}, mixed {:.1}", t.name, de(t.mixed, t.bare));
+        if !t.name.starts_with("stones") {
+            assert!(d <= MAX_TUFT_DE, "{}: dE {d:.2}", t.name);
+            grass += 1;
+        }
+    }
+    assert_eq!(grass, 6);
+}
+
+/// Bodies under the limit of 12 on the bare cracked earth of WP11.11j1, which that package did not measure (it
+/// held the map-wide mean): model, level of detail, pitch of [`pitches`], dE. The tufts are not the cause: every
+/// ground but this one is over 12 for every unit.
+const BARE_EARTH_MISSES: [(&str, usize, usize, f64); 3] = [
+    ("set_v3/meridian_rifleman.glb", 0, 0, 10.38),
+    ("set_v3/meridian_rifleman.glb", 0, 1, 11.30),
+    ("set_v3/meridian_rifleman.glb", 1, 0, 11.93),
+];
+
+/// WP11.11j2: tufts do not take the body of a unit under the limit on the ground it had it on, and take nothing
+/// that shows from the pinned ones that miss it already.
+#[test]
+fn tufted_grass_keeps_the_body_limit_of_12() {
+    let light = Lighting::default();
+    let grounds = tufted_grounds(&light);
+    let mut missed = std::collections::BTreeSet::new();
+    for file in units() {
+        let model = load(&file);
+        for (level, (at, pitch)) in (0..model.levels.len())
+            .flat_map(|l| pitches().into_iter().enumerate().map(move |p| (l, p)))
+        {
+            let mean = mean_of(&body(&light, &model, level, pitch));
+            for t in &grounds {
+                let (bare, mixed) = (de(mean, t.bare), de(mean, t.mixed));
+                let what = format!(
+                    "{file} L{level} pitch {at}, {}: {bare:.2} to {mixed:.2}",
+                    t.name
+                );
+                let pinned = BARE_EARTH_MISSES
+                    .iter()
+                    .position(|p| (p.0, p.1, p.2) == (&file[..], level, at))
+                    .filter(|_| t.name.ends_with("earth_cracked"));
+                if let Some(i) = pinned {
+                    assert!((bare - BARE_EARTH_MISSES[i].3).abs() < 0.05, "{what}");
+                    assert!(mixed > bare - 0.2, "{what}");
+                    missed.insert(i);
+                } else {
+                    assert!(bare >= MIN_MEAN_DE && mixed >= MIN_MEAN_DE, "{what}");
+                }
+            }
+        }
+    }
+    assert_eq!(missed.len(), BARE_EARTH_MISSES.len());
+}

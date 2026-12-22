@@ -43,3 +43,5 @@ mod terrain_photo;
 mod terrain_screenshot;
 mod terrain_splat_gpu;
 mod terrain_types_screenshot;
+mod tufts_cost;
+mod tufts_gpu;
