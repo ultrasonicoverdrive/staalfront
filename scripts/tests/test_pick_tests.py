@@ -538,6 +538,17 @@ class Budget(FakeWorkspace):
         p = self.budget_plan(self.SIM + ["crates/sf_game/tests/sim_thread.rs", "docs/bench/README.md"], 0.1)
         self.assertLessEqual({"sf_game/sim_thread", "sf_game/bench_scene"}, self.selected(p))
 
+    def test_the_sf_sim_lib_is_never_cut_when_a_dependency_changes(self):
+        p = self.budget_plan(["crates/sf_math/src/lib.rs"], 0.1)
+        self.assertEqual(p["touched"], ["sf_math"])
+        self.assertEqual(self.libs(p), {"sf_math", "sf_sim"})
+        self.assertNotIn("sf_sim/lib", self.cut(p))
+        self.assertIn("sf_data/lib", self.cut(p))
+        # Counted once: sf_math lib 9 and doc 5, sf_sim lib 34, golden 15, scen 6 = 69 s.
+        self.assertEqual(p["seconds"], 69.0)
+        # A change that sf_sim does not depend on does not select it.
+        self.assertNotIn("sf_sim", self.libs(self.budget_plan(["crates/sf_render/src/lib.rs"], 0.1)))
+
     def test_nearest_dependent_first_then_cheapest(self):
         # sf_sim lib 34 + doc 5 + golden 15 + scen 6 = 60 s; the budget leaves room for 20 s.
         costs = COSTS + "sf_game\tbench_scene\t0.0\t0.0\nsf_headless\tlib\t3.0\t3.0\n"

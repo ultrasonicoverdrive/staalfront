@@ -7,9 +7,13 @@ Reads the job `test` of `.github/workflows/ci.yml` and the targets from `cargo m
 which targets each group's `cargo test` commands run, and fails when a target (lib, bin, example,
 integration test, doc tests) runs in no group or in two, when a command names a package or test
 that does not exist, when a group has no step or a step names a group that does not exist, and when
-a cache family has no or two groups that save it. Two groups may share a target only as `-- X` and
+a cache family has no or two groups that save it. So that a group cannot lose its tests on one
+system or stop counting, it also refuses any step condition but `matrix.group == 'x'` (several with
+`||`, with or without `!cancelled()`) and the `runner.os == 'Linux'` of the driver step, a condition
+on the whole job, `continue-on-error` and a matrix `exclude`. The release and smoke commands, which
+no target count covers, must stand in the job word for word (`REQUIRED`). Two groups may share a target only as `-- X` and
 `-- --skip X` with the same X. `--release` commands run a target a second time in another profile
-and are left out. Standard library only, so the workflow is read by its layout, not as YAML: a
+and are not counted. Standard library only, so the workflow is read by its layout, not as YAML: a
 `cargo test` argument this script does not know is an offence, never skipped.
 """
 
@@ -27,6 +31,40 @@ from pick_tests import Workspace, load_metadata  # noqa: E402
 WORKFLOW = ".github/workflows/ci.yml"
 GROUP_REF_RE = re.compile(r"matrix\.group == '([^']+)'")
 INCLUDE_RE = re.compile(r"^\s+- \{ group: ([\w-]+), cache: ([\w-]+), save: (true|false) \}$", re.M)
+GROUP = r"matrix\.group == '[^']+'"
+GROUPS = rf"(?:{GROUP}|\({GROUP}(?: \|\| {GROUP})+\))"
+CONDITION_RE = re.compile(rf"{GROUP}|\$\{{\{{ !cancelled\(\) && {GROUPS} \}}\}}")
+DRIVER_CONDITION = "runner.os == 'Linux'"
+# (pattern, what it is) of the job lines that would let a group lose tests or fail unseen.
+FORBIDDEN = (
+    (re.compile(r"^\s*(?:- )?continue-on-error:.*$", re.M), "continue-on-error"),
+    (re.compile(r"^\s*exclude:.*$", re.M), "a matrix exclude"),
+    (re.compile(r"^    if:.*$", re.M), "a condition on the whole job"),
+)
+# Command lines that prove something no other check sees. An intended change edits this list too.
+REQUIRED = (
+    "cargo test --release -p sf_math",
+    "cargo test --release -p sf_data --test golden",
+    "cargo test --release -p sf_sim",
+    'xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p sf_demo -- "$@"',
+    'cargo run -p sf_demo -- "$@"',
+    "run --shots demo-out",
+    'for shot in close_up middle whole_map; do test -s "demo-out/$shot.png"; done',
+    "run --bench --windowed --frames 300 --out demo-out/bench.json",
+    "test -s demo-out/bench.json",
+    "grep -q '\"samples\": 300' demo-out/bench.json",
+    "grep -q '\"combat\": false' demo-out/bench.json",
+    "run --bench --fight --windowed --frames 300 --out demo-out/bench-fight.json",
+    "test -s demo-out/bench-fight.json",
+    "grep -q '\"samples\": 300' demo-out/bench-fight.json",
+    "grep -q '\"combat\": true' demo-out/bench-fight.json",
+    "grep -q '\"skirmish_units\": 720' demo-out/bench-fight.json",
+    "grep -q '\"fx_events\": [1-9]' demo-out/bench-fight.json",
+    "grep -Eq '\"fx_dropped\": 0(,|$)' demo-out/bench-fight.json",
+    'xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p sf_game -- --shots sandbox-out',
+    "cargo run -p sf_game -- --shots sandbox-out",
+    'for shot in close_up middle whole_map; do test -s "sandbox-out/$shot.png"; done',
+)
 
 
 def test_job(text):
@@ -36,13 +74,13 @@ def test_job(text):
 
 
 def steps(job):
-    """`(groups or None, run script)` of every step; None = the step runs in every group."""
+    """`(groups or None, run script, condition)` of every step; None = it runs in every group."""
     out = []
     for part in re.split(r"^      - ", job.split("    steps:\n", 1)[-1], flags=re.M)[1:]:
         cond = re.search(r"^\s*if: (.*)$", part, re.M)
         groups = GROUP_REF_RE.findall(cond.group(1)) if cond else []
         run = re.search(r"^\s*(?:run: )(\|\n)?(.*)", part, re.M | re.S)
-        out.append((groups or None, run.group(2) if run else ""))
+        out.append((groups or None, run.group(2) if run else "", cond.group(1).strip() if cond else ""))
     return out
 
 
@@ -74,7 +112,10 @@ def targets_of(ws, package):
 def covered(ws, command, script):
     """`(targets, part, offences)` of one `cargo test` line: the `(package, kind, name)` it runs and
     the name filter (`None`, `("only", X)` or `("skip", X)`)."""
-    words = shlex.split(command)[2:]
+    try:
+        words = shlex.split(command)[2:]
+    except ValueError:  # an open quote, or a backslash at the end
+        return [], None, [f"a cargo test command must stand whole on one line: {command}"]
     bad, packages, exclude, chosen = [], [], [], []
     workspace, part = False, None
     if "${args[@]}" in words:
@@ -139,8 +180,13 @@ def check(ws, text):
     if not m:
         return [f"{WORKFLOW}: the job `test` has no `group: [...]` line"]
     groups = [g.strip() for g in m.group(1).split(",")]
-    out, runs, used = [], {}, set()
-    for in_groups, script in steps(job):
+    out = [f"{what} is not allowed in the job `test`: {m.group().strip()}" for r, what in FORBIDDEN for m in r.finditer(job)]
+    runs, used, lines = {}, set(), set()
+    for in_groups, script, cond in steps(job):
+        driver = cond == DRIVER_CONDITION and "cargo" not in script
+        if cond and not driver and not CONDITION_RE.fullmatch(cond):
+            out.append(f"a step condition may only name groups and !cancelled(): {cond}")
+        lines.update(line.strip() for line in script.splitlines())
         for g in in_groups or ():
             used.add(g)
             if g not in groups:
@@ -157,6 +203,7 @@ def check(ws, text):
             for g in in_groups or groups:
                 for t in targets:
                     runs.setdefault(t, []).append((g, part))
+    out += [f"this command line is gone from the job `test`: {r}" for r in REQUIRED if r not in lines]
     out += [f"the group {g} has no step" for g in groups if g not in used]
     for p in ws.packages:
         for t in targets_of(ws, p):

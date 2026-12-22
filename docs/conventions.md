@@ -236,13 +236,16 @@ PLAN.md).
 - **Time budget of the pick (WP0.114):** `pick_tests.py --budget MINUTES` (default 15, `0` = no limit) leaves
   the dearest tests of crates that only *depend* on a touched crate to CI: nearest dependent first, cheapest
   first, by the CI seconds in `scripts/test-costs.tsv`. Never cut: the lib, bin, doc and `fast` tests of a
-  touched crate, a `judge` unit (sf_sim `golden` and `determinism`, sf_headless `pinned`), `--also`, and any
+  touched crate, a `judge` unit (sf_sim `golden` and `determinism`, sf_headless `pinned`), the sf_sim lib tests
+  whenever sf_sim or one of its dependencies (sf_math) is touched, `--also`, and any
   target selected because of its own sources, a file it names, `scan-tests` or `pin`. What was cut is printed as
   `SKIPPED (over budget, CI runs them):`; both SKIPPED lists go in the PR body. A change in `sf_sim` typically
   leaves the sf_game lib tests to CI, so look at the PR's `game-lib-*` jobs before calling such a PR done.
   The table is written by `python -I scripts/ci_times.py --costs <run> <job logs>`; a new test needs no row.
 - **CI groups (WP0.114):** the job `test` of `ci.yml` is cut in groups that run side by side; every test target
-  runs in exactly one of them, and `scripts/check_ci_groups.py` (CI lint) fails otherwise. A new crate lands in
+  runs in exactly one of them, and `scripts/check_ci_groups.py` (CI lint) fails otherwise. It also refuses
+  what would hide a missing or red test (another step condition than the group, `continue-on-error`, a matrix
+  `exclude`) and checks that the release and smoke commands still stand there word for word. A new crate lands in
   `rest`, a new sf_game test program in `game-tests`, a new sf_headless one in `headless-rest`: nothing to edit.
   Giving a package its own group: add the group, its `include` line and its step, and one `--exclude` in `rest`.
   A changed layout is proved with `scripts/ci_times.py --counts` on the job logs of two runs: the same tests ran.

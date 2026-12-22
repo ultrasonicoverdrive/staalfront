@@ -51,7 +51,7 @@ for the least to CI. The estimate of a unit is its seconds on CI in `scripts/tes
 slower of Linux and Windows; 5 s without a row) plus 4 s to link each program. Only the lib, bin
 and `fast` tests of crates that merely DEPEND on a touched crate can be cut: nearest dependent
 first, cheapest first, whatever still fits is kept. Never cut: everything of a touched crate, a
-`judge` unit, and every unit selected for another reason than `fast` (`--also`, own sources, a
+`judge` unit, the lib tests of sf_sim (`JUDGE_LIBS`), and every unit selected for another reason than `fast` (`--also`, own sources, a
 file it names, `scan-tests`, `pin`). What was cut is printed as `SKIPPED (over budget, CI runs
 them)`: paste that block in the PR body, a break in it shows in the PR's CI run.
 
@@ -87,6 +87,9 @@ COSTS = "scripts/test-costs.tsv"
 COSTS_HEADER = ["crate", "unit", "linux_s", "windows_s"]
 DEFAULT_BUDGET = 15.0  # minutes
 UNIT_SECONDS = 5.0  # a unit without a row in COSTS
+# Crates whose lib tests are never cut when the crate or one of its dependencies is touched; the
+# `judge` flag of the table does the same for test targets, but a lib has no row there.
+JUDGE_LIBS = ("sf_sim",)
 LINK_SECONDS = 4.0  # per test program; an estimate, not a measurement
 GPU_MARKERS = (
     "GpuOptions::software",
@@ -652,7 +655,7 @@ def distances(ws, touched):
 def apply_budget(ws, touched, rdeps, chosen, cuttable, budget, costs):
     """`(estimated seconds, cut)`: the estimate of what stays, and the `(package, unit, seconds)`
     left to CI. `cuttable` holds the chosen units that may be cut; the lib and bin tests of the
-    crates in `rdeps` may be too, and nothing else. `budget` is in minutes, 0 = no limit."""
+    crates in `rdeps` may be too (not the lib of `JUDGE_LIBS`), and nothing else. `budget` is in minutes, 0 = no limit."""
     program = {(p, u): t for p, u, _, t in ws.units()}
     linked = set()
 
@@ -670,12 +673,14 @@ def apply_budget(ws, touched, rdeps, chosen, cuttable, budget, costs):
     total = 0.0
     keep = [(p, u) for p in ws.packages if p in touched for u in crate_units(p)]
     keep += [(p, "doc") for p in ws.packages if p in touched and ws.has_kind(p, "lib")]
-    keep += sorted(chosen - cuttable)
+    judge_libs = [(p, "lib") for p in ws.packages if p in rdeps and p in JUDGE_LIBS and ws.has_kind(p, "lib")]
+    keep += judge_libs + sorted(chosen - cuttable)
     for p, u in keep:
         total += cost(p, u)
         linked.add((p, program.get((p, u), u)))
     far = distances(ws, touched)
-    rest = [(p, u) for p in ws.packages if p in rdeps for u in crate_units(p)] + sorted(cuttable)
+    rest = [(p, u) for p in ws.packages if p in rdeps for u in crate_units(p) if (p, u) not in judge_libs]
+    rest += sorted(cuttable)
     cut = []
     for p, u in sorted(rest, key=lambda x: (far[x[0]], cost(*x), ws.packages.index(x[0]), x[1])):
         seconds = cost(p, u)

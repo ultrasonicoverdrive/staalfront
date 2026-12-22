@@ -105,6 +105,52 @@ class CiGroups(unittest.TestCase):
         self.assertIn("a step names the group rendr, which the matrix does not have", out)
         self.assertIn("the group render has no step", out)
 
+    def test_any_other_step_condition_fails(self):
+        shipped = "if: matrix.group == 'render'"
+        for cond in (
+            "matrix.group == 'render' && runner.os == 'Linux'",
+            "false && matrix.group == 'render'",
+            "${{ !cancelled() && matrix.group == 'render' && runner.os == 'Linux' }}",
+            "matrix.group == 'render' && github.event_name == 'push'",
+        ):
+            out = self.offences(shipped, f"if: {cond}")
+            self.assertEqual(out, [f"a step condition may only name groups and !cancelled(): {cond}"])
+        # The driver step's own condition is no way out for a step that runs cargo.
+        out = self.offences(shipped, "if: runner.os == 'Linux'")
+        self.assertIn("a step condition may only name groups and !cancelled(): runner.os == 'Linux'", out)
+
+    def test_a_condition_on_the_whole_job_fails(self):
+        name = "    name: test (${{ matrix.os }}, ${{ matrix.group }})\n"
+        out = self.offences(name, name + "    if: github.event_name == 'push'\n")
+        self.assertEqual(
+            out, ["a condition on the whole job is not allowed in the job `test`: if: github.event_name == 'push'"]
+        )
+
+    def test_continue_on_error_fails_on_the_job_and_on_a_step(self):
+        name = "    name: test (${{ matrix.os }}, ${{ matrix.group }})\n"
+        step = "        if: matrix.group == 'render'\n"
+        for old, new in ((name, name + "    continue-on-error: true\n"), (step, step + "        continue-on-error: true\n")):
+            out = self.offences(old, new)
+            self.assertEqual(out, ["continue-on-error is not allowed in the job `test`: continue-on-error: true"])
+
+    def test_a_matrix_exclude_fails(self):
+        line = "          - { group: headless-rest, cache: headless-rest, save: true }\n"
+        out = self.offences(line, line + "        exclude:\n          - { os: windows-latest, group: render }\n")
+        self.assertEqual(out, ["a matrix exclude is not allowed in the job `test`: exclude:"])
+
+    def test_every_release_and_smoke_command_must_be_there(self):
+        for line in cg.REQUIRED:
+            broken = "\n".join(
+                x.replace(line, "true") if x.strip() in (line, "run: " + line) else x for x in SHIPPED.split("\n")
+            )
+            self.assertNotEqual(broken, SHIPPED)
+            out = cg.check(workspace(), broken)
+            self.assertEqual(out, [f"this command line is gone from the job `test`: {line}"])
+
+    def test_a_command_over_two_lines_is_an_offence(self):
+        out = self.offences("cargo test --no-fail-fast -p sf_render -- --nocapture", "cargo test -p sf_render \\")
+        self.assertIn("a cargo test command must stand whole on one line: cargo test -p sf_render \\", out)
+
     def test_a_cache_without_a_saver_fails(self):
         out = self.offences("cache: workspace, save: true", "cache: workspace, save: false")
         self.assertEqual(out, ["cache workspace: exactly one group must save it, found 0"])
