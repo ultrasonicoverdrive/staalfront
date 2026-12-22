@@ -544,3 +544,99 @@ fn splat_look_validation_rejects_bad_values_and_names() {
     let unknown = bad(r#"family: ["grass"]"#, r#"family: ["swamp"]"#).unwrap();
     assert!(unknown.check_names(&types).is_err());
 }
+
+/// WP11.11j2: every number of the shipped `tufts` block.
+#[test]
+fn the_shipped_tuft_numbers_are_pinned() {
+    let (_, looks) = shipped();
+    let want = TuftLook {
+        enabled: true,
+        manifest: "terrain/tufts/tufts_manifest.ron".into(),
+        seed: 20_261_222,
+        per_m2: 2.0,
+        density: TuftDensity {
+            green: 1.0,
+            dry: 0.7,
+            stones_on_earth: 0.15,
+            stones_on_stone: 0.3,
+        },
+        mixed_from: 48,
+        border_clear_m: 2.0,
+        scale_min: 1.0,
+        scale_max: 1.5,
+        cutoff: 0.5,
+        ground_blend: 0.1,
+        fade_from_m: 55.0,
+        fade_until_m: 110.0,
+        wear_from: 0.15,
+        wear_cut: 0.45,
+        chunk_m: 32,
+        max_drawn: 48_000,
+        max_total: 400_000,
+    };
+    assert_eq!(looks.tufts(), Some(&want));
+}
+
+/// The shipped file cut before its `tufts` block, and the block.
+fn split_at_tufts() -> (String, String) {
+    let text = EMBEDDED_TERRAIN_LOOK.replace("\r\n", "\n");
+    let at = text.find("    tufts: (").expect("the tufts block");
+    (text[..at].to_owned(), text[at..].to_owned())
+}
+
+#[test]
+fn the_loader_refuses_broken_tuft_numbers() {
+    let (head, block) = split_at_tufts();
+    let shipped = shipped().1.tufts().unwrap().clone();
+    let refused = |key: &str, to: &str, why: &str| {
+        let line = block
+            .lines()
+            .find(|l| l.trim_start().starts_with(&format!("{key}: ")))
+            .unwrap_or_else(|| panic!("no key {key}"));
+        let bad = head.clone() + &block.replacen(line, &format!("{key}: {to},"), 1);
+        let e = TerrainLooks::from_ron(&bad).expect_err(key).0;
+        assert!(
+            e.contains(why),
+            "{key}: {to}: refused with '{e}', want {why}"
+        );
+    };
+    refused(
+        "fade_from_m",
+        &format!("{:?}", shipped.fade_until_m),
+        "tufts.fade_from_m",
+    );
+    refused(
+        "wear_from",
+        &format!("{:?}", shipped.wear_cut),
+        "tufts.wear_from",
+    );
+    refused(
+        "scale_min",
+        &format!("{:?}", shipped.scale_max + 0.1),
+        "tufts.scale_min",
+    );
+    refused("per_m2", "4.1", "tufts.per_m2");
+    refused(
+        "density",
+        "(green: 1.1, dry: 0.7, stones_on_earth: 0.1, stones_on_stone: 0.1)",
+        "tufts.density",
+    );
+    refused("mixed_from", "0", "tufts.mixed_from");
+    refused("border_clear_m", "8.5", "tufts.border_clear_m");
+    refused("ground_blend", "1.5", "tufts.ground_blend");
+    refused("chunk_m", "24", "tufts.chunk_m");
+    refused("max_drawn", "60001", "tufts.max_drawn");
+    refused("max_total", "1000001", "tufts.max_total");
+    refused("cutoff", "0.01", "tufts.cutoff");
+    refused("manifest", "\"../tufts.ron\"", "tufts.manifest");
+    refused("seed", "1, sead: 1", "sead");
+}
+
+#[test]
+fn a_look_without_a_tufts_block_has_no_tufts() {
+    let without = TerrainLooks::from_ron(&(split_at_tufts().0 + ")")).expect("still valid");
+    assert_eq!(without.tufts(), None);
+    let mut shipped = TerrainLooks::embedded();
+    shipped.tufts = None;
+    assert_eq!(without, shipped, "nothing else changes");
+}

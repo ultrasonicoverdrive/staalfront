@@ -70,3 +70,21 @@ fn splat_is_on_by_default_off_when_requested_and_disabled_by_photo() {
     let both = runner("--sandbox --terrain-photo --splat on");
     assert!(terrain_splat_set(&both.options, &asset_root()).is_none());
 }
+
+/// WP11.11j2: a scene hands tufts over exactly when it hands the splat over and nobody turned them off.
+#[test]
+fn tufts_follow_the_splat_decision() {
+    // One runner for all: making one takes seconds, the decision only reads its options.
+    let mut r = runner("--sandbox");
+    let mut handed = |tufts: bool, splat: bool, photo: bool| {
+        r.options.tufts = tufts;
+        r.options.splat = splat;
+        r.options.terrain_photo = photo;
+        r.decide_terrain_photo();
+        (r.terrain_splat.is_some(), r.terrain_tufts.is_some())
+    };
+    assert_eq!(handed(true, true, false), (true, true));
+    assert_eq!(handed(false, true, false), (true, false));
+    assert_eq!(handed(true, false, false), (false, false));
+    assert_eq!(handed(true, true, true), (false, false));
+}

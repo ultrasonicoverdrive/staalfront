@@ -1,0 +1,372 @@
+use std::path::PathBuf;
+use std::sync::LazyLock;
+
+use glam::{Mat4, Vec3};
+use sf_data::terrain::TerrainLayer;
+use sf_data::terrain_weights::{TerrainWeights, generate};
+
+use super::*;
+use crate::terrain_look::TerrainLooks;
+
+fn assets() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+}
+
+static SET: LazyLock<TuftSet> = LazyLock::new(|| {
+    TuftSet::load(&assets(), "terrain/tufts/tufts_manifest.ron").expect("the shipped atlas")
+});
+
+/// The shipped numbers at one tuft per square metre.
+fn look() -> TuftLook {
+    let mut l = TerrainLooks::embedded().tufts().unwrap().clone();
+    l.per_m2 = 1.0;
+    l
+}
+
+/// A flat map of `cells` x `cells` grass cells.
+fn grass(cells: u32) -> Map {
+    let side = cells * 4;
+    let ids = vec![0; (cells * cells) as usize];
+    Map::from_parts(
+        side,
+        side,
+        1.0,
+        vec!["grass".into()],
+        vec![0; ((side + 1) * (side + 1)) as usize],
+        vec![0; (side * side) as usize],
+    )
+    .unwrap()
+    .with_terrain(
+        TerrainLayer::new(cells, cells, ids).unwrap(),
+        &TerrainTypes::embedded(),
+    )
+    .unwrap()
+}
+
+/// A mask that is `[dry, earth, mud, stone]` everywhere.
+fn uniform(map: &Map, texel: [u8; 4]) -> WeightMask {
+    let n = (map.width() * map.height()) as usize;
+    WeightMask::from_raw(map.width(), map.height(), texel.repeat(n))
+}
+
+fn scatter(map: &Map, mask: &WeightMask, look: &TuftLook) -> TuftField {
+    let family = ["grass".to_owned()];
+    TuftField::scatter(map, &TerrainTypes::embedded(), &family, mask, look, &SET)
+}
+
+fn own_mask(map: &Map) -> WeightMask {
+    generate(map, &TerrainTypes::embedded(), &TerrainWeights::embedded())
+}
+
+#[test]
+fn the_manifest_has_eight_cells_in_the_documented_order() {
+    use TuftKind::{Dry, Grass, Stones};
+    let text = std::fs::read_to_string(assets().join("terrain/tufts/tufts_manifest.ron")).unwrap();
+    let m = TuftManifest::from_ron(&text).unwrap();
+    let want = [
+        ("green_a", Grass, (500, 400), 251, 100),
+        ("green_b", Grass, (600, 450), 251, 100),
+        ("green_c", Grass, (450, 300), 251, 100),
+        ("dry_a", Dry, (550, 450), 251, 100),
+        ("dry_b", Dry, (700, 500), 507, 100),
+        ("mixed", Grass, (600, 400), 507, 100),
+        ("stones_a", Stones, (300, 120), 507, 0),
+        ("stones_b", Stones, (250, 100), 507, 0),
+    ];
+    let got: Vec<_> = m
+        .cells
+        .iter()
+        .map(|c| (&c.name[..], c.kind, c.world_mm, c.root_v, c.sway_top_pct))
+        .collect();
+    assert_eq!(got, want);
+    // The pictures the scatter picks from are the ones their names say.
+    let names = |cells: &[u32]| {
+        cells
+            .iter()
+            .map(|&i| CELL_NAMES[i as usize])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&GREEN), ["green_a", "green_b", "green_c"]);
+    assert_eq!(names(&DRY), ["dry_a", "dry_b"]);
+    assert_eq!(names(&MIXED), ["mixed"]);
+    assert_eq!(names(&STONES), ["stones_a", "stones_b"]);
+    // The card's lower edge is the lower edge of the ground line's row.
+    let (lo, hi) = (4.0 / 256.0, 252.0 / 256.0);
+    assert_eq!(SET.cells[4].uv, [lo, lo, hi, hi]);
+    // Another order is refused.
+    assert!(TuftManifest::from_ron(&text.replace("green_a", "green_x")).is_err());
+}
+
+#[test]
+fn the_layers_are_the_atlas_cells() {
+    let bytes = std::fs::read(assets().join("terrain/tufts/tufts.png")).unwrap();
+    let atlas = BaseTexture::decode(&bytes, Some("image/png")).unwrap();
+    let texel = |t: &BaseTexture, x: u32, y: u32| {
+        let at = ((y * t.width() + x) * 4) as usize;
+        t.rgba()[at..at + 4].to_vec()
+    };
+    assert_eq!(SET.cells.len(), 8);
+    for (i, c) in SET.cells.iter().enumerate() {
+        let (x0, y0) = (i as u32 % 4 * 256, i as u32 / 4 * 256);
+        assert_eq!((c.picture.width(), c.picture.height()), (256, 256));
+        for (x, y) in [(0, 0), (255, 255), (128, 240), (90, 200)] {
+            assert_eq!(
+                texel(&c.picture, x, y),
+                texel(&atlas, x0 + x, y0 + y),
+                "{} at {x},{y}",
+                c.name
+            );
+        }
+    }
+    assert_eq!(SET.gpu_bytes(), 8 * 349_524);
+}
+
+#[test]
+fn every_mip_keeps_the_cells_coverage() {
+    for c in &SET.cells {
+        let levels = guarded_mips(&c.picture, c.coverage);
+        assert_eq!(levels.len(), 9);
+        for l in levels.iter().filter(|l| l.width >= 8) {
+            let got = coverage_of(l);
+            assert!(got >= c.coverage, "{} at {}: {got}", c.name, l.width);
+        }
+    }
+    // Blades one texel wide, every eighth column: plain mips lose them at once.
+    let rgba = (0..256 * 256)
+        .flat_map(|i| [60, 90, 20, if i % 8 == 0 { 255 } else { 0 }])
+        .collect();
+    let thin = BaseTexture::from_rgba(256, 256, rgba).unwrap();
+    let plain = coverage_of(&thin.mip_chain()[2]);
+    assert_eq!(plain, 0.0, "the fixture needs the guard");
+    for l in guarded_mips(&thin, 0.125).iter().filter(|l| l.width >= 8) {
+        assert!(coverage_of(l) >= 0.125, "thin blades at {}", l.width);
+    }
+}
+
+fn fnv(field: &TuftField) -> u64 {
+    let mut h = Fnv1a64::new();
+    for i in field.instances() {
+        i.root.iter().for_each(|v| h.write_u32(v.to_bits()));
+        h.write_u32(i.packed);
+    }
+    h.finish()
+}
+
+#[test]
+fn the_same_map_gives_the_same_tufts() {
+    let map = sf_data::map::generate::generate_cells(64, 64, 1);
+    let mask = own_mask(&map);
+    let shipped = TerrainLooks::embedded().tufts().unwrap().clone();
+    let a = scatter(&map, &mask, &shipped);
+    let b = scatter(&map, &mask, &shipped);
+    assert_eq!(a.instances(), b.instances());
+    let mut other = shipped.clone();
+    other.seed += 1;
+    assert_ne!(a.instances(), scatter(&map, &mask, &other).instances());
+    let got = (a.instances().len(), fnv(&a));
+    assert_eq!(
+        got,
+        (86_550, 0x1653_3afe_2f34_3ccc),
+        "got ({}, {:#x})",
+        got.0,
+        got.1
+    );
+}
+
+#[test]
+fn no_tuft_stands_off_the_grass_family() {
+    let generated = sf_data::map::generate::generate_cells(64, 64, 1);
+    let m2 = Map::load(&assets().join("maps/m2")).unwrap();
+    for (name, map) in [("generated", generated), ("m2", m2)] {
+        let field = scatter(&map, &own_mask(&map), &look());
+        assert!(field.instances().len() > 1000, "{name}: hardly any tufts");
+        let terrain = map.terrain().unwrap();
+        for i in field.instances() {
+            let (x, z) = (i.root[0], i.root[2]);
+            let (cx, cz) = ((x / 4.0) as u32, (z / 4.0) as u32);
+            assert_eq!(terrain.get(cx, cz), Some(0), "{name}: a tuft off the grass");
+            for nz in cz.saturating_sub(1)..=cz + 1 {
+                for nx in cx.saturating_sub(1)..=cx + 1 {
+                    if terrain.get(nx, nz).unwrap_or(0) == 0 {
+                        continue;
+                    }
+                    let (x0, z0) = (nx as f32 * 4.0, nz as f32 * 4.0);
+                    let (dx, dz) = (x - x.clamp(x0, x0 + 4.0), z - z.clamp(z0, z0 + 4.0));
+                    let d = dx.hypot(dz);
+                    assert!(d >= 1.999, "{name}: a tuft {d} m from another type");
+                }
+            }
+        }
+        // Without the clear border the rule that a cell is grass must hold alone.
+        let mut close = look();
+        close.border_clear_m = 0.0;
+        for i in scatter(&map, &own_mask(&map), &close).instances() {
+            let cell = ((i.root[0] / 4.0) as u32, (i.root[2] / 4.0) as u32);
+            assert_eq!(
+                terrain.get(cell.0, cell.1),
+                Some(0),
+                "{name}: off the grass"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_leading_layer_picks_the_kind() {
+    let map = grass(8);
+    let kinds = |texel: [u8; 4]| {
+        let field = scatter(&map, &uniform(&map, texel), &look());
+        let distinct = |of: fn(&TuftInstance) -> u32| {
+            let all: std::collections::BTreeSet<u32> = field.instances().iter().map(of).collect();
+            all.into_iter().collect::<Vec<u32>>()
+        };
+        (distinct(TuftInstance::cell), distinct(TuftInstance::layer))
+    };
+    assert_eq!(kinds([0, 0, 0, 0]), (vec![0, 1, 2], vec![0]), "green");
+    assert_eq!(kinds([47, 0, 0, 0]), (vec![0, 1, 2], vec![0]), "a bit dry");
+    assert_eq!(kinds([60, 0, 0, 0]), (vec![5], vec![0]), "green and dry");
+    assert_eq!(kinds([200, 0, 0, 0]), (vec![3, 4], vec![1]), "dry");
+    assert_eq!(kinds([0, 200, 0, 0]), (vec![6, 7], vec![2]), "earth");
+    assert_eq!(kinds([0, 0, 200, 0]), (vec![], vec![]), "mud");
+    assert_eq!(kinds([0, 0, 0, 200]), (vec![6, 7], vec![4]), "stone");
+}
+
+#[test]
+fn the_density_is_per_square_metre() {
+    let map = grass(16);
+    let green = uniform(&map, [0; 4]);
+    let count = |per_m2: f32, mask: &WeightMask| {
+        let mut l = look();
+        l.per_m2 = per_m2;
+        scatter(&map, mask, &l).instances().len() as f32
+    };
+    let near = |got: f32, want: f32| assert!((got - want).abs() <= want * 0.05, "{got} for {want}");
+    near(count(1.0, &green), 4096.0);
+    near(count(1.2, &green), 4915.0);
+    near(count(1.0, &uniform(&map, [200, 0, 0, 0])), 4096.0 * 0.7);
+    assert_eq!(count(0.0, &green), 0.0);
+}
+
+#[test]
+fn the_map_total_holds_the_cap() {
+    let map = grass(16);
+    let mut l = look();
+    l.max_total = 500;
+    let field = scatter(&map, &uniform(&map, [0; 4]), &l);
+    let n = field.instances().len();
+    assert!((495..=500).contains(&n), "{n}");
+    assert_eq!(field.chunks().len(), 4);
+    for c in field.chunks() {
+        // An even share is 125, give or take what chance does (sigma about 10).
+        assert!((80..=170).contains(&c.range.len()), "{:?}", c.range);
+    }
+}
+
+#[test]
+fn a_blocker_hides_only_what_stands_in_it() {
+    let map = grass(16);
+    let mut field = scatter(&map, &uniform(&map, [0; 4]), &look());
+    let before = field.instances().to_vec();
+    let b = TuftBlocker {
+        min: [6.0, 8.0],
+        max: [14.0, 20.0],
+    };
+    assert_eq!(field.set_blockers(&[b]), [0], "only the chunk it stands in");
+    let hidden = field.instances().iter().filter(|i| i.hidden()).count();
+    assert!((85..=107).contains(&hidden), "8 x 12 m: {hidden}");
+    for i in field.instances() {
+        let inside = (6.0..=14.0).contains(&i.root[0]) && (8.0..=20.0).contains(&i.root[2]);
+        assert_eq!(i.hidden(), inside, "{:?}", i.root);
+    }
+    assert!(field.set_blockers(&[b]).is_empty(), "the same list again");
+    assert_eq!(field.set_blockers(&[]), [0]);
+    assert_eq!(field.instances(), before);
+}
+
+fn camera(eye: Vec3, target: Vec3) -> Frustum {
+    let view = glam::camera::rh::view::look_at_mat4(eye, target, Vec3::new(0.0, 0.0, -1.0));
+    let proj: Mat4 = glam::camera::rh::proj::directx::perspective(0.8, 1.6, 0.5, 900.0);
+    Frustum::from_view_proj(proj * view)
+}
+
+/// The chunks a selection draws; the ranges must come in order and joined.
+fn selected(field: &mut TuftField, frustum: &Frustum, eye: Vec3) -> Vec<usize> {
+    let mut draws = Vec::new();
+    field.select(frustum, Some(eye), &mut draws);
+    for w in draws.windows(2) {
+        assert!(w[0].end < w[1].start, "ordered and joined: {draws:?}");
+    }
+    let drawn = |r: &Range<u32>| draws.iter().any(|d| d.start <= r.start && r.end <= d.end);
+    (0..field.chunks().len())
+        .filter(|&i| drawn(&field.chunks()[i].range))
+        .collect()
+}
+
+#[test]
+fn chunks_past_the_fade_are_not_selected() {
+    let map = grass(48);
+    let mut field = scatter(&map, &uniform(&map, [0; 4]), &look());
+    assert_eq!(field.chunks().len(), 36);
+    let far = Vec3::new(96.0, 200.0, 96.0);
+    let down = camera(far, Vec3::new(96.0, 0.0, 96.0));
+    assert!(selected(&mut field, &down, far).is_empty());
+    // Low over one end, looking along the map: nothing past 110 m or behind the eye.
+    let eye = Vec3::new(96.0, 12.0, 30.0);
+    let along = camera(eye, Vec3::new(96.0, 0.0, 60.0));
+    let got = selected(&mut field, &along, eye);
+    let mut in_view = 0;
+    for (i, c) in field.chunks().iter().enumerate() {
+        let near = eye.distance(eye.clamp(c.bounds.min, c.bounds.max)) < 110.0;
+        let seen = along.intersects(&c.bounds);
+        in_view += usize::from(seen);
+        assert_eq!(got.contains(&i), near && seen, "chunk {i} {:?}", c.bounds);
+    }
+    assert!(!got.is_empty() && got.len() < in_view && in_view < 36);
+}
+
+#[test]
+fn the_drawn_cap_drops_the_farthest_chunks() {
+    let map = grass(16);
+    let mut l = look();
+    l.max_drawn = 2100;
+    let mut field = scatter(&map, &uniform(&map, [0; 4]), &l);
+    // The eye is over chunk 0, nearer to chunk 1 (east) than to chunk 2 (south).
+    let eye = Vec3::new(10.0, 60.0, 8.0);
+    let f = camera(eye, Vec3::new(30.0, 0.0, 30.0));
+    let got = selected(&mut field, &f, eye);
+    let total: usize = got.iter().map(|&i| field.chunks()[i].range.len()).sum();
+    assert!(total <= 2100, "{total}");
+    assert_eq!(got, [0, 1]);
+}
+
+fn tuft(hash: u32) -> TuftInstance {
+    TuftInstance {
+        root: [0.0; 3],
+        packed: hash << 19,
+    }
+}
+
+#[test]
+fn the_fade_thins_and_shrinks() {
+    let l = look();
+    let at = |d: f32| {
+        (0..256)
+            .map(|h| height_share(&l, &tuft(h), d, 0.0))
+            .collect::<Vec<_>>()
+    };
+    assert!(at(l.fade_from_m).iter().all(|&h| h == 1.0));
+    let half = at((l.fade_from_m + l.fade_until_m) * 0.5);
+    let gone = half.iter().filter(|&&h| h == 0.0).count();
+    assert!((115..=141).contains(&gone), "{gone} of 256 gone halfway");
+    assert!(half.iter().all(|&h| h == 0.0 || (h - 0.5).abs() < 1e-3));
+    assert!(at(l.fade_until_m).iter().all(|&h| h == 0.0));
+}
+
+#[test]
+fn worn_ground_has_no_tufts() {
+    let l = look();
+    let at = |wear: f32| height_share(&l, &tuft(255), 0.0, wear);
+    assert_eq!((at(0.0), at(l.wear_from)), (1.0, 1.0));
+    assert!((0.45..0.55).contains(&at((l.wear_from + l.wear_cut) * 0.5)));
+    assert_eq!((at(l.wear_cut), at(1.0)), (0.0, 0.0));
+}

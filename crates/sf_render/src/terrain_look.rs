@@ -177,6 +177,56 @@ pub struct SplatLook {
     pub repeat: SplatRepeat,
 }
 
+/// How many tufts stand on a square metre of each leading ground, as a share of
+/// [`TuftLook::per_m2`] (WP11.11j2). Mud has none.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TuftDensity {
+    pub green: f32,
+    pub dry: f32,
+    /// Stone clusters where cracked earth leads.
+    pub stones_on_earth: f32,
+    /// Stone clusters where pebbles lead.
+    pub stones_on_stone: f32,
+}
+
+/// Grass tufts on the grass family (WP11.11j2, `docs/rules/terrain.md` "Grass tufts").
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TuftLook {
+    /// Whether the game draws tufts by default.
+    pub enabled: bool,
+    /// Path to `tufts_manifest.ron`, relative to the asset root.
+    pub manifest: String,
+    /// Seed of the scatter hash.
+    pub seed: u32,
+    /// Tufts per square metre at density 1.
+    pub per_m2: f32,
+    pub density: TuftDensity,
+    /// Dry byte of the weight mask from which a green texel gets the `mixed` tuft.
+    pub mixed_from: u8,
+    /// No tuft root this close to a cell outside the family, metres.
+    pub border_clear_m: f32,
+    /// Smallest and largest size of a tuft, times the manifest's `world_mm`.
+    pub scale_min: f32,
+    pub scale_max: f32,
+    /// Alpha below this is cut away.
+    pub cutoff: f32,
+    /// How far a tuft's colour is pulled to the `far_mean` of the ground it stands on.
+    pub ground_blend: f32,
+    /// Distance from the eye where the tufts start to thin out, and where the last one is gone.
+    pub fade_from_m: f32,
+    pub fade_until_m: f32,
+    /// Wear (0..1) where a tuft starts to shrink, and where it is gone.
+    pub wear_from: f32,
+    pub wear_cut: f32,
+    /// Side of a chunk of instances, metres.
+    pub chunk_m: u32,
+    /// Most instances drawn in a frame, and most on a map.
+    pub max_drawn: u32,
+    pub max_total: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LookFile {
@@ -186,6 +236,8 @@ struct LookFile {
     resource: Option<ResourceLooks>,
     #[serde(default)]
     splat: Option<SplatLook>,
+    #[serde(default)]
+    tufts: Option<TuftLook>,
 }
 
 /// Why a looks file was refused.
@@ -207,6 +259,7 @@ pub struct TerrainLooks {
     looks: Vec<TerrainLook>,
     resource: Option<ResourceLooks>,
     splat: Option<SplatLook>,
+    tufts: Option<TuftLook>,
 }
 
 impl TerrainLooks {
@@ -277,11 +330,15 @@ impl TerrainLooks {
         if let Some(s) = &file.splat {
             validate_splat(s)?;
         }
+        if let Some(t) = &file.tufts {
+            t.validate()?;
+        }
         Ok(Self {
             edge: e,
             looks: file.looks,
             resource: file.resource,
             splat: file.splat,
+            tufts: file.tufts,
         })
     }
 
@@ -293,6 +350,11 @@ impl TerrainLooks {
     /// The terrain splat settings, if the file has them.
     pub fn splat(&self) -> Option<&SplatLook> {
         self.splat.as_ref()
+    }
+
+    /// The grass tuft settings, if the file has them (WP11.11j2).
+    pub fn tufts(&self) -> Option<&TuftLook> {
+        self.tufts.as_ref()
     }
 
     /// Bitmask over terrain-array layer indices (in `types.iter()` order) belonging to
@@ -664,6 +726,72 @@ fn validate_splat(s: &SplatLook) -> Result<(), LookError> {
         ));
     }
     Ok(())
+}
+
+impl TuftLook {
+    /// Range checks, each refusal naming its key.
+    fn validate(&self) -> Result<(), LookError> {
+        let ok = |good: bool, why: &str| {
+            if good {
+                Ok(())
+            } else {
+                Err(LookError(format!("tufts.{why}")))
+            }
+        };
+        let within = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
+        ok(
+            !self.manifest.is_empty()
+                && std::path::Path::new(&self.manifest)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_))),
+            "manifest must be a relative path with normal components only",
+        )?;
+        ok(within(self.per_m2, 0.0, 4.0), "per_m2 must be 0..=4")?;
+        let d = self.density;
+        ok(
+            [d.green, d.dry, d.stones_on_earth, d.stones_on_stone]
+                .iter()
+                .all(|&v| within(v, 0.0, 1.0)),
+            "density: every share must be 0..=1",
+        )?;
+        ok(self.mixed_from >= 1, "mixed_from must be 1..=255")?;
+        ok(
+            within(self.border_clear_m, 0.0, 8.0),
+            "border_clear_m must be 0..=8",
+        )?;
+        ok(
+            within(self.scale_min, 0.25, 2.0)
+                && within(self.scale_max, 0.25, 2.0)
+                && self.scale_min <= self.scale_max,
+            "scale_min and scale_max must be 0.25..=2, min <= max",
+        )?;
+        ok(
+            within(self.cutoff, 0.05, 0.95),
+            "cutoff must be 0.05..=0.95",
+        )?;
+        ok(
+            within(self.ground_blend, 0.0, 1.0),
+            "ground_blend must be 0..=1",
+        )?;
+        ok(
+            within(self.fade_from_m, 5.0, 400.0)
+                && within(self.fade_until_m, 5.0, 400.0)
+                && self.fade_from_m < self.fade_until_m,
+            "fade_from_m and fade_until_m must be 5..=400, from < until",
+        )?;
+        ok(
+            within(self.wear_from, 0.0, 1.0)
+                && within(self.wear_cut, 0.0, 1.0)
+                && self.wear_from < self.wear_cut,
+            "wear_from and wear_cut must be 0..=1, from < cut",
+        )?;
+        ok(
+            (8..=128).contains(&self.chunk_m) && self.chunk_m.is_power_of_two(),
+            "chunk_m must be a power of two in 8..=128",
+        )?;
+        ok(self.max_drawn <= 60_000, "max_drawn must be 0..=60000")?;
+        ok(self.max_total <= 1_000_000, "max_total must be 0..=1000000")
+    }
 }
 
 #[cfg(test)]

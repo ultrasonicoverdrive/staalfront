@@ -5437,3 +5437,17 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Picker, estimated from CI seconds.** A change in `sf_sim`: 33 min without a budget, 14 min with it; only the sf_game
   lib tests (19 min on the Windows runner) are left to CI. Compile time of the crates themselves is not in the estimate.
 * **Kept.** Every test, frame count, threshold and golden; the headless scenarios and their comparison are untouched.
+
+### WP11.11j2 note: grass tufts (`wp/11.11j2-tufts`)
+
+* **What.** The tuft atlas of WP11.12r is drawn on the grass family: `sf_render::tufts` scatters it once per map
+  from the weight mask (integer hash, 16 bytes a tuft, 32 m chunks), `tufts_gpu` and `tufts.wgsl` draw two crossed
+  cards an instance after the decals. A tuft is ground: terrain light and sun shadow, fog, shroud, haze, wear map.
+  It fades between 55 and 110 m from the eye. Structures the player sees clear it (`Renderer::set_tuft_blockers`).
+  Switch `sf_game --tufts on|off`; rules, numbers, cost and mutations in `docs/rules/terrain.md` "Grass tufts".
+* **Shared layout.** The wear map (group 1, binding 10) is now visible to the vertex stage too; no golden moved.
+* **Found.** The Meridian rifleman's body is under the dE limit of 12 on bare cracked earth (10.4, 11.3, 11.9): a gap
+  of WP11.11j1, pinned in `BARE_EARTH_MISSES`. The ambient occlusion darkens the tufts and the ground round them;
+  the look numbers were retuned for it, the occlusion was not touched. The stone clusters are a hand wide and
+  hardly show.
+* **Pictures.** `docs/screenshots/wp11.11j2/` (ten JPGs). Goldens `tufts_msaa1_256.png`, `tufts_msaa4_256.png`.
