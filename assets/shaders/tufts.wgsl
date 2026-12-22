@@ -123,6 +123,9 @@ struct TuftParams {
     look: vec4<f32>,
     // lean, 0, 0, 0: how far the card leans back from the eye, as a share of the eye's elevation.
     lean: vec4<f32>,
+    // vary_light, vary_hue, height_light, mip_bias: how far the tone of one tuft goes from the picture's, how
+    // much lighter the tip and darker the foot is, and the shift of the mip level.
+    tone: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -195,7 +198,19 @@ struct VertexOut {
     // How far the tuft has faded, 0 to 1, and its ground layer.
     @location(3) @interpolate(flat) fade: f32,
     @location(4) @interpolate(flat) ground: u32,
+    // The colour of the picture is taken times this: the tuft's own tone, and its height.
+    @location(5) tone: vec3<f32>,
 };
+
+// The tone of one tuft: a little lighter or darker, and a little yellower or bluer, than its picture. From an
+// integer hash of the bits it has (yaw, size, fade hash; not the hidden bit), so it costs no instance bytes.
+// The CPU copy is sf_render::tufts::tone.
+fn tuft_tone(bits: u32) -> vec3<f32> {
+    let h = ((bits >> 3u) & 0xffffffu) * 2654435769u;
+    let light = f32(h >> 24u) / 127.5 - 1.0;
+    let hue = (f32((h >> 16u) & 255u) / 127.5 - 1.0) * tuft.tone.y;
+    return (1.0 + light * tuft.tone.x) * vec3<f32>(1.0 + hue, 1.0, 1.0 - hue);
+}
 
 // The CPU copies are sf_render::tufts::height_share and sf_render::tufts::card_axes.
 @vertex
@@ -255,6 +270,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     out.picture = picture;
     out.fade = fade;
     out.ground = in.bits >> 28u;
+    out.tone = tuft_tone(in.bits) * (1.0 + tuft.tone.z * (2.0 * top - 1.0));
     return out;
 }
 
@@ -268,13 +284,13 @@ fn seen_at(world: vec3<f32>) -> vec2<f32> {
     return smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), seen);
 }
 
-// The colour of a tuft: pulled to the mean of the ground it stands on, lit as level ground, dimmed where
+// The colour of a tuft: its picture in its own tone, pulled to the mean of the ground it stands on, lit as level ground, dimmed where
 // it is explored but not visible, and going to the shroud's colour with the ground under it. (Taking the
 // alpha down instead, as a decal does, would leave bright specks along the edge of the shroud: the ground
 // is mixed already.)
 fn tuft_colour(in: VertexOut, texel: vec3<f32>, seen: vec2<f32>) -> vec3<f32> {
     let pull = max(tuft.look.y, in.fade);
-    let albedo = mix(texel, params.splat_far_mean[in.ground].rgb, pull);
+    let albedo = mix(texel * in.tone, params.splat_far_mean[in.ground].rgb, pull);
     let n = vec3<f32>(0.0, 1.0, 0.0);
     let diffuse = max(dot(n, globals.light_dir.xyz), 0.0);
     // Hemisphere ambient, as in terrain.wgsl.
@@ -293,7 +309,7 @@ fn tuft_colour(in: VertexOut, texel: vec3<f32>, seen: vec2<f32>) -> vec3<f32> {
 // One sample a pixel: a hard cut. Nothing at all is drawn in the shroud.
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-    let texel = textureSample(tufts, tuft_sampler, in.uv, in.picture);
+    let texel = textureSampleBias(tufts, tuft_sampler, in.uv, in.picture, tuft.tone.w);
     let seen = seen_at(in.world);
     if (texel.a < tuft.look.x || seen.x <= 0.0) {
         discard;
@@ -305,7 +321,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 // coverage away.
 @fragment
 fn fs_a2c(in: VertexOut) -> @location(0) vec4<f32> {
-    let texel = textureSample(tufts, tuft_sampler, in.uv, in.picture);
+    let texel = textureSampleBias(tufts, tuft_sampler, in.uv, in.picture, tuft.tone.w);
     let seen = seen_at(in.world);
     let width = max(fwidth(texel.a), 1.0 / 256.0);
     if (seen.x <= 0.0) {

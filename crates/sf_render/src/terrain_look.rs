@@ -217,6 +217,14 @@ pub struct TuftLook {
     /// How far the card leans back from the eye: the share of the eye's elevation over the root by which
     /// the card's up axis leans away from the vertical (0 = upright).
     pub lean: f32,
+    /// How far a tuft's own tone goes from its picture's: brightness, and the hue between yellow and blue
+    /// (red up and blue down by this share), each evenly spread over plus and minus the number.
+    pub vary_light: f32,
+    pub vary_hue: f32,
+    /// How much lighter the tip and darker the foot of a tuft is than its picture.
+    pub height_light: f32,
+    /// Shift of the mip level: under 0 the blades stay sharper with distance (and shimmer sooner).
+    pub mip_bias: f32,
     /// Grass tufts thin out where the ground reads as bare: the bare share (earth, mud and stone weight
     /// over 255) at which the density starts to fall, and where no grass tuft is left.
     pub bare_from: f32,
@@ -781,6 +789,16 @@ impl TuftLook {
             "ground_blend must be 0..=1",
         )?;
         ok(within(self.lean, 0.0, 0.8), "lean must be 0..=0.8")?;
+        ok(
+            within(self.vary_light, 0.0, 0.3),
+            "vary_light must be 0..=0.3",
+        )?;
+        ok(within(self.vary_hue, 0.0, 0.3), "vary_hue must be 0..=0.3")?;
+        ok(
+            within(self.height_light, 0.0, 0.6),
+            "height_light must be 0..=0.6",
+        )?;
+        ok(within(self.mip_bias, -2.0, 0.0), "mip_bias must be -2..=0")?;
         ok(
             within(self.bare_from, 0.0, 1.0)
                 && within(self.bare_until, 0.0, 1.0)

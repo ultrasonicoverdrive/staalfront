@@ -30,6 +30,7 @@ struct TuftParams {
     fade: [f32; 4],
     look: [f32; 4],
     lean: [f32; 4],
+    tone: [f32; 4],
 }
 
 impl TuftParams {
@@ -53,6 +54,12 @@ impl TuftParams {
                 look.scale_max - look.scale_min,
             ],
             lean: [look.lean, 0.0, 0.0, 0.0],
+            tone: [
+                look.vary_light,
+                look.vary_hue,
+                look.height_light,
+                look.mip_bias,
+            ],
         }
     }
 }
@@ -395,11 +402,12 @@ mod tests {
     #[test]
     fn the_params_have_the_layout_of_the_shader() {
         assert_eq!(std::mem::size_of::<TuftInstance>(), 16);
-        assert_eq!(std::mem::size_of::<TuftParams>(), 304);
+        assert_eq!(std::mem::size_of::<TuftParams>(), 320);
         assert_eq!(std::mem::offset_of!(TuftParams, uv), 128);
         assert_eq!(std::mem::offset_of!(TuftParams, fade), 256);
         assert_eq!(std::mem::offset_of!(TuftParams, look), 272);
         assert_eq!(std::mem::offset_of!(TuftParams, lean), 288);
+        assert_eq!(std::mem::offset_of!(TuftParams, tone), 304);
         assert_eq!(INDICES.len(), 6);
     }
 }
