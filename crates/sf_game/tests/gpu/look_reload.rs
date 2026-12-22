@@ -135,3 +135,97 @@ fn a_reloaded_look_draws_as_a_fresh_start_does() {
         assert_eq!(img_reloaded, img_fresh_y, "ao mismatch");
     }
 }
+
+/// A renderer with terrain, occlusion, haze and bloom, set up in the order of the game start before
+/// WP0.114c (`samples_first` false: the looks and the terrain first, the sample count last) or in the order of
+/// the game start now (the sample count first, the looks last). Prints the seconds the calls took.
+fn start_renderer(samples_first: bool, light: &LightState) -> Renderer {
+    use sf_render::camera::DVec2;
+    let map_dir =
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64");
+    let map = sf_data::map::Map::load(&map_dir).expect("committed test map loads");
+    let cfg = sf_render::CameraConfig {
+        map_size: DVec2::new(f64::from(map.width()), f64::from(map.height())),
+        far_margin: 0.25,
+        ..sf_render::CameraConfig::default()
+    };
+    let mut cam = sf_render::Camera::new(cfg, SIZE, SIZE);
+    cam.set_zoom(0.0);
+    cam.set_focus(DVec2::new(32.0, 40.0));
+    let mut r = Renderer::headless(SIZE, SIZE, &GpuOptions::software()).unwrap();
+    let started = std::time::Instant::now();
+    let looks = |r: &mut Renderer| {
+        r.set_ao(Some(AoLook::embedded())).unwrap();
+        r.set_haze(Some(HazeLook::embedded())).unwrap();
+        r.set_bloom(Some(BloomLook::embedded())).unwrap();
+    };
+    if samples_first {
+        assert_eq!(r.set_msaa(4), 4, "the software adapter takes 4 samples");
+        r.set_terrain(&map);
+        looks(&mut r);
+    } else {
+        looks(&mut r);
+        r.set_terrain(&map);
+        assert_eq!(r.set_msaa(4), 4, "the software adapter takes 4 samples");
+    }
+    println!(
+        "start setup, samples first = {samples_first}: {:.3} s",
+        started.elapsed().as_secs_f64()
+    );
+    r.set_scene(&[]);
+    r.set_view_proj(cam.view_proj());
+    r.set_focus_distance(Some(cam.distance() as f32));
+    r.set_haze_light(light.haze_colours());
+    r.set_bloom_light(light.bloom_light());
+    r
+}
+
+#[test]
+fn the_sample_count_first_start_draws_the_picture_of_the_old_order() {
+    let light = LightState::embedded(None).unwrap();
+    let mut old = start_renderer(false, &light);
+    let before = old.render_to_image().unwrap();
+    assert!(old.ao_look().is_some() && old.haze_look().is_some() && old.bloom_look().is_some());
+    drop(old);
+    let mut new = start_renderer(true, &light);
+    let after = new.render_to_image().unwrap();
+    assert!(new.ao_look().is_some() && new.haze_look().is_some() && new.bloom_look().is_some());
+    let first = before.pixel(0, 0);
+    let flat = (0..SIZE).all(|y| (0..SIZE).all(|x| before.pixel(x, y) == first));
+    assert!(!flat, "the picture shows the terrain, not one colour");
+    assert_eq!(before, after, "the start order moved a pixel");
+}
+
+/// The order of the game start itself (`Runner::init`): the sample count before the terrain, the terrain
+/// before the three looks, and the sample count set once. The pictures of the test above are equal either
+/// way; this pins which order the game takes, because the order is what saves the pipelines built twice.
+#[test]
+fn the_game_start_sets_the_samples_first_and_the_looks_after_the_terrain() {
+    let src = include_str!("../../src/runner.rs");
+    let from = src
+        .find("renderer.set_surface_look(surface);")
+        .expect("the start sets the surface look");
+    let to = from
+        + src[from..]
+            .find("renderer.watch_shader_file(")
+            .expect("the start watches the shader");
+    let start = &src[from..to];
+    assert_eq!(
+        start.matches("renderer.set_msaa(").count(),
+        1,
+        "the sample count is set once in the start"
+    );
+    let at = |needle: &str| {
+        start
+            .find(needle)
+            .unwrap_or_else(|| panic!("the start has {needle}"))
+    };
+    let order = [
+        at("renderer.set_msaa("),
+        at("renderer.set_terrain(&self.map)"),
+        at("renderer.set_ao("),
+        at("renderer.set_haze("),
+        at("renderer.set_bloom("),
+    ];
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+}

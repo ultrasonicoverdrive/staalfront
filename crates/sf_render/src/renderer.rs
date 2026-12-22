@@ -654,6 +654,7 @@ impl Renderer {
     /// one thread.
     pub fn headless(width: u32, height: u32, options: &GpuOptions) -> Result<Self, RenderError> {
         let slot = HeadlessSlot::acquire();
+        let _lap = crate::gpu::Lap::new("Renderer::headless (incl. device)");
         let gpu = Gpu::headless(options)?;
         let (width, height) = (width.max(1), height.max(1));
         let texture = offscreen_texture(&gpu.device, width, height);
@@ -679,6 +680,7 @@ impl Renderer {
         size: (u32, u32),
         present: PresentInfo,
     ) -> Self {
+        let _lap = crate::gpu::Lap::new("Renderer::build");
         let device = &gpu.device;
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("globals layout"),
@@ -1397,6 +1399,7 @@ impl Renderer {
     /// targets and every pipeline of the scene pass again. A count the adapter cannot render, or is
     /// not in [`MSAA_SAMPLES`], leaves it at 1. Returns the count in force.
     pub fn set_msaa(&mut self, samples: u32) -> u32 {
+        let _lap = crate::gpu::Lap::new("set_msaa");
         let samples = if self.msaa_supported(samples) {
             samples
         } else {
@@ -1510,6 +1513,7 @@ impl Renderer {
     /// WP11.11i, bit for bit, and no target is made. A look the GPU cannot take is refused with the reason
     /// and leaves the old one in place.
     pub fn set_ao(&mut self, look: Option<sf_data::ao_look::AoLook>) -> Result<(), String> {
+        let _lap = crate::gpu::Lap::new("set_ao");
         let Some(look) = look.filter(|l| l.enabled) else {
             self.ao = None;
             self.ao_active = false;
@@ -1533,6 +1537,7 @@ impl Renderer {
     /// WP11.11k, bit for bit. A look the GPU cannot take is refused with the reason and leaves the old one in
     /// place. The colours come from [`Renderer::set_haze_light`], the focus from [`Renderer::set_focus_distance`].
     pub fn set_haze(&mut self, look: Option<sf_data::haze_look::HazeLook>) -> Result<(), String> {
+        let _lap = crate::gpu::Lap::new("set_haze");
         let Some(look) = look.filter(|l| l.enabled) else {
             self.haze = None;
             self.haze_look = None;
@@ -1598,6 +1603,7 @@ impl Renderer {
         &mut self,
         look: Option<sf_data::bloom_look::BloomLook>,
     ) -> Result<(), String> {
+        let _lap = crate::gpu::Lap::new("set_bloom");
         let Some(look) = look.filter(|l| l.enabled) else {
             self.bloom = None;
             self.bloom_look = None;
@@ -2282,6 +2288,7 @@ impl Renderer {
     /// Make the decal pipeline again (a new terrain, a new sample count, a new atlas). Nothing without
     /// both an atlas and a terrain.
     fn rebuild_decal_pipeline(&mut self) {
+        let _lap = crate::gpu::Lap::new("rebuild_decal_pipeline");
         let (Some(d), Some(t)) = (&mut self.decal, &self.terrain) else {
             return;
         };
@@ -2390,6 +2397,7 @@ impl Renderer {
     /// The depth texture was made again (a resize, a new sample count): the smoke reads the new one, and
     /// its pipeline and layout follow the sample count.
     fn rebuild_smoke_depth(&mut self) {
+        let _lap = crate::gpu::Lap::new("rebuild_smoke_depth");
         if self.smoke.is_none() {
             return;
         }
@@ -2857,6 +2865,7 @@ impl Renderer {
 
     /// Make the tuft pipeline again (a new terrain, a new sample count, alpha to coverage switched).
     fn rebuild_tuft_pipeline(&mut self) {
+        let _lap = crate::gpu::Lap::new("rebuild_tuft_pipeline");
         let (Some(tufts), Some(t)) = (&mut self.tufts, &self.terrain) else {
             return;
         };
@@ -2892,6 +2901,7 @@ impl Renderer {
 
     /// Like [`Renderer::set_terrain`] with explicit settings.
     pub fn set_terrain_with(&mut self, map: &sf_data::map::Map, config: &TerrainConfig) {
+        let _lap = crate::gpu::Lap::new("set_terrain_with");
         // The map was checked against the shipped table when it was loaded
         // (an unknown id is refused there), and a test checks the shipped
         // looks against the same table.

@@ -25,3 +25,17 @@ Runs alternated off, 4x, off, 4x; the machine was otherwise idle (mains power, n
 So 4x costs about 0.25 to 0.30 ms mean (0.5 to 0.65 ms p99) in the scene pass and 0.4 to 0.5 ms in the frame p99, far under
 the 16.7 ms budget; that is the reason for the default of 4. The grade pass p99 moved between runs of the same setting
 (0.22 and 0.41 ms), so it is not attributed to MSAA. The 5,000-unit M0 flight was not run with this change.
+
+## The order of the game start (WP0.114c)
+
+* The game start (`Runner::init`, `crates/sf_game/src/runner.rs`) calls `set_msaa` straight after `set_surface_look`, then the icon
+  atlas, the terrain, the decal atlas, the smoke flipbook and the cell layer, and only then the occlusion, the haze and the bloom.
+  Each of those is then made once, for the sample count in force; before, the occlusion was made three times, the haze three
+  times and the bloom twice, the terrain pipeline and the eight scene pipelines twice.
+* Every setting still ends in the same state whatever the order of the calls: `set_msaa`, `set_terrain` and a resize make the
+  occlusion, haze and bloom again when they are on. Pinned by `look_reload::the_sample_count_first_start_draws_the_picture_of_the_old_order`
+  (both orders, same pictures bit for bit) and, for the order itself, by
+  `look_reload::the_game_start_sets_the_samples_first_and_the_looks_after_the_terrain` (reads the start's source text).
+* `SF_GPU_TRACE=1` now also prints `sf_render lap: <step> <ms> ms` for the renderer set-up steps (`Renderer::headless`, `build`,
+  `set_msaa`, `set_terrain_with`, `set_ao`, `set_haze`, `set_bloom`, the decal, tuft and smoke pipelines, the terrain pipeline).
+  Nested steps print before the step that contains them.

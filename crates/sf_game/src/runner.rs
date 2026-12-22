@@ -3946,6 +3946,25 @@ impl App for Runner {
                 let mut surface = self.reload_looks.surface;
                 surface.enabled &= self.options.surface;
                 renderer.set_surface_look(surface);
+                // The sample count before everything that is built for it (WP0.114c): the terrain, the
+                // occlusion, the haze and the bloom are then made once, not once at one sample and again here.
+                self.msaa = renderer.set_msaa(self.msaa);
+                // The icon pictures, once.
+                renderer.set_icon_atlas(&self.icons);
+                self.apply_terrain_photo(&mut renderer);
+                renderer.set_terrain(&self.map);
+                renderer.set_terrain_lod(self.lod);
+                if let Some(why) = &self.decal_note {
+                    println!("decals: {why}; drawing the placeholder atlas");
+                }
+                self.hand_decal_atlas(&mut renderer);
+                if let Some(why) = &self.smoke_note {
+                    println!("smoke: {why}; drawing the placeholder flipbook");
+                }
+                self.hand_smoke_flipbook(&mut renderer);
+                if let Some(layer) = self.cell_layer.take() {
+                    renderer.set_cell_layer(layer);
+                }
                 // The ambient occlusion (WP11.11i): `--ao off` or `enabled: false` in `ao_look.ron` keeps it out.
                 let ao = self.reload_looks.ao;
                 if self.options.ao
@@ -3971,29 +3990,12 @@ impl App for Runner {
                 {
                     eprintln!("sf_game: bloom: {e}; drawing without it");
                 }
-                // The icon pictures, once.
-                renderer.set_icon_atlas(&self.icons);
-                self.apply_terrain_photo(&mut renderer);
-                renderer.set_terrain(&self.map);
-                renderer.set_terrain_lod(self.lod);
-                if let Some(why) = &self.decal_note {
-                    println!("decals: {why}; drawing the placeholder atlas");
-                }
-                self.hand_decal_atlas(&mut renderer);
-                if let Some(why) = &self.smoke_note {
-                    println!("smoke: {why}; drawing the placeholder flipbook");
-                }
-                self.hand_smoke_flipbook(&mut renderer);
-                if let Some(layer) = self.cell_layer.take() {
-                    renderer.set_cell_layer(layer);
-                }
                 renderer.set_scene(&self.scene_markers());
                 renderer.set_grade(*self.grade.params());
                 renderer.set_lighting(self.light.lighting());
                 renderer.set_haze_light(self.light.haze_colours());
                 renderer.set_bloom_light(self.light.bloom_light());
                 renderer.set_sun_shadow(self.sun_shadow());
-                self.msaa = renderer.set_msaa(self.msaa);
                 if crate::look_reload::watch_allowed(
                     self.options.shots.is_some(),
                     self.options.bench.is_some(),
