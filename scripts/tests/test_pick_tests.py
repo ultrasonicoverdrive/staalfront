@@ -450,6 +450,160 @@ class Selection(FakeWorkspace):
             self.plan([], also=[("sf_render", "nope")])
 
 
+# The fake sim change: sf_game's lib alone is over any 15 minute budget.
+COSTS = """# comment
+crate\tunit\tlinux_s\twindows_s
+sf_sim\tlib\t20.0\t30.0
+sf_sim\tgolden\t10.0\t11.0
+sf_headless\tscen\t2.0\t-
+sf_game\tlib\t550.0\t1135.0
+sf_game\tsim_thread\t15.0\t17.0
+"""
+JUDGE_TABLE = TABLE.replace("scen\tfast\t-", "scen\tfast\tjudge").replace("golden\tfast\t-", "golden\tfast\tjudge")
+
+
+class Budget(FakeWorkspace):
+    SIM = ["crates/sf_sim/src/rules.rs"]
+    # The changed paths of the Selection tests.
+    FIXTURES = (
+        ["crates/sf_render/src/terrain_look.rs"],
+        ["assets/config/terrain_look.ron"],
+        ["tools/sf_model_gen/src/paint/brush.rs"],
+        ["crates/sf_sim/src/rules.rs"],
+        ["docs/progress.md", "PLAN.md"],
+        ["docs/bench/README.md", "docs/progress.md"],
+        ["crates/sf_sim/README.md"],
+        ["rustfmt.toml"],
+        ["crates/sf_render/tests/terrain_look_screenshot.rs"],
+        ["crates/sf_game/tests/common/mod.rs"],
+        ["crates/sf_game/tests/gpu/ai_screenshot.rs"],
+        ["tools/sf_headless/tests/fixtures/raid.sfsave"],
+        ["assets/set_v6/tank.glb"],
+    )
+
+    def budget_plan(self, paths, budget, also=(), table=JUDGE_TABLE, costs=COSTS):
+        rows, errors = pt.parse_table(table)
+        self.assertEqual(errors, [])
+        costs, errors = pt.parse_costs(costs)
+        self.assertEqual(errors, [])
+        return pt.select(self.ws, rows, paths, also, budget=budget, costs=costs)
+
+    def cut(self, plan):
+        return [f"{p}/{u}" for p, u, _ in plan["over_budget"]]
+
+    def test_budget_zero_is_the_plan_without_a_budget(self):
+        for paths in self.FIXTURES:
+            old = self.plan(paths)
+            new = self.budget_plan(paths, 0)
+            for key in ("touched", "rdeps", "commands", "selected", "reasons", "skipped", "notes", "warnings"):
+                self.assertEqual(new[key], old[key], f"{key} of {paths}")
+            self.assertEqual(new["over_budget"], [])
+        out = self.output(self.budget_plan(self.SIM, 0))
+        self.assertNotIn("over budget", out)
+        self.assertEqual(out.splitlines()[-1], "estimated run 20.8 min (no budget); 0 units left to CI")
+
+    def test_a_sim_change_leaves_the_sf_game_lib_to_ci(self):
+        p = self.budget_plan(self.SIM, 15)
+        self.assertEqual(self.selected(p), {"sf_sim/golden", "sf_headless/scen", "sf_game/sim_thread", "sf_game/bench_scene"})
+        self.assertEqual(self.libs(p), {"sf_sim", "sf_headless"})
+        self.assertEqual(self.docs(p), {"sf_sim"})
+        self.assertEqual(p["over_budget"], [("sf_game", "lib", 1139.0)])
+        self.assertIn(("sf_game", ["--test", "bench_scene", "--test", "sim_thread"]), p["commands"])
+        out = self.output(p).splitlines()
+        i = out.index("SKIPPED (over budget, CI runs them):")
+        self.assertEqual(out[i + 1], "  sf_game/lib\test. 1139 s")
+        # Counted by hand: sf_sim lib 34, doc 5, golden 15; scen 6, sf_headless lib 9 and bins 9;
+        # bench_scene 9, sim_thread 21 = 108 s.
+        self.assertEqual(out[-1], "estimated run 1.8 min of budget 15; 1 units left to CI")
+
+    def test_a_unit_that_is_never_cut_stays_when_it_alone_is_over_the_budget(self):
+        # Touched crate, --also, and a judge unit of a dependent crate; everything else goes.
+        p = self.budget_plan(self.SIM, 0.1, also=[("sf_game", "fog_screenshot")])
+        self.assertEqual(self.selected(p), {"sf_sim/golden", "sf_headless/scen", "sf_game/fog_screenshot"})
+        self.assertEqual(self.libs(p), {"sf_sim"})
+        self.assertEqual(self.docs(p), {"sf_sim"})
+        self.assertEqual(
+            sorted(self.cut(p)),
+            ["sf_game/bench_scene", "sf_game/lib", "sf_game/sim_thread", "sf_headless/bins", "sf_headless/lib"],
+        )
+        p = self.budget_plan(["crates/sf_game/src/lib.rs"], 15)
+        self.assertEqual(self.libs(p), {"sf_game"})
+        self.assertEqual(p["over_budget"], [])
+
+    def test_only_the_judge_flag_keeps_a_dependent_unit(self):
+        p = self.budget_plan(self.SIM, 0.1, table=TABLE)
+        self.assertIn("sf_headless/scen", self.cut(p))
+
+    def test_a_unit_with_changed_sources_is_never_cut(self):
+        p = self.budget_plan(self.SIM + ["crates/sf_game/tests/sim_thread.rs", "docs/bench/README.md"], 0.1)
+        self.assertLessEqual({"sf_game/sim_thread", "sf_game/bench_scene"}, self.selected(p))
+
+    def test_the_sf_sim_lib_is_never_cut_when_a_dependency_changes(self):
+        p = self.budget_plan(["crates/sf_math/src/lib.rs"], 0.1)
+        self.assertEqual(p["touched"], ["sf_math"])
+        self.assertEqual(self.libs(p), {"sf_math", "sf_sim"})
+        self.assertNotIn("sf_sim/lib", self.cut(p))
+        self.assertIn("sf_data/lib", self.cut(p))
+        # Counted once: sf_math lib 9 and doc 5, sf_sim lib 34, golden 15, scen 6 = 69 s.
+        self.assertEqual(p["seconds"], 69.0)
+        # A change that sf_sim does not depend on does not select it.
+        self.assertNotIn("sf_sim", self.libs(self.budget_plan(["crates/sf_render/src/lib.rs"], 0.1)))
+
+    def test_nearest_dependent_first_then_cheapest(self):
+        # sf_sim lib 34 + doc 5 + golden 15 + scen 6 = 60 s; the budget leaves room for 20 s.
+        costs = COSTS + "sf_game\tbench_scene\t0.0\t0.0\nsf_headless\tlib\t3.0\t3.0\n"
+        p = self.budget_plan(self.SIM, 80 / 60, costs=costs)
+        # sf_headless (lib 7, bins 9) before the cheaper bench_scene (4) of sf_game, one step more away.
+        self.ws.deps["sf_game"].remove("sf_sim")
+        far = self.budget_plan(self.SIM, 76 / 60, costs=costs)
+        self.assertEqual(self.libs(far), {"sf_sim", "sf_headless"})
+        self.assertIn("sf_game/bench_scene", self.cut(far))
+        self.assertIn("sf_game/bench_scene", self.selected(p))
+
+    def test_two_runs_give_the_same_output(self):
+        a = self.output(self.budget_plan(["crates/sf_math/src/lib.rs"], 1))
+        b = self.output(self.budget_plan(["crates/sf_math/src/lib.rs"], 1))
+        self.assertIn("over budget", a)
+        self.assertEqual(a, b)
+
+    def test_part_of_a_program_can_be_cut(self):
+        table = JUDGE_TABLE.replace("ai_screenshot\tgpu", "ai_screenshot\tfast").replace("cursor_screenshot\tgpu", "cursor_screenshot\tfast")
+        costs = COSTS + "sf_game\tgpu::cursor_screenshot\t900.0\t900.0\n"
+        p = self.budget_plan(self.SIM, 15, table=table, costs=costs)
+        self.assertIn(("sf_game", ["--test", "gpu", "--", "ai_screenshot::"]), p["commands"])
+        self.assertIn("sf_game/gpu::cursor_screenshot", self.cut(p))
+        self.assertNotIn("sf_game/gpu::cursor_screenshot", self.skipped(p))
+
+    def test_the_command_line_default_is_15_minutes(self):
+        self.write("scripts/test-costs.tsv", COSTS)
+        meta = os.path.join(self.root, "meta.json")
+        import json
+
+        with open(meta, "w", encoding="utf-8") as f:
+            json.dump(self.metadata(), f)
+        for args, last in (
+            ([], "estimated run 1.8 min of budget 15; 1 units left to CI"),
+            (["--budget", "0"], "estimated run 20.8 min (no budget); 0 units left to CI"),
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = pt.main(["--metadata", meta, "--root", self.root, "--paths", *self.SIM, *args])
+            self.assertEqual(rc, 0)
+            self.assertEqual(buf.getvalue().splitlines()[-1], last, buf.getvalue())
+
+    def test_a_broken_cost_table_is_an_error(self):
+        for text in ("crate\tunit\n", COSTS + "sf_sim\tx\tfast\t1\n", COSTS + "sf_sim\tx\t-\t-\n"):
+            self.assertEqual(len(pt.parse_costs(text)[1]), 1, text)
+
+    def test_the_shipped_judge_units(self):
+        root = os.path.dirname(os.path.dirname(HERE))
+        with open(os.path.join(root, pt.TABLE), encoding="utf-8") as f:
+            rows, errors = pt.parse_table(f.read())
+        self.assertEqual(errors, [])
+        judges = {(c, t) for c, t, _, flags, _, _ in rows if "judge" in flags}
+        self.assertEqual(judges, {("sf_headless", "pinned"), ("sf_sim", "golden"), ("sf_sim", "determinism")})
+
+
 class Check(FakeWorkspace):
     def check(self, table=TABLE):
         return pt.check(self.ws, table)
@@ -610,6 +764,11 @@ class Check(FakeWorkspace):
     def test_an_unknown_flag_fails(self):
         out = self.check(TABLE.replace("tier\tflags", "tier\tflags").replace("shade\tlong\tpin", "shade\tlong\tpinned"))
         self.assertTrue(any("flag 'pinned'" in o for o in out))
+
+    def test_the_judge_flag_needs_tier_fast(self):
+        out = self.check(TABLE.replace("save_game\tlong\t-", "save_game\tlong\tjudge"))
+        self.assertEqual(len(out), 1)
+        self.assertIn("the 'judge' flag needs tier fast", out[0])
 
     def test_the_main_entry_point_reports_failure(self):
         self.write("scripts/test-tiers.tsv", TABLE.replace("sf_model_gen\tpaint\tfast\t-\t-\n", ""))
