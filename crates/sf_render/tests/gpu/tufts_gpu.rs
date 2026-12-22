@@ -5,12 +5,12 @@
 //!   island; it is gone on worn ground, in a structure's rectangle and past the fade.
 //! * Goldens `tests/golden/tufts_msaa1_256.png` and `tufts_msaa4_256.png`.
 //!
-//! All tests share one device (making one costs more than a picture); each picture sets every setting it
+//! The tests that run at the same time share one device ([`device`]); each picture sets every setting it
 //! depends on. Regenerate the goldens on the software adapter (no `SF_TEST_GPU=hardware`) with
 //! `SF_UPDATE_GOLDEN=1`.
 
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 
 use glam::{Mat4, Vec2, Vec3};
 use sf_data::foliage_look::FoliageLook;
@@ -186,7 +186,18 @@ struct Taken {
     bytes: u64,
 }
 
-static RENDERER: Mutex<Option<Renderer>> = Mutex::new(None);
+/// The device of the tests that run now. Every test holds it from its first line, so they share one, and the last
+/// one drops it: a headless renderer keeps the one slot of the process (`HeadlessSlot`), so a renderer that lives
+/// in a `static` makes every other test of this program wait for ever.
+fn device() -> Arc<Mutex<Renderer>> {
+    static SHARED: Mutex<Weak<Mutex<Renderer>>> = Mutex::new(Weak::new());
+    let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    shared.upgrade().unwrap_or_else(|| {
+        let made = Arc::new(Mutex::new(new_renderer()));
+        *shared = Arc::downgrade(&made);
+        made
+    })
+}
 
 fn new_renderer() -> Renderer {
     if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
@@ -226,8 +237,9 @@ fn unit_shadow() -> ShadowInstance {
 }
 
 fn take(shot: &Shot) -> Taken {
-    let mut guard = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
-    let r = guard.get_or_insert_with(new_renderer);
+    let device = device();
+    let mut guard = device.lock().unwrap_or_else(PoisonError::into_inner);
+    let r = &mut *guard;
     let scope = r
         .gpu()
         .device
@@ -338,6 +350,7 @@ fn off_by(img: &Rgba8, i: usize, want: Vec3) -> f32 {
 
 #[test]
 fn tufts_off_is_bit_identical() {
+    let _device = device();
     let off = &*OFF;
     assert_eq!((off.draws, off.instances, off.bytes), (0, 0, 0));
     let with = &*ON;
@@ -356,6 +369,7 @@ fn tufts_off_is_bit_identical() {
 
 #[test]
 fn every_ground_but_mud_shows_its_tufts() {
+    let _device = device();
     // The stone clusters are few and a hand wide: all the density there is, so that some are in view.
     let mut look = TerrainLooks::embedded().tufts().unwrap().clone();
     look.per_m2 = 4.0;
@@ -383,6 +397,7 @@ fn every_ground_but_mud_shows_its_tufts() {
 
 #[test]
 fn tufts_goldens_match_on_the_software_adapter() {
+    let _device = device();
     if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
         println!("the goldens belong to the software adapter: skipped on hardware");
         return;
@@ -407,6 +422,7 @@ fn tufts_goldens_match_on_the_software_adapter() {
 
 #[test]
 fn no_tuft_is_visible_in_the_shroud() {
+    let _device = device();
     for msaa in [1, 4] {
         let shot = Shot {
             fog: Some(Fog::Shroud),
@@ -423,6 +439,7 @@ fn no_tuft_is_visible_in_the_shroud() {
 
 #[test]
 fn fogged_tufts_are_dimmed_like_the_ground() {
+    let _device = device();
     let seen = &ON.image;
     let bare = &OFF.image;
     let fogged = take(&Shot {
@@ -441,6 +458,7 @@ fn fogged_tufts_are_dimmed_like_the_ground() {
 /// Along the edge of the shroud a tuft goes dark by the same share as the ground round it.
 #[test]
 fn tufts_at_the_edge_of_the_shroud_darken_with_the_ground() {
+    let _device = device();
     for msaa in [1, 4] {
         let clear = Shot { msaa, ..on() };
         let edge = Shot {
@@ -466,6 +484,7 @@ fn tufts_at_the_edge_of_the_shroud_darken_with_the_ground() {
 
 #[test]
 fn a_tuft_on_an_island_is_as_clear_as_the_ground() {
+    let _device = device();
     let shot = Shot { unit: true, ..on() };
     let clear = take(&shot).image;
     let tufted = differs(&clear, &take(&without(&shot)).image);
@@ -491,6 +510,7 @@ fn a_tuft_on_an_island_is_as_clear_as_the_ground() {
 
 #[test]
 fn a_tuft_outside_an_island_is_hazed_like_the_ground() {
+    let _device = device();
     let clear = &ON.image;
     let tufted = differs(clear, &OFF.image);
     let hazed = take(&Shot { haze: true, ..on() }).image;
@@ -537,6 +557,7 @@ fn assert_cleared([x0, z0, x1, z1]: Rect, cleared: &Rgba8, off: &Rgba8, all: &Rg
 
 #[test]
 fn worn_ground_shows_no_tufts() {
+    let _device = device();
     let whole = Shot {
         wear: Some(WHOLE),
         ..on()
@@ -569,6 +590,7 @@ fn worn_ground_shows_no_tufts() {
 
 #[test]
 fn a_blocker_clears_its_rectangle() {
+    let _device = device();
     let rect = [29, 21, 34, 26];
     let blocked = Shot {
         blockers: vec![TuftBlocker {
@@ -583,6 +605,7 @@ fn a_blocker_clears_its_rectangle() {
 
 #[test]
 fn past_the_fade_nothing_is_drawn() {
+    let _device = device();
     let far = Shot {
         dist: 190.0,
         ..on()
@@ -595,6 +618,7 @@ fn past_the_fade_nothing_is_drawn() {
 
 #[test]
 fn the_drawn_cap_holds() {
+    let _device = device();
     let mut look = TerrainLooks::embedded().tufts().unwrap().clone();
     look.chunk_m = 8;
     look.max_drawn = 400;
@@ -615,6 +639,7 @@ fn the_drawn_cap_holds() {
 
 #[test]
 fn tufts_take_the_wind() {
+    let _device = device();
     let blown = |time_s: f64| {
         take(&Shot {
             wind: WindFrame::new(&FoliageLook::embedded(), time_s, 0.0),
