@@ -29,18 +29,23 @@ fn stats() -> WeaponStats {
     }
 }
 
-fn world() -> World {
-    let unit = UnitStats {
-        kind: GUNNER,
+/// A mobile unit kind of these tests; the fields that differ between them are the arguments.
+fn unit_stats(kind: Kind, size: Fx, weapon_range: Fx) -> UnitStats {
+    UnitStats {
+        kind,
         hp: 50,
         movement_class: Some(0),
         speed_per_tick: Fx::from_ratio(1, 10),
         turn_per_tick: 16,
-        size: Fx::ONE,
+        size,
         footprint: None,
-        weapon_range: Fx::from_int(4),
+        weapon_range,
         turret_per_tick: 0,
-    };
+    }
+}
+
+fn world() -> World {
+    let unit = unit_stats(GUNNER, Fx::ONE, Fx::from_int(4));
     let table = WeaponTable::new(
         vec![stats()],
         vec![Loadout {
@@ -331,17 +336,6 @@ fn every_weapon_loadout_and_armor_field_is_in_the_rules_digest() {
 /// than the contact distance of its body and the target's, and finds none once the scan covers it.
 #[test]
 fn scan_shortfalls_reports_a_body_wider_than_the_scan() {
-    let unit = |kind: Kind, size: Fx, weapon_range: Fx| UnitStats {
-        kind,
-        hp: 50,
-        movement_class: Some(0),
-        speed_per_tick: Fx::from_ratio(1, 10),
-        turn_per_tick: 16,
-        size,
-        footprint: None,
-        weapon_range,
-        turret_per_tick: 0,
-    };
     let wide = Kind(2);
     let short = || {
         let mut w = stats();
@@ -357,16 +351,16 @@ fn scan_shortfalls_reports_a_body_wider_than_the_scan() {
     };
     let units = |body: Fx| {
         UnitTable::new(vec![
-            unit(GUNNER, Fx::ONE, Fx::HALF),
-            unit(wide, Fx::ONE, Fx::ZERO),
+            unit_stats(GUNNER, Fx::ONE, Fx::HALF),
+            unit_stats(wide, Fx::ONE, Fx::ZERO),
         ])
         .unwrap()
         .with_bodies(&[(wide, body)])
         .unwrap()
     };
-    // Scan 0.5 + widest 0.5 = 1.0. Contact with a body of 1.0 is 0.5 + 0.5: covered (and the gunner itself too).
+    // In half cells: scan 1 + widest 1 = 2 in all; contact with a body of side 2 is 1 + 1: covered (the gunner too).
     assert_eq!(scan_shortfalls(short(), &units(Fx::ONE)), Ok(vec![]));
-    // A body of 2.0: contact 0.5 + 1.0 = 1.5 > 1.0, the gunner would never pick it on its own.
+    // A body of side 4: contact 1 + 2 = 3 > 2, the gunner would never pick it on its own.
     assert_eq!(
         scan_shortfalls(short(), &units(Fx::from_int(2))),
         Ok(vec![(GUNNER, wide)])
@@ -380,17 +374,7 @@ fn scan_shortfalls_reports_a_body_wider_than_the_scan() {
 /// (`min_range`), so the unit stands with the order for ever and fires nothing.
 #[test]
 fn force_fire_inside_the_minimum_range_stands_and_never_fires_today() {
-    let unit = UnitStats {
-        kind: GUNNER,
-        hp: 50,
-        movement_class: Some(0),
-        speed_per_tick: Fx::from_ratio(1, 10),
-        turn_per_tick: 16,
-        size: Fx::ONE,
-        footprint: None,
-        weapon_range: Fx::from_int(4),
-        turret_per_tick: 0,
-    };
+    let unit = unit_stats(GUNNER, Fx::ONE, Fx::from_int(4));
     let mut gun = stats();
     gun.min_range = Fx::from_int(2);
     let table = WeaponTable::new(

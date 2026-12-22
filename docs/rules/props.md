@@ -157,8 +157,9 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
   square) and a right-click gives `AttackGround(point)`, and over a standing destructible prop (`PropBook::prop_at`: every cell of the footprint, only
   props the player has explored) `ForceFireProp` (the same in a frame) and `AttackProp(index)`. Shift queues it. The prop is looked up only while Ctrl is held.
 * **Gaps.** Force fire at a point inside the minimum range of the first weapon (WP0.109, final review B5): the order counts as arrived
-  (reach is `range + edge`) but no weapon can fire there, so the unit stands with the order and fires nothing until a new order. This
-  rule does not say to walk out or to refuse it; today's behaviour is pinned by
+  (reach is `range + edge` of that first weapon), but the fire check is per weapon: no weapon whose minimum range covers the point
+  fires. A unit whose weapons all do stands with the order and fires nothing until a new order; a second weapon that reaches the
+  point and has no such minimum range does fire. This rule does not say to walk out or to refuse it; today's behaviour is pinned by
   `crates/sf_sim/src/weapons/tests.rs::force_fire_inside_the_minimum_range_stands_and_never_fires_today` and the choice is open.
   No friendly-fire warning. A force-fire order has no cursor over the UI. The AI never force fires (11.14h). No prop is a target of the units' own target
   choice. A `Shot` at a point has no fx impact for an instant weapon in the picture's list of events until the fx lane reads `Shot::point` (the game

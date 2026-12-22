@@ -1469,7 +1469,9 @@ pub(crate) fn body_radius_of_def(units: &UnitTable, def: u32) -> Fx {
 /// scan for a target of its own reaches ([`Arsenal::scan_reach`]): such a shooter could stand touching the
 /// target, in reach by the contact rule ([`reach_to`]), and never pick it on its own. Pairs where no weapon
 /// of the shooter hurts the target (zero percent) are left out. Ascending by table position; empty means
-/// the scan covers the contact distance for every pair. Pure: for a test over the shipped tables.
+/// the scan covers the contact distance for every pair. Pure, never called from the tick.
+/// Public only because the test over the shipped tables is in `sf_game`, which loads them (`vehicle_body_sizes.rs`,
+/// `the_target_scan_covers_the_contact_distance_for_every_shipped_pair`), and [`Arsenal`] is private to this crate.
 pub fn scan_shortfalls(
     table: WeaponTable,
     units: &UnitTable,

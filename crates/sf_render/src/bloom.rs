@@ -594,17 +594,3 @@ fn tex_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod level_tests {
-    use super::*;
-
-    #[test]
-    fn fewer_than_two_levels_is_refused_not_a_panic() {
-        assert!(check_levels(0).is_err());
-        assert!(check_levels(1).is_err());
-        assert!(check_levels(2).is_ok());
-        // vram_bytes no longer underflows for a refused count.
-        assert_eq!(vram_bytes((64, 64), 0), 0);
-    }
-}

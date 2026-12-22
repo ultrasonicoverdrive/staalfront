@@ -199,6 +199,7 @@ the engine demo (milestone M0) demonstrably runs does phase 2 begin.
 - WP0.13 Join sync: main into `join/look-v2`, stale docs of round R1, the picker's root check. On `join/look-v2` 18-12-2026 (#265).
 - WP0.14 Playable invariants as headless tests (shipped data). Merged via `join/look-v2` (#274, joined into main with #276).
 - WP0.15 Three guards: clock and I/O patterns for `sf_sim` in the determinism script, every scenario in the CI list and `pinned.rs`, a licence line for every asset file. Planned (18-12-2026), no branch yet.
+- WP0.109 Findings of the final reviews of `join/look-v2`: tests for the split hazed draw and the scan reach, bloom level and mask format checks, rule index. PR #286 to main open (22-12-2026). Open: the dust disc on slopes (A3, needs a design) and force fire inside the minimum range (B5, owner's decision). Notes in `docs/progress.md`.
 
 **Done when:** CI green on two OSes; `sf_math` bit-identical on Linux and Windows.
 
