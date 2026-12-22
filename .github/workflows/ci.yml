@@ -35,7 +35,6 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: ALSA headers for sf_audio (kira/cpal)
         if: runner.os == 'Linux'
-        env: { CI_APT_MAIN_FROM: 1 }
         run: scripts/ci-apt-install.sh libasound2-dev
       - uses: Swatinem/rust-cache@v2
         with:
@@ -114,7 +113,6 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Software Vulkan driver (Mesa lavapipe) for the screenshot tests; ALSA headers for sf_audio (kira/cpal); Xvfb and the X11 keyboard library for the demo smoke test
         if: runner.os == 'Linux'
-        env: { CI_APT_MAIN_FROM: 1 }
         run: scripts/ci-apt-install.sh mesa-vulkan-drivers libasound2-dev xvfb libxkbcommon-x11-0
       - uses: Swatinem/rust-cache@v2
         with:
