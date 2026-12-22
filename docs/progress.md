@@ -1024,6 +1024,19 @@ No screenshots: a before/after pair at goal (56, 44) was made (Xvfb, Mesa lavapi
 review round 1, the two stills being near-identical (the difference is in the pace, which a still does not show, and
 in the numbers above).
 
+### WP4.2b notes: a route search that never ends
+
+* **Bug.** A two-sector leg was cut at the first cell inside the far sector. When that cell lay in a pocket of the far
+  sector (a run of border cells the portal graph prices high, walled in on the far side), the next leg searched only the
+  far sector, found no way, and the job asked for a replan. The next tick started the same job from the same cell: for ever.
+* **Fix.** `refine` in `path/job.rs` cuts the leg at the last entry into the far sector. Nothing else changed: no new
+  state, save tag or checksum field.
+* **Measured.** The hand map (`pocket_rows` in `path/tests.rs`) gave `Replan` before the fix and ends `Done` now. The
+  random sweep (`border_sweep`, 40 maps of 36 x 20, 770 routes) gave 1 replan before the fix and 0 now. No golden,
+  `.expected` or `sf_headless` `pinned` value moved (`sf_sim` golden and determinism, `pinned`: all green); the rest is CI's.
+* **Open.** No safety net for a search that still would not end by another road (a stateless `Stranded` after a repeated
+  `Replan` was weighed and left out: it would be hashed state or untestable). The sweep guards the invariant.
+
 ## Phase 4 close-out
 
 Status of the work packages: 4.1 movement classes, 4.2 hierarchical A*, 4.3 flowfields, 4.4 local avoidance and

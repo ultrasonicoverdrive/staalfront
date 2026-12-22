@@ -204,7 +204,7 @@ enum Leg {
     /// The frontier is next to the next portal, across a border: one step.
     Step { target: u32 },
     /// Search inside `rect` from the frontier to `target`. The cells the leg
-    /// puts on the ring end at the first one inside sector `stop_in`, if there
+    /// puts on the ring end at the last entry into sector `stop_in`, if there
     /// is one (the leg crosses a border), otherwise at `target`. `pop` portals
     /// of the abstract path are passed when the leg is whole.
     Search {
@@ -998,9 +998,21 @@ impl Job {
                 w.cells.clear();
                 w.local.path(&g.grid, rect, (tx, ty), &mut w.cells);
                 if let Some(sector) = stop_in {
-                    match w.cells.iter().position(|&c| Job::sector_of(g, c) == sector) {
-                        Some(at) => w.cells.truncate(at + 1),
-                        None => return Some(Progress::Replan),
+                    // Cut at the last entry into `sector`: after that cell the
+                    // rest of the leg lies wholly in `sector`, so the next leg
+                    // can always reach its target from where this one ends. At
+                    // the first entry a pocket on the far side of the border
+                    // could be a dead end for the next leg, and the same job
+                    // would be asked for again for ever.
+                    match w
+                        .cells
+                        .iter()
+                        .rposition(|&c| Job::sector_of(g, c) != sector)
+                    {
+                        Some(last_out) if last_out + 1 < w.cells.len() => {
+                            w.cells.truncate(last_out + 2);
+                        }
+                        _ => return Some(Progress::Replan),
                     }
                 }
             }

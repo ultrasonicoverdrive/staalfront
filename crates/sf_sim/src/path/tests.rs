@@ -550,3 +550,212 @@ fn planning_twice_gives_the_same_route() {
     let b = p.plan(FOOT, mid(1, 1), mid(37, 40));
     assert_eq!(a, b);
 }
+
+// ---- WP4.2b: a leg over a border is cut at its last entry ----
+
+/// A map of 20 by 12 cells. Sector A holds columns 0 to 15, sector B columns 16
+/// to 19 (the sector side is 16). Column 17 is rock for rows 0 to 9, so the
+/// cells of column 16 for rows 0 to 8 form a pocket on B's side of the border
+/// that only opens to A. The goal at (18, 10) lies in B behind it, reached
+/// through the opening on the last two rows. Rock on row 4 at columns 14 and 15
+/// and at (16, 9) shuts the pocket off from the row below and makes the run of
+/// border cells on rows 0 to 3 a shortcut the portal graph prices high.
+fn pocket_rows() -> Vec<String> {
+    let mut rows = vec![vec![b'.'; 20]; 12];
+    for row in rows.iter_mut().take(10) {
+        row[17] = b'#';
+    }
+    rows[4][14] = b'#';
+    rows[4][15] = b'#';
+    rows[9][16] = b'#';
+    rows.into_iter()
+        .map(|r| String::from_utf8(r).unwrap())
+        .collect()
+}
+
+/// Runs one fresh job (a unit at `from`, goal `to`) with `slice` nodes a call;
+/// returns the route and the progress the job ended with.
+fn run_job(t: &Terrain, from: (u32, u32), to: (u32, u32), slice: u32) -> (Route, Progress) {
+    let p = pathing_for(t);
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    let mut work = Work::new(g.sectors.count());
+    let mut route = Route::IDLE;
+    route.state = RouteState::Wanted;
+    route.want = g.grid.index(to.0, to.1);
+    route.ticket = 1;
+    let mut job = Job::new(0, 1, 0, Mode::Fresh, 0, mid(from.0, from.1), &route);
+    for _ in 0..10_000 {
+        let mut rem = slice;
+        match job.run(g, &mut work, &mut route, &mut rem, 0) {
+            Progress::Yield => {}
+            other => return (route, other),
+        }
+    }
+    panic!("the job never ended");
+}
+
+fn pocket_terrain() -> Terrain {
+    let rows = pocket_rows();
+    let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+    terrain(&refs)
+}
+
+#[test]
+fn a_shortcut_through_a_dead_end_pocket_does_not_stall_the_route() {
+    let t = pocket_terrain();
+    let (route, progress) = run_job(&t, (15, 3), (18, 10), u32::MAX);
+    assert_eq!(progress, Progress::Done, "the job asked for a replan");
+    assert!(route.ring_len() > 0 && !route.unreachable);
+    let p = pathing_for(&t);
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    assert!(route.complete, "the route is not complete");
+    assert_eq!(route.ring_back(), Some(g.grid.index(18, 10)));
+}
+
+/// How many fresh jobs on random maps with a rocky seam at the sector border
+/// ask for a replan, and how many routes were tried.
+fn border_sweep(maps: u32) -> (u32, u32) {
+    let mut s: u64 = 0x2545_F491_4F6C_DD1D;
+    let mut next = move |n: u32| {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s % u64::from(n)) as u32
+    };
+    let (mut replans, mut tried) = (0, 0);
+    for _ in 0..maps {
+        let mut rows = vec![vec![b'.'; 36]; 20];
+        for row in rows.iter_mut() {
+            for (x, c) in row.iter_mut().enumerate() {
+                // A wall one cell into sector B with a few gaps, rocky cells
+                // around it: pockets on B's side of the border.
+                let odds = match x {
+                    17 => 80,
+                    13..=16 | 18 => 30,
+                    _ => 5,
+                };
+                if next(100) < odds {
+                    *c = b'#';
+                }
+            }
+        }
+        let rows: Vec<String> = rows
+            .into_iter()
+            .map(|r| String::from_utf8(r).unwrap())
+            .collect();
+        let refs: Vec<&str> = rows.iter().map(String::as_str).collect();
+        let t = terrain(&refs);
+        for _ in 0..25 {
+            let (fx, fy) = (8 + next(8), next(20));
+            let (tx, ty) = (16 + next(20), next(20));
+            let open = |x: u32, y: u32| rows[y as usize].as_bytes()[x as usize] == b'.';
+            if !open(fx, fy) || !open(tx, ty) {
+                continue;
+            }
+            tried += 1;
+            let (_, progress) = run_job(&t, (fx, fy), (tx, ty), u32::MAX);
+            if progress == Progress::Replan {
+                replans += 1;
+            }
+        }
+    }
+    (replans, tried)
+}
+
+#[test]
+fn no_job_asks_for_a_replan_on_random_border_maps() {
+    let (replans, tried) = border_sweep(40);
+    assert!(tried > 400, "only {tried} routes were tried");
+    assert_eq!(replans, 0, "{replans} of {tried} jobs asked for a replan");
+}
+
+#[test]
+fn a_leg_over_a_border_is_cut_at_its_last_entry() {
+    let t = pocket_terrain();
+    let (route, progress) = run_job(&t, (15, 3), (18, 10), u32::MAX);
+    assert_eq!(progress, Progress::Done);
+    let p = pathing_for(&t);
+    let g = &p.graphs[p.graph_index(FOOT).unwrap()];
+    // The leg through the pocket is cut where it enters B for the last time,
+    // at (16, 10); the waypoints are the corners of that leg, smoothed. The
+    // first waypoint after the pocket is back in A, and none follows in it.
+    let ring: Vec<(u32, u32)> = (0..route.ring_len())
+        .map(|k| g.grid.xy(route.ring_get(k).unwrap()))
+        .collect();
+    assert_eq!(ring, [(16, 3), (16, 7), (15, 8), (15, 10), (18, 10)]);
+    let last_pocket = ring.iter().rposition(|&(x, y)| x == 16 && y <= 8).unwrap();
+    assert!(
+        ring[last_pocket + 1].0 <= 15,
+        "the way out of the pocket is in A"
+    );
+    assert!(
+        ring[last_pocket + 1..]
+            .iter()
+            .all(|&(x, y)| x <= 15 || y >= 10),
+        "no waypoint in the pocket after it was left"
+    );
+}
+
+#[test]
+fn the_dead_end_route_is_the_same_whatever_the_budget() {
+    let t = pocket_terrain();
+    let (whole, _) = run_job(&t, (15, 3), (18, 10), u32::MAX);
+    let (small, small_end) = run_job(&t, (15, 3), (18, 10), MIN_NODE_BUDGET);
+    let (tiny, tiny_end) = run_job(&t, (15, 3), (18, 10), 61);
+    assert_eq!(small_end, Progress::Done);
+    assert_eq!(tiny_end, Progress::Done);
+    assert_eq!(whole, small);
+    assert_eq!(whole, tiny);
+}
+
+#[test]
+fn a_move_into_the_pocket_map_leaves_no_route_wanted() {
+    use crate::ids::{EntityId, Kind, PlayerId};
+    use crate::orders::Order;
+    use crate::units::{UnitStats, UnitTable};
+    use crate::world::{World, WorldConfig};
+    const SOLDIER: Kind = Kind(1);
+    let units = UnitTable::new(vec![UnitStats {
+        kind: SOLDIER,
+        hp: 100,
+        movement_class: Some(FOOT),
+        speed_per_tick: Fx::from_ratio(1, 4),
+        turn_per_tick: 255,
+        size: Fx::from_ratio(4, 10),
+        footprint: None,
+        weapon_range: Fx::ZERO,
+        turret_per_tick: 0,
+    }])
+    .unwrap();
+    let mut w = World::with_terrain(WorldConfig::new(3).with_map_size(20, 12), pocket_terrain())
+        .unwrap()
+        .with_units(units)
+        .unwrap()
+        .with_movement(movement())
+        .unwrap();
+    w.schedule(
+        w.tick(),
+        PlayerId(0),
+        crate::Command::SpawnUnit {
+            kind: SOLDIER,
+            pos: mid(15, 3),
+            owner: PlayerId(0),
+        },
+    )
+    .unwrap();
+    w.step();
+    w.schedule(
+        w.tick(),
+        PlayerId(0),
+        crate::Command::Order {
+            ids: vec![EntityId::new(0, 0)],
+            order: Order::Move(mid(18, 10)),
+            queued: false,
+        },
+    )
+    .unwrap();
+    for _ in 0..50 {
+        w.step();
+    }
+    assert_eq!(w.path_stats().waiting, 0);
+}
