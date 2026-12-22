@@ -52,7 +52,7 @@ is reported below.
 * **The mask.** The scene pass has a second colour target, `R8Unorm` (`haze_mask::HazeMask`), at the scene's sample count with a
   one-sample resolve, cleared to 0 each frame; 1 = keep clear. It is always there (also while the haze is off: every scene pipeline has
   two targets); it is resolved and stored only while the haze is on.
-* **Who writes it.** Terrain, cell overlay, decals, contact shadows and effects have the target with an empty write mask and no shader
+* **Who writes it.** Terrain, grass tufts (ground too, WP11.11j2), cell overlay, decals, contact shadows and effects have the target with an empty write mask and no shader
   output. The rigid, skinned and gear pipelines write `1 * blend constant` (`haze_mask::UNIT_BLEND`): the renderer sets the constant to
   `STATIC_CLEAR` (0) before the static meshes (structures, props are hazed like the ground) and to `1 - units.share` before the units.
   In the game the structures are not static meshes but instances of the unit lists (`Instancer`): there the build puts the

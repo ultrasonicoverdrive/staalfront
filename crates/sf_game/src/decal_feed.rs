@@ -10,6 +10,8 @@
 //! | Crater | an `Impact` event | a splash radius of `crater.min_splash_m` or more |
 //! | Track | a moving vehicle (a view the `is_vehicle` test accepts) | a piece for every `tracks.segment_m` it drives |
 //!
+//! The grass tufts (WP11.11j2) stay out of the same footprints: [`DecalFeed::tuft_blockers`].
+//!
 //! Events and vehicles on cells the local player does not see make nothing (the same test as the
 //! effects: `SimSnapshot::shown_at_metres`, `view_shown`).
 
@@ -17,6 +19,7 @@ use sf_math::render_bridge::{METRES_PER_CELL, vec2_cells_to_metres};
 use sf_render::Ground;
 use sf_render::decal::{DecalAtlas, DecalBook, DecalInstance, crater_size, scorch_size};
 use sf_render::frustum::Frustum;
+use sf_render::tufts::TuftBlocker;
 use sf_sim::{EntityView, PlayerId};
 
 use crate::fx_events::{FxEvent, FxKind};
@@ -48,6 +51,8 @@ pub fn leaves_tracks(looks: &crate::looks::Looks, v: &EntityView) -> bool {
 pub struct DecalFeed {
     book: DecalBook,
     atlas: DecalAtlas,
+    /// The list of [`DecalFeed::tuft_blockers`] (reused).
+    blockers: Vec<TuftBlocker>,
 }
 
 impl DecalFeed {
@@ -55,6 +60,7 @@ impl DecalFeed {
         DecalFeed {
             book: DecalBook::new(look, atlas),
             atlas: atlas.clone(),
+            blockers: Vec::new(),
         }
     }
 
@@ -69,6 +75,26 @@ impl DecalFeed {
 
     pub fn book_mut(&mut self) -> &mut DecalBook {
         &mut self.book
+    }
+
+    /// Where no grass tuft may stand: the footprint of every structure the player sees, whatever its size,
+    /// grown by the margin of the aprons. One that is not seen is left out: a bare patch would give it away.
+    pub fn tuft_blockers(&mut self, snap: &SimSnapshot) -> &[TuftBlocker] {
+        let grow = self.book.look().apron.margin_m;
+        self.blockers.clear();
+        for &(i, at, w, h) in snap.plinths() {
+            if snap.view_shown(i as usize) {
+                let (x, z) = (at.x as f32 * METRES_PER_CELL, at.y as f32 * METRES_PER_CELL);
+                self.blockers.push(TuftBlocker {
+                    min: [x - grow, z - grow],
+                    max: [
+                        x + f32::from(w) * METRES_PER_CELL + grow,
+                        z + f32::from(h) * METRES_PER_CELL + grow,
+                    ],
+                });
+            }
+        }
+        &self.blockers
     }
 
     /// Forgets everything (a new scene).

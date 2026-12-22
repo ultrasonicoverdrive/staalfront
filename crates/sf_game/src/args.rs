@@ -182,6 +182,9 @@ pub struct Options {
     /// specular shading, on unless `off` is given or `terrain_look.ron` `splat.enabled` is false.
     /// Mutually exclusive with `--terrain-photo` (photo wins).
     pub splat: bool,
+    /// `--tufts on|off` (WP11.11j2): the grass tufts on the splatted ground, on unless `off` is given or
+    /// `terrain_look.ron` `tufts.enabled` is false. Without the splat there are none.
+    pub tufts: bool,
     /// `--vehicle-trial` (WP11.8-0, dev look entry): the role named by `assets/config/vehicle_trial.ron`
     /// (the heavy tank) is drawn with the Blender-made model of `assets/source/vehicles/`. Presentation
     /// only; off, every role looks as it did.
@@ -303,6 +306,7 @@ impl Options {
             anim_trial: false,
             terrain_photo: false,
             splat: true,
+            tufts: true,
             vehicle_trial: false,
             gear_trial: false,
             match_file: None,
@@ -594,6 +598,12 @@ impl Options {
                     Some("on") => o.splat = true,
                     Some("off") => o.splat = false,
                     Some(v) => o.warnings.push(format!("--splat {v}: expected on or off")),
+                    None => {}
+                },
+                "--tufts" => match value(&mut o.warnings).as_deref() {
+                    Some("on") => o.tufts = true,
+                    Some("off") => o.tufts = false,
+                    Some(v) => o.warnings.push(format!("--tufts {v}: expected on or off")),
                     None => {}
                 },
                 "--vehicle-trial" => o.vehicle_trial = true,
@@ -1262,6 +1272,15 @@ mod tests {
             parse(Preset::Game, "--terrain-photo").menu,
             parse(Preset::Game, "").menu
         );
+    }
+
+    #[test]
+    fn the_tufts_flag_is_on_by_default_and_accepts_on_or_off() {
+        assert!(parse(Preset::Game, "").tufts);
+        assert!(parse(Preset::Game, "--tufts on").tufts);
+        assert!(!parse(Preset::Game, "--tufts off").tufts);
+        let o = parse(Preset::Game, "--tufts maybe");
+        assert!(o.tufts && o.warnings.iter().any(|w| w.contains("--tufts")));
     }
 
     #[test]

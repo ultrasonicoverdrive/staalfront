@@ -166,7 +166,7 @@ fn the_same_map_gives_the_same_tufts() {
     let got = (a.instances().len(), fnv(&a));
     assert_eq!(
         got,
-        (51_932, 0x1c7e_9bff_4a1f_3fc8),
+        (86_550, 0x1653_3afe_2f34_3ccc),
         "got ({}, {:#x})",
         got.0,
         got.1

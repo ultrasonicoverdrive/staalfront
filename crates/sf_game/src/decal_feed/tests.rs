@@ -295,3 +295,40 @@ fn off_gives_nothing() {
     assert!(frame(&mut f, &snap, &[death(4.0, false), impact(6.0)], 0.0).is_empty());
     assert_eq!(f.book().stats().marks, 0);
 }
+
+/// WP11.11j2: the tufts give way to the structures the player sees and to no others.
+#[test]
+fn an_unseen_structure_hides_no_tufts() {
+    use sf_sim::{Command, Kind, World, WorldConfig};
+    let defs = sf_data::units::UnitDefs::embedded();
+    let world = World::new(WorldConfig::new(1).with_map_size(64, 64))
+        .unwrap()
+        .with_units(sf_bridge::unit_table(&defs).unwrap())
+        .unwrap();
+    let mut world = crate::playfield::with_vision(world, &defs);
+    for (owner, cell) in [(0, Cell::new(10, 12)), (1, Cell::new(50, 50))] {
+        let command = Command::PlaceStructure {
+            kind: Kind(defs.kind_of("barracks").unwrap()),
+            cell,
+            owner: PlayerId(owner),
+        };
+        world
+            .schedule(world.tick(), PlayerId(owner), command)
+            .unwrap();
+    }
+    world.step();
+    world.step();
+    let snap = SimSnapshot::capture(&world);
+    assert_eq!(snap.plinths().len(), 2);
+    let &(own, _, w, h) = &snap.plinths()[0];
+    assert!(snap.view_shown(own as usize), "the player's own is seen");
+    let grow = look().apron.margin_m;
+    let want = TuftBlocker {
+        min: [40.0 - grow, 48.0 - grow],
+        max: [
+            40.0 + f32::from(w) * 4.0 + grow,
+            48.0 + f32::from(h) * 4.0 + grow,
+        ],
+    };
+    assert_eq!(feed().tuft_blockers(&snap), [want]);
+}
