@@ -214,6 +214,13 @@ pub struct TuftLook {
     pub cutoff: f32,
     /// How far a tuft's colour is pulled to the `far_mean` of the ground it stands on.
     pub ground_blend: f32,
+    /// How far the card leans back from the eye: the share of the eye's elevation over the root by which
+    /// the card's up axis leans away from the vertical (0 = upright).
+    pub lean: f32,
+    /// Grass tufts thin out where the ground reads as bare: the bare share (earth, mud and stone weight
+    /// over 255) at which the density starts to fall, and where no grass tuft is left.
+    pub bare_from: f32,
+    pub bare_until: f32,
     /// Distance from the eye where the tufts start to thin out, and where the last one is gone.
     pub fade_from_m: f32,
     pub fade_until_m: f32,
@@ -772,6 +779,13 @@ impl TuftLook {
         ok(
             within(self.ground_blend, 0.0, 1.0),
             "ground_blend must be 0..=1",
+        )?;
+        ok(within(self.lean, 0.0, 0.8), "lean must be 0..=0.8")?;
+        ok(
+            within(self.bare_from, 0.0, 1.0)
+                && within(self.bare_until, 0.0, 1.0)
+                && self.bare_from < self.bare_until,
+            "bare_from and bare_until must be 0..=1, from < until",
         )?;
         ok(
             within(self.fade_from_m, 5.0, 400.0)

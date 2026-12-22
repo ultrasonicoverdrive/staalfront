@@ -1,8 +1,10 @@
-//! WP11.11j2: the grass tufts on the GPU, on a flat 64 x 48 m grass map with solid ground layers.
+//! WP11.11j2, WP11.11j2b: the grass tufts on the GPU, on a flat 64 x 48 m grass map with solid ground layers.
 //!
 //! * Off is the picture of before, bit for bit; without the splat there are no tufts.
 //! * A tuft is ground: gone in the shroud, dimmed in the fog, hazed like the ground and clear on a unit's
 //!   island; it is gone on worn ground, in a structure's rectangle and past the fade.
+//! * A tuft writes no depth: the occlusion does not see it, a model always covers it, a contact shadow
+//!   darkens it; the card turns to the eye and leans back; the colour is pulled to the ground's.
 //! * Goldens `tests/golden/tufts_msaa1_256.png` and `tufts_msaa4_256.png`.
 //!
 //! The tests that run at the same time share one device ([`device`]); each picture sets every setting it
@@ -13,6 +15,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 
 use glam::{Mat4, Vec2, Vec3};
+use sf_data::ao_look::AoLook;
 use sf_data::foliage_look::FoliageLook;
 use sf_data::haze_look::HazeLook;
 use sf_data::light_look::LightLook;
@@ -23,7 +26,7 @@ use sf_render::detail::DetailTexture;
 use sf_render::foliage::WindFrame;
 use sf_render::haze;
 use sf_render::image::{Rgba8, Tolerance, compare, read_png, write_png};
-use sf_render::scene::Lighting;
+use sf_render::scene::{Lighting, MeshKind, SceneObject};
 use sf_render::shadow::ShadowInstance;
 use sf_render::terrain_look::{TerrainLooks, TuftLook};
 use sf_render::terrain_splat::{LAYER_NAMES, SPLAT_LAYERS, SplatLayer, SplatSet, srgb_to_linear};
@@ -136,6 +139,12 @@ struct Shot {
     blockers: Vec<TuftBlocker>,
     wind: WindFrame,
     look: Option<TuftLook>,
+    /// Degrees of the camera above the horizon.
+    pitch: f32,
+    /// Models of the scene.
+    objects: Vec<SceneObject>,
+    /// The occlusion, drawn alone as grey.
+    ao: bool,
 }
 
 /// The fog of war over the map.
@@ -167,6 +176,9 @@ fn on() -> Shot {
         blockers: Vec::new(),
         wind: WindFrame::CALM,
         look: None,
+        pitch: 50.0,
+        objects: Vec::new(),
+        ao: false,
     }
 }
 
@@ -214,7 +226,11 @@ fn new_renderer() -> Renderer {
 }
 
 fn view(dist: f32) -> Mat4 {
-    let pitch = 50f32.to_radians();
+    view_at(dist, 50.0)
+}
+
+fn view_at(dist: f32, pitch_deg: f32) -> Mat4 {
+    let pitch = pitch_deg.to_radians();
     let eye = FOCUS + Vec3::new(0.0, pitch.sin(), pitch.cos()) * dist;
     let proj = glam::camera::rh::proj::directx::perspective(45f32.to_radians(), 1.0, 0.5, 600.0);
     proj * glam::camera::rh::view::look_at_mat4(eye, FOCUS, Vec3::Y)
@@ -245,7 +261,10 @@ fn take(shot: &Shot) -> Taken {
         .device
         .push_error_scope(sf_render::wgpu::ErrorFilter::Validation);
     assert_eq!(r.set_msaa(shot.msaa), shot.msaa);
-    r.set_scene(&[]);
+    r.set_scene(&shot.objects);
+    r.set_ao(shot.ao.then(AoLook::embedded))
+        .expect("the occlusion");
+    r.set_ao_debug(shot.ao);
     r.set_lighting(Lighting::default());
     r.set_wind(shot.wind);
     r.set_terrain_splat(shot.splat.then(|| GROUND.clone()));
@@ -276,7 +295,7 @@ fn take(shot: &Shot) -> Taken {
         let texels = sf_render::fog::texels(w, h, &visible, &explored, 1);
         assert!(r.set_fog((w, h), &texels, FOG));
     }
-    r.set_view_proj(view(shot.dist));
+    r.set_view_proj(view_at(shot.dist, shot.pitch));
     let units = if shot.unit {
         vec![unit_shadow()]
     } else {
@@ -652,4 +671,189 @@ fn tufts_take_the_wind() {
     let (a, b) = (blown(0.4), blown(1.3));
     assert!(count(&differs(&a, &b)) > 1000);
     assert!(count(&differs(&a, calm)) > 1000);
+}
+
+/// A box on the ground at the focus, `w` wide, `h` high, `d` deep.
+fn boxed(w: f32, h: f32, d: f32) -> SceneObject {
+    SceneObject {
+        mesh: MeshKind::Cube,
+        transform: Mat4::from_translation(Vec3::new(FOCUS.x, 0.0, FOCUS.z))
+            * Mat4::from_scale(Vec3::new(w, h, d)),
+        color: [0.5, 0.45, 0.4],
+    }
+}
+
+/// A look with the shipped numbers and `change` applied.
+fn look_with(change: impl FnOnce(&mut TuftLook)) -> Option<TuftLook> {
+    let mut look = TerrainLooks::embedded().tufts().unwrap().clone();
+    change(&mut look);
+    Some(look)
+}
+
+/// WP11.11j2b: the occlusion reads the depth of the scene pass, and a tuft writes none: with it on or off
+/// the occlusion picture is the same bytes, here beside a box that darkens it.
+#[test]
+fn the_occlusion_does_not_see_the_tufts() {
+    let _device = device();
+    for msaa in [1, 4] {
+        let shot = Shot {
+            msaa,
+            ao: true,
+            objects: vec![boxed(2.0, 1.5, 2.0)],
+            ..on()
+        };
+        let with = take(&shot);
+        assert!(with.instances > 100);
+        let off = take(&without(&shot));
+        let dark = off
+            .image
+            .pixels
+            .chunks_exact(4)
+            .filter(|p| p[0] < 250)
+            .count();
+        assert!(
+            dark > 200,
+            "msaa {msaa}: the box must darken the picture: {dark}"
+        );
+        let n = count(&differs(&with.image, &off.image));
+        assert_eq!(n, 0, "msaa {msaa}: occlusion pixels that see a tuft");
+    }
+}
+
+/// A model stands in the grass: it is drawn after the tufts and tested against the ground, so no tuft covers
+/// any pixel of it.
+#[test]
+fn no_tuft_covers_a_model() {
+    let _device = device();
+    for msaa in [1, 4] {
+        let shot = Shot {
+            msaa,
+            objects: vec![boxed(3.0, 1.5, 3.0)],
+            ..on()
+        };
+        let with = take(&shot).image;
+        let off = take(&without(&shot)).image;
+        let empty = take(&Shot {
+            objects: Vec::new(),
+            ..without(&shot)
+        })
+        .image;
+        // The model's pixels without its edge, where the resolve of 4 samples mixes it with the grass.
+        let edge = differs(&off, &empty);
+        let size = SIZE as usize;
+        let model: Vec<bool> = (0..edge.len())
+            .map(|i| {
+                let (x, y) = (i % size, i / size);
+                x > 0
+                    && y > 0
+                    && x + 1 < size
+                    && y + 1 < size
+                    && [i - 1, i + 1, i - size, i + size].iter().all(|&n| edge[n])
+                    && edge[i]
+            })
+            .collect();
+        let in_grass = differs(
+            &with,
+            &take(&Shot {
+                objects: Vec::new(),
+                ..shot.clone()
+            })
+            .image,
+        );
+        let (mut covered, mut seen) = (0, 0);
+        for i in 0..model.len() {
+            if model[i] {
+                seen += 1;
+                covered +=
+                    usize::from(with.pixels[i * 4..i * 4 + 4] != off.pixels[i * 4..i * 4 + 4]);
+            }
+        }
+        assert!(seen > 1500, "msaa {msaa}: the box: {seen} pixels");
+        assert!(count(&in_grass) > 1000, "the grass is there");
+        assert_eq!(
+            covered, 0,
+            "msaa {msaa}: {covered} model pixels under a tuft"
+        );
+    }
+}
+
+/// A contact shadow lies over the tufts in it (they no longer hide the shadow with their depth).
+#[test]
+fn a_contact_shadow_darkens_the_tufts_in_it() {
+    let _device = device();
+    let shot = Shot { unit: true, ..on() };
+    let (shadowed, ground) = (take(&shot).image, take(&without(&shot)).image);
+    let in_shadow = differs(&ground, &OFF.image);
+    let tufted = differs(&shadowed, &ground);
+    let (mut tufts, mut darker) = (0, 0);
+    for i in (0..in_shadow.len()).filter(|&i| in_shadow[i] && tufted[i]) {
+        let sum = |img: &Rgba8| {
+            img.pixels[i * 4..i * 4 + 3]
+                .iter()
+                .map(|&c| u32::from(c))
+                .sum::<u32>()
+        };
+        tufts += 1;
+        darker += usize::from(sum(&shadowed) < sum(&ON.image));
+    }
+    println!("{darker} of {tufts} tuft pixels in the shadow are darker");
+    assert!(tufts > 100, "{tufts} tuft pixels in the shadow");
+    assert!(darker * 10 >= tufts * 9, "{darker} of {tufts}");
+}
+
+/// From steep above a card that stands upright is edge-on; leaned back and turned to the eye it shows its face.
+#[test]
+fn tufts_show_their_face_from_above() {
+    let _device = device();
+    let pixels = |lean: f32| {
+        let shot = Shot {
+            pitch: 80.0,
+            look: look_with(|l| l.lean = lean),
+            ..on()
+        };
+        let ground = take(&Shot {
+            pitch: 80.0,
+            ..without(&shot)
+        });
+        count(&differs(&take(&shot).image, &ground.image))
+    };
+    let (upright, leaned) = (pixels(0.0), pixels(0.5));
+    println!("tuft pixels at pitch 80: {upright} upright, {leaned} leaned");
+    assert!(upright > 100, "{upright}");
+    assert!(leaned * 10 >= upright * 18, "{leaned} against {upright}");
+}
+
+/// `ground_blend` pulls the colour of a tuft to the ground it stands on: the tuft pixels of a full pull are
+/// near the ground's own picture, those of no pull are not.
+#[test]
+fn the_ground_blend_pulls_the_colour() {
+    let _device = device();
+    let off = &OFF.image;
+    let mean_off_by = |blend: f32| {
+        let shot = Shot {
+            look: look_with(|l| l.ground_blend = blend),
+            ..on()
+        };
+        let img = take(&shot).image;
+        let tufted: Vec<usize> = differs(&img, off)
+            .iter()
+            .enumerate()
+            .filter(|d| *d.1)
+            .map(|d| d.0)
+            .collect();
+        assert!(tufted.len() > 1000, "{}", tufted.len());
+        let total: f32 = tufted
+            .iter()
+            .map(|&i| off_by(&img, i, linear(off, i)))
+            .sum();
+        total / tufted.len() as f32
+    };
+    let (none, full) = (mean_off_by(0.0), mean_off_by(1.0));
+    println!("mean distance to the ground: {none:.2} at blend 0, {full:.2} at blend 1");
+    // The ground has its own value noise and detail on top of its mean: a full pull gets near, not equal.
+    assert!(full < none * 0.75, "{full} at 1, {none} at 0");
+    assert!(
+        full > none * 0.4,
+        "the ground's own variation stays: {full} at 1, {none} at 0"
+    );
 }

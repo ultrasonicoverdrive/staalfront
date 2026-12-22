@@ -1,10 +1,12 @@
-// Grass tufts (WP11.11j2, docs/rules/terrain.md "Grass tufts"): two crossed upright cards a tuft, one
-// instance of 16 bytes each, drawn in the scene pass straight after the ground decals. A tuft is ground:
-// it is lit as level ground, takes the terrain's sun shadow and fog of war, and leaves the haze mask alone.
+// Grass tufts (WP11.11j2, WP11.11j2b, docs/rules/terrain.md "Grass tufts"): one card a tuft, turned to the
+// eye and leaned back, one instance of 16 bytes each, drawn in the scene pass straight after the ground
+// decals. A tuft is ground: it is lit as level ground, takes the terrain's sun shadow and fog of war, leaves
+// the haze mask alone and writes no depth (the occlusion, the haze and the smoke see the ground under it).
 // It shrinks on worn ground and thins out, shrinks and takes the ground's colour with distance.
 //
 // An instance is `root` (the foot of the tuft in the world, metres) and `bits` (keep in step with
-// `sf_render::tufts::TuftInstance`): 0..3 the picture, 3..11 the yaw in 1/256 turn, 11..19 the size
+// `sf_render::tufts::TuftInstance`): 0..3 the picture, 3..11 the yaw in 1/256 turn (bit 3 mirrors the
+// picture; the whole yaw turns the card only when there is no eye), 11..19 the size
 // between scale_min and scale_max, 19..27 the fade hash, 27 hidden, 28..31 the leading ground layer.
 
 // A copy of the scene's `Globals` (scene.wgsl, terrain.wgsl, decal.wgsl; a test checks it).
@@ -119,6 +121,8 @@ struct TuftParams {
     fade: vec4<f32>,
     // cutoff, ground_blend, scale_min, scale_max - scale_min.
     look: vec4<f32>,
+    // lean, 0, 0, 0: how far the card leans back from the eye, as a share of the eye's elevation.
+    lean: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -193,7 +197,7 @@ struct VertexOut {
     @location(4) @interpolate(flat) ground: u32,
 };
 
-// The CPU copy of the height is sf_render::tufts::height_share.
+// The CPU copies are sf_render::tufts::height_share and sf_render::tufts::card_axes.
 @vertex
 fn vs_main(in: VertexIn) -> VertexOut {
     let picture = in.bits & 7u;
@@ -214,22 +218,39 @@ fn vs_main(in: VertexIn) -> VertexOut {
         share = 0.0;
     }
 
-    // Vertices 0..3 are the first card, 4..7 the second, a quarter turn further; in each card left
-    // bottom, right bottom, right top, left top.
+    // The four vertices of the card: left bottom, right bottom, right top, left top.
     let corner = in.vertex % 4u;
     let right = f32(corner == 1u || corner == 2u);
     let top = f32(corner >= 2u);
-    let yaw = f32((in.bits >> 3u) & 255u) / 256.0 * 6.2831853 + f32(in.vertex / 4u) * 1.5707963;
+    let yaw = f32((in.bits >> 3u) & 255u) / 256.0 * 6.2831853;
     let scale = tuft.look.z + tuft.look.w * f32((in.bits >> 11u) & 255u) / 255.0;
+    // Without an eye (orthographic): the card stands upright at its own yaw. With one it is turned square
+    // to the line of sight and leaned back (CPU copy: tufts::card_axes).
+    var across = vec3<f32>(cos(yaw), 0.0, sin(yaw));
+    var up = vec3<f32>(0.0, 1.0, 0.0);
+    let eye = globals.eye.xyz;
+    let to_eye = eye - in.root;
+    let flat_m = length(to_eye.xz);
+    if (dot(eye, eye) > 1e-6 && flat_m > 1e-4) {
+        across = vec3<f32>(to_eye.z, 0.0, -to_eye.x) / flat_m;
+        let tilt = tuft.lean.x * atan2(max(to_eye.y, 0.0), flat_m);
+        let away = -to_eye.xz / flat_m;
+        up = vec3<f32>(away.x * sin(tilt), cos(tilt), away.y * sin(tilt));
+    }
+    // Bit 0 of the yaw mirrors the picture, not the card.
+    var u_right = right;
+    if (((in.bits >> 3u) & 1u) == 1u) {
+        u_right = 1.0 - right;
+    }
     // A tuft that is gone is a point: nothing is rasterised.
     let along = (right - 0.5) * card.x * scale * f32(share > 0.0);
-    var world = in.root + vec3<f32>(cos(yaw) * along, top * card.y * scale * share, sin(yaw) * along);
+    var world = in.root + across * along + up * (top * card.y * scale * share);
     // The sway is that of the foliage; a lower tuft moves less.
     world = world + wind_offset(in.root, card.z * top * scale * share);
 
     var out: VertexOut;
     out.clip = globals.view_proj * vec4<f32>(world, 1.0);
-    out.uv = vec2<f32>(mix(uv.x, uv.z, right), mix(uv.w, uv.y, top));
+    out.uv = vec2<f32>(mix(uv.x, uv.z, u_right), mix(uv.w, uv.y, top));
     out.world = world;
     out.picture = picture;
     out.fade = fade;

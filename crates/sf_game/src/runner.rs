@@ -1491,9 +1491,8 @@ impl Runner {
     /// The renderer-free half of [`Self::apply_terrain_photo`]: makes the decision for this scene.
     fn decide_terrain_photo(&mut self) {
         let root = sf_engine::AssetRoot::resolve().root().to_path_buf();
-        self.terrain_photo = terrain_photo_set(&self.options, &root);
-        self.terrain_splat = terrain_splat_set(&self.options, &root);
-        self.terrain_tufts = terrain_tuft_set(&self.options, &root, self.terrain_splat.is_some());
+        (self.terrain_photo, self.terrain_splat, self.terrain_tufts) =
+            terrain_sets(&self.options, &root);
     }
 
     /// Gives the renderer and the minimap the scene that was just swapped in (the same steps as
@@ -5378,6 +5377,22 @@ fn terrain_splat_set(
             None
         }
     }
+}
+
+/// The photo tiles, the splat set and the grass tufts a scene hands the renderer (WP11.11j2b): the tufts
+/// follow the splat that was actually handed over, not the options alone.
+fn terrain_sets(
+    options: &Options,
+    asset_root: &std::path::Path,
+) -> (
+    Option<sf_render::terrain_photo::PhotoSet>,
+    Option<sf_render::terrain_splat::SplatSet>,
+    Option<sf_render::tufts::TuftSet>,
+) {
+    let photo = terrain_photo_set(options, asset_root);
+    let splat = terrain_splat_set(options, asset_root);
+    let tufts = terrain_tuft_set(options, asset_root, splat.is_some());
+    (photo, splat, tufts)
 }
 
 /// Which grass tufts a scene hands the renderer (`--tufts`, WP11.11j2): `None` without the splat (the tufts

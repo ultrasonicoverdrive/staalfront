@@ -72,19 +72,19 @@ fn splat_is_on_by_default_off_when_requested_and_disabled_by_photo() {
 }
 
 /// WP11.11j2: a scene hands tufts over exactly when it hands the splat over and nobody turned them off.
+/// WP11.11j2b: the decision is `terrain_sets`, called on parsed options without a runner.
 #[test]
 fn tufts_follow_the_splat_decision() {
-    // One runner for all: making one takes seconds, the decision only reads its options.
-    let mut r = runner("--sandbox");
-    let mut handed = |tufts: bool, splat: bool, photo: bool| {
-        r.options.tufts = tufts;
-        r.options.splat = splat;
-        r.options.terrain_photo = photo;
-        r.decide_terrain_photo();
-        (r.terrain_splat.is_some(), r.terrain_tufts.is_some())
+    let handed = |line: &str| {
+        let options = Options::parse(
+            crate::menu::Preset::Game,
+            line.split_whitespace().map(str::to_owned),
+        );
+        let (photo, splat, tufts) = terrain_sets(&options, &asset_root());
+        (photo.is_some(), splat.is_some(), tufts.is_some())
     };
-    assert_eq!(handed(true, true, false), (true, true));
-    assert_eq!(handed(false, true, false), (true, false));
-    assert_eq!(handed(true, false, false), (false, false));
-    assert_eq!(handed(true, true, true), (false, false));
+    assert_eq!(handed("--sandbox"), (false, true, true));
+    assert_eq!(handed("--sandbox --tufts off"), (false, true, false));
+    assert_eq!(handed("--sandbox --splat off"), (false, false, false));
+    assert_eq!(handed("--sandbox --terrain-photo"), (true, false, false));
 }

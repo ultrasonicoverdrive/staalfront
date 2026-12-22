@@ -243,7 +243,10 @@ fn the_density_is_per_square_metre() {
     let near = |got: f32, want: f32| assert!((got - want).abs() <= want * 0.05, "{got} for {want}");
     near(count(1.0, &green), 4096.0);
     near(count(1.2, &green), 4915.0);
-    near(count(1.0, &uniform(&map, [200, 0, 0, 0])), 4096.0 * 0.7);
+    near(
+        count(1.0, &uniform(&map, [200, 0, 0, 0])),
+        4096.0 * look().density.dry,
+    );
     assert_eq!(count(0.0, &green), 0.0);
 }
 
@@ -369,4 +372,136 @@ fn worn_ground_has_no_tufts() {
     assert_eq!((at(0.0), at(l.wear_from)), (1.0, 1.0));
     assert!((0.45..0.55).contains(&at((l.wear_from + l.wear_cut) * 0.5)));
     assert_eq!((at(l.wear_cut), at(1.0)), (0.0, 0.0));
+}
+
+/// What the early cut of the scatter must not change: the tufts that `thin` keeps are the same with and
+/// without it (the cut only drops candidates that `thin` would drop too).
+#[test]
+fn the_early_cut_keeps_the_tufts_of_the_full_thin() {
+    let map = grass(16);
+    let mask = uniform(&map, [0; 4]);
+    let family = ["grass".to_owned()];
+    let types = TerrainTypes::embedded();
+    let mut l = look();
+    l.max_total = 500;
+    let cut = TuftField::scatter_with(&map, &types, &family, &mask, &l, &SET, true);
+    let full = TuftField::scatter_with(&map, &types, &family, &mask, &l, &SET, false);
+    assert!((495..=500).contains(&full.instances().len()));
+    assert_eq!(cut.instances(), full.instances());
+}
+
+#[test]
+fn grass_tufts_thin_out_towards_bare_ground() {
+    let map = grass(16);
+    let l = look();
+    let count = |texel: [u8; 4]| scatter(&map, &uniform(&map, texel), &l).instances().len() as f32;
+    let all = 4096.0;
+    // [dry, earth, mud, stone]; the bare share is (earth + mud + stone) / 255, from 0.08 to 0.30.
+    assert!((count([0; 4]) - all).abs() <= all * 0.05, "no bare ground");
+    assert_eq!(count([0, 77, 0, 0]), 0.0, "bare at bare_until: no grass");
+    assert_eq!(count([0, 0, 90, 0]), 0.0, "mud counts as bare");
+    assert_eq!(count([0, 0, 0, 90]), 0.0, "stone counts as bare");
+    let near = count([0, 20, 0, 0]);
+    assert!(
+        (near - all).abs() <= all * 0.05,
+        "bare under bare_from: {near}"
+    );
+    let half = count([0, 48, 0, 0]);
+    assert!((all * 0.3..=all * 0.7).contains(&half), "halfway: {half}");
+    let dry = count([180, 48, 0, 0]);
+    assert!(
+        (all * 0.8 * 0.3..=all * 0.8 * 0.7).contains(&dry),
+        "dry grass thins too: {dry}"
+    );
+    // Stones keep their own rule where earth or pebbles lead.
+    let earth = count([0, 200, 0, 0]);
+    assert!(
+        (earth - all * 0.1).abs() <= all * 0.1 * 0.2,
+        "earth: {earth}"
+    );
+    let stone = count([0, 0, 0, 200]);
+    assert!(
+        (stone - all * 0.25).abs() <= all * 0.25 * 0.2,
+        "stone: {stone}"
+    );
+}
+
+#[test]
+fn the_card_turns_to_the_eye_and_leans_back() {
+    let root = Vec3::new(3.0, 1.0, 4.0);
+    let eye = root + Vec3::new(0.0, 10.0, 10.0);
+    let (right, up) = card_axes(Some(eye), root, 0.5, 0.3);
+    assert!(
+        right.dot(eye - root).abs() < 1e-5,
+        "square to the line of sight"
+    );
+    assert!(right.y.abs() < 1e-6 && (right.length() - 1.0).abs() < 1e-5);
+    assert!(
+        (right - Vec3::X).length() < 1e-5,
+        "to the right of the screen"
+    );
+    let tilt = 0.5 * std::f32::consts::FRAC_PI_4;
+    assert!((up.y - tilt.cos()).abs() < 1e-5, "up.y {}", up.y);
+    assert!(
+        (up.z + tilt.sin()).abs() < 1e-5,
+        "leaned away from the eye: {up:?}"
+    );
+    assert!(up.x.abs() < 1e-6 && up.dot(right).abs() < 1e-6);
+    // No lean: upright. Looking from below the root: upright.
+    assert_eq!(card_axes(Some(eye), root, 0.0, 0.3).1, Vec3::Y);
+    assert_eq!(
+        card_axes(Some(Vec3::new(3.0, 0.0, 14.0)), root, 0.5, 0.3).1,
+        Vec3::Y
+    );
+    // Straight above, and with no eye: the yaw (a quarter turn).
+    for eye in [Some(root + Vec3::Y * 9.0), None] {
+        let (right, up) = card_axes(eye, root, 0.5, 0.25);
+        assert!(
+            (right - Vec3::Z).length() < 1e-5 && up == Vec3::Y,
+            "{right:?}"
+        );
+    }
+}
+
+/// Cost of the scatter: `cargo test --release -p sf_render --lib what_the_scatter_costs -- --ignored
+/// --nocapture`. Prints ms for the `m1` map (when present), the generated 256-cell map and a 1024 m map.
+#[test]
+#[ignore = "a measurement"]
+fn what_the_scatter_costs() {
+    let shipped = TerrainLooks::embedded().tufts().unwrap().clone();
+    let maps = [
+        ("m1", Map::load(&assets().join("maps/m1")).ok()),
+        ("m2", Map::load(&assets().join("maps/m2")).ok()),
+        (
+            "generated 256 cells (1024 m)",
+            Some(sf_data::map::generate::generate_cells(256, 256, 1)),
+        ),
+    ];
+    for (name, map) in maps {
+        let Some(map) = map else { continue };
+        let mask = own_mask(&map);
+        let mut best = f64::MAX;
+        let mut n = 0;
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let field = scatter(&map, &mask, &shipped);
+            best = best.min(t.elapsed().as_secs_f64() * 1000.0);
+            n = field.instances().len();
+        }
+        println!(
+            "scatter {name}: {}x{} m, {n} tufts, {best:.1} ms",
+            map.width(),
+            map.height()
+        );
+    }
+}
+
+#[test]
+fn the_parallel_map_keeps_the_order_of_its_jobs() {
+    for n in [0, 1, 2, 7, 1000] {
+        assert_eq!(
+            parallel_map(n, |i| i * i),
+            (0..n).map(|i| i * i).collect::<Vec<_>>()
+        );
+    }
 }

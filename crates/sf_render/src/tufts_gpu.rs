@@ -1,4 +1,4 @@
-//! Grass tufts on the GPU (WP11.11j2): the picture array, the instance buffer of the whole map, the
+//! Grass tufts on the GPU (WP11.11j2, WP11.11j2b): the picture array, the instance buffer of the whole map, the
 //! parameters and the pipeline of `tufts.wgsl`. Made by `Renderer::set_terrain` from the CPU side
 //! ([`crate::tufts`]).
 
@@ -16,8 +16,8 @@ use crate::tufts::{
 /// The shader.
 pub(crate) const TUFT_SHADER: &str = include_str!("../../../assets/shaders/tufts.wgsl");
 
-/// The two crossed cards of a tuft: four vertices each, made in the vertex stage.
-pub(crate) const INDICES: [u16; 12] = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+/// The one card of a tuft: four vertices, made in the vertex stage.
+pub(crate) const INDICES: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
 const ATTRS: [wgpu::VertexAttribute; 2] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32];
 
@@ -29,6 +29,7 @@ struct TuftParams {
     uv: [[f32; 4]; TUFT_CELLS],
     fade: [f32; 4],
     look: [f32; 4],
+    lean: [f32; 4],
 }
 
 impl TuftParams {
@@ -51,6 +52,7 @@ impl TuftParams {
                 look.scale_min,
                 look.scale_max - look.scale_min,
             ],
+            lean: [look.lean, 0.0, 0.0, 0.0],
         }
     }
 }
@@ -294,8 +296,9 @@ fn upload(device: &wgpu::Device, queue: &wgpu::Queue, set: &TuftSet) -> wgpu::Te
     })
 }
 
-/// Both faces, depth tested and written (tufts are not sorted), the haze mask left alone: a tuft is
-/// ground. With `coverage` the alpha becomes sample coverage, else the fragment cuts at the cutoff.
+/// Both faces, depth tested against the ground but not written (tufts are not sorted, and the occlusion,
+/// the haze and the smoke must see the ground under a tuft, not the card), the haze mask left alone: a
+/// tuft is ground. With `coverage` the alpha becomes sample coverage, else the fragment cuts at the cutoff.
 fn build_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
@@ -330,7 +333,7 @@ fn build_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth_format,
-            depth_write_enabled: Some(true),
+            depth_write_enabled: Some(false),
             depth_compare: Some(wgpu::CompareFunction::Less),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
@@ -392,9 +395,11 @@ mod tests {
     #[test]
     fn the_params_have_the_layout_of_the_shader() {
         assert_eq!(std::mem::size_of::<TuftInstance>(), 16);
-        assert_eq!(std::mem::size_of::<TuftParams>(), 288);
+        assert_eq!(std::mem::size_of::<TuftParams>(), 304);
         assert_eq!(std::mem::offset_of!(TuftParams, uv), 128);
         assert_eq!(std::mem::offset_of!(TuftParams, fade), 256);
         assert_eq!(std::mem::offset_of!(TuftParams, look), 272);
+        assert_eq!(std::mem::offset_of!(TuftParams, lean), 288);
+        assert_eq!(INDICES.len(), 6);
     }
 }
