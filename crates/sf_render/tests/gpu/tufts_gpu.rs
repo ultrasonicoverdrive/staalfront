@@ -31,7 +31,7 @@ use sf_render::shadow::ShadowInstance;
 use sf_render::terrain_look::{TerrainLooks, TuftLook};
 use sf_render::terrain_splat::{LAYER_NAMES, SPLAT_LAYERS, SplatLayer, SplatSet, srgb_to_linear};
 use sf_render::texture::BaseTexture;
-use sf_render::tufts::{TuftBlocker, TuftSet};
+use sf_render::tufts::{TuftBlocker, TuftField, TuftKind, TuftSet, card_axes, tone};
 use sf_render::{FogShading, GpuOptions, Renderer};
 
 const SIZE: u32 = 256;
@@ -826,6 +826,127 @@ fn tufts_show_their_face_from_above() {
     assert!(leaned * 10 >= upright * 18, "{leaned} against {upright}");
 }
 
+/// The colour of single tufts with `look` against the same tufts with no tone at all, at `at` of the card's height
+/// over the root: the packed bits of the tuft and the ratio of the linear red and green. The tufts stand apart
+/// (one a square metre), keep their picture's colour (`ground_blend` 0) and are found by their CPU copies.
+fn tones(at: f32, change: impl Fn(&mut TuftLook)) -> (TuftLook, Vec<(u32, [f32; 2])>) {
+    let look = |tone: bool| {
+        look_with(|l| {
+            l.per_m2 = 1.0;
+            l.ground_blend = 0.0;
+            (l.vary_light, l.vary_hue, l.height_light) = (0.0, 0.0, 0.0);
+            if tone {
+                change(l);
+            }
+        })
+    };
+    let shot = |look| Shot { look, ..on() };
+    let toned = look(true).unwrap();
+    let with = take(&shot(look(true))).image;
+    let plain = take(&shot(look(false))).image;
+    let grass = ["grass".to_owned()];
+    let types = TerrainTypes::embedded();
+    let field = TuftField::scatter(&map(), &types, &grass, &weights(), &toned, &TUFTS);
+    let eye = sf_render::surface::eye_from_view_proj(view(NEAR_M));
+    let mut out = Vec::new();
+    for t in field.instances() {
+        // Stones do not reach this high in their cards.
+        let cell = &TUFTS.cells[t.cell() as usize];
+        if cell.kind == TuftKind::Stones {
+            continue;
+        }
+        let root = Vec3::from_array(t.root);
+        let (_, up) = card_axes(Some(eye), root, toned.lean, 0.0);
+        let size = ((t.packed >> 11) & 255) as f32 / 255.0;
+        let scale = toned.scale_min + (toned.scale_max - toned.scale_min) * size;
+        let p = view(NEAR_M).project_point3(root + up * (cell.size_m[1] * scale * at));
+        if p.x.abs() >= 0.99 || p.y.abs() >= 0.99 {
+            continue;
+        }
+        let x = ((p.x * 0.5 + 0.5) * SIZE as f32) as usize;
+        let y = ((0.5 - p.y * 0.5) * SIZE as f32) as usize;
+        let i = y * SIZE as usize + x;
+        // Between two blades the pixel is the ground.
+        if plain.pixels[i * 4..i * 4 + 4] == OFF.image.pixels[i * 4..i * 4 + 4] {
+            continue;
+        }
+        let (a, b) = (linear(&with, i), linear(&plain, i));
+        out.push((t.packed, [a.x / b.x, a.y / b.y]));
+    }
+    assert!(out.len() >= 15, "{} tufts", out.len());
+    (toned, out)
+}
+
+/// Every tuft has the tone that `tufts::tone` gives its bits (nine in ten here: where two overlap the other one
+/// may show), and they differ: some lighter and some darker, some yellower and some bluer.
+#[test]
+fn every_tuft_has_its_own_tone() {
+    let _device = device();
+    let (look, seen) = tones(0.2, |l| (l.vary_light, l.vary_hue) = (0.3, 0.3));
+    let near = seen
+        .iter()
+        .filter(|(packed, [r, g])| {
+            let want = tone(&look, *packed);
+            (r / want[0] - 1.0).abs() < 0.06 && (g / want[1] - 1.0).abs() < 0.06
+        })
+        .count();
+    println!(
+        "{near} of {} tufts have the tone of the CPU copy",
+        seen.len()
+    );
+    assert!(near * 10 >= seen.len() * 9, "{near} of {}", seen.len());
+    let share = |on: &dyn Fn(&[f32; 2]) -> bool| {
+        seen.iter().filter(|(_, c)| on(c)).count() as f32 / seen.len() as f32
+    };
+    assert!(share(&|c| c[1] > 1.1) > 0.15, "lighter");
+    assert!(share(&|c| c[1] < 0.9) > 0.15, "darker");
+    assert!(share(&|c| c[0] / c[1] > 1.1) > 0.15, "yellower");
+    assert!(share(&|c| c[0] / c[1] < 0.9) > 0.15, "bluer");
+}
+
+/// `height_light` darkens the foot of a tuft and less so higher up, by `1 + height_light * (2 h - 1)`. (Over half
+/// the height too few pixels are all blade to measure one tuft.)
+#[test]
+fn a_tuft_is_darkest_at_its_foot() {
+    let _device = device();
+    let median = |at: f32| {
+        let (_, seen) = tones(at, |l| l.height_light = 0.6);
+        let mut green: Vec<f32> = seen.iter().map(|(_, c)| c[1]).collect();
+        green.sort_unstable_by(f32::total_cmp);
+        green[green.len() / 2]
+    };
+    let (foot, upper) = (median(0.1), median(0.4));
+    println!("against no height light: {foot:.2} at 0.1 of the height, {upper:.2} at 0.4");
+    assert!((foot - 0.52).abs() < 0.06, "{foot}");
+    assert!((upper - 0.88).abs() < 0.06, "{upper}");
+}
+
+/// `mip_bias` under 0 keeps the blades of a small card: more contrast between neighbouring pixels of the tufts.
+#[test]
+fn the_mip_bias_keeps_the_blades() {
+    let _device = device();
+    let contrast = |bias: f32| {
+        let img = take(&Shot {
+            look: look_with(|l| l.mip_bias = bias),
+            ..on()
+        })
+        .image;
+        let tufted = differs(&img, &OFF.image);
+        let (mut sum, mut n) = (0.0f32, 0);
+        for i in (0..tufted.len() - 1).filter(|i| (i + 1) % SIZE as usize != 0) {
+            if tufted[i] && tufted[i + 1] {
+                sum += (linear(&img, i).y / linear(&img, i + 1).y).ln().abs();
+                n += 1;
+            }
+        }
+        assert!(n > 1000, "{n}");
+        sum / n as f32
+    };
+    let (none, shipped) = (contrast(0.0), contrast(-1.0));
+    println!("contrast of neighbours: {none:.4} at bias 0, {shipped:.4} at -1");
+    assert!(shipped > none * 1.15, "{shipped} against {none}");
+}
+
 /// `ground_blend` pulls the colour of a tuft to the ground it stands on: the tuft pixels of a full pull are
 /// near the ground's own picture, those of no pull are not.
 #[test]
@@ -854,9 +975,9 @@ fn the_ground_blend_pulls_the_colour() {
     let (none, full) = (mean_off_by(0.0), mean_off_by(1.0));
     println!("mean distance to the ground: {none:.2} at blend 0, {full:.2} at blend 1");
     // The ground has its own value noise and detail on top of its mean: a full pull gets near, not equal.
-    assert!(full < none * 0.75, "{full} at 1, {none} at 0");
+    let ratio = full / none;
     assert!(
-        full > none * 0.4,
-        "the ground's own variation stays: {full} at 1, {none} at 0"
+        (ratio - 0.556).abs() <= 0.03,
+        "ratio {ratio:.3}: {full} at 1, {none} at 0"
     );
 }

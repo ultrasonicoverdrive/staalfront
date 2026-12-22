@@ -151,10 +151,10 @@
         // The card is turned to the eye and leans back by this share of the eye's elevation (0 = upright).
         lean: 0.5,
         // Every tuft has its own tone: up to this share lighter or darker, and yellower or bluer.
-        vary_light: 0.14,
+        vary_light: 0.18,
         vary_hue: 0.08,
         // The tip is this share lighter than the picture and the foot this share darker.
-        height_light: 0.25,
+        height_light: 0.35,
         // Shift of the mip level, -2 to 0: under 0 the blades stay sharp when a card is small on the screen.
         mip_bias: -1.0,
         // Grass tufts thin out where earth, mud and stone together weigh this share of the mask (0 to 1):

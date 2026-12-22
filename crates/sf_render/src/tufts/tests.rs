@@ -430,7 +430,9 @@ fn a_tuft_on_a_slope_stands_on_the_ground() {
     let side = 32u32;
     // Down along x and up along z, with a kink in every cell so that its diagonal counts.
     let heights = (0..=side)
-        .flat_map(|z| (0..=side).map(move |x| (400 * z + 900 * (side - x) + (x * z) % 7 * 150) as u16))
+        .flat_map(|z| {
+            (0..=side).map(move |x| (400 * z + 900 * (side - x) + (x * z) % 7 * 150) as u16)
+        })
         .collect();
     let map = Map::from_parts(
         side,

@@ -392,8 +392,8 @@ fn parallel_map<T: Send>(n: usize, workers: usize, f: impl Fn(usize) -> T + Sync
 /// `thin` still has the lowest ranks to choose from.
 const EARLY_CUT_MARGIN: f64 = 1.1;
 
-/// How a scatter is carried out; neither changes which tufts a map gets (see `a_map_of_borders_ends_under_the_cap`
-/// for the one exception of the early cut).
+/// How a scatter is carried out. The threads never change which tufts a map gets; the early cut only where a
+/// map has much border (`a_map_of_borders_ends_under_the_cap`).
 #[derive(Clone, Copy)]
 struct How {
     /// False keeps every candidate until `thin`: the reference the tests compare with.
