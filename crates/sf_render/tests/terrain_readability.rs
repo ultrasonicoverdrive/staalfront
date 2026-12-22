@@ -2268,16 +2268,23 @@ struct Tufted {
     mixed: [f64; 3],
 }
 
-/// Every pair of ground layer and tuft that the scatter makes, with the shipped numbers. The share of the
-/// screen is an upper bound at the flattest pitch of the readability views: every card at its largest size,
-/// none behind another, two cards at right angles (together at most `sqrt(2)` of one that faces the camera).
+/// Every pair of ground layer and tuft that the scatter makes, with the shipped numbers.
 fn tufted_grounds(light: &Lighting) -> Vec<Tufted> {
+    tufted_grounds_with(
+        light,
+        TerrainLooks::embedded().tufts().expect("the shipped tufts"),
+    )
+}
+
+/// [`tufted_grounds`] with the tuft numbers `look`. The share of the screen is an upper bound at the flattest
+/// pitch of the readability views: every card at its largest size, none behind another, one card turned to
+/// the eye (a card square to the line of sight and leaned back covers at most `1 / sin(pitch)` of its
+/// ground area on the screen).
+fn tufted_grounds_with(light: &Lighting, look: &sf_render::terrain_look::TuftLook) -> Vec<Tufted> {
     use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest};
 
     let text = std::fs::read_to_string(assets().join(SPLAT_MANIFEST_PATH)).unwrap();
     let splat = SplatManifest::from_ron(&text).unwrap();
-    let looks = TerrainLooks::embedded();
-    let look = looks.tufts().expect("the shipped tufts");
     let set = sf_render::tufts::TuftSet::load(&assets(), &look.manifest).unwrap();
     let d = look.density;
     let up = [0.0, 1.0, 0.0];
@@ -2309,8 +2316,7 @@ fn tufted_grounds(light: &Lighting) -> Vec<Tufted> {
             let share = f64::from(look.per_m2 * density * look.scale_max * look.scale_max)
                 * f64::from(cell.size_m[0] * cell.size_m[1])
                 * (n / card)
-                * std::f64::consts::SQRT_2
-                / pitches().into_iter().fold(f64::MAX, f64::min).tan();
+                / pitches().into_iter().fold(f64::MAX, f64::min).sin();
             let mixed = std::array::from_fn(|k| far[k] + (tuft[k] - far[k]) * share.min(1.0));
             out.push(Tufted {
                 name: format!("{} on {}", cell.name, splat.layers[layer].name),
@@ -2326,16 +2332,47 @@ fn tufted_grounds(light: &Lighting) -> Vec<Tufted> {
 /// The most a grass tuft may differ from its ground.
 const MAX_TUFT_DE: f64 = 8.0;
 
+/// The measured dE of every grass tuft to its bare ground at the shipped numbers (WP11.11j2b), by name.
+const TUFT_DE: [(&str, f64); 6] = [
+    ("green_a on grass_green", 5.45),
+    ("green_b on grass_green", 5.42),
+    ("green_c on grass_green", 5.41),
+    ("mixed on grass_green", 5.99),
+    ("dry_a on grass_dry", 5.36),
+    ("dry_b on grass_dry", 5.34),
+];
+
 /// WP11.11j2: a tuft belongs to its ground, so that grassland reads as one surface. The stone clusters are
-/// things on the ground, not the ground, and are only printed.
+/// things on the ground, not the ground, and are only printed. WP11.11j2b: the six values are pinned, and each
+/// is at least 0.3 nearer to the ground than the same tuft with no pull to it (`ground_blend` 0).
 #[test]
 fn a_tuft_is_close_to_the_ground_it_stands_on() {
+    let light = Lighting::default();
+    let mut unpulled = TerrainLooks::embedded().tufts().unwrap().clone();
+    unpulled.ground_blend = 0.0;
+    let loose = tufted_grounds_with(&light, &unpulled);
     let mut grass = 0;
-    for t in tufted_grounds(&Lighting::default()) {
-        let d = de(t.tuft, t.bare);
-        println!("{}: dE {d:.1}, mixed {:.1}", t.name, de(t.mixed, t.bare));
+    for (t, free) in tufted_grounds(&light).into_iter().zip(loose) {
+        let (d, d0) = (de(t.tuft, t.bare), de(free.tuft, free.bare));
+        println!(
+            "{}: dE {d:.2} (no pull {d0:.2}), mixed {:.2}",
+            t.name,
+            de(t.mixed, t.bare)
+        );
         if !t.name.starts_with("stones") {
             assert!(d <= MAX_TUFT_DE, "{}: dE {d:.2}", t.name);
+            let want = TUFT_DE.iter().find(|w| w.0 == t.name).expect(&t.name).1;
+            assert!(
+                (d - want).abs() <= 0.1,
+                "{}: dE {d:.2}, pinned {want}",
+                t.name
+            );
+            assert!(
+                d + 0.3 <= d0,
+                "{}: {d:.2} against {d0:.2} with no pull",
+                t.name
+            );
+            assert!(de(t.mixed, t.bare) <= 2.5, "{}: mixed", t.name);
             grass += 1;
         }
     }
