@@ -50,11 +50,13 @@ until_second() {
   sudo timeout -k "$KILL" "$((end - SECONDS))" "$@"
 }
 
+# The runner's mirror is azure.archive.ubuntu.com on most runners, <region>.ec2.archive.ubuntu.com
+# on others (seen in run 51196396302).
 use_main_archive() {
-  local f changed=0
+  local f changed=0 mirror='://[[:alnum:].-]+\.archive\.ubuntu\.com'
   for f in "$ETC/apt-mirrors.txt" "$ETC/sources.list" "$ETC"/sources.list.d/*; do
-    if [ -f "$f" ] && grep -q '://azure\.archive\.ubuntu\.com' "$f"; then
-      if sudo sed -i 's#://azure\.archive\.ubuntu\.com#://archive.ubuntu.com#g' "$f"; then
+    if [ -f "$f" ] && grep -Eq "$mirror" "$f"; then
+      if sudo sed -Ei "s#$mirror#://archive.ubuntu.com#g" "$f"; then
         echo "apt: $f now names the main Ubuntu archive"
         changed=1
       else

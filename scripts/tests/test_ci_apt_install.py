@@ -72,6 +72,11 @@ class CiAptInstall(unittest.TestCase):
         self.mirrors = os.path.join(self.etc, "apt-mirrors.txt")
         with open(self.mirrors, "w", encoding="utf-8", newline="\n") as f:
             f.write("http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n")
+        # Some runners have no mirror list but an EC2 mirror in the sources.
+        os.mkdir(os.path.join(self.etc, "sources.list.d"))
+        self.sources = os.path.join(self.etc, "sources.list.d", "ubuntu.sources")
+        with open(self.sources, "w", encoding="utf-8", newline="\n") as f:
+            f.write("URIs: http://us-west-2.ec2.archive.ubuntu.com/ubuntu/\nURIs: http://security.ubuntu.com/ubuntu/\n")
 
     def run_script(self, plan="", packages=("pkg-a", "pkg-b"), **limits):
         """(exit code, output, the logged phases, seconds)"""
@@ -96,8 +101,8 @@ class CiAptInstall(unittest.TestCase):
                 phases = f.read().splitlines()
         return out.returncode, out.stdout, phases, seconds
 
-    def mirror(self):
-        with open(self.mirrors, encoding="utf-8") as f:
+    def read(self, path):
+        with open(path, encoding="utf-8") as f:
             return f.read()
 
     @CLOCK
@@ -106,17 +111,21 @@ class CiAptInstall(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(phases, ["update", "download", "update", "download", "install"], out)
         self.assertLess(seconds, STALL / 2)
-        self.assertIn("azure", self.mirror())  # attempt 2 is a new connection to the same mirror
+        self.assertIn("azure", self.read(self.mirrors))  # attempt 2 is a new connection to the same mirror
 
     def test_all_failing_is_an_error_and_the_last_attempt_uses_the_main_archive(self):
         code, out, phases, _ = self.run_script("download1=fail download2=fail download3=fail")
         self.assertEqual(code, 1, out)
         self.assertEqual(phases, ["update", "download"] * 3, out)
-        self.assertEqual(self.mirror(), "http://archive.ubuntu.com/ubuntu/\tpriority:1\n")
+        self.assertEqual(self.read(self.mirrors), "http://archive.ubuntu.com/ubuntu/\tpriority:1\n")
+        want = "URIs: http://archive.ubuntu.com/ubuntu/\nURIs: http://security.ubuntu.com/ubuntu/\n"
+        self.assertEqual(self.read(self.sources), want)
         self.assertIn("apt-mirrors.txt now names the main Ubuntu archive", out)
+        self.assertIn("ubuntu.sources now names the main Ubuntu archive", out)
 
     def test_a_mirror_switch_that_changes_nothing_says_so(self):
         os.remove(self.mirrors)
+        os.remove(self.sources)
         code, out, _, _ = self.run_script(CI_APT_MAIN_FROM="1")
         self.assertEqual(code, 0, out)
         self.assertIn("no source file changed", out)

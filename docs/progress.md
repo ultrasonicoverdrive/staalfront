@@ -5473,7 +5473,9 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   before a retry when that install failed. Attempt 2 is a new connection to the same mirror (enough in the 3 stalls
   measured in run 51147359254); attempt 3 uses the main Ubuntu archive and prints which file it changed. No success within the budget fails the step. `check_ci_groups.py` requires the call and refuses any other
   `apt-get install` in the workflow; the `lint` job uses the script too.
-* **Main archive tried in CI.** Run 51196396302 used it from attempt 1 on (a commit reverted right after): the step took
-  10 to 31 s in the ten Linux groups and `lint`, all successful.
+* **Main archive tried in CI.** Run 51196396302 asked for it from attempt 1 on (a commit reverted right after): the ten
+  Linux groups took it and the step took 10 to 31 s. `lint` stayed on its own mirror: that runner has an EC2 mirror
+  (`us-west-2.ec2.archive.ubuntu.com`), not the Azure one the switch looked for. The switch now takes every
+  `*.archive.ubuntu.com` host; that wider pattern is shown by the stub test only.
 * **Not done.** The step still runs in every Linux group (no proof per group; a group without the driver would fail on
   "no GPU adapter" anyway).
