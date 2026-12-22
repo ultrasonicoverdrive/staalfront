@@ -129,4 +129,35 @@
             vary_amount: 0.08,
         ),
     ),
+    // Grass tufts on the grass family (WP11.11j2, docs/rules/terrain.md "Grass tufts"): scattered once per
+    // map from the weight mask, drawn only while the splat above is active. Lengths are metres.
+    tufts: (
+        enabled: true,
+        manifest: "terrain/tufts/tufts_manifest.ron",
+        seed: 20261222,
+        // Tufts per square metre where the density below is 1; the leading ground layer picks the kind.
+        per_m2: 1.2,
+        density: (green: 1.0, dry: 0.7, stones_on_earth: 0.15, stones_on_stone: 0.3),
+        // Green ground whose dry weight (0 to 255) is at least this gets the mixed tuft.
+        mixed_from: 48,
+        // No root within this of a cell of another type (the ground's own border ramp is 2 m).
+        border_clear_m: 2.0,
+        // Size, times the size the manifest gives.
+        scale_min: 0.8,
+        scale_max: 1.2,
+        cutoff: 0.5,
+        // Pull of the colour towards the mean of the ground layer under the tuft, 0 to 1.
+        ground_blend: 0.35,
+        // Distance from the eye where tufts start to thin and shrink, and where none are left.
+        fade_from_m: 55.0,
+        fade_until_m: 110.0,
+        // Wear of the ground (0 to 1) where a tuft starts to shrink, and where it is gone.
+        wear_from: 0.15,
+        wear_cut: 0.45,
+        // Instances are kept, culled and drawn per square of this side (a power of two).
+        chunk_m: 32,
+        // Caps: instances drawn in one frame (whole far chunks are left out) and on one map (thinned evenly).
+        max_drawn: 24000,
+        max_total: 400000,
+    ),
 )
