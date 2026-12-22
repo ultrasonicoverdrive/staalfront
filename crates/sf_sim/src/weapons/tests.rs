@@ -694,6 +694,52 @@ fn a_route_to_the_point_is_not_used_for_the_step_back() {
     }
 }
 
+/// The same with a minimum range of one cell: the middle of the point's cell is exactly one cell short of the
+/// distance the unit steps back to, and a spot in that cell is too close to fire from.
+#[test]
+fn at_minimum_range_one_the_cell_of_the_point_is_not_the_spot() {
+    let mut gun = mortar();
+    gun.min_range = Fx::ONE;
+    let mut w = mortar_world(vec![gun], |_, _| false, &[]);
+    let i = put(&mut w, 0, quarters(20, 42));
+    let point = quarters(40, 42);
+    give(&mut w, i, Order::AttackGround(point), false);
+    assert!(shots_in(&mut w, 60) > 0, "in reach");
+    assert_eq!(w.entities.route[i].want, 10 * 32 + 10);
+    w.entities.pos[i] = quarters(38, 42);
+    shots_in(&mut w, 60);
+    assert!(shots_in(&mut w, 40) > 0, "at {:?}", w.entities.pos[i]);
+    assert!(distance(&w, i, point) >= Fx::ONE);
+}
+
+/// An enemy stands halfway in a corridor of one cell, between the unit and its spot, and the corridor is shut behind
+/// the unit: the search for a way round the enemy fails, and that does not end the order. The stuck rule does, after its new routes.
+#[test]
+fn bodies_in_the_way_do_not_end_the_step_back_at_once() {
+    let mut gun = mortar();
+    gun.min_range = Fx::from_int(3);
+    let mut w = mortar_world(vec![gun], |x, y| y != 10 || x > 15, &[]);
+    let i = put(&mut w, 0, quarters(60, 42));
+    put(&mut w, 1, quarters(54, 42));
+    let order = Order::AttackGround(quarters(64, 42));
+    give(&mut w, i, order, false);
+    let id = id_of(&w, i);
+    let mut failed_at = None;
+    while w.gave_up_at(id).is_none() && w.tick().0 < 1500 {
+        assert_eq!(w.step().shots, 0);
+        if failed_at.is_none() && w.path_stats().detours_failed > 0 {
+            failed_at = Some(w.tick());
+            assert!(!w.entities.route[i].unreachable);
+        }
+    }
+    let failed_at = failed_at.expect("a detour failed").0;
+    let ended = w.gave_up_at(id).expect("given up in the end").0;
+    // More than one new route, each of them a cooldown after the last.
+    let cooldown = u64::from(crate::ReplanConfig::DEFAULT.cooldown);
+    assert!(ended >= failed_at + cooldown, "{failed_at} {ended}");
+    assert_eq!(w.entities.order[i], Order::Idle);
+}
+
 /// An enemy stands on the spot at the end of a corridor. The stuck unit's new route goes round the bodies near it,
 /// and leaves the cell it is going to open: that of the spot, not that of the point it walks away from.
 #[test]

@@ -1,0 +1,22 @@
+// Force fire inside the minimum range (WP5.7, docs/rules/props.md, "Step back") on the map m1. Two siege guns are ordered
+// to fire at the cell next to them, inside the minimum range of three cells of their howitzer. Gun 0 stands in the open and
+// drives straight back; gun 1 has a cliff (columns 56 to 59) behind it and goes along that. Both then fire.
+// CI runs it on Linux and Windows and requires the checksum in step_back.expected; tools/sf_headless/tests/props.rs
+// asserts what the guns do.
+//
+// `unit_defs` names a FROZEN copy (`step_back_defs`: the shipped unit, weapon and class files as they were in WP5.7).
+Scenario(
+    name: "step_back",
+    seed: 57,
+    map: (width: 96, height: 96),
+    map_name: Some("m1"),
+    unit_defs: Some("step_back_defs"),
+    combat: true,
+    ticks: 300,
+    commands: [
+        (tick: 0, command: SpawnUnit(kind: 21, owner: 0, cell: (20, 70))),
+        (tick: 0, command: SpawnUnit(kind: 21, owner: 0, cell: (60, 60))),
+        (tick: 1, player: 0, command: OrderAttackGround(ids: [Id(0, 0)], target: (21, 70))),
+        (tick: 1, player: 0, command: OrderAttackGround(ids: [Id(1, 0)], target: (61, 60))),
+    ],
+)

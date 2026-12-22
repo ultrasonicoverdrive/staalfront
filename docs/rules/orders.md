@@ -156,13 +156,15 @@ has the rules and the numbers):
   longer matches): the order ends, `Attack` and `Guard` of an entity alike. The next order of the queue
   starts on the following tick, or the unit is idle where it stands. Nothing is left of the route.
 * **A target that cannot be reached** (an island): the unit stands at the reachable cell nearest to
-  it and waits, the order kept; it looks for a new nearest cell when the target has moved.
+  it and waits, the order kept; it looks for a new nearest cell when the target has moved. One exception: a
+  unit that steps back on a force-fire order gives the order up there ([`props.md`](props.md), "Step back").
 * **A unit that is stuck** (`collision.md`, "Wait, detour, stuck") asks for a new route round the bodies
   near it that stand still (units on `HoldPosition`, enemies with no order), at most `replan_max`
   times in this order (3), `replan_cooldown` ticks (100) apart. **When it would ask once more, the
   order is given up**: it ends as if it were done (the next queued order starts, or the unit is idle
   where it is, wherever that is), and the count of the next order starts from zero. That holds for
-  every walking order; `HoldPosition` never walks and so is never given up. The unit keeps a record of
+  every walking order; `HoldPosition` never walks and so is never given up. A step back that has nowhere to go is
+  given up at once, without these replans ([`props.md`](props.md), "Step back"). The unit keeps a record of
 it for the UI (`World::gave_up_at`, the tick, in the checksum, in the sf_game snapshot) until a command
 gives it an order or stops it.
 

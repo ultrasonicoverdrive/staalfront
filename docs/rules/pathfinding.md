@@ -571,7 +571,8 @@ unit's request carries its own list of blocked cells, **the overlay**:
   a quarter of a cell* of the body's middle, and the cell the body stands in, bounded to the
   `OVERLAY_CAP` (32) cells nearest to the unit (ties to the lower cell index). Never the cell the unit
   stands in (it has to be able to leave) and never the cell of the destination (the route must have
-  somewhere to end). The result is the same whatever order the bodies were visited in
+  somewhere to end; for a force-fire order that is the cell its route was asked for, which during a step back is
+  not the point's). The result is the same whatever order the bodies were visited in
   (`OverlayBuilder`, tested).
 * **Where it lives.** In the unit's route record (`Route::overlay`, sorted, fixed size, hashed
   while it is there). It belongs to the request: the job that plans from where the unit stands clears

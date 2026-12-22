@@ -629,3 +629,37 @@ fn force_fire_too_close_makes_the_shipped_siege_artillery_step_back_and_fire() {
     );
     assert_eq!(w.order_of(id), Some(order));
 }
+
+const STEP_BACK_EXPECTED: &str = include_str!("../../../assets/scenarios/step_back.expected");
+
+#[test]
+fn the_step_back_scenario_is_pinned() {
+    check("step_back", STEP_BACK_EXPECTED);
+}
+
+/// `step_back`: two siege guns on m1 fire at a point one cell away. The first drives straight back; the second has a
+/// cliff behind it and goes along that.
+#[test]
+fn both_guns_of_the_step_back_scenario_get_out_of_the_minimum_range_and_fire() {
+    let mut w = world("step_back");
+    let mut shots = [0; 2];
+    for _ in 0..300 {
+        w.step();
+        for s in w.shots() {
+            shots[s.attacker.index() as usize] += 1;
+        }
+    }
+    assert!(shots.iter().all(|&n| n > 0), "{shots:?}");
+    for slot in [0, 1] {
+        let Some(Order::AttackGround(point)) = order(&w, slot) else {
+            panic!("gun {slot} gave its order up");
+        };
+        let pos = w.get(EntityId::new(slot, 0)).unwrap().pos;
+        assert!(
+            (pos - point).length() >= sf_math::Fx::from_int(3),
+            "{pos:?}"
+        );
+    }
+    assert_eq!(cell_of(&w, 0).map(|c| c.y), Some(70), "straight back");
+    assert_eq!(cell_of(&w, 1).map(|c| c.x), Some(61), "along the cliff");
+}

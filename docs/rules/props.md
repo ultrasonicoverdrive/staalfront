@@ -167,8 +167,10 @@ direct damage of a point shot), `projectiles.rs` (`launch_at_point`, a point tar
   an order given up (the next queued order starts); it does not try the other directions then. Bodies in the way do not end it at once: the
   stuck rule of [`orders.md`](orders.md) does, after its new routes. A unit standing exactly on the point drives the way it faces. A
   unit that cannot move stands as before. A body that stands on the spot does not count as an arrival. No state, save field or checksum field was added.
-  Pinned in `crates/sf_sim/src/weapons/tests.rs`; with the shipped siege artillery in `tools/sf_headless/tests/props.rs`.
-* **Gaps.** A band between minimum range and range narrower than half a cell is not handled. A unit that got out of the minimum range on the way to a
+  Pinned in `crates/sf_sim/src/weapons/tests.rs`; with the shipped siege artillery in `tools/sf_headless/tests/props.rs`, and by the scenario `step_back`.
+* **Gaps.** A band between minimum range and range narrower than two thirds of a cell is not handled, nor is a spot less
+  than one and a half cells from the point (a minimum range under one cell): the unit can then take the point's own cell for its spot and stand too
+  close with its order. No shipped weapon has either. A unit that got out of the minimum range on the way to a
   spot it cannot reach, and is shoved back in, gives the order up instead of trying again. `Order::Attack` inside the minimum range still stands and
   does not fire (`an_attack_order_inside_the_minimum_range_still_stands`); stepping back there is an open option.
   No friendly-fire warning. A force-fire order has no cursor over the UI. The AI never force fires (11.14h). No prop is a target of the units' own target

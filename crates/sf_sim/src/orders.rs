@@ -686,6 +686,11 @@ const fn goes_to_the_spot_itself(stop_at: Fx) -> bool {
     stop_at.raw() <= ARRIVE_TOLERANCE.raw()
 }
 
+/// How far the middle of a cell may be from the distance of a step back for the cell to hold its spot: just over
+/// half the diagonal of a cell, so that no cell with a spot in it is refused. The cell of the point itself then
+/// passes for one only when the spot is less than one and a half cells from the point.
+const HELD_SPOT_SLACK: Fx = Fx::from_raw(Fx::ONE.raw() / 4 * 3);
+
 /// The directions a step back tries, in facing steps from the line that leads straight away from the point.
 const STEP_BACK_TURNS: [i32; 6] = [32, -32, 64, -64, 96, -96];
 
@@ -752,7 +757,7 @@ fn held_spot(
     let width = ground.terrain.width();
     let corner = Vec2::from_ints((route.want % width) as i32, (route.want / width) as i32);
     let toward = corner + Vec2::splat(Fx::HALF) - at;
-    if (toward.length() - r).abs() > Fx::ONE {
+    if (toward.length() - r).abs() > HELD_SPOT_SLACK {
         return None;
     }
     // Kept in the cell: the next one may be shut. A cell with a spot at `r` in it loses less than a sixth of

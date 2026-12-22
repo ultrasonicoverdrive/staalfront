@@ -5456,6 +5456,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   that reaches it, moves away until it can fire (`docs/rules/props.md`, "Step back"). With no spot to go to, or one the terrain cuts off, the
   order ends as given up.
   In the shipped data only the siege artillery is affected.
+* **Scenario.** `step_back` pins two siege guns on m1 (one straight back, one along a cliff) on Linux and Windows.
 * **State.** None added: the rule reads the position, the order and the route. No save, checksum field or `.expected` file moved.
 * **Found while building.** Among obstacles the first free direction changes as the unit goes, and it went to and fro for ever; it now keeps to
   the spot it chose until it is there. A body on the spot counted as an arrival of a plain move; a step back does not take that.
