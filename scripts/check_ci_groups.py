@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Every test target of the workspace runs in exactly one group of the CI job `test` (WP0.114).
+
+    python -I scripts/check_ci_groups.py
+
+Reads the job `test` of `.github/workflows/ci.yml` and the targets from `cargo metadata`, works out
+which targets each group's `cargo test` commands run, and fails when a target (lib, bin, example,
+integration test, doc tests) runs in no group or in two, when a command names a package or test
+that does not exist, when a group has no step or a step names a group that does not exist, and when
+a cache family has no or two groups that save it. Two groups may share a target only as `-- X` and
+`-- --skip X` with the same X. `--release` commands run a target a second time in another profile
+and are left out. Standard library only, so the workflow is read by its layout, not as YAML: a
+`cargo test` argument this script does not know is an offence, never skipped.
+"""
+
+import fnmatch
+import os
+import re
+import shlex
+import sys
+
+_SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+from pick_tests import Workspace, load_metadata  # noqa: E402
+
+WORKFLOW = ".github/workflows/ci.yml"
+GROUP_REF_RE = re.compile(r"matrix\.group == '([^']+)'")
+INCLUDE_RE = re.compile(r"^\s+- \{ group: ([\w-]+), cache: ([\w-]+), save: (true|false) \}$", re.M)
+
+
+def test_job(text):
+    """The text of the job `test`: from its key to the next job (comments between jobs left out)."""
+    m = re.search(r"^  test:\n(.*?)(?=^  [\w-]+:\n|\Z)", text, re.M | re.S)
+    return re.sub(r"^\s*#.*\n", "", m.group(1), flags=re.M) if m else ""
+
+
+def steps(job):
+    """`(groups or None, run script)` of every step; None = the step runs in every group."""
+    out = []
+    for part in re.split(r"^      - ", job.split("    steps:\n", 1)[-1], flags=re.M)[1:]:
+        cond = re.search(r"^\s*if: (.*)$", part, re.M)
+        groups = GROUP_REF_RE.findall(cond.group(1)) if cond else []
+        run = re.search(r"^\s*(?:run: )(\|\n)?(.*)", part, re.M | re.S)
+        out.append((groups or None, run.group(2) if run else ""))
+    return out
+
+
+def loop_args(script, ws, package):
+    """The arguments of the `for f in <dir>/tests/*.rs` loop that fills the bash array `args`."""
+    first = re.search(r"args=\((.*?)\)", script)
+    skip = re.search(r"^\s*([\w|]+)\) ;;$", script, re.M)
+    loop = re.search(r"for f in (\S+)/tests/\*\.rs; do", script)
+    if not (first and skip and loop) or ws.dir.get(package) != loop.group(1):
+        return None
+    out = first.group(1).split()
+    for kind, name, src in ws.targets[package]:
+        in_loop = src == f"{loop.group(1)}/tests/{name}.rs"
+        if kind == "test" and in_loop and name not in skip.group(1).split("|"):
+            out += ["--test", name]
+    return out
+
+
+def targets_of(ws, package):
+    out = []
+    for kind, name, _ in ws.targets[package]:
+        if kind in ("test", "bin", "example"):
+            out.append((kind, name))
+        elif "lib" in kind.split("+"):
+            out += [("lib", name), ("doc", name)]
+    return out
+
+
+def covered(ws, command, script):
+    """`(targets, part, offences)` of one `cargo test` line: the `(package, kind, name)` it runs and
+    the name filter (`None`, `("only", X)` or `("skip", X)`)."""
+    words = shlex.split(command)[2:]
+    bad, packages, exclude, chosen = [], [], [], []
+    workspace, part = False, None
+    if "${args[@]}" in words:
+        named = [words[i + 1] for i, w in enumerate(words) if w == "-p"]
+        extra = loop_args(script, ws, named[0]) if named else None
+        if extra is None:
+            return [], None, [f"cannot read the loop that fills args: {command}"]
+        i = words.index("${args[@]}")
+        words[i : i + 1] = extra
+    cargo, harness = words, []
+    if "--" in words:
+        i = words.index("--")
+        cargo, harness = words[:i], words[i + 1 :]
+    it = iter(cargo)
+    for w in it:
+        if w == "--workspace":
+            workspace = True
+        elif w == "-p":
+            packages.append(next(it, ""))
+        elif w == "--exclude":
+            exclude.append(next(it, ""))
+        elif w == "--test":
+            chosen.append(("test", next(it, "")))
+        elif w in ("--lib", "--doc"):
+            chosen.append((w[2:], "*"))
+        elif w in ("--bins", "--examples"):
+            chosen.append((w[2:-1], "*"))
+        elif w != "--no-fail-fast":
+            bad.append(f"unknown argument {w}: {command}")
+    it = iter(harness)
+    for w in it:
+        if w == "--nocapture":
+            continue
+        if part is not None or (w.startswith("-") and w != "--skip"):
+            bad.append(f"unknown test argument {w}: {command}")
+        else:
+            part = ("skip", next(it, "")) if w == "--skip" else ("only", w)
+    for p in packages + exclude:
+        if p not in ws.packages:
+            bad.append(f"no package {p} in the workspace: {command}")
+    if workspace:
+        packages = [p for p in ws.packages if p not in exclude]
+    out = []
+    for p in packages:
+        if p not in ws.packages:
+            continue
+        mine = targets_of(ws, p)
+        for kind, pattern in chosen:
+            hit = [t for t in mine if t[0] == kind and fnmatch.fnmatchcase(t[1], pattern)]
+            if kind == "test" and not hit:
+                bad.append(f"{p} has no test target {pattern}: {command}")
+            out += [(p,) + t for t in hit]
+        if not chosen:
+            out += [(p,) + t for t in mine]
+    return out, part, bad
+
+
+def check(ws, text):
+    """The list of offences; empty when every target runs in exactly one group."""
+    job = test_job(text)
+    m = re.search(r"^        group: \[(.*)\]$", job, re.M)
+    if not m:
+        return [f"{WORKFLOW}: the job `test` has no `group: [...]` line"]
+    groups = [g.strip() for g in m.group(1).split(",")]
+    out, runs, used = [], {}, set()
+    for in_groups, script in steps(job):
+        for g in in_groups or ():
+            used.add(g)
+            if g not in groups:
+                out.append(f"a step names the group {g}, which the matrix does not have")
+        for line in script.splitlines():
+            line = line.strip()
+            if not re.search(r"\bcargo test\b", line) or "--release" in line.split():
+                continue
+            if not line.startswith("cargo test "):
+                out.append(f"cannot read this command: {line}")
+                continue
+            targets, part, bad = covered(ws, line, script)
+            out += bad
+            for g in in_groups or groups:
+                for t in targets:
+                    runs.setdefault(t, []).append((g, part))
+    out += [f"the group {g} has no step" for g in groups if g not in used]
+    for p in ws.packages:
+        for t in targets_of(ws, p):
+            where = runs.get((p,) + t, [])
+            parts = sorted(part for _, part in where if part)
+            halves = len(where) == 2 == len(parts) and parts[0][0] != parts[1][0] and parts[0][1] == parts[1][1]
+            if not (halves or (len(where) == 1 and not parts)):
+                names = ", ".join(g + (f" ({' '.join(part)})" if part else "") for g, part in where)
+                out.append(f"{p} {t[0]} {t[1]} must run in exactly one group, runs in: {names or 'none'}")
+    caches = {}
+    rows = INCLUDE_RE.findall(job)
+    for g, cache, save in rows:
+        caches.setdefault(cache, []).extend([g] if save == "true" else [])
+    if sorted(g for g, _, _ in rows) != sorted(groups):
+        out.append("every group needs exactly one `- { group: .., cache: .., save: .. }` line")
+    out += [f"cache {c}: exactly one group must save it, found {len(s)}" for c, s in caches.items() if len(s) != 1]
+    return out
+
+
+def main():
+    root = os.path.dirname(_SCRIPTS_DIR)
+    ws = Workspace(load_metadata(root), root)
+    offences = check(ws, ws.read(WORKFLOW) or "")
+    if offences:
+        print(f"{WORKFLOW}: {len(offences)} problem(s):")
+        for o in offences:
+            print("  " + o)
+        return 1
+    n = sum(len(targets_of(ws, p)) for p in ws.packages)
+    print(f"{WORKFLOW}: ok, each of the {n} targets runs in exactly one group")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

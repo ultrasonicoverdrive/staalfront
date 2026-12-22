@@ -8,7 +8,7 @@ Local runs test only what the change can break; CI still runs every test on ever
         Every `test` target of every workspace package is in the table exactly once, every row
         names an existing target, the `gpu` tier and the `timing` flag match the sources, and
         every `.rs` file under a `tests/` directory belongs to a test target.
-    python -I scripts/pick_tests.py [--base REF] [--also crate/target ...] [--run --slot a]
+    python -I scripts/pick_tests.py [--base REF] [--also crate/target ...] [--budget MIN] [--run --slot a]
         Prints one `cargo test` line per crate, then every target it does NOT run (SKIPPED).
         `--run` runs those lines in the slot's target directory, sharing `slot_guard` from
         `scripts/cargo_slot.py` (cargo is started from Python, never through bash, so `--config`
@@ -46,6 +46,15 @@ every `scan-tests` target when a `.rs` file under a `tests/` directory changed; 
 targets of a generator whose sources or generated assets (`assets/set_vN/`) changed; every
 `--also` target. When render inputs changed and `gpu`/`look` targets are skipped, a WARNING.
 
+Budget (WP0.114): `--budget MINUTES` (default 15, 0 = no limit) leaves the tests that cost the most
+for the least to CI. The estimate of a unit is its seconds on CI in `scripts/test-costs.tsv` (the
+slower of Linux and Windows; 5 s without a row) plus 4 s to link each program. Only the lib, bin
+and `fast` tests of crates that merely DEPEND on a touched crate can be cut: nearest dependent
+first, cheapest first, whatever still fits is kept. Never cut: everything of a touched crate, a
+`judge` unit, and every unit selected for another reason than `fast` (`--also`, own sources, a
+file it names, `scan-tests`, `pin`). What was cut is printed as `SKIPPED (over budget, CI runs
+them)`: paste that block in the PR body, a break in it shows in the PR's CI run.
+
 Table flags (column `flags`, comma separated, or `-`):
   timing      the sources call `.elapsed()` (checked);
   cpu         CPU only although its sources name a GPU marker (e.g. in a doc comment): exempt
@@ -53,7 +62,8 @@ Table flags (column `flags`, comma separated, or `-`):
   scan-tests  reads the sources of every `tests/` directory: selected when any of them changes;
   pin         "committed file equals a fresh generator run": selected when its generator or a
               generated asset family it names changes, whatever its tier;
-  look        CPU test of the look (counted in the render-inputs warning with the gpu tier).
+  look        CPU test of the look (counted in the render-inputs warning with the gpu tier);
+  judge       pins the determinism of the sim: never cut by --budget; a `fast` row only.
 Column `why`: required (not `-`) for a `long` row and for a `cpu` flag.
 """
 
@@ -71,8 +81,13 @@ from cargo_slot import assets_env, git_out, posix_join, slot_guard  # noqa: E402
 
 TABLE = "scripts/test-tiers.tsv"
 TIERS = ("fast", "long", "gpu")
-FLAGS = ("timing", "cpu", "scan-tests", "pin", "look")
+FLAGS = ("timing", "cpu", "scan-tests", "pin", "look", "judge")
 HEADER = ["crate", "target", "tier", "flags", "why"]
+COSTS = "scripts/test-costs.tsv"
+COSTS_HEADER = ["crate", "unit", "linux_s", "windows_s"]
+DEFAULT_BUDGET = 15.0  # minutes
+UNIT_SECONDS = 5.0  # a unit without a row in COSTS
+LINK_SECONDS = 4.0  # per test program; an estimate, not a measurement
 GPU_MARKERS = (
     "GpuOptions::software",
     "GpuOptions::test_hardware",
@@ -336,10 +351,32 @@ def parse_table(text):
             errors.append(f"line {n}: {crate}/{target}: the 'cpu' flag needs a reason in column 'why'")
         if "cpu" in flags and tier == "gpu":
             errors.append(f"line {n}: {crate}/{target}: the 'cpu' flag cannot be tier gpu")
+        if "judge" in flags and tier != "fast":
+            errors.append(f"line {n}: {crate}/{target}: the 'judge' flag needs tier fast (the picker selects no other tier by itself)")
         rows.append((crate, target, tier, flags, why, n))
     if not header_seen:
         errors.append("the table has no header line")
     return rows, errors
+
+
+def parse_costs(text):
+    """`(crate, unit) -> seconds` (the slower system) and the format errors."""
+    out, errors, header_seen = {}, [], False
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        cols = line.split("\t")
+        if not header_seen:
+            header_seen = True
+            if cols != COSTS_HEADER:
+                errors.append(f"{COSTS} line {n}: header must be '" + "<TAB>".join(COSTS_HEADER) + "'")
+            continue
+        try:
+            crate, unit, linux, windows = cols
+            out[(crate, unit)] = max(float(s) for s in (linux, windows) if s != "-")
+        except ValueError:
+            errors.append(f"{COSTS} line {n}: expected crate, unit and two numbers (one may be '-')")
+    return out, errors
 
 
 def target_facts(ws, files):
@@ -602,7 +639,55 @@ def resolve_also(ws, also):
     return out
 
 
-def select(ws, rows, paths, also=(), lock_diff=None):
+def distances(ws, touched):
+    """How many dependency steps each package is away from the nearest touched one."""
+    out, ring, step = {}, set(touched), 0
+    while ring:
+        out.update(dict.fromkeys(ring, step))
+        ring = {p for p in ws.packages if p not in out and any(d in ring for d in ws.deps[p])}
+        step += 1
+    return out
+
+
+def apply_budget(ws, touched, rdeps, chosen, cuttable, budget, costs):
+    """`(estimated seconds, cut)`: the estimate of what stays, and the `(package, unit, seconds)`
+    left to CI. `cuttable` holds the chosen units that may be cut; the lib and bin tests of the
+    crates in `rdeps` may be too, and nothing else. `budget` is in minutes, 0 = no limit."""
+    program = {(p, u): t for p, u, _, t in ws.units()}
+    linked = set()
+
+    def cost(p, u):
+        seconds = costs.get((p, u), UNIT_SECONDS)
+        if u == "doc":
+            return seconds
+        if u == "bins":
+            return seconds + LINK_SECONDS * sum(k == "bin" for k, _, _ in ws.targets[p])
+        return seconds + (0 if (p, program.get((p, u), u)) in linked else LINK_SECONDS)
+
+    def crate_units(p):
+        return [u for u, kind in (("lib", "lib"), ("bins", "bin")) if ws.has_kind(p, kind)]
+
+    total = 0.0
+    keep = [(p, u) for p in ws.packages if p in touched for u in crate_units(p)]
+    keep += [(p, "doc") for p in ws.packages if p in touched and ws.has_kind(p, "lib")]
+    keep += sorted(chosen - cuttable)
+    for p, u in keep:
+        total += cost(p, u)
+        linked.add((p, program.get((p, u), u)))
+    far = distances(ws, touched)
+    rest = [(p, u) for p in ws.packages if p in rdeps for u in crate_units(p)] + sorted(cuttable)
+    cut = []
+    for p, u in sorted(rest, key=lambda x: (far[x[0]], cost(*x), ws.packages.index(x[0]), x[1])):
+        seconds = cost(p, u)
+        if budget and total + seconds > budget * 60:
+            cut.append((p, u, seconds))
+            continue
+        total += seconds
+        linked.add((p, program.get((p, u), u)))
+    return total, cut
+
+
+def select(ws, rows, paths, also=(), lock_diff=None, budget=0, costs=None):
     """The plan: per package the cargo arguments, plus the skipped units and the notes."""
     tier = {(c, t): (tr, fl) for c, t, tr, fl, _, _ in rows}
     changed = sorted({p.replace("\\", "/") for p in paths})
@@ -646,14 +731,22 @@ def select(ws, rows, paths, also=(), lock_diff=None):
         if why:
             chosen.add((p, u))
             reasons[(p, u)] = why
+    cuttable = {
+        (p, u)
+        for (p, u), why in reasons.items()
+        if why == "fast" and p not in touched and "judge" not in tier.get((p, u), ("fast", ()))[1]
+    }
+    seconds, cut = apply_budget(ws, touched, rdeps, chosen, cuttable, budget, costs or {})
+    over = {(p, u) for p, u, _ in cut}
+    chosen -= over
     commands = []
     for p in ws.packages:
         args = []
         partial = []
         if p in touched or p in rdeps:
-            if ws.has_kind(p, "lib"):
+            if ws.has_kind(p, "lib") and (p, "lib") not in over:
                 args.append("--lib")
-            if any(k == "bin" for k, _, _ in ws.targets[p]):
+            if any(k == "bin" for k, _, _ in ws.targets[p]) and (p, "bins") not in over:
                 args.append("--bins")
         for kind, t, _ in ws.targets[p]:
             if kind != "test":
@@ -671,12 +764,12 @@ def select(ws, rows, paths, also=(), lock_diff=None):
         commands.extend(partial)
         if p in touched and ws.has_kind(p, "lib"):
             commands.append((p, ["--doc"]))
-    skipped = [(p, u, tier.get((p, u), ("fast", ()))[0]) for p, u, _, _ in units if (p, u) not in chosen]
+    skipped = [(p, u, tier.get((p, u), ("fast", ()))[0]) for p, u, _, _ in units if (p, u) not in chosen | over]
     render = [c for c in changed if is_render_input(c, lock_diff)]
     if render:
         look = [
             f"{p}/{t}"
-            for p, t, tr in skipped
+            for p, t, tr in skipped + [(p, u, "fast") for p, u, _ in cut]
             if tr == "gpu" or "look" in tier.get((p, t), ("fast", ()))[1]
         ]
         if look:
@@ -692,6 +785,9 @@ def select(ws, rows, paths, also=(), lock_diff=None):
         "selected": sorted(chosen),
         "reasons": reasons,
         "skipped": skipped,
+        "over_budget": cut,
+        "seconds": seconds,
+        "budget": budget,
         "total": len(known),
         "notes": notes,
         "warnings": warnings,
@@ -791,7 +887,20 @@ def print_plan(plan, jobs, out=None, configs=()):
     w("SKIPPED (CI runs them):")
     for p, t, tr in plan["skipped"]:
         w(f"  {p}/{t}\t{tr}")
+    if plan["over_budget"]:
+        w("SKIPPED (over budget, CI runs them):")
+        for p, u, seconds in plan["over_budget"]:
+            w(f"  {p}/{u}\test. {seconds:.0f} s")
     w(f"selected {len(plan['selected'])} of {plan['total']} targets")
+    limit = f"of budget {plan['budget']:g}" if plan["budget"] else "(no budget)"
+    w(f"estimated run {plan['seconds'] / 60:.1f} min {limit}; {len(plan['over_budget'])} units left to CI")
+
+
+def budget_minutes(text):
+    value = float(text)
+    if not 0 <= value < float("inf"):
+        raise argparse.ArgumentTypeError("minutes, 0 or more (0 = no limit)")
+    return value
 
 
 def main(argv=None):
@@ -801,6 +910,7 @@ def main(argv=None):
     ap.add_argument("--also", action="append", default=[], metavar="CRATE/TARGET")
     ap.add_argument("--paths", nargs="*", help="use these changed paths instead of git")
     ap.add_argument("--run", action="store_true", help="run the commands in the slot's target directory")
+    ap.add_argument("--budget", type=budget_minutes, default=DEFAULT_BUDGET, metavar="MINUTES", help="leave tests of dependent crates to CI above this estimate (default 15; 0 = no limit)")
     ap.add_argument("--slot", default=os.environ.get("SF_SLOT", "a"), help="builder slot (a or b): target directory $SF_TARGET_ROOT/<slot>")
     ap.add_argument("-j", "--jobs", type=int, default=2)
     ap.add_argument("--config", action="append", default=[], help="passed to cargo as --config (repeatable); not needed since WP0.11, the dev profile is in Cargo.toml")
@@ -819,7 +929,7 @@ def main(argv=None):
         print(f"{TABLE} not found", file=sys.stderr)
         return 1
     if a.check:
-        offences = check(ws, table_text)
+        offences = check(ws, table_text) + parse_costs(ws.read(COSTS) or "")[1]
         n = len(ws.units())
         if offences:
             print(f"{TABLE}: {len(offences)} problem(s):")
@@ -829,6 +939,8 @@ def main(argv=None):
         print(f"{TABLE}: ok, {n} test targets and program modules, each listed once")
         return 0
     rows, errors = parse_table(table_text)
+    costs, cost_errors = parse_costs(ws.read(COSTS) or "")
+    errors += cost_errors
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
@@ -841,7 +953,7 @@ def main(argv=None):
     lock_diff = None
     if a.paths is None and "Cargo.lock" in paths:
         lock_diff = lock_diff_text(root, a.base)
-    plan = select(ws, rows, paths, also, lock_diff)
+    plan = select(ws, rows, paths, also, lock_diff, a.budget, costs)
     print_plan(plan, a.jobs, configs=a.config)
     if not a.run or not plan["commands"]:
         return 0
