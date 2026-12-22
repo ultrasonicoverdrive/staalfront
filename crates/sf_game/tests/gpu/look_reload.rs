@@ -138,7 +138,7 @@ fn a_reloaded_look_draws_as_a_fresh_start_does() {
 
 /// A renderer with terrain, occlusion, haze and bloom, set up in the order of the game start before
 /// WP0.114c (`samples_first` false: the looks and the terrain first, the sample count last) or in the order of
-/// the game start now (the sample count first, the looks last). Prints the seconds the calls took.
+/// the game start now (the sample count first, the looks last).
 fn start_renderer(samples_first: bool, light: &LightState) -> Renderer {
     use sf_render::camera::DVec2;
     let map_dir =
@@ -153,7 +153,6 @@ fn start_renderer(samples_first: bool, light: &LightState) -> Renderer {
     cam.set_zoom(0.0);
     cam.set_focus(DVec2::new(32.0, 40.0));
     let mut r = Renderer::headless(SIZE, SIZE, &GpuOptions::software()).unwrap();
-    let started = std::time::Instant::now();
     let looks = |r: &mut Renderer| {
         r.set_ao(Some(AoLook::embedded())).unwrap();
         r.set_haze(Some(HazeLook::embedded())).unwrap();
@@ -168,10 +167,6 @@ fn start_renderer(samples_first: bool, light: &LightState) -> Renderer {
         r.set_terrain(&map);
         assert_eq!(r.set_msaa(4), 4, "the software adapter takes 4 samples");
     }
-    println!(
-        "start setup, samples first = {samples_first}: {:.3} s",
-        started.elapsed().as_secs_f64()
-    );
     r.set_scene(&[]);
     r.set_view_proj(cam.view_proj());
     r.set_focus_distance(Some(cam.distance() as f32));
