@@ -238,9 +238,9 @@ impl Theme {
             out.push("text.label_idle_pct must be 1 to 100".into());
         }
         let t = &self.type_;
-        if !(10..=24).contains(&t.min_text_px) {
+        if !(12..=24).contains(&t.min_text_px) {
             out.push(format!(
-                "type_.min_text_px {} not in 10..=24",
+                "type_.min_text_px {} not in 12..=24 (12 px is the text floor)",
                 t.min_text_px
             ));
         }

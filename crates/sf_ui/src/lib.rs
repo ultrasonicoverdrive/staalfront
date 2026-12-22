@@ -15,16 +15,16 @@
 //!   test feeds [`UiInput`] frames and reads responses. Retained mode would
 //!   pay off for animated or very large menus; nothing here prevents adding
 //!   it on top of the same draw list later.
-//! * **One pipeline, a few draw calls.** Every primitive is a tinted textured
-//!   quad ([`DrawList`]). Solid rectangles sample a white texel, text samples
-//!   glyph coverage, panels and buttons are plates of generated materials
-//!   (WP11.17a, [`theme`]: painted steel, canvas, paper, recess); all
-//!   of that lives in one dynamically packed atlas ([`Atlas`]). The minimap
-//!   is the second texture. [`UiRenderer`] records one pass on top of the
-//!   scene through `sf_render::Renderer::render_with`. The game can also draw
-//!   on a **world layer** ([`Ui::world_layer`]) that is drawn first, under the
-//!   panels (selection rings, health bars, the drag rectangle of WP3.3): one
-//!   more draw call, however much is on it.
+//! * **One pipeline, one draw call** (WP11.17g). Every primitive is a tinted
+//!   textured quad ([`DrawList`]). Solid rectangles sample a white texel, text
+//!   samples glyph coverage, panels and buttons are plates of generated
+//!   materials (WP11.17a, [`theme`]: painted steel, canvas, paper, recess); all
+//!   of that, the minimap image included, lives in one dynamically packed
+//!   atlas ([`Atlas`]). [`UiRenderer`] records one pass on top of the scene
+//!   through `sf_render::Renderer::render_with`. The game can also draw on a
+//!   **world layer** ([`Ui::world_layer`]) that lies under the panels
+//!   (selection rings, health bars, the drag rectangle of WP3.3); its indices
+//!   come first in the same index range, so it costs no extra draw call.
 //! * **Layout** is nine anchors plus offsets, relative to the window or to
 //!   another rectangle ([`layout`]). Sizes and offsets are logical pixels; the
 //!   effective scale is the `scale` setting (`assets/config/ui.ron`) times the

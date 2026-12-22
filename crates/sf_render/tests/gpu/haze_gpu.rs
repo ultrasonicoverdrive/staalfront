@@ -1188,41 +1188,116 @@ fn a_structure_on_an_island_is_hazed_and_a_unit_is_not() {
 /// `Renderer::upload_units`) at the test unit's spot: `"unit"`, the same model marked as a `"structure"`, or as an
 /// object without a contact shadow (`"shadowless"`, an ore field's class); `None`, no object.
 fn instanced_scene(haze: Option<HazeLook>, object: Option<&str>) -> Rgba8 {
-    use sf_math::render_bridge::metres_to_cells;
-    use sf_render::{Frustum, Instancer, Motion, Style, UnitId};
+    let objects: Vec<(&str, f32)> = object.map(|o| (o, 0.0)).into_iter().collect();
+    instanced_scene_of(haze, &objects)
+}
+
+/// [`instanced_scene`] with several objects of the same model in one frame, each `(kind, dx)` standing `dx` metres
+/// east of the test unit's spot, in this order in the instancer's input (ids 1, 2, ...).
+fn instanced_scene_of(haze: Option<HazeLook>, objects: &[(&str, f32)]) -> Rgba8 {
     let map = test_map();
-    let (vp, dist) = map_view(&map);
+    draw_instanced(&mut instanced_renderer(&map), &map, haze, objects)
+}
+
+/// A renderer with the island scene's map, camera and light, and no object: the setup of [`draw_instanced`].
+fn instanced_renderer(map: &Map) -> Renderer {
+    let (vp, dist) = map_view(map);
     let mut r = renderer_of_msaa(SIZE, SIZE, 1);
-    r.set_terrain(&map);
+    r.set_terrain(map);
     r.set_view_proj(vp);
     r.set_focus_distance(Some(dist * 0.5));
     r.set_haze_light(colours());
     r.set_scene(&[]);
-    let at = unit_spot(&map, vp);
+    r
+}
+
+/// One picture of `objects` (see [`instanced_scene_of`]) on a renderer of [`instanced_renderer`], which may have
+/// drawn other objects before: the objects and the haze are set anew.
+fn draw_instanced(
+    r: &mut Renderer,
+    map: &Map,
+    haze: Option<HazeLook>,
+    objects: &[(&str, f32)],
+) -> Rgba8 {
+    use sf_math::render_bridge::metres_to_cells;
+    use sf_render::{Frustum, Instancer, Motion, Style, UnitId};
+    let (vp, _) = map_view(map);
+    let at = unit_spot(map, vp);
     let mut inst = Instancer::new(Style::embedded(), (map.width() as f32, map.height() as f32));
-    let p = sf_math::Vec2::new(metres_to_cells(at.x), metres_to_cells(at.z));
-    let motions: Vec<Motion> = object
-        .map(|o| {
+    let motions: Vec<Motion> = objects
+        .iter()
+        .enumerate()
+        .map(|(n, &(o, dx))| {
+            let p = sf_math::Vec2::new(metres_to_cells(at.x + dx), metres_to_cells(at.z));
             let m =
                 Motion::from_fixed(0, 0, p, p, sf_math::Facing::new(0), sf_math::Facing::new(0))
-                    .with_id(UnitId::from_parts(1, 0));
+                    .with_id(UnitId::from_parts(n as u32 + 1, 0));
             match o {
                 "structure" => m.with_structure(true),
                 "shadowless" => m.with_shadow_class(sf_render::shadow::ShadowClass::None),
                 _ => m,
             }
         })
-        .into_iter()
         .collect();
     inst.update_tick(motions);
     inst.build(&Frustum::from_view_proj(vp), 0.0, |x, z| {
         map.height_at(x, z)
     });
     r.upload_units(&inst);
-    if haze.is_some() {
-        r.set_haze(haze).unwrap();
+    r.set_haze(haze).unwrap();
+    render_checked(r)
+}
+
+/// WP0.109 (final review A2): the split draw. A unit and a structure of the same model in one frame share one mesh
+/// list; `put_hazed_first` puts the structure at its head and `draw_hazed_first` draws the head with the hazed
+/// blend constant and the tail with the unit's. The unit comes first in the instancer's input, so the list is
+/// reordered. Through the game's path the structure's pixels are hazed and the unit's are bit for bit those of
+/// the frame without the haze. Mutation: the head drawn with the unit's constant (or the tail with the hazed one)
+/// fails one of the two asserts. An object's pixels are those that change when it is taken out of the frame of both.
+/// One renderer draws the four frames: its setup is most of the run time.
+#[test]
+fn a_unit_and_a_structure_of_one_mesh_in_one_frame_are_split_by_the_haze() {
+    const APART: f32 = 3.0;
+    let both = [("unit", 0.0), ("structure", APART)];
+    let map = test_map();
+    let mut r = instanced_renderer(&map);
+    let mut shot = |haze, objects: &[(&str, f32)]| draw_instanced(&mut r, &map, haze, objects);
+    let unit_only = shot(None, &both[..1]);
+    let structure_only = shot(None, &both[1..]);
+    let off = shot(None, &both);
+    let on = shot(Some(look()), &both);
+    let (mut unit, mut unit_hazed, mut building, mut building_hazed) = (0, 0, 0, 0);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let is_unit = off.pixel(x, y) != structure_only.pixel(x, y);
+            let is_building = off.pixel(x, y) != unit_only.pixel(x, y);
+            let changed = on.pixel(x, y) != off.pixel(x, y);
+            match (is_unit, is_building) {
+                (true, false) => {
+                    unit += 1;
+                    unit_hazed += usize::from(changed);
+                }
+                (false, true) => {
+                    building += 1;
+                    building_hazed += usize::from(changed);
+                }
+                _ => {}
+            }
+        }
     }
-    render_checked(&mut r)
+    println!("unit: {unit_hazed} of {unit} hazed; structure: {building_hazed} of {building} hazed");
+    assert!(
+        unit > 100 && building > 100,
+        "{unit} unit, {building} structure pixels"
+    );
+    assert_eq!(
+        unit_hazed, 0,
+        "the unit sharing the structure's mesh is hazed"
+    );
+    assert!(
+        building_hazed * 2 > building,
+        "the structure sharing the unit's mesh is not hazed: {building_hazed} of {building}"
+    );
 }
 
 /// WP11.11t (owner decision of 18-12-2026, buildings are hazed): through the game's own path (`Instancer`,

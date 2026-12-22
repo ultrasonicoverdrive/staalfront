@@ -300,3 +300,19 @@ fn the_steel_plate_has_its_clipped_corner_seam_and_wear() {
     assert!(worn(2, s - 2, 2, 12) > 0, "wear along the top edge band");
     assert_eq!(worn(12, s - 12, 12, s - 12), 0, "no wear in the face");
 }
+
+#[test]
+fn a_text_floor_below_12_px_is_refused() {
+    let shipped = "min_text_px: 12,";
+    assert!(EMBEDDED.contains(shipped));
+    for (px, ok) in [
+        (11, false),
+        (10, false),
+        (12, true),
+        (24, true),
+        (25, false),
+    ] {
+        let text = EMBEDDED.replace(shipped, &format!("min_text_px: {px},"));
+        assert_eq!(Theme::from_ron_str(&text).is_ok(), ok, "{px}");
+    }
+}

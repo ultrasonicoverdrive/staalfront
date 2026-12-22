@@ -5405,3 +5405,20 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   `architecture.md`'s look-file count; an `assets/LICENSES.md` row for the 4 JPGs;
   `gizmo.rs`'s `clip_box` doc comment (WebGPU's `0.0..=1.0` clip depth, not `-1..=1`), a degenerate-`w`
   guard, and dropping the unused override constant from the fragment stage's compilation options.
+
+### WP0.109 note: findings of the final reviews (22-12-2026, `wp/0.109-final-review-fixes`)
+
+* **What.** The should and nit findings of the three final reviews (A render, B simulation, C docs and UI) of `join/look-v2`,
+  checked against main. No simulation behaviour, golden picture, checksum or `.expected` file moved.
+* **Render.** A GPU test draws a unit and a structure of one mesh in one frame: the unit keeps its island's clear bit for
+  bit, the structure is hazed. Fewer than two bloom levels is an error, not a panic. The MSAA support check also asks for the
+  haze mask's format. The readability tests are named after what they can fail on.
+* **Simulation.** The scan for a target of a unit's own is `Arsenal::scan_reach` (the same number as before);
+  `sf_sim::scan_shortfalls` lists the pairs whose bodies touch farther apart than that scan, and a test in `sf_game` holds
+  the list empty for the shipped data. An ignored save test that no CI job ran is deleted (`docs/rules/save.md`).
+* **UI and docs.** The theme loader refuses a text floor below 12 px; every rule file is in the index of `docs/rules/README.md`.
+* **Open, A3.** A dust disc is a level quad around one height, so on a slope one side sinks into the terrain and the other
+  floats. It needs a design first (a height per corner, or a bias from the slope).
+* **Open, B5 (owner's decision).** Force fire at a point inside the minimum range of all the unit's weapons: the unit stands with the
+  order and fires nothing until a new order. To choose: keep it, walk out to the minimum range, or refuse the order. Today's
+  behaviour is pinned by a test and written down in `docs/rules/props.md`, "Gaps".
