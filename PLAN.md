@@ -273,6 +273,7 @@ The first gameplay work: the map gets meaning for the game.
 ### Phase 4 — Movement and routes
 - WP4.1 Movement classes (tracked, wheeled, foot, hover, water, air) with terrain costs.
 - WP4.2 **[xhigh]** Hierarchical A* (sectors/portals) for single units.
+- WP4.2b A route search that never ends: a leg over a border is cut at its last entry into the far sector (`docs/rules/pathfinding.md`).
 - WP4.3 **[xhigh]** Flowfields for groups toward one goal.
 - WP4.4 **[xhigh]** Local avoidance and collisions (units push, wait, detour); stuck unit to a free neighbor cell (analysis §6).
 - WP4.5 Turn before driving for vehicles, turrets turn separately from the hull.

@@ -161,7 +161,10 @@ budget, and none allocates.
    kept. The rest of the leg then lies wholly in the far sector, so the next leg can always reach its
    target from where this one ends; at the first entry a pocket of the far sector that is closed
    off from the rest of it would leave the next leg without a way, and the same job would be asked for
-   again every tick (WP4.2b). So a route crosses a border where it suits
+   again every tick (WP4.2b). Such a leg may dip into the far sector and come back before its last
+   entry. If the ring fills up inside a dip, the route ends there for now with the two portals of the
+   crossing still on its path, and the next refill searches **the same leg on from that cell**: the way
+   left to the leg's target gets shorter with each waypoint, so it ends. So a route crosses a border where it suits
    it, not at the portal; the portal after it only shapes the search and is not committed to. A job
    refines three legs and stops; **a refill** (the ring ran low) is the same stages from here on.
 

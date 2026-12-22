@@ -1031,11 +1031,18 @@ in the numbers above).
   far sector, found no way, and the job asked for a replan. The next tick started the same job from the same cell: for ever.
 * **Fix.** `refine` in `path/job.rs` cuts the leg at the last entry into the far sector. Nothing else changed: no new
   state, save tag or checksum field.
+* **A ring that fills in a dip.** A leg may now pass through a pocket of the far sector and come back. If the ring (8
+  waypoints) filled up there, the next refill found the frontier in the far sector with the crossing's portals still on
+  the path and asked for a replan. `next_leg` now goes on with the same leg from there. Measured on random maps with a
+  long pocket (`long_pocket_sweep`): 285 of 1,600 cautious routes had such a replan without this rule, 0 with it; for
+  smoothed routes over looser rock 1 of 1,027, now 0. None of them went on for ever (each arrived within 60 jobs).
 * **Measured.** The hand map (`pocket_rows` in `path/tests.rs`) gave `Replan` before the fix and ends `Done` now. The
-  random sweep (`border_sweep`, 40 maps of 36 x 20, 770 routes) gave 1 replan before the fix and 0 now. No golden,
+  random sweep (`border_sweep`, 40 maps of 36 x 20, 770 routes) gave 1 replan before the fix and 0 now; the sweep has
+  since driven each route to its end, smoothed and cautious (1,540 routes): 120 replans and 2 endless routes with the old cut, 0 and 0 now. No golden,
   `.expected` or `sf_headless` `pinned` value moved (`sf_sim` golden and determinism, `pinned`: all green); the rest is CI's.
 * **Open.** No safety net for a search that still would not end by another road (a stateless `Stranded` after a repeated
-  `Replan` was weighed and left out: it would be hashed state or untestable). The sweep guards the invariant.
+  `Replan` was weighed and left out: it would be hashed state or untestable). The sweeps guard the invariant. The original map (about 1 in
+  6,000) was not run again: its seed is not in the repo.
 
 ## Phase 4 close-out
 

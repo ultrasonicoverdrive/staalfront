@@ -842,6 +842,31 @@ impl Job {
         None
     }
 
+    /// The leg over the border between the portals `n` and `m`, the first two of
+    /// the abstract path, if they are the two sides of one and the leg can end in
+    /// the sector of `m`.
+    fn crossing(g: &ClassGraph, route: &Route, n: u32, m: u32) -> Option<Leg> {
+        let (near, next) = (node_sector(n), node_sector(m));
+        if g.sectors.neighbor(near, node_slot(n) / SLOTS_PER_SIDE) != Some(next)
+            || Job::portal(g, m) == NO_PORTAL
+        {
+            return None;
+        }
+        // Where the search is to end: the portal after, or the goal; at the
+        // end of a plan that was cut short, the portal across the border.
+        let onward = match route.abs_get(2) {
+            Some(k) => Job::portal(g, k),
+            None if !route.truncated => route.goal,
+            None => Job::portal(g, m),
+        };
+        (onward != NO_PORTAL && Job::sector_of(g, onward) == next).then(|| Leg::Search {
+            rect: union(g.sectors.rect(near), g.sectors.rect(next)),
+            target: onward,
+            pop: 2,
+            stop_in: Some(next),
+        })
+    }
+
     /// Decides the next leg. `Err` when the route and the graph disagree.
     fn next_leg(g: &ClassGraph, route: &Route) -> Result<Leg, ()> {
         let frontier = route.frontier;
@@ -869,6 +894,15 @@ impl Job {
             return Err(());
         }
         if Job::sector_of(g, exit) != here {
+            // The ring filled up while a leg over a border was in the far sector
+            // for a while (a dip before its last entry): the portals of the
+            // crossing are still on the path. The same leg goes on from here.
+            if let Some(m) = route.abs_get(1)
+                && node_sector(m) == here
+                && let Some(leg) = Job::crossing(g, route, n, m)
+            {
+                return Ok(leg);
+            }
             // The front of the path is a portal on the other side of a border,
             // and the frontier must be the cell next to it.
             let (fx, fy) = g.grid.xy(frontier);
@@ -882,25 +916,9 @@ impl Job {
         // Across the border: search both sectors at once, so that the route
         // crosses where it suits it and not at the portal.
         if let Some(m) = route.abs_get(1)
-            && g.sectors.neighbor(here, node_slot(n) / SLOTS_PER_SIDE) == Some(node_sector(m))
-            && Job::portal(g, m) != NO_PORTAL
+            && let Some(leg) = Job::crossing(g, route, n, m)
         {
-            // Where the search is to end: the portal after, or the goal; at the
-            // end of a plan that was cut short, the portal across the border.
-            let onward = match route.abs_get(2) {
-                Some(k) => Job::portal(g, k),
-                None if !route.truncated => route.goal,
-                None => Job::portal(g, m),
-            };
-            let next = node_sector(m);
-            if onward != NO_PORTAL && Job::sector_of(g, onward) == next {
-                return Ok(Leg::Search {
-                    rect: union(g.sectors.rect(here), g.sectors.rect(next)),
-                    target: onward,
-                    pop: 2,
-                    stop_in: Some(next),
-                });
-            }
+            return Ok(leg);
         }
         if frontier == exit {
             return Ok(Leg::Pop);
@@ -1003,17 +1021,18 @@ impl Job {
                     // can always reach its target from where this one ends. At
                     // the first entry a pocket on the far side of the border
                     // could be a dead end for the next leg, and the same job
-                    // would be asked for again for ever.
-                    match w
+                    // would be asked for again for ever. A leg that goes on from
+                    // a dip (`next_leg`) and never leaves `sector` again is past
+                    // its last entry already: only its first cell is kept.
+                    let entry = w
                         .cells
                         .iter()
                         .rposition(|&c| Job::sector_of(g, c) != sector)
-                    {
-                        Some(last_out) if last_out + 1 < w.cells.len() => {
-                            w.cells.truncate(last_out + 2);
-                        }
-                        _ => return Some(Progress::Replan),
+                        .map_or(0, |last_out| last_out + 1);
+                    if entry >= w.cells.len() {
+                        return Some(Progress::Replan);
                     }
+                    w.cells.truncate(entry + 1);
                 }
             }
             self.leg_ready = false;
@@ -1143,7 +1162,8 @@ impl Job {
             // The farthest point in sight is the next vertex.
             let cell = w.raw[self.sm_lo].1;
             if !route.ring_push(cell) {
-                // The ring is full: the leg is cut at the last vertex.
+                // The ring is full: the leg is cut at the last vertex, which may lie
+                // in a dip into the far sector (`next_leg` goes on from there).
                 route.frontier = route.ring_back().unwrap_or(route.frontier);
                 self.pop_after = 0;
                 self.phase = Phase::Finish;
