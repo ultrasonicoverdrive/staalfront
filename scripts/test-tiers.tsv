@@ -18,6 +18,7 @@
 #         pin:  pins what a generator writes; selected when the generator's src/ or a generated
 #               family it names (assets/set_vN) changes, whatever its tier (all pins if none names it).
 #         look: CPU test of the look; counted with the gpu tier in the render-inputs warning.
+#         judge: pins the determinism of the sim; `pick_tests.py --budget` never leaves it to CI (fast only).
 #   why   reason for a long row or a cpu flag (required there), else `-`.
 # Test programs (WP0.12): a target whose `main.rs` declares modules with tests (sf_game `gpu` and
 # `logic`, sf_render `gpu` and `cpu`, sf_model_gen `fast` and `pins`) has no row of its own; each of
@@ -44,10 +45,10 @@ sf_sim	construction	fast	-	-
 sf_sim	defence_cost	fast	timing	-
 sf_sim	defences	fast	-	-
 sf_sim	destruction	fast	-	-
-sf_sim	determinism	fast	-	-
+sf_sim	determinism	fast	judge	-
 sf_sim	flowfield	fast	-	-
 sf_sim	formation	fast	-	-
-sf_sim	golden	fast	-	-
+sf_sim	golden	fast	judge	-
 sf_sim	harvest	fast	-	-
 sf_sim	money	fast	-	-
 sf_sim	movement	fast	-	-
@@ -252,7 +253,7 @@ sf_headless	money	fast	-	-
 sf_headless	orders	fast	-	-
 sf_headless	ore	fast	-	-
 sf_headless	pathing	fast	-	-
-sf_headless	pinned	fast	-	-
+sf_headless	pinned	fast	judge	-
 sf_headless	placement	fast	-	-
 sf_headless	playable	fast	-	-
 sf_headless	power	fast	-	-

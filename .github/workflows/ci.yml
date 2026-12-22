@@ -64,20 +64,29 @@ jobs:
           python -I -m unittest discover -s tools/blender_kit/tests -v
       # WP0.10: every test target of the workspace has exactly one row in scripts/test-tiers.tsv,
       # every row names an existing target, and the gpu tier and timing flag match the sources;
-      # then the tests of the test picker itself.
+      # then every test target runs in exactly one group of the job `test` below (WP0.114), and
+      # the tests of these scripts.
       - name: Test tier table and test picker
         shell: bash
         run: |
           python -I scripts/pick_tests.py --check
+          python -I scripts/check_ci_groups.py
           python -I -m unittest discover -s scripts/tests -v
 
-  # The workspace tests in five groups that run side by side (08-12-2026). Measured on this
-  # layout's own first run (PR #191, Linux, debug, cold cache, four groups then): workspace
-  # without sf_headless 52 min (its test step 45 min, of which the sf_game lib about 9.5 min and
-  # the sf_sim lib about 5 min), the other sf_headless tests 30 min, `save_game` 19.5 min,
-  # `save_economy` 17 min, lint 2.5 min; wall time 52 min. The old single job took about 74 min
-  # on Linux and 96 min on Windows (PR #190). Because the workspace group set the wall time,
-  # sf_game now has its own group. Every test binary still runs in exactly one group per system.
+  # The workspace tests, cut in groups that run side by side (WP0.114). Why these cuts: measured on
+  # main run 50663880640 the old `workspace` group took 32 min on Linux and 74 min on Windows, all
+  # in series (compile 6 and 12 min, sf_model_gen `pins` 6.7 and 6.9, sf_render 7.4 and 17.6, the
+  # demo and sandbox smoke 6.8 and 28.8, the release steps 3 and 4.8), and `game` 18 and 57 min
+  # (the sf_game lib tests 9.2 and 18.9, its `gpu` program 2.8 and 22.9). Each group compiles only
+  # its own packages on a cached set of dependencies.
+  #
+  # Every test program runs in exactly one group per system; `scripts/check_ci_groups.py` (lint)
+  # fails when one runs in none or in two. A new crate lands in `rest` by itself, a new sf_game
+  # test target in `game-tests`, a new sf_headless one in `headless-rest`. The two halves of the
+  # sf_game lib tests are complementary: libtest's filter and `--skip` use the same substring match.
+  #
+  # `cache` is the family of the dependency cache; one group per family saves it (the one that
+  # builds all its dependencies), so the groups do not add caches (GitHub keeps 10 GB).
   test:
     name: test (${{ matrix.os }}, ${{ matrix.group }})
     runs-on: ${{ matrix.os }}
@@ -85,7 +94,18 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest"]') }}
-        group: [workspace, game, headless-save-economy, headless-save-game, headless-rest]
+        group: [rest, render, model-gen, smoke-bench, smoke-fight, game-lib-runner, game-lib-rest, game-tests, headless-save, headless-rest]
+        include:
+          - { group: rest, cache: workspace, save: true }
+          - { group: render, cache: workspace, save: false }
+          - { group: model-gen, cache: workspace, save: false }
+          - { group: smoke-bench, cache: workspace, save: false }
+          - { group: smoke-fight, cache: workspace, save: false }
+          - { group: game-lib-runner, cache: game, save: false }
+          - { group: game-lib-rest, cache: game, save: false }
+          - { group: game-tests, cache: game, save: true }
+          - { group: headless-save, cache: headless-rest, save: false }
+          - { group: headless-rest, cache: headless-rest, save: true }
     steps:
       - uses: actions/checkout@v5
       - name: Install toolchain from rust-toolchain.toml
@@ -99,8 +119,8 @@ jobs:
           # WP0.11: the root Cargo.toml (profiles) is in the key, so a profile change starts a
           # new cache instead of restoring stale dependency builds; only pushes (main, join)
           # save, a pull request restores its base branch's cache and saves none.
-          key: ${{ matrix.group }}-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
-          save-if: ${{ github.event_name == 'push' }}
+          key: ${{ matrix.cache }}-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.event_name == 'push' && matrix.save }}
       # --nocapture prints the adapter the screenshot tests used (lavapipe / WARP).
       # Tests run in parallel threads on both systems. DX12 WARP once crashed with
       # STATUS_ACCESS_VIOLATION (0xc0000005) when several screenshot tests
@@ -108,21 +128,36 @@ jobs:
       # `Renderer::headless` hands out one device at a time per process
       # (`sf_render::gpu::HeadlessSlot`), so the Windows run no longer needs
       # `--test-threads=1`.
-      - name: Workspace tests without sf_headless and sf_game
-        if: matrix.group == 'workspace'
-        run: cargo test --no-fail-fast --workspace --exclude sf_headless --exclude sf_game -- --nocapture
-      - name: sf_game tests
-        if: matrix.group == 'game'
-        run: cargo test --no-fail-fast -p sf_game -- --nocapture
-      - name: sf_headless save_economy
-        if: matrix.group == 'headless-save-economy'
-        run: cargo test -p sf_headless --test save_economy
-      - name: sf_headless save_game
-        if: matrix.group == 'headless-save-game'
-        run: cargo test -p sf_headless --test save_game
+      - name: Workspace tests without the packages that have groups of their own
+        if: matrix.group == 'rest'
+        run: cargo test --no-fail-fast --workspace --exclude sf_headless --exclude sf_game --exclude sf_render --exclude sf_model_gen -- --nocapture
+      - name: sf_render tests
+        if: matrix.group == 'render'
+        run: cargo test --no-fail-fast -p sf_render -- --nocapture
+      - name: sf_model_gen tests
+        if: matrix.group == 'model-gen'
+        run: cargo test --no-fail-fast -p sf_model_gen -- --nocapture
+      - name: sf_game lib tests of the runner
+        if: matrix.group == 'game-lib-runner'
+        run: |
+          cargo test --no-fail-fast -p sf_game --lib -- --nocapture runner::
+      - name: sf_game lib tests, all but the runner
+        if: matrix.group == 'game-lib-rest'
+        run: |
+          cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner::
+      # Not `--tests`: that would run the lib tests a second time.
+      - name: sf_game test programs
+        if: matrix.group == 'game-tests'
+        run: cargo test --no-fail-fast -p sf_game --bins --examples --test '*' -- --nocapture
+      - name: sf_game doc tests
+        if: ${{ !cancelled() && matrix.group == 'game-tests' }}
+        run: cargo test --no-fail-fast -p sf_game --doc -- --nocapture
+      - name: sf_headless save_economy and save_game
+        if: matrix.group == 'headless-save'
+        run: cargo test --no-fail-fast -p sf_headless --test save_economy --test save_game
       # Every test target of sf_headless except the two above, found from the files, so a new
-      # test file is picked up without editing this list. Only `tests/*.rs` files are found: a
-      # future `tests/<dir>/main.rs` target is skipped silently and must be added here by hand.
+      # test file is picked up without editing this list. Only `tests/*.rs` files are found:
+      # `scripts/check_ci_groups.py` fails on a `tests/<dir>/main.rs` target.
       # `--examples` builds and links the sf_headless examples as the old job did.
       - name: sf_headless, the other tests
         if: matrix.group == 'headless-rest'
@@ -138,7 +173,8 @@ jobs:
           done
           cargo test --no-fail-fast -p sf_headless "${args[@]}"
           cargo test --no-fail-fast -p sf_headless --doc
-      # The steps below run in the workspace group only.
+      # The demo and sandbox smoke, in two groups because on Windows (WARP) the two 300-frame
+      # benchmarks take 9 and 15 min.
       # WP1.14: the engine demo as a smoke test on the software adapter (lavapipe
       # on Linux under Xvfb, WARP on Windows): three screenshots of the window
       # (close-up, middle with the F1 panels, whole map) and a short benchmark
@@ -147,7 +183,7 @@ jobs:
       # 1920x1080 fullscreen. The numbers of the real benchmark come from the
       # laptop (README, "Benchmark (M0)").
       - name: Demo smoke test (screenshots and short benchmark)
-        if: ${{ !cancelled() && matrix.group == 'workspace' }}
+        if: matrix.group == 'smoke-bench'
         shell: bash
         run: |
           mkdir -p demo-out
@@ -165,6 +201,18 @@ jobs:
           test -s demo-out/bench.json
           grep -q '"samples": 300' demo-out/bench.json
           grep -q '"combat": false' demo-out/bench.json
+      - name: Demo smoke test (combat benchmark)
+        if: matrix.group == 'smoke-fight'
+        shell: bash
+        run: |
+          mkdir -p demo-out
+          run() {
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p sf_demo -- "$@"
+            else
+              cargo run -p sf_demo -- "$@"
+            fi
+          }
           # WP5.6b: the combat benchmark of M0c (the skirmish on top of the crowd, the effects block).
           run --bench --fight --windowed --frames 300 --out demo-out/bench-fight.json
           test -s demo-out/bench-fight.json
@@ -178,7 +226,7 @@ jobs:
       # structures of each side spawned from the unit definitions, drawn with
       # the models and shapes the definitions name): three screenshots.
       - name: Sandbox smoke test (screenshots)
-        if: ${{ !cancelled() && matrix.group == 'workspace' }}
+        if: ${{ !cancelled() && matrix.group == 'smoke-bench' }}
         shell: bash
         run: |
           mkdir -p sandbox-out
@@ -190,9 +238,9 @@ jobs:
           ls -l sandbox-out
           for shot in close_up middle whole_map; do test -s "sandbox-out/$shot.png"; done
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && matrix.group == 'workspace' }}
+        if: ${{ !cancelled() && (matrix.group == 'smoke-bench' || matrix.group == 'smoke-fight') }}
         with:
-          name: demo-smoke-${{ matrix.os }}
+          name: demo-${{ matrix.group }}-${{ matrix.os }}
           path: |
             demo-out/
             sandbox-out/
@@ -200,19 +248,19 @@ jobs:
       # Debug builds check integer overflow, release builds do not; sf_math
       # must give identical bits in both (golden hashes in tests/golden.rs).
       - name: sf_math golden hashes in release mode
-        if: ${{ !cancelled() && matrix.group == 'workspace' }}
+        if: ${{ !cancelled() && matrix.group == 'rest' }}
         run: cargo test --release -p sf_math
       # sf_data: the generated maps (tests/golden.rs) hash to the same pinned
       # values on both systems and in both profiles; the generator is fixed point.
       - name: sf_data generated-map golden hashes in release mode
-        if: ${{ !cancelled() && matrix.group == 'workspace' }}
+        if: ${{ !cancelled() && matrix.group == 'rest' }}
         run: cargo test --release -p sf_data --test golden
       # sf_sim: the full-size determinism test (5000 wanderers, 10000 ticks) and
       # the committed golden checksums (tests/golden.rs) run in release mode, the
       # same values on Linux and Windows. `-p sf_sim` alone also builds sf_math
       # without its `render` feature, so sf_sim cannot even name render_bridge.
       - name: sf_sim determinism and golden checksums in release mode
-        if: ${{ !cancelled() && matrix.group == 'workspace' }}
+        if: ${{ !cancelled() && matrix.group == 'rest' }}
         run: cargo test --release -p sf_sim
 
   # WP1.3, milestone M0: the simulation must give the same checksums on Linux

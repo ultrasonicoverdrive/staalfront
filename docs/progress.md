@@ -5423,6 +5423,21 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   order and fires nothing until a new order. To choose: keep it, walk out to the minimum range, or refuse the order. Today's
   behaviour is pinned by a test and written down in `docs/rules/props.md`, "Gaps".
 
+### WP0.114 note, PR A: CI groups and the picker's budget (22-12-2026, `wp/0.114-test-speed`)
+
+* **What.** No Rust, no golden, no asset. The CI job `test` runs in ten groups instead of five, a PR job on Linux only
+  as before; `scripts/check_ci_groups.py` (lint) proves that every test target runs in exactly one group;
+  `scripts/ci_times.py` reads seconds and counts from job logs; `pick_tests.py --budget` (default 15 min) leaves the
+  dearest tests of dependent crates to CI (`docs/conventions.md` section 10).
+* **Measured before** (main run 50663880640): wall 74 min, set by `test (windows-latest, workspace)`; Linux 32 min, set
+  by `test (ubuntu-latest, workspace)`. The after figures are in the PR body.
+* **Two traps.** `cargo test -p sf_game --tests` also runs the lib tests, so the group uses `--test '*'`. Groups that
+  share a cache key must have one saver: the first job to finish would otherwise store a cache without the others'
+  dependencies, and a stored key is never written again.
+* **Picker, estimated from CI seconds.** A change in `sf_sim`: 33 min without a budget, 14 min with it; only the sf_game
+  lib tests (19 min on the Windows runner) are left to CI. Compile time of the crates themselves is not in the estimate.
+* **Kept.** Every test, frame count, threshold and golden; the headless scenarios and their comparison are untouched.
+
 ### WP11.11j2 note: grass tufts (`wp/11.11j2-tufts`)
 
 * **What.** The tuft atlas of WP11.12r is drawn on the grass family: `sf_render::tufts` scatters it once per map
