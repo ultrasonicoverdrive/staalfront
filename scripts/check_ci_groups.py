@@ -43,6 +43,7 @@ FORBIDDEN = (
 )
 # Command lines that prove something no other check sees. An intended change edits this list too.
 REQUIRED = (
+    "scripts/ci-apt-install.sh mesa-vulkan-drivers libasound2-dev xvfb libxkbcommon-x11-0",
     "cargo test --release -p sf_math",
     "cargo test --release -p sf_data --test golden",
     "cargo test --release -p sf_sim",

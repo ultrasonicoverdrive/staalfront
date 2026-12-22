@@ -249,6 +249,8 @@ PLAN.md).
   `rest`, a new sf_game test program in `game-tests`, a new sf_headless one in `headless-rest`: nothing to edit.
   Giving a package its own group: add the group, its `include` line and its step, and one `--exclude` in `rest`.
   A changed layout is proved with `scripts/ci_times.py --counts` on the job logs of two runs: the same tests ran.
+  The Linux driver step calls `scripts/ci-apt-install.sh` (3 attempts with a wall-clock limit, last on the main
+  archive); `check_ci_groups.py` requires that line, so a plain `apt-get install` fails lint (WP0.114d).
 - **Test programs (WP0.12):** sf_game, sf_render and sf_model_gen set `autotests = false` and list their
   integration tests in `Cargo.toml`. Most test files are modules of a shared program, one per tier:
   `crates/sf_game/tests/gpu/` and `tests/logic/`, `crates/sf_render/tests/gpu/` and `tests/cpu/`,

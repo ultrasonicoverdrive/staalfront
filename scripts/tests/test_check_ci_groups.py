@@ -147,6 +147,22 @@ class CiGroups(unittest.TestCase):
             out = cg.check(workspace(), broken)
             self.assertEqual(out, [f"this command line is gone from the job `test`: {line}"])
 
+    def test_the_driver_step_goes_through_the_retry_script(self):
+        # WP0.114d: a plain `apt-get install` is back; one slow mirror held three groups 8 to 15 min.
+        old = "scripts/ci-apt-install.sh mesa-vulkan-drivers"
+        self.assertTrue(self.offences() == [])
+        found = self.offences(old, "sudo apt-get install -y mesa-vulkan-drivers")
+        self.assertTrue(any("ci-apt-install.sh" in o for o in found), found)
+
+    def test_the_retry_script_limits_every_attempt_and_fails_when_all_fail(self):
+        with open(os.path.join(ROOT, "scripts", "ci-apt-install.sh"), encoding="utf-8") as f:
+            script = f.read()
+        self.assertIn('sudo timeout "$LIMIT" apt-get', script)  # a slow transfer is cut by wall clock
+        self.assertIn("ATTEMPTS=3", script)
+        self.assertIn("archive.ubuntu.com", script)  # the last attempt leaves the runner's mirror
+        self.assertTrue(script.rstrip().endswith("exit 1"))  # never a silent skip
+        self.assertNotIn("|| true\nexit", script)
+
     def test_a_command_over_two_lines_is_an_offence(self):
         out = self.offences("cargo test --no-fail-fast -p sf_render -- --nocapture", "cargo test -p sf_render \\")
         self.assertIn("a cargo test command must stand whole on one line: cargo test -p sf_render \\", out)

@@ -5451,3 +5451,14 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   the look numbers were retuned for it, the occlusion was not touched. The stone clusters are a hand wide and
   hardly show.
 * **Pictures.** `docs/screenshots/wp11.11j2/` (ten JPGs). Goldens `tufts_msaa1_256.png`, `tufts_msaa4_256.png`.
+
+### WP0.114d note: driver install in CI (`wp/0.114d-ci-driver-install`)
+
+* **Cause (measured).** Run 51132196730: in three of ten Linux groups the step took 493 to 530 s; the log of one shows
+  `Fetched 23.4 MB in 8min 41s (44.9 kB/s)` from the runner's default mirror for `mesa-vulkan-drivers`. Index update 1 s,
+  unpacking 2 s, no lock or trigger. The same Mesa (26.2.4-1ubuntu1~26.04.1) was installed in the slow and the fast runs.
+* **Fix.** `scripts/ci-apt-install.sh`: three attempts, each cut by wall clock (a slow transfer is no apt timeout), the
+  last on the main Ubuntu archive; all three failing fails the step. `check_ci_groups.py` requires the call.
+* **Not done.** The step still runs in every Linux group (no proof per group; a group without the driver would fail on
+  "no GPU adapter" anyway). The `lint` job's own `apt-get` is unchanged.
+
