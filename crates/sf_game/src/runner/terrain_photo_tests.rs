@@ -77,7 +77,7 @@ fn splat_is_on_by_default_off_when_requested_and_disabled_by_photo() {
 fn tufts_follow_the_splat_decision() {
     let handed = |line: &str| {
         let options = Options::parse(
-            crate::menu::Preset::Game,
+            crate::args::Preset::Game,
             line.split_whitespace().map(str::to_owned),
         );
         let (photo, splat, tufts) = terrain_sets(&options, &asset_root());
