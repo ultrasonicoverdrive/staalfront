@@ -3,7 +3,7 @@
 Base: main at 86e5fe8b. Read-only work; no cargo was run. All dE numbers below come from a Python port of the project's readability measure, not from the real tests. Hours and GPU costs are estimates.
 
 **Decided by the orchestrator, 23-12-2026** (reversible, seen on the previews):
-- **18b goes first, 18a second, on one branch and in one PR** (one CI run, one review). 18b is its own commit, with the haze tests green, before 18a starts; otherwise "every old golden unchanged" cannot be checked for 18a. 18b is small and takes away the green discs, the thing that looks oldest after the light.
+- **18b goes first, 18a second, on one branch and in one PR** (one CI run, one review). 18b is its own commit, with the haze tests green, before 18a starts; otherwise "every old golden unchanged" cannot be checked for 18a. If 18a stops at a stop point or waits for the owner on the dusk shade list, 18b is merged on its own. 18b is small and takes away the green discs, the thing that looks oldest after the light.
 - **Day:** start with the numbers below, and also make one real screenshot at a ground shadow strength of 0.85. The day preview is only a little stronger than today; take the stronger one if the sunlit tiers hold and the shade list does not grow past today's.
 - **Dusk:** first lower the unit shadow strength from 0.60 towards 0.45 until the misses in shade are near today's count. Do not re-pin a list of about 87 without the owner.
 - The old presets stay until 18a is judged, then a small package takes them out.
@@ -201,7 +201,7 @@ With `near.max` 0 and `far.start` 3.2 the haze is 0 up to u = 3.2, and many test
 - Tests of the shipped look, which change:
   - `sf_data/src/haze_look/tests.rs`: `the_shipped_look_is_pinned`; `a_broken_look_is_refused_...` replaces the literals `start: 2.15` and `max: 0.35`.
   - `sf_render/src/haze/tests.rs`: the eight literals of `the_shipped_numbers_give_these_values_...` (:111).
-  - `haze_gpu.rs`: `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` (:1463) turns into its opposite.
+  - `haze_gpu.rs`: `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` (:1463) turns into its opposite. This test and the probe at :1530 also call `look()`: let these two call `HazeLook::embedded()` themselves, or :1463 stays green on the old numbers.
   - `terrain_readability.rs`: `worst_screen_haze` becomes 0, so the island and tier tests need their haze amounts restated; `FAR_GROUND_BODY_DE`.
 - Tests of the mechanism, which take the test look:
   - `sf_render/src/haze/tests.rs`: `each_layer_adds_its_part_...` (u = 3.0), `it_is_thicker_low_down_...` (u = 2.5), `nothing_is_hazed_up_to_the_start_...`, and `the_haze_scales_with_the_focus_distance_...`, which would stay green on 0 against 0 and test nothing.
@@ -209,7 +209,7 @@ With `near.max` 0 and `far.start` 3.2 the haze is 0 up to u = 3.2, and many test
   - `gizmo_gpu.rs`: `a_line_leaves_the_haze_mask_alone` (needs haze above 0.05 at u about 2).
   - `tufts_gpu.rs`: `a_tuft_outside_an_island_is_hazed_like_the_ground` (needs haze above 0.1 on every tuft pixel).
 - The frame skip: `three_states` in `haze_gpu.rs` (:519, two tests) expects one haze pass at pitch 45; with the test look it stays 1, with the shipped look it is 0. Pin both.
-- **Another crate:** `sf_game/tests/gpu/damage_screenshot.rs`, `a_damaged_structure_at_the_top_of_the_screen_is_hazed_...`, uses the game camera with the shipped look and needs 65 % of the box hazed. Run it; `sf_render` alone does not show it.
+- **Another crate:** `sf_game/tests/gpu/damage_screenshot.rs`, `a_damaged_structure_at_the_top_of_the_screen_is_hazed_...`, uses the game camera with the shipped look and needs 65 % of the box hazed. It fails with the shipped look: give it the test look too. `sf_render` alone does not show it.
 
 **Who chooses a preset**
 - No mission or map file names a light: nothing under `assets/` has `light: Some(..)`. Every match, mission and the menu backdrop take `active`.

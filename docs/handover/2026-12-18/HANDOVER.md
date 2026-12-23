@@ -352,7 +352,7 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
 | Final review | `final-review-A.md`, `final-review-B.md`, `final-review-C.md` |
-| History: sweeps, fix plans, re-sweeps of merged packages | `sweep-*.md`, `fixplan-*.md`, `resweep-*.md`, `integration-check.md`, `open-items.md` and the rest |
+| History: sweeps, fix plans, re-sweeps of merged packages | `buildplan-11.11k3-haze-rim.md` (k3b, replaced by 11.18b), `sweep-*.md`, `fixplan-*.md`, `resweep-*.md`, `integration-check.md`, `open-items.md` and the rest |
 
 **Outside the repo, on the owner's laptop.** Concept pictures and the
 Barlow Condensed fonts; ask the owner where. Reference only. SemiBold is already
