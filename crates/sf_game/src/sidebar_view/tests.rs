@@ -1280,6 +1280,10 @@ fn the_price_is_in_the_main_text_colour_on_a_dark_strip() {
     }
     let ratio = sf_ui::theme::contrast_x100(lum(c.text), lum(c.strip_back));
     assert!(ratio >= 700, "{ratio}");
+    // L3: a world without power rules has a dash where the numbers stand.
+    assert!(model.power.is_none());
+    let (_, at) = ui.texts().find(|(t, _)| *t == "Power: –").expect("a dash");
+    assert!(l.power.contains(at.x, at.y) && l.power.contains(at.right(), at.bottom()));
 }
 
 /// S4 of the first review: the mark is drawn for a list of more than 16 items and only then.
