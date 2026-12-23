@@ -21,9 +21,9 @@ Where a note and the code differ, the code wins.
   first part (#294); WP0.114f part 1 shorter CI jobs (#300);
   WP11.11k3a haze colour by day (#304); WP0.114e models decoded once (#303).
 - **Open PRs:** `gh pr list --state open`. On 23-12-2026: #305 WP11.11j4a ore
-  ground and #307 WP11.17i-2 HUD, second part, both in a fix round. Being
-  built, perhaps without a PR yet: WP11.13a, the first new soldiers. Ask the
-  running session before starting one of them again.
+  ground (round two), #307 WP11.17i-2 HUD, second part (in review) and #308
+  WP11.13a, the first new soldiers (fix round). Ask the running session
+  before starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
   #303, Windows included. The tests of the Windows `game-gpu` group took
   436 s on `main` at #300, and 1325 s and 1360 s in the two runs at #303.
@@ -45,10 +45,27 @@ cycle of section 5.
 |---|---|---|---|---|---|
 | 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (soldiers, HUD, ore) | in each PR |
 | 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | (Being built on 23-12-2026.) Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs that read as lava; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
-| 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light | 4 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
+| 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light; also print the processor type, run the Windows `game-gpu` group of #300 again and split that group (section 1) | 5 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
 | 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; only if the discs still catch the eye after k3a | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
 | 6 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans, a 120-frame store, one F1 table of GPU spans and CPU laps | 6 | No: a tool | `notes/buildplan-1.17-1.18-1.19.md`, with the corrections in part 2 of `notes/buildplan-11.11j2-and-1.19-check.md` |
+
+**Order since 23-12-2026,** picture first, ahead of rows 3 to 6:
+
+1. The open PRs of section 1.
+2. **HUD that looks like 2026.** The owner finds the HUD dated. First a
+   design with an example picture beside the present HUD, then the build:
+   larger build tiles with sharp pictures in calm light, the real terrain on
+   the minimap, panel material in place of flat plates with stitch lines,
+   icons with their hotkeys on the commands, short feedback on hover, finish
+   and damage. The low deck of three blocks stays. The "Look check 2026" in
+   the review of #307 is input.
+3. WP11.13c, soldiers that jog, fire and fall:
+   `notes/buildplan-11.13c-infantry-rig.md`. It goes before 11.13b, so that
+   no role is built twice.
+4. Harvesters that visibly fill with ore; the plan comes with #305.
+5. Ore crystals, WP11.11j4b.
+6. WP11.13b, the ten other roles: `notes/buildplan-11.13b-infantry-roles.md`.
 
 Rows 2 to 5 all touch `terrain_readability.rs` or the terrain and
 haze pins: one after the other.
@@ -149,8 +166,9 @@ In order; reorder only with the owner.
 
 **Models** (owner, 22-12-2026; the first build changed on 23-12-2026). **This table counts over `CLAUDE.md`,
 `PLAN.md` §12, `docs/conventions.md`, the agent files and the plans in
-`notes/`**, which still name older models and efforts; `CLAUDE.md` and the
-agent files are changed only after the owner has read the diff. One
+`notes/`**, which still name older models and efforts; `CLAUDE.md`,
+`docs/conventions.md` and the agent files are changed only after the owner has
+read the diff. One
 exception: fix rounds of infantry 11.13 run on Fable, effort low (owner,
 17-12-2026). He made no
 exception for packages marked [xhigh].
@@ -165,6 +183,17 @@ exception for packages marked [xhigh].
 **Cycle per package.** Build by the plan. Fable low sweeps the PR. Fix
 round. Review gate on Opus high. Fix round if asked. Merge when CI is green.
 The reviewer's small text points may be closed by the orchestrator.
+
+**Look check 2026** (owner, 23-12-2026). The review of every PR that changes
+what the player sees also judges whether it looks dated against what is
+possible in 2026. The reviewer opens the pictures and gives one word,
+"modern", "mixed" or "dated", then the points that make it dated in order of
+weight, each with a buildable fix: material, light and depth; sharpness and
+size; use of space; icons against bare words; motion and feedback; whether it
+matches the world around it. "Dated" blocks the merge, unless a package that
+fixes it is already in the queue. The yardstick is a current RTS in the mood
+of Company of Heroes 3, as far as our own engine carries it at 60 fps;
+nothing is copied. Builders and plans use the same yardstick.
 
 **Speed first.** Builders run only the tests of what they change, open the
 PR early and do not wait for CI; CI runs the rest. No wide picker run on the
@@ -280,7 +309,7 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2), `buildplan-11.11k3-haze-rim.md` (k3b) |
+| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.13c-infantry-rig.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2), `buildplan-11.11k3-haze-rim.md` (k3b) |
 | Build plans that are done | `buildplan-0.114-test-speed.md`, `buildplan-0.114e-runner-model-cache.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |

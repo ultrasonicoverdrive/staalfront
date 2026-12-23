@@ -14,7 +14,7 @@ Read-only, written on 22/23-12-2026 and corrected after review against `origin/m
 | Skinned generator | The generator writes no skins (no `JOINTS_0` anywhere in `tools/sf_model_gen/src`). Skinning is its own package. |
 | "11.13a = clip tool first" | Should move. It shows nothing in the game. |
 | Flash position | Not in the plan. Without an anchor the flash uses the fallback (`assets/config/effects.ron:50`, `crates/sf_game/src/fx.rs:705-713`): 0.22 x 1.6 m = 0.35 m high, 0.8 m out. |
-| Model cache branch | Touches the runner only. This package does not touch the runner. |
+| Model cache (#303, merged) | Touches the runner only. This package does not touch the runner. |
 
 ## 2. WP11.13a: painted static rifleman v6, both factions, with `muzzle`
 
@@ -29,7 +29,7 @@ Read-only, written on 22/23-12-2026 and corrected after review against `origin/m
 - Readability reads every `Glb(` of `unit_defs.ron` on its own (`crates/sf_render/tests/terrain_readability.rs:82`). Limits: 12 (`:39`) and 10.5 in the ring (`:1354`).
 - HUD pictures are pinned by an input hash (`assets/ui/pictures/pictures.ron:41-42`), with the top 58 % shown for infantry (`recipe.ron:40`).
 
-**Shapes** (metres, heroic proportions, about 6.5 heads). No limb and no helmet is thinner than 0.10 m, which is 2 px. The rifle, belt, straps and brim are thinner on purpose: they are read as a line or by their colour.
+**Shapes** (metres, heroic proportions, about 6.5 heads). No limb and no helmet is thinner than 0.10 m, which is 2 px. The rifle, belt, straps, brim, neck skirt and the depth of the pouches are thinner on purpose: they are read as a line or by their colour.
 
 | Part | Size |
 |---|---|
@@ -136,6 +136,8 @@ At each Look the builder writes down what reads at 35 px: helmet, shoulders, pac
 ## 3. Order after it
 
 The letters below replace those of `infantry-11.13-plan.md`: its a (clip tool) is now part of c, its b and c (body, soldier kit) are a here, and its g (gear, all roles) is b here.
+
+Since 23-12-2026 11.13c is built before 11.13b; both have a plan of their own beside this file, which counts over the rows below.
 
 | Package | Hours | Adds in the picture |
 |---|---|---|
