@@ -394,6 +394,7 @@ fn build_pipeline(
     depth_format: wgpu::TextureFormat,
     samples: u32,
 ) -> wgpu::RenderPipeline {
+    let _lap = crate::gpu::Lap::new("terrain build_pipeline");
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("terrain.wgsl"),
         source: wgpu::ShaderSource::Wgsl(EMBEDDED_TERRAIN_SHADER.into()),
@@ -461,6 +462,7 @@ pub fn build(
     source: &TerrainSource<'_>,
     config: &TerrainConfig,
 ) -> TerrainGpu {
+    let _lap = crate::gpu::Lap::new("terrain_gpu::build");
     let TerrainSource {
         map,
         types,

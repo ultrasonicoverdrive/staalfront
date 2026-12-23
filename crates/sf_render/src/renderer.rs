@@ -654,6 +654,7 @@ impl Renderer {
     /// one thread.
     pub fn headless(width: u32, height: u32, options: &GpuOptions) -> Result<Self, RenderError> {
         let slot = HeadlessSlot::acquire();
+        let _lap = crate::gpu::Lap::new("Renderer::headless (incl. device)");
         let gpu = Gpu::headless(options)?;
         let (width, height) = (width.max(1), height.max(1));
         let texture = offscreen_texture(&gpu.device, width, height);
@@ -679,6 +680,7 @@ impl Renderer {
         size: (u32, u32),
         present: PresentInfo,
     ) -> Self {
+        let _lap = crate::gpu::Lap::new("Renderer::build");
         let device = &gpu.device;
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("globals layout"),
@@ -1405,6 +1407,7 @@ impl Renderer {
         if samples == self.samples {
             return samples;
         }
+        let _lap = crate::gpu::Lap::new("set_msaa");
         self.samples = samples;
         let device = &self.gpu.device;
         let (width, height) = self.size;
@@ -1515,6 +1518,7 @@ impl Renderer {
             self.ao_active = false;
             return Ok(());
         };
+        let _lap = crate::gpu::Lap::new("set_ao");
         let ao = crate::ao::AoGpu::new(
             &self.gpu.device,
             HDR_FORMAT,
@@ -1545,6 +1549,7 @@ impl Renderer {
             );
             return Ok(());
         };
+        let _lap = crate::gpu::Lap::new("set_haze");
         let haze = crate::haze::HazeGpu::new(
             &self.gpu.device,
             HDR_FORMAT,
@@ -1605,6 +1610,7 @@ impl Renderer {
             self.post.set_bloom(&self.gpu.device, None, 0.0);
             return Ok(());
         };
+        let _lap = crate::gpu::Lap::new("set_bloom");
         let bloom = crate::bloom::BloomGpu::new(
             &self.gpu.device,
             self.size,
@@ -2285,6 +2291,7 @@ impl Renderer {
         let (Some(d), Some(t)) = (&mut self.decal, &self.terrain) else {
             return;
         };
+        let _lap = crate::gpu::Lap::new("rebuild_decal_pipeline");
         let device = &self.gpu.device;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("decal pipeline layout"),
@@ -2328,6 +2335,7 @@ impl Renderer {
         book: &crate::smoke::Flipbook,
         look: &sf_data::smoke_look::SmokeLook,
     ) -> Result<(), String> {
+        let _lap = crate::gpu::Lap::new("set_smoke_flipbook");
         let device = &self.gpu.device;
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("smoke params"),
@@ -2393,6 +2401,7 @@ impl Renderer {
         if self.smoke.is_none() {
             return;
         }
+        let _lap = crate::gpu::Lap::new("rebuild_smoke_depth");
         let multisampled = self.samples > 1;
         let device = &self.gpu.device;
         let depth_layout = crate::smoke::depth_layout(device, multisampled);
@@ -2860,6 +2869,7 @@ impl Renderer {
         let (Some(tufts), Some(t)) = (&mut self.tufts, &self.terrain) else {
             return;
         };
+        let _lap = crate::gpu::Lap::new("rebuild_tuft_pipeline");
         tufts.rebuild_pipeline(
             &self.gpu.device,
             [&self.globals_layout, &t.layout],
@@ -2892,6 +2902,7 @@ impl Renderer {
 
     /// Like [`Renderer::set_terrain`] with explicit settings.
     pub fn set_terrain_with(&mut self, map: &sf_data::map::Map, config: &TerrainConfig) {
+        let _lap = crate::gpu::Lap::new("set_terrain_with");
         // The map was checked against the shipped table when it was loaded
         // (an unknown id is refused there), and a test checks the shipped
         // looks against the same table.
