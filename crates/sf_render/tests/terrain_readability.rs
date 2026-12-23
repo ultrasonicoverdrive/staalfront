@@ -2411,7 +2411,7 @@ fn a_tuft_is_close_to_the_ground_it_stands_on() {
 }
 
 /// WP11.11j2: tufts do not take the body of a unit under the limit on the ground it had it on. WP11.11j1b: that
-/// holds on every ground, the bare cracked earth included (the three pinned misses of j1 are gone).
+/// holds on every ground that carries tufts, the bare cracked earth included (the three pinned misses of j1 are gone).
 #[test]
 fn tufted_grass_keeps_the_body_limit_of_12() {
     let light = Lighting::default();
