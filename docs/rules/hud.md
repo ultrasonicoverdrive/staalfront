@@ -23,7 +23,7 @@ use the same `HudLayout` of the frame (`Hud::layout()`); the tests below call th
   (`Ui::set_frame_scale`). Only the menu over it and the strategic icons keep the UI scale of the settings. At 1280 x 720 and UI scale 2 the
   buttons stand clear of every block and a press reaches one target (`the_result_buttons_stand_clear_of_every_block`).
 * **Open middle.** The selection slot is at most `deck.x - 300 * s - x` wide; between slot and deck at least 300 px stay free for the map. Where that leaves
-  less than 160 * s (from UI scale 1.25 at 1280 x 720 and 1536 x 864, UI scale 2 up to 1920 x 1080, 800 x 600) the slot stands over the minimap block, as wide as the block.
+  less than 160 * s (for example UI scale 1.25 at 1280 x 720 and 1536 x 864, UI scale 2 up to 1920 x 1080, 800 x 600) the slot stands over the minimap block, as wide as the block.
 * **Coverage.** The standing blocks cover at most 14 % (1920 x 1080) and 16.5 % (1536 x 864); measured 12.90 % and 16.13 %.
 * **Play rectangle.** The window less the deck's height, or the whole window when no deck is drawn (crowd scene, replay:
   `HudLayout::with_deck`); `focus_for` puts a target in its middle (minimap click, group double tap, mission camera).
@@ -73,8 +73,10 @@ A slot holds 7 rows (compact) or 6 (full). When the readout needs more, this giv
 3. the last queue lines: "+2 more" stands for them and counts items, not lines;
 4. the second row of the status.
 
-What still does not fit (UI scale 2 under long mission lines, where the slot has 3 or 4 rows) is counted in a last row "+N more", the rally cell and the next unit
-included. So nothing goes without a word: `a_full_queue_loses_nothing_without_a_word` reads the drawn texts for 0 to 5 queued, equal and different, at
+What still does not fit (UI scale 2 under long mission lines, where the slot has 2 to 4 rows) is counted in a last row "+N more", the rally cell and the next unit
+included. With six rows of mission text at UI scale 2 in
+1280 x 720 or 1536 x 864 there is no room for a row at all and the slot is not drawn while the messages stand (open point, second part of the HUD; no
+shipped map has such a text). Else nothing goes without a word: `a_full_queue_loses_nothing_without_a_word` reads the drawn texts for 0 to 5 queued, equal and different, at
 1280 x 720, 1536 x 864 and 1920 x 1080 at UI scale 1 and 2, and at 800 x 600.
 
 ## The pictures

@@ -89,7 +89,7 @@ impl Runner {
         self.notice = Some((text, Instant::now()));
     }
 
-    /// The line under the top bar about the last save or load, while it lasts.
+    /// The line in the notice strip about the last save or load, while it lasts.
     pub(super) fn notice_line(&self, now: Instant) -> Option<String> {
         let (text, at) = self.notice.as_ref()?;
         let shown = Duration::from_millis(MenuLook::embedded().saves.notice_ms);

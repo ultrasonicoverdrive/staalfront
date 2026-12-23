@@ -699,6 +699,23 @@ features off; `names` and `utils` only: no image decoding, no file or base64 URI
   covers any joint angle) replace the placeholder shape size for the culling
   margins, the level selection (diameter) and the click box (`ray_obb` around the
   box's footprint centre).
+- **Decoded once per program (WP0.114e).** `load_pack`, `load_pack_model` and so the roster read a `.glb`
+  through `glb::load_glb_file_cached`: a process-wide cache of the decoded `LoadedModel`, CPU data only (no
+  renderer, device or GPU object, so it may sit in a `static`; the game and the tests run the same code). Models
+  are kept by path and axis convention, before `fit`/`scaled`. The sibling PNGs have entries of their own, by path,
+  so the five state files of a structure share one decoded image (`Arc`).
+  - *Fresh.* A file is stamped (length, modification time) **before** it is read, and a model keeps the stamps its
+    PNGs were read under. A hit stats the glb and each PNG again, so a file changed since, also during its own read,
+    decodes again (one rewritten with the same length inside the clock resolution of the file system is not seen).
+  - *Errors* are not cached.
+  - *Locks.* Only the lock of one file is held while it decodes, so other files never wait and a second ask for the
+    same file gets the same `Arc`. Order: the model's lock, then the PNG's; the decode of a PNG takes no other lock,
+    so there is no cycle. A poisoned lock is taken over and a panic leaves the old state.
+  - *Memory.* The cache is never emptied: a restart, a load, a new match or a replay in one program decodes nothing
+    again. Meshes are shared too (`LoadedPart::mesh` and `ModelSet` hold `Arc<MeshData>`): a roster copies only the
+    models it scales to a footprint. Change a mesh through `Arc::make_mut`, which copies a shared one first.
+  - `glb::decode_stats()` counts the decode work of the calling thread (pinned by
+    `a_second_roster_decodes_no_model_file` and `models_that_name_one_png_decode_it_once_and_share_it`).
 - **Errors, not panics.** Missing file, wrong version (GLB container or
   `asset.version`), required extensions, skins, animation clips, base-colour
   images that are external, not PNG or above 2048 a side (WP11.7b), non-triangle primitives, external buffers, missing normals, bad indices: each a

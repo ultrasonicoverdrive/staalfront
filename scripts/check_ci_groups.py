@@ -12,9 +12,11 @@ system or stop counting, it also refuses any step condition but `matrix.group ==
 `||`, with or without `!cancelled()`) and the `runner.os == 'Linux'` of the driver step, a condition
 on the whole job, `continue-on-error` and a matrix `exclude`. It refuses an `apt-get install` in any
 job: `scripts/ci-apt-install.sh` does that. The release and smoke commands, which
-no target count covers, must stand in the job word for word (`REQUIRED`). Two groups may share a target only as `-- X` and
-`-- --skip X` with the same X. `--release` commands run a target a second time in another profile
-and are not counted. Standard library only, so the workflow is read by its layout, not as YAML: a
+no target count covers, must stand in their job word for word (`REQUIRED`; the release ones, in the job `headless` since
+WP0.114f, are `REQUIRED_HEADLESS`, which also has to run on both systems). Two groups may share a target only as `-- X` and
+`-- --skip X` with the same X. A command with such a filter must end in `| bash scripts/ci-min-tests.sh N` in a step with
+`shell: bash`: that fails when fewer than N tests passed, so a filter that matches nothing is red and not an empty green job.
+`--release` commands run a target a second time in another profile and are not counted. Standard library only, so the workflow is read by its layout, not as YAML: a
 `cargo test` argument this script does not know is an offence, never skipped.
 """
 
@@ -44,12 +46,13 @@ FORBIDDEN = (
 )
 # WP0.114d: packages come in through the script with a time budget, in every job.
 APT_INSTALL_RE = re.compile(r"\bapt(?:-get)?[ \t](?:[^\n;&|]*[ \t])?install\b")
+# A one-line `run: x` is a YAML plain scalar: `: ` or ` #` in it makes the whole file invalid (no job starts).
+INLINE_RUN_RE = re.compile(r"^\s*(?:- )?run: (?![|>])(.*)$", re.M)
+# WP0.114f: a name filter is followed by this, in a step with `shell: bash` (pipefail).
+GUARD_RE = re.compile(r" \| bash scripts/ci-min-tests\.sh ([1-9][0-9]*)$")
 # Command lines that prove something no other check sees. An intended change edits this list too.
 REQUIRED = (
     "scripts/ci-apt-install.sh mesa-vulkan-drivers libasound2-dev xvfb libxkbcommon-x11-0",
-    "cargo test --release -p sf_math",
-    "cargo test --release -p sf_data --test golden",
-    "cargo test --release -p sf_sim",
     'xvfb-run -a -s "-screen 0 1920x1080x24" cargo run -p sf_demo -- "$@"',
     'cargo run -p sf_demo -- "$@"',
     "run --shots demo-out",
@@ -69,22 +72,37 @@ REQUIRED = (
     "cargo run -p sf_game -- --shots sandbox-out",
     'for shot in close_up middle whole_map; do test -s "sandbox-out/$shot.png"; done',
 )
+# The release-mode steps, in the job `headless` (WP0.114f): it runs on both systems for every pull request.
+REQUIRED_HEADLESS = (
+    "cargo test --release -p sf_math",
+    "cargo test --release -p sf_data --test golden",
+    "cargo test --release -p sf_sim",
+)
+# A step of the job `headless` that runs `cargo test` may be held back by nothing but a red step before it.
+HEADLESS_CONDITIONS = ("", "${{ !cancelled() }}")
 
 
-def test_job(text):
-    """The text of the job `test`: from its key to the next job (comments between jobs left out)."""
-    m = re.search(r"^  test:\n(.*?)(?=^  [\w-]+:\n|\Z)", text, re.M | re.S)
+def job_text(text, name):
+    """The text of the job `name`: from its key to the next job (comments between jobs left out)."""
+    m = re.search(rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", text, re.M | re.S)
     return re.sub(r"^\s*#.*\n", "", m.group(1), flags=re.M) if m else ""
 
 
+def test_job(text):
+    return job_text(text, "test")
+
+
 def steps(job):
-    """`(groups or None, run script, condition)` of every step; None = it runs in every group."""
+    """`(groups or None, run script, condition, shell)` of every step; None = it runs in every group."""
     out = []
     for part in re.split(r"^      - ", job.split("    steps:\n", 1)[-1], flags=re.M)[1:]:
         cond = re.search(r"^\s*if: (.*)$", part, re.M)
         groups = GROUP_REF_RE.findall(cond.group(1)) if cond else []
         run = re.search(r"^\s*(?:run: )(\|\n)?(.*)", part, re.M | re.S)
-        out.append((groups or None, run.group(2) if run else "", cond.group(1).strip() if cond else ""))
+        shell = re.search(r"^\s*shell: (\S+)", part, re.M)
+        out.append(
+            (groups or None, run.group(2) if run else "", cond.group(1).strip() if cond else "", shell.group(1) if shell else "")
+        )
     return out
 
 
@@ -141,6 +159,8 @@ def covered(ws, command, script):
             packages.append(next(it, ""))
         elif w == "--exclude":
             exclude.append(next(it, ""))
+        elif w == "--release":
+            pass  # the caller decides whether a release run is counted
         elif w == "--test":
             chosen.append(("test", next(it, "")))
         elif w in ("--lib", "--doc"):
@@ -177,6 +197,42 @@ def covered(ws, command, script):
     return out, part, bad
 
 
+def yaml_offences(job, name):
+    """What would make GitHub refuse the whole workflow, that this script can see (it reads no YAML)."""
+    return [
+        f"in the job `{name}` a one-line `run:` holds `: ` or ` #`, which is not YAML (use `run: |`): {m.group(1)}"
+        for m in INLINE_RUN_RE.finditer(job)
+        if ": " in m.group(1) or " #" in m.group(1)
+    ]
+
+
+def check_headless(ws, text):
+    """The offences of the job `headless`: the release commands of `REQUIRED_HEADLESS` must be there, run on both
+    systems and be well formed (a package or test that does not exist is an offence)."""
+    job = job_text(text, "headless")
+    if not job:
+        return [f"{WORKFLOW}: there is no job `headless`"]
+    out = [f"{what} is not allowed in the job `headless`: {m.group().strip()}" for r, what in FORBIDDEN for m in r.finditer(job)]
+    out += yaml_offences(job, "headless")
+    if not re.search(r"^        os: \[ubuntu-latest, windows-latest\]$", job, re.M):
+        out.append("the job `headless` must run on both systems: `os: [ubuntu-latest, windows-latest]`")
+    lines = set()
+    for _, script, cond, _ in steps(job):
+        lines.update(line.strip() for line in script.splitlines())
+        for line in script.splitlines():
+            line = line.strip()
+            if not re.search(r"\bcargo test\b", line):
+                continue
+            if cond not in HEADLESS_CONDITIONS:
+                out.append(f"a cargo test step of the job `headless` may only have the condition !cancelled(): {cond}")
+            if not line.startswith("cargo test "):
+                out.append(f"cannot read this command: {line}")
+                continue
+            out += covered(ws, line, script)[2]
+    out += [f"this command line is gone from the job `headless`: {r}" for r in REQUIRED_HEADLESS if r not in lines]
+    return out
+
+
 def check(ws, text):
     """The list of offences; empty when every target runs in exactly one group."""
     job = test_job(text)
@@ -185,10 +241,11 @@ def check(ws, text):
         return [f"{WORKFLOW}: the job `test` has no `group: [...]` line"]
     groups = [g.strip() for g in m.group(1).split(",")]
     out = [f"{what} is not allowed in the job `test`: {m.group().strip()}" for r, what in FORBIDDEN for m in r.finditer(job)]
+    out += yaml_offences(job, "test") + check_headless(ws, text)
     commands = re.sub(r"^\s*#.*\n", "", text, flags=re.M)
     out += [f"install packages with scripts/ci-apt-install.sh, not: {m.group()}" for m in APT_INSTALL_RE.finditer(commands)]
     runs, used, lines = {}, set(), set()
-    for in_groups, script, cond in steps(job):
+    for in_groups, script, cond, shell in steps(job):
         driver = cond == DRIVER_CONDITION and "cargo" not in script
         if cond and not driver and not CONDITION_RE.fullmatch(cond):
             out.append(f"a step condition may only name groups and !cancelled(): {cond}")
@@ -204,8 +261,13 @@ def check(ws, text):
             if not line.startswith("cargo test "):
                 out.append(f"cannot read this command: {line}")
                 continue
-            targets, part, bad = covered(ws, line, script)
+            guard = GUARD_RE.search(line)
+            targets, part, bad = covered(ws, line[: guard.start()] if guard else line, script)
             out += bad
+            if part is not None and not guard:
+                out.append(f"a name filter needs `| bash scripts/ci-min-tests.sh N` after it, so that a filter that matches nothing fails: {line}")
+            if guard and shell != "bash":
+                out.append(f"a step that ends in scripts/ci-min-tests.sh needs `shell: bash` (pipefail): {line}")
             for g in in_groups or groups:
                 for t in targets:
                     runs.setdefault(t, []).append((g, part))

@@ -1587,7 +1587,7 @@ migration of old files (WP13.3b-1 is the load list, below; migration is 13.3b-2)
 * **Quick save** (`Action::QuickSave`, default F5, also the pause menu's "Quick save"): `SimHandle::request_save()`, which the sim thread answers
   between two ticks whether the game is held or not and which only reads the world (`save_parts` takes `&self`); the runner writes the file once per
   frame with the same atomic write as `--save-at` (`poll_files`; since WP13.3b-3 the file is built on the render thread and written by the writer thread), names it `quick.sfsg`, prints the usual `save:` line, notes it in the hitch
-  log and shows "Game saved" under the top bar for 3 s (`notice_ms`); a failure shows "Save failed: <reason>". No voice line.
+  log and shows "Game saved" in the notice strip for 3 s (`notice_ms`); a failure shows "Save failed: <reason>". No voice line.
 * **Quick load** (`Action::QuickLoad`, default F9; since WP13.3b-1 the pause menu has "Load game" instead of a button): takes the newest file by
   modification time of `quick.sfsg` and the autosaves **of the running match** (`SaveFiles::newest_of`, a folder with such a name is no file;
   see "WP13.3b-1" below) and goes through `Runner::load`, the path of `--load` (so the match and the AI

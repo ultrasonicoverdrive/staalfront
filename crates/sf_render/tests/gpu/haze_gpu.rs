@@ -1457,7 +1457,7 @@ fn the_islands_are_one_draw_call_while_the_haze_is_on() {
 
 /// The haze is visible at the game camera: at zoom 0.12, 1920 x 1080, day light, flat ground without units, the
 /// Lab dE between haze on and off is at least 7 at the top edge and at least 4 in the middle of the top third
-/// (measured 11.4 and 7.4; the renderer's neutral grade); the centre column below the centre and the rows from 900 down
+/// (measured 7.24 and 4.39 with the day colours of WP11.11k3a, 11.4 and 7.4 before; the renderer's neutral grade); the centre column below the centre and the rows from 900 down
 /// are the same bit for bit.
 #[test]
 fn the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom() {
@@ -1520,6 +1520,56 @@ fn the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom() {
     );
     save("haze_visible_zoom012_off.png", &off);
     save("haze_visible_zoom012_on.png", &on);
+}
+
+/// A probe for WP11.11k3a: the two dE of `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom`
+/// (top edge, middle of the top third) for other day haze colours, without a rebuild.
+/// `SF_VIS_PROBE="0.30,0.34,0.40;0.2,0.24,0.3"` (linear RGB of `haze.colour`). Run by hand.
+#[test]
+#[ignore = "a probe, run by hand"]
+fn probe_the_haze_visibility() {
+    let Ok(spec) = std::env::var("SF_VIS_PROBE") else {
+        return;
+    };
+    let (w, h) = (1920, 1080);
+    let cfg = sf_render::zoom::CameraSettings::embedded()
+        .camera_config(sf_render::camera::DVec2::new(512.0, 512.0));
+    let mut cam = sf_render::Camera::new(cfg, w, h);
+    cam.set_zoom(0.12);
+    cam.set_focus(sf_render::camera::DVec2::new(256.0, 256.0));
+    let day = LightLook::embedded().preset("day").unwrap().clone();
+    let mut r = renderer_of_msaa(w, h, 1);
+    r.set_scene(&[ground()]);
+    r.set_view_proj(cam.view_proj());
+    r.set_focus_distance(haze::focus_from_ground(cam.view_proj(), 0.0));
+    r.set_haze_light(day.haze);
+    let off = render_checked(&mut r);
+    r.set_haze(Some(look())).unwrap();
+    for case in spec.split(';') {
+        let c: Vec<f32> = case.split(',').map(|v| v.parse().unwrap()).collect();
+        let mut hz = day.haze;
+        hz.colour = [c[0], c[1], c[2]];
+        r.set_haze_light(hz);
+        let on = render_checked(&mut r);
+        let lab = |img: &Rgba8, x: u32, y: u32| {
+            let p = img.pixel(x, y);
+            lab_of([p[0], p[1], p[2]])
+        };
+        let de_row = |y: u32| {
+            (0..8)
+                .map(|i| {
+                    let x = 120 + i * 240;
+                    let (a, b) = (lab(&off, x, y), lab(&on, x, y));
+                    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+                })
+                .fold(f32::MAX, f32::min)
+        };
+        println!(
+            "colour {case}: dE top edge {:.2}, top third {:.2}",
+            de_row(2),
+            de_row(h / 6)
+        );
+    }
 }
 
 /// CIE Lab of an sRGB byte colour (D65).

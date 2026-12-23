@@ -183,7 +183,7 @@ pub struct ListLook {
     pub delete_weight: u8,
 }
 
-/// The replay's viewer (WP13.2b): the two jumps, the names of the speeds, the words of the replay line in the notice strip and
+/// The replay's viewer (WP13.2b): the two jumps, the names of the speeds, the words of the line in the notice strip and
 /// of the verdict, and the colours of the verdict.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -196,8 +196,8 @@ pub struct ReplayLook {
     pub verdict_px: u16,
     /// The fastest speed at which the announcer still speaks (above it no line is raised).
     pub announcer_max_speed: crate::sim_thread::Speed,
-    /// The height of each line of the notice strip and the gap between two of them, logical pixels; the verdict's
-    /// strip is as wide as its text needs (at least the top bar) and `verdict_pad` wider on each side.
+    /// The height of each line in the notice strip and the gap between two of them, logical pixels; the verdict's
+    /// strip is as wide as its text needs (at least the notice strip) and `verdict_pad` wider on each side.
     pub strip_height: u16,
     pub strip_gap: u16,
     pub verdict_pad: u16,

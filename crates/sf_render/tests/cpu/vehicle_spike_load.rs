@@ -111,7 +111,7 @@ fn the_anchors_are_where_the_conventions_put_them_in_the_order_of_the_file() {
     );
 }
 
-fn all_meshes(m: &LoadedModel) -> Vec<MeshData> {
+fn all_meshes(m: &LoadedModel) -> Vec<std::sync::Arc<MeshData>> {
     m.levels
         .iter()
         .flat_map(|l| l.parts.iter().map(|p| p.mesh.clone()))

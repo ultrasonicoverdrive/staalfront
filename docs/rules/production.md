@@ -235,7 +235,7 @@ follows is the sandbox's own readout and debug keys, which stay (the keys as deb
 timed item (the construction bar's place and size; its fill turns to the `waiting` colour while it does not
 advance: money, exit or prerequisite). A **readout** of the selected factory in the selection slot (`hud.md`): status,
 the queue (the front item with its percentage and the credits paid), the rally cell and the unit the
-queue key would add with its price and its time in seconds. A **rally flag** on every rally cell, in its own colour for
+queue key would add with its price and seconds. A **rally flag** on every rally cell, in its own colour for
 the selected factory. Keys (`input.ron`; Q and E rotate the camera): **U** queues the unit on offer,
 **I** picks the next unit on offer, **O** takes the last item out of the queue, **G** sets the rally
 point to the cell under the cursor. Production is on in the sandbox with `--harvest` (it needs money).

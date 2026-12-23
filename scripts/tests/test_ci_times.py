@@ -123,6 +123,30 @@ class CiTimes(unittest.TestCase):
         self.assertEqual(costs[("sf_sim", "golden")], 20.0)
         self.assertEqual(costs[("sf_sim", "logic::hud")], 8.0)
 
+    def test_output_that_comes_before_cargos_line_is_counted_for_that_program(self):
+        # The stdout of `src/main.rs` (0 tests) reaches the log before cargo's `Running` line for it, and
+        # the `Running` lines of the next two programs come before their output: without this rule
+        # every count after it is one program off (seen in the sf_model_gen job of PR 298).
+        text = log(
+            (0, "##[group]Run cargo test --no-fail-fast -p sf_x -- --nocapture"),
+            (0, "##[endgroup]"),
+            (1, "     Running unittests src/lib.rs (target/debug/deps/sf_x-0123456789abcdef)"),
+            (1, "running 2 tests"),
+            (1, RESULT.format(2, 0, "0.00")),
+            (1, "running 0 tests"),
+            (1, RESULT.format(0, 0, "0.00")),
+            (1, "     Running unittests src/main.rs (target/debug/deps/sf_x-fedcba9876543210)"),
+            (1, "     Running tests/a.rs (target/debug/deps/a-0123456789abcdef)"),
+            (2, "running 4 tests"),
+            (3, RESULT.format(4, 0, "1.00")),
+            (3, "   Doc-tests sf_x"),
+            (3, "running 0 tests"),
+            (3, RESULT.format(0, 0, "0.00")),
+            (4, "Post job cleanup."),
+        )
+        got = [(p.unit, p.passed) for p in ct.parse_log(text).steps[0].programs]
+        self.assertEqual(got, [("lib", 2), ("bins", 0), ("a", 4), ("doc", 0)])
+
     def test_a_program_without_a_result_line_is_reported(self):
         # A crash: the next program's `running` line comes before a result line.
         text = LINUX.replace(RESULT.format(2, 1, "5.00"), "signal: 11, SIGSEGV")
