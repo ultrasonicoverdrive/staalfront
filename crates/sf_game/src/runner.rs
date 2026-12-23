@@ -4870,6 +4870,13 @@ fn load_roster(
             now.files - decoded.files,
             (now.micros - decoded.micros) as f64 / 1e3
         );
+        let held = sf_render::glb::cache_stats();
+        eprintln!(
+            "lap   model cache holds {} files, {:.1} MiB of meshes, {:.1} MiB of textures",
+            held.models,
+            held.mesh_bytes as f64 / 1048576.0,
+            held.texture_bytes as f64 / 1048576.0
+        );
     }
     roster
 }

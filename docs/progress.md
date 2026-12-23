@@ -5575,3 +5575,19 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   renderer is what they compare). The `sf_game` `runner::` tests of `game-lib-runner`: see the PR body; none is a fixture.
 * **Proof.** Before and after times, the mutations and the equal list of tests are in the PR body. The printed output of
   `terrain_readability --nocapture` (single-threaded) is byte-identical before and after but for the times.
+
+### WP0.114e note: the models decoded once per program (`wp/0.114e-runner-model-cache`)
+
+* **What.** `sf_render::glb::load_glb_file_cached` keeps every decoded `.glb` (CPU data, `Arc<LoadedModel>`) for the life
+  of the process; `load_pack` and `load_pack_model` use it, so a second roster, a restart, a load, a new match or a replay
+  decodes no model file again (rule: `docs/architecture.md` section 15). `SF_LAPS=1` prints the startup laps of a runner
+  (make_map, make_world, icons, defs, roster with its decode share, the cache's size, sim thread, the rest). Besides the
+  plan: `ModelSet::concat_all` joins the roster's model sets in one pass (the fold of `concat` copied every mesh again
+  at each of 211 models and was 1.8 s once the decoding was gone), and `models.ron` is parsed once per roster build.
+* **Where the plan and the code differ.** The plan puts the key's file stamps in the cache entry for the glb and "every
+  image it names"; the code records the sibling PNGs the decode actually read. Icons (step 3) and the generated map
+  (step 4) are left out: icons 25 to 40 ms of a 5.7 s start (0.5 %); the generated map 0.7 s in 54 of 330 runners (about
+  2 % of the starts, 11 % of a sandbox start before the change).
+* **Gaps.** A file rewritten with the same length inside the clock resolution of the file system is not seen. The cache is
+  never emptied: it holds about 70 MiB of meshes and 625 MiB of decoded textures after the shipped roster (measured with
+  `SF_LAPS=1`). The numbers of one runner start and of the group are in the PR body.
