@@ -1,6 +1,6 @@
 //! The clips of the painted riflemen (WP11.13c) as strips: a moving thing is judged on a row of moments, not on a still.
-//! For both factions and each of the four clips a strip from the side, close up (level of detail 0) and from the game's
-//! own camera at its start zoom (level 1), through the shipped look of the role, the book of the run (`new_book`) and the
+//! For both factions and each of the four clips a picture of three strips: from the side, close up, and from the game's own
+//! camera at zoom 0.12 (level of detail 0 both) and at its start zoom of 0.30 (level 1), through the shipped look of the role, the book of the run (`new_book`) and the
 //! real renderer. The walker walks at the speed the simulation gives him and the picture goes with him, so the marks on
 //! the ground (every half metre) go back under him: a boot that is down stays on its mark.
 //!
@@ -20,8 +20,8 @@ use sf_render::camera::DVec2;
 use sf_render::glam::{self, Mat4, Vec3};
 use sf_render::image::{self, Rgba8};
 use sf_render::{
-    Blend, Camera, CameraConfig, EyeView, FrameView, Frustum, GpuOptions, Instancer, ModelLods,
-    ModelSet, Motion, Renderer, Style, UnitId,
+    Blend, Camera, CameraConfig, EyeView, FrameView, Frustum, GpuOptions, Instancer, ModelSet,
+    Motion, Renderer, Style, UnitId,
 };
 use sf_sim::Kind;
 
@@ -39,6 +39,27 @@ enum Clip {
     Fire,
     Die,
 }
+
+/// Where a strip is seen from.
+#[derive(Clone, Copy, PartialEq)]
+enum From {
+    Side,
+    /// The game's camera on 1280 x 720 at this zoom, and how many times a pixel is enlarged.
+    Game(f64, u32),
+}
+
+/// The rows of a picture and the level of detail each is drawn at.
+const VIEWS: [(From, u8); 3] = [
+    (From::Side, 0),
+    (From::Game(0.12, 2), 0),
+    (From::Game(0.30, 4), 1),
+];
+
+/// The window every view is drawn in; a moment is cut from the middle.
+const WINDOW: (u32, u32) = (1280, 720);
+
+/// The side of the picture of one moment, pixels.
+const CELL: u32 = 200;
 
 const CLIPS: [(Clip, &str, &[f64]); 4] = [
     (
@@ -69,17 +90,22 @@ fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
-/// The scene of the shipped game with one rifleman.
+/// The scene of the shipped game with one rifleman. There is one for all the pictures: a software adapter takes most of
+/// a minute to make a renderer.
 struct Scene {
     inst: Instancer,
+    /// Kept between the moments: it holds the meshes and images of the whole roster.
+    renderer: Renderer,
+    roster: Roster,
     book: AnimBook,
+    kind: Kind,
+    /// The rifleman of the faction the strip shows.
     shape: u8,
-    chain: ModelLods,
     /// Metres he walks in a tick.
     step: f32,
 }
 
-fn scene(faction: Faction) -> Scene {
+fn scene() -> Scene {
     let defs = UnitDefs::embedded();
     let atlas = sf_render::IconAtlas::load(&assets().join("icons"));
     let models_ron = std::fs::read_to_string(assets().join(MODELS_FILE)).unwrap();
@@ -92,8 +118,6 @@ fn scene(faction: Faction) -> Scene {
         .concat(&pack.set)
         .unwrap();
     let kind = defs.kind_of("rifleman").unwrap();
-    let shape = roster.shape_for(Kind(kind), Some(faction)).unwrap();
-    let chain = set.model(shape).clone();
     let mut inst = Instancer::new(placeholders, (256.0, 256.0));
     inst.set_style_and_models(style, set);
     inst.set_height_range(0.0, 30.0);
@@ -103,9 +127,11 @@ fn scene(faction: Faction) -> Scene {
     let sim = defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
     Scene {
         inst,
+        renderer: renderer(WINDOW.0, WINDOW.1),
         book: new_book(Some(&roster), TICK),
-        shape,
-        chain,
+        roster,
+        kind: Kind(kind),
+        shape: 0,
         step: cells_to_metres(sim.speed_per_tick),
     }
 }
@@ -198,14 +224,16 @@ fn mark(img: &mut Rgba8, vp: Mat4, near: f32) {
     }
 }
 
-/// One moment of a clip, `w` by `h` pixels round the man, and the level of detail the chain picks at that size.
-fn moment(faction: Faction, clip: Clip, after: f64, close: bool) -> (Rgba8, u8) {
-    let mut s = scene(faction);
-    let (last, alpha) = play(&mut s, clip, after);
+/// One moment of a clip, [`CELL`] pixels square round the man, and the level of detail the instancer drew him at.
+fn moment(s: &mut Scene, clip: Clip, after: f64, from: From) -> (Rgba8, u8) {
+    // A new run every time: nothing of the moment before is left.
+    s.book = new_book(Some(&s.roster), TICK);
+    let (last, alpha) = play(s, clip, after);
     let x = x_at(clip, s.step, last as f32 - 1.0 + alpha);
-    let (vp, eye, size, px_per_m) = if close {
-        // From his right side, a little from above, 64 pixels a metre.
-        let (size, px) = ((160u32, 160u32), 64.0);
+    let (size, scale) = (WINDOW, if let From::Game(_, n) = from { n } else { 1 });
+    let (vp, eye) = if from == From::Side {
+        // From his right side, a little from above, 80 pixels a metre.
+        let px = 80.0;
         let to = Vec3::new(x, 0.95, START.1);
         let from = to + Vec3::new(0.0, 12.0, 60.0);
         let (hw, hh) = (size.0 as f32 / px / 2.0, size.1 as f32 / px / 2.0);
@@ -215,33 +243,30 @@ fn moment(faction: Faction, clip: Clip, after: f64, close: bool) -> (Rgba8, u8) 
             eye: from,
             focal_px: px * from.distance(to),
         };
-        (proj * view, eye, size, px)
+        (proj * view, eye)
     } else {
-        let size = (1280u32, 720u32);
         let mut cam = Camera::new(CameraConfig::default(), size.0, size.1);
+        if let From::Game(zoom, _) = from {
+            cam.set_zoom(zoom);
+        }
         cam.set_focus(DVec2::new(f64::from(x), f64::from(START.1)));
         let vp = cam.view_proj();
         let eye = EyeView::from_view_proj(vp, size.1 as f32);
-        (vp, eye, size, eye.focal_px / cam.distance() as f32)
+        (vp, eye)
     };
     let clock = s.book.clock_at(u64::from(last), alpha);
     let frustum = Frustum::from_view_proj(vp);
     let view =
         FrameView::new(&frustum, alpha, eye, Blend::MODELS, 1.0).with_anim_clock(&s.book, clock);
-    s.inst.build_frame(&view, |_, _| 0.0);
-    let mut r = renderer(size.0, size.1);
-    r.set_view_proj(vp);
-    r.upload_units(&s.inst);
-    let mut img = r.render_to_image().expect("renders");
-    let diameter = s.chain.bounds().expect("bounds").diameter();
-    let level = s.chain.ideal(diameter * px_per_m);
-    if close {
-        mark(&mut img, vp, x);
-        return (img, level);
-    }
-    // The middle of the game's picture, enlarged four times.
-    let (w, h, scale) = (64u32, 56u32, 4u32);
-    let (x0, y0) = ((size.0 - w) / 2, (size.1 - h) / 2 - 8);
+    let stats = s.inst.build_frame(&view, |_, _| 0.0);
+    let level = stats.per_lod.iter().position(|n| *n > 0).expect("drawn") as u8;
+    s.renderer.set_view_proj(vp);
+    s.renderer.upload_units(&s.inst);
+    let mut img = s.renderer.render_to_image().expect("renders");
+    mark(&mut img, vp, x);
+    // The middle of the picture, enlarged; from the game's camera the man stands on the middle, so a little higher.
+    let (w, h) = (CELL / scale, CELL / scale);
+    let (x0, y0) = ((size.0 - w) / 2, (size.1 - h) / 2 - if scale > 1 { h / 8 } else { 0 });
     let mut px = Vec::with_capacity((w * h * scale * scale * 4) as usize);
     for y in 0..h * scale {
         for x in 0..w * scale {
@@ -272,34 +297,36 @@ fn strip(frames: &[Rgba8]) -> Rgba8 {
 #[test]
 #[ignore = "writes the strips of docs/screenshots/wp11.13c, run by hand"]
 fn the_clips_of_both_riflemen_as_strips() {
+    let mut s = scene();
     for (faction, who) in [(Faction::Meridian, "meridian"), (Faction::Veyran, "veyran")] {
+        s.shape = s.roster.shape_for(s.kind, Some(faction)).unwrap();
         for (clip, name, moments) in CLIPS {
-            for (close, from) in [(true, "side"), (false, "game_camera")] {
+            let mut rows = Vec::new();
+            for (from, want) in VIEWS {
                 let shots: Vec<(Rgba8, u8)> = moments
                     .iter()
-                    .map(|t| moment(faction, clip, *t, close))
+                    .map(|t| moment(&mut s, clip, *t, from))
                     .collect();
-                // Level 0 close up; level 1 at the start zoom, whatever the box of the model has grown to.
                 for (_, level) in &shots {
-                    assert_eq!(*level, u8::from(!close), "{who} {name} {from}");
+                    assert_eq!(*level, want, "{who} {name}");
                 }
                 let frames: Vec<Rgba8> = shots.into_iter().map(|s| s.0).collect();
                 for (i, pair) in frames.windows(2).enumerate() {
                     assert!(
                         pair[0].pixels != pair[1].pixels,
-                        "{who} {name} {from}: moments {i} and {} are the same picture",
+                        "{who} {name}: moments {i} and {} are the same picture",
                         i + 1
                     );
                 }
-                if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
-                    let dir = PathBuf::from(dir);
-                    std::fs::create_dir_all(&dir).expect("shot directory");
-                    image::write_png(
-                        &dir.join(format!("{who}_{name}_{from}.png")),
-                        &strip(&frames),
-                    )
+                rows.push(strip(&frames));
+            }
+            if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
+                let dir = PathBuf::from(dir);
+                std::fs::create_dir_all(&dir).expect("shot directory");
+                let (w, h) = (rows[0].width, rows.iter().map(|r| r.height).sum());
+                let px = rows.into_iter().flat_map(|r| r.pixels).collect();
+                image::write_png(&dir.join(format!("{who}_{name}.png")), &Rgba8::new(w, h, px))
                     .expect("save shot");
-                }
             }
         }
     }

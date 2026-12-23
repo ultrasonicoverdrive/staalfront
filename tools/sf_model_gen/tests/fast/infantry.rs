@@ -259,7 +259,7 @@ fn no_triangle_of_any_part_faces_inward() {
 
 /// The triangles of both figures per level, pinned: a part that gains or loses a cap or a ring shows here by number.
 /// Level 1 is over the 250 of before WP11.13a because every end the camera can see into is closed there too.
-const TRIANGLES: [[usize; 3]; 2] = [[1312, 264, 60], [1282, 262, 60]];
+const TRIANGLES: [[usize; 3]; 2] = [[1312, 278, 60], [1282, 276, 60]];
 
 #[test]
 fn every_level_is_inside_the_infantry_budget() {
@@ -279,7 +279,7 @@ fn every_level_is_inside_the_infantry_budget() {
 /// What the game camera sees of a figure at a level from one side: per 10 mm cell square to the view the nearest
 /// triangle, back faces included, as (whether it faces the camera, the part it belongs to). The raster of
 /// [`seen_team_share`], which skips back faces as the game does; here a back face that is nearest is the finding.
-fn nearest(
+pub(crate) fn nearest(
     parts: &[(usize, Vec<Tri>)],
     pitch: f64,
     heading: f64,

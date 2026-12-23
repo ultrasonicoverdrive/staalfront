@@ -301,7 +301,14 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
             add(a, d, e, mat(i), n2.map(|x| x * side));
         }
     }
-    let caps = if level == 0 { part.caps } else { part.far_caps };
+    let caps = match level {
+        0 => part.caps,
+        1 => (
+            part.far_caps.0 || part.mid_caps.0,
+            part.far_caps.1 || part.mid_caps.1,
+        ),
+        _ => part.far_caps,
+    };
     for (i, closed, sign, end) in [
         (0, caps.0, -1000.0, ends[0]),
         (last, caps.1, 1000.0, ends[1]),
@@ -380,19 +387,24 @@ pub fn spread_mask(rgba: &mut [u8], covered: &[bool], side: usize, steps: u32) {
 
 /// The bones of every corner of a figure: per level and node, per triangle of the node's mesh in the order [`model`]
 /// lofts them.
-fn influences(c: &Config, f: &Figure) -> Vec<BTreeMap<String, Vec<[Influence; 3]>>> {
+///
+/// # Errors
+/// A corner no ring of its part has, naming the part.
+fn influences(
+    c: &Config,
+    f: &Figure,
+) -> Result<Vec<BTreeMap<String, Vec<[Influence; 3]>>>, String> {
     Lod::ALL
         .iter()
         .map(|&lod| {
             let mut nodes = BTreeMap::<String, Vec<[Influence; 3]>>::new();
             for p in c.parts.iter().filter(|p| worn(p, f)) {
-                let of = rig::corners(c, p, lod);
-                nodes
-                    .entry(p.node.clone())
-                    .or_default()
-                    .extend(loft(c, p, lod).tris.iter().map(|t| t.v.map(|v| of[&v])));
+                let named = |e: String| format!("parts.{} at level {}: {e}", p.name, lod.0);
+                let of = rig::corners(c, p, lod).map_err(named)?;
+                let hung = rig::hang(&of, &loft(c, p, lod)).map_err(named)?;
+                nodes.entry(p.node.clone()).or_default().extend(hung);
             }
-            nodes
+            Ok(nodes)
         })
         .collect()
 }
@@ -459,7 +471,7 @@ fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
         return out::glb_bytes_crease(&model.stem, &levels, &atlas, &png, crease);
     };
     let skeleton = rig::skeleton(c);
-    let hung = influences(c, f);
+    let hung = influences(c, f).unwrap_or_else(|e| panic!("{}: {e}", f.stem));
     let skin = out::Skin {
         // `j_`: the mesh nodes have a `head` too.
         joints: rig::BONES

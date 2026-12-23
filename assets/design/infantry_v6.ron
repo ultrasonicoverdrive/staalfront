@@ -6,7 +6,8 @@
 //
 // A part is a skin lofted over its rings. A ring stands at joint `j` plus `d`, with half sizes `r` (along `up`, across
 // it); `lod` is the last level that keeps it; `mat` paints the skin from this ring to the next. `sides` are the corners
-// at level 0, 1 and 2 (0 leaves the part out). `caps` closes the first and last ring at level 0, `far_caps` at 1 and 2.
+// at level 0, 1 and 2 (0 leaves the part out). `caps` closes the first and last ring at level 0, `far_caps` at 1 and 2,
+// `mid_caps` more of them at 1 alone.
 // A cap has the material of the first or last ring of the part as written here, also at a level that drops that ring
 // (the shoulder end of an arm is cloth at level 1, where the first ring kept is the team patch). An end the game
 // camera can see into must be closed at every level that draws the part: the game culls back faces.
@@ -68,7 +69,7 @@
     grow: (1000, 1050, 1080),
     parts: [
         // ---- The body ----
-        (name: "jacket", node: "torso", bones: ["pelvis", "chest"], sides: (14, 6, 4), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "jacket", node: "torso", bones: ["pelvis", "chest"], sides: (14, 6, 4), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
             (j: "pelvis", d: (0, -70, 0), r: (150, 205), lod: 2, mat: "cloth"),
             (j: "waist", d: (-10, -35, 0), r: (128, 182), lod: 0, mat: "web"),
             (j: "waist", d: (0, 35, 0), r: (130, 184), lod: 0, mat: "cloth"),
@@ -77,7 +78,7 @@
             (j: "neck", d: (-20, -20, 0), r: (100, 180), lod: 2, mat: "cloth"),
             (j: "neck", d: (0, 30, 0), r: (72, 76), lod: 0, mat: "cloth"),
         ]),
-        (name: "leg_l", node: "leg_l", bones: ["hip_l", "knee_l", "ankle_l"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
+        (name: "leg_l", node: "leg_l", bones: ["hip_l", "knee_l", "ankle_l"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, mid_caps: (true, false), rings: [
             (j: "hip_l", d: (0, 0, 0), r: (118, 110), lod: 2, mat: "trousers"),
             (j: "hip_l", d: (95, -220, -30), r: (112, 106), lod: 0, mat: "trousers"),
             (j: "knee_l", d: (0, 0, 0), r: (96, 90), lod: 1, mat: "trousers"),
@@ -85,7 +86,7 @@
             (j: "ankle_l", d: (0, 130, 0), r: (82, 78), lod: 2, mat: "boots"),
             (j: "ankle_l", d: (0, -110, 0), r: (58, 54), lod: 2, mat: "boots"),
         ]),
-        (name: "leg_r", node: "leg_r", bones: ["hip_r", "knee_r", "ankle_r"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
+        (name: "leg_r", node: "leg_r", bones: ["hip_r", "knee_r", "ankle_r"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, mid_caps: (true, false), rings: [
             (j: "hip_r", d: (0, 0, 0), r: (118, 110), lod: 2, mat: "trousers"),
             (j: "hip_r", d: (30, -220, 40), r: (112, 106), lod: 0, mat: "trousers"),
             (j: "knee_r", d: (0, 0, 0), r: (96, 90), lod: 1, mat: "trousers"),
@@ -160,11 +161,11 @@
             (j: "head", d: (-30, 12, 0), r: (152, 160), lod: 1, mat: "helmet"),
         ]),
         // ---- The kit ----
-        (name: "pack", node: "torso", bones: ["chest"], sides: (4, 4, 4), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "pack", node: "torso", bones: ["chest"], sides: (4, 4, 4), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
             (j: "back", d: (0, -160, 0), r: (88, 150), lod: 2, mat: "pack"),
             (j: "back", d: (5, 130, 0), r: (76, 140), lod: 2, mat: "team"),
         ]),
-        (name: "flap", node: "torso", bones: ["chest"], sides: (4, 4, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "flap", node: "torso", bones: ["chest"], sides: (4, 4, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), mid_caps: (true, false), rings: [
             (j: "back", d: (-62, 50, 0), r: (42, 108), lod: 1, mat: "team"),
             (j: "back", d: (-56, 146, 0), r: (46, 108), lod: 1, mat: "team"),
         ]),
@@ -207,7 +208,7 @@
             (j: "neck", d: (-115, -30, 100), r: (28, 16), lod: 0, mat: "web"),
         ]),
         // ---- The rifle ----
-        (name: "rifle", node: "arm_r", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
+        (name: "rifle", node: "arm_r", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), mid_caps: (false, true), rings: [
             (j: "butt", d: (0, -15, 0), r: (66, 28), lod: 2, mat: "wood"),
             (j: "grip", d: (-60, 0, 10), r: (40, 27), lod: 0, mat: "gun"),
             (j: "guard", d: (0, 0, 0), r: (42, 30), lod: 0, mat: "wood"),

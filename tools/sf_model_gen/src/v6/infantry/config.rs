@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 
-use crate::kit::{P, TEAM};
+use crate::kit::{Lod, P, TEAM};
 use crate::v6::props::paint::{Metal, PaintCfg, Plain, Sandbag, TeamPaint, Wood};
 
 /// The shipped file.
@@ -70,6 +70,9 @@ pub struct Part {
     /// The same at levels 1 and 2 (a foot of a pack nobody sees from there costs triangles).
     #[serde(default)]
     pub far_caps: (bool, bool),
+    /// Ends closed at level 1 beside those of `far_caps` (level 2 has no triangle to spare for them).
+    #[serde(default)]
+    pub mid_caps: (bool, bool),
     pub rings: Vec<Ring>,
 }
 
@@ -279,6 +282,7 @@ impl Config {
         for (lod, s) in [p.sides.0, p.sides.1, p.sides.2].into_iter().enumerate() {
             if s != 0 {
                 super::path(self, p, lod as u8)?;
+                super::rig::corners(self, p, Lod(lod as u8))?;
             }
         }
         Ok(())

@@ -242,6 +242,13 @@ fn write_glb(
             if node.tris == 0 {
                 continue;
             }
+            // A reader ignores the node of a skinned mesh (glTF 2.0, 3.7.3.3), so an origin there would shift the skin.
+            assert!(
+                skin.is_none() || node.origin == [0, 0, 0],
+                "{stem} level {lod}: the node `{}` of a skinned mesh stands at {:?}, not at the origin",
+                node.name,
+                node.origin
+            );
             let mut pos: Vec<[f32; 3]> = Vec::new();
             let mut nrm: Vec<[f32; 3]> = Vec::new();
             let mut uvs: Vec<[f32; 2]> = Vec::new();

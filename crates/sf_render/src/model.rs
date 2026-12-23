@@ -135,17 +135,21 @@ pub fn anchor_position(
 /// The real extent of a model with parts, in the unit's frame (front `+X`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelBounds {
-    /// Box around the finest level in its rest pose.
+    /// Box around the finest level in its rest pose, and for a skinned model around every pose of every clip.
     pub min: Vec3,
     pub max: Vec3,
+    /// Diameter of the sphere around the box of the finest level in its rest pose alone (WP11.13c): what the level
+    /// selection measures. A clip that ends lying down would otherwise make every standing man look big enough for
+    /// the close level.
+    pub rest_diameter: f32,
     /// No vertex of any level gets farther than this from the unit's origin,
     /// whatever the joint angles (culling margins).
     pub reach: f32,
 }
 
 impl ModelBounds {
-    /// Diameter of the sphere around the box (what the level selection
-    /// measures, like `Shape::bounding_diameter`).
+    /// Diameter of the sphere around the box that holds every pose. The level selection does not go by it but by
+    /// [`ModelBounds::rest_diameter`]; for a model without a skin the two are the same.
     pub fn diameter(&self) -> f32 {
         (self.max - self.min).length()
     }
@@ -1033,6 +1037,7 @@ mod tests {
         let bounds = ModelBounds {
             min: Vec3::NEG_ONE,
             max: Vec3::ONE,
+            rest_diameter: 12.0_f32.sqrt(),
             reach: 2.0,
         };
         let rig = vec![

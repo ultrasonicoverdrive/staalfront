@@ -257,3 +257,42 @@ fn a_killed_rifleman_lies_for_the_clip_and_the_hold_then_goes() {
         );
     }
 }
+
+/// The level of detail goes by the stance and not by the box of all poses (WP11.13c): the lying man of the fall makes
+/// that box 2.98 m, and with it the lower part of the screen drew every soldier with the 1300 triangles of the close
+/// level. From the game's start zoom a rifleman is at level 1 down to the bottom edge of a 1280 x 720 window, also one that was close
+/// before; on 1920 x 1080 he has half as many pixels again and is at level 0 from the middle down.
+#[test]
+fn the_level_of_detail_goes_by_the_stance_to_the_bottom_edge() {
+    use sf_render::camera::DVec2;
+    use sf_render::glam::{Vec3, Vec4};
+    use sf_render::{Camera, CameraConfig, EyeView};
+    let defs = UnitDefs::embedded();
+    let (roster, instancer) = scene(&defs);
+    for faction in FACTIONS {
+        let shape = rifleman(&defs, &roster, Some(faction));
+        let chain = instancer.models().model(shape);
+        let bounds = chain.bounds().expect("a model with bounds");
+        for ((w, h), want) in [((1280, 720), [1, 1, 1]), ((1920, 1080), [1, 0, 0])] {
+            let mut cam = Camera::new(CameraConfig::default(), w, h);
+            cam.set_focus(DVec2::new(128.0, 128.0));
+            let vp = cam.view_proj();
+            let eye = EyeView::from_view_proj(vp, h as f32);
+            let back = vp.inverse();
+            // Where the ground is at the top edge, in the middle and at the bottom edge of the window.
+            let got = [1.0, 0.0, -1.0].map(|y| {
+                let far = back * Vec4::new(0.0, y, 0.5, 1.0);
+                let ray = far.truncate() / far.w - eye.eye;
+                let ground = eye.eye - ray * (eye.eye.y / ray.y);
+                let px = |size: f32| {
+                    eye.projected_px(size, (ground + Vec3::Y * 0.88 - eye.eye).length())
+                };
+                let (stance, all) = (px(bounds.rest_diameter), px(bounds.diameter()));
+                let level = chain.select(stance, Some(0), 0.15);
+                println!("{faction:?} {w}x{h} y {y}: {stance:.1} px, all poses {all:.1} px, level {level}");
+                level
+            });
+            assert_eq!(got, want, "{faction:?} {w}x{h}");
+        }
+    }
+}

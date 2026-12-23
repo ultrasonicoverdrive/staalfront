@@ -6,17 +6,17 @@
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
-use sf_model_gen::kit::{Lod, P};
+use sf_model_gen::kit::{Lod, Mat, P, PLAIN, Tri};
 use sf_model_gen::v6::infantry::clips::{CLIPS_RON, Clips, FPS, LIMBS, NAMES};
-use sf_model_gen::v6::infantry::config::{Config, Figure};
-use sf_model_gen::v6::infantry::rig::{BONES, Skeleton, bone, corners, influence, skeleton};
-use sf_model_gen::v6::infantry::{paint_static, ring_corners};
+use sf_model_gen::v6::infantry::config::{Config, Figure, INFANTRY_RON};
+use sf_model_gen::v6::infantry::rig::{BONES, Skeleton, bone, corners, hang, influence, skeleton};
+use sf_model_gen::v6::infantry::{loft, paint_static, ring_corners};
 use sf_render::glam::Vec3;
-use sf_render::glb::{AxisConvention, LoadedModel, load_glb};
+use sf_render::glb::{AxisConvention, LoadedModel, bounds_of, load_glb};
 use sf_render::mesh::MeshData;
-use sf_render::skin::{AnimInstance, BAKE_FPS, BakedAnimation, MAX_BAKED_ROWS, skin_point};
+use sf_render::skin::{AnimInstance, BAKE_FPS, BakedAnimation, SkinVertex, skin_point};
 
-use crate::infantry::MADE;
+use crate::infantry::{MADE, nearest};
 
 const IDLE: usize = 0;
 const WALK: usize = 1;
@@ -128,27 +128,151 @@ fn every_vertex_has_at_most_two_joints_and_weights_that_sum_to_one() {
     let mut shared = 0;
     for p in &c.parts {
         for lod in 0..3 {
-            for (at, (joints, weights)) in corners(&c, p, Lod(lod)) {
+            for (at, (_, weights)) in corners(&c, p, Lod(lod)).expect("checked") {
                 let sum: f32 = weights.iter().sum();
                 assert!((sum - 1.0).abs() < 1e-6, "{} {at:?}: {sum}", p.name);
-                assert!(weights.iter().all(|w| (0.0..=1.0).contains(w)));
-                let used = weights.iter().filter(|w| **w > 0.0).count();
-                assert!((1..=2).contains(&used), "{} {at:?}: {weights:?}", p.name);
-                assert!(joints.iter().all(|j| usize::from(*j) < BONES.len()));
-                shared += usize::from(used == 2);
+                shared += usize::from(weights.iter().filter(|w| **w > 0.0).count() == 2);
             }
         }
     }
     assert!(shared > 0, "nothing bends");
-    // The same in the files, at every level.
+    // What the engine reads from the files, at every level. (That the weights sum to 255 is the loader's own rule.)
     for m in LOADED.iter() {
         for lod in 0..3 {
             for s in &skin(m, lod).skin {
-                assert_eq!(s.weights.iter().map(|w| u32::from(*w)).sum::<u32>(), 255);
                 assert!(s.weights.iter().filter(|w| **w > 0).count() <= 2);
             }
         }
     }
+}
+
+/// Every vertex of the written files hangs on what the rig says for its place: the file goes through the engine's loader,
+/// each vertex is looked up by its place among the corners of the parts the figure wears, and joint for joint the
+/// weights agree within a step of the byte they are stored in. Two parts may have a corner in one place; the vertex must
+/// then agree with one of them.
+#[test]
+fn every_vertex_of_the_files_hangs_on_what_the_rig_says() {
+    let (c, ..) = shipped();
+    let mut figures: Vec<&Figure> = c.figures.iter().collect();
+    figures.sort_by(|a, b| a.stem.cmp(&b.stem));
+    let per_joint = |pairs: &mut dyn Iterator<Item = (u8, f32)>| {
+        let mut out = [0.0f32; BONES.len()];
+        for (j, w) in pairs {
+            out[usize::from(j)] += w;
+        }
+        out
+    };
+    for (m, f) in LOADED.iter().zip(figures) {
+        for lod in 0..3u8 {
+            let mut want = std::collections::BTreeMap::<P, Vec<[f32; BONES.len()]>>::new();
+            for p in &c.parts {
+                if p.only.as_ref().is_none_or(|k| *k == f.kit) {
+                    for (at, (j, w)) in corners(&c, p, Lod(lod)).expect("checked") {
+                        let one = per_joint(&mut j.into_iter().zip(w));
+                        want.entry(at).or_default().push(one);
+                    }
+                }
+            }
+            let mesh = skin(m, usize::from(lod));
+            for (v, s) in mesh.vertices.iter().zip(&mesh.skin) {
+                let at: P = v.position.map(|x| (x * 1000.0).round() as i32);
+                let has = per_joint(
+                    &mut s.joints.into_iter().zip(s.weights.map(|w| f32::from(w) / 255.0)),
+                );
+                let rig = want
+                    .get(&at)
+                    .unwrap_or_else(|| panic!("{} L{lod}: {at:?} is on no ring", m.name));
+                assert!(
+                    rig.iter()
+                        .any(|r| r.iter().zip(&has).all(|(a, b)| (a - b).abs() < 1.1 / 255.0)),
+                    "{} L{lod} {at:?}: {has:?}, the rig says {rig:?}",
+                    m.name
+                );
+            }
+        }
+    }
+}
+
+/// A corner is found by its place. A mesh with a corner no ring has is refused, and so is a file in which two rings of a
+/// part share one (the wrong weights would go unseen).
+#[test]
+fn a_corner_that_cannot_be_told_is_refused() {
+    let (c, ..) = shipped();
+    let part = |name: &str| c.parts.iter().find(|p| p.name == name).expect(name);
+    let of = corners(&c, part("leg_l"), Lod(1)).expect("checked");
+    assert!(hang(&of, &loft(&c, part("leg_l"), Lod(1))).is_ok());
+    let e = hang(&of, &loft(&c, part("arm_l"), Lod(1))).expect_err("another part");
+    assert!(e.contains("is on no ring"), "{e}");
+    // A square tube that turns a right angle as far from its end as it is thick inside: the inner corner of the bend is
+    // the corner of the end. A millimetre longer and it is not.
+    let text = INFANTRY_RON.replace("\r\n", "\n");
+    let from = text.find("(name: \"canteen\"").expect("the canteen");
+    let until = from + text[from..].find("        ]),\n").expect("its end") + "        ]),\n".len();
+    let bent = |up: i32| {
+        let ring = |x: i32, y: i32| {
+            format!("(j: \"waist\", d: ({x}, {y}, 0), r: (50, 50), lod: 0, mat: \"leather\"),")
+        };
+        let part = format!(
+            "(name: \"canteen\", node: \"torso\", bones: [\"pelvis\"], sides: (4, 0, 0), up: (0, 0, 1), rings: [{}{}{}]),\n",
+            ring(0, 0),
+            ring(0, up),
+            ring(200, up)
+        );
+        Config::parse(&format!("{}{part}{}", &text[..from], &text[until..]))
+    };
+    let e = bent(50).expect_err("two rings share a corner");
+    assert!(
+        e.starts_with("parts.canteen.rings: kept ring 1 has a corner on one of a ring before it"),
+        "{e}"
+    );
+    assert!(bent(52).is_ok());
+}
+
+/// No open end shows in a clip either: a limb that swings or a man who lies turns ends to the camera that the stance
+/// hides. The posed triangles of every third frame, at the three levels, from the pitch of the game and eight headings;
+/// the share of cells whose nearest surface is a back face (the measure of
+/// `infantry::no_open_end_shows_to_the_game_camera`).
+#[test]
+fn no_open_end_shows_in_any_clip() {
+    let mut bad = Vec::new();
+    for m in LOADED.iter() {
+        for lod in 0..3 {
+            let mesh = skin(m, lod);
+            for (clip, name) in NAMES.iter().enumerate() {
+                let mut worst = (0.0f64, 0);
+                for i in (0..=baked(m).clips[clip].frames).step_by(if clip == IDLE { 15 } else { 3 }) {
+                    let at = posed(mesh, row(baked(m), clip, i));
+                    let tris: Vec<Tri> = mesh
+                        .indices
+                        .chunks_exact(3)
+                        .map(|t| Tri {
+                            v: [t[0], t[1], t[2]]
+                                .map(|k| (at[k as usize] * 1000.0).round().as_ivec3().to_array()),
+                            mat: Mat(0),
+                            tone: PLAIN,
+                            lathed: false,
+                        })
+                        .collect();
+                    let parts = [(0, tris)];
+                    let (mut all, mut back) = (0usize, 0usize);
+                    for heading in 0..8 {
+                        let near = nearest(&parts, 52.6, f64::from(heading) * 45.0 + 20.0);
+                        all += near.len();
+                        back += near.values().filter(|c| !c.1).count();
+                    }
+                    let share = back as f64 * 1000.0 / all as f64;
+                    if share > worst.0 {
+                        worst = (share, i);
+                    }
+                }
+                println!("{} L{lod} {name}: {:.2} per mille at frame {}", m.name, worst.0, worst.1);
+                if worst.0 > 4.0 {
+                    bad.push(format!("{} L{lod} {name}: {worst:?}", m.name));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 #[test]
@@ -176,12 +300,15 @@ fn a_ring_at_a_joint_is_shared_and_one_inside_a_bone_is_rigid() {
     let (joints, w) = influence(&c, leg, down);
     assert_eq!(joints, [h, k, 0, 0]);
     assert!((w[1] - 0.75).abs() < 0.02, "{w:?}");
-    // A part on one bone is rigid wherever a ring is.
-    let helmet = part("nose");
-    assert_eq!(influence(&c, helmet, knee).1, [1.0, 0.0, 0.0, 0.0]);
+    // A part on one bone rides on that bone wherever a ring is.
+    let head = bone("head") as u8;
+    assert_eq!(
+        influence(&c, part("nose"), knee),
+        ([head, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+    );
     // All corners of a ring hang on the same.
     for ring in ring_corners(&c, leg, Lod(0)) {
-        let of = corners(&c, leg, Lod(0));
+        let of = corners(&c, leg, Lod(0)).expect("checked");
         assert!(ring.iter().all(|p| of[p] == of[&ring[0]]));
     }
 }
@@ -368,7 +495,8 @@ fn nothing_goes_under_the_ground_and_the_dead_man_lies_on_it() {
 }
 
 /// The engine does not move an anchor with a bone, so the flash is drawn at the `muzzle` of the stance. It shows for
-/// 0.08 s (`flash_bullet` of `effects.ron`): frames 0, 1 and 2. A pixel at the start zoom is about 50 mm.
+/// 0.08 s (`flash_bullet` of `effects.ron`), 2.4 frames of the bake: the tip is followed that long in tenths of a frame,
+/// between the frames as the shader mixes them. A pixel at the start zoom is about 50 mm.
 #[test]
 fn the_barrel_tip_is_at_the_muzzle_while_the_flash_shows() {
     let tip = Config::shipped().muzzle_at();
@@ -379,7 +507,17 @@ fn the_barrel_tip_is_at_the_muzzle_while_the_flash_shows() {
             .map(|i| carried(b, FIRE, i, "rifle", tip).distance(muzzle))
             .collect();
         println!("{}: tip off the muzzle {off:.3?}", m.name);
-        assert!(off[..3].iter().all(|d| *d < 0.05), "{off:?}");
+        // The rifle is rigid on its bone, so a vertex of the bone alone stands for it at the tip.
+        let rifle = SkinVertex {
+            joints: [bone("rifle") as u8, 0, 0, 0],
+            weights: [255, 0, 0, 0],
+        };
+        for tenth in 0..=(0.08 * FPS as f32 * 10.0).round() as u32 {
+            let mut at = row(b, FIRE, 0);
+            at.pos = tenth as f32 / 10.0;
+            let d = skin_point(b, &rifle, muzzle.to_array(), at).distance(muzzle);
+            assert!(d < 0.05, "{} at frame {:.1}: {d:.3} m", m.name, at.pos);
+        }
         // It is a shot, and it ends on the stance.
         assert!(off.iter().any(|d| *d > 0.1), "no recoil: {off:?}");
         assert!(off[off.len() - 1] < 1e-3, "{off:?}");
@@ -427,7 +565,6 @@ fn the_clips_fit_the_engine_and_checker_limits() {
         );
         // The rest pose and a row more than frames per clip.
         assert_eq!((b.width(), b.height()), (51, 191));
-        assert!(b.height() as usize <= MAX_BAKED_ROWS && b.height() <= 1024);
         assert_eq!(b.gpu_bytes(), 155_856);
         // All levels play the same bake.
         for lod in 1..3 {
@@ -436,18 +573,58 @@ fn the_clips_fit_the_engine_and_checker_limits() {
     }
 }
 
-/// The level of detail goes by the diameter of the box that holds every pose of every clip. At the start zoom a metre is
-/// 19.3 pixels and `lod_px` of the pack has 60 for level 0, so a box over 3.10 m would draw every soldier with the 1300
-/// triangles of the close level.
+/// No clip has a place or a turn that is no number (the arc between two opposite directions is none), and nothing whips
+/// round: from one frame to the next no bone turns more than its clip allows. The limits are the measured turns with some room;
+/// 90 degrees in 33 ms is a limb that flips.
 #[test]
-fn the_union_box_keeps_level_one_at_the_start_zoom() {
+fn every_clip_is_finite_and_no_bone_flips() {
+    let (c, clips, s) = shipped();
+    for (clip, most) in [(IDLE, 5.0), (WALK, 45.0), (FIRE, 15.0), (DIE, 60.0)] {
+        let mut worst = (0.0f64, String::new());
+        let mut before: Option<Vec<[f64; 4]>> = None;
+        for i in 0..=clips.frames(clip) {
+            let p = clips.solve(&s, c.muzzle_at(), clip, i);
+            for (b, name) in BONES.iter().enumerate() {
+                assert!(
+                    p.at[b].iter().chain(&p.turn[b]).all(|v| v.is_finite()),
+                    "{} frame {i}: {name} {:?} {:?}",
+                    NAMES[clip],
+                    p.at[b],
+                    p.turn[b]
+                );
+                if let Some(old) = &before {
+                    let same: f64 = (0..4).map(|k| old[b][k] * p.turn[b][k]).sum();
+                    let turn = 2.0 * same.abs().min(1.0).acos().to_degrees();
+                    if turn > worst.0 {
+                        worst = (turn, format!("{name} into frame {i}"));
+                    }
+                }
+            }
+            before = Some(p.turn);
+        }
+        println!("{}: {:.1} degrees, {}", NAMES[clip], worst.0, worst.1);
+        assert!(worst.0 < most, "{}: {worst:?}", NAMES[clip]);
+    }
+}
+
+/// The box of all poses is what a click, the culling and the contact shadow go by; the level of detail goes by the box
+/// of the stance alone. The dead man lies over his own origin, so the wide box stays within a metre or so of it.
+#[test]
+fn the_box_of_all_poses_stays_near_the_man_and_the_level_goes_by_the_stance() {
     for m in LOADED.iter() {
         let mesh = skin(m, 0);
         let at: Vec<[f32; 3]> = mesh.vertices.iter().map(|v| v.position).collect();
         let (lo, hi) = baked(m).pose_bounds(&at, &mesh.skin).expect("a box");
         println!("{}: box {lo} to {hi}, {:.3} m", m.name, lo.distance(hi));
-        assert!(lo.distance(hi) * 19.3 < 60.0, "{:.3} m", lo.distance(hi));
-        // The click box and the contact shadow grow with it.
+        let bounds = bounds_of(m);
+        assert!((bounds.diameter() - lo.distance(hi)).abs() < 1e-4);
+        let rest = posed(mesh, AnimInstance::REST);
+        let (a, b) = rest.iter().fold((Vec3::MAX, Vec3::MIN), |(a, b), p| {
+            (a.min(*p), b.max(*p))
+        });
+        println!("{}: the stance alone {:.3} m", m.name, a.distance(b));
+        assert!((bounds.rest_diameter - a.distance(b)).abs() < 1e-4);
+        assert!(bounds.rest_diameter < 2.6, "{}", bounds.rest_diameter);
         assert!(lo.x > -1.1 && hi.x < 1.1 && lo.z > -0.8 && hi.z < 0.8);
         // And it holds what it should: every vertex of every frame.
         for clip in 0..NAMES.len() {

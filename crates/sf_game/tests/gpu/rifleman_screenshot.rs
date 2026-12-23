@@ -342,9 +342,9 @@ fn at_a_far_zoom_the_states_still_read() {
 }
 
 impl Trial {
-    /// The bounding diameter of the model in metres and the level the chain picks for it at `px_per_m`.
+    /// The diameter of the model's stance in metres and the level the chain picks for it at `px_per_m`.
     fn level_at(&self, px_per_m: f32) -> (f32, u8) {
-        let diameter = self.chain.bounds().expect("a model with bounds").diameter();
+        let diameter = self.chain.bounds().expect("a model with bounds").rest_diameter;
         (diameter, self.chain.ideal(diameter * px_per_m))
     }
 }

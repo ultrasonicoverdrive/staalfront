@@ -423,8 +423,8 @@ pub fn bake(source: &SkeletonSource, convert: Mat4) -> Result<BakedAnimation, St
                 return Err("a joint matrix is not finite".into());
             }
             // Normals are turned by the joint matrix itself (no inverse transpose) and back faces
-            // are culled: a joint matrix must be a rotation with a uniform scale. Which also makes
-            // its largest column length the bound `pose_bounds` needs.
+            // are culled: a joint matrix must be a rotation with a uniform scale. (`pose_bounds` needs
+            // no such rule: it carries a box through any matrix.)
             if let Some(why) = not_similarity(m) {
                 return Err(format!(
                     "joint {k} ({why}; give the bones and their clips uniform scales only)"

@@ -1126,7 +1126,7 @@ impl Instancer {
             Some(b) => ShapeGeom {
                 size: [b.max.x - b.min.x, b.max.y.max(0.01), b.max.z - b.min.z],
                 offset: [0.5 * (b.min.x + b.max.x), 0.5 * (b.min.z + b.max.z)],
-                diameter: b.diameter(),
+                diameter: b.rest_diameter,
                 scale: [1.0; 3],
             },
             None => ShapeGeom {
@@ -2488,6 +2488,7 @@ mod tests {
         let bounds = ModelBounds {
             min: Vec3::splat(-1.0),
             max: Vec3::splat(1.0),
+            rest_diameter: 12.0_f32.sqrt(),
             reach: 2.0,
         };
         // Shape 0: two parts over one mesh at both levels. Shape 1: a plain

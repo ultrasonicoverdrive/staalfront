@@ -47,8 +47,8 @@
     // that long (one pixel at the start zoom); the barrel climbs after it.
     fire: (ms: 400, keys: [
         (at: 0, pose: (rifle: (-12, 0, 0))),
-        (at: 66, ease: Out, pose: (pelvis: (-16, -8, 0), chest_turn: (0, -10, 15), head_turn: (0, 0, 60), rifle: (-20, 0, 0))),
-        (at: 166, ease: Out, pose: (pelvis: (-34, -26, 0), chest_turn: (0, -70, 110), head_turn: (0, 0, 80), rifle: (-35, 0, 0), rifle_aim: (0, 30, 0))),
+        (at: 100, ease: Out, pose: (pelvis: (-16, -8, 0), chest_turn: (0, -10, 15), head_turn: (0, 0, 60), rifle: (-20, 0, 0))),
+        (at: 180, ease: Out, pose: (pelvis: (-34, -26, 0), chest_turn: (0, -70, 110), head_turn: (0, 0, 80), rifle: (-35, 0, 0), rifle_aim: (0, 30, 0))),
         (at: 400, pose: ()),
     ]),
     // Hit: thrown back, the knees give, forward onto the ground, face down beside the rifle. He ends over his own origin and

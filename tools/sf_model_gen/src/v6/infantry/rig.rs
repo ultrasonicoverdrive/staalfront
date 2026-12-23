@@ -5,12 +5,12 @@
 //! most two bones: all corners of a ring share the weights of the ring's centre, found along the chain of bones the part
 //! bends over.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 
 use super::{Config, Part, V, dot, path, ring_corners, unit};
-use crate::kit::{Lod, P};
+use crate::kit::{Lod, Mesh, P};
 use crate::paint::out::Influence;
 
 /// The bones the clips move ([`super::clips`]), in the order of the file: a skeleton is these, neither more nor less.
@@ -223,18 +223,44 @@ pub fn influence(c: &Config, part: &Part, centre: P) -> Influence {
 }
 
 /// The influence of every corner of a part at a level, by where the corner is. Empty where the level leaves it out.
-pub fn corners(c: &Config, part: &Part, lod: Lod) -> BTreeMap<P, Influence> {
+///
+/// # Errors
+/// Two rings with a corner in one place: a corner is found by its place, so one of them would get the weights of the
+/// other.
+pub fn corners(c: &Config, part: &Part, lod: Lod) -> Result<BTreeMap<P, Influence>, String> {
     let rings = ring_corners(c, part, lod);
+    let mut of = BTreeMap::new();
     if rings.is_empty() {
-        return BTreeMap::new();
+        return Ok(of);
     }
-    let path = path(c, part, lod.0).expect("checked when the file loads");
-    rings
+    let path = path(c, part, lod.0)?;
+    for (i, (ring, centre)) in rings.iter().zip(&path.centre).enumerate() {
+        let w = influence(c, part, *centre);
+        let own: BTreeSet<P> = ring.iter().copied().collect();
+        for at in own {
+            if of.insert(at, w).is_some() {
+                return Err(format!(
+                    "rings: kept ring {i} has a corner on one of a ring before it, {at:?}, at level {}",
+                    lod.0
+                ));
+            }
+        }
+    }
+    Ok(of)
+}
+
+/// The influence of the three corners of every triangle of a part's mesh, from those of its rings ([`corners`]).
+///
+/// # Errors
+/// A corner that is on no ring.
+pub fn hang(of: &BTreeMap<P, Influence>, mesh: &Mesh) -> Result<Vec<[Influence; 3]>, String> {
+    let one = |at: &P| {
+        of.get(at)
+            .copied()
+            .ok_or_else(|| format!("the corner {at:?} is on no ring, so it hangs on no bone"))
+    };
+    mesh.tris
         .iter()
-        .zip(&path.centre)
-        .flat_map(|(ring, centre)| {
-            let w = influence(c, part, *centre);
-            ring.iter().map(move |p| (*p, w))
-        })
+        .map(|t| Ok([one(&t.v[0])?, one(&t.v[1])?, one(&t.v[2])?]))
         .collect()
 }
