@@ -236,7 +236,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let coverage = textureSample(tex, samp, in.uv);
     let colour = textureSample(tex_colour, samp, in.uv);
     let layer = select(0u, in.index, in.mode == 3u);
-    let picture = textureSample(pictures, samp_mip, in.uv, layer);
+    // Half a mip level finer than the size asks for: a tile shows a picture at a little under half its
+    // size, and the even mix of two mips is softer there than an exact filter (docs/rules/hud.md).
+    let picture = textureSampleBias(pictures, samp_mip, in.uv, layer, -0.5);
     if (in.mode == 2u) {
         var c = box_colour(boxes[in.index], in.clip.xy);
         if (screen.srgb_target > 0.5) {

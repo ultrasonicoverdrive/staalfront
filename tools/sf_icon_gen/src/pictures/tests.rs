@@ -75,14 +75,14 @@ fn the_model_is_centred_and_fills_the_picture() {
     let p = finish(&drawn(), &r, 60, 44, 100).unwrap();
     let (x0, _, x1, _) = alpha_box(60, 44, &p.color).unwrap();
     // The box is 4:3, the picture 60:44 wider: the width is the limit... after the shadow room the
-    // height is (44 * 86 % - 2) = 35, so the box is 46 x 35 with its rim, centred.
+    // height is (44 * 92 % - 2) = 38, so the box is 50 x 38, 52 wide with its rim, centred.
     assert_eq!(
         (x0 + x1) as i32 - 60,
         0,
         "centred left to right: {x0}..{x1}"
     );
     let w = x1 - x0;
-    assert!((44..=50).contains(&w), "width {w}");
+    assert!((50..=53).contains(&w), "width {w}");
 }
 
 /// The team mask: opaque where the white-team and black-team drawings differ (the left half of the
@@ -189,7 +189,7 @@ fn a_fine_pattern_filters_to_its_mean() {
 /// test until it is looked at. If the change alters what is drawn, bump `version` in `recipe.ron`
 /// (every picture goes stale) and run `cargo run -p sf_icon_gen -- --pictures`; either way pin the new
 /// `(version, hash)` here. The hash is FNV-1a of the file with `\n` line ends.
-const SOURCE_PIN: (u32, &str) = (2, "43d437d6ec627d57");
+const SOURCE_PIN: (u32, &str) = (3, "fb7f967d620fee54");
 
 #[test]
 fn the_generator_source_matches_the_recipe_version() {

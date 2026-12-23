@@ -186,7 +186,7 @@ fn the_shipped_look_is_pinned() {
             row_at_px: 43,
             row_px: 17,
             text_px: 14,
-            queue_gap_px: 4,
+            queue_gap_px: 3,
             front_px: (72, 57),
             next_px: (44, 38),
             next_gap_px: 4,
@@ -216,7 +216,7 @@ fn the_shipped_look_is_pinned() {
             price_px: 14,
             count_px: 14,
             percent_px: 18,
-            percent_at_px: 14,
+            percent_at_px: 17,
             why_px: 12,
         }
     );
@@ -233,14 +233,14 @@ fn the_shipped_look_is_pinned() {
             text_px: 16,
             label_px: 13,
             gap_px: 12,
-            power_px: (100, 8),
+            power_px: (94, 8),
             power_segments: 10,
         }
     );
     let of = |c: Cluster| (c.width_px, c.line_px, c.text_px);
     assert_eq!(
         (of(c.mission), of(c.notice)),
-        ((240, 20, 16), (480, 24, 16))
+        ((300, 20, 16), (480, 24, 16))
     );
 }
 

@@ -1,4 +1,4 @@
-//! How money is shown (WP7.4), in `assets/config/money_look.ron`: the readout panel of the HUD and
+//! How money is shown (WP7.4), in `assets/config/money_look.ron`: the words of the credits and
 //! the colours of the progress bar of a structure that waits for money. Presentation only; the
 //! money itself is the simulation's (`docs/rules/economy.md`, "Money").
 //!
@@ -6,7 +6,7 @@
 //! use sf_data::money_look::MoneyLook;
 //!
 //! let look = MoneyLook::embedded();
-//! assert!(look.panel.height_px > 0);
+//! assert!(!look.label.is_empty());
 //! ```
 
 use serde::Deserialize;
