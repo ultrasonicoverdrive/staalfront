@@ -211,8 +211,9 @@ pub struct LoadedPart {
     /// Transform from this part's frame to its parent's (or the unit's).
     pub rest: Mat4,
     pub joint: Joint,
-    /// All mesh nodes of the part merged, in the part's frame.
-    pub mesh: MeshData,
+    /// All mesh nodes of the part merged, in the part's frame. Shared: a clone of the model, its
+    /// [`ModelSet`] and the instancer's set hold the same mesh (WP0.114e); `Arc::make_mut` to change one.
+    pub mesh: Arc<MeshData>,
 }
 
 /// Node names that mark an anchor: a point of the model that is not drawn but that the game needs
@@ -272,11 +273,12 @@ impl LoadedModel {
             for part in &mut level.parts {
                 part.rest.w_axis =
                     (part.rest.w_axis.truncate() * factor).extend(part.rest.w_axis.w);
-                for v in &mut part.mesh.vertices {
+                let mesh = Arc::make_mut(&mut part.mesh);
+                for v in &mut mesh.vertices {
                     v.position = v.position.map(|c| c * factor);
                 }
-                if part.mesh.animation.is_some() {
-                    part.mesh.animation = scaled_anim.clone();
+                if mesh.animation.is_some() {
+                    mesh.animation = scaled_anim.clone();
                 }
             }
             for anchor in &mut level.anchors {
@@ -390,10 +392,74 @@ fn is_joint_name(name: &str) -> bool {
 /// is a bare file name ending in `.png` ([`sibling_image_name`]) is read from the glb's own folder, so the five state
 /// files of a structure ship their shared image once.
 pub fn load_glb_file(path: &Path, axes: &AxisConvention) -> Result<LoadedModel, GlbError> {
+    load_glb_file_with(path, axes, &mut |png| read_sibling_image(png).map(Arc::new))
+}
+
+/// Where a sibling PNG's texture comes from, by the path of the file: read from disk
+/// ([`read_sibling_image`]) or from the cache of decoded images ([`cache`]).
+type ImageSource<'a> = dyn FnMut(&Path) -> Result<Arc<BaseTexture>, GlbError> + 'a;
+
+/// Read and decode a PNG that lies beside a glb, uncached.
+fn read_sibling_image(path: &Path) -> Result<BaseTexture, GlbError> {
+    let bytes =
+        std::fs::read(path).map_err(|e| GlbError::Io(format!("{}: {e}", path.display())))?;
+    let texture = BaseTexture::decode(&bytes, Some("image/png"))
+        .map_err(|e| GlbError::Unsupported(e.to_string()));
+    DECODES.with(|c| {
+        let s = c.get();
+        c.set(DecodeStats {
+            images: s.images + 1,
+            ..s
+        });
+    });
+    texture
+}
+
+/// [`load_glb_file`] with the source of the sibling images given.
+fn load_glb_file_with(
+    path: &Path,
+    axes: &AxisConvention,
+    images: &mut ImageSource<'_>,
+) -> Result<LoadedModel, GlbError> {
+    let began = std::time::Instant::now();
     let bytes =
         std::fs::read(path).map_err(|e| GlbError::Io(format!("{}: {e}", path.display())))?;
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    load_glb_in(&bytes, axes, Some(dir))
+    let loaded = load_glb_with(&bytes, axes, Some(dir), images);
+    note_decode(began.elapsed());
+    loaded
+}
+
+/// What the calling thread has spent reading and decoding `.glb` files so far ([`decode_stats`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DecodeStats {
+    /// Files read and decoded by [`load_glb_file`] on this thread; one that was read and then failed to decode counts too.
+    pub files: u64,
+    /// Sibling PNGs read and decoded on this thread; one that was read and then failed to decode counts too.
+    pub images: u64,
+    /// Microseconds the files took, their sibling PNGs included.
+    pub micros: u64,
+}
+
+thread_local! {
+    static DECODES: std::cell::Cell<DecodeStats> = const { std::cell::Cell::new(DecodeStats { files: 0, images: 0, micros: 0 }) };
+}
+
+fn note_decode(took: std::time::Duration) {
+    DECODES.with(|c| {
+        let s = c.get();
+        c.set(DecodeStats {
+            files: s.files + 1,
+            micros: s.micros + u64::try_from(took.as_micros()).unwrap_or(u64::MAX),
+            ..s
+        });
+    });
+}
+
+/// The decode work of the calling thread so far. A counter of this thread, not of the process, so a
+/// test that asks "did this build decode anything" is not disturbed by the tests beside it (WP0.114e).
+pub fn decode_stats() -> DecodeStats {
+    DECODES.with(std::cell::Cell::get)
 }
 
 /// Load a model from the bytes of a `.glb` file. Every image must be embedded: an image URI is refused (bytes have
@@ -432,6 +498,18 @@ pub fn load_glb_in(
     bytes: &[u8],
     axes: &AxisConvention,
     dir: Option<&Path>,
+) -> Result<LoadedModel, GlbError> {
+    load_glb_with(bytes, axes, dir, &mut |png| {
+        read_sibling_image(png).map(Arc::new)
+    })
+}
+
+/// [`load_glb_in`] with the source of the sibling images given.
+fn load_glb_with(
+    bytes: &[u8],
+    axes: &AxisConvention,
+    dir: Option<&Path>,
+    siblings: &mut ImageSource<'_>,
 ) -> Result<LoadedModel, GlbError> {
     let convert = axes.matrix().ok_or_else(|| {
         GlbError::Invalid("axis convention: front and up must be perpendicular, scale > 0".into())
@@ -486,7 +564,7 @@ pub fn load_glb_in(
         }
     }
     let blob = gltf.blob.as_deref();
-    let images = decode_images(doc, blob, dir)?;
+    let images = decode_images(doc, blob, dir, siblings)?;
     let details = decode_details(doc, blob)?;
     let baked = match doc.skins().next() {
         Some(skin) => Some(Arc::new(read_skeleton(doc, &skin, blob, convert)?)),
@@ -581,7 +659,7 @@ pub fn load_glb_in(
         let mut level = level.convert(convert);
         for part in &mut level.parts {
             if !part.mesh.skin.is_empty() {
-                part.mesh.animation = baked.clone();
+                Arc::make_mut(&mut part.mesh).animation = baked.clone();
             }
         }
         levels.push(level);
@@ -600,6 +678,7 @@ fn decode_images(
     doc: &gltf::Document,
     blob: Option<&[u8]>,
     dir: Option<&Path>,
+    siblings: &mut ImageSource<'_>,
 ) -> Result<Vec<Option<Arc<BaseTexture>>>, GlbError> {
     let used: std::collections::BTreeSet<usize> = doc
         .materials()
@@ -633,6 +712,8 @@ fn decode_images(
                         ))
                     })?;
                 BaseTexture::decode(bytes, Some(mime_type))
+                    .map(Arc::new)
+                    .map_err(|e| GlbError::Unsupported(format!("image {i}: {e}")))?
             }
             gltf::image::Source::Uri { uri, .. } => {
                 let Some(dir) = dir else {
@@ -643,14 +724,14 @@ fn decode_images(
                     )));
                 };
                 let name = sibling_image_name(uri)?;
-                let path = dir.join(name);
-                let bytes = std::fs::read(&path)
-                    .map_err(|e| GlbError::Io(format!("image {i}: {}: {e}", path.display())))?;
-                BaseTexture::decode(&bytes, Some("image/png"))
+                siblings(&dir.join(name)).map_err(|e| match e {
+                    GlbError::Io(e) => GlbError::Io(format!("image {i}: {e}")),
+                    GlbError::Unsupported(e) => GlbError::Unsupported(format!("image {i}: {e}")),
+                    other => other,
+                })?
             }
-        }
-        .map_err(|e| GlbError::Unsupported(format!("image {i}: {e}")))?;
-        out.push(Some(Arc::new(texture)));
+        };
+        out.push(Some(texture));
     }
     Ok(out)
 }
@@ -1022,7 +1103,7 @@ impl Level {
             parent,
             rest,
             joint,
-            mesh: MeshData::default(),
+            mesh: Arc::default(),
         });
         Ok(self.parts.len() - 1)
     }
@@ -1065,7 +1146,7 @@ impl Level {
                         parent: None,
                         rest: Mat4::IDENTITY,
                         joint: Joint::Fixed,
-                        mesh: MeshData::default(),
+                        mesh: Arc::default(),
                     });
                     self.skin_part = Some(self.parts.len() - 1);
                     self.parts.len() - 1
@@ -1109,7 +1190,7 @@ impl Level {
                         parent: None,
                         rest: Mat4::IDENTITY,
                         joint: Joint::Fixed,
-                        mesh: MeshData::default(),
+                        mesh: Arc::default(),
                     });
                     self.parts.len() - 1
                 }
@@ -1361,7 +1442,7 @@ impl Level {
                      (alphaMode MASK) mesh; the running gear is rigid and opaque"
                 )));
             }
-            let out = &mut self.parts[at].mesh;
+            let out = Arc::make_mut(&mut self.parts[at].mesh);
             // One base-colour texture per part (it is one mesh, one bind group). A part that has
             // one may also hold `team` primitives (the shader never textures team colour), but no
             // other untextured material: that would sample the texture at whatever UV it got.
@@ -1511,14 +1592,15 @@ impl Level {
                 .map(|mut p| {
                     p.rest = s * p.rest * s_inv;
                     // Gear data follows the metres of the file (the rotation was checked to be none).
-                    if !p.mesh.gear.is_empty()
+                    let mesh = Arc::make_mut(&mut p.mesh);
+                    if !mesh.gear.is_empty()
                         && let Some(frame) = GearFrame::of(&s)
                     {
-                        for g in &mut p.mesh.gear {
+                        for g in &mut mesh.gear {
                             *g = frame.map(g);
                         }
                     }
-                    for v in &mut p.mesh.vertices {
+                    for v in &mut mesh.vertices {
                         v.position = s.transform_point3(Vec3::from(v.position)).to_array();
                         v.normal = (rot * Vec3::from(v.normal)).to_array();
                     }
@@ -2447,11 +2529,11 @@ pub fn load_pack(config: &str, name: &str, assets: &Path) -> Result<LoadedPack, 
     let mut models = Vec::new();
     for m in &spec.models {
         let path = dir.join(&m.file);
-        let model = load_glb_file(&path, &spec.axes).map_err(|e| match e {
+        let model = load_glb_file_cached(&path, &spec.axes).map_err(|e| match e {
             GlbError::Io(e) => GlbError::Io(e),
             other => GlbError::Invalid(format!("{}: {other}", path.display())),
         })?;
-        models.push(model);
+        models.push((*model).clone());
     }
     let set = model_set(&models, &spec.lod_px)
         .map_err(|e| GlbError::Invalid(format!("pack {name}: {e}")))?;
@@ -2481,8 +2563,25 @@ pub fn load_pack_model(
     assets: &Path,
     fit: Option<(f32, f32)>,
 ) -> Result<LoadedPack, GlbError> {
-    let file: PackFile =
-        ron::from_str(config).map_err(|e| GlbError::Invalid(format!("models.ron: {e}")))?;
+    load_pack_model_in(&parse_pack_file(config)?, path, icon, assets, fit)
+}
+
+/// `models.ron` read once, for a caller that loads many models ([`load_pack_model_in`]).
+///
+/// # Errors
+/// [`GlbError::Invalid`] when the text is not a pack file.
+pub fn parse_pack_file(config: &str) -> Result<PackFile, GlbError> {
+    ron::from_str(config).map_err(|e| GlbError::Invalid(format!("models.ron: {e}")))
+}
+
+/// [`load_pack_model`] with `models.ron` already parsed ([`parse_pack_file`]).
+pub fn load_pack_model_in(
+    file: &PackFile,
+    path: &str,
+    icon: crate::icons::IconId,
+    assets: &Path,
+    fit: Option<(f32, f32)>,
+) -> Result<LoadedPack, GlbError> {
     let (name, spec) = file
         .packs
         .iter()
@@ -2496,7 +2595,7 @@ pub fn load_pack_model(
             ))
         })?;
     let file = assets.join(path);
-    let model = load_glb_file(&file, &spec.axes).map_err(|e| match e {
+    let model = load_glb_file_cached(&file, &spec.axes).map_err(|e| match e {
         GlbError::Io(e) => GlbError::Io(e),
         other => GlbError::Invalid(format!("{}: {other}", file.display())),
     })?;
@@ -2507,10 +2606,10 @@ pub fn load_pack_model(
             if have_x > 0.0 && have_z > 0.0 && x > 0.0 && z > 0.0 {
                 model.scaled((x / have_x).min(z / have_z).clamp(0.25, 4.0))
             } else {
-                model
+                (*model).clone()
             }
         }
-        None => model,
+        None => (*model).clone(),
     };
     let set = model_set(std::slice::from_ref(&model), &spec.lod_px)
         .map_err(|e| GlbError::Invalid(format!("pack {name}: {e}")))?;
@@ -2520,6 +2619,9 @@ pub fn load_pack_model(
         set,
     })
 }
+
+mod cache;
+pub use cache::{CacheStats, cache_stats, load_glb_file_cached};
 
 #[cfg(test)]
 mod anchor_tests;

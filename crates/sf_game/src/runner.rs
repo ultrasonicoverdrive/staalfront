@@ -443,7 +443,7 @@ pub struct Runner {
     tab_follow: crate::sidebar::TabFollow,
     /// How many refused builds the console has been told about.
     rejected_seen: u64,
-    /// The last refused build in words, and when, for the line under the top bar.
+    /// The last refused build in words, and when, for the line in the notice strip.
     refusal: Option<(String, Instant)>,
     /// The operating system's cursor is hidden right now (only ever while
     /// the software cursor is drawn).
@@ -585,8 +585,23 @@ fn follow_light(
     true
 }
 
+/// Startup laps (WP0.114e): with `SF_LAPS` set, one stderr line `lap <what> <ms>` for a step of making a
+/// runner. Reads the clock, never the sim; off by default.
+fn lap(what: &str, since: Instant) {
+    if std::env::var_os("SF_LAPS").is_some() {
+        eprintln!("lap {what} {:.1} ms", since.elapsed().as_secs_f64() * 1e3);
+    }
+}
+
 /// The map of the options: a directory, or a generated square of cells.
 pub fn make_map(options: &Options) -> Result<Map, String> {
+    let began = Instant::now();
+    let map = make_map_inner(options);
+    lap("make_map", began);
+    map
+}
+
+fn make_map_inner(options: &Options) -> Result<Map, String> {
     // A match brings its own map (WP7.6): the file names it.
     if let Some(named) = &options.match_file {
         if options.map_dir.is_some() {
@@ -659,9 +674,14 @@ impl Runner {
         // WP2.1: the map's terrain types go to the sim (open ground if it has
         // no terrain layer; a layer the sim refuses stops the start); nothing
         // is drawn from them yet (WP2.2 to WP2.4).
+        let began = Instant::now();
         let world = crate::playfield::make_world(config, &map)?;
+        lap("make_world", began);
         let style = placeholder_style(Style::embedded());
+        let began = Instant::now();
         let icons = load_icons();
+        lap("load_icons", began);
+        let began = Instant::now();
         let start = match options.scene {
             // The crowd with an armed skirmish (`--fight`, the combat benchmark of M0c) or the plain crowd.
             Scene::Crowd if options.fight => {
@@ -671,6 +691,7 @@ impl Runner {
             Scene::Sandbox => sandbox_scene(world, &options, &style, &icons, cells),
             Scene::Match => match_scene(world, &options, &style, &icons, cells)?,
         };
+        lap("scene (defs and roster inside)", began);
         let SceneStart {
             world,
             looks,
@@ -709,6 +730,7 @@ impl Runner {
             feed,
             ..scene_sim_config(&sim_config, &options)
         };
+        let began = Instant::now();
         let (sim, host) = match restored {
             Some(r) => (
                 SimHandle::spawn_restored(world, scene_config, ais, r.log),
@@ -717,6 +739,8 @@ impl Runner {
             None => (SimHandle::spawn_with_ais(world, scene_config, ais), None),
         };
         let sim = sim.map_err(|e| format!("cannot start the simulation thread: {e}"))?;
+        lap("sim thread", began);
+        let began = Instant::now();
         let snap = sim.latest();
         let snap_over = snap.match_result().is_some();
         // `--anim-trial`: the walk of the trial model is planted at the stride speed of its own file.
@@ -956,6 +980,7 @@ impl Runner {
         };
         // A loaded game's announcer has no settle window (WP13.1e-3); `on_start` makes it again the same way.
         runner.reset_announcer();
+        lap("rest of build (after sim thread)", began);
         Ok(runner)
     }
 
@@ -2117,7 +2142,7 @@ impl Runner {
     /// Building (WP6.2, [`crate::build_mode`]): B chooses the next structure, the select
     /// button places the chosen one on the ghost's cell, the order button puts it away; and
     /// the sim thread is told which place the ghost is on, so that its answer comes back in the
-    /// snapshot. The refusals of the simulation are said on the console and in the top bar.
+    /// snapshot. The refusals of the simulation are said on the console and in the notice strip.
     fn handle_build(&mut self, keys: &Keys, now: Instant) {
         let actions = keys.actions();
         let ui_busy = self.hud.pointer_over_ui() || self.debug.pointer_over_panel();
@@ -2163,7 +2188,7 @@ impl Runner {
                 let at = self.now_ms();
                 self.announcer.raise_live(a, at);
             }
-            // Only the local player's own refusals go to its top bar.
+            // Only the local player's own refusals go to its notice strip.
             for r in last[last.len() - new..]
                 .iter()
                 .filter(|r| r.player == commands::LOCAL_PLAYER)
@@ -2319,7 +2344,7 @@ impl Runner {
         })
     }
 
-    /// The second line of the top bar: the chosen structure and the verdict of the ghost, or the
+    /// The build line of the notice strip: the chosen structure and the verdict of the ghost, or the
     /// last refusal for a few seconds.
     fn build_line(&self, now: Instant) -> Option<String> {
         if let Some(mode) = self.tool {
@@ -4783,10 +4808,13 @@ fn crowd_scene(
 
 /// The unit definitions of `assets/config`, or the ones compiled in when they do not load.
 fn load_defs(assets: &std::path::Path) -> UnitDefs {
-    UnitDefs::load(&assets.join("config"), assets).unwrap_or_else(|e| {
+    let began = Instant::now();
+    let defs = UnitDefs::load(&assets.join("config"), assets).unwrap_or_else(|e| {
         eprintln!("sf_game: {e}; using the unit definitions compiled in");
         UnitDefs::embedded()
-    })
+    });
+    lap("load_defs", began);
+    defs
 }
 
 /// The roster of the unit definitions, the roles drawn with their glTF models unless `--models none`. What
@@ -4798,6 +4826,8 @@ fn load_roster(
     icons: &IconAtlas,
     assets: &std::path::Path,
 ) -> Roster {
+    let began = Instant::now();
+    let decoded = sf_render::glb::decode_stats();
     let models_ron =
         std::fs::read_to_string(assets.join(roster::MODELS_FILE)).unwrap_or_else(|e| {
             eprintln!(
@@ -4839,6 +4869,24 @@ fn load_roster(
         });
     for warning in &roster.warnings {
         eprintln!("sf_game: {warning}");
+    }
+    lap("Roster::build", began);
+    if std::env::var_os("SF_LAPS").is_some() {
+        let now = sf_render::glb::decode_stats();
+        eprintln!(
+            "lap   of which glb decode: {} files, {} sibling PNGs, {:.1} ms (this thread, since it began)",
+            now.files - decoded.files,
+            now.images - decoded.images,
+            (now.micros - decoded.micros) as f64 / 1e3
+        );
+        let held = sf_render::glb::cache_stats();
+        eprintln!(
+            "lap   model cache holds {} files, {} sibling PNGs, {:.1} MiB of meshes, {:.1} MiB of textures",
+            held.models,
+            held.images,
+            held.mesh_bytes as f64 / 1048576.0,
+            held.texture_bytes as f64 / 1048576.0
+        );
     }
     roster
 }

@@ -5615,9 +5615,9 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   hold 7 / 4. The game does not read the config at run time in a `--shots` run (the watcher is off there and the release build has none),
   so each look try was a rebuild of the dev `sf_game` (19 s), not a file swap.
 * **Moved.** The sf_data colour pin, `FAR_GROUND_BODY_DE` (day, overcast), the `haze_256.png` golden (the old colour on the old golden: 0 of
-  65536 pixels differ; the new colour on the new one: 0, and 0 of 65536 with max channel 2 on the hardware adapter), and the measure of `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`:
-  it counted pixels that change by over 24 levels, which a dark haze colour no longer reaches (3632 of 11700 against 8901 before); it counts any
-  change now (11679 of 11700; with the structure drawn clear, the mutation `slot.hazed = 0`, 2326), still asserted over 0.65. The haze,
+  65536 pixels differ; the new colour on the new one: 0, and 0 of 65536 with max channel 2 on the hardware adapter), and `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`:
+  it asks whether the haze reaches the structure, so it has a pale haze colour of its own now and no longer the shipped
+  one; its measure (over 24 levels) and its bound (0.65) are as they were. The haze,
   bloom, tufts and gizmo GPU tests of sf_render, `look_reload` and the other two `damage_screenshot` tests passed unchanged.
 * **Gaps.** The discs are not gone; the fog of war was lifted for the pictures by a scratch copy of the unit definitions; the pictures
   were taken on a GPU adapter, not the software one; no number was measured on the unhazed units' contrast in play beyond the limits.
@@ -5634,3 +5634,50 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.
 
 * **WP11.11j4a ore ground (23-12-2026, presentation only; `sf_sim`, save and checksum untouched).** The ore field was bright orange with big glowing blobs and a hard edge (read as lava). Now: mid-brown earth, patches of dim blue-grey stone with a few bright points (`Flecks` got `bright`, `bright_percent`, `cluster`, `cluster_period`; the share is an exact quantile), the ore band of `terrain_weights.ron` reaches 255 so the field fades into cracked earth. Rules, numbers and the two rule changes (ore minimap "warm" to "cool grey", bridge spread rule): `docs/rules/terrain.md` "Ore ground". Gap: the ground cannot be dark and the minimap not truly blue (unit readability limits and the minimap rules); crystals (j4b) not done; photo ore tiles not regenerated.
+### WP0.114f note: shorter CI jobs, part 1 (`wp/0.114f-ci-job-times`)
+
+* **What.** `ci.yml`, `scripts/` and docs only; no Rust. (1) `render` and `model-gen` have a dependency cache family of
+  their own (`cache: render`, `cache: model-gen`; `model-gen-structures` restores the second). (2) `headless-save` is
+  `save-economy` and `save-game`. (3) The three release steps of sf_math, sf_data and sf_sim are in the job `headless`
+  (both systems, every PR). (4) The sf_game `gpu` program is the group `game-gpu`; `game-tests` names its other
+  programs. (5) `pins` is cut by name: `model-gen-structures` (`-- structures_`) and `model-gen` (`-- --skip structures_`).
+  Every step with a name filter ends in `| bash scripts/ci-min-tests.sh N`, which fails when fewer than N tests passed.
+* **Cause of the dependency rebuild (measured, `cargo tree -e features -f '{p}[{f}]' --target x86_64-unknown-linux-gnu`
+  for each command).** `-p sf_render` and `-p sf_model_gen` unify features differently from the `rest` command that saves
+  the `workspace` cache: `num-traits` (`libm` against `i128,libm,std`) and `egui` (`default_fonts` against
+  `bytemuck,default_fonts`) in both, and `ahash`, `bitflags`, `bytemuck`, `memchr` in `-p sf_render` only. Features are
+  part of every crate's hash, so everything above them (naga, wgpu-*, egui, vello_cpu) was built again on every run
+  although the cache matched. The crates the logs of PR #298 list under `Compiling` in the `render` and `model-gen` jobs
+  are exactly these and the ones above them; the other eight jobs compiled no crate outside the workspace. On Windows
+  the two commands agree with each other (so one family would do there) and differ from `rest` in `egui`, `num-traits`
+  and the `windows` crates.
+* **Not proven yet.** The gain of step 1 (no dependency rebuild in `render` and `model-gen`) only shows on the first run of
+  `main` after the merge, because a PR saves no cache; the PR run had no cache for the two new families and built every
+  dependency (180 crates outside the workspace). Windows runs on `main` only, except the three release steps, which ran
+  on Windows in the PR (1400 tests passed there as on Linux).
+* **Proof of the same tests.** `ci_times.py --counts` on the Linux job logs of run 51233317218 and of the PR run: the same
+  passed and ignored per program (one more `sf_data` lib test, from `main` merged in). `ci_times.py` counted one program
+  too few after a program whose output came before cargo's `Running` line; fixed with a test, so the comparison is exact.
+
+### WP0.114e note: the models decoded once per program (`wp/0.114e-runner-model-cache`)
+
+* **What.** `sf_render::glb::load_glb_file_cached` keeps every decoded `.glb` (CPU data, `Arc<LoadedModel>`) for the life
+  of the process; `load_pack` and `load_pack_model` use it, so a second roster, a restart, a load, a new match or a replay
+  decodes no model file again (rule: `docs/architecture.md` section 15). `SF_LAPS=1` prints the startup laps of a runner
+  (make_map, make_world, icons, defs, roster with its decode share, the cache's size, sim thread, the rest). Besides the
+  plan: `ModelSet::concat_all` joins the roster's model sets in one pass (the fold of `concat` copied every mesh again
+  at each of 211 models and was 1.8 s once the decoding was gone), and `models.ron` is parsed once per roster build.
+* **Where the plan and the code differ.** The plan puts the key's file stamps in the cache entry for the glb and "every
+  image it names"; the code records the sibling PNGs the decode actually read. Icons (step 3) and the generated map
+  (step 4) are left out: icons 25 to 40 ms of a 5.7 s start (0.5 %); the generated map 0.7 s in 54 of 330 runners (about
+  2 % of the starts, 11 % of a sandbox start before the change).
+* **Gaps.** A file rewritten with the same length inside the clock resolution of the file system is not seen. The cache is
+  never emptied: it holds 70.6 MiB of meshes and 208.5 MiB of decoded textures after the shipped roster (measured with
+  `SF_LAPS=1`). The numbers of one runner start and of the group are in the PR body.
+* **Fix round before the review.** (1) A PNG was stamped after its decode, so one rewritten in between kept its old pixels
+  for the life of the program; every file is now stamped before it is read. (2) The sibling PNGs have cache entries of
+  their own: 33 of the 210 models name one of 7 PNGs (2048 x 2048), which are decoded once each. Textures 624.5 to
+  208.5 MiB, the first `Roster::build` 3.4 to 1.3 s. (3) Meshes sit behind an `Arc`, so a roster, its model set and the
+  instancer share them; a roster copies only the models it scales to a footprint (50.7 MiB of 70.7). A later
+  `Roster::build` 0.19 to 0.06 s. (4) The 211th decode was `neutral_rubble_2x3.glb`, drawn under two footprints
+  (2x3 and 3x3); no file fails.

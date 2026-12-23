@@ -81,12 +81,25 @@ jobs:
   # its own packages on a cached set of dependencies.
   #
   # Every test program runs in exactly one group per system; `scripts/check_ci_groups.py` (lint)
-  # fails when one runs in none or in two. A new crate lands in `rest` by itself, a new sf_game
-  # test target in `game-tests`, a new sf_headless one in `headless-rest`. The two halves of the
+  # fails when one runs in none or in two. A new crate lands in `rest` by itself, a new sf_headless
+  # test target in `headless-rest`; a new sf_game test target is named in `game-tests` (the lint says so). The two halves of the
   # sf_game lib tests are complementary: libtest's filter and `--skip` use the same substring match.
   #
   # `cache` is the family of the dependency cache; one group per family saves it (the one that
   # builds all its dependencies), so the groups do not add caches (GitHub keeps 10 GB).
+  #
+  # WP0.114f: `render` and `model-gen` have a family of their own. Cargo unifies the features of the
+  # packages one command selects, so `-p sf_render` builds ahash, bitflags, bytemuck, egui and num-traits
+  # with other features than the `rest` command does; that changes the hash of every crate above them
+  # (naga, wgpu, egui, vello_cpu) and they were compiled again on every run (76 s and 63 s on Linux)
+  # although the cache matched. `-p sf_model_gen` differs from both (egui, num-traits, and not the others),
+  # so the two cannot share a family. The cuts of the longest groups: `headless-save` is `save-economy`
+  # and `save-game`; the sf_game `gpu` program is `game-gpu`; the sf_model_gen `pins` program is cut by
+  # name, `-- structures_` and `-- --skip structures_` (same substring match, so each test runs once).
+  # A step with a name filter ends in `| bash scripts/ci-min-tests.sh N`: it fails when fewer than N tests
+  # passed (N is about half of what the step runs today), so a filter that matches nothing is red, not
+  # an empty green job. The three release steps of sf_math, sf_data and sf_sim are in the job `headless`
+  # (which builds these crates in release anyway).
   test:
     name: test (${{ matrix.os }}, ${{ matrix.group }})
     runs-on: ${{ matrix.os }}
@@ -94,17 +107,20 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest"]') }}
-        group: [rest, render, model-gen, smoke-bench, smoke-fight, game-lib-runner, game-lib-rest, game-tests, headless-save, headless-rest]
+        group: [rest, render, model-gen-structures, model-gen, smoke-bench, smoke-fight, game-lib-runner, game-lib-rest, game-gpu, game-tests, save-economy, save-game, headless-rest]
         include:
           - { group: rest, cache: workspace, save: true }
-          - { group: render, cache: workspace, save: false }
-          - { group: model-gen, cache: workspace, save: false }
+          - { group: render, cache: render, save: true }
+          - { group: model-gen-structures, cache: model-gen, save: false }
+          - { group: model-gen, cache: model-gen, save: true }
           - { group: smoke-bench, cache: workspace, save: false }
           - { group: smoke-fight, cache: workspace, save: false }
           - { group: game-lib-runner, cache: game, save: false }
           - { group: game-lib-rest, cache: game, save: false }
+          - { group: game-gpu, cache: game, save: false }
           - { group: game-tests, cache: game, save: true }
-          - { group: headless-save, cache: headless-rest, save: false }
+          - { group: save-economy, cache: headless-rest, save: false }
+          - { group: save-game, cache: headless-rest, save: false }
           - { group: headless-rest, cache: headless-rest, save: true }
     steps:
       - uses: actions/checkout@v5
@@ -134,27 +150,45 @@ jobs:
       - name: sf_render tests
         if: matrix.group == 'render'
         run: cargo test --no-fail-fast -p sf_render -- --nocapture
-      - name: sf_model_gen tests
+      # The two halves of sf_model_gen: the `structures_` modules of the `pins` program (about half of
+      # its time), and everything else. The same substring match, so every test runs in one of them.
+      - name: sf_model_gen tests, the structures_ modules
+        if: matrix.group == 'model-gen-structures'
+        shell: bash
+        run: cargo test --no-fail-fast -p sf_model_gen -- --nocapture structures_ | bash scripts/ci-min-tests.sh 50
+      - name: sf_model_gen tests, all but the structures_ modules
         if: matrix.group == 'model-gen'
-        run: cargo test --no-fail-fast -p sf_model_gen -- --nocapture
+        shell: bash
+        run: cargo test --no-fail-fast -p sf_model_gen -- --nocapture --skip structures_ | bash scripts/ci-min-tests.sh 100
       - name: sf_game lib tests of the runner
         if: matrix.group == 'game-lib-runner'
+        shell: bash
         run: |
-          cargo test --no-fail-fast -p sf_game --lib -- --nocapture runner::
+          cargo test --no-fail-fast -p sf_game --lib -- --nocapture runner:: | bash scripts/ci-min-tests.sh 80
       - name: sf_game lib tests, all but the runner
         if: matrix.group == 'game-lib-rest'
+        shell: bash
         run: |
-          cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner::
-      # Not `--tests`: that would run the lib tests a second time.
+          cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | bash scripts/ci-min-tests.sh 400
+      # The `gpu` program has a group of its own (half the test time of the old `game-tests`).
+      - name: sf_game gpu test program
+        if: matrix.group == 'game-gpu'
+        run: cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture
+      # Not `--tests`: that would run the lib tests a second time. Not `--test '*'`: that would run `gpu`
+      # a second time. So every other program is named; a new one is refused by check_ci_groups.py
+      # until it is added here (or to another group).
       - name: sf_game test programs
         if: matrix.group == 'game-tests'
-        run: cargo test --no-fail-fast -p sf_game --bins --examples --test '*' -- --nocapture
+        run: cargo test --no-fail-fast -p sf_game --bins --examples --test logic --test anim_bench --test announcements --test effects_screenshot --test fog_screenshot --test fx_events --test harvest_minimap_cost --test props_view --test replay_exact --test save_sim_thread --test sidebar_cost --test sim_thread -- --nocapture
       - name: sf_game doc tests
         if: ${{ !cancelled() && matrix.group == 'game-tests' }}
         run: cargo test --no-fail-fast -p sf_game --doc -- --nocapture
-      - name: sf_headless save_economy and save_game
-        if: matrix.group == 'headless-save'
-        run: cargo test --no-fail-fast -p sf_headless --test save_economy --test save_game
+      - name: sf_headless save_economy
+        if: matrix.group == 'save-economy'
+        run: cargo test --no-fail-fast -p sf_headless --test save_economy
+      - name: sf_headless save_game
+        if: matrix.group == 'save-game'
+        run: cargo test --no-fail-fast -p sf_headless --test save_game
       # Every test target of sf_headless except the two above, found from the files, so a new
       # test file is picked up without editing this list. Only `tests/*.rs` files are found:
       # `scripts/check_ci_groups.py` fails on a `tests/<dir>/main.rs` target.
@@ -245,23 +279,6 @@ jobs:
             demo-out/
             sandbox-out/
           if-no-files-found: warn
-      # Debug builds check integer overflow, release builds do not; sf_math
-      # must give identical bits in both (golden hashes in tests/golden.rs).
-      - name: sf_math golden hashes in release mode
-        if: ${{ !cancelled() && matrix.group == 'rest' }}
-        run: cargo test --release -p sf_math
-      # sf_data: the generated maps (tests/golden.rs) hash to the same pinned
-      # values on both systems and in both profiles; the generator is fixed point.
-      - name: sf_data generated-map golden hashes in release mode
-        if: ${{ !cancelled() && matrix.group == 'rest' }}
-        run: cargo test --release -p sf_data --test golden
-      # sf_sim: the full-size determinism test (5000 wanderers, 10000 ticks) and
-      # the committed golden checksums (tests/golden.rs) run in release mode, the
-      # same values on Linux and Windows. `-p sf_sim` alone also builds sf_math
-      # without its `render` feature, so sf_sim cannot even name render_bridge.
-      - name: sf_sim determinism and golden checksums in release mode
-        if: ${{ !cancelled() && matrix.group == 'rest' }}
-        run: cargo test --release -p sf_sim
 
   # WP1.3, milestone M0: the simulation must give the same checksums on Linux
   # and Windows. Each OS runs the headless scenarios in release mode and
@@ -306,6 +323,27 @@ jobs:
           name: headless-logs-${{ matrix.os }}
           path: headless-logs/*.json
           if-no-files-found: warn
+      # WP0.114f: the three release-mode steps moved here from the job `test`, group `rest` (which they kept
+      # busy for 117 s). This job already builds sf_math, sf_data and sf_sim in release, and runs on both
+      # systems for every pull request, so these now run on Windows per pull request too. Each step runs
+      # when the one before failed, so one red step does not hide the next (as in `rest`).
+      # Debug builds check integer overflow, release builds do not; sf_math
+      # must give identical bits in both (golden hashes in tests/golden.rs).
+      - name: sf_math golden hashes in release mode
+        if: ${{ !cancelled() }}
+        run: cargo test --release -p sf_math
+      # sf_data: the generated maps (tests/golden.rs) hash to the same pinned
+      # values on both systems and in both profiles; the generator is fixed point.
+      - name: sf_data generated-map golden hashes in release mode
+        if: ${{ !cancelled() }}
+        run: cargo test --release -p sf_data --test golden
+      # sf_sim: the full-size determinism test (5000 wanderers, 10000 ticks) and
+      # the committed golden checksums (tests/golden.rs) run in release mode, the
+      # same values on Linux and Windows. `-p sf_sim` alone also builds sf_math
+      # without its `render` feature, so sf_sim cannot even name render_bridge.
+      - name: sf_sim determinism and golden checksums in release mode
+        if: ${{ !cancelled() }}
+        run: cargo test --release -p sf_sim
 
   headless-compare:
     name: headless checksums equal on Linux and Windows

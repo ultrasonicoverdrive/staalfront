@@ -51,9 +51,9 @@ pub struct RepairLook {
     pub sale_bar: BarLook,
     /// The repair sign.
     pub sign: SignLook,
-    /// The line under the top bar in repair mode.
+    /// The line in the notice strip in repair mode.
     pub hint_repair: String,
-    /// The line under the top bar in sell mode.
+    /// The line in the notice strip in sell mode.
     pub hint_sell: String,
 }
 

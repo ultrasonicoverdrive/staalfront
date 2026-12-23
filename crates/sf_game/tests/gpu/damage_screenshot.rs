@@ -496,19 +496,6 @@ impl Scene {
     }
 }
 
-/// Pixels that differ at all between the two pictures inside `rect` (WP11.11k3a: the haze test counts these, not the
-/// visibly changed ones: the day haze colour is dark now, so the 24 levels of `changed` no longer tell a hazed
-/// pixel from a clear one; a clear pixel is bit for bit the one without haze).
-fn differing(a: &Rgba8, b: &Rgba8, rect: [u32; 4]) -> usize {
-    let mut n = 0;
-    for y in rect[1]..=rect[3] {
-        for x in rect[0]..=rect[2] {
-            n += usize::from(a.pixel(x, y) != b.pixel(x, y));
-        }
-    }
-    n
-}
-
 /// Pixels that differ visibly between the two pictures inside `rect`.
 fn changed(a: &Rgba8, b: &Rgba8, rect: [u32; 4]) -> usize {
     let mut n = 0;
@@ -965,8 +952,8 @@ fn a_burning_tank_burns_smaller_than_the_burning_building_beside_it() {
 
 /// WP11.11t (improvement plan I5, the game test the engine stack's first round left): a damaged structure at the
 /// top of the screen, through the game's own path (`Instancer`, `upload_units`, the damage stage model, the
-/// effects with the instancer's anchors), is hazed like the ground round it (the haze of `haze_look.ron` with the
-/// `day` colours, the focus at the camera's distance as the game sets it), and its damage smoke still starts at its
+/// effects with the instancer's anchors), is hazed like the ground round it (the haze of `haze_look.ron` with a
+/// pale colour of the test's own, the focus at the camera's distance as the game sets it), and its damage smoke still starts at its
 /// `fx_smoke` anchor and is drawn over it.
 #[test]
 fn a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor() {
@@ -1005,12 +992,12 @@ fn a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_ancho
     }
     let tick = scene.world.tick().0;
     r.set_focus_distance(Some(cam.distance() as f32));
-    r.set_haze_light(
-        sf_data::light_look::LightLook::embedded()
-            .preset("day")
-            .unwrap()
-            .haze,
-    );
+    // A pale haze of the test's own, not the shipped day colour: what is asked here is whether the haze reaches the
+    // structure, and a dark haze changes too little to count (WP11.11k3a).
+    r.set_haze_light(sf_data::light_look::HazeColours {
+        colour: [0.30, 0.34, 0.40],
+        sun_tint: [0.38, 0.35, 0.30],
+    });
     let off = scene.shoot(&mut r, &cam, &[]);
     r.set_haze(Some(sf_data::haze_look::HazeLook::embedded()))
         .expect("the haze is taken");
@@ -1020,7 +1007,7 @@ fn a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_ancho
     save(&format!("haze_power_plant_top_on_tick{tick}.png"), &on_fx);
     let body = scene.crop(&cam, plant, 6.0);
     let area = ((body[2] - body[0] + 1) * (body[3] - body[1] + 1)) as usize;
-    let hazed = differing(&off, &on, body);
+    let hazed = changed(&off, &on, body);
     let at = scene
         .anchor_px(&cam, plant, "fx_smoke")
         .expect("the damaged model has fx_smoke_0");
@@ -1029,10 +1016,9 @@ fn a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_ancho
         "plant at y {:.0} of {H}: {hazed} of {area} px of its box hazed, smoke near fx_smoke {smoke} px",
         top(&cam).unwrap()
     );
-    // The box is the structure and the ground round it. Measured (WP11.11k3a, day colours (0.14, 0.15, 0.18)): 11679 of
-    // 11700 pixels differ (the first version counted a change of over 24 levels: 8901, 0.76, with the old colours, 3632
-    // with the new, which is why it counts any change now); with the structure drawn with the units' clear (the mutation
-    // `slot.hazed = 0`) only 2326 differ, the ground round it: see docs/rules/haze_look.md.
+    // The box is the structure and the ground round it. Measured: 8901 of 11700 (0.76; the darkest pixels change by
+    // less than the 24 levels `changed` counts); with the structure drawn with the units' clear (the mutation
+    // `slot.hazed = 0`) its own pixels stay as they were: see docs/rules/haze_look.md.
     assert!(
         hazed as f32 > 0.65 * area as f32,
         "the structure is not hazed: {hazed} of {area}"

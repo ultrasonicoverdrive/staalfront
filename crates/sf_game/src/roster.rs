@@ -63,7 +63,9 @@ use sf_data::damage::{Damage, Stage as DamageStage};
 use sf_data::units::{Category, Faction, IconShape as DataIcon, Model, ModelShape, UnitDefs};
 use sf_data::vehicle_look::VehicleLook;
 use sf_math::render_bridge::{METRES_PER_CELL, cells_to_metres};
-use sf_render::glb::{LoadedPack, MODELS_CONFIG, load_pack_model};
+use sf_render::glb::{
+    GlbError, LoadedPack, MODELS_CONFIG, PackFile, load_pack_model_in, parse_pack_file,
+};
 use sf_render::scene::MeshKind;
 use sf_render::style::Shape;
 use sf_render::{IconAtlas, IconId, IconShape, ModelSet, Style};
@@ -209,6 +211,9 @@ struct RoleCtx<'a> {
 struct Loader<'a> {
     assets: &'a Path,
     models_ron: &'a str,
+    /// `models_ron` parsed, on the first model that needs it (WP0.114e: once per build, not per model);
+    /// the error is the message of the parse.
+    pack_file: std::cell::OnceCell<Result<PackFile, String>>,
     use_models: bool,
     /// glTF models in the order they are first needed, each file (at a
     /// footprint) once.
@@ -257,8 +262,15 @@ impl Loader<'_> {
         let found = match self.model_index.get(&key) {
             Some(found) => *found,
             None => {
-                let loaded =
-                    load_pack_model(self.models_ron, path, role.shape.into(), self.assets, fit);
+                let loaded = match self.pack_file.get_or_init(|| {
+                    parse_pack_file(self.models_ron).map_err(|e| match e {
+                        GlbError::Invalid(m) => m,
+                        other => other.to_string(),
+                    })
+                }) {
+                    Ok(file) => load_pack_model_in(file, path, role.shape.into(), self.assets, fit),
+                    Err(m) => Err(GlbError::Invalid(m.clone())),
+                };
                 let found = match loaded {
                     Ok(one) => {
                         self.models.push(one);
@@ -487,6 +499,7 @@ impl Roster {
         let mut loader = Loader {
             assets,
             models_ron,
+            pack_file: std::cell::OnceCell::new(),
             use_models,
             models: Vec::new(),
             model_index: BTreeMap::new(),
@@ -817,15 +830,16 @@ impl Roster {
 
         // The models as one pack: the loaded models in order, then one shape per
         // entry: its model's chain (the meshes are shared) and its icon.
-        let pack = models
-            .into_iter()
-            .reduce(|mut all, one| {
-                all.set = all
-                    .set
-                    .concat(&one.set)
-                    .expect("a few models fit in a mesh table");
-                all.models.extend(one.models);
-                all
+        // Joined in one pass (`ModelSet::concat_all`); the meshes are shared with `models` and the cache.
+        let pack = (!models.is_empty())
+            .then(|| {
+                ModelSet::concat_all(models.iter().map(|m| &m.set))
+                    .expect("a few models fit in a mesh table")
+            })
+            .map(|set| LoadedPack {
+                set,
+                icons: Vec::new(),
+                models: models.into_iter().flat_map(|m| m.models).collect(),
             })
             .map(|mut all| {
                 let chains: Vec<usize> = entries.iter().map(|e| e.0).collect();
@@ -1173,6 +1187,61 @@ mod tests {
         )
         .unwrap();
         (defs, roster)
+    }
+
+    /// WP0.114e: a second roster of the same files decodes no model file; the first may (or may not,
+    /// if a test beside it filled the cache), and the two rosters are the same.
+    #[test]
+    fn a_second_roster_decodes_no_model_file() {
+        let (_, first) = built(true);
+        let before = sf_render::glb::decode_stats();
+        let (_, second) = built(true);
+        let after = sf_render::glb::decode_stats();
+        assert_eq!(
+            after.files, before.files,
+            "the second build read model files again"
+        );
+        assert!(
+            second.pack().is_some(),
+            "the roster has models, or the test proves nothing"
+        );
+        assert_eq!(
+            first.pack().map(|p| p.models.len()),
+            second.pack().map(|p| p.models.len())
+        );
+        assert_eq!(first.warnings, second.warnings);
+    }
+
+    /// WP0.114e: a roster holds each mesh once (its models and its model set name the same allocation), and
+    /// a model that is not fitted to a footprint is the cache's own, the same in two rosters.
+    #[test]
+    fn a_roster_shares_its_meshes_instead_of_copying_them() {
+        let ((_, first), (_, second)) = (built(true), built(true));
+        let (first, second) = (first.pack().unwrap(), second.pack().unwrap());
+        let of_models = |pack: &LoadedPack| -> Vec<_> {
+            pack.models
+                .iter()
+                .flat_map(|m| &m.levels)
+                .flat_map(|l| &l.parts)
+                .map(|p| p.mesh.clone())
+                .collect()
+        };
+        let meshes = of_models(second);
+        assert_eq!(meshes.len(), second.set.extra_meshes().len());
+        for (model, set) in meshes.iter().zip(second.set.extra_meshes()) {
+            assert!(std::sync::Arc::ptr_eq(model, set));
+        }
+        let shared = of_models(first)
+            .iter()
+            .zip(&meshes)
+            .filter(|(a, b)| std::sync::Arc::ptr_eq(a, b))
+            .count();
+        assert!(shared > 0, "the vehicles are not fitted, so not copied");
+        let joined = ModelSet::from_style(&base()).concat(&second.set).unwrap();
+        let ours = joined.extra_meshes().iter().rev();
+        for (joined, set) in ours.zip(second.set.extra_meshes().iter().rev()) {
+            assert!(std::sync::Arc::ptr_eq(joined, set));
+        }
     }
 
     #[test]

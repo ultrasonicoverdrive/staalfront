@@ -142,7 +142,7 @@ limits (or about a haze that avoids units, which the composite cannot tell apart
 | WP11.11k-2: a unit and its ground inside the flat part are the haze-off picture bit for bit; past the outer edge the hazed picture without the unit bit for bit (no halo larger than the island) and hazed; MSAA 1 and 4 | mask, island, composite | `the_island_keeps_a_unit_and_its_ground_clear_bit_for_bit`, `..._under_msaa_4` |
 | WP11.11k-2: a static mesh on an island is hazed (68 % of its and its shadow's pixels change); the `set_scene` path | blend constant `STATIC_CLEAR` | `a_structure_on_an_island_is_hazed_and_a_unit_is_not` |
 | WP11.11t: through `Instancer` and `upload_units` a structure and a shadowless object are hazed, a unit of the same model on the same spot is not (none of its pixels change) | `Instancer::mesh_hazed`, the split draw | `a_structure_is_hazed_through_the_instancer_and_a_unit_is_not` |
-| WP11.11t: in the game's path (sandbox, damage stage model, `Instancer`, `upload_units`, the effects with the instancer's anchors) a damaged power plant at the top of the screen (y 100 of 540, start zoom) is hazed like its ground (8901 of 11700 px of its box change, asserted over 0.65) and its smoke is drawn at its `fx_smoke` anchor (184 px within 120 px of it, asserted over 50) | the whole frame | `sf_game gpu::damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor` |
+| WP11.11t: in the game's path (sandbox, damage stage model, `Instancer`, `upload_units`, the effects with the instancer's anchors) a damaged power plant at the top of the screen (y 100 of 540, start zoom; a pale haze colour of the test's own since WP11.11k3a) is hazed like its ground (8901 of 11700 px of its box change, asserted over 0.65) and its smoke is drawn at its `fx_smoke` anchor (184 px within 120 px of it, asserted over 50) | the whole frame | `sf_game gpu::damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor` |
 | WP11.11t: the hazed instances head their list, counted, and every drawn record points at its own instance | the build's partition | `instancing::tests::hazed_instances_come_first_and_the_records_follow_them` |
 | WP11.11k-2: the islands are one instanced draw (50 shadows: 1 call, 50 instances) while the haze is on, none while off | `renderer.rs draw`, `DrawStats::haze_island_*` | `the_islands_are_one_draw_call_while_the_haze_is_on` |
 | WP11.11k-2: visible at the game camera (zoom 0.12, 1920 x 1080: dE 7.24 top edge, 4.39 top third since WP11.11k3a; 11.4 and 7.4 before); bottom rows unchanged | `haze_look.ron` `near` | `the_haze_is_visible_at_the_top_of_the_game_camera_and_not_at_the_bottom` |
@@ -311,12 +311,12 @@ candidates the best lightness step that still passes them is a dimmer, less blue
 
 The disc's dE cannot go much under 7 by colour alone: the visible dE of the haze and the disc's dE are the same quantity measured at
 two amounts (about 0.26 at the top of the picture, 0.11 at a unit), so every colour that keeps the haze visible keeps most of the step.
-What goes is the lightness step; what stays is a saturation step (blue 45 to 56 of 255 inside against outside).
+What goes is most of the lightness step (about 4.5 to 1.1 without the ground's own difference); what stays is a saturation step (blue 45 to 56 of 255 inside against outside).
 
 **In the game picture** (`docs/screenshots/wp11.11k3a/`, scene `scene.ron`, day, zoom 0.3, 1600 x 900, same camera, units and pixels before
-and after): the squad's disc, ground inside (a patch between the riflemen) against ground outside (a patch 130 px left), dE 10.54 -> 6.07,
-dL 3.99 -> 0.46; the light tank's disc 9.73 -> 5.54, dL 3.77 -> 0.81; overcast squad 8.78 -> 5.41, dL 3.38 -> 0.35. The terrain's own
-variation between the two patches (haze off) is dE 0.7. The discs are fainter but are still seen: see the pictures.
+and after): the squad's disc, ground inside (a patch between the riflemen) against ground outside (a patch about 140 px left), dE 10.50 -> 6.07,
+dL 3.90 -> 0.46; the light tank's disc 9.69 -> 5.55, dL 3.76 -> 0.80; overcast squad 8.83 -> 5.40, dL 3.37 -> 0.30. The terrain's own
+variation between the two patches (haze off) is dE 0.3 to 0.75. The discs are fainter but are still seen: see the pictures.
 
 **Far column** (`terrain_readability.rs::probe_the_tiers` with `SF_TIER_PROBE=far`, ignored; unit at haze 0 against ground at the
 screen's haze, plain, smallest body dE over both haze colours, the eight amounts of both screen ratios; `FAR_GROUND_BODY_DE`):
@@ -333,5 +333,5 @@ the plan (steps 3 to 7, a later package) is still needed. The probe decides noth
 one rose by 0.40: the new colours are nearer the units' colours in one case and farther in the other; both are reported, not held.
 
 **What moved with it.** Pins that read the shipped day or overcast haze colour: `FAR_GROUND_BODY_DE` (day 5.70 -> 6.10, overcast 6.65 ->
-6.10), the sf_data colour pin, the `haze_256.png` golden of `the_hazed_scene_matches_the_golden` and the count of `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`
-(any changed pixel now, not over 24 levels: 11679 of 11700, 2326 with the structure drawn clear). The tier tables (a) 12.16 and (b) 15.60 for day are for the island, which has not changed.
+6.10), the sf_data colour pin, the `haze_256.png` golden of `the_hazed_scene_matches_the_golden`. `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`
+uses a pale haze colour of its own now, with its measure and its bound as they were. The tier tables (a) 12.16 and (b) 15.60 for day are for the island, which has not changed.
