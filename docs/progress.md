@@ -5822,7 +5822,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   It was rebuilt whenever a line shifted in a file whose functions were inlined beside it.
 * **Done.** (1) `Words` reads itself with a loop over its field names (`words!` in `menu_look.rs`); the struct, the RON file and what is accepted and refused are the same. The refusals were taken from the derived code
   before it went. Only the order of the names in "expected one of" differs: `ai_level_names` comes first. (2) `debug = false` for `sf_game` in the dev profile. A panic still names its file and line; a backtrace has no
-  line numbers for the functions of `sf_game`.
+  line numbers for the functions of `sf_game`, and a debugger cannot step through them by line. The CI caches hang on `Cargo.toml`, so the first runs of the PR and of `main` start cold.
 * **Numbers.** Wall time of `cargo test -p sf_game --lib --test gpu --no-run` with `-j 6`, median of three; each edit adds a line inside a function body. The other builder compiled now and then.
 
   | | `hud.rs` | `runner.rs` | full run of the lib tests |

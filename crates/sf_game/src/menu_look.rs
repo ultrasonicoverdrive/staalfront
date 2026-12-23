@@ -244,6 +244,7 @@ pub struct KeyGroup {
 /// Defines [`Words`] and its `Deserialize`, which reads the texts into one list in a loop. The derived one has a
 /// local variable per field in one function; with the 100 fields of `Words` the compiler spent about 80 seconds on
 /// that function, again after nearly every edit of the crate (WP0.117). What is accepted and refused is the same.
+/// Every field after `ai_level_names` must be a `String`; for another type, give it a place of its own as the names have.
 macro_rules! words {
     (
         $(#[$meta:meta])*
