@@ -87,8 +87,10 @@ struct TerrainParams {
     vary_amount: f32,
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
-    pad2b: f32,
-    pad2c: f32,
+    // The ore ground (WP11.11j4a): ore_on = 0 draws ore as any other type. Lattice points per metre of the noise
+    // that picks the offset of the tile.
+    ore_on: u32,
+    ore_patch_freq: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -111,9 +113,23 @@ struct TerrainParams {
     splat_far_amount: f32,
     splat_vary_freq: f32,
     splat_vary_amount: f32,
-    splat_pad0: f32,
-    splat_pad1: f32,
+    // The slow light and dark of the ore ground.
+    ore_vary_freq: f32,
+    ore_vary_amount: f32,
     splat_far_mean: array<vec4<f32>, 5>,
+    // Per terrain layer: how full of stones the ground is drawn, -1 = no ore.
+    ore_fill: array<vec4<f32>, 4>,
+    // The ragged edge: noise lattice points per metre (coarse, fine), how far it moves, where stones begin.
+    ore_edge: vec4<f32>,
+    // Softness of a stone's outline near and far, the pull of its height, 1 / width of the edge.
+    ore_soft: vec4<f32>,
+    // Ore dust on the earth: colour factor and amount.
+    ore_dust: vec4<f32>,
+    // Specular colour of the ore stones, and the number of texels a metre.
+    ore_f0: vec4<f32>,
+    // Calmer far away: how much coarser the tile is sampled, the relief left, the footprint (log2 of texels a
+    // pixel) where that starts and 1 / the footprints it takes.
+    ore_far: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -351,6 +367,14 @@ struct SplatEval {
     detail_fade: f32,
 };
 
+// How far the detail of the ground has faded to its mean colour with the distance: 0 near, 1 far.
+fn splat_detail_fade(world: vec3<f32>) -> f32 {
+    if (dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
+        return smoothstep(params.splat_detail_from_m, params.splat_detail_until_m, length(world - globals.eye.xyz));
+    }
+    return 0.0;
+}
+
 fn eval_splat(
     world_xz: vec2<f32>,
     world: vec3<f32>,
@@ -378,11 +402,7 @@ fn eval_splat(
         w5[4] = w5[4] * (1.0 - mud_t);
     }
 
-    var detail_fade = 0.0;
-    if (dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
-        let dist = length(world - globals.eye.xyz);
-        detail_fade = smoothstep(params.splat_detail_from_m, params.splat_detail_until_m, dist);
-    }
+    let detail_fade = splat_detail_fade(world);
 
     var far_alb = vec3<f32>(0.0);
     var fh = 0.0;
@@ -497,6 +517,75 @@ fn eval_splat(
     return out;
 }
 
+// One end of the repeat break of the ore ground: the tile at its `k`-th offset.
+fn ore_offset(k: f32) -> vec2<f32> {
+    return sin(vec2<f32>(3.0, 7.0) * k);
+}
+
+// The fill from which the ore ground hides the earth under it.
+const ORE_COVERS_ALL: f32 = 1.1;
+
+struct OreEval {
+    albedo: vec3<f32>,
+    // How much of the pixel is ore ground, 0..1; the rest is the earth under it.
+    cover: f32,
+    nxz: vec2<f32>,
+    rough: f32,
+};
+
+// The ore ground (WP11.11j4a) where `fill` of the stones lie: a stone shows while its rank is under the fill.
+fn eval_ore(p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> OreEval {
+    let uv = p * params.splat_inv_tile;
+    // Seen from far the ground is sampled coarser than a pixel, so that the small stones melt into the large ones:
+    // no restless grit and no shimmer.
+    let lod = log2(max(max(length(dpx), length(dpy)) * params.ore_f0.w, 0.001));
+    let far = clamp((lod - params.ore_far.z) * params.ore_far.w, 0.0, 1.0);
+    let coarse = params.splat_inv_tile * (1.0 + params.ore_far.x * far);
+    let gx = dpx * coarse;
+    let gy = dpy * coarse;
+    // The 4 m tile must not show as a grid: patches of a few metres take it at another offset, and where two
+    // meet the higher stone wins, so no stone is cut in half.
+    let n = value_noise(p * params.ore_patch_freq) * 6.0;
+    let k = floor(n);
+    let ua = uv + ore_offset(k);
+    let ub = uv + ore_offset(k + 1.0);
+    // The heart of a patch takes one offset, the wide rim where two patches meet both.
+    let t = clamp((n - k - 0.1) / 0.8, 0.0, 1.0);
+    var c = vec4<f32>(0.0);
+    var nr = vec4<f32>(0.0);
+    if (t < 1.0) {
+        c = textureSampleGrad(splat_albedo, material_sampler, ua, 5, gx, gy);
+        nr = textureSampleGrad(splat_nr, material_sampler, ua, 5, gx, gy);
+    }
+    if (t > 0.0) {
+        let cb = textureSampleGrad(splat_albedo, material_sampler, ub, 5, gx, gy);
+        let nb = textureSampleGrad(splat_nr, material_sampler, ub, 5, gx, gy);
+        let lean = (t * 2.0 - 1.0) * 1.15 + (cb.a - c.a) * 1.5 * clamp(6.0 * t * (1.0 - t), 0.0, 1.0);
+        let w = select(smoothstep(-0.1, 0.1, lean), 1.0, t >= 1.0);
+        c = mix(c, cb, w);
+        nr = mix(nr, nb, w);
+    }
+    // Far away the rank of a texel is the mean of many stones, so the test gets softer with the footprint.
+    // The numbers are the size of the stones: from 5 texels a pixel the small ones melt, at 73 the large ones have.
+    let soft = mix(params.ore_soft.x, params.ore_soft.y, clamp((lod - 2.2) / 4.0, 0.0, 1.0));
+    var out: OreEval;
+    let test_rank = smoothstep(-soft, soft, fill - nr.a + params.ore_soft.z * (c.a - 0.45)) * smoothstep(0.0, 0.06, fill);
+    // Every rank lies at 1; a little over it nothing of the earth is left at any distance.
+    out.cover = max(test_rank, smoothstep(1.0, ORE_COVERS_ALL, fill));
+    let v = value_noise(p * params.ore_vary_freq) * 2.0 - 1.0;
+    out.albedo = c.rgb * (1.0 + params.ore_vary_amount * v);
+    out.nxz = (nr.rg * 255.0 - 128.0) / 127.0 * mix(1.0, params.ore_far.y, far);
+    out.rough = nr.b;
+    return out;
+}
+
+fn ore_fill_of(layer: u32) -> f32 {
+    if (layer >= 16u) {
+        return -1.0;
+    }
+    return params.ore_fill[layer >> 2u][layer & 3u];
+}
+
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let uv = in.world_xz / params.tile_meters;
@@ -523,9 +612,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var splat_nxz = vec2<f32>(0.0, 0.0);
     var splat_rough = 1.0;
     var splat_fade = 1.0;
+    var splat_f0 = vec3<f32>(0.04);
     if (all(c00 == c10) && all(c00 == c01) && all(c00 == c11)) {
         // Inside a uniform stretch: one sample, no weights.
-        if (params.splat_on != 0u && is_splat_family(c00.x)) {
+        if (params.ore_on != 0u && ore_fill_of(c00.x) >= ORE_COVERS_ALL) {
+            // The middle of a full field: the earth would be hidden, so it is not worked out.
+            albedo = vec3<f32>(0.0);
+            splat_weight = 1.0;
+            splat_fade = splat_detail_fade(world);
+        } else if (params.splat_on != 0u && is_splat_family(c00.x)) {
             let s = eval_splat(in.world_xz, world, dpx, dpy);
             albedo = s.albedo;
             splat_weight = 1.0;
@@ -645,6 +740,33 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             liquid_weight = dot(w4, liquid4);
         }
     }
+    // The ore ground lies on the grass family's earth (ore is a member of the family while it is on). Its stones thin
+    // out over the edge of the field, blended between the four cell centres and frayed by two noises.
+    if (params.ore_on != 0u && splat_weight > 0.0) {
+        let fill4 = vec4<f32>(ore_fill_of(c00.x), ore_fill_of(c10.x), ore_fill_of(c01.x), ore_fill_of(c11.x));
+        let ore4 = step(vec4<f32>(0.0), fill4);
+        let b = fract(q);
+        let k4 = ore4 * vec4<f32>(
+            (1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
+        let inside = k4.x + k4.y + k4.z + k4.w;
+        if (inside > 0.0) {
+            let ragged = 0.55 * value_noise(in.world_xz * params.ore_edge.x + vec2<f32>(13.0, 7.0))
+                + 0.45 * value_noise(in.world_xz * params.ore_edge.y + vec2<f32>(31.7, 17.3)) - 0.5;
+            let moved = inside + params.ore_edge.z * inside * (1.0 - inside) * ragged - params.ore_edge.w;
+            let e = clamp(moved * params.ore_soft.w, 0.0, 1.0);
+            let fill = dot(k4, fill4) / inside * e;
+            let dust = params.ore_dust.w * smoothstep(0.0, 0.8, e);
+            albedo = albedo * mix(vec3<f32>(1.0), params.ore_dust.rgb, dust * splat_weight);
+            if (fill > 0.0) {
+                let ore = eval_ore(in.world_xz, fill, dpx, dpy);
+                let k = ore.cover * splat_weight;
+                albedo = mix(albedo, ore.albedo, k);
+                splat_nxz = mix(splat_nxz, ore.nxz * (1.0 - splat_fade), k);
+                splat_rough = mix(splat_rough, ore.rough, k);
+                splat_f0 = mix(splat_f0, params.ore_f0.rgb, k);
+            }
+        }
+    }
     // A light line where a liquid meets something else: strongest where the
     // liquid and the rest weigh the same.
     let shore = 4.0 * liquid_weight * (1.0 - liquid_weight);
@@ -691,7 +813,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     if (params.splat_on != 0u && splat_weight > 0.0 && splat_fade < 1.0 && dot(globals.eye.xyz, globals.eye.xyz) > 1e-6) {
         let v = normalize(globals.eye.xyz - world);
         let rough = max(splat_rough, params.splat_min_roughness);
-        let f0 = vec3<f32>(0.04);
+        let f0 = splat_f0;
         let var_n = clamp(params.splat_specular_aa * (dot(dnx, dnx) + dot(dny, dny)), 0.0, 0.25);
         let alpha = rough * rough;
         let a2 = clamp(alpha * alpha + var_n, 0.0001, 1.0);

@@ -292,13 +292,25 @@ fn splat_normals_brighten_the_sun_side_in_both_x_and_z() {
     );
 }
 
-/// M3: non-grass terrain types (road, water, rock, ore, bridge) are untouched by splat.
+/// M3: non-grass terrain types (road, water, rock, bridge) are untouched by splat, and so is ore when the set has no
+/// ore ground (since WP11.11j4a the shipped set has one and draws ore with it: `ore_ground_gpu.rs`).
 #[test]
 fn non_grass_terrain_types_are_untouched_by_the_splat() {
-    let ids = vec![1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1];
+    let shipped = SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).unwrap();
+    assert!(shipped.ore.is_some());
+    let without = SplatSet {
+        ore: None,
+        ..shipped.clone()
+    };
+    let with_ore = vec![1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 1];
+    untouched_by_the_splat(with_ore, without);
+    let no_ore = vec![1, 2, 3, 5, 1, 2, 3, 5, 2, 1, 5, 3, 3, 2, 5, 1];
+    untouched_by_the_splat(no_ore, shipped);
+}
+
+fn untouched_by_the_splat(ids: Vec<u8>, set: SplatSet) {
     let map = flat_map(4, 4, ids);
     let vp = top_down_persp(W, H, 8.0, 8.0, 12.0);
-    let set = SplatSet::load(&assets(), SPLAT_MANIFEST_PATH).unwrap();
 
     let img_off = {
         let mut r_off = headless(W, H);
@@ -621,7 +633,8 @@ fn splat_off_uses_dummy_vram_and_on_matches_budget() {
         r_on.set_scene(&[]);
         r_on.set_terrain_splat(Some(set));
         r_on.set_terrain(&map);
-        assert_eq!(r_on.terrain_splat_bytes(), 14_396_060);
+        // 14,396,060 before the ore ground of WP11.11j4a: two more 512 px layers with mips (2 x 1,398,100 B).
+        assert_eq!(r_on.terrain_splat_bytes(), 17_192_260);
     }
 }
 

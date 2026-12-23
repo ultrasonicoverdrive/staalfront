@@ -275,12 +275,14 @@ fn each_tiles_mean_is_within_40_of_its_types_minimap_colour_and_the_minimap_is_u
     ] {
         assert_eq!(looks.look_for(name).minimap_color(), rgb, "{name}");
     }
-    let levels = looks.resource().unwrap().levels.clone();
-    let level_minimap: Vec<[u8; 3]> = levels.iter().map(|l| l.minimap).collect();
-    assert_eq!(
-        level_minimap,
-        [[102, 60, 68], [116, 56, 56], [124, 66, 50], [130, 76, 44]]
-    );
+    // WP11.11j4a: the ore tiles of the dev switch are still the copper ones, graded onto the minimap colours the
+    // four fill levels had until then. The generated look and its minimap moved to orange stone on cracked
+    // earth (`tests/cpu/ore_look.rs` pins them), the tiles did not (they are made by `tools/terrain/build_tiles.py`
+    // from a source that is not in the repository), so the pairing "tile mean = level minimap colour" is no longer a
+    // rule of the look; these literals are the tiles' own grading targets, and the tiles stay in sync with them.
+    let level_minimap: Vec<[u8; 3]> =
+        vec![[102, 60, 68], [116, 56, 56], [124, 66, 50], [130, 76, 44]];
+    assert_eq!(looks.resource().unwrap().levels.len(), 4);
     // Every tile against the minimap colour it stands for: the type's, or that of its ore level.
     let mut means = Vec::new();
     for (i, t) in set.tiles.iter().enumerate() {

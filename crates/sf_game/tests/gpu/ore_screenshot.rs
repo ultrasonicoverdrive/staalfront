@@ -18,6 +18,7 @@ use sf_render::camera::DVec2;
 use sf_render::glam::{DVec4, Vec3};
 use sf_render::image::{Rgba8, write_png};
 use sf_render::terrain_look::TerrainLooks;
+use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatSet};
 use sf_render::{Camera, CameraConfig, GpuOptions, Renderer};
 use sf_sim::{Cell, Command, PlayerId, World, WorldConfig};
 use sf_ui::Minimap;
@@ -51,6 +52,11 @@ fn renderer(map: &Map) -> Renderer {
         })
         .unwrap_or_else(|e| panic!("NO GPU ADAPTER AVAILABLE: {e}"));
     r.set_scene(&[]);
+    // The splat tiles, as the game loads them: ore is the orange ground of WP11.11j4a.
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    r.set_terrain_splat(Some(
+        SplatSet::load(&assets, SPLAT_MANIFEST_PATH).expect("the splat tiles"),
+    ));
     r.set_terrain(map);
     r
 }
@@ -93,8 +99,9 @@ fn patch(img: &Rgba8, (x, y): (u32, u32), r: u32) -> [f32; 3] {
     sum.map(|s| s / n)
 }
 
-fn lum(c: [f32; 3]) -> f32 {
-    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+/// How orange a colour is: red over blue. The ore is, the earth under it is far less so.
+fn orange(c: [f32; 3]) -> f32 {
+    c[0] - c[2]
 }
 
 struct Scene {
@@ -208,7 +215,7 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
     scene.step(1);
     for &c in &west {
         // A cell whose turn came in this very tick holds 1 after the take: not empty, but the
-        // lowest level above empty. Both are dark ground, one fleck share apart.
+        // lowest level above empty. Both are bare or nearly bare ground.
         assert!(scene.layer_of(c) <= low, "cell {c}");
     }
     let tick = scene.world.tick().0;
@@ -225,19 +232,19 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
         .expect("an east cell at the low level");
     assert_eq!(scene.layer_of(probe_west), empty);
     let _ = mid;
-    let l_empty = lum(patch(
+    let l_empty = orange(patch(
         &half_pic,
         project(&scene.camera, probe_west, ground),
-        2,
+        5,
     ));
-    let l_full_before = lum(patch(
+    let l_full_before = orange(patch(
         &full_pic,
         project(&scene.camera, probe_west, ground),
-        2,
+        5,
     ));
     assert!(
-        l_empty < l_full_before - 6.0,
-        "an emptied cell is darker than it was: {l_empty} against {l_full_before}"
+        l_empty < l_full_before - 20.0,
+        "an emptied cell is less orange than it was: {l_empty} against {l_full_before}"
     );
     // The minimap shows it too: the pixel of an emptied cell is the level 0 colour (under the
     // relief shade, at most 18 percent).
@@ -255,7 +262,7 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
     let _ = probe_east;
 
     // 3. Sixteen thousand ticks later (13 minutes of game time) the emptied cells have grown
-    //    back: 80 units each, 50 percent of the maximum: the mid level, lighter than empty.
+    //    back: 80 units each, 50 percent of the maximum: the mid level, more orange than empty.
     scene.step(16_000);
     let tick = scene.world.tick().0;
     let grown_pic = scene.picture();
@@ -267,14 +274,15 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
     let amount = scene.world.ore_at(probe_west);
     assert!((79..=81).contains(&amount), "regrown to {amount}");
     assert_eq!(scene.layer_of(probe_west), mid);
-    let l_grown = lum(patch(
+    let l_grown = orange(patch(
         &grown_pic,
         project(&scene.camera, probe_west, ground),
-        2,
+        5,
     ));
     assert!(
-        l_grown > l_empty + 4.0,
-        "a regrown cell is lighter than an emptied one: {l_grown} against {l_empty}"
+        l_grown > l_empty + 10.0,
+        "a regrown cell is more orange than an emptied one: {l_grown} against {l_empty}"
     );
+    println!("orange: full {l_full_before}, emptied {l_empty}, regrown {l_grown}");
     let _ = (looks, full);
 }
