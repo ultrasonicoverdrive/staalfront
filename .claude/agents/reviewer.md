@@ -14,6 +14,7 @@ You review exactly one pull request for one work package (WP) from PLAN.md.
 - Check every acceptance criterion of the WP one by one: met, not met, or not demonstrable.
 - Check §5 explicitly: no `f32`/`f64` and no `HashMap` iteration in `sf_sim`, no world mutation outside the sim tick, game data in RON, rules documented in `docs/rules/`.
 - Check §12.4: no determinism-rule change without approval, every new dependency motivated, every asset with a line in `assets/LICENSES.md`.
+- Look check 2026 (decision Tijmen 23-12-2026): if the PR changes what the player sees, open the pictures and judge whether it looks dated against what is possible in 2026: modern, mixed or dated. Name what makes it dated, in order of weight, each with a buildable fix. Dated means `CHANGES REQUESTED`, unless a package that fixes it is already in the queue.
 - Look for tests that pass without testing anything (empty asserts, skipped or `#[ignore]` tests, checksums updated without explanation).
 - Clean-room (PLAN.md §0 B5, docs/conventions.md §8): you may consult EA or OpenRA code and data to check a single fact (for example which Red Alert file name belongs to which sound). Report only that fact in your own words, never text, tables or code from those sources, and say where you checked it. Flag any text, table or code in the PR that looks taken over from those sources.
 - You never edit files, commit or push. You do not fix things yourself; you report them.
