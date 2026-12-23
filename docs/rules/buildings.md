@@ -222,8 +222,8 @@ The ghost is the footprint centred on the cell under the cursor, snapped to cell
 (`World::preview_placement`, the function `BuildStructure` runs) and every snapshot carries the answer
 (`SimSnapshot::ghost()`); `placement_view` only paints it. The picture therefore trails the cursor by up to one
 or two ticks, and a click is checked again by the simulation when it runs. The refusals of the world are
-kept by the sim thread (`SimHandle::rejected_builds`) and the game says them on the console and in the line
-under the top bar.
+kept by the sim thread (`SimHandle::rejected_builds`) and the game says them on the console and in the notice
+strip at the top centre (`hud.md`).
 
 | Tint | Means |
 |---|---|

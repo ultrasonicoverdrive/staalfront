@@ -14,7 +14,7 @@ the tick (the screenshot is taken on wall-clock time, so the ticks differ by a f
 | `overcast_zoom0.3_before_after.jpg` | overcast | 0.3 | the same, overcast colours also darkened |
 | `dusk_zoom0.3_before_after.jpg` | dusk | 0.3 | no change (dusk colours untouched): mean absolute difference 2.96 per channel of 255 between the two halves against 3.00 between two runs of the unchanged build (film grain) |
 
-Disc measured in the 0.3 pictures at the same pixels (mean of a patch between the riflemen, 12 x 11 px, against a patch 130 px to
+Disc measured in the 0.3 pictures at the same pixels (mean of a patch between the riflemen, 12 x 11 px, against a patch about 140 px to
 the left outside the disc; the light tank: 15 x 20 px right of it against 130 px farther; sRGB bytes; Lab dE and dL, outside minus inside):
 
 | Light, unit | before dE / dL | after dE / dL | haze off (the terrain's own difference) |

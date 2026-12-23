@@ -5615,7 +5615,20 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   hold 7 / 4. The game does not read the config at run time in a `--shots` run (the watcher is off there and the release build has none),
   so each look try was a rebuild of the dev `sf_game` (19 s), not a file swap.
 * **Moved.** The sf_data colour pin, `FAR_GROUND_BODY_DE` (day, overcast), the `haze_256.png` golden (the old colour on the old golden: 0 of
-  65536 pixels differ; the new colour on the new one: 0, and 0 of 65536 with max channel 2 on the hardware adapter). Nothing else of
-  the haze, bloom, tufts and gizmo GPU tests moved.
+  65536 pixels differ; the new colour on the new one: 0, and 0 of 65536 with max channel 2 on the hardware adapter), and the measure of `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`:
+  it counted pixels that change by over 24 levels, which a dark haze colour no longer reaches (3632 of 11700 against 8901 before); it counts any
+  change now (11679 of 11700; with the structure drawn clear, the mutation `slot.hazed = 0`, 2326), still asserted over 0.65. The haze,
+  bloom, tufts and gizmo GPU tests of sf_render, `look_reload` and the other two `damage_screenshot` tests passed unchanged.
 * **Gaps.** The discs are not gone; the fog of war was lifted for the pictures by a scratch copy of the unit definitions; the pictures
   were taken on a GPU adapter, not the software one; no number was measured on the unhazed units' contrast in play beyond the limits.
+
+### WP11.17i note: the HUD deck, first part (23-12-2026, `wp/11.17i-hud-deck`)
+
+* **Done.** One layout (`hud_layout`) for drawing and hits; the sidebar column became a low deck bottom right (rail, 4 tabs, 8 x 2 tiles), the minimap a
+  block bottom left with the dots toggle, a selection slot beside it, the resources plate top right, a notice strip top centre; pictures filtered to the exact well
+  and drawn 1:1; tooltip on tiles; fps, units and tick left the player's HUD (F1 panel). Rules: `docs/rules/hud.md`.
+* **Not done** (second part): `hud_edges` setting, `--no-hud`, the e2e scenario and golden, match-opening focus, mission clock, tab tooltips. See `hud.md`.
+* **Fix round.** Pictures have two atlas blocks for the whole run and are filtered again once a changed well stands still; signs and dashes beside the bar
+  colours; a scroll mark over 16 items; the slot is as high as its lines; no deck, no smaller play rectangle. Numbers and tests: `docs/rules/hud.md`.
+* **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
+  the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.

@@ -333,5 +333,5 @@ the plan (steps 3 to 7, a later package) is still needed. The probe decides noth
 one rose by 0.40: the new colours are nearer the units' colours in one case and farther in the other; both are reported, not held.
 
 **What moved with it.** Pins that read the shipped day or overcast haze colour: `FAR_GROUND_BODY_DE` (day 5.70 -> 6.10, overcast 6.65 ->
-6.10), the sf_data colour pin, the `haze_256.png` golden of `the_hazed_scene_matches_the_golden` and the numbers of the haze and
-readability tests listed in the WP11.11k3a PR. The tier tables (a) 12.16 and (b) 15.60 for day are for the island, which has not changed.
+6.10), the sf_data colour pin, the `haze_256.png` golden of `the_hazed_scene_matches_the_golden` and the count of `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`
+(any changed pixel now, not over 24 levels: 11679 of 11700, 2326 with the structure drawn clear). The tier tables (a) 12.16 and (b) 15.60 for day are for the island, which has not changed.

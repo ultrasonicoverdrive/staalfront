@@ -31,6 +31,7 @@ pub mod gear_trial;
 pub mod grade_look;
 pub mod harvest;
 pub mod haze_look;
+pub mod hud_look;
 pub mod light_look;
 pub mod map;
 pub mod match_look;
