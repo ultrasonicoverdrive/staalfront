@@ -1328,8 +1328,8 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
 /// (`the_readability_tiers_hold_behind_the_silhouette`).
 const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
     ("neutral", 6.24),
-    ("day", 5.70),
-    ("overcast", 6.65),
+    ("day", 6.10),
+    ("overcast", 6.10),
     ("dusk", 10.24),
 ];
 
@@ -1817,6 +1817,111 @@ fn probe_the_island() {
     }
 }
 
+/// The haze colours of a preset, or those `SF_HAZE_COLOURS="day:0.2,0.24,0.3;overcast:0.28,0.29,0.31"` names in place
+/// of its `colour` (linear RGB; for the probes: a candidate without a rebuild).
+fn haze_colours_of(name: &str) -> sf_data::light_look::HazeColours {
+    let mut c = LightLook::embedded().preset(name).unwrap().haze;
+    if let Ok(spec) = std::env::var("SF_HAZE_COLOURS") {
+        for case in spec.split(';') {
+            let (preset, rgb) = case.split_once(':').unwrap();
+            if preset == name {
+                let v: Vec<f32> = rgb.split(',').map(|x| x.parse().unwrap()).collect();
+                c.colour = [v[0], v[1], v[2]];
+            }
+        }
+    }
+    c
+}
+
+/// WP11.11k3a step 2: the far column of every shipped light (plain): the smallest body dE of a unit at haze 0 against
+/// ground at the screen's haze, at the full haze of each screen ratio and over the eight amounts of `tier_amounts`.
+fn print_far_column() {
+    let haze = sf_data::haze_look::HazeLook::embedded();
+    println!(
+        "units.share {} (the far column holds the unit at 0 only while it is 0); tier (b) is {RING_BODY_DE}",
+        haze.units.share
+    );
+    let amounts = tier_amounts();
+    for (name, light, look) in shipped_pairs() {
+        let colours = haze_colours_of(&name);
+        let mut cache = std::collections::HashMap::new();
+        let scene = tier_scene(&light, &haze);
+        let (mut all, mut full) = ((f64::MAX, String::new()), (f64::MAX, String::new()));
+        for (ctag, colour) in [("colour", colours.colour), ("sun_tint", colours.sun_tint)] {
+            for (atag, w) in &amounts {
+                let (d, why) =
+                    smallest_body_de(&scene, &look, &mut cache, colour.map(f64::from), 0.0, *w);
+                let case = format!("{ctag}/{atag} (haze {w:.3}): {why}");
+                if d < all.0 {
+                    all = (d, case.clone());
+                }
+                if atag.ends_with("8/8") && d < full.0 {
+                    full = (d, case);
+                }
+            }
+        }
+        let verdict = if all.0 >= RING_BODY_DE {
+            "reaches"
+        } else {
+            "misses"
+        };
+        println!(
+            "far column {name:9}: full haze {:6.2} ({}); any amount {:6.2} ({}); {verdict} {RING_BODY_DE}",
+            full.0, full.1, all.0, all.1
+        );
+    }
+}
+
+/// A probe for WP11.11k3a step 1: the step at the edge of a unit's clear island, by calculation. The ground inside
+/// (haze 0) against the ground just outside (haze `a`) as the game draws and grades it, per light and terrain: the
+/// sRGB bytes, dE and dL. `SF_DISC_PROBE="0.05,0.11,0.2"` (the amounts a), with `SF_HAZE_COLOURS` as above. Run by hand.
+#[test]
+#[ignore = "a probe, run by hand"]
+fn probe_the_disc() {
+    let Ok(spec) = std::env::var("SF_DISC_PROBE") else {
+        return;
+    };
+    let amounts: Vec<f64> = spec.split(',').map(|v| v.parse().unwrap()).collect();
+    for (name, light, look) in shipped_pairs() {
+        let colours = haze_colours_of(&name);
+        let mut cache = std::collections::HashMap::new();
+        for (tname, px) in terrains(&light) {
+            if !tname.starts_with("grass") {
+                continue;
+            }
+            let inside = mean_px(
+                &px.iter()
+                    .step_by(4)
+                    .map(|p| graded(&look, &mut cache, *p))
+                    .collect::<Vec<_>>(),
+            );
+            for a in &amounts {
+                let h = Haze {
+                    amount: *a,
+                    unit: *a,
+                    colour: colours.colour.map(f64::from),
+                    add: 0.0,
+                };
+                let outside = mean_px(
+                    &px.iter()
+                        .step_by(4)
+                        .map(|p| graded(&look, &mut cache, h.over(*p)))
+                        .collect::<Vec<_>>(),
+                );
+                let (li, lo) = (lab(inside), lab(outside));
+                let b = |c: [f64; 3]| c.map(|v| (v * 255.0).round() as i32);
+                println!(
+                    "{name:9} {tname:12} haze {a:.2}: inside {:?} outside {:?}  dE {:5.2} dL {:5.2}",
+                    b(inside),
+                    b(outside),
+                    de(inside, outside),
+                    lo[0] - li[0]
+                );
+            }
+        }
+    }
+}
+
 /// A probe for step 8: the smallest body dE with the unit and the ground under fixed haze amounts, per light, plain
 /// and under the occlusion's floor. `SF_TIER_PROBE="0,0;0,0.256;0.02,0.256"` (unit amount, ground amount). Run by
 /// hand.
@@ -1826,6 +1931,14 @@ fn probe_the_tiers() {
     let Ok(spec) = std::env::var("SF_TIER_PROBE") else {
         return;
     };
+    // WP11.11k3a: `SF_TIER_PROBE=far` prints the far column, the unit at 0 (`units.share` 0) and the ground at the
+    // screen's full haze, per light, over both haze colours, at every amount of `tier_amounts` and at the full
+    // haze alone, plain, and says whether the column reaches `RING_BODY_DE`. It decides nothing; the rim package
+    // reads it.
+    if spec == "far" {
+        print_far_column();
+        return;
+    }
     let pairs: Vec<(f64, f64)> = spec
         .split(';')
         .map(|p| {
@@ -1834,7 +1947,7 @@ fn probe_the_tiers() {
         })
         .collect();
     for (name, light, look) in shipped_pairs() {
-        let colours = LightLook::embedded().preset(&name).unwrap().haze;
+        let colours = haze_colours_of(&name);
         let mut cache = std::collections::HashMap::new();
         for (tag, l) in [("plain", light), ("ao 0.85", dimmed(&light, AO_MEAN_FLOOR))] {
             let scene = tier_scene(&l, &sf_data::haze_look::HazeLook::embedded());
