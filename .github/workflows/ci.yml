@@ -35,7 +35,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: ALSA headers for sf_audio (kira/cpal)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+        run: scripts/ci-apt-install.sh libasound2-dev
       - uses: Swatinem/rust-cache@v2
         with:
           # WP0.11: the root Cargo.toml (profiles) is in the key, so a profile change starts a
@@ -113,7 +113,7 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Software Vulkan driver (Mesa lavapipe) for the screenshot tests; ALSA headers for sf_audio (kira/cpal); Xvfb and the X11 keyboard library for the demo smoke test
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libasound2-dev xvfb libxkbcommon-x11-0
+        run: scripts/ci-apt-install.sh mesa-vulkan-drivers libasound2-dev xvfb libxkbcommon-x11-0
       - uses: Swatinem/rust-cache@v2
         with:
           # WP0.11: the root Cargo.toml (profiles) is in the key, so a profile change starts a
