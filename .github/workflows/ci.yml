@@ -143,7 +143,7 @@ jobs:
             ls /usr/share/vulkan/icd.d 2>/dev/null || true
             (lspci 2>/dev/null | grep -iE 'vga|3d|display') || echo "no PCI graphics device listed"
           else
-            powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed; Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion"
+            powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed; Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion" || true
           fi
       - uses: Swatinem/rust-cache@v2
         with:
@@ -186,7 +186,8 @@ jobs:
         run: |
           cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | bash scripts/ci-min-tests.sh 400
       # The `gpu` program, cut by module in three (WP0.114f-2). On Windows (WARP) it took 1348 s of test time
-      # and 268 s of compile on `main` run 51408067712 (Linux 205 and 139 s); the modules are one device at a
+      # and 268 s of compile on `main` run 51408067712 (Linux 205 and 139 s), but 486 s of tests in run
+      # 51419313577: the Windows time differs a lot per run. The modules are one device at a
       # time, so the cut is by module. Seconds on Windows in that run: A = damage_screenshot 188, hud_draw_calls
       # 160, rifleman_screenshot 102 (450); B = props_screenshot 102, defences_screenshot 84,
       # faction_models_screenshot 84, selection_screenshot 68, ai_screenshot 60, sidebar_screenshot 47 (444);
