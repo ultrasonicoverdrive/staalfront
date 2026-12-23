@@ -116,7 +116,7 @@ fn the_shipped_levels_are_pinned() {
             soft_near: 0.05,
             soft_far: 0.50,
             height_pull: 0.10,
-            far_blur: 0.22,
+            far_blur: 0.36,
             far_relief: 1.0,
             far_from_lod: 1.4,
             far_until_lod: 2.0,

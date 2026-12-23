@@ -243,10 +243,27 @@ fn texel_body(tex: &BaseTexture, uv: [[f32; 2]; 3]) -> Option<([f64; 3], f64)> {
 /// weight is scaled by its non-team share. A textured part without UVs panics: measuring it from the
 /// vertex colour alone would measure white (the guard of the J3 fix, where the v6 vehicles were
 /// measured as white boxes from WP11.12b on).
+///
+/// The load of a harvester (the part `load`, its cargo of ore) is not body: it comes and goes, and like the team
+/// colour it is held on its own (`a_full_harvester_keeps_the_body_limits_on_every_ground_of_the_game`).
 fn body(light: &Lighting, model: &LoadedModel, level: usize, pitch: f64) -> Vec<Face> {
+    body_with(light, model, level, pitch, false)
+}
+
+/// [`body`], with the load when `cargo` is set.
+fn body_with(
+    light: &Lighting,
+    model: &LoadedModel,
+    level: usize,
+    pitch: f64,
+    cargo: bool,
+) -> Vec<Face> {
     let eye = [0.0, pitch.sin(), pitch.cos()];
     let mut out = Vec::new();
     for part in &model.levels[level].parts {
+        if part.name == "load" && !cargo {
+            continue;
+        }
         let m = &part.mesh;
         for t in m.indices.chunks(3) {
             let v = [
@@ -702,6 +719,9 @@ fn the_grass_is_the_dark_olive_of_the_reference() {
 
 /// Nothing neon: no terrain colour has a channel above 235, and none a saturation (HSV) above
 /// 0.75 (the olive reference itself is 0.66).
+///
+/// The ore's stone has a limit of its own, 0.82: the owner wants the ore a warm, dense orange (23-12-2026), and an
+/// orange this dark (no channel above 175) reads as rust and not as neon. A lighter stone has to be paler.
 #[test]
 fn nothing_in_the_terrain_is_neon() {
     let looks = TerrainLooks::embedded();
@@ -726,6 +746,14 @@ fn nothing_in_the_terrain_is_neon() {
         let sat = f64::from(max - min) / f64::from(max);
         assert!(sat <= 0.75, "{name} {c:?} is too saturated ({sat:.2})");
     }
+    let stone = looks.stone_color().expect("the ore has a stone colour");
+    let (max, min) = (*stone.iter().max().unwrap(), *stone.iter().min().unwrap());
+    assert!(max <= 175, "the ore stone {stone:?} is too bright");
+    let sat = f64::from(max - min) / f64::from(max);
+    assert!(
+        sat <= 0.82,
+        "the ore stone {stone:?} is too saturated ({sat:.2})"
+    );
 }
 
 /// An sRGB byte colour as a lit top face (level ground) shows it, sRGB 0..1.
@@ -1091,6 +1119,9 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // 9.02, 10.49), where the set v3 one of `main` missed in 4, 4 and 3: neutral 10 -> 12, day 7 -> 9, overcast 3 -> 5.
     // Its sand tunic is nearer to that earth than the old dark figure. The files of before the ends were closed give
     // the same counts (day 9.01), so closing the ends is not the cause. Out of the shadow it keeps 12.52 or more.
+    // Re-pinned in WP11.12h, only on `bridge_photo`, the brown photo bridge of the dev switch `--terrain-photo`: the
+    // Meridian harvester (no other model changed) has an open bin now, so its bare brown floor and lining are seen:
+    // overcast 2 -> 4 (worst 11.62), dusk 18 -> 21 (11.65). No line of a ground the game draws by default moved.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
@@ -1119,7 +1150,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("day", "stripe [213, 94, 0] on ore3_tile", 1),
         ("day", "stripe [213, 94, 0] on road", 1),
         ("day", "stripe [213, 94, 0] on road_photo", 1),
-        ("overcast", "body mean on bridge_photo", 2),
+        ("overcast", "body mean on bridge_photo", 4),
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
         // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
@@ -1127,7 +1158,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("overcast", "body mean on water", 2),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
-        ("dusk", "body mean on bridge_photo", 18),
+        ("dusk", "body mean on bridge_photo", 21),
         ("dusk", "body mean on grass", 3),
         ("dusk", "body mean on grass_photo", 3),
         ("dusk", "close share on grass", 1),
@@ -1178,6 +1209,70 @@ fn the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground() {
             }
         }
     }
+    assert!(low.is_empty(), "{low:?}");
+}
+
+/// A harvester with a full bin keeps the two body limits in every shipped light, plain and under the mean occlusion, on
+/// every ground of the list below, which the game draws by default (the `mud` layer is not in it, nor a structure's
+/// shadow, haze or dust). The orange ore pulls the mean toward brown, so on the brown photo bridge
+/// of the dev switch `--terrain-photo` a full Meridian harvester is under the limit; those tiles are left out here and
+/// the gap is written down in `docs/rules/vehicle_look.md`.
+#[test]
+fn a_full_harvester_keeps_the_body_limits_on_every_ground_of_the_game() {
+    let mut low = Vec::new();
+    let mut smallest = (f64::MAX, String::new());
+    for (name, light, look) in shipped_pairs() {
+        for (tag, l) in [("plain", light), ("ao", dimmed(&light, AO_MEAN_FLOOR))] {
+            let mut cache = std::collections::HashMap::new();
+            let grounds: Vec<(String, [f64; 3])> = terrains(&l)
+                .into_iter()
+                .filter(|(n, _)| !n.ends_with("_photo"))
+                .map(|(n, px)| {
+                    let g: Vec<[f64; 3]> = px
+                        .iter()
+                        .step_by(4)
+                        .map(|p| graded(&look, &mut cache, *p))
+                        .collect();
+                    (n, mean_px(&g))
+                })
+                .collect();
+            assert!(grounds.len() >= 10, "{}", grounds.len());
+            for file in units().iter().filter(|f| f.contains("harvester")) {
+                let model = load(file);
+                assert!(model.levels[0].parts.iter().any(|p| p.name == "load"));
+                for (level, pitch) in
+                    (0..model.levels.len()).flat_map(|v| pitches().map(|p| (v, p)))
+                {
+                    let faces: Vec<Face> = body_with(&l, model, level, pitch, true)
+                        .into_iter()
+                        .map(|f| Face {
+                            colour: graded(&look, &mut cache, f.colour),
+                            area: f.area,
+                        })
+                        .collect();
+                    let total: f64 = faces.iter().map(|f| f.area).sum();
+                    let mean = mean_of(&faces);
+                    for (ground, tm) in &grounds {
+                        let d = de(mean, *tm);
+                        let close = faces
+                            .iter()
+                            .filter(|f| de(f.colour, *tm) < CLOSE_DE)
+                            .map(|f| f.area)
+                            .sum::<f64>()
+                            / total;
+                        let case = format!("{name} {tag} {file} L{level} on {ground}");
+                        if d < smallest.0 {
+                            smallest = (d, case.clone());
+                        }
+                        if d < MIN_MEAN_DE || close > MAX_CLOSE_SHARE {
+                            low.push(format!("{case}: dE {d:.2}, close {close:.2}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("full harvester: {smallest:?}");
     assert!(low.is_empty(), "{low:?}");
 }
 

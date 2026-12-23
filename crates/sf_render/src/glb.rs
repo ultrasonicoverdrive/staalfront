@@ -29,14 +29,15 @@
 //! without a mesh, or with children, is a **part** (`hull_LOD0`, `turret_LOD0`,
 //! `barrel_LOD0`); a mesh node without children (`hull_steel_LOD0`, ...) is
 //! merged into the nearest part above it with its transform relative to that
-//! part. The exception is a node named `turret` or `barrel` (after the LOD
-//! suffix): it is always a part, even as a childless mesh node, because it
-//! has to turn or tilt on its own. So a part split per material becomes **one** vertex/index buffer
+//! part. The exception is a node named `turret`, `barrel` or `load` (after the
+//! LOD suffix): it is always a part, even as a childless mesh node, because it
+//! has to turn, tilt or sink on its own. So a part split per material becomes **one** vertex/index buffer
 //! with the material as a per-vertex colour ([`crate::mesh::Vertex`]): the
 //! material named `team` gets team weight 1 (the player colour), every other
 //! material its base colour factor. `_LOD<n>` suffixes are stripped from part
 //! names. A part named `turret` turns about its local `+Y`, one named
-//! `barrel` tilts about its local `+Z` ([`Joint`]).
+//! `barrel` tilts about its local `+Z`, one named `load` (the ore in a
+//! harvester's bin) sinks along its local `-Y` ([`Joint`]).
 //!
 //! # Base-colour textures (WP11.7b)
 //! A material's `baseColorTexture` (PNG in the `BIN` chunk) becomes the part's
@@ -382,10 +383,10 @@ pub fn lod_roots(doc: &gltf::Document) -> Result<(LodLayout, Vec<gltf::Node<'_>>
     Ok((LodLayout::OneScene, scene.nodes().collect()))
 }
 
-/// A part name that carries a joint (`turret` yaws, `barrel` pitches), after
+/// A part name that carries a joint (`turret` yaws, `barrel` pitches, `load` sinks), after
 /// the LOD suffix is stripped. Such a node is always a part of its own.
 fn is_joint_name(name: &str) -> bool {
-    matches!(name, "turret" | "barrel")
+    matches!(name, "turret" | "barrel" | "load")
 }
 
 /// Read and load a `.glb` file. A base-colour image may be a sibling PNG file (WP11.12l-3): an image `uri` that
@@ -1096,6 +1097,7 @@ impl Level {
         let joint = match name.as_str() {
             "turret" => Joint::Yaw,
             "barrel" => Joint::Pitch,
+            "load" => Joint::Load,
             _ => Joint::Fixed,
         };
         self.parts.push(LoadedPart {
@@ -1830,10 +1832,11 @@ pub fn bounds_of(model: &LoadedModel) -> ModelBounds {
                 .max(linear.col(2).length());
             // A barrel slides back along its own -X by up to the longest recoil the look accepts
             // (WP11.8b), which moves its origin and everything under it.
-            let slide = if part.joint == Joint::Pitch {
-                stretch * sf_data::vehicle_look::MAX_RECOIL_M
-            } else {
-                0.0
+            // A load sinks by up to the most the look accepts (and only narrows).
+            let slide = match part.joint {
+                Joint::Pitch => stretch * sf_data::vehicle_look::MAX_RECOIL_M,
+                Joint::Load => stretch * sf_data::vehicle_look::MAX_LOAD_SINK_M,
+                Joint::Yaw | Joint::Fixed => 0.0,
             };
             origin_reach[i] = up + part.rest.w_axis.truncate().length() + slide;
             // A skinned part (WP11.7e-1) is bounded over every baked frame of every clip, not by

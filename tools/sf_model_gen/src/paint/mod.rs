@@ -90,7 +90,7 @@ impl Painter {
     /// The colour of the point `pos` of triangle `tri` of level `lod`, exactly as the image has it.
     pub fn colour_at(&self, lod: usize, tri: usize, pos: [i32; 3]) -> [u8; 4] {
         let info = &self.infos[lod][tri];
-        self.ctx.paint(pos, info, self.ctx.occlusion(pos, info.n))
+        self.ctx.paint(pos, info, self.ctx.occlusion_on(pos, info))
     }
 
     /// The image: every covered texel painted, the gutters filled by dilation, the rest opaque.

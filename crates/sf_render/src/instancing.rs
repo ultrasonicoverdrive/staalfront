@@ -59,7 +59,7 @@ use crate::icons::{
     Blend, Dominant, ICON_HIGHLIGHT, ICON_SELECTED, IconConfig, IconInstance, IconParams,
     snap_icon_center,
 };
-use crate::model::{EyeView, MAX_LODS, MAX_PARTS, MeshId, ModelSet, PartAngles, pose_parts};
+use crate::model::{EyeView, Joint, MAX_LODS, MAX_PARTS, MeshId, ModelSet, PartAngles, pose_parts};
 use crate::pick::{
     Pick, PickVia, RectQuery, UnitId, click_margin, click_reach, icon_hit, project_px,
     ray_hits_aabb, ray_obb, rect_hits_icon, rect_hits_model,
@@ -696,6 +696,9 @@ pub struct Instancer {
     /// How far the barrels of some units have slid back this frame, by slot (WP11.8b), sorted by slot.
     /// Empty unless the caller sets it ([`Instancer::set_recoils`]).
     recoils: Vec<(u32, f32)>,
+    /// How full the bins are, `(slot, 0..=1)` in ascending slot order ([`Instancer::set_loads`]).
+    loads: Vec<(u32, f32)>,
+    load_look: sf_data::vehicle_look::LoadLook,
     /// The gear phases of the units that have any (WP11.11o), ascending by slot. Empty unless the caller
     /// sets it ([`Instancer::set_gear_phases`]): then every instance has the bottom row (0, 0, 0, 1).
     gear_phases: Vec<GearPhase>,
@@ -845,6 +848,8 @@ impl Instancer {
             visible_tiles: Vec::new(),
             aim: None,
             recoils: Vec::new(),
+            loads: Vec::new(),
+            load_look: sf_data::vehicle_look::VehicleLook::embedded().load,
             gear_phases: Vec::new(),
             gear_drawn: Vec::new(),
             gear_max_lod: (MAX_LODS - 1) as u8,
@@ -890,6 +895,33 @@ impl Instancer {
             self.recoils.windows(2).all(|w| w[0].0 < w[1].0),
             "recoils must be in ascending slot order"
         );
+    }
+
+    /// How full the bin of every harvester is this frame: `(slot, share of the capacity)`. Replaces the last list;
+    /// the part `load` of the model sinks with it (`LoadLook` of `vehicle_look.ron`) and is not drawn at 0. A unit
+    /// not in the list is drawn with the full bin of its model. Takes effect in the next build. In ascending slot
+    /// order, like [`Instancer::set_recoils`].
+    pub fn set_loads(&mut self, loads: impl IntoIterator<Item = (u32, f32)>) {
+        self.loads.clear();
+        self.loads.extend(loads);
+        debug_assert!(
+            self.loads.windows(2).all(|w| w[0].0 < w[1].0),
+            "loads must be in ascending slot order"
+        );
+    }
+
+    /// How full the bin of the unit in `slot` is, as last set; `None` when it is not in the list.
+    pub fn load_share(&self, slot: u32) -> Option<f32> {
+        let i = self.loads.binary_search_by_key(&slot, |l| l.0).ok()?;
+        Some(self.loads[i].1)
+    }
+
+    /// Where the load of the unit in `slot` is drawn: `None` = its bin is empty, nothing to draw.
+    fn load_of(&self, slot: u32) -> Option<sf_data::vehicle_look::LoadPose> {
+        match self.load_share(slot) {
+            Some(fill) => self.load_look.pose(fill),
+            None => Some(sf_data::vehicle_look::LoadPose::default()),
+        }
     }
 
     /// Whether any mesh of the model of `shape` (at any level) carries running gear (WP11.11o): the game
@@ -1006,7 +1038,7 @@ impl Instancer {
             Some(yaw) => PartAngles {
                 yaw,
                 pitch: m.barrel_pitch,
-                recoil: 0.0,
+                ..PartAngles::default()
             },
             // No simulated turret: the demo aim, but a pitch the caller set (WP11.8b) wins over its
             // guess, so a gun that does not turn (a gunboat's) is raised like one that does.
@@ -1469,12 +1501,23 @@ impl Instancer {
                         let mut world = [Mat4::IDENTITY; MAX_PARTS];
                         // A turret the simulation turns is drawn at its angle; any other
                         // turret part follows the demo aim (if there is one).
-                        let angles = self.joint_angles(m, [x, z], steps, view.alpha);
+                        let mut angles = self.joint_angles(m, [x, z], steps, view.alpha);
+                        // Only a model with a load part looks its load up.
+                        let load = if parts.iter().any(|p| p.joint == Joint::Load) {
+                            self.load_of(slot)
+                        } else {
+                            Some(sf_data::vehicle_look::LoadPose::default())
+                        };
+                        angles.load = load.unwrap_or_default();
                         pose_parts(Mat4::from_cols_array_2d(&unit), parts, angles, &mut world);
                         for (i, part) in parts.iter().enumerate().take(MAX_PARTS) {
                             // A part kept only as the frame of its children
                             // has nothing to draw.
                             if i > 0 && self.models.mesh_triangles(part.mesh) == 0 {
+                                continue;
+                            }
+                            // An empty bin has no load to draw.
+                            if part.joint == Joint::Load && load.is_none() {
                                 continue;
                             }
                             let model = self.with_gear(
@@ -2606,6 +2649,89 @@ mod tests {
         .with_turret(Facing::new(64), Facing::new(96))
         .with_barrel_pitch(0.2)
         .with_id(UnitId::from_parts(slot, 0))
+    }
+
+    /// The heap of a harvester follows its load: a full bin (and one the game does not list) draws it where the model
+    /// has it, a part of a load draws it lower and narrower by the numbers of `vehicle_look.ron`, an empty bin draws
+    /// none, over capacity is full. Only the load moves, only in its own slot, and the demo's aim does not turn it.
+    #[test]
+    fn the_heap_slide_follows_the_load() {
+        use crate::mesh::MeshData;
+        use crate::model::{ModelBounds, ModelLods, RigPart};
+        let id = |n: usize| MeshId((crate::model::BUILTIN_MESHES + n) as u16);
+        let at = Vec3::new(-1.45, 2.56, 0.0);
+        let parts = vec![
+            RigPart {
+                mesh: id(0),
+                parent: None,
+                rest: Mat4::IDENTITY,
+                joint: Joint::Fixed,
+            },
+            RigPart {
+                mesh: id(1),
+                parent: Some(0),
+                rest: Mat4::from_translation(at),
+                joint: Joint::Load,
+            },
+        ];
+        let bounds = ModelBounds {
+            min: Vec3::splat(-3.0),
+            max: Vec3::splat(3.0),
+            reach: 6.0,
+        };
+        let chain = ModelLods::with_parts(vec![parts], vec![], bounds).unwrap();
+        let models = ModelSet::new(vec![MeshData::cube(), MeshData::cube()], vec![chain]).unwrap();
+        let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
+        inst.set_models(models);
+        // Facing 0: the unit's frame is the world's.
+        inst.update_tick([1, 2].map(|slot| {
+            let p = v2(8 + 12 * i32::try_from(slot).unwrap(), 32);
+            motion(p, p, 0, 0).with_id(UnitId::from_parts(slot, 0))
+        }));
+        let cam = camera(1.0, (32.0, 32.0), 64.0);
+        let frustum = Frustum::from_view_proj(cam.view_proj());
+        let mut heaps = |loads: &[(u32, f32)], aim: Option<[f32; 2]>| -> Vec<Mat4> {
+            inst.set_aim(aim);
+            inst.set_loads(loads.iter().copied());
+            inst.build(&frustum, 1.0, |_, _| 0.0);
+            assert_eq!(inst.mesh_instances(id(0)).len(), 2, "both hulls are drawn");
+            inst.mesh_instances(id(1))
+                .iter()
+                .map(|i| Mat4::from_cols_array_2d(&i.model))
+                .collect()
+        };
+        let rest = heaps(&[], None);
+        assert_eq!(rest.len(), 2, "a unit that is not listed has a full bin");
+        assert!((rest[0].w_axis.y - 2.56).abs() < 1e-5);
+        // (load, metres sunk, scale along the three axes); slot 2 is not listed and stays full.
+        for (fill, sink, scale) in [
+            (1.0, 0.0, [1.0, 1.0, 1.0]),
+            (1.5, 0.0, [1.0, 1.0, 1.0]),
+            (0.625, 0.60, [0.96, 0.925, 0.895]),
+            (0.25, 1.40, [0.90, 0.80, 0.76]),
+        ] {
+            let got = heaps(&[(1, fill)], None);
+            assert_eq!(got.len(), 2, "{fill}");
+            assert_eq!(got[1], rest[1], "{fill}: the other unit");
+            let d = (rest[0].w_axis - got[0].w_axis).truncate();
+            assert!(
+                (d - Vec3::new(0.0, sink, 0.0)).length() < 1e-4,
+                "{fill}: {d}"
+            );
+            let ratio = |k: usize| got[0].col(k).length() / rest[0].col(k).length();
+            for (k, want) in scale.into_iter().enumerate() {
+                assert!(
+                    (ratio(k) - want).abs() < 1e-4,
+                    "{fill}: axis {k}: {}",
+                    ratio(k)
+                );
+            }
+        }
+        // Empty: no heap for that unit, the other keeps its own.
+        assert_eq!(heaps(&[(1, 0.0)], None), [rest[1]]);
+        assert!(heaps(&[(1, 0.0), (2, 0.0)], None).is_empty());
+        // The aim that turns turrets leaves the heap alone.
+        assert_eq!(heaps(&[], Some([60.0, 60.0])), rest);
     }
 
     /// The anchor is where the drawn barrel carries it: the barrel instance the frame uploaded, times the

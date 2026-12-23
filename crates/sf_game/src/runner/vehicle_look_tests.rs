@@ -173,6 +173,38 @@ fn a_shown_shot_slides_the_drawn_muzzle_back_and_it_returns() {
     }
 }
 
+/// Building the units of a frame tells the instancer how full every harvester's bin is, and nothing about any other unit: empty at the
+/// start of the sandbox, and the share of the capacity once one has mined.
+#[test]
+fn the_default_game_fills_the_bins_of_its_harvesters() {
+    let mut r = runner("--sandbox --harvest");
+    step_to(&mut r, 3);
+    let miner = view_of(&r, "harvester");
+    r.build_units(0.0, 0.0, None);
+    assert_eq!(r.instancer.load_share(miner.id.index()), Some(0.0));
+    let tank = view_of(&r, "heavy_tank");
+    assert_eq!(r.instancer.load_share(tank.id.index()), None);
+    // The scene's first harvester has no orders; `--harvest` adds those that mine.
+    let mut tick = 3;
+    let (slot, load, capacity) = loop {
+        tick += 200;
+        assert!(tick < 6000, "no harvester of the sandbox ever mined");
+        step_to(&mut r, tick);
+        let loaded = r.snap.views().iter().find_map(|v| {
+            let (load, capacity) = r.snap.cargo_of(v.id)?;
+            (load > 0).then_some((v.id.index(), load, capacity))
+        });
+        if let Some(found) = loaded {
+            break found;
+        }
+    };
+    r.build_units(0.0, 0.0, None);
+    assert_eq!(
+        r.instancer.load_share(slot),
+        Some(f32::from(load) / f32::from(capacity))
+    );
+}
+
 /// A restart replaces the scene: the new game has no barrel sliding.
 #[test]
 fn a_new_scene_has_no_barrel_sliding() {

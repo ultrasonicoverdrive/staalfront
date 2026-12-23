@@ -3091,6 +3091,7 @@ impl Runner {
     /// icon band and the far-zoom scales by zoom), pick the unit under the cursor in what was built
     /// and highlight it. A click on it selects it ([`Runner::handle_selection`]).
     fn build_units(&mut self, alpha: f32, clock: f64, cursor: Option<(f32, f32)>) {
+        self.apply_loads();
         let view_proj = self.camera.view_proj();
         let (width, height) = self.viewport;
         let frustum = Frustum::from_view_proj(view_proj);
@@ -3240,6 +3241,12 @@ impl Runner {
                 .copied()
                 .filter(|&(slot, _)| slot < first_wreck),
         );
+    }
+
+    /// The ore in the bins of the harvesters is drawn as full as the snapshot says. First thing in `build_units`.
+    fn apply_loads(&mut self) {
+        self.instancer
+            .set_loads(crate::cargo_view::loads(&self.snap));
     }
 
     /// The shots the effects showed this frame start their shooters' recoil at `clock` (WP11.8b). After

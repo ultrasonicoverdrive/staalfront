@@ -315,6 +315,61 @@
         ),
     ],
 
+    // The ore in the bin of the harvesters (docs/rules/vehicle_look.md, "The load of the harvester"): the heap of a FULL bin,
+    // coarse chunks lying in small broken ore. The game sinks and shrinks it with the load (`load` of
+    // assets/config/vehicle_look.ron), so it must fit the bin at every height; tests/fast/harvester_load.rs holds it inside
+    // the walls and under the two team bars across the mouth. The bin: floor at `floor_y`, `at` is (x of its middle, height
+    // where a full heap meets the walls); lengths in millimetres from there.
+    load: (
+        floor_y: 1300,
+        at: (-1450, 2560),
+        // Permille of the ore's one colour, `stone_color` of assets/config/terrain_look.ron, per channel (R, G, B):
+        // (212, 126, 38) the stones, (238, 145, 44) the lighter ones, (153, 85, 28) the broken small ore between them, for (170, 97, 32).
+        // The load may be lighter than the neon test allows the ground (235): small stones in the shade of the bin, no glow.
+        stone: (1250, 1300, 1200),
+        light: (1400, 1500, 1400),
+        bed: (900, 880, 900),
+        // Two mounds, behind and before the bars, and a valley under them.
+        bed_crest: [(-1440, 0), (-1060, 430), (-690, 30), (240, 30), (560, 430), (880, 500), (1440, 0)],
+        bed_half_z: 1370,
+        bed_corner: 130,
+        far_lumps: (15, 4),
+        five_sided: 12,
+        lumps: [
+            (at: (847, 116, 23), r: 432, h: 600, turn: 42, light: true),
+            (at: (723, -25, -965), r: 430, h: 600, turn: 49, light: false),
+            (at: (-1080, -25, -1), r: 362, h: 600, turn: 0, light: false),
+            (at: (-1088, -25, 1052), r: 350, h: 577, turn: 48, light: false),
+            (at: (802, 64, 739), r: 372, h: 600, turn: 51, light: false),
+            (at: (1016, 7, -511), r: 366, h: 600, turn: 22, light: false),
+            (at: (620, 10, -385), r: 365, h: 600, turn: 55, light: true),
+            (at: (1013, 14, 407), r: 364, h: 600, turn: 60, light: false),
+            (at: (-1058, -1, -609), r: 345, h: 600, turn: 0, light: true),
+            (at: (-1084, -6, 531), r: 330, h: 600, turn: 12, light: false),
+            (at: (1174, -25, 1095), r: 285, h: 417, turn: 34, light: false),
+            (at: (533, 11, 383), r: 277, h: 597, turn: 18, light: true),
+            (at: (526, -25, 1137), r: 275, h: 458, turn: 46, light: false),
+            (at: (-1118, -22, -1100), r: 262, h: 469, turn: 35, light: true),
+            (at: (-979, 19, -302), r: 264, h: 550, turn: 49, light: false),
+            (at: (-96, 0, 10), r: 220, h: 110, turn: 19, light: false),
+            (at: (-446, -4, -213), r: 215, h: 112, turn: 34, light: false),
+            (at: (-437, -4, 209), r: 210, h: 112, turn: 55, light: true),
+            (at: (11, -8, -432), r: 204, h: 116, turn: 57, light: false),
+            (at: (25, -9, 449), r: 226, h: 117, turn: 22, light: false),
+            (at: (-373, -15, 683), r: 252, h: 123, turn: 35, light: false),
+            (at: (361, 1, -10), r: 191, h: 110, turn: 0, light: true),
+            (at: (1267, -25, -1054), r: 195, h: 329, turn: 17, light: false),
+            (at: (361, -15, 793), r: 204, h: 123, turn: 1, light: true),
+            (at: (1280, -25, 716), r: 191, h: 334, turn: 60, light: false),
+            (at: (-851, -14, -903), r: 184, h: 122, turn: 17, light: false),
+            (at: (-1271, -25, -317), r: 193, h: 372, turn: 30, light: true),
+            (at: (-1288, -25, -864), r: 181, h: 330, turn: 41, light: false),
+            (at: (-255, -12, -634), r: 155, h: 120, turn: 13, light: false),
+            (at: (-260, -18, -920), r: 156, h: 120, turn: 25, light: false),
+            (at: (-146, -21, 1015), r: 186, h: 129, turn: 28, light: true),
+        ],
+    ),
+
     // The painter layers only the kit's vehicles get (sf_model_gen::paint::config::VehicleLayers).
     // rivets: a row inset from every hard edge longer than `min_edge_mm`; weld: a bead along such an edge,
     // with a ripple every `pitch_mm`; links: dark gaps and a lighter pin across the band every `pitch_mm`

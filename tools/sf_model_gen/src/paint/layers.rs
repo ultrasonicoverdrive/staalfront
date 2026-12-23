@@ -29,6 +29,10 @@ pub enum Role {
     Rubber,
     Accent,
     Paint3,
+    /// The ore of a harvester's load: the stones, the lighter stones, the earth between them.
+    Ore,
+    OreLight,
+    OreBed,
 }
 
 impl Role {
@@ -41,8 +45,16 @@ impl Role {
             "rubber" => Role::Rubber,
             "accent" => Role::Accent,
             "paint3" => Role::Paint3,
+            "ore" => Role::Ore,
+            "ore_light" => Role::OreLight,
+            "ore_bed" => Role::OreBed,
             _ => return None,
         })
+    }
+
+    /// Loose ore: no paint, so none of its wear, dust or rivets, and never part of a team stripe beside it.
+    pub fn is_ore(self) -> bool {
+        matches!(self, Role::Ore | Role::OreLight | Role::OreBed)
     }
 }
 
@@ -56,6 +68,9 @@ pub(super) fn role_name(r: Role) -> &'static str {
         Role::Rubber => "rubber",
         Role::Accent => "accent",
         Role::Paint3 => "paint3",
+        Role::Ore => "ore",
+        Role::OreLight => "ore_light",
+        Role::OreBed => "ore_bed",
     }
 }
 
@@ -257,6 +272,9 @@ pub struct Ctx {
     /// The LOD0 triangles of the team mask (a `team` face that points up): the mask grows round them.
     pub team_tris: Vec<[P; 3]>,
     pub bvh: Bvh,
+    /// The occluders of everything but the load, when the model has one: the load comes and goes, so the bin is
+    /// painted as if it were empty.
+    bvh_unloaded: Option<Bvh>,
     rays: Vec<[f32; 3]>,
 }
 
@@ -310,7 +328,14 @@ impl Ctx {
             .filter(|(_, i)| roles[usize::from(i.mat)] == Role::Team && i.n[1] >= cfg.team.min_ny)
             .map(|(t, _)| t.v)
             .collect();
+        let hull: Vec<[P; 3]> = lod0
+            .tris
+            .iter()
+            .filter(|t| !roles[usize::from(t.mat.0)].is_ore())
+            .map(|t| t.v)
+            .collect();
         Self {
+            bvh_unloaded: (hull.len() < tris.len()).then(|| Bvh::build(&hull)),
             team_tris,
             cfg: cfg.clone(),
             roles,
@@ -373,6 +398,19 @@ impl Ctx {
     /// Ambient occlusion and cavity (per mille) at `pos` on a surface with unit normal `n`
     /// (per mille). The rays start `offset_mm` above the surface.
     pub fn occlusion(&self, pos: P, n: [i32; 3]) -> (i32, i32) {
+        self.occlusion_in(&self.bvh, pos, n)
+    }
+
+    /// [`Ctx::occlusion`] for a point of the triangle `ti`: the load does not darken the bin round it.
+    pub fn occlusion_on(&self, pos: P, ti: &TriInfo) -> (i32, i32) {
+        let bvh = match &self.bvh_unloaded {
+            Some(b) if !self.roles[usize::from(ti.mat)].is_ore() => b,
+            _ => &self.bvh,
+        };
+        self.occlusion_in(bvh, pos, ti.n)
+    }
+
+    fn occlusion_in(&self, bvh: &Bvh, pos: P, n: [i32; 3]) -> (i32, i32) {
         let a = &self.cfg.ao;
         let nf = unit(n.map(|c| c as f32));
         let helper = if nf[1].abs() < 0.9 {
@@ -396,7 +434,7 @@ impl Ctx {
         let (mut far, mut near) = (0i64, 0i64);
         for r in &self.rays {
             let d = [0, 1, 2].map(|k| r[0] * t[k] + r[1] * b[k] + r[2] * nf[k]);
-            if let Some(h) = self.bvh.nearest(o, d, 0.0, reach) {
+            if let Some(h) = bvh.nearest(o, d, 0.0, reach) {
                 far += ((reach - h) * 1000.0 / reach) as i64;
                 if h < cav {
                     near += ((cav - h) * 1000.0 / cav) as i64;
@@ -414,7 +452,8 @@ impl Ctx {
         let role = self.roles[usize::from(ti.mat)];
         let ny = ti.n[1];
         let team = ny >= cfg.team.min_ny
-            && ((role == Role::Team) || (!matches!(role, Role::Metal) && self.near_team(pos)));
+            && ((role == Role::Team)
+                || (!matches!(role, Role::Metal) && !role.is_ore() && self.near_team(pos)));
         // A team face on a side is plain paint of the config's side slot.
         let role = if role == Role::Team && !team {
             Role::from_name(&cfg.team.side_slot).unwrap_or(Role::Paint2)
@@ -506,7 +545,7 @@ impl Ctx {
             role,
             Role::Paint | Role::Paint2 | Role::Accent | Role::Paint3
         );
-        if !team {
+        if !team && !role.is_ore() {
             // Rain streaks on steep faces.
             let s = &cfg.streak;
             if ny.abs() < s.max_ny {

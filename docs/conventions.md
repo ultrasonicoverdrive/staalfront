@@ -248,8 +248,10 @@ PLAN.md).
   `exclude`) and checks that the release and smoke commands still stand there word for word (the three release
   steps of sf_math, sf_data and sf_sim stand in the job `headless`, which runs on both systems for every PR).
   A new crate lands in `rest`, a new sf_headless test program in `headless-rest`: nothing to edit. A new sf_game
-  test program must be named in the `game-tests` line (`gpu` has its own group `game-gpu`, so `--test '*'` is gone);
-  the lint says so when it is not. Giving a package its own group: add the group, its `include` line and its
+  test program must be named in the `game-tests` line (`gpu` runs in three groups of its own, so `--test '*'` is gone);
+  the lint says so when it is not. The three groups cut `gpu` by module: `game-gpu-a` and `game-gpu-b` name theirs
+  (`x::`), `game-gpu` takes every other one (`--skip x::`), so a new module lands there with nothing to edit; the lint
+  checks that each module runs in exactly one group. Look at the cut again when a new module is slow. Giving a package its own group: add the group, its `include` line and its
   step, and one `--exclude` in `rest`. A group may take half of a package's tests by name (`-- X` and
   `-- --skip X`, the same substring match: `model-gen-structures` and `model-gen` for `structures_`, `game-lib-runner` and
   `game-lib-rest` for `runner::`); every such step ends in `| bash scripts/ci-min-tests.sh N` (with `shell: bash`),
@@ -335,6 +337,9 @@ PLAN.md §3 WP1.10 has this WP fix the engine convention here:
   with `muzzle_l` and `muzzle_r` has one `barrel`, so both recoil together. An empty node whose name starts with `fx_exhaust`
   (`fx_exhaust`, `fx_exhaust_l`, ...) marks where exhaust smoke starts while the vehicle moves (`effects.ron`, `exhaust`): put it
   under the `hull` at the pipe, in metres in the model's frame; the first such node is used, and a model without one has no exhaust.
+- A vehicle model may have a node `load` under `hull` (WP11.12h): the load of a full bin. The engine draws it as a part of its
+  own that sinks and shrinks with the load (`load.steps` of `vehicle_look.ron`) and leaves it out when the bin is empty. It
+  carries no team colour. `sf_asset_check` fails a `load` that hangs elsewhere.
 
 ### Levels of detail in the file (art set v4)
 
