@@ -412,13 +412,14 @@ fn the_shroud_is_the_same_with_the_haze_on_and_explored_ground_is_hazed() {
         tint: [0.1, 0.1, 0.12],
         shroud: [0.02, 0.02, 0.03],
     };
-    let picture = |haze: Option<HazeLook>, explored: bool| {
-        let mut r = renderer_of(SIZE, SIZE);
-        r.set_terrain(&map);
-        r.set_view_proj(vp);
-        // The focus is given short, so that the ground in view is in haze (the game's own is under 2 %).
-        r.set_focus_distance(Some(dist * 0.3));
-        r.set_haze_light(colours());
+    // One renderer draws the four pictures (its setup is most of the run time), the first one again at the end.
+    let mut r = renderer_of(SIZE, SIZE);
+    r.set_terrain(&map);
+    r.set_view_proj(vp);
+    // The focus is given short, so that the ground in view is in haze (the game's own is under 2 %).
+    r.set_focus_distance(Some(dist * 0.3));
+    r.set_haze_light(colours());
+    let mut picture = |haze: Option<HazeLook>, explored: bool| {
         r.set_haze(haze).unwrap();
         let texels = fog_of(&r, explored);
         assert!(r.set_fog(r.fog_size().unwrap(), &texels, shading));
@@ -435,6 +436,10 @@ fn the_shroud_is_the_same_with_the_haze_on_and_explored_ground_is_hazed() {
     let seen_on = picture(Some(look()), true);
     let n = differing(&seen_off, &seen_on);
     assert!(n > 2_000, "explored ground is hazed: {n} pixels");
+    assert!(
+        picture(None, false).pixels == shroud_off.pixels,
+        "the first picture drawn again differs, a state leaked between the pictures"
+    );
     save("haze_test64_off.png", &seen_off);
     save("haze_test64_on.png", &seen_on);
 }
@@ -1571,22 +1576,25 @@ fn a_cloud_of_the_shipped_dust_is_hazed_like_the_ground_it_lies_on() {
     let dist = eye_dist * 0.2;
     let at = terrain_point(&map, vp, 128, 60).expect("on the map") + Vec3::new(0.0, 0.3, 0.0);
     let cloud = dust_at(at, vp);
-    let shot = |haze: Option<HazeLook>, dust: bool| {
-        let mut r = renderer_of(SIZE, SIZE);
-        r.set_terrain(&map);
-        r.set_view_proj(vp);
-        r.set_focus_distance(Some(dist));
-        r.set_haze_light(colours());
+    // One renderer draws the pictures (its setup is most of the run time), the first one again at the end.
+    let mut r = renderer_of(SIZE, SIZE);
+    r.set_terrain(&map);
+    r.set_view_proj(vp);
+    r.set_focus_distance(Some(dist));
+    r.set_haze_light(colours());
+    let mut shot = |haze: Option<HazeLook>, dust: bool| {
         r.set_haze(haze).unwrap();
-        if dust {
-            r.set_ground_effects(&cloud);
-        }
+        r.set_ground_effects(if dust { &cloud } else { &[] });
         render_checked(&mut r)
     };
     let (bare, off, on) = (
         shot(None, false),
         shot(None, true),
         shot(Some(look()), true),
+    );
+    assert!(
+        shot(None, false).pixels == bare.pixels,
+        "the first picture drawn again differs, a state leaked between the pictures"
     );
     let worst = dust_haze_error(&map, vp, dist, pixel_at(vp, at), [&bare, &off, &on]);
     println!("dust cloud: worst channel difference {worst:.2}/255");
@@ -1600,14 +1608,9 @@ fn a_cloud_of_the_shipped_dust_is_hazed_like_the_ground_it_lies_on() {
 /// would stand clear of the haze like the unit.
 #[test]
 fn the_shipped_dust_does_not_write_the_haze_mask() {
-    let scene = |haze: Option<HazeLook>, cloud: Option<&[sf_render::EffectInstance]>| {
-        let (mut r, vp, map) = island_scene(1, haze, Round::Unit);
-        if let Some(c) = cloud {
-            r.set_ground_effects(c);
-        }
-        (render_checked(&mut r), vp, map)
-    };
-    let (bare, vp, map) = scene(None, None);
+    // One renderer draws the pictures (its setup is most of the run time), the first one again at the end.
+    let (mut r, vp, map) = island_scene(1, None, Round::Unit);
+    let bare = render_checked(&mut r);
     let dist = map_view(&map).1 * 0.5;
     let unit = unit_spot(&map, vp);
     // On the ground below the unit in the picture, the first place past the island's outer edge (checked below).
@@ -1636,8 +1639,17 @@ fn the_shipped_dust_does_not_write_the_haze_mask() {
         at.z - unit.z
     );
     let cloud = dust_at(at, vp);
-    let (off, ..) = scene(None, Some(&cloud));
-    let (on, ..) = scene(Some(look()), Some(&cloud));
+    r.set_ground_effects(&cloud);
+    let off = render_checked(&mut r);
+    r.set_haze(Some(look())).unwrap();
+    let on = render_checked(&mut r);
+    r.set_haze(None).unwrap();
+    r.set_ground_effects(&[]);
+    assert!(
+        render_checked(&mut r).pixels == bare.pixels,
+        "the first picture drawn again differs, a state leaked between the pictures"
+    );
+    drop(r);
     let worst = dust_haze_error(&map, vp, dist, pixel_at(vp, at), [&bare, &off, &on]);
     println!("dust beside a unit: worst channel difference {worst:.2}/255");
     assert!(worst <= 2.0, "{worst}/255");
@@ -1659,23 +1671,18 @@ fn a_unit_is_never_under_the_dust() {
     let at = spot + Vec3::new(0.0, 0.6, 0.0) + towards * 1.5;
     let fov_y = sf_render::CameraConfig::default().fov_y as f32;
     let cloud = super::dust_cloud::cloud(at, 40, 6.0, 200.0, vp, [SIZE as f32; 2], fov_y);
-    let shot = |unit: bool, dust: bool| {
-        let mut r = renderer_of(SIZE, SIZE);
-        r.set_terrain(&map);
-        r.set_view_proj(vp);
-        r.set_scene(&[]);
-        if unit {
-            r.set_instances(
-                MeshKind::Cube,
-                &[sf_render::scene::Instance {
-                    model: model.to_cols_array_2d(),
-                    color: [0.60, 0.10, 0.08, 1.0],
-                }],
-            );
-        }
-        if dust {
-            r.set_ground_effects(&cloud);
-        }
+    // One renderer draws the four pictures (its setup is most of the run time), the first one again at the end.
+    let mut r = renderer_of(SIZE, SIZE);
+    r.set_terrain(&map);
+    r.set_view_proj(vp);
+    r.set_scene(&[]);
+    let one = [sf_render::scene::Instance {
+        model: model.to_cols_array_2d(),
+        color: [0.60, 0.10, 0.08, 1.0],
+    }];
+    let mut shot = |unit: bool, dust: bool| {
+        r.set_instances(MeshKind::Cube, if unit { &one } else { &[] });
+        r.set_ground_effects(if dust { &cloud } else { &[] });
         render_checked(&mut r)
     };
     let (empty, unit, dusty_unit, dusty) = (
@@ -1683,6 +1690,10 @@ fn a_unit_is_never_under_the_dust() {
         shot(true, false),
         shot(true, true),
         shot(false, true),
+    );
+    assert!(
+        shot(false, false).pixels == empty.pixels,
+        "the first picture drawn again differs, a state leaked between the pictures"
     );
     let pixels = |img: &Rgba8| -> Vec<[u8; 4]> {
         img.pixels
