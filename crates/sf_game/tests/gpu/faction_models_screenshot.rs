@@ -280,24 +280,51 @@ fn changed(a: &Rgba8, b: &Rgba8, rect: [u32; 4]) -> usize {
     n
 }
 
-/// Pixels of `rect` whose hue is the palette colour of `player`.
-fn player_pixels(style: &Style, img: &Rgba8, rect: [u32; 4], player: u8) -> usize {
-    let q = style.srgb(player).map(f32::from);
-    let qmax = q[0].max(q[1]).max(q[2]);
+/// Hue in degrees, saturation and value (HSV) of an sRGB colour.
+fn hsv(c: [f32; 3]) -> (f32, f32, f32) {
+    let (max, min) = (c[0].max(c[1]).max(c[2]), c[0].min(c[1]).min(c[2]));
+    let span = max - min;
+    if max <= 0.0 || span <= 0.0 {
+        return (0.0, 0.0, max);
+    }
+    let hue = if max == c[0] {
+        60.0 * ((c[1] - c[2]) / span).rem_euclid(6.0)
+    } else if max == c[1] {
+        60.0 * ((c[2] - c[0]) / span + 2.0)
+    } else {
+        60.0 * ((c[0] - c[1]) / span + 4.0)
+    };
+    (hue, span / max, max)
+}
+
+/// How far a pixel's hue may lie from the team colour's, and the share of the team colour's saturation it must keep,
+/// to count as team paint. The paint of set v6 is worn and muted (dirt, streaks, fading, an undercoat showing through,
+/// the light's `team_saturation`), so it is never the palette colour itself; it keeps the hue. Measured on the software
+/// adapter (WP11.13a): 159 red pixels on the Meridian figure and none on the Veyran one, 213 blue on the Veyran
+/// figure and none on the Meridian one (each figure is about 1900 pixels). So skin, leather, wood and the slate cloth do not count,
+/// and without the team paint, or with the two sides swapped, the test fails.
+const TEAM_HUE_DEG: f32 = 15.0;
+const TEAM_SATURATION_SHARE: f32 = 0.5;
+
+/// Pixels of `rect` on a figure (where `img` differs from `empty`, the same view without the figures, as in
+/// [`changed`]) painted toward the palette colour of `player`: its hue, and a good part of its saturation. The ground
+/// of the test map is a red-brown earth inside the hue window, so the ground itself must not count.
+fn player_pixels(style: &Style, img: &Rgba8, empty: &Rgba8, rect: [u32; 4], player: u8) -> usize {
+    let (hue, sat, _) = hsv(style.srgb(player).map(f32::from));
     let mut n = 0;
     for y in rect[1]..=rect[3] {
         for x in rect[0]..=rect[2] {
-            let p = img.pixel(x, y);
-            let c = [p[0], p[1], p[2]].map(f32::from);
-            let max = c[0].max(c[1]).max(c[2]);
-            if max < 30.0 {
+            let (p, q) = (img.pixel(x, y), empty.pixel(x, y));
+            let moved: i32 = (0..3)
+                .map(|i| (i32::from(p[i]) - i32::from(q[i])).abs())
+                .sum();
+            let (h, s, v) = hsv([p[0], p[1], p[2]].map(f32::from));
+            if v < 30.0 || moved <= 24 {
                 continue;
             }
-            let d: f32 = (0..3)
-                .map(|k| (c[k] / max - q[k] / qmax).powi(2))
-                .sum::<f32>()
-                .sqrt();
-            n += usize::from(d < 0.12);
+            let apart = (h - hue).rem_euclid(360.0);
+            let apart = apart.min(360.0 - apart);
+            n += usize::from(apart <= TEAM_HUE_DEG && s >= sat * TEAM_SATURATION_SHARE);
         }
     }
     n
@@ -370,7 +397,7 @@ fn meridian_and_veyran_riflemen_side_by_side_at_close_zoom() {
     println!("pixels that differ between the two crops: {apart}");
     assert!(apart > 600, "the two riflemen look alike: {apart}");
     // The team material carries each owner's colour, and not the other's.
-    let own = |rect, player| player_pixels(&scene.style, &img, rect, player);
+    let own = |rect, player| player_pixels(&scene.style, &img, &empty, rect, player);
     let (mm, mv, vm, vv) = (own(bm, 0), own(bm, 1), own(bv, 0), own(bv, 1));
     println!(
         "team colour pixels: meridian crop red {mm} blue {mv}, veyran crop red {vm} blue {vv}"

@@ -285,7 +285,8 @@
         // base-colour image per model with the team colour as its alpha mask. The vehicle roles of `unit_defs.ron`
         // name these files. Since WP11.12l-2 it holds the five states of the Meridian construction center
         // (`meridian_construction_center*.glb`). Since WP11.12o it also holds the 40 map props (`neutral_prop_*.glb`, vertex colour in true
-        // metres, named by `prop_looks.ron`); every other role stays on set v5 (or v3 for infantry).
+        // metres, named by `prop_looks.ron`). Since WP11.13a the rifleman of both factions is here too
+        // (`docs/rules/infantry_v6.md`); every other role stays on set v5 (or v3 for infantry).
         "set_v6": (
             dir: "set_v6",
             axes: (front: PlusX, up: PlusY, metres_per_unit: 1.0),
@@ -332,6 +333,7 @@
                 (file: "meridian_light_tank.glb", icon: Triangle),
                 (file: "meridian_light_transport.glb", icon: Triangle),
                 (file: "meridian_repair_truck.glb", icon: Triangle),
+                (file: "meridian_rifleman.glb", icon: Circle),
                 (file: "meridian_siege_artillery.glb", icon: Triangle),
                 (file: "neutral_ferry.glb", icon: HalfCircle),
                 (file: "neutral_prop_broadleaf.glb", icon: Square),
@@ -380,6 +382,7 @@
                 (file: "veyran_heavy_tank.glb", icon: Triangle),
                 (file: "veyran_light_tank.glb", icon: Triangle),
                 (file: "veyran_repair_truck.glb", icon: Triangle),
+                (file: "veyran_rifleman.glb", icon: Circle),
                 (file: "veyran_siege_artillery.glb", icon: Triangle),
                 (file: "veyran_transport_truck.glb", icon: Triangle),
             ],

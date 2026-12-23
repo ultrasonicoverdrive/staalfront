@@ -14,7 +14,7 @@ powershell -File <staalfront-render>/tools/side_by_side/side_by_side.ps1 -Repo .
 
 * **`--set v6 --only <category>`** (`tools/sf_model_gen/src/v6/`): `mod.rs` holds the `Category` enum and dispatches to one
   module per category. `vehicles` returns exactly the 16 files `--vehicles` writes (same call, so `assets/set_v6` is byte
-  for byte unchanged; `--check` proves it); `props` writes the 40 map prop models of WP11.12o (`docs/rules/props_v6.md`); `structures` and `infantry` are empty stubs the later packages fill.
+  for byte unchanged; `--check` proves it); `props` writes the 40 map prop models of WP11.12o (`docs/rules/props_v6.md`); `infantry` writes the painted rifleman of both factions (`docs/rules/infantry_v6.md`); `structures` writes the Meridian structures (`docs/rules/structures_v6.md`).
 * **The views** (`assets/design/views.ron`): the concept camera (seen from the front, 35 degrees towards the vehicle's
   left, 30 degrees up, field of view 30, distance 1.5 bounding-box diagonals, flat grey 128, 800 x 450) and the two game
   zooms 0.12 and 0.30 of the shipped game camera (`camera.ron`) at 1280 x 720. All numbers are data, pinned by

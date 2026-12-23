@@ -348,6 +348,11 @@ impl PaintCfg {
         Self::parse(PAINT_RON).unwrap_or_else(|e| panic!("assets/design/props_paint_v6.ron: {e}"))
     }
 
+    /// Whether `name` is a surface a material can be painted as.
+    pub fn is_surface(name: &str) -> bool {
+        Kind::from_name(name).is_some()
+    }
+
     /// The image side of a model.
     pub fn side_of(&self, stem: &str) -> u32 {
         for (pat, side) in &self.sides.rows {

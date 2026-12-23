@@ -5698,6 +5698,103 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   in release, measured while another build ran (`hud::tests::the_cost_of_the_selection_panel_per_frame`, ignored); an earlier, quieter run with another barracks gave 27 to 35 µs.
 * **Not done.** Clicks on the panel, the e2e scenario, the golden, tab tooltips; see `hud.md`. Measurements and pictures: the PR body and `docs/screenshots/wp11.17i-2/`.
 
+### WP11.13a note: the painted rifleman (`wp/11.13a-rifleman-v6`, 23-12-2026)
+
+* **What.** The rifleman of both factions is a painted set v6 model with three levels (1312 / 264 / 60 and 1282 / 262 / 60 triangles; 1280 or 1282 / 250 / 60 in the first files)
+  and a `muzzle` node, made by `sf_model_gen --set v6 --only infantry` from `assets/design/infantry_v6.ron` (rule:
+  `docs/rules/infantry_v6.md`, pictures: `docs/screenshots/wp11.13a`). `sf_sim` is untouched. The rifleman's HUD pictures
+  are redrawn from the new model: six files, both factions at three sizes.
+* **Readability.** No limit moved. The set v3 rifleman was 6 + 6 of the day and 1 + 1 of the dusk cases in structure shadow
+  under a limit, and the far-ground minimum of overcast (6.10); the new one has no case in shadow and that minimum is 6.12 (6.41 with the files of the first round, see the fix round below).
+  On cracked earth the worst dE is 13.05 (was 12.61) and the floor of that test went from 12.3 to 12.7.
+* **Where the plan and the code differ** (plan: `docs/handover/2026-12-18/notes/buildplan-11.13a-infantry-first-cut.md`).
+  (1) Trousers: a first round with lighter sand trousers came to 11.14 on cracked earth, under the limit; they are
+  green-grey for that reason. (2) Image side: the first files had 512; it is 256 as planned since the fix round (below). (3) Muzzle: the plan has it
+  about 0.72 m out and 1.22 m up with the rifle across the chest; the rifle is in the shoulder and points forward, so
+  the tip is 0.98 m out and 1.165 m up. (4) Shoulders: the plan says 0.54 m across, the figure measures 0.69 m over the
+  shoulder patches (wider, so the two patches read from above). (5) Rifle: the plan says 1.10 m, it is 0.935 m long.
+  (6) One data file: the plan has a paint file of its own (`infantry_paint_v6.ron`); shapes, palettes and paint are
+  all in `assets/design/infantry_v6.ron`, which takes the rest of the paint from `props_paint_v6.ron`. (7) Level 1:
+  the plan has limbs of six and a helmet of eight corners; inside 250 triangles the limbs have four and the helmet six (the budget of level 1 is 320 since the second round after the review, see below; the corners stayed).
+* **Fix round before the review.** (1) Limbs: at level 1 an arm or a leg has four corners, and as a circle of four its
+  flats were at 0.71 of the half sizes the data and the test claimed (77 mm for a ring of 50). A ring of four corners
+  is now the rectangle of its half sizes and is stretched at a bend; the test measures the lofted mesh. (2) The data
+  file is checked as the props' paint file is, and further (the list is in the rule); the refusal test has a row for
+  each (37 cases then, 42 after the review). (3) `muzzle` names a joint instead of repeating its numbers. (4) The written files are loaded with the engine's
+  loader and the anchor is asserted at every level, which closes "not verified" point one of the plan. (5) The helmet
+  test compares the outline from above. (6) Tests that listed the textured models, the files of the folder or the
+  stubs of the generator name the two riflemen (`anim_tests`, `vehicle_trial_look`, `pins::vehicles`,
+  `pins::design_sheets`); the close-up screenshot test measures hue and saturation toward the team colour instead of
+  counting pixels of the exact palette colour: 139 red pixels of the 1849 of the Meridian figure, 203 blue of the 1999
+  of the Veyran one, none of the other side's colour on either (software adapter). (7) Image side 512 to 256: at
+  the start zoom and at zoom 0.05 the game pictures of both sides are the same to the eye, the HUD picture is
+  slightly softer; the files go from 422 and 409 KB to 257 268 and 254 256 bytes. (8) At 256 the Veyran rifleman came
+  to 11.77 on water in the day's structure shadow (two cases under 12, none at 512); its cloth and trousers are four
+  levels darker, (146, 158, 174) and (108, 116, 130), and it has none again. (9) Measured after the round: the
+  thinnest place of a limb at level 1 is 103.1 mm (numbers of that round; the round after the review has its own
+  below); the team share seen from above is 9.9 / 10.3 / 5.1 % (Meridian,
+  levels 0 to 2) and 10.5 / 11.7 / 5.1 % (Veyran); cracked earth is 13.05 at the worst as before (level 0, pitch 0);
+  the far-ground minimum of overcast is 6.12 (was 6.41 with the first files: the jacket and legs of level 2 are wider).
+  The cases in structure shadow are the pinned ones; `terrain_readability` prints them per file, and with the set v3
+  riflemen wired back in the only lines more are the Meridian set v3 rifleman's (day 6 + 6, dusk 1 + 1). The painted
+  rifleman alone is at least 15.93 / 16.86 (day, Meridian / Veyran), 16.56 / 16.35 (overcast), 17.71 / 20.11 (dusk)
+  and 16.75 / 16.58 (neutral) against the ground of its island, and no silhouette of it has ring ground behind it.
+  (10) Level 1 at the start zoom, before and after the round: `docs/screenshots/wp11.13a/fix_round_level1.jpg`. The
+  arms and legs are a little fuller; the figures do not read as boxes.
+* **Fix round after the first review.** (1) The pack straps turned through themselves on the shoulder: their `up` lay in
+  the plane they bend in, so the ring frame flipped 160 degrees between two rings. `up` is now Z and the half sizes
+  are swapped to (28, 16), so the strap is as before, flat on the chest. (2) The first ring of the Meridian helmet
+  stood 5 mm forward of the next, which tilted the brim into the ring above it; it stands at -5 like the rest. (3) The
+  sliver in the right arm at level 1: the two triangles of a quad were each turned outward by themselves, and a quad
+  stretched at a sharp bend is not flat; they are wound together now. (4) New refusals: a ring frame that turns more
+  than 45 degrees between two rings (the largest in the file is 22), a ring centre over 2 m from the origin (the
+  offset alone is checked first, so (112, 2147483000, 0) is refused and does not wrap). New rows in the refusal test
+  for those, for a path that folds back and for half sizes over 600: 42 cases, and the test asserts the number.
+  (5) `fast::infantry::no_triangle_of_any_part_faces_inward` walks all parts at all levels (1 872 triangles): no edge
+  twice in the same direction. It fails on the old brim and on quads wound per triangle; a strap with the old `up` is
+  stopped by the refusal, with that refusal off the quads of the turned strap are wound alike and the walk does not
+  see it. (6) Meridian team share at level 1 from 10.3 to 11.4 %: the helmet band is 90 mm high instead of 74 (it
+  ends 106 mm up the dome at levels 0 and 1; level 0 has one ring more inside it). Shoulders and pack flap
+  are shared with the Veyran figure, which is at 11.6 %, so they stay. At the start zoom a Meridian man has 18 and
+  24 red pixels by day (15 and 21 before) and 11 and 15 at dusk (13 and 15): a small gain by day, none at dusk. (7)
+  At level 2 the Meridian figure came to 40.4 % team mask straight from above (the checker allows 40) once the brim
+  no longer covered the edge of the pack; the top of the pack is 76 mm deep instead of 80. (8) Measured: thinnest
+  limb 103.1 mm; team share 11.3 / 11.4 / 4.8 % (Meridian) and 10.5 / 11.6 / 4.8 % (Veyran); from above 30 cells
+  only Meridian, 153 only Veyran, 1 181 in all; cracked earth 12.84 at the worst (13.05 before: more red on the
+  helmet); far-ground minimum of overcast 6.14 (pin 6.12, within its 0.1); the cases in structure shadow are the 37
+  pinned lines, none a rifleman; the rifleman alone is at least 16.01 / 17.29 (day), 16.64 / 16.50 (overcast), 17.77 /
+  20.08 (dusk), 16.74 / 17.22 (neutral). The files are 261 680 and 257 292 bytes. Every picture of the package is of
+  these files; `levels.jpg` and `firing.jpg` are new.
+* **Second fix round after the review.** The review found the shoulders open at level 1: `arm_l` and `arm_r` had caps
+  at level 0 only, and the game culls back faces, so from the game's angle about 4 % of what a man shows at the start
+  zoom was a hole. **Decision: the budget of level 1 goes from 250 to 320 triangles (pair 500 to 640).** Taken by the
+  orchestrator on 23-12-2026 under the owner's standing instruction to follow its own advice; the owner is told the
+  same day. With 250 the ends could not all be closed without dropping something else. (1) A cap has the material of
+  the end ring of the part in the file, at every level; before, it had the material of the ring it closed, which
+  would have made the closed shoulder a team-coloured lid at level 1. For the caps that existed nothing changes.
+  (2) `sf_asset_check::class::budget` and its tests, the help text (whose building and vehicle numbers were stale
+  too), `pins::models` and the docs carry 1500 / 320 / 60 and 3000 / 640 / 120. (3) `far_caps: (true, true)` on both
+  arms, both boots and the bed roll: 1312 / 264 / 60 and 1282 / 262 / 60 triangles. The pack flap stays. (4)
+  `fast::infantry::no_open_end_shows_to_the_game_camera`: nearest triangle per cell with back faces kept, three
+  pitches, eight headings, both figures, three levels; at most 2 per mille back-face cells and at most 5 cells a
+  part, the rifle, the two legs and the Veyran skirt named with their own limits (42, 30 and 14 cells). Measured:
+  1.28 to 1.59 per mille at level 1 (43 before), under 0.5 at levels 0 and 2; what is left is the muzzle (37 cells at
+  most), the hip tops (25) and the skirt (11).
+  `fast::infantry::a_far_cap_has_the_material_of_the_end_ring`; the triangle counts are pinned. (5) Both files
+  (263 328 and 257 492 bytes), the six HUD pictures and the pictures of the package are redone, `firing.jpg`
+  excepted (three runs caught no flash). The cap rule alone, with `far_caps` as before, writes the old files byte
+  for byte (`--check` clean), so no other pin moves by it. Team share 11.3 / 11.0 / 4.8 and 10.5 / 11.3 / 4.8 %;
+  cracked earth 12.85; far ground overcast 6.15 (pin 6.12 kept). (6) Main came in with the ore tile of WP11.11j4a
+  as ground of the readability test. **In a structure's shadow on the empty ore field (`ore0_tile`, cracked earth)
+  the painted Meridian rifleman is under 12 in all its 6 cases in neutral and day and in 5 in overcast (worst 10.49,
+  9.02, 10.49); the set v3 one missed in 4, 4 and 3.** The pinned counts of that list go 10 to 12, 7 to 9 and 3 to
+  5. The files of before this round give the same counts, so the closed ends are not the cause: the sand tunic is
+  nearer to that earth than the old dark figure. Open point for the palette (11.13b). Out of the shadow the lowest
+  of the painted rifleman alone on its island is now on that ground too: 14.37 / 16.32 (day, Meridian / Veyran),
+  12.52 / 15.77 (overcast), 17.77 / 20.06 (dusk), 13.81 / 16.54 (neutral); the limit of 12 holds.
+* **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and
+  look different beside it. The scenario copies of `unit_defs.ron` still name the files they named: 28 the set v4 riflemen, 5 the set v3 ones.
+
 ### WP11.17m-1 note: the HUD of 2026, plate, layout and pictures (23-12-2026, `wp/11.17m-1-hud-plate`)
 
 * **Done.** Packages 1 to 3 of the HUD 2026 plan. Plates, tiles, buttons and bars are painted by the UI shader from `hud_material.ron` (gradient, worn edge, inner light, grain, soft shadow), still in

@@ -203,7 +203,7 @@ fn a_sheet_with_an_unknown_field_is_refused() {
 }
 
 #[test]
-fn the_v6_categories_are_these_names_and_the_stubs_are_empty() {
+fn the_v6_categories_are_these_names_and_write_these_files() {
     let names: Vec<&str> = Category::ALL.iter().map(|c| c.name()).collect();
     assert_eq!(names, ["vehicles", "structures", "infantry", "props"]);
     for c in Category::ALL {
@@ -225,7 +225,13 @@ fn the_v6_categories_are_these_names_and_the_stubs_are_empty() {
     // Seven since WP11.12l-5.
     assert_eq!(st.len(), 7 * 6);
     assert_eq!(st[0], "meridian_construction_center.glb");
-    assert!(Category::Infantry.files().is_empty());
+    // WP11.13a: the infantry has its first files, the rifleman of both factions (tests/fast/infantry.rs pins them).
+    let inf: Vec<String> = Category::Infantry
+        .files()
+        .into_iter()
+        .map(|f| f.0)
+        .collect();
+    assert_eq!(inf, ["meridian_rifleman.glb", "veyran_rifleman.glb"]);
     // WP11.12o: the props have their files (tests/props_v6.rs pins them).
     assert_eq!(Category::Props.files().len(), 40);
 }

@@ -12,6 +12,7 @@
 
 mod arch_kit;
 mod harvester_load;
+mod infantry;
 mod paint;
 mod paint_detail;
 mod structures_cloth;

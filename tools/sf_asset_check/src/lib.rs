@@ -29,9 +29,10 @@
 //! share rasterises the LOD0 triangles on the ground plane and takes the
 //! topmost triangle per pixel ([`raster`]).
 //!
-//! Budgets (LOD0/LOD1/LOD2): infantry 1500/250/60 (raised from 800 by the
-//! orchestrator, see `assets/set_v3/README.md`), two-figure units twice that,
-//! vehicle, decor and wreck 1500/500/150, building 5000/1500/300.
+//! Budgets (LOD0/LOD1/LOD2): infantry 1500/320/60 (LOD0 raised from 800 by
+//! the orchestrator, see `assets/set_v3/README.md`; LOD1 from 250 in WP11.13a,
+//! so every end the camera sees into can be closed there), two-figure units
+//! twice that; the other classes are in [`class::budget`].
 
 pub mod check;
 pub mod class;
