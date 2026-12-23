@@ -215,7 +215,7 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     set of numbers in `terrain_look.ron`, whichever ground is drawn.
   * **Calm from afar**: from the start zoom the tile is sampled up to `1 + far_blur` times coarser.
     Shimmer (standard deviation of a pixel over quarter-pixel shifts of the camera) against the painted ore: 1.77
-    against 1.99 at zoom 0.3, 2.32 / 3.06 at 0.45, 2.73 / 4.21 at 0.6, 3.06 / 4.66 at 0.8
+    (on the Windows machine it was built on; 1.84 in CI on Linux) against 1.99 at zoom 0.3, 2.32 / 3.06 at 0.45, 2.73 / 4.21 at 0.6, 3.06 / 4.66 at 0.8
     (`the_ore_shimmers_no_more_than_the_painted_ore`).
   * **It is stone, not lava**: no emissive term, a small warm specular, no texel lighter than luma 180.
   * **The colour of the stone** is written once: `stone_color` in `terrain_look.ron`, read with

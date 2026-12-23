@@ -143,7 +143,7 @@ Code: `tools/sf_model_gen/src/v6/load.rs` (the heap), `v6/tracked.rs` (the bin, 
 
 ## Gaps
 
-* The readability test measures a harvester's body without its load (cargo, as the team colour is held apart); with a full bin the body limits hold on every ground the game draws (`a_full_harvester_keeps_the_body_limits_on_every_ground_of_the_game`), but not on the brown photo bridge of the dev switch `--terrain-photo`: there a full Meridian harvester has dE 11.4 by day against the limit of 12 (10.8 under the mean occlusion).
+* The readability test measures a harvester's body without its load (cargo, as the team colour is held apart); with a full bin the body limits hold on every ground in the test's list of what the game draws by default (`a_full_harvester_keeps_the_body_limits_on_every_ground_of_the_game`), but not on the brown photo bridge of the dev switch `--terrain-photo`: there a full Meridian harvester has dE 11.4 by day against the limit of 12 (10.8 under the mean occlusion). The full bin is measured plain and at occlusion 0.85, not in a structure's shadow, in haze or in dust: by a reviewer's estimate a full Meridian harvester is a little under 12 (about 11) by day on the default bridge in a structure's shadow. The splat layer `mud` is not in the list either; there the harvester, full or empty, is estimated under 12. Later: print or pin both cases in the shadow test.
 * The heap sinks as one piece; its stones are not taken one by one, and ore neither falls in from the scoop nor pours out at the refinery.
 * Where the three scales of a step differ the light on the faces is a few degrees off (the shader turns normals with the model matrix).
 * The heap is baked with the shade of a full bin, so it does not darken as it sinks between the walls.

@@ -325,6 +325,7 @@
         at: (-1450, 2560),
         // Permille of the ore's one colour, `stone_color` of assets/config/terrain_look.ron, per channel (R, G, B):
         // (212, 126, 38) the stones, (238, 145, 44) the lighter ones, (153, 85, 28) the broken small ore between them, for (170, 97, 32).
+        // The load may be lighter than the neon test allows the ground (235): small stones in the shade of the bin, no glow.
         stone: (1250, 1300, 1200),
         light: (1400, 1500, 1400),
         bed: (900, 880, 900),
