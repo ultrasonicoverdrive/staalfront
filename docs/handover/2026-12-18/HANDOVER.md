@@ -62,7 +62,7 @@ plan says otherwise, this list counts:
    the HUD goes on in worn steel, with a radar map, icons and command buttons:
    `notes/buildplan-11.17m-2-hud-steel.md`, packages G1 to G8. First the HUD
    goes out of `sf_game` into a crate of its own, if a measurement shows that
-   it saves enough compile time.
+   it saves enough compile time: `notes/buildplan-0.117-split-sf-game.md`.
 2. Riflemen, #308: done.
 3. **11.18b haze only far away (no more green discs), then 11.18a light, tone
    curve and grade,** together in one PR:
@@ -352,7 +352,7 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.13c-infantry-rig.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-11.17m-2-hud-steel.md`, `buildplan-11.18-look-2026.md`, `buildplan-11.18ab-light-haze.md`, `sweep-11.13c.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.11j4a-round2-and-harvester-load.md` (part 3, the harvester shows its load), `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2) |
+| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.13c-infantry-rig.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-11.17m-2-hud-steel.md`, `buildplan-11.18-look-2026.md`, `buildplan-11.18ab-light-haze.md`, `sweep-11.13c.md`, `buildplan-0.117-split-sf-game.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.11j4a-round2-and-harvester-load.md` (part 3, the harvester shows its load), `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2) |
 | Build plans that are done | `buildplan-0.114-test-speed.md`, `buildplan-0.114e-runner-model-cache.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
