@@ -1,5 +1,5 @@
 // The scene of the pictures of WP11.11k3a (`sf_game --match docs/screenshots/wp11.11k3a/scene.ron --focus 312,184
-// --shots DIR --shots-tick 1 --shots-zooms 0.3,0.7 --light day`): m1, one side with single riflemen, a squad of
+// --shots DIR --shots-tick 1 --shots-zooms 0.3,0.5 --light day`): m1, one side with single riflemen, a squad of
 // four, a light tank and a heavy tank standing still north of the focus, the other side only its construction centre.
 (
     name: "k3a_scene",

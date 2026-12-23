@@ -26,5 +26,5 @@ the left outside the disc; the light tank: 15 x 20 px right of it against 130 px
 
 Honest reading: the lightness step is gone (dL 3.9 to 0.5) and the disc is much weaker, but it is not gone. What stays is a
 saturation step (inside blue 45, outside 56 of 255). At the start zoom a careful eye still finds the squad's patch as a slightly
-greener area; at the far zoom the discs are hardly noticeable. The haze itself is gentler than before (less pale at the top); it is
-seen as a desaturated, slightly lighter far ground, not a bright band. The rim of the plan (a later package) is what removes the rest.
+greener area; at the far zoom the discs are hardly noticeable. The haze itself is gentler than before: the pale mist at the top is
+gone and the far ground reads as duller, not as a bright band. The rim of the plan (a later package) is what removes the rest.

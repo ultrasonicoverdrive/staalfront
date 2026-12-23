@@ -5615,9 +5615,9 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   hold 7 / 4. The game does not read the config at run time in a `--shots` run (the watcher is off there and the release build has none),
   so each look try was a rebuild of the dev `sf_game` (19 s), not a file swap.
 * **Moved.** The sf_data colour pin, `FAR_GROUND_BODY_DE` (day, overcast), the `haze_256.png` golden (the old colour on the old golden: 0 of
-  65536 pixels differ; the new colour on the new one: 0, and 0 of 65536 with max channel 2 on the hardware adapter), and the measure of `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`:
-  it counted pixels that change by over 24 levels, which a dark haze colour no longer reaches (3632 of 11700 against 8901 before); it counts any
-  change now (11679 of 11700; with the structure drawn clear, the mutation `slot.hazed = 0`, 2326), still asserted over 0.65. The haze,
+  65536 pixels differ; the new colour on the new one: 0, and 0 of 65536 with max channel 2 on the hardware adapter), and `damage_screenshot::a_damaged_structure_at_the_top_of_the_screen_is_hazed_and_smokes_at_its_anchor`:
+  it asks whether the haze reaches the structure, so it has a pale haze colour of its own now and no longer the shipped
+  one; its measure (over 24 levels) and its bound (0.65) are as they were. The haze,
   bloom, tufts and gizmo GPU tests of sf_render, `look_reload` and the other two `damage_screenshot` tests passed unchanged.
 * **Gaps.** The discs are not gone; the fog of war was lifted for the pictures by a scratch copy of the unit definitions; the pictures
   were taken on a GPU adapter, not the software one; no number was measured on the unhazed units' contrast in play beyond the limits.
