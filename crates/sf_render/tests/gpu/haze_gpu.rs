@@ -519,30 +519,43 @@ fn three_states(msaa: u32) {
     // Far zoom (300 m at pitch 45, the occlusion's radius is a few pixels): its passes are skipped.
     let far_vp = view(Vec3::ZERO, 300.0, 45.0);
     let near_vp = view(Vec3::ZERO, 14.0, 45.0);
-    let passes = |vp, dist, haze: Option<HazeLook>, ao| {
-        shot_with_msaa(&[ground()], vp, dist, haze, ao, msaa).1
+    // One renderer records the five frames (its setup is most of the run time), the first one again at the end.
+    let mut r = scene_msaa(&[ground()], far_vp, 300.0, None, msaa);
+    let mut frame = |vp, dist, haze: Option<HazeLook>, ao: bool| {
+        r.set_view_proj(vp);
+        r.set_focus_distance(Some(dist));
+        r.set_haze(haze).expect("the haze is taken");
+        r.set_ao(ao.then(AoLook::embedded)).unwrap();
+        let img = render_checked(&mut r);
+        let s = r.draw_stats();
+        (img, (s.ao_passes, s.haze_passes))
     };
-    assert_eq!(
-        passes(far_vp, 300.0, Some(look()), true),
-        (0, 1),
-        "far, both on"
-    );
+    let first = frame(far_vp, 300.0, Some(look()), true);
+    let mut passes_of = |vp, dist, haze: Option<HazeLook>, ao: bool| frame(vp, dist, haze, ao).1;
+    assert_eq!(first.1, (0, 1), "far, both on");
     // Close: the occlusion's five passes, the haze rides on the composite (no pass of its own).
     assert_eq!(
-        passes(near_vp, 14.0, Some(look()), true),
+        passes_of(near_vp, 14.0, Some(look()), true),
         (sf_render::ao::PASSES, 0),
         "near, both on"
     );
     // The occlusion without the haze: five passes, and no haze pass.
     assert_eq!(
-        passes(near_vp, 14.0, None, true),
+        passes_of(near_vp, 14.0, None, true),
         (sf_render::ao::PASSES, 0),
         "near, occlusion only"
     );
     // The haze without the occlusion: its own pass, near and far.
-    assert_eq!(passes(near_vp, 14.0, Some(look()), false), (0, 1));
+    assert_eq!(passes_of(near_vp, 14.0, Some(look()), false), (0, 1));
     // Neither: nothing recorded.
-    assert_eq!(passes(far_vp, 300.0, None, false), (0, 0));
+    assert_eq!(passes_of(far_vp, 300.0, None, false), (0, 0));
+    // The bookend: the first frame again records the same passes.
+    let again = frame(far_vp, 300.0, Some(look()), true);
+    assert_eq!(again.1, (0, 1), "far, both on, drawn again");
+    assert!(
+        again.0.pixels == first.0.pixels,
+        "the first picture drawn again differs, a state leaked between the frames"
+    );
 }
 
 #[test]
