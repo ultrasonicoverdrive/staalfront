@@ -902,6 +902,12 @@ fn a_painted_box_has_its_paint_line_cut_shadow_and_segments() {
     // Shadow under the box, darkest beside it; none over it.
     let under = |d: f32| lum(px(&img, 200.0, 200.0 + d));
     assert!(under(3.0) + 60 < lum(field), "{} {field:?}", under(3.0));
+    // Three pixels inside the shadow's own edge it covers 77 % of the field (180): 42 is left.
+    assert!(
+        (lum(px(&img, 200.0, 203.0)) - 42).abs() <= 12,
+        "{}",
+        under(3.0)
+    );
     assert!(under(3.0) < under(9.0) && under(9.0) < under(40.0));
     assert!((lum(px(&img, 200.0, 85.0)) - lum(field)).abs() <= 2);
     // Four segments of 25 with a gap of 4 at the end of each.
@@ -941,4 +947,34 @@ fn a_picture_takes_the_players_colour_on_its_team_area_only() {
     let (own, team) = (px(&img, 130.0, 130.0), px(&img, 200.0, 130.0));
     assert!(off(own, [40, 160, 40]) <= 3, "its own colour: {own:?}");
     assert!(off(team, [134, 52, 44]) <= 3, "the player's: {team:?}");
+}
+
+/// WP11.17m-1: a picture drawn at three quarters of its size keeps its finest lines: the sampler reads half
+/// a mip level sharper. Without that the second level, in which these lines are gone, greys them.
+#[test]
+fn a_smaller_picture_keeps_its_fine_lines() {
+    let mut r = renderer();
+    let mut ui = Ui::new(UiConfig::default());
+    let (w, h) = (64usize, 32usize);
+    let lines: Vec<u8> = (0..w * h)
+        .flat_map(|i| {
+            if i % 2 == 0 {
+                [255, 255, 255, 0]
+            } else {
+                [0, 0, 0, 0]
+            }
+        })
+        .collect();
+    ui.set_pictures((64, 32), vec![lines]).unwrap();
+    ui.begin_frame(UiInput::default(), (W, H), 1.0);
+    let at = Rect::new(100.0, 100.0, 48.0, 24.0);
+    ui.picture(at, 0, Color(255, 255, 255, 255), 1.0, (0.5, 0.5));
+    ui.end_frame();
+    let img = shoot(&mut r, &mut ui);
+    let row: Vec<_> = (4..44)
+        .map(|x| lum(px(&img, 100.0 + x as f32, 112.0)))
+        .collect();
+    let range = row.iter().max().unwrap() - row.iter().min().unwrap();
+    // 122 with the half level, 68 without.
+    assert!(range > 95, "{range} {row:?}");
 }

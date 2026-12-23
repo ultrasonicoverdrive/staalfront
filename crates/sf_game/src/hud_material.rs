@@ -279,6 +279,10 @@ mod tests {
         assert_eq!(m.ink.rust, Color(248, 172, 135, 255));
         assert_eq!(m.top_fade.paint[0], (0, Color(10, 11, 8, 204)));
         assert_eq!(m.top_fade.paint[3], (1000, Color(10, 11, 8, 0)));
+        // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
+        // pinned here again.
+        let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
+        assert_eq!(sf_data::pictures::hash_text(all), "165bfd35e45b0fb2");
     }
 
     #[test]
