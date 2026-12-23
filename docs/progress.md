@@ -5774,8 +5774,10 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   too), `pins::models` and the docs carry 1500 / 320 / 60 and 3000 / 640 / 120. (3) `far_caps: (true, true)` on both
   arms, both boots and the bed roll: 1312 / 264 / 60 and 1282 / 262 / 60 triangles. The pack flap stays. (4)
   `fast::infantry::no_open_end_shows_to_the_game_camera`: nearest triangle per cell with back faces kept, three
-  pitches, eight headings, both figures, three levels; at most 2.5 per mille back-face cells and at most 5 cells a
-  part, the rifle, the two legs and the Veyran skirt named with their own limits.
+  pitches, eight headings, both figures, three levels; at most 2 per mille back-face cells and at most 5 cells a
+  part, the rifle, the two legs and the Veyran skirt named with their own limits (42, 30 and 14 cells). Measured:
+  1.28 to 1.59 per mille at level 1 (43 before), under 0.5 at levels 0 and 2; what is left is the muzzle (37 cells at
+  most), the hip tops (25) and the skirt (11).
   `fast::infantry::a_far_cap_has_the_material_of_the_end_ring`; the triangle counts are pinned. (5) Both files, the
   six HUD pictures and the pictures of the package are redone.
 * **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and

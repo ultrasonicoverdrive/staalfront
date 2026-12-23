@@ -1086,16 +1086,21 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // Re-pinned in WP11.11j4a: the ground list has the ore tile of the game now (`ore0_tile` .. `ore3_tile`). Every new
     // line is one of those: an empty field is cracked earth (ground this test did not measure before), and the
     // vermilion of the colour-blind palette is near orange stone as it is near the painted ore. No old line moved.
+    // Re-pinned in WP11.13a after the merge of WP11.11j4a: on the empty ore field (`ore0_tile`, cracked earth) the
+    // painted Meridian rifleman misses in all its 6 cases in neutral and day and in 5 in overcast (worst dE 10.49,
+    // 9.02, 10.49), where the set v3 one of `main` missed in 4, 4 and 3: neutral 10 -> 12, day 7 -> 9, overcast 3 -> 5.
+    // Its sand tunic is nearer to that earth than the old dark figure. The files of before the ends were closed give
+    // the same counts (day 9.01), so closing the ends is not the cause. Out of the shadow it keeps 12.52 or more.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
         // WP11.11j4a: the drab brown Meridian foot soldiers on brown cracked earth, both dark in shadow (dE 10.1).
-        ("neutral", "body mean on ore0_tile", 10),
+        ("neutral", "body mean on ore0_tile", 12),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 8),
         ("day", "body mean on grass_photo", 9),
         // WP11.11j4a: as in neutral; the war grade takes more colour out (dE 9.0).
-        ("day", "body mean on ore0_tile", 7),
+        ("day", "body mean on ore0_tile", 9),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
@@ -1118,7 +1123,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
         // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
-        ("overcast", "body mean on ore0_tile", 3),
+        ("overcast", "body mean on ore0_tile", 5),
         ("overcast", "body mean on water", 2),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
