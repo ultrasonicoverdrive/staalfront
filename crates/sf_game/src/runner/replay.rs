@@ -12,7 +12,7 @@
 //!   the end and there is no checksum, so the verdict is `Unverified`.
 //!
 //! The viewer (WP13.2b): speeds, hold, step, jumps, restart and the choice of whose fog is shown are the keys
-//! `Replay*` of `input.ron` ([`Runner::handle_replay_keys`]); the line under the top bar and the verdict are
+//! `Replay*` of `input.ron` ([`Runner::handle_replay_keys`]); the line in the notice strip and the verdict are
 //! [`replay_hud`]; the sidebar is hidden and nothing is ordered, built or produced (`runner.rs`,
 //! `handle_play_before_selection`). The state the viewer keeps is in [`Replay`]; the sim thread does the rest
 //! (`sim_thread::Speed`, `SimHandle::set_viewer_hold`, `step_held`, `run_to`, `watch`).

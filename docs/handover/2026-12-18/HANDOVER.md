@@ -16,13 +16,15 @@ Where a note and the code differ, the code wins.
   WP5.7 force fire inside the minimum range (#289); WP4.2b a route search
   always ends (#291); WP0.114d CI package install (#290); WP11.11j2b tuft
   look (#292); WP0.114c renderer start (#293); WP11.11j1b cracked-earth
-  colour (#295).
-- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #294 WP11.17i HUD
-  deck (first part), #296 WP13.3c saves keep their order; WP0.114b
-  shared test fixtures is being built and its branch may not be on origin
-  yet: ask the running session before starting it again.
-- **CI on `main`:** read the newest run before any merge. The run of #292 was
-  red on Windows by the fault that #296 fixes.
+  colour (#295); WP13.3c saves keep their order (#296); WP0.114b shared test
+  fixtures (#298); WP11.11l2 small-arms glow (#299); WP11.17i HUD deck,
+  first part (#294).
+- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #300 WP0.114f part
+  1, shorter CI jobs. Being built, perhaps without a PR yet: WP0.114e model
+  cache and WP11.11k3a haze colour by day. Ask the running session before
+  starting one of them again.
+- **CI on `main`:** read the newest run before any merge; it was green for
+  #299.
 - **Not built yet:** Veyran structures, neutral objects, infantry 11.13, the
   fx atlas 11.12s, the later HUD and menu packages, the rules packages
   (cancel construction, refusal feedback, storage 4000, economy probe,
@@ -36,16 +38,15 @@ cycle of section 5.
 
 | # | WP and branch | What | Hours | Seen in the game? | Plan |
 |---|---|---|---|---|---|
-| 1 | The open PRs of section 1 | Finish, review, merge | | **Yes** (#294) | in each PR |
-| 2 | WP11.11l2 `wp/11.11l2-small-arms-glow` | Bullet sparks and rifle flashes smaller and dimmer; now they stand as lamps at the feet of the men | 2 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part b |
-| 3 | WP0.114b `wp/0.114b-test-fixtures` (being built on 23-12-2026) | Models loaded once in `terrain_readability`; haze and occlusion tests share a renderer | 6 | No: faster PRs | `notes/buildplan-0.114-test-speed.md`, PR B |
-| 4 | WP11.11j4a `wp/11.11j4a-ore-ground` | Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | same file as row 2, part a |
+| 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (haze) | in each PR; `buildplan-0.114e-*`, `buildplan-0.114f-*` and `buildplan-11.11k3-*` in `notes/` come with those PRs |
+| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs that read as lava; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
+| 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light | 4 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
+| 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; only if the discs still catch the eye after k3a | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
 | 6 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans, a 120-frame store, one F1 table of GPU spans and CPU laps | 6 | No: a tool | `notes/buildplan-1.17-1.18-1.19.md`, with the corrections in part 2 of `notes/buildplan-11.11j2-and-1.19-check.md` |
 
-Rows 3, 4 and 5 all touch `terrain_readability.rs` or the terrain pins: one
-after the other. Row 2 touches configs and effect tests; it also lowers the day bloom
-gain, so bloom pins and goldens may move.
+Rows 2 to 5 and k3a all touch `terrain_readability.rs` or the terrain and
+haze pins: one after the other.
 
 ## 3. Queue after the assignment
 
@@ -63,7 +64,8 @@ In order; reorder only with the owner.
    `notes/ideas-fyrox.md` §1: 11.13d is a stateless cross-fade that can be
    interrupted, a transition table with a "via" clip in `anim_look.ron`,
    dual-quaternion rows, upper-body mixes baked offline in 11.13e, no
-   runtime mask; clip marks as 11.13h after 11.13f. Includes the olive
+   runtime mask; clip marks as 11.13h after 11.13f. The new soldiers need a
+   `muzzle` node: without it the rifle flash starts at shin height. Includes the olive
    camo on `veyran_scout.glb`.
 4. **Content that needs the Rust generators:** Veyran structures
    (`notes/structures-11.12l-plan.md`, `structures-build-sheets.md`); l7
@@ -79,16 +81,20 @@ In order; reorder only with the owner.
    (`notes/improvement-plan.md`); `wp/0.13b-picker-lexer`.
 6. **HUD, second part** `wp/11.17i-2-hud`: the `hud_edges` setting,
    `--no-hud`, the match start centred on the play rectangle, a filled
-   selection panel. Take it right after #294 when nothing of section 2 waits.
+   selection panel. Also from the second review of #294: room for the readout
+   under six rows of mission text at UI scale 2, a short status that keeps
+   its reason, and a word when several factories are selected.
 7. **HUD and menu:** packages b, c, j, d, k, e, 10.5b-1, f
    (`notes/hud-plan.md`, `notes/menu-plan.md`).
 8. One picture of a whole Meridian base with everything together.
 
 ## 4. Known open points
 
-- A dark unhazed blot shows round a far unit. Islands are not depth
-  tested (final review A7). Ideas: shift the island up the screen by
-  height/tan(pitch), or weaken haze near units. WP1.18 makes it visible.
+- A clear, saturated disc shows round every unit by day: the haze island
+  (WP11.11k3). Islands are not depth tested (final review A7).
+- The rifle flash of #299 was never seen in play: the pictures ran too slowly
+  to catch it. Look once at zoom 0.30 with 30 frames a second or more. Too
+  weak: `flash_bullet.size_m` 0.5 to 0.6.
 - The dust disc on slopes (final review A3) is still open.
 - The heavy tank on pure mud is at dE 1.5 to 3.4 and no test measures a body
   on mud. Small today (a band at water), urgent once vehicles wear the ground

@@ -443,7 +443,7 @@ pub struct Runner {
     tab_follow: crate::sidebar::TabFollow,
     /// How many refused builds the console has been told about.
     rejected_seen: u64,
-    /// The last refused build in words, and when, for the line under the top bar.
+    /// The last refused build in words, and when, for the line in the notice strip.
     refusal: Option<(String, Instant)>,
     /// The operating system's cursor is hidden right now (only ever while
     /// the software cursor is drawn).
