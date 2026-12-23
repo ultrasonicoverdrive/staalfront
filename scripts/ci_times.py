@@ -127,6 +127,7 @@ def parse_log(text):
     job = Job()
     step = program = crate = None
     waiting = []  # programs announced by cargo whose output has not begun
+    early = []  # programs whose output began before cargo announced them (stderr and stdout swap)
     in_command = False
     for raw in text.lstrip("\ufeff").splitlines():
         m = LINE_RE.match(raw)
@@ -141,7 +142,7 @@ def parse_log(text):
             if step:
                 step.ended = at
             step = program = None
-            waiting = []
+            waiting, early = [], []
             if line != STEP_END:
                 step = Step(line[len(STEP):], at)
                 job.steps.append(step)
@@ -164,10 +165,21 @@ def parse_log(text):
         if started:
             crate = started.crate
             step.programs.append(started)
-            waiting.append(started)
+            if early:
+                # Its output came first: take what was counted so far.
+                first = early.pop(0)
+                started.last, started.seconds = first.last, first.seconds
+                started.passed, started.failed, started.ignored = first.passed, first.failed, first.ignored
+                started.gaps = first.gaps
+                if program is first:
+                    program = started
+            else:
+                waiting.append(started)
             continue
-        if BEGIN_RE.match(line) and waiting:
-            program = waiting.pop(0)
+        if BEGIN_RE.match(line) and (waiting or program is None):
+            program = waiting.pop(0) if waiting else Program(crate, "?", False)
+            if program.unit == "?":
+                early.append(program)
             program.last = at
             continue
         if program is None:

@@ -5632,3 +5632,27 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   colours; a scroll mark over 16 items; the slot is as high as its lines; no deck, no smaller play rectangle. Numbers and tests: `docs/rules/hud.md`.
 * **Fix round after the review gate.** A full queue loses nothing without a word (rows shared, equal items merged, "+N more"; slot over the minimap at UI scale 2);
   the whole HUD at one scale; notice strip 480 wide; tooltip centred on its tile; the low power wedge on the power bar; the replay line's tick only while it is held.
+### WP0.114f note: shorter CI jobs, part 1 (`wp/0.114f-ci-job-times`)
+
+* **What.** `ci.yml`, `scripts/` and docs only; no Rust. (1) `render` and `model-gen` have a dependency cache family of
+  their own (`cache: render`, `cache: model-gen`; `model-gen-structures` restores the second). (2) `headless-save` is
+  `save-economy` and `save-game`. (3) The three release steps of sf_math, sf_data and sf_sim are in the job `headless`
+  (both systems, every PR). (4) The sf_game `gpu` program is the group `game-gpu`; `game-tests` names its other
+  programs. (5) `pins` is cut by name: `model-gen-structures` (`-- structures_`) and `model-gen` (`-- --skip structures_`).
+  Every step with a name filter ends in `| bash scripts/ci-min-tests.sh N`, which fails when fewer than N tests passed.
+* **Cause of the dependency rebuild (measured, `cargo tree -e features -f '{p}[{f}]' --target x86_64-unknown-linux-gnu`
+  for each command).** `-p sf_render` and `-p sf_model_gen` unify features differently from the `rest` command that saves
+  the `workspace` cache: `num-traits` (`libm` against `i128,libm,std`) and `egui` (`default_fonts` against
+  `bytemuck,default_fonts`) in both, and `ahash`, `bitflags`, `bytemuck`, `memchr` in `-p sf_render` only. Features are
+  part of every crate's hash, so everything above them (naga, wgpu-*, egui, vello_cpu) was built again on every run
+  although the cache matched. The crates the logs of PR #298 list under `Compiling` in the `render` and `model-gen` jobs
+  are exactly these and the ones above them; the other eight jobs compiled no crate outside the workspace. On Windows
+  the two commands agree with each other (so one family would do there) and differ from `rest` in `egui`, `num-traits`
+  and the `windows` crates.
+* **Not proven yet.** The gain of step 1 (no dependency rebuild in `render` and `model-gen`) only shows on the first run of
+  `main` after the merge, because a PR saves no cache; the PR run had no cache for the two new families and built every
+  dependency (180 crates outside the workspace). Windows runs on `main` only, except the three release steps, which ran
+  on Windows in the PR (1400 tests passed there as on Linux).
+* **Proof of the same tests.** `ci_times.py --counts` on the Linux job logs of run 51233317218 and of the PR run: the same
+  passed and ignored per program (one more `sf_data` lib test, from `main` merged in). `ci_times.py` counted one program
+  too few after a program whose output came before cargo's `Running` line; fixed with a test, so the comparison is exact.
