@@ -1024,6 +1024,26 @@ No screenshots: a before/after pair at goal (56, 44) was made (Xvfb, Mesa lavapi
 review round 1, the two stills being near-identical (the difference is in the pace, which a still does not show, and
 in the numbers above).
 
+### WP4.2b notes: a route search that never ends
+
+* **Bug.** A two-sector leg was cut at the first cell inside the far sector. When that cell lay in a pocket of the far
+  sector (a run of border cells the portal graph prices high, walled in on the far side), the next leg searched only the
+  far sector, found no way, and the job asked for a replan. The next tick started the same job from the same cell: for ever.
+* **Fix.** `refine` in `path/job.rs` cuts the leg at the last entry into the far sector. Nothing else changed: no new
+  state, save tag or checksum field.
+* **A ring that fills in a dip.** A leg may now pass through a pocket of the far sector and come back. If the ring (8
+  waypoints) filled up there, the next refill found the frontier in the far sector with the crossing's portals still on
+  the path and asked for a replan. `next_leg` now goes on with the same leg from there. Measured on random maps with a
+  long pocket (`long_pocket_sweep`): 285 of 1,600 cautious routes had such a replan without this rule, 0 with it; for
+  smoothed routes over looser rock 1 of 1,027, now 0. None of them went on for ever (each arrived within 60 jobs).
+* **Measured.** The hand map (`pocket_rows` in `path/tests.rs`) gave `Replan` before the fix and ends `Done` now. The
+  random sweep (`border_sweep`, 40 maps of 36 x 20, 770 routes) gave 1 replan before the fix and 0 now; the sweep has
+  since driven each route to its end, smoothed and cautious (1,540 routes): 120 replans and 2 endless routes with the old cut, 0 and 0 now. No golden,
+  `.expected` or `sf_headless` `pinned` value moved (`sf_sim` golden and determinism, `pinned`: all green); the rest is CI's.
+* **Open.** No safety net for a search that still would not end by another road (a stateless `Stranded` after a repeated
+  `Replan` was weighed and left out: it would be hashed state or untestable). The sweeps guard the invariant. The original map (about 1 in
+  6,000) was not run again: its seed is not in the repo.
+
 ## Phase 4 close-out
 
 Status of the work packages: 4.1 movement classes, 4.2 hierarchical A*, 4.3 flowfields, 4.4 local avoidance and
@@ -5469,3 +5489,25 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   block bottom left with the dots toggle, a selection slot beside it, the resources plate top right, a notice strip top centre; pictures filtered to the exact well
   and drawn 1:1; tooltip on tiles; fps, units and tick left the player's HUD (F1 panel). Rules: `docs/rules/hud.md`.
 * **Not done** (second part): `hud_edges` setting, `--no-hud`, the e2e scenario and golden, match-opening focus, mission clock, tab tooltips. See `hud.md`.
+
+  never ends (the route stays `Wanted`), also for a plain `Move`: WP4.2b fixes one cause; that map was not run again.
+
+### WP0.114d note: driver install in CI (`wp/0.114d-ci-driver-install`)
+
+* **Cause (measured).** Run 51132196730: in three of ten Linux groups the step took 493 to 530 s; the log of one shows
+  `Fetched 23.4 MB in 8min 41s (44.9 kB/s)` from the runner's default mirror for `mesa-vulkan-drivers`. Index update 1 s,
+  unpacking 2 s, no lock or trigger. The same Mesa (26.2.4-1ubuntu1~26.04.1) was installed in the slow and the fast runs.
+* **Fix.** `scripts/ci-apt-install.sh`: three attempts in one budget of 6 minutes. The short limit (60 s) is on index and
+  download only; the packages are then installed from the cache with a limit of 120 s, and `dpkg --configure -a` runs
+  before a retry when that install failed. Attempt 2 is a new connection to the same mirror (enough in the 3 stalls
+  measured in run 51147359254); attempt 3 uses the main Ubuntu archive and prints which file it changed. No success
+  within the budget fails the step. `check_ci_groups.py` requires the call and refuses any other `apt-get install` in
+  the workflow; the `lint` job uses the script too.
+* **Found by the stub test in CI.** `timeout -k` on the runner left a child of the cut command alive (run 51198058185: 20 s
+  instead of 3), so the script gives every command its own process group and kills what is left of it.
+* **Main archive tried in CI.** Run 51196396302 asked for it from attempt 1 on (a commit reverted right after): the ten
+  Linux groups took it and the step took 10 to 31 s. `lint` stayed on its own mirror: that runner has an EC2 mirror
+  (`us-west-2.ec2.archive.ubuntu.com`), not the Azure one the switch looked for. The switch now takes every
+  `*.archive.ubuntu.com` host; that wider pattern is shown by the stub test only.
+* **Not done.** The step still runs in every Linux group (no proof per group; a group without the driver would fail on
+  "no GPU adapter" anyway).
