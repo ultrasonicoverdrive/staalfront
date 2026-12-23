@@ -7,26 +7,25 @@ fn assets() -> std::path::PathBuf {
 #[test]
 fn the_shipped_recipe_is_pinned() {
     let r = Recipe::embedded();
-    assert_eq!(r.version, 2);
+    assert_eq!(r.version, 3);
     assert_eq!(r.light, "day");
     assert_eq!(r.sun_direction_pct, (-30, -80, 60));
     assert_eq!(r.exposure_pct, 180);
     assert_eq!(r.infantry_top_pct, 58);
     assert_eq!((r.yaw_deg, r.pitch_deg, r.supersample), (-40, 32, 4));
-    assert_eq!(r.sizes, vec![(60, 44), (120, 88), (240, 176)]);
-    assert_eq!(r.tile_size(), (60, 44));
+    assert_eq!(r.sizes, vec![(240, 176)]);
     assert_eq!(r.largest(), (240, 176));
     assert_eq!(r.whole, vec!["heavy_gun_team".to_owned()]);
-    assert_eq!(r.glyph_pct, 32);
-    assert_eq!(r.fill_pct, 86);
+    assert_eq!((r.glyph_pct, r.glyph_up_pct), (26, 30));
+    assert_eq!((r.fill_pct, r.raise_pct), (92, 5));
     assert_eq!(r.team_neutral, (128, 128, 120));
     assert_eq!(r.mask_threshold, 6);
-    assert_eq!(r.saturation_pct, 88);
+    assert_eq!(r.saturation_pct, 76);
     assert_eq!(
         r.rim,
         Rim {
             color: (14, 14, 12),
-            alpha_pct: 80
+            alpha_pct: 55
         }
     );
     assert_eq!(
@@ -38,6 +37,22 @@ fn the_shipped_recipe_is_pinned() {
             height_pct: 10
         }
     );
+    assert_eq!(r.badge.disc, (20, 23, 18));
+    assert_eq!(r.badge.sign, (224, 217, 194));
+    assert_eq!(
+        (r.ground.haze, r.ground.earth, r.ground.foot),
+        ((86, 90, 82), (112, 110, 92), (74, 70, 54))
+    );
+    assert_eq!(r.ground.grain, ((18, 13), (6, 9)));
+    assert_eq!((r.ground.pool_low_pct, r.ground.pool_high_pct), (78, 150));
+    let t = r.thrown;
+    assert_eq!(
+        (t.blur_px, t.right_px, t.down_px, t.alpha_pct),
+        (6, 8, 6, 55)
+    );
+    let g = r.grade;
+    assert_eq!((g.key_pct, g.key_far_pct, g.sharpen_pct), (112, 82, 60));
+    assert_eq!(g.gain_pct, (116, 113, 106));
 }
 
 #[test]
@@ -48,11 +63,11 @@ fn a_broken_recipe_is_refused() {
         ("pitch_deg: 32", "pitch_deg: 90", "pitch_deg"),
         ("yaw_deg: -40", "yaw_deg: 200", "yaw_deg"),
         ("supersample: 4", "supersample: 0", "supersample"),
-        ("(60, 44), (120, 88)", "(60, 44), (60, 44)", "twice"),
-        ("(60, 44), ", "(4, 44), ", "size"),
-        ("fill_pct: 86", "fill_pct: 101", "fill_pct"),
+        ("[(240, 176)]", "[(240, 176), (240, 176)]", "twice"),
+        ("(240, 176)", "(4, 44)", "size"),
+        ("fill_pct: 92", "fill_pct: 101", "fill_pct"),
         (
-            "saturation_pct: 88",
+            "saturation_pct: 76",
             "saturation_pct: 101",
             "saturation_pct",
         ),
@@ -65,12 +80,18 @@ fn a_broken_recipe_is_refused() {
             "infantry_top_pct: 10",
             "infantry_top_pct",
         ),
-        ("glyph_pct: 32", "glyph_pct: 51", "glyph_pct"),
+        ("glyph_pct: 26", "glyph_pct: 51", "glyph_pct"),
         (
             "whole: [\"heavy_gun_team\"]",
             "whole: [\"heavy_gun_team\", \"heavy_gun_team\"]",
             "whole",
         ),
+        ("glyph_up_pct: 30", "glyph_up_pct: 70", "glyph_up_pct"),
+        ("raise_pct: 5", "raise_pct: 21", "raise_pct"),
+        ("from_pct: 18", "from_pct: 48", "from_pct"),
+        ("pool_low_pct: 78", "pool_low_pct: 151", "pool_low_pct"),
+        ("blur_px: 6", "blur_px: 0", "thrown"),
+        ("key_far_pct: 82", "key_far_pct: 113", "grade"),
     ] {
         let bad = good.replacen(from, to, 1);
         assert_ne!(bad, good, "{from} is in the shipped recipe");
@@ -289,7 +310,7 @@ fn a_role_listed_whole_is_not_cropped() {
 fn a_changed_png_is_found() {
     let defs = UnitDefs::embedded();
     let mut one = Manifest::embedded();
-    one.pictures[5].pngs[1] = "0000000000000000".into();
+    one.pictures[5].pngs[0] = "0000000000000000".into();
     let p = stale_pictures(&assets(), &defs, &one, EMBEDDED_RECIPE, &lights());
     assert_eq!(p.len(), 1, "{p:#?}");
     assert!(

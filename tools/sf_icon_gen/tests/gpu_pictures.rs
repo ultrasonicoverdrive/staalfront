@@ -10,16 +10,17 @@
 use std::path::PathBuf;
 
 use sf_data::pictures::{Manifest, PICTURE_DIR, Recipe};
+use sf_data::units::{Category, UnitDefs};
 use sf_icon_gen::pictures::{Picture, alpha_box, generate};
 use sf_render::GpuOptions;
 
-/// The largest difference of the mean of one channel over the opaque pixels between a picture drawn
+/// The largest difference of the mean of one channel between a picture drawn
 /// here and the committed one, in sRGB levels. Measured (fix round of WP11.17h, at every size of
 /// `light_tank_meridian` and `rocket_trooper_veyran`): WARP against the committed WARP files 0, the
 /// laptop's GPU (a GTX 1650) against them 0 as well, and CI's lavapipe 0 too (the per-pixel
 /// differences between adapters average out). An exposure 10 % lower (180 to 162) moves the
-/// means by 4, which this catches.
-const MEAN_TOL: u32 = 2;
+/// means by 2, which this catches (WP11.17m-1: the picture's own ground is in the mean and does not move).
+const MEAN_TOL: u32 = 1;
 
 /// Mean of each colour channel over the pixels with alpha at least 128, in sRGB levels.
 fn mean_rgb(rgba: &[u8]) -> [u32; 3] {
@@ -48,10 +49,11 @@ fn committed(stem: &str, size: (u16, u16)) -> Picture {
     Picture::from_stacked(img.width, img.height, &img.pixels).unwrap()
 }
 
-/// A tank and an infantry figure: transparent round the model, a team area on it, and in the
-/// committed file at the same place within a pixel (so the committed file is this role's).
+/// A tank and an infantry figure: the model fills its share of the picture, in the middle (a figure stands
+/// on the lower edge), the picture has no see-through pixel, and the team area is in the committed file at
+/// the same place within a pixel (so the committed file is this role's).
 #[test]
-fn a_model_is_drawn_on_a_transparent_background_where_the_committed_picture_has_it() {
+fn a_model_is_drawn_on_its_ground_where_the_committed_picture_has_it() {
     let recipe = Recipe::embedded();
     let adapter = if std::env::var("SF_TEST_GPU").as_deref() == Ok("hardware") {
         GpuOptions::test_hardware()
@@ -66,20 +68,29 @@ fn a_model_is_drawn_on_a_transparent_background_where_the_committed_picture_has_
         for (i, &size) in recipe.sizes.iter().enumerate() {
             let p = &made[0].files[i].2;
             let (w, h) = (u32::from(size.0), u32::from(size.1));
-            for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
-                let a = p.color[((y * w + x) * 4 + 3) as usize];
-                // An infantry figure stands on the lower edge; the upper corners are free.
-                if stem.starts_with("rocket") && y == h - 1 {
-                    continue;
-                }
-                assert_eq!(a, 0, "{stem} {size:?}: corner {x},{y} is not transparent");
-            }
+            assert!(p.color.chunks_exact(4).all(|px| px[3] == 255));
+            // The box of the model before it was laid on its ground.
+            let (x0, y0, x1, y1) = made[0].boxes[i];
+            let fill = ((x1 - x0) * 100 / w).max((y1 - y0) * 100 / h);
+            assert!((70..=94).contains(&fill), "{stem} {size:?}: fill {fill} %");
             assert!(
-                alpha_box(w, h, &p.mask).is_some(),
-                "{stem} {size:?}: no team area"
+                (x0 + x1).abs_diff(w) <= 2 + w / 60,
+                "{stem} {size:?}: {x0}..{x1} is not in the middle"
             );
-            let drawn = alpha_box(w, h, &p.color).unwrap();
-            let shipped = alpha_box(w, h, &committed(stem, size).color).unwrap();
+            let infantry = UnitDefs::embedded()
+                .units()
+                .iter()
+                .any(|d| stem.starts_with(&d.id) && d.category == Category::Infantry);
+            if infantry {
+                assert_eq!(y1, h, "{stem} {size:?}: does not stand on the lower edge");
+            } else {
+                // Over the middle, clear of the dark foot of a tile.
+                let up = (h as i32 - (y0 + y1) as i32) * 50 / h as i32;
+                let want = i32::from(recipe.raise_pct);
+                assert!((up - want).abs() <= 2, "{stem} {size:?}: {up} % up");
+            }
+            let drawn = alpha_box(w, h, &p.mask).expect("a team area");
+            let shipped = alpha_box(w, h, &committed(stem, size).mask).unwrap();
             let off = [
                 drawn.0.abs_diff(shipped.0),
                 drawn.1.abs_diff(shipped.1),
@@ -89,7 +100,7 @@ fn a_model_is_drawn_on_a_transparent_background_where_the_committed_picture_has_
             let tol = 1 + w / 60;
             assert!(
                 off.iter().all(|&d| d <= tol),
-                "{stem} {size:?}: drawn box {drawn:?}, committed {shipped:?}"
+                "{stem} {size:?}: drawn team area {drawn:?}, committed {shipped:?}"
             );
             let (a, b) = (mean_rgb(&p.color), mean_rgb(&committed(stem, size).color));
             let d = (0..3).map(|c| a[c].abs_diff(b[c])).max().unwrap();

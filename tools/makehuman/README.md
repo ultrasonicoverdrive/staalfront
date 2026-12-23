@@ -85,7 +85,7 @@ blender -b --factory-startup --python tools/makehuman/render_soldier.py -- \
 1460 triangles). The output file name is the model id: the roots are `<name>_LOD0..2`, and
 `sf_asset_check` wants `<faction>_<role>.glb`. The body parameters, rig, skin, texture size,
 uniform colour, team bones and the triangle budget per level (1500/250/60, the infantry budget
-of `sf_asset_check`) are constants at the top of the script.
+of `sf_asset_check` when the script was written; LOD1 is 320 since WP11.13a) are constants at the top of the script.
 
 Check the result with `python -I tools/makehuman/check_glb.py <glb>` (counts, weights, LOD0
 budget) and `cargo run -p sf_asset_check -- <glb>` (the game's model rules).

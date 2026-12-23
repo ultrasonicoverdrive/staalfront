@@ -72,6 +72,64 @@ pub struct GroundShadow {
     pub height_pct: u8,
 }
 
+/// The two colours of the sign in the corner of an infantry picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Badge {
+    /// What is light in the icon (its disc), sRGB.
+    pub disc: (u8, u8, u8),
+    /// What is dark in it (the sign).
+    pub sign: (u8, u8, u8),
+}
+
+/// The ground a model stands on (WP11.17m-1). Colours sRGB, places in percent of the picture's height or
+/// width.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ground {
+    /// At the top, over `to_pct` and lower, and at the lower edge.
+    pub haze: (u8, u8, u8),
+    pub earth: (u8, u8, u8),
+    pub foot: (u8, u8, u8),
+    /// The haze turns into earth between these heights.
+    pub from_pct: u8,
+    pub to_pct: u8,
+    /// The pool of light: its middle, its radii, and the brightness outside and in the middle.
+    pub pool_at_pct: (u8, u8),
+    pub pool_radius_pct: (u8, u8),
+    pub pool_low_pct: u8,
+    pub pool_high_pct: u8,
+    /// Two layers of soft spots: their size in pixels and how many grey levels they move the ground.
+    pub grain: ((u8, u8), (u8, u8)),
+    /// The grain fades in from this height down.
+    pub grain_from_pct: u8,
+    pub seed: u32,
+}
+
+/// The shadow a model throws on the ground: its own outline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Thrown {
+    /// The reach of one of the three passes that soften it, pixels.
+    pub blur_px: u8,
+    pub right_px: u8,
+    pub down_px: u8,
+    pub alpha_pct: u8,
+}
+
+/// The light of the finished picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grade {
+    /// The brightness of the model in the upper left corner and in the lower right one.
+    pub key_pct: u8,
+    pub key_far_pct: u8,
+    /// Times this, per channel.
+    pub gain_pct: (u8, u8, u8),
+    /// How much of the local contrast is added.
+    pub sharpen_pct: u8,
+}
+
 /// How a picture is made (`assets/ui/pictures/recipe.ron`).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,10 +152,13 @@ pub struct Recipe {
     pub pitch_deg: i16,
     /// The model is drawn at this many times the largest size, then filtered down.
     pub supersample: u8,
-    /// The sizes written, width and height in pixels; the first is the build tile's.
+    /// The sizes written, width and height in pixels; the game loads the largest.
     pub sizes: Vec<(u16, u16)>,
     /// How much of the picture the model (with its shadow) fills on its limiting side, percent.
     pub fill_pct: u8,
+    /// How far a whole model stands over the middle, percent of the picture's height: the dark foot of a
+    /// tile lies over the lower part.
+    pub raise_pct: u8,
     /// An infantry role shows only the top of its figure, this many percent of its height (head to
     /// thigh, standing on the picture's lower edge, no ground shadow): a whole figure is a thin
     /// sliver in a wide well and the kinds cannot be told apart. 100 = the whole figure.
@@ -109,6 +170,11 @@ pub struct Recipe {
     /// baked into the bottom-left corner of every infantry picture, percent of the picture's height;
     /// 0 = none. Rifleman, scout and engineer models look alike at tile size; their signs do not.
     pub glyph_pct: u8,
+    /// How far over the lower edge that icon stands, percent of the picture's height: over the name in the
+    /// foot of a tile.
+    pub glyph_up_pct: u8,
+    /// The colours of that icon in the picture.
+    pub badge: Badge,
     /// The team colour the picture is drawn with (sRGB, a muted neutral); the game tints the team
     /// area with the player's colour through the mask.
     pub team_neutral: (u8, u8, u8),
@@ -121,6 +187,10 @@ pub struct Recipe {
     pub rim: Rim,
     /// The ground shadow.
     pub shadow: GroundShadow,
+    /// The ground, the thrown shadow and the light of the finished picture.
+    pub ground: Ground,
+    pub thrown: Thrown,
+    pub grade: Grade,
 }
 
 impl Recipe {
@@ -193,6 +263,33 @@ impl Recipe {
         if !(1..=100).contains(&r.shadow.width_pct) || !(1..=50).contains(&r.shadow.height_pct) {
             return Err("shadow: width_pct 1..=100, height_pct 1..=50".into());
         }
+        if u32::from(r.glyph_pct) + u32::from(r.glyph_up_pct) > 95 {
+            return Err("glyph_pct and glyph_up_pct: together at most 95".into());
+        }
+        if r.raise_pct > 20 {
+            return Err(format!("raise_pct {} is above 20", r.raise_pct));
+        }
+        let g = &r.ground;
+        if g.from_pct >= g.to_pct || g.to_pct > 100 || g.grain_from_pct > 100 {
+            return Err(
+                "ground: from_pct under to_pct, both and grain_from_pct at most 100".into(),
+            );
+        }
+        if g.pool_radius_pct.0 == 0 || g.pool_radius_pct.1 == 0 {
+            return Err("ground.pool_radius_pct must be above 0".into());
+        }
+        if g.pool_low_pct > g.pool_high_pct {
+            return Err("ground: pool_low_pct at most pool_high_pct".into());
+        }
+        if g.grain.0.0 == 0 || g.grain.1.0 == 0 {
+            return Err("ground.grain: spots of at least 1 pixel".into());
+        }
+        if !(1..=32).contains(&r.thrown.blur_px) || r.thrown.alpha_pct > 100 {
+            return Err("thrown: blur_px 1..=32, alpha_pct at most 100".into());
+        }
+        if r.grade.key_far_pct > r.grade.key_pct || r.grade.sharpen_pct > 200 {
+            return Err("grade: key_far_pct at most key_pct, sharpen_pct at most 200".into());
+        }
         Ok(r)
     }
 
@@ -208,11 +305,6 @@ impl Recipe {
             .copied()
             .max_by_key(|&(w, h)| u32::from(w) * u32::from(h))
             .unwrap_or((8, 8))
-    }
-
-    /// The size the build tile loads: the first.
-    pub fn tile_size(&self) -> (u16, u16) {
-        self.sizes[0]
     }
 
     /// How much of the model's height a picture of `role` (of `category`) keeps, percent: an infantry

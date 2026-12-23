@@ -1,0 +1,389 @@
+//! What the HUD is made of (WP11.17m-1, `docs/rules/hud.md`, "Material"): `assets/config/hud_material.ron`,
+//! a named box look for every part ([`sf_ui::BoxLook`]), the grain and the inks. The numbers are the
+//! file's; this reads and checks them, and draws the few things more than one block needs (a text with
+//! its shadow, a bar). Where the parts stand is [`crate::hud_layout`].
+//!
+//! The menus do not use it: they keep the plates of `ui_theme.ron`.
+
+use serde::Deserialize;
+use sf_ui::{BoxLook, Color, Cut, Face, GrainLook, Rect, Ui};
+
+/// The shipped file, compiled in, like the other tables.
+pub const EMBEDDED_HUD_MATERIAL: &str = include_str!("../../../assets/config/hud_material.ron");
+
+/// The colours of the texts and signs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ink {
+    /// Main text.
+    pub bone: Color,
+    /// Second text.
+    pub dim: Color,
+    /// A thing that cannot be used.
+    pub off: Color,
+    /// The one accent: a price, a button that is on.
+    pub brass: Color,
+    pub credits: Color,
+    /// What cannot be paid or waits.
+    pub rust: Color,
+    /// The figures on a picture.
+    pub figure: Color,
+    /// The shadow under a text, and how far down it lies.
+    pub shade: Color,
+    pub shade_down_px: u16,
+}
+
+/// Which part of a picture a frame shows ([`sf_ui::picture::cover`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Framing {
+    pub zoom_pct: u16,
+    /// The point of the picture in the middle of the frame, permille.
+    pub at: (u16, u16),
+}
+
+impl Framing {
+    pub fn zoom(&self) -> f32 {
+        f32::from(self.zoom_pct) / 100.0
+    }
+
+    pub fn point(&self) -> (f32, f32) {
+        (f32::from(self.at.0) / 1000.0, f32::from(self.at.1) / 1000.0)
+    }
+}
+
+/// The materials of the HUD, by what they are for.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HudMaterial {
+    pub grain: GrainLook,
+    pub block: BoxLook,
+    pub well: BoxLook,
+    pub well_edge: BoxLook,
+    pub tile: BoxLook,
+    pub tile_foot: BoxLook,
+    pub tile_edge: BoxLook,
+    pub tile_hover: BoxLook,
+    pub tile_unpaid: BoxLook,
+    pub tile_chosen: BoxLook,
+    pub tile_busy: BoxLook,
+    pub chip: BoxLook,
+    pub button: BoxLook,
+    pub button_hover: BoxLook,
+    pub button_on: BoxLook,
+    pub button_dead: BoxLook,
+    pub tab_line: BoxLook,
+    pub tab_on: BoxLook,
+    pub tab_hover: BoxLook,
+    pub foot: BoxLook,
+    /// Height of the brass foot of the shown tab and of a button that is on.
+    pub foot_px: u16,
+    pub bar_bed: BoxLook,
+    pub bar_good: BoxLook,
+    pub bar_mid: BoxLook,
+    pub bar_low: BoxLook,
+    pub tile_bar_bed: BoxLook,
+    pub scroll_thumb: BoxLook,
+    pub top_fade: BoxLook,
+    pub top_line: BoxLook,
+    pub tooltip: BoxLook,
+    pub notice: BoxLook,
+    pub ink: Ink,
+    pub tile_framing: Framing,
+    pub portrait_framing: Framing,
+}
+
+impl HudMaterial {
+    /// Every box look with its name in the file.
+    pub fn boxes(&self) -> [(&'static str, &BoxLook); 29] {
+        [
+            ("block", &self.block),
+            ("well", &self.well),
+            ("well_edge", &self.well_edge),
+            ("tile", &self.tile),
+            ("tile_foot", &self.tile_foot),
+            ("tile_edge", &self.tile_edge),
+            ("tile_hover", &self.tile_hover),
+            ("tile_unpaid", &self.tile_unpaid),
+            ("tile_chosen", &self.tile_chosen),
+            ("tile_busy", &self.tile_busy),
+            ("chip", &self.chip),
+            ("button", &self.button),
+            ("button_hover", &self.button_hover),
+            ("button_on", &self.button_on),
+            ("button_dead", &self.button_dead),
+            ("tab_line", &self.tab_line),
+            ("tab_on", &self.tab_on),
+            ("tab_hover", &self.tab_hover),
+            ("foot", &self.foot),
+            ("bar_bed", &self.bar_bed),
+            ("bar_good", &self.bar_good),
+            ("bar_mid", &self.bar_mid),
+            ("bar_low", &self.bar_low),
+            ("tile_bar_bed", &self.tile_bar_bed),
+            ("scroll_thumb", &self.scroll_thumb),
+            ("top_fade", &self.top_fade),
+            ("top_line", &self.top_line),
+            ("tooltip", &self.tooltip),
+            ("notice", &self.notice),
+        ]
+    }
+
+    /// Reads and checks the file. The error says what is wrong.
+    pub fn parse(text: &str) -> Result<HudMaterial, String> {
+        let m: HudMaterial = ron::from_str(text).map_err(|e| e.to_string())?;
+        m.grain.check()?;
+        for (name, look) in m.boxes() {
+            look.check(name)?;
+        }
+        if m.foot_px == 0 || m.foot_px > 6 {
+            return Err("foot_px must be 1 to 6".into());
+        }
+        for (name, f) in [
+            ("tile_framing", m.tile_framing),
+            ("portrait_framing", m.portrait_framing),
+        ] {
+            if !(100..=300).contains(&f.zoom_pct) || f.at.0 > 1000 || f.at.1 > 1000 {
+                return Err(format!(
+                    "{name}: a zoom of 100 to 300 percent, a point within 1000 permille"
+                ));
+            }
+        }
+        let i = &m.ink;
+        for (name, c) in [
+            ("bone", i.bone),
+            ("dim", i.dim),
+            ("off", i.off),
+            ("brass", i.brass),
+            ("credits", i.credits),
+            ("rust", i.rust),
+            ("figure", i.figure),
+        ] {
+            if c.3 != 255 {
+                return Err(format!("ink.{name} must be opaque"));
+            }
+        }
+        Ok(m)
+    }
+
+    /// The shipped materials. Panics if the shipped file is wrong (a test reads it).
+    pub fn embedded() -> HudMaterial {
+        HudMaterial::parse(EMBEDDED_HUD_MATERIAL)
+            .unwrap_or_else(|e| panic!("assets/config/hud_material.ron: {e}"))
+    }
+
+    /// The fill of a health bar at `permille`, by the thresholds of `production_look.ron`
+    /// (`mid_permille`, `low_permille`).
+    pub fn health(&self, permille: u16, (mid, low): (u16, u16)) -> &BoxLook {
+        if permille < low {
+            &self.bar_low
+        } else if permille < mid {
+            &self.bar_mid
+        } else {
+            &self.bar_good
+        }
+    }
+}
+
+/// The shipped materials, read once.
+pub fn shipped() -> &'static HudMaterial {
+    static MATERIAL: std::sync::OnceLock<HudMaterial> = std::sync::OnceLock::new();
+    MATERIAL.get_or_init(HudMaterial::embedded)
+}
+
+/// The face of every text of the HUD.
+pub const FACE: Face = Face::Display;
+
+/// The size of `text` at `px`.
+pub fn measure(ui: &Ui, text: &str, px: f32) -> (f32, f32) {
+    ui.measure_face(FACE, text, px, 0.0)
+}
+
+/// `text` with its top left at `at`, over the soft dark line of the material (`ink.shade`).
+pub fn write(ui: &mut Ui, at: (f32, f32), text: &str, px: f32, color: Color) {
+    let ink = &shipped().ink;
+    let down = (f32::from(ink.shade_down_px) * ui.scale()).round().max(1.0);
+    ui.text_shaded_at(FACE, at, text, px, color, ink.shade, down);
+}
+
+/// The top left of a text of `size` that stands in the middle of the height of `rect`, `x` from the left
+/// edge of the window. On whole pixels.
+pub fn middle(rect: Rect, x: f32, size: (f32, f32)) -> (f32, f32) {
+    (x.round(), (rect.y + (rect.h - size.1) * 0.5).round())
+}
+
+/// `text` in the middle of `rect`.
+pub fn write_in(ui: &mut Ui, rect: Rect, text: &str, px: f32, color: Color) {
+    let size = measure(ui, text, px);
+    let at = middle(rect, rect.x + (rect.w - size.0) * 0.5, size);
+    write(ui, at, text, px, color);
+}
+
+/// A bar in `rect`: its bed, and `permille` of it filled with `fill`, in `segments` parts (0 or 1 = a
+/// whole bar). Something above nothing is at least a pixel.
+pub fn bar(ui: &mut Ui, rect: Rect, permille: u16, fill: &BoxLook, segments: u32) {
+    ui.painted(rect, &shipped().bar_bed, Cut::None);
+    fill_bar(ui, rect, permille, fill, segments);
+}
+
+/// The filled part of [`bar`] alone.
+pub fn fill_bar(ui: &mut Ui, rect: Rect, permille: u16, fill: &BoxLook, segments: u32) {
+    if permille == 0 {
+        return;
+    }
+    let w = rect.w * f32::from(permille.min(1000)) / 1000.0;
+    // Down for a bar in parts: a full part does not start the next one with a sliver.
+    let w = if segments > 1 { w.floor() } else { w.round() };
+    let w = w.clamp(1.0, rect.w.max(1.0));
+    let pitch = if segments > 1 {
+        rect.w / segments as f32
+    } else {
+        0.0
+    };
+    ui.painted_ex(
+        Rect::new(rect.x, rect.y, w, rect.h),
+        fill,
+        Cut::None,
+        pitch,
+        255,
+    );
+}
+
+/// How many segments a health bar of `max` hit points has: one for each `each` points, never more than
+/// `most` (then each stands for twice the points, and so on), at least one.
+pub fn segments(max: u32, each: u16, most: u16) -> u32 {
+    let mut each = u32::from(each.max(1));
+    let most = u32::from(most.max(1));
+    while max.div_ceil(each) > most {
+        each = each.saturating_mul(2);
+    }
+    max.div_ceil(each).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_ui::theme::{contrast_x100, luminance_srgb};
+
+    #[test]
+    fn the_shipped_materials_read_and_their_marks_are_pinned() {
+        let m = HudMaterial::embedded();
+        assert_eq!((m.block.cut_px, m.well.cut_px, m.foot_px), (12, 9, 3));
+        assert_eq!((m.block.shadow_blur_px, m.block.shadow_down_px), (13, 4));
+        assert_eq!(m.block.shadow, Color(0, 0, 0, 158));
+        assert_eq!(m.block.line, Color(10, 11, 8, 255));
+        assert_eq!(m.block.rim.top, Color(141, 137, 115, 255));
+        assert_eq!((m.tile.radius_px, m.button.radius_px), (3, 3));
+        assert_eq!(m.ink.bone, Color(233, 228, 212, 255));
+        assert_eq!(m.ink.brass, Color(240, 207, 134, 255));
+        assert_eq!(m.ink.rust, Color(248, 172, 135, 255));
+        assert_eq!(m.top_fade.paint[0], (0, Color(10, 11, 8, 204)));
+        assert_eq!(m.top_fade.paint[3], (1000, Color(10, 11, 8, 0)));
+        // Every other number of the file at once: a changed value is looked at in the HUD pictures, then
+        // pinned here again.
+        let all = sf_data::pictures::file_hash(format!("{m:?}").as_bytes());
+        assert_eq!(sf_data::pictures::hash_text(all), "165bfd35e45b0fb2");
+    }
+
+    #[test]
+    fn a_broken_file_is_refused() {
+        let good = EMBEDDED_HUD_MATERIAL;
+        let broken = |from: &str, to: &str| {
+            assert!(good.contains(from), "{from}");
+            HudMaterial::parse(&good.replacen(from, to, 1)).unwrap_err()
+        };
+        assert!(broken("foot_px: 3,\n", "foot_px: 0,\n").contains("foot_px"));
+        assert!(broken("cut_px: 12,", "cut_px: 12, glitter: 1,").contains("glitter"));
+        assert!(broken("brush_cell: 64", "brush_cell: 60").contains("brush_cell"));
+        assert!(broken("zoom_pct: 100", "zoom_pct: 90").contains("tile_framing"));
+        assert!(broken("bone: (233, 228, 212, 255)", "bone: (233, 228, 212, 80)").contains("bone"));
+        assert!(broken("shadow_blur_px: 13", "shadow_blur_px: 90").contains("block"));
+    }
+
+    /// Every look of the file is one of its own, so a test that looks for a box finds that part and no
+    /// other.
+    #[test]
+    fn no_two_looks_are_the_same() {
+        let m = HudMaterial::embedded();
+        let all = m.boxes();
+        let r = Rect::new(0.0, 0.0, 40.0, 40.0);
+        for (i, (a, look)) in all.iter().enumerate() {
+            let b = sf_ui::BoxParams::new(look, r, Cut::None, 0.0, 1.0, None);
+            for (c, other) in &all[i + 1..] {
+                assert!(!b.is(other), "{a} and {c}");
+            }
+        }
+    }
+
+    /// Every text of the HUD reads on the lightest place it stands on: 4.5 : 1. The lightest place of a
+    /// block is its paint under the full glow and the light from above. `off` is the ink of a thing that
+    /// cannot be used and is not held to it.
+    #[test]
+    fn the_inks_read_on_the_lightest_paint() {
+        let m = HudMaterial::embedded();
+        let over = |top: Color, under: Color| -> Color {
+            let a = f32::from(top.3) / 255.0;
+            let mix = |t: u8, u: u8| (f32::from(t) * a + f32::from(u) * (1.0 - a)).round() as u8;
+            Color(
+                mix(top.0, under.0),
+                mix(top.1, under.1),
+                mix(top.2, under.2),
+                255,
+            )
+        };
+        // The brightest ground of the field a block can stand on: sunlit concrete.
+        let field = Color(190, 186, 172, 255);
+        let mut block = over(m.block.glow, over(m.block.paint[0].1, field));
+        // The light from above fades out over `light_px`. The highest text in the second ink, the health
+        // figures, has its capitals in the middle of the name's line: this much of the light is left there.
+        let look = crate::hud_layout::shipped_look();
+        let left = [&look.full.panel, &look.compact.panel].map(|p| {
+            let line = f32::from(p.name_px) * 1.2;
+            let top = f32::from(p.name_at_px) + (line - f32::from(p.text_px) * 0.7) * 0.5;
+            assert!(p.row_at_px > m.block.light_px);
+            (1.0 - top / f32::from(m.block.light_px)).max(0.0)
+        });
+        let (row, light) = (block, m.block.light);
+        let left = (f32::from(light.3) * left[0].max(left[1])) as u8;
+        let dim_block = over(Color(light.0, light.1, light.2, left), block);
+        block = over(light, block);
+        let button = m.button_hover.paint[0].1;
+        let tooltip = over(m.tooltip.paint[0].1, field);
+        let foot = over(m.tile_foot.paint[2].1, field);
+        let ink = m.ink;
+        for (what, text, ground) in [
+            ("bone on a block", ink.bone, block),
+            ("dim on a block", ink.dim, dim_block),
+            ("brass on a block", ink.brass, dim_block),
+            // The rows of words begin under the light.
+            ("rust on a block", ink.rust, row),
+            ("bone on a button", ink.bone, button),
+            ("bone on the tooltip", ink.bone, tooltip),
+            ("dim on the tooltip", ink.dim, tooltip),
+            ("bone on a tile's foot", ink.bone, foot),
+            ("brass on a tile's foot", ink.brass, foot),
+            ("rust on a tile's foot", ink.rust, foot),
+        ] {
+            let got = contrast_x100(luminance_srgb(text), luminance_srgb(ground));
+            assert!(got >= 450, "{what}: {}.{:02}:1", got / 100, got % 100);
+        }
+    }
+
+    /// 1 to 20 segments: one per hundred points, and twice the points when there would be more.
+    #[test]
+    fn a_health_bar_has_a_segment_per_hundred_points_and_at_most_twenty() {
+        for (max, want) in [
+            (0, 1),
+            (50, 1),
+            (100, 1),
+            (101, 2),
+            (1800, 18),
+            (2000, 20),
+            (2001, 11),
+            (4000, 20),
+            (4001, 11),
+        ] {
+            assert_eq!(segments(max, 100, 20), want, "{max}");
+        }
+    }
+}

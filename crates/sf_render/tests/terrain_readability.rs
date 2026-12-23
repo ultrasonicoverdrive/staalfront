@@ -459,7 +459,10 @@ fn every_measured_model_is_measured_by_its_paint() {
             );
         }
     }
-    assert_eq!(textured, 14, "the painted vehicles and vessels of set v6");
+    assert_eq!(
+        textured, 16,
+        "the painted vehicles, vessels and riflemen of set v6"
+    );
 }
 
 /// Both factions, every unit model, every level of detail, against every terrain look (and every
@@ -787,6 +790,9 @@ struct GradedMargins {
     /// The worst value of each case in `failing`: the smallest dE of a body or stripe case, the largest share of a
     /// close-share case (WP11.11p fix round: the misses under dust are pinned by value).
     worst: std::collections::BTreeMap<String, f64>,
+    /// The body and close-share cases of `failing` per unit file, with the worst value of each (WP11.13a: whose
+    /// cases a pinned count stands for).
+    failing_files: std::collections::BTreeMap<(String, String), (usize, f64)>,
     checked: usize,
     /// The smallest body mean dE of each unit file on each ground (over its levels and pitches).
     unit_body: std::collections::BTreeMap<(String, String), f64>,
@@ -859,6 +865,7 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
         stripe_case: String::new(),
         failing: Default::default(),
         worst: Default::default(),
+        failing_files: Default::default(),
         checked: 0,
         unit_body: Default::default(),
         grass: (
@@ -890,6 +897,11 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
                     let key = format!("body mean on {name}");
                     let w = m.worst.entry(key.clone()).or_insert(f64::MAX);
                     *w = w.min(d);
+                    let by = m
+                        .failing_files
+                        .entry((file.clone(), key.clone()))
+                        .or_insert((0, f64::MAX));
+                    *by = (by.0 + 1, by.1.min(d));
                     *m.failing.entry(key).or_default() += 1;
                 }
                 let close: f64 = faces
@@ -903,6 +915,11 @@ fn graded_margins_hazed(light: &Lighting, look: &GradeParams, haze: Option<Haze>
                     let key = format!("close share on {name}");
                     let w = m.worst.entry(key.clone()).or_insert(0.0);
                     *w = w.max(close);
+                    let by = m
+                        .failing_files
+                        .entry((file.clone(), key.clone()))
+                        .or_insert((0, 0.0));
+                    *by = (by.0 + 1, by.1.max(close));
                     *m.failing.entry(key).or_default() += 1;
                 }
                 m.checked += 1;
@@ -1064,19 +1081,26 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // 31 neutral, 38 overcast, 49 dusk); every other line is the same with the old and the new deck.
     // Re-pinned in join J3c: with the gunboat's camo base at (158, 162, 170) (was (150, 162, 176)) the water lines
     // shrink, all of them the gunboat's: neutral 5 -> 0, day close share 2 -> 0, overcast 6 -> 2, dusk 4 -> 0.
+    // Re-pinned in WP11.13a: the cases that left the list (day grass 14 -> 8 and grass_photo 15 -> 9, dusk 4 -> 3 each)
+    // are exactly those of the dark set v3 Meridian rifleman; the painted one has none. The rest are other set v3 men.
     // Re-pinned in WP11.11j4a: the ground list has the ore tile of the game now (`ore0_tile` .. `ore3_tile`). Every new
     // line is one of those: an empty field is cracked earth (ground this test did not measure before), and the
     // vermilion of the colour-blind palette is near orange stone as it is near the painted ore. No old line moved.
+    // Re-pinned in WP11.13a after the merge of WP11.11j4a: on the empty ore field (`ore0_tile`, cracked earth) the
+    // painted Meridian rifleman misses in all its 6 cases in neutral and day and in 5 in overcast (worst dE 10.49,
+    // 9.02, 10.49), where the set v3 one of `main` missed in 4, 4 and 3: neutral 10 -> 12, day 7 -> 9, overcast 3 -> 5.
+    // Its sand tunic is nearer to that earth than the old dark figure. The files of before the ends were closed give
+    // the same counts (day 9.01), so closing the ends is not the cause. Out of the shadow it keeps 12.52 or more.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
         // WP11.11j4a: the drab brown Meridian foot soldiers on brown cracked earth, both dark in shadow (dE 10.1).
-        ("neutral", "body mean on ore0_tile", 10),
+        ("neutral", "body mean on ore0_tile", 12),
         ("day", "body mean on bridge_photo", 39),
-        ("day", "body mean on grass", 14),
-        ("day", "body mean on grass_photo", 15),
+        ("day", "body mean on grass", 8),
+        ("day", "body mean on grass_photo", 9),
         // WP11.11j4a: as in neutral; the war grade takes more colour out (dE 9.0).
-        ("day", "body mean on ore0_tile", 7),
+        ("day", "body mean on ore0_tile", 9),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
@@ -1099,13 +1123,13 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("overcast", "body mean on grass", 1),
         ("overcast", "body mean on grass_photo", 1),
         // WP11.11j4a: the same soldiers on earth; overcast shade is lighter, so fewer cases (dE 10.4).
-        ("overcast", "body mean on ore0_tile", 3),
+        ("overcast", "body mean on ore0_tile", 5),
         ("overcast", "body mean on water", 2),
         // WP11.11j4a: vermilion on the full field: 31.1 with the occlusion alone, 29.6 in shade.
         ("overcast", "stripe [213, 94, 0] on ore3_tile", 1),
         ("dusk", "body mean on bridge_photo", 18),
-        ("dusk", "body mean on grass", 4),
-        ("dusk", "body mean on grass_photo", 4),
+        ("dusk", "body mean on grass", 3),
+        ("dusk", "body mean on grass_photo", 3),
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
     ];
@@ -1122,6 +1146,9 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         let m = graded_margins(&shade, &grade);
         print_margins(&format!("{name}/shade"), &m);
         assert_eq!(m.checked, 27 * 3 * 2 * 22 + 8 * 22, "{name}");
+        for ((file, case), (n, worst)) in &m.failing_files {
+            println!("    shade {name}: {file}: {case}: {n}, worst {worst:.2}");
+        }
         for (case, n) in m.failing {
             found.push((name.clone(), case, n));
         }
@@ -1412,7 +1439,10 @@ fn every_shipped_light_keeps_the_three_limits_inside_the_island_at_haze_0_at_21_
 const FAR_GROUND_BODY_DE: [(&str, f64); 4] = [
     ("neutral", 6.24),
     ("day", 6.10),
-    ("overcast", 6.10),
+    // Was 6.10 (the set v3 rifleman); the painted Meridian rifleman of WP11.13a is still the lowest, at level 2 on
+    // grass: 6.41 with the first files, 6.12 since a ring of four corners is the rectangle of its half sizes (the
+    // jacket and the legs of level 2 are wider, so more of the mean is cloth; the files of before give 6.41 again).
+    ("overcast", 6.12),
     ("dusk", 10.24),
 ];
 
@@ -1692,6 +1722,9 @@ struct Tiers {
     /// Reported, not a tier: a unit against ground with the screen's full haze (ground no unit stands against
     /// once (b) is vacuous).
     far: std::collections::BTreeMap<String, (f64, String)>,
+    /// Reported (WP11.13a): the same minima of (a) and (b) for the painted rifleman of each faction alone, keyed
+    /// `<light> <tier> <stem>`. No ring entry means no silhouette of it has ring ground behind it.
+    riflemen: std::collections::BTreeMap<String, (f64, String)>,
     failing: Vec<String>,
 }
 
@@ -1771,6 +1804,16 @@ fn tiers_with(haze: &sf_data::haze_look::HazeLook) -> Tiers {
                     if d < MIN_MEAN_DE {
                         t.failing.push(format!("(a) {case}: {why} {d:.2}"));
                     }
+                    for stem in ["meridian_rifleman", "veyran_rifleman"] {
+                        let own = |i: usize| scene.bodies[i].0.contains(stem);
+                        let (d, why) = smallest_of_means(
+                            &scene, &look, &mut cache, colour, &means, island, own,
+                        );
+                        if d < f64::MAX {
+                            let key = format!("{name:9} (a) island {stem}");
+                            keep_least(&mut t.riflemen, &key, d, format!("{case}: {why}"));
+                        }
+                    }
                     for step in &steps {
                         let v = f64::from(*step) / 64.0;
                         let g = w * (1.0 - v * strength);
@@ -1788,6 +1831,20 @@ fn tiers_with(haze: &sf_data::haze_look::HazeLook) -> Tiers {
                         if d < RING_BODY_DE {
                             t.failing
                                 .push(format!("(b) {case}/ground {g:.3}: {why} {d:.2}"));
+                        }
+                        for stem in ["meridian_rifleman", "veyran_rifleman"] {
+                            let own = |i: usize| {
+                                scene.bodies[i].0.contains(stem)
+                                    && scene.behind[i] < 1.0
+                                    && (scene.behind[i] * 64.0).floor() as u32 == *step
+                            };
+                            let (d, why) = smallest_of_means(
+                                &scene, &look, &mut cache, colour, &means, g, own,
+                            );
+                            if d < f64::MAX {
+                                let key = format!("{name:9} (b) ring   {stem}");
+                                keep_least(&mut t.riflemen, &key, d, format!("{case}: {why}"));
+                            }
                         }
                     }
                     if tag == "plain" {
@@ -1831,6 +1888,9 @@ fn the_readability_tiers_hold_behind_the_silhouette() {
         for (name, (d, why)) in m {
             println!("{tier:10} {name:9}: {d:6.2}  {why}");
         }
+    }
+    for (key, (d, why)) in &t.riflemen {
+        println!("rifleman   {key}: {d:6.2}  {why}");
     }
     assert!(t.failing.is_empty(), "{:#?}", t.failing);
     for (name, pinned) in FAR_GROUND_BODY_DE {
@@ -2659,8 +2719,8 @@ fn tufted_grass_keeps_the_body_limit_of_12() {
 }
 
 /// WP11.11j1b: the Meridian rifleman, the unit nearest to the bare cracked earth, keeps room over the limit of 12
-/// on it at every level of detail and pitch (measured 12.61 at the worst, `meridian_rifleman.glb` L0 pitch 0, with
-/// the earth's mean at (114, 91, 62)); a ground colour moved back toward the old (108, 92, 62) takes it under.
+/// on it at every level of detail and pitch (measured 12.84 at the worst for the painted rifleman of WP11.13a, with
+/// the earth's mean at (114, 91, 62); the test prints the level and pitch of the worst case).
 #[test]
 fn the_rifleman_has_room_on_cracked_earth() {
     let light = Lighting::default();
@@ -2673,15 +2733,19 @@ fn the_rifleman_has_room_on_cracked_earth() {
         .find(|f| f.ends_with("meridian_rifleman.glb"))
         .expect("the Meridian rifleman is a unit");
     let model = load(&file);
-    let mut worst = f64::MAX;
+    let (mut worst, mut at) = (f64::MAX, (0, 0));
     for level in 0..model.levels.len() {
-        for pitch in pitches() {
+        for (i, pitch) in pitches().into_iter().enumerate() {
             let mean = mean_of(&body(&light, model, level, pitch));
-            worst = worst.min(de(mean, earth.bare));
+            let d = de(mean, earth.bare);
+            if d < worst {
+                (worst, at) = (d, (level, i));
+            }
         }
     }
+    println!("worst {worst:.2} at L{} pitch {}", at.0, at.1);
     assert!(
-        worst >= 12.3,
+        worst >= 12.7,
         "worst {worst:.2}: the earth or the body moved"
     );
 }

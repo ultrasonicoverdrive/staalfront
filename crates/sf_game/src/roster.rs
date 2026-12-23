@@ -36,7 +36,7 @@
 //! # One role, a model per faction
 //!
 //! A role has one generic `model` and may have a `models` entry per faction
-//! (set v4: `meridian_rifleman.glb` and `veyran_rifleman.glb` are one role).
+//! (the rifleman of set v6: `meridian_rifleman.glb` and `veyran_rifleman.glb` are one role).
 //! Which one a unit is drawn with follows its **owner**: [`faction_of_owner`]
 //! maps the owner number to a faction (the sandbox's seats), and
 //! [`Roster::look_for`] picks the faction's entry if the role has one that
@@ -1787,10 +1787,10 @@ mod tests {
         }
 
         let dir = std::env::temp_dir().join(format!("sf_roster_faction_{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("set_v3")).unwrap();
+        std::fs::create_dir_all(dir.join("set_v6")).unwrap();
         std::fs::copy(
-            assets().join("set_v3/veyran_rifleman.glb"),
-            dir.join("set_v3/veyran_rifleman.glb"),
+            assets().join("set_v6/veyran_rifleman.glb"),
+            dir.join("set_v6/veyran_rifleman.glb"),
         )
         .unwrap();
         let roster = Roster::build(&defs, &base(), &icons(), &dir, &models_ron(), true);

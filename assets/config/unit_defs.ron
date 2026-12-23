@@ -49,7 +49,8 @@
 // Since WP11.12b the vehicle and vessel roles (the 16 files) name the painted twins in assets/set_v6
 // (same file names, textured by the Rust painter); set v5's files stay for the tools and the old pins.
 // The infantry is Tijmen's set v3 (assets/set_v3), which is better than the set v4 figures:
-// demolition_team was always on it, WP11.6b put the rest back. Every structure role and mission
+// demolition_team was always on it, WP11.6b put the rest back. The rifleman of both factions is the
+// painted figure of set v6 since WP11.13a (docs/rules/infantry_v6.md). Every structure role and mission
 // object is set v5 too since WP11.6c (with its build and damage states). Decor (trees,
 // rocks, ore stages, wrecks) is not a unit role and is not listed here.
 //
@@ -257,8 +258,8 @@
             weapons: ["rifle"],
             model: Shape(Cone), strategic_icon: Circle,
             models: {
-                Meridian: Glb("set_v3/meridian_rifleman.glb"),
-                Veyran: Glb("set_v3/veyran_rifleman.glb"),
+                Meridian: Glb("set_v6/meridian_rifleman.glb"),
+                Veyran: Glb("set_v6/veyran_rifleman.glb"),
             },
             icon: "rifleman",
             build_picture: (color: (90, 170, 100), label: "RIFLE", order: 10),

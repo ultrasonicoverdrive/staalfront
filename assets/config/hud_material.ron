@@ -1,0 +1,210 @@
+// What the HUD is made of (WP11.17m-1, docs/rules/hud.md, "Material"): dark painted steel under a calm
+// light from above. Read by sf_game::hud_material, compiled into the game, checked when it is parsed.
+// Presentation only: no checksum depends on it. Where the blocks stand and how large they are is
+// `hud.ron`; the menus have their own plates (`ui_theme.ron`).
+//
+// Every look below is one box, painted by the UI shader from a distance field (`sf_ui::BoxLook`); a
+// part a look does not name is off. Sizes in logical pixels (the UI scale is applied on top), colours
+// sRGB with alpha last, shares in permille of the box. `paint` is a vertical gradient of four stops.
+(
+    // The grain of rolled steel, made in code from these numbers: the seed, and how many grey levels
+    // each layer moves the paint: a fine speckle, strokes along the rolling direction, broad clouds.
+    grain: (seed: 11171, fine: 5, brush: 6, brush_cell: 64, cloud: 5, cloud_cell: 64),
+
+    // A block: the map, the selection, the deck. Shadow on the field, dark outer line, a worn edge that
+    // catches the light at the top, paint lit from the upper left, dark at the foot.
+    block: (
+        cut_px: 12,
+        paint: ((0, (62, 63, 51, 244)), (450, (44, 46, 37, 246)), (750, (33, 35, 28, 248)), (1000, (26, 28, 22, 250))),
+        glow: (82, 83, 67, 140), glow_at: (300, 0), glow_radius: (1200, 950),
+        line_px: 1, line: (10, 11, 8, 255),
+        rim: (width_px: 1, top: (141, 137, 115, 255), mid: (85, 84, 63, 255), mid_px: 14, foot: (37, 38, 29, 255)),
+        lip_px: 1, lip: (255, 244, 210, 41),
+        light_px: 18, light: (255, 240, 200, 33),
+        foot_px: 26, foot: (0, 0, 0, 115),
+        inset_px: 1, inset: (0, 0, 0, 46),
+        grain_pct: 75,
+        shadow_blur_px: 13, shadow_down_px: 4, shadow: (0, 0, 0, 158),
+        contact_blur_px: 2, contact: (0, 0, 0, 140),
+    ),
+    // A recess in a block: under the map and the picture of one thing. `well_edge` is laid over what
+    // lies in it.
+    well: (
+        radius_px: 2, cut_px: 9,
+        paint: ((0, (18, 19, 15, 255)), (0, (18, 19, 15, 255)), (0, (18, 19, 15, 255)), (1000, (18, 19, 15, 255))),
+        line_px: 1, line: (10, 11, 8, 255),
+        under_px: 1, under: (255, 240, 205, 33),
+    ),
+    well_edge: (
+        radius_px: 2, cut_px: 9,
+        line_px: 1, line: (10, 11, 8, 255),
+        inset_px: 5, inset: (0, 0, 0, 140),
+    ),
+
+    // A tile: the ground its picture lies on, and over the picture the light on its edge, the dark foot
+    // that carries the name and the price, and the marks of its states.
+    tile: (
+        radius_px: 3,
+        paint: ((0, (30, 32, 26, 255)), (400, (24, 26, 21, 255)), (700, (20, 21, 17, 255)), (1000, (18, 19, 15, 255))),
+        line_px: 1, line: (9, 10, 7, 255),
+        shadow_blur_px: 3, shadow_down_px: 2, shadow: (0, 0, 0, 115),
+    ),
+    tile_foot: (
+        paint: ((0, (13, 14, 10, 0)), (300, (13, 14, 10, 132)), (550, (13, 14, 10, 238)), (1000, (13, 14, 10, 246))),
+    ),
+    tile_edge: (
+        radius_px: 3,
+        line_px: 1, line: (9, 10, 7, 255),
+        rim: (width_px: 1, top: (255, 240, 205, 23), mid: (255, 240, 205, 23), mid_px: 8, foot: (255, 240, 205, 23)),
+        lip_px: 1, lip: (255, 246, 220, 77),
+    ),
+    // Laid over a tile: the pointer is on it; its price is more than the credits; it is chosen to be
+    // placed; it is being built, so that the figures on the picture read.
+    tile_hover: (
+        radius_px: 3,
+        paint: ((0, (255, 246, 220, 9)), (0, (255, 246, 220, 9)), (0, (255, 246, 220, 9)), (1000, (255, 246, 220, 3))),
+        line_px: 2, line: (233, 228, 212, 235),
+    ),
+    tile_unpaid: (
+        radius_px: 3,
+        paint: ((0, (14, 15, 11, 62)), (0, (14, 15, 11, 62)), (0, (14, 15, 11, 62)), (1000, (14, 15, 11, 62))),
+    ),
+    tile_chosen: (
+        radius_px: 3,
+        line_px: 2, line: (240, 207, 134, 255),
+        inset_px: 14, inset: (240, 207, 134, 110),
+    ),
+    tile_busy: (
+        radius_px: 3,
+        paint: ((0, (12, 13, 9, 62)), (0, (12, 13, 9, 62)), (0, (12, 13, 9, 62)), (1000, (12, 13, 9, 62))),
+        // Darkest behind the figures, so the picture still shows round them.
+        glow: (12, 13, 9, 190), glow_at: (500, 420), glow_radius: (520, 460),
+    ),
+    // The chip behind the count and the loop sign.
+    chip: (
+        radius_px: 2,
+        paint: ((0, (14, 15, 11, 215)), (0, (14, 15, 11, 215)), (0, (14, 15, 11, 215)), (1000, (14, 15, 11, 215))),
+    ),
+
+    // A button of the rail and the dots toggle: raised; pressed in with a brass foot while its mode is on.
+    button: (
+        radius_px: 3,
+        paint: ((0, (77, 78, 63, 255)), (450, (58, 59, 47, 255)), (450, (58, 59, 47, 255)), (1000, (44, 45, 36, 255))),
+        line_px: 1, line: (10, 11, 8, 255),
+        rim: (width_px: 1, top: (255, 240, 205, 13), mid: (255, 240, 205, 13), mid_px: 8, foot: (255, 240, 205, 13)),
+        lip_px: 1, lip: (255, 246, 220, 61),
+        grain_pct: 60,
+        shadow_blur_px: 3, shadow_down_px: 2, shadow: (0, 0, 0, 115),
+    ),
+    button_hover: (
+        radius_px: 3,
+        paint: ((0, (96, 97, 79, 255)), (450, (72, 73, 59, 255)), (450, (72, 73, 59, 255)), (1000, (55, 56, 45, 255))),
+        line_px: 1, line: (10, 11, 8, 255),
+        rim: (width_px: 1, top: (255, 240, 205, 26), mid: (255, 240, 205, 26), mid_px: 8, foot: (255, 240, 205, 26)),
+        lip_px: 1, lip: (255, 246, 220, 92),
+        grain_pct: 60,
+        shadow_blur_px: 3, shadow_down_px: 2, shadow: (0, 0, 0, 115),
+    ),
+    button_on: (
+        radius_px: 3,
+        paint: ((0, (41, 40, 32, 255)), (0, (41, 40, 32, 255)), (0, (41, 40, 32, 255)), (1000, (55, 53, 42, 255))),
+        line_px: 1, line: (10, 11, 8, 255),
+        inset_px: 4, inset: (0, 0, 0, 120),
+        grain_pct: 60,
+    ),
+    // A button that does nothing in this world: flat.
+    button_dead: (
+        radius_px: 3,
+        paint: ((0, (42, 43, 35, 255)), (0, (42, 43, 35, 255)), (0, (42, 43, 35, 255)), (1000, (36, 37, 30, 255))),
+        line_px: 1, line: (10, 11, 8, 255),
+        grain_pct: 60,
+    ),
+
+    // The tab row: a line under it, the light on the shown tab, and the brass foot of the shown tab and
+    // of a button that is on (as high as `foot_px`).
+    tab_line: (
+        paint: ((0, (0, 0, 0, 153)), (0, (0, 0, 0, 153)), (0, (0, 0, 0, 153)), (1000, (0, 0, 0, 153))),
+        under_px: 1, under: (255, 240, 205, 20),
+    ),
+    tab_on: (
+        paint: ((0, (255, 226, 160, 0)), (0, (255, 226, 160, 0)), (300, (255, 226, 160, 6)), (1000, (255, 226, 160, 33))),
+    ),
+    tab_hover: (
+        paint: ((0, (255, 240, 205, 0)), (0, (255, 240, 205, 0)), (300, (255, 240, 205, 8)), (1000, (255, 240, 205, 20))),
+    ),
+    foot: (
+        paint: ((0, (240, 207, 134, 255)), (0, (240, 207, 134, 255)), (0, (240, 207, 134, 255)), (1000, (185, 138, 53, 255))),
+    ),
+    foot_px: 3,
+
+    // Bars: the bed, and the fills of health, power and progress. The bed's gap between two segments is
+    // the fill's.
+    bar_bed: (
+        radius_px: 1,
+        paint: ((0, (12, 13, 10, 255)), (0, (12, 13, 10, 255)), (0, (12, 13, 10, 255)), (1000, (12, 13, 10, 255))),
+        line_px: 0,
+        contact_blur_px: 1, contact: (7, 8, 6, 255),
+        under_px: 1, under: (255, 240, 205, 36),
+    ),
+    bar_good: (
+        paint: ((0, (195, 214, 154, 255)), (300, (147, 180, 106, 255)), (750, (108, 139, 72, 255)), (1000, (87, 114, 58, 255))),
+        gap_px: 2, gap: (8, 9, 6, 230),
+    ),
+    bar_mid: (
+        paint: ((0, (244, 217, 152, 255)), (300, (214, 169, 79, 255)), (750, (169, 124, 45, 255)), (1000, (138, 99, 34, 255))),
+        gap_px: 2, gap: (8, 9, 6, 230),
+    ),
+    bar_low: (
+        paint: ((0, (241, 165, 133, 255)), (300, (213, 101, 63, 255)), (750, (164, 70, 42, 255)), (1000, (132, 54, 32, 255))),
+        gap_px: 2, gap: (8, 9, 6, 230),
+    ),
+    // The bed of a tile's progress bar, and the thumb of the deck's scroll mark.
+    tile_bar_bed: (
+        paint: ((0, (8, 9, 6, 235)), (0, (8, 9, 6, 235)), (0, (8, 9, 6, 235)), (1000, (8, 9, 6, 235))),
+    ),
+    scroll_thumb: (
+        radius_px: 2,
+        paint: ((0, (240, 207, 134, 255)), (0, (240, 207, 134, 255)), (0, (240, 207, 134, 255)), (1000, (200, 156, 74, 255))),
+    ),
+
+    // The fade along the top of the window, and the line between the credits and the power.
+    top_fade: (
+        paint: ((0, (10, 11, 8, 204)), (405, (10, 11, 8, 158)), (738, (10, 11, 8, 46)), (1000, (10, 11, 8, 0))),
+    ),
+    top_line: (
+        paint: ((0, (233, 228, 212, 0)), (500, (233, 228, 212, 89)), (500, (233, 228, 212, 89)), (1000, (233, 228, 212, 0))),
+    ),
+    // The tooltip over the deck, and the plate behind a notice.
+    tooltip: (
+        radius_px: 2,
+        paint: ((0, (46, 48, 38, 250)), (0, (46, 48, 38, 250)), (0, (46, 48, 38, 250)), (1000, (29, 31, 25, 250))),
+        line_px: 1, line: (10, 11, 8, 255),
+        rim: (width_px: 1, top: (141, 137, 115, 255), mid: (85, 84, 63, 255), mid_px: 10, foot: (37, 38, 29, 255)),
+        grain_pct: 60,
+        shadow_blur_px: 10, shadow_down_px: 4, shadow: (0, 0, 0, 150),
+    ),
+    notice: (
+        radius_px: 2,
+        paint: ((0, (14, 15, 11, 170)), (0, (14, 15, 11, 170)), (0, (14, 15, 11, 170)), (1000, (14, 15, 11, 170))),
+    ),
+
+    // The inks. Main text; second text; a thing that cannot be used; the one accent (a price, a button
+    // that is on); the credits; what cannot be paid or waits; the figures
+    // on a picture; the shadow under a text and how far down it lies.
+    ink: (
+        bone: (233, 228, 212, 255),
+        dim: (208, 202, 183, 255),
+        off: (127, 123, 105, 255),
+        brass: (240, 207, 134, 255),
+        credits: (246, 220, 157, 255),
+        rust: (248, 172, 135, 255),
+        figure: (255, 246, 223, 255),
+        shade: (0, 0, 0, 220),
+        shade_down_px: 1,
+    ),
+
+    // How a picture is framed: its zoom in percent and the point of the picture, in permille, that the
+    // middle of the frame shows. One pair for a tile, one for the upright picture of one thing.
+    tile_framing: (zoom_pct: 100, at: (500, 520)),
+    portrait_framing: (zoom_pct: 100, at: (500, 500)),
+)

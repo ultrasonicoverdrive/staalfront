@@ -4,7 +4,8 @@
 //! command line picks one (`cargo run -p sf_model_gen -- --set v6 --only vehicles`) or all.
 //!
 //! * [`vehicles`]: the 16 painted vehicles and vessels of WP11.12b (unchanged until 11.12h).
-//! * [`structures`], [`infantry`], [`props`]: stubs, no model yet (11.12j-o fill them in).
+//! * [`structures`], [`props`]: the painted structures and map props.
+//! * [`infantry`]: the painted rifleman of both factions (WP11.13a).
 //! * [`sheet`]: the design sheets (`assets/design/sheets/*.ron`) and the likeness measure.
 
 pub mod heavy_tank;

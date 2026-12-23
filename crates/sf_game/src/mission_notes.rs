@@ -15,7 +15,9 @@ use sf_data::mission::MissionDef;
 use sf_data::mission_look::MissionLook;
 use sf_sim::PlayerId;
 use sf_sim::triggers::TriggerNote;
-use sf_ui::{Color, Face, Rect, Ui};
+use sf_ui::{Rect, Ui};
+
+use crate::hud_material::{FACE, measure, middle, write};
 
 /// The shipped look, read once.
 pub fn shipped_look() -> &'static MissionLook {
@@ -141,10 +143,6 @@ impl MissionView {
     }
 }
 
-fn color(c: (u8, u8, u8, u8)) -> Color {
-    Color(c.0, c.1, c.2, c.3)
-}
-
 /// The rows of the messages `lines` (oldest first) with their heights, and the height of all of them with
 /// `gap` between two, in at most `allowed` pixels: the oldest messages go first, as whole messages; a
 /// newest message that is still too tall loses its last rows and the row that stays last ends in "...".
@@ -198,47 +196,41 @@ fn fit_rows(
     (rows, inner.max(0.0))
 }
 
-/// Draws the panel with `lines` (oldest first) on `ui`, top left at `rect` (the HUD's mission
-/// cluster) and `rect.w` wide, each message wrapped to that width; nothing for no lines. `scale` is
-/// the HUD's scale. With a `max_bottom` the box ends there at the latest: the oldest messages go first,
-/// and a last message that is still too tall loses its last rows (the one that is left ends in "..."),
-/// but one row always stays (WP11.17i part two: the selection slot under it keeps room for two rows of
-/// its readout). Returns the box it drew, `None` for no lines.
+/// Writes `lines` (oldest first) on the fade of the top strip, from the first row of the HUD's mission
+/// text (`rect`: one row, `rect.w` wide) down, each message wrapped to that width, `text_px` large in
+/// physical pixels; nothing for no lines. There is no plate: the text takes no pointer. With a
+/// `max_bottom` it ends there at the latest: the oldest messages go first, and a last message that is
+/// still too tall loses its last rows (the one that is left ends in "..."), but one row always stays
+/// (WP11.17i part two: a selection slot under it keeps room for two rows of its readout). Returns the
+/// box it took, `None` for no lines.
 pub fn draw_in(
     ui: &mut Ui,
     lines: &[String],
-    look: &MissionLook,
     rect: Rect,
-    scale: f32,
+    text_px: f32,
     max_bottom: Option<f32>,
 ) -> Option<Rect> {
     if lines.is_empty() {
         return None;
     }
-    let (px, gap, pad) = (
-        f32::from(look.text_px) * scale,
-        f32::from(look.gap_px) * scale,
-        f32::from(look.pad_px) * scale,
-    );
-    let room = (rect.w - 2.0 * pad).max(1.0);
-    let face = Face::Display;
-    let (rows, inner) = fit_rows(
+    let row = rect.h;
+    let (rows, h) = fit_rows(
         lines,
-        room,
-        gap,
-        max_bottom.map_or(f32::INFINITY, |b| b - rect.y - 2.0 * pad),
-        &|t| ui.measure_face(face, t, px, 0.0),
-        &|t| ui.shorten_in(face, t, px, room),
+        rect.w.max(1.0),
+        0.0,
+        max_bottom.map_or(f32::INFINITY, |b| b - rect.y),
+        &|t| (measure(ui, t, text_px).0, row),
+        &|t| ui.shorten_in(FACE, t, text_px, rect.w),
     );
-    let panel = Rect::new(rect.x, rect.y, rect.w, inner + 2.0 * pad);
-    // The plate of the notice strip and the resources: the same panel with its stitched border.
-    ui.panel_rect(panel);
-    let mut y = panel.y + pad;
-    for (line, h) in &rows {
-        ui.text_face_at(face, (panel.x + pad, y), line, px, color(look.text), 0.0);
-        y += h + gap;
+    let ink = crate::hud_material::shipped().ink.bone;
+    let mut y = rect.y;
+    for (line, _) in &rows {
+        let size = measure(ui, line, text_px);
+        let at = middle(Rect::new(rect.x, y, rect.w, row), rect.x, size);
+        write(ui, at, line, text_px, ink);
+        y += row;
     }
-    Some(panel)
+    Some(Rect::new(rect.x, rect.y, rect.w, h))
 }
 
 #[cfg(test)]
@@ -356,7 +348,6 @@ mod tests {
         let look = MissionLook {
             show_ms: 1000,
             max_lines: 2,
-            ..*shipped_look()
         };
         let mut b = NoteBoard::new();
         b.apply(&[msg(0)], &host(), PlayerId(0), 0, &look);

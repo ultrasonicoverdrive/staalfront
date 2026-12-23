@@ -208,6 +208,7 @@ impl Scene {
             },
             money_view::shipped_look(),
             hud().resources,
+            &hud().metrics.top,
             1.0,
         );
         let drawn = match_view::draw_result(&mut ui, self.world.match_result(), local);

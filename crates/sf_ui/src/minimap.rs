@@ -668,11 +668,25 @@ impl Ui {
         fov: Option<&[(f32, f32)]>,
         units: impl IntoIterator<Item = ((f32, f32), Color)>,
     ) -> Option<(f32, f32)> {
-        let resp = self.area(id, frame);
         let border = (2.0 * self.scale()).round().max(1.0);
         // The bed is the instrument recess of the theme (WP11.17a).
         self.plate(frame, crate::theme::MaterialKind::Recess, Color::WHITE);
-        let geom = MinimapGeometry::new(frame.inset(border), minimap.map_size);
+        self.minimap_in(minimap, id, frame, frame.inset(border), fov, units)
+    }
+
+    /// [`Ui::minimap`] without a bed of its own (WP11.17m-1): the map stands in `inner`, on whatever the
+    /// caller painted there, and answers the pointer over the whole of `frame`.
+    pub fn minimap_in(
+        &mut self,
+        minimap: &Minimap,
+        id: &str,
+        frame: Rect,
+        inner: Rect,
+        fov: Option<&[(f32, f32)]>,
+        units: impl IntoIterator<Item = ((f32, f32), Color)>,
+    ) -> Option<(f32, f32)> {
+        let resp = self.area(id, frame);
+        let geom = MinimapGeometry::new(inner, minimap.map_size);
         let content = geom.content();
         // The image from its atlas slot, read as colour like the cursors (WP11.17g); nothing when
         // the image written last is not this minimap's size (not written yet).
