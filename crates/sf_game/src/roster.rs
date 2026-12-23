@@ -63,7 +63,9 @@ use sf_data::damage::{Damage, Stage as DamageStage};
 use sf_data::units::{Category, Faction, IconShape as DataIcon, Model, ModelShape, UnitDefs};
 use sf_data::vehicle_look::VehicleLook;
 use sf_math::render_bridge::{METRES_PER_CELL, cells_to_metres};
-use sf_render::glb::{LoadedPack, MODELS_CONFIG, load_pack_model};
+use sf_render::glb::{
+    GlbError, LoadedPack, MODELS_CONFIG, PackFile, load_pack_model_in, parse_pack_file,
+};
 use sf_render::scene::MeshKind;
 use sf_render::style::Shape;
 use sf_render::{IconAtlas, IconId, IconShape, ModelSet, Style};
@@ -209,6 +211,9 @@ struct RoleCtx<'a> {
 struct Loader<'a> {
     assets: &'a Path,
     models_ron: &'a str,
+    /// `models_ron` parsed, on the first model that needs it (WP0.114e: once per build, not per model);
+    /// the error is the message of the parse.
+    pack_file: std::cell::OnceCell<Result<PackFile, String>>,
     use_models: bool,
     /// glTF models in the order they are first needed, each file (at a
     /// footprint) once.
@@ -257,8 +262,15 @@ impl Loader<'_> {
         let found = match self.model_index.get(&key) {
             Some(found) => *found,
             None => {
-                let loaded =
-                    load_pack_model(self.models_ron, path, role.shape.into(), self.assets, fit);
+                let loaded = match self.pack_file.get_or_init(|| {
+                    parse_pack_file(self.models_ron).map_err(|e| match e {
+                        GlbError::Invalid(m) => m,
+                        other => other.to_string(),
+                    })
+                }) {
+                    Ok(file) => load_pack_model_in(file, path, role.shape.into(), self.assets, fit),
+                    Err(m) => Err(GlbError::Invalid(m.clone())),
+                };
                 let found = match loaded {
                     Ok(one) => {
                         self.models.push(one);
@@ -487,6 +499,7 @@ impl Roster {
         let mut loader = Loader {
             assets,
             models_ron,
+            pack_file: std::cell::OnceCell::new(),
             use_models,
             models: Vec::new(),
             model_index: BTreeMap::new(),
@@ -1173,6 +1186,29 @@ mod tests {
         )
         .unwrap();
         (defs, roster)
+    }
+
+    /// WP0.114e: a second roster of the same files decodes no model file; the first may (or may not,
+    /// if a test beside it filled the cache), and the two rosters are the same.
+    #[test]
+    fn a_second_roster_decodes_no_model_file() {
+        let (_, first) = built(true);
+        let before = sf_render::glb::decode_stats();
+        let (_, second) = built(true);
+        let after = sf_render::glb::decode_stats();
+        assert_eq!(
+            after.files, before.files,
+            "the second build read model files again"
+        );
+        assert!(
+            second.pack().is_some(),
+            "the roster has models, or the test proves nothing"
+        );
+        assert_eq!(
+            first.pack().map(|p| p.models.len()),
+            second.pack().map(|p| p.models.len())
+        );
+        assert_eq!(first.warnings, second.warnings);
     }
 
     #[test]
