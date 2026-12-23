@@ -651,6 +651,16 @@ fn turret_hangs_under_hull_and_barrel_under_turret() {
     assert!(r.failed("nodes"));
     assert!(messages(&r, "nodes").contains("turret hangs under the root"));
 
+    // The load of a bin (a harvester's ore) belongs under the hull.
+    let mut h = tank("veyran_light_tank", 0.30);
+    for lod in 0..3 {
+        h.part_mut(lod, "turret")
+            .children
+            .push(Part::new("load").boxed([-0.2, 0.0, -0.2], [0.2, 0.2, 0.2]));
+    }
+    let r = check("veyran_light_tank.glb", &h);
+    assert!(messages(&r, "nodes").contains("load hangs under turret"));
+
     // A barrel must hang under the turret, also on a wreck.
     let mut w = wreck("neutral_wreck_medium_vehicle");
     for lod in 0..3 {

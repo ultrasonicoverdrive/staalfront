@@ -21,7 +21,8 @@ const PINS: [(&str, usize, u64); 16] = [
         687_132,
         0x07d5_fe0b_f4ae_bea0,
     ),
-    ("meridian_harvester", 745_036, 0xf688_7e56_1307_d59a),
+    // WP11.12h: the bin is open down to its floor and has the ore in it, the part `load`.
+    ("meridian_harvester", 826_528, 0x3e12_3497_eaad_2deb),
     ("meridian_heavy_tank", 781_132, 0xb303_215c_76dc_3776),
     ("meridian_light_tank", 738_896, 0x70df_64fa_6ea6_41b9),
     ("meridian_light_transport", 616_116, 0xcd3b_73eb_c527_21a0),
@@ -31,7 +32,8 @@ const PINS: [(&str, usize, u64); 16] = [
     ("neutral_supply_truck", 612_924, 0xbcb9_7bfa_571b_e3cc),
     // Join J3c: the gunboat's camo base moved to (158, 162, 170) (body dE on water, terrain_readability).
     ("veyran_gunboat", 1_189_428, 0x1180_d32b_eaa0_33fa),
-    ("veyran_harvester", 686_100, 0x2a94_a5c4_9e75_3614),
+    // WP11.12h: the load, as at the Meridian harvester.
+    ("veyran_harvester", 777_724, 0x4447_d6a7_b417_cff5),
     ("veyran_heavy_tank", 800_028, 0x5837_23a9_dde1_e305),
     ("veyran_light_tank", 733_872, 0x2a88_42cc_fb43_4a3f),
     ("veyran_repair_truck", 689_212, 0x4894_1361_9abe_f9c8),
@@ -247,7 +249,12 @@ fn the_engine_loads_every_file_with_the_parts_and_anchors_of_its_set_v5_twin() {
             let names = |l: &glb::LoadedLevel| -> Vec<String> {
                 l.parts.iter().map(|p| p.name.clone()).collect()
             };
-            assert_eq!(names(a), names(b), "{stem} LOD{n}: the parts");
+            // Set v6 gave the harvesters one part more: the ore in their bin (WP11.12h).
+            let mut want = names(b);
+            if stem.ends_with("harvester") {
+                want.push("load".into());
+            }
+            assert_eq!(names(a), want, "{stem} LOD{n}: the parts");
             let anchors = |l: &glb::LoadedLevel| -> Vec<(String, Option<usize>, [i64; 3])> {
                 l.anchors
                     .iter()

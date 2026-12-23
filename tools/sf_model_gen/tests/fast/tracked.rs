@@ -103,9 +103,10 @@ fn every_model_keeps_the_node_tree_and_the_anchors_of_set_v5() {
                     ("muzzle".into(), [4000, 0, 0], 0),
                 ],
                 Kind::Harvester => vec![
-                    ("hull".into(), [0, 0, 0], 1),
+                    ("hull".into(), [0, 0, 0], 2),
                     ("turret".into(), [0, 1580, 0], 1),
                     ("barrel".into(), [0, 0, 0], 0),
+                    ("load".into(), [-1450, 2560, 0], 0),
                 ],
             });
             assert_eq!(t, want, "{} LOD{l}", m.stem);
@@ -128,8 +129,8 @@ fn the_models_are_inside_the_triangle_budget_and_pinned() {
         ("veyran_light_tank", [3678, 916, 138]),
         ("meridian_siege_artillery", [3918, 1132, 260]),
         ("veyran_siege_artillery", [3750, 1032, 236]),
-        ("meridian_harvester", [3624, 1016, 242]),
-        ("veyran_harvester", [3250, 838, 196]),
+        ("meridian_harvester", [3994, 1190, 286]),
+        ("veyran_harvester", [3620, 1012, 240]),
     ];
     for (stem, want) in pins {
         let t = model(stem).triangles();
@@ -251,7 +252,9 @@ fn the_stowage_is_brown_on_every_model() {
             .map(|l| l.world_tris().iter().filter(|t| t.mat == STOWAGE).count())
             .sum();
         assert!(brown >= 20, "{}: {brown}", m.stem);
-        assert_eq!(m.materials.len(), 7, "{}: the seventh material", m.stem);
+        // The harvesters have three more: the ore in their bin.
+        let want = if m.stem.ends_with("harvester") { 10 } else { 7 };
+        assert_eq!(m.materials.len(), want, "{}: the seventh material", m.stem);
     }
 }
 

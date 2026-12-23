@@ -3,7 +3,7 @@
 //! castings, Veyran a light steel under flat facets. Like the heavy tank (`v6/heavy_tank.rs`) every one has road
 //! wheels that stand free under a fender lip with a short skirt, brown stowage, thin worn team stripes (no panel
 //! over 1.2 m, G-C1) and the node tree of its set v5 twin (`hull` > `turret` > `barrel` > `muzzle`; the harvester's
-//! `turret` and `barrel` are empty).
+//! `turret` and `barrel` are empty, and beside them hangs `load`, the ore in its bin, `v6/load.rs`).
 //!
 //! The recipes say where a piece sits; the barrel profiles, the stripe layouts and the size of the running gear are
 //! in `assets/design/model_paint_vehicle.ron` (`units`, by stem). Written from `assets/design/sheets/<stem>.ron`,
@@ -72,15 +72,15 @@ pub fn model(kind: Kind, style: Style) -> Model {
     let stem = format!("{}_{}", style.faction(), kind.role());
     let look = k.unit(&stem).clone();
     let g = geared(&k, look.gear_permille);
-    Model::new(
-        &stem,
-        pal.materials_with_stowage(style.faction()),
-        |lod| match kind {
-            Kind::LightTank => light_tank(&k, &g, &look, style, lod),
-            Kind::SiegeArtillery => siege_artillery(&k, &g, &look, style, lod),
-            Kind::Harvester => harvester(&k, &g, &look, style, lod),
-        },
-    )
+    let mut materials = pal.materials_with_stowage(style.faction());
+    if kind == Kind::Harvester {
+        materials.extend(super::load::materials(&k.load, super::load::stone_color()));
+    }
+    Model::new(&stem, materials, |lod| match kind {
+        Kind::LightTank => light_tank(&k, &g, &look, style, lod),
+        Kind::SiegeArtillery => siege_artillery(&k, &g, &look, style, lod),
+        Kind::Harvester => harvester(&k, &g, &look, style, lod),
+    })
 }
 
 /// The painted vehicle: the model painted with the shipped painter config and the kit's vehicle layers.
@@ -1154,7 +1154,7 @@ fn harvester(
         [bonnet_front + 80, 520, 800],
         METAL,
     )));
-    // The bin (the hopper): flaring walls, a rim, brown ore inside.
+    // The bin (the hopper): flaring walls, a rim, a brown floor deep down; the ore is the node `load`.
     let bin = |inset: i32, y: i32| -> Vec<[i32; 2]> {
         let t = (y - 1000) * 1000 / (H_BIN_TOP - 1000);
         let hx = 1450 + 150 * t / 1000 - inset;
@@ -1184,12 +1184,14 @@ fn harvester(
         H_BIN_TOP,
         PAINT2,
     ));
+    let floor_y = k.load.floor_y;
+    // The lining runs up to the rim's top: `frame` has no inner face, and the ground showed through the slit.
+    let inner: Vec<_> = [floor_y, H_BIN_TOP]
+        .iter()
+        .map(|&y| (bin(130, y), y))
+        .collect();
+    hull.add(flipped(loft(&inner, &[STOWAGE], None, None)));
     if lod.has(1) {
-        let inner: Vec<_> = [1250, H_BIN_TOP - 60]
-            .iter()
-            .map(|&y| (bin(130, y), y))
-            .collect();
-        hull.add(flipped(loft(&inner, &[STOWAGE], None, None)));
         // The tipping rams: two hydraulic cylinders from the frame up to the bin's belly.
         for z in [-420, 420] {
             hull.add(
@@ -1204,8 +1206,10 @@ fn harvester(
             );
         }
     }
-    let ore = 2200;
-    let pts: Vec<[i32; 3]> = bin(130, ore).iter().map(|p| [p[0], ore, p[1]]).collect();
+    let pts: Vec<[i32; 3]> = bin(130, floor_y)
+        .iter()
+        .map(|p| [p[0], floor_y, p[1]])
+        .collect();
     let mut floor = Mesh::new();
     floor.face(&pts, STOWAGE, [0, 1, 0]);
     hull.add(floor);
@@ -1325,5 +1329,10 @@ fn harvester(
     hull.add(stowage::antenna(k, lod, [cb + 350, H_CAB_ROOF, 700], 900));
     hull.add(stowage::antenna(k, lod, [cb + 350, H_CAB_ROOF, -700], 600));
     let turret = Node::empty("turret", [0, 1580, 0]).child(Node::empty("barrel", [0, 0, 0]));
-    vec![Node::part("hull", [0, 0, 0], hull).child(turret)]
+    let load = super::load::node(&k.load, lod);
+    vec![
+        Node::part("hull", [0, 0, 0], hull)
+            .child(turret)
+            .child(load),
+    ]
 }

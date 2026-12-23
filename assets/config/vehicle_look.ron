@@ -45,4 +45,17 @@
         // A unit whose gauge is not that share of its width: unit id -> (gauge_m: 0.5 to 6).
         by_unit: {},
     ),
+    // The load of a harvester (docs/rules/vehicle_look.md, "The load of the harvester"). Its model carries a node `load`:
+    // the heap of ore of a full bin. Per step: how full the bin is, how far the heap has sunk (metres in the model's
+    // frame) and its scale along the length, the height and the width; between two steps the numbers run straight. The
+    // steps are not even on purpose: at a quarter two piles lie on the bare floor, at half the ore reaches the walls a
+    // step below the rim, full it is heaped over the rim. An empty bin draws no heap.
+    // The numbers follow the bin of the model: tests/fast/harvester_load.rs of sf_model_gen holds the heap inside the walls.
+    load: (steps: [
+        (fill: 0.0, sink_m: 1.55, scale: (0.90, 0.56, 0.74)),
+        (fill: 0.25, sink_m: 1.40, scale: (0.90, 0.80, 0.76)),
+        (fill: 0.5, sink_m: 0.80, scale: (0.95, 0.90, 0.86)),
+        (fill: 0.75, sink_m: 0.40, scale: (0.97, 0.95, 0.93)),
+        (fill: 1.0, sink_m: 0.0, scale: (1.0, 1.0, 1.0)),
+    ]),
 )
