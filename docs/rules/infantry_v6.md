@@ -16,8 +16,12 @@ roles still use set v3.
   life on purpose.
 - **Muzzle.** Every level has an empty node `muzzle` at the barrel tip. The rifle flash starts there instead of at the
   fallback of `effects.ron`.
-- **Factions.** Meridian: sand cloth, light webbing, olive helmet with a round brim, a bed roll. Veyran: slate cloth, dark
+- **Factions.** Meridian: sand tunic, green-grey trousers, light webbing, olive helmet with a round brim, a bed roll. Veyran: slate cloth, dark
   webbing, a darker flat-topped helmet with a neck skirt, a canister under the pack.
 - **Team colour.** Worn paint on the helmet band, both shoulder patches and the pack flap, nowhere else. The mask is
-  carried 8 texels into the gaps between the charts, so the small mips of the start zoom keep it.
+  carried 8 texels into the gaps between the charts, so the small mips of the start zoom keep it. At levels 0 and 1 it is
+  7 to 12 % of what the camera sees, over eight headings (`fast::infantry::the_team_mask_shows_from_above`).
+- **Readability.** The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
+  earth (limit 12, now 13.05 at the worst), a greener one to the hazed grass. Measure with `terrain_readability` after
+  every change of the palette.
 - **Not there yet.** No skeleton and no clips: the figure slides when it walks and does not fall when it dies.

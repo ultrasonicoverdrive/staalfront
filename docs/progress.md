@@ -5680,3 +5680,16 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   instancer share them; a roster copies only the models it scales to a footprint (50.7 MiB of 70.7). A later
   `Roster::build` 0.19 to 0.06 s. (4) The 211th decode was `neutral_rubble_2x3.glb`, drawn under two footprints
   (2x3 and 3x3); no file fails.
+
+### WP11.13a note: the painted rifleman (`wp/11.13a-rifleman-v6`, 23-12-2026)
+
+* **What.** The rifleman of both factions is a painted set v6 model with three levels (1280 or 1282 / 250 / 60 triangles)
+  and a `muzzle` node, made by `sf_model_gen --set v6 --only infantry` from `assets/design/infantry_v6.ron` (rule:
+  `docs/rules/infantry_v6.md`, pictures: `docs/screenshots/wp11.13a`). `sf_sim` is untouched. Two HUD pictures follow.
+* **Readability.** No limit moved. The set v3 rifleman was 6 + 6 of the day and 1 + 1 of the dusk cases in structure shadow
+  under a limit, and the far-ground minimum of overcast (6.10); the new one has no case in shadow and that minimum is 6.41.
+  On cracked earth the worst dE is 13.05 (was 12.61) and the floor of that test went from 12.3 to 12.7.
+* **Where the plan and the code differ.** A first round with lighter sand trousers came to 11.14 on cracked earth, under the
+  limit; they are green-grey for that reason.
+* **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and
+  look different beside it. The scenario copies of `unit_defs.ron` still name the set v3 files.
