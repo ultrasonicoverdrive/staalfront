@@ -938,3 +938,96 @@ fn no_glow_is_the_old_picture_with_msaa_haze_occlusion_grade_and_smoke() {
         differing(&base, &on)
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// WP11.18a: the light of the scene itself
+
+fn scene_bloom(share: f32) -> BloomLight {
+    BloomLight {
+        strength: 0.8,
+        gain: 2.5,
+        scene: sf_data::light_look::SceneBloom {
+            threshold: 1.6,
+            knee: 0.5,
+            share,
+        },
+    }
+}
+
+/// A light that shows the colour of a level face as it is (sun and sky straight down, sum 1).
+fn plain_light() -> Lighting {
+    Lighting {
+        direction: Vec3::new(0.0, -1.0, 0.0),
+        color: Vec3::splat(0.7),
+        ambient: Vec3::splat(0.3),
+        ambient_ground: Vec3::splat(0.3),
+        ..Lighting::default()
+    }
+}
+
+#[test]
+fn a_share_of_0_is_the_old_picture_and_records_nothing() {
+    let objects = [ground(), boxed(0.0, 0.0, 1.0, 0.2, 1.0, [3.0; 3])];
+    let base = render_checked(&mut Setup::new(&objects, &[]).build());
+    let mut s = Setup::new(&objects, &[]).on();
+    s.light = scene_bloom(0.0);
+    let mut r = s.build();
+    let img = render_checked(&mut r);
+    assert!(base.pixels == img.pixels, "{}", differing(&base, &img));
+    assert_eq!(r.draw_stats().bloom_passes, 0);
+}
+
+/// A patch of light 3.0 blooms without a glow source, level 0 holds what the CPU copy says, the ground at 0.3 writes
+/// nothing, and the halo more than 128 px from every pixel over the threshold is inside the readability budget.
+#[test]
+fn a_patch_over_the_threshold_blooms_and_its_halo_stays_in_the_budget() {
+    let light = scene_bloom(0.25);
+    for msaa in [1, 4] {
+        let objects = [ground(), boxed(0.0, 0.0, 2.0, 0.2, 2.0, [3.0; 3])];
+        let mut s = Setup::new(&objects, &[]);
+        s.lighting = Some(plain_light());
+        s.msaa = msaa;
+        let base = render_checked(&mut s.build());
+        s.light = light;
+        let mut r = s.on().build();
+        let img = render_checked(&mut r);
+        assert_eq!(r.draw_stats().bloom_passes, 7, "no glow source is needed");
+        let gpu = r.bloom_gpu().unwrap();
+        let (w, _, level0) = read(&r, gpu.down_level(0));
+        let want = sf_render::bloom::bright(&light.scene, [3.0; 3])[0];
+        let (cx, cy) = pixel_of(view(Vec3::ZERO, 14.0, 45.0), Vec3::new(0.0, 0.2, 0.0));
+        let centre = level0[(cy / 4 * w + cx / 4) as usize];
+        println!("msaa {msaa}: level 0 at the patch {centre:?}, wanted {want:.4}");
+        assert!((centre[0] - want).abs() < 0.01, "{centre:?} against {want}");
+        assert_eq!(level0[0], [0.0; 3], "the ground does not bloom");
+        // The halo, from the nearest texel that has light over the threshold.
+        let lit: Vec<(f32, f32)> = level0
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p[0] > 0.0)
+            .map(|(i, _)| ((i as u32 % w * 4 + 2) as f32, (i as u32 / w * 4 + 2) as f32))
+            .collect();
+        let (_, _, halo) = read(&r, gpu.up_level(0));
+        let (mut near, mut far) = (0.0_f32, 0.0_f32);
+        for (i, p) in halo.iter().enumerate() {
+            let (x, y) = ((i as u32 % w * 4 + 2) as f32, (i as u32 / w * 4 + 2) as f32);
+            let edge = lit
+                .iter()
+                .map(|(a, b)| (x - a).hypot(y - b))
+                .fold(f32::MAX, f32::min);
+            let h = p[0].max(p[1]).max(p[2]) * light.strength;
+            if edge >= 128.0 {
+                far = far.max(h);
+            } else if edge >= 8.0 {
+                near = near.max(h);
+            }
+        }
+        println!(
+            "msaa {msaa}: {} lit texels, halo within 128 px up to {near:.4}, beyond it {far:.6}",
+            lit.len()
+        );
+        assert!(lit.len() > 100 && near > 0.01, "the patch has a halo");
+        assert!(far <= sf_render::bloom::HALO_BUDGET, "{far}");
+        assert!(differing(&base, &img) > 500, "and the picture shows it");
+    }
+}

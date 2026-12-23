@@ -1312,6 +1312,56 @@ fn the_sunlit_road_and_rock_of_the_low_dusk_are_not_those_of_the_clear_day() {
     }
 }
 
+/// The lowest thresholds of the scene bloom the ground and the units leave room for (WP11.18a). No shipped light uses the
+/// scene bloom yet; a light that turns it on must stay at or above these.
+const SCENE_BLOOM_FLOOR: [(&str, f32); 2] = [("clear_day", 1.6), ("low_dusk", 2.2)];
+
+/// WP11.18a: the bloom of the scene's own light is for glints and pale walls: no texel of the level ground and no face of
+/// a unit in the full sun reaches the threshold of a light. The halo rule of "no limit within 128 px of a glow" then never
+/// excuses a unit. The plan's 1.3 for the dusk fails here: the sunlit side of a rifleman reaches 2.12. The photo tiles of
+/// the dev switch `--terrain-photo` are left out: under 0.1 % of the texels of their ore, the edges of crystals, reach 3.0.
+#[test]
+fn no_ground_and_no_body_reaches_the_threshold_of_the_scene_bloom() {
+    let look = LightLook::embedded();
+    let top = |c: &[f64; 3]| c.iter().map(|v| srgb_to_lin(*v)).fold(0.0, f64::max);
+    for (name, light, _) in shipped_pairs() {
+        let scene = look.preset(&name).unwrap().bloom.scene;
+        let floor = SCENE_BLOOM_FLOOR.iter().find(|(n, _)| *n == name);
+        let limit = match (scene.share > 0.0, floor) {
+            (true, _) => f64::from(scene.threshold),
+            (false, Some((_, t))) => f64::from(*t),
+            (false, None) => continue,
+        };
+        let mut worst = (0.0, String::new());
+        for (ground, px) in terrains(&light) {
+            if ground.ends_with("_photo") {
+                continue;
+            }
+            let m = px.iter().map(top).fold(0.0, f64::max);
+            if m > worst.0 {
+                worst = (m, ground);
+            }
+        }
+        for file in units() {
+            let model = load(&file);
+            for f in pitches()
+                .into_iter()
+                .flat_map(|p| body(&light, model, 0, p))
+            {
+                let m = top(&f.colour);
+                if m > worst.0 {
+                    worst = (m, file.clone());
+                }
+            }
+        }
+        println!(
+            "{name}: the brightest ground or body is {:.3} ({}), threshold {limit}",
+            worst.0, worst.1
+        );
+        assert!(worst.0 < limit, "{name}: {worst:?} against {limit}");
+    }
+}
+
 /// Join J3c: the gunboat's smallest body dE on every ground in every shipped light, plain and at the occlusion mean,
 /// printed (run with `--nocapture`); its paint was moved until every case is at least 12.5.
 #[test]

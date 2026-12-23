@@ -420,6 +420,7 @@ fn the_shipped_bloom_of_every_light_is_pinned_and_range_checked() {
         ("low_dusk", "dusk"),
         ("grey_day", "overcast"),
     ] {
+        // Their own light does not bloom (docs/rules/bloom_look.md: no visible gain, and a cost in every frame).
         assert_eq!(b(new), b(old), "{new}");
     }
     let good = EMBEDDED_LIGHT_LOOK;

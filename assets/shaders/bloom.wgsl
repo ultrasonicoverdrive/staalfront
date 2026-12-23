@@ -6,6 +6,8 @@
 //   fs_down        level i -> i + 1: the 13-tap filter of a dual-filter blur, weights adding up to 1;
 //   fs_up          the way back: `base * (1 - scatter) + tent(wider level) * scatter`, a 3 x 3 tent of
 //                  bilinear taps (weights 1 2 1 / 2 4 2 / 1 2 1 over 16, adding up to 1).
+//   fs_bright      (WP11.18a) the scene's own light over a threshold, into level 0 before the glow is drawn; only
+//                  while the light's `bloom.scene` has a share above 0.
 // The weights of the filters add up to 1, so the mean of every level is the mean of level 0 (a test measures it);
 // the Karis weights only touch what is brighter than the knee.
 // The result is added to the picture in post.wgsl.
@@ -13,7 +15,7 @@
 struct Step {
     // The texel size of the source level (1 / its size), then the size of the target in pixels.
     texel_dest: vec4<f32>,
-    // The scatter, the knee of the Karis average, then two zeros.
+    // The scatter, the knee of the Karis average, then two zeros. For fs_bright: threshold, knee, share, 0.
     scatter: vec4<f32>,
 };
 
@@ -42,6 +44,26 @@ fn tap(uv: vec2<f32>, dx: f32, dy: f32) -> vec3<f32> {
 
 fn luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+// What of `c` blooms: the part of its brightest channel over the threshold, in its own colour. Between threshold - knee
+// and threshold + knee the start is a parabola. Under threshold - knee nothing. CPU copy: sf_render::bloom::bright.
+fn bright(c: vec3<f32>) -> vec3<f32> {
+    let threshold = step_params.scatter.x;
+    let knee = step_params.scatter.y;
+    let top = max(c.r, max(c.g, c.b));
+    let s = clamp(top - threshold + knee, 0.0, 2.0 * knee);
+    let over = max(top - threshold, s * s / (4.0 * knee + 1.0e-4));
+    return c * (max(over, 0.0) / max(top, 1.0e-4)) * step_params.scatter.z;
+}
+
+// A texel of level 0 covers 4 x 4 pixels of the scene: four bilinear taps, each the mean of 2 x 2 of them.
+@fragment
+fn fs_bright(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let uv = uv_of(frag);
+    let rgb = bright(tap(uv, -1.0, -1.0)) + bright(tap(uv, 1.0, -1.0)) + bright(tap(uv, -1.0, 1.0))
+        + bright(tap(uv, 1.0, 1.0));
+    return vec4<f32>(rgb * 0.25, 0.0);
 }
 
 @fragment

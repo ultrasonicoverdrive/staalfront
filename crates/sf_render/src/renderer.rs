@@ -1637,7 +1637,7 @@ impl Renderer {
             &self.gpu.device,
             self.size,
             self.samples > 1,
-            &self.depth_view,
+            [&self.depth_view, self.post.hdr_view()],
             [&self.globals_layout, &self.effect_layout],
             &look,
         )?;
@@ -3105,11 +3105,11 @@ impl Renderer {
             .queue
             .write_buffer(&self.icon_params, 0, bytemuck::bytes_of(&icon));
         // The bloom (WP11.11l): recorded while a glow source is in the effect buffer; without one the grade pass
-        // adds nothing (strength 0) and reads nothing of it.
+        // adds nothing (strength 0) and reads nothing of it. A light whose scene blooms (WP11.18a) needs no source.
         self.bloom_active = self.bloom.is_some()
-            && self.glow_count > 0
             && self.bloom_light.strength > 0.0
-            && self.bloom_light.gain > 0.0;
+            && ((self.glow_count > 0 && self.bloom_light.gain > 0.0)
+                || self.bloom_light.scene.share > 0.0);
         if let (true, Some(bloom)) = (self.bloom_active, &self.bloom) {
             bloom.write_params(&self.gpu.queue, &self.bloom_light);
         }
@@ -3611,6 +3611,7 @@ impl Renderer {
                 encoder,
                 &self.bind_group,
                 &self.effect_bind_group,
+                self.bloom_light.scene.share > 0.0,
                 &[
                     crate::bloom::EmissiveBatch {
                         buffer: &self.effect_buffer,
