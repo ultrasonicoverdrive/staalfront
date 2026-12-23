@@ -311,7 +311,7 @@ candidates the best lightness step that still passes them is a dimmer, less blue
 
 The disc's dE cannot go much under 7 by colour alone: the visible dE of the haze and the disc's dE are the same quantity measured at
 two amounts (about 0.26 at the top of the picture, 0.11 at a unit), so every colour that keeps the haze visible keeps most of the step.
-What goes is the lightness step; what stays is a saturation step (blue 45 to 56 of 255 inside against outside).
+What goes is most of the lightness step (about 4.5 to 1.1 without the ground's own difference); what stays is a saturation step (blue 45 to 56 of 255 inside against outside).
 
 **In the game picture** (`docs/screenshots/wp11.11k3a/`, scene `scene.ron`, day, zoom 0.3, 1600 x 900, same camera, units and pixels before
 and after): the squad's disc, ground inside (a patch between the riflemen) against ground outside (a patch about 140 px left), dE 10.50 -> 6.07,
