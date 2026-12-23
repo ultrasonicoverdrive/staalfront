@@ -2410,22 +2410,12 @@ fn a_tuft_is_close_to_the_ground_it_stands_on() {
     assert_eq!(grass, 6);
 }
 
-/// Bodies under the limit of 12 on the bare cracked earth of WP11.11j1, which that package did not measure (it
-/// held the map-wide mean): model, level of detail, pitch of [`pitches`], dE. The tufts are not the cause: every
-/// ground but this one is over 12 for every unit.
-const BARE_EARTH_MISSES: [(&str, usize, usize, f64); 3] = [
-    ("set_v3/meridian_rifleman.glb", 0, 0, 10.38),
-    ("set_v3/meridian_rifleman.glb", 0, 1, 11.30),
-    ("set_v3/meridian_rifleman.glb", 1, 0, 11.93),
-];
-
-/// WP11.11j2: tufts do not take the body of a unit under the limit on the ground it had it on, and take nothing
-/// that shows from the pinned ones that miss it already.
+/// WP11.11j2: tufts do not take the body of a unit under the limit on the ground it had it on. WP11.11j1b: that
+/// holds on every ground that carries tufts, the bare cracked earth included (the three pinned misses of j1 are gone).
 #[test]
 fn tufted_grass_keeps_the_body_limit_of_12() {
     let light = Lighting::default();
     let grounds = tufted_grounds(&light);
-    let mut missed = std::collections::BTreeSet::new();
     for file in units() {
         let model = load(&file);
         for (level, (at, pitch)) in (0..model.levels.len())
@@ -2438,19 +2428,88 @@ fn tufted_grass_keeps_the_body_limit_of_12() {
                     "{file} L{level} pitch {at}, {}: {bare:.2} to {mixed:.2}",
                     t.name
                 );
-                let pinned = BARE_EARTH_MISSES
-                    .iter()
-                    .position(|p| (p.0, p.1, p.2) == (&file[..], level, at))
-                    .filter(|_| t.name.ends_with("earth_cracked"));
-                if let Some(i) = pinned {
-                    assert!((bare - BARE_EARTH_MISSES[i].3).abs() < 0.05, "{what}");
-                    assert!(mixed > bare - 0.2, "{what}");
-                    missed.insert(i);
-                } else {
-                    assert!(bare >= MIN_MEAN_DE && mixed >= MIN_MEAN_DE, "{what}");
-                }
+                assert!(bare >= MIN_MEAN_DE && mixed >= MIN_MEAN_DE, "{what}");
             }
         }
     }
-    assert_eq!(missed.len(), BARE_EARTH_MISSES.len());
+}
+
+/// WP11.11j1b: the Meridian rifleman, the unit nearest to the bare cracked earth, keeps room over the limit of 12
+/// on it at every level of detail and pitch (measured 12.61 at the worst, `meridian_rifleman.glb` L0 pitch 0, with
+/// the earth's mean at (114, 91, 62)); a ground colour moved back toward the old (108, 92, 62) takes it under.
+#[test]
+fn the_rifleman_has_room_on_cracked_earth() {
+    let light = Lighting::default();
+    let earth = tufted_grounds(&light)
+        .into_iter()
+        .find(|t| t.name.ends_with("earth_cracked"))
+        .expect("a tuft on the earth");
+    let file = units()
+        .into_iter()
+        .find(|f| f.ends_with("meridian_rifleman.glb"))
+        .expect("the Meridian rifleman is a unit");
+    let model = load(&file);
+    let mut worst = f64::MAX;
+    for level in 0..model.levels.len() {
+        for pitch in pitches() {
+            let mean = mean_of(&body(&light, &model, level, pitch));
+            worst = worst.min(de(mean, earth.bare));
+        }
+    }
+    assert!(
+        worst >= 12.3,
+        "worst {worst:.2}: the earth or the body moved"
+    );
+}
+
+/// Print only (WP11.11j1b): the smallest body dE of every unit on each splat layer's `far_mean`, lit by the default
+/// light and by every shipped light with its grade (the body mean is graded as one colour, which differs from the
+/// mean of the graded faces by under a level; the report is not a limit). Run with `--ignored --nocapture`.
+#[test]
+#[ignore = "report, prints only"]
+fn splat_layer_margins_report() {
+    use sf_render::terrain_splat::{SPLAT_MANIFEST_PATH, SplatManifest};
+    let text = std::fs::read_to_string(assets().join(SPLAT_MANIFEST_PATH)).unwrap();
+    let splat = SplatManifest::from_ron(&text).unwrap();
+    let mut cases: Vec<(String, Lighting, Option<GradeParams>)> =
+        vec![("default".to_owned(), Lighting::default(), None)];
+    for (name, light, grade) in shipped_pairs() {
+        cases.push((name, light, Some(grade)));
+    }
+    let models: Vec<(String, LoadedModel)> =
+        units().into_iter().map(|f| (f.clone(), load(&f))).collect();
+    for (name, light, grade) in &cases {
+        let mut worst: Vec<(f64, String)> = Vec::new();
+        for layer in &splat.layers {
+            let far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
+            let ground = shown(light, far, [0.0, 1.0, 0.0]);
+            let mut min = (f64::MAX, String::new());
+            for (file, model) in &models {
+                for level in 0..model.levels.len() {
+                    for (at, pitch) in pitches().into_iter().enumerate() {
+                        let mut mean = mean_of(&body(light, model, level, pitch));
+                        let mut g = ground;
+                        if let Some(look) = grade {
+                            let mut cache = std::collections::HashMap::new();
+                            mean = graded(look, &mut cache, mean);
+                            g = graded(look, &mut cache, ground);
+                        }
+                        let d = de(mean, g);
+                        if d < min.0 {
+                            min = (d, format!("{file} L{level} p{at}"));
+                        }
+                    }
+                }
+            }
+            worst.push((min.0, format!("{} {:.2} ({})", layer.name, min.0, min.1)));
+        }
+        println!(
+            "light {name:9}: {}",
+            worst
+                .iter()
+                .map(|w| w.1.as_str())
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
 }

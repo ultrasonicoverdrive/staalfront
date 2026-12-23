@@ -434,7 +434,9 @@ The block `tufts` of `assets/config/terrain_look.ron`:
 * **Mip bias and shimmer.** Under 0 the blades stay sharper (`the_mip_bias_keeps_the_blades`). The shimmer is pinned
   from stills: four pictures moved by a quarter of a pixel each, and the mean spread of the tuft pixels is at most 1.2
   times that at bias 0 (`the_mip_bias_does_not_shimmer`, 4 samples, eye at 10 m of a 256-pixel picture). Measured
-  0.77 of 255 at 0, and 1.16 times that at -0.4, 1.21 at -0.5, 1.58 at -1 and 2.7 at -2: so -0.4 ships. The wind and a
+  0.77 of 255 at 0, and 1.16 times that at -0.4, 1.21 at -0.5, 1.58 at -1 and 2.7 at -2: so -0.4 ships.
+  Each of these numbers is an upper bound on the shimmer: a sharper picture also changes the normal picture (the
+  blades really are sharper), and the spread counts that change too. The wind and a
   real moving camera are not in it.
 * **Low walls and tufts.** A tuft rooted in front of a low wall, a sandbag or a track does not stand before it:
   where the two overlap on the screen the model covers the tuft (it is drawn later, and tested against the ground).
@@ -453,9 +455,14 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   tip alone is up to 30 % lighter and is not measured), and the grass tufts move the
   mean of a ground by at most dE 1.5 (an upper bound with one card square to the camera, `1 / sin(pitch)` of its
   ground area). No body that is over the limit of 12 on the bare ground falls under it. On **bare cracked earth**
-  the Meridian rifleman is under the body limit of 12 (10.4, 11.3 and 11.9), pinned in `BARE_EARTH_MISSES`; every
-  other body on every other ground layer is over it. That is not fixed here (the ground colour is a separate
-  package); the v6 rifleman of 11.13c must reach 12 on all five layers and the table must end empty.
+  the Meridian rifleman was under the body limit of 12 (10.4, 11.3 and 11.9) until WP11.11j1b moved the earth's
+  `mean` from (108, 92, 62) to (114, 91, 62) (`far_mean` (110, 94, 63) to (116, 93, 63)): it is now 12.61, 13.45 and
+  14.12 (`the_rifleman_has_room_on_cracked_earth`, worst at least 12.3), and every body on every layer that
+  carries tufts (so not `mud`) is over 12 with no exception (`tufted_grass_keeps_the_body_limit_of_12`). These limits hold under the default light only; the
+  ignored `splat_layer_margins_report` prints the other lights (smallest on earth: 12.25 under `neutral`, 16.4 `day`,
+  13.9 `overcast`, 28.4 `dusk`). The rifleman's body is darker and greener than the earth, so redder earth widens
+  the gap. No test measures a body on `mud`: the report gives the heavy tank only dE 1.5 to 3.4 on pure mud, which
+  shows in a narrow band at water (3.7 % of `m1`, 8.2 % of `m2` by weight).
 * **Counts and memory** (shipped numbers). `m1` 297,231 tufts, `m2` 372,360, the generated 64-cell map (seed 1)
   102,504, a generated 1024 m map 600,000 (the cap: large maps are sparser, 0.6 a square metre against 2.5 wanted;
   scattering per chunk on demand would fix that and is a package of its own). Atlas 2,796,192 B with mips plus 16 B

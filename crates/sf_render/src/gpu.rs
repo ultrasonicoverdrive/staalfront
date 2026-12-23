@@ -401,6 +401,36 @@ impl Drop for HeadlessSlot {
     }
 }
 
+/// Lap time of one setup step: prints `sf_render lap: <name> <ms> ms` on stderr when it is dropped,
+/// only while `SF_GPU_TRACE` is set (WP0.114c). Reads the clock, never the sim. Made after a step's early
+/// returns, so a step that builds nothing prints nothing and the lines count real builds.
+pub(crate) struct Lap {
+    name: &'static str,
+    start: Option<std::time::Instant>,
+}
+
+impl Lap {
+    pub(crate) fn new(name: &'static str) -> Self {
+        let on = std::env::var_os("SF_GPU_TRACE").is_some();
+        Self {
+            name,
+            start: on.then(std::time::Instant::now),
+        }
+    }
+}
+
+impl Drop for Lap {
+    fn drop(&mut self) {
+        if let Some(start) = self.start {
+            eprintln!(
+                "sf_render lap: {} {:.1} ms",
+                self.name,
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
+}
+
 /// Startup progress on stderr when the environment variable `SF_GPU_TRACE` is
 /// set: shows at which step a driver hangs (instance, adapter, device, surface).
 pub(crate) fn trace(step: &str) {
