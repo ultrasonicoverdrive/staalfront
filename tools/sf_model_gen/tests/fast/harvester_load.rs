@@ -183,12 +183,8 @@ fn the_painter_paints_ore_as_ore_and_the_lining_of_the_bin() {
     }
     assert!(lining >= 4, "{lining} faces of the lining");
     let lum = |k: usize| (mean[k][0] * 3 + mean[k][1] * 6 + mean[k][2]) / count[k];
-    for k in 0..3 {
-        assert!(
-            mean[k][0] > mean[k][1] && mean[k][1] > mean[k][2],
-            "{k}: {:?}",
-            mean[k]
-        );
+    for m in &mean {
+        assert!(m[0] > m[1] && m[1] > m[2], "{m:?}");
     }
     assert!(
         lum(1) > lum(0) && lum(0) > lum(2),

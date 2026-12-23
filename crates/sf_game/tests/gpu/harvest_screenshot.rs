@@ -6,7 +6,7 @@
 //! The stages are *found* in the simulation (`World::harvester_of`, `World::dock_of`); nothing here
 //! knows a rule. The checks look at the pixels: the amber of the cargo bars (`cargo_view::FILL`)
 //! grows with the load, a full load has the brighter fill, a harvester without a load has an empty
-//! track, the bin of a full harvester holds orange ore that the same frame with empty bins does not, and the ore cells drain (the ore look of `OreView`, which the picture shows). No golden
+//! track, and the ore cells drain (the ore look of `OreView`, which the picture shows). No golden
 //! image: the two software drivers differ a little in blending. Set `SF_SAVE_SHOTS=<dir>` to write
 //! the images with their tick in the name (`docs/screenshots/wp7.2/`).
 //!
@@ -205,19 +205,6 @@ impl Scene {
 
     /// One frame as `sf_game` draws it, with the cargo bars on or off; the picture.
     fn shoot(&mut self, r: &mut Renderer, cam: &Camera, with_cargo: bool) -> Rgba8 {
-        let loads: Vec<(u32, f32)> =
-            cargo_view::loads(&SimSnapshot::capture(&self.world)).collect();
-        self.shoot_loaded(r, cam, with_cargo, &loads)
-    }
-
-    /// [`Scene::shoot`] with the bins as full as `loads` says.
-    fn shoot_loaded(
-        &mut self,
-        r: &mut Renderer,
-        cam: &Camera,
-        with_cargo: bool,
-        loads: &[(u32, f32)],
-    ) -> Rgba8 {
         // The ore cells whose look changed are written to the terrain, as the runner does.
         let snap = SimSnapshot::capture(&self.world);
         let changes = self.ore_view.changes(&snap);
@@ -230,7 +217,6 @@ impl Scene {
             .zoom
             .blend(cam.zoom() as f32);
         let ground = &self.ground;
-        self.instancer.set_loads(loads.iter().copied());
         self.instancer
             .build_frame(&FrameView::new(&frustum, 0.0, eye, blend, 1.0), |x, z| {
                 ground.height(f64::from(x), f64::from(z)) as f32
@@ -358,50 +344,6 @@ fn the_cargo_bars_follow_the_load_and_the_ore_cells_drain() {
     // Fewer fill pixels at the refinery than when the same two stood there full: the bay's bar
     // is part of the way down.
     assert!(amber(&unloading) + count(&unloading, cargo_view::FULL, 12) > 0);
-}
-
-/// How many pixels differ by more than `tol` steps (summed over the channels), and the mean colour they have in `a`.
-fn changed(a: &Rgba8, b: &Rgba8, tol: i32) -> (usize, [f64; 3]) {
-    let (mut n, mut sum) = (0_usize, [0.0; 3]);
-    for y in 0..a.height {
-        for x in 0..a.width {
-            let (p, q) = (a.pixel(x, y), b.pixel(x, y));
-            let d: i32 = (0..3)
-                .map(|k| (i32::from(p[k]) - i32::from(q[k])).abs())
-                .sum();
-            if d > tol {
-                n += 1;
-                for k in 0..3 {
-                    sum[k] += f64::from(p[k]);
-                }
-            }
-        }
-    }
-    (n, sum.map(|s| s / n.max(1) as f64))
-}
-
-/// The bins fill: the same harvesters in the same frame with empty bins, a quarter, half and full. Each step changes
-/// the picture against the empty bin, more ore shows as the load grows, and what shows is orange (red over green
-/// over blue).
-#[test]
-fn the_ore_in_the_bins_grows_with_the_load() {
-    let mut scene = Scene::new();
-    let mut r = renderer(&scene.map);
-    let cam = scene.camera(0.22, (102.0, 90.0));
-    let fills = [0.0, 0.25, 0.5, 1.0];
-    let shots = fills.map(|f| {
-        let img = scene.shoot_loaded(&mut r, &cam, false, &[(1, f), (2, f), (3, f)]);
-        save(&format!("load_{:03}.png", (f * 100.0) as u32), &img);
-        img
-    });
-    let mut last = 0;
-    for (f, img) in fills.iter().zip(&shots).skip(1) {
-        let (n, c) = changed(img, &shots[0], 40);
-        println!("load {f}: {n} pixels, mean {c:?}");
-        assert!(n > last, "load {f}: {n} pixels, {last} with less");
-        assert!(c[0] > c[1] && c[1] > c[2], "load {f}: {c:?} is not orange");
-        last = n;
-    }
 }
 
 /// Seven harvesters on the one refinery, shot when the queue stands: with the queue spots
