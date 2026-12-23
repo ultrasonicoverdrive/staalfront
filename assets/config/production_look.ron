@@ -1,8 +1,8 @@
 // How production is shown (WP6.5, docs/rules/production.md). Read by sf_data::production_look,
 // compiled into the game, checked when it is parsed. Presentation only: no checksum depends on it.
 //
-// Three things: the queue readout of the selected factory (a panel on the left edge of the window,
-// below the top bar), the progress bar under every factory that is building (the same place and
+// Three things: the queue readout of the selected factory (the selection slot of the HUD,
+// docs/rules/hud.md), the progress bar under every factory that is building (the same place and
 // sizes as the construction bar), and the rally flag on the cell a factory sends its units to.
 // The sidebar of the finished game is WP11.1; this is the sandbox's readout. Colours sRGB, alpha
 // last. Sizes in logical pixels (the UI scale is applied on top).

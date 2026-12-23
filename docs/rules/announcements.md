@@ -34,7 +34,7 @@ the refusals on the sender).
 | `announce.unit_lost` | "Unit lost" | `UNITLST1.AUD` | a shown `Death` event of a mobile unit of the player |
 | `announce.structure_lost` | "Structure lost" | `STRCKIL1.AUD` (closest match only, medium confidence) | a shown `Death` event of a structure of the player |
 | `announce.new_options` | "New options available" | `NEWOPT1.AUD` | the sidebar offers a kind it has not offered in this game (`sidebar::available`); each kind counts once per game |
-| `announce.cannot_deploy` | "Cannot build there" | `NODEPLY1.AUD` | the simulation refused a placement of the player (`PlacementRejection`, the same refusals the top bar words) |
+| `announce.cannot_deploy` | "Cannot build there" | `NODEPLY1.AUD` | the simulation refused a placement of the player (`PlacementRejection`, the same refusals the notice strip words) |
 | `announce.victory` | "Victory" | `MISNWON1.AUD` | the match result becomes `Won(player)` |
 | `announce.defeat` | "Defeat" | `MISNLST1.AUD` | the match result becomes `Won(someone else)` |
 | `announce.structure_sold` | "Structure sold" | `STRUSLD1.AUD` | a sale of a structure of the player starts (the structure stops standing from that tick, `repair_sell.md`) |
@@ -56,7 +56,7 @@ Notes on the moments:
   match; it can switch on and off while a harvester unloads, which the repeat gap (30 s) thins out.
 * **`cannot_deploy` reads the sim's refusals**, not the ghost: every left click on the ground in the build mode sends a
   `BuildStructure`, the simulation says no, the refusal of the local player (and only of the local player) is announced. It is
-  read from `SimHandle::rejected_builds`, the same list as the top bar.
+  read from `SimHandle::rejected_builds`, the same list as the notice strip.
 * **Draw.** When the last players fall in the same tick nobody has won (`match.md`): no victory and no defeat line.
 
 Not announced because the game has no such moment, and no sim state was invented for them: see section 6.

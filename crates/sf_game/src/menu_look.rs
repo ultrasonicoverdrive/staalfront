@@ -197,7 +197,7 @@ pub struct ReplayLook {
     /// The fastest speed at which the announcer still speaks (above it no line is raised).
     pub announcer_max_speed: crate::sim_thread::Speed,
     /// The height of each line in the notice strip and the gap between two of them, logical pixels; the verdict's
-    /// strip is as wide as its text needs (at least the top bar) and `verdict_pad` wider on each side.
+    /// strip is as wide as its text needs (at least the notice strip) and `verdict_pad` wider on each side.
     pub strip_height: u16,
     pub strip_gap: u16,
     pub verdict_pad: u16,

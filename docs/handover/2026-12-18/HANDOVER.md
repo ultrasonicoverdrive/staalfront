@@ -18,13 +18,14 @@ Where a note and the code differ, the code wins.
   look (#292); WP0.114c renderer start (#293); WP11.11j1b cracked-earth
   colour (#295); WP13.3c saves keep their order (#296); WP0.114b shared test
   fixtures (#298); WP11.11l2 small-arms glow (#299); WP11.17i HUD deck,
-  first part (#294).
-- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #300 WP0.114f part
-  1, shorter CI jobs. Being built, perhaps without a PR yet: WP0.114e model
-  cache and WP11.11k3a haze colour by day. Ask the running session before
-  starting one of them again.
+  first part (#294); WP0.114f part 1 shorter CI jobs (#300).
+- **Open PRs:** `gh pr list --state open`. On 23-12-2026: #303 WP0.114e model
+  cache and #304 WP11.11k3a haze colour by day. Being built, perhaps without
+  a PR yet: WP11.11j4a ore ground and WP11.17i-2 HUD, second part. Ask the
+  running session before starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
-  #299.
+  #294. #300 split the jobs: its first run on `main` shows whether the Windows
+  groups and the new caches work.
 - **Not built yet:** Veyran structures, neutral objects, infantry 11.13, the
   fx atlas 11.12s, the later HUD and menu packages, the rules packages
   (cancel construction, refusal feedback, storage 4000, economy probe,
@@ -39,7 +40,7 @@ cycle of section 5.
 | # | WP and branch | What | Hours | Seen in the game? | Plan |
 |---|---|---|---|---|---|
 | 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (haze) | in each PR; `buildplan-0.114e-*`, `buildplan-0.114f-*` and `buildplan-11.11k3-*` in `notes/` come with those PRs |
-| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs that read as lava; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
+| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | (Being built on 23-12-2026.) Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs that read as lava; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
 | 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light | 4 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
 | 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; only if the discs still catch the eye after k3a | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
@@ -79,7 +80,7 @@ In order; reorder only with the owner.
    per-model `lod_px` (after a bench shows props matter); j3, q1, n2, r
    (`notes/article-engine-check.md`); X1 readability sum
    (`notes/improvement-plan.md`); `wp/0.13b-picker-lexer`.
-6. **HUD, second part** `wp/11.17i-2-hud`: the `hud_edges` setting,
+6. **HUD, second part** `wp/11.17i-2-hud` (being built on 23-12-2026): the `hud_edges` setting,
    `--no-hud`, the match start centred on the play rectangle, a filled
    selection panel. Also from the second review of #294: room for the readout
    under six rows of mission text at UI scale 2, a short status that keeps
@@ -121,8 +122,14 @@ In order; reorder only with the owner.
   (`runner::last_match_tests`, `quick_save_tests`, `replay_tests`,
   `save_tests::a_damaged_or_unknown_host_section_is_refused`); each passes
   alone. Likely shared temp folders. Belongs in WP0.15.
-- The slowest CI job on `main` is `test (windows-latest, game-tests)`, about
-  35 min; on PRs the lint and test jobs run on Linux only (10 to 15 min).
+- Before #300 the slowest CI job on `main` was `test (windows-latest,
+  game-tests)`, up to 35 min; on PRs the lint and test jobs run on Linux only
+  (10 to 15 min). A PR starts 16 jobs, `main` 30, and about 20 run at once:
+  weigh that before adding a group.
+- Left from the review of #300 for part 2: `check_ci_groups.py` accepts
+  `shell: bash {0}` (no pipefail) and does not pin the `os` line of `test`;
+  say where a builder adds a `[[test]]` that a new sf_game program must be
+  named in `ci.yml`.
 - AI waves leave in a straggle since the wide bodies (1 to 9 cells);
   accepted, but no tuning package is planned yet (B3).
 - A shipyard whose exit is not on water is accepted; no test checks that a
@@ -262,8 +269,8 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans with work left | `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-0.114-test-speed.md` (B), `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i) |
-| Build plans that are done | `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
+| Build plans with work left | `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i) |
+| Build plans that are done | `buildplan-0.114-test-speed.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
 | Final review | `final-review-A.md`, `final-review-B.md`, `final-review-C.md` |
