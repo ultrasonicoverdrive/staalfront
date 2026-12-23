@@ -410,9 +410,7 @@ impl Window {
 
 #[test]
 fn the_hud_in_four_states_at_two_sizes() {
-    let started = std::time::Instant::now();
     let scene = &mut Scene::new();
-    println!("the match at tick {TICK}: {:.1?}", started.elapsed());
     let four = [
         (State::Nothing, "nothing_selected"),
         (State::Factory, "factory_selected"),
@@ -424,7 +422,6 @@ fn the_hud_in_four_states_at_two_sizes() {
         for (state, name) in four {
             win.shoot(scene, state, name);
         }
-        println!("{size:?}: {:.1?}", started.elapsed());
         if saving() {
             win.shoot(scene, State::Tooltip, "tooltip_waiting");
             win.shoot(scene, State::LongTab, "long_tab");
