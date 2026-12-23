@@ -1,4 +1,4 @@
-# PART 2: build plan
+# Build plans WP11.11j4 (ore ground) and WP11.11l2 (small-arms glow)
 
 **Two packages.** They share no files and no tests, and b is a two-hour config fix that should not wait for a.
 
@@ -27,7 +27,7 @@
 
 **Tests (CPU).**
 - Update `the_shipped_terrain_colours_are_pinned`, `the_minimap_colours_are_clearly_different` (at least 50 apart), `the_minimap_colour_stays_near_the_look`, `the_minimap_colours_say_what_the_types_are` ("ore warm" must become "ore cool": a rule change, to be listed).
-- Update the `tests/ore_look.rs` named in the config comment; I did not find that file at that path.
+- Update `crates/sf_render/tests/cpu/ore_look.rs`.
 - New: `ore_levels_differ_by_fleck_share`, `empty_ore_is_close_to_cracked_earth`, `ore_fleck_blobs_are_small` (largest connected fleck area), and the body dE of every unit on every ore level in `terrain_readability.rs`.
 
 **May move.** `terrain_types_far_320.png`, `terrain_close/far_320.png`, the minimap goldens, the weight-mask FNV and share pins (step 4), tuft counts on `m1`/`m2`, and dust colour on ore (`effects.ron:200` lightens the ground colour).
@@ -39,7 +39,7 @@
 **Goal.** A rifle hit or shot is a brief spark, not a lamp at the feet.
 
 **Facts.**
-- It is not dust: see finding 3.
+- It is not dust: a rifle is `bullet`/`Instant` and its damage type gives only `flash_bullet` and `spark_bullet`, both glow.
 - `spark_bullet` is 3 additive discs, 0.5 m growing 2 m/s, colour (255,220,150), alpha 1.0 (`effects.ron`, "Hits").
 - They spawn at the target's middle, 0.6 m up (`fx.rs`, `FxKind::Impact`, `hit_height_m`), i.e. inside the legs. The quad's depth is its centre's (`effect.wgsl:11-12`), so the body hides the middle and the light shows either side of the feet, exactly as in the pictures.
 - Set v3 riflemen have no muzzle node, so `flash_bullet` (0.9 m) spawns by rule at 0.22 times body length (`fx.rs:706-713`), also near the ground.
@@ -52,7 +52,7 @@
 1. `spark_bullet` and `spark_precision`: count 3 to 2, size 0.5 to 0.25, alpha 1.0 to about 0.5.
 2. `flash_bullet`: size 0.9 to 0.5.
 3. Day and overcast bloom gain 2.5 to about 1.2; leave dusk.
-4. Correct the wording in `docs/screenshots/wp11.11j1b/README.md` if #295 is still open.
+4. (Done in #295: the wording in `docs/screenshots/wp11.11j1b/README.md`.)
 
 A later option, not in this package: a per-effect bloom share (code, 3 h).
 

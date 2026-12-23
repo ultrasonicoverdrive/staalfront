@@ -10,16 +10,19 @@ Where a note and the code differ, the code wins.
 - **Everything built so far is in `main`, PR by PR.** No join branch is in
   use any more.
 - **Merged since 20-12-2026:** WP1.17 look hot reload; WP11.11q0 particle
-  curves; WP11.11j0 terrain weights (#285); WP11.11j1 terrain splat (#284);
-  WP1.18 gizmos; WP0.109 final-review fixes (all but A3, the dust disc on
+  curves; WP11.11j0 terrain weights (#280); WP11.11j1 terrain splat (#284);
+  WP1.18 gizmos (#285); WP0.113 picker and slot speed (#282); WP0.109 final-review fixes (all but A3, the dust disc on
   slopes); WP11.11j2 grass tufts (#288); WP0.114 A test groups in CI (#287);
   WP5.7 force fire inside the minimum range (#289); WP4.2b a route search
   always ends (#291); WP0.114d CI package install (#290); WP11.11j2b tuft
   look (#292); WP0.114c renderer start (#293); WP11.11j1b cracked-earth
   colour (#295).
 - **Open PRs:** `gh pr list --state open`. On 23-12-2026: #294 WP11.17i HUD
-  deck (first part), #296 WP13.3c saves keep their order; in the works:
-  WP0.114b shared test fixtures.
+  deck (first part), #296 WP13.3c saves keep their order; WP0.114b
+  shared test fixtures is being built and its branch may not be on origin
+  yet: ask the running session before starting it again.
+- **CI on `main`:** read the newest run before any merge. The run of #292 was
+  red on Windows by the fault that #296 fixes.
 - **Not built yet:** Veyran structures, neutral objects, infantry 11.13, the
   fx atlas 11.12s, the later HUD and menu packages, the rules packages
   (cancel construction, refusal feedback, storage 4000, economy probe,
@@ -35,13 +38,14 @@ cycle of section 5.
 |---|---|---|---|---|---|
 | 1 | The open PRs of section 1 | Finish, review, merge | | **Yes** (#294) | in each PR |
 | 2 | WP11.11l2 `wp/11.11l2-small-arms-glow` | Bullet sparks and rifle flashes smaller and dimmer; now they stand as lamps at the feet of the men | 2 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part b |
-| 3 | WP0.114b `wp/0.114b-test-fixtures` | Models loaded once in `terrain_readability`; haze and occlusion tests share a renderer | 6 | No: faster PRs | `notes/buildplan-0.114-test-speed.md`, PR B |
+| 3 | WP0.114b `wp/0.114b-test-fixtures` (being built on 23-12-2026) | Models loaded once in `terrain_readability`; haze and occlusion tests share a renderer | 6 | No: faster PRs | `notes/buildplan-0.114-test-speed.md`, PR B |
 | 4 | WP11.11j4a `wp/11.11j4a-ore-ground` | Ore ground: small blue-grey glints on dark earth with a soft border in place of orange blobs; minimap colours follow. Crystals (j4b) after the neutral objects | 5 | **Yes** | same file as row 2, part a |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
 | 6 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans, a 120-frame store, one F1 table of GPU spans and CPU laps | 6 | No: a tool | `notes/buildplan-1.17-1.18-1.19.md`, with the corrections in part 2 of `notes/buildplan-11.11j2-and-1.19-check.md` |
 
 Rows 3, 4 and 5 all touch `terrain_readability.rs` or the terrain pins: one
-after the other. Row 2 touches only configs and effect tests.
+after the other. Row 2 touches configs and effect tests; it also lowers the day bloom
+gain, so bloom pins and goldens may move.
 
 ## 3. Queue after the assignment
 
@@ -73,9 +77,12 @@ In order; reorder only with the owner.
    per-model `lod_px` (after a bench shows props matter); j3, q1, n2, r
    (`notes/article-engine-check.md`); X1 readability sum
    (`notes/improvement-plan.md`); `wp/0.13b-picker-lexer`.
-6. **HUD and menu:** packages b, c, j, d, k, e, 10.5b-1, f
+6. **HUD, second part** `wp/11.17i-2-hud`: the `hud_edges` setting,
+   `--no-hud`, the match start centred on the play rectangle, a filled
+   selection panel. Take it right after #294 when nothing of section 2 waits.
+7. **HUD and menu:** packages b, c, j, d, k, e, 10.5b-1, f
    (`notes/hud-plan.md`, `notes/menu-plan.md`).
-7. One picture of a whole Meridian base with everything together.
+8. One picture of a whole Meridian base with everything together.
 
 ## 4. Known open points
 
@@ -86,8 +93,6 @@ In order; reorder only with the owner.
 - The heavy tank on pure mud is at dE 1.5 to 3.4 and no test measures a body
   on mud. Small today (a band at water), urgent once vehicles wear the ground
   to mud (WP11.11j3).
-- HUD, second part: the `hud_edges` setting, `--no-hud`, the match start
-  centred on the play rectangle, a filled selection panel.
 - Close to the ground a patch of too green grass shows as a round island on
   dry land (seen in the pictures of #292); no package yet.
 - The farthest tuft tone is at dE 7.87 of 8 and the shimmer test at 1.16 of
@@ -111,7 +116,7 @@ In order; reorder only with the owner.
   `save_tests::a_damaged_or_unknown_host_section_is_refused`); each passes
   alone. Likely shared temp folders. Belongs in WP0.15.
 - The slowest CI job on `main` is `test (windows-latest, game-tests)`, about
-  35 min; PRs run Linux only and take 10 to 15 min.
+  35 min; on PRs the lint and test jobs run on Linux only (10 to 15 min).
 - AI waves leave in a straggle since the wide bodies (1 to 9 cells);
   accepted, but no tuning package is planned yet (B3).
 - A shipyard whose exit is not on water is accepted; no test checks that a
@@ -121,7 +126,10 @@ In order; reorder only with the owner.
 
 ## 5. How the work is done
 
-**Models** (owner, 22-12-2026; the last word).
+**Models** (owner, 22-12-2026). **This table counts over `CLAUDE.md`,
+`docs/conventions.md` and the agent files**, which still name older models and
+efforts; they are changed only after the owner has read the diff. He made no
+exception for packages marked [xhigh]: they also start on Sonnet.
 
 | Work | Agent and model |
 |---|---|
@@ -248,15 +256,15 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans ready to build | `buildplan-1.17-1.18-1.19.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.17g-i.md` (i part), `buildplan-rules-A-H.md`, `buildplan-0.114-test-speed.md` (B part), `buildplan-11.11j2c-and-11.11j1b.md`, `buildplan-11.11j4-and-11.11l2.md` |
+| Build plans with work left | `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-0.114-test-speed.md` (B), `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i) |
+| Build plans that are done | `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
 | Final review | `final-review-A.md`, `final-review-B.md`, `final-review-C.md` |
 | History: sweeps, fix plans, re-sweeps of merged packages | `sweep-*.md`, `fixplan-*.md`, `resweep-*.md`, `integration-check.md`, `open-items.md` and the rest |
 
 **Outside the repo, on the owner's laptop.** Concept pictures and the
-Barlow Condensed fonts are in the folder `staalfront-render` in his user
-folder (`concept\`, `fonts\barlow\`). Reference only. SemiBold is already
+Barlow Condensed fonts; ask the owner where. Reference only. SemiBold is already
 in the repo under `assets/fonts/`. The owner's decisions are also kept in
 Claude Code's memory files for this project; sections 5 to 7 repeat them.
 

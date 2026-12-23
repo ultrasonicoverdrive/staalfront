@@ -166,7 +166,8 @@ budget, and none allocates.
    crossing still on its path, and the next refill searches **the same leg on from that cell**: the way
    left to the leg's target gets shorter with each waypoint, so it ends. So a route crosses a border
    where it suits it, not at the portal; the portal after it only shapes the search and is not
-   committed to. A job refines three legs and stops; **a refill** (the ring ran low) is the same stages from here on.
+   committed to. A job refines three legs and stops; **a refill** (the ring ran low) is the same
+   stages from here on.
 
 A route found this way is not always the best: the graph is exact between portals, not between all
 cells. **How good it is is measured against the right reference.** A unit walks at any angle (the

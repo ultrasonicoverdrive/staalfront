@@ -91,6 +91,8 @@ python -I scripts/cargo_slot.py a test --release -p sf_render --test gpu tufts_c
 
 # Plan 2: WP11.11j1b "cracked-earth colour" (`wp/11.11j1b-earth-colour`)
 
+**Done:** merged as #295 with mean (114, 91, 62). The hand estimate of the body's Lab below was wrong; the measured values are in `docs/progress.md`.
+
 **Goal.** Empty `BARE_EARTH_MISSES`: the v3 Meridian rifleman reaches about 12.5 on bare cracked earth, by moving the ground only.
 
 **Facts**
