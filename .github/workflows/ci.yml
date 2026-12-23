@@ -163,11 +163,13 @@ jobs:
       - name: sf_game lib tests of the runner
         if: matrix.group == 'game-lib-runner'
         shell: bash
-        run: cargo test --no-fail-fast -p sf_game --lib -- --nocapture runner:: | bash scripts/ci-min-tests.sh 80
+        run: |
+          cargo test --no-fail-fast -p sf_game --lib -- --nocapture runner:: | bash scripts/ci-min-tests.sh 80
       - name: sf_game lib tests, all but the runner
         if: matrix.group == 'game-lib-rest'
         shell: bash
-        run: cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | bash scripts/ci-min-tests.sh 400
+        run: |
+          cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | bash scripts/ci-min-tests.sh 400
       # The `gpu` program has a group of its own (half the test time of the old `game-tests`).
       - name: sf_game gpu test program
         if: matrix.group == 'game-gpu'

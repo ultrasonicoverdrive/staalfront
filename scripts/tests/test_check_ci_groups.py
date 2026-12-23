@@ -279,6 +279,13 @@ class Wp0114f(Base):
         out = self.offences("cargo test --release -p sf_sim", "cargo test --release -p sf_simm")
         self.assertTrue(any(o.startswith("no package sf_simm in the workspace") for o in out), out)
 
+    def test_a_one_line_run_with_a_colon_and_a_space_fails(self):
+        # `runner:: | bash ..` made the first version of this file invalid YAML: no job started (run 51239927053).
+        old = "        run: |\n          cargo test --no-fail-fast -p sf_game --lib -- --nocapture runner:: |"
+        out = self.offences(old, "        run: cargo test --no-fail-fast -p sf_game --lib -- --nocapture runner:: |")
+        self.assertEqual(len(out), 1, out)
+        self.assertTrue(out[0].startswith("in the job `test` a one-line `run:` holds `: `"), out)
+
     def test_each_cache_family_has_one_saver_and_render_and_model_gen_have_their_own(self):
         rows = dict((g, (c, sv)) for g, c, sv in cg.INCLUDE_RE.findall(cg.test_job(SHIPPED)))
         self.assertEqual(rows["render"], ("render", "true"))

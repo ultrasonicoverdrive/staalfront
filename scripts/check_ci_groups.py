@@ -46,6 +46,8 @@ FORBIDDEN = (
 )
 # WP0.114d: packages come in through the script with a time budget, in every job.
 APT_INSTALL_RE = re.compile(r"\bapt(?:-get)?[ \t](?:[^\n;&|]*[ \t])?install\b")
+# A one-line `run: x` is a YAML plain scalar: `: ` or ` #` in it makes the whole file invalid (no job starts).
+INLINE_RUN_RE = re.compile(r"^\s*(?:- )?run: (?![|>])(.*)$", re.M)
 # WP0.114f: a name filter is followed by this, in a step with `shell: bash` (pipefail).
 GUARD_RE = re.compile(r" \| bash scripts/ci-min-tests\.sh ([1-9][0-9]*)$")
 # Command lines that prove something no other check sees. An intended change edits this list too.
@@ -195,6 +197,15 @@ def covered(ws, command, script):
     return out, part, bad
 
 
+def yaml_offences(job, name):
+    """What would make GitHub refuse the whole workflow, that this script can see (it reads no YAML)."""
+    return [
+        f"in the job `{name}` a one-line `run:` holds `: ` or ` #`, which is not YAML (use `run: |`): {m.group(1)}"
+        for m in INLINE_RUN_RE.finditer(job)
+        if ": " in m.group(1) or " #" in m.group(1)
+    ]
+
+
 def check_headless(ws, text):
     """The offences of the job `headless`: the release commands of `REQUIRED_HEADLESS` must be there, run on both
     systems and be well formed (a package or test that does not exist is an offence)."""
@@ -202,6 +213,7 @@ def check_headless(ws, text):
     if not job:
         return [f"{WORKFLOW}: there is no job `headless`"]
     out = [f"{what} is not allowed in the job `headless`: {m.group().strip()}" for r, what in FORBIDDEN for m in r.finditer(job)]
+    out += yaml_offences(job, "headless")
     if not re.search(r"^        os: \[ubuntu-latest, windows-latest\]$", job, re.M):
         out.append("the job `headless` must run on both systems: `os: [ubuntu-latest, windows-latest]`")
     lines = set()
@@ -229,7 +241,7 @@ def check(ws, text):
         return [f"{WORKFLOW}: the job `test` has no `group: [...]` line"]
     groups = [g.strip() for g in m.group(1).split(",")]
     out = [f"{what} is not allowed in the job `test`: {m.group().strip()}" for r, what in FORBIDDEN for m in r.finditer(job)]
-    out += check_headless(ws, text)
+    out += yaml_offences(job, "test") + check_headless(ws, text)
     commands = re.sub(r"^\s*#.*\n", "", text, flags=re.M)
     out += [f"install packages with scripts/ci-apt-install.sh, not: {m.group()}" for m in APT_INSTALL_RE.finditer(commands)]
     runs, used, lines = {}, set(), set()
