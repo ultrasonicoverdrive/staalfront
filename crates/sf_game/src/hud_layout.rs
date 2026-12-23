@@ -238,7 +238,10 @@ pub fn layout(
     });
 
     let resources = {
-        let (w, h) = (r(metrics.resources.width_px), r(metrics.resources.height_px));
+        let (w, h) = (
+            r(metrics.resources.width_px),
+            r(metrics.resources.height_px),
+        );
         Rect::new(frame.right() - margin - w, frame.y + margin, w, h)
     };
     let mission = Rect::new(

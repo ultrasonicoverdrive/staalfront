@@ -142,7 +142,14 @@ fn the_hit_table_holds_at_every_size_and_scale() {
     for (w, h) in SIZES {
         for scale in SCALES {
             let s = screen(w, h);
-            let hud_l = hud(s, scale, crate::hud_layout::shipped_look(), BAND, FrameMode::Centred, true);
+            let hud_l = hud(
+                s,
+                scale,
+                crate::hud_layout::shipped_look(),
+                BAND,
+                FrameMode::Centred,
+                true,
+            );
             let l = layout_in(&hud_l);
             let items = 40;
             let corners = |r: Rect| {
@@ -156,12 +163,20 @@ fn the_hit_table_holds_at_every_size_and_scale() {
             };
             for (i, tab) in Tab::ALL.into_iter().enumerate() {
                 for (x, y) in corners(l.tabs[i]) {
-                    assert_eq!(l.hit(x, y, 0, items), Some(Hit::Tab(tab)), "{w}x{h} {scale}");
+                    assert_eq!(
+                        l.hit(x, y, 0, items),
+                        Some(Hit::Tab(tab)),
+                        "{w}x{h} {scale}"
+                    );
                 }
             }
             for (mode, r) in ToolMode::ALL.into_iter().zip(l.tools) {
                 for (x, y) in corners(r) {
-                    assert_eq!(l.hit(x, y, 0, items), Some(Hit::Tool(mode)), "{w}x{h} {scale}");
+                    assert_eq!(
+                        l.hit(x, y, 0, items),
+                        Some(Hit::Tool(mode)),
+                        "{w}x{h} {scale}"
+                    );
                 }
             }
             for (x, y) in corners(l.repeat) {
@@ -169,7 +184,11 @@ fn the_hit_table_holds_at_every_size_and_scale() {
             }
             for n in 0..l.visible_slots() {
                 for (x, y) in corners(l.slot(n)) {
-                    assert_eq!(l.hit(x, y, 0, items), Some(Hit::Item(n)), "{w}x{h} {scale} {n}");
+                    assert_eq!(
+                        l.hit(x, y, 0, items),
+                        Some(Hit::Item(n)),
+                        "{w}x{h} {scale} {n}"
+                    );
                     // Scrolled one row: the tile shows the item a row further on.
                     assert_eq!(l.hit(x, y, 1, items), Some(Hit::Item(n + 8)));
                 }
@@ -195,7 +214,10 @@ fn the_hit_table_holds_at_every_size_and_scale() {
             // The gap between two tiles, and a slot beyond the last item, are the deck.
             let gap_x = l.slot(0).right() + l.gap * 0.5;
             if l.gap >= 1.0 {
-                assert_eq!(l.hit(gap_x.floor(), l.slot(0).center().1, 0, items), Some(Hit::Chrome));
+                assert_eq!(
+                    l.hit(gap_x.floor(), l.slot(0).center().1, 0, items),
+                    Some(Hit::Chrome)
+                );
             }
             let (x, y) = l.slot(5).center();
             assert_eq!(l.hit(x, y, 0, 3), Some(Hit::Chrome));

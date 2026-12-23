@@ -463,8 +463,14 @@ fn the_sidebar_keeps_out_of_the_edge_band_at_every_ui_scale_of_the_settings() {
             );
             let (c, r) = (lay.deck, lay.resources);
             assert!(c.right() <= w - band, "right edge at {w}x{h} scale {scale}");
-            assert!(c.bottom() <= h - band, "bottom edge at {w}x{h} scale {scale}");
-            assert!(r.right() <= w - band && r.y >= band, "{w}x{h} scale {scale}");
+            assert!(
+                c.bottom() <= h - band,
+                "bottom edge at {w}x{h} scale {scale}"
+            );
+            assert!(
+                r.right() <= w - band && r.y >= band,
+                "{w}x{h} scale {scale}"
+            );
         }
     }
 }

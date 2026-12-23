@@ -100,13 +100,7 @@ impl TilePictures {
         faction: Faction,
         atlas: &mut Atlas,
     ) -> Result<TilePictures, String> {
-        Self::load_sized(
-            assets,
-            defs,
-            faction,
-            atlas,
-            Recipe::embedded().tile_size(),
-        )
+        Self::load_sized(assets, defs, faction, atlas, Recipe::embedded().tile_size())
     }
 
     /// Reads the picture of every role `faction` has an entry for in the shipped manifest from

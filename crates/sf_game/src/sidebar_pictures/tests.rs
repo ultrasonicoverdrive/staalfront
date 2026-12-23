@@ -66,7 +66,11 @@ fn each_sprite_holds_its_own_roles_picture() {
         let img = sf_render::image::read_png(&file).unwrap();
         let half = img.pixels.len() / 2;
         let down = |px: &[u8]| sf_data::pictures::filter::box_filter(px, 240, 176, 60, 44);
-        assert_eq!(texels(s.color), down(&img.pixels[..half]), "{role}: picture");
+        assert_eq!(
+            texels(s.color),
+            down(&img.pixels[..half]),
+            "{role}: picture"
+        );
         assert_eq!(texels(s.mask), down(&img.pixels[half..]), "{role}: mask");
         seen.push(texels(s.color));
     }
@@ -251,7 +255,10 @@ fn the_sidebar_draws_the_pictures_instead_of_the_coloured_tiles() {
     let without = shot(None);
     let with = shot(Some(Pictures { set: &set, tint }));
     let n = with.items;
-    assert!(n > 8, "the structures tab fills more than one row of the deck: {n}");
+    assert!(
+        n > 8,
+        "the structures tab fills more than one row of the deck: {n}"
+    );
     assert!(without.sprite_colors.is_empty());
     assert_eq!(with.sprite_colors.len(), 2 * n);
     // Each item: its picture in white, then its mask in the tint.
@@ -288,7 +295,10 @@ fn a_pictured_tile_has_only_its_price_in_the_strip_and_no_text_over_its_picture(
             .filter(|b| tile.contains(b.x, b.y) && b.y >= well.bottom())
             .collect();
         assert_eq!(strip.len(), 1, "{kind:?}: only the price: {strip:?}");
-        assert!(strip[0].x < tile.x + tile.w * 0.5, "the price is on the left");
+        assert!(
+            strip[0].x < tile.x + tile.w * 0.5,
+            "the price is on the left"
+        );
         assert!(
             with.texts.iter().all(|b| !meets(*b, *well)),
             "{kind:?}: a text over the picture"

@@ -13,10 +13,10 @@ use sf_data::money_look::MoneyLook;
 use sf_data::sidebar_look::{Rgba, SidebarLook};
 use sf_ui::{ButtonState, Color, Face, MaterialKind, PlateLabel, Rect, Ui, UiInput};
 
+use crate::hud_layout::HudLayout;
 use crate::money_view;
 use crate::repair_mode::ToolMode;
 use crate::sidebar::{Action, Button, Item, SidebarModel, Tab, power_fill};
-use crate::hud_layout::HudLayout;
 use crate::sidebar_layout::{self, Hit, Layout};
 use crate::sidebar_pictures::{self, Pictures};
 
@@ -310,7 +310,10 @@ fn draw_money(
     ui.text_face_at(
         Face::Display,
         (
-            lay.money.x + (f32::from(look.credits_inset_px) * lay.scale).round().min(lay.money.w),
+            lay.money.x
+                + (f32::from(look.credits_inset_px) * lay.scale)
+                    .round()
+                    .min(lay.money.w),
             (lay.money.y + (lay.money.h - h) * 0.5).round(),
         ),
         &text,
@@ -328,7 +331,12 @@ fn draw_power(ui: &mut Ui, lay: &Layout, model: &SidebarModel, look: &SidebarLoo
     match model.power {
         None => {
             // No power rules (WP6.4 is not built): a neutral frame that says so.
-            ring(ui, lay.power, lay.scale.round().max(1.0), color(c.power_neutral));
+            ring(
+                ui,
+                lay.power,
+                lay.scale.round().max(1.0),
+                color(c.power_neutral),
+            );
             let text = format!("{}: {}", look.words.power, look.words.power_none);
             let text = ui.shorten_in(Face::Display, &text, px, lay.power.w);
             centered(ui, Face::Display, lay.power, &text, px, color(c.text_dim));
@@ -476,7 +484,14 @@ fn draw_empty_hint(ui: &mut Ui, lay: &Layout, text: &str, look: &SidebarLook) {
     );
     let text = ui.shorten_in(Face::Display, text, px, rect.w);
     if ui.measure_face(Face::Display, &text, px, 0.0).1 <= rect.h {
-        centered(ui, Face::Display, rect, &text, px, color(look.colors.text_dim));
+        centered(
+            ui,
+            Face::Display,
+            rect,
+            &text,
+            px,
+            color(look.colors.text_dim),
+        );
     }
 }
 
@@ -638,12 +653,18 @@ pub(crate) fn tooltip_lines(
     words: Option<&str>,
     look: &SidebarLook,
 ) -> Vec<(String, bool)> {
-    let tps = sf_math::TICKS_PER_SECOND as u32;
+    let tps = sf_math::TICKS_PER_SECOND;
     let secs = (item.ticks + tps / 2) / tps;
     let mut lines = vec![
         (item.name.clone(), false),
-        (format!("{} {}", look.words.cost, item.cost), !item.affordable),
-        (format!("{} {} {}", look.words.time, secs, look.words.seconds), false),
+        (
+            format!("{} {}", look.words.cost, item.cost),
+            !item.affordable,
+        ),
+        (
+            format!("{} {} {}", look.words.time, secs, look.words.seconds),
+            false,
+        ),
     ];
     if let Some(w) = words {
         lines.push((w.to_owned(), true));
@@ -654,7 +675,12 @@ pub(crate) fn tooltip_lines(
 /// The size and place of the tooltip of `lines` over the deck: right-aligned with the deck, its
 /// lower edge a tile gap over the deck's top edge, so it never covers the deck, the minimap or the
 /// selection slot (the deck's left edge is at least 300 px from the slot).
-pub(crate) fn tooltip_rect(ui: &Ui, lay: &Layout, look: &SidebarLook, lines: &[(String, bool)]) -> Rect {
+pub(crate) fn tooltip_rect(
+    ui: &Ui,
+    lay: &Layout,
+    look: &SidebarLook,
+    lines: &[(String, bool)],
+) -> Rect {
     let scale = lay.scale;
     let pad = (f32::from(look.text_pad_px) * scale * 2.0).round();
     let line_h = |i: usize| {

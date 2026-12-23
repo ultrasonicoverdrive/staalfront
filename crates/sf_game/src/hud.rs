@@ -253,9 +253,9 @@ impl Hud {
             false => {
                 let defs = sf_data::units::UnitDefs::embedded();
                 let root = assets();
-                let size = self.well_size().unwrap_or_else(|| {
-                    sf_data::pictures::Recipe::embedded().tile_size()
-                });
+                let size = self
+                    .well_size()
+                    .unwrap_or_else(|| sf_data::pictures::Recipe::embedded().tile_size());
                 let loaded = crate::sidebar_pictures::TilePictures::load_sized(
                     &root,
                     &defs,
@@ -317,7 +317,10 @@ impl Hud {
             self.pictures_failed.push(f);
             self.pictures.retain(|p| p.faction() != f);
         }
-        if self.active_pictures.is_some_and(|(f, _)| self.pictures_failed.contains(&f)) {
+        if self
+            .active_pictures
+            .is_some_and(|(f, _)| self.pictures_failed.contains(&f))
+        {
             self.active_pictures = None;
         }
     }
@@ -604,14 +607,8 @@ impl Hud {
                 let pad = f32::from(look.verdict_pad);
                 let px0 = f32::from(v.px) * scale;
                 let (text_w, _) = ui.measure_px(&v.text, px0);
-                let (px, width) = verdict_fit(
-                    text_w,
-                    px0,
-                    scale,
-                    pad,
-                    first.w / scale,
-                    ui.screen().w,
-                );
+                let (px, width) =
+                    verdict_fit(text_w, px0, scale, pad, first.w / scale, ui.screen().w);
                 let pad = pad * scale;
                 let at = strip(ui, width * scale);
                 let (_, text_h) = ui.measure_px(&v.text, px);
@@ -821,9 +818,8 @@ fn draw_panels(
                 edge_band_px,
                 minimap: hud.minimap.is_some(),
             };
-            actions = crate::sidebar_view::frame_in(
-                ui, input, sidebar, model, &setup, pictures, hud,
-            );
+            actions =
+                crate::sidebar_view::frame_in(ui, input, sidebar, model, &setup, pictures, hud);
         }
         None => {
             if let Some(money) = &stats.money {
@@ -1043,10 +1039,22 @@ mod tests {
         let faction = sf_data::units::Faction::Meridian;
         assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
         // 1920 x 1080 at scale 1: full metrics, a 60 x 44 well.
-        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats.clone());
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            stats.clone(),
+        );
         assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (60, 44));
         // 1280 x 720: compact, 52 x 38.
-        run(&mut hud, (1280, 720), 1.0, UiInput::default(), stats.clone());
+        run(
+            &mut hud,
+            (1280, 720),
+            1.0,
+            UiInput::default(),
+            stats.clone(),
+        );
         assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (52, 38));
         // The picture quads are as big as the well, 1:1: 52 x 38 each.
         let pics: Vec<Rect> = hud
@@ -1067,7 +1075,13 @@ mod tests {
         assert!(!pics.is_empty());
         assert!(pics.iter().all(|r| (r.w, r.h) == (52.0, 38.0)), "{pics:?}");
         // Back at 1080p, then at scale 1.5 (a 90 x 66 well in a 1920 x 1080 window at 720 logical: compact 78 x 57).
-        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats.clone());
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            stats.clone(),
+        );
         assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (60, 44));
         run(&mut hud, (1920, 1080), 1.5, UiInput::default(), stats);
         assert_eq!(hud.sidebar_pictures().unwrap().set.size(), (78, 57));
@@ -1085,17 +1099,34 @@ mod tests {
             ..HudStats::default()
         };
         let mut hud = hud_with_minimap();
-        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats.clone());
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            stats.clone(),
+        );
         let slot = hud.layout().unwrap().selection_slot.expect("a slot");
         let boxes: Vec<Rect> = hud.ui.text_boxes().to_vec();
         // Two lines, no header (nothing selected): two text boxes, both inside the slot.
         let in_slot: Vec<_> = boxes
             .iter()
-            .filter(|b| b.x >= slot.x && b.right() <= slot.right() && b.y >= slot.y && b.bottom() <= slot.bottom())
+            .filter(|b| {
+                b.x >= slot.x
+                    && b.right() <= slot.right()
+                    && b.y >= slot.y
+                    && b.bottom() <= slot.bottom()
+            })
             .collect();
         assert_eq!(in_slot.len(), 2, "{boxes:?} in {slot:?}");
         // Nothing to show: no slot is drawn.
-        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), HudStats::default());
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            HudStats::default(),
+        );
         assert!(!hud.ui.blocks_pointer_at(slot.x + 1.0, slot.y + 1.0));
     }
 
@@ -1111,10 +1142,15 @@ mod tests {
         let slot = hud.layout().unwrap().selection_slot.unwrap();
         assert!(hud.ui.blocks_pointer_at(slot.x + 1.0, slot.y + 1.0));
         let boxes = hud.ui.text_boxes().to_vec();
-        let header = boxes.iter().find(|b| b.x >= slot.x && b.y >= slot.y && b.bottom() <= slot.bottom());
+        let header = boxes
+            .iter()
+            .find(|b| b.x >= slot.x && b.y >= slot.y && b.bottom() <= slot.bottom());
         assert!(header.is_some(), "a header line in the slot");
         let words = &hud_layout::shipped_look().words;
-        assert_eq!((words.selected.as_str(), words.inspecting.as_str()), ("selected", "inspecting"));
+        assert_eq!(
+            (words.selected.as_str(), words.inspecting.as_str()),
+            ("selected", "inspecting")
+        );
     }
 
     /// WP11.17i: the player's HUD shows no developer numbers (fps, units, tick): `HudStats` has no
@@ -1145,7 +1181,13 @@ mod tests {
             selected: 2,
             ..sidebar_stats()
         };
-        for (size, dpi) in [((1920, 1080), 1.0), ((1280, 720), 1.0), ((2560, 1440), 1.0), ((3440, 1440), 1.0), ((1920, 1080), 1.5)] {
+        for (size, dpi) in [
+            ((1920, 1080), 1.0),
+            ((1280, 720), 1.0),
+            ((2560, 1440), 1.0),
+            ((3440, 1440), 1.0),
+            ((1920, 1080), 1.5),
+        ] {
             let mut hud = hud_with_minimap();
             run(&mut hud, size, dpi, UiInput::default(), stats.clone());
             let l = hud.layout().unwrap().clone();
@@ -1158,9 +1200,17 @@ mod tests {
                     assert!(blocked(&hud, x, y), "{size:?} {dpi}: ({x}, {y}) in {r:?}");
                 }
                 // One pixel beside the block is not blocked, unless another block is there.
-                for (x, y) in [(r.x - 1.0, r.center().1), (r.right(), r.center().1), (r.center().0, r.y - 1.0), (r.center().0, r.bottom())] {
+                for (x, y) in [
+                    (r.x - 1.0, r.center().1),
+                    (r.right(), r.center().1),
+                    (r.center().0, r.y - 1.0),
+                    (r.center().0, r.bottom()),
+                ] {
                     if !on.iter().any(|o| o.contains(x, y)) {
-                        assert!(!blocked(&hud, x, y), "{size:?} {dpi}: ({x}, {y}) beside {r:?}");
+                        assert!(
+                            !blocked(&hud, x, y),
+                            "{size:?} {dpi}: ({x}, {y}) beside {r:?}"
+                        );
                     }
                 }
             }
@@ -1181,7 +1231,10 @@ mod tests {
                 (mm.block.x + 4.0, h - 1.0),
                 (w - 1.0, 1.0),
             ] {
-                assert!(!blocked(&hud, x, y), "{size:?} {dpi}: ({x}, {y}) must be the game's");
+                assert!(
+                    !blocked(&hud, x, y),
+                    "{size:?} {dpi}: ({x}, {y}) must be the game's"
+                );
             }
         }
     }
@@ -1191,10 +1244,19 @@ mod tests {
     #[test]
     fn the_dots_toggle_is_in_the_minimap_strip_and_a_click_flips_it() {
         let mut hud = hud_with_minimap();
-        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), HudStats::default());
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            HudStats::default(),
+        );
         let toggle = hud.layout().unwrap().minimap.unwrap().toggle;
         let strip = hud.layout().unwrap().minimap.unwrap().strip;
-        assert!(strip.contains(toggle.x, toggle.y) && strip.contains(toggle.right() - 1.0, toggle.bottom() - 1.0));
+        assert!(
+            strip.contains(toggle.x, toggle.y)
+                && strip.contains(toggle.right() - 1.0, toggle.bottom() - 1.0)
+        );
         assert!(hud.show_dots);
         let (x, y) = toggle.center();
         let press = UiInput {
@@ -1226,17 +1288,43 @@ mod tests {
             mission_lines: vec!["Hold the bridge until the convoy has passed".to_owned()],
             ..sidebar_stats()
         };
-        for (size, dpi) in [((1920, 1080), 1.0), ((1280, 720), 1.0), ((1280, 720), 1.5), ((800, 600), 1.0), ((3440, 1440), 1.0)] {
+        for (size, dpi) in [
+            ((1920, 1080), 1.0),
+            ((1280, 720), 1.0),
+            ((1280, 720), 1.5),
+            ((800, 600), 1.0),
+            ((3440, 1440), 1.0),
+        ] {
             let mut hud = hud_with_minimap();
             run(&mut hud, size, dpi, UiInput::default(), stats.clone());
             let l = hud.layout().unwrap().clone();
-            let strips: Vec<Rect> = hud.ui.text_boxes().iter().copied().filter(|b| b.y < l.mission.y + 3.0 * l.notice.h && b.x > l.mission.right() && b.right() < l.resources.x).collect();
+            let strips: Vec<Rect> = hud
+                .ui
+                .text_boxes()
+                .iter()
+                .copied()
+                .filter(|b| {
+                    b.y < l.mission.y + 3.0 * l.notice.h
+                        && b.x > l.mission.right()
+                        && b.right() < l.resources.x
+                })
+                .collect();
             assert!(strips.len() >= 3, "{size:?}: {strips:?}");
             let others = [l.resources, l.deck, l.minimap.unwrap().block];
             for t in &strips {
-                assert!(t.x >= l.notice.x && t.right() <= l.notice.right() + 1.0, "{size:?}: {t:?} outside {:?}", l.notice);
+                assert!(
+                    t.x >= l.notice.x && t.right() <= l.notice.right() + 1.0,
+                    "{size:?}: {t:?} outside {:?}",
+                    l.notice
+                );
                 for o in &others {
-                    assert!(!(t.x < o.right() && o.x < t.right() && t.y < o.bottom() && o.y < t.bottom()), "{size:?}: {t:?} meets {o:?}");
+                    assert!(
+                        !(t.x < o.right()
+                            && o.x < t.right()
+                            && t.y < o.bottom()
+                            && o.y < t.bottom()),
+                        "{size:?}: {t:?} meets {o:?}"
+                    );
                 }
             }
         }
@@ -1253,7 +1341,10 @@ mod tests {
         let frame = src
             .find("\n            .frame(ctx, &mut self.camera, &self.snap, &self.ghosts, stats, menu);")
             .expect("the runner builds the HUD frame");
-        assert!(call < frame, "the pictures are chosen before the frame is built");
+        assert!(
+            call < frame,
+            "the pictures are chosen before the frame is built"
+        );
         let guard = src[..call].rfind("if self.catalog.is_some()").unwrap();
         assert!(call - guard < 300, "inside the catalog check");
     }

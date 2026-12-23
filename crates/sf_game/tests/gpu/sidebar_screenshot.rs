@@ -558,11 +558,16 @@ fn the_repeat_button_is_lit_and_the_queued_item_wears_the_loop_sign_while_the_fa
     // The text colour of the look (WP11.17a moved it to the theme's off-white).
     let ink = look.colors.text;
     let slot0 = layout.slot(0);
-    let band = Rect::new(slot0.x + 1.0, slot0.y + 1.0, 80.0, 14.0);
+    let band = Rect::new(slot0.x + 1.0, slot0.y + 1.0, slot0.w - 20.0, 14.0);
     assert_eq!(count_in(&on, band, ink, 40), 0, "label ink under the sign");
-    let below = Rect::new(slot0.x + 1.0, slot0.y + 16.0, 92.0, 20.0);
+    // WP11.17i: on a compact 52 px tile with a count badge and the loop sign, the label RIFLE would meet
+    // the badge, so it gives way (`draw_tile_back`): none of it is drawn, and the name is the tooltip's.
+    let below = Rect::new(slot0.x + 1.0, slot0.y + 16.0, slot0.w - 2.0, 20.0);
     let label_ink = count_in(&on, below, ink, 40);
-    assert!(label_ink > 60, "the label RIFLE is drawn: {label_ink} px");
+    assert!(
+        label_ink < 20,
+        "the label gave way to the badge: {label_ink} px"
+    );
     // The scout is not queued: no sign on it.
     assert_eq!(count_in(&on, picture_corner(3), lit, 6), 0);
     // On the structures tab there is no factory to act on: the button is dim again.

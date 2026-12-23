@@ -11,13 +11,22 @@ fn the_shipped_look_is_pinned() {
     assert_eq!((l.open_middle_min_px, l.slot_min_px), (300, 160));
     assert_eq!(l.coverage_permille, (140, 165));
     assert_eq!(
-        (l.words.dots.as_str(), l.words.selected.as_str(), l.words.inspecting.as_str()),
+        (
+            l.words.dots.as_str(),
+            l.words.selected.as_str(),
+            l.words.inspecting.as_str()
+        ),
         ("Dots", "selected", "inspecting")
     );
 
     let f = l.full;
     assert_eq!(
-        (f.minimap.width_px, f.minimap.strip_px, f.minimap.map_px, f.minimap.toggle_px),
+        (
+            f.minimap.width_px,
+            f.minimap.strip_px,
+            f.minimap.map_px,
+            f.minimap.toggle_px
+        ),
         (248, 24, 232, (60, 20))
     );
     assert_eq!((f.slot.width_px, f.slot.height_px), (520, 160));
@@ -37,7 +46,12 @@ fn the_shipped_look_is_pinned() {
     assert_eq!((d.width_px(), d.height_px()), (600, 184));
     assert_eq!(d.rail_height_px(), 172);
     assert_eq!(
-        (f.resources.width_px, f.resources.height_px, f.resources.pad_px, f.resources.power_width_px),
+        (
+            f.resources.width_px,
+            f.resources.height_px,
+            f.resources.pad_px,
+            f.resources.power_width_px
+        ),
         (288, 36, 8, 128)
     );
     assert_eq!((f.mission.width_px, f.mission.line_px), (260, 20));
@@ -45,7 +59,12 @@ fn the_shipped_look_is_pinned() {
 
     let c = l.compact;
     assert_eq!(
-        (c.minimap.width_px, c.minimap.strip_px, c.minimap.map_px, c.minimap.toggle_px),
+        (
+            c.minimap.width_px,
+            c.minimap.strip_px,
+            c.minimap.map_px,
+            c.minimap.toggle_px
+        ),
         (216, 24, 200, (60, 20))
     );
     assert_eq!((c.slot.width_px, c.slot.height_px), (440, 136));
@@ -65,7 +84,12 @@ fn the_shipped_look_is_pinned() {
     assert_eq!((d.width_px(), d.height_px()), (532, 160));
     assert_eq!(d.rail_height_px(), 150);
     assert_eq!(
-        (c.resources.width_px, c.resources.height_px, c.resources.pad_px, c.resources.power_width_px),
+        (
+            c.resources.width_px,
+            c.resources.height_px,
+            c.resources.pad_px,
+            c.resources.power_width_px
+        ),
         (264, 32, 8, 116)
     );
     assert_eq!((c.mission.width_px, c.mission.line_px), (240, 18));
@@ -100,7 +124,13 @@ fn a_look_that_cannot_hold_its_parts_is_refused() {
     // A tile too low for its well, its bar and a line of text.
     assert!(broken("tile_px: (60, 68)", "tile_px: (60, 55)").contains("no room"));
     assert!(broken("fit_min_px: (780, 440)", "fit_min_px: (0, 440)").contains("fit_min_px"));
-    assert!(broken("coverage_permille: (140, 165)", "coverage_permille: (1400, 165)").contains("1000"));
+    assert!(
+        broken(
+            "coverage_permille: (140, 165)",
+            "coverage_permille: (1400, 165)"
+        )
+        .contains("1000")
+    );
     assert!(broken("power_width_px: 128", "power_width_px: 400").contains("power bar"));
     assert!(broken("toggle_px: (60, 20)", "toggle_px: (60, 40)").contains("toggle"));
 }

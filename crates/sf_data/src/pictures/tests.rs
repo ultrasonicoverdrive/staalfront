@@ -357,6 +357,9 @@ fn the_box_filter_averages_every_source_pixel() {
     for (w, h) in [(60u32, 44u32), (52, 38), (45, 33), (120, 88)] {
         let out = box_filter(&flat, u32::from(mw), u32::from(mh), w, h);
         assert_eq!(out.len(), (w * h * 4) as usize);
-        assert!(out.chunks_exact(4).all(|p| p == [40, 90, 160, 255]), "{w}x{h}");
+        assert!(
+            out.chunks_exact(4).all(|p| p == [40, 90, 160, 255]),
+            "{w}x{h}"
+        );
     }
 }

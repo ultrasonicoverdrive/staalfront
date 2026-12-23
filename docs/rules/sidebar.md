@@ -12,37 +12,12 @@ Rules in our own words (clean-room, B5); no Red Alert art or layout was used (B1
 
 ## What it shows
 
-A column on the right edge of the window, 200 logical pixels wide, scaled with the UI scale, top to bottom:
-
-1. **Credits** ("Credits 1000"), in the warning colour when the credits are few or a build waits for them: the
-   readout and colours of `money_look.ron` (WP7.4), moved into the column. Without a sidebar (the crowd scene) the old
-   readout in the top right corner stays. In a world without money rules the block is empty.
-   **The strip "build paused: no credits" of the old readout is gone from the column** (decided in WP11.1, fix
-   round 1): the column has no room for a second line, and the same news is shown twice already: the credits figure
-   turns the warning colour while any build of the player waits for credits (`SidebarModel::waiting_for_credits`, also
-   when the tab of the waiting item is closed), and the waiting item itself says "no credits" with the bar in the
-   waiting colour. A structure going up on the map keeps its pause strokes (`economy.md`, "Paused bar").
-2. **The power bar.** `sidebar::power_reading` returns the local player's `PowerReading { made, used }` from the snapshot
-   (WP6.4: the totals the simulation counted, `power.md`; `the_power_bar_reads_what_the_simulation_counted`), and `None`
-   in a world without power rules, where the bar draws a neutral frame saying "Power: no power rules". The bar fills with
-   what is used against the larger of made and used, in the low colour when more is used than made (`power_fill`, tested;
-   the drawing of both states is `the_credits_the_power_bar_and_the_tabs_are_drawn`; shots in `docs/screenshots/wp6.4/`).
-3. **Four tabs**: Structures, Infantry, Vehicles, Vessels, two by two. The tabs are steel plates of the UI theme
-   (WP11.17a fix round, `ui_theme.md`): the tab shown carries the accent underline; a tab with nothing to build has the
-   theme's dim label (4.5:1 on steel) but can still be opened.
-4. **A grid of items**, two per row, as many rows as fit. The wheel over the column scrolls it a row at a time
-   (the wheel there is not a camera zoom).
-5. **The minimap** stays where it was, bottom right, 200 px wide, under the column (`bottom_reserve_px` is the room
-   it takes). It is not part of the sidebar's code and keeps working.
-
-All sizes, words and colours are `sidebar.ron`, down to the credits figure's size and inset
-(`credits_text_pct`, `credits_inset_px`), the strip under a picture (`strip_pct`), the frame round a picture
-(`picture_inset_px`), the padding of the count and the strip text (`text_pad_px`) and the ring of the chosen structure
-(`chosen_ring_px`), all pinned in `the_shipped_look_is_pinned`; the halves and doubles left in `sidebar_view.rs` are
-geometry (centring, both sides of a padding), not looks; the picture of an item is data (below). The layout is
-`sidebar_layout::layout`, a pure function of the window, the scale and the look
-(`the_column_lies_on_the_right_edge_above_the_minimap`, `the_parts_stand_top_to_bottom_money_power_tabs_items`,
-`the_column_is_laid_out_in_physical_pixels_at_any_scale`, `a_tiny_window_gets_no_item_rows_and_does_not_panic`).
+**Since WP11.17i the sidebar is the deck** (`hud.md`): a low block bottom right, no longer a column on the right edge. This
+file keeps what did not change: which items a tab shows, what an item says, what a click does, the pictures. Where the text
+below still says "column", "two per row" or "top right", read the deck of `hud.md`: three rail plates (Repair, Sell, Loop) on
+the left, four tabs over a grid of 8 columns and 2 rows of tiles on the right; the credits and the power bar are the
+resources plate top right; the minimap is a block bottom left with its own toggle. All sizes are `assets/config/hud.ron`
+(`sf_data::hud_look`) and `hud_layout::layout`; `sidebar.ron` keeps the words, the text sizes and the colours.
 
 ## The loop button (WP6.10)
 
@@ -79,7 +54,7 @@ still fit in the default window, `the_parts_stand_top_to_bottom_money_power_tabs
 tabs and items it unlocked disappear from the first tick (`Situation::read`). In a world without repair rules the buttons are drawn dim and do
 nothing. Tests: `sidebar_view/tests.rs` (clicks, lit button, dim buttons), `sidebar_layout/tests.rs` (the row and the hit test).
 
-## The edge band (progress item 22, decided)
+## The edge band (progress item 22, decided; WP11.17i: every block keeps out of it, `hud.md`)
 
 The window edge scrolls the camera in a band of `edge_margin` physical pixels (`input.ron`, 4), and the cursor shows
 the scroll arrow there (`cursor.md`, row 1: the band wins over everything). Two decisions:

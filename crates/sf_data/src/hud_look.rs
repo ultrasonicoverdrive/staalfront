@@ -241,7 +241,9 @@ impl Metrics {
             return Err(format!("{which}.deck: the tabs are narrower than 24 px"));
         }
         if r.power_width_px + 3 * r.pad_px > r.width_px {
-            return Err(format!("{which}.resources: the power bar leaves no room for the credits"));
+            return Err(format!(
+                "{which}.resources: the power bar leaves no room for the credits"
+            ));
         }
         Ok(())
     }

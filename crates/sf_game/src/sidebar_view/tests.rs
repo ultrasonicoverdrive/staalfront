@@ -1193,3 +1193,38 @@ fn the_tab_and_mode_labels_fit_upper_case_in_the_compact_face() {
         }
     }
 }
+
+/// WP11.17i: the progress bar lies under the picture's well, never over it, so it cannot cover the
+/// role glyph in the picture's lower left corner; the strip is between the two.
+#[test]
+fn the_progress_bar_never_covers_the_picture() {
+    let f = fixture();
+    for size in [(1280, 720), (1920, 1080), (2560, 1440)] {
+        for scale in [0.75f32, 1.0, 1.5, 2.0] {
+            let l = sidebar_layout::layout(
+                Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32),
+                scale,
+                &f.look,
+                4.0,
+                true,
+            );
+            for n in 0..l.visible_slots() {
+                let tile = l.slot(n);
+                let (well, strip, bar) = (
+                    picture_rect(&l, tile),
+                    strip_rect(&l, tile),
+                    bar_rect(&l, tile),
+                );
+                assert!(
+                    bar.y >= well.bottom(),
+                    "{size:?} x{scale}: bar {bar:?} over well {well:?}"
+                );
+                assert!(
+                    strip.y >= well.bottom() && strip.bottom() <= bar.y + 0.5,
+                    "{size:?} x{scale}"
+                );
+                assert_eq!(bar.bottom(), tile.bottom());
+            }
+        }
+    }
+}

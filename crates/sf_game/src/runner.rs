@@ -1924,7 +1924,10 @@ impl Runner {
                     // In the middle of the part of the window the deck leaves free (WP11.17i).
                     self.hud.centre_camera(
                         &mut self.camera,
-                        DVec2::new(f64::from(x * METRES_PER_CELL), f64::from(y * METRES_PER_CELL)),
+                        DVec2::new(
+                            f64::from(x * METRES_PER_CELL),
+                            f64::from(y * METRES_PER_CELL),
+                        ),
                     );
                 }
             }
