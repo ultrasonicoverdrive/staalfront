@@ -90,10 +90,6 @@ pub fn load_glb_file_cached(
     path: &Path,
     axes: &AxisConvention,
 ) -> Result<Arc<LoadedModel>, GlbError> {
-    if std::env::var_os("SF_NO_MODEL_CACHE").is_some() {
-        // TEMPORARY, for the before/after measurement only; removed before the PR is final.
-        return load_glb_file_tracking(path, axes, &mut Vec::new()).map(Arc::new);
-    }
     get_or_decode(path, axes, |reads| {
         load_glb_file_tracking(path, axes, reads)
     })
