@@ -206,13 +206,10 @@ fn the_cost_of_the_selection_panel_per_frame() {
     let kind = |id: &str| Kind(defs.kind_of(id).unwrap());
     let r = run(0);
     let mut world = world(&defs, 0);
-    let mut views = world
-        .snapshot()
-        .iter()
-        .copied()
-        .collect::<Vec<_>>()
-        .into_iter();
-    let barracks = views.find(|v| v.kind == kind("barracks")).unwrap().id;
+    let barracks = {
+        let mut views = world.snapshot().iter();
+        views.find(|v| v.kind == kind("barracks")).unwrap().id
+    };
     for _ in 0..5 {
         let command = Command::QueueUnit {
             factory: barracks,
