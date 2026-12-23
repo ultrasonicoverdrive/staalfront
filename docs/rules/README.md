@@ -71,6 +71,7 @@ Phases 0 and 1 contain no gameplay; game rules start in phase 2 (PLAN.md §3).
 | [`gear_data.md`](gear_data.md) | Gear data in a glb: what a model must say for its running gear to move. | WP11.11o |
 | [`dust.md`](dust.md) | Dust behind moving vehicles, presentation only. | WP11.11p |
 | [`structures_v6.md`](structures_v6.md) | The v6 player structures: the state harness, presentation only. | WP11.12l-0 |
+| [`infantry_v6.md`](infantry_v6.md) | The painted rifleman of art set v6, both factions: the data file and what it refuses, the loft, levels, limb widths, the `muzzle` node, team colour, readability, what is not there yet. Presentation only. | WP11.13a |
 
 The content pipelines (generators and asset tools, not game rules) are documented in
 [`docs/pipeline/`](../pipeline/): [`blender_kit.md`](../pipeline/blender_kit.md),

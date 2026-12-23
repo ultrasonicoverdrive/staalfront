@@ -114,7 +114,7 @@ fn the_vehicle_list_is_the_sixteen_vehicles_and_vessels() {
     let mut on_disk: Vec<String> = std::fs::read_dir(assets().join("set_v6"))
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|n| !is_prop_or_structure(n))
+        .filter(|n| !is_no_vehicle(n))
         .collect();
     on_disk.sort();
     let want: Vec<String> = VEHICLE_STEMS.iter().map(|s| format!("{s}.glb")).collect();
@@ -483,7 +483,7 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
         .models
         .iter()
         .map(|m| m.file.as_str())
-        .filter(|f| !is_prop_or_structure(f))
+        .filter(|f| !is_no_vehicle(f))
         .collect();
     let want: Vec<String> = VEHICLE_STEMS.iter().map(|s| format!("{s}.glb")).collect();
     assert_eq!(listed, want.iter().map(String::as_str).collect::<Vec<_>>());
@@ -492,7 +492,8 @@ fn the_pack_set_v6_lists_exactly_the_folder_and_loads() {
     // and the barracks (WP11.12l-3).
     // and the refinery (WP11.12l-4).
     // and the power plant, radar and ore silo (WP11.12l-5).
-    assert_eq!(pack.set.models().len(), 16 + 40 + 5 + 5 + 5 + 5 + 15);
+    // and the rifleman of both factions (WP11.13a).
+    assert_eq!(pack.set.models().len(), 16 + 40 + 5 + 5 + 5 + 5 + 15 + 2);
 }
 
 #[test]
@@ -508,7 +509,15 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     }
     // (and the Meridian construction center of WP11.12l-2, the 17th name, the vehicle factory and barracks of
     // WP11.12l-3)
-    assert_eq!(defs.matches("set_v6/").count(), 23);
+    // and the rifleman of both factions (WP11.13a).
+    assert_eq!(defs.matches("set_v6/").count(), 25);
+    for f in ["meridian", "veyran"] {
+        assert!(
+            defs.contains(&format!("Glb(\"set_v6/{f}_rifleman.glb\")")),
+            "{f}"
+        );
+        assert!(!defs.contains(&format!("set_v3/{f}_rifleman.glb")), "{f}");
+    }
     for s in ["power_plant", "radar", "ore_silo"] {
         assert!(
             defs.contains(&format!("Glb(\"set_v6/meridian_{s}.glb\")")),
@@ -524,10 +533,13 @@ fn the_vehicle_roles_name_the_set_v6_files() {
     assert!(defs.contains("set_v5/veyran_barracks.glb"));
 }
 
-/// The map props and the v6 structures share the folder with the vehicles.
-fn is_prop_or_structure(name: &str) -> bool {
+/// The map props, the v6 structures and the infantry (WP11.13a, tests/fast/infantry.rs) share the folder with the
+/// vehicles.
+fn is_no_vehicle(name: &str) -> bool {
     [
         "neutral_prop_",
+        "meridian_rifleman",
+        "veyran_rifleman",
         "meridian_construction_center",
         "meridian_vehicle_factory",
         "meridian_barracks",

@@ -113,6 +113,9 @@ fn no_committed_model_has_a_top_down_mask_finding() {
         "meridian_ore_silo_scaffolding",
         "meridian_ore_silo_damaged",
         "meridian_ore_silo_heavily_damaged",
+        // The rifleman of both factions (WP11.13a).
+        "meridian_rifleman",
+        "veyran_rifleman",
     ] {
         want.push(format!("set_v6/{stem}.glb"));
     }

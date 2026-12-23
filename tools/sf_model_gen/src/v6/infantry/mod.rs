@@ -1,0 +1,435 @@
+//! Set v6, category `infantry` (WP11.13a, `docs/rules/infantry_v6.md`): the painted rifleman of both factions in one
+//! ready stance, three levels of detail, with a `muzzle` anchor at the barrel tip. No skeleton and no clips yet; the
+//! joints of the stance are named in the data so the skinning package can reuse them.
+//!
+//! Everything is a [`loft`]: a closed skin over rings along a part, so a limb is one bent tube with mitred joints and
+//! not a string of sausages. All shapes and colours are in `assets/design/infantry_v6.ron` ([`config`]).
+
+pub mod config;
+
+use crate::kit::{Lod, Mat, Material, Mesh, Model, Node, ONE, P, PLAIN, cos64, sin64};
+use crate::paint::charts::{FlatLevel, rasterise};
+use crate::paint::noise::ramp;
+use crate::paint::{self, out};
+use crate::v6::props::geo::tri;
+use crate::v6::props::paint::{AoScenes, Baked, bake};
+use config::NODES;
+pub use config::Part;
+pub use config::{Config, Figure};
+
+type V = [f64; 3];
+
+fn dot(a: V, b: V) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: V, b: V) -> V {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// The unit vector, or zero for a zero vector.
+fn unit(a: V) -> V {
+    let l = dot(a, a).sqrt();
+    if l < 1e-9 { [0.0; 3] } else { a.map(|c| c / l) }
+}
+
+fn between(a: P, b: P) -> V {
+    [0, 1, 2].map(|k| f64::from(b[k] - a[k]))
+}
+
+/// The path of a part at a level: the kept rings, their centres and the direction of the path at each (halfway between
+/// its two neighbours at a bend).
+pub(crate) struct Path<'a> {
+    kept: Vec<&'a config::Ring>,
+    centre: Vec<P>,
+    /// The unit direction into and out of each ring (the same at an end).
+    legs: Vec<(V, V)>,
+    along: Vec<V>,
+    /// The unit direction the first half size of each ring is measured along: `up` made square to the path there.
+    first: Vec<V>,
+}
+
+/// The least part of `up` that must be square to the path: a guard against a division by nearly nothing, not tuning
+/// (with less, the ring has no direction to measure its first half size along).
+const UP_SQUARE: f64 = 0.01;
+
+/// The most the frame of a ring (its [`Path::first`]) may turn from one kept ring to the next, as a cosine (45
+/// degrees), once the turn of the path itself is taken off. With more, `up` passes through the direction of the path
+/// between the two rings and the skin crosses itself: the pack straps of the first files turned 160 degrees on the
+/// shoulder. The largest turn in the shipped file is 22 degrees. A guard like [`UP_SQUARE`].
+const FRAME_TURN_COS: f64 = 0.707;
+
+/// The farthest a ring's centre may be from the origin, in mm, per axis (the limit of a joint, `config`).
+pub(crate) const REACH_MM: i32 = 2000;
+
+/// `v` carried along the bend from the direction `a` to the direction `b` (unit vectors, not opposite): the least
+/// rotation that takes `a` to `b`.
+fn carried(v: V, a: V, b: V) -> V {
+    let w = cross(a, b);
+    let wv = cross(w, v);
+    let wwv = cross(w, wv);
+    let k = 1.0 / (1.0 + dot(a, b));
+    [0, 1, 2].map(|q| v[q] + wv[q] + wwv[q] * k)
+}
+
+/// The least cosine of half a bend: a path that turns back sharper than this (151 degrees) is refused, since a mitre
+/// there would be four times as long as the tube is wide. A guard like [`UP_SQUARE`].
+const HALF_BEND_COS: f64 = 0.25;
+
+/// The path of `part` at `level`.
+///
+/// # Errors
+/// Two kept rings on one centre, a path that folds back on itself, or `up` along the path: naming the field.
+pub(crate) fn path<'a>(c: &Config, part: &'a Part, level: u8) -> Result<Path<'a>, String> {
+    let kept: Vec<(usize, &config::Ring)> = part
+        .rings
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.lod >= level)
+        .collect();
+    let mut centre: Vec<P> = Vec::new();
+    for (at, r) in &kept {
+        let j = c.joints[&r.j];
+        // The offset alone first: a huge one must not overflow the sum.
+        let far = |v: i32| !(-REACH_MM..=REACH_MM).contains(&v);
+        if r.d.iter().any(|v| far(*v)) || (0..3).any(|k| far(j[k] + r.d[k])) {
+            return Err(format!(
+                "rings[{at}].d: {:?} puts the ring over 2 m from the origin",
+                r.d
+            ));
+        }
+        centre.push([0, 1, 2].map(|k| j[k] + r.d[k]));
+    }
+    let last = kept.len() - 1;
+    for i in 1..=last {
+        if centre[i] == centre[i - 1] {
+            return Err(format!(
+                "rings[{}].d: on the centre of rings[{}] at level {level}",
+                kept[i].0,
+                kept[i - 1].0
+            ));
+        }
+    }
+    let up = unit(part.up.map(f64::from));
+    let mut legs = Vec::new();
+    let mut along: Vec<V> = Vec::new();
+    let mut first: Vec<V> = Vec::new();
+    for i in 0..=last {
+        let before = unit(between(centre[i.saturating_sub(1)], centre[i]));
+        let after = unit(between(centre[i], centre[(i + 1).min(last)]));
+        let (before, after) = if i == 0 {
+            (after, after)
+        } else if i == last {
+            (before, before)
+        } else {
+            (before, after)
+        };
+        // An end ring is square to its one segment.
+        let sum: V = if i == 0 || i == last {
+            after
+        } else {
+            [0, 1, 2].map(|k| before[k] + after[k])
+        };
+        if (i != 0 && i != last) && dot(sum, sum).sqrt() < 2.0 * HALF_BEND_COS {
+            return Err(format!(
+                "rings[{}].d: the path folds back at level {level}",
+                kept[i].0
+            ));
+        }
+        let d = unit(sum);
+        let square: V = [0, 1, 2].map(|k| up[k] - d[k] * dot(up, d));
+        if dot(square, square).sqrt() < UP_SQUARE {
+            return Err(format!(
+                "up: {:?} lies along the path at rings[{}], level {level}",
+                part.up, kept[i].0
+            ));
+        }
+        let u = unit(square);
+        if i > 0 {
+            let turn = dot(carried(first[i - 1], along[i - 1], d), u);
+            if turn < FRAME_TURN_COS {
+                return Err(format!(
+                    "up: the ring frame turns {:.0} degrees between rings[{}] and rings[{}] at level {level}, at most 45",
+                    turn.clamp(-1.0, 1.0).acos().to_degrees(),
+                    kept[i - 1].0,
+                    kept[i].0
+                ));
+            }
+        }
+        legs.push((before, after));
+        along.push(d);
+        first.push(u);
+    }
+    Ok(Path {
+        kept: kept.into_iter().map(|(_, r)| r).collect(),
+        centre,
+        legs,
+        along,
+        first,
+    })
+}
+
+/// The corners of the kept rings of a part at a level, ring by ring.
+///
+/// A ring of four corners is the rectangle of its two half sizes, the flats at that distance from the centre whatever
+/// `boxy` says and without `grow`: its corners stand on the diagonals, so as a circle of four it would be drawn at 0.71
+/// of the size the data claims. At a bend such a ring is also stretched along the bend, so the tube keeps its width
+/// measured square to both of its segments (a mitre without it is thinner by the cosine of half the bend). Rings of
+/// more corners are not stretched.
+fn corners(c: &Config, part: &Part, path: &Path<'_>, n: u32, level: usize) -> Vec<Vec<P>> {
+    let grow = if part.boxy >= 1000 || n == 4 {
+        1000
+    } else {
+        [c.grow.0, c.grow.1, c.grow.2][level]
+    };
+    let boxy = if n == 4 { 1000 } else { part.boxy };
+    // Four corners stand at the diagonals, so a box is square to its `up`.
+    let turn = if n == 4 { 8 } else { 0 };
+    (0..path.kept.len())
+        .map(|i| {
+            let d = path.along[i];
+            let u = path.first[i];
+            let w = cross(d, u);
+            // The mitre: along `bend` (in the ring's plane) the ring is longer by 1 / cos of half the bend.
+            let (before, after) = path.legs[i];
+            let bend = unit([0, 1, 2].map(|k| after[k] - before[k]));
+            let stretch = if n == 4 {
+                1.0 / dot(before, d).max(HALF_BEND_COS) - 1.0
+            } else {
+                0.0
+            };
+            (0..n)
+                .map(|k| {
+                    let a = (k * 64 / n) as i32 + turn;
+                    let (cs, sn) = (
+                        f64::from(cos64(a)) / f64::from(ONE),
+                        f64::from(sin64(a)) / f64::from(ONE),
+                    );
+                    // From the circle to the square round it.
+                    let square = 1.0 / cs.abs().max(sn.abs());
+                    let f = 1.0 + (square - 1.0) * f64::from(boxy) / 1000.0;
+                    let g = f * f64::from(grow) / 1000.0;
+                    let (ra, rb) = (
+                        f64::from(path.kept[i].r.0) * cs * g,
+                        f64::from(path.kept[i].r.1) * sn * g,
+                    );
+                    let o: V = [0, 1, 2].map(|q| ra * u[q] + rb * w[q]);
+                    let m = stretch * dot(o, bend);
+                    [0, 1, 2].map(|q| path.centre[i][q] + (o[q] + m * bend[q]).round() as i32)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The corners of the kept rings of a part at a level as [`loft`] joins them, ring by ring; empty when the level
+/// leaves the part out.
+pub fn ring_corners(c: &Config, part: &Part, lod: Lod) -> Vec<Vec<P>> {
+    let level = usize::from(lod.0);
+    let n = [part.sides.0, part.sides.1, part.sides.2][level];
+    if n == 0 {
+        return Vec::new();
+    }
+    let path = path(c, part, lod.0).expect("checked when the file loads");
+    corners(c, part, &path, n, level)
+}
+
+/// The skin of a part at a level: the kept rings, each square to the path (halfway between its two neighbours at a
+/// bend), joined by quads, closed by fans. A fan has the material of the end ring of the part in the file.
+pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
+    let mut m = Mesh::new();
+    let level = usize::from(lod.0);
+    let n = [part.sides.0, part.sides.1, part.sides.2][level];
+    if n == 0 {
+        return m;
+    }
+    let path = path(c, part, lod.0).expect("checked when the file loads");
+    let rings = corners(c, part, &path, n, level);
+    let Path {
+        kept,
+        centre,
+        along,
+        ..
+    } = path;
+    let last = kept.len() - 1;
+    let named = |name: &str| -> Mat {
+        let at = c.materials.iter().position(|(n, _)| n == name);
+        Mat(at.expect("checked") as u8)
+    };
+    let mat = |i: usize| named(&kept[i].mat);
+    // An end cap has the material of the end ring of the part in the file, whichever level is drawn: where a level
+    // drops the end ring, the cap of the first ring it keeps is still the end of the part (the shoulder of an arm is
+    // cloth, also where the first ring kept is the team patch).
+    let ends = [
+        named(&part.rings[0].mat),
+        named(&part.rings[part.rings.len() - 1].mat),
+    ];
+    let mut add = |a: P, b: P, d: P, mat: Mat, out: V| {
+        tri(&mut m, a, b, d, mat, PLAIN, out.map(|x| x.round() as i64));
+    };
+    for i in 0..last {
+        for k in 0..n as usize {
+            let k1 = (k + 1) % n as usize;
+            let (a, b, d, e) = (rings[i][k], rings[i][k1], rings[i + 1][k1], rings[i + 1][k]);
+            // Outside is away from the path, measured at the middle of the quad.
+            let out: V = [0, 1, 2].map(|q| {
+                f64::from(a[q] + b[q] + d[q] + e[q]) * 2.0
+                    - f64::from(centre[i][q] + centre[i + 1][q]) * 4.0
+            });
+            // The two triangles of a quad are wound as one: a quad that is not flat (a mitre stretched at a sharp
+            // bend) may have one triangle that by itself looks the other way, and would be turned inside out.
+            let (n1, n2) = (
+                cross(between(a, b), between(a, d)),
+                cross(between(a, d), between(a, e)),
+            );
+            let side = if dot([0, 1, 2].map(|q| n1[q] + n2[q]), out) < 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            add(a, b, d, mat(i), n1.map(|x| x * side));
+            add(a, d, e, mat(i), n2.map(|x| x * side));
+        }
+    }
+    let caps = if level == 0 { part.caps } else { part.far_caps };
+    for (i, closed, sign, end) in [
+        (0, caps.0, -1000.0, ends[0]),
+        (last, caps.1, 1000.0, ends[1]),
+    ] {
+        if closed {
+            let r = &rings[i];
+            for k in 1..r.len() - 1 {
+                add(r[0], r[k], r[k + 1], end, along[i].map(|x| x * sign));
+            }
+        }
+    }
+    if part.smooth { m.lathed() } else { m }
+}
+
+/// The unpainted model of a figure.
+pub fn model(c: &Config, f: &Figure) -> Model {
+    let materials = c
+        .materials
+        .iter()
+        .map(|(n, _)| Material {
+            name: n.clone(),
+            srgb: f.palette[n],
+        })
+        .collect();
+    Model::new(&f.stem, materials, |lod| {
+        NODES
+            .iter()
+            .map(|node| {
+                let mut m = Mesh::new();
+                for p in c.parts.iter().filter(|p| p.node == *node) {
+                    if p.only.as_ref().is_none_or(|k| *k == f.kit) {
+                        m.add(loft(c, p, lod));
+                    }
+                }
+                Node::part(node, [0, 0, 0], m)
+            })
+            .chain([Node::empty("muzzle", c.muzzle_at())])
+            .collect()
+    })
+}
+
+/// Every figure, sorted by stem.
+pub fn all(c: &Config) -> Vec<Model> {
+    let mut out: Vec<Model> = c.figures.iter().map(|f| model(c, f)).collect();
+    out.sort_by(|a, b| a.stem.cmp(&b.stem));
+    out
+}
+
+/// Carry the team mask (alpha) of the painted texels `steps` texels out into the empty ones. At the start zoom a figure
+/// is read from a small mip of its image: with an opaque gutter the patches of a few texels would lose their colour.
+pub fn spread_mask(rgba: &mut [u8], covered: &[bool], side: usize, steps: u32) {
+    let mut reached = covered.to_vec();
+    for _ in 0..steps {
+        let before = reached.clone();
+        for i in 0..reached.len() {
+            if before[i] {
+                continue;
+            }
+            let (x, y) = (i % side, i / side);
+            let from = [
+                (x > 0).then(|| i - 1),
+                (x + 1 < side).then(|| i + 1),
+                (y > 0).then(|| i.wrapping_sub(side)),
+                (y + 1 < side).then(|| i + side),
+            ];
+            if let Some(j) = from.into_iter().flatten().find(|&j| before[j]) {
+                rgba[i * 4 + 3] = rgba[j * 4 + 3];
+                reached[i] = true;
+            }
+        }
+    }
+}
+
+/// Paint a figure into a GLB. Unlike a prop, every level casts its ambient occlusion against its own geometry: a coarse
+/// limb lies partly inside the fine one and would come out black.
+pub fn paint(c: &Config, model: &Model) -> Vec<u8> {
+    let cfg = c.paint_cfg();
+    let mut pc = paint::Config::shipped();
+    pc.side = c.paint.side;
+    pc.gutter = cfg.sides.gutter;
+    pc.hidden_patch = cfg.sides.hidden_patch;
+    pc.dilate_steps = cfg.sides.dilate_steps;
+    pc.hidden_colour = cfg.sides.hidden_colour;
+    pc.hide_inner_node = String::new();
+    pc.hide_inner_z_mm = 0;
+    let levels: Vec<FlatLevel> = model.lods.iter().map(FlatLevel::new).collect();
+    let ao = AoScenes {
+        scenes: levels
+            .iter()
+            .map(|l| l.tris.iter().map(|t| t.v).collect())
+            .collect(),
+        group: levels
+            .iter()
+            .enumerate()
+            .map(|(i, l)| vec![i; l.tris.len()])
+            .collect(),
+    };
+    let low = c.paint.low;
+    let shade = |_: usize, _: usize, p: P| {
+        low.ground + (1000 - low.ground) * ramp(p[1], 0, low.to_mm) / 1000
+    };
+    let Baked {
+        atlas,
+        mut rgba,
+        levels,
+    } = bake(
+        &model.materials,
+        levels,
+        &cfg,
+        &pc,
+        0,
+        Some(&shade),
+        Some(ao),
+    );
+    let covered: Vec<bool> = rasterise(&levels, &atlas)
+        .iter()
+        .map(Option::is_some)
+        .collect();
+    spread_mask(&mut rgba, &covered, pc.side as usize, c.paint.mask_steps);
+    let png = out::png_bytes(pc.side, &rgba);
+    out::glb_bytes_crease(
+        &model.stem,
+        &levels,
+        &atlas,
+        &png,
+        cfg.crease_cos_permille as f32 / 1000.0,
+    )
+}
+
+/// The files of this category: `(file name, GLB bytes)`, sorted by name.
+pub fn files() -> Vec<(String, Vec<u8>)> {
+    let c = Config::shipped();
+    all(&c)
+        .iter()
+        .map(|m| (format!("{}.glb", m.stem), paint(&c, m)))
+        .collect()
+}
