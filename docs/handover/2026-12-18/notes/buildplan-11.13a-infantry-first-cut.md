@@ -1,6 +1,6 @@
 # Build plan: infantry, first cut (WP11.13a)
 
-Read-only against `origin/main` at d45c2825. Nothing was compiled or run; all numbers below are read from files or are proposals.
+Read-only, written on 22/23-12-2026 and corrected after review against `origin/main` at b82cecaf; line numbers are of that time and may be a few lines off. Nothing was compiled or run; all numbers below are read from files or are proposals.
 
 ## 1. Programme plan against `origin/main`
 
@@ -29,7 +29,7 @@ Read-only against `origin/main` at d45c2825. Nothing was compiled or run; all nu
 - Readability reads every `Glb(` of `unit_defs.ron` on its own (`crates/sf_render/tests/terrain_readability.rs:82`). Limits: 12 (`:39`) and 10.5 in the ring (`:1354`).
 - HUD pictures are pinned by an input hash (`assets/ui/pictures/pictures.ron:41-42`), with the top 58 % shown for infantry (`recipe.ron:40`).
 
-**Shapes** (metres, heroic proportions, about 6.5 heads; nothing thinner than 0.10 m, which is 2 px)
+**Shapes** (metres, heroic proportions, about 6.5 heads). No limb and no helmet is thinner than 0.10 m, which is 2 px. The rifle, belt, straps and brim are thinner on purpose: they are read as a line or by their colour.
 
 | Part | Size |
 |---|---|
@@ -54,16 +54,16 @@ Read-only against `origin/main` at d45c2825. Nothing was compiled or run; all nu
 - Image side 256.
 - Meridian is olive-sand cloth with sand webbing. Veyran is slate cloth with char webbing.
 - Team, with `team_paint` on (muted, worn): a helmet band 0.05 high, both shoulder patches 0.10 x 0.10, and the pack flap. Aim for 7-12 % seen from above.
-- Keep the mean body lightness away from grass and cracked earth. Set v3 Meridian had only 12.61 there (`terrain_readability.rs:2466`).
+- Keep the mean body lightness away from grass and cracked earth. Set v3 Meridian had only 12.61 there (`terrain_readability.rs:2579`).
 
 **Steps**
 
 | # | Step | Hours |
 |---|---|---|
 | 1 | `assets/design/infantry_v6.ron` (joint points of the one stance in mm, radii, kit boxes, per-level detail, palette) plus `v6/infantry/config.rs` with range checks. Use named joints (`hip_l`, `knee_l`, ...) so the skinning package can reuse them. | 2 |
-| 2 | Body recipe: tubes between joints, a torso `skin` over 4 rings, helmet, boots, kit, rifle; three levels; `muzzle` in every level. **Look 1:** render the three levels with the existing `concept_views` GPU test (`SF_GLB`) before painting, and compare against `riflemen_day.jpg`. | 5 |
+| 2 | Body recipe: tubes between joints, a torso `skin` over 4 rings, helmet, boots, kit, rifle; three levels; `muzzle` in every level. **Look 1,** before painting. The `concept_views` GPU test draws level 0 only, so it serves for the shape close up (first command below). Judge LOD1, the level the player sees, in the game at zoom 0.30 with `--match --shots` (last command below), after a trial wiring of `unit_defs.ron`. | 5 |
 | 3 | Paint file, team panels, `files()` and the set v6 pack rows in `models.ron`. **Look 2:** a sheet of both factions. | 3 |
-| 4 | Wire `unit_defs.ron:260-261`. Update `crates/sf_data/tests/units.rs:724,728,835`, the generator pins, the cracked-earth test, and regenerate the two HUD pictures. | 2 |
+| 4 | Wire `unit_defs.ron:260-261`. Update `crates/sf_data/tests/units.rs:724,728,835`, `crates/sf_game/src/roster.rs:1790-1793` (the test copies the Veyran file by its set v3 path), `tools/sf_asset_check/tests/source_assets.rs`, `tools/sf_model_gen/tests/fast/main.rs` (the new module), `scripts/test-tiers.tsv`, `assets/LICENSES.md` and the cracked-earth test. Pin the two new files by length and hash in a table of their own in `tests/fast/infantry.rs`. Regenerate the two HUD pictures. | 2 |
 | 5 | Readability: run the test, tune the cloth colours in RON only. | 1.5 |
 | 6 | Pictures and **Look 3** in the game; `docs/rules/infantry_v6.md`; correct `effects.ron:45-46` and `likeness.md:17`. | 2.5 |
 
@@ -78,30 +78,32 @@ Read-only against `origin/main` at d45c2825. Nothing was compiled or run; all nu
 - `the_figure_stands_on_the_ground_inside_its_cell`
 - `a_bad_infantry_file_is_refused_with_the_field_named`
 - `the_engine_loads_both_and_the_checker_passes_them`
+- `both_files_are_pinned_and_what_a_fresh_run_writes`
 - In `sf_game` (pattern of `fx.rs:1819`): `a_rifleman_flash_starts_at_the_barrel`.
 
 **What may move**
-- The generator pins (`tools/sf_model_gen/tests/pins/generator.rs:581,612`).
 - The rifleman rows of `units.rs`.
 - The 12.3 floor of `the_rifleman_has_room_on_cracked_earth`, re-measured and not lowered below 12.
 - Six rifleman pictures and their hashes.
 - Game goldens that contain riflemen.
 
 **What may not move**
-- `size: 0.4`, the footprint, the simulation, the 12 and 10.5 limits, the other 12 infantry roles, the set v3 files.
+- `size: 0.4`, the footprint, the simulation, the 12 and 10.5 limits, the other 10 infantry roles, the set v3 files, the generator pins of set v5 (`tools/sf_model_gen/tests/pins/generator.rs`; it covers set v5 only).
 
-**Mutations** (each must turn exactly one named test red)
-- `muzzle` at the origin.
-- No rifle at LOD2.
-- Team material painted as cloth.
-- Forearm radius 0.03.
-- Both factions given the same helmet.
+**Mutations.** Each must turn the named test red; the pin test goes red with every one of them.
+- `muzzle` at the origin: `the_muzzle_is_at_the_barrel_tip_at_every_level`.
+- No rifle at LOD2: `the_rifle_is_kept_at_level_two`.
+- Team material painted as cloth: `the_team_mask_shows_from_above`.
+- Forearm radius 0.03: `no_limb_is_thinner_than_two_pixels_at_play_distance`.
+- Both factions given the same helmet: `the_two_helmets_differ_from_above`.
 
-**Commands**
+**Commands** (`<dir>` is a folder outside the repo)
 ```
+SF_SAVE_SHOTS=<dir> SF_GLB=set_v6/meridian_rifleman.glb,set_v6/veyran_rifleman.glb \
+  python -I scripts/cargo_slot.py b test -p sf_render --test gpu -- concept_views:: --ignored
 python -I scripts/cargo_slot.py b test -p sf_model_gen --test fast infantry
 python -I scripts/cargo_slot.py b run -p sf_model_gen -- --set v6 --only infantry
-python -I scripts/cargo_slot.py b test -p sf_model_gen --test pins generator
+python -I scripts/cargo_slot.py b test -p sf_asset_check --test source_assets
 python -I scripts/cargo_slot.py b test -p sf_render --test terrain_readability
 python -I scripts/cargo_slot.py b test -p sf_data --test units
 python -I scripts/cargo_slot.py b run -p sf_icon_gen -- --pictures
@@ -129,15 +131,18 @@ At each Look the builder writes down what reads at 35 px: helmet, shoulders, pac
 - The px-per-metre figure at window sizes other than the one behind `models.ron:607`.
 - No infantry concept sheet exists in the repo to hold a look gate against.
 
-**Branch `wp/11.7f-1-rifleman-role`.** Leave it untouched. Its three ideas come back in the "roles in game" package: the general stride mapping, the role wiring in `anim_book.rs` and `roster.rs`, and the rifle in LOD2 (already done here by geometry). Close the branch only then.
+**Branch `wp/11.7f-1-rifleman-role`.** Leave it untouched. Its three ideas come back in the "roles in game" package: the general stride mapping, the role wiring in `anim_book.rs` and `roster.rs`, and the rifle in LOD2 (already done here by geometry). It may be touched once 11.13a is in `main`; close it only after that package.
 
 ## 3. Order after it
 
+The letters below replace those of `infantry-11.13-plan.md`: its a (clip tool) is now part of c, its b and c (body, soldier kit) are a here, and its g (gear, all roles) is b here.
+
 | Package | Hours | Adds in the picture |
 |---|---|---|
-| 11.13b kit and all 13 roles, static (launcher, satchel, medic bag, scope; glyph pictures) | 10 | Every soldier matches; roles tell apart |
+| 11.13b kit and all 11 roles, static (launcher, satchel, medic bag, scope; glyph pictures) | 10 | Every soldier matches; roles tell apart |
 | 11.13c skeleton and skin export, reusing the joint names, plus the clip tool (idle, walk, fire, die on the new rig) | 14 | Men walk and fire instead of sliding |
 | 11.13d cross-fade, dual-quaternion rows, transition table | 12 | No pops between clips |
 | 11.13e clip library (crouch, prone, reload, throw), upper-body mixes baked offline | 12 | Varied motion |
-| 11.13f roles in game: stride mapping, muzzle on the weapon bone, `Posture` in the simulation, prone as a rule | 10 | Prone and cover visible and real |
+| 11.13f roles in game: stride mapping, muzzle on the weapon bone | 10 | The roles move and fire with the new clips |
+| `Posture` in the simulation, prone as a rule: a package of its own, marked [xhigh], as `ideas-fyrox.md` says; hours after its own plan | - | Prone and cover visible and real |
 | 11.13h clip marks (footsteps, shell casings) | 4 | Dust and sound on the beat |
