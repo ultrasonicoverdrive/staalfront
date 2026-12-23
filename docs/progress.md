@@ -5702,5 +5702,10 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   and the mission text stand on a fade along the top; the scale follows the window's height. The build pictures have their own ground, light, shadow and badge, and live in a texture array with mips.
 * **Changed on purpose.** "A picture is drawn 1:1" is given up (`docs/rules/hud.md`, "The pictures", with the measured sharpness). The known rest of WP11.17i-2 is solved: at 1366 x 768 the price of
   the next unit stands with the picture beside it.
-* **Numbers.** @COST@
+* **Numbers.** Building the HUD on the processor, release, mean per frame (origin/main, then this branch): nothing selected 41 -> 45 us, a barracks with a queue selected 82 -> 71 us, the
+  sidebar alone 42 -> 50 us (430 -> 479 quads). The first version took 137 us: the widest digit was looked up for every digit, and a shaded text was laid out twice; both are gone, with the same pixels.
+  Still one draw call. The cost of the new shader on the graphics card is not measured. A picture in a tile at 1080p keeps 0.83 to 0.89 of the sharpness of an exact filter. The 47 masters are 2.8 MB
+  in the repository and about 10 MiB on the card with their mips.
+* **Time split.** Work from 13:07 to 14:15 and from 17:45 to 19:40; in the last stretch most of the clock went to builds and test runs (the software-adapter pictures take six minutes a time, a
+  release build of `sf_game` six).
 * **Not done.** Icons, commands and tooltips of the selection, keys on the tiles (packages 4, 5), smooth map (6), upright pictures (7), motion and the mission text that fades to its first row (8), glass (9).

@@ -167,6 +167,24 @@ impl DrawList {
         self.push(Texture::Picture, u32::from(layer), corners(rect), uv, tint);
     }
 
+    /// The quads from number `first` on once more, `dy` pixels lower, in `color`.
+    pub fn repeat(&mut self, first: usize, dy: f32, color: Color) {
+        for q in first..self.quad_count() {
+            let mut corners = [self.vertices[4 * q]; 4];
+            corners.copy_from_slice(&self.vertices[4 * q..4 * q + 4]);
+            let base = self.vertices.len() as u32;
+            for v in corners {
+                self.vertices.push(Vertex {
+                    pos: [v.pos[0], v.pos[1] + dy],
+                    color: color.to_array(),
+                    ..v
+                });
+            }
+            self.indices
+                .extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+
     fn push(&mut self, texture: Texture, index: u32, p: [(f32, f32); 4], uv: Uv, color: Color) {
         let base = self.vertices.len() as u32;
         let c = color.to_array();

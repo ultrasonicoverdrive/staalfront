@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
+use ab_glyph::{Font as _, FontRef, GlyphId, PxScale, ScaleFont as _};
 
 use crate::atlas::{Atlas, AtlasRect};
 
@@ -68,6 +68,8 @@ impl LineMetrics {
 pub struct Font {
     font: FontRef<'static>,
     face: Face,
+    /// The widest digit: the cell of every digit of the display face.
+    widest_digit: GlyphId,
 }
 
 impl Default for Font {
@@ -89,7 +91,16 @@ impl Font {
             Face::Display => DISPLAY_BYTES,
         };
         let font = FontRef::try_from_slice(bytes).expect("the embedded font is valid");
-        Self { font, face }
+        let width = |id: &GlyphId| font.h_advance_unscaled(*id);
+        let widest_digit = ('0'..='9')
+            .map(|d| font.glyph_id(d))
+            .max_by(|a, b| width(a).total_cmp(&width(b)))
+            .expect("ten digits");
+        Self {
+            font,
+            face,
+            widest_digit,
+        }
     }
 
     /// Which face this is.
@@ -122,12 +133,10 @@ impl Font {
     /// (WP11.17m-1): a figure that counts does not shift the text beside it.
     pub fn advance(&self, ch: char, px: f32) -> f32 {
         let s = self.font.as_scaled(self.scale(px));
-        if self.one_width(ch) {
-            return ('0'..='9')
-                .map(|d| s.h_advance(s.glyph_id(d)))
-                .fold(0.0, f32::max);
-        }
-        s.h_advance(s.glyph_id(ch))
+        s.h_advance(match self.one_width(ch) {
+            true => self.widest_digit,
+            false => s.glyph_id(ch),
+        })
     }
 
     /// Whether `ch` is set in a cell as wide as the widest digit.
@@ -148,9 +157,13 @@ impl Font {
             let mut prev = None;
             for ch in line.chars() {
                 let id = s.glyph_id(ch);
-                let (own, cell) = (s.h_advance(id), self.advance(ch, px));
+                let own = s.h_advance(id);
                 // No kerning beside a digit's cell: its width is what keeps the figures in place.
                 let digit = self.one_width(ch);
+                let cell = match digit {
+                    true => s.h_advance(self.widest_digit),
+                    false => own,
+                };
                 if let Some(p) = prev.filter(|_| !digit) {
                     x += s.kern(p, id);
                 }

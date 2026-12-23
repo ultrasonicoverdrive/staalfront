@@ -579,9 +579,15 @@ impl Ui {
         shade: Color,
         down: f32,
     ) {
-        let size = self.text_size(px);
-        self.glyphs_at(face, (at.0, at.1 + down), text, size, shade, 0.0);
-        self.text_face_at(face, at, text, px, color, 0.0);
+        if shade.3 == 0 {
+            return self.text_face_at(face, at, text, px, color, 0.0);
+        }
+        // Laid out once: the letters are the quads of their shadow again, `down` higher.
+        let (px, down) = (self.text_size(px), down.round());
+        let first = self.list.quad_count();
+        let size = self.glyphs_at(face, (at.0, at.1 + down), text, px, shade, 0.0);
+        self.list.repeat(first, -down, color);
+        self.note_text(at, size, text, px);
     }
 
     /// A panel of `size` (logical px) anchored in the window.
@@ -627,18 +633,25 @@ impl Ui {
         tracking: f32,
     ) {
         let px = self.text_size(px);
-        if !text.trim().is_empty() {
-            self.smallest_text = self.smallest_text.min(px);
-            let (w, h) = self.measure_face(face, text, px, tracking);
-            self.text_boxes.push(Rect::new(x, y, w, h));
-            if let Some(texts) = &mut self.texts {
-                texts.push(text.to_owned());
-            }
-        }
+        let size = self.measure_face(face, text, px, tracking);
+        self.note_text((x, y), size, text, px);
         self.glyphs_at(face, (x, y), text, px, color, tracking);
     }
 
-    /// The glyphs of `text` alone; `px` is a size of [`Ui::text_size`].
+    /// Remembers a drawn text for [`Ui::text_boxes`] and its kin. Blank text is not one.
+    fn note_text(&mut self, (x, y): (f32, f32), (w, h): (f32, f32), text: &str, px: f32) {
+        if text.trim().is_empty() {
+            return;
+        }
+        self.smallest_text = self.smallest_text.min(px);
+        self.text_boxes.push(Rect::new(x, y, w, h));
+        if let Some(texts) = &mut self.texts {
+            texts.push(text.to_owned());
+        }
+    }
+
+    /// The glyphs of `text` alone; `px` is a size of [`Ui::text_size`]. Returns the size of the block
+    /// (without the tracking).
     fn glyphs_at(
         &mut self,
         face: Face,
@@ -647,12 +660,12 @@ impl Ui {
         px: f32,
         color: Color,
         tracking: f32,
-    ) {
+    ) -> (f32, f32) {
         let font = match face {
             Face::Body => &self.font,
             Face::Display => &self.display,
         };
-        let (placed, _) = font.layout(text, px);
+        let (placed, size) = font.layout(text, px);
         for (i, p) in placed.into_iter().enumerate() {
             let p = crate::text::PlacedChar {
                 x: p.x + i as f32 * tracking,
@@ -676,6 +689,7 @@ impl Ui {
             ];
             self.list.quad(Texture::Atlas, rect, uv, color);
         }
+        size
     }
 
     /// Text at the default size, its box anchored in `parent`. Returns the
@@ -1479,5 +1493,33 @@ mod tests {
         assert_eq!(crate::atlas::WIDTH, 1024);
         assert_eq!((ui.atlas().width(), ui.atlas().height()), (1024, 128));
         assert_eq!(ui.atlas().pixels().len(), 512 * 1024);
+    }
+
+    /// A shaded text is its shadow and then the same letters on top: the quads of the two texts drawn one
+    /// after the other, but one text for [`Ui::text_boxes`]. Without a shade it is the plain text.
+    #[test]
+    fn a_shaded_text_is_the_shadow_and_the_letters_as_one_text() {
+        let (ink, shade) = (Color(240, 207, 134, 255), Color(0, 0, 0, 150));
+        let (face, words, at) = (Face::Display, "Cost: 1,184", (20.4, 30.6));
+        let draw = |f: &dyn Fn(&mut Ui)| {
+            let mut ui = Ui::new(UiConfig::default());
+            ui.begin_frame(UiInput::default(), (400, 200), 1.0);
+            f(&mut ui);
+            ui
+        };
+        let one = draw(&|ui| ui.text_shaded_at(face, at, words, 18.0, ink, shade, 2.0));
+        let two = draw(&|ui| {
+            ui.text_face_at(face, (at.0, at.1 + 2.0), words, 18.0, shade, 0.0);
+            ui.text_face_at(face, at, words, 18.0, ink, 0.0);
+        });
+        // Ten glyphs (the space has none), each twice.
+        assert_eq!(one.list.quad_count(), 20);
+        assert_eq!(one.list.vertices, two.list.vertices);
+        assert_eq!(one.list.indices, two.list.indices);
+        assert_eq!(one.text_boxes(), &two.text_boxes()[1..]);
+        let clear = draw(&|ui| {
+            ui.text_shaded_at(face, at, words, 18.0, ink, Color::TRANSPARENT, 2.0);
+        });
+        assert_eq!(clear.list.vertices[..], two.list.vertices[40..]);
     }
 }
