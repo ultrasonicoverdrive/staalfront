@@ -117,10 +117,10 @@ The ground's filter is a disc of 12 comparison taps, `softness` texels in radius
 | `low_dusk` | 0.56, 9 | 0.52, 1.5 | 0.549 / 0.581 |
 | `grey_day` | 0.50, 14 | 0.40, 2.5 | 0.714 / 0.771 |
 
-Cases under a limit in a structure's shadow (body + close share + stripe): `clear_day` 97 + 0 + 0 (`day` 73 + 4 + 11), `low_dusk` 20 + 2 + 1 (`dusk`
-24 + 2 + 0), `grey_day` 9 + 0 + 0 (`overcast` 11 + 0 + 1). How the numbers were chosen (`probe_the_shade`, `SF_SHADE_PROBE`):
+Cases under a limit in a structure's shadow (body + close share + stripe): `clear_day` 88 + 0 + 0 (`day` 73 + 4 + 11), `low_dusk` 23 + 2 + 1 (`dusk`
+27 + 2 + 0), `grey_day` 9 + 0 + 0 (`overcast` 13 + 0 + 1). How the numbers were chosen (`probe_the_shade`, `SF_SHADE_PROBE`):
 
-* **Day, ground 0.85** gives 158 + 96 + 0, so it stays at 0.78. In a picture at zoom 0.30 the two are hard to tell apart.
+* **Day, ground 0.85** gave 158 + 96 + 0 against 97 + 0 + 0 (with the first grade of `clear_day`), so it stays at 0.78. In a picture at zoom 0.30 the two are hard to tell apart.
 * **Dusk**: the plan's 0.60 and 0.70 gave 94 + 9 + 2. A lower strength on the units makes it worse (0.45 and 0.70: 149 + 8 + 1); it is the
   ground's strength that counts, because dark men on a dark ground are what misses. The price: the dusk's shade is no deeper than that of `day`,
   its mood comes from the length and the colour of the shadows.

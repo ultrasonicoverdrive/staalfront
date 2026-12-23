@@ -1054,7 +1054,7 @@ fn graded_readability_report() {
 /// WP11.18a: the HSV saturation of the graded grass in the looks of 2026, pinned. They take their mood from the light
 /// and not from grey, so the rule that a look mutes the grass to 85 % of the neutral one is for the older looks only.
 const GRASS_SATURATION: [(&str, f64); 3] = [
-    ("clear_day", 0.666),
+    ("clear_day", 0.614),
     ("low_dusk", 0.644),
     ("grey_day", 0.636),
 ];
@@ -1159,7 +1159,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // the same counts (day 9.01), so closing the ends is not the cause. Out of the shadow it keeps 12.52 or more.
     // Re-pinned in WP11.12h, only on `bridge_photo`, the brown photo bridge of the dev switch `--terrain-photo`: the
     // Meridian harvester (no other model changed) has an open bin now, so its bare brown floor and lining are seen:
-    // overcast 2 -> 4 (worst 11.62), dusk 18 -> 21 (11.65). No line of a ground the game draws by default moved.
+    // overcast 2 -> 4 (worst 11.62), dusk 18 -> 21 (11.65), `low_dusk` 17 -> 20 (11.40). No line of a ground the game draws by default moved.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
@@ -1201,16 +1201,17 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("dusk", "body mean on grass_photo", 3),
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
-        // WP11.18a: the ground keeps 0.22 of the sun and a unit 0.34. More bodies than in `day` (97 against 73), all of
+        // WP11.18a: the ground keeps 0.22 of the sun and a unit 0.34. More bodies than in `day` (88 against 73), all of
         // them drab men and hulls on dark ground; no close share and no stripe is under its limit any more (4 and 11).
-        ("clear_day", "body mean on bridge_photo", 40),
-        ("clear_day", "body mean on grass", 6),
-        ("clear_day", "body mean on grass_photo", 6),
-        ("clear_day", "body mean on ore0_tile", 28),
-        ("clear_day", "body mean on water", 17),
+        // The muted, earthy grass costs cases on grass (6 -> 20) and the contrast wins them back on the photo bridge.
+        ("clear_day", "body mean on bridge_photo", 11),
+        ("clear_day", "body mean on grass", 20),
+        ("clear_day", "body mean on grass_photo", 20),
+        ("clear_day", "body mean on ore0_tile", 25),
+        ("clear_day", "body mean on water", 12),
         // WP11.18a: units 0.52, ground 0.56. The plan's 0.60 and 0.70 gave 94 + 9 + 2, and a lower strength on the units
         // alone gives more cases, not fewer (0.45 and 0.70: 149 + 8 + 1): the ground's strength is what counts.
-        ("low_dusk", "body mean on bridge_photo", 17),
+        ("low_dusk", "body mean on bridge_photo", 20),
         ("low_dusk", "body mean on ore0_tile", 2),
         ("low_dusk", "body mean on water", 1),
         ("low_dusk", "close share on grass", 1),
@@ -1250,7 +1251,7 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
 /// A probe for WP11.18a: the margins in the sun and under the occlusion's floor and the misses in a structure's shadow for
 /// other numbers, without a rebuild. `SF_SHADE_PROBE="low_dusk:0.60,0.70;clear_day:0.66,0.78,-8,0.7,0.95"`: the light, the
 /// shadow strength on units and on the ground, and (optional) the greens' hue shift, their saturation and the global
-/// saturation, then the toe and the slope; `SF_SHADE_ONLY=1` leaves the first two out. Prints the body, close-share and stripe cases and those on other grounds than the photo tiles. Run by hand.
+/// saturation, then the toe and the slope, then the exposure, the greens' centre and the bleach; `SF_SHADE_ONLY=1` leaves the first two out. Prints the body, close-share and stripe cases and those on other grounds than the photo tiles. Run by hand.
 #[test]
 #[ignore = "a probe, run by hand"]
 fn probe_the_shade() {
@@ -1278,10 +1279,13 @@ fn probe_the_shade() {
             grade.green_saturation = green;
             grade.saturation = all;
         }
-        if let [.., toe, slope] = v[..]
-            && v.len() == 7
-        {
+        if let [_, _, _, _, _, toe, slope, ..] = v[..] {
             (grade.toe, grade.slope) = (toe, slope);
+        }
+        if let [.., exposure, centre, bleach] = v[..]
+            && v.len() == 10
+        {
+            (grade.exposure, grade.green_centre, grade.bleach) = (exposure, centre, bleach);
         }
         let ao = dimmed(&light, AO_MEAN_FLOOR);
         for (tag, unit, ground) in [
@@ -1741,7 +1745,7 @@ const FAR_GROUND_BODY_DE: [(&str, f64); 7] = [
     ("overcast", 6.12),
     ("dusk", 10.24),
     // The looks of WP11.18a.
-    ("clear_day", 7.05),
+    ("clear_day", 6.41),
     ("low_dusk", 8.12),
     ("grey_day", 4.75),
 ];

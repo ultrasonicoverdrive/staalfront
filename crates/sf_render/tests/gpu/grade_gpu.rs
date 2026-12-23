@@ -596,7 +596,7 @@ fn the_bleach_look_on_terrain_and_models_matches_its_golden() {
 }
 
 /// WP11.18a: the same scene in the `clear_day` light and look with a flash of light 6 in it: golden-checked. The
-/// flash keeps shades in its body, where the cut at 1 of the looks before makes a flat disc.
+/// flash keeps its orange, where the cut at 1 of the looks before turns its body yellow.
 #[test]
 fn the_clear_day_look_with_a_flash_matches_its_golden() {
     let map =
@@ -628,17 +628,21 @@ fn the_clear_day_look_with_a_flash_matches_its_golden() {
         size_px: 60.0,
         color: [6.0, 2.4, 0.5, 0.0],
     }]);
-    let img = r.render_to_image().expect("render");
+    let golden = r.render_to_image().expect("render");
     r.set_grade(GradeParams { tone: None, ..look });
     let cut = r.render_to_image().expect("render");
-    // Where the light is over 1 in red, the cut leaves red at white over the whole body of the flash; the curve still
-    // tells its bright parts apart.
-    let flat = |im: &Rgba8| im.pixels.chunks_exact(4).filter(|p| p[0] == 255).count();
+    // The flash is orange (green 0.4 of red). Cut at 1 per channel its body turns yellow, green as bright as red; the
+    // curve keeps it orange.
+    let yellow = |im: &Rgba8| {
+        let px = im.pixels.chunks_exact(4);
+        px.filter(|p| p[0] > 180 && u32::from(p[1]) * 100 > u32::from(p[0]) * 93)
+            .count()
+    };
     println!(
-        "pixels with red at 255: {} with the curve, {} cut",
-        flat(&img),
-        flat(&cut)
+        "yellow pixels: {} with the curve, {} cut",
+        yellow(&golden),
+        yellow(&cut)
     );
-    assert!(flat(&cut) > 500 && flat(&img) * 10 < flat(&cut) * 9);
-    check_golden("tone_clear_day_320.png", &img);
+    assert!(yellow(&cut) > 500 && yellow(&golden) * 10 < yellow(&cut));
+    check_golden("tone_clear_day_320.png", &golden);
 }
