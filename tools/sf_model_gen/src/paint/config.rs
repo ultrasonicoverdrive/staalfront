@@ -192,6 +192,9 @@ pub struct ModelRule {
     pub role: String,
     pub side: u32,
     pub hide_inner_z_mm: Option<i32>,
+    /// Inner faces above this height are not hidden: the lining of an open bin is seen from above. `None` = no limit.
+    #[serde(default)]
+    pub hide_inner_top_mm: Option<i32>,
     /// `team.grow_mm` for this kind, `None` = the config's own.
     pub team_grow_mm: Option<i32>,
 }
@@ -362,6 +365,11 @@ pub struct Config {
     /// The node whose inner faces `hide_inner_z_mm` hides (empty: none). [`Config::for_model`]
     /// sets it per model; the file's value is the proof tank's rule.
     pub hide_inner_node: String,
+    /// [`ModelRule::hide_inner_top_mm`] of the model, set by [`Config::for_model`].
+    #[serde(skip)]
+    pub hide_inner_top_mm: Option<i32>,
+    /// How many times coarser the texels of the node `load` are than the rest of the model: 1 to 4.
+    pub load_texel: u32,
     /// Per faction and per kind of vehicle, see [`Config::for_model`].
     pub factions: Vec<FactionLook>,
     pub models: Vec<ModelRule>,
@@ -433,6 +441,7 @@ impl Config {
         match self.models.iter().find(|m| m.role == role) {
             Some(m) => {
                 c.side = m.side;
+                c.hide_inner_top_mm = m.hide_inner_top_mm;
                 match m.hide_inner_z_mm {
                     Some(z) => c.hide_inner_z_mm = z,
                     None => c.hide_inner_node.clear(),
@@ -510,6 +519,7 @@ impl Config {
             0,
             20_000,
         )?;
+        within("load_texel", i64::from(self.load_texel), 1, 4)?;
         for f in &self.factions {
             if f.prefix.is_empty() {
                 return Err("factions: empty prefix".into());
@@ -537,6 +547,9 @@ impl Config {
             }
             if let Some(z) = m.hide_inner_z_mm {
                 within("models.hide_inner_z_mm", i64::from(z), 0, 20_000)?;
+            }
+            if let Some(y) = m.hide_inner_top_mm {
+                within("models.hide_inner_top_mm", i64::from(y), 0, 20_000)?;
             }
             if let Some(g) = m.team_grow_mm {
                 within("models.team_grow_mm", i64::from(g), 0, 400)?;

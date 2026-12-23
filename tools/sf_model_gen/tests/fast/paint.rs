@@ -56,6 +56,8 @@ fn the_shipped_config_is_pinned() {
         },
         hide_inner_z_mm: 900,
         hide_inner_node: "hull".into(),
+        hide_inner_top_mm: None,
+        load_texel: 2,
         factions: vec![
             FactionLook {
                 prefix: "meridian".into(),
@@ -103,6 +105,7 @@ fn the_shipped_config_is_pinned() {
             role: role.into(),
             side,
             hide_inner_z_mm,
+            hide_inner_top_mm: (role == "harvester").then_some(1250),
             team_grow_mm,
         })
         .collect(),
@@ -251,6 +254,8 @@ fn a_config_out_of_range_is_refused_with_the_field_named() {
     );
     assert!(bad("prefix: \"veyran\"", "prefix: \"\"").contains("factions"));
     assert!(bad("side: 1024", "side: 1000").contains("models.side"));
+    assert!(bad("load_texel: 2", "load_texel: 9").contains("load_texel"));
+    assert!(bad("Some(1250)", "Some(-1)").contains("models.hide_inner_top_mm"));
     assert!(bad("Some(900)", "Some(99999)").contains("models.hide_inner_z_mm"));
     assert!(bad("Some(40)", "Some(900)").contains("models.team_grow_mm"));
     assert!(bad("grow_mm: 65", "grow_mm: 900").contains("team.grow_mm"));
@@ -989,6 +994,15 @@ fn numbers_that_enter_the_files_are_pinned_as_literals() {
             slot::ACCENT.0
         ],
         [0, 1, 2, 3, 4, 5]
+    );
+    assert_eq!(
+        [
+            slot::STOWAGE.0,
+            slot::ORE.0,
+            slot::ORE_LIGHT.0,
+            slot::ORE_BED.0
+        ],
+        [6, 7, 8, 9]
     );
     let names = ["paint", "paint2", "team", "metal", "rubber", "accent"];
     let roles = sf_model_gen::paint::roles(tank());

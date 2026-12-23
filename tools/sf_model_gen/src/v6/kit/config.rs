@@ -390,6 +390,87 @@ impl HullLook {
     }
 }
 
+/// One lump of ore of a load, millimetres in the frame of the node `load` (the middle of the bin, at the line
+/// where a full heap meets the walls).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Lump {
+    /// The middle of its foot (x, y, z); the foot is sunk in the earth.
+    pub at: (i32, i32, i32),
+    /// Its radius and height.
+    pub r: i32,
+    pub h: i32,
+    /// How it is turned, in 64ths of a circle.
+    pub turn: i32,
+    /// In the lighter shade.
+    pub light: bool,
+}
+
+/// The heap of ore of a full harvester and the bin it lies in (`v6::load`).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LoadModel {
+    /// The height of the bin's floor.
+    pub floor_y: i32,
+    /// The middle of the bin and the height where a full heap meets its walls: the place of the node.
+    pub at: (i32, i32),
+    /// The colours as permille of the ore's one colour (`stone_color` of `terrain_look.ron`), per channel.
+    pub stone: (i32, i32, i32),
+    pub light: (i32, i32, i32),
+    pub bed: (i32, i32, i32),
+    /// The earth the lumps lie in: (x, height of its crest) from the rear to the front, how far it reaches to the
+    /// sides, and how much its four corners are pulled in (the bin's corners are cut).
+    pub bed_crest: Vec<(i32, i32)>,
+    pub bed_half_z: i32,
+    pub bed_corner: i32,
+    /// Lumps of the far levels: the first so many of the list.
+    pub far_lumps: (usize, usize),
+    /// How many of the first lumps have five sides in the full model (the rest have four).
+    pub five_sided: usize,
+    /// The big ones first: the far levels keep the start of the list.
+    pub lumps: Vec<Lump>,
+}
+
+impl LoadModel {
+    fn check(&self) -> Result<(), String> {
+        let l =
+            |n: &str, v: i32, lo: i64, hi: i64| within(&format!("load.{n}"), i64::from(v), lo, hi);
+        l("floor_y", self.floor_y, 1000, 2500)?;
+        l("at.1", self.at.1, i64::from(self.floor_y), 2690)?;
+        for (n, c) in [
+            ("stone", self.stone),
+            ("light", self.light),
+            ("bed", self.bed),
+        ] {
+            for v in [c.0, c.1, c.2] {
+                l(n, v, 0, 1500)?;
+            }
+        }
+        if self.bed_crest.len() < 3 || self.bed_crest.windows(2).any(|w| w[1].0 <= w[0].0) {
+            return Err("load.bed_crest: at least three points, x rising".into());
+        }
+        for (x, y) in &self.bed_crest {
+            l("bed_crest x", *x, -2000, 2000)?;
+            l("bed_crest y", *y, 0, 600)?;
+        }
+        l("bed_half_z", self.bed_half_z, 100, 2000)?;
+        l("bed_corner", self.bed_corner, 0, 500)?;
+        let n = self.lumps.len();
+        if !(self.far_lumps.1 <= self.far_lumps.0 && self.far_lumps.0 <= n && self.five_sided <= n)
+        {
+            return Err(format!(
+                "load.far_lumps, load.five_sided: more than the {n} lumps, or rising"
+            ));
+        }
+        for p in &self.lumps {
+            l("lumps.r", p.r, 50, 600)?;
+            l("lumps.h", p.h, 50, 600)?;
+            l("lumps.turn", p.turn, 0, 63)?;
+        }
+        Ok(())
+    }
+}
+
 /// The whole file.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -402,6 +483,8 @@ pub struct VehicleConfig {
     pub tanks: Tanks,
     pub units: Vec<UnitLook>,
     pub hulls: Vec<HullLook>,
+    /// The ore in the bin of the harvesters.
+    pub load: LoadModel,
     pub paint: VehicleLayers,
 }
 
@@ -551,6 +634,7 @@ impl VehicleConfig {
         if !(self.budget.0 > self.budget.1 && self.budget.1 > self.budget.2) {
             return Err("budget: must fall from level 0 to level 2".into());
         }
+        self.load.check()?;
         let mut seen = std::collections::BTreeSet::new();
         for p in &self.pieces {
             if !seen.insert(p.name.as_str()) {

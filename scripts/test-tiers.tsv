@@ -310,6 +310,7 @@ sf_sound_gen	generator	fast	-	-
 sf_music_gen	generator	fast	-	-
 sf_voice_gen	generator	fast	-	-
 sf_model_gen	fast::arch_kit	fast	-	-
+sf_model_gen	fast::harvester_load	fast	-	-
 sf_model_gen	cutout	gpu	-	-
 sf_model_gen	pins::decor	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes
 sf_model_gen	pins::design_sheets	long	pin	ran >= 20 s on CI in the runs named above; pins what the generator writes

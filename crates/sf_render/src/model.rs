@@ -42,7 +42,7 @@
 //! unit at a level adds one instance to the list of each of its parts, and a
 //! (part, level) pair stays one draw call. The turret turns about its local
 //! `+Y` ([`Joint::Yaw`]) and the barrel tilts about its local `+Z`
-//! ([`Joint::Pitch`]); [`pose_parts`] computes the matrices per instance.
+//! ([`Joint::Pitch`]); a load sinks in its bin ([`Joint::Load`]); [`pose_parts`] computes the matrices per instance.
 //! A model with parts also carries its real bounds ([`ModelBounds`], at the
 //! finest level), which the culling, the level selection and the picking
 //! use instead of the placeholder shape size. See [`crate::glb`] for the
@@ -74,6 +74,8 @@ pub enum Joint {
     /// Tilts about its local `+Z` (a barrel). Positive angles lift the
     /// part's front (`+X`) towards `+Y`.
     Pitch,
+    /// Sinks and narrows as the bin empties (a harvester's ore): the node is the full bin.
+    Load,
 }
 
 /// One part of a level: its mesh, its parent (an earlier part, `None` = the
@@ -159,6 +161,8 @@ pub struct PartAngles {
     /// How far the barrel (the pitch joint) has slid back along its own local `-X`, metres in the
     /// model's frame (WP11.8b recoil). Applied after the pitch, so the barrel slides along its bore.
     pub recoil: f32,
+    /// Where the load of a harvester is drawn; the default is a full bin, the model as authored.
+    pub load: sf_data::vehicle_look::LoadPose,
 }
 
 /// The world matrices of the parts of a level: `unit` is the unit's model
@@ -174,6 +178,13 @@ pub fn pose_parts(unit: Mat4, parts: &[RigPart], angles: PartAngles, out: &mut [
                 Mat4::from_rotation_z(angles.pitch)
                     * Mat4::from_translation(Vec3::new(-angles.recoil, 0.0, 0.0))
             }
+            // The shader turns normals with this matrix as well; at the shipped narrowing (about a
+            // quarter of the width at most) the facets' normals are a few degrees off, not more.
+            Joint::Load => Mat4::from_scale_rotation_translation(
+                Vec3::new(angles.load.scale.0, 1.0, angles.load.scale.1),
+                glam::Quat::IDENTITY,
+                Vec3::new(0.0, -angles.load.sink_m, 0.0),
+            ),
         };
         let parent = part
             .parent

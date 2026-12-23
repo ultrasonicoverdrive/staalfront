@@ -3246,6 +3246,12 @@ impl Runner {
         );
     }
 
+    /// The ore in the bins of the harvesters is drawn as full as the snapshot says. Before the frame is built.
+    fn apply_loads(&mut self) {
+        self.instancer
+            .set_loads(crate::cargo_view::loads(&self.snap));
+    }
+
     /// The shots the effects showed this frame start their shooters' recoil at `clock` (WP11.8b). After
     /// the effects of the frame are built.
     fn note_recoils(&mut self, clock: f64) {
@@ -4274,6 +4280,7 @@ impl App for Runner {
             let clock = self.anims.clock_at(self.snap.tick().0, alpha);
             self.apply_gear();
             self.apply_recoils(clock);
+            self.apply_loads();
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
             self.build_decals(alpha, clock);

@@ -315,6 +315,60 @@
         ),
     ],
 
+    // The ore in the bin of the harvesters (docs/rules/vehicle_look.md, "The load of the harvester"): the heap of a FULL bin,
+    // broken chunks lying in brown earth. The game sinks and narrows it with the load (`load` of
+    // assets/config/vehicle_look.ron), so it must fit the bin at every height; tests/fast/harvester_load.rs holds it inside
+    // the walls and under the two team bars across the mouth. The bin: floor at `floor_y`, `at` is (x of its middle, height
+    // where a full heap meets the walls); lengths in millimetres from there.
+    load: (
+        floor_y: 1300,
+        at: (-1450, 2560),
+        // Permille of the ore's one colour, `stone_color` of assets/config/terrain_look.ron, per channel (R, G, B):
+        // (186, 99, 35) the stones, (224, 123, 39) the lighter ones, (92, 56, 34) the earth, for (174, 99, 33).
+        stone: (1070, 1010, 1090),
+        light: (1290, 1250, 1210),
+        bed: (530, 570, 1060),
+        // Two mounds, behind and before the bars, and a valley under them.
+        bed_crest: [(-1440, 0), (-1030, 270), (-690, 20), (240, 20), (480, 250), (880, 330), (1440, 0)],
+        bed_half_z: 1370,
+        bed_corner: 130,
+        far_lumps: (15, 4),
+        five_sided: 12,
+        lumps: [
+            (at: (656, 162, -28), r: 390, h: 376, turn: 29, light: false),
+            (at: (899, 50, 626), r: 411, h: 371, turn: 24, light: true),
+            (at: (754, -22, -940), r: 391, h: 331, turn: 50, light: false),
+            (at: (-1067, 97, 164), r: 397, h: 345, turn: 53, light: false),
+            (at: (1166, 39, -312), r: 284, h: 293, turn: 58, light: true),
+            (at: (-1037, 0, -891), r: 308, h: 301, turn: 47, light: true),
+            (at: (-1093, -4, 840), r: 307, h: 294, turn: 56, light: true),
+            (at: (612, -31, 1094), r: 287, h: 251, turn: 15, light: true),
+            (at: (1218, 25, 165), r: 302, h: 291, turn: 4, light: false),
+            (at: (-1203, 18, -442), r: 291, h: 289, turn: 41, light: false),
+            (at: (1022, -58, 1164), r: 319, h: 301, turn: 21, light: false),
+            (at: (1175, -18, -782), r: 284, h: 272, turn: 51, light: false),
+            (at: (-310, -70, -464), r: 277, h: 174, turn: 33, light: false),
+            (at: (122, -71, -983), r: 256, h: 180, turn: 17, light: false),
+            (at: (121, -63, 261), r: 265, h: 174, turn: 57, light: false),
+            (at: (-510, -72, -850), r: 266, h: 179, turn: 15, light: false),
+            (at: (-524, -75, 305), r: 300, h: 179, turn: 62, light: true),
+            (at: (-213, -45, 916), r: 170, h: 150, turn: 32, light: false),
+            (at: (126, -43, -485), r: 185, h: 152, turn: 33, light: false),
+            (at: (134, -39, -143), r: 189, h: 135, turn: 27, light: false),
+            (at: (-282, -57, -1236), r: 194, h: 167, turn: 3, light: false),
+            (at: (-609, -57, 1163), r: 201, h: 168, turn: 20, light: false),
+            (at: (-100, -44, 587), r: 186, h: 167, turn: 37, light: false),
+            (at: (-599, -45, -170), r: 209, h: 170, turn: 60, light: false),
+            (at: (-691, -55, 846), r: 208, h: 186, turn: 57, light: false),
+            (at: (63, -46, 833), r: 179, h: 149, turn: 33, light: true),
+            (at: (83, -64, 1154), r: 225, h: 205, turn: 51, light: false),
+            (at: (1196, -34, -1201), r: 172, h: 150, turn: 61, light: true),
+            (at: (472, 81, -535), r: 221, h: 218, turn: 4, light: false),
+            (at: (251, -39, 603), r: 188, h: 153, turn: 16, light: true),
+            (at: (-1133, -32, 1226), r: 177, h: 183, turn: 24, light: true),
+        ],
+    ),
+
     // The painter layers only the kit's vehicles get (sf_model_gen::paint::config::VehicleLayers).
     // rivets: a row inset from every hard edge longer than `min_edge_mm`; weld: a bead along such an edge,
     // with a ripple every `pitch_mm`; links: dark gaps and a lighter pin across the band every `pitch_mm`

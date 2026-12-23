@@ -154,11 +154,15 @@ impl Ctx {
         let cfg = &self.cfg;
         let role = self.roles[usize::from(ti.mat)];
         let team = ti.n[1] >= cfg.team.min_ny
-            && (role == Role::Team || (role != Role::Metal && self.near_team(pos)));
+            && (role == Role::Team
+                || (role != Role::Metal && !role.is_ore() && self.near_team(pos)));
         if team {
             "team"
         } else if role == Role::Team {
             role_name(Role::from_name(&cfg.team.side_slot).unwrap_or(Role::Paint2))
+        } else if role.is_ore() {
+            // Dull and rough like the stowage; the table has no row of its own for a load.
+            role_name(Role::Paint3)
         } else {
             role_name(role)
         }
@@ -201,6 +205,8 @@ impl Ctx {
         let name = self.surface_role(pos, ti);
         let rs = layers.role(name);
         let role = Role::from_name(name).unwrap_or(Role::Paint);
+        // Ore has the stowage's roughness and none of the marks of painted plate.
+        let ore = self.roles[usize::from(ti.mat)].is_ore();
         let noise = |cell: i32, octaves: u32, off: u32| -> i32 {
             if cfg.noise {
                 fbm(pos, [cell; 3], octaves, cfg.seed.wrapping_add(off))
@@ -214,17 +220,22 @@ impl Ctx {
         let mut metal = rs.metal;
         let mut height = grain * g.height_um / 512 * rs.grain / 1000;
         // Chipped paint shows bare steel.
-        let chip = self.chip_share(pos, ti, role);
+        let chip = if ore {
+            0
+        } else {
+            self.chip_share(pos, ti, role)
+        };
         if chip > 0 {
             rough += (layers.wear_rough - rough) * chip / 1000;
             metal += (layers.wear_metal - metal) * chip / 1000;
         }
         // The kit's vehicles: rivets, weld beads and track links, where the colour layer puts them.
         if let Some(v) = &cfg.vehicle {
-            let plate = matches!(
-                role,
-                Role::Paint | Role::Paint2 | Role::Paint3 | Role::Accent
-            );
+            let plate = !ore
+                && matches!(
+                    role,
+                    Role::Paint | Role::Paint2 | Role::Paint3 | Role::Accent
+                );
             if plate {
                 let (r, w) = (&v.rivets, &v.weld);
                 for e in &ti.hard {

@@ -1010,6 +1010,18 @@ impl Run {
                 ),
             );
         }
+        // The ore of a harvester sinks in its bin: a part of the hull, not of anything that turns.
+        if let Some((_, parent)) = tree.find("load")
+            && parent != Some("hull")
+        {
+            self.report.fail(
+                "nodes",
+                format!(
+                    "load hangs under {}, it belongs under hull",
+                    parent.unwrap_or("the root")
+                ),
+            );
+        }
         // A wreck may have lost its turret; a vehicle keeps (empty) nodes for it.
         if class == Class::Vehicle && (turret.is_none() || barrel.is_none()) {
             self.report.warn(

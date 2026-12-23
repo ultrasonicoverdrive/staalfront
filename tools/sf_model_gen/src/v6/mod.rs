@@ -10,6 +10,7 @@
 pub mod heavy_tank;
 pub mod infantry;
 pub mod kit;
+pub mod load;
 pub mod props;
 pub mod sheet;
 pub mod structures;

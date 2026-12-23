@@ -472,6 +472,48 @@ fn a_childless_mesh_turret_or_barrel_is_a_part_with_its_joint() {
     assert_eq!(parts[0].mesh.indices.len(), 6);
 }
 
+/// A node called `load` is a part of its own under the hull, sinks along its own `-Y`, and the reach covers the
+/// deepest a look may let it sink.
+#[test]
+fn a_node_called_load_is_a_part_that_sinks() {
+    let axes = AxisConvention::ENGINE;
+    let mut scene = writer::orientation(&axes);
+    // The turret becomes the load; the barrel under it goes with it.
+    let turret = scene
+        .nodes
+        .iter_mut()
+        .find(|n| n.name.starts_with("turret"))
+        .expect("the test scene has a turret");
+    turret.name = turret.name.replace("turret", "load");
+    let model = load_glb(&writer::write(&scene), &axes).unwrap();
+    let load = model.levels[0]
+        .parts
+        .iter()
+        .position(|p| p.name == "load")
+        .expect("a part of its own");
+    assert_eq!(model.levels[0].parts[load].joint, Joint::Load);
+    let set = model_set(std::slice::from_ref(&model), &[]).unwrap();
+    let mut world = [Mat4::IDENTITY; MAX_PARTS];
+    let angles = PartAngles {
+        load: sf_data::vehicle_look::LoadPose {
+            sink_m: sf_data::vehicle_look::MAX_LOAD_SINK_M,
+            scale: (0.5, 0.25),
+        },
+        ..PartAngles::default()
+    };
+    pose_parts(Mat4::IDENTITY, set.model(0).parts(0), angles, &mut world);
+    // The pivot was (0, 1, 0).
+    assert!(close(
+        world[load].transform_point3(Vec3::new(1.0, 0.0, 1.0)),
+        Vec3::new(0.5, -1.0, 0.25)
+    ));
+    let reach = bounds_of(&model).reach;
+    for v in &model.levels[0].parts[load].mesh.vertices {
+        let w = world[load].transform_point3(Vec3::from(v.position));
+        assert!(w.length() <= reach + 1e-4, "{w} beyond {reach}");
+    }
+}
+
 #[test]
 fn bounds_cover_the_finest_level_and_the_reach_any_pose() {
     let bytes = writer::write(&writer::orientation(&AxisConvention::ENGINE));
