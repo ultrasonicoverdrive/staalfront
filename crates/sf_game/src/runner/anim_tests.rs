@@ -1,5 +1,5 @@
-//! The animation state at the level of the runner (WP11.7e-2): the default game does none of it, the
-//! trial look does, a new scene (a restart) starts with a book of its own, and a loaded game starts
+//! The animation state at the level of the runner (WP11.7e-2): the default game does it for the riflemen of
+//! set v6 and for nothing else (WP11.13c), the trial look for its own model, a new scene (a restart) starts with a book of its own, and a loaded game starts
 //! with no unit dying. Built as `sf_game LINE` builds the runner, stepped by hand.
 
 use super::save_tests::{runner, save_now, step_to};
@@ -11,32 +11,42 @@ fn tracked_motion(r: &Runner) -> Option<sf_render::Motion> {
     scene_motions(&r.looks, &r.snap, &r.ghosts).find(|m| r.anims.pose(m.id).is_some())
 }
 
+/// The default game animates the riflemen of both factions (WP11.13c) and spends nothing on any other unit.
 #[test]
-fn the_default_game_does_no_animation_work() {
+fn the_default_game_tracks_the_skinned_roles_and_no_other() {
+    use sf_data::units::Faction;
+    use sf_render::AnimSource;
     let mut r = runner("--sandbox");
     step_to(&mut r, 3);
     step_to(&mut r, 6);
-    // No skinned model is loaded: the book stayed inactive and read no tick, and the instancer holds
-    // exactly the motions of the picture, as it did before this WP.
-    assert!(!r.anims.active());
-    assert_eq!((r.anims.ticks_read(), r.anims.tracked_count()), (0, 0));
-    assert_eq!(
-        r.instancer.len(),
-        scene_motions(&r.looks, &r.snap, &r.ghosts).count()
-    );
-    // And no role of the shipped look is skinned.
+    assert!(r.anims.active());
+    let motions: Vec<_> = scene_motions(&r.looks, &r.snap, &r.ghosts).collect();
+    assert_eq!(r.instancer.len(), motions.len());
+    // Every unit drawn with a skinned model has a pose, and only those.
+    let skinned = |shape: u8| r.instancer.skin_clips_of_shape(shape).is_some();
+    let (mut with, mut without) = (0, 0);
+    for m in &motions {
+        assert_eq!(r.anims.pose(m.id).is_some(), skinned(m.shape), "{:?}", m.id);
+        if skinned(m.shape) {
+            with += 1;
+        } else {
+            without += 1;
+        }
+    }
+    assert!(with > 0 && without > 0, "{with} skinned, {without} rigid");
+    assert_eq!(r.anims.tracked_count(), with);
+    // And of the roles only the rifleman's faction looks are skinned.
+    let roster = r.looks.roster().unwrap();
     for def in sf_data::units::UnitDefs::embedded().units() {
-        let shape = r
-            .looks
-            .roster()
-            .unwrap()
-            .shape_of(sf_sim::Kind(def.kind))
-            .unwrap();
-        assert!(
-            r.instancer.skin_clips_of_shape(shape).is_none(),
-            "{}",
-            def.id
-        );
+        for faction in [None, Some(Faction::Meridian), Some(Faction::Veyran)] {
+            let shape = roster.shape_for(sf_sim::Kind(def.kind), faction).unwrap();
+            assert_eq!(
+                skinned(shape),
+                def.id == "rifleman" && faction.is_some(),
+                "{} {faction:?}",
+                def.id
+            );
+        }
     }
 }
 
@@ -69,10 +79,11 @@ fn rifleman_shapes(r: &Runner) -> Vec<u8> {
         .collect()
 }
 
-/// `--anim-trial` plants the walk of the rifleman at the stride speed of its file (2.8 m/s) in the runner's own
-/// book; without the flag the book keeps the default (1.9).
+/// The runner's own book plants the walk of the rifleman at the stride speed of its file (2.8 m/s): the trial model
+/// with `--anim-trial`, the models of the two factions without it (WP11.13c). The generic look is a primitive and
+/// keeps the default (1.9).
 #[test]
-fn the_runner_sets_the_stride_speed_of_the_trial_model_only_with_the_flag() {
+fn the_runner_sets_the_stride_speed_of_the_file_it_draws() {
     let look = sf_data::anim_look::AnimLook::embedded();
     let own = look.stride_speed_of(&look.trial.model);
     assert_eq!(own, 2.8);
@@ -81,9 +92,12 @@ fn the_runner_sets_the_stride_speed_of_the_trial_model_only_with_the_flag() {
         assert_eq!(r.anims.stride_of(shape), own, "shape {shape}");
     }
     let r = runner("--sandbox");
-    for shape in rifleman_shapes(&r) {
-        assert_eq!(r.anims.stride_of(shape), look.stride_speed, "shape {shape}");
-    }
+    let [generic, meridian, veyran] = rifleman_shapes(&r)[..] else {
+        panic!("three looks")
+    };
+    assert_eq!(r.anims.stride_of(generic), look.stride_speed);
+    assert_eq!(r.anims.stride_of(meridian), 2.8);
+    assert_eq!(r.anims.stride_of(veyran), 2.8);
 }
 
 #[test]

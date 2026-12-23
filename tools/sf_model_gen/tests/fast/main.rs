@@ -12,6 +12,7 @@
 
 mod arch_kit;
 mod infantry;
+mod infantry_rig;
 mod paint;
 mod paint_detail;
 mod structures_cloth;

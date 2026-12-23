@@ -747,12 +747,8 @@ impl Runner {
         let began = Instant::now();
         let snap = sim.latest();
         let snap_over = snap.match_result().is_some();
-        // `--anim-trial`: the walk of the trial model is planted at the stride speed of its own file.
-        let anims = crate::anim_book::new_book(
-            options.anim_trial,
-            looks.roster(),
-            sim.period().as_secs_f64(),
-        );
+        // The walk of every model is planted at the stride speed of its own file.
+        let anims = crate::anim_book::new_book(looks.roster(), sim.period().as_secs_f64());
         // `--save-at TICK FILE`: asked before the first tick runs, answered at the save point of that tick.
         let pending_save = options
             .save_at
@@ -5550,7 +5546,7 @@ mod tests {
     fn the_wind_follows_the_game_clock_not_the_wall_clock() {
         let look = sf_data::foliage_look::FoliageLook::embedded();
         // The game's own book at 20 ticks a second.
-        let anims = crate::anim_book::new_book(false, None, 1.0 / 20.0);
+        let anims = crate::anim_book::new_book(None, 1.0 / 20.0);
         let paused = super::foliage_wind(&look, &anims, 120, 1.0, 0.2);
         std::thread::sleep(std::time::Duration::from_millis(30));
         assert_eq!(super::foliage_wind(&look, &anims, 120, 1.0, 0.2), paused);

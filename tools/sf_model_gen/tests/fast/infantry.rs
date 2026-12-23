@@ -22,8 +22,8 @@ const PINNED: [(&str, usize, u64); 2] = [
     ("veyran_rifleman.glb", 257_292, 0x2af3_1246_de2b_8952),
 ];
 
-/// One run of the generator, shared by the tests of this file.
-static MADE: LazyLock<Vec<(String, Vec<u8>)>> = LazyLock::new(files);
+/// One run of the generator, shared by the tests of this file and of `infantry_rig`.
+pub(crate) static MADE: LazyLock<Vec<(String, Vec<u8>)>> = LazyLock::new(files);
 
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
@@ -643,8 +643,8 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ),
         // The strap as the first files had it: `up` in the plane it bends in.
         (
-            "(name: \"strap_l\", node: \"torso\", sides: (4, 0, 0), up: (0, 0, 1)",
-            "(name: \"strap_l\", node: \"torso\", sides: (4, 0, 0), up: (1, 0, 0)",
+            "(name: \"strap_l\", node: \"torso\", bones: [\"pelvis\", \"chest\"], sides: (4, 0, 0), up: (0, 0, 1)",
+            "(name: \"strap_l\", node: \"torso\", bones: [\"pelvis\", \"chest\"], sides: (4, 0, 0), up: (1, 0, 0)",
             "parts.strap_l.up: the ring frame turns 1",
         ),
         // A ring far from its joint, and one so far that the sum would not fit.
@@ -662,6 +662,43 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "name: \"pouch_r\"",
             "name: \"pouch_l\"",
             "parts: `pouch_l` twice",
+        ),
+        // The skeleton and the bones a part rides on (WP11.13c).
+        (
+            "at: \"waist\"",
+            "at: \"belly\"",
+            "bones.chest.at: no joint `belly`",
+        ),
+        (
+            "at: \"neck\", on: \"chest\"",
+            "at: \"neck\", on: \"pelvis\"",
+            "bones.head.on: `pelvis`, it hangs on `chest`",
+        ),
+        (
+            "(name: \"hand_l\", at: \"hand_l\", on: \"elbow_l\"),",
+            "",
+            "bones: [\"root\"",
+        ),
+        (
+            "(name: \"hand_l\", at: \"hand_l\"",
+            "(name: \"hand_l\", at: \"elbow_l\"",
+            "bones.shoulder_l: two bones of the limb in one place",
+        ),
+        ("blend_mm: 60", "blend_mm: 0", "blend_mm: 0"),
+        (
+            "bones: [\"pelvis\", \"chest\"]",
+            "bones: [\"pelvis\", \"head\"]",
+            "parts.jacket.bones: `head` does not hang on `pelvis`",
+        ),
+        (
+            "bones: [\"ankle_l\"]",
+            "bones: []",
+            "parts.boot_l.bones: none",
+        ),
+        (
+            "bones: [\"ankle_l\"]",
+            "bones: [\"foot\"]",
+            "parts.boot_l.bones: no bone `foot`",
         ),
         // The materials and the figures.
         (
@@ -734,7 +771,7 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ("to_mm: 1000", "to_mm: 0", "paint.low.to_mm = 0"),
     ];
     // The number of cases the documents state: these rows and the two written out below.
-    assert_eq!(rows.len() + 2, 42);
+    assert_eq!(rows.len() + 2, 50);
     for (from, to, says) in rows {
         assert!(INFANTRY_RON.contains(from), "{from}");
         let e = Config::parse(&INFANTRY_RON.replacen(from, to, 1)).expect_err(from);

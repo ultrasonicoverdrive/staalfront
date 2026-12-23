@@ -1,18 +1,24 @@
 //! Set v6, category `infantry` (WP11.13a, `docs/rules/infantry_v6.md`): the painted rifleman of both factions in one
-//! ready stance, three levels of detail, with a `muzzle` anchor at the barrel tip. No skeleton and no clips yet; the
-//! joints of the stance are named in the data so the skinning package can reuse them.
+//! ready stance, three levels of detail, with a `muzzle` anchor at the barrel tip, on a skeleton ([`rig`]) with the clips
+//! `idle`, `walk`, `fire` and `die` ([`clips`], WP11.13c).
 //!
 //! Everything is a [`loft`]: a closed skin over rings along a part, so a limb is one bent tube with mitred joints and
 //! not a string of sausages. All shapes and colours are in `assets/design/infantry_v6.ron` ([`config`]).
 
+pub mod clips;
 pub mod config;
+pub mod rig;
+
+use std::collections::BTreeMap;
 
 use crate::kit::{Lod, Mat, Material, Mesh, Model, Node, ONE, P, PLAIN, cos64, sin64};
 use crate::paint::charts::{FlatLevel, rasterise};
 use crate::paint::noise::ramp;
+use crate::paint::out::Influence;
 use crate::paint::{self, out};
 use crate::v6::props::geo::tri;
 use crate::v6::props::paint::{AoScenes, Baked, bake};
+use clips::Clips;
 use config::NODES;
 pub use config::Part;
 pub use config::{Config, Figure};
@@ -310,6 +316,11 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
     if part.smooth { m.lathed() } else { m }
 }
 
+/// Whether a figure wears a part.
+fn worn(p: &Part, f: &Figure) -> bool {
+    p.only.as_ref().is_none_or(|k| *k == f.kit)
+}
+
 /// The unpainted model of a figure.
 pub fn model(c: &Config, f: &Figure) -> Model {
     let materials = c
@@ -325,10 +336,8 @@ pub fn model(c: &Config, f: &Figure) -> Model {
             .iter()
             .map(|node| {
                 let mut m = Mesh::new();
-                for p in c.parts.iter().filter(|p| p.node == *node) {
-                    if p.only.as_ref().is_none_or(|k| *k == f.kit) {
-                        m.add(loft(c, p, lod));
-                    }
+                for p in c.parts.iter().filter(|p| p.node == *node && worn(p, f)) {
+                    m.add(loft(c, p, lod));
                 }
                 Node::part(node, [0, 0, 0], m)
             })
@@ -369,9 +378,38 @@ pub fn spread_mask(rgba: &mut [u8], covered: &[bool], side: usize, steps: u32) {
     }
 }
 
-/// Paint a figure into a GLB. Unlike a prop, every level casts its ambient occlusion against its own geometry: a coarse
-/// limb lies partly inside the fine one and would come out black.
-pub fn paint(c: &Config, model: &Model) -> Vec<u8> {
+/// The bones of every corner of a figure: per level and node, per triangle of the node's mesh in the order [`model`]
+/// lofts them.
+fn influences(c: &Config, f: &Figure) -> Vec<BTreeMap<String, Vec<[Influence; 3]>>> {
+    Lod::ALL
+        .iter()
+        .map(|&lod| {
+            let mut nodes = BTreeMap::<String, Vec<[Influence; 3]>>::new();
+            for p in c.parts.iter().filter(|p| worn(p, f)) {
+                let of = rig::corners(c, p, lod);
+                nodes
+                    .entry(p.node.clone())
+                    .or_default()
+                    .extend(loft(c, p, lod).tris.iter().map(|t| t.v.map(|v| of[&v])));
+            }
+            nodes
+        })
+        .collect()
+}
+
+/// Paint a figure into a GLB on its skeleton, with its clips. Unlike a prop, every level casts its ambient occlusion
+/// against its own geometry: a coarse limb lies partly inside the fine one and would come out black.
+pub fn paint(c: &Config, clips: &Clips, f: &Figure) -> Vec<u8> {
+    write(c, f, Some(clips))
+}
+
+/// The same figure without a skeleton: the painted stance alone, which the rest pose of [`paint`] is compared with.
+pub fn paint_static(c: &Config, f: &Figure) -> Vec<u8> {
+    write(c, f, None)
+}
+
+fn write(c: &Config, f: &Figure, clips: Option<&Clips>) -> Vec<u8> {
+    let model = model(c, f);
     let cfg = c.paint_cfg();
     let mut pc = paint::Config::shipped();
     pc.side = c.paint.side;
@@ -416,20 +454,37 @@ pub fn paint(c: &Config, model: &Model) -> Vec<u8> {
         .collect();
     spread_mask(&mut rgba, &covered, pc.side as usize, c.paint.mask_steps);
     let png = out::png_bytes(pc.side, &rgba);
-    out::glb_bytes_crease(
-        &model.stem,
-        &levels,
-        &atlas,
-        &png,
-        cfg.crease_cos_permille as f32 / 1000.0,
-    )
+    let crease = cfg.crease_cos_permille as f32 / 1000.0;
+    let Some(clips) = clips else {
+        return out::glb_bytes_crease(&model.stem, &levels, &atlas, &png, crease);
+    };
+    let skeleton = rig::skeleton(c);
+    let hung = influences(c, f);
+    let skin = out::Skin {
+        // `j_`: the mesh nodes have a `head` too.
+        joints: rig::BONES
+            .iter()
+            .enumerate()
+            .map(|(i, name)| out::SkinJoint {
+                name: format!("j_{name}"),
+                parent: skeleton.parent[i],
+                at: skeleton.at[i],
+            })
+            .collect(),
+        influence: &|lod, _, t| hung[lod][&levels[lod].nodes[t.node].name][t.local],
+        clips: clips.baked(&skeleton, c.muzzle_at()),
+    };
+    out::glb_bytes_skinned(&model.stem, &levels, &atlas, &png, crease, &skin)
 }
 
 /// The files of this category: `(file name, GLB bytes)`, sorted by name.
 pub fn files() -> Vec<(String, Vec<u8>)> {
-    let c = Config::shipped();
-    all(&c)
+    let (c, clips) = (Config::shipped(), Clips::shipped());
+    let mut out: Vec<(String, Vec<u8>)> = c
+        .figures
         .iter()
-        .map(|m| (format!("{}.glb", m.stem), paint(&c, m)))
-        .collect()
+        .map(|f| (format!("{}.glb", f.stem), paint(&c, &clips, f)))
+        .collect();
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
 }

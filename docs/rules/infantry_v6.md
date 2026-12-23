@@ -1,11 +1,11 @@
 # Infantry of art set v6
 
-WP11.13a. The rifleman of both factions, painted, in one ready stance: `assets/set_v6/meridian_rifleman.glb` and
+WP11.13a, WP11.13c. The rifleman of both factions, painted, on a skeleton with four clips (stand, jog, fire, fall): `assets/set_v6/meridian_rifleman.glb` and
 `veyran_rifleman.glb`. Presentation only: size, footprint, speed and every checksum are those of before. The other infantry
 roles still use set v3.
 
-- **Data.** `assets/design/infantry_v6.ron` holds everything: the named joints of the stance, the parts, the palettes and
-  the paint. `tools/sf_model_gen/src/v6/infantry` reads and checks it. Write the files with
+- **Data.** `assets/design/infantry_v6.ron` holds the figure: the named joints of the stance, the skeleton, the parts, the palettes and
+  the paint; `assets/design/infantry_clips_v6.ron` holds the clips. `tools/sf_model_gen/src/v6/infantry` reads and checks it. Write the files with
   `cargo run -p sf_model_gen -- --set v6 --only infantry` (`--check` compares).
 - **A bad file is refused with the field named** (`fast::infantry::a_bad_infantry_file_is_refused_with_the_field_named`):
   no figure, a stem or a kit twice, a palette that lacks a material or has a key that is none; a material twice, more
@@ -17,7 +17,9 @@ roles still use set v3.
   outside 1 to 600 or a level over 2; a joint or a ring centre over 2 m from the origin (the offset is checked before
   it is added, so a huge one cannot wrap), a `muzzle` that is no joint, `grow` outside 1000 to 1400; and the ranges of
   the paint (`side`, `mask_steps`, `crease_cos_permille`, `ao_reach_mm`, `ao_offset_mm` below the reach, `ao_strength`,
-  `low`, the team paint). The test has 42 cases and asserts that number.
+  `low`, the team paint); a skeleton that is not the 17 bones the clips move, on what they hang on, a bone on no joint, a limb
+  with two bones in one place, `blend_mm` outside 1 to 200, a part on no bone, on one that is none or on a chain that does
+  not hang together. The test has 50 cases and asserts that number.
 - **No skin crosses itself.** `up` is the direction the first half size of a ring is measured along, made square to
   the path at each ring. Where the path bends in the plane of `up`, that direction passes through the path and the
   skin turns through itself (the pack straps of the first files, 160 degrees on the shoulder): give such a part an
@@ -72,4 +74,41 @@ roles still use set v3.
   in the day's structure shadow. The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
   earth (limit 12, now 12.84 at the worst), a greener one to the hazed grass. Measure with `terrain_readability` after
   every change of the palette.
-- **Not there yet.** No skeleton and no clips: the figure slides when it walks and does not fall when it dies.
+- **Skeleton.** Seventeen bones, `root pelvis chest head`, `shoulder elbow hand` and `hip knee ankle` left and right, and
+  `rifle`. A bone is a joint of the stance that turns; in the stance no bone is turned, so its inverse bind matrix is a plain shift
+  and the rest pose is the painted figure of WP11.13a unchanged
+  (`fast::infantry_rig::the_rest_pose_and_the_image_are_those_of_the_static_figure`). The chest turns about the waist, the
+  head about the neck, the rifle about the grip; the rifle hangs on the root, so a dying man can let go of it. In the file
+  the bones are called `j_<bone>`, because the mesh nodes have a `head` too, and hang under `<stem>_LOD0`; all three levels use
+  the one skin.
+- **Weights.** A part names its `bones`. With one it is rigid (helmets, pack, pouches, boots, rifle). A chain (the arms, the
+  legs, the jacket and the straps over hips and chest) bends: each ring looks where its centre stands along the bones and goes with the
+  bone of that stretch; within `blend_mm` (60) of a joint it is shared with the neighbour, half and half at the joint. All corners of a
+  ring share its weights, so a corner has at most two bones and a ring never tears.
+- **Clips are poses, not angles.** A pose says how far hips, feet and rifle are from the stance and how far chest and head
+  are turned; the generator bends the legs to the feet and the arms to the rifle (two bones, the law of cosines). So a
+  planted boot stays planted and the hands stay on the rifle whatever the rest does. All poses are this project's own, written as
+  numbers; no motion data or clip of anybody else is used. Only `+ - * /` and `sqrt`, no `sin` or `cos`, so the files are
+  the same bytes on every platform. A key is written for each of the 30 frames a second the engine bakes.
+- **The four clips.** `idle`, 4 s, loops: the weight goes from leg to leg and he looks and points left and right. `walk`,
+  0.6 s, loops: a jog of two steps. `fire`, 0.4 s, once: the push of the shot, then the barrel climbs, and back to the stance.
+  `die`, 1.2 s, once and held: thrown back, the knees give, down onto his face, the rifle beside him. There is one fall, whatever the shot
+  came from: the engine has one `die` per model and picks no other.
+- **No skating.** A boot is on the ground 450 thousandths of the cycle and goes 756 mm back under him: 2.8 m/s, the speed of the
+  rifleman on open ground (0.7 cells a second). It stands flat and then rolls off over its tip, which moves with the ground all
+  the while. `stride_speeds` of `assets/config/anim_look.ron` has that speed for both files, so the clip plays at rate 1
+  there. `fast::infantry_rig::the_walk_is_planted_at_the_units_speed` holds clip, look file and unit to one number and lets
+  the tip of a planted boot slide less than 1 mm. Change the speed of the rifleman and that test tells you to change
+  the other two.
+- **The flash.** An anchor does not move with a bone yet, so the flash is drawn at the `muzzle` of the stance. For the 0.08 s
+  it shows (frames 0 to 2) the barrel tip stays within 50 mm of it, a pixel at the start zoom; the recoil comes after.
+- **The box.** Picking, the contact shadow and the level of detail use one box that holds every pose of every clip. Its
+  diameter must stay under 3.10 m, else the start zoom draws every soldier at level 0. That is why the dead man lies over his own
+  origin with his legs drawn up (`fast::infantry_rig::the_union_box_keeps_level_one_at_the_start_zoom`). Standing men get the same wide
+  click box.
+- **A bad clip file is refused with the field named** (`fast::infantry_rig::a_bad_clip_file_is_refused_with_the_field_named`): a
+  length that is no multiple of 100 ms or over 10 s, fewer than two keys, a clip that does not start at 0 or end at its
+  length, keys out of order, a loop that ends on another pose than it starts with, a place over 2 m, a turn over 20 000, a
+  share outside 0 to 1000, a number of the jog outside its range, and a field that is missing or unknown.
+- **Not there yet.** The other roles, a kneeling or prone man, a blend between two clips, a barrel that follows the target up and
+  down, an anchor that moves with its bone.

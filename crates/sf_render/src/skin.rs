@@ -163,8 +163,9 @@ impl BakedAnimation {
     }
 
     /// The bounding box of `vertices` (with their `skin`) over every row of the texture, the rest
-    /// pose included: per joint the box of the vertices it moves, as a sphere, carried through
-    /// each row's matrix. A skinned vertex is a convex sum of its joints' images (and a blended
+    /// pose included: per joint the box of the vertices it moves, carried through each row's matrix
+    /// and boxed again (WP11.13c; a sphere round that box before, which is wide for a long thin
+    /// limb). A skinned vertex is a convex sum of its joints' images (and a blended
     /// frame a convex sum of two rows), so it never leaves the union. `None` for no vertices.
     pub fn pose_bounds(&self, vertices: &[[f32; 3]], skin: &[SkinVertex]) -> Option<(Vec3, Vec3)> {
         let n = self.joints as usize;
@@ -187,13 +188,10 @@ impl BakedAnimation {
                 }
                 let m = self.joint_matrix(row, j as u32);
                 let centre = m.transform_point3((lo[j] + hi[j]) * 0.5);
-                let stretch = m
-                    .x_axis
-                    .truncate()
-                    .length()
-                    .max(m.y_axis.truncate().length())
-                    .max(m.z_axis.truncate().length());
-                let r = Vec3::splat(stretch * ((hi[j] - lo[j]) * 0.5).length());
+                let half = (hi[j] - lo[j]) * 0.5;
+                let r = m.x_axis.truncate().abs() * half.x
+                    + m.y_axis.truncate().abs() * half.y
+                    + m.z_axis.truncate().abs() * half.z;
                 min = min.min(centre - r);
                 max = max.max(centre + r);
             }

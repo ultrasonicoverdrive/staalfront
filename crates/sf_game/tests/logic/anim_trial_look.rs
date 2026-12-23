@@ -1,6 +1,7 @@
-//! The dev look entry of WP11.7e-2 (`--anim-trial`): with it one infantry role is drawn with the
-//! skinned trial rig, without it no role of the shipped look is skinned, and the definitions the
-//! simulation is built from are the same either way. CPU only.
+//! The skinned looks of the game. The dev look entry of WP11.7e-2 (`--anim-trial`): with it one infantry role is
+//! drawn with the skinned trial model, and the definitions the simulation is built from are the same either way.
+//! Without it the riflemen of both factions are skinned and nothing else (WP11.13c): every skinned file has a stride
+//! speed of its own, the rifleman walks at rate one, and one that is killed falls, lies and goes. CPU only.
 
 use std::path::PathBuf;
 
@@ -34,7 +35,7 @@ fn scene(defs: &UnitDefs) -> (Roster, Instancer) {
 }
 
 #[test]
-fn without_the_flag_no_role_is_skinned() {
+fn without_the_flag_only_the_riflemen_of_the_factions_are_skinned() {
     let defs = UnitDefs::embedded();
     let (roster, instancer) = scene(&defs);
     for def in defs.units() {
@@ -42,9 +43,11 @@ fn without_the_flag_no_role_is_skinned() {
             let shape = roster
                 .shape_for(Kind(def.kind), faction)
                 .unwrap_or_else(|| panic!("{} has a look", def.id));
-            assert!(
-                instancer.skin_clips_of_shape(shape).is_none(),
-                "{} ({faction:?}) is skinned",
+            // The generic look of the rifleman is a primitive.
+            assert_eq!(
+                instancer.skin_clips_of_shape(shape).is_some(),
+                def.id == "rifleman" && faction.is_some(),
+                "{} ({faction:?})",
                 def.id
             );
         }
@@ -105,12 +108,12 @@ fn the_flag_changes_only_the_look_not_what_the_simulation_is_built_from() {
 
 #[test]
 fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
-    use sf_game::anim_book::trial_strides;
+    use sf_game::anim_book::model_strides;
     let look = AnimLook::embedded();
     let defs = UnitDefs::embedded();
     let trial = with_trial(&defs);
     let (roster, instancer) = scene(&trial);
-    let strides = trial_strides(&roster, &look);
+    let strides = model_strides(&roster, &look);
     // The scene has one skinned shape (all factions share the trial model), at the speed of `trial.model`.
     assert_eq!(strides.len(), 1, "{strides:?}");
     for (shape, v) in &strides {
@@ -128,21 +131,129 @@ fn the_trial_shapes_get_the_stride_speed_of_the_rifleman_file() {
     assert_eq!(book.stride_of(strides[0].0), 2.8);
 }
 
+/// The kind and the shape of the rifleman of a faction in the shipped look.
+fn rifleman(defs: &UnitDefs, roster: &Roster, faction: Option<Faction>) -> u8 {
+    let kind = Kind(defs.kind_of("rifleman").expect("the role exists"));
+    roster.shape_for(kind, faction).expect("a shape")
+}
+
+const FACTIONS: [Faction; 2] = [Faction::Meridian, Faction::Veyran];
+
 #[test]
-fn the_book_of_a_run_has_the_stride_of_the_trial_model_only_for_the_trial() {
+fn every_skinned_file_of_the_roster_gets_its_own_stride() {
     use sf_game::anim_book::new_book;
     let look = AnimLook::embedded();
     let defs = UnitDefs::embedded();
-    let trial = with_trial(&defs);
-    let (roster, _) = scene(&trial);
-    let kind = Kind(defs.kind_of(&look.trial.role).unwrap());
-    let with = new_book(true, Some(&roster), 0.05);
-    let without = new_book(false, Some(&roster), 0.05);
-    let none = new_book(true, None, 0.05);
-    for faction in [None, Some(Faction::Meridian), Some(Faction::Veyran)] {
-        let shape = roster.shape_for(kind, faction).unwrap();
-        assert_eq!(with.stride_of(shape), 2.8);
-        assert_eq!(without.stride_of(shape), look.stride_speed);
-        assert_eq!(none.stride_of(shape), look.stride_speed);
+    let (roster, instancer) = scene(&defs);
+    let book = new_book(Some(&roster), 0.05);
+    let mut skinned = Vec::new();
+    for shape in 0..=u8::MAX {
+        if instancer.skin_clips_of_shape(shape).is_none() {
+            // A rigid model does not walk; it has no entry.
+            assert_eq!(book.stride_of(shape), look.stride_speed, "shape {shape}");
+            continue;
+        }
+        let file = roster
+            .model_file_of(shape)
+            .expect("a skinned shape is a file");
+        let own = look
+            .stride_speeds
+            .get(file)
+            .unwrap_or_else(|| panic!("{file} has no entry in stride_speeds"));
+        assert_eq!(book.stride_of(shape), *own, "{file}");
+        skinned.push(file.to_owned());
+    }
+    skinned.sort();
+    skinned.dedup();
+    assert_eq!(
+        skinned,
+        ["set_v6/meridian_rifleman.glb", "set_v6/veyran_rifleman.glb"]
+    );
+    // A run without a roster has the default for every shape.
+    let none = new_book(None, 0.05);
+    let shape = rifleman(&defs, &roster, Some(Faction::Meridian));
+    assert_eq!(none.stride_of(shape), look.stride_speed);
+}
+
+/// The metres the simulation moves a rifleman by in a tick on open ground.
+fn step(defs: &UnitDefs) -> f32 {
+    let kind = defs.kind_of("rifleman").unwrap();
+    let sim = defs.sim_units();
+    let unit = sim.iter().find(|u| u.kind == kind).unwrap();
+    sf_math::render_bridge::cells_to_metres(unit.speed_per_tick)
+}
+
+/// A rifleman at `x` metres that moved `by` metres in the last tick.
+fn man(shape: u8, x: f32, by: f32) -> sf_render::Motion {
+    use sf_math::render_bridge::metres_to_cells;
+    let at = |m: f32| sf_math::Vec2::new(metres_to_cells(m), metres_to_cells(40.0));
+    let face = sf_math::Facing::new(0);
+    sf_render::Motion::from_fixed(shape, 0, at(x - by), at(x), face, face)
+        .with_id(sf_render::UnitId::from_parts(1, 0))
+}
+
+#[test]
+fn a_rifleman_on_open_ground_walks_at_rate_one() {
+    use sf_game::anim_book::new_book;
+    use sf_render::{AnimSource, AnimState};
+    let look = AnimLook::embedded();
+    let defs = UnitDefs::embedded();
+    let (roster, mut instancer) = scene(&defs);
+    let by = step(&defs);
+    for faction in FACTIONS {
+        let shape = rifleman(&defs, &roster, Some(faction));
+        let mut book = new_book(Some(&roster), 0.05);
+        // The rule the book uses, at the speed the simulation gives him.
+        let rate = look.walk_rate_at(book.stride_of(shape), by / 0.05);
+        assert!((rate - 1.0).abs() < 0.01, "{faction:?}: rate {rate}");
+        for tick in 1..=4u32 {
+            let x = 40.0 + tick as f32 * by;
+            book.feed(
+                &mut instancer,
+                [man(shape, x, by)],
+                &[],
+                f64::from(tick) * 0.05,
+            );
+        }
+        let pose = book
+            .pose(sf_render::UnitId::from_parts(1, 0))
+            .expect("he is tracked");
+        assert_eq!(pose.base, AnimState::Walk, "{faction:?}");
+    }
+}
+
+#[test]
+fn a_killed_rifleman_lies_for_the_clip_and_the_hold_then_goes() {
+    use sf_game::anim_book::{DeathNote, new_book};
+    let look = AnimLook::embedded();
+    let defs = UnitDefs::embedded();
+    let (roster, mut instancer) = scene(&defs);
+    // He leaves no wreck: his size is under the least size of one, so the simulation says `wreck: false`.
+    let note = DeathNote {
+        index: 1,
+        generation: 0,
+        wreck: false,
+        structure: false,
+    };
+    for faction in FACTIONS {
+        let shape = rifleman(&defs, &roster, Some(faction));
+        let mut book = new_book(Some(&roster), 0.05);
+        book.feed(&mut instancer, [man(shape, 40.0, 0.0)], &[], 1.0);
+        book.feed(&mut instancer, [], &[note], 1.05);
+        assert_eq!((book.dying_count(), instancer.len()), (1, 1), "{faction:?}");
+        // The clip is 1.2 s, the hold of the file after it.
+        let gone = 1.05 + 1.2 + f64::from(look.die_hold_seconds);
+        book.feed(&mut instancer, [], &[], gone - 0.1);
+        assert_eq!(
+            (book.dying_count(), instancer.len()),
+            (1, 1),
+            "{faction:?} lies"
+        );
+        book.feed(&mut instancer, [], &[], gone + 0.1);
+        assert_eq!(
+            (book.dying_count(), instancer.len()),
+            (0, 0),
+            "{faction:?} goes"
+        );
     }
 }

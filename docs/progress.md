@@ -5779,3 +5779,28 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   six HUD pictures and the pictures of the package are redone.
 * **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and
   look different beside it. The scenario copies of `unit_defs.ron` still name the files they named: 28 the set v4 riflemen, 5 the set v3 ones.
+
+### WP11.13c note: the riflemen jog, fire and fall (`wp/11.13c-infantry-rig`, 23-12-2026)
+
+* **State: written, not compiled.** The sources, the data, the tests and the documents of the package are written; no
+  cargo command has run on them, no test has run and the two `.glb` files are still the static ones of WP11.13a, so the tests of this
+  package fail until the generator has run. The poses were judged on drawings of a script outside the repository that does the
+  same maths; the numbers below are of that script. The rule is `docs/rules/infantry_v6.md`.
+* **What.** The two painted riflemen get a skeleton of 17 bones and the clips `idle`, `walk`, `fire` and `die`, made by the
+  generator from poses in `assets/design/infantry_clips_v6.ron`. The game plants the walk of every model at the speed of its own file
+  (`Roster::model_file_of`, `anim_book::model_strides`), so the default game now animates its riflemen. `sf_sim`, `sim.ron` and
+  `unit_defs.ron` are untouched.
+* **Numbers of the script** (level 0). Planted boot: no slide at 2.8 m/s. No limb is stretched. Barrel tip off the muzzle in
+  frames 0 to 2 of the shot: 12, 33 and 41 mm. Lowest point: 28 mm under the ground, a boot in the fall. Box of all poses:
+  2.98 m (Meridian) and 2.97 m (Veyran), 57 px at the start zoom, so level 1. Baked rows: 191.
+* **Where the plan and the code differ** (plan: `docs/handover/2026-12-18/notes/buildplan-11.13c-infantry-rig.md`).
+  (1) The plan needs no change of the engine; `BakedAnimation::pose_bounds` is changed: it carries the box of a bone's vertices
+  as a box, not as a sphere round it. With the sphere the standing man alone is 2.80 m and this fall 3.42 m.
+  Every skinned model gets a smaller box: the size of the MakeHuman rifleman in `rifleman_screenshot` (4.32 m) and its levels have to
+  be measured again. (2) The limit of the box is 3.10 m, where the start zoom draws level 1 at once, not 2.70 m,
+  where it also does so coming from level 0: a man seen first close up keeps level 0 until 51 px, a little further out than the start zoom.
+  (3) The chest turns about the waist, not at the chest joint. (4) `idle` is 4 s, not 2: a look to both sides in 2 s is
+  nervous. (5) The planted boot rolls off over its tip; the plan has the ankle at one height. (6) A part has one field `bones` instead of
+  `bone` or `chain`, and no weights of its own per ring.
+* **Gaps.** One fall for every direction (the engine has one `die`). No blend between two clips, the muzzle does not move with
+  the rifle, the other infantry roles stand still on set v3.

@@ -1,4 +1,4 @@
-//! The numbers of the v6 infantry, read from `assets/design/infantry_v6.ron` (compiled in): the joints of the stance,
+//! The numbers of the v6 infantry, read from `assets/design/infantry_v6.ron` (compiled in): the joints of the stance, the skeleton,
 //! the rings every part is lofted over, the materials and palettes, and the paint (WP11.13a; PLAN section 5 rule 6:
 //! what tunes the look is data). A new figure or another stance is a change of that file, not of the recipe.
 
@@ -54,6 +54,8 @@ pub struct Part {
     pub only: Option<String>,
     /// Corners of a ring at level 0, 1 and 2; 0 leaves the part out at that level.
     pub sides: (u32, u32, u32),
+    /// The bones it rides on ([`super::rig`]): one, or a chain it bends over, from the body out.
+    pub bones: Vec<String>,
     /// The direction the first half size of a ring is measured along (straightened to be square to the part).
     pub up: P,
     /// How square a ring is, per mille: 0 a circle, 1000 a box.
@@ -105,6 +107,10 @@ pub struct Config {
     /// Material name and its surface (a name of `PaintCfg::kinds`).
     pub materials: Vec<(String, String)>,
     pub joints: BTreeMap<String, P>,
+    /// The skeleton ([`super::rig::BONES`]).
+    pub bones: Vec<super::rig::Bone>,
+    /// How far on either side of a joint the skin is shared by the two bones that meet there.
+    pub blend_mm: i32,
     /// The joint the shot leaves the barrel at ([`Config::muzzle_at`]).
     pub muzzle: String,
     /// Half sizes of the round parts per level, per mille: a ring of few corners is drawn wider to keep its outline.
@@ -129,6 +135,7 @@ impl Config {
                 return Err(format!("joints.{k}: {p:?} is over 2 m from the origin"));
             }
         }
+        super::rig::check(&c)?;
         if !c.joints.contains_key(&c.muzzle) {
             return Err(format!("muzzle: no joint `{}`", c.muzzle));
         }
@@ -268,6 +275,7 @@ impl Config {
                 return Err(format!("rings[{i}].mat: no material `{}`", r.mat));
             }
         }
+        super::rig::check_part(self, p)?;
         for (lod, s) in [p.sides.0, p.sides.1, p.sides.2].into_iter().enumerate() {
             if s != 0 {
                 super::path(self, p, lod as u8)?;

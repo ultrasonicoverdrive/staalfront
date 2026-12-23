@@ -58,36 +58,22 @@ pub fn with_trial(defs: &UnitDefs) -> UnitDefs {
     out
 }
 
-/// The stride speed of every shape the trial look draws with its model: the entry of `stride_speeds` of
-/// `anim_look.ron` for `trial.model`, for the shape of the trial role of every faction (and the generic one).
-/// Empty for a roster that has no such role.
-pub fn trial_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
-    let stride = look.stride_speed_of(&look.trial.model);
-    let mut out: Vec<(u8, f32)> = roster
-        .looks()
-        .filter(|(_, l)| l.id == look.trial.role)
-        .map(|(_, l)| (l.shape, stride))
-        .collect();
-    out.extend(
-        roster
-            .faction_looks()
-            .filter(|(_, _, l)| l.id == look.trial.role)
-            .map(|(_, _, l)| (l.shape, stride)),
-    );
-    out
+/// The stride speed of every shape whose model file has an entry in `stride_speeds` of `anim_look.ron` (WP11.13c). A
+/// shape that is not in the list walks at `stride_speed`.
+pub fn model_strides(roster: &crate::roster::Roster, look: &AnimLook) -> Vec<(u8, f32)> {
+    roster
+        .model_files()
+        .filter_map(|(shape, file)| Some((shape, *look.stride_speeds.get(file)?)))
+        .collect()
 }
 
-/// The book of a run: the shipped look, and with `--anim-trial` (`anim_trial`) the stride speed of the
-/// trial model for the shapes of the trial role ([`trial_strides`]). The runner builds its book here.
-pub fn new_book(
-    anim_trial: bool,
-    roster: Option<&crate::roster::Roster>,
-    tick_seconds: f64,
-) -> AnimBook {
+/// The book of a run: the shipped look, with the walk of every model planted at the stride speed of its own file
+/// ([`model_strides`]). The runner builds its book here.
+pub fn new_book(roster: Option<&crate::roster::Roster>, tick_seconds: f64) -> AnimBook {
     let look = AnimLook::embedded();
     let mut book = AnimBook::new(look.clone(), tick_seconds);
-    if anim_trial && let Some(roster) = roster {
-        book.set_strides(trial_strides(roster, &look));
+    if let Some(roster) = roster {
+        book.set_strides(model_strides(roster, &look));
     }
     book
 }

@@ -43,12 +43,32 @@
         "butt": (60, 1275, 185), "grip": (290, 1248, 150), "guard": (446, 1229, 126), "front": (686, 1200, 90),
         "tip": (980, 1165, 45),
     },
+    // The skeleton (WP11.13c, docs/rules/infantry_v6.md): a bone is a point of the stance (`at`, a joint above) that turns,
+    // and hangs on the bone `on`, which stands before it. The first is the root: on the ground under its joint. A bone
+    // has no roll of its own, so in the stance every bone is unturned. The names and what hangs on what are fixed by the
+    // clips (assets/design/infantry_clips_v6.ron); where a bone stands is free. A part names the `bones` it rides on.
+    // With one it is rigid. Over a chain of them it bends: a ring goes with the bone whose stretch it stands on, and
+    // within `blend_mm` of a joint with both bones that meet there.
+    bones: [
+        (name: "root", at: "pelvis"), (name: "pelvis", at: "pelvis", on: "root"),
+        (name: "chest", at: "waist", on: "pelvis"), (name: "head", at: "neck", on: "chest"),
+        (name: "shoulder_l", at: "shoulder_l", on: "chest"), (name: "elbow_l", at: "elbow_l", on: "shoulder_l"),
+        (name: "hand_l", at: "hand_l", on: "elbow_l"),
+        (name: "shoulder_r", at: "shoulder_r", on: "chest"), (name: "elbow_r", at: "elbow_r", on: "shoulder_r"),
+        (name: "hand_r", at: "hand_r", on: "elbow_r"),
+        (name: "hip_l", at: "hip_l", on: "pelvis"), (name: "knee_l", at: "knee_l", on: "hip_l"),
+        (name: "ankle_l", at: "ankle_l", on: "knee_l"),
+        (name: "hip_r", at: "hip_r", on: "pelvis"), (name: "knee_r", at: "knee_r", on: "hip_r"),
+        (name: "ankle_r", at: "ankle_r", on: "knee_r"),
+        (name: "rifle", at: "grip", on: "root"),
+    ],
+    blend_mm: 60,
     // The joint the shot leaves the barrel at: the last ring of the rifle stands on it.
     muzzle: "tip",
     grow: (1000, 1050, 1080),
     parts: [
         // ---- The body ----
-        (name: "jacket", node: "torso", sides: (14, 6, 4), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "jacket", node: "torso", bones: ["pelvis", "chest"], sides: (14, 6, 4), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
             (j: "pelvis", d: (0, -70, 0), r: (150, 205), lod: 2, mat: "cloth"),
             (j: "waist", d: (-10, -35, 0), r: (128, 182), lod: 0, mat: "web"),
             (j: "waist", d: (0, 35, 0), r: (130, 184), lod: 0, mat: "cloth"),
@@ -57,7 +77,7 @@
             (j: "neck", d: (-20, -20, 0), r: (100, 180), lod: 2, mat: "cloth"),
             (j: "neck", d: (0, 30, 0), r: (72, 76), lod: 0, mat: "cloth"),
         ]),
-        (name: "leg_l", node: "leg_l", sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
+        (name: "leg_l", node: "leg_l", bones: ["hip_l", "knee_l", "ankle_l"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
             (j: "hip_l", d: (0, 0, 0), r: (118, 110), lod: 2, mat: "trousers"),
             (j: "hip_l", d: (95, -220, -30), r: (112, 106), lod: 0, mat: "trousers"),
             (j: "knee_l", d: (0, 0, 0), r: (96, 90), lod: 1, mat: "trousers"),
@@ -65,7 +85,7 @@
             (j: "ankle_l", d: (0, 130, 0), r: (82, 78), lod: 2, mat: "boots"),
             (j: "ankle_l", d: (0, -110, 0), r: (58, 54), lod: 2, mat: "boots"),
         ]),
-        (name: "leg_r", node: "leg_r", sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
+        (name: "leg_r", node: "leg_r", bones: ["hip_r", "knee_r", "ankle_r"], sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
             (j: "hip_r", d: (0, 0, 0), r: (118, 110), lod: 2, mat: "trousers"),
             (j: "hip_r", d: (30, -220, 40), r: (112, 106), lod: 0, mat: "trousers"),
             (j: "knee_r", d: (0, 0, 0), r: (96, 90), lod: 1, mat: "trousers"),
@@ -73,18 +93,18 @@
             (j: "ankle_r", d: (25, 130, 0), r: (82, 78), lod: 2, mat: "boots"),
             (j: "ankle_r", d: (0, -110, 0), r: (58, 54), lod: 2, mat: "boots"),
         ]),
-        (name: "boot_l", node: "leg_l", sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+        (name: "boot_l", node: "leg_l", bones: ["ankle_l"], sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "ankle_l", d: (-95, -55, 0), r: (62, 58), lod: 2, mat: "boots"),
             (j: "ankle_l", d: (60, -60, -5), r: (60, 66), lod: 0, mat: "boots"),
             (j: "ankle_l", d: (215, -80, -15), r: (40, 56), lod: 2, mat: "boots"),
         ]),
-        (name: "boot_r", node: "leg_r", sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+        (name: "boot_r", node: "leg_r", bones: ["ankle_r"], sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "ankle_r", d: (-95, -55, -10), r: (62, 58), lod: 2, mat: "boots"),
             (j: "ankle_r", d: (60, -60, 15), r: (60, 66), lod: 0, mat: "boots"),
             (j: "ankle_r", d: (205, -80, 45), r: (40, 56), lod: 2, mat: "boots"),
         ]),
         // ---- The arms: the shoulder patch is the team colour ----
-        (name: "arm_l", node: "arm_l", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+        (name: "arm_l", node: "arm_l", bones: ["shoulder_l", "elbow_l", "hand_l"], sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "shoulder_l", d: (-15, 25, 55), r: (54, 56), lod: 0, mat: "cloth"),
             (j: "shoulder_l", d: (0, 10, -10), r: (88, 92), lod: 1, mat: "team"),
             (j: "shoulder_l", d: (88, -112, -2), r: (82, 84), lod: 1, mat: "cloth"),
@@ -94,7 +114,7 @@
             (j: "hand_l", d: (-25, -10, -20), r: (58, 60), lod: 0, mat: "skin"),
             (j: "hand_l", d: (22, -2, 22), r: (52, 52), lod: 1, mat: "skin"),
         ]),
-        (name: "arm_r", node: "arm_r", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+        (name: "arm_r", node: "arm_r", bones: ["shoulder_r", "elbow_r", "hand_r"], sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "shoulder_r", d: (0, 25, -55), r: (56, 54), lod: 0, mat: "cloth"),
             (j: "shoulder_r", d: (0, 10, 10), r: (92, 88), lod: 1, mat: "team"),
             (j: "shoulder_r", d: (0, -118, 58), r: (84, 82), lod: 1, mat: "cloth"),
@@ -105,21 +125,21 @@
             (j: "hand_r", d: (30, 5, -10), r: (52, 52), lod: 1, mat: "skin"),
         ]),
         // ---- The head and the two helmets ----
-        (name: "head", node: "head", sides: (10, 4, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
+        (name: "head", node: "head", bones: ["head"], sides: (10, 4, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
             (j: "neck", d: (0, -10, 0), r: (62, 62), lod: 1, mat: "skin"),
             (j: "head", d: (-15, -95, 0), r: (72, 64), lod: 0, mat: "skin"),
             (j: "head", d: (0, -70, 0), r: (104, 84), lod: 0, mat: "skin"),
             (j: "head", d: (0, 30, 0), r: (118, 100), lod: 1, mat: "skin"),
         ]),
-        (name: "nose", node: "head", sides: (4, 0, 0), up: (1, 0, 0), boxy: 600, caps: (true, true), rings: [
+        (name: "nose", node: "head", bones: ["head"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 600, caps: (true, true), rings: [
             (j: "head", d: (112, -52, 0), r: (24, 20), lod: 0, mat: "skin"),
             (j: "head", d: (108, 5, 0), r: (16, 14), lod: 0, mat: "skin"),
         ]),
-        (name: "chinstrap", node: "head", sides: (10, 0, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
+        (name: "chinstrap", node: "head", bones: ["head"], sides: (10, 0, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
             (j: "head", d: (-35, -84, 0), r: (74, 82), lod: 0, mat: "leather"),
             (j: "head", d: (-30, 10, 0), r: (76, 106), lod: 0, mat: "leather"),
         ]),
-        (name: "helmet_m", node: "head", only: Some("meridian"), sides: (16, 6, 4), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "helmet_m", node: "head", bones: ["head"], only: Some("meridian"), sides: (16, 6, 4), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
             (j: "head", d: (-5, 0, 0), r: (196, 172), lod: 2, mat: "helmet"),
             (j: "head", d: (-5, 16, 0), r: (188, 167), lod: 1, mat: "team"),
             // The band is 90 mm high (it ends at the ring 106 mm up): the Meridian red is quiet, so its helmet shows more of it.
@@ -128,49 +148,49 @@
             (j: "head", d: (-5, 135, 0), r: (128, 114), lod: 0, mat: "helmet"),
             (j: "head", d: (-5, 172, 0), r: (60, 54), lod: 2, mat: "helmet"),
         ]),
-        (name: "helmet_v", node: "head", only: Some("veyran"), sides: (16, 6, 4), up: (1, 0, 0), boxy: 150, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "helmet_v", node: "head", bones: ["head"], only: Some("veyran"), sides: (16, 6, 4), up: (1, 0, 0), boxy: 150, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
             (j: "head", d: (-6, 0, 0), r: (184, 168), lod: 2, mat: "helmet"),
             (j: "head", d: (-6, 30, 0), r: (174, 158), lod: 1, mat: "team"),
             (j: "head", d: (-6, 84, 0), r: (163, 147), lod: 1, mat: "helmet"),
             (j: "head", d: (-6, 158, 0), r: (122, 106), lod: 2, mat: "helmet"),
         ]),
         // The neck skirt: its front half is inside the head.
-        (name: "skirt_v", node: "head", only: Some("veyran"), sides: (12, 3, 0), up: (1, 0, 0), smooth: true, caps: (true, false), rings: [
+        (name: "skirt_v", node: "head", bones: ["head"], only: Some("veyran"), sides: (12, 3, 0), up: (1, 0, 0), smooth: true, caps: (true, false), rings: [
             (j: "head", d: (-124, -66, 0), r: (152, 178), lod: 1, mat: "helmet"),
             (j: "head", d: (-30, 12, 0), r: (152, 160), lod: 1, mat: "helmet"),
         ]),
         // ---- The kit ----
-        (name: "pack", node: "torso", sides: (4, 4, 4), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "pack", node: "torso", bones: ["chest"], sides: (4, 4, 4), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
             (j: "back", d: (0, -160, 0), r: (88, 150), lod: 2, mat: "pack"),
             (j: "back", d: (5, 130, 0), r: (76, 140), lod: 2, mat: "team"),
         ]),
-        (name: "flap", node: "torso", sides: (4, 4, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
+        (name: "flap", node: "torso", bones: ["chest"], sides: (4, 4, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
             (j: "back", d: (-62, 50, 0), r: (42, 108), lod: 1, mat: "team"),
             (j: "back", d: (-56, 146, 0), r: (46, 108), lod: 1, mat: "team"),
         ]),
-        (name: "roll", node: "torso", only: Some("meridian"), sides: (10, 3, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
+        (name: "roll", node: "torso", bones: ["chest"], only: Some("meridian"), sides: (10, 3, 0), up: (0, 1, 0), smooth: true, caps: (true, true), far_caps: (true, true), rings: [
             (j: "back", d: (30, 180, -190), r: (66, 66), lod: 1, mat: "roll"),
             (j: "back", d: (30, 180, 190), r: (66, 66), lod: 1, mat: "roll"),
         ]),
-        (name: "canister", node: "torso", only: Some("veyran"), sides: (10, 0, 0), up: (0, 1, 0), smooth: true, caps: (true, true), rings: [
+        (name: "canister", node: "torso", bones: ["chest"], only: Some("veyran"), sides: (10, 0, 0), up: (0, 1, 0), smooth: true, caps: (true, true), rings: [
             (j: "back", d: (20, -190, -170), r: (66, 66), lod: 0, mat: "helmet"),
             (j: "back", d: (20, -190, 170), r: (66, 66), lod: 0, mat: "helmet"),
         ]),
-        (name: "pouch_l", node: "torso", sides: (4, 0, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), rings: [
+        (name: "pouch_l", node: "torso", bones: ["pelvis"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), rings: [
             (j: "waist", d: (125, -80, -85), r: (42, 62), lod: 1, mat: "web"),
             (j: "waist", d: (130, 65, -85), r: (42, 62), lod: 1, mat: "web"),
         ]),
-        (name: "pouch_r", node: "torso", sides: (4, 0, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), rings: [
+        (name: "pouch_r", node: "torso", bones: ["pelvis"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), rings: [
             (j: "waist", d: (125, -80, 85), r: (42, 62), lod: 1, mat: "web"),
             (j: "waist", d: (130, 65, 85), r: (42, 62), lod: 1, mat: "web"),
         ]),
-        (name: "canteen", node: "torso", sides: (8, 0, 0), up: (1, 0, 0), smooth: true, caps: (true, true), rings: [
+        (name: "canteen", node: "torso", bones: ["pelvis"], sides: (8, 0, 0), up: (1, 0, 0), smooth: true, caps: (true, true), rings: [
             (j: "waist", d: (-40, -170, 195), r: (66, 42), lod: 0, mat: "leather"),
             (j: "waist", d: (-40, -20, 190), r: (60, 38), lod: 0, mat: "leather"),
         ]),
         // The straps run up the chest and over the shoulder in the plane of X and Y, so their `up` is Z: an `up` in that
         // plane passes through the path on the shoulder and the strap turns through itself.
-        (name: "strap_l", node: "torso", sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+        (name: "strap_l", node: "torso", bones: ["pelvis", "chest"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
             (j: "waist", d: (105, 30, -95), r: (28, 16), lod: 0, mat: "web"),
             (j: "chest", d: (138, 0, -90), r: (28, 16), lod: 0, mat: "web"),
             (j: "chest", d: (132, 110, -88), r: (28, 16), lod: 0, mat: "web"),
@@ -178,7 +198,7 @@
             (j: "neck", d: (-25, 12, -98), r: (28, 16), lod: 0, mat: "web"),
             (j: "neck", d: (-115, -30, -100), r: (28, 16), lod: 0, mat: "web"),
         ]),
-        (name: "strap_r", node: "torso", sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+        (name: "strap_r", node: "torso", bones: ["pelvis", "chest"], sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
             (j: "waist", d: (105, 30, 95), r: (28, 16), lod: 0, mat: "web"),
             (j: "chest", d: (138, 0, 90), r: (28, 16), lod: 0, mat: "web"),
             (j: "chest", d: (132, 110, 88), r: (28, 16), lod: 0, mat: "web"),
@@ -187,14 +207,14 @@
             (j: "neck", d: (-115, -30, 100), r: (28, 16), lod: 0, mat: "web"),
         ]),
         // ---- The rifle ----
-        (name: "rifle", node: "arm_r", sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
+        (name: "rifle", node: "arm_r", bones: ["rifle"], sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
             (j: "butt", d: (0, -15, 0), r: (66, 28), lod: 2, mat: "wood"),
             (j: "grip", d: (-60, 0, 10), r: (40, 27), lod: 0, mat: "gun"),
             (j: "guard", d: (0, 0, 0), r: (42, 30), lod: 0, mat: "wood"),
             (j: "front", d: (0, 0, 0), r: (34, 27), lod: 1, mat: "gun"),
             (j: "tip", d: (0, 0, 0), r: (23, 23), lod: 2, mat: "gun"),
         ]),
-        (name: "magazine", node: "arm_r", sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), rings: [
+        (name: "magazine", node: "arm_r", bones: ["rifle"], sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), rings: [
             (j: "guard", d: (-30, -20, 4), r: (34, 20), lod: 0, mat: "gun"),
             (j: "guard", d: (-10, -150, 0), r: (32, 20), lod: 0, mat: "gun"),
         ]),

@@ -124,7 +124,10 @@ mod tests {
             2.8
         );
         assert_eq!(look.stride_speed_of("some/other.glb"), 1.9);
-        assert_eq!(look.stride_speeds.len(), 2);
+        // The painted riflemen of set v6 (WP11.13c).
+        assert_eq!(look.stride_speed_of("set_v6/meridian_rifleman.glb"), 2.8);
+        assert_eq!(look.stride_speed_of("set_v6/veyran_rifleman.glb"), 2.8);
+        assert_eq!(look.stride_speeds.len(), 4);
     }
 
     #[test]
