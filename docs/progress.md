@@ -5499,6 +5499,18 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Open.** `Order::Attack` does not step back. Found by a throwaway run over random maps and not of this WP: on 1 map of 6,000 the route search
   never ends (the route stays `Wanted`), also for a plain `Move`: WP4.2b fixes one cause; that map was not run again.
 
+### WP0.114c note: renderer start (`wp/0.114c-renderer-start`)
+
+* **What.** `SF_GPU_TRACE` prints lap times of the renderer set-up steps; the game start sets the sample count before the
+  terrain and the three looks (`docs/rules/msaa.md`, "The order of the game start"), so the occlusion, haze and bloom are made once.
+* **Measured (software adapter, a laptop, Windows 11, DX12 WARP).** Renderer set-up of a test is 1.2 to 2.0 s (device about
+  0.9 s, `Renderer::build` 0.3 to 0.5 s) plus about 1.4 to 1.7 s for the first `set_terrain` (the terrain pipeline), and about 0.25 s
+  for each first `set_ao`. A second build of the same pipeline is cheap on WARP (6.7 ms for the terrain pipeline, 4 samples). Creating
+  the scene shader module costs about 3 ms a call, so one shader module per source was not done. The new start order saves at most about
+  0.1 s of 1.8 s locally, four runs whose ranges overlap (table in the PR): the use of this WP is the laps and the rule, not speed. The 25 s a test on the Windows runner is not reproduced here (one such test takes 4.3 to 4.9 s
+  here); it is not explained by renderer set-up.
+* **Kept.** No golden, `.expected`, threshold or picture moved; no test dropped.
+
 ### WP0.114d note: driver install in CI (`wp/0.114d-ci-driver-install`)
 
 * **Cause (measured).** Run 51132196730: in three of ten Linux groups the step took 493 to 530 s; the log of one shows
@@ -5518,3 +5530,22 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   `*.archive.ubuntu.com` host; that wider pattern is shown by the stub test only.
 * **Not done.** The step still runs in every Linux group (no proof per group; a group without the driver would fail on
   "no GPU adapter" anyway).
+
+### WP11.11j1b note: cracked-earth colour (`wp/11.11j1b-earth-colour`)
+
+* **What.** `earth_cracked` `mean` in `assets/config/terrain_gen.ron` goes from (108, 92, 62) to (114, 91, 62); the tool
+  made new `earth_cracked_albedo.png` and `splat_manifest.ron` (`far_mean` (110, 94, 63) to (116, 93, 63)). Contrast, the
+  other four layers, `earth_cracked_nr.png` and `tufts.png` are byte-identical.
+* **Measured (default light, `Lighting::default`).** Ground Lab (38.5, 1.4, 19.4) before, (38.8, 4.6, 20.0) after. The
+  rifleman's body Lab at L0 pitch 0 is (31.7, -3.1, 13.0). dE on bare earth, rifleman: 10.38, 11.30, 11.93 before; 12.61,
+  13.45, 14.12 after. The plan's hand estimate of the body (L 37, a -8, b 19) was wrong; the move was chosen from these
+  printed values.
+* **Tests.** `BARE_EARTH_MISSES` is gone; `tufted_grass_keeps_the_body_limit_of_12` has no exception;
+  `the_rifleman_has_room_on_cracked_earth` (at least 12.3); an ignored `splat_layer_margins_report`.
+* **Found, not fixed.** The report shows `mud` against the heavy tank (L1) at dE 1.5 to 3.4 under every light: mud has no
+  tufts, so no test measures its body margin. Not this package.
+* **Nits of #292.** `tufts_gpu.rs` bias -1 is called `sharper`, not `shipped` (the game ships -0.4); the shimmer numbers
+  in `docs/rules/terrain.md` are said to be upper bounds; three long comments in `tufts.wgsl` wrapped (the
+  struct-copy check reads the shader's `Globals`, not comments;
+  `tufts_gpu` passed after the rewrap).
+* **Pictures.** `docs/screenshots/wp11.11j1b/`. The splat and tuft GPU goldens did not move.

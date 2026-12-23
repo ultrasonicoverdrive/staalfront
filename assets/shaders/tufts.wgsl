@@ -1,13 +1,14 @@
 // Grass tufts (WP11.11j2, WP11.11j2b, docs/rules/terrain.md "Grass tufts"): one card a tuft, turned to the
-// camera (the same way for every tuft, but for a small yaw of its own) and leaned back, one instance of 16 bytes each, drawn in the scene pass straight after the ground
-// decals. A tuft is ground: it is lit as level ground, takes the terrain's sun shadow and fog of war, leaves
-// the haze mask alone and writes no depth (the occlusion, the haze and the smoke see the ground under it).
-// It shrinks on worn ground and thins out, shrinks and takes the ground's colour with distance.
+// camera (the same way for every tuft, but for a small yaw of its own) and leaned back, one instance of 16
+// bytes each, drawn in the scene pass straight after the ground decals. A tuft is ground: it is lit as
+// level ground, takes the terrain's sun shadow and fog of war, leaves the haze mask alone and writes no
+// depth (the occlusion, the haze and the smoke see the ground under it). It shrinks on worn ground and
+// thins out, shrinks and takes the ground's colour with distance.
 //
 // An instance is `root` (the foot of the tuft in the world, metres) and `bits` (keep in step with
-// `sf_render::tufts::TuftInstance`): 0..3 the picture, 3..11 the yaw (bit 3 mirrors the
-// picture; the whole byte is a small turn from the camera's axis, or in 1/256 turn the card's yaw without an eye), 11..19 the size
-// between scale_min and scale_max, 19..27 the fade hash, 27 hidden, 28..31 the leading ground layer.
+// `sf_render::tufts::TuftInstance`): 0..3 the picture, 3..11 the yaw (bit 3 mirrors the picture; the whole
+// byte is a small turn from the camera's axis, or in 1/256 turn the card's yaw without an eye), 11..19 the
+// size between scale_min and scale_max, 19..27 the fade hash, 27 hidden, 28..31 the leading ground layer.
 
 // A copy of the scene's `Globals` (scene.wgsl, terrain.wgsl, decal.wgsl; a test checks it).
 struct Globals {
@@ -291,11 +292,11 @@ fn seen_at(world: vec3<f32>) -> vec2<f32> {
     return smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), seen);
 }
 
-// The colour of a tuft: its picture in its own tone, pulled to the mean of the ground it stands on (most at
-// its foot, so that the card has no lower edge to see; CPU copy: tufts::ground_pull), lit as level ground, dimmed where
-// it is explored but not visible, and going to the shroud's colour with the ground under it. (Taking the
-// alpha down instead, as a decal does, would leave bright specks along the edge of the shroud: the ground
-// is mixed already.)
+// The colour of a tuft: its picture in its own tone, pulled to the mean of the ground it stands on (most
+// at its foot, so that the card has no lower edge to see; CPU copy: tufts::ground_pull), lit as level
+// ground, dimmed where it is explored but not visible, and going to the shroud's colour with the ground
+// under it. (Taking the alpha down instead, as a decal does, would leave bright specks along the edge of
+// the shroud: the ground is mixed already.)
 fn tuft_colour(in: VertexOut, texel: vec3<f32>, seen: vec2<f32>) -> vec3<f32> {
     let own = mix(tuft.lean.z, tuft.look.y, smoothstep(0.0, tuft.lean.w, in.height));
     let pull = max(own, in.fade);
