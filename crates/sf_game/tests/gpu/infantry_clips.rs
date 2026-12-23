@@ -4,6 +4,9 @@
 //! real renderer. The walker walks at the speed the simulation gives him and the picture goes with him, so the marks on
 //! the ground (every half metre) go back under him: a boot that is down stays on its mark.
 //!
+//! A second picture is a selected squad as a match draws it at the start zoom: the formation the game makes, some of the
+//! men on their way, with their rings and bars, and one who has fallen beside them.
+//!
 //! Ignored: it writes pictures and checks only that the clip moves and which level it is seen at.
 //! `SF_SAVE_SHOTS=<dir> cargo test -p sf_game --test gpu -- infantry_clips:: --ignored` (`docs/screenshots/wp11.13c/`).
 
@@ -335,5 +338,175 @@ fn the_clips_of_both_riflemen_as_strips() {
                 .expect("save shot");
             }
         }
+    }
+}
+
+/// A flat field of grass of 48 cells.
+fn meadow() -> sf_data::map::Map {
+    use sf_data::terrain::{TerrainLayer, TerrainTypes};
+    let (cells, side) = (48_u32, 48 * 4_u32);
+    sf_data::map::Map::from_parts(
+        side,
+        side,
+        64.0,
+        vec!["grass".into()],
+        vec![0; ((side + 1) * (side + 1)) as usize],
+        vec![0; (side * side) as usize],
+    )
+    .expect("map")
+    .with_terrain(
+        TerrainLayer::new(cells, cells, vec![0; (cells * cells) as usize]).expect("layer"),
+        &TerrainTypes::embedded(),
+    )
+    .expect("terrain")
+}
+
+/// Twelve riflemen walk to a point together, so they stand in the formation of the game; then four of them go on. All
+/// twelve are selected. A thirteenth, not selected, falls beside them. By day, 1280 x 720, zoom 0.30.
+#[test]
+#[ignore = "writes squad_selected of docs/screenshots/wp11.13c, run by hand"]
+fn a_selected_squad_at_the_start_zoom() {
+    use sf_game::commands::LOCAL_PLAYER;
+    use sf_game::selection::Selection;
+    use sf_game::selection_view::{FrameGeometry, SelectionView};
+    use sf_game::sim_snapshot::SimSnapshot;
+    use sf_render::Ground;
+    use sf_sim::{Command, EntityId, Order, World, WorldConfig};
+    let defs = UnitDefs::embedded();
+    let mut s = scene();
+    s.shape = s
+        .roster
+        .shape_for(s.kind, Some(Faction::Meridian))
+        .expect("a shape");
+    s.inst.set_shadow_look(ShadowLook::embedded());
+    let map = meadow();
+    let ground = std::sync::Arc::new(sf_render::TerrainGround::new(&map));
+    // The look of a match by day.
+    let looks = sf_render::terrain_look::TerrainLooks::embedded();
+    let splat = looks.splat().expect("splat");
+    let tiles = sf_render::terrain_splat::SplatSet::load(&assets(), &splat.manifest);
+    s.renderer
+        .set_terrain_splat(Some(tiles.expect("the splat tiles")));
+    s.renderer.set_terrain(&map);
+    let light = sf_game::light_state::LightState::embedded(None).unwrap();
+    let mut grade = sf_game::grade_state::GradeState::embedded();
+    grade.choose(light.grade_name());
+    s.renderer.set_grade(*grade.params());
+    s.renderer.set_lighting(light.lighting());
+    s.renderer.set_sun_shadow(Some(light.sun_shadow()));
+    s.renderer
+        .set_ao(Some(sf_data::ao_look::AoLook::embedded()))
+        .expect("the occlusion");
+
+    let mut world = World::new(WorldConfig::new(1).with_map_size(48, 48))
+        .unwrap()
+        .with_units(sf_bridge::unit_table(&defs).unwrap())
+        .unwrap();
+    let give = |world: &mut World, command: Command| {
+        let tick = world.tick();
+        world.schedule(tick, LOCAL_PLAYER, command).unwrap();
+    };
+    for i in 0..13 {
+        let pos = if i < 12 {
+            Vec2::from_ints(18 + i % 4, 22 + i / 4)
+        } else {
+            Vec2::from_ints(26, 22)
+        };
+        give(
+            &mut world,
+            Command::SpawnUnit {
+                kind: s.kind,
+                pos,
+                owner: LOCAL_PLAYER,
+            },
+        );
+    }
+    world.step();
+    let men: Vec<EntityId> = world.snapshot().iter().map(|v| v.id).collect();
+    assert_eq!(men.len(), 13);
+    let go = |ids: &[EntityId], x: i32, y: i32| Command::Order {
+        ids: ids.to_vec(),
+        order: Order::Move(Vec2::from_ints(x, y)),
+        queued: false,
+    };
+    // Arrived long before tick 300; the four go on at 300, the picture is of tick 316. The thirteenth falls at 292.
+    let (on, last, falls) = (300_u32, 316_u32, 292_u32);
+    give(&mut world, go(&men[..12], 24, 24));
+    for tick in 1..=last {
+        if tick == on {
+            give(&mut world, go(&men[..4], 32, 26));
+        }
+        world.step();
+        let list: Vec<Motion> = world
+            .snapshot()
+            .iter()
+            .filter(|v| v.id != men[12] || tick < falls)
+            .map(|v| {
+                let shape = s.shape;
+                Motion::from_fixed(shape, v.owner.0, v.prev_pos, v.pos, v.prev_facing, v.facing)
+                    .with_shadow_class(sf_render::shadow::ShadowClass::Infantry)
+                    .with_id(UnitId::from_parts(v.id.index(), v.id.generation()))
+            })
+            .collect();
+        let gone = DeathNote {
+            index: men[12].index(),
+            generation: men[12].generation(),
+            wreck: false,
+            structure: false,
+        };
+        let notes = if tick == falls { vec![gone] } else { vec![] };
+        let clock = s.book.clock_at(u64::from(tick), 0.0);
+        s.book.feed(&mut s.inst, list, &notes, clock);
+    }
+    let walking = |id: &EntityId| {
+        let v = world.get(*id).expect("alive");
+        v.pos != v.prev_pos
+    };
+    assert_eq!(men.iter().filter(|m| walking(m)).count(), 4, "four jog");
+
+    let mut selection = Selection::new(LOCAL_PLAYER);
+    let snap = SimSnapshot::capture(&world);
+    selection.drag(&snap, &men[..12], false);
+    assert_eq!(selection.ids().len(), 12);
+    let cfg = CameraConfig {
+        map_size: DVec2::new(192.0, 192.0),
+        ..CameraConfig::default()
+    };
+    let mut cam = Camera::new(cfg, WINDOW.0, WINDOW.1);
+    cam.set_ground(ground.clone());
+    cam.set_zoom(0.30);
+    cam.set_focus(DVec2::new(100.0, 95.0));
+    let vp = cam.view_proj();
+    let eye = EyeView::from_view_proj(vp, WINDOW.1 as f32);
+    let frustum = Frustum::from_view_proj(vp);
+    let clock = s.book.clock_at(u64::from(last), 0.5);
+    let view =
+        FrameView::new(&frustum, 0.5, eye, Blend::MODELS, 1.0).with_anim_clock(&s.book, clock);
+    s.inst.build_frame(&view, |x, z| {
+        ground.height(f64::from(x), f64::from(z)) as f32
+    });
+    s.renderer.set_view_proj(vp);
+    let mut ui = sf_ui::Ui::new(sf_ui::UiConfig::default());
+    ui.begin_frame(sf_ui::UiInput::default(), WINDOW, 1.0);
+    ui.end_frame();
+    let frame = FrameGeometry {
+        view_proj: vp,
+        viewport: [WINDOW.0 as f32, WINDOW.1 as f32],
+        ui_scale: 1.0,
+        blend: Blend::MODELS,
+        icon_px: s.inst.icon_params().size_px,
+    };
+    let mut layer = ui.world_layer();
+    SelectionView::default().mark(&mut s.inst, &selection, &snap, &frame, &mut layer);
+    s.renderer.upload_units(&s.inst);
+    let mut draw = sf_ui::UiRenderer::new(&s.renderer.gpu().device, s.renderer.color_format());
+    let img = s
+        .renderer
+        .render_to_image_with(|t| draw.render(t, &mut ui))
+        .expect("renders");
+    if let Some(dir) = std::env::var_os("SF_SAVE_SHOTS") {
+        let dir = PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).expect("shot directory");
+        image::write_png(&dir.join("squad_selected.png"), &img).expect("save shot");
     }
 }

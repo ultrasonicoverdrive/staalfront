@@ -55,7 +55,8 @@ role its skeleton moves the role in this list.
 - **A moving man shows more ends.** The lying man turns the foot of his jacket and pack to the camera, so `mid_caps` closes
   the ends of a part at level 1 only (jacket, pack, flap, and the muzzle). `fast::infantry_rig::no_open_end_shows_in_any_clip`
   looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 8 at level 1
-  (measured 6.5, the Veyran skirt from inside) and 70 at level 2 (measured 63: there is no triangle left for a lid).
+  (measured 6.5, the Veyran skirt from inside and the open butt of the rifle; that is the mean of eight headings at the
+  52.6 degrees of the game, a single view from 45 degrees has up to 18, a third of it the butt) and 70 at level 2 (measured 63: there is no triangle left for a lid).
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
 - **Levels.** 1500 / 320 / 60 triangles at most (level 1 was 250 until WP11.13a; the figures have 1312 / 274 / 60 and
@@ -116,7 +117,9 @@ role its skeleton moves the role in this list.
 - **The four clips.** `idle`, 4 s, loops: the weight goes from leg to leg and he looks and points left and right. `walk`,
   0.6 s, loops: a jog of two steps. `fire`, 0.4 s, once: still
   while the flash shows, then the kick (the barrel climbs 0.3 m, chest and hips rock back) and back to the stance. The rifle fires
-  once a second, so the clip always ends before the next shot. The kick is clear at zoom 0.12 and 1 to 3 pixels at 0.30.
+  once a second, so the clip always ends before the next shot; a man who stands keeps the aim it ends on until 1.2 s after the shot
+  (`fire_hold_seconds` of `assets/config/anim_look.ron`), so he does not look around between two shots, and one who walks off
+  does so at once (`anim_trial_look::a_rifleman_keeps_his_aim_from_shot_to_shot`). The kick is clear at zoom 0.12 and 1 to 3 pixels at 0.30.
   `die`, 1.2 s, once and held: thrown back, the knees give, down onto his face, the rifle beside him. There is one fall, whatever the shot
   came from: the engine has one `die` per model and picks no other.
 - **No skating.** A boot is on the ground 450 thousandths of the cycle and goes 756 mm back under him: 2.8 m/s, the speed of the
@@ -128,9 +131,12 @@ role its skeleton moves the role in this list.
 - **The flash.** An anchor does not move with a bone yet, so the flash is drawn at the `muzzle` of the stance. For the 0.08 s
   it shows (frames 0 to 2.4) the barrel tip stays within 50 mm of it (39 at the most), a pixel at the start zoom; the recoil comes
   after.
-- **Two boxes.** Picking, culling and the contact shadow use the box that holds every pose of every clip (2.98 and 2.97 m), so a
-  standing man has a wide click box and a wide soft shadow under him. The level of detail goes by the stance alone
-  (`ModelBounds::rest_diameter`, 2.27 and 2.26 m): with the box of all poses the lower part of the screen drew every soldier at
+- **Two boxes.** The culling uses what holds every pose of every clip (a box of 2.98 and 2.97 m, `ModelBounds::reach`), so a falling
+  man never disappears at the edge of the screen. The click box, the selection ring, the health bar, the contact shadow and
+  the level of detail go by the box of the stance (`ModelBounds::rest_min` and `rest_max`, 1.27 x 0.69 m on the ground, 2.27 and 2.26 m
+  across), in every pose: the ring is 1.59 m wide and men in formation stand 1.81 m apart, where the box of all poses
+  would give rings of 2.40 m that overlap (`anim_trial_look::the_drawn_box_of_a_rifleman_is_that_of_his_stance`). The dead man
+  keeps the shadow of the standing one; he is never picked or marked. As for the level: with the box of all poses the lower part of the screen drew every soldier at
   level 0 because he would lie down one day. At the start zoom he is at level 1 from the middle to the bottom edge of a 1280 x 720
   window; on 1920 x 1080 he is at level 0 from the middle down, as he was without clips
   (`anim_trial_look::the_level_of_detail_goes_by_the_stance_to_the_bottom_edge`). The dead man still lies over his own origin with

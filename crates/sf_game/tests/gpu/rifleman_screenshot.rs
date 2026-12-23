@@ -348,7 +348,7 @@ impl Trial {
             .chain
             .bounds()
             .expect("a model with bounds")
-            .rest_diameter;
+            .rest_diameter();
         (diameter, self.chain.ideal(diameter * px_per_m))
     }
 }

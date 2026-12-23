@@ -27,6 +27,10 @@
     // A unit that moved in one of the last this-many ticks still counts as walking, so a unit that
     // stops for a tick behind a neighbour does not flicker to `idle` and back (ticks are 50 ms).
     walk_hold_ticks: 3,
+    // Seconds after a shot in which a unit that stands still keeps its aim (the last frame of its `fire` clip) before it
+    // looks around again (`idle`). A little over the reload of the rifle (1 s), so a man in a fight stays on his target
+    // from shot to shot. A unit that walks off does so at once.
+    fire_hold_seconds: 1.2,
     // Seconds a destroyed unit holds the last frame of its `die` clip before it is taken away (a unit
     // that leaves a wreck has none of this: the wreck takes over at once).
     die_hold_seconds: 4.0,

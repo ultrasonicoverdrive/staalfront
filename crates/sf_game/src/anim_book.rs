@@ -14,7 +14,8 @@
 //! * **fire**: for the length of the model's `fire` clip after a shot (the effects queue's `Fire`
 //!   event of the unit, shown with its muzzle flash). A shot **wins over walking**: a unit that fires
 //!   on the move shows the shot, because the shot is what the player reads at a distance; legs and
-//!   arms are one clip, there are no layers yet.
+//!   arms are one clip, there are no layers yet. A unit that stands keeps its aim (the last frame of the clip) until
+//!   `fire_hold_seconds` after the shot, so it does not look around between two shots of a fight.
 //! * **die**: a unit destroyed without leaving a wreck (the sim's `Death` with `wreck: None` and
 //!   not a structure: today the infantry) stays in the picture, plays its `die` clip once and holds
 //!   the last frame for `die_hold_seconds`, then goes. A unit that leaves a wreck (vehicles) is
@@ -453,6 +454,7 @@ impl AnimBook {
                 .is_some_and(|c| c.has(AnimState::Fire))
             {
                 e.pose.fire_since = Some(clock);
+                e.pose.fire_hold = self.look.fire_hold_seconds;
             }
         }
     }

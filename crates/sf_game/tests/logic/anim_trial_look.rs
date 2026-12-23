@@ -258,6 +258,103 @@ fn a_killed_rifleman_lies_for_the_clip_and_the_hold_then_goes() {
     }
 }
 
+/// What the game draws round a rifleman is the size of a standing man (WP11.13c): the box that the click, the selection
+/// ring, the health bar and the contact shadow go by is that of his stance, 1.27 x 0.69 m, and not the 1.92 x 1.27 m of
+/// all his poses. So the rings of men side by side in a formation, 1.81 m apart, stay clear of each other. The culling
+/// keeps the farthest point of every pose.
+#[test]
+fn the_drawn_box_of_a_rifleman_is_that_of_his_stance() {
+    use sf_game::selection_view::{GroundShape, ring_shape};
+    use sf_render::camera::DVec2;
+    use sf_render::{Camera, CameraConfig, FrameView, Frustum};
+    let defs = UnitDefs::embedded();
+    let (roster, mut instancer) = scene(&defs);
+    let mut cam = Camera::new(CameraConfig::default(), 1280, 720);
+    cam.set_focus(DVec2::new(40.0, 40.0));
+    let frustum = Frustum::from_view_proj(cam.view_proj());
+    for faction in FACTIONS {
+        let shape = rifleman(&defs, &roster, Some(faction));
+        instancer.update_tick([man(shape, 40.0, 0.0)]);
+        instancer.build_frame(&FrameView::models_only(&frustum, 1.0), |_, _| 0.0);
+        let mut seen = Vec::new();
+        instancer.visit_drawn(|_| true, |d| seen.push(d));
+        assert_eq!(seen.len(), 1, "{faction:?}");
+        let bounds = *instancer.models().model(shape).bounds().expect("bounds");
+        let ([along, high, across], centre) = (seen[0].size, seen[0].centre);
+        println!("{faction:?}: {along:.3} x {across:.3} m, {high:.3} m high, centre {centre:?}");
+        assert!((along - 1.27).abs() < 0.03, "{faction:?}: {along}");
+        assert!((across - 0.69).abs() < 0.03, "{faction:?}: {across}");
+        assert!(
+            (high - bounds.rest_max.y).abs() < 1e-5,
+            "{faction:?}: {high}"
+        );
+        // He faces +x, so the middle of his box is that far ahead of his place.
+        let ahead = 0.5 * (bounds.rest_min.x + bounds.rest_max.x);
+        assert!((centre[0] - 40.0 - ahead).abs() < 0.01, "{centre:?}");
+        let GroundShape::Circle(radius) = ring_shape(None, seen[0].size) else {
+            panic!("a man has a round ring");
+        };
+        assert!(
+            2.0 * radius < 1.81,
+            "{faction:?}: ring {:.2} m",
+            2.0 * radius
+        );
+        // The box of all poses is larger, and the culling margin reaches round it.
+        let far = bounds.min.abs().max(bounds.max.abs());
+        assert!(bounds.max.x - bounds.min.x > along + 0.5, "{bounds:?}");
+        assert!(bounds.reach >= far.max_element(), "{bounds:?}");
+    }
+}
+
+/// A rifleman in a fight stays on his target (WP11.13c): from one shot to the next he fires or holds his aim and never
+/// goes back to `idle`, where he looks around. Holds `fire_hold_seconds` of the look file over the reload of his weapon.
+#[test]
+fn a_rifleman_keeps_his_aim_from_shot_to_shot() {
+    use sf_game::anim_book::new_book;
+    use sf_game::fx_events::{FxEvent, FxKind};
+    use sf_render::{AnimSource, AnimState, UnitId};
+    let defs = UnitDefs::embedded();
+    let (roster, mut instancer) = scene(&defs);
+    let kind = defs.kind_of("rifleman").unwrap();
+    let unit = defs.sim_units().iter().find(|u| u.kind == kind).unwrap();
+    let weapon = defs.sim_weapon(unit.weapons[0]).expect("he is armed");
+    let reload = f64::from(weapon.reload_ticks) * 0.05;
+    for faction in FACTIONS {
+        let shape = rifleman(&defs, &roster, Some(faction));
+        let clip = instancer
+            .skin_clips_of_shape(shape)
+            .expect("skinned")
+            .table
+            .seconds(AnimState::Fire);
+        assert!(
+            f64::from(clip) < reload,
+            "the clip ends before the next shot"
+        );
+        let mut book = new_book(Some(&roster), 0.05);
+        book.feed(&mut instancer, [man(shape, 40.0, 0.0)], &[], 1.0);
+        let shot = FxEvent {
+            kind: FxKind::Fire { slot: 0 },
+            shooter: 1,
+            pos: [40.0, 40.0],
+            ..FxEvent::default()
+        };
+        book.on_fire(&[shot], 1.0);
+        let state = |after: f64| {
+            let pose = book.pose(UnitId::from_parts(1, 0)).expect("tracked");
+            pose.resolve(1.0 + after, clip).0
+        };
+        for i in 0..=20 {
+            let after = reload * f64::from(i) / 20.0;
+            assert_eq!(state(after), AnimState::Fire, "{faction:?}: {after} s");
+        }
+        assert_eq!(
+            state(1.25),
+            AnimState::Idle,
+            "{faction:?}: the fight is over"
+        );
+    }
+}
+
 /// The level of detail goes by the stance and not by the box of all poses (WP11.13c): the lying man of the fall makes
 /// that box 2.98 m, and with it the lower part of the screen drew every soldier with the 1300 triangles of the close
 /// level. From the game's start zoom a rifleman who comes into view is at level 1 from the middle to the bottom edge of
@@ -288,7 +385,7 @@ fn the_level_of_detail_goes_by_the_stance_to_the_bottom_edge() {
                 let px = |size: f32| {
                     eye.projected_px(size, (ground + Vec3::Y * 0.88 - eye.eye).length())
                 };
-                let (stance, all) = (px(bounds.rest_diameter), px(bounds.diameter()));
+                let (stance, all) = (px(bounds.rest_diameter()), px(bounds.diameter()));
                 let level = chain.ideal(stance);
                 println!("{faction:?} {w}x{h} y {y}: {stance:.1} px, all poses {all:.1} px, level {level}");
                 level

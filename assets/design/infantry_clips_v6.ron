@@ -54,7 +54,7 @@
         (at: 400, pose: ()),
     ]),
     // Hit: thrown back, the knees give, forward onto the ground, face down beside the rifle. He ends over his own origin and
-    // stays as short as he can: the box of the model holds every pose, and picking and the contact shadow use it.
+    // stays as short as he can: the box that the culling uses holds every pose.
     die: (ms: 1200, keys: [
         (at: 0, pose: ()),
         (at: 130, ease: Out, pose: (

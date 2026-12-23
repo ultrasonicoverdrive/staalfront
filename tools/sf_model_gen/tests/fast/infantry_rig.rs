@@ -661,8 +661,8 @@ fn the_box_of_all_poses_stays_near_the_man_and_the_level_goes_by_the_stance() {
             .iter()
             .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p)));
         println!("{}: the stance alone {:.3} m", m.name, a.distance(b));
-        assert!((bounds.rest_diameter - a.distance(b)).abs() < 1e-4);
-        assert!(bounds.rest_diameter < 2.6, "{}", bounds.rest_diameter);
+        assert!((bounds.rest_min - a).length() < 1e-4 && (bounds.rest_max - b).length() < 1e-4);
+        assert!(bounds.rest_diameter() < 2.6, "{}", bounds.rest_diameter());
         assert!(lo.x > -1.1 && hi.x < 1.1 && lo.z > -0.8 && hi.z < 0.8);
         // And it holds what it should: every vertex of every frame.
         for clip in 0..NAMES.len() {

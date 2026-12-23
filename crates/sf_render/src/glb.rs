@@ -1801,7 +1801,7 @@ pub fn model_set(models: &[LoadedModel], switch_px: &[f32]) -> Result<ModelSet, 
     ModelSet::new(extra, chains)
 }
 
-/// The box of the finest level (rest pose; a skinned part in every pose of its clips), the diameter of its rest pose
+/// The box of the finest level (rest pose; a skinned part in every pose of its clips), the box of its rest pose
 /// alone, and the farthest any vertex of any level can get from the origin with the joints turned.
 pub fn bounds_of(model: &LoadedModel) -> ModelBounds {
     let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
@@ -1895,7 +1895,8 @@ pub fn bounds_of(model: &LoadedModel) -> ModelBounds {
     ModelBounds {
         min,
         max,
-        rest_diameter: rest_min.distance(rest_max),
+        rest_min,
+        rest_max,
         reach,
     }
 }
@@ -2502,7 +2503,8 @@ impl LoadedPack {
                 let b = chain.bounds().copied().unwrap_or(ModelBounds {
                     min: Vec3::ZERO,
                     max: Vec3::ONE,
-                    rest_diameter: Vec3::ONE.length(),
+                    rest_min: Vec3::ZERO,
+                    rest_max: Vec3::ONE,
                     reach: 1.0,
                 });
                 let size = (b.max - b.min).max(Vec3::splat(0.01));

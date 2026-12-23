@@ -758,8 +758,8 @@ fn style_extent(style: &Style, models: &ModelSet) -> (f32, f32) {
     (footprint.max(reach), tallest.max(reach))
 }
 
-/// What a unit's model looks like to the culling, the level selection and
-/// the picking: a box in the unit's frame, and the scale of its mesh.
+/// What a unit's model looks like to the level selection, the picking, the
+/// selection marks and the contact shadow: a box in the unit's frame, and the scale of its mesh.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ShapeGeom {
     /// `(along the facing, height from the ground, across)` of the click box.
@@ -1131,9 +1131,6 @@ impl Instancer {
         .map(|p| p.to_array())
     }
 
-    /// The look of shape `shape` to the culling, the level selection and
-    /// the picking: the model's real bounds (finest level) if it has them,
-    /// else the style's shape size.
     /// The model's box as drawn in the last frame: [`Instancer::geom`]'s size and
     /// footprint offset times the frame's model scale (1 before any frame). The model
     /// is scaled about the unit's origin, so the offset grows with it.
@@ -1152,13 +1149,24 @@ impl Instancer {
         )
     }
 
+    /// The look of shape `shape` to the level selection, the picking, the selection marks and the contact shadow: the
+    /// model's real box (finest level) in its rest pose if it has one, else the style's shape size. A skinned model
+    /// is a man in his stance here, not the box of all his clips (WP11.13c). The culling does not go by it: its
+    /// margins come from [`ModelBounds::reach`](crate::model::ModelBounds::reach) (`style_extent`).
     fn geom(&self, shape: u8) -> ShapeGeom {
         let s = self.style.shape(shape);
         match self.models.model(shape).bounds() {
             Some(b) => ShapeGeom {
-                size: [b.max.x - b.min.x, b.max.y.max(0.01), b.max.z - b.min.z],
-                offset: [0.5 * (b.min.x + b.max.x), 0.5 * (b.min.z + b.max.z)],
-                diameter: b.rest_diameter,
+                size: [
+                    b.rest_max.x - b.rest_min.x,
+                    b.rest_max.y.max(0.01),
+                    b.rest_max.z - b.rest_min.z,
+                ],
+                offset: [
+                    0.5 * (b.rest_min.x + b.rest_max.x),
+                    0.5 * (b.rest_min.z + b.rest_max.z),
+                ],
+                diameter: b.rest_diameter(),
                 scale: [1.0; 3],
             },
             None => ShapeGeom {
@@ -2531,7 +2539,8 @@ mod tests {
         let bounds = ModelBounds {
             min: Vec3::splat(-1.0),
             max: Vec3::splat(1.0),
-            rest_diameter: 12.0_f32.sqrt(),
+            rest_min: Vec3::splat(-1.0),
+            rest_max: Vec3::splat(1.0),
             reach: 2.0,
         };
         // Shape 0: two parts over one mesh at both levels. Shape 1: a plain
@@ -2572,7 +2581,7 @@ mod tests {
         use crate::mesh::MeshData;
         use crate::model::{ModelBounds, ModelLods, RigPart};
         let mesh = |n: usize| MeshId((crate::model::BUILTIN_MESHES + n) as u16);
-        let chain = |near: usize, rest_diameter: f32| {
+        let chain = |near: usize, rest: f32| {
             let level = |n| {
                 vec![RigPart {
                     mesh: mesh(n),
@@ -2584,14 +2593,15 @@ mod tests {
             let bounds = ModelBounds {
                 min: Vec3::splat(-1.0),
                 max: Vec3::splat(1.0),
-                rest_diameter,
+                rest_min: Vec3::splat(-rest),
+                rest_max: Vec3::splat(rest),
                 reach: 2.0,
             };
             ModelLods::with_parts(vec![level(near), level(near + 1)], vec![50.0], bounds).unwrap()
         };
         let set = ModelSet::new(
             vec![MeshData::cube(); 4],
-            vec![chain(0, 12.0_f32.sqrt()), chain(2, 0.05)],
+            vec![chain(0, 1.0), chain(2, 0.015)],
         )
         .unwrap();
         let mut inst = Instancer::new(Style::embedded(), (64.0, 64.0));
@@ -2677,6 +2687,8 @@ mod tests {
         let bounds = ModelBounds {
             min: Vec3::splat(-3.0),
             max: Vec3::splat(3.0),
+            rest_min: Vec3::splat(-3.0),
+            rest_max: Vec3::splat(3.0),
             reach: 6.0,
         };
         let chain = ModelLods::with_parts(vec![parts], vec![], bounds).unwrap();

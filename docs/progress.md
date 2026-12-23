@@ -5829,7 +5829,8 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   to the next: idle 2, walk 21, fire 11, die 29 degrees. Box of all poses 2.98 and 2.97 m, box of the stance 2.27 and 2.26 m. Team
   share 11.3 / 11.0 / 4.8 % and 10.5 / 11.3 / 4.8 %. Cracked earth 12.85 (limit 12), as before.
 * **The level of detail goes by the stance** (`ModelBounds::rest_diameter`, new): with the box of all poses the lower part of a
-  720p screen and all of a 1080p one drew level 0. Picking, culling and the contact shadow keep the box of all poses. This holds for
+  720p screen and all of a 1080p one drew level 0. Culling keeps the box of all poses; click box, ring, health bar and contact shadow
+  go by the stance too since the first review (`rest_min`, `rest_max`). This holds for
   every skinned model: the MakeHuman trial figure is 2.38 m for the levels instead of 4.32 m.
 * **Ends closed at level 1** (`mid_caps`: jacket, pack, flap, muzzle; 10 triangles a man), because the lying man shows them. Lids on the
   hips were tried and dropped: they are hidden, but the contrast test counts them (12.34 on cracked earth).
@@ -5854,6 +5855,8 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   the rifle, the other infantry roles stand still on set v3. **A man who dies in a frame that covers more than one tick (a stall over 50 ms,
   a fast replay) is gone without a fall**: `SimSnapshot::deaths` holds the last tick only (follow-up 31 solved this for the effects,
   not for the animations of WP11.7e-2); the repair is a queue like `drain_fx`, a package of its own. The kick of a shot is small at the start zoom.
+* **First fix round** (review of #315). Marks, click box and shadow by the stance (above); a standing man keeps his aim for 1.2 s after a
+  shot (`fire_hold_seconds`) instead of looking around between two shots; `main` merged with the test of #313 repaired.
 * **Time split** (phase two, 21:46 to 23:20). About 25 minutes merge, first compile and repairs; 20 the clips, the strips and the look; 20 cost
   (a release build of the game, the bench twice because it first timed the loading, six flights); 15 mutations; 10 final test runs. Lost:
   8 minutes on a strip test that made a renderer for every moment (now one: 44 s).
