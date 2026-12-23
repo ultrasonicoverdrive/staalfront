@@ -283,8 +283,9 @@ fn the_palette_choice_draws_both_sets_of_player_colours() {
     let f = menu_view::fit(win, 1.5, look);
     let model = m.model(f).unwrap();
     let lay = menu_view::layout(&model, look, win, 1.5, &|t: &str| t.len() as f32 * 7.0);
-    // The row with the two palette choices is the last row of the page.
-    let row = lay.rows.last().unwrap();
+    // The row with the two palette choices, by its label: other settings stand on the page too.
+    let at = palette_row(&model, look);
+    let row = &lay.rows[at];
     let standard = sf_game::menu::standard_swatches();
     let blind: Vec<[u8; 3]> = sf_game::palette::Palette::embedded()
         .players
@@ -325,16 +326,24 @@ fn the_palette_choice_draws_both_sets_of_player_colours() {
         count(grown(row.controls[0]), ring) > 100,
         "the standard set is the current choice"
     );
-    let selected_item = model_item_selected(&model);
+    let selected_item = model_item_selected(&model.rows[at]);
     assert_eq!(
         selected_item,
         Some(Item::SetPalette(sf_game::settings::PaletteChoice::Standard))
     );
 }
 
-/// The item of the selected palette button of the model.
-fn model_item_selected(model: &sf_game::menu::Model) -> Option<Item> {
-    match model.rows.last()? {
+/// Which row of the Accessibility page has the two palette choices.
+fn palette_row(model: &sf_game::menu::Model, look: &MenuLook) -> usize {
+    let label = &look.words.player_colours;
+    let is_it = |r: &sf_game::menu::Row| matches!(r, sf_game::menu::Row::Setting { label: l, .. } if l == label);
+    let at = model.rows.iter().position(is_it);
+    at.expect("the page has the palette row")
+}
+
+/// The item of the selected button of `row`.
+fn model_item_selected(row: &sf_game::menu::Row) -> Option<Item> {
+    match row {
         sf_game::menu::Row::Setting { controls, .. } => {
             controls.iter().find(|c| c.selected).map(|c| c.item)
         }

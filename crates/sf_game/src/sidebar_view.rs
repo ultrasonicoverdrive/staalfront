@@ -95,7 +95,12 @@ fn count_badge_rect(ui: &Ui, look: &SidebarLook, scale: f32, picture: Rect, coun
 /// that is centred below it (also on whole pixels) never meets it.
 fn loop_sign_rect(ui: &Ui, look: &SidebarLook, scale: f32, picture: Rect) -> Rect {
     let pad = (f32::from(look.text_pad_px) * scale).round();
-    let (w, h) = ui.measure_px(&look.words.repeating, f32::from(look.repeating_px) * scale);
+    let (w, h) = ui.measure_face(
+        Face::Display,
+        &look.words.repeating,
+        f32::from(look.repeating_px) * scale,
+        0.0,
+    );
     Rect::new(picture.x, picture.y, w + 2.0 * pad, h.ceil())
 }
 
@@ -688,12 +693,13 @@ fn draw_tile(
         let text = &look.words.repeating;
         let badge = loop_sign_rect(ui, look, scale, picture);
         ui.fill(badge, color(c.tool_active));
-        ui.text_px_at(
-            badge.x + pad,
-            badge.y,
+        ui.text_face_at(
+            Face::Display,
+            (badge.x + pad, badge.y),
             text,
             f32::from(look.repeating_px) * scale,
             color(c.tile_back),
+            0.0,
         );
     }
     // The strip under the picture: the price left, why it waits (or how far along it is) right, in

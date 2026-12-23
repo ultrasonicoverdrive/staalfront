@@ -85,6 +85,10 @@ pub struct Options {
     pub exit_after: Option<Duration>,
     pub auto_zoom: bool,
     pub panels: bool,
+    /// `--no-hud` (WP11.17i part two): the game's HUD is not built or drawn (the deck, the minimap block,
+    /// the selection slot, the clusters, the notice strip, the result banner); the menu still is. For clean
+    /// pictures and screenshots. The world's own bars and rings are not the HUD and stay.
+    pub no_hud: bool,
     pub grid: bool,
     /// `--debug-fog` (WP8.1): the world gets vision rules and the debug view of shroud and fog is on
     /// (the checkbox of the F1 panel does the same later). Debug only: it is not a fair view.
@@ -268,6 +272,7 @@ impl Options {
             exit_after: None,
             auto_zoom: false,
             panels: false,
+            no_hud: false,
             grid: false,
             fog: false,
             lod_tint: false,
@@ -425,6 +430,7 @@ impl Options {
                 }
                 "--auto-zoom" => o.auto_zoom = true,
                 "--debug-ui" => o.panels = true,
+                "--no-hud" => o.no_hud = true,
                 "--debug-grid" => o.grid = true,
                 "--debug-fog" => o.fog = true,
                 "--debug-lod" => o.lod_tint = true,
@@ -1102,6 +1108,13 @@ mod tests {
         // The engine demo has no menu, whatever it is given.
         assert!(!parse(Preset::Demo, "").menu);
         assert!(!parse(Preset::Demo, "--menu start").menu);
+    }
+
+    #[test]
+    fn no_hud_is_a_flag_and_off_by_default() {
+        assert!(!parse(Preset::Game, "").no_hud);
+        assert!(parse(Preset::Game, "--no-hud").no_hud);
+        assert!(parse(Preset::Game, "--match --no-hud --zoom 0.3").no_hud);
     }
 
     #[test]
