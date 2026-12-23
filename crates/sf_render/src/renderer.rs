@@ -1399,7 +1399,6 @@ impl Renderer {
     /// targets and every pipeline of the scene pass again. A count the adapter cannot render, or is
     /// not in [`MSAA_SAMPLES`], leaves it at 1. Returns the count in force.
     pub fn set_msaa(&mut self, samples: u32) -> u32 {
-        let _lap = crate::gpu::Lap::new("set_msaa");
         let samples = if self.msaa_supported(samples) {
             samples
         } else {
@@ -1408,6 +1407,7 @@ impl Renderer {
         if samples == self.samples {
             return samples;
         }
+        let _lap = crate::gpu::Lap::new("set_msaa");
         self.samples = samples;
         let device = &self.gpu.device;
         let (width, height) = self.size;
@@ -1513,12 +1513,12 @@ impl Renderer {
     /// WP11.11i, bit for bit, and no target is made. A look the GPU cannot take is refused with the reason
     /// and leaves the old one in place.
     pub fn set_ao(&mut self, look: Option<sf_data::ao_look::AoLook>) -> Result<(), String> {
-        let _lap = crate::gpu::Lap::new("set_ao");
         let Some(look) = look.filter(|l| l.enabled) else {
             self.ao = None;
             self.ao_active = false;
             return Ok(());
         };
+        let _lap = crate::gpu::Lap::new("set_ao");
         let ao = crate::ao::AoGpu::new(
             &self.gpu.device,
             HDR_FORMAT,
@@ -1537,7 +1537,6 @@ impl Renderer {
     /// WP11.11k, bit for bit. A look the GPU cannot take is refused with the reason and leaves the old one in
     /// place. The colours come from [`Renderer::set_haze_light`], the focus from [`Renderer::set_focus_distance`].
     pub fn set_haze(&mut self, look: Option<sf_data::haze_look::HazeLook>) -> Result<(), String> {
-        let _lap = crate::gpu::Lap::new("set_haze");
         let Some(look) = look.filter(|l| l.enabled) else {
             self.haze = None;
             self.haze_look = None;
@@ -1550,6 +1549,7 @@ impl Renderer {
             );
             return Ok(());
         };
+        let _lap = crate::gpu::Lap::new("set_haze");
         let haze = crate::haze::HazeGpu::new(
             &self.gpu.device,
             HDR_FORMAT,
@@ -1603,7 +1603,6 @@ impl Renderer {
         &mut self,
         look: Option<sf_data::bloom_look::BloomLook>,
     ) -> Result<(), String> {
-        let _lap = crate::gpu::Lap::new("set_bloom");
         let Some(look) = look.filter(|l| l.enabled) else {
             self.bloom = None;
             self.bloom_look = None;
@@ -1611,6 +1610,7 @@ impl Renderer {
             self.post.set_bloom(&self.gpu.device, None, 0.0);
             return Ok(());
         };
+        let _lap = crate::gpu::Lap::new("set_bloom");
         let bloom = crate::bloom::BloomGpu::new(
             &self.gpu.device,
             self.size,
@@ -2288,10 +2288,10 @@ impl Renderer {
     /// Make the decal pipeline again (a new terrain, a new sample count, a new atlas). Nothing without
     /// both an atlas and a terrain.
     fn rebuild_decal_pipeline(&mut self) {
-        let _lap = crate::gpu::Lap::new("rebuild_decal_pipeline");
         let (Some(d), Some(t)) = (&mut self.decal, &self.terrain) else {
             return;
         };
+        let _lap = crate::gpu::Lap::new("rebuild_decal_pipeline");
         let device = &self.gpu.device;
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("decal pipeline layout"),
@@ -2397,10 +2397,10 @@ impl Renderer {
     /// The depth texture was made again (a resize, a new sample count): the smoke reads the new one, and
     /// its pipeline and layout follow the sample count.
     fn rebuild_smoke_depth(&mut self) {
-        let _lap = crate::gpu::Lap::new("rebuild_smoke_depth");
         if self.smoke.is_none() {
             return;
         }
+        let _lap = crate::gpu::Lap::new("rebuild_smoke_depth");
         let multisampled = self.samples > 1;
         let device = &self.gpu.device;
         let depth_layout = crate::smoke::depth_layout(device, multisampled);
@@ -2865,10 +2865,10 @@ impl Renderer {
 
     /// Make the tuft pipeline again (a new terrain, a new sample count, alpha to coverage switched).
     fn rebuild_tuft_pipeline(&mut self) {
-        let _lap = crate::gpu::Lap::new("rebuild_tuft_pipeline");
         let (Some(tufts), Some(t)) = (&mut self.tufts, &self.terrain) else {
             return;
         };
+        let _lap = crate::gpu::Lap::new("rebuild_tuft_pipeline");
         tufts.rebuild_pipeline(
             &self.gpu.device,
             [&self.globals_layout, &t.layout],

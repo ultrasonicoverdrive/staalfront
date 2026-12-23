@@ -402,7 +402,8 @@ impl Drop for HeadlessSlot {
 }
 
 /// Lap time of one setup step: prints `sf_render lap: <name> <ms> ms` on stderr when it is dropped,
-/// only while `SF_GPU_TRACE` is set (WP0.114c). Reads the clock, never the sim.
+/// only while `SF_GPU_TRACE` is set (WP0.114c). Reads the clock, never the sim. Made after a step's early
+/// returns, so a step that builds nothing prints nothing and the lines count real builds.
 pub(crate) struct Lap {
     name: &'static str,
     start: Option<std::time::Instant>,

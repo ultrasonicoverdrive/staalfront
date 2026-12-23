@@ -136,11 +136,16 @@ fn a_reloaded_look_draws_as_a_fresh_start_does() {
     }
 }
 
-/// A renderer with terrain, occlusion, haze and bloom, set up in the order of the game start before
-/// WP0.114c (`samples_first` false: the looks and the terrain first, the sample count last) or in the order of
-/// the game start now (the sample count first, the looks last).
-fn start_renderer(samples_first: bool, light: &LightState) -> Renderer {
+/// The order of the game start before WP0.114c (the looks and the terrain first, the sample count last) and the
+/// order now (the sample count first, the looks last) draw the same picture. One renderer does both, for one device:
+/// after the old order everything is taken off again, which leaves what the new order has after its `set_msaa`, a
+/// renderer at 4 samples with no terrain and no looks (`set_msaa` makes the depth, the targets and the scene
+/// pipelines from the size and the count alone). The setters then build straight for 4 samples, where the old order
+/// relies on the `rebuild_*` calls of `set_msaa`.
+#[test]
+fn the_sample_count_first_start_draws_the_picture_of_the_old_order() {
     use sf_render::camera::DVec2;
+    let light = LightState::embedded(None).unwrap();
     let map_dir =
         std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/maps/test64");
     let map = sf_data::map::Map::load(&map_dir).expect("committed test map loads");
@@ -152,46 +157,64 @@ fn start_renderer(samples_first: bool, light: &LightState) -> Renderer {
     let mut cam = sf_render::Camera::new(cfg, SIZE, SIZE);
     cam.set_zoom(0.0);
     cam.set_focus(DVec2::new(32.0, 40.0));
+    // A glow at the height of the ground: the ground in front of it hides the lower half, so its bloom depends on
+    // the scene's depth.
+    let glow = EffectInstance {
+        position: [32.0, map.height_at(32.0, 40.0), 40.0],
+        size_px: 48.0,
+        color: [1.0, 0.7, 0.3, 0.0],
+    };
     let mut r = Renderer::headless(SIZE, SIZE, &GpuOptions::software()).unwrap();
+    r.set_scene(&[]);
+    r.set_effects_with_tracers(&[glow], 1);
+    r.set_view_proj(cam.view_proj());
+    r.set_focus_distance(Some(cam.distance() as f32));
+    r.set_haze_light(light.haze_colours());
+    r.set_bloom_light(light.bloom_light());
     let looks = |r: &mut Renderer| {
         r.set_ao(Some(AoLook::embedded())).unwrap();
         r.set_haze(Some(HazeLook::embedded())).unwrap();
         r.set_bloom(Some(BloomLook::embedded())).unwrap();
     };
-    if samples_first {
-        assert_eq!(r.set_msaa(4), 4, "the software adapter takes 4 samples");
-        r.set_terrain(&map);
-        looks(&mut r);
-    } else {
-        looks(&mut r);
-        r.set_terrain(&map);
-        assert_eq!(r.set_msaa(4), 4, "the software adapter takes 4 samples");
-    }
-    r.set_scene(&[]);
-    r.set_view_proj(cam.view_proj());
-    r.set_focus_distance(Some(cam.distance() as f32));
-    r.set_haze_light(light.haze_colours());
-    r.set_bloom_light(light.bloom_light());
-    r
-}
+    // Two pictures: with every look, then without the occlusion. While the occlusion is on its composite pass also
+    // does the haze, so only the second one draws the haze's own pass.
+    let draw = |r: &mut Renderer| {
+        let picture = r.render_to_image().unwrap();
+        assert!(r.ao_look().is_some() && r.haze_look().is_some() && r.bloom_look().is_some());
+        let stats = r.draw_stats();
+        assert!(stats.ao_passes > 0, "the occlusion is drawn");
+        assert!(stats.bloom_passes > 0, "the bloom is drawn");
+        r.set_ao(None).unwrap();
+        let no_ao = r.render_to_image().unwrap();
+        assert!(r.draw_stats().haze_passes > 0, "the haze is drawn");
+        (picture, no_ao)
+    };
 
-#[test]
-fn the_sample_count_first_start_draws_the_picture_of_the_old_order() {
-    let light = LightState::embedded(None).unwrap();
-    let mut old = start_renderer(false, &light);
-    let before = old.render_to_image().unwrap();
-    assert!(old.ao_look().is_some() && old.haze_look().is_some() && old.bloom_look().is_some());
-    drop(old);
-    let mut new = start_renderer(true, &light);
-    let after = new.render_to_image().unwrap();
-    assert!(new.ao_look().is_some() && new.haze_look().is_some() && new.bloom_look().is_some());
-    let first = before.pixel(0, 0);
-    let flat = (0..SIZE).all(|y| (0..SIZE).all(|x| before.pixel(x, y) == first));
+    looks(&mut r);
+    r.set_terrain(&map);
+    assert_eq!(r.set_msaa(4), 4, "the software adapter takes 4 samples");
+    let (old, old_no_ao) = draw(&mut r);
+
+    r.set_bloom(None).unwrap();
+    let no_bloom = r.render_to_image().unwrap();
+    r.set_haze(None).unwrap();
+    r.clear_terrain();
+    r.set_terrain(&map);
+    looks(&mut r);
+    let (new, new_no_ao) = draw(&mut r);
+
+    let first = old.pixel(0, 0);
+    let flat = (0..SIZE).all(|y| (0..SIZE).all(|x| old.pixel(x, y) == first));
     assert!(!flat, "the picture shows the terrain, not one colour");
-    assert_eq!(before, after, "the start order moved a pixel");
+    assert_ne!(no_bloom, new_no_ao, "the bloom is in the picture");
+    assert_eq!(old, new, "the start order moved a pixel");
+    assert_eq!(
+        old_no_ao, new_no_ao,
+        "the start order moved a pixel without the occlusion"
+    );
 }
 
-/// The order of the game start itself (`Runner::init`): the sample count before the terrain, the terrain
+/// The order of the game start itself (`Runner::on_start`): the sample count before the terrain, the terrain
 /// before the three looks, and the sample count set once. The pictures of the test above are equal either
 /// way; this pins which order the game takes, because the order is what saves the pipelines built twice.
 #[test]
