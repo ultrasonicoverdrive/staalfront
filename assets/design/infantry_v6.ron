@@ -1,0 +1,215 @@
+// The infantry of art set v6 (WP11.13a, docs/rules/infantry_v6.md): the rifleman of both factions in one ready stance.
+// Read by tools/sf_model_gen/src/v6/infantry (compiled in), checked when it loads. Presentation only.
+//
+// Lengths are millimetres, +X the front, +Y up, +Z the right side, the ground at 0. A man is about 35 px high at the
+// start zoom, so a pixel is about 50 mm: the limbs and the kit are thicker than life on purpose.
+//
+// A part is a skin lofted over its rings. A ring stands at joint `j` plus `d`, with half sizes `r` (along `up`, across
+// it); `lod` is the last level that keeps it; `mat` paints the skin from this ring to the next. `sides` are the corners
+// at level 0, 1 and 2 (0 leaves the part out). `caps` closes the first and last ring at level 0, `far_caps` at 1 and 2. `boxy` 0 is round, 1000 square.
+(
+    figures: [
+        (stem: "meridian_rifleman", kit: "meridian", palette: {
+            "cloth": (196, 178, 130), "trousers": (164, 150, 112), "web": (232, 216, 174), "pack": (158, 128, 82),
+            "roll": (206, 196, 164), "helmet": (126, 136, 90), "boots": (84, 60, 44), "leather": (120, 80, 52),
+            "skin": (226, 172, 134), "gun": (62, 64, 70), "wood": (132, 88, 56), "team": (236, 230, 216),
+        }),
+        (stem: "veyran_rifleman", kit: "veyran", palette: {
+            "cloth": (150, 162, 178), "trousers": (112, 120, 134), "web": (66, 58, 54), "pack": (116, 104, 92),
+            "roll": (130, 126, 120), "helmet": (84, 92, 108), "boots": (52, 48, 50), "leather": (82, 64, 54),
+            "skin": (226, 172, 134), "gun": (58, 60, 66), "wood": (118, 80, 56), "team": (236, 230, 216),
+        }),
+    ],
+    // Material and its surface (tools/sf_model_gen/src/v6/props/paint.rs; `sandbag` is woven cloth with folds).
+    materials: [
+        ("cloth", "sandbag"), ("trousers", "sandbag"), ("web", "sandbag"), ("pack", "sandbag"), ("roll", "sandbag"),
+        ("helmet", "metal"), ("boots", "plain"), ("leather", "plain"), ("skin", "plain"), ("gun", "metal"),
+        ("wood", "wood"), ("team", "team"),
+    ],
+    // The stance: knees bent, the left foot forward, leaning in, the rifle in the right shoulder and a little down.
+    joints: {
+        "hip_l": (0, 900, -95), "knee_l": (170, 500, -150), "ankle_l": (140, 120, -165),
+        "hip_r": (-10, 900, 95), "knee_r": (20, 490, 180), "ankle_r": (-180, 120, 195),
+        "pelvis": (0, 900, 0), "waist": (25, 1050, 0), "chest": (60, 1230, 0), "neck": (95, 1440, 0),
+        "head": (125, 1580, 0),
+        "shoulder_l": (110, 1370, -215), "elbow_l": (320, 1130, -165), "hand_l": (560, 1190, 90),
+        "shoulder_r": (50, 1370, 215), "elbow_r": (50, 1120, 335), "hand_r": (315, 1215, 165),
+        "back": (-160, 1210, 0),
+        "butt": (60, 1275, 185), "grip": (290, 1248, 150), "guard": (446, 1229, 126), "front": (686, 1200, 90),
+        "tip": (980, 1165, 45),
+    },
+    muzzle: (980, 1165, 45),
+    grow: (1000, 1050, 1080),
+    parts: [
+        // ---- The body ----
+        (name: "jacket", node: "torso", sides: (14, 6, 4), up: (1, 0, 0), boxy: 300, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "pelvis", d: (0, -70, 0), r: (150, 205), lod: 2, mat: "cloth"),
+            (j: "waist", d: (-10, -35, 0), r: (128, 182), lod: 0, mat: "web"),
+            (j: "waist", d: (0, 35, 0), r: (130, 184), lod: 0, mat: "cloth"),
+            (j: "chest", d: (0, 0, 0), r: (150, 222), lod: 1, mat: "cloth"),
+            (j: "chest", d: (15, 120, 0), r: (138, 235), lod: 0, mat: "cloth"),
+            (j: "neck", d: (-20, -20, 0), r: (100, 180), lod: 2, mat: "cloth"),
+            (j: "neck", d: (0, 30, 0), r: (72, 76), lod: 0, mat: "cloth"),
+        ]),
+        (name: "leg_l", node: "leg_l", sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
+            (j: "hip_l", d: (0, 0, 0), r: (118, 110), lod: 2, mat: "trousers"),
+            (j: "hip_l", d: (95, -220, -30), r: (112, 106), lod: 0, mat: "trousers"),
+            (j: "knee_l", d: (0, 0, 0), r: (96, 90), lod: 1, mat: "trousers"),
+            (j: "knee_l", d: (-25, -150, -5), r: (92, 86), lod: 0, mat: "trousers"),
+            (j: "ankle_l", d: (0, 130, 0), r: (82, 78), lod: 2, mat: "boots"),
+            (j: "ankle_l", d: (0, -110, 0), r: (58, 54), lod: 2, mat: "boots"),
+        ]),
+        (name: "leg_r", node: "leg_r", sides: (10, 4, 3), up: (1, 0, 0), smooth: true, rings: [
+            (j: "hip_r", d: (0, 0, 0), r: (118, 110), lod: 2, mat: "trousers"),
+            (j: "hip_r", d: (30, -220, 40), r: (112, 106), lod: 0, mat: "trousers"),
+            (j: "knee_r", d: (0, 0, 0), r: (96, 90), lod: 1, mat: "trousers"),
+            (j: "knee_r", d: (-80, -150, 5), r: (92, 86), lod: 0, mat: "trousers"),
+            (j: "ankle_r", d: (25, 130, 0), r: (82, 78), lod: 2, mat: "boots"),
+            (j: "ankle_r", d: (0, -110, 0), r: (58, 54), lod: 2, mat: "boots"),
+        ]),
+        (name: "boot_l", node: "leg_l", sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "ankle_l", d: (-95, -55, 0), r: (62, 58), lod: 2, mat: "boots"),
+            (j: "ankle_l", d: (60, -60, -5), r: (60, 66), lod: 0, mat: "boots"),
+            (j: "ankle_l", d: (215, -80, -15), r: (40, 56), lod: 2, mat: "boots"),
+        ]),
+        (name: "boot_r", node: "leg_r", sides: (8, 4, 0), up: (0, 1, 0), boxy: 700, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "ankle_r", d: (-95, -55, -10), r: (62, 58), lod: 2, mat: "boots"),
+            (j: "ankle_r", d: (60, -60, 15), r: (60, 66), lod: 0, mat: "boots"),
+            (j: "ankle_r", d: (205, -80, 45), r: (40, 56), lod: 2, mat: "boots"),
+        ]),
+        // ---- The arms: the shoulder patch is the team colour ----
+        (name: "arm_l", node: "arm_l", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), rings: [
+            (j: "shoulder_l", d: (-15, 25, 55), r: (54, 56), lod: 0, mat: "team"),
+            (j: "shoulder_l", d: (0, 10, -10), r: (88, 92), lod: 1, mat: "team"),
+            (j: "shoulder_l", d: (112, -142, 4), r: (84, 86), lod: 1, mat: "cloth"),
+            (j: "elbow_l", d: (-32, 38, -6), r: (74, 74), lod: 0, mat: "cloth"),
+            (j: "elbow_l", d: (22, 0, 14), r: (70, 70), lod: 1, mat: "cloth"),
+            (j: "hand_l", d: (-65, -22, -62), r: (52, 52), lod: 1, mat: "skin"),
+            (j: "hand_l", d: (-25, -10, -20), r: (58, 60), lod: 0, mat: "skin"),
+            (j: "hand_l", d: (22, -2, 22), r: (48, 52), lod: 1, mat: "skin"),
+        ]),
+        (name: "arm_r", node: "arm_r", sides: (10, 4, 0), up: (0, 0, 1), smooth: true, caps: (true, true), rings: [
+            (j: "shoulder_r", d: (0, 25, -55), r: (56, 54), lod: 0, mat: "team"),
+            (j: "shoulder_r", d: (0, 10, 10), r: (92, 88), lod: 1, mat: "team"),
+            (j: "shoulder_r", d: (0, -150, 74), r: (86, 84), lod: 1, mat: "cloth"),
+            (j: "elbow_r", d: (-12, 45, -14), r: (74, 72), lod: 0, mat: "cloth"),
+            (j: "elbow_r", d: (52, -8, -22), r: (68, 70), lod: 1, mat: "cloth"),
+            (j: "hand_r", d: (-75, -30, 50), r: (52, 54), lod: 1, mat: "skin"),
+            (j: "hand_r", d: (-30, -10, 20), r: (58, 60), lod: 0, mat: "skin"),
+            (j: "hand_r", d: (30, 5, -10), r: (50, 48), lod: 1, mat: "skin"),
+        ]),
+        // ---- The head and the two helmets ----
+        (name: "head", node: "head", sides: (10, 4, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
+            (j: "neck", d: (0, -10, 0), r: (62, 62), lod: 1, mat: "skin"),
+            (j: "head", d: (-15, -95, 0), r: (72, 64), lod: 0, mat: "skin"),
+            (j: "head", d: (0, -70, 0), r: (104, 84), lod: 0, mat: "skin"),
+            (j: "head", d: (0, 30, 0), r: (118, 100), lod: 1, mat: "skin"),
+        ]),
+        (name: "nose", node: "head", sides: (4, 0, 0), up: (1, 0, 0), boxy: 600, caps: (true, true), rings: [
+            (j: "head", d: (112, -52, 0), r: (24, 20), lod: 0, mat: "skin"),
+            (j: "head", d: (108, 5, 0), r: (16, 14), lod: 0, mat: "skin"),
+        ]),
+        (name: "chinstrap", node: "head", sides: (10, 0, 0), up: (1, 0, 0), boxy: 150, smooth: true, rings: [
+            (j: "head", d: (-35, -84, 0), r: (74, 82), lod: 0, mat: "leather"),
+            (j: "head", d: (-30, 10, 0), r: (76, 106), lod: 0, mat: "leather"),
+        ]),
+        (name: "helmet_m", node: "head", only: Some("meridian"), sides: (16, 6, 4), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "head", d: (0, 0, 0), r: (196, 172), lod: 2, mat: "helmet"),
+            (j: "head", d: (-5, 16, 0), r: (188, 167), lod: 1, mat: "team"),
+            (j: "head", d: (-5, 90, 0), r: (165, 147), lod: 1, mat: "helmet"),
+            (j: "head", d: (-5, 135, 0), r: (128, 114), lod: 0, mat: "helmet"),
+            (j: "head", d: (-5, 172, 0), r: (60, 54), lod: 2, mat: "helmet"),
+        ]),
+        (name: "helmet_v", node: "head", only: Some("veyran"), sides: (16, 6, 4), up: (1, 0, 0), boxy: 150, smooth: true, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "head", d: (-6, 0, 0), r: (184, 168), lod: 2, mat: "helmet"),
+            (j: "head", d: (-6, 24, 0), r: (177, 161), lod: 1, mat: "team"),
+            (j: "head", d: (-6, 96, 0), r: (160, 144), lod: 1, mat: "helmet"),
+            (j: "head", d: (-6, 158, 0), r: (122, 106), lod: 2, mat: "helmet"),
+        ]),
+        // The neck skirt: its front half is inside the head.
+        (name: "skirt_v", node: "head", only: Some("veyran"), sides: (12, 3, 0), up: (1, 0, 0), smooth: true, caps: (true, false), rings: [
+            (j: "head", d: (-82, -66, 0), r: (150, 178), lod: 1, mat: "helmet"),
+            (j: "head", d: (-30, 12, 0), r: (152, 160), lod: 1, mat: "helmet"),
+        ]),
+        // ---- The kit ----
+        (name: "pack", node: "torso", sides: (4, 4, 4), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "back", d: (0, -160, 0), r: (88, 150), lod: 2, mat: "pack"),
+            (j: "back", d: (5, 130, 0), r: (92, 160), lod: 2, mat: "pack"),
+        ]),
+        (name: "flap", node: "torso", sides: (4, 4, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
+            (j: "back", d: (-60, -40, 0), r: (46, 140), lod: 1, mat: "team"),
+            (j: "back", d: (-50, 146, 0), r: (54, 140), lod: 1, mat: "team"),
+        ]),
+        (name: "roll", node: "torso", only: Some("meridian"), sides: (10, 3, 0), up: (0, 1, 0), smooth: true, caps: (true, true), rings: [
+            (j: "back", d: (30, 180, -190), r: (66, 66), lod: 1, mat: "roll"),
+            (j: "back", d: (30, 180, 190), r: (66, 66), lod: 1, mat: "roll"),
+        ]),
+        (name: "canister", node: "torso", only: Some("veyran"), sides: (10, 0, 0), up: (0, 1, 0), smooth: true, caps: (true, true), rings: [
+            (j: "back", d: (20, -190, -170), r: (66, 66), lod: 0, mat: "helmet"),
+            (j: "back", d: (20, -190, 170), r: (66, 66), lod: 0, mat: "helmet"),
+        ]),
+        (name: "pouch_l", node: "torso", sides: (4, 0, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), rings: [
+            (j: "waist", d: (125, -80, -85), r: (42, 62), lod: 1, mat: "web"),
+            (j: "waist", d: (130, 65, -85), r: (42, 62), lod: 1, mat: "web"),
+        ]),
+        (name: "pouch_r", node: "torso", sides: (4, 0, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), rings: [
+            (j: "waist", d: (125, -80, 85), r: (42, 62), lod: 1, mat: "web"),
+            (j: "waist", d: (130, 65, 85), r: (42, 62), lod: 1, mat: "web"),
+        ]),
+        (name: "canteen", node: "torso", sides: (8, 0, 0), up: (1, 0, 0), smooth: true, caps: (true, true), rings: [
+            (j: "waist", d: (-40, -170, 195), r: (66, 42), lod: 0, mat: "leather"),
+            (j: "waist", d: (-40, -20, 190), r: (60, 38), lod: 0, mat: "leather"),
+        ]),
+        (name: "strap_l", node: "torso", sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, rings: [
+            (j: "waist", d: (105, 30, -95), r: (16, 28), lod: 0, mat: "web"),
+            (j: "chest", d: (138, 0, -90), r: (16, 28), lod: 0, mat: "web"),
+            (j: "chest", d: (132, 110, -88), r: (16, 28), lod: 0, mat: "web"),
+            (j: "neck", d: (56, -18, -98), r: (16, 28), lod: 0, mat: "web"),
+            (j: "neck", d: (-25, 12, -98), r: (16, 28), lod: 0, mat: "web"),
+            (j: "neck", d: (-115, -30, -100), r: (16, 28), lod: 0, mat: "web"),
+        ]),
+        (name: "strap_r", node: "torso", sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, rings: [
+            (j: "waist", d: (105, 30, 95), r: (16, 28), lod: 0, mat: "web"),
+            (j: "chest", d: (138, 0, 90), r: (16, 28), lod: 0, mat: "web"),
+            (j: "chest", d: (132, 110, 88), r: (16, 28), lod: 0, mat: "web"),
+            (j: "neck", d: (56, -18, 98), r: (16, 28), lod: 0, mat: "web"),
+            (j: "neck", d: (-25, 12, 98), r: (16, 28), lod: 0, mat: "web"),
+            (j: "neck", d: (-115, -30, 100), r: (16, 28), lod: 0, mat: "web"),
+        ]),
+        // ---- The rifle ----
+        (name: "rifle", node: "arm_r", sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "butt", d: (0, -15, 0), r: (66, 28), lod: 2, mat: "wood"),
+            (j: "grip", d: (-60, 0, 10), r: (40, 27), lod: 0, mat: "gun"),
+            (j: "guard", d: (0, 0, 0), r: (42, 30), lod: 0, mat: "wood"),
+            (j: "front", d: (0, 0, 0), r: (34, 27), lod: 1, mat: "gun"),
+            (j: "tip", d: (0, 0, 0), r: (23, 23), lod: 2, mat: "gun"),
+        ]),
+        (name: "magazine", node: "arm_r", sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, caps: (true, true), rings: [
+            (j: "guard", d: (-30, -20, 4), r: (34, 20), lod: 0, mat: "gun"),
+            (j: "guard", d: (-10, -150, 0), r: (32, 20), lod: 0, mat: "gun"),
+        ]),
+    ],
+    paint: (
+        side: 512,
+        // The team mask is carried this many texels into the gaps, so the small mips of the start zoom keep it.
+        mask_steps: 8,
+        crease_cos_permille: 250,
+        ao_reach_mm: 260,
+        ao_offset_mm: 12,
+        ao_strength: 620,
+        // The painted light: the figure is darker toward the ground.
+        low: (ground: 780, to_mm: 1000),
+        team: (
+            strength: 900, carrier: (190, 182, 166), carrier_mix: 400,
+            dirt_cell_mm: 120, dirt_depth: 220, streak_cell_mm: 30, streak_len_mm: 200, streak_depth: 200,
+            fade_cell_mm: 140, fade_from: 420, fade_depth: 120, chip_cell_mm: 26, chip_from: 830,
+            edge_mm: 10, edge_jitter_mm: 8,
+        ),
+        cloth: (weave_mm: 9, weave_depth: 90, fold_cell: 210, fold_width: 90, fold_depth: 170, tone_cell: 110,
+                tone_depth: 260, dirt_mm: 420, dirt_colour: (92, 78, 58), dirt_depth: 520),
+        plain: (cell: 60, depth: 200),
+        metal: (cell: 60, depth: 240, streak_cell: 30, streak_len: 200, streak_depth: 300),
+        wood: (grain_long: 500, grain_short: 18, grain_width: 130, grain_depth: 260, tone_cell: 200, tone_depth: 260,
+               grey: (150, 140, 120), grey_depth: 250),
+    ),
+)
