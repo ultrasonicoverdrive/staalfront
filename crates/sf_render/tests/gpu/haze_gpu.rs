@@ -432,8 +432,9 @@ fn the_shroud_is_the_same_with_the_haze_on_and_explored_ground_is_hazed() {
         "{} pixels of the shroud change with the haze",
         differing(&shroud_off, &shroud_on)
     );
-    let seen_off = picture(None, true);
+    // The ground is explored while the haze is on, so the haze's own copy of the fog map must follow live.
     let seen_on = picture(Some(look()), true);
+    let seen_off = picture(None, true);
     let n = differing(&seen_off, &seen_on);
     assert!(n > 2_000, "explored ground is hazed: {n} pixels");
     assert!(
@@ -870,7 +871,8 @@ impl Setup {
 /// Put what is drawn round the unit on a live renderer of [`island_scene_with`] to `round`, whatever was there
 /// before (the tree card's instance is emptied, not its mesh). A renderer that draws several pictures shares its
 /// setup, which is most of the run time (`docs/progress.md`, WP0.114b); every test that does so draws its first
-/// picture again at the end and asserts it is the same bit for bit, so a state this does not reset shows.
+/// picture again at the end and asserts it is the same bit for bit. That shows a state that this does not reset
+/// only if the first picture lacks it; a test that starts with the unit also counts what the empty pictures draw.
 fn set_round(r: &mut Renderer, map: &Map, vp: Mat4, round: Round) {
     let at = unit_spot(map, vp);
     let model = Mat4::from_translation(Vec3::new(at.x, map.height_at(at.x, at.z), at.z))
@@ -1002,6 +1004,11 @@ fn island_exact_with(setup: Setup) {
     let (mut r, vp, map) = island_scene_with(setup, Some(look()), Round::Unit);
     let on = render_checked(&mut r);
     let s = r.draw_stats();
+    assert_eq!(
+        (s.shadow_instances, s.haze_island_instances),
+        (1, 1),
+        "{setup:?}: the unit's shadow and island"
+    );
     if setup.ao {
         // The occlusion's passes ran, so the haze rode on the composite (`fs_both`), not on a pass of its own.
         assert_eq!(
@@ -1012,16 +1019,22 @@ fn island_exact_with(setup: Setup) {
     }
     set_round(&mut r, &map, vp, Round::Nothing);
     let empty_on = render_checked(&mut r);
+    // A shadow left behind would leave its island in this picture and in the first one alike, and no pixel
+    // below would show it.
+    let s = r.draw_stats();
+    assert_eq!(
+        (s.shadow_instances, s.haze_island_instances),
+        (0, 0),
+        "{setup:?}: the empty scene still draws a shadow or an island"
+    );
     r.set_haze(None).unwrap();
     let empty_off = render_checked(&mut r);
+    assert_eq!(r.draw_stats().shadow_instances, 0, "{setup:?}");
     set_round(&mut r, &map, vp, Round::Unit);
     let off = render_checked(&mut r);
-    // The bookend: the first picture again is the first picture, bit for bit.
+    // The bookend, compared at the end of the test, after the checks of what the pictures show.
     r.set_haze(Some(look())).unwrap();
-    assert!(
-        render_checked(&mut r).pixels == on.pixels,
-        "{setup:?}: the first picture drawn again differs, a state leaked between the pictures"
-    );
+    let again = render_checked(&mut r);
     drop(r);
     let points: Vec<Option<Vec3>> = (0..SIZE * SIZE)
         .map(|i| terrain_point(&map, vp, i % SIZE, i / SIZE))
@@ -1065,6 +1078,10 @@ fn island_exact_with(setup: Setup) {
     assert!(
         hazed * 2 > beyond,
         "the ground past the island is hazed: {hazed}"
+    );
+    assert!(
+        again.pixels == on.pixels,
+        "{setup:?}: the first picture drawn again differs, a state leaked between the pictures"
     );
 }
 
