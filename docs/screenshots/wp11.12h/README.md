@@ -1,4 +1,4 @@
-# WP11.12h: the kit heavy tanks, rendered by the likeness harness
+# WP11.12h: two packages, the kit heavy tanks (first part) and the harvester load with the ore ground (last part)
 
 Renders only (no concept image is in the repo): `<stem>_concept.png` is OUR model at the concept camera (3/4 front-left, 30
 degrees up, 800 x 450, grey ground), `<stem>_zoom_012.png` and `<stem>_zoom_030.png` are the game camera at zoom 0.12 and 0.30
