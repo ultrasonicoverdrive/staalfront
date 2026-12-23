@@ -1024,6 +1024,26 @@ No screenshots: a before/after pair at goal (56, 44) was made (Xvfb, Mesa lavapi
 review round 1, the two stills being near-identical (the difference is in the pace, which a still does not show, and
 in the numbers above).
 
+### WP4.2b notes: a route search that never ends
+
+* **Bug.** A two-sector leg was cut at the first cell inside the far sector. When that cell lay in a pocket of the far
+  sector (a run of border cells the portal graph prices high, walled in on the far side), the next leg searched only the
+  far sector, found no way, and the job asked for a replan. The next tick started the same job from the same cell: for ever.
+* **Fix.** `refine` in `path/job.rs` cuts the leg at the last entry into the far sector. Nothing else changed: no new
+  state, save tag or checksum field.
+* **A ring that fills in a dip.** A leg may now pass through a pocket of the far sector and come back. If the ring (8
+  waypoints) filled up there, the next refill found the frontier in the far sector with the crossing's portals still on
+  the path and asked for a replan. `next_leg` now goes on with the same leg from there. Measured on random maps with a
+  long pocket (`long_pocket_sweep`): 285 of 1,600 cautious routes had such a replan without this rule, 0 with it; for
+  smoothed routes over looser rock 1 of 1,027, now 0. None of them went on for ever (each arrived within 60 jobs).
+* **Measured.** The hand map (`pocket_rows` in `path/tests.rs`) gave `Replan` before the fix and ends `Done` now. The
+  random sweep (`border_sweep`, 40 maps of 36 x 20, 770 routes) gave 1 replan before the fix and 0 now; the sweep has
+  since driven each route to its end, smoothed and cautious (1,540 routes): 120 replans and 2 endless routes with the old cut, 0 and 0 now. No golden,
+  `.expected` or `sf_headless` `pinned` value moved (`sf_sim` golden and determinism, `pinned`: all green); the rest is CI's.
+* **Open.** No safety net for a search that still would not end by another road (a stateless `Stranded` after a repeated
+  `Replan` was weighed and left out: it would be hashed state or untestable). The sweeps guard the invariant. The original map (about 1 in
+  6,000) was not run again: its seed is not in the repo.
+
 ## Phase 4 close-out
 
 Status of the work packages: 4.1 movement classes, 4.2 hierarchical A*, 4.3 flowfields, 4.4 local avoidance and
@@ -5461,7 +5481,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Found while building.** Among obstacles the first free direction changes as the unit goes, and it went to and fro for ever; it now keeps to
   the spot it chose until it is there. A body on the spot counted as an arrival of a plain move; a step back does not take that.
 * **Open.** `Order::Attack` does not step back. Found by a throwaway run over random maps and not of this WP: on 1 map of 6,000 the route search
-  never ends (the route stays `Wanted`), also for a plain `Move`.
+  never ends (the route stays `Wanted`), also for a plain `Move`: WP4.2b fixes one cause; that map was not run again.
 
 ### WP0.114c note: renderer start (`wp/0.114c-renderer-start`)
 
@@ -5470,7 +5490,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Measured (software adapter, a laptop, Windows 11, DX12 WARP).** Renderer set-up of a test is 1.2 to 2.0 s (device about
   0.9 s, `Renderer::build` 0.3 to 0.5 s) plus about 1.4 to 1.7 s for the first `set_terrain` (the terrain pipeline), and about 0.25 s
   for each first `set_ao`. A second build of the same pipeline is cheap on WARP (6.7 ms for the terrain pipeline, 4 samples). Creating
-  the scene shader module costs about 3 ms a call, so one shader module per source was not done. The new start order saves about 0.1 s
-  of 1.8 s locally (table in the PR). The 25 s a test on the Windows runner is not reproduced here (one such test takes 4.3 to 4.9 s
+  the scene shader module costs about 3 ms a call, so one shader module per source was not done. The new start order saves at most about
+  0.1 s of 1.8 s locally, four runs whose ranges overlap (table in the PR): the use of this WP is the laps and the rule, not speed. The 25 s a test on the Windows runner is not reproduced here (one such test takes 4.3 to 4.9 s
   here); it is not explained by renderer set-up.
 * **Kept.** No golden, `.expected`, threshold or picture moved; no test dropped.

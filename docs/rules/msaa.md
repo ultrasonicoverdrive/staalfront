@@ -31,9 +31,10 @@ the 16.7 ms budget; that is the reason for the default of 4. The grade pass p99 
 * The game start (`Runner::init`, `crates/sf_game/src/runner.rs`) calls `set_msaa` straight after `set_surface_look`, then the icon
   atlas, the terrain, the decal atlas, the smoke flipbook and the cell layer, and only then the occlusion, the haze and the bloom.
   Each of those is then made once, for the sample count in force; before, the occlusion was made three times, the haze three
-  times and the bloom twice, the terrain pipeline and the eight scene pipelines twice.
-* Every setting still ends in the same state whatever the order of the calls: `set_msaa`, `set_terrain` and a resize make the
-  occlusion, haze and bloom again when they are on. Pinned by `look_reload::the_sample_count_first_start_draws_the_picture_of_the_old_order`
+  times, the bloom and the terrain pipeline twice. The eight scene pipelines are still made twice: `Renderer::build` makes them
+  for one sample and `set_msaa` again.
+* Every setting still ends in the same state whatever the order of the calls: `set_msaa` and a resize make the
+  occlusion, haze and bloom again when they are on, `set_terrain` the occlusion and the haze (the bloom does not need the terrain). Pinned by `look_reload::the_sample_count_first_start_draws_the_picture_of_the_old_order`
   (both orders, same pictures bit for bit) and, for the order itself, by
   `look_reload::the_game_start_sets_the_samples_first_and_the_looks_after_the_terrain` (reads the start's source text).
 * `SF_GPU_TRACE=1` now also prints `sf_render lap: <step> <ms> ms` for the renderer set-up steps (`Renderer::headless`, `build`,
