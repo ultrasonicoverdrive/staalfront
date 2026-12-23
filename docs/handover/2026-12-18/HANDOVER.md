@@ -19,10 +19,10 @@ Where a note and the code differ, the code wins.
   colour (#295); WP13.3c saves keep their order (#296); WP0.114b shared test
   fixtures (#298); WP11.11l2 small-arms glow (#299); WP11.17i HUD deck,
   first part (#294); WP0.114f part 1 shorter CI jobs (#300);
-  WP11.11k3a haze colour by day (#304); WP0.114e models decoded once (#303).
+  WP11.11k3a haze colour by day (#304); WP0.114e models decoded once (#303);
+  WP11.17i-2 HUD, second part (#307).
 - **Open PRs:** `gh pr list --state open`. On 23-12-2026: #305 WP11.11j4a ore
-  ground, #307 WP11.17i-2 HUD, second part (approved, merged once CI is
-  green) and #308 WP11.13a, the first new soldiers (third round). Ask the running session
+  ground, #308 WP11.13a, the first new soldiers (third round). Ask the running session
   before starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
   #303, Windows included. The tests of the Windows `game-gpu` group took
@@ -44,7 +44,7 @@ cycle of section 5.
 | # | WP and branch | What | Hours | Seen in the game? | Plan |
 |---|---|---|---|---|---|
 | 1 | The PRs and builds of section 1 | Finish, review, merge | | **Yes** (soldiers, HUD, ore) | in each PR |
-| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | (Being built on 23-12-2026.) Ore ground. **The owner rejected the blue-grey stones of the plan (23-12-2026): the ore stays warm orange and dense, but as broken chunks and veins in relief that catch the light, with a ragged border; no glow.** Crystals, harvester load, minimap and dust follow the same orange. The text of #305 has the look; the plan's colours no longer count | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
+| 2 | WP11.11j4a `wp/11.11j4a-ore-ground` | (Being built on 23-12-2026.) Ore ground. **The owner rejected the blue-grey stones of the plan (23-12-2026): the ore stays warm orange and dense, but as broken chunks and veins in relief that catch the light, with a ragged border; no glow.** Crystals, harvester load, minimap and dust follow the same orange. Being built in #305, whose text still describes the grey round until the new look is pushed; the plan's colours no longer count | 5 | **Yes** | `notes/buildplan-11.11j4-and-11.11l2.md`, part a |
 | 3 | WP0.114f part 2 | `save_economy` runs each scenario once; `terrain_readability` computes each body and ground once per light; also print the processor type, run the Windows `game-gpu` group of #300 again and split that group (section 1) | 5 | No: faster PRs | `buildplan-0.114f-ci-job-times.md`, steps 6 and 7 |
 | 4 | WP11.11k3b `wp/11.11k3b-haze-rim` | A narrow clear rim round a unit in place of the wide clear disc; only if the discs still catch the eye after k3a | 16 | **Yes** | `buildplan-11.11k3-haze-rim.md`, steps 3 to 7 |
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
@@ -105,12 +105,11 @@ In order; reorder only with the owner.
    per-model `lod_px` (after a bench shows props matter); j3, q1, n2, r
    (`notes/article-engine-check.md`); X1 readability sum
    (`notes/improvement-plan.md`); `wp/0.13b-picker-lexer`.
-6. **HUD, second part** `wp/11.17i-2-hud` (being built on 23-12-2026): the `hud_edges` setting,
-   `--no-hud`, the match start centred on the play rectangle, a filled
-   selection panel. Also from the second review of #294: room for the readout
+6. **HUD, second part** (merged, #307). Left from the second review of #294: room for the readout
    under six rows of mission text at UI scale 2, a short status that keeps
    its reason, and a word when several factories are selected.
-7. **HUD and menu:** packages b, c, j, d, k, e, 10.5b-1, f
+7. **HUD and menu:** packages b, c, d, e, 10.5b-1, f; j and the HUD half of
+   k are replaced by WP11.17m (section 2), k's alerts and sound stay
    (`notes/hud-plan.md`, `notes/menu-plan.md`).
 8. One picture of a whole Meridian base with everything together.
 
@@ -246,7 +245,8 @@ on. The Rust painter stays; no Blender pipeline. No aircraft.
 Vehicle team share top-down 10–18 % at LOD0; panels at most 1.2 m.
 Structures: team share band (50,150) permille; factory barrel-vault roofs;
 barracks two plank huts; about 25 texels/m; images 1024 for footprints 2x2
-and smaller, 2048 otherwise, with a VRAM budget. Ore crystals blue-grey.
+and smaller, 2048 otherwise, with a VRAM budget. Ore, crystals and
+harvester load warm orange (owner, 23-12-2026; blue-grey was rejected).
 Buildings are hazed. Terrain tiles 512 px with a 4 m repeat.
 
 **Readability with all veils on.** Body dE 12 on the unit's island, 10.5

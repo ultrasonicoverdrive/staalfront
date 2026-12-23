@@ -9,7 +9,13 @@ Written 23-12-2026. Look at [`hud-2026-before-after.jpg`](hud-2026-before-after.
 
 **Also take along:** at 1366 x 768 the price of the next unit is still lost beside the picture for long names (review of #307). The Look check 2026 in the reviews of #307 is the list this plan answers.
 
-**Work in PRs:** packages 1 to 3 in one, 4 and 5, 6 and 7, 8, 9. Package 10 only if the owner wants it. In every PR: pictures at 1280 x 720, 1920 x 1080 and 2560 x 1440 at scale 2, the draw-call test still green, HUD cost before and after.
+**Work in PRs:** packages 1 to 3 in one (`wp/11.17m-1-hud-plate`), 4 and 5 (`-2-hud-tiles`), 6 and 7 (`-3-hud-map`), 8 (`-4-hud-motion`), 9 (`-5-hud-glass`). Package 10 only if the owner wants it. In every PR: pictures at 1280 x 720, 1920 x 1080 and 2560 x 1440 at scale 2, the draw-call test still green, HUD cost before and after. "At scale 2" is the UI scale setting; the picture at the default scale of that window comes with it.
+
+**Gaps the drawings leave, with the answer:**
+- *Mission text of several rows, hints, replay line:* the top strip grows downward by one 24 px row for each extra row, at most three, over the same fade; a longer text fades after 8 s to its first row and comes back while the pointer is on it. The replay line takes the middle place. The room rule of the second review of #294 (readout under six rows at UI scale 2) is tested again.
+- *Default UI scale:* it holds for the HUD and the menu, which share one skin. Strategic icons in the world keep their present size.
+- *Present keys U and I* keep what they do today.
+- *`scripts/menus_e2e.py`* clicks a fixed tile place: move it in package 2.
 
 ## 1. Sizes (logical px, full set = 1080p at scale 1)
 
@@ -136,10 +142,14 @@ Today: one draw call, one atlas, vertex = position, uv, colour, mode (four bytes
 | Sweep | new `mode 3`: angle against progress, over the picture | one quad per tile |
 | Bars | `mode 2` plus a segment term | one quad for each of today's |
 | Command, tab and status icons | one distance-field sheet from own SVG outlines, 17 used in the drawings | about 256 x 256 of atlas, sharp at every scale |
-| Tile pictures | existing quads, new masters from `sf_icon_gen`; 480 x 352 for 4K portraits | atlas grows; check the 2048-row limit |
+| Tile pictures | existing quads, new masters from `sf_icon_gen`; 480 x 352 for 4K portraits | a texture of its own, see below |
 | Minimap | baked on the CPU as today, but smooth: 416 x 416 with soft borders, hill shade, shore; fog blended at 1 texel per cell and filtered | some 10 ms once; update only the changed fog and ore |
 | Live turning model in the portrait | render to texture, 340 x 400 with depth | later; about 0.3 ms |
 | Text shadow | glyph drawn twice | twice the text quads |
+
+**Where the pictures live.** They do not fit the present atlas. With 44 bitmaps (Meridian) or 50 (Veyran) at the new tile size the 1024 x 1024 atlas doubles at 1080p, which breaks the pin "1080p stays in 1024" (`hud.rs`, tests) and the 1024 decision, and at 4K they take 1760 to 2080 of 2048 rows. So: the pictures get their own texture array, one 240 x 176 layer per bitmap with mips, made once when the HUD is made, and a vertex mode of their own that carries the layer in the free mode bytes. Same draw call, one more binding. Glyphs, icons, grain and the minimap stay in the atlas, which stays 1024 x 1024 at 1080p. About 50 layers with mips are 11 MiB as RGBA8. The GPU scales, so 720p to 4K need no second set; at 4K the tile (224 x 158) is just under the master. This is part of package 3 (then 8 h). If the minimum card or the array limit speaks against it, the fallback is a second atlas of 2048 x 2048, never a larger first one.
+
+**Portrait.** 170 x 200 is upright and the master is 240 x 176. Package 7 makes upright portrait masters of 340 x 400, for the selected thing only: one layer, uploaded when the kind changes.
 
 A render-to-texture minimap is not needed: the bake gives this look without a second scene pass.
 
@@ -147,7 +157,7 @@ A render-to-texture minimap is not needed: the bake gives this look without a se
 
 1. **Plate and shadow** (8 h). Mode 2, edge, gradient, grain, shadow; stitch and olive plates go. Flat paint behind it.
 2. **Layout** (8 h). One height, 5 x 2 tiles of 112 x 79, map without a title bar, selection as wide as its content, top strip in place of three boxes; hit tests, pinned numbers, compact set, coverage limit, default scale from the height.
-3. **Pictures** (6 h). Generator: ground, light, framing, badge; new masters.
+3. **Pictures** (8 h). Generator: ground, light, framing, badge; new masters.
 4. **Tile states** (7 h). Sweep, name and price, lock, waiting, ready, cannot pay, tooltip with description (new text field for each item).
 5. **Icons and commands** (8 h). Icon sheet, rail, tabs, command buttons that give the orders, key labels, B mode for the deck.
 6. **Minimap** (6 h). Smooth bake, soft fog, shapes for units and structures, view frame, attack ring.
@@ -156,7 +166,7 @@ A render-to-texture minimap is not needed: the bake gives this look without a se
 9. **World behind the plate** (5 h). Quarter-size copy and blur, quality switch.
 10. **Live portrait** (8 h, optional).
 
-After 1 to 3 (about 22 h) the dated look is gone in a still picture; after 8 it is gone in play.
+After 1 to 3 (about 24 h) the dated look is gone in a still picture; after 8 it is gone in play.
 
 ## 7. Stand-ins in the drawings
 

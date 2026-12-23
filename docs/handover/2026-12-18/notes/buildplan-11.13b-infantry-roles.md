@@ -6,10 +6,10 @@ Read-only, written 23-12-2026. Nothing was compiled or run. Line numbers are of 
 
 The order changed on 23-12-2026: 11.13c (jog, fire, fall) goes first. Everything below was written for static figures. What changes:
 
-- **Section 4 "Poses, no skeleton" is replaced.** Each role is born skinned on the shared body, bones and clips of 11.13c. An arm pose becomes a hold pose per weapon in `assets/design/infantry_clips_v6.ron`; the table of arm poses stays as the list of hold poses. `arms_free` with rings along a bone comes with 11.13c; do not build it twice.
+- **Section 4 "Poses, no skeleton" is replaced.** Each role is born skinned on the shared body, bones and clips of 11.13c. An arm pose becomes a hold pose per weapon in `assets/design/infantry_clips_v6.ron`; the table of arm poses stays as the list of hold poses. `arms_free` is not needed: the `chain` weights of 11.13c bend the rifleman's own arms into every hold pose.
 - **Extra work, about 2 h:** a hold pose per weapon, a stride entry per file in the look data, `bone`/`chain` rows for each new part, and for the demolition team two skeletons in one skin (34 joints, inside the limit of 64).
 - **Section 11 "Static poses slide when walking" no longer applies.** In its place: check that the tube, the drum and the case do not cut through the body in the jog and the fall.
-- **From the look check of #308, taken along here:** variation between men (three tone steps on cloth and pack, chosen per unit by id, render side only), folds in the cloth painted into the image, and eyes, brow and shadow under the helmet in the face. All three in the painter and the look data, no extra triangles.
+- **From the look check of #308, taken along here:** variation between men (three tone steps on cloth and pack, chosen per unit by id; render side only, but it needs one new value per instance in the renderer, not only the painter), folds in the cloth painted into the image, and eyes, brow and shadow under the helmet in the face. All three in the painter and the look data, no extra triangles.
 - **From #308 after its fix rounds:** the image side of the rifleman is 256, so section 2 weighs 256 against 512 for the pair, not 512 against 1024. Read the pins and triangle counts from `main`, not from this plan.
 - New total: about 24 h. Split as section 10 says.
 
