@@ -188,7 +188,7 @@ jobs:
       # The `gpu` program, cut by module in three (WP0.114f-2). On Windows (WARP) it took 1348 s of test time
       # and 268 s of compile on `main` run 51408067712 (Linux 205 and 139 s), but 486 s of tests in run
       # 51419313577: the Windows time differs a lot per run. The modules are one device at a
-      # time, so the cut is by module. Seconds on Windows in that run: A = damage_screenshot 188, hud_draw_calls
+      # time, so the cut is by module. Seconds on Windows in run 51408067712: A = damage_screenshot 188, hud_draw_calls
       # 160, rifleman_screenshot 102 (450); B = props_screenshot 102, defences_screenshot 84,
       # faction_models_screenshot 84, selection_screenshot 68, ai_screenshot 60, sidebar_screenshot 47 (444);
       # `game-gpu` is all the other modules (`--skip` of the same filters, 455), so a new module lands there by

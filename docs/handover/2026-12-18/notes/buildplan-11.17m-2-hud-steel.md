@@ -15,7 +15,7 @@ Written 23-12-2026 after #311. It replaces packages 4 to 9 of that plan. Drawn a
 | Map | green-brown painted ground | dark radar glass, lines, sweep |
 | Tile | percent over the picture, price at the foot | price top right, name in a strip of its own, percent in a chip; sweep darkens only what is still to be built |
 | Compact tiles | no names | names on every tile |
-| Control groups | none | row of eight on top of the map block |
+| Control groups | none | row of nine on top of the map block |
 | Key B mode, letters on tiles, new keys Z V L N | package 5 | **not in this plan**: they are new input, decide apart. Drawn keys all exist today |
 
 **Coverage** (width x height; shadows not counted). 1920 x 1080: blocks 15.3 %, the two mounts 0.8, centre plate 0.6, **16.6 % together**; a one-row objective adds 0.5 and an alert 0.2 to 0.3 while it shows. Over the 15.5 limit, and it pays: the fade that darkens the top 7.8 % of the field goes. `coverage_permille` (155, 140) becomes (175, 175), counting mounts, centre plate and one objective row. 1366 x 768: blocks 16.3, together 17.8, objective about 0.8 more; there is no limit for that size now. 1536 x 864 is not drawn: calculate it first in G2.
@@ -35,7 +35,7 @@ Written 23-12-2026 after #311. It replaces packages 4 to 9 of that plan. Drawn a
 | Queue front / next | 96 x 72 / 56 x 49 | 62 x 48 / 38 x 34 |
 | Command: factory / group | 80 x 48 / 48 x 72 | 54 x 38, icon and key only |
 | Group card | 64 x 150, gap 5 | not drawn |
-| Groups mount: visible height, cell | 32, 28 wide | 24, 20 wide |
+| Groups mount: visible height, cell | 32, 28 wide as drawn for eight; narrower for nine | 24, 20 wide as drawn for eight; narrower for nine |
 | Credits mount: visible, digits | 212 x 40, 21 high | 160 x 29, 14 high |
 | Centre plate | 286 x 40, corners cut 20 | 216 x 32, cut 14 |
 | Text plate row | 30, text 17 | 26, text 14 |

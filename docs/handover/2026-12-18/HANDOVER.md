@@ -29,11 +29,12 @@ Where a note and the code differ, the code wins.
   (`wp/11.18ab-light-haze`) and 11.13c (`wp/11.13c-infantry-rig`). Ask the
   running session before starting one of them again.
 - **CI on `main`:** read the newest run before any merge; it was green for
-  #308, Windows included. The tests of the Windows `game-gpu` group take
+  #312, Windows included. The tests of the Windows `game-gpu` group take
   between 436 s and 1360 s from run to run: the runners differ that much. #312
   cut the group in three and prints the processor of each runner; compare the
   next runs of `main`.
-- **Not built yet:** Veyran structures, neutral objects, infantry 11.13, the
+- **Not built yet:** Veyran structures, neutral objects, infantry 11.13b and
+  11.13c (being built), the
   fx atlas 11.12s, the later HUD and menu packages, the rules packages
   (cancel construction, refusal feedback, storage 4000, economy probe,
   guards).
@@ -87,7 +88,7 @@ plan says otherwise, this list counts:
    - For j4b: middle-sized stones fewer and larger, and a test that holds
      `SplatSet::ore_texels` to the picture of the shader.
 6. 11.18c ground dressing: roads, ragged aprons, no flat sheets, no round
-   brown and yellow patches (they show more since the haze is gone), and mud,
+   brown and yellow patches (they show more once 11.18b is in), and mud,
    tyre tracks, puddles as wet ground, rubble. Then the ore crystals j4b, with
    a light warm glow on the big crystals only (owner).
 7. WP11.13b, the nine other soldier roles, `notes/buildplan-11.13b-infantry-roles.md`,

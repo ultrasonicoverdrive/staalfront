@@ -30,10 +30,11 @@ sf_hud (32 modules, about 27,700 lines with tests, 446 lib tests):
 sf_game keeps: runner (+runner/*), args, fx (+fx/*), fx_sound, announce, unit_voice, recoil, decal_feed, anim_book, gear_book, debug_ui, debug_gizmos, sound_browser, bench, bench_scene, hitch, matchplay, skirmish, record, save_host, look_reload, light_state, grade_state, build_mode, cargo_view, ore_view, vehicle_trial, lib, main.
 
 Non-test edges to break first (the complete list from the scan):
-- sim_snapshot.rs:309-310 uses `commands::LOCAL_PLAYER` (commands.rs:48). Move the constant to sandbox.rs, next to MERIDIAN, and `pub use` it from commands.
+- sim_snapshot.rs:309-310 (and :614 and :1228, found in review) uses `commands::LOCAL_PLAYER` (commands.rs:48). Move the constant to sandbox.rs, next to MERIDIAN, and `pub use` it from commands.
 - settings.rs:518 (`path_for`) and settings.rs:541 (`startup`) take `&args::Options`. Move both functions and their tests in settings/tests.rs to args.rs; the callers are lib.rs:229 and lib.rs:249.
 
 Test-only edges to break:
+- roster.rs:1872 calls `decal_feed::leaves_tracks`, and decal_feed stays: move that test to sf_game or the function down (found in review).
 - roster.rs:1923, 1967, 2286 and fog_view/tests.rs:21, 268 call `runner::motion_of`, `view_motion`, `motions_of`, `scene_motions`.
   - Move the first three (runner.rs:1719-1770; they use only Looks and SimSnapshot) to looks.rs, with a `pub use` in runner.
   - `scene_motions*` (runner.rs:1773-1800) uses only GhostBook and PropBook, so it can move to fog_view.rs.
@@ -67,7 +68,7 @@ Optional sf_render_cpu (30 modules, about 31,600 lines with tests); sf_render ke
 ## 2. TESTS AND SCRIPTS
 - Inline tests and `src/<mod>/tests.rs` move with their module. All of `crates/sf_game/tests/` can stay at first, because the re-exports keep it compiling.
 - Later, for cheap HUD screenshots, move these gpu modules to `sf_hud/tests/gpu`: hud_draw_calls, menu_screenshot, power_screenshot, production_screenshot, sidebar_screenshot, repair_screenshot, cursor_screenshot, selection_screenshot.
-  - They use only core and hud modules, and gpu/main.rs holds no shared helper.
+  - They use only core and hud modules, but gpu/main.rs holds helpers they share: `fill_px` (power, repair) and `fill_colour` (sidebar) go along (found in review).
   - hud_pictures can follow only if grade_state and light_state (leaf modules) also move down.
   - sidebar_cost (a standalone timing target) can move too.
 - ci.yml:
@@ -140,7 +141,7 @@ Options:
    - cfg(test) helpers to doc-hidden `pub`.
    No new crate yet. Harmless on its own.
 2. Create sf_game_core, move the 14 modules, re-export from sf_game, add the CI exclude and new group, extend RENDER_PREFIXES. Profit kept: runner and fx edits no longer rebuild 10,000 lines.
-3. Create sf_hud, move the 32 modules, lower the lib floor to about 170. Main profit: the HUD loop is free of the runner. The five HUD PRs can start after this step.
+3. Create sf_hud, move the 32 modules, lower the lib floor to about 170. Main profit: the HUD loop is free of the runner. By the decision at the top the HUD PRs start after step 4.
 4. Move the HUD gpu modules (and sidebar_cost) to sf_hud; update tier and cost rows, CI filters and floors. Profit: HUD screenshots without sf_game.
 5. Measure "after". Then decide on sf_game_fx and sf_render_cpu, each as preparation commit plus move commit like steps 1-2.
 
