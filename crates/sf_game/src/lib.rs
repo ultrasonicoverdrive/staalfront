@@ -163,6 +163,8 @@ pub mod runner;
 pub mod sandbox;
 pub mod save_host;
 pub mod selection;
+pub mod selection_panel;
+pub mod selection_panel_view;
 pub mod selection_view;
 pub mod settings;
 pub mod sidebar;

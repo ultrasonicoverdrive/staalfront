@@ -6,6 +6,9 @@
 use sf_sim::{MatchResult, Tick};
 
 use std::path::Path;
+use std::time::Instant;
+
+use sf_render::camera::DVec2;
 
 use super::save_tests::{differing, runner, save_now, scratch, step_to};
 use crate::sim_thread::ReplayVerdict;
@@ -131,4 +134,80 @@ fn the_actions_of_wp10_3a_play_save_load_and_replay_through_the_runner() {
     let mut watch = runner(&format!("--match --replay {}", late.display()));
     step_to(&mut watch, 20);
     assert_eq!(watch.poll_replay(), Some(ReplayVerdict::Proven));
+}
+
+/// WP11.17i part two: a mission that moves the camera in the very frame the match opens has the last word;
+/// the opening (the base in the play rectangle) does not come over it.
+#[test]
+fn a_mission_that_says_where_to_look_wins_over_the_opening() {
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_actions_defs/mission_game.ron")
+        .canonicalize()
+        .unwrap();
+    let mut r = runner(&format!("--match {}", mission.display()));
+    let base = r.opening.expect("the mission has a base to open on");
+    // The `CameraTo` of tick 10 waits in the queue when the first frame is made.
+    step_to(&mut r, 11);
+    r.frame_stats(Instant::now(), 1.0);
+    assert!(r.opening.is_none(), "the opening is over");
+    let ford = DVec2::new(266.0, 154.0);
+    let mut expected = r.camera.clone();
+    let deck = r.has_deck();
+    r.hud
+        .centre_camera(&mut expected, ford, r.viewport, 1.0, deck);
+    assert_eq!(r.camera.focus(), expected.focus());
+    assert!((r.camera.focus() - base).length() > 50.0);
+}
+
+/// A unit that died since the last frame is gone from this frame's panel, count and picture.
+#[test]
+fn a_dead_unit_leaves_the_panel_in_the_same_frame() {
+    let mut r = runner("--match");
+    let alive = r
+        .snap
+        .views()
+        .iter()
+        .find(|v| v.owner == crate::commands::LOCAL_PLAYER)
+        .expect("the player has something")
+        .id;
+    r.selection.click(&r.snap, Some(alive), false);
+    let before = r.frame_stats(Instant::now(), 1.0);
+    assert_eq!(before.selected, 1);
+    assert!(before.panel.is_some());
+    // The next snapshot does not have it.
+    r.snap = std::sync::Arc::new(crate::sim_snapshot::SimSnapshot::blank());
+    let after = r.frame_stats(Instant::now(), 1.0);
+    assert_eq!((after.selected, after.panel), (0, None));
+}
+
+/// An inspected enemy is given its own faction and its own colour by the runner, an own thing the player's.
+#[test]
+fn an_inspected_enemy_is_given_its_owners_faction_and_colour() {
+    use crate::selection_panel::Panel;
+    use sf_data::units::Faction;
+    // The riflemen of both players stand in the same ford and see each other.
+    let mission = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/scenarios/trigger_actions_defs/mission_game.ron")
+        .canonicalize()
+        .unwrap();
+    let mut r = runner(&format!("--match {}", mission.display()));
+    step_to(&mut r, 2);
+    let tint = |r: &super::Runner, owner: u8| {
+        crate::sidebar_pictures::tint(r.instancer.style().srgb(owner), r.light.params())
+    };
+    assert_ne!(tint(&r, 0), tint(&r, 1), "the players differ");
+    for (owner, faction) in [(0u8, Faction::Meridian), (1, Faction::Veyran)] {
+        let snap = r.snap.clone();
+        let mut views = snap.views().iter();
+        let seen = views.find(|v| v.owner.0 == owner && snap.seen(v.id));
+        let id = seen.expect("one in sight").id;
+        r.selection.clear();
+        r.selection.click(&snap, Some(id), false);
+        let Some(Panel::One(one)) = r.frame_stats(Instant::now(), 1.0).panel else {
+            panic!("one thing is the one form")
+        };
+        let livery = one.livery.expect("both players have a faction");
+        assert_eq!((livery.faction, livery.tint), (faction, tint(&r, owner)));
+        assert_eq!(one.other.is_some(), owner == 1);
+    }
 }

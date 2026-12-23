@@ -24,6 +24,8 @@ rectangle changed (`scripts/menus_e2e.py` and the layout pins unchanged).
   WP13.3a's "Load latest save", F9 keeps that quick action), **Restart**, **Settings**, **Main menu**, **Quit** (seven buttons). The simulation takes no tick while it is open.
 * **After the match is decided** (the Victory, Defeat or Draw banner of `match.md`) two buttons stand under the banner,
   **Restart** and **Main menu**; Esc still opens the pause menu as well. The game keeps running behind the banner.
+* **HUD position** (WP11.17i part two): the last row of the Accessibility page, "Centred" or "Screen edges", saved as `hud_edges` (default off; a file without it loads off).
+  On a window wider than 16:9 the HUD stands in the centred 16:9 frame or at the window's edges (`docs/rules/hud.md`).
 * **The settings screen** with four tabs: **Keys**, **Graphics**, **Accessibility** and **Sound** (the volumes and the original
   Red Alert audio switch, WP11.5b). It opens from either menu and **Back** (or Esc) returns to the one it came from.
   Every change is applied at once and written to the user's settings file.

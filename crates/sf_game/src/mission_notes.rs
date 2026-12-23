@@ -15,7 +15,7 @@ use sf_data::mission::MissionDef;
 use sf_data::mission_look::MissionLook;
 use sf_sim::PlayerId;
 use sf_sim::triggers::TriggerNote;
-use sf_ui::{Color, Rect, Ui};
+use sf_ui::{Color, Face, Rect, Ui};
 
 /// The shipped look, read once.
 pub fn shipped_look() -> &'static MissionLook {
@@ -145,15 +145,72 @@ fn color(c: (u8, u8, u8, u8)) -> Color {
     Color(c.0, c.1, c.2, c.3)
 }
 
+/// The rows of the messages `lines` (oldest first) with their heights, and the height of all of them with
+/// `gap` between two, in at most `allowed` pixels: the oldest messages go first, as whole messages; a
+/// newest message that is still too tall loses its last rows and the row that stays last ends in "...".
+/// One row always stays, whatever `allowed` is (nothing, or less than nothing, included). Each message
+/// is wrapped at most once and a message that has no place is not looked past.
+fn fit_rows(
+    lines: &[String],
+    room: f32,
+    gap: f32,
+    allowed: f32,
+    measure: &dyn Fn(&str) -> (f32, f32),
+    shorten: &dyn Fn(&str) -> String,
+) -> (Vec<(String, f32)>, f32) {
+    // From the newest back: a message stands while all of it and the newer ones fit.
+    let mut kept: Vec<Vec<(String, f32)>> = Vec::new();
+    let mut inner = -gap;
+    for line in lines.iter().rev() {
+        let message: Vec<(String, f32)> = crate::menu_view::wrap(line, room, &|t| measure(t).0)
+            .into_iter()
+            .map(|row| {
+                let h = measure(&row).1;
+                (row, h)
+            })
+            .collect();
+        let with = message.iter().fold(inner, |sum, (_, h)| sum + gap + h);
+        if !kept.is_empty() && with > allowed {
+            break;
+        }
+        inner = with;
+        kept.push(message);
+    }
+    let mut rows: Vec<(String, f32)> = kept.into_iter().rev().flatten().collect();
+    if inner > allowed {
+        // One message, too tall: its first rows.
+        let (mut fit, mut sum) = (0, -gap);
+        for (_, h) in &rows {
+            if fit > 0 && sum + gap + h > allowed {
+                break;
+            }
+            sum += gap + h;
+            fit += 1;
+        }
+        if fit < rows.len() {
+            rows.truncate(fit);
+            if let Some((last, _)) = rows.last_mut() {
+                *last = shorten(&format!("{}...", last.trim_end()));
+            }
+        }
+        inner = sum;
+    }
+    (rows, inner.max(0.0))
+}
+
 /// Draws the panel with `lines` (oldest first) on `ui`, top left at `rect` (the HUD's mission
 /// cluster) and `rect.w` wide, each message wrapped to that width; nothing for no lines. `scale` is
-/// the HUD's scale. Returns the box it drew, `None` for no lines.
+/// the HUD's scale. With a `max_bottom` the box ends there at the latest: the oldest messages go first,
+/// and a last message that is still too tall loses its last rows (the one that is left ends in "..."),
+/// but one row always stays (WP11.17i part two: the selection slot under it keeps room for two rows of
+/// its readout). Returns the box it drew, `None` for no lines.
 pub fn draw_in(
     ui: &mut Ui,
     lines: &[String],
     look: &MissionLook,
     rect: Rect,
     scale: f32,
+    max_bottom: Option<f32>,
 ) -> Option<Rect> {
     if lines.is_empty() {
         return None;
@@ -164,18 +221,21 @@ pub fn draw_in(
         f32::from(look.pad_px) * scale,
     );
     let room = (rect.w - 2.0 * pad).max(1.0);
-    let wrapped: Vec<Vec<String>> = lines
-        .iter()
-        .map(|l| crate::menu_view::wrap(l, room, &|t| ui.measure_px(t, px).0))
-        .collect();
-    let rows: Vec<&String> = wrapped.iter().flatten().collect();
-    let heights: Vec<f32> = rows.iter().map(|l| ui.measure_px(l, px).1).collect();
-    let inner = heights.iter().sum::<f32>() + gap * (rows.len().saturating_sub(1)) as f32;
+    let face = Face::Display;
+    let (rows, inner) = fit_rows(
+        lines,
+        room,
+        gap,
+        max_bottom.map_or(f32::INFINITY, |b| b - rect.y - 2.0 * pad),
+        &|t| ui.measure_face(face, t, px, 0.0),
+        &|t| ui.shorten_in(face, t, px, room),
+    );
     let panel = Rect::new(rect.x, rect.y, rect.w, inner + 2.0 * pad);
-    ui.fill(panel, color(look.back));
+    // The plate of the notice strip and the resources: the same panel with its stitched border.
+    ui.panel_rect(panel);
     let mut y = panel.y + pad;
-    for (line, h) in rows.iter().zip(&heights) {
-        ui.text_px_at(panel.x + pad, y, line, px, color(look.text));
+    for (line, h) in &rows {
+        ui.text_face_at(face, (panel.x + pad, y), line, px, color(look.text), 0.0);
         y += h + gap;
     }
     Some(panel)
@@ -222,6 +282,55 @@ mod tests {
         assert_eq!(host().zone_focus_metres(0), Some((266.0, 154.0)));
         assert_eq!(host().zone_focus_metres(1), Some((2.0, 2.0)));
         assert_eq!(host().zone_focus_metres(2), None);
+    }
+
+    /// Rows of ten pixels, a pixel per letter, a gap of two.
+    fn fitted(lines: &[&str], allowed: f32, measured: &std::cell::Cell<u32>) -> (Vec<String>, f32) {
+        let lines: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
+        let measure = |t: &str| {
+            measured.set(measured.get() + 1);
+            (t.len() as f32, 10.0)
+        };
+        let (rows, inner) = fit_rows(&lines, 9.0, 2.0, allowed, &measure, &|t| t.to_owned());
+        (rows.into_iter().map(|(t, _)| t).collect(), inner)
+    }
+
+    /// The oldest messages go as whole messages, a newest one still too tall loses its last rows, and no
+    /// allowed height, a negative one included, leaves more than one row over it.
+    #[test]
+    fn the_rows_keep_to_the_allowed_height_and_one_row_always_stays() {
+        let n = &std::cell::Cell::new(0);
+        // "old" is one row, "aaaa bbbb cccc" two ("aaaa bbbb" is nine wide).
+        let lines = ["old", "aaaa bbbb cccc"];
+        let all = (vec!["old".into(), "aaaa bbbb".into(), "cccc".into()], 34.0);
+        assert_eq!(fitted(&lines, f32::INFINITY, n), all);
+        assert_eq!(fitted(&lines, 34.0, n), all);
+        let newest = (vec!["aaaa bbbb".to_owned(), "cccc".to_owned()], 22.0);
+        assert_eq!(fitted(&lines, 33.0, n), newest);
+        assert_eq!(fitted(&lines, 22.0, n), newest);
+        for allowed in [21.0, 10.0, 3.0, 0.0, -1.0, -500.0] {
+            let one = (vec!["aaaa bbbb...".to_owned()], 10.0);
+            assert_eq!(fitted(&lines, allowed, n), one, "{allowed}");
+        }
+    }
+
+    /// A long text costs a number of measurements that grows with its words, not with their square, and
+    /// a message behind one that has no place is not measured at all.
+    #[test]
+    fn each_message_is_measured_once() {
+        let words = |n: usize| vec!["aaaa"; n].join(" ");
+        let cost = |lines: &[&str]| {
+            let count = std::cell::Cell::new(0);
+            fitted(lines, 0.0, &count);
+            count.get()
+        };
+        let long = words(400);
+        assert!(cost(&[&long]) <= 2 * 400, "{}", cost(&[&long]));
+        assert!(
+            cost(&[&long, "b", "c"]) < 10,
+            "{}",
+            cost(&[&long, "b", "c"])
+        );
     }
 
     #[test]

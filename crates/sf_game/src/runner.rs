@@ -405,6 +405,10 @@ pub struct Runner {
     debug: DebugUi,
     /// Window size in pixels, to rebuild the camera when its tunables change.
     viewport: (u32, u32),
+    /// Where a match opens (metres, the local player's base) until the first frame puts it in the
+    /// middle of the play rectangle, not of the window (WP11.17i part two). `None` for `--focus`, a
+    /// loaded game's saved camera and the scenes without a base: those stay exact.
+    opening: Option<DVec2>,
     /// What the command line asked for.
     options: Options,
     bench: Option<BenchRun>,
@@ -818,10 +822,15 @@ impl Runner {
         if let Some(zoom) = options.zoom.or(saved_camera.map(|c| c.zoom)) {
             camera.set_zoom(zoom);
         }
-        // A match opens on the local player's base unless told where to look (WP7.6).
+        // A match opens on the local player's base unless told where to look (WP7.6). The first frame
+        // puts the base in the middle of the play rectangle (`opening`).
         if let Some((x, z)) = options.focus.or(saved_camera.map(|c| c.focus)).or(focus) {
             camera.set_focus(DVec2::new(x, z));
         }
+        let opening = match (options.focus, saved_camera) {
+            (None, None) => focus.map(|(x, z)| DVec2::new(x, z)),
+            _ => None,
+        };
         // A loaded game remembers the ghosts it had; a new one none.
         let loaded = host.is_some();
         let ghosts = host.map_or_else(crate::fog_view::GhostBook::new, |h| {
@@ -833,6 +842,7 @@ impl Runner {
         let decals = Self::make_decals(&reload_looks.decal, &options, &assets_root);
         let (smoke, smoke_note) = Self::make_smoke(&reload_looks.smoke, &options, &assets_root);
         let mut hud = Hud::new(&assets_root);
+        hud.set_hidden(options.no_hud);
         // The game cursor belongs to the sandbox, the scene with selection and
         // orders; the benchmark and the engine demo's crowd show none.
         let cursor_art = (matches!(options.scene, Scene::Sandbox | Scene::Match)
@@ -938,6 +948,7 @@ impl Runner {
             hover_at: options.hover,
             debug,
             viewport: (1280, 720),
+            opening,
             options,
             bench,
             shots,
@@ -1295,6 +1306,7 @@ impl Runner {
             hover_at: _,
             debug: _,
             viewport: _,
+            opening,
             options: _,
             bench: _,
             shots: _,
@@ -1395,6 +1407,7 @@ impl Runner {
         self.refusal = refusal;
         self.camera = camera;
         self.camera.set_viewport(self.viewport.0, self.viewport.1);
+        self.opening = opening;
         // A save asked for in the game that ends is dropped with its thread: said, not silent.
         self.warn_pending_save("the game it was asked for ended");
         self.pending_save = pending_save;
@@ -1552,6 +1565,7 @@ impl Runner {
         let settings = self.menu.settings();
         let (scale, choice) = (settings.ui_scale, settings.palette);
         self.hud.set_user_scale(scale);
+        self.hud.set_hud_edges(settings.hud_edges);
         self.apply_palette(choice, false);
     }
 
@@ -1614,6 +1628,7 @@ impl Runner {
             }
             Change::UiScale => self.hud.set_user_scale(settings.ui_scale),
             Change::Palette => self.apply_palette(settings.palette, true),
+            Change::HudEdges => self.hud.set_hud_edges(settings.hud_edges),
             Change::Keys => ctx.set_bindings(settings.effective_bindings(self.menu.shipped())),
             Change::Volume(which) => {
                 let now = self.menu.sound_now();
@@ -2226,6 +2241,49 @@ impl Runner {
             .centre_camera(&mut self.camera, target, self.viewport, scale_factor, deck);
     }
 
+    /// What this frame's HUD shows, and the camera moves that come before it. The dead leave the selection
+    /// first, so no block of the frame shows them. Then the opening, then the mission's notes (WP10.3a):
+    /// a mission that says where to look in the frame the match opens has the last word.
+    fn frame_stats(&mut self, now: Instant, scale_factor: f64) -> HudStats {
+        self.selection.forget_the_dead(&self.snap);
+        self.apply_opening(scale_factor);
+        let now_ms = self.now_ms();
+        let (mission_camera, mission_lines) =
+            self.mission
+                .frame(&self.sim, commands::LOCAL_PLAYER, now_ms);
+        if let Some((x, z)) = mission_camera {
+            self.centre_camera(scale_factor, DVec2::new(x, z));
+        }
+        if self.hud.is_hidden() {
+            // `--no-hud` draws none of it.
+            return HudStats::default();
+        }
+        // The panel first: the text readout has its words from it, so they are made once per frame.
+        let panel = self.selection_panel();
+        HudStats {
+            selected: self.selection.len() as u32,
+            inspecting: self.selection.inspected().is_some(),
+            build_line: self.build_line(now),
+            notice_line: self.notice_line(now),
+            money: self.money_hud(),
+            production: self.production_lines(panel.as_ref()),
+            panel,
+            result: self.snap.match_result(),
+            sidebar: self.sidebar_model(),
+            replay: self.replay_hud(),
+            mission_lines,
+        }
+    }
+
+    /// Puts the base a match opens on in the middle of the play rectangle, once (the first frame; the
+    /// window's size is known then): until then the camera stands on it exactly, as if the whole window
+    /// were the field.
+    fn apply_opening(&mut self, scale_factor: f64) {
+        if let Some(base) = self.opening.take() {
+            self.centre_camera(scale_factor, base);
+        }
+    }
+
     /// The sidebar of this frame (WP11.1, [`crate::sidebar`]): what the shown tab offers the local
     /// player, read from the snapshot. `None` in the scenes without one.
     fn sidebar_model(&self) -> Option<crate::sidebar::SidebarModel> {
@@ -2543,14 +2601,36 @@ impl Runner {
         }
     }
 
-    /// The lines of the queue readout of the selected factory (WP6.5).
-    fn production_lines(&self) -> Vec<crate::production_view::Line> {
+    /// The selection panel of this frame (WP11.17i part two): the picture, name and health of what is
+    /// selected, a group's pictures, a factory's queue. Not in a replay (nobody selects there).
+    fn selection_panel(&self) -> Option<crate::selection_panel::Panel> {
         if self.replay.is_some() {
-            return Vec::new();
+            return None;
         }
-        let Some((id, function)) =
-            crate::production_view::selected_factory(&self.snap, &self.selection)
-        else {
+        crate::selection_panel::build(
+            &self.snap,
+            &self.selection,
+            &crate::hud_layout::shipped_look().words,
+            &|k| self.build.name_of(k),
+            &|owner| {
+                let faction = crate::sandbox::faction_of_owner(owner.0)?;
+                let colour = self.instancer.style().srgb(owner.0);
+                let tint = crate::sidebar_pictures::tint(colour, self.light.params());
+                Some(crate::selection_panel::Livery { faction, tint })
+            },
+        )
+    }
+
+    /// The lines of the queue readout of the selected factory (WP6.5), the one `panel` shows.
+    fn production_lines(
+        &self,
+        panel: Option<&crate::selection_panel::Panel>,
+    ) -> Vec<crate::production_view::Line> {
+        let Some(crate::selection_panel::Panel::One(one)) = panel else {
+            return Vec::new();
+        };
+        let selected = crate::production_view::selected_factory(&self.snap, &self.selection);
+        let (Some(queue), Some((_, function))) = (&one.queue, selected) else {
             return Vec::new();
         };
         let menu = self.production_menu(function);
@@ -2558,16 +2638,8 @@ impl Runner {
             let (cost, ticks) = self.snap.menu().price_of(k)?;
             Some((self.build.name_of(k), cost, ticks))
         });
-        let title = self
-            .snap
-            .get(id)
-            .map_or_else(String::new, |v| self.build.name_of(v.kind));
-        crate::production_view::panel_lines(
-            &title,
-            self.snap.factory_of(id),
-            next.as_ref().map(|(n, c, t)| (n.as_str(), *c, *t)),
-            &|k| self.build.name_of(k),
-        )
+        let next = next.as_ref().map(|(n, c, t)| (n.as_str(), *c, *t));
+        crate::production_view::factory_lines(&one.name, one.state.as_deref(), queue, next)
     }
 
     /// The progress bars under the factories and the rally flags (WP6.5).
@@ -4143,14 +4215,7 @@ impl App for Runner {
         self.shots_before_render();
         // Build the UI first (it may move the camera on a minimap click), then
         // let the camera read the input the UI left over.
-        self.selection.forget_the_dead(&self.snap);
-        // The mission's notes (WP10.3a): messages on the panel, a camera move of the local player.
-        let (mission_camera, mission_lines) =
-            self.mission
-                .frame(&self.sim, commands::LOCAL_PLAYER, self.now_ms());
-        if let Some((x, z)) = mission_camera {
-            self.centre_camera(ctx.scale_factor(), DVec2::new(x, z));
-        }
+        let stats = self.frame_stats(now, ctx.scale_factor());
         // The build pictures of the local faction (WP11.17h), their team area in the player's colour as
         // the world's light mutes it. Loaded into the atlas once per faction.
         if self.catalog.is_some() {
@@ -4158,18 +4223,6 @@ impl App for Runner {
             let tint = crate::sidebar_pictures::tint(player, self.light.params());
             self.hud.set_sidebar_pictures(local_faction(), tint);
         }
-        let stats = HudStats {
-            selected: self.selection.len() as u32,
-            inspecting: self.selection.inspected().is_some(),
-            build_line: self.build_line(now),
-            notice_line: self.notice_line(now),
-            money: self.money_hud(),
-            production: self.production_lines(),
-            result: self.snap.match_result(),
-            sidebar: self.sidebar_model(),
-            replay: self.replay_hud(),
-            mission_lines,
-        };
         let menu = menu_was_open.then_some(&self.menu);
         self.hud
             .frame(ctx, &mut self.camera, &self.snap, &self.ghosts, stats, menu);
@@ -5888,6 +5941,40 @@ mod tests {
         let default = runner("--match");
         run_ticks(&default, 600);
         assert_eq!(default.sim.latest().match_result(), None);
+    }
+
+    /// WP11.17i part two: a match opens with its base in the middle of the play rectangle, not of the
+    /// window, once, at the first frame; `--focus` stays exact and so does a loaded game's camera.
+    #[test]
+    fn a_match_opens_with_its_base_in_the_middle_of_the_play_rectangle() {
+        let mut r = runner("--match");
+        let base = r.opening.expect("a match has a base to open on");
+        // Until the first frame the camera stands on the base itself.
+        assert!(
+            (r.camera.focus() - base).length() < 0.01,
+            "{:?}",
+            r.camera.focus()
+        );
+        let mut expected = r.camera.clone();
+        r.hud
+            .centre_camera(&mut expected, base, r.viewport, 1.0, r.has_deck());
+        // The frame's own path, which the window's `render` takes too.
+        let stats = r.frame_stats(Instant::now(), 1.0);
+        assert!(stats.sidebar.is_some(), "a match has a deck");
+        assert!(r.opening.is_none(), "once");
+        let moved = r.camera.focus();
+        assert!(
+            (moved - base).length() > 1.0,
+            "the base moved up from the window's middle"
+        );
+        assert_eq!(moved, expected.focus());
+        // A second frame changes nothing.
+        r.frame_stats(Instant::now(), 1.0);
+        assert_eq!(r.camera.focus(), moved);
+        // An exact `--focus` is left alone.
+        let r = runner("--match --focus 100,100");
+        assert!(r.opening.is_none());
+        assert_eq!(r.camera.focus(), DVec2::new(100.0, 100.0));
     }
 
     /// WP10.1c: a mission with teams is refused by the game with the bridge's message (the trigger and the

@@ -21,12 +21,11 @@ use sf_engine::winit::event::MouseButton as WinitButton;
 use sf_math::render_bridge::vec2_cells_to_metres;
 use sf_render::camera::DVec2;
 use sf_render::{Camera, RenderError, Renderer};
-use sf_ui::{
-    Anchor, Color, Minimap, MouseButton, Rect, Ui, UiConfig, UiInput, UiRenderer, fov_polygon,
-};
+use sf_ui::{Color, Minimap, MouseButton, Rect, Ui, UiConfig, UiInput, UiRenderer, fov_polygon};
 
 use crate::hud_layout::{self, FrameMode, HudLayout};
 use crate::menu::{Item, Menu};
+use crate::selection_panel::Livery;
 
 /// Longest side of the baked minimap image in pixels.
 const MINIMAP_BAKE_SIDE: u32 = 256;
@@ -106,6 +105,10 @@ pub struct HudStats {
     /// The queue readout of the selected factory (WP6.5), shown in the selection slot; empty when none
     /// is selected.
     pub production: Vec<crate::production_view::Line>,
+    /// The selection panel (WP11.17i part two): the picture, name, health and state of one thing, the
+    /// pictures of a group, a factory's queue as tiles. `None` = the text readout alone (the crowd
+    /// scene, a replay, a test that builds `stats` by hand).
+    pub panel: Option<crate::selection_panel::Panel>,
     /// The result of the match once it is decided (WP7.6); `None` before, and in a world without a
     /// match. The banner is drawn from it ([`crate::match_view::draw_result`]).
     pub result: Option<sf_sim::MatchResult>,
@@ -143,6 +146,8 @@ pub struct Hud {
     /// The faction whose pictures could not be loaded, and the well they were asked for: said once,
     /// its coloured tiles stay, tried again when the well has another size.
     pictures_failed: Option<(sf_data::units::Faction, Option<(u16, u16)>)>,
+    /// The large picture of the one selected thing.
+    portrait: crate::sidebar_pictures::Portrait,
     /// How often a set was read and filtered (tests: not every frame).
     picture_loads: u32,
     /// The size of a tile's well, once it stands still.
@@ -156,6 +161,8 @@ pub struct Hud {
     layout: Option<HudLayout>,
     /// Where the HUD's frame stands on a window wider than 16:9 (the default: centred).
     frame_mode: FrameMode,
+    /// `--no-hud`: the frame builds nothing but the menu.
+    hidden: bool,
 }
 
 /// The size of a tile's picture well from frame to frame. Filtering a set reads some 25 files, so the
@@ -237,6 +244,8 @@ impl Hud {
         // taken first: at the usual sizes it never grows, so its texture is made once (`ATLAS_ROWS`).
         ui.reserve_atlas_height(ATLAS_ROWS);
         ui.reserve_minimap(MINIMAP_BAKE_SIDE);
+        // Beside the minimap's slot, on the rows that one takes anyway.
+        let portrait = crate::sidebar_pictures::Portrait::reserve(ui.atlas_mut());
         Self {
             ui,
             gpu: None,
@@ -252,12 +261,14 @@ impl Hud {
             pictures: None,
             picture_room: crate::sidebar_pictures::PictureRoom::default(),
             pictures_failed: None,
+            portrait,
             picture_loads: 0,
             well: Well::default(),
             active_pictures: None,
             pictures_root: None,
             layout: None,
             frame_mode: FrameMode::default(),
+            hidden: false,
         }
     }
 
@@ -377,6 +388,27 @@ impl Hud {
     pub fn reload_config(&mut self, assets: &Path) {
         self.base_config = load_config(assets);
         self.apply_config();
+    }
+
+    /// "HUD position": `true` = the HUD at the edges of a window wider than 16:9, else in its centred
+    /// 16:9 frame (the setting `hud_edges`).
+    pub fn set_hud_edges(&mut self, edges: bool) {
+        self.frame_mode = if edges {
+            FrameMode::Edges
+        } else {
+            FrameMode::Centred
+        };
+    }
+
+    /// `--no-hud`: with `true` [`Hud::frame`] builds nothing but the menu (no deck, no blocks, no
+    /// notices, no result banner, no pictures read), and the play rectangle is the whole window.
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+    }
+
+    /// Whether `--no-hud` is on: nothing of [`HudStats`] is drawn.
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
     }
 
     /// The UI scale of the player's settings (WP11.5a): everything the HUD draws, the sidebar and the
@@ -527,6 +559,15 @@ impl Hud {
         );
         // Where every block stands, once for the frame: drawing and hit tests read these rectangles.
         let hud = self.lay_out(window, scale_factor, stats.sidebar.is_some());
+        if self.hidden {
+            // `--no-hud`: only the menu is drawn, with the real pointer.
+            self.layout = Some(hud);
+            self.sidebar_actions.clear();
+            self.menu_actions = crate::menu_view::finish_frame(&mut self.ui, real, menu)
+                .into_iter()
+                .collect();
+            return;
+        }
         self.fit_pictures(&hud);
         self.layout = Some(hud.clone());
         // The whole HUD at its own scale, the notice lines, the toggle and the banner included; only the
@@ -534,12 +575,27 @@ impl Hud {
         let ui_scale = self.ui.set_frame_scale(hud.scale);
         self.notice_strip(&stats, &hud);
         let ui = &mut self.ui;
+        // While the slot shows a readout, the mission lines over it leave it room for two rows.
+        let readout = stats.selected > 0 || stats.inspecting || !stats.production.is_empty();
+        let max_bottom = hud
+            .selection_slot
+            .filter(|s| readout && hud.mission.x < s.right() && s.x < hud.mission.right())
+            .map(|s| {
+                let gutter = f32::from(hud_layout::shipped_look().gutter_px) * hud.scale;
+                let two = crate::production_view::rows_height(
+                    2,
+                    crate::production_view::shipped_look(),
+                    hud.scale,
+                );
+                s.bottom() - two - gutter
+            });
         let mission = crate::mission_notes::draw_in(
             ui,
             &stats.mission_lines,
             crate::mission_notes::shipped_look(),
             hud.mission,
             hud.scale,
+            max_bottom,
         );
         self.draw_panels(&input, &stats, &hud, mission);
         let ui = &mut self.ui;
@@ -629,50 +685,51 @@ impl Hud {
             row = (y - first.y) + first.h + gap;
             at
         };
-        // A line is shortened (with an ellipsis) to the strip, never drawn over its edge.
-        let fit = |ui: &Ui, at: Rect, line: &str| {
-            let room = at.w - 24.0 * hud.scale;
-            ui.shorten_in(sf_ui::Face::Body, line, ui.text_px(), room)
+        // The display face, as the panel and the deck's names (the count badge, the dots toggle and the
+        // result banner are in the body face). A line is shortened (with an ellipsis) to the
+        // strip, never drawn over its edge, and stands in the middle of its height.
+        let face = sf_ui::Face::Display;
+        let write = |ui: &mut Ui, at: Rect, line: &str| {
+            let (px, pad) = (ui.text_px(), 12.0 * hud.scale);
+            let line = ui.shorten_in(face, line, px, at.w - 2.0 * pad);
+            let (_, h) = ui.measure_face(face, &line, px, 0.0);
+            let y = (at.y + (at.h - h) * 0.5).round();
+            ui.text_face_at(face, (at.x + pad, y), &line, px, text, 0.0);
         };
         if let Some(replay) = &stats.replay {
             let at = strip(ui, first.w);
-            let line = fit(ui, at, &replay.line);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+            write(ui, at, &replay.line);
             if let Some(v) = &replay.verdict {
                 // The strip is as wide as the sentence needs, and the sentence is made smaller when even the whole
                 // window is too narrow for it.
                 let scale = ui.scale();
                 let pad = f32::from(look.verdict_pad);
                 let px0 = f32::from(v.px) * scale;
-                let (text_w, _) = ui.measure_px(&v.text, px0);
+                let (text_w, _) = ui.measure_face(face, &v.text, px0, 0.0);
                 let (px, width) =
                     verdict_fit(text_w, px0, scale, pad, first.w / scale, ui.screen().w);
                 let pad = pad * scale;
                 let at = strip(ui, width * scale);
-                let (_, text_h) = ui.measure_px(&v.text, px);
-                ui.text_px_at(
-                    at.x + pad,
-                    at.y + (at.h - text_h) * 0.5,
-                    &v.text,
-                    px,
-                    Color(v.colour.0, v.colour.1, v.colour.2, v.colour.3),
-                );
+                let (_, text_h) = ui.measure_face(face, &v.text, px, 0.0);
+                let y = (at.y + (at.h - text_h) * 0.5).round();
+                let c = v.colour;
+                let c = Color(c.0, c.1, c.2, c.3);
+                ui.text_face_at(face, (at.x + pad, y), &v.text, px, c, 0.0);
             }
         }
         if let Some(line) = &stats.build_line {
             let at = strip(ui, first.w);
-            let line = fit(ui, at, line);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+            write(ui, at, line);
         }
         if let Some(line) = &stats.notice_line {
             let at = strip(ui, first.w);
-            let line = fit(ui, at, line);
-            ui.text_in(at, Anchor::Left, (12.0, 0.0), &line, text);
+            write(ui, at, line);
         }
     }
 
     /// Where every block stands in a window of `window` physical pixels at DPI factor `scale_factor`;
-    /// `deck`: the frame draws the build deck (without one the whole window is the play rectangle).
+    /// `deck`: the scene has a build deck. Without one, and with the HUD hidden (`--no-hud`), the whole
+    /// window is the play rectangle.
     fn lay_out(&self, window: (u32, u32), scale_factor: f64, deck: bool) -> HudLayout {
         hud_layout::layout(
             Rect::new(0.0, 0.0, window.0 as f32, window.1 as f32),
@@ -682,7 +739,7 @@ impl Hud {
             self.frame_mode,
             self.minimap.is_some(),
         )
-        .with_deck(deck)
+        .with_deck(deck && !self.hidden)
     }
 
     /// Puts the camera's focus on `target` so that it lands in the middle of the part of the window the
@@ -728,6 +785,14 @@ impl Hud {
     /// Puts the sidebar back on its default tab at scroll 0 (a Restart or a new scene).
     pub fn reset_sidebar(&mut self) {
         self.sidebar = crate::sidebar_view::SidebarState::default();
+    }
+
+    /// The minimap of `map` without a GPU, as [`Hud::attach`] leaves it (the selection slot stands beside it).
+    #[cfg(test)]
+    pub(crate) fn bake_minimap_for_test(&mut self, map: &Map, side: u32) {
+        let minimap = Minimap::bake(map, side);
+        self.set_minimap_image(&minimap);
+        self.minimap = Some(minimap);
     }
 
     /// Sets the sidebar's tab and scroll (the tests put it somewhere before a restart).
@@ -794,7 +859,18 @@ impl Hud {
         });
         self.sidebar_actions =
             draw_panels(&mut self.ui, input, stats, &mut self.sidebar, pictures, hud);
-        selection_slot(&mut self.ui, stats, hud, mission);
+        // The large picture of one thing: made here, when the panel asks for another kind or size. When it
+        // cannot be had the deck's small one stands in, if the deck has the thing's faction.
+        let (portrait, root) = (&mut self.portrait, self.pictures_root.as_deref());
+        let mut large = |ui: &mut Ui, (livery, kind): (Livery, sf_sim::Kind), size| {
+            let of = (livery.faction, kind);
+            root.and_then(|root| portrait.sprite(ui.atlas_mut(), root, of, size))
+                .or_else(|| {
+                    let set = pictures?.set;
+                    (set.faction() == livery.faction).then(|| set.sprite(kind))?
+                })
+        };
+        selection_slot(&mut self.ui, stats, hud, mission, pictures, &mut large);
     }
 
     /// Packs the cursor pictures of `dir` into the UI's atlas (WP3.5).
@@ -918,13 +994,23 @@ fn strip_title(ui: &mut Ui, block: &hud_layout::MinimapBlock, scale: f32) {
 /// at most [`HudLayout::selection_slot`], on the slot's lower edge and under `mission`, the box the
 /// mission lines took. One selected factory has no header: its readout begins with its name. Not drawn
 /// while nothing is selected and no factory shows its queue.
-fn selection_slot(ui: &mut Ui, stats: &HudStats, hud: &HudLayout, mission: Option<Rect>) {
+fn selection_slot(
+    ui: &mut Ui,
+    stats: &HudStats,
+    hud: &HudLayout,
+    mission: Option<Rect>,
+    pictures: Option<crate::sidebar_pictures::Pictures<'_>>,
+    large: crate::selection_panel_view::LargePicture,
+) {
     let Some(slot) = hud.selection_slot else {
         return;
     };
     let words = &hud_layout::shipped_look().words;
     let header = if stats.inspecting {
         Some(words.inspecting.clone())
+    } else if stats.selected > 1 && !stats.production.is_empty() {
+        // The readout is the first factory's of several things selected, and it says so.
+        Some(words.first_of.replace("{n}", &stats.selected.to_string()))
     } else if stats.selected > 1 || (stats.selected == 1 && stats.production.is_empty()) {
         Some(format!("{} {}", stats.selected, words.selected))
     } else {
@@ -938,6 +1024,33 @@ fn selection_slot(ui: &mut Ui, stats: &HudStats, hud: &HudLayout, mission: Optio
         .filter(|m| m.x < slot.right() && slot.x < m.right())
         .map_or(slot.y, |m| slot.y.max((m.bottom() + gutter).ceil()));
     let look = crate::production_view::shipped_look();
+    if let Some(panel) = &stats.panel {
+        let area = Rect::new(slot.x, top, slot.w, (slot.bottom() - top).max(0.0));
+        let d = crate::selection_panel_view::Draw {
+            look,
+            scale: hud.scale,
+            well: pictures.map_or((hud.deck_parts.tile.0, hud.deck_parts.well_h), |p| {
+                let (w, h) = p.set.size();
+                (f32::from(w), f32::from(h))
+            }),
+            tile: hud.deck_parts.tile,
+            bar_h: hud.deck_parts.bar_h,
+            tile_back: {
+                let c = crate::sidebar_view::shipped_look().colors.tile_back;
+                sf_ui::Color(c.0, c.1, c.2, c.3)
+            },
+            strip_back: {
+                let c = crate::sidebar_view::shipped_look().colors.strip_back;
+                sf_ui::Color(c.0, c.1, c.2, c.3)
+            },
+            pictures,
+            lines: &stats.production,
+            selected_word: &words.selected,
+        };
+        if crate::selection_panel_view::draw(ui, panel, area, &d, large) {
+            return;
+        }
+    }
     let rows = crate::production_view::rows(
         ui,
         header.as_deref(),
@@ -945,7 +1058,8 @@ fn selection_slot(ui: &mut Ui, stats: &HudStats, hud: &HudLayout, mission: Optio
         look,
         (slot.w, slot.bottom() - top),
         hud.scale,
-    );
+    )
+    .rows;
     if rows.is_empty() {
         return;
     }
@@ -992,9 +1106,7 @@ mod tests {
     fn hud_with_minimap() -> Hud {
         let mut hud = Hud::new(&assets());
         let map = sf_data::map::generate::generate(64, 64, 1);
-        let minimap = Minimap::bake(&map, 64);
-        hud.set_minimap_image(&minimap);
-        hud.minimap = Some(minimap);
+        hud.bake_minimap_for_test(&map, 64);
         hud
     }
 
@@ -1344,7 +1456,7 @@ mod tests {
             selected: 1,
             production: vec![Line::new(
                 Part::Status,
-                "Vehicle factory: waiting for credits",
+                "Vehicle factory: waiting for credits to build it",
                 Tone::Warn,
             )],
             ..HudStats::default()
@@ -1354,7 +1466,10 @@ mod tests {
         let rows = texts_in(&hud, slot);
         let words: Vec<&str> = rows.iter().map(|(t, _)| t.as_str()).collect();
         // No "1 selected" over it: the readout begins with the factory's name.
-        assert_eq!(words.join(" "), "Vehicle factory: waiting for credits");
+        assert_eq!(
+            words.join(" "),
+            "Vehicle factory: waiting for credits to build it"
+        );
         assert_eq!(words.len(), 2);
         assert!(rows.iter().all(|(_, b)| b.right() <= slot.right()));
     }
@@ -1467,18 +1582,22 @@ mod tests {
                         let (above, texts): (Vec<_>, Vec<_>) = {
                             let mut all = texts_in(&hud, slot);
                             let starts = |t: &str| {
-                                t.starts_with("3 selected") || t.starts_with("vehicle factory")
+                                t.contains("3 selected") || t.to_lowercase().contains("vehicle")
                             };
-                            let at = all.iter().position(|(t, _)| starts(t)).unwrap();
+                            let at = all
+                                .iter()
+                                .position(|(t, _)| starts(t))
+                                .unwrap_or_else(|| panic!("{what}: {all:?}"));
                             let rest = all.split_off(at);
                             (all, rest)
                         };
                         let words: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
-                        let all = words.join("|");
-                        assert!(all.contains("vehicle factory: "), "{what}: {all}");
+                        let all = words.join("|").to_lowercase();
+                        // The reason comes first and the name gives way (F2): "waiting: credits - vehicle...".
+                        assert!(all.contains("vehicle"), "{what}: {all}");
                         // Only at UI scale 2, under long mission lines, is there no room
                         // for the rally cell and the next unit; the last row counts them too.
-                        let gone = usize::from(!all.contains("rally: (127, 127)"))
+                        let gone = usize::from(!all.contains("rally point set"))
                             + usize::from(!all.contains("next: "));
                         let small = scale == 2.0 && mission;
                         assert!(gone == 0 || small, "{what}: {all}");
@@ -1491,7 +1610,11 @@ mod tests {
                             all.contains("95%") || queued == 0 || gone > 0,
                             "{what}: {all}"
                         );
-                        assert_eq!(all.contains("3 selected"), selected == 3, "{what}: {all}");
+                        assert_eq!(
+                            all.contains("first of 3 selected"),
+                            selected == 3,
+                            "{what}: {all}"
+                        );
                         if size != (1280, 720) && size != (800, 600) && scale == 1.0 {
                             assert!(!all.contains(" more"), "{what}: {all}");
                         }
@@ -1773,11 +1896,11 @@ mod tests {
             run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
             let slot = hud.layout().unwrap().selection_slot.unwrap();
             assert!(hud.ui.blocks_pointer_at(slot.x + 1.0, slot.bottom() - 2.0));
-            let said: Vec<&str> = hud
+            let said: Vec<String> = hud
                 .ui
                 .texts()
                 .filter(|(_, b)| slot.contains(b.x, b.y) && slot.contains(b.right(), b.bottom()))
-                .map(|(t, _)| t)
+                .map(|(t, _)| t.to_lowercase())
                 .collect();
             assert_eq!(said, [want]);
         }
@@ -1811,7 +1934,7 @@ mod tests {
         let said: Vec<String> = hud.ui.texts().map(|(t, _)| t.to_lowercase()).collect();
         // The frame is full: the deck, the slot, the strip, the tooltip and the minimap all speak.
         for word in [
-            "3 selected",
+            "first of 3 selected",
             "game saved",
             "map",
             "structures",
@@ -2005,5 +2128,995 @@ mod tests {
         );
         let guard = src[..call].rfind("if self.catalog.is_some()").unwrap();
         assert!(call - guard < 300, "inside the catalog check");
+    }
+
+    // ---- WP11.17i part two: the selection panel, the mission cut, the setting, --no-hud ----
+
+    use crate::selection_panel::{Entry, Group, One, Panel, Queue, Tile};
+
+    fn one(name: &str, health: Option<(u32, u32)>, state: Option<&str>) -> One {
+        One {
+            kind: sf_sim::Kind(1),
+            name: name.to_owned(),
+            livery: Some(Livery {
+                faction: sf_data::units::Faction::Meridian,
+                tint: Color(191, 47, 47, 255),
+            }),
+            other: None,
+            health,
+            state: state.map(str::to_owned),
+            tag: None,
+            queue: None,
+        }
+    }
+
+    /// A factory of `queued` items, the front one at 42 %, waiting for credits.
+    fn factory(queued: usize) -> Panel {
+        let mut f = one("vehicle factory", Some((900, 1000)), None);
+        let mut status = Line::new(Part::Status, "waiting for credits", Tone::Warn);
+        status.brief = Some("waiting: credits".to_owned());
+        f.queue = Some(Queue {
+            status,
+            tiles: (0..queued)
+                .map(|i| Tile {
+                    kind: sf_sim::Kind(i as u16 + 10),
+                    name: "tank".to_owned(),
+                    permille: (i == 0).then_some(425),
+                    waits: true,
+                })
+                .collect(),
+            ..Queue::idle()
+        });
+        Panel::One(f)
+    }
+
+    fn foot_lines() -> Vec<Line> {
+        vec![
+            Line::new(Part::Foot, "rally point set", Tone::Plain),
+            Line::new(
+                Part::Foot,
+                "next: harvester (1400 credits, 5 s)",
+                Tone::Plain,
+            ),
+        ]
+    }
+
+    /// The words the HUD drew in the selection slot.
+    fn slot_words(hud: &Hud) -> Vec<String> {
+        let slot = hud.layout().unwrap().selection_slot.unwrap();
+        texts_in(hud, slot)
+            .into_iter()
+            .map(|(t, _)| t.to_lowercase())
+            .collect()
+    }
+
+    /// One thing: its name, its health as a number, what it is doing and a tag for an enemy; the plate
+    /// is drawn as one block on the slot's lower edge.
+    #[test]
+    fn the_panel_of_one_unit_has_name_health_and_state() {
+        for (size, scale) in [((1280, 720), 1.0), ((1920, 1080), 1.0), ((1280, 720), 2.0)] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            hud.set_user_scale(scale);
+            let mut unit = one("rifleman", Some((35, 50)), Some("moving"));
+            unit.other = Some(crate::selection_panel::Other {
+                word: "enemy".to_owned(),
+                hostile: true,
+            });
+            let stats = HudStats {
+                selected: 1,
+                panel: Some(Panel::One(unit)),
+                ..sidebar_stats()
+            };
+            run(&mut hud, size, 1.0, UiInput::default(), stats);
+            let words = slot_words(&hud).join("|");
+            for want in ["rifleman", "35 / 50", "enemy", "moving"] {
+                assert!(words.contains(want), "{size:?} x{scale}: {want} in {words}");
+            }
+            // No "1 selected": the panel has the name.
+            assert!(!words.contains("1 selected"), "{words}");
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            assert!(
+                hud.ui
+                    .blocks_pointer_at(slot.center().0, slot.bottom() - 2.0)
+            );
+        }
+    }
+
+    /// The words are capitals as a player reads them ("Rifleman", "Idle"), in the display face, and
+    /// the last tile of a queue too long for the panel says how many items it stands for.
+    #[test]
+    fn the_panel_says_names_in_capitals_and_counts_the_items_behind_the_last_tile() {
+        assert_eq!(crate::production_view::FACE, sf_ui::Face::Display);
+        assert_eq!(
+            crate::production_view::sentence("vehicle factory"),
+            "Vehicle factory"
+        );
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let stats = HudStats {
+            selected: 1,
+            panel: Some(Panel::One(one("rifleman", Some((35, 50)), Some("idle")))),
+            ..sidebar_stats()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        let slot = hud.layout().unwrap().selection_slot.unwrap();
+        let raw: Vec<String> = texts_in(&hud, slot).into_iter().map(|(t, _)| t).collect();
+        assert!(
+            raw.iter().any(|t| t == "Rifleman") && raw.iter().any(|t| t == "Idle"),
+            "{raw:?}"
+        );
+        // Twelve queued items do not all get a tile at 1280 x 720: the last tile counts the rest.
+        for queued in [12usize, 20] {
+            let mut hud = hud_with_minimap();
+            hud.ui.record_texts();
+            let stats = HudStats {
+                selected: 1,
+                panel: Some(factory(queued)),
+                ..sidebar_stats()
+            };
+            run(&mut hud, (1280, 720), 1.0, UiInput::default(), stats);
+            let words = slot_words(&hud);
+            let shown = words
+                .iter()
+                .filter(|w| !w.starts_with('+') && w.parse::<usize>().is_ok())
+                .count();
+            let more = words
+                .iter()
+                .filter_map(|w| w.strip_prefix('+')?.parse::<usize>().ok())
+                .sum::<usize>();
+            assert!(shown > 0 && more > 0, "{queued} queued: {words:?}");
+            assert_eq!(shown + more, queued, "{queued} queued: {words:?}");
+        }
+    }
+
+    /// A group: a count for each kind, the most numerous first, and "+N" for what has no place.
+    #[test]
+    fn the_panel_of_a_group_counts_each_kind_and_says_how_many_more() {
+        let entry = |k: u16, n: u32| Entry {
+            kind: sf_sim::Kind(k),
+            name: format!("kind{k}"),
+            count: n,
+            hp: 50,
+            max_hp: 100,
+        };
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let group = Group {
+            total: 9,
+            entries: vec![entry(1, 5), entry(2, 3), entry(3, 1)],
+        };
+        let stats = HudStats {
+            selected: 9,
+            panel: Some(Panel::Group(group)),
+            ..sidebar_stats()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        let words = slot_words(&hud);
+        for want in ["9 selected", "5x", "3x", "1x"] {
+            assert!(words.iter().any(|w| w == want), "{want} in {words:?}");
+        }
+        // Twenty kinds do not all have a place: the last place counts the units of the ones left out.
+        let many = Group {
+            total: 200,
+            entries: (1..=20).map(|k| entry(k, 10)).collect(),
+        };
+        let stats = HudStats {
+            selected: 200,
+            panel: Some(Panel::Group(many)),
+            ..sidebar_stats()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        let words = slot_words(&hud);
+        let shown = words.iter().filter(|w| w.ends_with('x')).count();
+        let left: usize = words
+            .iter()
+            .filter_map(|w| w.strip_prefix('+')?.parse::<usize>().ok())
+            .sum();
+        assert!(shown >= 4 && left > 0, "{words:?}");
+        assert_eq!(shown * 10 + left, 200, "{words:?}");
+    }
+
+    /// The queue as tiles: the number of each item, the front one's percent, and a last tile that says how
+    /// many are left. Where the plate has no room for the tiles the text readout stands, which counts
+    /// what it leaves out: at every size every queued item is on the screen or counted.
+    #[test]
+    fn a_factorys_queue_is_tiles_and_loses_nothing_without_a_word() {
+        for (size, scale) in [
+            ((1280, 720), 1.0),
+            ((1536, 864), 1.0),
+            ((1920, 1080), 1.0),
+            ((1280, 720), 2.0),
+            ((1920, 1080), 2.0),
+            ((800, 600), 1.0),
+        ] {
+            for queued in 0..=5usize {
+                let what = format!("{size:?} x{scale}, {queued} queued");
+                let mut hud = hud_with_minimap();
+                hud.ui.record_texts();
+                hud.set_user_scale(scale);
+                let production = vec![Line::new(
+                    Part::Status,
+                    "vehicle factory: waiting for credits",
+                    Tone::Warn,
+                )]
+                .into_iter()
+                .chain(foot_lines())
+                .chain(
+                    (0..queued)
+                        .map(|i| Line::new(Part::Queue, format!("{}. tank", i + 1), Tone::Plain)),
+                )
+                .collect();
+                let stats = HudStats {
+                    selected: 1,
+                    production,
+                    panel: Some(factory(queued)),
+                    ..sidebar_stats()
+                };
+                run(&mut hud, size, 1.0, UiInput::default(), stats);
+                let words = slot_words(&hud);
+                let all = words.join("|");
+                let numbers = words
+                    .iter()
+                    .filter(|w| !w.starts_with('+') && w.parse::<usize>().is_ok())
+                    .count();
+                let plus: usize = words
+                    .iter()
+                    .filter_map(|w| w.strip_prefix('+')?.parse::<usize>().ok())
+                    .sum();
+                let text_queue: usize = words
+                    .iter()
+                    .map(|w| match w.split_once(". ") {
+                        Some((n, _)) if n.parse::<usize>().is_ok() => 1,
+                        _ => 0,
+                    } + w.strip_suffix(" more").and_then(|m| m.strip_prefix('+')?.parse().ok()).unwrap_or(0))
+                    .sum();
+                if numbers + plus > 0 {
+                    // Tiles: every item has its number or is in the last tile's count.
+                    assert_eq!(
+                        numbers + plus,
+                        queued,
+                        "{what}: {all} ({numbers} numbers, {plus} plus)"
+                    );
+                    if queued > 0 {
+                        assert!(all.contains("42%"), "{what}: {all}");
+                    }
+                } else {
+                    // The text readout: the same, in its own words.
+                    assert!(queued == 0 || text_queue > 0, "{what}: {all}");
+                }
+                // The reason of the wait is on the screen in some form.
+                assert!(all.contains("credits"), "{what}: {all}");
+            }
+        }
+        // At 1920 x 1080 the five tiles are drawn, not the text.
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let stats = HudStats {
+            selected: 1,
+            production: foot_lines(),
+            panel: Some(factory(5)),
+            ..sidebar_stats()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        let words = slot_words(&hud);
+        for n in ["1", "2", "3", "4", "5"] {
+            assert!(words.iter().any(|w| w == n), "tile {n}: {words:?}");
+        }
+        assert!(
+            words.iter().any(|w| w == "waiting for credits"),
+            "{words:?}"
+        );
+        assert!(
+            words.iter().any(|w| w.starts_with("rally point")),
+            "{words:?}"
+        );
+    }
+
+    /// F1 of the second review: under six rows of mission text at UI scale 2 the readout keeps two rows;
+    /// the mission text gives way, the oldest first, while something is selected.
+    #[test]
+    fn six_rows_of_mission_text_leave_the_readout_two_rows() {
+        let words_of_mission = ["hold", "the", "bridge"];
+        let mission: Vec<String> = (0..3)
+            .map(|_| "hold the bridge hold the bridge hold the bridge hold the bridge hold the bridge hold the bridge hold the bridge hold the bridge".to_owned())
+            .collect();
+        let is_mission = |t: &str| t.split(' ').all(|w| words_of_mission.contains(&w));
+        for size in [(1280, 720), (1536, 864)] {
+            let rows = |selected: u32| -> (usize, usize) {
+                let mut hud = hud_with_minimap();
+                hud.ui.record_texts();
+                hud.set_user_scale(2.0);
+                let production: Vec<Line> = match selected {
+                    0 => Vec::new(),
+                    _ => foot_lines()
+                        .into_iter()
+                        .chain([Line::new(
+                            Part::Status,
+                            "vehicle factory: waiting for credits",
+                            Tone::Warn,
+                        )])
+                        .collect(),
+                };
+                let stats = HudStats {
+                    selected,
+                    production,
+                    mission_lines: mission.clone(),
+                    ..sidebar_stats()
+                };
+                run(&mut hud, size, 1.0, UiInput::default(), stats);
+                let all: Vec<(String, Rect)> =
+                    hud.ui.texts().map(|(t, b)| (t.to_owned(), b)).collect();
+                let slot = hud.layout().unwrap().selection_slot.unwrap();
+                let mission_bottom = all
+                    .iter()
+                    .filter(|(t, _)| is_mission(t))
+                    .map(|(_, b)| b.bottom())
+                    .fold(0.0f32, f32::max);
+                // The readout: what is drawn in the slot under the last mission row.
+                let mut readout: Vec<f32> = all
+                    .iter()
+                    .filter(|(t, b)| {
+                        !is_mission(t) && slot.contains(b.x, b.y) && b.y >= mission_bottom
+                    })
+                    .map(|(_, b)| b.y.round())
+                    .collect();
+                readout.sort_by(f32::total_cmp);
+                readout.dedup();
+                (
+                    all.iter().filter(|(t, _)| is_mission(t)).count(),
+                    readout.len(),
+                )
+            };
+            let (all_rows, _) = rows(0);
+            let (cut_rows, readout_rows) = rows(1);
+            assert!(
+                all_rows >= 5,
+                "{size:?}: the mission text is {all_rows} rows"
+            );
+            assert!(
+                cut_rows >= 1 && cut_rows < all_rows,
+                "{size:?}: {cut_rows} of {all_rows}"
+            );
+            assert!(
+                readout_rows >= 2,
+                "{size:?}: {readout_rows} rows of readout"
+            );
+        }
+    }
+
+    /// F2 of the second review: a full status keeps its reason.
+    #[test]
+    fn a_short_status_keeps_its_reason() {
+        use crate::production_view::{status_short, status_words};
+        let name = |k: sf_sim::Kind| format!("kind{}", k.0);
+        assert_eq!(
+            status_short(sf_sim::FactoryStatus::WaitingForMoney, &name),
+            "waiting: credits"
+        );
+        assert_eq!(
+            status_words(sf_sim::FactoryStatus::WaitingForMoney, &name),
+            "waiting for credits"
+        );
+        let view = sf_sim::FactoryView {
+            queue: vec![sf_sim::QueueItem {
+                kind: sf_sim::Kind(2),
+                free: false,
+            }],
+            front_permille: 100,
+            front_ticks: 10,
+            status: sf_sim::FactoryStatus::WaitingForMoney,
+            rally: None,
+            repeat: false,
+            front_paid: 0,
+        };
+        let lines =
+            crate::production_view::panel_lines("vehicle factory", Some(&view), None, &name);
+        assert_eq!(
+            lines[0].brief.as_deref(),
+            Some("waiting: credits - vehicle factory")
+        );
+    }
+
+    /// F3 of the second review: several things selected with a factory among them say that the readout is
+    /// the first one's.
+    #[test]
+    fn several_selected_say_the_readout_is_the_first_factorys() {
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let mut f = one("barracks", Some((300, 300)), None);
+        f.tag = Some("first of 3 selected".to_owned());
+        f.queue = Some(Queue {
+            status: Line::new(Part::Status, "idle", Tone::Plain),
+            ..Queue::idle()
+        });
+        let stats = HudStats {
+            selected: 3,
+            panel: Some(Panel::One(f)),
+            ..sidebar_stats()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        assert!(slot_words(&hud).iter().any(|w| w == "first of 3 selected"));
+    }
+
+    /// The setting "HUD position": on a window wider than 16:9 the HUD stands in the centred frame, or at
+    /// the window's edges.
+    #[test]
+    fn the_hud_position_setting_moves_the_frame_on_a_wide_window() {
+        let mut hud = hud_with_minimap();
+        run(
+            &mut hud,
+            (3440, 1440),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        let centred = hud.layout().unwrap().deck.right();
+        assert!(centred < 3440.0 - 400.0, "{centred}");
+        hud.set_hud_edges(true);
+        run(
+            &mut hud,
+            (3440, 1440),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        let edges = hud.layout().unwrap().deck.right();
+        assert!(edges > 3440.0 - 20.0, "{edges}");
+        hud.set_hud_edges(false);
+        run(
+            &mut hud,
+            (3440, 1440),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        assert_eq!(hud.layout().unwrap().deck.right(), centred);
+        // On a window of 16:9 or narrower the setting changes nothing.
+        let mut a = hud_with_minimap();
+        run(
+            &mut a,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        let before = a.layout().unwrap().deck;
+        a.set_hud_edges(true);
+        run(
+            &mut a,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            sidebar_stats(),
+        );
+        assert_eq!(a.layout().unwrap().deck, before);
+    }
+
+    /// The notice strip speaks the display face, its lines and its verdict in the middle of their strips.
+    #[test]
+    fn the_notice_strip_is_in_the_display_face() {
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        let (line, verdict) = ("REPLAY 4x - 12:40 / 30:00", "The replay is exact");
+        let stats = HudStats {
+            replay: Some(ReplayHud {
+                line: line.to_owned(),
+                verdict: Some(VerdictHud {
+                    text: verdict.to_owned(),
+                    colour: (255, 255, 255, 255),
+                    px: 22,
+                }),
+            }),
+            notice_line: Some("Game saved".to_owned()),
+            ..HudStats::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        let notice = hud.layout().unwrap().notice;
+        for (i, (want, px)) in [(line, None), (verdict, Some(22.0)), ("Game saved", None)]
+            .into_iter()
+            .enumerate()
+        {
+            let px = px.unwrap_or(hud.ui.text_px());
+            let (_, at) = hud.ui.texts().find(|(t, _)| *t == want).expect(want);
+            let (w, h) = hud.ui.measure_face(sf_ui::Face::Display, want, px, 0.0);
+            assert!((at.w - w).abs() < 0.01 && (at.h - h).abs() < 0.01, "{want}");
+            assert_ne!(w, hud.ui.measure_px(want, px).0, "the faces differ");
+            let gap = f32::from(crate::menu_look::MenuLook::embedded().replay.strip_gap);
+            let strip = notice.y + i as f32 * (notice.h + gap);
+            let off = (at.y + at.h * 0.5) - (strip + notice.h * 0.5);
+            assert!(off.abs() <= 0.5, "{want}: {off} px off the middle");
+        }
+    }
+
+    /// A HUD with the Meridian pictures and the panel of one `role`.
+    fn hud_and_stats_of(role: &str) -> (Hud, HudStats) {
+        let mut hud = hud_with_minimap();
+        let tint = Color(191, 47, 47, 255);
+        let faction = sf_data::units::Faction::Meridian;
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        let defs = sf_data::units::UnitDefs::embedded();
+        let mut thing = one(role, Some((35, 50)), Some("idle"));
+        thing.kind = sf_sim::Kind(defs.kind_of(role).unwrap());
+        let stats = HudStats {
+            selected: 1,
+            panel: Some(Panel::One(thing)),
+            ..sidebar_stats()
+        };
+        (hud, stats)
+    }
+
+    /// The quads of the large picture in the last frame: the picture and its mask, or none.
+    fn portrait_quads(hud: &Hud) -> Vec<Vec<sf_ui::draw::Vertex>> {
+        let l = hud.layout().unwrap();
+        let (slot, least) = (l.selection_slot.unwrap(), 72.0 * l.scale);
+        let quads = hud.ui.draw_list().vertices.chunks_exact(4);
+        quads
+            .filter(|q| q[0].texture() == sf_ui::Texture::Sprites)
+            .filter(|q| slot.contains(q[0].pos[0], q[0].pos[1]))
+            .filter(|q| q[2].pos[1] - q[0].pos[1] >= least - 1.0)
+            .map(<[_]>::to_vec)
+            .collect()
+    }
+
+    /// Whatever stands in the slot, no text leaves the plate: each begins and ends inside its margins, at
+    /// the sizes whose slots differ, with the picture and without it. The name is whole, and beside a picture
+    /// every row is: the picture goes before a word does.
+    #[test]
+    fn no_text_of_the_panel_leaves_the_plate() {
+        let mut with_picture = 0;
+        for (size, scale) in [
+            ((1280, 720), 1.0),
+            ((1366, 768), 1.0),
+            ((1920, 1080), 1.0),
+            ((2560, 1440), 2.0),
+            ((1280, 720), 2.0),
+        ] {
+            for (role, queued, state) in [
+                ("barracks", Some(0), None),
+                ("vehicle_factory", Some(0), None),
+                ("vehicle_factory", Some(1), None),
+                ("vehicle_factory", Some(5), None),
+                ("scout", None, Some("idle")),
+                ("combat_engineer", None, Some("idle")),
+                ("radar", None, Some("under construction 42%")),
+                (
+                    "radar",
+                    None,
+                    Some("under construction 42%, waiting for credits"),
+                ),
+                ("radar", None, Some("under construction 42%, low power")),
+            ] {
+                for (next, rally) in [(false, false), (true, false), (true, true)] {
+                    let what = format!(
+                        "{role} {queued:?} {state:?} {size:?} x{scale}, next {next}, rally {rally}"
+                    );
+                    let (mut hud, mut stats) = hud_and_stats_of(role);
+                    let name = role.replace('_', " ");
+                    if let Some(Panel::One(thing)) = &mut stats.panel {
+                        thing.name = name.clone();
+                        thing.health = Some((700, 700));
+                        thing.state = state.map(str::to_owned);
+                        if let Some(n) = queued {
+                            let mut queue = match factory(n) {
+                                Panel::One(made) if n > 0 => made.queue.unwrap(),
+                                _ => Queue::idle(),
+                            };
+                            queue.rally = rally;
+                            let next = next.then_some(("harvester", 1400, 300));
+                            let lines =
+                                crate::production_view::factory_lines(&name, None, &queue, next);
+                            stats.production = lines;
+                            thing.queue = Some(queue);
+                        }
+                    }
+                    hud.ui.record_texts();
+                    hud.set_user_scale(scale);
+                    run(&mut hud, size, 1.0, UiInput::default(), stats);
+                    let l = hud.layout().unwrap().clone();
+                    let slot = l.selection_slot.unwrap();
+                    let pad = 8.0 * l.scale - 0.5;
+                    let texts: Vec<_> = hud
+                        .ui
+                        .texts()
+                        .filter(|(_, b)| {
+                            b.x < slot.right()
+                                && b.right() > slot.x
+                                && b.y < slot.bottom()
+                                && b.bottom() > slot.y
+                        })
+                        .collect();
+                    assert!(texts.len() >= 2, "{what}: {texts:?}");
+                    for (text, b) in &texts {
+                        assert!(
+                            b.x >= slot.x + pad && b.right() <= slot.right() - pad,
+                            "{what}: {text} at {b:?} leaves {slot:?}"
+                        );
+                        assert!(b.bottom() <= slot.bottom(), "{what}: {text} at {b:?}");
+                    }
+                    // At 1280 x 720 and scale 2 the text readout stands, whose short status cuts the name.
+                    let whole = texts.iter().any(|(t, _)| t.to_lowercase().contains(&name));
+                    assert!(
+                        whole || (size, scale) == ((1280, 720), 2.0),
+                        "{what}: {texts:?}"
+                    );
+                    if state.is_some_and(|s| s.contains("42%")) && whole {
+                        let said = texts.iter().any(|(t, _)| t.contains("42%"));
+                        assert!(said, "{what}: {texts:?}");
+                    }
+                    if !portrait_quads(&hud).is_empty() {
+                        with_picture += 1;
+                        let cut = texts.iter().any(|(t, _)| t.ends_with("..."));
+                        assert!(!cut, "{what}: {texts:?}");
+                    }
+                }
+            }
+        }
+        assert!(with_picture >= 18, "{with_picture} of 135 have a picture");
+    }
+
+    /// A picture grows only while no detail goes for it: at 1366 x 768 the smallest one stands beside the
+    /// whole price of the next unit, at 1920 x 1080 there is room for both.
+    #[test]
+    fn the_picture_does_not_grow_at_the_cost_of_the_price() {
+        for (size, high) in [((1366, 768), 72.0), ((1920, 1080), 96.0)] {
+            let (mut hud, mut stats) = hud_and_stats_of("barracks");
+            if let (Some(Panel::One(thing)), Panel::One(made)) = (&mut stats.panel, factory(3)) {
+                (thing.state, thing.health) = (None, Some((700, 700)));
+                let next = Some(("rifleman", 100, 100));
+                let queue = made.queue.unwrap();
+                stats.production =
+                    crate::production_view::factory_lines("barracks", None, &queue, next);
+                thing.queue = Some(queue);
+            }
+            hud.ui.record_texts();
+            run(&mut hud, size, 1.0, UiInput::default(), stats);
+            let words = slot_words(&hud).join(" ");
+            assert!(
+                words.contains("next: rifleman (100 credits, 5 s)"),
+                "{size:?}: {words}"
+            );
+            let heights: Vec<f32> = portrait_quads(&hud)
+                .iter()
+                .map(|q| q[2].pos[1] - q[0].pos[1])
+                .collect();
+            assert_eq!(heights, [high; 2], "{size:?}");
+        }
+    }
+
+    /// `hud.md`: the picture gives way before the name. Every role of both factions has its whole name on
+    /// the narrowest slot, with few and with many hit points; some have a picture beside it.
+    #[test]
+    fn every_name_is_whole_and_the_picture_gives_way_first() {
+        use sf_data::units::Faction;
+        let defs = sf_data::units::UnitDefs::embedded();
+        let (mut hud, stats) = hud_and_stats_of("rifleman");
+        hud.ui.record_texts();
+        let (mut with, mut without) = (0, 0);
+        for faction in [Faction::Meridian, Faction::Veyran] {
+            for def in defs
+                .units()
+                .iter()
+                .filter(|d| d.factions.contains(&faction))
+            {
+                for health in [(50, 50), (1800, 1800)] {
+                    let mut stats = stats.clone();
+                    let name = def.id.replace('_', " ");
+                    if let Some(Panel::One(thing)) = &mut stats.panel {
+                        thing.kind = sf_sim::Kind(def.kind);
+                        thing.name = name.clone();
+                        thing.health = Some(health);
+                        thing.livery.as_mut().unwrap().faction = faction;
+                    }
+                    run(&mut hud, (1280, 720), 1.0, UiInput::default(), stats);
+                    let words = slot_words(&hud);
+                    assert!(words.contains(&name), "{name} {health:?}: {words:?}");
+                    match portrait_quads(&hud).is_empty() {
+                        true => without += 1,
+                        false => with += 1,
+                    }
+                }
+            }
+        }
+        assert!(with > 5 && without > 5, "{with} with, {without} without");
+    }
+
+    /// An inspected enemy is shown as its own faction's model in its own colour, a role that only the enemy
+    /// has too; the pixels in the atlas are those of its master file.
+    #[test]
+    fn an_inspected_enemy_has_its_own_factions_picture_in_its_own_colour() {
+        use sf_data::pictures::filter::box_filter;
+        let defs = sf_data::units::UnitDefs::embedded();
+        let blue = Color(40, 80, 200, 255);
+        for role in ["rifleman", "medic"] {
+            let (mut hud, mut stats) = hud_and_stats_of("rifleman");
+            (stats.selected, stats.inspecting) = (0, true);
+            if let Some(Panel::One(thing)) = &mut stats.panel {
+                thing.kind = sf_sim::Kind(defs.kind_of(role).unwrap());
+                thing.livery = Some(Livery {
+                    faction: sf_data::units::Faction::Veyran,
+                    tint: blue,
+                });
+            }
+            run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+            let quads = portrait_quads(&hud);
+            assert_eq!(quads.len(), 2, "{role}: the picture and its mask");
+            assert_eq!(quads[1][0].color, [40, 80, 200, 255], "{role}: the mask");
+            let (from, to) = (quads[0][0].uv, quads[0][2].uv);
+            let (x, y) = (from[0] as u32, from[1] as u32);
+            let (w, h) = ((to[0] - from[0]) as u32, (to[1] - from[1]) as u32);
+            let file = format!("ui/pictures/{role}_veyran_240x176.png");
+            let master = sf_render::image::read_png(&assets().join(file)).unwrap();
+            let half = &master.pixels[..240 * 176 * 4];
+            let want = box_filter(half, 240, 176, w, h);
+            let atlas = hud.ui.atlas();
+            let got: Vec<u8> = (0..h)
+                .flat_map(|j| (0..w).map(move |i| (i, j)))
+                .flat_map(|(i, j)| atlas.texel(x + i, y + j))
+                .collect();
+            assert!(got == want, "{role}: not the pixels of the Veyran master");
+        }
+    }
+
+    /// A thing without a picture has a plate without a hole: no sprite, and its name at the plate's margin.
+    /// That is a role without one, a thing of the neutral owner (of a role both factions have a picture of:
+    /// it is not shown as ours) and one of an owner without a seat.
+    #[test]
+    fn a_thing_without_a_picture_has_a_clean_plate() {
+        let (mut hud, stats) = hud_and_stats_of("construction_center");
+        let (_, mut neutral) = hud_and_stats_of("rifleman");
+        let mut nobodys = neutral.clone();
+        if let Some(Panel::One(thing)) = &mut neutral.panel {
+            thing.livery.as_mut().unwrap().faction = sf_data::units::Faction::Neutral;
+        }
+        if let Some(Panel::One(thing)) = &mut nobodys.panel {
+            thing.livery = None;
+        }
+        hud.ui.record_texts();
+        for (stats, name) in [
+            (stats, "Construction_center"),
+            (neutral, "Rifleman"),
+            (nobodys, "Rifleman"),
+        ] {
+            run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+            assert!(portrait_quads(&hud).is_empty());
+            let slot = hud.layout().unwrap().selection_slot.unwrap();
+            let texts = texts_in(&hud, slot);
+            let (_, at) = texts
+                .iter()
+                .find(|(t, _)| t == name)
+                .unwrap_or_else(|| panic!("{texts:?}"));
+            assert_eq!(at.x, slot.x + 8.0);
+        }
+    }
+
+    /// A picture that cannot be read is tried once for each kind, not at every change of the selection; the
+    /// deck's small picture stands in.
+    #[test]
+    fn a_missing_large_picture_is_tried_once_for_each_kind() {
+        let (mut hud, rifleman) = hud_and_stats_of("rifleman");
+        let (_, tank) = hud_and_stats_of("light_tank");
+        // The size of the well first, so the deck's own set is not read again below.
+        settle(&mut hud, (1920, 1080), 1.0, &sidebar_stats());
+        hud.pictures_root = Some(std::path::PathBuf::from("no/such/assets"));
+        for _ in 0..3 {
+            for stats in [&rifleman, &tank] {
+                run(
+                    &mut hud,
+                    (1920, 1080),
+                    1.0,
+                    UiInput::default(),
+                    stats.clone(),
+                );
+                assert_eq!(portrait_quads(&hud).len(), 2, "the small one stands in");
+            }
+        }
+        assert_eq!((hud.portrait.reads, hud.portrait.fills), (2, 0));
+    }
+
+    /// What the selection panel costs per frame (WP11.17i part two): the whole HUD frame with a barracks with
+    /// a queue selected, less the same frame with nothing selected, and the panel's words alone. The large
+    /// picture is made in the first frame and stands in the atlas after that, as in the game.
+    #[test]
+    #[ignore = "a measurement, run by hand: cargo test --release -p sf_game --lib the_cost_of_the_selection_panel_per_frame -- --ignored --nocapture"]
+    fn the_cost_of_the_selection_panel_per_frame() {
+        const FRAMES: u32 = 4000;
+        let me = sf_sim::PlayerId(0);
+        let defs = sf_data::units::UnitDefs::embedded();
+        let kind = |id: &str| sf_sim::Kind(defs.kind_of(id).unwrap());
+        let file = assets().join("scenarios/match.ron");
+        let scenario = sf_headless::scenario::Scenario::load(&file).unwrap();
+        let mut world = scenario.build_world().unwrap();
+        while world.tick().0 < 740 {
+            world.step();
+        }
+        let barracks = {
+            let mut views = world.snapshot().iter();
+            let own = views.find(|v| v.owner == me && v.kind == kind("barracks"));
+            own.expect("the barracks stands at tick 740").id
+        };
+        for _ in 0..5 {
+            let command = sf_sim::Command::QueueUnit {
+                factory: barracks,
+                kind: kind("rifleman"),
+            };
+            world.schedule(world.tick(), me, command).unwrap();
+        }
+        world.step();
+        world.step();
+        let snap = SimSnapshot::capture(&world);
+        let mut selection = crate::selection::Selection::new(me);
+        selection.click(&snap, Some(barracks), false);
+        let words = &hud_layout::shipped_look().words;
+        let (faction, tint) = (sf_data::units::Faction::Meridian, Color(191, 47, 47, 255));
+        let livery = |_| Some(Livery { faction, tint });
+        let name = |k: sf_sim::Kind| {
+            let def = defs.units().iter().find(|d| d.kind == k.0);
+            def.map_or(String::new(), |d| d.id.replace('_', " "))
+        };
+        let made = || {
+            let panel = crate::selection_panel::build(&snap, &selection, words, &name, &livery);
+            let Some(Panel::One(one)) = &panel else {
+                panic!("the barracks: {panel:?}")
+            };
+            let queue = one.queue.as_ref().unwrap();
+            assert!(queue.tiles.len() >= 5);
+            let next = Some(("rifleman", 100, 60));
+            let lines = crate::production_view::factory_lines(&one.name, None, queue, next);
+            (panel, lines)
+        };
+        let mut hud = hud_with_minimap();
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        let mean = |f: &mut dyn FnMut()| {
+            let t = std::time::Instant::now();
+            (0..FRAMES).for_each(|_| f());
+            t.elapsed().as_nanos() as f64 / f64::from(FRAMES) / 1000.0
+        };
+        let base = sidebar_stats();
+        // Not through `run`: that makes a snapshot of its own each time, which costs far more than the HUD.
+        let config = CameraConfig {
+            map_size: DVec2::new(64.0, 64.0),
+            ..CameraConfig::default()
+        };
+        let mut camera = Camera::new(config, 1920, 1080);
+        let ghosts = GhostBook::new();
+        for round in 0..3 {
+            let words_us = mean(&mut || {
+                std::hint::black_box(made());
+            });
+            let mut frame = |selected: bool| {
+                mean(&mut || {
+                    let (panel, production) = match selected {
+                        true => made(),
+                        false => (None, Vec::new()),
+                    };
+                    let stats = HudStats {
+                        selected: u32::from(selected),
+                        panel,
+                        production,
+                        ..base.clone()
+                    };
+                    let (input, size) = (UiInput::default(), (1920, 1080));
+                    hud.frame_from(input, size, 1.0, &mut camera, &snap, &ghosts, stats, None);
+                })
+            };
+            let (without, with) = (frame(false), frame(true));
+            println!(
+                "round {round}: HUD frame without a selection {without:.1} us, with {with:.1} us, \
+                 panel {:.1} us of which its words {words_us:.1} us",
+                with - without
+            );
+        }
+        assert_eq!(portrait_quads(&hud).len(), 2, "the panel was drawn");
+    }
+
+    /// The large picture of one thing is as sharp as the screen: its texels are the quad's pixels, on
+    /// whole pixels, at every size up to the master's; it is not the deck's small picture stretched.
+    #[test]
+    fn the_portrait_is_drawn_one_to_one() {
+        for role in ["rifleman", "barracks"] {
+            for (size, scale) in [((1280, 720), 1.0), ((1920, 1080), 1.0), ((2560, 1440), 1.5)] {
+                let what = format!("{role} {size:?} x{scale}");
+                let (mut hud, stats) = hud_and_stats_of(role);
+                hud.set_user_scale(scale);
+                run(&mut hud, size, 1.0, UiInput::default(), stats);
+                let quads: Vec<_> = portrait_quads(&hud)
+                    .into_iter()
+                    .map(|q| (q[0].pos, q[2].pos, q[0].uv, q[2].uv))
+                    .collect();
+                assert_eq!(quads.len(), 2, "{what}: the picture and its mask");
+                for (p0, p1, t0, t1) in quads {
+                    let on_screen = (p1[0] - p0[0], p1[1] - p0[1]);
+                    assert_eq!(on_screen, (t1[0] - t0[0], t1[1] - t0[1]), "{what}");
+                    assert!(on_screen.1 >= 72.0 * scale, "{what}: {on_screen:?}");
+                    assert_eq!((p0[0].fract(), p0[1].fract()), (0.0, 0.0), "{what}");
+                }
+            }
+        }
+    }
+
+    /// The large picture is read when another kind is selected and filtered when the size changes; a
+    /// frame without a change reads nothing and writes nothing into the atlas.
+    #[test]
+    fn the_portrait_is_made_only_when_the_kind_or_the_size_changes() {
+        let (mut hud, stats) = hud_and_stats_of("rifleman");
+        let (_, tank) = hud_and_stats_of("light_tank");
+        let made = |hud: &Hud| (hud.portrait.reads, hud.portrait.fills);
+        settle(&mut hud, (1920, 1080), 1.0, &stats);
+        assert_eq!(made(&hud), (1, 1));
+        let revision = hud.ui.atlas().revision();
+        for _ in 0..20 {
+            run(
+                &mut hud,
+                (1920, 1080),
+                1.0,
+                UiInput::default(),
+                stats.clone(),
+            );
+        }
+        assert_eq!(made(&hud), (1, 1));
+        assert_eq!(hud.ui.atlas().revision(), revision, "nothing is uploaded");
+        run(
+            &mut hud,
+            (1920, 1080),
+            1.0,
+            UiInput::default(),
+            tank.clone(),
+        );
+        assert_eq!(made(&hud), (2, 2), "another kind");
+        hud.set_user_scale(1.25);
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), tank);
+        assert_eq!(made(&hud), (2, 3), "another size: the pixels were kept");
+    }
+
+    /// `--no-hud`: nothing but the menu is built: no text, no pointer taken, no deck action, and the whole
+    /// window is the play rectangle.
+    #[test]
+    fn no_hud_draws_nothing_but_the_menu() {
+        let mut hud = hud_with_minimap();
+        hud.ui.record_texts();
+        hud.set_hidden(true);
+        let stats = HudStats {
+            selected: 1,
+            production: foot_lines(),
+            panel: Some(factory(3)),
+            build_line: Some("Power plant: choose a place".to_owned()),
+            notice_line: Some("Game saved".to_owned()),
+            mission_lines: vec!["Hold the bridge".to_owned()],
+            ..sidebar_stats()
+        };
+        let on_tile = UiInput {
+            cursor: Some((1420.0, 960.0)),
+            pressed: [true, false, false],
+            down: [true, false, false],
+            ..UiInput::default()
+        };
+        run(&mut hud, (1920, 1080), 1.0, on_tile, stats.clone());
+        assert_eq!(
+            hud.ui.texts().count(),
+            0,
+            "{:?}",
+            hud.ui.texts().collect::<Vec<_>>()
+        );
+        assert!(!hud.pointer_over_ui());
+        assert!(hud.take_sidebar_actions().is_empty());
+        assert_eq!(
+            hud.layout().unwrap().play,
+            Rect::new(0.0, 0.0, 1920.0, 1080.0)
+        );
+        // A camera move lands in the middle of the window too, deck or not (the runner says there is one).
+        let target = DVec2::new(130.0, 120.0);
+        let config = CameraConfig {
+            map_size: DVec2::new(256.0, 256.0),
+            ..CameraConfig::default()
+        };
+        let mut camera = Camera::new(config, 1920, 1080);
+        hud.centre_camera(&mut camera, target, (1920, 1080), 1.0, true);
+        let middle = camera.ground_point(DVec2::new(960.0, 540.0)).unwrap();
+        assert!((middle - target).length() < 1.0e-6, "{middle:?}");
+        // Shown again, the same stats draw a deck.
+        hud.set_hidden(false);
+        run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
+        assert!(hud.ui.texts().count() > 10);
     }
 }

@@ -252,9 +252,9 @@ def playthrough(display, binary, settings):
         for _ in range(4):
             game.key("b")  # round the list of structures to none
         m = game.mark()
-        game.click(849, 613, 1)  # the first tile of the deck (WP11.17i: centre at 1280x720 scale 1, pinned by sidebar_layout tests)
+        game.click(849, 612, 1)  # the first tile of the deck (WP11.17i: centre at 1280x720 scale 1, pinned by sidebar_layout tests)
         check("a click on the sidebar reaches it with no menu open", game.count(r"sidebar: build", m) >= 1)
-        game.click(849, 613, 3)  # the right button puts the structure away
+        game.click(849, 612, 3)  # the right button puts the structure away
 
         # Esc opens the pause menu and holds the sim.
         game.key("Escape")
@@ -271,8 +271,8 @@ def playthrough(display, binary, settings):
         game.chord("Control_L", "1")
         game.click(200, 200, 1)
         game.click(250, 250, 3)
-        game.click(849, 613, 1)  # the first tile of the sidebar
-        game.click(849, 613, 3)
+        game.click(849, 612, 1)  # the first tile of the sidebar
+        game.click(849, 612, 3)
         time.sleep(1.0)
         bad = re.findall(r"^(?:build:|group \d|order for tick|sidebar:).*$", game.text()[m:], re.M)
         check("keys, clicks and the sidebar under the menu do nothing", not bad, str(bad[:3]))

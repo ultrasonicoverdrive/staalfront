@@ -5681,6 +5681,20 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   `Roster::build` 0.19 to 0.06 s. (4) The 211th decode was `neutral_rubble_2x3.glb`, drawn under two footprints
   (2x3 and 3x3); no file fails.
 
+### WP11.17i-2 note: the HUD, second part (23-12-2026, `wp/11.17i-2-hud`)
+
+* **Done.** The selection slot is a panel (`selection_panel` model, `selection_panel_view` drawing): one thing with its picture, name, health and state; a group as pictures with
+  counts; a factory's queue as small tiles with progress; the text readout of the first part stands where the panel does not fit. The second review's F1 (two rows of readout
+  under the mission text), F2 ("waiting: credits" keeps its reason) and F3 ("first of 3 selected"), the F4 text fixes; the match opens with its base in the play rectangle; the `hud_edges`
+  setting and its row; `--no-hud`. Rules: `docs/rules/hud.md`, `docs/rules/menus.md`.
+* **Fix round.** The large picture is made 1:1 from the master in an atlas room of its own; the notice strip in the display face; `--no-hud` centres camera moves on the whole window; a mission's
+  `CameraTo` wins over the opening; neutral things are not tagged enemy; the factory's words are in `hud.ron`.
+* **Second fix round.** The panel's text is fitted to the width beside the picture as it is drawn, and the picture gives way before the name; an inspected thing has its own faction's picture in its
+  owner's colour; a structure says what it is going through and is never "idle"; the factory's words are made once per frame. Beside a picture no row is
+  shortened, and the picture does not grow at the cost of the price; the file names of the large pictures are listed once, at the start. The panel costs 36 to 64 µs of a HUD frame of 84 to 115 µs
+  in release, measured while another build ran (`hud::tests::the_cost_of_the_selection_panel_per_frame`, ignored); an earlier, quieter run with another barracks gave 27 to 35 µs.
+* **Not done.** Clicks on the panel, the e2e scenario, the golden, tab tooltips; see `hud.md`. Measurements and pictures: the PR body and `docs/screenshots/wp11.17i-2/`.
+
 ### WP11.13a note: the painted rifleman (`wp/11.13a-rifleman-v6`, 23-12-2026)
 
 * **What.** The rifleman of both factions is a painted set v6 model with three levels (1280 or 1282 / 250 / 60 triangles)

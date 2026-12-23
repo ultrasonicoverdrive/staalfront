@@ -237,7 +237,7 @@ fn compact_metrics_switch_on_below_900() {
     assert!(!at(2560, 1440, 1.0).compact);
     assert!(at(2560, 1440, 1.75).compact, "822 logical");
     // A wide window: the frame's height is the window's.
-    assert!(at(3440, 1440, 1.0).metrics.deck.tile_px == (60, 68));
+    assert!(at(3440, 1440, 1.0).metrics.deck.tile_px == (60, 66));
 }
 
 #[test]
