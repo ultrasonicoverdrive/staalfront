@@ -4,7 +4,8 @@ Game window, release build, map `m1`, 1600 x 900 points, tick 67, camera focus o
 Left of each pair is `origin/main` with WP11.11j2b (earth mean (108, 92, 62)), right is this branch (114, 91, 62). The
 scene is a match file of riflemen of both factions and a Meridian heavy tank, standing on and next to the earth;
 `sf_game --match FILE --shots DIR --shots-tick 1 --shots-zooms Z --focus X,Z [--light dusk]`.
-The pale halos at the riflemen's feet are the dust of their own shots, in different frames in the two halves of a pair.
+The pale halos at the riflemen's feet are the glow of bullet hits and shots (`spark_bullet` and `flash_bullet`, with the
+bloom), in different frames in the two halves of a pair; making them smaller is WP11.11l2.
 
 | Picture | Zoom | Shows |
 |---|---|---|

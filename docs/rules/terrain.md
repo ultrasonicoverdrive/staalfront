@@ -458,10 +458,11 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   the Meridian rifleman was under the body limit of 12 (10.4, 11.3 and 11.9) until WP11.11j1b moved the earth's
   `mean` from (108, 92, 62) to (114, 91, 62) (`far_mean` (110, 94, 63) to (116, 93, 63)): it is now 12.61, 13.45 and
   14.12 (`the_rifleman_has_room_on_cracked_earth`, worst at least 12.3), and every body on every layer is over 12
-  with no exception (`tufted_grass_keeps_the_body_limit_of_12`). Lab of the ground under the default light went
-  from (38.5, 1.4, 19.4) to (38.8, 4.6, 20.0); the rifleman's body is about (31.7, -3.1, 13.0), so the gap was
-  mostly lightness, yellow and the green-red axis; the earth got redder (a +3.2) and a little yellower and lighter. `earth_cracked_nr` and the other
-  four layers did not move. The new mean is inside the plan table (112, 94, 66) with its tolerance 6.
+  with no exception (`tufted_grass_keeps_the_body_limit_of_12`). These limits hold under the default light only; the
+  ignored `splat_layer_margins_report` prints the other lights (smallest on earth: 12.25 under `neutral`, 16.4 `day`,
+  13.9 `overcast`, 28.4 `dusk`). The rifleman's body is darker and greener than the earth, so redder earth widens
+  the gap. No test measures a body on `mud`: the report gives the heavy tank only dE 1.5 to 3.4 on pure mud, which
+  shows in a narrow band at water (3.7 % of `m1`, 8.2 % of `m2` by weight).
 * **Counts and memory** (shipped numbers). `m1` 297,231 tufts, `m2` 372,360, the generated 64-cell map (seed 1)
   102,504, a generated 1024 m map 600,000 (the cap: large maps are sparser, 0.6 a square metre against 2.5 wanted;
   scattering per chunk on demand would fix that and is a package of its own). Atlas 2,796,192 B with mips plus 16 B

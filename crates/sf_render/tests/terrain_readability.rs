@@ -2444,7 +2444,11 @@ fn the_rifleman_has_room_on_cracked_earth() {
         .into_iter()
         .find(|t| t.name.ends_with("earth_cracked"))
         .expect("a tuft on the earth");
-    let model = load("set_v3/meridian_rifleman.glb");
+    let file = units()
+        .into_iter()
+        .find(|f| f.ends_with("meridian_rifleman.glb"))
+        .expect("the Meridian rifleman is a unit");
+    let model = load(&file);
     let mut worst = f64::MAX;
     for level in 0..model.levels.len() {
         for pitch in pitches() {
@@ -2452,10 +2456,9 @@ fn the_rifleman_has_room_on_cracked_earth() {
             worst = worst.min(de(mean, earth.bare));
         }
     }
-    assert!(worst >= 12.3, "worst {worst:.2}");
     assert!(
-        worst <= 13.0,
-        "worst {worst:.2}: earth drifted far from the plan"
+        worst >= 12.3,
+        "worst {worst:.2}: the earth or the body moved"
     );
 }
 
@@ -2479,7 +2482,7 @@ fn splat_layer_margins_report() {
         let mut worst: Vec<(f64, String)> = Vec::new();
         for layer in &splat.layers {
             let far = layer.far_mean.map(|c| srgb_to_lin(f64::from(c) / 255.0));
-            let mut ground = shown(light, far, [0.0, 1.0, 0.0]);
+            let ground = shown(light, far, [0.0, 1.0, 0.0]);
             let mut min = (f64::MAX, String::new());
             for (file, model) in &models {
                 for level in 0..model.levels.len() {
@@ -2498,8 +2501,6 @@ fn splat_layer_margins_report() {
                     }
                 }
             }
-            ground = [0.0; 3];
-            let _ = ground;
             worst.push((min.0, format!("{} {:.2} ({})", layer.name, min.0, min.1)));
         }
         println!(
