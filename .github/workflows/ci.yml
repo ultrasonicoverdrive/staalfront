@@ -169,10 +169,10 @@ jobs:
         if: matrix.group == 'game-lib-rest'
         shell: bash
         run: |
-          t() { s=$(date +%s.%N); "$@"; e=$(date +%s.%N); echo "TIMING $LABEL $(echo "$e - $s" | bc)"; }
+          t() { s=$(date +%s.%N); "$@"; e=$(date +%s.%N); echo "TIMING $LABEL $(echo "$e - $s" | bc)" >&2; }
           cargo test --no-fail-fast -p sf_game --lib --no-run
           for i in 1 2 3; do
-            LABEL=A-direct-$i t cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: > /dev/null
+            LABEL=A-direct-$i t cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner::
             LABEL=B-guard-$i t bash -c 'cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | bash scripts/ci-min-tests.sh 400 > /dev/null'
             LABEL=C-cat-$i t bash -c 'cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | cat > /dev/null'
           done
