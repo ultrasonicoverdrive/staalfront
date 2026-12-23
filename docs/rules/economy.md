@@ -131,10 +131,10 @@ numbers are pinned separately.
 The terrain type of a cell never changes, so the **look** does: `terrain_look.ron` has a
 `resource` block for the type `ore` with four **fill levels** (cell fill in percent of
 `max`: 0, up to 33, up to 66, up to 100). Each level has its own ground colour, a share of
-the stone patches (0, 33, 66, 100 percent of the look's share since WP11.11j4a) and its own flat colour on the minimap. A cell
+the rock (0, 33, 66, 100 percent of the look's share since WP11.11j4a) and its own flat colour on the minimap. A cell
 shows the first level whose bound is at least its fill, `amount * 100 / max` rounded
 down, and a non-empty cell shows at least the second level (never "empty"). So the
-amounts are seen as: empty bare earth, a few stone patches, half the patches, the full look. A
+amounts are seen as: empty bare earth, a few pieces of rock, half the rock, the full look. A
 fresh cell (120 of 160, 75 percent) shows the full look.
 
 The terrain texture array gets one extra layer per level after the layers of the types;

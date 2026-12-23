@@ -83,8 +83,10 @@ struct TerrainParams {
     vary_amount: f32,
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
-    pad2b: f32,
-    pad2c: f32,
+    // The repeat break of the generated ore ground (WP11.11j4a): bit i = layer i takes it, and the lattice
+    // points per metre of its patch noise.
+    ground_repeat_mask: u32,
+    ground_patch_freq: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -107,8 +109,9 @@ struct TerrainParams {
     splat_far_amount: f32,
     splat_vary_freq: f32,
     splat_vary_amount: f32,
-    splat_pad0: f32,
-    splat_pad1: f32,
+    // The slow light and dark of the ground_repeat_mask layers.
+    ground_vary_freq: f32,
+    ground_vary_amount: f32,
     splat_far_mean: array<vec4<f32>, 5>,
 };
 

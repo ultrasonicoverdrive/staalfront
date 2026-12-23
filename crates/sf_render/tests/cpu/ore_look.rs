@@ -20,9 +20,8 @@ fn mean(texture: &[u8]) -> [f32; 3] {
 }
 
 /// The shipped levels, written out: changing `terrain_look.ron` means changing this on purpose.
-/// WP11.11j4a: terracotta earth from the colour of the cracked earth round the field (empty) to a redder,
-/// darker ground (full), the glints rising 0, 33, 66, 100 percent of the look's share, the minimap
-/// going from a warm earth tan to a cool grey.
+/// WP11.11j4a: brown earth of one hue, a little darker with the fill, the rock rising 0, 33, 66, 100 percent of
+/// the look's share, the minimap going from a warm earth tan to a cool grey.
 #[test]
 fn the_shipped_levels_are_pinned() {
     let looks = looks();
@@ -37,24 +36,35 @@ fn the_shipped_levels_are_pinned() {
         got,
         vec![
             (0, [128, 96, 62], 0, [130, 98, 64]),
-            (33, [126, 90, 60], 33, [127, 98, 78]),
-            (66, [123, 83, 56], 66, [122, 98, 90]),
-            (100, [120, 76, 52], 100, [114, 98, 106]),
+            (33, [132, 99, 64], 33, [127, 98, 78]),
+            (66, [135, 101, 65], 66, [122, 98, 90]),
+            (100, [137, 103, 66], 100, [112, 100, 106]),
         ]
     );
-    // The glints themselves (the look's `Flecks`): colour, lattice points per tile, share of the tile,
-    // ramp, clustering.
+    // The rock itself (the look's `Flecks`).
     assert_eq!(
         looks.look_for("ore").pattern,
         sf_render::terrain_look::Pattern::Flecks {
-            color: [138, 144, 164],
-            bright: [200, 210, 228],
-            bright_percent: 10.0,
-            period: 88,
-            share_percent: 20.0,
-            ramp: 0.08,
-            cluster: 0.5,
-            cluster_period: 12,
+            color: [88, 95, 110],
+            period: 12,
+            share_percent: 12.0,
+            ramp: 0.10,
+            size: 1.6,
+            size_power: 2.5,
+            cluster: 0.8,
+            cluster_period: 3,
+            relief: 0.60,
+            shadow: 0.30,
+        }
+    );
+    assert_eq!(looks.stone_color(), Some([88, 95, 110]));
+    // How the repeat of the tile is hidden.
+    assert_eq!(
+        r.repeat,
+        sf_render::terrain_look::GroundRepeat {
+            patch_cell_m: 4.0,
+            vary_cell_m: 6.0,
+            vary_amount: 0.10,
         }
     );
 }
@@ -86,7 +96,7 @@ fn the_top_levels_hold_a_full_cell() {
 }
 
 /// Each level's minimap colour is near the mean of its texture (as for the types), and the
-/// levels get cooler (blue over red) as the cell fills: more blue-grey glints on a browner ground.
+/// levels get cooler (blue over red) as the cell fills: more blue-grey rock on the same brown earth.
 #[test]
 fn level_textures_agree_with_their_minimap_colours_and_cool_down() {
     let looks = looks();
@@ -126,7 +136,7 @@ fn level_textures_agree_with_their_minimap_colours_and_cool_down() {
         let mini_cool = i32::from(level.minimap[2]) - i32::from(level.minimap[0]);
         assert_eq!(
             mini_cool,
-            [-66, -49, -32, -8][i],
+            [-66, -49, -32, -6][i],
             "level {i}: the minimap blue over red"
         );
     }
@@ -138,59 +148,111 @@ fn level_textures_agree_with_their_minimap_colours_and_cool_down() {
     );
 }
 
-/// A glint texel: its blue is far over the blue of its level's ground (the ground's blue is 62 to 66 at
-/// every level, the contrast of the look moves it by a tenth, the glint's own is 192: a texel that is at
-/// least half glint is over the ground's by 63).
-fn glint_texels(tex: &[u8], ground: [u8; 3]) -> usize {
-    tex.chunks(4)
-        .filter(|p| i32::from(p[2]) > i32::from(ground[2]) + 55)
-        .count()
+/// Whether a texel is rock: its blue is over 0.75 of its red. The earth's is 0.48 at every level and the rock's
+/// 1.23, and neither the lit and dark sides of a stone nor the contrast of the look move that ratio.
+fn is_rock(p: &[u8]) -> bool {
+    f32::from(p[2]) > 0.75 * f32::from(p[0])
 }
 
-/// WP11.11j4a: the stone is dim, not white, and only a few points in it are bright. Of the stone texels of
-/// the full level (blue over the ground's by 55) the share whose blue is over 200 (the bright points, blue
-/// 228; the stone's own is 164) lies between 5 and 20 percent (the look asks for 10), and the mean of the
-/// stone texels stays well under white (every channel under 190). With `bright_percent` at 0 the first fails,
-/// with the bright colour used for the whole stone the second does.
+fn rock_texels(tex: &[u8]) -> usize {
+    tex.chunks(4).filter(|p| is_rock(p)).count()
+}
+
+/// WP11.11j4a: the rock is dark blue-grey pieces with a lit and a dark side, and nothing in the ground sparkles.
+/// The lighter fifth of the rock texels is at least 1.8 times the darker fifth in luminance, no texel of any level is
+/// lighter than 1.65 times the colour of its earth, at most 4.5 percent of the ground is lighter than 1.3 times it, and
+/// the rock as a whole is darker than the earth. With `relief` 0 the first fails; the first round's look (a fifth of
+/// the ground at 1.7 times the earth, points at 2.5) fails the other three.
 #[test]
-fn the_stone_is_dim_with_a_few_bright_points() {
+fn the_rock_has_a_dark_side_and_nothing_sparkles() {
     let looks = looks();
     let look = looks.look_for("ore");
-    let r = looks.resource().unwrap();
-    let level = &r.levels[3];
-    let tex = look.level_texture(level);
-    let stone: Vec<&[u8]> = tex
-        .chunks(4)
-        .filter(|p| i32::from(p[2]) > i32::from(level.color[2]) + 55)
-        .collect();
-    let bright = stone.iter().filter(|p| p[2] > 200).count();
-    let share = 100.0 * bright as f32 / stone.len() as f32;
-    println!(
-        "bright share of the stone {share:.1} percent of {} texels",
-        stone.len()
-    );
-    assert!((5.0..=20.0).contains(&share), "bright share {share}");
-    for c in 0..3 {
-        let m = stone.iter().map(|p| f32::from(p[c])).sum::<f32>() / stone.len() as f32;
-        assert!(m < 190.0, "the stone is too light in channel {c}: {m}");
+    let lum =
+        |p: &[u8]| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]);
+    let avg = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+    for (i, level) in looks.resource().unwrap().levels.iter().enumerate() {
+        let tex = look.level_texture(level);
+        let earth = lum(&level.color);
+        let top = tex.chunks(4).map(lum).fold(0.0, f32::max);
+        let texels = (tex.len() / 4) as f32;
+        let light = tex.chunks(4).filter(|p| lum(p) > 1.3 * earth).count() as f32 / texels;
+        println!(
+            "level {i}: lightest texel {top:.1} on {earth:.1}, share over 1.3 times {light:.4}"
+        );
+        assert!(
+            top <= 1.65 * earth,
+            "level {i}: a texel of {top} on earth of {earth}"
+        );
+        assert!(light <= 0.045, "level {i}: {light} of the ground glitters");
+        let mut rock: Vec<f32> = tex.chunks(4).filter(|p| is_rock(p)).map(lum).collect();
+        if i == 0 {
+            assert!(rock.is_empty());
+            continue;
+        }
+        rock.sort_by(f32::total_cmp);
+        let fifth = rock.len() / 5;
+        let (dark, light) = (avg(&rock[..fifth]), avg(&rock[rock.len() - fifth..]));
+        println!(
+            "level {i}: rock {:.1}, dark side {dark:.1}, lit side {light:.1}, earth {earth:.1}, lightest texel {top:.1}",
+            avg(&rock)
+        );
+        assert!(light >= 1.8 * dark, "level {i}: flat rock, {light} {dark}");
+        assert!(
+            avg(&rock) < earth,
+            "level {i}: the rock is lighter than the earth"
+        );
     }
 }
 
-/// An empty cell has no glints at all: its texture is the ground colour with the look's variation only.
+/// WP11.11j4a: the lit side of a stone faces up and left, where the sun of the light presets stands, and its foot on
+/// the other side is dark: earth beside a stone's lower right edge is darker than earth beside its upper left one.
+#[test]
+fn the_rock_is_lit_from_the_upper_left() {
+    let looks = looks();
+    let tex = looks.look_for("ore").texture();
+    let n = sf_render::terrain::TEXTURE_SIZE as usize;
+    let at = |x: usize, y: usize| {
+        let i = ((y % n) * n + x % n) * 4;
+        &tex[i..i + 4]
+    };
+    let green = |x: usize, y: usize| f32::from(at(x, y)[1]);
+    let (mut lit, mut dark, mut before, mut behind) = (vec![], vec![], vec![], vec![]);
+    for y in 0..n {
+        for x in 0..n {
+            let (up, down) = ((x + n - 2, y + n - 2), (x + 2, y + 2));
+            let (rock_up, rock_down) = (is_rock(at(up.0, up.1)), is_rock(at(down.0, down.1)));
+            match (is_rock(at(x, y)), rock_up, rock_down) {
+                (true, false, true) => lit.push(green(x, y)),
+                (true, true, false) => dark.push(green(x, y)),
+                (false, false, true) => before.push(green(x, y)),
+                (false, true, false) => behind.push(green(x, y)),
+                _ => {}
+            }
+        }
+    }
+    let avg = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+    let (lit, dark, before, behind) = (avg(&lit), avg(&dark), avg(&before), avg(&behind));
+    println!("rock lit {lit:.1} dark {dark:.1}, earth before {before:.1} behind {behind:.1}");
+    assert!(lit > 1.4 * dark, "{lit} {dark}");
+    assert!(before > behind + 8.0, "{before} {behind}");
+}
+
+/// An empty cell has no rock at all: its texture is the ground colour with the look's variation only.
 #[test]
 fn an_empty_cell_has_no_flecks() {
     let looks = looks();
     let look = looks.look_for("ore");
     let r = looks.resource().unwrap();
-    let empty = glint_texels(&look.level_texture(&r.levels[0]), r.levels[0].color);
-    let full = glint_texels(&look.level_texture(&r.levels[3]), r.levels[3].color);
+    let empty = rock_texels(&look.level_texture(&r.levels[0]));
+    let full = rock_texels(&look.level_texture(&r.levels[3]));
     assert_eq!(empty, 0);
-    assert!(full > 1000, "a full cell shows glints ({full})");
+    assert!(full > 1000, "a full cell shows rock ({full})");
 }
 
-/// WP11.11j4a: the fill is read from the glints. The share of glint texels rises with every level by
-/// about a third of the look's 20 percent of the tile (measured 0, 6.6, 13.2 and 20.0 percent of the texels whose blue is
-/// over the ground's by 55 or more).
+/// WP11.11j4a: the fill is read from the rock. Its share of the tile rises with every level by a third of the
+/// look's 12 percent, and the levels are apart as seen: neighbours' means are at least dE 0.9 apart, and the
+/// full level is at least dE 3.5 from the empty one (sRGB byte means, CIE76; the earth keeps one hue, so the rock is
+/// what tells them apart up close and the minimap from afar).
 #[test]
 fn ore_levels_differ_by_fleck_share() {
     let looks = looks();
@@ -200,31 +262,36 @@ fn ore_levels_differ_by_fleck_share() {
     let share: Vec<f32> = r
         .levels
         .iter()
-        .map(|l| 100.0 * glint_texels(&look.level_texture(l), l.color) as f32 / texels)
+        .map(|l| 100.0 * rock_texels(&look.level_texture(l)) as f32 / texels)
         .collect();
-    println!("glint share per level: {share:?}");
+    println!("rock share per level: {share:?}");
     assert_eq!(share[0], 0.0);
     for i in 1..4 {
         assert!(
-            share[i] >= share[i - 1] + 2.5,
+            share[i] >= share[i - 1] + 3.0,
             "level {i} has only {} percent against {} below",
             share[i],
             share[i - 1]
         );
     }
-    assert!(
-        (19.0..=21.0).contains(&share[3]),
-        "a full cell is about 20 percent stone: {}",
-        share[3]
-    );
-    // The share is the asked one, not a side effect of the noise: 33 percent of the look's 20 is 6.6.
-    for (i, want) in [0.0, 6.6, 13.3, 20.0].into_iter().enumerate() {
+    // The share is the asked one, not a side effect of the noise: 33 percent of the look's 12 is 4.
+    for (i, want) in [0.0, 3.96, 7.92, 12.0].into_iter().enumerate() {
         assert!(
-            (share[i] - want).abs() <= 0.5,
+            (share[i] - want).abs() <= 0.7,
             "level {i}: {} against {want}",
             share[i]
         );
     }
+    let means: Vec<[f32; 3]> = r
+        .levels
+        .iter()
+        .map(|l| mean(&look.level_texture(l)))
+        .collect();
+    let steps: Vec<f32> = means.windows(2).map(|w| lab_distance(w[0], w[1])).collect();
+    let whole = lab_distance(means[0], means[3]);
+    println!("dE between neighbouring levels {steps:?}, empty to full {whole:.2}, means {means:?}");
+    assert!(steps.iter().all(|&d| d >= 0.9), "{steps:?}");
+    assert!(whole >= 3.5, "{whole}");
 }
 
 /// WP11.11j4a: an empty field is the cracked earth round it, so that a worked-out field fades into the
@@ -258,15 +325,12 @@ fn empty_ore_is_close_to_cracked_earth() {
         "an empty field is dE {d:.1} from the cracked earth"
     );
     // The empty level lies a little to the light side of the earth on purpose (the units on the earth itself have
-    // only 12.6 to spare), and the fuller levels move away from it, each further than the one below, the full
-    // one by more than 8 (9.6 measured; sRGB byte means).
-    let mut last = 0.0;
-    for l in &r.levels[1..] {
+    // only 12.6 to spare). The fuller levels are the same earth with rock in it, so none is far from it either.
+    for (i, l) in r.levels.iter().enumerate() {
         let d = lab_distance(mean(&look.level_texture(l)), earth.map(f32::from));
-        assert!(d > last, "{d} is not further from the earth than {last}");
-        last = d;
+        println!("level {i} against the cracked earth: dE {d:.2}");
+        assert!(d <= 8.0, "level {i} is dE {d:.1} from the cracked earth");
     }
-    assert!(last > 8.0, "the full level is dE {last:.1} from the earth");
 }
 
 fn lab_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -296,22 +360,19 @@ fn lab_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 
-/// WP11.11j4a: the stone gathers in patches that stay small. The largest connected group of stone texels
-/// in any level is at most 1800 texels (about 1.5 m across; a texel is 3 cm), against 591 for the blobs of
-/// the old look at 24 lattice points per tile (4-connected, wrapping at the tile edge), and one patch of the
-/// full level is over 60 texels.
+/// WP11.11j4a: the rock is separate pieces, not a crust. The largest connected group of rock texels of every
+/// level (4-connected, wrapping at the tile edge) is at most 1.3 times what was measured on the shipped look; a texel
+/// is 3 cm, so the largest of the full level, a handful of stones that touch, is 0.4 square metre.
 #[test]
 fn ore_fleck_blobs_are_small() {
     let looks = looks();
     let look = looks.look_for("ore");
     let r = looks.resource().unwrap();
     let n = sf_render::terrain::TEXTURE_SIZE as usize;
+    let mut groups = Vec::new();
     for (i, level) in r.levels.iter().enumerate() {
         let tex = look.level_texture(level);
-        let glint: Vec<bool> = tex
-            .chunks(4)
-            .map(|p| i32::from(p[2]) > i32::from(level.color[2]) + 55)
-            .collect();
+        let glint: Vec<bool> = tex.chunks(4).map(is_rock).collect();
         let mut seen = vec![false; n * n];
         let mut largest = 0;
         for start in 0..n * n {
@@ -333,16 +394,14 @@ fn ore_fleck_blobs_are_small() {
             }
             largest = largest.max(area);
         }
-        println!("level {i}: largest glint group {largest} texels");
-        // WP11.11j4a, second look: patches of stone, not single glints, so the bound is a patch of about
-        // 1.5 m (a texel is 3 cm: 1800 texels), and the full level has real patches (over 60 texels).
+        println!("level {i}: largest group of rock {largest} texels");
+        groups.push(largest);
+    }
+    for (i, (largest, measured)) in groups.iter().zip([0, 75, 122, 440]).enumerate() {
         assert!(
-            largest <= 1800,
-            "level {i}: a stone patch of {largest} texels"
+            largest * 10 <= measured * 13 && largest * 13 >= measured * 10,
+            "level {i}: a group of {largest} texels, {measured} measured"
         );
-        if i == 3 {
-            assert!(largest > 60, "the full level has stone patches: {largest}");
-        }
     }
 }
 
@@ -365,11 +424,16 @@ fn the_surface_has_the_level_layers_after_the_types() {
             look.level_texture(level)
         );
     }
+    // The repeat break is for the ore layer and its levels only, and only where there are any.
+    let ore = types.iter().position(|t| t.name == "ore").unwrap();
+    assert_eq!(surface.repeat_mask, 1 << ore | 0b1111 << res.first_layer);
+    assert_eq!(surface.repeat_mask, 0b11_1101_0000);
+    assert_eq!(surface.repeat, Some(r.repeat));
 }
 
 #[test]
 fn a_bad_resource_block_is_refused() {
-    const FLECKS: &str = "Flecks(color: (200, 200, 0), bright: (250, 250, 250), bright_percent: 10.0, period: 64, share_percent: 10.0, ramp: 0.1, cluster: 0.0, cluster_period: 6)";
+    const FLECKS: &str = "Flecks(color: (200, 200, 0), period: 12, share_percent: 10.0, ramp: 0.1, size: 1.0, size_power: 2.0, cluster: 0.0, cluster_period: 6, relief: 0.3, shadow: 0.3)";
     let base = |res: &str| {
         format!(
             "(edge: (ramp_m: 2.0, wobble_m: 0.7, shore: (0.8, 0.9, 0.9), shore_amount: 0.4),
@@ -383,7 +447,18 @@ fn a_bad_resource_block_is_refused() {
             "(up_to_percent: {up}, color: (1, 2, 3), flecks_percent: {flecks}, minimap: (1, 2, 3))"
         )
     };
-    let block = |levels: &[String]| format!("(terrain: \"ore\", levels: [{}])", levels.join(","));
+    let repeating = |levels: &[String], repeat: &str| {
+        format!(
+            "(terrain: \"ore\", levels: [{}], repeat: ({repeat}))",
+            levels.join(",")
+        )
+    };
+    let block = |levels: &[String]| {
+        repeating(
+            levels,
+            "patch_cell_m: 4.0, vary_cell_m: 6.0, vary_amount: 0.1",
+        )
+    };
     let ok = block(&[lvl(0, 0), lvl(100, 100)]);
     assert!(TerrainLooks::from_ron(&base(&ok)).is_ok());
     for (what, bad) in [
@@ -399,6 +474,15 @@ fn a_bad_resource_block_is_refused() {
         let e: Result<TerrainLooks, LookError> = TerrainLooks::from_ron(&base(&bad));
         assert!(e.is_err(), "{what} should be refused");
     }
+    for bad in [
+        "patch_cell_m: 0.0, vary_cell_m: 6.0, vary_amount: 0.1",
+        "patch_cell_m: 4.0, vary_cell_m: 0.5, vary_amount: 0.1",
+        "patch_cell_m: 4.0, vary_cell_m: 6.0, vary_amount: 0.4",
+    ] {
+        let e = TerrainLooks::from_ron(&base(&repeating(&[lvl(0, 0), lvl(100, 100)], bad)))
+            .expect_err(bad);
+        assert!(e.0.contains("repeat needs"), "{bad}: {}", e.0);
+    }
     // A resource whose type has no Flecks look.
     let text = base(&ok).replace(FLECKS, "Noise");
     assert!(TerrainLooks::from_ron(&text).is_err());
@@ -411,58 +495,57 @@ fn a_bad_resource_block_is_refused() {
     assert!(looks.is_err());
 }
 
-/// WP11.11j4a: the glint numbers are checked when the file loads.
+/// WP11.11j4a: the numbers of the rock are checked when the file loads; each bad one alone is refused, its limits
+/// are allowed.
 #[test]
-fn bad_glint_numbers_are_refused() {
-    let file = |flecks: &str| {
-        format!(
+fn bad_rock_numbers_are_refused() {
+    const GOOD: [(&str, &str); 9] = [
+        ("period", "12"),
+        ("share_percent", "14.0"),
+        ("ramp", "0.1"),
+        ("size", "1.6"),
+        ("size_power", "2.5"),
+        ("cluster", "0.8"),
+        ("cluster_period", "3"),
+        ("relief", "0.5"),
+        ("shadow", "0.35"),
+    ];
+    let load = |skip: &str, change: &[(&str, &str)]| {
+        let fields: Vec<String> = GOOD
+            .iter()
+            .filter(|(k, _)| *k != skip)
+            .map(|(k, v)| {
+                let v = change.iter().find(|c| c.0 == *k).map_or(*v, |c| c.1);
+                format!("{k}: {v}")
+            })
+            .collect();
+        TerrainLooks::from_ron(&format!(
             "(edge: (ramp_m: 2.0, wobble_m: 0.7, shore: (0.8, 0.9, 0.9), shore_amount: 0.4),
-              looks: [(terrain: \"ore\", color: (1, 2, 3), contrast: 0.2, pattern: Flecks({flecks}))])"
-        )
+              looks: [(terrain: \"ore\", color: (1, 2, 3), contrast: 0.2, pattern: Flecks(color: (9, 9, 9), {}))])",
+            fields.join(", ")
+        ))
     };
-    let flecks_full = |period: u32, share: f32, ramp: f32, cluster: f32, cper: u32, bright: f32| {
-        format!(
-            "color: (9, 9, 9), bright: (99, 99, 99), bright_percent: {bright}, period: {period}, share_percent: {share}, ramp: {ramp}, cluster: {cluster}, cluster_period: {cper}"
-        )
-    };
-    let flecks = |period: u32, share: f32, ramp: f32, cluster: f32| {
-        flecks_full(period, share, ramp, cluster, 6, 10.0)
-    };
-    assert!(TerrainLooks::from_ron(&file(&flecks(88, 11.0, 0.08, 0.15))).is_ok());
-    // The edges of what is allowed are allowed.
-    assert!(TerrainLooks::from_ron(&file(&flecks(4, 0.0, 0.005, 0.0))).is_ok());
-    assert!(TerrainLooks::from_ron(&file(&flecks(128, 50.0, 0.5, 2.0))).is_ok());
-    assert!(TerrainLooks::from_ron(&file(&flecks_full(88, 10.0, 0.08, 0.5, 2, 0.0))).is_ok());
-    assert!(TerrainLooks::from_ron(&file(&flecks_full(88, 10.0, 0.08, 0.5, 32, 100.0))).is_ok());
-    for (what, bad) in [
-        ("period under 4", flecks(3, 11.0, 0.08, 0.15)),
-        (
-            "period over the texture's 128 texels",
-            flecks(129, 11.0, 0.08, 0.15),
-        ),
-        ("share over 50", flecks(88, 50.5, 0.08, 0.15)),
-        ("negative share", flecks(88, -1.0, 0.08, 0.15)),
-        ("ramp under 0.005", flecks(88, 11.0, 0.004, 0.15)),
-        ("ramp over 0.5", flecks(88, 11.0, 0.51, 0.15)),
-        ("cluster over 2", flecks(88, 11.0, 0.08, 2.1)),
-        (
-            "cluster period under 2",
-            flecks_full(88, 11.0, 0.08, 0.5, 1, 10.0),
-        ),
-        (
-            "cluster period over 32",
-            flecks_full(88, 11.0, 0.08, 0.5, 33, 10.0),
-        ),
-        (
-            "bright share over 100",
-            flecks_full(88, 11.0, 0.08, 0.5, 6, 100.5),
-        ),
+    assert!(load("", &[]).is_ok());
+    for (key, low, high, under, over) in [
+        ("period", "4", "32", "3", "33"),
+        ("share_percent", "0.0", "50.0", "-1.0", "50.5"),
+        ("ramp", "0.005", "0.5", "0.004", "0.51"),
+        ("size", "0.5", "2.0", "0.4", "2.1"),
+        ("size_power", "0.5", "4.0", "0.4", "4.1"),
+        ("cluster", "0.0", "2.0", "-0.1", "2.1"),
+        // Patches finer than the stones themselves would mean nothing.
+        ("cluster_period", "2", "12", "1", "13"),
+        ("relief", "0.0", "0.8", "-0.1", "0.9"),
+        ("shadow", "0.0", "0.8", "-0.1", "0.9"),
     ] {
-        let e = TerrainLooks::from_ron(&file(&bad)).expect_err(what);
-        assert!(e.0.contains("flecks need"), "{what}: {}", e.0);
+        for v in [low, high] {
+            assert!(load("", &[(key, v)]).is_ok(), "{key} {v}");
+        }
+        for v in [under, over] {
+            let e = load("", &[(key, v)]).expect_err(key);
+            assert!(e.0.contains("flecks need"), "{key} {v}: {}", e.0);
+        }
+        // A field that is missing is refused as well (no silent default).
+        assert!(load(key, &[]).is_err(), "without {key}");
     }
-    // A field that is missing is refused as well (no silent default).
-    assert!(
-        TerrainLooks::from_ron(&file("color: (9, 9, 9), period: 88, share_percent: 11.0")).is_err()
-    );
 }

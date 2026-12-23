@@ -24,6 +24,9 @@ use sf_ui::Minimap;
 
 const W: u32 = 640;
 const H: u32 = 360;
+/// Half the side of the square read off the picture round the middle of a cell: most of a cell, so that the
+/// share of rock in it counts and not one stone.
+const PATCH: u32 = 12;
 
 /// The ore cells of the first field of the playfield (around (118, 82)), by row.
 fn field(world: &World) -> Vec<Cell> {
@@ -93,8 +96,9 @@ fn patch(img: &Rgba8, (x, y): (u32, u32), r: u32) -> [f32; 3] {
     sum.map(|s| s / n)
 }
 
-fn lum(c: [f32; 3]) -> f32 {
-    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+/// How cool a colour is: blue over red. The rock is blue-grey and the earth brown, so it rises with the fill.
+fn cool(c: [f32; 3]) -> f32 {
+    c[2] / c[0]
 }
 
 struct Scene {
@@ -225,20 +229,19 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
         .expect("an east cell at the low level");
     assert_eq!(scene.layer_of(probe_west), empty);
     let _ = mid;
-    let l_empty = lum(patch(
+    let c_empty = cool(patch(
         &half_pic,
         project(&scene.camera, probe_west, ground),
-        2,
+        PATCH,
     ));
-    let l_full_before = lum(patch(
+    let c_full = cool(patch(
         &full_pic,
         project(&scene.camera, probe_west, ground),
-        2,
+        PATCH,
     ));
     assert!(
-        (l_empty - l_full_before).abs() > 6.0,
-        "an emptied cell looks different from what it was (WP11.11j4a: bare earth is lighter than the field \
-         with its stone, before it was darker): {l_empty} against {l_full_before}"
+        c_full > c_empty + 0.05,
+        "an emptied cell is warmer than it was when full: blue over red {c_empty} against {c_full}"
     );
     // The minimap shows it too: the pixel of an emptied cell is the level 0 colour (under the
     // relief shade, at most 18 percent).
@@ -268,14 +271,15 @@ fn a_field_is_drawn_full_part_emptied_and_regrown() {
     let amount = scene.world.ore_at(probe_west);
     assert!((79..=81).contains(&amount), "regrown to {amount}");
     assert_eq!(scene.layer_of(probe_west), mid);
-    let l_grown = lum(patch(
+    let c_grown = cool(patch(
         &grown_pic,
         project(&scene.camera, probe_west, ground),
-        2,
+        PATCH,
     ));
+    println!("blue over red: empty {c_empty:.3}, regrown {c_grown:.3}, full {c_full:.3}");
     assert!(
-        (l_grown - l_empty).abs() > 3.0,
-        "a regrown cell looks different from an emptied one: {l_grown} against {l_empty}"
+        c_grown > c_empty + 0.02 && c_grown < c_full,
+        "a regrown cell lies between empty and full: {c_empty} {c_grown} {c_full}"
     );
     let _ = (looks, full);
 }

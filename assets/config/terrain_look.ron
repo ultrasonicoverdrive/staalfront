@@ -51,10 +51,14 @@
         terrain: "ore",
         levels: [
             (up_to_percent: 0, color: (128, 96, 62), flecks_percent: 0, minimap: (130, 98, 64)),
-            (up_to_percent: 33, color: (126, 90, 60), flecks_percent: 33, minimap: (127, 98, 78)),
-            (up_to_percent: 66, color: (123, 83, 56), flecks_percent: 66, minimap: (122, 98, 90)),
-            (up_to_percent: 100, color: (120, 76, 52), flecks_percent: 100, minimap: (114, 98, 106)),
+            (up_to_percent: 33, color: (132, 99, 64), flecks_percent: 33, minimap: (127, 98, 78)),
+            (up_to_percent: 66, color: (135, 101, 65), flecks_percent: 66, minimap: (122, 98, 90)),
+            (up_to_percent: 100, color: (137, 103, 66), flecks_percent: 100, minimap: (112, 100, 106)),
         ],
+        // The 4 m tile of the ore layers would show as a grid: patches of the ground (a noise with a lattice
+        // point every `patch_cell_m` metres) take the tile at another offset, and a slow noise makes the ground
+        // up to `vary_amount` lighter and darker. No other terrain type takes it.
+        repeat: (patch_cell_m: 4.0, vary_cell_m: 6.0, vary_amount: 0.10),
     ),
     looks: [
         (
@@ -88,23 +92,26 @@
         ),
         (
             terrain: "ore",
-            color: (120, 76, 52),
-            contrast: 0.07,
-            // Patches of dim blue-grey stone (`color`) with bare brown earth between them, a few bright points
-            // (`bright`, a tenth of the stone) inside the stone. `cluster` gathers the stone into patches of
-            // `cluster_period` lattice points across the 4 m tile (about 0.35 m); `period` is the grain inside.
+            color: (137, 103, 66),
+            contrast: 0.14,
+            // Pieces of blue-grey rock (`color`, the one place it is written) lying in brown earth, each with a lit and
+            // a dark side (`relief`) and a dark foot (`shadow`). `period` places for a stone across the 4 m tile,
+            // `size` the largest in places, `size_power` how rare big ones are; `cluster` gathers them in patches
+            // of `cluster_period` lattice points across the tile.
             pattern: Flecks(
-                color: (138, 144, 164),
-                bright: (200, 210, 228),
-                bright_percent: 10.0,
-                period: 88,
-                share_percent: 20.0,
-                ramp: 0.08,
-                cluster: 0.5,
-                cluster_period: 12,
+                color: (88, 95, 110),
+                period: 12,
+                share_percent: 12.0,
+                ramp: 0.10,
+                size: 1.6,
+                size_power: 2.5,
+                cluster: 0.8,
+                cluster_period: 3,
+                relief: 0.60,
+                shadow: 0.30,
             ),
             // Near the mean of the texture, a little bluer: the stone makes ore read blue-grey.
-            minimap: (114, 98, 106),
+            minimap: (112, 100, 106),
         ),
         (
             // A deck: flat, with planks across the tile. Join J3b (17-12-2026): lifted from (70, 34, 26) to

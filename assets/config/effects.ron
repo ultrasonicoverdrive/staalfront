@@ -198,7 +198,7 @@
             "road":   (amount: 0.70, lighten: 0.85, life_s: 3.6, size_m: 2.2),
             "water":  (amount: 0.00, lighten: 0.00, life_s: 1.0, size_m: 0.5),
             "rock":   (amount: 0.00, lighten: 0.00, life_s: 1.0, size_m: 0.5),
-            "ore":    (amount: 1.00, lighten: 0.60, life_s: 2.8, size_m: 2.0),
+            "ore":    (amount: 1.00, lighten: 0.55, life_s: 2.8, size_m: 2.0),
             "bridge": (amount: 0.00, lighten: 0.00, life_s: 1.0, size_m: 0.5),
         },
     ),

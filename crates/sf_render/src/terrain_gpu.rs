@@ -60,7 +60,10 @@ struct TerrainParams {
     vary_amount: f32,
     /// Step 3: lattice points per metre of the patch noise; 0 = off.
     patch_freq: f32,
-    _pad2: [f32; 2],
+    /// The repeat break of the generated ore ground (WP11.11j4a): the layers it is for (a bitmask, 0 = none, the
+    /// shader then samples exactly as before) and the lattice points per metre of its patch noise.
+    ground_repeat_mask: u32,
+    ground_patch_freq: f32,
     /// Per terrain layer (four to a vector): the layer of the photo array, or -1 for the generated look.
     photo_layer: [[i32; 4]; 4],
     /// Per terrain layer: 1 / world size of one repeat of its photo tile in metres.
@@ -88,7 +91,9 @@ struct TerrainParams {
     splat_far_amount: f32,
     splat_vary_freq: f32,
     splat_vary_amount: f32,
-    splat_pad: [f32; 2],
+    /// The slow light and dark of the same layers: lattice points per metre and strength.
+    ground_vary_freq: f32,
+    ground_vary_amount: f32,
     /// Per splat sublayer: linear `far_mean` in `.xyz` and `height_mean / 255.0` in `.w`. Offset 336.
     splat_far_mean: [[f32; 4]; 5],
 }
@@ -334,6 +339,8 @@ pub struct TerrainSource<'a> {
     pub splat: Option<&'a crate::terrain_splat::SplatSet>,
     /// Optional override for `looks.splat()` (used by GPU tests).
     pub splat_look: Option<&'a crate::terrain_look::SplatLook>,
+    /// Whether the layers of `TerrainSurface::repeat_mask` get the repeat break (false: GPU tests).
+    pub ground_repeat: bool,
     /// Optional override for j0's generated weight mask (used by GPU tests).
     pub splat_weights: Option<&'a sf_data::terrain_weights::WeightMask>,
 }
@@ -470,6 +477,7 @@ pub fn build(
         photo,
         splat,
         splat_look,
+        ground_repeat,
         splat_weights,
     } = *source;
     // Chunk meshes of all levels in one vertex and one index buffer.
@@ -915,7 +923,12 @@ pub fn build(
                 0.0
             }
         }),
-        _pad2: [0.0; 2],
+        ground_repeat_mask: if ground_repeat {
+            surface.repeat_mask
+        } else {
+            0
+        },
+        ground_patch_freq: surface.repeat.map_or(0.0, |r| 1.0 / r.patch_cell_m),
         photo_layer,
         photo_inv_tile,
         splat_on: u32::from(splat_active.is_some()),
@@ -940,7 +953,8 @@ pub fn build(
         splat_far_amount: splat_active.map_or(0.0, |(_, sl)| sl.repeat.far_amount),
         splat_vary_freq: splat_active.map_or(0.0, |(_, sl)| 1.0 / sl.repeat.vary_cell_m),
         splat_vary_amount: splat_active.map_or(0.0, |(_, sl)| sl.repeat.vary_amount),
-        splat_pad: [0.0; 2],
+        ground_vary_freq: surface.repeat.map_or(0.0, |r| 1.0 / r.vary_cell_m),
+        ground_vary_amount: surface.repeat.map_or(0.0, |r| r.vary_amount),
         splat_far_mean: splat_active.map_or([[0.0; 4]; 5], |(set, _)| set.far_mean_linear),
     };
     let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1209,7 +1223,20 @@ mod photo_tests {
             .collect();
         let n = members.len();
         assert_eq!(members[n - 1], "splat_far_mean: array<vec4<f32>, 5>,");
-        assert_eq!(members[n - 2], "splat_pad1: f32,");
+        assert_eq!(members[n - 2], "ground_vary_amount: f32,");
+        // The four numbers of the ore repeat break sit where padding was, so nothing else moved.
+        assert_eq!(std::mem::offset_of!(TerrainParams, ground_repeat_mask), 120);
+        assert_eq!(std::mem::offset_of!(TerrainParams, ground_patch_freq), 124);
+        assert_eq!(std::mem::offset_of!(TerrainParams, ground_vary_freq), 328);
+        assert_eq!(std::mem::offset_of!(TerrainParams, ground_vary_amount), 332);
+        let at = members
+            .iter()
+            .position(|m| m.starts_with("photo_layer"))
+            .unwrap();
+        assert_eq!(
+            members[at - 2..at],
+            ["ground_repeat_mask: u32,", "ground_patch_freq: f32,"]
+        );
     }
 
     #[test]

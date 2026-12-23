@@ -1029,27 +1029,27 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
     // Re-pinned in join J3b (17-12-2026) from the measurement by texture (J3) with the bridge deck at
     // (88, 40, 30): the generated bridge has no case left in shadow (with (70, 34, 26) it had 82 + 45 in day,
     // 31 neutral, 38 overcast, 49 dusk); every other line is the same with the old and the new deck.
-    // Re-pinned in WP11.11j4a (the ore ground is brown earth with blue-grey stone patches): only the lines of the
-    // generated ore changed. Old: day body mean on ore0 1, ore1 3 and the orange stripe on ore and ore3 (2). New: day
-    // body mean on ore 3, ore0 1, ore1 2, ore2 4, ore3 3, neutral ore1 2 and ore2 2; the stripe lines on ore are
-    // gone. The shade cases have no room the island and ring tiers have: a body in the shadow of a structure is
-    // darker than the ground, and the stone raises the ground's green and blue. Every other ground's lines are the
-    // numbers of before.
+    // Re-pinned in WP11.11j4a (the ore ground is brown earth with pieces of blue-grey rock): only the lines of the
+    // generated ore changed. Before that WP: day body mean on ore0 1, ore1 3, the orange stripe on ore and ore3. Now 16
+    // body cases, all of one unit, the Meridian rifleman (`ON_ORE`), whose drab brown is the earth's own hue; "ore" and
+    // "ore3" are the same ground measured twice. The stripe lines are gone. Every other ground's lines are as before.
     // Re-pinned in join J3c: with the gunboat's camo base at (158, 162, 170) (was (150, 162, 176)) the water lines
     // shrink, all of them the gunboat's: neutral 5 -> 0, day close share 2 -> 0, overcast 6 -> 2, dusk 4 -> 0.
     let pinned: &[(&str, &str, usize)] = &[
         ("neutral", "body mean on grass", 2),
         ("neutral", "body mean on grass_photo", 2),
-        ("neutral", "body mean on ore1", 2),
+        ("neutral", "body mean on ore", 4),
+        ("neutral", "body mean on ore1", 1),
         ("neutral", "body mean on ore2", 2),
+        ("neutral", "body mean on ore3", 4),
         ("day", "body mean on bridge_photo", 39),
         ("day", "body mean on grass", 14),
         ("day", "body mean on grass_photo", 15),
-        ("day", "body mean on ore", 3),
+        ("day", "body mean on ore", 1),
         ("day", "body mean on ore0", 1),
-        ("day", "body mean on ore1", 2),
-        ("day", "body mean on ore2", 4),
-        ("day", "body mean on ore3", 3),
+        ("day", "body mean on ore1", 1),
+        ("day", "body mean on ore2", 1),
+        ("day", "body mean on ore3", 1),
         ("day", "body mean on water", 8),
         ("day", "close share on bridge_photo", 2),
         ("day", "close share on grass", 1),
@@ -1070,8 +1070,21 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         ("dusk", "close share on grass", 1),
         ("dusk", "close share on grass_photo", 1),
     ];
+    // The units of the ore lines above (the counts are poses and levels of detail; a unit stands here once a ground).
+    const ON_ORE: &[&str] = &[
+        "neutral: set_v3/meridian_rifleman.glb on ore",
+        "neutral: set_v3/meridian_rifleman.glb on ore1",
+        "neutral: set_v3/meridian_rifleman.glb on ore2",
+        "neutral: set_v3/meridian_rifleman.glb on ore3",
+        "day: set_v3/meridian_rifleman.glb on ore",
+        "day: set_v3/meridian_rifleman.glb on ore0",
+        "day: set_v3/meridian_rifleman.glb on ore1",
+        "day: set_v3/meridian_rifleman.glb on ore2",
+        "day: set_v3/meridian_rifleman.glb on ore3",
+    ];
     let look = LightLook::embedded();
     let mut found = Vec::new();
+    let mut on_ore: Vec<String> = Vec::new();
     for (name, light, grade) in shipped_pairs() {
         let preset = look.preset(&name).unwrap();
         let sun = sf_render::sun_shadow::SunShadow::from_params(&preset.shadow, &look.shadow_map);
@@ -1083,6 +1096,14 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         let m = graded_margins(&shade, &grade);
         print_margins(&format!("{name}/shade"), &m);
         assert_eq!(m.checked, 27 * 3 * 2 * 18 + 8 * 18, "{name}");
+        for ((unit, ground), d) in &m.unit_body {
+            if *d < MIN_MEAN_DE {
+                println!("{name}/shade: {unit} on {ground} body dE {d:.2}");
+                if ground.starts_with("ore") && !ground.ends_with("_photo") {
+                    on_ore.push(format!("{name}: {unit} on {ground}"));
+                }
+            }
+        }
         for (case, n) in m.failing {
             found.push((name.clone(), case, n));
         }
@@ -1092,6 +1113,10 @@ fn every_shipped_light_in_a_structures_shadow_misses_the_limits_only_in_the_pinn
         .map(|(p, c, n)| (p.to_string(), c.to_string(), *n))
         .collect();
     assert_eq!(found, want, "the cases under a limit in shadow changed");
+    assert_eq!(
+        on_ore, ON_ORE,
+        "the units under the body limit on ore in shadow"
+    );
 }
 
 /// Join J3c: the gunboat's smallest body dE on every ground in every shipped light, plain and at the occlusion mean,

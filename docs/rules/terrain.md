@@ -99,7 +99,7 @@ are not involved.
   section 11) to read from 45 to 80 degrees and to stay apart from the unit colours of the
   factions (sand, olive, weathered blue; slate, charcoal, muted crimson, `content/world.md`):
   dark olive grass, a packed-dry-earth road, a dark grey-teal water, warm light grey rock, a
-  brown ore earth with patches of blue-grey stone (WP11.11j4a) and a dark red-brown timber bridge with planks.
+  brown ore earth with pieces of blue-grey rock (WP11.11j4a) and a dark red-brown timber bridge with planks.
   The old look (fresh yellow-green grass, light tan road, saturated blue water, dark gold ore,
   light wooden bridge) is gone; the colours are in `terrain_look.ron` and pinned by
   `the_shipped_terrain_colours_are_pinned`.
@@ -110,7 +110,7 @@ are not involved.
 | road | packed dry earth: tan, low contrast | |
 | water | dark grey-teal with thin light wave crests | flat, liquid |
 | rock | warm light grey with dark cracks | |
-| ore | brown earth with patches of dim blue-grey stone and a few bright points (WP11.11j4a) | |
+| ore | brown earth with pieces of blue-grey rock (WP11.11j4a) | |
 | bridge | dark red-brown timber, 8 planks per 4 m with dark gaps | flat |
 
 Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of the look, `terrain_look.ron` `resource`; `economy.md`): the table above is the full cell.
@@ -192,24 +192,36 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
   water and the other type weigh the same. The bridge is flat as well, and so lies like
   a deck over water. Water is not animated (later polish).
 
-* **Ore ground (WP11.11j4a).** The ore look is brown earth with patches of dim blue-grey stone, not orange
-  blobs (it read as lava). `Flecks { color, bright, bright_percent, period, share_percent, ramp, cluster,
-  cluster_period }` in `terrain_look.ron`: the stone is the top `share_percent` of a tileable noise of `period`
-  lattice points, plus `cluster` times a coarse noise of `cluster_period` points (gathers it in patches of
-  about 0.35 m), blended over `ramp`; `bright` replaces the stone on the top `bright_percent` of the stone area.
-  The share is **exact** (a quantile of the tile's own noise, `fleck_threshold`), and a fill level draws
-  `flecks_percent` of it, so the four levels (0, 33, 66, 100 percent of 24 percent) show 0, 7.7, 15.7 and 23.9
-  percent stone (`ore_levels_differ_by_fleck_share`). The empty level is within dE 6 of the cracked earth round
-  the field (`empty_ore_is_close_to_cracked_earth`), the ore band of `terrain_weights.ron` now reaches 255 (it
-  was 180) so the field ends in earth, not an edge. **No shimmer**: the glints are in the texture, whose mip chain
-  averages them with distance (`gpu::ore_glints_gpu`, quarter-pixel shifts at zoom 0.3, 0.6 and 1.0). **The
-  ground cannot be dark**: the unit bodies are mid-dark olive and grey (`terrain_readability`), so a dark neutral
-  earth fails the 12 and 10.5 limits; the ground is mid brown (128,96,62 to 120,84,56). Because of that the
-  minimap colour cannot be truly blue either (it must stay within 40 of the texture mean and 50 from water); it
-  is a cool grey (114,100,108). Rule changes: "ore is warm" on the minimap became "ore is a cool grey" (blue
-  level with the red, within 8; green under both; spread 30 at most and over the rock's); the bridge rule is now
-  "its spread is over the ore's and the rock's". The dev-switch photo ore tiles stay graded onto the old
-  minimap colours (literals in `terrain_photo.rs`); they come from an external source and are not part of this look.
+* **Ore ground (WP11.11j4a).** Brown earth with pieces of blue-grey rock in it; not orange blobs (they read as
+  lava) and nothing that glitters. `Flecks { color, period, share_percent, ramp, size, size_power, cluster,
+  cluster_period, relief, shadow }` in `terrain_look.ron`: the tile has `period` x `period` places for a stone,
+  each with its own spot, size, six-sided outline and turn. Which stones show is decided by the **exact share**
+  (a quantile over the tile, `stone_cover`): a fill level draws `flecks_percent` of `share_percent`, so the
+  four levels (0, 33, 66, 100 percent of 12) are 0, 4, 8 and 12 percent rock (`ore_levels_differ_by_fleck_share`).
+  A stone has a lit side (up and left, where the sun stands) and a dark side (`relief`) and darkens the earth at its
+  foot (`shadow`): `the_rock_has_a_dark_side_and_nothing_sparkles`, `the_rock_is_lit_from_the_upper_left`.
+  * **The colour of the rock** is written once, the `color` of the ore look's `Flecks`; code takes it from
+    `TerrainLooks::stone_color` (a harvester's load and the crystals are to use it).
+  * **The earth keeps one hue** at every level ((128, 96, 62) times a factor) and gets a little *lighter* with the
+    fill: the dark rock lowers the mean of the ground, and the Meridian infantry (drab brown) needs that mean to
+    stay as light as the empty level's (`terrain_readability`, limits 12 and 10.5). A darker earth was tried:
+    at (120, 90, 58) with rock of (80, 86, 98) ten of those tests failed. Every level is within dE 8 of the cracked
+    earth round the field and the empty one within 6 (`empty_ore_is_close_to_cracked_earth`); the ore band of
+    `terrain_weights.ron` reaches 255 (it was 180), so the field ends in earth, not at an edge.
+  * **No grid.** Every ore cell takes the same 4 m tile. `resource.repeat` in `terrain_look.ron` hides that: a
+    noise with a lattice point every `patch_cell_m` metres picks one of a few offsets of the tile, with a short
+    blend between two, and a slower noise makes the ground up to `vary_amount` lighter or darker. The shader does
+    this for the layers in `ground_repeat_mask` only (the ore layer and its levels); every other ground takes the
+    path it had, bit for bit (`the_repeat_break_leaves_every_other_ground_alone`, `the_ore_tile_does_not_repeat`).
+    Cost on an ore pixel: one more texture sample and two value noises.
+  * **No shimmer**: the rock is in the texture, whose mip chain averages it with distance
+    (`the_rock_does_not_shimmer_when_zoomed_out`, quarter-pixel shifts at zoom 0.3, 0.6 and 1.0).
+  * **On the minimap** ore goes from earth tan (130, 98, 64) to a grey (112, 100, 106). It is not blue and red leads
+    by 6: it must stay within 40 of the texture's mean, which is brown. Rule changes: "ore is warm" on the minimap
+    became "full ore is a grey" (blue within 8 of red, green under both; spread 30 at most and over the rock's); the
+    bridge rule is "its spread is over the ore's and the rock's".
+  * The photo ore tiles of the dev switch stay graded onto the old minimap colours (literals in `terrain_photo.rs`);
+    they come from an external source and are not part of this look.
 * **Photo tiles for every land type and the ore levels** (WP11.10a, still behind `--terrain-photo`; numbers in
   `docs/pipeline/terrain.md`). `terrain_photo.ron` now has eight tiles: grass, road, rock, bridge (the bridge is
   an ordinary layer of the ground array, not a model) and four for ore, one per fill level

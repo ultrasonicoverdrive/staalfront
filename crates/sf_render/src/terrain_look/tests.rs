@@ -118,9 +118,8 @@ fn the_looks_say_what_the_types_are() {
     // WP11.6e: the muted look. Grass is dark olive (green leads, red close behind, blue far
     // behind), water a dark grey-teal (it can no longer be "blue" the way the bright water was:
     // that rule was `b > r + 40`; the teal that keeps Veyran grey-blue readable on it has
-    // `b > r + 25` and a green as strong as its blue), the bridge a dark red-brown timber. Ore (WP11.11j4a)
-    // is terracotta earth with blue-grey glints: warm underneath (its ground is red over blue), a cooler grey as a whole
-    // on the minimap.
+    // `b > r + 25` and a green as strong as its blue), ore warm (brown earth with blue-grey rock in it,
+    // WP11.11j4a), the bridge a dark red-brown timber.
     assert!(
         grass[1] >= grass[0] && grass[1] > grass[2] + 40.0,
         "grass is olive green"
@@ -130,8 +129,8 @@ fn the_looks_say_what_the_types_are() {
         "water is a blue-green: {water:?}"
     );
     assert!(
-        (5.0..=60.0).contains(&(ore[0] - ore[2])) && ore[0] > ore[1] && ore[2] > grass[2] + 30.0,
-        "ore is terracotta earth with blue-grey glints: red over green and over blue, far more blue than the grass: {ore:?}"
+        ore[0] > ore[2] + 30.0 && ore[0] > ore[1] && ore[1] > ore[2],
+        "ore is brown earth: {ore:?}"
     );
     assert!(bridge[0] > bridge[2] + 20.0, "a bridge is wood");
     let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -429,19 +428,17 @@ fn the_minimap_colours_say_what_the_types_are() {
         spread(rock) <= 20 && (90..=170).contains(&rock[1]),
         "rock is mid grey: {rock:?}"
     );
-    // WP11.11j4a, a rule change: "ore is warm" (`ore[0] > ore[2] + 60`) became "ore is a cool grey" (the standing
-    // choice of the owner: ore is blue-grey, the glints). The minimap colour may lie 40 from the mean of the ground
-    // texture (`the_minimap_colour_stays_near_the_look`) and the ground is terracotta (the unit limits of
-    // `terrain_readability` leave no darker, greyer ground), so the minimap is the cool end of what the limits
-    // allow: blue level with the red (under it by at most 8), green under both, the channels at most 30 apart
-    // (a grey with a tint, not a colour of its own) and more than the rock's.
+    // WP11.11j4a, a rule change: "ore is warm" (`ore[0] > ore[2] + 60`) became "ore is grey": ore is a blue-grey rock, and
+    // the minimap shows the rock, not the earth. It is not blue, and red still leads by a little: the colour may lie
+    // 40 from the mean of the ground's texture (`the_minimap_colour_stays_near_the_look`), which is brown. So: the blue
+    // within 8 of the red (6 as shipped), the green under both, a spread of at most 30 and over the rock's.
     assert!(
         ore[2] + 8 >= ore[0]
             && ore[0] > ore[1]
             && ore[2] > ore[1]
             && spread(ore) <= 30
             && spread(ore) > spread(rock),
-        "ore is a cool grey: {ore:?}"
+        "full ore is a grey, no brown: {ore:?}"
     );
     assert!(sum(ore) < sum(road), "ore is darker than the road: {ore:?}");
     assert!(
@@ -472,9 +469,9 @@ fn the_shipped_terrain_colours_are_pinned() {
         ("rock", [146, 142, 136], 0.30, None, false, false),
         (
             "ore",
-            [120, 76, 52],
-            0.07,
-            Some([114, 98, 106]),
+            [137, 103, 66],
+            0.14,
+            Some([112, 100, 106]),
             false,
             false,
         ),
@@ -499,14 +496,16 @@ fn the_shipped_terrain_colours_are_pinned() {
     assert_eq!(
         looks.get("ore").unwrap().pattern,
         Pattern::Flecks {
-            color: [138, 144, 164],
-            bright: [200, 210, 228],
-            bright_percent: 10.0,
-            period: 88,
-            share_percent: 20.0,
-            ramp: 0.08,
-            cluster: 0.5,
-            cluster_period: 12,
+            color: [88, 95, 110],
+            period: 12,
+            share_percent: 12.0,
+            ramp: 0.10,
+            size: 1.6,
+            size_power: 2.5,
+            cluster: 0.8,
+            cluster_period: 3,
+            relief: 0.60,
+            shadow: 0.30,
         }
     );
     assert_eq!(

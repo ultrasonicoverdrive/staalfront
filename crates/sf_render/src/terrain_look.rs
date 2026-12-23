@@ -46,27 +46,34 @@ pub enum Pattern {
     Ripples,
     /// `count` planks across the 4 m tile with dark gaps (a deck).
     Planks { count: u32 },
-    /// Small glints on a darker ground (ore, WP11.11j4a). The glints are the top `share_percent` of a
-    /// tileable value noise of `period` lattice points across the 4 m tile (96 on a 128 px tile: a glint
-    /// is two or three texels), blended in over a noise band of `ramp`. The share is exact: the threshold
-    /// is the matching quantile of the tile's own noise, so a fill level of 50 percent draws half the
-    /// glints of 100. Far away the texture's mip chain averages them, which is what keeps them from
-    /// shimmering: the density is left as a slightly lighter ground.
+    /// Pieces of broken rock lying in earth (ore, WP11.11j4a). The tile has `period` by `period` places for a
+    /// stone, each with its own spot, size, shape and turn; the stones cover the asked share of the tile
+    /// exactly (the size at which a stone starts to show is the matching quantile over the tile), so a fill
+    /// level of 50 percent draws half the stone of 100: the small ones go, the big ones shrink. A stone has a
+    /// side towards the light (up and left on the map, where the sun of every light preset stands) and a dark
+    /// side, and darkens the earth beside it. Far away the mip chain averages them, so they do not shimmer.
     Flecks {
-        /// The stone of a glint (a dim blue-grey).
+        /// The colour of the rock. The one place it is written: what else shows this ore (a load, a crystal)
+        /// takes it from here ([`TerrainLooks::stone_color`]).
         color: [u8; 3],
-        /// The few bright points inside the stone.
-        bright: [u8; 3],
-        /// Percent of the glint area that is bright (the highest noise values of the glints).
-        bright_percent: f32,
+        /// Places for a stone across the 4 m tile (12: one in 33 cm).
         period: u32,
+        /// Percent of the tile that is stone at the full level.
         share_percent: f32,
+        /// Width of a stone's soft edge, in the unit of `size`.
         ramp: f32,
-        /// How much the glints gather in the patches of `cluster_period` lattice points across the
-        /// tile (0: evenly spread, 1 and over: in clear patches of stone with bare earth between).
+        /// The largest stone, in places, and how rare big ones are (the power of an even draw: 1 = every
+        /// size as often, 3 = mostly pebbles).
+        size: f32,
+        size_power: f32,
+        /// How much the stones gather in patches of `cluster_period` lattice points across the tile
+        /// (0: evenly spread).
         cluster: f32,
-        /// Lattice points of the patch noise across the 4 m tile (6: patches of about 0.7 m).
         cluster_period: u32,
+        /// How much lighter the lit side and darker the far side of a stone is (0: flat).
+        relief: f32,
+        /// How much a stone darkens the earth on its far side.
+        shadow: f32,
     },
 }
 
@@ -132,6 +139,20 @@ pub struct ResourceLooks {
     pub terrain: String,
     /// From empty to full.
     pub levels: Vec<ResourceLevel>,
+    /// How the repeat of the 4 m tile is hidden on this type's layers, and on no others.
+    pub repeat: GroundRepeat,
+}
+
+/// The repeat break of a generated ground (WP11.11j4a): patches of the ground take the tile at another offset,
+/// and a slow noise makes them a little lighter and darker.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroundRepeat {
+    /// Lattice spacing of the noise that picks the offset, in metres.
+    pub patch_cell_m: f32,
+    /// Lattice spacing of the slow light and dark, in metres, and its strength (`0..=0.3`).
+    pub vary_cell_m: f32,
+    pub vary_amount: f32,
 }
 
 impl ResourceLooks {
@@ -341,20 +362,26 @@ impl TerrainLooks {
                 period,
                 share_percent,
                 ramp,
+                size,
+                size_power,
                 cluster,
                 cluster_period,
-                bright_percent,
+                relief,
+                shadow,
                 ..
             } = l.pattern
-                && !((4..=128).contains(&period)
+                && !((4..=32).contains(&period)
                     && (0.0..=50.0).contains(&share_percent)
                     && (0.005..=0.5).contains(&ramp)
+                    && (0.5..=2.0).contains(&size)
+                    && (0.5..=4.0).contains(&size_power)
                     && (0.0..=2.0).contains(&cluster)
-                    && (2..=32).contains(&cluster_period)
-                    && (0.0..=100.0).contains(&bright_percent))
+                    && (2..=period).contains(&cluster_period)
+                    && (0.0..=0.8).contains(&relief)
+                    && (0.0..=0.8).contains(&shadow))
             {
                 return Err(LookError(format!(
-                    "{}: flecks need period 4..=128 (the texture is 128 texels), share_percent 0..=50, ramp 0.005..=0.5, cluster 0..=2, cluster_period 2..=32, bright_percent 0..=100",
+                    "{}: flecks need period 4..=32 (a place of at least 4 of the 128 texels), share_percent 0..=50, ramp 0.005..=0.5, size 0.5..=2, size_power 0.5..=4, cluster 0..=2, cluster_period 2..=period, relief 0..=0.8, shadow 0..=0.8",
                     l.terrain
                 )));
             }
@@ -363,6 +390,16 @@ impl TerrainLooks {
             }
         }
         if let Some(r) = &file.resource {
+            let p = r.repeat;
+            if !((1.0..=64.0).contains(&p.patch_cell_m)
+                && (1.0..=64.0).contains(&p.vary_cell_m)
+                && (0.0..=0.3).contains(&p.vary_amount))
+            {
+                return Err(LookError(format!(
+                    "{}: repeat needs patch_cell_m and vary_cell_m 1..=64 and vary_amount 0..=0.3",
+                    r.terrain
+                )));
+            }
             let ls = &r.levels;
             let ok = (1..=8).contains(&ls.len())
                 && ls[0].up_to_percent == 0
@@ -407,6 +444,15 @@ impl TerrainLooks {
     /// The fill levels of the resource terrain type, if the file has them.
     pub fn resource(&self) -> Option<&ResourceLooks> {
         self.resource.as_ref()
+    }
+
+    /// The colour of the rock in the resource's ground (its `Flecks` colour), sRGB: the one source for
+    /// everything else that shows the same ore.
+    pub fn stone_color(&self) -> Option<[u8; 3]> {
+        match self.get(&self.resource.as_ref()?.terrain)?.pattern {
+            Pattern::Flecks { color, .. } => Some(color),
+            _ => None,
+        }
     }
 
     /// The terrain splat settings, if the file has them.
@@ -496,6 +542,21 @@ impl TerrainLooks {
     }
 }
 
+/// The stones of a `Flecks` tile at one texel.
+#[derive(Clone, Copy, Debug)]
+struct StoneTexel {
+    /// How much of the texel is stone, `0..=1`.
+    cover: f32,
+    /// The side of the stone: 1 faces the light, -1 faces away.
+    light: f32,
+    /// How deep the texel's earth lies in the shade of a stone, `0..=1`.
+    shade: f32,
+}
+
+/// The rise of a stone over four texels at which its side counts as fully lit or fully dark (a normalising
+/// constant of the outline above; the strength of the light and dark is `relief` in the data).
+const STONE_FULL_SLOPE: f32 = 0.35;
+
 impl TerrainLook {
     /// The flat colour of this type on the minimap: `minimap` if the look
     /// names one, otherwise its base `color`. The 3D look is the one source
@@ -528,72 +589,106 @@ impl TerrainLook {
     fn texture_with_flecks(&self, fleck_percent: u32) -> Vec<u8> {
         let seed = name_hash(&self.terrain);
         let n = TEXTURE_SIZE;
-        let threshold = self.fleck_threshold(seed, fleck_percent, 1.0);
-        let bright_threshold = self.fleck_threshold(seed, fleck_percent, self.bright_fraction());
+        let stones = self.stone_cover(seed, fleck_percent);
         let mut out = Vec::with_capacity((n * n * 4) as usize);
         for y in 0..n {
             for x in 0..n {
                 let (u, v) = (x as f32 / n as f32, y as f32 / n as f32);
-                let rgb = self.texel(seed, u, v, threshold, bright_threshold);
-                out.extend_from_slice(&rgb);
+                let stone = stones.as_ref().map(|s| s[(y * n + x) as usize]);
+                out.extend_from_slice(&self.texel(seed, u, v, stone));
                 out.push(255);
             }
         }
         out
     }
 
-    /// The glint noise of a texel (`Flecks` only): its own salt, so the glints do not copy the ground's
-    /// noise, plus `cluster` times the 1 m patches of the ground's coarse noise.
-    fn speck(seed: u32, period: u32, cluster: (f32, u32), u: f32, v: f32) -> f32 {
-        tile_noise(seed ^ 5, u, v, period)
-            + cluster.0 * (tile_noise(seed ^ 7, u, v, cluster.1) - 0.5)
-    }
-
-    /// The part of the glint area that is bright (`Flecks` only, else 0).
-    fn bright_fraction(&self) -> f32 {
-        match self.pattern {
-            Pattern::Flecks { bright_percent, .. } => bright_percent / 100.0,
-            _ => 0.0,
-        }
-    }
-
-    /// The noise value over which a texel is a glint when `fleck_percent` of the look's share is drawn:
-    /// the matching quantile of the whole tile's noise, so the share of glint texels is the asked one
-    /// (infinity for none, and for a pattern without flecks).
-    fn fleck_threshold(&self, seed: u32, fleck_percent: u32, part: f32) -> f32 {
+    /// The stones of the tile (`Flecks` only) when `fleck_percent` of the look's share is drawn, a value per
+    /// texel; `None` when nothing is.
+    fn stone_cover(&self, seed: u32, fleck_percent: u32) -> Option<Vec<StoneTexel>> {
         let Pattern::Flecks {
             period,
             share_percent,
+            ramp,
+            size,
+            size_power,
             cluster,
             cluster_period,
             ..
         } = self.pattern
         else {
-            return f32::INFINITY;
+            return None;
         };
-        let n = TEXTURE_SIZE;
-        let share = share_percent / 100.0 * fleck_percent as f32 / 100.0 * part;
+        let share = share_percent / 100.0 * fleck_percent as f32 / 100.0;
         if share <= 0.0 {
-            return f32::INFINITY;
+            return None;
         }
-        let mut all: Vec<f32> = (0..n * n)
+        // One stone per place: its spot, its half size and the cosine and sine of its turn.
+        let p = period as f32;
+        let draw = |salt: u32, x: u32, y: u32| {
+            (crate::terrain::hash(seed ^ salt, x, y) >> 8) as f32 / 16_777_216.0
+        };
+        let stones: Vec<[f32; 5]> = (0..period * period)
             .map(|i| {
-                let (x, y) = (i % n, i / n);
-                Self::speck(
-                    seed,
-                    period,
-                    (cluster, cluster_period),
-                    x as f32 / n as f32,
-                    y as f32 / n as f32,
-                )
+                let (x, y) = (i % period, i / period);
+                let px = x as f32 + 0.2 + 0.6 * draw(5, x, y);
+                let py = y as f32 + 0.2 + 0.6 * draw(21, x, y);
+                let patch = tile_noise(seed ^ 7, px / p, py / p, cluster_period) - 0.5;
+                let half = size * draw(37, x, y).powf(size_power) + cluster * patch;
+                let turn = std::f32::consts::PI * draw(53, x, y);
+                [px, py, half, turn.cos(), turn.sin()]
             })
             .collect();
-        all.sort_by(f32::total_cmp);
-        let at = (((1.0 - share) * all.len() as f32) as usize).min(all.len() - 1);
-        all[at]
+        // How far inside the nearest stone a texel lies (under 0: outside), in places.
+        let n = TEXTURE_SIZE;
+        let depth: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let x = (i % n) as f32 / n as f32 * p;
+                let y = (i / n) as f32 / n as f32 * p;
+                let (cx, cy) = (x.floor() as i32, y.floor() as i32);
+                let mut best = f32::NEG_INFINITY;
+                for (sx, sy) in (-1..=1).flat_map(|j| (-1..=1).map(move |i| (cx + i, cy + j))) {
+                    let (wx, wy) = (sx.rem_euclid(period as i32), sy.rem_euclid(period as i32));
+                    let s = stones[(wy * period as i32 + wx) as usize];
+                    let (dx, dy) = (x - s[0] - (sx - wx) as f32, y - s[1] - (sy - wy) as f32);
+                    // A stretched six-sided outline, so a stone has flat faces and corners.
+                    let a = ((s[3] * dx + s[4] * dy) * 0.8).abs();
+                    let b = ((s[3] * dy - s[4] * dx) * 1.15).abs();
+                    best = best.max(s[2] - 1.6 * a.max(0.5 * a + 0.87 * b));
+                }
+                best
+            })
+            .collect();
+        let mut sorted = depth.clone();
+        sorted.sort_by(f32::total_cmp);
+        let at = (((1.0 - share) * sorted.len() as f32) as usize).min(sorted.len() - 1);
+        let edge = sorted[at];
+        // Half a stone at the edge itself, whole one `ramp / 2` inside it.
+        let cover = |d: f32| (0.5 + (d - edge) / ramp).clamp(0.0, 1.0);
+        // The light comes from up and left: the slope between the texels two steps to and from it.
+        let mask = n - 1;
+        let step = |x: u32, y: u32, d: u32| {
+            depth[((y.wrapping_add(d) & mask) * n + (x.wrapping_add(d) & mask)) as usize]
+        };
+        Some(
+            (0..n * n)
+                .map(|i| {
+                    let (x, y) = (i % n, i / n);
+                    let to_light = step(x, y, 2_u32.wrapping_neg());
+                    let from_light = step(x, y, 2);
+                    let floor = edge - 0.3;
+                    let slope = (from_light.max(floor) - to_light.max(floor)) / STONE_FULL_SLOPE;
+                    let k = cover(depth[i as usize]);
+                    StoneTexel {
+                        cover: k,
+                        light: slope.clamp(-1.0, 1.0),
+                        shade: cover(to_light) * (1.0 - k),
+                    }
+                })
+                .collect(),
+        )
     }
 
-    fn texel(&self, seed: u32, u: f32, v: f32, threshold: f32, bright_threshold: f32) -> [u8; 3] {
+    fn texel(&self, seed: u32, u: f32, v: f32, stone: Option<StoneTexel>) -> [u8; 3] {
         let coarse = tile_noise(seed, u, v, 4);
         let medium = tile_noise(seed ^ 1, u, v, 16);
         let fine = tile_noise(seed ^ 2, u, v, 64);
@@ -632,23 +727,16 @@ impl TerrainLook {
                 0.5 + 0.5 * (fine - 0.5)
             }
             Pattern::Flecks {
-                color: fleck,
-                bright,
-                period,
-                ramp,
-                cluster,
-                cluster_period,
+                color: rock,
+                relief,
+                shadow,
                 ..
             } => {
-                let speck = Self::speck(seed, *period, (*cluster, *cluster_period), u, v);
-                // Half a glint at the threshold itself, whole one `ramp / 2` above it.
-                let k = (0.5 + (speck - threshold) / *ramp).clamp(0.0, 1.0);
-                let kb = (0.5 + (speck - bright_threshold) / *ramp).clamp(0.0, 1.0);
-                for (ch, f) in color.iter_mut().zip(fleck) {
-                    *ch += (f32::from(*f) - *ch) * k;
-                }
-                for (ch, f) in color.iter_mut().zip(bright) {
-                    *ch += (f32::from(*f) - *ch) * kb;
+                if let Some(s) = stone {
+                    for (ch, r) in color.iter_mut().zip(rock) {
+                        *ch *= 1.0 - shadow * s.shade;
+                        *ch += (f32::from(*r) * (1.0 + relief * s.light) - *ch) * s.cover;
+                    }
                 }
                 base
             }
@@ -682,6 +770,10 @@ pub struct TerrainSurface {
     /// others follow it), the terrain type id whose cells they replace and the style bits of
     /// that type. `None` without a terrain layer or without `resource` in the looks.
     pub resource: Option<ResourceLayers>,
+    /// Bitmask of the layers whose tile repeat the shader hides (the resource type and its levels), and how.
+    /// 0 and `None` without a resource: every layer is then drawn as the plain tile.
+    pub repeat_mask: u32,
+    pub repeat: Option<GroundRepeat>,
 }
 
 /// Where the fill levels of the resource type are in the texture array.
@@ -729,6 +821,8 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
             shore: edge.shore,
             shore_amount: 0.0,
             resource: None,
+            repeat_mask: 0,
+            repeat: None,
         };
     };
     let mut layer_of = [0_u8; 256];
@@ -759,6 +853,13 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
             levels,
         })
     });
+    // Bit i = layer i (the shader's masks hold 32 layers).
+    let repeat_mask = resource.map_or(0, |r| {
+        (u32::from(r.first_layer)..u32::from(r.first_layer) + u32::from(r.levels))
+            .chain([u32::from(layer_of[usize::from(r.type_id)])])
+            .filter(|&l| l < 32)
+            .fold(0, |m, l| m | 1 << l)
+    });
     debug_assert!(
         terrain.ids().iter().all(|&id| types.get(id).is_some()),
         "the terrain layer holds an id that is not in the table of terrain types"
@@ -778,6 +879,8 @@ pub fn terrain_surface(map: &Map, types: &TerrainTypes, looks: &TerrainLooks) ->
         shore: edge.shore,
         shore_amount: edge.shore_amount,
         resource,
+        repeat_mask,
+        repeat: resource.and(looks.resource()).map(|r| r.repeat),
     }
 }
 

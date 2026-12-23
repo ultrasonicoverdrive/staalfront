@@ -87,8 +87,10 @@ struct TerrainParams {
     vary_amount: f32,
     // Step 3: patches (value noise lattice points per metre) of random offsets blended; 0 = off.
     patch_freq: f32,
-    pad2b: f32,
-    pad2c: f32,
+    // The repeat break of the generated ore ground (WP11.11j4a): bit i = layer i takes it, and the lattice
+    // points per metre of its patch noise.
+    ground_repeat_mask: u32,
+    ground_patch_freq: f32,
     // Per terrain layer: the layer of the photo array (-1 = generated look) and 1 / repeat size in metres.
     photo_layer: array<vec4<i32>, 4>,
     photo_inv_tile: array<vec4<f32>, 4>,
@@ -111,8 +113,9 @@ struct TerrainParams {
     splat_far_amount: f32,
     splat_vary_freq: f32,
     splat_vary_amount: f32,
-    splat_pad0: f32,
-    splat_pad1: f32,
+    // The slow light and dark of the ground_repeat_mask layers.
+    ground_vary_freq: f32,
+    ground_vary_amount: f32,
     splat_far_mean: array<vec4<f32>, 5>,
 };
 
@@ -279,6 +282,18 @@ fn sample_layer(
             }
             return c;
         }
+    }
+    if (layer >= 0 && layer < 32 && (params.ground_repeat_mask & (1u << u32(layer))) != 0u) {
+        // Step 3 above on the generated ore tile: the small patches (a few metres, six offsets over the noise) keep
+        // the 4 m tile from ever showing whole beside itself. The blend is short, so few stones are half there.
+        let n = value_noise(p * params.ground_patch_freq) * 6.0;
+        let i = floor(n);
+        let oa = sin(vec2<f32>(3.0, 7.0) * i);
+        let ob = sin(vec2<f32>(3.0, 7.0) * (i + 1.0));
+        let ca = textureSampleGrad(materials, material_sampler, uv + oa, layer, ddx, ddy).rgb;
+        let cb = textureSampleGrad(materials, material_sampler, uv + ob, layer, ddx, ddy).rgb;
+        let v = value_noise(p * params.ground_vary_freq) * 2.0 - 1.0;
+        return mix(ca, cb, smoothstep(0.4, 0.6, fract(n))) * (1.0 + params.ground_vary_amount * v);
     }
     return textureSampleGrad(materials, material_sampler, uv, layer, ddx, ddy).rgb;
 }
