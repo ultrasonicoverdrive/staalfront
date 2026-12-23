@@ -50,21 +50,34 @@ cycle of section 5.
 | 5 | WP11.11j2c `wp/11.11j2c-tuft-atlas` | Sixteen grass shapes in place of eight near-equal ones; tufts in clumps with bare gaps | 14 | **Yes**: grassland no longer reads as rows of equal cards | `notes/buildplan-11.11j2c-and-11.11j1b.md`, plan 1 |
 | 6 | WP1.19 `wp/1.19-gpu-spans` | Named GPU time spans, a 120-frame store, one F1 table of GPU spans and CPU laps | 6 | No: a tool | `notes/buildplan-1.17-1.18-1.19.md`, with the corrections in part 2 of `notes/buildplan-11.11j2-and-1.19-check.md` |
 
-**Order since 23-12-2026,** picture first, ahead of rows 3 to 6. Where
-section 3 or a plan gives another place to one of these, this list counts:
+**Order since 23-12-2026: everything to a 2026 look first** (owner). Engine
+work the look needs may be done without asking; no rain or storm yet. The
+audit with all packages, acceptance and budget is
+`notes/buildplan-11.18-look-2026.md`. Where the table above, section 3 or a
+plan says otherwise, this list counts:
 
-1. The open PRs of section 1.
-2. **HUD that looks like 2026,** WP11.17m:
-   `notes/buildplan-11.17m-hud-2026.md`, ten packages; example pictures in
-   [`hud-2026-before-after.jpg`](notes/hud-2026-before-after.jpg) and
-   [`hud-2026-group.jpg`](notes/hud-2026-group.jpg). The owner has seen them.
-   Packages 1 to 3 (plate, layout, pictures) come first, in one PR.
-3. WP11.13c, soldiers that jog, fire and fall:
-   `notes/buildplan-11.13c-infantry-rig.md`. It goes before 11.13b, so that
-   no role is built twice.
-4. Harvesters that visibly fill with ore; the plan comes with #305.
-5. Ore crystals, WP11.11j4b.
-6. WP11.13b, the nine other roles (the heavy gun team stays as it is): `notes/buildplan-11.13b-infantry-roles.md`.
+1. Orange ore, #305, and the 2026 HUD, `wp/11.17m-1-hud-plate`
+   (`notes/buildplan-11.17m-hud-2026.md`, packages 1 to 3; the later ones as
+   slots allow).
+2. Riflemen, #308: the last fix round is written, not compiled.
+3. **11.18a light, tone curve and grade with 11.18b haze by height,** after
+   #305 is in `main`. It replaces row 4 of the table (k3b).
+4. WP11.13c, riflemen that jog, fire and fall, `wp/11.13c-infantry-rig`:
+   written, not compiled; `notes/sweep-11.13c.md` lists what the next round
+   must fix.
+5. Harvesters that fill with ore, `wp/11.12h-harvester-load`: written, not
+   compiled; after #305.
+6. 11.18c ground dressing (roads, ragged aprons, no flat sheets).
+7. WP11.13b, the nine other soldier roles, `notes/buildplan-11.13b-infantry-roles.md`,
+   then the crew of the heavy gun team as a package of its own. **Every
+   soldier role must move** (owner), so the line "stays as it is" in that plan
+   no longer counts.
+8. 11.14g props on the match maps; 11.18d wind on the loose parts of
+   buildings (owner's wish: flags, tarps, cables, antennas; walls stay stiff).
+9. 11.12s with 11.11q1, then 11.11q2 effects; 11.12n wrecks; 11.11n2 water;
+   11.11r1 local lights; 11.18e sharpness; the menu backdrop.
+10. Ore crystals j4b, row 3 (0.114f part 2) and row 6 (1.19) where a slot is
+    free; 1.19 before the effects. Row 5 (j2c) is put off.
 
 Rows 2 to 5 all touch `terrain_readability.rs` or the terrain and
 haze pins: one after the other.
@@ -173,13 +186,22 @@ exception for packages marked [xhigh].
 | Work | Agent and model |
 |---|---|
 | First build | Opus 5.6, effort low, told to follow `.claude/agents/bouwer-sonnet.md` |
-| Every fix round | Opus 5.6, effort medium, on the same branch, told to follow `.claude/agents/bouwer-sonnet.md` |
-| Review gate | Opus 5.6, effort high, told to follow `.claude/agents/reviewer.md`; reads only, posts the verdict on the PR |
-| Plan, research, sweep before the first review | `onderzoeker` with `model: fable`, effort low |
+| Simple work: texts, pinned numbers, pictures | Sonnet, effort low |
+| Fix round | Opus 5.6 on the same branch: effort low for small points, medium for hard ones |
+| Build plan | `onderzoeker` with `model: fable`, effort low, only for new or hard engine work |
+| Sweep before the first review | The same, only for a large or risky PR; the orchestrator decides |
+| Review gate | Opus 5.6, effort high for engine and look, medium for small work; told to follow `.claude/agents/reviewer.md`; reads only, posts the verdict on the PR |
+| Third agent, no laptop | Only when a builder waits for its result |
 
-**Cycle per package.** Build by the plan. Fable low sweeps the PR. Fix
-round. Review gate on Opus high. Fix round if asked. Merge when CI is green.
-The reviewer's small text points may be closed by the orchestrator.
+**As fast and as cheap as possible** (owner, 23-12-2026). One check instead of
+two; small packages, each with a fresh agent and a short brief; related work in
+one PR, so one CI run and one review. An agent that runs for hours reads its
+own history again at every step: rather stop it and start a fresh one on the
+branch. When the usage limit is near, let builders commit after every step.
+
+**Cycle per package.** Plan if needed, build, sweep if large or risky, review
+gate, fix round if asked, merge when CI is green. The reviewer's small text
+points may be closed by the orchestrator.
 
 **Look check 2026** (owner, 23-12-2026). The review of every PR that changes
 what the player sees also judges whether it looks dated against what is
@@ -245,6 +267,7 @@ Structures: team share band (50,150) permille; factory barrel-vault roofs;
 barracks two plank huts; about 25 texels/m; images 1024 for footprints 2x2
 and smaller, 2048 otherwise, with a VRAM budget. Ore, crystals and
 harvester load warm orange (owner, 23-12-2026; blue-grey was rejected).
+Everything to a 2026 look before new features; all soldier roles move.
 Buildings are hazed. Terrain tiles 512 px with a 4 m repeat.
 
 **Readability with all veils on.** Body dE 12 on the unit's island, 10.5
@@ -307,7 +330,7 @@ particle sort. Reasons: `notes/ideas-bevy.md`, `notes/ideas-fyrox.md`.
 
 | Kind | Files |
 |---|---|
-| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.13c-infantry-rig.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2), `buildplan-11.11k3-haze-rim.md` (k3b) |
+| Build plans with work left | `buildplan-11.13a-infantry-first-cut.md`, `buildplan-11.13b-infantry-roles.md`, `buildplan-11.13c-infantry-rig.md`, `buildplan-11.17m-hud-2026.md`, `buildplan-11.18-look-2026.md`, `sweep-11.13c.md`, `buildplan-1.17-1.18-1.19.md` (1.19), `buildplan-rules-A-H.md`, `buildplan-11.11j2c-and-11.11j1b.md` (plan 1), `buildplan-11.11j4-and-11.11l2.md`, `buildplan-11.17g-i.md` (second part of i), `buildplan-0.114f-ci-job-times.md` (part 2), `buildplan-11.11k3-haze-rim.md` (k3b) |
 | Build plans that are done | `buildplan-0.114-test-speed.md`, `buildplan-0.114e-runner-model-cache.md`, `buildplan-11.11q0-11.11j0.md`, `buildplan-11.11j2-and-1.19-check.md` (its part 2 still counts for 1.19), `buildplan-11.11j2b-tuft-look.md`, `buildplan-4.2b-dead-end-leg.md`, `buildplan-5.7-force-fire-step-back.md` |
 | Research | `ideas-bevy.md`, `ideas-fyrox.md`, `article-engine-check.md`, `proposal-working-methods.md` |
 | Programme plans | `look-v2-plan.md`, `engine-upgrades-plan.md`, `rebuild-and-destruction-plan.md`, `structures-11.12l-plan.md`, `structures-build-sheets.md`, `infantry-11.13-plan.md`, `neutral-objects-plan.md`, `content-11.12r-s-plan.md`, `hud-plan.md`, `menu-plan.md`, `improvement-plan.md`, `test-speed-design.md` |
