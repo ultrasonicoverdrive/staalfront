@@ -89,7 +89,7 @@ pub fn f32_to_f16_bits(v: f32) -> u16 {
     sign | h as u16
 }
 
-/// The uniform of `post.wgsl` (32 bytes, the same field order as the WGSL struct).
+/// The uniform of `post.wgsl` (64 bytes, the same field order as the WGSL struct).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct PostUniform {
@@ -98,11 +98,13 @@ pub struct PostUniform {
     pub grain: f32,
     pub seed: u32,
     pub size: [f32; 2],
-    /// 0 = copy the scene as it is (the neutral look), 1 = graded.
+    /// 0 = copy the scene as it is (the neutral look), 1 = graded, 2 = tone curve and graded (WP11.18a).
     pub mode: u32,
     pub lut_size: f32,
     /// The bloom's strength in the first lane (WP11.11l), 0 in the rest: 0 adds nothing and reads nothing.
     pub bloom: [f32; 4],
+    /// The tone curve of mode 2: the gain of the pre-exposure, the knee, the desaturation, 0. All 0 without one.
+    pub tone: [f32; 4],
 }
 
 impl PostUniform {
@@ -114,9 +116,16 @@ impl PostUniform {
             grain: look.grain,
             seed,
             size: [size.0 as f32, size.1 as f32],
-            mode: u32::from(!look.is_neutral()),
+            mode: match (look.is_neutral(), &look.tone) {
+                (true, _) => 0,
+                (false, None) => 1,
+                (false, Some(_)) => 2,
+            },
             lut_size: LUT_SIZE as f32,
             bloom: [0.0; 4],
+            tone: look
+                .tone
+                .map_or([0.0; 4], |t| [t.pre_exposure.exp2(), t.knee, t.desat, 0.0]),
         }
     }
 }
@@ -569,8 +578,8 @@ mod tests {
     }
 
     #[test]
-    fn the_uniform_is_48_bytes_and_the_neutral_look_copies() {
-        assert_eq!(std::mem::size_of::<PostUniform>(), 48);
+    fn the_uniform_is_64_bytes_and_only_a_look_with_a_tone_curve_draws_mode_2() {
+        assert_eq!(std::mem::size_of::<PostUniform>(), 64);
         let looks = GradeLook::embedded();
         assert_eq!(
             PostUniform::new(looks.preset("neutral").unwrap(), (64, 32), 7).mode,
@@ -582,5 +591,21 @@ mod tests {
         assert_eq!(u.lut_size, 33.0);
         // No bloom unless the renderer says so (WP11.11l).
         assert_eq!(u.bloom, [0.0; 4]);
+        // The looks of before WP11.18a stay in mode 1, whose code has no tone curve.
+        assert_eq!(u.tone, [0.0; 4]);
+        for (name, mode) in [
+            ("neutral", 0),
+            ("bleach", 1),
+            ("overcast", 1),
+            ("dusk", 1),
+            ("clear_day", 2),
+            ("low_dusk", 2),
+            ("grey_day", 2),
+        ] {
+            let u = PostUniform::new(looks.preset(name).unwrap(), (64, 32), 7);
+            assert_eq!(u.mode, mode, "{name}");
+        }
+        let u = PostUniform::new(looks.preset("clear_day").unwrap(), (64, 32), 7);
+        assert_eq!(u.tone, [1.0, 0.76, 0.15, 0.0]);
     }
 }

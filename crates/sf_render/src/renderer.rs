@@ -1218,20 +1218,34 @@ impl Renderer {
                 image.width, image.height, self.size.0, self.size.1
             )));
         }
-        let Target::Offscreen { texture } = &self.target else {
-            return Err(RenderError::Readback(
-                "grade_image needs a headless renderer".into(),
-            ));
-        };
-        let one = crate::grade_gpu::f32_to_f16_bits(1.0);
-        let texels: Vec<u16> = image
+        let light: Vec<[f32; 3]> = image
             .pixels
             .chunks_exact(4)
-            .flat_map(|p| {
-                let lin =
-                    |b: u8| crate::grade_gpu::f32_to_f16_bits(crate::grade::srgb8_to_linear(b));
-                [lin(p[0]), lin(p[1]), lin(p[2]), one]
-            })
+            .map(|p| [p[0], p[1], p[2]].map(crate::grade::srgb8_to_linear))
+            .collect();
+        self.grade_light(&light)
+    }
+
+    /// [`Renderer::grade_image`] on linear light of any brightness (WP11.18a), row by row, one colour per pixel of
+    /// the renderer: what the scene pass could have drawn.
+    pub fn grade_light(&mut self, light: &[[f32; 3]]) -> Result<Rgba8, RenderError> {
+        if light.len() != self.size.0 as usize * self.size.1 as usize {
+            return Err(RenderError::Readback(format!(
+                "grade_light: {} colours for a renderer of {}x{}",
+                light.len(),
+                self.size.0,
+                self.size.1
+            )));
+        }
+        let Target::Offscreen { texture } = &self.target else {
+            return Err(RenderError::Readback(
+                "grade_light needs a headless renderer".into(),
+            ));
+        };
+        let half = crate::grade_gpu::f32_to_f16_bits;
+        let texels: Vec<u16> = light
+            .iter()
+            .flat_map(|c| [half(c[0]), half(c[1]), half(c[2]), half(1.0)])
             .collect();
         self.post.upload(&self.gpu.queue, &texels);
         // A picture is graded as it is: no bloom is added to it (WP11.11l).
