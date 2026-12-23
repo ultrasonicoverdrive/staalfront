@@ -5697,7 +5697,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 
 ### WP11.13a note: the painted rifleman (`wp/11.13a-rifleman-v6`, 23-12-2026)
 
-* **What.** The rifleman of both factions is a painted set v6 model with three levels (1280 or 1282 / 250 / 60 triangles)
+* **What.** The rifleman of both factions is a painted set v6 model with three levels (1312 / 264 / 60 and 1282 / 262 / 60 triangles; 1280 or 1282 / 250 / 60 in the first files)
   and a `muzzle` node, made by `sf_model_gen --set v6 --only infantry` from `assets/design/infantry_v6.ron` (rule:
   `docs/rules/infantry_v6.md`, pictures: `docs/screenshots/wp11.13a`). `sf_sim` is untouched. The rifleman's HUD pictures
   are redrawn from the new model: six files, both factions at three sizes.
@@ -5712,7 +5712,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   shoulder patches (wider, so the two patches read from above). (5) Rifle: the plan says 1.10 m, it is 0.935 m long.
   (6) One data file: the plan has a paint file of its own (`infantry_paint_v6.ron`); shapes, palettes and paint are
   all in `assets/design/infantry_v6.ron`, which takes the rest of the paint from `props_paint_v6.ron`. (7) Level 1:
-  the plan has limbs of six and a helmet of eight corners; inside 250 triangles the limbs have four and the helmet six.
+  the plan has limbs of six and a helmet of eight corners; inside 250 triangles the limbs have four and the helmet six (the budget of level 1 is 320 since the second round after the review, see below; the corners stayed).
 * **Fix round before the review.** (1) Limbs: at level 1 an arm or a leg has four corners, and as a circle of four its
   flats were at 0.71 of the half sizes the data and the test claimed (77 mm for a ring of 50). A ring of four corners
   is now the rectangle of its half sizes and is stretched at a bend; the test measures the lofted mesh. (2) The data
@@ -5762,5 +5762,20 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   pinned lines, none a rifleman; the rifleman alone is at least 16.01 / 17.29 (day), 16.64 / 16.50 (overcast), 17.77 /
   20.08 (dusk), 16.74 / 17.22 (neutral). The files are 261 680 and 257 292 bytes. Every picture of the package is of
   these files; `levels.jpg` and `firing.jpg` are new.
+* **Second fix round after the review.** The review found the shoulders open at level 1: `arm_l` and `arm_r` had caps
+  at level 0 only, and the game culls back faces, so from the game's angle about 4 % of what a man shows at the start
+  zoom was a hole. **Decision: the budget of level 1 goes from 250 to 320 triangles (pair 500 to 640).** Taken by the
+  orchestrator on 23-12-2026 under the owner's standing instruction to follow its own advice; the owner is told the
+  same day. With 250 the ends could not all be closed without dropping something else. (1) A cap has the material of
+  the end ring of the part in the file, at every level; before, it had the material of the ring it closed, which
+  would have made the closed shoulder a team-coloured lid at level 1. For the caps that existed nothing changes.
+  (2) `sf_asset_check::class::budget` and its tests, the help text (whose building and vehicle numbers were stale
+  too), `pins::models` and the docs carry 1500 / 320 / 60 and 3000 / 640 / 120. (3) `far_caps: (true, true)` on both
+  arms, both boots and the bed roll: 1312 / 264 / 60 and 1282 / 262 / 60 triangles. The pack flap stays. (4)
+  `fast::infantry::no_open_end_shows_to_the_game_camera`: nearest triangle per cell with back faces kept, three
+  pitches, eight headings, both figures, three levels; at most 2.5 per mille back-face cells and at most 5 cells a
+  part, the rifle, the two legs and the Veyran skirt named with their own limits.
+  `fast::infantry::a_far_cap_has_the_material_of_the_end_ring`; the triangle counts are pinned. (5) Both files, the
+  six HUD pictures and the pictures of the package are redone.
 * **Gaps.** No skeleton and no clips yet: the figure slides and does not fall. The other infantry roles stay on set v3 and
   look different beside it. The scenario copies of `unit_defs.ron` still name the files they named: 28 the set v4 riflemen, 5 the set v3 ones.

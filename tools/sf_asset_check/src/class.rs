@@ -124,8 +124,10 @@ impl Class {
 /// Triangle budget per LOD (LOD0, LOD1, LOD2). `pair` = two figures in one file.
 pub const fn budget(class: Class, pair: bool) -> [u32; 3] {
     match class {
-        Class::Infantry if pair => [3000, 500, 120],
-        Class::Infantry => [1500, 250, 60],
+        // WP11.13a (orchestrator, 23-12-2026): level 1 from 250 to 320 (500 to 640 for a pair). Level 1 is what the
+        // start zoom shows, and with 250 a figure could not close every end the camera sees into.
+        Class::Infantry if pair => [3000, 640, 120],
+        Class::Infantry => [1500, 320, 60],
         // WP11.6r (Tijmen 15-11-2026, shape refinement): units and buildings got room for bevels
         // and round parts; decor and wrecks keep the old unit budget.
         Class::Vehicle => [4000, 1200, 300],
@@ -369,8 +371,8 @@ mod tests {
 
     #[test]
     fn budgets_per_class() {
-        assert_eq!(budget(Class::Infantry, false), [1500, 250, 60]);
-        assert_eq!(budget(Class::Infantry, true), [3000, 500, 120]);
+        assert_eq!(budget(Class::Infantry, false), [1500, 320, 60]);
+        assert_eq!(budget(Class::Infantry, true), [3000, 640, 120]);
         assert_eq!(budget(Class::Vehicle, false), [4000, 1200, 300]);
         assert_eq!(budget(Class::Decor, false), [1500, 500, 150]);
         assert_eq!(budget(Class::Wreck, false), budget(Class::Decor, false));

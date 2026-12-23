@@ -24,11 +24,23 @@ roles still use set v3.
   `up` square to the plane it bends in. A ring tilted against the next one does the same on a small scale (the
   Meridian brim of the first files: its first ring stood 5 mm forward of the second). The two triangles of a quad are
   wound together, because a quad stretched at a sharp bend is not flat.
-  `fast::infantry::no_triangle_of_any_part_faces_inward` walks every part at all three levels (1 872 triangles) and
+  `fast::infantry::no_triangle_of_any_part_faces_inward` walks every part at all three levels (1 886 triangles) and
   fails when an edge is walked twice in the same direction.
+- **No open end shows.** The game culls back faces, so an end that is not closed is a hole the camera looks through.
+  Every end the camera can see into is closed at every level that draws the part: `far_caps` on the arms (shoulder
+  and hand), the boots (heel and toe) and the bed roll, beside the ones that had them. A cap has the material of the
+  first or last ring of the part in the file, also where a level drops that ring: the shoulder of an arm is cloth at
+  level 1, though the first ring kept there is the team patch
+  (`fast::infantry::a_far_cap_has_the_material_of_the_end_ring`).
+  `fast::infantry::no_open_end_shows_to_the_game_camera` looks at both figures at the three levels from pitches 45,
+  52.6 and 60 degrees over eight headings: per 10 mm cell the nearest triangle, back faces included. Back-face cells
+  are at most 2.5 per mille of the figure, and no part has more than 5 of them. Named exceptions, with their own
+  limits: the muzzle of the rifle and the hip tops of the legs stay open (level 2 is full at 60 triangles and both
+  are all but hidden), and the Veyran neck skirt is a sheet with one skin.
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
-- **Levels.** 1500 / 250 / 60 triangles at most. The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
+- **Levels.** 1500 / 320 / 60 triangles at most (level 1 was 250 until WP11.13a; the figures have 1312 / 264 / 60 and
+  1282 / 262 / 60, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
   closer. Pouches, straps, belt, canteen, magazine, nose and chin strap are level 0 only. Level 2 keeps the body, the
   legs, the helmet, the pack and the rifle; the arms are gone.
 - **Widths.** A pixel at the start zoom is about 50 mm, so no arm or leg is thinner than 100 mm at level 1. That is

@@ -37,7 +37,9 @@ pub struct Ring {
     pub r: (i32, i32),
     /// The last level that keeps this ring (0, 1 or 2).
     pub lod: u8,
-    /// The material from this ring to the next one that is kept (and of the cap when it is the last).
+    /// The material from this ring to the next one that is kept. The first and the last ring of a part in the file
+    /// also give their material to the cap of that end, at every level: a level that drops the end ring closes the
+    /// part on the first ring it keeps, with the material of the end.
     pub mat: String,
 }
 

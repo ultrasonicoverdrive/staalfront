@@ -4,7 +4,7 @@
 //! its rule findings are reported to him (see the PR that added it). It pins
 //! what must hold for the engine and the checker to work with the files at
 //! all: every file is a valid glb the engine loader accepts, has a name and a
-//! budget class, and stays within the triangle budget (raised to 1500/250/60
+//! budget class, and stays within the triangle budget (raised to 1500/320/60
 //! for infantry).
 
 use std::path::PathBuf;
