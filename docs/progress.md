@@ -5816,25 +5816,41 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 
 ### WP11.13c note: the riflemen jog, fire and fall (`wp/11.13c-infantry-rig`, 23-12-2026)
 
-* **State: written, not compiled.** The sources, the data, the tests and the documents of the package are written; no
-  cargo command has run on them, no test has run and the two `.glb` files are still the static ones of WP11.13a, so the tests of this
-  package fail until the generator has run. The poses were judged on drawings of a script outside the repository that does the
-  same maths; the numbers below are of that script. The rule is `docs/rules/infantry_v6.md`.
 * **What.** The two painted riflemen get a skeleton of 17 bones and the clips `idle`, `walk`, `fire` and `die`, made by the
   generator from poses in `assets/design/infantry_clips_v6.ron`. The game plants the walk of every model at the speed of its own file
   (`Roster::model_file_of`, `anim_book::model_strides`), so the default game now animates its riflemen. `sf_sim`, `sim.ron` and
   `unit_defs.ron` are untouched.
-* **Numbers of the script** (level 0). Planted boot: no slide at 2.8 m/s. No limb is stretched. Barrel tip off the muzzle in
-  frames 0 to 2 of the shot: 12, 33 and 41 mm. Lowest point: 28 mm under the ground, a boot in the fall. Box of all poses:
-  2.98 m (Meridian) and 2.97 m (Veyran), 57 px at the start zoom, so level 1. Baked rows: 191.
+* **Built in two phases**: sources, poses and documents first, without a compiler; then a sweep with 13 points, the repairs and the
+  measurements below. The rule is `docs/rules/infantry_v6.md`, the pictures are in `docs/screenshots/wp11.13c`.
+* **Numbers of the files.** 445 136 and 437 344 bytes (263 328 and 257 492 without clips), 1312 / 274 / 60 and 1282 / 272 / 60
+  triangles, 191 baked rows. Planted boot: slides under 1 mm at 2.8 m/s. Barrel tip off the muzzle while the flash shows (0.08 s):
+  39 mm at most. Lowest point: 28 mm under the ground, a boot in the fall. Dead man: 0.54 m high. Largest turn of a bone from one frame
+  to the next: idle 2, walk 21, fire 11, die 29 degrees. Box of all poses 2.98 and 2.97 m, box of the stance 2.27 and 2.26 m. Team
+  share 11.3 / 11.0 / 4.8 % and 10.5 / 11.3 / 4.8 %. Cracked earth 12.85 (limit 12), as before.
+* **The level of detail goes by the stance** (`ModelBounds::rest_diameter`, new): with the box of all poses the lower part of a
+  720p screen and all of a 1080p one drew level 0. Picking, culling and the contact shadow keep the box of all poses. This holds for
+  every skinned model: the MakeHuman trial figure is 2.38 m for the levels instead of 4.32 m.
+* **Ends closed at level 1** (`mid_caps`: jacket, pack, flap, muzzle; 10 triangles a man), because the lying man shows them. Lids on the
+  hips were tried and dropped: they are hidden, but the contrast test counts them (12.34 on cracked earth).
+* **Checks that are new**: weights in the file against the rig, corner by corner; two rings with one corner refused with the part
+  named; a skinned node off the origin refused; finite and calm bones in every clip; open ends in every clip; the flash through its
+  whole 0.08 s; the level at the bottom edge of the screen at 720p and 1080p.
+* **Cost** (release, laptop almost quiet: 5 to 39 % load before a run). `anim_bench`, 200 units, five rounds, processor, painted rifleman
+  against the rigid one of set v3: `build_frame` 34.7 against 28.5 us, upload 46.4 against 22.6 us a frame, tick 8.2 against 3.9 us: **about
+  0.03 ms a frame**. The bench first showed 3.3 ms a frame: it counted the loading of all models of set v6 (3.9 s on the software
+  adapter, once) as frame time; that is now outside the clock. `sf_game --sandbox --bench --crowd --fight` (1080p, GTX 1650, 15 s, three
+  runs each in turn, the static files of `main` against these): mean frame 5.54 -> 5.62 ms, p99 9.67 -> 9.46 ms, graphics card
+  3.33 -> 3.36 ms; the runs differ as much among themselves.
 * **Where the plan and the code differ** (plan: `docs/handover/2026-12-18/notes/buildplan-11.13c-infantry-rig.md`).
   (1) The plan needs no change of the engine; `BakedAnimation::pose_bounds` is changed: it carries the box of a bone's vertices
   as a box, not as a sphere round it. With the sphere the standing man alone is 2.80 m and this fall 3.42 m.
-  Every skinned model gets a smaller box: the size of the MakeHuman rifleman in `rifleman_screenshot` (4.32 m) and its levels have to
-  be measured again. (2) The limit of the box is 3.10 m, where the start zoom draws level 1 at once, not 2.70 m,
+  Every skinned model gets a smaller box: the MakeHuman rifleman in `rifleman_screenshot` was measured again. (2) The limit of the box is 3.10 m, where the start zoom draws level 1 at once, not 2.70 m,
   where it also does so coming from level 0: a man seen first close up keeps level 0 until 51 px, a little further out than the start zoom.
   (3) The chest turns about the waist, not at the chest joint. (4) `idle` is 4 s, not 2: a look to both sides in 2 s is
   nervous. (5) The planted boot rolls off over its tip; the plan has the ankle at one height. (6) A part has one field `bones` instead of
   `bone` or `chain`, and no weights of its own per ring.
 * **Gaps.** One fall for every direction (the engine has one `die`). No blend between two clips, the muzzle does not move with
-  the rifle, the other infantry roles stand still on set v3.
+  the rifle, the other infantry roles stand still on set v3. **A man who dies in a frame that covers more than one tick (a stall over 50 ms,
+  a fast replay) is gone without a fall**: `SimSnapshot::deaths` holds the last tick only (follow-up 31 solved this for the effects,
+  not for the animations of WP11.7e-2); the repair is a queue like `drain_fx`, a package of its own. The kick of a shot is small at the start zoom.
+@@TIME@@

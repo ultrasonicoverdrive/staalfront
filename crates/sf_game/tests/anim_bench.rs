@@ -18,7 +18,7 @@
 //!
 //! Per tick: the hand-over of the motions. Per frame: `on_fire`, `Instancer::build_frame` (the clip
 //! and time of every instance included) and `Renderer::upload_units` (the animation buffer
-//! included), then the draw counts. The scenes alternate in five rounds; the table prints the mean
+//! included, the models of the pack uploaded before), then the draw counts. The scenes alternate in five rounds; the table prints the mean
 //! and the min..max of the rounds per row.
 
 use std::path::PathBuf;
@@ -175,6 +175,15 @@ fn run(scene: Scene) -> Times {
             })
             .collect()
     };
+    // The first upload also sends every model of the pack to the graphics card (seconds for the whole set v6 on a
+    // software adapter). That is loading, once a game, and no part of a frame.
+    let began = Instant::now();
+    r.upload_units(&inst);
+    println!(
+        "{}: models loaded in {:.0} ms",
+        scene.label(),
+        began.elapsed().as_secs_f64() * 1e3
+    );
     let mut t = Times::default();
     for tick in 1..=TICKS {
         let list = motions(shape, tick);

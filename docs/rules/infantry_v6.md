@@ -47,14 +47,19 @@ role its skeleton moves the role in this list.
   (`fast::infantry::a_far_cap_has_the_material_of_the_end_ring`).
   `fast::infantry::no_open_end_shows_to_the_game_camera` looks at both figures at the three levels from pitches 45,
   52.6 and 60 degrees over eight headings: per 10 mm cell the nearest triangle, back faces included. Back-face cells
-  are at most 2 per mille of the figure (measured: 1.59 at the worst, a Veyran man at level 1 from 45 degrees; 43 before
-  the ends were closed), and no part has more than 5 of them. Named exceptions, with their own
-  limits: the muzzle of the rifle and the hip tops of the legs stay open (level 2 is full at 60 triangles and both
-  are all but hidden), and the Veyran neck skirt is a sheet with one skin.
+  are at most 2 per mille of the figure (measured: 0.93 at the worst, a Veyran man at level 1 from 45 degrees; 43 before
+  the ends were closed), and no part has more than 5 of them. Named exceptions, each for one level with its own
+  limit (`OPEN_BY_NAME`): the hip tops of the legs at level 1, the muzzle of the rifle at level 2 (full at 60 triangles),
+  and the Veyran neck skirt, a sheet with one skin. Do not close the hip tops: the lids are hidden, but
+  `terrain_readability` does not know what hides what and counts them as body (12.34 instead of 12.85 on cracked earth).
+- **A moving man shows more ends.** The lying man turns the foot of his jacket and pack to the camera, so `mid_caps` closes
+  the ends of a part at level 1 only (jacket, pack, flap, and the muzzle). `fast::infantry_rig::no_open_end_shows_in_any_clip`
+  looks at every third frame of every clip (every fifteenth of `idle`): at most 1 / 2 / 3 per mille at levels 0 / 1 / 2, and in the fall 8 at level 1
+  (measured 6.5, the Veyran skirt from inside) and 70 at level 2 (measured 63: there is no triangle left for a lid).
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
-- **Levels.** 1500 / 320 / 60 triangles at most (level 1 was 250 until WP11.13a; the figures have 1312 / 264 / 60 and
-  1282 / 262 / 60, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
+- **Levels.** 1500 / 320 / 60 triangles at most (level 1 was 250 until WP11.13a; the figures have 1312 / 274 / 60 and
+  1282 / 272 / 60, pinned in `fast::infantry::every_level_is_inside_the_infantry_budget`). The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
   closer. Pouches, straps, belt, canteen, magazine, nose and chin strap are level 0 only. Level 2 keeps the body, the
   legs, the helmet, the pack and the rifle; the arms are gone.
 - **Widths.** A pixel at the start zoom is about 50 mm, so no arm or leg is thinner than 100 mm at level 1. That is
@@ -81,7 +86,7 @@ role its skeleton moves the role in this list.
   11.0 % for Meridian and 10.5 / 11.3 % for Veyran at levels 0 / 1, 4.8 % for both at level 2. From straight above at
   level 2 the checker allows 40 %; the Meridian figure is close under it, so the top of the pack is 76 mm deep, not 80.
 - **Image.** One image of 256 x 256 per figure (the plan's size; 512 looked the same in the game at the start zoom and
-  at zoom 0.05). The files are 263 328 and 257 492 bytes.
+  at zoom 0.05). The files are 445 136 and 437 344 bytes; the clips and weights are about 180 KB of that.
 - **Readability.** The Veyran cloth is as light as it may be: four levels lighter and the figure is under 12 on water
   in the day's structure shadow. The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
   earth (limit 12, now 12.85 at the worst), a greener one to the hazed grass. On the empty ore field (the same earth
@@ -98,14 +103,20 @@ role its skeleton moves the role in this list.
 - **Weights.** A part names its `bones`. With one it is rigid (helmets, pack, pouches, boots, rifle). A chain (the arms, the
   legs, the jacket and the straps over hips and chest) bends: each ring looks where its centre stands along the bones and goes with the
   bone of that stretch; within `blend_mm` (60) of a joint it is shared with the neighbour, half and half at the joint. All corners of a
-  ring share its weights, so a corner has at most two bones and a ring never tears.
+  ring share its weights, so a corner has at most two bones and a ring never tears. Two rings of a part may not share a
+  corner position: the writer finds the weights of a corner by its place, and the file is refused with the part and the level
+  named (`fast::infantry_rig::a_corner_that_cannot_be_told_is_refused`). The weights in the written files are compared
+  corner by corner with the rig (`fast::infantry_rig::every_vertex_of_the_files_hangs_on_what_the_rig_says`). A mesh node
+  of a skinned file stands at the origin, since a reader ignores that node; the writer refuses another place.
 - **Clips are poses, not angles.** A pose says how far hips, feet and rifle are from the stance and how far chest and head
   are turned; the generator bends the legs to the feet and the arms to the rifle (two bones, the law of cosines). So a
   planted boot stays planted and the hands stay on the rifle whatever the rest does. All poses are this project's own, written as
   numbers; no motion data or clip of anybody else is used. Only `+ - * /` and `sqrt`, no `sin` or `cos`, so the files are
   the same bytes on every platform. A key is written for each of the 30 frames a second the engine bakes.
 - **The four clips.** `idle`, 4 s, loops: the weight goes from leg to leg and he looks and points left and right. `walk`,
-  0.6 s, loops: a jog of two steps. `fire`, 0.4 s, once: the push of the shot, then the barrel climbs, and back to the stance.
+  0.6 s, loops: a jog of two steps. `fire`, 0.4 s, once: still
+  while the flash shows, then the kick (the barrel climbs 0.3 m, chest and hips rock back) and back to the stance. The rifle fires
+  once a second, so the clip always ends before the next shot. The kick is clear at zoom 0.12 and 1 to 3 pixels at 0.30.
   `die`, 1.2 s, once and held: thrown back, the knees give, down onto his face, the rifle beside him. There is one fall, whatever the shot
   came from: the engine has one `die` per model and picks no other.
 - **No skating.** A boot is on the ground 450 thousandths of the cycle and goes 756 mm back under him: 2.8 m/s, the speed of the
@@ -115,14 +126,20 @@ role its skeleton moves the role in this list.
   the tip of a planted boot slide less than 1 mm. Change the speed of the rifleman and that test tells you to change
   the other two.
 - **The flash.** An anchor does not move with a bone yet, so the flash is drawn at the `muzzle` of the stance. For the 0.08 s
-  it shows (frames 0 to 2) the barrel tip stays within 50 mm of it, a pixel at the start zoom; the recoil comes after.
-- **The box.** Picking, the contact shadow and the level of detail use one box that holds every pose of every clip. Its
-  diameter must stay under 3.10 m, else the start zoom draws every soldier at level 0. That is why the dead man lies over his own
-  origin with his legs drawn up (`fast::infantry_rig::the_union_box_keeps_level_one_at_the_start_zoom`). Standing men get the same wide
-  click box.
+  it shows (frames 0 to 2.4) the barrel tip stays within 50 mm of it (39 at the most), a pixel at the start zoom; the recoil comes
+  after.
+- **Two boxes.** Picking, culling and the contact shadow use the box that holds every pose of every clip (2.98 and 2.97 m), so a
+  standing man has a wide click box and a wide soft shadow under him. The level of detail goes by the stance alone
+  (`ModelBounds::rest_diameter`, 2.27 and 2.26 m): with the box of all poses the lower part of the screen drew every soldier at
+  level 0 because he would lie down one day. At the start zoom he is at level 1 from the middle to the bottom edge of a 1280 x 720
+  window; on 1920 x 1080 he is at level 0 from the middle down, as he was without clips
+  (`anim_trial_look::the_level_of_detail_goes_by_the_stance_to_the_bottom_edge`). The dead man still lies over his own origin with
+  his legs drawn up, so the box stays near him
+  (`fast::infantry_rig::the_box_of_all_poses_stays_near_the_man_and_the_level_goes_by_the_stance`).
 - **A bad clip file is refused with the field named** (`fast::infantry_rig::a_bad_clip_file_is_refused_with_the_field_named`): a
   length that is no multiple of 100 ms or over 10 s, fewer than two keys, a clip that does not start at 0 or end at its
   length, keys out of order, a loop that ends on another pose than it starts with, a place over 2 m, a turn over 20 000, a
   share outside 0 to 1000, a number of the jog outside its range, and a field that is missing or unknown.
-- **Not there yet.** The other roles, a kneeling or prone man, a blend between two clips, a barrel that follows the target up and
+- **Not there yet.** A fall for a man who dies in a frame that covers more than one tick (a stall over 50 ms, a fast
+  replay): `SimSnapshot::deaths` holds the last tick only, so he is gone at once. The other roles, a kneeling or prone man, a blend between two clips, a barrel that follows the target up and
   down, an anchor that moves with its bone.
