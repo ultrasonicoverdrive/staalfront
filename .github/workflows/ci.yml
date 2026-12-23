@@ -107,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest"]') }}
-        group: [rest, render, model-gen-structures, model-gen, smoke-bench, smoke-fight, game-lib-runner, game-lib-rest, game-gpu, game-tests, save-economy, save-game, headless-rest]
+        group: [rest, render, model-gen-structures, model-gen, smoke-bench, smoke-fight, game-lib-runner, game-lib-rest, game-gpu-a, game-gpu-b, game-gpu, game-tests, save-economy, save-game, headless-rest]
         include:
           - { group: rest, cache: workspace, save: true }
           - { group: render, cache: render, save: true }
@@ -117,6 +117,8 @@ jobs:
           - { group: smoke-fight, cache: workspace, save: false }
           - { group: game-lib-runner, cache: game, save: false }
           - { group: game-lib-rest, cache: game, save: false }
+          - { group: game-gpu-a, cache: game, save: false }
+          - { group: game-gpu-b, cache: game, save: false }
           - { group: game-gpu, cache: game, save: false }
           - { group: game-tests, cache: game, save: true }
           - { group: save-economy, cache: headless-rest, save: false }
@@ -130,6 +132,19 @@ jobs:
       - name: Software Vulkan driver (Mesa lavapipe) for the screenshot tests; ALSA headers for sf_audio (kira/cpal); Xvfb and the X11 keyboard library for the demo smoke test
         if: runner.os == 'Linux'
         run: scripts/ci-apt-install.sh mesa-vulkan-drivers libasound2-dev xvfb libxkbcommon-x11-0
+      # WP0.114f-2: the processor and the graphics adapters of the runner, once per job, on both systems
+      # (the Windows `game-gpu` group took 436 s at #300 and 1325 s later, and nobody could say why).
+      # The adapter wgpu picks is printed by the screenshot tests (`--nocapture`, `adapter: ...`).
+      - name: Runner hardware (processor, graphics adapters)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            lscpu | grep -E 'Model name|^CPU\(s\)|MHz' || true
+            ls /usr/share/vulkan/icd.d 2>/dev/null || true
+            (lspci 2>/dev/null | grep -iE 'vga|3d|display') || echo "no PCI graphics device listed"
+          else
+            powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed; Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion"
+          fi
       - uses: Swatinem/rust-cache@v2
         with:
           # WP0.11: the root Cargo.toml (profiles) is in the key, so a profile change starts a
@@ -170,10 +185,29 @@ jobs:
         shell: bash
         run: |
           cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | bash scripts/ci-min-tests.sh 400
-      # The `gpu` program has a group of its own (half the test time of the old `game-tests`).
-      - name: sf_game gpu test program
+      # The `gpu` program, cut by module in three (WP0.114f-2). On Windows (WARP) it took 1348 s of test time
+      # and 268 s of compile on `main` run 51408067712 (Linux 205 and 139 s); the modules are one device at a
+      # time, so the cut is by module. Seconds on Windows in that run: A = damage_screenshot 188, hud_draw_calls
+      # 160, rifleman_screenshot 102 (450); B = props_screenshot 102, defences_screenshot 84,
+      # faction_models_screenshot 84, selection_screenshot 68, ai_screenshot 60, sidebar_screenshot 47 (444);
+      # `game-gpu` is all the other modules (`--skip` of the same filters, 455), so a new module lands there by
+      # itself. A filter is a substring of `<module>::<test>`; `scripts/check_ci_groups.py` proves from the
+      # `mod` lines of tests/gpu/main.rs that every module runs in exactly one of the three.
+      - name: sf_game gpu test program, part A
+        if: matrix.group == 'game-gpu-a'
+        shell: bash
+        run: |
+          cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture damage_screenshot:: hud_draw_calls:: rifleman_screenshot:: | bash scripts/ci-min-tests.sh 5
+      - name: sf_game gpu test program, part B
+        if: matrix.group == 'game-gpu-b'
+        shell: bash
+        run: |
+          cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture props_screenshot:: defences_screenshot:: faction_models_screenshot:: selection_screenshot:: ai_screenshot:: sidebar_screenshot:: | bash scripts/ci-min-tests.sh 12
+      - name: sf_game gpu test program, all the other modules
         if: matrix.group == 'game-gpu'
-        run: cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture
+        shell: bash
+        run: |
+          cargo test --no-fail-fast -p sf_game --test gpu -- --nocapture --skip damage_screenshot:: --skip hud_draw_calls:: --skip rifleman_screenshot:: --skip props_screenshot:: --skip defences_screenshot:: --skip faction_models_screenshot:: --skip selection_screenshot:: --skip ai_screenshot:: --skip sidebar_screenshot:: | bash scripts/ci-min-tests.sh 20
       # Not `--tests`: that would run the lib tests a second time. Not `--test '*'`: that would run `gpu`
       # a second time. So every other program is named; a new one is refused by check_ci_groups.py
       # until it is added here (or to another group).

@@ -16,6 +16,9 @@ no target count covers, must stand in their job word for word (`REQUIRED`; the r
 WP0.114f, are `REQUIRED_HEADLESS`, which also has to run on both systems). Two groups may share a target only as `-- X` and
 `-- --skip X` with the same X. A command with such a filter must end in `| bash scripts/ci-min-tests.sh N` in a step with
 `shell: bash`: that fails when fewer than N tests passed, so a filter that matches nothing is red and not an empty green job.
+A test program with modules (`tests/<name>/main.rs`, sf_game `gpu`) may be cut by module filters, `-- a:: b::` in one group and
+`-- --skip a:: --skip b::` in the rest: every `mod x;` of its main.rs must then run in exactly one group, and a filter that matches no
+module is an offence (WP0.114f-2). The `os` line of the job `test` is pinned, and `shell: bash {0}` (no pipefail) is not `shell: bash`.
 `--release` commands run a target a second time in another profile and are not counted. Standard library only, so the workflow is read by its layout, not as YAML: a
 `cargo test` argument this script does not know is an offence, never skipped.
 """
@@ -43,6 +46,11 @@ FORBIDDEN = (
     (re.compile(r"^\s*(?:- )?continue-on-error:.*$", re.M), "continue-on-error"),
     (re.compile(r"^\s*exclude:.*$", re.M), "a matrix exclude"),
     (re.compile(r"^    if:.*$", re.M), "a condition on the whole job"),
+)
+# WP0.114f-2: the `os` line of the job `test` (a pull request runs Linux only, `main` both) is pinned.
+OS_LINE = (
+    "        os: ${{ fromJSON(github.event_name == 'pull_request' && '[\"ubuntu-latest\"]' || "
+    "'[\"ubuntu-latest\",\"windows-latest\"]') }}"
 )
 # WP0.114d: packages come in through the script with a time budget, in every job.
 APT_INSTALL_RE = re.compile(r"\bapt(?:-get)?[ \t](?:[^\n;&|]*[ \t])?install\b")
@@ -99,7 +107,7 @@ def steps(job):
         cond = re.search(r"^\s*if: (.*)$", part, re.M)
         groups = GROUP_REF_RE.findall(cond.group(1)) if cond else []
         run = re.search(r"^\s*(?:run: )(\|\n)?(.*)", part, re.M | re.S)
-        shell = re.search(r"^\s*shell: (\S+)", part, re.M)
+        shell = re.search(r"^\s*shell: (.*?)\s*$", part, re.M)
         out.append(
             (groups or None, run.group(2) if run else "", cond.group(1).strip() if cond else "", shell.group(1) if shell else "")
         )
@@ -118,6 +126,36 @@ def loop_args(script, ws, package):
         in_loop = src == f"{loop.group(1)}/tests/{name}.rs"
         if kind == "test" and in_loop and name not in skip.group(1).split("|"):
             out += ["--test", name]
+    return out
+
+
+def modules_of(ws, package, kind, name):
+    """The top-level modules of a test program `tests/<name>/main.rs` (its `mod x;` lines), else None."""
+    if kind != "test":
+        return None
+    src = next((s for k, n, s in ws.targets[package] if k == "test" and n == name), "")
+    text = ws.read(src) if src.endswith("/main.rs") else None
+    mods = re.findall(r"^(?:pub )?mod (\w+);", text or "", re.M)
+    return mods or None
+
+
+def module_offences(where, modules, label):
+    """A test program cut by module filters (`X::`, one per module): every module must be selected by
+    exactly one group. libtest matches a filter as a substring of `<module>::<test>`, as here."""
+    out, count = [], {m: [] for m in modules}
+    for g, (how, tokens) in where:
+        tokens = tokens.split()
+        for t in tokens:
+            if not any(t in m + "::" for m in modules):
+                out.append(f"{label}: the filter {t} in the group {g} matches no module")
+        for m in modules:
+            if any(t in m + "::" for t in tokens) == (how == "only"):
+                count[m].append(g)
+    out += [
+        f"{label} module {m} must run in exactly one group, runs in: {', '.join(gs) or 'none'}"
+        for m, gs in count.items()
+        if len(gs) != 1
+    ]
     return out
 
 
@@ -169,14 +207,22 @@ def covered(ws, command, script):
             chosen.append((w[2:-1], "*"))
         elif w != "--no-fail-fast":
             bad.append(f"unknown argument {w}: {command}")
+    only, skip = [], []
     it = iter(harness)
     for w in it:
         if w == "--nocapture":
             continue
-        if part is not None or (w.startswith("-") and w != "--skip"):
+        if w == "--skip":
+            skip.append(next(it, ""))
+        elif w.startswith("-"):
             bad.append(f"unknown test argument {w}: {command}")
         else:
-            part = ("skip", next(it, "")) if w == "--skip" else ("only", w)
+            only.append(w)
+    if only and skip:
+        bad.append(f"a command may name filters or --skip filters, not both: {command}")
+    elif only or skip:
+        # Several filters are one part, joined by a space (a filter has none); libtest ORs them.
+        part = ("only", " ".join(only)) if only else ("skip", " ".join(skip))
     for p in packages + exclude:
         if p not in ws.packages:
             bad.append(f"no package {p} in the workspace: {command}")
@@ -242,6 +288,8 @@ def check(ws, text):
     groups = [g.strip() for g in m.group(1).split(",")]
     out = [f"{what} is not allowed in the job `test`: {m.group().strip()}" for r, what in FORBIDDEN for m in r.finditer(job)]
     out += yaml_offences(job, "test") + check_headless(ws, text)
+    if OS_LINE not in job.splitlines():
+        out.append(f"the job `test` must have this line, so that a pull request runs Linux only: {OS_LINE.strip()}")
     commands = re.sub(r"^\s*#.*\n", "", text, flags=re.M)
     out += [f"install packages with scripts/ci-apt-install.sh, not: {m.group()}" for m in APT_INSTALL_RE.finditer(commands)]
     runs, used, lines = {}, set(), set()
@@ -277,6 +325,13 @@ def check(ws, text):
         for t in targets_of(ws, p):
             where = runs.get((p,) + t, [])
             parts = sorted(part for _, part in where if part)
+            modules = modules_of(ws, p, t[0], t[1])
+            if modules and parts and all(x.endswith("::") for _, tokens in parts for x in tokens.split()):
+                # WP0.114f-2: a program cut by module (sf_game `gpu`): each module in exactly one group.
+                out += module_offences([w for w in where if w[1]], modules, f"{p} {t[0]} {t[1]}")
+                if len(parts) != len(where):
+                    out.append(f"{p} {t[0]} {t[1]} runs whole in one group and by module in another")
+                continue
             halves = len(where) == 2 == len(parts) and parts[0][0] != parts[1][0] and parts[0][1] == parts[1][1]
             if not (halves or (len(where) == 1 and not parts)):
                 names = ", ".join(g + (f" ({' '.join(part)})" if part else "") for g, part in where)
