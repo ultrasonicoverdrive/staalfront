@@ -11,6 +11,7 @@ The order changed on 23-12-2026: 11.13c (jog, fire, fall) goes first. Everything
 - **Section 11 "Static poses slide when walking" no longer applies.** In its place: check that the tube, the drum and the case do not cut through the body in the jog and the fall.
 - **From the look check of #308, taken along here:** variation between men (three tone steps on cloth and pack, chosen per unit by id; render side only, but it needs one new value per instance in the renderer, not only the painter), folds in the cloth painted into the image, and eyes, brow and shadow under the helmet in the face. All three in the painter and the look data, no extra triangles.
 - **From #308 after its fix rounds:** the image side of the rifleman is 256, so section 2 weighs 256 against 512 for the pair, not 512 against 1024. Read the pins and triangle counts from `main`, not from this plan.
+- **Level 1 budget is 320, not 250** (pair 640), since the last round of #308: shoulders, hands, heels and bed roll are closed there. The table of section 2 counts from 250 and from open ends: add 14 (Meridian) or 12 (Veyran) for the closed ends, and about 56 are free for the kit. Close every new part at the ends the camera sees; a test in `tests/fast/infantry.rs` counts open ends.
 - New total: about 24 h. Split as section 10 says.
 
 ## 0. What this plan leans on from 11.13a (not merged yet)

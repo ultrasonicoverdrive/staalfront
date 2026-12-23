@@ -58,7 +58,7 @@ Not to reuse as code: `rifleman_clips.rs` sits in the engine crate, is tied to t
 | Clips | 32 (`skin.rs:30`) | 4 |
 | Baked rows | 2048 (`skin.rs:33`); checker side 1024 for infantry | 1 + 61 + 19 + 13 + 37 = 131 |
 | Textures per file | 2 (`tools/sf_asset_check/src/class.rs:147-151`) | painted image + baked = 2, no room for a detail image |
-| Triangles | 1500 / 250 / 60 (`class.rs:128`) | unchanged, skinning adds none |
+| Triangles | 1500 / 320 / 60 (`class.rs`; 250 before the last round of #308), the rifleman uses 264 / 262 at level 1 | unchanged, skinning adds none |
 | Levels | 60 and 30 px (`assets/config/models.ron`, pack `set_v6`, `lod_px`) | unchanged |
 | Skinned levels | all three | one skin per file; a rigid level would pop the pose at a switch and slide |
 
@@ -111,7 +111,7 @@ Level 1 is what the player sees at the start zoom; design and judge every clip t
 
 **May move:** the two `PINNED` rows (`tests/fast/infantry.rs:19`); the input hashes of the six rifleman HUD pictures (the pixels should not move: look if they do); game goldens with riflemen in them (idle instead of the frozen stance); the default-game animation test; the skin facts line of the checker report.
 
-**May not move:** anything in `sf_sim`; `unit_defs.ron`, `sim.ron`; `size`, footprint, speed; `skin.rs` constants, the bake format, `scene.wgsl`, `CLIP_NAMES`; the 1500/250/60 budget and `lod_px` 60/30; the readability limits 12 and 10.5; the painted image and the rest geometry of 11.13a; triangle counts per level; set v3, set v5 pins, `dev_anim_v1/` and `rifleman_clips.rs`.
+**May not move:** anything in `sf_sim`; `unit_defs.ron`, `sim.ron`; `size`, footprint, speed; `skin.rs` constants, the bake format, `scene.wgsl`, `CLIP_NAMES`; the 1500/320/60 budget and `lod_px` 60/30; the readability limits 12 and 10.5; the painted image and the rest geometry of 11.13a; triangle counts per level; set v3, set v5 pins, `dev_anim_v1/` and `rifleman_clips.rs`.
 
 **Tests** (CPU, tier fast; the generator runs once per program through the existing `LazyLock`, the engine load and bake once through a second one). One mutation each:
 
