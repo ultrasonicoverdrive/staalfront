@@ -702,6 +702,9 @@ fn the_grass_is_the_dark_olive_of_the_reference() {
 
 /// Nothing neon: no terrain colour has a channel above 235, and none a saturation (HSV) above
 /// 0.75 (the olive reference itself is 0.66).
+///
+/// The ore's stone has a limit of its own, 0.82: the owner wants the ore a warm, dense orange (23-12-2026), and an
+/// orange this dark (no channel above 175) reads as rust and not as neon. A lighter stone has to be paler.
 #[test]
 fn nothing_in_the_terrain_is_neon() {
     let looks = TerrainLooks::embedded();
@@ -726,6 +729,11 @@ fn nothing_in_the_terrain_is_neon() {
         let sat = f64::from(max - min) / f64::from(max);
         assert!(sat <= 0.75, "{name} {c:?} is too saturated ({sat:.2})");
     }
+    let stone = looks.stone_color().expect("the ore has a stone colour");
+    let (max, min) = (*stone.iter().max().unwrap(), *stone.iter().min().unwrap());
+    assert!(max <= 175, "the ore stone {stone:?} is too bright");
+    let sat = f64::from(max - min) / f64::from(max);
+    assert!(sat <= 0.82, "the ore stone {stone:?} is too saturated ({sat:.2})");
 }
 
 /// An sRGB byte colour as a lit top face (level ground) shows it, sRGB 0..1.

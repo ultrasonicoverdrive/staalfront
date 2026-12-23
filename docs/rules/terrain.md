@@ -207,8 +207,12 @@ Since WP7.1 an ore cell is drawn by how much ore it holds (four fill levels of t
     a little ore dust, so there is no edge between field and surroundings: the empty level is within dE 4 of
     `earth_cracked`. The ore band of `terrain_weights.ron` reaches 255 (it was 180). The outline of a field is frayed
     by two noises (`the_edge_of_a_field_is_ragged`).
-  * **No grid**: a noise with a point every `patch_cell_m` picks one of a few offsets of the 4 m tile; where two patches
-    meet the higher stone wins, so no stone is cut in half (`the_ore_tile_does_not_repeat_in_the_field`).
+  * **No grid**: a noise with a point every `patch_cell_m` picks one of a few offsets of the 4 m tile, and every other
+    patch takes the tile turned (its axes swapped), so the heaps do not lie in rows. Where two patches meet the higher
+    stone wins, which keeps most stones whole; a seam can still cut one
+    (`the_ore_tile_does_not_repeat_in_the_field`).
+  * **`--splat off`** gives back the painted ground, but the minimap keeps the new colours of the levels: they are one
+    set of numbers in `terrain_look.ron`, whichever ground is drawn.
   * **Calm from afar**: from the start zoom the tile is sampled up to `1 + far_blur` times coarser.
     Shimmer (standard deviation of a pixel over quarter-pixel shifts of the camera) against the painted ore: 1.77
     against 1.99 at zoom 0.3, 2.44 / 3.06 at 0.45, 2.74 / 4.21 at 0.6, 3.15 / 4.66 at 0.8

@@ -522,6 +522,19 @@ fn ore_offset(k: f32) -> vec2<f32> {
     return sin(vec2<f32>(3.0, 7.0) * k);
 }
 
+// The ore tile for the patch `k`, with its axes swapped when `turned`: the place, both gradients and (in the relief)
+// the two slopes. The gradients are explicit, so the samples may stand in a branch.
+fn ore_albedo(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, k: f32, turned: bool) -> vec4<f32> {
+    let at = select(uv, uv.yx, turned) + ore_offset(k);
+    return textureSampleGrad(splat_albedo, material_sampler, at, 5, select(gx, gx.yx, turned), select(gy, gy.yx, turned));
+}
+
+fn ore_relief(uv: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>, k: f32, turned: bool) -> vec4<f32> {
+    let at = select(uv, uv.yx, turned) + ore_offset(k);
+    let nr = textureSampleGrad(splat_nr, material_sampler, at, 5, select(gx, gx.yx, turned), select(gy, gy.yx, turned));
+    return select(nr, nr.grba, turned);
+}
+
 // The fill from which the ore ground hides the earth under it.
 const ORE_COVERS_ALL: f32 = 1.1;
 
@@ -543,24 +556,25 @@ fn eval_ore(p: vec2<f32>, fill: f32, dpx: vec2<f32>, dpy: vec2<f32>) -> OreEval 
     let coarse = params.splat_inv_tile * (1.0 + params.ore_far.x * far);
     let gx = dpx * coarse;
     let gy = dpy * coarse;
-    // The 4 m tile must not show as a grid: patches of a few metres take it at another offset, and where two
-    // meet the higher stone wins, so no stone is cut in half.
-    let n = value_noise(p * params.ore_patch_freq) * 6.0;
+    // The 4 m tile must not show as a grid: patches of a few metres take it at another offset, and every other patch
+    // takes it turned (its axes swapped), so the heaps of the tile do not all lie the same way. Where two patches meet
+    // the higher stone wins: most stones stay whole there, but a seam can still cut one. Four steps of the noise, not
+    // more: a patch narrower than a stone cuts it on both sides, and the cuts show as arcs.
+    let n = value_noise(p * params.ore_patch_freq) * 4.0;
     let k = floor(n);
-    let ua = uv + ore_offset(k);
-    let ub = uv + ore_offset(k + 1.0);
+    let odd = fract(k * 0.5) > 0.25;
     // The heart of a patch takes one offset, the wide rim where two patches meet both.
     let t = clamp((n - k - 0.1) / 0.8, 0.0, 1.0);
     var c = vec4<f32>(0.0);
     var nr = vec4<f32>(0.0);
     if (t < 1.0) {
-        c = textureSampleGrad(splat_albedo, material_sampler, ua, 5, gx, gy);
-        nr = textureSampleGrad(splat_nr, material_sampler, ua, 5, gx, gy);
+        c = ore_albedo(uv, gx, gy, k, odd);
+        nr = ore_relief(uv, gx, gy, k, odd);
     }
     if (t > 0.0) {
-        let cb = textureSampleGrad(splat_albedo, material_sampler, ub, 5, gx, gy);
-        let nb = textureSampleGrad(splat_nr, material_sampler, ub, 5, gx, gy);
-        let lean = (t * 2.0 - 1.0) * 1.15 + (cb.a - c.a) * 1.5 * clamp(6.0 * t * (1.0 - t), 0.0, 1.0);
+        let cb = ore_albedo(uv, gx, gy, k + 1.0, !odd);
+        let nb = ore_relief(uv, gx, gy, k + 1.0, !odd);
+        let lean = (t * 2.0 - 1.0) + (cb.a - c.a) * 1.5 * 4.0 * t * (1.0 - t);
         let w = select(smoothstep(-0.1, 0.1, lean), 1.0, t >= 1.0);
         c = mix(c, cb, w);
         nr = mix(nr, nb, w);
@@ -750,8 +764,12 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             (1.0 - b.x) * (1.0 - b.y), b.x * (1.0 - b.y), (1.0 - b.x) * b.y, b.x * b.y);
         let inside = k4.x + k4.y + k4.z + k4.w;
         if (inside > 0.0) {
-            let ragged = 0.55 * value_noise(in.world_xz * params.ore_edge.x + vec2<f32>(13.0, 7.0))
-                + 0.45 * value_noise(in.world_xz * params.ore_edge.y + vec2<f32>(31.7, 17.3)) - 0.5;
+            // In the middle of a field the fraying is multiplied by zero, so the noises are not worked out.
+            var ragged = 0.0;
+            if (inside < 1.0) {
+                ragged = 0.55 * value_noise(in.world_xz * params.ore_edge.x + vec2<f32>(13.0, 7.0))
+                    + 0.45 * value_noise(in.world_xz * params.ore_edge.y + vec2<f32>(31.7, 17.3)) - 0.5;
+            }
             let moved = inside + params.ore_edge.z * inside * (1.0 - inside) * ragged - params.ore_edge.w;
             let e = clamp(moved * params.ore_soft.w, 0.0, 1.0);
             let fill = dot(k4, fill4) / inside * e;
