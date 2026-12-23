@@ -362,7 +362,7 @@ j0's RGBA8 weight mask (`sf_data::terrain_weights::generate`), and keeps a separ
 ## Grass tufts (WP11.11j2, WP11.11j2b)
 
 Presentation only. Small tufts of grass and clusters of stones on the grass family, scattered once per map on the
-CPU (`sf_render::tufts`), drawn as one card an instance, turned to the eye (`tufts_gpu`, `assets/shaders/tufts.wgsl`) from
+CPU (`sf_render::tufts`), drawn as one card an instance, turned to the camera (`tufts_gpu`, `assets/shaders/tufts.wgsl`) from
 the atlas `assets/terrain/tufts/`. They need the splat's weight mask: no splat (`--splat off`, `--terrain-photo`,
 a map without terrain types), no tufts. Switch: `sf_game --tufts on|off`, on by default, honouring
 `tufts.enabled`. `Renderer` itself has none until `set_terrain_tufts`.
@@ -381,10 +381,12 @@ The block `tufts` of `assets/config/terrain_look.ron`:
 | `scale_min`, `scale_max` | 0.7, 1.1 | 0.25..=2, min <= max | size, times the manifest's `world_mm` |
 | `cutoff` | 0.5 | 0.05..=0.95 | alpha cut |
 | `ground_blend` | 0.25 | 0..=1 | pull of the colour to the `far_mean` of the ground under it |
-| `lean` | 0.5 | 0..=0.8 | how far the card leans back from the eye, as a share of the eye's elevation over the root |
+| `lean` | 0.5 | 0..=0.8 | how far the card leans back, as a share of the camera's pitch |
+| `yaw_jitter_deg` | 12 | 0..=30 | the largest yaw of a tuft from the camera's right axis, either way |
+| `foot_blend`, `foot_until` | 0.7, 0.35 | 0..=1, 0.05..=1 | pull to the ground's colour at the foot, and the share of the height where only `ground_blend` is left |
 | `vary_light`, `vary_hue` | 0.18, 0.08 | 0..=0.3 each | how far the tone of one tuft goes from its picture: lighter or darker, yellower or bluer |
-| `height_light` | 0.35 | 0..=0.6 | the tip is this share lighter than the picture, the foot this share darker |
-| `mip_bias` | -1.0 | -2..=0 | shift of the mip level: under 0 the blades stay sharp on a small card |
+| `height_light` | 0.30 | 0..=0.6 | the tip is this share lighter than the picture, the foot this share darker |
+| `mip_bias` | -0.4 | -2..=0 | shift of the mip level: under 0 the blades stay sharp on a small card |
 | `bare_from`, `bare_until` | 0.08, 0.30 | 0..=1, from < until | bare share (earth + mud + stone weight over 255) where grass tufts start to thin and where none are left |
 | `fade_from_m`, `fade_until_m` | 55, 110 | 5..=400, from < until | distance from the eye |
 | `wear_from`, `wear_cut` | 0.15, 0.45 | 0..=1, from < cut | wear where a tuft shrinks and is gone |
@@ -414,17 +416,26 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   tuft never covers any of them (`no_tuft_covers_a_model`) and feet do not sink into grass. A contact shadow and
   ground dust now lie over the tufts in them (`a_contact_shadow_darkens_the_tufts_in_it`, 932 of 932 darker).
   Tufts are not sorted: the order is the buffer's, far to near for the fixed camera between metre rows.
-* **The card.** One card, 4 vertices and 6 indices. With an eye `right` is the horizontal perpendicular of
-  `eye - root` and `up` is the vertical leaned away from the eye by `lean` times the eye's elevation over the root
-  (CPU copy `tufts::card_axes`); without an eye (orthographic) or straight above the root it stands upright at its
-  yaw. Yaw bit 0 mirrors the picture. At pitch 80 the leaned card shows 3,028 pixels against 972 of an upright one
-  (`tufts_show_their_face_from_above`, at least 1.8 times).
+* **The card.** One card, 4 vertices and 6 indices. `right` is the camera's right axis on the ground (the first row of
+  `view_proj` without its y), turned by the tuft's own yaw of at most `yaw_jitter_deg` either way so that the cards do
+  not read as rows; `up` is the vertical leaned back, away from the camera, by `lean` times the camera's pitch (CPU
+  copy `tufts::card_axes`). Nothing depends on where the tuft is: a foot line is level on the whole screen but for the
+  yaw, and a pan turns no card (`a_pan_turns_no_card`, `the_foot_line_is_level_near_the_side_of_the_screen`,
+  `the_cards_stand_where_the_cpu_copy_puts_them`). The first version turned every card to the eye; its foot lines
+  sloped by up to 50 degrees near the sides and turned with every pan. An orthographic view has no pitch: the card
+  stands upright at its yaw. Yaw bit 0 mirrors the picture. At pitch 80 the leaned card shows at least 1.8 times the
+  pixels of an upright one (`tufts_show_their_face_from_above`).
 * **Tone.** The colour of the picture is taken times the tuft's own tone (`tuft_tone`, CPU copy `tufts::tone`), an
   integer hash of the yaw, size and fade bits it has already, and times `1 + height_light * (2 h - 1)` at height `h`
-  of the card; then it is pulled to the ground, so the tone fades with distance. No instance bytes, no change to the
-  scatter (`every_tuft_has_its_own_tone`, `a_tuft_is_darkest_at_its_foot`). With `mip_bias` -1 neighbouring pixels of
-  the tufts of a 256-pixel test picture differ by half as much again (`the_mip_bias_keeps_the_blades`: 0.056
-  against 0.038). Whether that shimmers while the camera moves was not judged: the pictures are stills.
+  of the card; then it is pulled to the ground: by `foot_blend` at the foot, so that the card has no hard dark lower
+  edge, falling to `ground_blend` at `foot_until` (CPU copy `tufts::ground_pull`), and more with distance. No instance
+  bytes, no change to the scatter (`every_tuft_has_its_own_tone`, `a_tuft_is_darkest_at_its_foot`,
+  `the_ground_blend_pulls_the_colour`).
+* **Mip bias and shimmer.** Under 0 the blades stay sharper (`the_mip_bias_keeps_the_blades`). The shimmer is pinned
+  from stills: four pictures moved by a quarter of a pixel each, and the mean spread of the tuft pixels is at most 1.2
+  times that at bias 0 (`the_mip_bias_does_not_shimmer`, 4 samples, eye at 10 m of a 256-pixel picture). Measured
+  0.77 of 255 at 0, and 1.16 times that at -0.4, 1.21 at -0.5, 1.58 at -1 and 2.7 at -2: so -0.4 ships. The wind and a
+  real moving camera are not in it.
 * **Low walls and tufts.** A tuft rooted in front of a low wall, a sandbag or a track does not stand before it:
   where the two overlap on the screen the model covers the tuft (it is drawn later, and tested against the ground).
 * **Bare ground.** For a metre whose leading layer is green or dry the density is times
@@ -436,10 +447,11 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   apron margin grows back. Documented, not changed.
 * **The decision** of which sets a scene hands over is `runner::terrain_sets` (a pure function of the options),
   tested without a runner by `tufts_follow_the_splat_decision`.
-* **Readability** (`terrain_readability.rs`, without the ambient occlusion): the six grass tufts are within dE 3.1
-  to 4.7 of their ground (`TUFT_DE`, each at least 0.3 nearer than with `ground_blend` 0), the tone farthest from
-  the ground that a tuft can have is within 7.7 (the limit of 8 holds for it too), and the grass tufts move the
-  mean of a ground by at most dE 1.4 (an upper bound with one card turned to the eye, `1 / sin(pitch)` of its
+* **Readability** (`terrain_readability.rs`, without the ambient occlusion): the six grass tufts are within dE 4.1
+  to 4.9 of their ground (`TUFT_DE`, each at least 0.3 nearer than with no pull to it), the tone farthest from
+  the ground that a tuft can have is within 7.9 (the limit of 8 holds for it too; this is the mean of a whole tuft, its
+  tip alone is up to 30 % lighter and is not measured), and the grass tufts move the
+  mean of a ground by at most dE 1.5 (an upper bound with one card square to the camera, `1 / sin(pitch)` of its
   ground area). No body that is over the limit of 12 on the bare ground falls under it. On **bare cracked earth**
   the Meridian rifleman is under the body limit of 12 (10.4, 11.3 and 11.9), pinned in `BARE_EARTH_MISSES`; every
   other body on every other ground layer is over it. That is not fixed here (the ground colour is a separate
@@ -448,9 +460,10 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   102,504, a generated 1024 m map 600,000 (the cap: large maps are sparser, 0.6 a square metre against 2.5 wanted;
   scattering per chunk on demand would fix that and is a package of its own). Atlas 2,796,192 B with mips plus 16 B
   a tuft: 7.6 MB on `m1`, 12.4 MB at the cap. The scatter (`what_the_scatter_costs`, release, once per map)
-  takes 8 ms on `m1`, 9 ms on `m2` and 24 to 28 ms on the 1024 m map with 12 workers; the 1024 m map takes 39 to
+  takes 8 ms on `m1`, 9 ms on `m2` and 24 to 28 ms on the 1024 m map with 12 workers; the 1024 m map takes 34 to
   44 ms with 4 and 95 to 111 ms with one (an earlier session measured 76 ms: only times of one session compare).
-  The result is the same for any number of workers (`the_scatter_is_the_same_for_any_number_of_workers`). The heights
+  The result is the same for any number of workers (`the_scatter_is_the_same_for_any_number_of_workers`), and a
+  thread the system refuses only makes it slower. The heights
   are read from the map (`ground::map_height`) and not from a copy: three alternating runs give 95 against 99 ms with
   one worker and 24 against 29 ms with 12. Before (#288, `per_m2` 2.0, one thread): 13.5, 17.9 and 101.8 ms.
 * **The early cut.** A count pass sums the density over the family's metres; if that is more than `max_total`, a
@@ -463,7 +476,7 @@ The block `tufts` of `assets/config/terrain_look.ron`:
   ends at the cap exactly.
 * **Cost.** scene pass at 1920 x 1080 on `m1` (`gpu::tufts_cost`, laptop GPU, release, same session, rounds 0 to 2
   alike), eye 20 / 60 / 100 m from the ground: #288 +0.13 / +0.10 / +0.03 ms at 1 sample and +0.20 / +0.21 /
-  +0.03 at 4; now +0.11 / +0.08 / +0.03 and +0.18 / +0.16 / +0.04; 2 or 3 draw calls, 4,635 to 24,309 tufts. Not
+  +0.03 at 4; now +0.10 / +0.08 / +0.03 and +0.16 / +0.15 / +0.04; 2 or 3 draw calls, 4,635 to 24,309 tufts. Not
   measured: a GTX 1650.
 * **The numbers.** The #288 numbers were retuned for the card: `per_m2` 2.5, size 0.7 to 1.1, `ground_blend` 0.25
   (0.1 had fought the occlusion), `lean` 0.5, `bare_from` 0.08, `bare_until` 0.30, `max_total` 600,000. The

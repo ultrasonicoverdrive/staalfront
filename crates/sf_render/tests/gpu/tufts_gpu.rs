@@ -902,6 +902,70 @@ fn the_foot_line_is_level_near_the_side_of_the_screen() {
     assert!(measured >= 4 && sides.iter().all(|&n| n > 0), "{sides:?}");
 }
 
+/// The shader turns every card as `tufts::card_axes` does, here with the largest yaw there is: the lowest pixel of a
+/// tuft a fifth of its width to the left and to the right of its root is on the foot line of the CPU copy.
+#[test]
+fn the_cards_stand_where_the_cpu_copy_puts_them() {
+    let _device = device();
+    let dist = 5.0;
+    let (mut right_place, mut all) = (0, 0);
+    for seed in 1..=4 {
+        let look = look_with(|l| {
+            (l.per_m2, l.scale_min, l.scale_max) = (0.4, 2.0, 2.0);
+            l.seed = seed;
+            (l.yaw_jitter_deg, l.foot_blend) = (30.0, 0.0);
+        });
+        let shot = Shot {
+            look: look.clone(),
+            dist,
+            ..on()
+        };
+        let drawn = differs(&take(&shot).image, &take(&without(&shot)).image);
+        let look = look.unwrap();
+        let grass = ["grass".to_owned()];
+        let types = TerrainTypes::embedded();
+        let field = TuftField::scatter(&map(), &types, &grass, &weights(), &look, &TUFTS);
+        for t in field.instances() {
+            let cell = &TUFTS.cells[t.cell() as usize];
+            if cell.kind == TuftKind::Stones {
+                continue;
+            }
+            let (right, _) = card_axes(view(dist), &look, t.packed);
+            let foot = |side: f32| {
+                let p = Vec3::from_array(t.root) + right * (cell.size_m[0] * 2.0 * side);
+                let c = view(dist).project_point3(p);
+                Vec2::new(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5) * SIZE as f32
+            };
+            let ends = [foot(-0.2), foot(0.2)];
+            let room = 12.0..SIZE as f32 - 12.0;
+            if !ends
+                .iter()
+                .all(|p| room.contains(&p.x) && room.contains(&p.y))
+            {
+                continue;
+            }
+            // Only a card at a slope can tell.
+            if (ends[0].y - ends[1].y).abs() <= 5.0 {
+                continue;
+            }
+            for p in ends {
+                // The lowest pixel of the tuft in this column and its neighbours, up to 10 pixels off.
+                let low = (0..20)
+                    .rev()
+                    .map(|k| p.y as usize - 10 + k)
+                    .find(|y| (0..3).any(|dx| drawn[y * SIZE as usize + p.x as usize - 1 + dx]));
+                all += 1;
+                right_place +=
+                    usize::from(low.is_some_and(|y| (y as f32 + 0.5 - p.y).abs() <= 2.0));
+            }
+        }
+    }
+    println!("{right_place} of {all} sloping feet on the line of the CPU copy");
+    assert!(all >= 20, "{all} feet");
+    // Where two tufts overlap the lower one is measured.
+    assert!(right_place * 10 >= all * 8, "{right_place} of {all}");
+}
+
 /// The shimmer of `mip_bias`, from stills: the picture moved by quarters of a pixel, and how much the tuft pixels
 /// change. At the shipped bias at most 1.2 times as much as at bias 0.
 #[test]
@@ -1070,9 +1134,9 @@ fn the_mip_bias_keeps_the_blades() {
 fn the_ground_blend_pulls_the_colour() {
     let _device = device();
     let off = &OFF.image;
-    let mean_off_by = |blend: f32| {
+    let mean_off_by = |blend: f32, foot: f32| {
         let shot = Shot {
-            look: look_with(|l| (l.ground_blend, l.foot_blend) = (blend, blend)),
+            look: look_with(|l| (l.ground_blend, l.foot_blend, l.foot_until) = (blend, foot, 1.0)),
             ..on()
         };
         let img = take(&shot).image;
@@ -1089,7 +1153,7 @@ fn the_ground_blend_pulls_the_colour() {
             .sum();
         total / tufted.len() as f32
     };
-    let (none, full) = (mean_off_by(0.0), mean_off_by(1.0));
+    let (none, full) = (mean_off_by(0.0, 0.0), mean_off_by(1.0, 1.0));
     println!("mean distance to the ground: {none:.2} at blend 0, {full:.2} at blend 1");
     // The ground has its own value noise and detail on top of its mean: a full pull gets near, not equal.
     let ratio = full / none;
@@ -1097,4 +1161,8 @@ fn the_ground_blend_pulls_the_colour() {
         (ratio - 0.597).abs() <= 0.03,
         "ratio {ratio:.3}: {full} at 1, {none} at 0"
     );
+    // `foot_blend` alone, falling off over the whole height, brings the tuft nearer too.
+    let foot = mean_off_by(0.0, 1.0);
+    println!("{foot:.2} with the foot pulled");
+    assert!(foot < none * 0.85, "{foot}");
 }
