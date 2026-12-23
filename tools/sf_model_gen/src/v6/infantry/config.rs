@@ -121,7 +121,9 @@ impl Config {
         c.check_materials()?;
         c.check_figures()?;
         for (k, p) in &c.joints {
-            if p.iter().any(|v| v.abs() > 2000) {
+            if p.iter()
+                .any(|v| !(-super::REACH_MM..=super::REACH_MM).contains(v))
+            {
                 return Err(format!("joints.{k}: {p:?} is over 2 m from the origin"));
             }
         }

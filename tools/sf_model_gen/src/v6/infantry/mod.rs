@@ -49,11 +49,32 @@ pub(crate) struct Path<'a> {
     /// The unit direction into and out of each ring (the same at an end).
     legs: Vec<(V, V)>,
     along: Vec<V>,
+    /// The unit direction the first half size of each ring is measured along: `up` made square to the path there.
+    first: Vec<V>,
 }
 
 /// The least part of `up` that must be square to the path: a guard against a division by nearly nothing, not tuning
 /// (with less, the ring has no direction to measure its first half size along).
 const UP_SQUARE: f64 = 0.01;
+
+/// The most the frame of a ring (its [`Path::first`]) may turn from one kept ring to the next, as a cosine (45
+/// degrees), once the turn of the path itself is taken off. With more, `up` passes through the direction of the path
+/// between the two rings and the skin crosses itself: the pack straps of the first files turned 160 degrees on the
+/// shoulder. The largest turn in the shipped file is 22 degrees. A guard like [`UP_SQUARE`].
+const FRAME_TURN_COS: f64 = 0.707;
+
+/// The farthest a ring's centre may be from the origin, in mm, per axis (the limit of a joint, `config`).
+pub(crate) const REACH_MM: i32 = 2000;
+
+/// `v` carried along the bend from the direction `a` to the direction `b` (unit vectors, not opposite): the least
+/// rotation that takes `a` to `b`.
+fn carried(v: V, a: V, b: V) -> V {
+    let w = cross(a, b);
+    let wv = cross(w, v);
+    let wwv = cross(w, wv);
+    let k = 1.0 / (1.0 + dot(a, b));
+    [0, 1, 2].map(|q| v[q] + wv[q] + wwv[q] * k)
+}
 
 /// The least cosine of half a bend: a path that turns back sharper than this (151 degrees) is refused, since a mitre
 /// there would be four times as long as the tube is wide. A guard like [`UP_SQUARE`].
@@ -70,13 +91,19 @@ pub(crate) fn path<'a>(c: &Config, part: &'a Part, level: u8) -> Result<Path<'a>
         .enumerate()
         .filter(|(_, r)| r.lod >= level)
         .collect();
-    let centre: Vec<P> = kept
-        .iter()
-        .map(|(_, r)| {
-            let j = c.joints[&r.j];
-            [0, 1, 2].map(|k| j[k] + r.d[k])
-        })
-        .collect();
+    let mut centre: Vec<P> = Vec::new();
+    for (at, r) in &kept {
+        let j = c.joints[&r.j];
+        // The offset alone first: a huge one must not overflow the sum.
+        let far = |v: i32| !(-REACH_MM..=REACH_MM).contains(&v);
+        if r.d.iter().any(|v| far(*v)) || (0..3).any(|k| far(j[k] + r.d[k])) {
+            return Err(format!(
+                "rings[{at}].d: {:?} puts the ring over 2 m from the origin",
+                r.d
+            ));
+        }
+        centre.push([0, 1, 2].map(|k| j[k] + r.d[k]));
+    }
     let last = kept.len() - 1;
     for i in 1..=last {
         if centre[i] == centre[i - 1] {
@@ -89,7 +116,8 @@ pub(crate) fn path<'a>(c: &Config, part: &'a Part, level: u8) -> Result<Path<'a>
     }
     let up = unit(part.up.map(f64::from));
     let mut legs = Vec::new();
-    let mut along = Vec::new();
+    let mut along: Vec<V> = Vec::new();
+    let mut first: Vec<V> = Vec::new();
     for i in 0..=last {
         let before = unit(between(centre[i.saturating_sub(1)], centre[i]));
         let after = unit(between(centre[i], centre[(i + 1).min(last)]));
@@ -120,14 +148,28 @@ pub(crate) fn path<'a>(c: &Config, part: &'a Part, level: u8) -> Result<Path<'a>
                 part.up, kept[i].0
             ));
         }
+        let u = unit(square);
+        if i > 0 {
+            let turn = dot(carried(first[i - 1], along[i - 1], d), u);
+            if turn < FRAME_TURN_COS {
+                return Err(format!(
+                    "up: the ring frame turns {:.0} degrees between rings[{}] and rings[{}] at level {level}, at most 45",
+                    turn.clamp(-1.0, 1.0).acos().to_degrees(),
+                    kept[i - 1].0,
+                    kept[i].0
+                ));
+            }
+        }
         legs.push((before, after));
         along.push(d);
+        first.push(u);
     }
     Ok(Path {
         kept: kept.into_iter().map(|(_, r)| r).collect(),
         centre,
         legs,
         along,
+        first,
     })
 }
 
@@ -145,13 +187,12 @@ fn corners(c: &Config, part: &Part, path: &Path<'_>, n: u32, level: usize) -> Ve
         [c.grow.0, c.grow.1, c.grow.2][level]
     };
     let boxy = if n == 4 { 1000 } else { part.boxy };
-    let up = unit(part.up.map(f64::from));
     // Four corners stand at the diagonals, so a box is square to its `up`.
     let turn = if n == 4 { 8 } else { 0 };
     (0..path.kept.len())
         .map(|i| {
             let d = path.along[i];
-            let u = unit([0, 1, 2].map(|k| up[k] - d[k] * dot(up, d)));
+            let u = path.first[i];
             let w = cross(d, u);
             // The mitre: along `bend` (in the ring's plane) the ring is longer by 1 / cos of half the bend.
             let (before, after) = path.legs[i];
@@ -231,8 +272,19 @@ pub fn loft(c: &Config, part: &Part, lod: Lod) -> Mesh {
                 f64::from(a[q] + b[q] + d[q] + e[q]) * 2.0
                     - f64::from(centre[i][q] + centre[i + 1][q]) * 4.0
             });
-            add(a, b, d, mat(i), out);
-            add(a, d, e, mat(i), out);
+            // The two triangles of a quad are wound as one: a quad that is not flat (a mitre stretched at a sharp
+            // bend) may have one triangle that by itself looks the other way, and would be turned inside out.
+            let (n1, n2) = (
+                cross(between(a, b), between(a, d)),
+                cross(between(a, d), between(a, e)),
+            );
+            let side = if dot([0, 1, 2].map(|q| n1[q] + n2[q]), out) < 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            add(a, b, d, mat(i), n1.map(|x| x * side));
+            add(a, d, e, mat(i), n2.map(|x| x * side));
         }
     }
     let caps = if level == 0 { part.caps } else { part.far_caps };

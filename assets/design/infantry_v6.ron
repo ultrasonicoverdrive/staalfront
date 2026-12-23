@@ -117,9 +117,11 @@
             (j: "head", d: (-30, 10, 0), r: (76, 106), lod: 0, mat: "leather"),
         ]),
         (name: "helmet_m", node: "head", only: Some("meridian"), sides: (16, 6, 4), up: (1, 0, 0), smooth: true, caps: (true, true), far_caps: (false, true), rings: [
-            (j: "head", d: (0, 0, 0), r: (196, 172), lod: 2, mat: "helmet"),
+            (j: "head", d: (-5, 0, 0), r: (196, 172), lod: 2, mat: "helmet"),
             (j: "head", d: (-5, 16, 0), r: (188, 167), lod: 1, mat: "team"),
-            (j: "head", d: (-5, 90, 0), r: (165, 147), lod: 1, mat: "helmet"),
+            // The band is 90 mm high (it ends at the ring 106 mm up): the Meridian red is quiet, so its helmet shows more of it.
+            (j: "head", d: (-5, 90, 0), r: (165, 147), lod: 0, mat: "team"),
+            (j: "head", d: (-5, 106, 0), r: (152, 135), lod: 1, mat: "helmet"),
             (j: "head", d: (-5, 135, 0), r: (128, 114), lod: 0, mat: "helmet"),
             (j: "head", d: (-5, 172, 0), r: (60, 54), lod: 2, mat: "helmet"),
         ]),
@@ -137,7 +139,7 @@
         // ---- The kit ----
         (name: "pack", node: "torso", sides: (4, 4, 4), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
             (j: "back", d: (0, -160, 0), r: (88, 150), lod: 2, mat: "pack"),
-            (j: "back", d: (5, 130, 0), r: (80, 140), lod: 2, mat: "team"),
+            (j: "back", d: (5, 130, 0), r: (76, 140), lod: 2, mat: "team"),
         ]),
         (name: "flap", node: "torso", sides: (4, 4, 0), up: (1, 0, 0), boxy: 900, caps: (true, true), far_caps: (false, true), rings: [
             (j: "back", d: (-62, 50, 0), r: (42, 108), lod: 1, mat: "team"),
@@ -163,21 +165,23 @@
             (j: "waist", d: (-40, -170, 195), r: (66, 42), lod: 0, mat: "leather"),
             (j: "waist", d: (-40, -20, 190), r: (60, 38), lod: 0, mat: "leather"),
         ]),
-        (name: "strap_l", node: "torso", sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, rings: [
-            (j: "waist", d: (105, 30, -95), r: (16, 28), lod: 0, mat: "web"),
-            (j: "chest", d: (138, 0, -90), r: (16, 28), lod: 0, mat: "web"),
-            (j: "chest", d: (132, 110, -88), r: (16, 28), lod: 0, mat: "web"),
-            (j: "neck", d: (56, -18, -98), r: (16, 28), lod: 0, mat: "web"),
-            (j: "neck", d: (-25, 12, -98), r: (16, 28), lod: 0, mat: "web"),
-            (j: "neck", d: (-115, -30, -100), r: (16, 28), lod: 0, mat: "web"),
+        // The straps run up the chest and over the shoulder in the plane of X and Y, so their `up` is Z: an `up` in that
+        // plane passes through the path on the shoulder and the strap turns through itself.
+        (name: "strap_l", node: "torso", sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "waist", d: (105, 30, -95), r: (28, 16), lod: 0, mat: "web"),
+            (j: "chest", d: (138, 0, -90), r: (28, 16), lod: 0, mat: "web"),
+            (j: "chest", d: (132, 110, -88), r: (28, 16), lod: 0, mat: "web"),
+            (j: "neck", d: (56, -18, -98), r: (28, 16), lod: 0, mat: "web"),
+            (j: "neck", d: (-25, 12, -98), r: (28, 16), lod: 0, mat: "web"),
+            (j: "neck", d: (-115, -30, -100), r: (28, 16), lod: 0, mat: "web"),
         ]),
-        (name: "strap_r", node: "torso", sides: (4, 0, 0), up: (1, 0, 0), boxy: 1000, rings: [
-            (j: "waist", d: (105, 30, 95), r: (16, 28), lod: 0, mat: "web"),
-            (j: "chest", d: (138, 0, 90), r: (16, 28), lod: 0, mat: "web"),
-            (j: "chest", d: (132, 110, 88), r: (16, 28), lod: 0, mat: "web"),
-            (j: "neck", d: (56, -18, 98), r: (16, 28), lod: 0, mat: "web"),
-            (j: "neck", d: (-25, 12, 98), r: (16, 28), lod: 0, mat: "web"),
-            (j: "neck", d: (-115, -30, 100), r: (16, 28), lod: 0, mat: "web"),
+        (name: "strap_r", node: "torso", sides: (4, 0, 0), up: (0, 0, 1), boxy: 1000, rings: [
+            (j: "waist", d: (105, 30, 95), r: (28, 16), lod: 0, mat: "web"),
+            (j: "chest", d: (138, 0, 90), r: (28, 16), lod: 0, mat: "web"),
+            (j: "chest", d: (132, 110, 88), r: (28, 16), lod: 0, mat: "web"),
+            (j: "neck", d: (56, -18, 98), r: (28, 16), lod: 0, mat: "web"),
+            (j: "neck", d: (-25, 12, 98), r: (28, 16), lod: 0, mat: "web"),
+            (j: "neck", d: (-115, -30, 100), r: (28, 16), lod: 0, mat: "web"),
         ]),
         // ---- The rifle ----
         (name: "rifle", node: "arm_r", sides: (4, 4, 3), up: (0, 1, 0), boxy: 1000, caps: (true, true), rings: [

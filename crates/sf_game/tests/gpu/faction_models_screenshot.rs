@@ -300,8 +300,8 @@ fn hsv(c: [f32; 3]) -> (f32, f32, f32) {
 /// How far a pixel's hue may lie from the team colour's, and the share of the team colour's saturation it must keep,
 /// to count as team paint. The paint of set v6 is worn and muted (dirt, streaks, fading, an undercoat showing through,
 /// the light's `team_saturation`), so it is never the palette colour itself; it keeps the hue. Measured on the software
-/// adapter (WP11.13a): 139 red pixels of the 1849 of the Meridian figure and none on the Veyran one, 203 blue of the
-/// 1999 of the Veyran figure and none on the Meridian one. So skin, leather, wood and the slate cloth do not count,
+/// adapter (WP11.13a): 159 red pixels on the Meridian figure and none on the Veyran one, 213 blue on the Veyran
+/// figure and none on the Meridian one (each figure is about 1900 pixels). So skin, leather, wood and the slate cloth do not count,
 /// and without the team paint, or with the two sides swapped, the test fails.
 const TEAM_HUE_DEG: f32 = 15.0;
 const TEAM_SATURATION_SHARE: f32 = 0.5;

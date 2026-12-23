@@ -11,11 +11,21 @@ roles still use set v3.
   no figure, a stem or a kit twice, a palette that lacks a material or has a key that is none; a material twice, more
   than 255 of them, a surface that is none, the material `team` without the surface `team` or the other way round; a
   part name twice, a node that is none, a kit nobody wears, corners other than 0 or 3 to 24, fewer than two rings at a
-  level that is drawn, `boxy` outside 0 to 1000, an `up` that is zero or lies along the path, two rings in a row on one
-  centre, a path that folds back, a ring with an unknown joint or material, half sizes outside 1 to 600 or a level over
-  2; a joint over 2 m away, a `muzzle` that is no joint, `grow` outside 1000 to 1400; and the ranges of the paint
-  (`side`, `mask_steps`, `crease_cos_permille`, `ao_reach_mm`, `ao_offset_mm` below the reach, `ao_strength`, `low`,
-  the team paint).
+  level that is drawn, `boxy` outside 0 to 1000, an `up` that is zero or lies along the path, a ring frame that turns
+  more than 45 degrees from one ring to the next (the turn of the path itself not counted; the largest in the file is
+  22), two rings in a row on one centre, a path that folds back, a ring with an unknown joint or material, half sizes
+  outside 1 to 600 or a level over 2; a joint or a ring centre over 2 m from the origin (the offset is checked before
+  it is added, so a huge one cannot wrap), a `muzzle` that is no joint, `grow` outside 1000 to 1400; and the ranges of
+  the paint (`side`, `mask_steps`, `crease_cos_permille`, `ao_reach_mm`, `ao_offset_mm` below the reach, `ao_strength`,
+  `low`, the team paint). The test has 42 cases and asserts that number.
+- **No skin crosses itself.** `up` is the direction the first half size of a ring is measured along, made square to
+  the path at each ring. Where the path bends in the plane of `up`, that direction passes through the path and the
+  skin turns through itself (the pack straps of the first files, 160 degrees on the shoulder): give such a part an
+  `up` square to the plane it bends in. A ring tilted against the next one does the same on a small scale (the
+  Meridian brim of the first files: its first ring stood 5 mm forward of the second). The two triangles of a quad are
+  wound together, because a quad stretched at a sharp bend is not flat.
+  `fast::infantry::no_triangle_of_any_part_faces_inward` walks every part at all three levels (1 872 triangles) and
+  fails when an edge is walked twice in the same direction.
 - **A part is a loft**: a skin over rings along a path. A ring names its joint, an offset, two half sizes, the last level
   that keeps it and the material up to the next ring. A limb is one bent tube, so knees and elbows have no gap or ball.
 - **Levels.** 1500 / 250 / 60 triangles at most. The start zoom (0.30) shows level 1, about 35 px a man; level 0 comes in
@@ -39,13 +49,15 @@ roles still use set v3.
   webbing, a darker flat-topped helmet with a neck skirt, a canister under the pack.
 - **Team colour.** Worn paint on the helmet band, both shoulder patches, the pack flap and the top of the pack (the
   pack's last ring is team material, so its top cap is too; at level 2 that cap is the only team surface left), nowhere
-  else. The mask is
+  else. The Meridian band is 90 mm high, the Veyran one 54: the Meridian red is the quieter colour at the start zoom. The mask is
   carried 8 texels into the gaps between the charts, so the small mips of the start zoom keep it. At levels 0 and 1 it is
-  7 to 12 % of what the camera sees, over eight headings (`fast::infantry::the_team_mask_shows_from_above`).
+  7 to 12 % of what the camera sees, over eight headings (`fast::infantry::the_team_mask_shows_from_above`): 11.3 /
+  11.4 % for Meridian and 10.5 / 11.6 % for Veyran at levels 0 / 1, 4.8 % for both at level 2. From straight above at
+  level 2 the checker allows 40 %; the Meridian figure is close under it, so the top of the pack is 76 mm deep, not 80.
 - **Image.** One image of 256 x 256 per figure (the plan's size; 512 looked the same in the game at the start zoom and
-  at zoom 0.05). The files are 257 268 and 254 256 bytes.
+  at zoom 0.05). The files are 261 680 and 257 292 bytes.
 - **Readability.** The Veyran cloth is as light as it may be: four levels lighter and the figure is under 12 on water
   in the day's structure shadow. The Meridian cloth lies between two grounds: a warmer or lighter cloth comes too close to the cracked
-  earth (limit 12, now 13.05 at the worst), a greener one to the hazed grass. Measure with `terrain_readability` after
+  earth (limit 12, now 12.84 at the worst), a greener one to the hazed grass. Measure with `terrain_readability` after
   every change of the palette.
 - **Not there yet.** No skeleton and no clips: the figure slides when it walks and does not fall when it dies.

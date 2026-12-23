@@ -18,8 +18,8 @@ const STEMS: [&str; 2] = ["meridian_rifleman", "veyran_rifleman"];
 /// The two files by length and FNV-1a hash (the set v5 table of `pins::generator` does not cover set v6). A change of the
 /// recipe, the paint or the writer lands here: look at the new pictures first, then copy the printed line.
 const PINNED: [(&str, usize, u64); 2] = [
-    ("meridian_rifleman.glb", 257_268, 0x4a88_7e21_2999_e737),
-    ("veyran_rifleman.glb", 254_256, 0x6ad9_c3e8_a9fb_9373),
+    ("meridian_rifleman.glb", 261_680, 0x8666_5b93_540c_4a24),
+    ("veyran_rifleman.glb", 257_292, 0x2af3_1246_de2b_8952),
 ];
 
 /// One run of the generator, shared by the tests of this file.
@@ -226,6 +226,37 @@ fn a_ring_of_four_corners_has_the_size_it_claims() {
     );
 }
 
+/// The skin of every part at every level is wound one way: no edge is walked twice in the same direction. `loft`
+/// picks the outside of each triangle by itself, so a skin that crosses itself (a frame that turns through the path,
+/// a rim tilted into the ring above it) comes out with triangles facing inward, which the game culls: holes. Every
+/// part of the file is walked, so both figures and all three levels of both shipped files.
+#[test]
+fn no_triangle_of_any_part_faces_inward() {
+    let c = Config::shipped();
+    let mut bad = Vec::new();
+    let mut walked = 0;
+    for p in &c.parts {
+        for lod in 0..3u8 {
+            let mut edges = std::collections::BTreeMap::<(P, P), usize>::new();
+            for t in loft(&c, p, Lod(lod)).tris {
+                walked += 1;
+                for k in 0..3 {
+                    *edges.entry((t.v[k], t.v[(k + 1) % 3])).or_default() += 1;
+                }
+            }
+            let twice = edges.values().filter(|n| **n > 1).count();
+            if twice > 0 {
+                bad.push(format!(
+                    "{} L{lod}: {twice} edges twice the same way",
+                    p.name
+                ));
+            }
+        }
+    }
+    println!("{walked} triangles walked");
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
 #[test]
 fn every_level_is_inside_the_infantry_budget() {
     for m in models() {
@@ -352,9 +383,9 @@ fn the_two_helmets_differ_from_above() {
     let only_v = v.difference(&m).count();
     let both = m.union(&v).count();
     println!("from above: {only_m} cells only Meridian, {only_v} only Veyran, {both} in all");
-    // Measured: 22 cells only Meridian (its brim is 12 mm wider than the Veyran helmet), 185 only Veyran (the neck
-    // skirt), 1173 in all, so 17.6 % of the outline differs and nearly all of that is the skirt. With one helmet for
-    // both all three counts are 0.
+    // Measured: 30 cells only Meridian (its brim is 12 mm wider than the Veyran helmet), 153 only Veyran (the neck
+    // skirt), 1181 in all, so 15.5 % of the outline differs and most of that is the skirt. With one helmet for both
+    // all three counts are 0.
     assert!(only_m >= 10, "the brim: {only_m} of {both}");
     assert!(only_v * 100 >= both * 10, "the skirt: {only_v} of {both}");
     assert!(
@@ -382,7 +413,7 @@ fn the_figure_stands_on_the_ground_inside_its_cell() {
 
 #[test]
 fn a_bad_infantry_file_is_refused_with_the_field_named() {
-    for (from, to, says) in [
+    let rows = [
         ("node: \"head\"", "node: \"hat\"", "node: `hat`"),
         (
             "only: Some(\"veyran\")",
@@ -392,6 +423,7 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ("sides: (10, 4, 3)", "sides: (10, 2, 3)", "sides: 2"),
         ("(j: \"hip_l\"", "(j: \"hip\"", "no joint `hip`"),
         ("r: (118, 110)", "r: (0, 110)", ".r: (0, 110)"),
+        ("r: (118, 110)", "r: (118, 610)", ".r: (118, 610)"),
         ("mat: \"trousers\"", "mat: \"silk\"", "no material `silk`"),
         (
             "(\"boots\", \"plain\")",
@@ -427,7 +459,7 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "parts.nose.rings[0].lod: 3",
         ),
         (
-            "d: (5, 130, 0), r: (80, 140)",
+            "d: (5, 130, 0), r: (76, 140)",
             "d: (0, -160, 0), r: (80, 140)",
             "parts.pack.rings[1].d: on the centre of rings[0]",
         ),
@@ -435,6 +467,29 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
             "d: (30, 180, 190), r: (66, 66), lod: 1, mat: \"roll\"",
             "d: (30, 180, 190), r: (66, 66), lod: 0, mat: \"roll\"",
             "parts.roll.rings: 1 at level 1",
+        ),
+        // The left knee above the hip: the leg goes down, up and down again.
+        (
+            "(j: \"knee_l\", d: (0, 0, 0)",
+            "(j: \"knee_l\", d: (-170, 600, 55)",
+            "parts.leg_l.rings[1].d: the path folds back",
+        ),
+        // The strap as the first files had it: `up` in the plane it bends in.
+        (
+            "(name: \"strap_l\", node: \"torso\", sides: (4, 0, 0), up: (0, 0, 1)",
+            "(name: \"strap_l\", node: \"torso\", sides: (4, 0, 0), up: (1, 0, 0)",
+            "parts.strap_l.up: the ring frame turns 1",
+        ),
+        // A ring far from its joint, and one so far that the sum would not fit.
+        (
+            "d: (112, -52, 0)",
+            "d: (112, 9000, 0)",
+            "parts.nose.rings[0].d: [112, 9000, 0] puts the ring over 2 m",
+        ),
+        (
+            "d: (112, -52, 0)",
+            "d: (112, 2147483000, 0)",
+            "parts.nose.rings[0].d: [112, 2147483000, 0] puts the ring over 2 m",
         ),
         (
             "name: \"pouch_r\"",
@@ -510,7 +565,10 @@ fn a_bad_infantry_file_is_refused_with_the_field_named() {
         ),
         ("ground: 880", "ground: 1880", "paint.low.ground = 1880"),
         ("to_mm: 1000", "to_mm: 0", "paint.low.to_mm = 0"),
-    ] {
+    ];
+    // The number of cases the documents state: these rows and the two written out below.
+    assert_eq!(rows.len() + 2, 42);
+    for (from, to, says) in rows {
         assert!(INFANTRY_RON.contains(from), "{from}");
         let e = Config::parse(&INFANTRY_RON.replacen(from, to, 1)).expect_err(from);
         assert!(e.contains(says), "{from}: {e}");

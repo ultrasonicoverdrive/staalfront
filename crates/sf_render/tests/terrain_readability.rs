@@ -2631,7 +2631,7 @@ fn tufted_grass_keeps_the_body_limit_of_12() {
 }
 
 /// WP11.11j1b: the Meridian rifleman, the unit nearest to the bare cracked earth, keeps room over the limit of 12
-/// on it at every level of detail and pitch (measured 13.05 at the worst for the painted rifleman of WP11.13a, with
+/// on it at every level of detail and pitch (measured 12.84 at the worst for the painted rifleman of WP11.13a, with
 /// the earth's mean at (114, 91, 62); the test prints the level and pitch of the worst case).
 #[test]
 fn the_rifleman_has_room_on_cracked_earth() {
