@@ -5482,3 +5482,23 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
   the spot it chose until it is there. A body on the spot counted as an arrival of a plain move; a step back does not take that.
 * **Open.** `Order::Attack` does not step back. Found by a throwaway run over random maps and not of this WP: on 1 map of 6,000 the route search
   never ends (the route stays `Wanted`), also for a plain `Move`: WP4.2b fixes one cause; that map was not run again.
+
+### WP0.114d note: driver install in CI (`wp/0.114d-ci-driver-install`)
+
+* **Cause (measured).** Run 51132196730: in three of ten Linux groups the step took 493 to 530 s; the log of one shows
+  `Fetched 23.4 MB in 8min 41s (44.9 kB/s)` from the runner's default mirror for `mesa-vulkan-drivers`. Index update 1 s,
+  unpacking 2 s, no lock or trigger. The same Mesa (26.2.4-1ubuntu1~26.04.1) was installed in the slow and the fast runs.
+* **Fix.** `scripts/ci-apt-install.sh`: three attempts in one budget of 6 minutes. The short limit (60 s) is on index and
+  download only; the packages are then installed from the cache with a limit of 120 s, and `dpkg --configure -a` runs
+  before a retry when that install failed. Attempt 2 is a new connection to the same mirror (enough in the 3 stalls
+  measured in run 51147359254); attempt 3 uses the main Ubuntu archive and prints which file it changed. No success
+  within the budget fails the step. `check_ci_groups.py` requires the call and refuses any other `apt-get install` in
+  the workflow; the `lint` job uses the script too.
+* **Found by the stub test in CI.** `timeout -k` on the runner left a child of the cut command alive (run 51198058185: 20 s
+  instead of 3), so the script gives every command its own process group and kills what is left of it.
+* **Main archive tried in CI.** Run 51196396302 asked for it from attempt 1 on (a commit reverted right after): the ten
+  Linux groups took it and the step took 10 to 31 s. `lint` stayed on its own mirror: that runner has an EC2 mirror
+  (`us-west-2.ec2.archive.ubuntu.com`), not the Azure one the switch looked for. The switch now takes every
+  `*.archive.ubuntu.com` host; that wider pattern is shown by the stub test only.
+* **Not done.** The step still runs in every Linux group (no proof per group; a group without the driver would fail on
+  "no GPU adapter" anyway).
