@@ -1185,7 +1185,8 @@ fn harvester(
         PAINT2,
     ));
     let floor_y = k.load.floor_y;
-    let inner: Vec<_> = [floor_y, H_BIN_TOP - 60]
+    // The lining runs up to the rim's top: `frame` has no inner face, and the ground showed through the slit.
+    let inner: Vec<_> = [floor_y, H_BIN_TOP]
         .iter()
         .map(|&y| (bin(130, y), y))
         .collect();

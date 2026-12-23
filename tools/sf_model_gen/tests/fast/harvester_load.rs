@@ -34,8 +34,8 @@ fn heap(m: &Model, lod: usize, fill: f32) -> Vec<[[f32; 3]; 3]> {
             t.v.map(|p| {
                 [
                     at[0] + p[0] as f32 * pose.scale.0,
-                    at[1] + p[1] as f32 - pose.sink_m * 1000.0,
-                    at[2] + p[2] as f32 * pose.scale.1,
+                    at[1] + p[1] as f32 * pose.scale.1 - pose.sink_m * 1000.0,
+                    at[2] + p[2] as f32 * pose.scale.2,
                 ]
             })
         })
@@ -89,18 +89,24 @@ fn the_heap_stays_inside_the_walls_and_under_the_bars_at_every_load() {
     }
 }
 
-/// A full heap stands 300 to 400 mm over the rim (2700) in every level, half a load lies below it, and the last of
-/// the ore still lies over the floor (1300) of the bin.
+/// A full heap stands 400 to 700 mm over the rim (2700) in every level; the top falls by at least 250 mm with every
+/// quarter that is gone, so the loads differ from afar; from half a load down all of it lies below the rim, and the
+/// last of the ore still lies over the floor (1300) of the bin. Nothing sinks out of the bin's bottom (1000).
 #[test]
 fn the_heap_stands_over_the_rim_when_full_and_sinks_to_the_floor() {
     for m in harvesters() {
         for lod in 0..3 {
             let full = top(&heap(m, lod, 1.0));
-            assert!((3000.0..=3100.0).contains(&full), "LOD{lod}: {full}");
-            let half = top(&heap(m, lod, 0.5));
-            assert!((1500.0..2400.0).contains(&half), "LOD{lod}: {half}");
-            let last = top(&heap(m, lod, 0.01));
-            assert!((1400.0..1600.0).contains(&last), "LOD{lod}: {last}");
+            assert!((3100.0..=3400.0).contains(&full), "LOD{lod}: {full}");
+            for (more, less) in [(1.0, 0.75), (0.75, 0.5), (0.5, 0.25)] {
+                let (a, b) = (top(&heap(m, lod, more)), top(&heap(m, lod, less)));
+                assert!(a - b >= 250.0, "LOD{lod}: {a} at {more}, {b} at {less}");
+            }
+            assert!(top(&heap(m, lod, 0.5)) < 2500.0, "LOD{lod}");
+            let last = heap(m, lod, 0.01);
+            assert!((1330.0..1600.0).contains(&top(&last)), "LOD{lod}");
+            let low = last.iter().flatten().map(|p| p[1]).fold(f32::MAX, f32::min);
+            assert!(low > 960.0, "LOD{lod}: {low}");
         }
     }
 }
@@ -125,7 +131,7 @@ fn no_triangle_of_the_heap_faces_down() {
 /// brown, and follow it when it changes.
 #[test]
 fn the_shades_of_the_load_come_from_the_ore_s_one_colour() {
-    assert_eq!(load::stone_color(), [174, 99, 33]);
+    assert_eq!(load::stone_color(), [170, 97, 32]);
     for m in harvesters() {
         let got: Vec<(&str, [u8; 3])> = [ORE, ORE_LIGHT, ORE_BED]
             .iter()
@@ -135,9 +141,9 @@ fn the_shades_of_the_load_come_from_the_ore_s_one_colour() {
         assert_eq!(
             got,
             [
-                ("ore", [186, 99, 35]),
-                ("ore_light", [224, 123, 39]),
-                ("ore_bed", [92, 56, 34]),
+                ("ore", [212, 126, 38]),
+                ("ore_light", [238, 145, 44]),
+                ("ore_bed", [153, 85, 28]),
             ]
         );
         assert_eq!(m.materials.len(), 10);
@@ -145,7 +151,7 @@ fn the_shades_of_the_load_come_from_the_ore_s_one_colour() {
     let k = VehicleConfig::shipped();
     assert_eq!(
         load::materials(&k.load, [100, 100, 100])[0].srgb,
-        [107, 101, 109]
+        [125, 130, 120]
     );
 }
 
@@ -214,7 +220,7 @@ fn the_load_s_numbers_are_these_and_a_bad_one_is_refused() {
     let first = l.lumps[0];
     assert_eq!(
         (first.at, first.r, first.h, first.turn, first.light),
-        ((656, 162, -28), 390, 376, 29, false)
+        ((847, 116, 23), 432, 600, 42, true)
     );
     let err = |from: &str, to: &str| {
         assert!(VEHICLE_RON.contains(from), "{from}");
@@ -223,10 +229,10 @@ fn the_load_s_numbers_are_these_and_a_bad_one_is_refused() {
     for (from, to, field) in [
         ("floor_y: 1300", "floor_y: 900", "load.floor_y"),
         ("at: (-1450, 2560)", "at: (-1450, 2800)", "load.at.1"),
-        ("stone: (1070,", "stone: (1700,", "load.stone"),
+        ("stone: (1250,", "stone: (1700,", "load.stone"),
         (
-            "(-1440, 0), (-1030, 270)",
-            "(-1030, 270), (-1440, 0)",
+            "(-1440, 0), (-1060, 430)",
+            "(-1060, 430), (-1440, 0)",
             "load.bed_crest",
         ),
         (
@@ -239,8 +245,8 @@ fn the_load_s_numbers_are_these_and_a_bad_one_is_refused() {
             "five_sided: 40",
             "load.far_lumps, load.five_sided",
         ),
-        ("r: 390, h: 376", "r: 900, h: 376", "load.lumps.r"),
-        ("turn: 29", "turn: 64", "load.lumps.turn"),
+        ("r: 432, h: 600", "r: 900, h: 600", "load.lumps.r"),
+        ("turn: 42", "turn: 64", "load.lumps.turn"),
     ] {
         let e = err(from, to);
         assert!(e.contains(field), "{from} -> {to}: {e}");

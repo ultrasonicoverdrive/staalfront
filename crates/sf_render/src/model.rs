@@ -178,10 +178,14 @@ pub fn pose_parts(unit: Mat4, parts: &[RigPart], angles: PartAngles, out: &mut [
                 Mat4::from_rotation_z(angles.pitch)
                     * Mat4::from_translation(Vec3::new(-angles.recoil, 0.0, 0.0))
             }
-            // The shader turns normals with this matrix as well; at the shipped narrowing (about a
-            // quarter of the width at most) the facets' normals are a few degrees off, not more.
+            // The shader turns normals with this matrix as well, so where the three scales differ the light on
+            // the facets is a few degrees off.
             Joint::Load => Mat4::from_scale_rotation_translation(
-                Vec3::new(angles.load.scale.0, 1.0, angles.load.scale.1),
+                Vec3::new(
+                    angles.load.scale.0,
+                    angles.load.scale.1,
+                    angles.load.scale.2,
+                ),
                 glam::Quat::IDENTITY,
                 Vec3::new(0.0, -angles.load.sink_m, 0.0),
             ),

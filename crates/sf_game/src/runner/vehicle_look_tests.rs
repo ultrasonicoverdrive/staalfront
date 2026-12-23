@@ -173,14 +173,14 @@ fn a_shown_shot_slides_the_drawn_muzzle_back_and_it_returns() {
     }
 }
 
-/// The game tells the instancer how full every harvester's bin is, and nothing about any other unit: empty at the
+/// Building the units of a frame tells the instancer how full every harvester's bin is, and nothing about any other unit: empty at the
 /// start of the sandbox, and the share of the capacity once one has mined.
 #[test]
 fn the_default_game_fills_the_bins_of_its_harvesters() {
     let mut r = runner("--sandbox");
     step_to(&mut r, 3);
     let miner = view_of(&r, "harvester");
-    r.apply_loads();
+    r.build_units(0.0, 0.0, None);
     assert_eq!(r.instancer.load_share(miner.id.index()), Some(0.0));
     let tank = view_of(&r, "heavy_tank");
     assert_eq!(r.instancer.load_share(tank.id.index()), None);
@@ -194,7 +194,7 @@ fn the_default_game_fills_the_bins_of_its_harvesters() {
             _ => {}
         }
     };
-    r.apply_loads();
+    r.build_units(0.0, 0.0, None);
     assert_eq!(
         r.instancer.load_share(miner.id.index()),
         Some(f32::from(load) / f32::from(capacity))

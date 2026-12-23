@@ -1,5 +1,5 @@
 //! The ore in the bin of a harvester (`docs/rules/vehicle_look.md`, "The load of the harvester"): a mound of broken
-//! chunks in brown earth, the node `load` of the model. The model holds the heap of a full bin; the game sinks and
+//! chunks in small broken ore, the node `load` of the model. The model holds the heap of a full bin; the game sinks and
 //! narrows it with the load. Every number is in `assets/design/model_paint_vehicle.ron` (`load`); the colour is the
 //! ore's one colour, `resource.stone_color` of `assets/config/terrain_look.ron`.
 
@@ -67,7 +67,7 @@ pub fn node(l: &LoadModel, lod: Lod) -> Node {
     Node::part(LOAD_NODE, [l.at.0, l.at.1, 0], m)
 }
 
-/// The earth: a ridge along the bin that falls to the walls. The coarsest level keeps the ends and the valley.
+/// The small broken ore: a ridge along the bin that falls to the walls. The coarsest level keeps the ends and the valley.
 fn bed(l: &LoadModel, lod: Lod) -> Mesh {
     let last = l.bed_crest.len() - 1;
     let xs: Vec<(i32, i32)> = if lod.has(1) {

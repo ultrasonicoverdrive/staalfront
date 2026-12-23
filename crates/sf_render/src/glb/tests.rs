@@ -497,7 +497,7 @@ fn a_node_called_load_is_a_part_that_sinks() {
     let angles = PartAngles {
         load: sf_data::vehicle_look::LoadPose {
             sink_m: sf_data::vehicle_look::MAX_LOAD_SINK_M,
-            scale: (0.5, 0.25),
+            scale: (0.5, 0.75, 0.25),
         },
         ..PartAngles::default()
     };

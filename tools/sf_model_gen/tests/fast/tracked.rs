@@ -252,7 +252,9 @@ fn the_stowage_is_brown_on_every_model() {
             .map(|l| l.world_tris().iter().filter(|t| t.mat == STOWAGE).count())
             .sum();
         assert!(brown >= 20, "{}: {brown}", m.stem);
-        assert_eq!(m.materials.len(), 7, "{}: the seventh material", m.stem);
+        // The harvesters have three more: the ore in their bin.
+        let want = if m.stem.ends_with("harvester") { 10 } else { 7 };
+        assert_eq!(m.materials.len(), want, "{}: the seventh material", m.stem);
     }
 }
 

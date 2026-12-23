@@ -2651,12 +2651,12 @@ mod tests {
         let rest = heaps(&[], None);
         assert_eq!(rest.len(), 2, "a unit that is not listed has a full bin");
         assert!((rest[0].w_axis.y - 2.56).abs() < 1e-5);
-        // (load, metres sunk, scale along, scale across); slot 2 is not listed and stays full.
-        for (fill, sink, sx, sz) in [
-            (1.0, 0.0, 1.0, 1.0),
-            (1.5, 0.0, 1.0, 1.0),
-            (2.0 / 3.0, 0.516_667, 0.968_667, 0.912_333),
-            (1.0 / 3.0, 1.033_333, 0.937_333, 0.824_667),
+        // (load, metres sunk, scale along the three axes); slot 2 is not listed and stays full.
+        for (fill, sink, scale) in [
+            (1.0, 0.0, [1.0, 1.0, 1.0]),
+            (1.5, 0.0, [1.0, 1.0, 1.0]),
+            (0.625, 0.60, [0.96, 0.925, 0.895]),
+            (0.25, 1.40, [0.90, 0.80, 0.76]),
         ] {
             let got = heaps(&[(1, fill)], None);
             assert_eq!(got.len(), 2, "{fill}");
@@ -2667,7 +2667,7 @@ mod tests {
                 "{fill}: {d}"
             );
             let ratio = |k: usize| got[0].col(k).length() / rest[0].col(k).length();
-            for (k, want) in [(0, sx), (1, 1.0), (2, sz)] {
+            for (k, want) in scale.into_iter().enumerate() {
                 assert!(
                     (ratio(k) - want).abs() < 1e-4,
                     "{fill}: axis {k}: {}",

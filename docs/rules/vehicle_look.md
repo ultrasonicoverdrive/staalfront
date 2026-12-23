@@ -127,22 +127,22 @@ Presentation only: `crates/sf_sim/` is untouched; the picture reads the load the
 had a fixed brown lid at 2200 mm and looked the same empty and full.
 
 Code: `tools/sf_model_gen/src/v6/load.rs` (the heap), `v6/tracked.rs` (the bin, open down to its floor), `src/paint` (ore roles), `crates/sf_render/src/model.rs`
-(`Joint::Load`), `instancing.rs` (`set_loads`), `crates/sf_game/src/cargo_view.rs` (`loads`), `runner.rs` (`apply_loads`). Data: `load` in
+(`Joint::Load`), `instancing.rs` (`set_loads`), `crates/sf_game/src/cargo_view.rs` (`loads`), `runner.rs` (`apply_loads`, from `build_units`). Data: `load` in
 `assets/design/model_paint_vehicle.ron` (the heap) and `load` in `assets/config/vehicle_look.ron` (how it sinks).
 
 ## The rules
 
 | Rule | Pinned by |
 |---|---|
-| The model of a harvester has a node `load` under its `hull`: the heap of a **full** bin, chunks of ore with flat broken faces in brown earth, two mounds with a valley under the team bars. A picture made without a load list (HUD, editor) shows the full bin. | `tracked::every_model_keeps_the_node_tree_and_the_anchors_of_set_v5`, `the_heap_slide_follows_the_load`, `rules::turret_hangs_under_hull_and_barrel_under_turret` (the asset checker) |
-| With a share `f` of the capacity the heap lies `sink_m * (1 - f)` metres lower and is narrower by `narrow * (1 - f)`, since the walls of the bin taper. Over capacity is full; at 0 the part is not drawn and the bin shows its floor. The step is the load's own: it follows every bite without a filter. | `vehicle_look::tests::the_load_sinks_with_what_is_gone_and_an_empty_bin_has_none`, `the_heap_slide_follows_the_load`, `glb::tests::a_node_called_load_is_a_part_that_sinks` |
-| At every load and in every level the heap stays inside the walls and under the bars; full, it stands 300 to 400 mm over the rim. | `harvester_load::the_heap_stays_inside_the_walls_and_under_the_bars_at_every_load`, `the_heap_stands_over_the_rim_when_full_and_sinks_to_the_floor` |
-| The ore has one colour, `resource.stone_color` of `terrain_look.ron`; the three shades of the heap are shares of it. | `harvester_load::the_shades_of_the_load_come_from_the_ore_s_one_colour` |
+| The model of a harvester has a node `load` under its `hull`: the heap of a **full** bin, coarse chunks of ore with flat broken faces in small broken ore, two mounds with a valley under the team bars. A picture made without a load list (HUD, editor) shows the full bin. | `tracked::every_model_keeps_the_node_tree_and_the_anchors_of_set_v5`, `the_heap_slide_follows_the_load`, `rules::turret_hangs_under_hull_and_barrel_under_turret` (the asset checker) |
+| `load.steps` of `vehicle_look.ron` say how far the heap has sunk and shrunk at a load; between two steps the numbers run straight. A quarter load is two piles on the bare floor, half a load reaches the walls below the rim, a full one is heaped over it. Over capacity is full; at 0 the part is not drawn and the bin shows its floor. The heap follows every bite without a filter. | `vehicle_look::tests::the_load_sinks_with_what_is_gone_and_an_empty_bin_has_none`, `the_heap_slide_follows_the_load`, `glb::tests::a_node_called_load_is_a_part_that_sinks` |
+| At every load and in every level the heap stays inside the walls and under the bars; full, it stands 400 to 700 mm over the rim, and its top falls at least 250 mm with every quarter that is gone. | `harvester_load::the_heap_stays_inside_the_walls_and_under_the_bars_at_every_load`, `the_heap_stands_over_the_rim_when_full_and_sinks_to_the_floor` |
+| The ore has one colour, `resource.stone_color` of `terrain_look.ron`; the three shades of the heap are shares of it. No emissive term: the load does not glow. | `harvester_load::the_shades_of_the_load_come_from_the_ore_s_one_colour` |
 | The painter gives ore no team colour, camouflage, rivets, chips, dust or mud, and coarser texels (`load_texel`); the bin is shaded as if it were empty, because the heap comes and goes; the lining of the bin is painted (`hide_inner_top_mm`). | `harvester_load::the_painter_paints_ore_as_ore_and_the_lining_of_the_bin` |
-| The game sets the list before every frame, harvesters only. | `runner::vehicle_look_tests::the_default_game_fills_the_bins_of_its_harvesters`, `cargo_view::tests::the_share_of_a_bin_is_clamped_and_no_capacity_is_empty`; in pixels `harvest_screenshot::the_ore_in_the_bins_grows_with_the_load` |
+| The game sets the list before every frame, harvesters only. | `runner::vehicle_look_tests::the_default_game_fills_the_bins_of_its_harvesters`, `cargo_view::tests::the_share_of_a_bin_is_clamped_and_no_capacity_is_empty`; in pixels, both factions at the start zoom, `harvester_load_pictures::the_ore_in_the_bins_grows_with_the_load` |
 
 ## Gaps
 
 * The heap sinks as one piece; its stones are not taken one by one, and ore neither falls in from the scoop nor pours out at the refinery.
-* The narrowing turns the light on the faces by a few degrees at a nearly empty bin (the shader turns normals with the model matrix).
+* Where the three scales of a step differ the light on the faces is a few degrees off (the shader turns normals with the model matrix).
 * The heap is baked with the shade of a full bin, so it does not darken as it sinks between the walls.

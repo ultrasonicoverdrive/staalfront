@@ -3095,6 +3095,7 @@ impl Runner {
     /// icon band and the far-zoom scales by zoom), pick the unit under the cursor in what was built
     /// and highlight it. A click on it selects it ([`Runner::handle_selection`]).
     fn build_units(&mut self, alpha: f32, clock: f64, cursor: Option<(f32, f32)>) {
+        self.apply_loads();
         let view_proj = self.camera.view_proj();
         let (width, height) = self.viewport;
         let frustum = Frustum::from_view_proj(view_proj);
@@ -3246,7 +3247,7 @@ impl Runner {
         );
     }
 
-    /// The ore in the bins of the harvesters is drawn as full as the snapshot says. Before the frame is built.
+    /// The ore in the bins of the harvesters is drawn as full as the snapshot says. First thing in `build_units`.
     fn apply_loads(&mut self) {
         self.instancer
             .set_loads(crate::cargo_view::loads(&self.snap));
@@ -4280,7 +4281,6 @@ impl App for Runner {
             let clock = self.anims.clock_at(self.snap.tick().0, alpha);
             self.apply_gear();
             self.apply_recoils(clock);
-            self.apply_loads();
             self.build_units(alpha, clock, cursor);
             self.build_effects(alpha, dt as f32);
             self.build_decals(alpha, clock);
