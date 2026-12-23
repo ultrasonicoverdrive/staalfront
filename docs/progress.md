@@ -5690,6 +5690,7 @@ Branch `wp/11.11j1-terrain-splat` (presentation only; `sf_sim`, `sf_bridge`, che
 * **Fix round.** The large picture is made 1:1 from the master in an atlas room of its own; the notice strip in the display face; `--no-hud` centres camera moves on the whole window; a mission's
   `CameraTo` wins over the opening; neutral things are not tagged enemy; the factory's words are in `hud.ron`.
 * **Second fix round.** The panel's text is fitted to the width beside the picture as it is drawn, and the picture gives way before the name; an inspected thing has its own faction's picture in its
-  owner's colour; a structure says what it is going through and is never "idle"; the factory's words are made once per frame. The panel costs 27 to 35 µs
-  of a HUD frame of about 76 µs in release (`sidebar_cost`).
+  owner's colour; a structure says what it is going through and is never "idle"; the factory's words are made once per frame. Beside a picture no row is
+  shortened, and the picture does not grow at the cost of the price; the file names of the large pictures are listed once, at the start. The panel costs 36 to 64 µs of a HUD frame of 84 to 115 µs
+  in release, measured while another build ran (`hud::tests::the_cost_of_the_selection_panel_per_frame`, ignored); an earlier, quieter run with another barracks gave 27 to 35 µs.
 * **Not done.** Clicks on the panel, the e2e scenario, the golden, tab tooltips; see `hud.md`. Measurements and pictures: the PR body and `docs/screenshots/wp11.17i-2/`.

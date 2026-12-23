@@ -38,7 +38,8 @@ pub struct Livery {
 pub struct One {
     pub kind: Kind,
     pub name: String,
-    /// The faction and the colour of its picture; `None` for a thing of no faction, which has none.
+    /// The faction and the colour of its picture; `None` for an owner without a seat. The neutral
+    /// owner has a livery ([`Faction::Neutral`]), but no pictures.
     pub livery: Option<Livery>,
     /// Not ours: inspected. Whose it is.
     pub other: Option<Other>,
@@ -546,15 +547,16 @@ mod tests {
         }
     }
 
-    /// An inspected thing has the faction and the colour of its owner, not the player's; a thing of an
-    /// owner without a faction has no picture to choose.
+    /// An inspected thing has the faction and the colour of its owner, not the player's, the neutral
+    /// owner too; an owner without a seat has none.
     #[test]
     fn a_thing_has_the_picture_of_its_owners_faction_and_colour() {
-        use crate::sandbox::{MERIDIAN, VEYRAN};
+        use crate::sandbox::{MERIDIAN, NEUTRAL, VEYRAN};
         let (views, table) = SimSnapshot::test_views(&[
             ("rifleman", MERIDIAN, 3, 3, 50),
             ("rifleman", VEYRAN, 9, 9, 50),
             ("medic", VEYRAN, 20, 9, 50),
+            ("rifleman", NEUTRAL, 25, 9, 50),
             ("rifleman", 7, 30, 9, 50),
         ]);
         let snap = SimSnapshot::of_views(views, table);
@@ -562,6 +564,7 @@ mod tests {
             Some((Faction::Meridian, MERIDIAN)),
             Some((Faction::Veyran, VEYRAN)),
             Some((Faction::Veyran, VEYRAN)),
+            Some((Faction::Neutral, NEUTRAL)),
             None,
         ]) {
             let got = one_of(&snap, view.id).livery;

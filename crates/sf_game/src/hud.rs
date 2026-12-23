@@ -2660,7 +2660,8 @@ mod tests {
     }
 
     /// Whatever stands in the slot, no text leaves the plate: each begins and ends inside its margins, at
-    /// the sizes whose slots differ, with the picture and without it. The name is whole.
+    /// the sizes whose slots differ, with the picture and without it. The name is whole, and beside a picture
+    /// every row is: the picture goes before a word does.
     #[test]
     fn no_text_of_the_panel_leaves_the_plate() {
         let mut with_picture = 0;
@@ -2671,24 +2672,32 @@ mod tests {
             ((2560, 1440), 2.0),
             ((1280, 720), 2.0),
         ] {
-            for (role, queued) in [
-                ("barracks", Some(0)),
-                ("vehicle_factory", Some(0)),
-                ("vehicle_factory", Some(1)),
-                ("vehicle_factory", Some(5)),
-                ("scout", None),
-                ("combat_engineer", None),
+            for (role, queued, state) in [
+                ("barracks", Some(0), None),
+                ("vehicle_factory", Some(0), None),
+                ("vehicle_factory", Some(1), None),
+                ("vehicle_factory", Some(5), None),
+                ("scout", None, Some("idle")),
+                ("combat_engineer", None, Some("idle")),
+                ("radar", None, Some("under construction 42%")),
+                (
+                    "radar",
+                    None,
+                    Some("under construction 42%, waiting for credits"),
+                ),
+                ("radar", None, Some("under construction 42%, low power")),
             ] {
                 for (next, rally) in [(false, false), (true, false), (true, true)] {
-                    let what =
-                        format!("{role} {queued:?} {size:?} x{scale}, next {next}, rally {rally}");
+                    let what = format!(
+                        "{role} {queued:?} {state:?} {size:?} x{scale}, next {next}, rally {rally}"
+                    );
                     let (mut hud, mut stats) = hud_and_stats_of(role);
                     let name = role.replace('_', " ");
                     if let Some(Panel::One(thing)) = &mut stats.panel {
                         thing.name = name.clone();
                         thing.health = Some((700, 700));
+                        thing.state = state.map(str::to_owned);
                         if let Some(n) = queued {
-                            thing.state = None;
                             let mut queue = match factory(n) {
                                 Panel::One(made) if n > 0 => made.queue.unwrap(),
                                 _ => Queue::idle(),
@@ -2731,11 +2740,48 @@ mod tests {
                         whole || (size, scale) == ((1280, 720), 2.0),
                         "{what}: {texts:?}"
                     );
-                    with_picture += usize::from(!portrait_quads(&hud).is_empty());
+                    if state.is_some_and(|s| s.contains("42%")) && whole {
+                        let said = texts.iter().any(|(t, _)| t.contains("42%"));
+                        assert!(said, "{what}: {texts:?}");
+                    }
+                    if !portrait_quads(&hud).is_empty() {
+                        with_picture += 1;
+                        let cut = texts.iter().any(|(t, _)| t.ends_with("..."));
+                        assert!(!cut, "{what}: {texts:?}");
+                    }
                 }
             }
         }
-        assert!(with_picture >= 18, "{with_picture} of 90 have a picture");
+        assert!(with_picture >= 18, "{with_picture} of 135 have a picture");
+    }
+
+    /// A picture grows only while no detail goes for it: at 1366 x 768 the smallest one stands beside the
+    /// whole price of the next unit, at 1920 x 1080 there is room for both.
+    #[test]
+    fn the_picture_does_not_grow_at_the_cost_of_the_price() {
+        for (size, high) in [((1366, 768), 72.0), ((1920, 1080), 96.0)] {
+            let (mut hud, mut stats) = hud_and_stats_of("barracks");
+            if let (Some(Panel::One(thing)), Panel::One(made)) = (&mut stats.panel, factory(3)) {
+                (thing.state, thing.health) = (None, Some((700, 700)));
+                let next = Some(("rifleman", 100, 100));
+                let queue = made.queue.unwrap();
+                stats.production =
+                    crate::production_view::factory_lines("barracks", None, &queue, next);
+                thing.queue = Some(queue);
+            }
+            hud.ui.record_texts();
+            run(&mut hud, size, 1.0, UiInput::default(), stats);
+            let words = slot_words(&hud).join(" ");
+            assert!(
+                words.contains("next: rifleman (100 credits, 5 s)"),
+                "{size:?}: {words}"
+            );
+            let heights: Vec<f32> = portrait_quads(&hud)
+                .iter()
+                .map(|q| q[2].pos[1] - q[0].pos[1])
+                .collect();
+            assert_eq!(heights, [high; 2], "{size:?}");
+        }
     }
 
     /// `hud.md`: the picture gives way before the name. Every role of both factions has its whole name on
@@ -2813,22 +2859,32 @@ mod tests {
     }
 
     /// A thing without a picture has a plate without a hole: no sprite, and its name at the plate's margin.
+    /// That is a role without one, a thing of the neutral owner (of a role both factions have a picture of:
+    /// it is not shown as ours) and one of an owner without a seat.
     #[test]
     fn a_thing_without_a_picture_has_a_clean_plate() {
         let (mut hud, stats) = hud_and_stats_of("construction_center");
-        let mut nobodys = stats.clone();
+        let (_, mut neutral) = hud_and_stats_of("rifleman");
+        let mut nobodys = neutral.clone();
+        if let Some(Panel::One(thing)) = &mut neutral.panel {
+            thing.livery.as_mut().unwrap().faction = sf_data::units::Faction::Neutral;
+        }
         if let Some(Panel::One(thing)) = &mut nobodys.panel {
             thing.livery = None;
         }
         hud.ui.record_texts();
-        for stats in [stats, nobodys] {
+        for (stats, name) in [
+            (stats, "Construction_center"),
+            (neutral, "Rifleman"),
+            (nobodys, "Rifleman"),
+        ] {
             run(&mut hud, (1920, 1080), 1.0, UiInput::default(), stats);
             assert!(portrait_quads(&hud).is_empty());
             let slot = hud.layout().unwrap().selection_slot.unwrap();
             let texts = texts_in(&hud, slot);
             let (_, at) = texts
                 .iter()
-                .find(|(t, _)| t == "Construction_center")
+                .find(|(t, _)| t == name)
                 .unwrap_or_else(|| panic!("{texts:?}"));
             assert_eq!(at.x, slot.x + 8.0);
         }
@@ -2856,6 +2912,102 @@ mod tests {
             }
         }
         assert_eq!((hud.portrait.reads, hud.portrait.fills), (2, 0));
+    }
+
+    /// What the selection panel costs per frame (WP11.17i part two): the whole HUD frame with a barracks with
+    /// a queue selected, less the same frame with nothing selected, and the panel's words alone. The large
+    /// picture is made in the first frame and stands in the atlas after that, as in the game.
+    #[test]
+    #[ignore = "a measurement, run by hand: cargo test --release -p sf_game --lib the_cost_of_the_selection_panel_per_frame -- --ignored --nocapture"]
+    fn the_cost_of_the_selection_panel_per_frame() {
+        const FRAMES: u32 = 4000;
+        let me = sf_sim::PlayerId(0);
+        let defs = sf_data::units::UnitDefs::embedded();
+        let kind = |id: &str| sf_sim::Kind(defs.kind_of(id).unwrap());
+        let file = assets().join("scenarios/match.ron");
+        let scenario = sf_headless::scenario::Scenario::load(&file).unwrap();
+        let mut world = scenario.build_world().unwrap();
+        while world.tick().0 < 740 {
+            world.step();
+        }
+        let barracks = {
+            let mut views = world.snapshot().iter();
+            let own = views.find(|v| v.owner == me && v.kind == kind("barracks"));
+            own.expect("the barracks stands at tick 740").id
+        };
+        for _ in 0..5 {
+            let command = sf_sim::Command::QueueUnit {
+                factory: barracks,
+                kind: kind("rifleman"),
+            };
+            world.schedule(world.tick(), me, command).unwrap();
+        }
+        world.step();
+        world.step();
+        let snap = SimSnapshot::capture(&world);
+        let mut selection = crate::selection::Selection::new(me);
+        selection.click(&snap, Some(barracks), false);
+        let words = &hud_layout::shipped_look().words;
+        let (faction, tint) = (sf_data::units::Faction::Meridian, Color(191, 47, 47, 255));
+        let livery = |_| Some(Livery { faction, tint });
+        let name = |k: sf_sim::Kind| {
+            let def = defs.units().iter().find(|d| d.kind == k.0);
+            def.map_or(String::new(), |d| d.id.replace('_', " "))
+        };
+        let made = || {
+            let panel = crate::selection_panel::build(&snap, &selection, words, &name, &livery);
+            let Some(Panel::One(one)) = &panel else {
+                panic!("the barracks: {panel:?}")
+            };
+            let queue = one.queue.as_ref().unwrap();
+            assert!(queue.tiles.len() >= 5);
+            let next = Some(("rifleman", 100, 60));
+            let lines = crate::production_view::factory_lines(&one.name, None, queue, next);
+            (panel, lines)
+        };
+        let mut hud = hud_with_minimap();
+        assert_eq!(hud.set_sidebar_pictures_from(assets, faction, tint), None);
+        let mean = |f: &mut dyn FnMut()| {
+            let t = std::time::Instant::now();
+            (0..FRAMES).for_each(|_| f());
+            t.elapsed().as_nanos() as f64 / f64::from(FRAMES) / 1000.0
+        };
+        let base = sidebar_stats();
+        // Not through `run`: that makes a snapshot of its own each time, which costs far more than the HUD.
+        let config = CameraConfig {
+            map_size: DVec2::new(64.0, 64.0),
+            ..CameraConfig::default()
+        };
+        let mut camera = Camera::new(config, 1920, 1080);
+        let ghosts = GhostBook::new();
+        for round in 0..3 {
+            let words_us = mean(&mut || {
+                std::hint::black_box(made());
+            });
+            let mut frame = |selected: bool| {
+                mean(&mut || {
+                    let (panel, production) = match selected {
+                        true => made(),
+                        false => (None, Vec::new()),
+                    };
+                    let stats = HudStats {
+                        selected: u32::from(selected),
+                        panel,
+                        production,
+                        ..base.clone()
+                    };
+                    let (input, size) = (UiInput::default(), (1920, 1080));
+                    hud.frame_from(input, size, 1.0, &mut camera, &snap, &ghosts, stats, None);
+                })
+            };
+            let (without, with) = (frame(false), frame(true));
+            println!(
+                "round {round}: HUD frame without a selection {without:.1} us, with {with:.1} us, \
+                 panel {:.1} us of which its words {words_us:.1} us",
+                with - without
+            );
+        }
+        assert_eq!(portrait_quads(&hud).len(), 2, "the panel was drawn");
     }
 
     /// The large picture of one thing is as sharp as the screen: its texels are the quad's pixels, on

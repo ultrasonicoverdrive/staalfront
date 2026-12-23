@@ -420,6 +420,8 @@ pub struct Readout {
     /// How many things (queue items, lines) are not on a row but counted by a "+N more"; 0 when the
     /// whole readout stands.
     pub left_out: usize,
+    /// How many of the steps of [`rows`] had to give way; 0 when every detail stands.
+    pub given_up: usize,
 }
 
 /// One text of a row while the readout is being fitted.
@@ -537,20 +539,23 @@ pub fn rows(
             brief: [true; 3],
             queue: queue.min(1),
         }]);
-    let shown = |rows: Vec<Vec<Piece>>| -> Readout {
+    let shown = |rows: Vec<Vec<Piece>>, given_up: usize| -> Readout {
         let counted = rows.iter().flatten().filter(|p| p.counts);
         let left_out = counted.map(|p| p.items).sum();
         let plain = |row: Vec<Piece>| row.into_iter().map(|p| (p.text, p.tone)).collect();
         Readout {
             rows: rows.into_iter().map(plain).collect(),
             left_out,
+            given_up,
         }
     };
     let mut rows = Vec::new();
-    for fit in steps {
+    let mut given_up = 0;
+    for (step, fit) in steps.enumerate() {
         rows = build(fit);
+        given_up = step;
         if rows_height(rows.len(), look, scale) <= max_height {
-            return shown(rows);
+            return shown(rows, given_up);
         }
     }
     let fits = (1..rows.len())
@@ -562,7 +567,7 @@ pub fn rows(
     if fits > 0 {
         rows.push(vec![Piece::more(left)]);
     }
-    shown(rows)
+    shown(rows, given_up + 1)
 }
 
 /// The height of a plate for `n` rows: the rows and half the padding above and below them.

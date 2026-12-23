@@ -151,6 +151,8 @@ struct OnePlan {
     /// The picture's size, on its plate left of the text; `None` = no picture.
     picture: Option<(f32, f32)>,
     rows: Vec<production_view::Row>,
+    /// What the rows had to give up ([`production_view::Readout::given_up`]).
+    given_up: usize,
     /// Where the readout rows begin, from the plate's top.
     rows_at: f32,
     total: f32,
@@ -180,7 +182,7 @@ fn health_text(one: &One) -> Option<String> {
 }
 
 /// The plate with the picture in the size `picture` (or without one); `None` when the parts do not fit
-/// beside it, or the name would have to be cut.
+/// beside it, or the name or a row would have to be cut.
 fn fit_one(
     ui: &Ui,
     one: &One,
@@ -214,7 +216,7 @@ fn fit_one(
         None => m,
     };
     let room = area.h - head - foot;
-    let mut rows = Vec::new();
+    let (mut rows, mut given_up) = (Vec::new(), 0);
     if !lines.is_empty() {
         // The readout's rows carry their own half padding in `rows`; this plate has its margins.
         let pad = px(d, p.pad_px);
@@ -225,13 +227,18 @@ fn fit_one(
         if readout.rows.is_empty() || readout.left_out > 0 {
             return None;
         }
-        rows = readout.rows;
+        let cut = |(t, _): &(String, Tone)| t.ends_with("...");
+        if picture.is_some() && readout.rows.iter().flatten().any(cut) {
+            return None;
+        }
+        (rows, given_up) = (readout.rows, readout.given_up);
     }
     let rows_h = rows.len() as f32 * row;
     let total = (head + rows_h + foot).max(picture.map_or(0.0, |(_, h)| 2.0 * m + h));
     (rows_h <= room && total <= area.h).then_some(OnePlan {
         picture,
         rows,
+        given_up,
         rows_at: head,
         total,
     })
@@ -240,11 +247,12 @@ fn fit_one(
 /// How a single thing's plate is laid out: with a picture as high as the plate's inside, between
 /// `portrait_min_px` and `portrait_max_px`, while everything fits beside it; else (`with_picture` is
 /// false, or it does not) without one. A larger picture leaves the text less width, which can make more
-/// rows and a higher plate, so the size is grown until both agree; the last size that fits stands.
+/// rows and a higher plate, so the size is grown until both agree; the last size that fits stands. It does not
+/// grow at the cost of a detail (the price of the next unit).
 fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, with_picture: bool) -> Option<OnePlan> {
     let s = &d.look.selection;
     let lines = one_lines(one, d);
-    let mut best = None;
+    let mut best: Option<OnePlan> = None;
     if with_picture {
         let most = px(d, s.portrait_max_px).max(1.0);
         let mut h = px(d, s.portrait_min_px).clamp(1.0, most);
@@ -253,6 +261,9 @@ fn plan_one(ui: &Ui, one: &One, area: Rect, d: &Draw, with_picture: bool) -> Opt
             let Some(plan) = fit_one(ui, one, &lines, area, d, Some(size)) else {
                 break;
             };
+            if best.as_ref().is_some_and(|b| plan.given_up > b.given_up) {
+                break;
+            }
             let inside = (plan.total - 2.0 * px(d, s.margin_px)).min(most).round();
             best = Some(plan);
             if inside <= h {

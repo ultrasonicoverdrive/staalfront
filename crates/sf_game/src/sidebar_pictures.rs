@@ -275,19 +275,27 @@ impl TilePictures {
     }
 }
 
-/// The master file of the picture of `kind` as `faction` has it. A role that only the other faction has a
+/// The master file of every picture of both factions, from the shipped tables.
+fn master_files() -> Vec<((Faction, Kind), String)> {
+    let (manifest, defs) = (Manifest::embedded(), UnitDefs::embedded());
+    let largest = Recipe::embedded().largest();
+    [Faction::Meridian, Faction::Veyran]
+        .into_iter()
+        .flat_map(|f| {
+            let all = entries(&manifest, &defs, f).unwrap_or_default();
+            all.into_iter()
+                .map(move |(kind, e)| ((f, kind), e.file_of(largest)))
+        })
+        .collect()
+}
+
+/// The master file of the picture of `kind` as `faction` has it, from `files` ([`master_files`]). A role that only the other faction has a
 /// picture of (something captured) shows that one: there is no other model of it. `None` when nobody has
 /// one, and for `Neutral`.
-fn master_file(
-    manifest: &Manifest,
-    defs: &UnitDefs,
-    faction: Faction,
-    kind: Kind,
-) -> Option<String> {
+fn master_file(files: &[((Faction, Kind), String)], faction: Faction, kind: Kind) -> Option<&str> {
     let of = |f: Faction| {
-        let all = entries(manifest, defs, f).ok()?;
-        let entry = all.into_iter().find(|(k, _)| *k == kind)?.1;
-        Some(entry.file_of(Recipe::embedded().largest()))
+        let file = files.iter().find(|(of, _)| *of == (f, kind));
+        file.map(|(_, name)| name.as_str())
     };
     let other = match faction {
         Faction::Meridian => Faction::Veyran,
@@ -306,6 +314,8 @@ fn master_file(
 pub struct Portrait {
     room: Option<AtlasRect>,
     master: (u16, u16),
+    /// The master files, listed once when the room is taken: no table is read in a frame.
+    files: Vec<((Faction, Kind), String)>,
     source: Option<Source>,
     /// What stands in the room: its size and where.
     made: Option<((u16, u16), Sprite)>,
@@ -332,6 +342,7 @@ impl Portrait {
         Portrait {
             room: atlas.alloc(2 * w + 2 * atlas::PAD, h),
             master,
+            files: master_files(),
             ..Portrait::default()
         }
     }
@@ -351,10 +362,10 @@ impl Portrait {
             return None;
         }
         if self.source.as_ref().is_none_or(|s| s.of != of) {
-            let file = master_file(&Manifest::embedded(), &UnitDefs::embedded(), faction, kind);
+            let file = master_file(&self.files, faction, kind);
             let pixels = file.and_then(|file| {
                 self.reads += 1;
-                read_master(assets, &file, self.master)
+                read_master(assets, file, self.master)
                     .map_err(|e| eprintln!("sf_game: the large picture: {e}"))
                     .ok()
             });

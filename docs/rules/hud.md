@@ -110,7 +110,7 @@ atlas blocks; only the large picture of one thing has a room of its own (below).
   (`mid_permille`, `low_permille`); the number says the same, so colour is not the only sign. (A group's cell has only the bar: its length says it, not a number.)
 * **Whose picture.** The picture is the model of the **owner's** faction in the owner's team colour (`selection_panel::Livery`, `sandbox::faction_of_owner`: the rule the models on the
   field follow), so an inspected Veyran tank is the Veyran model in its own colour. A role that only the other faction has a picture of (something captured) shows that one. Without a
-  picture (a role that has none, an owner without a faction such as a neutral one) the plate has no picture and no empty place for one
+  picture (a role that has none, the neutral owner, an owner without a seat) the plate has no picture and no empty place for one
   (`an_inspected_enemy_has_its_own_factions_picture_in_its_own_colour`, `a_thing_without_a_picture_has_a_clean_plate`). A file that cannot be read is tried and reported once per kind;
   the deck's small picture stands in when it is of the same faction.
 * **What a structure says** (`words.structure`): "under construction 42%" (with "waiting for credits" while it does), "being repaired" or "repair waits for credits", "being sold", and "low power"
@@ -136,10 +136,10 @@ atlas blocks; only the large picture of one thing has a room of its own (below).
   `bottom_extra_px` = 4 under it (tiles 66 and 58 px high, so the deck is as high as before and the plate's bars clear the stitch). A rally point is "Rally point set", or no line
   without one (a cell number says nothing to a player). The notice strip (its lines and a replay's verdict) is in the display face too, centred in its height. The objective box (`mission_notes::draw_in`) is the same panel plate with its stitched border and the display face
   (`mission_look.ron` has no colour for a back any more).
-* **Where the panel does not fit** (UI scale 2 under mission lines, 800 x 600) the panel gives way in this order: the picture goes (the text keeps the whole width; it goes too when the name would be cut beside it, so at 1280 x 720 only things with a short name have
+* **Where the panel does not fit** (UI scale 2 under mission lines, 800 x 600) the panel gives way in this order: the picture goes (the text keeps the whole width; it goes too when the name or a row would be cut beside it, so at 1280 x 720 only things with a short name have
   one: `every_name_is_whole_and_the_picture_gives_way_first`), then
   the whole panel, and the **text readout of the first part stands in its place** with all its rules ("+N more", the rows that give way). The text is fitted to the width that is left beside the picture in the size it is drawn
-  (`selection_panel_view::fit_one`): a higher picture leaves less width, so the size grows only while everything still fits (`no_text_of_the_panel_leaves_the_plate`). A panel whose readout rows would
+  (`selection_panel_view::fit_one`): a higher picture leaves less width, so the size grows only while everything still fits and no detail goes for it (`no_text_of_the_panel_leaves_the_plate`, `the_picture_does_not_grow_at_the_cost_of_the_price`). A panel whose readout rows would
   be only "+N more" does not stand either. So nothing goes without a word: `a_factorys_queue_is_tiles_and_loses_nothing_without_a_word` counts the queued items on the drawn
   texts (number tiles plus the last tile, or the text readout) at 6 sizes and scales, for 0 to 5 queued.
 * **Words** are `hud.ron` (`words`, `words.factory`). A unit's state is one word per order (`selection_panel::order_word`, without a catch-all): idle, holding, guarding; moving for a move, an
