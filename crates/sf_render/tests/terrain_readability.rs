@@ -243,10 +243,27 @@ fn texel_body(tex: &BaseTexture, uv: [[f32; 2]; 3]) -> Option<([f64; 3], f64)> {
 /// weight is scaled by its non-team share. A textured part without UVs panics: measuring it from the
 /// vertex colour alone would measure white (the guard of the J3 fix, where the v6 vehicles were
 /// measured as white boxes from WP11.12b on).
+///
+/// The load of a harvester (the part `load`, its cargo of ore) is not body: it comes and goes, and like the team
+/// colour it is held on its own (`a_full_harvester_keeps_the_body_limits_on_every_ground_of_the_game`).
 fn body(light: &Lighting, model: &LoadedModel, level: usize, pitch: f64) -> Vec<Face> {
+    body_with(light, model, level, pitch, false)
+}
+
+/// [`body`], with the load when `cargo` is set.
+fn body_with(
+    light: &Lighting,
+    model: &LoadedModel,
+    level: usize,
+    pitch: f64,
+    cargo: bool,
+) -> Vec<Face> {
     let eye = [0.0, pitch.sin(), pitch.cos()];
     let mut out = Vec::new();
     for part in &model.levels[level].parts {
+        if part.name == "load" && !cargo {
+            continue;
+        }
         let m = &part.mesh;
         for t in m.indices.chunks(3) {
             let v = [
@@ -1186,6 +1203,69 @@ fn the_gunboat_keeps_half_a_unit_over_the_body_limit_on_every_ground() {
             }
         }
     }
+    assert!(low.is_empty(), "{low:?}");
+}
+
+/// A harvester with a full bin keeps the two body limits in every shipped light, plain and under the mean occlusion, on
+/// every ground the game draws by default. The orange ore pulls the mean toward brown, so on the brown photo bridge
+/// of the dev switch `--terrain-photo` a full Meridian harvester is under the limit; those tiles are left out here and
+/// the gap is written down in `docs/rules/vehicle_look.md`.
+#[test]
+fn a_full_harvester_keeps_the_body_limits_on_every_ground_of_the_game() {
+    let mut low = Vec::new();
+    let mut smallest = (f64::MAX, String::new());
+    for (name, light, look) in shipped_pairs() {
+        for (tag, l) in [("plain", light), ("ao", dimmed(&light, AO_MEAN_FLOOR))] {
+            let mut cache = std::collections::HashMap::new();
+            let grounds: Vec<(String, [f64; 3])> = terrains(&l)
+                .into_iter()
+                .filter(|(n, _)| !n.ends_with("_photo"))
+                .map(|(n, px)| {
+                    let g: Vec<[f64; 3]> = px
+                        .iter()
+                        .step_by(4)
+                        .map(|p| graded(&look, &mut cache, *p))
+                        .collect();
+                    (n, mean_px(&g))
+                })
+                .collect();
+            assert!(grounds.len() >= 10, "{}", grounds.len());
+            for file in units().iter().filter(|f| f.contains("harvester")) {
+                let model = load(file);
+                assert!(model.levels[0].parts.iter().any(|p| p.name == "load"));
+                for (level, pitch) in
+                    (0..model.levels.len()).flat_map(|v| pitches().map(|p| (v, p)))
+                {
+                    let faces: Vec<Face> = body_with(&l, model, level, pitch, true)
+                        .into_iter()
+                        .map(|f| Face {
+                            colour: graded(&look, &mut cache, f.colour),
+                            area: f.area,
+                        })
+                        .collect();
+                    let total: f64 = faces.iter().map(|f| f.area).sum();
+                    let mean = mean_of(&faces);
+                    for (ground, tm) in &grounds {
+                        let d = de(mean, *tm);
+                        let close = faces
+                            .iter()
+                            .filter(|f| de(f.colour, *tm) < CLOSE_DE)
+                            .map(|f| f.area)
+                            .sum::<f64>()
+                            / total;
+                        let case = format!("{name} {tag} {file} L{level} on {ground}");
+                        if d < smallest.0 {
+                            smallest = (d, case.clone());
+                        }
+                        if d < MIN_MEAN_DE || close > MAX_CLOSE_SHARE {
+                            low.push(format!("{case}: dE {d:.2}, close {close:.2}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("full harvester: {smallest:?}");
     assert!(low.is_empty(), "{low:?}");
 }
 
