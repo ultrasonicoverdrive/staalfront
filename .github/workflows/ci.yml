@@ -169,7 +169,13 @@ jobs:
         if: matrix.group == 'game-lib-rest'
         shell: bash
         run: |
-          cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | bash scripts/ci-min-tests.sh 400
+          t() { s=$(date +%s.%N); "$@"; e=$(date +%s.%N); echo "TIMING $LABEL $(echo "$e - $s" | bc)"; }
+          cargo test --no-fail-fast -p sf_game --lib --no-run
+          for i in 1 2 3; do
+            LABEL=A-direct-$i t cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: > /dev/null
+            LABEL=B-guard-$i t bash -c 'cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | bash scripts/ci-min-tests.sh 400 > /dev/null'
+            LABEL=C-cat-$i t bash -c 'cargo test --no-fail-fast -p sf_game --lib -- --nocapture --skip runner:: | cat > /dev/null'
+          done
       # The `gpu` program has a group of its own (half the test time of the old `game-tests`).
       - name: sf_game gpu test program
         if: matrix.group == 'game-gpu'
