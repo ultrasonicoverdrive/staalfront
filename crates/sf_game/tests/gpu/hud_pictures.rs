@@ -2,8 +2,8 @@
 //! slot and the resources plate at 1280 x 720 and 1920 x 1080 in four states (nothing selected, a
 //! factory selected, units selected, a full build queue). The world is the headless scenario `match`
 //! at the tick its base stands, on the shipped map with the shipped models, terrain, light, grade,
-//! haze, bloom, occlusion and sun shadow, as the runner hands them to the renderer (the light and the
-//! ground only when the pictures are saved).
+//! haze, bloom, occlusion and sun shadow, as the runner hands them to the renderer (models,
+//! light and ground textures only when the pictures are saved).
 //!
 //! The asserts check what the pictures must show: the open middle is the world's, and the whole HUD is
 //! one draw call. With `SF_SAVE_SHOTS=<dir>` the pictures are saved, and four more are made: a tooltip
@@ -94,17 +94,24 @@ impl Scene {
         let ground = Arc::new(TerrainGround::new(&map));
         let defs = UnitDefs::embedded();
         let icons = IconAtlas::load(&assets().join("icons"));
-        let models_ron = std::fs::read_to_string(assets().join(MODELS_FILE)).unwrap();
+        // The glTF models only for the pictures that are kept: reading and uploading them is half a
+        // minute per window on a software adapter.
+        let models_ron = match saving() {
+            true => std::fs::read_to_string(assets().join(MODELS_FILE)).unwrap(),
+            false => String::new(),
+        };
         let base = sf_game::looks::with_wreck_colour(Style::embedded().scaled(3.0));
-        let roster = Roster::build(&defs, &base, &icons, &assets(), &models_ron, true).unwrap();
+        let roster = Roster::build(&defs, &base, &icons, &assets(), &models_ron, saving()).unwrap();
         let placeholders = roster.style(&base);
-        let pack = roster.pack().expect("the roles use glTF models");
-        let style = pack.style_after(&placeholders).unwrap();
-        let set = ModelSet::from_style(&placeholders)
-            .concat(&pack.set)
-            .unwrap();
-        let mut instancer = Instancer::new(placeholders, (map.width() as f32, map.height() as f32));
-        instancer.set_style_and_models(style, set);
+        let size = (map.width() as f32, map.height() as f32);
+        let mut instancer = Instancer::new(placeholders.clone(), size);
+        if let Some(pack) = roster.pack() {
+            let style = pack.style_after(&placeholders).unwrap();
+            let set = ModelSet::from_style(&placeholders)
+                .concat(&pack.set)
+                .unwrap();
+            instancer.set_style_and_models(style, set);
+        }
         instancer.set_height_range(ground.min_height() as f32, ground.max_height() as f32);
         let looks = Looks::Roster {
             roster: Box::new(roster),
@@ -280,6 +287,8 @@ struct Window {
     r: Renderer,
     hud: Hud,
     camera: Camera,
+    /// The match without a HUD over it.
+    world: Rgba8,
 }
 
 impl Window {
@@ -322,12 +331,14 @@ impl Window {
             |x, z| ground.height(f64::from(x), f64::from(z)) as f32,
         );
         r.upload_units(&scene.instancer);
+        let world = r.render_to_image().expect("render");
         Window {
             size,
             scale,
             r,
             hud,
             camera,
+            world,
         }
     }
 
@@ -384,14 +395,16 @@ impl Window {
         let set = self.hud.sidebar_pictures().expect("the pictures").set;
         let well = (l.deck_parts.tile.0 as u16, l.deck_parts.well_h as u16);
         assert_eq!(set.size(), well, "{name}");
-        // The open middle of the lower edge is the world's: many colours, not a plate of the HUD.
+        // The open middle of the lower edge is the world's, pixel for pixel; the deck is not.
         let slot = l.selection_slot.expect("a slot");
-        let (x0, x1) = (slot.right() as u32 + 8, l.deck.x as u32 - 8);
         let y = l.deck.center().1 as u32;
-        let mut row: Vec<[u8; 4]> = (x0..x1).map(|x| img.pixel(x, y)).collect();
-        row.sort();
-        row.dedup();
-        assert!(row.len() > 40, "{name}: {} colours of terrain", row.len());
+        for x in slot.right() as u32 + 8..l.deck.x as u32 - 8 {
+            assert_eq!(img.pixel(x, y), self.world.pixel(x, y), "{name}: {x}");
+        }
+        let covered = (l.deck.x as u32..l.deck.right() as u32)
+            .filter(|&x| img.pixel(x, y) != self.world.pixel(x, y))
+            .count();
+        assert!(covered as f32 > l.deck.w * 0.9, "{name}: {covered}");
     }
 }
 
