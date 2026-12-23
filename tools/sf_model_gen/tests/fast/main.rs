@@ -11,6 +11,7 @@
 //! target in the crate's `Cargo.toml` instead (docs/conventions.md section 10).
 
 mod arch_kit;
+mod harvester_load;
 mod infantry;
 mod paint;
 mod paint_detail;

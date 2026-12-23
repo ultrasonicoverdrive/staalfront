@@ -120,4 +120,8 @@ pub mod slot {
     pub const ACCENT: Mat = Mat(5);
     /// The seventh slot of the likeness vehicles (`Palette::materials_with_stowage`): stowage brown.
     pub const STOWAGE: Mat = Mat(6);
+    /// The three slots of a harvester's load (`v6::load::materials`): stones, lighter stones, the earth between.
+    pub const ORE: Mat = Mat(7);
+    pub const ORE_LIGHT: Mat = Mat(8);
+    pub const ORE_BED: Mat = Mat(9);
 }

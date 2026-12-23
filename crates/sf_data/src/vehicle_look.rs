@@ -31,6 +31,73 @@ pub enum RecoilCurve {
 /// The longest recoil distance the loader accepts, metres (the renderer's reach bound adds it).
 pub const MAX_RECOIL_M: f32 = 2.0;
 
+/// The farthest a load may sink, metres (the renderer's reach bound adds it).
+pub const MAX_LOAD_SINK_M: f32 = 2.0;
+
+/// The load in the bin of a vehicle whose model has a `load` node (the ore of a harvester). The model
+/// is drawn with a full bin; the heap sinks and shrinks by these steps as the load gets smaller and is not drawn at
+/// all when there is none. The numbers belong to the bin of the model: `sf_model_gen` tests that the heap stays inside
+/// its walls.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadLook {
+    /// By rising `fill`, from 0 to 1; between two steps the numbers run straight.
+    pub steps: Vec<LoadStep>,
+}
+
+/// The heap at one load.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadStep {
+    /// The share of the bin that is full.
+    pub fill: f32,
+    /// How far the heap has sunk, metres in the model's frame: `0..=2`, never less than at a fuller step.
+    pub sink_m: f32,
+    /// Its scale along the length (x), the height (y) and the width (z): `0.3..=1`.
+    pub scale: (f32, f32, f32),
+}
+
+/// Where a load is drawn: metres sunk, and the scale along the length, the height and the width. The default is the full bin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LoadPose {
+    pub sink_m: f32,
+    pub scale: (f32, f32, f32),
+}
+
+impl Default for LoadPose {
+    fn default() -> Self {
+        Self {
+            sink_m: 0.0,
+            scale: (1.0, 1.0, 1.0),
+        }
+    }
+}
+
+impl LoadLook {
+    /// The pose of a load that fills the share `fill` of the bin (clamped to `0..=1`); `None` for an empty bin.
+    pub fn pose(&self, fill: f32) -> Option<LoadPose> {
+        if fill.is_nan() || fill <= 0.0 {
+            return None;
+        }
+        let i = self
+            .steps
+            .iter()
+            .position(|s| s.fill >= fill.min(1.0))?
+            .max(1);
+        let (a, b) = (&self.steps[i - 1], &self.steps[i]);
+        let t = (fill.min(1.0) - a.fill) / (b.fill - a.fill);
+        let mix = |x: f32, y: f32| x * (1.0 - t) + y * t;
+        Some(LoadPose {
+            sink_m: mix(a.sink_m, b.sink_m),
+            scale: (
+                mix(a.scale.0, b.scale.0),
+                mix(a.scale.1, b.scale.1),
+                mix(a.scale.2, b.scale.2),
+            ),
+        })
+    }
+}
+
 /// The recoil of one weapon.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -108,6 +175,8 @@ pub struct VehicleLook {
     pub recoil: RecoilTable,
     /// What the running gear does.
     pub gear: GearLook,
+    /// How the load of a harvester sinks in its bin.
+    pub load: LoadLook,
 }
 
 impl VehicleLook {
@@ -145,6 +214,27 @@ impl VehicleLook {
         range("gear.scoop_m_s", g.scoop_m_s, 0.0, 10.0)?;
         for (unit, o) in &g.by_unit {
             range(&format!("gear.by_unit.{unit}.gauge_m"), o.gauge_m, 0.5, 6.0)?;
+        }
+        let steps = &look.load.steps;
+        for (i, s) in steps.iter().enumerate() {
+            range(
+                &format!("load.steps.{i}.sink_m"),
+                s.sink_m,
+                0.0,
+                MAX_LOAD_SINK_M,
+            )?;
+            for v in [s.scale.0, s.scale.1, s.scale.2] {
+                range(&format!("load.steps.{i}.scale"), v, 0.3, 1.0)?;
+            }
+        }
+        let rising = steps
+            .windows(2)
+            .all(|w| w[0].fill < w[1].fill && w[0].sink_m >= w[1].sink_m);
+        let ends = (steps.first().map(|s| s.fill), steps.last().map(|s| s.fill));
+        if !rising || steps.len() < 2 || ends != (Some(0.0), Some(1.0)) {
+            return Err(
+                "load.steps: fill must rise from 0 to 1 and sink_m may not rise with it".into(),
+            );
         }
         Ok(look)
     }
@@ -247,6 +337,21 @@ mod tests {
         assert_eq!(g.default_gauge_share, 0.8);
         assert_eq!(g.scoop_m_s, 3.0);
         assert_eq!(g.by_unit.len(), 0);
+        // The harvester's load.
+        assert_eq!(
+            look.load
+                .steps
+                .iter()
+                .map(|s| (s.fill, s.sink_m, s.scale))
+                .collect::<Vec<_>>(),
+            [
+                (0.0, 1.55, (0.90, 0.56, 0.74)),
+                (0.25, 1.40, (0.90, 0.80, 0.76)),
+                (0.5, 0.80, (0.95, 0.90, 0.86)),
+                (0.75, 0.40, (0.97, 0.95, 0.93)),
+                (1.0, 0.0, (1.0, 1.0, 1.0)),
+            ]
+        );
         // Weapons not listed: level, no recoil.
         assert_eq!(look.pitch_deg("cannon"), 0.0);
         assert!(look.recoil("rifle").is_none());
@@ -288,6 +393,11 @@ mod tests {
             )
             .is_err()
         );
+        assert!(err(bad("sink_m: 1.55", "sink_m: 3.5")).contains("load.steps.0.sink_m"));
+        assert!(err(bad("(0.90, 0.80, 0.76)", "(0.1, 0.80, 0.76)")).contains("load.steps.1.scale"));
+        assert!(err(bad("sink_m: 0.40", "sink_m: 0.90")).contains("load.steps: fill"));
+        assert!(err(bad("fill: 0.5,", "fill: 0.1,")).contains("load.steps: fill"));
+        assert!(err(bad("fill: 1.0,", "fill: 0.9,")).contains("load.steps: fill"));
         assert!(bad("curve: Smooth", "curve: Wavy").is_err());
         assert!(bad("pitch_deg:", "pitch:").is_err());
         assert!(bad("distance_m: 0.25", "distance_m: 0.25, extra: 1").is_err());
@@ -298,6 +408,32 @@ mod tests {
                 .unwrap_err()
                 .contains("slingshot")
         );
+    }
+
+    /// The load sinks as the bin empties: at rest when full (and when over-full), on a step its own numbers, between two
+    /// steps half way at the middle, not drawn at all when empty.
+    #[test]
+    fn the_load_sinks_with_what_is_gone_and_an_empty_bin_has_none() {
+        let l = VehicleLook::embedded().load;
+        assert_eq!(l.pose(1.0), Some(LoadPose::default()));
+        assert_eq!(l.pose(1.7), Some(LoadPose::default()));
+        let near = |fill: f32, sink: f32, scale: (f32, f32, f32)| {
+            let p = l.pose(fill).unwrap();
+            let d = [
+                p.sink_m - sink,
+                p.scale.0 - scale.0,
+                p.scale.1 - scale.1,
+                p.scale.2 - scale.2,
+            ];
+            assert!(d.iter().all(|v| v.abs() < 1e-5), "{fill}: {p:?}");
+        };
+        near(0.5, 0.80, (0.95, 0.90, 0.86));
+        near(0.25, 1.40, (0.90, 0.80, 0.76));
+        near(0.375, 1.10, (0.925, 0.85, 0.81));
+        near(0.125, 1.475, (0.90, 0.68, 0.75));
+        for none in [0.0, -1.0, f32::NAN] {
+            assert_eq!(l.pose(none), None, "{none}");
+        }
     }
 
     /// The gauge of a unit: its own number, or the share of the model's width; a unit that is not in
