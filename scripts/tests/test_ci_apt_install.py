@@ -35,7 +35,13 @@ case " $STUB_PLAN " in
   *" $phase$n=fail "*) exit 100 ;;
 esac
 """,
-    "dpkg": 'echo "dpkg $*" >> "$STUB_LOG"',
+    # `dpkg1=fail`: the first repair fails.
+    "dpkg": """
+echo "dpkg $*" >> "$STUB_LOG"
+n=0
+while read -r line; do case "$line" in dpkg*) n=$((n + 1)) ;; esac; done < "$STUB_LOG"
+case " $STUB_PLAN " in *" dpkg$n=fail "*) exit 1 ;; esac
+""",
     "dpkg-query": 'echo "apt: stub 1.0"',
 }
 
@@ -134,9 +140,16 @@ class CiAptInstall(unittest.TestCase):
     @CLOCK
     def test_a_stalled_install_is_repaired_before_the_retry(self):
         # The short fetch limit does not hold for the install: only its own limit cuts it.
-        code, out, phases, _ = self.run_script("install1=stall", CI_APT_INSTALL_SECONDS="1")
+        code, out, phases, _ = self.run_script("install1=stall", CI_APT_INSTALL_SECONDS="2")
         self.assertEqual(code, 0, out)
         want = ["update", "download", "install", "dpkg --configure -a", "update", "download", "install"]
+        self.assertEqual(phases, want, out)
+
+    def test_a_failed_repair_is_tried_again(self):
+        code, out, phases, _ = self.run_script("install1=fail dpkg1=fail download2=fail")
+        self.assertEqual(code, 0, out)
+        repair = "dpkg --configure -a"
+        want = ["update", "download", "install", repair, "update", "download", repair, "update", "download", "install"]
         self.assertEqual(phases, want, out)
 
     @CLOCK

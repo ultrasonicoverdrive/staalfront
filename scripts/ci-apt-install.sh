@@ -52,15 +52,16 @@ SECONDS=0 # bash counts from here
 
 # until_second <end> <command>...: run as root, cut at <end> or at the end of the budget.
 until_second() {
-  local end=$1 last=$((TOTAL - KILL))
+  local end=$1 last=$((TOTAL - KILL)) left
   shift
   [ "$end" -gt "$last" ] && end=$last
-  # `timeout 0` would mean no limit at all.
-  if [ "$end" -le "$SECONDS" ]; then
+  # Read the clock once: `timeout 0` would mean no limit at all.
+  left=$((end - SECONDS))
+  if [ "$left" -le 0 ]; then
     echo "apt: no time left for: $*"
     return 124
   fi
-  sudo bash -c "$GROUP_TIMEOUT" ci-apt "$KILL" "$((end - SECONDS))" "$@"
+  sudo bash -c "$GROUP_TIMEOUT" ci-apt "$KILL" "$left" "$@"
 }
 
 # The runner's mirror is azure.archive.ubuntu.com on most runners, <region>.ec2.archive.ubuntu.com
@@ -89,9 +90,9 @@ for attempt in $(seq 1 "$ATTEMPTS"); do
   [ "$attempt" = "$MAIN_FROM" ] && use_main_archive
   if [ "$interrupted" = 1 ]; then
     echo "apt: the last install failed or was cut, so first dpkg --configure -a"
-    until_second $((SECONDS + INSTALL)) dpkg --configure -a
-    interrupted=0
+    until_second $((SECONDS + INSTALL)) dpkg --configure -a && interrupted=0
   fi
+  # A failed index fetch is not an error for apt: it then uses the lists of the runner image.
   if until_second "$fetch_end" apt-get "${APT[@]}" update &&
     until_second "$fetch_end" apt-get "${APT[@]}" install -y --download-only "$@"; then
     echo "apt: downloaded in $((SECONDS - start))s"
