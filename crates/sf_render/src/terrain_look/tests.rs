@@ -553,26 +553,36 @@ fn the_shipped_tuft_numbers_are_pinned() {
         enabled: true,
         manifest: "terrain/tufts/tufts_manifest.ron".into(),
         seed: 20_261_222,
-        per_m2: 2.0,
+        per_m2: 2.5,
         density: TuftDensity {
             green: 1.0,
-            dry: 0.7,
-            stones_on_earth: 0.15,
-            stones_on_stone: 0.3,
+            dry: 0.8,
+            stones_on_earth: 0.10,
+            stones_on_stone: 0.25,
         },
         mixed_from: 48,
         border_clear_m: 2.0,
-        scale_min: 1.0,
-        scale_max: 1.5,
+        scale_min: 0.7,
+        scale_max: 1.1,
         cutoff: 0.5,
-        ground_blend: 0.1,
+        ground_blend: 0.25,
+        lean: 0.5,
+        yaw_jitter_deg: 12.0,
+        foot_blend: 0.7,
+        foot_until: 0.35,
+        vary_light: 0.18,
+        vary_hue: 0.08,
+        height_light: 0.30,
+        mip_bias: -0.4,
+        bare_from: 0.08,
+        bare_until: 0.30,
         fade_from_m: 55.0,
         fade_until_m: 110.0,
         wear_from: 0.15,
         wear_cut: 0.45,
         chunk_m: 32,
         max_drawn: 48_000,
-        max_total: 400_000,
+        max_total: 600_000,
     };
     assert_eq!(looks.tufts(), Some(&want));
 }
@@ -624,6 +634,22 @@ fn the_loader_refuses_broken_tuft_numbers() {
     refused("mixed_from", "0", "tufts.mixed_from");
     refused("border_clear_m", "8.5", "tufts.border_clear_m");
     refused("ground_blend", "1.5", "tufts.ground_blend");
+    refused("lean", "0.9", "tufts.lean");
+    refused("lean", "-0.1", "tufts.lean");
+    refused("yaw_jitter_deg", "30.5", "tufts.yaw_jitter_deg");
+    refused("foot_blend", "1.1", "tufts.foot_blend");
+    refused("foot_until", "0.0", "tufts.foot_until");
+    refused("vary_light", "0.31", "tufts.vary_light");
+    refused("vary_hue", "-0.01", "tufts.vary_hue");
+    refused("height_light", "0.61", "tufts.height_light");
+    refused("mip_bias", "0.1", "tufts.mip_bias");
+    refused("mip_bias", "-2.1", "tufts.mip_bias");
+    refused(
+        "bare_from",
+        &format!("{:?}", shipped.bare_until),
+        "tufts.bare_from",
+    );
+    refused("bare_until", "1.5", "tufts.bare_from");
     refused("chunk_m", "24", "tufts.chunk_m");
     refused("max_drawn", "60001", "tufts.max_drawn");
     refused("max_total", "1000001", "tufts.max_total");
