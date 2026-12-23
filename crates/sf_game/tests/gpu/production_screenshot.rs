@@ -280,7 +280,7 @@ impl Scene {
             &name,
         );
         let slot = readout_slot();
-        let rows = production_view::rows(&ui, None, &lines, look, (slot.w, slot.h), 1.0);
+        let rows = production_view::rows(&ui, None, &lines, look, (slot.w, slot.h), 1.0).rows;
         production_view::draw_rows(&mut ui, &rows, look, slot, 1.0);
         ui.end_frame();
         r.upload_units(&self.instancer);

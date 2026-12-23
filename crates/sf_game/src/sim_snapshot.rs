@@ -367,6 +367,38 @@ impl SimSnapshot {
         self.repairs.push((id, status));
     }
 
+    /// Marks `id` as under construction, and as waiting for credits when `stalled` (tests of what reads it).
+    #[cfg(test)]
+    pub(crate) fn set_construction_for_test(
+        &mut self,
+        id: EntityId,
+        state: Construction,
+        stalled: bool,
+    ) {
+        self.builds.push((id, state));
+        if stalled {
+            self.stalled.push(id);
+        }
+    }
+
+    /// Marks `id` as being sold in this snapshot (tests of what reads it).
+    #[cfg(test)]
+    pub(crate) fn set_sale_for_test(&mut self, id: EntityId, sale: SaleProgress) {
+        self.sales.push((id, sale));
+    }
+
+    /// Gives `player` the power `made`, `used` and the speed that follows (tests of what reads it).
+    #[cfg(test)]
+    pub(crate) fn set_power_for_test(
+        &mut self,
+        player: PlayerId,
+        (made, used): (u64, u64),
+        speed: u32,
+    ) {
+        self.has_power = true;
+        self.power = vec![(player, made, used, speed)];
+    }
+
     /// The views of live objects `(role id, owner, cell x, cell y, hit points)` in ascending slots, the
     /// middle of the cell, with the hit points as given, and the shipped unit table: the input of
     /// [`SimSnapshot::of_views`].

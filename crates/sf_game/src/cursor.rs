@@ -284,13 +284,14 @@ impl Hover {
 
 /// Who an entity is to the player at this keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Relation {
+pub(crate) enum Relation {
     Own,
     Neutral,
     Enemy,
 }
 
-fn relation(selection: &Selection, owner: sf_sim::PlayerId) -> Relation {
+/// Who `owner` is to the player of `selection`; the cursor and the selection panel both ask here.
+pub(crate) fn relation(selection: &Selection, owner: sf_sim::PlayerId) -> Relation {
     if owner == selection.local() {
         Relation::Own
     } else if owner.0 == NEUTRAL {

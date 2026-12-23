@@ -31,8 +31,8 @@ fn the_deck_lies_bottom_right() {
 #[test]
 fn the_parts_stand_where_the_e2e_script_clicks() {
     let l = layout(screen(1280.0, 720.0), 1.0, BAND, true);
-    assert_eq!(l.slot(0), Rect::new(823.0, 583.0, 52.0, 60.0));
-    assert_eq!(l.slot(0).center(), (849.0, 613.0));
+    assert_eq!(l.slot(0), Rect::new(823.0, 583.0, 52.0, 58.0));
+    assert_eq!(l.slot(0).center(), (849.0, 612.0));
     assert_eq!(l.tabs[0], Rect::new(823.0, 557.0, 108.0, 22.0));
     assert_eq!(l.tabs[1].center(), (989.0, 568.0));
     assert_eq!(l.tools[0], Rect::new(745.0, 557.0, 70.0, 46.0));
