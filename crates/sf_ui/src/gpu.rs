@@ -12,6 +12,8 @@ use sf_render::wgpu::{self, util::DeviceExt};
 
 use crate::atlas::{AtlasRect, WIDTH as ATLAS_WIDTH};
 use crate::draw::Vertex;
+use crate::picture::{PictureArray, halve, mip_levels};
+use crate::plate::BoxParams;
 use crate::ui::Ui;
 
 /// The UI shader, embedded at build time.
@@ -45,6 +47,14 @@ pub struct UiRenderer {
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     srgb: bool,
+    /// Trilinear, for the picture array.
+    mip_sampler: wgpu::Sampler,
+    /// The picture array ([`crate::picture`]); one empty layer until the UI has pictures.
+    pictures: wgpu::Texture,
+    pictures_revision: u64,
+    /// The boxes of the frame ([`crate::plate`]).
+    boxes: wgpu::Buffer,
+    box_capacity: u64,
     atlas: Option<Bound>,
     atlas_height: u32,
     atlas_revision: u64,
@@ -68,6 +78,77 @@ fn buffer(device: &wgpu::Device, usage: wgpu::BufferUsages, size: u64) -> wgpu::
         usage: usage | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
+}
+
+/// Bytes the box buffer starts with: 64 boxes. An engine constant; the buffer grows when it must.
+const BOX_START: u64 = 64 * std::mem::size_of::<BoxParams>() as u64;
+
+/// The texture for `layers` pictures of `size` with every mip level; sRGB on an sRGB target, so the
+/// hardware decodes before filtering.
+fn picture_texture(
+    device: &wgpu::Device,
+    srgb: bool,
+    size: (u32, u32),
+    layers: u32,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("ui pictures"),
+        size: wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: layers.max(1),
+        },
+        mip_level_count: mip_levels(size),
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: if srgb {
+            wgpu::TextureFormat::Rgba8UnormSrgb
+        } else {
+            wgpu::TextureFormat::Rgba8Unorm
+        },
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// Writes every layer of `pictures` with its mips into `texture`.
+fn upload_pictures(queue: &wgpu::Queue, texture: &wgpu::Texture, pictures: &PictureArray) {
+    for i in 0..pictures.len() {
+        let Some(layer) = pictures.layer(i) else {
+            continue;
+        };
+        let mut size = pictures.size();
+        let mut texels = std::borrow::Cow::Borrowed(layer);
+        for mip_level in 0..mip_levels(pictures.size()) {
+            if mip_level > 0 {
+                let (next, next_size) = halve(&texels, size);
+                (texels, size) = (std::borrow::Cow::Owned(next), next_size);
+            }
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: i as u32,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &texels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(size.0 * 4),
+                    rows_per_image: Some(size.1),
+                },
+                wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+    }
 }
 
 impl UiRenderer {
@@ -118,6 +199,33 @@ impl UiRenderer {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    // The vertex stage reads the layer's size for the UVs.
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
                     },
                     count: None,
                 },
@@ -188,7 +296,21 @@ impl UiRenderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let mip_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ui picture sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
         Self {
+            mip_sampler,
+            pictures: picture_texture(device, srgb, (1, 1), 1),
+            pictures_revision: 0,
+            boxes: buffer(device, wgpu::BufferUsages::STORAGE, BOX_START),
+            box_capacity: BOX_START,
             pipeline,
             screen_buffer,
             screen_group,
@@ -220,10 +342,11 @@ impl UiRenderer {
         self.uploaded_texels
     }
 
-    fn bound(&self, device: &wgpu::Device, height: u32) -> Bound {
+    /// The atlas texture, `height` rows high.
+    fn atlas_texture(device: &wgpu::Device, height: u32) -> wgpu::Texture {
         // The atlas is data in `Rgba8Unorm`; a second, sRGB view of it lets the colour pictures
         // (cursors, build pictures, the minimap image) be decoded by the hardware.
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ui atlas"),
             size: wgpu::Extent3d {
                 width: ATLAS_WIDTH,
@@ -236,13 +359,22 @@ impl UiRenderer {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
-        });
+        })
+    }
+
+    /// Everything the quads read, bound; made again when the atlas, the pictures or the box buffer is
+    /// another one.
+    fn bound(&self, device: &wgpu::Device, texture: wgpu::Texture) -> Bound {
         let plain = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let colour = self.srgb.then(|| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
                 ..Default::default()
             })
+        });
+        let pictures = self.pictures.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
         });
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ui atlas"),
@@ -259,6 +391,18 @@ impl UiRenderer {
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(colour.as_ref().unwrap_or(&plain)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&pictures),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.mip_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.boxes.as_entire_binding(),
                 },
             ],
         });
@@ -286,10 +430,38 @@ impl UiRenderer {
         // image when the log does not reach back that far (WP11.17g).
         let atlas = ui.atlas();
         let atlas_height = atlas.height();
+        // The boxes and the pictures first: a new buffer or texture needs a new bind group. The world
+        // layer draws no boxes, so the panels' list is the whole buffer.
+        debug_assert!(ui.underlay().boxes.is_empty());
+        let box_bytes: &[u8] = bytemuck::cast_slice(&ui.draw_list().boxes);
+        let mut rebind = false;
+        if box_bytes.len() as u64 > self.box_capacity {
+            self.box_capacity = (box_bytes.len() as u64).next_power_of_two();
+            self.boxes = buffer(device, wgpu::BufferUsages::STORAGE, self.box_capacity);
+            rebind = true;
+        }
+        if !box_bytes.is_empty() {
+            queue.write_buffer(&self.boxes, 0, box_bytes);
+        }
+        let pictures = ui.pictures();
+        if self.pictures_revision != pictures.revision() {
+            self.pictures_revision = pictures.revision();
+            let (size, layers) = if pictures.is_empty() {
+                ((1, 1), 1)
+            } else {
+                (pictures.size(), pictures.len() as u32)
+            };
+            self.pictures = picture_texture(device, self.srgb, size, layers);
+            upload_pictures(queue, &self.pictures, pictures);
+            rebind = true;
+        }
         if self.atlas.is_none() || self.atlas_height != atlas_height {
-            self.atlas = Some(self.bound(device, atlas_height));
+            let texture = Self::atlas_texture(device, atlas_height);
+            self.atlas = Some(self.bound(device, texture));
             self.atlas_height = atlas_height;
             self.atlas_revision = u64::MAX;
+        } else if rebind && let Some(old) = self.atlas.take() {
+            self.atlas = Some(self.bound(device, old.texture));
         }
         self.uploaded_texels = 0;
         if self.atlas_revision != atlas.revision()

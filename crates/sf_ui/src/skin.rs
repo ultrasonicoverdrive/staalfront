@@ -62,7 +62,7 @@ impl Skin {
 
 /// A deterministic hash of a texel and a seed (no float, no clock): the same seed gives the same
 /// bytes on every machine.
-fn hash(x: u32, y: u32, seed: u32) -> u32 {
+pub(crate) fn hash(x: u32, y: u32, seed: u32) -> u32 {
     let mut h =
         x.wrapping_mul(0x8da6_b343) ^ y.wrapping_mul(0xd816_3841) ^ seed.wrapping_mul(0xcb1a_b31f);
     h ^= h >> 13;

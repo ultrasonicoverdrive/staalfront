@@ -118,10 +118,21 @@ impl Font {
         }
     }
 
-    /// Advance of `ch` at `px`.
+    /// Advance of `ch` at `px`. The digits of the display face all take the widest digit's
+    /// (WP11.17m-1): a figure that counts does not shift the text beside it.
     pub fn advance(&self, ch: char, px: f32) -> f32 {
         let s = self.font.as_scaled(self.scale(px));
+        if self.one_width(ch) {
+            return ('0'..='9')
+                .map(|d| s.h_advance(s.glyph_id(d)))
+                .fold(0.0, f32::max);
+        }
         s.h_advance(s.glyph_id(ch))
+    }
+
+    /// Whether `ch` is set in a cell as wide as the widest digit.
+    fn one_width(&self, ch: char) -> bool {
+        self.face == Face::Display && ch.is_ascii_digit()
     }
 
     /// Place every character of `text` (lines split at `\n`, kerning applied).
@@ -137,12 +148,19 @@ impl Font {
             let mut prev = None;
             for ch in line.chars() {
                 let id = s.glyph_id(ch);
-                if let Some(p) = prev {
+                let (own, cell) = (s.h_advance(id), self.advance(ch, px));
+                // No kerning beside a digit's cell: its width is what keeps the figures in place.
+                let digit = self.one_width(ch);
+                if let Some(p) = prev.filter(|_| !digit) {
                     x += s.kern(p, id);
                 }
-                out.push(PlacedChar { ch, x, baseline });
-                x += s.h_advance(id);
-                prev = Some(id);
+                out.push(PlacedChar {
+                    ch,
+                    x: x + (cell - own) * 0.5,
+                    baseline,
+                });
+                x += cell;
+                prev = (!digit).then_some(id);
             }
             width = width.max(x);
             lines += 1;
@@ -253,6 +271,20 @@ impl GlyphCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_digits_of_the_display_face_are_all_as_wide() {
+        let f = Font::of(Face::Display);
+        let width = |t: &str| f.measure(t, 24.0).0;
+        // "1" is the narrowest digit of the face, "0" is not: without the cells these differ.
+        assert!((width("1111") - width("0000")).abs() < 1e-3);
+        assert!((width("1,184") - width("8,888")).abs() < 1e-3);
+        // Each glyph stands in the middle of its cell.
+        let (placed, _) = f.layout("111", 24.0);
+        let step = placed[2].x - placed[1].x;
+        assert!((step - f.advance('0', 24.0)).abs() < 1e-3);
+        assert!(placed[0].x > 0.0);
+    }
 
     #[test]
     fn measurement_scales_with_size_and_grows_with_text() {

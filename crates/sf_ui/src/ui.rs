@@ -29,6 +29,8 @@ use crate::atlas::Atlas;
 use crate::color::{Color, UiConfig};
 use crate::draw::{DrawList, Layer, Texture, Uv};
 use crate::layout::{Anchor, Rect, place, place_physical};
+use crate::picture::PictureArray;
+use crate::plate::{BoxLook, BoxParams, Cut, GrainLook};
 use crate::skin::Skin;
 use crate::text::{Face, Font, GlyphCache};
 use crate::theme::{Accent, MaterialKind, Theme};
@@ -174,6 +176,10 @@ pub struct Ui {
     /// The slot's texels being assembled (kept to spare the allocation of a fog update).
     pub(crate) minimap_scratch: Vec<u8>,
     glyphs: GlyphCache,
+    /// The build pictures ([`Ui::set_pictures`]).
+    pictures: PictureArray,
+    /// The first texel of the grain tile in the atlas, once there is one ([`Ui::set_grain`]).
+    grain: Option<(u32, u32)>,
     pub(crate) skin: Skin,
     pub(crate) list: DrawList,
     /// What the game draws under the panels ([`Ui::world_layer`]).
@@ -211,6 +217,8 @@ impl Ui {
             minimap_size: None,
             minimap_scratch: Vec::new(),
             glyphs: GlyphCache::default(),
+            pictures: PictureArray::default(),
+            grain: None,
             skin,
             list: DrawList::default(),
             under: DrawList::default(),
@@ -335,6 +343,27 @@ impl Ui {
     /// Glyphs the atlas had no room for (should stay 0).
     pub fn dropped_glyphs(&self) -> u32 {
         self.glyphs.dropped
+    }
+
+    /// The build pictures of the UI, one layer each ([`crate::picture`]). Refused, with the old ones
+    /// kept, when they are not all of `size`.
+    pub fn set_pictures(&mut self, size: (u32, u32), layers: Vec<Vec<u8>>) -> Result<(), String> {
+        self.pictures.set(size, layers)
+    }
+
+    pub fn pictures(&self) -> &PictureArray {
+        &self.pictures
+    }
+
+    /// Packs the grain of `look` into the atlas for the boxes that ask for it ([`Ui::painted`]); once: a
+    /// second call keeps the first tile. `false` when the atlas has no room.
+    pub fn set_grain(&mut self, look: &GrainLook) -> bool {
+        if self.grain.is_none() {
+            let side = crate::plate::GRAIN_SIDE;
+            let tile = crate::plate::grain_tile(look);
+            self.grain = self.atlas.add(side, side, &tile).map(|r| (r.x, r.y));
+        }
+        self.grain.is_some()
     }
 
     // ---- frame ----
@@ -510,6 +539,51 @@ impl Ui {
         self.list.nine_slice(&skin, rect, border, shade);
     }
 
+    /// A box painted as `look` over `rect` (WP11.17m-1, [`crate::plate`]), its corner cut as `cut` says.
+    /// Does not block input.
+    pub fn painted(&mut self, rect: Rect, look: &BoxLook, cut: Cut) {
+        self.painted_ex(rect, look, cut, 0.0, 255);
+    }
+
+    /// [`Ui::painted`] with segments every `pitch` physical pixels (0 = none) and faded to `alpha`.
+    pub fn painted_ex(&mut self, rect: Rect, look: &BoxLook, cut: Cut, pitch: f32, alpha: u8) {
+        let params = BoxParams::new(look, rect, cut, pitch, self.scale, self.grain);
+        self.list.painted(params, alpha);
+    }
+
+    /// The places of the boxes painted as `look` this frame, in drawing order (tests).
+    pub fn boxes_of(&self, look: &BoxLook) -> Vec<Rect> {
+        let boxes = self.list.boxes.iter();
+        boxes.filter(|b| b.is(look)).map(BoxParams::rect).collect()
+    }
+
+    /// Build picture `layer` over the whole of `rect`, cut to its shape and never stretched
+    /// ([`crate::picture::cover`]), with `tint` over the team area. Does not block input.
+    pub fn picture(&mut self, rect: Rect, layer: u8, tint: Color, zoom: f32, at: (f32, f32)) {
+        if usize::from(layer) < self.pictures.len() {
+            let uv = crate::picture::cover(self.pictures.size(), rect, zoom, at);
+            self.list.picture(rect, layer, uv, tint);
+        }
+    }
+
+    /// [`Ui::text_face_at`] over a shadow in `shade`, `down` physical pixels lower: text on a picture or
+    /// on the field. The two are one text in [`Ui::text_boxes`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn text_shaded_at(
+        &mut self,
+        face: Face,
+        at: (f32, f32),
+        text: &str,
+        px: f32,
+        color: Color,
+        shade: Color,
+        down: f32,
+    ) {
+        let size = self.text_size(px);
+        self.glyphs_at(face, (at.0, at.1 + down), text, size, shade, 0.0);
+        self.text_face_at(face, at, text, px, color, 0.0);
+    }
+
     /// A panel of `size` (logical px) anchored in the window.
     pub fn panel(&mut self, anchor: Anchor, offset: (f32, f32), size: (f32, f32)) -> Rect {
         let rect = self.place(self.screen, anchor, offset, size);
@@ -561,6 +635,19 @@ impl Ui {
                 texts.push(text.to_owned());
             }
         }
+        self.glyphs_at(face, (x, y), text, px, color, tracking);
+    }
+
+    /// The glyphs of `text` alone; `px` is a size of [`Ui::text_size`].
+    fn glyphs_at(
+        &mut self,
+        face: Face,
+        (x, y): (f32, f32),
+        text: &str,
+        px: f32,
+        color: Color,
+        tracking: f32,
+    ) {
         let font = match face {
             Face::Body => &self.font,
             Face::Display => &self.display,

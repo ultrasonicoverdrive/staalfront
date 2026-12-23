@@ -15,6 +15,7 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::color::Color;
 use crate::layout::Rect;
+use crate::plate::BoxParams;
 use crate::skin::NineSlice;
 
 /// How a quad reads the atlas: its vertices carry it as [`Vertex::mode`].
@@ -27,6 +28,11 @@ pub enum Texture {
     /// light by the GPU (through an sRGB view of the atlas, before filtering) when the target is
     /// an sRGB format.
     Sprites,
+    /// A box the shader paints itself (WP11.17m-1, [`crate::plate`]); the vertex names its
+    /// [`BoxParams`] in the draw list.
+    Box,
+    /// A layer of the picture array (WP11.17m-1, [`crate::picture`]); the vertex names the layer.
+    Picture,
 }
 
 impl Texture {
@@ -35,13 +41,15 @@ impl Texture {
         match self {
             Texture::Atlas => 0,
             Texture::Sprites => 1,
+            Texture::Box => 2,
+            Texture::Picture => 3,
         }
     }
 }
 
 /// One UI vertex: position in window pixels, UV in texels, sRGB color, and
-/// how the atlas is read (`mode[0]` = [`Texture::mode`]; the other three bytes
-/// are padding and zero).
+/// how it is drawn (`mode[0]` = [`Texture::mode`]; the other three bytes are the
+/// number of the box or of the picture's layer, lowest first, and zero for the rest).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Vertex {
@@ -54,12 +62,28 @@ pub struct Vertex {
 impl Vertex {
     /// How this vertex reads the atlas.
     pub fn texture(&self) -> Texture {
-        if self.mode[0] == Texture::Sprites.mode() {
-            Texture::Sprites
-        } else {
-            Texture::Atlas
+        match self.mode[0] {
+            1 => Texture::Sprites,
+            2 => Texture::Box,
+            3 => Texture::Picture,
+            _ => Texture::Atlas,
         }
     }
+
+    /// The number of the box ([`DrawList::boxes`]) or of the picture's layer.
+    pub fn index(&self) -> usize {
+        u32::from_le_bytes([self.mode[1], self.mode[2], self.mode[3], 0]) as usize
+    }
+}
+
+/// The corners of `r`, clockwise from the top left.
+fn corners(r: Rect) -> [(f32, f32); 4] {
+    [
+        (r.x, r.y),
+        (r.right(), r.y),
+        (r.right(), r.bottom()),
+        (r.x, r.bottom()),
+    ]
 }
 
 /// UV rectangle in texels: `[u0, v0, u1, v1]`.
@@ -69,12 +93,15 @@ pub type Uv = [f32; 4];
 pub struct DrawList {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
+    /// The boxes of the list, in drawing order ([`Texture::Box`]).
+    pub boxes: Vec<BoxParams>,
 }
 
 impl DrawList {
     pub fn clear(&mut self) {
         self.vertices.clear();
         self.indices.clear();
+        self.boxes.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -106,21 +133,41 @@ impl DrawList {
         if rect.w <= 0.0 || rect.h <= 0.0 || color.3 == 0 {
             return;
         }
-        self.quad_points(
-            texture,
-            [
-                (rect.x, rect.y),
-                (rect.right(), rect.y),
-                (rect.right(), rect.bottom()),
-                (rect.x, rect.bottom()),
-            ],
-            uv,
-            color,
-        );
+        self.quad_points(texture, corners(rect), uv, color);
     }
 
     /// A quad with arbitrary corners (clockwise from top-left), same UVs.
     pub fn quad_points(&mut self, texture: Texture, p: [(f32, f32); 4], uv: Uv, color: Color) {
+        self.push(texture, 0, p, uv, color);
+    }
+
+    /// A box ([`crate::plate`]): one quad, its shadow included. `alpha` fades the whole.
+    pub fn painted(&mut self, params: BoxParams, alpha: u8) {
+        let r = params.rect();
+        if r.w <= 0.0 || r.h <= 0.0 || alpha == 0 {
+            return;
+        }
+        let index = self.boxes.len() as u32;
+        self.boxes.push(params);
+        let shade = Color::WHITE.with_alpha(alpha);
+        self.push(
+            Texture::Box,
+            index,
+            corners(params.bounds()),
+            [0.0; 4],
+            shade,
+        );
+    }
+
+    /// Layer `layer` of the picture array over `rect`: the texels `uv` of it, `tint` over its team area.
+    pub fn picture(&mut self, rect: Rect, layer: u8, uv: Uv, tint: Color) {
+        if rect.w <= 0.0 || rect.h <= 0.0 || tint.3 == 0 {
+            return;
+        }
+        self.push(Texture::Picture, u32::from(layer), corners(rect), uv, tint);
+    }
+
+    fn push(&mut self, texture: Texture, index: u32, p: [(f32, f32); 4], uv: Uv, color: Color) {
         let base = self.vertices.len() as u32;
         let c = color.to_array();
         let corners = [
@@ -129,7 +176,8 @@ impl DrawList {
             (p[2], [uv[2], uv[3]]),
             (p[3], [uv[0], uv[3]]),
         ];
-        let mode = [texture.mode(), 0, 0, 0];
+        let [low, middle, high, _] = index.to_le_bytes();
+        let mode = [texture.mode(), low, middle, high];
         for ((x, y), uv) in corners {
             self.vertices.push(Vertex {
                 pos: [x, y],
@@ -638,5 +686,34 @@ mod tests {
             assert!(v.pos[0] >= r.x && v.pos[0] <= r.right());
             assert!(v.pos[1] >= r.y && v.pos[1] <= r.bottom());
         }
+    }
+
+    /// A box and a picture are one quad each, named in the vertex, in the painter's order.
+    #[test]
+    fn a_box_and_a_picture_name_themselves_in_the_vertex() {
+        use crate::plate::{BoxLook, Cut};
+        assert_eq!((Texture::Box.mode(), Texture::Picture.mode()), (2, 3));
+        let mut d = DrawList::default();
+        let r = Rect::new(10.0, 10.0, 40.0, 20.0);
+        let look = BoxLook::flat(Color(1, 2, 3, 255));
+        let on = |r: Rect| BoxParams::new(&look, r, Cut::None, 0.0, 1.0, None);
+        for _ in 0..300 {
+            d.painted(on(r), 255);
+        }
+        d.picture(r, 46, [0.0, 0.0, 240.0, 176.0], Color(134, 52, 44, 255));
+        assert_eq!((d.quad_count(), d.boxes.len()), (301, 300));
+        let last = d.quad_vertices(299)[0];
+        assert_eq!((last.texture(), last.index()), (Texture::Box, 299));
+        assert_eq!(last.mode, [2, 43, 1, 0]);
+        let picture = d.quad_vertices(300)[2];
+        assert_eq!((picture.texture(), picture.index()), (Texture::Picture, 46));
+        assert_eq!((picture.pos, picture.uv), ([50.0, 30.0], [240.0, 176.0]));
+        d.clear();
+        assert!(d.boxes.is_empty() && d.is_empty());
+        // Nothing to see, nothing drawn.
+        d.painted(on(Rect::new(0.0, 0.0, 0.0, 5.0)), 255);
+        d.painted(on(r), 0);
+        d.picture(r, 0, [0.0; 4], Color::TRANSPARENT);
+        assert!(d.is_empty() && d.boxes.is_empty());
     }
 }
